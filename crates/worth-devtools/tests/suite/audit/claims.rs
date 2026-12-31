@@ -62,7 +62,7 @@ fn audit_preserves_real_gate_bypass_and_scoped_ci_write() {
     let commit = || actor.pin().expect("pin").commit();
     let write = |note: &str, status| {
         actor
-            .act::<Record, _>(Run::Fresh, actor.principal(), None, |w| {
+            .act(Run::fresh(actor.principal(), Record {}), |w, _| {
                 w.insert(Build {
                     evidence: text(note),
                     status,

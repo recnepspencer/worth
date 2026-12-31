@@ -76,7 +76,7 @@ struct Pocket {
 
 fn pocket(teller: &Session<Bank>, scope: worth_query_decl::ScopeKey, cents: i64) -> Pocket {
     teller
-        .act::<Teller, _>(Run::Fresh, teller.principal(), None, |w| {
+        .act(Run::fresh(teller.principal(), Teller {}), |w, _| {
             w.in_scope(HUB);
             let hub = w.insert(ClearingHub { code: text("CHX") })?;
             w.in_scope(scope);
@@ -102,7 +102,7 @@ fn replace_hold(
     hold: EntityRef<Allocation>,
     cents: i64,
 ) -> Result<Acted<()>, Error> {
-    teller.act::<Teller, _>(Run::Fresh, hold.id(), None, |w| {
+    teller.act(Run::fresh(hold, Teller {}), |w, _| {
         w.set(hold, Allocation::USD_CENTS, cents)
     })
 }
@@ -128,7 +128,7 @@ fn total(teller: &Session<Bank>, p: &Pocket) -> i128 {
     sum(teller
         .pin()
         .unwrap()
-        .reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(p.owner, (7,)))
+        .reduction::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(p.owner, (7,)))
         .unwrap())
 }
 
@@ -149,16 +149,14 @@ fn departure_and_last_positive_removal_check_the_old_group() {
     let (_home, teller) = bank();
     let p = pocket(&teller, NORTH, 100);
     replace_hold(&teller, p.left, -80).unwrap();
-    floor(
-        teller.act::<Teller, _>(Run::Fresh, p.credit.id(), None, |w| {
-            w.set(p.credit, Allocation::POCKET, 8)?;
-            w.set(p.credit, Allocation::USD_CENTS, 90)
-        }),
-    );
-    floor(teller.act::<Teller, _>(Run::Fresh, p.credit.id(), None, |w| w.delete(p.credit)));
+    floor(teller.act(Run::fresh(p.credit, Teller {}), |w, _| {
+        w.set(p.credit, Allocation::POCKET, 8)?;
+        w.set(p.credit, Allocation::USD_CENTS, 90)
+    }));
+    floor(teller.act(Run::fresh(p.credit, Teller {}), |w, _| w.delete(p.credit)));
     assert_eq!(total(&teller, &p), 20);
     teller
-        .act::<Teller, _>(Run::Fresh, p.credit.id(), None, |w| {
+        .act(Run::fresh(p.credit, Teller {}), |w, _| {
             w.delete(p.credit)?;
             w.delete(p.left)?;
             w.delete(p.right)
@@ -201,7 +199,7 @@ fn blind_rivals_retry_against_the_published_pocket() {
         let p = pocket(&teller, NORTH, 100);
         let other = home.session(teller.principal()).unwrap();
         let mut attempts = 0;
-        let result = teller.act::<Teller, _>(Run::Fresh, p.left.id(), None, |w| {
+        let result = teller.act(Run::fresh(p.left, Teller {}), |w, _| {
             attempts += 1;
             w.set(p.left, Allocation::USD_CENTS, -60)?;
             if attempts == 1 {
@@ -276,13 +274,17 @@ fn cold_reopen_preserves_only_the_lawful_keyed_hold() {
             .unwrap()
     };
     let keyed = |teller: &Session<Bank>, hold: EntityRef<Allocation>| {
-        let run = Run::Keyed {
-            key: RunKey::unbounded([7; 32]),
-            request: [60; 32],
-        };
-        teller.act::<Teller, _>(run, hold.id(), None, |w| {
-            w.set(hold, Allocation::USD_CENTS, -60)
-        })
+        let run = Some(RunKey::unbounded([7; 32]).with_request([60; 32]));
+        teller.act(
+            {
+                let request = Run::fresh(hold, Teller {});
+                match run {
+                    Some(key) => request.with_request_key(key),
+                    None => request,
+                }
+            },
+            |w, _| w.set(hold, Allocation::USD_CENTS, -60),
+        )
     };
     if let Some(path) = std::env::var_os(WRITER) {
         let path = Path::new(&path);
@@ -320,7 +322,7 @@ fn cold_reopen_preserves_only_the_lawful_keyed_hold() {
         let owner = pin.row(hold).unwrap().account;
         assert_eq!(
             sum(pin
-                .reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner, (7,)))
+                .reduction::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner, (7,)))
                 .unwrap()),
             40
         );
@@ -343,7 +345,7 @@ fn a_resurrected_hold_must_fit_the_target_balance() {
     replace_hold(&teller, p.right, -60).unwrap();
     branches.switch(MAIN).unwrap();
     teller
-        .act::<Teller, _>(Run::Fresh, p.right.id(), None, |w| {
+        .act(Run::fresh(p.right, Teller {}), |w, _| {
             w.delete(p.right)?;
             w.set(p.left, Allocation::USD_CENTS, -60)
         })

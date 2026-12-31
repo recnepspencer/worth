@@ -12,7 +12,7 @@ fn names_that_end_during_a_move_follow_the_warehouse() {
     let there = EDITED_ELSEWHERE[0];
     let who = w.s.principal();
     grant(&w.home, ("move", who), OWNER, GrantTarget::Scope(there));
-    w.s.act::<Arrange, _>(Run::Fresh, who, None, |d| {
+    w.s.act(Run::fresh(who, Arrange {}), |d, _| {
         d.move_scope(w.warehouse, there)?;
         for (shelf, plan) in [(0, ""), (1, "a<w#1"), (2, "b<w#2")] {
             d.set(w.shelves[shelf], Shelf::PARCELS, text(plan))?;

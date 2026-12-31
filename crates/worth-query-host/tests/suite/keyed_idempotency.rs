@@ -23,14 +23,9 @@ fn file(session: &Session<Ops>, key: RunKey) -> Result<Acted<()>, Error> {
         title: text("keyed"),
         sent: 0,
     };
-    session.act::<Edit, _>(
-        Run::Keyed {
-            key,
-            request: [2; 32],
-        },
-        session.principal(),
-        None,
-        |w| w.insert(row()).map(|_| ()),
+    session.act(
+        Run::fresh(session.principal(), Edit {}).with_request_key(key.with_request([2; 32])),
+        |w, _| w.insert(row()).map(|_| ()),
     )
 }
 
@@ -114,14 +109,9 @@ fn replayed_states(
     subject: worth_query_decl::EntityId,
 ) -> Vec<EffectState> {
     let outcome = session
-        .act::<Notify, _>(
-            Run::Keyed {
-                key,
-                request: [9; 32],
-            },
-            subject,
-            None,
-            |w| w.send_effect(intent(7)),
+        .act(
+            Run::fresh(subject, Notify {}).with_request_key(key.with_request([9; 32])),
+            |w, _| w.send_effect(intent(7)),
         )
         .unwrap();
     let Acted::Replayed { effects, .. } = outcome else {
@@ -137,14 +127,9 @@ fn a_replay_reports_the_live_state_of_the_effects_its_first_run_sent() {
     let subject = ticket(&session).id();
     let key = RunKey::unbounded([8; 32]);
     let first = session
-        .act::<Notify, _>(
-            Run::Keyed {
-                key,
-                request: [9; 32],
-            },
-            subject,
-            None,
-            |w| w.send_effect(intent(7)),
+        .act(
+            Run::fresh(subject, Notify {}).with_request_key(key.with_request([9; 32])),
+            |w, _| w.send_effect(intent(7)),
         )
         .unwrap();
     let Acted::Executed((), receipt) = first else {
@@ -189,14 +174,9 @@ fn a_key_reused_after_retirement_never_resurrects_the_retired_runs_effects() {
     let (home, first, _) = ops(&clock);
     let subject = ticket(&first).id();
     let notify = |session: &Session<Ops>, key: RunKey, effects: u64| {
-        session.act::<Notify, _>(
-            Run::Keyed {
-                key,
-                request: [3; 32],
-            },
-            subject,
-            None,
-            |w| (0..effects).try_for_each(|operation| w.send_effect(intent(operation))),
+        session.act(
+            Run::fresh(subject, Notify {}).with_request_key(key.with_request([3; 32])),
+            |w, _| (0..effects).try_for_each(|operation| w.send_effect(intent(operation))),
         )
     };
     let raw = [5; 32];
@@ -232,14 +212,10 @@ fn reconciling_an_ambiguous_answer_keeps_the_effect_uncertain() {
     let subject = ticket(&session).id();
     let send = |key: u8| {
         let outcome = session
-            .act::<Notify, _>(
-                Run::Keyed {
-                    key: RunKey::unbounded([key; 32]),
-                    request: [key; 32],
-                },
-                subject,
-                None,
-                |w| w.send_effect(intent(u64::from(key))),
+            .act(
+                Run::fresh(subject, Notify {})
+                    .with_request_key(RunKey::unbounded([key; 32]).with_request([key; 32])),
+                |w, _| w.send_effect(intent(u64::from(key))),
             )
             .unwrap();
         let Acted::Executed((), receipt) = outcome else {

@@ -126,18 +126,18 @@ where
     ) -> Result<Landed, Error> {
         let session = self.home.session(self.ingress)?;
         let on = GrantTarget::Branch(intake.branch);
-        let acted =
-            session.try_act::<AppendWebhook, _, Error>(Run::Fresh, self.ingress, None, |d| {
-                match opened(d, reads)? {
-                    Opened::Owed(inbox) => {
-                        d.require_principal_active(self.integration)?;
-                        d.require_grant_stands(intake.agent, on, intake.grant, Some(H::PURPOSE))?;
-                        book(d, inbox, (reads, reply), Some(intake.branch))
-                    }
-                    Opened::Stale(inbox, seen) => supersede(d, inbox, seen),
-                    Opened::Settled(status) => Ok((status, None)),
+        let acted = session.try_act::<_, _, Error>(
+            Run::fresh(self.ingress, AppendWebhook {}),
+            |d, _| match opened(d, reads)? {
+                Opened::Owed(inbox) => {
+                    d.require_principal_active(self.integration)?;
+                    d.require_grant_stands(intake.agent, on, intake.grant, Some(H::PURPOSE))?;
+                    book(d, inbox, (reads, reply), Some(intake.branch))
                 }
-            })?;
+                Opened::Stale(inbox, seen) => supersede(d, inbox, seen),
+                Opened::Settled(status) => Ok((status, None)),
+            },
+        )?;
         Ok(acted.executed()?.0)
     }
 }

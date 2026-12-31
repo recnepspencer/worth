@@ -12,7 +12,7 @@ fn keyed_children_follow_the_owner_across_preview_and_commit() {
     assert_eq!(observe(), (1, 0));
     let insert = |d: &mut Draft<'_, Parts, Batch>, parent| {
         d.subaction::<Edit>()
-            .insert_class_child_keyed(parent, b"x", Child { parent, value: 3 })
+            .insert_child(parent, b"x", Child { parent, value: 3 })
     };
     // A new child under another owner leaves this absence valid.
     let other = edit(&s, |d| insert(d, b));
@@ -24,7 +24,7 @@ fn keyed_children_follow_the_owner_across_preview_and_commit() {
         None,
         |d| insert(d, a),
         |id, p| {
-            assert_eq!(p.class_child_keyed::<Child>(a, b"x")?, Some(id));
+            assert_eq!(p.get_child::<Child>(a, b"x")?, Some(id));
             Ok(())
         },
     )
@@ -33,8 +33,8 @@ fn keyed_children_follow_the_owner_across_preview_and_commit() {
     let id = edit(&s, |d| insert(d, a));
     assert_eq!(observe(), (1, 1));
     let pin = s.pin().unwrap();
-    assert_eq!(pin.class_child_keyed::<Child>(a, b"x").unwrap(), Some(id));
-    assert_eq!(pin.class_child_keyed::<Child>(a, b"y").unwrap(), None);
+    assert_eq!(pin.get_child::<Child>(a, b"x").unwrap(), Some(id));
+    assert_eq!(pin.get_child::<Child>(a, b"y").unwrap(), None);
     edit(&s, |d| d.subaction::<Edit>().delete(other));
     assert_eq!(observe(), (0, 1));
     edit(&s, |d| d.subaction::<Edit>().delete(id));
@@ -161,15 +161,12 @@ fn a_hidden_child_and_an_absent_child_leave_the_same_public_reading() {
                 };
                 d.subaction::<Edit>()
                     .in_scope(private)
-                    .insert_class_child_keyed(hidden, b"one", row)
+                    .insert_child(hidden, b"one", row)
             })
         });
         assert_eq!(observe(), (0, 7, posture));
         let pin = reader.pin().unwrap();
-        assert_eq!(
-            pin.class_child_keyed::<Child>(hidden, b"one").unwrap(),
-            None
-        );
+        assert_eq!(pin.get_child::<Child>(hidden, b"one").unwrap(), None);
         if let Some(child) = child {
             edit(&editor, |d| {
                 d.subaction::<Edit>().in_scope(private).delete(child)

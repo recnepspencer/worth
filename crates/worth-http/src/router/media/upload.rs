@@ -49,7 +49,9 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     ) -> Result<(), Error>
     where
         P: Declares<Entity, E> + Declares<Action, A>,
-        A: WorthAction<Basis = worth_query_decl::Latest> + WritesField<E, I>,
+        A: WorthAction<Basis = worth_query_decl::Latest>
+            + worth_query_decl::WorthRow
+            + WritesField<E, I>,
         E: WorthEntity + WritableField<I> + 'static,
         F: BlobSlot + 'static,
     {
@@ -93,7 +95,9 @@ impl Destination {
     ) -> Result<Payload, Error>
     where
         P: WorthProgram + Declares<Entity, E> + Declares<Action, A>,
-        A: WorthAction<Basis = worth_query_decl::Latest> + WritesField<E, I>,
+        A: WorthAction<Basis = worth_query_decl::Latest>
+            + worth_query_decl::WorthRow
+            + WritesField<E, I>,
         E: WorthEntity + WritableField<I> + 'static,
         F: BlobSlot + 'static,
     {
@@ -127,11 +131,9 @@ impl Destination {
             field.name(),
             session,
             move |session, staged| {
-                crate::router::acted_error(session.act::<A, _>(
-                    Run::Fresh,
-                    id.id(),
-                    None,
-                    |draft| draft.attach_blob(id, field, staged),
+                crate::router::acted_error(session.act(
+                    Run::fresh(id, A::from_slots(&[]).map_err(|_| Error::Invalid)?),
+                    |draft, _| draft.attach_blob(id, field, staged),
                 )?)
                 .map(drop)
             },

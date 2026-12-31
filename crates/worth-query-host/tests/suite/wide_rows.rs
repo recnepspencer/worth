@@ -209,8 +209,9 @@ fn wide(value: i64) -> Wide {
 #[test]
 fn an_edit_of_the_last_field_of_a_wide_row_is_reported_and_folded() {
     let editor = editor();
-    let (row, _) = (editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.insert(wide(1))))
+    let (row, _) = (editor.act(Run::fresh(editor.principal(), Edit {}), |w, _| {
+        w.insert(wide(1))
+    }))
     .and_then(Acted::executed)
     .unwrap();
     let before = editor.pin().unwrap();
@@ -221,7 +222,7 @@ fn an_edit_of_the_last_field_of_a_wide_row_is_reported_and_folded() {
         .fold(Wide::F70);
     fold.poll().unwrap();
     assert_eq!(fold.folded().unwrap().sum, 1);
-    (editor.act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+    (editor.act(Run::fresh(editor.principal(), Edit {}), |w, _| {
         w.set(row, Wide::F68, 29)?;
         w.set(row, Wide::F70, 41)
     }))

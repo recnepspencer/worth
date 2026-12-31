@@ -22,7 +22,7 @@ fn pins_select_distinct_attachments_without_moving_the_head_or_losing_redo() {
         let ticket = upload(&owner, content);
         let preview = owner.begin_gesture().unwrap();
         preview
-            .act::<Edit, _>(Run::Fresh, vault.id(), None, |draft| {
+            .act(Run::fresh(vault, Edit {}), |draft, _| {
                 draft.attach_blob(vault, Vault::DRAWING, ticket)
             })
             .and_then(Acted::executed)
@@ -34,14 +34,14 @@ fn pins_select_distinct_attachments_without_moving_the_head_or_losing_redo() {
         } else {
             preview.cancel().unwrap();
             assert_eq!(owner.pin().unwrap().commit(), a.commit());
-            assert!(attach(&owner, vault, ticket, Run::Fresh).is_err());
+            assert!(attach(&owner, vault, ticket, None).is_err());
         }
     }
     let b = owner.pin().unwrap();
     assert_ne!(selected, b.view(vault).unwrap().drawing);
     assert_eq!(read_all(&owner, vault), b"B");
     let reader = a.open_blob(vault, Vault::DRAWING).unwrap().unwrap();
-    attach(&owner, vault, upload(&owner, b"C"), Run::Fresh)
+    attach(&owner, vault, upload(&owner, b"C"), None)
         .and_then(Acted::executed)
         .unwrap();
     let c = owner.pin().unwrap();
@@ -131,11 +131,13 @@ fn a_revocation_between_selection_and_open_withholds_the_field_then_hides_the_ro
 fn an_empty_slot_stays_empty_after_attachment() {
     let (_home, editor) = editor_home();
     let (vault, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.insert(empty()))
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
+            w.insert(empty())
+        })
         .and_then(Acted::executed)
         .unwrap();
     let before = editor.pin().unwrap();
-    attach(&editor, vault, upload(&editor, b"first"), Run::Fresh)
+    attach(&editor, vault, upload(&editor, b"first"), None)
         .and_then(Acted::executed)
         .unwrap();
     assert!(before.open_blob(vault, Vault::DRAWING).unwrap().is_none());
@@ -164,7 +166,7 @@ fn a_fresh_directory_process_can_select_an_earlier_attachment() {
         let home = open_on(FsMedia::open(&dir).unwrap(), config());
         let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
         let vault = vault_with(&editor, upload(&editor, b"before"));
-        attach(&editor, vault, upload(&editor, b"after"), Run::Fresh)
+        attach(&editor, vault, upload(&editor, b"after"), None)
             .and_then(Acted::executed)
             .unwrap();
         assert_eq!(sweep(&home).objects_removed, 0);

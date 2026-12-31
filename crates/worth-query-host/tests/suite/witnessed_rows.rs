@@ -138,13 +138,13 @@ fn open(disk: &RamDisk, twin: bool) -> Home<Yard> {
 fn settling(disk: &RamDisk, twin: bool) -> worth_query_host::HomeBuilder<Yard> {
     Home::<Yard>::builder(RamMedia::new(disk), config())
         .produce_pairs::<Touch>(|reads, left, right| {
-            let gap = reads.field(left, Part::GAP)?;
-            let gap = gap.max(reads.field(right, Part::GAP)?);
+            let gap = reads.read_field(left, Part::GAP)?;
+            let gap = gap.max(reads.read_field(right, Part::GAP)?);
             Ok(Some(ContactOpen { gap }))
         })
         .produce_pairs::<Meet>(move |reads, contact, part| {
-            let gap = reads.field(contact, Contact::GAP)?;
-            let gap = gap.max(reads.field(part, Part::GAP)?);
+            let gap = reads.read_field(contact, Contact::GAP)?;
+            let gap = gap.max(reads.read_field(part, Part::GAP)?);
             let area = everywhere();
             Ok((!twin).then_some(ClashOpen { gap, area }))
         })
@@ -217,9 +217,11 @@ fn world(twin: bool, readable: &[ScopeKey]) -> World {
 
 fn edit<R>(
     session: &Session<Yard>,
-    write: impl FnMut(&mut Draft<'_, Yard, Edit>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Yard, Edit>) -> Result<R, Error>,
 ) -> R {
-    let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, write);
+    let acted = session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+        write(draft)
+    });
     acted.and_then(Acted::executed).unwrap().0
 }
 

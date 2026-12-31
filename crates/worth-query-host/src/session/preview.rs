@@ -49,11 +49,8 @@ impl<P> Session<P> {
     }
 
     /// Drafts, settles once, and inspects action `A` as [`Self::preview_act`]
-    /// does, keeping the settlement as a [`StagedPreview`] that
-    /// [`Self::publish_preview`] commits without re-running it. `run` says
-    /// whether that commits anew ([`Run::Fresh`]) or at most once per
-    /// idempotency key ([`Run::Keyed`]), the key bound as [`Session::act`]
-    /// binds it: a retry at either door answers a commit made at the other.
+    /// does, keeping the settlement for [Self::publish_preview].
+    /// A retry through [Session::act] shares the same receipt.
     ///
     /// A key is decided before anything is drafted. One already committed is
     /// [`PreparedPreview::Answered`] with its original receipt wherever the
@@ -62,12 +59,14 @@ impl<P> Session<P> {
     /// meets [`Acted::InFlight`]; a refusal, or dropping the preview, frees
     /// it unused.
     #[inline]
-    pub fn prepare_preview<A: WorthAction<Basis = worth_query_decl::Latest>, W, R>(
+    pub fn prepare_preview<
+        A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow,
+        W,
+        R,
+    >(
         &self,
-        run: Run,
-        subject: EntityId,
-        proof: Option<&FreshAuthProof>,
-        write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<W, Error>,
+        run: Run<'_, A>,
+        write: impl FnOnce(&mut Draft<'_, P, A>, &A) -> Result<W, Error>,
         inspect: impl FnOnce(&W, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
     ) -> Result<PreparedPreview<P, W, R>, Error>
     where
@@ -77,7 +76,7 @@ impl<P> Session<P> {
         crate::write::prepare_preview(
             &self.inner.core,
             target,
-            (run, subject, proof),
+            run.resolve(target.0)?,
             write,
             inspect,
         )

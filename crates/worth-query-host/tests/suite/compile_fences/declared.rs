@@ -104,8 +104,8 @@ pub fn lawful(
     name: EntityName,
 ) -> Result<(), ProducerStop> {
     reads.exists(task)?;
-    reads.field(task, Task::COST)?;
-    reads.evaluated(task, Task::RULE)?;
+    reads.read_field(task, Task::COST)?;
+    reads.formula_value(task, Task::RULE)?;
     reads.outgoing::<Next>(task)?;
     reads.incoming::<Next>(task)?;
     reads.output::<Cost>(task)?;
@@ -117,7 +117,7 @@ pub fn lawful(
     reads.rank()?;
     reads.earlier().subjects()?;
     reads.earlier().exists(task)?;
-    reads.earlier().field(task, Task::COST)?;
+    reads.earlier().read_field(task, Task::COST)?;
     reads.earlier().output::<Cost>(task)?;
     reads.earlier().probe::<ByCost>(board, probe)?;
     for row in reads.departing::<Item>()? {
@@ -136,12 +136,12 @@ pub fn position(
     reads: &mut ProducerReads<'_, Position>,
     task: EntityRef<Task>,
 ) -> Result<u64, ProducerStop> {
-    reads.field(task, Task::POSITION)
+    reads.read_field(task, Task::POSITION)
 }
 
 pub fn registers(builder: HomeBuilder<Jobs>) -> HomeBuilder<Jobs> {
     builder
-        .produce::<Cost>(|reads, task| Ok(reads.field(task, Task::COST)?))
+        .produce::<Cost>(|reads, task| Ok(reads.read_field(task, Task::COST)?))
         .produce_rows::<Lines>(|_, _, _| Ok(()))
         .recipe::<Price>(|c, task| Ok(c.field(*task, Task::COST)?.present().unwrap_or(0)))
         .recipe::<Bill>(|_, _| Ok(0))

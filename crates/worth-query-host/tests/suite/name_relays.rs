@@ -130,26 +130,26 @@ fn open(names: &Names) -> Home<Relay> {
         })
         .produce_rows::<Signal>(move |r, runner, rows| {
             let (line, leg) = (
-                r.field(runner, Runner::LINE)?,
-                r.field(runner, Runner::LEG)?,
+                r.read_field(runner, Runner::LINE)?,
+                r.read_field(runner, Runner::LEG)?,
             );
             let raised = match leg_of(&signals, leg) {
                 (Some(previous), Some(_)) => retired(r, previous)?,
-                _ => r.field(line, Line::DROPPED)?,
+                _ => r.read_field(line, Line::DROPPED)?,
             };
             rows.put(Ordinal(0), NewFlag { leg, raised })?;
             Ok(u64::from(raised))
         })
         .produce_rows::<Carry>(move |r, runner, rows| {
             let (line, leg) = (
-                r.field(runner, Runner::LINE)?,
-                r.field(runner, Runner::LEG)?,
+                r.read_field(runner, Runner::LINE)?,
+                r.read_field(runner, Runner::LEG)?,
             );
             let relayed = match leg_of(&names, leg) {
-                (_, Some(flag)) => r.field(flag, Flag::RAISED)?,
+                (_, Some(flag)) => r.read_field(flag, Flag::RAISED)?,
                 // Every runner reads the drop, so the drop marks them all.
                 (previous, None) => {
-                    let dropped = r.field(line, Line::DROPPED)?;
+                    let dropped = r.read_field(line, Line::DROPPED)?;
                     match previous {
                         Some(name) => retired(r, name)?,
                         None => dropped,
@@ -178,7 +178,7 @@ fn relay(legs: u64, flagged: bool) -> u64 {
     let who = principal(&home, "coach", OWNER);
     let s = home.session(who).unwrap();
     let (line, _) = s
-        .act::<Drop, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Drop {}), |d, _| {
             let line = d.insert(Line { dropped: false })?;
             for leg in 0..legs {
                 d.insert(Runner { line, leg })?;
@@ -206,7 +206,9 @@ fn relay(legs: u64, flagged: bool) -> u64 {
     drop(relayed);
 
     let (_, receipt) = s
-        .act::<Drop, _>(Run::Fresh, who, None, |d| d.set(line, Line::DROPPED, true))
+        .act(Run::fresh(who, Drop {}), |d, _| {
+            d.set(line, Line::DROPPED, true)
+        })
         .and_then(Acted::executed)
         .unwrap_or_else(|e| panic!("a relay down {legs} legs settles: {e:?}"));
     let pin = s.pin().unwrap();
@@ -248,7 +250,7 @@ fn an_authored_batch_cannot_retire_a_producers_baton() {
     let home = open(&Names::default());
     let who = principal(&home, "coach", OWNER);
     let s = home.session(who).unwrap();
-    s.act::<Drop, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Drop {}), |d, _| {
         let line = d.insert(Line { dropped: false })?;
         d.insert(Runner { line, leg: 0 })
     })
@@ -259,7 +261,7 @@ fn an_authored_batch_cannot_retire_a_producers_baton() {
     let name = pin.name_of(baton.id()).unwrap().unwrap();
     let mut batch = NamingBatch::new();
     batch.retire(NameInput::Existing(name));
-    let result = s.act::<Drop, _>(Run::Fresh, who, None, |d| d.rename(&batch));
+    let result = s.act(Run::fresh(who, Drop {}), |d, _| d.rename(&batch));
     assert!(matches!(result, Err(Error::Relational(inner))
         if matches!(*inner, worth_relational::Error::UnknownName(id) if id == name.id())));
     assert_eq!(s.pin().unwrap().commit(), pin.commit());

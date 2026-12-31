@@ -118,7 +118,7 @@ impl Sheet {
         }
         let editor = home.session(editor).unwrap();
         let (ids, _) = editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 let inserted = rows.iter().enumerate().map(|(at, row)| {
                     let value = row.written_at(1).expect("commit 1 writes every row");
                     w.in_scope(row.scope)
@@ -225,7 +225,7 @@ impl Sheet {
         assert_eq!(commit as usize, self.pins.len() + 1, "commits in order");
         let editor = &self.editor;
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 let written = self.rows.iter().zip(&self.ids);
                 let mut written =
                     written.filter_map(|(row, id)| Some((*id, row.written_at(commit)?)));

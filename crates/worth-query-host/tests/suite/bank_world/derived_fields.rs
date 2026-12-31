@@ -16,20 +16,23 @@ use super::program::{
 };
 
 /// Runs `A` once and answers what its commit's settlement did.
-fn settled<A: WorthAction<Basis = worth_query_decl::Latest>>(
+fn settled<A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow>(
     session: &Session<Bank>,
-    write: impl FnMut(&mut Draft<'_, Bank, A>) -> Result<(), Error>,
+    mut write: impl FnMut(&mut Draft<'_, Bank, A>) -> Result<(), Error>,
 ) -> DerivedReport
 where
     Bank: worth_query_decl::Declares<worth_query_decl::Action, A>,
 {
-    let acted = session.act::<A, _>(Run::Fresh, session.principal(), None, write);
+    let acted = session.act(
+        Run::fresh(session.principal(), A::from_slots(&[]).unwrap()),
+        |draft, _| write(draft),
+    );
     let (_, committed): ((), Committed) = acted.and_then(|a| a.executed()).unwrap();
     committed.derived()
 }
 
 fn sub_account(teller: &Session<Bank>, parent: EntityRef<Account>) -> EntityRef<SubAccount> {
-    let acted = teller.act::<Teller, _>(Run::Fresh, teller.principal(), None, |w| {
+    let acted = teller.act(Run::fresh(teller.principal(), Teller {}), |w, _| {
         w.insert(SubAccount {
             parent,
             principal: decimal("1000"),
@@ -87,7 +90,7 @@ fn an_attempt_reads_derived_fields_as_its_writes_leave_them() {
         let inserted = w.row(id)?.available_credit;
         w.set(id, Account::CREDIT_LIMIT, 900)?;
         w.add(id, Account::BALANCE, 50)?;
-        let edited = w.field(id, Account::AVAILABLE_CREDIT)?;
+        let edited = w.read_field(id, Account::AVAILABLE_CREDIT)?;
         let sub = w.insert(SubAccount {
             parent: id,
             principal: decimal("1000"),

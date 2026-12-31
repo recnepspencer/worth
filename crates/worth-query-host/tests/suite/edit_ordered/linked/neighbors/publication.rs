@@ -14,7 +14,7 @@ fn a_hidden_closer_key_is_absent_from_successor_answers_and_publication_conflict
         let ((book, visible, other), _) = home
             .session(author)
             .unwrap()
-            .act::<Change, _>(Run::Fresh, author, None, |d| {
+            .act(Run::fresh(author, Change {}), |d, _| {
                 let book = d.insert(Book { label: 1 })?;
                 let visible = d.insert_owned(book, event(1, 6))?;
                 let private = d.in_scope(scope).insert(Book { label: 2 })?;
@@ -31,7 +31,7 @@ fn a_hidden_closer_key_is_absent_from_successor_answers_and_publication_conflict
         assert_eq!(hits[0].id().unwrap(), visible);
         let mut runs = 0;
         let (_, commit) = editor
-            .act::<Change, _>(Run::Fresh, reader, None, |d| {
+            .act(Run::fresh(reader, Change {}), |d, _| {
                 d.edit_ordered(
                     &[()],
                     |v, _| {
@@ -45,7 +45,7 @@ fn a_hidden_closer_key_is_absent_from_successor_answers_and_publication_conflict
                 runs += 1;
                 if runs == 1 {
                     home.session(author)?
-                        .act::<Change, _>(Run::Fresh, author, None, |r| {
+                        .act(Run::fresh(author, Change {}), |r, _| {
                             r.set(other, Entry::END, if hidden { 4 } else { 9 })
                         })?
                         .executed()?;
@@ -65,7 +65,7 @@ fn a_racing_insert_fences_the_predecessor_gap_left_by_the_accepted_prefix() {
         let who = principal(&home, "writer", EDITOR);
         let editor = home.session(who).unwrap();
         let ((book, prior), _) = editor
-            .act::<Change, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Change {}), |d, _| {
                 let book = d.insert(Book { label: 1 })?;
                 let prior = d.insert_owned(book, event(1, 2))?;
                 Ok((book, prior))
@@ -74,7 +74,7 @@ fn a_racing_insert_fences_the_predecessor_gap_left_by_the_accepted_prefix() {
             .unwrap();
         let mut answers = Vec::new();
         let (_, commit) = editor
-            .act::<Change, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Change {}), |d, _| {
                 // The opening predecessor is 2. The earlier stage narrows the gap to [6,10).
                 d.edit_ordered(
                     &[false, true],
@@ -97,7 +97,7 @@ fn a_racing_insert_fences_the_predecessor_gap_left_by_the_accepted_prefix() {
                 )?;
                 if answers.len() == 1 {
                     home.session(who)?
-                        .act::<Change, _>(Run::Fresh, who, None, |r| {
+                        .act(Run::fresh(who, Change {}), |r, _| {
                             r.insert_owned(book, event(3, parameter))
                         })?
                         .executed()?;
@@ -119,7 +119,7 @@ fn a_withheld_ordered_field_neither_wins_nor_wakes_a_speculative_reader() {
     let (id, _) = home
         .session(author)
         .unwrap()
-        .act::<Change, _>(Run::Fresh, author, None, |d| {
+        .act(Run::fresh(author, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             d.insert_owned(book, event(1, 6))
         })
@@ -136,7 +136,7 @@ fn a_withheld_ordered_field_neither_wins_nor_wakes_a_speculative_reader() {
         .is_empty());
     let calls = AtomicUsize::new(0);
     editor
-        .act::<Change, _>(Run::Fresh, reader, None, |d| {
+        .act(Run::fresh(reader, Change {}), |d, _| {
             d.edit_ordered(
                 &[false, true],
                 |v, &read| {
@@ -166,7 +166,7 @@ fn a_grant_made_after_opening_changes_no_answer_until_the_next_attempt() {
     let (id, _) = home
         .session(author)
         .unwrap()
-        .act::<Change, _>(Run::Fresh, author, None, |d| {
+        .act(Run::fresh(author, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             d.insert_owned(book, event(1, 6))
         })
@@ -177,7 +177,7 @@ fn a_grant_made_after_opening_changes_no_answer_until_the_next_attempt() {
     let mut attempts = Vec::new();
     home.session(reader)
         .unwrap()
-        .act::<Change, _>(Run::Fresh, reader, None, |d| {
+        .act(Run::fresh(reader, Change {}), |d, _| {
             if attempts.is_empty() {
                 let everywhere = GrantTarget::Scope(SCOPE);
                 grant(&home, ("reader sees", reader), EDITOR, everywhere);
@@ -283,7 +283,7 @@ fn reveal(posting: bool, activation: Activation) {
     let (book, _) = home
         .session(author)
         .unwrap()
-        .act::<Change, _>(Run::Fresh, author, None, |d| {
+        .act(Run::fresh(author, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             let private = d.in_scope(scope).insert(Book { label: 2 })?;
             d.insert_owned(private, event(1, 3))?;
@@ -296,7 +296,7 @@ fn reveal(posting: bool, activation: Activation) {
     let (_, commit) = home
         .session(reader)
         .unwrap()
-        .act::<Change, _>(Run::Fresh, reader, None, |d| {
+        .act(Run::fresh(reader, Change {}), |d, _| {
             d.edit_ordered(
                 &[()],
                 |v, _| {

@@ -94,7 +94,7 @@ fn scoped_grants_reopen_and_a_refusal_names_the_exact_part(
         })?;
     }
     home.session(clerk)?
-        .act::<File, _>(Run::Fresh, clerk, None, |d| {
+        .act(Run::fresh(clerk, File {}), |d, _| {
             for scope in scopes {
                 if scope != ScopeKey::DEFAULT {
                     d.in_scope(scope);
@@ -111,7 +111,7 @@ fn scoped_grants_reopen_and_a_refusal_names_the_exact_part(
     let session = home.session(clerk)?;
     for scope in scopes {
         let row = EntityRef::<Part>::keyed(scope, b"42");
-        let denied = session.act::<File, _>(Run::Fresh, clerk, None, |d| {
+        let denied = session.act(Run::fresh(clerk, File {}), |d, _| {
             d.set(row, Part::COMPLETE, false)
         });
         let spec = denied.err().ok_or("incomplete part landed")?.spec();

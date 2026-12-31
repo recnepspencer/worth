@@ -1,4 +1,4 @@
-//! Decisions over the accepted prefix of an ordinary typed action.
+﻿//! Decisions over the accepted prefix of an ordinary typed action.
 mod keyed;
 
 use super::super::fixture::text;
@@ -11,15 +11,16 @@ use super::sub_accounts::reader_of;
 use crate::suite::bank_world::program::Memos;
 use crate::suite::bank_world::program::Pockets;
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Run};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Run, SnapshotRead};
 
 fn current(
     w: &mut Draft<'_, Bank, Teller>,
     owner: EntityRef<Account>,
     k: i64,
 ) -> Result<(u64, i128), Error> {
-    let answer = w.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner, (k,)))?;
-    Ok(answer)
+    let answer =
+        w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner, (k,)))?;
+    Ok((answer.count(), answer.sum()))
 }
 
 #[test]
@@ -33,8 +34,8 @@ fn new_owner_and_each_edited_prefix_have_their_own_exact_pair() {
         w.set(row, Allocation::USD_CENTS, 100)?;
         assert_eq!(current(w, owner, 7)?, (1, 100));
         assert_eq!(
-            w.reduced::<ByMemo>(&worth_query_decl::GroupRef::<Memos>::new(owner, (0,)))?
-                .1,
+            w.staged_total::<ByMemo>(&worth_query_decl::GroupRef::<Memos>::new(owner, (0,)))?
+                .sum(),
             100
         );
         for (from, to) in [(7, 8), (8, 7)] {
@@ -75,7 +76,7 @@ fn typed_batches_refusal_rolls_back_the_first_hold_too() {
     let (_home, teller, owner) = opened();
     add(&teller, owner, 100);
     let debit = |second| {
-        teller.try_act::<Teller, _, Withdrawal>(Run::Fresh, owner.id(), None, |w| {
+        teller.try_act::<_, _, Withdrawal>(Run::fresh(owner, Teller {}), |w, _| {
             for amount in [60, second] {
                 if current(w, owner, 7)?.1 < i128::from(amount) {
                     return Err(Withdrawal::Insufficient);
@@ -106,7 +107,7 @@ fn same_branch_rebase_retries_disjoint_holds_then_refuses_the_loser() {
     let left = add(&teller, owner, 0);
     let right = add(&teller, owner, 0);
     let mut answers = vec![];
-    let result = teller.try_act::<Teller, _, Withdrawal>(Run::Fresh, owner.id(), None, |w| {
+    let result = teller.try_act::<_, _, Withdrawal>(Run::fresh(owner, Teller {}), |w, _| {
         let available = current(w, owner, 7)?.1;
         answers.push(available);
         if available < 60 {
@@ -136,13 +137,13 @@ fn empty_probe_detects_zero_but_ignores_an_adjacent_bucket() {
         let unrelated = open_account(&teller, NORTH, open_hub(&teller), "unrelated").account;
         let mut counts = vec![];
         let (_, receipt) = teller
-            .act::<Relabel, _>(Run::Fresh, owner.id(), None, |w| {
+            .act(Run::fresh(owner, Relabel {}), |w, _| {
                 counts.push(
-                    w.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(
+                    w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(
                         owner,
                         (7,),
                     ))?
-                    .0,
+                    .count(),
                 );
                 if counts.len() == 1 {
                     act::<Teller, _>(&other, |d| d.insert(allocation(owner, bucket, 0)))?;
@@ -170,7 +171,7 @@ fn equal_pair_substitution_fences_only_a_member_used_by_the_prefix() {
         let b = add(&teller, owner, 0);
         let mut seen = vec![];
         let (_, receipt) = teller
-            .act::<Teller, _>(Run::Fresh, owner.id(), None, |w| {
+            .act(Run::fresh(owner, Teller {}), |w, _| {
                 if moved {
                     w.set(a, Allocation::POCKET, 8)?;
                 }
@@ -215,10 +216,15 @@ fn disclosure_twins_refuse_hidden_and_absent_equally_and_revocation_fences_a_dec
         &[worth_query_decl::Ability::Commit],
         GrantTarget::Branch(worth_query_host::MAIN),
     );
+    let pin = reader.pin().unwrap();
+    for id in [gone, hidden] {
+        assert!(pin.get_view(id).unwrap().is_none());
+        assert!(matches!(pin.view(id), Err(Error::NotFound(e)) if e == id.id()));
+    }
     act::<Relabel, _>(&reader, |w| {
         for id in [gone, hidden] {
             assert!(
-                matches!(w.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(id,(7,))), Err(Error::NotFound(e)) if e == id.id())
+                matches!(w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(id,(7,))), Err(Error::NotFound(e)) if e == id.id())
             );
         }
         Ok(())

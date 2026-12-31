@@ -76,7 +76,7 @@ fn deletion_only_checks_require_a_surviving_replacement_and_recover_prior_links(
     let who = principal(&home, "author", EDITOR);
     let editor = home.session(who).unwrap();
     let ((book, leaf), _) = editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             let root = d.insert_owned(book, entry(1))?;
             let leaf = d.insert_owned(book, entry(7))?;
@@ -86,7 +86,7 @@ fn deletion_only_checks_require_a_surviving_replacement_and_recover_prior_links(
         .and_then(Acted::executed)
         .unwrap();
     let refused = editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| d.delete(leaf))
+        .act(Run::fresh(who, Change {}), |d, _| d.delete(leaf))
         .and_then(Acted::executed);
     assert!(matches!(
         refused,
@@ -135,7 +135,7 @@ fn deletion_only_checks_require_a_surviving_replacement_and_recover_prior_links(
     });
     home.session(who)
         .unwrap()
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             d.edit_ordered(
                 &[()],
                 |_, _| Ok::<_, Error>(()),
@@ -165,7 +165,7 @@ fn swallowing_an_unsupported_predicate_cannot_authorize_the_attempt() {
     let result = home
         .session(who)
         .unwrap()
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             d.insert_owned(book, entry(2))
         })
@@ -218,7 +218,7 @@ fn twins(race: bool) {
         let ((id, racing), _) = home
             .session(writer)
             .unwrap()
-            .act::<Change, _>(Run::Fresh, writer, None, |d| {
+            .act(Run::fresh(writer, Change {}), |d, _| {
                 let book = d.insert(Book { label: 1 })?;
                 let id = d.insert_owned(book, entry(1))?;
                 let other = d.in_scope(scope).insert(Book { label: 2 })?;
@@ -243,7 +243,7 @@ fn twins(race: bool) {
         let (_, receipt) = home
             .session(reader)
             .unwrap()
-            .act::<Change, _>(Run::Fresh, reader, None, |d| {
+            .act(Run::fresh(reader, Change {}), |d, _| {
                 d.edit_ordered(
                     &[()],
                     |v, _| {
@@ -270,7 +270,7 @@ fn twins(race: bool) {
                     && observed.len() == 1
                 {
                     home.session(writer)?
-                        .act::<Change, _>(Run::Fresh, writer, None, |w| w.delete(racing))?
+                        .act(Run::fresh(writer, Change {}), |w, _| w.delete(racing))?
                         .executed()?;
                 }
                 Ok(())
@@ -315,7 +315,7 @@ fn an_invariant_visits_only_the_changed_record_and_exact_old_and_new_hits() {
         let (id, _) = home
             .session(who)
             .unwrap()
-            .act::<Change, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Change {}), |d, _| {
                 let book = d.insert(Book { label: 1 })?;
                 for i in 1..n {
                     d.insert_owned(book, entry(4 * i))?;
@@ -334,7 +334,9 @@ fn an_invariant_visits_only_the_changed_record_and_exact_old_and_new_hits() {
             }
             home.session(who)
                 .unwrap()
-                .act::<Change, _>(Run::Fresh, who, None, |d| d.set(id, Entry::AREA, area(to)))
+                .act(Run::fresh(who, Change {}), |d, _| {
+                    d.set(id, Entry::AREA, area(to))
+                })
                 .and_then(Acted::executed)
                 .unwrap();
             let observed = std::mem::take(&mut *seen.lock().unwrap());
@@ -360,7 +362,7 @@ fn a_phantom_between_open_and_seal_retries_the_invariant_on_the_winning_head() {
     let who = principal(&home, "author", EDITOR);
     let editor = home.session(who).unwrap();
     let ((id, other), _) = editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             let other = d.insert(Book { label: 2 })?;
             Ok((d.insert_owned(book, entry(1))?, other))
@@ -369,12 +371,12 @@ fn a_phantom_between_open_and_seal_retries_the_invariant_on_the_winning_head() {
         .unwrap();
     let mut attempts = 0;
     let result = editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             attempts += 1;
             d.set(id, Entry::END, 40)?;
             if attempts == 1 {
                 home.session(who)?
-                    .act::<Change, _>(Run::Fresh, who, None, |winner| {
+                    .act(Run::fresh(who, Change {}), |winner, _| {
                         winner.insert_owned(other, entry(7))
                     })?
                     .executed()?;

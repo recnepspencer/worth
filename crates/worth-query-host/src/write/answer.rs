@@ -83,7 +83,10 @@ impl<P, W> Draft<'_, P, W> {
 
     /// Ask about the action's subject on this attempt's parent.
     /// The final settled candidate must leave its recorded inputs intact.
-    pub fn ask<A: WorthAnswer>(&mut self, subject: EntityRef<A::Subject>) -> Result<Asked<A>, Error>
+    pub fn request_answer<A: WorthAnswer>(
+        &mut self,
+        subject: EntityRef<A::Subject>,
+    ) -> Result<Asked<A>, Error>
     where
         W: Writes<A>,
         P: Declares<Entity, A> + Declares<Entity, A::Subject> + Declares<Producer, A::Question>,

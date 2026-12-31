@@ -8,7 +8,7 @@ fn populated() -> (Session<Timetable>, EntityRef<Track>, EntityRef<Booking>) {
     let who = principal(&home, "editor", &rights);
     let s = home.session(who).unwrap();
     let ((track, first), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -26,13 +26,13 @@ fn preview_and_merge_rebuild_disclosed_children_on_the_target() {
     let (s, track, _) = populated();
     let branches = s.branches();
     let fork = branches.create("alternate").unwrap();
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         d.insert(booking(track, 2, 7, 15, 0.1))
     })
     .and_then(Acted::executed)
     .unwrap();
     branches.switch(fork).unwrap();
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         d.insert(booking(track, 3, 9, 15, 0.1))?;
         d.insert(marker(track, 4, 0.1))
     })
@@ -51,7 +51,7 @@ fn preview_and_merge_rebuild_disclosed_children_on_the_target() {
 
 fn delete_track(booking_first: bool) {
     let (s, track, first) = populated();
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         d.insert(marker(track, 2, 0.1))
     })
     .and_then(Acted::executed)
@@ -62,7 +62,7 @@ fn delete_track(booking_first: bool) {
     assert_eq!(answer(&s), [1, 0, 1]);
     assert_eq!(before.probe::<Windows>(&stab).unwrap().len(), 1);
     assert_eq!(before.probe::<Areas>(&overlap).unwrap().len(), 1);
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         if booking_first {
             d.delete(first)?;
         }
@@ -93,7 +93,7 @@ fn merging_and_reverting_a_populated_track_delete_retract_emitted_children() {
     let (s, track, _) = populated();
     let branches = s.branches();
     let fork = branches.create("alternate").unwrap();
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         d.insert(Track {
             calendar: 2,
             support: 2,
@@ -103,7 +103,7 @@ fn merging_and_reverting_a_populated_track_delete_retract_emitted_children() {
     .unwrap();
     branches.switch(fork).unwrap();
     let (_, delete_receipt) = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| d.delete(track))
+        .act(Run::fresh(s.principal(), Edit {}), |d, _| d.delete(track))
         .and_then(Acted::executed)
         .unwrap();
     branches.switch(MAIN).unwrap();
@@ -121,7 +121,7 @@ fn merging_and_reverting_a_populated_track_delete_retract_emitted_children() {
     let who = principal(&home, "editor", &rights);
     let s2 = home.session(who).unwrap();
     let (_, created) = s2
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let t = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -157,7 +157,7 @@ fn hidden_populated_track_deletion_does_not_leak_in_review_merge() {
         let reviewer = principal(&home, "reviewer", &reviewer_rights);
         let s = home.session(editor).unwrap();
         let (hidden_track, _) = s
-            .act::<Edit, _>(Run::Fresh, editor, None, |d| {
+            .act(Run::fresh(editor, Edit {}), |d, _| {
                 d.in_scope(hidden);
                 let t = d.insert(Track {
                     calendar: 1,
@@ -171,7 +171,7 @@ fn hidden_populated_track_deletion_does_not_leak_in_review_merge() {
             .and_then(Acted::executed)
             .unwrap();
         let fork = s.branches().create("alternate").unwrap();
-        s.act::<Edit, _>(Run::Fresh, editor, None, |d| {
+        s.act(Run::fresh(editor, Edit {}), |d, _| {
             d.insert(Track {
                 calendar: 2,
                 support: 2,
@@ -180,7 +180,7 @@ fn hidden_populated_track_deletion_does_not_leak_in_review_merge() {
         .and_then(Acted::executed)
         .unwrap();
         s.branches().switch(fork).unwrap();
-        s.act::<Edit, _>(Run::Fresh, editor, None, |d| d.delete(hidden_track))
+        s.act(Run::fresh(editor, Edit {}), |d, _| d.delete(hidden_track))
             .and_then(Acted::executed)
             .unwrap();
         s.branches().switch(MAIN).unwrap();

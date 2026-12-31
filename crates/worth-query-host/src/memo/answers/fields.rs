@@ -1,7 +1,7 @@
 use super::{Confined, Error};
 use worth_query_decl::{
     lowering::disclosed_slot, CheckVerdict, Declares, Disclosed, Entity, EntityRef, FieldRef,
-    FieldType, Producer, SubjectRef, WorthCheck, WorthComponents, WorthEntity, WorthProducer,
+    FieldType, Producer, SettledProducer, SubjectRef, WorthCheck, WorthComponents, WorthEntity,
     WorthRow, WorthSubject,
 };
 
@@ -24,19 +24,19 @@ impl<P, W> Confined<'_, P, W> {
     /// The settled output on an admitted subject, tracked independently
     /// of any declared authored fields.
     #[inline]
-    pub fn produced<Pr: WorthProducer, A: SubjectRef<P>>(
+    pub fn output<Pr: SettledProducer>(
         &self,
-        subject: A,
+        subject: impl SubjectRef<P, Subject = Pr::Subject>,
     ) -> Result<Option<Pr::Output>, Error>
     where
         P: Declares<Producer, Pr>,
     {
         let inner = &self.inner;
         inner.call.read(|| {
-            inner.admit_fields(<A::Subject as WorthSubject>::Input::ROW_NAME, &[])?;
+            inner.admit_fields(<Pr::Subject as WorthSubject>::Input::ROW_NAME, &[])?;
             let (id, group) = subject.subject()?;
             let pinned = inner.snapshot.pinned()?;
-            let (table, aspect) = pinned.core.lowered.produced(Pr::PRODUCER.name())?;
+            let (table, aspect) = pinned.core.lowered.output(Pr::PRODUCER.name())?;
             if group.is_some() {
                 if !inner.reads.outputs.contains(&Pr::PRODUCER.name()) {
                     return Err(inner.outside(Pr::PRODUCER.name()));
@@ -45,9 +45,9 @@ impl<P, W> Confined<'_, P, W> {
                     id,
                     worth_relational::FieldSelection::Fields(Default::default()),
                 );
-                inner.membership::<A::Subject>()?;
+                inner.membership::<Pr::Subject>()?;
             }
-            inner.snapshot.produced::<Pr>(id, group, |row| {
+            inner.snapshot.output::<Pr>(id, group, |row| {
                 if table == row.table() {
                     inner.record_aspect(row, aspect);
                     inner.call.evidence.borrow_mut().observe(
@@ -80,7 +80,7 @@ impl<P, W> Confined<'_, P, W> {
             let table = lowered.group_table(&std::any::TypeId::of::<C>());
             if !inner.reads.outputs.iter().any(|name| {
                 lowered
-                    .produced(name)
+                    .output(name)
                     .is_ok_and(|(output, _)| Some(&output) == table)
             }) {
                 return Err(inner.outside(C::NAME));
@@ -99,7 +99,7 @@ impl<P, W> Confined<'_, P, W> {
     where
         P: Declares<Producer, Pr>,
     {
-        super::PinnedCore::verdict::<Pr>(self.produced::<Pr, _>(subject))
+        super::PinnedCore::verdict::<Pr>(self.output::<Pr>(subject))
     }
 }
 
@@ -171,7 +171,7 @@ impl<P, W> Confined<'_, P, W> {
     /// Record only the owner until disclosure admits the entire group.
     /// Under a field-only memo ceiling, declare `reductions(Total)` to
     /// track membership, order and leaves separately from direct reads.
-    pub fn reduced<R: worth_query_decl::WorthReduction>(
+    pub fn reduction<R: worth_query_decl::WorthReduction>(
         &self,
         at: &worth_query_decl::GroupRef<R::Group>,
     ) -> Result<worth_value::Reduced<R::Summary>, Error>
@@ -203,7 +203,7 @@ impl<P, W> Confined<'_, P, W> {
                     aspects: FieldSelection::Fields(Default::default()),
                 },
             );
-            let result = inner.snapshot.reduced::<R>(at)?;
+            let result = inner.snapshot.reduction::<R>(at)?;
             if matches!(&result, worth_value::Reduced::Complete(_)) {
                 let table = decl.row.table();
                 let layout = pin.core.lowered.layout(table)?;

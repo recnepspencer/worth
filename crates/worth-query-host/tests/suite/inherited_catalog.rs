@@ -100,7 +100,7 @@ fn observed(hidden_cost: i64) -> Vec<(i64, Disclosed<i64>)> {
         .0;
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let (ids, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             let mut ids = Vec::new();
             for sku in 0..7 {
                 let cost = if matches!(sku, 2 | 4 | 5 | 6) {
@@ -190,7 +190,7 @@ fn pending_orders_reject_a_shared_supplier_change_and_roll_back_lot_values() {
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let who = editor.principal();
     let ((vendor, item, pending, lots), _) = editor
-        .act::<Edit, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, Edit {}), |w, _| {
             let entry = |sku| Entry {
                 sku,
                 active: true,
@@ -222,7 +222,7 @@ fn pending_orders_reject_a_shared_supplier_change_and_roll_back_lot_values() {
         .unwrap();
     let change = |close| {
         editor
-            .act::<Edit, _>(Run::Fresh, who, None, |w| {
+            .act(Run::fresh(who, Edit {}), |w, _| {
                 if close {
                     w.set(pending, Order::PENDING, false)?;
                 }

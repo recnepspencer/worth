@@ -30,7 +30,7 @@ fn replay(replay: Replay) {
     let who = s.principal();
     let branches = s.branches();
     let change = |active: bool, fixed: bool| {
-        s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Annotate {}), |d, _| {
             d.set(
                 first,
                 Member::PLAN,
@@ -84,7 +84,7 @@ fn replay(replay: Replay) {
     assert_eq!(s.pin().unwrap().name_of(fresh.id()).unwrap(), None);
 
     // The old birth must still be available beside the new unnamed z.
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Annotate {}), |d, _| {
         d.set(last, Member::PLAN, text("y:8=z0 z:9"))
     })
     .and_then(Acted::executed)
@@ -110,13 +110,15 @@ fn a_cherry_picked_note_brings_its_unnamed_stud_through_a_probe_miss() {
     let draft = branches.create("annotated").unwrap();
     branches.switch(draft).unwrap();
     // The pick excludes the fixed placement, but includes a reference to it.
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.set(last, Member::BIAS, 2))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Annotate {}), |d, _| {
+        d.set(last, Member::BIAS, 2)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     let linked = s.pin().unwrap().query(Studs).unwrap().rows()[2]
         .id()
         .unwrap();
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Annotate {}), |d, _| {
         d.set(first, Member::PLAN, text("t:2"))?;
         d.set(last, Member::PLAN, text("z:9"))?;
         d.relate::<Note>(frame, linked)

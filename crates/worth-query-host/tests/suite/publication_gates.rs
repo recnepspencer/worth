@@ -141,7 +141,7 @@ fn frozen() -> BranchProtection {
 
 fn set(session: &Session<Ship>, item: EntityRef<Item>, amount: i64) -> CommitId {
     session
-        .act::<ShipEdit, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), ShipEdit {}), |d, _| {
             d.set(item, Item::AMOUNT, amount)
         })
         .and_then(Acted::executed)
@@ -170,7 +170,7 @@ fn world_on(home: Home<Ship>, diverged: bool) -> World {
     let who = principal(&home, "releaser", &[OWNER, &[Ability::Protect]].concat());
     let session = home.session(who).unwrap();
     let ([item, other], _) = session
-        .act::<ShipEdit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, ShipEdit {}), |d, _| {
             Ok([
                 d.insert(Item {
                     amount: 1,

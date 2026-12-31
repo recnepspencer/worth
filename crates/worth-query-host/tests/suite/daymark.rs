@@ -32,7 +32,7 @@ const DEST: ScopeKey = ScopeKey::__from_raw_storage(9);
 
 fn relocate(session: &Session<Daymark>, row: EntityRef<Task>) -> Result<(), Error> {
     session
-        .act::<MoveTask, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), MoveTask {}), |w, _| {
             w.move_scope(row, DEST)
         })
         .and_then(Acted::executed)
@@ -61,7 +61,7 @@ fn moving_a_task_requires_both_write_grants_and_never_distinguishes_hidden_from_
     );
     let destination = home.session(reader).unwrap();
     let (row, _) = editor
-        .act::<MoveTask, _>(Run::Fresh, writer, None, |w| {
+        .act(Run::fresh(writer, MoveTask {}), |w, _| {
             w.insert(Task {
                 title: text("inventory"),
             })
@@ -119,7 +119,7 @@ fn review_world(dest: ScopeKey) -> (Home<Daymark>, Session<Daymark>, [EntityId; 
 
 fn insert_task(editor: &Session<Daymark>, title: &str) -> EntityRef<Task> {
     editor
-        .act::<MoveTask, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), MoveTask {}), |w, _| {
             w.insert(Task { title: text(title) })
         })
         .and_then(Acted::executed)
@@ -142,7 +142,7 @@ fn preview_move(
     }
     editor.branches().switch(source).unwrap();
     editor
-        .act::<MoveTask, _>(Run::Fresh, writer, None, |w| {
+        .act(Run::fresh(writer, MoveTask {}), |w, _| {
             if rewrite {
                 w.set(task, Task::TITLE, text("published"))?;
             }
@@ -226,7 +226,7 @@ fn a_source_field_hidden_on_its_branch_stays_hidden_when_the_target_moved() {
     let task = insert_task(&editor, "initial");
     let source = editor.branches().create("edit").unwrap();
     editor
-        .act::<MoveTask, _>(Run::Fresh, task.id(), None, |w| {
+        .act(Run::fresh(task, MoveTask {}), |w, _| {
             w.move_scope(task, SAME_CLUSTER)
         })
         .unwrap()
@@ -234,7 +234,7 @@ fn a_source_field_hidden_on_its_branch_stays_hidden_when_the_target_moved() {
         .unwrap();
     editor.branches().switch(source).unwrap();
     editor
-        .act::<MoveTask, _>(Run::Fresh, task.id(), None, |w| {
+        .act(Run::fresh(task, MoveTask {}), |w, _| {
             w.set(task, Task::TITLE, text("revised"))
         })
         .unwrap()

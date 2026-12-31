@@ -14,7 +14,7 @@ fn a_producer_may_read_and_charge_inside_its_lent_work() {
     ) -> Result<i64, ProducerStop> {
         reads.with_work(|reads, work| {
             work.charge(1, ChargedBytes::ZERO)?;
-            reads.field(task, Task::COST)
+            reads.read_field(task, Task::COST)
         })
     }
     let _ = cost;
@@ -32,9 +32,9 @@ fn a_job_asks_a_declared_recipe_and_the_writer_saves_its_answer() {
         task: EntityRef<Task>,
     ) -> Result<[Price64; 4], Error> {
         Ok([
-            pin.ask::<Price>(&task)?,
+            pin.with_job(|job| job.ask::<Price>(&task))?,
             job.ask::<Price>(&task)?,
-            home.memo_writer().ask::<Price>(job, &task)?,
+            home.memo_writer().persist_answer::<Price>(job, &task)?,
             shown.ask::<Price>(&task)?,
         ])
     }

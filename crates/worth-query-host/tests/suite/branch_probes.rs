@@ -24,7 +24,7 @@ fn owned() -> (Home<Cad>, Session<Cad>) {
 
 /// Whether `session` lands a commit on its branch, by trying.
 fn commits(session: &Session<Cad>) -> bool {
-    let inserted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+    let inserted = session.act(Run::fresh(session.principal(), Edit {}), |w, _| {
         w.insert(part("probe", 0, 0))
     });
     inserted.and_then(Acted::executed).is_ok()

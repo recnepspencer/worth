@@ -72,9 +72,9 @@ fn open(disk: &RamDisk, priced: bool, calls: Arc<AtomicUsize>) -> Home<Demo> {
     Home::<Demo>::builder(RamMedia::new(disk), config())
         .produce_rows::<Post>(move |r, id, rows| {
             posts.fetch_add(1, Ordering::Relaxed);
-            let split = r.field(id, Input::SPLIT)?;
+            let split = r.read_field(id, Input::SPLIT)?;
             let value = if priced {
-                r.field(id, Input::LEFT)? + r.field(id, Input::RIGHT)?
+                r.read_field(id, Input::LEFT)? + r.read_field(id, Input::RIGHT)?
             } else {
                 30
             };
@@ -83,8 +83,8 @@ fn open(disk: &RamDisk, priced: bool, calls: Arc<AtomicUsize>) -> Home<Demo> {
         })
         .produce_rows::<Partition>(move |r, id, rows| {
             calls.fetch_add(1, Ordering::Relaxed);
-            let split = r.field(id, Posting::SPLIT)?;
-            let value = r.field(id, Posting::VALUE)?;
+            let split = r.read_field(id, Posting::SPLIT)?;
+            let value = r.read_field(id, Posting::VALUE)?;
             let old = r.departing::<Piece>()?;
             match (split, old.as_slice()) {
                 (false, []) => {
@@ -183,7 +183,7 @@ fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
     let owner = principal(&home, "owner", OWNER);
     let session = home.session(owner).unwrap();
     let (input, _) = session
-        .act::<Edit, _>(Run::Fresh, owner, None, |d| {
+        .act(Run::fresh(owner, Edit {}), |d, _| {
             d.insert(Input {
                 split: false,
                 left: 0,
@@ -194,7 +194,7 @@ fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
         .unwrap();
     let set = |split| {
         session
-            .act::<Edit, _>(Run::Fresh, owner, None, |d| {
+            .act(Run::fresh(owner, Edit {}), |d, _| {
                 d.set(input, Input::SPLIT, split)
             })
             .and_then(Acted::executed)
@@ -226,7 +226,7 @@ fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
     };
     let source = (!matches!(history, Reunion::Target)).then(reunite);
     session
-        .act::<Edit, _>(Run::Fresh, owner, None, |d| {
+        .act(Run::fresh(owner, Edit {}), |d, _| {
             d.set(input, Input::LEFT, 10)?;
             if let Some(joined) = &source {
                 if links.0 {
@@ -259,7 +259,9 @@ fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
         vec![source.unwrap_or_else(reunite)]
     };
     session
-        .act::<Edit, _>(Run::Fresh, owner, None, |d| d.set(input, Input::RIGHT, 20))
+        .act(Run::fresh(owner, Edit {}), |d, _| {
+            d.set(input, Input::RIGHT, 20)
+        })
         .and_then(Acted::executed)
         .unwrap();
 

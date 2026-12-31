@@ -105,8 +105,8 @@ fn an_unrelated_history_page_costs_the_same_for_one_or_fifty_children() {
             d.insert(Batch { count })
         });
         let line = s
-            .act::<Edit, _>(Run::Fresh, batch.id(), None, |d| {
-                Ok(d.ask::<BatchMeasurement>(batch)?.row())
+            .act(Run::fresh(batch, Edit {}), |d, _| {
+                Ok(d.request_answer::<BatchMeasurement>(batch)?.row())
             })
             .and_then(Acted::executed)
             .unwrap()

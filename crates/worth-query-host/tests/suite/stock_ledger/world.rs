@@ -105,8 +105,8 @@ pub fn try_open(
     let calls = calls.clone();
     Home::<Ledger>::builder(media, config)
         .produce_rows::<Receive>(|r, id, rows| {
-            let n = r.field(id, ReceiptRow::NUMBER)?;
-            if r.field(id, ReceiptRow::ACTIVE)? {
+            let n = r.read_field(id, ReceiptRow::NUMBER)?;
+            if r.read_field(id, ReceiptRow::ACTIVE)? {
                 let slot = rows.put(Number(n), NewLot { units: 20 })?;
                 if matches!(n, 77 | 78) {
                     rows.name(slot, NamePlan::renewable_birth::<LotNames>(&Number(77)))?;
@@ -116,9 +116,9 @@ pub fn try_open(
         })
         .produce_rows::<Post>(move |r, id, rows| {
             calls.fetch_add(1, Ordering::SeqCst);
-            let n = r.field(id, Issue::NUMBER)?;
-            let count = r.field(id, Issue::COUNT)?;
-            let bound = r.field(id, Issue::BOUND)?;
+            let n = r.read_field(id, Issue::NUMBER)?;
+            let count = r.read_field(id, Issue::COUNT)?;
+            let bound = r.read_field(id, Issue::BOUND)?;
             let target = rows.target::<Lot>(Number(n))?;
             for i in 0..count {
                 let lot = bound.then(|| target.clone().into());

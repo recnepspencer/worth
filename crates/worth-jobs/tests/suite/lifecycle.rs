@@ -130,11 +130,12 @@ fn a_job_lands_only_with_the_commit_that_asks_it() -> Test {
         max_attempts: 2,
     };
     let mut aborted = None;
-    let rolled_back = session.try_act::<Request, (), Error>(Run::Fresh, quote.id(), None, |d| {
-        let asked = d.ask::<Rendering>(quote)?;
-        aborted = Some(w.jobs.dispatch::<Render>(d, &asked, options)?);
-        Err(Error::InvalidConfig)
-    });
+    let rolled_back =
+        session.try_act::<_, (), Error>(Run::fresh(quote.id(), Request {}), |d, _| {
+            let asked = d.request_answer::<Rendering>(quote)?;
+            aborted = Some(w.jobs.dispatch::<Render>(d, &asked, options)?);
+            Err(Error::InvalidConfig)
+        });
     assert!(matches!(rolled_back, Err(Error::InvalidConfig)));
     let job = aborted.ok_or("missing aborted id")?;
     assert!(matches!(
@@ -276,7 +277,7 @@ fn ledger_grants_are_bound_to_the_issuing_home() -> Test {
         let builder = Home::<Desk>::builder(RamMedia::new(&disk), config(id, &source.clock));
         let other = World::opened(source.clock.clone(), disk, builder)?;
         let session = other.home.session(other.people.ana)?;
-        let attempt = session.act::<Request, _>(Run::Fresh, other.people.ana, None, |d| {
+        let attempt = session.act(Run::fresh(other.people.ana, Request {}), |d, _| {
             d.put_platform_record(&grant, row.clone())
         });
         assert!(matches!(

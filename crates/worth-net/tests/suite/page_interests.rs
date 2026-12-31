@@ -9,7 +9,7 @@ use worth_query_host::{Draft, Error, Run};
 fn commit(w: &World, change: impl Fn(&mut Draft<'_, Bank, Update>) -> Result<(), Error>) -> Test {
     w.home
         .session(w.author)?
-        .act::<Update, _>(Run::Fresh, w.author, None, |d| {
+        .act(Run::fresh(w.author, Update {}), |d, _| {
             d.in_scope(SCOPE);
             change(d)
         })?

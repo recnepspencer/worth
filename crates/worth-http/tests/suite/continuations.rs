@@ -109,7 +109,9 @@ fn through_relation(hidden: bool) -> Test<Vec<u8>> {
     let (id, _) = sse(&mut r)?;
     if hidden {
         teller
-            .act::<Update, _>(Run::Fresh, w.teller, None, |d| d.relate::<BackedBy>(a, b))?
+            .act(Run::fresh(w.teller, Update {}), |d, _| {
+                d.relate::<BackedBy>(a, b)
+            })?
             .executed()?;
         assert_ne!(before, viewer.pin()?.disclosure_fingerprint()?);
         assert!(step(&mut r, id, &[])?.is_empty());

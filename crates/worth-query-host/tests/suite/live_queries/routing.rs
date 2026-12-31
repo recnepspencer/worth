@@ -72,7 +72,7 @@ fn area(i: i32) -> SpatialBox<3> {
 }
 fn insert(editor: &Session<Town>) -> worth_query_decl::EntityRef<Site> {
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+        .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
             d.insert(Site {
                 tags: [7, 8].into(),
                 name: text("501"),
@@ -176,7 +176,7 @@ fn hidden_world(
     assert_eq!(page.poll(), Seen::Rows(0));
     let before = home.diagnostics().live_dispatch();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+        .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
             d.in_scope(scope).insert(Site {
                 tags: [7, 8].into(),
                 name: text("hidden"),
@@ -220,7 +220,7 @@ fn changing_a_displayed_column_delivers_a_delta_inside_the_same_window() {
         .unwrap();
     assert!(matches!(page.poll().unwrap(),Frame::Reset(rows) if rows.rows().len()==1));
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+        .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
             d.set(row, Site::HEIGHT, 502)
         })
         .and_then(Acted::executed)
@@ -248,7 +248,7 @@ fn membership_keeps_sixty_four_disjoint_points_then_uses_one_inclusive_envelope(
     for height in [440, 566] {
         let before = home.diagnostics().live_dispatch();
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+            .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
                 d.set(row, Site::HEIGHT, height)
             })
             .and_then(Acted::executed)

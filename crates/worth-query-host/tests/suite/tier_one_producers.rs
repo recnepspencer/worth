@@ -139,14 +139,14 @@ fn extent<
     id: EntityRef<Panel>,
 ) -> Result<(i64, i64), ProducerStop> {
     Ok((
-        reads.field(id, Panel::WIDTH)?,
-        reads.field(id, Panel::HEIGHT)?,
+        reads.read_field(id, Panel::WIDTH)?,
+        reads.read_field(id, Panel::HEIGHT)?,
     ))
 }
 
 pub(super) fn builder() -> HomeBuilder<Sheet> {
     Home::<Sheet>::builder(RamMedia::new(&RamDisk::new()), config())
-        .recipe::<Measure>(|r, asked| Ok(r.produced::<Area, _>(asked.panel)?.unwrap()))
+        .recipe::<Measure>(|r, asked| Ok(r.output::<Area>(asked.panel)?.unwrap()))
         .produce::<Area>(|reads, id| {
             let (width, height) = extent(reads, id)?;
             Ok(width * height)
@@ -165,7 +165,7 @@ pub(super) fn complete() -> HomeBuilder<Sheet> {
         let (width, height) = extent(reads, id)?;
         match width * height {
             0 => Err(Unpriced::EmptyPanel.into()),
-            area => Ok(reads.field(id, Panel::COST)? / area),
+            area => Ok(reads.read_field(id, Panel::COST)? / area),
         }
     })
 }
@@ -199,7 +199,9 @@ fn insert(session: &Session<Sheet>, (width, height): (i64, i64)) -> EntityRef<Pa
         cost: 1200,
     };
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| w.insert(row()))
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
+            w.insert(row())
+        })
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -210,19 +212,19 @@ fn a_required_output_is_current_in_the_very_commit_of_its_edit() {
     let (_home, editor) = sheet();
     let id = insert(&editor, (3, 4));
     let pinned = editor.pin().unwrap();
-    assert_eq!(pinned.produced::<Area>(id).unwrap(), Some(12));
-    assert_eq!(pinned.produced::<UnitPrice>(id).unwrap(), Some(100));
+    assert_eq!(pinned.output::<Area>(id).unwrap(), Some(12));
+    assert_eq!(pinned.output::<UnitPrice>(id).unwrap(), Some(100));
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.set(id, Panel::WIDTH, 6)
         })
         .and_then(Acted::executed)
         .unwrap();
     let edited = editor.pin().unwrap();
-    assert_eq!(edited.produced::<Area>(id).unwrap(), Some(24));
-    assert_eq!(edited.produced::<UnitPrice>(id).unwrap(), Some(50));
+    assert_eq!(edited.output::<Area>(id).unwrap(), Some(24));
+    assert_eq!(edited.output::<UnitPrice>(id).unwrap(), Some(50));
     assert_eq!(
-        pinned.produced::<Area>(id).unwrap(),
+        pinned.output::<Area>(id).unwrap(),
         Some(12),
         "the snapshot keeps its commit's output"
     );
@@ -233,7 +235,7 @@ pub fn an_empty_panel_refused() -> Error {
     let (_home, editor) = sheet();
     let id = insert(&editor, (3, 4));
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.set(id, Panel::WIDTH, 0)
         })
         .and_then(Acted::executed)
@@ -246,7 +248,7 @@ fn a_refusing_required_producer_refuses_its_whole_commit_and_leaves_no_half_stat
     let id = insert(&editor, (3, 4));
     let before = editor.pin().unwrap().commit();
     let refused = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.set(id, Panel::WIDTH, 0)?;
             w.insert(Panel {
                 width: 1,
@@ -269,7 +271,7 @@ fn a_refusing_required_producer_refuses_its_whole_commit_and_leaves_no_half_stat
         "nothing of the refused commit published"
     );
     assert_eq!(after.view(id).unwrap().width, 3);
-    assert_eq!(after.produced::<Area>(id).unwrap(), Some(12));
+    assert_eq!(after.output::<Area>(id).unwrap(), Some(12));
 }
 
 #[test]
@@ -277,19 +279,19 @@ fn required_outputs_settle_together_or_not_at_all() {
     let (_home, editor) = sheet();
     let id = insert(&editor, (3, 4));
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.set(id, Panel::WIDTH, 5)?;
             w.set(id, Panel::HEIGHT, 10)
         })
         .and_then(Acted::executed)
         .unwrap();
     let pinned = editor.pin().unwrap();
-    assert_eq!(pinned.produced::<Area>(id).unwrap(), Some(50));
-    assert_eq!(pinned.produced::<Perimeter>(id).unwrap(), Some(30));
+    assert_eq!(pinned.output::<Area>(id).unwrap(), Some(50));
+    assert_eq!(pinned.output::<Perimeter>(id).unwrap(), Some(30));
     // The perimeter refuses; the area its partner would have settled to
     // (-5 * 2) never publishes either.
     let refused = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.set(id, Panel::WIDTH, -5)?;
             w.set(id, Panel::HEIGHT, 2)
         })
@@ -302,8 +304,8 @@ fn required_outputs_settle_together_or_not_at_all() {
     );
     let after = editor.pin().unwrap();
     assert_eq!(after.commit(), pinned.commit());
-    assert_eq!(after.produced::<Area>(id).unwrap(), Some(50));
-    assert_eq!(after.produced::<Perimeter>(id).unwrap(), Some(30));
+    assert_eq!(after.output::<Area>(id).unwrap(), Some(50));
+    assert_eq!(after.output::<Perimeter>(id).unwrap(), Some(30));
 }
 
 #[test]

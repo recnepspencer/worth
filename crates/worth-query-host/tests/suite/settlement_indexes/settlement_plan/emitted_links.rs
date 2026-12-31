@@ -11,7 +11,7 @@ fn the_last_deletion_empties_the_range() {
         let calls = Arc::<[AtomicUsize; 3]>::default();
         let (_home, s) = ranges(calls.clone());
         let who = s.principal();
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Track {
                 calendar: 1,
                 support: 2,
@@ -21,7 +21,7 @@ fn the_last_deletion_empties_the_range() {
         .unwrap();
         calls[2].store(0, SeqCst);
         let ((track, a, b), _) = s
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 let track = d.insert(Track {
                     calendar: 1,
                     support: 0,
@@ -45,11 +45,11 @@ fn the_last_deletion_empties_the_range() {
         .enumerate()
         {
             if let Some(id) = remove {
-                s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(id))
+                s.act(Run::fresh(who, Edit {}), |d, _| d.delete(id))
                     .and_then(Acted::executed)
                     .unwrap();
             }
-            let seen = s.pin().unwrap().produced::<Count>(track).unwrap().unwrap();
+            let seen = s.pin().unwrap().output::<Count>(track).unwrap().unwrap();
             let runs = calls[0].swap(0, SeqCst);
             trace.push(format!(r##"    {{ "#meta": {{ "index": {} }}, "seen": {{ "#bigint": "{seen}" }}, "runs": {{ "#bigint": "{runs}" }} }}"##,i+1));
             answers.push(seen);
@@ -78,7 +78,7 @@ fn an_empty_range_is_still_a_dependency() {
     let (_home, s) = ranges(calls.clone());
     let who = s.principal();
     let (track, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Track {
                 calendar: 1,
                 support: 0,
@@ -86,15 +86,15 @@ fn an_empty_range_is_still_a_dependency() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(s.pin().unwrap().produced::<Count>(track).unwrap(), Some(0));
+    assert_eq!(s.pin().unwrap().output::<Count>(track).unwrap(), Some(0));
     calls[0].store(0, SeqCst);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.insert(booking(track, 1, 0, 12, 0.1))
     })
     .and_then(Acted::executed)
     .unwrap();
     assert_eq!(calls[0].load(SeqCst), 1);
-    assert_eq!(s.pin().unwrap().produced::<Count>(track).unwrap(), Some(1));
+    assert_eq!(s.pin().unwrap().output::<Count>(track).unwrap(), Some(1));
 }
 
 #[test]
@@ -107,13 +107,13 @@ fn an_unranked_emitted_link_requires_a_completed_writer_even_on_a_miss() {
             Ok(r.outgoing::<Assignment>(id)?.len() as u64)
         })
         .produce::<Undeclared>(|r, id| {
-            if r.field(id, Booking::POSITION)? == 1 {
+            if r.read_field(id, Booking::POSITION)? == 1 {
                 let _caught = r.scoped::<Attempt>().outgoing::<Assignment>(id);
             }
             Ok(0)
         })
         .produce_rows::<Place>(|r, id, rows| {
-            let track = r.field(id, Booking::TRACK)?;
+            let track = r.read_field(id, Booking::TRACK)?;
             rows.link::<Assignment>(id.into(), track.into())?;
             Ok(1)
         })
@@ -123,7 +123,7 @@ fn an_unranked_emitted_link_requires_a_completed_writer_even_on_a_miss() {
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let ((track, id), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 0,
@@ -133,9 +133,9 @@ fn an_unranked_emitted_link_requires_a_completed_writer_even_on_a_miss() {
         .and_then(Acted::executed)
         .unwrap();
     let before = s.pin().unwrap();
-    assert_eq!(before.produced::<Assigned>(id).unwrap(), Some(1));
+    assert_eq!(before.output::<Assigned>(id).unwrap(), Some(1));
     assert_eq!(calls.load(SeqCst), 1);
-    let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    let result = s.act(Run::fresh(who, Edit {}), |d, _| {
         d.insert(booking(track, 1, 0, 12, 0.1))
     });
     assert!(

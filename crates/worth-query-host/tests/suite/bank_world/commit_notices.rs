@@ -193,7 +193,7 @@ fn a_hidden_refile_preserves_every_pending_visible_head() {
     let world = |move_hidden: bool| {
         let (home, editor, reader, (_, second, visible)) = drive();
         let (third, hidden) = editor
-            .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
                 let third = w.insert(Folder {
                     label: text("third"),
                 })?;
@@ -206,7 +206,7 @@ fn a_hidden_refile_preserves_every_pending_visible_head() {
             .0;
         let write = move |session: &Session<Drive>, size| {
             session
-                .act::<DriveEdit, _>(Run::Fresh, session.principal(), None, |w| {
+                .act(Run::fresh(session.principal(), DriveEdit {}), |w, _| {
                     w.put(visible, Doc { size })
                 })
                 .and_then(Acted::executed)

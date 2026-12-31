@@ -71,7 +71,7 @@ fn a_hidden_target_reservation_does_not_reveal_a_blocked_retraction() {
         let b = w.fork();
         w.mode(0).unwrap();
         w.s.branches().switch(MAIN).unwrap();
-        w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+        w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
             d.set(w.manifest, Manifest::REVISION, 1)?;
             if block {
                 d.relate::<Reserved>(w.manifest, id)?;
@@ -90,7 +90,7 @@ fn a_hidden_source_reservation_does_not_reveal_an_absent_package() {
         let w = setup(&RamDisk::new());
         let id = packages(&w.s)[0];
         let b = w.fork();
-        w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+        w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
             d.set(w.manifest, Manifest::REVISION, 1)?;
             if block {
                 d.relate::<Reserved>(w.manifest, id)?;
@@ -115,7 +115,7 @@ fn a_hidden_duplicate_endpoint_is_private_until_admission() {
             w.mode(1).unwrap();
             let id = packages(&w.s)[0];
             if side == b || duplicate {
-                w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+                w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
                     d.relate::<Reserved>(w.manifest, id)
                 })
                 .and_then(Acted::executed)
@@ -160,16 +160,18 @@ fn restoring_a_manifest_does_not_reinstate_a_hidden_reservation() {
     let w = setup(&RamDisk::new());
     let id = packages(&w.s)[0];
     let b = w.fork();
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
         d.set(w.manifest, Manifest::REVISION, 1)?;
         d.relate::<Reserved>(w.manifest, id)
     })
     .and_then(Acted::executed)
     .unwrap();
     w.s.branches().switch(MAIN).unwrap();
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| d.delete(w.manifest))
-        .and_then(Acted::executed)
-        .unwrap();
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
+        d.delete(w.manifest)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     w.mode(0).unwrap();
     deny(&w, b"account", GrantTarget::Entity(w.owner.id()));
     let review = w.s.branches().review(b).unwrap();
@@ -213,7 +215,7 @@ fn reservation_preview(hidden_modes: &[u64]) -> worth_query_host::MergeReview<Sh
         GrantTarget::Scope(scope),
     );
     let relocate = |to| {
-        w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+        w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
             d.move_scope(w.owner, to)
         })
         .and_then(Acted::executed)
@@ -265,7 +267,7 @@ fn a_visible_source_birth_cannot_reveal_the_moved_targets_name() {
             OWNER,
             GrantTarget::Scope(scope),
         );
-        w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+        w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
             d.move_scope(w.owner, scope)
         })
         .and_then(Acted::executed)
@@ -306,7 +308,7 @@ fn split_preview(hidden_modes: &[u64]) -> worth_query_host::MergeReview<Shipping
         GrantTarget::Scope(scope),
     );
     let relocate = |to| {
-        w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+        w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
             d.move_scope(w.owner, to)
         })
         .and_then(Acted::executed)
@@ -342,14 +344,14 @@ fn shared_birth_preview(hidden_live: bool) -> worth_query_host::MergeReview<Ship
         GrantTarget::Scope(scope),
     );
     let b = w.fork();
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
         d.set(w.order, Order::PRICE, 56)?;
         d.set(w.order, Order::MODE, 1)
     })
     .and_then(Acted::executed)
     .unwrap();
     w.s.branches().switch(MAIN).unwrap();
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
         d.in_scope(scope);
         let account = d.insert(Account { code: 2 })?;
         d.insert(Order {

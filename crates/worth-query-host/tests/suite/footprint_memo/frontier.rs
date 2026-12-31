@@ -8,9 +8,10 @@ fn unrelated_commits_do_not_run_the_producer() {
     let diagnostics = home.diagnostics();
     for x in 2..=1001 {
         editor
-            .act::<super::Edit, _>(super::Run::Fresh, editor.principal(), None, |w| {
-                w.set(ids[1], super::Part::X, x)
-            })
+            .act(
+                super::Run::fresh(editor.principal(), super::Edit {}),
+                |w, _| w.set(ids[1], super::Part::X, x),
+            )
             .and_then(super::Acted::executed)
             .unwrap();
         let before = diagnostics.reading_stats();
@@ -31,7 +32,7 @@ fn a_second_crossing_survives_restoring_the_first_and_reading_an_old_pin() {
     };
     let set = |i: usize, x| {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.set(ids[i], Part::X, x)
             })
             .and_then(Acted::executed)
@@ -72,7 +73,7 @@ fn the_fork_compares_the_parent_once_and_then_tracks_its_own_edits() {
     assert_eq!(diag.reading_stats().compared - before.compared, 1);
     assert_eq!(diag.reading_stats().nodes, 2);
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.set(ids[0], Part::X, 7)
         })
         .and_then(Acted::executed)
@@ -91,7 +92,7 @@ fn eight_disjoint_versions_keep_their_pins_and_the_ninth_retires_the_oldest() {
     assert_eq!(readings(&home, &first, &ids), [(0, Memo::Produced)]);
     for n in 1..=8 {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.set(ids[0], Part::X, n)
             })
             .and_then(Acted::executed)
@@ -122,7 +123,7 @@ fn an_expired_position_still_hits_the_exact_basis() {
     let mut second = None;
     for n in 1..=4097 {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.set(ids[1], Part::X, n + 1)
             })
             .and_then(Acted::executed)
@@ -247,7 +248,7 @@ fn undo_and_redo_reuse_exact_bases_without_comparison() {
     let read = || readings(&home, &editor.pin().unwrap(), &ids);
     assert_eq!(read(), [(0, Memo::Produced)]);
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.set(ids[0], Part::X, 7)
         })
         .and_then(Acted::executed)
@@ -273,7 +274,7 @@ fn alternating_untracked_pins_hit_both_variants() {
         .map(|x| {
             let pin = editor.pin().unwrap();
             editor
-                .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                     w.set(ids[0], Part::X, x)
                 })
                 .and_then(Acted::executed)

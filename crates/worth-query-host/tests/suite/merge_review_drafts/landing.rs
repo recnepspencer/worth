@@ -28,7 +28,7 @@ fn both_heads_and_the_exact_choices_bind_the_reviewed_digest() {
             branches.switch(source).unwrap();
         }
         actor
-            .act::<Edit, _>(Run::Fresh, bolt.id(), None, |w| {
+            .act(Run::fresh(bolt, Edit {}), |w, _| {
                 w.set(bolt, super::Part::Y, 5)
             })
             .unwrap();

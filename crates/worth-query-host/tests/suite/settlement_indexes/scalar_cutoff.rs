@@ -27,15 +27,15 @@ worth_program! {
 fn open(disk: &RamDisk) -> Result<Home<Calendar>, Error> {
     Ok(Home::<Calendar>::builder(RamMedia::new(disk), config())
         .produce_rows::<Available>(|r, id, rows| {
-            let active = if r.field(id, Booking::MARKER)? {
-                r.field(id, Booking::END)?
+            let active = if r.read_field(id, Booking::MARKER)? {
+                r.read_field(id, Booking::END)?
             } else {
-                r.field(id, Booking::START)?
+                r.read_field(id, Booking::START)?
             } > 0;
             if active {
-                let track = r.field(id, Booking::TRACK)?;
-                let label = r.field(id, Booking::POSITION)?;
-                for i in 0..r.field(track, Track::CALENDAR)? {
+                let track = r.read_field(id, Booking::TRACK)?;
+                let label = r.read_field(id, Booking::POSITION)?;
+                for i in 0..r.read_field(track, Track::CALENDAR)? {
                     rows.put(
                         Ordinal(i64::try_from(i).unwrap()),
                         NewSpan {
@@ -54,7 +54,7 @@ fn open(disk: &RamDisk) -> Result<Home<Calendar>, Error> {
         .produce::<Labels>(|r, id| {
             let mut labels = Vec::new();
             for span in r.probe::<Windows>(id, &IndexProbe::Stab(Value::Int(2)))? {
-                labels.push(r.field(span, Span::LABEL)?);
+                labels.push(r.read_field(span, Span::LABEL)?);
             }
             labels.sort_unstable();
             Ok(labels)
@@ -68,9 +68,9 @@ type Subject = (EntityRef<Track>, EntityRef<Booking>);
 fn snapshot(s: &Session<Calendar>, (track, id): Subject) -> Result<(bool, bool, Vec<u64>), Error> {
     let pin = s.pin()?;
     Ok((
-        pin.produced::<Available>(id)?.unwrap(),
-        pin.produced::<Warning>(id)?.unwrap(),
-        pin.produced::<Labels>(track)?.unwrap(),
+        pin.output::<Available>(id)?.unwrap(),
+        pin.output::<Warning>(id)?.unwrap(),
+        pin.output::<Labels>(track)?.unwrap(),
     ))
 }
 
@@ -82,7 +82,7 @@ fn an_unchanged_condition_wakes_nobody() -> Result<(), Error> {
         let who = principal(&home, "editor", EDITOR);
         let (subject, _) = home
             .session(who)?
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 let track = d.insert(Track {
                     calendar: 40,
                     support: 1,
@@ -117,7 +117,7 @@ fn an_unchanged_condition_wakes_nobody() -> Result<(), Error> {
                     .executions
             };
             let before = (writers(), runs());
-            s.act::<Edit, _>(Run::Fresh, who, None, |d| match step {
+            s.act(Run::fresh(who, Edit {}), |d, _| match step {
                 0 => d.set(id, Booking::POSITION, 2),
                 1 => d.set(id, Booking::POSITION, 3),
                 2 => d.set(id, Booking::MARKER, true),
@@ -177,7 +177,7 @@ fn scratch(inputs: &[Inputs]) -> Result<(Session<Calendar>, Vec<Subject>), Error
     let who = principal(&home, "editor", EDITOR);
     let session = home.session(who)?;
     let (subjects, _) = session
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let mut subjects = Vec::new();
             for (index, input) in inputs.iter().enumerate() {
                 let track = d.insert(Track {
@@ -212,7 +212,7 @@ mod two_thousand_seeded_edit_sequences_match_fresh_homes {
             .collect::<Vec<_>>();
         let (live, subjects) = scratch(&inputs)?;
         for step in 0..4 {
-            live.act::<Edit, _>(Run::Fresh, live.principal(), None, |d| {
+            live.act(Run::fresh(live.principal(), Edit {}), |d, _| {
                 for (input, &(_, id)) in inputs.iter_mut().zip(&subjects) {
                     match input.draw() % 4 {
                         0 => {

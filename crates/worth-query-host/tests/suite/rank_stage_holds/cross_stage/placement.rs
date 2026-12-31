@@ -30,14 +30,14 @@ impl LayoutChoice for Layout {
     ) -> Result<bool, ProducerStop> {
         Ok(match change {
             Change::ScoutedMove => unreachable!(),
-            _ if r.field(id, Member::BIAS)? == 0 => true,
+            _ if r.read_field(id, Member::BIAS)? == 0 => true,
             Change::Retire => retired::<PegNames, _>(r, *peg.unwrap())?,
             Change::Revive => matches!(
                 r.resolve_name::<PegNames>(*peg.unwrap(), NameSelection::Exact)?,
                 ResolvedName::Exact(_)
             ),
             Change::Move | Change::MoveUnnamed { .. } => {
-                let at = r.field(id, Member::BIAS)?;
+                let at = r.read_field(id, Member::BIAS)?;
                 has_peg(r, frame, at)?
             }
         })
@@ -100,8 +100,8 @@ where
     let home = builder
         .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
         .produce_rows::<L>(move |r, id, rows| {
-            let frame = r.field(id, Member::FRAME)?;
-            let rank = r.field(id, Member::POSITION)?;
+            let frame = r.read_field(id, Member::FRAME)?;
+            let rank = r.read_field(id, Member::POSITION)?;
             if rank == 1 {
                 // Only Scout sees the moving probe in the three-stage programs.
                 let keep = L::keep(r, id, frame, change, peg.get())?;
@@ -110,7 +110,7 @@ where
                     return Ok(rank);
                 }
             }
-            let plan = r.field(id, Member::PLAN)?;
+            let plan = r.read_field(id, Member::PLAN)?;
             let size = if rank == 0 { L::size(r, frame)? } else { None };
             lay::<_, StudNames, _>(rows, plan.as_str(), |key, length| NewStud {
                 key: text(key),
@@ -119,11 +119,11 @@ where
             Ok(rank)
         })
         .produce_rows::<W>(move |r, id, rows| {
-            if r.field(id, Member::POSITION)? == 0 {
-                let plan = if r.field(id, Member::PEGS)?.as_str().is_empty() {
+            if r.read_field(id, Member::POSITION)? == 0 {
+                let plan = if r.read_field(id, Member::PEGS)?.as_str().is_empty() {
                     "n:3=n0"
                 } else {
-                    match (change, r.field(*stud.get().unwrap(), Stud::LENGTH)?) {
+                    match (change, r.read_field(*stud.get().unwrap(), Stud::LENGTH)?) {
                         (Change::Retire, 2) | (Change::Revive, 1) => "n:3!",
                         (Change::Move | Change::MoveUnnamed { .. } | Change::ScoutedMove, 2) => {
                             "n:4=n0"
@@ -146,7 +146,7 @@ where
     let unnamed = matches!(change, Change::MoveUnnamed { .. });
     let block = matches!(change, Change::MoveUnnamed { block: true });
     let ((frame, first, second), _) = s
-        .act::<Annotate, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Annotate {}), |d, _| {
             let frame = d.insert(Frame { revision: 0 })?;
             let member = |position, plan| Member {
                 frame,
@@ -173,7 +173,7 @@ where
     let n = pin.query(Pegs).unwrap().rows()[0].id().unwrap();
     name.set(pin.name_of(n.id()).unwrap().unwrap()).unwrap();
     // Subscribe the peg writer to t, so the layout change wakes it.
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Annotate {}), |d, _| {
         d.set(first, Member::PEGS, text("watch"))?;
         if matches!(
             change,
@@ -208,7 +208,7 @@ where
         ));
     }
     seen.lock().unwrap().clear();
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Annotate {}), |d, _| {
         if change == Change::ScoutedMove {
             d.set(first, Member::BIAS, 1)?;
         } else {

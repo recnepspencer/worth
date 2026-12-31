@@ -3,8 +3,8 @@
 
 use worth_exec::Work;
 use worth_query_decl::{
-    lowering::AllOpen, lowering::ClassChild, lowering::FieldId, lowering::ReductionDecl, Declares,
-    Entity, EntityRef, WorthEntity, WorthProjection, WorthRow,
+    AllOpen, ClassChild, Declares, Entity, EntityRef, FieldId, ReductionDecl, WorthEntity,
+    WorthProjection, WorthRow,
 };
 use worth_relational::FieldSelection;
 
@@ -39,12 +39,13 @@ pub(super) struct Footprint {
 }
 
 impl Footprint {
-    pub(super) fn of(decl: worth_query_decl::lowering::ProducerDecl) -> Self {
+    pub(super) fn of(decl: worth_query_decl::ProducerDecl) -> Self {
+        let inputs = decl.inputs();
         Self {
             recipe: decl.name(),
-            rows: decl.read_set(),
-            outputs: decl.upstream(),
-            reductions: decl.reduction_inputs(),
+            rows: inputs.rows,
+            outputs: inputs.upstream,
+            reductions: inputs.reductions,
             fields: decl.memo_footprint().map(|ceiling| ceiling.fields()),
         }
     }
@@ -82,16 +83,16 @@ impl<'a, P, W> Confined<'a, P, W> {
         call.ended(answer)
     }
 
-    /// Optional full row, as in [`crate::PinnedSnapshot::get`].
+    /// Optional full row, as in [`crate::SnapshotRead::get_row`].
     #[inline]
-    pub fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error>
+    pub fn get_row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error>
     where
         P: Declares<Entity, E>,
     {
-        self.inner.get::<E>(id)
+        self.inner.get_row::<E>(id)
     }
 
-    /// Required full row, as in [`crate::PinnedSnapshot::row`].
+    /// Required full row, as in [`crate::SnapshotRead::row`].
     #[inline]
     pub fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
     where
@@ -100,7 +101,7 @@ impl<'a, P, W> Confined<'a, P, W> {
         self.inner.row::<E>(id)
     }
 
-    /// Disclosed view, as in [`crate::PinnedSnapshot::view`].
+    /// Disclosed view, as in [`crate::SnapshotRead::view`].
     #[inline]
     pub fn view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
     where
@@ -112,11 +113,11 @@ impl<'a, P, W> Confined<'a, P, W> {
     /// Disclosed view where the row exists. A hidden row answers as an
     /// absent one, and the answer depends on its absence.
     #[inline]
-    pub fn find<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<E::View>, Error>
+    pub fn get_view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<E::View>, Error>
     where
         P: Declares<Entity, E>,
     {
-        self.inner.find::<E>(id)
+        self.inner.get_view::<E>(id)
     }
 
     #[inline]
@@ -129,7 +130,7 @@ impl<'a, P, W> Confined<'a, P, W> {
 
     /// The occurrence under this owner and semantic key, if there is one.
     #[inline]
-    pub fn class_child_keyed<E: ClassChild>(
+    pub fn get_child<E: ClassChild>(
         &self,
         owner: EntityRef<E::Owner>,
         key: &[u8],
@@ -137,7 +138,7 @@ impl<'a, P, W> Confined<'a, P, W> {
     where
         P: Declares<Entity, E>,
     {
-        self.inner.class_child_keyed::<E>(owner, key)
+        self.inner.get_child::<E>(owner, key)
     }
 
     /// Project the selected fields of one row. Missing and withheld results
@@ -191,8 +192,8 @@ impl ConfinedCore<'_> {
         }
     }
 
-    fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error> {
-        self.whole::<E, _>(id, || self.snapshot.get(id))
+    fn get_row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error> {
+        self.whole::<E, _>(id, || self.snapshot.get_row(id))
     }
 
     fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error> {
@@ -203,10 +204,8 @@ impl ConfinedCore<'_> {
         self.whole::<E, _>(id, || self.snapshot.view(id))
     }
 
-    fn find<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<E::View>, Error> {
-        self.whole::<E, _>(id, || {
-            (self.snapshot).with_row(id, |row| row.map(|r| r.view()).transpose())
-        })
+    fn get_view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<E::View>, Error> {
+        self.whole::<E, _>(id, || self.snapshot.get_view(id))
     }
 
     /// Reads one whole row, recorded first so that its absence counts too.
@@ -230,7 +229,7 @@ impl ConfinedCore<'_> {
         })
     }
 
-    fn class_child_keyed<E: ClassChild>(
+    fn get_child<E: ClassChild>(
         &self,
         owner: EntityRef<E::Owner>,
         key: &[u8],

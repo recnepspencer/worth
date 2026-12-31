@@ -104,8 +104,8 @@ fn ledger(
             }
         })
         .produce_rows::<Claim>(|r, step, rows| {
-            let position = r.field(step, Step::POSITION)?;
-            let amount = r.field(step, Step::AMOUNT)?;
+            let position = r.read_field(step, Step::POSITION)?;
+            let amount = r.read_field(step, Step::AMOUNT)?;
             if position < 10 {
                 rows.put(
                     Ordinal(0),
@@ -119,15 +119,15 @@ fn ledger(
             Ok(amount)
         })
         .produce::<Review>(move |r, step| {
-            if r.field(step, Step::POSITION)? < 10 {
+            if r.read_field(step, Step::POSITION)? < 10 {
                 return Ok(0);
             }
-            let book = r.field(step, Step::BOOK)?;
-            let basis = r.field(book, Book::BASIS)?;
-            r.field(book, Book::REFRESH)?;
+            let book = r.read_field(step, Step::BOOK)?;
+            let basis = r.read_field(book, Book::BASIS)?;
+            r.read_field(book, Book::REFRESH)?;
             let mut entries = Vec::new();
             for prior in r.earlier().subjects()? {
-                let position = r.field(prior, Step::POSITION)?;
+                let position = r.read_field(prior, Step::POSITION)?;
                 if position < 10 {
                     entries.push((position, r.earlier().output::<Claim>(prior)?.unwrap()));
                 }
@@ -136,13 +136,13 @@ fn ledger(
             Ok(answer.unwrap_or(Some(999)).unwrap_or_default())
         })
         .produce::<Publish>(move |r, group| {
-            let basis = r.field(group.owner(), Book::BASIS)?;
-            r.field(group.owner(), Book::REFRESH)?;
+            let basis = r.read_field(group.owner(), Book::BASIS)?;
+            r.read_field(group.owner(), Book::REFRESH)?;
             let mut entries = Vec::new();
             for entry in r.members(&group)? {
                 entries.push((
-                    r.field(entry, Entry::POSITION)?,
-                    r.field(entry, Entry::AMOUNT)?,
+                    r.read_field(entry, Entry::POSITION)?,
+                    r.read_field(entry, Entry::AMOUNT)?,
                 ));
             }
             entries.sort_unstable();
@@ -214,8 +214,8 @@ fn pricing(
     Home::<Pricing>::builder(RamMedia::new(disk), config().workers(policy))
         .shared_eval::<Closed>(calculate)
         .produce::<Price>(|r, step| {
-            let position = r.field(step, Step::POSITION)?;
-            let basis = r.field(step, Step::AMOUNT)?;
+            let position = r.read_field(step, Step::POSITION)?;
+            let basis = r.read_field(step, Step::AMOUNT)?;
             let input = Closed {
                 basis,
                 entries: vec![],
@@ -285,7 +285,7 @@ fn assert_retry_refuses(calculate: Calculation) {
         let s = home.session(who).unwrap();
         let head = s.pin().unwrap().commit();
         let result = s
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 d.limit_settlement(
                     budget(COST + COST / 2, 1 << 20),
                     CancellationSource::new().token(),
@@ -333,7 +333,7 @@ fn assert_reopened_hit(calculate: Calculation, new_position: u64) {
             let who = principal(&home, "writer", OWNER);
             let s = home.session(who).unwrap();
             let (pair, _) = s
-                .act::<Edit, _>(Run::Fresh, who, None, |d| {
+                .act(Run::fresh(who, Edit {}), |d, _| {
                     let book = d.insert(Book {
                         basis: 1,
                         refresh: 0,
@@ -357,7 +357,7 @@ fn assert_reopened_hit(calculate: Calculation, new_position: u64) {
             let s = home.session(who).unwrap();
             let other = 1 - holder;
             let basis = [3, 4][holder];
-            s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+            s.act(Run::fresh(who, Edit {}), |d, _| {
                 d.set(pair[holder], Step::POSITION, 1)?;
                 d.set(pair[other], Step::POSITION, new_position)?;
                 d.set(pair[other], Step::AMOUNT, basis)
@@ -366,7 +366,7 @@ fn assert_reopened_hit(calculate: Calculation, new_position: u64) {
             .unwrap();
             let pin = s.pin().unwrap();
             for step in pair {
-                assert_eq!(pin.produced::<Price>(step).unwrap(), Some(basis));
+                assert_eq!(pin.output::<Price>(step).unwrap(), Some(basis));
             }
             assert_eq!(
                 home.diagnostics().shared_attempts::<Closed>().unwrap(),

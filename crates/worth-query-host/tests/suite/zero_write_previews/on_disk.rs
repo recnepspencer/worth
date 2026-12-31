@@ -73,7 +73,7 @@ fn previewed(drafted: &Drafted) -> EntityRef<Sheet> {
             Ok(wide)
         },
         |wide, snapshot| {
-            let produced = |sheet| snapshot.produced::<Render>(sheet);
+            let produced = |sheet| snapshot.output::<Render>(sheet);
             assert_eq!(produced(wide)?, Some(rendering(40_000)));
             assert_eq!(produced(base)?, Some(rendering(30_000)));
             assert_eq!(produced(large)?, Some(rendering(20_000)));
@@ -103,9 +103,9 @@ fn a_preview_reads_derived_and_authored_blobs_while_every_file_keeps_its_hash() 
         let pin = session.pin().unwrap();
         assert!(!pin.exists(wide).unwrap());
         assert_eq!(pin.view(*base).unwrap().size, 100);
-        assert_eq!(pin.produced::<Render>(*base).unwrap(), Some(rendering(100)));
+        assert_eq!(pin.output::<Render>(*base).unwrap(), Some(rendering(100)));
         assert_eq!(
-            pin.produced::<Render>(*large).unwrap(),
+            pin.output::<Render>(*large).unwrap(),
             Some(rendering(20_000))
         );
         let ((), next) = draw(session, |w| w.attach_blob(*base, Sheet::DRAWING, *staged)).unwrap();

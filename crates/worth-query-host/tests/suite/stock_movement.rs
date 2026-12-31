@@ -82,7 +82,7 @@ fn destination_changes_once() -> Test {
     let who = principal(&home, "manager", OWNER);
     let s = home.session(who)?;
     let ((item, bins), _) = s
-        .act::<Move, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Move {}), |d, _| {
             let bins = [
                 d.insert(Bin { aisle: 1 })?,
                 d.insert(Bin { aisle: 2 })?,
@@ -92,7 +92,7 @@ fn destination_changes_once() -> Test {
         })?
         .executed()?;
     let change = |target| {
-        s.act::<Move, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Move {}), |d, _| {
             d.set(item, Movement::BIN, target)
         })
         .and_then(Acted::executed)
@@ -128,11 +128,11 @@ fn destination_changes_once() -> Test {
         GrantTarget::Entity(item.id()),
     );
     let limited = home.session(clerk)?;
-    assert!(limited.pin()?.get(item)?.is_some());
-    assert!(limited.pin()?.get(bins[1])?.is_none());
+    assert!(limited.pin()?.get_row(item)?.is_some());
+    assert!(limited.pin()?.get_row(bins[1])?.is_none());
     let before = s.pin()?.commit();
     assert!(limited
-        .act::<Move, _>(Run::Fresh, clerk, None, |d| d.set(
+        .act(Run::fresh(clerk, Move {}), |d, _| d.set(
             item,
             Movement::BIN,
             None
@@ -152,7 +152,7 @@ fn withheld_destination_gives_the_same_refusal_as_a_withheld_empty_field() -> Te
         let who = principal(&home, "manager", OWNER);
         let s = home.session(who)?;
         let ((item, bin), _) = s
-            .act::<Move, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Move {}), |d, _| {
                 let bin = d.insert(Bin { aisle: 1 })?;
                 Ok((
                     d.insert(PrivateMovement {
@@ -173,10 +173,10 @@ fn withheld_destination_gives_the_same_refusal_as_a_withheld_empty_field() -> Te
         );
         let limited = home.session(clerk)?;
         assert_eq!(limited.pin()?.view(item)?.bin, Disclosed::Withheld);
-        assert!(limited.pin()?.get(bin)?.is_none());
+        assert!(limited.pin()?.get_row(bin)?.is_none());
         let before = s.pin()?.commit();
         let error = limited
-            .act::<Move, _>(Run::Fresh, clerk, None, |d| {
+            .act(Run::fresh(clerk, Move {}), |d, _| {
                 d.set(item, PrivateMovement::BIN, None)
             })
             .and_then(Acted::executed)
@@ -208,7 +208,7 @@ impl Stock {
         let who = principal(&home, "manager", OWNER);
         let s = home.session(who)?;
         let (bins, _) = s
-            .act::<Move, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Move {}), |d, _| {
                 Ok([
                     d.insert(Bin { aisle: 1 })?,
                     d.insert(Bin { aisle: 2 })?,
@@ -217,7 +217,7 @@ impl Stock {
             })?
             .executed()?;
         let (item, _) = s
-            .act::<Move, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Move {}), |d, _| {
                 d.insert(Movement {
                     bin: linked.then_some(bins[0]),
                 })
@@ -228,7 +228,7 @@ impl Stock {
 
     fn unrelated(&self) -> Test {
         self.s
-            .act::<Move, _>(Run::Fresh, self.s.principal(), None, |d| {
+            .act(Run::fresh(self.s.principal(), Move {}), |d, _| {
                 d.set(self.bins[2], Bin::AISLE, 99)
             })?
             .executed()?;
@@ -240,7 +240,7 @@ impl Stock {
         let fork = branches.create("remove")?;
         branches.switch(fork)?;
         self.s
-            .act::<Move, _>(Run::Fresh, self.s.principal(), None, |d| {
+            .act(Run::fresh(self.s.principal(), Move {}), |d, _| {
                 d.delete(self.item)
             })?
             .executed()?;
@@ -253,7 +253,7 @@ impl Stock {
 
     fn gone(&self) -> Test {
         let pin = self.s.pin()?;
-        assert!(pin.get(self.item)?.is_none());
+        assert!(pin.get_row(self.item)?.is_none());
         for bin in self.bins {
             assert!(!pin.edge::<Destination>(self.item, bin)?);
             assert!(pin.neighbors_in::<Destination>(bin, 2)?.steps().is_empty());
@@ -282,7 +282,7 @@ fn adopting_a_gesture_that_deletes_a_linked_source_removes_its_incidence() -> Te
     let stock = Stock::new(true)?;
     let gesture = stock.s.begin_gesture()?;
     gesture
-        .act::<Move, _>(Run::Fresh, gesture.principal(), None, |d| {
+        .act(Run::fresh(gesture.principal(), Move {}), |d, _| {
             d.delete(stock.item)
         })?
         .executed()?;
@@ -299,7 +299,7 @@ fn clearing_a_link_and_deleting_its_target_land_together() -> Test {
     branches.switch(fork)?;
     stock
         .s
-        .act::<Move, _>(Run::Fresh, stock.s.principal(), None, |d| {
+        .act(Run::fresh(stock.s.principal(), Move {}), |d, _| {
             d.set(stock.item, Movement::BIN, None)?;
             d.delete(stock.bins[0])
         })?
@@ -308,7 +308,7 @@ fn clearing_a_link_and_deleting_its_target_land_together() -> Test {
     stock.unrelated()?;
     branches.merge_branch(fork, None, None)?;
     let pin = stock.s.pin()?;
-    assert!(pin.get(stock.bins[0])?.is_none());
+    assert!(pin.get_row(stock.bins[0])?.is_none());
     assert_eq!(pin.row(stock.item)?.bin, None);
     assert!(pin
         .neighbors::<Destination>(stock.item, 2)?
@@ -326,7 +326,7 @@ fn a_concurrent_target_delete_is_reviewed_once_on_the_source_field() -> Test {
             let fork = branches.create("diverge")?;
             for (branch, side) in [(fork, Side::Source), (MAIN, Side::Target)] {
                 branches.switch(branch)?;
-                s.act::<Move, _>(Run::Fresh, s.principal(), None, |d| {
+                s.act(Run::fresh(s.principal(), Move {}), |d, _| {
                     if linking == side {
                         d.set(item, Movement::BIN, Some(bins[0]))
                     } else {
@@ -352,7 +352,7 @@ fn a_concurrent_target_delete_is_reviewed_once_on_the_source_field() -> Test {
                 assert_eq!(s.pin()?.row(bins[0])?.aisle, 1);
             } else {
                 let pin = s.pin()?;
-                assert!(pin.get(bins[0])?.is_none());
+                assert!(pin.get_row(bins[0])?.is_none());
                 assert_eq!(pin.row(item)?.bin, None);
                 assert!(pin.neighbors::<Destination>(item, 2)?.steps().is_empty());
             }

@@ -18,7 +18,7 @@ fn foreign_and_absent_roots_refuse_assignment_before_any_callback() {
     let target = s.pin().unwrap().named::<ShelfNames>(hidden).unwrap();
     let refuse = |branch| {
         s.branches().switch(branch).unwrap();
-        s.act::<Stock, _>(Run::Fresh, s.principal(), None, |d| {
+        s.act(Run::fresh(s.principal(), Stock {}), |d, _| {
             d.insert(
                 NewTicket {
                     warehouse: public,
@@ -49,7 +49,7 @@ fn foreign_and_absent_roots_refuse_assignment_before_any_callback() {
         reader
             .pin()
             .unwrap()
-            .produced::<Follow>(private_ticket)
+            .output::<Follow>(private_ticket)
             .unwrap(),
         Some(holders(vec![hidden.id()]))
     );
@@ -117,7 +117,7 @@ fn adding_a_withheld_split_sibling_changes_neither_bytes_nor_callbacks() {
         )
     });
     assert_eq!(
-        reader.pin().unwrap().produced::<Follow>(ticket).unwrap(),
+        reader.pin().unwrap().output::<Follow>(ticket).unwrap(),
         Some(holders(vec![a.id(), b.id(), c.id(), d.id()]))
     );
     assert_eq!(runs.load(Ordering::Relaxed), 2);
@@ -133,7 +133,7 @@ fn a_new_standing_waits_for_the_parcel_writer_to_finish_retiring_its_target() {
     let holder = EntityRef::new(parcels_now(&s)[0]).unwrap();
     let item = s.pin().unwrap().named::<ParcelNames>(holder).unwrap();
     let (order, receipt) = s
-        .act::<Stock, _>(Run::Fresh, s.principal(), None, |d| {
+        .act(Run::fresh(s.principal(), Stock {}), |d, _| {
             let order = d.insert(
                 NewOrder {
                     buyer,

@@ -49,7 +49,7 @@ fn depot() -> (Home<Depot>, Session<Depot>) {
     let (home, _) = Home::<Depot>::open(RamMedia::new(&RamDisk::new()), config()).unwrap();
     let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
     session
-        .act::<HandOver, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), HandOver {}), |d, _| {
             d.put_record(Custody {
                 code: text("a"),
                 holder: 7,
@@ -91,7 +91,7 @@ fn an_action_reads_an_owned_record_it_declares_to_read_or_to_write() {
     let who = session.principal();
     let key = [Value::text("a")];
     let (held, _) = session
-        .act::<Price, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Price {}), |d, _| {
             let held = d.record::<Custody>(&key)?;
             let cents = held.as_ref().map_or(0, |c| c.holder);
             d.put_record(Tariff {
@@ -104,7 +104,9 @@ fn an_action_reads_an_owned_record_it_declares_to_read_or_to_write() {
         .unwrap();
     assert_eq!(held.map(|c| c.holder), Some(7));
     let (held, _) = session
-        .act::<HandOver, _>(Run::Fresh, who, None, |d| d.record::<Custody>(&key))
+        .act(Run::fresh(who, HandOver {}), |d, _| {
+            d.record::<Custody>(&key)
+        })
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(held.map(|c| c.holder), Some(7));

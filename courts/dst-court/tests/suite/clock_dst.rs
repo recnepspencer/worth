@@ -132,7 +132,7 @@ fn rewrite_refused(world: &World) -> bool {
     let session = world.home().session(world.writer).expect("a session opens");
     let open = world.open;
     let written = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.set(open, super::governed_home::Item::AMOUNT, 4)
         })
         .and_then(Acted::executed);

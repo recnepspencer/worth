@@ -55,11 +55,11 @@ fn a_caught_read_through_another_declaration_settles_no_pair() {
             .produce_pairs::<Find>(move |reads, left, _| {
                 let load = if other {
                     let left = EntityRef::<OtherBlock>::new(left.id()).unwrap();
-                    let read = reads.field(left, OtherBlock::LOAD);
+                    let read = reads.read_field(left, OtherBlock::LOAD);
                     assert!(read.is_err());
                     read.unwrap_or(0)
                 } else {
-                    reads.field(left, Block::LOAD)?
+                    reads.read_field(left, Block::LOAD)?
                 };
                 Ok(Some(TouchOpen { load }))
             })
@@ -69,7 +69,7 @@ fn a_caught_read_through_another_declaration_settles_no_pair() {
         let who = principal(&home, "stacker", EDITOR);
         let session = home.session(who).unwrap();
         let before = session.pin().unwrap().commit();
-        let result = session.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        let result = session.act(Run::fresh(who, Edit {}), |d, _| {
             for x in [0.0, 0.5] {
                 d.insert(Block {
                     area: cube([x, 0.0, 0.0], 1.0),

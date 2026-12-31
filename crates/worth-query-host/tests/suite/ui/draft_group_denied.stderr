@@ -1,8 +1,8 @@
 error[E0277]: the trait bound `draft_group_read::ByCreditLimit: WorthReduction` is not satisfied
   --> tests/suite/ui/draft_group_denied.rs:21:19
    |
-21 |     let _ = draft.reduced::<ByCreditLimit>(&worth_query_decl::GroupRef::<Pockets>::new(account,(7,)));
-   |                   ^^^^^^^ unsatisfied trait bound
+21 |     let _ = draft.staged_total::<ByCreditLimit>(&worth_query_decl::GroupRef::<Pockets>::new(account,(7,)));
+   |                   ^^^^^^^^^^^^ unsatisfied trait bound
    |
 help: the trait `WorthReduction` is not implemented for `draft_group_read::ByCreditLimit`
   --> tests/suite/ui/draft_group_read.rs
@@ -19,8 +19,8 @@ help: the trait `WorthReduction` is implemented for `draft_group_read::ByPocket`
 error[E0277]: `draft_group_read::Bank` does not declare `draft_group_read::ByCreditLimit` as `Reduction`
   --> tests/suite/ui/draft_group_denied.rs:21:19
    |
-21 |     let _ = draft.reduced::<ByCreditLimit>(&worth_query_decl::GroupRef::<Pockets>::new(account,(7,)));
-   |                   ^^^^^^^ not declared as `Reduction` by this scope
+21 |     let _ = draft.staged_total::<ByCreditLimit>(&worth_query_decl::GroupRef::<Pockets>::new(account,(7,)));
+   |                   ^^^^^^^^^^^^ not declared as `Reduction` by this scope
    |
    = note: list `draft_group_read::ByCreditLimit` as `Reduction` directly or include its part
 help: the trait `ListedIn<Bank, Reduction>` is not implemented for `draft_group_read::ByCreditLimit`
@@ -36,21 +36,21 @@ help: the trait `ListedIn<Bank, Reduction>` is not implemented for `draft_group_
    = help: for that trait implementation, expected `worth_query_decl::Index`, found `Reduction`
    = note: required for `draft_group_read::Bank` to implement `worth_query_decl::program::listed::sealed::Holds<Reduction, draft_group_read::ByCreditLimit>`
    = note: required for `draft_group_read::Bank` to implement `Declares<Reduction, draft_group_read::ByCreditLimit>`
-note: required by a bound in `worth_query_host::write::reads::<impl Draft<'_, P, A>>::reduced`
+note: required by a bound in `worth_query_host::write::reads::<impl Draft<'_, P, A>>::staged_total`
   --> src/write/reads.rs
    |
-   |     pub fn reduced<R: WorthReduction>(
-   |            ------- required by a bound in this associated function
+   |     pub fn staged_total<R: WorthReduction>(
+   |            ------------ required by a bound in this associated function
 ...
    |         P: Declares<Reduction, R>,
-   |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::reads::<impl Draft<'_, P, A>>::reduced`
+   |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::reads::<impl Draft<'_, P, A>>::staged_total`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `Other` does not declare `draft_group_read::ByPocket` as `Reduction`
   --> tests/suite/ui/draft_group_denied.rs:22:21
    |
-22 |     let _ = foreign.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account,(7,)));
-   |                     ^^^^^^^ not declared as `Reduction` by this scope
+22 |     let _ = foreign.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account,(7,)));
+   |                     ^^^^^^^^^^^^ not declared as `Reduction` by this scope
    |
    = note: list `draft_group_read::ByPocket` as `Reduction` directly or include its part
 help: the trait `ListedIn<Other, Reduction>` is not implemented for `draft_group_read::ByPocket`
@@ -67,23 +67,23 @@ help: the trait `ListedIn<Other, Reduction>` is not implemented for `draft_group
    = help: for that trait implementation, expected `draft_group_read::Bank`, found `Other`
    = note: required for `Other` to implement `worth_query_decl::program::listed::sealed::Holds<Reduction, draft_group_read::ByPocket>`
    = note: required for `Other` to implement `Declares<Reduction, draft_group_read::ByPocket>`
-note: required by a bound in `worth_query_host::write::reads::<impl Draft<'_, P, A>>::reduced`
+note: required by a bound in `worth_query_host::write::reads::<impl Draft<'_, P, A>>::staged_total`
   --> src/write/reads.rs
    |
-   |     pub fn reduced<R: WorthReduction>(
-   |            ------- required by a bound in this associated function
+   |     pub fn staged_total<R: WorthReduction>(
+   |            ------------ required by a bound in this associated function
 ...
    |         P: Declares<Reduction, R>,
-   |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::reads::<impl Draft<'_, P, A>>::reduced`
+   |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::reads::<impl Draft<'_, P, A>>::staged_total`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/draft_group_denied.rs:23:83
+  --> tests/suite/ui/draft_group_denied.rs:23:88
    |
-23 |     let _ = draft.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(customer,(7,)));
-   |                                        ------------------------------------------ ^^^^^^^^ expected `EntityRef<Account>`, found `EntityRef<Customer>`
-   |                                        |
-   |                                        arguments to this function are incorrect
+23 |     let _ = draft.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(customer,(7,)));
+   |                                             ------------------------------------------ ^^^^^^^^ expected `EntityRef<Account>`, found `EntityRef<Customer>`
+   |                                             |
+   |                                             arguments to this function are incorrect
    |
    = note: expected struct `EntityRef<draft_group_read::Account>`
               found struct `EntityRef<draft_group_read::Customer>`

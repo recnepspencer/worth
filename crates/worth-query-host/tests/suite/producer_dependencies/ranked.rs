@@ -60,8 +60,8 @@ fn open(disk: &RamDisk, workers: usize) -> Home<Ledger> {
             worth_query_decl::Footprint::Keys(vec![account.id().slot()])
         })
         .produce::<Posted>(|r, id| {
-            let mut amount = r.field(id, Entry::AMOUNT)?;
-            if let Some(host) = r.field(id, Entry::CARRY)?
+            let mut amount = r.read_field(id, Entry::AMOUNT)?;
+            if let Some(host) = r.read_field(id, Entry::CARRY)?
                 && let Some(statement) = r.earlier().output::<Statement>(host)?
             {
                 amount += statement.iter().sum::<u64>();
@@ -108,7 +108,7 @@ fn edits(workers: usize) -> (Vec<Step>, Vec<u8>) {
             .iter()
             .map(|&id| {
                 (
-                    pin.produced::<Statement>(id).unwrap().unwrap(),
+                    pin.output::<Statement>(id).unwrap().unwrap(),
                     pin.stamp(id).unwrap().unwrap(),
                 )
             })
@@ -119,7 +119,7 @@ fn edits(workers: usize) -> (Vec<Step>, Vec<u8>) {
         home.checkpoint().unwrap();
     };
     let ((account, first, last), receipt) = session
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             let account = d.insert(Account { number: 1 })?;
             let last = d.insert(entry(account, 40, 4))?;
             let first = d.insert(entry(account, 20, 2))?;
@@ -131,19 +131,21 @@ fn edits(workers: usize) -> (Vec<Step>, Vec<u8>) {
     record(receipt, &[first, last]);
 
     let (middle, receipt) = session
-        .act::<Write, _>(Run::Fresh, who, None, |d| d.insert(entry(account, 30, 3)))
+        .act(Run::fresh(who, Write {}), |d, _| {
+            d.insert(entry(account, 30, 3))
+        })
         .and_then(Acted::executed)
         .unwrap();
     record(receipt, &[first, middle, last]);
     let (_, receipt) = session
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             d.set(middle, Entry::POSITION, 10)
         })
         .and_then(Acted::executed)
         .unwrap();
     record(receipt, &[middle, first, last]);
     let (_, receipt) = session
-        .act::<Write, _>(Run::Fresh, who, None, |d| d.delete(middle))
+        .act(Run::fresh(who, Write {}), |d, _| d.delete(middle))
         .and_then(Acted::executed)
         .unwrap();
     record(receipt, &[first, last]);
@@ -196,7 +198,7 @@ fn fill_gap(move_existing: bool) {
     let ((account, first), _) = home
         .session(who)
         .unwrap()
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             let account = d.insert(Account { number: 1 })?;
             Ok((account, d.insert(entry(account, 20, 2))?))
         })
@@ -207,7 +209,7 @@ fn fill_gap(move_existing: bool) {
     let home = open(&disk, 8);
     let session = home.session(who).unwrap();
     let (later, receipt) = session
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             d.insert(entry(account, u64::MAX, 1))
         })
         .and_then(Acted::executed)
@@ -215,7 +217,7 @@ fn fill_gap(move_existing: bool) {
     // One posting, two stages. The earlier entry stayed settled.
     assert_eq!(receipt.derived().evaluated, 3);
     let (_, receipt) = session
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             if move_existing {
                 d.set(later, Entry::POSITION, 0)
             } else {
@@ -225,7 +227,7 @@ fn fill_gap(move_existing: bool) {
         .and_then(Acted::executed)
         .unwrap();
     let pin = session.pin().unwrap();
-    assert_eq!(pin.produced::<Statement>(first).unwrap(), Some(vec![1, 2]));
+    assert_eq!(pin.output::<Statement>(first).unwrap(), Some(vec![1, 2]));
     assert_eq!(
         receipt.derived().evaluated,
         if move_existing { 4 } else { 5 }
@@ -238,7 +240,7 @@ fn ties_and_forward_references_refuse_the_whole_commit_but_swaps_are_atomic() {
     let who = principal(&home, "writer", EDITOR);
     let session = home.session(who).unwrap();
     let ((a, b), _) = session
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             let account = d.insert(Account { number: 1 })?;
             Ok((
                 d.insert(entry(account, 1, 1))?,
@@ -247,7 +249,9 @@ fn ties_and_forward_references_refuse_the_whole_commit_but_swaps_are_atomic() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let tied = session.act::<Write, _>(Run::Fresh, who, None, |d| d.set(b, Entry::POSITION, 1));
+    let tied = session.act(Run::fresh(who, Write {}), |d, _| {
+        d.set(b, Entry::POSITION, 1)
+    });
     assert!(matches!(
         tied,
         Err(Error::Invariant {
@@ -256,7 +260,7 @@ fn ties_and_forward_references_refuse_the_whole_commit_but_swaps_are_atomic() {
         })
     ));
     for target in [a, b] {
-        let forward = session.act::<Write, _>(Run::Fresh, who, None, |d| {
+        let forward = session.act(Run::fresh(who, Write {}), |d, _| {
             d.set(a, Entry::CARRY, Some(target))
         });
         assert!(
@@ -270,7 +274,7 @@ fn ties_and_forward_references_refuse_the_whole_commit_but_swaps_are_atomic() {
             "{forward:?}"
         );
     }
-    let cycle = session.act::<Write, _>(Run::Fresh, who, None, |d| {
+    let cycle = session.act(Run::fresh(who, Write {}), |d, _| {
         d.set(a, Entry::CARRY, Some(b))?;
         d.set(b, Entry::CARRY, Some(a))
     });
@@ -282,17 +286,21 @@ fn ties_and_forward_references_refuse_the_whole_commit_but_swaps_are_atomic() {
         })
     ));
     session
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             d.set(a, Entry::POSITION, 2)?;
             d.set(b, Entry::POSITION, 1)
         })
         .and_then(Acted::executed)
         .unwrap();
     session
-        .act::<Write, _>(Run::Fresh, who, None, |d| d.set(a, Entry::CARRY, Some(b)))
+        .act(Run::fresh(who, Write {}), |d, _| {
+            d.set(a, Entry::CARRY, Some(b))
+        })
         .and_then(Acted::executed)
         .unwrap();
-    let reversed = session.act::<Write, _>(Run::Fresh, who, None, |d| d.set(b, Entry::POSITION, 3));
+    let reversed = session.act(Run::fresh(who, Write {}), |d, _| {
+        d.set(b, Entry::POSITION, 3)
+    });
     assert!(matches!(
         reversed,
         Err(Error::ProducerDefect {
@@ -301,7 +309,7 @@ fn ties_and_forward_references_refuse_the_whole_commit_but_swaps_are_atomic() {
         })
     ));
     assert_eq!(
-        session.pin().unwrap().produced::<Statement>(a).unwrap(),
+        session.pin().unwrap().output::<Statement>(a).unwrap(),
         Some(vec![2, 3])
     );
 }
@@ -313,7 +321,7 @@ fn other_owners_have_independent_ranks_and_hidden_balances_read_as_absent() {
     let reader = principal(&home, "reader", VIEWER);
     let session = home.session(who).unwrap();
     let ((local, hidden), _) = session
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             let a = d.insert(Account { number: 1 })?;
             let b = d.insert(Account { number: 2 })?;
             let local = d.insert(entry(a, 2, 9))?;
@@ -324,21 +332,25 @@ fn other_owners_have_independent_ranks_and_hidden_balances_read_as_absent() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let shown = || session.pin().unwrap().produced::<Statement>(local).unwrap();
+    let shown = || session.pin().unwrap().output::<Statement>(local).unwrap();
     assert_eq!(shown(), Some(vec![9]));
     let (_, receipt) = session
-        .act::<Write, _>(Run::Fresh, who, None, |d| d.set(hidden, Entry::AMOUNT, 100))
+        .act(Run::fresh(who, Write {}), |d, _| {
+            d.set(hidden, Entry::AMOUNT, 100)
+        })
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(receipt.derived().evaluated, 3);
     session
-        .act::<Write, _>(Run::Fresh, who, None, |d| d.set(local, Entry::CARRY, None))
+        .act(Run::fresh(who, Write {}), |d, _| {
+            d.set(local, Entry::CARRY, None)
+        })
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(shown(), Some(vec![9]));
     let pin = home.session(reader).unwrap().pin().unwrap();
     assert!(matches!(
-        pin.produced::<Statement>(local),
+        pin.output::<Statement>(local),
         Err(Error::Withheld { .. })
     ));
 }

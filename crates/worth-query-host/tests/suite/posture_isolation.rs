@@ -167,7 +167,7 @@ pub(super) fn drive_in(home: Home<Drive>) -> (Home<Drive>, Session<Drive>, Sessi
     }
     let editor = home.session(editor).unwrap();
     let filed = editor
-        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
             let first = w.insert(Folder {
                 label: text("first"),
             })?;
@@ -200,7 +200,7 @@ pub(super) fn refile(
     (from, to): (EntityRef<Folder>, EntityRef<Folder>),
 ) {
     editor
-        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
             w.unrelate::<FiledIn>(doc, from)?;
             w.relate::<FiledIn>(doc, to)
         })
@@ -310,7 +310,7 @@ fn an_ordinary_data_commit_keeps_the_posture_the_memo_and_a_debounced_live_query
     assert!(matches!(page.poll(), Seen::Rows(_)));
     assert_eq!(seen(&home, &reader, doc), (7, Memo::Produced));
     editor
-        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
             w.insert(Folder {
                 label: text("third"),
             })?;
@@ -345,7 +345,7 @@ fn the_posture_watch_is_told_of_a_revocation_and_an_edge_move_but_not_of_data() 
     let governance = home.governance();
     let watch = governance.watch_postures().unwrap();
     editor
-        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
             w.put(doc, Doc { size: 8 })
         })
         .and_then(Acted::executed)

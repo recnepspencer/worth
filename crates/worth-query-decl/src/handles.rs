@@ -71,6 +71,12 @@ impl<E> EntityRef<E> {
     }
 }
 
+impl<E> From<EntityRef<E>> for EntityId {
+    fn from(entity: EntityRef<E>) -> Self {
+        entity.id()
+    }
+}
+
 impl<E> Clone for EntityRef<E> {
     fn clone(&self) -> Self {
         *self

@@ -92,7 +92,7 @@ fn interrupted_streams_rearm_on_resync() {
                     trace.op(step, "publish");
                     let amount = i64::try_from(step + 1).expect("small step");
                     editor
-                        .act::<Edit, _>(Run::Fresh, ids.editor, None, |w| {
+                        .act(Run::fresh(ids.editor, Edit {}), |w, _| {
                             w.set(ids.ledger, Ledger::AMOUNT, amount)
                         })
                         .and_then(Acted::executed)

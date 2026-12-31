@@ -46,7 +46,7 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::{Action, Declares, Latest, Reviewed, WorthAction};
 use worth_relational::{BranchHead, ExpectedSharingToken, Reader, MAIN};
 
-pub use approval::{ActionPlan, Approval};
+pub use approval::Approval;
 pub use attributed::{FieldConflict, LandedEdge, LandedRow};
 
 pub use branches::SessionBranches;
@@ -231,45 +231,42 @@ impl<P> Session<P> {
     fn settle_from(&self, target: Standing, from: Option<BranchId>) -> Result<(), Error> {
         self.inner.settle_from(target, from)
     }
-    /// Runs latest action `A` on `subject` on the session's branch,
-    /// writing through `write` only what `A` declares. `A` is admitted first: refused on a
-    /// speculative branch when it sends an external effect, and with the fresh `proof` it
-    /// demands (issued for [`action_intent`](crate::action_intent)) spent in its own commit.
-    /// `run` says whether the call commits anew ([`Run::Fresh`]) or at most once per idempotency
-    /// key ([`Run::Keyed`]); a commit another landed before reruns `write` on the new head only
-    /// when that commit moved a row `write` read. For actions declared with
-    /// `basis = reviewed`, use [`Self::act_reviewed`].
+    /// Run a latest action. Each attempt borrows the same typed input.
+    /// A matching keyed replay returns its receipt without invoking the callback.
+    /// Reviewed-head actions use [Self::act_reviewed].
     #[inline]
-    pub fn act<A: WorthAction<Basis = Latest>, R>(
+    pub fn act<A: WorthAction<Basis = Latest> + worth_query_decl::WorthRow, R>(
         &self,
-        run: Run,
-        subject: EntityId,
-        proof: Option<&FreshAuthProof>,
-        write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
+        run: Run<'_, A>,
+        write: impl FnMut(&mut Draft<'_, P, A>, &A) -> Result<R, Error>,
     ) -> Result<Acted<R>, Error>
     where
         P: Declares<Action, A>,
     {
-        self.try_act(run, subject, proof, write)
+        self.try_act(run, write)
     }
-    /// [`Session::act`] whose writes may refuse with the application's own error `E`: a refusal
-    /// `write` raises lands nothing, rolling the draft back, and comes back as raised; a refusal
-    /// of the front door comes back through `E`'s `From<Error>`. Name `E` where the call is
-    /// made, `session.try_act::<A, _, AppError>(..)`.
+
+    /// Run an action whose callback may refuse with an application error.
     #[inline]
-    pub fn try_act<A: WorthAction<Basis = Latest>, R, E: From<Error>>(
+    pub fn try_act<A: WorthAction<Basis = Latest> + worth_query_decl::WorthRow, R, E: From<Error>>(
         &self,
-        run: Run,
-        subject: EntityId,
-        proof: Option<&FreshAuthProof>,
-        mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
+        run: Run<'_, A>,
+        mut write: impl FnMut(&mut Draft<'_, P, A>, &A) -> Result<R, E>,
     ) -> Result<Acted<R>, E>
     where
         P: Declares<Action, A>,
     {
-        let target = (self.branch()?, self.inner.actor);
-        let claim = (subject, proof, None);
-        crate::write::act(&self.inner.core, target, claim, None, run, &mut write, None)
+        let branch = self.branch()?;
+        let request = run.resolve(branch)?;
+        crate::write::act(
+            &self.inner.core,
+            (branch, self.inner.actor),
+            (request.subject, request.proof, None),
+            request.approved,
+            request.repeat,
+            &mut |draft| write(draft, &request.input),
+            None,
+        )
     }
     /// The current position for history and conditional deletion, including previews.
     #[inline]

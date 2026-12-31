@@ -93,7 +93,7 @@ fn grant_for_purpose(home: &Home<Vault>, label: &str, who: EntityId, ability: Ab
 
 fn seed_order(session: &Session<Vault>, price: i64) -> worth_query_decl::EntityRef<Order> {
     session
-        .act::<EditOrder, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), EditOrder {}), |w, _| {
             w.insert(Order {
                 price,
                 approved: false,
@@ -121,21 +121,34 @@ fn purpose_bound_custom_grant_cannot_replay_keyed_action_or_enter_fresh_action()
     let session = home.session(who).unwrap();
     let order = seed_order(&session, 10);
 
-    let keyed = || Run::Keyed {
-        key: RunKey::unbounded([5; 32]),
-        request: [6; 32],
-    };
+    let keyed = || Some(RunKey::unbounded([5; 32]).with_request([6; 32]));
     assert!(matches!(
         session
-            .act::<ApproveOrder, _>(keyed(), order.id(), None, |w| {
-                w.set(order, Order::APPROVED, true)
-            })
+            .act(
+                {
+                    let request = Run::fresh(order, ApproveOrder {});
+                    match keyed() {
+                        Some(key) => request.with_request_key(key),
+                        None => request,
+                    }
+                },
+                |w, _| { w.set(order, Order::APPROVED, true) }
+            )
             .unwrap(),
         Acted::Executed(..)
     ));
     assert!(matches!(
         session
-            .act::<ApproveOrder, _>(keyed(), order.id(), None, |_| Ok(()))
+            .act(
+                {
+                    let request = Run::fresh(order, ApproveOrder {});
+                    match keyed() {
+                        Some(key) => request.with_request_key(key),
+                        None => request,
+                    }
+                },
+                |_, _| Ok(())
+            )
             .unwrap(),
         Acted::Replayed { .. }
     ));
@@ -158,14 +171,23 @@ fn purpose_bound_custom_grant_cannot_replay_keyed_action_or_enter_fresh_action()
         )
         .unwrap());
 
-    let replayed = scoped.act::<ApproveOrder, _>(keyed(), order.id(), None, |_| Ok(()));
+    let replayed = scoped.act(
+        {
+            let request = Run::fresh(order, ApproveOrder {});
+            match keyed() {
+                Some(key) => request.with_request_key(key),
+                None => request,
+            }
+        },
+        |_, _| Ok(()),
+    );
     assert!(
         matches!(replayed, Err(Error::Authz(_))),
         "purpose-bound custom grant must not replay keyed receipt: {replayed:?}"
     );
 
     let mut entered = false;
-    let fresh = scoped.act::<ApproveOrder, _>(Run::Fresh, order.id(), None, |_| {
+    let fresh = scoped.act(Run::fresh(order, ApproveOrder {}), |_, _| {
         entered = true;
         Ok(())
     });
@@ -201,10 +223,13 @@ fn purpose_bound_custom_grant_cannot_pass_action_step_up() {
         .unwrap();
     let scoped = home.session(who).unwrap().with_purpose(Some(PURPOSE));
     let mut entered = false;
-    let refused = scoped.act::<CertifyOrder, _>(Run::Fresh, order.id(), Some(&proof), |_| {
-        entered = true;
-        Ok(())
-    });
+    let refused = scoped.act(
+        Run::fresh(order, CertifyOrder {}).with_proof(&proof),
+        |_, _| {
+            entered = true;
+            Ok(())
+        },
+    );
     assert!(
         matches!(
             refused,
@@ -226,7 +251,9 @@ fn purpose_bound_custom_grant_cannot_record_escalated_manual_conflict_choice() {
     let feature = session.branches().create("price-cut").unwrap();
     session.branches().switch(feature).unwrap();
     session
-        .act::<EditOrder, _>(Run::Fresh, who, None, |w| w.set(order, Order::PRICE, 6))
+        .act(Run::fresh(who, EditOrder {}), |w, _| {
+            w.set(order, Order::PRICE, 6)
+        })
         .and_then(Acted::executed)
         .unwrap();
     session.branches().switch(MAIN).unwrap();
@@ -278,7 +305,7 @@ fn purpose_bound_custom_grant_cannot_read_signed_merge_published_status() {
     );
     pub_session.branches().switch(source).unwrap();
     pub_session
-        .act::<EditOrder, _>(Run::Fresh, publisher, None, |w| {
+        .act(Run::fresh(publisher, EditOrder {}), |w, _| {
             w.set(order, Order::PRICE, 12)
         })
         .and_then(Acted::executed)

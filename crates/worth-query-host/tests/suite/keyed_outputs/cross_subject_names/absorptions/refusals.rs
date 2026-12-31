@@ -127,7 +127,7 @@ fn a_parcel_of_another_warehouse_neither_keeps_nor_joins() {
 fn a_crate_neither_keeps_nor_joins_a_parcel() {
     let w = setup(&RamDisk::new(), &["right=r", ""]);
     let crates = |plan: &str, parcels: &str| {
-        w.s.act::<Arrange, _>(Run::Fresh, w.s.principal(), None, |d| {
+        w.s.act(Run::fresh(w.s.principal(), Arrange {}), |d, _| {
             d.set(w.shelves[0], Shelf::PARCELS, text(parcels))?;
             d.set(w.shelves[1], Shelf::CRATES, text(plan))
         })

@@ -106,8 +106,8 @@ fn config() -> HomeConfig {
 fn open_dir(dir: &Path, mode: DirectoryMode) -> Home<CompositeProgram> {
     Home::<CompositeProgram>::directory(dir, mode, config())
         .produce::<PartMetricsProducer>(|reads, id| {
-            let name = reads.field(id, CompositePart::NAME)?;
-            let geom = reads.field(id, CompositePart::GEOM)?;
+            let name = reads.read_field(id, CompositePart::NAME)?;
+            let geom = reads.read_field(id, CompositePart::GEOM)?;
             let sum = geom
                 .as_bytes()
                 .iter()
@@ -153,10 +153,12 @@ fn setup_principal(home: &Home<CompositeProgram>) -> EntityId {
 
 fn act<T>(
     session: &Session<CompositeProgram>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, CompositeProgram, Place>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, CompositeProgram, Place>) -> Result<T, Error>,
 ) -> T {
     session
-        .act::<Place, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Place {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .unwrap()
         .0

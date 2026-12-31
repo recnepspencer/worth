@@ -15,7 +15,7 @@ use super::fixture::{config, config_at, open_on, part, principal, Cad, Edit, EDI
 
 fn edit(session: &Session<Cad>, name: &str) {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part(name, 0, 1))
         })
         .and_then(Acted::executed)

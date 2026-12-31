@@ -56,8 +56,8 @@ worth_program! {
 pub fn inspect(
     draft: &mut Draft<'_, Bank, Inspect>,
     owner: EntityRef<Account>,
-) -> Result<(u64, i128), Error> {
-    draft.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner, (7,)))
+) -> Result<worth_query_host::SignedTotal, Error> {
+    draft.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner, (7,)))
 }
 
 fn main() {}

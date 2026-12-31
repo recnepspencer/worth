@@ -15,7 +15,7 @@ fn row_and_field_edits_keep_disclosed_blobs_but_cannot_copy_another() {
         else {
             panic!("the editor sees the drawing")
         };
-        editor.act::<Edit, _>(Run::Fresh, vault.id(), None, |draft| {
+        editor.act(Run::fresh(vault, Edit {}), |draft, _| {
             draft.put(
                 vault,
                 Vault {
@@ -28,7 +28,7 @@ fn row_and_field_edits_keep_disclosed_blobs_but_cannot_copy_another() {
     };
     replace(vault).unwrap().executed().unwrap();
     editor
-        .act::<Edit, _>(Run::Fresh, other.id(), None, |draft| {
+        .act(Run::fresh(other, Edit {}), |draft, _| {
             draft.set(other, Vault::LABEL, text("renamed"))
         })
         .unwrap()
@@ -64,7 +64,7 @@ fn replacing_a_withheld_blob_refuses_equal_and_unequal_guesses_identically() {
             panic!("the editor sees the drawing")
         };
         let error = blind
-            .act::<Edit, _>(Run::Fresh, vault.id(), None, |draft| {
+            .act(Run::fresh(vault, Edit {}), |draft, _| {
                 draft.put(vault, Vault { drawing, ..empty() })
             })
             .unwrap_err();
@@ -92,7 +92,7 @@ fn a_scope_move_keeps_blob_content_and_transfers_disclosure_without_another_uplo
     assert_eq!(read_all(&old, vault), b"retained");
     assert!(!reader.pin().unwrap().exists(vault).unwrap());
     editor
-        .act::<Edit, _>(Run::Fresh, vault.id(), None, |draft| {
+        .act(Run::fresh(vault, Edit {}), |draft, _| {
             draft.move_scope(vault, scope)
         })
         .unwrap()

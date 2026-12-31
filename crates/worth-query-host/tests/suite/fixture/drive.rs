@@ -65,7 +65,7 @@ pub fn seen_size<P: Declares<Entity, Doc>, W>(
     c: &Confined<'_, P, W>,
     doc: &EntityRef<Doc>,
 ) -> Result<i64, Demanded<NoRefusal>> {
-    Ok(c.get(*doc)?.map_or(-1, |doc| doc.size))
+    Ok(c.get_row(*doc)?.map_or(-1, |doc| doc.size))
 }
 
 pub fn relay_size(

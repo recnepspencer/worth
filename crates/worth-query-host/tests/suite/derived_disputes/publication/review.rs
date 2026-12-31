@@ -18,7 +18,7 @@ fn one_draft_keeps_all_four_families_across_review_rounds() {
     }
     let ((moved, deleted), _) = w
         .actor
-        .act::<Edit, _>(Run::Fresh, w.actor.principal(), None, |d| {
+        .act(Run::fresh(w.actor.principal(), Edit {}), |d, _| {
             Ok((
                 d.insert(Key {
                     name: text("moving"),
@@ -36,7 +36,7 @@ fn one_draft_keeps_all_four_families_across_review_rounds() {
     for (branch, name, scope) in [(source, "incoming", a), (MAIN, "local", z)] {
         b.switch(branch).unwrap();
         w.actor
-            .act::<Edit, _>(Run::Fresh, w.billing.id(), None, |d| {
+            .act(Run::fresh(w.billing, Edit {}), |d, _| {
                 d.set(w.billing, Key::NAME, text(name))?;
                 d.move_scope(moved, scope)?;
                 if branch == MAIN {
@@ -125,7 +125,7 @@ fn merge_review_keeps_the_receivers_derived_prerequisite() {
             .actor
             .pin()
             .unwrap()
-            .produced::<EffectivePolicy>(w.reports)
+            .output::<EffectivePolicy>(w.reports)
             .unwrap();
         assert_eq!(action, Some(if expected == 1 { Allow } else { Deny }));
     }

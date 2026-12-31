@@ -23,8 +23,8 @@ impl<K, D> Declaration for Listing<K, D> { type Is = D; }
 type Internal =
     <<<<<Identity as ProgramScope>::Declared as First>::Is as Second>::Is as Ninth>::Is as Declaration>::Is;
 
-fn write(session: &Session<Identity>) -> Result<(), Error> {
-    session.try_act::<Internal, (), Error>(Run::Fresh, session.principal(), None, |_| Ok(()))?;
+fn write(session: &Session<Identity>, input: Internal) -> Result<(), Error> {
+    session.try_act::<_, (), Error>(Run::fresh(session.principal(), input), |_, _| Ok(()))?;
     Ok(())
 }
 

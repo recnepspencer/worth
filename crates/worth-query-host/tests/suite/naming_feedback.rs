@@ -133,23 +133,27 @@ fn a_writer_held_for_its_names_still_reads_the_scalar_it_waits_on() {
             rows.name(peg, NamePlan::birth::<LeftNames>(&Ordinal(0)))?;
             Ok(height)
         })
-        .produce::<Height>(|r, board| Ok(2 + u64::from(r.field(board, Board::TILTED)?)))
+        .produce::<Height>(|r, board| Ok(2 + u64::from(r.read_field(board, Board::TILTED)?)))
         .open()
         .unwrap()
         .0;
     let who = principal(&home, "player", OWNER);
     let s = home.session(who).unwrap();
     let (board, _) = s
-        .act::<Tilt, _>(Run::Fresh, who, None, |d| d.insert(Board { tilted: false }))
+        .act(Run::fresh(who, Tilt {}), |d, _| {
+            d.insert(Board { tilted: false })
+        })
         .and_then(Acted::executed)
         .unwrap();
     let pin = s.pin().unwrap();
     let peg = pin.query(Lefts).unwrap().rows()[0].id().unwrap();
     let name = pin.name_of(peg.id()).unwrap().unwrap();
     assert_eq!(pin.row(peg).unwrap().height, 2);
-    s.act::<Tilt, _>(Run::Fresh, who, None, |d| d.set(board, Board::TILTED, true))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Tilt {}), |d, _| {
+        d.set(board, Board::TILTED, true)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     let raised = s.pin().unwrap();
     assert_eq!(raised.row(peg).unwrap().height, 3);
     assert_eq!(raised.name_of(peg.id()).unwrap(), Some(name));

@@ -3,7 +3,7 @@ use super::*;
 
 fn deny(w: &World, rule: RuleId) {
     w.actor
-        .act::<Edit, _>(Run::Fresh, rule.id(), None, |d| {
+        .act(Run::fresh(rule, Edit {}), |d, _| {
             d.set(rule, Rule::ACTION, Deny)
         })
         .and_then(Acted::executed)
@@ -47,7 +47,7 @@ fn editing_a_shared_rule_against_an_insert_requires_a_direction_in_either_merge_
         let pin = w.actor.pin().unwrap();
         assert!(pin.exists(b).unwrap());
         assert_eq!(
-            pin.produced::<EffectivePolicy>(w.reports).unwrap(),
+            pin.output::<EffectivePolicy>(w.reports).unwrap(),
             Some(Deny)
         );
     }
@@ -59,7 +59,7 @@ pub(super) fn activate_against_edit(w: &World, disagree: bool) -> BranchId {
     let a = insert(&w.actor, MAIN, w.reports, b"a", Allow);
     let b = insert(&w.actor, MAIN, w.reports, b"b", Allow);
     w.actor
-        .act::<Edit, _>(Run::Fresh, b.id(), None, |d| {
+        .act(Run::fresh(b, Edit {}), |d, _| {
             d.unrelate::<Applies>(b, w.reports)
         })
         .and_then(Acted::executed)
@@ -73,7 +73,7 @@ pub(super) fn activate_against_edit(w: &World, disagree: bool) -> BranchId {
     }
     branches.switch(fork).unwrap();
     w.actor
-        .act::<Edit, _>(Run::Fresh, b.id(), None, |d| {
+        .act(Run::fresh(b, Edit {}), |d, _| {
             d.relate::<Applies>(b, w.reports)
         })
         .and_then(Acted::executed)
@@ -82,7 +82,7 @@ pub(super) fn activate_against_edit(w: &World, disagree: bool) -> BranchId {
         w.actor
             .pin()
             .unwrap()
-            .produced::<EffectivePolicy>(w.reports)
+            .output::<EffectivePolicy>(w.reports)
             .unwrap(),
         Some(Allow)
     );
@@ -102,7 +102,7 @@ fn a_new_dispute_between_shared_rules_requires_a_direction() {
     assert!(review.landed_edges().is_none());
     assert_eq!(
         review
-            .with_candidate(|p| p.produced::<EffectivePolicy>(w.reports))
+            .with_candidate(|p| p.output::<EffectivePolicy>(w.reports))
             .unwrap(),
         Some(Ambiguous)
     );
@@ -128,7 +128,7 @@ fn pairs_already_reported_on_either_input_stay_out_of_the_merge_review() {
             w.actor
                 .pin_branch(branch)
                 .unwrap()
-                .produced::<EffectivePolicy>(w.reports)
+                .output::<EffectivePolicy>(w.reports)
                 .unwrap(),
             Some(Ambiguous)
         );
@@ -153,14 +153,14 @@ fn reapplication_recognizes_a_pair_reported_by_the_original_source_before_it_mov
 
     branches.switch(w.source).unwrap();
     w.actor
-        .act::<Edit, _>(Run::Fresh, b.id(), None, |d| d.set(b, Rule::ACTION, Allow))
+        .act(Run::fresh(b, Edit {}), |d, _| d.set(b, Rule::ACTION, Allow))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(
         w.actor
             .pin()
             .unwrap()
-            .produced::<EffectivePolicy>(w.reports)
+            .output::<EffectivePolicy>(w.reports)
             .unwrap(),
         Some(Allow)
     );
@@ -170,7 +170,7 @@ fn reapplication_recognizes_a_pair_reported_by_the_original_source_before_it_mov
         w.actor
             .pin()
             .unwrap()
-            .produced::<EffectivePolicy>(w.reports)
+            .output::<EffectivePolicy>(w.reports)
             .unwrap(),
         Some(Ambiguous)
     );
@@ -178,7 +178,7 @@ fn reapplication_recognizes_a_pair_reported_by_the_original_source_before_it_mov
 
 fn rename_reports(w: &World, name: &str) {
     w.actor
-        .act::<Edit, _>(Run::Fresh, w.reports.id(), None, |d| {
+        .act(Run::fresh(w.reports, Edit {}), |d, _| {
             d.set(w.reports, Key::NAME, text(name))
         })
         .and_then(Acted::executed)

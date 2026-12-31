@@ -220,8 +220,7 @@ impl crate::write::EditStageCore<'_> {
             Placement::Owner => self.tx.create_owner(layout.table(), self.scope)?,
             Placement::Child(owner) => self.tx.create_child(layout.table(), owner)?,
             Placement::KeyedChild(owner, key) => {
-                self.tx
-                    .insert_class_child_keyed(layout.table(), owner, key)?
+                self.tx.insert_child(layout.table(), owner, key)?
             }
             Placement::Principal(id) => {
                 self.tx.insert(id, self.scope)?;

@@ -59,7 +59,7 @@ fn environment_preview_spends_only_its_attachment_ticket() {
 fn attachment_on_fork(preview: bool) {
     use super::super::fixture::{config, principal, OWNER};
     use super::attach;
-    use worth_query_host::{EffectPosture, Run, MAIN};
+    use worth_query_host::{EffectPosture, MAIN};
 
     let disk = RamDisk::new();
     let reopen = || open_on(RamMedia::new(&disk), config());
@@ -74,7 +74,7 @@ fn attachment_on_fork(preview: bool) {
     };
     session.branches().switch(branch).unwrap();
     let ticket = upload(&session, b"revision");
-    attach(&session, record, ticket, Run::Fresh)
+    attach(&session, record, ticket, None)
         .unwrap()
         .executed()
         .unwrap();
@@ -90,7 +90,7 @@ fn attachment_on_fork(preview: bool) {
     let session = home.session(owner).unwrap();
     assert_eq!(session.branch().unwrap(), MAIN);
     assert_eq!(read_all(&session, record), b"original");
-    assert!(attach(&session, record, ticket, Run::Fresh).is_err());
+    assert!(attach(&session, record, ticket, None).is_err());
     session.branches().switch(branch).unwrap();
     assert_eq!(read_all(&session, record), b"revision");
     session.undo(&session.branch_head().unwrap()).unwrap();

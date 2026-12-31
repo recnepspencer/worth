@@ -35,7 +35,7 @@ fn window(boundary: Timestamp, opening: bool) -> (Arc<ManualClock>, Home<Cad>, S
     );
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 2, 1))
         })
         .and_then(Acted::executed)
@@ -175,7 +175,7 @@ fn told_beside_a_hidden_doc(refiled: bool, nth: u64) -> (Vec<String>, bool) {
     let clock = RefusedReads::new();
     let (_home, editor, reader, (_, second, shown)) = drive_on(config_at(clock.clone()));
     let (third, hidden) = editor
-        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
             let label = text("third");
             let (third, doc) = (w.insert(Folder { label })?, w.insert(Doc { size: 9 })?);
             w.relate::<FiledIn>(doc, second)?;
@@ -192,7 +192,7 @@ fn told_beside_a_hidden_doc(refiled: bool, nth: u64) -> (Vec<String>, bool) {
         Docs,
         || {
             editor
-                .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+                .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
                     w.set(shown, Doc::SIZE, 8)
                 })
                 .and_then(Acted::executed)

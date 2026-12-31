@@ -125,32 +125,32 @@ fn open(workers: usize) -> Home<Plate> {
             .into()
         })
         .produce::<Place>(|r, id| {
-            let own = r.field(id, Feature::AREA)?;
+            let own = r.read_field(id, Feature::AREA)?;
             if r.rank()? != Some(0) {
-                let part = r.field(id, Feature::PART)?;
+                let part = r.read_field(id, Feature::PART)?;
                 let probe = IndexProbe::overlapping(own).unwrap();
                 for hit in r.earlier().probe::<Cavities>(part, &probe)? {
-                    r.earlier().field(hit, Cavity::LABEL)?;
+                    r.earlier().read_field(hit, Cavity::LABEL)?;
                 }
             }
             Ok(own)
         })
         .produce_rows::<Machine>(|r, id, rows| {
-            let part = r.field(id, Feature::PART)?;
+            let part = r.read_field(id, Feature::PART)?;
             let area = r.output::<Place>(id)?.unwrap();
             let mut label = r.rank()?.unwrap();
             for hit in r
                 .earlier()
                 .probe::<Cavities>(part, &IndexProbe::overlapping(area).unwrap())?
             {
-                label += r.field(hit, Cavity::LABEL)?;
+                label += r.read_field(hit, Cavity::LABEL)?;
             }
             rows.put(Ordinal(0), NewCavity { area, label })?;
             Ok(label)
         })
         .produce_rows::<Trim>(|r, id, rows| {
-            let area = r.field(id, Cavity::AREA)?;
-            let label = r.field(id, Cavity::LABEL)?;
+            let area = r.read_field(id, Cavity::AREA)?;
+            let label = r.read_field(id, Cavity::LABEL)?;
             if label != 0 {
                 for at in 0..STRIPS {
                     let y = area.min()[1] + at as f64 * 0.5;
@@ -164,15 +164,15 @@ fn open(workers: usize) -> Home<Plate> {
             }
             Ok(label)
         })
-        .produce::<Grade>(|r, id| Ok(r.field(id, Strip::LABEL)? + 1))
+        .produce::<Grade>(|r, id| Ok(r.read_field(id, Strip::LABEL)? + 1))
         .produce::<Finish>(|r, id| {
-            let part = r.field(id, Strip::PART)?;
-            let area = r.field(id, Strip::AREA)?;
+            let part = r.read_field(id, Strip::PART)?;
+            let area = r.read_field(id, Strip::AREA)?;
             let [x, y] = area.min();
             let [u, v] = area.max();
             let near = SpatialBox::new([x - REACH, y - REACH], [u + REACH, v + REACH]).unwrap();
             let hits = r.probe::<Strips>(part, &IndexProbe::overlapping(near).unwrap())?;
-            let mut sum = hits.len() as u64 + r.field(id, Strip::LABEL)?;
+            let mut sum = hits.len() as u64 + r.read_field(id, Strip::LABEL)?;
             for hit in hits {
                 sum += r.output::<Grade>(hit)?.unwrap_or(0);
             }
@@ -228,7 +228,7 @@ fn designer(home: &Home<Plate>) -> Session<Plate> {
 type Hole = EntityRef<Feature>;
 
 fn drill(s: &Session<Plate>, part: EntityRef<Part>, holes: &[(u64, SpatialBox<2>)]) -> Vec<Hole> {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         let insert = |&(at, area)| {
             d.insert(Feature {
                 part,
@@ -244,7 +244,7 @@ fn drill(s: &Session<Plate>, part: EntityRef<Part>, holes: &[(u64, SpatialBox<2>
 }
 
 fn stock(s: &Session<Plate>) -> EntityRef<Part> {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         let part = d.insert(Part { number: 1 })?;
         let area = SpatialBox::new([-10., -10.], [810., 410.]).unwrap();
         d.insert(Feature {
@@ -260,7 +260,7 @@ fn stock(s: &Session<Plate>) -> EntityRef<Part> {
 }
 
 fn relocate(s: &Session<Plate>, hole: Hole, to: SpatialBox<2>) -> DerivedReport {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         d.set(hole, Feature::AREA, to)
     })
     .and_then(Acted::executed)
@@ -273,10 +273,10 @@ fn relocate(s: &Session<Plate>, hole: Hole, to: SpatialBox<2>) -> DerivedReport 
 fn outcome(s: &Session<Plate>, part: EntityRef<Part>, holes: &[Hole]) -> (Vec<u64>, Vec<u64>) {
     let pin = s.pin().unwrap();
     let totals = [
-        pin.produced::<Tally>(part).unwrap(),
-        pin.produced::<Ledger>(part).unwrap(),
+        pin.output::<Tally>(part).unwrap(),
+        pin.output::<Ledger>(part).unwrap(),
     ];
-    let cut = |hole: &Hole| pin.produced::<Machine>(*hole).unwrap().unwrap();
+    let cut = |hole: &Hole| pin.output::<Machine>(*hole).unwrap().unwrap();
     (
         totals.map(Option::unwrap).to_vec(),
         holes.iter().map(cut).collect(),
@@ -335,7 +335,7 @@ fn an_unchanged_total_is_cut_off_though_later_stages_reach_more_of_the_plate() {
             .unwrap()
     };
     let before = tally();
-    let total = || s.pin().unwrap().produced::<Tally>(part).unwrap().unwrap();
+    let total = || s.pin().unwrap().output::<Tally>(part).unwrap().unwrap();
     assert_eq!(total(), 210); // The twenty labels are 1 through 20.
 
     // Moving the cavity changes the strips but preserves Trim's label.
@@ -358,7 +358,7 @@ fn an_unchanged_total_is_cut_off_though_later_stages_reach_more_of_the_plate() {
 
     // Swapping two labels changes both scalar inputs but preserves their sum.
     // This time Tally must execute and cut off its equal answer exactly once.
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         d.set(holes[0], Feature::POSITION, 2)?;
         d.set(holes[1], Feature::POSITION, 1)
     })

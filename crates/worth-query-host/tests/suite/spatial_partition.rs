@@ -106,8 +106,8 @@ fn open(disk: &RamDisk, calls: Calls) -> Home<Map> {
 fn open_at(disk: &RamDisk, calls: Calls, area: SpatialBox<3>) -> Home<Map> {
     Home::<Map>::builder(RamMedia::new(disk), config())
         .produce::<Count>(move |r, id| {
-            let building = r.field(id, Display::BUILDING)?;
-            let floor = r.field(id, Display::FLOOR)?;
+            let building = r.read_field(id, Display::BUILDING)?;
+            let floor = r.read_field(id, Display::FLOOR)?;
             calls.lock().unwrap().push(floor);
             let query = IndexProbe::overlapping_in(floor, area).unwrap();
             Ok(r.probe::<Rooms>(building, &query)?.len() as u64)
@@ -132,8 +132,11 @@ fn open_at(disk: &RamDisk, calls: Calls, area: SpatialBox<3>) -> Home<Map> {
         .0
 }
 
-fn edit<T>(s: &Session<Map>, f: impl FnMut(&mut Draft<'_, Map, Edit>) -> Result<T, Error>) -> T {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, f)
+fn edit<T>(
+    s: &Session<Map>,
+    mut f: impl FnMut(&mut Draft<'_, Map, Edit>) -> Result<T, Error>,
+) -> T {
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -231,7 +234,7 @@ fn identical_coordinates_wake_only_the_changed_floor_even_after_reopen() {
             assert!(rows
                 .iter()
                 .all(|r| r.value(Room::FLOOR).unwrap().present() == Some(key)));
-            assert_eq!(pin.produced::<Count>(displays[i]).unwrap(), Some(count));
+            assert_eq!(pin.output::<Count>(displays[i]).unwrap(), Some(count));
             let change = after[i].since(before[i]).unwrap();
             assert_eq!(change.settlement.executions, wakes, "{action} floor {key}");
             if wakes == 0 {

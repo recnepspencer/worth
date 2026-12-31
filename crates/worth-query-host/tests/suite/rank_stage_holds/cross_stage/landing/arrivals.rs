@@ -66,18 +66,22 @@ fn land(change: Change) {
     let who = s.principal();
     let branches = s.branches();
     let fixed = |bias| {
-        s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.set(last, Member::BIAS, bias))
-            .and_then(Acted::executed)
-            .unwrap();
+        s.act(Run::fresh(who, Annotate {}), |d, _| {
+            d.set(last, Member::BIAS, bias)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
     };
     let crossed = matches!(change, Change::CrissCross | Change::ReverseCrissCross);
     let draft = if crossed {
         // Fork before z exists. Main changes the frame (base one), while
         // the draft gains z (base two). Merge the original heads both ways.
         let draft = branches.create("plans").unwrap();
-        s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.set(frame, Frame::REVISION, 1))
-            .and_then(Acted::executed)
-            .unwrap();
+        s.act(Run::fresh(who, Annotate {}), |d, _| {
+            d.set(frame, Frame::REVISION, 1)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
         branches.switch(draft).unwrap();
         Some(draft)
     } else {
@@ -91,9 +95,11 @@ fn land(change: Change) {
 
     let remove = matches!(change, Change::MergeRemoval | Change::PickRemoval);
     if remove {
-        s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.relate::<Note>(frame, original))
-            .and_then(Acted::executed)
-            .unwrap();
+        s.act(Run::fresh(who, Annotate {}), |d, _| {
+            d.relate::<Note>(frame, original)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
         assert!(s.pin().unwrap().edge::<Note>(frame, original).unwrap());
     }
 
@@ -122,7 +128,7 @@ fn land(change: Change) {
     if change == Change::Adopt {
         let gesture = s.begin_gesture().unwrap();
         gesture
-            .act::<Annotate, _>(Run::Fresh, who, None, plan)
+            .act(Run::fresh(who, Annotate {}), |draft, _| plan(draft))
             .and_then(Acted::executed)
             .unwrap();
         assert_eq!(
@@ -160,19 +166,23 @@ fn land(change: Change) {
         let with_note = if change == Change::PickRestamped {
             let with_note = branches.create("with-note").unwrap();
             branches.switch(with_note).unwrap();
-            s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.relate::<Note>(frame, original))
-                .and_then(Acted::executed)
-                .unwrap();
+            s.act(Run::fresh(who, Annotate {}), |d, _| {
+                d.relate::<Note>(frame, original)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
             branches.switch(from).unwrap();
             // Advance one branch so the two edge writes have different stamps.
-            s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.set(frame, Frame::REVISION, 1))
-                .and_then(Acted::executed)
-                .unwrap();
+            s.act(Run::fresh(who, Annotate {}), |d, _| {
+                d.set(frame, Frame::REVISION, 1)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
             Some(with_note)
         } else {
             None
         };
-        s.act::<Annotate, _>(Run::Fresh, who, None, plan)
+        s.act(Run::fresh(who, Annotate {}), |draft, _| plan(draft))
             .and_then(Acted::executed)
             .unwrap();
         assert_eq!(
@@ -254,7 +264,7 @@ fn resolve_note(side: worth_query_host::Side) {
     let branches = s.branches();
     let keep = side == Side::Source;
     let (other, _) = s
-        .act::<Annotate, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Annotate {}), |d, _| {
             d.set(last, Member::BIAS, if keep { 2 } else { 1 })?;
             d.insert(Frame { revision: 0 })
         })
@@ -267,13 +277,17 @@ fn resolve_note(side: worth_query_host::Side) {
     if keep {
         // Only one of the two bases has the Note. Both merge heads
         // inherit it before main retires the stud and drops its link.
-        s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.set(frame, Frame::REVISION, 1))
-            .and_then(Acted::executed)
-            .unwrap();
+        s.act(Run::fresh(who, Annotate {}), |d, _| {
+            d.set(frame, Frame::REVISION, 1)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
         branches.switch(draft).unwrap();
-        s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.relate::<Note>(other, z))
-            .and_then(Acted::executed)
-            .unwrap();
+        s.act(Run::fresh(who, Annotate {}), |d, _| {
+            d.relate::<Note>(other, z)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
         let linked = branches.create("linked").unwrap();
         branches.merge_branch(MAIN, None, None).unwrap();
         branches.switch(MAIN).unwrap();
@@ -281,7 +295,7 @@ fn resolve_note(side: worth_query_host::Side) {
         assert!(s.pin().unwrap().edge::<Note>(other, z).unwrap());
     }
     branches.switch(draft).unwrap();
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Annotate {}), |d, _| {
         d.set(first, Member::PLAN, text("t:2"))?;
         if keep {
             d.set(last, Member::PLAN, text("z:9"))
@@ -294,7 +308,7 @@ fn resolve_note(side: worth_query_host::Side) {
     .unwrap();
     assert!(s.pin().unwrap().edge::<Note>(other, z).unwrap());
     branches.switch(MAIN).unwrap();
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Annotate {}), |d, _| {
         if !keep {
             d.delete(other)?;
         }

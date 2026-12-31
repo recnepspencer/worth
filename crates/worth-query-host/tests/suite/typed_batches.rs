@@ -10,7 +10,7 @@ use super::fixture::{editor_home, part, text, Edit, Hole, Part, Vault, SCOPE};
 fn batch_inserts_updates_and_reads_back_typed_rows() {
     let (_home, session) = editor_home();
     let (bracket, committed) = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.summary("add bracket");
             w.insert(part("bracket", 3, 4))
         })
@@ -18,19 +18,19 @@ fn batch_inserts_updates_and_reads_back_typed_rows() {
         .unwrap();
     assert!(committed.commit().is_some());
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.set(bracket, Part::Y, 9)
         })
         .and_then(Acted::executed)
         .unwrap();
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.add(bracket, Part::REVISIONS, 2)
         })
         .and_then(Acted::executed)
         .unwrap();
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.add(bracket, Part::REVISIONS, 3)
         })
         .and_then(Acted::executed)
@@ -46,19 +46,19 @@ fn batch_inserts_updates_and_reads_back_typed_rows() {
 fn owned_rows_are_checked_by_the_drill_budget_invariant() {
     let (_home, session) = editor_home();
     let (plate, _) = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part("plate", 1, 1))
         })
         .and_then(Acted::executed)
         .unwrap();
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert_owned(plate, Hole { slot: 1, depth: 60 })
         })
         .and_then(Acted::executed)
         .unwrap();
     let refused = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert_owned(plate, Hole { slot: 2, depth: 50 })
         })
         .and_then(Acted::executed);
@@ -73,7 +73,7 @@ fn owned_rows_are_checked_by_the_drill_budget_invariant() {
         ),
     }
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert_owned(plate, Hole { slot: 2, depth: 40 })
         })
         .and_then(Acted::executed)
@@ -85,7 +85,7 @@ fn commit_info_reports_parent_timestamp_actor_and_summary() {
     let (home, session) = editor_home();
     let parent = session.pin().unwrap().commit();
     let (_, committed) = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.summary("add bracket");
             w.insert(part("bracket", 3, 4))
         })
@@ -115,7 +115,7 @@ fn partition_and_table_invariants_read_every_row_of_their_real_scope() {
             drawing: None,
         };
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.in_scope(scope).insert(row())
             })
             .and_then(Acted::executed)

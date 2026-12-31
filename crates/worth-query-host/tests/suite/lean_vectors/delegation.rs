@@ -48,7 +48,7 @@ fn delegated_home(
     home.govern(|tx| tx.grant(&held)).unwrap();
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let row = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("row59", 5, 9))
         })
         .and_then(Acted::executed)

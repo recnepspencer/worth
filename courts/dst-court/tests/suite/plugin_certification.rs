@@ -78,7 +78,7 @@ impl AdmissionPluginBench for Bench {
         })?;
         let shipped = home
             .session(clerk)?
-            .act::<Ship, _>(Run::Fresh, clerk, None, |draft| {
+            .act(Run::fresh(clerk, Ship {}), |draft, _| {
                 let payload = EffectPayload::Inline(RawBytes::try_new(b"parcel".to_vec())?);
                 draft.send_effect(EffectIntent {
                     destination: 1,

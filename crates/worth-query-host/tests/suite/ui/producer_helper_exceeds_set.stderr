@@ -1,8 +1,8 @@
 error[E0308]: mismatched types
- --> tests/suite/ui/producer_helper_exceeds_set.rs:9:23
+ --> tests/suite/ui/producer_helper_exceeds_set.rs:9:28
   |
-9 |     reads.field(task, Task::COST)
-  |           -----       ^^^^^^^^^^ expected `1`, found `2`
+9 |     reads.read_field(task, Task::COST)
+  |           ----------       ^^^^^^^^^^ expected `1`, found `2`
   |           |
   |           arguments to this method are incorrect
   |
@@ -11,8 +11,8 @@ error[E0308]: mismatched types
 note: method defined here
  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/fields.rs
   |
-  |     pub fn field<E: JoinEnd, T: FieldType, const I: u16>(
-  |            ^^^^^
+  |     pub fn read_field<E: JoinEnd, T: FieldType, const I: u16>(
+  |            ^^^^^^^^^^
 
 error[E0277]: declare includes(_) on declared::Cost
   --> tests/suite/ui/producer_helper_exceeds_set.rs:19:32

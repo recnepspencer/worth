@@ -238,7 +238,10 @@ pub fn world(
         |_| Board,
         move |d, n| {
             before();
-            let balance = d.field(account, Account::BALANCE)?.ok_or(Error::Missing)? + n;
+            let balance = d
+                .read_field(account, Account::BALANCE)?
+                .ok_or(Error::Missing)?
+                + n;
             d.set(account, Account::BALANCE, balance)?;
             Ok(balance)
         },
@@ -264,7 +267,7 @@ pub fn world(
 
 pub fn create(session: &Session<Bank>, scope: ScopeKey, balance: i64) -> Test<EntityRef<Account>> {
     Ok(session
-        .act::<Update, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), Update {}), |d, _| {
             d.in_scope(scope);
             let owner = d.insert(Customer { number: 7 })?;
             d.insert(Account {
@@ -286,7 +289,7 @@ impl World {
     pub fn balance(&self, n: i64) -> Test {
         self.home
             .session(self.teller)?
-            .act::<Update, _>(Run::Fresh, self.teller, None, |d| {
+            .act(Run::fresh(self.teller, Update {}), |d, _| {
                 d.set(self.account, Account::BALANCE, n)
             })?
             .executed()?;

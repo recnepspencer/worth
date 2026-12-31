@@ -26,7 +26,7 @@ fn attaching_a_raster_is_an_edit_and_session_open_selects_the_current_field() {
         let mut writer = s.blob_writer().unwrap();
         writer.push(&bytes).unwrap();
         let ticket = writer.commit().unwrap();
-        s.act::<Edit, _>(Run::Fresh, face.id(), None, |w| {
+        s.act(Run::fresh(face, Edit {}), |w, _| {
             w.attach_blob(face, Face::RASTER, ticket)
         })
         .unwrap()

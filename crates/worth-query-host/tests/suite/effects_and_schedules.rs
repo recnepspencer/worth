@@ -40,9 +40,7 @@ pub struct Edit {}
 
 #[derive(WorthAction)]
 #[worth(name = "ops.notify", writes(Ticket), effect = external)]
-pub struct Notify {
-    pub ticket: EntityRef<Ticket>,
-}
+pub struct Notify {}
 
 #[derive(WorthAction)]
 #[worth(name = "ops.review_notify", basis = reviewed, writes(Ticket), effect = external)]
@@ -57,9 +55,7 @@ pub struct ReviewEdit {}
 /// Files a ticket: a pure action.
 #[derive(WorthAction)]
 #[worth(name = "ops.file", writes(Ticket))]
-pub struct File {
-    pub ticket: EntityRef<Ticket>,
-}
+pub struct File {}
 
 worth_program! {
     pub struct Ops;
@@ -131,7 +127,9 @@ pub(super) fn ticket(session: &Session<Ops>) -> EntityRef<Ticket> {
         sent: 0,
     };
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| w.insert(row()))
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
+            w.insert(row())
+        })
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -155,7 +153,7 @@ fn an_effect_commits_with_its_action_and_is_driven_through_the_ledger() {
     assert!(ledger.due_effects(8).unwrap().is_empty());
     // A refused batch enqueues nothing: the effect is part of the commit.
     let refused = session
-        .act::<Notify, _>(Run::Fresh, id.id(), None, |w| {
+        .act(Run::fresh(id, Notify {}), |w, _| {
             w.send_effect(intent(1))?;
             w.set(id, Ticket::SENT, 1)?;
             Err::<(), _>(Error::NotFound(id.id()))
@@ -165,7 +163,7 @@ fn an_effect_commits_with_its_action_and_is_driven_through_the_ledger() {
     assert!(matches!(refused, Some(Error::NotFound(_))));
     assert!(ledger.due_effects(8).unwrap().is_empty());
     session
-        .act::<Notify, _>(Run::Fresh, id.id(), None, |w| {
+        .act(Run::fresh(id, Notify {}), |w, _| {
             w.send_effect(intent(1))?;
             w.set(id, Ticket::SENT, 1)
         })
@@ -189,7 +187,7 @@ fn a_batch_without_an_external_action_cannot_send_an_effect() {
     let id = ticket(&session);
     let head = session.pin().unwrap().commit();
     let bare = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.send_effect(intent(1))
         })
         .and_then(Acted::executed)
@@ -198,7 +196,7 @@ fn a_batch_without_an_external_action_cannot_send_an_effect() {
     assert!(matches!(bare, Error::UndeclaredEffect), "{bare}");
     assert_eq!(bare.spec().code, "HOST_UNDECLARED_EFFECT");
     let pure = session
-        .act::<File, _>(Run::Fresh, id.id(), None, |w| w.send_effect(intent(2)))
+        .act(Run::fresh(id, File {}), |w, _| w.send_effect(intent(2)))
         .and_then(Acted::executed)
         .err()
         .unwrap();
@@ -218,7 +216,7 @@ fn schedules_fire_on_the_home_clock_one_commit_per_occurrence() {
         missed: MissedTicks::CatchUpAll,
     };
     session
-        .act::<File, _>(Run::Fresh, id.id(), None, |w| {
+        .act(Run::fresh(id, File {}), |w, _| {
             w.schedule::<File>(b"filing", interval)
         })
         .and_then(Acted::executed)
@@ -261,7 +259,7 @@ fn a_firing_runs_as_its_definer_and_sends_effects_atomically() {
         missed: MissedTicks::CollapseToOne,
     };
     session
-        .act::<Notify, _>(Run::Fresh, id.id(), None, |w| {
+        .act(Run::fresh(id, Notify {}), |w, _| {
             w.schedule::<Notify>(b"page", every)
         })
         .and_then(Acted::executed)
@@ -287,7 +285,7 @@ fn a_firing_its_definer_may_no_longer_write_is_refused_terminally() {
         missed: MissedTicks::CollapseToOne,
     };
     session
-        .act::<File, _>(Run::Fresh, id.id(), None, |w| {
+        .act(Run::fresh(id, File {}), |w, _| {
             w.schedule::<File>(b"filing", interval)
         })
         .and_then(Acted::executed)
@@ -329,7 +327,7 @@ fn every_schedule_firing_is_journaled_as_a_commit_of_its_definer() {
         missed: MissedTicks::CatchUpAll,
     };
     session
-        .act::<File, _>(Run::Fresh, id.id(), None, |w| {
+        .act(Run::fresh(id, File {}), |w, _| {
             w.schedule::<File>(b"filing", interval)
         })
         .and_then(Acted::executed)

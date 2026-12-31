@@ -173,7 +173,6 @@ fn a_keyed_account_meets_its_invariant_and_its_sub_accounts_require_owner_keys()
             if matches!(**inner, worth_relational::Error::Schema(_))),
         "{keyed_sub:?}"
     );
-    let child =
-        act::<Teller, _>(&teller, |w| w.insert_class_child_keyed(bea, b"sub", sub())).unwrap();
+    let child = act::<Teller, _>(&teller, |w| w.insert_child(bea, b"sub", sub())).unwrap();
     assert_eq!(teller.pin().unwrap().row(child).unwrap().parent, bea);
 }

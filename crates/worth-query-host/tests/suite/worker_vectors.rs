@@ -153,7 +153,7 @@ impl Lane {
     ) -> Vec<(EntityId, &'static [u8])> {
         let act = self
             .session
-            .act::<File, _>(Run::Fresh, self.session.principal(), None, |w| {
+            .act(Run::fresh(self.session.principal(), File {}), |w, _| {
                 let mut script = self.script.lock().unwrap();
                 let named = names(&script).into_iter().enumerate();
                 named

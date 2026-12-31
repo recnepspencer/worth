@@ -55,7 +55,7 @@ impl Review {
                 input.analysis = Some(ask(&owner, row));
             }
         }
-        let plan = owner.preview_action(row.id(), input).unwrap();
+        let plan = owner.plan_action(row, input).unwrap();
         Self {
             disk,
             clock,
@@ -71,19 +71,13 @@ impl Review {
     fn approve(&self) {
         for voter in &self.voters {
             assert_eq!(
-                voter
-                    .branches()
-                    .approve(self.plan.proposal())
-                    .unwrap()
-                    .outcome(),
+                voter.approve(&self.plan).unwrap().outcome(),
                 ApprovalOutcome::Counted
             );
         }
     }
     fn preview(&self) -> Plan {
-        self.owner
-            .preview_action(self.row.id(), self.input)
-            .unwrap()
+        self.owner.plan_action(self.row.id(), self.input).unwrap()
     }
     fn progress(&self, plan: &Plan) -> ApprovalProgress {
         self.owner
@@ -93,10 +87,17 @@ impl Review {
             .remove(0)
             .1
     }
-    fn land(&self, run: Run) -> Result<Acted<()>, Error> {
-        self.owner.act_approved(run, &self.plan, None, |draft, _| {
-            draft.set(self.row, Part::RELEASED, true)
-        })
+    fn land(&self, run: Option<worth_query_host::RunKey>) -> Result<Acted<()>, Error> {
+        self.owner.act(
+            {
+                let request = Run::approved(&self.plan);
+                match run {
+                    Some(key) => request.with_request_key(key),
+                    None => request,
+                }
+            },
+            |draft, _| draft.set(self.row, Part::RELEASED, true),
+        )
     }
     fn reopen(self) -> Self {
         let owner = self.owner.principal();
@@ -135,7 +136,7 @@ fn votes_survive_a_thousand_edits_and_equal_output_after_reopen() {
     assert!(ready.met());
     assert_eq!(ready.approvers.len(), 2);
     assert!(ready.discarded.is_empty());
-    r.land(Run::Fresh).and_then(Acted::executed).unwrap();
+    r.land(None).and_then(Acted::executed).unwrap();
     assert!(r.owner.pin().unwrap().row(r.row).unwrap().released);
 }
 
@@ -179,13 +180,13 @@ fn supersession_names_only_a_disclosed_changed_output() {
                 .iter()
                 .all(|(_, why)| *why == ApprovalDiscard::PlanChanged));
         }
-        assert!(r.voters[0].branches().approve(r.plan.proposal()).is_err());
+        assert!(r.voters[0].approve(&r.plan).is_err());
         for voter in &r.voters {
-            voter.branches().approve(current.proposal()).unwrap();
+            voter.approve(&current).unwrap();
         }
         assert!(r.progress(&current).met());
         assert!(!r.progress(&r.plan).met());
-        assert!(r.land(Run::Fresh).is_err());
+        assert!(r.land(None).is_err());
         assert!(!r.owner.pin().unwrap().row(r.row).unwrap().released);
     }
 }
@@ -194,7 +195,7 @@ fn supersession_names_only_a_disclosed_changed_output() {
 fn an_edit_during_execution_cannot_rebase_a_checked_case() {
     let r = Review::new(false);
     r.approve();
-    let result = r.owner.act_approved(Run::Fresh, &r.plan, None, |d, _| {
+    let result = r.owner.act(Run::approved(&r.plan), |d, _| {
         edit(&r.owner, |d| d.set(r.row, Part::DIAMETER, 11));
         d.set(r.row, Part::RELEASED, true)
     });
@@ -207,7 +208,7 @@ fn expiry_during_the_draft_refuses_publication() {
     let r = Review::new(false);
     r.approve();
     assert_eq!(r.plan.deadline(), Some(part().expires));
-    let result = r.owner.act_approved(Run::Fresh, &r.plan, None, |d, _| {
+    let result = r.owner.act(Run::approved(&r.plan), |d, _| {
         r.clock.advance(Duration::from_micros(10)).unwrap();
         d.set(r.row, Part::RELEASED, true)
     });
@@ -222,7 +223,7 @@ fn persisted_approval_matches_the_lean_vector() {
         let r = Review::new(true);
         if scenario == 5 {
             for _ in 0..2 {
-                r.voters[0].branches().approve(r.plan.proposal()).unwrap();
+                r.voters[0].approve(&r.plan).unwrap();
             }
         } else {
             r.approve();
@@ -241,14 +242,11 @@ fn persisted_approval_matches_the_lean_vector() {
             _ => {}
         }
         let r = r.reopen();
-        let run = Run::Keyed {
-            key: RunKey::unbounded([9; 32]),
-            request: [8; 32],
-        };
+        let run = Some(RunKey::unbounded([9; 32]).with_request([8; 32]));
         let landed = matches!(r.land(run), Ok(Acted::Executed(..)));
         assert_eq!(landed, r.owner.pin().unwrap().row(r.row).unwrap().released);
         if scenario == 3 {
-            assert!(r.owner.preview_action(r.row.id(), r.input).is_err());
+            assert!(r.owner.plan_action(r.row.id(), r.input).is_err());
             assert_eq!(
                 r.progress(&r.plan).reason,
                 Some(ReadinessReason::AnswerNotCurrent)
@@ -273,11 +271,11 @@ fn a_different_human_value_on_the_same_asking_row_cannot_inherit_votes() {
     let r = Review::new(true);
     r.approve();
     r.owner.undo(&r.owner.branch_head().unwrap()).unwrap();
-    assert!(r.owner.preview_action(r.row.id(), r.input).is_err());
+    assert!(r.owner.plan_action(r.row.id(), r.input).is_err());
     plant::supply(&r.owner, r.row, r.input.analysis.unwrap(), 8);
     assert_ne!(r.preview().digest(), r.plan.digest());
     assert!(!r.progress(&r.plan).met());
-    assert!(r.land(Run::Fresh).is_err());
+    assert!(r.land(None).is_err());
     assert!(!r.owner.pin().unwrap().row(r.row).unwrap().released);
 }
 
@@ -296,7 +294,7 @@ fn first_embedded_deadline_closes_the_plan_before_its_row_expires() {
         Some(ReadinessReason::CaseExpired)
     );
     assert_eq!(
-        r.land(Run::Fresh).unwrap_err().kind(),
+        r.land(None).unwrap_err().kind(),
         worth_query_host::RefusalKind::StalePlan
     );
     assert!(!r.owner.pin().unwrap().row(r.row).unwrap().released);
@@ -309,12 +307,12 @@ fn the_installed_case_and_canonical_input_are_required() {
     r.approve();
     let different = r
         .owner
-        .preview_action(r.row.id(), Release { lot: 9, ..r.input })
+        .plan_action(r.row.id(), Release { lot: 9, ..r.input })
         .unwrap();
     assert_ne!(r.plan.digest(), different.digest());
     assert!(r
         .owner
-        .act_approved(Run::Fresh, &different, None, |d, _| d.set(
+        .act(Run::approved(&different), |d, _| d.set(
             r.row,
             Part::RELEASED,
             true
@@ -324,7 +322,7 @@ fn the_installed_case_and_canonical_input_are_required() {
     let progress = r.progress(&r.plan);
     assert_eq!(progress.verdict, GateReadiness::Unknown);
     assert!(progress.approvers.is_empty());
-    assert!(r.land(Run::Fresh).is_err());
+    assert!(r.land(None).is_err());
 }
 
 #[test]
@@ -332,7 +330,7 @@ fn a_case_quorum_cannot_authorize_branch_publication() {
     let r = Review::new(false);
     r.approve();
     let source = r.owner.branches().create("work").unwrap();
-    let result = r.owner.preview_branch_action(
+    let result = r.owner.plan_branch_action(
         source,
         r.row.id(),
         r.input,

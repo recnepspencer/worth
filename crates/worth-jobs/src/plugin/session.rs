@@ -35,18 +35,18 @@ impl<P> PluginSession<P> {
     }
 
     /// Runs declared action `A` as the plugin, in one commit.
-    pub fn act<A: WorthAction<Basis = worth_query_decl::Latest>, R>(
+    pub fn act<A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow, R>(
         &self,
-        run: Run,
-        write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
+        run: Run<'_, A>,
+        write: impl FnMut(&mut Draft<'_, P, A>, &A) -> Result<R, Error>,
     ) -> Result<R, Error>
     where
         P: Declares<Action, A>,
     {
-        let principal = self.session.principal();
-        let acted = self
-            .session
-            .try_act::<A, R, Error>(run, principal, None, write)?;
+        if run.subject() != self.session.principal() {
+            return Err(Error::InvalidConfig);
+        }
+        let acted = self.session.try_act::<A, R, Error>(run, write)?;
         Ok(acted.executed()?.0)
     }
 }

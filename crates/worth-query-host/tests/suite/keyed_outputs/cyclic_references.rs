@@ -133,7 +133,7 @@ fn run(workers: usize, seed: u64, catch: bool) -> Vec<EntityId> {
         if catch {
             return Ok(0);
         }
-        let reverse = reads.field(d, Definition::REVERSE)?;
+        let reverse = reads.read_field(d, Definition::REVERSE)?;
         let mut order = [0u64, 1, 2, 3];
         order.sort_by_key(|n| (seed ^ n).wrapping_mul(0x9e3779b97f4a7c15));
         for number in order {
@@ -165,15 +165,15 @@ fn run(workers: usize, seed: u64, catch: bool) -> Vec<EntityId> {
     };
     let home = builder
         .produce::<Inspect>(|r, id| {
-            let edge = r.field(id, BoundaryUse::EDGE)?;
-            let first = r.field(edge, CellEdge::FIRST)?;
+            let edge = r.read_field(id, BoundaryUse::EDGE)?;
+            let first = r.read_field(edge, CellEdge::FIRST)?;
             if r.outgoing::<UseEdge>(id)? != [edge]
                 || r.outgoing::<First>(edge)? != [first]
-                || r.outgoing::<Next>(id)? != [r.field(id, BoundaryUse::NEXT)?]
+                || r.outgoing::<Next>(id)? != [r.read_field(id, BoundaryUse::NEXT)?]
             {
                 return Err(Uninspected::HalfBound.into());
             }
-            Ok(r.field(first, BoundaryUse::NUMBER)?)
+            Ok(r.read_field(first, BoundaryUse::NUMBER)?)
         })
         .open()
         .unwrap()
@@ -184,7 +184,7 @@ fn run(workers: usize, seed: u64, catch: bool) -> Vec<EntityId> {
     assert_eq!(live.poll(), Seen::Rows(0));
     let head = session.pin().unwrap().commit();
     let created = session
-        .act::<Make, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Make {}), |d, _| {
             d.insert(Definition { reverse: false })
         })
         .and_then(Acted::executed);
@@ -206,7 +206,7 @@ fn run(workers: usize, seed: u64, catch: bool) -> Vec<EntityId> {
     for reverse in [false, true] {
         if reverse {
             session
-                .act::<Make, _>(Run::Fresh, who, None, |d| {
+                .act(Run::fresh(who, Make {}), |d, _| {
                     d.set(definition, Definition::REVERSE, true)
                 })
                 .unwrap();
@@ -215,13 +215,13 @@ fn run(workers: usize, seed: u64, catch: bool) -> Vec<EntityId> {
         let pin = session.pin().unwrap();
         let ids: Vec<_> = live.rows().iter().map(|row| row.id().unwrap()).collect();
         for (i, &id) in ids.iter().enumerate() {
-            let row = pin.get(id).unwrap().unwrap();
+            let row = pin.get_row(id).unwrap().unwrap();
             assert_eq!(row.radial, ids[i ^ 2]);
             assert_eq!(row.next, ids[if reverse { i } else { i ^ 1 }]);
-            assert_eq!(pin.get(row.edge).unwrap().unwrap().first, ids[0]);
+            assert_eq!(pin.get_row(row.edge).unwrap().unwrap().first, ids[0]);
             assert!(pin.edge::<Radial>(id, row.radial).unwrap());
             assert!(pin.edge::<Next>(id, row.next).unwrap());
-            assert_eq!(pin.produced::<Inspect>(id).unwrap(), Some(0));
+            assert_eq!(pin.output::<Inspect>(id).unwrap(), Some(0));
             observed.extend([id.id(), row.edge.id(), row.radial.id(), row.next.id()]);
         }
     }

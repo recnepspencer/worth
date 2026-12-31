@@ -32,7 +32,7 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
     upload.push(&[0xa5; 1024]).expect("payload");
     let staged = upload.commit().expect("staged");
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             use crate::suite::fixture::{text, Attachment};
             let id = w.insert(Attachment {
                 name: text("audit blob"),
@@ -54,15 +54,21 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
     .map(|_| ())
     .expect("delete");
     editor.branches().switch(side).expect("side");
-    let run = Run::Keyed {
-        key: RunKey::windowed(home.clock().expect("clock"), [6; 32]),
-        request: [7; 32],
-    };
+    let run = Some(RunKey::windowed(home.clock().expect("clock"), [6; 32]).with_request([7; 32]));
     let insert = |run| {
-        editor.act::<Edit, _>(run, editor.principal(), None, |w| {
-            w.summary("deleted side");
-            w.insert(task("item", 1))
-        })
+        editor.act(
+            {
+                let request = Run::fresh(editor.principal(), Edit {});
+                match run {
+                    Some(key) => request.with_request_key(key),
+                    None => request,
+                }
+            },
+            |w, _| {
+                w.summary("deleted side");
+                w.insert(task("item", 1))
+            },
+        )
     };
     insert(run).and_then(Acted::executed).expect("keyed");
     clock.advance(Duration::from_secs(60)).expect("advance");
@@ -77,9 +83,7 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
         Err(worth_query_host::Error::IdempotencyUnknown { .. })
     ));
     for _ in 0..1025 {
-        insert(Run::Fresh)
-            .and_then(Acted::executed)
-            .expect("commit");
+        insert(None).and_then(Acted::executed).expect("commit");
     }
     editor.branches().switch(MAIN).expect("main");
     editor.branches().delete("unreachable").expect("deleted");

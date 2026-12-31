@@ -10,7 +10,7 @@ pub(super) fn crated(w: &World, plans: &[(usize, &str)]) -> Result<(), Error> {
 pub(super) fn crate_on(w: &World, at: usize, plans: &[(usize, &str)]) -> Result<(), Error> {
     w.runs.lock().unwrap().clear();
     let result =
-        w.s.act::<Arrange, _>(Run::Fresh, w.s.principal(), None, |d| {
+        w.s.act(Run::fresh(w.s.principal(), Arrange {}), |d, _| {
             for &(shelf, plan) in plans {
                 d.set(w.shelves[shelf], Shelf::PARCELS, text(plan))?;
             }

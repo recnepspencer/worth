@@ -107,10 +107,12 @@ fn owner() -> Session<Work> {
 
 fn edit<R>(
     session: &Session<Work>,
-    write: impl FnMut(&mut Draft<'_>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut Draft<'_>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     session
-        .act::<WorkEdit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), WorkEdit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(answer, _)| answer)
 }

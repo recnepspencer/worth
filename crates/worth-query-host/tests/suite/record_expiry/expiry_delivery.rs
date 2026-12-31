@@ -37,7 +37,7 @@ fn governance_record_write_rejects_mismatched_encoded_key() {
     .unwrap();
     let session = home.session(admin).unwrap();
     let (item_a, item_b) = session
-        .act::<Begin, _>(Run::Fresh, admin, None, |d| {
+        .act(Run::fresh(admin, Begin {}), |d, _| {
             d.in_scope(scope);
             let a = d.insert(Item { title: text("a") })?;
             let b = d.insert(Item { title: text("b") })?;
@@ -82,7 +82,7 @@ fn governance_record_write_rejects_mismatched_encoded_key() {
         "rejected atomic delete must leave the branch intact"
     );
     let rows = session
-        .act::<Begin, _>(Run::Fresh, admin, None, |d| {
+        .act(Run::fresh(admin, Begin {}), |d, _| {
             Ok(d.scan_records::<ItemNote>(b"", None, 16)?.items.len())
         })
         .and_then(Acted::executed)
@@ -110,7 +110,7 @@ fn a_waiting_worker_is_told_of_a_record_that_expires_before_its_next_turn() {
         .unwrap();
     assert!(work.wake_deadline().unwrap() > soon);
     session
-        .act::<Begin, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), Begin {}), |d, _| {
             for name in ["login:00", "login:01", "login:02"] {
                 d.write_expiring_record(
                     Ceremony {

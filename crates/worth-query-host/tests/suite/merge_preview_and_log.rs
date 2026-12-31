@@ -28,7 +28,7 @@ fn feature() -> (Home<Cad>, Session<Cad>, Session<Cad>) {
     let merger = principal(&home, "merger", MERGER);
     let main = home.session(merger).unwrap();
     let (kept, _) = main
-        .act::<Edit, _>(Run::Fresh, main.principal(), None, |w| {
+        .act(Run::fresh(main.principal(), Edit {}), |w, _| {
             w.insert(part("kept", 1, 1))
         })
         .and_then(Acted::executed)
@@ -43,7 +43,7 @@ fn feature() -> (Home<Cad>, Session<Cad>, Session<Cad>) {
     let on_feature = home.session(merger).unwrap();
     on_feature.branches().switch(feature).unwrap();
     on_feature
-        .act::<Edit, _>(Run::Fresh, on_feature.principal(), None, |w| {
+        .act(Run::fresh(on_feature.principal(), Edit {}), |w, _| {
             w.set(kept, Part::X, 9)?;
             w.insert(part("added", 2, 2))
         })
@@ -119,7 +119,7 @@ fn a_three_way_preview_of_a_target_that_forbids_branching_writes_nothing() {
     let protection = BranchProtection::open().forbid_branch_from();
     home.governance().protect(MAIN, protection).unwrap();
     let insert = |name: &str| {
-        let inserted = main.act::<Edit, _>(Run::Fresh, main.principal(), None, |w| {
+        let inserted = main.act(Run::fresh(main.principal(), Edit {}), |w, _| {
             w.insert(part(name, 3, 3))
         });
         inserted.and_then(Acted::executed).unwrap().1.lsn()
@@ -142,7 +142,7 @@ fn a_preview_shows_each_landed_field_before_at_the_source_and_merged() {
     let feature = on_feature.branch().unwrap();
     let kept = main.pin().unwrap().query(PartsAtX { x: 1 }).unwrap().rows()[0].entity();
     let kept = EntityRef::<Part>::new(kept).unwrap();
-    main.act::<Edit, _>(Run::Fresh, kept.id(), None, |w| w.set(kept, Part::Y, 4))
+    main.act(Run::fresh(kept, Edit {}), |w, _| w.set(kept, Part::Y, 4))
         .and_then(Acted::executed)
         .unwrap();
     let review = main.branches().review(feature).unwrap();
@@ -179,7 +179,7 @@ fn the_commit_log_pages_newest_first_and_hides_an_unreadable_history() {
     let (home, editor) = editor_home();
     for i in 0..5 {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.summary(format!("step {i}"));
                 w.insert(part(&format!("p{i}"), i, 1))
             })
@@ -225,14 +225,16 @@ fn a_picked_counter_change_lands_once_in_the_preview_and_the_merge() {
     let session = home.session(principal(&home, "merger", MERGER)).unwrap();
     let who = session.principal();
     let (item, _) = session
-        .act::<Edit, _>(Run::Fresh, who, None, |w| w.insert(part("item", 0, 0)))
+        .act(Run::fresh(who, Edit {}), |w, _| {
+            w.insert(part("item", 0, 0))
+        })
         .and_then(Acted::executed)
         .unwrap();
     let branches = session.branches();
     let source = branches.create("source").unwrap();
     branches.switch(source).unwrap();
     let (_, change) = session
-        .act::<Edit, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, Edit {}), |w, _| {
             w.set(item, Part::REVISIONS, worth_query_decl::Counter::new(5))
         })
         .and_then(Acted::executed)
@@ -270,12 +272,14 @@ fn a_reverted_and_repicked_increment_agrees_in_the_disclosed_preview_and_landing
         let who = principal(&home, "merger", MERGER);
         let session = home.session(who).unwrap();
         let (item, _) = session
-            .act::<Edit, _>(Run::Fresh, who, None, |w| w.insert(part("item", 0, 0)))
+            .act(Run::fresh(who, Edit {}), |w, _| {
+                w.insert(part("item", 0, 0))
+            })
             .and_then(Acted::executed)
             .unwrap();
         let add = |session: &Session<Cad>, amount| {
             session
-                .act::<Edit, _>(Run::Fresh, who, None, |w| {
+                .act(Run::fresh(who, Edit {}), |w, _| {
                     w.add(item, Part::REVISIONS, amount)
                 })
                 .and_then(Acted::executed)
@@ -348,7 +352,7 @@ fn pinned_log_and_its_cursor_stay_on_the_reviewed_history() {
     let (_home, session) = editor_home();
     let write = |name: &str| {
         session
-            .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            .act(Run::fresh(session.principal(), Edit {}), |w, _| {
                 w.summary(name.to_owned());
                 w.insert(part(name, 1, 1))
             })

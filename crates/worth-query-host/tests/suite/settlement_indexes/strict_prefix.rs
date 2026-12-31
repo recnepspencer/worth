@@ -38,7 +38,7 @@ fn neighbors(
         let all = r.probe::<Starts>(track, &probe)?;
         assert_eq!(first.map(|id| id.id()), all.first().map(|id| id.id()));
         result.push(match first {
-            Some(span) => r.field(span, Span::START)? as u64,
+            Some(span) => r.read_field(span, Span::START)? as u64,
             None => 0,
         });
     }
@@ -50,16 +50,16 @@ fn allot(
     id: EntityRef<Booking>,
     rows: &mut RowSet<Allot>,
 ) -> Result<Vec<u64>, ProducerStop> {
-    let track = r.field(id, Booking::TRACK)?;
-    let start = r.field(id, Booking::START)?;
-    let area = r.field(id, Booking::AREA)?;
+    let track = r.read_field(id, Booking::TRACK)?;
+    let start = r.read_field(id, Booking::START)?;
+    let area = r.read_field(id, Booking::AREA)?;
     let result = neighbors(r, track, (start, area))?;
     rows.put(
         Ordinal(0),
         NewSpan {
             start,
-            end: r.field(id, Booking::END)?,
-            label: r.field(id, Booking::POSITION)?,
+            end: r.read_field(id, Booking::END)?,
+            label: r.read_field(id, Booking::POSITION)?,
             area,
         },
     )?;
@@ -115,7 +115,7 @@ fn reopen(disk: &RamDisk, workers: usize, calls: &Calls) -> Home<Allotment> {
 }
 
 fn add_track(s: &Session<Allotment>, support: u64) -> EntityRef<Track> {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         d.insert(Track {
             calendar: 1,
             support,
@@ -130,14 +130,14 @@ fn edit<T>(
     s: &Session<Allotment>,
     change: impl Fn(&mut worth_query_host::Draft<'_, Allotment, Edit>) -> Result<T, Error>,
 ) -> T {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| change(d))
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| change(d))
         .and_then(Acted::executed)
         .unwrap()
         .0
 }
 
 fn answer(s: &Session<Allotment>, id: EntityRef<Booking>) -> Vec<u64> {
-    s.pin().unwrap().produced::<Allot>(id).unwrap().unwrap()
+    s.pin().unwrap().output::<Allot>(id).unwrap().unwrap()
 }
 
 /// Every position that ran since the last call, in order.

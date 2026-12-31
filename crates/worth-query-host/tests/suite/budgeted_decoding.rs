@@ -162,7 +162,7 @@ fn draw(
     (outline, scrawl): (u32, u32),
 ) -> Result<EntityRef<Sketch>, Error> {
     session
-        .act::<Draw, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Draw {}), |w, _| {
             w.insert(Sketch {
                 outline: Drawing(Outline(outline)),
                 scrawl: Import(Scrawl(scrawl)),
@@ -221,7 +221,7 @@ fn a_manifest_of_many_digests_and_a_wide_integer_reopens_cleanly() {
     let release = {
         let session = drawer_on(&disk);
         session
-            .act::<Draw, _>(Run::Fresh, session.principal(), None, |w| {
+            .act(Run::fresh(session.principal(), Draw {}), |w, _| {
                 w.insert(Release {
                     digests: digests.clone(),
                     total: total.clone(),

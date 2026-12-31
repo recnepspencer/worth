@@ -67,7 +67,7 @@ fn exercise(test: &str, recovery: Recovery) {
 
 fn resize(session: &Session<Drive>, docs: &[EntityRef<Doc>], edit: usize) -> CommitId {
     let (_, receipt) = session
-        .act::<DriveEdit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), DriveEdit {}), |w, _| {
             for (index, doc) in docs.iter().enumerate() {
                 w.set(*doc, Doc::SIZE, (edit * ROWS + index) as i64)?;
             }
@@ -84,7 +84,7 @@ fn write_history(path: &Path, recovery: Recovery) -> ! {
     let editor = principal(&home, "editor", EDITOR);
     let session = home.session(editor).unwrap();
     let (docs, first) = session
-        .act::<DriveEdit, _>(Run::Fresh, editor, None, |w| {
+        .act(Run::fresh(editor, DriveEdit {}), |w, _| {
             (ROWS..2 * ROWS)
                 .map(|size| w.insert(Doc { size: size as i64 }))
                 .collect::<Result<Vec<_>, _>>()

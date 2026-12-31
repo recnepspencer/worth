@@ -32,7 +32,7 @@ fn caught_refusal_rechecks_only_the_observed_prefix_at_publication() {
     for (changed, attempts) in [(0, 2), (1, 2), (2, 1), (3, 1)] {
         let (editor, other) = editors(2);
         let (rows, _) = editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+            .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
                 (0..5)
                     .map(|_| d.insert(part("flag", 0, 0)))
                     .collect::<Result<Vec<_>, _>>()
@@ -41,12 +41,12 @@ fn caught_refusal_rechecks_only_the_observed_prefix_at_publication() {
             .unwrap();
         let mut seen = Vec::new();
         let (_, commit) = editor
-            .try_act::<Edit, _, Refusal>(Run::Fresh, editor.principal(), None, |d| {
+            .try_act::<_, _, Refusal>(Run::fresh(editor.principal(), Edit {}), |d, _| {
                 d.set(rows[4], Part::Y, 8)?;
                 let result = d.edit_ordered(
                     &[0, 1, 2],
                     |view, &i| {
-                        let x = view.field(rows[i], Part::X)?.unwrap();
+                        let x = view.read_field(rows[i], Part::X)?.unwrap();
                         if i == 1 && x == 0 {
                             return Err(Refusal::Missing(i));
                         }
@@ -59,7 +59,7 @@ fn caught_refusal_rechecks_only_the_observed_prefix_at_publication() {
                 );
                 match result {
                     Err(Refusal::Missing(1)) => {
-                        assert_eq!(d.field(rows[4], Part::Y)?, Some(8));
+                        assert_eq!(d.read_field(rows[4], Part::Y)?, Some(8));
                         seen.push(false);
                     }
                     Ok(()) => seen.push(true),
@@ -68,7 +68,7 @@ fn caught_refusal_rechecks_only_the_observed_prefix_at_publication() {
                 }
                 if seen.len() == 1 {
                     other
-                        .act::<Edit, _>(Run::Fresh, other.principal(), None, |d| {
+                        .act(Run::fresh(other.principal(), Edit {}), |d, _| {
                             if changed == 3 {
                                 d.set(rows[1], Part::Y, 1)
                             } else {
@@ -100,16 +100,16 @@ fn disjoint_fields_overlap_and_only_reads_of_real_changes_retry() {
         let entered = (Mutex::new([0; 3]), Condvar::new());
         let stages = std::cell::RefCell::new(Vec::new());
         let (id, commit) = editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+            .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
                 let id = d.insert(part("link", 0, 0))?;
                 d.set(id, Part::Y, 3)?;
                 d.edit_ordered(
                     &[0_usize, 1, 2],
                     |v, &i| {
                         let value = if i == 2 {
-                            v.field(id, Part::Y)?
+                            v.read_field(id, Part::Y)?
                         } else {
-                            v.field(id, Part::X)?
+                            v.read_field(id, Part::X)?
                         };
                         let (lock, wake) = &entered;
                         let mut counts = lock.lock().unwrap();
@@ -156,12 +156,12 @@ fn disjoint_fields_overlap_and_only_reads_of_real_changes_retry() {
 fn a_refusal_stales_when_the_accepted_prefix_supplies_the_field() {
     let (editor, _) = editors(2);
     let (id, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+        .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
             let id = d.insert(part("flag", 0, 0))?;
             d.edit_ordered(
                 &[false, true],
                 |view, &needs_x| {
-                    let value = view.field(id, Part::X)?.unwrap();
+                    let value = view.read_field(id, Part::X)?.unwrap();
                     if needs_x && value == 0 {
                         return Err(Error::NotFound(id.id()));
                     }
@@ -181,7 +181,7 @@ fn caught_stage_failure_restores_reference_edges_home_writes_and_declarations() 
     use super::fixture::{editor_home, text, Order, Stray, Supplier};
     let (_, editor) = editor_home();
     let ((row, order, old, new), _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+        .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
             let old = d.insert_home(Supplier { name: text("old") })?;
             let new = d.insert_home(Supplier { name: text("new") })?;
             Ok((
@@ -195,7 +195,7 @@ fn caught_stage_failure_restores_reference_edges_home_writes_and_declarations() 
         .unwrap();
     let before = editor.pin().unwrap().commit();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+        .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
             let refused = d.edit_ordered(
                 &[0, 1, 2],
                 |_, &i| Ok(i),
@@ -208,22 +208,24 @@ fn caught_stage_failure_restores_reference_edges_home_writes_and_declarations() 
                 },
             );
             assert!(matches!(refused, Err(Refusal::Missing(0))));
-            assert_eq!(d.field(order, Order::SUPPLIER)?, Some(old));
-            assert_eq!(d.field(row, Part::X)?, Some(2));
+            assert_eq!(d.read_field(order, Order::SUPPLIER)?, Some(old));
+            assert_eq!(d.read_field(row, Part::X)?, Some(2));
             Ok(())
         })
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(editor.pin().unwrap().commit(), before);
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| d.delete_home(new))
+        .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
+            d.delete_home(new)
+        })
         .and_then(Acted::executed)
         .unwrap();
     // Stray has a handwritten WritesField impl outside its declaration.
     // A leaked log would fail confinement even though nothing survived.
     for catch in [true, false] {
         let answer = editor
-            .act::<Stray, _>(Run::Fresh, editor.principal(), None, |d| {
+            .act(Run::fresh(editor.principal(), Stray {}), |d, _| {
                 let result = d.edit_ordered(
                     &[()],
                     |_, _| Ok(()),
@@ -255,21 +257,21 @@ fn caught_stage_failure_restores_reference_edges_home_writes_and_declarations() 
 fn caught_worker_panic_rolls_back_and_still_fences_its_deciding_read() {
     let (editor, other) = editors(2);
     let (input, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+        .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
             d.insert(part("input", 0, 0))
         })
         .and_then(Acted::executed)
         .unwrap();
     let mut first = true;
     let (id, commit) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+        .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
             let id = d.insert(part("point", 4, 2))?;
             d.edit_ordered::<(), (), Error>(&[], |_, _| unreachable!(), |_, _| unreachable!())?;
             let result = d.edit_ordered(
                 &[1, 2],
                 |v, &i| {
                     if i == 2 {
-                        assert_eq!(v.field(input, Part::X)?, Some(1), "worker stopped");
+                        assert_eq!(v.read_field(input, Part::X)?, Some(1), "worker stopped");
                     }
                     Ok(i)
                 },
@@ -280,10 +282,10 @@ fn caught_worker_panic_rolls_back_and_still_fences_its_deciding_read() {
                     result,
                     Err(Error::Exec(worth_exec::Error::WorkerPanicked { index: 1 }))
                 ));
-                assert_eq!(d.field(id, Part::X)?, Some(4));
+                assert_eq!(d.read_field(id, Part::X)?, Some(4));
                 first = false;
                 other
-                    .act::<Edit, _>(Run::Fresh, other.principal(), None, |d| {
+                    .act(Run::fresh(other.principal(), Edit {}), |d, _| {
                         d.set(input, Part::X, 1)
                     })?
                     .executed()?;
@@ -304,14 +306,14 @@ fn a_caught_stage_panic_discards_the_prefix_and_its_write_log() {
     use std::panic::{catch_unwind, AssertUnwindSafe};
     let (editor, _) = editors(2);
     let (row, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+        .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
             d.insert(part("point", 4, 2))
         })
         .and_then(Acted::executed)
         .unwrap();
     let before = editor.pin().unwrap().commit();
     editor
-        .act::<Stray, _>(Run::Fresh, row.id(), None, |d| {
+        .act(Run::fresh(row, Stray {}), |d, _| {
             let result = catch_unwind(AssertUnwindSafe(|| {
                 d.edit_ordered(
                     &[5, 6],
@@ -324,7 +326,7 @@ fn a_caught_stage_panic_discards_the_prefix_and_its_write_log() {
                 )
             }));
             assert!(result.is_err());
-            assert_eq!(d.field(row, Part::X)?, Some(4));
+            assert_eq!(d.read_field(row, Part::X)?, Some(4));
             Ok(())
         })
         .and_then(Acted::executed)
@@ -343,7 +345,7 @@ fn hidden_and_withheld_fields_use_the_opening_authority_and_a_grant_forces_retry
     let (home, owner) = editor_home();
     let scope = EDITED_ELSEWHERE[0];
     let ((public, hidden), _) = owner
-        .act::<Edit, _>(Run::Fresh, owner.principal(), None, |d| {
+        .act(Run::fresh(owner.principal(), Edit {}), |d, _| {
             Ok((
                 d.insert(part("to", 1, 0))?,
                 d.in_scope(scope).insert(part("from", 42, 0))?,
@@ -355,7 +357,7 @@ fn hidden_and_withheld_fields_use_the_opening_authority_and_a_grant_forces_retry
     let editor = home.session(actor).unwrap();
     let mut seen = Vec::new();
     let (_, commit) = editor
-        .act::<Edit, _>(Run::Fresh, actor, None, |d| {
+        .act(Run::fresh(actor, Edit {}), |d, _| {
             if seen.is_empty() {
                 grant(
                     &home,
@@ -368,10 +370,10 @@ fn hidden_and_withheld_fields_use_the_opening_authority_and_a_grant_forces_retry
                 &[hidden],
                 |v, &row| {
                     assert!(matches!(
-                        v.field(public, Part::COST),
+                        v.read_field(public, Part::COST),
                         Err(Error::Withheld { .. })
                     ));
-                    Ok(v.field(row, Part::X)?.unwrap())
+                    Ok(v.read_field(row, Part::X)?.unwrap())
                 },
                 |s, x| s.set(public, Part::Y, x),
             );

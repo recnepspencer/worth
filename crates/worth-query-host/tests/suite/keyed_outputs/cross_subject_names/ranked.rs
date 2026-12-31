@@ -38,10 +38,10 @@ fn racks(plans: [&str; 3]) -> (Home<Racks>, Session<Racks>, Vec<EntityRef<Rack>>
             worth_query_decl::Footprint::Keys(vec![rank])
         })
         .produce_rows::<Load>(|r, id, rows| {
-            let plan = r.field(id, Rack::PARCELS)?;
+            let plan = r.read_field(id, Rack::PARCELS)?;
             Ok(stow(
                 rows,
-                r.field(id, Rack::HEIGHT)?,
+                r.read_field(id, Rack::HEIGHT)?,
                 plan.as_str(),
                 false,
             )?)
@@ -51,7 +51,7 @@ fn racks(plans: [&str; 3]) -> (Home<Racks>, Session<Racks>, Vec<EntityRef<Rack>>
     let who = principal(&home, "keeper", OWNER);
     let s = home.session(who).unwrap();
     let (racks, _) = s
-        .act::<Hoist, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Hoist {}), |d, _| {
             let warehouse = d.insert(Warehouse { revision: 0 })?;
             let mut racks = Vec::new();
             for (height, plan) in (0..).zip(plans) {
@@ -82,7 +82,7 @@ fn a_parcel_dropped_and_restored_by_a_draft_lands_on_any_rank() {
         let gesture = s.begin_gesture().unwrap();
         for (rack, plan) in [(from, ""), (to, "there=thing")] {
             gesture
-                .act::<Hoist, _>(Run::Fresh, gesture.principal(), None, |d| {
+                .act(Run::fresh(gesture.principal(), Hoist {}), |d, _| {
                     d.set(racks[rack], Rack::PARCELS, text(plan))
                 })
                 .and_then(Acted::executed)
@@ -105,7 +105,7 @@ fn a_lineage_crosses_ranks_in_both_directions() {
     let live = || live(&s.pin().unwrap());
     let whole = s.pin().unwrap().name_of(live()[0]).unwrap().unwrap();
     let plan = |plans: [&str; 3]| {
-        s.act::<Hoist, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Hoist {}), |d, _| {
             for (&rack, plan) in racks.iter().zip(plans) {
                 d.set(rack, Rack::PARCELS, text(plan))?;
             }
@@ -157,8 +157,8 @@ fn a_late_name_donor_holds_its_readers() {
         let observed = calls.clone();
         let home = Home::<Donors>::builder(RamMedia::new(&RamDisk::new()), config())
             .produce::<LocateDonor>(move |r, id| {
-                if r.field(id, Rack::HEIGHT)? == 2 {
-                    r.field(id, Rack::PARCELS)?;
+                if r.read_field(id, Rack::HEIGHT)? == 2 {
+                    r.read_field(id, Rack::PARCELS)?;
                     if let Some(&name) = armed.get() {
                         observed.lock().unwrap().push(
                             r.resolve_name::<ParcelNames>(name, NameSelection::AllDescendants)?,
@@ -169,10 +169,10 @@ fn a_late_name_donor_holds_its_readers() {
             })
             .footprint(Rack::HEIGHT, |_| worth_query_decl::Footprint::Keys(vec![1]))
             .produce_rows::<Load>(|r, id, rows| {
-                let plan = r.field(id, Rack::PARCELS)?;
+                let plan = r.read_field(id, Rack::PARCELS)?;
                 Ok(stow(
                     rows,
-                    r.field(id, Rack::HEIGHT)?,
+                    r.read_field(id, Rack::HEIGHT)?,
                     plan.as_str(),
                     false,
                 )?)
@@ -183,7 +183,7 @@ fn a_late_name_donor_holds_its_readers() {
         let who = principal(&home, "keeper", OWNER);
         let s = home.session(who).unwrap();
         let ((early, late), _) = s
-            .act::<Hoist, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Hoist {}), |d, _| {
                 let warehouse = d.insert(Warehouse { revision: 0 })?;
                 let early = d.insert(Rack {
                     warehouse,
@@ -214,7 +214,7 @@ fn a_late_name_donor_holds_its_readers() {
         donor
             .set(pin.name_of(holder(90)).unwrap().unwrap())
             .unwrap();
-        s.act::<Hoist, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Hoist {}), |d, _| {
             d.set(early, Rack::PARCELS, text("a<<a+b"))?;
             if remove {
                 d.delete(late)

@@ -86,7 +86,7 @@ fn open(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Schedule> {
     Home::<Schedule>::builder(RamMedia::new(disk), config())
         .produce::<Slot>(move |reads, id| {
             calls.fetch_add(1, Ordering::Relaxed);
-            Ok(reads.field(id, Task::POSITION)?)
+            Ok(reads.read_field(id, Task::POSITION)?)
         })
         .open()
         .unwrap()
@@ -99,7 +99,7 @@ fn edit<R>(
     s: &Session<Schedule>,
     f: impl Fn(&mut Draft<'_, Schedule, Edit>) -> Result<R, Error>,
 ) -> Result<R, Error> {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, f)
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .map(|(result, _)| result)
 }
@@ -136,7 +136,7 @@ fn seed(home: &Home<Schedule>) -> (Session<Schedule>, Tasks) {
 fn ranks(pin: &impl SnapshotRead<Schedule>, tasks: Tasks) -> [u64; 5] {
     tasks.map(|id| {
         let rank = pin.row(id).unwrap().position;
-        assert_eq!(pin.produced::<Slot>(id).unwrap(), Some(rank));
+        assert_eq!(pin.output::<Slot>(id).unwrap(), Some(rank));
         rank
     })
 }

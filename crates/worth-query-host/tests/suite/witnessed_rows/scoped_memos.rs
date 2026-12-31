@@ -23,7 +23,7 @@ fn work(n: u64) -> [u64; 2] {
     let changed = allocation_counter::measure(|| assert_eq!(gap(), 11));
     world
         .author
-        .act::<Edit, _>(Run::Fresh, subject.id(), None, |d| {
+        .act(Run::fresh(subject, Edit {}), |d, _| {
             for gap in 0..n {
                 d.insert_witnessed(
                     &gap.to_le_bytes(),

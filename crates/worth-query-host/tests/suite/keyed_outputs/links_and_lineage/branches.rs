@@ -20,14 +20,14 @@ fn branch_link(concurrent: bool) {
     w.mode(2).unwrap();
     let id = packages(s)[0];
     let name = s.pin().unwrap().name_of(id.id()).unwrap().unwrap();
-    s.act::<Ship, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Ship {}), |d, _| {
         d.set(w.manifest, Manifest::ITEM, Some(id))?;
         d.relate::<Reserved>(w.manifest, id)
     })
     .and_then(Acted::executed)
     .unwrap();
     s.branches().switch(MAIN).unwrap();
-    s.act::<Ship, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Ship {}), |d, _| {
         d.set(w.manifest, Manifest::REVISION, 1)
     })
     .and_then(Acted::executed)
@@ -75,7 +75,7 @@ fn merge_after_retraction(strong: bool) {
     let id = packages(s)[0];
     let branch = s.branches().create("receipt").unwrap();
     s.branches().switch(branch).unwrap();
-    s.act::<Ship, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Ship {}), |d, _| {
         d.set(w.manifest, Manifest::REVISION, 9)?;
         if strong {
             d.relate::<Reserved>(w.manifest, id)

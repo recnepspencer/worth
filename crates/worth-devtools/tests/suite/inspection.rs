@@ -85,7 +85,7 @@ pub fn trace() -> (Home<Trace>, Session<Trace>) {
 
 pub fn insert(writer: &Session<Trace>, value: i64) -> EntityRef<Row> {
     writer
-        .act::<Write, _>(Run::Fresh, writer.principal(), None, |draft| {
+        .act(Run::fresh(writer.principal(), Write {}), |draft, _| {
             draft.insert(Row {
                 x: value,
                 y: 0,

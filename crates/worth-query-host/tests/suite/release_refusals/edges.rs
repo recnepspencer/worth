@@ -41,7 +41,7 @@ fn a_merge_review_unfiled_at_release_is_withheld() {
         let feature = editor.branches().create("feature").unwrap();
         editor.branches().switch(feature).unwrap();
         editor
-            .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
                 w.set(*doc, Doc::SIZE, 9)
             })
             .and_then(Acted::executed)

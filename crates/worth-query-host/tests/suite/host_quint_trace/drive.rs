@@ -93,7 +93,7 @@ fn start() -> Script {
         GrantTarget::Branch(MAIN),
     );
     let filed = (home.session(editor).unwrap())
-        .act::<DriveEdit, _>(Run::Fresh, editor, None, |w| {
+        .act(Run::fresh(editor, DriveEdit {}), |w, _| {
             let first = w.insert(Folder {
                 label: text("first"),
             })?;
@@ -179,7 +179,9 @@ impl Script {
             }
             "edit" => {
                 (self.open().editor)
-                    .act::<DriveEdit, _>(Run::Fresh, doc.id(), None, |w| w.set(doc, Doc::SIZE, b))
+                    .act(Run::fresh(doc, DriveEdit {}), |w, _| {
+                        w.set(doc, Doc::SIZE, b)
+                    })
                     .and_then(Acted::executed)
                     .unwrap();
                 ("ok", 0, 0)
@@ -189,7 +191,7 @@ impl Script {
                 let folder = |n: i64| folders[usize::try_from(n - 1).unwrap()];
                 let (from, to) = (folder(self.filed), folder(b));
                 (self.open().editor)
-                    .act::<DriveEdit, _>(Run::Fresh, doc.id(), None, |w| {
+                    .act(Run::fresh(doc, DriveEdit {}), |w, _| {
                         w.unrelate::<FiledIn>(doc, from)?;
                         w.relate::<FiledIn>(doc, to)
                     })

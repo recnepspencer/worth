@@ -109,10 +109,10 @@ worth_program! {
 fn open(disk: &RamDisk) -> Home<Billing> {
     Home::<Billing>::builder(RamMedia::new(disk), config())
         .produce_rows::<Itemize>(|reads, id, rows| {
-            let quantity = reads.field(id, Invoice::QUANTITY)?;
-            let offset = reads.field(id, Invoice::OFFSET)?;
-            let price = reads.field(id, Invoice::PRICE)?;
-            let revision = reads.field(id, Invoice::REVISION)?;
+            let quantity = reads.read_field(id, Invoice::QUANTITY)?;
+            let offset = reads.read_field(id, Invoice::OFFSET)?;
+            let price = reads.read_field(id, Invoice::PRICE)?;
+            let revision = reads.read_field(id, Invoice::REVISION)?;
             for number in 0..quantity {
                 let code = offset
                     + if revision == 1 {
@@ -146,18 +146,18 @@ fn open(disk: &RamDisk) -> Home<Billing> {
             Ok(quantity)
         })
         .produce_rows::<Bill>(|reads, id, rows| {
-            let price = reads.field(id, Line::PRICE)?;
+            let price = reads.read_field(id, Line::PRICE)?;
             rows.put(Ordinal(0), NewCharge { total: price * 2 })?;
             Ok(price * 2)
         })
         .produce::<Tax>(|reads, id| {
-            let total = reads.field(id, Charge::TOTAL)?;
+            let total = reads.read_field(id, Charge::TOTAL)?;
             if total == 0 {
                 return Err(Untaxed::ZeroCharge.into());
             }
             Ok(total / 10)
         })
-        .recipe::<Summary>(|r, taxed| Ok(r.produced::<Tax, _>(taxed.charge)?.unwrap()))
+        .recipe::<Summary>(|r, taxed| Ok(r.output::<Tax>(taxed.charge)?.unwrap()))
         .open()
         .unwrap()
         .0
@@ -168,7 +168,7 @@ fn start(disk: &RamDisk) -> (Home<Billing>, Session<Billing>, EntityRef<Invoice>
     let who = principal(&home, "writer", EDITOR);
     let session = home.session(who).unwrap();
     let (id, _) = session
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Invoice {
                 quantity: 2,
                 price: 10,
@@ -216,7 +216,7 @@ where
     Edit: worth_query_decl::lowering::WritesField<Invoice, I>,
 {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), Edit {}), |d, _| {
             d.set(id, field, value)
         })
         .and_then(Acted::executed)
@@ -230,8 +230,8 @@ fn complete_sets_create_and_retract_descendants_in_the_same_commit() {
     let fees = charges(&s);
     assert_eq!((ids.len(), fees.len()), (2, 2));
     let pin = s.pin().unwrap();
-    assert_eq!(pin.produced::<Bill>(ids[0]).unwrap(), Some(20));
-    assert_eq!(pin.produced::<Tax>(fees[1]).unwrap(), Some(4));
+    assert_eq!(pin.output::<Bill>(ids[0]).unwrap(), Some(20));
+    assert_eq!(pin.output::<Tax>(fees[1]).unwrap(), Some(4));
     change(&s, invoice, Invoice::QUANTITY, 1).unwrap();
     assert_eq!(lines(&s), &ids[..1]);
     assert_eq!(charges(&s), &fees[..1]);
@@ -239,11 +239,11 @@ fn complete_sets_create_and_retract_descendants_in_the_same_commit() {
     assert!(!s.pin().unwrap().exists(fees[1]).unwrap());
     change(&s, invoice, Invoice::QUANTITY, 2).unwrap();
     assert_ne!(lines(&s)[1], ids[1]);
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| d.delete(invoice))
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| d.delete(invoice))
         .and_then(Acted::executed)
         .unwrap();
     assert!(lines(&s).is_empty() && charges(&s).is_empty());
-    assert_eq!(pin.produced::<Tax>(fees[1]).unwrap(), Some(4));
+    assert_eq!(pin.output::<Tax>(fees[1]).unwrap(), Some(4));
 }
 
 #[test]
@@ -303,7 +303,7 @@ fn unique_values_exchange_without_exchanging_row_ids() {
 fn duplicate_local_keys_unique_collisions_and_late_refusals_publish_nothing() {
     let (_home, s, invoice) = start(&RamDisk::new());
     let (other, _) = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
             d.insert(Invoice {
                 quantity: 1,
                 price: 30,

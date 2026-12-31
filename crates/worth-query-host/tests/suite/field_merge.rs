@@ -16,7 +16,7 @@ fn merger_and_bolt() -> (
     let rights = [EDITOR, &[Ability::Merge]].concat();
     let merger = home.session(principal(&home, "merger", &rights)).unwrap();
     let (bolt, _) = merger
-        .act::<Edit, _>(Run::Fresh, merger.principal(), None, |w| {
+        .act(Run::fresh(merger.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 0, 0))
         })
         .and_then(Acted::executed)
@@ -30,14 +30,14 @@ fn edits_of_different_fields_of_one_row_merge_without_conflict() {
     let feature = merger.branches().create("feature").unwrap();
     merger.branches().switch(feature).unwrap();
     merger
-        .act::<Edit, _>(Run::Fresh, merger.principal(), None, |w| {
+        .act(Run::fresh(merger.principal(), Edit {}), |w, _| {
             w.set(bolt, Part::X, 5)
         })
         .and_then(Acted::executed)
         .unwrap();
     merger.branches().switch(MAIN).unwrap();
     merger
-        .act::<Edit, _>(Run::Fresh, merger.principal(), None, |w| {
+        .act(Run::fresh(merger.principal(), Edit {}), |w, _| {
             w.set(bolt, Part::Y, 6)
         })
         .and_then(Acted::executed)
@@ -100,14 +100,14 @@ fn one_field_both_sides_changed_differently_still_conflicts() {
     let feature = merger.branches().create("feature").unwrap();
     merger.branches().switch(feature).unwrap();
     merger
-        .act::<Edit, _>(Run::Fresh, merger.principal(), None, |w| {
+        .act(Run::fresh(merger.principal(), Edit {}), |w, _| {
             w.set(bolt, Part::X, 5)
         })
         .and_then(Acted::executed)
         .unwrap();
     merger.branches().switch(MAIN).unwrap();
     merger
-        .act::<Edit, _>(Run::Fresh, merger.principal(), None, |w| {
+        .act(Run::fresh(merger.principal(), Edit {}), |w, _| {
             w.set(bolt, Part::X, 7)
         })
         .and_then(Acted::executed)

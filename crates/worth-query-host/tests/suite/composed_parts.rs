@@ -39,8 +39,8 @@ worth_part! {
 
 fn model(builder: PartBuilder<Model>) -> PartBuilder<Model> {
     builder
-        .produce::<Width>(|reads, id| Ok(reads.field(id, Body::LENGTH)? * 2))
-        .recipe::<Measure>(|model, id| Ok(model.produced::<Width, _>(*id)?.unwrap()))
+        .produce::<Width>(|reads, id| Ok(reads.read_field(id, Body::LENGTH)? * 2))
+        .recipe::<Measure>(|model, id| Ok(model.output::<Width>(*id)?.unwrap()))
 }
 
 #[derive(WorthProducer)]
@@ -62,10 +62,10 @@ worth_part! {
 
 fn assembly(builder: PartBuilder<Assembly>) -> PartBuilder<Assembly> {
     builder
-        .produce::<Height>(|reads, id| Ok(reads.field(id, Body::HEIGHT)?))
+        .produce::<Height>(|reads, id| Ok(reads.read_field(id, Body::HEIGHT)?))
         .recipe::<Total>(|assembly, id| {
             let width = answered(assembly.part::<Model>().ask::<Measure>(id)?);
-            Ok(width + assembly.produced::<Height, _>(*id)?.unwrap())
+            Ok(width + assembly.output::<Height>(*id)?.unwrap())
         })
         .recipe::<Offer>(|reads, id| {
             let body = reads.view(*id)?;
@@ -131,7 +131,7 @@ fn duplicate_schedule_handlers_across_parts_refuse_open_in_either_order() {
 
 fn insert(editor: &Session<App>, cost: i64) -> EntityRef<Body> {
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |draft| {
+        .act(Run::fresh(editor.principal(), Edit {}), |draft, _| {
             let mut assembly = draft.part::<Assembly>();
             let mut model = assembly.part::<Model>();
             let now = model.now()?;
@@ -173,7 +173,7 @@ fn narrowed_actions_reborrow_one_draft_and_previews_stay_unpublished() {
     assert_eq!(preview, 11);
     assert_eq!(model.pin().unwrap().view(id).unwrap().length, 5);
     model
-        .act::<Edit, _>(Run::Fresh, id.id(), None, |draft| {
+        .act(Run::fresh(id, Edit {}), |draft, _| {
             draft.set(id, Body::LENGTH, 7)
         })
         .and_then(Acted::executed)
@@ -209,7 +209,7 @@ fn nested_part_memos_survive_reopen_and_track_their_settled_inputs() {
             writer.part::<Model>().save::<Measure>(&pin, id).unwrap()
         };
         let again = || runs::<_, Total, _>(home, &pin, again);
-        let width = pin.produced::<Width>(id).unwrap().unwrap();
+        let width = pin.output::<Width>(id).unwrap().unwrap();
         assert_eq!(runs::<_, Measure, _>(home, &pin, again), ((width, 0), 0));
     };
     read(&home, 16, 1);
@@ -221,7 +221,7 @@ fn nested_part_memos_survive_reopen_and_track_their_settled_inputs() {
     // Only Width changes. The parent must inherit the nested dependency.
     home.session(actor)
         .unwrap()
-        .act::<Edit, _>(Run::Fresh, id.id(), None, |draft| {
+        .act(Run::fresh(id, Edit {}), |draft, _| {
             draft.set(id, Body::LENGTH, 7)
         })
         .and_then(Acted::executed)

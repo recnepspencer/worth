@@ -27,7 +27,7 @@ fn every_second() -> Temporal {
 fn define_daily(session: &Session<Ops>) {
     let subject = ticket(session);
     session
-        .act::<File, _>(Run::Fresh, subject.id(), None, |w| {
+        .act(Run::fresh(subject, File {}), |w, _| {
             w.schedule::<File>(b"daily", every_second())
         })
         .and_then(Acted::executed)
@@ -72,7 +72,7 @@ fn a_preview_cannot_replace_or_fire_a_production_schedule() {
     define_daily(&on_main);
     let subject = ticket(&on_feature);
     assert!(on_feature
-        .act::<File, _>(Run::Fresh, subject.id(), None, |w| w
+        .act(Run::fresh(subject, File {}), |w, _| w
             .schedule::<File>(b"daily", every_second()))
         .is_err());
     for branch in [MAIN, feature] {
@@ -135,13 +135,13 @@ fn a_definer_who_lost_sight_of_its_row_is_refused_terminally_while_others_fire()
     let row = ticket(&as_alice);
     target.set(row).unwrap();
     as_alice
-        .act::<File, _>(Run::Fresh, row.id(), None, |w| {
+        .act(Run::fresh(row, File {}), |w, _| {
             w.schedule::<File>(b"touch", every_second())
         })
         .and_then(Acted::executed)
         .unwrap();
     as_bob
-        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| {
+        .act(Run::fresh(row, Notify {}), |w, _| {
             w.schedule::<Notify>(b"page", every_second())
         })
         .and_then(Acted::executed)

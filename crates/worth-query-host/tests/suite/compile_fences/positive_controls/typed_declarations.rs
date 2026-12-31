@@ -48,7 +48,7 @@ fn positive_controls_compile_for_pair_producers() {
         (left, right): (EntityRef<Part>, EntityRef<Part>),
         size: FieldRef<Part, u64, 0>,
     ) -> Result<u64, ProducerStop> {
-        Ok(reads.field(left, size)? + reads.field(right, size)?)
+        Ok(reads.read_field(left, size)? + reads.read_field(right, size)?)
     }
 
     fn installs<P, W>(builder: HomeBuilder<P>) -> HomeBuilder<P>

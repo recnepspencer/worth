@@ -155,7 +155,7 @@ The declarations below all come from the crate test suites.
 | `WorthEntity` frozen class | A branch root names an open authored enum field. Commit the state change separately when entering or leaving the frozen state. | `#[worth(name = "catalog.item", frozen_when(STATE = ItemState::Released))]` with `WorthBinaryValue` on the enum. Inspect `ProgramDecl::of::<Catalog>()?.frozen_members::<Item>()?` for all descendants, outgoing relations and writable incoming links. |
 | `WorthEntity` co-disclosure | rows seen by exactly those who see their owner row, placed in its cluster; no grant names them and their owner never changes | `#[worth(name = "x.sub_account", disclosed_with = Account)]` with one `EntityRef<Account>` field (or `via = field`) |
 | derived field | a field the commit computes from the row's fields and its owner's (`parent.rate`), never written | `#[worth(derived = "quantize(principal * parent.rate, 2, Rounding::NearestEven)")]` |
-| `FormulaField<T>` | a user-authored formula stored as text, evaluated in the commit | `pub fee: FormulaField<Decimal>`; write with `draft.set(id, field, FormulaField::new(source))`, read with `pin.evaluated` |
+| `FormulaField<T>` | a user-authored formula stored as text, evaluated in the commit | `pub fee: FormulaField<Decimal>`; write with `draft.set(id, field, FormulaField::new(source))`, read with `pin.formula_value` |
 
 **Derived and formula fields.** A derived field's expression and a
 formula's source read required scalar fields of the row by name and, for
@@ -183,7 +183,7 @@ that target, such as a summary emitted for it, declare
 For one named child of the linked owner, declare
 `linked_keyed(Source, Parameter::EXPRESSION)` and call
 `reads.linked_keyed::<Source, _, _, _>(subject, name.as_bytes(), Parameter::EXPRESSION)?`.
-Use the same bytes as `draft.insert_class_child_keyed(workspace, key, row)?`.
+Use the same bytes as `draft.insert_child(workspace, key, row)?`.
 The workspace is the subject's sole `Source` target and the parameter's
 `disclosed_with` owner. A missing link, a workspace outside the subject's
 scope or an absent key returns `None`. Follow references by repeating the
@@ -213,14 +213,14 @@ is a compile error that says which one to add.
 
 | Declaration | Read |
 |---|---|
-| `reads(E::FIELD)` | `reads.field(id, E::FIELD)` in all callbacks. Only ordinary producers may also call `reads.exists(id)`. Path, pair and pair-detail callbacks read fields of witnesses selected by the host. |
-| `evaluates(E::RULE)` | `reads.evaluated(id, E::RULE)` |
+| `reads(E::FIELD)` | `reads.read_field(id, E::FIELD)` in all callbacks. Only ordinary producers may also call `reads.exists(id)`. Path, pair and pair-detail callbacks read fields of witnesses selected by the host. |
+| `evaluates(E::RULE)` | `reads.formula_value(id, E::RULE)` |
 | `outgoing(R)`, `incoming(R)` | `reads.outgoing::<R>(id)`, `reads.incoming::<R>(id)` |
 | `uses(P)` | `reads.output::<P>(id)` |
 | `probes(I)` | `reads.probe::<I>(owner, &probe)`, `reads.probe_first::<I>(..)` |
 | `names(S)` | `reads.name_of::<S>(id)`, `reads.resolve_name::<S>(..)`, `reads.resolve_side::<S, _>(..)` |
 | `linked(..)`, `linked_keyed(..)` | `reads.linked_field::<R, _, _>(..)`, `linked_through`, `linked_keyed` |
-| `reads_earlier`, `uses_earlier`, `probes_earlier` | `reads.earlier().field(..)`, `.output::<P>(..)`, `.probe::<I>(..)` |
+| `reads_earlier`, `uses_earlier`, `probes_earlier` | `reads.earlier().read_field(..)`, `.output::<P>(..)`, `.probe::<I>(..)` |
 | `departing(E::FIELD)` | `reads.departing::<E>()`, then `row.field(E::FIELD)` |
 | `predecessor(R)` | with `reads(E::FIELD)`, `reads.predecessor_named::<R, E>(..)`; with `probes(I)`, `reads.predecessor::<R, I>(..)` |
 | `disputes(R)`, `reaches(Q)` | `reads.dispute_precedence::<R>(a, b)`, `reads.reaches::<Q>(a, b)` |
@@ -230,14 +230,14 @@ is a compile error that says which one to add.
 For a group or component output, pass its address by reference to
 `reads.output::<P>(&address)` or `reads.earlier().output::<P>(&address)`.
 A recipe can resolve `reads.component_of::<Bundle>(member)?` and pass
-the disclosed address to `reads.produced::<P, _>(&address)` or
+the disclosed address to `reads.output::<P>(&address)` or
 `reads.check::<P>(&address)`. The recipe tracks membership changes even
 when no output exists yet. Declare `uses(P)` for the output.
 
 A recipe can combine `memo(E::FIELD)` with `reductions(R)`. The reduction
 tracks its own key, order and leaf columns. The field list still limits
-direct reads. For an open, unordered signed sum, `draft.reduced::<R>(&group)`
-includes staged edits and accepts the group's full one- to four-column key.
+direct reads. For an open, unordered signed sum, `draft.staged_total::<R>(&group)`
+returns a `SignedTotal` with `count()` and `sum()` after staged edits. It accepts the group's full one- to four-column key.
 
 A helper takes a named set, so it compiles once and cannot read more when
 its caller declares more. The caller includes the set and lends its reads.
@@ -251,7 +251,7 @@ fn in_good_standing(
     reads: &mut ProducerReads<'_, Standing>,
     account: EntityRef<Account>,
 ) -> Result<bool, ProducerStop> {
-    Ok(reads.field(account, Account::AVAILABLE_CREDIT)? >= 0)
+    Ok(reads.read_field(account, Account::AVAILABLE_CREDIT)? >= 0)
 }
 
 // In a producer that declares `includes(Standing)`.
@@ -271,7 +271,7 @@ let total = reads.with_work(|reads, work| {
     let mut total = 0;
     for line in reads.outgoing::<Lines>(order)?.iter() {
         work.charge(1, ChargedBytes::ZERO)?;
-        total += reads.field(*line, Line::AMOUNT)?;
+        total += reads.read_field(*line, Line::AMOUNT)?;
     }
     Ok(total)
 })?;
@@ -313,7 +313,7 @@ absent or hidden.
 The caller matches on the error:
 
 ```rust,ignore
-match session.act::<PlaceHold, _>(Run::Fresh, account.id(), None, place) {
+match session.act(Run::fresh(account, PlaceHold {}), |draft, _| place(draft)) {
     Err(Error::ProducerRefused(refused)) => match refused.of::<Hold>() {
         Some(reason) => show(reason?),            // HoldRefusal, not text
         None => show_other(refused.producer(), refused.subject()),
@@ -352,7 +352,7 @@ let lot = session.pin()?.check::<CheckLot>(&worth_query_decl::GroupRef::<ByLot>:
 ```
 
 `Verdict::Refuted` and `Verdict::Undecided` save the design beside their
-evidence, which `pin.produced::<CheckCount>(room)?` returns. Return
+evidence, which `pin.output::<CheckCount>(room)?` returns. Return
 `Err(reason.into())` only to refuse the commit. `pin.check` takes the check's
 own entity, group or component subject. Other subjects fail to compile. A verdict
 the reader may not see is `NotRun`. Combine several with
@@ -532,7 +532,7 @@ fn count_tasks(
 ```
 
 Install `count_tasks` once on each builder that opens `Planner`. A reader
-can then call `pin.ask::<TaskCount>(&TaskSelection::AllVisible)?`.
+can then call `pin.with_job(|job| job.ask::<TaskCount>(&TaskSelection::AllVisible))?`.
 
 **Programs across crates.** Give each domain a part, an installer and a
 small read handle. In the [three-crate example](../courts/composed-program-court/tests/suite.rs),
@@ -599,7 +599,7 @@ impl AssemblyRead {
     }
 
     pub fn clearance(&self, seat: EntityRef<Seat>) -> Result<Option<i64>, Error> {
-        self.at.produced::<Clearance>(seat)
+        self.at.output::<Clearance>(seat)
     }
 }
 ```
@@ -1205,7 +1205,7 @@ over allow grants. Groups are managed with `add_member` and `remove_member`.
 use worth_query_host::Run;
 
 let ((alpha, beta, task), _committed) = session
-    .act::<Plan, _>(Run::Fresh, ada, None, |draft| {
+    .act(Run::fresh(ada, Plan {}), |draft, _| {
         let alpha = draft.insert(Project { name: BoundedString::new("alpha")? })?;
         let beta = draft.insert(Project { name: BoundedString::new("beta")? })?;
         let task = draft.insert_owned(alpha, Task {
@@ -1221,20 +1221,21 @@ let ((alpha, beta, task), _committed) = session
 
 // Move the task under another project: authorized on the task and both
 // parents, checked against `ProjectBudget` under `beta`, in one commit.
-session.act::<Plan, _>(Run::Fresh, ada, None, |draft| draft.reparent(task, beta))?
+session.act(Run::fresh(ada, Plan {}), |draft, _| draft.reparent(task, beta))?
     .executed()?;
 ```
 
-**Arguments.** `act::<A, _>(run, subject, proof, write)` takes:
+**Action input and retries.** `session.act(Run::fresh(subject, input), write)`
+passes the draft and a shared reference to the typed input to `write`. The
+subject can be an entity reference or an entity ID. Each attempt needs
+`Enter` and `Commit`. Attach a step-up proof with `.with_proof(&proof)`.
 
-- `run`: `Run::Fresh` commits on every call. `Run::Keyed { key: RunKey,
-  request }` commits at most once for that key on the branch. Every attempt
-  needs `Enter` and `Commit` on the branch. A retry with the same principal,
-  action, subject and request digest returns `Acted::Replayed` with the original
-  receipt. Changing any of them returns `Acted::Conflict`. Build keys with
-  `RunKey::uuid_v7`, `RunKey::windowed` or `RunKey::unbounded`.
-- `subject`: the entity the action is about.
-- `proof`: the `FreshAuthProof` that `fresh_auth` actions require.
+A fresh call commits anew. Attach `.with_request_key(key)` to a fresh or
+approved run to commit at most once per branch key. Build the key with
+`RunKey::uuid_v7`, `RunKey::windowed` or `RunKey::unbounded`. Bind any
+additional callback inputs with `key.with_request(digest)`. A matching
+retry returns `Acted::Replayed` with the original receipt. A different
+principal, action, subject or request returns `Acted::Conflict`.
 
 **Write what the reader reviewed.** Actions default to `basis = latest`.
 For an edit that requires the exact revision a reader saw, declare
@@ -1323,9 +1324,9 @@ let (home, _) = Home::<Qms>::builder(media, config)
 
 let session = home.session(author)?;
 let input = ReleaseEco { revision: 7 };
-let plan: ActionPlan<ReleaseEco> = session.preview_action(eco.id(), input)?;
+let plan: ActionPlan<ReleaseEco> = session.plan_action(eco, input)?;
 for reviewer in [&qa_one, &qa_two] {
-    match reviewer.branches().approve(plan.proposal())?.outcome() {
+    match reviewer.approve(&plan)?.outcome() {
         ApprovalOutcome::Recorded => unreachable!("branch vote"),
         ApprovalOutcome::Counted => show_counted(),
         ApprovalOutcome::AlreadyCounted => show_duplicate(),
@@ -1334,7 +1335,7 @@ for reviewer in [&qa_one, &qa_two] {
 }
 let readiness = session.approval_readiness(plan.proposal())?;
 if readiness.approvals.iter().all(|(_, progress)| progress.met()) {
-    session.act_approved(Run::Fresh, &plan, None, |draft, approved| {
+    session.act(Run::approved(&plan), |draft, approved| {
         draft.set(eco, Eco::RELEASED, approved.revision)
     })?.executed()?;
 }
@@ -1426,7 +1427,7 @@ When accounts are visible, an unmet author-separation rule can report
 `Fail` with `HistoryBoundExceeded` or `AuthorsUnknown`. Execution checks
 the complete quorum and current rights again. To allow an audited bypass,
 add `bypassable_by = Role::Override` to the declaration. Every execution
-of a quorum action goes through `act_approved`.
+of a quorum action goes through `session.act(Run::approved(&plan), ...)`.
 
 **Approving a typed case.** The action declares its case producer directly.
 Register its implementation with `approval_case::<ReleaseEco>` at every
@@ -1451,16 +1452,16 @@ and checks standing again at seal. A retired or undisclosed answer
 cannot authorize the action, even when the input returns to its old value.
 `plan.deadline()` includes the earliest case or answer validity limit.
 Use `branch_quorum = TEAM` for an action reviewed against a branch
-contribution through `preview_branch_action` or a signed merge. A case
+contribution through `plan_branch_action` or a signed merge. A case
 quorum cannot authorize publication of a branch.
 
 **`Draft` methods.**
 
-- rows: `insert`, `insert_keyed`, `insert_class_child_keyed`, `insert_owned`, `reparent`, `move_scope`, `put`, `set`, `clear`, `add`
+- rows: `insert`, `insert_keyed`, `insert_child`, `insert_owned`, `reparent`, `move_scope`, `put`, `set`, `clear`, `add`
   (for `Counter`), `delete`;
-- `draft.row(id)?` requires the full row and `draft.get(id)?` returns an
+- `draft.row(id)?` requires the full row and `draft.get_row(id)?` returns an
   optional full row. Both see the attempt's own writes. A withheld field
-  refuses either read with `Error::Withheld`. Use `draft.field(id, field)?`
+  refuses either read with `Error::Withheld`. Use `draft.read_field(id, field)?`
   to read just one field.
 - relations: `relate`, `unrelate`; for an identifiable relation, whose
   edges follow their rows (`relate` and `unrelate` refuse it),
@@ -1521,7 +1522,7 @@ three families are disjoint. Within a family, distinct inputs can collide
 in the 62-bit hash. Account for that risk when designing access boundaries.
 
 **Keyed children.** For a row disclosed with an owner, use
-`draft.insert_class_child_keyed(owner, b"param/w", row)?`. Its reference
+`draft.insert_child(owner, b"param/w", row)?`. Its reference
 field must point to that owner. The owner ID takes the place of a scope in
 the key, so a scope move preserves the handle and a replacement owner gets
 distinct children.
@@ -1548,7 +1549,7 @@ account, including a label assigned earlier in the same batch.
 draft.edit_ordered(
     &copies,
     |view, &(from, to)| {
-        let label = view.field(from, Account::LABEL)?.ok_or(Error::NotFound(from.id()))?;
+        let label = view.read_field(from, Account::LABEL)?.ok_or(Error::NotFound(from.id()))?;
         Ok((to, label))
     },
     |stage, (to, label)| stage.set(to, Account::LABEL, label),
@@ -1715,8 +1716,8 @@ scanning the track. For `ordered(start, label)` and `interval(start, end)`
 the callback can use the following reads.
 
 ```rust,ignore
-let track = reads.field(id, Marker::TRACK)?;
-let time = reads.field(id, Marker::TIME)?;
+let track = reads.read_field(id, Marker::TRACK)?;
+let time = reads.read_field(id, Marker::TIME)?;
 let left = IndexProbe::pred([Value::Int(time), Value::UInt(0)]);
 let right = IndexProbe::succ([Value::Int(time), Value::UInt(u64::MAX)]);
 let before = reads.probe::<Starts>(track, &left)?;
@@ -2105,12 +2106,12 @@ pub struct Units;
 let builder = builder.produce::<Units>(|reads, wave| {
     let mut units = 0;
     for line in reads.members(&wave)? {
-        units += reads.field(line, PickLine::UNITS)?;
+        units += reads.read_field(line, PickLine::UNITS)?;
     }
     Ok(units)
 });
 
-let units = pin.produced::<Units>(&worth_query_decl::GroupRef::<Wave>::new(order, (carrier, cutoff)))?;
+let units = pin.output::<Units>(&worth_query_decl::GroupRef::<Wave>::new(order, (carrier, cutoff)))?;
 ```
 
 Declare `Units` among the program's producers and register it with the
@@ -2155,7 +2156,7 @@ let builder = builder.produce::<ZoneCover>(|reads, zone| {
     Ok(reads.members(&zone)?.len() as u64)
 });
 if let Some(zone) = pin.component_of::<Zone>(bin)? {
-    let cover = pin.produced::<ZoneCover>(&zone)?;
+    let cover = pin.output::<ZoneCover>(&zone)?;
 }
 ```
 
@@ -2254,8 +2255,8 @@ piece and every withdrawal, including a change to an empty range.
 builder
     .produce_rows::<Cut>(cut)
     .produce_rows::<Fill>(|reads, tile, rows| {
-        let track = reads.field(tile, Tile::TRACK)?;
-        let time = reads.field(tile, Tile::START)?;
+        let track = reads.read_field(tile, Tile::TRACK)?;
+        let time = reads.read_field(tile, Tile::START)?;
         let at = IndexProbe::Stab(Value::Int(time));
         let pieces = reads.probe::<PieceWindows>(track, &at)?;
         rows.put(BucketNumber(0), NewBucket { time, pieces: pieces.len() as u64 })?;
@@ -2318,10 +2319,9 @@ edit's derived outputs first without settling them twice, prepare it and
 publish that same settlement:
 
 ```rust
-let prepared = session.prepare_preview::<EditPart, _, _>(
-    run, part.id(), None,
-    |draft| draft.set(part, Part::DEPTH, depth),
-    |_, head| head.produced::<Mesh>(part),
+let prepared = session.prepare_preview(
+    Run::fresh(part, EditPart {}).with_request_key(key), |draft, _| draft.set(part, Part::DEPTH, depth),
+    |_, head| head.output::<Mesh>(part),
 )?;
 let acted = match prepared {
     PreparedPreview::Settled(mesh, staged) => {
@@ -2339,7 +2339,7 @@ now be refused. `publish_preview` never rebases: if the head, authority or
 policy moved it refuses, usually with `Error::HeadMoved`, and the key stays
 unused, so prepare again under the same key. While a keyed preview is staged,
 other runs of its key in the home answer `InFlight`. Dropping it frees the
-key. With `Run::Fresh`, `prepared.settled()?` gives the pair directly.
+key. Without a request key, `prepared.settled()?` gives the pair directly.
 
 **Outcomes.** Besides `Executed` and `Replayed`, `Acted` reports keyed-run
 `InFlight` and `Conflict`. It reports `Indeterminate` when a commit reached
@@ -2612,7 +2612,7 @@ upload.push(bytes)?;
 upload.flush()?;
 let durable = upload.durable_len();
 let staged = upload.commit()?;
-let outcome = session.act::<Edit, _>(run, vault.id(), None, |draft| {
+let outcome = session.act(Run::fresh(vault, Edit {}).with_request_key(key), |draft, _| {
     draft.attach_blob(vault, Vault::DRAWING, staged)
 })?;
 ```
@@ -3135,14 +3135,14 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 ```
 
 - **Full rows.** As on a draft, `pin.row(id)?` requires the row and
-  `pin.get(id)?` returns an `Option`. Both snapshot methods require `AllOpen`.
-  For example, `let project: Option<Project> = pin.get(beta)?;` handles a
+  `pin.get_row(id)?` returns an `Option`. Both snapshot methods require `AllOpen`.
+  For example, `let project: Option<Project> = pin.get_row(beta)?;` handles a
   project that may have been deleted.
 - **Disclosed views.** Use `pin.view(task)?` for the generated `TaskView`.
   The sensitive `cost` field prevents a whole-row snapshot read at compile
   time. A reader without `ReadSensitive` gets `Disclosed::Withheld` for
   `cost`, which reveals nothing about whether a value is present.
-- **Hidden rows.** Missing and hidden rows both yield `None` from `get`,
+- **Hidden rows.** Missing and hidden rows both yield `None` from `get_row` and `get_view`,
   `Error::NotFound` from `row` and `view`, and `false` from `exists`. Queries,
   walks and pages omit them.
 - **Query plans.** `page.plan()` reports `QueryPlan::Ordered { index }`
@@ -3209,8 +3209,8 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   subject or derive `WorthQuestion` and `WorthBinaryValue` on a type containing all
   operands. Add `#[worth(subject = item)]` to identify the subject through
   the `item: EntityRef<Item>` field. Otherwise `about()` returns `None`. Register each implementation once with `builder.recipe::<W>(...)`.
-  Use `pin.ask::<W>(&question)?` or `job.ask::<W>(&question)?`. To persist
-  the answer use `home.memo_writer().ask::<W>(job, &question)?`.
+  Use `pin.with_job(|job| job.ask::<W>(&question))?` or `job.ask::<W>(&question)?`. To persist
+  the answer use `home.memo_writer().persist_answer::<W>(job, &question)?`.
   Inside the recipe, use `confined.field`, `project`, queries and probes for
   declared inputs. For a child declared by `uses(Child)`, call
   `confined.ask::<Child>(&key)?` or `confined.ask_each::<Child>(&keys)?`.
@@ -3420,7 +3420,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 
   Register both entities and the producer in the program. Declare
   `writes(Appraisal)` on the action and run it with a writable branch
-  subject. Within the action, `let row = draft.ask::<Appraisal>(lot)?.row();`
+  subject. Within the action, `let row = draft.request_answer::<Appraisal>(lot)?.row();`
   records the question on the action's parent and writes the result, basis
   stamp and observed inputs together. Each new asking commit gives you
   a new row even if the price repeats. Spatial probes through
@@ -3491,7 +3491,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   to reject the value. Charge the `Work` it is lent and use `?`, so a budget
   or cancellation stops the check and leaves the question open. Opening
   a home refuses a supplied answer with no check, or with two.
-- **Answer history.** Run `draft.ask::<Finding>(part)?` in an action
+- **Answer history.** Run `draft.request_answer::<Finding>(part)?` in an action
   on that same part. The asker needs write authority there. Undo and
   redo restore the original history. A fresh ask after undo creates a
   distinct row, even when all inputs match. Keep its typed row reference
@@ -3562,7 +3562,7 @@ impl FoldLaw for KitMass {
     fn edge(line: KitMassEdge, part: &Grams) -> Grams { part.times(line.quantity) }
 }
 
-let weight = pin.folded::<KitMass>(ctx.work(), kit)?;
+let weight = ctx.fold::<KitMass>(kit)?;
 ```
 
 `node(row)` is the local contribution. `edge(line, child)` is the effect of
@@ -3589,14 +3589,14 @@ The declaration chooses one disclosure mode.
 | `withheld_targets = "reason"` | A hidden part or line also makes the answer `Undisclosed`. The reader learns that something is hidden, never how much. |
 | `releases = "reason"` | Protected inputs contribute to a summary of at most eight payload bytes, settled inside each commit. Everyone who may see the row may read that summary. |
 
-Read the first two with `folded`, under the caller's rights and `&Work`
-budget. Only visible nodes and lines are charged, so spending tells nothing
+Read the first two with `job.fold::<F>(root)` under the caller's rights and
+job budget. A pin can run the same operation with `pin.fold::<F>(root)`. Only visible nodes and lines are charged, so spending tells nothing
 about hidden ones. A stop returns its error and stores nothing. A hidden or
-absent root is `Undisclosed`. `Home::memo_writer().fold_persisted` also saves
+absent root is `Undisclosed`. `home.memo_writer().persist_fold::<F>(job, root)` also saves
 each node's answer for reuse after the home is closed and opened again.
 
 Register a released fold with `HomeBuilder::fold::<F>()` and read it with
-`released`. It returns `None` for a row the reader may not see. Its failures
+`pin.released_fold::<F>(root)`. It returns `None` for a row the reader may not see. Its failures
 name no row, since the cause may be hidden.
 
 `Session::live_fold` and `live_released` follow one root. Each `poll` returns
@@ -3643,7 +3643,7 @@ pub struct ByPocket;
 fn balance(session: &Session<Bank>, account: EntityRef<Account>)
     -> Result<Reduced<ExactSum<Cents>>, worth_query_host::Error>
 {
-    session.pin()?.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account, (7,)))
+    session.pin()?.reduction::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account, (7,)))
 }
 ```
 
@@ -3654,7 +3654,7 @@ A zero-cent allocation counts as a member. A complete empty pocket has
 immutable member id. A custom summary implements `ReductionLeaf<T>` for
 one field or the corresponding tuple for several fields. Declare
 `reductions(ByPocket)` on a required producer to use
-`reads.reduced::<ByPocket>(&at)?` and inherit the leaf disclosure policy.
+`reads.read_reduction::<ByPocket>(&at)?` and inherit the leaf disclosure policy.
 
 A pin acquired at the head retains its original cents across a price or
 pocket edit. Membership changes, a rewind (even undo followed by redo),
@@ -3679,7 +3679,7 @@ A teller can replace a hold without first looking up the balance.
 fn replace_hold(teller: &Session<Bank>, hold: EntityRef<Allocation>, cents: i64)
     -> Result<worth_query_host::Acted<()>, worth_query_host::Error>
 {
-    teller.act::<Teller, _>(worth_query_host::Run::Fresh, hold.id(), None, |w| {
+    teller.act(worth_query_host::Run::fresh(hold, Teller {}), |w, _| {
         w.set(hold, Allocation::USD_CENTS, cents)
     })
 }
@@ -3724,13 +3724,12 @@ fn withdraw(
     teller: &Session<Bank>, account: EntityRef<Account>,
     key: RunKey, request: [u8; 32],
 ) -> Result<Acted<i128>, Withdrawal> {
-    teller.try_act::<Teller, _, Withdrawal>(
-        Run::Keyed { key, request }, account.id(), None, |w| {
-            if w.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account, (7,)))?.1 < 60 {
+    teller.try_act::<_, _, Withdrawal>(Run::fresh(account, Teller {}).with_request_key(key.with_request(request)), |w, _| {
+            if w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account, (7,)))?.sum() < 60 {
                 return Err(Withdrawal::InsufficientFunds);
             }
             w.insert(Allocation { account, pocket: 7, usd_cents: -60 })?;
-            Ok(w.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account, (7,)))?.1)
+            Ok(w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account, (7,)))?.sum())
         },
     )
 }
@@ -3972,12 +3971,12 @@ let (home, _) = Home::<Floor>::builder(media, config)
             let mut load = 0;
             for part in [left, right] {
                 let weight = reads.linked_field::<MadeBy, _, _>(part, Recipe::WEIGHT)?;
-                load += reads.field(part, Part::LOAD)? + weight.unwrap_or(0);
+                load += reads.read_field(part, Part::LOAD)? + weight.unwrap_or(0);
             }
             Ok(Some(NearOpen { load }))
         },
         |reads, left, right, open| {
-            Ok((reads.field(left, Part::COST)? + reads.field(right, Part::COST)?) * open.load)
+            Ok((reads.read_field(left, Part::COST)? + reads.read_field(right, Part::COST)?) * open.load)
         },
     )
     .open()?;
@@ -4107,7 +4106,7 @@ branch rights at runtime.
 let main = session.branch()?;
 let explore = session.branches().create("explore/agent-1")?;   // O(1), inherits grants
 session.branches().switch(explore)?;
-session.act::<Plan, _>(Run::Fresh, ada, None, |d| d.set(task, Task::COST, 400))?.executed()?;
+session.act(Run::fresh(ada, Plan {}), |d, _| d.set(task, Task::COST, 400))?.executed()?;
 
 session.branches().switch(main)?;
 let review = session.branches().review(explore)?;
@@ -4200,8 +4199,8 @@ changed contribution or revoked grant can invalidate a previously ready
 release. The default `ExactHeads` also invalidates on every target advance.
 Use `preview_publication` and `publish(Some(proposal.digest()))` for a reviewed
 publication at the current head. For a typed branch action, call
-`session.preview_branch_action(explore, anchor.id(), input, &intent)` and
-`act_approved`. The anchor selects the declared ability. Author separation
+`session.plan_branch_action(explore, anchor, input, &intent)` and
+`session.act(Run::approved(&plan), ...)`. The anchor selects the declared ability. Author separation
 covers the entire source contribution, including replay origins. A branch
 vote returns `Recorded` and each rule assesses it at the current fence.
 
@@ -4536,7 +4535,7 @@ impl WorthJob for Render {
 
 let jobs = JobHost::open(home.clone(), lease_key)?;
 // In an `effect = external` action that writes Rendering:
-let asked = draft.ask::<Rendering>(quote)?;
+let asked = draft.request_answer::<Rendering>(quote)?;
 let job = jobs.dispatch::<Render>(draft, &asked, options)?;
 ```
 
@@ -5410,8 +5409,8 @@ order's status inside the draft that writes it, then asks for the sync
 and dispatches it there too. No pre-flight read can race it:
 
 ```rust
-buyer.try_act::<SubmitOrder, _, Error>(Run::Fresh, order.id(), None, |d| {
-    match d.field(order, PurchaseOrder::ERP_STATUS) {
+buyer.try_act::<_, _, Error>(Run::fresh(order, SubmitOrder {}), |d, _| {
+    match d.read_field(order, PurchaseOrder::ERP_STATUS) {
         Ok(Some(ERP_DRAFT)) => {}
         Ok(Some(_)) => return Err(worth_jobs::Error::JobExists.into()),
         Ok(None) => return Err(Error::UnknownOrder(number)),
@@ -5419,7 +5418,7 @@ buyer.try_act::<SubmitOrder, _, Error>(Run::Fresh, order.id(), None, |d| {
         Err(e) => return Err(e.into()),
     }
     d.set(order, PurchaseOrder::ERP_STATUS, ERP_SUBMITTED)?;
-    let sync = d.ask::<ErpSync>(order)?;
+    let sync = d.request_answer::<ErpSync>(order)?;
     Ok(jobs.dispatch::<SyncPurchaseOrderToErp>(d, &sync, options)?)
 })?
 ```

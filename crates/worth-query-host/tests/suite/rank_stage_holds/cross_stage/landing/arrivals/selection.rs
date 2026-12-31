@@ -13,16 +13,18 @@ fn a_merged_note_waits_for_a_stud_that_only_its_name_restores() {
     } = setup(Route::Probe);
     let who = s.principal();
     let branches = s.branches();
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.set(last, Member::BIAS, 1))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Annotate {}), |d, _| {
+        d.set(last, Member::BIAS, 1)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     let pin = s.pin().unwrap();
     let z = pin.query(Studs).unwrap().rows()[2].id().unwrap();
     let name = pin.name_of(z.id()).unwrap();
     assert!(name.is_some());
     let draft = branches.create("plans").unwrap();
     branches.switch(draft).unwrap();
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Annotate {}), |d, _| {
         d.set(first, Member::PLAN, text("t:2"))?;
         d.set(last, Member::PLAN, text("y:8=z0"))?;
         d.relate::<Note>(frame, z)
@@ -30,9 +32,11 @@ fn a_merged_note_waits_for_a_stud_that_only_its_name_restores() {
     .and_then(Acted::executed)
     .unwrap();
     branches.switch(MAIN).unwrap();
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.set(last, Member::BIAS, 0))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Annotate {}), |d, _| {
+        d.set(last, Member::BIAS, 0)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     assert!(!s.pin().unwrap().exists(z).unwrap());
     seen.lock().unwrap().clear();
     branches.merge_branch(draft, None, None).unwrap();

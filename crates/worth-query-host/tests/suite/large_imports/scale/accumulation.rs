@@ -67,9 +67,9 @@ worth_program! {
 
 fn edit<T>(
     s: &Session<Ledger>,
-    f: impl FnMut(&mut Draft<'_, Ledger, Edit>) -> Result<T, Error>,
+    mut f: impl FnMut(&mut Draft<'_, Ledger, Edit>) -> Result<T, Error>,
 ) -> T {
-    (s.act::<Edit, _>(Run::Fresh, s.principal(), None, f))
+    (s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft)))
         .and_then(Acted::executed)
         .unwrap()
         .0

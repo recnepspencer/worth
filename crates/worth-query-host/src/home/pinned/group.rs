@@ -9,7 +9,7 @@ use crate::Error;
 impl Pinned {
     /// Fence the entire observation, including errors, against a fresh head.
     /// The selected root is retained directly, without a history walk.
-    pub(crate) fn reduced<S: worth_value::WorthSummary>(
+    pub(crate) fn reduction<S: worth_value::WorthSummary>(
         &self,
         slot: usize,
         owner: EntityId,
@@ -42,7 +42,7 @@ impl Pinned {
             let head = open()?;
             let fence = ReleaseFence::Head(&head.view);
             self.core.release_after(fence, None, || {
-                Ok(head.view.reduced(&self.origin, slot, owner, key)?)
+                Ok(head.view.reduction(&self.origin, slot, owner, key)?)
             })
         })
     }

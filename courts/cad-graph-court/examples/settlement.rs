@@ -72,10 +72,10 @@ fn main() {
             })
             .produce::<Mesh>(move |r, id| {
                 count.fetch_add(1, Ordering::Relaxed);
-                let n = r.field(id, Part::NUMBER)?;
-                let size = r.field(id, Part::WIDTH)?
-                    * r.field(id, Part::HEIGHT)?
-                    * r.field(id, Part::DEPTH)?;
+                let n = r.read_field(id, Part::NUMBER)?;
+                let size = r.read_field(id, Part::WIDTH)?
+                    * r.read_field(id, Part::HEIGHT)?
+                    * r.read_field(id, Part::DEPTH)?;
                 // A mix of inline answers and distinct spilled blobs.
                 let mut bytes = (size + n).to_le_bytes().to_vec();
                 if n.is_multiple_of(10) {
@@ -116,14 +116,14 @@ fn main() {
     }
     let session = home.session(who).unwrap();
     let (seed, _) = session
-        .act::<Add, _>(Run::Fresh, who, None, |d| d.insert(part(0)))
+        .act(Run::fresh(who, Add {}), |d, _| d.insert(part(0)))
         .and_then(Acted::executed)
         .unwrap();
     let budget = ExecutionBudget::bounded(NonZeroU64::MAX, NonZeroU64::MAX);
     let (initial, _) = session
         .compute_job(budget, CancellationSource::new().token())
         .unwrap()
-        .run(|job| home.memo_writer().ask::<Size>(job, &seed))
+        .run(|job| home.memo_writer().persist_answer::<Size>(job, &seed))
         .unwrap();
     assert_eq!(initial, Answer::Answered(17));
     assert_eq!(sizes.load(Ordering::Relaxed), 1);
@@ -135,11 +135,9 @@ fn main() {
     for batch in 0..3 {
         let start = timer.monotonic();
         let ((settled, inspected), staged) = session
-            .prepare_preview::<Add, _, _>(
-                Run::Fresh,
-                who,
-                None,
-                |draft| {
+            .prepare_preview::<_, _, _>(
+                Run::fresh(who, Add {}),
+                |draft, _| {
                     (1..=ROWS)
                         .map(|i| draft.insert(part(batch * ROWS + i)))
                         .collect::<Result<Vec<_>, _>>()
@@ -185,7 +183,7 @@ fn main() {
     let pin = recovered.session(who).unwrap().pin().unwrap();
     assert_eq!(pin.commit(), head);
     for (n, id) in (1u64..).zip(parts) {
-        let bytes = pin.produced::<Mesh>(id).unwrap().unwrap();
+        let bytes = pin.output::<Mesh>(id).unwrap().unwrap();
         assert_eq!(bytes[..8], (n + 17 * 23 * 11).to_le_bytes());
         assert_eq!(bytes.len(), if n.is_multiple_of(10) { 20 << 10 } else { 8 });
     }

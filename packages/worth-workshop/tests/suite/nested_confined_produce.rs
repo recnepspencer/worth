@@ -89,9 +89,7 @@ fn weigh(
             let batch = c.neighbors_in_many::<Member, Position>(&[owner], 10)?;
             batch.target(part).map_or(0, |row| row.transform)
         }
-        Inspection::Placement(id) => c
-            .produced::<Placed, _>(id)?
-            .ok_or(Error::NotFound(id.id()))?,
+        Inspection::Placement(id) => c.output::<Placed>(id)?.ok_or(Error::NotFound(id.id()))?,
         Inspection::Mass(id) => c
             .field(id, Occurrence::WEIGHT)?
             .present()
@@ -139,7 +137,7 @@ fn open_with_report(disk: &RamDisk) -> Test<(Home<Assembly>, OpenReport)> {
     let config = HomeConfig::new(HomeId::from_bytes([3; 16]), clock, CursorKey::new([5; 32]));
     Ok(Home::<Assembly>::builder(RamMedia::new(disk), config)
         .recipe::<Weight>(weigh)
-        .produce::<Placed>(|r, id| Ok(2 * r.field(id, Occurrence::TRANSFORM)?))
+        .produce::<Placed>(|r, id| Ok(2 * r.read_field(id, Occurrence::TRANSFORM)?))
         .open()?)
 }
 
@@ -171,11 +169,13 @@ fn editor(home: &Home<Assembly>) -> Test<Session<Assembly>> {
 
 fn edit<T>(
     s: &Session<Assembly>,
-    f: impl FnMut(&mut Draft<'_, Assembly, Edit>) -> Result<T, Error>,
+    mut f: impl FnMut(&mut Draft<'_, Assembly, Edit>) -> Result<T, Error>,
 ) -> Test<T> {
-    Ok(s.act::<Edit, _>(Run::Fresh, s.principal(), None, f)
-        .and_then(Acted::executed)?
-        .0)
+    Ok(
+        s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
+            .and_then(Acted::executed)?
+            .0,
+    )
 }
 
 fn item(weight: u64) -> Occurrence {

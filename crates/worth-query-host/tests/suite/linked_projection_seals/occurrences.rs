@@ -9,7 +9,7 @@ fn insert(
     value: u64,
 ) -> Result<EntityRef<Parameter>, Error> {
     edit(s, |d| {
-        d.in_scope(catalog()).insert_class_child_keyed(
+        d.in_scope(catalog()).insert_child(
             owner,
             key,
             Parameter {
@@ -120,7 +120,7 @@ fn a_replacement_owner_cannot_inherit_an_old_slugs_child() -> Test {
     assert_ne!(first, second);
     let new = insert(&s, second, b"param/w", 8)?;
     assert_ne!(new, old);
-    assert!(edit(&s, |d| d.insert_class_child_keyed(
+    assert!(edit(&s, |d| d.insert_child(
         second,
         b"param/h",
         Parameter {

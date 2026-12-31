@@ -162,7 +162,7 @@ fn checked<
         named,
         "a part is read with its name settled"
     );
-    r.field(part, Part::POSITION)
+    r.read_field(part, Part::POSITION)
 }
 
 fn machining(named: bool, probe: Arc<Overlap>) -> Home<Machining> {
@@ -178,7 +178,7 @@ fn machining(named: bool, probe: Arc<Overlap>) -> Home<Machining> {
         .footprint(Contribution::POSITION, extent)
         .stage_footprint::<Instance>(1, move |position| extent(position).into())
         .produce_rows::<Feature>(|r, id, rows| {
-            let position = r.field(id, Contribution::POSITION)?;
+            let position = r.read_field(id, Contribution::POSITION)?;
             if position != 0 {
                 let stock = r.earlier().subjects()?[0];
                 assert_eq!(r.earlier().output::<Discover>(stock)?, Some(0));
@@ -267,7 +267,7 @@ fn separated_cuts(named: bool) {
     let who = principal(&home, "machinist", OWNER);
     let s = home.session(who).unwrap();
     let (ids, receipt) = s
-        .act::<Cut, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Cut {}), |d, _| {
             let frame = d.insert(Frame { revision: 0 })?;
             let mut ids = Vec::new();
             for position in 0..=8 {
@@ -283,7 +283,7 @@ fn separated_cuts(named: bool) {
     assert_eq!((report.dag_waves, report.dag_nodes_executed), (15, 72));
     let pin = s.pin().unwrap();
     for (rank, id) in (0..).zip(ids) {
-        assert_eq!(pin.produced::<ProjectBoundary>(id).unwrap(), Some(2 * rank));
+        assert_eq!(pin.output::<ProjectBoundary>(id).unwrap(), Some(2 * rank));
     }
 }
 

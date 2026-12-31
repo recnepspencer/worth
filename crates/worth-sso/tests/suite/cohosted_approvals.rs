@@ -135,7 +135,7 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
     local.branches().switch(source)?;
     for size in [5, 6] {
         local
-            .act::<Edit, _>(Run::Fresh, local.principal(), None, |d| {
+            .act(Run::fresh(local.principal(), Edit {}), |d, _| {
                 d.insert(Part { size })
             })?
             .executed()?;

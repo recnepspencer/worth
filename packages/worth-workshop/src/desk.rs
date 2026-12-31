@@ -240,7 +240,7 @@ impl PurchaseDesk {
     /// `buyer` drafts `order` on its session's branch.
     pub fn draft(&self, buyer: &Session<Workshop>, order: &NewOrder) -> Result<(), Error> {
         let who = buyer.principal();
-        let acted = buyer.try_act::<DraftOrder, _, Error>(Run::Fresh, who, None, |d| {
+        let acted = buyer.try_act::<_, _, Error>(Run::fresh(who, DraftOrder {}), |d, _| {
             let d = d.in_scope(order_scope());
             let po = d.insert_keyed(
                 &order_key(order.number),
@@ -294,8 +294,8 @@ impl PurchaseDesk {
             timeout: SYNC_LEASE,
             max_attempts: 3,
         };
-        let acted = buyer.try_act::<SubmitOrder, _, Error>(Run::Fresh, order.id(), None, |d| {
-            match d.field(order, PurchaseOrder::ERP_STATUS) {
+        let acted = buyer.try_act::<_, _, Error>(Run::fresh(order, SubmitOrder {}), |d, _| {
+            match d.read_field(order, PurchaseOrder::ERP_STATUS) {
                 Ok(Some(ERP_DRAFT)) => {}
                 Ok(Some(_)) => return Err(worth_jobs::Error::JobExists.into()),
                 Ok(None) => return Err(Error::UnknownOrder(number)),
@@ -305,7 +305,7 @@ impl PurchaseDesk {
                 Err(e) => return Err(e.into()),
             }
             d.set(order, PurchaseOrder::ERP_STATUS, ERP_SUBMITTED)?;
-            let sync = d.ask::<ErpSync>(order)?;
+            let sync = d.request_answer::<ErpSync>(order)?;
             Ok(jobs.dispatch::<SyncPurchaseOrderToErp>(d, &sync, options)?)
         })?;
         Ok(acted.executed()?.0)
@@ -321,7 +321,7 @@ impl PurchaseDesk {
         price: i64,
     ) -> Result<(), Error> {
         let line = line_ref(number, line);
-        let acted = buyer.act::<RevisePrice, _>(Run::Fresh, line.id(), None, |d| {
+        let acted = buyer.act(Run::fresh(line, RevisePrice {}), |d, _| {
             d.set(line, PoLine::UNIT_PRICE_CENTS, price)
         })?;
         acted.executed()?;

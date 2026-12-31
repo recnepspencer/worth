@@ -18,7 +18,7 @@ fn deleting_a_frame_at_signing_withdraws_its_note_before_a_probe_miss() {
     ) = setup_with_home(Route::Probe);
     let who = s.principal();
     let (other, _) = s
-        .act::<Annotate, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Annotate {}), |d, _| {
             d.set(last, Member::BIAS, 1)?;
             d.insert(Frame { revision: 0 })
         })
@@ -31,7 +31,7 @@ fn deleting_a_frame_at_signing_withdraws_its_note_before_a_probe_miss() {
     let branches = s.branches();
     let draft = branches.create("plans").unwrap();
     branches.switch(draft).unwrap();
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Annotate {}), |d, _| {
         d.set(first, Member::PLAN, text("t:2"))?;
         d.set(last, Member::PLAN, text("y:8=z0|y:8"))?;
         d.relate::<Note>(other, z)
@@ -40,9 +40,11 @@ fn deleting_a_frame_at_signing_withdraws_its_note_before_a_probe_miss() {
     .unwrap();
     assert!(s.pin().unwrap().edge::<Note>(other, z).unwrap());
     branches.switch(MAIN).unwrap();
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.set(last, Member::BIAS, 0))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Annotate {}), |d, _| {
+        d.set(last, Member::BIAS, 0)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     assert_eq!(s.pin().unwrap().query(Studs).unwrap().rows().len(), 2);
 
     let reviewer = principal(&home, "reviewer", &[OWNER, &[Ability::Approve]].concat());

@@ -155,9 +155,11 @@ fn session(home: &Home<Loom>) -> Session<Loom> {
 
 fn spin<T>(
     session: &Session<Loom>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Loom, Spin>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Loom, Spin>) -> Result<T, Error>,
 ) -> T {
-    let done = session.act::<Spin, _>(Run::Fresh, session.principal(), None, write);
+    let done = session.act(Run::fresh(session.principal(), Spin {}), |draft, _| {
+        write(draft)
+    });
     done.and_then(Acted::executed).unwrap().0
 }
 

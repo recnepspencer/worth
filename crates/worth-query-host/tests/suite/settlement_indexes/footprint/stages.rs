@@ -51,8 +51,8 @@ fn run_layers(count: u64) -> u64 {
     let mesh = gate.clone();
     let sibling = |gate: Arc<Gate>, extra: u64| {
         move |r: &mut worth_query_host::ProducerReads<'_, Sibling>, id: EntityRef<Booking>| {
-            let track = r.field(id, Booking::TRACK)?;
-            let probe = IndexProbe::overlapping(r.field(id, Booking::AREA)?).unwrap();
+            let track = r.read_field(id, Booking::TRACK)?;
+            let probe = IndexProbe::overlapping(r.read_field(id, Booking::AREA)?).unwrap();
             let hits = r.probe::<Areas>(track, &probe)?;
             gate.rendezvous(2);
             Ok::<_, Unproduced<NoRefusal>>(extra + hits.len() as u64)
@@ -74,7 +74,7 @@ fn run_layers(count: u64) -> u64 {
             rows.put(
                 Ordinal(0),
                 NewSpan {
-                    area: r.field(id, Booking::AREA)?,
+                    area: r.read_field(id, Booking::AREA)?,
                     start: 0,
                     end: 2,
                     label: 1,
@@ -88,7 +88,7 @@ fn run_layers(count: u64) -> u64 {
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let (id, receipt) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -102,7 +102,7 @@ fn run_layers(count: u64) -> u64 {
         .unwrap();
     assert_eq!(receipt.derived().dag_waves, 4);
     assert_eq!(receipt.derived().dag_nodes_executed as u64, 4 * count);
-    s.pin().unwrap().produced::<Finish>(id).unwrap().unwrap()
+    s.pin().unwrap().output::<Finish>(id).unwrap().unwrap()
 }
 
 #[derive(WorthProducer)]
@@ -184,7 +184,7 @@ fn read_peer(indexed: bool, position: u64) -> Result<u64, Error> {
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
     let home = Home::<PeerIndex>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
         .produce_rows::<ProjectSpan>(|r, id, rows| {
-            let end = r.field(id, Booking::END)?;
+            let end = r.read_field(id, Booking::END)?;
             rows.put(
                 Ordinal(0),
                 NewSpan {
@@ -198,13 +198,13 @@ fn read_peer(indexed: bool, position: u64) -> Result<u64, Error> {
         })
         .produce::<ReadPeer>(move |r, id| {
             if indexed {
-                let track = r.field(id, Reader::TRACK)?;
+                let track = r.read_field(id, Reader::TRACK)?;
                 // Consume the count alone, without any point read that
                 // could independently refuse an unordered hit.
                 let probe = IndexProbe::Stab(Value::Int(10));
                 return Ok(r.probe::<Windows>(track, &probe)?.len() as u64);
             }
-            let source = r.field(id, Reader::SOURCE)?;
+            let source = r.read_field(id, Reader::SOURCE)?;
             Ok(r.output::<ProjectSpan>(source)?.unwrap())
         })
         .open()
@@ -213,7 +213,7 @@ fn read_peer(indexed: bool, position: u64) -> Result<u64, Error> {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let (id, _) = s
-        .act::<Add, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Add {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -226,7 +226,7 @@ fn read_peer(indexed: bool, position: u64) -> Result<u64, Error> {
             })
         })
         .and_then(Acted::executed)?;
-    Ok(s.pin()?.produced::<ReadPeer>(id)?.unwrap())
+    Ok(s.pin()?.output::<ReadPeer>(id)?.unwrap())
 }
 
 #[test]
@@ -256,7 +256,7 @@ fn explicit_global_barrier_serializes_the_partition() -> Result<(), Error> {
     let policy = ExecutionRequestPolicy::Automatic(4.try_into().unwrap());
     let home = Home::<Audits>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
         .produce::<Audit>(move |r, id| {
-            let rank = r.field(id, Booking::POSITION)?;
+            let rank = r.read_field(id, Booking::POSITION)?;
             observed.lock().unwrap().push(rank);
             Ok(rank)
         })
@@ -265,7 +265,7 @@ fn explicit_global_barrier_serializes_the_partition() -> Result<(), Error> {
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
     let (_, receipt) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,

@@ -99,7 +99,7 @@ fn recovered(path: &Path) {
     check_grants(&home, owner);
     home.session(owner)
         .unwrap()
-        .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {
+        .act(Run::fresh(owner, DriveEdit {}), |draft, _| {
             draft.insert(Doc { size: 9 })
         })
         .unwrap()

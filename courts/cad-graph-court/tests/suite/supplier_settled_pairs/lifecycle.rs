@@ -14,7 +14,7 @@ fn moving_anchor_across_clusters_preserves_surviving_pair_child_tracking() {
     let (_, admin) = grant_user(&home, "integrator", ADMIN_RIGHTS, &ALL_SUPPLIERS);
 
     let (anchor, partner) = admin
-        .act::<CadPairEdit, _>(Run::Fresh, admin.principal(), None, |d| {
+        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
             let anchor = d.in_scope(SUPPLIER_A).insert(AnchorPart {
                 bounds: cube(0.0, 0.0, 0.0, 5.0),
                 tolerance_um: 50,
@@ -54,7 +54,7 @@ fn moving_anchor_across_clusters_preserves_surviving_pair_child_tracking() {
 
     // Move anchor to another scope (different cluster) while keeping its bounds overlapping partner.
     admin
-        .act::<CadPairEdit, _>(Run::Fresh, admin.principal(), None, |d| {
+        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
             d.move_scope(anchor, SUPPLIER_C)
         })
         .and_then(Acted::executed)
@@ -63,7 +63,7 @@ fn moving_anchor_across_clusters_preserves_surviving_pair_child_tracking() {
 
     // Edit the surviving partner's open and detail fields: child nodes must still track it.
     admin
-        .act::<CadPairEdit, _>(Run::Fresh, admin.principal(), None, |d| {
+        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
             d.set(partner, PartnerPart::CLEARANCE_UM, 250)?;
             d.set(partner, PartnerPart::UNIT_COST, 80)
         })
@@ -81,7 +81,7 @@ fn undoing_child_insertion_retains_history_and_retires_prior_witnessed_rows() {
 
     // Commit 1: anchor A + partner C overlapping A -> settles FitCheck(A, C).
     let (anchor, partner_c) = admin
-        .act::<CadPairEdit, _>(Run::Fresh, admin.principal(), None, |d| {
+        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
             let anchor = d.in_scope(SUPPLIER_A).insert(AnchorPart {
                 bounds: cube(0.0, 0.0, 0.0, 5.0),
                 tolerance_um: 10,
@@ -115,7 +115,7 @@ fn undoing_child_insertion_retains_history_and_retires_prior_witnessed_rows() {
 
     // Commit 2: add overlapping partner B (child birth on existing anchor A).
     let partner_b = admin
-        .act::<CadPairEdit, _>(Run::Fresh, admin.principal(), None, |d| {
+        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
             d.in_scope(SUPPLIER_C).insert(PartnerPart {
                 bounds: cube(1.0, 1.0, 1.0, 2.0),
                 clearance_um: 90,
@@ -136,7 +136,7 @@ fn undoing_child_insertion_retains_history_and_retires_prior_witnessed_rows() {
 
     // Commit 3: move A away from C -> FitCheck(A, C) must be retired completely.
     admin
-        .act::<CadPairEdit, _>(Run::Fresh, admin.principal(), None, |d| {
+        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
             d.set(anchor, AnchorPart::BOUNDS, cube(500.0, 500.0, 500.0, 1.0))
         })
         .and_then(Acted::executed)

@@ -127,8 +127,8 @@ fn exchange(
             }])
         })
         .produce_rows::<Mount>(move |r, id, rows| {
-            let step = r.field(id, Member::BIAS)?;
-            let plan = match (r.field(id, Member::POSITION)?, step) {
+            let step = r.read_field(id, Member::BIAS)?;
+            let plan = match (r.read_field(id, Member::POSITION)?, step) {
                 (who, 0) if who == original => roots,
                 (who, 1) if who == original => old,
                 (who, 1) if who == supplier => parents,
@@ -144,7 +144,7 @@ fn exchange(
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
     let (members, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let frame = d.insert(Frame { revision: 0 })?;
             let mut members = Vec::new();
             for position in 0..=2 {
@@ -159,7 +159,7 @@ fn exchange(
         .and_then(Acted::executed)
         .unwrap();
     let advance = |step| {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             for &id in &members {
                 d.set(id, Member::BIAS, step)?;
             }

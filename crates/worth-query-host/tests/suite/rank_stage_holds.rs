@@ -252,8 +252,8 @@ fn open(shared: &Shared) -> Home<Rigging> {
             Footprint::Keys(Vec::new()).referencing(host.map(|peg| peg.id()))
         })
         .produce_rows::<Layout>(move |r, id, rows| {
-            let position = r.field(id, Member::POSITION)?;
-            let plan = r.field(id, Member::PLAN)?;
+            let position = r.read_field(id, Member::POSITION)?;
+            let plan = r.read_field(id, Member::PLAN)?;
             lay::<_, StudNames, _>(rows, plan.as_str(), |key, length| NewStud {
                 key: text(key),
                 length,
@@ -263,22 +263,22 @@ fn open(shared: &Shared) -> Home<Rigging> {
                 .map(|name| retired::<PegNames, _>(r, name))
                 .transpose()?;
             layout.seen.lock().unwrap().push(("layout", position, seen));
-            let mut total = r.field(id, Member::BIAS)?;
-            if let Some(after) = r.field(id, Member::AFTER)? {
+            let mut total = r.read_field(id, Member::BIAS)?;
+            if let Some(after) = r.read_field(id, Member::AFTER)? {
                 total += r.earlier().output::<Raise>(after)?.unwrap_or_default();
             }
-            if let Some(host) = r.field(id, Member::HOST)?
+            if let Some(host) = r.read_field(id, Member::HOST)?
                 && r.earlier().exists(host)?
             {
-                total += r.earlier().field(host, Peg::LENGTH)?;
+                total += r.earlier().read_field(host, Peg::LENGTH)?;
             }
             Ok(total)
         })
         .produce_rows::<Raise>(move |r, id, rows| {
-            let position = r.field(id, Member::POSITION)?;
+            let position = r.read_field(id, Member::POSITION)?;
             let stud = raise.watch.lock().unwrap().stud.filter(|_| position == 0);
             if let Some(stud) = stud {
-                r.field(stud, Stud::LENGTH)?;
+                r.read_field(stud, Stud::LENGTH)?;
             }
             let watch = (position == 1).then(|| {
                 let watch = raise.watch.lock().unwrap();
@@ -291,7 +291,7 @@ fn open(shared: &Shared) -> Home<Rigging> {
                 None => None,
             };
             raise.seen.lock().unwrap().push(("raise", position, seen));
-            let pegs = r.field(id, Member::PEGS)?;
+            let pegs = r.read_field(id, Member::PEGS)?;
             let divided = match split {
                 Some(name) => matches!(
                     r.resolve_name::<StudNames>(name, NameSelection::AllDescendants),
@@ -304,16 +304,16 @@ fn open(shared: &Shared) -> Home<Rigging> {
                 key: text(key),
                 length,
             })?;
-            Ok(r.field(id, Member::BIAS)?)
+            Ok(r.read_field(id, Member::BIAS)?)
         })
         .produce_rows::<Mark>(move |r, id, rows| {
-            let key = r.field(id, Stud::KEY)?;
+            let key = r.read_field(id, Stud::KEY)?;
             let plan = mark.marks.lock().unwrap().get(key.as_str()).cloned();
             lay::<_, TagNames, _>(rows, &plan.unwrap_or_default(), |key, length| NewTag {
                 key: text(key),
                 length,
             })?;
-            Ok(r.field(id, Stud::LENGTH)?)
+            Ok(r.read_field(id, Stud::LENGTH)?)
         })
         .open()
         .unwrap()

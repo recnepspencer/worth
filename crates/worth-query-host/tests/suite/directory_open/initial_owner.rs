@@ -49,7 +49,7 @@ pub(super) fn check_grants<P: worth_query_decl::WorthProgram>(home: &Home<P>, ow
 
 fn edit(home: &Home<Drive>, owner: EntityId) -> Result<(), Error> {
     home.session(owner)?
-        .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {
+        .act(Run::fresh(owner, DriveEdit {}), |draft, _| {
             draft.insert(Doc { size: 17 })
         })
         .and_then(Acted::executed)
@@ -83,7 +83,7 @@ fn creator_exit_before_first_action_preserves_authority() {
         session.branches().switch(branch).unwrap();
         assert_eq!(session.pin().unwrap().query(Docs).unwrap().rows().len(), 1);
         session
-            .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {
+            .act(Run::fresh(owner, DriveEdit {}), |draft, _| {
                 draft.insert(Doc { size: 23 })
             })
             .unwrap()
@@ -317,7 +317,7 @@ fn reopen_before_checkpoint_survives_adding_a_principal_entity() {
         reopened
             .session(owner)
             .unwrap()
-            .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {
+            .act(Run::fresh(owner, DriveEdit {}), |draft, _| {
                 draft.insert(Doc { size: 31 })
             })
             .unwrap()

@@ -110,7 +110,9 @@ pub fn edit<R>(
     edit: impl Fn(&mut worth_query_host::Draft<'_, Slate, EditSlate>) -> Result<R, Error>,
 ) -> Result<(R, CommitId), Error> {
     let (answer, committed) = session
-        .act::<EditSlate, _>(Run::Fresh, session.principal(), None, edit)
+        .act(Run::fresh(session.principal(), EditSlate {}), |draft, _| {
+            edit(draft)
+        })
         .and_then(Acted::executed)?;
     Ok((answer, committed.commit().unwrap()))
 }

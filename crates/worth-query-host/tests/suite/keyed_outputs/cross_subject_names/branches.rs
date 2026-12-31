@@ -14,7 +14,7 @@ impl World {
     /// An unrelated commit, so that a merge here is no fast-forward.
     pub(super) fn diverge(&self) {
         self.s
-            .act::<Arrange, _>(Run::Fresh, self.s.principal(), None, |d| {
+            .act(Run::fresh(self.s.principal(), Arrange {}), |d, _| {
                 d.set(self.warehouse, Warehouse::REVISION, 1)
             })
             .and_then(Acted::executed)

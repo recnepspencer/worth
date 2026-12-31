@@ -199,7 +199,7 @@ fn a_reach_installed_for_other_callers_is_not_a_producer_input() {
     let s = home.session(principal(&home, "picker", OWNER)).unwrap();
     let before = s.pin().unwrap().commit();
     let result = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |w| tasks(w, 1))
+        .act(Run::fresh(s.principal(), Edit {}), |w, _| tasks(w, 1))
         .and_then(Acted::executed);
     assert!(matches!(
         result,

@@ -19,7 +19,7 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let (left, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -37,7 +37,7 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
     let gesture = s.begin_gesture().unwrap();
     for start in [9, 11] {
         gesture
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 d.set(left, Booking::START, start)
             })
             .and_then(Acted::executed)
@@ -118,7 +118,7 @@ fn draft_settlement_stop_survives_a_second_limit_and_releases_the_unique_key() {
     let budget = ExecutionBudget::bounded(NonZeroU64::MAX, NonZeroU64::MAX);
     let write = |stop: &CancellationSource| {
         session
-            .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+            .act(Run::fresh(who, Edit {}), |draft, _| {
                 draft.limit_settlement(budget, stop.token());
                 draft.limit_settlement(budget, CancellationSource::new().token());
                 draft.insert(Track {

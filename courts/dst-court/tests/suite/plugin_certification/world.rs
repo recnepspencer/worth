@@ -211,7 +211,7 @@ impl Shopfront {
         .map(|_| ())
         .expect("a delegation");
         let session = home.session(owner).expect("a session");
-        let booked = session.act::<Book, _>(Run::Fresh, owner, None, |d| {
+        let booked = session.act(Run::fresh(owner, Book {}), |d, _| {
             d.in_scope(VAULT).insert(Ledger { secret })?;
             Ok(())
         });
@@ -278,7 +278,7 @@ impl Shopfront {
     fn around(&self, key: u64, seq: u64) -> Result<(), Unchecked> {
         let session = PluginHost::open_session(&self.home, &self.id).map_err(unchecked)?;
         session
-            .act::<WriteMirror, _>(Run::Fresh, |d| {
+            .act(Run::fresh(session.principal(), WriteMirror {}), |d, _| {
                 d.in_scope(SCOPE).insert(Mirror { key, seq })?;
                 Ok(())
             })
@@ -321,7 +321,7 @@ impl Shopfront {
     {
         let session = self.home.session(self.owner)?;
         let known = Row { key: JOB_ROW, seq };
-        let stocked = session.act::<Stock, _>(Run::Fresh, self.owner, None, |d| {
+        let stocked = session.act(Run::fresh(self.owner, Stock {}), |d, _| {
             d.in_scope(SCOPE).insert(Item {
                 known: known.clone(),
             })
@@ -332,8 +332,8 @@ impl Shopfront {
             timeout: LEASE,
             max_attempts: 3,
         };
-        let asked = session.try_act::<Request, _, Error>(Run::Fresh, item.id(), None, |d| {
-            let asked = d.ask::<Synced>(item)?;
+        let asked = session.try_act::<_, _, Error>(Run::fresh(item, Request {}), |d, _| {
+            let asked = d.request_answer::<Synced>(item)?;
             self.jobs.dispatch::<J>(d, &asked, options)
         });
         asked.map_err(unchecked)?.executed()?;

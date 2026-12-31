@@ -68,7 +68,7 @@ fn a_stream_is_never_shared_with_the_same_principals_other_purpose() -> Test {
         );
         // Nor does either ride the other's later frames.
         teller
-            .act::<Update, _>(Run::Fresh, w.teller, None, |d| {
+            .act(Run::fresh(w.teller, Update {}), |d, _| {
                 d.set(concealed, Account::BALANCE, 98)
             })?
             .executed()?;

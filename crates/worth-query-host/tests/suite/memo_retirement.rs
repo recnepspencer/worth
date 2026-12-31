@@ -264,14 +264,16 @@ fn session<P: WorthProgram>(home: &Home<P>) -> Session<P> {
 fn cut<P, T>(
     session: &Session<P>,
     branch: BranchId,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, P, Cut>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, P, Cut>) -> Result<T, Error>,
 ) -> T
 where
     P: Declares<worth_query_decl::Action, Cut>,
 {
     session.branches().switch(branch).unwrap();
     let done = session
-        .act::<Cut, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Cut {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed);
     session.branches().switch(MAIN).unwrap();
     done.unwrap().0

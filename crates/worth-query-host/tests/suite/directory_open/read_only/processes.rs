@@ -69,7 +69,7 @@ fn as_writer(path: &Path, commit: bool) -> bool {
         let session = home.session(owner).unwrap();
         let pin = session.pin().unwrap();
         session
-            .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {
+            .act(Run::fresh(owner, DriveEdit {}), |draft, _| {
                 for doc in docs(&pin) {
                     let size = pin.row(doc).unwrap().size;
                     draft.set(doc, Doc::SIZE, size + 1)?;
@@ -118,7 +118,7 @@ fn commands_sharing_a_drive_each_read_one_whole_revision() {
         let (home, owner) = create(path);
         home.session(owner)
             .unwrap()
-            .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {
+            .act(Run::fresh(owner, DriveEdit {}), |draft, _| {
                 for _ in 0..DOCS {
                     draft.insert(Doc { size: 0 })?;
                 }

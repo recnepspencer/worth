@@ -6,7 +6,7 @@ use super::{
 
 impl Lowered {
     /// The table and aspect producer `name`'s tier-one output settles in.
-    pub fn produced(&self, name: &'static str) -> Result<(TableId, SchemaAspectId), Error> {
+    pub fn output(&self, name: &'static str) -> Result<(TableId, SchemaAspectId), Error> {
         self.produced
             .get(name)
             .copied()

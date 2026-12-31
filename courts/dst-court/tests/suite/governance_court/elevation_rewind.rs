@@ -33,7 +33,7 @@ fn rewind(seed: u64, trace: &mut Trace) {
     trace.op(0, format!("{later} ordinary commits after the audit"));
     for amount in 0..later {
         admin
-            .act::<Edit, _>(Run::Fresh, admin.principal(), None, |w| {
+            .act(Run::fresh(admin.principal(), Edit {}), |w, _| {
                 w.in_scope(OPEN).insert(Item {
                     amount: amount as i64,
                     cost: 0,

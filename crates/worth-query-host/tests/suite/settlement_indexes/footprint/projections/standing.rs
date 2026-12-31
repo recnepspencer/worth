@@ -65,8 +65,8 @@ fn earlier_emitted_standings_follow_the_named_faces_retirement() -> Result<(), E
             rows.put(
                 Ordinal(0),
                 NewPick {
-                    position: r.field(id, Request::POSITION)?,
-                    target: r.field(id, Request::TARGET)?,
+                    position: r.read_field(id, Request::POSITION)?,
+                    target: r.read_field(id, Request::TARGET)?,
                 },
             )?;
             Ok(())
@@ -75,7 +75,7 @@ fn earlier_emitted_standings_follow_the_named_faces_retirement() -> Result<(), E
             let mut live = 0;
             let mut retired = 0;
             for pick in r.earlier().subjects()? {
-                match r.earlier().field(pick, Pick::STATE)? {
+                match r.earlier().read_field(pick, Pick::STATE)? {
                     NameStanding::Live => live += 1,
                     NameStanding::Retired => retired += 1,
                     NameStanding::Choose | NameStanding::Unresolved => {}
@@ -88,7 +88,7 @@ fn earlier_emitted_standings_follow_the_named_faces_retirement() -> Result<(), E
     let who = principal(&home, "designer", OWNER);
     let s = home.session(who)?;
     let (first, _) = s
-        .act::<Plan, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Plan {}), |d, _| {
             let model = d.insert(Model { revision: 1 })?;
             let first = d.insert(Face { model, area: 10 })?;
             let second = d.insert(Face { model, area: 20 })?;
@@ -114,11 +114,11 @@ fn earlier_emitted_standings_follow_the_named_faces_retirement() -> Result<(), E
             .unwrap()
             .rows()
             .iter()
-            .map(|row| pin.produced::<Prior>(row.id().unwrap()).unwrap().unwrap())
+            .map(|row| pin.output::<Prior>(row.id().unwrap()).unwrap().unwrap())
             .collect::<Vec<_>>()
     };
     assert_eq!(counts(), [vec![0, 0], vec![1, 0], vec![2, 0]]);
-    s.act::<Plan, _>(Run::Fresh, who, None, |d| d.delete(first))?
+    s.act(Run::fresh(who, Plan {}), |d, _| d.delete(first))?
         .executed()?;
     assert_eq!(counts(), [vec![0, 0], vec![0, 1], vec![1, 1]]);
     Ok(())

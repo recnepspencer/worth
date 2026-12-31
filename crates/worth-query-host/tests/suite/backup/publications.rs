@@ -37,7 +37,9 @@ fn coverage_preserves_divergent_and_deleted_branch_publications() {
 
     let insert = |name: &str, parent| {
         let (_, receipt) = session
-            .act::<Edit, _>(Run::Fresh, actor, None, |w| w.insert(part(name, 1, 1)))
+            .act(Run::fresh(actor, Edit {}), |w, _| {
+                w.insert(part(name, 1, 1))
+            })
             .and_then(Acted::executed)
             .unwrap();
         let page = session.commit_log(None, 1).unwrap();

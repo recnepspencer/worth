@@ -64,7 +64,7 @@ fn forged_action_markers_cannot_edit_even_an_unchanged_line() {
     let (_home, s, invoice) = start(&RamDisk::new());
     let id = lines(&s)[0];
     let before = s.pin().unwrap();
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         assert!(d
             .insert(Line {
                 invoice,

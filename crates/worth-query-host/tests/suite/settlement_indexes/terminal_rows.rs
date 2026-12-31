@@ -55,9 +55,9 @@ fn builder(disk: &RamDisk, workers: usize) -> worth_query_host::HomeBuilder<Cale
             worth_query_decl::Footprint::Keys(vec![rank])
         })
         .produce_rows::<Boundaries>(|r, id, rows| {
-            let start = r.field(id, Booking::START)?;
-            let end = r.field(id, Booking::END)?;
-            let label = r.field(id, Booking::POSITION)?;
+            let start = r.read_field(id, Booking::START)?;
+            let end = r.read_field(id, Booking::END)?;
+            let label = r.read_field(id, Booking::POSITION)?;
             let span = rows.put(
                 Ordinal(0),
                 NewSpan {
@@ -76,8 +76,8 @@ fn builder(disk: &RamDisk, workers: usize) -> worth_query_host::HomeBuilder<Cale
         .produce::<Coverage>(|r, id| {
             let mut result = Vec::new();
             for segment in r.outgoing::<Gap>(id)? {
-                result.push(r.field(segment, Segment::START)?);
-                result.push(r.field(segment, Segment::END)?);
+                result.push(r.read_field(segment, Segment::START)?);
+                result.push(r.read_field(segment, Segment::END)?);
             }
             Ok(result)
         })
@@ -87,14 +87,14 @@ fn calendar(disk: &RamDisk, workers: usize, calls: Calls) -> Home<Calendar> {
     builder(disk, workers)
         .produce::<Label>(|r, _| Ok(r.rank()?.unwrap()))
         .produce_rows::<Partition>(move |r, id, rows| {
-            let track = r.field(id, Marker::TRACK)?;
-            let start = r.field(id, Marker::TIME)?;
+            let track = r.read_field(id, Marker::TRACK)?;
+            let start = r.read_field(id, Marker::TIME)?;
             calls.lock().unwrap().push(start as u64);
             let next = r.probe::<Moments>(track, &IndexProbe::succ([Value::Int(start)]))?;
             let Some(&next) = next.first() else {
                 return Ok(0);
             };
-            let end = r.field(next, Marker::TIME)?;
+            let end = r.read_field(next, Marker::TIME)?;
             let interior = start + (end - start) / 2;
             let hits = r.probe::<Windows>(track, &IndexProbe::Stab(Value::Int(interior)))?;
             if !hits.is_empty() {
@@ -115,10 +115,7 @@ fn check(s: &Session<Calendar>, expected: &[[i64; 2]]) {
         .rows()
         .iter()
         .filter_map(|row| {
-            let gap = pin
-                .produced::<Coverage>(row.id().unwrap())
-                .unwrap()
-                .unwrap();
+            let gap = pin.output::<Coverage>(row.id().unwrap()).unwrap().unwrap();
             (!gap.is_empty()).then_some(gap)
         })
         .collect();
@@ -133,7 +130,7 @@ fn partition(workers: usize) -> Vec<u8> {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let ((track, later), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -152,7 +149,7 @@ fn partition(workers: usize) -> Vec<u8> {
     drop(home);
     let home = calendar(&disk, workers, calls.clone());
     let s = home.session(who).unwrap();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.insert(booking(track, 3, 100, 110, 0.1))
     })
     .and_then(Acted::executed)
@@ -160,18 +157,22 @@ fn partition(workers: usize) -> Vec<u8> {
     let all = [[10, 12], [12, 20], [20, 22], [100, 110]];
     check(&s, &all);
     assert_eq!(take(&calls), [22, 100, 110]);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(later, Booking::START, 14))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(later, Booking::START, 14)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     let moved = [[10, 14], [14, 20], [20, 22], [100, 110]];
     check(&s, &moved);
     assert_eq!(take(&calls), [10, 14]);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(later, Booking::START, 12))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(later, Booking::START, 12)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     check(&s, &all);
     assert_eq!(take(&calls), [10, 12]);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(later))
+    s.act(Run::fresh(who, Edit {}), |d, _| d.delete(later))
         .and_then(Acted::executed)
         .unwrap();
     let remaining = [[10, 20], [100, 110]];
@@ -202,7 +203,7 @@ fn later_insert_splits_only_the_covered_gap_and_isolated_owners_never_wake_it() 
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let (track, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -214,7 +215,7 @@ fn later_insert_splits_only_the_covered_gap_and_isolated_owners_never_wake_it() 
         .unwrap();
     check(&s, &[[10, 20]]);
     assert_eq!(take(&calls), [10, 20]);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         let other = d.insert(Track {
             calendar: 2,
             support: 1,
@@ -225,7 +226,7 @@ fn later_insert_splits_only_the_covered_gap_and_isolated_owners_never_wake_it() 
     .unwrap();
     assert_eq!(take(&calls), [14, 18]);
     check(&s, &[[10, 20], [14, 18]]);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.insert(booking(track, 2, 12, 22, 0.1))
     })
     .and_then(Acted::executed)
@@ -234,7 +235,7 @@ fn later_insert_splits_only_the_covered_gap_and_isolated_owners_never_wake_it() 
     check(&s, &[[10, 12], [12, 20], [14, 18], [20, 22]]);
     // Neither endpoint enters an existing interior gap. The three
     // interior markers can wake only through their interval stabs.
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.insert(booking(track, 3, 6, 24, 0.1))
     })
     .and_then(Acted::executed)
@@ -251,14 +252,14 @@ fn terminal_writers_can_follow_later_ranked_links_and_outputs() {
     let home = builder(&RamDisk::new(), 8)
         .produce::<Label>(|r, _| Ok(r.rank()?.unwrap()))
         .produce_rows::<Partition>(|r, id, rows| {
-            let track = r.field(id, Marker::TRACK)?;
-            let start = r.field(id, Marker::TIME)?;
+            let track = r.read_field(id, Marker::TRACK)?;
+            let start = r.read_field(id, Marker::TIME)?;
             let next = r.probe::<Moments>(track, &IndexProbe::succ([Value::Int(start)]))?;
             if let Some(&next) = next.first() {
                 let label = r.output::<Label>(next)?.unwrap();
                 let span = r.outgoing::<Source>(next)?.pop().unwrap();
                 if label > r.output::<Label>(id)?.unwrap() {
-                    let end = r.field(span, Span::END)?;
+                    let end = r.read_field(span, Span::END)?;
                     let slot = rows.put(Ordinal(1), NewSegment { start, end })?;
                     rows.link::<Gap>(id.into(), slot.into())?;
                 }
@@ -270,7 +271,7 @@ fn terminal_writers_can_follow_later_ranked_links_and_outputs() {
         .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         let track = d.insert(Track {
             calendar: 1,
             support: 1,

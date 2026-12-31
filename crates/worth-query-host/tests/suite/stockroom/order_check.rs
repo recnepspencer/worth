@@ -69,10 +69,12 @@ worth_program! {
 
 fn reorder<R>(
     session: &Session<Picking>,
-    write: impl FnMut(&mut Draft<'_, Picking, Reorder>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Picking, Reorder>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     session
-        .act::<Reorder, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Reorder {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(answer, _)| answer)
 }
@@ -84,8 +86,8 @@ fn an_unfinished_walk_keeps_the_last_verdict_and_tells_only_its_readers_why() {
     let home = Home::<Picking>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Pick::RANK, |rank| Footprint::Keys(vec![rank]))
         .produce::<CheckOrder>(move |reads, pick| {
-            let bonus = reads.field(pick, Pick::BONUS)?;
-            let Some(first) = reads.field(pick, Pick::FIRST)? else {
+            let bonus = reads.read_field(pick, Pick::BONUS)?;
+            let Some(first) = reads.read_field(pick, Pick::FIRST)? else {
                 return Ok(Verdict::NotApplicable);
             };
             let reached = match reads.reaches::<Next>(first, pick) {

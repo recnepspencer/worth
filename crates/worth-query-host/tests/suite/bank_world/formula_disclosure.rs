@@ -170,7 +170,7 @@ fn a_formula_failing_on_a_withheld_value_lands_alike_and_settles_absent() {
             )
         });
         let landed = format!("{landed:?}");
-        let seen = |who: &Session<Bank>| who.pin().unwrap().evaluated(row, Assessment::PROBE);
+        let seen = |who: &Session<Bank>| who.pin().unwrap().formula_value(row, Assessment::PROBE);
         (landed, seen(&scribe).unwrap(), seen(&teller).unwrap())
     };
     let (zero, five) = (settled(0), settled(5));
@@ -183,3 +183,5 @@ fn a_formula_failing_on_a_withheld_value_lands_alike_and_settles_absent() {
     assert_eq!(zero.1, Disclosed::Withheld);
     assert_eq!((zero.2, five.2), (Disclosed::Absent, Disclosed::Present(2)));
 }
+
+use worth_query_host::SnapshotRead;

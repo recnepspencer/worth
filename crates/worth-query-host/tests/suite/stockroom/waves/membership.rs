@@ -15,7 +15,7 @@ fn emitted_members_exchange_keys_then_withdraw_and_reenter() {
     let loads = || {
         let pin = s.pin().unwrap();
         [1, 2].map(|n| {
-            pin.produced::<Count>(&worth_query_decl::GroupRef::<Loads>::new(order, (n,)))
+            pin.output::<Count>(&worth_query_decl::GroupRef::<Loads>::new(order, (n,)))
                 .unwrap()
         })
     };
@@ -43,7 +43,7 @@ fn emitted_members_exchange_keys_then_withdraw_and_reenter() {
     assert_eq!(
         s.pin()
             .unwrap()
-            .produced::<InZone>(&worth_query_decl::GroupRef::<ByZone>::new(order, (first,)))
+            .output::<InZone>(&worth_query_decl::GroupRef::<ByZone>::new(order, (first,)))
             .unwrap(),
         None
     );
@@ -70,7 +70,7 @@ fn branch_landing_and_reopen_bind_emitted_links_to_local_groups() {
         };
         let printed = badge();
         let receipt = s
-            .act::<Print, _>(Run::Fresh, s.principal(), None, |d| {
+            .act(Run::fresh(s.principal(), Print {}), |d, _| {
                 d.insert(Receipt { badge: printed })
             })
             .and_then(Acted::executed)
@@ -90,12 +90,12 @@ fn branch_landing_and_reopen_bind_emitted_links_to_local_groups() {
         assert_eq!(zone(&s, 1), Some(local));
         let pin = s.pin().unwrap();
         assert_eq!(
-            pin.produced::<InZone>(&worth_query_decl::GroupRef::<ByZone>::new(order, (local,)))
+            pin.output::<InZone>(&worth_query_decl::GroupRef::<ByZone>::new(order, (local,)))
                 .unwrap(),
             Some(2)
         );
         assert_eq!(
-            pin.produced::<InZone>(&worth_query_decl::GroupRef::<ByZone>::new(order, (remote,)))
+            pin.output::<InZone>(&worth_query_decl::GroupRef::<ByZone>::new(order, (remote,)))
                 .unwrap(),
             None
         );
@@ -105,7 +105,7 @@ fn branch_landing_and_reopen_bind_emitted_links_to_local_groups() {
     assert_eq!(
         s.pin()
             .unwrap()
-            .produced::<InZone>(&worth_query_decl::GroupRef::<ByZone>::new(
+            .output::<InZone>(&worth_query_decl::GroupRef::<ByZone>::new(
                 order,
                 (zone_id,)
             ))
@@ -117,7 +117,7 @@ fn branch_landing_and_reopen_bind_emitted_links_to_local_groups() {
     assert_eq!(
         s.pin()
             .unwrap()
-            .produced::<InZone>(&worth_query_decl::GroupRef::<ByZone>::new(
+            .output::<InZone>(&worth_query_decl::GroupRef::<ByZone>::new(
                 order,
                 (zone_id,)
             ))
@@ -161,7 +161,7 @@ fn cross_group_targets_see_only_their_own_departing_image() {
     assert_eq!(image(pair[1]), (4, 7, pair[0]));
     let head = s.pin().unwrap().commit();
     let broken = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| d.delete(a))
+        .act(Run::fresh(s.principal(), Edit {}), |d, _| d.delete(a))
         .and_then(Acted::executed);
     assert!(
         matches!(broken, Err(Error::BrokenReference(_))),
@@ -177,11 +177,11 @@ fn cross_group_targets_see_only_their_own_departing_image() {
     assert_eq!(
         s.pin()
             .unwrap()
-            .produced::<Publish>(&worth_query_decl::GroupRef::<Loads>::new(order, (2,)))
+            .output::<Publish>(&worth_query_decl::GroupRef::<Loads>::new(order, (2,)))
             .unwrap(),
         None
     );
-    assert!(s.pin().unwrap().get(pair[1]).unwrap().is_none());
+    assert!(s.pin().unwrap().get_row(pair[1]).unwrap().is_none());
     edit(&s, |d| d.insert(line(order, 4)));
     assert_eq!(image(ids()[1]).1, 0, "re-entry has no departed donor");
 }

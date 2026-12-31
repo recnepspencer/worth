@@ -46,11 +46,11 @@ worth_program! {
 }
 
 fn open(snapshot: &PinnedSnapshot<Shop>, id: EntityRef<Open>) {
-    let _ = snapshot.get(id);
+    let _ = snapshot.get_row(id);
 }
 
 fn priced(snapshot: &PinnedSnapshot<Shop>, id: EntityRef<Priced>) {
-    let _ = snapshot.get(id);
+    let _ = snapshot.get_row(id);
 }
 
 fn audited(snapshot: &PinnedSnapshot<Shop>, id: EntityRef<Audited>) {

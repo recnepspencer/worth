@@ -146,10 +146,12 @@ pub fn owner_grant(
 /// Runs `Organize` as `session`, on its branch.
 pub fn organize<R>(
     session: &Session<Org>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Org, Organize>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Org, Organize>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     session
-        .act::<Organize, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Organize {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(value, _)| value)
 }
@@ -217,7 +219,7 @@ impl Chart {
     /// Approves the expense as `session`, on its branch.
     pub fn approve(&self, session: &Session<Org>) -> Result<(), Error> {
         session
-            .act::<ApproveExpense, _>(Run::Fresh, self.expense.id(), None, |w| {
+            .act(Run::fresh(self.expense, ApproveExpense {}), |w, _| {
                 w.set(self.expense, Expense::APPROVED, true)
             })
             .and_then(Acted::executed)

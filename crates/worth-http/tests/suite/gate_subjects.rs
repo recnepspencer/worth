@@ -60,7 +60,7 @@ fn reply(count: usize, number: i64) -> Test<Vec<u8>> {
         world
             .home
             .session(world.teller)?
-            .act::<Update, _>(Run::Fresh, world.teller, None, |d| {
+            .act(Run::fresh(world.teller, Update {}), |d, _| {
                 for key in &keys {
                     d.in_scope(HIDDEN)
                         .insert_keyed(key, Customer { number: -11 })?;

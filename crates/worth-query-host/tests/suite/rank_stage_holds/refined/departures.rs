@@ -46,17 +46,21 @@ fn open(watched: Arc<OnceLock<EntityName>>, change: Change) -> Home<Framing> {
         // of the first prefix while rank one emits the first side.
         .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank % 2]))
         .stage_footprint::<Raise>(1, |rank| Footprint::Keys(vec![rank]).into())
-        .produce::<Measure>(|r, id| Ok(u64::from(!r.field(id, Member::PEGS)?.as_str().is_empty())))
+        .produce::<Measure>(|r, id| {
+            Ok(u64::from(
+                !r.read_field(id, Member::PEGS)?.as_str().is_empty(),
+            ))
+        })
         .produce_rows::<Layout>(|r, id, rows| {
-            let plan = r.field(id, Member::PLAN)?;
+            let plan = r.read_field(id, Member::PLAN)?;
             lay::<_, StudNames, _>(rows, plan.as_str(), |key, length| NewStud {
                 key: text(key),
                 length,
             })?;
-            Ok(r.field(id, Member::POSITION)?)
+            Ok(r.read_field(id, Member::POSITION)?)
         })
         .produce::<Raise>(move |r, id| {
-            if r.field(id, Member::BIAS)? == 0 {
+            if r.read_field(id, Member::BIAS)? == 0 {
                 return Ok(0);
             }
             // A second wake must never mask a torn first read.
@@ -88,7 +92,7 @@ pub(super) fn check(change: Change) {
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
     let ((first, owner, last), _) = s
-        .act::<Build, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Build {}), |d, _| {
             let frame = d.insert(Frame { revision: 0 })?;
             let member = |position, plan| Member {
                 frame,
@@ -115,7 +119,7 @@ pub(super) fn check(change: Change) {
         .unwrap();
 
     let reader = if last.is_some() { owner } else { first };
-    s.act::<Build, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Build {}), |d, _| {
         // Only Raise reads BIAS. In both retirement cases Layout(0)
         // stays clean, leaving Layout(1) as the only pending writer.
         d.set(reader, Member::BIAS, 1)?;
@@ -132,5 +136,5 @@ pub(super) fn check(change: Change) {
     })
     .and_then(Acted::executed)
     .unwrap();
-    assert_eq!(s.pin().unwrap().produced::<Raise>(reader).unwrap(), Some(1));
+    assert_eq!(s.pin().unwrap().output::<Raise>(reader).unwrap(), Some(1));
 }

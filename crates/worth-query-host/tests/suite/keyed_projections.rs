@@ -87,7 +87,7 @@ fn open(disk: &RamDisk, calls: &Calls) -> Home<Model> {
     Home::<Model>::builder(RamMedia::new(disk), config())
         .produce::<Evaluate>(move |reads, id| {
             calls.lock().unwrap().push(id.id());
-            let mut key = reads.field(id, Feature::BINDING)?;
+            let mut key = reads.read_field(id, Feature::BINDING)?;
             if key.as_str().is_empty() {
                 return Ok(0);
             }
@@ -115,8 +115,8 @@ fn open(disk: &RamDisk, calls: &Calls) -> Home<Model> {
         .0
 }
 
-fn edit<R>(s: &Session<Model>, write: impl FnMut(&mut Writer<'_>) -> Result<R, Error>) -> R {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, write)
+fn edit<R>(s: &Session<Model>, mut write: impl FnMut(&mut Writer<'_>) -> Result<R, Error>) -> R {
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| write(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -128,7 +128,7 @@ fn parameter(
     key: &str,
     expr: &str,
 ) -> Result<EntityRef<Parameter>, Error> {
-    w.insert_class_child_keyed(
+    w.insert_child(
         workspace,
         key.as_bytes(),
         Parameter {
@@ -155,7 +155,7 @@ fn feature(
 
 fn values(s: &Session<Model>, features: [EntityRef<Feature>; 2]) -> [u64; 2] {
     let pin = s.pin().unwrap();
-    features.map(|id| pin.produced::<Evaluate>(id).unwrap().unwrap())
+    features.map(|id| pin.output::<Evaluate>(id).unwrap().unwrap())
 }
 
 fn take(calls: &Calls) -> Vec<EntityId> {
@@ -339,7 +339,7 @@ fn a_caught_undeclared_field_read_refuses_even_when_the_name_is_missing() {
         .0;
     let s = home.session(principal(&home, "editor", OWNER)).unwrap();
     let before = s.pin().unwrap().commit();
-    let result = s.act::<Edit, _>(Run::Fresh, s.principal(), None, |w| {
+    let result = s.act(Run::fresh(s.principal(), Edit {}), |w, _| {
         let ws = w.insert(Workspace { number: 1 })?;
         feature(w, ws, "missing")
     });

@@ -82,7 +82,7 @@ fn file(seed: u64, trace: &mut Trace) {
     let admin = administrator(&home, MAIN);
     let admin_session = home.session(admin).expect("a session opens");
     let ((public, sealed_folder, item), _) = admin_session
-        .act::<Edit, _>(Run::Fresh, admin_session.principal(), None, |w| {
+        .act(Run::fresh(admin_session.principal(), Edit {}), |w, _| {
             // Edges never cross scopes: the whole filing lives in one.
             let public = w.in_scope(SEALED).insert(Folder { label: 1 })?;
             let sealed_folder = w.in_scope(SEALED).insert(Folder { label: 2 })?;
@@ -110,7 +110,7 @@ fn file(seed: u64, trace: &mut Trace) {
     let on_feature = home.session(admin).expect("a session opens");
     on_feature.branches().switch(feature).expect("switches");
     on_feature
-        .act::<Edit, _>(Run::Fresh, on_feature.principal(), None, |w| {
+        .act(Run::fresh(on_feature.principal(), Edit {}), |w, _| {
             if reparent {
                 w.unrelate::<FiledIn>(item, sealed_folder)?;
             }

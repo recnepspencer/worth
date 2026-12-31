@@ -62,17 +62,16 @@ impl RunKey {
         Self::windowed(Timestamp::from_unix_micros(micros), raw)
     }
 
-    /// Attach the canonical digest of all inputs to a reviewed action.
-    /// See [the non-empty request example](crate::Session::act_reviewed).
-    /// A bare key denotes an empty payload and is only valid for an
-    /// action with no declared fields. Closure captures are caller inputs.
+    /// Bind additional inputs, including closure captures. A latest run
+    /// already binds its typed input. A reviewed-head call must supply a
+    /// digest whenever its declaration has fields.
     #[must_use]
     pub const fn with_request(mut self, digest: [u8; 32]) -> Self {
         self.request = Some(digest);
         self
     }
 
-    pub(crate) fn reviewed<A: worth_query_decl::WorthAction>(self) -> Result<super::Run, Error> {
+    pub(crate) fn reviewed<A: worth_query_decl::WorthAction>(self) -> Result<super::Repeat, Error> {
         let payload = match &self.request {
             Some(bytes) => bytes.as_slice(),
             None if A::ACTION.field_decls().is_empty() => &[],
@@ -91,7 +90,14 @@ impl RunKey {
                 payload,
             ],
         );
-        Ok(super::Run::Keyed { key: self, request })
+        Ok(self.with_request(request).bind())
+    }
+
+    pub(super) fn bind(self) -> super::Repeat {
+        super::Repeat::Keyed {
+            key: self,
+            request: self.request.unwrap_or_default(),
+        }
     }
 
     pub fn raw(&self) -> [u8; 32] {

@@ -117,9 +117,9 @@ type Writer<'a> = Draft<'a, Catalog, Edit>;
 
 fn edit<R>(
     s: &Session<Catalog>,
-    write: impl FnMut(&mut Writer<'_>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut Writer<'_>) -> Result<R, Error>,
 ) -> Result<R, Error> {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, write)
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| write(draft))
         .and_then(Acted::executed)
         .map(|(value, _)| value)
 }

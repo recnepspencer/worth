@@ -15,7 +15,7 @@ use super::fixture::{
 fn two_scopes() -> (Home<Cad>, Session<Cad>) {
     let (home, editor) = editor_home();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 1, 1))?;
             w.in_scope(EDITED_ELSEWHERE[0]).insert(part("nut", 1, 2))
         })
@@ -30,7 +30,7 @@ fn two_scopes() -> (Home<Cad>, Session<Cad>) {
 fn queried_while(writer: &Session<Cad>, mut change: impl FnMut()) -> (Vec<usize>, u8) {
     let mut found = Vec::new();
     let (_, committed) = writer
-        .act::<Edit, _>(Run::Fresh, writer.principal(), None, |w| {
+        .act(Run::fresh(writer.principal(), Edit {}), |w, _| {
             if found.is_empty() {
                 change();
             }
@@ -86,7 +86,7 @@ fn an_attempt_may_not_query_a_branch_its_writer_may_not_enter() {
     home.govern(|tx| tx.grant(&no_entry)).unwrap();
     let mut answered = false;
     let refused = writer
-        .act::<Edit, _>(Run::Fresh, writer.principal(), None, |w| {
+        .act(Run::fresh(writer.principal(), Edit {}), |w, _| {
             let page = w.query(PartsAtX { x: 1 })?;
             answered = true;
             Ok(page.rows().len())

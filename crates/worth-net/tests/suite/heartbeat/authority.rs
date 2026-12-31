@@ -156,7 +156,7 @@ fn hidden_edges_do_not_revoke_an_enter_only_reporter() -> Test {
         .0;
     let planner = w.home.session(w.planner)?;
     let ((a, b), _) = planner
-        .act::<Place, _>(Run::Fresh, w.planner, None, |d| {
+        .act(Run::fresh(w.planner, Place {}), |d, _| {
             Ok((
                 d.place_principal(left, Worker { assigned: 1 })?,
                 d.place_principal(right, Worker { assigned: 2 })?,
@@ -167,7 +167,9 @@ fn hidden_edges_do_not_revoke_an_enter_only_reporter() -> Test {
     let mut stream = w.open(&mut s)?;
     let buffered = stream.request(1, 7)?;
     planner
-        .act::<Place, _>(Run::Fresh, w.planner, None, |d| d.relate::<Link>(a, b))?
+        .act(Run::fresh(w.planner, Place {}), |d, _| {
+            d.relate::<Link>(a, b)
+        })?
         .executed()?;
     let worker = w.home.session(w.worker)?;
     for row in [a, b] {

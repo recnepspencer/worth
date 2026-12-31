@@ -17,30 +17,33 @@ fn rights_alone_decide_disclosure_and_hidden_edits_never_wake_a_reading() -> Res
         let before = diagnostics.reduction_reads();
         assert_eq!(diagnostics.reading_stats().marked, 0);
         let job = clerk.compute_job(budget(100_000, 1 << 20), CancellationSource::new().token())?;
-        let (hidden, work) = job.run(|ctx| ctx.snapshot().reduced::<StockValue>(&at))?;
+        let (hidden, work) = job.run(|ctx| ctx.snapshot().reduction::<StockValue>(&at))?;
         assert_eq!(hidden, Reduced::Undisclosed);
         observations.push((encode_column(&hidden).unwrap().into_vec(), work));
-        assert_eq!(outside.pin()?.reduced::<OnHand>(&at)?, Reduced::Undisclosed);
+        assert_eq!(
+            outside.pin()?.reduction::<OnHand>(&at)?,
+            Reduced::Undisclosed
+        );
         let pin = clerk.pin()?;
         let ask = || pin.once::<CostReading>(owner);
         let (cost, ran) = runs::<_, CostReading, _>(&home, &pin, ask);
         assert_eq!(cost?, Reduced::Undisclosed);
         calls += ran;
         assert_eq!(calls, 1);
-        assert_eq!(pin.reduced::<ReceiptCost>(&at)?, Reduced::Undisclosed);
+        assert_eq!(pin.reduction::<ReceiptCost>(&at)?, Reduced::Undisclosed);
         assert_eq!(diagnostics.reduction_reads(), before);
-        assert_eq!(pin.produced::<BelowReorder>(owner)?, Some(count < 3));
+        assert_eq!(pin.output::<BelowReorder>(owner)?, Some(count < 3));
         assert!(matches!(
-            pin.produced::<Expensive>(owner),
+            pin.output::<Expensive>(owner),
             Err(Error::Withheld { .. })
         ));
         let expected = (0..count).fold(ExactSum::empty(), |a, _| a.combine(&ExactSum::of(2)));
-        assert_eq!(pin.reduced::<OnHand>(&at)?, Reduced::Complete(expected));
+        assert_eq!(pin.reduction::<OnHand>(&at)?, Reduced::Complete(expected));
         assert_eq!(diagnostics.reduction_reads(), before + 1);
-        let Reduced::Complete(cost) = s.pin()?.reduced::<StockValue>(&at)? else {
+        let Reduced::Complete(cost) = s.pin()?.reduction::<StockValue>(&at)? else {
             panic!("owner lost cost")
         };
-        assert_eq!(s.pin()?.produced::<Expensive>(owner)?, Some(count > 0));
+        assert_eq!(s.pin()?.output::<Expensive>(owner)?, Some(count > 0));
         assert_eq!(cost.total(), Some((count, i128::from(count) * 50)));
     }
     assert!(observations.windows(2).all(|w| w[0] == w[1]));

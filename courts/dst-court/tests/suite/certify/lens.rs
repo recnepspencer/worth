@@ -292,7 +292,7 @@ fn hidden_neighbors_and_absent_neighbors_have_the_same_batch() {
         let reader = register(&home, "reader");
         enter(&home, reader, MAIN);
         let (visible, _) = writer
-            .act::<Edit, _>(Run::Fresh, admin, None, |w| {
+            .act(Run::fresh(admin, Edit {}), |w, _| {
                 let item = |amount| Item { amount, cost: 0 };
                 let source = w.in_scope(OPEN).insert(item(0))?;
                 let mut visible = vec![source];

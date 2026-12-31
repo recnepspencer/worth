@@ -71,10 +71,7 @@ pub fn run(world: &World, plan: &Plan, run: &KeyRun) -> Answer {
         None => RunKey::unbounded(key.raw),
     };
     let folder = world.ids.folders[0];
-    let mode = Run::Keyed {
-        key: run_key,
-        request: key.raw,
-    };
+    let mode = Some(run_key.with_request(key.raw));
     let editor = world.editor.principal();
     let write = |w: &mut Draft<'_, _, Edit>| {
         let doc = w.insert(Doc { size: 1, cost: 0 })?;
@@ -84,10 +81,28 @@ pub fn run(world: &World, plan: &Plan, run: &KeyRun) -> Answer {
     // Every other operation settles the run as a preview, then publishes it.
     // A retry so meets keys committed at its own door and at the other.
     let outcome = if plan.ops.is_multiple_of(2) {
-        world.editor.act::<Edit, _>(mode, editor, None, write)
+        world.editor.act(
+            {
+                let request = Run::fresh(editor, Edit {});
+                match mode {
+                    Some(key) => request.with_request_key(key),
+                    None => request,
+                }
+            },
+            |draft, _| write(draft),
+        )
     } else {
-        let prepared =
-            (world.editor).prepare_preview::<Edit, _, _>(mode, editor, None, write, |_, _| Ok(()));
+        let prepared = (world.editor).prepare_preview::<_, _, _>(
+            {
+                let request = Run::fresh(editor, Edit {});
+                match mode {
+                    Some(key) => request.with_request_key(key),
+                    None => request,
+                }
+            },
+            |draft, _| write(draft),
+            |_, _| Ok(()),
+        );
         prepared.and_then(|prepared| match prepared {
             PreparedPreview::Settled((), staged) => world.editor.publish_preview(staged),
             PreparedPreview::Answered(acted) => Ok(acted),

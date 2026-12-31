@@ -191,9 +191,11 @@ impl IdentityHome {
 /// what an attempt read. A refusal `write` returns lands nothing.
 fn act<R>(
     session: &Session<IdentityStore>,
-    write: impl FnMut(&mut Draft<'_, IdentityStore, Record>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut Draft<'_, IdentityStore, Record>) -> Result<R, Error>,
 ) -> Result<R, Error> {
-    let acted =
-        session.try_act::<Record, _, Error>(Run::Fresh, session.principal(), None, write)?;
+    let acted = session
+        .try_act::<_, _, Error>(Run::fresh(session.principal(), Record {}), |draft, _| {
+            write(draft)
+        })?;
     Ok(acted.executed()?.0)
 }

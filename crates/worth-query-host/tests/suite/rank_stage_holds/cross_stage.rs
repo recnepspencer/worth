@@ -197,11 +197,11 @@ fn scout(
     id: EntityRef<Member>,
     rows: &mut RowSet<Scout>,
 ) -> Result<u64, Unproduced<NoRefusal>> {
-    let at = r.field(id, Member::BIAS)?;
-    let frame = r.field(id, Member::FRAME)?;
+    let at = r.read_field(id, Member::BIAS)?;
+    let frame = r.read_field(id, Member::FRAME)?;
     // The first layout wakes only after stage zero publishes its size.
     // A direct edit would hold the second scout behind that layout.
-    if r.field(id, Member::POSITION)? == 0 {
+    if r.read_field(id, Member::POSITION)? == 0 {
         let plan = if at == 0 { "a:1=a0" } else { "a:2=a0" };
         lay::<_, TagNames, _>(rows, plan, |key, length| NewTag {
             key: text(key),

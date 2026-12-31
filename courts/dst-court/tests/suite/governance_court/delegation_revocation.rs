@@ -175,7 +175,7 @@ impl Proposal {
         let author = home.session(admin).expect("a session");
         author.branches().switch(feature).expect("switches");
         author
-            .act::<Edit, _>(Run::Fresh, author.principal(), None, |w| {
+            .act(Run::fresh(author.principal(), Edit {}), |w, _| {
                 w.in_scope(OPEN).insert(Item { amount: 5, cost: 5 })
             })
             .and_then(Acted::executed)
@@ -265,7 +265,7 @@ impl Proposal {
             Lapse::Moved => {
                 let main = self.on(self.admin);
                 main.branches().switch(MAIN).expect("switches");
-                main.act::<Edit, _>(Run::Fresh, main.principal(), None, |w| {
+                main.act(Run::fresh(main.principal(), Edit {}), |w, _| {
                     w.in_scope(OPEN).insert(Item { amount: 6, cost: 6 })
                 })
                 .and_then(Acted::executed)

@@ -24,7 +24,7 @@ worth_program! {
 #[test]
 fn new_intermediate_and_conflict_edges_revalidate_existing_readings() {
     let home = Home::<Paths>::builder(RamMedia::new(&RamDisk::new()), config())
-        .recipe::<Visible>(|r, row| Ok(u64::from(r.get(*row)?.is_some())));
+        .recipe::<Visible>(|r, row| Ok(u64::from(r.get_row(*row)?.is_some())));
     let home = home.open().unwrap().0;
     let (admin, reader) = setup_roles(&home, true);
     let admin = home.session(admin).unwrap();

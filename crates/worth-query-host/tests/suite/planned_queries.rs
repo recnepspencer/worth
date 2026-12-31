@@ -72,10 +72,12 @@ fn queue() -> (Home<Queue>, Session<Queue>) {
 
 fn edit<R>(
     session: &Session<Queue>,
-    write: impl FnMut(&mut Draft<'_, Queue, Edit>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Queue, Edit>) -> Result<R, Error>,
 ) -> (R, u8) {
     let (result, committed) = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .unwrap();
     (result, committed.attempts())

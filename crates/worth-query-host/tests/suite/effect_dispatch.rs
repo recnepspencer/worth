@@ -55,7 +55,7 @@ fn only_proven_nonexecution_permits_resend_and_terminal_outcomes_stay_settled() 
         let (home, session, _) = ops(&clock);
         let row = ticket(&session);
         session
-            .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(22)))
+            .act(Run::fresh(row, Notify {}), |w, _| w.send_effect(intent(22)))
             .and_then(Acted::executed)
             .unwrap();
         let ledger = &home;
@@ -104,7 +104,7 @@ fn forked_schedules_dispatch_only_new_intents_after_explicit_opt_in() {
         missed: MissedTicks::CollapseToOne,
     };
     session
-        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| {
+        .act(Run::fresh(row, Notify {}), |w, _| {
             w.send_effect(intent(99))?;
             w.schedule::<Notify>(b"notify", every)
         })
@@ -168,7 +168,7 @@ fn redoing_an_inherited_cancellation_never_makes_it_dispatchable() {
     let (home, session, who) = ops(&clock);
     let row = ticket(&session);
     session
-        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| {
+        .act(Run::fresh(row, Notify {}), |w, _| {
             w.set(row, super::effects_and_schedules::Ticket::SENT, 1)?;
             w.send_effect(intent(99))
         })
@@ -195,7 +195,7 @@ fn redoing_an_inherited_cancellation_never_makes_it_dispatchable() {
 fn enqueue(session: &worth_query_host::Session<super::effects_and_schedules::Ops>, operation: u64) {
     let row = ticket(session);
     session
-        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| {
+        .act(Run::fresh(row, Notify {}), |w, _| {
             w.send_effect(intent(operation))
         })
         .and_then(Acted::executed)

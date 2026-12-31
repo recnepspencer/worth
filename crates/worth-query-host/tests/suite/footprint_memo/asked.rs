@@ -184,9 +184,9 @@ fn world(kept: usize) -> (Ran, Home<Tariff>, Session<Tariff>) {
 
 fn act<T>(
     s: &Session<Tariff>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Tariff, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Tariff, Edit>) -> Result<T, Error>,
 ) -> T {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, write)
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| write(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0

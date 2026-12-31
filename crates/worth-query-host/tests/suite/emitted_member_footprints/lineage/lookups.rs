@@ -20,7 +20,7 @@ fn looked_up(lookup: &Lookup) -> Home<Framing> {
     let lookup = lookup.clone();
     let home = builder(&RamDisk::new()).produce_rows::<Layout>(layout);
     home.produce::<Trace>(move |r, id| {
-        r.field(id, Member::BIAS)?;
+        r.read_field(id, Member::BIAS)?;
         let plan = *lookup.lock().unwrap();
         match plan {
             Some((at, stud)) if at == id.id() => Ok(token(r.name_of::<StudNames>(stud)?)),
@@ -74,7 +74,7 @@ fn a_stud_born_in_the_commit_is_named_for_the_next_stage() {
 /// the second, each a commit.
 fn hand(w: &World, members: [EntityRef<Member>; 2], birth: &str) {
     for (member, plan) in [(members[0], ""), (members[1], birth)] {
-        w.s.act::<Build, _>(Run::Fresh, w.s.principal(), None, |d| {
+        w.s.act(Run::fresh(w.s.principal(), Build {}), |d, _| {
             d.set(member, Member::PLAN, text(plan))
         })
         .and_then(Acted::executed)
@@ -91,7 +91,7 @@ fn a_stud_handed_over_keeps_its_name_only_for_its_own_frame() {
     let w = setup_in(looked_up(&lookup), &["a:3=a", "", ""]);
     let who = w.s.principal();
     let (hidden, _) =
-        w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+        w.s.act(Run::fresh(who, Build {}), |d, _| {
             let frame = d.insert(Frame { revision: 0 })?;
             Ok([
                 d.insert(member(frame, 0, "f:3=f"))?,
@@ -134,7 +134,7 @@ fn caught(hidden: bool) -> Vec<String> {
     let born = setup(&RamDisk::new(), &["f:3=f"]);
     let elsewhere = born.s.pin().unwrap().name_of(born.stud("f").id());
     let (other, _) =
-        w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+        w.s.act(Run::fresh(who, Build {}), |d, _| {
             let frame = d.insert(Frame { revision: 0 })?;
             d.insert(member(frame, 0, if hidden { "f:3=f" } else { "f:3" }))
         })
@@ -150,7 +150,7 @@ fn caught(hidden: bool) -> Vec<String> {
     let mut seen = vec![format!("{:?}", w.edit(&[(2, Edit::Bias(1))]).map(drop))];
     let runs = tracer.runs();
     let moved = if hidden { "g:1<f#1 h:1<f#2" } else { "g:1 h:1" };
-    w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+    w.s.act(Run::fresh(who, Build {}), |d, _| {
         d.set(other, Member::PLAN, text(moved))
     })
     .and_then(Acted::executed)

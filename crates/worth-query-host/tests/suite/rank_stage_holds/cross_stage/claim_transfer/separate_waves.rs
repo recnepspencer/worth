@@ -101,8 +101,8 @@ fn refill(holder: u64, change: Refill) {
     let home = Home::<Mounting>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |_| Footprint::Keys(vec![0]))
         .produce_rows::<Mount>(move |r, id, rows| {
-            let rank = r.field(id, Member::POSITION)?;
-            let step = r.field(id, Member::BIAS)?;
+            let rank = r.read_field(id, Member::POSITION)?;
+            let step = r.read_field(id, Member::BIAS)?;
             let mover = if holder == 2 { 0 } else { holder };
             if (rank == holder && step == 0) || (rank == mover && step == 1 && moves) {
                 let position = step + 1;
@@ -135,7 +135,7 @@ fn refill(holder: u64, change: Refill) {
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
     let (members, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let frame = d.insert(Frame { revision: 0 })?;
             let member = |position| Member {
                 frame,
@@ -154,7 +154,7 @@ fn refill(holder: u64, change: Refill) {
     let old = before.query(Studs).unwrap().rows()[0].id().unwrap();
     let name = before.name_of(old.id()).unwrap().unwrap();
     let result = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             for &member in &members {
                 d.set(member, Member::BIAS, 1)?;
             }

@@ -84,11 +84,11 @@ pub(super) fn move_peg(length: u64) -> Observation {
     let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
         .produce_rows::<Layout>(move |r, id, rows| {
-            let position = r.field(id, Member::POSITION)?;
+            let position = r.read_field(id, Member::POSITION)?;
             let claims = if position == 0 {
-                r.field(id, Member::BIAS)? != 3
+                r.read_field(id, Member::BIAS)? != 3
             } else {
-                let frame = r.field(id, Member::FRAME)?;
+                let frame = r.read_field(id, Member::FRAME)?;
                 !has_peg(r, frame, 4)?
             };
             layouts.lock().unwrap().push(("layout", position));
@@ -98,8 +98,8 @@ pub(super) fn move_peg(length: u64) -> Observation {
             Ok(position)
         })
         .produce_rows::<Raise>(move |r, id, rows| {
-            if r.field(id, Member::POSITION)? == 0 {
-                let length = r.field(id, Member::BIAS)?;
+            if r.read_field(id, Member::POSITION)? == 0 {
+                let length = r.read_field(id, Member::BIAS)?;
                 raises.lock().unwrap().push(("raise", length));
                 rows.put(
                     PlanKey::word("p"),
@@ -117,7 +117,7 @@ pub(super) fn move_peg(length: u64) -> Observation {
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
     let (first, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let frame = d.insert(Frame { revision: 0 })?;
             let member = |position| Member {
                 frame,
@@ -140,11 +140,11 @@ pub(super) fn move_peg(length: u64) -> Observation {
         let pegs = pin.query(Pegs).unwrap();
         assert_eq!((studs.rows().len(), pegs.rows().len()), (1, 1));
         (
-            pin.get(studs.rows()[0].id().unwrap())
+            pin.get_row(studs.rows()[0].id().unwrap())
                 .unwrap()
                 .unwrap()
                 .position,
-            pin.get(pegs.rows()[0].id().unwrap())
+            pin.get_row(pegs.rows()[0].id().unwrap())
                 .unwrap()
                 .unwrap()
                 .length,
@@ -154,7 +154,7 @@ pub(super) fn move_peg(length: u64) -> Observation {
     let head = s.pin().unwrap().commit();
     trace.lock().unwrap().clear();
     let result = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.set(first, Member::BIAS, length)
         })
         .and_then(Acted::executed);
@@ -177,7 +177,7 @@ pub(super) fn move_peg(length: u64) -> Observation {
     }
     let pin = s.pin().unwrap();
     let studs = pin.query(Studs).unwrap();
-    let stud = pin.get(studs.rows()[0].id().unwrap()).unwrap().unwrap();
+    let stud = pin.get_row(studs.rows()[0].id().unwrap()).unwrap().unwrap();
     Observation {
         callbacks: events.iter().map(|&(name, _)| name).collect(),
         contested,
@@ -186,7 +186,7 @@ pub(super) fn move_peg(length: u64) -> Observation {
         position: stud.position,
         notes: 0,
         bookmarks: 0,
-        bound: stud.frame == pin.get(first).unwrap().unwrap().frame,
+        bound: stud.frame == pin.get_row(first).unwrap().unwrap().frame,
     }
 }
 
@@ -204,8 +204,8 @@ fn ranked_refill(move_birth: bool) {
     let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
         .produce_rows::<Layout>(move |r, id, rows| {
-            let rank = r.field(id, Member::POSITION)?;
-            let step = r.field(id, Member::BIAS)?;
+            let rank = r.read_field(id, Member::POSITION)?;
+            let step = r.read_field(id, Member::BIAS)?;
             let parent = PlanKey::word("parent");
             match (rank, step) {
                 (0, 0) => {
@@ -239,7 +239,7 @@ fn ranked_refill(move_birth: bool) {
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
     let (members, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let frame = d.insert(Frame { revision: 0 })?;
             let member = |position| Member {
                 frame,
@@ -257,7 +257,7 @@ fn ranked_refill(move_birth: bool) {
     let before = s.pin().unwrap();
     let parent = before.query(Studs).unwrap().rows()[0].id().unwrap();
     let name = before.name_of(parent.id()).unwrap().unwrap();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         for member in members {
             d.set(member, Member::BIAS, 1)?;
         }
@@ -288,7 +288,7 @@ fn crew<const N: usize>(
     s: &Session<Assembly>,
     who: EntityId,
 ) -> (EntityRef<Frame>, [EntityRef<Member>; N]) {
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         let frame = d.insert(Frame { revision: 0 })?;
         let mut members = Vec::new();
         for position in (0..).take(N) {
@@ -310,7 +310,7 @@ fn crew<const N: usize>(
 }
 
 fn advance(s: &Session<Assembly>, who: EntityId, members: &[EntityRef<Member>], step: u64) {
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         for &member in members {
             d.set(member, Member::BIAS, step)?;
         }

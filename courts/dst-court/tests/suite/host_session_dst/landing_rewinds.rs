@@ -71,7 +71,7 @@ fn land(landing: Landing, count: usize) -> Landed {
         }
         Landing::Adoption => {
             gesture
-                .act::<Change, _>(Run::Fresh, alice.principal(), None, |w| {
+                .act(Run::fresh(alice.principal(), Change {}), |w, _| {
                     w.set(shared, Ledger::AMOUNT, 20)?;
                     w.insert(Ledger { amount: 30 })
                 })
@@ -158,7 +158,7 @@ impl Landed {
             let (gone, _) = self.private.pop().expect("a second row");
             let who = self.bob.principal();
             (self.bob)
-                .act::<Change, _>(Run::Fresh, who, None, |w| w.delete(gone))
+                .act(Run::fresh(who, Change {}), |w, _| w.delete(gone))
                 .and_then(Acted::executed)
                 .expect("private delete");
         }

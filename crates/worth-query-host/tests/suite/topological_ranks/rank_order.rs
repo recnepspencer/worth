@@ -34,7 +34,7 @@ fn fresh_disjoint_rank_preserves_existing_rows_and_reopens_without_settlement() 
     let session = reopened.session(who).unwrap();
     let pin = session.pin().unwrap();
     assert_eq!(ranks(&pin, tasks), [0, 10, 20, 30, 40]);
-    assert_eq!(pin.produced::<Slot>(e).unwrap(), Some(u64::MAX));
+    assert_eq!(pin.output::<Slot>(e).unwrap(), Some(u64::MAX));
     assert_eq!(calls.load(Ordering::Relaxed), 0);
 }
 

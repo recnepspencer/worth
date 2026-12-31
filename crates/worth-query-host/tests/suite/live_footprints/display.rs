@@ -20,9 +20,10 @@ fn display_validates_twenty_unchanged_answers_without_evaluating_them() {
         demand(d.shown().unwrap());
         assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
         for i in 1..=edits {
-            s.act::<PartEdit, _>(worth_query_host::Run::Fresh, s.principal(), None, |w| {
-                w.set(b, Part::X, i)
-            })
+            s.act(
+                worth_query_host::Run::fresh(s.principal(), PartEdit {}),
+                |w, _| w.set(b, Part::X, i),
+            )
             .and_then(worth_query_host::Acted::executed)
             .unwrap();
         }

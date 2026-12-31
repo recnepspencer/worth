@@ -29,7 +29,7 @@ worth_program! {
 
 fn calendar() -> Session<Calendar> {
     let home = Home::<Calendar>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Length>(|reads, id| Ok(reads.field(id, Track::SUPPORT)? * 2))
+        .produce::<Length>(|reads, id| Ok(reads.read_field(id, Track::SUPPORT)? * 2))
         .produce_rows::<Allocate>(|reads, track, rows| {
             let length = reads.output::<Length>(track)?.unwrap_or_default();
             rows.put(
@@ -59,7 +59,7 @@ fn calendar() -> Session<Calendar> {
 fn scalar_feeds_an_unranked_writer_before_the_index_is_read() {
     let s = calendar();
     let (track, _) = s
-        .act::<Change, _>(Run::Fresh, s.principal(), None, |d| {
+        .act(Run::fresh(s.principal(), Change {}), |d, _| {
             d.insert(Track {
                 calendar: 1,
                 support: 4,
@@ -68,9 +68,9 @@ fn scalar_feeds_an_unranked_writer_before_the_index_is_read() {
         .and_then(Acted::executed)
         .unwrap();
     let pin = s.pin().unwrap();
-    assert_eq!(pin.produced::<Allocate>(track).unwrap(), Some(8));
-    assert_eq!(pin.produced::<Count>(track).unwrap(), Some(1));
-    s.act::<Change, _>(Run::Fresh, s.principal(), None, |d| d.delete(track))
+    assert_eq!(pin.output::<Allocate>(track).unwrap(), Some(8));
+    assert_eq!(pin.output::<Count>(track).unwrap(), Some(1));
+    s.act(Run::fresh(s.principal(), Change {}), |d, _| d.delete(track))
         .and_then(Acted::executed)
         .unwrap();
     assert!(s
@@ -115,12 +115,15 @@ worth_program! {
 fn authored_indexed_child_scalar_feeds_an_unranked_emitter() {
     let home = Home::<AuthoredIndexed>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce::<BookingLength>(|reads, id| {
-            Ok((reads.field(id, Booking::END)? - reads.field(id, Booking::START)?) as u64)
+            Ok(
+                (reads.read_field(id, Booking::END)? - reads.read_field(id, Booking::START)?)
+                    as u64,
+            )
         })
         .produce_rows::<AllocateFromBooking>(|reads, id, rows| {
             let length = reads.output::<BookingLength>(id)?.unwrap_or_default();
 
-            let start = reads.field(id, Booking::START)?;
+            let start = reads.read_field(id, Booking::START)?;
             rows.put(
                 Ordinal(0),
                 NewSpan {
@@ -142,7 +145,7 @@ fn authored_indexed_child_scalar_feeds_an_unranked_emitter() {
         .0;
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let ((track, row), _) = s
-        .act::<ChangeAuthored, _>(Run::Fresh, s.principal(), None, |d| {
+        .act(Run::fresh(s.principal(), ChangeAuthored {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -153,8 +156,8 @@ fn authored_indexed_child_scalar_feeds_an_unranked_emitter() {
         .and_then(Acted::executed)
         .unwrap();
     let pin = s.pin().unwrap();
-    assert_eq!(pin.produced::<AllocateFromBooking>(row).unwrap(), Some(5));
-    assert_eq!(pin.produced::<CountSpans>(track).unwrap(), Some(1));
+    assert_eq!(pin.output::<AllocateFromBooking>(row).unwrap(), Some(5));
+    assert_eq!(pin.output::<CountSpans>(track).unwrap(), Some(1));
 }
 
 #[test]
@@ -165,23 +168,23 @@ fn an_early_probe_sees_later_stage_spans_only_from_lower_ranks() {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
         .produce::<Early>(|r, id| {
-            let track = r.field(id, Booking::TRACK)?;
+            let track = r.read_field(id, Booking::TRACK)?;
             let hits = r
                 .earlier()
                 .probe::<Windows>(track, &IndexProbe::Stab(Value::Int(5)))?;
             let mut total = 0;
             for span in hits {
-                total += r.earlier().field(span, Span::LABEL)?;
+                total += r.earlier().read_field(span, Span::LABEL)?;
             }
             Ok(total)
         })
         .produce_rows::<Assign>(|r, id, rows| {
-            let label = r.field(id, Booking::POSITION)?;
+            let label = r.read_field(id, Booking::POSITION)?;
             rows.put(
                 Ordinal(0),
                 NewSpan {
-                    start: r.field(id, Booking::START)?,
-                    end: r.field(id, Booking::END)?,
+                    start: r.read_field(id, Booking::START)?,
+                    end: r.read_field(id, Booking::END)?,
                     area: area(0.1),
                     label,
                 },
@@ -197,7 +200,7 @@ fn an_early_probe_sees_later_stage_spans_only_from_lower_ranks() {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let ([first, second, last], _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -216,11 +219,13 @@ fn an_early_probe_sees_later_stage_spans_only_from_lower_ranks() {
         .unwrap();
     let totals = || {
         let pin = s.pin().unwrap();
-        [first, second, last].map(|id| pin.produced::<Early>(id).unwrap().unwrap())
+        [first, second, last].map(|id| pin.output::<Early>(id).unwrap().unwrap())
     };
     assert_eq!(totals(), [0, 2, 6]);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(first, Booking::START, 6))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(first, Booking::START, 6)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     assert_eq!(totals(), [0, 0, 4]);
 }

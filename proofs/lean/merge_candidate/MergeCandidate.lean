@@ -74,7 +74,7 @@ Modeled Rust paths:
   - crates/worth-query-host/src/session/review/carry.rs (MergeReview::refresh)
   - crates/worth-home/src/readiness.rs (Home::refresh_merge)
   - crates/worth-query-host/tests/suite/merge_review_drafts/decisions/fork_repairs.rs::refresh_replays_earlier_answers_before_reopening_a_changed_question
-  - packages/worth-workshop/tests/suite/merge_candidates.rs::price_review_with_moving_target
+  - packages/worth-workshop/tests/suite/merge_candidates/authority.rs::price_review_with_moving_target
   - crates/worth-relational/src/git/decision.rs (MergeSides::resolve)
   - crates/worth-query-host/tests/suite/merge_review_drafts/decisions/fork_repairs.rs::only_a_disclosed_descendant_can_carry_identical_questions
   - crates/worth-query-host/tests/suite/merge_review_drafts/decisions.rs::carried_and_prerequisite_choices_install_the_approved_cells

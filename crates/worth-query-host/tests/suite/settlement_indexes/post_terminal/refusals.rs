@@ -85,7 +85,7 @@ fn walk_caps(
     if let Some(piece) = r.probe_first::<PieceStarts>(track, &next)? {
         for cap in r.outgoing::<Capped>(piece)? {
             assert_eq!(r.incoming::<Capped>(cap)?, [piece]);
-            times.push(r.field(cap, Cap::TIME)?);
+            times.push(r.read_field(cap, Cap::TIME)?);
         }
         assert_eq!(r.output::<Seal>(piece)?, Some(times.len() as u64));
     }

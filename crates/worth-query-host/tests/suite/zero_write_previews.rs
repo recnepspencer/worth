@@ -10,7 +10,7 @@ fn seen(
     sheet: worth_query_decl::EntityRef<Sheet>,
 ) -> String {
     let view = snapshot.view(sheet).map(|view| (view.kind, view.size));
-    let rendering = snapshot.produced::<Render>(sheet);
+    let rendering = snapshot.output::<Render>(sheet);
     let drawing = snapshot
         .open_blob(sheet, Sheet::DRAWING)
         .map(|reader| reader.map(read_out));
@@ -138,7 +138,7 @@ fn within(rows: ScopeRows<'_, Sheet>) -> Result<(), Violation> {
 /// `builder` with the rendering producer and both rules bound.
 pub fn bound(builder: HomeBuilder<Sheets>) -> HomeBuilder<Sheets> {
     builder
-        .produce::<Render>(|r, id| Ok(rendering(r.field(id, Sheet::SIZE)?)))
+        .produce::<Render>(|r, id| Ok(rendering(r.read_field(id, Sheet::SIZE)?)))
         .bind_changes::<Kinds>(drawn)
         .bind_invariant::<Budget>(|_, rows| within(rows))
 }
@@ -176,10 +176,12 @@ pub fn sheet(size: u32) -> Sheet {
 /// commit's WAL position.
 pub fn draw<T>(
     session: &Session<Sheets>,
-    write: impl FnMut(&mut Draft<'_, Sheets, Draw>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Sheets, Draw>) -> Result<T, Error>,
 ) -> Result<(T, u64), Error> {
     session
-        .act::<Draw, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Draw {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(value, committed)| (value, committed.lsn()))
 }

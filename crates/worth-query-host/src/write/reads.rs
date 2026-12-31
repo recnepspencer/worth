@@ -23,9 +23,25 @@ use crate::query::{self, PageRead, QueryCall, QueryPage, Window};
 use crate::Error;
 use worth_query_settle::{evaluate, EntityLayout};
 
+/// Exact signed aggregate of the admitted group after this draft's edits.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SignedTotal {
+    count: u64,
+    sum: i128,
+}
+
+impl SignedTotal {
+    pub fn count(&self) -> u64 {
+        self.count
+    }
+    pub fn sum(&self) -> i128 {
+        self.sum
+    }
+}
+
 impl<P, A> Draft<'_, P, A> {
     /// Look up a class child in this transaction, tracking the selected row.
-    pub fn class_child_keyed<E: worth_query_decl::lowering::ClassChild>(
+    pub fn get_child<E: worth_query_decl::lowering::ClassChild>(
         &mut self,
         owner: EntityRef<E::Owner>,
         key: &[u8],
@@ -38,17 +54,17 @@ impl<P, A> Draft<'_, P, A> {
             owner.id(),
             key,
         ))?;
-        Ok(self.get::<E>(id)?.map(|_| id))
+        Ok(self.get_row::<E>(id)?.map(|_| id))
     }
 
     /// Row `id` as this attempt leaves it, or `None` when it is absent or
     /// invisible; refused when a field it holds is withheld from the writer.
     #[inline]
-    pub fn get<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<Option<E>, Error>
+    pub fn get_row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<Option<E>, Error>
     where
         P: Declares<Entity, E>,
     {
-        self.inner.get::<E>(id)
+        self.inner.get_row::<E>(id)
     }
 
     /// Row `id` as this attempt leaves it; refused as
@@ -65,7 +81,7 @@ impl<P, A> Draft<'_, P, A> {
     /// `None` when the field holds nothing; refused when the row is absent
     /// or the field is withheld from the writer.
     #[inline]
-    pub fn field<E: WorthEntity, T: FieldType, const I: u16>(
+    pub fn read_field<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -79,10 +95,10 @@ impl<P, A> Draft<'_, P, A> {
     /// Exact count and signed sum after the writes staged so far. A
     /// publication (including a home effect) revalidates the base predicate.
     #[inline]
-    pub fn reduced<R: WorthReduction>(
+    pub fn staged_total<R: WorthReduction>(
         &mut self,
         at: &GroupRef<R::Group>,
-    ) -> Result<(u64, i128), Error>
+    ) -> Result<SignedTotal, Error>
     where
         P: Declares<Reduction, R>,
     {
@@ -91,10 +107,11 @@ impl<P, A> Draft<'_, P, A> {
             self.inner.view.exists(owner)?;
         }
         let (_, aspect) = self.inner.core.reduction_slot::<R>()?;
-        Ok(self
+        let (count, sum) = self
             .inner
             .tx
-            .group_total(aspect, owner, &at.key().values()?)?)
+            .group_total(aspect, owner, &at.key().values()?)?;
+        Ok(SignedTotal { count, sum })
     }
 
     /// The first page of declared query `query`, run as
@@ -119,7 +136,7 @@ impl<P, A> Draft<'_, P, A> {
 }
 
 impl crate::write::DraftCore<'_> {
-    pub(super) fn get<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<Option<E>, Error> {
+    pub(super) fn get_row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<Option<E>, Error> {
         let fields: Vec<usize> = (0..E::FIELDS.len()).collect();
         let Some(slots) = self
             .fields()?
@@ -131,7 +148,7 @@ impl crate::write::DraftCore<'_> {
     }
 
     pub(super) fn row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<E, Error> {
-        self.get(id)?.ok_or(Error::NotFound(id.id()))
+        self.get_row(id)?.ok_or(Error::NotFound(id.id()))
     }
 
     pub(super) fn fields(&mut self) -> Result<Fields<'_>, Error> {

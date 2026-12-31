@@ -21,7 +21,9 @@ fn run(open: impl Fn() -> Home<Cad>) {
     let s = home.session(who).unwrap();
     let other = home.session(second).unwrap();
     let row = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| d.insert(part("plate", 2, 0)))
+        .act(Run::fresh(who, Edit {}), |d, _| {
+            d.insert(part("plate", 2, 0))
+        })
         .and_then(Acted::executed)
         .unwrap()
         .0;
@@ -215,7 +217,7 @@ fn reverting_a_field_edit_after_a_move_restores_the_whole_part_to_its_original_s
         GrantTarget::Scope(other),
     );
     let selected = write(&s, row, Some(3), None);
-    s.act::<Edit, _>(Run::Fresh, row.id(), None, |d| d.move_scope(row, other))
+    s.act(Run::fresh(row, Edit {}), |d, _| d.move_scope(row, other))
         .and_then(Acted::executed)
         .unwrap();
     let moved = s.pin().unwrap();

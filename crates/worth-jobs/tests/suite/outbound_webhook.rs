@@ -60,7 +60,9 @@ where
 {
     let session = w.home.session(w.people.partner)?;
     session
-        .try_act::<Notify, _, Error>(Run::Fresh, w.people.partner, None, |d| Ok(d.send(message)?))?
+        .try_act::<_, _, Error>(Run::fresh(w.people.partner, Notify {}), |d, _| {
+            Ok(d.send(message)?)
+        })?
         .executed()?;
     Ok(())
 }

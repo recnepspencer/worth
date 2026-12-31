@@ -100,9 +100,11 @@ fn editor_home() -> (Home<Ledger>, Session<Ledger>) {
 
 fn edit<T>(
     session: &Session<Ledger>,
-    write: impl FnMut(&mut Draft<'_, Ledger, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Ledger, Edit>) -> Result<T, Error>,
 ) -> T {
-    let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, write);
+    let acted = session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+        write(draft)
+    });
     acted.and_then(Acted::executed).unwrap().0
 }
 

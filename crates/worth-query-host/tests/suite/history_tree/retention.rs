@@ -164,7 +164,7 @@ fn a_landed_redo_survives_a_competing_switch_and_a_later_writer() {
     let elsewhere = session.branches().create("elsewhere").unwrap();
     for y in [1, 2] {
         let (_, receipt) = session
-            .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            .act(Run::fresh(session.principal(), Edit {}), |w, _| {
                 w.undo_group(7).set(part, Part::Y, y)
             })
             .and_then(Acted::executed)

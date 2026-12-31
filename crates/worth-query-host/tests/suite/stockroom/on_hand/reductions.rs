@@ -13,16 +13,16 @@ fn draft_hides_restricted_sums_even_for_an_empty_bucket() -> Result<(), Error> {
     ))?;
     let read = |actor: &Session<Inventory>, adjustment: bool| {
         actor
-            .act::<Post, _>(Run::Fresh, actor.principal(), None, |draft| {
+            .act(Run::fresh(actor.principal(), Post {}), |draft, _| {
                 let at = worth_query_decl::GroupRef::<ByBin>::new(warehouse, (7,));
                 if adjustment {
-                    draft.reduced::<Adjustments>(&at)
+                    draft.staged_total::<Adjustments>(&at)
                 } else {
-                    draft.reduced::<StockValue>(&at)
+                    draft.staged_total::<StockValue>(&at)
                 }
             })?
             .executed()
-            .map(|(total, _)| total)
+            .map(|(total, _)| (total.count(), total.sum()))
     };
     let check = |count, cost, adjustment| -> Result<(), Error> {
         for observed in [
@@ -45,7 +45,7 @@ fn draft_hides_restricted_sums_even_for_an_empty_bucket() -> Result<(), Error> {
     check(1, 50, -3)?;
     // Reverse both signs without changing any field the clerk can see.
     owner
-        .act::<Post, _>(Run::Fresh, owner.principal(), None, |draft| {
+        .act(Run::fresh(owner.principal(), Post {}), |draft, _| {
             draft.set(entry, Movement::UNIT_COST_CENTS, -50)?;
             draft.set(entry, Movement::ADJUSTMENT, 3)
         })?
@@ -77,7 +77,7 @@ fn a_carried_badge_tracks_entering_and_departing_deadlines() -> Result<(), Error
     };
     show(1_000_004)?;
     let earlier = insert(&s, owner, 2, 0)?;
-    s.act::<Post, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Post {}), |d, _| {
         d.set(
             earlier,
             Movement::UNTIL,
@@ -86,7 +86,7 @@ fn a_carried_badge_tracks_entering_and_departing_deadlines() -> Result<(), Error
     })?
     .executed()?;
     show(1_000_002)?;
-    s.act::<Post, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Post {}), |d, _| {
         d.set(earlier, Movement::BIN, 8)
     })?
     .executed()?;
@@ -103,7 +103,7 @@ fn large_groups_keep_complete_evidence_for_display_memo_and_draft() -> Result<()
     let home = open(&RamDisk::new(), 2)?;
     let (s, warehouse) = setup(&home)?;
     let end = Timestamp::from_unix_micros(1_000_009);
-    s.act::<Post, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Post {}), |d, _| {
         for posted in 0..5000 {
             d.insert(Movement {
                 warehouse,
@@ -131,8 +131,8 @@ fn large_groups_keep_complete_evidence_for_display_memo_and_draft() -> Result<()
     let (answer, ran) =
         runs::<_, ReorderBadge, _>(&home, &pin, || pin.once::<ReorderBadge>(warehouse));
     assert_eq!((answer?, ran), (false, 0));
-    s.act::<Post, _>(Run::Fresh, warehouse.id(), None, |d| {
-        d.ask::<Decision>(warehouse).map(drop)
+    s.act(Run::fresh(warehouse, Post {}), |d, _| {
+        d.request_answer::<Decision>(warehouse).map(drop)
     })?
     .executed()?;
     Ok(())
@@ -175,7 +175,7 @@ fn a_public_reduction_keeps_sensitive_member_deadlines_private() -> Result<(), E
         let clerk = home.session(principal(&home, "clerk", VIEWER))?;
         let until = Timestamp::from_unix_micros(micros);
         owner
-            .act::<Post, _>(Run::Fresh, owner.principal(), None, |d| {
+            .act(Run::fresh(owner.principal(), Post {}), |d, _| {
                 d.insert(Reservation {
                     warehouse,
                     bin: 7,
@@ -188,7 +188,7 @@ fn a_public_reduction_keeps_sensitive_member_deadlines_private() -> Result<(), E
         let observe = |viewer: &Session<Inventory>, wake| -> Result<Vec<u8>, Error> {
             let mut display = viewer.live_display()?;
             let offer = offered(&mut display);
-            let total = offer.shown().pin().reduced::<Reserved>(&at)?;
+            let total = offer.shown().pin().reduction::<Reserved>(&at)?;
             assert_eq!(total, Reduced::Complete(ExactSum::of(3)));
             assert_eq!(display.accept(offer)?, Accepted::Shown);
             let next = display.next_wake()?;
@@ -214,7 +214,7 @@ fn a_cold_group_skips_expired_deadlines_and_drops_departed_members() -> Result<(
     receipt(&s, owner, 1_000_000)?;
     receipt(&s, owner, 1_000_009)?;
     let early = insert(&s, owner, 2, 0)?;
-    s.act::<Post, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Post {}), |d, _| {
         d.set(
             early,
             Movement::UNTIL,
@@ -230,8 +230,10 @@ fn a_cold_group_skips_expired_deadlines_and_drops_departed_members() -> Result<(
     let mut display = s.live_display()?;
     for end in [1_000_004, 1_000_009] {
         if end == 1_000_009 {
-            s.act::<Post, _>(Run::Fresh, who, None, |d| d.set(early, Movement::BIN, 9))?
-                .executed()?;
+            s.act(Run::fresh(who, Post {}), |d, _| {
+                d.set(early, Movement::BIN, 9)
+            })?
+            .executed()?;
         }
         let offer = offered(&mut display);
         assert!(offer.shown().pin().once::<ReorderBadge>(owner)?);
@@ -249,15 +251,18 @@ fn a_draft_reads_the_entire_tuple_before_and_after_a_move() -> Result<(), Error>
     insert(&s, owner, 10, 11)?;
     let from = worth_query_decl::GroupRef::<Receipts>::new(owner, (7, 9));
     let to = worth_query_decl::GroupRef::<Receipts>::new(owner, (7, 10));
-    s.act::<Post, _>(Run::Fresh, s.principal(), None, |d| {
-        assert_eq!(d.reduced::<ByReceipt>(&from)?, (1, 5));
+    s.act(Run::fresh(s.principal(), Post {}), |d, _| {
+        let total = d.staged_total::<ByReceipt>(&from)?;
+        assert_eq!((total.count(), total.sum()), (1, 5));
         d.set(row, Movement::POSTED, 10)?;
-        assert_eq!(d.reduced::<ByReceipt>(&from)?, (0, 0));
-        assert_eq!(d.reduced::<ByReceipt>(&to)?, (2, 16));
+        let total = d.staged_total::<ByReceipt>(&from)?;
+        assert_eq!((total.count(), total.sum()), (0, 0));
+        let total = d.staged_total::<ByReceipt>(&to)?;
+        assert_eq!((total.count(), total.sum()), (2, 16));
         Ok(())
     })?
     .executed()?;
-    let Reduced::Complete(summary) = s.pin()?.reduced::<ByReceipt>(&to)? else {
+    let Reduced::Complete(summary) = s.pin()?.reduction::<ByReceipt>(&to)? else {
         panic!("owner lost the group")
     };
     assert_eq!(summary.total(), Some((2, 16)));

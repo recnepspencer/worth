@@ -29,7 +29,7 @@ fn selection_ignores_losing_quotes_and_replaces_an_expired_alternative() {
     assert_eq!(display.next_wake().unwrap(), Some(at(3)));
     time.advance(Duration::from_micros(1)).unwrap();
     assert!(matches!(display.poll().unwrap(), DisplayFrame::Quiet));
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         assert_eq!(d.row(older)?.until, Some(at(1)));
         d.rely_on_valid(newer)?;
         d.set(older, Quote::PRICE, 8)
@@ -51,7 +51,7 @@ fn selection_ignores_losing_quotes_and_replaces_an_expired_alternative() {
 fn latest_applicable_waiver_replaces_the_old_arm_and_alone_binds_publication() {
     let (time, _home, s) = world();
     let insert = |revision, until| {
-        s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
             d.insert(Waiver { revision, until })
         })
         .and_then(Acted::executed)
@@ -92,7 +92,7 @@ fn latest_applicable_waiver_replaces_the_old_arm_and_alone_binds_publication() {
     assert!(matches!(display.poll().unwrap(), DisplayFrame::Quiet));
     display.renew();
     select(&mut display);
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         assert_eq!(d.row(first)?.until, at(1));
         d.rely_on_valid(second)?;
         d.insert(Quote {
@@ -121,7 +121,7 @@ fn equal_memo_output_cannot_hide_a_new_deadline_or_release_a_late_offer() {
     let mut d = s.live_display().unwrap();
     for end in [0, 4, 2] {
         if end != 0 {
-            s.act::<Edit, _>(Run::Fresh, s.principal(), None, |draft| {
+            s.act(Run::fresh(s.principal(), Edit {}), |draft, _| {
                 draft.set(row, Quote::UNTIL, Some(at(end)))
             })
             .unwrap();
@@ -176,7 +176,7 @@ fn cold_display_replays_nested_deadline_rows_and_unrelated_durable_hits() {
     let s = home.session(who).unwrap();
     // The answer rests on the price alone. A cold hit must reuse
     // that selection and replay the row's newly disclosed deadline.
-    s.act::<Edit, _>(Run::Fresh, who, None, |draft| {
+    s.act(Run::fresh(who, Edit {}), |draft, _| {
         draft.set(later, Quote::UNTIL, Some(at(6)))
     })
     .and_then(Acted::executed)

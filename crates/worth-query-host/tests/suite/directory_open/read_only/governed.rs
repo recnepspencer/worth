@@ -117,7 +117,9 @@ fn history_and_saved_choices_follow_the_selected_branch_without_main_access() {
         grant(&home, ("reviewer", owner), OWNER, GrantTarget::Branch(MAIN));
         let writer = home.session(owner).unwrap();
         let (doc, _) = writer
-            .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| d.insert(Doc { size: 1 }))
+            .act(Run::fresh(owner, DriveEdit {}), |d, _| {
+                d.insert(Doc { size: 1 })
+            })
             .and_then(Acted::executed)
             .unwrap();
         let work = writer.branches().create("work").unwrap();
@@ -125,7 +127,9 @@ fn history_and_saved_choices_follow_the_selected_branch_without_main_access() {
         for (branch, size) in [(MAIN, 2), (work, 3), (peer, 4)] {
             writer.branches().switch(branch).unwrap();
             writer
-                .act::<DriveEdit, _>(Run::Fresh, doc.id(), None, |d| d.set(doc, Doc::SIZE, size))
+                .act(Run::fresh(doc, DriveEdit {}), |d, _| {
+                    d.set(doc, Doc::SIZE, size)
+                })
                 .and_then(Acted::executed)
                 .unwrap();
         }

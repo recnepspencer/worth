@@ -146,10 +146,12 @@ mod suite {
 
     fn edit<P: WorthProgram + Declares<Action, Edit>, T>(
         session: &Session<P>,
-        write: impl FnMut(&mut Draft<'_, P, Edit>) -> Result<T, Error>,
+        mut write: impl FnMut(&mut Draft<'_, P, Edit>) -> Result<T, Error>,
     ) -> Result<T, Error> {
         Ok(session
-            .act::<Edit, _>(Run::Fresh, session.principal(), None, write)?
+            .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+                write(draft)
+            })?
             .executed()?
             .0)
     }
@@ -200,8 +202,8 @@ mod suite {
             assert_eq!(
                 outputs,
                 (
-                    flat.produced::<Diameter>(self.body)?,
-                    flat.produced::<Clearance>(self.seat)?
+                    flat.output::<Diameter>(self.body)?,
+                    flat.output::<Clearance>(self.seat)?
                 )
             );
             assert_eq!(outputs, (Some(diameter), Some(clearance)));

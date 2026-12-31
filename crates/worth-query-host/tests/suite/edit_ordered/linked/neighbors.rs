@@ -47,7 +47,7 @@ fn predecessor_and_successor_choose_the_full_key_and_all_visible_ties_after_reop
     let ((book, a, b, same, after), _) = home
         .session(who)
         .unwrap()
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             let other = d.insert(Book { label: 2 })?;
             let a = d.insert_owned(book, event(1, 6))?;
@@ -112,7 +112,7 @@ fn predecessor_and_successor_choose_the_full_key_and_all_visible_ties_after_reop
         ));
     }
     editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             d.edit_ordered(
                 &[()],
                 |v, _| {
@@ -179,7 +179,7 @@ fn predecessor_and_successor_retry_only_for_changes_in_the_adjacent_gap() {
                 }
             };
             editor
-                .act::<Change, _>(Run::Fresh, who, None, |d| {
+                .act(Run::fresh(who, Change {}), |d, _| {
                     let book = d.insert(Book { label: 1 })?;
                     let other = d.insert(Book { label: 2 })?;
                     let nearest = if matches!(change, Empty | OtherOwner | Outside) {

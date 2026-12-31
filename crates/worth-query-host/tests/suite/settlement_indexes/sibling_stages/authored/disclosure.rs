@@ -14,14 +14,14 @@ fn review(hidden_count: u64) -> Result<(Vec<u8>, Vec<EntityRef<Task>>), Error> {
     let reviewer = principal(&home, "reviewer", &[VIEWER, &[Ability::Merge]].concat());
     let s = home.session(who)?;
     let ((mut visible, public, private), _) = s
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
             })?;
             let parent = d.insert(marker(track, 3, 0.1))?;
-            let a = d.insert_class_child_keyed(track, b"visible a", task(track, parent, 11))?;
-            let b = d.insert_class_child_keyed(track, b"visible b", task(track, parent, 22))?;
+            let a = d.insert_child(track, b"visible a", task(track, parent, 11))?;
+            let b = d.insert_child(track, b"visible b", task(track, parent, 22))?;
             let mut private = None;
             if hidden_count > 0 {
                 d.in_scope(hidden);
@@ -46,7 +46,7 @@ fn review(hidden_count: u64) -> Result<(Vec<u8>, Vec<EntityRef<Task>>), Error> {
         VIEWER,
         GrantTarget::Branch(fork),
     );
-    s.act::<Change, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Change {}), |d, _| {
         d.insert(Track {
             calendar: 3,
             support: 1,
@@ -54,7 +54,7 @@ fn review(hidden_count: u64) -> Result<(Vec<u8>, Vec<EntityRef<Task>>), Error> {
     })?
     .executed()?;
     branches.switch(fork)?;
-    s.act::<Change, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Change {}), |d, _| {
         d.set(public, Booking::POSITION, 4)?;
         if let Some(parent) = private {
             d.set(parent, Booking::POSITION, 2)?;
@@ -135,7 +135,7 @@ fn ranked_previews_never_run_a_withheld_child_after_the_graph_grows() -> Result<
     let reviewer = principal(&home, "reviewer", &[VIEWER, &[Ability::Merge]].concat());
     let s = home.session(who)?;
     let (tasks, _) = s
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let mut tasks = Vec::new();
             for calendar in [1, 2] {
                 if calendar == 2 {
@@ -161,7 +161,7 @@ fn ranked_previews_never_run_a_withheld_child_after_the_graph_grows() -> Result<
         VIEWER,
         GrantTarget::Branch(fork),
     );
-    s.act::<Change, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Change {}), |d, _| {
         d.insert(Track {
             calendar: 3,
             support: 1,
@@ -169,7 +169,7 @@ fn ranked_previews_never_run_a_withheld_child_after_the_graph_grows() -> Result<
     })?
     .executed()?;
     branches.switch(fork)?;
-    s.act::<Change, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Change {}), |d, _| {
         let (shown, private) = tasks.split_at(4);
         for (&id, value) in shown.iter().zip(11..) {
             d.set(id, Task::VALUE, value)?;

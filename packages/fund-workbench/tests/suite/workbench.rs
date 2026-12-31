@@ -20,14 +20,14 @@ fn moving_a_lot_outside_the_watch_box_preserves_net_exposure() -> Result {
     let pin = s.pin()?;
     assert_eq!(pin.query(Positions)?.rows().len(), 1);
     assert_eq!(
-        pin.produced::<BookExposure>(m.book)?,
+        pin.output::<BookExposure>(m.book)?,
         Some(Exposure {
             net_cents: 5000,
             bucket_gross_cents: 5000
         })
     );
     assert_eq!(pin.check::<RiskLimitCheck>(m.book)?, CheckVerdict::Pass);
-    s.act::<TradeOrder, _>(Run::Fresh, trade.id(), None, |d| {
+    s.act(Run::fresh(trade, TradeOrder {}), |d, _| {
         d.set(
             trade,
             Trade::RISK_BUCKET,
@@ -36,7 +36,7 @@ fn moving_a_lot_outside_the_watch_box_preserves_net_exposure() -> Result {
     })?
     .executed()?;
     assert_eq!(
-        s.pin()?.produced::<BookExposure>(m.book)?,
+        s.pin()?.output::<BookExposure>(m.book)?,
         Some(Exposure {
             net_cents: 5000,
             bucket_gross_cents: 0
@@ -58,7 +58,7 @@ fn hedge_requires_a_choice_after_split_and_consolidation() -> Result {
         .ok_or("missing lot")?
         .id()?;
     let name = pin.named::<LotNames>(id)?;
-    s.act::<BookHedge, _>(Run::Fresh, m.buyer.id(), None, |d| {
+    s.act(Run::fresh(m.buyer, BookHedge {}), |d, _| {
         d.insert(
             NewHedge {
                 buyer: m.buyer,
@@ -70,7 +70,7 @@ fn hedge_requires_a_choice_after_split_and_consolidation() -> Result {
     })?
     .executed()?;
     let write = |allocation| {
-        s.act::<TradeOrder, _>(Run::Fresh, t.id(), None, |d| {
+        s.act(Run::fresh(t, TradeOrder {}), |d, _| {
             d.set(t, Trade::ALLOCATION, allocation)
         })?
         .executed()
@@ -99,7 +99,7 @@ fn hedge_requires_a_choice_after_split_and_consolidation() -> Result {
     let merged = s.pin()?;
     assert_eq!(merged.query(Positions)?.rows().len(), 1);
     assert_eq!(
-        merged.produced::<BookExposure>(m.book)?,
+        merged.output::<BookExposure>(m.book)?,
         Some(Exposure {
             net_cents: 5000,
             bucket_gross_cents: 5000
@@ -145,7 +145,7 @@ fn ranked_reach_and_margin_cutoff() -> Result {
     };
     let before = runs()?;
     let calls = notices()?;
-    s.act::<TradeOrder, _>(Run::Fresh, a.id(), None, |d| {
+    s.act(Run::fresh(a, TradeOrder {}), |d, _| {
         d.set(a, Trade::NOTE, Label::new("reviewed")?)?;
         d.set(a, Trade::MARK, 101)
     })?
@@ -153,7 +153,7 @@ fn ranked_reach_and_margin_cutoff() -> Result {
     assert_eq!(runs()?, before);
     let stop = CancellationSource::new();
     stop.cancel();
-    let cancelled = s.act::<TradeOrder, _>(Run::Fresh, a.id(), None, |d| {
+    let cancelled = s.act(Run::fresh(a, TradeOrder {}), |d, _| {
         d.limit_settlement(budget(), stop.token());
         d.set(a, Trade::VALUE_CENTS, 5001)
     });
@@ -164,7 +164,7 @@ fn ranked_reach_and_margin_cutoff() -> Result {
         let before = stats.question_stats::<Blotter>(&pin, None)?.executions;
         let answer = pin
             .compute_job(budget(), CancellationSource::new().token())?
-            .run(|job| h.memo_writer().ask::<Blotter>(job, &a))?
+            .run(|job| h.memo_writer().persist_answer::<Blotter>(job, &a))?
             .0;
         assert_eq!(answer, Answer::Answered(1100));
         Ok(stats.question_stats::<Blotter>(&pin, None)?.executions - before)
@@ -179,10 +179,7 @@ fn ranked_reach_and_margin_cutoff() -> Result {
         breached.check::<RiskLimitCheck>(m.book)?,
         CheckVerdict::Fail
     );
-    assert_eq!(
-        breached.produced::<CollateralRequired>(m.book)?,
-        Some(10000)
-    );
+    assert_eq!(breached.output::<CollateralRequired>(m.book)?, Some(10000));
     Ok(())
 }
 
@@ -203,7 +200,7 @@ fn cyclic_swap_and_grounded_netting() -> Result {
     assert_eq!(pin.row(receive)?.counter, pay);
     assert_eq!(pin.row(receive)?.cents, 1000);
     // A new writer takes over the same two keys in one settlement.
-    s.act::<Swap, _>(Run::Fresh, first.id(), None, |d| {
+    s.act(Run::fresh(first, Swap {}), |d, _| {
         d.delete(first)?;
         d.insert(FxSwap {
             desk: m.desk,

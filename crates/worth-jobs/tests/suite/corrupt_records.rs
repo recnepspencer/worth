@@ -299,14 +299,14 @@ fn corrupt_job_dispatched_to_mismatched_plugin_lane_is_not_overwritten_as_refuse
         max_attempts: 2,
     };
     let session = home.session(requester)?;
-    let filed = session.act::<Synced, _>(Run::Fresh, requester, None, |d| {
+    let filed = session.act(Run::fresh(requester, Synced {}), |d, _| {
         d.in_scope(plugin_mart::SCOPE).insert(Due { order: 77 })
     })?;
     let due = filed.executed()?.0;
     let jobs = JobHost::open(home.clone(), plugin_world::key("lease-signer")?)?;
     let (job, _) = session
-        .try_act::<MartRequest, _, worth_jobs::Error>(Run::Fresh, due.id(), None, |d| {
-            let asked = d.ask::<Filing>(due)?;
+        .try_act::<_, _, worth_jobs::Error>(Run::fresh(due, MartRequest {}), |d, _| {
+            let asked = d.request_answer::<Filing>(due)?;
             jobs.dispatch::<SyncOrder>(d, &asked, options)
         })?
         .executed()?;

@@ -29,7 +29,7 @@ fn conserve(seed: u64, trace: &mut Trace) {
     let admin = administrator(&home, MAIN);
     let main = home.session(admin).expect("a session opens");
     let (account, _) = main
-        .act::<Edit, _>(Run::Fresh, main.principal(), None, |w| {
+        .act(Run::fresh(main.principal(), Edit {}), |w, _| {
             w.insert(Account { label: 1 })
         })
         .and_then(Acted::executed)
@@ -130,7 +130,7 @@ fn debit(
     (amounts.iter().zip(first..))
         .map(|(amount, slot)| {
             let (debit, committed) = session
-                .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+                .act(Run::fresh(session.principal(), Edit {}), |w, _| {
                     w.insert_owned(
                         account,
                         Debit {
@@ -153,7 +153,7 @@ fn total(
     theirs: &[(EntityRef<Debit>, CommitId, i64)],
 ) -> i64 {
     (ours.iter().chain(theirs))
-        .filter_map(|(debit, ..)| session.pin().expect("pins").get(*debit).expect("reads"))
+        .filter_map(|(debit, ..)| session.pin().expect("pins").get_row(*debit).expect("reads"))
         .map(|row| row.amount)
         .sum()
 }

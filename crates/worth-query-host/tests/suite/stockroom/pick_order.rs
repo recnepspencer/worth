@@ -103,7 +103,7 @@ fn builder(disk: &RamDisk) -> HomeBuilder<Stockroom> {
 fn open(disk: &RamDisk) -> Home<Stockroom> {
     builder(disk)
         .produce::<Ready>(|reads, id| {
-            let Some(start) = reads.field(id, PickTask::START)? else {
+            let Some(start) = reads.read_field(id, PickTask::START)? else {
                 return Ok(false);
             };
             Ok(reads.reaches::<PickOrder>(start, id)?)
@@ -113,8 +113,8 @@ fn open(disk: &RamDisk) -> Home<Stockroom> {
         .0
 }
 
-fn edit<T>(s: &Session<Stockroom>, f: impl FnMut(&mut Writer<'_>) -> Result<T, Error>) -> T {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, f)
+fn edit<T>(s: &Session<Stockroom>, mut f: impl FnMut(&mut Writer<'_>) -> Result<T, Error>) -> T {
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -200,7 +200,7 @@ fn catching_an_undeclared_reach_cannot_publish_a_required_output() {
         .0;
     let s = home.session(principal(&home, "picker", OWNER)).unwrap();
     let result = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |w| tasks(w, 1))
+        .act(Run::fresh(s.principal(), Edit {}), |w, _| tasks(w, 1))
         .and_then(Acted::executed);
     assert!(matches!(
         result,
@@ -215,7 +215,7 @@ fn catching_an_undeclared_reach_cannot_publish_a_required_output() {
 fn required_producer_cannot_publish_a_caught_refusal_at_the_ranked_cut() {
     let home = builder(&RamDisk::new())
         .produce::<Ready>(|reads, id| {
-            let Some(start) = reads.field(id, PickTask::START)? else {
+            let Some(start) = reads.read_field(id, PickTask::START)? else {
                 return Ok(false);
             };
             Ok(reads.reaches::<One>(start, id).unwrap_or(false))
@@ -226,7 +226,7 @@ fn required_producer_cannot_publish_a_caught_refusal_at_the_ranked_cut() {
     let s = home.session(principal(&home, "picker", OWNER)).unwrap();
     let v = edit(&s, |w| tasks(w, 3));
     let result = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |w| {
+        .act(Run::fresh(s.principal(), Edit {}), |w, _| {
             w.relate::<AuthoredBefore>(v[0], v[1])?;
             w.relate::<AisleBefore>(v[1], v[2])?;
             w.set(v[2], PickTask::START, Some(v[0]))
@@ -253,7 +253,7 @@ fn shared_operand_stops_at_each_ranked_cut_and_empty_tails_wake_once() {
             .settlement
             .executions
     };
-    let produced = |id| s.pin().unwrap().produced::<Ready>(id).unwrap().unwrap();
+    let produced = |id| s.pin().unwrap().output::<Ready>(id).unwrap().unwrap();
     let before = (executions(cut), executions(end));
     assert!(!produced(cut) && !produced(end));
     edit(&s, |w| w.relate::<AuthoredBefore>(later, end));

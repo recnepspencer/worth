@@ -21,11 +21,13 @@ use super::fixture::{
 /// Runs `write` as one committed edit of `session`'s principal.
 pub(super) fn edit<R>(
     session: &Session<Cad>,
-    write: impl FnMut(&mut Draft<'_, Cad, Edit>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Cad, Edit>) -> Result<R, Error>,
 ) -> Result<R, Error> {
-    (session.act::<Edit, _>(Run::Fresh, session.principal(), None, write))
-        .and_then(Acted::executed)
-        .map(|(answer, _)| answer)
+    (session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+        write(draft)
+    }))
+    .and_then(Acted::executed)
+    .map(|(answer, _)| answer)
 }
 
 /// `write` refused because the key it inserts names `entity` already, a

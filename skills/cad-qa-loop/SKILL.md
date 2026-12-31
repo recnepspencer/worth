@@ -133,7 +133,7 @@ missing from the pinned public facades, report the gap and hold the affected
 kernel feature until public WORTH ships it.
 
 1. **Persisted derivations.** Install a recipe on the home and use
-   `MemoWriter::ask` for reusable geometry. Include every operand in the
+   `MemoWriter::persist_answer` for reusable geometry. Include every operand in the
    typed question and read snapshot inputs through `Confined`. Edit one
    dependency and verify the changed geometry and reuse of independent
    results. Reject process-local caches and read-path `Author` commits.

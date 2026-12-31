@@ -103,12 +103,12 @@ fn open(disk: &RamDisk, workers: usize, ran: &Ran) -> Home<Drives> {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
         .produce_rows::<Project>(move |r, id, rows| {
-            let settings = r.field(id, Feature::SETTINGS)?;
+            let settings = r.read_field(id, Feature::SETTINGS)?;
             let (width, travel) = (
-                r.field(settings, Settings::WIDTH)?,
-                r.field(settings, Settings::TRAVEL)?,
+                r.read_field(settings, Settings::WIDTH)?,
+                r.read_field(settings, Settings::TRAVEL)?,
             );
-            let value = if r.field(id, Feature::FOLLOWS_TRAVEL)? {
+            let value = if r.read_field(id, Feature::FOLLOWS_TRAVEL)? {
                 travel
             } else {
                 width
@@ -124,7 +124,7 @@ fn open(disk: &RamDisk, workers: usize, ran: &Ran) -> Home<Drives> {
             Ok(value * 2)
         })
         .produce::<Annotate>(move |r, id| {
-            let value = r.field(id, Dimension::VALUE)?;
+            let value = r.read_field(id, Dimension::VALUE)?;
             annotate.note("annotate", value);
             Ok(value + 1)
         })
@@ -156,7 +156,7 @@ const WAYS: [(usize, u64); 4] = [(1, 0), (1, 1), (4, 0), (4, 1)];
 
 /// A machine in `scope` whose width-driven part has rank `idler`.
 fn rig(s: &Session<Drives>, scope: ScopeKey, idler: u64) -> Rig {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         let d = d.in_scope(scope);
         let machine = d.insert(Machine { number: 1 })?;
         let settings = d.insert(Settings {
@@ -191,7 +191,7 @@ fn set(
 ) -> Option<CommitId> {
     s.branches().switch(branch).unwrap();
     let (_, receipt) = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
             d.set(rig.settings, Settings::WIDTH, width)?;
             d.set(rig.settings, Settings::TRAVEL, travel)
         })
@@ -203,10 +203,7 @@ fn set(
 
 fn shapes<S: SnapshotRead<Drives>>(head: &S, rig: Rig) -> Result<[Option<u64>; 2], Error> {
     let [idler, driven] = rig.features;
-    Ok([
-        head.produced::<Shape>(idler)?,
-        head.produced::<Shape>(driven)?,
-    ])
+    Ok([head.output::<Shape>(idler)?, head.output::<Shape>(driven)?])
 }
 
 /// What a change of the travel alone runs: both projections read the row it

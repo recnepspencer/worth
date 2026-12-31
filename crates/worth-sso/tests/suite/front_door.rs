@@ -80,7 +80,7 @@ impl World {
         member(&home, &subject(TELLER).principal_key(), TELLER)?;
         let account = home
             .session(clerk)?
-            .act::<Update, _>(Run::Fresh, clerk, None, |d| {
+            .act(Run::fresh(clerk, Update {}), |d, _| {
                 d.in_scope(SCOPE);
                 let owner = d.insert(Customer { number: 1 })?;
                 d.insert(Account {
@@ -110,7 +110,7 @@ impl World {
     pub fn set_balance(&self, balance: i64) -> Test {
         self.home
             .session(self.clerk)?
-            .act::<Update, _>(Run::Fresh, self.clerk, None, |d| {
+            .act(Run::fresh(self.clerk, Update {}), |d, _| {
                 d.set(self.account, Account::BALANCE, balance)
             })?
             .executed()?;

@@ -15,7 +15,7 @@ use super::fixture::{editor_home, part, Cad, Edit, Part, PartsByName};
 
 fn insert(session: &Session<Cad>, name: &str, x: i64) -> EntityRef<Part> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part(name, x, 1))
         })
         .and_then(Acted::executed)
@@ -25,7 +25,7 @@ fn insert(session: &Session<Cad>, name: &str, x: i64) -> EntityRef<Part> {
 
 fn set_x(session: &Session<Cad>, row: EntityRef<Part>, x: i64) {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.set(row, Part::X, x)
         })
         .and_then(Acted::executed)

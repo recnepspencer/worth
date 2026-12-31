@@ -162,8 +162,8 @@ pub(super) fn configured(
         })
         .produce::<Weight>(|reads, id| {
             Ok(weight(
-                reads.field(id, Doc::SIZE)?,
-                reads.field(id, Doc::COST)?,
+                reads.read_field(id, Doc::SIZE)?,
+                reads.read_field(id, Doc::COST)?,
             ))
         })
         .on_schedule::<Book>(|w, occurrence| {

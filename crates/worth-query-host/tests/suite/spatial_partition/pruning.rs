@@ -48,7 +48,7 @@ fn owned_grid_counts_raw_candidates_and_exact_hits_per_subject() {
             assert_eq!(work.settlement.executions, 1);
             assert_eq!(work.settlement.probe_hits, expected);
             assert_eq!(
-                session.pin().unwrap().produced::<Count>(display).unwrap(),
+                session.pin().unwrap().output::<Count>(display).unwrap(),
                 Some(expected)
             );
             assert!((1..=8).contains(&work.settlement.probe_candidates));
@@ -116,7 +116,7 @@ fn a_box_crossing_the_exact_edge_inside_one_bin_retries_the_waiting_commit() {
         }
         let mut answers = Vec::new();
         let (_, commit) = session
-            .act::<Edit, _>(Run::Fresh, author, None, |d| {
+            .act(Run::fresh(author, Edit {}), |d, _| {
                 d.edit_ordered(
                     &[()],
                     |v, ()| Ok::<_, Error>(v.probe::<Rooms>(&probe(1))?.len() as u64),

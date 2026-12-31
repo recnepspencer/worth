@@ -1,4 +1,4 @@
-//! How a call to the write path may repeat ([`Run`]) and what it met
+//! How a call to the write path may repeat ([`Repeat`]) and what it met
 //! ([`Acted`]): a fresh run commits anew on every call; a keyed run
 //! commits at most once per idempotency key and answers a retry from the
 //! first run's receipt. Either may leave its outcome to recovery.
@@ -12,7 +12,7 @@ use crate::Error;
 
 /// How a write through [`Session::act`](crate::Session::act) may repeat.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Run {
+pub(crate) enum Repeat {
     /// Commits anew on every call: a caller retrying a call whose outcome
     /// it never learned may commit twice. For callers that never retry,
     /// or whose writes are idempotent by construction.

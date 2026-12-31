@@ -22,7 +22,7 @@ fn an_unshared_commit_moves_the_head_token_and_no_disclosed_row() {
     let (home, editor) = editor_home();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("shared", 1, 1))
         })
         .and_then(Acted::executed)
@@ -31,7 +31,7 @@ fn an_unshared_commit_moves_the_head_token_and_no_disclosed_row() {
     let rows_before = seen(&viewer);
 
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             (w.in_scope(EDITED_ELSEWHERE[0])).insert(part("unshared", 2, 2))
         })
         .and_then(Acted::executed)
@@ -59,7 +59,7 @@ fn a_principal_that_cannot_enter_the_branch_gets_no_head_token() {
 
 fn commit_hidden_part(editor: &Session<Cad>) {
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.in_scope(EDITED_ELSEWHERE[0]).insert(part("hidden", 1, 1))
         })
         .and_then(Acted::executed)

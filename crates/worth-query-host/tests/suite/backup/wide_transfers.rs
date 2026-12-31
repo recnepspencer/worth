@@ -63,7 +63,7 @@ pub fn draw(home: &Home<Sheets>, who: EntityId, number: u64, bytes: &[u8]) -> En
     }
     let ticket = writer.commit().unwrap();
     session
-        .act::<Draw, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, Draw {}), |w, _| {
             let row = w.insert(Sheet {
                 number,
                 drawing: None,

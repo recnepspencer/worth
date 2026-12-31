@@ -108,7 +108,7 @@ impl World {
             ))
         })?;
         home.session(planner)?
-            .act::<Place, _>(Run::Fresh, planner, None, |d| {
+            .act(Run::fresh(planner, Place {}), |d, _| {
                 d.place_principal(worker, Worker { assigned: 0 })
             })?
             .executed()?;

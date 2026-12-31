@@ -13,7 +13,7 @@ impl<C> ProducerReads<'_, C> {
     }
     pub fn output<P: SettledProducer>(
         &mut self,
-        id: impl d::SubjectAddress<Subject = P::Subject>,
+        id: impl d::SubjectRef<P, d::Producer, Subject = P::Subject>,
     ) -> Result<Option<P::Output>, ProducerStop>
     where
         C: d::Uses<P>,
@@ -150,14 +150,14 @@ impl<C> ProducerReads<'_, C> {
     }
     /// One declared fold, whole. The address must name this output's own
     /// disclosure owner.
-    pub fn reduced<R: d::WorthReduction>(
+    pub fn read_reduction<R: d::WorthReduction>(
         &mut self,
         at: &d::GroupRef<R::Group>,
     ) -> Result<R::Summary, ProducerStop>
     where
         C: d::ReadsReduction<R>,
     {
-        self.ordinary(Op::Reduced(R::NAME), None, |r| r.reduced::<R>(at))
+        self.ordinary(Op::Reduced(R::NAME), None, |r| r.read_reduction::<R>(at))
     }
     pub fn name_of<S: WorthNamingScheme>(
         &mut self,

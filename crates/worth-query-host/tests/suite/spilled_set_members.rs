@@ -56,10 +56,12 @@ fn open(disk: &RamDisk) -> Home<Drawings> {
 
 fn edit<T>(
     session: &Session<Drawings>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Drawings, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Drawings, Edit>) -> Result<T, Error>,
 ) -> Result<T, Error> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(done, _)| done)
 }

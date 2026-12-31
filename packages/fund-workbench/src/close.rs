@@ -63,7 +63,7 @@ pub fn begin_period(
     quote: EntityRef<DealerQuote>,
     name: Label<64>,
 ) -> Result<EntityRef<AccountingPeriod>, Error> {
-    Ok(s.act::<BeginPeriod, _>(Run::Fresh, run.id(), None, |d| {
+    Ok(s.act(Run::fresh(run, BeginPeriod {}), |d, _| {
         d.rely_on(run)?;
         d.rely_on_valid(quote)?;
         d.insert(AccountingPeriod {
@@ -187,7 +187,7 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
                 .present()
                 .ok_or(Refused(RiskRefusal::Missing))?;
             let Some(Verdict::Proved(crate::WithinLimits(net_cents))) =
-                r.produced::<RiskLimitCheck, _>(book)?
+                r.output::<RiskLimitCheck>(book)?
             else {
                 return Err(Refused(RiskRefusal::Invalid));
             };
@@ -242,19 +242,17 @@ pub fn request_signoff(
     s: &Session<FundProgram>,
     period: EntityRef<AccountingPeriod>,
 ) -> Result<EntityRef<RiskSignoff>, Error> {
-    Ok(
-        s.act::<RequestSignoff, _>(Run::Fresh, period.id(), None, |d| {
-            let p = d.row(period)?;
-            if p.state != PeriodState::Open {
-                return Err(blocked());
-            }
-            d.rely_on(p.run)?;
-            d.rely_on_valid(p.quote)?;
-            Ok(d.ask::<RiskSignoff>(period)?.row())
-        })?
-        .executed()?
-        .0,
-    )
+    Ok(s.act(Run::fresh(period, RequestSignoff {}), |d, _| {
+        let p = d.row(period)?;
+        if p.state != PeriodState::Open {
+            return Err(blocked());
+        }
+        d.rely_on(p.run)?;
+        d.rely_on_valid(p.quote)?;
+        Ok(d.request_answer::<RiskSignoff>(period)?.row())
+    })?
+    .executed()?
+    .0)
 }
 
 pub fn sign(
@@ -272,7 +270,9 @@ pub fn sign(
         signoff.id(),
         None,
         |d| {
-            let period = d.field(signoff, RiskSignoff::PERIOD)?.ok_or_else(blocked)?;
+            let period = d
+                .read_field(signoff, RiskSignoff::PERIOD)?
+                .ok_or_else(blocked)?;
             let p = d.row(period)?;
             if p.state != PeriodState::Open {
                 return Err(blocked());
@@ -292,19 +292,21 @@ pub fn close_period(
     // This pin provides the public verdict for the caller. The signoff
     // recipe also observes the check, so rely_on guards it through seal.
     let pin = s.pin()?;
-    s.act_approved(Run::Fresh, plan, None, |d, input| {
+    s.act(Run::approved(plan), |d, input| {
         let p = d.row(period)?;
         if p.state != PeriodState::Open
-            || d.field(input.signoff, RiskSignoff::PERIOD)? != Some(period)
+            || d.read_field(input.signoff, RiskSignoff::PERIOD)? != Some(period)
             || !d.rely_on(input.signoff)?
         {
             return Err(blocked());
         }
         d.rely_on(p.run)?;
-        let scenario = d.field(p.run, VarRun::SCENARIO)?.ok_or_else(blocked)?;
-        let book = d.field(scenario, Scenario::BOOK)?.ok_or_else(blocked)?;
-        let desk = d.field(book, Book::DESK)?.ok_or_else(blocked)?;
-        if d.field(p.quote, DealerQuote::DESK)? != Some(desk)
+        let scenario = d.read_field(p.run, VarRun::SCENARIO)?.ok_or_else(blocked)?;
+        let book = d
+            .read_field(scenario, Scenario::BOOK)?
+            .ok_or_else(blocked)?;
+        let desk = d.read_field(book, Book::DESK)?.ok_or_else(blocked)?;
+        if d.read_field(p.quote, DealerQuote::DESK)? != Some(desk)
             || pin.check::<RiskLimitCheck>(book)? != CheckVerdict::Pass
         {
             return Err(blocked());

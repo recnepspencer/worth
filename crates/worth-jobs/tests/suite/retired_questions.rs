@@ -197,7 +197,7 @@ impl World {
         };
         let foreman = home.session(foreman)?;
         let (pallet, other) = foreman
-            .act::<Shift, _>(Run::Fresh, foreman.principal(), None, |d| {
+            .act(Run::fresh(foreman.principal(), Shift {}), |d, _| {
                 let mut stand = |x| {
                     d.in_scope(SCOPE).insert(Pallet {
                         weight: 7,
@@ -220,8 +220,8 @@ impl World {
         })
     }
 
-    fn edit(&self, f: impl FnMut(&mut Draft<'_, Yard, Shift>) -> Host<()>) -> Test {
-        let acted = (self.foreman).act::<Shift, _>(Run::Fresh, self.pallet.id(), None, f)?;
+    fn edit(&self, mut f: impl FnMut(&mut Draft<'_, Yard, Shift>) -> Host<()>) -> Test {
+        let acted = (self.foreman).act(Run::fresh(self.pallet, Shift {}), |draft, _| f(draft))?;
         acted.executed()?;
         Ok(())
     }
@@ -243,8 +243,8 @@ impl World {
         };
         let (row, job): (_, JobId) = self
             .foreman
-            .try_act::<Shift, _, Error>(Run::Fresh, self.pallet.id(), None, |d| {
-                let asked = d.ask::<J::Answer>(self.pallet)?;
+            .try_act::<_, _, Error>(Run::fresh(self.pallet, Shift {}), |d, _| {
+                let asked = d.request_answer::<J::Answer>(self.pallet)?;
                 Ok((asked.row(), self.jobs.dispatch::<J>(d, &asked, options)?))
             })?
             .executed()?

@@ -290,7 +290,7 @@ fn told_beside_a_hidden_part(edited: bool, nth: u64) -> (Vec<String>, bool) {
     // Edited, never inserted: a row's id also counts the commits before it.
     let shown = insert(&editor, "shown", 1);
     let hidden = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.in_scope(EDITED_ELSEWHERE[0]).insert(part("hidden", 0, 0))
         })
         .and_then(Acted::executed)
@@ -298,7 +298,7 @@ fn told_beside_a_hidden_part(edited: bool, nth: u64) -> (Vec<String>, bool) {
         .0;
     let set_x = |row, x| {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.set(row, Part::X, x)
             })
             .and_then(Acted::executed)

@@ -27,7 +27,7 @@ fn change_stream_reports_inserts_updates_and_removals() {
         })
         .unwrap();
     let (a, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("a", 1, 1))
         })
         .and_then(Acted::executed)
@@ -46,7 +46,7 @@ fn change_stream_reports_inserts_updates_and_removals() {
         (a.id(), "cad.part", ChangeKind::Inserted)
     );
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.add(a, Part::REVISIONS, 1)
         })
         .and_then(Acted::executed)
@@ -61,7 +61,7 @@ fn change_stream_reports_inserts_updates_and_removals() {
         }
     );
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(a))
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| w.delete(a))
         .and_then(Acted::executed)
         .unwrap();
     let Frame::Delta(removed) = stream.poll().unwrap() else {
@@ -77,7 +77,7 @@ fn change_stream_of_an_ungranted_principal_sees_no_rows() {
     let stranger = home.session(entrant(&home, "stranger")).unwrap();
     let mut stream = stranger.changes().unwrap();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("a", 1, 1))
         })
         .and_then(Acted::executed)
@@ -89,7 +89,7 @@ fn change_stream_of_an_ungranted_principal_sees_no_rows() {
 fn disclosure_fingerprint_is_stable_for_one_view_and_moves_with_its_grants() {
     let (home, editor) = editor_home();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("a", 1, 1))
         })
         .and_then(Acted::executed)
@@ -137,7 +137,7 @@ fn a_stream_whose_changes_overflow_its_byte_window_reports_lag() {
         .unwrap();
     let mut stream = editor.changes().unwrap();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 1, 1))
         })
         .and_then(Acted::executed)
@@ -147,7 +147,7 @@ fn a_stream_whose_changes_overflow_its_byte_window_reports_lag() {
         "one row already overflows a one-byte window"
     );
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("nut", 2, 2))
         })
         .and_then(Acted::executed)
@@ -180,7 +180,7 @@ fn a_stream_resuming_from_lag_wakes_on_the_very_next_commit() {
         .unwrap();
     let insert = |name: &str| {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.insert(part(name, 1, 1))
             })
             .and_then(Acted::executed)
@@ -197,7 +197,7 @@ fn a_stream_resuming_from_lag_wakes_on_the_very_next_commit() {
         (1, 2)
     );
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.set(next, Part::Y, 9)
         })
         .and_then(Acted::executed)
@@ -227,14 +227,14 @@ fn the_change_window_counts_the_field_ids_of_an_update() {
             .session(principal(&home, "editor", super::fixture::EDITOR))
             .unwrap();
         let (row, _) = editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.insert(part("a", 1, 1))
             })
             .and_then(Acted::executed)
             .unwrap();
         let mut stream = editor.changes().unwrap();
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 if two {
                     w.set(row, Part::Y, 3)?;
                 }
@@ -290,7 +290,7 @@ fn editor_under(
 
 fn insert(session: &Session<Cad>, name: &str) {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part(name, 1, 1))
         })
         .and_then(Acted::executed)

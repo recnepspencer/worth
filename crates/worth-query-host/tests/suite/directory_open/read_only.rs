@@ -75,7 +75,7 @@ fn readers_share_a_live_directory_without_writes_or_extra_authority() {
         let (doc, _) = home
             .session(owner)
             .unwrap()
-            .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {
+            .act(Run::fresh(owner, DriveEdit {}), |draft, _| {
                 draft.insert(Doc { size: 41 })
             })
             .and_then(Acted::executed)
@@ -214,7 +214,7 @@ fn a_concurrent_open_observes_both_edits_of_each_commit_together() {
         let (home, owner) = create(path);
         let session = home.session(owner).unwrap();
         let ([left, right], _) = session
-            .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| {
+            .act(Run::fresh(owner, DriveEdit {}), |d, _| {
                 Ok([d.insert(Doc { size: 0 })?, d.insert(Doc { size: 0 })?])
             })
             .and_then(Acted::executed)
@@ -238,7 +238,7 @@ fn a_concurrent_open_observes_both_edits_of_each_commit_together() {
                 scope.spawn(read);
                 start.wait();
                 session
-                    .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| {
+                    .act(Run::fresh(owner, DriveEdit {}), |d, _| {
                         d.set(left, Doc::SIZE, n)?;
                         d.set(right, Doc::SIZE, -n)
                     })
@@ -257,7 +257,7 @@ fn a_held_pin_reads_its_cold_rows_after_checkpoints_replace_them() {
         let (home, owner) = create(path);
         let session = home.session(owner).unwrap();
         let (docs, _) = session
-            .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| {
+            .act(Run::fresh(owner, DriveEdit {}), |d, _| {
                 let docs = (0..300).map(|_| d.insert(Doc { size: 41 }));
                 docs.collect::<Result<Vec<_>, _>>()
             })
@@ -281,7 +281,7 @@ fn a_held_pin_reads_its_cold_rows_after_checkpoints_replace_them() {
         let held = reader(path).inspect(owner).unwrap();
         for size in 42..52 {
             session
-                .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| {
+                .act(Run::fresh(owner, DriveEdit {}), |d, _| {
                     docs.iter().try_for_each(|doc| d.set(*doc, Doc::SIZE, size))
                 })
                 .and_then(Acted::executed)
@@ -308,7 +308,9 @@ fn cold_inspection_ignores_unpublished_and_torn_frames_without_repair() {
         let tail = fs::read(path.join("durable_tail")).ok();
         home.session(owner)
             .unwrap()
-            .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| d.insert(Doc { size: 99 }))
+            .act(Run::fresh(owner, DriveEdit {}), |d, _| {
+                d.insert(Doc { size: 99 })
+            })
             .and_then(Acted::executed)
             .unwrap();
         drop(home);

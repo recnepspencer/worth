@@ -84,7 +84,7 @@ impl World {
     pub fn balance(&self, n: i64) -> Test {
         self.home
             .session(self.author)?
-            .act::<Update, _>(Run::Fresh, self.author, None, |d| {
+            .act(Run::fresh(self.author, Update {}), |d, _| {
                 d.set(self.row, Account::BALANCE, n)
             })?
             .executed()?;
@@ -93,7 +93,7 @@ impl World {
     pub fn hidden(&self) -> Test {
         self.home
             .session(self.author)?
-            .act::<Update, _>(Run::Fresh, self.author, None, |d| {
+            .act(Run::fresh(self.author, Update {}), |d, _| {
                 d.set(self.row, Account::TAX, 9988)?;
                 d.set(self.row, Account::NOTE, 99)
             })?
@@ -103,7 +103,7 @@ impl World {
     pub fn remove(&self, row: EntityRef<Account>) -> Test {
         self.home
             .session(self.author)?
-            .act::<Update, _>(Run::Fresh, self.author, None, |d| d.delete(row))?
+            .act(Run::fresh(self.author, Update {}), |d, _| d.delete(row))?
             .executed()?;
         Ok(())
     }
@@ -111,7 +111,7 @@ impl World {
 pub fn insert(home: &Home<Bank>, author: EntityId, n: i64) -> Test<EntityRef<Account>> {
     Ok(home
         .session(author)?
-        .act::<Update, _>(Run::Fresh, author, None, |d| {
+        .act(Run::fresh(author, Update {}), |d, _| {
             d.in_scope(SCOPE);
             let owner = d.insert(Customer { number: 1 })?;
             d.insert(Account {

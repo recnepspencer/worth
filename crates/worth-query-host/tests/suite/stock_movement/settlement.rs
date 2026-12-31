@@ -40,7 +40,7 @@ fn route(ascending: bool) -> Result<(Session<Routes>, [Point; 3]), Error> {
     let who = principal(&home, "manager", OWNER);
     let s = home.session(who)?;
     let (mut ids, _) = s
-        .act::<Route, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Route {}), |d, _| {
             let mut insert = |number| d.insert(Stop { next: None, number });
             Ok([insert(1)?, insert(2)?, insert(3)?])
         })?
@@ -90,15 +90,17 @@ fn a_chosen_replacement_restores_its_own_deleted_target() -> Test {
         for side in [Side::Source, Side::Target] {
             let (s, [a, x, t]) = route(ascending)?;
             let who = s.principal();
-            s.act::<Route, _>(Run::Fresh, who, None, |d| d.set(a, Stop::NEXT, Some(x)))?
-                .executed()?;
+            s.act(Run::fresh(who, Route {}), |d, _| {
+                d.set(a, Stop::NEXT, Some(x))
+            })?
+            .executed()?;
             let branches = s.branches();
             let fork = branches.create("delete_new")?;
             branches.switch(fork)?;
-            s.act::<Route, _>(Run::Fresh, who, None, |d| d.delete(t))?
+            s.act(Run::fresh(who, Route {}), |d, _| d.delete(t))?
                 .executed()?;
             branches.switch(MAIN)?;
-            s.act::<Route, _>(Run::Fresh, who, None, |d| {
+            s.act(Run::fresh(who, Route {}), |d, _| {
                 d.set(a, Stop::NEXT, Some(t))?;
                 d.delete(x)
             })?
@@ -117,19 +119,23 @@ fn restoring_a_bound_chain_is_independent_of_source_order() -> Test {
     for ascending in [false, true] {
         let (s, [a, b, c]) = route(ascending)?;
         let who = s.principal();
-        s.act::<Route, _>(Run::Fresh, who, None, |d| d.set(b, Stop::NEXT, Some(c)))?
-            .executed()?;
+        s.act(Run::fresh(who, Route {}), |d, _| {
+            d.set(b, Stop::NEXT, Some(c))
+        })?
+        .executed()?;
         let branches = s.branches();
         let fork = branches.create("remove_tail")?;
         branches.switch(fork)?;
-        s.act::<Route, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Route {}), |d, _| {
             d.delete(b)?;
             d.delete(c)
         })?
         .executed()?;
         branches.switch(MAIN)?;
-        s.act::<Route, _>(Run::Fresh, who, None, |d| d.set(a, Stop::NEXT, Some(b)))?
-            .executed()?;
+        s.act(Run::fresh(who, Route {}), |d, _| {
+            d.set(a, Stop::NEXT, Some(b))
+        })?
+        .executed()?;
         land(&s, fork, a, Side::Target)?;
         linked(&s, a, b)?;
         linked(&s, b, c)?;
@@ -143,18 +149,18 @@ fn keeping_an_edited_stop_does_not_revive_its_deleted_transfer_destination() -> 
 
     let (s, [_, b, c]) = route(true)?;
     let who = s.principal();
-    s.act::<Route, _>(Run::Fresh, who, None, |d| d.relate::<Transfer>(b, c))?
+    s.act(Run::fresh(who, Route {}), |d, _| d.relate::<Transfer>(b, c))?
         .executed()?;
     let branches = s.branches();
     let fork = branches.create("remove_stops")?;
     branches.switch(fork)?;
-    s.act::<Route, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Route {}), |d, _| {
         d.delete(b)?;
         d.delete(c)
     })?
     .executed()?;
     branches.switch(MAIN)?;
-    s.act::<Route, _>(Run::Fresh, who, None, |d| d.set(b, Stop::NUMBER, 42))?
+    s.act(Run::fresh(who, Route {}), |d, _| d.set(b, Stop::NUMBER, 42))?
         .executed()?;
 
     let mut review = branches.review(fork)?;
@@ -188,7 +194,7 @@ fn a_transfer_returns_only_when_a_bound_link_restores_its_other_end() -> Test {
         for bound in [false, true] {
             let (s, [a, b, c]) = route(ascending)?;
             let who = s.principal();
-            s.act::<Route, _>(Run::Fresh, who, None, |d| {
+            s.act(Run::fresh(who, Route {}), |d, _| {
                 d.relate::<Transfer>(b, c)?;
                 d.set(c, Stop::NEXT, Some(b))?;
                 if bound {
@@ -200,7 +206,7 @@ fn a_transfer_returns_only_when_a_bound_link_restores_its_other_end() -> Test {
             let branches = s.branches();
             let fork = branches.create("remove_cycle")?;
             branches.switch(fork)?;
-            s.act::<Route, _>(Run::Fresh, who, None, |d| {
+            s.act(Run::fresh(who, Route {}), |d, _| {
                 if bound {
                     d.set(b, Stop::NEXT, None)?;
                 }
@@ -209,8 +215,10 @@ fn a_transfer_returns_only_when_a_bound_link_restores_its_other_end() -> Test {
             })?
             .executed()?;
             branches.switch(MAIN)?;
-            s.act::<Route, _>(Run::Fresh, who, None, |d| d.set(a, Stop::NEXT, Some(b)))?
-                .executed()?;
+            s.act(Run::fresh(who, Route {}), |d, _| {
+                d.set(a, Stop::NEXT, Some(b))
+            })?
+            .executed()?;
             land(&s, fork, a, Side::Target)?;
             let pin = s.pin()?;
             assert_eq!(pin.row(a)?.next, Some(b));
@@ -300,7 +308,7 @@ struct Shipment {
 fn shipment() -> Result<Shipment, Error> {
     let (home, _) = Home::<Orders>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<Print>(|reads, order, rows| {
-            let rack = reads.field(order, Order::RACK)?;
+            let rack = reads.read_field(order, Order::RACK)?;
             rows.put(Ordinal(0), NewTicket { rack: rack.into() })?;
             Ok(1)
         })
@@ -308,10 +316,12 @@ fn shipment() -> Result<Shipment, Error> {
     let who = principal(&home, "manager", OWNER);
     let s = home.session(who)?;
     let (warehouse, _) = s
-        .act::<Place, _>(Run::Fresh, who, None, |d| d.insert(Warehouse { number: 1 }))?
+        .act(Run::fresh(who, Place {}), |d, _| {
+            d.insert(Warehouse { number: 1 })
+        })?
         .executed()?;
     let ((rack, order), _) = s
-        .act::<Place, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Place {}), |d, _| {
             let rack = d.insert(Rack {
                 warehouse,
                 aisle: 1,
@@ -359,7 +369,7 @@ fn cherry_picking_a_repoint_rebuilds_the_emitted_link_after_target_deletion() ->
     branches.switch(fork)?;
     let warehouse = s.pin()?.row(order)?.warehouse;
     let (next, _) = s
-        .act::<Place, _>(Run::Fresh, s.principal(), None, |d| {
+        .act(Run::fresh(s.principal(), Place {}), |d, _| {
             let next = d.insert(Rack {
                 warehouse,
                 aisle: 2,

@@ -116,7 +116,7 @@ pub(super) fn desks() -> Desks {
 
 pub(super) fn file(session: &Session<Desk>, scope: ScopeKey, title: &str) -> EntityRef<Ticket> {
     let ticket = || Ticket { title: text(title) };
-    let acted = session.act::<File, _>(Run::Fresh, session.principal(), None, |w| {
+    let acted = session.act(Run::fresh(session.principal(), File {}), |w, _| {
         w.in_scope(scope).insert(ticket())
     });
     acted.and_then(Acted::executed).unwrap().0

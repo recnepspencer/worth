@@ -163,9 +163,9 @@ fn open(disk: &RamDisk) -> Home<Dispatch> {
         .produce::<Units>(|reads, wave| {
             let members = reads.members(&wave)?;
             assert!(members.windows(2).all(|w| w[0] < w[1]));
-            members
-                .into_iter()
-                .try_fold(0, |sum, id| Ok(sum + reads.field(id, PickLine::UNITS)?))
+            members.into_iter().try_fold(0, |sum, id| {
+                Ok(sum + reads.read_field(id, PickLine::UNITS)?)
+            })
         })
         .produce_rows::<Issue>(|reads, wave, rows| {
             let count = reads.members(&wave)?.len() as u64;
@@ -184,7 +184,7 @@ fn open(disk: &RamDisk) -> Home<Dispatch> {
         })
         .produce_rows::<InZone>(|r, g, rows| {
             let count = r.members(&g)?.into_iter().try_fold(0, |sum, id| {
-                r.field(id, Ticket::COUNT).map(|count| sum + count)
+                r.read_field(id, Ticket::COUNT).map(|count| sum + count)
             })?;
             let previous = r
                 .departing::<Badge>()?
@@ -198,7 +198,7 @@ fn open(disk: &RamDisk) -> Home<Dispatch> {
         .produce_rows::<Publish>(|r, group, rows| {
             let size = group.key().0;
             let total = r.members(&group)?.into_iter().try_fold(0, |sum, id| {
-                r.field(id, Ticket::CARRIER).map(|value| sum + value)
+                r.read_field(id, Ticket::CARRIER).map(|value| sum + value)
             })?;
             let previous = match r.departing::<Manifest>()?.as_slice() {
                 [] => 0,
@@ -208,7 +208,7 @@ fn open(disk: &RamDisk) -> Home<Dispatch> {
                 }
                 _ => panic!("another subject's image"),
             };
-            let other = if r.field(group.owner(), Order::NUMBER)? == 2 {
+            let other = if r.read_field(group.owner(), Order::NUMBER)? == 2 {
                 3 - size
             } else {
                 size
@@ -233,8 +233,8 @@ fn open(disk: &RamDisk) -> Home<Dispatch> {
 
 type Store = Session<Dispatch>;
 type Owner = EntityRef<Order>;
-fn edit<T>(s: &Store, f: impl FnMut(&mut Draft<'_, Dispatch, Edit>) -> Result<T, Error>) -> T {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, f)
+fn edit<T>(s: &Store, mut f: impl FnMut(&mut Draft<'_, Dispatch, Edit>) -> Result<T, Error>) -> T {
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -251,7 +251,7 @@ fn line(order: Owner, carrier: u64) -> PickLine {
 fn units(s: &Store, order: Owner, carrier: u64) -> Option<u64> {
     s.pin()
         .unwrap()
-        .produced::<Units>(&worth_query_decl::GroupRef::<Wave>::new(
+        .output::<Units>(&worth_query_decl::GroupRef::<Wave>::new(
             order,
             (carrier, 8),
         ))
@@ -317,25 +317,25 @@ fn swap_keeps_ticket_and_last_withdrawal_retires_name() {
     assert_eq!(
         s.pin()
             .unwrap()
-            .produced::<Count>(&worth_query_decl::GroupRef::<Loads>::new(order, (1,)))
+            .output::<Count>(&worth_query_decl::GroupRef::<Loads>::new(order, (1,)))
             .unwrap(),
         Some(2)
     );
     edit(&s, |d| d.delete(c));
     let head = s.pin().unwrap();
     assert_eq!(
-        head.produced::<Units>(&worth_query_decl::GroupRef::<Wave>::new(order, (1, 8)))
+        head.output::<Units>(&worth_query_decl::GroupRef::<Wave>::new(order, (1, 8)))
             .unwrap(),
         None
     );
-    assert!(head.get(ticket).unwrap().is_none());
+    assert!(head.get_row(ticket).unwrap().is_none());
     assert!(matches!(
         head.resolve_name(name, NameSelection::Exact).unwrap(),
         ResolvedName::Retired { .. }
     ));
     assert_eq!(old.row(ticket).unwrap().carrier, 1);
     assert_eq!(
-        head.produced::<Count>(&worth_query_decl::GroupRef::<Loads>::new(order, (1,)))
+        head.output::<Count>(&worth_query_decl::GroupRef::<Loads>::new(order, (1,)))
             .unwrap(),
         Some(1)
     );

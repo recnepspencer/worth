@@ -117,7 +117,7 @@ facades lack a guarantee, report the public gap and hold that kernel feature
 until it ships. Never simulate the missing guarantee in a fixture.
 
 1. **Persisted derivations.** Install a recipe on the home and use
-   `MemoWriter::ask` for reusable geometry. Include every operand in the
+   `MemoWriter::persist_answer` for reusable geometry. Include every operand in the
    typed question and read snapshot inputs through `Confined`. Edit one
    dependency and verify the changed geometry and reuse of independent
    results. Reject process-local caches and read-path `Author` commits.

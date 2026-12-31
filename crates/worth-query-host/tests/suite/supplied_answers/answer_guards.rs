@@ -184,13 +184,16 @@ fn writing_another_part_never_authorizes_asking_about_a_read_only_part() {
     let operator = w.home.session(reader).unwrap();
     let ask = |subject| {
         act_as(&operator, w.part.id(), |d| {
-            Ok(d.ask::<Inspection>(subject)?.row())
+            Ok(d.request_answer::<Inspection>(subject)?.row())
         })
     };
     let allowed = ask(w.part).unwrap();
     act_as(&operator, w.part.id(), |d| d.answer(allowed, 6)).unwrap();
     assert!(ask(other).is_err());
-    let row = act_as(&w.s, other.id(), |d| Ok(d.ask::<Inspection>(other)?.row())).unwrap();
+    let row = act_as(&w.s, other.id(), |d| {
+        Ok(d.request_answer::<Inspection>(other)?.row())
+    })
+    .unwrap();
     assert!(act_as(&operator, w.part.id(), |d| d.answer(row, 6)).is_err());
     act_as(&w.s, other.id(), |d| d.answer(row, 6)).unwrap();
 }
@@ -199,14 +202,11 @@ fn writing_another_part_never_authorizes_asking_about_a_read_only_part() {
 fn a_keyed_ask_replays_its_receipt_after_undo_without_minting_another_row() {
     let w = World::new();
     let ask = || {
-        w.s.act::<Shift, _>(
-            Run::Keyed {
-                key: worth_query_host::RunKey::unbounded([9; 32]),
-                request: [8; 32],
-            },
-            w.part.id(),
-            None,
-            |d| Ok(d.ask::<Inspection>(w.part)?.row()),
+        w.s.act(
+            Run::fresh(w.part, Shift {}).with_request_key(
+                worth_query_host::RunKey::unbounded([9; 32]).with_request([8; 32]),
+            ),
+            |d, _| Ok(d.request_answer::<Inspection>(w.part)?.row()),
         )
     };
     let (row, _) = ask().and_then(Acted::executed).unwrap();

@@ -119,19 +119,6 @@ pub(super) fn ask<W: WorthRecipe>(
     decoded::<W>(&settled.cached.value)
 }
 
-impl<P> crate::PinnedSnapshot<P> {
-    /// Ask in a job bounded by the home's managed-job ceiling. For a tighter
-    /// budget or caller cancellation, use [`Self::compute_job`].
-    pub fn ask<W: WorthRecipe>(&self, question: &W::Question) -> Result<Reply<W>, Error>
-    where
-        P: Declares<Producer, W>,
-    {
-        let budget = self.inner.pinned.core.config.execution.managed_jobs;
-        let job = self.compute_job(budget, crate::CancellationSource::new().token())?;
-        Ok(job.run(|job| job.ask::<W>(question))?.0)
-    }
-}
-
 impl<P, S> JobContext<'_, P, S> {
     /// Asks an installed question on the job's snapshot, under its work. An
     /// answer is reused while everything it read, and every answer it was
@@ -143,6 +130,17 @@ impl<P, S> JobContext<'_, P, S> {
         P: Declares<Producer, W>,
     {
         ask::<W>((self.head, self.work()), question, Mode::Ask)
+    }
+
+    /// Evaluate in order on this job's snapshot and shared budget.
+    pub fn ask_each<W: WorthRecipe>(
+        &self,
+        questions: &[W::Question],
+    ) -> Result<Vec<Reply<W>>, Error>
+    where
+        P: Declares<Producer, W>,
+    {
+        questions.iter().map(|q| self.ask::<W>(q)).collect()
     }
 }
 

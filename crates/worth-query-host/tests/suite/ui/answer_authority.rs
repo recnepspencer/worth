@@ -34,7 +34,7 @@ fn forge(d: &mut Draft<'_, Bank, Edit>, row: EntityRef<Appraisal>, lot: EntityRe
     let _ = EvidenceRef::<Price>::new();
     d.set(row, Appraisal::AMOUNT, Some(9))?;
     d.set(row, FieldRef::<Appraisal, [u8; 32], 1>::new(1), [0; 32])?;
-    d.ask::<Lot>(lot)?;
+    d.request_answer::<Lot>(lot)?;
     Ok(())
 }
 

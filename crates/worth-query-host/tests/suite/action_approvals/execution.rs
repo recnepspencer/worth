@@ -9,7 +9,7 @@ fn a_revocation_before_or_during_execution_removes_the_approval() {
             r.revoke();
         }
         let mut calls = 0;
-        let refused = r.author.act_approved(Run::Fresh, &r.plan, None, |w, _| {
+        let refused = r.author.act(Run::approved(&r.plan), |w, _| {
             calls += 1;
             if calls == 1 {
                 r.revoke();
@@ -25,14 +25,11 @@ fn a_revocation_before_or_during_execution_removes_the_approval() {
             }
         );
         assert_eq!(calls, usize::from(concurrent));
-        assert_eq!(
-            r.release(Run::Fresh).unwrap_err().kind(),
-            RefusalKind::Approval
-        );
+        assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::Approval);
         assert_eq!(r.readiness().discarded[0].1, ApprovalDiscard::LacksAbility);
         assert_eq!(r.author.pin().unwrap().view(r.eco).unwrap().released, 0);
         r.approve(2);
-        r.release(Run::Fresh).unwrap();
+        r.release(None).unwrap();
     }
 }
 
@@ -44,7 +41,7 @@ fn concurrent_executors_spend_one_nonce_even_when_the_subject_is_unchanged() {
     let barrier = Barrier::new(2);
     let execute = |session: &Session<Qms>| {
         let mut first = true;
-        session.act_approved(Run::Fresh, &r.plan, None, |_, _| {
+        session.act(Run::approved(&r.plan), |_, _| {
             if first {
                 first = false;
                 barrier.wait();
@@ -67,10 +64,7 @@ fn concurrent_executors_spend_one_nonce_even_when_the_subject_is_unchanged() {
         results.into_iter().find_map(Result::err),
         Some(Error::HeadMoved { branch: MAIN })
     ));
-    assert_eq!(
-        r.release(Run::Fresh).unwrap_err().kind(),
-        RefusalKind::Approval
-    );
+    assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::Approval);
     assert_eq!(r.readiness().verdict, GateReadiness::Fail);
 }
 
@@ -82,7 +76,7 @@ fn rollback_preserves_approvals_and_recovery_preserves_the_spend() {
     let (id, plan, actor) = (r.eco.id(), r.plan, r.author.principal());
     let refused = r
         .author
-        .act_approved(Run::Fresh, &plan, None, |_, _| -> Result<(), Error> {
+        .act(Run::approved(&plan), |_, _| -> Result<(), Error> {
             Err(Error::NotFound(id))
         });
     assert!(matches!(refused, Err(Error::NotFound(_))));
@@ -90,16 +84,14 @@ fn rollback_preserves_approvals_and_recovery_preserves_the_spend() {
     drop((r.home, r.qa, r.author));
     let home = open(&disk);
     let session = home.session(actor).unwrap();
-    session
-        .act_approved(Run::Fresh, &plan, None, |_, _| Ok(()))
-        .unwrap();
+    session.act(Run::approved(&plan), |_, _| Ok(())).unwrap();
     drop(session);
     drop(home);
     let home = open(&disk);
-    let repeated =
-        home.session(actor)
-            .unwrap()
-            .act_approved(Run::Fresh, &plan, None, |_, _| Ok(()));
+    let repeated = home
+        .session(actor)
+        .unwrap()
+        .act(Run::approved(&plan), |_, _| Ok(()));
     assert_eq!(repeated.unwrap_err().kind(), RefusalKind::Approval);
 }
 
@@ -107,12 +99,9 @@ fn rollback_preserves_approvals_and_recovery_preserves_the_spend() {
 fn a_declared_bypass_requires_its_branch_ability_and_records_the_rule() {
     let r = Review::new(&RamDisk::new());
     let id = r.eco.id();
-    let plan = r.author.preview_action(id, Override {}).unwrap();
+    let plan = r.author.plan_action(id, Override {}).unwrap();
     assert_ne!(plan.digest(), r.plan.digest());
-    let run = || {
-        r.author
-            .act_approved(Run::Fresh, &plan, None, |_, _| Ok(()))
-    };
+    let run = || r.author.act(Run::approved(&plan), |_, _| Ok(()));
     assert_eq!(run().unwrap_err().kind(), RefusalKind::Approval);
     grant(
         &r.home,
@@ -133,9 +122,9 @@ fn a_declared_bypass_requires_its_branch_ability_and_records_the_rule() {
 fn changed_case_precedes_step_up_and_preserves_the_single_use_proof() {
     let r = Review::new(&RamDisk::new());
     let id = r.eco.id();
-    let plan = r.author.preview_action(id, Certify {}).unwrap();
+    let plan = r.author.plan_action(id, Certify {}).unwrap();
     for voter in &r.qa[..2] {
-        voter.branches().approve(plan.proposal()).unwrap();
+        voter.approve(&plan).unwrap();
     }
     let proof = issuer()
         .issue(
@@ -146,13 +135,20 @@ fn changed_case_precedes_step_up_and_preserves_the_single_use_proof() {
         )
         .unwrap();
     let certify = |proof| {
-        r.author.act_approved(Run::Fresh, &plan, proof, |d, _| {
-            d.set(r.eco, Eco::RELEASED, 7)
-        })
+        r.author.act(
+            {
+                let request = Run::approved(&plan);
+                match proof {
+                    Some(proof) => request.with_proof(proof),
+                    None => request,
+                }
+            },
+            |d, _| d.set(r.eco, Eco::RELEASED, 7),
+        )
     };
     let revise = |revision| {
         r.author
-            .act::<Edit, _>(Run::Fresh, id, None, |d| {
+            .act(Run::fresh(id, Edit {}), |d, _| {
                 d.set(r.eco, Eco::REVISION, revision)
             })
             .and_then(Acted::executed)
@@ -177,9 +173,9 @@ fn changed_case_precedes_step_up_and_preserves_the_single_use_proof() {
 fn a_keyed_retry_challenges_then_replays_when_the_action_changed_its_own_case() {
     let r = Review::new(&RamDisk::new());
     let id = r.eco.id();
-    let plan = r.author.preview_action(id, Certify {}).unwrap();
+    let plan = r.author.plan_action(id, Certify {}).unwrap();
     for voter in &r.qa[..2] {
-        voter.branches().approve(plan.proposal()).unwrap();
+        voter.approve(&plan).unwrap();
     }
     let issue = |nonce| {
         issuer()
@@ -195,22 +191,34 @@ fn a_keyed_retry_challenges_then_replays_when_the_action_changed_its_own_case() 
     let fresh = issue(74);
     let mut calls = 0;
     let mut certify = |run, proof| {
-        r.author.act_approved(run, &plan, proof, |d, _| {
-            calls += 1;
-            d.set(r.eco, Eco::REVISION, 8)
-        })
+        r.author.act(
+            {
+                let request = {
+                    let request = Run::approved(&plan);
+                    match run {
+                        Some(key) => request.with_request_key(key),
+                        None => request,
+                    }
+                };
+                match proof {
+                    Some(proof) => request.with_proof(proof),
+                    None => request,
+                }
+            },
+            |d, _| {
+                calls += 1;
+                d.set(r.eco, Eco::REVISION, 8)
+            },
+        )
     };
     let (_, committed) = certify(KEYED, Some(&original))
         .and_then(Acted::executed)
         .unwrap();
     assert_ne!(
         plan.digest(),
-        r.author.preview_action(id, Certify {}).unwrap().digest()
+        r.author.plan_action(id, Certify {}).unwrap().digest()
     );
-    let unused = Run::Keyed {
-        key: RunKey::unbounded([6; 32]),
-        request: [3; 32],
-    };
+    let unused = Some(RunKey::unbounded([6; 32]).with_request([3; 32]));
     assert_eq!(
         certify(unused, None).unwrap_err().kind(),
         RefusalKind::StalePlan

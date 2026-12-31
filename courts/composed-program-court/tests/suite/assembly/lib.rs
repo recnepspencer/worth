@@ -45,11 +45,11 @@ pub fn clearance(
     reads: &mut ProducerReads<'_, Clearance>,
     seat: EntityRef<Seat>,
 ) -> Result<i64, Unproduced<ClearanceRefusal>> {
-    let body = reads.field(seat, Seat::BODY)?;
+    let body = reads.read_field(seat, Seat::BODY)?;
     let diameter = reads
         .output::<Diameter>(body)?
         .ok_or(ClearanceRefusal::MissingDiameter)?;
-    let bore = reads.field(seat, Seat::BORE)?;
+    let bore = reads.read_field(seat, Seat::BORE)?;
     let clearance = bore.checked_sub(diameter);
     Ok(clearance.ok_or(ClearanceRefusal::Overflow { bore, diameter })?)
 }
@@ -84,7 +84,7 @@ impl AssemblyRead {
     }
 
     pub fn clearance(&self, id: EntityRef<Seat>) -> Result<Option<i64>, Error> {
-        self.at.produced::<Clearance>(id)
+        self.at.output::<Clearance>(id)
     }
 
     pub fn quote(&self, id: EntityRef<Body>) -> Result<Vec<u8>, Error> {

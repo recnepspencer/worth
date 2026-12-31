@@ -20,7 +20,7 @@ fn part_named(name: &str) -> Part {
 }
 
 pub(super) fn insert(session: &Session<Cad>, label: &str) -> Result<(), Error> {
-    let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+    let acted = session.act(Run::fresh(session.principal(), Edit {}), |w, _| {
         w.insert(part_named(label))
     });
     acted.and_then(Acted::executed).map(drop)
@@ -127,33 +127,46 @@ fn a_write_refusing_with_the_applications_error_lands_nothing() {
     let (home, editor) = editor_home();
     let before = editor.pin().unwrap().commit();
     let who = editor.principal();
-    let duplicate = editor.try_act::<Edit, _, Filing>(Run::Fresh, who, None, |w| {
+    let duplicate = editor.try_act::<_, _, Filing>(Run::fresh(who, Edit {}), |w, _| {
         w.insert(part_named("duplicate"))?;
         Err::<(), _>(Filing::Duplicate)
     });
     assert!(matches!(duplicate, Err(Filing::Duplicate)), "{duplicate:?}");
     assert_eq!(editor.pin().unwrap().commit(), before);
 
-    let keyed = Run::Keyed {
-        key: RunKey::unbounded([1; 32]),
-        request: [2; 32],
-    };
-    let once = editor.try_act::<Edit, _, Filing>(keyed, who, None, |w| {
-        w.insert(part_named("keyed"))?;
-        Err::<(), _>(Filing::Duplicate)
-    });
+    let keyed = Some(RunKey::unbounded([1; 32]).with_request([2; 32]));
+    let once = editor.try_act::<_, _, Filing>(
+        {
+            let request = Run::fresh(who, Edit {});
+            match keyed {
+                Some(key) => request.with_request_key(key),
+                None => request,
+            }
+        },
+        |w, _| {
+            w.insert(part_named("keyed"))?;
+            Err::<(), _>(Filing::Duplicate)
+        },
+    );
     assert!(matches!(once, Err(Filing::Duplicate)), "{once:?}");
     assert_eq!(editor.pin().unwrap().commit(), before);
-    let retried = editor.try_act::<Edit, _, Filing>(keyed, who, None, |w| {
-        w.insert(part_named("keyed")).map_err(Filing::from)
-    });
+    let retried = editor.try_act::<_, _, Filing>(
+        {
+            let request = Run::fresh(who, Edit {});
+            match keyed {
+                Some(key) => request.with_request_key(key),
+                None => request,
+            }
+        },
+        |w, _| w.insert(part_named("keyed")).map_err(Filing::from),
+    );
     assert!(matches!(retried, Ok(Acted::Executed(..))), "{retried:?}");
 
     let viewer = home
         .session(principal(&home, "viewer", &[Ability::Read]))
         .unwrap();
     let viewing = viewer.principal();
-    let refused = viewer.try_act::<Edit, _, Filing>(Run::Fresh, viewing, None, |w| {
+    let refused = viewer.try_act::<_, _, Filing>(Run::fresh(viewing, Edit {}), |w, _| {
         w.insert(part_named("by a viewer")).map_err(Filing::from)
     });
     let Err(Filing::Refused(error)) = refused.and_then(|acted| Ok(acted.executed()?)) else {

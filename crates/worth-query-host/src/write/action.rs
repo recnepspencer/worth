@@ -3,7 +3,7 @@
 //! commit, a step-up it demands is admitted before it runs and spent in its own commit, and the
 //! action writes only the rows and fields it declares.
 
-use super::{Draft, Run, WriteLog};
+use super::{Draft, Repeat, WriteLog};
 use crate::{home::Core, Error};
 use std::sync::Arc;
 use worth_authz::{
@@ -45,7 +45,7 @@ impl<'a> ActionRun<'a> {
         (decl, subject, intent): (ActionDecl, EntityId, IntentDigest),
         proof: Option<&'a FreshAuthProof>,
         approved: Option<&'a worth_home::ApprovalProposal>,
-        mode: Run,
+        mode: Repeat,
     ) -> Result<Self, Error> {
         core.require_open()?;
         if let Some(rule) = decl.approval_rule()
@@ -73,14 +73,14 @@ impl<'a> ActionRun<'a> {
             admission: None,
             view: None,
         };
-        if mode == Run::Fresh
+        if mode == Repeat::Fresh
             && decl.required_ability().is_none()
             && decl.fresh_auth_policy().is_none()
         {
             return Ok(run);
         }
         let view = core.open_view(branch, actor, None)?.view;
-        if mode != Run::Fresh {
+        if mode != Repeat::Fresh {
             view.require_on_branch(Ability::Commit)?;
         }
         if let Some(ability) = decl.required_ability() {
@@ -112,8 +112,8 @@ impl<'a> ActionRun<'a> {
                     {
                         core.release_after(ReleaseFence::Views(&[&view]), None, || {
                             let answered = match mode {
-                                Run::Fresh => false,
-                                Run::Keyed { key, request } => core.rel.answered_action(
+                                Repeat::Fresh => false,
+                                Repeat::Keyed { key, request } => core.rel.answered_action(
                                     branch,
                                     actor,
                                     key.raw(),

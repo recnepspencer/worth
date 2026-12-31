@@ -181,7 +181,7 @@ fn stacked_rebirths_revert_newest_first() {
     assert_eq!(w.name(0, "p"), third);
     revert(newer).unwrap();
     assert_eq!(w.name(0, "p"), second);
-    w.s.act::<Arrange, _>(Run::Fresh, w.s.principal(), None, |d| {
+    w.s.act(Run::fresh(w.s.principal(), Arrange {}), |d, _| {
         d.set(w.shelves[0], Shelf::NUMBER, 7)
     })
     .and_then(Acted::executed)

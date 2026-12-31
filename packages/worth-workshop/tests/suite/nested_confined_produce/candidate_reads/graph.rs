@@ -33,7 +33,7 @@ fn inspector(home: &Home<Assembly>, reads: GrantTarget) -> Test<Session<Assembly
 // Revoking a grant outright would invalidate even an empty observation.
 fn detach(editor: &Session<Assembly>, part: Part, owner: Part) -> Result<(), Error> {
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.unrelate::<Member>(part, owner)
         })?
         .executed()?;

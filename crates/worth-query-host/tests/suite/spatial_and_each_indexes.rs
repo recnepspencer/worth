@@ -20,7 +20,9 @@ fn region(session: &Session<Cad>, name: &str, (min, max): ([f64; 2], [f64; 2]), 
         tags: tags.iter().map(|tag| text(tag)).collect::<BTreeSet<_>>(),
     };
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| w.insert(row()))
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
+            w.insert(row())
+        })
         .and_then(Acted::executed)
         .unwrap();
 }

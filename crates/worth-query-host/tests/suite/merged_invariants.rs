@@ -15,7 +15,7 @@ fn plate_and_feature() -> (Session<Cad>, EntityRef<Part>, BranchId) {
     let rights = [EDITOR, &[Ability::Merge]].concat();
     let merger = home.session(principal(&home, "merger", &rights)).unwrap();
     let (plate, _) = merger
-        .act::<Edit, _>(Run::Fresh, merger.principal(), None, |w| {
+        .act(Run::fresh(merger.principal(), Edit {}), |w, _| {
             w.insert(part("plate", 0, 0))
         })
         .and_then(Acted::executed)
@@ -33,7 +33,7 @@ fn drill(
     depth: i64,
 ) -> (EntityRef<Hole>, CommitId) {
     let (hole, committed) = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert_owned(plate, Hole { slot, depth })
         })
         .and_then(Acted::executed)
@@ -90,7 +90,7 @@ fn a_revert_past_the_budget_refuses() {
     let (merger, plate, _) = plate_and_feature();
     let (hole, _) = drill(&merger, plate, 1, 60);
     let (_, shallower) = merger
-        .act::<Edit, _>(Run::Fresh, merger.principal(), None, |w| {
+        .act(Run::fresh(merger.principal(), Edit {}), |w, _| {
             w.set(hole, Hole::DEPTH, 30)
         })
         .and_then(Acted::executed)

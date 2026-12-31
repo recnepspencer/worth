@@ -92,9 +92,11 @@ fn a_gesture_inserting_a_key_lands_on_adoption_and_leaves_nothing_cancelled() {
     let (_home, editor) = editor_home();
     let insert = |gesture: &WorkspaceGesture<Cad>, x| {
         let write = |w: &mut Draft<'_, Cad, Edit>| w.insert_keyed(b"bolt", part("bolt", x, 0));
-        (gesture.act::<Edit, _>(Run::Fresh, gesture.principal(), None, write))
-            .and_then(Acted::executed)
-            .unwrap();
+        (gesture.act(Run::fresh(gesture.principal(), Edit {}), |draft, _| {
+            write(draft)
+        }))
+        .and_then(Acted::executed)
+        .unwrap();
         assert_eq!(gesture.pin().unwrap().view(bolt()).unwrap().x, x);
     };
     let cancelled = editor.begin_gesture().unwrap();

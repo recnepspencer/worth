@@ -115,7 +115,7 @@ fn packer(max_job: ExecutionBudget, runs: Arc<AtomicU64>) -> Test<Session<Bench>
 
 /// Packs crates of `weights`, returning the first two.
 fn pack(session: &Session<Bench>, weights: &[u64]) -> Test<Vec<EntityRef<Crate>>> {
-    let packed = session.act::<Pack, _>(Run::Fresh, session.principal(), None, |w| {
+    let packed = session.act(Run::fresh(session.principal(), Pack {}), |w, _| {
         let crate_of = |weight| -> Result<Crate, Error> {
             let label = BoundedString::new("crate")?;
             Ok(Crate { label, weight })
@@ -209,7 +209,7 @@ fn a_row_reading_survives_an_edit_a_whole_table_reading_does_not() -> Test {
     assert_eq!(both()?, 2, "both readings ran once");
     assert_eq!(both()?, 0, "both were reused");
     session
-        .act::<Pack, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Pack {}), |w, _| {
             w.set(other, Crate::WEIGHT, 7)
         })
         .and_then(Acted::executed)?;

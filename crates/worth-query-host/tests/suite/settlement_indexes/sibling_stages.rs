@@ -58,9 +58,9 @@ fn split(
     id: EntityRef<Booking>,
     rows: &mut worth_query_host::RowSet<Split>,
 ) -> Result<u64, worth_query_host::Unproduced<worth_query_decl::NoRefusal>> {
-    let position = r.field(id, Booking::POSITION)?;
-    let start = r.field(id, Booking::START)?;
-    if r.field(id, Booking::MARKER)? {
+    let position = r.read_field(id, Booking::POSITION)?;
+    let start = r.read_field(id, Booking::START)?;
+    if r.read_field(id, Booking::MARKER)? {
         for (key, time) in [(Ordinal(0), start), (Ordinal(1), start + 20)] {
             rows.put(key, NewInspection { position, time })?;
         }
@@ -69,7 +69,7 @@ fn split(
             Ordinal(0),
             NewSpan {
                 start,
-                end: r.field(id, Booking::END)?,
+                end: r.read_field(id, Booking::END)?,
                 label: position,
                 area: area(0.1),
             },
@@ -92,8 +92,8 @@ fn schedule(
         })
         .produce_rows::<Split>(split)
         .produce_rows::<Inspect>(move |r, id, rows| {
-            let track = r.field(id, Inspection::TRACK)?;
-            let time = r.field(id, Inspection::TIME)?;
+            let track = r.read_field(id, Inspection::TRACK)?;
+            let time = r.read_field(id, Inspection::TIME)?;
             checks.lock().unwrap().push(time as u64);
             if time >= 50 {
                 return Ok(r.earlier().subjects()?.len() as u64);
@@ -121,8 +121,8 @@ fn schedule(
             if !resolve {
                 return Ok(Vec::new());
             }
-            let track = r.field(id, Segment::TRACK)?;
-            let time = r.field(id, Segment::START)?;
+            let track = r.read_field(id, Segment::TRACK)?;
+            let time = r.read_field(id, Segment::START)?;
             events.lock().unwrap().push(time as u64);
             let mut result = vec![r.rank()?.unwrap()];
             for query in [
@@ -131,7 +131,7 @@ fn schedule(
             ] {
                 let hits = r.probe::<Times>(track, &query)?;
                 result.push(match hits.first() {
-                    Some(row) => r.field(*row, Segment::START)? as u64,
+                    Some(row) => r.read_field(*row, Segment::START)? as u64,
                     None => 0,
                 });
             }
@@ -155,7 +155,7 @@ fn start(home: &Home<Schedule>) -> (Session<Schedule>, EntityRef<Track>) {
     let who = principal(home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let (track, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -175,7 +175,7 @@ fn later_overlaps_never_wake_siblings_and_earlier_edits_wake_only_the_hit() {
     let (s, track) = start(&home);
     assert_eq!(take(&calls), [10, 30]);
     let add = |rank, start, end| {
-        s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
             d.insert(booking(track, rank, start, end, 0.1))
         })
         .and_then(Acted::executed)
@@ -184,7 +184,7 @@ fn later_overlaps_never_wake_siblings_and_earlier_edits_wake_only_the_hit() {
     };
     let late = add(2, 9, 11);
     assert!(take(&calls).is_empty());
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         d.set(late, Booking::END, 31)
     })
     .and_then(Acted::executed)
@@ -197,11 +197,11 @@ fn later_overlaps_never_wake_siblings_and_earlier_edits_wake_only_the_hit() {
     assert_eq!(checks.rows().len(), 2);
     for (row, count) in checks.rows().iter().zip([1, 0]) {
         assert_eq!(
-            pin.produced::<Inspect>(row.id().unwrap()).unwrap(),
+            pin.output::<Inspect>(row.id().unwrap()).unwrap(),
             Some(count)
         );
     }
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         d.set(early, Booking::END, 12)
     })
     .and_then(Acted::executed)
@@ -216,7 +216,7 @@ fn keyed_siblings_track_prefix_gaps_after_reopen() {
     let home = open();
     let (s, track) = start(&home);
     let who = s.principal();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.insert(Booking {
             start: 50,
             ..marker(track, 3, 0.1)
@@ -234,7 +234,7 @@ fn keyed_siblings_track_prefix_gaps_after_reopen() {
             .unwrap()
             .id()
             .unwrap();
-        pin.produced::<Inspect>(id).unwrap().unwrap()
+        pin.output::<Inspect>(id).unwrap().unwrap()
     };
     assert_eq!(count(&s), 2);
     home.checkpoint().unwrap();
@@ -242,9 +242,11 @@ fn keyed_siblings_track_prefix_gaps_after_reopen() {
     drop(home);
     let home = open();
     let s = home.session(who).unwrap();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.insert(marker(track, 2, 0.1)))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.insert(marker(track, 2, 0.1))
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     assert_eq!(count(&s), 4);
 }
 
@@ -259,7 +261,7 @@ fn siblings_of_one_rank_stay_hidden_from_each_others_same_stage_probes() {
     );
     let (s, track) = start(&home);
     for rank in [5, 3, 4] {
-        s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
             d.insert(Booking {
                 start: -30,
                 ..marker(track, rank, 0.1)
@@ -276,7 +278,7 @@ fn siblings_of_one_rank_stay_hidden_from_each_others_same_stage_probes() {
         .iter()
         .map(|row| (row.decode().unwrap(), row.id().unwrap()))
         .filter(|(check, _)| check.time < 0)
-        .map(|(check, id)| (check.position, pin.produced::<Inspect>(id).unwrap()))
+        .map(|(check, id)| (check.position, pin.output::<Inspect>(id).unwrap()))
         .collect();
     seen.sort_unstable();
     // Each rank sees both segments of every lower rank, never its sibling's.
@@ -309,7 +311,7 @@ fn the_commit_reports_parallel_siblings_through_the_session() {
     };
     let [before_split, before_inspect, before_event] = snapshot();
     let (_, committed) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,

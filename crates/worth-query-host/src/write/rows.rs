@@ -92,7 +92,7 @@ impl<P, A> Draft<'_, P, A> {
 
     /// Inserts a child under a semantic key local to this owner occurrence.
     #[inline]
-    pub fn insert_class_child_keyed<
+    pub fn insert_child<
         E: worth_query_decl::lowering::ClassChild<Origin: worth_query_decl::__macro::Unpacked>,
     >(
         &mut self,
@@ -104,8 +104,7 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Entity, E>,
         A: Writes<E>,
     {
-        self.inner
-            .insert_class_child_keyed::<E>(owner, key, row.into_slots()?)
+        self.inner.insert_child::<E>(owner, key, row.into_slots()?)
     }
 
     /// Clears the payload of `owner`'s part at `key`, keeping the row. The

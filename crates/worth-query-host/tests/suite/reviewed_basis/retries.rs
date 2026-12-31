@@ -6,10 +6,30 @@ fn a_viewer_cannot_distinguish_unused_in_flight_and_committed_keys() {
     let who = principal(&home, "viewer", VIEWER);
     let viewer = home.session(who).unwrap();
     let subject = writer.principal();
-    let probe = || viewer.act::<Edit, _>(keyed(), subject, None, |_| Ok(()));
+    let probe = || {
+        viewer.act(
+            {
+                let request = Run::fresh(subject, Edit {});
+                match keyed() {
+                    Some(key) => request.with_request_key(key),
+                    None => request,
+                }
+            },
+            |_, _| Ok(()),
+        )
+    };
     let unused = probe();
     let (in_flight, _) = writer
-        .act::<Edit, _>(keyed(), subject, None, |_| Ok(probe()))
+        .act(
+            {
+                let request = Run::fresh(subject, Edit {});
+                match keyed() {
+                    Some(key) => request.with_request_key(key),
+                    None => request,
+                }
+            },
+            |_, _| Ok(probe()),
+        )
         .and_then(Acted::executed)
         .unwrap();
     for result in [unused, in_flight, probe()] {
@@ -111,7 +131,9 @@ fn another_editors_in_flight_claim_does_not_hide_a_stale_review() {
     let stale = peer.durable_shown().unwrap();
     let subject = editor.principal();
     editor
-        .act::<Edit, _>(Run::Fresh, subject, None, |w| w.insert(part("moved", 3, 4)))
+        .act(Run::fresh(subject, Edit {}), |w, _| {
+            w.insert(part("moved", 3, 4))
+        })
         .and_then(Acted::executed)
         .unwrap();
     let probe = || {

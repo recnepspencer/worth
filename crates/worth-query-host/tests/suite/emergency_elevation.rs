@@ -79,13 +79,13 @@ fn an_elevation_moves_every_handle_and_lapses_for_good_with_no_commit() {
         GrantTarget::Branch(MAIN),
     );
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("public", 1, 1))
         })
         .and_then(Acted::executed)
         .unwrap();
     let (sealed, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.in_scope(SEALED).insert(part("incident", 2, 2))
         })
         .and_then(Acted::executed)
@@ -181,7 +181,7 @@ fn an_elevation_on_one_branch_never_follows_its_holder_onto_another() {
     let editor = home.session(editor).unwrap();
     for scope in [SCOPE, SEALED] {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.in_scope(scope).insert(part("part", 1, 1))
             })
             .and_then(Acted::executed)

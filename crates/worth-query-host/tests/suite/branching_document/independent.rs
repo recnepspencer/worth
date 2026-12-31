@@ -1,7 +1,7 @@
 use super::*;
 
 fn readers(s: &Session<Documents>) -> (Step, Step, Vec<Step>, Step) {
-    s.act::<Change, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Change {}), |d, _| {
         let document = d.insert(Document { edition: 1 })?;
         let other = d.insert(Document { edition: 2 })?;
         let author = |position, start| Edit {
@@ -64,7 +64,7 @@ fn each_empty_predicate_tracks_the_edge_and_its_own_arrivals() {
     check(1);
     assert_eq!(*calls.lock().unwrap(), [2]);
     for attach in [false, true] {
-        s.act::<Change, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Change {}), |d, _| {
             for &reader in &readers {
                 if attach {
                     d.relate::<DependsOn>(reader, a)?;
@@ -84,7 +84,7 @@ fn each_empty_predicate_tracks_the_edge_and_its_own_arrivals() {
     check(1);
     // An acyclic edge can still violate the declared settlement order.
     let refused = s
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             d.set(a, Edit::SELECTED, Some(b))?;
             d.relate::<DependsOn>(a, b)
         })
@@ -123,9 +123,11 @@ fn reopened_spatial_and_range_watches_require_the_selected_writer_and_partition(
     // A key-only departure must wake just the keyed spatial reader.
     let rekey = |weight| {
         calls.lock().unwrap().clear();
-        s.act::<Change, _>(Run::Fresh, who, None, |d| d.set(a, Edit::WEIGHT, weight))
-            .and_then(Acted::executed)
-            .unwrap();
+        s.act(Run::fresh(who, Change {}), |d, _| {
+            d.set(a, Edit::WEIGHT, weight)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
         assert_eq!(*calls.lock().unwrap(), [1, 7]);
     };
     rekey(2);

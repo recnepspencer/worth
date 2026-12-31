@@ -69,7 +69,7 @@ fn unique_probes_narrow_candidates_and_return_spine_computed_values() {
         .0;
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     editor
-        .act::<Add, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Add {}), |w, _| {
             for (number, sku, revision) in [(1, "red", 1), (2, "red", 2), (3, "blue", 1)] {
                 let row = NewLine {
                     number,
@@ -118,7 +118,7 @@ where
     let (line, _) = home
         .session(who)
         .unwrap()
-        .act::<Add, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, Add {}), |w, _| {
             w.insert(
                 NewLine {
                     number: 7,

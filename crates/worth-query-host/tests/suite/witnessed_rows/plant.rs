@@ -197,9 +197,9 @@ fn open_charging(
             let (x, y, z) = at
                 .parent
                 .map_or((0, 0, 0), |above| (above.x, above.y, above.z));
-            let x = x + reads.field(at.step, Member::X)?;
-            let y = y + reads.field(at.step, Member::Y)?;
-            let z = z + reads.field(at.step, Member::Z)?;
+            let x = x + reads.read_field(at.step, Member::X)?;
+            let y = y + reads.read_field(at.step, Member::Y)?;
+            let z = z + reads.read_field(at.step, Member::Z)?;
             let extent = reads.linked_field::<Shape, _, _>(at.step, Definition::EXTENT)?;
             let solid = reads.linked_field::<Shape, _, _>(at.step, Definition::SOLID)?;
             let extent = extent.ok_or(Unplaced::NoShape)?;
@@ -223,12 +223,14 @@ fn open_charging(
                 Ok(work.charge(pair.load(Ordering::Relaxed), ChargedBytes::ZERO)?)
             });
             // An assembly's own box always meets its parts.
-            if !reads.field(left, PlacedPath::SOLID)? || !reads.field(right, PlacedPath::SOLID)? {
+            if !reads.read_field(left, PlacedPath::SOLID)?
+                || !reads.read_field(right, PlacedPath::SOLID)?
+            {
                 return Ok(None);
             }
             let (left, right) = (
-                reads.field(left, PlacedPath::AREA)?,
-                reads.field(right, PlacedPath::AREA)?,
+                reads.read_field(left, PlacedPath::AREA)?,
+                reads.read_field(right, PlacedPath::AREA)?,
             );
             let min = [0, 1, 2].map(|axis| left.min()[axis].min(right.min()[axis]));
             let max = [0, 1, 2].map(|axis| left.max()[axis].max(right.max()[axis]));
@@ -237,10 +239,10 @@ fn open_charging(
         })
         .produce_pairs::<Project>(move |reads, _, path| {
             drawn();
-            if !reads.field(path, PlacedPath::SOLID)? {
+            if !reads.read_field(path, PlacedPath::SOLID)? {
                 return Ok(None);
             }
-            let area = reads.field(path, PlacedPath::AREA)?;
+            let area = reads.read_field(path, PlacedPath::AREA)?;
             let flat = |corner: [f64; 3]| [corner[0], corner[1]];
             let area = SpatialBox::new(flat(area.min()), flat(area.max())).unwrap();
             Ok(Some(ProjectedAreaOpen { area }))

@@ -64,7 +64,7 @@ pub fn diameter(
     reads: &mut ProducerReads<'_, Diameter>,
     body: EntityRef<Body>,
 ) -> Result<i64, Unproduced<DiameterRefusal>> {
-    let radius = reads.field(body, Body::RADIUS)?;
+    let radius = reads.read_field(body, Body::RADIUS)?;
     let diameter = radius.checked_mul(2);
     Ok(diameter.ok_or(DiameterRefusal::Overflow { radius })?)
 }
@@ -87,7 +87,7 @@ impl ModelRead {
     }
 
     pub fn diameter(&self, id: EntityRef<Body>) -> Result<Option<i64>, Error> {
-        self.at.produced::<Diameter>(id)
+        self.at.output::<Diameter>(id)
     }
 
     pub fn by_radius(&self, radius: i64) -> Result<Vec<EntityRef<Body>>, Error> {

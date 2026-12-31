@@ -325,11 +325,9 @@ fn a_prepared_release_tracks_an_initially_empty_owner_partition() {
     let (s, w) = drawing(&home);
     let other = edit(&s, |d| d.insert(Model { revision: 0 })).unwrap();
     let (_, staged) = s
-        .prepare_preview::<Edit, _, _>(
-            Run::Fresh,
-            s.principal(),
-            None,
-            |d| {
+        .prepare_preview::<_, _, _>(
+            Run::fresh(s.principal(), Edit {}),
+            |d, _| {
                 d.require_unbroken::<Resolve, _>(w.model)?;
                 d.set(other, Model::REVISION, 9)
             },

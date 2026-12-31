@@ -15,7 +15,7 @@ fn cannot_withdraw_a_posted_lot() {
     let who = principal(&home, "keeper", OWNER);
     let mut s = home.session(who).unwrap();
     let ((book, receipt, issue), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let book = d.insert(Book { year: 2026 })?;
             let receipt = d.insert(ReceiptRow {
                 book,
@@ -49,7 +49,7 @@ fn cannot_withdraw_a_posted_lot() {
         match op {
             "withdraw" => {
                 let error = s
-                    .act::<Edit, _>(Run::Fresh, who, None, |d| {
+                    .act(Run::fresh(who, Edit {}), |d, _| {
                         d.set(receipt, ReceiptRow::ACTIVE, false)
                     })
                     .err()
@@ -67,7 +67,7 @@ fn cannot_withdraw_a_posted_lot() {
                 s = home.session(who).unwrap();
             }
             "transfer" => {
-                s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+                s.act(Run::fresh(who, Edit {}), |d, _| {
                     d.set(receipt, ReceiptRow::ACTIVE, false)?;
                     d.insert(ReceiptRow {
                         book,

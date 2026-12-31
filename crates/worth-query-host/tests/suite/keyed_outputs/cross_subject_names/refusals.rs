@@ -42,7 +42,7 @@ fn a_crate_cannot_continue_a_parcel_under_the_same_key() {
     let w = setup(&RamDisk::new(), &["w=first", ""]);
     let before = w.s.pin().unwrap().commit();
     let crossed =
-        w.s.act::<Arrange, _>(Run::Fresh, w.s.principal(), None, |d| {
+        w.s.act(Run::fresh(w.s.principal(), Arrange {}), |d, _| {
             d.set(w.shelves[0], Shelf::PARCELS, text(""))?;
             d.set(w.shelves[1], Shelf::CRATES, text("a<w#1 b<w#2"))
         })
@@ -116,7 +116,7 @@ pub(super) fn clerks<const N: usize>(
     held.sort();
     assert_eq!(held, shown);
     plans.map(|plan| {
-        s.act::<Arrange, _>(Run::Fresh, clerk, None, |d| {
+        s.act(Run::fresh(clerk, Arrange {}), |d, _| {
             d.set(w.shelves[1], Shelf::PARCELS, text(plan))
         })
         .and_then(Acted::executed)

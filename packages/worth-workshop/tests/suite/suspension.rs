@@ -26,13 +26,16 @@ fn a_suspended_plugin_loses_its_token_session_lease_webhooks_and_dispatch() -> T
     let pending = w.ship("ship-1", (ORDER, 1), SHIPMENT_CONFIRMED)?;
     PluginHost::suspend(home, w.desk.sso().identity(), id)?;
     assert_eq!(w.erp_door.get(ERP_ORDERS_PATH, &token)?.status, 401);
-    let around = session.act::<ShipmentUpdate, _>(Run::Fresh, |d| {
-        Ok(d.set(
-            order_ref(ORDER),
-            PurchaseOrder::SHIPMENT,
-            SHIPMENT_CONFIRMED,
-        )?)
-    });
+    let around = session.act(
+        Run::fresh(session.principal(), ShipmentUpdate {}),
+        |d, _| {
+            Ok(d.set(
+                order_ref(ORDER),
+                PurchaseOrder::SHIPMENT,
+                SHIPMENT_CONFIRMED,
+            )?)
+        },
+    );
     assert!(around.is_err(), "its open session is closed");
     assert_eq!(w.complete(&lease, ORDER, 7001)?.status, 409);
     w.pump(&mut worker, || {

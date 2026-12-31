@@ -154,9 +154,14 @@ impl World {
         self.runs.load(Ordering::Relaxed)
     }
 
-    fn write<T>(&self, write: impl FnMut(&mut Draft<'_, Works, Edit>) -> Result<T, Error>) -> T {
+    fn write<T>(
+        &self,
+        mut write: impl FnMut(&mut Draft<'_, Works, Edit>) -> Result<T, Error>,
+    ) -> T {
         let author = &self.at().author;
-        let acted = author.act::<Edit, _>(Run::Fresh, author.principal(), None, write);
+        let acted = author.act(Run::fresh(author.principal(), Edit {}), |draft, _| {
+            write(draft)
+        });
         acted.and_then(Acted::executed).expect("the edit lands").0
     }
 

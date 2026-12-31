@@ -1,25 +1,25 @@
 error[E0271]: type mismatch resolving `<Priced as WorthEntity>::Openness == Openness<true>`
-  --> tests/suite/ui/whole_read_of_a_gated_row.rs:53:26
+  --> tests/suite/ui/whole_read_of_a_gated_row.rs:53:30
    |
-53 |     let _ = snapshot.get(id);
-   |                      --- ^^ type mismatch resolving `<Priced as WorthEntity>::Openness == Openness<true>`
+53 |     let _ = snapshot.get_row(id);
+   |                      ------- ^^ type mismatch resolving `<Priced as WorthEntity>::Openness == Openness<true>`
    |                      |
    |                      required by a bound introduced by this call
    |
 note: expected this to be `Openness<true>`
   --> tests/suite/ui/whole_read_of_a_gated_row.rs:19:10
    |
-19 | #[derive(WorthEntity)]
+19 | #[derive(WorthSchema)]
    |          ^^^^^^^^^^^
    = note: expected struct `Openness<true>`
               found struct `Openness<false>`
    = note: required for `Priced` to implement `AllOpen`
-note: required by a bound in `worth_query_host::read::access::snapshot::<impl PinnedSnapshot<P>>::get`
-  --> src/read/access/snapshot.rs
+note: required by a bound in `get_row`
+  --> src/read/surface.rs
    |
-   |     pub fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error>
-   |                   ^^^^^^^ required by this bound in `worth_query_host::read::access::snapshot::<impl PinnedSnapshot<P>>::get`
-   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
+   |     fn get_row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error>
+   |                   ^^^^^^^ required by this bound in `SnapshotRead::get_row`
+   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Audited as WorthEntity>::Openness == Openness<true>`
   --> tests/suite/ui/whole_read_of_a_gated_row.rs:57:26
@@ -32,17 +32,17 @@ error[E0271]: type mismatch resolving `<Audited as WorthEntity>::Openness == Ope
 note: expected this to be `Openness<true>`
   --> tests/suite/ui/whole_read_of_a_gated_row.rs:27:10
    |
-27 | #[derive(WorthEntity)]
+27 | #[derive(WorthSchema)]
    |          ^^^^^^^^^^^
    = note: expected struct `Openness<true>`
               found struct `Openness<false>`
    = note: required for `Audited` to implement `AllOpen`
-note: required by a bound in `worth_query_host::read::access::snapshot::<impl PinnedSnapshot<P>>::row`
-  --> src/read/access/snapshot.rs
+note: required by a bound in `row`
+  --> src/read/surface.rs
    |
-   |     pub fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
-   |                   ^^^^^^^ required by this bound in `worth_query_host::read::access::snapshot::<impl PinnedSnapshot<P>>::row`
-   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
+   |     fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
+   |               ^^^^^^^ required by this bound in `SnapshotRead::row`
+   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Vault as WorthEntity>::Openness == Openness<true>`
   --> tests/suite/ui/whole_read_of_a_gated_row.rs:61:26
@@ -55,14 +55,14 @@ error[E0271]: type mismatch resolving `<Vault as WorthEntity>::Openness == Openn
 note: expected this to be `Openness<true>`
   --> tests/suite/ui/whole_read_of_a_gated_row.rs:34:10
    |
-34 | #[derive(WorthEntity)]
+34 | #[derive(WorthSchema)]
    |          ^^^^^^^^^^^
    = note: expected struct `Openness<true>`
               found struct `Openness<false>`
    = note: required for `Vault` to implement `AllOpen`
-note: required by a bound in `worth_query_host::read::access::snapshot::<impl PinnedSnapshot<P>>::row`
-  --> src/read/access/snapshot.rs
+note: required by a bound in `row`
+  --> src/read/surface.rs
    |
-   |     pub fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
-   |                   ^^^^^^^ required by this bound in `worth_query_host::read::access::snapshot::<impl PinnedSnapshot<P>>::row`
-   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
+   |     fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
+   |               ^^^^^^^ required by this bound in `SnapshotRead::row`
+   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)

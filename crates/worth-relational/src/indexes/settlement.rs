@@ -195,7 +195,7 @@ impl RowRegion {
             Extent::Reduction(owner, key) => {
                 let slot = schema.group_slot(self.lane.aspect())?;
                 return indexes
-                    .reduced(schema, slot, *owner, key)
+                    .reduction(schema, slot, *owner, key)
                     .map(Observation::Reduction);
             }
             Extent::Gap(range) => {

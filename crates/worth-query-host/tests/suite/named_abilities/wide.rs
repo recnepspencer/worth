@@ -137,7 +137,7 @@ fn seventy_named_abilities_grant_deny_disclose_revoke_and_reopen() {
     let (row, _) = home
         .session(keeper)
         .unwrap()
-        .act::<File, _>(Run::Fresh, keeper, None, |w| {
+        .act(Run::fresh(keeper, File {}), |w, _| {
             w.insert(Dossier { low: 1, high: 2 })
         })
         .and_then(Acted::executed)

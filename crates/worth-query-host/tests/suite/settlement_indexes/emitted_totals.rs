@@ -38,14 +38,14 @@ fn open(disk: &RamDisk) -> Result<Home<Calendar>, Error> {
         })
         .produce::<CountEarlier>(|_, _| Ok(0))
         .produce_rows::<AssignCount>(|r, id, rows| {
-            let end = r.field(id, Booking::END)?;
+            let end = r.read_field(id, Booking::END)?;
             rows.put(
                 Ordinal(0),
                 NewSpan {
                     start: 1,
                     end,
                     label: 1,
-                    area: r.field(id, Booking::AREA)?,
+                    area: r.read_field(id, Booking::AREA)?,
                 },
             )?;
             Ok(1)
@@ -69,7 +69,7 @@ fn emitted_totals_follow_replacements_and_hide_other_classes() -> Result<(), Err
         let s = home.session(who)?;
         let outsider = entrant(&home, "other");
         let ((track, first), _) = s
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 let track = d.insert(Track {
                     calendar: 1,
                     support: 1,
@@ -83,13 +83,15 @@ fn emitted_totals_follow_replacements_and_hide_other_classes() -> Result<(), Err
             .executed()?;
         let total = s
             .pin()?
-            .reduced::<Totals>(&worth_query_decl::GroupRef::<Starts>::new(track, (1,)))?;
+            .reduction::<Totals>(&worth_query_decl::GroupRef::<Starts>::new(track, (1,)))?;
         assert_eq!(pair(total), (n, 4 + 5 * i128::from(n - 1)));
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(first, Booking::END, 9))?
-            .executed()?;
+        s.act(Run::fresh(who, Edit {}), |d, _| {
+            d.set(first, Booking::END, 9)
+        })?
+        .executed()?;
         let total = s
             .pin()?
-            .reduced::<Totals>(&worth_query_decl::GroupRef::<Starts>::new(track, (1,)))?;
+            .reduction::<Totals>(&worth_query_decl::GroupRef::<Starts>::new(track, (1,)))?;
         assert_eq!(pair(total), (n, 9 + 5 * i128::from(n - 1)));
         home.checkpoint()?;
         drop(s);
@@ -98,17 +100,17 @@ fn emitted_totals_follow_replacements_and_hide_other_classes() -> Result<(), Err
         let s = home.session(who)?;
         let recovered = s
             .pin()?
-            .reduced::<Totals>(&worth_query_decl::GroupRef::<Starts>::new(track, (1,)))?;
+            .reduction::<Totals>(&worth_query_decl::GroupRef::<Starts>::new(track, (1,)))?;
         assert_eq!(pair(recovered), pair(total));
         let hidden = home
             .session(outsider)?
             .pin()?
-            .reduced::<Totals>(&worth_query_decl::GroupRef::<Starts>::new(track, (1,)));
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(first))?
+            .reduction::<Totals>(&worth_query_decl::GroupRef::<Starts>::new(track, (1,)));
+        s.act(Run::fresh(who, Edit {}), |d, _| d.delete(first))?
             .executed()?;
         let remaining = s
             .pin()?
-            .reduced::<Totals>(&worth_query_decl::GroupRef::<Starts>::new(track, (1,)))?;
+            .reduction::<Totals>(&worth_query_decl::GroupRef::<Starts>::new(track, (1,)))?;
         assert_eq!(pair(remaining), (n - 1, 5 * i128::from(n - 1)));
         drop(s);
         drop(home);
@@ -116,7 +118,7 @@ fn emitted_totals_follow_replacements_and_hide_other_classes() -> Result<(), Err
         let after = home
             .session(who)?
             .pin()?
-            .reduced::<Totals>(&worth_query_decl::GroupRef::<Starts>::new(track, (1,)))?;
+            .reduction::<Totals>(&worth_query_decl::GroupRef::<Starts>::new(track, (1,)))?;
         assert_eq!(pair(after), pair(remaining));
         assert_eq!(hidden?, worth_query_decl::Reduced::Undisclosed);
         Ok(())
@@ -133,7 +135,7 @@ fn count_only_earlier_probe_does_not_cycle_with_its_downstream_writer() {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
         .produce::<CountEarlier>(|r, id| {
-            let track = r.field(id, Booking::TRACK)?;
+            let track = r.read_field(id, Booking::TRACK)?;
             Ok(r.earlier()
                 .probe::<Windows>(track, &IndexProbe::Stab(Value::Int(5)))?
                 .len() as u64)
@@ -157,7 +159,7 @@ fn count_only_earlier_probe_does_not_cycle_with_its_downstream_writer() {
     let who = principal(&home, "planner", EDITOR);
     let s = home.session(who).unwrap();
     let ((first, second), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, Edit {}), |w, _| {
             let track = w.insert(Track {
                 calendar: 1,
                 support: 2,
@@ -169,6 +171,6 @@ fn count_only_earlier_probe_does_not_cycle_with_its_downstream_writer() {
         .and_then(Acted::executed)
         .unwrap();
     let pin = s.pin().unwrap();
-    assert_eq!(pin.produced::<AssignCount>(first).unwrap(), Some(0));
-    assert_eq!(pin.produced::<AssignCount>(second).unwrap(), Some(1));
+    assert_eq!(pin.output::<AssignCount>(first).unwrap(), Some(0));
+    assert_eq!(pin.output::<AssignCount>(second).unwrap(), Some(1));
 }

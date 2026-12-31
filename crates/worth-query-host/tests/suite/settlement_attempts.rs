@@ -84,7 +84,7 @@ fn open(disk: &RamDisk, script: &Script) -> Home<Depot> {
     Home::<Depot>::builder(RamMedia::new(disk), config())
         .produce::<Busy>(move |reads, bay| {
             told.runs.fetch_add(1, Ordering::SeqCst);
-            let pallets = reads.field(bay, Bay::PALLETS)?;
+            let pallets = reads.read_field(bay, Bay::PALLETS)?;
             if told.greedy.load(Ordering::SeqCst) {
                 reads.with_work(|_, work| Ok(work.charge(1 << 40, ChargedBytes::ZERO)?))?;
             }
@@ -97,7 +97,7 @@ fn open(disk: &RamDisk, script: &Script) -> Home<Depot> {
                 pallets => Ok(pallets > 50),
             }
         })
-        .produce::<Insured>(|reads, bay| Ok(reads.field(bay, Bay::VALUE)? * 2))
+        .produce::<Insured>(|reads, bay| Ok(reads.read_field(bay, Bay::VALUE)? * 2))
         .open()
         .unwrap()
         .0
@@ -133,10 +133,12 @@ type Draft<'a> = worth_query_host::Draft<'a, Depot, Move>;
 
 fn act<T>(
     session: &Session<Depot>,
-    write: impl FnMut(&mut Draft<'_>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut Draft<'_>) -> Result<T, Error>,
 ) -> Result<(T, worth_query_host::Committed), Error> {
     session
-        .act::<Move, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Move {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
 }
 
@@ -214,14 +216,14 @@ fn a_reviewed_merge_counts_a_preview_and_its_landing_only_a_replay() {
     assert_eq!(runs, 1);
     drop(review);
     let head = world.session.pin().unwrap();
-    assert_eq!(head.produced::<Busy>(world.bay).unwrap(), Some(false));
+    assert_eq!(head.output::<Busy>(world.bay).unwrap(), Some(false));
 
     let (_, delta, runs) = world.counted(|| branches.merge_branch(feature, None, None).unwrap());
     let ((executions, previews), attempts) = told(delta);
     assert_eq!((executions, previews, runs), (0, 0, 0));
     assert_eq!(attempts.canonical.replays, 1, "{attempts:?}");
     let head = world.session.pin().unwrap();
-    assert_eq!(head.produced::<Busy>(world.bay).unwrap(), Some(true));
+    assert_eq!(head.output::<Busy>(world.bay).unwrap(), Some(true));
 
     let (_, delta, runs) = world.counted(|| world.put(world.bay, 70).unwrap());
     let direct = AttemptStats {
@@ -242,12 +244,10 @@ fn a_prepared_commit_counts_a_preview_and_publishing_it_nothing() {
     let session = &world.session;
     let (staged, delta, runs) = world.counted(|| {
         session
-            .prepare_preview::<Move, _, _>(
-                Run::Fresh,
-                session.principal(),
-                None,
-                |d| d.set(world.bay, Bay::PALLETS, 60),
-                |(), head| head.produced::<Busy>(world.bay),
+            .prepare_preview::<_, _, _>(
+                Run::fresh(session.principal(), Move {}),
+                |d, _| d.set(world.bay, Bay::PALLETS, 60),
+                |(), head| head.output::<Busy>(world.bay),
             )
             .and_then(PreparedPreview::settled)
             .unwrap()
@@ -270,7 +270,7 @@ fn a_prepared_commit_counts_a_preview_and_publishing_it_nothing() {
     });
     assert_eq!((told(delta).0, runs), ((0, 0), 0));
     let head = session.pin().unwrap();
-    assert_eq!(head.produced::<Busy>(world.bay).unwrap(), Some(true));
+    assert_eq!(head.output::<Busy>(world.bay).unwrap(), Some(true));
 }
 
 #[test]
@@ -281,7 +281,7 @@ fn a_gestures_frames_count_apart_and_its_adoption_runs_nothing() {
     for pallets in [55, 60] {
         let (_, delta, runs) = world.counted(|| {
             gesture
-                .act::<Move, _>(Run::Fresh, who, None, |d| {
+                .act(Run::fresh(who, Move {}), |d, _| {
                     d.set(world.bay, Bay::PALLETS, pallets)
                 })
                 .and_then(Acted::executed)
@@ -326,8 +326,8 @@ fn transcript(world: &World, viewer: &Session<Depot>) -> String {
         .map(|row| {
             let bay = row.id().unwrap();
             let view = pin.view(bay).unwrap();
-            let insured = pin.produced::<Insured>(bay);
-            (view.pallets, view.value, pin.produced::<Busy>(bay), insured)
+            let insured = pin.output::<Insured>(bay);
+            (view.pallets, view.value, pin.output::<Busy>(bay), insured)
         })
         .collect();
     let hidden = pin.view(world.bay).map(|view| view.value);

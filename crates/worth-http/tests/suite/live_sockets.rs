@@ -61,12 +61,14 @@ struct World {
 
 fn edit<R>(
     editor: &Session<Shelf>,
-    edit: impl FnMut(&mut Draft<'_, Shelf, Edit>) -> Result<R, worth_query_host::Error>,
+    mut edit: impl FnMut(&mut Draft<'_, Shelf, Edit>) -> Result<R, worth_query_host::Error>,
 ) -> Test<R> {
     Ok(
-        (editor.act::<Edit, _>(Run::Fresh, editor.principal(), None, edit)?)
-            .executed()?
-            .0,
+        (editor.act(Run::fresh(editor.principal(), Edit {}), |draft, _| {
+            edit(draft)
+        })?)
+        .executed()?
+        .0,
     )
 }
 
@@ -261,7 +263,9 @@ fn a_visible_move_under_inherited_rights_closes_the_socket_for_a_fresh_page() ->
     let mut r = w.server.reactor()?;
     let (socket, _) = ws(&mut r)?;
     editor
-        .act::<Update, _>(Run::Fresh, w.teller, None, |d| d.move_scope(first, HIDDEN))?
+        .act(Run::fresh(w.teller, Update {}), |d, _| {
+            d.move_scope(first, HIDDEN)
+        })?
         .executed()?;
     let mut out = Vec::new();
     assert!(r.step(socket, &[], &mut out)?.closed);

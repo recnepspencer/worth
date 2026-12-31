@@ -56,11 +56,9 @@ fn reverted(w: &World) -> (i64, Vec<usize>) {
 fn published(w: &World) -> (i64, Vec<usize>) {
     let (total, staged) = w
         .maker
-        .prepare_preview::<Cut, _, _>(
-            Run::Fresh,
-            w.maker.principal(),
-            None,
-            |d| {
+        .prepare_preview::<_, _, _>(
+            Run::fresh(w.maker.principal(), Cut {}),
+            |d, _| {
                 d.set(w.ids[0], Blank::SIDE, 10)?;
                 d.set(w.ids[1], Blank::SIDE, 20)
             },

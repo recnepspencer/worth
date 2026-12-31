@@ -16,7 +16,7 @@ use super::fixture::{
 
 /// Whether `session` may rename `row`, by trying.
 fn renames(session: &Session<Cad>, row: EntityRef<Part>) -> bool {
-    let renamed = session.act::<Edit, _>(Run::Fresh, row.id(), None, |w| {
+    let renamed = session.act(Run::fresh(row, Edit {}), |w, _| {
         w.set(row, Part::NAME, text("renamed"))
     });
     renamed.and_then(Acted::executed).is_ok()
@@ -24,7 +24,7 @@ fn renames(session: &Session<Cad>, row: EntityRef<Part>) -> bool {
 
 /// Whether `session` may insert a part into `scope`, by trying.
 fn inserts(session: &Session<Cad>, scope: worth_query_decl::ScopeKey) -> bool {
-    let inserted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+    let inserted = session.act(Run::fresh(session.principal(), Edit {}), |w, _| {
         w.in_scope(scope).insert(part("probe", 0, 0))
     });
     inserted.and_then(Acted::executed).is_ok()
@@ -44,7 +44,7 @@ fn forks(session: &Session<Cad>, name: &str) -> bool {
 
 fn bolt(session: &Session<Cad>) -> EntityRef<Part> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 1, 1))
         })
         .and_then(Acted::executed)
@@ -99,7 +99,7 @@ fn world(held: bool) -> (Home<Cad>, Session<Cad>, Option<(EntityId, BranchId)>) 
     let (home, editor) = editor_home();
     let placed = held.then(|| {
         let (row, _) = editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.in_scope(EDITED_ELSEWHERE[0]).insert(part("hidden", 2, 2))
             })
             .and_then(Acted::executed)

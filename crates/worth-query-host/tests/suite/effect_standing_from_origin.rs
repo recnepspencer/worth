@@ -28,7 +28,7 @@ fn forked_twin(unsent: Option<u64>) -> (Home<Ops>, Session<Ops>, BranchId, u64) 
         Some(id) => id,
         None => {
             let (_, sent) = session
-                .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(1)))
+                .act(Run::fresh(row, Notify {}), |w, _| w.send_effect(intent(1)))
                 .and_then(Acted::executed)
                 .unwrap();
             sent.effects()[0]
@@ -48,7 +48,7 @@ fn decide(
     race: impl FnOnce(),
 ) -> (Result<(), Error>, u32) {
     let (mut race, mut runs) = (Some(race), 0);
-    let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+    let acted = session.act(Run::fresh(session.principal(), Edit {}), |w, _| {
         runs += 1;
         w.require_current_effect(id, origin)?;
         if let Some(race) = race.take() {
@@ -170,7 +170,7 @@ fn deleting_the_origin_mid_attempt_reruns_and_refuses() {
     sender.branches().switch(branch).unwrap();
     let row = ticket(&sender);
     let (_, receipt) = sender
-        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(1)))
+        .act(Run::fresh(row, Notify {}), |w, _| w.send_effect(intent(1)))
         .and_then(Acted::executed)
         .unwrap();
     let id = receipt.effects()[0];
@@ -190,7 +190,7 @@ fn undoing_the_emitting_commit_mid_attempt_reruns_and_refuses() {
     let (home, sender, who) = ops(&clock());
     let row = ticket(&sender);
     let (_, receipt) = sender
-        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| {
+        .act(Run::fresh(row, Notify {}), |w, _| {
             w.set(row, super::effects_and_schedules::Ticket::SENT, 1)?;
             w.send_effect(intent(1))
         })

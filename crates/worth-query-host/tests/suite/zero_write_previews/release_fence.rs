@@ -73,7 +73,7 @@ fn inspected(
 /// Commits a new size for `doc`, moving the home's head and no edge.
 fn resize(editor: &Session<Drive>, doc: EntityRef<Doc>) {
     editor
-        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
             w.set(doc, Doc::SIZE, 8)
         })
         .and_then(Acted::executed)

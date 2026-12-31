@@ -55,7 +55,7 @@ fn a_newly_hidden_match_outside_the_limit_cannot_influence_the_returned_score() 
         GrantTarget::Scope(elsewhere),
     );
     let ((a, b, folder), _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             let a = w.insert(Doc { body: text("gear") })?;
             let b = w.insert(Doc {
                 body: text("gear shaft bolt"),
@@ -88,7 +88,7 @@ fn a_newly_hidden_match_outside_the_limit_cannot_influence_the_returned_score() 
     let both = score();
     clock.arm(1, move || {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.relate::<Filed>(b, folder)
             })
             .and_then(Acted::executed)

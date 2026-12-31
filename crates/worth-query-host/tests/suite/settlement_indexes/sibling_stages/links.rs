@@ -39,7 +39,7 @@ fn earlier_inspections_supply_assignments_from_a_later_stage() {
             Ok(count)
         })
         .produce_rows::<Allocate>(|r, id, rows| {
-            let track = r.field(id, Inspection::TRACK)?;
+            let track = r.read_field(id, Inspection::TRACK)?;
             rows.link::<AssignedTo>(id.into(), track.into())?;
             Ok(1)
         })
@@ -48,7 +48,7 @@ fn earlier_inspections_supply_assignments_from_a_later_stage() {
         .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         let track = d.insert(Track {
             calendar: 1,
             support: 1,
@@ -67,7 +67,7 @@ fn earlier_inspections_supply_assignments_from_a_later_stage() {
         .unwrap()
         .rows()
         .iter()
-        .map(|row| pin.produced::<Count>(row.id().unwrap()).unwrap())
+        .map(|row| pin.output::<Count>(row.id().unwrap()).unwrap())
         .collect::<Vec<_>>();
     assert_eq!(counts, [Some(0), Some(0), Some(2), Some(2)]);
 }
@@ -86,7 +86,7 @@ fn refused_assignment(dependency: Dependency) {
         })
         .produce_rows::<Split>(split)
         .produce::<Count>(move |r, id| {
-            if r.field(id, Inspection::TIME)? >= 0 {
+            if r.read_field(id, Inspection::TIME)? >= 0 {
                 return Ok(0);
             }
             let assigned = match dependency {
@@ -97,13 +97,13 @@ fn refused_assignment(dependency: Dependency) {
             Ok(assigned.len() as u64)
         })
         .produce_rows::<Allocate>(move |r, id, rows| {
-            let track = r.field(id, Inspection::TRACK)?;
+            let track = r.read_field(id, Inspection::TRACK)?;
             let assign = match dependency {
                 Dependency::Direct => true,
                 // An empty range would justify its own continued absence.
                 Dependency::Feedback => r.output::<Count>(id)? != Some(0),
                 Dependency::SameStage => {
-                    if r.field(id, Inspection::TIME)? < 0 {
+                    if r.read_field(id, Inspection::TIME)? < 0 {
                         let _caught = r.incoming::<AssignedTo>(track);
                     }
                     false
@@ -120,7 +120,7 @@ fn refused_assignment(dependency: Dependency) {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let ((track, booking), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -136,7 +136,7 @@ fn refused_assignment(dependency: Dependency) {
         matches!(dependency, Dependency::Direct)
     );
     // Enable the read on the first inspection without replacing either endpoint.
-    let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    let result = s.act(Run::fresh(who, Edit {}), |d, _| {
         d.set(booking, Booking::START, -1)
     });
     assert!(
@@ -148,7 +148,7 @@ fn refused_assignment(dependency: Dependency) {
             })
         ),
         "{result:?}, published count: {:?}",
-        s.pin().unwrap().produced::<Count>(inspection)
+        s.pin().unwrap().output::<Count>(inspection)
     );
     assert_eq!(s.pin().unwrap().commit(), before.commit());
 }

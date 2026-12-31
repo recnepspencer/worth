@@ -16,7 +16,7 @@ fn y(session: &Session<Cad>, part: EntityRef<Part>) -> i64 {
 
 fn set_y(session: &Session<Cad>, part: EntityRef<Part>, y: i64) -> Result<(), Error> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.set(part, Part::Y, y)
         })
         .and_then(Acted::executed)
@@ -27,7 +27,7 @@ fn set_y(session: &Session<Cad>, part: EntityRef<Part>, y: i64) -> Result<(), Er
 fn marked() -> (Home<Cad>, Session<Cad>, EntityRef<Part>, BranchId) {
     let (home, session) = editor_home();
     let (bolt, _) = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 0, 0))
         })
         .and_then(Acted::executed)

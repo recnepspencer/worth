@@ -37,7 +37,7 @@ fn a_merge_consumes_parcels_retired_by_a_deleted_shelf_and_by_a_live_one() {
 
     let before = w.s.pin().unwrap();
     let abandoned =
-        w.s.act::<Arrange, ()>(Run::Fresh, w.s.principal(), None, |d| {
+        w.s.act::<_, ()>(Run::fresh(w.s.principal(), Arrange {}), |d, _| {
             d.set(w.shelves[3], Shelf::PARCELS, text("both<left+middle"))?;
             d.set(w.shelves[1], Shelf::PARCELS, text(""))?;
             d.delete(w.shelves[0])?;
@@ -145,7 +145,7 @@ fn a_deleted_warehouse_hides_every_parcel_name_until_undo_returns_them() {
     w.plan(&[(0, ""), (1, "v=second a<w#1 b<w#2")]).unwrap();
     let v = w.name(1, "v");
     let a = w.name(1, "a");
-    w.s.act::<Arrange, _>(Run::Fresh, w.s.principal(), None, |d| {
+    w.s.act(Run::fresh(w.s.principal(), Arrange {}), |d, _| {
         for &shelf in &w.shelves {
             d.delete(shelf)?;
         }

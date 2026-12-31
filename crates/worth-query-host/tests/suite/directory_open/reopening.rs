@@ -50,7 +50,7 @@ fn reopen_for_owner() {
                 let owner = home.governance().find_principal(b"owner").unwrap().0;
                 home.session(owner)
                     .unwrap()
-                    .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {
+                    .act(Run::fresh(owner, DriveEdit {}), |draft, _| {
                         draft.insert(Doc { size })
                     })
                     .and_then(worth_query_host::Acted::executed)

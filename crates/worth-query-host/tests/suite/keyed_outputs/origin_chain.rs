@@ -64,8 +64,8 @@ fn every_hop_controls_disclosure_retirement_and_recreation() {
         .produce_rows::<Build>(|r, g, rows| {
             let mut hops = Vec::new();
             for id in r.members(&g)? {
-                let slot = r.field(id, Generator::SLOT)?;
-                let origin = r.field(id, Generator::SUBSTITUTE)?.unwrap_or(id);
+                let slot = r.read_field(id, Generator::SLOT)?;
+                let origin = r.read_field(id, Generator::SUBSTITUTE)?.unwrap_or(id);
                 hops.push(Hop(origin, slot));
             }
             hops.sort_by_key(|h| h.1);
@@ -85,7 +85,7 @@ fn every_hop_controls_disclosure_retirement_and_recreation() {
     let who = principal(&home, "writer", OWNER);
     let s = home.session(who).unwrap();
     let ((book, mut ids, foreign), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let book = d.insert(Book { number: 1 })?;
             let other = d.insert(Book { number: 2 })?;
             let foreign = d.insert(generator(other, 0))?;
@@ -111,7 +111,7 @@ fn every_hop_controls_disclosure_retirement_and_recreation() {
         assert_eq!(old.len(), 1);
         assert!(seen.insert(old[0]));
         let refused = s
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 d.set(*id, Generator::SUBSTITUTE, Some(foreign))
             })
             .and_then(Acted::executed);
@@ -126,22 +126,22 @@ fn every_hop_controls_disclosure_retirement_and_recreation() {
             "{refused:?}"
         );
         assert_eq!(before, s.pin().unwrap().commit());
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(*id))
+        s.act(Run::fresh(who, Edit {}), |d, _| d.delete(*id))
             .and_then(Acted::executed)
             .unwrap();
         assert!(items().is_empty());
         let retired = *id;
         *id = s
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 d.insert(generator(book, i as u32 + 1))
             })
             .and_then(Acted::executed)
             .unwrap()
             .0;
         assert_ne!(*id, retired);
-        assert!(s.pin().unwrap().get(old[0]).unwrap().is_none());
+        assert!(s.pin().unwrap().get_row(old[0]).unwrap().is_none());
         let stale = s
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 d.set(*id, Generator::SUBSTITUTE, Some(retired))
             })
             .and_then(Acted::executed);

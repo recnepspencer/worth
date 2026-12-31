@@ -65,7 +65,7 @@ fn sync_postings(births: Births, route: SyncRoute) {
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let ((book, receipt), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let book = d.insert(Book { year: 2026 })?;
             Ok((
                 book,
@@ -93,7 +93,7 @@ fn sync_postings(births: Births, route: SyncRoute) {
             .unwrap()
     };
     let post = || {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Issue {
                 book,
                 number: 7,
@@ -107,7 +107,7 @@ fn sync_postings(births: Births, route: SyncRoute) {
     };
     let activate = |branch| {
         branches.switch(branch).unwrap();
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             d.set(receipt, ReceiptRow::ACTIVE, true)
         })
         .unwrap();
@@ -139,8 +139,10 @@ fn sync_postings(births: Births, route: SyncRoute) {
         if accepting != MAIN {
             branches.switch(MAIN).unwrap();
             // Force a real merge even when MAIN inherits the integration lot.
-            s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(book, Book::YEAR, 2027))
-                .unwrap();
+            s.act(Run::fresh(who, Edit {}), |d, _| {
+                d.set(book, Book::YEAR, 2027)
+            })
+            .unwrap();
             assert!(s.pin().unwrap().query(Lots).unwrap().rows().is_empty());
             if matches!(births, Births::Independent | Births::Common) {
                 main = activate(MAIN);
@@ -153,7 +155,7 @@ fn sync_postings(births: Births, route: SyncRoute) {
         (first, retained, main)
     };
     if matches!(route, SyncRoute::Replace) {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             d.delete(first)?;
             d.set(receipt, ReceiptRow::ACTIVE, false)
         })

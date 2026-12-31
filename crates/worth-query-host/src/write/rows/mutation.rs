@@ -38,7 +38,7 @@ impl crate::write::DraftCore<'_> {
         Ok(EntityRef::new(id)?)
     }
 
-    pub(in crate::write) fn insert_class_child_keyed<E: worth_query_decl::ClassChild>(
+    pub(in crate::write) fn insert_child<E: worth_query_decl::ClassChild>(
         &mut self,
         owner: EntityRef<E::Owner>,
         key: &[u8],

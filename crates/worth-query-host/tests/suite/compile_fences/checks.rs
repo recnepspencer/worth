@@ -70,7 +70,7 @@ pub fn lawful(
     bin: EntityRef<Bin>,
 ) -> Result<[CheckVerdict; 2], Error> {
     let _ = builder
-        .produce::<CheckCount>(|reads, bin| match reads.field(bin, Bin::COUNTED)? {
+        .produce::<CheckCount>(|reads, bin| match reads.read_field(bin, Bin::COUNTED)? {
             counted if counted < 0 => Err(CountReason::Short { by: -counted }.into()),
             counted => Ok(Verdict::Proved(counted)),
         })
@@ -79,6 +79,7 @@ pub fn lawful(
             let stop: ProducerStop = charged.err().ok_or(WeightReason::NotWeighed)?;
             Err(stop.into())
         });
+    let _ = pin.output::<Weight>(bin)?;
     Ok([
         pin.check::<CheckCount>(bin)?,
         pin.check::<CheckLot>(&worth_query_decl::GroupRef::<Lots>::new(bin, (7,)))?,

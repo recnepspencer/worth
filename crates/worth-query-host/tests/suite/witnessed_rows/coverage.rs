@@ -156,9 +156,11 @@ struct World {
 
 fn edit<T>(
     author: &Session<Approving>,
-    write: impl FnMut(&mut Draft<'_, Approving, Approve>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Approving, Approve>) -> Result<T, Error>,
 ) -> T {
-    let acted = author.act::<Approve, _>(Run::Fresh, author.principal(), None, write);
+    let acted = author.act(Run::fresh(author.principal(), Approve {}), |draft, _| {
+        write(draft)
+    });
     acted.and_then(Acted::executed).unwrap().0
 }
 
@@ -166,7 +168,7 @@ fn edit<T>(
 fn open(disk: &RamDisk) -> (Home<Approving>, Session<Approving>) {
     let home = Home::<Approving>::builder(RamMedia::new(disk), config())
         .produce_paths::<PlacePaths>(|reads, at| {
-            let offset = reads.field(at.step, Step::OFFSET)?;
+            let offset = reads.read_field(at.step, Step::OFFSET)?;
             if offset < 0 {
                 return Err(Unplaced::MissingPose.into());
             }
@@ -178,22 +180,22 @@ fn open(disk: &RamDisk) -> (Home<Approving>, Session<Approving>) {
             }))
         })
         .produce_pairs::<ReviewPaths>(|reads, path, _| {
-            let pose = reads.field(path, PlacedPath::POSE)?;
+            let pose = reads.read_field(path, PlacedPath::POSE)?;
             Ok(Some(ReviewedOpen { pose }))
         })
         .produce_pairs::<ApprovePaths>(|reads, reviewed, _| {
-            let pose = reads.field(reviewed, Reviewed::POSE)?;
+            let pose = reads.read_field(reviewed, Reviewed::POSE)?;
             Ok(Some(ApprovedOpen { pose }))
         })
         .produce_pairs::<Assign>(|reads, inspector, _| {
-            let grade = reads.field(inspector, Inspector::GRADE)?;
+            let grade = reads.read_field(inspector, Inspector::GRADE)?;
             if grade < 0 {
                 return Err(Unassigned::NoGrade.into());
             }
             Ok(Some(AssignedOpen { grade }))
         })
         .produce_pairs::<Countersign>(|reads, assigned, _| {
-            let grade = reads.field(assigned, Assigned::GRADE)?;
+            let grade = reads.read_field(assigned, Assigned::GRADE)?;
             Ok(Some(CountersignedOpen { grade }))
         })
         .open()

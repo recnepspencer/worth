@@ -245,7 +245,7 @@ fn the_sync_plugins_own_session_writes_no_line_on_main() -> Test {
     w.draft(ORDER)?;
     let sync = PluginHost::open_session(w.desk.home(), w.sync.installed.plugin_id())?;
     let line = line_ref(BOLTS.0, BOLTS.1);
-    let revised = sync.act::<RevisePrice, _>(Run::Fresh, |d| {
+    let revised = sync.act(Run::fresh(sync.principal(), RevisePrice {}), |d, _| {
         Ok(d.set(line, PoLine::UNIT_PRICE_CENTS, QUOTED)?)
     });
     assert!(
@@ -265,7 +265,7 @@ fn the_sync_plugins_own_session_writes_no_line_on_main() -> Test {
         approved_unit_price_cents: 1,
         line_total_cents: 0,
     };
-    let drafted = sync.act::<DraftOrder, _>(Run::Fresh, |d| {
+    let drafted = sync.act(Run::fresh(sync.principal(), DraftOrder {}), |d, _| {
         Ok(d.in_scope(line_scope())
             .insert_keyed(&line_key(ORDER, 3), rogue())?)
     });
@@ -276,7 +276,7 @@ fn the_sync_plugins_own_session_writes_no_line_on_main() -> Test {
     );
     // The orders' scope, which it writes, holds no line MAIN lands: keyed
     // or not, the gate refuses it.
-    let keyed = sync.act::<DraftOrder, _>(Run::Fresh, |d| {
+    let keyed = sync.act(Run::fresh(sync.principal(), DraftOrder {}), |d, _| {
         let line = d
             .in_scope(order_scope())
             .insert_keyed(&line_key(ORDER, 3), rogue())?;
@@ -287,7 +287,7 @@ fn the_sync_plugins_own_session_writes_no_line_on_main() -> Test {
         "{:?}",
         keyed.map(drop)
     );
-    let unkeyed = sync.act::<DraftOrder, _>(Run::Fresh, |d| {
+    let unkeyed = sync.act(Run::fresh(sync.principal(), DraftOrder {}), |d, _| {
         let line = d.in_scope(order_scope()).insert(rogue())?;
         Ok(line)
     });

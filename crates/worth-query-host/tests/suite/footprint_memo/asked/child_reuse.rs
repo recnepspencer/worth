@@ -241,7 +241,7 @@ fn parent_persists_a_work_refusal_but_cannot_hide_or_save_a_work_stop() {
     assert_eq!(
         s.pin()
             .unwrap()
-            .ask::<Quote>(&stop)
+            .with_job(|job| job.ask::<Quote>(&stop))
             .unwrap_err()
             .interruption(),
         Some(Stop::Execution(ExecutionStop::BudgetExceeded))

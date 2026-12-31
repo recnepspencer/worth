@@ -197,7 +197,7 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
         })?
         .build()?;
     let req = home.session(requester)?;
-    let filed = req.act::<File, _>(Run::Fresh, requester, None, |d| {
+    let filed = req.act(Run::fresh(requester, File {}), |d, _| {
         let tag = BoundedString::new("staged-job")?;
         d.in_scope(scope).insert(Entry { tag })
     })?;
@@ -208,8 +208,8 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
         max_attempts: 3,
     };
     let job = req
-        .try_act::<RequestJob, _, Error>(Run::Fresh, entry.id(), None, |d| {
-            let asked = d.ask::<Verdict>(entry)?;
+        .try_act::<_, _, Error>(Run::fresh(entry, RequestJob {}), |d, _| {
+            let asked = d.request_answer::<Verdict>(entry)?;
             jobs.dispatch::<StagedJob>(d, &asked, options)
         })?
         .executed()?

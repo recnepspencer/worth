@@ -62,7 +62,7 @@ fn withdrawn_lot(attempt: Attempt) {
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let ((book, receipt), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let book = d.insert(Book { year: 2026 })?;
             Ok((
                 book,
@@ -83,7 +83,7 @@ fn withdrawn_lot(attempt: Attempt) {
             .unwrap()
     };
     let active = |value| {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             d.set(receipt, ReceiptRow::ACTIVE, value)
         })
         .unwrap();
@@ -124,7 +124,7 @@ fn withdrawn_lot(attempt: Attempt) {
         // Use competing numbers to force a manual choice. Transfer key 7
         // between receipts on the same book to retain its exact holder.
         let number = |n| {
-            s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+            s.act(Run::fresh(who, Edit {}), |d, _| {
                 d.set(receipt, ReceiptRow::NUMBER, n)
             })
             .unwrap();
@@ -169,7 +169,7 @@ fn withdrawn_lot(attempt: Attempt) {
     };
     assert_eq!(lot(), holder);
     let (issue, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Issue {
                 book,
                 number: 7,
@@ -220,7 +220,7 @@ pub(super) fn keep_lot(
         .id()
         .unwrap();
     let (alternate, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.set(receipt, ReceiptRow::NUMBER, 9)?;
             d.insert(ReceiptRow {
                 book,
@@ -242,7 +242,7 @@ pub(super) fn keep_lot(
         .land(choices, None)
         .unwrap();
     assert_eq!(s.pin().unwrap().row(receipt).unwrap().number, 9);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.delete(alternate)?;
         d.set(receipt, ReceiptRow::NUMBER, 7)
     })

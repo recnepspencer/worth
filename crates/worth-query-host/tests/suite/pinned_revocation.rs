@@ -22,7 +22,7 @@ use super::fixture::{
 fn analyst_world(parts: usize) -> (Home<Cad>, Session<Cad>, Session<Cad>, Vec<EntityRef<Part>>) {
     let (home, editor) = editor_home();
     let (ids, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             (0..parts)
                 .map(|i| w.insert(part(&format!("p{i}"), i as i64, 1)))
                 .collect::<Result<Vec<_>, _>>()
@@ -78,13 +78,15 @@ fn a_snapshot_pinned_before_a_revocation_withholds_every_revoked_sensitive_field
 fn a_snapshot_pinned_before_a_revocation_answers_a_revoked_row_exactly_as_an_absent_one() {
     let (home, editor, analyst, ids) = analyst_world(1);
     let (ghost, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("ghost", 9, 9))
         })
         .and_then(Acted::executed)
         .unwrap();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(ghost))
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
+            w.delete(ghost)
+        })
         .and_then(Acted::executed)
         .unwrap();
     let pinned = analyst.pin().unwrap();
@@ -115,7 +117,7 @@ fn unrelated_commits_leave_the_disclosure_fingerprint_byte_identical() {
     let before = pinned.disclosure_fingerprint().unwrap();
     for i in 0..5 {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.insert(part(&format!("late{i}"), i, i))
             })
             .and_then(Acted::executed)
@@ -173,7 +175,7 @@ fn a_lapsing_grant_window_moves_the_fingerprint_and_reaches_a_pinned_snapshot() 
     );
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let (bolt, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 1, 1))
         })
         .and_then(Acted::executed)
@@ -221,7 +223,7 @@ fn revoking_enter_closes_snapshots_and_change_streams_already_open() {
         GrantTarget::Branch(worth_query_host::MAIN),
     );
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("late", 1, 1))
         })
         .and_then(Acted::executed)
@@ -265,7 +267,7 @@ fn revoking_enter_refuses_a_poll_of_a_stream_that_lagged() {
     let mut stream = analyst.changes().unwrap();
     for name in ["bolt", "nut"] {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.insert(part(name, 1, 1))
             })
             .and_then(Acted::executed)

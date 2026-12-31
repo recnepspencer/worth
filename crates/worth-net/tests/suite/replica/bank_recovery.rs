@@ -23,7 +23,7 @@ pub(super) fn changes(w: &World) -> Test {
     let feature = session.branches().create("deposit")?;
     session.branches().switch(feature)?;
     session
-        .act::<Update, _>(Run::Fresh, w.author, None, |d| {
+        .act(Run::fresh(w.author, Update {}), |d, _| {
             d.set(w.row, Account::BALANCE, 85)
         })?
         .executed()?;
@@ -33,7 +33,7 @@ pub(super) fn changes(w: &World) -> Test {
     upload.push(&[42; 65536])?;
     let ticket = upload.commit()?;
     let (attachment, _) = session
-        .act::<Update, _>(Run::Fresh, w.author, None, |d| {
+        .act(Run::fresh(w.author, Update {}), |d, _| {
             d.in_scope(SCOPE);
             let row = d.insert(Attachment { file: None })?;
             d.attach_blob(row, Attachment::FILE, ticket)?;
@@ -41,7 +41,7 @@ pub(super) fn changes(w: &World) -> Test {
         })?
         .executed()?;
     session
-        .act::<Update, _>(Run::Fresh, w.author, None, |d| d.delete(attachment))?
+        .act(Run::fresh(w.author, Update {}), |d, _| d.delete(attachment))?
         .executed()?;
     w.home.govern(|tx| {
         tx.revoke(

@@ -4,7 +4,7 @@ use super::*;
 fn a_reference_gate_and_a_deadline_gate_each_guard_the_same_branch() {
     let (time, _home, s) = world();
     let (face, datum) = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
             let model = d.insert(Model { revision: 0 })?;
             let face = d.insert(Face { model, area: 1 })?;
             d.name_entity(face, "pick.faces", b"original")?;
@@ -18,13 +18,13 @@ fn a_reference_gate_and_a_deadline_gate_each_guard_the_same_branch() {
         .0;
     let before = s.branch_head().unwrap();
     let broken = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| d.delete(face))
+        .act(Run::fresh(s.principal(), Edit {}), |d, _| d.delete(face))
         .unwrap_err();
     assert_eq!(broken.gate(), Some(REFERENCES.id()));
     assert_eq!(broken.spec().gate_subject, Some(datum.id()));
     time.advance(Duration::from_micros(1)).unwrap();
     let expired = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
             d.set(face, Face::AREA, 2)
         })
         .unwrap_err();
@@ -37,7 +37,7 @@ fn a_reference_gate_and_a_deadline_gate_each_guard_the_same_branch() {
 fn indexed_current_gate_checks_unchanged_rows_on_the_actual_candidate_at_publication() {
     let (time, home, s) = world();
     let term = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
             d.insert(Term { until: Some(at(1)) })
         })
         .and_then(Acted::executed)
@@ -47,17 +47,15 @@ fn indexed_current_gate_checks_unchanged_rows_on_the_actual_candidate_at_publica
     let writer = home
         .session(principal(&home, "writer", &[Ability::Read, Ability::Write]))
         .unwrap();
-    let denied = writer.act::<Edit, _>(Run::Fresh, writer.principal(), None, |d| {
+    let denied = writer.act(Run::fresh(writer.principal(), Edit {}), |d, _| {
         d.rely_on_valid(term)
     });
     assert!(matches!(denied, Err(Error::Withheld { .. })));
     let before = s.branch_head().unwrap();
     let ((), staged) = s
-        .prepare_preview::<Edit, _, _>(
-            Run::Fresh,
-            s.principal(),
-            None,
-            |d| d.set(other, Quote::PRICE, 1),
+        .prepare_preview::<_, _, _>(
+            Run::fresh(s.principal(), Edit {}),
+            |d, _| d.set(other, Quote::PRICE, 1),
             |(), _| Ok(()),
         )
         .and_then(PreparedPreview::settled)
@@ -78,7 +76,7 @@ fn indexed_current_gate_checks_unchanged_rows_on_the_actual_candidate_at_publica
         rely(&s, other, || {}).unwrap_err().gate(),
         Some(CURRENT.id())
     );
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         d.set(term, Term::UNTIL, None)
     })
     .unwrap();
@@ -99,7 +97,7 @@ fn deadline_trace_matches_disclosure_and_both_seal_samples_even_after_recovery()
     let next = |display: &mut worth_query_host::LiveDisplay<Orders>, rows: &[Row]| {
         let o = offered(display);
         for &row in rows {
-            let _ = o.shown().pin().get(row).unwrap();
+            let _ = o.shown().pin().get_row(row).unwrap();
         }
         assert_eq!(display.accept(o).unwrap(), Accepted::Shown);
         display

@@ -21,7 +21,7 @@ fn an_absorption_is_undone_redone_and_recovered_with_its_commit() {
 
         let before = w.s.pin().unwrap().commit();
         let abandoned =
-            w.s.act::<Arrange, ()>(Run::Fresh, w.s.principal(), None, |d| {
+            w.s.act::<_, ()>(Run::fresh(w.s.principal(), Arrange {}), |d, _| {
                 for (shelf, plan) in plans {
                     d.set(w.shelves[shelf], Shelf::PARCELS, text(plan))?;
                 }

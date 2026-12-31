@@ -12,7 +12,7 @@ fn due_schedules_run_and_shutdown_drains_before_close() -> Test {
     let period = TickSpan::new(1_000_000).ok_or("invalid interval")?;
     w.home
         .session(w.author)?
-        .act::<Update, _>(Run::Fresh, w.author, None, |draft| {
+        .act(Run::fresh(w.author, Update {}), |draft, _| {
             draft.schedule::<Update>(
                 b"rates",
                 Temporal::Interval {
@@ -260,7 +260,7 @@ fn bounded_driver_wakes_for_an_earlier_insert_and_never_blocks_revocation() -> T
         let (mut client, mut socket) = network_peer(addr, &server, &device, key)?;
         w.home
             .session(w.author)?
-            .act::<bank_program::Notify, _>(Run::Fresh, w.row.id(), None, |draft| {
+            .act(Run::fresh(w.row, bank_program::Notify {}), |draft, _| {
                 for operation in 1..=2 {
                     draft.send_effect(EffectIntent {
                         destination: 7,
@@ -277,7 +277,7 @@ fn bounded_driver_wakes_for_an_earlier_insert_and_never_blocks_revocation() -> T
         // blocked. Effect two must still await its predecessor.
         w.home
             .session(w.author)?
-            .act::<Update, _>(Run::Fresh, w.author, None, |draft| {
+            .act(Run::fresh(w.author, Update {}), |draft, _| {
                 draft
                     .schedule::<Update>(b"rates", Temporal::AtOrAfter(worth_query_host::Tick::ZERO))
             })?

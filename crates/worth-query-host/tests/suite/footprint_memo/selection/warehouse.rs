@@ -114,7 +114,7 @@ fn audited(disk: &RamDisk, item_first: bool) -> Home<Warehouse> {
                 others()?;
             }
             assert!(r.exists(asked.item)?);
-            let qty = r.produced::<Qty, _>(asked.item)?.unwrap();
+            let qty = r.output::<Qty>(asked.item)?.unwrap();
             let tare = r.row(asked.item)?.tare_grams;
             if item_first {
                 others()?;
@@ -128,9 +128,9 @@ fn audited(disk: &RamDisk, item_first: bool) -> Home<Warehouse> {
 
 fn update<T>(
     s: &Session<Warehouse>,
-    f: impl FnMut(&mut Draft<'_, Warehouse, Update>) -> Result<T, Error>,
+    mut f: impl FnMut(&mut Draft<'_, Warehouse, Update>) -> Result<T, Error>,
 ) -> T {
-    s.act::<Update, _>(Run::Fresh, s.principal(), None, f)
+    s.act(Run::fresh(s.principal(), Update {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -311,7 +311,7 @@ fn boundary(units: u64, item_first: bool) -> Vec<u8> {
     assert_eq!(read(&home), (0, 1));
     let s = home.session(writer).unwrap();
     update(&s, |d| d.set(at, Bin::COUNT, 4));
-    assert_eq!(s.pin().unwrap().produced::<Inventory>(id).unwrap(), Some(4));
+    assert_eq!(s.pin().unwrap().output::<Inventory>(id).unwrap(), Some(4));
     assert_eq!(read(&home), (0, 1));
     update(&s, |d| d.set(at, Bin::QUANTITY, 5));
     assert_eq!(read(&home), (1, 5));

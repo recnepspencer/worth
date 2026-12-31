@@ -16,7 +16,7 @@ fn field_history_and_snapshot_diffs_hide_undisclosed_changes() -> Result<(), Err
         let admin = administrator(&home, MAIN);
         let writer = home.session(admin)?;
         let (row, _) = writer
-            .act::<Edit, _>(Run::Fresh, admin, None, |w| {
+            .act(Run::fresh(admin, Edit {}), |w, _| {
                 w.in_scope(OPEN).insert(Item { amount: 1, cost: 2 })
             })
             .and_then(Acted::executed)?;
@@ -43,13 +43,13 @@ fn field_history_and_snapshot_diffs_hide_undisclosed_changes() -> Result<(), Err
         let reader = home.session(who)?;
         let before = reader.pin()?;
         writer
-            .act::<Edit, _>(Run::Fresh, admin, None, |w| {
+            .act(Run::fresh(admin, Edit {}), |w, _| {
                 w.in_scope(SEALED).insert(Item { amount: 9, cost: 9 })
             })
             .and_then(Acted::executed)?;
         if hidden {
             writer
-                .act::<Edit, _>(Run::Fresh, admin, None, |w| {
+                .act(Run::fresh(admin, Edit {}), |w, _| {
                     w.in_scope(SEALED).insert(Item { amount: 7, cost: 8 })
                 })
                 .and_then(Acted::executed)?;
@@ -57,7 +57,7 @@ fn field_history_and_snapshot_diffs_hide_undisclosed_changes() -> Result<(), Err
         assert!(reader.pin()?.diff_from(&before)?.is_empty());
         writer.branches().switch(source)?;
         writer
-            .act::<Edit, _>(Run::Fresh, admin, None, |w| {
+            .act(Run::fresh(admin, Edit {}), |w, _| {
                 if hidden {
                     w.set(row, Item::COST, 17)?;
                 }

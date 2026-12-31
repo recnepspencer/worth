@@ -9,7 +9,7 @@ fn inactive_receipt(
     who: EntityId,
 ) -> (EntityRef<Book>, EntityRef<ReceiptRow>) {
     let ((book, receipt), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let book = d.insert(Book { year: 2026 })?;
             Ok((
                 book,
@@ -50,7 +50,7 @@ fn successive_merges(alternate: bool) {
     };
     let activate = |branch| {
         branches.switch(branch).unwrap();
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             d.set(receipt, ReceiptRow::ACTIVE, true)
         })
         .unwrap();
@@ -66,7 +66,7 @@ fn successive_merges(alternate: bool) {
             (MAIN, dev, main_lot)
         };
         branches.switch(source).unwrap();
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Issue {
                 book,
                 number: 7,
@@ -78,7 +78,7 @@ fn successive_merges(alternate: bool) {
         let from = head();
         branches.switch(target).unwrap();
         if alternate {
-            s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+            s.act(Run::fresh(who, Edit {}), |d, _| {
                 d.insert(Book { year: 2026 + sync })
             })
             .unwrap();
@@ -205,7 +205,7 @@ fn history(name: Option<&str>, ops: &[&str], refusals: &[&str]) {
             .map(|r| r.id().unwrap())
     };
     let post = || {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Issue {
                 book,
                 number: 7,
@@ -235,7 +235,7 @@ fn history(name: Option<&str>, ops: &[&str], refusals: &[&str]) {
             "start" => {}
             "deactivate" => {
                 let old = lot(MAIN).unwrap();
-                s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+                s.act(Run::fresh(who, Edit {}), |d, _| {
                     d.set(receipt, ReceiptRow::ACTIVE, false)
                 })
                 .unwrap();
@@ -273,7 +273,7 @@ fn history(name: Option<&str>, ops: &[&str], refusals: &[&str]) {
                     _ => MAIN,
                 };
                 b.switch(branch).unwrap();
-                s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+                s.act(Run::fresh(who, Edit {}), |d, _| {
                     d.set(receipt, ReceiptRow::ACTIVE, true)?;
                     d.set(
                         receipt,

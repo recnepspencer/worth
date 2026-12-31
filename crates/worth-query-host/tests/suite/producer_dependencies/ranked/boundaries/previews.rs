@@ -32,7 +32,7 @@ fn preview(can_read_owner: bool, tie: bool) -> MergeReview<ByAmount> {
     let who = principal(&home, "writer", OWNER);
     let writer = home.session(who).unwrap();
     let ((left, right), _) = writer
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             let account = d.insert(Account { number: 1 })?;
             Ok((
                 d.insert(entry(account, 1, 1))?,
@@ -45,12 +45,14 @@ fn preview(can_read_owner: bool, tie: bool) -> MergeReview<ByAmount> {
     let source = branches.create("proposed").unwrap();
     branches.switch(source).unwrap();
     writer
-        .act::<Write, _>(Run::Fresh, who, None, |d| d.set(left, Entry::AMOUNT, 3))
+        .act(Run::fresh(who, Write {}), |d, _| {
+            d.set(left, Entry::AMOUNT, 3)
+        })
         .and_then(Acted::executed)
         .unwrap();
     branches.switch(MAIN).unwrap();
     writer
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             d.set(right, Entry::AMOUNT, if tie { 3 } else { 4 })
         })
         .and_then(Acted::executed)

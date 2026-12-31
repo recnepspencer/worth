@@ -20,7 +20,7 @@ use worth_query_host::{
 
 fn change(editor: &Session<Cad>, part: EntityRef<Part>, x: i64) {
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.set(part, Part::X, x)
         })
         .and_then(Acted::executed)

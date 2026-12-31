@@ -1,6 +1,6 @@
 /- Assumptions & Code-Path Map
 System guarantees: dynamic_read_refines and dynamic_s8_noninterference.
-In crates/worth-query-host/src/memo/answers/confined.rs, ConfinedCore::find and
+In crates/worth-query-host/src/memo/answers/confined.rs, ConfinedCore::get_view and
 crates/worth-query-host/src/memo/answers/neighbors.rs::ConfinedCore::neighbor_ids
 record attempted addresses, including misses (absent-row
 and empty-range mutants). An address includes the oriented relation

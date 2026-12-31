@@ -48,7 +48,7 @@ macro_rules! installation {
                 Home::<Program>::builder(RamMedia::new(disk), config())
                     .produce_paths::<Positioning>(move |reads, at| {
                         runs.fetch_add(1, Ordering::Relaxed);
-                        let offsets = reads.field(at.root, Configured::OFFSETS)?;
+                        let offsets = reads.read_field(at.root, Configured::OFFSETS)?;
                         Ok(Some(Reached {
                             row: PositionOpen {
                                 area: area(offsets.iter().sum()),
@@ -72,7 +72,7 @@ fn seed(disk: &RamDisk) -> (Home<original::Program>, EntityRef<Configured>) {
     let root = home
         .session(who)
         .unwrap()
-        .act::<Configure, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Configure {}), |d, _| {
             let container = d.insert(Container { size: 1 })?;
             d.insert(Step {
                 container,
@@ -122,7 +122,7 @@ fn path_fields_rebuild_empty_and_multi_member_additive_sets() {
         (vec![2, 9], 11),
         (vec![], 0),
     ] {
-        s.act::<Configure, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Configure {}), |d, _| {
             d.set(root, Configured::OFFSETS, members.iter().copied().collect())
         })
         .unwrap()
