@@ -8,7 +8,6 @@ use crate::read::{
     coverage::{coverage, watched},
     pairs::PairsOf,
 };
-use crate::schema::{Lowered, Settling};
 use crate::Unknown;
 use columns::Columns;
 use std::{
@@ -17,6 +16,7 @@ use std::{
     sync::Arc,
 };
 use worth_id::CommitId;
+use worth_query_settle::{Lowered, Settling};
 use worth_relational::{
     EdgeDirection, ReadView, ReadsToCompare, RecordedRead as Read, RecordedReads, WatchFootprint,
 };

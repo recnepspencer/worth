@@ -167,7 +167,7 @@ impl crate::write::DraftCore<'_> {
             layout,
             (id.id(), field.index()),
             Some(Value::blob(blob)),
-            Written::attachment(field.index(), staged),
+            Written::attachment(layout, field.index(), staged)?,
         )?;
         Ok(blob)
     }

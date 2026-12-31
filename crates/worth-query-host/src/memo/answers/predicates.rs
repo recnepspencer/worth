@@ -16,7 +16,7 @@ use crate::read::{
     pairs::{PairsOf, Side},
     SettledPage,
 };
-use crate::schema::EntityLayout;
+use worth_query_settle::EntityLayout;
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum Probe<'a> {

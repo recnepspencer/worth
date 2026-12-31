@@ -235,7 +235,10 @@ impl Engine<'_> {
         let refusals = at.work.refusals();
         let before = refusals.seen();
         let lowered = &pinned.core.lowered;
-        let produced = lowered.confine(Ended::from, || body(&call, &snapshot));
+        let produced = lowered.confinement().confine(
+            |error| Ended::from(crate::Error::from(error)),
+            || body(&call, &snapshot),
+        );
         let hidden = refusals.seen() != before;
         // The callback may have carried on past the stop and answered.
         let running = call.running();

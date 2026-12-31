@@ -29,18 +29,17 @@ use worth_home::Occurrence;
 use worth_home::{LaterAuthority, OpenReport};
 use worth_query_decl::{
     Action, ApprovalCase, Approves, Declares, DetailOf, DetailRefusalOf, EndRef, Entity, NoDetail,
-    OpenOf, PairProducer, Producer, ProgramDecl, Settled, WorthAction, WorthPairProducer,
-    WorthProgram, WorthSettledRow, WorthSubject,
+    OpenOf, PairProducer, Producer, Settled, WorthAction, WorthPairProducer, WorthProgram,
+    WorthSettledRow, WorthSubject,
 };
-use worth_relational::{InitialOwner, ProducerDefect};
+use worth_relational::InitialOwner;
 use worth_store::{DirectoryMode, Media, StoreSource};
 
 use crate::config::HomeConfig;
-use crate::home::{backup, Home, ScheduleRegistry};
-use crate::produce::{ProducerReads, ProducerRegistry, ProducerStop, Unproduced};
-use crate::rules::RuleRegistry;
+use crate::home::{Home, ScheduleRegistry};
 use crate::write::Draft;
 use crate::{Error, HomeId};
+use worth_query_settle::{ProducerReads, ProducerStop, SettlementBindings, Unproduced};
 
 impl<P: WorthProgram> Home<P> {
     /// Opens the home on `media`, recovering it if it was open before. The
@@ -90,8 +89,7 @@ impl<P: WorthProgram> Home<P> {
 
 #[derive(Default)]
 struct Bindings {
-    producers: ProducerRegistry,
-    rules: RuleRegistry,
+    settlement: SettlementBindings,
     schedules: ScheduleRegistry,
     installed: crate::home::Installed,
 }
@@ -126,7 +124,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         &self,
         deployment: [u8; 32],
     ) -> Result<crate::InstalledRelease<P>, Error> {
-        crate::InstalledRelease::new(&self.config, self.bound(), deployment)
+        crate::InstalledRelease::new(&self.config, &self.bindings.settlement, deployment)
     }
 
     fn new(source: StoreSource, config: HomeConfig) -> Self {
@@ -210,15 +208,10 @@ impl<P: WorthProgram> HomeBuilder<P> {
         Home::open_with(
             self.source,
             self.config,
-            (&self.bindings.producers, &self.bindings.rules),
+            &self.bindings.settlement,
             (self.bindings.schedules, self.bindings.installed),
             self.owner?,
         )
-    }
-
-    /// The implementations every door lowers the program with.
-    fn bound(&self) -> (&ProducerRegistry, &RuleRegistry) {
-        (&self.bindings.producers, &self.bindings.rules)
     }
 }
 
@@ -231,13 +224,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         {
             return Err(worth_store::Error::ReplicaRole.into());
         }
-        let program = ProgramDecl::of::<P>()?;
-        let lowered = backup::lower(
-            &program,
-            &P::authorization(),
-            &self.config,
-            (&self.bindings.producers, &self.bindings.rules),
-        )?;
+        let (program, lowered) = self.config.lower::<P>(&self.bindings.settlement, None)?;
         let config = self
             .config
             .relational()

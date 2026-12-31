@@ -1,7 +1,22 @@
 use super::{
-    backup, observed, Arc, AtomicU64, Core, Error, HomeConfig, InitialOwner, Installed, Lowered,
-    Media, MemoStore, Mutex, Occupancy, OpenReport, ProducerRegistry, ProgramDecl, StoreSource,
+    observed, Arc, AtomicU64, Core, Error, HomeConfig, InitialOwner, Installed, Lowered, Media,
+    MemoStore, Mutex, Occupancy, OpenReport, ProgramDecl, SettlementBindings, StoreSource,
 };
+
+impl HomeConfig {
+    pub(crate) fn lower<P: worth_query_decl::WorthProgram>(
+        &self,
+        bound: &SettlementBindings,
+        installed: Option<&mut Installed>,
+    ) -> Result<(ProgramDecl, Lowered), Error> {
+        bound.finish_governed::<P, Error>(self.transitions, |program| {
+            if let Some(installed) = installed {
+                installed.admit(program)?;
+            }
+            self.check(program)
+        })
+    }
+}
 
 impl Core {
     pub(super) fn environment_fork(
@@ -30,12 +45,11 @@ impl Core {
     pub(super) fn open(
         source: StoreSource,
         program: ProgramDecl,
-        authorization: worth_query_decl::BranchAuthorization,
+        lowered: Lowered,
         config: HomeConfig,
-        (bound, installed): ((&ProducerRegistry, &crate::rules::RuleRegistry), Installed),
+        installed: Installed,
         owner: Option<InitialOwner>,
     ) -> Result<(Arc<Self>, OpenReport), Error> {
-        let lowered = backup::lower(&program, &authorization, &config, bound)?;
         let (rel, report) = worth_home::Home::open_from(
             source,
             lowered.schema().clone(),

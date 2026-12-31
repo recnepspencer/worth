@@ -4,8 +4,8 @@
 use worth_id::EntityId;
 use worth_value::Value;
 
-use crate::schema::{EntityLayout, Written};
 use crate::Error;
+use worth_query_settle::{EntityLayout, Written};
 
 impl crate::write::EditStageCore<'_> {
     pub(super) fn parent_of(
@@ -30,7 +30,7 @@ impl crate::write::EditStageCore<'_> {
         value: Option<Value>,
     ) -> Result<(), Error> {
         self.visible(entity)?;
-        self.write_slot(layout, (entity, field), value, Written::one(field))
+        self.write_slot(layout, (entity, field), value, Written::one(layout, field)?)
     }
 
     pub(super) fn write_slot(

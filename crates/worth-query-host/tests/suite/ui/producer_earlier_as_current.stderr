@@ -19,14 +19,14 @@ help: the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<_, 0, _>>` 
              worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Task, 8, 2>>
    = note: required for `Running` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<_, 0, _>>`
    = note: required for `Running` to implement `ReadsField<_, _>`
-note: required by a bound in `worth_query_host::produce::dispatch::fields::<impl ProducerReads<'_, C>>::field`
-  --> src/produce/dispatch/fields.rs
+note: required by a bound in `worth_query_settle::produce::dispatch::fields::<impl ProducerReads<'_, C>>::field`
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/fields.rs
    |
    |     pub fn field<E: JoinEnd, T: FieldType, const I: u16>(
    |            ----- required by a bound in this associated function
 ...
    |         C: d::ReadsField<E, I>,
-   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::produce::dispatch::fields::<impl ProducerReads<'_, C>>::field`
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::fields::<impl ProducerReads<'_, C>>::field`
 
 error[E0277]: Running cannot check presence. Only ordinary reads(_::FIELD) grant exists
   --> tests/suite/ui/producer_earlier_as_current.rs:19:26
@@ -49,14 +49,14 @@ help: the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<_, 19>>` is
              worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Task, 8, 2>>
    = note: required for `Running` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<_, 19>>`
    = note: required for `Running` to implement `ReadsPresence<_>`
-note: required by a bound in `worth_query_host::produce::dispatch::reads::<impl ProducerReads<'_, C>>::exists`
-  --> src/produce/dispatch/reads.rs
+note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::exists`
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/reads.rs
    |
    |     pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, ProducerStop>
    |            ------ required by a bound in this associated function
    |     where
    |         C: d::ReadsPresence<E>,
-   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::produce::dispatch::reads::<impl ProducerReads<'_, C>>::exists`
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::exists`
 
 error[E0277]: declare uses(declared::Cost) on Running
   --> tests/suite/ui/producer_earlier_as_current.rs:20:19
@@ -77,14 +77,14 @@ help: the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::C
              worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Task, 8, 2>>
    = note: required for `Running` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<declared::Cost, 4>>`
    = note: required for `Running` to implement `worth_query_decl::Uses<declared::Cost>`
-note: required by a bound in `worth_query_host::produce::dispatch::reads::<impl ProducerReads<'_, C>>::output`
-  --> src/produce/dispatch/reads.rs
+note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::output`
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/reads.rs
    |
    |     pub fn output<P: SettledProducer>(
    |            ------ required by a bound in this associated function
 ...
    |         C: d::Uses<P>,
-   |            ^^^^^^^^^^ required by this bound in `worth_query_host::produce::dispatch::reads::<impl ProducerReads<'_, C>>::output`
+   |            ^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::output`
 
 error[E0277]: declare probes(declared::ByCost) on Running
   --> tests/suite/ui/producer_earlier_as_current.rs:21:19
@@ -105,11 +105,11 @@ help: the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::B
              worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Task, 8, 2>>
    = note: required for `Running` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<declared::ByCost, 5>>`
    = note: required for `Running` to implement `worth_query_decl::Probes<declared::ByCost>`
-note: required by a bound in `worth_query_host::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe`
-  --> src/produce/dispatch/reads.rs
+note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe`
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/reads.rs
    |
    |     pub fn probe<I: WorthIndex<On: WorthEntity>>(
    |            ----- required by a bound in this associated function
 ...
    |         C: d::Probes<I>,
-   |            ^^^^^^^^^^^^ required by this bound in `worth_query_host::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe`
+   |            ^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe`

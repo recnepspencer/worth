@@ -8,8 +8,8 @@ use worth_query_decl::WitnessedProducer;
 use worth_relational::{PageRoutes, ReadView, WatchFootprint};
 use worth_value::{decode_admitted, DecodeBudget, Value};
 
-use crate::schema::{End, Lowered, Settling, UndecidedReason};
 use crate::Error;
+use worth_query_settle::{End, Lowered, Settling, UndecidedReason};
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 // v2-guard: plain-data

@@ -4,9 +4,9 @@
 Models the registration of a required (tier-one) producer: the policy fold
 and its refusal when the program is assembled
 (`crates/worth-query-decl/src/program/storage/feeds.rs`, `fed`), its admission in
-`crates/worth-query-host/src/produce/output.rs` (`ProducerRegistry::output`) and
-`crates/worth-query-host/src/produce/admission.rs` (`ProducerRegistry::admit`), and the reads it is confined to
-(`crates/worth-query-host/src/produce/reads.rs`, `Evaluation::layout`).
+`crates/worth-query-settle/src/produce/output.rs` (`SettlementBindings::output`) and
+`crates/worth-query-settle/src/produce/admission.rs` (`SettlementBindings::admit`), and the reads it is confined to
+(`crates/worth-query-settle/src/produce/reads.rs`, `Evaluation::layout`).
 A produced output is an aspect of its subject row, disclosed with it under
 the policy folded from every field the producer may read with `stricter`
 (`FieldPolicy::fed` in `crates/worth-authz/src/disclosure/derived.rs`,
@@ -29,7 +29,7 @@ Assumptions:
   A1 The output's policy is the `stricter` fold of every field the
      producer's read set may read, from `Open` (`fed`,
      crates/worth-query-decl/src/program/storage.rs, read back by
-     `ProducerRegistry::output` through `ProgramDecl::produced_policy`;
+     `SettlementBindings::output` through `ProgramDecl::produced_policy`;
      `FieldPolicy::fed`, crates/worth-authz/src/disclosure/derived.rs; `strictest`
      and `stricter`, crates/worth-authz/src/kernel/policy_fold.rs). Mutant: the
      fold starts from the strictest-but-one policy it meets (keeps `left`).
@@ -38,7 +38,7 @@ Assumptions:
      Mutant: the refusal is dropped (`secret_downgrade_leaks` shows the leak).
   A3 A producer reads only its subject row and rows disclosed with the same
      owner (`Evaluation::layout`,
-     crates/worth-query-host/src/produce/reads.rs, refusing "a row other than its
+     crates/worth-query-settle/src/produce/reads.rs, refusing "a row other than its
      subject"). Every viewer of the subject sees those rows too, so the model's
      one subject row stands for its whole co-disclosure class. Mutant: the
      confinement is dropped (`cross_row_read_leaks`).
@@ -51,9 +51,9 @@ Assumptions:
 Modeled Rust paths:
   crates/worth-query-decl/src/program/storage.rs: check_storage
   crates/worth-query-decl/src/program/storage/feeds.rs: fed
-  crates/worth-query-host/src/produce/output.rs: ProducerRegistry::output
-  crates/worth-query-host/src/produce/admission.rs: ProducerRegistry::admit
-  crates/worth-query-host/src/produce/reads.rs: Evaluation::layout
+  crates/worth-query-settle/src/produce/output.rs: SettlementBindings::output
+  crates/worth-query-settle/src/produce/admission.rs: SettlementBindings::admit
+  crates/worth-query-settle/src/produce/reads.rs: Evaluation::layout
   crates/worth-authz/src/disclosure/derived.rs: FieldPolicy::fed, FieldPolicy::strictest
   crates/worth-authz/src/kernel/policy_fold.rs: stricter, strictest, feed
 

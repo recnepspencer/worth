@@ -20,8 +20,8 @@ use crate::home::{Core, DisclosureFingerprint, Home, Pinned};
 use crate::memo::stored::{self, Demand, MemoBinding};
 use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoStore};
 use crate::read::JobContext;
-use crate::schema::{digest_u32_after_u64, digest_u64};
 use crate::Error;
+use worth_query_settle::{digest_u32_after_u64, digest_u64};
 
 const OUTPUT: SchemaAspectId = SchemaAspectId::new(1);
 

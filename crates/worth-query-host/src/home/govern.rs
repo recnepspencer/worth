@@ -20,8 +20,8 @@ use worth_relational::{Tx, DEFAULT_RACE_RETRY_LIMIT};
 use worth_value::{Timestamp, Value};
 
 use super::{read_keyed, scan_keyed, write_expiring_keyed, write_keyed, Core, Home};
-use crate::schema::HomeLayout;
 use crate::Error;
+use worth_query_settle::HomeLayout;
 
 /// A branch whose protection is not open, as governance answers for it
 /// whoever may enter it: its name, if it has one, its enforced protection

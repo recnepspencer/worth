@@ -83,7 +83,7 @@ impl Core {
     }
 
     fn issue_work(&self, budget: ExecutionBudget, stop: CancellationToken) -> Work {
-        self.lowered.track_work(
+        self.lowered.confinement().track_work(
             self.config
                 .engine
                 .worker_pool()

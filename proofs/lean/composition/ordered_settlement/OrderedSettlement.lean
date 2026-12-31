@@ -5,7 +5,7 @@ import SignalEquiv
 import PostCheckpointEquivalence
 
 /- Assumptions & Code-Path Map
-The reader in crates/worth-query-host/src/produce/dispatch.rs lowers
+The reader in crates/worth-query-settle/src/produce/dispatch.rs lowers
 direct and included operations once, then checks each attempted operation.
 The trace includes failed calls even if the callback catches their errors.
 An ordered probe also observes its source. The test

@@ -54,7 +54,7 @@ Assumptions (enforcing Rust symbol; production paths that could break it
 between two evaluations; the mutant negating it):
   A1 Each field is stored in its own aspect, so a footprint of aspects is a
      footprint of fields: `EntityLayout::aspect_of` / `field_of`
-     (crates/worth-query-host/src/schema/entity.rs), built once at lowering.
+     (crates/worth-query-settle/src/schema/entity.rs), built once at lowering.
      Paths: none at runtime (the layout is fixed per opened program).
   A2 The footprint is exactly what an evaluation reads: a page reads what
      its query filters, compares, orders and selects; a grouped view what

@@ -12,8 +12,8 @@ use worth_relational::cluster_of;
 
 use super::PinnedSnapshot;
 use crate::disclose::{disclose_scan, projected, DisclosedEntity};
-use crate::schema::FieldSlot;
 use crate::Error;
+use worth_query_settle::FieldSlot;
 
 impl<P> PinnedSnapshot<P> {
     /// The value formula field `field` of row `id` evaluates to, as the
@@ -89,7 +89,7 @@ impl crate::read::PinnedCore {
                 return Ok(None);
             };
             match verdicts.into_iter().next() {
-                Some(verdict) => slot.disclosed(verdict),
+                Some(verdict) => slot.disclosed(verdict).map_err(Error::from),
                 None => Ok(None),
             }
         })

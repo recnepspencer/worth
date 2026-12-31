@@ -7,13 +7,13 @@ use std::sync::Arc;
 use super::{Draft, DraftCore};
 use crate::home::{read_part, BoundPart, Fenced};
 use crate::read::{column_of, inspect_answer, Asking, PinnedCore};
-use crate::schema::answer_aspect;
 use crate::{Error, PinnedSnapshot, Standing, Work};
 use worth_id::EntityId;
 use worth_query_decl::{
     encode_atomic, Declares, Entity, EntityRef, FamilyAnswer, FamilyPart, JobAnswered, PartKey,
     Person, Producer, PurposeId, QuestionOf, WorthAnswer, Writes,
 };
+use worth_query_settle::answer_aspect;
 use worth_relational::{MemoWitness, SupplyRight};
 use worth_value::{decode_admitted, BlobRef, DecodeBudget, RawBytes, Value, ValueKind};
 

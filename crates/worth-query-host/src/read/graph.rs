@@ -246,7 +246,7 @@ impl crate::read::PinnedCore {
         to: EntityRef<R::Over>,
     ) -> Result<bool, Error> {
         let pin = self.pinned()?;
-        let plan = crate::schema::reach::<R>(pin.core.program.parts().reaches)?;
+        let plan = worth_query_settle::reach::<R>(pin.core.program.parts().reaches)?;
         pin.read(|view| Ok(view.reaches(&plan, from.id(), to.id(), &mut |_| {})?))
     }
 

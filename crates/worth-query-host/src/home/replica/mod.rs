@@ -3,7 +3,6 @@
 mod read;
 mod source;
 use super::{backup, Core, Home};
-use crate::schema::Lowered;
 use crate::{Error, GrantTarget, HomeId, ReplicaPoint, ReplicaStatus, MAIN};
 pub use read::ReplicaConnection;
 pub(crate) use source::Routes;
@@ -11,6 +10,7 @@ use std::{marker::PhantomData, sync::Arc};
 use worth_home::Replica;
 use worth_id::{derive, Domain};
 use worth_query_decl::{Ability, EntityId, ProgramDecl, ScopeKey, WorthProgram};
+use worth_query_settle::Lowered;
 use worth_relational::Reader;
 use worth_store::{ReplicaBinding, ReplicaResume, ReplicaTransfer, StoreSource};
 

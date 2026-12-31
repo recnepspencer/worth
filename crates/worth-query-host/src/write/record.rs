@@ -22,8 +22,8 @@ use worth_query_decl::{
 use worth_value::{Timestamp, Value};
 
 use super::Draft;
-use crate::schema::HomeLayout;
 use crate::Error;
+use worth_query_settle::HomeLayout;
 
 /// Home-owner authority for one installed platform ledger. An independently
 /// opened copy with the same durable ID cannot reuse the original grant.
@@ -89,7 +89,7 @@ impl crate::write::DraftCore<'_> {
         let aspect = self.core.lowered.aspect(R::ROW_NAME)?;
         let fields = (aspect.fields().iter().zip(record.into_slots()?))
             .map(|(field, slot)| {
-                slot.unwrap_or_else(|| crate::schema::empty_slot(field.shape().kind()))
+                slot.unwrap_or_else(|| worth_query_settle::empty_slot(field.shape().kind()))
             })
             .collect();
         self.visible(entity.id())?;

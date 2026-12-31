@@ -8,8 +8,8 @@ use worth_relational::{keyed_record_key, RowKey, Tx};
 use worth_value::{Timestamp, Value};
 
 use super::Core;
-use crate::schema::HomeLayout;
 use crate::Error;
+use worth_query_settle::HomeLayout;
 
 /// A record that does not decode.
 pub(crate) fn corrupt(what: &'static str) -> Error {
@@ -159,7 +159,7 @@ pub(crate) fn governance_record_write<R: WorthRecord<Expiry = Permanent>>(
             let (actual_key, fields) = record
                 .into_slots()
                 .map_err(Error::from)
-                .and_then(|slots| home.keyed(slots))
+                .and_then(|slots| home.keyed(slots).map_err(Error::from))
                 .and_then(|(key, fields)| Ok((home.key_bytes(&key)?, fields)))
                 .map_err(|_| worth_relational::Error::Corrupt("governance record encode"))?;
             if actual_key != expected_key {

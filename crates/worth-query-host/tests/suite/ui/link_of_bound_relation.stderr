@@ -35,7 +35,7 @@ note: expected this to be `Openness<true>`
               found struct `Openness<false>`
    = note: required for `addresses::Next` to implement `UnboundRelation`
 note: required by a bound in `RowSet::<'a, W>::link`
-  --> src/produce/rows.rs
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/rows.rs
    |
    |     pub fn link<R: UnboundRelation>(
    |                    ^^^^^^^^^^^^^^^ required by this bound in `RowSet::<'a, W>::link`

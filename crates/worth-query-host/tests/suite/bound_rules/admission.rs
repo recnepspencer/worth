@@ -214,3 +214,26 @@ fn a_rule_over_rows_laid_out_otherwise_refuses_before_the_media() {
         assert!(image(path).is_empty(), "nothing was created");
     });
 }
+
+#[test]
+fn governed_release_requires_exact_bindings() {
+    let defaults = worth_query_host::DeliveryPolicy::default();
+    let invalid = config().delivery(worth_query_host::DeliveryPolicy {
+        live_retry_initial: defaults.live_retry_cap,
+        live_retry_cap: defaults.live_retry_initial,
+        ..defaults
+    });
+    let builder = |config| Home::<Lots>::builder(RamMedia::new(&RamDisk::new()), config);
+    let admitted = [
+        builder(config()).installed_release([1; 32]).is_ok(),
+        bound(builder(config()), STRICT)
+            .installed_release([1; 32])
+            .is_ok(),
+        bound(builder(invalid), STRICT)
+            .installed_release([1; 32])
+            .is_ok(),
+    ];
+    let lean = include_str!("../../../../../proofs/lean/HostSoundness/SettleBoundary.lean");
+    let vector = format!("def releaseVector : List Bool := {admitted:?}");
+    assert!(lean.lines().any(|line| line == vector), "{vector}");
+}

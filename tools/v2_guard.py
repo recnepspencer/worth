@@ -189,6 +189,37 @@ class Guard(SourceChecks):
             entry = {**inherited, **entry, "features": features}
         return str(entry.get("package", key)), entry
 
+    def check_settlement(self, where: str, every: dict) -> None:
+        """Follow all root edges, then normal and build edges on every target.
+
+        Use declared edges for local packages (even inactive optional features).
+        External adapters use Cargo's version-qualified lock graph.
+        """
+        root = "worth-query-settle"
+        forbidden = {"worth-home", "worth-query-host", "worth-http", "worth-net",
+                     "worth-sso", "worth-jobs", "worth-devtools"}
+        spine_only = {"worth-store", "worth-merge", "worth-signal"}
+        for dep in every.keys() - CORE[root]:
+            self.error(where, f"{dep} is not an allowed dependency of {root}")
+        todo = [(dep, False) for dep in every]
+        seen = set()
+        while todo:
+            key, spine = todo.pop()
+            if (key, spine) in seen:
+                continue
+            seen.add((key, spine))
+            dep = key.split()[0]
+            if dep in forbidden or (not spine and dep in spine_only):
+                self.error(where, f"{root} reaches forbidden dependency {dep}")
+                continue
+            if dep in CORE:
+                path = ROOT / "crates" / dep / "Cargo.toml"
+                children = self.dependencies(tomllib.loads(path.read_text()),
+                                             ("dependencies", "build-dependencies"))
+            else:
+                children = self.resolved.get(key, ())
+            todo.extend((child, spine or dep == "worth-relational") for child in children)
+
     def check_manifest(self, name: str, crate: pathlib.Path, courts: set[str]) -> None:
         where = f"crates/{name}/Cargo.toml"
         manifest = tomllib.loads((crate / "Cargo.toml").read_text())
@@ -197,6 +228,8 @@ class Guard(SourceChecks):
         every = self.dependencies(manifest, ("dependencies", "build-dependencies", "dev-dependencies"))
         self.deps[name] = {dep for dep in prod if dep in CORE}
         self.check_edge(name, where, prod, every)
+        if name == "worth-query-settle":
+            self.check_settlement(where, every)
         for dep in prod:
             if name == "worth-net" and dep not in allowed | {"mio", "rustls", "aws-lc-rs", "zeroize"}:
                 self.error(where, f"{dep} is not an allowed dependency of worth-net")

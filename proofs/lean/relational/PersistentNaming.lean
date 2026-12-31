@@ -58,7 +58,7 @@ Standing guarantees: standing_matches_resolution, standing_after_merge_equals_co
   none. Missing successor gates cut off private subtrees, even retired ones.
   A5 Each accepted overlay reports all changed authored picks and affected
   frontiers through the dependencies recorded by
-  crates/worth-query-host/src/schema/naming.rs (`lower_standings`).
+  crates/worth-query-settle/src/schema/naming.rs (`lower_standings`).
   The proof quantifies over arbitrary resulting target sets and orders,
   not conflict resolution itself. Stops and faults precede publication.
   A6 The release gate selects every use, in id order, as in the release

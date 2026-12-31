@@ -28,6 +28,9 @@ def crate(package: str) -> str:
 
 
 def refused(dep: Dependency) -> bool:
+    # Settlement is a platform implementation even in a combined checkout.
+    if dep.package == "worth-query-settle":
+        return True
     return dep.package.startswith("worth-") and dep.package not in USERLAND_FACADE and not dep.local
 
 

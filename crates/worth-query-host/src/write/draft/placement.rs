@@ -167,7 +167,7 @@ impl crate::write::EditStageCore<'_> {
                 }
             }
         }
-        check_written(&core.program, layout, (after.0, written), &mut |field| {
+        check_written::<Error>(&core.program, layout, (after.0, written), &mut |field| {
             if !disclosed(tx, field)? {
                 return Ok(None);
             }

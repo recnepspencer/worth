@@ -10,7 +10,7 @@ from v2_guard_rules import ROOT
 from v2_guard_tree import relative
 
 EXPORT_CONSUMERS = {
-    "worth-relational": ("worth-home", "worth-query-host"),
+    "worth-relational": ("worth-home", "worth-query-settle", "worth-query-host"),
     "worth-home": ("worth-query-host",),
 }
 _H2B = "H2-B: arenas, pages and inbound live changes are not yet driven by the host"

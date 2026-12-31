@@ -52,7 +52,7 @@ pub(in crate::read::answers) fn valid(
                 let regions = operands
                     .into_iter()
                     .map(|bytes| index.stored_spatial(name, bytes))
-                    .collect::<Result<Vec<_>, Error>>()?;
+                    .collect::<Result<Vec<_>, _>>()?;
                 unaffected(views, page, &watch, (layout, &fields), |row| {
                     regions.iter().any(|region| row.matches(region))
                 })?

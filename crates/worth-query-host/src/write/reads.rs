@@ -20,8 +20,8 @@ use super::Draft;
 use crate::home::Pinned;
 use crate::home::{Core, Fenced};
 use crate::query::{self, PageRead, QueryCall, QueryPage, Window};
-use crate::schema::{evaluate, EntityLayout};
 use crate::Error;
+use worth_query_settle::{evaluate, EntityLayout};
 
 impl<P, A> Draft<'_, P, A> {
     /// Look up a class child in this transaction, tracking the selected row.

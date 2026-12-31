@@ -16,7 +16,7 @@ registrations! {
         R: WorthBoundChangeRule,
         P: Declares<Rule, R>,
     {
-        self.bindings().rules.bind(RuleBinding::changes::<R>(check));
+        self.bindings().settlement.bind(RuleBinding::changes::<R>(check));
         self
     }
 
@@ -33,7 +33,7 @@ registrations! {
         I: WorthBoundInvariant,
         P: Declares<Rule, I>,
     {
-        self.bindings().rules.bind(RuleBinding::invariant::<I>(check));
+        self.bindings().settlement.bind(RuleBinding::invariant::<I>(check));
         self
     }
 }

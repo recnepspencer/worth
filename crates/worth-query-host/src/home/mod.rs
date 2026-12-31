@@ -66,9 +66,9 @@ pub use worker::{HomeWorker, RunningHomeWorker};
 
 use crate::config::HomeConfig;
 use crate::memo::{MemoStats, MemoStore};
-use crate::produce::ProducerRegistry;
-use crate::schema::Lowered;
 use crate::Error;
+use worth_query_settle::Lowered;
+use worth_query_settle::SettlementBindings;
 
 /// Everything one open home shares across its sessions and snapshots.
 pub(crate) struct Core {
@@ -231,20 +231,12 @@ impl<P: WorthProgram> Home<P> {
     pub(crate) fn open_with(
         source: StoreSource,
         config: HomeConfig,
-        bound: (&ProducerRegistry, &crate::rules::RuleRegistry),
+        bound: &SettlementBindings,
         (schedules, mut installed): (ScheduleRegistry, Installed),
         owner: Option<InitialOwner>,
     ) -> Result<(Self, OpenReport), Error> {
-        let program = ProgramDecl::of::<P>()?;
-        installed.admit(&program)?;
-        let (core, report) = Core::open(
-            source,
-            program,
-            P::authorization(),
-            config,
-            (bound, installed),
-            owner,
-        )?;
+        let (program, lowered) = config.lower::<P>(bound, Some(&mut installed))?;
+        let (core, report) = Core::open(source, program, lowered, config, installed, owner)?;
         Ok((Self::from_core(core, Arc::new(schedules)), report))
     }
 }

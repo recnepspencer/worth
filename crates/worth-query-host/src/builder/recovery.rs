@@ -9,8 +9,8 @@ use worth_store::StoreSource;
 use super::HomeBuilder;
 use crate::config::HomeConfig;
 use crate::home::{backup, Core};
-use crate::schema::Lowered;
 use crate::{Error, HomeId, IsolatedHome, RestoreReport, VerifiedBase, VerifiedPrefix};
+use worth_query_settle::Lowered;
 
 struct RecoveryProgram {
     program: ProgramDecl,
@@ -39,9 +39,10 @@ impl<P: WorthProgram> HomeBuilder<P> {
 
     /// The program as a home that runs none of its handlers installs it.
     fn archived(&mut self) -> Result<(ProgramDecl, Lowered, worth_home::HomeConfig), Error> {
-        let program = ProgramDecl::of::<P>()?;
-        self.bindings.installed.admit(&program)?;
-        let lowered = backup::lower(&program, &P::authorization(), &self.config, self.bound())?;
+        let (program, lowered) = self.config.lower::<P>(
+            &self.bindings.settlement,
+            Some(&mut self.bindings.installed),
+        )?;
         let config = (self.config.relational()).archive_program(program.name(), program.version());
         Ok((program, lowered, config))
     }

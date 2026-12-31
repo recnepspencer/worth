@@ -66,7 +66,7 @@ registrations! {
         W: SettledProducer<Footprint: WorthProducer>,
         P: Declares<Producer, W> + Declares<Producer, W::Footprint>,
     {
-        self.bindings().producers.stage_footprint::<W>(version, extract);
+        self.bindings().settlement.stage_footprint::<W>(version, extract);
         self
     }
 
@@ -113,7 +113,7 @@ registrations! {
     where
         P: Declares<Entity, E>,
     {
-        self.bindings().producers.footprint(field, version, extract);
+        self.bindings().settlement.footprint(field, version, extract);
         self
     }
 }

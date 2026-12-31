@@ -3,7 +3,7 @@
 //! walk. Only this reader opens the payload aspect, under the row's
 //! witnesses.
 use super::{asking, disclosure, engine, PinnedSnapshot};
-use crate::{schema::answer_aspect, Error, StandingVerdict, Work};
+use crate::{Error, StandingVerdict, Work};
 use std::sync::Arc;
 use worth_authz::Rights;
 use worth_id::{BranchId, CommitId, EntityId, ScopeKey};
@@ -11,6 +11,7 @@ use worth_query_decl::{
     decode_atomic, encode_atomic, Answer, Declares, Entity, EntityRef, FamilyAnswer, FamilyPart,
     Producer, WorthAnswer, WorthBinaryValue,
 };
+use worth_query_settle::answer_aspect;
 use worth_relational::{AnswerLine, MemoWitness, ReadView, RecordedReads};
 use worth_value::{
     decode_evolved, encode_column, BlobRef, DecodeBudget, RawBytes, Timestamp, Value,

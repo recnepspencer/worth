@@ -22,13 +22,11 @@ pub(crate) use child_cutoff::{child_cutoff, covers_answer, retain_answer, Cut, R
 mod display;
 pub(crate) use display::{can_carry, can_serve, same_question};
 mod fold;
-pub(crate) use fold::{fold_installed, fold_notify, fold_save};
-mod frozen;
+pub(crate) use fold::{fold_notify, fold_save};
 mod pacer_kernel;
 mod platform_record;
 pub(crate) use platform_record::admit_platform_record_write;
 mod review;
-pub(crate) use frozen::member_guard;
 pub(crate) use review::admit_review;
 
 pub(crate) use pacer_kernel::{admit_page, plan_poll, PageAdmission, PollPlan};
@@ -36,31 +34,6 @@ pub(crate) use pacer_kernel::{admit_page, plan_poll, PageAdmission, PollPlan};
 #[cfg(verus_keep_ghost)]
 verus! {
     global size_of usize == 8;
-}
-
-verus_fn! {
-    /// A graph read needs the exact operation in this reader's catalog
-    /// and a type matching the registered declaration.
-    pub(crate) fn graph_admitted(declared: bool, matches_type: bool) -> (allowed: bool);
-    ensures {
-        allowed <==> declared && matches_type,
-    }
-    body {
-        declared && matches_type
-    }
-}
-
-verus_fn! {
-    /// A failed observation poisons this evaluation, including all scoped
-    /// reborrows. A later success cannot repair a denied observation.
-    pub(crate) fn read_refused(latched: bool, declared: bool, disclosed: bool, earlier: bool, strict: bool) -> (refused: bool);
-    ensures {
-        latched ==> refused,
-        !refused <==> !latched && declared && disclosed && (!earlier || strict),
-    }
-    body {
-        latched || !declared || !disclosed || (earlier && !strict)
-    }
 }
 
 verus_fn! {
@@ -75,17 +48,5 @@ verus_fn! {
     }
     body {
         if inline || available < shallow { available } else { shallow }
-    }
-}
-
-verus_fn! {
-    /// Even a malformed manifest cannot authorize presence across witnesses.
-    pub(crate) fn operation_admitted(listed: bool, witness: bool, presence: bool) -> (allowed: bool);
-    ensures {
-        witness && presence ==> !allowed,
-        allowed <==> listed && (!witness || !presence),
-    }
-    body {
-        listed && !(witness && presence)
     }
 }

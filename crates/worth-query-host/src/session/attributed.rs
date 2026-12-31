@@ -11,8 +11,8 @@ use worth_query_decl::{EntityRef, FieldId, FieldRef, FieldType, WorthEntity};
 use worth_relational::{ConflictKind, LandedEdge as Edge, LandedRow as Row, MergeConflict};
 
 use crate::home::Core;
-use crate::schema::EntityLayout;
 use crate::Error;
+use worth_query_settle::EntityLayout;
 
 /// One field a merge would change on its target, with its disclosed value
 /// before, at the source head and merged; `None` where the field holds

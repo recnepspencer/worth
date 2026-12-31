@@ -1,12 +1,12 @@
 //! Operations shared by ordinary drafts and serial ordered stages.
 use super::{draft::Placement, EditStage};
 use crate::home::Core;
-use crate::schema::EntityLayout;
 use crate::Error;
 use worth_id::EntityId;
 use worth_query_decl::{
     Declares, Entity, EntityRef, Relation, UnboundRelation, WorthEntity, WorthOwned, Writes,
 };
+use worth_query_settle::EntityLayout;
 
 /// The layout of `E`, a row inserted standing alone: neither owned by a
 /// parent nor a principal's own row.
@@ -206,6 +206,9 @@ impl crate::write::EditStageCore<'_> {
         self.visible(from)?;
         self.visible(to)?;
         self.log.wrote.insert((R::RELATION.name(), None));
-        self.core.lowered.relation(R::RELATION.name())
+        self.core
+            .lowered
+            .relation(R::RELATION.name())
+            .map_err(Error::from)
     }
 }

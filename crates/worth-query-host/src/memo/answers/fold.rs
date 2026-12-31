@@ -18,7 +18,7 @@ use super::{Confined, MemoWriter, PinnedSnapshot};
 use crate::error::Demanded;
 use crate::home::{Asks, Call, Pinned, Question, Recipe, Recipes};
 use crate::memo::stored::stamp;
-use crate::{schema, Error};
+use crate::Error;
 
 /// A question about one root, answered from the graph below it.
 const ROOT: u8 = 0;
@@ -52,11 +52,13 @@ fn walk<F: WorthFold>(
     root: EntityId,
     mut node: impl FnMut(Question, Inputs<F>) -> Result<Arc<Value>, Ended>,
 ) -> Result<Reduced<F::Summary>, Ended> {
-    let decl = schema::installed_fold::<F>(&pinned.core.program, false)?;
+    let decl = worth_query_settle::installed_fold::<F>(&pinned.core.program, false)
+        .map_err(Error::from)?;
     let lowered = &pinned.core.lowered;
     let relation = lowered.schema().relation(decl.along().kind().get());
     let relation = relation.map_err(Error::from)?;
-    let (nodes, lines) = schema::fold_fields(decl, |table| lowered.layout(table))?;
+    let (nodes, lines) = worth_query_settle::fold_fields(decl, |table| lowered.layout(table))
+        .map_err(Error::from)?;
     let driver = RelationFold::<F>::new(relation, root).map_err(Error::from)?;
     driver
         .read::<Walked>(view, work, (&nodes, &lines), |id, inputs| {
@@ -130,10 +132,10 @@ fn answer_root<F: WorthFold>(
 }
 
 fn observe<F: WorthFold>(call: &Call<'_>, pinned: &Pinned) -> Result<(), Error> {
-    let decl = schema::installed_fold::<F>(&pinned.core.program, false)?;
+    let decl = worth_query_settle::installed_fold::<F>(&pinned.core.program, false)?;
     let along = decl.along();
     let lowered = &pinned.core.lowered;
-    let (nodes, lines) = schema::fold_fields(decl, |table| lowered.layout(table))?;
+    let (nodes, lines) = worth_query_settle::fold_fields(decl, |table| lowered.layout(table))?;
     let subject = worth_id::TableId::derive(along.from());
     let table = |table, aspects: Vec<_>| RecordedRead::Table {
         table,
@@ -217,7 +219,7 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<Fold, F>,
     {
         let pin = self.pinned()?;
-        let decl = schema::installed_fold::<F>(&pin.core.program, true)?;
+        let decl = worth_query_settle::installed_fold::<F>(&pin.core.program, true)?;
         pin.read(|view| {
             if !view.exists(root.id())? {
                 return Ok(None);

@@ -9,8 +9,8 @@ use worth_query_decl::{
 use worth_value::Value;
 
 use super::{draft::Placement, Draft};
-use crate::schema::{EntityLayout, Written};
 use crate::Error;
+use worth_query_settle::{EntityLayout, Written};
 
 /// A typed source slot, without a caller-supplied digest or storage key.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

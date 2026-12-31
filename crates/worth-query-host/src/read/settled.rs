@@ -3,13 +3,13 @@ use super::coverage::{corrupt, coverage, watched};
 use super::Gap;
 use crate::{
     disclose::{candidates, decode, disclose_fields, Slots},
-    schema::{EntityLayout, Lowered, Predicate, Settling},
     DisclosedEntity, Error,
 };
 use worth_id::EntityId;
 use worth_query_decl::{
     Disclosed, FieldRef, FieldType, IndexProbe, SettledRef, WorthIndex, WorthSettledRow,
 };
+use worth_query_settle::{EntityLayout, Lowered, Predicate, Settling};
 use worth_relational::{ReadView, WatchFootprint};
 use worth_value::Value;
 

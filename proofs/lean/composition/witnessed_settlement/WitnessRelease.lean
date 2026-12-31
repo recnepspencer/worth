@@ -152,7 +152,7 @@ end WitnessRelease
 
 /-
 Assumptions & Code-Path Map
-A candidate is one ordered trail produced by crates/worth-query-host/src/produce/paths/walk.rs, including
+A candidate is one ordered trail produced by crates/worth-query-settle/src/produce/paths/walk.rs, including
 its substituted containers. Each visible step can consult its own released
 link. A stand-in retains only the released value. The callback is deterministic.
 The input list has one item per discovered path, before disclosure. Waiting

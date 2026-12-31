@@ -22,7 +22,7 @@ build run open close index name id kind value values new_with join split parse d
 from_str source description sort sort_by dedup retain truncate clear range is_some is_none
 """.split())
 LOWER = ("worth-ptree", "worth-signal", "worth-merge", "worth-expr", "worth-store", "worth-relational")
-CONSUMER = ("worth-query-host", "worth-query-decl")
+CONSUMER = ("worth-query-host", "worth-query-settle", "worth-query-decl")
 
 
 def ident_sites(unit: Unit) -> dict[str, int]:

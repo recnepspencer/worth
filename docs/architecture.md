@@ -239,7 +239,7 @@ It does not authenticate history or certify unread lazy pages.
 ## 2. The Cargo DAG
 
 `tools/v2_guard.py` pins the dependency edges and the token rules on
-every PR. The 20 core packages appear in guard order. Each arrow lists direct
+every PR. The 21 core packages appear in guard order. Each arrow lists direct
 dependencies.
 
 ```text
@@ -257,12 +257,13 @@ dependencies.
 12 worth-home        ← id, value, ptree, exec, merge, signal, store, authz, relational
 13 worth-macros      ← id                      (the only proc-macro crate)
 14 worth-query-decl  ← id, value, expr, authz, macros
-15 worth-query-host  ← id, value, decl, relational, home, signal, store, exec, authz, merge
-16 worth-http        ← decl, host
-17 worth-net         ← decl, http, host
-18 worth-devtools    ← decl, host, store
-19 worth-sso         ← value, decl, host, http, net
-20 worth-jobs        ← value, decl, host, http, sso
+15 worth-query-settle ← id, value, exec, authz, relational, decl
+16 worth-query-host  ← id, value, decl, settle, relational, home, signal, store, exec, authz, merge
+17 worth-http        ← decl, host
+18 worth-net         ← decl, http, host
+19 worth-devtools    ← decl, host, store
+20 worth-sso         ← value, decl, host, http, net
+21 worth-jobs        ← value, decl, host, http, sso
 packages/worth-review-pkg   ← worth-query-decl + worth-query-host only
 packages/worth-workshop     ← decl + host + http + sso + jobs (devtools, tests only)
 packages/fund-workbench     ← decl + host + http + jobs (sso, tests only)
@@ -415,33 +416,34 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Blast LOC |
 |---|---:|---:|
-| `worth-id` | 1,404 | 226,179 |
-| `worth-value` | 5,652 | 178,723 |
-| `worth-expr` | 12,267 | 84,398 |
-| `worth-ptree` | 3,264 | 175,428 |
-| `worth-exec` | 3,478 | 151,678 |
-| `worth-merge` | 4,440 | 143,885 |
-| `worth-signal` | 11,360 | 148,200 |
-| `worth-store` | 22,916 | 159,756 |
-| `worth-authz` | 9,917 | 160,804 |
-| `worth-schema` | 2,605 | 139,445 |
-| `worth-relational` | 56,154 | 136,840 |
-| `worth-home` | 19,997 | 80,686 |
-| `worth-macros` | 4,072 | 76,203 |
-| `worth-query-decl` | 11,442 | 72,131 |
-| `worth-query-host` | 29,991 | 60,689 |
-| `worth-http` | 7,969 | 25,952 |
-| `worth-net` | 2,930 | 17,983 |
-| `worth-devtools` | 4,746 | 4,746 |
-| `worth-sso` | 9,568 | 15,053 |
-| `worth-jobs` | 5,485 | 5,485 |
-| **total** | **229,657** | |
+| `worth-id` | 1,462 | 294,501 |
+| `worth-value` | 6,258 | 255,739 |
+| `worth-expr` | 12,461 | 111,637 |
+| `worth-ptree` | 4,024 | 237,020 |
+| `worth-exec` | 3,415 | 205,704 |
+| `worth-merge` | 3,680 | 193,039 |
+| `worth-signal` | 12,930 | 202,289 |
+| `worth-store` | 27,234 | 216,593 |
+| `worth-authz` | 10,422 | 220,066 |
+| `worth-schema` | 2,562 | 191,921 |
+| `worth-relational` | 84,230 | 189,359 |
+| `worth-home` | 23,676 | 96,363 |
+| `worth-macros` | 6,386 | 105,562 |
+| `worth-query-decl` | 17,723 | 99,176 |
+| `worth-query-settle` | 8,766 | 81,453 |
+| `worth-query-host` | 36,929 | 72,687 |
+| `worth-http` | 8,182 | 30,491 |
+| `worth-net` | 3,321 | 22,309 |
+| `worth-devtools` | 5,267 | 5,267 |
+| `worth-sso` | 10,220 | 18,988 |
+| `worth-jobs` | 8,768 | 8,768 |
+| **total** | **297,916** | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
 leaves stay small:
 
-- `worth-id` sits under eighteen packages, so it holds only opaque handles,
+- `worth-id` sits under nineteen packages, so it holds only opaque handles,
   fences and the registries every package shares: derivation domains
   (`Domain`), reserved system tables (`SystemTable`) and refusal specs
   (`ErrorSpec`).
@@ -450,9 +452,16 @@ leaves stay small:
   one domain-separated derivation), and only the declaration facade imports
   it.
 
+`worth-query-settle` owns producer and rule bindings, governed schema lowering
+and the read fence shared by producer callbacks and host reads. Only
+`worth-query-host` exposes the producer API to applications. A focused
+settlement build excludes Home, the host and all edge crates. Store, merge
+and signal enter through the relational spine. Editing settlement can still
+rebuild the host when building a host consumer.
+
 Rules the guard enforces across the core:
 
-- **Determinism (packages 1–15):** no `serde` and no `serde_json`. There are
+- **Determinism (packages 1–16):** no `serde` and no `serde_json`. There are
   no hash collections in any package. `SystemTime::now`, `Instant::now` and
   `thread::sleep` may appear only inside the one OS clock adapter. Global
   mutable statics are banned.

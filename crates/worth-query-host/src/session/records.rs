@@ -17,8 +17,8 @@ use worth_value::Value;
 use super::Session;
 use crate::disclose::{DisclosedEntity, Slots};
 use crate::home::{program_space, Fenced};
-use crate::schema::HomeLayout;
 use crate::Error;
+use worth_query_settle::HomeLayout;
 
 impl<P> Session<P> {
     /// The keyed record of `R` under `key`, as the session observes it.

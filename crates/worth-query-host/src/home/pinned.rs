@@ -174,7 +174,9 @@ impl Pinned {
     pub(crate) fn check_read(&self) -> Result<(), Error> {
         match self.fence {
             Fence::Confined(_) => Ok(()),
-            Fence::Head | Fence::Attempt(_) => self.core.lowered.check_read(),
+            Fence::Head | Fence::Attempt(_) => {
+                self.core.lowered.confinement().check().map_err(Error::from)
+            }
         }
     }
 

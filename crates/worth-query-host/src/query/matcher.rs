@@ -22,8 +22,8 @@ use super::{slot, QueryPlan};
 use crate::disclose::{decode, disclose_fields, disclose_scan, Slots};
 use crate::home::Core;
 use crate::home::Pinned;
-use crate::schema::EntityLayout;
 use crate::Error;
+use worth_query_settle::EntityLayout;
 
 /// What a call serves of the rows it admits, and so reads of them besides
 /// what admits them.
@@ -243,11 +243,8 @@ impl<'p> Matcher<'p> {
                 else {
                     return false;
                 };
-                let Some(area) = crate::schema::bounds(window, axes) else {
-                    return false;
-                };
-                return crate::schema::Window::unpartitioned(*field, axes, area)
-                    .admits(|i| slot(slots, i)?.value());
+                return worth_query_settle::Window::unpartitioned(*field, axes, window)
+                    .is_some_and(|window| window.admits(|i| slot(slots, i)?.value()));
             };
             match value {
                 QueryParam::Scalar(value) => value.as_ref().is_none_or(|v| op.admits(cell, v)),
@@ -360,7 +357,7 @@ impl<'p> Matcher<'p> {
     /// The aspects of the fields read of each row, in field order.
     pub(crate) fn aspects(&self) -> Result<Vec<SchemaAspectId>, Error> {
         (self.reads.iter())
-            .map(|field| self.layout.aspect_of(*field))
+            .map(|field| self.layout.aspect_of(*field).map_err(Error::from))
             .collect()
     }
 }

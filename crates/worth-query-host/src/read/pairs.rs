@@ -11,8 +11,8 @@ use worth_value::Value;
 use super::coverage::{corrupt, coverage, Gap};
 use super::SettledPage;
 use crate::disclose::{disclose_fields, disclose_rows, Slots};
-use crate::schema::{bounds, grown, Lowered, Settling};
 use crate::Error;
+use worth_query_settle::{bounds, grown, Lowered, Settling};
 
 /// Which end a reader names.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

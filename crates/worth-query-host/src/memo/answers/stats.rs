@@ -44,7 +44,7 @@ impl crate::home::Core {
         snapshot: &crate::read::PinnedCore,
         question: Option<&W::Question>,
     ) -> Result<ProducerStats, Error> {
-        self.lowered.check_read()?;
+        self.lowered.confinement().check()?;
         let decl = W::PRODUCER;
         let pinned = snapshot.pinned()?;
         if !Arc::ptr_eq(self, &pinned.core) {

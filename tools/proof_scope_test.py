@@ -41,12 +41,35 @@ class ProofScope(unittest.TestCase):
             for source in scope.composition_sources(project):
                 self.assertIn(project, scope.select([source.relative_to(scope.ROOT).as_posix()])[0])
 
-    def test_witness_declarations_and_platform_writes_select_the_host_kernel(self):
+    def test_dispatch_selects_both_sides_of_the_settlement_boundary(self):
+        lean, verus, quint = scope.select(["crates/worth-query-settle/src/produce/dispatch.rs"])
+        self.assertIn("HostSoundness", lean)
+        self.assertIn("composition/ordered_settlement", lean)
+        self.assertEqual(verus, ["query_settle"])
+        self.assertEqual(quint, ["host verify", "host mutants-reads"])
+
+    def test_relocated_settlement_proofs_follow_their_owners(self):
+        for path, project in (
+            ("produce/pairs/join.rs", "composition/witnessed_settlement"),
+            ("produce/paths/walk.rs", "composition/witnessed_settlement"),
+            ("kernel/frozen.rs", "composition/durable_answers"),
+            ("schema/spatial.rs", "relational"),
+            ("schema/naming.rs", "composition/reference_cohort"),
+            ("schema/entity.rs", "live_footprint"),
+            ("rules.rs", "HostSoundness"),
+        ):
+            with self.subTest(path=path):
+                lean, _, _ = scope.select([f"crates/worth-query-settle/src/{path}"])
+                self.assertIn(project, lean)
+
+    def test_witness_declarations_and_platform_writes_select_the_owning_kernel(self):
         for path in ("crates/worth-macros/src/paths.rs",
                      "crates/worth-macros/src/pairs.rs",
-                     "crates/worth-query-decl/src/program/capabilities.rs",
-                     "crates/worth-query-decl/src/decl/record.rs",
-                     "crates/worth-query-host/src/schema/record.rs",
+                     "crates/worth-query-decl/src/program/capabilities.rs"):
+            with self.subTest(path=path):
+                self.assertIn("query_settle", scope.select([path])[1])
+        for path in ("crates/worth-query-decl/src/decl/record.rs",
+                     "crates/worth-query-settle/src/schema/record.rs",
                      "crates/worth-query-host/src/write/record.rs",
                      "crates/worth-query-host/src/kernel/platform_record.rs",
                      "crates/worth-jobs/src/dispatch.rs"):
@@ -56,7 +79,7 @@ class ProofScope(unittest.TestCase):
     def test_discovered_reads_and_stale_contract_input(self):
         replay = "crates/worth-query-host/tests/suite/footprint_memo/discovered.rs"
         self.assertIn("HostSoundness", scope.select([replay])[0])
-        stale = "crates/worth-query-host/src/produce/deleted.rs"
+        stale = "crates/worth-query-settle/src/produce/deleted.rs"
         with patch.object(scope, "PRODUCER_READ_INPUTS", (*scope.PRODUCER_READ_INPUTS, stale)), \
              patch("sys.stderr", new_callable=io.StringIO) as errors:
             self.assertEqual(scope.main(["proof_scope.py", "--check"]), 1)

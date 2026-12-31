@@ -10,7 +10,7 @@ from v2_guard_syntax import impl_ranges, line_of, matching, sanitize
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
-# Ordered: the position is the package number. Packages 1-15 carry the
+# Ordered: the position is the package number. Packages 1-16 carry the
 # determinism and no-serde rules. worth-signal-wasm is deferred, not core.
 CORE: dict[str, frozenset[str]] = {
     "worth-id": frozenset(),
@@ -34,7 +34,10 @@ CORE: dict[str, frozenset[str]] = {
     "worth-macros": frozenset({"worth-id"}),
     "worth-query-decl": frozenset({
         "worth-id", "worth-value", "worth-expr", "worth-authz", "worth-macros"}),
+    "worth-query-settle": frozenset({
+        "worth-id", "worth-value", "worth-exec", "worth-authz", "worth-relational", "worth-query-decl"}),
     "worth-query-host": frozenset({
+        "worth-query-settle",
         "worth-id", "worth-value", "worth-query-decl", "worth-relational", "worth-home", "worth-signal",
         "worth-store", "worth-exec", "worth-authz", "worth-merge"}),
     "worth-http": frozenset({"worth-query-decl", "worth-query-host"}),

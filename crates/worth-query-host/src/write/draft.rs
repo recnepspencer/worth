@@ -13,8 +13,8 @@ use worth_value::Value;
 
 use super::{record::HomeReferences, EditStageCore, WriteLog};
 use crate::home::Core;
-use crate::schema::{check_written, AspectWrite, EntityLayout, RowState, Written};
 use crate::Error;
+use worth_query_settle::{check_written, AspectWrite, EntityLayout, RowState, Written};
 
 /// One attempt of action `A`'s writes on program `P`'s rows. It writes
 /// only what `A` declares: each write method is bounded by

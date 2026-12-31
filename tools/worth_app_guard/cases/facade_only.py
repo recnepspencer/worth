@@ -29,6 +29,16 @@ def workspace(extra: str, deps: str, src: str) -> dict[str, str]:
 
 
 CASES = [
+    *[Case(f"settlement through {kind}", {
+        "Cargo.toml": f'[package]\nname = "app"\n[{kind}]\nhidden = {{ package = "worth-query-settle", path = "internal"{flags} }}\n',
+    }, errors=1) for kind, flags in [
+        ("dependencies", ", optional = true"), ("dev-dependencies", ""),
+        ("build-dependencies", ""), ("target.'cfg(unix)'.build-dependencies", ""),
+    ]],
+    Case("inherited renamed settlement dependency", workspace(
+        'engine = { package = "worth-query-settle", version = "0.1" }',
+        "engine.workspace = true", "use engine::Lowered;\n",
+    ), errors=3),
     Case("direct core dependency and import", {
         "Cargo.toml": '[package]\nname = "app"\n\n[dependencies]\nworth-id = "0.1"\n',
         "src/lib.rs": "use worth_id::ScopeKey;\n",

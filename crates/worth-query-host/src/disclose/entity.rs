@@ -12,8 +12,8 @@ use worth_query_decl::{
 use worth_relational::{DisclosedFields, ReadView};
 use worth_value::Value;
 
-use crate::schema::{holds, EntityLayout};
 use crate::Error;
+use worth_query_settle::{holds, EntityLayout};
 
 /// The declared fields of one row: `None` where an optional field is
 /// absent, otherwise the field as disclosed.
@@ -62,7 +62,10 @@ pub(crate) fn disclose_scan(
 pub(super) fn aspects(
     (layout, reads): (&EntityLayout, &[usize]),
 ) -> Result<Vec<SchemaAspectId>, Error> {
-    reads.iter().map(|field| layout.aspect_of(*field)).collect()
+    reads
+        .iter()
+        .map(|field| layout.aspect_of(*field).map_err(Error::from))
+        .collect()
 }
 
 pub(crate) fn decode(

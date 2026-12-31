@@ -1,15 +1,15 @@
 use super::{
     Action, ApprovalCase, Approves, Arc, Declares, DetailOf, DetailRefusalOf, Draft, EndRef,
-    Entity, Error, NoDetail, Occurrence, OpenOf, PairProducer, Producer, ProducerDefect,
-    ProducerReads, ProducerStop, Settled, Unproduced, WorthAction, WorthPairProducer,
-    WorthSettledRow, WorthSubject,
+    Entity, Error, NoDetail, Occurrence, OpenOf, PairProducer, Producer, ProducerReads,
+    ProducerStop, Settled, Unproduced, WorthAction, WorthPairProducer, WorthSettledRow,
+    WorthSubject,
 };
 
 registrations! {
     // Typed declarations need no user-supplied closure. Visiting a part
     // again shares the registry keyed by its program-wide declaration.
     pub(super) fn register_derived(mut self) -> Self {
-        self.bindings().producers.register_reductions::<P>();
+        self.bindings().settlement.register_reductions::<P>();
         P::register_folds(&mut self.bindings().installed.recipes);
         self
     }
@@ -34,7 +34,7 @@ registrations! {
             + Declares<worth_query_decl::Settled, W::Row>
             + Declares<Entity, W::Step>,
     {
-        self.bindings().producers.paths::<W>(decide);
+        self.bindings().settlement.paths::<W>(decide);
         self
     }
 
@@ -57,10 +57,7 @@ registrations! {
         W: WorthPairProducer<Row: WorthSettledRow<Detail = NoDetail>>,
         P: Declares<PairProducer, W> + Declares<Settled, W::Row>,
     {
-        // No pair spawns the detail node of a row without one.
-        self.bindings().producers.pairs::<W>(decide, |_, _, _, _| {
-            Err(ProducerStop::defect(ProducerDefect::InvalidEmission).into())
-        });
+        self.bindings().settlement.pairs_without_detail::<W>(decide);
         self
     }
 
@@ -87,7 +84,7 @@ registrations! {
         W: WorthPairProducer,
         P: Declares<PairProducer, W> + Declares<Settled, W::Row>,
     {
-        self.bindings().producers.pairs::<W>(decide, detail);
+        self.bindings().settlement.pairs::<W>(decide, detail);
         self
     }
 
@@ -95,7 +92,7 @@ registrations! {
     #[must_use]
     pub fn fold<F:worth_query_decl::WorthFold<Audience=worth_query_decl::ReleasedFold>>(mut self)->Self
     where P:Declares<worth_query_decl::Fold,F> {
-        self.bindings().producers.fold::<F>();
+        self.bindings().settlement.fold::<F>();
         self
     }
 
@@ -114,7 +111,7 @@ registrations! {
         W: worth_query_decl::SettledProducer<Door = worth_query_decl::Scalar>,
         P: Declares<Producer, W> + Declares<Entity, <W::Subject as WorthSubject>::Input>,
     {
-        self.bindings().producers.register::<W>(produce);
+        self.bindings().settlement.register::<W>(produce);
         self
     }
 
@@ -125,7 +122,7 @@ registrations! {
     pub fn shared_eval<Q: worth_query_decl::WorthShared>(
         mut self, evaluate: fn(&Q, &crate::Work) -> Result<Q::Output, ProducerStop>,
     ) -> Self {
-        self.bindings().producers.register_shared::<Q>(evaluate);
+        self.bindings().settlement.register_shared::<Q>(evaluate);
         self
     }
 
@@ -147,7 +144,7 @@ registrations! {
         W: worth_query_decl::SettledProducer<Door = worth_query_decl::RowWriter>,
         P: Declares<Producer, W> + Declares<Entity, <W::Subject as WorthSubject>::Input>,
     {
-        self.bindings().producers
+        self.bindings().settlement
             .register_rows::<W>(produce);
         self
     }

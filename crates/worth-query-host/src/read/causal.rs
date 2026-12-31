@@ -16,7 +16,7 @@ pub(super) fn value_aspect(
     index: usize,
 ) -> Result<SchemaAspectId, Error> {
     let layout = core.lowered.layout(table)?;
-    layout.value_aspect(index)
+    layout.value_aspect(index).map_err(Error::from)
 }
 
 fn field_of(core: &Core, table: TableId, aspect: SchemaAspectId) -> Option<FieldId> {

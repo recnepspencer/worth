@@ -31,7 +31,7 @@ class Scratch:
         self.root = pathlib.Path(self.dir.name)
         for part in ("crates", "packages", "tools", "proofs", "courts"):
             shutil.copytree(ROOT / part, self.root / part, ignore=shutil.ignore_patterns("target", ".lake"))
-        for file in ("Cargo.toml", "Cargo.lock"):
+        for file in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"):
             shutil.copy(ROOT / file, self.root / file)
         assert "v2_guard" not in sys.modules, "the guard must be imported from the scratch tree"
         sys.path.insert(0, str(self.root / "tools"))

@@ -111,7 +111,7 @@ def each_entry(u):
     )
     if consumer:
         watched -= {"act_reviewed", "RunKey"}
-    if u.crate in {"worth-query-host", "worth-net"}:
+    if u.crate in {"worth-query-host", "worth-query-settle", "worth-net"}:
         watched |= {"take_request"}
     if u.crate in {"worth-relational", "worth-home"}:
         watched |= {"InFlight", "Interest", "WatchState"}

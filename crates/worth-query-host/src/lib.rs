@@ -84,13 +84,10 @@ mod kernel;
 
 mod live;
 mod memo;
-mod produce;
 mod query;
 mod read;
 mod reconcile;
-mod rules;
 mod schedule;
-mod schema;
 mod session;
 mod write;
 
@@ -134,10 +131,6 @@ pub use live::{
     PageFrame, Paged, RecordWatch, RelayedPage, RowDelta, SettledDelta, Unfolded,
 };
 pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats, SampleOrigin};
-pub use produce::{
-    Below, Departing, EarlierReads, NamePlan, PathStep, ProducerReads, ProducerStop, Reached,
-    RowSet, Unproduced,
-};
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{
     BrokenPick, CaseOutput, ChangeKind, Confined, CurrentAnswer, DisplayProducer, DisplayQuestion,
@@ -145,7 +138,6 @@ pub use read::{
     NeighborBatch, Picked, PinnedSnapshot, PreviewSnapshot, RetiredAnswer, ReviewedHead, RowChange,
     SettledPage, SettledView, Shown, SnapshotRead, Standing, Walk, WalkRelation,
 };
-pub use schema::{SettledWork, UndecidedReason};
 pub use session::{
     reveal_intent, ActionPlan, Approval, CherryPickReview, CommitLogPage, CommitRecord,
     DerivedConflict, FieldConflict, InspectedCherryPick, InspectedRevert, LandedEdge, LandedRow,
@@ -153,6 +145,11 @@ pub use session::{
     Reopened, RevertReview, RevertSide, Session, SessionBranches, SignedMergePlan,
     SignedMergePreparation, SignedMergeReceipt, SignedMergeStatus, StagedSignedMerge, TagChange,
 };
+pub use worth_query_settle::{
+    Below, Departing, EarlierReads, NamePlan, PathStep, ProducerReads, ProducerStop, Reached,
+    RowSet, Unproduced,
+};
+pub use worth_query_settle::{SettledWork, UndecidedReason};
 
 pub use write::{
     action_intent, Acted, Asked, Committed, Draft, EditStage, EditView, EffectField,

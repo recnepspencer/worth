@@ -14,8 +14,8 @@ use worth_value::{KeyRange, RawBytes, Value};
 
 use super::QueryPlan;
 use crate::home::Core;
-use crate::schema::{bounds, ordered_value, EntityLayout, Predicate};
 use crate::Error;
+use worth_query_settle::{bounds, ordered_value, EntityLayout, Predicate};
 
 /// The selector routing commits to a live run of `access`; `None` when
 /// nothing bounds the rows it admits.

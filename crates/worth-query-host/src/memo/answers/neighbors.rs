@@ -150,7 +150,7 @@ impl super::ConfinedCore<'_> {
     ) -> Result<bool, Error> {
         self.call.read(|| {
             let pinned = self.snapshot.pinned()?;
-            let plan = crate::schema::reach::<R>(pinned.core.program.parts().reaches)?;
+            let plan = worth_query_settle::reach::<R>(pinned.core.program.parts().reaches)?;
             self.admit(R::Over::ROW_NAME)?;
             for relation in R::REACH.along() {
                 self.admit(relation.name())?;

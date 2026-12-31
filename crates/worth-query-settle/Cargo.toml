@@ -1,0 +1,19 @@
+[package]
+name = "worth-query-settle"
+description = "Governed program lowering and confined settlement of required outputs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[dependencies]
+worth-id.workspace = true
+worth-value.workspace = true
+worth-query-decl.workspace = true
+worth-relational.workspace = true
+worth-exec.workspace = true
+worth-authz.workspace = true
+
+[lints]
+workspace = true

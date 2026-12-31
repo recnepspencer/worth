@@ -10,7 +10,7 @@ Modeled Rust paths:
   crates/worth-relational/src/commit/frozen.rs::Schema::check_classes_frozen
   folds changes by root. An effective difference is a pair of unequal optional
   cells. Grouping by disjunction is equivalent to requiring every cell to pass.
-  crates/worth-query-host/src/kernel/frozen.rs::member_guard decides both states.
+  crates/worth-query-settle/src/kernel/frozen.rs::member_guard decides both states.
 Assumptions:
   The via forest is acyclic (crates/worth-schema/src/disclosure.rs::CoDisclosure::validate).
   The tracked walk in crates/worth-relational/src/constraints/disclosure.rs::class_root

@@ -194,7 +194,7 @@ impl super::DraftCore<'_> {
         from: EntityRef<R::Over>,
         to: EntityRef<R::Over>,
     ) -> Result<bool, Error> {
-        let plan = crate::schema::reach::<R>(self.core.program.parts().reaches)?;
+        let plan = worth_query_settle::reach::<R>(self.core.program.parts().reaches)?;
         Ok(self.tx.reaches(&plan, from.id(), to.id())?)
     }
 }
