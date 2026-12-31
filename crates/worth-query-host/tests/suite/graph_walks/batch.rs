@@ -276,7 +276,10 @@ fn a_high_degree_projection_moves_its_owners() {
 fn one_more_target_changes_truncation_but_leaves_the_id_prefix_alone() {
     use super::super::fixture::{observed, Memo};
     let (home, editor, reader) = graph_home();
-    let v = edit(&editor, |w| nodes(w, SHARED, 3));
+    let mut v = edit(&editor, |w| nodes(w, SHARED, 3));
+    // Append after the first target in identity order, independent of
+    // the order in which the writer allocated the two handles.
+    v.sort_unstable();
     edit(&editor, |w| w.relate::<Link>(v[0], v[1]));
     let read = |batch: bool| {
         let around = if batch {

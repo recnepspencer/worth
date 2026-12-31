@@ -185,14 +185,14 @@ fn reopen_damaged_with(
         home.act(MAIN, reader).unwrap();
         let (items, _) = home
             .act(MAIN, |tx| {
-                let source = OWNED.create(tx, 1, SCOPE)?;
+                // Space the rows apart in tree order regardless of the Home's birth key.
+                let mut rows = (0..FILLERS + 3)
+                    .map(|_| OWNED.create(tx, 1, SCOPE))
+                    .collect::<Result<Vec<_>, _>>()?;
+                rows.sort_unstable();
+                let (source, copier, fallback) = (rows[0], rows[1], rows[FILLERS + 2]);
                 tx.put(source, VALUE, int(0))?;
-                let copier = OWNED.create(tx, 1, SCOPE)?;
                 tx.put(copier, SOURCE, vec![Value::Entity(source)])?;
-                for _ in 0..FILLERS {
-                    OWNED.create(tx, 1, SCOPE)?;
-                }
-                let fallback = OWNED.create(tx, 1, SCOPE)?;
                 tx.put(fallback, VALUE, int(7))?;
                 tx.put(copier, FALLBACK, vec![Value::Entity(fallback)])?;
                 Ok((source, copier, fallback))

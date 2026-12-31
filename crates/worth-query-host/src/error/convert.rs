@@ -68,6 +68,7 @@ impl From<worth_relational::Error> for Error {
             | Rel::WrongTable { .. }
             | Rel::Shape { .. }
             | Rel::ReservedCluster(_)
+            | Rel::EmissionOwner { .. }
             | Rel::MissingRankedFootprint { .. }
             | Rel::Schema(_)
             | Rel::ClassMoveLimit { .. }

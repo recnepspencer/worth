@@ -189,3 +189,47 @@ fn hidden_populated_track_deletion_does_not_leak_in_review_merge() {
     assert_eq!(review_landed(false), (0, true));
     assert_eq!(review_landed(true), (0, true));
 }
+
+#[derive(WorthSchema)]
+#[worth(entity="timetable.ticket",disclosed_with=Booking,via=booking,local_key=Ordinal)]
+pub struct Ticket {
+    pub booking: EntityRef<Booking>,
+}
+
+#[derive(WorthProducer)]
+#[worth(producer="timetable.issue",subject=Booking,output=u64,emits(Ticket),rank=Booking::POSITION,owner=Booking::TRACK,reads(Booking::POSITION))]
+pub struct Issue;
+
+worth_program! {
+    pub struct Nested;
+    name:"timetable.nested",
+    entities:[Track,Booking,Ticket],
+    actions:[Edit],
+    producers:[Issue],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn a_single_writer_must_emit_under_its_outermost_class() {
+    let error = Home::<Nested>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Booking::POSITION, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
+        .produce_rows::<Issue>(|_, _, _| Ok(0))
+        .open()
+        .err()
+        .unwrap();
+    let Error::EmissionOwner(detail) = &error else {
+        panic!("{error:?}")
+    };
+    assert_eq!(
+        detail.as_ref(),
+        &worth_query_host::EmissionOwner {
+            producer: "timetable.issue",
+            table: "timetable.ticket",
+            root: "timetable.track",
+            required: "timetable.booking",
+        }
+    );
+    assert!(error.to_string().contains("direct owner"));
+}

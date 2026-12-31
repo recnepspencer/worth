@@ -187,6 +187,7 @@ impl ConfinedCore<'_> {
     pub(super) fn outside(&self, row: &'static str) -> Error {
         Error::OutsideFootprint {
             reading: self.reads.recipe,
+            reduction: None,
             row,
         }
     }

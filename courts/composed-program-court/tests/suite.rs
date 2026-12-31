@@ -46,11 +46,15 @@ mod suite {
     }
 
     fn config() -> HomeConfig {
+        let Some(key) = worth_query_host::BirthKey::new([19; 32]) else {
+            unreachable!("the paired simulation key is nonzero")
+        };
         HomeConfig::new(
             HomeId::from_bytes([42; 16]),
             Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000))),
             CursorKey::new([7; 32]),
         )
+        .birth_key(key)
     }
 
     struct Homes {

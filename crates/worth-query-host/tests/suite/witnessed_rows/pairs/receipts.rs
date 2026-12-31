@@ -27,12 +27,13 @@ struct Landed {
 }
 
 /// The writer raises the load of its one block, the supplier's block being
-/// `supplied`. `earlier` commits come first, so that the identities differ.
+/// `supplied`. Vary prior births in the writer's own scope to exercise
+/// both endpoint orders. Other scopes cannot change the writer's ID.
 fn landed(supplied: Supplied, (earlier, cold, keyed): (usize, bool, bool)) -> Landed {
     let disk = RamDisk::new();
     let mut shop = Shop::on(&disk);
     for at in 0..earlier {
-        shop.insert(&[(OWNERS[1], cube([900.0 + 9.0 * at as f64; 3], 1.0))]);
+        shop.insert(&[(OWNERS[0], cube([900.0 + 9.0 * at as f64; 3], 1.0))]);
     }
     let mine = shop.insert(&[(OWNERS[0], cube([0.0; 3], 1.0))])[0];
     let apart = if supplied.overlaps { 0.0 } else { 50.0 };

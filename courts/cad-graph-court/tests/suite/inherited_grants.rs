@@ -41,7 +41,8 @@ fn home(others: u32) -> (Home, Vec<EntityId>) {
     let home = Home::open(
         RamMedia::new(&RamDisk::new()),
         schema.policy(policy).build().unwrap(),
-        HomeConfig::new(HomeId::from_bytes([9; 16]), cad_graph_court::clock()),
+        HomeConfig::new(HomeId::from_bytes([9; 16]), cad_graph_court::clock())
+            .birth_key(super::paired_key()),
     )
     .unwrap()
     .0;

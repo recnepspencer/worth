@@ -18,7 +18,7 @@ pub struct Rehearsal {
     identity: RehearsalIdentity,
     /// Rows it gave birth to take their identities from this, and a reader
     /// of such a row is found by them.
-    nonce: u64,
+    nonce: super::TxNonce,
     examined: u64,
     opening_reads: usize,
     settled: Arc<Rehearsed>,
@@ -70,7 +70,7 @@ impl RehearsalIdentity {
 #[derive(Clone)]
 pub(super) struct Rehearsing {
     /// The nonce this draft was opened with, or the draft it goes on with.
-    own: u64,
+    own: super::TxNonce,
     /// Whom trusted work settles for. A draft whose reads are disclosed to
     /// somebody settles for them, and binds no one here.
     bound: Option<Reader>,
@@ -79,7 +79,7 @@ pub(super) struct Rehearsing {
 }
 
 impl Rehearsing {
-    pub(super) fn opened(nonce: u64) -> Self {
+    pub(super) fn opened(nonce: super::TxNonce) -> Self {
         Self {
             own: nonce,
             bound: None,
@@ -95,8 +95,10 @@ impl Rehearsing {
         }
     }
 
-    fn nonce(&self) -> u64 {
-        (self.earlier.as_ref()).map_or(self.own, |earlier| earlier.nonce)
+    pub(super) fn operation(&self) -> &super::TxNonce {
+        self.earlier
+            .as_ref()
+            .map_or(&self.own, |earlier| &earlier.nonce)
     }
 }
 
@@ -112,7 +114,7 @@ impl Rehearsal {
         attempt.keep();
         Self {
             identity: RehearsalIdentity::of(tx),
-            nonce: tx.nonce(),
+            nonce: tx.rehearsing.operation().clone(),
             examined: state.examined(),
             opening_reads: opening.named(),
             settled: Arc::new(Rehearsed::new(state, rows, opening)),
@@ -161,7 +163,7 @@ impl Tx {
     /// for one reader and one operation, or if this transaction has already
     /// named rows under a nonce the settlement does not share.
     pub fn offer(&mut self, rehearsal: Rehearsal) -> bool {
-        let unnamed = !self.has_births() || self.nonce() == rehearsal.nonce;
+        let unnamed = !self.has_births() || self.rehearsing.operation().same(&rehearsal.nonce);
         let offered = unnamed && rehearsal.continues(self);
         if offered {
             self.rehearsing.earlier = Some(rehearsal);
@@ -203,13 +205,13 @@ impl Tx {
 
     /// Whether it has named a row by its nonce.
     fn has_births(&self) -> bool {
-        !self.created.is_empty() || !self.ranked_births.is_empty()
+        !self.created.is_empty()
     }
 
     /// Whether rows of it are named by a nonce that is not its own. They
     /// stand only beside the settlement that nonce came with.
     fn named_on_loan(&self) -> bool {
-        self.has_births() && self.nonce() != self.rehearsing.own
+        self.has_births() && !self.rehearsing.operation().same(&self.rehearsing.own)
     }
 
     fn give_up_rehearsal(&mut self) -> Result<(), Error> {
@@ -235,7 +237,7 @@ impl Tx {
             return Err(Error::MergePlanChanged);
         }
         self.advancing = old.advancing;
-        self.rehearsing.own = old.rehearsing.own;
+        self.rehearsing.own = old.rehearsing.own.clone();
         self.rehearsing.earlier = earlier.cloned();
         Ok(())
     }
@@ -266,7 +268,7 @@ impl Tx {
     }
 
     pub(super) fn nonce(&self) -> u64 {
-        self.rehearsing.nonce()
+        self.rehearsing.operation().sequence
     }
 }
 

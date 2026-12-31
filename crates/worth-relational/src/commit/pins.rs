@@ -23,7 +23,10 @@ struct Registry {
 }
 
 #[derive(Default)]
-pub struct SnapshotPins(Mutex<Registry>);
+pub struct SnapshotPins {
+    registry: Mutex<Registry>,
+    pub(super) births: super::birth::Issued,
+}
 
 pub struct SnapshotPin {
     pins: Arc<SnapshotPins>,
@@ -32,7 +35,7 @@ pub struct SnapshotPin {
 
 impl SnapshotPins {
     pub fn retained(&self) -> Result<Vec<Retained>, Error> {
-        let registry = self.0.lock().map_err(|_| Error::Poisoned)?;
+        let registry = self.registry.lock().map_err(|_| Error::Poisoned)?;
         Ok(registry.roots.values().cloned().collect())
     }
 
@@ -41,7 +44,7 @@ impl SnapshotPins {
         commit: Option<CommitId>,
         records: Option<Arc<DbRoot>>,
     ) -> Result<Arc<SnapshotPin>, Error> {
-        let mut registry = self.0.lock().map_err(|_| Error::Poisoned)?;
+        let mut registry = self.registry.lock().map_err(|_| Error::Poisoned)?;
         let id = registry.next;
         registry.next = id.checked_add(1).ok_or(Error::Corrupt("snapshot count"))?;
         registry.roots.insert(id, Retained { commit, records });
@@ -66,7 +69,7 @@ impl Drop for SnapshotPin {
     fn drop(&mut self) {
         let mut registry = self
             .pins
-            .0
+            .registry
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         registry.roots.remove(&self.id);

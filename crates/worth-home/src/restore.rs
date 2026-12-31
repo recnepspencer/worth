@@ -132,7 +132,8 @@ impl Home {
         let floor = Stamp::new(RecoveryEpoch::new(epoch), CommitSeq::new(point.lsn()));
         effects::prepare_child(&mut root, &config, floor, changes)?;
         let declarations = Declarations::installed(&schema)?;
-        let (store, _) = Store::open_above(destination, config.storage.clone(), floor)?;
+        let storage = chain.base().restore_config(config.storage.clone())?;
+        let (store, _) = Store::open_above(destination, storage, floor)?;
         let top = checkpoint::seed(
             &store,
             Some(binding),

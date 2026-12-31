@@ -137,7 +137,8 @@ impl Case {
             StoreConfig::new(HOME).with_blob_segment_bytes(128 << 10),
             clock.clone(),
             CursorKey::new([7; 32]),
-        );
+        )
+        .birth_key(crate::suite::birth_key());
         let (home, _) = desk(RamMedia::with_faults(&disk, plan), cfg).open()?;
         let people = enroll(&home);
         let custody = Custody::new();

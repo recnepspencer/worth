@@ -18,6 +18,18 @@ impl Pinned {
         let stale = || Error::SnapshotStale {
             commit: self.origin.commit(),
         };
+        // A confined preview recipe is already part of settled release.
+        // A published head would both miss the drafted members and
+        // belong to a different access cache from this private view.
+        if matches!(&self.fence, Fence::Confined(_))
+            && matches!(
+                self.scope(),
+                worth_relational::AttemptScope::CommitPreview
+                    | worth_relational::AttemptScope::MergePreview
+            )
+        {
+            return Ok(self.origin.reduced(&self.origin, slot, owner, key)?);
+        }
         if matches!(self.fence, Fence::Attempt(_)) {
             return Err(stale());
         }

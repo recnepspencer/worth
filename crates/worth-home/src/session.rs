@@ -199,12 +199,20 @@ impl Home {
             Some(reader) => Some(reader.on(branch, self.now()?)),
             None => None,
         };
+        let birth_branch = crate::record_edit::Records::new(&root).birth_branch(branch)?;
         Tx::new(
             self.shared.schema.clone(),
             root,
             branch,
             actor,
-            (pass, self.shared.begun.fetch_add(1, Ordering::Relaxed)),
+            (
+                pass,
+                worth_relational::TxNonce::new(
+                    self.shared.begun.fetch_add(1, Ordering::Relaxed),
+                    birth_branch,
+                    self.shared.birth_key.clone(),
+                ),
+            ),
             (held, &self.shared.pins),
         )
     }

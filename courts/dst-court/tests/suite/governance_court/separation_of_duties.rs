@@ -150,7 +150,8 @@ fn separate(seed: u64, trace: &mut Trace) {
 impl Duties {
     fn create() -> Self {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
-        let config = HomeConfig::new(HomeId::from_bytes([0xDA; 16]), clock);
+        let config = HomeConfig::new(HomeId::from_bytes([0xDA; 16]), clock)
+            .birth_key(crate::suite::birth_key());
         let home = Home::open(RamMedia::new(&RamDisk::new()), schema(), config)
             .expect("the duties home opens")
             .0;

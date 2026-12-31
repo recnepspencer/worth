@@ -92,6 +92,9 @@ def check_cli(tmp: pathlib.Path) -> list[str]:
         if got != code or needle not in out:
             failures.append(f"cli / {name}: expected exit {code} with {needle!r}, got {got}:\n{out}")
 
+    status, out = cli("packages/example")
+    if status != 2 or "--root packages/example --manifest packages/example/worth_app_guard.json" not in out:
+        failures.append(f"cli / positional root needs the named invocation: {out}")
     expect("nonexistent root", 2, "is not a directory", None)
     expect("empty scan", 2, "no Rust source or Cargo.toml", {"README.md": "no code\n"})
     expect("violation fails", 1, "error [raw-scope]", SCOPED)

@@ -48,6 +48,9 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--diff", metavar="REF")
     parser.add_argument("--strict-advisories", action="store_true")
     parser.add_argument("--selftest", action="store_true")
+    if len(argv) == 1 and not argv[0].startswith("-"):
+        root = pathlib.Path(argv[0])
+        parser.error(f"use --root {root} --manifest {root / 'worth_app_guard.json'}")
     args = parser.parse_args(argv)
     if args.selftest:
         from worth_app_guard import selftest

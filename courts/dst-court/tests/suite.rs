@@ -44,6 +44,12 @@ mod suite {
         issue_root_work, unbounded_budget, uncancellable_token, ExecutionRequestPolicy, Work,
     };
 
+    /// Supply the same writer entropy when replaying a simulation or
+    /// comparing two copies of its world, including across power loss.
+    fn birth_key() -> worth_store::BirthKey {
+        worth_store::BirthKey::new([19; 32]).expect("nonzero simulation key")
+    }
+
     /// The work of a caller that neither bounds nor cancels its request.
     fn unbounded_work() -> Work {
         issue_root_work(

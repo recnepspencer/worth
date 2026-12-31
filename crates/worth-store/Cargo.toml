@@ -13,6 +13,8 @@ test = false
 [dependencies]
 worth-id.workspace = true
 sha2.workspace = true
+zeroize.workspace = true
+blake3 = { version = "1.8", features = ["pure"] }
 cap-std = "4.0.2"
 
 [target.'cfg(unix)'.dependencies]

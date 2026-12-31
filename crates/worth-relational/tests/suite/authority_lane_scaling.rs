@@ -57,7 +57,14 @@ impl World {
             root.clone(),
             MAIN,
             None,
-            (&pass, self.lsn),
+            (
+                &pass,
+                worth_relational::TxNonce::new(
+                    self.lsn,
+                    [0; 32],
+                    worth_store::BirthKey::new([19; 32]),
+                ),
+            ),
             (holder, &self.pins),
         )
         .unwrap();

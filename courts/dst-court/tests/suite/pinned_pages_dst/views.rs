@@ -118,7 +118,8 @@ pub(super) fn simulate(rng: &mut Rng, steps: usize, trace: &mut Trace) -> Covera
         StorageBudgetEnvelope::new(96 << 10, 0, 64 << 10, 4 << 20).expect("a valid envelope");
     let pool = SharedCachePool::new(envelope);
     let open = |media| {
-        let config = HomeConfig::new(HomeId::from_bytes([0xD9; 16]), clock.clone());
+        let config = HomeConfig::new(HomeId::from_bytes([0xD9; 16]), clock.clone())
+            .birth_key(crate::suite::birth_key());
         Home::open(media, schema(), config.cache_pool(pool.clone())).map(|(home, _)| home)
     };
     let home = open(RamMedia::new(&disk)).expect("a new home opens");

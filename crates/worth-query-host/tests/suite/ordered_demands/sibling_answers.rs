@@ -177,6 +177,11 @@ fn sharing_an_answer_costs_a_batch_the_same_whichever_child_computes_it() {
 /// one entry. The second then refuses, and the parent handles that, asks the
 /// question once more and charges `last`.
 fn cramped(count: usize, units: u64, last: u64) -> (Outcome, usize) {
+    cramped_order(count, units, last, false)
+}
+
+fn cramped_order(count: usize, units: u64, last: u64, later_first: bool) -> (Outcome, usize) {
+    let later = AtomicBool::new(false);
     let computed = Arc::new(AtomicUsize::new(0));
     let ran = computed.clone();
     let config = config()
@@ -191,7 +196,11 @@ fn cramped(count: usize, units: u64, last: u64) -> (Outcome, usize) {
                 charged(c, 1)?;
                 return Ok(7);
             }
+            if later_first && *gauge == Gauge::Key(0) {
+                await_raised(&later);
+            }
             let answer = each(c, &[SHARED], false)?[0];
+            later.store(true, Ordering::SeqCst);
             match gauge {
                 Gauge::Key(1) => Err(Error::UnknownBookmark.into()),
                 Gauge::Child(..)
@@ -226,6 +235,12 @@ fn an_answer_the_memo_has_no_room_for_is_computed_and_paid_once_in_its_request()
             assert_eq!(computed, 1, "{units} units, {last} last");
         }
     }
+}
+
+#[test]
+fn a_later_siblings_leaf_is_paid_in_order_without_repeating_the_callback() {
+    assert_eq!(cramped_order(2, 5, 0, true), ((Ok(1), 5), 1));
+    assert_eq!(cramped_order(2, 6, 1, true), ((Ok(1), 6), 1));
 }
 
 #[test]

@@ -355,7 +355,7 @@ fn open(
     policy: &RebacPolicy,
     clock: &Arc<ManualClock>,
 ) -> Result<(Home, bool), Error> {
-    let config = HomeConfig::new(HOME, clock.clone());
+    let config = HomeConfig::new(HOME, clock.clone()).birth_key(crate::suite::birth_key());
     Home::open(RamMedia::with_faults(disk, plan), schema(policy), config)
         .map(|(home, report)| (home, !report.writer_active))
 }

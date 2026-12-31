@@ -74,7 +74,8 @@ fn dock_interleavings_rearm_on_sibling_loss_and_detach_on_revocation() {
         |seed, steps, trace| {
             let mut rng = Rng::new(seed);
             let clock = Interleave::starting(Timestamp::from_unix_micros(START));
-            let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([8; 32]));
+            let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([8; 32]))
+                .birth_key(crate::suite::birth_key());
             let home = super::governed_home::configured(&RamDisk::new(), config);
             let admin = administrator(&home, MAIN);
             let main = GrantTarget::Branch(MAIN);
@@ -173,7 +174,8 @@ fn dock_interleavings_rearm_on_sibling_loss_and_detach_on_revocation() {
 #[test]
 fn a_sibling_storm_never_refuses_the_viewers_own_branch() {
     let time = Arc::new(ManualClock::new(Timestamp::from_unix_micros(START)));
-    let config = HomeConfig::new(HOME, time, CursorKey::new([8; 32]));
+    let config =
+        HomeConfig::new(HOME, time, CursorKey::new([8; 32])).birth_key(crate::suite::birth_key());
     let home = super::governed_home::configured(&RamDisk::new(), config);
     let admin = administrator(&home, MAIN);
     let main = GrantTarget::Branch(MAIN);

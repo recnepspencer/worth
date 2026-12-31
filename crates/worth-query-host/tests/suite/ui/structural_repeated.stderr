@@ -1,4 +1,4 @@
-error: declare structural only on the disclosure root; children inherit its profile
+error: declare structural only on the disclosure root. Children inherit its profile. See docs/build-an-application.md#structural-admission for transitive checks at Home open
  --> tests/suite/ui/structural_repeated.rs:6:55
   |
 6 | #[worth(entity = "stock.item", disclosed_with = List, structural)]

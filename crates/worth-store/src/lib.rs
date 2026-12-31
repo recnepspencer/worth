@@ -36,6 +36,8 @@
 
 mod archive;
 mod backup_id;
+mod birth_key;
+pub use birth_key::BirthKey;
 mod blob;
 mod cache;
 mod checkpoint;

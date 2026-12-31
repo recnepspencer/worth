@@ -196,11 +196,10 @@ pub fn world() -> World {
 
 pub fn configured(configure: impl FnOnce(HomeConfig) -> HomeConfig) -> World {
     let clock = clock();
-    let config = configure(HomeConfig::new(
-        HOME,
-        clock.clone(),
-        CursorKey::new([7; 32]),
-    ));
+    let config = configure(
+        HomeConfig::new(HOME, clock.clone(), CursorKey::new([7; 32]))
+            .birth_key(crate::suite::fixture::paired_key()),
+    );
     let home = Home::<Ledger>::open(RamMedia::new(&RamDisk::new()), config)
         .unwrap()
         .0;

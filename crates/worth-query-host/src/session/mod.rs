@@ -287,6 +287,32 @@ impl<P> Session<P> {
     /// Publish once on the revision shown to this actor. Bind all caller inputs
     /// with [`crate::RunKey::with_request`]. An authenticated matching receipt
     /// replays even after movement. A new key never rebases or retries.
+    ///
+    /// A bare key is refused for an action with declared fields, before the
+    /// closure runs. Include every captured input in canonical order. The
+    /// session builds the keyed run and binds the action version itself.
+    ///
+    /// ```
+    /// # use worth_query_decl::*;
+    /// # use worth_query_host::{Acted, Error, ReviewedHead, RunKey, Session};
+    /// # #[derive(WorthSchema)] #[worth(entity="fund.signoff")] pub struct Signoff { pub approved: bool }
+    /// # #[derive(WorthAction)] #[worth(action="fund.record", basis=reviewed, writes(Signoff))]
+    /// # pub struct Record { pub signoff: EntityRef<Signoff> }
+    /// # worth_program! {
+    /// #    pub struct Fund; name:"fund.program",entities:[Signoff],actions:[Record],
+    /// #    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+    /// # }
+    /// # fn sign(session: &Session<Fund>, head: &ReviewedHead, key: RunKey,
+    /// #         signoff: EntityRef<Signoff>) -> Result<Acted<()>, Error> {
+    /// let request = Derivation::application(Record::ACTION.name())
+    ///     .fixed(&signoff.id().to_le_bytes())
+    ///     .finish();
+    /// session.act_reviewed::<Record, _>(
+    ///     head, key.with_request(request), signoff.id(), None,
+    ///     |d| d.set(signoff, Signoff::APPROVED, true),
+    /// )
+    /// # }
+    /// ```
     #[inline]
     pub fn act_reviewed<A: WorthAction<Basis = Reviewed>, R>(
         &self,

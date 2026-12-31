@@ -52,6 +52,7 @@ fn config(home: HomeId) -> HomeConfig {
         home,
         Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000))),
     )
+    .birth_key(crate::suite::birth_key())
 }
 
 fn intent(operation: u64) -> EffectIntent {

@@ -57,7 +57,7 @@ impl Tx {
         base: Arc<DbRoot>,
         branch: BranchId,
         actor: Option<Audience>,
-        (pass, nonce): (&GatePass<Op>, u64),
+        (pass, nonce): (&GatePass<Op>, super::TxNonce),
         (session, pins): (Holder, &Arc<super::SnapshotPins>),
     ) -> Result<Self, Error> {
         Self::open(

@@ -73,7 +73,7 @@ fn inert_write(key: RowKey) -> InertWrite {
 /// reference marker can fence deletion of a shared record.
 pub(super) fn local_write(tx: &Tx, key: RowKey, durable: bool) -> Result<bool, Error> {
     Ok(match inert_write(key) {
-        InertWrite::Forbidden => false,
+        InertWrite::Forbidden | InertWrite::BirthRun => false,
         // Before attachment, only retirement of an unused ticket is local.
         InertWrite::AttachedCustody => durable && tx.home.peek(&key)?.is_none(),
         InertWrite::KeyedReceipt => true,
@@ -90,6 +90,9 @@ pub(super) fn local_write(tx: &Tx, key: RowKey, durable: bool) -> Result<bool, E
 pub(super) fn local_commit_write(write: &LoggedWrite, reference: &crate::BranchRef) -> bool {
     match inert_write(write.key) {
         InertWrite::Forbidden => false,
+        // Only seal emits birth counters. Replay validates their values
+        // before joining each partition by maximum.
+        InertWrite::BirthRun => write.after.is_some(),
         InertWrite::KeyedReceipt => true,
         InertWrite::BranchReferenceMarker => {
             feature_record(reference, write.key)

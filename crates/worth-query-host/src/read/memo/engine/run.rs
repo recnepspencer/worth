@@ -37,6 +37,7 @@ pub(in crate::read::memo) struct Computed {
     evidence: Evidence,
     children: Children,
     dirty: bool,
+    nested: bool,
 }
 
 impl Computed {
@@ -52,6 +53,7 @@ struct Asked {
     children: Children,
     left: Left,
     dirty: bool,
+    nested: bool,
 }
 
 /// The first refusal in asking order. Without a position the batch stopped.
@@ -101,9 +103,12 @@ impl Engine<'_> {
             let identity = request.identity();
             stats::ran(self.pinned, request.decl, &self.disclosure, identity)?;
         }
-        let computed = match body {
-            Some(body) => self.execute(at, request.kind(), body, left),
-            None => self.installed(at, request, left),
+        let (computed, cost) = match body {
+            Some(body) => (self.execute(at, request.kind(), body, left), None),
+            None if at.depth > 0 && at.work.policy().max_workers().get() > 1 => {
+                at.work.record_cost(|| self.installed(at, request, left))
+            }
+            None => (self.installed(at, request, left), None),
         };
         if counted && (computed.is_ok() || computed.as_ref().is_err_and(|e| e.stop().is_some())) {
             let declined = computed.as_ref().ok().map(|answer| {
@@ -126,6 +131,7 @@ impl Engine<'_> {
         let observes = request.decl.reproducibility_posture() == Reproducibility::Observational;
         let fresh = observes || (counted && request.decl.requires_fresh_occurrence());
         let covered = computed.complete() && !fresh;
+        let nested = computed.nested;
         let cached = Arc::new(self.cached(&frame.request, computed));
         let finding = Finding {
             view: self.observing(&cached)?,
@@ -136,7 +142,11 @@ impl Engine<'_> {
             save: self.mode == Mode::Persist,
             ran: true,
         };
-        self.finish(at, frame, finding, left)
+        let mut settled = self.finish(at, frame, finding, left)?;
+        if crate::kernel::replayable_leaf(settled.covered, nested) {
+            settled.cost = cost;
+        }
+        Ok(settled)
     }
 
     fn cached(&self, request: &Request, computed: Computed) -> Cached {
@@ -268,6 +278,7 @@ impl Engine<'_> {
             evidence,
             children: asked.children,
             dirty: asked.dirty,
+            nested: asked.nested,
         })
     }
 
@@ -288,6 +299,7 @@ impl Engine<'_> {
             if withheld {
                 return Err(Error::OutsideFootprint {
                     reading: decl.name(),
+                    reduction: None,
                     row,
                 });
             }
@@ -333,6 +345,7 @@ impl Engine<'_> {
         (asked, evidence): (&RefCell<Asked>, &RefCell<Evidence>),
     ) -> Result<Vec<Arc<Value>>, Ended> {
         let mut left = Left::default();
+        asked.borrow_mut().nested = true;
         let (questions, answers) = match asks {
             Asks::Node(node, evaluate) => {
                 let mut body = |_: &Call<'_>, _: &Arc<Pinned>| evaluate().map_err(Ended::from);

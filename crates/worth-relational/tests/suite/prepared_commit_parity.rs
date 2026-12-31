@@ -96,7 +96,7 @@ impl World {
         }
     }
 
-    fn begin(&self, root: &Arc<DbRoot>, nonce: u64) -> Tx {
+    fn begin(&self, root: &Arc<DbRoot>, nonce: worth_relational::TxNonce) -> Tx {
         let pass = admit::<ActOp>(&self.admission).unwrap();
         let holder = Holder::admit(
             &self.admission,
@@ -115,7 +115,12 @@ impl World {
         .unwrap()
     }
 
-    fn seal_members(&self, root: &Arc<DbRoot>, nonce: u64, scores: &[(i64, &str)]) -> Prepared {
+    fn seal_members(
+        &self,
+        root: &Arc<DbRoot>,
+        nonce: worth_relational::TxNonce,
+        scores: &[(i64, &str)],
+    ) -> Prepared {
         use worth_authz::{Ability, Grant, GrantTarget, Rights};
         let mut tx = self.begin(root, nonce);
         let reader = EntityId::new(TableId::new(1), 1, 0);
@@ -158,8 +163,10 @@ impl World {
 fn prepared_commit_bytes_match_standard_logged_delta_and_digest() {
     let world = World::new();
     let samples = &[(15, "alpha"), (5, "beta"), (42, "gamma")];
-    let p_a = world.seal_members(&world.genesis, 1, samples);
-    let p_b = world.seal_members(&world.genesis, 1, samples);
+    let operation =
+        worth_relational::TxNonce::new(1, [0; 32], worth_store::BirthKey::new([19; 32]));
+    let p_a = world.seal_members(&world.genesis, operation.clone(), samples);
+    let p_b = world.seal_members(&world.genesis, operation, samples);
 
     let (delta_a, snap_a) = p_a.admit_on_root(&world.genesis, None).unwrap().unwrap();
     let (delta_b, snap_b) = p_b.admit_on_root(&world.genesis, None).unwrap().unwrap();
@@ -208,7 +215,7 @@ fn preserved_settlement_indexes_match_replayed_indexes_across_all_index_kinds() 
     let world = World::new();
     let prepared = world.seal_members(
         &world.genesis,
-        1,
+        worth_relational::TxNonce::new(1, [0; 32], worth_store::BirthKey::new([19; 32])),
         &[(20, "needle"), (7, "other"), (35, "needle")],
     );
     let (delta, sealed_snap) = prepared

@@ -42,7 +42,8 @@ pub const START: i64 = 1_000_000;
 /// The home on `disk` under `clock`: created on first open, recovered
 /// after.
 pub fn open(disk: &RamDisk, clock: &Arc<SetClock>) -> Home<Gov> {
-    let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([0xD9; 32]));
+    let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([0xD9; 32]))
+        .birth_key(crate::suite::birth_key());
     configured(disk, config)
 }
 

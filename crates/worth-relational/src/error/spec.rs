@@ -86,6 +86,7 @@ impl Error {
             Self::Shape { .. } => ErrorSpec::new("REL_SHAPE", Validation, FINAL, SAFE, 422, "Write exactly the fields the aspect declares."),
             Self::ReservedCluster(_) => ErrorSpec::new("REL_RESERVED_CLUSTER", Validation, FINAL, SAFE, 422, "Use a cluster below the reserved range."),
             Self::InvalidInitialOwner(_) => ErrorSpec::new("REL_INITIAL_OWNER", Validation, FINAL, SAFE, 422, "Supply one owner with distinct nonempty grants on CreateOnly."),
+            Self::EmissionOwner { .. } => ErrorSpec::new("REL_EMISSION_OWNER", Validation, FINAL, ORACLE, 422, "Make the emitted row a direct child of the producer's disclosure root."),
             Self::MissingRankedFootprint {..} => ErrorSpec::new("REL_RANKED_FOOTPRINT", Validation, FINAL, ORACLE, 422, "Bind the ranked footprint or declare a global barrier."),
             Self::Schema(_) => ErrorSpec::new("REL_SCHEMA", Validation, FINAL, SAFE, 422, "Fix the schema declaration the message names."),
             Self::Frozen { .. } => ErrorSpec::new("REL_FROZEN", Protection, FINAL, SAFE, 409, "Change the owner's state in a separate commit before editing the class."),

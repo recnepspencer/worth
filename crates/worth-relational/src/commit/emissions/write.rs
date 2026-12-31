@@ -245,9 +245,9 @@ impl Context {
             None => {
                 let table = TableId::new(local.0);
                 let child = if rank.is_some() && tx.schema.rank_field(table).is_some() {
-                    tx.mint_ranked(table, subject, writer.aspect())
+                    tx.mint_ranked(table, place.scope, owner, writer)?
                 } else {
-                    tx.mint(table, place.scope)
+                    tx.mint(table, place.scope, Some(owner))?
                 };
                 tx.rows.place(child, None, place)?;
                 names.hold(tx, writer, local, child)?;

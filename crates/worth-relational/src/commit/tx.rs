@@ -29,7 +29,7 @@ use crate::{
 use std::{cell::RefCell, sync::Arc};
 use worth_authz::Ability;
 use worth_exec::{CancellationToken, ExecutionBudget, Work};
-use worth_id::{BranchId, Derivation, Domain, EntityId, SchemaAspectId, ScopeKey, TableId};
+use worth_id::{BranchId, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_ptree::Aabb;
 use worth_value::Value;
 
@@ -105,9 +105,7 @@ pub struct Tx {
     pub(super) blobs: super::blobs::Attachments,
     /// Its nonce distinguishes transactions prepared on the same head.
     pub(super) rehearsing: super::rehearsal::Rehearsing,
-    pub(super) created: std::collections::BTreeMap<(TableId, ScopeKey), u64>,
-    /// Per-writer ordinals survive a second settlement while sealing.
-    pub(super) ranked_births: std::collections::BTreeMap<(EntityId, SchemaAspectId), u64>,
+    pub(super) created: super::birth::Births,
 }
 
 mod authority;
@@ -169,9 +167,10 @@ impl Tx {
     /// What distinguishes this transaction from others prepared on the
     /// same head: its branch's head and clock, and its nonce.
     pub fn distinction(&self) -> Vec<u8> {
-        let mut bytes = self.reference.head.to_bytes().to_vec();
-        bytes.extend(self.reference.clock.to_le_bytes());
-        bytes.extend(self.nonce().to_le_bytes());
+        let stamp = self.transaction_stamp();
+        let mut bytes = stamp.head.to_vec();
+        bytes.extend(stamp.clock.to_le_bytes());
+        bytes.extend(stamp.nonce.to_le_bytes());
         bytes
     }
     pub fn create(
@@ -180,57 +179,9 @@ impl Tx {
         cluster: u64,
         scope: ScopeKey,
     ) -> Result<EntityId, Error> {
-        let entity = self.mint(table, scope);
+        let entity = self.mint(table, scope, None)?;
         self.insert(entity, cluster, scope)?;
         Ok(entity)
-    }
-    /// Give each table and disclosure scope its own randomly located run.
-    /// Interleaved births elsewhere cannot move this counter. Shuffle the
-    /// offsets so handles expose neither a sequence number nor short gaps.
-    pub(super) fn mint(&mut self, table: TableId, scope: ScopeKey) -> EntityId {
-        let next = self.created.entry((table, scope)).or_default();
-        let ordinal = *next;
-        *next += 1;
-        let seed = Derivation::new(Domain::Slot)
-            .fixed(b"scoped-birth")
-            .u64(self.branch.get())
-            .u64(self.reference.clock)
-            .u64(self.nonce())
-            .u64(scope.get())
-            .fixed(&table.get().to_le_bytes())
-            .u64(ordinal >> 48);
-        // Two invertible updates permute 48 bits without birthday
-        // collisions within a run. Translation modulo 2^63 keeps keyed
-        // handles disjoint and gives every run a full-width random start.
-        const MASK: u64 = (1 << 24) - 1;
-        let low = ordinal & MASK;
-        let high = ((ordinal >> 24) ^ seed.clone().u64(0).u64(low).word()) & MASK;
-        let low = low ^ (seed.clone().u64(1).u64(high).word() & MASK);
-        let slot = (seed.slot() + (high << 24 | low)) & (u64::MAX >> 1);
-        // In a typed key's disclosure class only fresh authored births
-        // carry life. Caller-keyed and owner-relative handles use zero.
-        EntityId::new(table, slot, u32::from(self.schema.key_origin_table(table)))
-    }
-    /// A ranked child may itself be a callback subject. Its identity has
-    /// to be known before other ranks reveal how many rows they emit.
-    pub(super) fn mint_ranked(
-        &mut self,
-        table: TableId,
-        subject: EntityId,
-        output: SchemaAspectId,
-    ) -> EntityId {
-        let writer = (subject, output);
-        let ordinal = self.ranked_births.get(&writer).copied().unwrap_or_default();
-        let slot = Derivation::new(Domain::Slot)
-            .fixed(b"ranked-subject")
-            .u64(self.branch.get())
-            .fixed(&self.distinction())
-            .fixed(&subject.to_le_bytes())
-            .fixed(&output.get().to_le_bytes())
-            .u64(ordinal)
-            .slot();
-        self.ranked_births.insert(writer, ordinal + 1);
-        EntityId::new(table, slot, 0)
     }
     /// Inserts an entity with a caller-chosen identity.
     pub fn insert(&mut self, entity: EntityId, cluster: u64, scope: ScopeKey) -> Result<(), Error> {

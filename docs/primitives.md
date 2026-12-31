@@ -85,6 +85,21 @@ Call `program.require_relation_coverage::<PurchaseOrder>(Direction::Incoming,
 registered declarations once each. Check `Direction::Outgoing` separately.
 A self-relation participates in both lists.
 
+Fresh unkeyed IDs come from `worth-relational/src/commit/birth.rs`.
+Each operation reserves one run per named branch, committing principal,
+table and disclosure scope. The built-in MAIN has a reserved key. Named
+forks use the immutable label recorded when the fork opens. Deleting and
+recreating the same name resumes its earlier high water. A gesture inherits
+its parent's key. Internal unnamed forks share a separate key. System work
+without an account principal has its own actor coordinate.
+
+An authored child can be a blind write target, so its private owner is
+excluded. Emissions also partition by disclosure owner. Ranked callback
+subjects use the writer and its local ordinal. A rehearsal keeps the
+operation's reservations. Publication and recovery take the maximum run
+per partition, including after undo. Explicit keys and imported identities
+keep their own correspondence rules.
+
 Use `draft.insert_class_child_keyed(owner, b"param/w", row)?` for a named
 occurrence. `worth-relational/src/rows/graph.rs::class_child_id` derives its ID from
 the child table, full owner ID and framed key. The row must name that owner
@@ -605,6 +620,24 @@ disclosed (rows, counts, order, pages, folds) does not move
 (`head_token_disclosure` in `worth-query-host`). A reader that must not learn
 that others commit on a branch must not hold `Enter` on it: give such work a
 branch of its own.
+
+A writer Home draws a nonzero 32-byte secret from the OS on creation
+or first upgrade. The private store manifest preserves it through WAL
+replay and checkpoints. A keyed BLAKE3 digest binds the partition and
+run before either authored or ranked slot derivation. A public handle
+alone no longer lets a viewer check guesses about the principal, fork
+name or run number offline. Existing handles retain their original bytes.
+Keep the private backup object with the recovery archive. The signed
+inventory binds its commitment. Audit packages and replica transfers
+exclude the secret. Paired simulations can provision the same key with
+`HomeConfig::birth_key`. Independent production Homes use different keys.
+
+Within the same Home, for identical public creation inputs, a private branch allocation, a
+withheld field edit, or births on another named branch, by another
+principal or in another scope cannot change the next fresh handle.
+A writer's own abandoned draft or canceled gesture can consume a
+reservation on that same named branch, table and scope. A later grant
+cannot retroactively separate otherwise identical unkeyed creations.
 
 `Session::expected_sharing` needs `Enter` too. Its token neither prints nor
 compares, so holding one tells nothing. Only a holder of `Enter` and `Delete`

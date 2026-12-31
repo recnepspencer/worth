@@ -330,3 +330,4 @@ fn the_commit_reports_parallel_siblings_through_the_session() {
 }
 mod authored;
 mod authored_windows;
+mod birth_disclosure;

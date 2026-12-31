@@ -268,7 +268,7 @@ impl<'a, E, T> Cut<'a, E, T> {
 }
 
 // Count each primary row once. Cluster presence mirrors a directory
-// placement, just as the expiry index mirrors its lease.
+// placement. Birth counters and expiry entries accompany primary rows.
 fn changes(staged: &Staged) -> usize {
     let branch = staged
         .changes
@@ -288,7 +288,10 @@ fn changes(staged: &Staged) -> usize {
                 Some(
                     writes
                         .iter()
-                        .filter(|w| w.key.cluster() != SystemCluster::LeaseExpiries.id())
+                        .filter(|w| {
+                            w.key.cluster() != SystemCluster::LeaseExpiries.id()
+                                && w.key.cluster() != SystemCluster::Births.id()
+                        })
                         .count()
                         + effects.len(),
                 )

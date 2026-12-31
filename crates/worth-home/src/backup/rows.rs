@@ -152,6 +152,7 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &StoredCell) -> Result<(), E
         SystemCluster::MemoPostings
         | SystemCluster::Memo
         | SystemCluster::Tags
+        | SystemCluster::Births
         | SystemCluster::BlobCustody => Ok(()),
     }
 }

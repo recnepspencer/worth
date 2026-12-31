@@ -264,7 +264,7 @@ impl Store {
             page_index: generation,
             roots: roots.to_vec(),
             voter: None,
-            ..*manifest
+            ..manifest.clone()
         };
         self.media.atomic_replace(MANIFEST_NAME, &next.encode()?)?;
         Ok(std::mem::replace(&mut *manifest, next).page_index)

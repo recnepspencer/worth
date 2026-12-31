@@ -48,7 +48,9 @@ fn open(
     } else {
         ExecutionRequestPolicy::Serial
     };
-    let config = HomeConfig::new(HOME, clock.clone()).workers(workers);
+    let config = HomeConfig::new(HOME, clock.clone())
+        .birth_key(crate::suite::birth_key())
+        .workers(workers);
     Home::open(RamMedia::with_faults(disk, plan), schema(), config).map(|(home, _)| home)
 }
 

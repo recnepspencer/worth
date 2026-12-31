@@ -19,8 +19,9 @@ fn interrupted_streams_rearm_on_resync() {
     let matrix = Matrix::new("interrupted_streams_rearm_on_resync", 64, 24);
     run_matrix(&matrix, |seed, steps, trace| {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
-        let config =
-            HomeConfig::new(HOME, clock, CursorKey::new([9; 32])).live_capacity(NonZeroUsize::MIN);
+        let config = HomeConfig::new(HOME, clock, CursorKey::new([9; 32]))
+            .birth_key(crate::suite::birth_key())
+            .live_capacity(NonZeroUsize::MIN);
         let (home, _) = configured(RamMedia::new(&RamDisk::new()), config)
             .open()
             .expect("open");

@@ -212,7 +212,8 @@ fn office(clock: &Arc<ManualClock>) -> Home<Office> {
 }
 
 pub(super) fn office_on(disk: &RamDisk, clock: &Arc<ManualClock>) -> Home<Office> {
-    let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([4; 32]));
+    let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([4; 32]))
+        .birth_key(crate::suite::birth_key());
     Home::<Office>::open(RamMedia::new(disk), config)
         .expect("open")
         .0

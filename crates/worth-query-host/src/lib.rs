@@ -102,7 +102,8 @@ pub use disclose::{DisclosedEntity, FieldRevision, IndexProbe};
 pub use effects::{HomeEffectLedger, HomeWorkerBuilder, WorthEffect};
 pub(crate) use error::Unknown;
 pub use error::{
-    CursorRefusal, Demanded, Error, IdempotencyUnknownReason, RefusalKind, RefusedProducer,
+    CursorRefusal, Demanded, EmissionOwner, Error, IdempotencyUnknownReason, RefusalKind,
+    RefusedProducer,
 };
 pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep, RedoKind, RedoOffer, RedoWire};
@@ -223,11 +224,12 @@ pub use worth_signal::{
 };
 pub use worth_store::{
     AnchorRequest, ArchiveEnd, ArchiveId, ArchivePlan, ArchiveState, ArchiveStatus, AuditInterval,
-    AuditSigner, BackupCut, BackupId, BackupReceipt, BackupRequest, BatchingPolicy, BlobReader,
-    BlobTransferNeed, BlobTransferOffer, CacheStats, DirectoryMode, Error as StoreError, FsMedia,
-    Media, MediaCounterSnapshot, RamDisk, RamMedia, RangeReceipt, ReclaimLimits, ReclaimReport,
-    RecoveryLimits, RecoveryPoint, ReplicaConfig, ReplicaPoint, ReseedReason, ScrubReport,
-    SharedCachePool, SignedAnchor, StorageBudgetEnvelope, StoreConfig, TailFence,
+    AuditSigner, BackupCut, BackupId, BackupReceipt, BackupRequest, BatchingPolicy, BirthKey,
+    BlobReader, BlobTransferNeed, BlobTransferOffer, CacheStats, DirectoryMode,
+    Error as StoreError, FsMedia, Media, MediaCounterSnapshot, RamDisk, RamMedia, RangeReceipt,
+    ReclaimLimits, ReclaimReport, RecoveryLimits, RecoveryPoint, ReplicaConfig, ReplicaPoint,
+    ReseedReason, ScrubReport, SharedCachePool, SignedAnchor, StorageBudgetEnvelope, StoreConfig,
+    TailFence,
 };
 pub use worth_value::{
     BlobRef, Clock, InlineBytes, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock,

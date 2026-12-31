@@ -59,12 +59,20 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
                 return Err(Error::Schema("two writers emit the same table"));
             }
             let class = catalog.classes.child(table);
+            let root = catalog.classes.class_of(output.table());
+            if let Some(child) = class
+                && root != Some(child.owner)
+            {
+                return Err(Error::EmissionOwner {
+                    output: decl.output,
+                    table,
+                    root: root.unwrap_or(output.table()),
+                    required: child.owner,
+                });
+            }
             if catalog.principal == Some(table)
                 || catalog.classes.class_of(table) == Some(table)
-                || class.is_some_and(|c| {
-                    c.reference.is_none()
-                        || catalog.classes.class_of(output.table()) != Some(c.owner)
-                })
+                || class.is_some_and(|c| c.reference.is_none())
                 || catalog.relations.values().any(|r| {
                     (r.owned() && r.to() == table)
                         || r.identified()

@@ -190,7 +190,7 @@ struct Rollback<'a> {
     unfollowed: bool,
     pending: usize,
     postures: usize,
-    created: BTreeMap<(worth_id::TableId, worth_id::ScopeKey), u64>,
+    created: super::birth::Births,
     edges: BTreeMap<RowKey, super::tx_graph::EdgeOrigin>,
 }
 

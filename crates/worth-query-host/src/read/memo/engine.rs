@@ -86,6 +86,8 @@ pub(super) struct Settled {
     publication: Option<u64>,
     /// Whether its own recipe ran.
     ran: bool,
+    /// Cost of a completed leaf, if an earlier sibling must pay for it.
+    cost: Option<worth_exec::CostRecord>,
     /// Whether the home had no room to keep it.
     passing: bool,
 }

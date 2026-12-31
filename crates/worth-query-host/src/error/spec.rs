@@ -72,6 +72,7 @@ impl Error {
             Self::RecipeBinding { .. } => ErrorSpec::new("HOST_RECIPE_BINDING", Internal, FINAL, SAFE, 500, "Register every declared question exactly once with HomeBuilder::recipe before opening."),
             Self::QuestionDeclined { .. } => ErrorSpec::new("HOST_QUESTION_DECLINED", Validation, FINAL, ORACLE, 422, "Ask the recipe itself for the reason it declines."),
             Self::QuestionTooLarge => ErrorSpec::new("HOST_QUESTION_TOO_LARGE", Validation, FINAL, ORACLE, 422, "Keep encoded questions within 4096 bytes."),
+            Self::EmissionOwner(_) => ErrorSpec::new("HOST_EMISSION_OWNER", Validation, FINAL, ORACLE, 422, "Make the emitted row a direct child of the producer's disclosure root."),
             Self::Schema { .. } => ErrorSpec::new("HOST_RANKED_FOOTPRINT", Validation, FINAL, ORACLE, 422, "Bind the ranked footprint or declare an explicit global barrier."),
             Self::BrokenReference(_) => ErrorSpec::new("REL_BROKEN_REFERENCE", Validation, FINAL, ORACLE, 422, "Supply a live target in the same disclosure class."),
             Self::ContestedKey { .. } => ErrorSpec::new("REL_CONTESTED_KEY", Validation, FINAL, ORACLE, 422, "Emit each owner-wide key once."),

@@ -54,3 +54,29 @@ fn only_false_denotes_world_and_only_a_boolean_controls_participation() {
         );
     }
 }
+
+#[test]
+fn backup_rejects_missing_or_substituted_writer_material() {
+    use worth_store::Media;
+    let home = open(&RamDisk::new(), schema(), &clock());
+    let disk = RamDisk::new();
+    let media = Arc::new(RamMedia::new(&disk));
+    let mut archive = BackupArchive::on_media(media.clone(), DirectoryMode::CreateOnly).unwrap();
+    let request = BackupRequest {
+        attempt: [1; 32],
+        deployment: [2; 32],
+        limits: RecoveryLimits::default(),
+    };
+    let receipt = home.backup(&mut archive, request, [3; 32]).unwrap();
+    archive.verify(receipt.id, request.limits).unwrap();
+    let object = media
+        .list("")
+        .unwrap()
+        .into_iter()
+        .find(|s| s.ends_with("-birth"))
+        .unwrap();
+    assert!(disk.corrupt(&object, 0, &[22; 32]));
+    assert!(archive.verify(receipt.id, request.limits).is_err());
+    media.remove(&object).unwrap();
+    assert!(archive.verify(receipt.id, request.limits).is_err());
+}

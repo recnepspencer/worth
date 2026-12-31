@@ -231,7 +231,8 @@ pub fn edit<R>(
 pub fn world(sealed: Sealed) -> Test<World> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(100)));
     let home = HomeId::from_bytes([8; 16]);
-    let config = HomeConfig::new(home, clock, CursorKey::new([4; 32]));
+    let config = HomeConfig::new(home, clock, CursorKey::new([4; 32]))
+        .birth_key(crate::suite::paired_key()?);
     let (home, _) = Home::<Twin>::open(RamMedia::new(&RamDisk::new()), config)?;
     let g = home.governance();
     let clerk = g.register_principal(b"clerk")?;
@@ -265,7 +266,7 @@ pub fn world(sealed: Sealed) -> Test<World> {
     let stale = *clerk.durable_shown()?.head();
     edit(&keeper, |d| d.set(other, Note::LABEL, 2))?;
     let hidden = if sealed == Sealed::Absent {
-        // Homes mint ids alike, so this names what stands in the others.
+        // The shared birth key lets us ask for the same ID even when the row is absent.
         world(Sealed::Plain)?.rows.hidden
     } else {
         edit(&keeper, |d| {

@@ -190,7 +190,8 @@ pub fn world(
         HomeId::from_bytes([9; 16]),
         clock.clone(),
         CursorKey::new([3; 32]),
-    );
+    )
+    .birth_key(crate::suite::paired_key()?);
     let (home, _) = Home::<Bank>::open(RamMedia::new(&RamDisk::new()), config)?;
     let g = home.governance();
     let clerk = g.register_principal(b"clerk")?;
