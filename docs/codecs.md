@@ -97,7 +97,7 @@ its stored bytes:
   refused at assembly;
 - filters, derived formulas and manual merge conditions cannot read it;
 - `expect_field` on it does not build; expect the row's stamp instead;
-- `Live::group_by` on it does not build: buckets are keyed by bytes.
+- `Live::grouped` on it does not build: buckets are keyed by bytes.
 
 Read the field and compare the values. The identity of an evolving type
 (`TypeFingerprint::identity_tag`) folds its evolution schedule, so an

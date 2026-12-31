@@ -2,14 +2,15 @@
 
 use serde_json::json;
 use worth_http::*;
-use worth_query_decl::{EntityId, EntityRef, Timestamp};
-use worth_query_host::{Draft, Error as Refused, RunKey, MAIN};
+use worth_query_decl::{BoundedString, EntityId, EntityRef, Timestamp};
+use worth_query_host::{Draft, Error as Refused, Precondition, Run, RunKey, MAIN};
+use worth_query_ops::OpsDraftAdvancedExt;
 
 use super::super::bank::caller;
 
 use super::program::{
-    note, Edit, Note, Rows, Test, Ties, Twin, World, CAP, CONTESTED, HIDDEN_CODE, HIDDEN_NAME,
-    SEALED,
+    note, AboutOp, Edit, EditOp, Note, Rows, Test, Ties, Twin, World, CAP, CONTESTED, HIDDEN_CODE,
+    HIDDEN_NAME, SEALED,
 };
 
 use Told::{Alike, Withheld};
@@ -73,20 +74,28 @@ pub const ROUTES: &[(&str, Told)] = &[
 
 struct Wire;
 
-impl ActionCodec<Edit> for Wire {
-    type Input = String;
+impl ActionCodec<EditOp> for Wire {
     type Output = ();
+    fn decode_input(json: &serde_json::Value) -> Result<EditOp, Error> {
+        let s = json.as_str().ok_or(Error::Invalid)?;
+        Ok(EditOp {
+            what: BoundedString::new(s).map_err(|_| Error::Invalid)?,
+        })
+    }
 }
 
 struct About;
 
-impl ActionCodec<Edit> for About {
-    /// The hidden row's id, in its wire bytes.
-    type Input = [u8; 16];
+impl ActionCodec<AboutOp> for About {
     type Output = ();
+    fn decode_input(json: &serde_json::Value) -> Result<AboutOp, Error> {
+        let bytes: [u8; 16] = serde_json::from_value(json.clone()).map_err(|_| Error::Invalid)?;
+        let target = EntityRef::new(EntityId::from_le_bytes(bytes)).map_err(|_| Error::Invalid)?;
+        Ok(AboutOp { target })
+    }
 
-    fn subject(input: &Self::Input, _: EntityId) -> EntityId {
-        EntityId::from_le_bytes(*input)
+    fn subject(input: &AboutOp, _: EntityId) -> EntityId {
+        input.target.id()
     }
 }
 
@@ -100,7 +109,7 @@ impl HttpAuthenticator for Auth {
     }
 }
 
-fn apply(d: &mut Draft<'_, Twin, Edit>, what: &str, rows: Rows) -> Result<(), Refused> {
+fn apply(d: &mut Draft<'_, Twin, EditOp>, what: &str, rows: Rows) -> Result<(), Refused> {
     let Rows {
         shown,
         other,
@@ -115,11 +124,22 @@ fn apply(d: &mut Draft<'_, Twin, Edit>, what: &str, rows: Rows) -> Result<(), Re
         "insert the hidden code" => drop(d.insert(note(4, HIDDEN_CODE))?),
         "take the hidden name" => drop(d.name_entity(other, "twin.names", HIDDEN_NAME)?),
         "name the hidden row" => drop(d.name_entity(hidden, "twin.names", b"again")?),
-        "read the hidden row" => d.row(hidden).map(|_| ())?,
+        "read the hidden row" => {
+            let _ = d
+                .get_row(hidden)?
+                .ok_or_else(|| Refused::not_found_entity(hidden.id()))?;
+        }
         "set the hidden row" => d.set(hidden, Note::LABEL, 5)?,
         "add to the hidden row" => d.add(hidden, Note::COUNT, 1)?,
-        "clear the hidden row" => d.clear(hidden, Note::POINTS_TO)?,
-        "expect the hidden stamp" => drop(d.expect_stamp(hidden, None)?),
+        "clear the hidden row" => {
+            d.set(hidden, Note::POINTS_TO, None)?;
+        }
+        "expect the hidden stamp" => {
+            d.require(Precondition::Stamp {
+                entity: hidden.id(),
+                stamp: None,
+            })?;
+        }
         "delete the hidden row" => d.delete(hidden)?,
         "move the hidden row" => d.move_scope(hidden, super::program::OPEN)?,
         "move into the hidden scope" => d.move_scope(shown, SEALED)?,
@@ -139,22 +159,24 @@ pub fn server(world: &World) -> Test<WorthHttpServer<Twin>> {
     let (rows, stale) = (world.rows, world.stale);
     let clerk = world.home.session(world.clerk.principal())?;
     let mut routes = WorthHttpRouter::<Twin>::new();
-    routes.action::<Edit, Wire>("/edit", move |d, what| {
-        if what == "expect a moved head" {
+    routes.action::<EditOp, Wire>("/edit", move |d, input| {
+        if input.what.as_str() == "expect a moved head" {
             clerk
-                .act_reviewed::<super::program::Review, ()>(
-                    &stale,
-                    RunKey::unbounded([8; 32]),
-                    clerk.principal(),
-                    None,
-                    |_| Err(Refused::live_closed()),
+                .act(
+                    Run::reviewed(
+                        &stale,
+                        RunKey::unbounded([8; 32]),
+                        clerk.principal(),
+                        super::program::Review {},
+                    ),
+                    |_, _| Err::<(), _>(Refused::live_closed()),
                 )?
                 .executed()?;
             return Ok(());
         }
-        Ok(apply(d, what, rows)?)
+        Ok(apply(d, input.what.as_str(), rows)?)
     })?;
-    routes.action::<Edit, About>("/about", move |d, _| {
+    routes.action::<AboutOp, About>("/about", move |d, _| {
         Ok(d.set(rows.other, Note::LABEL, 6)?)
     })?;
     for (path, row) in [("/hidden-file", rows.hidden), ("/shown-file", rows.shown)] {

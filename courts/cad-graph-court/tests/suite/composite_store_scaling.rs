@@ -19,6 +19,7 @@ use worth_query_host::{
     Acted, Error, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN,
 };
 use worth_query_open::{CursorKey, DirectoryMode, HomeConfig, ManualClock};
+use worth_query_ops::OpsReadExt;
 
 const HOME: HomeId = HomeId::from_bytes([0x5C; 16]);
 const ROOTS: usize = 25;

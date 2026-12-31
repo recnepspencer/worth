@@ -1,9 +1,8 @@
 //! A losing split can change again after its first merge became a base.
 
-use worth_query_host::{
-    ConflictKind, NameSelection, PinnedSnapshot, ResolvedName, Side, SnapshotRead, MAIN,
-};
+use worth_query_host::{NameSelection, PinnedSnapshot, ResolvedName, Side, SnapshotRead, MAIN};
 use worth_query_open::RamDisk;
+use worth_query_ops::{OpsConflictReviewExt, OpsDraftAdvancedExt, OpsReadExt};
 
 use super::super::{edit, open, ordinal, setup, split, Lots, Names, Parcel, Role};
 use super::{symbolic_holders, vector};
@@ -32,14 +31,15 @@ fn repeat(side: Side) -> Vec<u8> {
     })
     .unwrap();
     branches.switch(MAIN).unwrap();
-    let initial = branches.review(fork).unwrap();
-    let mut plan = initial.clone();
-    plan.choose_edge(&initial.conflicts()[0], Side::Target)
+    let initial = branches
+        .review(worth_query_host::ReviewTarget::Merge(fork))
         .unwrap();
+    let mut plan = initial.clone_merge().unwrap();
+    plan.resolve(&initial.conflicts()[0], Side::Target).unwrap();
     branches
         .ref_transaction()
         .unwrap()
-        .land(plan.clone(), None)
+        .land(plan.clone_merge().unwrap(), None)
         .unwrap();
     assert_eq!(s.pin().unwrap().name_of(c.id()).unwrap(), None);
     branches.switch(fork).unwrap();
@@ -49,19 +49,25 @@ fn repeat(side: Side) -> Vec<u8> {
     .unwrap();
     let nested = split(&s, incoming[0], e, f, false);
     branches.switch(MAIN).unwrap();
-    let preview = branches.review(fork).unwrap();
+    let preview = branches
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
     assert_eq!(preview.conflicts().len(), 1);
     let conflict = &preview.conflicts()[0];
-    let mut choice = preview.clone();
-    choice.choose_edge(conflict, side).unwrap();
-    let resolved = choice.clone().refresh().unwrap().0;
+    let mut choice = preview.clone_merge().unwrap();
+    choice.resolve(conflict, side).unwrap();
+    let resolved = {
+        let mut _r = choice.clone_merge().unwrap();
+        _r.refresh().unwrap();
+        _r
+    };
     assert!(
         resolved.conflicts().is_empty(),
         "{conflict:?} led to {:?}",
         resolved.conflicts()
     );
-    assert!(resolved.landed().is_some());
-    assert_eq!(conflict.kind(), ConflictKind::Naming);
+    assert!(resolved.with_candidate(|_| Ok(())).is_ok());
+    assert!(matches!(conflict, worth_query_host::Conflict::Name { .. }));
     let holders = [root, a, b, c, d, e, f];
     let displayed = holders
         .iter()
@@ -72,7 +78,7 @@ fn repeat(side: Side) -> Vec<u8> {
     branches
         .ref_transaction()
         .unwrap()
-        .land(choice.clone(), None)
+        .land(choice.clone_merge().unwrap(), None)
         .unwrap();
     let inspect = |pin: &PinnedSnapshot<Lots>| {
         let rows = [a, b, c, d, e, f];
@@ -106,7 +112,10 @@ fn repeat(side: Side) -> Vec<u8> {
     };
     let descendants = inspect(&s.pin().unwrap());
     let landed = s.pin().unwrap().commit();
-    assert!(branches.review(fork).unwrap().up_to_date());
+    assert!(branches
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap()
+        .up_to_date());
     branches.merge_branch(fork, None, None).unwrap();
     assert_eq!(s.pin().unwrap().commit(), landed);
     let editor = s.principal();
@@ -157,16 +166,18 @@ fn reverting_a_nested_split_disputes_the_nearest_shared_parent() {
     branches.switch(fork).unwrap();
     let leaves = split(&s, grandchild, e, f, false);
     branches.switch(MAIN).unwrap();
-    let preview = branches.review(fork).unwrap();
+    let preview = branches
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
     assert_eq!(preview.conflicts().len(), 1);
     let conflict = &preview.conflicts()[0];
     assert_eq!(conflict.entity(), p.id());
-    let mut choice = preview.clone();
-    choice.choose_edge(conflict, Side::Source).unwrap();
+    let mut choice = preview.clone_merge().unwrap();
+    choice.resolve(conflict, Side::Source).unwrap();
     branches
         .ref_transaction()
         .unwrap()
-        .land(choice.clone(), None)
+        .land(choice.clone_merge().unwrap(), None)
         .unwrap();
     let pin = s.pin().unwrap();
     for (holder, name) in [

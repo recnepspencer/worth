@@ -6,9 +6,10 @@
 
 use worth_query_decl::{Ability, EntityId, EntityRef};
 use worth_query_host::{
-    BranchId, ChangeKind, ClassOwner, Frame, GrantTarget, Home, MergeReview, RowChange, Session,
-    Side, SnapshotRead, MAIN,
+    BranchId, ChangeKind, ConflictReview, Frame, GrantTarget, Home, RowChange, Session, Side, MAIN,
 };
+use worth_query_ops::ClassOwner;
+use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 use super::super::fixture::{grant, text};
 use super::program::{
@@ -58,11 +59,18 @@ struct Rows {
 
 /// The choices landing what `fork` did: `credit_limit` merges manually,
 /// so each account born or closed there awaits a lifecycle choice.
-fn source_wins(teller: &Session<Bank>, fork: BranchId) -> MergeReview<Bank> {
-    let review = teller.branches().review(fork).unwrap();
-    let mut choices = review.clone();
-    for conflict in review.lifecycle_conflicts() {
-        choices.choose_lifecycle(conflict, Side::Source).unwrap();
+fn source_wins(teller: &Session<Bank>, fork: BranchId) -> ConflictReview<Bank> {
+    let review = teller
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
+    let mut choices = review.clone_merge().unwrap();
+    for conflict in review
+        .conflicts()
+        .iter()
+        .filter(|c| matches!(c, worth_query_host::Conflict::Delete { .. }))
+    {
+        choices.resolve(conflict, Side::Source).unwrap();
     }
     choices
 }
@@ -78,9 +86,10 @@ struct Shown {
 
 fn shown(teller: &Session<Bank>, reader: &Session<Bank>, fork: BranchId) -> Shown {
     let choices = source_wins(teller, fork);
-    let (preview, _) = source_wins(reader, fork).refresh().unwrap();
-    let landed = preview.landed().unwrap().to_vec();
+    let mut preview = source_wins(reader, fork);
+    preview.refresh().unwrap();
     let before = reader.pin().unwrap();
+    let landed = preview.with_candidate(|p| p.diff_from(&before)).unwrap();
     let mut stream = reader.changes().unwrap();
     super::program::merge(teller, fork, Some(&choices));
     let committed = reader.pin().unwrap().diff_from(&before).unwrap();

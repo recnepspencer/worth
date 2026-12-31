@@ -7,6 +7,8 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use worth_query_ops::OpsLiveExt;
+use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::{Acted, ChangeKind, Frame, Pace, RowChange, Run, Session};
@@ -43,7 +45,12 @@ fn kinds(frame: Frame<u64, Vec<RowChange>>) -> Vec<(EntityId, ChangeKind)> {
     }
 }
 
-fn rows(frame: worth_query_host::PageFrame<Part>) -> Vec<(char, EntityId)> {
+fn rows(
+    frame: worth_query_host::Frame<
+        worth_query_host::QueryPage<Part>,
+        Vec<worth_query_host::RowDelta<Part>>,
+    >,
+) -> Vec<(char, EntityId)> {
     let Frame::Delta(deltas) = frame else {
         panic!("a move through history is a page delta")
     };
@@ -85,9 +92,15 @@ fn a_change_stream_delivers_undo_redo_and_a_branch_switch_as_deltas() {
 
     set_x(&editor, a, 5);
     assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), moved_x())]);
-    editor.undo(&editor.branch_head().unwrap()).unwrap();
+    editor
+        .history()
+        .undo(&editor.branch_head().unwrap())
+        .unwrap();
     assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), moved_x())]);
-    editor.redo(&editor.branch_head().unwrap()).unwrap();
+    editor
+        .history()
+        .redo(&editor.branch_head().unwrap())
+        .unwrap();
     assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), moved_x())]);
     assert_eq!(stream.poll().unwrap(), Frame::Quiet);
 
@@ -127,15 +140,21 @@ fn a_live_page_delivers_undo_redo_and_a_branch_switch_as_deltas() {
     let mut live = editor
         .live(PartsByName, Pace::immediate())
         .unwrap()
-        .fold(Part::X);
+        .with_fold(Part::X);
     assert!(matches!(live.poll().unwrap(), Frame::Reset(_)));
 
     let a = insert(&editor, "a", 7);
     assert_eq!(rows(live.poll().unwrap()), [('-', d.id()), ('+', a.id())]);
-    editor.undo(&editor.branch_head().unwrap()).unwrap();
+    editor
+        .history()
+        .undo(&editor.branch_head().unwrap())
+        .unwrap();
     assert_eq!(rows(live.poll().unwrap()), [('-', a.id()), ('+', d.id())]);
     assert_eq!(live.folded().unwrap().sum, 2, "the undo moved the fold");
-    editor.redo(&editor.branch_head().unwrap()).unwrap();
+    editor
+        .history()
+        .redo(&editor.branch_head().unwrap())
+        .unwrap();
     assert_eq!(rows(live.poll().unwrap()), [('-', d.id()), ('+', a.id())]);
     assert_eq!(live.folded().unwrap().sum, 9);
 
@@ -161,14 +180,16 @@ fn undo_redo_offers_a_new_generation_even_at_the_same_commit() {
     insert(&s, "a", 1);
     let mut d = s.live_display().unwrap();
     install(&mut d);
-    s.undo(d.shown().unwrap().head().position()).unwrap();
-    s.redo(&s.branch_head().unwrap()).unwrap();
+    s.history()
+        .undo(d.shown().unwrap().head().position())
+        .unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     let offer = offered(&mut d);
     let old = d.shown().unwrap();
     assert_eq!(offer.shown().pin().commit(), old.pin().commit());
     assert_ne!(offer.shown().head(), old.head());
     assert!(
-        matches!(offer.change(),DisplayChange::Step(step) if step.rows().is_empty() && step.edges().is_empty())
+        matches!(offer.change(), DisplayChange::Step { rows, edges, .. } if rows.is_empty() && edges.is_empty())
     );
     let other = s.branches().create("other").unwrap();
     s.branches().switch(other).unwrap();

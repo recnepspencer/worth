@@ -1,4 +1,5 @@
 //! Each entry can carry a balance from an earlier entry without a prefix scan.
+use worth_query_ops::OpsCommittedExt;
 mod boundaries;
 mod footprint;
 use super::{config, principal, EDITOR, VIEWER};

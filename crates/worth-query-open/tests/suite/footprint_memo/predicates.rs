@@ -9,10 +9,11 @@ use worth_query_decl::{
     WorthQuery,
 };
 use worth_query_host::{
-    Acted, Confined, Demanded, Draft, Error, GrantTarget, Home, PinnedSnapshot, QueryPlan,
-    RawBytes, Run, Session, SnapshotRead,
+    Acted, Confined, Demanded, Draft, Error, GrantTarget, Home, PinnedSnapshot, RawBytes, Run,
+    Session, SnapshotRead,
 };
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::QueryPlan;
 
 mod causes;
 mod exhaustive;

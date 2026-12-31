@@ -2,7 +2,8 @@
 //! its fields, are no more told to a writer who may not see it than the row is.
 use super::*;
 use worth_query_host::DerivedReport;
-use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsCommittedExt;
+use worth_query_ops::OpsReadExt;
 
 /// What the writer is told of changing one inspector and adding another, and
 /// how many assignments the author then finds in the hidden review.
@@ -44,9 +45,11 @@ fn inspected(within_reach: bool, cold: bool) -> ((u8, DerivedReport), usize) {
     });
     let (_, committed) = acted.and_then(Acted::executed).unwrap();
     let pin = author.pin().unwrap();
-    let page = pin.pairs_of_right::<Assign>(review).unwrap();
+    let page = pin
+        .pairs::<Assign>(worth_query_ops::PairQuery::Right(review))
+        .unwrap();
     let mut grades: Vec<_> = (page.complete().unwrap().iter())
-        .map(|row| row.decode().unwrap().grade)
+        .map(|row| row.1.decode().unwrap().grade)
         .collect();
     grades.sort_unstable();
     assert_eq!(grades, if within_reach { vec![2, 3] } else { vec![] });

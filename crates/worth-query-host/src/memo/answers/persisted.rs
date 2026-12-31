@@ -19,7 +19,7 @@ use worth_query_decl::{
 use super::dependencies::{self, Compared};
 use super::engine::Mode;
 use super::{asking, MemoDisclosure};
-use crate::home::{Core, DisclosureFingerprint, Home, Pinned};
+use crate::home::{Core, DisclosureFingerprint, Pinned};
 use crate::read::JobContext;
 use crate::Error;
 use worth_query_runtime::{Cached, FlightKey, Landed, Lookup, MemoStore};
@@ -32,7 +32,7 @@ const OUTPUT: SchemaAspectId = SchemaAspectId::new(1);
 /// nothing else: it opens no session, ref, branch or governance door. It
 /// does not keep the home open; once the home is dropped or closing, every
 /// write is refused as closed.
-pub struct MemoWriter<P> {
+pub(crate) struct MemoWriter<P> {
     pub(super) core: Weak<Core>,
     _program: PhantomData<fn(P) -> P>,
 }
@@ -47,27 +47,10 @@ impl<P> Clone for MemoWriter<P> {
     }
 }
 
-impl<P> Home<P> {
-    /// This home's memo writer, for a producer host that must not hold the
-    /// home itself.
-    #[inline]
-    pub fn memo_writer(&self) -> MemoWriter<P> {
-        MemoWriter {
-            core: Arc::downgrade(&self.core),
-            _program: PhantomData,
-        }
-    }
-}
-
 impl<P> MemoWriter<P> {
-    /// Narrow this writer without extending the home's lifetime.
-    #[inline]
-    pub fn part<M: worth_query_decl::WorthPart>(&self) -> MemoWriter<M>
-    where
-        P: worth_query_decl::Contains<M>,
-    {
-        MemoWriter {
-            core: self.core.clone(),
+    pub(crate) fn from_core(core: &Arc<Core>) -> Self {
+        Self {
+            core: Arc::downgrade(core),
             _program: PhantomData,
         }
     }

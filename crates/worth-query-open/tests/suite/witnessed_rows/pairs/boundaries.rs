@@ -1,7 +1,6 @@
 //! The clearance is met at exactly the pad and never beyond it, whichever
 //! block grows.
 use super::*;
-use worth_query_host::SnapshotRead;
 
 /// The gap left between two unit blocks along the first axis, with the other
 /// block above or below the first inserted one.
@@ -55,7 +54,12 @@ fn a_smaller_clearance_filters_and_a_larger_one_is_refused() {
     let blocks = [cube([0.0; 3], 1.0), gap(0.25), cube([-1.5, 0.0, 0.0], 1.0)];
     let ids = shop.insert(&blocks.map(|area| (OWNERS[0], area)));
     let pin = shop.author.pin().unwrap();
-    let within = |clearance| pin.pairs_of_within::<FindNear>(ids[0], clearance);
+    let within = |clearance| {
+        pin.pairs::<FindNear>(worth_query_ops::PairQuery::Within {
+            end: ids[0],
+            clearance,
+        })
+    };
     let found = |clearance| shown(within(clearance).unwrap()).0.len();
     assert_eq!([found(0.0), found(1.25_f64.next_down() - 1.0)], [0, 0]);
     assert_eq!([found(0.25), found(PAD.next_down()), found(PAD)], [1, 1, 2]);

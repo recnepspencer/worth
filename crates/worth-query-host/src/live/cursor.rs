@@ -38,6 +38,7 @@ type Callback = Arc<dyn Fn() + Send + Sync>;
 
 /// A non-owning check on a live query's original delivery authority.
 /// It expires when that subscription closes or the query follows a switch.
+#[derive(Clone)]
 pub struct LiveDelivery(
     pub(super) Weak<Subscription>,
     pub(super) Weak<super::demand::Demand>,
@@ -59,9 +60,14 @@ impl LiveDelivery {
             .transpose()?
             .unwrap_or(false))
     }
-    /// The adopted fingerprint, or None once a posture change makes
-    /// previously queued bytes unsafe. This does not drain the query.
-    pub fn posture(&self) -> Result<Option<crate::DisclosureFingerprint>, Error> {
+    /// Whether the delivery posture remains continuous since the last poll
+    /// (`false` once a posture change makes previously queued bytes unsafe).
+    /// This does not drain the query.
+    pub fn is_continuous(&self) -> Result<bool, Error> {
+        Ok(self.posture_inner()?.is_some())
+    }
+
+    pub(crate) fn posture_inner(&self) -> Result<Option<DisclosureFingerprint>, Error> {
         let Some(subscription) = self.0.upgrade() else {
             return Ok(None);
         };

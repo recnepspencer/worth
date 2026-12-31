@@ -106,13 +106,15 @@ pub fn diverge(
     teller: &Session<Bank>,
     theirs: impl FnMut(&mut Draft<'_, Bank, Teller>) -> Result<(), Error>,
     ours: impl FnMut(&mut Draft<'_, Bank, Teller>) -> Result<(), Error>,
-) -> (BranchId, MergeReview<Bank>) {
+) -> (BranchId, ConflictReview<Bank>) {
     let fork = teller.branches().create("fork").unwrap();
     teller.branches().switch(fork).unwrap();
     act::<Teller, _>(teller, theirs).unwrap();
     teller.branches().switch(MAIN).unwrap();
     act::<Teller, _>(teller, ours).unwrap();
-    let review = teller.branches().review(fork);
+    let review = teller
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(fork));
     (fork, review.unwrap())
 }
 
@@ -120,12 +122,14 @@ pub fn diverge(
 pub fn merge(
     teller: &Session<Bank>,
     fork: BranchId,
-    review: Option<&worth_query_host::MergeReview<Bank>>,
+    review: Option<&worth_query_host::ConflictReview<Bank>>,
 ) {
     let branches = teller.branches();
-    let review = review
-        .cloned()
-        .unwrap_or_else(|| branches.review(fork).unwrap());
+    let review = review.map(|r| r.clone_merge().unwrap()).unwrap_or_else(|| {
+        branches
+            .review(worth_query_host::ReviewTarget::Merge(fork))
+            .unwrap()
+    });
     assert_eq!(review.source().unwrap(), fork);
     branches
         .ref_transaction()

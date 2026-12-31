@@ -3,8 +3,8 @@
 //! own home, and never keeps that home open.
 
 use crate::suite::one_job::{runs, SaveOnce};
-use worth_query_host::MemoWriter;
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::MemoWriter;
 
 use crate::suite::fixture::{
     config, counting_home, editor_home, open_on, principal, ram_home, Count, PartCount, EDITOR,
@@ -22,7 +22,7 @@ fn memo_writers_share_across_threads_for_any_program_type() {
 #[test]
 fn a_memo_writer_and_its_home_share_one_persisted_answer() {
     let (home, editor) = editor_home();
-    let writer = home.memo_writer();
+    let writer = worth_query_ops::OpsHome::new(&home).memo_writer();
     let pin = editor.pin().unwrap();
     let question = Count::Page.into();
     let sample = || {
@@ -53,7 +53,9 @@ fn a_memo_writer_refuses_a_snapshot_of_another_home() {
     let other = ram_home();
     let who = principal(&other, "editor", EDITOR);
     let pin = other.session(who).unwrap().pin().unwrap();
-    let refused = home.memo_writer().save::<PartCount>(&pin, Count::Page);
+    let refused = worth_query_ops::OpsHome::new(&home)
+        .memo_writer()
+        .save::<PartCount>(&pin, Count::Page);
     assert!(matches!(refused, Err(ref e) if e.code() == "HOST_UNSUPPORTED"));
 }
 
@@ -62,7 +64,7 @@ fn a_memo_writer_refuses_once_its_home_is_closing() {
     let media = RamMedia::new(&RamDisk::new());
     let home = counting_home(media, config(), |_, _| panic!("ran on a closing home"));
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let writer = home.memo_writer();
+    let writer = worth_query_ops::OpsHome::new(&home).memo_writer();
     let pin = editor.pin().unwrap();
     // The live pin keeps the home open, but its close fence is raised.
     assert!(home.close().is_err());
@@ -79,7 +81,7 @@ fn a_memo_writer_retains_nothing_once_its_home_is_dropped() {
     let disk = RamDisk::new();
     let home = open_on(RamMedia::new(&disk), config());
     let who = principal(&home, "editor", EDITOR);
-    let writer = home.memo_writer();
+    let writer = worth_query_ops::OpsHome::new(&home).memo_writer();
     let pin = home.session(who).unwrap().pin().unwrap();
     let saved = writer.save::<PartCount>(&pin, Count::Page);
     assert_eq!(saved.unwrap(), 0);
@@ -96,7 +98,11 @@ fn a_memo_writer_retains_nothing_once_its_home_is_dropped() {
         matches!(closed, ref e if e.code().starts_with("REL_")),
         "{closed}"
     );
-    let ask = || reopened.memo_writer().save::<PartCount>(&pin, Count::Page);
+    let ask = || {
+        worth_query_ops::OpsHome::new(&reopened)
+            .memo_writer()
+            .save::<PartCount>(&pin, Count::Page)
+    };
     let (warm, reran) = runs::<_, PartCount, _>(&reopened, &pin, ask);
     assert_eq!((warm.unwrap(), ran, reran), (0, 0, 0));
 }

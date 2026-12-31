@@ -38,38 +38,23 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
         ))
     }
 
-    /// Installs `grant`, delegated from a live, delegable allow the
-    /// principal holds as its subject on the same target: refused unless
-    /// it only attenuates its whole parent chain (rights, window, purpose
-    /// and ceiling within, at most
-    /// [`MAX_DELEGATION_DEPTH`](crate::MAX_DELEGATION_DEPTH) deep),
-    /// is an allow and no emergency elevation, and replaces no grant but
-    /// one the principal delegated itself.
-    pub fn grant(&self, grant: &Grant) -> Result<(), Error> {
+    pub(crate) fn grant_inner(&self, grant: &Grant) -> Result<(), Error> {
         self.change(DelegatedChange::Delegate(*grant))
     }
 
-    /// Revokes grant `grant` on `target`: the principal holds
-    /// [`Ability::Protect`](worth_query_decl::Ability::Protect) on the target (a scope,
-    /// a branch, or a row as [`MAIN`]'s head holds it, the principal able
-    /// to enter `MAIN`), or delegated
-    /// the grant itself. Every grant delegated from it grants nothing from
-    /// then on, and the live views it disclosed to move. A grant the
-    /// principal may not revoke refuses exactly as one that does not exist.
-    pub fn revoke(&self, target: GrantTarget, grant: EntityId) -> Result<(), Error> {
+    pub(crate) fn revoke_inner(&self, target: GrantTarget, grant: EntityId) -> Result<(), Error> {
         self.change(DelegatedChange::Revoke { target, grant })
     }
 
-    /// Adds `member` to `group`: the principal holds
-    /// [`Ability::Protect`](worth_query_decl::Ability::Protect) on the group's row,
-    /// as [`MAIN`]'s head holds it, and the group is no registered
-    /// principal: a member would hold its every grant.
-    pub fn add_member(&self, member: EntityId, group: EntityId) -> Result<(), Error> {
+    pub(crate) fn add_member_inner(&self, member: EntityId, group: EntityId) -> Result<(), Error> {
         self.change(DelegatedChange::AddMember { member, group })
     }
 
-    /// Removes `member` from `group`, admitted as [`Self::add_member`].
-    pub fn remove_member(&self, member: EntityId, group: EntityId) -> Result<(), Error> {
+    pub(crate) fn remove_member_inner(
+        &self,
+        member: EntityId,
+        group: EntityId,
+    ) -> Result<(), Error> {
         self.change(DelegatedChange::RemoveMember { member, group })
     }
 }

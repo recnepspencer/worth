@@ -5,6 +5,7 @@
 //! changed, and never another table's rows or a field it does not read.
 
 use worth_query_host::Pace;
+use worth_query_ops::OpsLiveExt;
 
 use super::super::fixture::{text, Seen};
 use super::{

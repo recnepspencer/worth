@@ -100,7 +100,11 @@ fn recovers<T: PartialEq + Debug>(
     in_directory(name, |path| {
         let world = world(path);
         let row = world.row;
-        let pin = |session: &Session<Quotes>| session.pin_at(world.past).unwrap();
+        let pin = |session: &Session<Quotes>| {
+            session
+                .pin_at(worth_query_host::PinTarget::Commit(world.past))
+                .unwrap()
+        };
         let (kept, refused) = (pin(&world.owner), pin(&world.clerk));
         let both = |pin: &Pin| (affected(pin, row).unwrap(), causes(pin, row).unwrap());
 
@@ -162,7 +166,7 @@ fn hidden_formula_disclosure_survives_a_blob_outage_in_commit_and_preview() {
             let preview = w
                 .clerk
                 .branches()
-                .review(source)
+                .review(worth_query_host::ReviewTarget::Merge(source))
                 .map(|review| review.conflicts().is_empty());
             (commit, preview)
         };
@@ -183,7 +187,7 @@ fn hidden_formula_disclosure_survives_a_blob_outage_in_commit_and_preview() {
         assert!(w
             .clerk
             .branches()
-            .review(source)
+            .review(worth_query_host::ReviewTarget::Merge(source))
             .unwrap()
             .conflicts()
             .is_empty());

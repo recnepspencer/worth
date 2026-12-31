@@ -2,7 +2,8 @@
 use super::super::super::super::fixture::{OWNER, SCOPE};
 use super::*;
 use worth_query_decl::ScopeKey;
-use worth_query_host::{BranchId, MergeReview, Session, MAIN};
+use worth_query_host::{BranchId, ConflictReview, Session, MAIN};
+use worth_query_ops::OpsConflictReviewExt;
 
 /// The fork removes a linked leaf while its backup covers the old region.
 /// Main moves the backup away while the leaf still stands. Both branches
@@ -76,7 +77,7 @@ fn check_retirement(retire_root: bool) {
     let fork = diverge(&editor, Some(SCOPE), retire_root);
     let branches = editor.branches();
     let before = editor.pin().unwrap().commit();
-    let preview = branches.review(fork);
+    let preview = branches.review(worth_query_host::ReviewTarget::Merge(fork));
     missing_replacement(branches.merge_branch(fork, None, None));
     assert_eq!(before, editor.pin().unwrap().commit());
     missing_replacement(preview);
@@ -92,7 +93,14 @@ fn a_deleted_source_still_counts_as_a_prior_endpoint_in_review() {
     check_retirement(true);
 }
 
-fn limited_review(scope: Option<ScopeKey>) -> MergeReview<Checked> {
+fn limited_review(
+    scope: Option<ScopeKey>,
+) -> (
+    ConflictReview<Checked>,
+    Vec<worth_query_host::RowChange>,
+    Vec<worth_query_host::EdgeChange>,
+) {
+    use worth_query_ops::OpsReadExt;
     let subjects = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&subjects);
     let home = checked(&RamDisk::new(), move |rows| {
@@ -112,35 +120,41 @@ fn limited_review(scope: Option<ScopeKey>) -> MergeReview<Checked> {
     let editor = home.session(writer).unwrap();
     let fork = diverge(&editor, scope, true);
     subjects.lock().unwrap().clear();
-    let review = home
-        .session(reviewer)
-        .unwrap()
+    let reviewer_session = home.session(reviewer).unwrap();
+    let before = reviewer_session.pin().unwrap();
+    let review = reviewer_session
         .branches()
-        .review(fork)
+        .review(worth_query_host::ReviewTarget::Merge(fork))
         .unwrap();
-    assert_eq!(
-        *subjects.lock().unwrap(),
-        [review.landed().unwrap()[0].entity]
-    );
+    let seen = std::mem::take(&mut *subjects.lock().unwrap());
+    let (rows, edges) = review
+        .with_candidate(|p| Ok((p.diff_from(&before)?, p.edge_diff_from(&before)?)))
+        .unwrap();
+    assert_eq!(seen, [rows[0].entity]);
     if scope.is_some() {
-        missing_replacement(editor.branches().review(fork));
+        missing_replacement(
+            editor
+                .branches()
+                .review(worth_query_host::ReviewTarget::Merge(fork)),
+        );
     }
-    review
+    (review, rows, edges)
 }
 
 #[test]
 fn hidden_retirements_are_absent_from_the_disclosed_review() {
-    let absent = limited_review(None);
-    let hidden = limited_review(Some(EDITED_ELSEWHERE[0]));
+    let (absent, absent_rows, absent_edges) = limited_review(None);
+    let (hidden, hidden_rows, hidden_edges) = limited_review(Some(EDITED_ELSEWHERE[0]));
     assert!(!absent.fast_forward() && !absent.up_to_date());
-    assert_eq!(absent.landed().unwrap().len(), 1);
+    assert_eq!(absent_rows.len(), 1);
     // The digest binds the actual heads. Compare every disclosed decision and change.
     assert_eq!(hidden.conflicts(), absent.conflicts());
-    assert_eq!(hidden.field_conflicts(), absent.field_conflicts());
     assert_eq!(hidden.fast_forward(), absent.fast_forward());
     assert_eq!(hidden.up_to_date(), absent.up_to_date());
-    assert_eq!(hidden.landed(), absent.landed());
-    assert_eq!(hidden.landed_values(), absent.landed_values());
-    assert_eq!(hidden.landed_edges(), absent.landed_edges());
-    assert_eq!(hidden.readiness(), absent.readiness());
+    assert_eq!(hidden_rows, absent_rows);
+    assert_eq!(hidden_edges, absent_edges);
+    assert_eq!(
+        hidden.readiness().unwrap().is_ready(),
+        absent.readiness().unwrap().is_ready()
+    );
 }

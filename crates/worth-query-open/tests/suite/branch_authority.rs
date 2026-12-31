@@ -99,22 +99,33 @@ fn merging_needs_merge_on_the_target_and_an_approval_the_approver_mints() {
         .unwrap();
     // A fork carries the branch grants of its source as they stand.
     let feature = feature(&editor);
-    refused(viewer.branches().review(feature));
-    let review = merger.branches().review(feature).unwrap();
-    refused(merger.branches().approve(review.proposal()));
-    let approval = approver.branches().approve(review.proposal()).unwrap();
+    refused(
+        viewer
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(feature)),
+    );
+    let review = merger
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(feature))
+        .unwrap();
+    refused(merger.branches().approve(review.proposal().unwrap()));
+    let approval = approver
+        .branches()
+        .approve(review.proposal().unwrap())
+        .unwrap();
     assert_eq!(approval.approver(), approver.principal());
     let other = merger.branches().create("other").unwrap();
-    let misapplied = merger
-        .branches()
-        .merge_branch(other, Some(review.digest()), Some(&approval));
+    let misapplied =
+        merger
+            .branches()
+            .merge_branch(other, Some(review.digest().unwrap()), Some(&approval));
     assert!(
         misapplied.is_err(),
         "an approval counts for its own plan only"
     );
     merger
         .branches()
-        .merge_branch(feature, Some(review.digest()), Some(&approval))
+        .merge_branch(feature, Some(review.digest().unwrap()), Some(&approval))
         .unwrap();
 }
 
@@ -183,8 +194,8 @@ fn a_home_that_began_closing_admits_no_further_mutation() {
             .act(Run::fresh(bolt, Edit {}), |w, _| w.set(bolt, Part::X, 2))
             .map(|_| ()),
     );
-    closed(editor.undo(&seen).map(|_| ()));
-    closed(editor.blob_writer().map(|_| ()));
+    closed(editor.history().undo(&seen).map(|_| ()));
+    closed(editor.upload_blob().map(|_| ()));
     closed(editor.branches().create("late").map(|_| ()));
     closed(editor.begin_gesture().map(|_| ()));
 }

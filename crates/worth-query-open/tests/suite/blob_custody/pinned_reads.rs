@@ -8,6 +8,7 @@ use super::{
 use worth_query_decl::Ability;
 use worth_query_host::{GrantTarget, PinnedSnapshot, SnapshotRead};
 use worth_query_open::FsMedia;
+use worth_query_ops::OpsReadExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 fn drawing(pin: &PinnedSnapshot<Cad>, vault: EntityRef<Vault>) -> Vec<u8> {
@@ -32,7 +33,7 @@ fn pins_select_distinct_attachments_without_moving_the_head_or_losing_redo() {
         assert_eq!(drawing(&preview.pin().unwrap(), vault), content);
         assert_eq!(read_all(&owner, vault), b"A");
         if adopt {
-            preview.adopt().unwrap();
+            preview.adopt(None).unwrap();
         } else {
             preview.cancel().unwrap();
             assert_eq!(owner.pin().unwrap().commit(), a.commit());
@@ -54,32 +55,16 @@ fn pins_select_distinct_attachments_without_moving_the_head_or_losing_redo() {
     assert_eq!(read_all(&owner, vault), b"C");
     assert_eq!(owner.branch_head().unwrap(), head);
 
-    owner.undo(&owner.branch_head().unwrap()).unwrap();
+    owner.history().undo(&owner.branch_head().unwrap()).unwrap();
     let undone = owner.branch_head().unwrap();
     assert_eq!(undone.head(), b.commit());
-    assert_eq!(
-        owner
-            .redo_choices(&undone)
-            .unwrap()
-            .iter()
-            .map(|offer| offer.line())
-            .collect::<Vec<_>>(),
-        [b.branch()]
-    );
+    assert_eq!(owner.history().futures(&undone).unwrap(), [b.branch()]);
     assert_eq!(drawing(&c, vault), b"C");
     assert_eq!(drawing(&a, vault), b"A");
     assert_eq!(read_all(&owner, vault), b"B");
     assert_eq!(owner.branch_head().unwrap(), undone);
-    assert_eq!(
-        owner
-            .redo_choices(&undone)
-            .unwrap()
-            .iter()
-            .map(|offer| offer.line())
-            .collect::<Vec<_>>(),
-        [b.branch()]
-    );
-    owner.redo(&owner.branch_head().unwrap()).unwrap();
+    assert_eq!(owner.history().futures(&undone).unwrap(), [b.branch()]);
+    owner.history().redo(&owner.branch_head().unwrap()).unwrap();
     assert_eq!(owner.pin().unwrap().commit(), c.commit());
     assert_eq!(drawing(&b, vault), b"B");
     assert_eq!(read_all(&owner, vault), b"C");
@@ -158,7 +143,9 @@ fn a_fresh_directory_process_can_select_an_earlier_attachment() {
         let now = editor.pin().unwrap();
         let vault = now.partition::<Vault>(SCOPE).unwrap()[0].id().unwrap();
         let revisions = now.why_changed(vault, Vault::DRAWING, 2).unwrap();
-        let earlier = editor.pin_at(revisions[1].commit).unwrap();
+        let earlier = editor
+            .pin_at(worth_query_host::PinTarget::Commit(revisions[1].commit))
+            .unwrap();
         assert_ne!(earlier.commit(), now.commit());
         assert_eq!(drawing(&earlier, vault), b"before");
         assert_eq!(read_all(&editor, vault), b"after");

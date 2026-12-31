@@ -23,7 +23,7 @@ pub(super) fn landings(
         w.redraft(&gesture, gone, plans).unwrap();
         names.push(named(&gesture.pin().unwrap()));
     }
-    gesture.adopt().unwrap();
+    gesture.adopt(None).unwrap();
     assert_eq!(w.names(), *names.last().unwrap());
     check(&w, &names);
 
@@ -62,7 +62,7 @@ pub(super) fn beside(
         w.plan(plans).unwrap();
     }
     let before = w.s.pin().unwrap().commit();
-    let landed = match gesture.adopt() {
+    let landed = match gesture.adopt(None) {
         Ok(_) => Ok(()),
         refused => Err(refusal(refused)),
     };
@@ -82,7 +82,11 @@ pub(super) fn beside(
         w.plan(plans).unwrap();
     }
     let before = w.s.pin().unwrap().commit();
-    let landed = match w.s.branches().review(draft) {
+    let landed = match w
+        .s
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(draft))
+    {
         Ok(_) => {
             w.land(draft);
             Ok(())

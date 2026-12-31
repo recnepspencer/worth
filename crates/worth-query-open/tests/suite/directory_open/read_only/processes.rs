@@ -37,7 +37,9 @@ fn docs(pin: &PinnedSnapshot<Drive>) -> Vec<EntityRef<Doc>> {
             assert_eq!(docs.len() as i64, DOCS);
             return docs;
         };
-        page = pin.query_after(Docs, &cursor).unwrap();
+        page = pin
+            .query_with(Docs, worth_query_host::QueryOptions::After(&cursor))
+            .unwrap();
     }
 }
 

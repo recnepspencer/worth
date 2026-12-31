@@ -9,7 +9,7 @@ use worth_query_decl::{
 
 type Evaluate<T> = dyn Fn(&Changes, &Work) -> Result<T, Error> + Send + Sync;
 
-pub struct LiveFold<T> {
+pub(crate) struct LiveFold<T> {
     changes: Changes,
     evaluate: Box<Evaluate<T>>,
     held: Option<T>,
@@ -19,10 +19,7 @@ pub struct LiveFold<T> {
 }
 
 impl<P> Session<P> {
-    /// Follow one root under this session's authority. Notices announce
-    /// visible movement only. Poll a `withheld_targets` fold before acting
-    /// on its answer, since a private line gives no notice.
-    pub fn live_fold<F: WorthFold<Audience = ReaderFold>>(
+    pub(crate) fn live_fold_inner<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
     ) -> Result<LiveFold<Reduced<F::Summary>>, Error>
@@ -37,14 +34,12 @@ impl<P> Session<P> {
                 let cursor = &changes.cursor;
                 let pin =
                     PinnedSnapshot::<P>::head(cursor.core(), cursor.branch(), cursor.reader())?;
-                crate::JobContext::<P>::new(&pin.inner, &pin, work).fold::<F>(root)
+                crate::read::JobContext::<P>::new(&pin.inner, &pin, work).fold::<F>(root)
             }),
         })
     }
 
-    /// Follow a released answer. Only a move in this fold's settled output
-    /// wakes it, and a poll is quiet while the root's own answer stands.
-    pub fn live_released<F: WorthFold<Audience = ReleasedFold>>(
+    pub(crate) fn live_released_inner<F: WorthFold<Audience = ReleasedFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
     ) -> Result<LiveFold<Option<F::Summary>>, Error>
@@ -64,7 +59,7 @@ impl<P> Session<P> {
                 let cursor = &changes.cursor;
                 work.checkpoint()?;
                 PinnedSnapshot::<P>::head(cursor.core(), cursor.branch(), cursor.reader())?
-                    .released_fold::<F>(root)
+                    .released_fold_inner::<F>(root)
             }),
         })
     }

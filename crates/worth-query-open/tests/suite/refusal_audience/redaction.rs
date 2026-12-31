@@ -50,7 +50,7 @@ fn a_merge_preview_is_told_nothing_of_a_pair_with_a_hidden_end() {
         branches.switch(worth_query_host::MAIN).unwrap();
         build(&site.foreman, |d| d.set(site.wall, Wall::BAY, 3)).unwrap();
         let seen = branches
-            .review(source)
+            .review(worth_query_host::ReviewTarget::Merge(source))
             .map(|review| review.conflicts().len());
         match cracks {
             0 => assert_eq!(seen.unwrap(), 0),
@@ -59,7 +59,10 @@ fn a_merge_preview_is_told_nothing_of_a_pair_with_a_hidden_end() {
                 "{seen:?}"
             ),
         }
-        let review = clerk.branches().review(source).unwrap();
+        let review = clerk
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(source))
+            .unwrap();
         format!("{:?}", review.conflicts())
     });
     assert_eq!(reviewed[0], reviewed[1]);

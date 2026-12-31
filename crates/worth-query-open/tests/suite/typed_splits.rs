@@ -11,6 +11,7 @@ use worth_query_host::{
 use worth_query_open::{RamDisk, RamMedia, SplitPosture};
 use worth_query_ops::OpsDraftExt;
 use worth_query_ops::{NameInput, NamingBatch};
+use worth_query_ops::{OpsConflictReviewExt, OpsDraftAdvancedExt, OpsReadExt};
 
 mod confined;
 mod identity;
@@ -133,7 +134,9 @@ fn canonical_sides_survive_a_divergent_merge_checkpoint_and_reopen() {
         assert_eq!(children, [reversed[1], reversed[0]]);
         assert_ne!(children[0], children[1]);
         let branches = s.branches();
-        let review = branches.review(fork).unwrap();
+        let review = branches
+            .review(worth_query_host::ReviewTarget::Merge(fork))
+            .unwrap();
         assert!(!review.fast_forward());
         branches.merge_branch(fork, None, None).unwrap();
         assert_eq!(s.pin().unwrap().name_of(root.id()).unwrap(), None);
@@ -182,14 +185,14 @@ fn nested_splits_and_retirement_rewind_with_their_holders() {
     let home = open(&RamDisk::new());
     let (s, parent, [root, a, b]) = setup(&home);
     let children = split(&s, parent, a, b, false);
-    s.undo(&s.branch_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(s.pin().unwrap().name_of(root.id()).unwrap(), Some(parent));
     assert!(s
         .pin()
         .unwrap()
         .verify_name(children[0].id().to_bytes())
         .is_err());
-    s.redo(&s.branch_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     let (c, d) = edit(&s, |w| {
         let c = w.insert(Parcel { area: 5 })?;
         let d = w.insert(Parcel { area: 4 })?;
@@ -227,7 +230,7 @@ fn nested_splits_and_retirement_rewind_with_their_holders() {
             .unwrap(),
         ResolvedName::Exact(b.id())
     );
-    s.undo(&s.branch_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(
         s.pin()
             .unwrap()

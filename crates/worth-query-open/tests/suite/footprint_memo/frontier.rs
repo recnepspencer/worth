@@ -290,9 +290,15 @@ fn undo_and_redo_reuse_exact_bases_without_comparison() {
     let diag = worth_query_ops::OpsHome::new(&home).diagnostics();
     let before = diag.reading_stats();
     for _ in 0..3 {
-        editor.undo(&editor.branch_head().unwrap()).unwrap();
+        editor
+            .history()
+            .undo(&editor.branch_head().unwrap())
+            .unwrap();
         assert_eq!(read(), [(0, Memo::Reused)]);
-        editor.redo(&editor.branch_head().unwrap()).unwrap();
+        editor
+            .history()
+            .redo(&editor.branch_head().unwrap())
+            .unwrap();
         assert_eq!(read(), [(7, Memo::Reused)]);
     }
     assert_eq!(diag.reading_stats().compared, before.compared);
@@ -370,7 +376,9 @@ fn fork_vector_compares_each_branches_own_disclosure() {
         }
         let session = home.session(reader).unwrap();
         let read = |branch| {
-            let pin = session.pin_branch(branch).unwrap();
+            let pin = session
+                .pin_at(worth_query_host::PinTarget::Branch(branch))
+                .unwrap();
             observed(&home, || pin.once::<PartCount>(Count::Exists(id)).unwrap())
         };
         assert_eq!(read(MAIN), (parent, Memo::Produced));

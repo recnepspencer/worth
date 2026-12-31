@@ -1,6 +1,8 @@
 //! A reviewed action can publish once at its exact basis. After that,
 //! only current authority and the keyed request decide a replay.
 
+use worth_query_ops::OpsCommittedExt;
+use worth_query_ops::OpsSessionExt;
 mod recovery;
 
 use crate::suite::fixture::cad;
@@ -10,7 +12,6 @@ use worth_query_host::{
     MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
-use worth_query_ops::OpsDraftExt;
 
 use super::effects_and_schedules::{intent, ops, ticket, ReviewEdit, ReviewNotify, Ticket};
 use super::fixture::{
@@ -36,10 +37,10 @@ fn replay_as(
     subject: worth_query_decl::EntityId,
     original: Stamp,
 ) {
-    let retried =
-        session.try_act_reviewed::<ApplyBatch, (), Error>(basis, key(), subject, None, |_| {
-            panic!("a replay must not run the reviewed edit")
-        });
+    let retried = session.try_act::<_, _, Error>(
+        worth_query_host::Run::reviewed(basis, key(), subject, ApplyBatch {}),
+        |_, _| -> Result<(), Error> { panic!("a replay must not run the reviewed edit") },
+    );
     assert!(
         matches!(retried, Ok(Acted::Replayed { stamp, .. }) if stamp == original),
         "{retried:?}"
@@ -63,9 +64,10 @@ fn the_original_wal_stamp_survives_undo_divergence_and_cold_recovery() {
             let token = shown.review_token().unwrap();
             let basis = *shown.head();
             let (row, committed) = session
-                .try_act_reviewed::<ApplyBatch, _, Error>(&basis, key(), who, None, |w| {
-                    w.insert(part("reviewed", 1, 2))
-                })
+                .try_act::<_, _, Error>(
+                    worth_query_host::Run::reviewed(&basis, key(), who, ApplyBatch {}),
+                    |w, _| w.insert(part("reviewed", 1, 2)),
+                )
                 .and_then(Acted::executed)
                 .unwrap();
             let original = committed.stamp();
@@ -73,7 +75,10 @@ fn the_original_wal_stamp_survives_undo_divergence_and_cold_recovery() {
             assert_eq!(original.epoch().get(), opened.epoch);
             assert_eq!(original.seq().get(), committed.lsn());
             replay(&session, &basis, original);
-            session.undo(&session.branch_head().unwrap()).unwrap();
+            session
+                .history()
+                .undo(&session.branch_head().unwrap())
+                .unwrap();
             assert!(!session.pin().unwrap().exists(row).unwrap());
             replay(&session, &basis, original);
             let (divergent, later) = session
@@ -118,7 +123,10 @@ fn an_empty_fresh_action_has_no_publication_stamp_but_a_keyed_receipt_does() {
         .1;
     assert_eq!(fresh.stamp(), Stamp::ZERO);
     let receipt = session
-        .act_reviewed::<ApplyBatch, _>(&basis, key(), session.principal(), None, |_| Ok(()))
+        .act(
+            worth_query_host::Run::reviewed(&basis, key(), session.principal(), ApplyBatch {}),
+            |_, _| Ok(()),
+        )
         .and_then(Acted::executed)
         .unwrap()
         .1;
@@ -138,22 +146,32 @@ fn returning_to_the_same_commit_cannot_revive_a_review_or_consume_its_key() {
         .and_then(Acted::executed)
         .unwrap();
     let basis = *session.durable_shown().unwrap().head();
-    session.undo(&session.branch_head().unwrap()).unwrap();
-    session.redo(&session.branch_head().unwrap()).unwrap();
+    session
+        .history()
+        .undo(&session.branch_head().unwrap())
+        .unwrap();
+    session
+        .history()
+        .redo(&session.branch_head().unwrap())
+        .unwrap();
     let now = *session.durable_shown().unwrap().head();
     assert_eq!(now.position().head(), basis.position().head());
     assert_ne!(
         now.position().movement_generation(),
         basis.position().movement_generation()
     );
-    let stale = session.act_reviewed::<ApplyBatch, ()>(&basis, key(), who, None, |_| {
-        panic!("a stale review passed")
-    });
+    let stale = session.act(
+        worth_query_host::Run::reviewed(&basis, key(), who, ApplyBatch {}),
+        |_, _| -> Result<(), Error> { panic!("a stale review passed") },
+    );
     assert!(matches!(stale, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"));
     assert_eq!(session.branch_head().unwrap(), *now.position());
     assert_eq!(session.pin().unwrap().view(row).unwrap().y, 2);
     session
-        .act_reviewed::<ApplyBatch, _>(&now, key(), who, None, |w| w.set(row, Part::Y, 4))
+        .act(
+            worth_query_host::Run::reviewed(&now, key(), who, ApplyBatch {}),
+            |w, _| w.set(row, Part::Y, 4),
+        )
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(session.pin().unwrap().view(row).unwrap().y, 4);
@@ -173,18 +191,21 @@ fn a_move_after_review_refuses_even_a_disjoint_write_without_rebase_or_retry() {
             .unwrap();
         let basis = *session.durable_shown().unwrap().head();
         let mut calls = 0;
-        let result = session.act_reviewed::<ApplyBatch, _>(&basis, key(), who, None, |w| {
-            calls += 1;
-            w.set(row, Part::Y, 8)?;
-            if round_trip {
-                peer.undo(&peer.branch_head()?)?;
-                peer.redo(&peer.branch_head()?)?;
-            } else {
-                peer.act(Run::fresh(who, Edit {}), |p, _| p.set(row, Part::X, 7))?
-                    .executed()?;
-            }
-            Ok(())
-        });
+        let result = session.act(
+            worth_query_host::Run::reviewed(&basis, key(), who, ApplyBatch {}),
+            |w, _| {
+                calls += 1;
+                w.set(row, Part::Y, 8)?;
+                if round_trip {
+                    peer.history().undo(&peer.branch_head()?)?;
+                    peer.history().redo(&peer.branch_head()?)?;
+                } else {
+                    peer.act(Run::fresh(who, Edit {}), |p, _| p.set(row, Part::X, 7))?
+                        .executed()?;
+                }
+                Ok(())
+            },
+        );
         assert!(
             matches!(result, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"),
             "{result:?}"
@@ -197,7 +218,10 @@ fn a_move_after_review_refuses_even_a_disjoint_write_without_rebase_or_retry() {
         );
         assert_eq!(session.pin().unwrap().view(row).unwrap().y, 2);
         session
-            .act_reviewed::<ApplyBatch, _>(&current, key(), who, None, |w| w.set(row, Part::Y, 9))
+            .act(
+                worth_query_host::Run::reviewed(&current, key(), who, ApplyBatch {}),
+                |w, _| w.set(row, Part::Y, 9),
+            )
             .and_then(Acted::executed)
             .unwrap();
         assert_eq!(session.pin().unwrap().view(row).unwrap().y, 9);
@@ -229,13 +253,18 @@ fn a_matching_commit_in_another_home_or_branch_cannot_authorize_a_write() {
         *stranger.durable_shown().unwrap().head(),
     ] {
         assert_eq!(before.position().head(), token.position().head());
-        let refused = session
-            .act_reviewed::<ApplyBatch, ()>(&token, key(), who, None, |_| panic!("foreign review"));
+        let refused = session.act(
+            worth_query_host::Run::reviewed(&token, key(), who, ApplyBatch {}),
+            |_, _| -> Result<(), Error> { panic!("foreign review") },
+        );
         assert!(matches!(refused, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"));
         assert_eq!(session.branch_head().unwrap(), *before.position());
     }
     session
-        .act_reviewed::<ApplyBatch, _>(&before, key(), who, None, |_| Ok(()))
+        .act(
+            worth_query_host::Run::reviewed(&before, key(), who, ApplyBatch {}),
+            |_, _| Ok(()),
+        )
         .and_then(Acted::executed)
         .unwrap();
 }
@@ -246,29 +275,34 @@ fn two_contenders_leave_the_first_claim_intact_and_only_one_effect_lands() {
     let row = ticket(&writer);
     let basis = *writer.durable_shown().unwrap().head();
     let ((), committed) = writer
-        .act_reviewed::<ReviewNotify, _>(&basis, key(), row.id(), None, |w| {
-            w.set(row, Ticket::SENT, 1)?;
-            w.send_effect(intent(7))?;
-            for _ in 0..2 {
-                let peer = home.session(who)?;
-                let other = std::thread::scope(|scope| {
-                    scope
-                        .spawn(|| {
-                            peer.act_reviewed::<ReviewNotify, ()>(
-                                &basis,
-                                key(),
-                                row.id(),
-                                None,
-                                |_| panic!("a contender ran"),
-                            )
-                        })
-                        .join()
-                        .unwrap()
-                })?;
-                assert!(matches!(other, Acted::InFlight));
-            }
-            Ok(())
-        })
+        .act(
+            worth_query_host::Run::reviewed(&basis, key(), row.id(), ReviewNotify { ticket: row }),
+            |w, _| {
+                w.set(row, Ticket::SENT, 1)?;
+                w.send(&intent(7))?;
+                for _ in 0..2 {
+                    let peer = home.session(who)?;
+                    let other = std::thread::scope(|scope| {
+                        scope
+                            .spawn(|| {
+                                peer.act(
+                                    worth_query_host::Run::reviewed(
+                                        &basis,
+                                        key(),
+                                        row.id(),
+                                        ReviewNotify { ticket: row },
+                                    ),
+                                    |_, _| -> Result<(), Error> { panic!("a contender ran") },
+                                )
+                            })
+                            .join()
+                            .unwrap()
+                    })?;
+                    assert!(matches!(other, Acted::InFlight));
+                }
+                Ok(())
+            },
+        )
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(writer.pin().unwrap().row(row).unwrap().sent, 1);
@@ -280,7 +314,10 @@ fn two_contenders_leave_the_first_claim_intact_and_only_one_effect_lands() {
             .len(),
         1
     );
-    let retry = writer.act_reviewed::<ReviewNotify, _>(&basis, key(), row.id(), None, |_| Ok(()));
+    let retry = writer.act(
+        worth_query_host::Run::reviewed(&basis, key(), row.id(), ReviewNotify { ticket: row }),
+        |_, _| Ok(()),
+    );
     assert!(matches!(retry, Ok(Acted::Replayed { stamp, effects, .. })
         if stamp == committed.stamp() && effects.len() == 1 && effects[0].id() == committed.effects()[0]));
 }
@@ -291,36 +328,51 @@ fn changing_payload_action_or_subject_cannot_replay_another_authorization() {
     let first = ticket(&writer);
     let second = ticket(&writer);
     let basis = *writer.durable_shown().unwrap().head();
-    let omitted = writer.act_reviewed::<ReviewNotify, ()>(
-        &basis,
-        RunKey::unbounded([17; 32]),
-        first.id(),
-        None,
-        |_| panic!("unbound payload ran"),
+    let omitted = writer.act(
+        worth_query_host::Run::reviewed(
+            &basis,
+            RunKey::unbounded([17; 32]),
+            first.id(),
+            ReviewNotify { ticket: first },
+        ),
+        |_, _| -> Result<(), Error> { panic!("unbound payload ran") },
     );
     assert!(matches!(omitted, Err(ref e) if e.code() == "HOST_UNSUPPORTED"));
     writer
-        .act_reviewed::<ReviewNotify, _>(&basis, key(), first.id(), None, |w| {
-            w.send_effect(intent(7))
-        })
+        .act(
+            worth_query_host::Run::reviewed(
+                &basis,
+                key(),
+                first.id(),
+                ReviewNotify { ticket: first },
+            ),
+            |w, _| w.send(&intent(7)),
+        )
         .and_then(Acted::executed)
         .unwrap();
-    let changed_action =
-        writer.act_reviewed::<ReviewEdit, ()>(&basis, key(), first.id(), None, |_| {
-            panic!("changed action ran")
-        });
-    assert!(matches!(changed_action, Ok(Acted::Conflict)));
-    let changed_payload = writer.act_reviewed::<ReviewNotify, ()>(
-        &basis,
-        key().with_request([8; 32]),
-        first.id(),
-        None,
-        |_| panic!("changed payload ran"),
+    let changed_action = writer.act(
+        worth_query_host::Run::reviewed(&basis, key(), first.id(), ReviewEdit {}),
+        |_, _| -> Result<(), Error> { panic!("changed action ran") },
     );
-    let changed_subject =
-        writer.act_reviewed::<ReviewNotify, ()>(&basis, key(), second.id(), None, |_| {
-            panic!("changed subject ran")
-        });
+    assert!(matches!(changed_action, Ok(Acted::Conflict)));
+    let changed_payload = writer.act(
+        worth_query_host::Run::reviewed(
+            &basis,
+            key().with_request([8; 32]),
+            first.id(),
+            ReviewNotify { ticket: first },
+        ),
+        |_, _| -> Result<(), Error> { panic!("changed payload ran") },
+    );
+    let changed_subject = writer.act(
+        worth_query_host::Run::reviewed(
+            &basis,
+            key(),
+            second.id(),
+            ReviewNotify { ticket: second },
+        ),
+        |_, _| -> Result<(), Error> { panic!("changed subject ran") },
+    );
     assert!(
         matches!(changed_payload, Ok(Acted::Conflict)),
         "{changed_payload:?}"
@@ -337,9 +389,10 @@ fn losing_branch_access_hides_the_receipt_even_without_a_declared_subject_abilit
     let who = session.principal();
     let basis = *session.durable_shown().unwrap().head();
     let apply = || {
-        session.act_reviewed::<ApplyBatch, _>(&basis, key(), who, None, |w| {
-            w.insert(part("restricted", 1, 2))
-        })
+        session.act(
+            worth_query_host::Run::reviewed(&basis, key(), who, ApplyBatch {}),
+            |w, _| w.insert(part("restricted", 1, 2)),
+        )
     };
     apply().and_then(Acted::executed).unwrap();
     home.govern(|tx| {

@@ -118,7 +118,10 @@ fn putting_back_a_merged_set_of_long_members_after_reopen_is_no_change() {
     session.branches().switch(MAIN).unwrap();
     edit(&session, |d| d.set(row, Drawing::NOTES, ours.clone())).unwrap();
     let branches = session.branches();
-    let digest = (branches.review(fork)).unwrap().digest();
+    let digest = (branches.review(worth_query_host::ReviewTarget::Merge(fork)))
+        .unwrap()
+        .digest()
+        .unwrap();
     (branches.merge_branch(fork, Some(digest), None)).unwrap();
     let merged: BTreeSet<_> = ours.union(&theirs).cloned().collect();
     assert_eq!(merged.len(), 10);

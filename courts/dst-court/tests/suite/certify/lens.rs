@@ -12,6 +12,7 @@
 //! ([`LiveStats`]), when its authority next moves with no commit, and the
 //! folds.
 
+use worth_query_ops::OpsLiveExt;
 mod causal;
 mod field_history;
 
@@ -20,9 +21,9 @@ use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::{Declares, Entity, FieldRef, Query, Timestamp, WorthQuery};
 use worth_query_host::{
-    Aggregate, DisclosedEntity, Error, Folded, Live, LiveStats, Pace, Session, SnapshotRead,
-    TickSpan,
+    Aggregate, DisclosedEntity, Error, Live, Pace, Session, SnapshotRead, TickSpan,
 };
+use worth_query_ops::LiveStats;
 
 use super::grouped::{self, By, Groups};
 use super::told;
@@ -57,7 +58,7 @@ type Page<P, Q> = (
 pub struct Lens<P, Q: WorthQuery> {
     query: fn() -> Q,
     pages: Vec<Page<P, Q>>,
-    fold: Option<(Live<P, Q, Folded>, FieldRef<Q::From, i64>)>,
+    fold: Option<(Live<P, Q>, FieldRef<Q::From, i64>)>,
     groups: Option<Groups<P, Q>>,
     chain: Option<[FieldRef<Q::From, i64>; 2]>,
 }
@@ -131,7 +132,7 @@ where
         let fold = match fold {
             Some(field) => {
                 let live = reader.live(query(), Pace::immediate()).map_err(e)?;
-                let live = live.fold(field);
+                let live = live.with_fold(field);
                 live.on_dirty(|| {}).map_err(e)?;
                 Some((live, field))
             }
@@ -226,7 +227,7 @@ where
                 &mut reader
                     .live((self.query)(), Pace::immediate())
                     .map_err(e)?
-                    .fold(*field),
+                    .with_fold(*field),
             )?),
             None => None,
         };
@@ -242,14 +243,14 @@ where
     fn fresh_fold(
         reader: &Session<P>,
         query: fn() -> Q,
-        (live, field): (&mut Live<P, Q, Folded>, FieldRef<Q::From, i64>),
+        (live, field): (&mut Live<P, Q>, FieldRef<Q::From, i64>),
     ) -> Result<Aggregate, String> {
         let kept = Self::fold_of(live)?;
         let fresh = Self::fold_of(
             &mut reader
                 .live(query(), Pace::immediate())
                 .map_err(e)?
-                .fold(field),
+                .with_fold(field),
         )?;
         match kept == fresh {
             true => Ok(kept),
@@ -260,7 +261,7 @@ where
     }
 
     /// The fold `live` holds after polling it.
-    fn fold_of(live: &mut Live<P, Q, Folded>) -> Result<Aggregate, String> {
+    fn fold_of(live: &mut Live<P, Q>) -> Result<Aggregate, String> {
         live.poll().map_err(e)?;
         live.folded()
             .ok_or_else(|| "fresh view: a polled fold holds no value".to_owned())
@@ -333,6 +334,7 @@ fn hidden_neighbors_and_absent_neighbors_have_the_same_batch() {
             .expect("the reader session opens")
             .pin()
             .expect("the reader pins the graph");
+        use worth_query_ops::OpsReadExt;
         let batch = pin
             .neighbors_many::<Linked, Amount>(&[source], 5)
             .expect("the reader can project visible neighbors");

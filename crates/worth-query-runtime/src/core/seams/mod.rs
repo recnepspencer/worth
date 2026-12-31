@@ -3,6 +3,10 @@
 //! types onto `worth-query-host`'s public root.
 
 mod draft;
+mod draft_ops;
+mod drivers;
+mod ops;
+mod read;
 
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -22,6 +26,16 @@ use crate::memo::ProducerStats;
 use crate::{Demanded, Error};
 
 pub use draft::{RuntimeDraft, RuntimeRefTransaction, RuntimeSessionSupply};
+pub use draft_ops::RuntimeDraftOps;
+pub use drivers::{
+    ChangesDriver, LiveFoldDriver, LiveSettledDriver, RawSettledDelta, RawSettledFrame,
+    RawSettledPage, SignedPlanState, StagedSignedState,
+};
+pub use ops::{
+    RuntimeBranchesOps, RuntimeCommitted, RuntimeConflictReviewOps, RuntimeLive, RuntimeLiveGroup,
+    RuntimeQueryPage, RuntimeReadiness, RuntimeRefTxOps, RuntimeSessionOps,
+};
+pub use read::{RuntimeComputeOps, RuntimeReadOps};
 
 /// A case row bound to the producing call with all its ordered references.
 /// Only the confined reader for this evaluation can issue the output.
@@ -215,6 +229,7 @@ pub trait RuntimeSession<P> {
     where
         P: Declares<Record, R>;
     fn runtime_branch_moves(&self) -> worth_signal::DeliveryCursor<BranchId>;
+    fn runtime_follows_moves(&self, moves: &worth_signal::DeliveryCursor<BranchId>) -> bool;
     fn runtime_follows_branch(&self, branch: BranchId) -> bool;
 }
 

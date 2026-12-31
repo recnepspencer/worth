@@ -12,7 +12,7 @@ use worth_jobs::{
 use worth_query_decl::{
     EntityRef, EvidenceRef, ProducerRefusal, PurposeId, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Confined, Draft};
+use worth_query_host::{Confined, Draft, SnapshotRead};
 use worth_query_open::AnswerRejection;
 
 use crate::program::{

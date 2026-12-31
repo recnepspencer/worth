@@ -53,9 +53,7 @@ impl<'a, P, A> Draft<'a, P, A> {
         }
     }
 
-    /// Narrow this action's settlement budget and observe cancellation
-    /// through WAL admission. After admission the receipt is binding.
-    pub fn limit_settlement(
+    pub(crate) fn limit_settlement_inner(
         &mut self,
         budget: worth_exec::ExecutionBudget,
         stop: worth_exec::CancellationToken,
@@ -72,10 +70,8 @@ impl<'a, P, A> Draft<'a, P, A> {
         self.reborrow()
     }
 
-    /// Borrow this transaction through a composed write declaration.
-    /// Only the outer action runs and owns admission and effects.
     #[inline]
-    pub fn subaction<B: worth_query_decl::WorthAction>(&mut self) -> Draft<'_, P, B>
+    pub(crate) fn subaction_inner<B: worth_query_decl::WorthAction>(&mut self) -> Draft<'_, P, B>
     where
         A: worth_query_decl::lowering::Composes<B>,
     {
@@ -111,12 +107,9 @@ impl<'a, P, A> Draft<'a, P, A> {
         self
     }
 
-    /// Commits in undo group `group`: consecutive commits of one group
-    /// undo and redo as one step.
     #[inline]
-    pub fn undo_group(&mut self, group: u64) -> &mut Self {
+    pub(crate) fn undo_group_inner(&mut self, group: u64) {
         self.inner.tx.set_undo_group(group);
-        self
     }
 }
 

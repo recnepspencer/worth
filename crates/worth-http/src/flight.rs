@@ -5,8 +5,12 @@
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 use worth_query_decl::Timestamp;
-use worth_query_host::{try_tick_of, CancellationToken};
+use worth_query_host::CancellationToken;
 use worth_signal::{FlightLook, FlightPolicy, FlightTable, FlightTicket, Tick};
+
+fn try_tick_of(instant: Timestamp) -> Option<Tick> {
+    u64::try_from(instant.unix_micros()).ok().map(Tick::new)
+}
 
 /// Why a flight served no value.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

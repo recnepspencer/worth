@@ -1,5 +1,7 @@
 //! Interleave changes inside the action, after its transaction opened.
-use worth_query_host::{Draft, Error, GrantTarget, ReportStatus, Run, SnapshotRead};
+use worth_query_host::{Draft, Error, GrantTarget, Run, SnapshotRead};
+use worth_query_ops::ReportStatus;
+use worth_query_ops::{OpsCommittedExt, OpsDraftAdvancedExt, OpsSessionExt};
 
 use super::{health, Assign, Cell, Health, Label, Worker, World, KEYED};
 use crate::suite::fixture::{text, SCOPE};
@@ -105,10 +107,9 @@ fn a_zero_write_preview_refuses_an_expired_or_superseded_observation_as_its_comm
         Ok(report.free_millis)
     };
     let previewed = |after: &dyn Fn()| {
-        w.planner.preview_act::<Assign, _, _>(
-            w.row.id(),
-            None,
-            |d| read(d, after),
+        w.planner.preview(
+            worth_query_host::Run::fresh(w.row.id(), Assign {}),
+            |d, _| read(d, after),
             |free, _| Ok(free),
         )
     };

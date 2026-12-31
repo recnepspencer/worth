@@ -2,11 +2,14 @@
 //! and compare the rows rebuilt from frames with independent reads.
 
 use std::sync::atomic::Ordering;
+use worth_query_ops::OpsLiveExt;
+use worth_query_ops::OpsLiveGroupExt;
 
 use worth_query_decl::ScopeKey;
 use worth_query_host::{
-    CursorRefusal, Frame, GrantTarget, GroupDelta, LiveStats, Pace, SnapshotRead, TickSpan,
+    CursorRefusal, Frame, GrantTarget, GroupDelta, Pace, SnapshotRead, TickSpan,
 };
+use worth_query_ops::LiveStats;
 
 use super::super::fixture::{grant, text, Held, Seen, EDITOR, SCOPE};
 use super::{
@@ -204,9 +207,8 @@ fn grouped_predicates_preserve_membership_while_ignoring_page_only_edits() {
     let mut groups = viewer
         .live(OpenByCode { code: 2 }, Pace::immediate())
         .unwrap()
-        .group_by(Account::OPEN)
-        .fold(Account::RANK);
-    groups.on_dirty(|| {}).unwrap();
+        .grouped(Account::OPEN, Account::RANK);
+    groups.live().on_dirty(|| {}).unwrap();
     assert!(matches!(groups.poll().unwrap(), Frame::Reset(map) if map.is_empty()));
     let before = groups.stats();
     set(&editor, row, Account::RANK, 7);
@@ -246,17 +248,23 @@ fn history_moves_rebind_the_predicate_and_reject_the_old_branch_cursor() {
     set(&editor, rows[0], Account::CODE, 2);
     page.poll();
     fresh(&page, &editor, 1);
-    editor.undo(&editor.branch_head().unwrap()).unwrap();
+    editor
+        .history()
+        .undo(&editor.branch_head().unwrap())
+        .unwrap();
     page.poll();
     fresh(&page, &editor, 1);
-    editor.redo(&editor.branch_head().unwrap()).unwrap();
+    editor
+        .history()
+        .redo(&editor.branch_head().unwrap())
+        .unwrap();
     page.poll();
     fresh(&page, &editor, 1);
     editor.branches().switch(feature).unwrap();
     page.poll();
     fresh(&page, &editor, 1);
     assert!(matches!(
-        editor.pin().unwrap().query_after(query(), &old),
+        editor.pin().unwrap().query_with(query(), worth_query_host::QueryOptions::After(&old)),
         Err(ref e) if e.cursor_refusal() == Some(CursorRefusal::Foreign)
     ));
     set(&editor, rows[0], Account::CODE, 2);

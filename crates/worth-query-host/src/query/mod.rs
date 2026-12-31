@@ -29,16 +29,7 @@ use crate::home::{again, Pinned};
 use crate::Error;
 use worth_query_settle::EntityLayout;
 
-/// The access path a query ran on.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum QueryPlan {
-    /// A closed spatial probe refined against disclosed source boxes.
-    Spatial { index: &'static str },
-    /// The ordered index name, or the first query requiring this unique-key probe.
-    Ordered { index: &'static str },
-    /// Every visible row of the entity was read.
-    Scan,
-}
+pub(crate) use worth_query_runtime::QueryPlan;
 
 /// One page of a query's rows.
 pub struct QueryPage<E> {
@@ -72,7 +63,7 @@ impl<E> QueryPage<E> {
         self.next.as_ref()
     }
 
-    pub fn plan(&self) -> QueryPlan {
+    pub(crate) fn plan_inner(&self) -> QueryPlan {
         self.plan
     }
 }

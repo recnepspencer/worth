@@ -134,9 +134,9 @@ fn election(predecessor: bool, workers: usize, tracks: u64) -> Vec<u8> {
     move_row(7, if predecessor { 15 } else { 5 });
     assert_eq!(take(), [slot(7)]);
     assert_eq!(answer(&s), slot(7));
-    s.undo(&s.branch_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), slot(2));
-    s.redo(&s.branch_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), slot(7));
     pages
 }

@@ -1,8 +1,9 @@
 #[path = "../compile_fences/declared.rs"]
 mod declared;
 use declared::*;
-use worth_query_host::{Confined, JobContext, PinnedSnapshot, PreviewSnapshot, Session};
+use worth_query_host::{Confined, PinnedSnapshot, PreviewSnapshot, Session};
 use worth_query_open::ProducerReads;
+use worth_query_ops::JobContext;
 
 /// Execution counts say when rows a reader may not see were settled, so only
 /// the home's operator has a door to them.

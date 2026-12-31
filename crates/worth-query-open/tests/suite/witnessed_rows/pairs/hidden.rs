@@ -2,6 +2,7 @@
 //! told.
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use worth_query_ops::OpsSessionExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 /// What the reader is told of `ids` now, with its posture's movement and the
@@ -10,7 +11,7 @@ struct Watcher {
     reader: Session<Floor>,
     ids: Vec<EntityRef<Block>>,
     wakes: Arc<AtomicUsize>,
-    changes: worth_query_host::Changes,
+    changes: worth_query_ops::Changes,
 }
 
 impl Watcher {

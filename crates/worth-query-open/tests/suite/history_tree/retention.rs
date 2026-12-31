@@ -1,4 +1,6 @@
 use super::*;
+use worth_query_ops::OpsDraftAdvancedExt;
+use worth_query_ops::OpsSessionExt;
 
 #[test]
 fn a_visible_bookmark_cannot_cost_an_editor_their_last_future() {
@@ -12,18 +14,24 @@ fn a_visible_bookmark_cannot_cost_an_editor_their_last_future() {
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let part = bolt(&editor);
-    editor.bookmark("start").unwrap();
+    editor
+        .history()
+        .bookmark(worth_query_host::BookmarkOp::Create("start"))
+        .unwrap();
     set_y(&editor, part, 1);
-    editor.undo(&editor.branch_head().unwrap()).unwrap();
-    let future = editor.lines().unwrap()[0].line();
+    editor
+        .history()
+        .undo(&editor.branch_head().unwrap())
+        .unwrap();
+    let future = editor.history().lines().unwrap()[0].line();
     set_y(&editor, part, 2);
-    assert_eq!(viewer.bookmarks().unwrap().len(), 1);
+    assert_eq!(viewer.history().bookmarks().unwrap().len(), 1);
     assert!(matches!(
-        viewer.goto_bookmark("start"),
+        viewer.history().bookmark(worth_query_host::BookmarkOp::Goto("start")),
         Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
     assert_eq!(viewer.branch().unwrap(), MAIN);
-    assert_eq!(editor.lines().unwrap()[0].line(), future);
-    editor.checkout_history(future).unwrap();
+    assert_eq!(editor.history().lines().unwrap()[0].line(), future);
+    editor.history().checkout(future).unwrap();
     assert_eq!(head_y(&editor, part), 1);
 }
 
@@ -44,20 +52,18 @@ fn refused_redo_keeps_the_original_standing() {
     let original = editor.branches().create("other").unwrap();
     limited.branches().switch(original).unwrap();
     set_y(&editor, part, 1);
-    editor.undo(&editor.branch_head().unwrap()).unwrap();
+    editor
+        .history()
+        .undo(&editor.branch_head().unwrap())
+        .unwrap();
     assert_eq!(
         limited.pin().unwrap().commit(),
         editor.pin().unwrap().commit()
     );
     assert!(matches!(
-        limited.redo_to(
-            &limited
-                .redo_choices(&limited.branch_head().unwrap())
-                .unwrap()
-                .into_iter()
-                .find(|o| o.line() == MAIN)
-                .unwrap()
-        ),
+        limited
+            .history()
+            .redo_line(&limited.branch_head().unwrap(), MAIN),
         Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
     assert_eq!(limited.branch().unwrap(), original);
     assert_eq!(head_y(&editor, part), 0);
@@ -76,16 +82,25 @@ fn retention_skips_a_line_under_a_gesture_and_prunes_the_next_one() {
     let part = bolt(&editor);
     let history = &editor;
     set_y(&editor, part, 1);
-    history.undo(&editor.branch_head().unwrap()).unwrap();
-    let first = history.lines().unwrap()[0].line();
-    history.checkout_history(first).unwrap();
+    history
+        .history()
+        .undo(&editor.branch_head().unwrap())
+        .unwrap();
+    let first = history.history().lines().unwrap()[0].line();
+    history.history().checkout(first).unwrap();
     let gesture = editor.begin_gesture().unwrap();
-    history.checkout_history(MAIN).unwrap();
+    history.history().checkout(MAIN).unwrap();
     set_y(&editor, part, 2);
-    history.undo(&editor.branch_head().unwrap()).unwrap();
-    let second = history.lines().unwrap()[1].line();
+    history
+        .history()
+        .undo(&editor.branch_head().unwrap())
+        .unwrap();
+    let second = history.history().lines().unwrap()[1].line();
     set_y(&editor, part, 3);
-    let step = history.undo(&editor.branch_head().unwrap()).unwrap();
+    let step = history
+        .history()
+        .undo(&editor.branch_head().unwrap())
+        .unwrap();
     assert_eq!(
         step,
         HistoryStep::Moved {
@@ -96,10 +111,10 @@ fn retention_skips_a_line_under_a_gesture_and_prunes_the_next_one() {
     );
     assert_eq!(head_y(&editor, part), 0);
     assert_eq!(
-        history.checkout_history(second).unwrap(),
+        history.history().checkout(second).unwrap(),
         HistoryStep::TruncatedBoundary
     );
-    history.checkout_history(first).unwrap();
+    history.history().checkout(first).unwrap();
     assert_eq!(head_y(&editor, part), 1);
     drop(gesture);
 }
@@ -110,7 +125,7 @@ fn redo_choices_hide_a_peer_move_from_unreadable_sessions_and_reject_stale_heads
     bolt(&session);
     let seen = session.branch_head().unwrap();
     let peer = home.session(session.principal()).unwrap();
-    peer.undo(&seen).unwrap();
+    peer.history().undo(&seen).unwrap();
     let moved = peer.branch_head().unwrap();
     let stranger = home
         .session(
@@ -119,13 +134,13 @@ fn redo_choices_hide_a_peer_move_from_unreadable_sessions_and_reject_stale_heads
                 .0,
         )
         .unwrap();
-    assert!(stranger.redo_choices(&seen).unwrap().is_empty());
+    assert!(stranger.history().futures(&seen).unwrap().is_empty());
     assert!(matches!(
-        session.redo_choices(&seen),
+        session.history().futures(&seen),
         Err(ref __e) if __e.code() == "REL_HEAD_MOVED"
     ));
     assert_eq!(session.branch_head().unwrap(), moved);
-    assert!(!session.redo_choices(&moved).unwrap().is_empty());
+    assert!(!session.history().futures(&moved).unwrap().is_empty());
 }
 
 #[test]
@@ -134,10 +149,11 @@ fn returning_to_the_same_commit_invalidates_the_old_generation() {
     bolt(&session);
     let seen = session.branch_head().unwrap();
     let history = &session;
-    let HistoryStep::Moved { head: rewound, .. } = history.undo(&seen).unwrap() else {
+    let HistoryStep::Moved { head: rewound, .. } = history.history().undo(&seen).unwrap() else {
         panic!("expected undo")
     };
-    let HistoryStep::Moved { head: returned, .. } = history.redo(&rewound).unwrap() else {
+    let HistoryStep::Moved { head: returned, .. } = history.history().redo(&rewound).unwrap()
+    else {
         panic!("expected redo")
     };
     assert_eq!(returned.head(), seen.head());
@@ -145,7 +161,10 @@ fn returning_to_the_same_commit_invalidates_the_old_generation() {
         returned.movement_generation(),
         seen.movement_generation() + 2
     );
-    for result in [history.undo(&seen), history.redo(&rewound)] {
+    for result in [
+        history.history().undo(&seen),
+        history.history().redo(&rewound),
+    ] {
         assert!(matches!(result, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"));
     }
     assert_eq!(session.branch_head().unwrap(), returned);
@@ -163,7 +182,8 @@ fn a_landed_redo_survives_a_competing_switch_and_a_later_writer() {
     for y in [1, 2] {
         let (_, receipt) = session
             .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-                w.undo_group(7).set(part, Part::Y, y)
+                w.undo_group(7);
+                w.set(part, Part::Y, y)
             })
             .and_then(Acted::executed)
             .unwrap();
@@ -171,10 +191,10 @@ fn a_landed_redo_survives_a_competing_switch_and_a_later_writer() {
     }
     let seen = session.branch_head().unwrap();
     let history = &session;
-    let HistoryStep::Moved { head: undo, .. } = history.undo(&seen).unwrap() else {
+    let HistoryStep::Moved { head: undo, .. } = history.history().undo(&seen).unwrap() else {
         panic!("undo")
     };
-    let offer = history.redo_choices(&undo).unwrap()[0];
+    let line = history.history().futures(&undo).unwrap()[0];
     let following = session.clone();
     let writer = home.session(session.principal()).unwrap();
     let changes = session.changes().unwrap();
@@ -191,21 +211,18 @@ fn a_landed_redo_survives_a_competing_switch_and_a_later_writer() {
         line: MAIN,
         head: cut,
         selected,
-    } = history.redo_to(&offer).unwrap()
+    } = history.history().redo_line(&undo, line).unwrap()
     else {
         panic!("redo")
     };
     assert_eq!(session.branch().unwrap(), elsewhere);
     assert_eq!(head_y(&session, part), 0);
-    let advanced = history
-        .redo_choices(&session.branch_head().unwrap())
-        .unwrap()
-        .into_iter()
-        .find(|o| o.line() == MAIN)
+    let selection = history
+        .history()
+        .redo_line(&session.branch_head().unwrap(), MAIN)
         .unwrap();
-    let selection = history.redo_to(&advanced).unwrap();
     assert_eq!(head_y(&session, part), 3);
-    let stale = history.undo(&seen);
+    let stale = history.history().undo(&seen);
     let observations = vec![
         if undo.head() == base.head() { 0 } else { 1 },
         undo.movement_generation() - base.movement_generation(),

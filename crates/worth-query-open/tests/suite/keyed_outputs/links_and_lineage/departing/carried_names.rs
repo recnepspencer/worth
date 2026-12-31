@@ -13,7 +13,9 @@ fn a_merge_carries_consumed_births_before_a_new_root() {
     let b = w.s.branches();
     b.switch(MAIN).unwrap();
     w.price(72);
-    let review = b.review(source).unwrap();
+    let review = b
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
     let shown = review.with_candidate(|view| histories(view)).unwrap();
     assert_eq!(shown, expected);
     b.ref_transaction().unwrap().land(review, None).unwrap();

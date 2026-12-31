@@ -12,10 +12,11 @@ use worth_query_decl::{
     Answer::{Answered, Declined},
     BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{
-    CancellationSource, ChargedBytes, Confined, Demanded, GrantTarget, RawBytes, Session, MAIN,
-};
+use worth_query_host::SnapshotRead;
+use worth_query_host::{ChargedBytes, Confined, Demanded, GrantTarget, RawBytes, Session, MAIN};
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
+use worth_query_ops::CancellationSource;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 mod conformance;
 mod retention;
@@ -246,10 +247,9 @@ fn a_changed_leaf_stops_at_an_equal_answer_and_crosses_every_ancestor_past_it() 
     assert_eq!(ask(&s, &asked), Answered(1));
     // Checking met the difference at the leaf, then ran what rests on it.
     assert_eq!(ran.take(), [0, 1, 2]);
-    s.preview_act::<Edit, _, _>(
-        s.principal(),
-        None,
-        |d| d.set(good, Good::WEIGHT, 30),
+    s.preview(
+        worth_query_host::Run::fresh(s.principal(), Edit {}),
+        |d, _| d.set(good, Good::WEIGHT, 30),
         |(), head| {
             assert_eq!(head.demand::<Quote>(&asked)?, Answered(3));
             Ok(())

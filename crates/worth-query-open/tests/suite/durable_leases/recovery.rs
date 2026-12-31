@@ -2,6 +2,7 @@
 //! participates in branch history.
 
 use worth_query_host::{DurabilityPolicy, ForkGrantCeiling, HomeId, SnapshotRead, MAIN};
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 use super::{
     clock, config, office, organize, text, Employee, Office, Org, RamDisk, RamMedia, HOME, TTL,
@@ -90,13 +91,19 @@ fn undo_redo_and_an_older_branch_share_the_committed_high_water() {
         Ok(grant)
     })
     .unwrap();
-    o.admin.undo(&o.admin.branch_head().unwrap()).unwrap();
+    o.admin
+        .history()
+        .undo(&o.admin.branch_head().unwrap())
+        .unwrap();
     assert_eq!(
         o.admin.pin().unwrap().view(o.subject).unwrap().name,
         text("unassigned")
     );
     assert_eq!(o.state(), Some(first));
-    o.admin.redo(&o.admin.branch_head().unwrap()).unwrap();
+    o.admin
+        .history()
+        .redo(&o.admin.branch_head().unwrap())
+        .unwrap();
     assert_eq!(
         o.admin.pin().unwrap().view(o.subject).unwrap().name,
         text("assigned")

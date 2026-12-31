@@ -8,7 +8,10 @@ use worth_query_decl::{
 use worth_query_host::{Acted, Home, Pace, Run, Session, SnapshotRead};
 use worth_query_open::{CursorKey, FsMedia, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::CausalBudget;
+use worth_query_ops::OpsLiveGroupExt;
+use worth_query_ops::OpsSessionExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::{OpsDraftAdvancedExt, OpsLiveExt, OpsReadExt};
 
 use super::fixture::{clock, entrant, principal, EDITOR, HOME, VIEWER};
 
@@ -324,7 +327,7 @@ fn only_open_handles_of_the_calling_session_match_the_current_footprint() {
     assert_eq!(other.live_impact(Row::X).unwrap(), [also_theirs.id()]);
     sibling.close();
     assert_eq!(a.live_impact(Row::X).unwrap(), [mine.id(), page.id()]);
-    let groups = page.group_by(Row::Y).fold(Row::Z);
+    let groups = page.grouped(Row::Y, Row::Z);
     assert_eq!(a.live_impact(Row::X).unwrap(), [mine.id()]);
     assert_eq!(a.live_impact(Row::Y).unwrap(), [mine.id(), groups.id()]);
     mine.close();

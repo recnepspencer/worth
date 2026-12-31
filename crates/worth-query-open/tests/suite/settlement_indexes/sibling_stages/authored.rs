@@ -1,5 +1,6 @@
 use super::*;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsCommittedExt;
 
 mod descendants;
 mod disclosure;
@@ -131,8 +132,9 @@ fn single_edit(n: u64) -> Result<(), Error> {
     let markers = || {
         s.pin()
             .unwrap()
-            .query_all(Markers)
+            .query_with(Markers, worth_query_host::QueryOptions::All)
             .unwrap()
+            .rows()
             .iter()
             .map(|m| (m.decode().unwrap().time, m.id().unwrap()))
             .collect::<std::collections::BTreeMap<_, _>>()

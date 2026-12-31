@@ -1,4 +1,5 @@
 //! The last feature probes an earlier feature's emitted spatial posting.
+use worth_query_ops::OpsCommittedExt;
 mod accounting;
 mod branching;
 mod discovery;

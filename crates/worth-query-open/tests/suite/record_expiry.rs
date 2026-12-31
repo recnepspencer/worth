@@ -5,13 +5,16 @@
 //! Maintenance lane.
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_ops::OpsDraftAdvancedExt;
+use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{
     lowering::RecordExpiry, worth_program, Ability, BoundedString, BranchAuthorization, Principal,
     RebacPolicy, Rights, ScopeKey, Timestamp, Value, WorthAction, WorthEntity, WorthRecord,
 };
-use worth_query_host::{Acted, Grant, GrantTarget, RecordKey, Run, MAIN};
+use worth_query_host::{Acted, Grant, GrantTarget, Run, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::RecordKey;
 
 use super::fixture::{principal, text, EDITOR, HOME};
 
@@ -97,7 +100,7 @@ fn expiring_record_writes_with_expiry_scans_by_prefix_and_reclaims_in_maintenanc
             let mut seen = Vec::new();
             let mut after: Option<RecordKey> = None;
             loop {
-                let page = d.scan_records::<Ceremony>(b"login:", after.as_ref(), 3)?;
+                let page = d.scan_records::<Ceremony>(b"login:", after.as_ref(), 3, None)?;
                 for (_, row) in page.items {
                     seen.push(row.challenge.as_str().to_owned());
                 }
@@ -255,7 +258,7 @@ fn prefix_scan_hides_records_keyed_by_unreadable_entities_and_never_leaks_cursor
     let reader_session = home.session(reader).unwrap();
     let (seen, next) = reader_session
         .act(Run::fresh(reader, Begin {}), |d, _| {
-            let page = d.scan_records::<ItemNote>(b"", None, 1)?;
+            let page = d.scan_records::<ItemNote>(b"", None, 1, None)?;
             let notes: Vec<_> = page
                 .items
                 .into_iter()
@@ -278,7 +281,7 @@ fn prefix_scan_hides_records_keyed_by_unreadable_entities_and_never_leaks_cursor
             let mut out = Vec::new();
             let mut after = None;
             loop {
-                let page = d.scan_records::<ItemNote>(b"", after.as_ref(), 1)?;
+                let page = d.scan_records::<ItemNote>(b"", after.as_ref(), 1, None)?;
                 for (_, row) in page.items {
                     out.push(row.item);
                 }

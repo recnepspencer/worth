@@ -24,7 +24,6 @@ mod outcome;
 mod preconditions;
 mod preview;
 mod reads;
-pub use reads::SignedTotal;
 mod record;
 mod relations;
 mod rows;

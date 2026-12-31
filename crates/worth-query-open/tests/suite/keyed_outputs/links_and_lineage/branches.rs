@@ -1,6 +1,7 @@
 //! A source can introduce a new holder or converge on an existing slot.
 use super::*;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
 #[test]
 fn a_branch_link_follows_the_emitted_identity_when_merged() {
@@ -40,7 +41,10 @@ fn branch_link(concurrent: bool) {
     } else {
         id
     };
-    let preview = s.branches().review(branch).unwrap();
+    let preview = s
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(branch))
+        .unwrap();
     assert!(!preview.fast_forward());
     assert!(preview.conflicts().is_empty());
     s.branches().merge_branch(branch, None, None).unwrap();

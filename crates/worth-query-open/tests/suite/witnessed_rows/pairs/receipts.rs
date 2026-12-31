@@ -4,6 +4,7 @@
 use super::*;
 use worth_query_host::DerivedReport;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsCommittedExt;
 
 /// Where the supplier's block stands, and when it got there.
 #[derive(Clone, Copy, Debug)]
@@ -82,7 +83,7 @@ fn landed(supplied: Supplied, (earlier, cold, keyed): (usize, bool, bool)) -> La
                     .diagnostics()
                     .pair_stats::<FindNear>();
             }
-            let load = d.row(mine)?.load;
+            let load = d.get_row(mine)?.unwrap().load;
             d.set(mine, Block::LOAD, load + 1)
         },
     );

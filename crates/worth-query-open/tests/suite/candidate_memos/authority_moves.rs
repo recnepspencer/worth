@@ -81,7 +81,7 @@ fn library() -> Library {
     let home = worth_query_open::HomeBuilder::<Papers>::new(media, config)
         .bind_recipe::<Citations>(move |reads, paper| {
             ran.fetch_add(1, Ordering::Relaxed);
-            Ok(reads.neighbors::<Cites>(*paper, 8)?.len() as u64)
+            Ok(reads.neighbor_ids::<Cites>(*paper, 8)?.len() as u64)
         });
     let home = home.open().unwrap().0;
     let editor = home
@@ -164,7 +164,9 @@ fn a_merge_that_hides_a_neighbor_through_another_edge_recounts_it() {
     assert_eq!((saved.unwrap(), ran()), (1, 1));
     let seen = sources.map(|source| {
         let branches = library.reader.branches();
-        let review = branches.review(source).unwrap();
+        let review = branches
+            .review(worth_query_host::ReviewTarget::Merge(source))
+            .unwrap();
         let count = review.with_candidate(|c| c.once::<Citations>(library.citing));
         (count.unwrap(), ran())
     });
@@ -191,10 +193,9 @@ fn a_row_refiled_during_a_previewed_action_withholds_what_only_a_memo_read() {
     let saved = home.save::<SeenSize>(&pin, doc);
     assert_eq!(saved.unwrap(), 7);
     let inspect = |meanwhile: &dyn Fn()| {
-        filer.preview_act::<DriveEdit, _, _>(
-            who,
-            None,
-            |w| w.insert(Doc { size: 1 }),
+        filer.preview(
+            worth_query_host::Run::fresh(who, DriveEdit {}),
+            |w, _| w.insert(Doc { size: 1 }),
             |_, settled| {
                 let size = settled.once::<SeenSize>(doc)?;
                 meanwhile();

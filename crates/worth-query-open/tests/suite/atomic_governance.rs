@@ -8,6 +8,8 @@
 use worth_authz::Error as Refusal;
 use worth_query_decl::Value;
 use worth_query_host::{Error, PrincipalStatus};
+use worth_query_ops::OpsSessionExt;
+use worth_query_ops::{OpsGovernanceTxExt, OpsGovernanceWriteExt};
 
 use super::fixture::Unit;
 use super::standing_races::{chain, landed, lapsing, refusal, unit, LENT, TTL};
@@ -30,7 +32,7 @@ fn principal_membership_and_record_land_together_and_move_postures() {
         .govern(|g| {
             g.put_record(unit(5))?;
             let carol = g.set_principal(b"carol", true)?;
-            g.add_member(carol, c.bob)?;
+            g.set_member(carol, c.bob, true)?;
             Ok::<_, Error>(carol)
         })
         .map(|(answer, _)| answer)
@@ -56,7 +58,7 @@ fn a_refused_governance_transaction_lands_nothing() {
     let refused = c.home.govern(|g| {
         g.put_record(unit(5))?;
         let carol = g.set_principal(b"carol", true)?;
-        g.add_member(carol, c.bob)?;
+        g.set_member(carol, c.bob, true)?;
         Err::<(), _>(Error::lease_changed())
     });
     assert!(matches!(refused, Err(ref e) if e.code() == "REL_LEASE_CHANGED"));
@@ -75,7 +77,7 @@ fn a_deactivation_landing_mid_attempt_reruns_and_refuses() {
     let refused = c.home.govern(|g| {
         let bob = g.principal_id(b"bob");
         seen.push(g.principal_status(bob)?);
-        g.require_principal_active(bob)?;
+        g.require(worth_query_host::Precondition::PrincipalActive(bob))?;
         if seen.len() == 1 {
             worth_query_ops::OpsHome::new(&c.home)
                 .governance()
@@ -153,7 +155,7 @@ fn a_deadline_passing_before_the_seal_refuses_the_home_write() {
     let mut runs = 0;
     let refused = c.home.govern(|g| {
         runs += 1;
-        g.require_before(deadline)?;
+        g.require(worth_query_host::Precondition::Before(deadline))?;
         if runs == 1 {
             c.time.advance(TTL).unwrap();
         }
@@ -173,7 +175,12 @@ fn a_grant_lapsing_before_the_seal_reruns_and_refuses_the_home_write() {
     let (bot, mut runs) = (c.bot.principal(), 0);
     let refused = c.home.govern(|g| {
         runs += 1;
-        g.require_grant_stands(bot, LENT, c.leaf.id(), None)?;
+        g.require(worth_query_host::Precondition::GrantStands {
+            subject: bot,
+            target: LENT,
+            grant: c.leaf.id(),
+            purpose: None,
+        })?;
         if runs == 1 {
             c.time.advance(TTL).unwrap();
         }

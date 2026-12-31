@@ -2,6 +2,7 @@ use super::*;
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use worth_query_decl::PersistentNameId;
 use worth_query_host::{Confined, RawBytes};
+use worth_query_ops::OpsReadExt;
 
 /// The rows a stored name leads to.
 #[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]

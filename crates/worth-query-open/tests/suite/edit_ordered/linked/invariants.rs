@@ -8,6 +8,7 @@ use worth_query_decl::{
 };
 use worth_query_host::GrantTarget;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsCommittedExt;
 
 mod merges;
 

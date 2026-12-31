@@ -5,6 +5,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{Acted, Frame, Home, Pace, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::OpsLiveExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "town.site")]
@@ -154,13 +155,7 @@ fn opening_names_the_query_and_its_missing_spatial_index() {
     );
 }
 
-fn hidden_world(
-    position: i32,
-) -> (
-    super::super::fixture::Seen,
-    worth_query_host::LiveStats,
-    u64,
-) {
+fn hidden_world(position: i32) -> (super::super::fixture::Seen, worth_query_ops::LiveStats, u64) {
     use super::super::fixture::{grant, Held, Seen, VIEWER};
     use std::sync::{
         atomic::{AtomicU64, Ordering},

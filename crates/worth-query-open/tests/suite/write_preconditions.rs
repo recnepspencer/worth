@@ -5,6 +5,7 @@
 
 use worth_query_decl::{Ability, EntityId, EntityRef, ScopeKey};
 use worth_query_host::{Acted, GrantTarget, Home, Run, SnapshotRead, MAIN};
+use worth_query_ops::OpsDraftAdvancedExt;
 
 use super::fixture::{editor_home, grant, part, Attached, Cad, Edit, Part, SCOPE};
 
@@ -101,7 +102,11 @@ fn a_stamp_check_on_a_hidden_row_refuses_as_on_an_absent_one() {
     for (row, stamp) in [(hidden, stamp), (gone, None)] {
         let checked = writer
             .act(Run::fresh(writer.principal(), Edit {}), |w, _| {
-                w.expect_stamp(row, stamp).map(|_| ())
+                w.require(worth_query_host::Precondition::Stamp {
+                    entity: row.id(),
+                    stamp,
+                })
+                .map(|_| ())
             })
             .and_then(Acted::executed)
             .map(|_| ());

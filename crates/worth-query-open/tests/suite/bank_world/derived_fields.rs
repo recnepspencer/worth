@@ -8,6 +8,8 @@ use worth_query_decl::{Ability, EntityRef, Rights, WorthAction};
 use worth_query_host::{
     Committed, DerivedReport, Draft, Error, Grant, GrantTarget, Run, Session, SnapshotRead,
 };
+use worth_query_ops::OpsCommittedExt;
+use worth_query_ops::OpsReadExt;
 
 use super::super::fixture::text;
 use super::program::{
@@ -87,7 +89,7 @@ fn an_attempt_reads_derived_fields_as_its_writes_leave_them() {
     let read = act::<Teller, _>(&teller, |w| {
         w.in_scope(NORTH);
         let id = w.insert(account(ada.customer, hub, "bo"))?;
-        let inserted = w.row(id)?.available_credit;
+        let inserted = w.get_row(id)?.unwrap().available_credit;
         w.set(id, Account::CREDIT_LIMIT, 900)?;
         w.add(id, Account::BALANCE, 50)?;
         let edited = w.read_field(id, Account::AVAILABLE_CREDIT)?;
@@ -97,9 +99,9 @@ fn an_attempt_reads_derived_fields_as_its_writes_leave_them() {
             interest: decimal("0"),
         })?;
         w.set(id, Account::RATE, decimal("0.07"))?;
-        let interest = w.row(sub)?.interest;
+        let interest = w.get_row(sub)?.unwrap().interest;
         w.set(ada.account, Account::CREDIT_LIMIT, 1000)?;
-        let stored = w.row(ada.account)?.available_credit;
+        let stored = w.get_row(ada.account)?.unwrap().available_credit;
         Ok((inserted, edited, interest, stored))
     });
     assert_eq!(read.unwrap(), (400, Some(750), decimal("70.00"), 900));

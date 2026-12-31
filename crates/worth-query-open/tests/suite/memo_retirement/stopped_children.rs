@@ -4,11 +4,11 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Barrier;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::Answer;
-use worth_query_host::{
-    CancellationSource, ChargedBytes, ExecutionBudget, ExecutionStop, JobContext, Work,
-};
+use worth_query_host::{ChargedBytes, ExecutionBudget, ExecutionStop, Work};
+use worth_query_ops::{CancellationSource, JobContext};
 
 use super::*;
 use crate::suite::fixture::{budget, TurnedDown};
@@ -245,7 +245,12 @@ impl Asker {
     /// already did, and leaves nothing kept.
     fn stops(&self, units: u64, (typed, meets): (bool, Meets), stop: ExecutionStop) {
         let token = self.hand.cancel.token();
-        let job = self.session.compute_job(bytes(units), token).unwrap();
+        let job = self
+            .session
+            .pin()
+            .unwrap()
+            .compute_job(bytes(units), token)
+            .unwrap();
         let mut immediate = None;
         let run = job.run(|ctx| {
             let answer = quoted(ctx, typed, meets);
@@ -280,7 +285,12 @@ impl Asker {
         self.hand.runs.store(0, Ordering::SeqCst);
         self.hand.scope.store(AMPLE, Ordering::SeqCst);
         let token = CancellationSource::new().token();
-        let job = self.session.compute_job(bytes(AMPLE), token).unwrap();
+        let job = self
+            .session
+            .pin()
+            .unwrap()
+            .compute_job(bytes(AMPLE), token)
+            .unwrap();
         let answer = job.run(|ctx| quoted(ctx, typed, meets)).unwrap().0;
         let runs = self.hand.runs.load(Ordering::SeqCst);
         assert_eq!((answer, runs), (CHILD, 1), "typed: {typed}");
@@ -310,7 +320,12 @@ fn a_childs_cancel_ends_every_demand_that_handles_it() {
 fn a_nested_scopes_stop_in_a_child_leaves_an_untyped_parent_its_fallback() {
     let asker = asker();
     let token = asker.hand.cancel.token();
-    let job = asker.session.compute_job(bytes(AMPLE), token).unwrap();
+    let job = asker
+        .session
+        .pin()
+        .unwrap()
+        .compute_job(bytes(AMPLE), token)
+        .unwrap();
     let answer = job.run(|ctx| quoted(ctx, false, Meets::NestedScope));
     assert_eq!(answer.unwrap().0, 0, "the request goes on with a fallback");
     // Another request may ask with a wider scope.

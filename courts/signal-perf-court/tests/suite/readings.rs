@@ -5,9 +5,10 @@ use worth_query_decl::{
     WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    Acted, CancellationSource, ExecutionBudget, Grant, GrantTarget, HomeId, Run, MAIN,
+    Acted, ExecutionBudget, Grant, GrantTarget, HomeId, Run, SnapshotRead, MAIN,
 };
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
 
 #[derive(WorthEntity)]
 #[worth(name = "meter.item")]
@@ -77,7 +78,8 @@ fn marking_one_of_4096_readings() {
         .unwrap();
     let all = std::num::NonZeroU64::MAX;
     let stop = CancellationSource::new().token();
-    let job = editor
+    let pin = editor.pin().unwrap();
+    let job = pin
         .compute_job(ExecutionBudget::bounded(all, all), stop)
         .unwrap();
     job.run(|job| {

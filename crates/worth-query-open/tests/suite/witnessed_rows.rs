@@ -1,6 +1,8 @@
 //! A clash is settled from three owners' parts and read by whoever may read
 //! all three. To anyone else every door answers as if it never settled.
 
+use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::{OpsReadExt, OpsSessionExt};
 mod access_table;
 mod asked;
 mod authored;
@@ -23,10 +25,11 @@ use worth_query_decl::{
     WorthMultikeyIndex, WorthPairProducer, WorthProducer, WorthSettledRow,
 };
 use worth_query_host::{
-    Acted, BranchId, DisclosureFingerprint, Draft, Error, Frame, GrantTarget, Home, LiveSettled,
-    Pace, PinnedSnapshot, Run, Session, SettledPage, SnapshotRead, MAIN,
+    Acted, BranchId, Draft, Error, Frame, GrantTarget, Home, Pace, PinnedSnapshot, Run, Session,
+    SnapshotRead, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::{DisclosureFingerprint, LiveSettled, SettledPage};
 
 use super::fixture::{config, entrant, grant, Seen};
 use authored::{Chunk, Chunks};
@@ -260,7 +263,10 @@ impl World {
 
     /// What the reader is shown of the clash by its third part.
     fn clashes(&self, pin: &PinnedSnapshot<Yard>) -> Vec<(EntityId, u64)> {
-        shown(pin.pairs_of_right::<Meet>(self.parts[2]).unwrap())
+        shown(
+            pin.pairs::<Meet>(worth_query_ops::PairQuery::Right(self.parts[2]))
+                .unwrap(),
+        )
     }
 
     /// The same page, kept live.
@@ -286,7 +292,7 @@ fn anywhere(world: &World) -> IndexProbe {
 
 fn shown(page: SettledPage<Clash>) -> Vec<(EntityId, u64)> {
     let rows = page.complete().unwrap().into_iter();
-    rows.map(|row| (row.id().id(), row.decode().unwrap().gap))
+    rows.map(|row| (row.0.id(), row.1.decode().unwrap().gap))
         .collect()
 }
 
@@ -301,15 +307,15 @@ impl Page {
         match self.live.poll().unwrap() {
             Frame::Reset(page) => {
                 let rows = page.complete().unwrap();
-                self.rows = rows.iter().map(|row| row.id()).collect();
+                self.rows = rows.iter().map(|row| row.0).collect();
             }
             Frame::Delta(delta) => {
                 assert!(delta.gaps.is_empty());
                 let moved = |id: &SettledRef<Clash>| {
-                    delta.removed.contains(id) || delta.changed.iter().any(|row| row.id() == *id)
+                    delta.removed.contains(id) || delta.changed.iter().any(|row| row.0 == *id)
                 };
                 self.rows.retain(|id| !moved(id));
-                self.rows.extend(delta.changed.iter().map(|row| row.id()));
+                self.rows.extend(delta.changed.iter().map(|row| row.0));
             }
             Frame::Pending { .. } => return Seen::Pending,
             Frame::Quiet => return Seen::Quiet,

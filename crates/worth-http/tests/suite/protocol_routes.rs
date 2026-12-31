@@ -300,7 +300,7 @@ fn one_path_has_one_kind_of_route_and_one_handler_for_each_method() -> Test {
     }
     let query: Mount = |r, p, _| r.query::<Board, Json>(p);
     let grouped: Mount = |r, p, _| r.grouped::<Board, Json>(p, Pace::immediate());
-    let action: Mount = |r, p, _| r.action::<Update, Json>(p, |_, n| Ok(*n));
+    let action: Mount = |r, p, _| r.action::<Deposit, Json>(p, |_, n| Ok(n.amount));
     let blob: Mount = |r, p, w| {
         let target = BlobTarget::Fixed(MAIN, w.account);
         r.blob::<Update, _, _, _>(p, target, Account::FILE, [4; 32])

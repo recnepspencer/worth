@@ -7,6 +7,7 @@ use super::world::{Quote, Test, SCOPE};
 use worth_jobs::{Error, JobStatus, Parts, ReadPin, SignedJobLease};
 use worth_query_decl::InlineBytes;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::ReclaimLimits;
 
 /// One leased export asking for the tile `1` alone.

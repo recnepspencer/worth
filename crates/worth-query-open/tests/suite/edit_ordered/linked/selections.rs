@@ -3,6 +3,7 @@ use super::*;
 use worth_query_decl::Ability;
 use worth_query_host::GrantTarget;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsCommittedExt;
 
 #[derive(WorthManagedIndex)]
 #[worth(name = "records.private_span", on = Entry, interval(number, note))]

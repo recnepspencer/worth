@@ -46,10 +46,12 @@ fn adopted_readings_are_durable_before_the_first_parent_read() {
         persisted_x(&home, &drag.pin().unwrap(), id, WARM),
         (42, true)
     );
-    let branch_pin = editor.pin_branch(drag.branch()).unwrap();
+    let branch_pin = editor
+        .pin_at(worth_query_host::PinTarget::Branch(drag.branch()))
+        .unwrap();
     assert_eq!(persisted_x(&home, &branch_pin, id, COLD), (42, true));
     drop(branch_pin);
-    drag.adopt_with_summary("Move part").unwrap();
+    drag.adopt(Some("Move part")).unwrap();
     assert_eq!(
         persisted_x(&home, &editor.pin().unwrap(), id, WARM),
         (42, false)
@@ -78,7 +80,7 @@ fn open_and_cancelled_gestures_never_supply_the_parent_even_at_the_same_commit()
         (0, true)
     );
     drag.cancel().unwrap();
-    editor.begin_gesture().unwrap().adopt().unwrap();
+    editor.begin_gesture().unwrap().adopt(None).unwrap();
     assert_eq!(
         persisted_x(&home, &editor.pin().unwrap(), id, GONE),
         (0, true)
@@ -102,7 +104,7 @@ fn adoption_compares_inputs_changed_on_the_parent_and_on_the_gesture() {
         .unwrap();
     drag.act(Run::fresh(who, Edit {}), |w, _| w.set(ids[1], Part::X, 34))
         .unwrap();
-    drag.adopt().unwrap();
+    drag.adopt(None).unwrap();
     let pin = editor.pin().unwrap();
     assert_eq!(persisted_x(&home, &pin, ids[0], WARM), (12, true));
     assert_eq!(persisted_x(&home, &pin, ids[1], WARM), (34, true));
@@ -120,7 +122,7 @@ fn adopted_sensitive_observations_stay_with_the_cleared_reader() {
     })
     .unwrap();
     assert_eq!(cost(&drag.pin().unwrap()), (987, true));
-    drag.adopt().unwrap();
+    drag.adopt(None).unwrap();
     assert_eq!(cost(&viewer.pin().unwrap()), (0, true));
     assert_eq!(cost(&editor.pin().unwrap()), (987, false));
 }
@@ -135,7 +137,14 @@ fn a_grant_revoked_before_adoption_cannot_release_the_readers_prior_answer() {
     let id = parts(&editor, 1)[0];
     let drag = editor.begin_gesture().unwrap();
     let seen = |pin: &PinnedSnapshot<Cad>| saved(&home, pin, Count::Exists(id).into());
-    assert_eq!(seen(&reader.pin_branch(drag.branch()).unwrap()), (1, true));
+    assert_eq!(
+        seen(
+            &reader
+                .pin_at(worth_query_host::PinTarget::Branch(drag.branch()))
+                .unwrap()
+        ),
+        (1, true)
+    );
     home.govern(|tx| {
         tx.revoke(
             GrantTarget::Scope(SCOPE),
@@ -143,7 +152,7 @@ fn a_grant_revoked_before_adoption_cannot_release_the_readers_prior_answer() {
         )
     })
     .unwrap();
-    drag.adopt().unwrap();
+    drag.adopt(None).unwrap();
     assert_eq!(seen(&reader.pin().unwrap()), (0, true));
 }
 
@@ -159,7 +168,7 @@ fn adoption_saves_an_answer_with_what_it_was_given() {
     let twice = Count::sum(&[Count::X(id).tagged(WARM), Count::X(id).tagged(COLD)]);
     let on = drag.pin().unwrap();
     assert_eq!(home.save::<PartCount>(&on, twice.clone()).unwrap(), 42);
-    drag.adopt().unwrap();
+    drag.adopt(None).unwrap();
     let pin = editor.pin().unwrap();
     assert_eq!(persisted_x(&home, &pin, id, WARM), (21, false));
     assert_eq!(saved(&home, &pin, twice.into()), (42, false));
@@ -181,11 +190,18 @@ fn inherited_access_must_still_reach_the_document_at_adoption() {
             let (size, ran) = runs::<_, SeenSize, _>(&home, pin, ask);
             (size, ran > 0)
         };
-        assert_eq!(size(&reader.pin_branch(drag.branch()).unwrap()), (99, true));
+        assert_eq!(
+            size(
+                &reader
+                    .pin_at(worth_query_host::PinTarget::Branch(drag.branch()))
+                    .unwrap()
+            ),
+            (99, true)
+        );
         if moved {
             refile(&editor, doc, (first, second));
         }
-        drag.adopt().unwrap();
+        drag.adopt(None).unwrap();
         assert_eq!(
             size(&reader.pin().unwrap()),
             if moved { (-1, true) } else { (99, false) }

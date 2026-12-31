@@ -34,7 +34,9 @@ fn a_path_or_pair_callback_that_hides_its_overcharge_ends_the_preview() {
     let branches = integrator.branches();
     for charge in [&charges.path, &charges.pair] {
         charge.store(EXCESS, Ordering::Relaxed);
-        let refused = branches.review(fork).map(drop);
+        let refused = branches
+            .review(worth_query_host::ReviewTarget::Merge(fork))
+            .map(drop);
         assert_eq!(
             refused.unwrap_err().interruption(),
             Some(worth_query_host::Interruption::BudgetExceeded)
@@ -42,7 +44,9 @@ fn a_path_or_pair_callback_that_hides_its_overcharge_ends_the_preview() {
         charge.store(1, Ordering::Relaxed);
     }
     assert_eq!(integrator.pin().unwrap().commit(), head);
-    branches.review(fork).unwrap();
+    let _ = branches
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
     branches.merge_branch(fork, None, None).unwrap();
     let skid = Skid {
         home,

@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 #[test]
 fn rights_alone_decide_disclosure_and_hidden_edits_never_wake_a_reading() -> Result<(), Error> {
@@ -16,7 +17,9 @@ fn rights_alone_decide_disclosure_and_hidden_edits_never_wake_a_reading() -> Res
         let diagnostics = worth_query_ops::OpsHome::new(&home).diagnostics();
         let before = diagnostics.reduction_reads();
         assert_eq!(diagnostics.reading_stats().marked, 0);
-        let job = clerk.compute_job(budget(100_000, 1 << 20), CancellationSource::new().token())?;
+        let job = clerk
+            .pin()?
+            .compute_job(budget(100_000, 1 << 20), CancellationSource::new().token())?;
         let (hidden, work) = job.run(|ctx| ctx.snapshot().reduction::<StockValue>(&at))?;
         assert_eq!(hidden, Reduced::Undisclosed);
         observations.push((encode_column(&hidden).unwrap().into_vec(), work));

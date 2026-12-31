@@ -1,5 +1,7 @@
 use super::*;
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
+use worth_query_ops::OpsDraftAdvancedExt;
+use worth_query_ops::OpsReadExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::{NoRefusal, PersistentNameId, WorthBinaryValue, WorthProducer};

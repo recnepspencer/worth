@@ -131,17 +131,24 @@ fn settled_inspection_creates_no_branch_wal_or_memo_even_after_crash() -> Test {
     let head = actor.pin()?.commit();
     let writes = worth_query_ops::OpsHome::new(&home).media_counters().writes;
     let memo = worth_query_ops::OpsHome::new(&home).memo_stats()?;
-    let review = branches.review(source)?;
-    let mut res = review.clone();
-    let [conflict] = review.field_conflicts() else {
+    use worth_query_host::{Conflict, ReviewTarget};
+    let review = branches.review(ReviewTarget::Merge(source))?;
+    let mut res = review.clone_merge()?;
+    let [conflict] = review.conflicts() else {
         return Err("one quantity conflict".into());
     };
-    assert_eq!(conflict.field_id(), PoLine::QUANTITY.id());
-    assert_eq!(conflict.is(PurchaseOrder::NUMBER), None);
-    assert_eq!(conflict.is(PoLine::UNIT_PRICE_CENTS), None);
-    assert_eq!(conflict.is(PoLine::QUANTITY), Some(line_ref(1, 1)));
+    let Conflict::Field { field_id, .. } = *conflict else {
+        return Err("expected field conflict".into());
+    };
+    assert_eq!(field_id, PoLine::QUANTITY.id());
+    assert_eq!(conflict.matches_field(PurchaseOrder::NUMBER), None);
+    assert_eq!(conflict.matches_field(PoLine::UNIT_PRICE_CENTS), None);
+    assert_eq!(
+        conflict.matches_field(PoLine::QUANTITY),
+        Some(line_ref(1, 1))
+    );
     assert!(res.with_candidate(|_| Ok(())).is_err());
-    res.choose(conflict, Side::Source)?;
+    res.resolve(conflict, Side::Source)?;
     let summary = res.with_candidate(|preview| {
         let line = preview.row(line_ref(1, 1))?;
         Ok((
@@ -203,16 +210,18 @@ fn candidate_equals_landed_disclosure_on_all_three_paths() -> Test {
         if moved {
             quantity(&actor, MAIN, 1, target)?;
         }
-        let review = branches.review(source)?;
+        use worth_query_host::ReviewTarget;
+        use worth_query_ops::OpsConflictReviewExt;
+        let review = branches.review(ReviewTarget::Merge(source))?;
         // The Workshop settles answers, whose witnesses are judged by the
         // commit that lands them: even an unmoved target gets a merge commit.
         assert_eq!(
             (review.fast_forward(), review.up_to_date()),
             (false, current)
         );
-        let mut res = review.clone();
-        for c in review.field_conflicts() {
-            res.choose(c, Side::Source)?;
+        let mut res = review.clone_merge()?;
+        for c in review.conflicts() {
+            res.resolve(c, Side::Source)?;
         }
         macro_rules! disclosed_rows {
             ($snapshot:expr) => {{
@@ -252,7 +261,7 @@ fn candidate_equals_landed_disclosure_on_all_three_paths() -> Test {
         let first = candidate.1.first().ok_or("missing first line")?;
         assert_eq!((first.4, first.7), (expected, expected * 10));
         observed.extend([first.4, first.7]);
-        branches.ref_transaction()?.land(res.clone(), None)?;
+        branches.ref_transaction()?.land(res.clone_merge()?, None)?;
         let pin = actor.pin()?;
         assert_eq!(candidate, disclosed_rows!(pin));
     }
@@ -280,10 +289,11 @@ fn disclosed(hidden_conflict: bool) -> Test<(i64, i64, bool, usize)> {
         quantity(&owner, source, 2, 30)?;
     }
     quantity(&owner, MAIN, 2, if hidden_conflict { 20 } else { 10 })?;
+    use worth_query_host::ReviewTarget;
     let branches = viewer.branches();
-    let review = branches.review(source)?;
+    let review = branches.review(ReviewTarget::Merge(source))?;
     assert!(review.conflicts().is_empty());
-    let choices = review.clone();
+    let choices = review.clone_merge()?;
     let result = choices.with_candidate(|p| {
         let row = p.row(line_ref(1, 1))?;
         Ok((
@@ -294,10 +304,17 @@ fn disclosed(hidden_conflict: bool) -> Test<(i64, i64, bool, usize)> {
         ))
     })?;
     if hidden_conflict {
-        assert_eq!(owner.branches().review(source)?.conflicts().len(), 1);
+        assert_eq!(
+            owner
+                .branches()
+                .review(ReviewTarget::Merge(source))?
+                .conflicts()
+                .len(),
+            1
+        );
         assert!(branches
             .ref_transaction()?
-            .land(choices.clone(), None)
+            .land(choices.clone_merge()?, None)
             .is_err());
         assert_eq!(owner.pin()?.row(hidden)?.quantity, 20);
     }

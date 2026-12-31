@@ -6,6 +6,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{Acted, Error, Home, Run, Session, SnapshotRead};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
+use worth_query_ops::{OpsCommittedExt, OpsDraftAdvancedExt, OpsReadExt};
 
 use super::fixture::{clock, principal, text, Order, Supplier, EDITOR, HOME};
 
@@ -57,9 +58,9 @@ fn orders() -> (Home<Orders>, Session<Orders>, [EntityRef<Supplier>; 3]) {
     let (mut suppliers, _) = editor
         .act(Run::fresh(actor, Edit {}), |d, _| {
             Ok([
-                d.insert_home(Supplier { name: text("one") })?,
-                d.insert_home(Supplier { name: text("two") })?,
-                d.insert_home(Supplier {
+                d.insert(Supplier { name: text("one") })?,
+                d.insert(Supplier { name: text("two") })?,
+                d.insert(Supplier {
                     name: text("three"),
                 })?,
             ])
@@ -68,9 +69,7 @@ fn orders() -> (Home<Orders>, Session<Orders>, [EntityRef<Supplier>; 3]) {
         .unwrap();
     suppliers.sort();
     editor
-        .act(Run::fresh(actor, Edit {}), |d, _| {
-            d.delete_home(suppliers[2])
-        })
+        .act(Run::fresh(actor, Edit {}), |d, _| d.delete(suppliers[2]))
         .and_then(Acted::executed)
         .unwrap();
     (home, editor, suppliers)
@@ -101,7 +100,13 @@ fn a_caught_insert_cannot_publish_a_whole_row_under_a_field_declaration() {
         .unwrap();
     let pin = editor.pin().unwrap();
     assert_eq!(pin.row(order).unwrap().supplier, new);
-    let changes = pin.diff_from(&editor.pin_at(head).unwrap()).unwrap();
+    let changes = pin
+        .diff_from(
+            &editor
+                .pin_at(worth_query_host::PinTarget::Commit(head))
+                .unwrap(),
+        )
+        .unwrap();
     assert_eq!(changes.len(), 1, "{changes:?}");
     assert_eq!(changes[0].entity, order.id());
     let landed = editor.act(Run::fresh(actor, Redirect {}), |d, _| {
@@ -189,7 +194,7 @@ fn a_refused_payload_keeps_deciding_reads_but_no_edge_or_reference() {
             if attempts == 1 {
                 concurrent
                     .act(Run::fresh(actor, Edit {}), |d, _| {
-                        d.put_home(
+                        d.put(
                             first,
                             Supplier {
                                 name: text("changed"),
@@ -204,11 +209,15 @@ fn a_refused_payload_keeps_deciding_reads_but_no_edge_or_reference() {
         .unwrap();
     assert_eq!(receipt.attempts(), 2);
     let changes = (editor.pin().unwrap())
-        .diff_from(&editor.pin_at(head).unwrap())
+        .diff_from(
+            &editor
+                .pin_at(worth_query_host::PinTarget::Commit(head))
+                .unwrap(),
+        )
         .unwrap();
     assert_eq!(changes.len(), 1, "{changes:?}");
     editor
-        .act(Run::fresh(actor, Edit {}), |d, _| d.delete_home(first))
+        .act(Run::fresh(actor, Edit {}), |d, _| d.delete(first))
         .and_then(Acted::executed)
         .unwrap();
 }

@@ -104,10 +104,10 @@ fn reclaimed_upload_requires_reseed_on_reconnect() -> Test {
     let before = r.status()?.applied;
     drop(link);
     let author = w.home.session(w.author)?;
-    let mut upload = author.blob_writer()?;
+    let mut upload = author.upload_blob()?;
     upload.push(b"temporary upload")?;
     let ticket = upload.commit()?;
-    author.abort_staged(ticket)?;
+    worth_query_host::BlobUpload::abort_staged(&author, ticket)?;
     let swept =
         worth_query_ops::OpsHome::new(&w.home).reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
     assert_eq!(swept.objects_removed, 1);

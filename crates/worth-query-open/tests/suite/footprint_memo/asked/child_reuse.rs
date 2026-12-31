@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 #[test]
 fn a_stop_at_any_unit_keeps_nothing_and_a_declined_answer_is_kept() {
@@ -151,7 +152,7 @@ fn an_evicted_leaf_comes_back_alone_and_then_serves_every_branch_cold() {
     s.branches().switch(MAIN).unwrap();
     s.branches().merge_branch(branch, None, None).unwrap();
     steady();
-    s.undo(&s.branch_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     steady();
 }
 

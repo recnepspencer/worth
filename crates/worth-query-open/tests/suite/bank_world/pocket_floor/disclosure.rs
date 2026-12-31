@@ -2,7 +2,8 @@ use super::{
     bank, floor, pocket, replace_hold, session, total, Ability, Error, HUB, MAIN, NORTH, SOUTH,
     TELLER,
 };
-use worth_query_host::MergeReview;
+use worth_query_host::{ConflictReview, EdgeChange, RowChange};
+use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
 fn denied(branch: worth_id::BranchId) -> worth_authz::Error {
     worth_authz::Error::RowsOutOfReach {
@@ -33,7 +34,10 @@ fn write_only_twins_never_get_a_balance_oracle_even_on_an_equal_write() {
     }
 }
 
-fn limited_review(hidden: i64, visible: i64) -> Result<MergeReview<super::Bank>, Error> {
+fn limited_review(
+    hidden: i64,
+    visible: i64,
+) -> Result<(ConflictReview<super::Bank>, Vec<RowChange>, Vec<EdgeChange>), Error> {
     let (home, teller) = bank();
     let reviewer = session(&home, "limited", &[NORTH, HUB], TELLER);
     let north = pocket(&teller, NORTH, 100);
@@ -48,7 +52,10 @@ fn limited_review(hidden: i64, visible: i64) -> Result<MergeReview<super::Bank>,
     for p in [&north, &south] {
         replace_hold(&teller, p.left, -60).unwrap();
     }
-    let review = reviewer.branches().review(fork);
+    let before = reviewer.pin().unwrap();
+    let review = reviewer
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(fork));
     if let Ok(review) = &review {
         // Independently seal the two public branch identities, heads,
         // home and empty terms. No hidden value enters the transcript.
@@ -73,7 +80,7 @@ fn limited_review(hidden: i64, visible: i64) -> Result<MergeReview<super::Bank>,
             .u64(0)
             .framed(&[])
             .finish();
-        assert_eq!(review.digest().to_bytes(), expected);
+        assert_eq!(review.digest().unwrap().to_bytes(), expected);
     }
     let landed = reviewer.branches().merge_branch(fork, None, None);
     assert!(
@@ -81,7 +88,10 @@ fn limited_review(hidden: i64, visible: i64) -> Result<MergeReview<super::Bank>,
         "{landed:?}"
     );
     assert_eq!(total(&teller, &north), 40);
-    review
+    let review = review?;
+    let (rows, edges) =
+        review.with_candidate(|p| Ok((p.diff_from(&before)?, p.edge_diff_from(&before)?)))?;
+    Ok((review, rows, edges))
 }
 
 #[test]
@@ -89,17 +99,18 @@ fn disclosure_twins_hide_a_failing_class_without_masking_a_visible_violation() {
     for hidden in [-60, -40] {
         floor(limited_review(hidden, -60));
     }
-    let failing = limited_review(-60, -40).unwrap();
-    let lawful = limited_review(-40, -40).unwrap();
+    let (failing, failing_rows, failing_edges) = limited_review(-60, -40).unwrap();
+    let (lawful, lawful_rows, lawful_edges) = limited_review(-40, -40).unwrap();
     assert!(lawful.conflicts().is_empty());
-    assert!(!lawful.landed().unwrap().is_empty());
-    assert_ne!(failing.digest(), lawful.digest());
+    assert!(!lawful_rows.is_empty());
+    assert_ne!(failing.digest().unwrap(), lawful.digest().unwrap());
     assert_eq!(failing.conflicts(), lawful.conflicts());
-    assert_eq!(failing.field_conflicts(), lawful.field_conflicts());
     assert_eq!(failing.fast_forward(), lawful.fast_forward());
     assert_eq!(failing.up_to_date(), lawful.up_to_date());
-    assert_eq!(failing.landed(), lawful.landed());
-    assert_eq!(failing.landed_values(), lawful.landed_values());
-    assert_eq!(failing.landed_edges(), lawful.landed_edges());
-    assert_eq!(failing.readiness(), lawful.readiness());
+    assert_eq!(failing_rows, lawful_rows);
+    assert_eq!(failing_edges, lawful_edges);
+    assert_eq!(
+        failing.readiness().unwrap().is_ready(),
+        lawful.readiness().unwrap().is_ready()
+    );
 }

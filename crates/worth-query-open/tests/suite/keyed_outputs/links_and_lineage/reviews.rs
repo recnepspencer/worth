@@ -1,7 +1,18 @@
 //! A hidden account and manifest cannot change what a reviewer sees.
 use super::*;
-use worth_query_host::BranchId;
-use worth_query_host::SnapshotRead;
+use worth_query_decl::WorthRow;
+use worth_query_host::{BranchId, EdgeChange, RowChange, SnapshotRead};
+use worth_query_ops::OpsReadExt;
+
+fn candidate_diffs(
+    w: &World,
+    review: &worth_query_host::ConflictReview<Shipping>,
+) -> (Vec<RowChange>, Vec<EdgeChange>) {
+    let before = w.s.pin().unwrap();
+    review
+        .with_candidate(|p| Ok((p.diff_from(&before)?, p.edge_diff_from(&before)?)))
+        .unwrap()
+}
 
 fn deny(w: &World, key: &[u8], target: GrantTarget) {
     w.home
@@ -23,10 +34,14 @@ fn hidden(w: &World, branch: BranchId) {
 }
 
 fn empty_review(w: &World, branch: BranchId) {
-    let review = w.s.branches().review(branch).unwrap();
+    let review =
+        w.s.branches()
+            .review(worth_query_host::ReviewTarget::Merge(branch))
+            .unwrap();
     assert!(review.conflicts().is_empty(), "{review:?}");
-    assert_eq!(review.landed(), Some([].as_slice()));
-    assert_eq!(review.landed_edges(), Some([].as_slice()));
+    let (rows, edges) = candidate_diffs(w, &review);
+    assert!(rows.is_empty(), "{rows:?}");
+    assert!(edges.is_empty(), "{edges:?}");
 }
 
 #[test]
@@ -38,7 +53,9 @@ fn a_hidden_divergent_birth_is_private_until_admission() {
         w.s.branches().switch(MAIN).unwrap();
         w.mode(1).unwrap();
         if different {
-            let preview = w.s.branches().review(b);
+            let preview =
+                w.s.branches()
+                    .review(worth_query_host::ReviewTarget::Merge(b));
             assert!(matches!(
                 preview.as_ref().map_err(worth_query_runtime::error_inner),
                 Err(worth_query_runtime::ErrorInner::Relational(e))
@@ -126,7 +143,9 @@ fn a_hidden_duplicate_endpoint_is_private_until_admission() {
             }
         }
         if duplicate {
-            let preview = w.s.branches().review(b);
+            let preview =
+                w.s.branches()
+                    .review(worth_query_host::ReviewTarget::Merge(b));
             assert!(matches!(
                 preview.as_ref().map_err(worth_query_runtime::error_inner),
                 Err(worth_query_runtime::ErrorInner::Relational(e))
@@ -145,14 +164,26 @@ fn manifest_hidden(w: &World, b: BranchId, retracts: bool) {
     let now = w.s.pin().unwrap();
     assert!(now.exists(w.owner).unwrap() && now.exists(w.order).unwrap());
     assert!(!now.exists(w.manifest).unwrap());
-    let review = w.s.branches().review(b).unwrap();
+    let review =
+        w.s.branches()
+            .review(worth_query_host::ReviewTarget::Merge(b))
+            .unwrap();
     assert!(review.conflicts().is_empty(), "{review:?}");
-    assert_eq!(review.landed().unwrap().len(), usize::from(retracts));
+    let (rows, edges) = candidate_diffs(w, &review);
+    assert!(rows.iter().all(|r| r.row != Manifest::ROW_NAME));
     assert_eq!(
-        review.landed_of::<Order>().unwrap().len(),
+        rows.iter().filter(|r| r.row == Order::ROW_NAME).count(),
         usize::from(retracts)
     );
-    assert_eq!(review.landed_edges(), Some([].as_slice()));
+    assert!(
+        edges
+            .iter()
+            .all(|e| e.from != w.manifest.id() && e.to != w.manifest.id()),
+        "{edges:?}"
+    );
+    if !retracts {
+        assert!(edges.is_empty(), "{edges:?}");
+    }
     deny(w, b"account", GrantTarget::Entity(w.owner.id()));
     empty_review(w, b);
 }
@@ -176,32 +207,49 @@ fn restoring_a_manifest_does_not_reinstate_a_hidden_reservation() {
     .unwrap();
     w.mode(0).unwrap();
     deny(&w, b"account", GrantTarget::Entity(w.owner.id()));
-    let review = w.s.branches().review(b).unwrap();
-    let mut choices = review.clone();
-    assert!(!review.conflicts().is_empty());
-    for c in review.lifecycle_conflicts() {
-        choices
-            .choose_lifecycle(c, worth_query_host::Side::Source)
+    let review =
+        w.s.branches()
+            .review(worth_query_host::ReviewTarget::Merge(b))
             .unwrap();
+    let mut choices = review.clone_merge().unwrap();
+    assert!(!review.conflicts().is_empty());
+    for c in review
+        .conflicts()
+        .iter()
+        .filter(|c| matches!(c, worth_query_host::Conflict::Delete { .. }))
+    {
+        choices.resolve(c, worth_query_host::Side::Source).unwrap();
     }
-    let review = choices.clone().refresh().unwrap().0;
-    assert_eq!(review.landed_of::<Manifest>().unwrap().len(), 1);
-    assert_eq!(review.landed_edges(), Some([].as_slice()));
+    let review = {
+        let mut _r = choices.clone_merge().unwrap();
+        _r.refresh().unwrap();
+        _r
+    };
+    let (rows, edges) = candidate_diffs(&w, &review);
+    assert_eq!(
+        rows.iter().filter(|r| r.row == Manifest::ROW_NAME).count(),
+        1
+    );
+    assert!(edges.is_empty(), "{edges:?}");
 }
 
 #[test]
 fn a_reservation_cannot_reveal_a_holder_retired_in_a_hidden_scope() {
     let empty = reservation_preview(&[]);
-    assert!(empty.conflicts().is_empty());
+    assert!(empty.0.is_empty());
     for modes in [&[1, 0][..], &[1, 2, 0]] {
         let review = reservation_preview(modes);
-        assert_eq!(review.conflicts(), empty.conflicts());
-        assert_eq!(review.landed_values(), empty.landed_values());
-        assert_eq!(review.landed_edges(), empty.landed_edges());
+        assert_eq!(review, empty);
     }
 }
 
-fn reservation_preview(hidden_modes: &[u64]) -> worth_query_host::MergeReview<Shipping> {
+fn reservation_preview(
+    hidden_modes: &[u64],
+) -> (
+    Vec<worth_query_host::Conflict>,
+    Vec<RowChange>,
+    Vec<EdgeChange>,
+) {
     use crate::suite::fixture::{grant, EDITED_ELSEWHERE, SCOPE};
     let w = setup_empty();
     let b = w.fork();
@@ -232,22 +280,23 @@ fn reservation_preview(hidden_modes: &[u64]) -> worth_query_host::MergeReview<Sh
     relocate(SCOPE);
     deny(&w, b"old scope", GrantTarget::Scope(scope));
     assert!(w.s.pin().unwrap().exists(w.owner).unwrap());
-    let review = w.s.branches().review(b).unwrap();
-    let reservation = worth_query_host::LandedEdge {
-        from: w.manifest.id(),
-        relation: "shipping.reserved",
-        to: source.id(),
-        added: true,
-    };
-    assert_eq!(review.landed_edges(), Some([reservation].as_slice()));
-    for id in retired {
-        assert_ne!(id, source);
-        let hidden = worth_query_decl::Value::Entity(id.id());
-        for row in review.landed_values().unwrap() {
-            assert_ne!(row.after.as_ref().and_then(|f| f.value()), Some(&hidden));
-        }
-    }
+    let review =
+        w.s.branches()
+            .review(worth_query_host::ReviewTarget::Merge(b))
+            .unwrap();
     review
+        .with_candidate(|p| {
+            use worth_query_ops::OpsReadExt;
+            assert!(p.edge::<Reserved>(w.manifest, source)?);
+            for &id in &retired {
+                assert_ne!(id, source);
+                assert!(!p.exists(id)?);
+            }
+            Ok(())
+        })
+        .unwrap();
+    let (rows, edges) = candidate_diffs(&w, &review);
+    (review.conflicts().to_vec(), rows, edges)
 }
 
 #[test]
@@ -286,16 +335,20 @@ fn a_visible_source_birth_cannot_reveal_the_moved_targets_name() {
 #[test]
 fn a_split_source_cannot_reveal_hidden_target_lineage() {
     let empty = split_preview(&[]);
-    assert!(empty.conflicts().is_empty());
+    assert!(empty.0.is_empty());
     for modes in [&[1, 0][..], &[1, 2, 0]] {
         let review = split_preview(modes);
-        assert_eq!(review.conflicts(), empty.conflicts());
-        assert_eq!(review.landed_values(), empty.landed_values());
-        assert_eq!(review.landed_edges(), empty.landed_edges());
+        assert_eq!(review, empty);
     }
 }
 
-fn split_preview(hidden_modes: &[u64]) -> worth_query_host::MergeReview<Shipping> {
+fn split_preview(
+    hidden_modes: &[u64],
+) -> (
+    Vec<worth_query_host::Conflict>,
+    Vec<RowChange>,
+    Vec<EdgeChange>,
+) {
     use crate::suite::fixture::{grant, EDITED_ELSEWHERE, SCOPE};
     let w = setup_empty();
     let b = w.fork();
@@ -322,20 +375,29 @@ fn split_preview(hidden_modes: &[u64]) -> worth_query_host::MergeReview<Shipping
     }
     relocate(SCOPE);
     deny(&w, b"old scope", GrantTarget::Scope(scope));
-    w.s.branches().review(b).unwrap()
+    let review =
+        w.s.branches()
+            .review(worth_query_host::ReviewTarget::Merge(b))
+            .unwrap();
+    let (rows, edges) = candidate_diffs(&w, &review);
+    (review.conflicts().to_vec(), rows, edges)
 }
 
 #[test]
 fn a_hidden_live_name_cannot_fail_a_visible_birth_preview() {
     let empty = shared_birth_preview(false);
     let hidden = shared_birth_preview(true);
-    assert!(empty.conflicts().is_empty());
-    assert_eq!(hidden.conflicts(), empty.conflicts());
-    assert_eq!(hidden.landed_values(), empty.landed_values());
-    assert_eq!(hidden.landed_edges(), empty.landed_edges());
+    assert!(empty.0.is_empty());
+    assert_eq!(hidden, empty);
 }
 
-fn shared_birth_preview(hidden_live: bool) -> worth_query_host::MergeReview<Shipping> {
+fn shared_birth_preview(
+    hidden_live: bool,
+) -> (
+    Vec<worth_query_host::Conflict>,
+    Vec<RowChange>,
+    Vec<EdgeChange>,
+) {
     use crate::suite::fixture::{grant, EDITED_ELSEWHERE};
     let w = setup_empty();
     let scope = EDITED_ELSEWHERE[0];
@@ -366,5 +428,10 @@ fn shared_birth_preview(hidden_live: bool) -> worth_query_host::MergeReview<Ship
     .and_then(Acted::executed)
     .unwrap();
     deny(&w, b"hidden owner", GrantTarget::Scope(scope));
-    w.s.branches().review(b).unwrap()
+    let review =
+        w.s.branches()
+            .review(worth_query_host::ReviewTarget::Merge(b))
+            .unwrap();
+    let (rows, edges) = candidate_diffs(&w, &review);
+    (review.conflicts().to_vec(), rows, edges)
 }

@@ -1,5 +1,6 @@
 //! What the suite asks of the yard's clashes, and the recipes that answer.
 use std::sync::{Arc, Mutex};
+use worth_query_ops::OpsReadExt;
 
 use worth_query_decl::WorthBinaryValue;
 use worth_query_open::HomeBuilder;
@@ -43,7 +44,7 @@ impl Reports {
     pub(super) fn install(&self, home: HomeBuilder<Yard>) -> HomeBuilder<Yard> {
         let Self { ran, hold } = self.clone();
         home.bind_recipe::<ClashCount>(|reads, asked| {
-            let page = reads.pairs_of_right::<Meet>(asked.part)?;
+            let page = reads.pairs::<Meet>(worth_query_ops::PairQuery::Right(asked.part))?;
             Ok(page.complete().unwrap().len() as u64)
         })
         .bind_recipe::<PartGap>(|reads, part| Ok(reads.view(*part)?.gap))
@@ -55,7 +56,8 @@ impl Reports {
             };
             let band = match asked.depth {
                 0 => {
-                    let page = reads.pairs_of_right::<Meet>(asked.right)?;
+                    let page =
+                        reads.pairs::<Meet>(worth_query_ops::PairQuery::Right(asked.right))?;
                     shown(page).first().map_or(0, |row| 1 + row.1 / 10)
                 }
                 _ => below(1)?,

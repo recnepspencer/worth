@@ -177,7 +177,7 @@ fn undo_of_an_unrelated_edit_preserves_the_live_lease() -> Test {
     let ana = s.session(s.w.people.ana)?;
     ana.branches().switch(branch)?;
     let unrelated = quoted(&ana, Quote::of(5))?;
-    ana.undo(&ana.branch_head()?)?;
+    ana.history().undo(&ana.branch_head()?)?;
     assert!(!ana.pin()?.exists(unrelated)?);
     s.complete::<Render>(&signed, 6)?;
     assert_eq!(s.pages_on(branch)?, [6]);
@@ -223,7 +223,7 @@ fn an_intake_can_land_only_on_its_recorded_feature_under_current_protection() ->
             let rev = s.session(s.rev)?;
             rev.branches().switch(branch)?;
             let review = intakes.preview_land(&rev, intake)?;
-            Some(rev.branches().approve(review.proposal())?)
+            Some(rev.branches().approve(review.proposal()?)?)
         } else {
             None
         };
@@ -302,7 +302,7 @@ fn undo_of_the_emitting_commit_refuses_the_pending_job() -> Test {
     assert_eq!(s.status(job)?, JobStatus::Pending);
     let ana = s.session(s.w.people.ana)?;
     ana.branches().switch(branch)?;
-    ana.undo(&ana.branch_head()?)?;
+    ana.history().undo(&ana.branch_head()?)?;
     assert_eq!(s.status(job)?, JobStatus::RefusedAuthority { attempt: 0 });
     let (mut worker, rx) = s.worker::<Render>()?;
     worker.drain_due()?;

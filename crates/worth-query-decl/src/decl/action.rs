@@ -219,6 +219,20 @@ pub trait WorthAction: 'static {
     const ACTION: ActionDecl;
 }
 
+/// Marker implemented automatically by `#[derive(WorthAction)]` for
+/// zero-field actions. Media, secret, and fieldless job routes bind on this
+/// trait so mounting a field-bearing action fails at compile time.
+#[diagnostic::on_unimplemented(
+    message = "action `{Self}` declares input fields and cannot be mounted on a fieldless route",
+    label = "this route only accepts a zero-field `WorthAction`",
+    note = "use a zero-field `#[derive(WorthAction)]` struct, or mount on a typed JSON action route"
+)]
+// v2-guard: law-trait
+pub trait WorthEmptyAction: WorthAction + crate::WorthRow {
+    /// Construct the zero-field action value without fallible slot decoding.
+    fn empty() -> Self;
+}
+
 /// A required, read-bound producer of a case row. Its canonical slots
 /// and issued answer references travel together through the host.
 // v2-guard: law-trait

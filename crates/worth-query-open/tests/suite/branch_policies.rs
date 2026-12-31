@@ -10,6 +10,8 @@
 
 use std::collections::BTreeSet;
 use std::num::NonZeroU8;
+use worth_query_ops::OpsReadinessExt;
+use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{
     lowering::DisclosedField, worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString,
@@ -18,10 +20,11 @@ use worth_query_decl::{
     WorthBranchPolicy, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ApprovalProgress, BranchId, Error, GateReadiness, GrantTarget, Home, LandingOutcome,
-    RefusalKind, Run, Session, Side, SnapshotRead, MAIN,
+    Acted, BranchId, Error, GrantTarget, Home, LandingOutcome, RefusalKind, Run, Session, Side,
+    SnapshotRead, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
+use worth_query_ops::{ApprovalProgress, GateReadiness};
 
 use super::fixture::{clock, grant, seeded, text, HOME};
 
@@ -194,23 +197,25 @@ fn a_merge_lands_once_its_approval_rule_and_gate_are_satisfied() {
     let bolt = seeded(&home, || stock(&alice, "bolt", 5)).unwrap();
     // A raise is no cut: the manual price merges itself.
     let source = feature(&alice, |alice| reprice(alice, bolt, 7));
-    let request = alice.branches().review(source).unwrap();
-    let LandingOutcome::NotReady { review, .. } = alice.branches().land(request, None).unwrap()
-    else {
+    let request = alice
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
+    let LandingOutcome::NotReady { review, .. } = request.commit(None).unwrap() else {
         panic!("no approval was recorded yet");
     };
-    let readiness = review.readiness();
+    let readiness = review.readiness().unwrap().details();
     // A gate over the whole table is judged only by the merge itself.
     assert_eq!(readiness.gates, vec![(PRICED.id(), GateReadiness::Unknown)]);
     let waiting = ApprovalProgress {
         verdict: GateReadiness::Unknown,
-        reason: Some(worth_query_host::ReadinessReason::AccountIdentitiesHidden),
+        reason: Some(worth_query_ops::ReadinessReason::AccountIdentitiesHidden),
         approvers: Vec::new(),
         discarded: Vec::new(),
     };
     assert_eq!(readiness.approvals, vec![(REVIEWED.id(), waiting)]);
-    bob.branches().approve(review.proposal()).unwrap();
-    let outcome = alice.branches().land(review, None).unwrap();
+    bob.branches().approve(review.proposal().unwrap()).unwrap();
+    let outcome = review.commit(None).unwrap();
     assert!(
         matches!(outcome, LandingOutcome::Landed { .. }),
         "{outcome:?}"
@@ -259,33 +264,69 @@ fn a_price_cut_waits_for_a_resolution_by_a_holder_of_the_pricing_ability() {
     let carol = member(&home, "carol", &pricing, STOCKER);
     let bolt = seeded(&home, || stock(&alice, "bolt", 5)).unwrap();
     let source = feature(&alice, |alice| reprice(alice, bolt, 3));
-    let review = alice.branches().review(source).unwrap();
+    let review = alice
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
     assert_eq!(review.conflicts().len(), 1, "the cut escalates");
-    let mut resolutions = review.clone();
+    let mut resolutions = review.clone_merge().unwrap();
     assert!(matches!(
-        resolutions.choose(&review.field_conflicts()[0], Side::Source),
+        resolutions.resolve(review.conflicts().iter().find(|c| matches!(c, worth_query_host::Conflict::Field { .. })).unwrap(), Side::Source),
         Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
     assert_eq!(
-        resolutions.clone().refresh().unwrap().0.digest(),
-        review.digest()
+        {
+            let mut _r = resolutions.clone_merge().unwrap();
+            _r.refresh().unwrap();
+            _r
+        }
+        .digest()
+        .unwrap(),
+        review.digest().unwrap()
     );
-    let authorized = carol.branches().review(source).unwrap();
-    let mut resolutions = authorized.clone();
+    let authorized = carol
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
+    let mut resolutions = authorized.clone_merge().unwrap();
     assert!(resolutions
-        .choose(&review.field_conflicts()[0], Side::Source)
+        .resolve(
+            review
+                .conflicts()
+                .iter()
+                .find(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+                .unwrap(),
+            Side::Source
+        )
         .is_err());
     resolutions
-        .choose(&authorized.field_conflicts()[0], Side::Source)
+        .resolve(
+            authorized
+                .conflicts()
+                .iter()
+                .find(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+                .unwrap(),
+            Side::Source,
+        )
         .unwrap();
-    let resolved = resolutions.clone().refresh().unwrap().0;
-    bob.branches().approve(resolved.proposal()).unwrap();
+    let resolved = {
+        let mut _r = resolutions.clone_merge().unwrap();
+        _r.refresh().unwrap();
+        _r
+    };
+    bob.branches()
+        .approve(resolved.proposal().unwrap())
+        .unwrap();
     let request = resolved;
-    let refused = alice.branches().land(request.clone(), None);
+    let refused = alice
+        .branches()
+        .ref_transaction()
+        .unwrap()
+        .land(request.clone_merge().unwrap(), None);
     assert_eq!(
         refused.unwrap_err().kind(),
         worth_query_host::RefusalKind::Stale
     );
-    let outcome = carol.branches().land(request, None).unwrap();
+    let outcome = request.commit(None).unwrap();
     assert!(
         matches!(outcome, LandingOutcome::Landed { .. }),
         "{outcome:?}"
@@ -307,12 +348,14 @@ fn a_label_added_beside_the_first_triggers_the_label_rule() {
             .and_then(Acted::executed)
             .unwrap();
     });
-    let request = alice.branches().review(source).unwrap();
-    let LandingOutcome::NotReady { review, .. } = alice.branches().land(request, None).unwrap()
-    else {
+    let request = alice
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
+    let LandingOutcome::NotReady { review, .. } = request.commit(None).unwrap() else {
         panic!("no approval was recorded yet");
     };
-    let rules: Vec<_> = (review.readiness().approvals.iter())
+    let rules: Vec<_> = (review.readiness().unwrap().details().approvals.iter())
         .map(|(rule, _)| *rule)
         .collect();
     assert_eq!(rules, vec![REVIEWED.id(), LABELLED.id()]);
@@ -321,7 +364,7 @@ fn a_label_added_beside_the_first_triggers_the_label_rule() {
 #[test]
 fn revert_resolution_rechecks_pricing_at_choice_and_seal() {
     use worth_query_decl::BranchProtection;
-    use worth_query_host::RevertSide;
+    use worth_query_host::Side;
     let home = home();
     let rights = [STOCKER, &[Ability::ReadSensitive]].concat();
     let s = member(&home, "author", &rights, &rights);
@@ -335,8 +378,15 @@ fn revert_resolution_rechecks_pricing_at_choice_and_seal() {
     reprice(&s, row, 4);
     let b = s.branches();
     let resolve = || {
-        let r = b.review_revert(id)?;
-        r.choose(&r.field_conflicts()[0], RevertSide::RestoreBefore)
+        let mut r = b.review(worth_query_host::ReviewTarget::Revert(id))?;
+        let c = r
+            .conflicts()
+            .iter()
+            .find(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+            .unwrap()
+            .clone();
+        r.resolve(&c, Side::Source)?;
+        Ok::<_, Error>(r)
     };
     assert!(
         matches!(resolve(), Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized)
@@ -353,13 +403,14 @@ fn revert_resolution_rechecks_pricing_at_choice_and_seal() {
     let chosen = resolve().unwrap();
     home.govern(|tx| tx.revoke(ROWS, worth_query_host::grant_named(b"price")))
         .unwrap();
-    assert!(chosen.inspect(|_| Ok(())).is_err());
+    assert!(chosen.with_candidate(|_| Ok(())).is_err());
     give();
-    let shown = resolve().unwrap().inspect(|_| Ok(())).unwrap().0;
+    let shown = resolve().unwrap();
+    shown.with_candidate(|_| Ok(())).unwrap();
     home.govern(|tx| tx.revoke(ROWS, worth_query_host::grant_named(b"price")))
         .unwrap();
     let before = s.branch_head().unwrap();
-    assert!(b.land_revert(shown).is_err());
+    assert!(shown.commit(None).is_err());
     assert_eq!(s.branch_head().unwrap(), before);
 }
 

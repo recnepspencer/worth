@@ -3,11 +3,12 @@
 //! them, and a restricted payload only a reader of the payload. Anyone else
 //! learns that nothing was released.
 
+use worth_query_ops::OpsReadExt;
 use worth_relational::ProducerDefect;
 mod steps;
 
 use worth_query_decl::*;
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session};
 use worth_query_open::{ProducerStop, RamDisk, RamMedia};
 use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_store::Media;
@@ -240,10 +241,9 @@ impl Site {
             matches!(refused, ref e if e.code() == "HOST_RELEASE_UNAVAILABLE"),
             "{refused:?}"
         );
-        let previewed = session.preview_act::<Build, _, _>(
-            session.principal(),
-            None,
-            |d| d.set(self.beam, Beam::BAY, 2),
+        let previewed = session.preview(
+            worth_query_host::Run::fresh(session.principal(), Build {}),
+            |d, _| d.set(self.beam, Beam::BAY, 2),
             |(), _| Ok(()),
         );
         format!(
@@ -255,10 +255,13 @@ impl Site {
 
     fn shown(&self, session: &Session<Quarry>) -> String {
         let pin = session.pin().unwrap();
-        let (rows, gaps) = pin.pairs_of::<Bear>(self.beam).unwrap().into_parts();
+        let (rows, gaps) = pin
+            .pairs::<Bear>(worth_query_ops::PairQuery::Left(self.beam))
+            .unwrap()
+            .into_parts();
         let rows: Vec<_> = rows
             .iter()
-            .map(|row| (row.id(), row.value(Bearing::PRICE).unwrap()))
+            .map(|row| (row.0, row.1.value(Bearing::PRICE).unwrap()))
             .collect();
         format!("{rows:?} {gaps:?} {}", pin.rows_projected())
     }
@@ -301,8 +304,10 @@ fn a_disputed_price_lands_whatever_the_length_of_its_restricted_note() {
             told.push(format!("{moved:?} {}", site.shown(&clerk)));
         }
         let pin = site.foreman.pin().unwrap();
-        let page = pin.pairs_of::<Bear>(site.beam).unwrap();
-        let price = page.complete().unwrap()[0].value(Bearing::PRICE).unwrap();
+        let page = pin
+            .pairs::<Bear>(worth_query_ops::PairQuery::Left(site.beam))
+            .unwrap();
+        let price = page.complete().unwrap()[0].1.value(Bearing::PRICE).unwrap();
         let note = note(length);
         let failed = Detailed::Failed(Unpriced::Disputed { note });
         assert_eq!(price, Disclosed::Present(failed));

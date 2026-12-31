@@ -95,9 +95,12 @@ impl Site {
             for row in pin.query(Parcels)?.rows() {
                 labels.push(row.decode()?.label.to_string());
             }
-            for sync in pin.query_all(Syncs)? {
-                if let Some(Standing::Current(found)) = pin.standing(sync.id()?)? {
-                    labels.push(found.value().erp_order.to_string());
+            for sync in pin
+                .query_with(Syncs, worth_query_host::QueryOptions::All)?
+                .into_rows()
+            {
+                if let Some(Standing::Current { value: found, .. }) = pin.standing(sync.id()?)? {
+                    labels.push(found.erp_order.to_string());
                 }
             }
             found.push((branch, labels));
@@ -274,13 +277,16 @@ fn write(home: &Home<Relay>, who: EntityId, scope: ScopeKey, label: String) -> T
     let key = worth_query_decl::Derivation::application("relay.test.write")
         .framed(label.as_str().as_bytes())
         .finish();
+    use worth_query_ops::OpsSessionExt;
     session
-        .try_act_reviewed::<Receive, _, Error>(
-            session.durable_shown()?.head(),
-            worth_query_host::RunKey::unbounded(key).with_request(key),
-            who,
-            None,
-            |d| {
+        .try_act::<_, _, Error>(
+            worth_query_host::Run::reviewed(
+                session.durable_shown()?.head(),
+                worth_query_host::RunKey::unbounded(key).with_request(key),
+                who,
+                Receive {},
+            ),
+            |d, _| {
                 d.in_scope(scope).insert(Parcel {
                     label: label.clone(),
                 })?;

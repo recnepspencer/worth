@@ -1,5 +1,4 @@
 use super::*;
-use worth_query_host::SnapshotRead;
 
 #[test]
 fn partitioned_join_restricts_both_ends_and_retains_upstream_gaps() {
@@ -23,12 +22,15 @@ fn partitioned_join_restricts_both_ends_and_retains_upstream_gaps() {
     };
     let pin = reader.pin().unwrap();
     let (rows, gaps) = pin
-        .settled_pairs_in::<FindNeighbours>(&probe(root), 1.)
+        .pairs::<FindNeighbours>(worth_query_ops::PairQuery::Window {
+            probe: &probe(root),
+            clearance: 1.,
+        })
         .unwrap()
         .into_parts();
     assert!(gaps.is_empty());
     assert_eq!(rows.len(), 1);
-    let pair = rows[0].decode().unwrap();
+    let pair = rows[0].1.decode().unwrap();
     let ends = [1, 2].map(|pose| world.at(root, pose)[0].id());
     assert_eq!(
         BTreeSet::from(ends),
@@ -38,7 +40,10 @@ fn partitioned_join_restricts_both_ends_and_retains_upstream_gaps() {
     world.edit(|d| d.set(chain.first, Step::OFFSET, -1));
     let pin = reader.pin().unwrap();
     let (rows, gaps) = pin
-        .settled_pairs_in::<FindNeighbours>(&probe(chain.root), 1.)
+        .pairs::<FindNeighbours>(worth_query_ops::PairQuery::Window {
+            probe: &probe(chain.root),
+            clearance: 1.,
+        })
         .unwrap()
         .into_parts();
     assert!(rows.is_empty());

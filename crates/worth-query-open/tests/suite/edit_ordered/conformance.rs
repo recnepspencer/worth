@@ -1,6 +1,7 @@
 //! The field model and its authority assumptions observed at publication.
 use super::{editors, part, Acted, Edit, Part, Run};
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsCommittedExt;
 
 #[test]
 fn lean_field_vector_observes_landed_writes_and_the_caught_read_fence() {

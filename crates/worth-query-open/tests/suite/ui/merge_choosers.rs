@@ -1,9 +1,8 @@
 use worth_query_decl::WorthProgram;
-use worth_query_host::{MergeConflict, MergeReview, Side};
+use worth_query_host::{Conflict, ConflictReview};
 
-fn forge<P: WorthProgram>(r: &mut MergeReview<P>, c: &MergeConflict) {
-    let _ = MergeReview::<P>::default();
-    r.choose(c, Side::Source);
+fn forge<P: WorthProgram>(r: &mut ConflictReview<P>, c: &Conflict) {
+    let _ = ConflictReview::<P>::default();
     r.choose_aspect();
     r.choose_key();
     r.merged_with();

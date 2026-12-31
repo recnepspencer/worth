@@ -40,7 +40,7 @@ fn isolated_can_follows_group_grants_denials_and_principal_standing() {
             .govern(|tx| tx.set_principal(b"group", true))
             .unwrap()
             .0;
-        home.govern(|tx| tx.add_member(guest, group)).unwrap();
+        home.govern(|tx| tx.set_member(guest, group, true)).unwrap();
         let scope = GrantTarget::Scope(SCOPE);
         let main = GrantTarget::Branch(MAIN);
         grant(&home, ("group-read", group), VIEWER, scope);

@@ -6,8 +6,10 @@ use worth_query_decl::{
     WorthBranchPolicy, WorthEntity, WorthFold, WorthNameRole, WorthNamingScheme,
     WorthReferenceGate, WorthSummary,
 };
-use worth_query_host::{Acted, CancellationSource, Draft, Error, Frame, GrantTarget, Run, Session};
+use worth_query_host::{Acted, Draft, Error, Frame, GrantTarget, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::CancellationSource;
+use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionExt, PinnedSnapshotOpsExt};
 
 #[derive(WorthEntity)]
 #[worth(name = "picks.supplier")]
@@ -191,7 +193,7 @@ fn hidden_linked_pick_owner_returns_undisclosed_on_fold() {
             )
             .unwrap();
         let read = job.run(|j| j.fold::<Picked>(root));
-        let writer = home.memo_writer();
+        let writer = worth_query_ops::OpsHome::new(&home).memo_writer();
         let saved = job.run(|j| writer.persist_fold::<Picked>(j, root));
         let polled = job.run(|j| live.poll(j.work()));
         let polled = polled.map(|(frame, _)| {

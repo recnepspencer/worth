@@ -8,6 +8,7 @@
 
 use worth_query_decl::{Ability, EntityRef};
 use worth_query_host::{Acted, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_ops::OpsReadExt;
 
 use super::super::fixture::{grant, Doc, Drive, DriveEdit, FiledIn, Folder, SCOPE};
 use super::super::posture_isolation::{drive, refile};
@@ -55,10 +56,9 @@ fn inspected(
     refuses: bool,
     meanwhile: impl FnOnce(),
 ) -> Result<i64, Error> {
-    filer.preview_act::<DriveEdit, _, _>(
-        filer.principal(),
-        None,
-        |w| w.insert(Doc { size: 1 }),
+    filer.preview(
+        worth_query_host::Run::fresh(filer.principal(), DriveEdit {}),
+        |w, _| w.insert(Doc { size: 1 }),
         |_, seen| {
             let size = seen.row(doc)?.size;
             meanwhile();
@@ -132,10 +132,9 @@ fn refiling_a_row_only_inspect_read_out_of_reach_withholds_its_answer_and_its_re
 fn a_row_the_preview_files_is_released_though_another_commit_lands_meanwhile() {
     for moves in [false, true] {
         let (_, editor, filer, (first, _, doc)) = filing();
-        let answer = filer.preview_act::<DriveEdit, _, _>(
-            filer.principal(),
-            None,
-            |w| {
+        let answer = filer.preview(
+            worth_query_host::Run::fresh(filer.principal(), DriveEdit {}),
+            |w, _| {
                 let filed = w.insert(Doc { size: 3 })?;
                 w.relate::<FiledIn>(filed, first)?;
                 Ok(filed)

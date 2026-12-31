@@ -8,8 +8,10 @@ use std::io::Write;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
-use worth_query_host::{CancellationSource, SnapshotRead};
+use worth_query_host::SnapshotRead;
 use worth_query_open::{CursorKey, ExecutionRequestPolicy, HomeConfig};
+use worth_query_ops::CancellationSource;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 #[derive(Default)]
 struct Overlap {
@@ -78,6 +80,8 @@ fn settle(config: HomeConfig, expected: ExecutionRequestPolicy) -> (Vec<Vec<u8>>
         .unwrap();
     let observed = *overlap.arrivals.lock().unwrap();
     let job = session
+        .pin()
+        .unwrap()
         .compute_job(budget(1, 1), CancellationSource::new().token())
         .unwrap();
     let policy = job.run(|ctx| Ok(ctx.work().policy())).unwrap().0;

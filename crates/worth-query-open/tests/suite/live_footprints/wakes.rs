@@ -2,9 +2,11 @@
 //! its principal observes, and nothing else, from the moment it opens.
 
 use std::sync::atomic::Ordering;
+use worth_query_ops::{OpsLiveExt, OpsSessionExt};
 
 use worth_query_decl::Disclosed;
-use worth_query_host::{Frame, LiveStats, Pace, RowDelta};
+use worth_query_host::{Frame, Pace, RowDelta};
+use worth_query_ops::LiveStats;
 
 use super::super::fixture::{text, Seen};
 use super::{commit, held, insert, set, world, Account, Customer, OpenByCode, TopAccounts, World};
@@ -163,7 +165,7 @@ fn a_live_page_watches_only_its_fields_before_its_first_poll() {
     let folded = viewer
         .live(TopAccounts, Pace::immediate())
         .unwrap()
-        .fold(Account::CODE);
+        .with_fold(Account::CODE);
     let fold_wakes = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
     let woken = fold_wakes.clone();
     (folded.on_dirty(move || {

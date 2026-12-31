@@ -1,5 +1,6 @@
 //! Linked messages in a mailbox. A digest uses the current body of each
 //! linked message, including bodies materialized out of line.
+use worth_query_ops::OpsCommittedExt;
 mod default_workers;
 mod nominal_identity;
 mod ranked;

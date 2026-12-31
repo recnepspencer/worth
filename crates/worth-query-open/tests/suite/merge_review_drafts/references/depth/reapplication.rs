@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::{OpsReadExt, OpsSessionBranchesExt, OpsSessionExt};
 
 #[test]
 fn reapplying_a_merge_follows_the_selected_lot_through_its_parents() {
@@ -107,7 +108,7 @@ fn reapply_posting(replace: bool) {
     if !replace {
         check_posting(local);
     }
-    s.undo(&s.branch_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(head(), into);
     assert!(s.pin().unwrap().query(Postings).unwrap().rows().is_empty());
     let result = branches.reapply_undone_merge(selected).map(drop);

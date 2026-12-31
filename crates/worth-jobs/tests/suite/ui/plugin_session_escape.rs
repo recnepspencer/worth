@@ -4,7 +4,7 @@
 use worth_jobs::PluginSession;
 
 fn escape<P>(session: &PluginSession<P>, who: worth_query_decl::EntityId) {
-    let _ = session.add_member(who, who);
+    let _ = session.set_member(who, who, true);
     let _ = session.reclaim_pages();
     let _ = session.home();
     let _ = &session.session;

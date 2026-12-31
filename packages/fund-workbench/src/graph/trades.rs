@@ -15,10 +15,9 @@ pub fn preview_trade(
     trade: EntityRef<Trade>,
     value: i64,
 ) -> Result<Answer<i64, RiskRefusal>, Error> {
-    s.preview_act::<TradeOrder, _, _>(
-        trade.id(),
-        None,
-        |d| d.set(trade, Trade::VALUE_CENTS, value),
+    s.preview(
+        Run::fresh(trade, TradeOrder {}),
+        |d, _| d.set(trade, Trade::VALUE_CENTS, value),
         |(), preview| preview.with_job(|job| job.ask::<Blotter>(&trade)),
     )
 }

@@ -23,8 +23,8 @@ note: required because it appears within the type `worth_query_runtime::core::re
 note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
   --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
    |
-   | pub(super) struct ConfinedCore<'s> {
-   |                   ^^^^^^^^^^^^
+   | pub struct ConfinedCore<'s> {
+   |            ^^^^^^^^^^^^
 note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
   --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
    |
@@ -70,8 +70,8 @@ note: required because it appears within the type `worth_query_runtime::core::re
 note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
   --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
    |
-   | pub(super) struct ConfinedCore<'s> {
-   |                   ^^^^^^^^^^^^
+   | pub struct ConfinedCore<'s> {
+   |            ^^^^^^^^^^^^
 note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
   --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
    |
@@ -118,8 +118,8 @@ note: required because it appears within the type `worth_query_runtime::core::re
 note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
   --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
    |
-   | pub(super) struct ConfinedCore<'s> {
-   |                   ^^^^^^^^^^^^
+   | pub struct ConfinedCore<'s> {
+   |            ^^^^^^^^^^^^
 note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
   --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
    |
@@ -165,8 +165,8 @@ note: required because it appears within the type `worth_query_runtime::core::re
 note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
   --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
    |
-   | pub(super) struct ConfinedCore<'s> {
-   |                   ^^^^^^^^^^^^
+   | pub struct ConfinedCore<'s> {
+   |            ^^^^^^^^^^^^
 note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
   --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
    |
@@ -225,8 +225,8 @@ note: required because it appears within the type `worth_query_runtime::core::re
 note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
   --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
    |
-   | pub(super) struct ConfinedCore<'s> {
-   |                   ^^^^^^^^^^^^
+   | pub struct ConfinedCore<'s> {
+   |            ^^^^^^^^^^^^
 note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
   --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
    |
@@ -278,8 +278,8 @@ note: required because it appears within the type `worth_query_runtime::core::re
 note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
   --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
    |
-   | pub(super) struct ConfinedCore<'s> {
-   |                   ^^^^^^^^^^^^
+   | pub struct ConfinedCore<'s> {
+   |            ^^^^^^^^^^^^
 note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
   --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
    |
@@ -336,8 +336,8 @@ note: required because it appears within the type `worth_query_runtime::core::re
 note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
   --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
    |
-   | pub(super) struct ConfinedCore<'s> {
-   |                   ^^^^^^^^^^^^
+   | pub struct ConfinedCore<'s> {
+   |            ^^^^^^^^^^^^
 note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
   --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
    |

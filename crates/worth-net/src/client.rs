@@ -9,7 +9,7 @@ use rustls::{client::UnbufferedClientConnection, pki_types::ServerName};
 use std::{collections::VecDeque, io::Write};
 use worth_http::{Declares, Observed, Query, RecordLayer, WorthQuery};
 use worth_query_decl::{Timestamp, WorthObservedChannel};
-use worth_query_host::ReportStatus;
+use worth_query_ops::ReportStatus;
 
 /// Single-step client. Drive again on a writable edge while wants_write
 /// is set, and at lease_deadline even if the transport has gone silent.

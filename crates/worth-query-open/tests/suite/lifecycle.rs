@@ -6,6 +6,7 @@ use worth_query_decl::{Ability, Rights};
 use worth_query_host::{
     Acted, ChangeKind, Error, Grant, GrantTarget, Run, RunKey, SnapshotRead, MAIN,
 };
+use worth_query_ops::{OpsReadExt, PinnedSnapshotOpsExt};
 
 use super::fixture::{config, editor_home, part, principal, ram_home, Edit, Part, EDITOR, SCOPE};
 
@@ -118,9 +119,15 @@ fn a_commit_diff_names_inserted_updated_and_removed_rows() {
         .unwrap()
         .0;
     let to = session.pin().unwrap().commit();
-    let changes = (session.pin_at(to).unwrap())
-        .diff_from(&session.pin_at(from).unwrap())
-        .unwrap();
+    let changes = (session
+        .pin_at(worth_query_host::PinTarget::Commit(to))
+        .unwrap())
+    .diff_from(
+        &session
+            .pin_at(worth_query_host::PinTarget::Commit(from))
+            .unwrap(),
+    )
+    .unwrap();
     let kind = |entity| {
         changes
             .iter()
@@ -156,7 +163,10 @@ fn transaction_feed_reports_batches_and_undo() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    session.undo(&session.branch_head().unwrap()).unwrap();
+    session
+        .history()
+        .undo(&session.branch_head().unwrap())
+        .unwrap();
     let kinds: Vec<_> = feed
         .poll()
         .unwrap()
@@ -167,8 +177,8 @@ fn transaction_feed_reports_batches_and_undo() {
     assert_eq!(
         kinds,
         [
-            worth_query_host::TransactionKind::Action,
-            worth_query_host::TransactionKind::Undo
+            worth_query_ops::TransactionKind::Action,
+            worth_query_ops::TransactionKind::Undo
         ]
     );
     let _ = SCOPE;
@@ -176,11 +186,14 @@ fn transaction_feed_reports_batches_and_undo() {
 
 #[test]
 fn ordered_children_share_cancellation_and_the_run_budget() {
-    use worth_query_host::{CancellationSource, ChargedBytes};
+    use worth_query_host::ChargedBytes;
+    use worth_query_ops::CancellationSource;
 
     let (_home, session) = editor_home();
     let launch = |stop| {
         session
+            .pin()
+            .unwrap()
             .compute_job(super::fixture::budget(5, u64::MAX), stop)
             .unwrap()
     };

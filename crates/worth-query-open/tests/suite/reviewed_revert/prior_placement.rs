@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::OpsDraftAdvancedExt;
 
 #[test]
 fn choice_scope_drops_prior_placement_tokens() {
@@ -27,17 +28,30 @@ fn choice_scope_drops_prior_placement_tokens() {
     let selected = place(a, 3);
     place(b, 4);
     let branches = s.branches();
-    let r = branches.review_revert(selected).unwrap();
-    let old = r.edge_conflicts().next().unwrap();
-    let resolved = r.choose_edge(old, RestoreBefore).unwrap();
-    assert!(resolved.choose_edge(old, KeepCurrent).is_err());
-    let resolved = if let [field] = resolved.field_conflicts() {
-        resolved.choose(field, KeepCurrent).unwrap()
-    } else {
-        resolved
+    let mut r = branches
+        .review(worth_query_host::ReviewTarget::Revert(selected))
+        .unwrap();
+    let old = r
+        .conflicts()
+        .iter()
+        .find(|c| matches!(c, worth_query_host::Conflict::Relation { .. }))
+        .unwrap()
+        .clone();
+    r.resolve(&old, RestoreBefore).unwrap();
+    assert!(r.resolve(&old, KeepCurrent).is_err());
+    if let Some(field) = r
+        .conflicts()
+        .iter()
+        .find(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+        .cloned()
+    {
+        r.resolve(&field, KeepCurrent).unwrap();
+    }
+    let x = r.with_candidate(|v| Ok(v.view(row)?.x)).unwrap();
+    let worth_query_host::LandingOutcome::Landed { receipt } = r.commit(None).unwrap() else {
+        panic!("expected revert to land");
     };
-    let (shown, x) = resolved.inspect(|v| Ok(v.view(row)?.x)).unwrap();
-    assert!(branches.land_revert(shown).unwrap().changed());
+    assert!(receipt.changed());
     assert_eq!(s.pin().unwrap().view(row).unwrap().x, x);
 }
 
@@ -47,20 +61,31 @@ fn reverting_creation_keeps_or_removes_the_later_aspect_with_its_row() {
     let (_home, s, row) = start(&RamDisk::new());
     let birth = s.pin().unwrap().commit();
     s.act(Run::fresh(row, Edit {}), |d, _| {
-        d.attach(row, Drafted { by: text("ada") })
+        d.set_aspect(row, Some(Drafted { by: text("ada") }))
     })
     .and_then(Acted::executed)
     .unwrap();
     let b = s.branches();
-    let review = b.review_revert(birth).unwrap();
-    let [conflict] = review.lifecycle_conflicts() else {
-        panic!("one lifecycle dispute")
-    };
     let land = |side| {
-        let resolved = review.choose_lifecycle(conflict, side).unwrap();
-        let (shown, exists) = resolved.inspect(|v| v.exists(row)).unwrap();
+        let mut review = b
+            .review(worth_query_host::ReviewTarget::Revert(birth))
+            .unwrap();
+        let [conflict] = review.conflicts() else {
+            panic!("one lifecycle dispute")
+        };
+        assert!(matches!(
+            conflict,
+            worth_query_host::Conflict::Delete { .. }
+        ));
+        let conflict = conflict.clone();
+        review.resolve(&conflict, side).unwrap();
+        let exists = review.with_candidate(|v| v.exists(row)).unwrap();
         assert_eq!(exists, side == KeepCurrent);
-        b.land_revert(shown).unwrap()
+        let worth_query_host::LandingOutcome::Landed { receipt } = review.commit(None).unwrap()
+        else {
+            panic!("expected revert to land");
+        };
+        receipt
     };
     assert!(!land(KeepCurrent).changed());
     let pin = s.pin().unwrap();

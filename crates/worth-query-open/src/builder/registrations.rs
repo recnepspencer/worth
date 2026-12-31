@@ -176,7 +176,7 @@ registrations! {
     ///     worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy,
     ///     WorthAction, WorthApprovalCase, WorthEntity,
     /// };
-    /// use worth_query_host::Error;
+    /// use worth_query_host::{Error, SnapshotRead};
     /// use worth_query_open::HomeBuilder;
     ///
     /// #[derive(WorthEntity)]
@@ -271,7 +271,7 @@ registrations! {
     }
 
     /// Registers `handler` as what declared action `A` does each time a
-    /// schedule defined with [`Draft::schedule`] fires it: one commit, as
+    /// schedule defined with `OpsDraftExt::schedule` fires it: one commit, as
     /// the principal that defined the schedule, writing only the rows `A`
     /// declares. Opening refuses a second handler for the same action,
     /// including one registered through another part.

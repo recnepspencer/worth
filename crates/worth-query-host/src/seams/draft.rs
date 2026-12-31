@@ -1,14 +1,17 @@
-//! Draft and session supply runtime trait implementations.
+//! Core draft, ref-transaction, and job-supply runtime trait implementations.
 
 use worth_id::{BranchId, EntityId};
 use worth_query_decl::{
     lowering::PlatformRecord, Declares, Entity, EntityRef, FamilyAnswer, FamilyPart, FieldType,
-    Record, WorthAnswer, WorthProgram, Writes,
+    PurposeId, Record, WorthAction, WorthAnswer, WorthEffect, WorthProgram, Writes,
 };
 use worth_query_runtime::{
-    EffectField, PlatformRecordGrant, RuntimeDraft, RuntimeSessionSupply, Supplying,
+    EffectField, PlatformRecordGrant, RuntimeDraft, RuntimeRefTransaction, RuntimeSessionSupply,
+    Supplying,
 };
-use worth_relational::{EffectInput, EffectQuestion, StagedBlobId};
+use worth_relational::{
+    EffectInput, EffectQuestion, EntityName, NamingBatch, OfEntity, StagedBlobId,
+};
 use worth_value::{RawBytes, Value};
 
 use crate::session::Session;
@@ -94,7 +97,7 @@ impl<P, A> RuntimeDraft<P, A> for Draft<'_, P, A> {
         &mut self,
         field: EffectField,
         agent: EntityId,
-        purpose: worth_query_decl::PurposeId,
+        purpose: PurposeId,
     ) -> Result<EffectInput, Error>
     where
         P: WorthProgram,
@@ -159,22 +162,15 @@ impl<P, A> RuntimeDraft<P, A> for Draft<'_, P, A> {
 
     fn runtime_rename(
         &mut self,
-        batch: &worth_relational::NamingBatch<worth_relational::OfEntity>,
-    ) -> Result<Vec<Vec<worth_relational::EntityName>>, Error>
+        batch: &NamingBatch<OfEntity>,
+    ) -> Result<Vec<Vec<EntityName>>, Error>
     where
         P: WorthProgram,
     {
         self.rename_inner(batch)
     }
 
-    fn runtime_send_effect(&mut self, intent: worth_relational::EffectIntent) -> Result<(), Error>
-    where
-        P: WorthProgram,
-    {
-        self.send_effect_inner(intent)
-    }
-
-    fn runtime_send_with_inputs<E: worth_query_decl::WorthEffect>(
+    fn runtime_send_with_inputs<E: WorthEffect>(
         &mut self,
         message: &E,
         max_sends: u32,
@@ -190,12 +186,12 @@ impl<P, A> RuntimeDraft<P, A> for Draft<'_, P, A> {
         &mut self,
         asked: &Self::Asked<An>,
         agent: EntityId,
-        purpose: worth_query_decl::PurposeId,
+        purpose: PurposeId,
     ) -> Result<Vec<EffectInput>, Error> {
         self.asked_inputs_inner(asked, agent, purpose)
     }
 
-    fn runtime_schedule<S: worth_query_decl::WorthAction<Basis = worth_query_decl::Latest>>(
+    fn runtime_schedule<S: WorthAction<Basis = worth_query_decl::Latest>>(
         &mut self,
         name: &[u8],
         temporal: worth_signal::Temporal,
@@ -214,9 +210,7 @@ impl<P, A> RuntimeDraft<P, A> for Draft<'_, P, A> {
     }
 }
 
-impl<P: WorthProgram> worth_query_runtime::RuntimeRefTransaction<P>
-    for crate::session::RefTransaction<'_, P>
-{
+impl<P: WorthProgram> RuntimeRefTransaction<P> for crate::session::RefTransaction<'_, P> {
     type Home = crate::home::Home<P>;
 
     fn runtime_require_effect_question(
@@ -242,7 +236,7 @@ impl<P> RuntimeSessionSupply<P> for Session<P> {
     where
         P: WorthProgram,
         A: WorthAnswer<Supplier = worth_query_decl::lowering::JobAnswered>,
-        S: worth_query_decl::WorthAction + Writes<A>,
+        S: WorthAction + Writes<A>,
         E: From<Error>,
     {
         self.try_supply_inner(grant, row, write)

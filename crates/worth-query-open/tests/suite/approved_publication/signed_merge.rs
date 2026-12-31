@@ -1,7 +1,11 @@
 use super::*;
-use worth_query_host::{
-    Draft, SignedMergePlan, SignedMergePreparation as Preparation, SignedMergeStatus as Status,
-    SnapshotRead, StagedSignedMerge,
+use worth_query_host::{Draft, SnapshotRead};
+use worth_query_ops::OpsReadinessExt;
+use worth_query_ops::OpsRefTransactionExt;
+use worth_query_ops::{OpsSessionBranchesExt, OpsSessionExt};
+use worth_query_ops::{
+    SignedMergePlan, SignedMergePreparation as Preparation, SignedMergeStatus as Status,
+    StagedSignedMerge,
 };
 
 fn vector(source: &str, name: &str) -> Vec<i64> {
@@ -49,7 +53,7 @@ impl Release {
             self.rows[2].id(),
             Sign { value: 3 },
             |d, input| {
-                assert_eq!(d.row(self.rows[0])?.amount, 1);
+                assert_eq!(d.get_row(self.rows[0])?.unwrap().amount, 1);
                 d.set(self.rows[2], Entry::AMOUNT, input.value)?;
                 more(d)
             },
@@ -112,7 +116,7 @@ fn two_teams_release_once() {
         })
         .unwrap();
     assert_eq!(amount, 3);
-    assert_eq!(ready.approvals.len(), 3);
+    assert_eq!(ready.details().approvals.len(), 3);
     r.reviewer.branches().approve(p.proposal()).unwrap();
     let vectors = vector(
         include_str!("../../../../../proofs/lean/HostSoundness/Governance.lean"),
@@ -310,9 +314,12 @@ fn lost_reply_survives_newer_history_and_checkpoint() {
             .unwrap()
             .tag(7, Some(expected), LandedCommit);
         let review = refs.review(branch).unwrap();
-        r.reviewer.branches().approve(review.proposal()).unwrap();
+        r.reviewer
+            .branches()
+            .approve(review.proposal().unwrap())
+            .unwrap();
         expected = refs
-            .merge(branch, Some(review.digest()), None)
+            .merge(branch, Some(review.digest().unwrap()), None)
             .unwrap()
             .commit()
             .unwrap();

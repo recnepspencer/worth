@@ -7,6 +7,8 @@
 //! again, which refuses and lands nothing.
 
 use std::time::Duration;
+use worth_query_ops::OpsGovernanceTxExt;
+use worth_query_ops::OpsGovernanceWriteExt;
 
 use worth_query_decl::{Ability, BranchProtection, Rights, Timestamp};
 use worth_query_host::{Error, Grant, GrantTarget, MAIN};
@@ -44,7 +46,7 @@ fn a_branch_forked_and_protected_after_a_summary_reruns_it_which_lists_the_branc
                     .protect(release, shared)
                     .unwrap();
             }
-            g.add_approval_group(MAIN, quality, ONE)?;
+            g.set_approval_group(MAIN, quality, Some(ONE))?;
             Ok::<_, Error>(summary)
         })
         .map(|(answer, _)| answer)
@@ -75,7 +77,7 @@ fn a_group_or_grant_added_to_a_branch_deleted_mid_attempt_is_refused_and_lands_n
             g.require_branch_right(ann, MAIN, Ability::Protect)?;
             match granting {
                 true => g.grant(&grant)?,
-                false => g.add_approval_group(release, quality, ONE)?,
+                false => g.set_approval_group(release, quality, Some(ONE))?,
             }
             if attempts == 1 {
                 owner.branches().delete("release").unwrap();
@@ -129,7 +131,7 @@ fn a_right_expiring_mid_attempt_reruns_it_which_refuses_and_lands_nothing() {
                     .unwrap(),
             );
         }
-        g.add_approval_group(MAIN, quality, ONE)?;
+        g.set_approval_group(MAIN, quality, Some(ONE))?;
         g.link_principals(old, new)
     });
     assert_eq!(missing(refused), protect_refused(ann, MAIN));

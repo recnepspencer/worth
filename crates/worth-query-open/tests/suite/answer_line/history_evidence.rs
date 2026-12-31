@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 #[test]
 fn persisted_lines_match_the_lean_vector() {
@@ -86,9 +87,12 @@ fn imported_relation_evidence_crosses_the_epoch_from_the_source() {
     let line = ask_links(&s, row);
     s.branches().switch(MAIN).unwrap();
     edit(&s, |d| d.move_scope(other, EDITED_ELSEWHERE[0]));
-    let review = s.branches().review(source).unwrap();
+    let review = s
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
     s.branches()
-        .merge_branch(source, Some(review.digest()), None)
+        .merge_branch(source, Some(review.digest().unwrap()), None)
         .unwrap();
     assert_eq!(verdict(&s, line), Retired);
 }
@@ -115,14 +119,16 @@ fn an_unrelated_history_page_costs_the_same_for_one_or_fifty_children() {
             edit(&s, |d| d.set(subject, Part::COLOR, 3));
         }
         let (cost, _) = s
+            .pin()
+            .unwrap()
             .compute_job(
                 budget(1_000_000, 1 << 24),
                 CancellationSource::new().token(),
             )
             .unwrap()
             .run(|ctx| {
-                assert!(matches!(ctx.snapshot().standing_with(line, ctx.work())?,
-                    Some(Standing::Current(answer)) if *answer.value() == count * 7));
+                assert!(matches!(ctx.standing(line)?,
+                    Some(Standing::Current { value: answer, .. }) if answer == count * 7));
                 Ok(ctx.work().ledger().work_units())
             })
             .unwrap();

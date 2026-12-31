@@ -5,11 +5,11 @@
 
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_ops::OpsLiveExt;
 
 use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::{
-    Acted, Aggregate, Folded, Frame, Grant, GrantTarget, Home, Pace, Run, Session, SnapshotRead,
-    TickSpan,
+    Acted, Aggregate, Frame, Grant, GrantTarget, Home, Pace, Run, Session, SnapshotRead, TickSpan,
 };
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
 
@@ -46,17 +46,17 @@ pub(super) fn live(session: &Session<Cad>, pace: Pace) -> Held<Cad, PartsByName>
 fn fold<const F: u16>(
     session: &Session<Cad>,
     field: worth_query_decl::FieldRef<Part, i64, F>,
-) -> worth_query_host::Live<Cad, PartsByName, Folded> {
+) -> worth_query_host::Live<Cad, PartsByName> {
     let mut live = session
         .live(PartsByName, Pace::immediate())
         .unwrap()
-        .fold(field);
+        .with_fold(field);
     live.poll().unwrap();
     live
 }
 
 /// The fold as of a poll now.
-fn refresh(live: &mut worth_query_host::Live<Cad, PartsByName, Folded>) -> Aggregate {
+fn refresh(live: &mut worth_query_host::Live<Cad, PartsByName>) -> Aggregate {
     live.poll().unwrap();
     live.folded().unwrap()
 }
@@ -239,7 +239,7 @@ fn a_live_page_and_fold_share_one_ceiling_and_retry_without_serving_partial_resu
                 editor
                     .live(PartsByName, Pace::immediate())
                     .unwrap()
-                    .fold(Part::X),
+                    .with_fold(Part::X),
             )
         };
         let mut page = open();

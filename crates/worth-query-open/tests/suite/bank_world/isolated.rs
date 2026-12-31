@@ -1,10 +1,11 @@
 use worth_query_ops::OpsDraftExt;
 use worth_query_ops::OpsErrorExt;
+use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::{OpsCommittedExt, OpsSessionBranchesExt, OpsSessionExt};
 mod transient;
 // A disconnected restore only gets the verified archive and operator inputs.
 use super::super::{
     directory_open::in_directory,
-    effects_and_schedules::intent,
     fixture::{clock, text, HOME},
 };
 use super::{
@@ -21,8 +22,9 @@ use std::{
     time::Duration,
 };
 use worth_query_decl::{Disclosed, EntityRef};
-use worth_query_host::{Frame, HomeId, KmsScope, Session, SnapshotRead, TagChange, TickSpan, MAIN};
+use worth_query_host::{Frame, HomeId, KmsScope, Session, SnapshotRead, TickSpan, MAIN};
 use worth_query_open::{CursorKey, DirectoryMode, HomeConfig, LocalKmsProvider, RamDisk, RamMedia};
+use worth_query_ops::TagChange;
 use worth_query_ops::{BackupArchive, MissedTicks, Temporal};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
@@ -32,7 +34,7 @@ fn config() -> HomeConfig {
 }
 
 fn attach(who: &Session<Bank>, id: EntityRef<Account>, bytes: &[u8]) -> u64 {
-    let mut writer = who.blob_writer().unwrap();
+    let mut writer = who.upload_blob().unwrap();
     writer.push(bytes).unwrap();
     let ticket = writer.commit().unwrap();
     who.act(worth_query_host::Run::fresh(id, Teller {}), |w, _| {
@@ -66,12 +68,14 @@ fn checkpoint_drill_restores_governed_history_and_stays_inert_after_cold_open() 
             |w| w.add(account, Account::BALANCE, 30),
             |w| w.add(account, Account::BALANCE, -20),
         );
-        let fork_head = teller.pin_branch(fork).unwrap().commit();
+        let fork_head = teller
+            .pin_at(worth_query_host::PinTarget::Branch(fork))
+            .unwrap()
+            .commit();
         let our_head = teller.pin().unwrap().commit();
         merge(&teller, fork, None);
         let merged = teller.pin().unwrap().commit();
-        let regulator =
-            act::<Teller, _>(&teller, |w| w.insert_home(Regulator { code: 67 })).unwrap();
+        let regulator = act::<Teller, _>(&teller, |w| w.insert(Regulator { code: 67 })).unwrap();
         assert_eq!(teller.pin().unwrap().commit(), merged);
         act::<Teller, _>(&teller, |w| {
             w.seal(
@@ -83,7 +87,7 @@ fn checkpoint_drill_restores_governed_history_and_stays_inert_after_cold_open() 
                     &KmsScope::new("bank.account").unwrap(),
                 ),
             )?;
-            w.clear(account, Account::COLLATERAL)?;
+            w.set(account, Account::COLLATERAL, None)?;
             w.schedule::<Teller>(
                 b"daily",
                 Temporal::Interval {
@@ -93,7 +97,10 @@ fn checkpoint_drill_restores_governed_history_and_stays_inert_after_cold_open() 
             )
         })
         .unwrap();
-        act::<Reserve, _>(&teller, |w| w.send_effect(intent(19))).unwrap();
+        act::<Reserve, _>(&teller, |w| {
+            w.send(&crate::suite::bank_world::program::BankNotice { operation: 19 })
+        })
+        .unwrap();
         assert_eq!(
             worth_query_ops::OpsHome::new(&source)
                 .due_effects(5)
@@ -108,11 +115,11 @@ fn checkpoint_drill_restores_governed_history_and_stays_inert_after_cold_open() 
         let head = teller.pin().unwrap().commit();
         let who = teller.principal();
         let reader = clerk.principal();
-        let mut parked = teller.blob_writer().unwrap();
+        let mut parked = teller.upload_blob().unwrap();
         parked.push(b"unfinished upload").unwrap();
         parked.flush().unwrap();
         drop(parked);
-        let mut detached = teller.blob_writer().unwrap();
+        let mut detached = teller.upload_blob().unwrap();
         detached.push(b"unattached upload").unwrap();
         let _ticket = detached.commit().unwrap();
         let receipt = worth_query_ops::OpsHome::new(&source)

@@ -4,6 +4,7 @@ use crate::suite::one_job::AskOnce;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_host::Confined;
 
@@ -104,7 +105,7 @@ fn a_fallback_for_a_cycle_that_can_open_is_not_kept() {
 fn cancelling_a_waiter_releases_its_worker_before_the_leader_lands() {
     use crate::suite::fixture::budget;
     use std::sync::{mpsc, Mutex};
-    use worth_query_host::CancellationSource;
+    use worth_query_ops::CancellationSource;
     let (started, ready) = mpsc::channel();
     let (release, go) = mpsc::channel();
     let go = Mutex::new(go);
@@ -124,6 +125,8 @@ fn cancelling_a_waiter_releases_its_worker_before_the_leader_lands() {
     );
     let source = CancellationSource::new();
     let waiter = s
+        .pin()
+        .unwrap()
         .compute_job(budget(1000, 1 << 20), source.token())
         .unwrap();
     let (enter, entered) = mpsc::channel();

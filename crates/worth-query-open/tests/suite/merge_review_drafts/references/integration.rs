@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 #[test]
 fn cherry_pick_finds_the_correspondence_in_the_target_history() {
@@ -188,17 +189,21 @@ fn sync_postings(births: Births, route: SyncRoute) {
             } else {
                 dev
             };
-            let review = branches.review(source).unwrap();
+            let review = branches
+                .review(worth_query_host::ReviewTarget::Merge(source))
+                .unwrap();
             assert!(review.conflicts().is_empty());
             branches
-                .merge_branch(source, Some(review.digest()), None)
+                .merge_branch(source, Some(review.digest().unwrap()), None)
                 .unwrap();
             assert_eq!(s.pin().unwrap().row(book).unwrap().year, 2027);
         }
         SyncRoute::Replace => {
             let head = s.pin().unwrap().commit();
             for outcome in [
-                branches.review(dev).map(drop),
+                branches
+                    .review(worth_query_host::ReviewTarget::Merge(dev))
+                    .map(drop),
                 branches.merge_branch(dev, None, None).map(drop),
             ] {
                 assert!(

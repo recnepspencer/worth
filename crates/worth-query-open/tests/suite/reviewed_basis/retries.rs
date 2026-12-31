@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::OpsSessionExt;
 
 #[test]
 fn a_viewer_cannot_distinguish_unused_in_flight_and_committed_keys() {
@@ -59,12 +60,14 @@ fn a_lost_reply_replays_before_the_head_check_and_a_new_key_cannot_rebase() {
     let mut runs = 0;
     let mut attempt = |raw, payload| {
         let request = RunKey::unbounded([raw; 32]).with_request([payload; 32]);
-        session.act_reviewed::<ApplyBatch, _>(
-            shown.head(),
-            request,
-            session.principal(),
-            None,
-            |w| {
+        session.act(
+            worth_query_host::Run::reviewed(
+                shown.head(),
+                request,
+                session.principal(),
+                ApplyBatch {},
+            ),
+            |w, _| {
                 runs += 1;
                 w.insert(part("original", i64::from(payload), 2))
             },
@@ -90,12 +93,14 @@ fn a_lost_reply_replays_before_the_head_check_and_a_new_key_cannot_rebase() {
     assert_eq!(session.branch_head().unwrap(), after);
     assert_eq!(session.pin().unwrap().view(row).unwrap().x, 7);
     let newer = session.durable_shown().unwrap();
-    let reused = session.act_reviewed::<ApplyBatch, ()>(
-        newer.head(),
-        RunKey::unbounded([1; 32]).with_request([7; 32]),
-        session.principal(),
-        None,
-        |_| panic!("changed review ran"),
+    let reused = session.act(
+        worth_query_host::Run::reviewed(
+            newer.head(),
+            RunKey::unbounded([1; 32]).with_request([7; 32]),
+            session.principal(),
+            ApplyBatch {},
+        ),
+        |_, _| -> Result<(), Error> { panic!("changed review ran") },
     );
     assert!(matches!(reused, Ok(Acted::Conflict)));
 }
@@ -110,16 +115,19 @@ fn the_same_key_is_independent_across_readers_and_branches() {
         .unwrap();
     let review = editor.durable_shown().unwrap();
     let subject = editor.principal();
-    let foreign =
-        second.act_reviewed::<ApplyBatch, ()>(review.head(), key(), subject, None, |_| {
-            panic!("foreign review ran")
-        });
+    let foreign = second.act(
+        worth_query_host::Run::reviewed(review.head(), key(), subject, ApplyBatch {}),
+        |_, _| -> Result<(), Error> { panic!("foreign review ran") },
+    );
     assert!(foreign.is_err());
     let mut stamps = Vec::new();
     for session in [&editor, &second, &side] {
         let shown = session.durable_shown().unwrap();
         let (_, receipt) = session
-            .act_reviewed::<ApplyBatch, _>(shown.head(), key(), subject, None, |_| Ok(()))
+            .act(
+                worth_query_host::Run::reviewed(shown.head(), key(), subject, ApplyBatch {}),
+                |_, _| Ok(()),
+            )
             .and_then(Acted::executed)
             .unwrap();
         assert!(!stamps.contains(&receipt.stamp()));
@@ -142,14 +150,18 @@ fn another_editors_in_flight_claim_does_not_hide_a_stale_review() {
         .and_then(Acted::executed)
         .unwrap();
     let probe = || {
-        peer.act_reviewed::<ApplyBatch, ()>(stale.head(), key(), subject, None, |_| {
-            panic!("moved head entered draft")
-        })
+        peer.act(
+            worth_query_host::Run::reviewed(stale.head(), key(), subject, ApplyBatch {}),
+            |_, _| -> Result<(), Error> { panic!("moved head entered draft") },
+        )
     };
     let unused = probe();
     let shown = editor.durable_shown().unwrap();
     let (busy, _) = editor
-        .act_reviewed::<ApplyBatch, _>(shown.head(), key(), subject, None, |_| Ok(probe()))
+        .act(
+            worth_query_host::Run::reviewed(shown.head(), key(), subject, ApplyBatch {}),
+            |_, _| Ok(probe()),
+        )
         .and_then(Acted::executed)
         .unwrap();
     for answer in [unused, busy, probe()] {

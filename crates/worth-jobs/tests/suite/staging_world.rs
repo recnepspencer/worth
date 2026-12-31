@@ -2,6 +2,7 @@
 //! results land only on intake branches, a reviewer who approves merges
 //! into `MAIN` and a lead who lands or rejects them.
 use std::sync::mpsc::{self, Receiver};
+use worth_query_ops::OpsGovernanceTxExt;
 
 use worth_jobs::{
     AdmissionMode, Error, JobAdmission, JobAuthority, JobDispatch, JobId, JobOptions,
@@ -281,7 +282,7 @@ impl Staging {
     pub fn approve(&self, intake: BranchId) -> Test<Approval> {
         let rev = self.session(self.rev)?;
         let review = self.w.jobs.intakes().preview_land(&rev, intake)?;
-        Ok(rev.branches().approve(review.proposal())?)
+        Ok(rev.branches().approve(review.proposal()?)?)
     }
 
     /// Every grant reaching `who` on `branch`.

@@ -7,6 +7,7 @@ use super::{
     IdentityHome, SubjectId,
 };
 use crate::{grant::RecoveryCode, Error};
+use worth_query_ops::OpsDraftAdvancedExt;
 
 /// The most codes one set holds.
 pub(crate) const MAX_RECOVERY_CODES: usize = 16;

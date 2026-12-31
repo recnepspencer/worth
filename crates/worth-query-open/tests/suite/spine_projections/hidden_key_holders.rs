@@ -3,7 +3,7 @@
 //! counts, wherever the hidden one falls among them.
 
 use worth_query_decl::Ability;
-use worth_query_host::{ConflictKind, GrantTarget};
+use worth_query_host::{Conflict, GrantTarget};
 
 use super::super::fixture::grant;
 use super::{edit, fork, insert, is_unique_refusal, keyed, merge, on, slate, Slot};
@@ -60,11 +60,14 @@ fn a_hidden_key_holder_never_hides_a_collision_between_seen_rows() {
             );
         }
         let review = (home.session(viewer).unwrap().branches())
-            .review(feature)
+            .review(worth_query_host::ReviewTarget::Merge(feature))
             .unwrap();
-        let kinds: Vec<_> = review.conflicts().iter().map(|c| c.kind()).collect();
-        assert_eq!(kinds, [ConflictKind::Law]);
-        assert!(review.landed_values().is_none());
+        assert!(
+            matches!(review.conflicts(), [Conflict::Policy { .. }]),
+            "{:?}",
+            review.conflicts()
+        );
+        assert!(review.with_candidate(|_| Ok(())).is_err());
         let seen = format!("{:?}", review.conflicts());
         // The merge itself refuses in both twins.
         assert!(is_unique_refusal(&merge(&merger, feature).1.unwrap_err()));

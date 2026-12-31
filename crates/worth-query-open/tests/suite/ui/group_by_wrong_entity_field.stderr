@@ -1,8 +1,8 @@
 error[E0308]: mismatched types
-  --> tests/suite/ui/group_by_wrong_entity_field.rs:28:19
+  --> tests/suite/ui/group_by_wrong_entity_field.rs:29:18
    |
-28 |     live.group_by(Customer::COUNTRY)
-   |          -------- ^^^^^^^^^^^^^^^^^ expected `FieldRef<Account, BoundedString<8>, _>`, found `FieldRef<Customer, BoundedString<8>, 0>`
+29 |     live.grouped(Customer::COUNTRY, Account::AMOUNT)
+   |          ------- ^^^^^^^^^^^^^^^^^ expected `FieldRef<Account, BoundedString<8>, _>`, found `FieldRef<Customer, BoundedString<8>, 0>`
    |          |
    |          arguments to this method are incorrect
    |
@@ -11,5 +11,5 @@ error[E0308]: mismatched types
 note: method defined here
   --> $WORKSPACE/crates/worth-query-host/src/live/grouped.rs
    |
-   |     pub fn group_by<K: FieldType + Ord, const I: u16>(
-   |            ^^^^^^^^
+   |     pub fn grouped<K: FieldType + Ord, T: Foldable, const KI: u16, const FI: u16>(
+   |            ^^^^^^^

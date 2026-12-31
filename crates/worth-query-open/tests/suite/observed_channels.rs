@@ -1,5 +1,6 @@
 //! Reports are volatile. Only a decision made while its inputs are still
 //! current crosses the publication fence.
+use worth_query_ops::{OpsCommittedExt, OpsDraftAdvancedExt, OpsSessionExt};
 mod authority;
 mod branches;
 mod publication;
@@ -11,11 +12,9 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Timestamp,
     WorthAction, WorthEntity, WorthObservedChannel,
 };
-use worth_query_host::{
-    Acted, Error, Home, HomeId, ObservedValue, ReportStatus, Run, RunKey, Session, SnapshotRead,
-    MAIN,
-};
+use worth_query_host::{Acted, Error, Home, HomeId, Run, RunKey, Session, SnapshotRead, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::{ObservedValue, ReportStatus};
 
 use super::fixture::{clock, entrant, principal, text, HOME, OWNER};
 
@@ -293,10 +292,16 @@ fn branch_and_environment_forks_and_rewinds_start_without_reports() {
     w.planner.branches().switch(MAIN).unwrap();
     w.assign(None, || {}).unwrap().executed().unwrap();
     assert!(matches!(w.read(), ObservedValue::Fresh { .. }));
-    w.planner.undo(&w.planner.branch_head().unwrap()).unwrap();
+    w.planner
+        .history()
+        .undo(&w.planner.branch_head().unwrap())
+        .unwrap();
     assert_eq!(w.read(), ObservedValue::Absent);
     w.worker.report(1, health(12)).unwrap();
-    w.planner.redo(&w.planner.branch_head().unwrap()).unwrap();
+    w.planner
+        .history()
+        .redo(&w.planner.branch_head().unwrap())
+        .unwrap();
     assert_eq!(w.read(), ObservedValue::Absent);
 }
 

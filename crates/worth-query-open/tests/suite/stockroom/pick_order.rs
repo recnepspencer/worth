@@ -8,6 +8,8 @@ use worth_query_decl::{
 };
 use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead};
 use worth_query_open::{HomeBuilder, RamDisk, RamMedia};
+use worth_query_ops::OpsDraftAdvancedExt;
+use worth_query_ops::OpsReadExt;
 use worth_query_ops::TraversalLimit;
 
 #[derive(WorthEntity)]

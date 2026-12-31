@@ -2,7 +2,6 @@
 use super::PinnedSnapshot;
 use crate::Error;
 use worth_authz::DisclosedOptional;
-use worth_id::EntityId;
 use worth_query_decl::{
     lowering::NameField, lowering::OnBroken, BranchGateDecl, Declares, Entity, EntityRef, FieldRef,
     FieldType, NameStanding, NamedRef, Naming, WorthEntity, WorthNamingScheme, WorthReferenceGate,
@@ -10,55 +9,12 @@ use worth_query_decl::{
 use worth_relational::{NameSelection, ResolvedName};
 use worth_value::Value;
 
-/// Presentation of an authored pick, without ever editing it.
-pub enum Picked<T: WorthEntity> {
-    Holder(EntityRef<T>),
-    Choose(Vec<EntityRef<T>>),
-    Gone,
-    Cleared,
-    Withheld,
-}
-
-// A schema type need not implement equality or debug formatting to
-// compare and report its entity references.
-impl<T: WorthEntity> PartialEq for Picked<T> {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Holder(a), Self::Holder(b)) => a == b,
-            (Self::Choose(a), Self::Choose(b)) => a == b,
-            (Self::Gone, Self::Gone)
-            | (Self::Cleared, Self::Cleared)
-            | (Self::Withheld, Self::Withheld) => true,
-            _ => false,
-        }
-    }
-}
-impl<T: WorthEntity> Eq for Picked<T> {}
-impl<T: WorthEntity> std::fmt::Debug for Picked<T> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Holder(id) => f.debug_tuple("Holder").field(id).finish(),
-            Self::Choose(ids) => f.debug_tuple("Choose").field(ids).finish(),
-            Self::Gone => f.write_str("Gone"),
-            Self::Cleared => f.write_str("Cleared"),
-            Self::Withheld => f.write_str("Withheld"),
-        }
-    }
-}
-
-// v2-guard: plain-data
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BrokenPick {
-    pub row: EntityId,
-    pub entity: &'static str,
-    pub field: &'static str,
-    pub standing: NameStanding,
-}
+pub(crate) use worth_query_runtime::{BrokenPick, Picked};
 
 impl<P> PinnedSnapshot<P> {
     /// Mint from a disclosed live holder of this exact scheme.
     #[inline]
-    pub fn named<S: WorthNamingScheme<Target: WorthEntity>>(
+    pub(crate) fn named_inner<S: WorthNamingScheme<Target: WorthEntity>>(
         &self,
         row: EntityRef<S::Target>,
     ) -> Result<NamedRef<S>, Error>
@@ -83,7 +39,7 @@ impl super::PinnedCore {
         })
     }
 
-    pub(super) fn picked<E: WorthEntity, F: NameField, const I: u16>(
+    pub(crate) fn picked<E: WorthEntity, F: NameField, const I: u16>(
         &self,
         row: EntityRef<E>,
         field: FieldRef<E, F, I>,
@@ -171,7 +127,7 @@ impl super::PinnedCore {
         })
     }
 
-    pub(super) fn broken_references<G: WorthReferenceGate, O: WorthEntity>(
+    pub(crate) fn broken_references<G: WorthReferenceGate, O: WorthEntity>(
         &self,
         owner: EntityRef<O>,
     ) -> Result<Vec<BrokenPick>, Error> {

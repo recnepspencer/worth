@@ -5,6 +5,8 @@
 
 use worth_query_decl::{lowering::DisclosedField, Ability, PurposeId, Rights, Value};
 use worth_query_host::{Acted, Grant, GrantTarget, Run, SnapshotRead, MAIN};
+use worth_query_ops::OpsDraftAdvancedExt;
+use worth_query_ops::OpsSessionExt;
 
 use super::fixture::{
     editor_home, entrant, part, principal, text, Drafted, Edit, Order, Released, Supplier, Unit,
@@ -17,7 +19,7 @@ fn an_aspect_record_is_exclusive_with_its_group_and_disclosed_like_its_row() {
     let (bolt, _) = editor
         .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             let bolt = w.insert(part("bolt", 1, 1))?;
-            w.attach(bolt, Drafted { by: text("ada") })?;
+            w.set_aspect(bolt, Some(Drafted { by: text("ada") }))?;
             Ok(bolt)
         })
         .and_then(Acted::executed)
@@ -31,7 +33,7 @@ fn an_aspect_record_is_exclusive_with_its_group_and_disclosed_like_its_row() {
     assert_eq!(drafted.decode().unwrap().by, text::<16>("ada"));
     let both = editor
         .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.attach(bolt, Released { lot: 9 })
+            w.set_aspect(bolt, Some(Released { lot: 9 }))
         })
         .and_then(Acted::executed);
     assert!(
@@ -40,8 +42,8 @@ fn an_aspect_record_is_exclusive_with_its_group_and_disclosed_like_its_row() {
     );
     editor
         .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.detach::<Drafted>(bolt)?;
-            w.attach(bolt, Released { lot: 9 })
+            w.set_aspect::<Drafted>(bolt, None)?;
+            w.set_aspect(bolt, Some(Released { lot: 9 }))
         })
         .and_then(Acted::executed)
         .unwrap();
@@ -140,7 +142,7 @@ fn a_home_entity_lives_while_a_branch_row_references_it() {
     let (_home, editor) = editor_home();
     let ((acme, order), _) = editor
         .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            let acme = w.insert_home(Supplier { name: text("acme") })?;
+            let acme = w.insert(Supplier { name: text("acme") })?;
             Ok((acme, w.insert(Order { supplier: acme })?))
         })
         .and_then(Acted::executed)
@@ -151,7 +153,7 @@ fn a_home_entity_lives_while_a_branch_row_references_it() {
     );
     let early = editor
         .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.delete_home(acme)
+            w.delete(acme)
         })
         .and_then(Acted::executed);
     assert!(early.is_err(), "an order still names the supplier");
@@ -163,7 +165,7 @@ fn a_home_entity_lives_while_a_branch_row_references_it() {
         .unwrap();
     editor
         .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.delete_home(acme)
+            w.delete(acme)
         })
         .and_then(Acted::executed)
         .unwrap();
@@ -174,11 +176,14 @@ fn a_home_entity_lives_while_a_branch_row_references_it() {
     );
     let gesture = editor.begin_gesture().unwrap();
     let speculative = gesture
-        .act(Run::fresh(gesture.principal(), Edit {}), |w, _| {
-            w.insert_home(Supplier {
-                name: text("draft"),
-            })
-        })
+        .act(
+            Run::fresh(gesture.pin().unwrap().principal(), Edit {}),
+            |w, _| {
+                w.insert(Supplier {
+                    name: text("draft"),
+                })
+            },
+        )
         .and_then(Acted::executed)
         .map(|_| ());
     assert!(

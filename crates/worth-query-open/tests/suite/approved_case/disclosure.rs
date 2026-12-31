@@ -80,6 +80,6 @@ fn a_decoded_citation_cannot_reveal_an_answer_hidden_from_the_reviewer() {
     assert!(matches!(
         reader.plan_action(r.row.id(), r.input),
         Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound));
-    assert!(reader.approve(&r.plan).is_err());
+    assert!(reader.branches().approve(r.plan.proposal()).is_err());
     assert!(!r.progress(&r.plan).met());
 }

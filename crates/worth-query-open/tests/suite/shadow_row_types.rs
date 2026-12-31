@@ -15,6 +15,7 @@ use worth_query_decl::{
     BranchAuthorization, EntityDecl, Error as DeclError, InlineBytes, RebacPolicy, WorthAction,
     WorthBinaryValue, WorthEntity, WorthQuery, WorthRow,
 };
+use worth_query_host::SnapshotRead;
 use worth_query_host::{Error, Home, Pace, Session};
 use worth_query_open::{RamDisk, RamMedia};
 

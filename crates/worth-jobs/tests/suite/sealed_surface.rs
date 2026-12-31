@@ -42,9 +42,9 @@ const COMPILE_FAIL_CASES: [CompileFailCase; 11] = [
         crate_name: "ui_bypass_family",
         path: "tests/suite/ui/bypass_family.rs",
         expected_snippets: &[
-            "field _ of `Page` is derived",
+            "field _ of `valid::Page` is derived",
             "`Packed<JobAnswered>: Unpacked` is not satisfied",
-            "action `valid::Ask` does not declare that it writes `Page`",
+            "action `valid::Ask` does not declare that it writes `valid::Page`",
             "cannot find function, tuple struct or tuple variant `JobAnswered`",
             "ByJob<_>>: Unpacked` is not satisfied",
         ],
@@ -112,7 +112,7 @@ const COMPILE_FAIL_CASES: [CompileFailCase; 11] = [
         crate_name: "ui_plugin_session_escape",
         path: "tests/suite/ui/plugin_session_escape.rs",
         expected_snippets: &[
-            "error[E0599]: no method named `add_member` found for reference `&PluginSession<P>`",
+            "error[E0599]: no method named `set_member` found for reference `&PluginSession<P>`",
             "error[E0599]: no method named `reclaim_pages` found for reference `&PluginSession<P>`",
             "error[E0599]: no method named `home` found for reference `&PluginSession<P>`",
             "error[E0616]: field `session` of struct `PluginSession` is private",

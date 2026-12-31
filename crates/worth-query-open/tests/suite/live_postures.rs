@@ -10,6 +10,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_ops::OpsSessionExt;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::{Ability, EntityId, Rights, Timestamp};
 use worth_query_host::{
@@ -89,7 +91,7 @@ fn a_lapse_with_no_commit_reaches_every_live_handle_at_its_boundary() {
     let mut stream = reader.changes().unwrap();
     let mut page = Held::new(reader.live(PartsByName, Pace::immediate()).unwrap());
     let live = reader.live(PartsByName, Pace::immediate()).unwrap();
-    let mut total = live.fold(Part::X);
+    let mut total = live.with_fold(Part::X);
     assert_eq!(page.poll(), Seen::Rows(1));
     total.poll().unwrap();
     assert_eq!(total.folded().unwrap().count, 1);
@@ -244,8 +246,9 @@ fn display_withdraws_when_access_opens_without_a_commit() {
         .shown()
         .unwrap()
         .pin()
-        .query_all(PartsByName)
+        .query_with(PartsByName, worth_query_host::QueryOptions::All)
         .unwrap()
+        .rows()
         .is_empty());
     assert_eq!(d.next_wake().unwrap(), Some(start));
     clock.advance(Duration::from_secs(1)).unwrap();
@@ -255,8 +258,9 @@ fn display_withdraws_when_access_opens_without_a_commit() {
         offered(&mut d)
             .shown()
             .pin()
-            .query_all(PartsByName)
+            .query_with(PartsByName, worth_query_host::QueryOptions::All)
             .unwrap()
+            .rows()
             .len(),
         1
     );

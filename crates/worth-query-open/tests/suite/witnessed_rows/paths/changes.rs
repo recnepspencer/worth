@@ -2,7 +2,8 @@ use super::*;
 use crate::suite::fixture::{grant, OWNER};
 use crate::suite::one_job::AskOnce;
 use worth_query_decl::Ability;
-use worth_query_host::{Draft, Error, GrantTarget, Session, SnapshotRead, MAIN};
+use worth_query_host::{Draft, Error, GrantTarget, Session, MAIN};
+use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 pub(super) fn edit<T>(
     s: &Session<Assembly>,
@@ -23,7 +24,7 @@ fn poses(s: &Session<Assembly>, root: EntityRef<Root>, pose: i64) -> Vec<(Entity
         .complete()
         .unwrap()
         .into_iter()
-        .map(|row| (row.id().id(), row.decode().unwrap().pose))
+        .map(|row| (row.0.id(), row.1.decode().unwrap().pose))
         .collect()
 }
 

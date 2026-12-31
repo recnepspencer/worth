@@ -2,6 +2,7 @@
 //! kept or served as an answer: not a child that carried on, not a parent
 //! that handled the refusal.
 use std::sync::{Arc, Mutex};
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_host::{ChargedBytes, Confined, Error, Home, Session, Work};
 
@@ -84,14 +85,18 @@ impl Tolerant {
 #[test]
 fn a_cancelled_batch_refuses_and_leaves_no_answer_that_carried_on() {
     for count in [0, 4] {
-        let cancel = worth_query_host::CancellationSource::new();
+        let cancel = worth_query_ops::CancellationSource::new();
         let stop = cancel.token();
         // Every child is interrupted, and none of them looks.
         let t = Tolerant::new(count).with(move |_, _| {
             cancel.cancel();
             Ok(())
         });
-        let job = t.s.compute_job(budget(1_000, 1 << 20), stop).unwrap();
+        let job =
+            t.s.pin()
+                .unwrap()
+                .compute_job(budget(1_000, 1 << 20), stop)
+                .unwrap();
         let stopped = job.run(|ctx| {
             let answer = report(ctx, &Tolerant::fan());
             // The parent answered 0, which the stop overrides.

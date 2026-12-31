@@ -289,9 +289,9 @@ fn journey(workers: usize) -> (Vec<Vec<u64>>, Vec<u8>) {
         .unwrap();
     results.push(answer(&s));
     assert_eq!(results[1], [3, 30, 3]);
-    s.undo(&s.branch_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), results[0]);
-    s.redo(&s.branch_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), results[1]);
     let fork = s.branches().create("alternate").unwrap();
     s.branches().switch(fork).unwrap();

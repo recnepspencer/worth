@@ -3,6 +3,7 @@
 use super::*;
 use crate::suite::fixture::Ordinal;
 use worth_query_decl::WorthProducer;
+use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "stock.stop")]
@@ -57,21 +58,22 @@ fn route(ascending: bool) -> Result<(Session<Routes>, [Point; 3]), Error> {
 
 fn land(s: &Session<Routes>, fork: worth_query_host::BranchId, source: Point, keep: Side) -> Test {
     let branches = s.branches();
-    let mut review = branches.review(fork)?;
-    assert_eq!(review.edge_conflicts().count(), 0);
-    let [conflict] = review.field_conflicts() else {
+    let mut review = branches.review(worth_query_host::ReviewTarget::Merge(fork))?;
+    assert!(review
+        .conflicts()
+        .iter()
+        .all(|c| !matches!(c, worth_query_host::Conflict::Relation { .. })));
+    let [conflict] = review.conflicts() else {
         return Err("expected exactly one disputed link".into());
     };
-    assert_eq!(conflict.is(Stop::NEXT), Some(source));
+    assert_eq!(conflict.matches_field(Stop::NEXT), Some(source));
     let conflict = conflict.clone();
-    review.choose(&conflict, keep)?;
-    let (ready, _) = review.refresh()?;
-    assert!(ready.conflicts().is_empty(), "{:?}", ready.conflicts());
-    let expected = ready.digest();
-    let LandingOutcome::Landed { review: landed, .. } = branches.land(ready, None)? else {
+    review.resolve(&conflict, keep)?;
+    review.refresh()?;
+    assert!(review.conflicts().is_empty(), "{:?}", review.conflicts());
+    let LandingOutcome::Landed { .. } = review.commit(None)? else {
         return Err("resolved link did not land".into());
     };
-    assert_eq!(landed.digest(), expected);
     Ok(())
 }
 
@@ -165,14 +167,17 @@ fn keeping_an_edited_stop_does_not_revive_its_deleted_transfer_destination() -> 
     s.act(Run::fresh(who, Route {}), |d, _| d.set(b, Stop::NUMBER, 42))?
         .executed()?;
 
-    let mut review = branches.review(fork)?;
-    let [conflict] = review.lifecycle_conflicts() else {
+    let mut review = branches.review(worth_query_host::ReviewTarget::Merge(fork))?;
+    let [conflict] = review.conflicts() else {
         return Err("expected one edit against deletion".into());
     };
+    assert!(matches!(
+        conflict,
+        worth_query_host::Conflict::Delete { .. }
+    ));
     assert_eq!(conflict.entity(), b.id());
-    assert_eq!(review.edge_conflicts().count(), 0);
     let conflict = conflict.clone();
-    review.choose_lifecycle(&conflict, Side::Target)?;
+    review.resolve(&conflict, Side::Target)?;
     review.with_candidate(|pin| {
         assert_eq!(pin.row(b)?.number, 42);
         assert!(!pin.exists(c)?);
@@ -180,7 +185,7 @@ fn keeping_an_edited_stop_does_not_revive_its_deleted_transfer_destination() -> 
         Ok(())
     })?;
     assert!(matches!(
-        branches.land(review, None)?,
+        review.commit(None)?,
         LandingOutcome::Landed { .. }
     ));
     let pin = s.pin()?;

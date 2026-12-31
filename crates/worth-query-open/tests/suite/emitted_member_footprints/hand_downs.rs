@@ -29,7 +29,7 @@ fn hand_down(from: usize, gesture: bool) -> Result<u64, Error> {
             })
             .and_then(Acted::executed)?;
         }
-        g.adopt()?;
+        g.adopt(None)?;
     } else {
         let branches = w.s.branches();
         let source = branches.create("hand-down").unwrap();

@@ -2,6 +2,7 @@
 //! a tracked read: the tracer re-runs when a traced name is born, split,
 //! merged, kept by a merge or retired, never for a naming write elsewhere,
 //! and it reads each name exactly as a pinned snapshot does.
+use worth_query_ops::OpsCommittedExt;
 mod lookups;
 mod order;
 

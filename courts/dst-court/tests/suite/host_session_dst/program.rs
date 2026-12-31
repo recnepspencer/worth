@@ -8,15 +8,15 @@
 //! branches nothing may fork from.
 
 use std::sync::Arc;
+use worth_query_host::SnapshotRead;
 
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Rights,
     ScopeKey, SecretField, WorthAction, WorthBranch, WorthEntity, WorthProducer, WorthQuery,
     WorthRelation,
 };
-use worth_query_host::{HomeId, RawBytes};
+use worth_query_host::HomeId;
 use worth_query_open::{HomeBuilder, HomeConfig, ManualClock};
-use worth_query_ops::{EffectIntent, EffectPayload};
 
 #[derive(WorthEntity)]
 #[worth(name = "dst.folder")]
@@ -89,6 +89,17 @@ pub struct Edit {}
 #[worth(prefix = "release/", forbid_branch_from, forbid_delete)]
 pub struct Release;
 
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "dst.vault_notice")]
+pub struct VaultNotice {
+    pub operation: u64,
+}
+
+impl worth_query_decl::WorthEffect for VaultNotice {
+    const DESTINATION: u64 = 9;
+    const OPERATION: u64 = 1;
+}
+
 worth_program! {
     pub struct Vault;
     name: "dst.vault",
@@ -97,6 +108,7 @@ worth_program! {
     relations: [FiledIn, Flagged],
     queries: [Docs],
     actions: [Edit, Notify, Book],
+    effects: [VaultNotice],
     producers: [Weight], recipes: [Seen],
     branches: [Release],
     authorization: BranchAuthorization::all_from(
@@ -122,14 +134,8 @@ pub fn weight(size: i64, cost: i64) -> i64 {
     size * 3 + cost
 }
 
-pub fn intent(operation: u64) -> EffectIntent {
-    let bytes = RawBytes::try_new(b"notify".to_vec()).expect("inline bytes");
-    EffectIntent {
-        destination: 9,
-        operation,
-        payload: EffectPayload::Inline(bytes),
-        max_sends: None,
-    }
+pub fn notice(operation: u64) -> VaultNotice {
+    VaultNotice { operation }
 }
 
 /// The program's home builder on `media`, its producer and schedules

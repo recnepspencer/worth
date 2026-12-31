@@ -12,8 +12,9 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, RebacPolicy, Rights, ScopeKey,
     Timestamp, WorthAction, WorthEntity, WorthObservedChannel, WorthRelation,
 };
-use worth_query_host::{Grant, GrantTarget, Home, HomeId, ObservedValue, Run, MAIN};
+use worth_query_host::{Grant, GrantTarget, Home, HomeId, Run, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::{ObservedValue, OpsDraftAdvancedExt, OpsSessionExt};
 
 #[derive(Debug, PartialEq, WorthObservedChannel)]
 #[worth(

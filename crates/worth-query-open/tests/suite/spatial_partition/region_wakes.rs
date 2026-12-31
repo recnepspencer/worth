@@ -6,6 +6,7 @@ use super::*;
 use crate::suite::one_job::{runs, SaveOnce};
 use worth_query_decl::Ability;
 use worth_query_host::{GrantTarget, SnapshotRead};
+use worth_query_ops::OpsCommittedExt;
 use worth_query_ops::ProducerStats;
 
 #[derive(WorthEntity)]

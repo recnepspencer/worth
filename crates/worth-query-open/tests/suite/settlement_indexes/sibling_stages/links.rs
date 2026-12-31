@@ -1,5 +1,6 @@
 use super::*;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsReadExt;
 
 #[derive(worth_query_decl::WorthRelation)]
 #[worth(name="schedule.assigned_to",from=Inspection,to=Track)]

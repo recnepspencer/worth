@@ -25,7 +25,7 @@ impl<'read, P, W> Confined<'read, P, W> {
     ///     worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy,
     ///     WorthAction, WorthApprovalCase, WorthEntity,
     /// };
-    /// use worth_query_host::{CaseOutput, Confined, Error};
+    /// use worth_query_host::{CaseOutput, Confined, Error, SnapshotRead};
     ///
     /// #[derive(WorthEntity)]
     /// #[worth(name = "shop.item")]

@@ -8,6 +8,7 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::{OpsSessionBranchesExt, PinnedSnapshotOpsExt};
 
 use worth_id::HomeId;
 use worth_query_decl::{
@@ -81,9 +82,9 @@ fn positive_controls_compile_for_backup_and_job_doors() {
     fn tally<P>(session: &Session<P>, rows: &[EntityId]) -> Result<usize, Error> {
         const UNITS: NonZeroU64 = NonZeroU64::MIN.saturating_add(999);
         const BYTES: NonZeroU64 = NonZeroU64::MIN.saturating_add(4_095);
-        let job = session.compute_job(
+        let job = session.pin()?.compute_job(
             ExecutionBudget::bounded(UNITS, BYTES),
-            worth_query_host::CancellationSource::new().token(),
+            worth_query_ops::CancellationSource::new().token(),
         )?;
         let (seen, _ledger) = job.run(|ctx| {
             let seen = ctx.work().map_ordered(rows, |piece, _| {

@@ -133,7 +133,7 @@ fn touching(
                 let sent = u32::try_from(occurrence.ordinal()).unwrap_or(u32::MAX);
                 w.set(row, Ticket::SENT, sent)
             })
-            .bind_schedule::<Notify>(|w, occurrence| w.send_effect(intent(occurrence.ordinal())))
+            .bind_schedule::<Notify>(|w, occurrence| w.send(&intent(occurrence.ordinal())))
             .open()
             .unwrap();
     (home, target)

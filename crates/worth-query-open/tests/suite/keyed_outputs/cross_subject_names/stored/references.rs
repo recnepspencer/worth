@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::{OpsCommittedExt, OpsConflictReviewExt, OpsDraftAdvancedExt, OpsReadExt};
 
 #[test]
 fn foreign_and_absent_roots_refuse_assignment_before_any_callback() {
@@ -157,7 +158,7 @@ fn a_new_standing_waits_for_the_parcel_writer_to_finish_retiring_its_target() {
 
 #[test]
 fn two_buyers_follow_the_destination_holder_after_independent_emission() {
-    use worth_query_host::Picked;
+    use worth_query_ops::Picked;
     let home = open(&RamDisk::new(), &Arc::default());
     let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
     let supplier = act(&s, |d| d.insert(Warehouse { revision: 0 }));
@@ -184,7 +185,10 @@ fn two_buyers_follow_the_destination_holder_after_independent_emission() {
     let (imported, source) = buy(fork);
     let (local, destination) = buy(MAIN);
     assert_ne!(source, destination);
-    let review = s.branches().review(fork).unwrap();
+    let review = s
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
     assert!(!review.fast_forward());
     assert!(review.conflicts().is_empty());
     s.branches().merge_branch(fork, None, None).unwrap();
@@ -205,7 +209,7 @@ fn two_buyers_follow_the_destination_holder_after_independent_emission() {
 
 #[test]
 fn reused_parent_key_across_subjects_starts_a_fresh_split() {
-    use worth_query_host::Picked;
+    use worth_query_ops::Picked;
     for keep_side in [false, true] {
         for position in 0..3 {
             let home = open(&RamDisk::new(), &Arc::default());

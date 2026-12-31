@@ -6,6 +6,7 @@
 use worth_jobs::{Error, PluginHost, PluginManifest, PluginState};
 use worth_query_decl::Timestamp;
 use worth_query_host::PrincipalStatus;
+use worth_query_ops::OpsGovernanceTxExt;
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::plugin_world::{key, spec, ShipOrder, SyncOrder, Test, World, ENDPOINT, ERP, SHIPPING};

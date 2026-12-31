@@ -7,6 +7,7 @@
 //! holding the event once, sealed against its integration principal.
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use worth_query_ops::OpsGovernanceTxExt;
 
 use worth_jobs::{
     AdmissionMode, Error, ExternalVersion, HmacVerifier, InboxKey, InboxStatus, OutOfOrderPolicy,

@@ -8,6 +8,7 @@ use crate::suite::fixture::cad;
 use worth_query_decl::PurposeId;
 use worth_query_host::{Acted, HomeId, RunKey, SnapshotRead};
 use worth_query_open::{CursorKey, FsMedia, HomeConfig, RamDisk, RamMedia};
+use worth_query_ops::OpsSessionExt;
 
 #[test]
 fn a_lost_reply_replays_from_bytes_in_a_fresh_process() {
@@ -23,14 +24,21 @@ fn a_lost_reply_replays_from_bytes_in_a_fresh_process() {
             let session = home.session(principal(&home, "writer", EDITOR)).unwrap();
             let shown = session.durable_shown().unwrap();
             let payload = [29; 32];
-            let key = RunKey::unbounded([17; 32]).with_request(payload);
-            let mut saved = key.raw().to_vec();
+            let raw = [17u8; 32];
+            let key = RunKey::unbounded(raw).with_request(payload);
+            let mut saved = raw.to_vec();
             saved.extend_from_slice(&payload);
             saved.extend_from_slice(&shown.review_token().unwrap());
             session
-                .act_reviewed::<ApplyBatch, _>(shown.head(), key, session.principal(), None, |d| {
-                    d.insert(part("reviewed", i64::from(payload[0]), 2))
-                })
+                .act(
+                    worth_query_host::Run::reviewed(
+                        shown.head(),
+                        key,
+                        session.principal(),
+                        ApplyBatch {},
+                    ),
+                    |d, _| d.insert(part("reviewed", i64::from(payload[0]), 2)),
+                )
                 .and_then(Acted::executed)
                 .unwrap();
             assert_ne!(session.branch_head().unwrap(), *shown.head().position());
@@ -60,10 +68,13 @@ fn a_lost_reply_replays_from_bytes_in_a_fresh_process() {
             let mut runs = 0;
             let mut retry = |digest| {
                 let key = RunKey::unbounded(raw).with_request(digest);
-                session.act_reviewed::<ApplyBatch, _>(&reviewed, key, who, None, |_| {
-                    runs += 1;
-                    Ok(())
-                })
+                session.act(
+                    worth_query_host::Run::reviewed(&reviewed, key, who, ApplyBatch {}),
+                    |_, _| {
+                        runs += 1;
+                        Ok(())
+                    },
+                )
             };
             let result = retry(payload);
             assert!(matches!(result, Ok(Acted::Replayed { .. })), "{result:?}");
@@ -156,9 +167,15 @@ fn a_reviewed_publication_survives_checkpoint_inspection_and_isolated_restore() 
         let token = shown.review_token().unwrap();
         let key = RunKey::unbounded([31; 32]).with_request([17; 32]);
         let (row, _) = editor
-            .act_reviewed::<ApplyBatch, _>(shown.head(), key, editor.principal(), None, |draft| {
-                draft.insert(part("reviewed", 17, 2))
-            })
+            .act(
+                worth_query_host::Run::reviewed(
+                    shown.head(),
+                    key,
+                    editor.principal(),
+                    ApplyBatch {},
+                ),
+                |draft, _| draft.insert(part("reviewed", 17, 2)),
+            )
             .and_then(Acted::executed)
             .unwrap();
         let head = editor.pin().unwrap().commit();
@@ -174,12 +191,9 @@ fn a_reviewed_publication_survives_checkpoint_inspection_and_isolated_restore() 
         assert_eq!(receipt.cut.main, head);
         let review = editor.decode_reviewed_head(&token).unwrap();
         assert!(matches!(
-            editor.act_reviewed::<ApplyBatch, ()>(
-                &review,
-                key,
-                editor.principal(),
-                None,
-                |_| panic!("repeated publication"),
+            editor.act(
+                worth_query_host::Run::reviewed(&review, key, editor.principal(), ApplyBatch {}),
+                |_, _| -> Result<(), worth_query_host::Error> { panic!("repeated publication") }
             ),
             Ok(Acted::Replayed { .. })
         ));

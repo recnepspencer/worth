@@ -1,4 +1,5 @@
 //! The field owns one merge choice, including both halves of the selected edge.
+use worth_query_ops::OpsReadExt;
 mod settlement;
 use super::fixture::{config, grant, principal, EDITOR, OWNER};
 use worth_query_decl::{
@@ -107,16 +108,28 @@ fn destination_changes_once() -> Test {
     branches.switch(MAIN)?;
     change(Some(bins[2]))?;
     check(&s, item, bins, Some(bins[2]))?;
-    let mut review = branches.review(fork)?;
-    assert_eq!(review.edge_conflicts().count(), 0);
-    let [conflict] = review.field_conflicts() else {
+    let mut review = branches.review(worth_query_host::ReviewTarget::Merge(fork))?;
+    assert_eq!(
+        review
+            .conflicts()
+            .iter()
+            .filter(|c| matches!(
+                c,
+                worth_query_host::Conflict::Relation { .. }
+                    | worth_query_host::Conflict::Name { .. }
+                    | worth_query_host::Conflict::Unique { .. }
+            ))
+            .count(),
+        0
+    );
+    let [conflict] = review.conflicts() else {
         return Err("expected a single field conflict".into());
     };
-    assert_eq!(conflict.is(Movement::BIN), Some(item));
+    assert_eq!(conflict.matches_field(Movement::BIN), Some(item));
     let conflict = conflict.clone();
-    review.choose(&conflict, Side::Source)?;
+    review.resolve(&conflict, Side::Source)?;
     assert!(matches!(
-        branches.land(review, None)?,
+        review.commit(None)?,
         LandingOutcome::Landed { .. }
     ));
     check(&s, item, bins, Some(bins[1]))?;
@@ -292,12 +305,13 @@ fn adopting_a_gesture_that_deletes_a_linked_source_removes_its_incidence() -> Te
     let stock = Stock::new(true)?;
     let gesture = stock.s.begin_gesture()?;
     gesture
-        .act(Run::fresh(gesture.principal(), Move {}), |d, _| {
-            d.delete(stock.item)
-        })?
+        .act(
+            Run::fresh(gesture.pin().unwrap().principal(), Move {}),
+            |d, _| d.delete(stock.item),
+        )?
         .executed()?;
     stock.unrelated()?;
-    gesture.adopt()?;
+    gesture.adopt(None)?;
     stock.gone()
 }
 
@@ -345,16 +359,28 @@ fn a_concurrent_target_delete_is_reviewed_once_on_the_source_field() -> Test {
                 })?
                 .executed()?;
             }
-            let mut review = branches.review(fork)?;
-            assert_eq!(review.edge_conflicts().count(), 0);
-            let [conflict] = review.field_conflicts() else {
+            let mut review = branches.review(worth_query_host::ReviewTarget::Merge(fork))?;
+            assert_eq!(
+                review
+                    .conflicts()
+                    .iter()
+                    .filter(|c| matches!(
+                        c,
+                        worth_query_host::Conflict::Relation { .. }
+                            | worth_query_host::Conflict::Name { .. }
+                            | worth_query_host::Conflict::Unique { .. }
+                    ))
+                    .count(),
+                0
+            );
+            let [conflict] = review.conflicts() else {
                 return Err("expected a reference conflict".into());
             };
-            assert_eq!(conflict.is(Movement::BIN), Some(item));
+            assert_eq!(conflict.matches_field(Movement::BIN), Some(item));
             let conflict = conflict.clone();
-            review.choose(&conflict, keep)?;
+            review.resolve(&conflict, keep)?;
             assert!(matches!(
-                branches.land(review, None)?,
+                review.commit(None)?,
                 LandingOutcome::Landed { .. }
             ));
             if keep == linking {

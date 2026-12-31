@@ -116,7 +116,9 @@ fn sample(
     assert_eq!(pin.row(booking)?.track, track);
     let mut bytes = track.id().to_le_bytes().to_vec();
     bytes.extend(booking.id().to_le_bytes());
-    let checks = pin.query_all(Checks)?;
+    let checks = pin
+        .query_with(Checks, worth_query_host::QueryOptions::All)?
+        .into_rows();
     assert_eq!(checks.len(), 2);
     for (check, time) in checks.iter().zip([10, 30]) {
         let id = check.id()?;

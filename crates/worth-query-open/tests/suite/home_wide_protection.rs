@@ -7,6 +7,8 @@
 
 use worth_query_decl::{Ability, EntityId};
 use worth_query_host::{GrantTarget, MAIN};
+use worth_query_ops::OpsDraftAdvancedExt;
+use worth_query_ops::OpsSessionExt;
 
 use super::delegated_grants::{reads, refused_on, teams};
 use super::fixture::org::{chart, organize, owner_grant, staff, Employee, Team, STAFF, TEAM_A};

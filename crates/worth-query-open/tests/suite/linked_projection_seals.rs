@@ -369,7 +369,9 @@ fn linked_dependencies_follow_retargets_candidates_and_cold_edits() -> Test {
     })?;
     s.branches().switch(MAIN)?;
     edit(&s, |d| d.set(a, Bundle::MANIFEST, 13))?;
-    let review = s.branches().review(fork)?;
+    let review = s
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(fork))?;
     assert_eq!(
         review.with_candidate(|p| p.output::<Geometry>(id))?,
         Some(13)

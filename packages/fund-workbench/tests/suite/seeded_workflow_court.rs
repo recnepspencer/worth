@@ -12,8 +12,9 @@ use fund_workbench::*;
 use std::{collections::BTreeMap, num::NonZeroUsize, time::Duration};
 use worth_jobs::ReadPin;
 use worth_query_decl::{CheckVerdict, GroupRef, Label, NameStanding, Reduced, Timestamp};
-use worth_query_host::{LandingOutcome, Run, SnapshotRead, Standing};
+use worth_query_host::{LandingOutcome, QueryOptions, ReviewTarget, Run, SnapshotRead, Standing};
 use worth_query_open::MemoBudget;
+use worth_query_ops::OpsReadinessExt;
 
 struct Ledger {
     trades: BTreeMap<u64, i64>,
@@ -36,7 +37,7 @@ impl Ledger {
         let net = self.net();
         let pin = s.pin()?;
         let mut actual = BTreeMap::new();
-        for row in pin.query_all(Positions)? {
+        for row in pin.query_with(Positions, QueryOptions::All)?.into_rows() {
             let lot = pin.row(row.id()?)?;
             if lot.desk == m.desk {
                 assert!(actual.insert(lot.number, lot.value_cents).is_none());
@@ -257,24 +258,26 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                     .executed()?;
                 }
                 Edit => {
-                    stage_trade(&s, current()?, -12_000)?.adopt()?;
+                    stage_trade(&s, current()?, -12_000)?.adopt(None)?;
                     ledger.trades.insert(ticket, -12_000);
                 }
                 Undo => {
-                    s.undo(&s.branch_head()?)?;
+                    s.history().undo(&s.branch_head()?)?;
                     ledger.trades.insert(ticket, amount);
                 }
                 Fork => {
                     let fork = s.branches().create(&format!("scenario-{month}"))?;
                     let draft = h.session(trader)?;
                     draft.branches().switch(fork)?;
-                    stage_trade(&draft, current()?, -amount)?.adopt()?;
+                    stage_trade(&draft, current()?, -amount)?.adopt(None)?;
                     branch = Some(fork);
                 }
                 Land => {
-                    let review = s.branches().review(branch.ok_or("no branch")?)?;
+                    let review = s
+                        .branches()
+                        .review(ReviewTarget::Merge(branch.ok_or("no branch")?))?;
                     assert!(matches!(
-                        s.branches().land(review, None)?,
+                        review.commit(None)?,
                         LandingOutcome::Landed { .. }
                     ));
                     ledger.trades.insert(ticket, -amount);
@@ -306,23 +309,23 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                 Race => {
                     let (row, frame) = pending.take().ok_or("no attempt")?;
                     stale_completion(custody.as_ref().ok_or("no service")?, frame, || {
-                        stage_trade(&s, current()?, amount + 1)?.adopt()?;
+                        stage_trade(&s, current()?, amount + 1)?.adopt(None)?;
                         Ok(())
                     })?;
                     ledger.trades.insert(ticket, amount + 1);
                     assert!(matches!(
                         s.pin()?.standing(row)?,
-                        Some(Standing::Retired(_))
+                        Some(Standing::Retired { .. })
                     ));
                 }
                 Complete => {
                     let (row, frame) = pending.take().ok_or("no attempt")?;
                     custody.as_ref().ok_or("no service")?.complete(frame)?;
                     let p = s.pin()?;
-                    let Some(Standing::Current(answer)) = p.standing(row)? else {
+                    let Some(Standing::Current { value: answer, .. }) = p.standing(row)? else {
                         return Err("no worker answer".into());
                     };
-                    let losses = reference_losses(ledger.net(), 1000, answer.value())?;
+                    let losses = reference_losses(ledger.net(), 1000, &answer)?;
                     for (bucket, group) in losses.as_chunks::<100>().0.iter().enumerate() {
                         let bucket = u32::try_from(bucket)?;
                         let part = p.part::<VarScenarioSliceRow>(row, (10, bucket))?;
@@ -330,7 +333,7 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                             (part.horizon_days, part.quantile_bucket, part.path_count),
                             (10, bucket, 100)
                         );
-                        assert_eq!(part.question, answer.value().question);
+                        assert_eq!(part.question, answer.question);
                         assert_eq!(
                             real(part.min_loss_cents)?,
                             *group.first().ok_or("empty bucket")?
@@ -365,7 +368,8 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                     h.session(if a { first } else { second })?
                         .branches()
                         .approve(proposal)?;
-                    let progress = s.approval_readiness(proposal)?;
+                    let readiness = s.branches().approval_readiness(proposal)?;
+                    let progress = readiness.details();
                     let [(_, votes)] = progress.approvals.as_slice() else {
                         return Err("missing votes".into());
                     };

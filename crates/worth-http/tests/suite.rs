@@ -21,6 +21,7 @@ mod suite {
     mod publication;
     mod refusal_twins;
     mod requests;
+    mod schema_action_admission;
     mod session_standing;
     mod sessions;
     mod single_flight;

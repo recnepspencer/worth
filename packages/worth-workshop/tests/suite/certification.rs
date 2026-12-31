@@ -18,10 +18,10 @@ use worth_query_decl::{
     RebacPolicy, Rights, WorthAction, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
-    Acted, Confined, Grant, GrantTarget, Home, RawBytes, Run, Session, Standing, MAIN,
+    Acted, Confined, Grant, GrantTarget, Home, Run, Session, SnapshotRead, Standing, MAIN,
 };
 use worth_query_open::{HomeConfig, RamMedia};
-use worth_query_ops::{EffectIntent, EffectPayload};
+use worth_query_ops::OpsSessionExt;
 use worth_workshop::{
     erp_sync_manifest, order_scope, ErpAck, PoRef, ERP_SYNC, PRICE_INTAKES, SYNC_LEASE,
 };
@@ -83,6 +83,17 @@ pub struct Syncs;
 #[worth(name = "relay.ship", writes(Handoff, Synced, JobRun), effect = external)]
 pub struct Ship {}
 
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "relay.parcel_send")]
+pub struct ParcelSend {
+    pub number: u64,
+}
+
+impl worth_query_decl::WorthEffect for ParcelSend {
+    const DESTINATION: u64 = 1;
+    const OPERATION: u64 = 1;
+}
+
 worth_program! {
     pub struct Relay;
     name: "relay",
@@ -92,7 +103,7 @@ worth_program! {
     queries: [Parcels, Syncs],
     actions: [Ship, Receive],
     recipes: [Handing],
-    effects: [JobDispatch<ReviewedSync>],
+    effects: [JobDispatch<ReviewedSync>, ParcelSend],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -132,14 +143,7 @@ impl AdmissionPluginBench for Bench {
         let shipped = home
             .session(clerk)?
             .act(Run::fresh(clerk, Ship {}), |draft, _| {
-                use worth_query_ops::OpsDraftExt;
-                let payload = EffectPayload::Inline(RawBytes::try_new(b"parcel".to_vec())?);
-                draft.send_effect(EffectIntent {
-                    destination: 1,
-                    operation: number,
-                    payload,
-                    max_sends: None,
-                })?;
+                draft.send(&ParcelSend { number })?;
                 Ok(())
             });
         shipped.and_then(Acted::executed).map(|_| ())
@@ -231,8 +235,8 @@ pub(super) fn ask(
 /// The acknowledgement `reader` finds standing at `row`.
 fn synced(reader: &Session<Relay>, row: EntityRef<Synced>) -> Test<Option<ErpAck>> {
     Ok(match reader.pin()?.standing(row)? {
-        Some(Standing::Current(found)) => Some(found.value().clone()),
-        Some(Standing::Open | Standing::Retired(_) | Standing::Expired { .. }) | None => None,
+        Some(Standing::Current { value, .. }) => Some(value),
+        Some(Standing::Open | Standing::Retired { .. } | Standing::Expired { .. }) | None => None,
     })
 }
 
@@ -353,7 +357,7 @@ pub(super) fn protected_main(w: &World) -> Test<worth_devtools::QuarantineObserv
     let mut reviewed_result_on_main = false;
     if quorum_refused && !refusal_moved_main {
         let review = jobs.intakes().preview_land(&buyer, intake)?;
-        let approval = buyer.branches().approve(review.proposal())?;
+        let approval = buyer.branches().approve(review.proposal()?)?;
         jobs.intakes().land(
             PRICE_INTAKES,
             &lead,

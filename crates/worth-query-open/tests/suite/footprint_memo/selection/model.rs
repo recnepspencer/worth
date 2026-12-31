@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 // An independent model of a single replaceable component. Every demand
 // compares the warm answer to both the model and a newly built home.
@@ -111,6 +112,8 @@ fn seeded_actions_match_a_fresh_home_and_the_kit_model() {
             6 => {
                 let cancel = CancellationSource::new();
                 let job = s
+                    .pin()
+                    .unwrap()
                     .compute_job(budget(1000, 1 << 20), cancel.token())
                     .unwrap();
                 *interrupt.lock().unwrap() = Some(cancel);
@@ -133,12 +136,12 @@ fn seeded_actions_match_a_fresh_home_and_the_kit_model() {
             }
             8 => {
                 edit(&s, |d| d.set(child, Item::SKU, value));
-                s.undo(&s.branch_head().unwrap()).unwrap();
+                s.history().undo(&s.branch_head().unwrap()).unwrap();
                 assert_eq!(
                     demand(&home, &home.session(reader).unwrap(), kit).0,
                     model.answer()
                 );
-                s.redo(&s.branch_head().unwrap()).unwrap();
+                s.history().redo(&s.branch_head().unwrap()).unwrap();
                 model.sku = value;
             }
             _ => {

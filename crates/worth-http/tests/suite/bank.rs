@@ -10,7 +10,9 @@ use worth_query_decl::{
     Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate, WorthQuery,
     WorthRelation,
 };
-use worth_query_host::{Grant, GrantTarget, Grouped, Home, HomeId, Live, Pace, Run, Session, MAIN};
+use worth_query_host::{
+    Grant, GrantTarget, Home, HomeId, Live, LiveGroup, Pace, Run, Session, MAIN,
+};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 pub type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -44,6 +46,32 @@ pub struct BackedBy;
 #[derive(WorthAction)]
 #[worth(name = "bank.update", writes(Customer, Account, BackedBy))]
 pub struct Update {}
+
+#[derive(WorthAction)]
+#[worth(name = "bank.deposit", writes(Customer, Account, BackedBy))]
+pub struct Deposit {
+    pub amount: i64,
+}
+
+#[derive(WorthAction)]
+#[worth(name = "bank.set_flag", writes(Account))]
+pub struct SetFlagAction {
+    pub enabled: bool,
+    pub revision: u32,
+}
+
+#[derive(WorthAction)]
+#[worth(name = "bank.wide", writes(Account))]
+pub struct WideAction {
+    pub signed: i64,
+    pub unsigned: u64,
+}
+
+#[derive(WorthAction)]
+#[worth(name = "bank.change", writes(Account))]
+pub struct ChangeAction {
+    pub enabled: bool,
+}
 
 #[derive(Default, WorthQuery)]
 #[worth(name="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
@@ -104,7 +132,7 @@ worth_program! {
     name: "bank",
     entities: [Customer, Account],
     relations: [BackedBy],
-    actions: [Update],
+    actions: [Update, Deposit, SetFlagAction, WideAction, ChangeAction],
     queries: [Board, Owners, Flags],
     branches: [Main], policies: [BankPolicy],
     authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through(BackedBy::RELATION.kind()))
@@ -122,14 +150,28 @@ impl QueryCodec<Board> for Json {
 }
 impl GroupCodec<Board> for Json {
     type Key = i64;
-    fn group<P>(live: Live<P, Board>) -> Live<P, Board, Grouped<i64>> {
-        live.group_by(Account::REGION).fold(Account::BALANCE)
+    fn group<P>(live: Live<P, Board>) -> LiveGroup<P, Board, i64> {
+        live.grouped(Account::REGION, Account::BALANCE)
     }
     const KEY: JsonGroupKey<i64> = JsonGroupKey::scalar();
 }
-impl ActionCodec<Update> for Json {
-    type Input = i64;
+impl ActionCodec<Deposit> for Json {
     type Output = i64;
+    fn decode_input(json: &Value) -> Result<Deposit, Error> {
+        if let Some(amount) = json.as_i64() {
+            Ok(Deposit { amount })
+        } else {
+            let map = json.as_object().ok_or(Error::Invalid)?;
+            if map.len() != 1 {
+                return Err(Error::Invalid);
+            }
+            let amount = map
+                .get("amount")
+                .and_then(Value::as_i64)
+                .ok_or(Error::Invalid)?;
+            Ok(Deposit { amount })
+        }
+    }
 }
 
 pub struct Auth;
@@ -233,20 +275,20 @@ pub fn world(
     let mut routes = WorthHttpRouter::<Bank>::new();
     routes.paced_query::<Board, Json>("/board", pace)?;
     routes.grouped::<Board, Json>("/regions", Pace::immediate())?;
-    routes.conditional_action::<Update, Json, Board, Json>(
+    routes.conditional_action::<Deposit, Json, Board, Json>(
         "/deposit",
         |_| Board,
-        move |d, n| {
+        move |d, input| {
             before();
             let balance = d
                 .read_field(account, Account::BALANCE)?
                 .ok_or(Error::Missing)?
-                + n;
+                + input.amount;
             d.set(account, Account::BALANCE, balance)?;
             Ok(balance)
         },
     )?;
-    routes.action::<Update, Json>("/refuse", |_, _| {
+    routes.action::<Deposit, Json>("/refuse", |_, _| {
         Err(worth_query_host::Error::invariant_violation("hidden", "hidden").into())
     })?;
     let server = WorthHttpServer::new(home.clone(), routes, Auth, limits)?;

@@ -4,7 +4,9 @@ use super::super::fixture::grant;
 use super::super::merge_review_rights::{desks, feature, file, Ticket};
 use super::*;
 use worth_query_decl::ScopeKey;
-use worth_query_host::GateReadiness;
+use worth_query_decl::WorthRow;
+use worth_query_ops::GateReadiness;
+use worth_query_ops::{OpsConflictReviewExt, OpsReadExt, OpsReadinessExt};
 
 #[test]
 fn private_rows_do_not_move_the_disclosed_landing_or_step_up_refusal() {
@@ -28,17 +30,30 @@ fn private_rows_do_not_move_the_disclosed_landing_or_step_up_refusal() {
             source_pinned: true,
             payload: None,
         };
+        let before_pin = d.bob.pin().unwrap();
         let b = d.bob.branches().governed(intent, None);
-        let review = b.review(source).unwrap();
-        let readiness = d.bob.approval_readiness(review.proposal()).unwrap();
-        assert!(readiness.require_fresh_auth);
-        assert_eq!(readiness.approvals.len(), 2);
-        assert_eq!(review.landed_of::<Ticket>().unwrap().len(), 1);
+        let review = b
+            .review(worth_query_host::ReviewTarget::Merge(source))
+            .unwrap();
+        let readiness = d
+            .bob
+            .branches()
+            .approval_readiness(review.proposal().unwrap())
+            .unwrap();
+        assert!(readiness.details().require_fresh_auth);
+        assert_eq!(readiness.details().approvals.len(), 2);
+        let landed_tickets = review
+            .with_candidate(|p| p.diff_from(&before_pin))
+            .unwrap()
+            .into_iter()
+            .filter(|r| r.row == Ticket::ROW_NAME)
+            .count();
+        assert_eq!(landed_tickets, 1);
         let refusal = b
-            .merge_branch(source, Some(review.digest()), None)
+            .merge_branch(source, Some(review.digest().unwrap()), None)
             .unwrap_err();
         (
-            readiness,
+            readiness.details().clone(),
             review.conflicts().len(),
             review.fast_forward(),
             format!("{refusal:?}"),
@@ -72,15 +87,16 @@ fn hidden_signers_cannot_change_readiness_or_explain_a_missing_proof() {
     );
     let observe = || {
         let plan = r.plan();
-        let ready = r.actor.approval_readiness(&plan).unwrap();
-        assert!(!ready.independent_publisher);
+        let ready = r.actor.branches().approval_readiness(&plan).unwrap();
+        assert!(!ready.details().independent_publisher);
         assert!(ready
+            .details()
             .approvals
             .iter()
             .all(|(_, p)| p.verdict == GateReadiness::Unknown));
         let error = r.refused(&plan, None);
         assert!(matches!(&error,__e if __e.code() == "AUTHZ_FRESH_AUTH_REFUSED"));
-        (ready, format!("{error:?}"))
+        (ready.details().clone(), format!("{error:?}"))
     };
     let absent = observe();
     r.approved();
@@ -94,7 +110,9 @@ fn a_source_outside_the_principals_grants_matches_an_absent_branch() {
     let observe = |source| {
         let bogus = r.proof(outsider.principal(), IntentDigest::new([0; 32]));
         let b = outsider.branches().governed(r.intent.clone(), Some(&bogus));
-        let review = b.review(source).unwrap_err();
+        let review = b
+            .review(worth_query_host::ReviewTarget::Merge(source))
+            .unwrap_err();
         let refusal = b
             .merge_branch(source, Some(ApprovalDigest::from_bytes([0; 32])), None)
             .unwrap_err();
@@ -110,18 +128,22 @@ fn hidden_contributor_accounts_refuse_but_private_row_edits_do_not_change_identi
     let independent = || {
         d.auditor
             .branches()
-            .review(source)
+            .review(worth_query_host::ReviewTarget::Merge(source))
             .unwrap()
             .readiness()
+            .unwrap()
+            .details()
             .independent_publisher
     };
     assert!(independent());
     assert!(
         !d.bob
             .branches()
-            .review(source)
+            .review(worth_query_host::ReviewTarget::Merge(source))
             .unwrap()
             .readiness()
+            .unwrap()
+            .details()
             .independent_publisher
     );
     d.alice.branches().switch(source).unwrap();

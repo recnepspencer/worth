@@ -1,5 +1,7 @@
 //! A QMS release changes a stored revision under a two-of-three QA quorum.
 
+use worth_query_ops::OpsReadinessExt;
+use worth_query_ops::OpsSessionExt;
 mod authors;
 mod currentness;
 
@@ -11,10 +13,11 @@ use worth_query_decl::{
     WorthAbilities, WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ActionPlan, ApprovalDiscard, ApprovalOutcome, ApprovalProgress, Error, GateReadiness,
-    GrantTarget, Home, RefusalKind, Run, RunKey, Session, SnapshotRead, MAIN,
+    Acted, ActionPlan, ApprovalDiscard, ApprovalOutcome, Error, GrantTarget, Home, RefusalKind,
+    Run, RunKey, Session, SnapshotRead, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
+use worth_query_ops::{ApprovalProgress, GateReadiness};
 
 use super::fixture::{clock, grant, issuer, principal, EDITOR, HOME, VIEWER};
 
@@ -166,7 +169,8 @@ impl Review {
 
     fn approve(&self, index: usize) {
         self.qa[index]
-            .approve(&self.plan)
+            .branches()
+            .approve(self.plan.proposal())
             .map(|vote| vote.outcome())
             .unwrap();
     }
@@ -178,10 +182,12 @@ impl Review {
 
     fn readiness(&self) -> ApprovalProgress {
         self.author
+            .branches()
             .approval_readiness(self.plan.proposal())
             .unwrap()
-            .approvals
-            .remove(0)
+            .details()
+            .approvals[0]
+            .clone()
             .1
     }
 
@@ -218,7 +224,8 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
     assert_eq!(direct.unwrap_err().kind(), RefusalKind::Approval);
     assert!(r
         .author
-        .approve(&r.plan)
+        .branches()
+        .approve(r.plan.proposal())
         .map(|vote| vote.outcome())
         .is_err());
     grant(
@@ -229,17 +236,26 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
     );
     assert_eq!(
         r.author
-            .approve(&r.plan)
+            .branches()
+            .approve(r.plan.proposal())
             .map(|vote| vote.outcome())
             .unwrap(),
         ApprovalOutcome::Discarded(ApprovalDiscard::AuthorCannotApprove)
     );
     assert_eq!(
-        r.qa[0].approve(&r.plan).map(|vote| vote.outcome()).unwrap(),
+        r.qa[0]
+            .branches()
+            .approve(r.plan.proposal())
+            .map(|vote| vote.outcome())
+            .unwrap(),
         ApprovalOutcome::Counted
     );
     assert_eq!(
-        r.qa[0].approve(&r.plan).map(|vote| vote.outcome()).unwrap(),
+        r.qa[0]
+            .branches()
+            .approve(r.plan.proposal())
+            .map(|vote| vote.outcome())
+            .unwrap(),
         ApprovalOutcome::AlreadyCounted
     );
     let readiness = r.readiness();
@@ -272,7 +288,10 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
         |_, _| Ok(()),
     );
     assert!(matches!(changed.unwrap(), Acted::Conflict));
-    r.author.undo(&r.author.branch_head().unwrap()).unwrap();
+    r.author
+        .history()
+        .undo(&r.author.branch_head().unwrap())
+        .unwrap();
     assert_eq!(
         r.author.plan_action(id, INPUT).unwrap().digest(),
         r.plan.digest()
@@ -308,7 +327,8 @@ fn a_changed_payload_or_stored_field_refuses_before_running_writes() {
     assert_ne!(current.digest(), r.plan.digest());
     assert_eq!(
         r.qa[2]
-            .approve(&r.plan)
+            .branches()
+            .approve(r.plan.proposal())
             .map(|vote| vote.outcome())
             .unwrap_err()
             .kind(),
@@ -316,10 +336,12 @@ fn a_changed_payload_or_stored_field_refuses_before_running_writes() {
     );
     let progress = r
         .author
+        .branches()
         .approval_readiness(current.proposal())
         .unwrap()
-        .approvals
-        .remove(0)
+        .details()
+        .approvals[0]
+        .clone()
         .1;
     assert_eq!(progress.discarded.len(), 2);
     assert!(progress

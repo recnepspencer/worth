@@ -5,3 +5,9 @@ error[E0432]: unresolved imports `worth_query_host::ChooseField`, `worth_query_h
   |                        ^^^^^^^^^^^  ^^^^^^^^^^^ no `Resolutions` in the root
   |                        |
   |                        no `ChooseField` in the root
+  |
+help: a similar name exists in the module
+  |
+1 - use worth_query_host::{ChooseField, Resolutions};
+1 + use worth_query_host::{ChooseField, Resolution};
+  |

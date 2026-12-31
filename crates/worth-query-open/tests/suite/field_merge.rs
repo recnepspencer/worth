@@ -3,9 +3,10 @@
 //! differently conflicts.
 
 use worth_query_decl::Ability;
-use worth_query_host::{Acted, ConflictKind, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Conflict, Run, Session, SnapshotRead, MAIN};
 use worth_query_ops::MergeDecision;
 use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::{OpsSessionBranchesExt, OpsSessionExt};
 
 use super::fixture::{editor_home, part, principal, Cad, Edit, Part, EDITOR};
 
@@ -44,15 +45,18 @@ fn edits_of_different_fields_of_one_row_merge_without_conflict() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let review = merger.branches().review(feature).unwrap();
+    let review = merger
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(feature))
+        .unwrap();
     assert!(review.conflicts().is_empty(), "{:?}", review.conflicts());
     merger
         .branches()
-        .merge_branch(feature, Some(review.digest()), None)
+        .merge_branch(feature, Some(review.digest().unwrap()), None)
         .unwrap();
     let merged = merger.pin().unwrap().view(bolt).unwrap();
     assert_eq!((merged.x, merged.y), (5, 6));
-    use worth_query_host::TransactionKind;
+    use worth_query_ops::TransactionKind;
     let pin = merger.pin().unwrap();
     let merge = pin.commit();
     let source = pin.why_merged(bolt, Part::X).unwrap().unwrap();
@@ -69,7 +73,10 @@ fn edits_of_different_fields_of_one_row_merge_without_conflict() {
         (revision.kind, revision.after),
         (TransactionKind::Merge, Some(5))
     );
-    merger.undo(&merger.branch_head().unwrap()).unwrap();
+    merger
+        .history()
+        .undo(&merger.branch_head().unwrap())
+        .unwrap();
     assert_eq!(merger.pin().unwrap().view(bolt).unwrap().x, 0);
     merger.branches().reapply_undone_merge(merge).unwrap();
     let pin = merger.pin().unwrap();
@@ -114,7 +121,9 @@ fn one_field_both_sides_changed_differently_still_conflicts() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let review = merger.branches().review(feature).unwrap();
-    assert_eq!(review.conflicts().len(), 1);
-    assert_eq!(review.conflicts()[0].kind(), ConflictKind::BothModified);
+    let review = merger
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(feature))
+        .unwrap();
+    assert!(matches!(review.conflicts(), [Conflict::Field { .. }]));
 }

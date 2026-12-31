@@ -3,8 +3,10 @@
 //! only those changed since the last one, unless too many did.
 use super::{admitted::changed, demand::Demand, Changes, Frame, Pace};
 use crate::{
-    disclose::Slots, home::again, home::Mark, read::Partition, Error, Gap, Session, SettledPage,
-    SettledView,
+    disclose::{DisclosedEntity, Slots},
+    home::{again, Mark},
+    read::{Gap, Partition, SettledPage},
+    Error, Session,
 };
 use std::collections::BTreeMap;
 use worth_id::EntityId;
@@ -12,8 +14,8 @@ use worth_query_decl::{Declares, Index, IndexProbe, SettledRef, WorthIndex, Wort
 
 /// Replace the coverage list and apply the changed rows by identity.
 // v2-guard: plain-data
-pub struct SettledDelta<R: WorthSettledRow> {
-    pub changed: Vec<SettledView<R>>,
+pub(crate) struct SettledDelta<R: WorthSettledRow> {
+    pub changed: Vec<(SettledRef<R>, DisclosedEntity<R>)>,
     pub removed: Vec<SettledRef<R>>,
     pub gaps: Vec<Gap>,
 }
@@ -29,7 +31,7 @@ struct Held<R: WorthSettledRow> {
     gaps: Vec<Gap>,
 }
 
-pub struct LiveSettled<R: WorthSettledRow> {
+pub(crate) struct LiveSettled<R: WorthSettledRow> {
     changes: Changes,
     demand: Demand,
     evaluate: Box<Evaluate<R>>,
@@ -38,7 +40,7 @@ pub struct LiveSettled<R: WorthSettledRow> {
 
 impl<P> Session<P> {
     #[inline]
-    pub fn live_settled<I: WorthIndex<On: WorthSettledRow>>(
+    pub(crate) fn live_settled_inner<I: WorthIndex<On: WorthSettledRow>>(
         &self,
         probe: IndexProbe,
         pace: Pace,
@@ -114,11 +116,11 @@ impl<R: WorthSettledRow> LiveSettled<R> {
         let answer = self.demand.poll(self.changes.cursor.core(), plan, || {
             let held = self.held.as_ref().map(|held| (held.at, held.rows.len()));
             let (at, reread, page) = (self.evaluate)(&self.changes, held)?;
-            let kept = |view: &SettledView<R>| (view.id(), view.row.slots().clone());
+            let kept = |(id, row): &(SettledRef<R>, DisclosedEntity<R>)| (*id, row.slots().clone());
             let Some(mut held) = self.held.take() else {
                 self.held = Some(Held {
                     at,
-                    rows: page.rows.iter().map(|v| (v.id().id(), kept(v))).collect(),
+                    rows: page.rows.iter().map(|v| (v.0.id(), kept(v))).collect(),
                     gaps: page.gaps.clone(),
                 });
                 return Ok(Some(Frame::Reset(page)));
@@ -131,7 +133,7 @@ impl<R: WorthSettledRow> LiveSettled<R> {
             };
             let mut changed = Vec::new();
             for view in page.rows {
-                let (row, now) = (view.id().id(), kept(&view));
+                let (row, now) = (view.0.id(), kept(&view));
                 let was = gone.remove(&row);
                 if was.is_none_or(|was| was.1 != now.1) {
                     changed.push(view);

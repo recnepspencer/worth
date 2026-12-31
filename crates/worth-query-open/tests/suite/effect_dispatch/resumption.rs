@@ -2,7 +2,6 @@
 //! home's elevations, never read as one.
 
 use std::time::Duration;
-use worth_query_ops::OpsDraftExt;
 
 use worth_query_host::{Acted, Run};
 use worth_query_open::{CursorKey, EffectRetry, HomeConfig, RamDisk, RamMedia};
@@ -42,7 +41,7 @@ fn resuming_the_first_effect_leaves_the_elevation_audits_readable() {
     let session = home.session(enroll(&home, "oncall")).unwrap();
     let row = ticket(&session);
     session
-        .act(Run::fresh(row, Notify {}), |w, _| w.send_effect(intent(22)))
+        .act(Run::fresh(row, Notify {}), |w, _| w.send(&intent(22)))
         .and_then(Acted::executed)
         .unwrap();
     let ledger = &home;

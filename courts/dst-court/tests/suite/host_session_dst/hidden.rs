@@ -5,6 +5,7 @@
 use dst_court::Rng;
 use worth_query_decl::{lowering::DisclosedField, Ability, EntityId, Rights, Value};
 use worth_query_host::{Acted, CommitId, Error, Grant, GrantTarget, Run, RunKey, Session};
+use worth_query_ops::OpsSessionExt;
 
 use super::plan::Plan;
 use super::program::{Doc, Edit, Ledger, Vault};
@@ -135,11 +136,11 @@ impl Hidden {
                 .map(|_| ()),
             Self::Join => world
                 .home
-                .govern(|tx| tx.add_member(ids.bob, ids.bobs))
+                .govern(|tx| tx.set_member(ids.bob, ids.bobs, true))
                 .map(|_| ()),
             Self::Leave => world
                 .home
-                .govern(|tx| tx.remove_member(ids.bob, ids.bobs))
+                .govern(|tx| tx.set_member(ids.bob, ids.bobs, false))
                 .map(|_| ()),
             Self::GroupGrant { folder } => {
                 let target = GrantTarget::Entity(ids.folders[folder].id());

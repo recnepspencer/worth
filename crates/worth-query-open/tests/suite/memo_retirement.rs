@@ -4,6 +4,7 @@
 //! computes the same answer again.
 
 use std::sync::{Arc, Mutex};
+use worth_query_ops::OpsReadExt;
 
 use worth_query_decl::{
     lowering::Uses, worth_program, BranchAuthorization, Declares, Entity, EntityId, EntityRef,
@@ -195,7 +196,13 @@ where
     W: WorthRecipe<Question = Quoting, Output = i64, Refusal = NoRefusal> + Uses<W> + Uses<R>,
     R: WorthRecipe<Question = Rendering, Refusal = NoRefusal, Output: Measured>,
 {
-    let like = |sizes| Ok::<_, Error>(c.query_all(Sized { sizes })?.len() as i64);
+    let like = |sizes| {
+        Ok::<_, Error>(
+            c.query_with(Sized { sizes }, worth_query_host::QueryOptions::All)?
+                .into_rows()
+                .len() as i64,
+        )
+    };
     Ok(match asked {
         Quoting::Sheet(sheet, below) => {
             let sheet = answered(c.ask::<R>(sheet)?).measure();
@@ -227,7 +234,10 @@ fn total<P: Declares<Entity, Plate> + Declares<Query, Sized>>(
     match &asked.of {
         Plates::Sizes(from, to) => {
             let sizes = (*from..*to).collect();
-            for row in c.query_all(Sized { sizes })? {
+            for row in c
+                .query_with(Sized { sizes }, worth_query_host::QueryOptions::All)?
+                .into_rows()
+            {
                 total += c.field(row.id()?, Plate::SIZE)?.present().unwrap();
             }
         }

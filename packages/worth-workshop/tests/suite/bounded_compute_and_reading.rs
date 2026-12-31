@@ -14,10 +14,11 @@ use worth_query_decl::{
     ScopeKey, Timestamp, WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ChargedBytes, Error, ExecutionBudget, ExecutionStop, Grant, GrantTarget, HomeId, Run,
-    Session, SnapshotRead, Work, MAIN,
+    Acted, ChargedBytes, Error, ExecutionBudget, ExecutionStop, Grant, GrantTarget, HomeId,
+    QueryOptions, Run, Session, SnapshotRead, Work, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
 
 use super::desk_world::Test;
 
@@ -80,7 +81,7 @@ fn packer(max_job: ExecutionBudget, runs: Arc<AtomicU64>) -> Test<Session<Bench>
                 runs.fetch_add(1, Ordering::Relaxed);
                 let named = selection.named;
                 if selection.all {
-                    for row in reads.query_all(Packed)? {
+                    for row in reads.query_with(Packed, QueryOptions::All)?.into_rows() {
                         if row.id()? == named {
                             return Ok(row.view()?.weight);
                         }
@@ -146,9 +147,9 @@ fn a_desk_tally_spends_within_the_operator_ceiling_and_cannot_hide_an_overrun() 
     let runs = Arc::new(AtomicU64::new(0));
     let session = packer(budget(10, 4_096)?, runs.clone())?;
     let crates = pack(&session, &[4, 4, 4])?;
-    let job = session.compute_job(
+    let job = session.pin()?.compute_job(
         budget(1_000_000, 1 << 20)?,
-        worth_query_host::CancellationSource::new().token(),
+        CancellationSource::new().token(),
     )?;
     let tally = |swallow: bool| {
         job.run(|ctx| {
@@ -177,10 +178,9 @@ fn a_desk_tally_spends_within_the_operator_ceiling_and_cannot_hide_an_overrun() 
     );
     assert_eq!(stop(tally(false)), Some(ExecutionStop::BudgetExceeded));
     assert_eq!(stop(tally(true)), Some(ExecutionStop::BudgetExceeded));
-    let light = session.compute_job(
-        budget(8, 4_096)?,
-        worth_query_host::CancellationSource::new().token(),
-    )?;
+    let light = session
+        .pin()?
+        .compute_job(budget(8, 4_096)?, CancellationSource::new().token())?;
     let (sum, ledger) = light.run(|ctx| {
         let pin = ctx.snapshot();
         let weights =

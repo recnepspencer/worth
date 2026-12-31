@@ -8,10 +8,9 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, TopologicalRank, WorthAction,
     WorthEntity, WorthProducer, WorthReach, WorthRelation,
 };
-use worth_query_host::{
-    Acted, BranchId, ConflictKind, Draft, Error, Home, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, BranchId, Draft, Error, Home, Run, Session, SnapshotRead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
 #[derive(WorthEntity)]
 #[worth(name = "schedule.plan")]
@@ -142,13 +141,19 @@ fn ranks(pin: &impl SnapshotRead<Schedule>, tasks: Tasks) -> [u64; 5] {
 }
 
 fn merge(s: &Session<Schedule>, side: BranchId, tasks: Tasks) -> [u64; 5] {
-    let review = s.branches().review(side).unwrap();
+    let review = s
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(side))
+        .unwrap();
     assert!(!review.fast_forward());
     assert!(review.conflicts().is_empty(), "{review:?}");
-    assert!(review.field_conflicts().is_empty());
+    assert!(review
+        .conflicts()
+        .iter()
+        .all(|c| !matches!(c, worth_query_host::Conflict::Field { .. })));
     let preview = review.with_candidate(|pin| Ok(ranks(pin, tasks))).unwrap();
     s.branches()
-        .merge_branch(side, Some(review.digest()), None)
+        .merge_branch(side, Some(review.digest().unwrap()), None)
         .unwrap();
     assert_eq!(ranks(&s.pin().unwrap(), tasks), preview);
     preview
@@ -276,11 +281,17 @@ fn deleted_task_stays_deleted_when_an_unrelated_edge_displaces_it() {
         s.branches().switch(delete).unwrap();
         delete_task(&s, base, a);
         s.branches().switch(MAIN).unwrap();
-        let review = s.branches().review(side).unwrap();
+        let review = s
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(side))
+            .unwrap();
         assert!(review.conflicts().is_empty(), "{review:?}");
-        assert!(review.field_conflicts().is_empty());
+        assert!(review
+            .conflicts()
+            .iter()
+            .all(|c| !matches!(c, worth_query_host::Conflict::Field { .. })));
         s.branches()
-            .merge_branch(side, Some(review.digest()), None)
+            .merge_branch(side, Some(review.digest().unwrap()), None)
             .unwrap();
         let pin = s.pin().unwrap();
         assert!(pin.stamp(a).unwrap().is_none());
@@ -297,14 +308,17 @@ fn deleted_task_still_conflicts_with_an_authored_field_edit() {
     edit(&s, |w| w.set(a, Task::EFFORT, 2)).unwrap();
     s.branches().switch(MAIN).unwrap();
     delete_task(&s, base, a);
-    let review = s.branches().review(side).unwrap();
-    assert_eq!(
-        review
-            .conflicts()
-            .iter()
-            .map(|c| c.kind())
-            .collect::<Vec<_>>(),
-        [ConflictKind::ModifyDelete]
+    let review = s
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(side))
+        .unwrap();
+    assert!(
+        matches!(
+            review.conflicts(),
+            [worth_query_host::Conflict::Delete { .. }]
+        ),
+        "{:?}",
+        review.conflicts()
     );
 }
 
@@ -318,14 +332,17 @@ fn cycle_across_kinds_and_branches_blocks_review_and_commit() {
     s.branches().switch(MAIN).unwrap();
     edit(&s, |w| w.relate::<Precedes>(a, b)).unwrap();
     let head = s.pin().unwrap().commit();
-    let review = s.branches().review(side).unwrap();
-    assert_eq!(
-        review
-            .conflicts()
-            .iter()
-            .map(|c| c.kind())
-            .collect::<Vec<_>>(),
-        [ConflictKind::Law]
+    let review = s
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(side))
+        .unwrap();
+    assert!(
+        matches!(
+            review.conflicts(),
+            [worth_query_host::Conflict::Policy { .. }]
+        ),
+        "{:?}",
+        review.conflicts()
     );
     assert!(s.branches().merge_branch(side, None, None).is_err());
     let error = edit(&s, |w| w.relate::<Precedes>(b, a)).unwrap_err();

@@ -10,6 +10,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{Acted, BranchId, Error, Grant, GrantTarget, Home, Run, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
+use worth_query_ops::OpsDraftAdvancedExt;
 
 use super::{clock, rights_on, text, HOME};
 

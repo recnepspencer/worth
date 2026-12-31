@@ -6,6 +6,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{Acted, ApprovalDigest, Home, Run, SnapshotRead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "bank.loan")]
@@ -111,7 +112,11 @@ fn ring(months: u64, shuffled: bool) -> (ApprovalDigest, Vec<EntityRef<Instalmen
     }
     drop(pin);
     branches.switch(MAIN).unwrap();
-    let digest = branches.review(fork).unwrap().digest();
+    let digest = branches
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap()
+        .digest()
+        .unwrap();
     (digest, ids)
 }
 

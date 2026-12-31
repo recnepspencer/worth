@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionExt, PinnedSnapshotOpsExt};
 
 #[test]
 fn backup_inspection_and_isolated_restore_preserve_129_released_tags() {
@@ -28,7 +29,9 @@ fn backup_inspection_and_isolated_restore_preserve_129_released_tags() {
         let pin = session.pin().unwrap();
         for &root in &roots {
             assert_eq!(
-                run(&pin, |w| home.memo_writer().persist_fold::<Mass>(w, root)),
+                run(&pin, |w| worth_query_ops::OpsHome::new(&home)
+                    .memo_writer()
+                    .persist_fold::<Mass>(w, root)),
                 Reduced::Complete(Grams(7))
             );
         }
@@ -258,11 +261,14 @@ fn merged_branches_refold_to_the_cold_answer_and_refuse_a_joint_cycle() {
     session.branches().switch(MAIN).unwrap();
     edit(&session, |d| d.set(part, Item::TARE, 7));
     assert_eq!(mass(&session, root), Reduced::Complete(Grams(14)));
-    let review = session.branches().review(side).unwrap();
+    let review = session
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(side))
+        .unwrap();
     assert!(review.conflicts().is_empty(), "{review:?}");
     session
         .branches()
-        .merge_branch(side, Some(review.digest()), None)
+        .merge_branch(side, Some(review.digest().unwrap()), None)
         .unwrap();
     assert_eq!(mass(&session, root), Reduced::Complete(Grams(24)));
     assert_eq!(
@@ -327,9 +333,18 @@ fn merged_branches_refold_to_the_cold_answer_and_refuse_a_joint_cycle() {
     edit(&session, |d| {
         d.relate_identified(b, a, Line { quantity: 1 })
     });
-    let review = session.branches().review(joint).unwrap();
-    let kinds: Vec<_> = review.conflicts().iter().map(|c| c.kind()).collect();
-    assert_eq!(kinds, [ConflictKind::Law]);
+    let review = session
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(joint))
+        .unwrap();
+    assert!(
+        matches!(
+            review.conflicts(),
+            [worth_query_host::Conflict::Policy { .. }]
+        ),
+        "{:?}",
+        review.conflicts()
+    );
     assert!(session.branches().merge_branch(joint, None, None).is_err());
     assert_eq!(mass(&session, b), Reduced::Complete(Grams(2)));
 }

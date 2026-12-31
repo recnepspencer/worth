@@ -15,7 +15,10 @@ use worth_query_host::{
     Acted, BranchId, Error, Grant, GrantTarget, Home, Run, Session, Side, SnapshotRead, Tick, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::OpsDraftAdvancedExt;
 use worth_query_ops::OpsDraftExt;
+use worth_query_ops::OpsSessionExt;
+use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::{DriverOutcome, ReconcileOutcome, Temporal};
 
 #[derive(WorthEntity)]
@@ -119,14 +122,16 @@ fn settle(s: &Session<Office>, branch: BranchId, side: Side) {
     let branches = s.branches();
     let disputed = branches.merge_branch(branch, None, None);
     refused_once(disputed);
-    let mut review = branches.review(branch).expect("preview");
+    let mut review = branches
+        .review(worth_query_host::ReviewTarget::Merge(branch))
+        .expect("preview");
     assert_eq!(review.conflicts().len(), 1);
-    let field = review.field_conflicts()[0].clone();
+    let field = review.conflicts()[0].clone();
     review
-        .choose(&field, side)
+        .resolve(&field, side)
         .expect("choose the disputed field");
     assert!(matches!(
-        branches.land(review, None).expect("settled merge"),
+        review.commit(None).expect("settled merge"),
         worth_query_host::LandingOutcome::Landed { .. }
     ));
 }
@@ -318,12 +323,12 @@ fn run(count: usize, adopt_first: bool, early_worker: bool) -> (Vec<i64>, Vec<(B
     let private = hidden(&b, count);
     let public = insert(&peer, false, 33);
     let events = events.unwrap_or_else(|| durable(&home, &peer, &clock));
-    child.adopt().expect("named adoption");
+    child.adopt(None).expect("named adoption");
     if adopt_first {
-        gesture.adopt().expect("adopt before merge");
+        gesture.adopt(None).expect("adopt before merge");
     } else {
         merge(&a, feature);
-        gesture.adopt().expect("adopt after merge");
+        gesture.adopt(None).expect("adopt after merge");
     }
     // An adoption that conflicts is refused, and counted, without
     // charging its author for the private rows main gained meanwhile.
@@ -336,7 +341,7 @@ fn run(count: usize, adopt_first: bool, early_worker: bool) -> (Vec<i64>, Vec<(B
         .expect("gesture edit");
     hidden(&b, count);
     set(&peer, shared, 55);
-    refused_once(clash.adopt());
+    refused_once(clash.adopt(None));
     assert_eq!(amount(&a, shared), 55);
     // Freeze the two parents, then merge each into the opposite branch
     // before joining those two merge commits (two maximal common bases).

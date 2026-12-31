@@ -1,7 +1,7 @@
 use super::*;
 use std::collections::BTreeSet;
 use worth_query_host::Error;
-use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "assembly.configured")]
@@ -107,7 +107,7 @@ fn position(
     let [hit] = hits.as_slice() else {
         panic!("expected one settled position")
     };
-    hit.id().id()
+    hit.0.id()
 }
 
 #[test]

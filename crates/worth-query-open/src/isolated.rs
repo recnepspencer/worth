@@ -9,9 +9,12 @@ use worth_query_decl::{
     Declares, Entity, EntityRef, Record, WorthEntity, WorthProgram, WorthRecord,
 };
 use worth_query_host::{
-    CommitLogPage, DisclosedEntity, Error, GovernanceTx, Home, MergeReview, PinnedSnapshot, MAIN,
+    ConflictReview, DisclosedEntity, Error, GovernanceTx, Home, PinnedSnapshot, MAIN,
 };
-use worth_query_runtime::{error_inner, Core, ErrorInner, RuntimeHome, RuntimeHomeReview, Unknown};
+use worth_query_runtime::{
+    error_inner, CommitLogPage, Core, ErrorInner, RuntimeHome, RuntimeHomeReview,
+    RuntimeSessionOps, Unknown,
+};
 use worth_relational::Reader;
 use worth_store::RecoveryPoint;
 use worth_value::Value;
@@ -236,7 +239,7 @@ impl<P> IsolatedHome<P> {
         target: BranchId,
         source: BranchId,
         intent: &BranchIntent,
-    ) -> Result<Option<MergeReview<P>>, Error>
+    ) -> Result<Option<ConflictReview<P>>, Error>
     where
         P: WorthProgram,
     {
@@ -259,7 +262,7 @@ impl<P> IsolatedHome<P> {
     where
         P: Declares<Entity, E>,
     {
-        self.home.session(principal)?.home_row(id)
+        self.home.session(principal)?.runtime_home_row(id)
     }
 
     /// Durable keyed records use the same branch disclosure as a MAIN
@@ -272,7 +275,7 @@ impl<P> IsolatedHome<P> {
     where
         P: Declares<Record, R>,
     {
-        self.home.session(principal)?.record(key)
+        self.home.session(principal)?.runtime_record(key)
     }
 
     /// Whether `digest` is spent in nonce space `space` at the restored
@@ -283,6 +286,8 @@ impl<P> IsolatedHome<P> {
         space: &str,
         digest: &[u8],
     ) -> Result<bool, Error> {
-        self.home.session(principal)?.is_nonce_spent(space, digest)
+        self.home
+            .session(principal)?
+            .runtime_is_nonce_spent(space, digest)
     }
 }

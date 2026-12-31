@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::OpsDraftExt;
+use worth_query_ops::OpsConflictReviewExt;
 
 /// Runs `op` (anything but a crash) in `world`.
 pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer {
@@ -86,13 +86,13 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
         Op::Join => done(
             world
                 .home
-                .govern(|tx| tx.add_member(ids.alice, ids.group))
+                .govern(|tx| tx.set_member(ids.alice, ids.group, true))
                 .map(|_| ()),
         ),
         Op::Leave => done(
             world
                 .home
-                .govern(|tx| tx.remove_member(ids.alice, ids.group))
+                .govern(|tx| tx.set_member(ids.alice, ids.group, false))
                 .map(|_| ()),
         ),
         Op::GroupGrant { folder: at, lapse } => {
@@ -162,11 +162,12 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
             None => Answer::Note("no feature".into()),
             Some(feature) => {
                 let branches = editor.branches();
-                let merged = (branches.review(feature)).and_then(|review| {
-                    let idle = review.up_to_date();
-                    let digest = Some(review.digest());
-                    (branches.merge_branch(feature, digest, None)).map(|_| idle)
-                });
+                let merged = (branches.review(worth_query_host::ReviewTarget::Merge(feature)))
+                    .and_then(|review| {
+                        let idle = review.up_to_date();
+                        let digest = Some(review.digest()?);
+                        (branches.merge_branch(feature, digest, None)).map(|_| idle)
+                    });
                 // A merge with nothing to merge lands no change.
                 answer(merged, |idle| match idle {
                     true => Answer::Note("up to date".into()),
@@ -183,10 +184,11 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
                 // Undo moves one group at a time. Each private edit is a
                 // separate action, including both writes of an Unbook.
                 for _ in 0..private {
-                    feature.undo(&feature.branch_head()?)?;
+                    feature.history().undo(&feature.branch_head()?)?;
                 }
                 assert_eq!(feature.pin()?.commit(), target);
                 feature
+                    .history()
                     .undo(&feature.branch_head().expect("observe history head"))
                     .map(|_| ())
             })),
@@ -206,7 +208,7 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
         Op::Notify { doc, size } => {
             let id = plan.doc(doc, twin);
             let notified = editor.act(Run::fresh(id, Notify { doc: id }), |w, _| {
-                w.send_effect(intent(plan.ops))?;
+                w.send(&notice(plan.ops))?;
                 w.set(id, Doc::SIZE, size)
             });
             done(notified.and_then(Acted::executed))

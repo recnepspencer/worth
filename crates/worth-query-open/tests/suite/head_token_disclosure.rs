@@ -80,12 +80,8 @@ fn a_refused_conditional_action_can_renew_a_silently_moved_token() {
     commit_hidden_part(&editor);
     assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
     assert!(matches!(
-        s.act_reviewed::<super::fixture::ApplyBatch, _>(
-            &token,
-            worth_query_host::RunKey::unbounded([1; 32]),
-            s.principal(),
-            None,
-            |w| w.insert(part("mine", 2, 2))
+        s.act(worth_query_host::Run::reviewed(&token, worth_query_host::RunKey::unbounded([1; 32]), s.principal(), super::fixture::ApplyBatch {}),
+            |w, _| w.insert(part("mine", 2, 2))
         ),
         Err(ref __e) if __e.code() == "REL_HEAD_MOVED"
     ));
@@ -112,7 +108,7 @@ fn undo_at_a_silently_moved_head_refuses_until_the_display_renews() {
     assert_ne!(*shown.position(), moved);
     assert!(matches!(display.poll().unwrap(), DisplayFrame::Quiet));
     assert!(matches!(
-        writer.undo(shown.position()),
+        writer.history().undo(shown.position()),
         Err(ref e) if e.code() == "REL_HEAD_MOVED"));
     assert_eq!(editor.branch_head().unwrap(), moved);
     assert_eq!(*display.shown().unwrap().head(), shown);

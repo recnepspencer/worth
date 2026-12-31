@@ -1,4 +1,5 @@
 //! A hidden earlier gate and lower ids must not select the explanation.
+use worth_query_ops::OpsGovernanceTxExt;
 mod swallowed_stops;
 
 use super::fixture::{config, grant, principal, seeded, OWNER};
@@ -286,7 +287,10 @@ fn rewinds_select_only_a_disclosed_failure_at_the_destination() {
                 .executed()
                 .unwrap();
         });
-        let error = session.undo(&session.branch_head().unwrap()).unwrap_err();
+        let error = session
+            .history()
+            .undo(&session.branch_head().unwrap())
+            .unwrap_err();
         if state == 0 {
             assert_eq!(bytes(error), denied());
         } else {
@@ -307,8 +311,14 @@ fn rewinds_select_only_a_disclosed_failure_at_the_destination() {
             .executed()
             .unwrap();
     });
-    session.undo(&session.branch_head().unwrap()).unwrap();
-    let error = session.redo(&session.branch_head().unwrap()).unwrap_err();
+    session
+        .history()
+        .undo(&session.branch_head().unwrap())
+        .unwrap();
+    let error = session
+        .history()
+        .redo(&session.branch_head().unwrap())
+        .unwrap_err();
     assert_eq!(error.spec().gate_subject, Some(visible().id()), "{error:?}");
     assert_eq!(error.spec().gate_reason, Some("incomplete"));
 }

@@ -3,6 +3,7 @@
 
 use crate::suite::fixture::cad;
 use worth_query_host::{Acted, GrantTarget, Run, SnapshotRead};
+use worth_query_ops::OpsSessionExt;
 
 use super::fixture::{editor_home, grant, part, principal, Edit, Part, EDITOR, SCOPE, VIEWER};
 
@@ -24,9 +25,10 @@ fn adopting_a_value_the_parent_already_holds_still_needs_its_write_right() {
         let author = home.session(author).unwrap();
         let gesture = author.begin_gesture().unwrap();
         gesture
-            .act(Run::fresh(gesture.principal(), Edit {}), |w, _| {
-                w.set(bolt, Part::X, 5)
-            })
+            .act(
+                Run::fresh(gesture.pin().unwrap().principal(), Edit {}),
+                |w, _| w.set(bolt, Part::X, 5),
+            )
             .and_then(Acted::executed)
             .unwrap();
         session
@@ -40,7 +42,7 @@ fn adopting_a_value_the_parent_already_holds_still_needs_its_write_right() {
             grant(&home, ("author", author.principal()), VIEWER, scope);
         }
         let head = session.pin().unwrap().commit();
-        let adopted = gesture.adopt();
+        let adopted = gesture.adopt(None);
         if revoked {
             assert!(
                 matches!(adopted, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
@@ -92,9 +94,10 @@ fn sixty_drag_commits_sync_nothing_and_adoption_syncs_once() {
     let before = worth_query_ops::OpsHome::new(&home).media_counters();
     for x in 1..=60 {
         gesture
-            .act(Run::fresh(gesture.principal(), Edit {}), |w, _| {
-                w.set(bolt, Part::X, x)
-            })
+            .act(
+                Run::fresh(gesture.pin().unwrap().principal(), Edit {}),
+                |w, _| w.set(bolt, Part::X, x),
+            )
             .and_then(Acted::executed)
             .unwrap();
     }
@@ -109,7 +112,7 @@ fn sixty_drag_commits_sync_nothing_and_adoption_syncs_once() {
         "the parent does not see the drag yet"
     );
     let before = worth_query_ops::OpsHome::new(&home).media_counters();
-    gesture.adopt().unwrap();
+    gesture.adopt(None).unwrap();
     let adopted = worth_query_ops::OpsHome::new(&home)
         .media_counters()
         .since(&before);
@@ -169,7 +172,7 @@ fn memory_only_drag_preserves_the_directory_and_recovers_as_one_undo_step() {
             ),
             (0, 0, 0, 0, 0, 0)
         );
-        let receipt = gesture.adopt_with_summary("Move bolt").unwrap();
+        let receipt = gesture.adopt(Some("Move bolt")).unwrap();
         drop(session);
         home.close().unwrap();
         drop(home);
@@ -181,7 +184,10 @@ fn memory_only_drag_preserves_the_directory_and_recovers_as_one_undo_step() {
         let adopted = log.records().first().unwrap();
         assert_eq!(Some(adopted.commit()), receipt.commit());
         assert_eq!(adopted.summary(), "Move bolt");
-        session.undo(&session.branch_head().unwrap()).unwrap();
+        session
+            .history()
+            .undo(&session.branch_head().unwrap())
+            .unwrap();
         assert_eq!(session.pin().unwrap().view(bolt).unwrap().x, 0);
     });
 }
@@ -197,18 +203,20 @@ fn cancelled_and_dropped_gestures_leave_the_parent_untouched() {
         .unwrap();
     let gesture = session.begin_gesture().unwrap();
     gesture
-        .act(Run::fresh(gesture.principal(), Edit {}), |w, _| {
-            w.set(bolt, Part::X, 5)
-        })
+        .act(
+            Run::fresh(gesture.pin().unwrap().principal(), Edit {}),
+            |w, _| w.set(bolt, Part::X, 5),
+        )
         .and_then(Acted::executed)
         .unwrap();
     gesture.cancel().unwrap();
     {
         let dropped = session.begin_gesture().unwrap();
         dropped
-            .act(Run::fresh(dropped.principal(), Edit {}), |w, _| {
-                w.set(bolt, Part::X, 6)
-            })
+            .act(
+                Run::fresh(dropped.pin().unwrap().principal(), Edit {}),
+                |w, _| w.set(bolt, Part::X, 6),
+            )
             .and_then(Acted::executed)
             .unwrap();
     }

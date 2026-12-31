@@ -12,7 +12,13 @@ fn trial(disk: &RamDisk, ran: &Ran) -> (Home<Press>, BranchId, Vec<Id>) {
     persist(&home, &presser.pin().unwrap(), &ids[..1]);
     let trial = presser.branches().create("trial").unwrap();
     cut(&presser, trial, |d| d.insert(Plate { size: 9 }));
-    persist(&home, &presser.pin_branch(trial).unwrap(), &ids);
+    persist(
+        &home,
+        &presser
+            .pin_at(worth_query_host::PinTarget::Branch(trial))
+            .unwrap(),
+        &ids,
+    );
     ran.take();
     (home, trial, ids)
 }
@@ -90,13 +96,22 @@ fn a_memo_of_undone_work_stays_while_a_redo_can_reach_it() {
     cut(&presser, MAIN, |d| d.insert(Plate { size: 9 }));
     persist(&home, &presser.pin().unwrap(), &ids);
     ran.take();
-    presser.undo(&presser.branch_head().unwrap()).unwrap();
+    presser
+        .history()
+        .undo(&presser.branch_head().unwrap())
+        .unwrap();
     assert_eq!(retire(&home, WHOLE), step(1, 0));
-    presser.redo(&presser.branch_head().unwrap()).unwrap();
+    presser
+        .history()
+        .redo(&presser.branch_head().unwrap())
+        .unwrap();
     assert_eq!(weights(&presser.pin().unwrap(), &ids), [0]);
     assert_eq!(ran.take(), NONE);
 
-    presser.undo(&presser.branch_head().unwrap()).unwrap();
+    presser
+        .history()
+        .undo(&presser.branch_head().unwrap())
+        .unwrap();
     cut(&presser, MAIN, |d| d.insert(Plate { size: 10 }));
     assert_eq!(retire(&home, WHOLE), step(1, 1), "main no longer holds it");
 }
@@ -109,7 +124,10 @@ fn a_commit_the_budget_cannot_decide_keeps_its_memo() {
     let ids = plates(&presser, 1);
     cut(&presser, MAIN, |d| d.insert(Plate { size: 9 }));
     persist(&home, &presser.pin().unwrap(), &ids);
-    presser.undo(&presser.branch_head().unwrap()).unwrap();
+    presser
+        .history()
+        .undo(&presser.branch_head().unwrap())
+        .unwrap();
     for size in 100..108 {
         cut(&presser, MAIN, |d| d.insert(Plate { size }));
     }
@@ -132,7 +150,13 @@ fn a_step_reads_no_commit_its_limit_does_not_allow() {
         let branch = presser.branches().create(name).unwrap();
         for size in 0..200 {
             let id = cut(&presser, branch, |d| d.insert(Plate { size }));
-            persist(&home, &presser.pin_branch(branch).unwrap(), &[id]);
+            persist(
+                &home,
+                &presser
+                    .pin_at(worth_query_host::PinTarget::Branch(branch))
+                    .unwrap(),
+                &[id],
+            );
             // Keep history traversal distinguishable from reading the tagged
             // observations, even when the memo rows span more pages.
             cut(&presser, branch, |d| d.insert(Plate { size: 500 + size }));

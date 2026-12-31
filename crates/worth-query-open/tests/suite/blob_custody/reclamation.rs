@@ -61,7 +61,7 @@ fn a_foreground_commit_does_not_accelerate_an_oversized_blob_retry() {
     let home = open_on(media, config_at(time.clone()).maintenance(policy));
     let owner = home.session(principal(&home, "owner", OWNER)).unwrap();
     let garbage = upload(&owner, b"larger than the deletion budget");
-    owner.abort_staged(garbage).unwrap();
+    worth_query_host::BlobUpload::abort_staged(&owner, garbage).unwrap();
     let mut work = worth_query_ops::OpsHome::new(&home)
         .home_work(|| {})
         .unwrap();
@@ -112,7 +112,7 @@ fn retiring_empty_uploads_alone_resumes_until_custody_is_clear() {
     let owner = home.session(principal(&home, "owner", OWNER)).unwrap();
     // Neither parked writer has produced an object or a chunk.
     for _ in 0..2 {
-        drop(owner.blob_writer().unwrap());
+        drop(owner.upload_blob().unwrap());
     }
     let mut work = worth_query_ops::OpsHome::new(&home)
         .home_work(|| {})

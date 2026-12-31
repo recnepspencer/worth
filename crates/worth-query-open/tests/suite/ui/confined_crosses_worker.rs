@@ -2,7 +2,7 @@
 mod declared;
 use declared::*;
 use worth_query_decl::{EntityRef, NoRefusal};
-use worth_query_host::{Confined, Demanded, Work};
+use worth_query_host::{Confined, Demanded, SnapshotRead, Work};
 
 /// A recipe's reads are recorded on its own thread. Its workers are asked
 /// through `ask_each`.

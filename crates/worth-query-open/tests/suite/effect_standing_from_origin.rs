@@ -29,7 +29,7 @@ fn forked_twin(unsent: Option<u64>) -> (Home<Ops>, Session<Ops>, BranchId, u64) 
         Some(id) => id,
         None => {
             let (_, sent) = session
-                .act(Run::fresh(row, Notify {}), |w, _| w.send_effect(intent(1)))
+                .act(Run::fresh(row, Notify {}), |w, _| w.send(&intent(1)))
                 .and_then(Acted::executed)
                 .unwrap();
             sent.effects()[0]
@@ -179,7 +179,7 @@ fn deleting_the_origin_mid_attempt_reruns_and_refuses() {
     sender.branches().switch(branch).unwrap();
     let row = ticket(&sender);
     let (_, receipt) = sender
-        .act(Run::fresh(row, Notify {}), |w, _| w.send_effect(intent(1)))
+        .act(Run::fresh(row, Notify {}), |w, _| w.send(&intent(1)))
         .and_then(Acted::executed)
         .unwrap();
     let id = receipt.effects()[0];
@@ -201,7 +201,7 @@ fn undoing_the_emitting_commit_mid_attempt_reruns_and_refuses() {
     let (_, receipt) = sender
         .act(Run::fresh(row, Notify {}), |w, _| {
             w.set(row, super::effects_and_schedules::Ticket::SENT, 1)?;
-            w.send_effect(intent(1))
+            w.send(&intent(1))
         })
         .and_then(Acted::executed)
         .unwrap();
@@ -210,7 +210,10 @@ fn undoing_the_emitting_commit_mid_attempt_reruns_and_refuses() {
     let actor = home.session(who).unwrap();
     actor.branches().switch(intake).unwrap();
     let (refused, runs) = decide(&actor, (id, MAIN), || {
-        sender.undo(&sender.branch_head().unwrap()).unwrap();
+        sender
+            .history()
+            .undo(&sender.branch_head().unwrap())
+            .unwrap();
     });
     assert_eq!((spine(refused), runs), (closed(id), 2));
 }

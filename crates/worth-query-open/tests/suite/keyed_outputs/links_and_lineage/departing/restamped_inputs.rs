@@ -3,6 +3,7 @@
 //! answer rests on the rows that commit found, not on those it left, so it
 //! is no answer now.
 use super::*;
+use worth_query_ops::OpsConflictReviewExt;
 
 /// The price of the shipment standing, and `Pack`'s answer: the price of the
 /// one it replaced.
@@ -24,7 +25,9 @@ fn a_merge_answers_a_restamped_input_from_the_rows_the_target_holds() {
     assert_eq!(prices(&w, &w.s.pin().unwrap()).unwrap(), (7, Some(1)));
 
     let b = w.s.branches();
-    let review = b.review(source).unwrap();
+    let review = b
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
     assert!(!review.fast_forward());
     let shown = review.with_candidate(|v| prices(&w, v)).unwrap();
     b.ref_transaction().unwrap().land(review, None).unwrap();

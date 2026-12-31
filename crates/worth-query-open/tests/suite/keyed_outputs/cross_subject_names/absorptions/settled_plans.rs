@@ -139,7 +139,7 @@ fn a_draft_over_a_settled_merge_absorbs_nothing_that_leaves_in_it() {
                     for step in drafted {
                         w.redraft(&gesture, &[], step).unwrap();
                     }
-                    gesture.adopt().unwrap();
+                    gesture.adopt(None).unwrap();
                 }
                 let kept = [format!("0/{}", settled.split_once('<').unwrap().0)];
                 assert_eq!([w.now(right), w.now(l)], [kept.clone(), kept]);
@@ -176,9 +176,9 @@ fn a_settled_plan_is_undone_reverted_and_recovered_with_its_names() {
     let [right, l] = [w.name(0, "right"), w.name(0, "l")];
     let kept = |w: &World| [right, l].map(|name| w.now(name)) == [["0/right"], ["0/right"]];
     w.plan(&[(0, "right<<right+l")]).unwrap();
-    w.s.undo(&w.s.branch_head().unwrap()).unwrap();
+    w.s.history().undo(&w.s.branch_head().unwrap()).unwrap();
     assert!(!kept(&w));
-    w.s.redo(&w.s.branch_head().unwrap()).unwrap();
+    w.s.history().redo(&w.s.branch_head().unwrap()).unwrap();
     w.refuse(&[(0, "right<<right+l+gone")], MISSING);
 
     let silent = w.plan(&[(0, "right")]).unwrap();

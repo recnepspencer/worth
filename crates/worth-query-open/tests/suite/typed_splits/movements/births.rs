@@ -2,6 +2,7 @@
 
 use worth_id::EntityId;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsDraftAdvancedExt;
 use worth_relational::{Error as Refused, NameHolder};
 use worth_value::PersistentNameId;
 

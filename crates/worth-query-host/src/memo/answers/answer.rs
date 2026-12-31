@@ -8,8 +8,7 @@ use std::sync::Arc;
 use worth_authz::Rights;
 use worth_id::{CommitId, EntityId, ScopeKey};
 use worth_query_decl::{
-    Answer, Declares, Entity, EntityRef, FamilyAnswer, FamilyPart, Producer, WorthAnswer,
-    WorthBinaryValue,
+    Answer, Declares, Entity, EntityRef, FamilyAnswer, Producer, WorthAnswer, WorthBinaryValue,
 };
 use worth_query_settle::answer_aspect;
 use worth_relational::StandingVerdict;
@@ -18,43 +17,18 @@ use worth_value::{
     decode_evolved, encode_column, BlobRef, DecodeBudget, RawBytes, Timestamp, Value,
 };
 
-/// A value that passed the history and deadline checks on this pin.
-pub struct CurrentAnswer<'v, A: WorthAnswer> {
+/// The disclosed answer on one pinned branch revision.
+pub enum Standing<A: WorthAnswer> {
+    Open,
+    Current { value: A::Value, asked_on: CommitId },
+    Retired { historical: Option<A::Value> },
+    Expired { at: Timestamp },
+}
+
+pub(crate) struct CurrentStanding<A: WorthAnswer> {
     pub(crate) value: A::Value,
     pub(crate) line: Box<AnswerLine>,
     pub(crate) reads: Arc<RecordedReads>,
-    pin: std::marker::PhantomData<&'v A>,
-}
-
-impl<A: WorthAnswer> CurrentAnswer<'_, A> {
-    pub fn value(&self) -> &A::Value {
-        &self.value
-    }
-
-    /// Basis of the asking action, including for an equal-result re-ask.
-    pub fn asked_on(&self) -> CommitId {
-        CommitId::from_bytes(self.line.evidence_stamp())
-    }
-}
-
-/// A broken line never supplies a current value.
-pub struct RetiredAnswer<'v, A: WorthAnswer> {
-    value: Option<A::Value>,
-    pin: std::marker::PhantomData<&'v A>,
-}
-
-impl<A: WorthAnswer> RetiredAnswer<'_, A> {
-    pub fn historical(&self) -> Option<&A::Value> {
-        self.value.as_ref()
-    }
-}
-
-/// The disclosed answer on one pinned branch revision.
-pub enum Standing<'v, A: WorthAnswer> {
-    Open,
-    Current(CurrentAnswer<'v, A>),
-    Retired(RetiredAnswer<'v, A>),
-    Expired { at: Timestamp },
 }
 
 pub(crate) struct Observation {

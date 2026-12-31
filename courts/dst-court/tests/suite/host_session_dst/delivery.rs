@@ -4,6 +4,7 @@
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::Arc;
+use worth_query_ops::OpsSessionExt;
 
 use dst_court::{Matrix, Rng};
 use worth_query_decl::{Ability, Rights, Timestamp};

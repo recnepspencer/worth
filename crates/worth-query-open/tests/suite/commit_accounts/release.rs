@@ -13,6 +13,7 @@ use std::sync::{
 };
 use worth_query_decl::{Ability, Rights};
 use worth_query_host::{Acted, Grant, GrantTarget, Run, RunKey, SnapshotRead, MAIN};
+use worth_query_ops::OpsSessionExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 #[test]
@@ -110,7 +111,7 @@ fn a_second_installed_edge_cannot_withhold_the_first_writers_reply() {
         .unwrap();
     let (size, _) = editor
         .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
-            let size = w.row(doc)?.size;
+            let size = w.get_row(doc)?.unwrap().size;
             w.relate::<FiledIn>(doc, second)?;
             Ok(size)
         })

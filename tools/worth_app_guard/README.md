@@ -116,7 +116,7 @@ is stale.
 5. Keep the pin: re-copy the entries when this file changes.
    `clippy_control.py` proves against this checkout that every path
    resolves, follows a rename such as
-   `use worth_query_host::ScopeKey as Sk; Sk::__from_raw_storage(1)`, and leaves lawful
+   `use worth_query_decl::ScopeKey as Sk; Sk::__from_raw_storage(1)`, and leaves lawful
    calls alone.
 
 `ExecutionBudget::new`, `Work::new`, `CancellationToken::never` and

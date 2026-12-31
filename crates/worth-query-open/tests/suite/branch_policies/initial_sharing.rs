@@ -1,4 +1,5 @@
 use super::{clock, member, Ability, CursorKey, HomeConfig, RamDisk, RamMedia, Shop, HOME, MAIN};
+use worth_query_ops::OpsRefTransactionExt;
 #[test]
 fn reopening_keeps_an_administrators_private_main() {
     let disk = RamDisk::new();
@@ -30,7 +31,7 @@ fn reopening_keeps_an_administrators_private_main() {
         .branches()
         .ref_transaction()
         .unwrap()
-        .set_sharing(MAIN, worth_query_host::Sharing::Private)
+        .set_sharing(MAIN, worth_query_ops::Sharing::Private)
         .publish(None)
         .unwrap();
     drop(admin);

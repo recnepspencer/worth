@@ -94,6 +94,12 @@ impl<'a, P> OpsHome<'a, P> {
         crate::Diagnostics::from_core(self.core())
     }
 
+    /// Operator leave to persist memo readings on this home.
+    #[inline]
+    pub fn memo_writer(&self) -> crate::MemoWriter<P> {
+        crate::MemoWriter::from_core(self.core())
+    }
+
     /// The home-wide governance plane: principals, groups, grants and
     /// branch protection.
     #[inline]

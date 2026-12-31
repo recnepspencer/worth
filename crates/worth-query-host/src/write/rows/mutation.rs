@@ -1,6 +1,6 @@
 use super::{
-    Counter, EffectField, EntityId, EntityLayout, EntityRef, Error, FieldRef, FieldType, Placement,
-    ScopeKey, Value, WorthEntity, WorthOwned, WorthPrincipal, WritableField, Written,
+    Counter, EffectField, EntityId, EntityLayout, EntityRef, Error, FieldRef, Placement, ScopeKey,
+    Value, WorthEntity, WorthOwned, WorthPrincipal, WritableField, Written,
 };
 
 impl crate::write::DraftCore<'_> {
@@ -172,16 +172,6 @@ impl crate::write::DraftCore<'_> {
             Written::attachment(layout, field.index(), staged)?,
         )?;
         Ok(blob)
-    }
-
-    pub(in crate::write) fn clear<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
-        &mut self,
-        id: EntityRef<E>,
-        field: FieldRef<E, Option<T>, I>,
-    ) -> Result<(), Error> {
-        let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        self.field_stage()
-            .set_slot(layout, (id.id(), field.index()), None)
     }
 
     pub(in crate::write) fn add<E: WorthEntity + WritableField<I>, const I: u16>(

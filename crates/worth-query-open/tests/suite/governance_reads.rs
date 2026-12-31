@@ -8,6 +8,7 @@ use worth_query_decl::{Ability, EntityRef};
 use worth_query_host::{
     Acted, Grant, GrantTarget, Home, PrincipalStatus, Run, Session, SnapshotRead, MAIN,
 };
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 use super::fixture::{
     entrant, grant, part, principal, ram_home, rights_on, Cad, Edit, Part, PartsByName,

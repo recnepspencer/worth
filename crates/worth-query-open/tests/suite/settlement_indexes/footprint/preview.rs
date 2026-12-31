@@ -100,14 +100,14 @@ fn disclosed(case: Case) -> String {
     // Inject a broken projection only after the source has been sealed.
     invalid.store(case == Case::Inverted, SeqCst);
     projections.store(0, SeqCst);
-    let hidden = home
-        .session(reviewer)
-        .unwrap()
+    let reviewer_session = home.session(reviewer).unwrap();
+    let before = reviewer_session.pin().unwrap();
+    let hidden = reviewer_session
         .branches()
-        .review(source)
+        .review(worth_query_host::ReviewTarget::Merge(source))
         .unwrap();
     assert_eq!(projections.load(SeqCst), 0);
-    let shown = branches.review(source);
+    let shown = branches.review(worth_query_host::ReviewTarget::Merge(source));
     assert!(projections.load(SeqCst) > 0);
     match case {
         Case::Ordinary | Case::Overlap => assert!(shown.unwrap().conflicts().is_empty()),
@@ -115,7 +115,9 @@ fn disclosed(case: Case) -> String {
             matches!(shown, Err(ref __e) if __e.code() == "REL_SCHEMA" && __e.to_string().contains("inverted footprint interval"))
         ),
     }
-    format!("{:?} {:?}", hidden.conflicts(), hidden.landed_values())
+    use worth_query_ops::OpsReadExt;
+    let diff = hidden.with_candidate(|p| p.diff_from(&before)).ok();
+    format!("{:?} {diff:?}", hidden.conflicts())
 }
 
 #[test]

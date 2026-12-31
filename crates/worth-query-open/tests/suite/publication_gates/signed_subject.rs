@@ -1,5 +1,7 @@
 use super::*;
-use worth_query_host::{SignedMergePreparation, SignedMergeStatus};
+use worth_query_ops::OpsRefTransactionExt;
+use worth_query_ops::OpsSessionExt;
+use worth_query_ops::{SignedMergePreparation, SignedMergeStatus};
 
 #[test]
 fn only_the_admitted_subject_can_mark_the_item() {
@@ -86,7 +88,7 @@ fn custody_survives_cancellation_and_directory_recovery() {
         let actor = w.session.principal();
         let item = w.item;
         let contents = vec![19; 70_000];
-        let mut upload = w.session.blob_writer().unwrap();
+        let mut upload = w.session.upload_blob().unwrap();
         upload.push(&contents).unwrap();
         let uploaded = upload.commit().unwrap();
         let refs = w

@@ -52,26 +52,26 @@ Carry guarantees: carry_installs_approved_outcome and
   input changes, revoked versus absent disputes, and forks
   before and after the reviewed head with readable or withheld history.
 Refresh guarantee: refresh_lands_shown_choices covers each replay round.
-  MergeReview::refresh starts with empty prerequisites, then promotes
-  only answers admitted by MergeReview::carry on the same receiving heads.
+  ConflictReview::refresh starts with empty prerequisites, then promotes
+  only answers admitted by MergeState::carry on the same receiving heads.
   Prerequisites are the accumulated prefix of that replay, never unchecked
   answers from stale heads. The active entries come from Home::refresh_merge.
   The next pass repeats the same disclosure check (revoked-field twins)
   and checks heads again (price_review_with_moving_target). Changed cells
   must reopen even when their keys survive (refreshCases). The relation
   abstracts away the order of independent keys, not their versions or
-  selected sides. SessionBranches::land checks the replayed choices against
+  selected sides. RefTransaction::land checks the replayed choices against
   the submitted ones before publication. The writer checks both heads.
 Modeled Rust paths:
-  - crates/worth-query-host/src/session/review/carry.rs (MergeReview::carry)
+  - crates/worth-query-host/src/session/review/carry.rs (MergeState::carry)
   - crates/worth-query-host/src/session/review.rs (visible, decision)
   - crates/worth-relational/src/view/history.rs (ReadView::revision)
   - crates/worth-relational/src/view/branch_rights.rs (ReadView::allows_on_branch)
   - crates/worth-relational/src/view/merge_question.rs (ReadView::same_merge_row,
     ReadView::same_derived_inputs)
-  - crates/worth-query-host/src/session/review.rs (MergeReview::prerequisites)
-  - crates/worth-query-host/src/session/landing.rs (SessionBranches::land)
-  - crates/worth-query-host/src/session/review/carry.rs (MergeReview::refresh)
+  - crates/worth-query-host/src/session/review.rs (ConflictReview::refresh)
+  - crates/worth-query-host/src/session/landing.rs (LandingOutcome)
+  - crates/worth-query-host/src/session/review/carry.rs (MergeState::refresh_on)
   - crates/worth-home/src/readiness.rs (Home::refresh_merge)
   - crates/worth-query-open/tests/suite/merge_review_drafts/decisions/fork_repairs.rs::refresh_replays_earlier_answers_before_reopening_a_changed_question
   - packages/worth-workshop/tests/suite/merge_candidates/authority.rs::price_review_with_moving_target
@@ -84,13 +84,13 @@ Modeled Rust paths:
   - crates/worth-home/src/replay/plan.rs (Home::plan_replay)
   - crates/worth-home/src/merging.rs (Home::three_way_on)
   - crates/worth-home/src/session.rs (Submission::decide)
-  - crates/worth-query-host/src/session/log.rs (CommitRecord::replayed_from)
+  - crates/worth-query-runtime/src/core/log.rs (CommitRecord::replayed_from)
   - crates/worth-query-open/tests/suite/reviewed_revert.rs
   - crates/worth-home/tests/suite/counter_replays.rs
   - crates/worth-home/src/merge_preview.rs (Home::reviewed)
   - crates/worth-home/src/blind.rs (Home::unseen_kept)
   - crates/worth-home/src/merging/landing.rs
-  - crates/worth-query-host/src/session/review.rs (MergeReview::with_candidate)
+  - crates/worth-query-host/src/session/review.rs (ConflictReview::with_candidate)
 Unmodeled Rust paths:
   Authorization, settlement internals, release races and persistence are
   premises or independent runtime checks. An actual landing can refuse for

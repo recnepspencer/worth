@@ -8,9 +8,10 @@ use worth_query_decl::*;
 use worth_query_host::Demanded::{self, Refused};
 use worth_query_host::{
     Accepted, DisplayFrame, DisplayProducer, DisplayQuestion, Error, JobEnd, JobStanding,
-    LiveDisplay, Run, Session, WorkspaceGesture,
+    LiveDisplay, Run, Session, SnapshotRead, WorkspaceGesture,
 };
 use worth_query_open::HomeBuilder;
+use worth_query_ops::OpsPreviewExt;
 
 #[derive(worth_query_decl::WorthRelation)]
 #[worth(name = "fund.owns", from = Desk, to = Desk, acyclic)]
@@ -351,7 +352,7 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
                 .present()
                 .ok_or(Refused(RiskRefusal::Missing))?;
             let mut total = amount(r.fold::<LookThroughExposure>(node)?)?;
-            let quotes = r.neighbors::<Prices>(*root, 4096)?;
+            let quotes = r.neighbor_ids::<Prices>(*root, 4096)?;
             let mut expiry = None;
             for reply in r.ask_each::<DeskMarkToMarketQuestion>(&quotes)? {
                 let mark = accepted(reply)?;

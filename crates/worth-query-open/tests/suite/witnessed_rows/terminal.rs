@@ -4,10 +4,10 @@ use crate::suite::fixture::{config, grant, principal, EDITOR};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::lowering::{PairDecl, WitnessedProducer};
 use worth_query_decl::*;
-use worth_query_host::{
-    Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead, UndecidedReason,
-};
+use worth_query_host::{Draft, Error, GrantTarget, Home, Run, Session};
 use worth_query_open::{Below, RamDisk, RamMedia, Reached};
+use worth_query_ops::OpsReadExt;
+use worth_query_ops::UndecidedReason;
 
 #[derive(WorthEntity)]
 #[worth(name = "tree.root")]
@@ -171,10 +171,18 @@ fn open(disk: &RamDisk, runs: &Arc<Mutex<Runs>>) -> Home<Tree> {
         )
         .bind_recipe::<Report>(|reads, view| {
             let mut values = vec![];
-            for row in reads.pairs_of::<Show>(*view)?.complete().unwrap() {
-                let path = row.decode()?.path;
-                for entry in reads.pairs_of::<List>(path)?.complete().unwrap() {
-                    values.push(entry.decode()?.value);
+            for row in reads
+                .pairs::<Show>(worth_query_ops::PairQuery::Left(*view))?
+                .complete()
+                .unwrap()
+            {
+                let path = row.1.decode()?.path;
+                for entry in reads
+                    .pairs::<List>(worth_query_ops::PairQuery::Left(path))?
+                    .complete()
+                    .unwrap()
+                {
+                    values.push(entry.1.decode()?.value);
                 }
             }
             values.sort();
@@ -241,10 +249,20 @@ fn seed(s: &Session<Tree>) -> Items {
 fn values(s: &Session<Tree>, view: EntityRef<View>) -> Vec<i64> {
     let pin = s.pin().unwrap();
     let mut values = vec![];
-    for shown in pin.pairs_of::<Show>(view).unwrap().complete().unwrap() {
-        let path = shown.decode().unwrap().path;
-        for entry in pin.pairs_of::<List>(path).unwrap().complete().unwrap() {
-            values.push(entry.decode().unwrap().value);
+    for shown in pin
+        .pairs::<Show>(worth_query_ops::PairQuery::Left(view))
+        .unwrap()
+        .complete()
+        .unwrap()
+    {
+        let path = shown.1.decode().unwrap().path;
+        for entry in pin
+            .pairs::<List>(worth_query_ops::PairQuery::Left(path))
+            .unwrap()
+            .complete()
+            .unwrap()
+        {
+            values.push(entry.1.decode().unwrap().value);
         }
     }
     values.sort();
@@ -310,7 +328,10 @@ fn missing_targets_stay_at_the_root_and_refusals_reach_only_matching_children() 
         })
     });
     let pin = s.pin().unwrap();
-    let (hits, gaps) = pin.pairs_of::<Show>(items.view).unwrap().into_parts();
+    let (hits, gaps) = pin
+        .pairs::<Show>(worth_query_ops::PairQuery::Left(items.view))
+        .unwrap()
+        .into_parts();
     assert!(hits.is_empty());
     let causes: Vec<_> = gaps.iter().filter(|g| g.producer == Place::NAME).collect();
     assert_eq!(causes.len(), 2);
@@ -330,14 +351,17 @@ fn missing_targets_stay_at_the_root_and_refusals_reach_only_matching_children() 
         )
     );
     for child in items.children {
-        let (rows, gaps) = pin.pairs_of_right::<List>(child).unwrap().into_parts();
+        let (rows, gaps) = pin
+            .pairs::<List>(worth_query_ops::PairQuery::Right(child))
+            .unwrap()
+            .into_parts();
         assert!(rows.is_empty());
         assert_eq!(gaps.len(), 2);
         assert!(gaps.iter().any(|g| g.reason == cause(items.paths[1])));
         assert!(gaps.iter().any(|g| g.reason == UndecidedReason::Input));
     }
     assert!(pin
-        .pairs_of_right::<List>(other)
+        .pairs::<List>(worth_query_ops::PairQuery::Right(other))
         .unwrap()
         .complete()
         .unwrap()

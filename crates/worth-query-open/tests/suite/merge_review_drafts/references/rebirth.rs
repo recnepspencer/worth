@@ -71,14 +71,21 @@ fn unreferenced_rebirth(on_source: bool, hidden: bool) {
         .unwrap();
         assert!(!s.pin().unwrap().exists(lot).unwrap());
     }
-    let review = branches.review(draft).unwrap();
+    use worth_query_ops::OpsReadExt;
+    let before = s.pin().unwrap();
+    let review = branches
+        .review(worth_query_host::ReviewTarget::Merge(draft))
+        .unwrap();
     assert!(review.conflicts().is_empty());
-    assert!(review.landed_edges().unwrap().is_empty());
+    let (rows, edges) = review
+        .with_candidate(|p| Ok((p.diff_from(&before)?, p.edge_diff_from(&before)?)))
+        .unwrap();
+    assert!(edges.is_empty());
     if hidden {
-        assert_eq!(review.landed().unwrap().len(), 1);
+        assert_eq!(rows.len(), 1);
     }
     branches
-        .merge_branch(draft, Some(review.digest()), None)
+        .merge_branch(draft, Some(review.digest().unwrap()), None)
         .unwrap();
     let pin = s.pin().unwrap();
     assert_eq!(pin.row(other).unwrap().year, 2021);
@@ -133,7 +140,9 @@ fn ignoring_an_unused_rebirth_never_certifies_a_later_authored_link() {
         .unwrap();
     branches.switch(MAIN).unwrap();
     for result in [
-        branches.review(draft).map(drop),
+        branches
+            .review(worth_query_host::ReviewTarget::Merge(draft))
+            .map(drop),
         branches.merge_branch(draft, None, None).map(drop),
     ] {
         assert!(

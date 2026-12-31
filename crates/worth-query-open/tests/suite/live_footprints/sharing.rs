@@ -4,6 +4,7 @@ use super::super::fixture::{text, Seen};
 use super::{held, insert, set, world, Account, Codes, Labels, World};
 use std::sync::atomic::Ordering::SeqCst;
 use worth_query_host::Pace;
+use worth_query_ops::OpsLiveExt;
 
 #[test]
 fn sibling_patch_decoders_always_borrow_distinct_values() {
@@ -305,7 +306,10 @@ fn sibling_patches_are_private_and_a_lagged_reader_diffs_its_own_page() {
     set(&editor, row, Account::LABEL, text("second"));
     let (mut first, mut twin) = (open(), open());
     set(&editor, row, Account::RANK, 265);
-    let patch = |frame: worth_query_host::PageFrame<Account>| {
+    let patch = |frame: worth_query_host::Frame<
+        worth_query_host::QueryPage<Account>,
+        Vec<RowDelta<Account>>,
+    >| {
         let Frame::Delta(mut changes) = frame else {
             panic!("expected a point update")
         };

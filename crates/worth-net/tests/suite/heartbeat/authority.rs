@@ -358,7 +358,7 @@ fn delegated_group_entry_tracks_membership_and_parent_but_ignores_row_grants() -
                 .delegated_from(parent.id()),
         )
     })?;
-    w.home.govern(|tx| tx.add_member(w.worker, group))?;
+    w.home.govern(|tx| tx.set_member(w.worker, group, true))?;
     w.home
         .govern(|tx| tx.revoke(branch, worth_query_host::grant_named(b"worker")))?;
     let worker = w.home.session(w.worker)?;
@@ -373,8 +373,8 @@ fn delegated_group_entry_tracks_membership_and_parent_but_ignores_row_grants() -
         ))
     })?;
     assert!(old.is_current()?);
-    w.home.govern(|tx| tx.remove_member(w.worker, group))?;
-    w.home.govern(|tx| tx.add_member(w.worker, group))?;
+    w.home.govern(|tx| tx.set_member(w.worker, group, false))?;
+    w.home.govern(|tx| tx.set_member(w.worker, group, true))?;
     assert!(!old.is_current()?);
     let current = worker.enroll_reporter::<Health>(until)?;
     w.home.govern(|tx| tx.revoke(branch, parent.id()))?;

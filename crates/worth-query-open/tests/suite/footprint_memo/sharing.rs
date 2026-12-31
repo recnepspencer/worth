@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Barrier};
 use std::thread;
 use std::time::Duration;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, InlineBytes, RebacPolicy, WorthBinaryValue,

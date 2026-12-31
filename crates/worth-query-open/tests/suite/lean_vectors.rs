@@ -6,6 +6,7 @@
 use worth_query_decl::{EntityId, EntityRef, Rights, Timestamp};
 use worth_query_host::{Acted, Grant, GrantTarget, Home, Run, Session, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 use super::fixture::{config, entrant, open_on, part, Cad, Edit, Part, EDITOR, SCOPE, VIEWER};
 use super::tier_one_producers::{

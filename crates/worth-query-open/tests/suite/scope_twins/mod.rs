@@ -5,6 +5,7 @@
 //! merges and a reopened home. Rows moving among scopes the reader cannot
 //! see are the second twin.
 
+use worth_query_ops::{OpsLiveExt, OpsQueryPageExt};
 mod reads;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,9 +16,10 @@ use worth_query_decl::{
     WorthAction, WorthEntity, WorthManagedIndex, WorthMultikeyIndex, WorthProjection, WorthQuery,
 };
 use worth_query_host::{
-    Acted, Draft, Error, GrantTarget, Home, Pace, QueryPlan, Run, Session, Side, SnapshotRead, MAIN,
+    Acted, Draft, Error, GrantTarget, Home, Pace, Run, Session, Side, SnapshotRead, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::QueryPlan;
 
 use self::reads::{rows, told};
 use super::fixture::{config, grant, principal, text, Held, OWNER, SCOPE, VIEWER};
@@ -291,11 +293,15 @@ fn a_merge_of_rows_both_sides_moved_holds_each_row_once_in_its_place() {
                 .try_for_each(|&row| w.move_scope(row, SEEN[1]))
         })
         .unwrap();
-        let review = moved.editor.branches().review(fork).unwrap();
-        let mut resolutions = review.clone();
+        let review = moved
+            .editor
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(fork))
+            .unwrap();
+        let mut resolutions = review.clone_merge().unwrap();
         assert_eq!(review.conflicts().len(), 9, "one placement each");
         for conflict in review.conflicts() {
-            resolutions.choose_edge(conflict, side).unwrap();
+            resolutions.resolve(conflict, side).unwrap();
         }
         (moved.editor.branches())
             .ref_transaction()

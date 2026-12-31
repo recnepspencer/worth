@@ -6,7 +6,6 @@
 
 use std::sync::{Arc, Mutex};
 use worth_query_ops::EffectState;
-use worth_query_ops::OpsDraftExt;
 
 use worth_query_host::{Acted, Home, HomeId, RawBytes, Run};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia, RecoveryLimits};
@@ -16,7 +15,7 @@ use worth_query_ops::{
 };
 
 use super::directory_open::in_directory;
-use super::effects_and_schedules::{enroll, ticket, Notify, Ops};
+use super::effects_and_schedules::{enroll, ticket, LongEffect, Notify, Ops};
 use super::fixture::{clock, HOME};
 
 /// Long enough to spill, and patterned so a shifted read would show.
@@ -25,11 +24,16 @@ fn payload() -> RawBytes {
     RawBytes::try_new(bytes).unwrap()
 }
 
+fn long_effect() -> LongEffect {
+    LongEffect { body: payload() }
+}
+
 fn long_intent() -> EffectIntent {
+    let encoded = worth_query_decl::encode_column(&long_effect()).unwrap();
     EffectIntent {
         destination: 7,
         operation: 1,
-        payload: EffectPayload::Inline(payload()),
+        payload: EffectPayload::Inline(RawBytes::try_new(encoded.into_vec()).unwrap()),
         max_sends: None,
     }
 }
@@ -108,9 +112,7 @@ fn a_long_effect_payload_survives_backup_replay_cold_reopen_driving_and_reclamat
         let session = home.session(enroll(&home, "oncall")).unwrap();
         let row = ticket(&session);
         session
-            .act(Run::fresh(row, Notify {}), |w, _| {
-                w.send_effect(long_intent())
-            })
+            .act(Run::fresh(row, Notify {}), |w, _| w.send(&long_effect()))
             .and_then(Acted::executed)
             .unwrap();
         drop(session);
@@ -205,9 +207,7 @@ fn an_archived_range_carries_the_long_payload_an_effect_sends_in_it() {
             .activate_archive(&base)
             .unwrap();
         session
-            .act(Run::fresh(row, Notify {}), |w, _| {
-                w.send_effect(long_intent())
-            })
+            .act(Run::fresh(row, Notify {}), |w, _| w.send(&long_effect()))
             .and_then(Acted::executed)
             .unwrap();
         let tip = worth_query_ops::OpsHome::new(storage)

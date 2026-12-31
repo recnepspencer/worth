@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::OpsSessionExt;
 
 #[test]
 fn a_revocation_before_or_during_execution_removes_the_approval() {
@@ -124,7 +125,7 @@ fn changed_case_precedes_step_up_and_preserves_the_single_use_proof() {
     let id = r.eco.id();
     let plan = r.author.plan_action(id, Certify {}).unwrap();
     for voter in &r.qa[..2] {
-        voter.approve(&plan).unwrap();
+        voter.branches().approve(plan.proposal()).unwrap();
     }
     let proof = issuer()
         .issue(
@@ -176,7 +177,7 @@ fn a_keyed_retry_challenges_then_replays_when_the_action_changed_its_own_case() 
     let id = r.eco.id();
     let plan = r.author.plan_action(id, Certify {}).unwrap();
     for voter in &r.qa[..2] {
-        voter.approve(&plan).unwrap();
+        voter.branches().approve(plan.proposal()).unwrap();
     }
     let issue = |nonce| {
         issuer()

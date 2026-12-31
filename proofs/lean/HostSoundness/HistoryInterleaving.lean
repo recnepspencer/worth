@@ -114,9 +114,10 @@ Modeled Rust paths: crates/worth-home/src/keeping.rs (`undo_keeping`,
   crates/worth-query-host/src/history/mod.rs (`undo`, `fork_line`, `retain`),
   crates/worth-home/src/retention.rs (`Home::retire_history_line`),
   crates/worth-query-host/src/history/lines.rs (`bookmark`,
-  `remove_bookmark`), crates/worth-query-host/src/session/undo.rs (`undo`,
-  `redo_to`, `bookmark`, `goto_bookmark`, `remove_bookmark`, `may_move`,
-  `governs`, `visible_bookmark`), crates/worth-relational/src/git/transition.rs
+  `remove_bookmark`), crates/worth-query-host/src/session/undo.rs
+  (`SessionHistory::undo`, `SessionHistory::redo`, `SessionHistory::redo_line`,
+  `SessionHistory::bookmark`, `may_move`, `governs`, `visible_bookmark`),
+  crates/worth-relational/src/git/transition.rs
   (head and redo tip after commit, undo, redo).
 
 The strict ancestry test in HomeRecords.redo_futures is modeled by redoFuture.

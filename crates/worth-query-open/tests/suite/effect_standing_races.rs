@@ -57,7 +57,7 @@ fn an_effect_settling_mid_attempt_reruns_and_refuses_the_write() {
     let (home, session, _) = ops(&clock());
     let row = ticket(&session);
     let (_, sent) = session
-        .act(Run::fresh(row, Notify {}), |w, _| w.send_effect(intent(1)))
+        .act(Run::fresh(row, Notify {}), |w, _| w.send(&intent(1)))
         .and_then(Acted::executed)
         .unwrap();
     let id = sent.effects()[0];

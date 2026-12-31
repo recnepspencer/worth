@@ -180,7 +180,9 @@ fn a_sealed_value_does_not_displace_a_visible_clear_from_limited_history() {
     };
     set("1234");
     owner
-        .act(Run::fresh(row, Edit {}), |w, _| w.clear(row, Vault::PIN))
+        .act(Run::fresh(row, Edit {}), |w, _| {
+            w.set(row, Vault::PIN, None)
+        })
         .and_then(Acted::executed)
         .unwrap();
     let clear = owner.pin().unwrap().commit();

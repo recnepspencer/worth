@@ -4,6 +4,7 @@
 use crate::suite::one_job::{runs, SaveOnce};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use worth_query_ops::OpsReadExt;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, ScopeKey, WorthAction,

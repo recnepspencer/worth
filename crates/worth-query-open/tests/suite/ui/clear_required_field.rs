@@ -25,11 +25,11 @@ worth_program! {
 
 /// The lawful twin: an optional field is cleared.
 fn clear_note(draft: &mut Draft<'_, Bank, Teller>, id: EntityRef<Account>) -> Result<(), Error> {
-    draft.clear(id, Account::NOTE)
+    draft.set(id, Account::NOTE, None)
 }
 
 fn clear_label(draft: &mut Draft<'_, Bank, Teller>, id: EntityRef<Account>) -> Result<(), Error> {
-    draft.clear(id, Account::LABEL)
+    draft.set(id, Account::LABEL, None)
 }
 
 fn main() {}

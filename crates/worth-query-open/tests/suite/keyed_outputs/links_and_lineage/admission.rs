@@ -3,6 +3,7 @@ use super::super::super::fixture::Supplier;
 use super::*;
 use worth_query_decl::{ProgramDecl, WorthEntity, WorthProgram};
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "shipping.invoice", disclosed_with=Account, via=account, local_key=PlanKey)]

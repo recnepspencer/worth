@@ -69,7 +69,7 @@ fn only_proven_nonexecution_permits_resend_and_terminal_outcomes_stay_settled() 
         let (home, session, _) = ops(&clock);
         let row = ticket(&session);
         session
-            .act(Run::fresh(row, Notify {}), |w, _| w.send_effect(intent(22)))
+            .act(Run::fresh(row, Notify {}), |w, _| w.send(&intent(22)))
             .and_then(Acted::executed)
             .unwrap();
         let ledger = &home;
@@ -144,7 +144,7 @@ fn forked_schedules_dispatch_only_new_intents_after_explicit_opt_in() {
     };
     session
         .act(Run::fresh(row, Notify {}), |w, _| {
-            w.send_effect(intent(99))?;
+            w.send(&intent(99))?;
             w.schedule::<Notify>(b"notify", every)
         })
         .and_then(Acted::executed)
@@ -255,12 +255,15 @@ fn redoing_an_inherited_cancellation_never_makes_it_dispatchable() {
     session
         .act(Run::fresh(row, Notify {}), |w, _| {
             w.set(row, super::effects_and_schedules::Ticket::SENT, 1)?;
-            w.send_effect(intent(99))
+            w.send(&intent(99))
         })
         .and_then(Acted::executed)
         .unwrap();
     let id = worth_query_ops::OpsHome::new(&home).due_effects(1).unwrap()[0].id();
-    session.undo(&session.branch_head().unwrap()).unwrap();
+    session
+        .history()
+        .undo(&session.branch_head().unwrap())
+        .unwrap();
     assert_eq!(
         worth_query_ops::OpsHome::new(&home)
             .effect(id)
@@ -274,6 +277,7 @@ fn redoing_an_inherited_cancellation_never_makes_it_dispatchable() {
         .unwrap();
     let fork_session = fork.session(who).unwrap();
     fork_session
+        .history()
         .redo(&fork_session.branch_head().unwrap())
         .unwrap();
     worth_query_ops::OpsHome::new(&fork)
@@ -290,7 +294,10 @@ fn redoing_an_inherited_cancellation_never_makes_it_dispatchable() {
         .due_effects(1)
         .unwrap()
         .is_empty());
-    session.redo(&session.branch_head().unwrap()).unwrap();
+    session
+        .history()
+        .redo(&session.branch_head().unwrap())
+        .unwrap();
     assert_eq!(
         worth_query_ops::OpsHome::new(&home).due_effects(1).unwrap()[0].id(),
         id
@@ -301,7 +308,7 @@ fn enqueue(session: &worth_query_host::Session<super::effects_and_schedules::Ops
     let row = ticket(session);
     session
         .act(Run::fresh(row, Notify {}), |w, _| {
-            w.send_effect(intent(operation))
+            w.send(&intent(operation))
         })
         .and_then(Acted::executed)
         .unwrap();

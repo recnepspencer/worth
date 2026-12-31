@@ -14,6 +14,7 @@ use worth_query_host::{
     MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::OpsSessionExt;
 
 use super::fixture::{
     config_at, editor_home, grant, open_on, part, principal, Cad, Doc, Docs, Drive, DriveEdit,
@@ -122,7 +123,7 @@ fn a_switch_to_a_branch_denying_the_reader_its_rows_empties_the_live_fold() {
     let mut live = reader
         .live(PartsByName, Pace::immediate())
         .unwrap()
-        .fold(Part::X);
+        .with_fold(Part::X);
     live.poll().unwrap();
     assert_eq!(live.folded().unwrap().sum, 5);
     deny_rows_on(&home, &reader, feature);
@@ -143,7 +144,7 @@ fn a_switch_to_a_branch_lacking_the_edge_that_disclosed_a_row_empties_the_live_f
     let mut live = reader
         .live(Docs, Pace::immediate())
         .unwrap()
-        .fold(Doc::SIZE);
+        .with_fold(Doc::SIZE);
     live.poll().unwrap();
     assert_eq!(live.folded().unwrap().sum, 7);
     reader.branches().switch(fork).unwrap();
@@ -191,7 +192,7 @@ fn observed_across_the_switch(relabels: bool) -> (Frame<u64, Vec<RowChange>>, (u
     let mut live = reader
         .live(Docs, Pace::immediate())
         .unwrap()
-        .fold(Doc::SIZE);
+        .with_fold(Doc::SIZE);
     live.poll().unwrap();
     reader.branches().switch(fork).unwrap();
     live.poll().unwrap();

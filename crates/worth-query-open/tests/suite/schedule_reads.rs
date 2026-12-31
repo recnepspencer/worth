@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_ops::OpsCommittedExt;
 use worth_query_ops::OpsDraftExt;
 
 use worth_query_decl::{

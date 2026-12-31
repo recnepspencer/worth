@@ -3,6 +3,7 @@ use worth_query_decl::{
     WorthAction, WorthEntity,
 };
 use worth_query_host::{Draft, Error};
+use worth_query_ops::OpsDraftAdvancedExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "fence.customer")]

@@ -3,6 +3,7 @@
 use super::*;
 use std::sync::OnceLock;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsCommittedExt;
 
 #[derive(worth_query_decl::WorthRelation)]
 #[worth(name="links.track",from=Span,to=Track)]

@@ -33,8 +33,11 @@ fn marked() -> (Home<Cad>, Session<Cad>, EntityRef<Part>, BranchId) {
         .and_then(Acted::executed)
         .unwrap();
     set_y(&session, bolt, 1).unwrap();
-    session.bookmark("mark").unwrap();
-    let pin = session.bookmarks().unwrap()[0].pin();
+    session
+        .history()
+        .bookmark(worth_query_host::BookmarkOp::Create("mark"))
+        .unwrap();
+    let pin = session.history().bookmarks().unwrap()[0].pin();
     set_y(&session, bolt, 2).unwrap();
     (home, session, bolt, pin)
 }
@@ -53,28 +56,44 @@ fn refused_as_pinned(answer: Result<(), Error>, pin: BranchId) {
 fn going_to_a_bookmark_lands_on_its_commit_whatever_was_tried_on_its_pin() {
     let (_home, session, bolt, pin) = marked();
     let history = &session;
-    let commit = history.bookmarks().unwrap()[0].commit();
+    let commit = history.history().bookmarks().unwrap()[0].commit();
     for on_pin in [
         |session: &Session<Cad>, pin| session.branches().switch(pin),
-        |session: &Session<Cad>, pin| session.checkout_history(pin).map(drop),
+        |session: &Session<Cad>, pin| session.history().checkout(pin).map(drop),
     ] {
         on_pin(&session, pin).unwrap();
         assert_eq!(y(&session, bolt), 1, "the marked state is readable");
         refused_as_pinned(set_y(&session, bolt, 9), pin);
-        refused_as_pinned(session.undo(&session.branch_head().unwrap()).map(drop), pin);
+        refused_as_pinned(
+            session
+                .history()
+                .undo(&session.branch_head().unwrap())
+                .map(drop),
+            pin,
+        );
         refused_as_pinned(session.begin_gesture().map(drop), pin);
         assert_eq!(y(&session, bolt), 1);
     }
-    let HistoryStep::Selected { line, head } = history.goto_bookmark("mark").unwrap() else {
+    let Some(HistoryStep::Selected { line, head }) = history
+        .history()
+        .bookmark(worth_query_host::BookmarkOp::Goto("mark"))
+        .unwrap()
+    else {
         panic!("the bookmark stands");
     };
     assert_eq!(head.head(), commit);
     assert_ne!(line, pin, "work continues on a line of its own");
     set_y(&session, bolt, 9).unwrap();
-    history.undo(&session.branch_head().unwrap()).unwrap();
+    history
+        .history()
+        .undo(&session.branch_head().unwrap())
+        .unwrap();
     assert_eq!(y(&session, bolt), 1);
-    history.remove_bookmark("mark").unwrap();
-    assert!(history.bookmarks().unwrap().is_empty());
+    history
+        .history()
+        .bookmark(worth_query_host::BookmarkOp::Remove("mark"))
+        .unwrap();
+    assert!(history.history().bookmarks().unwrap().is_empty());
     assert!(session.branches().switch(pin).is_err(), "the pin is gone");
 }
 

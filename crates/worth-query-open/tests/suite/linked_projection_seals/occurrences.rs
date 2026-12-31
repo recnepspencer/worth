@@ -1,6 +1,5 @@
 //! Keyed parameters use the same field and deletion conflicts as authored rows.
 use super::*;
-use worth_query_host::ConflictKind;
 
 fn insert(
     s: &Session<Parts>,
@@ -33,7 +32,7 @@ fn equal_births_converge_and_distinct_keys_land_independently() -> Test {
     branches.switch(MAIN)?;
     assert_eq!(insert(&s, owner, b"param/w", 4)?, width);
     let depth = insert(&s, owner, b"param/d", 9)?;
-    let review = branches.review(fork)?;
+    let review = branches.review(worth_query_host::ReviewTarget::Merge(fork))?;
     assert!(review.conflicts().is_empty());
     branches.merge_branch(fork, None, None)?;
     let reader = member(&home, false)?;
@@ -60,23 +59,25 @@ fn different_first_values_and_a_clear_racing_an_edit_conflict_only_on_value() ->
     let choose = |fork| -> Test {
         let review = branches.review(fork)?;
         assert_eq!(review.conflicts().len(), 1);
-        let [conflict] = review.field_conflicts() else {
+        let [conflict] = review.conflicts() else {
             return Err("expected one parameter conflict".into());
         };
-        assert_eq!(conflict.is(Parameter::VALUE), Some(width));
-        let mut choices = review.clone();
-        choices.choose(conflict, Side::Source)?;
-        branches.ref_transaction()?.land(choices.clone(), None)?;
+        assert_eq!(conflict.matches_field(Parameter::VALUE), Some(width));
+        let mut choices = review.clone_merge().unwrap();
+        choices.resolve(conflict, Side::Source)?;
+        branches
+            .ref_transaction()?
+            .land(choices.clone_merge().unwrap(), None)?;
         Ok(())
     };
-    choose(fork)?;
+    choose(worth_query_host::ReviewTarget::Merge(fork))?;
     assert_eq!(s.pin()?.row(width)?.value, Some(4));
     let clear = branches.create("clear")?;
     branches.switch(clear)?;
     edit(&s, |d| d.set(width, Parameter::VALUE, None))?;
     branches.switch(MAIN)?;
     edit(&s, |d| d.set(width, Parameter::VALUE, Some(10)))?;
-    choose(clear)?;
+    choose(worth_query_host::ReviewTarget::Merge(clear))?;
     assert_eq!(s.pin()?.row(width)?.value, None);
     Ok(())
 }
@@ -95,11 +96,11 @@ fn deleting_a_parameter_conflicts_with_recreating_it_under_the_same_owner() -> T
     edit(&s, |d| d.delete(old))?;
     let new = insert(&s, owner, b"param/w", 8)?;
     assert_eq!(new, old);
-    let review = branches.review(fork)?;
+    let review = branches.review(worth_query_host::ReviewTarget::Merge(fork))?;
     assert!(review
         .conflicts()
         .iter()
-        .any(|c| c.kind() == ConflictKind::ModifyDelete));
+        .any(|c| matches!(c, worth_query_host::Conflict::Delete { .. })));
     assert!(branches.merge_branch(fork, None, None).is_err());
     assert_eq!(s.pin()?.row(new)?.value, Some(8));
     Ok(())

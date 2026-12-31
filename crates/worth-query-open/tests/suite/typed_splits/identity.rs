@@ -2,8 +2,9 @@
 
 use worth_id::{Derivation, Domain};
 use worth_query_decl::EntityId;
-use worth_query_host::{ConflictKind, NameSelection, ResolvedName, Side, SnapshotRead, MAIN};
+use worth_query_host::{NameSelection, ResolvedName, Side, SnapshotRead, MAIN};
 use worth_query_open::RamDisk;
+use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
 use super::{edit, open, ordinal, setup, split, Names, Parcel, Role, Row, HIGH};
 
@@ -115,18 +116,24 @@ fn resolve_divergence(side: Side) -> (Vec<u8>, Vec<u8>) {
     assert!(pin.verify_name(other[0].id().to_bytes()).is_err());
 
     let branches = s.branches();
-    let preview = branches.review(fork).unwrap();
+    let preview = branches
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
     assert_eq!(preview.conflicts().len(), 1);
     let conflict = &preview.conflicts()[0];
-    assert_eq!(conflict.kind(), ConflictKind::Naming);
-    let mut plan = preview.clone();
-    plan.choose_edge(conflict, side).unwrap();
-    let resolved = plan.clone().refresh().unwrap().0;
+    assert!(matches!(conflict, worth_query_host::Conflict::Name { .. }));
+    let mut plan = preview.clone_merge().unwrap();
+    plan.resolve(conflict, side).unwrap();
+    let resolved = {
+        let mut _r = plan.clone_merge().unwrap();
+        _r.refresh().unwrap();
+        _r
+    };
     assert!(resolved.conflicts().is_empty());
     branches
         .ref_transaction()
         .unwrap()
-        .land(plan.clone(), None)
+        .land(plan.clone_merge().unwrap(), None)
         .unwrap();
     let pin = s.pin().unwrap();
     let symbols = [
@@ -225,9 +232,9 @@ fn an_authored_label_selects_a_sibling_before_following_its_lineage() {
     edit(&s, |w| w.delete(a)).unwrap();
     record(parent, 17);
     record(children[1], 17);
-    s.undo(&s.branch_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     record(parent, 17);
-    s.redo(&s.branch_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     record(parent, 17);
     assert_eq!(observed, vector("historyVector"));
 }
@@ -255,15 +262,17 @@ fn choosing_a_split_preserves_shared_children_and_removes_the_losing_subtree() {
     .unwrap();
     let nested = split(&s, local[1], d, e, true);
     let branches = s.branches();
-    let preview = branches.review(fork).unwrap();
-    let mut plan = preview.clone();
+    let preview = branches
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
+    let mut plan = preview.clone_merge().unwrap();
     for conflict in preview.conflicts() {
-        plan.choose_edge(conflict, Side::Source).unwrap();
+        plan.resolve(conflict, Side::Source).unwrap();
     }
     branches
         .ref_transaction()
         .unwrap()
-        .land(plan.clone(), None)
+        .land(plan.clone_merge().unwrap(), None)
         .unwrap();
     let pin = s.pin().unwrap();
     assert_eq!(pin.name_of(a.id()).unwrap(), Some(other[0]));
@@ -274,7 +283,7 @@ fn choosing_a_split_preserves_shared_children_and_removes_the_losing_subtree() {
     for name in [local[1], nested[0], nested[1]] {
         assert!(pin.verify_name(name.id().to_bytes()).is_err());
     }
-    s.undo(&s.branch_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     let restored = s.pin().unwrap();
     assert_eq!(restored.name_of(e.id()).unwrap(), Some(nested[0]));
     assert_eq!(restored.name_of(d.id()).unwrap(), Some(nested[1]));
@@ -296,18 +305,24 @@ fn overlapping_splits_are_one_choice_on_the_parent_holder() {
         .unwrap();
         branches.switch(MAIN).unwrap();
         let local = split(&s, parent, a, b, false);
-        let preview = branches.review(fork).unwrap();
+        let preview = branches
+            .review(worth_query_host::ReviewTarget::Merge(fork))
+            .unwrap();
         assert_eq!(preview.conflicts().len(), 1);
         let conflict = &preview.conflicts()[0];
         assert_eq!(conflict.entity(), root.id());
-        let mut plan = preview.clone();
-        plan.choose_edge(conflict, side).unwrap();
-        let preview = plan.clone().refresh().unwrap().0;
-        assert!(preview.landed().is_some());
+        let mut plan = preview.clone_merge().unwrap();
+        plan.resolve(conflict, side).unwrap();
+        let preview = {
+            let mut _r = plan.clone_merge().unwrap();
+            _r.refresh().unwrap();
+            _r
+        };
+        assert!(preview.with_candidate(|_| Ok(())).is_ok());
         branches
             .ref_transaction()
             .unwrap()
-            .land(plan.clone(), None)
+            .land(plan.clone_merge().unwrap(), None)
             .unwrap();
         let pin = s.pin().unwrap();
         let (names, first, unclaimed) = match side {

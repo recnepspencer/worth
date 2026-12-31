@@ -4,6 +4,7 @@ use crate::suite::fixture::{config, principal, OWNER};
 use crate::suite::stock_ledger::world::*;
 use worth_query_host::{Acted, Run, SnapshotRead};
 use worth_query_open::RamDisk;
+use worth_query_ops::OpsReadExt;
 #[test]
 fn all_prefixes_preserve_the_requested_life() {
     for seed in 0u64..64 {

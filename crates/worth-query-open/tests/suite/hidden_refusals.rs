@@ -6,8 +6,10 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy,
     WorthAction, WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, CancellationSource, Error, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Error, Home, Run, Session, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::CancellationSource;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 use super::fixture::{budget, config, principal, OWNER};
 
@@ -123,10 +125,9 @@ impl World {
             matches!(refused, ref e if e.code() == "HOST_RELEASE_UNAVAILABLE"),
             "{refused:?}"
         );
-        let previewed = self.caster.preview_act::<Cast, _, _>(
-            self.caster.principal(),
-            None,
-            |d| d.set(self.casting, Casting::SIZE, 0),
+        let previewed = self.caster.preview(
+            worth_query_host::Run::fresh(self.caster.principal(), Cast {}),
+            |d, _| d.set(self.casting, Casting::SIZE, 0),
             |(), preview| {
                 use worth_query_host::SnapshotRead;
                 let quote = preview.output::<Quote>(self.casting);
@@ -135,6 +136,8 @@ impl World {
         );
         let read = self
             .caster
+            .pin()
+            .unwrap()
             .compute_job(budget(1 << 20, 1 << 20), CancellationSource::new().token())
             .unwrap()
             .run(|ctx| {

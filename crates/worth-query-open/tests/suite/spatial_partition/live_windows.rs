@@ -2,8 +2,10 @@
 use super::super::fixture::{Held, Seen, SCOPE};
 use super::{cube, edit, open, principal, Building, Calls, Map, Room, EDITOR, VIEWER};
 use worth_query_decl::{SpatialBox, WorthQuery};
-use worth_query_host::{GrantTarget, Pace, QueryPlan, Session, SnapshotRead};
+use worth_query_host::{GrantTarget, Pace, Session, SnapshotRead};
 use worth_query_open::RamDisk;
+use worth_query_ops::OpsQueryPageExt;
+use worth_query_ops::QueryPlan;
 
 #[derive(WorthQuery)]
 #[worth(name = "map.rooms_in_view", from = Room, public)]

@@ -2,7 +2,8 @@ use worth_query_decl::{
     decode_admitted, worth_program, BranchAuthorization, DecodeBudget, EntityRef, RebacPolicy,
     WorthAction, WorthBinaryValue, WorthQuery, WorthEntity,
 };
-use worth_query_host::{Draft, Error, GroupBy, Live};
+use worth_query_host::{Draft, Error, Live, LiveGroup, Precondition};
+use worth_query_ops::OpsDraftAdvancedExt;
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
 #[worth(name = "expect.reading", version = 2)]
@@ -39,17 +40,17 @@ worth_program! {
 // an evolving one is expected by its stamp.
 pub fn guard(draft: &mut Draft<'_, Records, Change>, row: EntityRef<Row>) -> Result<(), Error> {
     draft.expect_field(row, Row::RANK, Some(1))?;
-    draft.expect_stamp(row, None)?;
+    draft.require(Precondition::Stamp { entity: row.id(), stamp: None })?;
     Ok(())
 }
 
 // A key holding no evolving type groups rows by value.
-pub fn by_rank(live: Live<(), Rows>) -> GroupBy<(), Rows, i64> {
-    live.group_by(Row::RANK)
+pub fn by_rank(live: Live<(), Rows>) -> LiveGroup<(), Rows, i64> {
+    live.grouped(Row::RANK, Row::RANK)
 }
 
 fn main() {
     let _: fn(&mut Draft<'_, Records, Change>, EntityRef<Row>) -> Result<(), Error> = guard;
-    let _: fn(Live<(), Rows>) -> GroupBy<(), Rows, i64> = by_rank;
+    let _: fn(Live<(), Rows>) -> LiveGroup<(), Rows, i64> = by_rank;
     let _ = decode_admitted::<[u8; 1]>(&[], DecodeBudget::STORED);
 }

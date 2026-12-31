@@ -6,6 +6,7 @@ use crate::suite::fixture::{
 };
 use worth_query_decl::{NameStanding, NamedRef};
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsDraftAdvancedExt;
 
 #[derive(WorthEntity)]
 #[worth(name="drawing.request", disclosed_with=Model)]

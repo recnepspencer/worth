@@ -79,10 +79,22 @@ fn may_commit<P: WorthProgram>(home: &Home<P>, owner: EntityId) -> bool {
     };
     decided(session.begin_gesture().and_then(|g| g.cancel()).err());
     let undo = &session;
-    decided(undo.bookmark("new").err());
-    decided(undo.goto_bookmark("kept").err());
+    decided(
+        undo.history()
+            .bookmark(worth_query_host::BookmarkOp::Create("new"))
+            .err(),
+    );
+    decided(
+        undo.history()
+            .bookmark(worth_query_host::BookmarkOp::Goto("kept"))
+            .err(),
+    );
     session.branches().switch(MAIN).unwrap();
-    decided(undo.remove_bookmark("kept").err());
+    decided(
+        undo.history()
+            .bookmark(worth_query_host::BookmarkOp::Remove("kept"))
+            .err(),
+    );
     for protection in [
         worth_query_ops::OpsHome::new(home)
             .governance()
@@ -91,7 +103,7 @@ fn may_commit<P: WorthProgram>(home: &Home<P>, owner: EntityId) -> bool {
     ] {
         assert_eq!(protection.unwrap().forbids_direct_writes(), !may);
     }
-    let held = undo.bookmarks().unwrap();
+    let held = undo.history().bookmarks().unwrap();
     assert_eq!(held.iter().any(|mark| mark.name() == "kept"), !may);
     assert_eq!(held.iter().any(|mark| mark.name() == "new"), may);
     may
@@ -103,7 +115,11 @@ fn every_door_onto_a_branch_closes_once_its_policy_asks_for_approvals() {
         let disk = RamDisk::new();
         let home = opened::<Before>(&disk);
         let owner = principal(&home, "owner", OWNER);
-        home.session(owner).unwrap().bookmark("kept").unwrap();
+        home.session(owner)
+            .unwrap()
+            .history()
+            .bookmark(worth_query_host::BookmarkOp::Create("kept"))
+            .unwrap();
         drop(home);
         // Reopened as declared, then with the approval rule declared since.
         let may = match later {

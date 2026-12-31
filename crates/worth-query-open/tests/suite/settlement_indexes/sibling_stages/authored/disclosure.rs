@@ -66,7 +66,10 @@ fn review(hidden_count: u64) -> Result<(Vec<u8>, Vec<EntityRef<Task>>), Error> {
     branches.switch(MAIN)?;
     let preview = || -> Result<_, Error> {
         drain(&runs);
-        let shown = home.session(reviewer)?.branches().review(fork)?;
+        let shown = home
+            .session(reviewer)?
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(fork))?;
         assert!(shown.conflicts().is_empty());
         let preview_runs = drain(&runs);
         let bytes = shown.with_candidate(|pin| {
@@ -183,7 +186,10 @@ fn ranked_previews_never_run_a_withheld_child_after_the_graph_grows() -> Result<
     branches.switch(MAIN)?;
     let preview = || -> Result<_, Error> {
         take();
-        let shown = home.session(reviewer)?.branches().review(fork)?;
+        let shown = home
+            .session(reviewer)?
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(fork))?;
         assert!(shown.conflicts().is_empty());
         Ok(take())
     };

@@ -5,6 +5,7 @@ use worth_query_decl::PurposeId;
 use worth_query_host::{Acted, Error, GrantTarget, HomeId, Run, RunKey, SnapshotRead, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 use super::fixture::{
     clock, editor_home, grant, part, principal, ApplyBatch, Cad, Edit, Part, EDITOR, VIEWER,
@@ -17,20 +18,25 @@ fn a_head_move_during_the_draft_refuses_the_whole_write_without_retry() {
     let peer = home.session(who).unwrap();
     let initial = *editor.durable_shown().unwrap().head();
     let (row, _) = editor
-        .act_reviewed::<ApplyBatch, _>(&initial, RunKey::unbounded([1; 32]), who, None, |w| {
-            w.summary("created");
-            w.insert(part("entry", 0, 0))
-        })
+        .act(
+            worth_query_host::Run::reviewed(
+                &initial,
+                RunKey::unbounded([1; 32]),
+                who,
+                ApplyBatch {},
+            ),
+            |w, _| {
+                w.summary("created");
+                w.insert(part("entry", 0, 0))
+            },
+        )
         .and_then(Acted::executed)
         .unwrap();
     let expected = *editor.durable_shown().unwrap().head();
     let mut attempts = 0;
-    let refused = editor.try_act_reviewed::<ApplyBatch, _, Error>(
-        &expected,
-        RunKey::unbounded([2; 32]),
-        who,
-        None,
-        |w| {
+    let refused = editor.try_act::<_, _, Error>(
+        worth_query_host::Run::reviewed(&expected, RunKey::unbounded([2; 32]), who, ApplyBatch {}),
+        |w, _| {
             attempts += 1;
             w.set(row, Part::Y, 20)?;
             peer.act(Run::fresh(who, Edit {}), |other, _| {
@@ -62,19 +68,15 @@ fn a_head_move_during_the_draft_refuses_the_whole_write_without_retry() {
             .timestamp()
     );
     assert!(matches!(
-        editor.act_reviewed::<ApplyBatch, ()>(
-            &expected,
-            RunKey::unbounded([2; 32]),
-            who,
-            None,
-            |_| panic!("stale draft ran")
+        editor.act(worth_query_host::Run::reviewed(&expected, RunKey::unbounded([2; 32]), who, ApplyBatch {}),
+            |_, _| -> Result<(), Error> { panic!("stale draft ran") }
         ),
         Err(ref e) if e.code() == "REL_HEAD_MOVED"));
     let token = *editor.durable_shown().unwrap().head();
     let other = editor.branches().create("other").unwrap();
     peer.branches().switch(other).unwrap();
     assert!(matches!(
-        peer.act_reviewed::<ApplyBatch, _>(&token, RunKey::unbounded([3; 32]), who, None, |w| w
+        peer.act(worth_query_host::Run::reviewed(&token, RunKey::unbounded([3; 32]), who, ApplyBatch {}),  |w, _| w
             .set(row, Part::X, 42)),
         Err(ref e) if e.code() == "REL_HEAD_MOVED"));
     assert_eq!(peer.pin().unwrap().view(row).unwrap().x, 10);
@@ -151,7 +153,9 @@ fn a_document_leaving_the_view_has_the_same_diff_with_or_without_a_hidden_edit()
         if edit {
             resize(&editor, doc, 9);
         }
-        let later = reader.pin_branch(fork).unwrap();
+        let later = reader
+            .pin_at(worth_query_host::PinTarget::Branch(fork))
+            .unwrap();
         assert_eq!(earlier.query(Docs).unwrap().rows().len(), 1);
         assert!(later.query(Docs).unwrap().rows().is_empty());
         let changes = |diff: Vec<worth_query_host::RowChange>| {

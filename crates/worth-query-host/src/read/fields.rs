@@ -18,14 +18,14 @@ use worth_query_settle::FieldSlot;
 impl<P> PinnedSnapshot<P> {}
 
 impl crate::read::PinnedCore {
-    pub(super) fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error> {
+    pub(crate) fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error> {
         self.project_many::<M>(&[id])?
             .pop()
             .map(|(_, value)| value)
             .ok_or(Error::not_found_entity(id.id()))
     }
 
-    pub(super) fn project_many<M: WorthProjection>(
+    pub(crate) fn project_many<M: WorthProjection>(
         &self,
         refs: &[EntityRef<M::Of>],
     ) -> Result<Vec<(EntityRef<M::Of>, M)>, Error> {
@@ -76,7 +76,7 @@ impl crate::read::PinnedCore {
         Ok(self.pinned()?.view()?.aspects_read())
     }
 
-    pub(super) fn partition<E: WorthEntity>(
+    pub(crate) fn partition<E: WorthEntity>(
         &self,
         scope: ScopeKey,
     ) -> Result<Vec<DisclosedEntity<E>>, Error> {

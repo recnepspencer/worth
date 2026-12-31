@@ -5,14 +5,19 @@ fn attaching_a_raster_is_an_edit_and_session_open_selects_the_current_field() {
     let home = open(&RamDisk::new());
     let (s, faces) = sheet(&home);
     let personal = s.branch().unwrap();
-    let upload = s.blob_writer().unwrap();
+    let upload = s.upload_blob().unwrap();
     let lease = upload.lease();
     drop(upload);
-    let resumed = s.resume_upload(lease).unwrap();
+    let resumed = worth_query_host::BlobUpload::resume(&s, lease).unwrap();
     let staged = resumed.commit().unwrap();
-    s.abort_staged(staged).unwrap();
+    worth_query_host::BlobUpload::abort_staged(&s, staged).unwrap();
     s.branches().switch(worth_query_host::MAIN).unwrap();
-    let digest = s.branches().review(personal).unwrap().digest();
+    let digest = s
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(personal))
+        .unwrap()
+        .digest()
+        .unwrap();
     s.branches()
         .merge_branch(personal, Some(digest), None)
         .unwrap();
@@ -23,7 +28,7 @@ fn attaching_a_raster_is_an_edit_and_session_open_selects_the_current_field() {
         })
         .unwrap()
         .into_vec();
-        let mut writer = s.blob_writer().unwrap();
+        let mut writer = s.upload_blob().unwrap();
         writer.push(&bytes).unwrap();
         let ticket = writer.commit().unwrap();
         s.act(Run::fresh(face, Edit {}), |w, _| {
@@ -54,20 +59,20 @@ fn attaching_a_raster_is_an_edit_and_session_open_selects_the_current_field() {
         .read_to_end(&mut bytes)
         .unwrap();
     assert_eq!(bytes, second);
-    s.undo(&s.branch_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(s.pin().unwrap().commit(), held.commit());
     assert_eq!(
-        s.redo_choices(&s.branch_head().unwrap())
-            .unwrap()
-            .iter()
-            .map(|offer| offer.line())
-            .collect::<Vec<_>>(),
+        s.history().futures(&s.branch_head().unwrap()).unwrap(),
         [held.branch()]
     );
     attach(3);
     assert_ne!(s.pin().unwrap().commit(), held.commit());
     assert_eq!(
-        s.redo(&s.branch_head().unwrap()).unwrap_err().spec().code,
+        s.history()
+            .redo(&s.branch_head().unwrap())
+            .unwrap_err()
+            .spec()
+            .code,
         "REL_NOTHING_TO_REDO"
     );
 }

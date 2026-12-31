@@ -101,7 +101,7 @@ impl<P> Shown<P> {
         &self.head
     }
     /// Save this durable review before submitting the write. After a
-    /// restart, recover it with [`crate::Session::decode_reviewed_head`]
+    /// restart, recover it with `OpsSessionExt::decode_reviewed_head`
     /// using the same home key, principal, purpose and branch.
     pub fn review_token(&self) -> Result<Vec<u8>, Error> {
         let key = self.pin.pinned()?.core.cursor_key();

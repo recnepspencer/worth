@@ -105,7 +105,12 @@ where
                 digest,
                 |d| {
                     if let Opened::Owed(_) = opened(d, reads)? {
-                        d.require_grant_stands(intake.agent, on, intake.grant, Some(H::PURPOSE))?;
+                        d.require(worth_query_host::Precondition::GrantStands {
+                            subject: intake.agent,
+                            target: on,
+                            grant: intake.grant,
+                            purpose: Some(H::PURPOSE),
+                        })?;
                         (self.admit)(d, event)?;
                     }
                     Ok(())
@@ -128,8 +133,15 @@ where
             Run::fresh(self.ingress, AppendWebhook {}),
             |d, _| match opened(d, reads)? {
                 Opened::Owed(inbox) => {
-                    d.require_principal_active(self.integration)?;
-                    d.require_grant_stands(intake.agent, on, intake.grant, Some(H::PURPOSE))?;
+                    d.require(worth_query_host::Precondition::PrincipalActive(
+                        self.integration,
+                    ))?;
+                    d.require(worth_query_host::Precondition::GrantStands {
+                        subject: intake.agent,
+                        target: on,
+                        grant: intake.grant,
+                        purpose: Some(H::PURPOSE),
+                    })?;
                     book(d, inbox, (reads, reply), Some(intake.branch))
                 }
                 Opened::Stale(inbox, seen) => supersede(d, inbox, seen),

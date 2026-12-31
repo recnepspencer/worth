@@ -54,12 +54,16 @@ fn world<B>(
 /// Everything `session` is told of previewing the feature branch's merge:
 /// a refusal, or the conflicts and the rows it would land.
 fn previewed(world: &World, session: &Session<Slate>) -> String {
-    let review = session.branches().review(world.feature);
+    use worth_query_ops::OpsReadExt;
+    let before = session.pin().unwrap();
+    let review = session
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(world.feature));
     format!(
         "{:?}",
         review.map(|review| (
             review.conflicts().to_vec(),
-            review.landed_values().map(<[_]>::to_vec)
+            review.with_candidate(|p| p.diff_from(&before)).ok()
         ))
     )
 }
@@ -79,16 +83,20 @@ fn a_merge_preview_lists_the_landed_fields_and_no_derived_output() {
                 .unwrap()
         },
     );
-    let review = (world.merger.branches()).review(world.feature).unwrap();
-    let fields: Vec<_> = review
-        .landed_values()
-        .unwrap()
-        .iter()
-        .map(|row| row.field)
-        .collect();
-    // The code lands; the share it moves and the key it moves are settled
-    // by the merge commit, never listed.
-    assert_eq!(fields, ["code"]);
+    use worth_query_decl::WorthRow;
+    use worth_query_ops::OpsReadExt;
+    let before = world.merger.pin().unwrap();
+    let review = (world.merger.branches())
+        .review(worth_query_host::ReviewTarget::Merge(world.feature))
+        .unwrap();
+    let diffs = review.with_candidate(|p| p.diff_from(&before)).unwrap();
+    let badge_diff = diffs.iter().find(|r| r.row == Badge::ROW_NAME).unwrap();
+    assert_eq!(
+        badge_diff.kind,
+        worth_query_host::ChangeKind::Updated {
+            fields: vec![Badge::CODE.id(), Badge::SHARE.id()]
+        }
+    );
 }
 
 #[test]
@@ -137,7 +145,10 @@ fn a_key_collision_on_a_hidden_part_never_reaches_a_viewer_preview() {
     };
     let ((colliding, refused), (apart, landed)) = (twin(5), twin(6));
     assert_eq!(colliding, apart);
-    assert!(apart.contains("holder"), "{apart}");
+    assert!(
+        apart.contains(&format!("{:?}", Badge::HOLDER.id())),
+        "{apart}"
+    );
     // The merge itself enforces the key whoever may see it.
     assert!(is_unique_refusal(&refused.unwrap_err()));
     landed.unwrap();

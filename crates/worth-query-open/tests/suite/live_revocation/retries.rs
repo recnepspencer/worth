@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::OpsLiveExt;
 
 #[test]
 fn a_new_commit_cannot_defer_a_failed_first_or_authority_read_behind_pacing() {
@@ -24,7 +25,7 @@ fn a_new_commit_cannot_defer_a_failed_first_or_authority_read_behind_pacing() {
             if posture {
                 deny(&home, &reader);
             }
-            let mut page = Held::new(reader.live(PartsByName, pace).unwrap().fold(Part::X));
+            let mut page = Held::new(reader.live(PartsByName, pace).unwrap().with_fold(Part::X));
             if posture {
                 assert_eq!(page.poll(), Seen::Rows(0));
                 home.govern(|tx| {

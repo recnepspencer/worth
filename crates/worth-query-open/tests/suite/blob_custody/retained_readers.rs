@@ -23,14 +23,14 @@ fn readers_and_snapshots_outlive_the_last_branch_and_release_its_chunks_on_drop(
     let branch = owner.branches().create("work").unwrap();
     // Keep the two versions only on their named branches. Truncate the
     // automatic redo line by undoing an unrelated new step.
-    owner.undo(&owner.branch_head().unwrap()).unwrap();
-    owner.undo(&owner.branch_head().unwrap()).unwrap();
+    owner.history().undo(&owner.branch_head().unwrap()).unwrap();
+    owner.history().undo(&owner.branch_head().unwrap()).unwrap();
     owner
         .act(Run::fresh(who, Edit {}), |d, _| d.insert(empty()))
         .unwrap()
         .executed()
         .unwrap();
-    owner.undo(&owner.branch_head().unwrap()).unwrap();
+    owner.history().undo(&owner.branch_head().unwrap()).unwrap();
     assert_eq!(sweep(&home).objects_removed, 0);
     drop((owner, home));
     disk.crash();
@@ -58,7 +58,7 @@ fn readers_and_snapshots_outlive_the_last_branch_and_release_its_chunks_on_drop(
     let selected = owner.pin().unwrap();
     let mut prefix = [0; 32];
     reader.read_exact(&mut prefix).unwrap();
-    owner.blob_writer().unwrap().abort().unwrap();
+    owner.upload_blob().unwrap().abort().unwrap();
     let second = selected.open_blob(vault, Vault::DRAWING).unwrap().unwrap();
     drop(selected);
     owner.branches().switch(MAIN).unwrap();

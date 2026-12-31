@@ -15,26 +15,36 @@ fn approval_protection_routes_revert_through_an_approved_branch() {
     );
     let id = w.actor.pin().unwrap().commit();
     let staged = || {
-        b.review_revert(id)
-            .unwrap()
-            .inspect(|v| Ok(v.view(w.rows[2])?.amount))
-            .unwrap()
+        let r = b
+            .review(worth_query_host::ReviewTarget::Revert(id))
+            .unwrap();
+        let value = r.with_candidate(|v| Ok(v.view(w.rows[2])?.amount)).unwrap();
+        (r, value)
     };
     let names = b.list("").unwrap();
     let (shown, value) = staged();
     assert_eq!(value, 0);
     assert_eq!(b.list("").unwrap(), names);
     assert!(
-        matches!(b.land_revert(shown),Err(ref __e) if __e.code() == "AUTHZ_DIRECT_WRITE_FORBIDDEN")
+        matches!(shown.commit(None),Err(ref __e) if __e.code() == "AUTHZ_DIRECT_WRITE_FORBIDDEN")
     );
     assert_eq!(w.actor.pin().unwrap().commit(), id);
     let work = b.create("repair").unwrap();
     b.switch(work).unwrap();
-    assert!(b.land_revert(staged().0).unwrap().changed());
+    assert!(matches!(
+        staged().0.commit(None).unwrap(),
+        worth_query_host::LandingOutcome::Landed { .. }
+    ));
     b.switch(MAIN).unwrap();
     assert_eq!(w.actor.pin().unwrap().view(w.rows[2]).unwrap().amount, 7);
-    let merge = b.review(work).unwrap();
-    w.reviewer.branches().approve(merge.proposal()).unwrap();
-    b.merge_branch(work, Some(merge.digest()), None).unwrap();
+    let merge = b
+        .review(worth_query_host::ReviewTarget::Merge(work))
+        .unwrap();
+    w.reviewer
+        .branches()
+        .approve(merge.proposal().unwrap())
+        .unwrap();
+    b.merge_branch(work, Some(merge.digest().unwrap()), None)
+        .unwrap();
     assert_eq!(w.actor.pin().unwrap().view(w.rows[2]).unwrap().amount, 0);
 }

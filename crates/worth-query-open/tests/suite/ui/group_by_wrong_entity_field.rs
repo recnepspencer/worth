@@ -1,10 +1,11 @@
 use worth_query_decl::{BoundedString, WorthQuery, WorthEntity};
-use worth_query_host::{GroupBy, Live};
+use worth_query_host::{Live, LiveGroup};
 
 #[derive(WorthEntity)]
 #[worth(name = "fence.account")]
 pub struct Account {
     pub region: BoundedString<8>,
+    pub amount: i64,
 }
 
 #[derive(WorthEntity)]
@@ -18,14 +19,14 @@ pub struct Customer {
 pub struct Accounts;
 
 /// The lawful twin: a field of the query's own entity.
-fn by_region<P>(live: Live<P, Accounts>) -> GroupBy<P, Accounts, BoundedString<8>> {
-    live.group_by(Account::REGION)
+fn by_region<P>(live: Live<P, Accounts>) -> LiveGroup<P, Accounts, BoundedString<8>> {
+    live.grouped(Account::REGION, Account::AMOUNT)
 }
 
 /// An account query grouped by a customer's field: the key names the
 /// entity it belongs to.
-fn by_country<P>(live: Live<P, Accounts>) -> GroupBy<P, Accounts, BoundedString<8>> {
-    live.group_by(Customer::COUNTRY)
+fn by_country<P>(live: Live<P, Accounts>) -> LiveGroup<P, Accounts, BoundedString<8>> {
+    live.grouped(Customer::COUNTRY, Account::AMOUNT)
 }
 
 fn main() {}

@@ -46,7 +46,11 @@ impl World {
         let until = Timestamp::from_unix_micros(2_000_000);
         home.govern(|tx| tx.grant(&write.expiring_at(until)))
             .unwrap();
-        lasting.bookmark("held").unwrap();
+        lasting
+            .history()
+            .bookmark(worth_query_host::BookmarkOp::Create("held"))
+            .map(drop)
+            .unwrap();
         let lapsing = home.session(who).unwrap();
         Self {
             clock,
@@ -60,8 +64,8 @@ impl World {
     /// open over `MAIN`.
     fn state(&self) -> (Vec<String>, Vec<String>, bool) {
         let history = &self.lasting;
-        let marks = history.bookmarks().unwrap();
-        let lines = history.lines().unwrap();
+        let marks = history.history().bookmarks().unwrap();
+        let lines = history.history().lines().unwrap();
         let probe = self.lasting.begin_gesture();
         let open = match probe.map(|gesture| gesture.cancel()) {
             Ok(cancelled) => {
@@ -82,12 +86,23 @@ impl World {
 type Operation = fn(&Session<Cad>) -> Result<(), Error>;
 
 const OPERATIONS: [(&str, Operation); 4] = [
-    ("bookmark", |session| session.bookmark("taken")),
+    ("bookmark", |session| {
+        session
+            .history()
+            .bookmark(worth_query_host::BookmarkOp::Create("taken"))
+            .map(drop)
+    }),
     ("return to a bookmark", |session| {
-        session.goto_bookmark("held").map(drop)
+        session
+            .history()
+            .bookmark(worth_query_host::BookmarkOp::Goto("held"))
+            .map(drop)
     }),
     ("remove a bookmark", |session| {
-        session.remove_bookmark("held")
+        session
+            .history()
+            .bookmark(worth_query_host::BookmarkOp::Remove("held"))
+            .map(drop)
     }),
     ("begin a gesture", |session| {
         // Left open, so that one which opened is seen.

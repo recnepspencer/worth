@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_host::SnapshotRead;
+use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
 #[test]
 fn merge_preview_joins_coincident_paths_from_opposite_branches() {
@@ -38,7 +38,9 @@ fn merge_preview_joins_coincident_paths_from_opposite_branches() {
     let distant = w.at(root, 50)[0];
     let target = w.at(root, 10)[0];
     assert_ne!(source, target);
-    let review = branches.review(fork).unwrap();
+    let review = branches
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
     assert!(!review.fast_forward());
     w.runs.take();
     review
@@ -49,16 +51,18 @@ fn merge_preview_joins_coincident_paths_from_opposite_branches() {
             assert_eq!(paths.len(), 2);
             for end in [survivor, deleted, distant] {
                 assert!(pin
-                    .pairs_of::<FindNeighbours>(end)?
+                    .pairs::<FindNeighbours>(worth_query_ops::PairQuery::Left(end))?
                     .complete()
                     .unwrap()
                     .is_empty());
             }
             for end in [source, target] {
-                let (rows, gaps) = pin.pairs_of::<FindNeighbours>(end)?.into_parts();
+                let (rows, gaps) = pin
+                    .pairs::<FindNeighbours>(worth_query_ops::PairQuery::Left(end))?
+                    .into_parts();
                 assert_eq!(gaps, []);
                 assert_eq!(rows.len(), 1);
-                let pair = rows[0].decode().unwrap();
+                let pair = rows[0].1.decode().unwrap();
                 assert_eq!(
                     BTreeSet::from([pair.left.id(), pair.right.id()]),
                     BTreeSet::from([source.id(), target.id()])
@@ -83,20 +87,20 @@ fn merge_preview_joins_coincident_paths_from_opposite_branches() {
         GrantTarget::Branch(fork),
     );
     w.runs.take();
-    let review = reader.branches().review(fork).unwrap();
+    let review = reader
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
     w.runs.take();
     review
         .with_candidate(|pin| {
             let point = SpatialBox::new([10.; 3], [10.; 3]).unwrap();
             let probe = IndexProbe::overlapping_in(root, point).unwrap();
             let paths = pin.settled::<ProjectedAreas>(&probe)?.complete().unwrap();
-            assert_eq!(
-                paths.iter().map(|row| row.id()).collect::<Vec<_>>(),
-                [target]
-            );
+            assert_eq!(paths.iter().map(|row| row.0).collect::<Vec<_>>(), [target]);
             for end in [source, target] {
                 assert!(pin
-                    .pairs_of::<FindNeighbours>(end)?
+                    .pairs::<FindNeighbours>(worth_query_ops::PairQuery::Left(end))?
                     .complete()
                     .unwrap()
                     .is_empty());

@@ -1,5 +1,6 @@
 //! Rank zero publishes stock geometry at stage one. Every other rank's
 //! stage zero needs both that output and its materialized spatial posting.
+use worth_query_ops::OpsCommittedExt;
 mod admission;
 pub(super) mod cascade;
 mod reads;

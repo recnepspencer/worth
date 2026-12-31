@@ -2,13 +2,13 @@
 //! the pairs that could have met and of no others, and of what each of those
 //! was itself waiting for.
 use worth_query_decl::lowering::WitnessedProducer;
+use worth_query_ops::OpsReadExt;
 mod receipts;
 
 use worth_query_decl::*;
-use worth_query_host::{
-    Acted, Draft, Error, Gap, GrantTarget, Home, Run, Session, SnapshotRead, UndecidedReason, MAIN,
-};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, MAIN};
 use worth_query_open::{Below, RamDisk, RamMedia, Reached};
+use worth_query_ops::{Gap, UndecidedReason};
 
 use super::neighbours::{Placed, Review, ReviewPaths, Reviewed, ReviewedOpen, Reviews};
 use super::paths::{
@@ -255,11 +255,13 @@ impl World {
             Ok((review, refused, approvals))
         });
         let pin = author.pin().unwrap();
-        let page = pin.pairs_of_right::<ReviewPaths>(review).unwrap();
+        let page = pin
+            .pairs::<ReviewPaths>(worth_query_ops::PairQuery::Right(review))
+            .unwrap();
         let rows = page.complete().unwrap();
         let reviewed = [100, 20, 23].map(|pose| {
-            let found = rows.iter().find(|row| row.decode().unwrap().pose == pose);
-            found.unwrap().id()
+            let found = rows.iter().find(|row| row.1.decode().unwrap().pose == pose);
+            found.unwrap().0
         });
         edit(&author, |d| d.set(refused, Step::OFFSET, -1));
         Self {
@@ -299,10 +301,10 @@ fn an_end_keyed_by_two_fields_is_told_only_of_partners_with_both() {
     let pin = world.reader().pin().unwrap();
     // All three share their review, and each names its own inspector.
     let of = |at: usize| {
-        let page = pin.pairs_of_right::<Countersign>(world.approvals[at]);
+        let page = pin.pairs::<Countersign>(worth_query_ops::PairQuery::Right(world.approvals[at]));
         page.unwrap()
     };
-    assert_eq!(of(0).complete().unwrap()[0].decode().unwrap().grade, 7);
+    assert_eq!(of(0).complete().unwrap()[0].1.decode().unwrap().grade, 7);
     assert!(of(1).complete().is_err());
     let (rows, gaps) = of(1).into_parts();
     assert!(rows.is_empty());
@@ -319,7 +321,9 @@ fn an_undecided_end_tells_what_it_was_itself_waiting_for() {
     let world = World::new(OWNERS[1]);
     let pin = world.reader().pin().unwrap();
     let of = |at: usize| {
-        let page = pin.pairs_of::<ApprovePaths>(world.reviewed[at]).unwrap();
+        let page = pin
+            .pairs::<ApprovePaths>(worth_query_ops::PairQuery::Left(world.reviewed[at]))
+            .unwrap();
         let (rows, gaps) = page.into_parts();
         (rows.len(), told(&gaps))
     };
@@ -340,7 +344,8 @@ fn an_undecided_end_the_reader_cannot_see_is_told_of_to_nobody() {
     let missed = |session: &Session<Approving>| {
         let pin = session.pin().unwrap();
         [1, 2].map(|at| {
-            let page = pin.pairs_of::<ApprovePaths>(world.reviewed[at]);
+            let page =
+                pin.pairs::<ApprovePaths>(worth_query_ops::PairQuery::Left(world.reviewed[at]));
             told(&page.unwrap().into_parts().1).len()
         })
     };

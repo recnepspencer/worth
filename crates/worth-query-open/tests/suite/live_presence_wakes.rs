@@ -9,6 +9,7 @@
 use crate::suite::one_job::AskOnce;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use worth_query_ops::{OpsLiveExt, OpsSessionExt};
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
@@ -272,8 +273,9 @@ fn empty_query_and_coverage_producer_gain_the_first_match() {
         assert_eq!(
             n,
             v.pin()
-                .query_all(PartsByName)
+                .query_with(PartsByName, worth_query_host::QueryOptions::All)
                 .unwrap()
+                .rows()
                 .first()
                 .map_or(0, |row| row.view().unwrap().x as u64)
         );

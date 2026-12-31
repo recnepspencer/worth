@@ -2,6 +2,7 @@
 //! status events, and ledger rows in a vault no plugin is granted.
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_host::SnapshotRead;
 
 use worth_jobs::{
     AdmissionMode, AppendWebhook, ExternalCursor, ExternalVersion, GrantSpec, JobDispatch, JobRun,

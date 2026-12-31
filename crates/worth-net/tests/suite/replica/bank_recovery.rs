@@ -32,7 +32,7 @@ pub(super) fn changes(w: &World) -> Test {
         .executed()?;
     session.branches().switch(MAIN)?;
     session.branches().merge_branch(feature, None, None)?;
-    let mut upload = session.blob_writer()?;
+    let mut upload = session.upload_blob()?;
     upload.push(&[42; 65536])?;
     let ticket = upload.commit()?;
     let (attachment, _) = session

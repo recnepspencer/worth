@@ -1,5 +1,4 @@
 use super::*;
-use worth_query_host::SnapshotRead;
 
 const LEAN_MODEL: &str =
     include_str!("../../../../../proofs/lean/RelationalSignal/PostCheckpointEquivalence.lean");
@@ -85,14 +84,14 @@ fn shown(session: &Session<EquivProgram>, parts: &Parts) -> Vec<u64> {
     let pin = session.pin().unwrap();
     let mut rows = BTreeMap::new();
     for &part in &parts.all {
-        for row in pin
-            .pairs_of::<CheckClash>(part)
+        for (settled_ref, row) in pin
+            .pairs::<CheckClash>(PairQuery::Left(part))
             .unwrap()
             .complete()
             .unwrap()
         {
             let load = present(row.value(EquivClash::COMBINED_LOAD).unwrap());
-            rows.insert(row.id().id(), u64::try_from(load).unwrap());
+            rows.insert(settled_ref.id(), u64::try_from(load).unwrap());
         }
     }
     let mut loads: Vec<_> = rows.into_values().collect();

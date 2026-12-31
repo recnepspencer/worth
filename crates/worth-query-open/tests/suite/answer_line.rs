@@ -9,10 +9,11 @@ use worth_query_decl::{
     WorthAnswer, WorthEntity, WorthFold, WorthMultikeyIndex,
 };
 use worth_query_host::{
-    Acted, CancellationSource, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead,
-    Standing, MAIN,
+    Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead, Standing, MAIN,
 };
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
+use worth_query_ops::CancellationSource;
+use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::StandingVerdict;
 use StandingVerdict::{Current, Expired, ForeignLine, Retired};
 
@@ -190,19 +191,20 @@ fn check(
     line: EntityRef<Measurement>,
     units: u64,
 ) -> Result<(StandingVerdict, u64), Error> {
-    s.compute_job(budget(units, 1 << 24), CancellationSource::new().token())?
+    s.pin()?
+        .compute_job(budget(units, 1 << 24), CancellationSource::new().token())?
         .run(|ctx| {
-            let result = classify(ctx.snapshot().standing_with(line, ctx.work())?);
+            let result = classify(ctx.standing(line)?);
             Ok((result, ctx.work().ledger().work_units()))
         })
         .map(|(answer, _)| answer)
 }
 
-fn classify<A: WorthAnswer>(answer: Option<Standing<'_, A>>) -> StandingVerdict {
+fn classify<A: WorthAnswer>(answer: Option<Standing<A>>) -> StandingVerdict {
     match answer {
-        Some(Standing::Current(_)) => Current,
+        Some(Standing::Current { .. }) => Current,
         Some(Standing::Expired { .. }) => Expired,
-        Some(Standing::Retired(_)) => Retired,
+        Some(Standing::Retired { .. }) => Retired,
         Some(Standing::Open) => panic!("computed value missing"),
         None => ForeignLine,
     }
@@ -226,9 +228,9 @@ fn revert_preserves_retirement_across_checkpoint_crash_and_cold_pages() {
     edit(&s, |d| d.set(row, Part::LENGTH, 9));
     let changed = s.pin().unwrap().commit();
     assert_eq!(verdict(&s, line), Retired);
-    s.undo(&s.branch_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(verdict(&s, line), Current);
-    s.redo(&s.branch_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(verdict(&s, line), Retired);
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     s.branches().revert_commit(changed).unwrap();
@@ -261,12 +263,14 @@ fn a_checked_prefix_saves_work_and_a_refusal_never_advances_it() {
     );
     let cancel = CancellationSource::new();
     let job = s
+        .pin()
+        .unwrap()
         .compute_job(budget(1000, 1 << 24), cancel.token())
         .unwrap();
     let error = job
         .run(|ctx| {
             cancel.cancel();
-            ctx.snapshot().standing_with(line, ctx.work()).map(classify)
+            ctx.standing(line).map(classify)
         })
         .unwrap_err();
     assert_eq!(
@@ -289,9 +293,12 @@ fn the_source_history_matters_even_when_the_merge_agrees_with_both_heads() {
     edit(&s, |d| d.set(row, Part::LENGTH, 7));
     s.branches().switch(MAIN).unwrap();
     edit(&s, |d| d.set(row, Part::COLOR, 4));
-    let review = s.branches().review(source).unwrap();
+    let review = s
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
     s.branches()
-        .merge_branch(source, Some(review.digest()), None)
+        .merge_branch(source, Some(review.digest().unwrap()), None)
         .unwrap();
     assert_eq!(verdict(&s, line), Retired);
 }
@@ -330,9 +337,12 @@ fn merged(source_asks: bool, change: bool) -> StandingVerdict {
     if !source_asks {
         s.branches().switch(MAIN).unwrap();
     }
-    let review = s.branches().review(other).unwrap();
+    let review = s
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(other))
+        .unwrap();
     s.branches()
-        .merge_branch(other, Some(review.digest()), None)
+        .merge_branch(other, Some(review.digest().unwrap()), None)
         .unwrap();
     let pin = s.pin().unwrap();
     assert_eq!(pin.view(line).unwrap(), row);

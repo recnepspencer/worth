@@ -1,5 +1,6 @@
 use super::*;
 use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
 #[test]
 fn hidden_library_breaks_have_one_denial_and_no_disclosed_work_or_witness() {
@@ -228,15 +229,17 @@ fn a_saved_pick_choice_disappears_with_supplier_authority() {
         .unwrap();
     }
     let branches = s.branches();
-    let review = branches.review(fork).unwrap();
-    let conflict = review
-        .field_conflicts()
-        .iter()
-        .find(|c| c.is(Usage::TARGET) == Some(usage))
+    let review = branches
+        .review(worth_query_host::ReviewTarget::Merge(fork))
         .unwrap();
-    let mut choices = review.clone();
-    choices.choose(conflict, Side::Source).unwrap();
-    branches.save_merge_review_choices(&choices).unwrap();
+    let conflict = review
+        .conflicts()
+        .iter()
+        .find(|c| c.matches_field(Usage::TARGET) == Some(usage))
+        .unwrap();
+    let mut choices = review.clone_merge().unwrap();
+    choices.resolve(conflict, Side::Source).unwrap();
+    let _ = branches.save_merge_review_choices(&choices).unwrap();
     assert!(branches.resume_merge_review(fork).unwrap().is_some());
     home.govern(|tx| {
         tx.grant(&Grant::deny(

@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::OpsDraftAdvancedExt;
 
 #[test]
 fn governance_record_write_rejects_mismatched_encoded_key() {
@@ -86,7 +87,7 @@ fn governance_record_write_rejects_mismatched_encoded_key() {
     );
     let rows = session
         .act(Run::fresh(admin, Begin {}), |d, _| {
-            Ok(d.scan_records::<ItemNote>(b"", None, 16)?.items.len())
+            Ok(d.scan_records::<ItemNote>(b"", None, 16, None)?.items.len())
         })
         .and_then(Acted::executed)
         .unwrap()

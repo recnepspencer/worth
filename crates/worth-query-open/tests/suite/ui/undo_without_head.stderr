@@ -1,8 +1,8 @@
 error[E0061]: this method takes 1 argument but 0 arguments were supplied
- --> tests/suite/ui/undo_without_head.rs:4:21
+ --> tests/suite/ui/undo_without_head.rs:4:31
   |
-4 |     let _ = session.undo();
-  |                     ^^^^-- argument #1 of type `&worth_query_host::BranchHead` is missing
+4 |     let _ = session.history().undo();
+  |                               ^^^^-- argument #1 of type `&worth_query_host::BranchHead` is missing
   |
 note: method defined here
  --> $WORKSPACE/crates/worth-query-host/src/session/undo.rs
@@ -11,5 +11,5 @@ note: method defined here
   |            ^^^^
 help: provide the argument
   |
-4 |     let _ = session.undo(/* &BranchHead */);
-  |                          +++++++++++++++++
+4 |     let _ = session.history().undo(/* &BranchHead */);
+  |                                    +++++++++++++++++

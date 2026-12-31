@@ -7,6 +7,7 @@
 
 use worth_query_host::{ChargedBytes, Error, Home, Session, Work};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::{OpsSessionExt, PinnedSnapshotOpsExt};
 
 use super::fixture::{budget, config, open_on, principal, Cad, EDITOR};
 
@@ -38,9 +39,11 @@ fn stop<R: std::fmt::Debug>(run: Result<R, Error>) -> Option<worth_query_host::I
 fn the_operator_ceiling_narrows_a_larger_caller_budget() {
     let (_home, session) = editor_under(budget(5, 64));
     let job = session
+        .pin()
+        .unwrap()
         .compute_job(
             budget(1_000, 1 << 20),
-            worth_query_host::CancellationSource::new().token(),
+            worth_query_ops::CancellationSource::new().token(),
         )
         .unwrap();
     let seen = job.run(|ctx| Ok(ceilings(ctx.work()))).unwrap().0;
@@ -66,9 +69,11 @@ fn the_operator_ceiling_narrows_a_larger_caller_budget() {
     );
     // A caller budget tighter than the ceiling is kept as it is.
     let tight = session
+        .pin()
+        .unwrap()
         .compute_job(
             budget(2, 8),
-            worth_query_host::CancellationSource::new().token(),
+            worth_query_ops::CancellationSource::new().token(),
         )
         .unwrap();
     assert_eq!(
@@ -81,9 +86,11 @@ fn the_operator_ceiling_narrows_a_larger_caller_budget() {
 fn a_run_whose_callback_swallows_a_budget_refusal_still_refuses() {
     let (_home, session) = editor_under(budget(1_000, 1 << 20));
     let job = session
+        .pin()
+        .unwrap()
         .compute_job(
             budget(5, 1 << 20),
-            worth_query_host::CancellationSource::new().token(),
+            worth_query_ops::CancellationSource::new().token(),
         )
         .unwrap();
     let direct = job.run(|ctx| {
@@ -112,8 +119,10 @@ fn a_run_whose_callback_swallows_a_budget_refusal_still_refuses() {
 #[test]
 fn a_run_whose_callback_swallows_a_cancel_still_refuses() {
     let (_home, session) = editor_under(budget(1_000, 1 << 20));
-    let cancel = worth_query_host::CancellationSource::new();
+    let cancel = worth_query_ops::CancellationSource::new();
     let job = session
+        .pin()
+        .unwrap()
         .compute_job(budget(100, 1 << 20), cancel.token())
         .unwrap();
     let swallowed = job.run(|ctx| {
@@ -130,7 +139,8 @@ fn a_run_whose_callback_swallows_a_cancel_still_refuses() {
 #[test]
 fn the_held_pin_survives_a_later_commit() {
     use super::fixture::{editor_home, part, Edit};
-    use worth_query_host::{CancellationSource, Run};
+    use worth_query_host::Run;
+    use worth_query_ops::CancellationSource;
     let (_home, session) = editor_home();
     let shown = session.pin().unwrap();
     session
@@ -150,9 +160,9 @@ fn the_held_pin_survives_a_later_commit() {
 
 #[test]
 fn detached_work_settles_and_cannot_hide_a_stop() {
-    use worth_query_host::CancellationSource;
     use worth_query_open::ExecutionRequestPolicy::Serial;
     use worth_query_ops::detached_compute;
+    use worth_query_ops::CancellationSource;
     let source = CancellationSource::new();
     let run = |n| {
         detached_compute(Serial, budget(3, 8), source.token(), |work| {
@@ -199,14 +209,16 @@ fn withdrawing_the_obligation_stops_the_job_on_the_shown_pin() {
 #[test]
 fn independent_jobs_reuse_the_configured_home_workers() {
     use std::sync::Barrier;
-    use worth_query_host::CancellationSource;
     use worth_query_open::ExecutionRequestPolicy;
+    use worth_query_ops::CancellationSource;
     let policy = ExecutionRequestPolicy::Automatic(2.try_into().unwrap());
     let home = open_on(RamMedia::new(&RamDisk::new()), config().workers(policy));
     let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let caller = std::thread::current().id();
     let run = || {
         let job = session
+            .pin()
+            .unwrap()
             .compute_job(budget(100, 1024), CancellationSource::new().token())
             .unwrap();
         let gate = Barrier::new(2);

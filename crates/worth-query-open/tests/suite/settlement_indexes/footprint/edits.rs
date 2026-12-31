@@ -3,6 +3,7 @@ use super::*;
 use worth_query_decl::{lowering::Emits, Action, Declares, Entity, Producer, WorthProgram};
 use worth_query_host::SnapshotRead;
 use worth_query_open::{ProducerReads, ProducerStop, RowSet};
+use worth_query_ops::OpsCommittedExt;
 
 pub(super) type Visits = Arc<Mutex<Vec<(u64, i64)>>>;
 

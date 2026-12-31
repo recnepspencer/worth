@@ -2,6 +2,7 @@
 
 use crate::suite::fixture::cad;
 use std::sync::{Arc, Barrier};
+use worth_query_ops::{OpsSessionBranchesExt, OpsSessionExt};
 
 use worth_query_decl::{Ability, Rights};
 use worth_query_host::{
@@ -47,7 +48,9 @@ fn a_preview_reader_cannot_certify_a_gesture_even_after_cancellation() {
     preview.branches().switch(branch).unwrap();
     let head = preview.branch_head().unwrap();
     assert!(head.to_wire().is_err());
-    let pin = preview.pin_at(head.head()).unwrap();
+    let pin = preview
+        .pin_at(worth_query_host::PinTarget::Commit(head.head()))
+        .unwrap();
     assert_eq!(pin.view(bolt).unwrap().x, 7);
     speculative(&preview, branch);
     gesture.cancel().unwrap();
@@ -102,28 +105,32 @@ fn durable_review_tracks_the_parent_through_adoption_and_fences_the_write() {
             })
             .and_then(Acted::executed)
             .unwrap();
-        gesture.adopt().unwrap();
+        gesture.adopt(None).unwrap();
         let shown = editor.durable_shown().unwrap();
         let (after, pin) = (*shown.head().position(), shown.pin());
         assert_ne!(before.position().head(), after.head());
         assert_eq!(after, editor.branch_head().unwrap());
         assert_eq!((pin.branch(), pin.commit()), (branch, after.head()));
         assert_eq!(pin.view(bolt).unwrap().x, 4);
-        let stale = editor.act_reviewed::<ApplyBatch, ()>(
-            &before,
-            RunKey::unbounded([1; 32]),
-            editor.principal(),
-            None,
-            |_| panic!("a superseded review entered the draft"),
+        let stale = editor.act(
+            worth_query_host::Run::reviewed(
+                &before,
+                RunKey::unbounded([1; 32]),
+                editor.principal(),
+                ApplyBatch {},
+            ),
+            |_, _| -> Result<(), Error> { panic!("a superseded review entered the draft") },
         );
         assert!(matches!(stale, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"));
         editor
-            .act_reviewed::<ApplyBatch, _>(
-                shown.head(),
-                RunKey::unbounded([1; 32]),
-                editor.principal(),
-                None,
-                |w| w.set(bolt, Part::X, 9),
+            .act(
+                worth_query_host::Run::reviewed(
+                    shown.head(),
+                    RunKey::unbounded([1; 32]),
+                    editor.principal(),
+                    ApplyBatch {},
+                ),
+                |w, _| w.set(bolt, Part::X, 9),
             )
             .and_then(Acted::executed)
             .unwrap();
@@ -196,12 +203,14 @@ fn switching_to_a_gesture_at_the_reviewed_commit_refuses_before_the_write() {
     let gesture = editor.begin_gesture().unwrap();
     editor.branches().switch(gesture.branch()).unwrap();
     assert_eq!(editor.pin().unwrap().commit(), basis.position().head());
-    let refused = editor.try_act_reviewed::<ApplyBatch, (), Error>(
-        &basis,
-        RunKey::unbounded([2; 32]),
-        editor.principal(),
-        None,
-        |_| panic!("a gesture consumed a durable review"),
+    let refused = editor.try_act::<_, _, Error>(
+        worth_query_host::Run::reviewed(
+            &basis,
+            RunKey::unbounded([2; 32]),
+            editor.principal(),
+            ApplyBatch {},
+        ),
+        |_, _| -> Result<(), Error> { panic!("a gesture consumed a durable review") },
     );
     assert!(matches!(refused, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"));
 }
@@ -223,12 +232,14 @@ fn a_matching_branch_number_in_a_speculative_copy_cannot_consume_a_durable_revie
         basis.position().movement_generation(),
         preview.movement_generation()
     );
-    let refused = editor.act_reviewed::<ApplyBatch, _>(
-        &basis,
-        RunKey::unbounded([2; 32]),
-        editor.principal(),
-        None,
-        |w| w.insert(part("approved", 1, 2)),
+    let refused = editor.act(
+        worth_query_host::Run::reviewed(
+            &basis,
+            RunKey::unbounded([2; 32]),
+            editor.principal(),
+            ApplyBatch {},
+        ),
+        |w, _| w.insert(part("approved", 1, 2)),
     );
     assert!(matches!(refused, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"));
     assert_eq!(editor.branch_head().unwrap(), preview);
@@ -276,12 +287,12 @@ fn losing_entry_hides_the_class_of_a_branch_but_never_tells_a_cancellation() {
 }
 
 #[test]
-fn durable_heads_and_redo_offers_survive_a_fresh_process() {
+fn durable_heads_survive_a_fresh_process() {
     use super::fixture::{config, directory};
-    use worth_query_host::{BranchHead, HistoryStep, RedoOffer};
+    use worth_query_host::{BranchHead, HistoryStep};
     use worth_query_open::FsMedia;
     directory::reopen(
-        "suite::durable_heads::durable_heads_and_redo_offers_survive_a_fresh_process",
+        "suite::durable_heads::durable_heads_survive_a_fresh_process",
         |path| {
             let (home, _) = cad(worth_query_open::HomeBuilder::<Cad>::new(
                 FsMedia::open(path).unwrap(),
@@ -297,15 +308,8 @@ fn durable_heads_and_redo_offers_survive_a_fresh_process() {
                 .and_then(Acted::executed)
                 .unwrap();
             let before = commit.head().unwrap();
-            session.undo(&before).unwrap();
-            let offer = session
-                .redo_choices(&session.branch_head().unwrap())
-                .unwrap()[0];
-            let input = format!(
-                "{}\n{}",
-                before.to_wire().unwrap(),
-                offer.to_wire().unwrap()
-            );
+            session.history().undo(&before).unwrap();
+            let input = before.to_wire().unwrap().to_string();
             drop(session);
             home.close().unwrap();
             input.into_bytes()
@@ -313,9 +317,7 @@ fn durable_heads_and_redo_offers_survive_a_fresh_process() {
         |path, input| {
             let mut text = String::new();
             input.read_to_string(&mut text).unwrap();
-            let (token, offer) = text.split_once('\n').unwrap();
-            let before = BranchHead::from_wire(token.parse().unwrap());
-            let offer = RedoOffer::from_wire(offer.parse().unwrap());
+            let before = BranchHead::from_wire(text.trim().parse().unwrap());
             let (home, _) = cad(worth_query_open::HomeBuilder::<Cad>::new(
                 FsMedia::open(path).unwrap(),
                 config(),
@@ -327,48 +329,20 @@ fn durable_heads_and_redo_offers_survive_a_fresh_process() {
                 .find_principal(b"writer")
                 .unwrap();
             let session = home.session(who).unwrap();
-            assert_eq!(
-                session
-                    .redo_choices(&session.branch_head().unwrap())
-                    .unwrap(),
-                [offer]
-            );
-            let HistoryStep::Moved { head, .. } = session.redo_to(&offer).unwrap() else {
+            let HistoryStep::Moved { head, .. } = session
+                .history()
+                .redo(&session.branch_head().unwrap())
+                .unwrap()
+            else {
                 panic!("redo")
             };
             assert_eq!(head.head(), before.head());
             assert_eq!(head.movement_generation(), before.movement_generation() + 2);
             assert!(matches!(
-                session.undo(&before),
+                session.history().undo(&before),
                 Err(ref e) if e.code() == "REL_HEAD_MOVED"));
         },
     );
-}
-
-#[test]
-fn redo_wire_rejects_conflicting_fences_and_unknown_versions() {
-    use worth_query_host::RedoWire;
-    let (_home, session) = editor_home();
-    let initial = session.branch_head().unwrap().to_wire().unwrap();
-    let (_, receipt) = session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 0, 1))
-        })
-        .and_then(Acted::executed)
-        .unwrap();
-    let next = receipt.head().unwrap().to_wire().unwrap();
-    // The first byte following the version belongs to the home.
-    let mut foreign = initial.to_string();
-    let different = if &foreign[2..4] == "00" { "01" } else { "00" };
-    foreign.replace_range(2..4, different);
-    for invalid in [
-        format!("1.{initial}.{next}"),
-        format!("1.{initial}.{foreign}"),
-        format!("2.{initial}.{initial}"),
-        format!("1.{initial}"),
-    ] {
-        assert!(invalid.parse::<RedoWire>().is_err());
-    }
 }
 
 // Keep the writer and reader on MAIN. Only a third principal allocates
@@ -386,7 +360,7 @@ fn adopted_birth(activity: impl FnOnce(&Session<Cad>)) -> (BranchId, [u8; 16]) {
         })
         .and_then(Acted::executed)
         .unwrap();
-    gesture.adopt().unwrap();
+    gesture.adopt(None).unwrap();
     let pin = reader.durable_shown().unwrap();
     assert_eq!(pin.pin().branch(), MAIN);
     assert_eq!(pin.pin().view(bolt).unwrap().x, 7);
@@ -436,7 +410,7 @@ fn public_births(activity: impl FnOnce(&Session<Cad>, &Session<Cad>)) -> [[u8; 1
         })
         .and_then(Acted::executed)
         .unwrap();
-    gesture.adopt().unwrap();
+    gesture.adopt(None).unwrap();
     let pin = reader.durable_shown().unwrap();
     assert_eq!(pin.pin().branch(), MAIN);
     assert_eq!(pin.pin().view(direct).unwrap().x, 1);
@@ -533,12 +507,13 @@ fn contending_gesture_writers_keep_distinct_adopted_rows_after_a_crash() {
         };
         let adopt = |gesture: worth_query_host::WorkspaceGesture<Cad>, name, x| {
             let (row, _) = gesture
-                .act(Run::fresh(gesture.principal(), Edit {}), |w, _| {
-                    w.insert(part(name, x, 1))
-                })
+                .act(
+                    Run::fresh(gesture.pin().unwrap().principal(), Edit {}),
+                    |w, _| w.insert(part(name, x, 1)),
+                )
                 .and_then(Acted::executed)
                 .unwrap();
-            gesture.adopt().unwrap();
+            gesture.adopt(None).unwrap();
             row
         };
         let first = adopt(winner, "first", 1);

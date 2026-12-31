@@ -142,7 +142,12 @@ fn an_impact_of_every_plate_on_one_pin_settles_its_past_commit_once() {
     let world = World::new();
     let past = world.owner.pin().unwrap().commit();
     world.widen(world.plates[0]);
-    let open = || world.owner.pin_at(past).unwrap();
+    let open = || {
+        world
+            .owner
+            .pin_at(worth_query_host::PinTarget::Commit(past))
+            .unwrap()
+    };
     let alone = open();
     let one = || alone.impact(world.plates[0], Plate::WIDTH, BUDGET).unwrap();
     let (_, once) = world.runs(one);

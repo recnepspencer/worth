@@ -40,11 +40,13 @@ fn preview_and_merge_rebuild_disclosed_children_on_the_target() {
     .unwrap();
     assert_eq!(answer(&s), [3, 0, 1, 3]);
     branches.switch(MAIN).unwrap();
-    let preview = branches.review(fork).unwrap();
+    let preview = branches
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
     assert!(preview.conflicts().is_empty());
     assert!(s.pin().unwrap().query(Markers).unwrap().rows().is_empty());
     branches
-        .merge_branch(fork, Some(preview.digest()), None)
+        .merge_branch(fork, Some(preview.digest().unwrap()), None)
         .unwrap();
     assert_eq!(answer(&s), [3, 0, 1, 2, 3]);
 }
@@ -74,7 +76,7 @@ fn delete_track(booking_first: bool) {
     assert!(after.query(Markers).unwrap().rows().is_empty());
     assert!(after.probe::<Windows>(&stab).unwrap().is_empty());
     assert!(after.probe::<Areas>(&overlap).unwrap().is_empty());
-    s.undo(&s.branch_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), [1, 0, 1]);
 }
 
@@ -107,10 +109,12 @@ fn merging_and_reverting_a_populated_track_delete_retract_emitted_children() {
         .and_then(Acted::executed)
         .unwrap();
     branches.switch(MAIN).unwrap();
-    let preview = branches.review(fork).unwrap();
+    let preview = branches
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
     assert!(preview.conflicts().is_empty());
     branches
-        .merge_branch(fork, Some(preview.digest()), None)
+        .merge_branch(fork, Some(preview.digest().unwrap()), None)
         .unwrap();
     let stab = IndexProbe::Stab(Value::Int(10));
     assert!(s.pin().unwrap().probe::<Windows>(&stab).unwrap().is_empty());
@@ -185,8 +189,14 @@ fn hidden_populated_track_deletion_does_not_leak_in_review_merge() {
             .unwrap();
         s.branches().switch(MAIN).unwrap();
         let review_session = home.session(reviewer).unwrap();
-        let review = review_session.branches().review(fork).unwrap();
-        (review.conflicts().len(), review.landed().is_some())
+        let review = review_session
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(fork))
+            .unwrap();
+        (
+            review.conflicts().len(),
+            review.with_candidate(|_| Ok(())).is_ok(),
+        )
     };
     assert_eq!(review_landed(false), (0, true));
     assert_eq!(review_landed(true), (0, true));

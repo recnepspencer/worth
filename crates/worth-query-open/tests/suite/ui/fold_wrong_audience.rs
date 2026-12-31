@@ -5,6 +5,7 @@ use worth_query_decl::{
     WorthFold, WorthEntity, WorthSummary,
 };
 use worth_query_host::PinnedSnapshot;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "stock.item")]

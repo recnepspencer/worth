@@ -3,6 +3,7 @@
 //! or appeared it publishes nothing, whichever door it takes.
 
 use std::thread;
+use worth_query_ops::OpsSessionBranchesExt;
 
 use worth_query_decl::{Ability, BranchProtection, EntityRef, RefOrigin, ScopeKey};
 use worth_query_host::{
@@ -257,7 +258,7 @@ fn an_approved_digest_binds_the_records_the_landing_rests_on() {
         refs.pin(PIN, LandedCommit)
     };
     let resting = || refs().expect_stamp(waiver, checked);
-    let digest = resting().review(from).unwrap().digest();
+    let digest = resting().review(from).unwrap().digest().unwrap();
     for changed in [refs(), refs().expect_stamp(waiver, None)] {
         let refused = changed.merge(from, Some(digest), None).unwrap_err();
         assert!(

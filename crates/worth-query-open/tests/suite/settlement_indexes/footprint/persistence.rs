@@ -1,6 +1,7 @@
 use super::*;
 use stages::{Add, Amount, CopyAmount, Reader, SharedRank};
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsCommittedExt;
 
 fn mixed(disk: &RamDisk) -> Home<SharedRank> {
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
@@ -45,10 +46,10 @@ fn barrier(replay: bool, undo: bool, redo: bool) -> Vec<u8> {
         .unwrap();
     assert_eq!(added.derived().dag_waves, 1);
     if undo {
-        s.undo(&s.branch_head().unwrap()).unwrap();
+        s.history().undo(&s.branch_head().unwrap()).unwrap();
     }
     if redo {
-        s.redo(&s.branch_head().unwrap()).unwrap();
+        s.history().redo(&s.branch_head().unwrap()).unwrap();
     }
     // All history records must be authored in the same incarnation.
     // Only then reopen to replay the complete suffix.

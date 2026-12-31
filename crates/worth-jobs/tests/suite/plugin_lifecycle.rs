@@ -8,6 +8,7 @@ use worth_jobs::{
 use worth_query_decl::{Ability, Rights};
 use worth_query_host::{GrantTarget, PrincipalStatus, Run, MAIN};
 use worth_query_ops::plugin_forbidden_rights;
+use worth_query_ops::OpsGovernanceTxExt;
 
 use super::plugin_world::{
     grants, key, spec, ShipOrder, SyncOrder, Synced, Test, World, CATALOG, ERP, SCOPE, SHIPPING,

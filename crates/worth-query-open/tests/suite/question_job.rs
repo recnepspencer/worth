@@ -1,9 +1,9 @@
 //! One question as one request: a job of its own, held only to the home's
 //! ceiling and never cancelled. A test of budgets or stops runs its own job.
 use worth_query_decl::{Answer, Declares, NoRefusal, Producer, WorthRecipe};
-use worth_query_host::{
-    CancellationSource, Error, ExecutionBudget, Home, JobContext, MemoWriter, PinnedSnapshot,
-    PreviewSnapshot,
+use worth_query_host::{Error, ExecutionBudget, Home, PinnedSnapshot, PreviewSnapshot};
+use worth_query_ops::{
+    CancellationSource, JobContext, MemoWriter, OpsHome, OpsPreviewExt, PinnedSnapshotOpsExt,
 };
 
 pub fn answered<T>(answer: Answer<T, NoRefusal>) -> T {
@@ -113,6 +113,6 @@ impl<P> SaveOnce<P> for Home<P> {
     where
         P: Declares<Producer, W>,
     {
-        self.memo_writer().persist::<W>(pin, question)
+        OpsHome::new(self).memo_writer().persist::<W>(pin, question)
     }
 }

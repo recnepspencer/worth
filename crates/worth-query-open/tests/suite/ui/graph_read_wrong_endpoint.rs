@@ -1,5 +1,6 @@
 use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity, EdgeDirection};
-use worth_query_host::{Error, PinnedSnapshot, Walk, WalkLimit};
+use worth_query_host::{Error, PinnedSnapshot, SnapshotRead, Walk};
+use worth_query_ops::{OpsReadExt, WalkLimit};
 
 #[derive(WorthEntity)]
 #[worth(name = "fence.part")]

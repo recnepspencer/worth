@@ -1,8 +1,16 @@
 //! Operator extension traits on `Draft` and `GovernanceTx`, plus re-exports
 //! of snapshot, session, error, and detached-compute extensions.
 
+mod branches_ops;
+mod draft_ops;
+mod draft_ops_impl;
+mod error_ops;
 mod gov;
 mod read_ops;
+mod read_ops_ext;
+mod review_ops;
+mod session_ops;
+mod session_ops_impl;
 
 use worth_id::{BranchId, EntityId};
 use worth_query_decl::{
@@ -12,12 +20,18 @@ use worth_query_decl::{
 use worth_query_host::{Asked, Draft, Error};
 use worth_query_runtime::{EffectField, PlatformRecordGrant, RuntimeDraft, Supplying};
 use worth_relational::{
-    EffectInput, EffectIntent, EffectQuestion, EntityName, NamingBatch, OfEntity, StagedBlobId,
+    EffectInput, EffectQuestion, EntityName, NamingBatch, OfEntity, StagedBlobId,
 };
 use worth_value::{RawBytes, Value};
 
-pub use gov::{OpsGovernanceTxExt, OpsRefTransactionExt};
-pub use read_ops::{detached_compute, OpsErrorExt, OpsSessionExt, PinnedSnapshotOpsExt};
+pub use branches_ops::OpsSessionBranchesExt;
+pub use draft_ops::OpsDraftAdvancedExt;
+pub use error_ops::{detached_compute, OpsErrorExt};
+pub use gov::{OpsGovernanceTxExt, OpsGovernanceWriteExt, OpsRefTransactionExt};
+pub use read_ops::PinnedSnapshotOpsExt;
+pub use read_ops_ext::OpsReadExt;
+pub use review_ops::{OpsCommittedExt, OpsConflictReviewExt, OpsQueryPageExt, OpsReadinessExt};
+pub use session_ops::OpsSessionExt;
 
 /// Operator and platform-service write extensions on [`Draft`].
 // v2-guard: law-trait
@@ -122,10 +136,6 @@ pub trait OpsDraftExt<P, A> {
         A: Writes<C>;
 
     fn rename(&mut self, batch: &NamingBatch<OfEntity>) -> Result<Vec<Vec<EntityName>>, Error>
-    where
-        P: WorthProgram;
-
-    fn send_effect(&mut self, intent: EffectIntent) -> Result<(), Error>
     where
         P: WorthProgram;
 
@@ -299,13 +309,6 @@ impl<P, A> OpsDraftExt<P, A> for Draft<'_, P, A> {
         P: WorthProgram,
     {
         self.runtime_rename(batch)
-    }
-
-    fn send_effect(&mut self, intent: EffectIntent) -> Result<(), Error>
-    where
-        P: WorthProgram,
-    {
-        self.runtime_send_effect(intent)
     }
 
     fn send_with_inputs<E: WorthEffect>(

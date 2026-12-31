@@ -5,7 +5,7 @@
 use std::ops::{Deref, DerefMut};
 
 use worth_query_decl::WorthQuery;
-use worth_query_host::{DisclosedEntity, Error, Frame, Live, Paged, RowDelta, Unfolded};
+use worth_query_host::{DisclosedEntity, Error, Frame, Live, RowDelta};
 
 /// What one poll showed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -17,13 +17,13 @@ pub enum Seen {
 }
 
 /// A live query and the page its frames built.
-pub struct Held<P, Q: WorthQuery, F = Unfolded> {
-    live: Live<P, Q, F>,
+pub struct Held<P, Q: WorthQuery> {
+    live: Live<P, Q>,
     rows: Vec<DisclosedEntity<Q::From>>,
 }
 
-impl<P, Q: WorthQuery, F: Paged> Held<P, Q, F> {
-    pub fn new(live: Live<P, Q, F>) -> Self {
+impl<P, Q: WorthQuery> Held<P, Q> {
+    pub fn new(live: Live<P, Q>) -> Self {
         Self {
             live,
             rows: Vec::new(),
@@ -82,15 +82,15 @@ impl<P, Q: WorthQuery, F: Paged> Held<P, Q, F> {
     }
 }
 
-impl<P, Q: WorthQuery, F> Deref for Held<P, Q, F> {
-    type Target = Live<P, Q, F>;
+impl<P, Q: WorthQuery> Deref for Held<P, Q> {
+    type Target = Live<P, Q>;
 
     fn deref(&self) -> &Self::Target {
         &self.live
     }
 }
 
-impl<P, Q: WorthQuery, F> DerefMut for Held<P, Q, F> {
+impl<P, Q: WorthQuery> DerefMut for Held<P, Q> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.live
     }

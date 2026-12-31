@@ -2,6 +2,7 @@
 //! value, a set of neighbours or a region of space, an edit made and undone
 //! since it was asked ends the job, and asking again is another job.
 use std::sync::{mpsc, Arc};
+use worth_query_host::SnapshotRead;
 
 use super::plugin_world::key;
 use super::world::{config, Test, HOME, LEASE, SCOPE};
@@ -72,7 +73,7 @@ impl Load {
     ) -> Result<u64, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
     {
         let pallet = *pallet;
-        let load = r.neighbors_in::<Stacked>(pallet, 8)?;
+        let load = r.neighbor_ids_in::<Stacked>(pallet, 8)?;
         Ok(u64::try_from(load.len()).unwrap_or(u64::MAX))
     }
 }
@@ -280,9 +281,9 @@ impl World {
         self.jobs.complete::<J>(token, &5)?;
         let standing = |row| -> Test<_> {
             Ok(match self.foreman.pin()?.standing(row)? {
-                Some(Standing::Current(found)) => Some(*found.value()),
-                Some(Standing::Retired(found)) => {
-                    assert_eq!(found.historical(), None);
+                Some(Standing::Current { value, .. }) => Some(value),
+                Some(Standing::Retired { historical, .. }) => {
+                    assert_eq!(historical, None);
                     None
                 }
                 Some(Standing::Open | Standing::Expired { .. }) | None => {

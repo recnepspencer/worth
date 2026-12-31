@@ -153,7 +153,7 @@ fn rely(s: &Session<Orders>, row: Row, advance: impl Fn()) -> Result<(), Error> 
         // A part's reliance must still fence writes through the outer draft.
         d.part::<Quotes>().rely_on_valid(row)?;
         advance();
-        let price = d.row(row)?.price;
+        let price = d.get_row(row)?.unwrap().price;
         d.set(row, Quote::PRICE, price + 1)
     })
     .and_then(Acted::executed)

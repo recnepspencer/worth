@@ -8,6 +8,7 @@ use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_host::{Error, Home, PinnedSnapshot, Run, SnapshotRead};
 use worth_query_open::{ExecutionRequestPolicy, RamDisk, RamMedia};
@@ -118,8 +119,12 @@ fn a_recipes_helper_thread_reads_no_outer_snapshot() {
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let pin = Arc::new(editor.pin().unwrap());
     *captured.lock().unwrap() = Some(pin.clone());
-    let stop = worth_query_host::CancellationSource::new().token();
-    let job = editor.compute_job(budget(1_000, 1 << 20), stop).unwrap();
+    let stop = worth_query_ops::CancellationSource::new().token();
+    let job = editor
+        .pin()
+        .unwrap()
+        .compute_job(budget(1_000, 1 << 20), stop)
+        .unwrap();
     let here = thread::current().id();
     let tried = job.run(|ctx| {
         let threads = on_a_helper(ctx.work(), &pin, false)?;
@@ -167,8 +172,12 @@ fn sibling_questions_on_one_pin_run_once_each_and_at_once() {
     });
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let pin = editor.pin().unwrap();
-    let stop = worth_query_host::CancellationSource::new().token();
-    let job = editor.compute_job(budget(1_000, 1 << 20), stop).unwrap();
+    let stop = worth_query_ops::CancellationSource::new().token();
+    let job = editor
+        .pin()
+        .unwrap()
+        .compute_job(budget(1_000, 1 << 20), stop)
+        .unwrap();
     let ask = || {
         job.run(|ctx| {
             let ask = |_: &_, key: &u64| pin.once::<PartCount>(Count::Constant(*key));
@@ -183,8 +192,12 @@ fn sibling_questions_on_one_pin_run_once_each_and_at_once() {
 fn handled_snapshot_reads_match_the_settlement_boundary() {
     let (home, pin, captured) = capturing();
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let stop = worth_query_host::CancellationSource::new().token();
-    let job = editor.compute_job(budget(1_000, 1 << 20), stop).unwrap();
+    let stop = worth_query_ops::CancellationSource::new().token();
+    let job = editor
+        .pin()
+        .unwrap()
+        .compute_job(budget(1_000, 1 << 20), stop)
+        .unwrap();
     *captured.lock().unwrap() = Some(pin.clone());
     let before = count(&pin).is_ok();
     let caller = pin.once::<PartCount>(Count::All);

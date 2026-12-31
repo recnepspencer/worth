@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionExt};
 
 #[test]
 fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
@@ -75,7 +76,7 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
         ]
     };
     let before_adoption = executions();
-    let receipt = gesture.adopt_with_summary("Move booking").unwrap();
+    let receipt = gesture.adopt(Some("Move booking")).unwrap();
     assert_eq!(executions(), before_adoption);
     phases.push(take());
     assert_eq!(answer(&s), [0, 7]);
@@ -87,10 +88,10 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
     let log = s.commit_log(None, 1).unwrap();
     assert_eq!(Some(log.records()[0].commit()), receipt.commit());
     assert_eq!(log.records()[0].summary(), "Move booking");
-    assert!(s.undo(&before).is_err());
-    s.undo(&s.branch_head().unwrap()).unwrap();
+    assert!(s.history().undo(&before).is_err());
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), [7, 0, 7]);
-    s.redo(&s.branch_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), [0, 7]);
     phases.push(take());
     drop(stream);
@@ -110,7 +111,8 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
 #[test]
 fn draft_settlement_stop_survives_a_second_limit_and_releases_the_unique_key() {
     use std::num::NonZeroU64;
-    use worth_query_host::{CancellationSource, ExecutionBudget};
+    use worth_query_host::ExecutionBudget;
+    use worth_query_ops::CancellationSource;
     let home = open(&RamDisk::new(), 2, Calls::default());
     let who = principal(&home, "editor", EDITOR);
     let session = home.session(who).unwrap();

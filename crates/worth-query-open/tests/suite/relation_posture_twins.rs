@@ -8,12 +8,14 @@
 //! revocation beside such a move, before or after it, still drops every
 //! revoked row at the next poll.
 
+use worth_query_ops::OpsLiveExt;
 mod supplier;
 
 use std::time::Duration;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Folded, GrantTarget, Live, LiveStats, Pace, Run, Session};
+use worth_query_host::{Acted, GrantTarget, Live, Pace, Run, Session};
+use worth_query_ops::LiveStats;
 
 use super::fixture::{
     clock, config_at, text, Doc, Docs, Drive, DriveEdit, FiledIn, Folder, Held, Seen,
@@ -82,9 +84,9 @@ fn world(moved: bool) -> Seeing {
     let (here, there, secret) = hidden(&editor);
     let pace = Pace::debounce(span(QUIET));
     let mut page = Held::new(reader.live(Docs, pace).unwrap());
-    let mut total = reader.live(Docs, pace).unwrap().fold(Doc::SIZE);
+    let mut total = reader.live(Docs, pace).unwrap().with_fold(Doc::SIZE);
     let mut seeing = Seeing::new();
-    let mut look = |page: &mut Held<Drive, Docs>, total: &mut Live<Drive, Docs, Folded>| {
+    let mut look = |page: &mut Held<Drive, Docs>, total: &mut Live<Drive, Docs>| {
         let seen = page.poll();
         total.poll().unwrap();
         let folded = total.folded().map(|value| (value.count, value.sum));

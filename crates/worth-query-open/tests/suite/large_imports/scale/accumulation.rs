@@ -1,5 +1,6 @@
 //! Independent row edges survive imports across several wide tables.
 use std::collections::BTreeSet;
+use worth_query_host::SnapshotRead;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthAction,

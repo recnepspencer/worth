@@ -1,7 +1,6 @@
 //! Owner-only backlog and provider evidence must stay outside session actions.
-use super::super::effects_and_schedules::{enroll, tickets};
+use super::super::effects_and_schedules::{enroll, tickets, BacklogEffect};
 use super::*;
-use worth_query_ops::OpsDraftExt;
 
 #[test]
 fn hidden_destination_backlog_does_not_change_ordinary_action_results() {
@@ -12,10 +11,7 @@ fn hidden_destination_backlog_does_not_change_ordinary_action_results() {
         other
             .act(Run::fresh(row, Notify {}), |draft, _| {
                 for destination in 1..=hidden {
-                    draft.send_effect(EffectIntent {
-                        destination,
-                        ..intent(destination)
-                    })?;
+                    draft.send(&intent(destination))?;
                 }
                 Ok(())
             })
@@ -23,10 +19,7 @@ fn hidden_destination_backlog_does_not_change_ordinary_action_results() {
             .unwrap();
         let (answer, _) = session
             .act(Run::fresh(row, Notify {}), |draft, _| {
-                draft.send_effect(EffectIntent {
-                    destination: 500,
-                    ..intent(500)
-                })?;
+                draft.send(&BacklogEffect { slot: 500 })?;
                 Ok("notified")
             })
             .and_then(Acted::executed)

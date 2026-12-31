@@ -23,40 +23,9 @@ use crate::query::{self, PageRead, QueryCall, QueryPage, Window};
 use crate::Error;
 use worth_query_settle::{evaluate, EntityLayout};
 
-/// Exact signed aggregate of the admitted group after this draft's edits.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct SignedTotal {
-    count: u64,
-    sum: i128,
-}
-
-impl SignedTotal {
-    pub fn count(&self) -> u64 {
-        self.count
-    }
-    pub fn sum(&self) -> i128 {
-        self.sum
-    }
-}
+pub(crate) use worth_query_runtime::SignedTotal;
 
 impl<P, A> Draft<'_, P, A> {
-    /// Look up a class child in this transaction, tracking the selected row.
-    pub fn get_child<E: worth_query_decl::lowering::ClassChild>(
-        &mut self,
-        owner: EntityRef<E::Owner>,
-        key: &[u8],
-    ) -> Result<Option<EntityRef<E>>, Error>
-    where
-        P: Declares<Entity, E>,
-    {
-        let id = EntityRef::new(worth_relational::class_child_id(
-            E::ENTITY.table(),
-            owner.id(),
-            key,
-        ))?;
-        Ok(self.get_row::<E>(id)?.map(|_| id))
-    }
-
     /// Row `id` as this attempt leaves it, or `None` when it is absent or
     /// invisible; refused when a field it holds is withheld from the writer.
     #[inline]
@@ -67,10 +36,8 @@ impl<P, A> Draft<'_, P, A> {
         self.inner.get_row::<E>(id)
     }
 
-    /// Row `id` as this attempt leaves it; refused as
-    /// [`Error::NotFound`] when absent or invisible.
     #[inline]
-    pub fn row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<E, Error>
+    pub(crate) fn row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<E, Error>
     where
         P: Declares<Entity, E>,
     {
@@ -92,10 +59,8 @@ impl<P, A> Draft<'_, P, A> {
         self.inner.fields()?.field::<E, T, I>(id, field)
     }
 
-    /// Exact count and signed sum after the writes staged so far. A
-    /// publication (including a home effect) revalidates the base predicate.
     #[inline]
-    pub fn staged_total<R: WorthReduction>(
+    pub(crate) fn staged_total_inner<R: WorthReduction>(
         &mut self,
         at: &GroupRef<R::Group>,
     ) -> Result<SignedTotal, Error>
@@ -111,7 +76,7 @@ impl<P, A> Draft<'_, P, A> {
             .inner
             .tx
             .group_total(aspect, owner, &at.key().values()?)?;
-        Ok(SignedTotal { count, sum })
+        Ok(SignedTotal::new(count, sum))
     }
 
     /// The first page of declared query `query`, run as

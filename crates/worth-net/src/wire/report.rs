@@ -3,7 +3,7 @@
 //! UTF-8 id. Reports add a u64 sequence and a u16-sized canonical column.
 //! A receipt is exactly the sequence and one disposition byte.
 use crate::{lease, Error, WorthBin, WorthFrame, MAX_FRAME_BYTES};
-use worth_query_host::ReportStatus;
+use worth_query_ops::ReportStatus;
 
 const ENROLL: u8 = 16;
 const REPORT: u8 = 17;

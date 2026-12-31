@@ -221,10 +221,13 @@ impl Case {
 /// The one mesh solved, whose question still stands, and its count.
 fn mesh(pin: &PinnedSnapshot<Desk>) -> Test<Option<(EntityRef<Mesh>, u32)>> {
     let mut landed = Vec::new();
-    for row in pin.query_all(Meshes)? {
+    for row in pin
+        .query_with(Meshes, worth_query_host::QueryOptions::All)?
+        .into_rows()
+    {
         let row = row.id()?;
-        if let Some(Standing::Current(found)) = pin.standing(row)? {
-            landed.push((row, *found.value()));
+        if let Some(Standing::Current { value, .. }) = pin.standing(row)? {
+            landed.push((row, value));
         }
     }
     assert!(landed.len() < 2, "one mesh was asked for");
@@ -234,7 +237,9 @@ fn mesh(pin: &PinnedSnapshot<Desk>) -> Test<Option<(EntityRef<Mesh>, u32)>> {
 fn verify(pin: &PinnedSnapshot<Desk>, n: u32) -> Test {
     let landed = mesh(pin)?;
     assert_eq!(landed.is_some(), n != 0);
-    let blocks = pin.query_all(Blocks)?;
+    let blocks = pin
+        .query_with(Blocks, worth_query_host::QueryOptions::All)?
+        .into_rows();
     assert_eq!(blocks.len(), n as usize);
     if let Some((id, count)) = landed {
         assert_eq!(count, n);

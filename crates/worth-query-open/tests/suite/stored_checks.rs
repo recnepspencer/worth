@@ -243,10 +243,9 @@ fn a_check_of_a_group_answers_for_that_group_alone() {
     assert_eq!(lot(&keeper, other, 1).unwrap(), CheckVerdict::NotRun);
     // A preview answers for the draft, the pin for what is committed.
     let filled = keeper
-        .preview_act::<Count, _, _>(
-            keeper.principal(),
-            None,
-            |d| d.set(last, Carton::UNITS, 10),
+        .preview(
+            worth_query_host::Run::fresh(keeper.principal(), Count {}),
+            |d, _| d.set(last, Carton::UNITS, 10),
             |(), preview| {
                 preview.check::<CheckLot>(&worth_query_decl::GroupRef::<ByLot>::new(bay, (2,)))
             },

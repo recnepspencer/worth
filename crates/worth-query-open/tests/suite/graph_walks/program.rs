@@ -6,8 +6,10 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
     WorthAction, WorthBinaryValue, WorthEntity, WorthProjection,
 };
+use worth_query_host::SnapshotRead;
 use worth_query_host::{Acted, Confined, Draft, Error, GrantTarget, Home, Run, Session};
 use worth_query_open::{HomeBuilder, HomeConfig, RamDisk, RamMedia};
+use worth_query_ops::OpsReadExt;
 
 use super::super::fixture::{clock, grant, principal, text, EDITOR, HOME, VIEWER};
 
@@ -130,7 +132,7 @@ pub fn walked(home: HomeBuilder<Graph>) -> HomeBuilder<Graph> {
             }
             Around::Both(node) => both(c, node)?,
             Around::Itself(node) => u64::from(c.exists(node)?),
-            Around::First(node) => count(c.neighbors::<Link>(node, 1)?.len()),
+            Around::First(node) => count(c.neighbors::<Link>(node, 1)?.steps().len()),
             Around::Truncated(node) => {
                 u64::from(c.neighbors_many::<Link, Label>(&[node], 1)?.truncated())
             }

@@ -14,11 +14,10 @@ use std::collections::BTreeSet;
 
 use worth_authz::{Ability, FieldAccess, GrantTarget, RowShape};
 use worth_home::{RecordKey, RecordPage};
-use worth_id::{Derivation, Domain, EntityId};
+use worth_id::EntityId;
 use worth_query_decl::{
     lowering::AdmitsReader, lowering::Expiring, lowering::Permanent, lowering::PlatformRecord,
-    lowering::RowScope, Declares, Entity, EntityRef, Record, WorthAspect, WorthEntity, WorthRecord,
-    Writes,
+    lowering::RowScope, Declares, EntityRef, Record, WorthAspect, WorthRecord, Writes,
 };
 use worth_value::{Timestamp, Value};
 
@@ -209,9 +208,12 @@ impl crate::write::DraftCore<'_> {
         crate::home::write_keyed(self.tx, home, key, fields)
     }
 
-    pub(super) fn insert_home<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error> {
+    pub(super) fn insert_home<E: worth_query_decl::WorthEntity>(
+        &mut self,
+        row: E,
+    ) -> Result<worth_query_decl::EntityRef<E>, Error> {
         let home = self.home(E::ROW_NAME)?;
-        let slot = Derivation::new(Domain::HomeEntity)
+        let slot = worth_id::Derivation::new(worth_id::Domain::HomeEntity)
             .fixed(&self.tx.base_head().to_bytes())
             .fixed(&self.view.audience().principal().to_le_bytes())
             .fixed(&self.core.now()?.unix_micros().to_le_bytes())
@@ -225,12 +227,12 @@ impl crate::write::DraftCore<'_> {
             ));
         }
         self.tx.put_record(id, home.encode(row.into_slots()?)?)?;
-        Ok(EntityRef::new(id)?)
+        Ok(worth_query_decl::EntityRef::new(id)?)
     }
 
-    pub(super) fn put_home<E: WorthEntity>(
+    pub(super) fn put_home<E: worth_query_decl::WorthEntity>(
         &mut self,
-        id: EntityRef<E>,
+        id: worth_query_decl::EntityRef<E>,
         row: E,
     ) -> Result<(), Error> {
         let home = self.home(E::ROW_NAME)?;
@@ -242,7 +244,10 @@ impl crate::write::DraftCore<'_> {
             .put_record(id.id(), home.encode(row.into_slots()?)?)?)
     }
 
-    pub(super) fn delete_home<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error> {
+    pub(super) fn delete_home<E: worth_query_decl::WorthEntity>(
+        &mut self,
+        id: worth_query_decl::EntityRef<E>,
+    ) -> Result<(), Error> {
         self.home(E::ROW_NAME)?;
         self.tx
             .record(id.id())?

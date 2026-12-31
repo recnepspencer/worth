@@ -1,10 +1,12 @@
 //! Walks, reachability and persistent names through the reader's
 //! disclosure.
 
+use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 mod resolution_failures;
 
 use worth_query_decl::EdgeDirection;
-use worth_query_host::{Acted, NameSelection, ResolvedName, Run, SnapshotRead, WalkLimit};
+use worth_query_host::{Acted, NameSelection, ResolvedName, Run, SnapshotRead};
+use worth_query_ops::WalkLimit;
 
 use super::fixture::{editor_home, entrant, part, text, Attached, Edit, Holds, Mount};
 

@@ -1,6 +1,7 @@
 //! A waiver already on the branch can expire even when a movement
 //! changes only another row. Its deadline is exclusive.
 use std::time::Duration;
+use worth_query_ops::OpsReadinessExt;
 
 use super::fixture::{clock, config_at, principal, OWNER};
 use worth_query_decl::{
@@ -8,10 +9,9 @@ use worth_query_decl::{
     Landing, RebacPolicy, RefMove, Scope, ScopeRows, Timestamp, Violation, WorthAction,
     WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
 };
-use worth_query_host::{
-    Acted, Error, GateReadiness, PreparedPreview, Run, RunKey, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, Error, PreparedPreview, Run, RunKey, Session, SnapshotRead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::GateReadiness;
 
 #[derive(WorthEntity)]
 #[worth(name = "release.waiver")]
@@ -212,7 +212,10 @@ fn every_ref_movement_checks_even_an_unchanged_waiver_at_publication() {
                 revise(&session, waiver, None).unwrap().executed().unwrap();
             }
             if matches!(route, Redo) {
-                session.undo(&session.branch_head().unwrap()).unwrap();
+                session
+                    .history()
+                    .undo(&session.branch_head().unwrap())
+                    .unwrap();
             }
             let before = session.branch_head().unwrap();
             if late {
@@ -225,18 +228,20 @@ fn every_ref_movement_checks_even_an_unchanged_waiver_at_publication() {
                     .map(drop),
                 Pick => branches.cherry_pick(pick).map(drop),
                 Merge | Forward => {
-                    let review = branches.review(source).unwrap();
+                    let review = branches
+                        .review(worth_query_host::ReviewTarget::Merge(source))
+                        .unwrap();
                     // A table-wide gate over sensitive fields cannot disclose
                     // readiness, even when the mover reads this waiver.
                     assert_eq!(
-                        review.readiness().gates,
+                        review.readiness().unwrap().details().gates,
                         vec![(CURRENT.id(), GateReadiness::Unknown)]
                     );
                     branches.merge_branch(source, None, None).map(drop)
                 }
                 Revert => branches.revert_commit(before.head()).map(drop),
-                Undo => session.undo(&before).map(drop),
-                Redo => session.redo(&before).map(drop),
+                Undo => session.history().undo(&before).map(drop),
+                Redo => session.history().redo(&before).map(drop),
             };
             let after = session.branch_head().unwrap();
             if late {
@@ -323,7 +328,10 @@ fn cold_replay_keeps_the_accepted_receipt_and_the_durable_expiry_floor() {
     assert!(matches!(revise(&session, waiver, keyed()).unwrap(),
         Acted::Replayed { stamp, .. } if stamp == landed.stamp()));
     expired(
-        session.undo(&session.branch_head().unwrap()).unwrap_err(),
+        session
+            .history()
+            .undo(&session.branch_head().unwrap())
+            .unwrap_err(),
         "rewind",
         waiver,
     );
@@ -346,15 +354,18 @@ fn inspected_revert_observes_trusted_time_again_at_submission() {
     revise(&session, waiver, None).unwrap().executed().unwrap();
     let before = session.branch_head().unwrap();
     let b = session.branches();
-    let (shown, x) = b
-        .review_revert(session.pin().unwrap().commit())
-        .unwrap()
-        .inspect(|v| Ok(v.view(waiver)?.revision))
+    let shown = b
+        .review(worth_query_host::ReviewTarget::Revert(
+            session.pin().unwrap().commit(),
+        ))
+        .unwrap();
+    let x = shown
+        .with_candidate(|v| Ok(v.view(waiver)?.revision))
         .unwrap();
     assert_eq!(x, 0);
     time.advance(Duration::from_micros(1)).unwrap();
     assert_eq!(home.clock().unwrap(), END);
-    expired(b.land_revert(shown).unwrap_err(), "revert", waiver);
+    expired(shown.commit(None).unwrap_err(), "revert", waiver);
     assert_eq!(session.branch_head().unwrap(), before);
 }
 
@@ -382,13 +393,14 @@ fn an_inspected_pick_rechecks_the_commit_gate_at_the_deadline() {
         .unwrap();
     b.switch(MAIN).unwrap();
     let before = session.branch_head().unwrap();
-    let (shown, revision) = b
-        .review_cherry_pick(selected)
-        .unwrap()
-        .inspect(|v| Ok(v.view(waiver)?.revision))
+    let shown = b
+        .review(worth_query_host::ReviewTarget::CherryPick(selected))
+        .unwrap();
+    let revision = shown
+        .with_candidate(|v| Ok(v.view(waiver)?.revision))
         .unwrap();
     assert_eq!(revision, 1);
     time.advance(Duration::from_micros(1)).unwrap();
-    expired(b.land_cherry_pick(shown).unwrap_err(), "commit", waiver);
+    expired(shown.commit(None).unwrap_err(), "commit", waiver);
     assert_eq!(session.branch_head().unwrap(), before);
 }

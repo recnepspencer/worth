@@ -3,6 +3,7 @@
 
 use worth_query_decl::{lowering::DisclosedField, Value};
 use worth_query_host::{Acted, Run, SnapshotRead};
+use worth_query_ops::OpsSessionExt;
 
 use super::fixture::{editor_home, part, text, Edit, Hole, Part, Vault, SCOPE};
 

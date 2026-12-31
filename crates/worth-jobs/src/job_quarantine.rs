@@ -139,7 +139,12 @@ impl<P: JobProgram> Inner<P> {
                 return Ok(());
             }
             if let Some(run) = opened(d, fence, &self.grant)? {
-                d.require_grant_stands(intake.agent, on, intake.grant, purpose)?;
+                d.require(worth_query_host::Precondition::GrantStands {
+                    subject: intake.agent,
+                    target: on,
+                    grant: intake.grant,
+                    purpose,
+                })?;
                 fence.supply(d, &run, &self.grant, write)?;
             }
             Ok(())
@@ -156,7 +161,7 @@ impl<P: JobProgram> Inner<P> {
     ) -> Result<Option<JobRun>, Error> {
         let (token, attempt) = (fence.token, fence.attempt);
         let on = GrantTarget::Branch(intake.branch);
-        d.require_before(attempt.expires_at)?;
+        d.require(worth_query_host::Precondition::Before(attempt.expires_at))?;
         let run = d
             .record::<JobRun>(&token.job().key()?)?
             .ok_or(Error::UnknownJob)?;
@@ -174,9 +179,19 @@ impl<P: JobProgram> Inner<P> {
             token.purpose(),
         )?)?;
         if let JobAuthority::Delegated { grant, target, .. } = fence.authority {
-            d.require_grant_stands(token.agent(), target, grant, Some(token.purpose()))?;
+            d.require(worth_query_host::Precondition::GrantStands {
+                subject: token.agent(),
+                target,
+                grant,
+                purpose: Some(token.purpose()),
+            })?;
         }
-        d.require_grant_stands(intake.agent, on, intake.grant, Some(token.purpose()))?;
+        d.require(worth_query_host::Precondition::GrantStands {
+            subject: intake.agent,
+            target: on,
+            grant: intake.grant,
+            purpose: Some(token.purpose()),
+        })?;
         Ok(Some(run))
     }
 

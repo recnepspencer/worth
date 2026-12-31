@@ -1,8 +1,8 @@
 //! Reviewing, atomically landing (merge + close in one WAL frame), and
 //! rejecting open intake branches.
 use worth_query_decl::WorthProgram;
-use worth_query_host::{Approval, BranchId, MergeReview, Receipt, Session};
-use worth_query_ops::OpsErrorExt;
+use worth_query_host::{Approval, BranchId, ConflictReview, Receipt, Session};
+use worth_query_ops::{OpsErrorExt, OpsRefTransactionExt};
 
 use super::Intakes;
 use crate::{Error, StagingPolicy};
@@ -26,7 +26,7 @@ impl<P: WorthProgram> Intakes<P> {
         &self,
         reviewer: &Session<P>,
         branch: BranchId,
-    ) -> Result<MergeReview<P>, Error> {
+    ) -> Result<ConflictReview<P>, Error> {
         Ok(reviewer
             .branches()
             .ref_transaction()?
@@ -44,7 +44,7 @@ impl<P: WorthProgram> Intakes<P> {
         &self,
         policy: StagingPolicy,
         lander: &Session<P>,
-        review: MergeReview<P>,
+        review: ConflictReview<P>,
         approval: Option<&Approval>,
     ) -> Result<Receipt, Error> {
         let branch = review.source()?;

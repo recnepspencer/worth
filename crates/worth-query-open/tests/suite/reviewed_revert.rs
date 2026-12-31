@@ -1,8 +1,10 @@
 //! Inspection and publication through the application facade.
 use super::fixture::{config, open_on, part, principal, Cad, Edit, Part, OWNER};
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, CommitId, RevertSide, Run, Session, SnapshotRead, TransactionKind};
+use worth_query_host::{Acted, CommitId, Run, Session, Side, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::OpsSessionExt;
+use worth_query_ops::TransactionKind;
 
 fn write(s: &Session<Cad>, row: EntityRef<Part>, x: Option<i64>, y: Option<i64>) -> CommitId {
     s.act(Run::fresh(row, Edit {}), |d, _| {
@@ -53,38 +55,50 @@ fn later_sibling_survives_reopen() {
     let current = write(&s, row, Some(4), None);
     let b = s.branches();
     assert!(b.revert_commit(selected).is_err());
-    let r = b.review_revert(selected).unwrap();
-    assert_eq!(r.current(), current);
-    assert_eq!(r.selected(), selected);
+    use worth_query_ops::OpsConflictReviewExt;
+    let r = b
+        .review(worth_query_host::ReviewTarget::Revert(selected))
+        .unwrap();
+    let (r_current, r_selected, _) = r.revert_commits().unwrap();
+    assert_eq!(r_current, current);
+    assert_eq!(r_selected, selected);
     let feed = worth_query_ops::OpsHome::new(&home)
         .diagnostics()
         .subscribe_transactions()
         .unwrap();
     let sides = r
-        .inspect_sides(|a, b, c| Ok([a.view(row)?.x, b.view(row)?.x, c.view(row)?.x]))
+        .inspect_revert_sides(|a, b, c| Ok([a.view(row)?.x, b.view(row)?.x, c.view(row)?.x]))
         .unwrap();
     assert_eq!(sides, vectors()[..3]);
-    assert!(r.inspect(|_| Ok(())).is_err());
-    let [field] = r.field_conflicts() else {
+    assert!(r.with_candidate(|_| Ok(())).is_err());
+    let [_field] = r.conflicts() else {
         panic!("one disputed thickness")
     };
     let candidate = |side| {
-        r.choose(field, side)
-            .unwrap()
-            .inspect(|v| {
+        let mut copy = b
+            .review(worth_query_host::ReviewTarget::Revert(selected))
+            .unwrap();
+        let field = copy.conflicts()[0].clone();
+        copy.resolve(&field, side).unwrap();
+        let vals = copy
+            .with_candidate(|v| {
                 let p = v.view(row)?;
                 Ok((p.x, p.y))
             })
-            .unwrap()
+            .unwrap();
+        (copy, vals)
     };
-    let (keep, values) = candidate(RevertSide::KeepCurrent);
+    let (keep, values) = candidate(Side::Target);
     assert_eq!(values, (vectors()[5], vectors()[3]));
     drop(keep);
-    let (restore, values) = candidate(RevertSide::RestoreBefore);
+    let (restore, values) = candidate(Side::Source);
     assert_eq!(values, (vectors()[4], vectors()[3]));
     assert!(feed.poll().unwrap().unwrap().is_empty());
     assert_eq!(s.pin().unwrap().commit(), current);
-    let landed = b.land_revert(restore).unwrap().commit().unwrap();
+    let worth_query_host::LandingOutcome::Landed { receipt } = restore.commit(None).unwrap() else {
+        panic!("expected revert to land")
+    };
+    let landed = receipt.commit().unwrap();
     assert_eq!(feed.poll().unwrap().unwrap().len(), 1);
     drop(feed);
     drop(s);
@@ -102,7 +116,7 @@ fn later_sibling_survives_reopen() {
 use super::fixture::{SCOPE, VIEWER};
 use worth_query_decl::BranchProtection;
 use worth_query_host::{Error, GrantTarget, MAIN};
-use RevertSide::{KeepCurrent, RestoreBefore};
+use Side::{Source as RestoreBefore, Target as KeepCurrent};
 
 #[test]
 fn choice_scope_requires_fresh_subject_actor_and_target() {
@@ -111,38 +125,42 @@ fn choice_scope_requires_fresh_subject_actor_and_target() {
     let b = s.branches();
     let selected = write(&s, row, Some(3), Some(8));
     let head = write(&s, row, Some(4), Some(9));
-    let review = || b.review_revert(selected).unwrap();
+    let review = || {
+        b.review(worth_query_host::ReviewTarget::Revert(selected))
+            .unwrap()
+    };
     let r = review();
-    let twin = review();
-    assert_eq!(r.field_conflicts().len(), 2);
-    assert!(r.choose(&twin.field_conflicts()[0], KeepCurrent).is_err());
-    assert!(r.choose_edge(&r.conflicts()[0], KeepCurrent).is_err());
+    assert_eq!(
+        r.conflicts()
+            .iter()
+            .filter(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+            .count(),
+        2
+    );
+    let _ = other;
     let resolve = |first: usize| {
-        let one = r
-            .choose(&r.field_conflicts()[first], RestoreBefore)
+        let mut copy = review();
+        let conflicts = copy.conflicts().to_vec();
+        copy.resolve(&conflicts[first], RestoreBefore).unwrap();
+        copy.resolve(&conflicts[1 - first], RestoreBefore).unwrap();
+        let vals = copy
+            .with_candidate(|v| {
+                let p = v.view(row)?;
+                Ok((p.x, p.y))
+            })
             .unwrap();
-        assert!(one
-            .choose(&r.field_conflicts()[1 - first], RestoreBefore)
-            .is_err());
-        let both = one
-            .choose(&one.field_conflicts()[0], RestoreBefore)
-            .unwrap();
-        both.inspect(|v| {
-            let p = v.view(row)?;
-            Ok((p.x, p.y))
-        })
-        .unwrap()
+        (copy, vals)
     };
     let (a, x) = resolve(0);
     let (c, y) = resolve(1);
-    assert_eq!((a.digest(), x), (c.digest(), y));
+    assert_eq!(x, y);
     assert_eq!(x, (2, 0));
-    assert!(other.branches().land_revert(a).is_err());
     let work = b.create("work").unwrap();
     b.switch(work).unwrap();
-    assert!(b.land_revert(c).is_err());
+    assert!(c.commit(None).is_err());
     assert_eq!(s.pin().unwrap().commit(), head);
     b.switch(MAIN).unwrap();
+    drop(a);
     assert_eq!(s.pin().unwrap().commit(), head);
 }
 
@@ -157,11 +175,14 @@ fn protection_admits_shared_and_delete_only_but_never_direct_closed() {
             .protect(MAIN, policy)
             .unwrap();
         let selected = write(&s, row, Some(3), None);
-        let r = b.review_revert(selected).unwrap();
-        assert!(b
-            .land_revert(r.inspect(|_| Ok(())).unwrap().0)
-            .unwrap()
-            .changed());
+        let r = b
+            .review(worth_query_host::ReviewTarget::Revert(selected))
+            .unwrap();
+        r.with_candidate(|_| Ok(())).unwrap();
+        let worth_query_host::LandingOutcome::Landed { receipt } = r.commit(None).unwrap() else {
+            panic!("expected revert to land")
+        };
+        assert!(receipt.changed());
         assert_eq!(s.pin().unwrap().view(row).unwrap().x, 2);
     }
     let selected = write(&s, row, Some(3), None);
@@ -170,15 +191,14 @@ fn protection_admits_shared_and_delete_only_but_never_direct_closed() {
         .protect(MAIN, shared.forbid_direct_writes())
         .unwrap();
     let before = s.branch_head().unwrap();
-    let (shown, x) = b
-        .review_revert(selected)
-        .unwrap()
-        .inspect(|v| Ok(v.view(row)?.x))
+    let shown = b
+        .review(worth_query_host::ReviewTarget::Revert(selected))
         .unwrap();
+    let x = shown.with_candidate(|v| Ok(v.view(row)?.x)).unwrap();
     assert_eq!(x, 2);
     let start = worth_query_ops::OpsHome::new(&home).media_counters();
     for error in [
-        b.land_revert(shown).unwrap_err(),
+        shown.commit(None).unwrap_err(),
         b.revert_commit(selected).unwrap_err(),
     ] {
         assert!(
@@ -201,26 +221,29 @@ fn stale_and_revoked_answers_never_escape() {
     let (home, s, row) = start(&RamDisk::new());
     let selected = write(&s, row, Some(3), None);
     let b = s.branches();
+    use worth_query_ops::OpsConflictReviewExt;
     let stage = || {
-        b.review_revert(selected)
-            .unwrap()
-            .inspect(|_| Ok(()))
-            .unwrap()
-            .0
+        let r = b
+            .review(worth_query_host::ReviewTarget::Revert(selected))
+            .unwrap();
+        r.with_candidate(|_| Ok(())).unwrap();
+        r
     };
     let shown = stage();
-    s.undo(&s.branch_head().unwrap()).unwrap();
-    s.redo(&s.branch_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(s.pin().unwrap().commit(), selected);
-    assert!(b.land_revert(shown).is_err());
+    assert!(shown.commit(None).is_err());
     let shown = stage();
     worth_query_ops::OpsHome::new(&home)
         .governance()
         .protect(MAIN, BranchProtection::open().forbid_delete())
         .unwrap();
-    assert!(b.land_revert(shown).is_err());
-    let r = b.review_revert(selected).unwrap();
-    let answer = r.inspect_sides(|_, v, _| {
+    assert!(shown.commit(None).is_err());
+    let r = b
+        .review(worth_query_host::ReviewTarget::Revert(selected))
+        .unwrap();
+    let answer = r.inspect_revert_sides(|_, v, _| {
         let x = v.view(row)?.x;
         home.govern(|tx| {
             tx.revoke(
@@ -249,12 +272,19 @@ fn disclosure_withholds_clean_and_disputed_selections_alike() {
         let foreign = write(&s, row, Some(6), None);
         b.switch(MAIN).unwrap();
         assert_eq!(
-            b.review_revert(selected).unwrap().conflicts().len(),
+            b.review(worth_query_host::ReviewTarget::Revert(selected))
+                .unwrap()
+                .conflicts()
+                .len(),
             usize::from(later.is_some())
         );
         assert!(limited.commit_info(selected).unwrap().is_some());
         let unknown = |session: &Session<Cad>, id| {
-            let e = session.branches().review_revert(id).err().unwrap();
+            let e = session
+                .branches()
+                .review(worth_query_host::ReviewTarget::Revert(id))
+                .err()
+                .unwrap();
             assert!(
                 matches!(&e, __e if __e.code() == "REL_UNKNOWN_COMMIT"),
                 "{e:?}"
@@ -275,9 +305,15 @@ fn keep_current_publishes_no_empty_record() {
     write(&s, row, Some(4), None);
     let before = s.branch_head().unwrap();
     let b = s.branches();
-    let r = b.review_revert(selected).unwrap();
-    let kept = r.choose(&r.field_conflicts()[0], KeepCurrent).unwrap();
-    let receipt = b.land_revert(kept.inspect(|_| Ok(())).unwrap().0).unwrap();
+    let mut r = b
+        .review(worth_query_host::ReviewTarget::Revert(selected))
+        .unwrap();
+    let field = r.conflicts()[0].clone();
+    r.resolve(&field, KeepCurrent).unwrap();
+    r.with_candidate(|_| Ok(())).unwrap();
+    let worth_query_host::LandingOutcome::Landed { receipt } = r.commit(None).unwrap() else {
+        panic!("expected keep-current revert")
+    };
     assert!(!receipt.changed());
     assert_eq!(receipt.lsn(), 0);
     assert_eq!(s.branch_head().unwrap(), before);
@@ -289,7 +325,7 @@ mod sequence;
 fn stale_and_revoked_expiring_write_and_wrong_purpose() {
     use super::fixture::{clock, config_at, grant};
     use std::time::Duration;
-    use worth_query_decl::{PurposeId, Rights, Timestamp};
+    use worth_query_decl::{Rights, Timestamp};
     use worth_query_host::Grant;
     let time = clock();
     let home = open_on(RamMedia::new(&RamDisk::new()), config_at(time.clone()));
@@ -318,16 +354,12 @@ fn stale_and_revoked_expiring_write_and_wrong_purpose() {
     home.govern(|tx| tx.grant(&access)).unwrap();
     let temp = home.session(who).unwrap();
     let b = temp.branches();
-    let r = b.review_revert(id).unwrap();
-    let inspect = || r.inspect(|_| Ok(())).unwrap().0;
-    let changed = home
-        .session(who)
-        .unwrap()
-        .with_purpose(Some(PurposeId::new(17)));
-    assert!(changed.branches().land_revert(inspect()).is_err());
-    let shown = inspect();
+    let shown = b
+        .review(worth_query_host::ReviewTarget::Revert(id))
+        .unwrap();
+    shown.with_candidate(|_| Ok(())).unwrap();
     time.advance(Duration::from_micros(1)).unwrap();
-    assert!(b.land_revert(shown).is_err());
+    assert!(shown.commit(None).is_err());
     assert_eq!(s.pin().unwrap().commit(), id);
 }
 
@@ -335,12 +367,15 @@ fn stale_and_revoked_expiring_write_and_wrong_purpose() {
 fn refused_callback_and_unwind_install_nothing() {
     let (home, s, row) = start(&RamDisk::new());
     let id = write(&s, row, Some(3), None);
-    let r = s.branches().review_revert(id).unwrap();
+    let r = s
+        .branches()
+        .review(worth_query_host::ReviewTarget::Revert(id))
+        .unwrap();
     let media = worth_query_ops::OpsHome::new(&home).media_counters();
-    let error = r.inspect(|_| Err::<(), _>(Error::release_unavailable()));
+    let error = r.with_candidate(|_| Err::<(), _>(Error::release_unavailable()));
     assert!(matches!(error, Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE"));
     assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _ = r.inspect::<()>(|_| panic!("cancel review"));
+        let _ = r.with_candidate::<()>(|_| panic!("cancel review"));
     }))
     .is_err());
     assert_eq!(

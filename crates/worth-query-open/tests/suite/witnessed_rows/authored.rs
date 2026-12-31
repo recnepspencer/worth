@@ -1,4 +1,6 @@
 //! A designer publishes under a case, borrowing read access to a supplier.
+use worth_query_ops::OpsDraftAdvancedExt;
+use worth_query_ops::OpsReadExt;
 mod movements;
 mod restoration;
 use super::*;
@@ -41,7 +43,7 @@ fn user(w: &World, name: &str, case: &[Ability], supplier: &[Ability]) -> Sessio
 }
 
 fn publish(w: &World, writer: &Session<Yard>, gap: u64) -> Result<EntityRef<Chunk>, Error> {
-    let mut upload = writer.blob_writer()?;
+    let mut upload = writer.upload_blob()?;
     upload.push(&gap.to_le_bytes())?;
     let ticket = upload.commit()?;
     let [case, supplier, _] = w.parts;
@@ -219,27 +221,42 @@ fn protected_merge_approval_requires_all_contributors_and_ordinary_changes() {
         w.home
             .govern(|tx| tx.revoke(target, worth_query_host::grant_named(label.as_bytes())))
             .unwrap();
-        let review = branches.review(source).unwrap();
-        assert_eq!(
-            review.landed_of::<Chunk>().unwrap().is_empty(),
-            scope != OWNERS[2]
-        );
+        let before_pin = reviewer.pin().unwrap();
+        let review = branches
+            .review(worth_query_host::ReviewTarget::Merge(source))
+            .unwrap();
+        let landed_chunks = review
+            .with_candidate(|p| p.diff_from(&before_pin))
+            .unwrap()
+            .into_iter()
+            .filter(|r| r.row == <Chunk as worth_query_decl::WorthRow>::ROW_NAME)
+            .count();
+        assert_eq!(landed_chunks == 0, scope != OWNERS[2]);
         assert!(matches!(
-            branches.approve(review.proposal()).map_err(worth_query_runtime::error_into_inner),
+            branches.approve(review.proposal().unwrap()).map_err(worth_query_runtime::error_into_inner),
             Err(worth_query_runtime::ErrorInner::Authz(e)) if matches!(*e, worth_authz::Error::RowsOutOfReach {
                 ability: Ability::Read, ..
             })
         ));
         grant(&w.home, (&label, who), VIEWER, target);
     }
-    let review = branches.review(source).unwrap();
-    assert_eq!(review.landed_of::<Chunk>().unwrap().len(), 1);
-    let digest = Some(review.digest());
+    let before_pin = reviewer.pin().unwrap();
+    let review = branches
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
+    let landed_chunks = review
+        .with_candidate(|p| p.diff_from(&before_pin))
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.row == <Chunk as worth_query_decl::WorthRow>::ROW_NAME)
+        .count();
+    assert_eq!(landed_chunks, 1);
+    let digest = Some(review.digest().unwrap());
     assert!(matches!(
         main.merge_branch(source, digest, None),
         Err(ref __e) if __e.code() == "AUTHZ_APPROVER_REQUIRED"));
     assert_eq!(reviewer.pin().unwrap().commit(), before);
-    let approval = branches.approve(review.proposal()).unwrap();
+    let approval = branches.approve(review.proposal().unwrap()).unwrap();
     main.merge_branch(source, digest, Some(&approval)).unwrap();
     let pin = reviewer.pin().unwrap();
     assert_eq!(bytes(&pin, row).unwrap(), 7u64.to_le_bytes());

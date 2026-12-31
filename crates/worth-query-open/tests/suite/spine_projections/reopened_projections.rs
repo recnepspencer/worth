@@ -347,7 +347,8 @@ where
         + Declares<worth_query_decl::Relation, Award>,
 {
     home.bind_recipe::<Schedule>(|c, slot| {
-        Ok(c.neighbors::<Next>(*slot, 1)?.is_empty() && c.neighbors::<Award>(*slot, 1)?.is_empty())
+        Ok(c.neighbors::<Next>(*slot, 1)?.steps().is_empty()
+            && c.neighbors::<Award>(*slot, 1)?.steps().is_empty())
     })
 }
 

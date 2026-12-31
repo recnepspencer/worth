@@ -3,12 +3,14 @@
 //! pages a branch's history newest first and shows nothing to a principal
 //! who may not read the branch.
 
+use worth_query_decl::WorthRow;
 use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::{
+    OpsCommittedExt, OpsConflictReviewExt, OpsReadExt, OpsSessionBranchesExt, OpsSessionExt,
+};
 mod cancelled_settlement;
 
-use worth_query_decl::{
-    lowering::DisclosedField, Ability, BranchProtection, EntityRef, Rights, Value,
-};
+use worth_query_decl::{Ability, BranchProtection, EntityRef, Rights};
 use worth_query_host::{
     Acted, ChangeKind, Grant, GrantTarget, Home, Run, Session, SnapshotRead, MAIN,
 };
@@ -57,11 +59,20 @@ fn feature() -> (Home<Cad>, Session<Cad>, Session<Cad>) {
 fn a_merge_preview_names_the_rows_it_would_land_without_landing_them() {
     let (home, main, on_feature) = feature();
     let feature = on_feature.branch().unwrap();
-    let head = main.pin().unwrap().commit();
+    let before_pin = main.pin().unwrap();
+    let head = before_pin.commit();
     let branches = main.branches().list("").unwrap().len();
-    let review = main.branches().review(feature).unwrap();
+    let review = main
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(feature))
+        .unwrap();
     assert!(review.fast_forward());
-    let landed = review.landed_of::<Part>().unwrap();
+    let landed: Vec<_> = review
+        .with_candidate(|p| p.diff_from(&before_pin))
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.row == Part::ROW_NAME)
+        .collect();
     let kinds: Vec<_> = landed.iter().map(|change| change.kind.clone()).collect();
     assert_eq!(kinds.len(), 2, "{landed:?}");
     assert!(kinds.contains(&ChangeKind::Inserted));
@@ -105,10 +116,16 @@ fn a_merge_preview_names_the_rows_it_would_land_without_landing_them() {
     );
     home.govern(|tx| tx.grant(&denied)).unwrap();
     let blind = home.session(blind).unwrap();
-    let review = blind.branches().review(feature).unwrap();
-    assert_eq!(
-        review.landed(),
-        Some(&[][..]),
+    let blind_before = blind.pin().unwrap();
+    let review = blind
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(feature))
+        .unwrap();
+    assert!(
+        review
+            .with_candidate(|p| p.diff_from(&blind_before))
+            .unwrap()
+            .is_empty(),
         "hidden rows neither appear nor count"
     );
 }
@@ -129,10 +146,19 @@ fn a_three_way_preview_of_a_target_that_forbids_branching_writes_nothing() {
         inserted.and_then(Acted::executed).unwrap().1.lsn()
     };
     let lsn = insert("main only");
+    let before_pin = main.pin().unwrap();
     let media = worth_query_ops::OpsHome::new(&home).media_counters();
-    let review = main.branches().review(feature).unwrap();
+    let review = main
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(feature))
+        .unwrap();
     assert!(!review.fast_forward() && !review.up_to_date());
-    let landed = review.landed_of::<Part>().unwrap();
+    let landed: Vec<_> = review
+        .with_candidate(|p| p.diff_from(&before_pin))
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.row == Part::ROW_NAME)
+        .collect();
     assert_eq!(landed.len(), 2, "the update and the insert: {landed:?}");
     assert!(landed.iter().any(|row| row.kind == ChangeKind::Inserted));
     let spent = worth_query_ops::OpsHome::new(&home)
@@ -151,33 +177,58 @@ fn a_preview_shows_each_landed_field_before_at_the_source_and_merged() {
     main.act(Run::fresh(kept, Edit {}), |w, _| w.set(kept, Part::Y, 4))
         .and_then(Acted::executed)
         .unwrap();
-    let review = main.branches().review(feature).unwrap();
-    let values = review.landed_values().unwrap();
-    let row = values
-        .iter()
-        .find(|row| (row.entity, row.row, row.field) == (kept.id(), "cad.part", "x"))
+    let before_pin = main.pin().unwrap();
+    let source_pin = on_feature.pin().unwrap();
+    let review = main
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(feature))
         .unwrap();
-    let x = |side: &Option<DisclosedField>| side.as_ref()?.value().cloned();
-    let int = |x| Some(Value::Int(x));
-    assert_eq!(x(&row.before), int(1), "the target's own edit");
-    assert_eq!(x(&row.source), int(9), "the source head");
-    assert_eq!(x(&row.after), int(9), "both, merged");
-    let y = values
-        .iter()
-        .any(|row| (row.entity, row.field) == (kept.id(), "y"));
-    assert!(!y, "the target's own edit of y is no landing");
-    let mut entities: Vec<_> = values.iter().map(|row| row.entity).collect();
-    entities.dedup();
-    assert_eq!(entities.len(), 2, "the update and the insert: {values:?}");
-    assert_eq!(review.landed_edges(), Some(&[][..]), "no edge moved");
+    let (diffs, edges, after_x, after_y) = review
+        .with_candidate(|p| {
+            Ok((
+                p.diff_from(&before_pin)?,
+                p.edge_diff_from(&before_pin)?,
+                p.field(kept, Part::X)?,
+                p.field(kept, Part::Y)?,
+            ))
+        })
+        .unwrap();
+    assert_eq!(
+        before_pin.field(kept, Part::X).unwrap().present(),
+        Some(1),
+        "the target's own edit"
+    );
+    assert_eq!(
+        source_pin.field(kept, Part::X).unwrap().present(),
+        Some(9),
+        "the source head"
+    );
+    assert_eq!(after_x.present(), Some(9), "both, merged");
+    assert_eq!(after_y.present(), Some(4), "target's y stays");
+    let kept_diff = diffs.iter().find(|r| r.entity == kept.id()).unwrap();
+    assert_eq!(
+        kept_diff.kind,
+        ChangeKind::Updated {
+            fields: vec![Part::X.id()]
+        }
+    );
+    assert_eq!(diffs.len(), 2, "the update and the insert: {diffs:?}");
+    assert!(edges.is_empty(), "no edge moved");
 }
 
 #[test]
 fn an_up_to_date_preview_lands_no_rows() {
     let (_home, main, _) = feature();
-    let review = main.branches().review(MAIN).unwrap();
+    let before_pin = main.pin().unwrap();
+    let review = main
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(MAIN))
+        .unwrap();
     assert!(review.up_to_date());
-    assert_eq!(review.landed(), Some(&[][..]));
+    assert!(review
+        .with_candidate(|p| p.diff_from(&before_pin))
+        .unwrap()
+        .is_empty());
 }
 
 #[test]
@@ -249,10 +300,16 @@ fn a_picked_counter_change_lands_once_in_the_preview_and_the_merge() {
     branches.cherry_pick(change.commit().unwrap()).unwrap();
     let total = || session.pin().unwrap().view(item).unwrap().revisions.total();
     assert_eq!(total(), 5);
-    let preview = branches.review(source).unwrap();
-    assert!(preview.landed_values().unwrap().is_empty());
+    let before_pin = session.pin().unwrap();
+    let preview = branches
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
+    assert!(preview
+        .with_candidate(|p| p.diff_from(&before_pin))
+        .unwrap()
+        .is_empty());
     branches
-        .merge_branch(source, Some(preview.digest()), None)
+        .merge_branch(source, Some(preview.digest().unwrap()), None)
         .unwrap();
     assert_eq!(total(), 5);
     let decision = session
@@ -318,17 +375,16 @@ fn a_reverted_and_repicked_increment_agrees_in_the_disclosed_preview_and_landing
         branches.cherry_pick(event).unwrap();
         add(&session, 1);
         let total = || session.pin().unwrap().view(item).unwrap().revisions.total();
-        let preview = branches.review(source).unwrap();
-        let change = preview
-            .landed_values()
-            .unwrap()
-            .iter()
-            .find(|row| row.entity == item.id() && row.field == "revisions")
+        let preview = branches
+            .review(worth_query_host::ReviewTarget::Merge(source))
             .unwrap();
-        assert_eq!(change.after.as_ref().unwrap().value(), Some(&Value::Int(8)));
+        let after = preview
+            .with_candidate(|p| Ok(p.view(item)?.revisions.total()))
+            .unwrap();
+        assert_eq!(after, 8);
         assert_eq!(total(), 6);
         branches
-            .merge_branch(source, Some(preview.digest()), None)
+            .merge_branch(source, Some(preview.digest().unwrap()), None)
             .unwrap();
         assert_eq!(total(), 8, "{recovery}");
 
@@ -385,7 +441,7 @@ fn pinned_log_and_its_cursor_stay_on_the_reviewed_history() {
         newer.head()
     );
     assert!(session
-        .pin_at(first.head())
+        .pin_at(worth_query_host::PinTarget::Commit(first.head()))
         .unwrap()
         .commit_log(Some(newer.head()), 1)
         .unwrap()

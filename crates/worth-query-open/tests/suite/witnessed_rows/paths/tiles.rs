@@ -7,6 +7,7 @@ use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::sync::Mutex;
 use worth_query_decl::{Ability, EntityId};
 use worth_query_host::{GrantTarget, Session};
+use worth_query_ops::OpsReadExt;
 
 /// One tile of a root.
 #[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]

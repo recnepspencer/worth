@@ -1,7 +1,9 @@
 //! A live window over settled rows is told only of rows that were or are
 //! inside it, and of every change to what is left undecided.
 use super::*;
-use worth_query_host::{Frame, LiveSettled, Pace, Session};
+use worth_query_host::{Frame, Pace, Session};
+use worth_query_ops::LiveSettled;
+use worth_query_ops::OpsSessionExt;
 
 fn edit<R>(
     session: &Session<Assembly>,

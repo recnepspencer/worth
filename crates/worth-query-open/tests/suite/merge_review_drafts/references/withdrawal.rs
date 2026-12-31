@@ -190,7 +190,9 @@ fn withdrawn_lot(attempt: Attempt) {
     }
     let before = head();
     let result = match attempt {
-        Attempt::KeepReview | Attempt::Review => branches.review(source).map(drop),
+        Attempt::KeepReview | Attempt::Review => branches
+            .review(worth_query_host::ReviewTarget::Merge(source))
+            .map(drop),
         Attempt::Merge | Attempt::Keep | Attempt::KeepMerge | Attempt::ViaPartner => {
             branches.merge_branch(source, None, None).map(drop)
         }
@@ -232,10 +234,12 @@ pub(super) fn keep_lot(
         .unwrap();
 
     assert!(s.pin().unwrap().exists(old).unwrap());
-    let mut choices = branches.review(MAIN).unwrap();
-    let field = choices.field_conflicts()[0].clone();
-    assert_eq!(field.is(ReceiptRow::NUMBER), Some(receipt));
-    choices.choose(&field, Side::Target).unwrap();
+    let mut choices = branches
+        .review(worth_query_host::ReviewTarget::Merge(MAIN))
+        .unwrap();
+    let field = choices.conflicts()[0].clone();
+    assert_eq!(field.matches_field(ReceiptRow::NUMBER), Some(receipt));
+    choices.resolve(&field, Side::Target).unwrap();
     branches
         .ref_transaction()
         .unwrap()

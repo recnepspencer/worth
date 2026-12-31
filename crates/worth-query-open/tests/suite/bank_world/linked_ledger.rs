@@ -1,6 +1,7 @@
 //! A payment and its invoice are independently edited subjects of one book.
 use crate::suite::fixture::{config, principal, OWNER};
 use crate::suite::lean_vectors::{definition, items, numbers};
+use worth_query_ops::OpsReadExt;
 use worth_query_ops::ReferenceBreach;
 const MODEL: &str = include_str!("../../../../../proofs/lean/relational/ReferenceCohort.lean");
 use worth_query_decl::{

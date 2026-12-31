@@ -8,6 +8,7 @@ use worth_query_decl::{
 use worth_query_host::MeterReading;
 use worth_query_host::{Acted, ChargedBytes, Home, Run, SnapshotRead, Work};
 use worth_query_open::{ProducerStop, RamDisk, RamMedia};
+use worth_query_ops::OpsDraftAdvancedExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "balance.book")]
@@ -164,8 +165,9 @@ worth_program! {
 }
 
 use super::fixture::budget;
-use worth_query_host::{CancellationSource, Usage};
+use worth_query_host::Usage;
 use worth_query_open::ExecutionRequestPolicy;
+use worth_query_ops::CancellationSource;
 
 #[derive(WorthProducer)]
 #[worth(name="balance.price", subject=Step, output=u64, shares(Closed),

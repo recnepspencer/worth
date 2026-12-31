@@ -1,8 +1,8 @@
 use worth_query_decl::WorthProgram;
-use worth_query_host::{FieldConflict, MergeReview, Side};
+use worth_query_host::{Conflict, ConflictReview, Side};
 
-fn shared<P: WorthProgram>(review: &MergeReview<P>, conflict: &FieldConflict) {
-    let _ = review.choose(conflict, Side::Target);
+fn shared<P: WorthProgram>(review: &ConflictReview<P>, conflict: &Conflict) {
+    let _ = review.resolve(conflict, Side::Target);
 }
 
 fn main() {}

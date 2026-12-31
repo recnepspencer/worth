@@ -8,12 +8,12 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 use worth_query_decl::{Ability, EntityRef};
-use worth_query_host::{
-    ChangeKind, Changes, Draft, Error, Frame, KmsScope, SnapshotRead, Stamp, MAIN,
-};
+use worth_query_host::{ChangeKind, Draft, Error, Frame, KmsScope, SnapshotRead, Stamp, MAIN};
 use worth_query_open::LocalKmsProvider;
+use worth_query_ops::Changes;
 
 use super::super::fixture::text;
 use super::program::{
@@ -56,7 +56,7 @@ fn write(
             let kms = KmsScope::new("bank.account").unwrap();
             w.seal(north, Account::PIN, &text("1234"), (&keys, &kms))
         }
-        Hidden::Cleared => w.clear(north, Account::SSN),
+        Hidden::Cleared => w.set(north, Account::SSN, None),
     }
 }
 
@@ -91,10 +91,23 @@ fn observed(hidden: Hidden) -> Observed {
     })
     .unwrap();
     teller.branches().switch(MAIN).unwrap();
-    let review = clerk.branches().review(fork);
-    let landed = format!("{:?}", review.unwrap().landed_values());
+    let clerk_before = clerk.pin().unwrap();
+    let review = clerk
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(fork));
+    let landed = format!(
+        "{:?}",
+        review
+            .unwrap()
+            .with_candidate(|p| p.diff_from(&clerk_before))
+            .unwrap()
+    );
     let branches = teller.branches();
-    let digest = branches.review(fork).unwrap().digest();
+    let digest = branches
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap()
+        .digest()
+        .unwrap();
     branches.merge_branch(fork, Some(digest), None).unwrap();
     let rows = |changes: &[worth_query_host::RowChange]| {
         (changes.iter())
@@ -108,9 +121,15 @@ fn observed(hidden: Hidden) -> Observed {
     Observed {
         streamed: rows(&streamed),
         diffed: rows(
-            &(clerk.pin_at(to).unwrap())
-                .diff_from(&clerk.pin_at(from).unwrap())
-                .unwrap(),
+            &(clerk
+                .pin_at(worth_query_host::PinTarget::Commit(to))
+                .unwrap())
+            .diff_from(
+                &clerk
+                    .pin_at(worth_query_host::PinTarget::Commit(from))
+                    .unwrap(),
+            )
+            .unwrap(),
         ),
         landed,
         stamp: clerk.pin().unwrap().stamp(north).unwrap().unwrap(),

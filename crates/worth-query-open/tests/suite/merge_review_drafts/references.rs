@@ -2,6 +2,8 @@ use crate::suite::fixture::{config, principal, OWNER};
 use crate::suite::stock_ledger::world::*;
 use worth_query_host::{Acted, Run, Side, SnapshotRead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::OpsConflictReviewExt;
+use worth_query_ops::OpsReadExt;
 use worth_query_ops::ReferenceBreach;
 
 #[test]
@@ -46,7 +48,9 @@ fn withdrawal_against_a_new_posting_refuses_both_merge_directions() {
         branches.switch(target).unwrap();
         let head = s.pin().unwrap().commit();
         for outcome in [
-            branches.review(source).map(drop),
+            branches
+                .review(worth_query_host::ReviewTarget::Merge(source))
+                .map(drop),
             branches.merge_branch(source, None, None).map(drop),
         ] {
             assert!(
@@ -124,10 +128,12 @@ fn independent_births(back: Option<bool>) {
         }
     }
     assert_ne!(ids[0], ids[1]);
-    let review = branches.review(draft).unwrap();
+    let review = branches
+        .review(worth_query_host::ReviewTarget::Merge(draft))
+        .unwrap();
     assert!(review.conflicts().is_empty());
     branches
-        .merge_branch(draft, Some(review.digest()), None)
+        .merge_branch(draft, Some(review.digest().unwrap()), None)
         .unwrap();
     drop((s, home));
     let home = open(&disk, config(), &Default::default());
@@ -147,10 +153,12 @@ fn independent_births(back: Option<bool>) {
             branches.switch(MAIN).unwrap();
             draft
         };
-        let review = branches.review(source).unwrap();
+        let review = branches
+            .review(worth_query_host::ReviewTarget::Merge(source))
+            .unwrap();
         assert!(review.conflicts().is_empty(), "{review:?}");
         branches
-            .merge_branch(source, Some(review.digest()), None)
+            .merge_branch(source, Some(review.digest().unwrap()), None)
             .unwrap();
         assert_eq!(s.pin().unwrap().row(book).unwrap().year, 2027);
     }
@@ -223,11 +231,30 @@ fn competing_destinations_reopen_on_replacement() {
         })
         .unwrap();
     }
-    let mut old = branches.review(draft).unwrap();
-    assert_eq!(old.edge_conflicts().count(), 0);
-    assert_eq!(old.field_conflicts().len(), 1);
-    let field = old.field_conflicts()[0].clone();
-    old.choose(&field, Side::Source).unwrap();
+    let mut old = branches
+        .review(worth_query_host::ReviewTarget::Merge(draft))
+        .unwrap();
+    assert_eq!(
+        old.conflicts()
+            .iter()
+            .filter(|c| matches!(
+                c,
+                worth_query_host::Conflict::Relation { .. }
+                    | worth_query_host::Conflict::Name { .. }
+                    | worth_query_host::Conflict::Unique { .. }
+            ))
+            .count(),
+        0
+    );
+    assert_eq!(
+        old.conflicts()
+            .iter()
+            .filter(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+            .count(),
+        1
+    );
+    let field = old.conflicts()[0].clone();
+    old.resolve(&field, Side::Source).unwrap();
     branches.switch(draft).unwrap();
     s.act(Run::fresh(who, Move {}), |d, _| {
         let replacement = d.insert(Bin { aisle: 1 })?;
@@ -236,8 +263,10 @@ fn competing_destinations_reopen_on_replacement() {
     })
     .unwrap();
     branches.switch(MAIN).unwrap();
-    let mut current = branches.review(draft).unwrap();
-    assert_eq!(current.carry(&old).unwrap().fields.len(), 1);
+    let mut current = branches
+        .review(worth_query_host::ReviewTarget::Merge(draft))
+        .unwrap();
+    assert_eq!(current.carry_merge(&old).unwrap().len(), 1);
 }
 
 /// The draft still points at the opening life. In one target it is
@@ -297,7 +326,9 @@ fn stale_posting(rekey: bool) -> u64 {
     let next = pin.query(Lots).unwrap().rows()[0].id().unwrap();
     assert_eq!(original == next, rekey);
     for result in [
-        branches.review(draft).map(drop),
+        branches
+            .review(worth_query_host::ReviewTarget::Merge(draft))
+            .map(drop),
         branches.merge_branch(draft, None, None).map(drop),
     ] {
         assert!(
@@ -358,17 +389,35 @@ fn an_unchanged_allocation_reopens_if_the_selected_lots_origin_moves() {
         })
         .unwrap();
     }
-    let mut old = branches.review(draft).unwrap();
-    assert_eq!(old.field_conflicts().len(), 1);
-    assert_eq!(old.edge_conflicts().count(), 0);
-    let field = old.field_conflicts()[0].clone();
-    old.choose(&field, Side::Source).unwrap();
+    let mut old = branches
+        .review(worth_query_host::ReviewTarget::Merge(draft))
+        .unwrap();
+    assert_eq!(
+        old.conflicts()
+            .iter()
+            .filter(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+            .count(),
+        1
+    );
+    assert_eq!(
+        old.conflicts()
+            .iter()
+            .filter(|c| matches!(
+                c,
+                worth_query_host::Conflict::Relation { .. }
+                    | worth_query_host::Conflict::Name { .. }
+                    | worth_query_host::Conflict::Unique { .. }
+            ))
+            .count(),
+        0
+    );
+    let field = old.conflicts()[0].clone();
+    old.resolve(&field, Side::Source).unwrap();
     assert!(branches
-        .review(draft)
+        .review(worth_query_host::ReviewTarget::Merge(draft))
         .unwrap()
-        .carry(&old)
+        .carry_merge(&old)
         .unwrap()
-        .fields
         .is_empty());
     branches.switch(draft).unwrap();
     s.act(Run::fresh(who, Edit {}), |d, _| {
@@ -382,8 +431,10 @@ fn an_unchanged_allocation_reopens_if_the_selected_lots_origin_moves() {
     .unwrap();
     assert_eq!(s.pin().unwrap().row(item).unwrap().lot, lots[1]);
     branches.switch(MAIN).unwrap();
-    let mut current = branches.review(draft).unwrap();
-    assert_eq!(current.carry(&old).unwrap().fields.len(), 1);
+    let mut current = branches
+        .review(worth_query_host::ReviewTarget::Merge(draft))
+        .unwrap();
+    assert_eq!(current.carry_merge(&old).unwrap().len(), 1);
 }
 
 mod depth;

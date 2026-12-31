@@ -1,4 +1,5 @@
 use worth_query_host::{ApprovalProposal, CommitId, Home, Session};
+use worth_query_ops::{OpsSessionBranchesExt, OpsSessionExt};
 
 mod parts;
 use parts::{App, Model};
@@ -21,7 +22,7 @@ fn attempt(
     let _ = branches.approve(proposal);
     let _ = branches.create("fork");
     let _ = session.add_member(session.principal(), session.principal());
-    let _ = session.bookmarks();
+    let _ = session.history().bookmarks();
 }
 
 fn main() {}

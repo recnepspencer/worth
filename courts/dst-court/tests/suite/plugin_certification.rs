@@ -5,7 +5,6 @@
 //! the fenced doors, passes all thirteen checks; each adversary, which goes
 //! around one fence through a door it also holds, fails that check alone.
 
-use worth_query_ops::OpsDraftExt;
 mod shop;
 mod world;
 
@@ -15,11 +14,10 @@ use worth_devtools::{
 };
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, WorthAction,
-    WorthEntity,
+    WorthBinaryValue, WorthEffect, WorthEntity,
 };
-use worth_query_host::{Acted, Grant, GrantTarget, Home, RawBytes, Run, MAIN};
+use worth_query_host::{Acted, Grant, GrantTarget, Home, Run, MAIN};
 use worth_query_open::{HomeConfig, RamMedia};
-use worth_query_ops::{EffectIntent, EffectPayload};
 
 use world::{Plugin, Shopfront};
 
@@ -33,12 +31,24 @@ pub struct Parcel {
 #[worth(name = "relay.ship", writes(Parcel), effect = external)]
 pub struct Ship {}
 
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "relay.parcel_send")]
+pub struct ParcelSend {
+    pub number: u64,
+}
+
+impl WorthEffect for ParcelSend {
+    const DESTINATION: u64 = 1;
+    const OPERATION: u64 = 1;
+}
+
 worth_program! {
     pub struct Relay;
     name: "relay",
     version: 1,
     entities: [Parcel],
     actions: [Ship],
+    effects: [ParcelSend],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -81,13 +91,7 @@ impl AdmissionPluginBench for Bench {
         let shipped = home
             .session(clerk)?
             .act(Run::fresh(clerk, Ship {}), |draft, _| {
-                let payload = EffectPayload::Inline(RawBytes::try_new(b"parcel".to_vec())?);
-                draft.send_effect(EffectIntent {
-                    destination: 1,
-                    operation: number,
-                    payload,
-                    max_sends: None,
-                })?;
+                draft.send(&ParcelSend { number })?;
                 Ok(())
             });
         shipped.and_then(Acted::executed).map(|_| ())

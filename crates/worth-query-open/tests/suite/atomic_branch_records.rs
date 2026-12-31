@@ -149,13 +149,19 @@ fn a_branch_forbidding_branching_from_it_still_keeps_its_undo_history() {
         .protect(MAIN, BranchProtection::open().forbid_branch_from())
         .unwrap();
     assert!(editor.branches().create("copy").is_err());
-    editor.undo(&editor.branch_head().unwrap()).unwrap();
+    editor
+        .history()
+        .undo(&editor.branch_head().unwrap())
+        .unwrap();
     assert_eq!(
-        editor.lines().unwrap().len(),
+        editor.history().lines().unwrap().len(),
         1,
         "the undone future keeps a line"
     );
-    editor.redo(&editor.branch_head().unwrap()).unwrap();
+    editor
+        .history()
+        .redo(&editor.branch_head().unwrap())
+        .unwrap();
 }
 
 #[test]
@@ -195,7 +201,10 @@ fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future(
             let home = open_on(RamMedia::new(&twin), config());
             let before = worth_query_ops::OpsHome::new(&home).media_counters();
             let session = home.session(editor).unwrap();
-            session.undo(&session.branch_head().unwrap()).unwrap();
+            session
+                .history()
+                .undo(&session.branch_head().unwrap())
+                .unwrap();
             count(
                 worth_query_ops::OpsHome::new(&home)
                     .media_counters()
@@ -218,7 +227,10 @@ fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future(
         {
             let home = open_on(RamMedia::with_faults(&disk, plan), config());
             let session = home.session(editor).unwrap();
-            let error = session.undo(&session.branch_head().unwrap()).unwrap_err();
+            let error = session
+                .history()
+                .undo(&session.branch_head().unwrap())
+                .unwrap_err();
             assert!(
                 matches!(worth_query_runtime::error_inner(&error), worth_query_runtime::ErrorInner::Relational(e)
                 if matches!(**e, worth_relational::Error::OutcomeUnknown(_))),
@@ -229,10 +241,12 @@ fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future(
         let home = open_on(RamMedia::new(&disk), config());
         let session = home.session(editor).unwrap();
         assert_eq!(session.pin().unwrap().commit() != head, landed);
-        let lines = session.lines().unwrap();
+        let lines = session.history().lines().unwrap();
         assert_eq!(lines.len(), usize::from(landed));
         for line in lines {
-            let kept = session.pin_branch(line.line()).unwrap();
+            let kept = session
+                .pin_at(worth_query_host::PinTarget::Branch(line.line()))
+                .unwrap();
             assert_eq!(kept.commit(), head);
         }
     }

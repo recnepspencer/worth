@@ -1,6 +1,7 @@
 //! The market plugins sync: what is due, the jobs that ask a plugin to sync
 //! or ship it, and the ERP's status events.
 use std::time::Duration;
+use worth_query_host::SnapshotRead;
 
 use worth_jobs::{
     AdmissionMode, AppendWebhook, Error, ExternalCursor, ExternalVersion, InboxDelivery,

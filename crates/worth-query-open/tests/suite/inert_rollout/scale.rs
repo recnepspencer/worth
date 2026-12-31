@@ -88,7 +88,7 @@ fn forks(grants: u64, group: bool, siblings: usize) -> [u64; 2] {
         let session = home.session(who).unwrap();
         let subject = if group {
             let group = home.govern(|tx| tx.set_principal(b"team", true)).unwrap().0;
-            home.govern(|tx| tx.add_member(who, group)).unwrap();
+            home.govern(|tx| tx.set_member(who, group, true)).unwrap();
             group
         } else {
             who
@@ -176,7 +176,7 @@ fn retirement(size: u64) -> [u64; 3] {
             session
                 .act(Run::fresh(row, Notify {}), |w, _| {
                     for i in 0..count {
-                        w.send_effect(intent(i))?;
+                        w.send(&intent(i))?;
                     }
                     Ok(())
                 })
@@ -196,7 +196,7 @@ fn retirement(size: u64) -> [u64; 3] {
             .and_then(Acted::executed)
             .unwrap();
         let adopt = allocated(|| {
-            gesture.adopt().unwrap();
+            gesture.adopt(None).unwrap();
         });
         let preview = worth_query_ops::OpsHome::new(&home)
             .fork_environment(&session, "retire")

@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use worth_query_ops::OpsLiveGroupExt;
 
 use worth_query_decl::{Counter, EntityId, EntityRef, WorthQuery};
 use worth_query_host::{Frame, GroupDelta, Live, Pace, RowDelta, Session, SnapshotRead};
@@ -205,7 +206,11 @@ fn production_keeps_tied_rows_and_cursors_in_place_as_the_move_model_proves() {
         let pin = viewer.pin().unwrap();
         for page in [
             pin.query(FirstAccounts).unwrap(),
-            (pin.query_after(FirstAccounts, before.next().unwrap())).unwrap(),
+            (pin.query_with(
+                FirstAccounts,
+                worth_query_host::QueryOptions::After(before.next().unwrap()),
+            ))
+            .unwrap(),
         ] {
             told.push(page.rows().len() as u64);
             told.extend(page.rows().iter().map(|row| id[&row.entity()]));

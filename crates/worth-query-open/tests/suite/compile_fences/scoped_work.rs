@@ -2,9 +2,11 @@
 use super::declared::*;
 use worth_query_decl::{Answer, EntityRef, NoRefusal};
 use worth_query_host::{
-    ChargedBytes, Confined, Demanded, Error, Home, JobContext, PinnedSnapshot, PreviewSnapshot,
+    ChargedBytes, Confined, Demanded, Error, Home, PinnedSnapshot, PreviewSnapshot,
 };
 use worth_query_open::{ProducerReads, ProducerStop};
+use worth_query_ops::JobContext;
+use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::{Diagnostics, ProducerStats};
 
 #[test]
@@ -35,7 +37,9 @@ fn a_job_asks_a_declared_recipe_and_the_writer_saves_its_answer() {
         Ok([
             pin.with_job(|job| job.ask::<Price>(&task))?,
             job.ask::<Price>(&task)?,
-            home.memo_writer().persist_answer::<Price>(job, &task)?,
+            worth_query_ops::OpsHome::new(home)
+                .memo_writer()
+                .persist_answer::<Price>(job, &task)?,
             shown.ask::<Price>(&task)?,
         ])
     }

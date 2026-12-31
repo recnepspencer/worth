@@ -27,7 +27,7 @@ pub(super) fn attach(
 ) -> Test<EntityRef<Artifact>> {
     let session = w.home.session(w.people.ana)?;
     session.branches().switch(branch)?;
-    let mut writer = session.blob_writer()?;
+    let mut writer = session.upload_blob()?;
     writer.push(bytes)?;
     let ticket = writer.commit()?;
     Ok(session

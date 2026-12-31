@@ -4,6 +4,8 @@ use super::super::{
 };
 use worth_query_host::{Acted, NameSelection, ResolvedName, Run, SnapshotRead, MAIN};
 use worth_query_open::RamDisk;
+use worth_query_ops::OpsSessionExt;
+use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
 #[test]
 fn cherry_picked_split_retires_once_at_the_target_clock() {
@@ -70,7 +72,7 @@ fn adopted_split_retires_at_the_single_parent_commit() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    gesture.adopt().unwrap();
+    gesture.adopt(None).unwrap();
     assert_eq!(s.commit_log(None, 10).unwrap().records().len(), 2);
     edit(&s, |w| {
         w.delete(a)?;

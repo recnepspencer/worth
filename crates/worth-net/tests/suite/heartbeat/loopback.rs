@@ -1,5 +1,6 @@
 use super::*;
 use std::io::Read;
+use worth_query_ops::{OpsDraftAdvancedExt, PinnedSnapshotOpsExt};
 
 fn receive(c: &mut Client, socket: &mut std::net::TcpStream) -> Test<Option<(u64, ReportStatus)>> {
     let mut buf = [0; 4096];

@@ -3,6 +3,7 @@ use worth_query_decl::{
     WorthNameRole, WorthNamingScheme, WorthEntity,
 };
 use worth_query_host::{Draft, EntityName};
+use worth_query_ops::OpsDraftAdvancedExt;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
 #[worth(name = "lot.roles")]

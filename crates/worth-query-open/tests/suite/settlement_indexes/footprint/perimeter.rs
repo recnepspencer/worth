@@ -1,6 +1,7 @@
 //! Each booking samples earlier readings in one or more sensor zones.
 use super::*;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsCommittedExt;
 
 #[derive(WorthEntity)]
 #[worth(name="monitor.reading", disclosed_with=Track, via=track, local_key=Ordinal)]

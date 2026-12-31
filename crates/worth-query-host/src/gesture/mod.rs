@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use worth_authz::{Ability, BranchOperation};
 use worth_home::{Receipt, ReplayActor};
-use worth_id::{BranchId, EntityId};
+use worth_id::BranchId;
 use worth_query_decl::{Action, Declares, WorthAction};
 use worth_relational::Reader;
 
@@ -83,11 +83,6 @@ impl<P> WorkspaceGesture<P> {
         PinnedSnapshot::head(&self.core, self.gesture, self.actor)
     }
 
-    /// The principal the gesture writes as.
-    pub fn principal(&self) -> EntityId {
-        self.actor.principal()
-    }
-
     /// Runs declared action `A` on the gesture as
     /// [`Session::act`] does on the session's branch: committed in memory,
     /// never synced.
@@ -114,21 +109,12 @@ impl<P> WorkspaceGesture<P> {
     }
 
     /// Lands every gesture change on the parent as one durable commit,
-    /// carrying its account in that same commit.
-    pub fn adopt(self) -> Result<Receipt, Error>
+    /// carrying an optional branch-readable summary in that same commit.
+    pub fn adopt(mut self, summary: Option<&str>) -> Result<Receipt, Error>
     where
         P: worth_query_decl::WorthProgram,
     {
-        self.adopt_with_summary(String::new())
-    }
-
-    /// Adopt with a summary visible to every branch reader, even when
-    /// the changed rows are hidden. Keep private row contents out of it.
-    pub fn adopt_with_summary(mut self, summary: impl Into<String>) -> Result<Receipt, Error>
-    where
-        P: worth_query_decl::WorthProgram,
-    {
-        let mut summary = Some(summary.into());
+        let mut summary = Some(summary.unwrap_or_default().to_owned());
         may_land(&self.core, self.parent, self.actor)?;
         let actor = self.actor.principal();
         let core = &self.core;

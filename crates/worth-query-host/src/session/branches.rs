@@ -88,15 +88,14 @@ impl<'s, P> SessionBranches<'s, P> {
     where
         P: worth_query_decl::WorthProgram,
     {
-        self.create_withholding(name, Rights::NONE)
+        self.session.inner.create_withholding(name, Rights::NONE)
     }
-    /// Forks the session's branch as `name`, durable, inheriting every branch grant without the
-    /// rights `withheld`, domain abilities kept. The name, the protection its branch rules
-    /// declare and the copied grants land in the fork's one delta, so withholding
-    /// [`Ability::Protect`] and [`Ability::Fork`] seals a release branch: no copied grant ever
-    /// lets its creator reopen it or branch from it.
     #[inline]
-    pub fn create_withholding(&self, name: &str, withheld: Rights) -> Result<BranchId, Error>
+    pub(crate) fn create_withholding_inner(
+        &self,
+        name: &str,
+        withheld: Rights,
+    ) -> Result<BranchId, Error>
     where
         P: worth_query_decl::WorthProgram,
     {
@@ -145,30 +144,8 @@ impl<'s, P> SessionBranches<'s, P> {
     {
         self.session.inner.delete(name)
     }
-    /// Deletes `branch` and its name only if it is still the branch the caller looked at: at
-    /// `head` ([`Session::branch_head`]) and shared as `sharing` saw it
-    /// ([`Session::expected_sharing`]), both decided as the deletion lands. Rights and
-    /// protection are [`Self::delete`]'s. A commit, undo or protection change since refuses with
-    /// [`Error::HeadMoved`]; a grant on the branch made or revoked since refuses as
-    /// `REL_SHARING_MOVED`. A branch deleted since refuses exactly as one the principal may not
-    /// enter, whoever holds its name now. An unnamed branch (a history line, a bookmark's pin, a
-    /// gesture) is retired by its own door and refused here.
-    ///
-    /// ```no_run
-    /// # use worth_query_host::{Error, Session};
-    /// # fn abandon<P: worth_query_decl::WorthProgram>(draft: &Session<P>, elsewhere: &Session<P>) -> Result<(), Error> {
-    /// let (branch, sharing) = (draft.branch()?, draft.expected_sharing()?);
-    /// let head = draft.branch_head()?;
-    /// // The user reviews the draft and abandons it.
-    /// match elsewhere.branches().delete_expected(branch, &head, &sharing) {
-    ///     Err(error) if error.is_lost_race() => println!("someone else committed; keep it"),
-    ///     deleted => deleted?,
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
     #[inline]
-    pub fn delete_expected(
+    pub(crate) fn delete_expected_inner(
         &self,
         branch: BranchId,
         head: &BranchHead,

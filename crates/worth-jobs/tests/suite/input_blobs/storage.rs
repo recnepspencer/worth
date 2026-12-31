@@ -317,7 +317,7 @@ fn losing_only_sensitive_field_access_hides_the_next_range_even_on_a_visible_row
         ))
     })?;
     let ana = w.home.session(w.people.ana)?;
-    let mut writer = ana.blob_writer()?;
+    let mut writer = ana.upload_blob()?;
     writer.push(b"secret")?;
     let ticket = writer.commit()?;
     let id = ana

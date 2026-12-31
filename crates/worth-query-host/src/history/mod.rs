@@ -15,9 +15,6 @@
 //! Closing it discards its memory-only lines with their records.
 
 mod lines;
-mod redo;
-pub(crate) use redo::choices;
-pub use redo::{RedoKind, RedoOffer, RedoWire};
 
 use worth_home::{ForkPlan, ForkProtection, Receipt};
 use worth_id::{BranchId, EntityId};
@@ -41,11 +38,23 @@ pub enum HistoryStep {
     },
     /// A line selection without a head movement.
     Selected { line: BranchId, head: BranchHead },
-    /// More than one future continues from the head; pick one with
-    /// [`Session::redo_to`](crate::Session::redo_to).
-    ChoiceRequired(Vec<RedoOffer>),
+    /// More than one future continues from the head; pick a line with
+    /// [`SessionHistory::checkout`](crate::SessionHistory::checkout) or
+    /// [`SessionHistory::redo_line`](crate::SessionHistory::redo_line).
+    ChoiceRequired(Vec<BranchId>),
     /// The target lies on a line truncated past the home's retention.
     TruncatedBoundary,
+}
+
+/// Bookmark action for [`SessionHistory::bookmark`](crate::SessionHistory::bookmark).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BookmarkOp<'a> {
+    /// Pin the session's current head under this name.
+    Create(&'a str),
+    /// Fork a new history line from the named bookmark and switch to it.
+    Goto(&'a str),
+    /// Delete the named bookmark and its pinning branch.
+    Remove(&'a str),
 }
 
 /// A fork `by` makes that keeps its source's own history at `durability`.
@@ -72,6 +81,15 @@ pub(crate) fn undo(
         drop(retain(core, line, from.branch()));
     }
     Ok(receipt)
+}
+
+pub(crate) fn redo(
+    core: &Core,
+    from: &BranchHead,
+    to: &BranchHead,
+    by: worth_relational::Reader,
+) -> Result<Receipt, Error> {
+    Ok(core.rel.redo(from, to, Some(by))?)
 }
 
 /// Forks a line from `mark`'s pin for `by` to continue on, recording it in

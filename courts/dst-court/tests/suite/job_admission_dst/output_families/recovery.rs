@@ -153,11 +153,9 @@ fn live_and_pinned_parts_survive_segment_compaction_backup_and_archive_replay() 
     // upload has unique content so the deduplication index cannot hide it.
     let session = home.session(case.people.robot)?;
     for byte in 1..=5 {
-        let mut writer = session.blob_writer()?;
-        let ticket = writer.lease();
+        let mut writer = session.upload_blob()?;
         writer.push(&vec![byte; 48 << 10])?;
-        writer.commit()?;
-        session.abort_staged(ticket)?;
+        writer.abort()?;
     }
     worth_query_ops::OpsHome::new(home).checkpoint()?;
     let report =

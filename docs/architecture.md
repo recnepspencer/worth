@@ -674,20 +674,20 @@ metadata, and caches that can be dropped (memos and live controllers).
 
 ```rust
 session.act(Run::fresh(subject, Edit {}).with_request_key(key).with_proof(proof), |draft, input| { ... })?
-session.act_reviewed::<ApplyBatch, _>(shown.head(), key, subject, proof, |draft| { ... })?
+session.act(Run::reviewed(shown.head(), subject, ApplyBatch {}).with_request_key(key).with_proof(proof), |draft, input| { ... })?
 ```
 
 - **Action basis.** The derive sets `WorthAction::Basis` to `Latest` by
   default. Declaring `basis = reviewed` sets it to `Reviewed`. These sealed
-  types select the method at compile time. Both methods enter the same
-  admission and publication path.
+  types select `Run::fresh` versus `Run::reviewed` at compile time. Both
+  enter the same `Session::act` admission and publication path.
 - **Declared actions only.** `A: WorthAction`, and the program must declare
   it as an action (`P: Declares<Action, A>`; a type listed in another
   `worth_program!` list declares another kind). Each row write (`insert`, `insert_owned`,
-  `reparent`, `move_scope`, `put`, `set`, `clear`, `add`, `delete`, `relate`, `unrelate`) is
+  `reparent`, `move_scope`, `put`, `set`, `add`, `delete`, `relate`, `unrelate`) is
   bounded by `A: Writes<E>`. `#[worth(writes(..))]` generates exactly those
   impls, so an undeclared write does not compile.
-- **Staged group reads.** `Draft::staged_total::<R>(&at)` uses the
+- **Staged group reads.** `OpsDraftAdvancedExt::staged_total::<R>(&at)` uses the
   pin's group address for signed reductions and returns a `SignedTotal` with `count()` and `sum()`.
   It requires no write permission on the member type.
   `Draft::query` still reads the starting head. For a total,
@@ -1129,12 +1129,12 @@ Inspection never publishes a revision or wakes subscribers.
   spine enumerates visible ids before this accounting. A budget refusal
   leaves the last delivered frame intact and the next poll rebuilds.
 - `Pace` is `immediate`, `debounce` or `throttle`, all on the home's clock.
-- `.fold(field)` keeps a `count`/`sum`/`min`/`max` `Aggregate` of an integer
+- `.with_fold(field)` keeps a `count`/`sum`/`min`/`max` `Aggregate` of an integer
   or counter field current. An ordered map holds the rows in page order.
   Each bucket keeps a count, an exact `i128` sum and an ordered multiset of
   integer values for the extrema. Only the published sum clamps to `i64`.
   Each changed row costs `O(log N)` to update.
-  `.group_by(key).fold(field)` keeps one per disclosed key value instead:
+  `.grouped(key, field)` keeps one per disclosed key value instead:
   a changed row touches at most its old and new bucket, and a frame tells
   `GroupDelta::Upsert`/`Remove` for the buckets whose fold changed. It
   reads only the query's filter and parameter fields, the key and the

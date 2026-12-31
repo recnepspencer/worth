@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 use std::time::Duration;
-use worth_query_ops::OpsDraftExt;
 
 use worth_query_decl::{EntityId, Timestamp};
 use worth_query_host::{Acted, Error, PreparedPreview, Run, RunKey, Session};
@@ -73,7 +72,7 @@ fn acted(
                 None => request,
             }
         },
-        |w, _| (0..n).try_for_each(|operation| w.send_effect(intent(operation))),
+        |w, _| (0..n).try_for_each(|operation| w.send(&intent(operation))),
     )
 }
 
@@ -92,7 +91,7 @@ fn staged(
                 None => request,
             }
         },
-        |w, _| (0..n).try_for_each(|operation| w.send_effect(intent(operation))),
+        |w, _| (0..n).try_for_each(|operation| w.send(&intent(operation))),
         |(), _| Ok(()),
     )?;
     match prepared {

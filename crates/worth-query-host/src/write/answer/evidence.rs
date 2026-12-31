@@ -1,7 +1,8 @@
 use super::{
     answer_aspect, inspect_answer, Arc, Asking, BlobRef, BoundPart, DraftCore, EntityId, Error,
-    Fenced, MemoWitness, PinnedCore, PurposeId, RawBytes, SupplyRight, Value, ValueKind, Work,
+    Fenced, MemoWitness, PinnedCore, PurposeId, RawBytes, SupplyRight, Value, ValueKind,
 };
+use worth_exec::Work;
 
 impl DraftCore<'_> {
     /// Requires `row` open for its value on this attempt's parent and

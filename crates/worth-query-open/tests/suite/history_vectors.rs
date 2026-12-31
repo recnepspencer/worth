@@ -5,6 +5,7 @@
 
 use worth_query_host::{Acted, BranchId, CommitId, Error, HistoryStep, Home, Run, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::OpsDraftAdvancedExt;
 
 use super::fixture::{config, open_on, part, principal, Cad, Edit, EDITOR, VIEWER};
 use super::lean_vectors::{definition, numbers};
@@ -91,7 +92,7 @@ impl Tree {
         // a place to stand as any, and retention never counts it.
         let line = self.branches[if op < 4 || op == 5 { a } else { 0 }];
         if session.branch().unwrap() != line {
-            let step = history.checkout_history(line).unwrap();
+            let step = history.history().checkout(line).unwrap();
             if !matches!(step, HistoryStep::Selected { .. }) {
                 return refusal(Ok(Some(step)));
             }
@@ -99,18 +100,24 @@ impl Tree {
         refusal(match op {
             0 => session
                 .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-                    w.undo_group(b as u64)
-                        .insert(part(&format!("part {at}"), 0, 0))
+                    w.undo_group(b as u64);
+                    w.insert(part(&format!("part {at}"), 0, 0))
                 })
                 .and_then(Acted::executed)
                 .map(|_| None),
-            1 => history.undo(&session.branch_head().unwrap()).map(Some),
-            2 => match history.redo(&session.branch_head().unwrap()) {
+            1 => history
+                .history()
+                .undo(&session.branch_head().unwrap())
+                .map(Some),
+            2 => match history.history().redo(&session.branch_head().unwrap()) {
                 // Another line continues from this head too; the step names
                 // the line's own future.
                 Ok(HistoryStep::ChoiceRequired(open)) => {
-                    let offer = open.iter().find(|o| o.line() == line).unwrap();
-                    history.redo_to(offer).map(Some)
+                    assert!(open.contains(&line));
+                    history
+                        .history()
+                        .redo_line(&session.branch_head().unwrap(), line)
+                        .map(Some)
                 }
                 step => step.map(Some),
             },
@@ -119,27 +126,35 @@ impl Tree {
                 // The stranger cannot read main. Supply the watcher's
                 // observation so the acting session still filters the offers.
                 let observer = if line == MAIN { &self.watcher } else { session };
-                let offers = history
-                    .redo_choices(&observer.branch_head().unwrap())
-                    .unwrap();
-                match offers.iter().find(|o| o.line() == target) {
-                    Some(offer) => history.redo_to(offer).map(Some),
+                let from = observer.branch_head().unwrap();
+                let offers = history.history().futures(&from).unwrap();
+                if offers.contains(&target) {
+                    history.history().redo_line(&from, target).map(Some)
+                } else {
                     // The original vector also exercises a checkout at the same
                     // commit without any redo group and an unauthorized checkout.
-                    None => history.checkout_history(target).map(Some),
+                    history.history().checkout(target).map(Some)
                 }
             }
-            5 => history.bookmark(&name(b)).map(|()| None),
-            6 => history.goto_bookmark(&name(a)).map(Some),
-            7 => history.remove_bookmark(&name(a)).map(|()| None),
+            5 => history
+                .history()
+                .bookmark(worth_query_host::BookmarkOp::Create(&name(b)))
+                .map(|_| None),
+            6 => history
+                .history()
+                .bookmark(worth_query_host::BookmarkOp::Goto(&name(a))),
+            7 => history
+                .history()
+                .bookmark(worth_query_host::BookmarkOp::Remove(&name(a)))
+                .map(|_| None),
             other => panic!("the model has no step {other}"),
         })
     }
 
     /// Gives every branch and commit the step made the next number.
     fn number(&mut self) {
-        let lines = self.watcher.lines().unwrap();
-        let marks = self.watcher.bookmarks().unwrap();
+        let lines = self.watcher.history().lines().unwrap();
+        let marks = self.watcher.history().bookmarks().unwrap();
         let lines = lines.iter().map(|line| line.line());
         for branch in lines.chain(marks.iter().map(|mark| mark.pin())) {
             if !self.branches.contains(&branch) {
@@ -147,7 +162,11 @@ impl Tree {
             }
         }
         for branch in self.live() {
-            let head = self.watcher.pin_branch(branch).unwrap().commit();
+            let head = self
+                .watcher
+                .pin_at(worth_query_host::PinTarget::Branch(branch))
+                .unwrap()
+                .commit();
             if !self.commits.contains(&head) {
                 self.commits.push(head);
             }
@@ -156,7 +175,7 @@ impl Tree {
 
     /// Main and every recorded line.
     fn live(&self) -> Vec<BranchId> {
-        let lines = self.watcher.lines().unwrap();
+        let lines = self.watcher.history().lines().unwrap();
         let lines = lines.iter().map(|line| line.line());
         [MAIN].into_iter().chain(lines).collect()
     }
@@ -174,22 +193,22 @@ impl Tree {
     /// A line's head, and whether it can redo in place.
     fn head(&self, line: BranchId) -> (usize, bool) {
         let history = &self.watcher;
-        history.checkout_history(line).unwrap();
+        history.history().checkout(line).unwrap();
         let redoes = history
-            .redo_choices(&self.watcher.branch_head().unwrap())
+            .history()
+            .futures(&self.watcher.branch_head().unwrap())
             .unwrap()
-            .iter()
-            .any(|o| o.line() == line);
+            .contains(&line);
         let head = self.commit(self.watcher.pin().unwrap().commit());
         // A session standing on a line would keep it from retention.
-        history.checkout_history(MAIN).unwrap();
+        history.history().checkout(MAIN).unwrap();
         (head, redoes)
     }
 
     /// The tree as a row records it. Which commit a redo tip holds is told
     /// by the row that redoes to it; here only whether there is one.
     fn tree(&self) -> Vec<usize> {
-        let lines = self.watcher.lines().unwrap();
+        let lines = self.watcher.history().lines().unwrap();
         let (head, redoes) = self.head(MAIN);
         let mut seen = vec![head, usize::from(redoes), lines.len()];
         for line in &lines {

@@ -2,6 +2,7 @@
 use super::*;
 use crate::suite::one_job::{runs, SaveOnce};
 use std::io::Write;
+use worth_query_ops::OpsDraftAdvancedExt;
 
 fn work(n: u64) -> [u64; 2] {
     let disk = RamDisk::new();

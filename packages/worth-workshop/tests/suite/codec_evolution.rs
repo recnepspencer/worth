@@ -259,6 +259,8 @@ fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one(
             w.set(bay, current::Bay::INSPECTION, signed.clone())
         })
         .and_then(Acted::executed)?;
+    use worth_query_host::ReviewTarget;
+    use worth_query_ops::OpsReadExt;
     let main = session.pin()?;
     let changed = reviewed.diff_from(&main)?;
     // Review changed the label and still holds the version-2 inspection;
@@ -268,8 +270,8 @@ fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one(
     };
     assert_eq!(change.entity, bay.id());
     assert!(matches!(&change.kind, ChangeKind::Updated { fields } if fields.len() == 2));
-    let preview = session.branches().review(review)?;
-    assert!(preview.conflicts().is_empty() && preview.field_conflicts().is_empty());
+    let preview = session.branches().review(ReviewTarget::Merge(review))?;
+    assert!(preview.conflicts().is_empty());
     session.branches().merge_branch(review, None, None)?;
     let merged = session.pin()?.view(bay)?;
     assert_eq!(merged.label.as_str(), "bay 4 east");

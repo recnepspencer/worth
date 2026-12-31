@@ -3,6 +3,8 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_host::SnapshotRead;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::{
     lowering::Uses, worth_program, BlobField, BranchAuthorization, EntityRef, IndexProbe,
@@ -10,8 +12,9 @@ use worth_query_decl::{
     WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthQuestion, WorthRecipe,
     WorthRelation,
 };
-use worth_query_host::{Acted, Confined, Demanded, Draft, Error, Home, JobContext, Run, Session};
+use worth_query_host::{Acted, Confined, Demanded, Draft, Error, Home, Run, Session};
 use worth_query_open::{ExecutionRequestPolicy, HomeConfig, RamDisk, RamMedia};
+use worth_query_ops::JobContext;
 
 use crate::suite::fixture::{
     answered, budget, config, principal, Drawing, TurnedDown, EDITOR, SCOPE,
@@ -238,12 +241,13 @@ pub fn request<T>(
     s: &Session<Assembly>,
     f: impl FnOnce(&mut JobContext<'_, Assembly>) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    s.compute_job(
-        budget(1_000_000, 1 << 30),
-        worth_query_host::CancellationSource::new().token(),
-    )?
-    .run(f)
-    .map(|(answer, _)| answer)
+    s.pin()?
+        .compute_job(
+            budget(1_000_000, 1 << 30),
+            worth_query_ops::CancellationSource::new().token(),
+        )?
+        .run(f)
+        .map(|(answer, _)| answer)
 }
 
 /// A solid outside the probed region and, above 4, outside the query.
@@ -274,7 +278,7 @@ pub fn measured(c: &Confined<'_, Assembly, Measure>, gauge: &Gauge, runs: &Runs)
         Gauge::Height(id) => return Ok(height(c, *id)?),
         Gauge::Exists(id) => return Ok(u64::from(c.exists(*id)?)),
         Gauge::Touching(id) => {
-            return Ok(match c.neighbors::<Contact>(*id, 8)?.as_slice() {
+            return Ok(match c.neighbor_ids::<Contact>(*id, 8)?.as_slice() {
                 [] => 0,
                 [only] => height(c, *only)?,
                 _ => panic!("unexpected edge target"),
@@ -289,15 +293,18 @@ pub fn measured(c: &Confined<'_, Assembly, Measure>, gauge: &Gauge, runs: &Runs)
             let absent = Id::keyed(SCOPE, b"absent");
             u64::from(c.get_view(absent)?.is_some())
         }
-        Kind::Edges => count(c.neighbors::<Contact>(ids[0], 8)?.len()),
-        Kind::EmptyRange => count(c.neighbors_in::<Contact>(ids[0], 8)?.len()),
-        Kind::OneEdge => count(c.neighbors::<Contact>(ids[0], 1)?.len()),
+        Kind::Edges => count(c.neighbors::<Contact>(ids[0], 8)?.steps().len()),
+        Kind::EmptyRange => count(c.neighbors_in::<Contact>(ids[0], 8)?.steps().len()),
+        Kind::OneEdge => count(c.neighbors::<Contact>(ids[0], 1)?.steps().len()),
         Kind::Probe => count(c.probe::<Areas>(&region())?.len()),
         Kind::Query => {
             let first = c.query(Low { ceiling: 4 })?;
             let mut seen = first.rows().len();
             if let Some(next) = first.next() {
-                let page = c.query_after(Low { ceiling: 4 }, next)?;
+                let page = c.query_with(
+                    Low { ceiling: 4 },
+                    worth_query_host::QueryOptions::After(next),
+                )?;
                 for row in page.rows() {
                     let last = row.value(Solid::HEIGHT)?.present().unwrap();
                     seen += usize::try_from(last).unwrap();
@@ -359,14 +366,19 @@ pub fn saved(
     fan: &Fan,
 ) -> Result<u64, Error> {
     Ok(answered(
-        home.memo_writer().persist_answer::<Report>(ctx, fan)?,
+        worth_query_ops::OpsHome::new(home)
+            .memo_writer()
+            .persist_answer::<Report>(ctx, fan)?,
     ))
 }
 
 /// A job on the session's head that may spend this much.
-pub fn job(s: &Session<Assembly>, units: u64) -> worth_query_host::ManagedComputeJob<Assembly> {
-    let stop = worth_query_host::CancellationSource::new().token();
-    s.compute_job(budget(units, 1 << 20), stop).unwrap()
+pub fn job(s: &Session<Assembly>, units: u64) -> worth_query_ops::ManagedComputeJob<Assembly> {
+    let stop = worth_query_ops::CancellationSource::new().token();
+    s.pin()
+        .unwrap()
+        .compute_job(budget(units, 1 << 20), stop)
+        .unwrap()
 }
 
 /// The board's parent on the head: how often it ran, its children's runs

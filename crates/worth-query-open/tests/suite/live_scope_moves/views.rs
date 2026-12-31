@@ -4,12 +4,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{Declares, Query, WorthQuery};
 use worth_query_host::{
-    Aggregate, ChangeKind, Changes, Error, Frame, GroupDelta, Live, LiveStreamController, Pace,
-    Paged, Session,
+    Aggregate, ChangeKind, Error, Frame, GroupDelta, Live, LiveStreamController, Pace, Session,
 };
+use worth_query_ops::Changes;
 
 use super::super::fixture::{Held, Seen};
 use super::{
@@ -91,10 +92,9 @@ impl Source<'_> {
     }
 }
 
-fn polled<Q, F>(held: &mut Held<Moves, Q, F>, woken: bool)
+fn polled<Q>(held: &mut Held<Moves, Q>, woken: bool)
 where
     Q: WorthQuery<From = Item>,
-    F: Paged,
 {
     if woken {
         held.poll();
@@ -121,7 +121,7 @@ fn page<Q: WorthQuery<From = Item> + 'static>(
 
 fn folded(live: Live<Moves, Lowest>) -> View {
     let (dirty, wake) = flag();
-    let live = live.fold(Item::RANK);
+    let live = live.with_fold(Item::RANK);
     live.on_dirty(wake).unwrap();
     let mut held = Held::new(live);
     let turn = move |woken, session: &Session<Moves>| {
@@ -137,8 +137,8 @@ fn folded(live: Live<Moves, Lowest>) -> View {
 
 fn grouped(live: Live<Moves, Lowest>) -> View {
     let (dirty, wake) = flag();
-    let mut live = live.group_by(Item::CODE).fold(Item::RANK);
-    live.on_dirty(wake).unwrap();
+    let mut live = live.grouped(Item::CODE, Item::RANK);
+    live.live().on_dirty(wake).unwrap();
     let mut groups: BTreeMap<i64, Aggregate> = BTreeMap::new();
     let turn = move |woken, session: &Session<Moves>| {
         if woken {

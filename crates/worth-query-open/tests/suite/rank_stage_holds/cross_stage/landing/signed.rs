@@ -2,7 +2,10 @@
 use super::*;
 use crate::suite::fixture::grant;
 use worth_query_decl::Ability;
-use worth_query_host::{GrantTarget, SignedMergePreparation, SignedMergeStatus, SnapshotRead};
+use worth_query_host::{GrantTarget, SnapshotRead};
+use worth_query_ops::OpsRefTransactionExt;
+use worth_query_ops::{OpsReadExt, OpsSessionExt};
+use worth_query_ops::{SignedMergePreparation, SignedMergeStatus};
 
 #[test]
 fn deleting_a_frame_at_signing_withdraws_its_note_before_a_probe_miss() {

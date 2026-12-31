@@ -4,7 +4,7 @@
 //!    pre-existing witnessed rows on subsequent anchor moves.
 
 use super::*;
-use worth_query_host::SnapshotRead;
+use worth_query_ops::{OpsReadExt, PairQuery};
 
 #[test]
 fn moving_anchor_across_clusters_preserves_surviving_pair_child_tracking() {
@@ -33,12 +33,12 @@ fn moving_anchor_across_clusters_preserves_surviving_pair_child_tracking() {
 
     let read_margin = |sess: &Session<CadPairProgram>| -> Vec<(EntityId, i64, i64)> {
         let pin = sess.pin().unwrap();
-        pin.pairs_of::<CheckFit>(anchor)
+        pin.pairs::<CheckFit>(PairQuery::Left(anchor))
             .unwrap()
             .complete()
             .unwrap()
             .into_iter()
-            .map(|row| {
+            .map(|(_, row)| {
                 let right = present(row.value(FitCheck::RIGHT).unwrap()).id();
                 let margin = present(row.value(FitCheck::MARGIN_UM).unwrap());
                 let cost = match present(row.value(FitCheck::MITIGATION_COST).unwrap()) {
@@ -101,12 +101,12 @@ fn undoing_child_insertion_retains_history_and_retires_prior_witnessed_rows() {
     let partners_of_anchor = |sess: &Session<CadPairProgram>| -> Vec<EntityId> {
         let pin = sess.pin().unwrap();
         let mut ids: Vec<_> = pin
-            .pairs_of::<CheckFit>(anchor)
+            .pairs::<CheckFit>(PairQuery::Left(anchor))
             .unwrap()
             .complete()
             .unwrap()
             .into_iter()
-            .map(|row| present(row.value(FitCheck::RIGHT).unwrap()).id())
+            .map(|(_, row)| present(row.value(FitCheck::RIGHT).unwrap()).id())
             .collect();
         ids.sort_unstable();
         ids
@@ -131,7 +131,7 @@ fn undoing_child_insertion_retains_history_and_retires_prior_witnessed_rows() {
     assert_eq!(partners_of_anchor(&admin), both);
 
     // Undo Commit 2: only FitCheck(A, C) remains, and derived head stays intact.
-    admin.undo(&admin.branch_head().unwrap()).unwrap();
+    admin.history().undo(&admin.branch_head().unwrap()).unwrap();
     assert_eq!(partners_of_anchor(&admin), vec![partner_c.id()]);
 
     // Commit 3: move A away from C -> FitCheck(A, C) must be retired completely.

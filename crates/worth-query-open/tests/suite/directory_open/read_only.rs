@@ -119,7 +119,10 @@ fn readers_share_a_live_directory_without_writes_or_extra_authority() {
                     first.inspect_named(key),
                     Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE"));
             }
-            assert!(home.memo_writer().save::<SeenSize>(&pin, doc).is_err());
+            assert!(worth_query_ops::OpsHome::new(&home)
+                .memo_writer()
+                .save::<SeenSize>(&pin, doc)
+                .is_err());
             for _ in 0..2 {
                 assert_eq!(pin.once::<SeenSize>(doc).unwrap(), 41);
             }

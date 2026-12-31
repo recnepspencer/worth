@@ -43,7 +43,10 @@ fn supplier_sees(hidden: i64, inspected: bool) -> [(i64, Vec<usize>); 3] {
         (total, w.ran.take())
     };
     let before = read();
-    let review = supplier.branches().review(w.work).unwrap();
+    let review = supplier
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(w.work))
+        .unwrap();
     let shown = review.with_candidate(|head| previewed(head, &w.ids));
     let shown = (shown.unwrap(), w.ran.take());
     w.merge();
@@ -84,7 +87,11 @@ fn rights_withdrawn_after_the_preview_leave_its_answers_unused() {
 fn a_preview_withheld_at_its_release_keeps_nothing() {
     let w = World::new();
     w.set(w.work, 0, 10);
-    let review = w.maker.branches().review(w.work).unwrap();
+    let review = w
+        .maker
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(w.work))
+        .unwrap();
     let pin = w.maker.pin().unwrap();
     let sample = || {
         worth_query_ops::OpsHome::new(&w.home)

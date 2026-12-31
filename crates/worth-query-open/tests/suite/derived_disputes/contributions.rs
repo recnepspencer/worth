@@ -1,5 +1,6 @@
 //! A dispute is new when neither input answer reported that pair.
 use super::*;
+use worth_query_ops::OpsSessionBranchesExt;
 
 fn deny(w: &World, rule: RuleId) {
     w.actor
@@ -32,16 +33,29 @@ fn editing_a_shared_rule_against_an_insert_requires_a_direction_in_either_merge_
             "{result:?}"
         );
         assert_eq!(w.actor.pin().unwrap().commit(), before);
-        let review = branches.review(source).unwrap();
+        let review = branches
+            .review(worth_query_host::ReviewTarget::Merge(source))
+            .unwrap();
         let choices = choose(&review, side);
         assert_eq!(
-            review.derived_conflicts()[0].alternative::<Precedes>(side),
+            review
+                .conflicts()
+                .iter()
+                .find(|c| matches!(
+                    c,
+                    worth_query_host::Conflict::Relation {
+                        directions: Some(_),
+                        ..
+                    }
+                ))
+                .unwrap()
+                .alternative::<Precedes>(side),
             Some((a, b))
         );
         branches
             .ref_transaction()
             .unwrap()
-            .land(choices.clone(), None)
+            .land(choices.clone_merge().unwrap(), None)
             .unwrap();
         let pin = w.actor.pin().unwrap();
         assert!(pin.exists(b).unwrap());
@@ -94,11 +108,24 @@ fn a_new_dispute_between_shared_rules_requires_a_direction() {
     let w = World::new(&RamDisk::new(), "initial");
     let fork = activate_against_edit(&w, true);
     let branches = w.actor.branches();
-    let review = branches.review(fork).unwrap();
-    assert_eq!(review.derived_conflicts().len(), 1);
-    assert!(review.landed().is_none());
-    assert!(review.landed_values().is_none());
-    assert!(review.landed_edges().is_none());
+    let review = branches
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
+    assert_eq!(
+        review
+            .conflicts()
+            .iter()
+            .filter(|c| matches!(
+                c,
+                worth_query_host::Conflict::Relation {
+                    directions: Some(_),
+                    ..
+                }
+            ))
+            .count(),
+        1
+    );
+    assert!(!review.conflicts().is_empty());
     assert_eq!(
         review
             .with_candidate(|p| p.output::<EffectivePolicy>(w.reports))
@@ -125,17 +152,25 @@ fn pairs_already_reported_on_either_input_stay_out_of_the_merge_review() {
     for branch in [MAIN, fork] {
         assert_eq!(
             w.actor
-                .pin_branch(branch)
+                .pin_at(worth_query_host::PinTarget::Branch(branch))
                 .unwrap()
                 .output::<EffectivePolicy>(w.reports)
                 .unwrap(),
             Some(Ambiguous)
         );
     }
-    let review = branches.review(fork).unwrap();
-    assert!(review.derived_conflicts().is_empty());
+    let review = branches
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
+    assert!(review.conflicts().iter().all(|c| !matches!(
+        c,
+        worth_query_host::Conflict::Relation {
+            directions: Some(_),
+            ..
+        }
+    )));
     branches
-        .merge_branch(fork, Some(review.digest()), None)
+        .merge_branch(fork, Some(review.digest().unwrap()), None)
         .unwrap();
 }
 
@@ -225,8 +260,17 @@ fn reapply_undone_merge_reports_an_unreadable_original_dispute() {
     media.remove(segment).unwrap();
     let restricted = home.session(other).unwrap();
     restricted.branches().switch(target).unwrap();
-    let review = restricted.branches().review(frozen).unwrap();
-    assert!(review.derived_conflicts().is_empty());
+    let review = restricted
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(frozen))
+        .unwrap();
+    assert!(review.conflicts().iter().all(|c| !matches!(
+        c,
+        worth_query_host::Conflict::Relation {
+            directions: Some(_),
+            ..
+        }
+    )));
     let result = restricted.branches().merge_branch(frozen, None, None);
     assert!(
         matches!(result, Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE"),
@@ -239,7 +283,9 @@ fn reapply_undone_merge_reports_an_unreadable_original_dispute() {
         "{result:?}"
     );
     session.branches().switch(target).unwrap();
-    let result = session.branches().review(frozen);
+    let result = session
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(frozen));
     assert!(
         matches!(result, Err(ref e) if e.code().starts_with("STORE_")),
         "{result:?}"
@@ -279,14 +325,43 @@ fn saved_choices_report_only_their_own_unreadable_history() {
     super::authority::hide_reports(&w);
     let actor = w.actor.principal();
     let other = w.other.principal();
-    let review = branches.review(frozen).unwrap();
-    let mut choices = review.clone();
-    assert_eq!(review.derived_conflicts().len(), 2);
-    for dispute in review.derived_conflicts() {
-        choices.choose_derived(dispute, Side::Target).unwrap();
+    let review = branches
+        .review(worth_query_host::ReviewTarget::Merge(frozen))
+        .unwrap();
+    let mut choices = review.clone_merge().unwrap();
+    assert_eq!(
+        review
+            .conflicts()
+            .iter()
+            .filter(|c| matches!(
+                c,
+                worth_query_host::Conflict::Relation {
+                    directions: Some(_),
+                    ..
+                }
+            ))
+            .count(),
+        2
+    );
+    for dispute in review.conflicts().iter().filter(|c| {
+        matches!(
+            c,
+            worth_query_host::Conflict::Relation {
+                directions: Some(_),
+                ..
+            }
+        )
+    }) {
+        choices.resolve(dispute, Side::Target).unwrap();
     }
     drop(review);
-    let visible = choose(&w.other.branches().review(frozen).unwrap(), Side::Target);
+    let visible = choose(
+        &w.other
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(frozen))
+            .unwrap(),
+        Side::Target,
+    );
     let home = reopen(w, &disk);
     let session = home.session(actor).unwrap();
     let restricted = home.session(other).unwrap();
@@ -303,7 +378,7 @@ fn saved_choices_report_only_their_own_unreadable_history() {
         .branches()
         .ref_transaction()
         .unwrap()
-        .land(visible.clone(), None);
+        .land(visible.clone_merge().unwrap(), None);
     assert!(
         matches!(result, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{result:?}"
@@ -313,7 +388,7 @@ fn saved_choices_report_only_their_own_unreadable_history() {
     let landing = branches
         .ref_transaction()
         .unwrap()
-        .land(choices.clone(), None);
+        .land(choices.clone_merge().unwrap(), None);
     assert!(
         matches!(preview, Err(ref e) if e.code().starts_with("STORE_"))
             && matches!(landing, Err(ref e) if e.code().starts_with("STORE_")),
@@ -323,6 +398,6 @@ fn saved_choices_report_only_their_own_unreadable_history() {
     branches
         .ref_transaction()
         .unwrap()
-        .land(choices.clone(), None)
+        .land(choices.clone_merge().unwrap(), None)
         .unwrap();
 }

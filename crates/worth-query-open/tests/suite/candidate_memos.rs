@@ -5,6 +5,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use worth_query_host::SnapshotRead;
 
 use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::{
@@ -127,7 +128,10 @@ fn a_busy_home_reuses_untouched_memos_through_a_preview_and_lands_the_merge() {
     let before = worth_query_ops::OpsHome::new(&home)
         .diagnostics()
         .reading_stats();
-    let review = merger.branches().review(feature).unwrap();
+    let review = merger
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(feature))
+        .unwrap();
     let seen = review
         .with_candidate(|candidate| {
             let writes = worth_query_ops::OpsHome::new(&home).media_counters().writes;
@@ -194,7 +198,10 @@ fn a_candidate_recomputes_every_reading_its_changes_reach() {
     assert_eq!(count.unwrap(), 6);
     ran.take();
     let preview = || {
-        let review = merger.branches().review(feature).unwrap();
+        let review = merger
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(feature))
+            .unwrap();
         let seen = review.with_candidate(|candidate| {
             let rows = ran.positions(|x| candidate.once::<PartCount>(x))?;
             let count = candidate.once::<PartCount>(Count::All)?;
@@ -223,7 +230,10 @@ fn a_candidate_reruns_a_predicate_only_when_a_merged_row_enters_or_leaves_it() {
     assert_eq!((saved.unwrap(), ran.take().len()), (1, 1));
     for (moved, to, seen) in [(0, 9, (1, 0)), (1, 3, (2, 1)), (3, 8, (1, 1))] {
         edit(&merger, feature, |w| w.set(ran.parts[moved], Part::X, to));
-        let review = merger.branches().review(feature).unwrap();
+        let review = merger
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(feature))
+            .unwrap();
         let count = review.with_candidate(|c| c.once::<PartCount>(Count::AtX(3)));
         assert_eq!(
             (count.unwrap(), ran.take().len()),
@@ -243,10 +253,9 @@ fn a_previewed_action_reuses_the_memos_its_write_leaves_valid() {
     let before = worth_query_ops::OpsHome::new(&home)
         .diagnostics()
         .reading_stats();
-    let seen = merger.preview_act::<Edit, _, _>(
-        merger.principal(),
-        None,
-        |w| w.set(ran.parts[3], Part::X, 33),
+    let seen = merger.preview(
+        worth_query_host::Run::fresh(merger.principal(), Edit {}),
+        |w, _| w.set(ran.parts[3], Part::X, 33),
         |_, settled| ran.positions(|x| settled.once::<PartCount>(x)),
     );
     assert_eq!(seen.unwrap(), [0, 1, 2, 33, 4, 5]);
@@ -288,7 +297,10 @@ fn another_principals_memo_neither_answers_nor_changes_what_a_previewer_sees() {
         );
         home.govern(|tx| tx.grant(&withheld)).unwrap();
         let supplier = home.session(supplier).unwrap();
-        let review = supplier.branches().review(feature).unwrap();
+        let review = supplier
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(feature))
+            .unwrap();
         let seen =
             review.with_candidate(|candidate| ran.positions(|x| candidate.once::<PartCount>(x)));
         (seen.unwrap(), ran.take())
@@ -348,8 +360,12 @@ fn a_candidate_that_refiles_a_row_out_of_reach_answers_from_no_memo() {
         let seen = review.with_candidate(|candidate| candidate.once::<SeenSize>(doc));
         (seen.unwrap(), taken())
     };
-    assert_eq!(preview(kept), (7, 0));
-    assert_eq!(preview(refiled), (-1, 1), "the merge hides the doc");
+    assert_eq!(preview(worth_query_host::ReviewTarget::Merge(kept)), (7, 0));
+    assert_eq!(
+        preview(worth_query_host::ReviewTarget::Merge(refiled)),
+        (-1, 1),
+        "the merge hides the doc"
+    );
 }
 
 #[test]
@@ -362,10 +378,9 @@ fn preview_reuses_an_older_variant_without_changing_branch_state() {
     assert_eq!(ran.take(), [0, 0]);
     let before = worth_query_ops::OpsHome::new(&home).memo_stats().unwrap();
     let seen = merger
-        .preview_act::<Edit, _, _>(
-            merger.principal(),
-            None,
-            |w| w.set(ran.parts[0], Part::X, 0),
+        .preview(
+            worth_query_host::Run::fresh(merger.principal(), Edit {}),
+            |w, _| w.set(ran.parts[0], Part::X, 0),
             |_, pin| positions(&ran.parts[..1], |x| pin.once::<PartCount>(x)),
         )
         .unwrap();
@@ -387,10 +402,9 @@ fn one_staged_diff_serves_all_readings_of_the_same_basis() {
         .diagnostics()
         .reading_stats();
     let seen = merger
-        .preview_act::<Edit, _, _>(
-            merger.principal(),
-            None,
-            |w| w.set(ran.parts[3], Part::X, 33),
+        .preview(
+            worth_query_host::Run::fresh(merger.principal(), Edit {}),
+            |w, _| w.set(ran.parts[3], Part::X, 33),
             |_, pin| ran.positions(|x| pin.once::<PartCount>(x)),
         )
         .unwrap();
@@ -408,10 +422,9 @@ fn one_staged_diff_serves_all_readings_of_the_same_basis() {
 fn repeated_cold_demands_in_one_inspection_execute_once() {
     let (_, merger, _, ran) = workspace();
     merger
-        .preview_act::<Edit, _, _>(
-            merger.principal(),
-            None,
-            |w| w.set(ran.parts[0], Part::X, 42),
+        .preview(
+            worth_query_host::Run::fresh(merger.principal(), Edit {}),
+            |w, _| w.set(ran.parts[0], Part::X, 42),
             |_, pin| {
                 for _ in 0..8 {
                     let seen = positions(&ran.parts[..1], |x| pin.once::<PartCount>(x))?;

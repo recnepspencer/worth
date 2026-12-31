@@ -2,6 +2,7 @@
 //! if the merged layouts place them both.
 use super::*;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsReadExt;
 
 #[test]
 fn a_tie_from_a_stud_main_retired_cannot_supply_an_arrival() {

@@ -1,8 +1,8 @@
 //! Shared application declarations for the two transport suites.
 #![forbid(unsafe_code)]
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, SecretField, WorthAction, WorthEntity,
-    WorthQuery, WorthRelation,
+    worth_program, BranchAuthorization, RebacPolicy, SecretField, WorthAction, WorthEffect,
+    WorthEntity, WorthQuery, WorthRelation,
 };
 pub use worth_query_decl::{BoundedString, EntityRef};
 #[derive(WorthEntity)]
@@ -53,6 +53,26 @@ pub struct Minimum {
     pub amount: i64,
 }
 
+#[derive(worth_query_decl::WorthBinaryValue)]
+#[worth(name = "bank.alert_one")]
+pub struct AlertOne {
+    pub sequence: u64,
+}
+impl WorthEffect for AlertOne {
+    const DESTINATION: u64 = 7;
+    const OPERATION: u64 = 1;
+}
+
+#[derive(worth_query_decl::WorthBinaryValue)]
+#[worth(name = "bank.alert_two")]
+pub struct AlertTwo {
+    pub sequence: u64,
+}
+impl WorthEffect for AlertTwo {
+    const DESTINATION: u64 = 7;
+    const OPERATION: u64 = 2;
+}
+
 #[derive(WorthAction)]
 #[worth(name="bank.notify",writes(Account),effect=external)]
 pub struct Notify {}
@@ -95,6 +115,7 @@ worth_program! {
     entities: [Customer, Account, Statement, Attachment, Safe],
     relations: [BackedBy],
     actions: [Update,Notify,Print,Seal],
+    effects: [AlertOne, AlertTwo],
     queries: [Board,Minimum,Statements],
     abilities: [Operations],
     authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through(BackedBy::RELATION.kind()))

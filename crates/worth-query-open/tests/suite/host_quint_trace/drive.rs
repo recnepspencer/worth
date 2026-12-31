@@ -8,13 +8,15 @@ use crate::suite::fixture::sized;
 use crate::suite::one_job::AskOnce;
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::{Ability, EntityId, EntityRef, Rights, Timestamp};
 use worth_query_host::{
-    Acted, Aggregate, DisclosureFingerprint, Folded, Grant, GrantTarget, Home, Live, Pace,
-    PinnedSnapshot, Run, Session, SnapshotRead, MAIN,
+    Acted, Aggregate, Grant, GrantTarget, Home, Live, Pace, PinnedSnapshot, Run, Session,
+    SnapshotRead, MAIN,
 };
 use worth_query_open::{HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::DisclosureFingerprint;
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::super::fixture::{
@@ -40,7 +42,7 @@ struct Open {
     home: Home<Drive>,
     alice: Session<Drive>,
     editor: Session<Drive>,
-    aggregate: Option<Live<Drive, Docs, Folded>>,
+    aggregate: Option<Live<Drive, Docs>>,
     watch: Option<Held<Drive, Docs>>,
     pin: Option<(PinnedSnapshot<Drive>, DisclosureFingerprint)>,
 }
@@ -157,7 +159,7 @@ fn held(home: Home<Drive>, cast: &Cast) -> Open {
 }
 
 /// The fold as of a poll now: its count and sum.
-fn folded(live: &mut Live<Drive, Docs, Folded>) -> Answer {
+fn folded(live: &mut Live<Drive, Docs>) -> Answer {
     live.poll().unwrap();
     let Aggregate { count, sum, .. } = live.folded().unwrap();
     ("ok", i64::try_from(count).unwrap(), sum)
@@ -246,7 +248,7 @@ impl Script {
             }
             "aggOpen" => {
                 let live = self.open().alice.live(Docs, Pace::immediate()).unwrap();
-                self.open().aggregate = Some(live.fold(Doc::SIZE));
+                self.open().aggregate = Some(live.with_fold(Doc::SIZE));
                 folded(self.open().aggregate.as_mut().unwrap())
             }
             "aggRefresh" => folded(self.open().aggregate.as_mut().unwrap()),

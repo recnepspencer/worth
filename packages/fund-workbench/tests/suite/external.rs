@@ -11,7 +11,7 @@ use worth_query_open::{
     CursorKey, ExecutionProfile, HomeBuilder, HomeConfig, LocalKmsProvider, ManualClock, RamDisk,
     RamMedia,
 };
-use worth_query_ops::{HomeWorker, OpsHome};
+use worth_query_ops::{HomeWorker, OpsHome, PinnedSnapshotOpsExt};
 
 use std::{
     io::{Read, Write},
@@ -34,7 +34,7 @@ pub(super) fn scenario(
     paths: u32,
     buckets: u32,
 ) -> Result<EntityRef<Scenario>> {
-    let mut writer = s.blob_writer()?;
+    let mut writer = s.upload_blob()?;
     writer.push(
         encode_column(&Calibration {
             equity_bps: 2000,
@@ -217,7 +217,7 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
     );
     assert!(matches!(jobs.status(&s, id)?, JobStatus::Completed { .. }));
     let pin = s.pin()?;
-    assert!(matches!(pin.standing(row)?, Some(Standing::Current(_))));
+    assert!(matches!(pin.standing(row)?, Some(Standing::Current { .. })));
     let slice = pin.part::<VarScenarioSliceRow>(row, (10, 299))?;
     assert_eq!(
         (slice.horizon_days, slice.quantile_bucket, slice.path_count),
@@ -277,12 +277,9 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
     let JobStatus::Quarantined { branch, .. } = jobs.status(&s, id)? else {
         return Err("expected intake".into());
     };
-    assert!(matches!(
-        s.pin()?.standing(second)?,
-        Some(Standing::Open { .. })
-    ));
+    assert!(matches!(s.pin()?.standing(second)?, Some(Standing::Open)));
     let review = review_var(&jobs, &s, branch)?;
-    let approval = reviewer.branches().approve(review.proposal())?;
+    let approval = reviewer.branches().approve(review.proposal()?)?;
     land_var(&jobs, &s, review, &approval)?;
     assert_eq!(
         s.pin()?.part::<VarScenarioSliceRow>(second, (10, 299))?,
@@ -346,13 +343,16 @@ fn close_signed_period(
     };
     assert!(matches!(
         offer.shown().pin().standing(run)?,
-        Some(Standing::Current(_))
+        Some(Standing::Current { .. })
     ));
     assert!(matches!(display.accept(offer)?, Accepted::Shown));
     let head = display.shown().ok_or("no head")?.head();
     let key = RunKey::unbounded([5; 32]);
     assert!(matches!(
-        s.act_reviewed::<RecordRiskSignoff, _>(head, key, signoff.id(), None, |_| Ok(())),
+        s.act(
+            Run::reviewed(head, key, signoff.id(), RecordRiskSignoff { signoff }),
+            |_, _| Ok(()),
+        ),
         Err(ref err) if err.code() == "HOST_UNSUPPORTED"
     ));
     sign(s, head, key, signoff)?.executed()?;
@@ -431,10 +431,7 @@ fn admission_stops_before_publishing_an_over_budget_family() -> Result {
         !output.status.success() && reason.contains(worth_jobs::COMPLETE_PATH),
         "{reason}"
     );
-    assert!(matches!(
-        s.pin()?.standing(run)?,
-        Some(Standing::Open { .. })
-    ));
+    assert!(matches!(s.pin()?.standing(run)?, Some(Standing::Open)));
     Ok(())
 }
 

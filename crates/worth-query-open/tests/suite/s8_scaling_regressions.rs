@@ -6,6 +6,7 @@
 //!   observationally identical `diff_from` / `edge_diff_from` answers and errors.
 
 use std::sync::Arc;
+use worth_query_ops::OpsReadExt;
 
 use worth_query_decl::{
     worth_program, Ability, Action, BoundedString, BranchAuthorization, Declares, EntityId,

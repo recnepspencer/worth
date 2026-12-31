@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionExt};
 
 #[test]
 fn refused_and_stopped_attempts_say_how_each_callback_ended() {
@@ -186,10 +187,9 @@ fn a_viewer_sees_no_trace_of_counted_previews() {
         .unwrap();
     let who = busy.session.principal();
     for pallets in [60, 70, CURSED] {
-        let _refused = busy.session.preview_act::<Move, _, _>(
-            who,
-            None,
-            |d| {
+        let _refused = busy.session.preview(
+            worth_query_host::Run::fresh(who, Move {}),
+            |d, _| {
                 d.set(busy.bay, Bay::VALUE, pallets)?;
                 d.set(busy.bay, Bay::PALLETS, pallets)
             },
@@ -197,10 +197,9 @@ fn a_viewer_sees_no_trace_of_counted_previews() {
         );
     }
     busy.script.greedy.store(true, Ordering::SeqCst);
-    let stopped = busy.session.preview_act::<Move, _, _>(
-        who,
-        None,
-        |d| {
+    let stopped = busy.session.preview(
+        worth_query_host::Run::fresh(who, Move {}),
+        |d, _| {
             d.limit_settlement(budget(1 << 20, 1), CancellationSource::new().token());
             d.set(busy.bay, Bay::PALLETS, 80)
         },

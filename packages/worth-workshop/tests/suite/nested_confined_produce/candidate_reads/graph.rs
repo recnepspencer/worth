@@ -4,10 +4,11 @@ use super::{reviewer, withdraw, Part};
 use crate::suite::one_job::AskOnce;
 use worth_query_decl::{Ability, Rights, ScopeKey};
 use worth_query_host::{
-    ChangeKind, EdgeChangeKind, Error, Grant, GrantTarget, Home, NeighborBatch, Run, Session,
+    ChangeKind, EdgeChangeKind, Error, Grant, GrantTarget, Home, ReviewTarget, Run, Session,
     SnapshotRead, MAIN,
 };
 use worth_query_open::RamDisk;
+use worth_query_ops::{NeighborBatch, OpsReadExt};
 
 fn inspector(home: &Home<Assembly>, reads: GrantTarget) -> Test<Session<Assembly>> {
     let who = home.govern(|tx| tx.set_principal(b"inspector", true))?.0;
@@ -51,10 +52,9 @@ fn losing_inherited_access_withholds_a_producer_only_action_preview() -> Test {
         Ok(pair)
     })?;
     let s = inspector(&home, GrantTarget::Entity(owner.id()))?;
-    let answer = s.preview_act::<Edit, _, _>(
-        s.principal(),
-        None,
-        |_| Ok(()),
+    let answer = s.preview(
+        Run::fresh(s.principal(), Edit {}),
+        |_, _| Ok(()),
         |(), p| {
             let value = p.once::<Weight>(super::Inspection::Mass(part))?;
             assert_eq!(value, 9);
@@ -82,10 +82,9 @@ fn revoking_access_on_the_base_branch_withholds_the_preview_difference() -> Test
     s.branches().switch(source)?;
     let base = s.pin()?;
     s.branches().switch(MAIN)?;
-    let answer = s.preview_act::<Edit, _, _>(
-        s.principal(),
-        None,
-        |_| Ok(()),
+    let answer = s.preview(
+        Run::fresh(s.principal(), Edit {}),
+        |_, _| Ok(()),
         |(), p| {
             let edges = p.edge_diff_from(&base)?;
             assert_eq!(edges.len(), 1);
@@ -119,7 +118,7 @@ fn both_diffs_follow_inherited_access_to_unchanged_rows_and_links() -> Test {
     b.switch(MAIN)?;
     let base = s.pin()?;
     assert!(!base.exists(part)?);
-    let review = s.branches().review(source)?;
+    let review = s.branches().review(ReviewTarget::Merge(source))?;
     let foreign = editor.pin()?;
     let candidate = review.with_candidate(|p| {
         assert!(matches!(p.diff_from(&foreign), Err(ref e) if e.code() == "REL_FOREIGN_VIEW"));
@@ -140,7 +139,7 @@ fn both_diffs_follow_inherited_access_to_unchanged_rows_and_links() -> Test {
     b.switch(source)?;
     detach(&editor, group, owner)?;
     b.switch(MAIN)?;
-    let review = s.branches().review(source)?;
+    let review = s.branches().review(ReviewTarget::Merge(source))?;
     let lost = review.with_candidate(|p| {
         assert!(!p.exists(part)?);
         Ok((p.diff_from(&landed)?, p.edge_diff_from(&landed)?))
@@ -239,7 +238,7 @@ fn disclosed_batches_partition_and_deltas_match_landing_with_or_without_a_hidden
         worth_query_ops::OpsHome::new(&home).memo_stats()?,
     );
     let inspect_branch = |source| {
-        let review = reader.branches().review(source)?;
+        let review = reader.branches().review(ReviewTarget::Merge(source))?;
         review.with_candidate(|p| Ok(inspect!(p)))
     };
     let candidate = inspect_branch(private)?;

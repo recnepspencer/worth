@@ -2,6 +2,7 @@
 //! Each check publishes a segment, then resolves its own event against segments.
 use super::*;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsCommittedExt;
 
 #[derive(WorthEntity)]
 #[worth(name="schedule.check",disclosed_with=Track, via=track, local_key=Ordinal)]

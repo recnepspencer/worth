@@ -25,7 +25,7 @@ fn a_half_main_dropped_lands_wherever_the_draft_still_has_it() {
         let gesture = w.s.begin_gesture().unwrap();
         w.redraft(&gesture, &[], drafted).unwrap();
         w.plan(&[(0, "half<w#2")]).unwrap();
-        gesture.adopt().unwrap();
+        gesture.adopt(None).unwrap();
         check(&w, r, l);
 
         let w = setup(&RamDisk::new(), &start);

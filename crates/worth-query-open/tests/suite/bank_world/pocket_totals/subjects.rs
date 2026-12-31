@@ -1,10 +1,9 @@
 //! A measured child remains an ordinary subject for approvals and merge choices.
 use super::super::program::Reprice;
 use super::{act, add, diverge, member, opened, pair, reader_of, Allocation, Teller, TELLER};
-use worth_query_host::{
-    Acted, ApprovalOutcome, ConflictKind, GateReadiness, ReadinessReason, Run, Side, SnapshotRead,
-};
-
+use worth_query_host::{Acted, ApprovalOutcome, Run, Side, SnapshotRead};
+use worth_query_ops::OpsReadinessExt;
+use worth_query_ops::{GateReadiness, ReadinessReason};
 #[test]
 fn action_approval_on_a_measured_child_binds_its_source_fields() {
     let (home, author, owner) = opened();
@@ -22,10 +21,12 @@ fn action_approval_on_a_measured_child_binds_its_source_fields() {
     );
     assert_eq!(
         author
+            .branches()
             .approval_readiness(plan.proposal())
             .unwrap()
-            .approvals
-            .remove(0)
+            .details()
+            .approvals[0]
+            .clone()
             .1
             .verdict,
         GateReadiness::Pass
@@ -39,10 +40,16 @@ fn action_approval_on_a_measured_child_binds_its_source_fields() {
     let pin = author.pin().unwrap();
     assert_eq!(pin.row(row).unwrap().usd_cents, 70);
     assert_eq!(pair(&pin, owner, 7), (1, 70));
-    let changed = author.approval_readiness(plan.proposal()).unwrap();
-    assert_eq!(changed.approvals[0].1.verdict, GateReadiness::Fail);
+    let changed = author
+        .branches()
+        .approval_readiness(plan.proposal())
+        .unwrap();
     assert_eq!(
-        changed.approvals[0].1.reason,
+        changed.details().approvals[0].1.verdict,
+        GateReadiness::Fail
+    );
+    assert_eq!(
+        changed.details().approvals[0].1.reason,
         Some(ReadinessReason::CaseChanged("cents"))
     );
 }
@@ -67,10 +74,12 @@ fn action_approval_hides_measured_children_exactly_like_absent_ones() {
             matches!(reader.branches().approve(plan.proposal()).map(|vote|vote.outcome()), Err(ref __e) if __e.not_found() == Some(id))
         );
         let result = reader
+            .branches()
             .approval_readiness(plan.proposal())
             .unwrap()
-            .approvals
-            .remove(0)
+            .details()
+            .approvals[0]
+            .clone()
             .1;
         assert_eq!(result.verdict, GateReadiness::Unknown);
         assert_eq!(result.reason, Some(ReadinessReason::SubjectUnavailable));
@@ -90,29 +99,43 @@ fn merge_review_resumes_a_measured_child_modify_delete_choice() {
     assert!(preview
         .conflicts()
         .iter()
-        .any(|c| c.kind() == ConflictKind::ModifyDelete));
-    let mut choices = preview.clone();
-    let conflict = &preview.lifecycle_conflicts()[0];
+        .any(|c| matches!(c, worth_query_host::Conflict::Delete { .. })));
+    let mut choices = preview.clone_merge().unwrap();
+    let conflict = preview
+        .conflicts()
+        .iter()
+        .find(|c| matches!(c, worth_query_host::Conflict::Delete { .. }))
+        .unwrap();
     assert_eq!(conflict.entity(), row.id());
     choices
-        .choose_lifecycle(conflict, worth_query_host::Side::Source)
+        .resolve(conflict, worth_query_host::Side::Source)
         .unwrap();
     let branches = teller.branches();
-    let resolved = choices.clone().refresh().unwrap().0;
+    let resolved = {
+        let mut _r = choices.clone_merge().unwrap();
+        _r.refresh().unwrap();
+        _r
+    };
     assert!(resolved.conflicts().is_empty());
-    branches.save_merge_review_choices(&choices).unwrap();
+    let _ = branches.save_merge_review_choices(&choices).unwrap();
     let draft = branches.resume_merge_review(source).unwrap().unwrap();
-    let (resumed, digest) = (draft.clone(), draft.digest());
+    let (resumed, digest) = (draft.clone_merge().unwrap(), draft.digest().unwrap());
     assert_eq!(
-        resumed.clone().refresh().unwrap().0.digest(),
-        resolved.digest()
+        {
+            let mut _r = resumed.clone_merge().unwrap();
+            _r.refresh().unwrap();
+            _r
+        }
+        .digest()
+        .unwrap(),
+        resolved.digest().unwrap()
     );
-    assert_eq!(digest, resolved.digest());
+    assert_eq!(digest, resolved.digest().unwrap());
     assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (0, 0));
     branches
         .ref_transaction()
         .unwrap()
-        .land(resumed.clone(), None)
+        .land(resumed.clone_merge().unwrap(), None)
         .unwrap();
     let pin = teller.pin().unwrap();
     assert_eq!(pin.row(row).unwrap().usd_cents, 70);
@@ -144,18 +167,28 @@ fn merge_review_can_save_a_whole_measured_child_placement() {
         .iter()
         .find(|c| c.entity() == row.id())
         .unwrap();
-    assert_eq!(conflict.kind(), ConflictKind::PlacementConflict);
-    let mut choices = review.clone();
-    choices.choose_edge(conflict, Side::Target).unwrap();
+    assert!(matches!(
+        conflict,
+        worth_query_host::Conflict::Relation { .. }
+    ));
+    let mut choices = review.clone_merge().unwrap();
+    choices.resolve(conflict, Side::Target).unwrap();
     let branches = teller.branches();
-    let digest = choices.clone().refresh().unwrap().0.digest();
-    branches.save_merge_review_choices(&choices).unwrap();
+    let digest = {
+        let mut _r = choices.clone_merge().unwrap();
+        _r.refresh().unwrap();
+        _r
+    }
+    .digest()
+    .unwrap();
+    let _ = branches.save_merge_review_choices(&choices).unwrap();
     assert_eq!(
         branches
             .resume_merge_review(source)
             .unwrap()
             .unwrap()
-            .digest(),
+            .digest()
+            .unwrap(),
         digest
     );
 }

@@ -175,7 +175,7 @@ fn a_draft_lands_with_the_names_and_lineages_it_had() {
         for texts in &steps {
             w.redraft(&gesture, &[], &plans(texts)).unwrap();
         }
-        gesture.adopt().unwrap();
+        gesture.adopt(None).unwrap();
         assert_eq!(w.names(), drafted, "{seed}");
         assert_eq!(ends(&w), lineage, "{seed}");
         assert_eq!(reborn(&w, planner.births, &names), back, "{seed}");

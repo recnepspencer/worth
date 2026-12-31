@@ -4,7 +4,7 @@ use worth_query_decl::IndexProbe;
 
 use worth_authz::DisclosedField;
 use worth_id::EntityId;
-use worth_query_decl::{WorthBinaryValue, WorthPairProducer, WorthSettledRow};
+use worth_query_decl::{FieldType, WorthBinaryValue, WorthPairProducer, WorthSettledRow};
 use worth_relational::{PageRoutes, ReadView};
 use worth_value::Value;
 
@@ -13,6 +13,8 @@ use super::SettledPage;
 use crate::disclose::{disclose_fields, disclose_rows, Slots};
 use crate::Error;
 use worth_query_settle::{bounds, grown, Lowered, Settling};
+
+pub(crate) use worth_query_runtime::PairQuery;
 
 /// Which end a reader names.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -60,6 +62,17 @@ pub(crate) fn spatial_selection<'a>(
 }
 
 impl PairsOf {
+    pub(crate) fn from_query<W: WorthPairProducer>(query: PairQuery<'_, W>) -> Result<Self, Error> {
+        match query {
+            PairQuery::Left(end) => Self::new::<W>(Side::Left, end.to_value()?, None),
+            PairQuery::Right(end) => Self::new::<W>(Side::Right, end.to_value()?, None),
+            PairQuery::Within { end, clearance } => {
+                Self::new::<W>(Side::Left, end.to_value()?, Some(clearance))
+            }
+            PairQuery::Window { probe, clearance } => Self::window::<W>(probe, clearance),
+        }
+    }
+
     pub(crate) fn new<W: WorthPairProducer>(
         side: Side,
         end: Value,

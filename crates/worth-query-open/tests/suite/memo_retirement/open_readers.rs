@@ -48,7 +48,10 @@ fn previews_open_across_a_retirement_still_answer_and_the_merge_lands() {
     cut(&presser, trial, |d| d.set(first, Plate::SIZE, 7));
 
     let sheet_of = || Rendering::Of(first);
-    let review = presser.branches().review(trial).unwrap();
+    let review = presser
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(trial))
+        .unwrap();
     let merged = review.with_candidate(|candidate| {
         forget(&home, 3);
         candidate.once::<Render>(sheet_of())
@@ -56,10 +59,9 @@ fn previews_open_across_a_retirement_still_answer_and_the_merge_lands() {
     assert_eq!(merged.unwrap(), sheet(7).unwrap());
 
     render(&home, &presser.pin().unwrap(), &ids).unwrap();
-    let previewed = presser.preview_act::<Cut, _, _>(
-        presser.principal(),
-        None,
-        |d| d.set(first, Plate::SIZE, 8),
+    let previewed = presser.preview(
+        worth_query_host::Run::fresh(presser.principal(), Cut {}),
+        |d, _| d.set(first, Plate::SIZE, 8),
         |_, candidate| {
             assert!(retire(&home, WHOLE).rows_retired > 0);
             assert!(reclaim(&home) > 0);

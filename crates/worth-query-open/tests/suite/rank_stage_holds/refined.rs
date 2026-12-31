@@ -3,6 +3,7 @@
 //! A stock and eight disjoint cuts. Each cut needs the stock's whole
 //! chain first. The cuts then share a frontier at each of seven stages,
 //! including the stage whose extent comes from Influence.
+use worth_query_ops::OpsCommittedExt;
 mod departures;
 use super::*;
 use crate::suite::fixture::{principal, OWNER};

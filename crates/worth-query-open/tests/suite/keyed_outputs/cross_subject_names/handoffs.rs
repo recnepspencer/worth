@@ -4,6 +4,7 @@
 use super::*;
 use worth_query_decl::{Action, Declares, Entity, Query, Relation};
 use worth_query_host::{Draft, PinnedSnapshot, SnapshotRead};
+use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
 mod every_case;
 
@@ -269,21 +270,25 @@ impl<P: Depot> Site<P> {
             let gesture = self.s.begin_gesture().unwrap();
             for &step in steps {
                 gesture
-                    .act(Run::fresh(gesture.principal(), Stock {}), |d, _| {
-                        self.write(d, step)
-                    })
+                    .act(
+                        Run::fresh(gesture.pin().unwrap().principal(), Stock {}),
+                        |d, _| self.write(d, step),
+                    )
                     .and_then(Acted::executed)
                     .unwrap_or_else(|e| panic!("{step:?}: {e:?}"));
             }
             main.iter().for_each(|&step| self.take(step));
-            return gesture.adopt().map(drop);
+            return gesture.adopt(None).map(drop);
         }
         let draft = self.s.branches().create("draft").unwrap();
         self.s.branches().switch(draft).unwrap();
         steps.iter().for_each(|&step| self.take(step));
         self.s.branches().switch(MAIN).unwrap();
         main.iter().for_each(|&step| self.take(step));
-        let preview = self.s.branches().review(draft)?;
+        let preview = self
+            .s
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(draft))?;
         let landed = self.s.branches();
         let landed = landed.merge_branch(draft, None, None).map(drop);
         assert_eq!(preview.conflicts().is_empty(), landed.is_ok(), "{landed:?}");

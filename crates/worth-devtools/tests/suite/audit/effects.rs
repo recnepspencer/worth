@@ -8,7 +8,7 @@ use worth_query_ops::EffectPayload;
 
 /// The bank's frozen archive breaks glass at 29 and sends one transfer at
 /// 30. No other publication sends anything.
-pub(super) fn the_bank_exports_every_effect(history: &VerifiedHistory) {
+pub(super) fn the_bank_exports_every_effect(history: &VerifiedHistory, expected_payload: &[u8]) {
     use worth_query_ops::AuditEvent::{Adopt, Delete, Fork, GestureLink};
     let refs = |lsn| {
         history
@@ -53,6 +53,6 @@ pub(super) fn the_bank_exports_every_effect(history: &VerifiedHistory) {
     assert_eq!(transfer.stamp.seq().get(), 30);
     assert_eq!((intent.destination, intent.operation), (7, 60));
     assert!(
-        matches!(&intent.payload, EffectPayload::Inline(bytes) if bytes.as_bytes() == b"page the owner")
+        matches!(&intent.payload, EffectPayload::Inline(bytes) if bytes.as_bytes() == expected_payload)
     );
 }

@@ -6,6 +6,7 @@
 
 use worth_query_decl::{Declares, EntityRef, Query, WorthQuery};
 use worth_query_host::{Draft, Error, Frame, GroupDelta, Pace};
+use worth_query_ops::OpsLiveGroupExt;
 
 use super::super::fixture::text;
 use super::{
@@ -37,7 +38,7 @@ fn sleeps_through_every_row<Q: WorthQuery<From = Account>>(
     let World { editor, viewer, .. } = world();
     let rows = forty(&editor);
     let live = viewer.live(query, Pace::immediate()).unwrap();
-    let mut board = Board::new(live.group_by(Account::REGION).fold(Account::BALANCE));
+    let mut board = Board::new(live.grouped(Account::REGION, Account::BALANCE));
     assert!(matches!(board.poll(), Frame::Reset(_)));
     let (woken, evaluations) = (board.wakes(), board.live.stats().evaluations);
     commit(&editor, |w| {

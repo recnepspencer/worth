@@ -8,7 +8,7 @@ error[E0277]: `Board` does not declare `Note` as `worth_query_decl::Entity`
    |
    = note: list `Note` as `worth_query_decl::Entity` directly or include its part
 help: the trait `ListedIn<Board, worth_query_decl::Entity>` is not implemented for `Note`
-      but trait `ListedIn<Board, worth_query_decl::Action>` is implemented for it
+      but trait `ListedIn<Board, Action>` is implemented for it
   --> tests/suite/ui/cross_listed_kind.rs:33:1
    |
 33 | / worth_program! {
@@ -17,7 +17,7 @@ help: the trait `ListedIn<Board, worth_query_decl::Entity>` is not implemented f
 36 | |     entities: [Posted],
 37 | |     actions: [Note],
    | |__________________^
-   = help: for that trait implementation, expected `worth_query_decl::Action`, found `worth_query_decl::Entity`
+   = help: for that trait implementation, expected `Action`, found `worth_query_decl::Entity`
    = note: required for `Board` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::Entity, Note>`
    = note: required for `Board` to implement `Declares<worth_query_decl::Entity, Note>`
 note: required by a bound in `worth_query_host::SnapshotRead::view`

@@ -5,6 +5,7 @@
 //! sleeping anywhere.
 
 use worth_query_ops::EffectState;
+use worth_query_ops::OpsSessionExt;
 mod posture;
 mod worker;
 
@@ -59,6 +60,58 @@ pub struct ReviewEdit {}
 #[worth(name = "ops.file", writes(Ticket))]
 pub struct File {}
 
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "ops.effect")]
+pub struct OpsEffect {
+    pub operation: u64,
+    pub body: worth_query_host::RawBytes,
+}
+
+impl worth_query_decl::WorthEffect for OpsEffect {
+    const DESTINATION: u64 = 7;
+    const OPERATION: u64 = 12;
+}
+
+impl OpsEffect {
+    pub fn to_intent(&self) -> EffectIntent {
+        let bytes = worth_query_host::RawBytes::try_new(
+            worth_query_decl::encode_column(self).unwrap().into_vec(),
+        )
+        .unwrap();
+        EffectIntent {
+            destination: <Self as worth_query_decl::WorthEffect>::DESTINATION,
+            operation: <Self as worth_query_decl::WorthEffect>::OPERATION,
+            payload: EffectPayload::Inline(bytes),
+            max_sends: None,
+        }
+    }
+    pub fn key(&self, home: worth_query_host::HomeId) -> worth_relational::IdempotencyKey {
+        self.to_intent().key(home)
+    }
+}
+
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "ops.long_effect")]
+pub struct LongEffect {
+    pub body: worth_query_host::RawBytes,
+}
+
+impl worth_query_decl::WorthEffect for LongEffect {
+    const DESTINATION: u64 = 7;
+    const OPERATION: u64 = 1;
+}
+
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "ops.backlog_effect")]
+pub struct BacklogEffect {
+    pub slot: u64,
+}
+
+impl worth_query_decl::WorthEffect for BacklogEffect {
+    const DESTINATION: u64 = 500;
+    const OPERATION: u64 = 500;
+}
+
 worth_program! {
     pub struct Ops;
     name: "ops.core",
@@ -66,16 +119,23 @@ worth_program! {
     entities: [Ticket],
     queries: [AllTickets],
     actions: [Edit, Notify, ReviewNotify, ReviewEdit, File],
-    effects: [worker::Notice],
+    effects: [worker::Notice, OpsEffect, LongEffect, BacklogEffect],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-pub(super) fn intent(operation: u64) -> EffectIntent {
-    let bytes = worth_query_host::RawBytes::try_new(b"page the owner".to_vec()).unwrap();
+pub(super) fn intent(operation: u64) -> OpsEffect {
+    let body = worth_query_host::RawBytes::try_new(b"page the owner".to_vec()).unwrap();
+    OpsEffect { operation, body }
+}
+
+pub(super) fn expected_intent(operation: u64) -> EffectIntent {
+    let bytes = worth_query_decl::encode_column(&intent(operation)).unwrap();
     EffectIntent {
-        destination: 7,
-        operation,
-        payload: EffectPayload::Inline(bytes),
+        destination: <OpsEffect as worth_query_decl::WorthEffect>::DESTINATION,
+        operation: <OpsEffect as worth_query_decl::WorthEffect>::OPERATION,
+        payload: EffectPayload::Inline(
+            worth_query_host::RawBytes::try_new(bytes.into_vec()).unwrap(),
+        ),
         max_sends: None,
     }
 }
@@ -95,7 +155,7 @@ pub(super) fn builder(clock: &Arc<ManualClock>) -> HomeBuilder<Ops> {
             })
             .map(|_| ())
         })
-        .bind_schedule::<Notify>(|w, occurrence| w.send_effect(intent(occurrence.ordinal())))
+        .bind_schedule::<Notify>(|w, occurrence| w.send(&intent(occurrence.ordinal())))
 }
 
 /// Registers `name` as an editor of the shared scope and of `MAIN`.
@@ -159,7 +219,7 @@ fn an_effect_commits_with_its_action_and_is_driven_through_the_ledger() {
     // A refused batch enqueues nothing: the effect is part of the commit.
     let refused = session
         .act(Run::fresh(id, Notify {}), |w, _| {
-            w.send_effect(intent(1))?;
+            w.send(&intent(1))?;
             w.set(id, Ticket::SENT, 1)?;
             Err::<(), _>(Error::not_found_entity(id.id()))
         })
@@ -174,7 +234,7 @@ fn an_effect_commits_with_its_action_and_is_driven_through_the_ledger() {
         .is_empty());
     session
         .act(Run::fresh(id, Notify {}), |w, _| {
-            w.send_effect(intent(1))?;
+            w.send(&intent(1))?;
             w.set(id, Ticket::SENT, 1)
         })
         .and_then(Acted::executed)
@@ -185,7 +245,7 @@ fn an_effect_commits_with_its_action_and_is_driven_through_the_ledger() {
         .unwrap();
     assert_eq!(due.len(), 1);
     assert_eq!(due[0].state(), EffectState::Pending);
-    assert_eq!(due[0].intent(), &intent(1));
+    assert_eq!(due[0].intent(), &intent(1).to_intent());
     super::effect_dispatch::dispatch_one(ledger, worth_query_ops::DriverOutcome::Completed);
     assert_eq!(
         worth_query_ops::OpsHome::new(ledger)
@@ -203,7 +263,7 @@ fn a_batch_without_an_external_action_cannot_send_an_effect() {
     let head = session.pin().unwrap().commit();
     let bare = session
         .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.send_effect(intent(1))
+            w.send(&intent(1))
         })
         .and_then(Acted::executed)
         .err()
@@ -214,7 +274,7 @@ fn a_batch_without_an_external_action_cannot_send_an_effect() {
     );
     assert_eq!(bare.spec().code, "HOST_UNDECLARED_EFFECT");
     let pure = session
-        .act(Run::fresh(id, File {}), |w, _| w.send_effect(intent(2)))
+        .act(Run::fresh(id, File {}), |w, _| w.send(&intent(2)))
         .and_then(Acted::executed)
         .err()
         .unwrap();
@@ -314,7 +374,10 @@ fn a_firing_runs_as_its_definer_and_sends_effects_atomically() {
     assert_eq!(fired.len(), 1);
     let due = worth_query_ops::OpsHome::new(&home).due_effects(8).unwrap();
     assert_eq!(due.len(), 1, "the firing's effect landed in its commit");
-    assert_eq!(due[0].intent().operation, fired[0].occurrence.ordinal());
+    assert_eq!(
+        due[0].intent(),
+        &expected_intent(fired[0].occurrence.ordinal())
+    );
 }
 
 #[test]

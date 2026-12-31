@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::Violation;
-use worth_query_host::{BranchId, ConflictKind, Error, Home, Session, MAIN};
+use worth_query_host::{BranchId, Conflict, Error, Home, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::{
@@ -94,9 +94,12 @@ fn world() -> World {
 }
 
 impl World {
-    fn preview(&self) -> Result<Vec<ConflictKind>, Error> {
-        let review = self.session.branches().review(self.feature)?;
-        Ok(review.conflicts().iter().map(|c| c.kind()).collect())
+    fn preview(&self) -> Result<Vec<Conflict>, Error> {
+        let review = self
+            .session
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(self.feature))?;
+        Ok(review.conflicts().to_vec())
     }
 
     fn merge(&self) -> Result<(), Error> {

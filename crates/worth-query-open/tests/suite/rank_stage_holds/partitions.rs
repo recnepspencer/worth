@@ -80,14 +80,14 @@ fn previewed(hidden_edit: bool) -> String {
     );
     rig.home.govern(|tx| tx.grant(&deny)).unwrap();
     rig.shared.seen.lock().unwrap().clear();
-    let shown = branches.review(source);
-    let shown = shown.unwrap();
+    use worth_query_ops::OpsReadExt;
+    let before = rig.s.pin().unwrap();
+    let shown = branches
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
+    let diff = shown.with_candidate(|p| p.diff_from(&before)).unwrap();
     let seen = seen_by_layout(&rig);
-    format!(
-        "{:?} {:?} {seen:?}",
-        shown.conflicts(),
-        shown.landed_values()
-    )
+    format!("{:?} {diff:?} {seen:?}", shown.conflicts())
 }
 
 #[test]

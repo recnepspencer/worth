@@ -19,9 +19,10 @@ use crate::{
 use std::time::Duration;
 use worth_net::{ProjectionStream, WorthNetServer};
 use worth_query_decl::{InlineBytes, ScopeKey, Timestamp, Writes};
-use worth_query_host::{Draft, RecordKey, TickSpan};
+use worth_query_host::{Draft, TickSpan};
 use worth_query_ops::{
-    DriverOutcome, HomeWorker, HomeWorkerBuilder, MissedTicks, ReconcileOutcome, Temporal,
+    DriverOutcome, HomeWorker, HomeWorkerBuilder, MissedTicks, OpsDraftAdvancedExt,
+    ReconcileOutcome, RecordKey, Temporal,
 };
 
 /// Every publish, heartbeats included, adds one; a restore re-applies the
@@ -93,7 +94,8 @@ fn collect_entries<A>(
     let mut cutoffs = Vec::new();
     let mut after: Option<RecordKey> = None;
     loop {
-        let page = w.scan_records_at::<RevocationEntry>(b"", after.as_ref(), SCAN_BATCH, cutoff)?;
+        let page =
+            w.scan_records::<RevocationEntry>(b"", after.as_ref(), SCAN_BATCH, Some(cutoff))?;
         for (_, row) in page.items {
             match row.entry.as_bytes().split_first() {
                 Some((&b'f', rest)) if rest.len() == 16 => {

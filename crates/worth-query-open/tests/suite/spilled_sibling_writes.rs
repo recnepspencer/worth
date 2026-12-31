@@ -148,7 +148,7 @@ fn writes_beside_a_cold_long_field_or_of_it_as_stored_read_none_of_it() {
     drop(session);
     let home = cold(&disk, home);
     let session = home.session(owner).unwrap();
-    edit(&session, |d| d.clear(row, Part::SKETCH)).unwrap();
+    edit(&session, |d| d.set(row, Part::SKETCH, None)).unwrap();
     kept.sketch = None;
     assert_eq!(read(&home, owner, row), kept);
     kept.shell = bytes(0x5F, SOLID);

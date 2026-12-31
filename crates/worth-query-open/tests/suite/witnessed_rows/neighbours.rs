@@ -2,6 +2,7 @@
 //! rows that are settled themselves. A member with no pose can be in no
 //! pair, so each page tells of it beside its hits.
 use worth_query_decl::lowering::WitnessedProducer;
+use worth_query_ops::OpsReadExt;
 mod preview;
 mod selection;
 use std::collections::BTreeSet;
@@ -9,10 +10,10 @@ use std::sync::{Arc, Mutex};
 
 use worth_query_decl::*;
 use worth_query_host::{
-    Acted, Draft, Error, Gap, GrantTarget, Home, PinnedSnapshot, Run, Session, SettledPage,
-    SnapshotRead, UndecidedReason, MAIN,
+    Acted, Draft, Error, GrantTarget, Home, PinnedSnapshot, Run, Session, MAIN,
 };
 use worth_query_open::{Below, RamDisk, RamMedia, Reached};
+use worth_query_ops::{Gap, SettledPage, UndecidedReason};
 
 use super::paths::{
     Container, Inner, Members, Override, Overrides, PlacePaths, PlacedPath, PlacedPathOpen,
@@ -193,7 +194,7 @@ impl World {
         let probe = IndexProbe::overlapping_in(root, point).unwrap();
         let page = self.author.pin().unwrap().settled::<ProjectedAreas>(&probe);
         let (rows, _) = page.unwrap().into_parts();
-        rows.iter().map(|row| row.id()).collect()
+        rows.iter().map(|row| row.0).collect()
     }
 }
 
@@ -210,9 +211,12 @@ fn neighbours(
     pin: &PinnedSnapshot<Assembled>,
     end: SettledRef<PlacedPath>,
 ) -> (BTreeSet<(Pair, i64)>, Vec<Gap>) {
-    let (rows, gaps) = pin.pairs_of::<FindNeighbours>(end).unwrap().into_parts();
+    let (rows, gaps) = pin
+        .pairs::<FindNeighbours>(worth_query_ops::PairQuery::Left(end))
+        .unwrap()
+        .into_parts();
     let rows = rows.iter().map(|row| {
-        let row = row.decode().unwrap();
+        let row = row.1.decode().unwrap();
         ((row.left.id(), row.right.id()), row.apart)
     });
     (rows.collect(), gaps)
@@ -330,7 +334,7 @@ fn a_page_with_no_hits_tells_of_every_member_below_a_refused_one() {
         assert_eq!(told, placed);
     }
     assert!(pin
-        .pairs_of::<FindNeighbours>(alone)
+        .pairs::<FindNeighbours>(worth_query_ops::PairQuery::Left(alone))
         .unwrap()
         .complete()
         .is_err());
@@ -343,7 +347,8 @@ fn a_key_join_settles_undecided_pairs_of_undecided_members() {
     let reader = world.reader(&OWNERS);
     let page = |session: &Session<Assembled>| -> SettledPage<Reviewed> {
         let pin = session.pin().unwrap();
-        pin.pairs_of_right::<ReviewPaths>(chain.review).unwrap()
+        pin.pairs::<ReviewPaths>(worth_query_ops::PairQuery::Right(chain.review))
+            .unwrap()
     };
     assert_eq!(page(&reader).complete().unwrap().len(), 5);
     world.edit(|d| d.set(chain.first, Step::OFFSET, -1));
@@ -357,7 +362,10 @@ fn a_key_join_settles_undecided_pairs_of_undecided_members() {
     assert_eq!(of(PlacePaths::NAME).len(), 4);
     world.edit(|d| d.set(chain.first, Step::OFFSET, 20));
     let poses = page(&reader).complete().unwrap();
-    let poses: BTreeSet<_> = poses.iter().map(|row| row.decode().unwrap().pose).collect();
+    let poses: BTreeSet<_> = poses
+        .iter()
+        .map(|row| row.1.decode().unwrap().pose)
+        .collect();
     assert_eq!(poses, BTreeSet::from([20, 30, 40, 50, 500]));
 }
 
@@ -369,7 +377,9 @@ fn a_reader_who_cannot_see_the_refused_member_is_told_of_none_below_it() {
     let alone = world.at(chain.root, 500)[0];
     let told = |session: &Session<Assembled>| {
         let pin = session.pin().unwrap();
-        let reviewed = pin.pairs_of_right::<ReviewPaths>(chain.review).unwrap();
+        let reviewed = pin
+            .pairs::<ReviewPaths>(worth_query_ops::PairQuery::Right(chain.review))
+            .unwrap();
         let (rows, gaps) = reviewed.into_parts();
         (neighbours(&pin, alone), rows.len(), gaps)
     };
@@ -384,7 +394,7 @@ fn a_reader_who_cannot_see_the_refused_member_is_told_of_none_below_it() {
 fn a_review_landing_while_a_member_is_placed_is_paired_with_it() {
     let world = World::new();
     let Chain { root, .. } = chain(&world, OWNERS[1]);
-    let container = world.edit(|d| Ok(d.row(root)?.container));
+    let container = world.edit(|d| Ok(d.get_row(root)?.unwrap().container));
     // The review is not written by whoever places the member, and it is no
     // left row, so only the member's own join region can tell of it.
     let mut landed = None;
@@ -398,9 +408,14 @@ fn a_review_landing_while_a_member_is_placed_is_paired_with_it() {
         Ok(placed)
     });
     let pin = world.author.pin().unwrap();
-    let page = pin.pairs_of_right::<ReviewPaths>(landed.unwrap()).unwrap();
+    let page = pin
+        .pairs::<ReviewPaths>(worth_query_ops::PairQuery::Right(landed.unwrap()))
+        .unwrap();
     let poses = page.complete().unwrap();
-    let poses: BTreeSet<_> = poses.iter().map(|row| row.decode().unwrap().pose).collect();
+    let poses: BTreeSet<_> = poses
+        .iter()
+        .map(|row| row.1.decode().unwrap().pose)
+        .collect();
     assert_eq!(poses, BTreeSet::from([10, 20, 30, 40, 500, 600]));
     assert_eq!(runs, 1, "only settlement ran again on the newer head");
 }

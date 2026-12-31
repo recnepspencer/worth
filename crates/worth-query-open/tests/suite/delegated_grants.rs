@@ -8,6 +8,7 @@ use worth_query_host::{
     DurabilityPolicy, Error, ForkGrantCeiling, Grant, GrantTarget, Home, Session, SnapshotRead,
     MAIN,
 };
+use worth_query_ops::OpsSessionExt;
 use worth_query_ops::MAX_DELEGATION_DEPTH;
 
 use super::fixture::org::{

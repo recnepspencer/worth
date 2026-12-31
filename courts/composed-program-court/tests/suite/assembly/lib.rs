@@ -5,8 +5,9 @@ use cad_model::{Body, Diameter, ModelPart, ModelRead};
 use worth_query_decl::{
     worth_part, Disclosed, EntityRef, ProducerRefusal, WorthEntity, WorthProducer,
 };
-use worth_query_host::{CancellationSource, Error, ExecutionBudget, PinnedSnapshot, SnapshotRead};
+use worth_query_host::{Error, ExecutionBudget, PinnedSnapshot, SnapshotRead};
 use worth_query_open::{PartBuilder, ProducerReads, Unproduced};
+use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
 
 #[derive(WorthEntity)]
 #[worth(name = "cad.seat", disclosed_with = Body)]

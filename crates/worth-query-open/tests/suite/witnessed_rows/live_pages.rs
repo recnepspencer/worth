@@ -4,8 +4,11 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
+use worth_query_ops::OpsSessionExt;
 
-use worth_query_host::{ChangeKind, ClassOwner};
+use worth_query_host::ChangeKind;
+
+use worth_query_ops::ClassOwner;
 
 use super::*;
 

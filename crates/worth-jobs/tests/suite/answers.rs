@@ -31,7 +31,7 @@ pub(super) fn direct(meanwhile: Meanwhile) -> Test<bool> {
     if meanwhile == Meanwhile::EditedAndUndone {
         attach(&w, MAIN, Some(row), b"B")?;
         let ana = w.home.session(w.people.ana)?;
-        ana.undo(&ana.branch_head()?)?;
+        ana.history().undo(&ana.branch_head()?)?;
     }
     let fresh = if meanwhile == Meanwhile::ThereAndBack {
         attach(&w, MAIN, Some(row), b"B")?;

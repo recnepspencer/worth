@@ -19,6 +19,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{Acted, EntityName, Home, NameSelection, ResolvedName, Run, SnapshotRead};
 use worth_query_open::{NamePlan, ProducerReads, ProducerStop, RamDisk, RamMedia};
+use worth_query_ops::OpsCommittedExt;
 use worth_query_ops::OpsDraftExt;
 use worth_query_ops::{NameInput, NamingBatch};
 

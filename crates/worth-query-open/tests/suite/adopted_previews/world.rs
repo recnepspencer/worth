@@ -34,7 +34,11 @@ impl World {
 
     /// The total a merge of the work branch would show, with what ran.
     pub(super) fn review(&self) -> (i64, Vec<usize>) {
-        let review = self.maker.branches().review(self.work).unwrap();
+        let review = self
+            .maker
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(self.work))
+            .unwrap();
         let total = review.with_candidate(|head| previewed(head, &self.ids));
         (total.unwrap(), self.ran.take())
     }

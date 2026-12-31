@@ -43,14 +43,14 @@ fn an_absorption_is_undone_redone_and_recovered_with_its_commit() {
         let twice = [[&*end]; 3];
         assert_eq!(at(&w.s), twice);
 
-        w.s.undo(&w.s.branch_head().unwrap()).unwrap();
+        w.s.history().undo(&w.s.branch_head().unwrap()).unwrap();
         assert_eq!(at(&w.s), once);
-        w.s.undo(&w.s.branch_head().unwrap()).unwrap();
+        w.s.history().undo(&w.s.branch_head().unwrap()).unwrap();
         assert_eq!(at(&w.s), apart);
         assert_eq!(w.parcel(0, "right"), right);
-        w.s.redo(&w.s.branch_head().unwrap()).unwrap();
+        w.s.history().redo(&w.s.branch_head().unwrap()).unwrap();
         assert_eq!(at(&w.s), once);
-        w.s.redo(&w.s.branch_head().unwrap()).unwrap();
+        w.s.history().redo(&w.s.branch_head().unwrap()).unwrap();
         assert_eq!(at(&w.s), twice);
         assert_eq!(w.name(shelf as u64, key), names[0]);
 
@@ -60,8 +60,8 @@ fn an_absorption_is_undone_redone_and_recovered_with_its_commit() {
         let (home, _) = open_storage(&disk);
         let s = home.session(who).unwrap();
         assert_eq!(at(&s), twice);
-        s.undo(&s.branch_head().unwrap()).unwrap();
-        s.undo(&s.branch_head().unwrap()).unwrap();
+        s.history().undo(&s.branch_head().unwrap()).unwrap();
+        s.history().undo(&s.branch_head().unwrap()).unwrap();
         assert_eq!(at(&s), apart);
         assert!(named(&s.pin().unwrap()).values().all(|n| names.contains(n)));
     }
@@ -106,7 +106,10 @@ fn a_draft_never_absorbs_over_what_main_made_of_either_parcel() {
         let held = w.names();
         let ends = |w: &World| before.values().map(|&n| w.now(n)).collect::<Vec<_>>();
         let lineage = ends(&w);
-        let preview = w.s.branches().review(draft).map(drop);
+        let preview =
+            w.s.branches()
+                .review(worth_query_host::ReviewTarget::Merge(draft))
+                .map(drop);
         let merged = w.s.branches().merge_branch(draft, None, None);
         for refused in [preview, merged.map(drop)] {
             assert_eq!(refusal(refused), "divergent emitted lineage");
@@ -138,7 +141,7 @@ fn a_merge_that_settled_before_a_draft_absorbs_nothing_the_draft_drops() {
             for step in steps {
                 w.redraft(&gesture, &[], &[step]).unwrap();
             }
-            gesture.adopt().unwrap();
+            gesture.adopt(None).unwrap();
         }
         assert_eq!(w.now(right), ["0/right"]);
         assert!(w.now(other).is_empty());

@@ -3,15 +3,26 @@
 use super::super::directory_open::in_directory;
 use super::super::fixture::grant;
 use super::*;
-use worth_query_host::{Home, InspectedRevert};
+use worth_query_host::{ConflictReview, Home};
+use worth_query_ops::OpsReadExt;
+use worth_query_ops::OpsSessionExt;
 use worth_store::{FaultEffect, FaultPlan, FsMedia, Media, MediaOp};
 
-fn stage(s: &Session<Cad>, selected: CommitId, row: EntityRef<Part>) -> InspectedRevert<Cad> {
-    let r = s.branches().review_revert(selected).unwrap();
-    let chosen = r.choose(&r.field_conflicts()[0], RestoreBefore).unwrap();
-    let (shown, x) = chosen.inspect(|v| Ok(v.view(row)?.x)).unwrap();
+fn stage(s: &Session<Cad>, selected: CommitId, row: EntityRef<Part>) -> ConflictReview<Cad> {
+    let mut r = s
+        .branches()
+        .review(worth_query_host::ReviewTarget::Revert(selected))
+        .unwrap();
+    let field = r
+        .conflicts()
+        .iter()
+        .find(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+        .unwrap()
+        .clone();
+    r.resolve(&field, RestoreBefore).unwrap();
+    let x = r.with_candidate(|v| Ok(v.view(row)?.x)).unwrap();
     assert_eq!(x, 2);
-    shown
+    r
 }
 
 fn run(open: impl Fn() -> Home<Cad>) {
@@ -74,14 +85,23 @@ fn run(open: impl Fn() -> Home<Cad>) {
                 check!("resolve and cancel");
             }
             1 => {
-                let r = b.review_revert(selected).unwrap();
-                let kept = r.choose(&r.field_conflicts()[0], KeepCurrent).unwrap();
-                let (shown, x) = kept.inspect(|v| Ok(v.view(row)?.x)).unwrap();
+                let mut r = b
+                    .review(worth_query_host::ReviewTarget::Revert(selected))
+                    .unwrap();
+                let field = r
+                    .conflicts()
+                    .iter()
+                    .find(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+                    .unwrap()
+                    .clone();
+                r.resolve(&field, KeepCurrent).unwrap();
+                let x = r.with_candidate(|v| Ok(v.view(row)?.x)).unwrap();
                 assert_eq!(x, expected.0, "seed 909 {prefix:?}");
-                assert!(
-                    !b.land_revert(shown).unwrap().changed(),
-                    "seed 909 {prefix:?}"
-                );
+                let worth_query_host::LandingOutcome::Landed { receipt } = r.commit(None).unwrap()
+                else {
+                    panic!("expected revert to land");
+                };
+                assert!(!receipt.changed(), "seed 909 {prefix:?}");
                 check!("keep");
             }
             _ => {
@@ -96,19 +116,22 @@ fn run(open: impl Fn() -> Home<Cad>) {
     expected.1 = next();
     current = write(&other, row, None, Some(expected.1));
     check!("sibling edit");
-    assert!(b.land_revert(old).is_err());
+    assert!(old.commit(None).is_err());
     check!("stale");
     let shown = stage(&s, selected, row);
     let scope = GrantTarget::Scope(SCOPE);
     home.govern(|tx| tx.revoke(scope, worth_query_host::grant_named(b"maker")))
         .unwrap();
-    assert!(b.land_revert(shown).is_err());
+    assert!(shown.commit(None).is_err());
     check!("revoked");
     grant(&home, ("restored", who), OWNER, scope);
     let shown = stage(&s, selected, row);
     check!("restored");
     let parent = current;
-    current = b.land_revert(shown).unwrap().commit().unwrap();
+    let worth_query_host::LandingOutcome::Landed { receipt } = shown.commit(None).unwrap() else {
+        panic!("landed")
+    };
+    current = receipt.commit().unwrap();
     expected.0 = 2;
     check!("land");
     drop((s, other, home));
@@ -166,7 +189,7 @@ fn torn_frame_and_lost_reply_recover_only_matching_prefixes() {
     let before = tip().len();
     let home = open_on(RamMedia::new(&disk), config());
     let s = home.session(who).unwrap();
-    s.branches().land_revert(stage(&s, id, row)).unwrap();
+    stage(&s, id, row).commit(None).unwrap();
     let sync = worth_query_ops::OpsHome::new(&home)
         .media_counters()
         .file_syncs()
@@ -187,7 +210,7 @@ fn torn_frame_and_lost_reply_recover_only_matching_prefixes() {
             worth_query_ops::OpsHome::new(&home).media_counters().writes,
             0
         );
-        let error = s.branches().land_revert(shown).unwrap_err();
+        let error = shown.commit(None).unwrap_err();
         if landed {
             assert!(
                 matches!(&error, __e if __e.code() == "REL_OUTCOME_UNKNOWN"),
@@ -230,13 +253,22 @@ fn reverting_a_field_edit_after_a_move_restores_the_whole_part_to_its_original_s
     assert!(moved.partition::<Part>(SCOPE).unwrap().is_empty());
     assert_eq!(moved.partition::<Part>(other).unwrap().len(), 1);
     let branches = s.branches();
-    let review = branches.review_revert(selected).unwrap();
-    let placement = review.edge_conflicts().next().unwrap();
-    let resolved = review.choose_edge(placement, RestoreBefore).unwrap();
-    assert!(resolved.conflicts().is_empty());
-    let (shown, part) = resolved.inspect(|v| v.view(row)).unwrap();
+    let mut review = branches
+        .review(worth_query_host::ReviewTarget::Revert(selected))
+        .unwrap();
+    let placement = review
+        .conflicts()
+        .iter()
+        .find(|c| matches!(c, worth_query_host::Conflict::Relation { .. }))
+        .unwrap()
+        .clone();
+    review.resolve(&placement, RestoreBefore).unwrap();
+    let part = review.with_candidate(|v| v.view(row)).unwrap();
     assert_eq!((part.x, part.name), (2, text::<64>("plate")));
-    assert!(branches.land_revert(shown).unwrap().changed());
+    assert!(matches!(
+        review.commit(None).unwrap(),
+        worth_query_host::LandingOutcome::Landed { .. }
+    ));
     let restored = s.pin().unwrap();
     assert_eq!(restored.partition::<Part>(SCOPE).unwrap().len(), 1);
     assert!(restored.partition::<Part>(other).unwrap().is_empty());

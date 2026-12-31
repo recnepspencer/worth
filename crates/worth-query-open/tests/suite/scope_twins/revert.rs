@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::OpsLiveExt;
 
 #[test]
 fn hidden_link_and_sensitive_dispute_have_identical_release_and_wakes() {
@@ -29,9 +30,25 @@ fn hidden_link_and_sensitive_dispute_have_identical_release_and_wakes() {
         if different {
             act(&w.editor, |d| d.set(row, Item::RISK, 11)).unwrap();
         }
-        let visible = w.editor.branches().review_revert(id).unwrap();
-        assert_eq!(visible.field_conflicts().len(), usize::from(different));
-        let refused = w.reader.branches().review_revert(id).err().unwrap();
+        let visible = w
+            .editor
+            .branches()
+            .review(worth_query_host::ReviewTarget::Revert(id))
+            .unwrap();
+        assert_eq!(
+            visible
+                .conflicts()
+                .iter()
+                .filter(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+                .count(),
+            usize::from(different)
+        );
+        let refused = w
+            .reader
+            .branches()
+            .review(worth_query_host::ReviewTarget::Revert(id))
+            .err()
+            .unwrap();
         assert!(matches!(&refused, __e if __e.code() == "REL_UNKNOWN_COMMIT"));
         (
             format!("{:?}", refused.spec()),

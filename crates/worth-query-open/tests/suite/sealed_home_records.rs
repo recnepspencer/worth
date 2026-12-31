@@ -13,6 +13,7 @@ use worth_query_host::{Acted, Home, HomeId, KmsScope, Run, Session, SnapshotRead
 use worth_query_open::{
     CursorKey, HomeConfig, LocalKmsProvider, RamDisk, RamMedia, RecoveryLimits,
 };
+use worth_query_ops::OpsSessionExt;
 use worth_query_ops::{BackupArchive, BackupRequest};
 use worth_value::{reveal_secret, seal_secret, MasterKey, SecretBinding, SecretInput};
 
@@ -211,7 +212,10 @@ fn a_sealed_home_record_outlives_undo_reopen_and_restore() {
             })
             .and_then(Acted::executed)
             .unwrap();
-        keeper.undo(&keeper.branch_head().unwrap()).unwrap();
+        keeper
+            .history()
+            .undo(&keeper.branch_head().unwrap())
+            .unwrap();
         assert!(!keeper.pin().unwrap().exists(note).unwrap(), "undone");
         assert_eq!(seen(&keeper), Some(4711), "undo never rewinds it");
         let who = keeper.principal();

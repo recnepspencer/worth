@@ -3,6 +3,8 @@
 
 use worth_query_decl::{Ability, Rights};
 use worth_query_host::{Error, Grant, GrantTarget, PrincipalStatus, MAIN};
+use worth_query_ops::OpsGovernanceTxExt;
+use worth_query_ops::OpsGovernanceWriteExt;
 
 use super::fixture::{grant, principal, ram_home, OWNER, SCOPE, VIEWER};
 
@@ -29,11 +31,12 @@ fn an_empty_grant_read_cannot_certify_isolation_after_access_arrives() {
                 .unwrap()
                 .0
         });
-        home.govern(|tx| tx.add_member(supplier, team)).unwrap();
+        home.govern(|tx| tx.set_member(supplier, team, true))
+            .unwrap();
         let holder = match exposure {
             Exposure::Direct => supplier,
             Exposure::ViaNewGrant => {
-                home.govern(|tx| tx.add_member(team, org)).unwrap();
+                home.govern(|tx| tx.set_member(team, org, true)).unwrap();
                 org
             }
             Exposure::ViaNewMembership => org,
@@ -67,9 +70,9 @@ fn an_empty_grant_read_cannot_certify_isolation_after_access_arrives() {
                         Exposure::Direct | Exposure::ViaNewGrant => {
                             home.govern(|tx| tx.grant(&access)).map(|_| ())?
                         }
-                        Exposure::ViaNewMembership => {
-                            home.govern(|tx| tx.add_member(team, org)).map(|_| ())?
-                        }
+                        Exposure::ViaNewMembership => home
+                            .govern(|tx| tx.set_member(team, org, true))
+                            .map(|_| ())?,
                     }
                     after_race = Some(worth_query_ops::OpsHome::new(&home).media_counters());
                 }
@@ -140,15 +143,17 @@ fn group_ranges_include_transitive_additions_and_removals() {
             .unwrap()
             .0
     });
-    home.govern(|tx| tx.add_member(who, team)).unwrap();
+    home.govern(|tx| tx.set_member(who, team, true)).unwrap();
     let mut both = vec![team, org];
     both.sort();
     let mut seen = Vec::new();
     home.govern(|tx| {
         seen.push(tx.principal_groups(who)?);
         match seen.len() {
-            1 => home.govern(|tx| tx.add_member(team, org)).map(|_| ()),
-            2 => home.govern(|tx| tx.remove_member(team, org)).map(|_| ()),
+            1 => home.govern(|tx| tx.set_member(team, org, true)).map(|_| ()),
+            2 => home
+                .govern(|tx| tx.set_member(team, org, false))
+                .map(|_| ()),
             _ => Ok(()),
         }
     })

@@ -7,6 +7,8 @@
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_ops::OpsSessionExt;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::{Ability, Disclosed, EntityRef, Rights, Timestamp};
 use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, Run, Session, SnapshotRead};

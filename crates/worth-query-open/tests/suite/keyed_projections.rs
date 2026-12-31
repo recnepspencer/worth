@@ -278,10 +278,12 @@ fn merge_and_revert(change: BranchEdit, merged: [u64; 2], reverted: [u64; 2]) {
     let commit = s.pin().unwrap().commit();
     branches.switch(MAIN).unwrap();
     edit(&s, |w| w.set(features[1], Feature::BINDING, text("half")));
-    let plan = branches.review(fork).unwrap();
+    let plan = branches
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
     assert!(plan.conflicts().is_empty(), "{:?}", plan.conflicts());
     branches
-        .merge_branch(fork, Some(plan.digest()), None)
+        .merge_branch(fork, Some(plan.digest().unwrap()), None)
         .unwrap();
     assert_eq!(values(&s, features), merged);
     drop(plan);

@@ -7,6 +7,8 @@ use worth_query_decl::{
 #[worth(name = "mount.item")]
 pub struct Item {
     pub count: i64,
+    pub file: Option<worth_query_decl::BlobField<i64>>,
+    pub token: Option<worth_query_decl::SecretField<i64>>,
 }
 
 #[derive(WorthQuery)]
@@ -17,9 +19,15 @@ pub struct Stock;
 #[worth(name = "mount.order", writes(Item))]
 pub struct Order {}
 
+#[derive(WorthAction)]
+#[worth(name = "mount.named_order", writes(Item))]
+pub struct NamedOrder {
+    pub count: i64,
+}
+
 worth_program! {
     pub struct Store;
-    name: "store", entities: [Item], actions: [Order], queries: [Stock],
+    name: "store", entities: [Item], actions: [Order, NamedOrder], queries: [Stock],
     authorization: BranchAuthorization::all_from(RebacPolicy::new())
 }
 worth_program! {
@@ -35,7 +43,6 @@ impl QueryCodec<Stock> for Json {
     }
 }
 impl ActionCodec<Order> for Json {
-    type Input = ();
     type Output = ();
 }
 

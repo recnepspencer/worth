@@ -81,13 +81,16 @@ fn preview(hiding: bool) -> (usize, String) {
             .and_then(Acted::executed);
         edit.expect("the edit lands");
     }
+    use worth_query_ops::OpsReadExt;
     let reader = home.session(reader).expect("a session opens");
-    assert!(reader.pin().expect("pins").exists(public).expect("reads"));
-    let review = reader.branches().review(review).expect("previews");
-    let landed = (
-        review.landed(),
-        review.landed_values(),
-        review.landed_edges(),
-    );
+    let before = reader.pin().expect("pins");
+    assert!(before.exists(public).expect("reads"));
+    let review = reader
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(review))
+        .expect("previews");
+    let landed = review
+        .with_candidate(|p| Ok((p.diff_from(&before)?, p.edge_diff_from(&before)?)))
+        .ok();
     (review.conflicts().len(), format!("{landed:?}"))
 }

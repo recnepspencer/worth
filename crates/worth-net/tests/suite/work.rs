@@ -8,11 +8,11 @@ use std::{
     time::Duration,
 };
 use worth_net::*;
-use worth_query_host::{Error as HostError, RawBytes, Run, TickSpan, MAIN};
+use worth_query_host::{Error as HostError, Run, TickSpan, MAIN};
 use worth_query_ops::OpsDraftExt;
 use worth_query_ops::{
-    Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectPayload, IdempotencyKey,
-    MissedTicks, Probe, ReconcileOutcome, Temporal,
+    Dispatch, DriverOutcome, EffectDriver, EffectIntent, IdempotencyKey, MissedTicks, Probe,
+    ReconcileOutcome, Temporal,
 };
 
 fn schedule(w: &World, name: &[u8], at: u64) -> Test {
@@ -169,16 +169,10 @@ fn bounded_driver_settles_and_reconciles_by_key_without_resending() -> Test {
     d.set_effect_driver(Provider(tx));
     assert!(!d.pump()?);
     let session = w.home.session(w.author)?;
-    for operation in 0..17 {
-        let intent = EffectIntent {
-            destination: 7,
-            operation,
-            payload: EffectPayload::Inline(RawBytes::try_new(vec![1])?),
-            max_sends: None,
-        };
+    for sequence in 0..17u64 {
         session
             .act(Run::fresh(w.row, Notify {}), |draft, _| {
-                draft.send_effect(intent.clone())
+                draft.send(&bank_program::AlertOne { sequence })
             })?
             .executed()?;
     }
@@ -245,16 +239,10 @@ fn a_driver_that_panics_stops_the_daemon_instead_of_losing_its_send() -> Test {
     let mut d = WorthNetDaemon::new(w.server(&Keys::new()?, &Keys::new()?, b"reader")?)?;
     d.set_effect_driver(Broken);
     assert!(!d.pump()?);
-    let intent = EffectIntent {
-        destination: 7,
-        operation: 0,
-        payload: EffectPayload::Inline(RawBytes::try_new(vec![1])?),
-        max_sends: None,
-    };
     w.home
         .session(w.author)?
         .act(Run::fresh(w.row, Notify {}), |draft, _| {
-            draft.send_effect(intent.clone())
+            draft.send(&bank_program::AlertOne { sequence: 0 })
         })?
         .executed()?;
     for _ in 0..8 {

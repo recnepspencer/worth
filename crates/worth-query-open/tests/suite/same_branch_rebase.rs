@@ -6,6 +6,7 @@
 //! the two break together refuses the second.
 
 use std::cell::Cell;
+use worth_query_ops::OpsCommittedExt;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{Acted, Run, Session, SnapshotRead};

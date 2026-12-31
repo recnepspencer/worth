@@ -98,14 +98,15 @@ fn adoption_checks_the_absorbed_slot_against_the_parent_plan() {
     let gesture = w.s.begin_gesture().unwrap();
     for mode in [RELEASE, REOPEN] {
         gesture
-            .act(Run::fresh(gesture.principal(), Ship {}), |d, _| {
-                d.set(w.order, Order::MODE, mode)
-            })
+            .act(
+                Run::fresh(gesture.pin().unwrap().principal(), Ship {}),
+                |d, _| d.set(w.order, Order::MODE, mode),
+            )
             .and_then(Acted::executed)
             .unwrap();
     }
     assert_eq!(histories(&gesture.pin().unwrap()).unwrap().len(), 2);
-    refuses(&w, || gesture.adopt().map(drop));
+    refuses(&w, || gesture.adopt(None).map(drop));
 }
 
 #[test]
@@ -116,6 +117,9 @@ fn an_imported_keeper_cannot_absorb_a_slot_in_the_merged_set() {
     let b = w.s.branches();
     b.switch(MAIN).unwrap();
     w.price(55);
-    refuses(&w, || b.review(source).map(drop));
+    refuses(&w, || {
+        b.review(worth_query_host::ReviewTarget::Merge(source))
+            .map(drop)
+    });
     refuses(&w, || b.merge_branch(source, None, None).map(drop));
 }

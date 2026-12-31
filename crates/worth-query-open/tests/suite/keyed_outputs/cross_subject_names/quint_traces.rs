@@ -3,6 +3,7 @@
 use super::*;
 use std::collections::BTreeMap;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsReadExt;
 
 const FIRST: &str = "a<w#1 b<w#2";
 const SECOND: &str = "c<w#1 d<w#2";

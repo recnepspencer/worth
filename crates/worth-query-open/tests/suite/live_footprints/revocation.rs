@@ -4,6 +4,7 @@
 
 use std::sync::atomic::Ordering;
 use std::time::Duration;
+use worth_query_ops::OpsLiveExt;
 
 use worth_query_host::{GrantTarget, Pace, TickSpan};
 
@@ -61,21 +62,21 @@ fn restoring_the_same_grant_cannot_release_output_queued_before_revocation() {
     let (mut page, calls) = held(open());
     assert_eq!(page.poll(), Seen::Rows(1));
     let queued = page.delivery().unwrap();
-    assert!(queued.posture().unwrap().is_some());
+    assert!(queued.is_continuous().unwrap());
     set(&editor, row, Account::RANK, 5);
     let target = GrantTarget::Scope(SCOPE);
     home.govern(|tx| tx.revoke(target, worth_query_host::grant_named(b"viewer")))
         .unwrap();
-    assert!(queued.posture().unwrap().is_none());
+    assert!(!queued.is_continuous().unwrap());
     grant(&home, ("viewer", viewer.principal()), VIEWER, target);
     assert_eq!(calls.load(Ordering::SeqCst), 3);
-    assert!(queued.posture().unwrap().is_none());
+    assert!(!queued.is_continuous().unwrap());
     assert_eq!(page.poll(), Seen::Rows(1));
     assert_eq!(
         page.rows()[0].value(Account::RANK).unwrap().present(),
         Some(5)
     );
-    assert!(queued.posture().unwrap().is_none());
+    assert!(!queued.is_continuous().unwrap());
     let fresh = open();
-    assert!(fresh.delivery().unwrap().posture().unwrap().is_some());
+    assert!(fresh.delivery().unwrap().is_continuous().unwrap());
 }

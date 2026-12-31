@@ -1,5 +1,6 @@
 //! The signing action writes rows the source created and the target lacks.
 use super::*;
+use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 impl Release {
     /// Two rows created on the feature branch after it left `main`.
@@ -31,7 +32,7 @@ fn rows_created_on_the_source_are_signed_and_released_in_one_commit() {
     let [part, material] = r.source_born();
     let p = r
         .signed_with(1, |d| {
-            assert_eq!(d.row(part)?.amount, 10);
+            assert_eq!(d.get_row(part)?.unwrap().amount, 10);
             d.set(part, Entry::AMOUNT, 11)?;
             d.put(material, Entry { amount: 21 })?;
             d.relate::<Cites>(part, material)?;

@@ -1,4 +1,6 @@
-use worth_query_host::{Acted, ObservedValue, ReportStatus, Run, MAIN};
+use worth_query_host::{Acted, Run, MAIN};
+use worth_query_ops::OpsSessionExt;
+use worth_query_ops::{ObservedValue, ReportStatus};
 
 use super::{health, Assign, Label, Worker, World};
 use crate::suite::fixture::{entrant, text};
@@ -116,13 +118,19 @@ fn fast_forward_keeps_live_reports_and_stale_floors_until_undo_or_redo() {
         ReportStatus::Superseded
     );
     assert_eq!(w.read(), stale);
-    w.planner.undo(&w.planner.branch_head().unwrap()).unwrap();
+    w.planner
+        .history()
+        .undo(&w.planner.branch_head().unwrap())
+        .unwrap();
     assert_eq!(label(), ObservedValue::Absent);
     assert_eq!(w.read(), ObservedValue::Absent);
     assert_eq!(
         w.worker.report(1, health(1)).unwrap(),
         ReportStatus::Accepted
     );
-    w.planner.redo(&w.planner.branch_head().unwrap()).unwrap();
+    w.planner
+        .history()
+        .redo(&w.planner.branch_head().unwrap())
+        .unwrap();
     assert_eq!(w.read(), ObservedValue::Absent);
 }

@@ -1,48 +1,48 @@
 error[E0277]: `Program` does not declare `Extra` as `worth_query_decl::Action`
-  --> tests/suite/ui/signed_handles.rs:22:47
+  --> tests/suite/ui/signed_handles.rs:23:47
    |
-22 |     let _ = r.plan_signed_merge(m,[0;32], id, Extra{}, |_,_| Ok(()));
+23 |     let _ = r.plan_signed_merge(m,[0;32], id, Extra{}, |_,_| Ok(()));
    |               -----------------               ^^^^^^^ not declared as `worth_query_decl::Action` by this scope
    |               |
    |               required by a bound introduced by this call
    |
 help: the trait `worth_query_decl::__macro::ListedIn<Program, worth_query_decl::Action>` is not implemented for `Extra`
-  --> tests/suite/ui/signed_handles.rs:15:1
+  --> tests/suite/ui/signed_handles.rs:16:1
    |
-15 | pub struct Extra {}
+16 | pub struct Extra {}
    | ^^^^^^^^^^^^^^^^
    = note: list `Extra` as `worth_query_decl::Action` directly or include its part
 help: the trait `worth_query_decl::__macro::ListedIn<Program, worth_query_decl::Action>` is implemented for `Sign`
-  --> tests/suite/ui/signed_handles.rs:16:1
+  --> tests/suite/ui/signed_handles.rs:17:1
    |
-16 | / worth_program! {
-17 | |     pub struct Program;
-18 | |     name:"sign",entities:[Entry,Other],actions:[Sign],
+17 | / worth_program! {
+18 | |     pub struct Program;
+19 | |     name:"sign",entities:[Entry,Other],actions:[Sign],
    | |____________________________________________________^
    = note: required for `Program` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::Action, Extra>`
    = note: required for `Program` to implement `Declares<worth_query_decl::Action, Extra>`
-note: required by a bound in `worth_query_host::session::signed::<impl RefTransaction<'_, P>>::plan_signed_merge`
-  --> $WORKSPACE/crates/worth-query-host/src/session/signed.rs
+note: required by a bound in `plan_signed_merge`
+  --> $WORKSPACE/crates/worth-query-ops/src/ext/gov.rs
    |
-   |     pub fn plan_signed_merge<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
-   |            ----------------- required by a bound in this associated function
+   |     fn plan_signed_merge<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
+   |        ----------------- required by a bound in this associated function
 ...
-   |         P: Declares<Action, A>,
-   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::session::signed::<impl RefTransaction<'_, P>>::plan_signed_merge`
+   |         P: Declares<Action, A>;
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `OpsRefTransactionExt::plan_signed_merge`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/signed_handles.rs:25:70
+  --> tests/suite/ui/signed_handles.rs:26:70
    |
-25 |     let _ = r.plan_signed_merge(m,[0;32], id, Sign{}, |d,_| d.insert(Other{amount:1}).map(drop));
+26 |     let _ = r.plan_signed_merge(m,[0;32], id, Sign{}, |d,_| d.insert(Other{amount:1}).map(drop));
    |                                                               ------ ^^^^^^^^^^^^^^^ expected `Entry`, found `Other`
    |                                                               |
    |                                                               arguments to this method are incorrect
    |
 help: the return type of this call is `Other` due to the type of the argument passed
-  --> tests/suite/ui/signed_handles.rs:25:61
+  --> tests/suite/ui/signed_handles.rs:26:61
    |
-25 |     let _ = r.plan_signed_merge(m,[0;32], id, Sign{}, |d,_| d.insert(Other{amount:1}).map(drop));
+26 |     let _ = r.plan_signed_merge(m,[0;32], id, Sign{}, |d,_| d.insert(Other{amount:1}).map(drop));
    |                                                             ^^^^^^^^^---------------^
    |                                                                      |
    |                                                                      this argument influences the return type of `insert`
@@ -53,9 +53,9 @@ note: method defined here
    |            ^^^^^^
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/signed_handles.rs:28:36
+  --> tests/suite/ui/signed_handles.rs:29:36
    |
-28 |     let _ = s.prepare_signed_merge(a,None,|_|Ok(()));
+29 |     let _ = s.prepare_signed_merge(a,None,|_|Ok(()));
    |               -------------------- ^ expected `&SignedMergePlan<Program, _>`, found `&ActionPlan<Sign>`
    |               |
    |               arguments to this method are incorrect
@@ -63,15 +63,15 @@ error[E0308]: mismatched types
    = note: expected reference `&SignedMergePlan<Program, _>`
               found reference `&ActionPlan<Sign>`
 note: method defined here
-  --> $WORKSPACE/crates/worth-query-host/src/session/signed.rs
+  --> $WORKSPACE/crates/worth-query-ops/src/ext/session_ops.rs
    |
-   |     pub fn prepare_signed_merge<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow, R>(
-   |            ^^^^^^^^^^^^^^^^^^^^
+   |     fn prepare_signed_merge<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow, R>(
+   |        ^^^^^^^^^^^^^^^^^^^^
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/signed_handles.rs:34:36
+  --> tests/suite/ui/signed_handles.rs:35:36
    |
-34 |     let _ = s.publish_signed_merge(preview);
+35 |     let _ = s.publish_signed_merge(preview);
    |               -------------------- ^^^^^^^ expected `StagedSignedMerge<Program>`, found `StagedPreview<Program, ()>`
    |               |
    |               arguments to this method are incorrect
@@ -79,15 +79,15 @@ error[E0308]: mismatched types
    = note: expected struct `StagedSignedMerge<Program>`
               found struct `StagedPreview<Program, ()>`
 note: method defined here
-  --> $WORKSPACE/crates/worth-query-host/src/session/signed.rs
+  --> $WORKSPACE/crates/worth-query-ops/src/ext/session_ops.rs
    |
-   |     pub fn publish_signed_merge(
-   |            ^^^^^^^^^^^^^^^^^^^^
+   |     fn publish_signed_merge(
+   |        ^^^^^^^^^^^^^^^^^^^^
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/signed_handles.rs:35:36
+  --> tests/suite/ui/signed_handles.rs:36:36
    |
-35 |     let _ = s.publish_signed_merge(digest);
+36 |     let _ = s.publish_signed_merge(digest);
    |               -------------------- ^^^^^^ expected `StagedSignedMerge<Program>`, found `ApprovalDigest`
    |               |
    |               arguments to this method are incorrect
@@ -95,19 +95,19 @@ error[E0308]: mismatched types
    = note: expected struct `StagedSignedMerge<Program>`
               found struct `ApprovalDigest`
 note: method defined here
-  --> $WORKSPACE/crates/worth-query-host/src/session/signed.rs
+  --> $WORKSPACE/crates/worth-query-ops/src/ext/session_ops.rs
    |
-   |     pub fn publish_signed_merge(
-   |            ^^^^^^^^^^^^^^^^^^^^
+   |     fn publish_signed_merge(
+   |        ^^^^^^^^^^^^^^^^^^^^
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/signed_handles.rs:38:36
+  --> tests/suite/ui/signed_handles.rs:39:36
    |
-37 | fn cross<P:WorthProgram,Q:WorthProgram>(s:&Session<P>, stage:StagedSignedMerge<Q>) {
+38 | fn cross<P:WorthProgram,Q:WorthProgram>(s:&Session<P>, stage:StagedSignedMerge<Q>) {
    |          -              - found type parameter
    |          |
    |          expected type parameter
-38 |     let _ = s.publish_signed_merge(stage);
+39 |     let _ = s.publish_signed_merge(stage);
    |               -------------------- ^^^^^ expected `StagedSignedMerge<P>`, found `StagedSignedMerge<Q>`
    |               |
    |               arguments to this method are incorrect
@@ -117,35 +117,35 @@ error[E0308]: mismatched types
    = note: a type parameter was expected, but a different one was found; you might be missing a type parameter or trait bound
    = note: for more information, visit https://doc.rust-lang.org/book/ch10-02-traits.html#traits-as-parameters
 note: method defined here
-  --> $WORKSPACE/crates/worth-query-host/src/session/signed.rs
+  --> $WORKSPACE/crates/worth-query-ops/src/ext/session_ops.rs
    |
-   |     pub fn publish_signed_merge(
-   |            ^^^^^^^^^^^^^^^^^^^^
+   |     fn publish_signed_merge(
+   |        ^^^^^^^^^^^^^^^^^^^^
 
 error: lifetime may not live long enough
-  --> tests/suite/ui/signed_handles.rs:31:46
+  --> tests/suite/ui/signed_handles.rs:32:46
    |
-31 |     let _ = s.inspect_signed_merge(p,|_,view|Ok(view));
+32 |     let _ = s.inspect_signed_merge(p,|_,view|Ok(view));
    |                                         -----^^^^^^^^ returning this value requires that `'1` must outlive `'2`
    |                                         |   |
    |                                         |   return type of closure is Result<&'2 PreviewSnapshot<'_, Program>, worth_query_host::Error>
    |                                         has type `&'1 PreviewSnapshot<'_, Program>`
 
 error: lifetime may not live long enough
-  --> tests/suite/ui/signed_handles.rs:31:46
+  --> tests/suite/ui/signed_handles.rs:32:46
    |
-31 |     let _ = s.inspect_signed_merge(p,|_,view|Ok(view));
+32 |     let _ = s.inspect_signed_merge(p,|_,view|Ok(view));
    |                                         -----^^^^^^^^ returning this value requires that `'3` must outlive `'4`
    |                                         |   |
    |                                         |   return type of closure is Result<&PreviewSnapshot<'4, Program>, worth_query_host::Error>
    |                                         has type `&PreviewSnapshot<'3, Program>`
 
 error[E0382]: use of moved value: `stage`
-  --> tests/suite/ui/signed_handles.rs:42:36
+  --> tests/suite/ui/signed_handles.rs:43:36
    |
-40 | fn twice<P:WorthProgram>(s:&Session<P>, stage:StagedSignedMerge<P>) {
+41 | fn twice<P:WorthProgram>(s:&Session<P>, stage:StagedSignedMerge<P>) {
    |                                         ----- move occurs because `stage` has type `StagedSignedMerge<P>`, which does not implement the `Copy` trait
-41 |     let _ = s.publish_signed_merge(stage);
-   |                                    ----- value moved here
 42 |     let _ = s.publish_signed_merge(stage);
+   |                                    ----- value moved here
+43 |     let _ = s.publish_signed_merge(stage);
    |                                    ^^^^^ value used here after move

@@ -1,12 +1,18 @@
 use super::*;
 
 fn undo(session: &Session<Cad>) {
-    session.undo(&session.branch_head().unwrap()).unwrap();
+    session
+        .history()
+        .undo(&session.branch_head().unwrap())
+        .unwrap();
 }
 
 fn redo(session: &Session<Cad>) {
     assert!(matches!(
-        session.redo(&session.branch_head().unwrap()).unwrap(),
+        session
+            .history()
+            .redo(&session.branch_head().unwrap())
+            .unwrap(),
         HistoryStep::Moved { .. }
     ));
 }
@@ -30,17 +36,17 @@ fn closing_a_gesture_releases_every_future_and_only_adopts_the_selected_head() {
         assert_eq!(head_y(&session, bolt), 20);
         redo(&session);
         assert_eq!(head_y(&session, bolt), 3);
-        let lines = session.lines().unwrap();
+        let lines = session.history().lines().unwrap();
         assert_eq!(lines.len(), 2);
         session.branches().switch(MAIN).unwrap();
         match close {
             "adopt" => {
-                gesture.adopt().unwrap();
+                gesture.adopt(None).unwrap();
             }
             "cancel" => gesture.cancel().unwrap(),
             _ => drop(gesture),
         }
-        assert!(session.lines().unwrap().is_empty(), "{close}");
+        assert!(session.history().lines().unwrap().is_empty(), "{close}");
         for line in lines {
             assert!(session.branches().switch(line.line()).is_err());
         }
@@ -70,7 +76,7 @@ fn repeated_gestures_never_displace_published_history_even_at_capacity() {
     let bolt = bolt(&session);
     set_y(&session, bolt, 1);
     undo(&session);
-    let kept = session.lines().unwrap();
+    let kept = session.history().lines().unwrap();
     assert_eq!(kept.len(), 1);
     redo(&session);
     for i in 1..=262 {
@@ -81,13 +87,13 @@ fn repeated_gestures_never_displace_published_history_even_at_capacity() {
         set_y(&session, bolt, i + 1);
         session.branches().switch(MAIN).unwrap();
         if i % 2 == 0 {
-            gesture.adopt().unwrap();
+            gesture.adopt(None).unwrap();
         } else {
             gesture.cancel().unwrap();
         }
-        assert_eq!(session.lines().unwrap(), kept);
+        assert_eq!(session.history().lines().unwrap(), kept);
     }
-    session.checkout_history(kept[0].line()).unwrap();
+    session.history().checkout(kept[0].line()).unwrap();
     assert_eq!(head_y(&session, bolt), 1);
     session.branches().switch(MAIN).unwrap();
     undo(&session);
@@ -107,14 +113,14 @@ fn recovery_discards_flushed_gesture_futures_with_the_abandoned_gesture() {
     session.branches().switch(gesture.branch()).unwrap();
     set_y(&session, bolt, 2);
     undo(&session);
-    let line = session.lines().unwrap()[0].line();
+    let line = session.history().lines().unwrap()[0].line();
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     std::mem::forget(gesture);
     drop((home, session));
     disk.crash();
     let home = open_on(RamMedia::new(&disk), config());
     let session = home.session(editor).unwrap();
-    assert!(session.lines().unwrap().is_empty());
+    assert!(session.history().lines().unwrap().is_empty());
     assert!(session.branches().switch(line).is_err());
     assert_eq!(head_y(&session, bolt), 0);
 }

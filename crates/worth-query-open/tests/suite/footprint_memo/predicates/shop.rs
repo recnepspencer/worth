@@ -1,5 +1,6 @@
 //! What the suite asks of the shop's solids, and the recipes that answer.
 use std::sync::{Arc, OnceLock};
+use worth_query_ops::OpsQueryPageExt;
 
 use worth_query_decl::{Answer, WorthBinaryValue};
 use worth_query_host::{Cursor, RawBytes};
@@ -147,7 +148,7 @@ pub(super) fn pages<W: WorthProducer>(r: &Confined<'_, Shop, W>) -> Result<u64, 
         let Some(next) = page.next() else {
             return Ok(answer);
         };
-        page = r.query_after(query(), next)?;
+        page = r.query_with(query(), worth_query_host::QueryOptions::After(next))?;
     }
 }
 
@@ -178,18 +179,27 @@ fn measure(
             let first = r.query(query())?;
             let answer = probe(r)?;
             watch.hold.pause();
-            let rest = r.query_after(query(), first.next().unwrap())?;
+            let rest = r.query_with(
+                query(),
+                worth_query_host::QueryOptions::After(first.next().unwrap()),
+            )?;
             assert!(rest.rows().is_empty(), "shown under rights that are gone");
             answer
         }
         Look::After(cursor, ceiling) => {
             let cursor = Cursor::from_bytes(cursor.as_bytes());
-            let last = r.query_after(Low { ceiling: *ceiling }, &cursor)?;
+            let last = r.query_with(
+                Low { ceiling: *ceiling },
+                worth_query_host::QueryOptions::After(&cursor),
+            )?;
             last.rows()[0].value(Solid::HEIGHT)?.present().unwrap() as u64
         }
         Look::Digits => {
             let mut digits = 0;
-            for row in r.query_all(Low { ceiling: 9 })? {
+            for row in r
+                .query_with(Low { ceiling: 9 }, worth_query_host::QueryOptions::All)?
+                .into_rows()
+            {
                 digits = digits * 10 + row.value(Solid::HEIGHT)?.present().unwrap() as u64;
             }
             digits

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use worth_query_decl::{Ability, EntityId, Rights, ScopeKey};
 use worth_query_host::{Grant, GrantTarget};
 use worth_query_ops::CausalBudget;
+use worth_query_ops::OpsReadExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 const HIDDEN: ScopeKey = ScopeKey::__from_raw_storage(0x7001);

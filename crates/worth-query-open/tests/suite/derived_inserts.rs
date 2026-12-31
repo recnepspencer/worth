@@ -5,10 +5,12 @@ use worth_query_decl::{
     lowering::IndexKind, worth_program, Action, BoundedString, BranchAuthorization, Declares,
     Entity, EntityId, ProgramDecl, RebacPolicy, WorthAction, WorthEntity, WorthProgram, WorthQuery,
 };
-use worth_query_host::{Acted, QueryPlan, Run, SnapshotRead};
+use worth_query_host::{Acted, Run, SnapshotRead};
 use worth_query_open::DirectoryMode::{CreateOnly, ExistingOnly};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::OpsQueryPageExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::QueryPlan;
 
 #[derive(WorthEntity)]
 #[worth(name = "orders.line", unique(number), unique(sku, revision))]

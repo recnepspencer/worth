@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_ops::{OpsLiveExt, OpsSessionExt};
 
 use worth_query_decl::{EntityRef, IndexProbe};
 use worth_query_host::{Acted, Error, Frame, Home, Pace, Run, Session, Tick};

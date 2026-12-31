@@ -31,7 +31,7 @@ fn consumer_manifest_names_only_the_facade_crates() {
         assert!(
             matches!(
                 dep,
-                "worth-query-decl" | "worth-query-host" | "worth-macros"
+                "worth-query-decl" | "worth-query-host" | "worth-query-ops" | "worth-macros"
             ),
             "consumer depends on {dep}"
         );

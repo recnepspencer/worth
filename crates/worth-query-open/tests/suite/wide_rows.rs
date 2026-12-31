@@ -4,11 +4,10 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, RebacPolicy, ScopeKey, WorthAction, WorthEntity,
     WorthQuery,
 };
-use worth_query_host::{
-    Acted, ChangeKind, Frame, GrantTarget, Pace, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, ChangeKind, Frame, GrantTarget, Pace, Run, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 use super::fixture::{clock, grant, HOME};
 
@@ -222,7 +221,7 @@ fn an_edit_of_the_last_field_of_a_wide_row_is_reported_and_folded() {
     let mut fold = editor
         .live(AllWide, Pace::immediate())
         .unwrap()
-        .fold(Wide::F70);
+        .with_fold(Wide::F70);
     fold.poll().unwrap();
     assert_eq!(fold.folded().unwrap().sum, 1);
     (editor.act(Run::fresh(editor.principal(), Edit {}), |w, _| {

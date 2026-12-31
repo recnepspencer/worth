@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::OpsSessionExt;
 
 #[test]
 fn a_change_survives_a_poll_refused_at_any_step_and_is_told_once() {

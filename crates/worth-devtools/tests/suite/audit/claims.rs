@@ -91,7 +91,11 @@ fn audit_preserves_real_gate_bypass_and_scoped_ci_write() {
         hex(ancestor)
     );
     write(&note, 1);
-    let digest = branches.review(source).expect("preview").digest();
+    let digest = branches
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .expect("preview")
+        .digest()
+        .expect("digest");
     branches
         .merge_branch(source, Some(digest), None)
         .expect("land");

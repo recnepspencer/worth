@@ -2,7 +2,6 @@
 //! a successful sync. Reopen the same directory in a different process.
 use super::super::super::{
     directory_open::in_directory,
-    effects_and_schedules::intent,
     fixture::{clock, HOME},
 };
 use super::super::program::{member, Reserve, TELLER};
@@ -20,7 +19,7 @@ use std::{
 use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::{Acted, Run, RunKey, Session};
 use worth_query_open::{CursorKey, FsMedia, HomeConfig};
-use worth_query_ops::OpsDraftExt;
+use worth_query_ops::OpsDraftAdvancedExt;
 use worth_store::{
     AchievedDurability, Error, Media, MediaCounterObserver, SyncStrength, WriterLease,
 };
@@ -46,7 +45,7 @@ fn reserve(session: &Session<Bank>, owner: EntityRef<Account>) -> Acted<i128> {
                     100
                 );
                 w.insert(allocation(owner, 7, -60))?;
-                w.send_effect(intent(60))?;
+                w.send(&crate::suite::bank_world::program::BankNotice { operation: 60 })?;
                 Ok(
                     w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(
                         owner,

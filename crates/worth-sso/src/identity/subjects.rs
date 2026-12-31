@@ -9,7 +9,7 @@ use super::{
 use crate::Error;
 use worth_query_decl::EntityId;
 use worth_query_host::{Draft, GovernanceTx, PrincipalStatus, RefusalKind};
-use worth_query_ops::OpsGovernanceTxExt;
+use worth_query_ops::{OpsDraftAdvancedExt, OpsGovernanceTxExt};
 
 /// A person or service an organization signs in, named for good.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]

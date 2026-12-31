@@ -7,6 +7,7 @@
 
 use crate::suite::one_job::AskOnce;
 use std::num::NonZeroUsize;
+use worth_query_host::SnapshotRead;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{Acted, Error, Home, PinnedSnapshot, Run};

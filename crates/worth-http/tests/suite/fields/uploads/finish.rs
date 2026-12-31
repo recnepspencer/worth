@@ -188,7 +188,7 @@ fn check_completion(w: &World, token: &str, expired: bool) -> Test {
         }
     }
     let viewer = w.home.session(w.viewer)?;
-    let denied = viewer.upload_offset(staged(token)?);
+    let denied = worth_query_host::BlobUpload::offset(&viewer, staged(token)?);
     assert!(matches!(denied, Err(e) if e.spec().code == "STORE_LEASE_MISSING"));
     Ok(())
 }
@@ -199,7 +199,8 @@ fn finished_tickets_survive_lost_acknowledgements_until_expiry() -> Test {
     let w = open(&disk, 1, true)?;
     let pending = create(&w)?;
     let attached = create(&w)?;
-    let mut writer = w.home.session(w.owner)?.resume_upload(staged(&pending)?)?;
+    let mut writer =
+        worth_query_host::BlobUpload::resume(&w.home.session(w.owner)?, staged(&pending)?)?;
     writer.push(b"awaiting attachment")?;
     writer.commit()?;
     {

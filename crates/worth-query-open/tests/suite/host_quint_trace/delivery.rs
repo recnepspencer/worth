@@ -67,7 +67,7 @@ fn overflow_rearms_and_revocation_during_delivery_owes_one_more_pass() {
             (
                 "ok",
                 i64::try_from(calls.load(SeqCst)).unwrap(),
-                flag(fence.posture().unwrap().is_some()),
+                flag(fence.is_continuous().unwrap()),
             ),
         );
     };

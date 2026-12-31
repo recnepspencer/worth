@@ -3,7 +3,7 @@
 use super::*;
 use worth_query_decl::lowering::WitnessedProducer;
 use worth_query_decl::Disclosed;
-use worth_query_host::SnapshotRead;
+use worth_query_ops::{OpsReadExt, OpsSessionExt, PinnedSnapshotOpsExt};
 
 /// A shop with one pair, and readers of its owners with and without the
 /// right to sensitive fields.
@@ -20,9 +20,13 @@ fn priced(cost: i64) -> (Shop, Vec<EntityRef<Block>>, [Session<Floor>; 2]) {
 }
 
 fn price(session: &Session<Floor>, block: EntityRef<Block>) -> Disclosed<Detailed<i64, Unpriced>> {
-    let page = session.pin().unwrap().pairs_of::<FindNear>(block).unwrap();
+    let page = session
+        .pin()
+        .unwrap()
+        .pairs::<FindNear>(worth_query_ops::PairQuery::Left(block))
+        .unwrap();
     let rows = page.complete().unwrap();
-    rows[0].value(Near::PRICE).unwrap()
+    rows[0].1.value(Near::PRICE).unwrap()
 }
 
 #[test]
@@ -91,11 +95,15 @@ fn every_reader_is_told_exactly_what_lean_tells_it() {
             _ => &[Ability::Read],
         };
         let reader = shop.reader("asked", rights, &scopes);
-        let page = reader.pin().unwrap().pairs_of::<FindNear>(ids[0]).unwrap();
+        let page = reader
+            .pin()
+            .unwrap()
+            .pairs::<FindNear>(worth_query_ops::PairQuery::Left(ids[0]))
+            .unwrap();
         let (rows, gaps) = page.into_parts();
         let payload = rows
             .first()
-            .map_or(0, |row| match row.value(Near::PRICE).unwrap() {
+            .map_or(0, |row| match row.1.value(Near::PRICE).unwrap() {
                 Disclosed::Withheld => 1,
                 Disclosed::Present(Detailed::Failed(_)) => 2,
                 Disclosed::Present(Detailed::Computed(_)) => 3,
@@ -114,7 +122,7 @@ fn every_reader_is_told_exactly_what_lean_tells_it() {
 /// own reads are charged.
 fn told_through(costs: [i64; 3]) -> (Vec<String>, usize) {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use worth_query_host::CancellationSource;
+    use worth_query_ops::CancellationSource;
     let (shop, ids, [reader, buyer]) = priced(costs[0]);
     let mut changes = reader.changes().unwrap();
     let wakes = Arc::new(AtomicUsize::new(0));
@@ -125,6 +133,8 @@ fn told_through(costs: [i64; 3]) -> (Vec<String>, usize) {
         })
         .unwrap();
     let job = reader
+        .pin()
+        .unwrap()
         .compute_job(
             crate::suite::fixture::budget(1 << 20, 1 << 20),
             CancellationSource::new().token(),

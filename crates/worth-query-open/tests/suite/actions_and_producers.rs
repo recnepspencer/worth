@@ -140,7 +140,7 @@ fn an_action_writes_only_the_rows_it_declares() {
     assert_eq!(editor.pin().unwrap().view(bolt).unwrap().x, 1);
     let supplier = editor
         .act(Run::fresh(bolt, Stray {}), |w, _| {
-            w.insert_home(Supplier { name: text("acme") })
+            w.insert(Supplier { name: text("acme") })
         })
         .and_then(Acted::executed)
         .map(|_| ());

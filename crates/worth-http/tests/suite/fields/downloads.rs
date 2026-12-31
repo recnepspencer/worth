@@ -126,7 +126,7 @@ fn a_partial_download_owns_the_last_gc_pin_through_its_final_byte() -> Test {
     let fork = work_branch(&w)?;
     // Leave the named branch as the sole durable owner. Undo the upload
     // and displace its redo history with an unrelated one-step line.
-    owner.undo(&owner.branch_head()?)?;
+    owner.history().undo(&owner.branch_head()?)?;
     owner
         .act(Run::fresh(w.owner, Edit {}), |d, _| {
             d.insert(Vault {
@@ -137,7 +137,7 @@ fn a_partial_download_owns_the_last_gc_pin_through_its_final_byte() -> Test {
             })
         })?
         .executed()?;
-    owner.undo(&owner.branch_head()?)?;
+    owner.history().undo(&owner.branch_head()?)?;
     get(&w, "", 404)?;
     let mut r = fork.server.reactor()?;
     let id = r.connect(None)?;

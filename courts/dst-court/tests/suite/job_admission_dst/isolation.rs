@@ -3,6 +3,7 @@
 use super::*;
 use worth_query_decl::{Ability, Rights};
 use worth_query_host::Grant;
+use worth_query_ops::OpsSessionExt;
 
 #[test]
 fn a_feature_lease_only_writes_its_dispatch_branch_even_after_reissue() {

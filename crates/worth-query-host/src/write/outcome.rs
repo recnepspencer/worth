@@ -55,8 +55,8 @@ impl<R> Acted<R> {
     }
 
     /// The write's answer and commit when this call ran it. An outcome
-    /// left to recovery returns [`worth_relational::Error::OutcomeUnknown`].
-    /// A keyed outcome that ran nothing returns [`Error::NotExecuted`].
+    /// left to recovery returns `worth_relational::Error::OutcomeUnknown`.
+    /// A keyed outcome that ran nothing returns `Error::not_executed()`.
     pub fn executed(self) -> Result<(R, Committed), Error> {
         match self {
             Self::Executed(answer, committed) => Ok((answer, committed)),

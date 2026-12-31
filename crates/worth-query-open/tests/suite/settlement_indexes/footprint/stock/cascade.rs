@@ -3,6 +3,7 @@
 use super::*;
 use std::sync::OnceLock;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsCommittedExt;
 
 fn edit(workers: usize, first: u64) -> ([i64; 3], usize) {
     let parent = Arc::<OnceLock<Id>>::default();

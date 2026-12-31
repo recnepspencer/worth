@@ -5,6 +5,7 @@
 
 use worth_query_decl::{Ability, Rights};
 use worth_query_host::{Acted, Grant, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_ops::OpsCommittedExt;
 
 use super::fixture::{
     editor_home, grant, part, principal, Cad, Edit, PartsAtX, EDITED_ELSEWHERE, EDITOR,

@@ -2,6 +2,7 @@
 //! only while that very question stands on the head the commit reaches, and
 //! only once the home's own check admits it.
 use std::cell::Cell;
+use worth_query_host::SnapshotRead;
 
 use super::fixture::{clock, config_at, grant, principal, OWNER, SCOPE, VIEWER};
 use worth_query_decl::{
@@ -149,7 +150,9 @@ impl Inventory {
         _: &EntityRef<Part>,
     ) -> Result<u64, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
     {
-        Ok(r.query_all(Parts)?.len() as u64)
+        Ok(r.query_with(Parts, worth_query_host::QueryOptions::All)?
+            .into_rows()
+            .len() as u64)
     }
 }
 
@@ -281,8 +284,8 @@ fn standing(s: &Session<Floor>, row: EntityRef<Inspection>) -> String {
     match s.pin().unwrap().standing(row).unwrap() {
         None => "absent".into(),
         Some(Standing::Open) => "open".into(),
-        Some(Standing::Current(found)) => format!("current {}", found.value()),
-        Some(Standing::Retired(found)) => format!("retired {:?}", found.historical()),
+        Some(Standing::Current { value: found, .. }) => format!("current {}", found),
+        Some(Standing::Retired { historical: found }) => format!("retired {:?}", found),
         Some(Standing::Expired { .. }) => "expired".into(),
     }
 }
@@ -354,7 +357,7 @@ fn undoing_the_edit_reopens_the_question_it_closed() {
     let row = w.ask();
     w.size(9);
     closed(w.answer(row, 6));
-    w.s.undo(&w.s.branch_head().unwrap()).unwrap();
+    w.s.history().undo(&w.s.branch_head().unwrap()).unwrap();
     w.answer(row, 6).unwrap();
     assert_eq!(w.standing(row), "current 6");
 }

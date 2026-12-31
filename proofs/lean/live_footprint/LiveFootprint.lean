@@ -5,7 +5,7 @@ discloses, and why a grouped fold kept incrementally is exactly a fresh
 grouping, touching at most two buckets per changed row; and why none of it
 depends on a field withheld from the audience.
 
-A live view (`Session::live`, `Live::fold`, `Live::group_by`) watches the
+A live view (`Session::live`, `Live::with_fold`, `Live::grouped`) watches the
 aspects of the fields its evaluation reads (`query::footprint`), so the
 release fence judges only changes to them, and tells only those the
 audience observes. An evaluation reads only rows whose read fields'
@@ -61,7 +61,7 @@ between two evaluations; the mutant negating it):
      admits a row, its key and folded field (`Serves::Page`,
      `Serves::Groups`, `query::footprint`, `Matcher::reading` in
      crates/worth-query-host/src/query/matcher.rs). Paths: `Session::live`
-     narrows on open; `Live::refold` (`fold`, `group_by`) re-narrows, and a
+     narrows on open; `Live::refold` (`with_fold`, `grouped`) re-narrows, and a
      fresh view narrows again at its first poll (`Live::watch`, `drive` in
      crates/worth-query-host/src/live/page.rs) through `LiveCursor::narrow` and
      `Subscription::narrow`. Mutants: a page's / a grouped view's footprint omits

@@ -7,6 +7,7 @@
 //! `const assert!` fixtures stay in `evolving_byte_uses`, where a building
 //! control forces `cargo build`.
 
+use worth_query_ops::OpsSessionExt;
 mod checks;
 pub(super) mod declared;
 mod positive_controls;
@@ -42,7 +43,7 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 166] = [
+const CHECK_ONLY_UI_FILES: [&str; 164] = [
     "witnessed_field_cannot_call_exists.rs",
     "platform_record_authority.rs",
     "platform_grant_cannot_be_forged.rs",
@@ -126,8 +127,6 @@ const CHECK_ONLY_UI_FILES: [&str; 166] = [
     "withdrawal_required.rs",
     "undo_without_head.rs",
     "undo_with_commit.rs",
-    "redo_with_branch.rs",
-    "forge_redo_offer.rs",
     "loan_escape.rs",
     "meter_fields.rs",
     "job_ticket_clone.rs",
@@ -280,7 +279,10 @@ fn part_actions_accept_only_their_declared_basis() {
         let who = session.principal();
         session.act(Run::fresh(who, Edit {}), |_, _| Ok(()))?;
         let shown = session.durable_shown()?;
-        session.act_reviewed::<Apply, _>(shown.head(), key, who, None, |_| Ok(()))?;
+        session.act(
+            worth_query_host::Run::reviewed(shown.head(), key, who, Apply {}),
+            |_, _| Ok(()),
+        )?;
         Ok(())
     }
     let _ = edit;

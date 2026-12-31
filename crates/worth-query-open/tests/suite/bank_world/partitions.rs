@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsReadExt;
 
 use super::super::fixture::text;
 use super::program::{

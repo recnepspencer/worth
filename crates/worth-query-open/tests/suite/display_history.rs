@@ -12,6 +12,7 @@ use worth_query_host::{
     PinnedSnapshot, ResolvedName, Run, Session, SnapshotRead,
 };
 use worth_query_open::{FsMedia, Media, OpenReport, RamDisk, RamMedia};
+use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
 use super::fixture::{config, directory, principal, OWNER};
 
@@ -148,14 +149,7 @@ fn display(
 
 fn check_history(s: &Session<Sheet>, expected: BranchHead, redo: &[BranchId]) {
     assert_eq!(s.branch_head().unwrap(), expected);
-    assert_eq!(
-        s.redo_choices(&expected)
-            .unwrap()
-            .iter()
-            .map(|offer| offer.line())
-            .collect::<Vec<_>>(),
-        redo
-    );
+    assert_eq!(s.history().futures(&expected).unwrap(), redo);
 }
 
 fn display_edit_then_undo(
@@ -177,7 +171,7 @@ fn display_edit_then_undo(
     let head = after_edit.head();
     assert_ne!(head, original);
     assert_eq!(edited.commit(), head);
-    assert!(s.redo_choices(&after_edit).unwrap().is_empty());
+    assert!(s.history().futures(&after_edit).unwrap().is_empty());
     assert_eq!(
         display(home, &edited, &faces, 17, scale),
         [0, 1, 2, 3, 4, 5]
@@ -186,7 +180,7 @@ fn display_edit_then_undo(
     assert!(display(home, &edited, &faces, 17, scale).is_empty());
     check_history(&s, after_edit, &[]);
     assert_eq!(
-        s.undo(&s.branch_head().unwrap()).unwrap(),
+        s.history().undo(&s.branch_head().unwrap()).unwrap(),
         HistoryStep::Moved {
             line,
             selected: true,
@@ -213,14 +207,7 @@ fn display_misses_leave_the_authored_undo_and_redo_intact_across_reopen() {
     let pending = s.pin().unwrap();
     let original = pending.commit();
     let after_undo = s.branch_head().unwrap();
-    assert_eq!(
-        s.redo_choices(&after_undo)
-            .unwrap()
-            .iter()
-            .map(|offer| offer.line())
-            .collect::<Vec<_>>(),
-        [line]
-    );
+    assert_eq!(s.history().futures(&after_undo).unwrap(), [line]);
     assert_eq!(display(&home, &pending, &faces, 10, 2), [0, 1, 2, 3, 4, 5]);
     // Both doors must use the retained edit even while the session shows the original.
     check_retained_edit(&edited, faces[0].0);
@@ -246,7 +233,7 @@ fn display_misses_leave_the_authored_undo_and_redo_intact_across_reopen() {
     );
     assert!(display(&home, &pin, &faces, 10, 2).is_empty());
     assert_eq!(
-        s.redo(&s.branch_head().unwrap()).unwrap(),
+        s.history().redo(&s.branch_head().unwrap()).unwrap(),
         HistoryStep::Moved {
             line,
             head: s.branch_head().unwrap(),
@@ -270,14 +257,7 @@ fn first_display_after_undo(path: &Path) -> Vec<u8> {
     let line = edited.branch();
     let after_undo = s.branch_head().unwrap();
     assert_eq!(after_undo.head(), pending.commit());
-    assert_eq!(
-        s.redo_choices(&after_undo)
-            .unwrap()
-            .iter()
-            .map(|offer| offer.line())
-            .collect::<Vec<_>>(),
-        [line]
-    );
+    assert_eq!(s.history().futures(&after_undo).unwrap(), [line]);
     // Same scale and rows as the edit. Only the first face changed on undo.
     assert_eq!(display(&home, &pending, &faces, 10, 2), [0]);
     check_history(&s, after_undo, &[line]);
@@ -320,14 +300,7 @@ fn cold_display_and_redo(path: &Path, input: &mut dyn Read) {
         .collect();
     let pending = s.branch_head().unwrap();
     assert_eq!(pending.head(), original);
-    assert_eq!(
-        s.redo_choices(&pending)
-            .unwrap()
-            .iter()
-            .map(|offer| offer.line())
-            .collect::<Vec<_>>(),
-        [line]
-    );
+    assert_eq!(s.history().futures(&pending).unwrap(), [line]);
     assert_eq!(
         worth_query_ops::OpsHome::new(&home)
             .memo_stats()
@@ -339,7 +312,7 @@ fn cold_display_and_redo(path: &Path, input: &mut dyn Read) {
     check_history(&s, pending, &[line]);
 
     assert_eq!(
-        s.redo(&s.branch_head().unwrap()).unwrap(),
+        s.history().redo(&s.branch_head().unwrap()).unwrap(),
         HistoryStep::Moved {
             line,
             head: s.branch_head().unwrap(),
@@ -351,7 +324,7 @@ fn cold_display_and_redo(path: &Path, input: &mut dyn Read) {
     assert_eq!((redone.branch(), redone.commit()), (line, head));
     let after_redo = s.branch_head().unwrap();
     assert_eq!(after_redo.head(), head);
-    assert!(s.redo_choices(&after_redo).unwrap().is_empty());
+    assert!(s.history().futures(&after_redo).unwrap().is_empty());
     assert_eq!(display(&home, &redone, &faces, 17, 2), [0]);
     check_history(&s, after_redo, &[]);
     assert!(display(&home, &redone, &faces, 17, 2).is_empty());

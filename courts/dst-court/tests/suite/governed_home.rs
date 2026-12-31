@@ -3,6 +3,7 @@
 //! ceremony the governance simulators share. Grants are installed through
 //! the home's own governance plane, never forged.
 
+use worth_query_host::SnapshotRead;
 mod clock;
 mod program;
 

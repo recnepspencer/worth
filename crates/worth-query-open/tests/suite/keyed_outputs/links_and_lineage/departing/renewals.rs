@@ -1,6 +1,7 @@
 //! A retired root can still have a recorded holder on one branch when
 //! the other branch has consumed it. Authored links distinguish the two.
 use super::*;
+use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
 fn retired() -> (World, History) {
     let w = start_with(terminal(&RamDisk::new()), 1);
@@ -37,7 +38,9 @@ fn a_merge_preserves_the_renewed_holder_and_its_authored_links() {
         let b = w.s.branches();
         b.switch(MAIN).unwrap();
         w.price(72);
-        let review = b.review(source).unwrap();
+        let review = b
+            .review(worth_query_host::ReviewTarget::Merge(source))
+            .unwrap();
         assert!(!review.fast_forward());
         let shown = review
             .with_candidate(|v| {
@@ -91,7 +94,9 @@ fn a_source_cannot_reuse_the_holder_of_a_root_consumed_on_the_target() {
     b.switch(MAIN).unwrap();
     consume(&w);
     let before = w.s.pin().unwrap().commit();
-    let preview = b.review(source).map(drop);
+    let preview = b
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .map(drop);
     let merge = b.merge_branch(source, None, None).map(drop);
     for result in [preview, merge] {
         assert!(
@@ -153,7 +158,9 @@ fn held_whole() -> World {
 
 fn merge_held(w: &World, source: worth_query_host::BranchId, expected: &[History]) {
     let b = w.s.branches();
-    let review = b.review(source).unwrap();
+    let review = b
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
     assert!(!review.fast_forward());
     let shown = review.with_candidate(|v| histories(v)).unwrap();
     assert_eq!(shown, expected);
@@ -225,7 +232,9 @@ fn links_join_an_ordinary_row_to_the_root_chosen_after_landing() {
     let b = w.s.branches();
     b.switch(MAIN).unwrap();
     w.price(90);
-    let review = b.review(source).unwrap();
+    let review = b
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
     let shown = review
         .with_candidate(|view| {
             let pair = histories(view)?;
@@ -334,7 +343,9 @@ fn merge_beside_successors(join: bool) {
     })
     .and_then(Acted::executed)
     .unwrap();
-    let review = b.review(source).unwrap();
+    let review = b
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
     assert!(!review.fast_forward());
     let shown = review
         .with_candidate(|v| {

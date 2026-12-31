@@ -1,15 +1,17 @@
 //! The approval account survives crash recovery. A later attempt evaluates
 //! the case on its own branch root and must still justify every answer.
+use worth_query_ops::OpsReadinessExt;
+use worth_query_ops::OpsSessionExt;
 mod plant;
 use super::fixture::{clock, config_at, grant, principal, EDITED_ELSEWHERE, OWNER};
 use plant::{ask, edit, open, part, part_until, Part, Plan, Plant, Release, Row, User};
 use std::{sync::Arc, time::Duration};
 use worth_query_decl::{Ability, Timestamp};
 use worth_query_host::{
-    Acted, ApprovalDiscard, ApprovalOutcome, ApprovalProgress, Error, GateReadiness, Home,
-    ReadinessReason, Run, RunKey, SnapshotRead,
+    Acted, ApprovalDiscard, ApprovalOutcome, Error, Home, Run, RunKey, SnapshotRead,
 };
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
+use worth_query_ops::{ApprovalProgress, GateReadiness, ReadinessReason};
 
 struct Review {
     disk: RamDisk,
@@ -72,7 +74,11 @@ impl Review {
     fn approve(&self) {
         for voter in &self.voters {
             assert_eq!(
-                voter.approve(&self.plan).unwrap().outcome(),
+                voter
+                    .branches()
+                    .approve(self.plan.proposal())
+                    .unwrap()
+                    .outcome(),
                 ApprovalOutcome::Counted
             );
         }
@@ -82,10 +88,12 @@ impl Review {
     }
     fn progress(&self, plan: &Plan) -> ApprovalProgress {
         self.owner
+            .branches()
             .approval_readiness(plan.proposal())
             .unwrap()
-            .approvals
-            .remove(0)
+            .details()
+            .approvals[0]
+            .clone()
             .1
     }
     fn land(&self, run: Option<worth_query_host::RunKey>) -> Result<Acted<()>, Error> {
@@ -183,9 +191,9 @@ fn supersession_names_only_a_disclosed_changed_output() {
                 .iter()
                 .all(|(_, why)| *why == ApprovalDiscard::PlanChanged));
         }
-        assert!(r.voters[0].approve(&r.plan).is_err());
+        assert!(r.voters[0].branches().approve(r.plan.proposal()).is_err());
         for voter in &r.voters {
-            voter.approve(&current).unwrap();
+            voter.branches().approve(current.proposal()).unwrap();
         }
         assert!(r.progress(&current).met());
         assert!(!r.progress(&r.plan).met());
@@ -226,7 +234,7 @@ fn persisted_approval_matches_the_lean_vector() {
         let r = Review::new(true);
         if scenario == 5 {
             for _ in 0..2 {
-                r.voters[0].approve(&r.plan).unwrap();
+                r.voters[0].branches().approve(r.plan.proposal()).unwrap();
             }
         } else {
             r.approve();
@@ -273,7 +281,10 @@ fn persisted_approval_matches_the_lean_vector() {
 fn a_different_human_value_on_the_same_asking_row_cannot_inherit_votes() {
     let r = Review::new(true);
     r.approve();
-    r.owner.undo(&r.owner.branch_head().unwrap()).unwrap();
+    r.owner
+        .history()
+        .undo(&r.owner.branch_head().unwrap())
+        .unwrap();
     assert!(r.owner.plan_action(r.row.id(), r.input).is_err());
     plant::supply(&r.owner, r.row, r.input.analysis.unwrap(), 8);
     assert_ne!(r.preview().digest(), r.plan.digest());

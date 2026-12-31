@@ -14,7 +14,7 @@ fn a_fold_over_an_unselected_field_never_shows_it_on_the_rows() {
     let mut live = viewer
         .live(Labels, Pace::immediate())
         .unwrap()
-        .fold(Account::RANK);
+        .with_fold(Account::RANK);
     let Frame::Reset(page) = live.poll().unwrap() else {
         panic!("the first poll resets")
     };

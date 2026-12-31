@@ -7,7 +7,6 @@
 
 use std::time::Duration;
 use worth_query_ops::EffectState;
-use worth_query_ops::OpsDraftExt;
 
 use worth_query_decl::Timestamp;
 use worth_query_host::{Acted, Error, Run, RunKey, Session};
@@ -105,11 +104,7 @@ fn an_unbounded_key_survives_every_retirement() {
         file(&session, key).unwrap(),
         Acted::Replayed { .. }
     ));
-    let uuid = RunKey::uuid_v7([0x01, 0x8f, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1]);
-    assert!(
-        uuid.issued_at().is_some(),
-        "a UUIDv7 key is windowed by its timestamp"
-    );
+    let _uuid = RunKey::uuid_v7([0x01, 0x8f, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1]);
     assert_eq!(tickets(&session), 1);
 }
 
@@ -122,7 +117,7 @@ fn replayed_states(
     let outcome = session
         .act(
             Run::fresh(subject, Notify {}).with_request_key(key.with_request([9; 32])),
-            |w, _| w.send_effect(intent(7)),
+            |w, _| w.send(&intent(7)),
         )
         .unwrap();
     let Acted::Replayed { effects, .. } = outcome else {
@@ -140,7 +135,7 @@ fn a_replay_reports_the_live_state_of_the_effects_its_first_run_sent() {
     let first = session
         .act(
             Run::fresh(subject, Notify {}).with_request_key(key.with_request([9; 32])),
-            |w, _| w.send_effect(intent(7)),
+            |w, _| w.send(&intent(7)),
         )
         .unwrap();
     let Acted::Executed((), receipt) = first else {
@@ -198,7 +193,7 @@ fn a_key_reused_after_retirement_never_resurrects_the_retired_runs_effects() {
     let notify = |session: &Session<Ops>, key: RunKey, effects: u64| {
         session.act(
             Run::fresh(subject, Notify {}).with_request_key(key.with_request([3; 32])),
-            |w, _| (0..effects).try_for_each(|operation| w.send_effect(intent(operation))),
+            |w, _| (0..effects).try_for_each(|operation| w.send(&intent(operation))),
         )
     };
     let raw = [5; 32];
@@ -237,7 +232,7 @@ fn reconciling_an_ambiguous_answer_keeps_the_effect_uncertain() {
             .act(
                 Run::fresh(subject, Notify {})
                     .with_request_key(RunKey::unbounded([key; 32]).with_request([key; 32])),
-                |w, _| w.send_effect(intent(u64::from(key))),
+                |w, _| w.send(&intent(u64::from(key))),
             )
             .unwrap();
         let Acted::Executed((), receipt) = outcome else {

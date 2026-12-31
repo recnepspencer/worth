@@ -108,7 +108,7 @@ fn maintenance_collects_an_expired_unattached_upload() -> Test {
     let (server, client) = (Keys::new()?, Keys::new()?);
     let mut d = WorthNetDaemon::new(w.server(&server, &client, b"reader")?)?;
     let owner = w.home.session(w.author)?;
-    let mut writer = owner.blob_writer()?;
+    let mut writer = owner.upload_blob()?;
     writer.push(&[8; 4096])?;
     writer.commit()?;
     w.clock.advance(Duration::from_secs(86401))?;
@@ -224,9 +224,8 @@ fn busy_socket_cannot_starve_another_readers_revocation_or_listener_shutdown() -
 fn bounded_driver_wakes_for_an_earlier_insert_and_never_blocks_revocation() -> Test {
     use std::io::Read;
     use std::sync::{mpsc, Mutex};
-    use worth_query_host::RawBytes;
     use worth_query_ops::{
-        Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectPayload, Probe, ReconcileOutcome,
+        Dispatch, DriverOutcome, EffectDriver, EffectIntent, Probe, ReconcileOutcome,
     };
     struct Blocked(mpsc::Sender<u64>, Mutex<mpsc::Receiver<()>>);
     impl EffectDriver for Blocked {
@@ -270,14 +269,8 @@ fn bounded_driver_wakes_for_an_earlier_insert_and_never_blocks_revocation() -> T
         w.home
             .session(w.author)?
             .act(Run::fresh(w.row, bank_program::Notify {}), |draft, _| {
-                for operation in 1..=2 {
-                    draft.send_effect(EffectIntent {
-                        destination: 7,
-                        operation,
-                        payload: EffectPayload::Inline(RawBytes::from_array(&[1])),
-                        max_sends: None,
-                    })?;
-                }
+                draft.send(&bank_program::AlertOne { sequence: 1 })?;
+                draft.send(&bank_program::AlertTwo { sequence: 2 })?;
                 Ok(())
             })?
             .executed()?;

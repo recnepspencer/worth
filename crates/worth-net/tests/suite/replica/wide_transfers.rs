@@ -132,7 +132,7 @@ impl World {
     /// Commits one sheet whose drawing holds `bytes`, in a single commit.
     fn draw(&self, number: u64, bytes: &[u8]) -> Test<CommitId> {
         let session = self.home.session(self.author)?;
-        let mut writer = session.blob_writer()?;
+        let mut writer = session.upload_blob()?;
         for chunk in bytes.chunks(MIB) {
             writer.push(chunk)?;
         }

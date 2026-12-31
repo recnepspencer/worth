@@ -125,7 +125,12 @@ impl Floor for RenamedPress {
             .bind_recipe::<Weigh>(|_, _| panic!("no plate is weighed"))
             .bind_recipe::<Quote>(move |c, _| {
                 ran.push(0);
-                Ok(c.query_all(BySize { sizes: vec![0] })?.len() as i64)
+                Ok(c.query_with(
+                    BySize { sizes: vec![0] },
+                    worth_query_host::QueryOptions::All,
+                )?
+                .into_rows()
+                .len() as i64)
             })
     }
 }

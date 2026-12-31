@@ -2,12 +2,13 @@
 //! holds the whole they began with, so its slots alone cannot show either.
 use super::*;
 use std::slice::from_ref;
+use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
 type Edges = (bool, bool);
 
 fn edges(
     w: &World,
-    v: &impl SnapshotRead<Shipping>,
+    v: &(impl SnapshotRead<Shipping> + OpsReadExt<Shipping>),
     id: EntityRef<Package>,
 ) -> Result<Edges, Error> {
     Ok((
@@ -54,7 +55,9 @@ fn reunite(w: &World, count: u64) -> History {
 /// Reviews and lands `source`, holding the landing to what was shown.
 fn land(w: &World, source: worth_query_host::BranchId, linked: EntityRef<Package>) -> Edges {
     let b = w.s.branches();
-    let review = b.review(source).unwrap();
+    let review = b
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
     assert!(!review.fast_forward());
     let shown = review
         .with_candidate(|v| Ok((histories(v)?, edges(w, v, linked)?)))
@@ -103,9 +106,10 @@ fn adopting_a_gesture_keeps_the_piece_it_reunited() {
     let gesture = w.s.begin_gesture().unwrap();
     let act = |mode| {
         gesture
-            .act(Run::fresh(gesture.principal(), Ship {}), |d, _| {
-                d.set(w.order, Order::MODE, mode)
-            })
+            .act(
+                Run::fresh(gesture.pin().unwrap().principal(), Ship {}),
+                |d, _| d.set(w.order, Order::MODE, mode),
+            )
             .and_then(Acted::executed)
             .unwrap();
     };
@@ -114,12 +118,13 @@ fn adopting_a_gesture_keeps_the_piece_it_reunited() {
     let joined = histories(&gesture.pin().unwrap()).unwrap();
     assert_eq!(joined[0].parents.len(), 2);
     gesture
-        .act(Run::fresh(gesture.principal(), Ship {}), |d, _| {
-            d.relate::<Reserved>(w.manifest, joined[0].entity)
-        })
+        .act(
+            Run::fresh(gesture.pin().unwrap().principal(), Ship {}),
+            |d, _| d.relate::<Reserved>(w.manifest, joined[0].entity),
+        )
         .and_then(Acted::executed)
         .unwrap();
-    gesture.adopt().unwrap();
+    gesture.adopt(None).unwrap();
     assert_eq!(current(&w.s), joined);
     let pin = w.s.pin().unwrap();
     assert!(pin.edge::<Reserved>(w.manifest, joined[0].entity).unwrap());
@@ -224,13 +229,17 @@ fn a_landed_reunion_reopens_cold_and_its_reviewed_revert_keeps_the_piece() {
     .and_then(Acted::executed)
     .unwrap();
     let b = s.branches();
-    let review = b.review_revert(s.pin().unwrap().commit()).unwrap();
-    let (shown, candidate) = review
-        .inspect(|v| Ok((histories(v)?, v.edge::<Note>(manifest, joined.entity)?)))
+    let review = b
+        .review(worth_query_host::ReviewTarget::Revert(
+            s.pin().unwrap().commit(),
+        ))
+        .unwrap();
+    let candidate = review
+        .with_candidate(|v| Ok((histories(v)?, v.edge::<Note>(manifest, joined.entity)?)))
         .unwrap();
     assert_eq!(candidate, (vec![joined.clone()], true));
     let reviewed = calls.load(Ordering::Relaxed);
-    b.land_revert(shown).unwrap();
+    review.commit(None).unwrap();
     assert_eq!(calls.load(Ordering::Relaxed), reviewed);
     let pin = s.pin().unwrap();
     assert_eq!(histories(&pin).unwrap(), from_ref(&joined));
@@ -279,7 +288,9 @@ fn a_withheld_reunion_in_the_same_merge_is_not_observable() {
         // Only a reader of both scopes can merge what one of them withholds.
         let b = s.branches();
         b.switch(MAIN).unwrap();
-        let review = b.review(source).unwrap();
+        let review = b
+            .review(worth_query_host::ReviewTarget::Merge(source))
+            .unwrap();
         b.ref_transaction().unwrap().land(review, None).unwrap();
         let all = current(&s);
         assert_eq!(all.len(), 2);
@@ -312,7 +323,7 @@ fn a_shipment_the_target_withdrew_leaves_no_link_to_the_reunion() {
             // A required link cannot outlive its package.
             let b = w.s.branches();
             let shown = b
-                .review(source)
+                .review(worth_query_host::ReviewTarget::Merge(source))
                 .and_then(|review| review.with_candidate(|v| histories(v)));
             assert!(shown.is_err());
             assert!(b.merge_branch(source, None, None).is_err());

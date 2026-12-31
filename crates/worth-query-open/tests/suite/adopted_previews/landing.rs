@@ -26,17 +26,26 @@ fn picked(w: &World) -> (i64, Vec<usize>) {
     branches.switch(w.work).unwrap();
     let selected = w.maker.pin().unwrap().commit();
     branches.switch(MAIN).unwrap();
-    let (shown, total) = branches
-        .review_cherry_pick(selected)
-        .unwrap()
-        .inspect(|head| {
-            assert_eq!(head.query_all(Sided { side: 10 })?.len(), 1);
+    let shown = branches
+        .review(worth_query_host::ReviewTarget::CherryPick(selected))
+        .unwrap();
+    let total = shown
+        .with_candidate(|head| {
+            assert_eq!(
+                head.query_with(Sided { side: 10 }, worth_query_host::QueryOptions::All)?
+                    .into_rows()
+                    .len(),
+                1
+            );
             previewed(head, &w.ids)
         })
         .unwrap();
     assert_eq!(total, 100 + 400 + 9);
     let ran = w.ran.take();
-    assert!(branches.land_cherry_pick(shown).unwrap().changed());
+    assert!(matches!(
+        shown.commit(None).unwrap(),
+        worth_query_host::LandingOutcome::Landed { .. }
+    ));
     (total, ran)
 }
 
@@ -47,10 +56,17 @@ fn reverted(w: &World) -> (i64, Vec<usize>) {
     w.set(MAIN, 2, 30);
     let selected = w.maker.pin().unwrap().commit();
     let branches = w.maker.branches();
-    let review = branches.review_revert(selected).unwrap();
-    let (shown, total) = review.inspect(|head| previewed(head, &w.ids)).unwrap();
+    let review = branches
+        .review(worth_query_host::ReviewTarget::Revert(selected))
+        .unwrap();
+    let total = review
+        .with_candidate(|head| previewed(head, &w.ids))
+        .unwrap();
     let ran = w.ran.take();
-    assert!(branches.land_revert(shown).unwrap().changed());
+    assert!(matches!(
+        review.commit(None).unwrap(),
+        worth_query_host::LandingOutcome::Landed { .. }
+    ));
     (total, ran)
 }
 
@@ -78,9 +94,11 @@ fn acted_again(w: &World) -> (i64, Vec<usize>) {
         d.set(w.ids[1], Blank::SIDE, 20)
     };
     let who = w.maker.principal();
-    let shown = w
-        .maker
-        .preview_act::<Cut, _, _>(who, None, write, |_, head| previewed(head, &w.ids));
+    let shown = w.maker.preview(
+        worth_query_host::Run::fresh(who, Cut {}),
+        |w, _| (write)(w),
+        |_, head| previewed(head, &w.ids),
+    );
     let ran = w.ran.take();
     cut(&w.maker, MAIN, write);
     (shown.unwrap(), ran)
@@ -193,22 +211,27 @@ fn an_approved_merge_reuses_its_first_inspection_at_every_later_step() {
     );
     w.set(work, 0, 10);
     let inspect = || {
-        let review = branches.review(work).unwrap();
+        let review = branches
+            .review(worth_query_host::ReviewTarget::Merge(work))
+            .unwrap();
         let total = review.with_candidate(|head| previewed(head, &w.ids));
         (total.unwrap(), w.ran.take(), review)
     };
     let (total, first, review) = inspect();
     assert_eq!((total, first), (113, vec![0, 1, 2, TOTAL]));
     assert!(branches
-        .merge_branch(work, Some(review.digest()), None)
+        .merge_branch(work, Some(review.digest().unwrap()), None)
         .is_err());
-    reviewer.branches().approve(review.proposal()).unwrap();
+    reviewer
+        .branches()
+        .approve(review.proposal().unwrap())
+        .unwrap();
     // The lander looks again at what it is about to publish.
     let (total, again, approved) = inspect();
     assert_eq!((total, again), (113, vec![]));
-    assert_eq!(approved.digest(), review.digest());
+    assert_eq!(approved.digest().unwrap(), review.digest().unwrap());
     branches
-        .merge_branch(work, Some(approved.digest()), None)
+        .merge_branch(work, Some(approved.digest().unwrap()), None)
         .unwrap();
     assert_eq!(w.read(), (113, vec![]));
 }

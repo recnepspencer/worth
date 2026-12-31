@@ -1,0 +1,28 @@
+error[E0277]: action `program::NamedOrder` declares input fields and cannot be mounted on a fieldless route
+  --> tests/suite/ui/field_bearing_media_action.rs:15:19
+   |
+15 |     routes.blob::<NamedOrder, _, _, _>("/file", BlobTarget::Fixed(MAIN, item), Item::FILE, [1; 32])?;
+   |            ----   ^^^^^^^^^^ this route only accepts a zero-field `WorthAction`
+   |            |
+   |            required by a bound introduced by this call
+   |
+help: the trait `WorthEmptyAction` is not implemented for `program::NamedOrder`
+  --> tests/suite/ui/program.rs
+   |
+   | pub struct NamedOrder {
+   | ^^^^^^^^^^^^^^^^^^^^^
+   = note: use a zero-field `#[derive(WorthAction)]` struct, or mount on a typed JSON action route
+help: the trait `WorthEmptyAction` is implemented for `Order`
+  --> tests/suite/ui/program.rs
+   |
+   | #[derive(WorthAction)]
+   |          ^^^^^^^^^^^
+note: required by a bound in `worth_http::router::media::upload::<impl WorthHttpRouter<P>>::blob`
+  --> src/router/media/upload.rs
+   |
+   |     pub fn blob<A, E, F, const I: u16>(
+   |            ---- required by a bound in this associated function
+...
+   |         A: WorthAction<Basis = worth_query_decl::Latest> + WorthEmptyAction + WritesField<E, I>,
+   |                                                            ^^^^^^^^^^^^^^^^ required by this bound in `worth_http::router::media::upload::<impl WorthHttpRouter<P>>::blob`
+   = note: this error originates in the derive macro `WorthAction` (in Nightly builds, run with -Z macro-backtrace for more info)

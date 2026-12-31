@@ -5,6 +5,7 @@ use std::sync::{Arc, OnceLock};
 use worth_query_decl::{EntityId, Footprint, WorthKey, WorthNameRole, WorthNamingScheme};
 use worth_query_host::{EntityName, GrantTarget, NameSelection, ResolvedName, SnapshotRead};
 use worth_query_open::NamePlan;
+use worth_query_ops::OpsReadExt;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
 #[worth(name = "labels.roles")]
 #[repr(u16)]
@@ -346,7 +347,9 @@ fn a_drafted_name_alone_wakes_a_ranked_holder_under_a_clean_tag() {
         .unwrap();
     let head = s.pin().unwrap().commit();
     for result in [
-        branches.review(draft).map(drop),
+        branches
+            .review(worth_query_host::ReviewTarget::Merge(draft))
+            .map(drop),
         branches.merge_branch(draft, None, None).map(drop),
     ] {
         assert!(

@@ -138,7 +138,7 @@ kernel feature until public WORTH ships it.
    dependency and verify the changed geometry and reuse of independent
    results. Reject process-local caches and read-path `Author` commits.
 2. **Incremental edits and branches.** Follow `diff_from`, `edit_delta` and
-   `MergeReview::landed()` through to the affected objects. Distinguish an
+   `ConflictReview::with_candidate` through to the affected objects. Distinguish an
    unresolved merge from an empty delta. Reject whole-workspace
    `partition::<T>` rebuilds.
 3. **Derived updates.** Declare dependencies in derived producers and batch

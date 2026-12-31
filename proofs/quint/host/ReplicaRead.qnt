@@ -8,7 +8,7 @@
 //
 // Assumptions:
 //   A1 A follower's response stays private until the source revalidates it:
-//      `Session::replicated_row` (crates/worth-query-ops/src/ext/read_ops.rs)
+//      `OpsSessionExt::replicated_row` (crates/worth-query-ops/src/ext/session_ops_impl.rs)
 //      releases slots only after `Core::release_after`
 //      (crates/worth-query-runtime/src/core/fenced.rs) re-opens the view with the
 //      reader's authority now. Mutant `StaleRelease` releases without it.
@@ -20,7 +20,7 @@
 //   and then denied because the reader was revoked).
 //
 // Modeled Rust paths:
-//   crates/worth-query-ops/src/ext/read_ops.rs: Session::replicated_row
+//   crates/worth-query-ops/src/ext/session_ops_impl.rs: OpsSessionExt::replicated_row
 //   crates/worth-query-runtime/src/core/fenced.rs: Core::release_after
 //
 // Unmodeled Rust paths: the channel's crypto and transport loss

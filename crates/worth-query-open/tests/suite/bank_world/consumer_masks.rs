@@ -10,6 +10,7 @@ use worth_query_decl::{
 };
 use worth_query_host::Error;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsReadExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 use super::super::fixture::text;
@@ -148,7 +149,7 @@ fn a_draft_reads_its_own_writes_for_a_read_modify_write() {
     let seen = act::<Teller, _>(&teller, |w| {
         w.add(north, Account::BALANCE, 25)?;
         let balance = w.read_field(north, Account::BALANCE)?.unwrap();
-        let account = w.row(north)?;
+        let account = w.get_row(north)?.unwrap();
         let label = format!("{} ({})", account.label.as_str(), balance.total());
         w.set(north, Account::LABEL, text(&label))?;
         w.read_field(north, Account::LABEL)
@@ -174,7 +175,7 @@ fn a_draft_refuses_a_field_its_writer_may_not_observe() {
         matches!(tax_id, Err(ref __e) if __e.code() == "HOST_WITHHELD"),
         "{tax_id:?}"
     );
-    let whole = act::<Teller, _>(&writer, |w| w.row(north).map(drop));
+    let whole = act::<Teller, _>(&writer, |w| w.get_row(north).map(drop));
     assert!(
         matches!(whole, Err(ref e) if e.code() == "HOST_WITHHELD"),
         "{whole:?}"

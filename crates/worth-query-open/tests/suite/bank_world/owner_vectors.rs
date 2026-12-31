@@ -4,7 +4,9 @@
 //! the ones `owner_vector` proves.
 
 use worth_query_decl::{EntityId, EntityRef, ScopeKey};
-use worth_query_host::{ClassOwner, Session, SnapshotRead};
+use worth_query_host::Session;
+use worth_query_ops::ClassOwner;
+use worth_query_ops::OpsReadExt;
 
 use super::owner_sides::{child, north_reader};
 use super::program::{

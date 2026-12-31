@@ -2,13 +2,15 @@
 
 use super::fixture::{config, entrant, grant, principal, text, EDITOR, SCOPE, VIEWER};
 use worth_query_decl::{
-    lowering::DisclosedField, worth_program, Ability, BoundedString, BranchAuthorization, EntityId,
-    EntityRef, RebacPolicy, ScopeKey, Value, WorthAction, WorthEntity,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
+    ScopeKey, WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ChangeKind, Error, GrantTarget, Home, MergeReview, Run, Session, SnapshotRead, MAIN,
+    Acted, ChangeKind, ConflictReview, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::OpsConflictReviewExt;
+use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "daymark.task")]
@@ -138,7 +140,11 @@ fn preview_move(
     original: &str,
     rewrite: bool,
     diverge: bool,
-) -> [MergeReview<Daymark>; 3] {
+) -> [(
+    worth_query_host::PinnedSnapshot<Daymark>,
+    ConflictReview<Daymark>,
+    EntityRef<Task>,
+); 3] {
     let (home, editor, reviewers) = review_world(dest);
     let writer = editor.principal();
     let task = insert_task(&editor, original);
@@ -158,26 +164,37 @@ fn preview_move(
         .executed()
         .unwrap();
     reviewers.map(|who| {
-        let review = home
-            .session(who)
-            .unwrap()
+        let s = home.session(who).unwrap();
+        let base = s.pin().unwrap();
+        let review = s
             .branches()
-            .review(source)
+            .review(worth_query_host::ReviewTarget::Merge(source))
             .unwrap();
         assert_eq!(review.fast_forward(), !diverge);
-        review
+        (base, review, task)
     })
 }
 
 #[test]
 fn a_move_preview_discloses_each_placement_once_and_keeps_hidden_titles_indistinguishable() {
+    use worth_query_ops::OpsReadExt;
     for dest in [DEST, SAME_CLUSTER] {
         for diverge in [false, true] {
             let [enter, leave, both] = preview_move(dest, "private", true, diverge);
             let [twin, ..] = preview_move(dest, "different", true, diverge);
-            assert_eq!(enter.landed_values(), twin.landed_values());
-            assert_eq!(enter.landed(), twin.landed());
-            for (review, expected) in [
+            let enter_diff = enter.1.with_candidate(|p| p.diff_from(&enter.0)).unwrap();
+            let twin_diff = twin.1.with_candidate(|p| p.diff_from(&twin.0)).unwrap();
+            assert_eq!(enter_diff, twin_diff);
+            let enter_title = enter
+                .1
+                .with_candidate(|p| p.field(enter.2, Task::TITLE))
+                .unwrap();
+            let twin_title = twin
+                .1
+                .with_candidate(|p| p.field(twin.2, Task::TITLE))
+                .unwrap();
+            assert_eq!(enter_title, twin_title);
+            for ((base, review, task), expected) in [
                 (enter, ChangeKind::Inserted),
                 (leave, ChangeKind::Removed),
                 (
@@ -187,24 +204,27 @@ fn a_move_preview_discloses_each_placement_once_and_keeps_hidden_titles_indistin
                     },
                 ),
             ] {
-                let changes = review.landed_of::<Task>().unwrap();
+                let changes: Vec<_> = review
+                    .with_candidate(|p| p.diff_from(&base))
+                    .unwrap()
+                    .into_iter()
+                    .filter(|c| c.entity.table() == Task::ENTITY.table())
+                    .collect();
                 assert_eq!(changes.len(), 1);
                 assert_eq!(changes[0].kind, expected);
-                let values = review.landed_values().unwrap();
-                assert_eq!(values.len(), 1);
-                let title = &values[0];
-                assert_eq!(title.field, "title");
+                let before_title = base.get_view(task).unwrap().map(|v| v.title);
+                let after_title = review
+                    .with_candidate(|p| p.get_view(task))
+                    .unwrap()
+                    .map(|v| v.title);
                 assert_eq!(
-                    title.before,
-                    (expected != ChangeKind::Inserted)
-                        .then(|| DisclosedField::Value(Value::text("private")))
+                    before_title,
+                    (expected != ChangeKind::Inserted).then(|| text("private"))
                 );
                 assert_eq!(
-                    title.after,
-                    (expected != ChangeKind::Removed)
-                        .then(|| DisclosedField::Value(Value::text("published")))
+                    after_title,
+                    (expected != ChangeKind::Removed).then(|| text("published"))
                 );
-                assert_eq!(title.source, title.after);
             }
         }
     }
@@ -212,22 +232,31 @@ fn a_move_preview_discloses_each_placement_once_and_keeps_hidden_titles_indistin
 
 #[test]
 fn a_move_without_edits_reports_only_visibility_changes_in_the_preview() {
+    use worth_query_ops::OpsReadExt;
     for dest in [SAME_CLUSTER, DEST] {
         for diverge in [false, true] {
             let [enter, leave, both] = preview_move(dest, "unchanged", false, diverge);
-            for (view, expected) in [(enter, ChangeKind::Inserted), (leave, ChangeKind::Removed)] {
-                let changes = view.landed_of::<Task>().unwrap();
+            for ((base, view, _), expected) in
+                [(enter, ChangeKind::Inserted), (leave, ChangeKind::Removed)]
+            {
+                let changes: Vec<_> = view
+                    .with_candidate(|p| p.diff_from(&base))
+                    .unwrap()
+                    .into_iter()
+                    .filter(|c| c.entity.table() == Task::ENTITY.table())
+                    .collect();
                 assert_eq!(changes.len(), 1);
                 assert_eq!(changes[0].kind, expected);
             }
-            assert!(both.landed().unwrap().is_empty(), "{both:?}");
-            assert!(both.landed_values().unwrap().is_empty(), "{both:?}");
+            let both_changes = both.1.with_candidate(|p| p.diff_from(&both.0)).unwrap();
+            assert!(both_changes.is_empty(), "{both_changes:?}");
         }
     }
 }
 
 #[test]
 fn a_source_field_hidden_on_its_branch_stays_hidden_when_the_target_moved() {
+    use worth_query_ops::OpsReadExt;
     let (home, editor, [reviewer, _, _]) = review_world(SAME_CLUSTER);
     let task = insert_task(&editor, "initial");
     let source = editor.branches().create("edit").unwrap();
@@ -246,22 +275,15 @@ fn a_source_field_hidden_on_its_branch_stays_hidden_when_the_target_moved() {
         .unwrap()
         .executed()
         .unwrap();
-    let review = home
-        .session(reviewer)
-        .unwrap()
+    let s = home.session(reviewer).unwrap();
+    let base = s.pin().unwrap();
+    let review = s
         .branches()
-        .review(source)
+        .review(worth_query_host::ReviewTarget::Merge(source))
         .unwrap();
-    let values = review.landed_values().unwrap();
-    assert_eq!(values.len(), 1);
-    let title = &values[0];
-    assert_eq!(
-        title.before,
-        Some(DisclosedField::Value(Value::text("initial")))
-    );
-    assert_eq!(title.source, None);
-    assert_eq!(
-        title.after,
-        Some(DisclosedField::Value(Value::text("revised")))
-    );
+    assert_eq!(base.view(task).unwrap().title, text("initial"));
+    let changes = review.with_candidate(|p| p.diff_from(&base)).unwrap();
+    assert_eq!(changes.len(), 1);
+    let after = review.with_candidate(|p| p.view(task)).unwrap().title;
+    assert_eq!(after, text("revised"));
 }

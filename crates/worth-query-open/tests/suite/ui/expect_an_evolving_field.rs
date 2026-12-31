@@ -3,6 +3,7 @@ use worth_query_decl::{
     WorthEntity,
 };
 use worth_query_host::{Draft, Error};
+use worth_query_ops::OpsDraftAdvancedExt;
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
 #[worth(name = "expect.reading", version = 2)]

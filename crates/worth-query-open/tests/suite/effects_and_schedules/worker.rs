@@ -1,5 +1,5 @@
 //! Local adapters use the durable ledger and the same graph as the daemon.
-use super::{clock, enroll, intent, File, Notify, Ops, HOME};
+use super::{clock, enroll, expected_intent, intent, File, Notify, Ops, HOME};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc, Arc,
@@ -262,7 +262,7 @@ fn inert_fork_never_dispatches_and_missing_routes_preserve_uncertainty() {
         .unwrap();
     let branch = session.branches().create("preview").unwrap();
     session.branches().switch(branch).unwrap();
-    let held = enqueue(&session, |w| w.send_effect(intent(10))).effects()[0];
+    let held = enqueue(&session, |w| w.send(&intent(10))).effects()[0];
     assert_eq!(worker.drain_due().unwrap(), 0);
     assert_eq!(
         worth_query_ops::OpsHome::new(&home)
@@ -273,7 +273,7 @@ fn inert_fork_never_dispatches_and_missing_routes_preserve_uncertainty() {
     );
     assert!(seen.try_recv().is_err());
     session.branches().switch(MAIN).unwrap();
-    let live = enqueue(&session, |w| w.send_effect(intent(20))).effects()[0];
+    let live = enqueue(&session, |w| w.send(&intent(20))).effects()[0];
     worker.drain_due().unwrap();
     seen.try_recv().unwrap();
     time.advance(Duration::from_secs(1)).unwrap();
@@ -309,7 +309,7 @@ impl EffectDriver for Raw {
 fn a_send_only_route_keeps_its_probes_and_malformed_bytes_out_of_fallback() {
     let time = clock();
     let (home, session) = opened(&time);
-    let raw = Raw(intent(12));
+    let raw = Raw(expected_intent(12));
     let (errors, seen) = mpsc::channel();
     let mut worker = worth_query_ops::HomeWorkerBuilder::new(&home)
         .on_effect::<Notice>(|_, message| {
@@ -321,12 +321,11 @@ fn a_send_only_route_keeps_its_probes_and_malformed_bytes_out_of_fallback() {
         .build()
         .unwrap();
     let receipt = enqueue(&session, |w| {
-        w.send_effect(intent(12))?;
-        w.send_effect(intent(11))?;
+        w.send(&intent(12))?;
         w.send(&Notice { ticket: 3 })
     });
     worker.drain_due().unwrap();
-    assert_eq!(seen.try_iter().count(), 1);
+    assert_eq!(seen.try_iter().count(), 0);
     time.advance(Duration::from_secs(1)).unwrap();
     worker.drain_due().unwrap();
     let state = |i: usize| {
@@ -337,14 +336,13 @@ fn a_send_only_route_keeps_its_probes_and_malformed_bytes_out_of_fallback() {
     };
     assert_eq!(state(0), EffectState::Completed);
     assert_eq!(state(1), EffectState::Uncertain);
-    assert_eq!(state(2), EffectState::Uncertain);
-    assert_eq!(seen.try_iter().count(), 2);
+    assert_eq!(seen.try_iter().count(), 1);
 }
 
 #[test]
 fn a_probe_only_route_never_delegates_inline_sends_to_fallback() {
     let (home, session) = opened(&clock());
-    let raw = Raw(intent(12));
+    let raw = Raw(expected_intent(12));
     let (errors, seen) = mpsc::channel();
     let mut worker = worth_query_ops::HomeWorkerBuilder::new(&home)
         .on_reconcile::<Notice>(|_, _| unreachable!())
@@ -352,12 +350,9 @@ fn a_probe_only_route_never_delegates_inline_sends_to_fallback() {
         .on_error(move |_| errors.send(()).unwrap())
         .build()
         .unwrap();
-    let receipt = enqueue(&session, |w| {
-        w.send_effect(intent(11))?;
-        w.send(&Notice { ticket: 3 })
-    });
+    let receipt = enqueue(&session, |w| w.send(&Notice { ticket: 3 }));
     worker.drain_due().unwrap();
-    assert_eq!(seen.try_iter().count(), 2);
+    assert_eq!(seen.try_iter().count(), 1);
     for &id in receipt.effects() {
         assert_eq!(
             worth_query_ops::OpsHome::new(&home)
@@ -385,7 +380,7 @@ fn a_blob_on_a_typed_route_uses_the_raw_driver() {
     let digest = source.blobs().put(b"page").unwrap().to_bytes();
     let raw = Raw(EffectIntent {
         payload: EffectPayload::Blob(BlobRef::new(digest, digest, 4)),
-        ..intent(11)
+        ..intent(11).to_intent()
     });
     let (_, receipt) = source
         .act(MAIN, |tx| {

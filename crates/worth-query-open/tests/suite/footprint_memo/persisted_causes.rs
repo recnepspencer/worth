@@ -9,6 +9,7 @@ use worth_query_decl::{
     lowering::Uses, worth_program, BranchAuthorization, Declares, EntityRef, NoRefusal, Producer,
     RebacPolicy, WorthAction, WorthBinaryValue, WorthProducer, WorthRecipe,
 };
+use worth_query_host::SnapshotRead;
 use worth_query_host::{
     Acted, Confined, Demanded, Draft, Error, GrantTarget, Home, PinnedSnapshot, Run, Session,
 };

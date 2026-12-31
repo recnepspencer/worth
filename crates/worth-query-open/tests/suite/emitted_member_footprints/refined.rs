@@ -4,6 +4,7 @@
 use super::*;
 use std::sync::{Arc, Mutex};
 use worth_query_host::MAIN;
+use worth_query_ops::OpsCommittedExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "framing.sheet")]
@@ -102,7 +103,7 @@ fn handed_down<P: Framed>(home: Home<P>, gesture: bool) -> [u64; 2] {
         }
         w.edit(&[(1, Edit::Bias(3))]).unwrap();
         assert_eq!(w.output(2), 5);
-        g.adopt().map(drop)
+        g.adopt(None).map(drop)
     } else {
         let branches = w.s.branches();
         let source = branches.create("hand-down").unwrap();

@@ -21,7 +21,7 @@ mod cursor;
 mod delta;
 mod demand;
 mod display;
-pub use display::{Accepted, DisplayChange, DisplayFrame, DisplayStep, LiveDisplay, Offer};
+pub use display::{Accepted, DisplayChange, DisplayFrame, LiveDisplay, Offer};
 mod fold;
 mod grouped;
 mod page;
@@ -29,21 +29,21 @@ mod ranked;
 mod reduce;
 mod relation_fold;
 mod relayed;
-pub use relation_fold::LiveFold;
+pub(crate) use relation_fold::LiveFold;
 mod settled;
-pub use settled::{LiveSettled, SettledDelta};
+pub(crate) use settled::LiveSettled;
 
 use worth_query_decl::{Counter, FieldType};
 use worth_signal::{Temporal, Tick, TickSpan};
 
-pub use changes::Changes;
+pub(crate) use changes::Changes;
 pub use commits::CommitWatch;
 pub use controller::LiveStreamController;
 pub(crate) use cursor::LiveCursor;
 pub use cursor::LiveDelivery;
 pub use delta::{FieldPatch, RowDelta};
-pub use grouped::{GroupBy, GroupDelta, GroupFrame, Grouped};
-pub use page::{Folded, Live, PageFrame, Paged, Unfolded};
+pub use grouped::{GroupDelta, LiveGroup};
+pub use page::Live;
 pub use reduce::Aggregate;
 pub use relayed::RelayedPage;
 
@@ -63,28 +63,7 @@ pub enum Frame<R, D> {
     Quiet,
 }
 
-/// What a live query has cost, as its principal observes it: commits
-/// outside what it reads or may see are never counted.
-// v2-guard: plain-data
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct LiveStats {
-    /// How many times the query was evaluated.
-    pub evaluations: u64,
-    /// How many wakes it delivered through `on_dirty`.
-    pub wakes_delivered: u64,
-    /// Rows the last evaluation re-read: those changed since the one
-    /// before, or every row it admits when it rebuilt.
-    pub last_rows_touched: u64,
-    /// Buckets of a grouped view the last evaluation changed: at most two
-    /// per changed row, or every bucket held before or after a rebuild;
-    /// always 0 for a view that is not grouped.
-    pub last_buckets_touched: u64,
-    /// Number of row contributions changed in the last evaluation.
-    pub fold_work: u64,
-    /// Whether the last evaluation rebuilt every row rather than moving
-    /// the changed ones.
-    pub used_bulk_rebuild: bool,
-}
+pub(crate) use worth_query_runtime::LiveStats;
 
 /// When a live query re-evaluates after a change.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -123,11 +102,4 @@ mod sealed {
 
     impl Folds for i64 {}
     impl Folds for worth_query_decl::Counter {}
-
-    /// Closes [`Paged`](super::Paged) to the live queries serving a page.
-    // v2-guard: law-trait
-    pub trait Paged {}
-
-    impl Paged for super::Unfolded {}
-    impl Paged for super::Folded {}
 }

@@ -53,7 +53,7 @@ fn replay_preview_requires_separate_schedule_and_provider_opt_in() {
     let subject = ticket(&session);
     let (_, receipt) = session
         .act(Run::fresh(subject, Notify {}), |w, _| {
-            w.send_effect(intent(90))?;
+            w.send(&intent(90))?;
             w.schedule::<Notify>(b"reminder", Temporal::AtOrAfter(Tick::new(2_000_000)))
         })
         .and_then(Acted::executed)
@@ -120,7 +120,7 @@ fn replay_preview_requires_separate_schedule_and_provider_opt_in() {
     let (block, counter) = (gate.clone(), calls.clone());
     let (preview, _) = worth_query_open::HomeBuilder::<Ops>::new(RamMedia::new(&disk), config)
         .bind_schedule::<Notify>(move |w, occurrence| {
-            w.send_effect(intent(occurrence.ordinal()))?;
+            w.send(&intent(occurrence.ordinal()))?;
             if counter.fetch_add(1, Ordering::SeqCst) == 0 {
                 block.wait();
                 block.wait();

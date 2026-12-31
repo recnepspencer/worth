@@ -6,9 +6,7 @@ use std::ops::ControlFlow;
 
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::lowering::FieldId;
-use worth_relational::{
-    AspectChange, ClassOwner, EdgeChangeKind, LandedOwner, ReadView, RowDiff, PRESENCE,
-};
+use worth_relational::{AspectChange, ClassOwner, EdgeChangeKind, ReadView, RowDiff, PRESENCE};
 
 use crate::home::Core;
 use crate::{Error, PinnedSnapshot};
@@ -59,7 +57,7 @@ impl<P> PinnedSnapshot<P> {
     /// Resolve one class hop under this pin's current disclosure fence. A
     /// missing or hidden row answers [`ClassOwner::Undisclosed`].
     #[inline]
-    pub fn class_owner(&self, id: EntityId) -> Result<ClassOwner, Error> {
+    pub(crate) fn class_owner_inner(&self, id: EntityId) -> Result<ClassOwner, Error> {
         self.inner.class_owner(id)
     }
 }
@@ -143,19 +141,6 @@ pub(crate) fn changes_between(
 /// The class owners of the same rows, before and after.
 type Sides = (Vec<Option<ClassOwner>>, Vec<Option<ClassOwner>>);
 
-pub(crate) fn landed_changes(
-    core: &Core,
-    rows: &[worth_relational::LandedRow],
-    owners: &[LandedOwner],
-) -> Vec<RowChange> {
-    let mut changes = RowChanges::default();
-    for row in rows {
-        let shown = (row.before.is_some(), row.after.is_some());
-        changes.note_row(core, (row.entity, row.aspect), shown);
-    }
-    changes.landed(owners)
-}
-
 /// The program rows a run of aspect-row diffs changed, as they accrue.
 #[derive(Default)]
 struct RowChanges(BTreeMap<EntityId, RowChange>);
@@ -209,17 +194,6 @@ impl RowChanges {
         // `attributed` visits the changes in this same entity order.
         let mut owners = before.into_iter().zip(after);
         Ok(self.attributed(|_| owners.next().unwrap_or_default()))
-    }
-
-    /// The changes with their owners as a merge preview landed them.
-    fn landed(self, owners: &[LandedOwner]) -> Vec<RowChange> {
-        self.attributed(|entity| {
-            (owners
-                .binary_search_by_key(&entity, |owner| owner.entity)
-                .ok())
-            .and_then(|at| owners.get(at))
-            .map_or((None, None), |owner| (owner.before, owner.after))
-        })
     }
 
     /// Every change, in entity order, with the owners `owner` gives its

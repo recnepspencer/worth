@@ -1,10 +1,11 @@
 //! A case emits the parcel inside it, and shelves authored tags on both. A
 //! case that a draft dropped and restored lands with all of them.
+use worth_query_ops::OpsReadExt;
 mod linked_withdrawals;
 
 use super::handoffs::PinsParcel;
 use super::*;
-use worth_query_host::{ConflictKind, PinnedSnapshot, SnapshotRead};
+use worth_query_host::{PinnedSnapshot, SnapshotRead};
 
 #[derive(WorthEntity)]
 #[worth(name = "storage.case", disclosed_with=Warehouse, via=warehouse, local_key=PlanKey)]
@@ -202,7 +203,7 @@ fn check_restored_cases(open: impl Fn() -> Home<Cases>) {
             }
             let drafted = held(&gesture.pin().unwrap(), warehouse);
             assert_eq!(drafted.each_ref().map(|(_, _, tag)| *tag), [after; 2]);
-            gesture.adopt().unwrap();
+            gesture.adopt(None).unwrap();
             assert_eq!(held(&s.pin().unwrap(), warehouse), drafted);
         }
     }
@@ -235,9 +236,18 @@ fn a_preview_shows_the_pin_that_keeps_a_parcel_inside_its_case() {
         })
         .and_then(Acted::executed)
         .unwrap();
-        let preview = s.branches().review(draft).unwrap();
-        let kinds: Vec<_> = preview.conflicts().iter().map(|c| c.kind()).collect();
-        assert_eq!(kinds, [ConflictKind::Law]);
+        let preview = s
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(draft))
+            .unwrap();
+        assert!(
+            matches!(
+                preview.conflicts(),
+                [worth_query_host::Conflict::Policy { .. }]
+            ),
+            "{:?}",
+            preview.conflicts()
+        );
         let merged = s.branches().merge_branch(draft, None, None);
         let refused = format!("{:?}", merged.map(drop).unwrap_err());
         assert!(refused.contains("BlockedDelete"), "{refused}");

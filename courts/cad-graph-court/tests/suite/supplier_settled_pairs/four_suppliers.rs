@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_host::SnapshotRead;
+use worth_query_ops::{OpsReadExt, PairQuery};
 
 #[test]
 fn four_supplier_cad_assembly_isolates_pair_settlement_and_disclosure_across_checkpoint() {
@@ -125,12 +125,12 @@ fn four_supplier_cad_assembly_isolates_pair_settlement_and_disclosure_across_che
             let view = |who: EntityId| {
                 let pin = home.session(who).unwrap().pin().unwrap();
                 let mut rows: Vec<_> = pin
-                    .pairs_of::<CheckFit>(anchor)
+                    .pairs::<CheckFit>(PairQuery::Left(anchor))
                     .unwrap()
                     .complete()
                     .unwrap()
                     .into_iter()
-                    .map(|row| {
+                    .map(|(_, row)| {
                         (
                             present(row.value(FitCheck::RIGHT).unwrap()).id(),
                             present(row.value(FitCheck::MARGIN_UM).unwrap()),

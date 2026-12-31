@@ -1,6 +1,7 @@
 //! Merged inputs can ask for less than the source had already made. What
 //! only the source holds cannot be consumed on the target.
 use super::*;
+use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
 const HOLD: u64 = 80;
 
@@ -64,7 +65,9 @@ fn holding() -> World {
 
 pub(super) fn merged(w: &World, source: worth_query_host::BranchId) -> Vec<History> {
     let b = w.s.branches();
-    let review = b.review(source).unwrap();
+    let review = b
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
     assert!(!review.fast_forward());
     let shown = review.with_candidate(|v| histories(v)).unwrap();
     b.ref_transaction().unwrap().land(review, None).unwrap();

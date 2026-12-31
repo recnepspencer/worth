@@ -5,6 +5,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::{AttemptStats, Attempts};
 use worth_relational::ProducerDefect;
 
@@ -13,10 +14,11 @@ use worth_query_decl::{
     WorthEntity, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
-    Acted, BranchId, CancellationSource, ChargedBytes, Error, Home, HomeId, PreparedPreview, Run,
-    Session, SnapshotRead, MAIN,
+    Acted, BranchId, ChargedBytes, Error, Home, HomeId, PreparedPreview, Run, Session,
+    SnapshotRead, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
+use worth_query_ops::CancellationSource;
 use worth_query_ops::{Diagnostics, ProducerStats};
 
 use super::fixture::{budget, clock, config, principal, OWNER, VIEWER};
@@ -205,7 +207,11 @@ fn a_reviewed_merge_counts_a_preview_and_its_landing_only_a_replay() {
     let world = world();
     let feature = world.feature("wide", 60);
     let branches = world.session.branches();
-    let (review, delta, runs) = world.counted(|| branches.review(feature).unwrap());
+    let (review, delta, runs) = world.counted(|| {
+        branches
+            .review(worth_query_host::ReviewTarget::Merge(feature))
+            .unwrap()
+    });
     assert_eq!(
         told(delta),
         (
@@ -294,7 +300,7 @@ fn a_gestures_frames_count_apart_and_its_adoption_runs_nothing() {
         assert_eq!((executions, previews, runs), (0, 1, 1));
         assert_eq!(attempts.gesture.executions, 1);
     }
-    let (_, delta, runs) = world.counted(|| gesture.adopt_with_summary("Fill the bay").unwrap());
+    let (_, delta, runs) = world.counted(|| gesture.adopt(Some("Fill the bay")).unwrap());
     let ((executions, previews), attempts) = told(delta);
     assert_eq!((executions, previews, runs), (0, 0, 0));
     assert_eq!(attempts.canonical.replays, 1, "{attempts:?}");

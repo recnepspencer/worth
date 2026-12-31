@@ -16,7 +16,7 @@ use worth_query_decl::{
     RebacPolicy, Value, WorthAction, WorthEntity, WorthMultikeyIndex,
 };
 use worth_query_host::{
-    Acted, BranchId, CommitId, ConflictKind, Error, Home, Run, Session, SnapshotRead, MAIN,
+    Acted, BranchId, CommitId, Conflict, Error, Home, Run, Session, SnapshotRead, MAIN,
 };
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
 use worth_value::GraphBreach;
@@ -141,12 +141,15 @@ pub fn on<R>(session: &Session<Slate>, branch: BranchId, then: impl FnOnce() -> 
 
 /// Previews merging `source` into the session's branch, then merges it
 /// as previewed: the preview's conflicts and the merge's outcome.
-pub fn merge(session: &Session<Slate>, source: BranchId) -> (Vec<ConflictKind>, Result<(), Error>) {
-    let review = session.branches().review(source).unwrap();
-    let conflicts = review.conflicts().iter().map(|c| c.kind()).collect();
+pub fn merge(session: &Session<Slate>, source: BranchId) -> (Vec<Conflict>, Result<(), Error>) {
+    let review = session
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
+    let conflicts = review.conflicts().to_vec();
     let merged = session
         .branches()
-        .merge_branch(source, Some(review.digest()), None)
+        .merge_branch(source, Some(review.digest().unwrap()), None)
         .map(drop);
     (conflicts, merged)
 }

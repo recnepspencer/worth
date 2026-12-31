@@ -180,7 +180,7 @@ fn merged_invariants_decide_the_resolved_holds_once() {
         branches.switch(MAIN).unwrap();
         replace_hold(&teller, p.left, -60).unwrap();
         let before = teller.pin().unwrap().commit();
-        let review = branches.review(fork);
+        let review = branches.review(worth_query_host::ReviewTarget::Merge(fork));
         if right == -60 {
             floor(review);
             floor(branches.merge_branch(fork, None, None));
@@ -188,7 +188,7 @@ fn merged_invariants_decide_the_resolved_holds_once() {
             assert_eq!(total(&teller, &p), 40);
         } else {
             branches
-                .merge_branch(fork, Some(review.unwrap().digest()), None)
+                .merge_branch(fork, Some(review.unwrap().digest().unwrap()), None)
                 .unwrap();
             assert_eq!(total(&teller, &p), 0);
         }
@@ -233,28 +233,58 @@ fn resolved_credit_is_checked_before_preview_or_landing() {
     branches.switch(MAIN).unwrap();
     replace_hold(&teller, p.credit, 90).unwrap();
     replace_hold(&teller, p.left, -60).unwrap();
-    let review = branches.review(fork).unwrap();
-    let mut choices = review.clone();
-    assert_eq!(review.field_conflicts().len(), 1);
-    choices
-        .choose(&review.field_conflicts()[0], Side::Source)
+    let review = branches
+        .review(worth_query_host::ReviewTarget::Merge(fork))
         .unwrap();
-    floor(choices.clone().refresh().map(|(review, _)| review));
+    let mut choices = review.clone_merge().unwrap();
+    assert_eq!(
+        review
+            .conflicts()
+            .iter()
+            .filter(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+            .count(),
+        1
+    );
+    choices
+        .resolve(
+            review
+                .conflicts()
+                .iter()
+                .find(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+                .unwrap(),
+            Side::Source,
+        )
+        .unwrap();
+    floor(choices.clone_merge().unwrap().refresh());
     floor(
         branches
             .ref_transaction()
             .unwrap()
-            .land(choices.clone(), None),
+            .land(choices.clone_merge().unwrap(), None),
     );
     choices
-        .choose(&review.field_conflicts()[0], Side::Target)
+        .resolve(
+            review
+                .conflicts()
+                .iter()
+                .find(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+                .unwrap(),
+            Side::Target,
+        )
         .unwrap();
-    let reviewed = choices.clone().refresh().unwrap().0;
-    assert!(reviewed.field_conflicts().is_empty());
+    let reviewed = {
+        let mut _r = choices.clone_merge().unwrap();
+        _r.refresh().unwrap();
+        _r
+    };
+    assert!(reviewed
+        .conflicts()
+        .iter()
+        .all(|c| !matches!(c, worth_query_host::Conflict::Field { .. })));
     branches
         .ref_transaction()
         .unwrap()
-        .land(choices.clone(), None)
+        .land(choices.clone_merge().unwrap(), None)
         .unwrap();
     assert_eq!(total(&teller, &p), 30);
 }
@@ -346,7 +376,7 @@ fn cold_reopen_preserves_only_the_lawful_keyed_hold() {
 
 #[test]
 fn a_resurrected_hold_must_fit_the_target_balance() {
-    use worth_query_host::{ConflictKind, Side};
+    use worth_query_host::Side;
     let (_home, teller) = bank();
     let p = pocket(&teller, NORTH, 100);
     let branches = teller.branches();
@@ -360,28 +390,37 @@ fn a_resurrected_hold_must_fit_the_target_balance() {
             w.set(p.left, Allocation::USD_CENTS, -60)
         })
         .unwrap();
-    let review = branches.review(fork).unwrap();
-    let mut restore = review.clone();
-    let mut keep = review.clone();
+    let review = branches
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
+    let mut restore = review.clone_merge().unwrap();
+    let mut keep = review.clone_merge().unwrap();
     assert!(!review.conflicts().is_empty());
     for conflict in review.conflicts() {
-        assert_eq!(conflict.kind(), ConflictKind::ModifyDelete);
+        assert!(matches!(
+            conflict,
+            worth_query_host::Conflict::Delete { .. }
+        ));
     }
-    for conflict in review.lifecycle_conflicts() {
-        restore.choose_lifecycle(conflict, Side::Source).unwrap();
-        keep.choose_lifecycle(conflict, Side::Target).unwrap();
+    for conflict in review
+        .conflicts()
+        .iter()
+        .filter(|c| matches!(c, worth_query_host::Conflict::Delete { .. }))
+    {
+        restore.resolve(conflict, Side::Source).unwrap();
+        keep.resolve(conflict, Side::Target).unwrap();
     }
-    floor(restore.clone().refresh().map(|(review, _)| review));
+    floor(restore.clone_merge().unwrap().refresh());
     floor(
         branches
             .ref_transaction()
             .unwrap()
-            .land(restore.clone(), None),
+            .land(restore.clone_merge().unwrap(), None),
     );
     branches
         .ref_transaction()
         .unwrap()
-        .land(keep.clone(), None)
+        .land(keep.clone_merge().unwrap(), None)
         .unwrap();
     assert_eq!(total(&teller, &p), 40);
 }

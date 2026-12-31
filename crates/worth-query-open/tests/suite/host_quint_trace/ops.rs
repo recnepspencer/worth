@@ -63,7 +63,7 @@ fn open() -> Script {
             .bind_schedule::<File>(move |w, _| {
                 w.set(*touched.get().expect("a target"), Ticket::SENT, 1)
             })
-            .bind_schedule::<Notify>(|w, occurrence| w.send_effect(intent(occurrence.ordinal())))
+            .bind_schedule::<Notify>(|w, occurrence| w.send(&intent(occurrence.ordinal())))
             .open()
             .unwrap();
     let alice = enroll(&home, "alice");
@@ -217,7 +217,7 @@ impl Script {
                 editor.branches().switch(branch).unwrap();
                 let sent = editor
                     .act(Run::fresh(self.rows[0].id(), Notify {}), |w, _| {
-                        w.send_effect(intent(900))
+                        w.send(&intent(900))
                     })
                     .and_then(Acted::executed)
                     .unwrap();
@@ -287,7 +287,7 @@ impl Script {
         let subject = self.rows[0].id();
         let sent = self.session(who).act(
             Run::fresh(subject, Notify {}).with_request_key(key.with_request([9; 32])),
-            |w, _| (0..n).try_for_each(|k| w.send_effect(intent(100 + u64::try_from(k).unwrap()))),
+            |w, _| (0..n).try_for_each(|k| w.send(&intent(100 + u64::try_from(k).unwrap()))),
         );
         match sent {
             Ok(Acted::Executed((), receipt)) => {

@@ -1,5 +1,6 @@
 //! Release eligibility is a property of governance alone.
 use std::time::Duration;
+use worth_query_ops::OpsSessionExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::{
@@ -37,8 +38,8 @@ fn coverage_needs_branch_and_scope_rights_and_follows_transitive_memberships() {
         .govern(|tx| tx.set_principal(b"group", true))
         .unwrap()
         .0;
-    home.govern(|tx| tx.add_member(who, group)).unwrap();
-    home.govern(|tx| tx.add_member(group, owner.principal()))
+    home.govern(|tx| tx.set_member(who, group, true)).unwrap();
+    home.govern(|tx| tx.set_member(group, owner.principal(), true))
         .unwrap();
     assert!(signer.has_unrestricted_read_disclosure().unwrap());
 
@@ -55,7 +56,7 @@ fn coverage_needs_branch_and_scope_rights_and_follows_transitive_memberships() {
     grant(&home, ("more", group), &[ReadSensitive], Scope(OTHER));
     assert!(signer.has_unrestricted_read_disclosure().unwrap());
 
-    home.govern(|tx| tx.remove_member(group, owner.principal()))
+    home.govern(|tx| tx.set_member(group, owner.principal(), false))
         .unwrap();
     assert!(!signer.has_unrestricted_read_disclosure().unwrap());
     grant(&home, ("enter", who), &[Enter], Branch(MAIN));
@@ -111,7 +112,7 @@ fn denies_follow_groups_and_the_effective_branch_overlay() {
     let home = plan_home();
     let s = planner(&home, "owner", OWNER);
     let fork = s.branches().create("fork").unwrap();
-    let other = s.pin_branch(fork).unwrap();
+    let other = s.pin_at(worth_query_host::PinTarget::Branch(fork)).unwrap();
     let group = home
         .govern(|tx| tx.set_principal(b"group", true))
         .unwrap()
@@ -120,7 +121,7 @@ fn denies_follow_groups_and_the_effective_branch_overlay() {
         .govern(|tx| tx.set_principal(b"inner", true))
         .unwrap()
         .0;
-    home.govern(|tx| tx.add_member(inner, group)).unwrap();
+    home.govern(|tx| tx.set_member(inner, group, true)).unwrap();
     let target = Entity(s.principal());
     let deny = Grant::deny(
         worth_query_host::grant_named(b"deny"),
@@ -131,7 +132,7 @@ fn denies_follow_groups_and_the_effective_branch_overlay() {
     .for_purpose(PurposeId::new(5));
     home.govern(|tx| tx.grant(&deny)).unwrap();
     assert!(other.has_unrestricted_read_disclosure().unwrap());
-    home.govern(|tx| tx.add_member(s.principal(), inner))
+    home.govern(|tx| tx.set_member(s.principal(), inner, true))
         .unwrap();
     assert!(!other.has_unrestricted_read_disclosure().unwrap());
     home.govern(|tx| tx.revoke(target, deny.id())).unwrap();
@@ -239,7 +240,9 @@ fn historical_reads_keep_the_scope_after_its_last_grant_is_revoked_and_reopened(
         let row = edit(&s, |w| w.in_scope(OTHER).insert(task("past", false))).unwrap();
         let commit = s.pin().unwrap().commit();
         edit(&s, |w| w.delete(row)).unwrap();
-        let historical = s.pin_at(commit).unwrap();
+        let historical = s
+            .pin_at(worth_query_host::PinTarget::Commit(commit))
+            .unwrap();
         assert!(historical.has_unrestricted_read_disclosure().unwrap());
         home.govern(|tx| tx.revoke(Scope(OTHER), worth_query_host::grant_named(b"elsewhere")))
             .unwrap();
@@ -251,7 +254,11 @@ fn historical_reads_keep_the_scope_after_its_last_grant_is_revoked_and_reopened(
         (who, commit, row)
     };
     let home = open();
-    let pin = home.session(who).unwrap().pin_at(commit).unwrap();
+    let pin = home
+        .session(who)
+        .unwrap()
+        .pin_at(worth_query_host::PinTarget::Commit(commit))
+        .unwrap();
     assert!(!pin.has_unrestricted_read_disclosure().unwrap());
     grant(&home, ("restored", who), EDITOR, Scope(OTHER));
     assert!(pin.has_unrestricted_read_disclosure().unwrap());

@@ -3,9 +3,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 use worth_query_ops::LeaseState;
+use worth_query_ops::OpsDraftAdvancedExt;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::{Ability, EntityId, EntityRef, Timestamp};
-use worth_query_host::{Error, GrantTarget, Home, HomeId, LeaseGrant, Session, SnapshotRead};
+use worth_query_host::{Error, GrantTarget, Home, HomeId, Session, SnapshotRead};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 use super::fixture::org::{organize, owner_grant, staff, Employee, Org, STAFF};
@@ -50,7 +52,7 @@ impl Office {
         }
     }
 
-    fn acquire(&self, prior: Option<u64>) -> Result<LeaseGrant, Error> {
+    fn acquire(&self, prior: Option<u64>) -> Result<LeaseState, Error> {
         organize(&self.admin, |w| {
             w.acquire_lease(self.subject.id(), self.holder, prior, TTL)
         })

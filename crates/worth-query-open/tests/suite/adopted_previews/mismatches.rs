@@ -23,10 +23,9 @@ fn a_commit_between_the_preview_and_the_landing_reruns_only_what_it_reached() {
 fn a_commit_landing_at_the_previewed_position_is_not_taken_for_the_preview() {
     let w = World::new();
     let who = w.maker.principal();
-    let shown = w.maker.preview_act::<Cut, _, _>(
-        who,
-        None,
-        |d| d.set(w.ids[0], Blank::SIDE, 10),
+    let shown = w.maker.preview(
+        worth_query_host::Run::fresh(who, Cut {}),
+        |d, _| d.set(w.ids[0], Blank::SIDE, 10),
         |_, head| previewed(head, &w.ids),
     );
     assert_eq!((shown.unwrap(), w.ran.take().len()), (113, 4));
@@ -49,11 +48,17 @@ fn landing_another_resolution_than_the_one_inspected_reruns_the_disputed_reading
     w.set(MAIN, 0, 20);
     w.set(w.work, 0, 10);
     let branches = w.maker.branches();
-    let review = branches.review(w.work).unwrap();
+    let review = branches
+        .review(worth_query_host::ReviewTarget::Merge(w.work))
+        .unwrap();
     let choose = |side| {
-        let mut choices = review.clone();
-        let field = &review.field_conflicts()[0];
-        choices.choose(field, side).unwrap();
+        let mut choices = review.clone_merge().unwrap();
+        let field = review
+            .conflicts()
+            .iter()
+            .find(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+            .unwrap();
+        choices.resolve(field, side).unwrap();
         choices
     };
     let inspect = |side| {
@@ -74,7 +79,11 @@ fn a_row_entering_a_previewed_predicate_reruns_it() {
     for enters in [false, true] {
         let w = World::new();
         w.set(w.work, 0, 2);
-        let review = w.maker.branches().review(w.work).unwrap();
+        let review = w
+            .maker
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(w.work))
+            .unwrap();
         let shown = review.with_candidate(|head| head.once::<Plain>(Plainly::Sided(2)));
         assert_eq!((shown.unwrap(), w.ran.take()), (2, vec![TOTAL]));
         w.set(MAIN, 2, if enters { 2 } else { 7 });
@@ -92,7 +101,11 @@ fn another_question_of_the_same_blank_is_another_reading() {
     let w = World::new();
     w.set(w.work, 0, 10);
     let first = Plainly::Area(w.ids[0], 1);
-    let review = w.maker.branches().review(w.work).unwrap();
+    let review = w
+        .maker
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(w.work))
+        .unwrap();
     let shown = review.with_candidate(|head| head.once::<Plain>(first.clone()));
     assert_eq!((shown.unwrap(), w.ran.take()), (100, vec![0]));
     w.merge();
@@ -112,7 +125,11 @@ fn adoption_follows_the_modelled_release_reads_and_posture() {
     for &[released, stands, posture] in vector.as_chunks::<3>().0 {
         let w = World::new();
         w.set(w.work, 0, 10);
-        let review = w.maker.branches().review(w.work).unwrap();
+        let review = w
+            .maker
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(w.work))
+            .unwrap();
         let shown = review.with_candidate(|head| {
             let shown = head.once::<Area>(w.ids[0])?;
             if released == 0 {

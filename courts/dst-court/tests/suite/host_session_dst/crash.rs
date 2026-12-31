@@ -7,7 +7,9 @@
 //! landed whole or not at all, and an acknowledged one always landed.
 
 use worth_query_decl::EntityId;
-use worth_query_host::{Acted, DisclosureFingerprint, Run, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Run, SnapshotRead, MAIN};
+use worth_query_ops::DisclosureFingerprint;
+use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::ops::Answer;

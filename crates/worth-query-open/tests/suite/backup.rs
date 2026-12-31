@@ -1,3 +1,4 @@
+use worth_query_ops::OpsCommittedExt;
 mod delegated_reads;
 mod prefix_receipts;
 mod publications;
@@ -7,7 +8,6 @@ use super::fixture::{config, part, principal, Cad, Edit, EDITOR};
 use crate::suite::fixture::cad;
 use worth_query_host::{Acted, Run};
 use worth_query_open::{RamDisk, RamMedia, RecoveryLimits};
-use worth_query_ops::OpsDraftExt;
 use worth_query_ops::{BackupArchive, BackupId, BackupRequest};
 
 #[test]
@@ -130,7 +130,7 @@ fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
         .unwrap();
     session.branches().switch(branch).unwrap();
     let id = session
-        .act(Run::fresh(row, Notify {}), |w, _| w.send_effect(intent(9)))
+        .act(Run::fresh(row, Notify {}), |w, _| w.send(&intent(9)))
         .and_then(Acted::executed)
         .unwrap()
         .1
@@ -170,7 +170,7 @@ fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
         .unwrap();
     session.branches().switch(next).unwrap();
     let (_, added) = session
-        .act(Run::fresh(row, Notify {}), |w, _| w.send_effect(intent(10)))
+        .act(Run::fresh(row, Notify {}), |w, _| w.send(&intent(10)))
         .and_then(Acted::executed)
         .unwrap();
     assert!(worth_query_ops::OpsHome::new(&home)

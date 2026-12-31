@@ -10,8 +10,8 @@ use super::{
     IdentityHome,
 };
 use crate::Error;
-use worth_query_host::{GovernanceTx, PrincipalStatus, RecordKey};
-use worth_query_ops::StandingBinding;
+use worth_query_host::{GovernanceTx, PrincipalStatus};
+use worth_query_ops::{OpsGovernanceTxExt, RecordKey, StandingBinding};
 
 /// The most standings one application transaction publishes.
 const BATCH: usize = 256;

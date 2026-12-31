@@ -5,6 +5,7 @@
 
 use worth_query_decl::{Ability, BranchProtection, Rights};
 use worth_query_host::{Error, GrantTarget, Home, RefusalKind, Session, MAIN};
+use worth_query_ops::OpsSessionBranchesExt;
 
 use super::branch_lifecycle_rights::insert;
 use super::fixture::{grant, principal, ram_home, Cad, OWNER};
@@ -63,7 +64,11 @@ fn withholding_protect_and_fork_seals_a_release_its_creator_cannot_reopen() {
     branches.switch(fix).unwrap();
     insert(&steward, "patched").unwrap();
     branches.switch(release).unwrap();
-    let digest = branches.review(fix).unwrap().digest();
+    let digest = branches
+        .review(worth_query_host::ReviewTarget::Merge(fix))
+        .unwrap()
+        .digest()
+        .unwrap();
     branches.merge_branch(fix, Some(digest), None).unwrap();
 }
 

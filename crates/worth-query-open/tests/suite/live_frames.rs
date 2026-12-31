@@ -7,9 +7,8 @@
 //! `Send`, so a consumer may poll it from another thread.
 
 use worth_query_decl::{Disclosed, EntityId, EntityRef};
-use worth_query_host::{
-    Acted, Changes, Folded, Frame, Live, Pace, RowDelta, Run, Session, SnapshotRead,
-};
+use worth_query_host::{Acted, Frame, Live, Pace, RowDelta, Run, Session, SnapshotRead};
+use worth_query_ops::Changes;
 
 use super::fixture::{
     editor_home, part, Cad, Count, Edit, Held, Part, PartCount, PartsAtX, PartsByName, Seen,
@@ -161,7 +160,7 @@ fn a_fold_that_moves_with_no_row_of_the_page_changing_delivers_an_empty_delta() 
     let mut live = editor
         .live(PartsByName, Pace::immediate())
         .unwrap()
-        .fold(Part::X);
+        .with_fold(Part::X);
     assert!(live.folded().is_none(), "nothing is folded before a poll");
     assert!(matches!(live.poll().unwrap(), Frame::Reset(_)));
     assert_eq!(
@@ -182,7 +181,7 @@ fn a_fold_that_moves_with_no_row_of_the_page_changing_delivers_an_empty_delta() 
 fn every_live_handle_may_be_polled_from_another_thread() {
     fn send<T: Send>() {}
     send::<Live<Cad, PartsByName>>();
-    send::<Live<Cad, PartsByName, Folded>>();
+    send::<Live<Cad, PartsByName>>();
     send::<Changes>();
     let (_home, editor) = editor_home();
     insert(&editor, "a", 1, 1);
@@ -249,11 +248,11 @@ fn row_schedule_follows_the_accepted_pin_across_skips_and_failed_siblings() {
     edit(&s, row, Part::X, 2);
     assert_eq!(d.accept(skipped).unwrap(), Accepted::Superseded);
     let held = offered(&mut d);
-    let DisplayChange::Step(step) = held.change() else {
+    let DisplayChange::Step { from, rows, .. } = held.change() else {
         panic!("step")
     };
-    assert_eq!(step.from().commit(), base);
-    assert_eq!(step.rows().len(), 1);
+    assert_eq!(from.commit(), base);
+    assert_eq!(rows.len(), 1);
     let next = held.shown();
     assert_eq!(schedule(next, row), 2);
     let missing = EntityRef::keyed(super::fixture::SCOPE, b"missing");
@@ -295,11 +294,11 @@ fn edge_only_commit_changes_the_neighbor_producer() {
     edit(&s, |w| w.relate::<Contact>(a, b));
     assert!(matches!(hidden.poll().unwrap(), DisplayFrame::Quiet));
     let offer = offered(&mut d);
-    let DisplayChange::Step(step) = offer.change() else {
+    let DisplayChange::Step { rows, edges, .. } = offer.change() else {
         panic!("step")
     };
-    assert!(step.rows().is_empty());
-    assert_eq!(step.edges().len(), 1);
+    assert!(rows.is_empty());
+    assert_eq!(edges.len(), 1);
     let linked = count(offer.shown());
     assert_eq!(d.accept(offer).unwrap(), Accepted::Shown);
     edit(&s, |w| w.unrelate::<Contact>(a, b));
@@ -337,8 +336,9 @@ fn supplier_accepts_the_same_frame_across_a_hidden_commit() {
         assert!(offer
             .shown()
             .pin()
-            .query_all(PartsByName)
+            .query_with(PartsByName, worth_query_host::QueryOptions::All)
             .unwrap()
+            .rows()
             .is_empty());
         if write {
             insert(&editor, "hidden", 7, 1);
@@ -346,7 +346,12 @@ fn supplier_accepts_the_same_frame_across_a_hidden_commit() {
         assert_eq!(display.accept(offer).unwrap(), Accepted::Shown);
         let shown = display.shown().unwrap();
         assert_eq!(shown.head(), &head);
-        assert!(shown.pin().query_all(PartsByName).unwrap().is_empty());
+        assert!(shown
+            .pin()
+            .query_with(PartsByName, worth_query_host::QueryOptions::All)
+            .unwrap()
+            .into_rows()
+            .is_empty());
         assert!(matches!(display.poll().unwrap(), DisplayFrame::Quiet));
     };
     twin(false);

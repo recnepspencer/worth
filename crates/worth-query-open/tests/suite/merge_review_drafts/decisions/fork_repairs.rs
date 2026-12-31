@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::{OpsConflictReviewExt, OpsSessionBranchesExt};
 
 #[test]
 fn first_repair_on_a_fork_and_next_repair_on_the_draft_reopen_only_changed_parts() {
@@ -23,16 +24,29 @@ fn first_repair_on_a_fork_and_next_repair_on_the_draft_reopen_only_changed_parts
         })
         .unwrap();
     }
-    let earlier = b.review(design).unwrap();
-    assert_eq!(earlier.field_conflicts().len(), 3);
-    let mut choices = earlier.clone();
-    for field in earlier.field_conflicts() {
-        let side = if field.is(Part::X) == Some(z) {
+    let earlier = b
+        .review(worth_query_host::ReviewTarget::Merge(design))
+        .unwrap();
+    assert_eq!(
+        earlier
+            .conflicts()
+            .iter()
+            .filter(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+            .count(),
+        3
+    );
+    let mut choices = earlier.clone_merge().unwrap();
+    for field in earlier
+        .conflicts()
+        .iter()
+        .filter(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+    {
+        let side = if field.matches_field(Part::X) == Some(z) {
             Side::Target
         } else {
             Side::Source
         };
-        choices.choose(field, side).unwrap();
+        choices.resolve(field, side).unwrap();
     }
     b.switch(design).unwrap();
     let draft = b.create("draft").unwrap();
@@ -40,28 +54,34 @@ fn first_repair_on_a_fork_and_next_repair_on_the_draft_reopen_only_changed_parts
         b.switch(draft).unwrap();
         edit(&actor, |w| w.set(changed, Part::X, value)).unwrap();
         b.switch(MAIN).unwrap();
-        let mut next = b.review(draft).unwrap();
-        let result = next.carry(&choices).unwrap();
-        assert_eq!(result.fields.len(), 1);
-        let open = &result.fields[0];
-        assert_eq!(open.is(Part::X), Some(changed));
-        for field in next.field_conflicts() {
-            let part = field.is(Part::X).unwrap();
+        let mut next = b
+            .review(worth_query_host::ReviewTarget::Merge(draft))
+            .unwrap();
+        let result = next.carry_merge(&choices).unwrap();
+        assert_eq!(result.len(), 1);
+        let open = &result[0];
+        assert_eq!(open.matches_field(Part::X), Some(changed));
+        for field in next
+            .conflicts()
+            .iter()
+            .filter(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+        {
+            let part = field.matches_field(Part::X).unwrap();
             let expected = if part == changed {
                 None
             } else if part == z {
-                Some(Side::Target)
+                Some(worth_query_host::Resolution::Side(Side::Target))
             } else {
-                Some(Side::Source)
+                Some(worth_query_host::Resolution::Side(Side::Source))
             };
             assert_eq!(next.chosen(field).unwrap(), expected);
         }
-        next.choose(open, Side::Source).unwrap();
+        next.resolve(open, Side::Source).unwrap();
         choices = next;
     }
     b.ref_transaction()
         .unwrap()
-        .land(choices.clone(), None)
+        .land(choices.clone_merge().unwrap(), None)
         .unwrap();
     let pin = actor.pin().unwrap();
     assert_eq!([x, y, z].map(|p| pin.view(p).unwrap().x), [3, 4, 1]);
@@ -84,26 +104,46 @@ fn only_a_disclosed_descendant_can_carry_identical_questions() {
         edit(&actor, |w| w.set(bolt, Part::Y, 7)).unwrap();
         let draft = b.create_withholding("draft", withheld).unwrap();
         b.switch(MAIN).unwrap();
-        let old = b.review(design).unwrap();
-        let mut choices = old.clone();
+        let old = b
+            .review(worth_query_host::ReviewTarget::Merge(design))
+            .unwrap();
+        let mut choices = old.clone_merge().unwrap();
         choices
-            .choose(&old.field_conflicts()[0], Side::Source)
+            .resolve(
+                old.conflicts()
+                    .iter()
+                    .find(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+                    .unwrap(),
+                Side::Source,
+            )
             .unwrap();
         let source = if after_head == 1 { draft } else { other };
         assert_eq!(
             b.divergence(source).unwrap().bases,
             b.divergence(design).unwrap().bases
         );
-        let mut now = b.review(source).unwrap();
-        let result = now.carry(&choices).unwrap();
-        assert_eq!(now.field_conflicts().len(), 1);
-        let field = &now.field_conflicts()[0];
-        assert_eq!(field.is(Part::X), Some(bolt));
+        let mut now = b
+            .review(worth_query_host::ReviewTarget::Merge(source))
+            .unwrap();
+        let result = now.carry_merge(&choices).unwrap();
+        assert_eq!(
+            now.conflicts()
+                .iter()
+                .filter(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+                .count(),
+            1
+        );
+        let field = now
+            .conflicts()
+            .iter()
+            .find(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+            .unwrap();
+        assert_eq!(field.matches_field(Part::X), Some(bolt));
         assert_eq!(
             now.chosen(field).unwrap(),
-            (expected == 2).then_some(Side::Source)
+            (expected == 2).then_some(worth_query_host::Resolution::Side(Side::Source))
         );
-        assert_eq!(result.fields.len(), usize::from(expected == 0));
+        assert_eq!(result.len(), usize::from(expected == 0));
     }
 }
 
@@ -115,10 +155,16 @@ fn moving_the_target_reopens_the_same_field_on_design_and_its_fork() {
         b.switch(branch).unwrap();
         edit(&actor, |w| w.set(bolt, Part::Y, value)).unwrap();
     }
-    let old = b.review(design).unwrap();
-    let mut choices = old.clone();
-    for field in old.field_conflicts() {
-        choices.choose(field, Side::Source).unwrap();
+    let old = b
+        .review(worth_query_host::ReviewTarget::Merge(design))
+        .unwrap();
+    let mut choices = old.clone_merge().unwrap();
+    for field in old
+        .conflicts()
+        .iter()
+        .filter(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+    {
+        choices.resolve(field, Side::Source).unwrap();
     }
     b.switch(design).unwrap();
     let draft = b.create("draft").unwrap();
@@ -127,16 +173,21 @@ fn moving_the_target_reopens_the_same_field_on_design_and_its_fork() {
     b.switch(MAIN).unwrap();
     edit(&actor, |w| w.set(bolt, Part::Y, 3)).unwrap();
     for source in [design, draft] {
-        let mut now = b.review(source).unwrap();
-        let carried = now.carry(&choices).unwrap();
-        assert_eq!(carried.fields.len(), 1);
-        assert_eq!(carried.fields[0].is(Part::Y), Some(bolt));
-        let x = now
-            .field_conflicts()
-            .iter()
-            .find(|f| f.is(Part::X) == Some(bolt))
+        let mut now = b
+            .review(worth_query_host::ReviewTarget::Merge(source))
             .unwrap();
-        assert_eq!(now.chosen(x).unwrap(), Some(Side::Source));
+        let carried = now.carry_merge(&choices).unwrap();
+        assert_eq!(carried.len(), 1);
+        assert_eq!(carried[0].matches_field(Part::Y), Some(bolt));
+        let x = now
+            .conflicts()
+            .iter()
+            .find(|f| f.matches_field(Part::X) == Some(bolt))
+            .unwrap();
+        assert_eq!(
+            now.chosen(x).unwrap(),
+            Some(worth_query_host::Resolution::Side(Side::Source))
+        );
     }
 }
 
@@ -144,15 +195,25 @@ fn moving_the_target_reopens_the_same_field_on_design_and_its_fork() {
 fn a_fork_needs_current_history_access_even_when_the_rows_remain_visible() {
     let (home, actor, design, _) = diverged(&RamDisk::new(), 1);
     let b = actor.branches();
-    let old = b.review(design).unwrap();
-    let mut choices = old.clone();
+    let old = b
+        .review(worth_query_host::ReviewTarget::Merge(design))
+        .unwrap();
+    let mut choices = old.clone_merge().unwrap();
     choices
-        .choose(&old.field_conflicts()[0], Side::Source)
+        .resolve(
+            old.conflicts()
+                .iter()
+                .find(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+                .unwrap(),
+            Side::Source,
+        )
         .unwrap();
     b.switch(design).unwrap();
     let draft = b.create("draft").unwrap();
     b.switch(MAIN).unwrap();
-    let mut now = b.review(draft).unwrap();
+    let mut now = b
+        .review(worth_query_host::ReviewTarget::Merge(draft))
+        .unwrap();
     let id = worth_query_host::grant_named(b"withheld history");
     let original = GrantTarget::Branch(design);
     home.govern(|tx| {
@@ -164,9 +225,9 @@ fn a_fork_needs_current_history_access_even_when_the_rows_remain_visible() {
         ))
     })
     .unwrap();
-    assert_eq!(now.carry(&choices).unwrap().fields, now.field_conflicts());
+    assert_eq!(now.carry_merge(&choices).unwrap(), now.conflicts());
     home.govern(|tx| tx.revoke(original, id)).unwrap();
-    assert!(now.carry(&choices).unwrap().fields.is_empty());
+    assert!(now.carry_merge(&choices).unwrap().is_empty());
 
     // A branch deny would also hide the rows. Keep Enter and Merge on
     // main, with row access independently granted on the scope.
@@ -179,7 +240,7 @@ fn a_fork_needs_current_history_access_even_when_the_rows_remain_visible() {
         &[Ability::Merge],
         target,
     );
-    assert_eq!(now.carry(&choices).unwrap().fields, now.field_conflicts());
+    assert_eq!(now.carry_merge(&choices).unwrap(), now.conflicts());
 }
 
 #[test]
@@ -188,28 +249,28 @@ fn refresh_replays_earlier_answers_before_reopening_a_changed_question() {
     for [left, right, pending, landed_x] in carry_cases("refreshCases") {
         let (_home, actor, source, bolt) = diverged(&RamDisk::new(), 42);
         let b = actor.branches();
-        let first = partial(&actor, source, bolt, Side::Source);
-        let (mut second, open) = first.refresh().unwrap();
-        let [x] = &open.fields[..] else {
+        let mut second = partial(&actor, source, bolt, Side::Source);
+        let open = second.refresh().unwrap();
+        let [x] = &open[..] else {
             panic!("only x is outstanding")
         };
-        assert_eq!(x.is(Part::X), Some(bolt));
-        second.choose(x, Side::Target).unwrap();
+        assert_eq!(x.matches_field(Part::X), Some(bolt));
+        second.resolve(x, Side::Target).unwrap();
         for (branch, original, value) in [(source, 2, right), (MAIN, 1, left)] {
             b.switch(branch).unwrap();
             if value != original {
                 edit(&actor, |w| w.set(bolt, Part::X, value)).unwrap();
             }
         }
-        let (mut next, reopened) = second.refresh().unwrap();
-        assert_eq!(reopened.fields.len(), usize::try_from(pending).unwrap());
-        for field in reopened.fields {
-            assert_eq!(field.is(Part::X), Some(bolt));
-            assert_eq!(next.chosen(&field).unwrap(), None);
-            next.choose(&field, Side::Source).unwrap();
+        let reopened = second.refresh().unwrap();
+        assert_eq!(reopened.len(), usize::try_from(pending).unwrap());
+        for field in reopened {
+            assert_eq!(field.matches_field(Part::X), Some(bolt));
+            assert_eq!(second.chosen(&field).unwrap(), None);
+            second.resolve(&field, Side::Source).unwrap();
         }
         let expected = (Some(42), landed_x);
-        let shown = next
+        let shown = second
             .with_candidate(|pin| {
                 let row = pin.view(bolt)?;
                 Ok((row.cost.present(), row.x))
@@ -217,7 +278,7 @@ fn refresh_replays_earlier_answers_before_reopening_a_changed_question() {
             .unwrap();
         assert_eq!(shown, expected);
         assert!(matches!(
-            b.land(next, None).unwrap(),
+            second.commit(None).unwrap(),
             LandingOutcome::Landed { .. }
         ));
         let row = actor.pin().unwrap().view(bolt).unwrap();

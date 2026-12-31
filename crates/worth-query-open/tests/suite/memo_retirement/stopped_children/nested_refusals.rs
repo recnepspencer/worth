@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 /// The model of `StoppedAttempt.lean` proves how a job ends (0 an answer, 1 a
 /// local refusal, 2 the request's stop) and how many of its three demands
@@ -19,7 +20,12 @@ fn a_childs_refusal_replays_the_proved_memo_vector() {
         ] {
             let asker = asker();
             let token = asker.hand.cancel.token();
-            let job = asker.session.compute_job(bytes(units), token).unwrap();
+            let job = asker
+                .session
+                .pin()
+                .unwrap()
+                .compute_job(bytes(units), token)
+                .unwrap();
             let ended = job.run(|ctx| quoted(ctx, typed, meets));
             observed.push(match ended.map_err(|refused| refused.interruption()) {
                 Ok(_) => 0,
@@ -37,7 +43,12 @@ fn a_childs_refusal_replays_the_proved_memo_vector() {
 fn a_siblings_nested_refusal_leaves_the_grandchild_cached() {
     let asker = asker();
     let token = asker.hand.cancel.token();
-    let job = asker.session.compute_job(bytes(8), token).unwrap();
+    let job = asker
+        .session
+        .pin()
+        .unwrap()
+        .compute_job(bytes(8), token)
+        .unwrap();
     let (answer, spent) = job
         .run(|ctx| ctx.ask::<Overlapping>(&Overlap::Both))
         .unwrap();
@@ -58,6 +69,8 @@ fn competing_job_stops_keep_the_first() {
         let cancel = &asker.hand.cancel;
         let job = asker
             .session
+            .pin()
+            .unwrap()
             .compute_job(bytes(TIGHT), cancel.token())
             .unwrap();
         let result = job.run(|ctx| {

@@ -283,7 +283,7 @@ fn land(w: &mut World, i: usize, approved: bool) {
             .preview_land(&rev, intake)
             .expect("a review");
         rev.branches()
-            .approve(review.proposal())
+            .approve(review.proposal().expect("merge proposal"))
             .expect("an approval")
     });
     let session = live.home.session(lead).expect("a session");

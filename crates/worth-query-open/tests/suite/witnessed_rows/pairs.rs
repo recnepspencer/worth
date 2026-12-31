@@ -2,6 +2,7 @@
 //! owns them. A test's own loop over every two blocks says which rows those
 //! are; the callbacks record exactly which pairs they were handed.
 
+use worth_query_ops::OpsReadExt;
 mod boundaries;
 mod branches;
 mod deletion;
@@ -21,10 +22,10 @@ use std::sync::{Arc, Mutex};
 
 use worth_query_decl::*;
 use worth_query_host::{
-    Acted, Confined, Draft, Error, Gap, GrantTarget, Home, PinnedSnapshot, Run, Session,
-    SettledPage, SnapshotRead, MAIN,
+    Acted, Confined, Draft, Error, GrantTarget, Home, PinnedSnapshot, Run, Session, MAIN,
 };
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
+use worth_query_ops::{Gap, SettledPage};
 
 use super::{APART, DENIED, OWNERS};
 use crate::suite::fixture::{config, entrant, grant, OWNER};
@@ -181,18 +182,29 @@ fn found(c: &Confined<'_, Floor, Found>, asked: &Finding) -> Result<u64, Error> 
         for page in 0..asked.pages {
             let clearance = f64::from(page) * f64::EPSILON;
             let (rows, _) = c
-                .pairs_of_within::<FindNear>(block, clearance)?
+                .pairs::<FindNear>(worth_query_ops::PairQuery::Within {
+                    end: block,
+                    clearance,
+                })?
                 .into_parts();
             assert!(rows.is_empty());
         }
     }
     let clearance = asked.clearance.map(CanonicalF64::to_f64);
     let page = match (asked.of, clearance) {
-        (Some(block), None) => c.pairs_of::<FindNear>(block)?,
-        (Some(block), Some(clearance)) => c.pairs_of_within::<FindNear>(block, clearance)?,
+        (Some(block), None) => c.pairs::<FindNear>(worth_query_ops::PairQuery::Left(block))?,
+        (Some(block), Some(clearance)) => {
+            c.pairs::<FindNear>(worth_query_ops::PairQuery::Within {
+                end: block,
+                clearance,
+            })?
+        }
         (None, clearance) => {
             let probe = IndexProbe::overlapping(asked.within)?;
-            c.settled_pairs_in::<FindNear>(&probe, clearance.unwrap_or(PAD))?
+            c.pairs::<FindNear>(worth_query_ops::PairQuery::Window {
+                probe: &probe,
+                clearance: clearance.unwrap_or(PAD),
+            })?
         }
     };
     let (rows, gaps) = page.into_parts();
@@ -344,18 +356,21 @@ type Shown = (BTreeMap<Pair, (EntityId, i64, String)>, Vec<Gap>);
 
 fn shown(page: SettledPage<Near>) -> Shown {
     let (rows, gaps) = page.into_parts();
-    let rows = rows.iter().map(|row| {
+    let rows = rows.iter().map(|(id, row)| {
         let left = row.value(Near::LEFT).unwrap().present().unwrap().id();
         let right = row.value(Near::RIGHT).unwrap().present().unwrap().id();
         let load = row.value(Near::LOAD).unwrap().present().unwrap();
         let price = format!("{:?}", row.value(Near::PRICE));
-        ((left, right), (row.id().id(), load, price))
+        ((left, right), (id.id(), load, price))
     });
     (rows.collect(), gaps)
 }
 
 fn near(pin: &PinnedSnapshot<Floor>, block: EntityRef<Block>) -> Shown {
-    shown(pin.pairs_of::<FindNear>(block).unwrap())
+    shown(
+        pin.pairs::<FindNear>(worth_query_ops::PairQuery::Left(block))
+            .unwrap(),
+    )
 }
 
 /// Every pair of `blocks` a reader is shown, each from both of its ends.

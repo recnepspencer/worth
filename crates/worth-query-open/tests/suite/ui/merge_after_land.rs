@@ -1,8 +1,8 @@
 use worth_query_decl::WorthProgram;
-use worth_query_host::{MergeReview, Session};
+use worth_query_host::ConflictReview;
 
-fn reused<P: WorthProgram>(s: &Session<P>, review: MergeReview<P>) {
-    let _ = s.branches().land(review, None);
+fn reused<P: WorthProgram>(review: ConflictReview<P>) {
+    let _ = review.commit(None);
     let _ = review.digest();
 }
 

@@ -4,6 +4,7 @@
 //! revocation, a suspension, a racing result or a racing intake reruns
 //! them, and nothing leaks onto `MAIN` or leaves an intake behind.
 use std::cell::Cell;
+use worth_query_ops::OpsSessionExt;
 
 use worth_jobs::{Error, JobAdmission, JobStatus, WorthJob};
 use worth_query_decl::{
@@ -52,7 +53,8 @@ fn an_agent_holding_a_right_on_main_is_refused_before_anything_forks() -> Test {
     // A group's right reaches its members just the same.
     let mergers = s.w.home.govern(|tx| tx.set_principal(b"mergers", true))?.0;
     s.grant_main(mergers, "mergers@main", &[Ability::Merge])?;
-    s.w.home.govern(|tx| tx.add_member(s.importer, mergers))?;
+    s.w.home
+        .govern(|tx| tx.set_member(s.importer, mergers, true))?;
     let refused = s.complete::<Import>(&lease, 1);
     assert!(
         matches!(refused, Err(Error::StagingOverPrivileged)),
@@ -64,7 +66,7 @@ fn an_agent_holding_a_right_on_main_is_refused_before_anything_forks() -> Test {
         JobStatus::Running { .. }
     ));
     s.w.home
-        .govern(|tx| tx.remove_member(s.importer, mergers))?;
+        .govern(|tx| tx.set_member(s.importer, mergers, false))?;
     assert!(s.complete::<Import>(&lease, 1)?.intake.is_some());
     Ok(())
 }

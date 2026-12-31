@@ -10,6 +10,7 @@ use std::sync::{
 use worth_query_decl::*;
 use worth_query_host::{Home, Run};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "layout.block", disclosed_with = Recipe)]
@@ -64,7 +65,10 @@ fn removing_a_class_member_reruns_only_its_overlapping_group() {
                 (),
             )
             .bind_recipe::<Count>(|r, end| {
-                Ok(r.pairs_of::<Find>(*end)?.complete().unwrap().len() as u64)
+                Ok(r.pairs::<Find>(worth_query_ops::PairQuery::Left(*end))?
+                    .complete()
+                    .unwrap()
+                    .len() as u64)
             })
             .open()
             .unwrap()

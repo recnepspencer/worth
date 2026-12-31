@@ -4,6 +4,7 @@
 use crate::suite::fixture::cad;
 use worth_query_host::{Acted, Run, RunKey, SnapshotRead};
 use worth_query_open::{FsMedia, RamDisk, RamMedia};
+use worth_query_ops::OpsReadExt;
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::fixture::{config, open_on, part, principal, Cad, Edit, Part, EDITOR};
@@ -47,9 +48,10 @@ fn crash_during_gesture(flush: Flush) {
         other.branches().switch(branch).unwrap();
         let gesture = session.begin_gesture().unwrap();
         gesture
-            .act(Run::fresh(gesture.principal(), Edit {}), |w, _| {
-                w.set(bolt, Part::X, 99)
-            })
+            .act(
+                Run::fresh(gesture.pin().unwrap().principal(), Edit {}),
+                |w, _| w.set(bolt, Part::X, 99),
+            )
             .and_then(Acted::executed)
             .unwrap();
         assert_eq!(gesture.pin().unwrap().view(bolt).unwrap().x, 99);

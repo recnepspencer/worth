@@ -12,6 +12,7 @@
 //! merges, the administrator's debits past their ceiling and its edits of
 //! deleted items.
 
+use worth_query_ops::OpsConflictReviewExt;
 mod chains;
 mod world;
 
@@ -79,10 +80,12 @@ impl Governed {
     fn merge(&mut self) -> String {
         let feature = self.world.ids.feature;
         let branches = self.world.admin().branches();
-        let merged = (branches.review(feature)).and_then(|review| {
-            let idle = review.up_to_date();
-            (branches.merge_branch(feature, Some(review.digest()), None)).map(|_| idle)
-        });
+        let merged =
+            (branches.review(worth_query_host::ReviewTarget::Merge(feature))).and_then(|review| {
+                let idle = review.up_to_date();
+                let digest = review.digest()?;
+                (branches.merge_branch(feature, Some(digest), None)).map(|_| idle)
+            });
         match merged {
             // Nothing to merge: a merge that lands no change.
             Ok(true) => "merge idle".to_owned(),
@@ -200,7 +203,7 @@ impl Certifiable for Governed {
             }
             6 => self.merge(),
             7 => {
-                let undone = self.world.feature().undo(
+                let undone = self.world.feature().history().undo(
                     &self
                         .world
                         .feature()
@@ -210,7 +213,7 @@ impl Certifiable for Governed {
                 format!("undo {:?}", undone.map(|_| ()).map_err(|e| e.spec().code))
             }
             8 => {
-                let redone = self.world.feature().redo(
+                let redone = self.world.feature().history().redo(
                     &self
                         .world
                         .feature()

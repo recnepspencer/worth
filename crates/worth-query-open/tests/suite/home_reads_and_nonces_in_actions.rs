@@ -6,6 +6,7 @@
 //! commit seals lands neither the read nor the write it admitted.
 
 use std::{sync::Arc, time::Duration};
+use worth_query_ops::{OpsCommittedExt, OpsDraftAdvancedExt, OpsSessionExt};
 
 use worth_query_decl::{Ability, Timestamp, Value};
 use worth_query_host::{Acted, Draft, Error, Grant, GrantTarget, Run, Session, MAIN};
@@ -203,7 +204,10 @@ fn a_spent_nonce_outlives_the_undo_of_its_commit() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    editor.undo(&editor.branch_head().unwrap()).unwrap();
+    editor
+        .history()
+        .undo(&editor.branch_head().unwrap())
+        .unwrap();
     assert!(editor.is_nonce_spent(SPACE, b"code-1").unwrap());
     let again = editor
         .act(Run::fresh(editor.principal(), Edit {}), |w, _| {

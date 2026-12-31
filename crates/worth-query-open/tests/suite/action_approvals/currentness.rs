@@ -1,13 +1,14 @@
 //! Approver access and subject reads at the commit fence.
 
 use std::time::Duration;
+use worth_query_ops::OpsReadinessExt;
 
 use worth_query_decl::{Ability, Rights, Timestamp};
 use worth_query_host::{
-    Acted, ActionPlan, ApprovalDiscard, GateReadiness, Grant, GrantTarget, RefusalKind, Run,
-    SnapshotRead, MAIN,
+    Acted, ActionPlan, ApprovalDiscard, Grant, GrantTarget, RefusalKind, Run, SnapshotRead, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk};
+use worth_query_ops::GateReadiness;
 
 use super::super::fixture::{clock, grant, principal, HOME, SCOPE};
 use super::{Eco, Edit, ReleaseEco, Restricted, Review, INPUT, QA};
@@ -72,7 +73,10 @@ fn a_branch_ability_never_substitutes_for_subject_read_access() {
         .unwrap();
     assert_eq!(r.readiness().discarded[0].1, ApprovalDiscard::OutOfReach);
     assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::Approval);
-    let denied = r.qa[0].approve(&r.plan).map(|vote| vote.outcome());
+    let denied = r.qa[0]
+        .branches()
+        .approve(r.plan.proposal())
+        .map(|vote| vote.outcome());
     assert_eq!(denied.unwrap_err().kind(), RefusalKind::NotFound);
 }
 
@@ -154,15 +158,17 @@ fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
             matches!(reader.plan_action(id, INPUT), Err(ref __e) if __e.not_found() == Some(id))
         );
         let result = reader
+            .branches()
             .approval_readiness(plan.proposal())
             .unwrap()
-            .approvals
-            .remove(0)
+            .details()
+            .approvals[0]
+            .clone()
             .1;
         assert_eq!(result.verdict, GateReadiness::Unknown);
         assert_eq!(
             result.reason,
-            Some(worth_query_host::ReadinessReason::SubjectUnavailable)
+            Some(worth_query_ops::ReadinessReason::SubjectUnavailable)
         );
         assert!(result.approvers.is_empty() && result.discarded.is_empty());
     }
@@ -171,7 +177,8 @@ fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
     let plan = &plans[0];
     let denied = || {
         r.author
-            .approve(plan)
+            .branches()
+            .approve(plan.proposal())
             .map(|vote| vote.outcome())
             .unwrap_err()
             .kind()
@@ -186,23 +193,34 @@ fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
     assert_eq!(denied(), RefusalKind::Approval);
     assert_eq!(
         reader
+            .branches()
             .approval_readiness(plan.proposal())
             .unwrap()
-            .approvals
-            .remove(0)
+            .details()
+            .approvals[0]
+            .clone()
             .1,
         reader
+            .branches()
             .approval_readiness(plans[1].proposal())
             .unwrap()
-            .approvals
-            .remove(0)
+            .details()
+            .approvals[0]
+            .clone()
             .1
     );
-    let changed = r.author.approval_readiness(plan.proposal()).unwrap();
-    assert_eq!(changed.approvals[0].1.verdict, GateReadiness::Unknown);
+    let changed = r
+        .author
+        .branches()
+        .approval_readiness(plan.proposal())
+        .unwrap();
     assert_eq!(
-        changed.approvals[0].1.reason,
-        Some(worth_query_host::ReadinessReason::CaseUnavailable)
+        changed.details().approvals[0].1.verdict,
+        GateReadiness::Unknown
+    );
+    assert_eq!(
+        changed.details().approvals[0].1.reason,
+        Some(worth_query_ops::ReadinessReason::CaseUnavailable)
     );
 }
 
@@ -210,7 +228,10 @@ fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
 fn approval_of_a_partially_visible_subject_matches_an_absent_subject() {
     let (r, plans) = withheld_and_absent_subjects();
     for plan in &plans {
-        let outcome = r.qa[0].approve(plan).map(|vote| vote.outcome());
+        let outcome = r.qa[0]
+            .branches()
+            .approve(plan.proposal())
+            .map(|vote| vote.outcome());
         assert!(
             matches!(outcome, Err(ref __e) if __e.not_found() == Some(plan.subject())),
             "{outcome:?}"
@@ -252,7 +273,10 @@ fn disclosure_expiring_before_commit_preserves_the_approved_plan() {
             &[Ability::ReadSensitive],
             GrantTarget::Entity(id),
         );
-        qa.approve(&plan).map(|vote| vote.outcome()).unwrap();
+        qa.branches()
+            .approve(plan.proposal())
+            .map(|vote| vote.outcome())
+            .unwrap();
     }
     let who = principal(&r.home, "executor", &[Ability::Read, Ability::Write]);
     let window = Grant::allow(

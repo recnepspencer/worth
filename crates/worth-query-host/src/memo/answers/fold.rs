@@ -17,7 +17,8 @@ use worth_value::{RawBytes, Reduced, Value};
 use super::engine::{settled, Ended, Mode};
 use super::{Confined, MemoWriter, PinnedSnapshot};
 use crate::home::{Asks, Call, Pinned, Question, Recipe, Recipes};
-use crate::{Error, JobContext};
+use crate::read::JobContext;
+use crate::Error;
 use worth_query_runtime::stored_stamp as stamp;
 use worth_query_runtime::Demanded;
 
@@ -206,19 +207,7 @@ impl<P> MemoWriter<P> {
 }
 
 impl<P> PinnedSnapshot<P> {
-    /// Evaluate the visible DAG. A hidden or absent root is undisclosed.
-    pub fn fold<F: WorthFold<Audience = ReaderFold>>(
-        &self,
-        root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
-    where
-        P: Declares<Fold, F>,
-    {
-        self.with_job(|job| job.fold::<F>(root))
-    }
-
-    /// Read only the bounded output already settled at this commit.
-    pub fn released_fold<F: WorthFold<Audience = ReleasedFold>>(
+    pub(crate) fn released_fold_inner<F: WorthFold<Audience = ReleasedFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
     ) -> Result<Option<F::Summary>, Error>

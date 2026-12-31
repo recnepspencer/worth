@@ -10,12 +10,12 @@ use worth_query_decl::{
     Timestamp, WorthAction, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
-    Acted, CancellationSource, ExecutionBudget, Grant, GrantTarget, HomeId, PreparedPreview, Run,
-    SnapshotRead, MAIN,
+    Acted, ExecutionBudget, Grant, GrantTarget, HomeId, PreparedPreview, Run, SnapshotRead, MAIN,
 };
 use worth_query_open::{
     CursorKey, ExecutionRequestPolicy, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia,
 };
+use worth_query_ops::{CancellationSource, OpsHome, OpsPreviewExt, PinnedSnapshotOpsExt};
 use worth_value::{Clock, SystemClock};
 
 #[derive(WorthEntity)]
@@ -123,9 +123,15 @@ fn main() {
         .unwrap();
     let budget = ExecutionBudget::bounded(NonZeroU64::MAX, NonZeroU64::MAX);
     let (initial, _) = session
+        .pin()
+        .unwrap()
         .compute_job(budget, CancellationSource::new().token())
         .unwrap()
-        .run(|job| home.memo_writer().persist_answer::<Size>(job, &seed))
+        .run(|job| {
+            OpsHome::new(&home)
+                .memo_writer()
+                .persist_answer::<Size>(job, &seed)
+        })
         .unwrap();
     assert_eq!(initial, Answer::Answered(17));
     assert_eq!(sizes.load(Ordering::Relaxed), 1);

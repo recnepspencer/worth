@@ -1,7 +1,7 @@
 //! Index membership observes a label without ever fetching its field.
 use super::*;
 use worth_query_decl::{lowering::WitnessedProducer, Value};
-use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "assembly.tag", disclosed_with = Root)]
@@ -103,5 +103,5 @@ fn a_path_declaring_the_label_can_probe_its_index() {
     let (hits, gaps) = probe!(ListedTitles).unwrap();
     assert!(gaps.is_empty());
     assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].decode().unwrap().pose, 7);
+    assert_eq!(hits[0].1.decode().unwrap().pose, 7);
 }

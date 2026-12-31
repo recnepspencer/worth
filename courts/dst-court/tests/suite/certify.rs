@@ -24,6 +24,7 @@
 //! `host_session_dst` holds its surfaces through the same [`Lens`];
 //! [`governed`] certifies the governance program.
 
+use worth_query_ops::PinnedSnapshotOpsExt;
 mod coverage;
 mod governed;
 mod grouped;
@@ -33,7 +34,8 @@ mod told;
 
 use dst_court::{Rng, Trace};
 use worth_query_decl::{Declares, Entity, Query, WorthQuery};
-use worth_query_host::{DisclosureFingerprint, Home, Session};
+use worth_query_host::{Home, Session};
+use worth_query_ops::DisclosureFingerprint;
 use worth_query_ops::MediaCounterSnapshot;
 
 pub use coverage::Tally;

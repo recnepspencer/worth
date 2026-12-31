@@ -17,11 +17,16 @@ type Hidden = fn(&Desks, BranchId, ApprovalProposal);
 fn readiness_after(hidden: Hidden) -> (ApprovalReadiness, ApprovalReadiness) {
     let desks = desks();
     let source = feature(&desks.alice, "feature", &["printer jam"]);
-    let preview = desks.alice.branches().review(source);
-    hidden(&desks, source, preview.unwrap().proposal().clone());
+    let preview = desks
+        .alice
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source));
+    hidden(&desks, source, preview.unwrap().proposal().unwrap().clone());
     let of = |session: &worth_query_host::Session<_>| {
-        let review = session.branches().review(source);
-        review.unwrap().readiness().clone()
+        let review = session
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(source));
+        review.unwrap().readiness().unwrap().clone()
     };
     (of(&desks.alice), of(&desks.auditor))
 }

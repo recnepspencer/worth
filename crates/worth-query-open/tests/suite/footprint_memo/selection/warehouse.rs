@@ -1,5 +1,6 @@
 use super::*;
 use worth_query_decl::{WorthQuestion, WorthRecipe, WorthRelation};
+use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "stock.bin")]

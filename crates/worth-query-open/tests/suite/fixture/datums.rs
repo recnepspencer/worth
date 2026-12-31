@@ -8,9 +8,12 @@ use worth_query_decl::{
     WorthProgram,
 };
 use worth_query_host::{
-    Acted, BranchId, Draft, EntityName, Error, Home, Picked, Run, Session, SnapshotRead,
+    Acted, BranchId, Draft, EntityName, Error, Home, Run, Session, SnapshotRead,
 };
 use worth_query_open::{HomeBuilder, RamDisk, RamMedia};
+use worth_query_ops::OpsDraftAdvancedExt;
+use worth_query_ops::OpsReadExt;
+use worth_query_ops::Picked;
 
 #[derive(WorthEntity)]
 #[worth(name = "pick.model")]

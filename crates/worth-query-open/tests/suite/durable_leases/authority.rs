@@ -2,6 +2,8 @@
 
 use worth_query_host::SnapshotRead;
 use worth_query_host::MAIN;
+use worth_query_ops::OpsDraftAdvancedExt;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 use super::super::fixture::org::TEAM_B;
 use super::{

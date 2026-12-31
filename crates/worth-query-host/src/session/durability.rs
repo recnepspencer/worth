@@ -8,11 +8,7 @@ use crate::home::Fenced;
 use crate::{Error, ReviewedHead, Shown};
 
 impl<P> SessionBranches<'_, P> {
-    /// Whether `branch` is memory-only or a gesture. Requires entry as the
-    /// session's reader, except for a gesture the session stands on: it
-    /// learned that class by entering, and it answers alike until it
-    /// switches away, whether the gesture is open, discarded or closed to it.
-    pub fn is_speculative(&self, branch: BranchId) -> Result<bool, Error> {
+    pub(crate) fn is_speculative_inner(&self, branch: BranchId) -> Result<bool, Error> {
         let (selected, on_gesture) = self.session.inner.selected()?;
         let entered = on_gesture && selected == branch;
         Ok(self.session.inner.durable_view(branch, entered)?.is_none())
@@ -20,36 +16,27 @@ impl<P> SessionBranches<'_, P> {
 }
 
 impl<P> Session<P> {
-    /// Whether this session stands on a speculative branch. For a read or
-    /// action, acquire the durable head directly instead of checking first.
     #[inline]
-    pub fn is_speculative(&self) -> Result<bool, Error> {
+    pub(crate) fn is_speculative_inner(&self) -> Result<bool, Error> {
         self.inner.is_speculative()
     }
 
-    /// The selected durable position for history and conditional deletion.
     #[inline]
-    pub fn durable_branch_head(&self) -> Result<BranchHead, Error> {
+    pub(crate) fn durable_branch_head_inner(&self) -> Result<BranchHead, Error> {
         self.inner.durable_head().map(|(head, _)| head)
     }
 
-    /// Authenticate a saved [`Shown::review_token`] for the current durable
-    /// branch and reader. A valid token can be stale. [`Self::act_reviewed`]
-    /// checks current write authority and answers a retry before checking movement.
-    pub fn decode_reviewed_head(&self, bytes: &[u8]) -> Result<ReviewedHead, Error> {
+    pub(crate) fn decode_reviewed_head_inner(&self, bytes: &[u8]) -> Result<ReviewedHead, Error> {
         ReviewedHead::decode(
             bytes,
             self.inner.core.cursor_key(),
             self.reader(),
-            self.durable_branch_head()?,
+            self.durable_branch_head_inner()?,
         )
     }
 
-    /// A single review of the selected durable branch. Like a display offer,
-    /// its pin and write basis come from one authorized view. Refuses
-    /// memory-only branches and gestures with [`Error::SpeculativeBranch`].
     #[inline]
-    pub fn durable_shown(&self) -> Result<Shown<P>, Error> {
+    pub(crate) fn durable_shown_inner(&self) -> Result<Shown<P>, Error> {
         let (head, view) = self.inner.durable_head()?;
         let core = &self.inner.core;
         Ok(Shown::from_view(

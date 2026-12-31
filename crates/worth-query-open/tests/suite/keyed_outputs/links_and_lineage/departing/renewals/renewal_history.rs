@@ -7,14 +7,15 @@ fn adopting_a_gesture_keeps_the_renewed_root_and_live_successors() {
         let gesture = w.s.begin_gesture().unwrap();
         for mode in [2, 3] {
             gesture
-                .act(Run::fresh(gesture.principal(), Ship {}), |d, _| {
-                    d.set(w.order, Order::MODE, mode)
-                })
+                .act(
+                    Run::fresh(gesture.pin().unwrap().principal(), Ship {}),
+                    |d, _| d.set(w.order, Order::MODE, mode),
+                )
                 .and_then(Acted::executed)
                 .unwrap();
         }
         let expected = histories(&gesture.pin().unwrap()).unwrap();
-        gesture.adopt().unwrap();
+        gesture.adopt(None).unwrap();
         assert_eq!(current(&w.s), expected);
     }
 }
@@ -27,10 +28,14 @@ fn a_reviewed_revert_restores_the_renewed_root_beside_its_live_parts() {
     let expected = current(&w.s);
     w.mode(4).unwrap();
     let b = w.s.branches();
-    let review = b.review_revert(w.s.pin().unwrap().commit()).unwrap();
-    let (shown, candidate) = review.inspect(|v| histories(v)).unwrap();
+    let review = b
+        .review(worth_query_host::ReviewTarget::Revert(
+            w.s.pin().unwrap().commit(),
+        ))
+        .unwrap();
+    let candidate = review.with_candidate(|v| histories(v)).unwrap();
     assert_eq!(candidate, expected);
-    b.land_revert(shown).unwrap();
+    review.commit(None).unwrap();
     assert_eq!(current(&w.s), expected);
 }
 

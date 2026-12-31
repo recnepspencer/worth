@@ -2,7 +2,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, EvidenceRef, FieldRef, RebacPolicy, WorthAction,
     WorthEntity,
 };
-use worth_query_host::{CurrentAnswer, Draft, Error, Standing};
+use worth_query_host::{Draft, Error, Standing};
 
 #[derive(WorthEntity)]
 #[worth(name = "bank.lot")]
@@ -38,9 +38,9 @@ fn forge(d: &mut Draft<'_, Bank, Edit>, row: EntityRef<Appraisal>, lot: EntityRe
     Ok(())
 }
 
-fn unchecked(s: Standing<'_, Appraisal>) -> CurrentAnswer<'_, Appraisal> {
+fn unchecked(s: Standing<Appraisal>) -> u64 {
     match s {
-        Standing::Current(price) => price,
+        Standing::Current { value, .. } => value,
     }
 }
 

@@ -12,8 +12,8 @@ use super::admitted::Admitted;
 use super::delta::evaluate_page;
 use super::demand::Demand;
 use super::page::{Held, State, Ties};
-use super::{Frame, LiveDelivery, LiveStreamController, Pace, PageFrame};
-use crate::query::{self, Serves};
+use super::{Frame, LiveDelivery, LiveStreamController, Pace, RowDelta};
+use crate::query::{self, QueryPage, Serves};
 use crate::{DisclosedEntity, Error};
 
 /// One query's page on a shared audience watch, evaluated against the rows
@@ -40,7 +40,10 @@ impl<P> Drop for Audience<P> {
 }
 
 type Prior<'a, E> = Option<&'a [Arc<DisclosedEntity<E>>]>;
-type Evaluated<E> = (PageFrame<E>, Vec<DisclosedEntity<E>>);
+type Evaluated<E> = (
+    Frame<QueryPage<E>, Vec<RowDelta<E>>>,
+    Vec<DisclosedEntity<E>>,
+);
 
 impl<P, Q: WorthQuery> RelayedPage<P, Q> {
     pub(super) fn open(

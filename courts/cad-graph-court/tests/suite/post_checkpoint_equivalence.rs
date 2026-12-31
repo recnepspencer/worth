@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use worth_query_decl::*;
 use worth_query_host::{Acted, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::{OpsCommittedExt, OpsReadExt, PairQuery};
 
 mod lean_vector;
 
@@ -210,7 +211,12 @@ fn snapshot_state(
         let row = pin.view(id).unwrap();
         let quad = pin.output::<QuadLoad>(id).unwrap().unwrap();
         scalars.push((row.doubled, quad));
-        for clash in pin.pairs_of::<CheckClash>(id).unwrap().complete().unwrap() {
+        for (_, clash) in pin
+            .pairs::<CheckClash>(PairQuery::Left(id))
+            .unwrap()
+            .complete()
+            .unwrap()
+        {
             let left = present(clash.value(EquivClash::LEFT).unwrap()).id();
             let right = present(clash.value(EquivClash::RIGHT).unwrap()).id();
             let load = present(clash.value(EquivClash::COMBINED_LOAD).unwrap());

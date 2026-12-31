@@ -12,7 +12,7 @@ use worth_query_host::{Acted, BranchId, Error, Grant, GrantTarget, Run, MAIN};
 use super::hidden::shared_tip;
 use super::keyed::{self, KeyRun};
 use super::plan::Plan;
-use super::program::{intent, Doc, Edit, FiledIn, Flagged, Notify};
+use super::program::{notice, Doc, Edit, FiledIn, Flagged, Notify};
 use super::world::{grant_label, World, FOLDERS};
 
 #[derive(Clone, Debug)]

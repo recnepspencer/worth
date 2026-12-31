@@ -7,6 +7,8 @@
 mod enumeration;
 mod face;
 mod govern;
+mod preconditions;
+mod readiness;
 
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -14,14 +16,16 @@ use std::sync::Arc;
 use worth_query_decl::{ProgramDecl, WorthProgram};
 use worth_value::Timestamp;
 
-pub use govern::{GovernanceTx, ProtectedBranch};
+pub use govern::GovernanceTx;
+pub use preconditions::Precondition;
+pub use readiness::{ApprovalProposal, ApprovalReadiness};
 
 // Internal runtime re-exports for sibling modules inside `worth-query-host`.
 pub(crate) use worth_query_runtime::{
     again, corrupt, discloses_alike, durable_layout, ends_request, head_decides, passing,
-    program_space, read_keyed, read_part, scan_keyed, scan_keyed_filtered, write_expiring_keyed,
-    write_keyed, Asks, BoundPart, Call, Core, DisclosureFingerprint, Evidence, Fenced, KeyedScan,
-    Mark, Pinned, Question, Recipe, Recipes, ScheduleRegistry, Standing,
+    program_space, read_keyed, read_part, scan_keyed_filtered, write_expiring_keyed, write_keyed,
+    Asks, BoundPart, Call, Core, DisclosureFingerprint, Evidence, Fenced, KeyedScan, Mark, Pinned,
+    Question, Recipe, Recipes, ScheduleRegistry, Standing,
 };
 
 use crate::Error;

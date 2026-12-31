@@ -2,6 +2,7 @@
 //! draft requires it and again when the commit, or its preview, seals.
 
 use worth_query_host::Draft;
+use worth_query_ops::OpsDraftAdvancedExt;
 
 use super::super::fixture::org::Organize;
 use super::{changed, office, organize, staff, text, Duration, Employee, Error, Office, Org};
@@ -23,7 +24,9 @@ fn place_within<'o>(
         let now = w.now()?;
         assert_eq!(now, o.home.clock()?, "the draft reads the home's clock");
         for after in &within {
-            w.require_before(now.checked_add_elapsed(*after)?)?;
+            w.require(worth_query_host::Precondition::Before(
+                now.checked_add_elapsed(*after)?,
+            ))?;
         }
         o.time.advance(stall)?;
         w.place_principal(who, Employee { name: text("w") })?;
@@ -40,13 +43,14 @@ fn a_deadline_already_passed_refuses_before_the_draft_writes() {
     changed(organize(&o.admin, |w| {
         // A deadline bounds `[start, deadline)`: it has passed at itself.
         for past in [now, Timestamp::from_unix_micros(0)] {
-            let refused = w.require_before(past);
+            let refused = w.require(worth_query_host::Precondition::Before(past));
             assert!(
                 matches!(refused, Err(ref e) if e.code() == "REL_LEASE_CHANGED"),
-                "refused within the attempt, not at the seal: {refused:?}"
+                "refused within the attempt, not at the seal: {}",
+                refused.as_ref().err().unwrap()
             );
         }
-        w.require_before(now)?;
+        w.require(worth_query_host::Precondition::Before(now))?;
         w.place_principal(who, Employee { name: text("late") })
     }));
     assert_eq!(o.admin.branch_head().unwrap(), head, "nothing landed");
@@ -67,17 +71,19 @@ fn a_deadline_passing_before_the_seal_refuses_the_commit_and_its_preview() {
     changed(organize(&o.admin, place_within(&o, "stalled", &[TTL], TTL)));
     assert_eq!(o.admin.branch_head().unwrap(), head, "nothing landed");
     let subject = o.admin.principal();
-    changed(o.admin.preview_act::<Organize, _, _>(
-        subject,
-        None,
-        place_within(&o, "previewed", &[TTL], TTL),
+    let mut previewed = place_within(&o, "previewed", &[TTL], TTL);
+    changed(o.admin.preview(
+        worth_query_host::Run::fresh(subject, Organize {}),
+        |w, _| previewed(w),
         |(), _| -> Result<(), Error> { unreachable!("a refused preview is never inspected") },
     ));
     // The same preview sealed in time settles, and still lands nothing.
-    let in_time = place_within(&o, "in-time", &[TTL], TTL - MICRO);
-    let settled = o
-        .admin
-        .preview_act::<Organize, _, _>(subject, None, in_time, |(), _| Ok(()));
+    let mut in_time = place_within(&o, "in-time", &[TTL], TTL - MICRO);
+    let settled = o.admin.preview(
+        worth_query_host::Run::fresh(subject, Organize {}),
+        |w, _| (in_time)(w),
+        |(), _| Ok(()),
+    );
     assert!(settled.is_ok(), "{settled:?}");
     assert_eq!(o.admin.branch_head().unwrap(), head, "nothing landed");
 }

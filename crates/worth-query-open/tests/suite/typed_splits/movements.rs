@@ -5,6 +5,8 @@ use worth_query_host::{
     Error, Grant, GrantTarget, Home, NameSelection, ResolvedName, Session, SnapshotRead, MAIN,
 };
 use worth_query_open::RamDisk;
+use worth_query_ops::OpsSessionExt;
+use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
 use super::{
     edit, grant, open, ordinal, principal, setup, split, Lots, Names, Parcel, Role, Row, EDITOR,
@@ -69,11 +71,11 @@ fn named_and_unnamed_moves_need_write_but_not_read_at_the_destination() {
         reader.pin().unwrap().name_of(root.id()).unwrap(),
         Some(parent)
     );
-    refused(reader.undo(&reader.branch_head().unwrap()));
-    s.undo(&s.branch_head().unwrap()).unwrap();
+    refused(reader.history().undo(&reader.branch_head().unwrap()));
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(s.pin().unwrap().name_of(root.id()).unwrap(), Some(parent));
-    refused(reader.redo(&reader.branch_head().unwrap()));
-    s.redo(&s.branch_head().unwrap()).unwrap();
+    refused(reader.history().redo(&reader.branch_head().unwrap()));
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     assert!(!s.pin().unwrap().exists(root).unwrap());
     assert_eq!(
         reader.pin().unwrap().name_of(root.id()).unwrap(),
@@ -98,15 +100,15 @@ fn split_only_undo_and_redo_need_write_on_the_hidden_child() {
         super::identity::answer(disclosed, &[a, hidden]),
         super::identity::vector("viewerVector")
     );
-    refused(peer.undo(&peer.branch_head().unwrap()));
+    refused(peer.history().undo(&peer.branch_head().unwrap()));
     assert_eq!(
         s.pin().unwrap().name_of(hidden.id()).unwrap(),
         Some(children[1])
     );
-    s.undo(&s.branch_head().unwrap()).unwrap();
-    refused(peer.redo(&peer.branch_head().unwrap()));
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    refused(peer.history().redo(&peer.branch_head().unwrap()));
     assert_eq!(s.pin().unwrap().name_of(root.id()).unwrap(), Some(parent));
-    s.redo(&s.branch_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(s.pin().unwrap().name_of(a.id()).unwrap(), Some(children[0]));
 }
 
@@ -202,9 +204,9 @@ fn write_alone_cannot_rewind_a_split_the_actor_could_not_author() {
     let peer = home.session(principal(&home, "peer", OWNER)).unwrap();
     deny_read(&home, &peer, b);
     split(&s, parent, a, b, false);
-    refused(peer.undo(&peer.branch_head().unwrap()));
-    s.undo(&s.branch_head().unwrap()).unwrap();
-    refused(peer.redo(&peer.branch_head().unwrap()));
+    refused(peer.history().undo(&peer.branch_head().unwrap()));
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    refused(peer.history().redo(&peer.branch_head().unwrap()));
 }
 
 #[test]
@@ -262,13 +264,19 @@ fn a_split_conflict_is_disclosed_only_with_its_holders_on_both_sides() {
     .unwrap();
     s.branches().switch(MAIN).unwrap();
     split(&s, parent, a, b, false);
-    let plan = s.branches().review(fork).unwrap();
+    let plan = s
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
     assert_eq!(plan.conflicts().len(), 1);
     for (target, source) in [(MAIN, fork), (fork, MAIN)] {
         peer.branches().switch(target).unwrap();
-        let preview = peer.branches().review(source).unwrap();
+        let preview = peer
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(source))
+            .unwrap();
         assert!(preview.conflicts().is_empty());
-        assert!(preview.landed().is_some());
+        assert!(preview.with_candidate(|_| Ok(())).is_ok());
         let head = peer.pin().unwrap().commit();
         refused(peer.branches().merge_branch(source, None, None));
         assert_eq!(peer.pin().unwrap().commit(), head);
@@ -297,7 +305,7 @@ fn a_removed_child_with_no_directory_or_index_still_protects_its_lineage() {
         Ok(children[1])
     })
     .unwrap();
-    refused(peer.undo(&peer.branch_head().unwrap()));
+    refused(peer.history().undo(&peer.branch_head().unwrap()));
     assert!(matches!(
         s.pin()
             .unwrap()
@@ -334,7 +342,7 @@ fn nested_split_replay_requires_its_parent_then_reverts_as_one_change() {
         matches!(branches.cherry_pick(second), Err(ref __e) if __e.code() == "REL_MERGE_CONFLICTS")
     );
     assert!(
-        matches!(branches.review_cherry_pick(second), Err(ref __e) if __e.code() == "REL_MERGE_CONFLICTS")
+        matches!(branches.review(worth_query_host::ReviewTarget::CherryPick(second)), Err(ref __e) if __e.code() == "REL_MERGE_CONFLICTS")
     );
     let pin = s.pin().unwrap();
     assert_eq!(pin.commit(), before);
@@ -342,13 +350,14 @@ fn nested_split_replay_requires_its_parent_then_reverts_as_one_change() {
     assert!(!pin.exists(c).unwrap());
     assert!(pin.verify_name(nested[0].id().to_bytes()).is_err());
     branches.cherry_pick(first).unwrap();
-    let (shown, name) = branches
-        .review_cherry_pick(second)
-        .unwrap()
-        .inspect(|v| worth_query_host::SnapshotRead::name_of(v, d.id()))
+    let shown = branches
+        .review(worth_query_host::ReviewTarget::CherryPick(second))
+        .unwrap();
+    let name = shown
+        .with_candidate(|v| worth_query_host::SnapshotRead::name_of(v, d.id()))
         .unwrap();
     assert_eq!(name, Some(nested[1]));
-    branches.land_cherry_pick(shown).unwrap();
+    shown.commit(None).unwrap();
     let pin = s.pin().unwrap();
     assert_eq!(pin.name_of(a.id()).unwrap(), None);
     assert_eq!(pin.name_of(d.id()).unwrap(), Some(nested[1]));

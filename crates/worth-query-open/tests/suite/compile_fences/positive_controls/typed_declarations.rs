@@ -8,16 +8,18 @@ fn inspected_revert_and_merge_keep_distinct_doors() {
         source: worth_query_host::BranchId,
     ) -> Result<(), Error> {
         let b = s.branches();
-        let r = b.review_revert(id)?;
-        r.inspect_sides(|_, _, _| Ok(()))?;
-        let (shown, ()) = r.inspect(|_| Ok(()))?;
-        b.land_revert(shown)?;
-        let mut merge: worth_query_host::MergeReview<P> = b.review(source)?;
-        if let Some(field) = merge.field_conflicts().first().cloned() {
-            merge.choose(&field, worth_query_host::Side::Target)?;
+        let r = b.review(worth_query_host::ReviewTarget::Revert(id))?;
+        use worth_query_ops::OpsConflictReviewExt;
+        r.inspect_revert_sides(|_, _, _| Ok(()))?;
+        r.with_candidate(|_| Ok(()))?;
+        r.commit(None)?;
+        let mut merge: worth_query_host::ConflictReview<P> =
+            b.review(worth_query_host::ReviewTarget::Merge(source))?;
+        if let Some(field) = merge.conflicts().first().cloned() {
+            merge.resolve(&field, worth_query_host::Side::Target)?;
         }
         let _ = merge.digest();
-        b.land(merge, None)?;
+        merge.commit(None)?;
         Ok(())
     }
     let _ = lawful::<move_scope_door::Records>;

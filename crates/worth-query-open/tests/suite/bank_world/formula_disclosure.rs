@@ -133,8 +133,8 @@ fn a_formula_reads_one_its_writer_wrote_in_the_attempt() {
 fn a_failed_write_makes_no_withheld_formula_its_writers() {
     let written = |hidden: &str| {
         let (_home, teller, scribe, row) = world(("=0", hidden), 1);
-        let gone = act::<Teller, _>(&teller, |w| w.insert_home(Regulator { code: 7 })).unwrap();
-        act::<Teller, _>(&teller, |w| w.delete_home(gone)).unwrap();
+        let gone = act::<Teller, _>(&teller, |w| w.insert(Regulator { code: 7 })).unwrap();
+        act::<Teller, _>(&teller, |w| w.delete(gone)).unwrap();
         let written = act::<Teller, _>(&scribe, |w| {
             let whole = Assessment {
                 regulator: Some(gone),

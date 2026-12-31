@@ -23,8 +23,7 @@ use worth_query_decl::{
     WorthQuery,
 };
 use worth_query_host::{
-    Acted, Aggregate, Draft, Frame, GroupDelta, GroupFrame, Grouped, Home, Live, Run, Session,
-    SnapshotRead,
+    Acted, Aggregate, Draft, Frame, GroupDelta, Home, Run, Session, SnapshotRead,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
@@ -233,16 +232,16 @@ pub fn fold(values: &[i64]) -> Aggregate {
 /// A grouped view a consumer holds: the buckets its frames built, and the
 /// wakes its `on_dirty` delivered.
 pub struct Board<Q: WorthQuery, K> {
-    pub live: Live<Desk, Q, Grouped<K>>,
+    pub live: worth_query_host::LiveGroup<Desk, Q, K>,
     pub groups: BTreeMap<K, Aggregate>,
     pub wakes: Arc<AtomicU64>,
 }
 
 impl<Q: WorthQuery, K: FieldType + Ord + Clone + std::fmt::Debug> Board<Q, K> {
-    pub fn new(live: Live<Desk, Q, Grouped<K>>) -> Self {
+    pub fn new(live: worth_query_host::LiveGroup<Desk, Q, K>) -> Self {
         let wakes = Arc::new(AtomicU64::new(0));
         let woken = wakes.clone();
-        (live.on_dirty(move || {
+        (live.live().on_dirty(move || {
             woken.fetch_add(1, Ordering::SeqCst);
         }))
         .unwrap();
@@ -254,7 +253,7 @@ impl<Q: WorthQuery, K: FieldType + Ord + Clone + std::fmt::Debug> Board<Q, K> {
     }
 
     /// Polls, applies the frame to the buckets held, and returns it.
-    pub fn poll(&mut self) -> GroupFrame<K> {
+    pub fn poll(&mut self) -> Frame<BTreeMap<K, Aggregate>, Vec<GroupDelta<K>>> {
         let frame = self.live.poll().unwrap();
         match &frame {
             Frame::Reset(groups) => self.groups = groups.clone(),
@@ -305,5 +304,5 @@ pub fn region_board(session: &Session<Desk>) -> Board<OpenLabels, Key> {
     let live = session
         .live(OpenLabels, worth_query_host::Pace::immediate())
         .unwrap();
-    Board::new(live.group_by(Account::REGION).fold(Account::BALANCE))
+    Board::new(live.grouped(Account::REGION, Account::BALANCE))
 }

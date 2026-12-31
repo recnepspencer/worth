@@ -1,4 +1,6 @@
 use super::*;
+use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
 #[test]
 fn keyed_children_follow_the_owner_across_preview_and_commit() {
@@ -19,10 +21,9 @@ fn keyed_children_follow_the_owner_across_preview_and_commit() {
     assert_eq!(observe(), (0, 0));
     edit(&s, |d| d.subaction::<Edit>().set(other, Child::VALUE, 9));
     assert_eq!(observe(), (0, 0));
-    s.preview_act::<Batch, _, _>(
-        s.principal(),
-        None,
-        |d| insert(d, a),
+    s.preview(
+        worth_query_host::Run::fresh(s.principal(), Batch {}),
+        |d, _| insert(d, a),
         |id, p| {
             assert_eq!(p.get_child::<Child>(a, b"x")?, Some(id));
             Ok(())
@@ -47,7 +48,7 @@ fn lazy_attachment_reads_are_bounded_released_and_skipped_on_hits() {
     let home = open(&disk);
     let actor = principal(&home, "editor", EDITOR);
     let s = home.session(actor).unwrap();
-    let mut writer = s.blob_writer().unwrap();
+    let mut writer = s.upload_blob().unwrap();
     writer.push(b"abcd").unwrap();
     let upload = writer.commit().unwrap();
     let id = edit(&s, |d| {

@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 
 use worth_query_decl::{Counter, EntityRef};
-use worth_query_host::{ConflictKind, Draft, Error, Side, SnapshotRead};
+use worth_query_host::{Draft, Error, Side, SnapshotRead};
 
 use super::super::fixture::text;
 use super::program::{
@@ -82,14 +82,11 @@ fn an_account_opened_unalike_on_two_branches_asks_only_about_its_disagreement() 
         |w| open_ada(w, hub, "south", "1000").map(drop),
         |w| open_ada(w, hub, "north", "1000").map(drop),
     );
-    let conflicts = review.field_conflicts();
-    let fields: Vec<_> = conflicts.iter().map(|c| (c.entity, c.field)).collect();
-    assert_eq!(fields, [(ada().id(), "region")], "{conflicts:?}");
-    let kinds: Vec<_> = review.conflicts().iter().map(|c| c.kind()).collect();
-    assert_eq!(kinds, [ConflictKind::BothModified]);
-    let mut resolutions = review.clone();
-    assert_eq!(conflicts[0].is(Account::REGION), Some(ada()));
-    resolutions.choose(&conflicts[0], Side::Source).unwrap();
+    let conflicts = review.conflicts();
+    assert_eq!(conflicts.len(), 1, "{conflicts:?}");
+    let mut resolutions = review.clone_merge().unwrap();
+    assert_eq!(conflicts[0].matches_field(Account::REGION), Some(ada()));
+    resolutions.resolve(&conflicts[0], Side::Source).unwrap();
     merge(&teller, fork, Some(&resolutions));
     let merged = teller.pin().unwrap().view(ada()).unwrap();
     assert_eq!(
@@ -121,14 +118,11 @@ fn an_account_opened_on_two_branches_with_unequal_balances_asks_which_balance_st
     let (fork, review) = diverge(&teller, opened(200), opened(100));
     // No common opening says which deposits one balance repeats of the
     // other's, so neither the sum nor either side is taken unasked.
-    let conflicts = review.field_conflicts();
-    let fields: Vec<_> = conflicts.iter().map(|c| (c.entity, c.field)).collect();
-    assert_eq!(fields, [(ada().id(), "balance")], "{conflicts:?}");
-    let kinds: Vec<_> = review.conflicts().iter().map(|c| c.kind()).collect();
-    assert_eq!(kinds, [ConflictKind::BothModified]);
-    let mut resolutions = review.clone();
-    assert_eq!(conflicts[0].is(Account::BALANCE), Some(ada()));
-    resolutions.choose(&conflicts[0], Side::Source).unwrap();
+    let conflicts = review.conflicts();
+    assert_eq!(conflicts.len(), 1, "{conflicts:?}");
+    let mut resolutions = review.clone_merge().unwrap();
+    assert_eq!(conflicts[0].matches_field(Account::BALANCE), Some(ada()));
+    resolutions.resolve(&conflicts[0], Side::Source).unwrap();
     merge(&teller, fork, Some(&resolutions));
     let merged = teller.pin().unwrap().view(ada()).unwrap();
     assert_eq!(

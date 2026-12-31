@@ -6,7 +6,6 @@ use crate::suite::fixture::{OWNER, SCOPE};
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, Value, WorthRecord};
 use worth_query_host::{BranchId, BranchIntent, KeyProvider, PrincipalStatus, Side, MAIN};
 use worth_query_open::LocalKmsProvider;
-
 #[derive(WorthRecord)]
 #[worth(name = "workspace.creator", key(slot))]
 pub struct Creator {
@@ -155,13 +154,28 @@ fn history_and_saved_choices_follow_the_selected_branch_without_main_access() {
             };
             let branches = session.branches().governed(intent.clone(), None);
             branches.switch(target).unwrap();
-            let review = branches.review(source).unwrap();
-            let mut choices = review.clone();
-            choices
-                .choose(&review.field_conflicts()[0], Side::Source)
+            let review = branches
+                .review(worth_query_host::ReviewTarget::Merge(source))
                 .unwrap();
-            let digest = choices.clone().refresh().unwrap().0.digest();
-            branches.save_merge_review_choices(&choices).unwrap();
+            let mut choices = review.clone_merge().unwrap();
+            choices
+                .resolve(
+                    review
+                        .conflicts()
+                        .iter()
+                        .find(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+                        .unwrap(),
+                    Side::Source,
+                )
+                .unwrap();
+            let digest = {
+                let mut _r = choices.clone_merge().unwrap();
+                _r.refresh().unwrap();
+                _r
+            }
+            .digest()
+            .unwrap();
+            let _ = branches.save_merge_review_choices(&choices).unwrap();
             worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
             unchanged(path, || {
                 let snapshot = reader(path);
@@ -185,13 +199,14 @@ fn history_and_saved_choices_follow_the_selected_branch_without_main_access() {
                     .inspect_saved_review(who, target, source, &intent)
                     .unwrap()
                     .unwrap();
-                assert_eq!(saved.digest(), digest);
+                assert_eq!(saved.digest().unwrap(), digest);
                 assert_eq!(
                     branches
                         .resume_merge_review(source)
                         .unwrap()
                         .unwrap()
-                        .digest(),
+                        .digest()
+                        .unwrap(),
                     digest
                 );
                 let mut fresh = intent.clone();

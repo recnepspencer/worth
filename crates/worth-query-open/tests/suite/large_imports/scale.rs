@@ -8,6 +8,7 @@ use crate::suite::graph_walks::program::{
 use crate::suite::ordered_demands::program::{brought, built};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::ScopeKey;
+use worth_query_host::SnapshotRead;
 
 mod accumulation;
 

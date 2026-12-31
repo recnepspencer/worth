@@ -5,7 +5,8 @@
 use std::num::NonZeroUsize;
 
 use worth_devtools::{TapOutcome, TapView, TransactionTap, TransactionTapConfig};
-use worth_query_host::{TransactionKind, MAIN};
+use worth_query_host::MAIN;
+use worth_query_ops::TransactionKind;
 
 use super::fixture::{contractor, insert_in, owner, ram_home, tapped_insert, task, PUBLIC};
 

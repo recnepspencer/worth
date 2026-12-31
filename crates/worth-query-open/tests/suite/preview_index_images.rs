@@ -199,7 +199,10 @@ fn review(probe: Probe) {
     actor.branches().switch(MAIN).unwrap();
     assert!(calls.lock().unwrap().contains(&(11, false)));
     calls.lock().unwrap().clear();
-    let plan = actor.branches().review(source).unwrap();
+    let plan = actor
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
     assert!(plan.conflicts().is_empty());
     let calls = calls.lock().unwrap();
     assert!(calls.contains(&(7, true)), "the merge must see both peers");

@@ -2,6 +2,7 @@
 //! whose record names an intake can reject it.
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_host::SnapshotRead;
 
 use worth_jobs::{
     AdmissionMode, AppendWebhook, Error, ExternalCursor, ExternalVersion, InboxDelivery,

@@ -138,7 +138,8 @@ crates/worth-http/src/router.rs router::Action::run RunKey
 crates/worth-http/src/router.rs router::Query::page LiveStreamController
 crates/worth-http/src/router.rs router::Subscribe LiveStreamController
 crates/worth-http/src/source.rs reference LiveStreamController
-crates/worth-http/src/source.rs source::LiveSource::new LiveStreamController next_posture_boundary on_dirty
+crates/worth-http/src/source.rs source::LiveSource::attach next_posture_boundary on_dirty
+crates/worth-http/src/source.rs source::LiveSource::new LiveStreamController
 crates/worth-id/src/derive.rs reference KeyedRun
 crates/worth-jobs/src/basis.rs basis::Reviewed::stage RunKey
 crates/worth-macros/src/program.rs program::expand observed
@@ -179,13 +180,11 @@ crates/worth-query-decl/src/decl/action.rs decl::action::ActionDecl::new EffectP
 crates/worth-query-decl/src/decl/action.rs decl::action::EffectPosture EffectPosture
 crates/worth-query-decl/src/decl/mod.rs reference EffectPosture
 crates/worth-query-decl/src/lib.rs reference EffectPosture
-crates/worth-query-host/src/lib.rs reference EffectRecord LiveStreamController ObservedValue ReportStatus RunKey
+crates/worth-query-host/src/lib.rs reference EffectRecord LiveStreamController RunKey
 crates/worth-query-host/src/live/admitted.rs live::admitted::Admitted SharedPage
 crates/worth-query-host/src/live/admitted.rs live::admitted::Admitted::page_rows SharedPage
 crates/worth-query-host/src/live/admitted.rs reference SharedPage
 crates/worth-query-host/src/live/changes.rs live::changes::Changes LiveCursor
-crates/worth-query-host/src/live/changes.rs live::changes::Changes::next_posture_boundary next_posture_boundary
-crates/worth-query-host/src/live/changes.rs live::changes::Changes::on_dirty on_dirty
 crates/worth-query-host/src/live/changes.rs live::changes::SessionCore::changes LiveCursor
 crates/worth-query-host/src/live/changes.rs reference LiveCursor
 crates/worth-query-host/src/live/controller.rs live::controller::LiveStreamController LiveStreamController Subscription Watches
@@ -200,7 +199,7 @@ crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor::open subscr
 crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor::subscription Subscription
 crates/worth-query-host/src/live/cursor.rs live::cursor::LiveDelivery Subscription
 crates/worth-query-host/src/live/cursor.rs live::cursor::LiveDelivery::assignment_withdrawn assignment_withdrawn assignment_withdrawn
-crates/worth-query-host/src/live/cursor.rs live::cursor::LiveDelivery::posture continuous_posture
+crates/worth-query-host/src/live/cursor.rs live::cursor::LiveDelivery::posture_inner continuous_posture
 crates/worth-query-host/src/live/cursor.rs live::cursor::arm Subscription on_dirty
 crates/worth-query-host/src/live/cursor.rs live::cursor::subscribe Subscription subscribe
 crates/worth-query-host/src/live/cursor.rs reference LiveCursor Subscription
@@ -221,15 +220,8 @@ crates/worth-query-host/src/memo/answers/engine/recall.rs memo::answers::engine:
 crates/worth-query-host/src/memo/answers/engine/recall.rs reference FlightKey
 crates/worth-query-host/src/memo/answers/persisted.rs memo::answers::persisted::Slot::save FlightKey acquire
 crates/worth-query-host/src/memo/answers/persisted.rs reference FlightKey
-crates/worth-query-host/src/read/access.rs read::access::PinnedSnapshot::lease LeaseState
-crates/worth-query-host/src/read/access.rs reference LeaseState
 crates/worth-query-host/src/session/mod.rs reference SharedPage Watches
-crates/worth-query-host/src/session/mod.rs session::Session::act_reviewed RunKey act_reviewed
-crates/worth-query-host/src/session/mod.rs session::Session::try_act_reviewed RunKey
 crates/worth-query-host/src/session/mod.rs session::SessionCore Watches
-crates/worth-query-host/src/session/observed.rs reference ObservedValue ReportStatus
-crates/worth-query-host/src/session/observed.rs session::observed::Session::observed ObservedValue
-crates/worth-query-host/src/session/observed.rs session::observed::Session::report ReportStatus report
 crates/worth-query-host/src/session/shared.rs session::shared::SharedPage SharedPage
 crates/worth-query-host/src/session/shared.rs session::shared::Transition SharedPage
 crates/worth-query-host/src/session/shared.rs session::shared::Transition::new SharedPage
@@ -258,15 +250,25 @@ crates/worth-query-host/src/write/outcome.rs reference Committed EffectRecord Ru
 crates/worth-query-host/src/write/outcome.rs write::outcome::Acted Committed EffectRecord
 crates/worth-query-host/src/write/outcome.rs write::outcome::Acted::executed Committed
 crates/worth-query-host/src/write/outcome.rs write::outcome::Repeat Keyed RunKey
+crates/worth-query-host/src/write/run.rs write::run::Run RunKey
 crates/worth-query-host/src/write/run.rs write::run::Run::resolve Keyed
+crates/worth-query-host/src/write/run.rs write::run::Run::reviewed RunKey
 crates/worth-query-host/src/write/run.rs write::run::Run::with_request_key RunKey
 crates/worth-query-open/src/lib.rs reference EffectRetry
-crates/worth-query-ops/src/ext/read_ops.rs ext::read_ops::OpsSessionExt::branch_effect_posture EffectPosture
-crates/worth-query-ops/src/ext/read_ops.rs ext::read_ops::OpsSessionExt::enroll_reporter ReportConnection enroll_reporter
-crates/worth-query-ops/src/ext/read_ops.rs ext::read_ops::Session::branch_effect_posture EffectPosture EffectPosture effect_posture
-crates/worth-query-ops/src/ext/read_ops.rs ext::read_ops::Session::enroll_reporter ReportConnection enroll_reporter
+crates/worth-query-ops/src/ext/read_ops.rs ext::read_ops::PinnedSnapshot::lease LeaseState
+crates/worth-query-ops/src/ext/read_ops.rs ext::read_ops::PinnedSnapshotOpsExt::lease LeaseState
+crates/worth-query-ops/src/ext/session_ops.rs ext::session_ops::OpsSessionExt::branch_effect_posture EffectPosture
+crates/worth-query-ops/src/ext/session_ops.rs ext::session_ops::OpsSessionExt::enroll_reporter ReportConnection enroll_reporter
+crates/worth-query-ops/src/ext/session_ops.rs ext::session_ops::OpsSessionExt::observed ObservedValue
+crates/worth-query-ops/src/ext/session_ops.rs ext::session_ops::OpsSessionExt::report ReportStatus
+crates/worth-query-ops/src/ext/session_ops_impl.rs ext::session_ops_impl::Session::branch_effect_posture EffectPosture EffectPosture effect_posture
+crates/worth-query-ops/src/ext/session_ops_impl.rs ext::session_ops_impl::Session::enroll_reporter ReportConnection enroll_reporter
+crates/worth-query-ops/src/ext/session_ops_impl.rs ext::session_ops_impl::Session::observed ObservedValue
+crates/worth-query-ops/src/ext/session_ops_impl.rs ext::session_ops_impl::Session::report ReportStatus report
 crates/worth-query-ops/src/governance.rs governance::Governance::watch_postures watch_posture watch_postures
-crates/worth-query-ops/src/lib.rs reference ArchiveState ArchiveStatus EffectPosture EffectRecord EffectState LeaseState RangeReceipt ReconciliationStatus ReplicaConnection ReportConnection ReportStatus SchedulePosture audit_publications inspect_audit
+crates/worth-query-ops/src/lib.rs reference ArchiveState ArchiveStatus EffectPosture EffectRecord EffectState LeaseState ObservedValue RangeReceipt ReconciliationStatus ReplicaConnection ReportConnection ReportStatus SchedulePosture audit_publications inspect_audit
+crates/worth-query-ops/src/live.rs live::Changes::next_posture_boundary next_posture_boundary
+crates/worth-query-ops/src/live.rs live::Changes::on_dirty on_dirty
 crates/worth-query-ops/src/ops_home/effects.rs ops_home::effects::OpsHome::dead_letters EffectRecord dead_letters dead_letters
 crates/worth-query-ops/src/ops_home/effects.rs ops_home::effects::OpsHome::drive_effects drive_effects drive_effects
 crates/worth-query-ops/src/ops_home/effects.rs ops_home::effects::OpsHome::due_effects EffectRecord due_effects due_effects

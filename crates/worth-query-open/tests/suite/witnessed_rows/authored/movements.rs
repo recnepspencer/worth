@@ -1,5 +1,9 @@
 use super::*;
-use worth_query_host::{SignedMergePreparation, SignedMergeStatus, SnapshotRead};
+use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsDraftAdvancedExt;
+use worth_query_ops::OpsRefTransactionExt;
+use worth_query_ops::{OpsConflictReviewExt, OpsReadExt, OpsSessionExt};
+use worth_query_ops::{SignedMergePreparation, SignedMergeStatus};
 
 #[derive(Clone, Copy)]
 enum Movement {
@@ -80,7 +84,9 @@ fn supplier_view(hidden: bool, movement: Movement) -> (bool, usize, Vec<RowChang
         | Movement::MergeEdited
         | Movement::MergeRestore
         | Movement::ForwardRestore => {
-            let shown = branches.review(source).unwrap();
+            let shown = branches
+                .review(worth_query_host::ReviewTarget::Merge(source))
+                .unwrap();
             assert!(shown.conflicts().is_empty());
             assert!(!shown.fast_forward());
             branches.merge_branch(source, None, None).unwrap();
@@ -146,18 +152,38 @@ fn keeping_a_witness_keeps_the_edited_dependent_on_either_side() {
             })
             .unwrap();
         branches.switch(MAIN).unwrap();
-        let review = branches.review(source).unwrap();
-        assert_eq!(review.lifecycle_conflicts().len(), 1);
-        let mut choices = review.clone();
-        choices
-            .choose_lifecycle(&review.lifecycle_conflicts()[0], keep)
+        let review = branches
+            .review(worth_query_host::ReviewTarget::Merge(source))
             .unwrap();
-        let shown = choices.clone().refresh().unwrap().0;
+        assert_eq!(
+            review
+                .conflicts()
+                .iter()
+                .filter(|c| matches!(c, worth_query_host::Conflict::Delete { .. }))
+                .count(),
+            1
+        );
+        let mut choices = review.clone_merge().unwrap();
+        choices
+            .resolve(
+                review
+                    .conflicts()
+                    .iter()
+                    .find(|c| matches!(c, worth_query_host::Conflict::Delete { .. }))
+                    .unwrap(),
+                keep,
+            )
+            .unwrap();
+        let shown = {
+            let mut _r = choices.clone_merge().unwrap();
+            _r.refresh().unwrap();
+            _r
+        };
         assert!(shown.conflicts().is_empty());
         branches
             .ref_transaction()
             .unwrap()
-            .land(choices.clone(), None)
+            .land(choices.clone_merge().unwrap(), None)
             .unwrap();
         assert_eq!(w.pin().get_row(row).unwrap().unwrap().gap, 12);
         assert_eq!(bytes(&w.pin(), row).unwrap(), 7u64.to_le_bytes());
@@ -232,7 +258,7 @@ fn adopting_gestures_preserves_the_subject_of_inserted_edited_and_deleted_rows()
     let w = apart(false, &OWNERS[..2]);
     let designer = user(&w, "designer", EDITOR, VIEWER);
     let subject = w.parts[0].id();
-    let mut upload = designer.blob_writer().unwrap();
+    let mut upload = designer.upload_blob().unwrap();
     upload.push(b"draft").unwrap();
     let ticket = upload.commit().unwrap();
     let gesture = designer.begin_gesture().unwrap();
@@ -246,7 +272,7 @@ fn adopting_gestures_preserves_the_subject_of_inserted_edited_and_deleted_rows()
         .and_then(Acted::executed)
         .unwrap()
         .0;
-    gesture.adopt().unwrap();
+    gesture.adopt(None).unwrap();
     assert_eq!(bytes(&w.pin(), row).unwrap(), b"draft");
     let gesture = designer.begin_gesture().unwrap();
     gesture
@@ -254,13 +280,13 @@ fn adopting_gestures_preserves_the_subject_of_inserted_edited_and_deleted_rows()
             d.set(row, Chunk::GAP, 12)
         })
         .unwrap();
-    gesture.adopt().unwrap();
+    gesture.adopt(None).unwrap();
     assert_eq!(w.pin().get_row(row).unwrap().unwrap().gap, 12);
     let gesture = designer.begin_gesture().unwrap();
     gesture
         .act(Run::fresh(subject, Edit {}), |d, _| d.delete(row))
         .unwrap();
-    gesture.adopt().unwrap();
+    gesture.adopt(None).unwrap();
     assert!(!w.pin().exists(row).unwrap());
 }
 

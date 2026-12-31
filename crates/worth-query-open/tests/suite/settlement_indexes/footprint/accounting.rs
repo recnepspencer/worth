@@ -1,6 +1,7 @@
 use super::*;
 use edits::{opening, Visits};
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsCommittedExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::ProducerStats;
 
@@ -79,14 +80,15 @@ fn canonical_counts_exclude_wave_verification_and_historical_inspection() -> Res
     );
     calls.lock().unwrap().clear();
     let before = sample()?;
-    s.pin_at(previous)?.impact(
-        b,
-        Booking::AREA,
-        worth_query_ops::CausalBudget {
-            max_depth: 4,
-            max_nodes: 5,
-        },
-    )?;
+    s.pin_at(worth_query_host::PinTarget::Commit(previous))?
+        .impact(
+            b,
+            Booking::AREA,
+            worth_query_ops::CausalBudget {
+                max_depth: 4,
+                max_nodes: 5,
+            },
+        )?;
     assert!(!calls.lock().unwrap().is_empty());
     // The inspection settled a private copy, which lands nothing.
     let mut inspected = ProducerStats {

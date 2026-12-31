@@ -10,6 +10,7 @@ use worth_query_decl::{
 use worth_query_host::{Acted, Draft, Error, Home, Run, Session, SnapshotRead, MAIN};
 use worth_query_open::{MergePosture, RamDisk, RamMedia};
 use worth_query_ops::{NameInput, NamingBatch};
+use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, WorthBinaryValue)]
 #[worth(name = "catalog.state")]
@@ -262,7 +263,7 @@ fn movement(path: &str, outgoing: bool, released: bool) -> bool {
     }
     let before = head();
     if matches!(path, ".forward" | ".merge") {
-        let preview = branches.review(feature);
+        let preview = branches.review(worth_query_host::ReviewTarget::Merge(feature));
         if released {
             frozen(preview, a.item.id());
         } else {

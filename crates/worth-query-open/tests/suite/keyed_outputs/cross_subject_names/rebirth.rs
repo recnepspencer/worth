@@ -13,7 +13,7 @@ fn adopting_a_reborn_slot_keeps_its_new_name() {
     w.redraft(&gesture, &[], &[(0, "p=second")]).unwrap();
     let second = named(&gesture.pin().unwrap())["0/p"];
     assert_ne!(first, second);
-    gesture.adopt().unwrap();
+    gesture.adopt(None).unwrap();
     assert_eq!(w.name(0, "p"), second);
     assert!(w.now(first).is_empty());
 }
@@ -85,7 +85,7 @@ fn reunion_and_resplit_keep_the_new_descendants_even_with_the_same_final_plan() 
     w.redraft(&gesture, &[], &[(0, split)]).unwrap();
     let new = named(&gesture.pin().unwrap());
     assert_ne!(old["0/p"], new["0/p"]);
-    gesture.adopt().unwrap();
+    gesture.adopt(None).unwrap();
     let direct = setup(&RamDisk::new(), &["w=root"]);
     for plan in [split, "w<p+q", split] {
         direct.plan(&[(0, plan)]).unwrap();
@@ -118,7 +118,7 @@ fn restoring_the_base_name_on_target_is_still_an_independent_change() {
     w.plan(&[(0, "p=first")]).unwrap();
     assert_eq!(w.parcel(0, "p"), holder);
     let before = w.s.pin().unwrap().commit();
-    assert_eq!(refusal(gesture.adopt()), "divergent emitted names");
+    assert_eq!(refusal(gesture.adopt(None)), "divergent emitted names");
     assert_eq!(w.s.pin().unwrap().commit(), before);
     assert_eq!(w.name(0, "p"), first);
 }
@@ -129,7 +129,7 @@ fn adopted(w: &World, plans: &[&str]) -> CommitId {
     for plan in plans {
         w.redraft(&gesture, &[], &[(0, plan)]).unwrap();
     }
-    gesture.adopt().unwrap().commit().unwrap()
+    gesture.adopt(None).unwrap().commit().unwrap()
 }
 
 /// Reverting the adoption hands the slot back to the occurrence it replaced,

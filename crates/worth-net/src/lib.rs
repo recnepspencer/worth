@@ -44,4 +44,4 @@ pub use server::WorthNetServer;
 pub use tls::Identity;
 pub use wire::{WorthBin, WorthFrame, LIVE, MAX_FRAME_BYTES};
 pub use worth_http::{ConnectionId, Progress, ProjectedRow, ProjectionValue, Scalar};
-pub use worth_query_host::ReportStatus;
+pub use worth_query_ops::ReportStatus;

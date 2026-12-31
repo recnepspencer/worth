@@ -181,9 +181,12 @@ fn lease(s: &Staging, keys: &[u64]) -> Test<SignedJobLease> {
 pub(super) fn solved(session: &Session<Desk>) -> Test<Vec<EntityRef<Field>>> {
     let pin = session.pin()?;
     let mut fields = Vec::new();
-    for row in pin.query_all(Fields)? {
+    for row in pin
+        .query_with(Fields, worth_query_host::QueryOptions::All)?
+        .rows()
+    {
         let row = row.id()?;
-        if matches!(pin.standing(row)?, Some(Standing::Current(_))) {
+        if matches!(pin.standing(row)?, Some(Standing::Current { .. })) {
             fields.push(row);
         }
     }

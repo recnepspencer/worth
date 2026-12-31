@@ -1,8 +1,8 @@
 //! Every combination of three witnesses, through every door that shows rows.
 
 use worth_query_host::RowChange;
-use worth_query_host::SnapshotRead;
 use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
 use super::*;
 
@@ -57,7 +57,7 @@ fn told(twin: bool, bits: usize, known: Option<EntityId>) -> Told {
     let probe = anywhere(&world);
     let page = || pin.settled::<ClashAreas>(&probe).unwrap();
     let gap = page().complete().unwrap().into_iter();
-    let gap = gap.map(|row| format!("{:?}", row.value(Clash::GAP)));
+    let gap = gap.map(|row| format!("{:?}", row.1.value(Clash::GAP)));
     let gap = gap.collect();
     let page = shown(page());
     let by_end = world.clashes(&pin);
@@ -69,7 +69,10 @@ fn told(twin: bool, bits: usize, known: Option<EntityId>) -> Told {
     let rows_disclosed = pin.rows_projected();
     edit(&world.author, |d| part_from(d, world.parts[0]));
     assert_eq!(world.clashes(&world.pin()), [], "retracted at the head");
-    let past = world.reader.pin_at(pin.commit()).unwrap();
+    let past = world
+        .reader
+        .pin_at(worth_query_host::PinTarget::Commit(pin.commit()))
+        .unwrap();
     Told {
         page,
         by_end,
@@ -93,16 +96,17 @@ fn reviewed(world: &World, source: BranchId) -> String {
     world.author.branches().switch(source).unwrap();
     edit(&world.author, |d| meet(d, world.parts));
     world.author.branches().switch(MAIN).unwrap();
-    let review = world.reader.branches().review(source).unwrap();
+    let before = world.reader.pin().unwrap();
+    let review = world
+        .reader
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
     // A merge commit previews authored edits. Its settled rows appear in the published diff.
     assert!(!review.fast_forward());
     assert!(review.conflicts().is_empty());
-    assert!(review
-        .landed()
-        .unwrap()
-        .iter()
-        .all(|row| row.entity.table() != Clash::SETTLED.layout().table()));
-    format!("{:?} {:?}", review.landed(), review.landed_values())
+    let diffs = review.with_candidate(|p| p.diff_from(&before)).unwrap();
+    format!("{diffs:?}")
 }
 
 #[test]

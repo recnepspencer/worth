@@ -137,8 +137,14 @@ fn undo_and_redo_move_between_decided_commits_without_deciding_again() {
         (stocked, removed)
     });
     assert_eq!(head(&strict), removed);
-    strict.undo(&strict.branch_head().unwrap()).unwrap();
+    strict
+        .history()
+        .undo(&strict.branch_head().unwrap())
+        .unwrap();
     assert_eq!(head(&strict), stocked);
-    strict.redo(&strict.branch_head().unwrap()).unwrap();
+    strict
+        .history()
+        .redo(&strict.branch_head().unwrap())
+        .unwrap();
     assert_eq!(head(&strict), removed);
 }

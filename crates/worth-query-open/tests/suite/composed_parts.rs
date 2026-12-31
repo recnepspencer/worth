@@ -135,7 +135,9 @@ fn insert(editor: &Session<App>, cost: i64) -> EntityRef<Body> {
             let mut assembly = draft.part::<Assembly>();
             let mut model = assembly.part::<Model>();
             let now = model.now()?;
-            model.require_before(now.checked_add_elapsed(Duration::from_secs(1))?)?;
+            model.require(worth_query_host::Precondition::Before(
+                now.checked_add_elapsed(Duration::from_secs(1))?,
+            ))?;
             let id = model.insert(Body {
                 length: 4,
                 height: 6,
@@ -163,10 +165,9 @@ fn narrowed_actions_reborrow_one_draft_and_previews_stay_unpublished() {
     assert_eq!(model.principal(), editor.principal());
     assert_eq!(model.pin().unwrap().view(id).unwrap().length, 5);
     let preview = editor
-        .preview_act::<Edit, _, _>(
-            id.id(),
-            None,
-            |draft| draft.part::<Model>().set(id, Body::LENGTH, 11),
+        .preview(
+            worth_query_host::Run::fresh(id.id(), Edit {}),
+            |draft, _| draft.part::<Model>().set(id, Body::LENGTH, 11),
             |(), preview| Ok(preview.part::<Assembly>().part::<Model>().view(id)?.length),
         )
         .unwrap();
@@ -192,7 +193,7 @@ fn nested_part_memos_survive_reopen_and_track_their_settled_inputs() {
     let id = insert(&home.session(actor).unwrap(), 17);
     let read = |home: &Home<App>, expected, ran| {
         let pin = home.session(actor).unwrap().pin().unwrap();
-        let writer = home.memo_writer();
+        let writer = worth_query_ops::OpsHome::new(home).memo_writer();
         let total = || {
             let pin = pin.program_part::<Assembly>();
             writer.part::<Assembly>().save::<Total>(&pin, id).unwrap()

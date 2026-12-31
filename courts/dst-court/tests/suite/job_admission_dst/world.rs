@@ -294,12 +294,15 @@ impl World {
         let session = self.live().home.session(reader).expect("a session");
         session.branches().switch(branch).expect("the branch");
         let pin = session.pin().expect("a pin");
-        let rows = pin.query_all(Renderings).expect("rows");
+        let rows = pin
+            .query_with(Renderings, worth_query_host::QueryOptions::All)
+            .expect("rows")
+            .into_rows();
         let landed = rows.iter().filter_map(|row| {
             let row = row.id().expect("a rendering");
             match pin.standing(row).expect("its standing").expect("a row") {
-                Standing::Current(found) => Some(*found.value()),
-                Standing::Retired(found) => found.historical().copied(),
+                Standing::Current { value, .. } => Some(value),
+                Standing::Retired { historical, .. } => historical,
                 Standing::Open | Standing::Expired { .. } => None,
             }
         });

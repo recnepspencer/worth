@@ -1,4 +1,5 @@
 //! Two floors share one disclosure owner and exactly the same coordinates.
+use worth_query_ops::PinnedSnapshotOpsExt;
 mod live_windows;
 mod pruning;
 use crate::suite::one_job::{runs, SaveOnce};

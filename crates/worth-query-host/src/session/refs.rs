@@ -1,15 +1,15 @@
 //! One publication on the branch captured when the builder opens.
-use super::{Approval, SessionBranches};
-use crate::{ApprovalDigest, BranchId, CommitId, Error, MergeReview, Receipt, Sharing, Stamp};
+use super::{review::MergeState, Approval, ConflictReview, SessionBranches};
+use crate::{home::ApprovalReadiness, ApprovalDigest, BranchId, CommitId, Error, Receipt, Stamp};
 use worth_exec::Work;
 use worth_id::BranchMergePair;
 use worth_query_decl::{
     lowering::Permanent, Ability, BranchProtection, Declares, Entity, EntityRef, Record, RefOrigin,
     WorthEntity, WorthRecord,
 };
+use worth_relational::Sharing;
 
-/// A session-bound ref publication. Preview the exact edits before
-/// [`Self::plan_signed_merge`]. Only publication can move the target,
+/// A session-bound ref publication. Only publication can move the target,
 /// install the tag and pin, or change the source's protection.
 #[must_use]
 pub struct RefTransaction<'s, P> {
@@ -39,8 +39,7 @@ impl<'s, P: worth_query_decl::WorthProgram> SessionBranches<'s, P> {
 }
 
 impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
-    /// The captured destination, only for the same open of the home.
-    pub fn target_in(&self, home: &crate::Home<P>) -> Option<BranchId> {
+    pub(crate) fn target_in_inner(&self, home: &crate::Home<P>) -> Option<BranchId> {
         std::sync::Arc::ptr_eq(&home.core, &self.door.session.inner.core).then_some(self.target)
     }
 
@@ -56,9 +55,9 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
         self
     }
     pub fn protect(self, branch: BranchId, protection: BranchProtection) -> Self {
-        self.set_sharing(branch, Sharing::Shared(protection))
+        self.set_sharing_inner(branch, Sharing::Shared(protection))
     }
-    pub fn set_sharing(mut self, branch: BranchId, sharing: Sharing) -> Self {
+    pub(crate) fn set_sharing_inner(mut self, branch: BranchId, sharing: Sharing) -> Self {
         self.sharing.push(branch);
         self.refs = self.refs.set_sharing(branch, sharing);
         self
@@ -79,7 +78,7 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
         question: worth_relational::EffectQuestion,
         row: worth_query_decl::EntityId,
     ) -> Result<Self, Error> {
-        if self.target_in(home) != Some(question.origin) {
+        if self.target_in_inner(home) != Some(question.origin) {
             return Err(Error::foreign_view());
         }
         let fence =
@@ -134,11 +133,15 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
     /// Publish against the captured head's branch without merging.
     pub fn preview_publication(
         &self,
-    ) -> Result<(crate::ApprovalProposal, crate::ApprovalReadiness), Error> {
+    ) -> Result<(crate::ApprovalProposal, ApprovalReadiness), Error> {
         self.door.require_review(self.target, self.target)?;
         self.enter()?;
         let work = self.door.core().review_work();
-        Ok(self.refs.preview_publication(&self.door.intent, &work)?)
+        let (proposal, readiness) = self.refs.preview_publication(&self.door.intent, &work)?;
+        Ok((
+            crate::ApprovalProposal::new(proposal),
+            ApprovalReadiness::new(readiness),
+        ))
     }
     pub fn publish(self, expected: Option<ApprovalDigest>) -> Result<Receipt, Error> {
         self.door.require(self.target, Ability::Enter)?;
@@ -152,31 +155,35 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
 impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
     pub(super) fn check_binding(
         &self,
-        review: &MergeReview<P>,
+        state: &MergeState<P>,
     ) -> Result<(CommitId, CommitId), Error> {
-        review.check(
+        state.check(
             self.door.core().rel.home_id(),
             self.door.session.reader(),
             BranchMergePair {
                 target: self.target,
-                source: review.source()?,
+                source: state.source()?,
             },
         )
     }
 
     pub(super) fn validate(
         &self,
-        review: &MergeReview<P>,
+        state: &MergeState<P>,
         work: &Work,
     ) -> Result<(CommitId, CommitId), Error> {
-        let heads = self.check_binding(review)?;
-        self.refs
-            .check_review(review.proposal(), &self.door.intent, heads, work)?;
+        let heads = self.check_binding(state)?;
+        self.refs.check_review(
+            state.binding.proposal.inner(),
+            &self.door.intent,
+            heads,
+            work,
+        )?;
         Ok(heads)
     }
 
     /// Review the exact edits this builder will submit, on one disclosed root.
-    pub fn review(&self, source: BranchId) -> Result<MergeReview<P>, Error> {
+    pub fn review(&self, source: BranchId) -> Result<ConflictReview<P>, Error> {
         self.door.require_review(self.target, source)?;
         self.enter()?;
         let reader = self.door.session.reader();
@@ -188,34 +195,36 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
             &self.door.intent,
             &self.door.core().review_work(),
         )?;
-        super::review::review(
+        let state = super::review::merge_review(
             &self.door.session.inner.core,
             reader,
             &choices,
             Default::default(),
             reviewed,
-        )
+        )?;
+        Ok(super::review::wrap_merge(state))
     }
 
     /// Recheck the review and apply pending choices on its exact heads.
     pub(super) fn evaluate(
         &self,
-        review: &MergeReview<P>,
+        review: &ConflictReview<P>,
         lander: worth_query_decl::EntityId,
-    ) -> Result<MergeReview<P>, Error> {
-        let source = review.source()?;
+    ) -> Result<MergeState<P>, Error> {
+        let state = review.merge_state()?;
+        let source = state.source()?;
         self.door.require_review(self.target, source)?;
         self.enter()?;
         let work = self.door.core().review_work();
-        let heads = self.validate(review, &work)?;
+        let heads = self.validate(state, &work)?;
         let reviewed =
             self.refs
-                .review_merge(source, &review.choices, lander, &self.door.intent, &work)?;
-        let next = super::review::review(
+                .review_merge(source, &state.choices, lander, &self.door.intent, &work)?;
+        let next = super::review::merge_review(
             &self.door.session.inner.core,
             self.door.session.reader(),
-            &review.choices,
-            review.prerequisites(),
+            &state.choices,
+            state.prerequisites(),
             reviewed,
         )?;
         if next.heads()? != heads {
@@ -228,7 +237,7 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
     /// refuses the entire transaction, including any governance writes.
     pub fn land(
         self,
-        review: MergeReview<P>,
+        review: ConflictReview<P>,
         approval: Option<&Approval>,
     ) -> Result<Receipt, Error> {
         let plan = self.evaluate(&review, self.door.session.principal())?;
@@ -237,15 +246,15 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
 
     pub(super) fn submit(
         self,
-        review: &MergeReview<P>,
+        state: &MergeState<P>,
         approval: Option<&Approval>,
     ) -> Result<Receipt, Error> {
         self.publish_merge(
-            review.source()?,
+            state.source()?,
             super::merges::Plan {
-                resolutions: review.choices.clone(),
-                reviewed_heads: Some(review.heads()?),
-                expected: Some(review.digest()),
+                resolutions: state.choices.clone(),
+                reviewed_heads: Some(state.heads()?),
+                expected: Some(state.digest()),
                 approval,
             },
         )

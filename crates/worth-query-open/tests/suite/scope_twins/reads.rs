@@ -2,7 +2,10 @@
 //! be held to the same bytes.
 
 use worth_query_decl::{EdgeDirection, EntityId, EntityRef};
-use worth_query_host::{Cursor, DisclosedEntity, PinnedSnapshot, SnapshotRead, WalkLimit};
+use worth_query_host::{Cursor, DisclosedEntity, PinnedSnapshot, SnapshotRead};
+use worth_query_ops::OpsQueryPageExt;
+use worth_query_ops::OpsReadExt;
+use worth_query_ops::WalkLimit;
 
 use super::{Everything, FromCode, InCodes, Item, Links, Ranked, Text, Twin};
 
@@ -20,7 +23,9 @@ macro_rules! walk {
         let mut each: Vec<EntityId> = Vec::new();
         loop {
             let page = match &cursor {
-                Some(after) => $pin.query_after($query, after),
+                Some(after) => {
+                    $pin.query_with($query, worth_query_host::QueryOptions::After(after))
+                }
                 None => $pin.query($query),
             }
             .unwrap();

@@ -2,6 +2,7 @@ mod draft_group_read;
 use draft_group_read::*;
 use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy};
 use worth_query_host::Draft;
+use worth_query_ops::OpsDraftAdvancedExt;
 
 worth_program! {
     pub struct Other;

@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::OpsDraftAdvancedExt;
 
 /// Add an ordering constraint only when the reverse path is absent.
 /// An incomplete walk propagates to the caller, leaving the graph alone.
@@ -47,10 +48,18 @@ pub fn rebook(
     destination: EntityRef<DeskAccount>,
 ) -> Result<Acted<Vec<EntityRef<Trade>>>, Error> {
     s.act(Run::fresh(trade, TradeOrder {}), |d, _| {
-        let mut moved = d.row(trade)?;
+        let mut moved = d
+            .get_row(trade)?
+            .ok_or_else(|| Error::not_found_entity(trade.id()))?;
         let source = moved.desk;
-        let from = d.row(source)?.desk;
-        let to = d.row(destination)?.desk;
+        let from = d
+            .get_row(source)?
+            .ok_or_else(|| Error::not_found_entity(source.id()))?
+            .desk;
+        let to = d
+            .get_row(destination)?
+            .ok_or_else(|| Error::not_found_entity(destination.id()))?
+            .desk;
         if from == to || d.read_field(from, Desk::FUND)? != d.read_field(to, Desk::FUND)? {
             return Err(Error::invariant_violation(
                 "fund.rebook",

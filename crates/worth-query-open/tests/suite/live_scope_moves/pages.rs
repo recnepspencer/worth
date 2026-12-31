@@ -1,9 +1,11 @@
 //! Tied rows keep their places on every live page when one of them moves.
 
 use std::sync::Arc;
+use worth_query_ops::{OpsLiveExt, OpsQueryPageExt};
 
 use worth_query_decl::ScopeKey;
-use worth_query_host::{GrantTarget, Pace, QueryPlan, SnapshotRead, MAIN};
+use worth_query_host::{GrantTarget, Pace, SnapshotRead, MAIN};
+use worth_query_ops::QueryPlan;
 
 use super::super::fixture::{grant, Held, Seen, VIEWER};
 use super::views::{changes, relayed, Source};
@@ -50,7 +52,7 @@ fn an_edit_after_a_visible_move_patches_the_page_in_place() {
         let mut top = Held::new(
             (reader.live(FirstOfCode { code: 1 }, Pace::immediate()))
                 .unwrap()
-                .fold(Item::RANK),
+                .with_fold(Item::RANK),
         );
         page.poll();
         top.poll();
@@ -117,9 +119,15 @@ fn moves_carried_by_history_and_branches_keep_every_view_fresh() {
     check("opened", false);
     world.place(rows[0], SEEN[1]);
     check("moved", false);
-    editor.undo(&editor.branch_head().unwrap()).unwrap();
+    editor
+        .history()
+        .undo(&editor.branch_head().unwrap())
+        .unwrap();
     check("undone", false);
-    editor.redo(&editor.branch_head().unwrap()).unwrap();
+    editor
+        .history()
+        .redo(&editor.branch_head().unwrap())
+        .unwrap();
     check("redone", false);
     editor.branches().switch(side).unwrap();
     world.place(rows[1], SEEN[1]);
@@ -148,7 +156,7 @@ fn moves_between_unreadable_scopes_are_unobservable() {
         reader
             .live(Lowest, Pace::immediate())
             .unwrap()
-            .fold(Item::RANK),
+            .with_fold(Item::RANK),
     );
     let mut views = Source::Shared(&streams).views(1);
     views.push(relayed(&streams).unwrap());

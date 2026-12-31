@@ -19,7 +19,9 @@ fn rename(session: &Session<Cad>, part: EntityRef<Part>, name: &str) {
 }
 
 fn name_on(session: &Session<Cad>, branch: BranchId, part: EntityRef<Part>) -> String {
-    let pin = session.pin_branch(branch).unwrap();
+    let pin = session
+        .pin_at(worth_query_host::PinTarget::Branch(branch))
+        .unwrap();
     pin.view(part).unwrap().name.as_str().to_owned()
 }
 
@@ -33,7 +35,9 @@ fn a_pinned_branch_reads_apart_from_the_branch_the_session_stands_on() {
         .and_then(Acted::executed)
         .unwrap();
     let explore = editor.branches().create("explore").unwrap();
-    let pinned = editor.pin_branch(explore).unwrap();
+    let pinned = editor
+        .pin_at(worth_query_host::PinTarget::Branch(explore))
+        .unwrap();
     assert_eq!((pinned.branch(), editor.branch().unwrap()), (explore, MAIN));
     // An edit on the session's own branch reaches neither the pinned
     // snapshot nor a fresh pin of the other branch.
@@ -83,8 +87,8 @@ fn a_hidden_branch_and_an_absent_one_refuse_a_pin_alike() {
     let fork = fork.unwrap();
     // The same branch id: held but out of reach in one world, never held
     // in its twin. Every channel of the refusal matches.
-    let hidden = shown(in_hidden.pin_branch(fork));
-    let absent = shown(in_absent.pin_branch(fork));
+    let hidden = shown(in_hidden.pin_at(worth_query_host::PinTarget::Branch(fork)));
+    let absent = shown(in_absent.pin_at(worth_query_host::PinTarget::Branch(fork)));
     assert_eq!(hidden, absent);
     // Pinning refuses exactly as switching onto the branch refuses.
     assert_eq!(hidden, shown(in_hidden.branches().switch(fork)));

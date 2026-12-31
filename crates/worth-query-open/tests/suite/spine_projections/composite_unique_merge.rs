@@ -2,7 +2,7 @@
 //! branches that each fill one part of an empty key merge into a claimed
 //! key, and a merge that would give two rows one key is refused.
 
-use super::{edit, fork, insert, is_unique_refusal, merge, on, slate, slot, ConflictKind, Slot};
+use super::{edit, fork, insert, is_unique_refusal, merge, on, slate, slot, Conflict, Slot};
 use worth_query_host::SnapshotRead;
 
 #[test]
@@ -56,7 +56,10 @@ fn a_merge_completing_a_key_another_row_holds_is_refused() {
     // once the merge joins the target's part with the source's.
     edit(&session, |w| w.set(first, Slot::B, Some(2))).unwrap();
     let (conflicts, merged) = merge(&session, feature);
-    assert_eq!(conflicts, [ConflictKind::Law]);
+    assert!(
+        matches!(conflicts.as_slice(), [Conflict::Policy { .. }]),
+        "{conflicts:?}"
+    );
     assert!(merged.is_err());
     let kept = session.pin().unwrap();
     assert_eq!(kept.view(first).unwrap().a, None);

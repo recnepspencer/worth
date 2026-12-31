@@ -9,7 +9,7 @@ use worth_query_ops::MergeDecision;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::{lowering::MergeLaw, BoundedString, Counter, EntityRef};
-use worth_query_host::{ConflictKind, Session, Side, SnapshotRead, MAIN};
+use worth_query_host::{Session, Side, SnapshotRead, MAIN};
 
 use super::super::fixture::text;
 use super::program::{
@@ -50,15 +50,18 @@ fn concurrent_counter_set_and_richer_edits_land_without_a_conflict() {
         |w| {
             w.add(north, Account::BALANCE, -20)?;
             w.set(north, Account::TAGS, tags(&["payroll"]))?;
-            w.clear(north, Account::NOTE)
+            w.set(north, Account::NOTE, None)
         },
     );
     assert!(review.conflicts().is_empty(), "{:?}", review.conflicts());
-    assert!(review.field_conflicts().is_empty());
-    // A landed row names its field, so a counter reads as the balance.
-    let landed = review.landed_values().expect("nothing conflicts");
-    let balance = landed.iter().find(|row| row.field == "balance").unwrap();
-    assert_eq!((balance.entity, balance.row), (north.id(), "bank.account"));
+    assert!(review
+        .conflicts()
+        .iter()
+        .all(|c| !matches!(c, worth_query_host::Conflict::Field { .. })));
+    let after_balance = review
+        .with_candidate(|p| Ok(p.view(north)?.balance))
+        .expect("nothing conflicts");
+    assert_eq!(after_balance, Counter::new(110));
     merge(&teller, fork, None);
     let merged = teller.pin().unwrap().view(north).unwrap();
     assert_eq!(merged.balance, Counter::new(110));
@@ -90,7 +93,9 @@ fn a_label_keeps_its_later_logical_write_from_either_side() {
         relabel(&teller, north, "first");
         relabel(&teller, north, "later");
         teller.branches().switch(MAIN).unwrap();
-        let review = teller.branches().review(fork);
+        let review = teller
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(fork));
         assert!(review.unwrap().conflicts().is_empty());
         merge(&teller, fork, None);
         let merged = teller.pin().unwrap().view(north).unwrap();
@@ -113,22 +118,34 @@ fn resolving_the_credit_limit_by_its_source_keeps_the_targets_label_edit() {
             w.set(north, Account::LABEL, text("North Main"))
         },
     );
-    let conflicts = review.field_conflicts();
+    let conflicts = review.conflicts();
     assert_eq!(conflicts.len(), 1, "{conflicts:?}");
     let conflict = &conflicts[0];
+    let worth_query_host::Conflict::Field {
+        entity, row, field, ..
+    } = *conflict
+    else {
+        panic!("expected field conflict: {conflict:?}");
+    };
+    assert_eq!((entity, row), (north.id(), "bank.account"));
+    assert_eq!(field, "credit_limit");
+    let mut resolutions = review.clone_merge().unwrap();
+    let mut other = teller
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
+    assert!(other.resolve(conflict, Side::Source).is_err());
     assert_eq!(
-        (conflict.entity, conflict.row),
-        (north.id(), "bank.account")
+        {
+            let mut _r = resolutions.clone_merge().unwrap();
+            _r.refresh().unwrap();
+            _r
+        }
+        .digest()
+        .unwrap(),
+        review.digest().unwrap()
     );
-    assert_eq!(conflict.field, "credit_limit");
-    let mut resolutions = review.clone();
-    let mut other = teller.branches().review(fork).unwrap();
-    assert!(other.choose(conflict, Side::Source).is_err());
-    assert_eq!(
-        resolutions.clone().refresh().unwrap().0.digest(),
-        review.digest()
-    );
-    resolutions.choose(conflict, Side::Source).unwrap();
+    resolutions.resolve(conflict, Side::Source).unwrap();
     merge(&teller, fork, Some(&resolutions));
     let merged = teller.pin().unwrap().view(north).unwrap();
     assert_eq!(merged.credit_limit, 300);
@@ -151,7 +168,7 @@ fn a_cleared_note_stays_cleared_beside_a_sibling_edit() {
     act::<Teller, _>(&teller, |w| w.set(north, Account::NOTE, Some(text("old")))).unwrap();
     let (fork, review) = diverge(
         &teller,
-        |w| w.clear(north, Account::NOTE),
+        |w| w.set(north, Account::NOTE, None),
         |w| w.set(north, Account::LABEL, text("North Main")),
     );
     assert!(review.conflicts().is_empty(), "{:?}", review.conflicts());
@@ -177,12 +194,32 @@ fn an_edit_against_a_delete_resolves_toward_either_side() {
             |w| w.delete(north),
             |w| w.set(north, Account::LABEL, text("North Main")),
         );
-        let kinds: Vec<ConflictKind> = review.conflicts().iter().map(|c| c.kind()).collect();
-        assert!(kinds.contains(&ConflictKind::ModifyDelete), "{kinds:?}");
-        let mut resolutions = review.clone();
-        assert_eq!(review.lifecycle_conflicts().len(), 1);
+        assert!(
+            review
+                .conflicts()
+                .iter()
+                .any(|c| matches!(c, worth_query_host::Conflict::Delete { .. })),
+            "{:?}",
+            review.conflicts()
+        );
+        let mut resolutions = review.clone_merge().unwrap();
+        assert_eq!(
+            review
+                .conflicts()
+                .iter()
+                .filter(|c| matches!(c, worth_query_host::Conflict::Delete { .. }))
+                .count(),
+            1
+        );
         resolutions
-            .choose_lifecycle(&review.lifecycle_conflicts()[0], choice)
+            .resolve(
+                review
+                    .conflicts()
+                    .iter()
+                    .find(|c| matches!(c, worth_query_host::Conflict::Delete { .. }))
+                    .unwrap(),
+                choice,
+            )
             .unwrap();
         merge(&teller, fork, Some(&resolutions));
         let pin = teller.pin().unwrap();
@@ -214,10 +251,24 @@ fn restoring_an_account_requires_its_customer_and_preserves_its_hub() {
                 Ok(())
             },
         );
-        let mut choices = review.clone();
-        assert_eq!(review.lifecycle_conflicts().len(), 1);
+        let mut choices = review.clone_merge().unwrap();
+        assert_eq!(
+            review
+                .conflicts()
+                .iter()
+                .filter(|c| matches!(c, worth_query_host::Conflict::Delete { .. }))
+                .count(),
+            1
+        );
         choices
-            .choose_lifecycle(&review.lifecycle_conflicts()[0], Side::Source)
+            .resolve(
+                review
+                    .conflicts()
+                    .iter()
+                    .find(|c| matches!(c, worth_query_host::Conflict::Delete { .. }))
+                    .unwrap(),
+                Side::Source,
+            )
             .unwrap();
         if remove_customer {
             let before = teller.pin().unwrap().commit();
@@ -225,7 +276,7 @@ fn restoring_an_account_requires_its_customer_and_preserves_its_hub() {
                 .branches()
                 .ref_transaction()
                 .unwrap()
-                .land(choices.clone(), None)
+                .land(choices.clone_merge().unwrap(), None)
                 .is_err());
             assert_eq!(teller.pin().unwrap().commit(), before);
             assert!(!teller.pin().unwrap().exists(north).unwrap());

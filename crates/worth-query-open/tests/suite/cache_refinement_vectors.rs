@@ -8,10 +8,9 @@
 
 use crate::suite::one_job::AskOnce;
 use worth_query_decl::{EntityId, EntityRef, Rights, ScopeKey, Timestamp};
-use worth_query_host::{
-    Acted, Folded, Grant, GrantTarget, Home, Live, Pace, PinnedSnapshot, Run, Session,
-};
+use worth_query_host::{Acted, Grant, GrantTarget, Home, Live, Pace, PinnedSnapshot, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::OpsLiveExt;
 
 use super::fixture::{
     config, entrant, grant, observed, open_on, part, principal, Cad, Count, Edit, Memo, Part,
@@ -99,7 +98,7 @@ struct Sheet {
     ids: Vec<EntityRef<Part>>,
     /// Alice's snapshot of each commit, the first at index 0.
     pins: Vec<PinnedSnapshot<Cad>>,
-    total: Live<Cad, PartsByName, Folded>,
+    total: Live<Cad, PartsByName>,
 }
 
 impl Sheet {
@@ -134,7 +133,7 @@ impl Sheet {
         let live = alice.live(PartsByName, Pace::immediate()).unwrap();
         Self {
             pins: vec![alice.pin().unwrap()],
-            total: live.fold(Part::X),
+            total: live.with_fold(Part::X),
             home,
             editor,
             alice,

@@ -2,6 +2,7 @@
 //! path survive a caught refusal, and none of its writes survive.
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
+use worth_query_ops::OpsCommittedExt;
 
 use super::fixture::{config, open_on, part, principal, Cad, Edit, Part, EDITOR};
 use worth_query_host::{Acted, Error, Run, Session, SnapshotRead};
@@ -181,8 +182,8 @@ fn caught_stage_failure_restores_reference_edges_home_writes_and_declarations() 
     let (_, editor) = editor_home();
     let ((row, order, old, new), _) = editor
         .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
-            let old = d.insert_home(Supplier { name: text("old") })?;
-            let new = d.insert_home(Supplier { name: text("new") })?;
+            let old = d.insert(Supplier { name: text("old") })?;
+            let new = d.insert(Supplier { name: text("new") })?;
             Ok((
                 d.insert(part("item", 2, 3))?,
                 d.insert(Order { supplier: old })?,
@@ -216,7 +217,7 @@ fn caught_stage_failure_restores_reference_edges_home_writes_and_declarations() 
     assert_eq!(editor.pin().unwrap().commit(), before);
     editor
         .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
-            d.delete_home(new)
+            d.delete(new)
         })
         .and_then(Acted::executed)
         .unwrap();

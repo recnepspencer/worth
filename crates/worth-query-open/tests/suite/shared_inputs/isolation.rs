@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::OpsDraftAdvancedExt;
 
 #[test]
 fn missing_or_duplicate_calculations_refuse_open() {
@@ -132,7 +133,7 @@ fn both_prefixes_and_the_final_group_share_one_closed_answer() {
     .unwrap();
     check(&home, 0, 1);
     let head = s.pin().unwrap().commit();
-    let cancel = worth_query_host::CancellationSource::new();
+    let cancel = worth_query_ops::CancellationSource::new();
     cancel.cancel();
     let error = s
         .act(Run::fresh(who, Edit {}), |d, _| {
@@ -156,7 +157,7 @@ fn both_prefixes_and_the_final_group_share_one_closed_answer() {
             .act(Run::fresh(who, Edit {}), |d, _| {
                 d.limit_settlement(
                     super::super::fixture::budget(1 << 20, 1 << 20),
-                    worth_query_host::CancellationSource::new().token(),
+                    worth_query_ops::CancellationSource::new().token(),
                 );
                 d.set(book, Book::BASIS, 99)
             })

@@ -5,16 +5,18 @@
 //! `SignedMergeStatus::Published`.
 
 use std::num::NonZeroU8;
+use worth_query_ops::OpsRefTransactionExt;
+use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, PurposeId, QuorumExpr, RebacPolicy,
     Rights, ScopeKey, WorthAbilities, WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    action_intent, Acted, Grant, GrantTarget, Home, Run, RunKey, Session, Side,
-    SignedMergePreparation, SignedMergeStatus, MAIN,
+    action_intent, Acted, Grant, GrantTarget, Home, Run, RunKey, Session, Side, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
+use worth_query_ops::{SignedMergePreparation, SignedMergeStatus};
 
 use super::fixture::{clock, grant, issuer, principal, EDITOR, HOME, OWNER};
 
@@ -267,10 +269,27 @@ fn purpose_bound_custom_grant_cannot_record_escalated_manual_conflict_choice() {
         VaultAbility::Resolve.ability(),
     );
     let scoped = home.session(who).unwrap().with_purpose(Some(PURPOSE));
-    let review = scoped.branches().review(feature).unwrap();
-    assert_eq!(review.field_conflicts().len(), 1);
-    let mut resolutions = review.clone();
-    let refused = resolutions.choose(&review.field_conflicts()[0], Side::Source);
+    let review = scoped
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(feature))
+        .unwrap();
+    assert_eq!(
+        review
+            .conflicts()
+            .iter()
+            .filter(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+            .count(),
+        1
+    );
+    let mut resolutions = review.clone_merge().unwrap();
+    let refused = resolutions.resolve(
+        review
+            .conflicts()
+            .iter()
+            .find(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+            .unwrap(),
+        Side::Source,
+    );
     assert!(
         matches!(
             refused,

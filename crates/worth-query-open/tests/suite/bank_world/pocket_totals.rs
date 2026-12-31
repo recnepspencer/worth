@@ -89,7 +89,12 @@ fn moving_and_repricing_preserve_the_old_price_only_on_a_retained_head() {
     assert_eq!(pair(&moved, owner, 7), (0, 0));
     assert_eq!(pair(&moved, owner, 8), (1, 100));
     assert_eq!(pair(&before, owner, 7), (1, 100));
-    stale(&teller.pin_at(before.commit()).unwrap(), owner);
+    stale(
+        &teller
+            .pin_at(worth_query_host::PinTarget::Commit(before.commit()))
+            .unwrap(),
+        owner,
+    );
     act::<Teller, _>(&teller, |w| {
         w.set(row, Allocation::POCKET, i64::MIN)?;
         w.set(row, Allocation::POCKET, i64::MAX)?;
@@ -189,11 +194,19 @@ fn merge_uses_both_field_winners_and_rewinds_invalidate_even_identical_heads() {
         pin
     };
     let merged = check(70);
-    teller.undo(&teller.branch_head().unwrap()).unwrap();
+    teller
+        .history()
+        .undo(&teller.branch_head().unwrap())
+        .unwrap();
     check(100);
     stale(&merged, owner);
-    let tip = teller.pin_at(merged.commit()).unwrap();
-    teller.redo(&teller.branch_head().unwrap()).unwrap();
+    let tip = teller
+        .pin_at(worth_query_host::PinTarget::Commit(merged.commit()))
+        .unwrap();
+    teller
+        .history()
+        .redo(&teller.branch_head().unwrap())
+        .unwrap();
     assert_eq!(check(70).commit(), merged.commit());
     stale(&tip, owner);
     stale(&merged, owner);
@@ -230,7 +243,12 @@ fn fast_forward_branch_removal_and_second_parent_selection_need_new_pins() {
     branches.switch(MAIN).unwrap();
     add(&teller, owner, 23);
     merge(&teller, fork, None);
-    stale(&teller.pin_at(second).unwrap(), owner);
+    stale(
+        &teller
+            .pin_at(worth_query_host::PinTarget::Commit(second))
+            .unwrap(),
+        owner,
+    );
     assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (3, 114));
 }
 
@@ -270,8 +288,14 @@ fn release_discards_a_computed_total_on_rewind_or_revocation() {
     assert_eq!(pair(&pin, owner, 7), (1, 6));
     // First clock sample admits the read. The second acquires its release root.
     clock.arm(1, move || {
-        teller.undo(&teller.branch_head().unwrap()).unwrap();
-        teller.redo(&teller.branch_head().unwrap()).unwrap();
+        teller
+            .history()
+            .undo(&teller.branch_head().unwrap())
+            .unwrap();
+        teller
+            .history()
+            .redo(&teller.branch_head().unwrap())
+            .unwrap();
     });
     stale(&pin, owner);
     assert!(clock.ran());

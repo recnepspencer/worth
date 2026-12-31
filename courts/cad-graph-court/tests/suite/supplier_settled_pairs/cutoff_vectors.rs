@@ -2,7 +2,8 @@
 //! `proofs/lean/WorthSignal/WorthSignal.lean` through settled pairs: which
 //! callbacks one edit runs, what they read, and what the pair then holds.
 use super::*;
-use worth_query_host::{Draft, Error, SnapshotRead};
+use worth_query_host::{Draft, Error};
+use worth_query_ops::{OpsReadExt, PairQuery};
 
 const MODEL: &str = include_str!("../../../../../proofs/lean/WorthSignal/WorthSignal.lean");
 
@@ -113,12 +114,12 @@ fn observe(edit: Edit<'_>) -> [[i64; 5]; 2] {
     let traced: u64 = sibling.map(|(_, fields)| fields).sum();
     assert_eq!(replayed() - before, traced);
     let pin = admin.pin().unwrap();
-    let rows = pin.pairs_of::<CheckFit>(anchor).unwrap();
+    let rows = pin.pairs::<CheckFit>(PairQuery::Left(anchor)).unwrap();
     let rows = rows.complete().unwrap();
     partners.map(|partner| {
-        let row = rows
+        let (_, row) = rows
             .iter()
-            .find(|row| present(row.value(FitCheck::RIGHT).unwrap()) == partner)
+            .find(|(_, row)| present(row.value(FitCheck::RIGHT).unwrap()) == partner)
             .unwrap();
         let Detailed::Computed(detail) = present(row.value(FitCheck::MITIGATION_COST).unwrap());
         let runs = |calls: &[(EntityId, u64)]| {

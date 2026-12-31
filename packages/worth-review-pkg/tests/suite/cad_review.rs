@@ -11,7 +11,8 @@ use worth_query_decl::{
     EntityRef, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ConflictKind, Grant, GrantTarget, Home, HomeId, Run, Session, Side, SnapshotRead, MAIN,
+    Acted, Conflict, Grant, GrantTarget, Home, HomeId, Resolution, Run, Session, Side,
+    SnapshotRead, MAIN,
 };
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, Media, RamDisk, RamMedia};
 use worth_review_pkg::{Error, ReviewCandidate};
@@ -121,7 +122,7 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
     let before = counters.snapshot();
     for x in 1..=60 {
         gesture
-            .act(Run::fresh(gesture.principal(), Edit {}), |w, _| {
+            .act(Run::fresh(drag.principal(), Edit {}), |w, _| {
                 w.set(a, Part::X, x)
             })
             .and_then(Acted::executed)
@@ -133,7 +134,7 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
         "sixty drag commits sync nothing"
     );
     let before = counters.snapshot();
-    gesture.adopt().unwrap();
+    gesture.adopt(None).unwrap();
     let spent = counters.snapshot().since(&before);
     assert_eq!(
         (spent.syncs(), spent.atomic_replaces),
@@ -160,7 +161,7 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
     assert_eq!(conflicts.len(), 2, "{conflicts:?}");
     assert!(conflicts
         .iter()
-        .all(|row| row.kind == ConflictKind::BothModified && row.row == Some("cad.part")));
+        .all(|row| matches!(row.conflict, Conflict::Field { .. }) && row.row == Some("cad.part")));
     assert!(matches!(
         candidate.seal(),
         Err(Error::Unresolved { remaining: 2 })
@@ -172,15 +173,15 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
     assert_eq!(
         saved
             .iter()
-            .find(|r| r.entity == b.id())
+            .find(|r| r.entity() == b.id())
             .unwrap()
             .resolution,
-        Some(Side::Target)
+        Some(Resolution::Side(Side::Target))
     );
     assert_eq!(
         saved
             .iter()
-            .find(|r| r.entity == c.id())
+            .find(|r| r.entity() == c.id())
             .unwrap()
             .resolution,
         None
@@ -259,7 +260,7 @@ fn a_saved_review_can_be_replaced_after_the_source_moves() {
     let resumed = ReviewCandidate::open(&main, &side).unwrap();
     assert_eq!(
         resumed.conflicts().first().unwrap().resolution,
-        Some(Side::Target)
+        Some(Resolution::Side(Side::Target))
     );
 }
 

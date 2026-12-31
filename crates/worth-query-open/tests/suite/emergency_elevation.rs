@@ -13,9 +13,7 @@ use std::time::Duration;
 use worth_query_ops::BreakGlassReason;
 
 use worth_query_decl::{Ability, Rights, ScopeKey, Timestamp};
-use worth_query_host::{
-    Acted, Folded, GrantTarget, Live, Pace, PinnedSnapshot, Run, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, GrantTarget, Live, Pace, PinnedSnapshot, Run, SnapshotRead, MAIN};
 use worth_query_open::{Clock, RamDisk, RamMedia};
 use worth_query_ops::BreakGlassRequest;
 use worth_value::MonotonicInstant;
@@ -50,7 +48,7 @@ impl Clock for SetClock {
 }
 
 /// How many parts the fold counts as of a poll now.
-fn count(fold: &mut Live<Cad, PartsByName, Folded>) -> u64 {
+fn count(fold: &mut Live<Cad, PartsByName>) -> u64 {
     fold.poll().unwrap();
     fold.folded().unwrap().count
 }
@@ -96,7 +94,7 @@ fn an_elevation_moves_every_handle_and_lapses_for_good_with_no_commit() {
     let session = home.session(responder).unwrap();
     let pinned = session.pin().unwrap();
     let live = session.live(PartsByName, Pace::immediate()).unwrap();
-    let mut aggregate = live.fold(Part::X);
+    let mut aggregate = live.with_fold(Part::X);
     let mut watch = Held::new(session.live(PartsByName, Pace::immediate()).unwrap());
     let postures = worth_query_ops::OpsHome::new(&home)
         .governance()
@@ -222,7 +220,7 @@ fn an_elevation_on_one_branch_never_follows_its_holder_onto_another() {
     let mut aggregate = session
         .live(PartsByName, Pace::immediate())
         .unwrap()
-        .fold(Part::X);
+        .with_fold(Part::X);
     let request = BreakGlassRequest {
         principal: responder,
         branch: MAIN,

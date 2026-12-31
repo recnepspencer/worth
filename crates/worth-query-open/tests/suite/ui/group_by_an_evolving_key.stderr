@@ -1,13 +1,13 @@
-error[E0080]: evaluation panicked: group_by buckets rows by their key's stored bytes, and a key holding an evolving type keeps earlier layouts as written; group by a field that does not evolve
+error[E0080]: evaluation panicked: grouped buckets rows by their key's stored bytes, and a key holding an evolving type keeps earlier layouts as written; group by a field that does not evolve
  --> $RUST/core/src/panic.rs
   |
-  = note: evaluation of `worth_query_host::live::grouped::<impl worth_query_host::Live<(), Rows>>::group_by::<std::option::Option<Reading>, 1>::{constant#0}` failed here
+  = note: evaluation of `worth_query_host::live::grouped::<impl worth_query_host::Live<(), Rows>>::grouped::<std::option::Option<Reading>, i64, 1, 0>::{constant#0}` failed here
   |
  ::: $WORKSPACE/crates/worth-query-host/src/live/grouped.rs
   |
   | / ...   assert!(
   | | ...       !K::IDENTITY.evolves(),
-  | | ...       "group_by buckets rows by their key's stored bytes, and a key holding an evolving type keeps earlier layouts as written;...
+  | | ...       "grouped buckets rows by their key's stored bytes, and a key holding an evolving type keeps earlier layouts as written; ...
   | | ...   )
   | |_______- in this macro invocation
 
@@ -17,13 +17,13 @@ note: erroneous constant encountered
   | / ...   const {
   | | ...       assert!(
   | | ...           !K::IDENTITY.evolves(),
-  | | ...           "group_by buckets rows by their key's stored bytes, and a key holding an evolving type keeps earlier layouts as writ...
+  | | ...           "grouped buckets rows by their key's stored bytes, and a key holding an evolving type keeps earlier layouts as writt...
   | | ...       )
   | | ...   };
   | |_______^
 
-note: the above error was encountered while instantiating `fn worth_query_host::live::grouped::<impl worth_query_host::Live<(), Rows>>::group_by::<Option<Reading>, 1>`
+note: the above error was encountered while instantiating `fn worth_query_host::live::grouped::<impl worth_query_host::Live<(), Rows>>::grouped::<Option<Reading>, i64, 1, 0>`
   --> tests/suite/ui/group_by_an_evolving_key.rs:25:5
    |
-25 |     live.group_by(Row::READING)
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+25 |     live.grouped(Row::READING, Row::RANK)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

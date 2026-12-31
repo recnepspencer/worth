@@ -4,6 +4,7 @@ use super::claim_transfer::{NewStud, Stud, Studs};
 use super::quint_traces::Observation;
 use super::*;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]
 #[worth(name="assembly.member",disclosed_with=Frame,via=frame)]

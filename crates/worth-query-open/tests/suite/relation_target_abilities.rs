@@ -10,6 +10,7 @@
 use worth_query_decl::{worth_program, Ability, BranchAuthorization, RebacPolicy, WorthRelation};
 use worth_query_host::{Acted, GrantTarget, Run, SnapshotRead, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
+use worth_query_ops::OpsReadExt;
 
 use super::fixture::shop::{
     catalogued, home, member, planning, relate, CatalogPart, Cites, Curate, Plan, Uses, CATALOG,
@@ -261,13 +262,19 @@ fn target_ability_survives_adoption_rewind_and_replay() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    gesture.adopt().unwrap();
+    gesture.adopt(None).unwrap();
     let linked = || planner.pin().unwrap().edge::<Uses>(order, part).unwrap();
     assert!(linked());
     let added = planner.pin().unwrap().commit();
-    planner.undo(&planner.branch_head().unwrap()).unwrap();
+    planner
+        .history()
+        .undo(&planner.branch_head().unwrap())
+        .unwrap();
     assert!(!linked());
-    planner.redo(&planner.branch_head().unwrap()).unwrap();
+    planner
+        .history()
+        .redo(&planner.branch_head().unwrap())
+        .unwrap();
     assert!(linked());
     planner.branches().revert_commit(added).unwrap();
     assert!(!linked());
@@ -328,7 +335,7 @@ fn target_ability_alone_cannot_adopt_a_link_after_read_is_revoked() {
     let head = planner.pin().unwrap().commit();
     home.govern(|tx| tx.revoke(scope, worth_query_host::grant_named(b"temporary read")))
         .unwrap();
-    let refused = gesture.adopt();
+    let refused = gesture.adopt(None);
     assert!(
         matches!(refused, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{refused:?}"
@@ -366,7 +373,7 @@ fn adopting_an_unlink_the_parent_also_made_still_needs_the_target_ability() {
             home.govern(|tx| tx.revoke(scope, id)).unwrap();
         }
         let head = planner.pin().unwrap().commit();
-        let adopted = gesture.adopt();
+        let adopted = gesture.adopt(None);
         if revoked {
             assert!(
                 matches!(adopted, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
@@ -397,6 +404,6 @@ fn adopting_a_deletion_the_parent_also_made_needs_no_write_on_detached_sources()
         .act(Run::fresh(part, Curate {}), |w, _| w.delete(part))
         .and_then(Acted::executed)
         .unwrap();
-    gesture.adopt().unwrap();
+    gesture.adopt(None).unwrap();
     assert!(!planner.pin().unwrap().edge::<Uses>(order, part).unwrap());
 }

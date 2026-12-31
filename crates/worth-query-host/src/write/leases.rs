@@ -48,7 +48,7 @@ impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
             .renew_lease(self.inner.tx, subject, generation, ttl)?)
     }
 
-    /// On MAIN, release a generation without erasing its high-water mark.
+    /// On MAIN, release a live grant of the exact generation.
     #[inline]
     pub fn release_lease(&mut self, subject: EntityId, generation: u64) -> Result<(), Error> {
         Ok(self.inner.tx.release_lease(subject, generation)?)
@@ -67,17 +67,10 @@ impl<P: ProgramScope, A: WorthAction> Draft<'_, P, A> {
     }
 
     /// The home's clock, read afresh. Rely on a reading only through
-    /// [`Self::require_before`]: a commit may seal later.
+    /// [`Self::require`] (`Precondition::Before`): a commit may seal later.
     #[inline]
     pub fn now(&self) -> Result<Timestamp, Error> {
         self.inner.now()
-    }
-
-    /// Refuses with [`Error::lease_changed()`] once `deadline` has passed, now
-    /// and again when the commit seals; the earliest deadline required wins.
-    #[inline]
-    pub fn require_before(&mut self, deadline: Timestamp) -> Result<(), Error> {
-        self.inner.require_before(deadline)
     }
 }
 

@@ -1,15 +1,15 @@
 error[E0308]: mismatched types
-  --> tests/suite/ui/clear_required_field.rs:32:21
+  --> tests/suite/ui/clear_required_field.rs:32:35
    |
-32 |     draft.clear(id, Account::LABEL)
-   |           -----     ^^^^^^^^^^^^^^ expected `FieldRef<Account, Option<_>, _>`, found `FieldRef<Account, BoundedString<8>, 0>`
+32 |     draft.set(id, Account::LABEL, None)
+   |           ---                     ^^^^ expected `BoundedString<8>`, found `Option<_>`
    |           |
    |           arguments to this method are incorrect
    |
-   = note: expected struct `FieldRef<Account, Option<_>, _>`
-              found struct `FieldRef<Account, BoundedString<8>, 0>`
+   = note: expected struct `BoundedString<8>`
+                found enum `Option<_>`
 note: method defined here
   --> $WORKSPACE/crates/worth-query-host/src/write/rows.rs
    |
-   |     pub fn clear<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
-   |            ^^^^^
+   |     pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
+   |            ^^^

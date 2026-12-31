@@ -145,9 +145,9 @@ fn unrelated_membership_never_releases_or_revokes_the_active_owner() -> Test {
     for (seq, remove) in [(1, false), (2, true)] {
         let frame = stream.request(seq, 7)?;
         if remove {
-            w.home.govern(|tx| tx.remove_member(w.worker, group))?;
+            w.home.govern(|tx| tx.set_member(w.worker, group, false))?;
         } else {
-            w.home.govern(|tx| tx.add_member(w.worker, group))?;
+            w.home.govern(|tx| tx.set_member(w.worker, group, true))?;
         }
         assert!(matches!(
             worker.report(99, Health(8)),

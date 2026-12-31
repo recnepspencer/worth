@@ -4,6 +4,7 @@ use crate::suite::fixture::SCOPE;
 use worth_query_decl::{Ability, Timestamp};
 use worth_query_host::{GrantTarget, SnapshotRead};
 use worth_query_open::{Clock, ManualClock};
+use worth_query_ops::OpsCommittedExt;
 
 #[test]
 fn a_hidden_closer_key_is_absent_from_successor_answers_and_publication_conflicts() {

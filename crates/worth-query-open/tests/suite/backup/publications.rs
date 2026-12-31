@@ -2,6 +2,7 @@ use crate::suite::fixture::{config, open_on, part, principal, Edit, OWNER};
 use std::fs;
 use worth_query_host::{Acted, Run, MAIN};
 use worth_query_open::{RamDisk, RamMedia, RecoveryLimits};
+use worth_query_ops::OpsSessionExt;
 use worth_query_ops::{ArchivePlan, AuditEvent, BackupArchive, BackupRequest};
 
 #[test]

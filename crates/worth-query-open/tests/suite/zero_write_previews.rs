@@ -5,6 +5,7 @@
 /// Everything a pinned snapshot or a preview shows of a sheet: its
 /// fields, its rendering and its drawing's bytes, each as the reader is
 /// allowed to observe them.
+use worth_query_ops::OpsCommittedExt;
 fn seen(
     snapshot: &impl worth_query_host::SnapshotRead<Sheets>,
     sheet: worth_query_decl::EntityRef<Sheet>,
@@ -199,7 +200,11 @@ pub fn preview<W, R>(
     write: impl FnOnce(&mut Draft<'_, Sheets, Draw>) -> Result<W, Error>,
     inspect: impl FnOnce(W, &PreviewSnapshot<'_, Sheets>) -> Result<R, Error>,
 ) -> Result<R, Error> {
-    session.preview_act::<Draw, W, R>(session.principal(), None, write, inspect)
+    session.preview(
+        worth_query_host::Run::fresh(session.principal(), Draw {}),
+        |w, _| (write)(w),
+        inspect,
+    )
 }
 
 /// Previews `write`, failing the test if a refused preview still inspects.
@@ -215,7 +220,7 @@ pub fn refused_preview<W>(
 
 /// Stages `bytes` for attachment under the session's custody.
 pub fn upload(session: &Session<Sheets>, bytes: &[u8]) -> StagedBlobId {
-    let mut writer = session.blob_writer().unwrap();
+    let mut writer = session.upload_blob().unwrap();
     writer.push(bytes).unwrap();
     writer.commit().unwrap()
 }

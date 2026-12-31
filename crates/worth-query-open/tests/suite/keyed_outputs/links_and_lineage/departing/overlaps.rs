@@ -2,6 +2,7 @@
 //! moved stays as the target has it. One that a single side moved lands.
 use super::suppressed::merged;
 use super::*;
+use worth_query_ops::OpsReadExt;
 
 /// Shipments `a` and `b` share a writer. The last digit of the mode counts
 /// the parts of `a`, and that of the price the parts of `b`. The rest of the
@@ -168,7 +169,7 @@ fn a_read_of_the_writers_own_stage_refuses_a_merge_the_target_slots_would_allow(
     w.price(3);
     let (before, held) = (w.s.pin().unwrap().commit(), current(&w.s));
     let shown = b
-        .review(source)
+        .review(worth_query_host::ReviewTarget::Merge(source))
         .and_then(|review| review.with_candidate(|v| histories(v)));
     let landed = b.merge_branch(source, None, None);
     for refused in [shown.map(drop), landed.map(drop)] {

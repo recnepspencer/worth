@@ -13,8 +13,11 @@ use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
 
 use worth_query_decl::{EntityId, Timestamp};
-use worth_query_host::{BranchId, CommitId, Error as HostError, Home, Session, TransactionKind};
-use worth_query_ops::{MediaCounterSnapshot, OpsHome, TransactionEvent, TransactionFeed};
+use worth_query_host::{BranchId, CommitId, Error as HostError, Home, Session};
+use worth_query_ops::{
+    MediaCounterSnapshot, OpsHome, OpsSessionExt, TransactionEvent, TransactionFeed,
+    TransactionKind,
+};
 
 use crate::error::Error;
 use crate::field::FieldCell;

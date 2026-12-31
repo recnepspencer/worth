@@ -6,6 +6,7 @@
 
 use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, Run, MAIN};
+use worth_query_ops::OpsGovernanceTxExt;
 
 use super::fixture::{
     grant, part, principal, ram_home, Cad, Edit, Part, EDITED_ELSEWHERE, EDITOR, SCOPE, VIEWER,
@@ -104,10 +105,10 @@ fn groups_reach_through_every_membership_and_leave_with_it() {
     let home = ram_home();
     let [alice, team, org] = [b"alice".as_slice(), b"team-a", b"org-eng"]
         .map(|key| home.govern(|tx| tx.set_principal(key, true)).unwrap().0);
-    home.govern(|tx| tx.add_member(alice, team)).unwrap();
-    home.govern(|tx| tx.add_member(team, org)).unwrap();
+    home.govern(|tx| tx.set_member(alice, team, true)).unwrap();
+    home.govern(|tx| tx.set_member(team, org, true)).unwrap();
     // A cycle: the org is a member of the team it contains.
-    home.govern(|tx| tx.add_member(org, team)).unwrap();
+    home.govern(|tx| tx.set_member(org, team, true)).unwrap();
     let elsewhere = GrantTarget::Scope(EDITED_ELSEWHERE[0]);
     grant(&home, ("alice", alice), EDITOR, elsewhere);
     grant(&home, ("team", team), VIEWER, GrantTarget::Scope(SCOPE));
@@ -146,7 +147,7 @@ fn groups_reach_through_every_membership_and_leave_with_it() {
         1
     );
 
-    home.govern(|tx| tx.remove_member(team, org)).unwrap();
+    home.govern(|tx| tx.set_member(team, org, false)).unwrap();
     assert_eq!(
         home.govern_read(|tx| tx.principal_groups(alice)).unwrap(),
         [team]
@@ -155,7 +156,7 @@ fn groups_reach_through_every_membership_and_leave_with_it() {
         home.govern_read(|tx| tx.grants_reaching(alice)).unwrap(),
         reaching(&[alice, team])
     );
-    home.govern(|tx| tx.remove_member(alice, team)).unwrap();
+    home.govern(|tx| tx.set_member(alice, team, false)).unwrap();
     assert!(home
         .govern_read(|tx| tx.principal_groups(alice))
         .unwrap()

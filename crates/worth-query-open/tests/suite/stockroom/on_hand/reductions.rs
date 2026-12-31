@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::OpsDraftAdvancedExt;
 
 #[test]
 fn draft_hides_restricted_sums_even_for_an_empty_bucket() -> Result<(), Error> {

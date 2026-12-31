@@ -11,10 +11,11 @@ use worth_query_decl::{
     ScopeKey, Timestamp, WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ChangeKind, ClassOwner, Error, Grant, GrantTarget, Home, HomeId, MemoWriter,
-    PinnedSnapshot, Run, Session, SnapshotRead, MAIN,
+    Acted, ChangeKind, ClassOwner, Error, Grant, GrantTarget, Home, HomeId, PinnedSnapshot, Run,
+    Session, SnapshotRead, MAIN,
 };
 use worth_query_open::{HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::{MemoWriter, OpsHome, OpsReadExt, PinnedSnapshotOpsExt};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -135,7 +136,7 @@ fn a_producer_host_persists_through_a_memo_writer_that_never_holds_the_home() ->
         })?;
         w.insert(Ticket { desk, hours: 3 })
     })?;
-    let writer = home.memo_writer();
+    let writer = OpsHome::new(&home).memo_writer();
     let pin = clerk.pin()?;
     let worker = writer.clone();
     let computed = std::thread::scope(|s| s.spawn(|| hours(&worker, &pin, ticket)).join());
@@ -153,7 +154,7 @@ fn a_producer_host_persists_through_a_memo_writer_that_never_holds_the_home() ->
             .question_stats::<Hours>(&pin, Some(&ticket))
     };
     let before = sample()?;
-    let warm = hours(&home.memo_writer(), &pin, ticket)?;
+    let warm = hours(&OpsHome::new(&home).memo_writer(), &pin, ticket)?;
     let ran = sample()?.since(before)?.settlement.executions;
     assert_eq!(
         (warm, ran),

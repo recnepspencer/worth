@@ -5,6 +5,8 @@
 //! lists every one, whatever the steward may enter.
 
 use std::num::NonZeroU8;
+use worth_query_ops::OpsGovernanceTxExt;
+use worth_query_ops::OpsGovernanceWriteExt;
 
 use worth_authz::Error as Refusal;
 use worth_query_decl::{Ability, BranchProtection, EntityId, Rights};
@@ -67,12 +69,12 @@ fn two_stewards_adding_different_approval_groups_both_keep_theirs() {
             // Bea's change lands after Ann's attempt read the groups.
             home.govern(|g| {
                 g.require_branch_right(bea, MAIN, Ability::Protect)?;
-                g.add_approval_group(MAIN, structural, ONE)
+                g.set_approval_group(MAIN, structural, Some(ONE))
             })
             .map(|(answer, _)| answer)
             .unwrap();
         }
-        g.add_approval_group(MAIN, quality, ONE)?;
+        g.set_approval_group(MAIN, quality, Some(ONE))?;
         Ok::<_, Error>(before)
     })
     .map(|(answer, _)| answer)
@@ -86,9 +88,9 @@ fn two_stewards_adding_different_approval_groups_both_keep_theirs() {
     );
 
     let two = NonZeroU8::new(2).unwrap();
-    home.govern(|tx| tx.add_approval_group(MAIN, quality, two))
+    home.govern(|tx| tx.set_approval_group(MAIN, quality, Some(two)))
         .unwrap();
-    home.govern(|tx| tx.remove_approval_group(MAIN, structural))
+    home.govern(|tx| tx.set_approval_group(MAIN, structural, None))
         .unwrap();
     let left = home.govern_read(|tx| tx.approval_groups(MAIN)).unwrap();
     assert_eq!(left, vec![(quality, two)], "one group changed, one dropped");
@@ -115,7 +117,7 @@ fn a_steward_revoked_mid_attempt_is_refused_and_lands_nothing() {
             home.govern(|tx| tx.revoke(GrantTarget::Branch(MAIN), revoked))
                 .unwrap();
         }
-        g.add_approval_group(MAIN, quality, ONE)?;
+        g.set_approval_group(MAIN, quality, Some(ONE))?;
         g.link_principals(old, new)
     });
     assert_eq!(missing(refused), protect_refused(ann, MAIN));
@@ -138,7 +140,7 @@ fn a_steward_without_the_right_is_refused_on_the_branch_it_names() {
         .0;
     let refused = home.govern(|g| {
         g.require_branch_right(reader, MAIN, Ability::Protect)?;
-        g.add_approval_group(MAIN, quality, ONE)
+        g.set_approval_group(MAIN, quality, Some(ONE))
     });
     assert_eq!(missing(refused), protect_refused(reader, MAIN));
     assert!(home
@@ -161,7 +163,7 @@ fn the_protected_branch_summary_lists_branches_the_steward_cannot_enter() {
         .govern(|tx| tx.set_principal(b"quality", true))
         .unwrap()
         .0;
-    home.govern(|tx| tx.add_approval_group(release, quality, ONE))
+    home.govern(|tx| tx.set_approval_group(release, quality, Some(ONE)))
         .unwrap();
     let keeps_out = worth_query_host::grant_named(b"ann kept out of release");
     let deny = Grant::deny(

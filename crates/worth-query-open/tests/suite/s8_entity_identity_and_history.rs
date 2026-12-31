@@ -2,6 +2,7 @@
 //! historical head-fenced traversal bounds & hidden-chain twin worlds (Blocker 3).
 
 use std::sync::Arc;
+use worth_query_ops::OpsReadExt;
 
 use worth_query_decl::{
     worth_program, Ability, Action, BoundedString, BranchAuthorization, Declares, EntityId,
@@ -299,8 +300,12 @@ fn historical_head_traversal_budget_is_identical_across_incremental_fallback_thr
             .session(supplier)
             .unwrap()
             .with_purpose(Some(SUPPLIER_PURPOSE));
-        let pin_s0 = sup_s.pin_at(s0).unwrap();
-        let pin_s1 = sup_s.pin_at(s1).unwrap();
+        let pin_s0 = sup_s
+            .pin_at(worth_query_host::PinTarget::Commit(s0))
+            .unwrap();
+        let pin_s1 = sup_s
+            .pin_at(worth_query_host::PinTarget::Commit(s1))
+            .unwrap();
         (
             pin_s1.diff_from(&pin_s0).is_err(),
             pin_s1.edge_diff_from(&pin_s0).is_err(),

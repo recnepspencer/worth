@@ -7,6 +7,7 @@
 use crate::suite::one_job::SaveOnce;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use worth_query_ops::OpsSessionExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_id::EntityId;
@@ -91,14 +92,14 @@ fn an_action_refusing_after_its_authority_is_revoked_is_withheld() {
     let refused = actor
         .act(Run::fresh(actor.principal(), Edit {}), |w, _| {
             // A refusal shaped by a row the actor is about to lose.
-            let seen = w.row(bolt)?;
+            let seen = w.get_row(bolt)?;
             home.govern(|tx| {
                 tx.revoke(
                     GrantTarget::Scope(SCOPE),
                     worth_query_host::grant_named(b"actor"),
                 )
             })?;
-            Err::<(), _>(Error::not_found_entity(if seen.y == 0 {
+            Err::<(), _>(Error::not_found_entity(if seen.as_ref().unwrap().y == 0 {
                 bolt.id()
             } else {
                 actor.principal()
@@ -121,7 +122,7 @@ fn a_zero_write_action_is_judged_on_the_row_it_read() {
     let attempts = AtomicUsize::new(0);
     let (seen, _) = editor
         .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            let y = w.row(bolt)?.y;
+            let y = w.get_row(bolt)?.unwrap().y;
             if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
                 other
                     .act(Run::fresh(other.principal(), Edit {}), |o, _| {
@@ -180,13 +181,13 @@ fn a_home_row_refusal_revoked_at_release_is_withheld() {
         let editor = home.session(editor).unwrap();
         let (acme, _) = editor
             .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                w.insert_home(Supplier { name: text("acme") })
+                w.insert(Supplier { name: text("acme") })
             })
             .and_then(Acted::executed)
             .unwrap();
         editor
             .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                w.delete_home(acme)
+                w.delete(acme)
             })
             .and_then(Acted::executed)
             .unwrap();

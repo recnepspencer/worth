@@ -4,6 +4,7 @@
 
 use worth_query_decl::Disclosed;
 use worth_query_host::{Acted, Run, SnapshotRead};
+use worth_query_ops::OpsDraftAdvancedExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 use super::fixture::{

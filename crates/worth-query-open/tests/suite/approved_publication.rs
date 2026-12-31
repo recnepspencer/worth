@@ -13,6 +13,8 @@ use worth_query_host::{
     Session, SnapshotRead, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::OpsReadinessExt;
+use worth_query_ops::{OpsGovernanceWriteExt, OpsSessionBranchesExt};
 
 #[derive(WorthEntity)]
 #[worth(name = "release.entry")]
@@ -120,13 +122,13 @@ impl Release {
             .govern(|tx| tx.set_principal(b"additional", true))
             .unwrap()
             .0;
-        home.govern(|tx| tx.add_approval_group(MAIN, required, NonZeroU8::MIN))
+        home.govern(|tx| tx.set_approval_group(MAIN, required, Some(NonZeroU8::MIN)))
             .unwrap();
         for signer in [&a, &b, &reviewer] {
-            home.govern(|tx| tx.add_member(signer.principal(), required))
+            home.govern(|tx| tx.set_member(signer.principal(), required, true))
                 .unwrap();
         }
-        home.govern(|tx| tx.add_member(second.principal(), additional))
+        home.govern(|tx| tx.set_member(second.principal(), additional, true))
             .unwrap();
         let rows = seeded(&home, || {
             actor
@@ -183,6 +185,7 @@ impl Release {
             .review(self.source)
             .unwrap()
             .proposal()
+            .unwrap()
             .clone()
     }
     fn approved(&self) -> ApprovalProposal {
@@ -210,9 +213,14 @@ impl Release {
         b.switch(other).unwrap();
         change(&self.actor, self.rows[row], 7);
         b.switch(MAIN).unwrap();
-        let review = b.review(other).unwrap();
-        self.reviewer.branches().approve(review.proposal()).unwrap();
-        b.merge_branch(other, Some(review.digest()), None)
+        let review = b
+            .review(worth_query_host::ReviewTarget::Merge(other))
+            .unwrap();
+        self.reviewer
+            .branches()
+            .approve(review.proposal().unwrap())
+            .unwrap();
+        b.merge_branch(other, Some(review.digest().unwrap()), None)
             .unwrap()
             .lsn()
     }
@@ -239,7 +247,7 @@ fn every_source_writer_and_linked_principal_is_excluded() {
     let proof = r.proof(r.actor.principal(), plan.intent());
     let check = |n| {
         let review = r.refs(None).review(r.source).unwrap();
-        let progress = &review.readiness().approvals[0].1;
+        let progress = &review.readiness().unwrap().details().approvals[0].1;
         assert!(!progress.met());
         assert_eq!(
             progress
@@ -281,7 +289,14 @@ fn pinned_cutover_survives_an_unrelated_landing_in_one_frame() {
     let plan = r.approved();
     let who = r.actor.principal();
     let proof = r.proof(who, plan.intent());
-    let exact = || r.actor.branches().review(r.source).unwrap().digest();
+    let exact = || {
+        r.actor
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(r.source))
+            .unwrap()
+            .digest()
+            .unwrap()
+    };
     let old = exact();
     let before = r.advance(2);
     assert_ne!(exact(), old);
@@ -349,7 +364,7 @@ fn proof_binds_actor_edit_list_intent_and_deadline() {
         .tag(8, None, LandedCommit)
         .review(r.source)
         .unwrap();
-    let changed = r.proof(who, different.proposal().intent());
+    let changed = r.proof(who, different.proposal().unwrap().intent());
     let expired = r.proof(who, plan.intent());
     for proof in [None, Some(&wrong), Some(&changed), Some(&expired)] {
         if proof == Some(&expired) {
@@ -371,19 +386,25 @@ fn inspecting_a_pick_cannot_spend_a_merge_approval() {
     let b = w.actor.branches();
     let selected = w.writers[1].pin().unwrap().commit();
     let before = w.actor.branch_head().unwrap();
-    let review = b.review(w.source).unwrap();
-    w.reviewer.branches().approve(review.proposal()).unwrap();
-    let (shown, values) = b
-        .review_cherry_pick(selected)
-        .unwrap()
-        .inspect(|v| Ok([v.view(w.rows[0])?.amount, v.view(w.rows[1])?.amount]))
+    let review = b
+        .review(worth_query_host::ReviewTarget::Merge(w.source))
+        .unwrap();
+    w.reviewer
+        .branches()
+        .approve(review.proposal().unwrap())
+        .unwrap();
+    let review_pick = b
+        .review(worth_query_host::ReviewTarget::CherryPick(selected))
+        .unwrap();
+    let values = review_pick
+        .with_candidate(|v| Ok([v.view(w.rows[0])?.amount, v.view(w.rows[1])?.amount]))
         .unwrap();
     assert_eq!(values, [0, 1]);
     assert!(
-        matches!(b.land_cherry_pick(shown), Err(ref __e) if __e.code() == "AUTHZ_DIRECT_WRITE_FORBIDDEN")
+        matches!(review_pick.commit(None), Err(ref __e) if __e.code() == "AUTHZ_DIRECT_WRITE_FORBIDDEN")
     );
     assert_eq!(w.actor.branch_head().unwrap(), before);
-    b.merge_branch(w.source, Some(review.digest()), None)
+    b.merge_branch(w.source, Some(review.digest().unwrap()), None)
         .unwrap();
     let landed = w.actor.pin().unwrap();
     assert_eq!(landed.view(w.rows[0]).unwrap().amount, 1);

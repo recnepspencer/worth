@@ -60,9 +60,9 @@ fn bank() -> Test<(World, Logins)> {
     let account = w.account;
     let mut routes = WorthHttpRouter::<Bank>::new();
     routes.paced_query::<Board, Json>("/board", Pace::immediate())?;
-    routes.action::<Update, Json>("/deposit", move |d, n| {
-        d.set(account, Account::BALANCE, *n)?;
-        Ok(*n)
+    routes.action::<Deposit, Json>("/deposit", move |d, input| {
+        d.set(account, Account::BALANCE, input.amount)?;
+        Ok(input.amount)
     })?;
     let logins = Logins::default();
     w.server = WorthHttpServer::new(

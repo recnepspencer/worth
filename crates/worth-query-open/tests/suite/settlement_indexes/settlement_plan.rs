@@ -2,6 +2,7 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsCommittedExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "plan.source")]

@@ -3,12 +3,14 @@
 //! while the heads, the choices and the reader stay the same.
 use super::super::fixture::grant;
 use super::*;
-use worth_query_host::{ApprovalDigest, GrantTarget, MergeReview, Side};
+use worth_query_decl::WorthRow;
+use worth_query_host::{ApprovalDigest, ConflictReview, GrantTarget, LandingOutcome, Side};
+use worth_query_ops::OpsReadExt;
 
 type Runs = Vec<(&'static str, u64)>;
 
 /// The shapes a candidate of `review`, as chosen, would land.
-fn tried(review: &MergeReview<Drives>, rig: Rig) -> [Option<u64>; 2] {
+fn tried(review: &ConflictReview<Drives>, rig: Rig) -> [Option<u64>; 2] {
     review.with_candidate(|head| shapes(head, rig)).unwrap()
 }
 
@@ -20,13 +22,16 @@ fn review_candidate_and_landing_run_an_affected_producer_once_together() {
         let work = w.diverged(300);
         let landed = [Some(2 * WIDTH), Some(600)];
 
-        let review = w.s.branches().review(work).unwrap();
+        let review =
+            w.s.branches()
+                .review(worth_query_host::ReviewTarget::Merge(work))
+                .unwrap();
         assert_eq!(w.ran.take(), driven_by(300), "{at}");
         for _ in 0..2 {
             assert_eq!(tried(&review, w.rig), landed);
         }
         assert_eq!(w.shapes(), [Some(2 * WIDTH), Some(2 * TRAVEL)]);
-        let digest = Some(review.digest());
+        let digest = Some(review.digest().unwrap());
         (w.s.branches()).merge_branch(work, digest, None).unwrap();
         assert_eq!(w.shapes(), landed);
         assert_eq!(w.ran.take(), [], "already run for the review: {at}");
@@ -60,17 +65,24 @@ fn a_reviewed_replay_runs_an_affected_producer_once() {
         let selected = w.set(work, WIDTH, 300).unwrap();
         w.ran.take();
 
-        let review = branches.review_cherry_pick(selected).unwrap();
-        let (shown, seen) = review.inspect(|head| shapes(head, w.rig)).unwrap();
+        let review = branches
+            .review(worth_query_host::ReviewTarget::CherryPick(selected))
+            .unwrap();
+        let seen = review.with_candidate(|head| shapes(head, w.rig)).unwrap();
         assert_eq!(seen, [Some(2 * WIDTH), Some(600)]);
-        let picked = branches.land_cherry_pick(shown).unwrap().commit().unwrap();
+        let LandingOutcome::Landed { receipt } = review.commit(None).unwrap() else {
+            panic!("cherry-pick did not land");
+        };
+        let picked = receipt.commit().unwrap();
         assert_eq!(w.ran.take(), driven_by(300), "{at}");
         assert_eq!(w.shapes(), seen);
 
-        let review = branches.review_revert(picked).unwrap();
-        let (shown, seen) = review.inspect(|head| shapes(head, w.rig)).unwrap();
+        let review = branches
+            .review(worth_query_host::ReviewTarget::Revert(picked))
+            .unwrap();
+        let seen = review.with_candidate(|head| shapes(head, w.rig)).unwrap();
         assert_eq!(seen, [Some(2 * WIDTH), Some(2 * TRAVEL)]);
-        branches.land_revert(shown).unwrap();
+        review.commit(None).unwrap();
         assert_eq!(w.ran.take(), driven_by(TRAVEL), "{at}");
         assert_eq!(w.shapes(), seen);
 
@@ -85,16 +97,20 @@ fn a_moved_head_is_settled_from_its_own_rows() {
     let w = World::new(1, 0);
     let branches = w.s.branches();
     let work = w.diverged(300);
-    let review = branches.review(work).unwrap();
-    let stale: ApprovalDigest = review.digest();
+    let review = branches
+        .review(worth_query_host::ReviewTarget::Merge(work))
+        .unwrap();
+    let stale: ApprovalDigest = review.digest().unwrap();
     w.set(work, WIDTH, 400);
     w.ran.take();
     assert!(branches.merge_branch(work, Some(stale), None).is_err());
-    let review = branches.review(work).unwrap();
+    let review = branches
+        .review(worth_query_host::ReviewTarget::Merge(work))
+        .unwrap();
     assert_eq!(tried(&review, w.rig), [Some(2 * WIDTH), Some(800)]);
     assert_eq!(w.ran.take(), driven_by(400));
 
-    let stale = review.digest();
+    let stale = review.digest().unwrap();
     let other = rig(&w.s, SCOPE, 0);
     w.ran.take();
     let refused = review.with_candidate(|head| shapes(head, w.rig));
@@ -115,13 +131,15 @@ fn a_changed_choice_runs_only_what_reads_it() {
     let work = branches.create("work").unwrap();
     w.set(work, 8, 300);
     w.set(MAIN, 7, TRAVEL);
-    let blocked = branches.review(work).unwrap();
-    let [conflict] = blocked.field_conflicts() else {
+    let blocked = branches
+        .review(worth_query_host::ReviewTarget::Merge(work))
+        .unwrap();
+    let [conflict] = blocked.conflicts() else {
         panic!("only the width is disputed")
     };
     let chosen = |side| {
-        let mut choices = blocked.clone();
-        choices.choose(conflict, side).unwrap();
+        let mut choices = blocked.clone_merge().unwrap();
+        choices.resolve(conflict, side).unwrap();
         choices
     };
     let ([source, target], mut last) = ([Side::Source, Side::Target].map(chosen), None);
@@ -137,7 +155,11 @@ fn a_changed_choice_runs_only_what_reads_it() {
         // The travel still reads 300, from a settings row that differs.
         (&target, 7, vec!["project", "project"]),
     ] {
-        let review = choices.clone().refresh().unwrap().0;
+        let review = {
+            let mut _r = choices.clone_merge().unwrap();
+            _r.refresh().unwrap();
+            _r
+        };
         let seen = tried(&review, w.rig);
         assert_eq!(seen, [Some(2 * width), Some(600)]);
         let taken = w.ran.take();
@@ -149,7 +171,7 @@ fn a_changed_choice_runs_only_what_reads_it() {
     branches
         .ref_transaction()
         .unwrap()
-        .land(choices.clone(), None)
+        .land(choices.clone_merge().unwrap(), None)
         .unwrap();
     assert_eq!((w.shapes(), w.ran.take()), (seen, vec![]));
 }
@@ -177,23 +199,35 @@ fn reviewed_by_outsider(hidden: u64, owned: bool) -> ([Option<u64>; 2], Vec<u64>
     w.set(work, WIDTH, 300);
     rig(&w.s, SCOPE, 0);
     if owned {
-        branches.review(work).unwrap();
+        let _ = branches
+            .review(worth_query_host::ReviewTarget::Merge(work))
+            .unwrap();
     }
     w.ran.take();
 
-    let review = outsider.branches().review(work).unwrap();
-    let (shown, dimensions) = review
+    let before_pin = outsider.pin().unwrap();
+    let review = outsider
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(work))
+        .unwrap();
+    let (shown, dimensions, parts) = review
         .with_candidate(|head| {
             assert!(head.output::<Shape>(secret.features[1]).is_err());
-            let dimensions = head.query_all(Dimensions)?;
+            let dimensions = head
+                .query_with(Dimensions, worth_query_host::QueryOptions::All)?
+                .into_rows();
             let values = dimensions
                 .iter()
                 .map(|row| Ok(row.decode()?.value))
                 .collect::<Result<_, Error>>()?;
-            Ok((shapes(head, w.rig)?, values))
+            let parts = head
+                .diff_from(&before_pin)?
+                .into_iter()
+                .filter(|r| r.row == Settings::ROW_NAME)
+                .count();
+            Ok((shapes(head, w.rig)?, values, parts))
         })
         .unwrap();
-    let parts = review.landed_of::<Settings>().unwrap().len();
     let mut ran = w.ran.take();
     ran.retain(|(_, value)| *value != hidden);
 
@@ -246,14 +280,18 @@ fn any_history_of_edits_and_merges_shows_what_its_rows_say() {
                 let branch = if at == ours { MAIN } else { work };
                 set(&w.s, branch, rigs[of], width, travel);
                 if next(3) == 0 {
-                    branches.review(work).unwrap();
+                    let _ = branches
+                        .review(worth_query_host::ReviewTarget::Merge(work))
+                        .unwrap();
                 }
             }
             let mut merged = side;
             merged[ours / 2][ours % 2] = main[ours / 2][ours % 2];
             let expected = merged.map(|values| values.map(|value| Some(2 * value)));
             if next(2) == 0 {
-                let review = branches.review(work).unwrap();
+                let review = branches
+                    .review(worth_query_host::ReviewTarget::Merge(work))
+                    .unwrap();
                 assert!(review.conflicts().is_empty());
                 assert_eq!(rigs.map(|rig| tried(&review, rig)), expected);
             }
@@ -262,7 +300,10 @@ fn any_history_of_edits_and_merges_shows_what_its_rows_say() {
             let pin = w.s.pin().unwrap();
             let shown = rigs.map(|rig| shapes(&pin, rig).unwrap());
             assert_eq!(shown, expected, "seed {seed}, round {round}");
-            let dimensions = pin.query_all(Dimensions).unwrap();
+            let dimensions = pin
+                .query_with(Dimensions, worth_query_host::QueryOptions::All)
+                .unwrap()
+                .into_rows();
             let dimensions = dimensions.iter().map(|row| row.decode().unwrap().value);
             let mut values = main.concat();
             values.sort_unstable();

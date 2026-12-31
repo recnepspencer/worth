@@ -2,7 +2,9 @@
 //! shelves, and its preview settles the same one.
 use super::*;
 use worth_query_decl::WorthRow;
-use worth_query_host::{BranchId, ClassOwner, Side as Keep, SnapshotRead};
+use worth_query_host::{BranchId, Side as Keep};
+use worth_query_ops::ClassOwner;
+use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
 impl World {
     pub(super) fn fork(&self) -> BranchId {
@@ -25,19 +27,24 @@ impl World {
     /// preview lists authored rows only.
     pub(super) fn land(&self, source: BranchId) {
         let before = self.s.pin().unwrap();
-        let preview = self.s.branches().review(source).unwrap();
+        let preview = self
+            .s
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(source))
+            .unwrap();
         assert!(!preview.fast_forward());
         assert!(preview.conflicts().is_empty());
-        self.s.branches().merge_branch(source, None, None).unwrap();
-        let mut landed = self.s.pin().unwrap().diff_from(&before).unwrap();
         let emitted = [
             <Parcel as WorthRow>::ROW_NAME,
             <Crate as WorthRow>::ROW_NAME,
         ];
-        landed.retain(|change| !emitted.contains(&change.row));
         // The preview describes authored edits, each owner resolved on the
         // target before and as merged, exactly as the committed pins do.
-        let edits = preview.landed().unwrap();
+        let mut edits = preview.with_candidate(|p| p.diff_from(&before)).unwrap();
+        edits.retain(|change| !emitted.contains(&change.row));
+        self.s.branches().merge_branch(source, None, None).unwrap();
+        let mut landed = self.s.pin().unwrap().diff_from(&before).unwrap();
+        landed.retain(|change| !emitted.contains(&change.row));
         assert_eq!(edits.len(), landed.len());
         for (edit, change) in edits.iter().zip(landed) {
             assert_eq!(edit, &change);
@@ -86,7 +93,7 @@ fn a_gesture_adopts_every_step_of_a_lineage_across_shelves() {
         let plans: Vec<_> = plans.into_iter().enumerate().collect();
         w.redraft(&gesture, &[], &plans).unwrap();
     }
-    gesture.adopt().unwrap();
+    gesture.adopt(None).unwrap();
     assert_eq!(w.now(whole), ["0/m"]);
 }
 
@@ -115,7 +122,10 @@ fn a_parcel_split_differently_on_each_branch_refuses_preview_and_merge() {
     w.s.branches().switch(MAIN).unwrap();
     w.plan(&[(0, ""), (2, "c<w#3 d<w#4")]).unwrap();
     let before = w.s.pin().unwrap().commit();
-    let preview = w.s.branches().review(source).map(drop);
+    let preview =
+        w.s.branches()
+            .review(worth_query_host::ReviewTarget::Merge(source))
+            .map(drop);
     let merged = w.s.branches().merge_branch(source, None, None);
     for refused in [preview, merged.map(drop)] {
         assert_eq!(refusal(refused), "divergent emitted lineage");
@@ -137,24 +147,23 @@ fn a_parcel_its_shelf_still_holds_is_never_landed_on_another() {
         w.s.branches().switch(MAIN).unwrap();
         w.plan(&[(from, "here=thing more=other")]).unwrap();
         let held = w.names();
-        let review = w.s.branches().review(source).unwrap();
-        let mut choices = review.clone();
+        let review =
+            w.s.branches()
+                .review(worth_query_host::ReviewTarget::Merge(source))
+                .unwrap();
+        let mut choices = review.clone_merge().unwrap();
         let conflict = review
-            .field_conflicts()
+            .conflicts()
             .iter()
-            .find(|c| c.is(Shelf::PARCELS) == Some(w.shelves[from]))
+            .find(|c| c.matches_field(Shelf::PARCELS) == Some(w.shelves[from]))
             .unwrap();
-        choices.choose(conflict, Keep::Target).unwrap();
-        let preview = choices
-            .clone()
-            .refresh()
-            .map(|(review, _)| review)
-            .map(drop);
+        choices.resolve(conflict, Keep::Target).unwrap();
+        let preview = choices.clone_merge().unwrap().refresh().map(drop);
         let merged =
             w.s.branches()
                 .ref_transaction()
                 .unwrap()
-                .land(choices.clone(), None);
+                .land(choices.clone_merge().unwrap(), None);
         for refused in [preview, merged.map(drop)] {
             let refused = format!("{:?}", refused.unwrap_err());
             assert!(

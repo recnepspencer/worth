@@ -3,6 +3,8 @@
 //! the merge moves the ref, and a movement that publishes nothing shows the
 //! gate nothing.
 
+use worth_query_ops::OpsReadinessExt;
+use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionBranchesExt};
 mod references;
 
 use worth_query_decl::{
@@ -11,9 +13,10 @@ use worth_query_decl::{
     ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
 };
 use worth_query_host::{
-    Acted, BranchId, CommitId, Error, GateReadiness, Home, RefTransaction, Run, Session, MAIN,
+    Acted, BranchId, CommitId, Error, Home, RefTransaction, Run, Session, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::GateReadiness;
 use PublicationEdit::{Pin, Share, Tag};
 use RefOrigin::{BranchHead, LandedCommit};
 
@@ -209,7 +212,7 @@ impl World {
 
     fn readiness(&self, refs: &RefTransaction<'_, Ship>) -> GateReadiness {
         let review = refs.review(self.source).unwrap();
-        let gates = &review.readiness().gates;
+        let gates = &review.readiness().unwrap().details().gates;
         assert_eq!(gates.len(), 1);
         gates[0].1
     }
@@ -297,8 +300,14 @@ fn a_movement_publishing_no_ref_shows_the_gate_no_edit() {
     let w = world(true);
     let commit = set(&w.session, w.item, 3);
     w.session.branches().revert_commit(commit).unwrap();
-    w.session.undo(&w.session.branch_head().unwrap()).unwrap();
-    w.session.redo(&w.session.branch_head().unwrap()).unwrap();
+    w.session
+        .history()
+        .undo(&w.session.branch_head().unwrap())
+        .unwrap();
+    w.session
+        .history()
+        .redo(&w.session.branch_head().unwrap())
+        .unwrap();
     w.session.branches().switch(w.source).unwrap();
     let picked = w.session.pin().unwrap().commit();
     w.session.branches().switch(MAIN).unwrap();
@@ -316,8 +325,13 @@ fn release_checks_every_datum_even_after_an_unrelated_commit() {
     drawing.unrelated(&s);
     let branches = s.branches();
     branches.switch(MAIN).unwrap();
-    let review = branches.review(drawing.branch).unwrap();
-    assert_eq!(review.readiness().gates[0].1, GateReadiness::Fail);
+    let review = branches
+        .review(worth_query_host::ReviewTarget::Merge(drawing.branch))
+        .unwrap();
+    assert_eq!(
+        review.readiness().unwrap().details().gates[0].1,
+        GateReadiness::Fail
+    );
     let refused = branches
         .merge_branch(drawing.branch, None, None)
         .unwrap_err();

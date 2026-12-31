@@ -5,10 +5,10 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, IndexProbe, RebacPolicy, SpatialBox,
     WorthAction, WorthBinaryValue, WorthEntity, WorthMultikeyIndex, WorthProducer, WorthProjection,
 };
-use worth_query_host::{
-    Acted, CancellationSource, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN};
 use worth_query_open::{HomeConfig, Media, MemoBudget, RamDisk, RamMedia};
+use worth_query_ops::CancellationSource;
+use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "stock.item")]
@@ -69,7 +69,7 @@ fn interrupted(disk: &RamDisk, config: HomeConfig, interrupt: &Interrupt) -> Hom
         Ok(match *wanted {
             Wanted::Kit(kit) => {
                 let mut sum = 0;
-                for id in r.neighbors::<KitLine>(kit, 10)? {
+                for id in r.neighbor_ids::<KitLine>(kit, 10)? {
                     sum += r.project::<Code>(id)?.sku;
                 }
                 sum

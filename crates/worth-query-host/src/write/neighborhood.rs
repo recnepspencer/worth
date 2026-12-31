@@ -173,10 +173,8 @@ impl crate::write::EditViewCore<'_> {
 }
 
 impl<P, A> super::Draft<'_, P, A> {
-    /// Read this action's current edges, before rank repair.
-    #[must_use = "an incomplete traversal cannot establish absence"]
     #[inline]
-    pub fn reaches<R: worth_query_decl::WorthReach>(
+    pub(crate) fn reaches_inner<R: worth_query_decl::WorthReach>(
         &mut self,
         from: EntityRef<R::Over>,
         to: EntityRef<R::Over>,

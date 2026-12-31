@@ -7,7 +7,7 @@ use std::sync::Arc;
 use super::{Draft, DraftCore};
 use crate::home::{read_part, BoundPart, Fenced};
 use crate::read::{column_of, inspect_answer, Asking, PinnedCore};
-use crate::{Error, PinnedSnapshot, Standing, Work};
+use crate::{Error, PinnedSnapshot};
 use worth_id::EntityId;
 use worth_query_decl::{
     lowering::encode_atomic, lowering::JobAnswered, Declares, Entity, EntityRef, FamilyAnswer,
@@ -121,8 +121,8 @@ impl<P, W> Draft<'_, P, W> {
     /// Supplies the value a person gives the question `row` asked. It lands
     /// only while the question stands on the head this attempt commits to and
     /// still waits: an edit that was made and undone since closes it too
-    /// ([`Error::AnswerClosed`]). The home's check judges the value first
-    /// ([`HomeBuilder::admit_answer`](crate::HomeBuilder::admit_answer)). The
+    /// (`Error::is_answer_closed()`). The home's check judges the value first
+    /// (`HomeBuilder::admit_answer`). The
     /// action acts on `row` or on the row's subject, and its writer holds
     /// `Write` on that subject.
     pub fn answer<A>(&mut self, row: EntityRef<A>, value: A::Value) -> Result<(), Error>
@@ -202,9 +202,6 @@ impl<P, W> Draft<'_, P, W> {
         self.settle_answer(open, value, directory)
     }
 
-    /// Whether the answer owning a family stands on this attempt's parent,
-    /// and its directory, as [`PinnedSnapshot::answer_family`] tells.
-    #[doc(hidden)]
     pub(crate) fn answer_family_inner<A: FamilyAnswer>(
         &self,
         row: EntityRef<A>,
@@ -212,7 +209,7 @@ impl<P, W> Draft<'_, P, W> {
     where
         P: Declares<Entity, A>,
     {
-        self.question_basis()?.answer_family(row)
+        self.question_basis()?.answer_family_inner(row)
     }
 
     fn open_question<A: WorthAnswer>(
@@ -266,7 +263,7 @@ impl<P, W> Draft<'_, P, W> {
         P: Declares<Entity, A> + Declares<Producer, A::Question>,
     {
         let pin = self.question_basis()?;
-        let Some(Standing::Current(answer)) = pin.standing(row)? else {
+        let Some(answer) = pin.standing_detail(row)? else {
             return Err(Error::not_found_entity(row.id()));
         };
         let below = pin

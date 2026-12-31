@@ -3,6 +3,7 @@ use super::*;
 use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::Session;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 fn inactive_receipt(
     s: &Session<Ledger>,
@@ -84,12 +85,12 @@ fn successive_merges(alternate: bool) {
             .unwrap();
         }
         let into = head();
-        let review = branches.review(source);
+        let review = branches.review(worth_query_host::ReviewTarget::Merge(source));
         assert!(review.is_ok(), "sync {sync}: {review:?}");
         let review = review.unwrap();
         assert!(review.conflicts().is_empty());
         branches
-            .merge_branch(source, Some(review.digest()), None)
+            .merge_branch(source, Some(review.digest().unwrap()), None)
             .unwrap();
         assert_eq!(
             s.commit_info(head()).unwrap().unwrap().parents(),
@@ -306,7 +307,7 @@ fn history(name: Option<&str>, ops: &[&str], refusals: &[&str]) {
                 let before = s.pin().unwrap().commit();
                 let result = if op == "adopt" {
                     third = None;
-                    gesture.take().unwrap().adopt().map(drop)
+                    gesture.take().unwrap().adopt(None).map(drop)
                 } else if op.starts_with("pick") {
                     b.cherry_pick(selected).map(drop)
                 } else {

@@ -1,6 +1,7 @@
 use worth_query_host::Error;
 use worth_query_host::SnapshotRead;
 use worth_query_ops::MergeDecision;
+use worth_query_ops::OpsReadExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 /// Observations of two histories differing in an inaccessible commit,

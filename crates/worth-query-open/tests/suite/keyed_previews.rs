@@ -3,6 +3,7 @@
 //! means to `Session::act`: a committed one replays at either door whatever
 //! moved since, live or reopened, and only a commit uses one.
 
+use worth_query_ops::OpsCommittedExt;
 mod races;
 mod recovery;
 

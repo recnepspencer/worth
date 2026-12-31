@@ -369,7 +369,7 @@
           "file": "crates/worth-query-runtime/src/core/mod.rs"
         },
         {
-          "file": "crates/worth-query-ops/src/ext/read_ops.rs"
+          "file": "crates/worth-query-ops/src/ext/error_ops.rs"
         },
         {
           "file": "crates/worth-query-host/src/live/admitted.rs"
@@ -865,8 +865,8 @@
           "fn": "undo"
         },
         {
-          "file": "crates/worth-query-host/src/history/redo.rs",
-          "fn": "RedoOffer::publish"
+          "file": "crates/worth-query-host/src/history/mod.rs",
+          "fn": "redo"
         }
       ],
       "why": "only the history module may publish a fenced Home undo or redo"

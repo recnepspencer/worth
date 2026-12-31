@@ -3,8 +3,10 @@ use super::kits::{Edit, Grams, Item, Line, Mass};
 use crate::suite::fixture::{config, principal, OWNER};
 use crate::suite::one_job::{answered, SaveOnce};
 use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, Reduced};
+use worth_query_host::SnapshotRead;
 use worth_query_host::{Acted, Run};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::{OpsDraftAdvancedExt, PinnedSnapshotOpsExt};
 
 #[derive(worth_query_decl::WorthRecipe)]
 #[worth(name="cost.freight", question=EntityRef<Item>, output=u64, folds(Mass))]
@@ -212,10 +214,9 @@ fn a_preview_job_combines_a_nested_fold_with_the_drafted_reduction() -> Result<(
         answered(s.pin()?.with_job(|job| job.ask::<Shipment>(&query))?),
         0
     );
-    let quoted = s.preview_act::<Post, _, _>(
-        owner.id(),
-        None,
-        |d| {
+    let quoted = s.preview(
+        worth_query_host::Run::fresh(owner.id(), Post {}),
+        |d, _| {
             d.insert(Movement {
                 warehouse: owner,
                 bin: 7,
@@ -226,7 +227,11 @@ fn a_preview_job_combines_a_nested_fold_with_the_drafted_reduction() -> Result<(
                 adjustment: 0,
             })
         },
-        |_, seen| seen.with_job(|job| Ok(answered(job.ask::<Shipment>(&query)?))),
+        |_, seen| {
+            worth_query_ops::ManagedComputeJob::on_preview(seen, |job| {
+                Ok(answered(job.ask::<Shipment>(&query)?))
+            })
+        },
     )?;
     assert_eq!(quoted, 6);
     assert_eq!(

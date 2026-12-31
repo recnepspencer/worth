@@ -32,6 +32,7 @@ fn purchase_lines_cannot_move_one_side_of_the_link() -> Test {
     disk.crash();
     let (home, report) = super::merge_candidates::open(&disk)?;
     assert!(report.replayed > 0);
+    use worth_query_ops::OpsReadExt;
     let pin = super::merge_candidates::buyer(&home, "auditor")?.pin()?;
     assert!(pin.edge::<LineOf>(line, po)?);
     assert_eq!(pin.row(line)?.po, po);

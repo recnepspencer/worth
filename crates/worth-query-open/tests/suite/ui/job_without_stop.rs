@@ -1,6 +1,7 @@
-use worth_query_host::{ExecutionBudget, Session};
+use worth_query_host::{ExecutionBudget, PinnedSnapshot};
+use worth_query_ops::PinnedSnapshotOpsExt;
 
-fn launch<P>(session: &Session<P>, budget: ExecutionBudget) {
-    let _ = session.compute_job(budget);
+fn launch<P>(pin: &PinnedSnapshot<P>, budget: ExecutionBudget) {
+    let _ = pin.compute_job(budget);
 }
 fn main() {}

@@ -45,7 +45,10 @@ fn a_withheld_row_and_a_row_that_never_existed_are_one_kind() {
     })
     .unwrap();
     let undone = edit(&editor, |w| w.insert(part_named("undone"))).unwrap();
-    editor.undo(&editor.branch_head().unwrap()).unwrap();
+    editor
+        .history()
+        .undo(&editor.branch_head().unwrap())
+        .unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let pinned = viewer.pin().unwrap();
     assert_eq!(kind(pinned.view(hidden)), RefusalKind::NotFound);
@@ -97,7 +100,12 @@ fn a_stale_merge_plan_and_a_taken_name_are_stale_and_conflict() {
     editor.branches().switch(feature).unwrap();
     edit(&editor, |w| w.insert(part_named("first"))).unwrap();
     editor.branches().switch(MAIN).unwrap();
-    let planned = editor.branches().review(feature).unwrap().digest();
+    let planned = editor
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(feature))
+        .unwrap()
+        .digest()
+        .unwrap();
     editor.branches().switch(feature).unwrap();
     edit(&editor, |w| w.insert(part_named("second"))).unwrap();
     editor.branches().switch(MAIN).unwrap();

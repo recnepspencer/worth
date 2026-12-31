@@ -43,7 +43,6 @@
 //! ```
 #![forbid(unsafe_code)]
 
-mod compute;
 mod disclose;
 mod gesture;
 mod history;
@@ -55,34 +54,29 @@ mod seams;
 mod session;
 mod write;
 
-pub use compute::ManagedComputeJob;
 pub use disclose::DisclosedEntity;
 pub use gesture::WorkspaceGesture;
-pub use history::{Bookmark, HistoryLine, HistoryStep, RedoKind, RedoOffer, RedoWire};
-pub use home::{GovernanceTx, Home, ProtectedBranch};
+pub use history::{Bookmark, BookmarkOp, HistoryLine, HistoryStep};
+pub use home::{ApprovalProposal, ApprovalReadiness, GovernanceTx, Home, Precondition};
 pub use live::{
-    Accepted, Aggregate, Changes, CommitWatch, DisplayChange, DisplayFrame, DisplayStep,
-    FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta, GroupFrame, Grouped, Live,
-    LiveDelivery, LiveDisplay, LiveFold, LiveSettled, LiveStats, LiveStreamController, Offer, Pace,
-    PageFrame, Paged, RelayedPage, RowDelta, SettledDelta, Unfolded,
+    Accepted, Aggregate, CommitWatch, DisplayChange, DisplayFrame, FieldPatch, Foldable, Frame,
+    GroupDelta, Live, LiveDelivery, LiveDisplay, LiveGroup, LiveStreamController, Offer, Pace,
+    RelayedPage, RowDelta,
 };
-pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
+pub use query::{Cursor, QueryPage, Ranked};
 pub use read::{
-    BrokenPick, ChangeKind, Confined, CurrentAnswer, DisplayProducer, DisplayQuestion, EdgeChange,
-    Gap, Incomplete, JobContext, JobEnd, JobStanding, JobTicket, MemoWriter, NeighborBatch, Picked,
-    PinnedSnapshot, PreviewSnapshot, RetiredAnswer, ReviewedHead, RowChange, SettledPage,
-    SettledView, Shown, SnapshotRead, Standing, Walk, WalkRelation,
+    ChangeKind, Confined, DisplayProducer, DisplayQuestion, EdgeChange, JobEnd, JobStanding,
+    JobTicket, PinnedSnapshot, PreviewSnapshot, QueryOptions, ReviewedHead, RowChange, Shown,
+    SnapshotRead, Standing, Walk,
 };
 pub use session::{
-    reveal_intent, Approval, CherryPickReview, CommitLogPage, CommitRecord, DerivedConflict,
-    FieldConflict, InspectedCherryPick, InspectedRevert, LandedEdge, LandedRow, LandingOutcome,
-    LifecycleConflict, LiveId, MergeConflict, MergeReview, RefTransaction, Reopened, RevertReview,
-    RevertSide, Session, SessionBranches, SignedMergePlan, SignedMergePreparation,
-    SignedMergeReceipt, SignedMergeStatus, StagedSignedMerge, TagChange,
+    reveal_intent, Approval, BlobUpload, Conflict, ConflictReview, ConflictSeal, HistoryOperation,
+    LandingOutcome, PinTarget, RefTransaction, Resolution, ReviewTarget, Session, SessionBranches,
+    SessionHistory,
 };
 pub use write::{
     action_intent, Acted, ActionPlan, Asked, Committed, Draft, EditStage, EditView,
-    PreparedPreview, Run, RunKey, SignedTotal, StagedPreview,
+    PreparedPreview, Run, RunKey, StagedPreview,
 };
 
 // Curated opaque error & runtime vocabulary (ZERO raw internal engine errors,
@@ -91,27 +85,22 @@ pub use worth_authz::{
     ApprovalDiscard, FreshAuthProof, Grant, GrantTarget, IntentDigest, PrincipalStatus,
 };
 pub use worth_exec::{
-    CancellationSource, CancellationToken, ChargedBytes, ExecutionBudget, ExecutionStop, Loan,
-    Reading as MeterReading, Usage, Work, WorkLedger,
+    CancellationToken, ChargedBytes, ExecutionBudget, ExecutionStop, Loan, Reading as MeterReading,
+    Usage, Work, WorkLedger,
 };
-pub use worth_home::{
-    timestamp_of, try_tick_of, ApprovalProposal, ApprovalReadiness, BlobUpload, BranchIntent,
-    CommitNotice, Divergence, ExtraClauses, Receipt, RecordKey, RecordPage, TransactionKind,
-};
+pub use worth_home::{BranchIntent, CommitNotice, Divergence, ExtraClauses, Receipt};
 pub use worth_id::{BranchId, CommitId, ErrorSpec as RefusalSpec, HomeId, RefusalKind, Stamp};
 pub use worth_merge::ApprovalDigest;
 pub use worth_query_runtime::{
-    CaseOutput, CursorRefusal, Demanded, DisclosureFingerprint, Error, ErrorKind, FormulaFault,
-    GateRefusal, Interruption, ObservedValue, ReportStatus, Violation,
+    CaseOutput, CursorRefusal, Demanded, Error, ErrorKind, FormulaFault, GateRefusal, Interruption,
+    Violation,
 };
-pub use worth_query_settle::UndecidedReason;
 pub use worth_relational::{
-    grant_named, ApprovalOutcome, ApprovalProgress, Birth, BranchHead, ClassOwner, ConflictKind,
-    DerivedChoice, DerivedReport, DurabilityPolicy, EdgeChangeKind, EffectRecord, EntityLineage,
-    EntityName, ExpectedSharingToken, ForkGrantCeiling, GateReadiness, LeaseGrant, NameSelection,
-    OfEntity, PersistentName, ProducerDefect, ReadinessReason, Refusal, ResolvedName, Sharing,
-    Side, SplitLabel, StagedBlobId, TraversalLimit, WalkLimit, MAIN,
+    grant_named, ApprovalOutcome, BranchHead, ClassOwner, DerivedChoice, DerivedReport,
+    DurabilityPolicy, EdgeChangeKind, EffectRecord, EntityName, ForkGrantCeiling, LeaseGrant,
+    NameSelection, OfEntity, PersistentName, ProducerDefect, ResolvedName, Side, SplitLabel,
+    StagedBlobId, TraversalLimit, MAIN,
 };
-pub use worth_signal::{DeliveryCursor, Tick, TickSpan};
+pub use worth_signal::{Tick, TickSpan};
 pub use worth_store::BlobReader;
 pub use worth_value::{KeyProvider, KeyVersion, KmsScope, RawBytes, RevealedSecret};

@@ -6,6 +6,7 @@ use worth_query_decl::{
     WorthBranchPolicy,
 };
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsConflictReviewExt;
 
 pub struct Review;
 impl WorthBranchPolicy for Review {
@@ -50,17 +51,20 @@ fn an_approved_merge_carries_a_birth_followed_by_a_split() {
     w.mode(2).unwrap();
     let split = packages(&w.s);
     w.s.branches().switch(release).unwrap();
-    let review = w.s.branches().review(MAIN).unwrap();
+    let review =
+        w.s.branches()
+            .review(worth_query_host::ReviewTarget::Merge(MAIN))
+            .unwrap();
     assert!(!review.fast_forward());
-    assert!(review.landed().is_some());
+    assert!(review.with_candidate(|_| Ok(())).is_ok());
     w.home
         .session(approver)
         .unwrap()
         .branches()
-        .approve(review.proposal())
+        .approve(review.proposal().unwrap())
         .unwrap();
     w.s.branches()
-        .merge_branch(MAIN, Some(review.digest()), None)
+        .merge_branch(MAIN, Some(review.digest().unwrap()), None)
         .unwrap();
     assert_eq!(packages(&w.s), split);
     let now = w.s.pin().unwrap();

@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::thread;
 
-use worth_query_host::{Acted, BranchId, Error, HistoryStep, Home, RedoOffer, Run, Session};
+use worth_query_host::{Acted, BranchId, Error, HistoryStep, Home, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::bookmark_races::race_clock;
@@ -44,36 +44,31 @@ fn undos_pruning_at_once_on_two_branches_always_leave_a_line() {
         edit(&main, &format!("main {round}"));
         edit(&other, &format!("other {round}"));
         thread::scope(|scope| {
-            scope.spawn(|| other.undo(&other.branch_head().unwrap()).unwrap());
-            main.undo(&main.branch_head().unwrap()).unwrap();
+            scope.spawn(|| other.history().undo(&other.branch_head().unwrap()).unwrap());
+            main.history().undo(&main.branch_head().unwrap()).unwrap();
         });
-        let lines = main.lines().unwrap();
+        let lines = main.history().lines().unwrap();
         assert!(!lines.is_empty(), "round {round} pruned every line");
     }
 }
 
 /// Make the keeper a distinct future from the current redo tip.
-fn ahead(session: &Session<Cad>, line: BranchId) -> RedoOffer {
+fn ahead(session: &Session<Cad>, line: BranchId) -> worth_query_host::BranchHead {
     let original = session.branch().unwrap();
-    session.checkout_history(line).unwrap();
+    session.history().checkout(line).unwrap();
     edit(session, "further");
-    session.checkout_history(original).unwrap();
-    session
-        .redo_choices(&session.branch_head().unwrap())
-        .unwrap()
-        .into_iter()
-        .find(|o| o.line() == line)
-        .unwrap()
+    session.history().checkout(original).unwrap();
+    session.branch_head().unwrap()
 }
 
 fn step(
     session: &Session<Cad>,
     line: BranchId,
-    offer: Option<RedoOffer>,
+    from: Option<worth_query_host::BranchHead>,
 ) -> Result<HistoryStep, Error> {
-    match offer {
-        Some(offer) => session.redo_to(&offer),
-        None => session.checkout_history(line),
+    match from {
+        Some(from) => session.history().redo_line(&from, line),
+        None => session.history().checkout(line),
     }
 }
 
@@ -99,16 +94,22 @@ fn a_prune_during_a_step_onto_a_line_either_finds_it_claimed_or_refuses_the_step
         let (tested, racing) = on_two_branches(&home);
         let stood = tested.branch().unwrap();
         edit(&tested, "kept");
-        tested.undo(&tested.branch_head().unwrap()).unwrap();
-        let line = tested.lines().unwrap()[0].line();
+        tested
+            .history()
+            .undo(&tested.branch_head().unwrap())
+            .unwrap();
+        let line = tested.history().lines().unwrap()[0].line();
         let offer = redoing.then(|| ahead(&tested, line));
         clock.arm(reading, move || {
             edit(&racing, "newer");
-            racing.undo(&racing.branch_head().unwrap()).unwrap();
+            racing
+                .history()
+                .undo(&racing.branch_head().unwrap())
+                .unwrap();
         });
         let stepped = step(&tested, line, offer);
         assert!(clock.ran(), "the step reads the clock at {reading}");
-        let lines = tested.lines().unwrap();
+        let lines = tested.history().lines().unwrap();
         assert_eq!(lines.iter().any(|held| held.line() == line), claimed);
         if claimed {
             assert!(
@@ -139,14 +140,15 @@ fn a_session_racing_retention_for_a_line_always_stands_on_a_live_branch() {
     let stood = main.branch().unwrap();
     for round in 0..200 {
         edit(&main, &format!("main {round}"));
-        main.undo(&main.branch_head().unwrap()).unwrap();
-        let line = main.lines().unwrap().last().unwrap().line();
+        main.history().undo(&main.branch_head().unwrap()).unwrap();
+        let line = main.history().lines().unwrap().last().unwrap().line();
         let offer = ahead(&main, line);
         edit(&other, &format!("other {round}"));
         // Steps on and off the line until the prune has been and gone, so
         // it lands between a step's checks and its claim in some rounds.
         thread::scope(|scope| {
-            let pruning = scope.spawn(|| other.undo(&other.branch_head().unwrap()).unwrap());
+            let pruning =
+                scope.spawn(|| other.history().undo(&other.branch_head().unwrap()).unwrap());
             let mut redoing = false;
             while !pruning.is_finished() {
                 if matches!(
@@ -175,20 +177,29 @@ fn a_line_a_session_stands_on_outlives_every_prune_until_it_leaves() {
     let (tested, racing) = on_two_branches(&home);
     let main = tested.branch().unwrap();
     edit(&tested, "kept");
-    tested.undo(&tested.branch_head().unwrap()).unwrap();
-    let line = tested.lines().unwrap()[0].line();
-    tested.checkout_history(line).unwrap();
+    tested
+        .history()
+        .undo(&tested.branch_head().unwrap())
+        .unwrap();
+    let line = tested.history().lines().unwrap()[0].line();
+    tested.history().checkout(line).unwrap();
     for round in 0..3 {
         edit(&racing, &format!("round {round}"));
-        racing.undo(&racing.branch_head().unwrap()).unwrap();
+        racing
+            .history()
+            .undo(&racing.branch_head().unwrap())
+            .unwrap();
         assert_eq!(tested.pin().unwrap().branch(), line);
     }
-    tested.checkout_history(main).unwrap();
+    tested.history().checkout(main).unwrap();
     edit(&racing, "last");
-    racing.undo(&racing.branch_head().unwrap()).unwrap();
+    racing
+        .history()
+        .undo(&racing.branch_head().unwrap())
+        .unwrap();
     assert_eq!(
-        tested.checkout_history(line).unwrap(),
+        tested.history().checkout(line).unwrap(),
         HistoryStep::TruncatedBoundary
     );
-    assert_eq!(tested.lines().unwrap().len(), 1);
+    assert_eq!(tested.history().lines().unwrap().len(), 1);
 }

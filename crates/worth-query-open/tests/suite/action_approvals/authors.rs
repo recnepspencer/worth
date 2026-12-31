@@ -2,9 +2,13 @@
 
 use worth_query_decl::{Ability, Value};
 use worth_query_host::{
-    Acted, ApprovalDiscard, BranchId, CommitId, GateReadiness, GrantTarget, RefusalKind, Run, MAIN,
+    Acted, ApprovalDiscard, BranchId, CommitId, GrantTarget, RefusalKind, Run, MAIN,
 };
 use worth_query_open::RamDisk;
+use worth_query_ops::GateReadiness;
+use worth_query_ops::OpsGovernanceTxExt;
+use worth_query_ops::OpsGovernanceWriteExt;
+use worth_query_ops::OpsReadinessExt;
 
 use super::super::fixture::{grant, SCOPE};
 use super::{Eco, Edit, Review, INPUT};
@@ -86,14 +90,19 @@ fn unrelated_row_editor_on_replayed_merge() {
         let plan = r.author.plan_action(id, INPUT).unwrap();
         for qa in &r.qa {
             qa.branches().switch(branch).unwrap();
-            qa.approve(&plan).map(|vote| vote.outcome()).unwrap();
+            qa.branches()
+                .approve(plan.proposal())
+                .map(|vote| vote.outcome())
+                .unwrap();
         }
         let readiness = r
             .author
+            .branches()
             .approval_readiness(plan.proposal())
             .unwrap()
-            .approvals
-            .remove(0)
+            .details()
+            .approvals[0]
+            .clone()
             .1;
         assert_eq!(
             readiness.verdict,
@@ -153,7 +162,7 @@ fn missing_author_evidence_beyond_the_walk_limit_refuses_the_quorum() {
     assert_eq!(readiness.verdict, GateReadiness::Fail);
     assert_eq!(
         readiness.reason,
-        Some(worth_query_host::ReadinessReason::HistoryBoundExceeded)
+        Some(worth_query_ops::ReadinessReason::HistoryBoundExceeded)
     );
     assert_eq!(readiness.discarded.len(), 2);
     assert!(readiness
@@ -172,19 +181,24 @@ fn a_short_branch_cannot_exceed_the_author_limit_through_a_replayed_merge() {
     let plan = r.author.plan_action(id, INPUT).unwrap();
     for qa in &r.qa[..2] {
         qa.branches().switch(replay).unwrap();
-        qa.approve(&plan).map(|vote| vote.outcome()).unwrap();
+        qa.branches()
+            .approve(plan.proposal())
+            .map(|vote| vote.outcome())
+            .unwrap();
     }
     let readiness = r
         .author
+        .branches()
         .approval_readiness(plan.proposal())
         .unwrap()
-        .approvals
-        .remove(0)
+        .details()
+        .approvals[0]
+        .clone()
         .1;
     assert_eq!(readiness.verdict, GateReadiness::Fail);
     assert_eq!(
         readiness.reason,
-        Some(worth_query_host::ReadinessReason::HistoryBoundExceeded)
+        Some(worth_query_ops::ReadinessReason::HistoryBoundExceeded)
     );
     assert_eq!(readiness.discarded.len(), 2);
     assert!(readiness
@@ -259,7 +273,7 @@ fn a_home_can_refuse_partial_author_evidence_after_two_commits() {
     assert_eq!(readiness.verdict, GateReadiness::Fail);
     assert_eq!(
         readiness.reason,
-        Some(worth_query_host::ReadinessReason::HistoryBoundExceeded)
+        Some(worth_query_ops::ReadinessReason::HistoryBoundExceeded)
     );
     assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::Approval);
 }

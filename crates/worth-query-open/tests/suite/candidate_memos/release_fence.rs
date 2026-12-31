@@ -85,7 +85,9 @@ impl World {
     /// through its memo when `recalls`, else the row the merge changes.
     fn inspect(&self, recalls: bool, meanwhile: Meanwhile) -> (Result<u64, Error>, Facts) {
         let branches = self.merger.branches();
-        let review = branches.review(self.source).unwrap();
+        let review = branches
+            .review(worth_query_host::ReviewTarget::Merge(self.source))
+            .unwrap();
         let mut left = None;
         let answer = review.with_candidate(|candidate| {
             let read = if recalls {
@@ -162,7 +164,10 @@ fn a_moved_target_or_source_head_refuses_the_candidate() {
         }),
         ("target, there and back", |w| {
             edit(&w.merger, MAIN, |d| d.set(w.parts[5], Part::Y, 1));
-            w.merger.undo(&w.merger.branch_head().unwrap()).unwrap();
+            w.merger
+                .history()
+                .undo(&w.merger.branch_head().unwrap())
+                .unwrap();
         }),
     ]);
 }
@@ -208,7 +213,7 @@ fn moved_authority_membership_or_protection_refuses_the_candidate() {
             let governance = worth_query_ops::OpsHome::new(&w.home).governance();
             let editor = governance.find_principal(b"editor").unwrap().0;
             w.home
-                .govern(|tx| tx.add_member(editor, w.merger.principal()))
+                .govern(|tx| tx.set_member(editor, w.merger.principal(), true))
                 .unwrap();
         }),
         ("protection", |w| {

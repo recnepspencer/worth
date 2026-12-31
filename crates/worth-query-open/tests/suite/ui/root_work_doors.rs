@@ -1,7 +1,8 @@
 use std::num::{NonZeroU64, NonZeroUsize};
-use worth_query_host::{CancellationSource, CancellationToken, ExecutionBudget};
+use worth_query_host::{CancellationToken, ExecutionBudget};
 use worth_query_host::Work;
 use worth_query_open::ExecutionRequestPolicy::Serial;
+use worth_query_ops::CancellationSource;
 
 fn main() {
     let budget = ExecutionBudget::bounded(NonZeroU64::MIN, NonZeroU64::MIN);

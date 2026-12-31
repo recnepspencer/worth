@@ -2,6 +2,7 @@ use super::*;
 use worth_query_decl::NoRefusal;
 use worth_query_host::SnapshotRead;
 use worth_query_open::Unproduced;
+use worth_query_ops::OpsCommittedExt;
 
 #[derive(WorthProducer)]
 #[worth(name="layers.cells", subject = Booking, output=u64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::AREA))]

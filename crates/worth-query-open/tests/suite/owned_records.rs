@@ -10,6 +10,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{Acted, Home, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::OpsSessionExt;
 
 use super::fixture::{config, principal, text, EDITOR};
 

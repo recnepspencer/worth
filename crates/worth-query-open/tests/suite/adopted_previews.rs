@@ -383,7 +383,9 @@ impl Ran {
             }
             Plainly::Sided(side) => {
                 self.finished(None);
-                c.query_all(Sided { side: *side })?.len() as i64
+                c.query_with(Sided { side: *side }, worth_query_host::QueryOptions::All)?
+                    .into_rows()
+                    .len() as i64
             }
         })
     }

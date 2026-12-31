@@ -53,8 +53,8 @@ OWNERSHIP_CASES = [
 OWNERSHIP_CONTROLS = [
     ("application report", None, {"packages/bank-program/src/ownership_probe.rs":
      "fn submit(session: &Session<P>) { session.report(1, sample)?; Session::report(session, 2, sample)?; }"}, None, ISSUE),
-    consumer("public reviewed action", "use worth_query_host::RunKey;\n"
-             "fn issue(s: &Session<P>, k: RunKey) { s.act_reviewed(head, k, id, None, f); }"),
+    consumer("public reviewed action", "use worth_query_host::{Run, RunKey};\n"
+             "fn issue(s: &Session<P>, k: RunKey) { s.act(Run::reviewed(head, k, id, req), f); }"),
     consumer("public keyed run", "fn issue(key: RunKey) { Run::fresh(id, req).with_request_key(key); }"),
     consumer("imported keyed run", "use worth_query_host::Run; fn issue(key: RunKey) { Run::fresh(id, req).with_request_key(key); }"),
     plant("graph subscription", "fn observe(graph: &mut Graph) { graph.subscribe(node)?; }"),

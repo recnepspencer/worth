@@ -7,7 +7,6 @@
 //! can take because its gesture is gone, are compared there.
 
 use std::collections::{BTreeMap, BTreeSet};
-use worth_query_ops::OpsDraftExt;
 
 use worth_query_decl::{Ability, EntityId};
 use worth_query_host::{
@@ -177,16 +176,14 @@ impl World {
                     .act(Run::fresh(self.who, Edit {}), |w, _| w.insert(row()))
                     .and_then(Acted::executed)?;
             }
-            6 => drop(self.gestures.remove(&b).unwrap().adopt()?),
+            6 => drop(self.gestures.remove(&b).unwrap().adopt(None)?),
             7 => self.gestures.remove(&b).unwrap().cancel()?,
             8 => self.reopen(b == 1),
             DISPATCH => {
                 let sends = intent(u64::try_from(at).unwrap());
                 let (_, committed) = self
                     .on(b)?
-                    .act(Run::fresh(self.who, Notify {}), |w, _| {
-                        w.send_effect(sends.clone())
-                    })
+                    .act(Run::fresh(self.who, Notify {}), |w, _| w.send(&sends))
                     .and_then(Acted::executed)?;
                 self.sent.extend(committed.effects());
             }

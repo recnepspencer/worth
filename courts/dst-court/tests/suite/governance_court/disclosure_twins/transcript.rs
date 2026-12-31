@@ -11,12 +11,17 @@
 use crate::suite::{governed_home::Tally, one_job};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use worth_query_ops::OpsConflictReviewExt;
+use worth_query_ops::OpsLiveExt;
+use worth_query_ops::OpsReadExt;
+use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::{
-    Aggregate, BranchId, Changes, CommitId, DisclosedEntity, Error, Folded, Frame, Home, Live,
-    Pace, Session, SnapshotRead,
+    Aggregate, BranchId, CommitId, DisclosedEntity, Error, Frame, Home, Live, Pace, Session,
+    SnapshotRead,
 };
+use worth_query_ops::Changes;
 
 use super::super::super::governed_home::{Gov, Item, Items, Seen};
 
@@ -28,7 +33,7 @@ pub struct Reader {
     woken: Arc<AtomicUsize>,
     watch: Live<Gov, Items>,
     held: Vec<DisclosedEntity<Item>>,
-    total: Live<Gov, Items, Folded>,
+    total: Live<Gov, Items>,
     seen: CommitId,
 }
 
@@ -45,7 +50,7 @@ impl Reader {
             .expect("watches the stream");
         let watch = session.live(Items, Pace::immediate()).expect("opens");
         let total = session.live(Items, Pace::immediate()).expect("opens");
-        let total = total.fold(Item::AMOUNT);
+        let total = total.with_fold(Item::AMOUNT);
         let seen = session.pin().expect("pins").commit();
         Self {
             session,
@@ -78,16 +83,31 @@ impl Reader {
                 )
             })
             .collect();
-        let cold = folded(&mut session.live(Items, Pace::immediate())?.fold(Item::AMOUNT))?;
+        let cold = folded(
+            &mut session
+                .live(Items, Pace::immediate())?
+                .with_fold(Item::AMOUNT),
+        )?;
         let live = folded(&mut self.total)?;
         let diff = session
-            .pin_at(head)?
-            .diff_from(&session.pin_at(self.seen)?)?;
+            .pin_at(worth_query_host::PinTarget::Commit(head))?
+            .diff_from(&session.pin_at(worth_query_host::PinTarget::Commit(self.seen))?)?;
         self.seen = head;
-        let review = session.branches().review(feature)?;
+        let before_review = session.pin()?;
+        let review = session
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(feature))?;
         let conflicts: Vec<String> = (review.conflicts().iter())
-            .map(|conflict| format!("{:?} {:?}", conflict.entity(), conflict.kind()))
+            .map(|conflict| format!("{:?} {:?}", conflict.entity(), conflict))
             .collect();
+        let candidate_diffs = review
+            .with_candidate(|p| {
+                Ok((
+                    p.diff_from(&before_review)?,
+                    p.edge_diff_from(&before_review)?,
+                ))
+            })
+            .ok();
         let watched = match self.watch.poll()? {
             Frame::Reset(page) => {
                 self.held = page.into_rows();
@@ -119,18 +139,13 @@ impl Reader {
             ),
             format!("live fold work {}", self.total.stats().fold_work),
             format!("diff {diff:?}"),
-            format!(
-                "preview conflicts {conflicts:?} {:?}",
-                review.field_conflicts()
-            ),
+            format!("preview conflicts {conflicts:?}"),
             format!(
                 "preview ff {} up to date {}",
                 review.fast_forward(),
                 review.up_to_date()
             ),
-            format!("preview landed {:?}", review.landed()),
-            format!("preview values {:?}", review.landed_values()),
-            format!("preview edges {:?}", review.landed_edges()),
+            format!("preview candidate {candidate_diffs:?}"),
             format!("stream {:?}", self.stream.poll()?),
             format!("stream woken {}", self.woken.load(Ordering::SeqCst)),
             format!("watch {watched}"),
@@ -140,7 +155,7 @@ impl Reader {
 }
 
 /// The fold as of a poll now.
-fn folded(live: &mut Live<Gov, Items, Folded>) -> Result<Aggregate, Error> {
+fn folded(live: &mut Live<Gov, Items>) -> Result<Aggregate, Error> {
     live.poll()?;
     Ok(live.folded().unwrap_or_default())
 }

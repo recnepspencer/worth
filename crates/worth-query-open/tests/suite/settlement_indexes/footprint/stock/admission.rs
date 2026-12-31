@@ -1,6 +1,7 @@
 use super::*;
 use std::sync::OnceLock;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsCommittedExt;
 
 // A caught violation must poison the callback even if it returns a value.
 fn attempt(reader: u64, writer: u64, covered: bool) -> Result<(), Error> {

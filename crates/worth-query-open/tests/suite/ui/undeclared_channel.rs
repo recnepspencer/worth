@@ -2,6 +2,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthObservedChannel, WorthEntity,
 };
 use worth_query_host::{Draft, Session};
+use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionExt};
 
 #[derive(WorthObservedChannel)]
 #[worth(name = "cell.health", max_entries = 1, max_bytes = 64, stale_after_micros = 1)]

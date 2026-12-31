@@ -41,7 +41,11 @@ fn shared_children_run_once_per_settlement_and_never_survive_reopen_behind_head(
     let reader = world.reader.principal();
     edit(&world.author, |d| d.set(world.parts[2], Part::GAP, 37));
     let check = |home: &Home<Yard>, reports: &Reports| {
-        let pin = home.session(reader).unwrap().pin_at(at).unwrap();
+        let pin = home
+            .session(reader)
+            .unwrap()
+            .pin_at(worth_query_host::PinTarget::Commit(at))
+            .unwrap();
         assert_eq!(home.save::<Report>(&pin, q).unwrap(), 1);
         assert_eq!(reports.take(), (0..=10).rev().collect::<Vec<_>>());
         assert_eq!(

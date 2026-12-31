@@ -8,10 +8,9 @@ use super::*;
 
 fn abandon(w: &World, side: i64) {
     let who = w.maker.principal();
-    let shown = w.maker.preview_act::<Cut, _, _>(
-        who,
-        None,
-        |d| d.set(w.ids[0], Blank::SIDE, side),
+    let shown = w.maker.preview(
+        worth_query_host::Run::fresh(who, Cut {}),
+        |d, _| d.set(w.ids[0], Blank::SIDE, side),
         |_, head| previewed(head, &w.ids),
     );
     assert_eq!(shown.unwrap(), side * side + 4 + 9);
@@ -107,7 +106,11 @@ fn a_declined_answer_is_adopted_with_every_answer_it_was_given() {
             true => Answer::Declined(TurnedDown::Because { code: 1 }),
             false => Answer::Answered(113),
         };
-        let review = w.maker.branches().review(w.work).unwrap();
+        let review = w
+            .maker
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(w.work))
+            .unwrap();
         let shown = review.with_candidate(|head| head.demand::<Appraise>(&asked));
         assert_eq!(shown.unwrap(), expected);
         assert_eq!(w.ran.take(), [0, 1, 2, TOTAL]);

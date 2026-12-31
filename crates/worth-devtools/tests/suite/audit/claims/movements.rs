@@ -171,6 +171,7 @@ fn land(actor: &Session<Builds>, path: LandingPath) -> (CommitId, CommitId) {
     let undone = (path != LandingPath::Forward).then(|| {
         let row = insert("undone");
         actor
+            .history()
             .undo(&actor.branch_head().expect("main head before undo"))
             .expect("undo");
         assert_eq!(actor.pin().expect("main").commit(), ancestor);
@@ -179,7 +180,11 @@ fn land(actor: &Session<Builds>, path: LandingPath) -> (CommitId, CommitId) {
     if path == LandingPath::UndoMerge {
         insert("diverge");
     }
-    let digest = branches.review(source).expect("preview").digest();
+    let digest = branches
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .expect("preview")
+        .digest()
+        .expect("digest");
     branches
         .merge_branch(source, Some(digest), None)
         .expect("land");

@@ -1,6 +1,7 @@
 //! Each way an emitted member can change under its reader. The reader at
 //! position 2 hosts on a stud the members at positions 0 and 1 publish.
 use super::*;
+use worth_query_ops::OpsCommittedExt;
 
 fn waves(receipt: Committed) -> usize {
     receipt.derived().dag_waves

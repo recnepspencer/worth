@@ -16,6 +16,8 @@
 
 use dst_court::Trace;
 use worth_query_host::{BranchId, CommitId, Error, Receipt, Session};
+use worth_query_ops::OpsConflictReviewExt;
+use worth_query_ops::OpsSessionExt;
 
 use super::super::governed_home::Gov;
 use super::facts::Facts;
@@ -154,7 +156,7 @@ fn resolve(world: &World, gesture: Gesture) -> Result<Option<Resolved>, Error> {
     let merger_facts = |branch: BranchId, at: Option<CommitId>| {
         let session = world.on(world.merger, branch);
         let pin = match at {
-            Some(commit) => session.pin_at(commit),
+            Some(commit) => session.pin_at(worth_query_host::PinTarget::Commit(commit)),
             None => session.pin(),
         };
         // A source the merger may not even enter shows it nothing.
@@ -175,7 +177,8 @@ fn resolve(world: &World, gesture: Gesture) -> Result<Option<Resolved>, Error> {
             if target == source {
                 return Ok(None);
             }
-            let preview = (world.on(world.admin, target).branches()).review(source);
+            let preview = (world.on(world.admin, target).branches())
+                .review(worth_query_host::ReviewTarget::Merge(source));
             let kind = usize::from(preview.is_ok_and(|review| review.fast_forward()));
             let facts = merger_facts(source, None);
             let sources = vec![source];
@@ -228,7 +231,12 @@ fn resolve(world: &World, gesture: Gesture) -> Result<Option<Resolved>, Error> {
 /// Every live branch whose history holds `commit`.
 fn holders(world: &World, commit: CommitId) -> Vec<BranchId> {
     (world.branches.keys().copied())
-        .filter(|branch| world.on(world.admin, *branch).pin_at(commit).is_ok())
+        .filter(|branch| {
+            world
+                .on(world.admin, *branch)
+                .pin_at(worth_query_host::PinTarget::Commit(commit))
+                .is_ok()
+        })
         .collect()
 }
 

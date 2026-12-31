@@ -42,9 +42,9 @@ fn readings_dst() {
                 .flatten()
                 {
                     let Ok(pin) = session.pin() else { continue };
-                    let old = previous[twin]
-                        .filter(|_| step % 3 == 0)
-                        .and_then(|at| session.pin_at(at).ok());
+                    let old = previous[twin].filter(|_| step % 3 == 0).and_then(|at| {
+                        session.pin_at(worth_query_host::PinTarget::Commit(at)).ok()
+                    });
                     for pin in std::iter::once(pin).chain(old) {
                         for pair in &plan.docs {
                             let doc = pair[twin];

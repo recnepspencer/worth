@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::OpsCommittedExt;
 
 fn endpoints(s: &Session<Layout>, ids: &[Id], x: f64) -> DerivedReport {
     s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
@@ -22,10 +23,10 @@ fn only_the_selected_head_supplies_a_clean_intermediate_after_recovery() {
         worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
         change(&s, ids[0], false, true).unwrap();
         if moves > 0 {
-            s.undo(&s.branch_head().unwrap()).unwrap();
+            s.history().undo(&s.branch_head().unwrap()).unwrap();
         }
         if moves > 1 {
-            s.redo(&s.branch_head().unwrap()).unwrap();
+            s.history().redo(&s.branch_head().unwrap()).unwrap();
         }
         drop(s);
         drop(home);
@@ -111,9 +112,9 @@ fn mixed_origin_edits_survive_history_moves_and_recovery() {
                 worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
             }
             if step == 4 {
-                s.undo(&s.branch_head().unwrap()).unwrap();
+                s.history().undo(&s.branch_head().unwrap()).unwrap();
                 assert_eq!(observe(&s, &ids), previous, "undo seed {seed_bits}");
-                s.redo(&s.branch_head().unwrap()).unwrap();
+                s.history().redo(&s.branch_head().unwrap()).unwrap();
                 assert_eq!(observe(&s, &ids), expected, "redo seed {seed_bits}");
             }
         }

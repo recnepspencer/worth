@@ -11,8 +11,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{EntityId, EntityRef, InlineBytes};
-use worth_query_host::{BranchId, Frame, Home, LiveStats, Pace, PageFrame, SnapshotRead, MAIN};
+use worth_query_host::{
+    BranchId, Frame, Home, Pace, QueryPage, ReviewTarget, RowDelta, SnapshotRead, MAIN,
+};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::{LiveStats, OpsConflictReviewExt, OpsLiveExt};
 
 use super::program::{
     corrupt_blobs, edit, open, principal, text, Parts, Quote, Quotes, ENGINEER, READER, WRAP_CUT,
@@ -108,15 +111,15 @@ fn refused(
                 .collect::<Vec<_>>()
         })
     ));
-    let review = session.branches().review(fork).unwrap();
+    let review = session
+        .branches()
+        .review(ReviewTarget::Merge(fork))
+        .unwrap();
     answers.push(format!(
-        "{:?} {:?} {} {} {:?} {:?} {:?}",
+        "{:?} {} {} {:?}",
         review.conflicts(),
-        review.field_conflicts(),
         review.fast_forward(),
         review.up_to_date(),
-        review.landed(),
-        review.landed_values(),
         review.readiness(),
     ));
     drop(pin);
@@ -128,7 +131,7 @@ fn refused(
         count.fetch_add(1, Ordering::SeqCst);
     })
     .unwrap();
-    let frame = |frame: PageFrame<Quote>| match frame {
+    let frame = |frame: Frame<QueryPage<Quote>, Vec<RowDelta<Quote>>>| match frame {
         Frame::Reset(page) => format!("reset {:?}", page.rows()),
         Frame::Delta(deltas) => format!("delta {deltas:?}"),
         Frame::Pending { until } => format!("pending {until:?}"),

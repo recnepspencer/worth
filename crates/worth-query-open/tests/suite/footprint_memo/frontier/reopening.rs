@@ -92,7 +92,9 @@ fn one_graph_and_one_position_force_comparison_then_branch_eviction() {
     assert_eq!(readings(&home, &old, &ids[..1]), [(0, Memo::Reused)]);
     assert_eq!(diag.reading_stats().compared - before, 1);
     let branch = editor.branches().create("draft").unwrap();
-    let fork = editor.pin_branch(branch).unwrap();
+    let fork = editor
+        .pin_at(worth_query_host::PinTarget::Branch(branch))
+        .unwrap();
     assert_eq!(readings(&home, &fork, &ids[..1]), [(0, Memo::Produced)]);
     assert_eq!(diag.reading_stats().nodes, 1);
 }

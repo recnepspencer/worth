@@ -6,8 +6,9 @@ use worth_query_decl::{
     ReductionLeaf, WorthAction, WorthBinaryValue, WorthEntity, WorthGroup, WorthProducer,
     WorthReduction, WorthSummary,
 };
-use worth_query_host::{CancellationSource, Error, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Error, Home, Run, Session, SnapshotRead, MAIN};
 use worth_query_open::{ExecutionRequestPolicy, RamDisk, RamMedia};
+use worth_query_ops::CancellationSource;
 
 #[derive(WorthEntity)]
 #[worth(name = "stock.warehouse")]
@@ -271,7 +272,7 @@ fn moves_deletes_and_tied_posts_are_deterministic_after_merge_and_reopen() -> Re
                 branches.switch(MAIN)?;
                 side
             };
-            let review = branches.review(source)?;
+            let review = branches.review(worth_query_host::ReviewTarget::Merge(source))?;
             branches.ref_transaction()?.land(review, None)?;
             let check = |s: &Session<Inventory>| -> Result<(), Error> {
                 let pin = s.pin()?;

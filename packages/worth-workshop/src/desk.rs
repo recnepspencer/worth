@@ -11,7 +11,7 @@ use worth_jobs::{
 use worth_query_decl::{Ability, BoundedString, EntityId, Principal, Rights};
 use worth_query_host::{Grant, GrantTarget, Home, RefusalKind, Run, Session, MAIN};
 use worth_query_open::{FreshAuthIssuer, HomeBuilder, HomeConfig, Media};
-use worth_query_ops::OpsHome;
+use worth_query_ops::{OpsHome, OpsSessionExt};
 use worth_sso::{
     HybridSigningKey, Identity, KeyCustody, SsoConfig, SsoStepUpAuthenticator, SubjectId, WorthSso,
 };

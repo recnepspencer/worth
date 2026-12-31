@@ -21,7 +21,9 @@ use worth_query_host::{
 
 use crate::{Error, StagingPolicy};
 
-use worth_query_ops::DEFAULT_RACE_RETRY_LIMIT;
+use worth_query_ops::{
+    OpsGovernanceTxExt, OpsSessionBranchesExt, OpsSessionExt, DEFAULT_RACE_RETRY_LIMIT,
+};
 
 /// The principal that forks and deletes intakes.
 const STEWARD: &[u8] = b"worth.jobs.intake.steward";

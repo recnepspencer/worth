@@ -2,6 +2,7 @@
 //! Only a source change, including a new reference, can bring it back.
 use super::*;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsReadExt;
 
 #[test]
 fn a_merge_cannot_give_a_target_only_retirement_to_an_unnamed_row() {
@@ -138,7 +139,7 @@ fn land(change: Change) {
             original
         );
         retire();
-        gesture.adopt().unwrap();
+        gesture.adopt(None).unwrap();
     } else {
         let draft = if let Some(draft) = draft {
             let second = branches.create("with-z").unwrap();
@@ -210,15 +211,17 @@ fn land(change: Change) {
         } else if crossed {
             use worth_query_host::{LandingOutcome, Side};
             assert_eq!(branches.divergence(from).unwrap().bases.len(), 2);
-            let review = branches.review(from).unwrap();
-            let conflicts = review.field_conflicts();
+            let review = branches
+                .review(worth_query_host::ReviewTarget::Merge(from))
+                .unwrap();
+            let conflicts = review.conflicts();
             assert_eq!(conflicts.len(), 1, "{conflicts:?}");
-            assert_eq!(conflicts[0].is(Member::BIAS), Some(last));
-            let mut choices = review.clone();
-            choices.choose(&conflicts[0], Side::Target).unwrap();
+            assert_eq!(conflicts[0].matches_field(Member::BIAS), Some(last));
+            let mut choices = review.clone_merge().unwrap();
+            choices.resolve(&conflicts[0], Side::Target).unwrap();
             seen.lock().unwrap().clear();
             assert!(matches!(
-                branches.land(choices, None).unwrap(),
+                choices.commit(None).unwrap(),
                 LandingOutcome::Landed { .. }
             ));
         } else {
@@ -252,7 +255,7 @@ fn land(change: Change) {
 }
 
 fn resolve_note(side: worth_query_host::Side) {
-    use worth_query_host::{ConflictKind, LandingOutcome, Side};
+    use worth_query_host::{LandingOutcome, Side};
     let Landing {
         s,
         frame,
@@ -317,24 +320,31 @@ fn resolve_note(side: worth_query_host::Side) {
     .and_then(Acted::executed)
     .unwrap();
     assert_eq!(s.pin().unwrap().query(Studs).unwrap().rows().len(), 2);
-    let review = branches.review(draft).unwrap();
-    let expected = if keep {
-        ConflictKind::BasesDisagree
-    } else {
-        ConflictKind::ModifyDelete
-    };
-    let mut choices = review.clone();
-    assert!(
-        review.edge_conflicts().next().is_some(),
-        "{:?}",
-        review.conflicts()
-    );
-    for conflict in review.edge_conflicts() {
-        assert_eq!(conflict.kind(), expected);
-        choices.choose_edge(conflict, side).unwrap();
+    let review = branches
+        .review(worth_query_host::ReviewTarget::Merge(draft))
+        .unwrap();
+    let mut choices = review.clone_merge().unwrap();
+    assert!(!review.conflicts().is_empty(), "{:?}", review.conflicts());
+    for conflict in review.conflicts() {
+        if keep {
+            assert!(
+                matches!(conflict, worth_query_host::Conflict::Relation { .. }),
+                "{conflict:?}"
+            );
+        } else {
+            assert!(
+                matches!(
+                    conflict,
+                    worth_query_host::Conflict::Delete { .. }
+                        | worth_query_host::Conflict::Relation { .. }
+                ),
+                "{conflict:?}"
+            );
+        }
+        choices.resolve(conflict, side).unwrap();
     }
     seen.lock().unwrap().clear();
-    let result = branches.land(choices, None).unwrap();
+    let result = choices.commit(None).unwrap();
     assert!(
         matches!(result, LandingOutcome::Landed { .. }),
         "{result:?}"

@@ -1,7 +1,10 @@
 use super::*;
 use worth_query_decl::RefOrigin::BranchHead;
-use worth_query_host::GateReadiness;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::GateReadiness;
+use worth_query_ops::OpsReadinessExt;
+use worth_query_ops::OpsSessionExt;
+use worth_query_ops::{OpsConflictReviewExt, OpsGovernanceWriteExt, OpsSessionBranchesExt};
 
 #[test]
 fn branch_actions_count_the_entire_range_and_spend_once() {
@@ -13,18 +16,22 @@ fn branch_actions_count_the_entire_range_and_spend_once() {
     let anchor = r.rows[2];
     let plan = r
         .actor
-        .plan_branch_action(r.source, anchor, Sign { value: 3 }, &r.intent)
+        .plan_branch_action(r.source, anchor.id(), Sign { value: 3 }, &r.intent)
         .unwrap();
-    let vote = |s: &Session<Program>| s.approve(&plan).unwrap();
+    let vote = |s: &Session<Program>| s.branches().approve(plan.proposal()).unwrap();
     for s in &r.writers {
         vote(s);
     }
     vote(&r.second);
     let status = || {
-        let mut status = r.actor.approval_readiness(plan.proposal()).unwrap();
-        assert!(status.require_fresh_auth);
-        assert_eq!(status.approvals.len(), 2);
-        status.approvals.pop().unwrap().1
+        let status = r
+            .actor
+            .branches()
+            .approval_readiness(plan.proposal())
+            .unwrap();
+        assert!(status.details().require_fresh_auth);
+        assert_eq!(status.details().approvals.len(), 2);
+        status.details().approvals.last().unwrap().1.clone()
     };
     assert_eq!(status().verdict, GateReadiness::Fail);
     assert_eq!(
@@ -86,9 +93,11 @@ fn installed_step_up_applies_to_fast_forward_and_stationary_publication() {
     let b = r.actor.branches();
     let target = b.create("secure").unwrap();
     b.switch(target).unwrap();
-    let review = b.review(r.source).unwrap();
+    let review = b
+        .review(worth_query_host::ReviewTarget::Merge(r.source))
+        .unwrap();
     assert!(review.fast_forward());
-    assert!(review.readiness().require_fresh_auth);
+    assert!(review.readiness().unwrap().details().require_fresh_auth);
     let proof = |nonce, plan: &ApprovalProposal| {
         issuer()
             .issue(
@@ -103,10 +112,10 @@ fn installed_step_up_applies_to_fast_forward_and_stationary_publication() {
         r.actor
             .branches()
             .governed(Default::default(), auth)
-            .merge_branch(r.source, Some(review.digest()), None)
+            .merge_branch(r.source, Some(review.digest().unwrap()), None)
     };
     assert!(merge(None).is_err());
-    let valid = proof(51, review.proposal());
+    let valid = proof(51, review.proposal().unwrap());
     merge(Some(&valid)).unwrap();
     let refs = |auth| {
         r.actor
@@ -117,7 +126,7 @@ fn installed_step_up_applies_to_fast_forward_and_stationary_publication() {
             .tag(3, None, BranchHead)
     };
     let (plan, ready) = refs(None).preview_publication().unwrap();
-    assert!(ready.require_fresh_auth);
+    assert!(ready.details().require_fresh_auth);
     let publish = |auth| refs(auth).publish(Some(plan.digest()));
     assert!(publish(None).is_err());
     let spent = proof(51, &plan);
@@ -137,7 +146,7 @@ fn installed_rules_and_direct_write_protection_also_hold_without_a_merge() {
     let b = r.actor.branches().governed(r.intent.clone(), None);
     let pin = || b.ref_transaction().unwrap().pin("published", BranchHead);
     let (plan, ready) = pin().preview_publication().unwrap();
-    assert_eq!(ready.approvals.len(), 2);
+    assert_eq!(ready.details().approvals.len(), 2);
     r.second.branches().approve(&plan).unwrap();
     let proof = r.proof(r.actor.principal(), plan.intent());
     let door = r.actor.branches().governed(r.intent.clone(), Some(&proof));
@@ -170,8 +179,14 @@ fn a_long_linear_contribution_certifies_the_publisher_and_can_land() {
     }
     let plan = r.approved();
     let preview = r.refs(None).review(r.source).unwrap();
-    assert!(preview.readiness().independent_publisher);
-    assert!(preview.readiness().approvals.iter().all(|(_, p)| p.met()));
+    assert!(preview.readiness().unwrap().details().independent_publisher);
+    assert!(preview
+        .readiness()
+        .unwrap()
+        .details()
+        .approvals
+        .iter()
+        .all(|(_, p)| p.met()));
     let proof = r.proof(r.actor.principal(), plan.intent());
     r.land(plan.digest(), Some(&proof)).unwrap();
 }
@@ -182,9 +197,11 @@ fn linked_publisher_is_a_contributor_even_through_another_account() {
     let independent = || {
         r.actor
             .branches()
-            .review(r.source)
+            .review(worth_query_host::ReviewTarget::Merge(r.source))
             .unwrap()
             .readiness()
+            .unwrap()
+            .details()
             .independent_publisher
     };
     assert!(independent());
@@ -214,9 +231,11 @@ fn replay_and_multiple_parents_cannot_certify_a_linear_contribution() {
         assert!(
             !r.actor
                 .branches()
-                .review(r.source)
+                .review(worth_query_host::ReviewTarget::Merge(r.source))
                 .unwrap()
                 .readiness()
+                .unwrap()
+                .details()
                 .independent_publisher
         );
     }
@@ -230,10 +249,10 @@ fn moving_the_source_inside_an_approved_action_aborts_its_writes() {
     let anchor = r.rows[2];
     let plan = r
         .actor
-        .plan_branch_action(r.source, anchor, Sign { value: 9 }, &r.intent)
+        .plan_branch_action(r.source, anchor.id(), Sign { value: 9 }, &r.intent)
         .unwrap();
     for signer in [&r.reviewer, &r.second] {
-        signer.approve(&plan).unwrap();
+        signer.branches().approve(plan.proposal()).unwrap();
     }
     let proof = issuer()
         .issue(
@@ -255,4 +274,83 @@ fn moving_the_source_inside_an_approved_action_aborts_its_writes() {
         .and_then(Acted::executed);
     assert!(matches!(result,Err(ref __e) if __e.code() == "REL_MERGE_PLAN_CHANGED"));
     assert_eq!(r.actor.pin().unwrap().row(anchor).unwrap().amount, 0);
+}
+
+#[test]
+fn staged_approved_preview_refuses_after_vote_withdrawal_or_expired_approver() {
+    use worth_query_decl::Rights;
+    use worth_query_host::{Grant, PreparedPreview};
+    enum Disruption {
+        WithdrawApproverAuthority,
+        DeactivateApprover,
+        ExpireStepUp,
+    }
+    for disruption in [
+        Disruption::WithdrawApproverAuthority,
+        Disruption::DeactivateApprover,
+        Disruption::ExpireStepUp,
+    ] {
+        let r = Release::new();
+        let target = r.actor.branches().create("staged-work").unwrap();
+        r.actor.branches().switch(target).unwrap();
+        let anchor = r.rows[2];
+        let plan = r
+            .actor
+            .plan_branch_action(r.source, anchor.id(), Sign { value: 42 }, &r.intent)
+            .unwrap();
+        for signer in [&r.reviewer, &r.second] {
+            signer.branches().approve(plan.proposal()).unwrap();
+        }
+        let proof = issuer()
+            .issue(
+                &91,
+                r.actor.principal(),
+                plan.proposal().intent(),
+                [
+                    GrantTarget::Branch(target),
+                    GrantTarget::Entity(anchor.id()),
+                ],
+            )
+            .unwrap();
+        let prepared = r
+            .actor
+            .prepare_preview::<_, _, _>(
+                Run::approved(&plan).with_proof(&proof),
+                |draft, input| draft.set(anchor, Entry::AMOUNT, input.value),
+                |_, preview| Ok(preview.row(anchor)?.amount),
+            )
+            .unwrap();
+        let PreparedPreview::Settled(seen, staged) = prepared else {
+            panic!("expected settled preview");
+        };
+        assert_eq!(seen, 42);
+        match disruption {
+            Disruption::WithdrawApproverAuthority => {
+                r.home
+                    .govern(|tx| {
+                        tx.grant(&Grant::deny(
+                            worth_query_host::grant_named(b"withdraw-approver"),
+                            r.second.principal(),
+                            Rights::of(&[Ability::Approve]),
+                            GrantTarget::Branch(target),
+                        ))
+                    })
+                    .unwrap();
+            }
+            Disruption::DeactivateApprover => {
+                r.home
+                    .govern(|tx| tx.set_principal(b"second", false))
+                    .unwrap();
+            }
+            Disruption::ExpireStepUp => {
+                r.time.advance(Duration::from_secs(120)).unwrap();
+            }
+        }
+        let refused = r.actor.publish_preview(staged).and_then(Acted::executed);
+        assert!(
+            refused.is_err(),
+            "publish_preview must refuse after disruption"
+        );
+        assert_eq!(r.actor.pin().unwrap().row(anchor).unwrap().amount, 0);
+    }
 }

@@ -146,7 +146,7 @@ fn gesture_adoption_budgets_each_answer_with_what_it_was_given() {
     let pair = Weft::over([Weft::Sized(0)], 5);
     assert_eq!(persist_weft(&home, &pin, pair.clone()), (cloth(5), true));
     drop(pin);
-    drag.adopt().unwrap();
+    drag.adopt(None).unwrap();
     let stats = worth_query_ops::OpsHome::new(&home)
         .diagnostics()
         .reading_stats();
@@ -178,7 +178,7 @@ fn gesture_adoption_respects_another_readings_staged_bytes() {
             .reading_stats();
         assert_eq!(before.staged, 1);
         assert!(before.answer_bytes >= BYTES);
-        drag.adopt().unwrap();
+        drag.adopt(None).unwrap();
         let after = worth_query_ops::OpsHome::new(&home)
             .diagnostics()
             .reading_stats();

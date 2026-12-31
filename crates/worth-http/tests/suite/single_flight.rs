@@ -37,7 +37,7 @@ fn at(micros: i64) -> Timestamp {
 
 /// A token whose source is gone, so nothing ever cancels it.
 fn never() -> CancellationToken {
-    worth_query_host::CancellationSource::new().token()
+    worth_query_ops::CancellationSource::new().token()
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn a_forged_need_refetches_only_after_the_cooldown() -> Test {
 #[test]
 fn a_cancelled_caller_is_served_nothing() -> Test {
     let flight = flight();
-    let source = worth_query_host::CancellationSource::new();
+    let source = worth_query_ops::CancellationSource::new();
     source.cancel();
     let cancelled = flight.get(
         &"issuer",
@@ -156,7 +156,7 @@ fn cancelled_waiter_wakes_before_the_refresh_finishes() -> Test {
         flight.get(&"issuer", at(0), |_| true, &never(), || Ok::<_, ()>("old")),
         Ok("old")
     );
-    let source = worth_query_host::CancellationSource::new();
+    let source = worth_query_ops::CancellationSource::new();
     let token = source.token();
     let (started, leading) = mpsc::channel();
     let (release, released) = mpsc::channel();

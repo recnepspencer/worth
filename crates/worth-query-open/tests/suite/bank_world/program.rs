@@ -5,6 +5,7 @@
 //! field by field.
 
 use std::collections::BTreeSet;
+use worth_query_host::SnapshotRead;
 
 use worth_query_decl::{
     worth_program, Ability, Action, BoundedString, BranchAuthorization, ChangedKey, Counter,
@@ -13,7 +14,7 @@ use worth_query_decl::{
     WorthManagedIndex, WorthProjection, WorthQuery,
 };
 use worth_query_host::{
-    Acted, BranchId, Draft, Error, GrantTarget, Home, MergeReview, Run, Session, MAIN,
+    Acted, BranchId, ConflictReview, Draft, Error, GrantTarget, Home, Run, Session, MAIN,
 };
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
 
@@ -319,6 +320,17 @@ pub enum Beyond {
 #[worth(name = "bank.overreach", question = Beyond, output = i64, memo(Account::BALANCE, Account::CREDIT_LIMIT), reads(Account::{BALANCE, CREDIT_LIMIT}))]
 pub struct Overreach;
 
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "bank.notice")]
+pub struct BankNotice {
+    pub operation: u64,
+}
+
+impl worth_query_decl::WorthEffect for BankNotice {
+    const DESTINATION: u64 = 7;
+    const OPERATION: u64 = 60;
+}
+
 worth_program! {
     pub struct Bank;
     name: "bank",
@@ -331,6 +343,7 @@ worth_program! {
     rules: [CreditFloor],
     actions: [Teller, Relabel, Draw, Reprice, Reserve],
     recipes: [Headroom, HeadroomAnyField, Overreach],
+    effects: [BankNotice],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

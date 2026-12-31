@@ -7,6 +7,7 @@
 
 use worth_query_decl::EntityRef;
 use worth_query_host::Frame;
+use worth_query_ops::OpsLiveGroupExt;
 
 use super::{commit, key, region_board, regions, world, Account, World};
 

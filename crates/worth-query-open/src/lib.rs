@@ -61,9 +61,9 @@ pub use worth_home::{
 };
 pub use worth_query_host::Error;
 pub use worth_query_runtime::{
-    AnswerRejection, CaseOutput, CursorKey, ExecutionProfile, HomeConfig, InstalledRelease,
-    QueryPolicy, ReadReplica, ReplicaRoutingPolicy, ReplicaSite, UploadedParts, VerifiedBase,
-    VerifiedPrefix,
+    AnswerRejection, CaseOutput, CommitLogPage, CommitRecord, CursorKey, ExecutionProfile,
+    HomeConfig, InstalledRelease, QueryPolicy, ReadReplica, ReplicaRoutingPolicy, ReplicaSite,
+    UploadedParts, VerifiedBase, VerifiedPrefix,
 };
 pub use worth_query_settle::{
     Below, Departing, EarlierReads, NamePlan, PathStep, ProducerReads, ProducerStop, Reached,

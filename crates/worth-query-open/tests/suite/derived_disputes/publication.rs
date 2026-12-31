@@ -1,6 +1,7 @@
 //! The review records only the decision. A governed merge writes the edge
 //! and settles the action in the same commit.
 use super::*;
+use worth_query_ops::{OpsConflictReviewExt, OpsSessionExt};
 
 #[test]
 fn votes_do_not_transfer_to_another_direction() {
@@ -14,28 +15,44 @@ fn votes_do_not_transfer_to_another_direction() {
     let branches = w.actor.branches();
     let ours = choose(&review, Side::Target);
     let theirs = choose(&review, Side::Source);
-    let target = ours.clone().refresh().unwrap().0;
-    let source = theirs.clone().refresh().unwrap().0;
-    let vote = w.other.branches().approve(target.proposal()).unwrap();
-    assert_ne!(source.digest(), target.digest());
+    let target = {
+        let mut _r = ours.clone_merge().unwrap();
+        _r.refresh().unwrap();
+        _r
+    };
+    let source = {
+        let mut _r = theirs.clone_merge().unwrap();
+        _r.refresh().unwrap();
+        _r
+    };
+    let vote = w
+        .other
+        .branches()
+        .approve(target.proposal().unwrap())
+        .unwrap();
+    assert_ne!(source.digest().unwrap(), target.digest().unwrap());
     assert_eq!(
         branches
             .ref_transaction()
             .unwrap()
-            .land(theirs.clone(), Some(&vote))
+            .land(theirs.clone_merge().unwrap(), Some(&vote))
             .unwrap_err()
             .kind(),
         RefusalKind::Stale
     );
     assert!(
-        matches!(branches.ref_transaction().unwrap().land(theirs.clone(), None),
+        matches!(branches.ref_transaction().unwrap().land(theirs.clone_merge().unwrap(), None),
         Err(ref __e) if __e.code() == "AUTHZ_QUORUM_UNMET")
     );
-    let fresh = w.other.branches().approve(source.proposal()).unwrap();
+    let fresh = w
+        .other
+        .branches()
+        .approve(source.proposal().unwrap())
+        .unwrap();
     branches
         .ref_transaction()
         .unwrap()
-        .land(theirs.clone(), Some(&fresh))
+        .land(theirs.clone_merge().unwrap(), Some(&fresh))
         .unwrap();
     assert_eq!(
         w.actor
@@ -55,14 +72,39 @@ fn both_heads_and_rules_survive_a_saved_choice_and_cold_landing() {
         let [local, remote] = w.disagree([b"a", b"b"]);
         let (who, key, source) = (w.actor.principal(), w.reports, w.source);
         let target_before = w.actor.pin().unwrap().commit();
-        let source_before = w.actor.pin_branch(source).unwrap().commit();
+        let source_before = w
+            .actor
+            .pin_at(worth_query_host::PinTarget::Branch(source))
+            .unwrap()
+            .commit();
         let choices = choose(&w.review(), side);
         let branches = w.actor.branches();
-        let digest = choices.clone().refresh().unwrap().0.digest();
-        let saved = branches.save_merge_review_choices(&choices).unwrap();
+        let digest = {
+            let mut _r = choices.clone_merge().unwrap();
+            _r.refresh().unwrap();
+            _r
+        }
+        .digest()
+        .unwrap();
+        let _ = branches.save_merge_review_choices(&choices).unwrap();
+        let saved = branches.resume_merge_review(source).unwrap().unwrap();
         assert_eq!(
-            saved.chosen_derived(&saved.derived_conflicts()[0]).unwrap(),
-            Some(side.into())
+            saved
+                .chosen(
+                    saved
+                        .conflicts()
+                        .iter()
+                        .find(|c| matches!(
+                            c,
+                            worth_query_host::Conflict::Relation {
+                                directions: Some(_),
+                                ..
+                            }
+                        ))
+                        .unwrap()
+                )
+                .unwrap(),
+            Some(worth_query_host::Resolution::Derived(side.into()))
         );
         assert!(w
             .other
@@ -76,22 +118,52 @@ fn both_heads_and_rules_survive_a_saved_choice_and_cold_landing() {
         let home = open(&disk);
         let actor = home.session(who).unwrap();
         assert_eq!(actor.pin().unwrap().commit(), target_before);
-        assert_eq!(actor.pin_branch(source).unwrap().commit(), source_before);
+        assert_eq!(
+            actor
+                .pin_at(worth_query_host::PinTarget::Branch(source))
+                .unwrap()
+                .commit(),
+            source_before
+        );
         let branches = actor.branches();
         let draft = branches.resume_merge_review(source).unwrap().unwrap();
-        let (resumed, saved) = (draft.clone(), draft.digest());
+        let (resumed, saved) = (draft.clone_merge().unwrap(), draft.digest().unwrap());
         assert_eq!(saved, digest);
         assert_eq!(
-            draft.chosen_derived(&draft.derived_conflicts()[0]).unwrap(),
-            Some(side.into())
+            draft
+                .chosen(
+                    draft
+                        .conflicts()
+                        .iter()
+                        .find(|c| matches!(
+                            c,
+                            worth_query_host::Conflict::Relation {
+                                directions: Some(_),
+                                ..
+                            }
+                        ))
+                        .unwrap()
+                )
+                .unwrap(),
+            Some(worth_query_host::Resolution::Derived(side.into()))
         );
-        let ready = resumed.clone().refresh().unwrap().0;
-        assert_eq!(ready.digest(), digest);
-        assert!(ready.derived_conflicts().is_empty());
+        let ready = {
+            let mut _r = resumed.clone_merge().unwrap();
+            _r.refresh().unwrap();
+            _r
+        };
+        assert_eq!(ready.digest().unwrap(), digest);
+        assert!(ready.conflicts().iter().all(|c| !matches!(
+            c,
+            worth_query_host::Conflict::Relation {
+                directions: Some(_),
+                ..
+            }
+        )));
         branches
             .ref_transaction()
             .unwrap()
-            .land(resumed.clone(), None)
+            .land(resumed.clone_merge().unwrap(), None)
             .unwrap();
         let merged = actor.pin().unwrap().commit();
         worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
@@ -110,8 +182,12 @@ fn both_heads_and_rules_survive_a_saved_choice_and_cold_landing() {
             .resume_merge_review(source)
             .unwrap()
             .is_none());
-        let target = actor.pin_at(target_before).unwrap();
-        let incoming = actor.pin_branch(source).unwrap();
+        let target = actor
+            .pin_at(worth_query_host::PinTarget::Commit(target_before))
+            .unwrap();
+        let incoming = actor
+            .pin_at(worth_query_host::PinTarget::Branch(source))
+            .unwrap();
         assert_eq!(incoming.commit(), source_before);
         assert_eq!(target.output::<EffectivePolicy>(key).unwrap(), Some(Allow));
         assert_eq!(incoming.output::<EffectivePolicy>(key).unwrap(), Some(Deny));
@@ -151,7 +227,11 @@ fn changing_ids_and_reversing_the_branches_preserves_each_actions_meaning() {
             (w.source, MAIN, [Deny, Allow]),
         ] {
             w.actor.branches().switch(target).unwrap();
-            let review = w.actor.branches().review(source).unwrap();
+            let review = w
+                .actor
+                .branches()
+                .review(worth_query_host::ReviewTarget::Merge(source))
+                .unwrap();
             assert_eq!(
                 review
                     .with_candidate(|p| p.output::<EffectivePolicy>(w.reports))
@@ -181,29 +261,83 @@ fn a_partial_draft_leaves_the_other_dispute_open_and_protection_still_binds() {
     let before = w.actor.pin().unwrap().commit();
     let branches = w.actor.branches();
     let review = w.review();
-    assert_eq!(review.derived_conflicts().len(), 2);
+    assert_eq!(
+        review
+            .conflicts()
+            .iter()
+            .filter(|c| matches!(
+                c,
+                worth_query_host::Conflict::Relation {
+                    directions: Some(_),
+                    ..
+                }
+            ))
+            .count(),
+        2
+    );
     let reports = review
-        .derived_conflicts()
+        .conflicts()
         .iter()
-        .find(|d| d.subject() == w.reports.id())
+        .find(|d| {
+            matches!(
+                d,
+                worth_query_host::Conflict::Relation {
+                    directions: Some(_),
+                    ..
+                }
+            ) && d.entity() == w.reports.id()
+        })
         .unwrap();
-    let mut partial = review.clone();
-    partial.choose_derived(reports, Side::Target).unwrap();
-    let digest = partial.clone().refresh().unwrap().0.digest();
-    branches.save_merge_review_choices(&partial).unwrap();
+    let mut partial = review.clone_merge().unwrap();
+    partial.resolve(reports, Side::Target).unwrap();
+    let digest = {
+        let mut _r = partial.clone_merge().unwrap();
+        _r.refresh().unwrap();
+        _r
+    }
+    .digest()
+    .unwrap();
+    let _ = branches.save_merge_review_choices(&partial).unwrap();
     let draft = branches.resume_merge_review(w.source).unwrap().unwrap();
-    let (saved, expected) = (draft.clone(), draft.digest());
+    let (saved, expected) = (draft.clone_merge().unwrap(), draft.digest().unwrap());
     assert_eq!(digest, expected);
-    let next = saved.clone().refresh().unwrap().0;
-    assert_eq!(next.derived_conflicts().len(), 1);
-    assert_eq!(next.derived_conflicts()[0].subject(), w.billing.id());
+    let next = {
+        let mut _r = saved.clone_merge().unwrap();
+        _r.refresh().unwrap();
+        _r
+    };
+    let next_derived: Vec<_> = next
+        .conflicts()
+        .iter()
+        .filter(|c| {
+            matches!(
+                c,
+                worth_query_host::Conflict::Relation {
+                    directions: Some(_),
+                    ..
+                }
+            )
+        })
+        .collect();
+    assert_eq!(next_derived.len(), 1);
+    assert_eq!(next_derived[0].entity(), w.billing.id());
     assert!(
-        matches!(branches.ref_transaction().unwrap().land(saved.clone(), None),
+        matches!(branches.ref_transaction().unwrap().land(saved.clone_merge().unwrap(), None),
         Err(ref __e) if __e.code() == "REL_MERGE_CONFLICTS")
     );
     let complete = choose(&next, Side::Source);
-    let ready = complete.clone().refresh().unwrap().0;
-    assert!(ready.derived_conflicts().is_empty());
+    let ready = {
+        let mut _r = complete.clone_merge().unwrap();
+        _r.refresh().unwrap();
+        _r
+    };
+    assert!(ready.conflicts().iter().all(|c| !matches!(
+        c,
+        worth_query_host::Conflict::Relation {
+            directions: Some(_),
+            ..
+        }
+    )));
     let governance = worth_query_ops::OpsHome::new(&w.home).governance();
     governance
         .protect(MAIN, BranchProtection::open().forbid_merge_into())
@@ -211,14 +345,14 @@ fn a_partial_draft_leaves_the_other_dispute_open_and_protection_still_binds() {
     assert!(branches
         .ref_transaction()
         .unwrap()
-        .land(complete.clone(), None)
+        .land(complete.clone_merge().unwrap(), None)
         .is_err());
     assert_eq!(w.actor.pin().unwrap().commit(), before);
     governance.protect(MAIN, BranchProtection::open()).unwrap();
     branches
         .ref_transaction()
         .unwrap()
-        .land(complete.clone(), None)
+        .land(complete.clone_merge().unwrap(), None)
         .unwrap();
     let pin = w.actor.pin().unwrap();
     assert_eq!(
@@ -239,11 +373,25 @@ fn editing_either_rule_reopens_the_same_derived_edge() {
     let before = w.review();
     let choices = choose(&before, Side::Source);
     let mut same = w.review();
-    let carried = same.carry(&choices).unwrap();
-    assert!(carried.derived.is_empty());
+    let carried = same.carry_merge(&choices).unwrap();
+    assert!(carried.is_empty());
     assert_eq!(
-        same.chosen_derived(&same.derived_conflicts()[0]).unwrap(),
-        Some(DerivedChoice::SourceBeforeTarget)
+        same.chosen(
+            same.conflicts()
+                .iter()
+                .find(|c| matches!(
+                    c,
+                    worth_query_host::Conflict::Relation {
+                        directions: Some(_),
+                        ..
+                    }
+                ))
+                .unwrap()
+        )
+        .unwrap(),
+        Some(worth_query_host::Resolution::Derived(
+            DerivedChoice::SourceBeforeTarget
+        ))
     );
     for (branch, rule) in [(MAIN, local), (w.source, remote)] {
         branches.switch(branch).unwrap();
@@ -255,18 +403,18 @@ fn editing_either_rule_reopens_the_same_derived_edge() {
             .unwrap();
         branches.switch(MAIN).unwrap();
         let mut now = w.review();
-        let carried = now.carry(&choices).unwrap();
-        assert_eq!(carried.derived.len(), 1);
-        let reopened = &carried.derived[0];
+        let carried = now.carry_merge(&choices).unwrap();
+        assert_eq!(carried.len(), 1);
+        let reopened = &carried[0];
         assert_eq!(
             reopened.alternative::<Precedes>(Side::Source),
             Some((remote, local))
         );
-        assert_eq!(now.chosen_derived(reopened).unwrap(), None);
-        now.choose_derived(reopened, Side::Target).unwrap();
+        assert_eq!(now.chosen(reopened).unwrap(), None);
+        now.resolve(reopened, Side::Target).unwrap();
         w.actor.branches().switch(branch).unwrap();
         let head = w.actor.branch_head().expect("edited branch head");
-        w.actor.undo(&head).unwrap();
+        w.actor.history().undo(&head).unwrap();
         w.actor.branches().switch(MAIN).unwrap();
     }
 }

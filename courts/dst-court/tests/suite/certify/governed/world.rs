@@ -249,7 +249,15 @@ pub fn code<R>(class: &str, attempted: Result<R, &'static str>) -> Result<String
 /// it fast-forwards, or is up to date, is a fact of the commit graph, whose
 /// heads twins mint apart, so it is left out with the plan's digest.
 pub fn preview(reader: &Session<Gov>, source: BranchId) -> String {
-    let review = match reader.branches().review(source) {
+    use worth_query_ops::OpsReadExt;
+    let before = match reader.pin() {
+        Ok(pin) => pin,
+        Err(refused) => return format!("refused {}", refused.spec().code),
+    };
+    let review = match reader
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))
+    {
         Ok(review) => review,
         Err(refused) => return format!("refused {}", refused.spec().code),
     };
@@ -257,35 +265,35 @@ pub fn preview(reader: &Session<Gov>, source: BranchId) -> String {
         lines.sort();
         lines
     };
-    let fields = (review.field_conflicts().iter())
-        .map(|c| format!("{}.{} {:?}", c.row, c.field, c.kind))
+    let fields = (review.conflicts().iter())
+        .filter_map(|c| match c {
+            worth_query_host::Conflict::Field { row, field, .. } => Some(format!("{row}.{field}")),
+            _ => None,
+        })
         .collect();
-    let landed = (review.landed()).map(|rows| {
-        sorted(
-            rows.iter()
-                .map(|c| format!("{} {:?}", c.row, c.kind))
-                .collect(),
-        )
+    let candidate = review.with_candidate(|p| {
+        let rows = p.diff_from(&before)?;
+        let edges = p.edge_diff_from(&before)?;
+        Ok((
+            sorted(
+                rows.iter()
+                    .map(|c| format!("{} {:?}", c.row, c.kind))
+                    .collect(),
+            ),
+            sorted(
+                edges
+                    .iter()
+                    .map(|e| format!("{} {:?}", e.relation, e.kind))
+                    .collect(),
+            ),
+        ))
     });
-    let values = review.landed_values().map(|rows| {
-        let told = |r: &worth_query_host::LandedRow| {
-            format!(
-                "{}.{} {:?} {:?} {:?}",
-                r.row, r.field, r.before, r.source, r.after
-            )
-        };
-        sorted(rows.iter().map(told).collect())
-    });
-    let edges = (review.landed_edges()).map(|edges| {
-        sorted(
-            edges
-                .iter()
-                .map(|e| format!("{} {}", e.relation, e.added))
-                .collect(),
-        )
-    });
+    let (landed, edges) = match candidate {
+        Ok((r, e)) => (Some(r), Some(e)),
+        Err(_) => (None, None),
+    };
     format!(
-        "conflicts {} {:?} landed {landed:?} {values:?} {edges:?} readiness {:?}",
+        "conflicts {} {:?} landed {landed:?} {edges:?} readiness {:?}",
         review.conflicts().len(),
         sorted(fields),
         review.readiness()

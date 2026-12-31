@@ -31,16 +31,24 @@ fn restore_through_reads_a_transient_blob_after_its_last_history_branch_is_delet
         let original = b"short lived collateral";
         let middle = attach(&teller, account, original);
         attach(&teller, account, b"replacement");
-        act::<Teller, _>(&teller, |w| w.clear(account, Account::COLLATERAL)).unwrap();
+        act::<Teller, _>(&teller, |w| w.set(account, Account::COLLATERAL, None)).unwrap();
         // Undo parks that future on a history branch. Diverge on MAIN,
         // then force the one-line retention policy to delete the old future.
         for _ in 0..3 {
-            teller.undo(&teller.branch_head().unwrap()).unwrap();
+            teller
+                .history()
+                .undo(&teller.branch_head().unwrap())
+                .unwrap();
         }
-        let old = teller.lines().unwrap()[0].line();
+        let old = teller.history().lines().unwrap()[0].line();
         act::<Teller, _>(&teller, |w| w.add(account, Account::BALANCE, 2)).unwrap();
-        teller.undo(&teller.branch_head().unwrap()).unwrap();
-        assert!(teller.pin_branch(old).is_err());
+        teller
+            .history()
+            .undo(&teller.branch_head().unwrap())
+            .unwrap();
+        assert!(teller
+            .pin_at(worth_query_host::PinTarget::Branch(old))
+            .is_err());
         let tip = worth_query_ops::OpsHome::new(storage)
             .archive_step(&mut archive, 64)
             .unwrap()

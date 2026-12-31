@@ -14,6 +14,7 @@ use worth_query_decl::{
 use worth_query_host::{
     Acted, Error, GrantTarget, Home, RefusalKind, Run, Session, SnapshotRead, MAIN,
 };
+use worth_query_ops::OpsSessionBranchesExt;
 
 use super::fixture::{config, grant, text, SCOPE};
 
@@ -234,7 +235,7 @@ fn an_approval_is_taken_back_only_by_a_revert_or_an_undo() {
     alice.branches().revert_commit(approval).unwrap();
     assert_eq!(alice.pin().unwrap().view(doc).unwrap().state, SUBMITTED);
     set_state(&bob, doc, APPROVED).unwrap();
-    bob.undo(&bob.branch_head().unwrap()).unwrap();
+    bob.history().undo(&bob.branch_head().unwrap()).unwrap();
     assert_eq!(bob.pin().unwrap().view(doc).unwrap().state, SUBMITTED);
 }
 
@@ -259,7 +260,7 @@ fn an_approved_document_is_deleted_only_by_an_undo() {
         budget: 0,
     };
     let filed = edit(&alice, |w| w.insert(filed.clone_doc())).unwrap();
-    alice.undo(&alice.branch_head().unwrap()).unwrap();
+    alice.history().undo(&alice.branch_head().unwrap()).unwrap();
     assert!(!alice.pin().unwrap().exists(filed).unwrap());
 }
 

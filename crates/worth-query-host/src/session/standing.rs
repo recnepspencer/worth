@@ -69,7 +69,7 @@ impl SessionCore {
             .cursor()
     }
 
-    pub(super) fn follows(&self, moves: &worth_signal::DeliveryCursor<BranchId>) -> bool {
+    pub(crate) fn follows(&self, moves: &worth_signal::DeliveryCursor<BranchId>) -> bool {
         self.moves.get().is_some_and(|window| window.owns(moves))
     }
 

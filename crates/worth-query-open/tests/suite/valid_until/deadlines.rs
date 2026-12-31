@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::OpsDraftAdvancedExt;
 
 #[test]
 fn a_reference_gate_and_a_deadline_gate_each_guard_the_same_branch() {

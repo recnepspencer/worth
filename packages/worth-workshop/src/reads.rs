@@ -67,7 +67,8 @@ impl PurchaseDesk {
 pub fn read_orders(pinned: &PinnedSnapshot<Workshop>) -> Result<Vec<OrderView>, Error> {
     let synced = acknowledged(pinned)?;
     pinned
-        .query_all(PurchaseOrders)?
+        .query_with(PurchaseOrders, worth_query_host::QueryOptions::All)?
+        .rows()
         .iter()
         .map(|row| read_order(pinned, row.view()?, &synced))
         .collect()
@@ -78,10 +79,13 @@ type Acknowledged = BTreeMap<EntityRef<PurchaseOrder>, u64>;
 
 fn acknowledged(pinned: &PinnedSnapshot<Workshop>) -> Result<Acknowledged, Error> {
     let mut synced = Acknowledged::new();
-    for sync in pinned.query_all(ErpSyncs)? {
+    for sync in pinned
+        .query_with(ErpSyncs, worth_query_host::QueryOptions::All)?
+        .rows()
+    {
         let sync = sync.id()?;
-        if let Some(Standing::Current(found)) = pinned.standing(sync)? {
-            synced.insert(pinned.view(sync)?, found.value().erp_order);
+        if let Some(Standing::Current { value, .. }) = pinned.standing(sync)? {
+            synced.insert(pinned.view(sync)?, value.erp_order);
         }
     }
     Ok(synced)

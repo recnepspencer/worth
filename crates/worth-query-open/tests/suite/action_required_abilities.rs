@@ -7,6 +7,7 @@
 
 use std::time::Duration;
 use worth_query_ops::OpsDraftExt;
+use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{Rights, Timestamp};
 use worth_query_host::{Acted, Grant, GrantTarget, Run, RunKey, SnapshotRead, TickSpan};
@@ -26,12 +27,14 @@ fn a_revoked_approver_replays_no_keyed_receipt() {
     let shown = approver.durable_shown().unwrap();
     let approve = || {
         let key = RunKey::unbounded([1; 32]).with_request([2; 32]);
-        approver.act_reviewed::<super::fixture::shop::ReviewPo, _>(
-            shown.head(),
-            key,
-            po.id(),
-            None,
-            |w| w.set(po, PurchaseOrder::APPROVED, true),
+        approver.act(
+            worth_query_host::Run::reviewed(
+                shown.head(),
+                key,
+                po.id(),
+                super::fixture::shop::ReviewPo {},
+            ),
+            |w, _| w.set(po, PurchaseOrder::APPROVED, true),
         )
     };
     assert!(matches!(approve().unwrap(), Acted::Executed(..)));

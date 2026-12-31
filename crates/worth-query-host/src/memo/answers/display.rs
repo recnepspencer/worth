@@ -3,7 +3,7 @@
 use super::dependencies::{self, Compared};
 use super::engine::{self, Mode, Settled};
 use super::{asking, disclosure, MemoDisclosure, Pinned};
-use crate::{DisclosureFingerprint, Error, Shown};
+use crate::{home::DisclosureFingerprint, Error, Shown};
 use std::{
     collections::BTreeSet,
     marker::PhantomData,

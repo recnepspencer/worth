@@ -1,6 +1,7 @@
 //! A terminal writer's subject is an emitted row. Reuniting its pieces
 //! can change their lineage without changing a single byte of that row.
 use super::*;
+use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
 #[derive(WorthEntity)]
 #[worth(name = "demo.input")]
@@ -135,7 +136,7 @@ fn open(disk: &RamDisk, priced: bool, calls: Arc<AtomicUsize>) -> Home<Demo> {
 
 type PieceHistory = EntityLineage<EntityRef<Piece>>;
 
-fn pieces(v: &impl SnapshotRead<Demo>) -> Result<Vec<PieceHistory>, Error> {
+fn pieces(v: &(impl SnapshotRead<Demo> + OpsReadExt<Demo>)) -> Result<Vec<PieceHistory>, Error> {
     v.query(Pieces)?
         .rows()
         .iter()
@@ -152,7 +153,7 @@ enum Reunion {
 }
 
 fn check(
-    v: &impl SnapshotRead<Demo>,
+    v: &(impl SnapshotRead<Demo> + OpsReadExt<Demo>),
     input: EntityRef<Input>,
     root: &PieceHistory,
     expected: &[PieceHistory],
@@ -265,7 +266,9 @@ fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
         .and_then(Acted::executed)
         .unwrap();
 
-    let review = branches.review(side).unwrap();
+    let review = branches
+        .review(worth_query_host::ReviewTarget::Merge(side))
+        .unwrap();
     assert!(!review.fast_forward());
     review
         .with_candidate(|v| check(v, input, &root, &expected, links))

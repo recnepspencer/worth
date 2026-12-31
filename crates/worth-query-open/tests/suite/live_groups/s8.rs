@@ -4,19 +4,24 @@
 //! inside a debounce window wakes it at once and removes every bucket only
 //! revoked rows held.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
-use worth_query_host::{Frame, GrantTarget, GroupFrame, LiveStats, Pace, TickSpan};
+use worth_query_host::{Aggregate, Frame, GrantTarget, GroupDelta, Pace, TickSpan};
+
+use worth_query_ops::{LiveStats, OpsLiveGroupExt};
 
 use super::super::fixture::text;
 use super::{
     commit, fold, key, regions, set, world, Account, Board, Key, Labels, World, BRANCH_OFFICE,
 };
 
+type DeskFrame = Frame<BTreeMap<Option<Key>, Aggregate>, Vec<GroupDelta<Option<Key>>>>;
+
 /// Everything the auditor is told by a view of its desks' balances while
 /// the editor edits the branch office's account, whose desk the auditor
 /// may not read and which is `desk`.
-fn desks_told(desk: Option<&str>) -> Vec<(GroupFrame<Option<Key>>, LiveStats, u64)> {
+fn desks_told(desk: Option<&str>) -> Vec<(DeskFrame, LiveStats, u64)> {
     let World {
         editor, auditor, ..
     } = world();
@@ -29,7 +34,7 @@ fn desks_told(desk: Option<&str>) -> Vec<(GroupFrame<Option<Key>>, LiveStats, u6
         w.insert(row)
     });
     let live = auditor.live(Labels, Pace::immediate()).unwrap();
-    let mut board = Board::new(live.group_by(Account::DESK).fold(Account::BALANCE));
+    let mut board = Board::new(live.grouped(Account::DESK, Account::BALANCE));
     let mut told = Vec::new();
     let mut step = |board: &mut Board<Labels, Option<Key>>| {
         let frame = board.poll();
@@ -59,7 +64,13 @@ fn a_withheld_key_is_told_exactly_as_an_absent_one() {
 /// Everything the auditor is told by a view of its exposure by region when
 /// the editor sets the branch office account's exposure, which the auditor
 /// may not read, to each of `exposures`.
-fn exposure_told(exposures: &[i64]) -> Vec<(GroupFrame<Key>, LiveStats, u64)> {
+fn exposure_told(
+    exposures: &[i64],
+) -> Vec<(
+    Frame<BTreeMap<Key, Aggregate>, Vec<GroupDelta<Key>>>,
+    LiveStats,
+    u64,
+)> {
     let World {
         editor, auditor, ..
     } = world();
@@ -69,7 +80,7 @@ fn exposure_told(exposures: &[i64]) -> Vec<(GroupFrame<Key>, LiveStats, u64)> {
         w.insert(super::account("office", "us", 2))
     });
     let live = auditor.live(Labels, Pace::immediate()).unwrap();
-    let mut board = Board::new(live.group_by(Account::REGION).fold(Account::EXPOSURE));
+    let mut board = Board::new(live.grouped(Account::REGION, Account::EXPOSURE));
     let mut told = vec![(board.poll(), board.live.stats(), board.wakes())];
     for exposure in exposures {
         set(&editor, office, Account::EXPOSURE, *exposure);
@@ -109,7 +120,7 @@ fn a_revocation_inside_a_debounce_window_wakes_at_once_and_evicts_its_buckets() 
     });
     let pace = Pace::debounce(TickSpan::new(1_000_000).unwrap());
     let live = viewer.live(super::OpenLabels, pace).unwrap();
-    let mut board = Board::new(live.group_by(Account::REGION).fold(Account::BALANCE));
+    let mut board = Board::new(live.grouped(Account::REGION, Account::BALANCE));
     board.poll();
     assert_eq!(board.groups[&key("us")], fold(&[1, 4]));
     set(&editor, shared, Account::NOTE, text("unwatched"));

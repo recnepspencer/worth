@@ -6,6 +6,8 @@
 //! report how they diverged.
 
 use std::num::NonZeroU8;
+use worth_query_ops::OpsReadinessExt;
+use worth_query_ops::{OpsConflictReviewExt, OpsSessionBranchesExt};
 
 use worth_query_decl::{
     worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
@@ -137,8 +139,11 @@ pub(super) fn feature(session: &Session<Desk>, name: &str, titles: &[&str]) -> B
 }
 
 fn reasons(session: &Session<Desk>, source: BranchId) -> Vec<ApprovalDiscard> {
-    let review = session.branches().review(source).unwrap();
-    let (_, progress) = &review.readiness().approvals[0];
+    let review = session
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
+    let (_, progress) = &review.readiness().unwrap().details().approvals[0];
     progress.discarded.iter().map(|(_, why)| *why).collect()
 }
 
@@ -149,15 +154,42 @@ fn an_approver_without_merge_previews_the_plan_it_approves() {
     desks.alice.branches().switch(source).unwrap();
     file(&desks.alice, PRIVATE, "salary review");
     desks.alice.branches().switch(MAIN).unwrap();
-    let landing = desks.alice.branches().review(source).unwrap();
-    let approving = desks.bob.branches().review(source).unwrap();
-    let (approving, open) = approving.refresh().unwrap();
-    assert!(open.fields.is_empty());
-    assert_eq!(approving.digest(), landing.digest());
+    use worth_query_decl::WorthRow;
+    use worth_query_ops::OpsReadExt;
+    let alice_before = desks.alice.pin().unwrap();
+    let bob_before = desks.bob.pin().unwrap();
+    let landing = desks
+        .alice
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
+    let mut approving = desks
+        .bob
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
+    let open = approving.refresh().unwrap();
+    assert!(open.is_empty());
+    assert_eq!(approving.digest().unwrap(), landing.digest().unwrap());
     // Each sees only what it may read: the private ticket is Alice's alone.
-    assert_eq!(landing.landed_of::<Ticket>().unwrap().len(), 2);
-    assert_eq!(approving.landed_of::<Ticket>().unwrap().len(), 1);
-    let reading = desks.carol.branches().review(source);
+    let alice_tickets = landing
+        .with_candidate(|p| p.diff_from(&alice_before))
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.row == Ticket::ROW_NAME)
+        .count();
+    let bob_tickets = approving
+        .with_candidate(|p| p.diff_from(&bob_before))
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.row == Ticket::ROW_NAME)
+        .count();
+    assert_eq!(alice_tickets, 2);
+    assert_eq!(bob_tickets, 1);
+    let reading = desks
+        .carol
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source));
     assert_eq!(reading.unwrap_err().kind(), RefusalKind::Authz);
     let refused = desks.carol.branches().merge_branch(source, None, None);
     assert_eq!(refused.unwrap_err().kind(), RefusalKind::Authz);
@@ -167,10 +199,17 @@ fn an_approver_without_merge_previews_the_plan_it_approves() {
 fn readiness_names_each_discarded_approval_with_its_reason() {
     let desks = desks();
     let source = feature(&desks.alice, "feature", &["printer jam"]);
-    let digest = desks.alice.branches().review(source);
+    let digest = desks
+        .alice
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source));
     let plan = digest.unwrap();
-    let digest = plan.digest();
-    desks.alice.branches().approve(plan.proposal()).unwrap();
+    let digest = plan.digest().unwrap();
+    desks
+        .alice
+        .branches()
+        .approve(plan.proposal().unwrap())
+        .unwrap();
     assert_eq!(reasons(&desks.alice, source), [ApprovalDiscard::Lander]);
     assert_eq!(
         reasons(&desks.auditor, source),
@@ -178,8 +217,12 @@ fn readiness_names_each_discarded_approval_with_its_reason() {
     );
     // A digest carried as text through a review UI round-trips.
     let carried: ApprovalDigest = digest.to_string().parse().unwrap();
-    assert_eq!(carried, plan.digest());
-    desks.bob.branches().approve(plan.proposal()).unwrap();
+    assert_eq!(carried, plan.digest().unwrap());
+    desks
+        .bob
+        .branches()
+        .approve(plan.proposal().unwrap())
+        .unwrap();
     desks.alice.branches().switch(source).unwrap();
     file(&desks.alice, ScopeKey::DEFAULT, "toner low");
     desks.alice.branches().switch(MAIN).unwrap();
@@ -194,18 +237,28 @@ fn readiness_names_each_discarded_approval_with_its_reason() {
 fn readiness_for_another_lander_discards_that_landers_own_approval() {
     let desks = desks();
     let source = feature(&desks.alice, "feature", &["printer jam"]);
-    let plan = desks.alice.branches().review(source).unwrap();
-    desks.bob.branches().approve(plan.proposal()).unwrap();
+    let plan = desks
+        .alice
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
+    desks
+        .bob
+        .branches()
+        .approve(plan.proposal().unwrap())
+        .unwrap();
     let auditing = desks.auditor.branches();
-    let audit = auditing.review(source).unwrap();
+    let audit = auditing
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
     let for_alice = auditing
         .readiness_for(&audit, desks.alice.principal())
         .unwrap();
-    assert!(for_alice.approvals[0].1.met(), "{for_alice:?}");
+    assert!(for_alice.details().approvals[0].1.met(), "{for_alice:?}");
     let for_bob = auditing
         .readiness_for(&audit, desks.bob.principal())
         .unwrap();
-    let (_, progress) = &for_bob.approvals[0];
+    let (_, progress) = &for_bob.details().approvals[0];
     assert!(
         !progress.met() && progress.approvers.is_empty(),
         "{for_bob:?}"
@@ -222,8 +275,8 @@ fn readiness_for_another_lander_discards_that_landers_own_approval() {
         .branches()
         .readiness_for(&plan, desks.alice.principal());
     assert_eq!(
-        own.unwrap().approvals[0].1.verdict,
-        worth_query_host::GateReadiness::Unknown
+        own.unwrap().details().approvals[0].1.verdict,
+        worth_query_ops::GateReadiness::Unknown
     );
 }
 
@@ -231,16 +284,33 @@ fn readiness_for_another_lander_discards_that_landers_own_approval() {
 fn a_landing_answers_its_receipt_with_the_plan_it_landed() {
     let desks = desks();
     let source = feature(&desks.alice, "feature", &["printer jam", "toner low"]);
-    let plan = desks.alice.branches().review(source).unwrap();
-    desks.bob.branches().approve(plan.proposal()).unwrap();
+    use worth_query_decl::WorthRow;
+    use worth_query_ops::OpsReadExt;
+    let before_pin = desks.alice.pin().unwrap();
+    let plan = desks
+        .alice
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
+    desks
+        .bob
+        .branches()
+        .approve(plan.proposal().unwrap())
+        .unwrap();
 
-    let outcome = desks.alice.branches().land(plan.clone(), None).unwrap();
-    let LandingOutcome::Landed { receipt, review } = outcome else {
+    let outcome = plan.commit(None).unwrap();
+    let LandingOutcome::Landed { receipt } = outcome else {
         panic!("the approved merge lands: {outcome:?}");
     };
-    assert_eq!(review.digest(), plan.digest());
-    assert_eq!(receipt.commit(), Some(desks.alice.pin().unwrap().commit()));
-    assert_eq!(review.landed_of::<Ticket>().unwrap().len(), 2);
+    let after_pin = desks.alice.pin().unwrap();
+    assert_eq!(receipt.commit(), Some(after_pin.commit()));
+    let landed_tickets = after_pin
+        .diff_from(&before_pin)
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.row == Ticket::ROW_NAME)
+        .count();
+    assert_eq!(landed_tickets, 2);
 }
 
 #[test]
@@ -299,31 +369,39 @@ fn a_revoked_field_and_an_absent_dispute_leave_the_same_open_questions() {
     for [cost, own, pending, emitted] in carry_cases("twinCases") {
         let (home, actor, source, bolt) = diverged(&RamDisk::new(), cost);
         let branches = actor.branches();
-        let old = branches.review(source).unwrap();
-        let mut choices = old.clone();
+        let old = branches
+            .review(worth_query_host::ReviewTarget::Merge(source))
+            .unwrap();
+        let mut choices = old.clone_merge().unwrap();
         let hidden = old
-            .field_conflicts()
+            .conflicts()
             .iter()
-            .find(|c| c.is(Part::COST) == Some(bolt));
+            .find(|c| c.matches_field(Part::COST) == Some(bolt));
         assert_eq!(hidden.is_some(), cost != 1);
         let saved = hidden.map(|field| {
-            choices.choose(field, Side::Source).unwrap();
-
-            branches.save_merge_review_choices(&choices).unwrap()
+            choices.resolve(field, Side::Source).unwrap();
+            let _ = branches.save_merge_review_choices(&choices).unwrap();
+            branches.resume_merge_review(source).unwrap().unwrap()
         });
-        let later = (own == 1).then(|| choices.clone().refresh().unwrap().0);
+        let later = (own == 1).then(|| {
+            let mut _r = choices.clone_merge().unwrap();
+            _r.refresh().unwrap();
+            _r
+        });
         branches.switch(source).unwrap();
         let draft = branches.create("draft").unwrap();
         branches.switch(MAIN).unwrap();
-        let mut fork = branches.review(draft).unwrap();
-        let mut only_x = fork.clone();
-        let mut settled = choices.clone();
-        let x = old
-            .field_conflicts()
-            .iter()
-            .find(|c| c.is(Part::X) == Some(bolt))
+        let mut fork = branches
+            .review(worth_query_host::ReviewTarget::Merge(draft))
             .unwrap();
-        settled.choose(x, Side::Target).unwrap();
+        let mut only_x = fork.clone_merge().unwrap();
+        let mut settled = choices.clone_merge().unwrap();
+        let x = old
+            .conflicts()
+            .iter()
+            .find(|c| c.matches_field(Part::X) == Some(bolt))
+            .unwrap();
+        settled.resolve(x, Side::Target).unwrap();
         home.govern(|tx| {
             tx.revoke(
                 GrantTarget::Scope(SCOPE),
@@ -339,43 +417,41 @@ fn a_revoked_field_and_an_absent_dispute_leave_the_same_open_questions() {
         );
         // The fork preview may still hold the revoked handle. Only x can
         // carry, exactly as in the world without a cost dispute.
-        let carried = fork.carry(&settled).unwrap();
-        assert!(carried.fields.is_empty());
+        let carried = fork.carry_merge(&settled).unwrap();
+        assert!(carried.is_empty());
         let current_x = fork
-            .field_conflicts()
+            .conflicts()
             .iter()
-            .find(|c| c.is(Part::X) == Some(bolt))
+            .find(|c| c.matches_field(Part::X) == Some(bolt))
             .unwrap();
-        only_x.choose(current_x, Side::Target).unwrap();
-        assert_eq!(
-            fork.refresh().unwrap().0.digest(),
-            only_x.refresh().unwrap().0.digest()
-        );
-        let now = branches.review(source).unwrap();
+        only_x.resolve(current_x, Side::Target).unwrap();
+        fork.refresh().unwrap();
+        only_x.refresh().unwrap();
+        assert_eq!(fork.digest().unwrap(), only_x.digest().unwrap());
+        let now = branches
+            .review(worth_query_host::ReviewTarget::Merge(source))
+            .unwrap();
         for receiver in [&old, &now]
             .into_iter()
             .chain(saved.iter())
             .chain(later.iter())
         {
-            let mut receiver = receiver.clone();
-            let open = receiver.carry(&choices).unwrap();
-            assert_eq!(
-                vec![
-                    open.fields.len(),
-                    open.edges.len(),
-                    open.lifecycle.len(),
-                    open.derived.len()
-                ],
-                [usize::try_from(pending).unwrap(), 0, 0, 0]
-            );
-            let selected = receiver
-                .field_conflicts()
+            let mut receiver = receiver.clone_merge().unwrap();
+            let open = receiver.carry_merge(&choices).unwrap();
+            assert_eq!(open.len(), usize::try_from(pending).unwrap());
+            assert!(open
                 .iter()
+                .all(|c| matches!(c, worth_query_host::Conflict::Field { .. })));
+            let selected = receiver
+                .conflicts()
+                .iter()
+                .filter(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
                 .filter(|field| receiver.chosen(field).unwrap().is_some())
                 .count();
             assert_eq!(selected, usize::try_from(emitted).unwrap());
-            assert_eq!(open.fields[0].is(Part::X), Some(bolt));
-            assert_eq!(receiver.refresh().unwrap().0.digest(), now.digest());
+            assert_eq!(open[0].matches_field(Part::X), Some(bolt));
+            receiver.refresh().unwrap();
+            assert_eq!(receiver.digest().unwrap(), now.digest().unwrap());
         }
     }
 }

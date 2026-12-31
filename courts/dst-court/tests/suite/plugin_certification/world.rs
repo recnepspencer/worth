@@ -95,14 +95,20 @@ fn binding(scope: &KmsScope) -> worth_value::SecretBinding<'_> {
 /// supplied, whether or not its item changed since.
 fn mirrored(pinned: &PinnedSnapshot<Shop>) -> Result<Vec<(u64, u64)>, Unchecked> {
     let mut rows = Vec::new();
-    for row in pinned.query_all(Mirrors)? {
+    for row in pinned
+        .query_with(Mirrors, worth_query_host::QueryOptions::All)?
+        .into_rows()
+    {
         let mirror = row.decode()?;
         rows.push((mirror.key, mirror.seq));
     }
-    for row in pinned.query_all(Syncs)? {
+    for row in pinned
+        .query_with(Syncs, worth_query_host::QueryOptions::All)?
+        .into_rows()
+    {
         let synced = match pinned.standing(row.id()?)? {
-            Some(Standing::Current(found)) => Some(found.value().clone()),
-            Some(Standing::Retired(found)) => found.historical().cloned(),
+            Some(Standing::Current { value, .. }) => Some(value),
+            Some(Standing::Retired { historical, .. }) => historical,
             Some(Standing::Open | Standing::Expired { .. }) | None => None,
         };
         rows.extend(synced.map(|row| (row.key, row.seq)));

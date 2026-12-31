@@ -9,19 +9,17 @@ use super::Draft;
 use crate::Error;
 
 impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
-    /// Spends `digest` in nonce space `space` in this attempt's commit;
-    /// `false`, spending nothing, when it is already spent. The read joins
-    /// the attempt's read set, so two actions racing to spend one digest
-    /// never both spend it: the one that runs again finds it spent.
     #[inline]
-    pub fn spend_nonce(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
+    pub(crate) fn spend_nonce_inner(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
         self.inner.spend_nonce(space, digest)
     }
 
-    /// Whether `digest` is spent in nonce space `space`, as this attempt
-    /// leaves it; the read joins the attempt's read set.
     #[inline]
-    pub fn is_nonce_spent(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
+    pub(crate) fn is_nonce_spent_inner(
+        &mut self,
+        space: &str,
+        digest: &[u8],
+    ) -> Result<bool, Error> {
         self.inner.is_nonce_spent(space, digest)
     }
 }

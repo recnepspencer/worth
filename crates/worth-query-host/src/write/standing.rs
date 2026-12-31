@@ -9,31 +9,12 @@ use super::Draft;
 use crate::Error;
 
 impl<P, A> Draft<'_, P, A> {
-    /// Refuses unless `principal` is active as committed when the attempt
-    /// began ([`worth_authz::Error::PrincipalInactive`]).
     #[inline]
-    pub fn require_principal_active(&mut self, principal: EntityId) -> Result<(), Error> {
-        self.inner.require_principal_active(principal)
-    }
-
-    /// The principal `key` names, refused unless it is active.
-    #[inline]
-    pub fn require_principal_key_active(&mut self, key: &[u8]) -> Result<EntityId, Error> {
-        self.inner.require_principal_key_active(key)
-    }
-
-    /// Refuses unless grant `grant` on `target`, held by `subject`, stands
-    /// now for `purpose`, and again if it lapses before the commit seals.
-    #[inline]
-    pub fn require_grant_stands(
+    pub(crate) fn require_principal_key_active_inner(
         &mut self,
-        subject: EntityId,
-        target: GrantTarget,
-        grant: EntityId,
-        purpose: Option<PurposeId>,
-    ) -> Result<(), Error> {
-        self.inner
-            .require_grant_stands(subject, target, grant, purpose)
+        key: &[u8],
+    ) -> Result<EntityId, Error> {
+        self.inner.require_principal_key_active(key)
     }
 
     /// The authenticated principal on whose authority this attempt runs.
@@ -55,7 +36,7 @@ impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
     }
 
     /// The purpose this attempt acts for, if any.
-    pub fn purpose(&self) -> Option<PurposeId> {
+    pub(crate) fn purpose_inner(&self) -> Option<PurposeId> {
         self.inner.view.audience().purpose()
     }
 

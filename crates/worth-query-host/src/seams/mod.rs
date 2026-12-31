@@ -2,7 +2,13 @@
 //! `worth-query-open` and `worth-query-ops` through `worth-query-runtime`.
 //! None of these traits are exported by `worth-query-host`.
 
+mod compute;
 mod draft;
+mod draft_ops;
+mod ops;
+mod ops_live;
+mod read;
+mod read_confined;
 
 use std::sync::Arc;
 
@@ -15,10 +21,10 @@ use worth_query_decl::{
     WorthRecord,
 };
 use worth_query_runtime::{
-    CaseCallback, CaseProducer, Core, Demanded, FamilyInspector, Fenced, Pinned, ProducerStats,
-    Recipe, Recipes, RecordWatchPoller, RuntimeCaseBuilder, RuntimeGovernanceTx, RuntimeHome,
-    RuntimeHomeReview, RuntimeRecipeBuilder, RuntimeScheduleWrite, RuntimeSession, RuntimeSnapshot,
-    ScheduleRegistry,
+    CaseCallback, CaseProducer, CommitLogPage, Core, Demanded, FamilyInspector, Fenced, Pinned,
+    ProducerStats, Recipe, Recipes, RecordWatchPoller, RuntimeCaseBuilder, RuntimeGovernanceTx,
+    RuntimeHome, RuntimeHomeReview, RuntimeRecipeBuilder, RuntimeScheduleWrite, RuntimeSession,
+    RuntimeSnapshot, ScheduleRegistry,
 };
 use worth_relational::{
     CausalBudget, DerivedCauseTree, EffectQuestion, ImpactReport, Reader, Tx, WatchFootprint,
@@ -27,7 +33,7 @@ use worth_value::Value;
 
 use crate::home::{GovernanceTx, Home};
 use crate::read::{Confined, PinnedSnapshot};
-use crate::session::{CommitLogPage, MergeReview, Session};
+use crate::session::{ConflictReview, Session};
 use crate::write::{write_in, Draft};
 use crate::Error;
 
@@ -82,7 +88,7 @@ impl<P> RuntimeHome<P> for Home<P> {
         after: Option<CommitId>,
         limit: usize,
     ) -> Result<Self::LogPage, Error> {
-        crate::session::history_page(core, branch, reader, after, limit)
+        worth_query_runtime::history_page(core, branch, reader, after, limit)
     }
 
     fn branch_divergence(
@@ -96,7 +102,7 @@ impl<P> RuntimeHome<P> for Home<P> {
 }
 
 impl<P: WorthProgram> RuntimeHomeReview<P> for Home<P> {
-    type Review = MergeReview<P>;
+    type Review = ConflictReview<P>;
 
     fn saved_review(
         core: &Arc<Core>,
@@ -229,6 +235,10 @@ impl<P> RuntimeSession<P> for Session<P> {
 
     fn runtime_branch_moves(&self) -> worth_signal::DeliveryCursor<BranchId> {
         self.inner.branch_moves_cursor()
+    }
+
+    fn runtime_follows_moves(&self, moves: &worth_signal::DeliveryCursor<BranchId>) -> bool {
+        self.inner.follows(moves)
     }
 
     fn runtime_follows_branch(&self, branch: BranchId) -> bool {

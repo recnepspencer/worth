@@ -6,7 +6,7 @@ use worth_jobs::{
     JobLimits, JobOptions, JobRun, JobStatus, Parts, PluginSession, SignedJobLease, WorthJob,
 };
 use worth_query_decl::{worth_program, BlobField, BranchAuthorization, EntityRef, EvidenceRef, FamilyAnswer, PartLayout, RebacPolicy, WorthAction, WorthBinaryValue, WorthProducer, WorthEntity, PurposeId};
-use worth_query_host::{Confined, Draft, PinnedSnapshot, Session};
+use worth_query_host::{Confined, Draft, PinnedSnapshot, Session, SnapshotRead};
 
 /// Asks every question of an artifact.
 #[derive(WorthAction)]

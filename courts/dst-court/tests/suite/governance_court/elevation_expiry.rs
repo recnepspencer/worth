@@ -10,12 +10,13 @@ use crate::suite::{governed_home::Tally, one_job};
 use std::sync::Arc;
 use std::time::Duration;
 use worth_query_ops::BreakGlassReason;
+use worth_query_ops::OpsSessionExt;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::{Ability, EntityId, EntityRef, Rights};
 use worth_query_host::{
-    Acted, DisclosedEntity, Error, Folded, Frame, GrantTarget, Home, Live, Pace, PinnedSnapshot,
-    Run, Session, SnapshotRead, MAIN,
+    Acted, DisclosedEntity, Error, Frame, GrantTarget, Home, Live, Pace, PinnedSnapshot, Run,
+    Session, SnapshotRead, MAIN,
 };
 use worth_query_open::RamDisk;
 use worth_query_ops::BreakGlassRequest;
@@ -167,13 +168,13 @@ fn page(
 }
 
 /// A live fold of the costs `session` observes.
-fn fold(session: &Session<Gov>) -> Live<Gov, Items, Folded> {
+fn fold(session: &Session<Gov>) -> Live<Gov, Items> {
     let live = session.live(Items, Pace::immediate()).expect("opens");
-    live.fold(Item::COST)
+    live.with_fold(Item::COST)
 }
 
 /// The fold's count and sum as of a poll now.
-fn folded(live: &mut Live<Gov, Items, Folded>) -> worth_query_host::Aggregate {
+fn folded(live: &mut Live<Gov, Items>) -> worth_query_host::Aggregate {
     live.poll().expect("polls");
     live.folded().expect("a polled fold holds a value")
 }
@@ -191,7 +192,7 @@ fn shown(
     elevated: &Elevated,
     (pinned, total, watch, last): (
         &PinnedSnapshot<Gov>,
-        &mut Live<Gov, Items, Folded>,
+        &mut Live<Gov, Items>,
         &mut Live<Gov, Items>,
         (&mut Vec<DisclosedEntity<Item>>, &mut Option<String>),
     ),

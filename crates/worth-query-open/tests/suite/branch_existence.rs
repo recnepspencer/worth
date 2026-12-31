@@ -8,6 +8,7 @@ use worth_query_host::{
     Acted, BranchId, DurabilityPolicy, Error, ForkGrantCeiling, GrantTarget, Run, Session, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::OpsSessionBranchesExt;
 
 use super::fixture::{
     config, editor_home, entrant, grant, open_on, part, principal, Cad, Edit, EDITOR,
@@ -67,14 +68,18 @@ fn probes(stranger: &Session<Cad>, branch: BranchId) -> Vec<Ability> {
             branch,
         ),
         missing(
-            branches.change_tag(branch, 0, worth_query_host::TagChange::Create(commit)),
+            branches.change_tag(branch, 0, worth_query_ops::TagChange::Create(commit)),
             who,
             branch,
         ),
         missing(branches.switch(branch), who, branch),
         missing(branches.is_speculative(branch), who, branch),
         missing(branches.protection(branch), who, branch),
-        missing(branches.review(branch), who, branch),
+        missing(
+            branches.review(worth_query_host::ReviewTarget::Merge(branch)),
+            who,
+            branch,
+        ),
         missing(
             branches
                 .governed(
@@ -113,7 +118,7 @@ fn an_unknown_branch_refuses_exactly_as_one_the_principal_may_not_enter() {
     let head = editor.pin().unwrap().commit();
     editor
         .branches()
-        .change_tag(hidden, 0, worth_query_host::TagChange::Create(head))
+        .change_tag(hidden, 0, worth_query_ops::TagChange::Create(head))
         .unwrap();
     let stranger = entrant(&home, "stranger");
     // It may merge into main, so previewing a merge from a branch asks
@@ -148,11 +153,11 @@ fn a_session_shut_out_of_its_own_line_learns_nothing_of_another() {
     let undo = &session;
     for line in [hidden, unknown] {
         assert_eq!(
-            missing(undo.checkout_history(line), stranger, line),
+            missing(undo.history().checkout(line), stranger, line),
             Ability::Enter
         );
     }
-    assert!(undo.redo_choices(&seen).unwrap().is_empty());
+    assert!(undo.history().futures(&seen).unwrap().is_empty());
 }
 
 #[test]
@@ -175,18 +180,27 @@ fn a_session_shut_out_of_its_own_line_learns_nothing_of_a_truncated_one() {
             .unwrap();
     };
     set(0);
-    editor.undo(&editor.branch_head().unwrap()).unwrap();
-    let truncated = editor.lines().unwrap()[0].line();
-    editor.checkout_history(truncated).unwrap();
+    editor
+        .history()
+        .undo(&editor.branch_head().unwrap())
+        .unwrap();
+    let truncated = editor.history().lines().unwrap()[0].line();
+    editor.history().checkout(truncated).unwrap();
     set(9);
-    editor.checkout_history(MAIN).unwrap();
-    let offers = editor.redo_choices(&editor.branch_head().unwrap()).unwrap();
-    let offer = offers.iter().find(|o| o.line() == truncated).unwrap();
+    editor.history().checkout(MAIN).unwrap();
+    let offers = editor
+        .history()
+        .futures(&editor.branch_head().unwrap())
+        .unwrap();
+    assert!(offers.contains(&truncated));
     for y in 1..4 {
         set(y);
-        editor.undo(&editor.branch_head().unwrap()).unwrap();
+        editor
+            .history()
+            .undo(&editor.branch_head().unwrap())
+            .unwrap();
     }
-    let lines = editor.lines().unwrap();
+    let lines = editor.history().lines().unwrap();
     assert!(
         lines.iter().all(|line| line.line() != truncated),
         "{lines:?}"
@@ -201,13 +215,17 @@ fn a_session_shut_out_of_its_own_line_learns_nothing_of_a_truncated_one() {
     let undo = &session;
     for line in [truncated, unknown] {
         assert_eq!(
-            missing(undo.checkout_history(line), stranger, line),
+            missing(undo.history().checkout(line), stranger, line),
             Ability::Enter
         );
     }
     assert_eq!(
-        missing(undo.redo_to(offer), stranger, truncated),
+        missing(
+            undo.history().redo_line(&seen, truncated),
+            stranger,
+            truncated
+        ),
         Ability::Enter
     );
-    assert!(undo.redo_choices(&seen).unwrap().is_empty());
+    assert!(undo.history().futures(&seen).unwrap().is_empty());
 }

@@ -2,9 +2,11 @@
 use crate::suite::fixture::datums::*;
 use crate::suite::one_job::SaveOnce;
 use worth_query_decl::{Ability, NameStanding, Rights};
-use worth_query_host::{Grant, GrantTarget, Picked, SnapshotRead, MAIN};
+use worth_query_host::{Grant, GrantTarget, SnapshotRead, MAIN};
 use worth_query_open::RamDisk;
+use worth_query_ops::Picked;
 use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
 #[test]
 fn clear_keeps_the_authored_birth_through_retirement_and_undo() {
@@ -34,7 +36,7 @@ fn clear_keeps_the_authored_birth_through_retirement_and_undo() {
         .broken_references::<Resolve, _>(w.model)
         .unwrap()
         .is_empty());
-    s.undo(&s.branch_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert!(
         matches!(s.pin().unwrap().picked(anchor, Anchor::TARGET).unwrap(), Picked::Holder(id) if id == w.root)
     );
@@ -154,10 +156,9 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
     );
     let left = pin.named::<Faces>(w.left).unwrap();
     let right = pin.named::<Faces>(w.right).unwrap();
-    s.preview_act::<Edit, _, _>(
-        s.principal(),
-        None,
-        |d| d.set(first, Usage::TARGET, left),
+    s.preview(
+        worth_query_host::Run::fresh(s.principal(), Edit {}),
+        |d, _| d.set(first, Usage::TARGET, left),
         |_, v| {
             let v = v.part::<Geometry>();
             assert!(matches!(v.picked(first,Usage::TARGET)?,Picked::Holder(id) if id == w.left));
@@ -171,7 +172,7 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
     edit(&s, |d| d.set(first, Usage::TARGET, left)).unwrap();
     assert_eq!(inspect(), held_by(w.left));
     counts.push(count(false));
-    s.undo(&s.branch_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(inspect(), 2);
     assert_eq!(count(false), 2);
     edit(&s, |d| d.set(first, Usage::TARGET, left)).unwrap();

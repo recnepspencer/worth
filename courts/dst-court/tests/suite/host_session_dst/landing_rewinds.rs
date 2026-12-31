@@ -15,6 +15,7 @@ use worth_query_host::{
     Acted, BranchId, CommitId, Error, HistoryStep, Home, Receipt, Run, Session, SnapshotRead, MAIN,
 };
 use worth_query_open::RamDisk;
+use worth_query_ops::OpsSessionBranchesExt;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Landing {
@@ -87,7 +88,7 @@ fn land(landing: Landing, count: usize) -> Landed {
         .collect();
     match landing {
         Landing::Merge => merge(&alice, feature),
-        Landing::Adoption => drop(commit(gesture.adopt())),
+        Landing::Adoption => drop(commit(gesture.adopt(None))),
     }
     Landed {
         disk,
@@ -143,6 +144,7 @@ impl Landed {
     fn undo(&self) {
         let step = self
             .alice
+            .history()
             .undo(&self.alice.branch_head().expect("observe history head"));
         assert!(
             matches!(step, Ok(HistoryStep::Moved { selected: true, .. })),
@@ -210,15 +212,18 @@ fn rewinds(landing: Landing, count: usize, steps: &[(bool, bool, Since)]) {
         match (undo, again && landing == Landing::Merge) {
             (true, true) => world.reapply(standing),
             (true, false) => {
+                let observed = world.alice.branch_head().expect("rewound head");
                 let choices = world
                     .alice
-                    .redo_choices(&world.alice.branch_head().expect("rewound head"))
+                    .history()
+                    .futures(&observed)
                     .expect("redo choices");
-                let offer = choices
-                    .iter()
-                    .find(|o| o.line() == MAIN)
-                    .expect("in-place redo");
-                let redone = world.alice.redo_to(offer).expect("redo");
+                assert!(choices.contains(&MAIN), "in-place redo");
+                let redone = world
+                    .alice
+                    .history()
+                    .redo_line(&observed, MAIN)
+                    .expect("redo");
                 assert_eq!(
                     world
                         .alice
@@ -297,19 +302,23 @@ fn taking_a_landing_back_still_needs_every_row_it_wrote() {
     };
     refused(
         alice
+            .history()
             .undo(&alice.branch_head().expect("observe history head"))
             .map(drop),
     );
     refused(alice.branches().revert_commit(landing).map(drop));
-    bob.undo(&bob.branch_head().expect("observe history head"))
+    bob.history()
+        .undo(&bob.branch_head().expect("observe history head"))
         .expect("its author may undo it");
     refused(
         alice
+            .history()
             .redo(&alice.branch_head().expect("observe history head"))
             .map(drop),
     );
     refused(alice.branches().reapply_undone_merge(landing).map(drop));
-    bob.redo(&bob.branch_head().expect("observe history head"))
+    bob.history()
+        .redo(&bob.branch_head().expect("observe history head"))
         .expect("or redo it");
     assert_eq!(amount(&bob, private), 1);
     assert_eq!(head(&bob), landing);

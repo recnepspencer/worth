@@ -1,5 +1,6 @@
 use super::*;
 use worth_query_ops::OpsDraftExt;
+use worth_query_ops::{OpsDraftAdvancedExt, PinnedSnapshotOpsExt};
 
 #[test]
 fn persistent_names_cannot_change_while_a_class_is_frozen() {
@@ -118,7 +119,10 @@ fn a_name_only_change_is_checked_in_previews_and_at_landing() {
             state(&s, &rows, ItemState::Released);
         }
         let before = s.pin().unwrap().commit();
-        frozen(branches.review(feature), rows.item.id());
+        frozen(
+            branches.review(worth_query_host::ReviewTarget::Merge(feature)),
+            rows.item.id(),
+        );
         frozen(branches.merge_branch(feature, None, None), rows.item.id());
         assert_eq!(s.pin().unwrap().commit(), before);
         assert_eq!(s.pin().unwrap().name_of(rows.note.id()).unwrap(), None);

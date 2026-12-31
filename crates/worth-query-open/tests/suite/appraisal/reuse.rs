@@ -3,8 +3,11 @@
 use super::super::fixture::budget;
 use super::*;
 use crate::suite::one_job::AskOnce;
-use worth_query_host::{CancellationSource, SnapshotRead};
+use worth_query_host::SnapshotRead;
 use worth_query_open::{ExecutionProfile, MemoBudget};
+use worth_query_ops::CancellationSource;
+use worth_query_ops::OpsDraftAdvancedExt;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 const EDITS: u64 = 32;
 const HIDDEN: worth_query_decl::ScopeKey = EDITED_ELSEWHERE[0];
@@ -18,22 +21,24 @@ enum Seen {
 
 /// The verdict on `row` at the head, with the units its walk was charged.
 fn read(s: &Session<Bank>, row: Row) -> (Seen, u64) {
-    s.compute_job(
-        budget(1_000_000, 1 << 24),
-        CancellationSource::new().token(),
-    )
-    .unwrap()
-    .run(|ctx| {
-        let seen = match ctx.snapshot().standing_with(row, ctx.work())? {
-            None => Seen::Absent,
-            Some(Standing::Current(price)) => Seen::Current(*price.value()),
-            Some(Standing::Retired(_)) => Seen::Retired,
-            Some(_) => panic!("neither open nor expired"),
-        };
-        Ok((seen, ctx.work().ledger().work_units()))
-    })
-    .unwrap()
-    .0
+    s.pin()
+        .unwrap()
+        .compute_job(
+            budget(1_000_000, 1 << 24),
+            CancellationSource::new().token(),
+        )
+        .unwrap()
+        .run(|ctx| {
+            let seen = match ctx.standing(row)? {
+                None => Seen::Absent,
+                Some(Standing::Current { value: price, .. }) => Seen::Current(price),
+                Some(Standing::Retired { .. }) => Seen::Retired,
+                Some(_) => panic!("neither open nor expired"),
+            };
+            Ok((seen, ctx.work().ledger().work_units()))
+        })
+        .unwrap()
+        .0
 }
 
 fn note(s: &Session<Bank>, lot: Lot, notes: std::ops::Range<u64>) {
@@ -158,8 +163,8 @@ fn hidden_again(reads: &[usize]) -> Vec<Seen> {
         }
         if reads.contains(&step) {
             seen.push(match s.pin().unwrap().standing(row).unwrap() {
-                Some(Standing::Current(found)) => Seen::Current(*found.value()),
-                Some(Standing::Retired(_)) => Seen::Retired,
+                Some(Standing::Current { value: found, .. }) => Seen::Current(found),
+                Some(Standing::Retired { .. }) => Seen::Retired,
                 _ => Seen::Absent,
             });
         }
@@ -198,7 +203,7 @@ fn a_warm_nested_reading_still_binds_the_rights_it_needed() {
     let row = edit(&s, lot, |d| Ok(d.request_answer::<Offer>(lot)?.row()));
     assert!(matches!(
         s.pin().unwrap().standing(row).unwrap(),
-        Some(Standing::Current(quote)) if *quote.value() == 14
+        Some(Standing::Current { value: quote, .. }) if quote == 14
     ));
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     assert!(viewer.pin().unwrap().exists(row).unwrap());
@@ -231,7 +236,7 @@ fn a_grandchild_that_changed_back_retires_the_original_offer_after_recovery() {
     let pin = home.session(who).unwrap().pin().unwrap();
     assert_eq!(pin.once::<Quote>(lot).unwrap(), 14);
     assert!(
-        matches!(pin.standing(row).unwrap(), Some(Standing::Retired(value)) if value.historical() == Some(&14))
+        matches!(pin.standing(row).unwrap(), Some(Standing::Retired { historical: value }) if value == Some(14))
     );
 }
 
@@ -250,16 +255,18 @@ fn a_merged_offer_keeps_the_history_of_its_grandchild_on_the_source() {
         }
         branches.switch(MAIN).unwrap();
         edit(&s, lot, |d| d.set(lot, Property::NOTE, 1));
-        let review = branches.review(source).unwrap();
+        let review = branches
+            .review(worth_query_host::ReviewTarget::Merge(source))
+            .unwrap();
         branches
-            .merge_branch(source, Some(review.digest()), None)
+            .merge_branch(source, Some(review.digest().unwrap()), None)
             .unwrap();
         let pin = s.pin().unwrap();
         let seen = pin.standing(row).unwrap();
         if changes_back {
-            assert!(matches!(seen, Some(Standing::Retired(_))));
+            assert!(matches!(seen, Some(Standing::Retired { .. })));
         } else {
-            assert!(matches!(seen, Some(Standing::Current(value)) if *value.value() == 14));
+            assert!(matches!(seen, Some(Standing::Current { value, .. }) if value == 14));
         }
     }
 }

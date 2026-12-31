@@ -1,5 +1,5 @@
 use worth_query_decl::EntityId;
-use worth_query_host::MemoWriter;
+use worth_query_ops::MemoWriter;
 
 fn doors<P>(writer: &MemoWriter<P>, who: EntityId) {
     let _ = writer.session(who);

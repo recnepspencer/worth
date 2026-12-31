@@ -3,6 +3,7 @@ use super::fixture::{editor_home, entrant, Part, Screening};
 use super::live_frames::{edit, install, offered, vector};
 use super::live_queries::insert;
 use worth_query_host::{Accepted, DisplayQuestion, ExecutionStop, JobEnd, JobStanding};
+use worth_query_ops::OpsSessionExt;
 
 #[path = "../../../worth-signal/tests/suite/quint_traces/itf.rs"]
 mod itf;

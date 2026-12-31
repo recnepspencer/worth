@@ -25,7 +25,7 @@ fn field_of(core: &Core, table: TableId, aspect: SchemaAspectId) -> Option<Field
 }
 
 impl crate::read::PinnedCore {
-    pub(super) fn lineage_of<E: WorthEntity>(
+    pub(crate) fn lineage_of<E: WorthEntity>(
         &self,
         entity: EntityRef<E>,
     ) -> Result<Option<EntityLineage<EntityRef<E>>>, Error> {

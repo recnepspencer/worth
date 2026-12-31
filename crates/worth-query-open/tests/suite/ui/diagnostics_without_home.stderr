@@ -1,35 +1,35 @@
 error[E0599]: no method named `diagnostics` found for reference `&Session<declared::Jobs>` in the current scope
-  --> tests/suite/ui/diagnostics_without_home.rs:17:21
+  --> tests/suite/ui/diagnostics_without_home.rs:18:21
    |
-17 |     let _ = session.diagnostics();
+18 |     let _ = session.diagnostics();
    |                     ^^^^^^^^^^^ method not found in `&Session<declared::Jobs>`
 
 error[E0599]: no method named `diagnostics` found for reference `&PinnedSnapshot<declared::Jobs>` in the current scope
-  --> tests/suite/ui/diagnostics_without_home.rs:18:17
+  --> tests/suite/ui/diagnostics_without_home.rs:19:17
    |
-18 |     let _ = pin.diagnostics();
+19 |     let _ = pin.diagnostics();
    |                 ^^^^^^^^^^^ method not found in `&PinnedSnapshot<declared::Jobs>`
 
 error[E0599]: no method named `diagnostics` found for reference `&PreviewSnapshot<'_, declared::Jobs>` in the current scope
-  --> tests/suite/ui/diagnostics_without_home.rs:19:21
+  --> tests/suite/ui/diagnostics_without_home.rs:20:21
    |
-19 |     let _ = preview.diagnostics();
+20 |     let _ = preview.diagnostics();
    |                     ^^^^^^^^^^^ method not found in `&PreviewSnapshot<'_, declared::Jobs>`
 
 error[E0599]: no method named `diagnostics` found for reference `&JobContext<'_, declared::Jobs>` in the current scope
-  --> tests/suite/ui/diagnostics_without_home.rs:20:17
+  --> tests/suite/ui/diagnostics_without_home.rs:21:17
    |
-20 |     let _ = job.diagnostics();
+21 |     let _ = job.diagnostics();
    |                 ^^^^^^^^^^^ method not found in `&JobContext<'_, declared::Jobs>`
 
 error[E0599]: no method named `diagnostics` found for reference `&Confined<'_, declared::Jobs, declared::Bill>` in the current scope
-  --> tests/suite/ui/diagnostics_without_home.rs:21:18
+  --> tests/suite/ui/diagnostics_without_home.rs:22:18
    |
-21 |     let _ = memo.diagnostics();
+22 |     let _ = memo.diagnostics();
    |                  ^^^^^^^^^^^ method not found in `&Confined<'_, declared::Jobs, declared::Bill>`
 
 error[E0599]: no method named `diagnostics` found for reference `&ProducerReads<'_, declared::Cost>` in the current scope
-  --> tests/suite/ui/diagnostics_without_home.rs:22:19
+  --> tests/suite/ui/diagnostics_without_home.rs:23:19
    |
-22 |     let _ = reads.diagnostics();
+23 |     let _ = reads.diagnostics();
    |                   ^^^^^^^^^^^ method not found in `&ProducerReads<'_, declared::Cost>`

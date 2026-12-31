@@ -4,7 +4,9 @@ mod answers;
 mod backup;
 mod cases;
 mod fenced;
+mod log;
 pub(crate) mod observed;
+mod ops_types;
 mod pinned;
 mod recipe;
 mod records;
@@ -38,7 +40,14 @@ pub use backup::{
 };
 pub use cases::{CaseProducer, Cases, Installed};
 pub use fenced::{discloses_alike, DisclosureFingerprint, Fenced, InspectionRevision, Mark};
+pub use log::{
+    history_page, page as commit_log_page, session_history_page, CommitLogPage, CommitRecord,
+};
 pub use observed::ObservedValue;
+pub use ops_types::{
+    BrokenPick, Gap, LiveId, LiveStats, NeighborBatch, PairQuery, Picked, ProtectedBranch,
+    QueryPlan, SignedMergeReceipt, SignedMergeStatus, SignedTotal, TagChange, WalkRelation,
+};
 pub use pinned::{again, FieldRevision, Pinned};
 pub use recipe::{
     ends_request, head_decides, passing, Asks, Call, Evidence, Question, Recipe, Recipes,
@@ -55,10 +64,14 @@ pub use schedules::{
     ScheduleRegistration, ScheduleRegistry,
 };
 pub use seams::{
-    case_output_from_confined, case_output_into_row, CaseCallback, CaseOutput, EffectField,
-    FamilyInspector, RecordWatchPoller, RuntimeCaseBuilder, RuntimeDraft, RuntimeGovernanceTx,
-    RuntimeHome, RuntimeHomeReview, RuntimeRecipeBuilder, RuntimeRefTransaction,
-    RuntimeScheduleWrite, RuntimeSession, RuntimeSessionSupply, RuntimeSnapshot,
+    case_output_from_confined, case_output_into_row, CaseCallback, CaseOutput, ChangesDriver,
+    EffectField, FamilyInspector, LiveFoldDriver, LiveSettledDriver, RawSettledDelta,
+    RawSettledFrame, RawSettledPage, RecordWatchPoller, RuntimeBranchesOps, RuntimeCaseBuilder,
+    RuntimeCommitted, RuntimeComputeOps, RuntimeConflictReviewOps, RuntimeDraft, RuntimeDraftOps,
+    RuntimeGovernanceTx, RuntimeHome, RuntimeHomeReview, RuntimeLive, RuntimeLiveGroup,
+    RuntimeQueryPage, RuntimeReadOps, RuntimeReadiness, RuntimeRecipeBuilder,
+    RuntimeRefTransaction, RuntimeRefTxOps, RuntimeScheduleWrite, RuntimeSession,
+    RuntimeSessionOps, RuntimeSessionSupply, RuntimeSnapshot, SignedPlanState, StagedSignedState,
 };
 pub use standing::{Occupancy, Retiring, Standing};
 pub use standing_binding::{StandingBinding, StandingBindings};

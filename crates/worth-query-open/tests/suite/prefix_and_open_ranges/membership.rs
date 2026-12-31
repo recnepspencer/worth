@@ -1,5 +1,6 @@
 use super::{lexicon, QueryPlan, Word, WorthQuery, RANKS, TEXTS};
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsQueryPageExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 #[derive(WorthQuery)]

@@ -1,8 +1,10 @@
 //! Tag writes compare the branch-local target inside the publication fence.
 
 use std::sync::Barrier;
-use worth_query_host::{Acted, CommitId, Run, Session, TagChange, MAIN};
+use worth_query_host::{Acted, CommitId, Run, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::OpsSessionBranchesExt;
+use worth_query_ops::TagChange;
 
 use super::fixture::{config, open_on, part, principal, Cad, Edit, EDITOR};
 

@@ -12,6 +12,7 @@ fn only_declared_operations_mount_and_protocol_handlers_get_no_session() {
     cases.compile_fail("tests/suite/ui/foreign.rs");
     cases.compile_fail("tests/suite/ui/mismatched_codec.rs");
     cases.compile_fail("tests/suite/ui/protocol_session.rs");
+    cases.compile_fail("tests/suite/ui/field_bearing_media_action.rs");
 }
 
 #[test]

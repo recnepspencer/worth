@@ -4,6 +4,7 @@
 use worth_query_decl::{
     decode_admitted, encode_column, DecodeBudget, EntityId, EntityRef, NoRefusal, WorthBinaryValue,
 };
+use worth_query_host::SnapshotRead;
 use worth_query_host::{Confined, Demanded, DisplayProducer, Home, RawBytes};
 use worth_query_open::{HomeBuilder, HomeConfig, Media};
 
@@ -94,12 +95,22 @@ pub fn count_parts(
     let len = |n: usize| u64::try_from(n).unwrap();
     Ok(match &asked.count {
         Count::Page => len(c.query(PartsByName)?.rows().len()),
-        Count::All => len(c.query_all(PartsByName)?.len()),
-        Count::First => match c.query_all(PartsByName)?.first() {
+        Count::All => len(c
+            .query_with(PartsByName, worth_query_host::QueryOptions::All)?
+            .into_rows()
+            .len()),
+        Count::First => match c
+            .query_with(PartsByName, worth_query_host::QueryOptions::All)?
+            .into_rows()
+            .first()
+        {
             Some(row) => x(row.view()?.x),
             None => 0,
         },
-        Count::AtX(x) => len(c.query_all(PartsAtX { x: *x })?.len()),
+        Count::AtX(x) => len(c
+            .query_with(PartsAtX { x: *x }, worth_query_host::QueryOptions::All)?
+            .into_rows()
+            .len()),
         Count::Costly => len(c.query(Costly { at_least: 0 })?.rows().len()),
         Count::X(id) => x(c.view(*id)?.x),
         Count::Cost(id) => x(c.field(*id, Part::COST)?.present().unwrap_or_default()),
@@ -192,7 +203,10 @@ impl DisplayProducer for Screening {
 pub fn screened(home: HomeBuilder<Cad>) -> HomeBuilder<Cad> {
     home.bind_recipe::<Screening>(|c, row| {
         let x = c.field(*row, Part::X)?.present().unwrap_or_default();
-        let pending = c.query_all(PartsAtX { x: -1 })?.len();
+        let pending = c
+            .query_with(PartsAtX { x: -1 }, worth_query_host::QueryOptions::All)?
+            .into_rows()
+            .len();
         Ok(u64::try_from(x).unwrap() + u64::try_from(pending).unwrap())
     })
 }

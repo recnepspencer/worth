@@ -5,6 +5,7 @@ use super::*;
 use std::sync::{mpsc, Barrier};
 use std::thread;
 use std::time::Duration;
+use worth_query_ops::OpsCommittedExt;
 
 const ROUNDS: usize = 40;
 

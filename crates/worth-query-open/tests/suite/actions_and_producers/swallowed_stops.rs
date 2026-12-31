@@ -119,7 +119,9 @@ fn world() -> World {
 impl World {
     fn preview(&self) -> Result<(), Error> {
         let branches = self.session.branches();
-        branches.review(self.feature).map(drop)
+        branches
+            .review(worth_query_host::ReviewTarget::Merge(self.feature))
+            .map(drop)
     }
 
     fn count(&self) -> Result<Option<u64>, Error> {

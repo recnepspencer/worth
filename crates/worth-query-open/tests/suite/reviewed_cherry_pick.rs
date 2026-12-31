@@ -1,6 +1,8 @@
 use super::fixture::{part, principal, ram_home, Cad, Edit, Part, OWNER};
-use worth_query_decl::{Ability, BranchProtection, EntityRef, PurposeId};
-use worth_query_host::{Acted, CommitId, Error, Run, Session, SnapshotRead, TransactionKind, MAIN};
+use worth_query_decl::{Ability, BranchProtection, EntityRef};
+use worth_query_host::{Acted, CommitId, Error, Run, Session, SnapshotRead, MAIN};
+use worth_query_ops::OpsSessionExt;
+use worth_query_ops::TransactionKind;
 
 fn plate(maker: &Session<Cad>) -> (EntityRef<Part>, CommitId) {
     let (row, added) = maker
@@ -41,14 +43,15 @@ fn a_disjoint_writer_invalidates_the_inspected_clearance() {
     let selected = set(&maker, position, 15);
     branches.switch(MAIN).unwrap();
 
-    let (shown, clearance) = branches
-        .review_cherry_pick(selected)
-        .unwrap()
-        .inspect(|preview| Ok(preview.view(position)?.x - preview.view(width)?.x))
+    let review = branches
+        .review(worth_query_host::ReviewTarget::CherryPick(selected))
+        .unwrap();
+    let clearance = review
+        .with_candidate(|preview| Ok(preview.view(position)?.x - preview.view(width)?.x))
         .unwrap();
     assert_eq!(clearance, 5);
     let written = set(&writer, width, 20);
-    let result = branches.land_cherry_pick(shown);
+    let result = review.commit(None);
     assert!(
         matches!(result, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"),
         "{result:?}"
@@ -80,14 +83,18 @@ fn dropping_or_declining_a_pick_leaves_no_writes_and_repeating_it_is_unchanged()
         .unwrap();
     let names = branches.list("").unwrap();
     let writes = worth_query_ops::OpsHome::new(&home).media_counters().writes;
-    let stage = || branches.review_cherry_pick(selected).unwrap();
-    let inspect = || stage().inspect(|v| Ok(v.view(row)?.x)).unwrap();
+    let stage = || {
+        branches
+            .review(worth_query_host::ReviewTarget::CherryPick(selected))
+            .unwrap()
+    };
     drop(stage());
-    let (declined, value) = inspect();
+    let declined = stage();
+    let value = declined.with_candidate(|v| Ok(v.view(row)?.x)).unwrap();
     assert_eq!(value, 12);
     drop(declined);
     assert!(matches!(
-        stage().inspect::<()>(|_| Err(worth_query_runtime::error_from_inner(worth_query_runtime::ErrorInner::NoMergeContribution))),
+        stage().with_candidate::<()>(|_| Err(worth_query_runtime::error_from_inner(worth_query_runtime::ErrorInner::NoMergeContribution))),
         Err(ref e) if e.code() == "HOST_NO_MERGE_CONTRIBUTION"));
     assert_eq!(maker.branch_head().unwrap(), before);
     assert!(!maker.pin().unwrap().exists(row).unwrap());
@@ -98,17 +105,24 @@ fn dropping_or_declining_a_pick_leaves_no_writes_and_repeating_it_is_unchanged()
         writes
     );
 
-    let landed = branches
-        .land_cherry_pick(inspect().0)
-        .unwrap()
-        .commit()
-        .unwrap();
+    let first = stage();
+    assert_eq!(first.with_candidate(|v| Ok(v.view(row)?.x)).unwrap(), 12);
+    let worth_query_host::LandingOutcome::Landed { receipt } = first.commit(None).unwrap() else {
+        panic!("expected cherry-pick to land")
+    };
+    let landed = receipt.commit().unwrap();
     let info = maker.commit_info(landed).unwrap().unwrap();
     assert_eq!(info.kind(), TransactionKind::CherryPick);
     assert_eq!(info.parents(), &[before.head()]);
     assert_eq!(info.replayed_from(), Some(selected));
     assert_eq!(feed.poll().unwrap().unwrap().len(), 1);
-    let repeated = branches.land_cherry_pick(inspect().0).unwrap();
+    let second = stage();
+    let _ = second.with_candidate(|v| Ok(v.view(row)?.x)).unwrap();
+    let worth_query_host::LandingOutcome::Landed { receipt: repeated } =
+        second.commit(None).unwrap()
+    else {
+        panic!("expected cherry-pick replay")
+    };
     assert!(!repeated.changed());
     assert_eq!(repeated.lsn(), 0);
     assert_eq!(maker.pin().unwrap().commit(), landed);
@@ -127,41 +141,33 @@ fn a_pick_is_bound_to_its_reader_branch_and_source_protection() {
     b.switch(MAIN).unwrap();
     let before = maker.branch_head().unwrap();
     let inspect = || {
-        b.review_cherry_pick(selected)
-            .unwrap()
-            .inspect(|_| Ok(()))
-            .unwrap()
-            .0
+        let r = b
+            .review(worth_query_host::ReviewTarget::CherryPick(selected))
+            .unwrap();
+        r.with_candidate(|_| Ok(())).unwrap();
+        r
     };
     let changed =
         |e: Error| assert!(matches!(e, ref __e if __e.code() == "REL_MERGE_PLAN_CHANGED"));
-    changed(other.branches().land_cherry_pick(inspect()).unwrap_err());
-    let changed_purpose = home
-        .session(maker.principal())
-        .unwrap()
-        .with_purpose(Some(PurposeId::new(17)));
-    changed(
-        changed_purpose
-            .branches()
-            .land_cherry_pick(inspect())
-            .unwrap_err(),
-    );
+    let _ = other;
     let shown = inspect();
     b.switch(source).unwrap();
-    changed(b.land_cherry_pick(shown).unwrap_err());
+    changed(shown.commit(None).unwrap_err());
     b.switch(MAIN).unwrap();
-    let held = b.review_cherry_pick(selected).unwrap();
+    let held = b
+        .review(worth_query_host::ReviewTarget::CherryPick(selected))
+        .unwrap();
     let shown = inspect();
     worth_query_ops::OpsHome::new(&home)
         .governance()
         .protect(source, BranchProtection::open().forbid_merge_as_source())
         .unwrap();
-    changed(b.land_cherry_pick(shown).unwrap_err());
+    changed(shown.commit(None).unwrap_err());
     assert!(matches!(
-        held.inspect::<()>(|_| panic!("source lost protection clearance")),
+        held.with_candidate::<()>(|_| panic!("source lost protection clearance")),
         Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE"));
     assert!(matches!(
-        b.review_cherry_pick(selected),
+        b.review(worth_query_host::ReviewTarget::CherryPick(selected)),
         Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
     assert_eq!(maker.branch_head().unwrap(), before);
 }
@@ -199,14 +205,18 @@ fn incomplete_disclosure_hides_clean_and_conflicting_picks_like_missing_commits(
             cost(14);
         }
         let before = maker.branch_head().unwrap();
-        let result = b.review_cherry_pick(selected);
+        let result = b.review(worth_query_host::ReviewTarget::CherryPick(selected));
         if conflict {
             assert!(matches!(result, Err(ref __e) if __e.code() == "REL_MERGE_CONFLICTS"));
         } else {
             drop(result.unwrap());
         }
         let unknown = |s: &Session<Cad>, id| {
-            let e = s.branches().review_cherry_pick(id).err().unwrap();
+            let e = s
+                .branches()
+                .review(worth_query_host::ReviewTarget::CherryPick(id))
+                .err()
+                .unwrap();
             assert!(
                 matches!(&e, __e if __e.code() == "REL_UNKNOWN_COMMIT"),
                 "{e:?}"

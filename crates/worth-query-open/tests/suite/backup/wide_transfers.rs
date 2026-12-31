@@ -58,7 +58,7 @@ pub fn noise(len: usize, seed: u64) -> Vec<u8> {
 /// Commits one sheet whose drawing holds `bytes`, in a single commit.
 pub fn draw(home: &Home<Sheets>, who: EntityId, number: u64, bytes: &[u8]) -> EntityRef<Sheet> {
     let session = home.session(who).unwrap();
-    let mut writer = session.blob_writer().unwrap();
+    let mut writer = session.upload_blob().unwrap();
     for chunk in bytes.chunks(MIB) {
         writer.push(chunk).unwrap();
     }

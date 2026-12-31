@@ -11,11 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{EntityId, PurposeId, Timestamp};
-use worth_query_host::{
-    BranchId, ChangeKind, Changes, CommitId, DeliveryCursor, Frame, Home, RowChange, Session,
-};
-use worth_query_ops::{InspectionRevision, OpsHome};
-use worth_signal::SharedWindow;
+use worth_query_host::{BranchId, ChangeKind, CommitId, Frame, Home, RowChange, Session};
+use worth_query_ops::{Changes, InspectionRevision, OpsHome, OpsSessionExt};
+use worth_signal::{DeliveryCursor, SharedWindow};
 
 pub use model::{BranchView, CommitView, DockModel, HealthView, InspectorView, LineView};
 
@@ -320,7 +318,7 @@ impl<P: worth_query_decl::WorthProgram> DevToolsDock<P> {
                 current: *id == branch,
             })
             .collect();
-        let lines = (session.lines()?.iter())
+        let lines = (session.history().lines()?.iter())
             .map(|line| LineView {
                 name: None,
                 line: line.line(),
@@ -328,7 +326,7 @@ impl<P: worth_query_decl::WorthProgram> DevToolsDock<P> {
                 commit: line.forked_at(),
             })
             .collect();
-        let bookmarks = (session.bookmarks()?.iter())
+        let bookmarks = (session.history().bookmarks()?.iter())
             .map(|mark| LineView {
                 name: Some(mark.name().to_owned()),
                 line: mark.origin(),

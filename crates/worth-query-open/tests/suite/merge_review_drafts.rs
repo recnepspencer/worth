@@ -1,4 +1,5 @@
 //! Review choices belong to a reader and two specific branch heads.
+use worth_query_ops::OpsSessionBranchesExt;
 mod decisions;
 mod landing;
 mod references;
@@ -41,15 +42,18 @@ fn partial(
     source: BranchId,
     bolt: EntityRef<Part>,
     side: Side,
-) -> worth_query_host::MergeReview<Cad> {
-    let review = actor.branches().review(source).unwrap();
-    let mut choices = review.clone();
-    let field = review
-        .field_conflicts()
-        .iter()
-        .find(|c| c.is(Part::COST) == Some(bolt))
+) -> worth_query_host::ConflictReview<Cad> {
+    let review = actor
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))
         .unwrap();
-    choices.choose(field, side).unwrap();
+    let mut choices = review.clone_merge().unwrap();
+    let field = review
+        .conflicts()
+        .iter()
+        .find(|c| c.matches_field(Part::COST) == Some(bolt))
+        .unwrap();
+    choices.resolve(field, side).unwrap();
     choices
 }
 
@@ -61,15 +65,25 @@ fn partial_choices_survive_reopen_without_moving_heads_and_land_once() {
     let choices = partial(&actor, source, bolt, Side::Source);
     let branches = actor.branches();
     let before = actor.pin().unwrap().commit();
-    let preview = choices.clone().refresh().unwrap().0;
+    let preview = {
+        let mut _r = choices.clone_merge().unwrap();
+        _r.refresh().unwrap();
+        _r
+    };
     assert_eq!(preview.conflicts().len(), 1);
-    branches.save_merge_review_choices(&choices).unwrap();
+    let _ = branches.save_merge_review_choices(&choices).unwrap();
     assert_eq!(actor.pin().unwrap().commit(), before);
     assert_eq!(
-        choices.clone().refresh().unwrap().0.digest(),
-        preview.digest()
+        {
+            let mut _r = choices.clone_merge().unwrap();
+            _r.refresh().unwrap();
+            _r
+        }
+        .digest()
+        .unwrap(),
+        preview.digest().unwrap()
     );
-    let expected = preview.digest();
+    let expected = preview.digest().unwrap();
     drop(preview);
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     drop((actor, home));
@@ -77,36 +91,57 @@ fn partial_choices_survive_reopen_without_moving_heads_and_land_once() {
     let actor = home.session(who).unwrap();
     let branches = actor.branches();
     let draft = branches.resume_merge_review(source).unwrap().unwrap();
-    let (resumed, digest) = (draft.clone(), draft.digest());
-    assert_eq!(resumed.clone().refresh().unwrap().0.digest(), digest);
+    let (resumed, digest) = (draft.clone_merge().unwrap(), draft.digest().unwrap());
+    assert_eq!(
+        {
+            let mut _r = resumed.clone_merge().unwrap();
+            _r.refresh().unwrap();
+            _r
+        }
+        .digest()
+        .unwrap(),
+        digest
+    );
     assert_eq!(digest, expected);
     assert!(branches
         .ref_transaction()
         .unwrap()
-        .land(resumed.clone(), None)
+        .land(resumed.clone_merge().unwrap(), None)
         .is_err());
     assert_eq!(
         branches
             .resume_merge_review(source)
             .unwrap()
             .unwrap()
-            .digest(),
+            .digest()
+            .unwrap(),
         digest
     );
-    let current = resumed.clone().refresh().unwrap().0;
-    let mut resumed = current.clone();
+    let current = {
+        let mut _r = resumed.clone_merge().unwrap();
+        _r.refresh().unwrap();
+        _r
+    };
+    let mut resumed = current.clone_merge().unwrap();
     resumed
-        .choose(&current.field_conflicts()[0], Side::Target)
+        .resolve(
+            current
+                .conflicts()
+                .iter()
+                .find(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+                .unwrap(),
+            Side::Target,
+        )
         .unwrap();
-    let complete = resumed.refresh().unwrap().0;
+    resumed.refresh().unwrap();
     branches
         .ref_transaction()
         .unwrap()
-        .land(complete, None)
+        .land(resumed, None)
         .unwrap();
     let row = actor.pin().unwrap().view(bolt).unwrap();
     assert_eq!((row.x, row.cost.present()), (1, Some(42)));
-    actor.undo(&actor.branch_head().unwrap()).unwrap();
+    actor.history().undo(&actor.branch_head().unwrap()).unwrap();
     assert_eq!(actor.pin().unwrap().commit(), before);
     assert!(branches.resume_merge_review(source).unwrap().is_none());
 }
@@ -117,8 +152,12 @@ fn either_head_moving_invalidates_the_draft() {
         let (_home, actor, source, bolt) = diverged(&RamDisk::new(), 42);
         let branches = actor.branches();
         let choices = partial(&actor, source, bolt, Side::Source);
-        branches.save_merge_review_choices(&choices).unwrap();
-        let old = choices.clone().refresh().unwrap().0;
+        let _ = branches.save_merge_review_choices(&choices).unwrap();
+        let old = {
+            let mut _r = choices.clone_merge().unwrap();
+            _r.refresh().unwrap();
+            _r
+        };
         if advance_source {
             branches.switch(source).unwrap();
         }
@@ -126,10 +165,16 @@ fn either_head_moving_invalidates_the_draft() {
             .act(Run::fresh(bolt, Edit {}), |w, _| w.set(bolt, Part::Y, 8))
             .unwrap();
         branches.switch(MAIN).unwrap();
-        let mut attempted = old.clone();
+        let mut attempted = old.clone_merge().unwrap();
         assert_eq!(
             attempted
-                .choose(&old.field_conflicts()[0], Side::Source)
+                .resolve(
+                    old.conflicts()
+                        .iter()
+                        .find(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+                        .unwrap(),
+                    Side::Source
+                )
                 .unwrap_err()
                 .kind(),
             RefusalKind::Stale
@@ -146,7 +191,7 @@ fn either_head_moving_invalidates_the_draft() {
             branches
                 .ref_transaction()
                 .unwrap()
-                .land(choices.clone(), None)
+                .land(choices.clone_merge().unwrap(), None)
                 .unwrap_err()
                 .kind(),
             RefusalKind::Stale
@@ -168,11 +213,14 @@ fn a_newly_hidden_field_resumes_like_no_choice_in_either_world() {
         let (home, actor, source, bolt) = diverged(&disk, cost);
         let who = actor.principal();
         let choices = partial(&actor, source, bolt, Side::Source);
-        actor
+        let _ = actor
             .branches()
             .save_merge_review_choices(&choices)
             .unwrap();
-        let old = actor.branches().review(source).unwrap();
+        let old = actor
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(source))
+            .unwrap();
         home.govern(|tx| {
             tx.revoke(
                 GrantTarget::Scope(SCOPE),
@@ -187,17 +235,31 @@ fn a_newly_hidden_field_resumes_like_no_choice_in_either_world() {
             GrantTarget::Scope(SCOPE),
         );
         let field = old
-            .field_conflicts()
+            .conflicts()
             .iter()
-            .find(|c| c.is(Part::COST) == Some(bolt))
+            .find(|c| c.matches_field(Part::COST) == Some(bolt))
             .unwrap();
-        assert!(old.clone().choose(field, Side::Source).is_err());
-        let (redacted, open) = choices.clone().refresh().unwrap();
-        assert_eq!(open.fields.len(), 1);
-        assert_eq!(open.fields[0].is(Part::X), Some(bolt));
+        assert!(old
+            .clone_merge()
+            .unwrap()
+            .resolve(field, Side::Source)
+            .is_err());
+        let mut redacted = choices.clone_merge().unwrap();
+        let open = redacted.refresh().unwrap();
+        let open_fields: Vec<_> = open
+            .iter()
+            .filter(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+            .collect();
+        assert_eq!(open_fields.len(), 1);
+        assert_eq!(open_fields[0].matches_field(Part::X), Some(bolt));
         assert_eq!(
-            redacted.digest(),
-            actor.branches().review(source).unwrap().digest()
+            redacted.digest().unwrap(),
+            actor
+                .branches()
+                .review(worth_query_host::ReviewTarget::Merge(source))
+                .unwrap()
+                .digest()
+                .unwrap()
         );
         drop((actor, home));
         let home = open_on(RamMedia::new(&disk), config());
@@ -232,7 +294,7 @@ fn discarding_one_review_keeps_the_other_reviewers_choices_across_reopen() {
     );
     let peer = home.session(other).unwrap();
     let choices = partial(&actor, source, bolt, Side::Source);
-    actor
+    let _ = actor
         .branches()
         .save_merge_review_choices(&choices)
         .unwrap();
@@ -242,8 +304,12 @@ fn discarding_one_review_keeps_the_other_reviewers_choices_across_reopen() {
         .unwrap()
         .is_none());
     let choices = partial(&peer, source, bolt, Side::Target);
-    let second = choices.clone().refresh().unwrap().0;
-    peer.branches().save_merge_review_choices(&choices).unwrap();
+    let second = {
+        let mut _r = choices.clone_merge().unwrap();
+        _r.refresh().unwrap();
+        _r
+    };
+    let _ = peer.branches().save_merge_review_choices(&choices).unwrap();
     actor.branches().discard_merge_review(source).unwrap();
     drop((home, actor, peer));
     let home = open_on(RamMedia::new(&disk), config());
@@ -261,8 +327,9 @@ fn discarding_one_review_keeps_the_other_reviewers_choices_across_reopen() {
             .resume_merge_review(source)
             .unwrap()
             .unwrap()
-            .digest(),
-        second.digest()
+            .digest()
+            .unwrap(),
+        second.digest().unwrap()
     );
 }
 
@@ -271,8 +338,14 @@ fn a_draft_requires_row_read_and_branch_access_on_both_sides() {
     let (home, actor, source, bolt) = diverged(&RamDisk::new(), 9);
     let choices = partial(&actor, source, bolt, Side::Source);
     let branches = actor.branches();
-    let digest = choices.clone().refresh().unwrap().0.digest();
-    branches.save_merge_review_choices(&choices).unwrap();
+    let digest = {
+        let mut _r = choices.clone_merge().unwrap();
+        _r.refresh().unwrap();
+        _r
+    }
+    .digest()
+    .unwrap();
+    let _ = branches.save_merge_review_choices(&choices).unwrap();
     for (target, ability) in [
         (GrantTarget::Entity(bolt.id()), Ability::Read),
         (GrantTarget::Branch(source), Ability::Read),
@@ -302,7 +375,8 @@ fn a_draft_requires_row_read_and_branch_access_on_both_sides() {
                 .resume_merge_review(source)
                 .unwrap()
                 .unwrap()
-                .digest(),
+                .digest()
+                .unwrap(),
             digest
         );
     }
@@ -324,16 +398,23 @@ fn private_reviewers_never_change_the_merge_id_and_landing_clears_both_drafts() 
         let peer = home.session(other).unwrap();
         let before = actor.pin().unwrap().commit();
         let choices = partial(&actor, source, bolt, Side::Source);
-        let save = |reviewer: &Session<Cad>, choices: &worth_query_host::MergeReview<Cad>| {
+        let save = |reviewer: &Session<Cad>, choices: &worth_query_host::ConflictReview<Cad>| {
             let branches = reviewer.branches();
-            let digest = choices.clone().refresh().unwrap().0.digest();
-            branches.save_merge_review_choices(choices).unwrap();
+            let digest = {
+                let mut _r = choices.clone_merge().unwrap();
+                _r.refresh().unwrap();
+                _r
+            }
+            .digest()
+            .unwrap();
+            let _ = branches.save_merge_review_choices(choices).unwrap();
             assert_eq!(
                 branches
                     .resume_merge_review(source)
                     .unwrap()
                     .unwrap()
-                    .digest(),
+                    .digest()
+                    .unwrap(),
                 digest
             );
         };
@@ -341,25 +422,37 @@ fn private_reviewers_never_change_the_merge_id_and_landing_clears_both_drafts() 
         save(&actor, &partial(&actor, source, bolt, Side::Target));
         let reviewer = if two_reviewers { &peer } else { &actor };
         save(reviewer, &partial(reviewer, source, bolt, Side::Source));
-        let current = choices.clone().refresh().unwrap().0;
-        let mut choices = current.clone();
+        let current = {
+            let mut _r = choices.clone_merge().unwrap();
+            _r.refresh().unwrap();
+            _r
+        };
+        let mut choices = current.clone_merge().unwrap();
         choices
-            .choose(&current.field_conflicts()[0], Side::Target)
+            .resolve(
+                current
+                    .conflicts()
+                    .iter()
+                    .find(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+                    .unwrap(),
+                Side::Target,
+            )
             .unwrap();
         let branches = actor.branches();
-        let digest = choices.clone().refresh().unwrap().0.digest();
+        choices.refresh().unwrap();
+        let digest = choices.digest().unwrap();
         worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
         branches
             .ref_transaction()
             .unwrap()
-            .land(choices.clone(), None)
+            .land(choices.clone_merge().unwrap(), None)
             .unwrap();
         let landed = actor.pin().unwrap().commit();
         drop((actor, peer, home));
         let home = open_on(RamMedia::new(&disk), config());
         let actor = home.session(who).unwrap();
         assert_eq!(actor.pin().unwrap().commit(), landed);
-        actor.undo(&actor.branch_head().unwrap()).unwrap();
+        actor.history().undo(&actor.branch_head().unwrap()).unwrap();
         assert_eq!(actor.pin().unwrap().commit(), before);
         for id in [who, other] {
             assert!(home

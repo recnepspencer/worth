@@ -1,5 +1,6 @@
 //! A bill owns lines. Each line owns a charge and has a settled amount.
 
+use worth_query_ops::OpsCommittedExt;
 mod causes;
 mod cross_subject_names;
 mod cyclic_references;

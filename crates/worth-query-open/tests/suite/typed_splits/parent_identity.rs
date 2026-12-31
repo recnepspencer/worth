@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::OpsDraftAdvancedExt;
 
 #[test]
 fn hidden_and_missing_parents_and_holders_refuse_alike() {
@@ -128,9 +129,9 @@ fn stored_standing_matches_cold_resolution_across_history_and_both_merge_directi
         drawing.split(&s);
         let split_commit = s.pin().unwrap().commit();
         check(&s);
-        s.undo(&s.branch_head().unwrap()).unwrap();
+        s.history().undo(&s.branch_head().unwrap()).unwrap();
         check(&s);
-        s.redo(&s.branch_head().unwrap()).unwrap();
+        s.history().redo(&s.branch_head().unwrap()).unwrap();
         check(&s);
         s.branches().revert_commit(split_commit).unwrap();
         check(&s);

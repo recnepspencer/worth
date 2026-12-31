@@ -10,6 +10,7 @@ use cad_graph_court::allocations_during;
 use worth_query_decl::{EntityRef, InlineBytes};
 use worth_query_host::{HomeId, SnapshotRead, MAIN};
 use worth_query_open::{Clock, DirectoryMode, FsMedia, SystemClock};
+use worth_query_ops::OpsDraftAdvancedExt;
 
 use super::program::{
     config_of, directory, edit, principal, scratch, shell, sweep, sweep_solid, text, wrap_cut,

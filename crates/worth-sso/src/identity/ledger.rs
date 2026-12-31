@@ -15,7 +15,10 @@ use worth_query_decl::{
 };
 use worth_query_host::{Draft, Error, GovernanceTx, Session, Tick};
 use worth_query_open::IsolatedHome;
-use worth_query_ops::{OpsDraftExt, OpsGovernanceTxExt, Temporal};
+use worth_query_ops::{
+    OpsDraftAdvancedExt, OpsDraftExt, OpsGovernanceTxExt, OpsGovernanceWriteExt, OpsSessionExt,
+    Temporal,
+};
 
 /// The identity home's reads.
 pub(crate) trait Ledger {

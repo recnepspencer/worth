@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_ops::OpsSessionExt;
 
 use worth_authz::{DelegationFault, Error as Refusal};
 use worth_query_decl::{Ability, EntityId, PurposeId, Rights, ScopeKey, Timestamp, Value};
@@ -94,7 +95,12 @@ fn guarded(
     let bot = c.bot.principal();
     let acted = c.bot.act(Run::fresh(bot, Edit {}), |w, _| {
         runs += 1;
-        w.require_grant_stands(bot, LENT, c.leaf.id(), purpose)?;
+        w.require(worth_query_host::Precondition::GrantStands {
+            subject: bot,
+            target: LENT,
+            grant: c.leaf.id(),
+            purpose,
+        })?;
         if let Some(race) = race.take() {
             race(c);
         }
@@ -175,11 +181,20 @@ fn a_grant_lapsing_before_the_seal_reruns_and_refuses_the_write() {
 fn previewed(c: &Chain, race: impl FnOnce(&Chain)) -> Result<(), Error> {
     let bot = c.bot.principal();
     let write = |w: &mut Draft<'_, Cad, Edit>| {
-        w.require_grant_stands(bot, LENT, c.leaf.id(), None)?;
+        w.require(worth_query_host::Precondition::GrantStands {
+            subject: bot,
+            target: LENT,
+            grant: c.leaf.id(),
+            purpose: None,
+        })?;
         race(c);
         w.put_record(unit(7))
     };
-    c.bot.preview_act(bot, None, write, |(), _| Ok(()))
+    c.bot.preview(
+        worth_query_host::Run::fresh(bot, Edit {}),
+        |w, _| write(w),
+        |(), _| Ok(()),
+    )
 }
 
 #[test]
@@ -217,7 +232,8 @@ fn a_principal_deactivated_mid_attempt_reruns_and_refuses_the_write() {
     let (mut runs, bot) = (0, c.bot.principal());
     let acted = c.bot.act(Run::fresh(bot, Edit {}), |w, _| {
         runs += 1;
-        let bob = w.require_principal_key_active(b"bob")?;
+        let bob = c.bob;
+        w.require(worth_query_host::Precondition::PrincipalActive(bob))?;
         assert_eq!(bob, c.bob);
         if runs == 1 {
             worth_query_ops::OpsHome::new(&c.home)
@@ -225,7 +241,7 @@ fn a_principal_deactivated_mid_attempt_reruns_and_refuses_the_write() {
                 .deactivate_principal(c.bob)
                 .unwrap();
         }
-        w.require_principal_active(c.ada)?;
+        w.require(worth_query_host::Precondition::PrincipalActive(c.ada))?;
         w.put_record(unit(7))
     });
     let refused = refusal(acted.and_then(Acted::executed));

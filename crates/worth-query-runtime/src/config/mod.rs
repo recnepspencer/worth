@@ -84,7 +84,7 @@ impl Default for QueryPolicy {
     }
 }
 
-/// The configuration a [`Home`](crate::Home) opens with.
+/// The configuration a `Home` opens with.
 #[derive(Clone)]
 pub struct HomeConfig {
     pub(crate) query: QueryPolicy,
@@ -274,7 +274,7 @@ impl HomeConfig {
     }
 
     /// The step-up policy secret reveals and protected actions demand; it
-    /// should trust exactly the home's [`FreshAuthIssuer`](crate::FreshAuthIssuer).
+    /// should trust exactly the home's `FreshAuthIssuer`.
     /// Reveals require [`AuthChallengePolicy::single_use`].
     #[must_use]
     pub fn fresh_auth(mut self, policy: AuthChallengePolicy) -> Self {

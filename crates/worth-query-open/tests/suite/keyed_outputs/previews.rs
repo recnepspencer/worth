@@ -2,7 +2,7 @@
 
 use super::*;
 use worth_query_decl::Ability;
-use worth_query_host::{BranchId, ConflictKind};
+use worth_query_host::{BranchId, Conflict};
 
 fn divergent() -> (Session<Billing>, EntityRef<Invoice>, BranchId) {
     let (home, _, invoice) = start(&RamDisk::new());
@@ -30,16 +30,16 @@ fn a_new_line_colliding_with_a_target_claim_blocks_preview_and_merge() {
     .and_then(Acted::executed)
     .unwrap();
     let before = lines(&s);
-    let review = s.branches().review(fork).unwrap();
-    assert_eq!(
-        review
-            .conflicts()
-            .iter()
-            .map(|c| c.kind())
-            .collect::<Vec<_>>(),
-        [ConflictKind::Law]
+    let review = s
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
+    assert!(
+        matches!(review.conflicts(), [Conflict::Policy { .. }]),
+        "{:?}",
+        review.conflicts()
     );
-    assert!(review.landed().is_none());
+    assert!(review.with_candidate(|_| Ok(())).is_err());
     let actual = s.branches().merge_branch(fork, None, None);
     assert!(
         matches!(actual.map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(inner))
@@ -52,7 +52,10 @@ fn a_new_line_colliding_with_a_target_claim_blocks_preview_and_merge() {
 fn a_new_charge_refused_by_its_reader_blocks_preview_and_merge() {
     let (s, invoice, fork) = divergent();
     change(&s, invoice, Invoice::PRICE, 0).unwrap();
-    let preview = s.branches().review(fork).map(drop);
+    let preview = s
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .map(drop);
     let actual = s.branches().merge_branch(fork, None, None).map(drop);
     for outcome in [preview, actual] {
         assert!(

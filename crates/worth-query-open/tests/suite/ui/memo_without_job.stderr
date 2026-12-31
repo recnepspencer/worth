@@ -1,38 +1,38 @@
 error[E0599]: no method named `ask` found for reference `&worth_query_host::Home<declared::Jobs>` in the current scope
- --> tests/suite/ui/memo_without_job.rs:9:18
-  |
-9 |     let _ = home.ask::<Price>(&task);
-  |                  ^^^ method not found in `&worth_query_host::Home<declared::Jobs>`
+  --> tests/suite/ui/memo_without_job.rs:10:18
+   |
+10 |     let _ = home.ask::<Price>(&task);
+   |                  ^^^ method not found in `&worth_query_host::Home<declared::Jobs>`
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/memo_without_job.rs:10:56
+  --> tests/suite/ui/memo_without_job.rs:11:70
    |
-10 |     let _ = home.memo_writer().persist_answer::<Price>(pin, &task);
-   |                                ----------------------- ^^^ expected `&JobContext<'_, Jobs>`, found `&PinnedSnapshot<Jobs>`
-   |                                |
-   |                                arguments to this method are incorrect
+11 |     let _ = OpsHome::new(home).memo_writer().persist_answer::<Price>(pin, &task);
+   |                                              ----------------------- ^^^ expected `&JobContext<'_, Jobs>`, found `&PinnedSnapshot<Jobs>`
+   |                                              |
+   |                                              arguments to this method are incorrect
    |
    = note: expected reference `&JobContext<'_, declared::Jobs>`
               found reference `&PinnedSnapshot<declared::Jobs>`
 note: method defined here
-  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/persisted.rs
+  --> $WORKSPACE/crates/worth-query-ops/src/compute.rs
    |
    |     pub fn persist_answer<W: WorthRecipe>(
    |            ^^^^^^^^^^^^^^
 
 error[E0061]: this method takes 1 argument but 2 arguments were supplied
-  --> tests/suite/ui/memo_without_job.rs:11:17
+  --> tests/suite/ui/memo_without_job.rs:12:17
    |
-11 |     let _ = job.ask::<Price>(&task, |_, _| Ok(1));
-   |                 ^^^^^^^^^^^^        ------------ unexpected argument #2 of type `{closure@$DIR/tests/suite/ui/memo_without_job.rs:11:37: 11:43}`
+12 |     let _ = job.ask::<Price>(&task, |_, _| Ok(1));
+   |                 ^^^^^^^^^^^^        ------------ unexpected argument #2 of type `{closure@$DIR/tests/suite/ui/memo_without_job.rs:12:37: 12:43}`
    |
 note: method defined here
-  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/asking.rs
+  --> $WORKSPACE/crates/worth-query-ops/src/compute.rs
    |
-   |     pub fn ask<W: WorthRecipe>(&self, question: &W::Question) -> Result<Reply<W>, Error>
+   |     pub fn ask<W: WorthRecipe>(
    |            ^^^
 help: remove the extra argument
    |
-11 -     let _ = job.ask::<Price>(&task, |_, _| Ok(1));
-11 +     let _ = job.ask::<Price>(&task);
+12 -     let _ = job.ask::<Price>(&task, |_, _| Ok(1));
+12 +     let _ = job.ask::<Price>(&task);
    |

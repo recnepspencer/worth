@@ -108,7 +108,7 @@ fn private_and_shared_caches_preserve_store_policy_on_reopen() {
         );
         let editor = principal(&home, "editor", EDITOR);
         let session = home.session(editor).unwrap();
-        let mut upload = session.blob_writer().unwrap();
+        let mut upload = session.upload_blob().unwrap();
         upload.push(&vec![9; 64 << 10]).unwrap();
         assert_eq!(upload.durable_len(), 64 << 10);
         upload.abort().unwrap();

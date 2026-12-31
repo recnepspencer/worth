@@ -6,6 +6,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{Acted, GrantTarget, Run, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::OpsDraftAdvancedExt;
 
 use super::super::fixture::{config, grant, principal, EDITOR, SCOPE};
 

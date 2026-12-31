@@ -1,8 +1,8 @@
 //! A typed live handle with an unbroken delivery fence around evaluation.
 use crate::Error;
 use std::sync::Arc;
-use worth_query_decl::{Timestamp, WorthQuery};
-use worth_query_host::{DisclosureFingerprint, Live, LiveDelivery, LiveStreamController};
+use worth_query_decl::{FieldType, Timestamp, WorthQuery};
+use worth_query_host::{Live, LiveDelivery, LiveGroup, LiveStreamController};
 
 type Evaluation<T> = Result<(T, Option<Timestamp>), Error>;
 pub struct LiveSource<T> {
@@ -10,38 +10,78 @@ pub struct LiveSource<T> {
     fence: LiveDelivery,
 }
 
-struct Handle<P, Q: WorthQuery, F>(Live<P, Q, F>);
+struct Handle<P, Q: WorthQuery>(Live<P, Q>);
 
-impl<P, Q: WorthQuery, F> Drop for Handle<P, Q, F> {
+impl<P, Q: WorthQuery> Drop for Handle<P, Q> {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}
+
+struct GroupHandle<P, Q: WorthQuery, K: FieldType + Ord>(LiveGroup<P, Q, K>);
+
+impl<P, Q: WorthQuery, K: FieldType + Ord> Drop for GroupHandle<P, Q, K> {
     fn drop(&mut self) {
         self.0.close();
     }
 }
 
 impl<T> LiveSource<T> {
-    pub fn new<P: 'static, Q: WorthQuery, F: 'static>(
-        controller: Arc<LiveStreamController<P>>,
-        live: Live<P, Q, F>,
+    fn attach<P: 'static, Q: WorthQuery, H: Send + 'static>(
+        keep: impl Send + 'static,
+        mut handle: H,
+        live_of: fn(&H) -> &Live<P, Q>,
         wake: impl Fn() + Send + Sync + 'static,
-        mut evaluate: impl FnMut(&mut Live<P, Q, F>) -> Result<T, Error> + Send + 'static,
-    ) -> Result<Self, Error>
-    where
-        Live<P, Q, F>: Send,
-    {
-        live.on_dirty(wake)?;
-        let fence = live.delivery()?;
-        let mut handle = Handle(live);
+        mut evaluate: impl FnMut(&mut H) -> Result<T, Error> + Send + 'static,
+    ) -> Result<Self, Error> {
+        live_of(&handle).on_dirty(wake)?;
+        let fence = live_of(&handle).delivery()?;
         Ok(Self {
             fence,
             poll: Box::new(move || {
                 // Keep the audience available for other projections.
-                let _keep = &controller;
-                let live = &mut handle.0;
-                let change = evaluate(live)?;
-                let boundary = live.next_posture_boundary()?;
+                let _keep = &keep;
+                let change = evaluate(&mut handle)?;
+                let boundary = live_of(&handle).next_posture_boundary()?;
                 Ok((change, boundary))
             }),
         })
+    }
+
+    pub fn new<P: 'static, Q: WorthQuery>(
+        controller: Arc<LiveStreamController<P>>,
+        live: Live<P, Q>,
+        wake: impl Fn() + Send + Sync + 'static,
+        mut evaluate: impl FnMut(&mut Live<P, Q>) -> Result<T, Error> + Send + 'static,
+    ) -> Result<Self, Error>
+    where
+        Live<P, Q>: Send,
+    {
+        Self::attach(
+            controller,
+            Handle(live),
+            |h| &h.0,
+            wake,
+            move |h| evaluate(&mut h.0),
+        )
+    }
+
+    pub(crate) fn new_group<P: 'static, Q: WorthQuery, K: FieldType + Ord + Send + 'static>(
+        controller: impl Send + 'static,
+        live: LiveGroup<P, Q, K>,
+        wake: impl Fn() + Send + Sync + 'static,
+        mut evaluate: impl FnMut(&mut LiveGroup<P, Q, K>) -> Result<T, Error> + Send + 'static,
+    ) -> Result<Self, Error>
+    where
+        LiveGroup<P, Q, K>: Send,
+    {
+        Self::attach(
+            controller,
+            GroupHandle(live),
+            |h| h.0.live(),
+            wake,
+            move |h| evaluate(&mut h.0),
+        )
     }
 
     /// The host graph's next paced change or retry, on the reactor clock.
@@ -49,13 +89,18 @@ impl<T> LiveSource<T> {
         self.fence.wake_deadline()
     }
 
-    pub fn posture(&self) -> Result<Option<DisclosureFingerprint>, Error> {
-        Ok(self.fence.posture()?)
+    pub fn is_continuous(&self) -> Result<bool, Error> {
+        Ok(self.fence.is_continuous()?)
     }
+
     pub fn evaluate(&mut self) -> Evaluation<T> {
-        self.fence.posture()?.ok_or(Error::Unauthorized)?;
+        if !self.fence.is_continuous()? {
+            return Err(Error::Unauthorized);
+        }
         let update = (self.poll)()?;
-        self.fence.posture()?.ok_or(Error::Unauthorized)?;
+        if !self.fence.is_continuous()? {
+            return Err(Error::Unauthorized);
+        }
         Ok(update)
     }
 }

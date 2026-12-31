@@ -12,6 +12,7 @@ use worth_query_host::{
 use worth_query_open::{
     CursorKey, ExecutionRequestPolicy, HomeConfig, ManualClock, RamDisk, RamMedia,
 };
+use worth_query_ops::OpsCommittedExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "plate.part")]

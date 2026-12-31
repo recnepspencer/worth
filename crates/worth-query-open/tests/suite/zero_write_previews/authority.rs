@@ -120,10 +120,16 @@ fn a_preview_demands_a_single_use_step_up_without_spending_it() {
         .issue(&7, editor.principal(), intent, target)
         .unwrap();
     let previewed = |proof| {
-        editor.preview_act::<Invoice, _, _>(
-            bolt.id(),
-            proof,
-            |w| w.set(bolt, Part::X, 2),
+        editor.preview(
+            {
+                let _r = worth_query_host::Run::fresh(bolt.id(), Invoice { part: bolt });
+                if let Some(_p) = proof {
+                    _r.with_proof(_p)
+                } else {
+                    _r
+                }
+            },
+            |w, _| w.set(bolt, Part::X, 2),
             |(), snapshot| Ok(snapshot.view(bolt)?.x),
         )
     };

@@ -24,15 +24,4 @@ fn host_error_is_opaque_eight_bytes_and_typed() {
         Some(EntityId::new(worth_id::TableId::new(1), 42, 0))
     );
     assert_ne!(missing.interruption(), Some(Interruption::Storage));
-
-    // Tick conversion delegates to the single authoritative owner in worth-home.
-    let ts = worth_query_decl::Timestamp::from_unix_micros(12_345);
-    assert_eq!(
-        worth_query_host::try_tick_of(ts).map(worth_query_host::timestamp_of),
-        Some(ts)
-    );
-    assert_eq!(
-        worth_query_host::timestamp_of(worth_query_host::Tick::new(u64::MAX)),
-        worth_query_decl::Timestamp::MAX
-    );
 }

@@ -2,10 +2,11 @@
 //! cursors, refuse forged, tampered and foreign cursors, and disclose
 //! every page afresh.
 
-use worth_query_host::{
-    Acted, Cursor, CursorRefusal, Error, GrantTarget, QueryPlan, Run, SnapshotRead,
-};
+use worth_query_host::{Acted, Cursor, CursorRefusal, Error, GrantTarget, Run, SnapshotRead};
+use worth_query_ops::OpsQueryPageExt;
+
 use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::QueryPlan;
 
 use super::fixture::{
     editor_home, entrant, grant, part, Costly, Edit, PartsAtX, PartsByName, SCOPE, VIEWER,
@@ -54,7 +55,10 @@ fn equality_parameter_on_an_indexed_field_runs_on_the_index() {
     let second = session
         .pin()
         .unwrap()
-        .query_after(PartsAtX { x: 1 }, first.next().expect("a second page"))
+        .query_with(
+            PartsAtX { x: 1 },
+            worth_query_host::QueryOptions::After(first.next().expect("a second page")),
+        )
         .unwrap();
     let ys: Vec<i64> = second
         .rows()
@@ -99,34 +103,33 @@ fn forged_tampered_and_foreign_cursors_are_refused() {
         other => panic!("expected a cursor refusal, got {:?}", other.map(|_| ())),
     };
     assert_eq!(
-        refusal(
-            session
-                .pin()
-                .unwrap()
-                .query_after(PartsAtX { x: 1 }, &Cursor::from_bytes(tampered))
-        ),
+        refusal(session.pin().unwrap().query_with(
+            PartsAtX { x: 1 },
+            worth_query_host::QueryOptions::After(&Cursor::from_bytes(tampered))
+        )),
         CursorRefusal::Forged
     );
     assert_eq!(
-        refusal(
-            session
-                .pin()
-                .unwrap()
-                .query_after(PartsAtX { x: 1 }, &Cursor::from_bytes(vec![1, 2, 3]))
-        ),
+        refusal(session.pin().unwrap().query_with(
+            PartsAtX { x: 1 },
+            worth_query_host::QueryOptions::After(&Cursor::from_bytes(vec![1, 2, 3]))
+        )),
         CursorRefusal::Malformed
     );
     assert_eq!(
+        refusal(session.pin().unwrap().query_with(
+            PartsAtX { x: 2 },
+            worth_query_host::QueryOptions::After(&cursor)
+        )),
+        CursorRefusal::Foreign
+    );
+    assert_eq!(
         refusal(
             session
                 .pin()
                 .unwrap()
-                .query_after(PartsAtX { x: 2 }, &cursor)
+                .query_with(PartsByName, worth_query_host::QueryOptions::After(&cursor))
         ),
-        CursorRefusal::Foreign
-    );
-    assert_eq!(
-        refusal(session.pin().unwrap().query_after(PartsByName, &cursor)),
         CursorRefusal::Foreign
     );
 }
@@ -162,7 +165,10 @@ fn revocation_between_pages_applies_to_the_next_page() {
     let second = viewer
         .pin()
         .unwrap()
-        .query_after(PartsByName, first.next().unwrap())
+        .query_with(
+            PartsByName,
+            worth_query_host::QueryOptions::After(first.next().unwrap()),
+        )
         .unwrap();
     assert!(
         second.rows().is_empty(),

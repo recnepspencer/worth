@@ -9,13 +9,14 @@ use worth_query_decl::{
     WorthAction, WorthBinaryValue, WorthEntity, WorthFold, WorthRelation, WorthSummary,
 };
 use worth_query_host::{
-    Acted, CancellationSource, ConflictKind, Draft, Error, Frame, GrantTarget, HomeId,
-    PinnedSnapshot, Run, Session, MAIN,
+    Acted, Draft, Error, Frame, GrantTarget, HomeId, PinnedSnapshot, Run, Session, MAIN,
 };
 use worth_query_open::{
     CursorKey, DirectoryMode, HomeBuilder, HomeConfig, RamDisk, RamMedia, RecoveryLimits,
 };
+use worth_query_ops::CancellationSource;
 use worth_query_ops::{BackupArchive, BackupRequest};
+use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionExt, PinnedSnapshotOpsExt};
 use worth_value::GraphBreach;
 
 #[derive(WorthEntity)]
@@ -173,7 +174,7 @@ fn mass(s: &Session<Kits>, root: EntityRef<Item>) -> Reduced<Grams> {
 }
 fn run<T>(
     pin: &PinnedSnapshot<Kits>,
-    read: impl FnOnce(&worth_query_host::JobContext<'_, Kits>) -> Result<T, Error>,
+    read: impl FnOnce(&worth_query_ops::JobContext<'_, Kits>) -> Result<T, Error>,
 ) -> T {
     pin.compute_job(budget(100000, 10000000), CancellationSource::new().token())
         .unwrap()
@@ -211,7 +212,7 @@ fn deep_diamond_defers_publication_until_all_work_succeeds_and_reuses_cold_answe
             Ok((root, leaf))
         });
         let pin = session.pin().unwrap();
-        let writer = home.memo_writer();
+        let writer = worth_query_ops::OpsHome::new(&home).memo_writer();
         let stop = CancellationSource::new();
         let job = pin
             .compute_job(budget(191, 10000000), stop.token())

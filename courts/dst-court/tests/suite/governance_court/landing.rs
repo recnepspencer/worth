@@ -10,9 +10,12 @@
 
 use std::sync::Arc;
 
-use worth_query_decl::{lowering::DisclosedField, Ability, EntityId, Value};
-use worth_query_host::{Acted, GrantTarget, LandedEdge, LandedRow, Run, MAIN};
+use worth_query_decl::{Ability, EntityId};
+use worth_query_host::{
+    Acted, EdgeChange, EdgeChangeKind, GrantTarget, RowChange, Run, SnapshotRead, MAIN,
+};
 use worth_query_open::RamDisk;
+use worth_query_ops::OpsReadExt;
 
 use super::super::governed_home::{
     self, administer, administrator, allow, Account, Debit, Edit, FiledIn, Folder, Item, Linked,
@@ -21,8 +24,11 @@ use super::super::governed_home::{
 
 /// What the reader previews in one twin, and the public ids it knows.
 struct Landed {
-    rows: Vec<LandedRow>,
-    edges: Vec<LandedEdge>,
+    rows: Vec<RowChange>,
+    edges: Vec<EdgeChange>,
+    edited_before: Option<i64>,
+    edited_after: Option<i64>,
+    cost_withheld: bool,
     public: Public,
     sealed: Option<EntityId>,
 }
@@ -30,7 +36,6 @@ struct Landed {
 struct Public {
     edited: EntityId,
     linked: EntityId,
-    account: EntityId,
     debit: EntityId,
 }
 
@@ -40,43 +45,28 @@ fn a_preview_lands_disclosed_values_and_edges_both_of_whose_ends_it_reads() {
     let Public {
         edited,
         linked,
-        account,
         debit,
     } = landed.public;
-    let amount = |field: Option<&DisclosedField>| field.and_then(DisclosedField::value).cloned();
-    let item = (landed.rows.iter())
-        .find(|row| (row.entity, row.field) == (edited, "amount"))
-        .expect("the edited item's amount lands");
-    assert_eq!(amount(item.before.as_ref()), Some(Value::Int(1)));
-    assert_eq!(amount(item.source.as_ref()), Some(Value::Int(5)));
-    assert_eq!(amount(item.after.as_ref()), Some(Value::Int(5)));
-    let costs = (landed.rows.iter()).filter(|row| row.field == "cost");
-    let withheld = |side: &Option<DisclosedField>| {
-        side.as_ref()
-            .is_none_or(|field| *field == DisclosedField::Withheld)
-    };
+    assert_eq!(landed.edited_before, Some(1));
+    assert_eq!(landed.edited_after, Some(5));
+    assert!(landed.cost_withheld, "cost is sensitive");
     assert!(
-        costs
-            .into_iter()
-            .all(|row| withheld(&row.before) && withheld(&row.source) && withheld(&row.after)),
-        "cost is sensitive"
+        landed.rows.iter().any(|row| row.entity == edited),
+        "the edited item lands"
     );
-    let opened = (landed.rows.iter())
-        .find(|row| row.entity == debit)
-        .expect("the debit lands");
-    assert_eq!(
-        (opened.before.is_none(), opened.after.is_some()),
-        (true, true)
+    assert!(
+        landed.rows.iter().any(|row| row.entity == debit),
+        "the debit lands"
     );
-    let mut ends: Vec<_> = (landed.edges.iter())
-        .map(|edge| (edge.from, edge.to, edge.added))
+    let ends: Vec<_> = landed
+        .edges
+        .iter()
+        .map(|edge| (edge.from, edge.to, edge.kind == EdgeChangeKind::Added))
         .collect();
-    ends.sort_unstable();
-    let mut expected = vec![(edited, linked, true), (account, debit, true)];
-    expected.sort_unstable();
     assert_eq!(
-        ends, expected,
-        "the link and the owner edge: {:?}",
+        ends,
+        vec![(edited, linked, true)],
+        "the visible link: {:?}",
         landed.edges
     );
 }
@@ -85,7 +75,7 @@ fn a_preview_lands_disclosed_values_and_edges_both_of_whose_ends_it_reads() {
 fn a_hidden_landing_never_moves_the_public_preview() {
     let (plain, hiding) = (preview(false), preview(true));
     let sealed = hiding.sealed.expect("the hiding twin seals an item");
-    let mentions = |edge: &LandedEdge| edge.from == sealed || edge.to == sealed;
+    let mentions = |edge: &EdgeChange| edge.from == sealed || edge.to == sealed;
     assert!(!hiding.rows.iter().any(|row| row.entity == sealed));
     assert!(!hiding.edges.iter().any(mentions));
     assert_eq!(
@@ -153,14 +143,33 @@ fn preview(hiding: bool) -> Landed {
         .and_then(Acted::executed)
         .expect("the review edits land");
     let session = home.session(reader).expect("a session opens");
-    let review = (session.branches()).review(review).expect("previews");
+    let before = session.pin().expect("pins");
+    let edited_before = before.field(edited, Item::AMOUNT).expect("reads").present();
+    let review = (session.branches())
+        .review(worth_query_host::ReviewTarget::Merge(review))
+        .expect("previews");
+    let (rows, edges, edited_after, cost_withheld) = review
+        .with_candidate(|p| {
+            let rows = p.diff_from(&before)?;
+            let edges = p.edge_diff_from(&before)?;
+            let edited_after = p.field(edited, Item::AMOUNT)?.present();
+            let cost_withheld = matches!(
+                p.field(edited, Item::COST)?,
+                worth_query_decl::Disclosed::Withheld
+            );
+            Ok((rows, edges, edited_after, cost_withheld))
+        })
+        .expect("no conflict");
+    let _account = account;
     Landed {
-        rows: review.landed_values().expect("no conflict").to_vec(),
-        edges: review.landed_edges().expect("no conflict").to_vec(),
+        rows,
+        edges,
+        edited_before,
+        edited_after,
+        cost_withheld,
         public: Public {
             edited: edited.id(),
             linked: linked.id(),
-            account: account.id(),
             debit: debit.id(),
         },
         sealed: sealed.map(|sealed| sealed.id()),

@@ -68,8 +68,8 @@ pub(super) fn proposal_approved_by(app: &Home<App>, reviewer: &[u8]) -> Test {
         signer(app, reviewer)?,
     );
     let quality = app.govern(|tx| tx.set_principal(b"quality", true))?.0;
-    app.govern(|tx| tx.add_member(reviewer.principal(), quality))?;
-    app.govern(|tx| tx.add_approval_group(MAIN, quality, NonZeroU8::MIN))?;
+    app.govern(|tx| tx.set_member(reviewer.principal(), quality, true))?;
+    app.govern(|tx| tx.set_approval_group(MAIN, quality, Some(NonZeroU8::MIN)))?;
     let source = author.branches().create("proposal")?;
     author.branches().switch(source)?;
     let principal = author.principal();
@@ -77,8 +77,10 @@ pub(super) fn proposal_approved_by(app: &Home<App>, reviewer: &[u8]) -> Test {
         d.insert(Part { size: 5 })
     }))?
     .executed()?;
-    let plan = lander.branches().review(source)?;
-    reviewer.branches().approve(plan.proposal())?;
+    let plan = lander
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))?;
+    reviewer.branches().approve(plan.proposal()?)?;
     assert_eq!(review(app)?, (true, vec![]), "the reviewer's vote lands it");
     Ok(())
 }
@@ -99,9 +101,13 @@ pub(super) fn review(app: &Home<App>) -> Test<(bool, Vec<ApprovalDiscard>)> {
         .0;
     let lander = app.session(lander)?;
     let source = lander.branches().lookup("proposal")?;
-    let preview = lander.branches().review(source)?;
+    use worth_query_ops::OpsReadinessExt;
+    let preview = lander
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))?;
     let rule = preview
-        .readiness()
+        .readiness()?
+        .details()
         .approvals
         .first()
         .ok_or("one rule")?

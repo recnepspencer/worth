@@ -1,7 +1,26 @@
-error[E0308]: mismatched types
-  --> tests/suite/ui/graph_read_wrong_endpoint.rs:52:39
+error[E0252]: the name `SnapshotRead` is defined multiple times
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:95:5
    |
-52 |     let _ = pin.neighbors::<StoredIn>(bin, 8);
+ 2 | use worth_query_host::{Error, PinnedSnapshot, SnapshotRead, Walk};
+   |                                               ------------ previous import of the trait `SnapshotRead` here
+...
+95 | use worth_query_host::SnapshotRead;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `SnapshotRead` reimported here
+   |
+   = note: `SnapshotRead` must be defined only once in the type namespace of this module
+
+warning: unused import: `worth_query_host::SnapshotRead`
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:95:5
+   |
+95 | use worth_query_host::SnapshotRead;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:53:39
+   |
+53 |     let _ = pin.neighbors::<StoredIn>(bin, 8);
    |                 --------------------- ^^^ expected `EntityRef<Part>`, found `EntityRef<Bin>`
    |                 |
    |                 arguments to this method are incorrect
@@ -11,32 +30,32 @@ error[E0308]: mismatched types
 note: method defined here
   --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
    |
-   |     neighborhood!(neighbors, neighbors_many, From, To, Out);
+   |     neighborhood!(neighbors, From, To, Out);
    |                   ^^^^^^^^^
 
 error[E0308]: arguments to this method are incorrect
-  --> tests/suite/ui/graph_read_wrong_endpoint.rs:53:17
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:54:17
    |
-53 |     let _ = pin.edge::<StoredIn>(bin, part);
+54 |     let _ = pin.edge::<StoredIn>(bin, part);
    |                 ^^^^^^^^^^^^^^^^ ---  ---- expected `EntityRef<Bin>`, found `EntityRef<Part>`
    |                                  |
    |                                  expected `EntityRef<Part>`, found `EntityRef<Bin>`
    |
 note: method defined here
-  --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
+  --> $WORKSPACE/crates/worth-query-ops/src/ext/read_ops_ext.rs
    |
    |     fn edge<R: WorthRelation>(
    |        ^^^^
 help: swap these arguments
    |
-53 -     let _ = pin.edge::<StoredIn>(bin, part);
-53 +     let _ = pin.edge::<StoredIn>(part, bin);
+54 -     let _ = pin.edge::<StoredIn>(bin, part);
+54 +     let _ = pin.edge::<StoredIn>(part, bin);
    |
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/graph_read_wrong_endpoint.rs:58:40
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:59:40
    |
-58 |     let _: Result<Walk<Part>, Error> = pin.neighbors::<StoredIn>(part, 8);
+59 |     let _: Result<Walk<Part>, Error> = pin.neighbors::<StoredIn>(part, 8);
    |            -------------------------   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Result<Walk<Part>, Error>`, found `Result<Walk<Bin>, Error>`
    |            |
    |            expected due to this
@@ -45,64 +64,58 @@ error[E0308]: mismatched types
               found enum `Result<Walk<Bin>, Error>`
 
 error[E0271]: type mismatch resolving `<StoredIn as WorthRelation>::To == Part`
-  --> tests/suite/ui/graph_read_wrong_endpoint.rs:64:24
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:65:24
    |
-64 |     let _ = pin.walk::<StoredIn>(part, EdgeDirection::Out, WalkLimit::UNBOUNDED);
+65 |     let _ = pin.walk::<StoredIn>(part, EdgeDirection::Out, WalkLimit::UNBOUNDED);
    |                        ^^^^^^^^ type mismatch resolving `<StoredIn as WorthRelation>::To == Part`
    |
 note: expected this to be `Part`
-  --> tests/suite/ui/graph_read_wrong_endpoint.rs:21:53
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:22:53
    |
-21 | #[worth(name = "fence.stored_in", from = Part, to = Bin)]
+22 | #[worth(name = "fence.stored_in", from = Part, to = Bin)]
    |                                                     ^^^
 note: required by a bound in `walk`
-  --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
+  --> $WORKSPACE/crates/worth-query-ops/src/ext/read_ops_ext.rs
    |
    |     fn walk<R>(
    |        ---- required by a bound in this associated function
 ...
    |         R: WorthRelation<To = <R as WorthRelation>::From>,
-   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::walk`
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `OpsReadExt::walk`
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/graph_read_wrong_endpoint.rs:89:43
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:90:43
    |
-89 |     let _ = pin.project_many::<BinName>(&[part]);
+90 |     let _ = pin.project_many::<BinName>(&[part]);
    |                                           ^^^^ expected `EntityRef<Bin>`, found `EntityRef<Part>`
    |
    = note: expected struct `EntityRef<Bin>`
               found struct `EntityRef<Part>`
 
 error[E0271]: type mismatch resolving `<PartName as WorthProjection>::Of == Bin`
-  --> tests/suite/ui/graph_read_wrong_endpoint.rs:90:44
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:91:44
    |
-90 |     let _ = pin.neighbors_many::<StoredIn, PartName>(&[part], 8);
+91 |     let _ = pin.neighbors_many::<StoredIn, PartName>(&[part], 8);
    |                                            ^^^^^^^^ type mismatch resolving `<PartName as WorthProjection>::Of == Bin`
    |
 note: expected this to be `Bin`
-  --> tests/suite/ui/graph_read_wrong_endpoint.rs:76:14
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:77:14
    |
-76 | #[worth(of = Part)]
+77 | #[worth(of = Part)]
    |              ^^^^
 note: required by a bound in `neighbors_many`
-  --> $WORKSPACE/crates/worth-query-host/src/read/surface/neighborhood.rs
+  --> $WORKSPACE/crates/worth-query-ops/src/ext/read_ops_ext.rs
    |
-   |             M: WorthProjection<Of = R::$to>,
-   |                                ^^^^^^^^^^^ required by this bound in `SnapshotRead::neighbors_many`
-   |
-  ::: $WORKSPACE/crates/worth-query-host/src/read/surface.rs
-   |
-   |     neighborhood!(neighbors, neighbors_many, From, To, Out);
-   |     -------------------------------------------------------
-   |     |                        |
-   |     |                        required by a bound in this associated function
-   |     in this macro invocation
-   = note: this error originates in the macro `neighborhood` (in Nightly builds, run with -Z macro-backtrace for more info)
+   |     fn neighbors_many<R, M>(
+   |        -------------- required by a bound in this associated function
+...
+   |         M: WorthProjection<Of = R::To>,
+   |                            ^^^^^^^^^^ required by this bound in `OpsReadExt::neighbors_many`
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/graph_read_wrong_endpoint.rs:91:55
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:92:55
    |
-91 |     let _ = pin.neighbors_many::<StoredIn, BinName>(&[bin], 8);
+92 |     let _ = pin.neighbors_many::<StoredIn, BinName>(&[bin], 8);
    |                                                       ^^^ expected `EntityRef<Part>`, found `EntityRef<Bin>`
    |
    = note: expected struct `EntityRef<Part>`

@@ -5,7 +5,9 @@
 //! branch.
 
 use worth_query_decl::{lowering::DisclosedField, Value};
-use worth_query_host::{Acted, CommitId, Run, Session, SnapshotRead, TransactionKind, MAIN};
+use worth_query_host::{Acted, CommitId, Run, Session, SnapshotRead, MAIN};
+use worth_query_ops::TransactionKind;
+use worth_query_ops::{OpsCommittedExt, OpsSessionExt};
 
 use super::fixture::{editor_home, part, principal, Cad, Edit, Part, EDITOR, VIEWER};
 
@@ -63,12 +65,13 @@ fn merges_cherry_picks_reverts_and_adopted_gestures_carry_their_account() {
     );
     let gesture = editor.begin_gesture().unwrap();
     gesture
-        .act(Run::fresh(gesture.principal(), Edit {}), |w, _| {
-            w.set(bolt, Part::X, 9)
-        })
+        .act(
+            Run::fresh(gesture.pin().unwrap().principal(), Edit {}),
+            |w, _| w.set(bolt, Part::X, 9),
+        )
         .and_then(Acted::executed)
         .unwrap();
-    let adopted = gesture.adopt().unwrap();
+    let adopted = gesture.adopt(None).unwrap();
     assert_eq!(
         kind_of(&editor, adopted.commit().unwrap()),
         TransactionKind::GestureAdopt
@@ -190,7 +193,7 @@ fn concurrent_revocation_after_install_withholds_the_reply_without_reexecution()
                 |w, _| {
                     attempts += 1;
                     w.set(id, Part::X, 27)?;
-                    Ok(w.row(id)?.x)
+                    Ok(w.get_row(id)?.unwrap().x)
                 },
             )
             .unwrap();
@@ -232,7 +235,7 @@ fn removing_ones_own_disclosure_edge_withholds_the_value_but_keeps_the_edit() {
         let answer = reader
             .act(Run::fresh(who, DriveEdit {}), |w, _| {
                 let size = match read {
-                    Read::Row => w.row(doc)?.size,
+                    Read::Row => w.get_row(doc)?.unwrap().size,
                     Read::Query => {
                         let page = w.query(Docs)?;
                         i64::try_from(page.rows().len()).unwrap()

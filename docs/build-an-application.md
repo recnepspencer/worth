@@ -529,7 +529,7 @@ fn count_tasks(
     selection: &TaskSelection,
 ) -> Result<u64, worth_query_host::Demanded<NoRefusal>> {
     match selection {
-        TaskSelection::AllVisible => Ok(reads.query_all(Tasks)?.len() as u64),
+        TaskSelection::AllVisible => Ok(reads.query_with(Tasks, worth_query_host::QueryOptions::All)?.rows().len() as u64),
     }
 }
 ```
@@ -799,7 +799,7 @@ rule declares, not the closure or function that decides it.
   Only a whole-row declaration allows insertion, replacement or deletion.
 - A rule's `Violation::new(..).witness(Account::CREDIT_LIMIT)` names the
   fields that witness it, and the refusal reports them.
-- `effect = external` allows `draft.send_effect` (via `worth_query_ops::OpsDraftExt`).
+- `effect = external` allows `draft.send(&msg)` for declared `WorthEffect` types.
 - `fresh_auth(max_age_secs = 60, single_use)` requires a step-up proof.
 - `requires = Shop::ApprovePo` (any built-in or `WorthAbilities` ability)
   runs the action only for a holder of that ability on its subject row,
@@ -1211,7 +1211,7 @@ rights on rows, and a row grant never lets a principal into a branch. To act
 on a branch, a principal needs both. Deny grants (`Grant::deny`) always win
 over allow grants. Groups are managed with `add_member` and `remove_member`.
 
-## 5. Write through `Session::act` and `Session::act_reviewed`
+## 5. Write through `Session::act` (latest and reviewed runs)
 
 ```rust
 use worth_query_host::Run;
@@ -1261,14 +1261,15 @@ pub struct ApproveCost {}
 let shown = session.durable_shown()?;
 show_cost(shown.pin().view(task)?.cost)?;
 let key = RunKey::unbounded(operation_id).with_request(payload_digest);
-let result = session.act_reviewed::<ApproveCost, _>(
-    shown.head(), key, task.id(), None, |draft| draft.set(task, Task::COST, cost),
+let result = session.act(
+    Run::reviewed(shown.head(), task.id(), ApproveCost {}).with_request_key(key),
+    |draft, _| draft.set(task, Task::COST, cost),
 )?;
 ```
 
 You can also keep the head of the `Shown` offered by a live display.
-`act` accepts only latest actions and `act_reviewed` accepts only reviewed
-actions. With a custom refusal type use `try_act` or `try_act_reviewed`.
+`Run::fresh` accepts only latest actions and `Run::reviewed` accepts only reviewed
+actions. With a custom refusal type use `try_act`.
 Supply a canonical digest of every application input, including values
 captured by the closure. Only a request with no inputs can omit the digest.
 WORTH cannot infer captured values from a closure.
@@ -1282,8 +1283,9 @@ branch as the same principal and purpose, then recover the original review.
 ```rust
 let reviewed = session.decode_reviewed_head(&token)?;
 let key = RunKey::unbounded(operation_id).with_request(payload_digest);
-let retry = session.act_reviewed::<ApproveCost, _>(
-    &reviewed, key, task.id(), None, |draft| draft.set(task, Task::COST, cost),
+let retry = session.act(
+    Run::reviewed(&reviewed, task.id(), ApproveCost {}).with_request_key(key),
+    |draft, _| draft.set(task, Task::COST, cost),
 )?;
 ```
 
@@ -1377,10 +1379,10 @@ const RELEASE: QuorumExpr = QuorumExpr::AllDistinct(&[
 const TEAMS: QuorumExpr = QuorumExpr::BranchGroups { distinct_signers: true, distinct_from_authors: true };
 
 let one = NonZeroU8::MIN;
-home.govern(|tx| tx.add_approval_group(MAIN, quality, one))?;   // no groups: unmet
-home.govern(|tx| tx.add_approval_group(MAIN, structural, one))?;
+home.govern(|tx| tx.set_approval_group(MAIN, quality, Some(one)))?;   // no groups: unmet
+home.govern(|tx| tx.set_approval_group(MAIN, structural, Some(one)))?;
 assert_eq!(home.govern_read(|g| g.approval_groups(MAIN))?.len(), 2);
-home.govern(|tx| tx.remove_approval_group(MAIN, structural))?;
+home.govern(|tx| tx.set_approval_group(MAIN, structural, None))?;
 ```
 
 Each edit reads the installed groups in its own commit and changes only the
@@ -1396,7 +1398,7 @@ and one that lands meanwhile runs it again, refused:
 ```rust
 home.govern(|g| {
     g.require_branch_right(steward, MAIN, Ability::Protect)?;
-    g.add_approval_group(MAIN, quality, one)?;
+    g.set_approval_group(MAIN, quality, Some(one))?;
     g.link_principals(old, new) // same commit, same check
 })?;
 ```
@@ -1469,22 +1471,21 @@ quorum cannot authorize publication of a branch.
 
 **`Draft` methods.**
 
-- rows: `insert`, `insert_keyed`, `insert_child`, `insert_owned`, `reparent`, `move_scope`, `put`, `set`, `clear`, `add`
+- rows (branch and home rows alike): `insert`, `insert_keyed`, `insert_child`, `insert_owned`, `reparent`, `move_scope`, `put`, `set` (pass `None` to clear an optional field), `add`
   (for `Counter`), `delete`;
 - `draft.row(id)?` requires the full row and `draft.get_row(id)?` returns an
   optional full row. Both see the attempt's own writes. A withheld field
   refuses either read with `HOST_WITHHELD` (`err.withheld_field()`). Use `draft.read_field(id, field)?`
   to read just one field.
-- relations: `relate`, `unrelate`; for an identifiable relation, whose
+- relations: `relate`, `unrelate`; for an identifiable relation (via `worth_query_ops::OpsDraftAdvancedExt`), whose
   edges follow their rows (`relate` and `unrelate` refuse it),
-  `relate_identified` (returns its `RelationId`), `rewire`, `set_payload`,
-  `clear_payload`, `unrelate_identified` and `edge`;
-- aspects and records: `attach`, `detach`, `put_record` (permanent records), `write_expiring_record` (records declared `#[worth(name = "..", expiring)]`), `scan_records`, `scan_records_at`, `delete_record`;
-- home rows: `insert_home`, `put_home`, `delete_home`;
-- preconditions: `expect_stamp`, `expect_field` (the whole field: every
+  `relate_identified` (returns its `RelationId`), `rewire`, `set_edge_payload`,
+  `unrelate_identified` and `edge`;
+- aspects and records: `put_record` (permanent records), `write_expiring_record` (records declared `#[worth(name = "..", expiring)]`), `scan_records`, `delete_record` (plus `attach`, `detach`, `scan_records_at` via `OpsDraftAdvancedExt`);
+- preconditions: `draft.require(Precondition::{Stamp, Before, GrantStands, PrincipalActive, PrincipalKeyActive, Unbroken})` and `OpsDraftAdvancedExt::expect_field` (the whole field: every
   member of a set);
 - secrets: `seal`, `rotate`;
-- effects and time: `send_effect`, `schedule`, `unschedule` (via `worth_query_ops::OpsDraftExt`);
+- effects and time: `draft.send(&msg)` for declared `WorthEffect` types; `schedule`, `unschedule` (via `worth_query_ops::OpsDraftExt`);
 - commit metadata: `summary(..)`, `in_scope(..)`.
 
 **Rows shared by several owners.** Declare a branch entity with
@@ -1518,7 +1519,7 @@ a key taken out of the writer's sight refuses with `RefusalKind::NotFound` (`err
 that id. Two writers racing for a key land one row. Two branches that
 insert a key alike merge into one row carrying both branches' children
 and relations. Plain fields they set unalike, and counters they open at
-unequal counts, conflict as `BothModified` (`MergeReview::choose` resolves
+unequal counts, conflict as `BothModified` (`ConflictReview::resolve` resolves
 them); other fields merge by their declared law. Owned rows, principals,
 co-disclosed children and home rows take no scope key. The key names
 the row, not one lifetime: after a delete it inserts again under the same
@@ -2503,7 +2504,7 @@ Bind a directed `max_out = 1` relation with `on_delete = block` and
 declare a required open `public_projection`. The assembly owns repairs.
 List its visible failures with
 `pin.broken_references::<ReleaseReferences, _>(assembly)?`. Call
-`draft.require_unbroken::<ReleaseReferences, _>(assembly)?` for every
+`draft.require(Precondition::unbroken::<ReleaseReferences, _>(assembly))?` for every
 owner included in a scoped release action. A protected branch checks
 its whole destination, even after an unrelated edit or a restart.
 
@@ -2631,7 +2632,7 @@ it with `drawing: None` and attach in the same action, or attach to an
 existing row. Give the action write access to that field.
 
 ```rust
-let mut upload = session.blob_writer()?;
+let mut upload = session.upload_blob()?;
 upload.push(bytes)?;
 upload.flush()?;
 let durable = upload.durable_len();
@@ -2643,13 +2644,12 @@ let outcome = session.act(Run::fresh(vault, Edit {}).with_request_key(key), |dra
 
 For a resumable transfer, save `upload.lease()` with `encode_column`
 before dropping the writer. Acknowledge only `durable_len()` after a
-successful flush. Inspect a parked upload with
-`session.upload_offset(id)?`. Resume with
-`session.resume_upload(id)?` and send from the returned writer's durable
-offset, including any short tail. The offset may have advanced since the
-inspection.
+successful flush. Resume a parked upload with
+`BlobUpload::resume(&session, id)?` and inspect `upload.durable_len()`, sending
+from that durable offset including any short tail. The offset may have advanced
+since the last inspection.
 Completion leaves the ticket available to its principal until attachment,
-`session.abort_staged(id)?` or expiry. Retry a keyed action with
+`upload.abort()?` or expiry. Retry a keyed action with
 the same key and request digest.
 
 A named branch or preview can stage and attach its principal's uploads.
@@ -2783,14 +2783,14 @@ above, then add the group before planning.
 ```rust
 use worth_http::{GroupCodec, JsonGroupKey};
 use worth_query_decl::EntityRef;
-use worth_query_host::{Grouped, Live, Pace};
+use worth_query_host::{Live, LiveGroup, Pace};
 
 impl GroupCodec<Board> for Page {
     type Key = EntityRef<Customer>;
     const KEY: JsonGroupKey<Self::Key> = JsonGroupKey::scalar();
 
-    fn group<P>(live: Live<P, Board>) -> Live<P, Board, Grouped<Self::Key>> {
-        live.group_by(Account::OWNER).fold(Account::BALANCE)
+    fn group<P>(live: Live<P, Board>) -> LiveGroup<P, Board, Self::Key> {
+        live.grouped(Account::OWNER, Account::BALANCE)
     }
 }
 routes.grouped::<Board, Page>("/by-owner", Pace::immediate())?;
@@ -3218,14 +3218,14 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   derive `#[derive(WorthQuery)]` with `filter_profile = BATCH` (or
   `filter_profile = ExpressionProfile::engineering()`). Parsing, admission
   and each evaluation on disclosed fields use that same profile.
-- **Shared reads.** Import `worth_query_host::SnapshotRead` for preview
-  methods. A function taking `&impl SnapshotRead<MyProgram>` can read a
-  pin or a settled preview. Use `query_all(query)?` for all disclosed
-  rows in order. It collects the matches into a vector in one pass and
-  releases them together. Keep `query` and `query_after` for bounded lists.
+- **Shared reads.** Import `worth_query_host::SnapshotRead` for pin, preview
+  and confined recipe reads alike. A function taking `&impl SnapshotRead<MyProgram>` can read a
+  pin, settled preview, or `Confined` recipe view. Use `query_with(query, QueryOptions::All)?` for all disclosed
+  rows in order. It collects the matches into a page in one pass and
+  releases them together. Keep `query(query)` and `query_with(query, QueryOptions::After(cursor))` for bounded lists.
 - **Row order.** Rows tie-break by entity, so a page's order is total. Moving a
   row between scopes its reader sees alike changes no page and no cursor.
-  Use the same pin for `query(query)` and `query_after(query, cursor)` to walk
+  Use the same pin for `query(query)` and `query_with(query, QueryOptions::After(cursor))` to walk
   one snapshot. With a new pin, a sort-key edit can move a row across the
   cursor and cause a skip or repeat. Each page still checks current access.
   If a cursor is refused with `HOST_CURSOR`, restart from the first page.
@@ -3320,7 +3320,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   following the relations in both directions at every hop.
 
   ```rust
-  use worth_query_host::WalkRelation;
+  use worth_query_ops::{PinnedSnapshotOpsExt, WalkRelation};
   let links = [WalkRelation::of::<Power>(), WalkRelation::of::<Air>()];
   let island = pin.component(machine, &links, 200, 1_000)?;
   ```
@@ -3371,7 +3371,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   far. `pin.partition::<E>(scope)` returns one disclosure scope's rows from
   one contiguous scan: rows are placed in a cluster derived from their
   scope. A row's `stamp` moves only with fields the reader may observe.
-- **Other branches.** `session.pin_branch(branch)` pins another branch's
+- **Other branches.** `session.pin_at(PinTarget::Branch(branch))` pins another branch's
   head without switching to it. It refuses a branch the session may not
   enter exactly as it refuses one that does not exist.
 - **Release disclosure.** `pin.has_unrestricted_read_disclosure()?` and
@@ -3457,10 +3457,10 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   Keep the row reference. After reopening, `pin.standing(row)?` checks the
   original line without rerunning the producer. A missing or foreign line
   and a reader lacking an input right all yield `None`. For a visible line,
-  match `Standing::Current(price)` to use `price.value()` and
-  `price.asked_on()`. A producer returning `Option<V>` can leave a question
-  `Open` by returning `None`. A changed input yields `Retired` with explicit
-  `historical()` access, and a reached deadline yields `Expired { at }`.
+  match `Standing::Current { value, asked_on }`. A producer returning
+  `Option<V>` can leave a question `Open` by returning `None`. A changed
+  input yields `Standing::Retired { historical }`, and a reached deadline
+  yields `Standing::Expired { at }`.
   Use `draft.rely_on(row)?` to take a current value into another action.
   Reading a row again, or relying on it, walks only the commits since the same
   reader last read it. Each row read holds one entry of the memo budget. An
@@ -3538,7 +3538,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `session.durable_branch_head()?` refuse memory-only forks and gestures
   with `HOST_SPECULATIVE_BRANCH` (`err.code() == "HOST_SPECULATIVE_BRANCH"`). After adoption, select the parent to
   review the landed change. A history position alone cannot authorize a write.
-- **Reviewed actions.** Pass `shown.head()` to `act_reviewed`. A new request
+- **Reviewed actions.** Pass `shown.head()` to `Run::reviewed` via `session.act`. A new request
   against a different Home or branch, or a head that moved through publication
   (even away and back), returns `REL_HEAD_MOVED` (`err.head_moved_branch()`) without rebasing, publishing
   or consuming the key. Review the changed head before resubmitting.
@@ -3860,8 +3860,8 @@ match live.poll()? {
   silently update the fingerprint without triggering an evaluation or
   changing a pacing deadline. On `None` or refusal, discard buffered
   output and reopen the stream under current authority.
-- **Groups.** `session.live(Accounts, pace)?.group_by(Account::REGION)
-  .fold(Account::BALANCE)` keeps an `Aggregate` per region: `Reset` holds
+- **Groups.** `session.live(Accounts, pace)?.grouped(Account::REGION,
+  Account::BALANCE)` keeps an `Aggregate` per region: `Reset` holds
   every region, and `Delta` holds `GroupDelta::Upsert { key, aggregate }`
   or `Remove { key }` for only the regions whose fold changed, in key
   order. A row moving between regions touches those two alone; a row
@@ -4046,7 +4046,8 @@ owner.
 Read the pairs of one end, whichever side it is on:
 
 ```rust
-let page = pin.pairs_of::<FindNear>(part)?;
+use worth_query_ops::{OpsReadExt, PairQuery};
+let page = pin.pairs::<FindNear>(PairQuery::Left(part))?;
 match page.complete() {
     Ok(rows) => show(&rows),
     Err(incomplete) => {
@@ -4060,16 +4061,16 @@ match page.complete() {
 reader sees that could not be decided, and every undecided row it was joined
 from, down to the one that refused. With a join on several fields, only rows
 that agree on all of them count. An empty page with a gap does not mean clear. `complete()` gives the
-rows only when there is no gap. `pairs_of_right` starts from the right end of
-a join of two kinds. `pairs_of_within` narrows to a clearance no larger than
+rows only when there is no gap. `PairQuery::Right(end)` starts from the right end of
+a join of two kinds. `PairQuery::Within { end, clearance }` narrows to a clearance no larger than
 the pad, and refuses a larger one, because pairs further apart were never
 settled. For a spatial self-join, use
-`pin.settled_pairs_in::<FindNear>(&probe, clearance)?`. Make `probe` with
+`pin.pairs::<FindNear>(PairQuery::Window { probe: &probe, clearance })?`. Make `probe` with
 `IndexProbe::overlapping(area)` or `IndexProbe::overlapping_in(root, area)`.
 Both ends must be in the selection. The page contains each decided pair once
 and reports gaps, including upstream gaps in the partition. A confined read
 tracks the selection even when no pairs match.
-`settled::<I>` and `live_settled::<I>` read a spatial index of the row
+`OpsReadExt::settled::<I>` and `OpsSessionExt::live_settled::<I>` read a spatial index of the row
 partitioned by one of its key fields, with the same gaps. A live one wakes for
 settled rows that touch its box and for any change to the rows behind a gap.
 
@@ -4258,57 +4259,58 @@ vote returns `Recorded` and each rule assesses it at the current fence.
 - **Divergence.** `branches().divergence(other)` returns the merge bases and
   how many commits the current branch is `ahead` of `other` and `behind` it.
 - **Gestures.** `session.begin_gesture()?` gives a `WorkspaceGesture`: an
-  isolated edit you `adopt()` as one undo step, or `cancel()`.
-  Use `adopt_with_summary("Move bolt")` to label that step in
-  `session.commit_log(None, limit)?`. Every branch reader sees the
+  isolated edit you `adopt(None)` as one undo step, or `cancel()`.
+  Use `adopt(Some("Move bolt"))` to label that step in
+  `OpsSessionExt::commit_log(None, limit)?`. Every branch reader sees the
   summary, even when the edited rows are hidden.
   Ticks write no WAL and copy no environment.
   Dropping the gesture discards it. Only adoption can be durable.
 - **Undo and history.** Take `let shown = session.durable_shown()?`
   and show `shown.pin().commit_log(None, limit)?`. Pass
-  `let seen = shown.head().position()` to `session.undo(seen)?`
-  or `session.redo(seen)?`.
-  For a choice, pass the chosen `RedoOffer` to `redo_to(&offer)`. A
+  `let seen = shown.head().position()` to `session.history().undo(seen)?`
+  or `session.history().redo(seen)?`.
+  When `redo` returns `HistoryStep::ChoiceRequired(lines)`, pass a chosen line
+  to `session.history().redo_line(seen, line)?`. A
   `Selected` step publishes nothing. A `Moved` step has landed even if
   `selected` is false. Keep its head or the write's `Committed::head()`
   for the next decision. Refresh stale observations on `HeadMoved`.
   See [history movements](primitives.md#history-movements). A bookmark's branch,
   `Bookmark::pin()`, is fixed: you can read it and fork from it, but a commit,
   merge, undo, gesture, bookmark or delete there refuses with `REL_BRANCH_PINNED`.
-  `goto_bookmark` starts a new line from it, and `remove_bookmark` deletes it.
+  `session.history().bookmark(BookmarkOp::Goto(name))` starts a new line from it,
+  and `BookmarkOp::Remove(name)` deletes it.
   Taking, returning to or removing a bookmark needs commit access on the line
   it was taken on, held until the change lands.
-  `session.branches().reapply_undone_merge(commit)?` reapplies a merge
+  `OpsSessionBranchesExt::reapply_undone_merge` reapplies a merge
   retained in the current branch's history or at its redo tip.
-- **Review.** A review owns its decisions. Clone an individual conflict
-  before mutating the review. The handle belongs to the review that issued it.
+- **Review.** A unified `ConflictReview` owns its decisions for merges,
+  reverts and cherry-picks (`ReviewTarget::{Merge, Revert, CherryPick}`). Clone an
+  individual `Conflict` before mutating the review. Every `Conflict` carries a
+  `ConflictSeal` bound to the review that issued it.
 
   ```rust
-  let mut review = branches.review(source)?;
-  for conflict in review.field_conflicts().to_vec() {
-      if conflict.is(Account::CREDIT_LIMIT) == Some(account) {
-          review.choose(&conflict, Side::Source)?;
+  let mut review = branches.review(ReviewTarget::Merge(source))?;
+  for conflict in review.conflicts().to_vec() {
+      if conflict.is_field(Account::CREDIT_LIMIT) == Some(account) {
+          review.resolve(&conflict, Side::Source)?;
       }
   }
   let shown = review.with_candidate(|p| p.view(account))?;
   ```
 
-  Use `choose_lifecycle` for an edit against deletion and `choose_edge` for
-  a structural conflict. Inspection returns owned data without publication.
-  Use `neighbors_many`, `neighbors_in_many` and `partition` on that candidate.
-  Pin the target before inspection and pass it to `p.diff_from(&base)?`
-  and `p.edge_diff_from(&base)?` for the reviewer's disclosed changes.
-  Use `p.name_of(account.id())?`, `lineage_of`, `verify_name`, `resolve_name`
-  and `resolve_side` as on a published pin. Call
-  `p.with_job(|job| job.ask::<W>(&question))`. Nested recipes see the same settled
+  Call `review.resolve(&conflict, resolution)?` for every conflict variant
+  (`Conflict::{Field, Relation, Unique, Name, Delete, Policy}`), passing `Side::Source`/`Side::Target` or a `Resolution`.
+  Inspection returns owned data without publication.
+  Use `OpsReadExt` (`neighbors_many`, `neighbors_in_many`, `partition`, `diff_from`, `edge_diff_from`, `name_of`, `lineage_of`, `verify_name`, `resolve_name`, `resolve_side`) on that candidate.
+  Call `p.with_job(|job| job.ask::<W>(&question))`. Nested recipes see the same settled
   rows, edges and required outputs. A reading answers from the reader's
   committed durable memo while the candidate leaves everything that memo
   rests on alone. Entries that are only resident are bypassed. Otherwise it
   runs on the candidate. A preview never writes a memo.
   Hidden disputes keep the target during inspection and may prevent landing.
-  The proposal, digest, readiness and landed rows describe the last preview.
-  Call `let (review, reopened) = review.refresh()?;` after editing to update
-  them before requesting votes. Inspection and landing use the current choices.
+  The proposal, digest and readiness describe the last preview.
+  Call `let reopened = review.refresh()?;` after editing to update
+  them before requesting votes. Inspection and landing (`review.commit(approval)`) use the current choices.
 - **Producer disputes.** A required producer can call
   `reads.dispute_precedence::<Precedes>(a, b)?` and return its ordinary
   ambiguous answer. Both rows must be authored, readable by the producer
@@ -4321,17 +4323,16 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   When both rows stand on both heads, WORTH orders the pair by ascending
   entity ID, independent of branch order and producer argument order.
 
-  For each disclosed pair in `review.derived_conflicts()`, inspect
-  `conflict.subject()` and `conflict.directions()`. A branch assignment
+  For each disclosed `Conflict::Relation { directions: Some(dirs), .. }` in
+  `review.conflicts()`, inspect its entity and `dirs`. A branch assignment
   offers `DerivedChoice::TargetBeforeSource` and `SourceBeforeTarget`.
   Shared rows offer `DerivedChoice::FirstBeforeSecond` and `SecondBeforeFirst`.
   Use `conflict.alternative::<Precedes>(direction)` to see the exact edge
-  and `review.choose_derived(&conflict, direction)?` to choose
+  and `review.resolve(&conflict, direction)?` to choose
   it. `Side::Target` and `Side::Source` select branch directions only.
-  `review.chosen_derived(&conflict)?` returns an `Option<DerivedChoice>`.
+  `review.chosen(&conflict)?` returns an `Option<Resolution>`.
 
-  The undecided candidate remains readable with `with_candidate`, but a
-  disclosed dispute withholds `landed()` until resolved. A pair exclusive
+  The undecided candidate remains readable with `with_candidate`. A pair exclusive
   to one head has no directions. Hidden pairs leave the disclosed preview
   unchanged. Any outstanding new dispute blocks publication. An unassignable
   or undisclosed pair returns `ReleaseUnavailable` at publication.
@@ -4391,26 +4392,26 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   Inspect the returned review before resubmitting, even if every choice
   carried forward. Authority and publication errors can still refuse a merge.
 - **Reviewed cherry-pick.** When a check depends on the combined state,
-  use `let review = session.branches().review_cherry_pick(selected)?;`.
+  use `let review = session.branches().review(ReviewTarget::CherryPick(selected))?;`.
   This settles the selected commit's first-parent delta in memory. It
   requires full disclosure of both the target and source histories.
   A conflict refuses the pick. Call
-  `let (shown, clear) = review.inspect(|head| check_clearance(head))?;`
-  to run queries and producers on the candidate. Drop `shown` to cancel.
-  If the check passes, call `session.branches().land_cherry_pick(shown)?`.
+  `let clear = review.with_candidate(|head| check_clearance(head))?;`
+  to run queries and producers on the candidate. Drop `review` to cancel.
+  If the check passes, call `review.commit(None)?`.
   The writer checks both references and their protection. Any target
   movement, even a change to another row, returns `REL_HEAD_MOVED` (`err.head_moved_branch()`).
   Start a fresh review and repeat the check. Calling `cherry_pick(selected)`
   would compute an independent candidate.
   The pick is a direct write. On an approval-protected target, inspect
   and land on a writable branch, then use the normal approved merge.
-- **Reviewed revert.** Use `session.branches().review_revert(selected)?` for
+- **Reviewed revert.** Use `let mut review = session.branches().review(ReviewTarget::Revert(selected))?;` for
   an entry in this branch's history. The review requires full disclosure.
-  `inspect_sides` lends **current**, **selected** and **before** (first parent)
-  in that order. Choose `KeepCurrent` or `RestoreBefore` on a freshly offered
-  field, edge or whole lifecycle dispute. Each choice returns another review.
-  Once resolved, `inspect` returns your owned answer and an inspected handle.
-  Drop it to cancel, or pass it once to `land_revert`. Inspection never
+  `OpsConflictReviewExt::inspect_revert_sides` lends **current**, **selected** and **before** (first parent)
+  in that order. Resolve each offered `Conflict` with `review.resolve(&conflict, Side::Target)?` (keep current)
+  or `Side::Source` (restore before).
+  Once resolved, call `review.with_candidate(|head| ...)` to inspect and `review.commit(None)?`
+  to publish, or drop `review` to cancel. Inspection never
   creates a branch or publishes a change.
   Shared writable and delete-protected branches allow direct revert subject
   to grants and gates. A direct-write ban or approval requirement permits
@@ -4892,8 +4893,7 @@ For process-local deduplicated fetches (such as OIDC key refresh), use
 Use the durable `OpsHome` effect ledger below for provider operations that must
 survive restart.
 
-- **Sending.** An `effect = external` action calls `OpsDraftExt::send_effect` (or
-  `draft.send(&msg)` for typed declared effects).
+- **Sending.** An `effect = external` action calls `draft.send(&msg)` for typed declared effects.
   The effect becomes a pending row of the home effect ledger in the same
   commit, and is dispatched only once that commit is durable.
 - **Driving delivery.** Implement `worth_query_ops::EffectDriver` and call
@@ -5569,9 +5569,10 @@ let proof = buyer.step_up(&buyer_door, desk.issuer(), BOLTS)?; // WebAuthn, user
 let line = line_ref(BOLTS.0, BOLTS.1);
 let acceptance = AcceptPrice { price: quoted };
 let key = RunKey::unbounded(operation_id).with_request(acceptance.request());
-buyer.act_reviewed::<AcceptPrice, _>(shown.head(), key, line.id(), Some(&proof), |draft| {
-    draft.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, acceptance.price)
-})?.executed()?;
+buyer.act(
+    Run::reviewed(shown.head(), line.id(), acceptance).with_request_key(key).with_proof(&proof),
+    |draft, input| draft.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, input.price),
+)?.executed()?;
 let review = desk.review(&lead, intake)?;
 let approval = desk.approve(&buyer, &review)?;
 desk.land(&lead, review, Some(&approval))?;           // a distinct lander

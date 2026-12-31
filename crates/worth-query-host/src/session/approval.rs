@@ -1,15 +1,18 @@
 //! A typed action input and the case or branch contribution its reviewers saw.
 
 use super::Session;
+use crate::home::{ApprovalProposal, ApprovalReadiness};
 use crate::ActionPlan;
 use crate::Error;
 use worth_authz::{Ability, ApprovalSubject};
-use worth_home::ApprovalProposal;
+use worth_home::ApprovalProposal as RawProposal;
 use worth_id::BranchMergePair;
 use worth_id::EntityId;
 use worth_merge::ApprovalDigest;
 use worth_query_decl::{lowering::ActionDecl, Action, Approves, Declares, WorthAction, WorthRow};
-use worth_relational::{ActionPlan as BoundAction, ApprovalOutcome};
+use worth_relational::{
+    ActionPlan as BoundAction, ApprovalOutcome, ApprovalProgress, GateReadiness, ReadinessReason,
+};
 use worth_value::encode_column;
 
 impl<P: worth_query_decl::WorthProgram> Session<P> {
@@ -28,7 +31,9 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
     /// Review a declared action against the whole source contribution.
     /// The row is the anchor for the action's declared ability, if any.
     #[inline]
-    pub fn plan_branch_action<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
+    pub(crate) fn plan_branch_action_inner<
+        A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow,
+    >(
         &self,
         source: crate::BranchId,
         subject: impl Into<EntityId>,
@@ -49,24 +54,6 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
         payload: &[u8],
     ) -> Result<BoundAction, Error> {
         self.inner.core.bind_action(decl, subject, payload)
-    }
-    /// Disclose every required clause on the same revision as the proposal.
-    #[inline]
-    pub fn approval_readiness(
-        &self,
-        proposal: &ApprovalProposal,
-    ) -> Result<crate::ApprovalReadiness, Error> {
-        self.inner.approval_readiness(proposal)
-    }
-    /// Cast a vote on the typed plan against the current authority.
-    pub fn approve<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
-        &self,
-        plan: &ActionPlan<A>,
-    ) -> Result<Approval, Error>
-    where
-        P: Declares<Action, A>,
-    {
-        self.inner.approve(plan.proposal())
     }
 }
 
@@ -89,7 +76,7 @@ impl crate::session::SessionCore {
             self.core
                 .release_after(worth_home::ReleaseFence::Views(&[&view]), None, || {
                     let case = self.core.evaluate_case(&view, bound, &slots, None)?;
-                    Ok::<_, Error>(ApprovalProposal::action(case))
+                    Ok::<_, Error>(ApprovalProposal::new(RawProposal::action(case)))
                 })?;
         Ok(ActionPlan::new(subject, slots, bound, proposal))
     }
@@ -120,19 +107,24 @@ impl crate::session::SessionCore {
             intent,
             &self.core.review_work(),
         )?;
-        Ok(ActionPlan::new(subject, slots, bound, proposal))
+        Ok(ActionPlan::new(
+            subject,
+            slots,
+            bound,
+            ApprovalProposal::new(proposal),
+        ))
     }
 
-    pub(super) fn approval_readiness(
+    pub(crate) fn approval_readiness(
         &self,
-        proposal: &ApprovalProposal,
-    ) -> Result<crate::ApprovalReadiness, Error> {
+        proposal: &RawProposal,
+    ) -> Result<ApprovalReadiness, Error> {
         self.core.require_open()?;
-        match proposal.subject() {
+        let raw = match proposal.subject() {
             ApprovalSubject::BranchSource { target, source, .. } => {
                 super::merges::require_review(&self.core, self.reader(), target, source)?;
                 let work = self.core.review_work();
-                Ok((self.core.rel).branch_readiness(proposal, self.reader(), &work)?)
+                (self.core.rel).branch_readiness(proposal, self.reader(), &work)?
             }
             ApprovalSubject::Entity { branch, .. } => {
                 let view = self.core.open_view(branch, self.reader(), None)?.view;
@@ -157,13 +149,13 @@ impl crate::session::SessionCore {
                                     .deadline()
                                     .is_some_and(|end| view.audience().at() >= end)
                                 {
-                                    crate::ReadinessReason::CaseExpired
+                                    ReadinessReason::CaseExpired
                                 } else {
-                                    crate::ReadinessReason::AnswerNotCurrent
+                                    ReadinessReason::AnswerNotCurrent
                                 }
                             }
                             Err(ref error) if error.not_found() == Some(case.action().entity()) => {
-                                crate::ReadinessReason::SubjectUnavailable
+                                ReadinessReason::SubjectUnavailable
                             }
                             Err(ref error)
                                 if matches!(
@@ -174,32 +166,32 @@ impl crate::session::SessionCore {
                                         | worth_query_runtime::ErrorInner::SnapshotStale { .. }
                                 ) =>
                             {
-                                crate::ReadinessReason::CaseUnavailable
+                                ReadinessReason::CaseUnavailable
                             }
                             Err(error) => return Err(error),
                         };
-                        let progress = crate::ApprovalProgress {
+                        let progress = ApprovalProgress {
                             verdict: if matches!(
                                 reason,
-                                crate::ReadinessReason::AnswerNotCurrent
-                                    | crate::ReadinessReason::CaseExpired
+                                ReadinessReason::AnswerNotCurrent | ReadinessReason::CaseExpired
                             ) {
-                                crate::GateReadiness::Fail
+                                GateReadiness::Fail
                             } else {
-                                crate::GateReadiness::Unknown
+                                GateReadiness::Unknown
                             },
                             reason: Some(reason),
                             approvers: Vec::new(),
                             discarded: Vec::new(),
                         };
-                        Ok(crate::ApprovalReadiness {
+                        Ok(worth_home::ApprovalReadiness {
                             approvals: vec![(case.action().rule().id(), progress)],
                             require_fresh_auth: case.action().requires_fresh_auth(),
                             ..Default::default()
                         })
-                    })
+                    })?
             }
-        }
+        };
+        Ok(ApprovalReadiness::new(raw))
     }
 }
 
@@ -231,12 +223,20 @@ impl<P: worth_query_decl::WorthProgram> super::SessionBranches<'_, P> {
     /// Validate and replace exactly one vote against the current authority.
     #[inline]
     pub fn approve(&self, proposal: &ApprovalProposal) -> Result<Approval, Error> {
-        self.session.inner.approve(proposal)
+        self.session.inner.approve(proposal.inner())
+    }
+    /// Disclose every required clause on the same revision as the proposal.
+    #[inline]
+    pub fn approval_readiness(
+        &self,
+        proposal: &ApprovalProposal,
+    ) -> Result<ApprovalReadiness, Error> {
+        self.session.inner.approval_readiness(proposal.inner())
     }
 }
 
 impl super::SessionCore {
-    fn approve(&self, proposal: &ApprovalProposal) -> Result<Approval, Error> {
+    fn approve(&self, proposal: &RawProposal) -> Result<Approval, Error> {
         let subject = proposal.subject();
         match subject {
             ApprovalSubject::Entity { branch, .. } => {

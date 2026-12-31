@@ -87,7 +87,10 @@ fn a_stored_answer_keeps_its_witnesses_across_a_reopen() {
     assert_eq!(stored.unwrap(), 1);
     drop(pin);
     let world = reopen(world, &disk);
-    let pin = world.reader.pin_at(commit).unwrap();
+    let pin = world
+        .reader
+        .pin_at(worth_query_host::PinTarget::Commit(commit))
+        .unwrap();
     world.place(1, DENIED);
     assert_eq!(counted(&world, &pin).0, 0);
     world.place(1, APART);

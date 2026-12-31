@@ -5,6 +5,7 @@
 
 use std::collections::BTreeSet;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsDraftAdvancedExt;
 
 use worth_query_decl::BoundedString;
 

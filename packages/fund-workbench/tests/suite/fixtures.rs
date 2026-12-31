@@ -227,6 +227,7 @@ pub(super) fn hedge(s: &User, m: &Market, number: u64) -> Result<EntityRef<Hedge
 }
 
 pub(super) fn lot_name(s: &User, number: u64) -> Result<worth_query_decl::NamedRef<LotNames>> {
+    use worth_query_ops::PinnedSnapshotOpsExt;
     let pin = s.pin()?;
     for row in pin.query(Positions)?.rows() {
         let lot = row.id()?;
@@ -277,7 +278,7 @@ pub(super) fn reviewed(
     let run = shown.pin().row(period)?.run;
     assert!(matches!(
         shown.pin().standing(run)?,
-        Some(Standing::Current(_))
+        Some(Standing::Current { .. })
     ));
     let key = RunKey::unbounded([key; 32]);
     sign(s, shown.head(), key, signoff)?.executed()?;

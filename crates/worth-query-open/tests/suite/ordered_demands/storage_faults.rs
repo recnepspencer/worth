@@ -33,7 +33,7 @@ fn stored() -> (RamDisk, EntityId, EntityRef<Solid>) {
     let home = open(&disk, workers(0), &Runs::default());
     let editor = principal(&home, "editor", EDITOR);
     let s = home.session(editor).unwrap();
-    let mut writer = s.blob_writer().unwrap();
+    let mut writer = s.upload_blob().unwrap();
     writer.push(&[7; 200_000]).unwrap();
     let upload = writer.commit().unwrap();
     let id = edit(&s, |d| {
@@ -51,7 +51,7 @@ fn stored() -> (RamDisk, EntityId, EntityRef<Solid>) {
 /// attachment.
 fn reopened(disk: &RamDisk, count: usize, by: Handler) -> Home<Assembly> {
     let load = move |c: &Confined<'_, Assembly, Measure>, id: EntityRef<Solid>| {
-        c.open_blob(id, Solid::DRAWING, 1 << 20, |reader| {
+        c.decode_blob(id, Solid::DRAWING, 1 << 20, |reader| {
             let read = std::io::copy(reader, &mut std::io::sink());
             match (read, by) {
                 (Err(_), Handler::Decoder) => Ok(0),
@@ -157,7 +157,7 @@ fn an_answer_over_a_missing_attachment_does_not_outlive_its_absence() {
 fn an_attachment_past_the_callers_own_bound_refuses_alike_and_may_be_answered_over() {
     let (disk, editor, id) = stored();
     fn small<W>(c: &Confined<'_, Assembly, W>, id: EntityRef<Solid>) {
-        let small = c.open_blob(id, Solid::DRAWING, 8, |_| Ok(1));
+        let small = c.decode_blob(id, Solid::DRAWING, 8, |_| Ok(1));
         assert!(
             matches!(small, Err(ref e) if e.code() == "HOST_EXECUTION_STOPPED"),
             "{small:?}"

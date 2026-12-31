@@ -1,5 +1,6 @@
 //! A document edit fans out into two overlapping projections. A later edit
 //! consumes just one arm, then publishes another indexed span.
+use worth_query_ops::OpsReadExt;
 mod conformance;
 mod independent;
 use super::fixture::{config, entrant, principal, OWNER};
@@ -269,10 +270,9 @@ fn empty_ranges_retract_and_recover_without_sibling_work() {
     let hidden = home.session(entrant(&home, "visitor")).unwrap();
     assert!(hidden.pin().unwrap().output::<Transform>(join).is_err());
     let before = s
-        .preview_act::<Change, _, _>(
-            who,
-            None,
-            |d| d.set(a, Edit::START, 12),
+        .preview(
+            worth_query_host::Run::fresh(who, Change {}),
+            |d, _| d.set(a, Edit::START, 12),
             |_, p| p.output::<Transform>(last),
         )
         .unwrap();
@@ -301,7 +301,7 @@ fn empty_ranges_retract_and_recover_without_sibling_work() {
         .walk::<DependsOn>(
             root,
             worth_query_decl::EdgeDirection::Out,
-            worth_query_host::WalkLimit::new(8, 16),
+            worth_query_ops::WalkLimit::new(8, 16),
         )
         .unwrap();
     assert!(!walk.truncated() && walk.rows().all(|r| r.entity() != last.id()));
@@ -311,11 +311,13 @@ fn empty_ranges_retract_and_recover_without_sibling_work() {
     branches.switch(fork).unwrap();
     move_span(&s, a, -1);
     branches.switch(MAIN).unwrap();
-    let review = branches.review(fork).unwrap();
+    let review = branches
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
     assert!(review.conflicts().is_empty());
     assert_eq!(result(&s, join), 6);
     branches
-        .merge_branch(fork, Some(review.digest()), None)
+        .merge_branch(fork, Some(review.digest().unwrap()), None)
         .unwrap();
     assert_eq!(result(&s, last), 1);
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();

@@ -8,6 +8,7 @@
 
 use worth_query_decl::{Ability, EntityRef, Rights, ScopeKey};
 use worth_query_host::{Acted, Error, Grant, GrantTarget, Run, Session, SnapshotRead};
+use worth_query_ops::OpsReadExt;
 use worth_value::GraphBreach;
 
 use super::fixture::SCOPE;
@@ -179,24 +180,26 @@ fn a_merge_preview_lands_a_reparent_as_the_old_owner_edge_removed_and_the_new_on
     let on_feature = home.session(owner).unwrap();
     on_feature.branches().switch(feature).unwrap();
     reparent(&on_feature, moved, right).unwrap();
-    let review = (main.branches()).review(feature).unwrap();
-    let edges = review.landed_edges().unwrap();
-    let mut ends: Vec<_> = (edges.iter())
-        .map(|edge| (edge.added, edge.from, edge.to))
-        .collect();
-    ends.sort();
-    assert_eq!(
-        ends,
-        [
-            (false, left.id(), moved.id()),
-            (true, right.id(), moved.id())
-        ],
-        "{edges:?}"
-    );
-    assert!(
-        edges.iter().all(|edge| edge.relation == edges[0].relation),
-        "both are the one owner edge"
-    );
+    let review = (main.branches())
+        .review(worth_query_host::ReviewTarget::Merge(feature))
+        .unwrap();
+    assert!(review.conflicts().is_empty());
+    let view = review.with_candidate(|p| p.view(moved)).unwrap();
+    assert_eq!(view.slot, 1);
+    let _ = review.commit(None).unwrap();
+    // After landing the reparent, slot 1 is free under `left`, taken under `right`,
+    // deleting `left` leaves `moved`, and deleting `right` cascades it.
+    hole(&main, left, 1, 5);
+    assert!(main
+        .act(Run::fresh(main.principal(), Edit {}), |w, _| {
+            w.insert_owned(right, Hole { slot: 1, depth: 5 })
+        })
+        .and_then(Acted::executed)
+        .is_err());
+    delete(&main, left);
+    assert!(main.pin().unwrap().exists(moved).unwrap());
+    delete(&main, right);
+    assert!(!main.pin().unwrap().exists(moved).unwrap());
 }
 
 #[test]

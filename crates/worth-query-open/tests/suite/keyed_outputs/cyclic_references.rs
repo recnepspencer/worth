@@ -9,6 +9,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{Acted, Pace, Run, SnapshotRead};
 use worth_query_open::{ExecutionRequestPolicy, RamDisk, RamMedia};
+use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "rim.definition")]

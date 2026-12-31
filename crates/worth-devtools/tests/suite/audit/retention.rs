@@ -32,7 +32,7 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
     worth_query_ops::OpsHome::new(storage)
         .activate_archive(&base)
         .expect("active");
-    let mut upload = editor.blob_writer().expect("writer");
+    let mut upload = editor.upload_blob().expect("writer");
     upload.push(&[0xa5; 1024]).expect("payload");
     let staged = upload.commit().expect("staged");
     editor

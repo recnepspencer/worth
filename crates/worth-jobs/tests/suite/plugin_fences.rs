@@ -6,6 +6,7 @@ use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, ThreadId};
 use std::time::Duration;
+use worth_query_ops::OpsGovernanceTxExt;
 
 use worth_jobs::{
     Error, GrantSpec, JobAuthority, JobStatus, PluginHost, PluginId, PluginManifest, PluginState,

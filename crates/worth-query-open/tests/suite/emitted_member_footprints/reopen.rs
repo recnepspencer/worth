@@ -3,6 +3,7 @@
 //! history moves, lands the image a home that never closed computes.
 use super::super::settlement_indexes::footprint::persistence::checkpoint_parity;
 use super::*;
+use worth_query_ops::OpsCommittedExt;
 
 /// The page bytes after the hand-over, and how many waves the old and the
 /// new publisher, each edited with the reader, then take.
@@ -16,10 +17,10 @@ fn handed(replay: bool, undo: bool, redo: bool) -> (Vec<u8>, [usize; 2]) {
     w.edit(&[(0, Edit::Plan(""))]).unwrap();
     w.edit(&[(1, Edit::Plan("a:7=s"))]).unwrap();
     if undo {
-        w.s.undo(&w.s.branch_head().unwrap()).unwrap();
+        w.s.history().undo(&w.s.branch_head().unwrap()).unwrap();
     }
     if redo {
-        w.s.redo(&w.s.branch_head().unwrap()).unwrap();
+        w.s.history().redo(&w.s.branch_head().unwrap()).unwrap();
     }
     let World {
         home,

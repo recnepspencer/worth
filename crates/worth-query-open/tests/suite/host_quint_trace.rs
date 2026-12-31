@@ -11,6 +11,7 @@
 //! or `ForkSchedules`. Set `WORTH_BLESS_TRACES=1` to rewrite them after
 //! an intended change.
 
+use worth_query_ops::OpsLiveExt;
 mod delivery;
 mod drive;
 mod fork_schedules;

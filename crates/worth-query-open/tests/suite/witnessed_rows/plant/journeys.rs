@@ -1,7 +1,8 @@
 //! The skid as it is built, reviewed, changed on a branch and reopened.
+use worth_query_ops::{OpsReadExt, OpsSessionExt};
 mod swallowed_stops;
 
-use worth_query_host::{BranchId, Frame, Pace, SnapshotRead};
+use worth_query_host::{BranchId, Frame, Pace};
 
 use super::*;
 
@@ -164,7 +165,7 @@ impl Skid {
         let probe = IndexProbe::overlapping_in(self.product, all).unwrap();
         let page = pin.settled::<PlacedAreas>(&probe).unwrap();
         let rows = page.complete().unwrap().into_iter();
-        let rows = rows.map(|row| (row.id(), row.decode().unwrap()));
+        let rows = rows.map(|row| (row.0, row.1.decode().unwrap()));
         let solid = rows.filter(|(_, row)| row.solid);
         solid.map(|(id, row)| (id, [row.x, row.y, row.z])).collect()
     }
@@ -174,8 +175,13 @@ impl Skid {
         let placed = self.placed(&pin);
         let mut near = BTreeSet::new();
         for &end in placed.keys() {
-            for row in pin.pairs_of::<FindNear>(end).unwrap().complete().unwrap() {
-                let row = row.decode().unwrap();
+            for row in pin
+                .pairs::<FindNear>(worth_query_ops::PairQuery::Left(end))
+                .unwrap()
+                .complete()
+                .unwrap()
+            {
+                let row = row.1.decode().unwrap();
                 let (left, right) = (placed[&row.left], placed[&row.right]);
                 near.insert((left.min(right), left.max(right)));
             }
@@ -195,7 +201,7 @@ impl Skid {
         let probe = IndexProbe::overlapping_in(self.view, tile).unwrap();
         let rows = pin.settled::<Tiles>(&probe).unwrap().complete().unwrap();
         let areas = rows.iter().map(|row| {
-            let area = row.decode().unwrap().area;
+            let area = row.1.decode().unwrap().area;
             let ([x, y], [right, top]) = (area.min(), area.max());
             [x, y, right - x, top - y].map(|side| side as i64)
         });
@@ -271,12 +277,12 @@ fn a_live_clash_page_loses_what_a_revoked_supplier_made() {
             match live.poll().unwrap() {
                 Frame::Reset(page) => {
                     let page = page.complete().unwrap();
-                    *rows = page.iter().map(|row| row.id()).collect();
+                    *rows = page.iter().map(|row| row.0).collect();
                 }
                 Frame::Delta(delta) => {
                     assert_eq!(delta.gaps, []);
                     rows.retain(|id| !delta.removed.contains(id));
-                    rows.extend(delta.changed.iter().map(|row| row.id()));
+                    rows.extend(delta.changed.iter().map(|row| row.0));
                 }
                 Frame::Quiet => {}
                 Frame::Pending { .. } => panic!("an immediate page waits"),

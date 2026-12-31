@@ -1,10 +1,9 @@
 use worth_query_ops::ArchiveState;
-use worth_query_ops::OpsDraftExt;
+use worth_query_ops::{OpsCommittedExt, OpsSessionExt};
 mod withdrawn_access;
 
 use super::super::{
     directory_open::in_directory,
-    effects_and_schedules::intent,
     fixture::{grant, HOME},
 };
 use super::pocket_totals::{add, allocation};
@@ -282,9 +281,15 @@ fn before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundar
             super::pocket_totals::pair(&teller.pin().unwrap(), owner, 7),
             (2, 105)
         );
-        teller.undo(&teller.branch_head().unwrap()).unwrap();
+        teller
+            .history()
+            .undo(&teller.branch_head().unwrap())
+            .unwrap();
         assert_eq!(teller.pin().unwrap().commit(), merged);
-        teller.redo(&teller.branch_head().unwrap()).unwrap();
+        teller
+            .history()
+            .redo(&teller.branch_head().unwrap())
+            .unwrap();
         assert_eq!(teller.pin().unwrap().commit(), before);
         grant(
             &home,
@@ -307,7 +312,7 @@ fn before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundar
                 |w, _| {
                     w.insert(allocation(owner, 7, -60))?;
                     w.insert(allocation(other, 7, 60))?;
-                    w.send_effect(intent(60))
+                    w.send(&crate::suite::bank_world::program::BankNotice { operation: 60 })
                 },
             )
             .and_then(Acted::executed)

@@ -1,4 +1,5 @@
 use worth_query_decl::Value;
+use worth_query_ops::{OpsReadExt, OpsSessionExt};
 mod causal;
 mod changes;
 mod labels;
@@ -88,8 +89,9 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
-use worth_query_host::{Home, Run, SnapshotRead, UndecidedReason};
+use worth_query_host::{Home, Run};
 use worth_query_open::{Below, HomeBuilder, HomeConfig, RamDisk, RamMedia, Reached};
+use worth_query_ops::UndecidedReason;
 
 #[derive(WorthAction)]
 #[worth(
@@ -211,11 +213,8 @@ fn gaps_survive_an_empty_probe_and_cold_reopen() {
         let (hits, found) = page(2).into_parts();
         assert_eq!(gaps, found);
         assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].decode().unwrap().pose, 2);
-        assert_eq!(
-            hits[0].id().id().table(),
-            PlacedPath::SETTLED.layout().table()
-        );
+        assert_eq!(hits[0].1.decode().unwrap().pose, 2);
+        assert_eq!(hits[0].0.id().table(), PlacedPath::SETTLED.layout().table());
         assert!(page(42).complete().is_err());
     };
     check(&home);

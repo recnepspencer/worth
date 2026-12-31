@@ -4,7 +4,10 @@
 //! never changes, and closing the account closes them.
 
 use worth_query_decl::{Ability, EntityRef, Rights};
-use worth_query_host::{ClassOwner, Frame, Grant, GrantTarget, SnapshotRead};
+use worth_query_host::{Frame, Grant, GrantTarget, SnapshotRead};
+use worth_query_ops::ClassOwner;
+use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 use super::program::{
     act, decimal, home, member, open_account, open_hub, Account, Bank, SubAccount, Teller, NORTH,

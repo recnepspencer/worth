@@ -7,6 +7,8 @@ use std::sync::{
     Arc,
 };
 use worth_query_decl::{NameStanding, NamedRef, NoRefusal};
+use worth_query_ops::OpsDraftAdvancedExt;
+use worth_query_ops::OpsReadExt;
 
 use super::confined::packed_ids as holders;
 use worth_query_decl::Rights;

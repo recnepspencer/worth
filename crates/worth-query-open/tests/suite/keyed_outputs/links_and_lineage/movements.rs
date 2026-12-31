@@ -2,6 +2,7 @@ use super::*;
 use crate::suite::fixture::SCOPE;
 use worth_query_host::BranchId;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsReadExt;
 
 impl World {
     pub(super) fn fork(&self) -> BranchId {
@@ -77,7 +78,6 @@ fn a_pick_of_only_the_reference_and_edge_finds_the_local_slot() {
 
 #[test]
 fn a_revived_birth_redirects_branch_references_to_the_retired_holder() {
-    use worth_query_decl::{lowering::DisclosedField, Value};
     let w = setup_empty();
     let b = w.fork();
     w.mode(1).unwrap();
@@ -88,27 +88,25 @@ fn a_revived_birth_redirects_branch_references_to_the_retired_holder() {
     let local = packages(&w.s)[0];
     assert_ne!(local, source);
     w.mode(0).unwrap();
-    let review = w.s.branches().review(b).unwrap();
-    let item = review
-        .landed_values()
-        .unwrap()
-        .iter()
-        .find(|row| row.entity == w.manifest.id() && row.field == "item")
+    use worth_query_ops::OpsReadExt;
+    let before = w.s.pin().unwrap();
+    let source_pin = w.s.pin_at(worth_query_host::PinTarget::Branch(b)).unwrap();
+    assert_eq!(source_pin.view(w.manifest).unwrap().item, Some(source));
+    let review =
+        w.s.branches()
+            .review(worth_query_host::ReviewTarget::Merge(b))
+            .unwrap();
+    let (after_item, edges) = review
+        .with_candidate(|p| Ok((p.view(w.manifest)?.item, p.edge_diff_from(&before)?)))
         .unwrap();
-    assert_eq!(
-        item.source,
-        Some(DisclosedField::Value(Value::Entity(source.id())))
-    );
-    assert_eq!(
-        item.after,
-        Some(DisclosedField::Value(Value::Entity(local.id())))
-    );
-    let edges = review.landed_edges().unwrap();
+    assert_eq!(after_item, Some(local));
     assert!(
-        edges.iter().any(|e| e.added
-            && e.relation == "shipping.reserved"
-            && e.from == w.manifest.id()
-            && e.to == local.id()),
+        edges
+            .iter()
+            .any(|e| e.kind == worth_query_host::EdgeChangeKind::Added
+                && e.relation == "shipping.reserved"
+                && e.from == w.manifest.id()
+                && e.to == local.id()),
         "{edges:?}"
     );
     assert!(edges
@@ -137,18 +135,23 @@ fn restoring_a_modified_manifest_rewrites_its_reference_and_edge() {
     })
     .and_then(Acted::executed)
     .unwrap();
-    let preview = w.s.branches().review(b).unwrap();
-    let mut choices = preview.clone();
-    assert!(!preview.conflicts().is_empty());
-    for c in preview.lifecycle_conflicts() {
-        choices
-            .choose_lifecycle(c, worth_query_host::Side::Source)
+    let preview =
+        w.s.branches()
+            .review(worth_query_host::ReviewTarget::Merge(b))
             .unwrap();
+    let mut choices = preview.clone_merge().unwrap();
+    assert!(!preview.conflicts().is_empty());
+    for c in preview
+        .conflicts()
+        .iter()
+        .filter(|c| matches!(c, worth_query_host::Conflict::Delete { .. }))
+    {
+        choices.resolve(c, worth_query_host::Side::Source).unwrap();
     }
     w.s.branches()
         .ref_transaction()
         .unwrap()
-        .land(choices.clone(), None)
+        .land(choices.clone_merge().unwrap(), None)
         .unwrap();
     let now = w.s.pin().unwrap();
     assert_eq!(now.row(w.manifest).unwrap().item, Some(local));
@@ -198,13 +201,13 @@ fn adopting_a_gesture_keeps_the_intermediate_split() {
             .unwrap();
     let g = w.s.begin_gesture().unwrap();
     for mode in [2, 3] {
-        g.act(Run::fresh(g.principal(), Ship {}), |d, _| {
+        g.act(Run::fresh(g.pin().unwrap().principal(), Ship {}), |d, _| {
             d.set(w.order, Order::MODE, mode)
         })
         .and_then(Acted::executed)
         .unwrap();
     }
-    g.adopt().unwrap();
+    g.adopt(None).unwrap();
     let merged = packages(&w.s)[0];
     assert_eq!(
         w.s.pin()
@@ -304,22 +307,27 @@ fn restoring_the_manifest_keeps_its_edge_until_the_package_returns() {
     .unwrap();
     w.mode(0).unwrap();
     assert!(packages(&w.s).is_empty());
-    let preview = w.s.branches().review(b).unwrap();
-    let mut choices = preview.clone();
+    let preview =
+        w.s.branches()
+            .review(worth_query_host::ReviewTarget::Merge(b))
+            .unwrap();
+    let mut choices = preview.clone_merge().unwrap();
     assert!(!preview.conflicts().is_empty());
     assert!(preview
         .conflicts()
         .iter()
-        .all(|c| c.kind() == worth_query_host::ConflictKind::ModifyDelete));
-    for c in preview.lifecycle_conflicts() {
-        choices
-            .choose_lifecycle(c, worth_query_host::Side::Source)
-            .unwrap();
+        .all(|c| matches!(c, worth_query_host::Conflict::Delete { .. })));
+    for c in preview
+        .conflicts()
+        .iter()
+        .filter(|c| matches!(c, worth_query_host::Conflict::Delete { .. }))
+    {
+        choices.resolve(c, worth_query_host::Side::Source).unwrap();
     }
     w.s.branches()
         .ref_transaction()
         .unwrap()
-        .land(choices.clone(), None)
+        .land(choices.clone_merge().unwrap(), None)
         .unwrap();
     let now = w.s.pin().unwrap();
     assert_eq!(now.row(w.manifest).unwrap().revision, 1);
@@ -335,13 +343,13 @@ fn a_gesture_can_restore_then_split_a_retired_package() {
     w.mode(0).unwrap();
     let g = w.s.begin_gesture().unwrap();
     for mode in [1, 2] {
-        g.act(Run::fresh(g.principal(), Ship {}), |d, _| {
+        g.act(Run::fresh(g.pin().unwrap().principal(), Ship {}), |d, _| {
             d.set(w.order, Order::MODE, mode)
         })
         .and_then(Acted::executed)
         .unwrap();
     }
-    g.adopt().unwrap();
+    g.adopt(None).unwrap();
     let parts = packages(&w.s);
     assert_eq!(parts.len(), 2);
     let now = w.s.pin().unwrap();

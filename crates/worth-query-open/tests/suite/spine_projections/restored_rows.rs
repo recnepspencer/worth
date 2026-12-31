@@ -3,9 +3,8 @@
 //! is settled with every other key the merge moves, so a key another row
 //! gives up in the same merge never collides with it.
 
-use worth_query_host::{ConflictKind, Side, SnapshotRead};
-
 use super::{edit, fork, insert, is_unique_refusal, keyed, on, slate, Slot};
+use worth_query_host::{Side, SnapshotRead};
 
 #[test]
 fn a_restored_row_reclaims_a_key_another_row_gives_up_in_the_same_merge() {
@@ -26,16 +25,29 @@ fn a_restored_row_reclaims_a_key_another_row_gives_up_in_the_same_merge() {
         w.set(second, Slot::B, Some(1))
     })
     .unwrap();
-    let review = (session.branches()).review(feature).unwrap();
-    let mut keep = review.clone();
+    let review = (session.branches())
+        .review(worth_query_host::ReviewTarget::Merge(feature))
+        .unwrap();
+    let mut keep = review.clone_merge().unwrap();
     for conflict in review.conflicts() {
-        assert_eq!(conflict.kind(), ConflictKind::ModifyDelete);
+        assert!(matches!(
+            conflict,
+            worth_query_host::Conflict::Delete { .. }
+        ));
     }
-    for conflict in review.lifecycle_conflicts() {
-        keep.choose_lifecycle(conflict, Side::Source).unwrap();
+    for conflict in review
+        .conflicts()
+        .iter()
+        .filter(|c| matches!(c, worth_query_host::Conflict::Delete { .. }))
+    {
+        keep.resolve(conflict, Side::Source).unwrap();
     }
     assert!(!review.conflicts().is_empty());
-    let review = keep.clone().refresh().unwrap().0;
+    let review = {
+        let mut _r = keep.clone_merge().unwrap();
+        _r.refresh().unwrap();
+        _r
+    };
     assert_eq!(review.conflicts(), []);
     (session.branches())
         .ref_transaction()
@@ -72,11 +84,18 @@ fn restored_claims_survive_review_reopen_and_refuse_a_reused_key() {
         if reuse {
             insert(&session, keyed(1, 2, "replacement"));
         }
-        let review = session.branches().review(feature).unwrap();
-        let mut choices = review.clone();
+        let review = session
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(feature))
+            .unwrap();
+        let mut choices = review.clone_merge().unwrap();
         choices
-            .choose_lifecycle(
-                &review.lifecycle_conflicts()[0],
+            .resolve(
+                review
+                    .conflicts()
+                    .iter()
+                    .find(|c| matches!(c, worth_query_host::Conflict::Delete { .. }))
+                    .unwrap(),
                 worth_query_host::Side::Source,
             )
             .unwrap();
@@ -86,14 +105,20 @@ fn restored_claims_survive_review_reopen_and_refuse_a_reused_key() {
             let err = branches
                 .ref_transaction()
                 .unwrap()
-                .land(choices.clone(), None)
+                .land(choices.clone_merge().unwrap(), None)
                 .unwrap_err();
             assert!(is_unique_refusal(&err), "{err:?}");
             assert_eq!(session.pin().unwrap().commit(), before);
             continue;
         }
-        let digest = choices.clone().refresh().unwrap().0.digest();
-        branches.save_merge_review_choices(&choices).unwrap();
+        let digest = {
+            let mut _r = choices.clone_merge().unwrap();
+            _r.refresh().unwrap();
+            _r
+        }
+        .digest()
+        .unwrap();
+        let _ = branches.save_merge_review_choices(&choices).unwrap();
         worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
         let who = session.principal();
         drop((session, home));
@@ -111,13 +136,22 @@ fn restored_claims_survive_review_reopen_and_refuse_a_reused_key() {
         let session = home.session(who).unwrap();
         let branches = session.branches();
         let draft = branches.resume_merge_review(feature).unwrap().unwrap();
-        let (saved, seal) = (draft.clone(), draft.digest());
+        let (saved, seal) = (draft.clone_merge().unwrap(), draft.digest().unwrap());
         assert_eq!(seal, digest);
-        assert_eq!(saved.clone().refresh().unwrap().0.digest(), digest);
+        assert_eq!(
+            {
+                let mut _r = saved.clone_merge().unwrap();
+                _r.refresh().unwrap();
+                _r
+            }
+            .digest()
+            .unwrap(),
+            digest
+        );
         branches
             .ref_transaction()
             .unwrap()
-            .land(saved.clone(), None)
+            .land(saved.clone_merge().unwrap(), None)
             .unwrap();
         let restored = session.pin().unwrap().view(row).unwrap();
         assert_eq!(

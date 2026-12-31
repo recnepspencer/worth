@@ -1,6 +1,5 @@
 use super::super::{
     directory_open::in_directory,
-    effects_and_schedules::intent,
     fixture::{clock, grant, HOME},
 };
 use super::pocket_totals::allocation;
@@ -12,7 +11,6 @@ use worth_query_decl::{Ability, Rights};
 use worth_query_host::{Acted, GrantTarget, Home, Run, SnapshotRead, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia, RecoveryLimits};
 use worth_query_ops::BreakGlassReason;
-use worth_query_ops::OpsDraftExt;
 use worth_query_ops::{
     ArchivePlan, AuditInterval, AuditSigner, BackupArchive, BackupRequest, BreakGlassRequest,
     SignedAnchor,
@@ -62,12 +60,13 @@ fn audit_bank_window_preserves_every_durable_move() {
         merge(&teller, side, None);
         let gesture = teller.begin_gesture().unwrap();
         gesture
-            .act(Run::fresh(gesture.principal(), Teller {}), |w, _| {
-                w.add(owner, Account::BALANCE, 2)
-            })
+            .act(
+                Run::fresh(gesture.pin().unwrap().principal(), Teller {}),
+                |w, _| w.add(owner, Account::BALANCE, 2),
+            )
             .and_then(Acted::executed)
             .unwrap();
-        gesture.adopt().unwrap();
+        gesture.adopt(None).unwrap();
         grant(
             &home,
             ("review", clerk.principal()),
@@ -79,10 +78,13 @@ fn audit_bank_window_preserves_every_durable_move() {
             |w| w.add(owner, Account::BALANCE, 10),
             |w| w.add(owner, Account::BALANCE, 20),
         );
-        let approval = clerk.branches().approve(review.proposal()).unwrap();
+        let approval = clerk
+            .branches()
+            .approve(review.proposal().unwrap())
+            .unwrap();
         teller
             .branches()
-            .merge_branch(fork, Some(review.digest()), Some(&approval))
+            .merge_branch(fork, Some(review.digest().unwrap()), Some(&approval))
             .unwrap();
 
         teller.branches().switch(fork).unwrap();
@@ -112,7 +114,7 @@ fn audit_bank_window_preserves_every_durable_move() {
             .act(Run::fresh(owner, Reserve {}), |w, _| {
                 w.summary("transfer");
                 w.insert(allocation(owner, 7, 60))?;
-                w.send_effect(intent(60))
+                w.send(&crate::suite::bank_world::program::BankNotice { operation: 60 })
             })
             .and_then(Acted::executed)
             .unwrap();

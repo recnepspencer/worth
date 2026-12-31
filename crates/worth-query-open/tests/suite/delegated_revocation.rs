@@ -8,6 +8,7 @@
 
 use worth_query_decl::{Ability, Rights};
 use worth_query_host::{Grant, GrantTarget, Pace, RefusalKind, Session};
+use worth_query_ops::OpsSessionExt;
 
 use super::delegated_grants::{child, reads, refused_on, teams, Teams};
 use super::fixture::org::{organize, owner_grant, staff, Expenses, Org, Team, TEAM_A};

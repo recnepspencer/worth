@@ -3,6 +3,7 @@ use super::plugin_world::{key, spec, SyncOrder, Test, World, ERP, SHIPPING};
 use worth_jobs::{Error, JobAuthority, PluginHost, PluginManifest};
 use worth_query_decl::{Ability, Rights};
 use worth_query_host::{Grant, GrantTarget, MAIN};
+use worth_query_ops::{OpsGovernanceTxExt, OpsSessionBranchesExt};
 
 #[test]
 fn existing_features_keep_only_the_replacements_manifest_rights() -> Test {

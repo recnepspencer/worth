@@ -3,6 +3,7 @@
 //! never costs ten times the work.
 
 use worth_query_host::{Frame, GroupDelta, Pace};
+use worth_query_ops::OpsLiveGroupExt;
 
 use super::{commit, fold, key, world, Board, Order, Orders, World};
 
@@ -30,7 +31,7 @@ fn move_cost(rows: usize) -> u64 {
         moved = moved.or(first);
     }
     let live = viewer.live(Orders, Pace::immediate()).unwrap();
-    let mut board = Board::new(live.group_by(Order::COLOR).fold(Order::AMOUNT));
+    let mut board = Board::new(live.grouped(Order::COLOR, Order::AMOUNT));
     assert!(matches!(board.poll(), Frame::Reset(_)));
     let half = vec![1; rows / 2];
     assert_eq!(board.groups[&key("red")], fold(&half));

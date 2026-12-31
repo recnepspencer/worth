@@ -8,6 +8,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{Home, KmsScope, LandingOutcome, SnapshotRead};
 use worth_query_open::{CursorKey, HomeConfig, LocalKmsProvider};
+use worth_query_ops::{OpsConflictReviewExt, OpsSessionBranchesExt};
 
 #[derive(WorthEntity)]
 #[worth(name = "vault.locker", disclosed_with = Vault)]
@@ -149,21 +150,26 @@ fn land(change: Change, diverge: bool, production: bool) {
     };
     assert_eq!(revealable(), !gain);
 
-    let review = branches.review(source).unwrap();
-    assert_eq!(review.fast_forward(), !diverge);
-    let pin = review
-        .landed_values()
-        .unwrap()
-        .iter()
-        .find(|row| row.entity == locker.id() && row.field == "pin")
+    use worth_query_ops::OpsReadinessExt;
+    let before_pin = session.pin().unwrap();
+    let review = branches
+        .review(worth_query_host::ReviewTarget::Merge(source))
         .unwrap();
-    assert_eq!(pin.before.is_some(), !gain);
-    assert_eq!(pin.after.is_some(), gain);
-    assert_eq!(
-        branches.readiness_for(&review, who).unwrap(),
-        *review.readiness()
+    assert_eq!(review.fast_forward(), !diverge);
+    let before_seal = matches!(
+        before_pin.view(locker).unwrap().pin.seal(),
+        Seal::Revealable(_)
     );
-    let outcome = branches.land(review, None).unwrap();
+    let after_seal = review
+        .with_candidate(|p| Ok(matches!(p.view(locker)?.pin.seal(), Seal::Revealable(_))))
+        .unwrap();
+    assert_eq!(before_seal, !gain);
+    assert_eq!(after_seal, gain);
+    assert_eq!(
+        branches.readiness_for(&review, who).unwrap().details(),
+        review.readiness().unwrap().details()
+    );
+    let outcome = review.commit(None).unwrap();
     assert!(matches!(outcome, LandingOutcome::Landed { .. }));
     assert_eq!(revealable(), gain);
 }
@@ -213,18 +219,20 @@ fn visible_pin_insertion_replacement_and_clear_still_require_a_production_source
         session
             .act(Run::fresh(vault, EditVault {}), |w, _| match value {
                 Some(pin) => w.seal(vault, Vault::PIN, &text(pin), (&keys, &scope)),
-                None => w.clear(vault, Vault::PIN),
+                None => w.set(vault, Vault::PIN, None),
             })
             .and_then(Acted::executed)
             .unwrap();
         let source = branches.create(name).unwrap();
         branches.switch(target).unwrap();
-        let preview = branches.review(source);
+        let preview = branches.review(worth_query_host::ReviewTarget::Merge(source));
         assert!(
             matches!(preview, Err(ref __e) if __e.code() == "REL_EFFECT_POSTURE"),
             "the inert source must refuse {name}"
         );
-        branches.review(MAIN).unwrap();
+        let _ = branches
+            .review(worth_query_host::ReviewTarget::Merge(MAIN))
+            .unwrap();
         branches.switch(MAIN).unwrap();
     }
 }

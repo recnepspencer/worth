@@ -53,7 +53,7 @@ Modeled Rust paths
   the settlement's work and ends with first_stop. A scope's stop passed on as
   the commit's is the platform's own refusal there, 0 here.
   crates/worth-exec/src/work/replay.rs::Work::replay_cost is adopt.
-  crates/worth-query-host/src/read/job.rs::JobContext::check_stop ends a job.
+  crates/worth-query-ops/src/compute.rs::JobContext::check_stop ends a job.
   crates/worth-relational/src/commit/settle.rs::settle_unsealed settles a
   preview under its caller's work.
 

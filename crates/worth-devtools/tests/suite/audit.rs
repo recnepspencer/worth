@@ -42,7 +42,7 @@ fn pins() -> TrustedAuditPolicy {
 #[test]
 fn audit_bank_report() {
     // The Bank's signed archive, with its Lean and tamper vectors.
-    check_bank(BANK, pins(), bank_expected(), PICK);
+    check_bank(BANK, pins(), bank_expected(), PICK, b"page the owner");
 }
 
 #[test]
@@ -59,6 +59,7 @@ fn scoped_births_preserve_every_audited_bank_event() {
         trust,
         interval,
         SCOPED_PICK,
+        &SCOPED_NOTICE_PAYLOAD,
     );
 }
 
@@ -67,6 +68,7 @@ fn check_bank(
     trust: TrustedAuditPolicy,
     interval: ExpectedInterval,
     pick: [u8; 32],
+    expected_payload: &[u8],
 ) {
     use AuditEvent::{Adopt, Commit, FastForward, Fork, Home, Incarnation, Merge};
     let verified = AuditVerifier::new(trust, RecoveryLimits::default())
@@ -137,7 +139,7 @@ fn check_bank(
             }
         }
     }
-    effects::the_bank_exports_every_effect(&verified);
+    effects::the_bank_exports_every_effect(&verified, expected_payload);
 }
 
 fn plan() -> ArchivePlan {

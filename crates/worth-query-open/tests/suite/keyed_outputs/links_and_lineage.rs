@@ -1,4 +1,5 @@
 //! A shipment produces packages. Labels and manifests are authored.
+use worth_query_ops::OpsReadExt;
 mod admission;
 mod branches;
 mod departing;
@@ -336,7 +337,7 @@ fn failed_batches_and_strong_links_roll_back_while_weak_links_detach() {
         );
     }
     s.act(Run::fresh(s.principal(), Ship {}), |d, _| {
-        assert_eq!(d.row(id)?.price, 50);
+        assert_eq!(d.get_row(id)?.unwrap().price, 50);
         d.relate::<Note>(w.manifest, id)?;
         d.relate::<Reserved>(w.manifest, id)
     })

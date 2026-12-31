@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use worth_query_ops::OpsDraftAdvancedExt;
 use worth_relational::ProducerDefect;
 
 use worth_query_decl::{
@@ -13,9 +14,10 @@ use worth_query_decl::{
     WorthBinaryValue, WorthEntity, WorthMultikeyIndex, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
-    Acted, CancellationSource, ChargedBytes, Error, ExecutionStop, Home, Run, Session, SnapshotRead,
+    Acted, ChargedBytes, Error, ExecutionStop, Home, Run, Session, SnapshotRead,
 };
 use worth_query_open::{ExecutionRequestPolicy, ProducerReads, ProducerStop, RamDisk, RamMedia};
+use worth_query_ops::CancellationSource;
 
 use super::fixture::{budget, config, principal, EDITOR};
 use super::one_job::AskOnce;

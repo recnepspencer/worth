@@ -9,6 +9,7 @@ use super::super::fixture::VIEWER;
 use super::*;
 use worth_query_decl::Rights;
 use worth_query_host::{Grant, GrantTarget, SnapshotRead, MAIN};
+use worth_query_ops::OpsCommittedExt;
 
 /// What the owner, denied the hidden frame, sees of a merge that edits the
 /// visible frame's publisher and reader. The hidden frame's stud stands only
@@ -52,9 +53,13 @@ fn review(standing: bool) -> String {
         GrantTarget::Entity(hidden.id()),
     );
     w.home.govern(|tx| tx.grant(&deny)).unwrap();
-    let shown = branches.review(source);
-    let shown = shown.unwrap();
-    format!("{:?} {:?}", shown.conflicts(), shown.landed_values())
+    use worth_query_ops::OpsReadExt;
+    let before = w.s.pin().unwrap();
+    let shown = branches
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
+    let diff = shown.with_candidate(|p| p.diff_from(&before)).unwrap();
+    format!("{:?} {diff:?}", shown.conflicts())
 }
 
 #[test]
@@ -230,9 +235,15 @@ fn previewed(hidden_edit: bool) -> String {
         GrantTarget::Entity(hidden.id()),
     );
     w.home.govern(|tx| tx.grant(&deny)).unwrap();
-    let shown = branches.review(source);
-    let shown = shown.unwrap();
-    format!("{:?} {:?}", shown.conflicts(), shown.landed_values())
+    use worth_query_ops::OpsReadExt;
+    let before = w.s.pin().unwrap();
+    let shown = branches
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
+    let (diff, bias) = shown
+        .with_candidate(|p| Ok((p.diff_from(&before)?, p.view(w.members[0])?.bias)))
+        .unwrap();
+    format!("{:?} {diff:?} {bias:?}", shown.conflicts())
 }
 
 #[test]

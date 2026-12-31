@@ -6,12 +6,14 @@
 
 use worth_query_decl::{EdgeDirection, EntityId, EntityRef};
 use worth_query_host::Walk;
-use worth_query_host::{PinnedSnapshot, SnapshotRead, WalkLimit};
+use worth_query_host::{PinnedSnapshot, SnapshotRead};
 use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::WalkLimit;
+use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
 use super::program::{edit, graph_home, nodes, Bridge, Graph, Link, Node};
 use worth_query_decl::ScopeKey;
-use worth_query_host::WalkRelation;
+use worth_query_ops::WalkRelation;
 
 const SHARED: ScopeKey = ScopeKey::DEFAULT;
 

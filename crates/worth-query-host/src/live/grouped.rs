@@ -19,14 +19,10 @@ use worth_relational::Reader;
 
 use super::fold::{Bucket, Fold};
 use super::page::{advance, Held, State};
-use super::{Aggregate, Foldable, Frame, Live};
+use super::{Aggregate, Foldable, Frame, Live, LiveDelivery, LiveStats};
 use crate::home::Core;
 use crate::Error;
 use worth_query_runtime::{admit_page, PageAdmission};
-
-/// A live query folded per value of a key of type `K`
-/// ([`Live::group_by`]).
-pub struct Grouped<K>(PhantomData<fn() -> K>);
 
 /// How one bucket of a grouped fold changed.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -37,60 +33,66 @@ pub enum GroupDelta<K> {
     Remove { key: K },
 }
 
-/// The frames a grouped live query delivers: every bucket holding a row,
-/// by key, or the buckets that changed.
-pub type GroupFrame<K> = Frame<BTreeMap<K, Aggregate>, Vec<GroupDelta<K>>>;
-
-/// A live query grouped by a key, waiting for the field it folds.
-pub struct GroupBy<P, Q: WorthQuery, K> {
+/// A live query folded per value of a key of type `K` ([`Live::grouped`]).
+pub struct LiveGroup<P, Q, K> {
     live: Live<P, Q>,
-    key: usize,
-    typed: PhantomData<fn() -> K>,
+    key: PhantomData<fn() -> K>,
 }
 
 impl<P, Q: WorthQuery> Live<P, Q> {
-    /// Groups the rows the query admits by the disclosed value of `key`, a
-    /// field of the query's own entity; [`GroupBy::fold`] names what each
-    /// group folds. Buckets are keyed by the key's bytes, so a key holding
-    /// an evolving type, whose earlier layouts stay stored as written, does
-    /// not build: one value would fall in a bucket per layout.
-    pub fn group_by<K: FieldType + Ord, const I: u16>(
+    /// Groups the rows the query admits by the disclosed value of `key` and
+    /// folds `field` over each group, watching only the key, `field`, and what
+    /// admits a row to the query.
+    pub fn grouped<K: FieldType + Ord, T: Foldable, const KI: u16, const FI: u16>(
         self,
-        key: FieldRef<Q::From, K, I>,
-    ) -> GroupBy<P, Q, K> {
+        key: FieldRef<Q::From, K, KI>,
+        field: FieldRef<Q::From, T, FI>,
+    ) -> LiveGroup<P, Q, K> {
         const {
             assert!(
                 !K::IDENTITY.evolves(),
-                "group_by buckets rows by their key's stored bytes, and a key holding an evolving type keeps earlier layouts as written; group by a field that does not evolve"
+                "grouped buckets rows by their key's stored bytes, and a key holding an evolving type keeps earlier layouts as written; group by a field that does not evolve"
             )
         };
-        GroupBy {
-            live: self,
-            key: key.index(),
-            typed: PhantomData,
+        let fold = Fold::grouped(key.index(), field.index());
+        LiveGroup {
+            live: self.refold(false, fold),
+            key: PhantomData,
         }
     }
 }
 
-impl<P, Q: WorthQuery, K: FieldType + Ord> GroupBy<P, Q, K> {
-    /// Folds `field`, an integer or a counter, over each group's rows, and
-    /// from now on watches only the key, `field` and what admits a row to
-    /// the query; the next poll delivers a `Reset` with every group.
-    pub fn fold<T: Foldable, const I: u16>(
-        self,
-        field: FieldRef<Q::From, T, I>,
-    ) -> Live<P, Q, Grouped<K>> {
-        let fold = Fold::grouped(self.key, field.index());
-        self.live.refold(false, fold)
-    }
-}
-
-impl<P, Q: WorthQuery, K: FieldType + Ord> Live<P, Q, Grouped<K>> {
+impl<P, Q: WorthQuery, K: FieldType + Ord> LiveGroup<P, Q, K> {
     /// The frame since the last poll, as [`Live::poll`] paces it: a
     /// `Delta` names each bucket whose fold changed, in key order, and
     /// `Quiet` means no bucket's did.
-    pub fn poll(&mut self) -> Result<GroupFrame<K>, Error> {
-        self.evaluate(evaluate_groups::<P, Q, K>)
+    pub fn poll(&mut self) -> Result<Frame<BTreeMap<K, Aggregate>, Vec<GroupDelta<K>>>, Error> {
+        self.live.evaluate(evaluate_groups::<P, Q, K>)
+    }
+
+    pub fn next_wake(&self) -> Option<worth_signal::Tick> {
+        self.live.next_wake()
+    }
+
+    /// Underlying live query handle for dirty callbacks and posture bounds.
+    pub fn live(&self) -> &Live<P, Q> {
+        &self.live
+    }
+
+    pub fn delivery(&self) -> Result<LiveDelivery, Error> {
+        self.live.delivery()
+    }
+
+    pub fn close(&mut self) {
+        self.live.close();
+    }
+
+    pub(crate) fn stats_inner(&self) -> LiveStats {
+        self.live.stats_inner()
+    }
+
+    pub(crate) fn id_inner(&self) -> worth_query_runtime::LiveId {
+        self.live.id_inner()
     }
 }
 
@@ -102,7 +104,7 @@ impl<P, Q: WorthQuery, K: FieldType + Ord> Live<P, Q, Grouped<K>> {
 fn evaluate_groups<P, Q: WorthQuery, K: FieldType + Ord>(
     audience: &(Arc<Core>, BranchId, Reader),
     state: &mut State<'_>,
-) -> Result<Option<GroupFrame<K>>, Error> {
+) -> Result<Option<Frame<BTreeMap<K, Aggregate>, Vec<GroupDelta<K>>>>, Error> {
     let (snapshot, posture, ()) = advance::<P, Q, _>(audience, state, |_, _, _| Ok(()))?;
     let held = snapshot.pinned()?.holds(posture)?;
     let rebuilt = state.admitted.touched.rebuilt;

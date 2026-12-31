@@ -8,6 +8,8 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 use worth_query_decl::{Ability, EntityId, PurposeId, Rights, ScopeKey};
 use worth_query_host::{
@@ -251,8 +253,8 @@ fn history_reads_follow_the_sessions_purpose() {
     let (head, parent) = (log.records()[0].commit(), log.records()[1].commit());
     assert!(auditing.commit_info(head).unwrap().is_some());
     assert!(auditing
-        .pin_at(head)
-        .and_then(|to| to.diff_from(&auditing.pin_at(parent)?))
+        .pin_at(worth_query_host::PinTarget::Commit(head))
+        .and_then(|to| to.diff_from(&auditing.pin_at(worth_query_host::PinTarget::Commit(parent))?))
         .is_ok());
     assert!(auditing.branches().switch(MAIN).is_ok());
     let plain = home.session(auditor).unwrap();
@@ -353,8 +355,15 @@ fn a_merge_preview_shows_what_the_sessions_purpose_discloses() {
     let plain = home.session(auditor).unwrap();
     let auditing = home.session(auditor).unwrap().with_purpose(Some(audit));
     let landed = |session: &worth_query_host::Session<Cad>| {
-        let review = (session.branches().review(lands)).unwrap();
-        review.landed().map_or(0, <[_]>::len)
+        use worth_query_ops::OpsReadExt;
+        let before = session.pin().unwrap();
+        let review = (session
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(lands)))
+        .unwrap();
+        review
+            .with_candidate(|p| p.diff_from(&before))
+            .map_or(0, |rows| rows.len())
     };
     assert_eq!(landed(&plain), 0);
     assert_eq!(
@@ -362,11 +371,17 @@ fn a_merge_preview_shows_what_the_sessions_purpose_discloses() {
         1,
         "the auditor sees the row it would land"
     );
-    let plain = (plain.branches().review(conflicts)).unwrap();
+    let plain = (plain
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(conflicts)))
+    .unwrap();
     assert!(
         plain.conflicts().is_empty(),
         "a conflict it may not see is not even counted"
     );
-    let auditing = (auditing.branches().review(conflicts)).unwrap();
+    let auditing = (auditing
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(conflicts)))
+    .unwrap();
     assert_eq!(auditing.conflicts().len(), 1);
 }

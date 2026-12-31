@@ -161,7 +161,7 @@ impl Core {
     /// runs `compute` and hands over what it answered, a refusal in the
     /// caller's own type included, only once `fence` judges every view
     /// behind it still releasable to `deadline`; otherwise
-    /// [`Error::ReleaseUnavailable`], however `compute` ended.
+    /// `Error::release_unavailable()`, however `compute` ended.
     pub fn release_after<T, E: From<Error>>(
         &self,
         fence: ReleaseFence<'_>,

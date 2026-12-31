@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use worth_query_ops::OpsLiveGroupExt;
 
 use worth_query_decl::{BoundedString, Counter, Disclosed};
 use worth_query_host::{Aggregate, Frame, GrantTarget, GroupDelta, Pace, RowDelta};
@@ -53,10 +54,10 @@ fn a_clerks_dashboard_and_liquidity_board_follow_the_bank_live() {
 
     let mut dashboard = Held::new(clerk.live(Dashboard, Pace::immediate()).unwrap());
     let accounts = clerk.live(Accounts, Pace::immediate()).unwrap();
-    let mut board = accounts.group_by(Account::REGION).fold(Account::BALANCE);
+    let mut board = accounts.grouped(Account::REGION, Account::BALANCE);
     let wakes = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
     dashboard.on_dirty(counted(&wakes.0)).unwrap();
-    board.on_dirty(counted(&wakes.1)).unwrap();
+    board.live().on_dirty(counted(&wakes.1)).unwrap();
     assert_eq!(dashboard.poll(), Seen::Rows(7));
     let Frame::Reset(mut regions) = board.poll().unwrap() else {
         panic!("the board opens whole")

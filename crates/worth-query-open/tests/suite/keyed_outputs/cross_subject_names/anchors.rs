@@ -3,6 +3,7 @@
 //! reaches a branch.
 use super::*;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
 #[derive(worth_query_decl::WorthRelation)]
 #[worth(name = "storage.rests_in", from = Shelf, to = Warehouse)]
@@ -74,7 +75,7 @@ fn a_deleted_shelf_lands_without_the_links_its_producer_gave_it() {
                 })
                 .and_then(Acted::executed)
                 .unwrap();
-            gesture.adopt().unwrap();
+            gesture.adopt(None).unwrap();
         } else {
             let draft = s.branches().create("draft").unwrap();
             s.branches().switch(draft).unwrap();
@@ -89,7 +90,10 @@ fn a_deleted_shelf_lands_without_the_links_its_producer_gave_it() {
             })
             .and_then(Acted::executed)
             .unwrap();
-            let preview = s.branches().review(draft).unwrap();
+            let preview = s
+                .branches()
+                .review(worth_query_host::ReviewTarget::Merge(draft))
+                .unwrap();
             assert!(!preview.fast_forward() && preview.conflicts().is_empty());
             s.branches().merge_branch(draft, None, None).unwrap();
         }

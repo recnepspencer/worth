@@ -183,7 +183,11 @@ fn installed(bank: HomeBuilder<Bank>) -> HomeBuilder<Bank> {
             let adjoining = c.fold::<Adjoining>(*lot)?;
             Ok(u64::from(adjoining == Reduced::Complete(ExactSum::of(1))))
         })
-        .bind_recipe::<Filed>(|c, _| Ok(c.query_all(Filings)?.len() as u64))
+        .bind_recipe::<Filed>(|c, _| {
+            Ok(c.query_with(Filings, worth_query_host::QueryOptions::All)?
+                .into_rows()
+                .len() as u64)
+        })
         .bind_recipe::<Estimate>(|c, lot| Ok(answered(c.ask::<Price>(lot)?)))
         .bind_recipe::<Quote>(|c, lot| Ok(answered(c.ask::<Estimate>(lot)?)))
 }
@@ -241,18 +245,18 @@ fn ask(s: &Session<Bank>, lot: Lot) -> Row {
 }
 
 fn current(pin: &PinnedSnapshot<Bank>, row: Row) -> worth_query_host::CommitId {
-    let Some(Standing::Current(price)) = pin.standing(row).unwrap() else {
+    let Some(Standing::Current { value, asked_on }) = pin.standing(row).unwrap() else {
         panic!("expected current")
     };
-    assert_eq!(*price.value(), 14);
-    price.asked_on()
+    assert_eq!(value, 14);
+    asked_on
 }
 
 fn retired(pin: &PinnedSnapshot<Bank>, row: Row) {
-    let Some(Standing::Retired(price)) = pin.standing(row).unwrap() else {
+    let Some(Standing::Retired { historical: price }) = pin.standing(row).unwrap() else {
         panic!("expected retired")
     };
-    assert_eq!(price.historical(), Some(&14));
+    assert_eq!(price, Some(14));
 }
 
 #[test]
@@ -267,9 +271,9 @@ fn appraisal_through_history_and_cold_recovery() {
     edit(&s, lot, |d| d.set(lot, Property::SIZE, 9));
     let changed = s.pin().unwrap().commit();
     retired(&s.pin().unwrap(), row);
-    s.undo(&s.branch_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(current(&s.pin().unwrap(), row), first);
-    s.redo(&s.branch_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     retired(&s.pin().unwrap(), row);
     s.branches().revert_commit(changed).unwrap();
     retired(&s.pin().unwrap(), row);
@@ -326,7 +330,7 @@ fn a_disjoint_move_preserves_an_empty_area_but_touching_its_edge_retires_it() {
     let row = edit(&s, lot, |d| Ok(d.request_answer::<Nearby>(lot)?.row()));
     edit(&s, lot, |d| d.set(other, Property::AREA, area(3.)));
     assert!(
-        matches!(s.pin().unwrap().standing(row).unwrap(), Some(Standing::Current(n)) if *n.value() == 0)
+        matches!(s.pin().unwrap().standing(row).unwrap(), Some(Standing::Current { value: n, .. }) if n == 0)
     );
     edit(&s, lot, |d| d.set(other, Property::AREA, area(2.)));
     let pending = edit(&s, lot, |d| Ok(d.request_answer::<Nearby>(lot)?.row()));
@@ -337,7 +341,7 @@ fn a_disjoint_move_preserves_an_empty_area_but_touching_its_edge_retires_it() {
     edit(&s, lot, |d| d.set(other, Property::AREA, area(10.)));
     assert!(matches!(
         s.pin().unwrap().standing(row).unwrap(),
-        Some(Standing::Retired(_))
+        Some(Standing::Retired { .. })
     ));
 }
 
@@ -356,14 +360,14 @@ fn a_relation_epoch_crossing_retires_only_the_whole_reading() {
     let all = edit(&s, lot, |d| Ok(d.request_answer::<Survey>(lot)?.row()));
     assert!(matches!(
         s.pin().unwrap().standing(all).unwrap(),
-        Some(Standing::Current(_))
+        Some(Standing::Current { .. })
     ));
     edit(&s, lot, |d| d.move_scope(other, EDITED_ELSEWHERE[0]));
     let pin = s.pin().unwrap();
     current(&pin, field);
     assert!(matches!(
         pin.standing(all).unwrap(),
-        Some(Standing::Retired(_))
+        Some(Standing::Retired { .. })
     ));
 }
 

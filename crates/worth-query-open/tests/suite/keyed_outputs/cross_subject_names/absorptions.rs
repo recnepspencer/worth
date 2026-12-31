@@ -2,7 +2,7 @@
 //! moves to a new one, and the names it absorbs lead to it from then on.
 use super::landings::{beside, landings, Names, Plans};
 use super::*;
-use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsReadExt;
 
 mod divergence;
 mod dropped_keepers;
@@ -223,7 +223,7 @@ fn a_parcel_that_absorbs_in_place_stays_the_same_parcel() {
             for plan in steps {
                 w.redraft(&gesture, &[], &[(0, plan)]).unwrap();
             }
-            gesture.adopt().unwrap();
+            gesture.adopt(None).unwrap();
         }
         assert_eq!(w.parcel(0, "right"), right);
     }

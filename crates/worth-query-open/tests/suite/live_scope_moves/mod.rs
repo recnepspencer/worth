@@ -248,7 +248,9 @@ impl Kind {
         macro_rules! page {
             ($query:expr) => {
                 match cursor {
-                    Some(cursor) => pin.query_after($query, cursor),
+                    Some(cursor) => {
+                        pin.query_with($query, worth_query_host::QueryOptions::After(cursor))
+                    }
                     None => pin.query($query),
                 }
             };

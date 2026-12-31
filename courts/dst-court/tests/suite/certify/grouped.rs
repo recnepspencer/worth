@@ -5,7 +5,8 @@
 use std::collections::BTreeMap;
 
 use worth_query_decl::{Declares, FieldRef, Query, WorthQuery};
-use worth_query_host::{Aggregate, Frame, GroupDelta, Grouped, Live, LiveStats, Pace, Session};
+use worth_query_host::{Aggregate, Frame, GroupDelta, LiveGroup, Pace, Session};
+use worth_query_ops::{LiveStats, OpsLiveGroupExt};
 
 use super::lens::{cost, e};
 
@@ -25,7 +26,7 @@ pub struct Buckets {
 }
 
 pub struct Groups<P, Q: WorthQuery> {
-    live: Live<P, Q, Grouped<i64>>,
+    live: LiveGroup<P, Q, i64>,
     held: BTreeMap<i64, Aggregate>,
     by: By<Q>,
 }
@@ -33,7 +34,7 @@ pub struct Groups<P, Q: WorthQuery> {
 impl<P: Declares<Query, Q>, Q: WorthQuery> Groups<P, Q> {
     pub fn open(reader: &Session<P>, query: Q, by: By<Q>) -> Result<Self, String> {
         let live = grouped(reader, query, by)?;
-        live.on_dirty(|| {}).map_err(e)?;
+        live.live().on_dirty(|| {}).map_err(e)?;
         Ok(Self {
             live,
             held: BTreeMap::new(),
@@ -105,7 +106,7 @@ fn grouped<P: Declares<Query, Q>, Q: WorthQuery>(
     reader: &Session<P>,
     query: Q,
     (key, field): By<Q>,
-) -> Result<Live<P, Q, Grouped<i64>>, String> {
+) -> Result<LiveGroup<P, Q, i64>, String> {
     let live = reader.live(query, Pace::immediate()).map_err(e)?;
-    Ok(live.group_by(key).fold(field))
+    Ok(live.grouped(key, field))
 }

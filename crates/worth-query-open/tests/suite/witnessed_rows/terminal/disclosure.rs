@@ -1,7 +1,7 @@
 use super::super::{APART, DENIED};
 use super::*;
 use crate::suite::one_job::{runs, AskOnce};
-use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsReadExt;
 
 /// What `reader` is shown of `view`, and how often that ran.
 fn report(home: &Home<Tree>, reader: &Session<Tree>, view: EntityRef<View>) -> (Vec<i64>, u64) {
@@ -119,12 +119,12 @@ fn absent_and_hidden_substituted_terminals_have_identical_pages() {
         let page = |s: &Session<Tree>| {
             s.pin()
                 .unwrap()
-                .pairs_of::<Show>(view)
+                .pairs::<Show>(worth_query_ops::PairQuery::Left(view))
                 .unwrap()
                 .complete()
                 .map(|hits| {
                     hits.into_iter()
-                        .flat_map(|hit| hit.decode().unwrap().offset.to_le_bytes())
+                        .flat_map(|hit| hit.1.decode().unwrap().offset.to_le_bytes())
                         .collect::<Vec<_>>()
                 })
         };

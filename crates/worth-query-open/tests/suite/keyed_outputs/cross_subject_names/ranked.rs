@@ -83,14 +83,15 @@ fn a_parcel_dropped_and_restored_by_a_draft_lands_on_any_rank() {
         let gesture = s.begin_gesture().unwrap();
         for (rack, plan) in [(from, ""), (to, "there=thing")] {
             gesture
-                .act(Run::fresh(gesture.principal(), Hoist {}), |d, _| {
-                    d.set(racks[rack], Rack::PARCELS, text(plan))
-                })
+                .act(
+                    Run::fresh(gesture.pin().unwrap().principal(), Hoist {}),
+                    |d, _| d.set(racks[rack], Rack::PARCELS, text(plan)),
+                )
                 .and_then(Acted::executed)
                 .unwrap();
         }
         let held = live(&s.pin().unwrap());
-        gesture.adopt().unwrap();
+        gesture.adopt(None).unwrap();
         let pin = s.pin().unwrap();
         assert_eq!(live(&pin), held);
         let page = pin.query(Parcels).unwrap();

@@ -2,9 +2,11 @@
 use super::fixture::{config, grant, open_on, part, principal, Cad, Edit, Part, OWNER};
 use worth_query_decl::{Ability, BranchProtection, EntityRef, RefOrigin};
 use worth_query_host::{
-    Acted, BranchId, CommitId, Error, GrantTarget, Run, Session, SnapshotRead, TagChange, MAIN,
+    Acted, BranchId, CommitId, Error, GrantTarget, Run, Session, SnapshotRead, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::TagChange;
+use worth_query_ops::{OpsCommittedExt, OpsSessionBranchesExt};
 use RefOrigin::{BranchHead, LandedCommit};
 
 fn freeze() -> BranchProtection {
@@ -103,7 +105,9 @@ fn a_single_frame_pins_the_opening_and_landed_heads_through_replay_and_checkpoin
             .tag(7, Some(before), LandedCommit)
             .protect(source, freeze());
         let plan = refs.review(source).unwrap();
-        let receipt = refs.merge(source, Some(plan.digest()), None).unwrap();
+        let receipt = refs
+            .merge(source, Some(plan.digest().unwrap()), None)
+            .unwrap();
         assert_eq!(receipt.lsn(), last + 1);
         let landed = receipt.commit().unwrap();
         assert_ne!(landed, before);

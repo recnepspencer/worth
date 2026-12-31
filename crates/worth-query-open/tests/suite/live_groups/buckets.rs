@@ -5,6 +5,8 @@
 //! neither the key nor the value it is grouped and folded by.
 
 use worth_query_host::{Frame, GroupDelta, Pace};
+use worth_query_ops::OpsLiveExt;
+use worth_query_ops::OpsLiveGroupExt;
 
 use super::super::fixture::text;
 use super::{
@@ -104,11 +106,11 @@ fn integers_of_any_sign_and_counters_fold() {
     balances.poll();
     assert_eq!(balances.groups[&key("us")], fold(&[-7, 0]));
     let live = viewer.live(Labels, Pace::immediate()).unwrap();
-    let mut credits = Board::new(live.group_by(Account::REGION).fold(Account::CREDITS));
+    let mut credits = Board::new(live.grouped(Account::REGION, Account::CREDITS));
     let mut total = viewer
         .live(Labels, Pace::immediate())
         .unwrap()
-        .fold(Account::CREDITS);
+        .with_fold(Account::CREDITS);
     credits.poll();
     assert!(matches!(total.poll().unwrap(), Frame::Reset(_)));
     assert_eq!(total.folded().map(|fold| fold.sum), Some(0));
@@ -132,7 +134,7 @@ fn a_query_reading_neither_key_nor_value_still_groups_and_folds_by_them() {
     let row = insert(&editor, "row", "us", 3);
     insert(&editor, "peer", "us", 4);
     let live = viewer.live(Labels, Pace::immediate()).unwrap();
-    let mut board = Board::new(live.group_by(Account::REGION).fold(Account::BALANCE));
+    let mut board = Board::new(live.grouped(Account::REGION, Account::BALANCE));
     board.poll();
     set(&editor, row, Account::NOTE, text("unread"));
     assert_eq!((board.wakes(), board.poll()), (0, Frame::Quiet));
@@ -197,8 +199,7 @@ fn a_refused_bucket_key_keeps_the_last_delivered_groups_until_recovery() {
         viewer
             .live(Lines, Pace::immediate())
             .unwrap()
-            .group_by(Line::BAND)
-            .fold(Line::QUANTITY)
+            .grouped(Line::BAND, Line::QUANTITY)
     };
     let mut live = grouped();
     assert!(

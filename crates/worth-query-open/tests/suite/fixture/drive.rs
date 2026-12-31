@@ -5,6 +5,7 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, Declares, Entity, EntityRef, NoRefusal,
     RebacPolicy, WorthAction, WorthEntity, WorthQuery, WorthRelation,
 };
+use worth_query_host::SnapshotRead;
 use worth_query_host::{Confined, Demanded, Home};
 use worth_query_open::HomeBuilder;
 

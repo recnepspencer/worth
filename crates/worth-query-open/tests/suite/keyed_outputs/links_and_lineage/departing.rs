@@ -1,5 +1,6 @@
 //! The same order can be whole before or after a reunion. Its current
 //! inputs alone cannot say which slot to keep or which name to consume.
+use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 mod derived_reunions;
 mod kept_merges;
 mod overlaps;
@@ -14,7 +15,8 @@ use std::sync::{
     Arc,
 };
 use worth_query_decl::ScopeKey;
-use worth_query_host::{EntityLineage, RevertSide, SnapshotRead};
+use worth_query_host::{Side as MergeSide, SnapshotRead};
+use worth_query_ops::EntityLineage;
 
 type History = EntityLineage<EntityRef<Package>>;
 
@@ -102,7 +104,9 @@ fn counted(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Shipping> {
         .0
 }
 
-fn histories(view: &impl SnapshotRead<Shipping>) -> Result<Vec<History>, Error> {
+fn histories(
+    view: &(impl SnapshotRead<Shipping> + OpsReadExt<Shipping>),
+) -> Result<Vec<History>, Error> {
     view.query(Packages)?
         .rows()
         .iter()
@@ -218,15 +222,18 @@ fn reviewed_inverse_reunites_live_parts_or_recreates_after_retirement() {
             w.mode(0).unwrap();
         }
         let b = w.s.branches();
-        let mut review = b.review_revert(split).unwrap();
-        if let [field] = review.field_conflicts() {
-            review = review.choose(field, RevertSide::RestoreBefore).unwrap();
+        let mut review = b
+            .review(worth_query_host::ReviewTarget::Revert(split))
+            .unwrap();
+        if let [field] = review.conflicts() {
+            let field = field.clone();
+            review.resolve(&field, MergeSide::Source).unwrap();
         }
-        let (shown, candidate) = review.inspect(|view| histories(view)).unwrap();
+        let candidate = review.with_candidate(|view| histories(view)).unwrap();
         assert_eq!(candidate.len(), 1);
         assert_ne!(candidate[0].name, root);
         assert_eq!(candidate[0].parents.len(), if retire { 0 } else { 2 });
-        b.land_revert(shown).unwrap();
+        review.commit(None).unwrap();
         assert_eq!(current(&w.s), candidate);
     }
 }
@@ -244,7 +251,9 @@ fn reviewed_split_and_reunion_use_the_target_parent_despite_concurrent_edits() {
         let b = w.s.branches();
         b.switch(MAIN).unwrap();
         w.price(72);
-        let review = b.review(source).unwrap();
+        let review = b
+            .review(worth_query_host::ReviewTarget::Merge(source))
+            .unwrap();
         assert!(!review.fast_forward());
         let shown = review.with_candidate(|view| histories(view)).unwrap();
         assert_eq!(shown, source_rows);

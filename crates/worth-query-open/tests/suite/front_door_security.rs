@@ -1,4 +1,5 @@
 //! Exercise each public operation against closing, denial and hidden rows.
+use worth_query_ops::{OpsSessionExt, PinnedSnapshotOpsExt};
 mod operations;
 use operations::FrontDoorOp;
 use std::time::Duration;
@@ -171,14 +172,16 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
             let never = worth_query_host::grant_named(b"court");
             outcome(session.revoke(GrantTarget::Branch(MAIN), never))
         }
-        FrontDoorOp::Compute => outcome(session.compute_job(
-            super::fixture::budget(1_000, u64::MAX),
-            worth_query_host::CancellationSource::new().token(),
-        )),
+        FrontDoorOp::Compute => outcome(session.pin().and_then(|pin| {
+            pin.compute_job(
+                super::fixture::budget(1_000, u64::MAX),
+                worth_query_ops::CancellationSource::new().token(),
+            )
+        })),
         FrontDoorOp::Gesture => outcome(session.begin_gesture()),
         FrontDoorOp::Branches => outcome(session.branches().create("court")),
-        FrontDoorOp::History => outcome(session.undo(&world.head)),
-        FrontDoorOp::Blobs => outcome(session.blob_writer()),
+        FrontDoorOp::History => outcome(session.history().undo(&world.head)),
+        FrontDoorOp::Blobs => outcome(session.upload_blob()),
         FrontDoorOp::Secrets => {
             let intent = reveal_intent(vault, Vault::PIN);
             let target = [GrantTarget::Entity(vault.id())];
@@ -198,7 +201,7 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
         FrontDoorOp::Live => {
             let live = session.live(PartsByName, Pace::immediate());
             let mut live = match live {
-                Ok(live) => live.fold(Part::X),
+                Ok(live) => live.with_fold(Part::X),
                 Err(refusal) => return refused(refusal),
             };
             match (live.poll(), live.folded()) {
@@ -211,10 +214,17 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
             }
         }
         FrontDoorOp::PreviewMerge => {
-            let review = session.branches().review(*feature);
+            let review = session
+                .branches()
+                .review(worth_query_host::ReviewTarget::Merge(*feature));
             match review {
                 Ok(review) => {
-                    Outcome::Rows(review.landed().map_or(u64::MAX, |rows| rows.len() as u64))
+                    use worth_query_ops::OpsReadExt;
+                    let count = session
+                        .pin()
+                        .and_then(|before| review.with_candidate(|p| p.diff_from(&before)))
+                        .map_or(u64::MAX, |rows| rows.len() as u64);
+                    Outcome::Rows(count)
                 }
                 Err(refusal) => refused(refusal),
             }

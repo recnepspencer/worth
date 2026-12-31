@@ -441,11 +441,74 @@ def relocate_query_role_split(counts):
     return moved
 
 
+def relocate_host_surface_collapse(counts):
+    # One-for-one relocation of existing host/ops/http ownership entries during
+    # Phase 6 host userland surface collapse. Every move accounts for at most
+    # the original entry; retired entries (`act_reviewed`, host `ReportStatus`)
+    # are dropped so the total inventory strictly shrinks.
+    host = "crates/worth-query-host/src/"
+    ops = "crates/worth-query-ops/src/"
+    http = "crates/worth-http/src/"
+    moves = [
+        ((http + "source.rs", "source::LiveSource::new", "on_dirty"),
+         (http + "source.rs", "source::LiveSource::attach", "on_dirty")),
+        ((http + "source.rs", "source::LiveSource::new", "next_posture_boundary"),
+         (http + "source.rs", "source::LiveSource::attach", "next_posture_boundary")),
+        ((host + "live/cursor.rs", "live::cursor::LiveDelivery::posture", "continuous_posture"),
+         (host + "live/cursor.rs", "live::cursor::LiveDelivery::posture_inner", "continuous_posture")),
+        ((host + "live/changes.rs", "live::changes::Changes::on_dirty", "on_dirty"),
+         (ops + "live.rs", "live::Changes::on_dirty", "on_dirty")),
+        ((host + "live/changes.rs", "live::changes::Changes::next_posture_boundary", "next_posture_boundary"),
+         (ops + "live.rs", "live::Changes::next_posture_boundary", "next_posture_boundary")),
+        ((host + "session/mod.rs", "session::Session::act_reviewed", "RunKey"),
+         (host + "write/run.rs", "write::run::Run", "RunKey")),
+        ((host + "session/mod.rs", "session::Session::try_act_reviewed", "RunKey"),
+         (host + "write/run.rs", "write::run::Run::reviewed", "RunKey")),
+        ((host + "read/access.rs", "reference", "LeaseState"),
+         (ops + "ext/read_ops.rs", "ext::read_ops::PinnedSnapshotOpsExt::lease", "LeaseState")),
+        ((host + "read/access.rs", "read::access::PinnedSnapshot::lease", "LeaseState"),
+         (ops + "ext/read_ops.rs", "ext::read_ops::PinnedSnapshot::lease", "LeaseState")),
+        ((host + "lib.rs", "reference", "ObservedValue"),
+         (ops + "lib.rs", "reference", "ObservedValue")),
+        ((host + "session/observed.rs", "reference", "ObservedValue"),
+         (ops + "ext/session_ops.rs", "ext::session_ops::OpsSessionExt::observed", "ObservedValue")),
+        ((host + "session/observed.rs", "session::observed::Session::observed", "ObservedValue"),
+         (ops + "ext/session_ops_impl.rs", "ext::session_ops_impl::Session::observed", "ObservedValue")),
+        ((host + "session/observed.rs", "reference", "ReportStatus"),
+         (ops + "ext/session_ops.rs", "ext::session_ops::OpsSessionExt::report", "ReportStatus")),
+        ((host + "session/observed.rs", "session::observed::Session::report", "ReportStatus"),
+         (ops + "ext/session_ops_impl.rs", "ext::session_ops_impl::Session::report", "ReportStatus")),
+        ((host + "session/observed.rs", "session::observed::Session::report", "report"),
+         (ops + "ext/session_ops_impl.rs", "ext::session_ops_impl::Session::report", "report")),
+        ((ops + "ext/read_ops.rs", "ext::read_ops::OpsSessionExt::branch_effect_posture", "EffectPosture"),
+         (ops + "ext/session_ops.rs", "ext::session_ops::OpsSessionExt::branch_effect_posture", "EffectPosture")),
+        ((ops + "ext/read_ops.rs", "ext::read_ops::OpsSessionExt::enroll_reporter", "ReportConnection"),
+         (ops + "ext/session_ops.rs", "ext::session_ops::OpsSessionExt::enroll_reporter", "ReportConnection")),
+        ((ops + "ext/read_ops.rs", "ext::read_ops::OpsSessionExt::enroll_reporter", "enroll_reporter"),
+         (ops + "ext/session_ops.rs", "ext::session_ops::OpsSessionExt::enroll_reporter", "enroll_reporter")),
+        ((ops + "ext/read_ops.rs", "ext::read_ops::Session::branch_effect_posture", "EffectPosture"),
+         (ops + "ext/session_ops_impl.rs", "ext::session_ops_impl::Session::branch_effect_posture", "EffectPosture")),
+        ((ops + "ext/read_ops.rs", "ext::read_ops::Session::branch_effect_posture", "EffectPosture"),
+         (ops + "ext/session_ops_impl.rs", "ext::session_ops_impl::Session::branch_effect_posture", "EffectPosture")),
+        ((ops + "ext/read_ops.rs", "ext::read_ops::Session::branch_effect_posture", "effect_posture"),
+         (ops + "ext/session_ops_impl.rs", "ext::session_ops_impl::Session::branch_effect_posture", "effect_posture")),
+        ((ops + "ext/read_ops.rs", "ext::read_ops::Session::enroll_reporter", "ReportConnection"),
+         (ops + "ext/session_ops_impl.rs", "ext::session_ops_impl::Session::enroll_reporter", "ReportConnection")),
+        ((ops + "ext/read_ops.rs", "ext::read_ops::Session::enroll_reporter", "enroll_reporter"),
+         (ops + "ext/session_ops_impl.rs", "ext::session_ops_impl::Session::enroll_reporter", "enroll_reporter")),
+    ]
+    for old, new in moves:
+        if counts[old]:
+            counts[old] -= 1
+            counts[new] += 1
+    return counts
+
+
 def previous_counts(root, rev):
     if git(root, "ls-tree", rev, "--", BASE):
         counts = inventory(git(root, "show", f"{rev}:{BASE}").decode())
         counts = relocate_reviewed_writes(relocate_host_handles(relocate_page_interests(counts)), root, rev)
-        return relocate_query_role_split(relocate_action_requests(counts))
+        return relocate_host_surface_collapse(relocate_query_role_split(relocate_action_requests(counts)))
     # First landing: count only what was already in the target branch.
     archive = git(root, "archive", rev, "--", "crates/*/src/*.rs", "packages/*/src/*.rs")
     with tarfile.open(fileobj=io.BytesIO(archive)) as tree:

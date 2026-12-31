@@ -6,8 +6,10 @@ use worth_query_decl::{
     Scope, ScopeKey, ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy,
     WorthEntity, WorthGate,
 };
-use worth_query_host::{Acted, Error, GateReadiness, Run, Session, MAIN};
+use worth_query_host::{Acted, Error, Run, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::GateReadiness;
+use worth_query_ops::OpsReadinessExt;
 
 use crate::suite::fixture::{budget, config, principal, OWNER};
 
@@ -88,9 +90,11 @@ fn previewed(units: u64, sound: bool) -> Result<GateReadiness, Error> {
         .and_then(Acted::executed)
         .unwrap();
     session.branches().switch(MAIN).unwrap();
-    let review = session.branches().review(draft);
+    let review = session
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(draft));
     assert_eq!(head(&session), before);
-    review.map(|review| review.readiness().gates[0].1)
+    review.map(|review| review.readiness().unwrap().details().gates[0].1)
 }
 
 #[test]

@@ -9,12 +9,13 @@
 
 use crate::suite::one_job::AskOnce;
 use std::time::Duration;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::{Ability, EntityRef, Rights, Timestamp};
 use worth_query_host::{
-    Acted, DisclosureFingerprint, Grant, GrantTarget, Home, Pace, PinnedSnapshot, Run, Session,
-    SnapshotRead, MAIN,
+    Acted, Grant, GrantTarget, Home, Pace, PinnedSnapshot, Run, Session, SnapshotRead, MAIN,
 };
+use worth_query_ops::DisclosureFingerprint;
 
 use super::fixture::{
     clock, drive_home, grant, observed, open_on, principal, rights_on, seen_size, sized, text, Cad,
@@ -48,7 +49,8 @@ fn another_principals_authority_never_moves_a_posture_or_wakes_its_live_query() 
     let bobs = Grant::allow(id, bob, Rights::of(VIEWER), GrantTarget::Scope(SCOPE));
     home.govern(|tx| tx.grant(&bobs.expiring_at(lapses)))
         .unwrap();
-    home.govern(|tx| tx.add_member(bob, group(&home))).unwrap();
+    home.govern(|tx| tx.set_member(bob, group(&home), true))
+        .unwrap();
     assert_eq!(fingerprint(&alice), before, "bob's grant is not alice's");
     clock.advance(Duration::from_secs(5)).unwrap();
     assert_eq!(fingerprint(&alice), before, "nor is its window lapsing");
@@ -75,7 +77,7 @@ fn a_groups_grant_and_a_delegating_grant_move_the_postures_they_decide() {
     let carol = home.session(principal(&home, "carol", VIEWER)).unwrap();
     let dave = home.session(principal(&home, "dave", VIEWER)).unwrap();
     let group = group(&home);
-    home.govern(|tx| tx.add_member(carol.principal(), group))
+    home.govern(|tx| tx.set_member(carol.principal(), group, true))
         .unwrap();
     let (carol_before, dave_before) = (fingerprint(&carol), fingerprint(&dave));
     grant(
@@ -232,7 +234,7 @@ fn moving_a_row_out_of_a_granted_folder_re_decides_the_memo_and_the_fold() {
     let mut total = reader
         .live(Docs, Pace::immediate())
         .unwrap()
-        .fold(Doc::SIZE);
+        .with_fold(Doc::SIZE);
     total.poll().unwrap();
     let value = total.folded().unwrap();
     assert_eq!((value.count, value.sum), (1, 7));
@@ -387,11 +389,11 @@ fn membership_revalidates_a_cached_document_after_it_moves_folders() {
     assert_ne!(before, moved);
     assert_eq!(seen(&home, &reader, doc), (-1, Memo::Produced));
     assert_eq!(seen(&home, &reader, doc), (-1, Memo::Reused));
-    home.govern(|tx| tx.add_member(reader.principal(), team))
+    home.govern(|tx| tx.set_member(reader.principal(), team, true))
         .unwrap();
     assert_ne!(fingerprint(&reader), moved);
     assert_eq!(seen(&home, &reader, doc), (7, Memo::Produced));
-    home.govern(|tx| tx.remove_member(reader.principal(), team))
+    home.govern(|tx| tx.set_member(reader.principal(), team, false))
         .unwrap();
     assert_eq!(seen(&home, &reader, doc).0, -1);
 }

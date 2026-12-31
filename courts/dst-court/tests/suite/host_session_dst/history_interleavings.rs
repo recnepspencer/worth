@@ -11,6 +11,7 @@ use std::sync::{
 use worth_query_decl::Timestamp;
 use worth_query_host::{Acted, BranchId, CommitId, HistoryStep, Home, Run, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
+use worth_query_ops::OpsSessionExt;
 
 fn home_keeping(lines: usize) -> (Home<Vault>, Arc<Interleave>) {
     let clock = Interleave::starting(Timestamp::from_unix_micros(1_000_000));
@@ -76,18 +77,20 @@ fn race(
     let result = if before {
         // The front door reads the clock before the undo holds the branch.
         clock.arm(0, interleave);
-        history.undo(&observed)
+        history.history().undo(&observed)
     } else {
         // Only the rewind itself changes the watched branch.
         let stream = session.changes().expect("changes");
         stream.on_dirty(interleave).expect("undo wake");
-        history.undo(&observed)
+        history.history().undo(&observed)
     };
     let (seen, raced) = receive.try_recv().expect("race fired");
     let result = if before {
         assert!(matches!(result, Err(ref e) if e.code() == "REL_HEAD_MOVED"));
         assert_eq!(head(session), raced);
-        history.undo(&session.branch_head().expect("observe history head"))
+        history
+            .history()
+            .undo(&session.branch_head().expect("observe history head"))
     } else {
         result
     };
@@ -98,7 +101,7 @@ fn race(
         assert_eq!(seen, parent);
         (parent, original)
     };
-    let lines = history.lines().expect("recorded futures");
+    let lines = history.history().lines().expect("recorded futures");
     let kept = lines.last().expect("keeper");
     assert_eq!((kept.parent(), kept.forked_at()), (MAIN, landing));
     assert_eq!(head(session), if before { landing } else { raced });
@@ -106,11 +109,11 @@ fn race(
     // End in-place redo. Only a correct keeper can now recover the edit.
     let current = edit(session, amount + 2);
     assert_eq!(
-        position(history.checkout_history(kept.line()).expect("future")),
+        position(history.history().checkout(kept.line()).expect("future")),
         (kept.line(), future)
     );
     assert_eq!(
-        position(history.checkout_history(MAIN).expect("main")),
+        position(history.history().checkout(MAIN).expect("main")),
         (MAIN, current)
     );
 }
@@ -145,19 +148,22 @@ fn undo_keeps_the_exact_future_across_publication_and_truncation() {
                 );
                 let writer = if rng.chance(1, 2) { &editor } else { &peer };
                 race((&home, &clock), writer, before, step as i64 * 10);
-                let lines = history.lines().expect("lines");
+                let lines = history.history().lines().expect("lines");
                 assert_eq!(lines.len(), (step + 1).min(limit));
                 if step == 0 {
                     let origin = lines[0].line();
-                    history.checkout_history(origin).expect("origin");
-                    history.bookmark("saved").expect("pin");
-                    history.checkout_history(MAIN).expect("main");
+                    history.history().checkout(origin).expect("origin");
+                    history
+                        .history()
+                        .bookmark(worth_query_host::BookmarkOp::Create("saved"))
+                        .expect("pin");
+                    history.history().checkout(MAIN).expect("main");
                 }
                 if step >= limit {
-                    let marks = history.bookmarks().expect("marks");
+                    let marks = history.history().bookmarks().expect("marks");
                     let mark = &marks[0];
                     assert_eq!(
-                        history.checkout_history(mark.origin()).expect("retired"),
+                        history.history().checkout(mark.origin()).expect("retired"),
                         HistoryStep::TruncatedBoundary
                     );
                     let previous = head(&editor);
@@ -165,46 +171,54 @@ fn undo_keeps_the_exact_future_across_publication_and_truncation() {
                     assert_eq!(
                         position(
                             history
+                                .history()
                                 .undo(&editor.branch_head().expect("observe history head"))
                                 .expect("rewind")
                         ),
                         (MAIN, previous)
                     );
-                    let snapshot = history.lines().expect("before viewer");
+                    let snapshot = history.history().lines().expect("before viewer");
                     let observed = editor.branch_head().expect("rewound head");
-                    let choices = history.redo_choices(&observed).expect("choices");
-                    let main = choices
-                        .iter()
-                        .find(|offer| offer.line() == MAIN)
-                        .expect("in place");
+                    let choices = history.history().futures(&observed).expect("choices");
+                    assert!(choices.contains(&MAIN), "in place");
                     assert!(matches!(
-                        reader.goto_bookmark("saved"),
+                        reader.history().bookmark(worth_query_host::BookmarkOp::Goto("saved")),
                         Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
                     assert!(matches!(
-                        reader.remove_bookmark("saved"),
+                        reader.history().bookmark(worth_query_host::BookmarkOp::Remove("saved")),
                         Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
                     assert_eq!(reader.branch().expect("unmoved"), MAIN);
                     assert_eq!(head(&reader), previous);
-                    assert_eq!(history.bookmarks().expect("unchanged"), marks);
-                    assert_eq!(history.lines().expect("no new lines"), snapshot);
-                    assert_eq!(history.redo_choices(&observed).expect("same tip"), choices);
+                    assert_eq!(history.history().bookmarks().expect("unchanged"), marks);
+                    assert_eq!(history.history().lines().expect("no new lines"), snapshot);
+                    assert_eq!(
+                        history.history().futures(&observed).expect("same tip"),
+                        choices
+                    );
                     let redone = if rng.chance(1, 2) {
-                        history.redo(&observed)
+                        history.history().redo(&observed)
                     } else {
-                        peer.redo_to(main)
+                        peer.history().redo_line(&observed, MAIN)
                     };
                     assert_eq!(position(redone.expect("redo")), (MAIN, future));
-                    let returned = history.goto_bookmark("saved").expect("return via pin");
+                    let returned = history
+                        .history()
+                        .bookmark(worth_query_host::BookmarkOp::Goto("saved"))
+                        .expect("return via pin")
+                        .expect("goto step");
                     assert_eq!(
                         position(returned),
                         (editor.branch().expect("new line"), mark.commit())
                     );
                     assert_eq!(head(&peer), future);
-                    history.checkout_history(MAIN).expect("return");
+                    history.history().checkout(MAIN).expect("return");
                 }
             }
-            history.remove_bookmark("saved").expect("remove via pin");
-            assert!(history.bookmarks().expect("empty").is_empty());
+            history
+                .history()
+                .bookmark(worth_query_host::BookmarkOp::Remove("saved"))
+                .expect("remove via pin");
+            assert!(history.history().bookmarks().expect("empty").is_empty());
         },
     );
 }
@@ -224,14 +238,15 @@ fn undo_together(home: &Home<Vault>, session: &Session<Vault>, rng: &mut Rng, am
     let interleave = move || {
         if once.swap(false, Ordering::SeqCst) {
             if visits {
-                let kept = visiting.lines().expect("lines");
+                let kept = visiting.history().lines().expect("lines");
                 let kept = kept.last().expect("a line holds the future").line();
                 assert_eq!(
-                    position(visiting.checkout_history(kept).expect("visit")),
+                    position(visiting.history().checkout(kept).expect("visit")),
                     (kept, future)
                 );
             }
             let undone = peer
+                .history()
                 .undo(&peer.branch_head().expect("observe history head"))
                 .expect("peer undo");
             let edited = edits.then(|| edit(&peer, amount + 2));
@@ -242,6 +257,7 @@ fn undo_together(home: &Home<Vault>, session: &Session<Vault>, rng: &mut Rng, am
         .home_work(interleave)
         .expect("first publication");
     let undone = session
+        .history()
         .undo(&session.branch_head().expect("observe history head"))
         .expect("undo");
     let (raced, edited) = receive.try_recv().expect("race fired");
@@ -249,12 +265,18 @@ fn undo_together(home: &Home<Vault>, session: &Session<Vault>, rng: &mut Rng, am
     // End in-place redo. Only a kept line can now recover the future.
     let current = edit(session, amount + 3);
     let history = &session;
-    let lines = history.lines().expect("lines");
-    let holds = |line: BranchId| session.pin_branch(line).expect("line").commit() == future;
+    let lines = history.history().lines().expect("lines");
+    let holds = |line: BranchId| {
+        session
+            .pin_at(worth_query_host::PinTarget::Branch(line))
+            .expect("line")
+            .commit()
+            == future
+    };
     let kept = lines.iter().find(|line| holds(line.line()));
     let kept = kept.expect("the undone future is still kept").line();
     assert_eq!(
-        position(history.checkout_history(kept).expect("the future")),
+        position(history.history().checkout(kept).expect("the future")),
         (kept, future)
     );
     if visits {
@@ -268,7 +290,7 @@ fn undo_together(home: &Home<Vault>, session: &Session<Vault>, rng: &mut Rng, am
     );
     assert_eq!(moved, edited.unwrap_or(parent));
     assert_eq!(
-        position(history.checkout_history(MAIN).expect("main")),
+        position(history.history().checkout(MAIN).expect("main")),
         (MAIN, current)
     );
 }
@@ -309,24 +331,26 @@ fn an_undo_decided_beside_another_fork_still_keeps_its_future() {
                 let observed = editor.branch_head().expect("observe history head");
                 clock.arm(1, move || {
                     let name = format!("pin {step}");
-                    peer.bookmark(&name).expect("pin");
+                    peer.history()
+                        .bookmark(worth_query_host::BookmarkOp::Create(&name))
+                        .expect("pin");
                 });
                 let history = &editor;
                 assert_eq!(
-                    position(history.undo(&observed).expect("undo")),
+                    position(history.history().undo(&observed).expect("undo")),
                     (MAIN, parent)
                 );
-                let pin = history.bookmarks().expect("pins")[step].pin();
-                let kept = history.lines().expect("lines");
+                let pin = history.history().bookmarks().expect("pins")[step].pin();
+                let kept = history.history().lines().expect("lines");
                 let kept = kept.last().expect("keeper").line();
                 assert!(pin < kept, "the pin opened first");
                 let current = edit(&editor, step as i64 * 10 + 1);
                 assert_eq!(
-                    position(history.checkout_history(kept).expect("future")),
+                    position(history.history().checkout(kept).expect("future")),
                     (kept, future)
                 );
                 assert_eq!(
-                    position(history.checkout_history(MAIN).expect("main")),
+                    position(history.history().checkout(MAIN).expect("main")),
                     (MAIN, current)
                 );
             }

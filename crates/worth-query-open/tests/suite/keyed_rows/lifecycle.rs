@@ -30,14 +30,26 @@ fn a_keyed_row_is_edited_deleted_and_inserted_again_under_its_key() {
     let again = edit(&editor, |w| w.insert_keyed(b"bolt", part("bolt", 3, 0))).unwrap();
     assert_eq!((again, x_of(&editor).unwrap()), (bolt(), 3));
     // Undo walks back through the second life, the deletion and the edit.
-    editor.undo(&editor.branch_head().unwrap()).unwrap();
+    editor
+        .history()
+        .undo(&editor.branch_head().unwrap())
+        .unwrap();
     assert!(
         matches!(x_of(&editor), Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound)
     );
-    editor.undo(&editor.branch_head().unwrap()).unwrap();
+    editor
+        .history()
+        .undo(&editor.branch_head().unwrap())
+        .unwrap();
     assert_eq!(x_of(&editor).unwrap(), 2);
-    editor.redo(&editor.branch_head().unwrap()).unwrap();
-    editor.redo(&editor.branch_head().unwrap()).unwrap();
+    editor
+        .history()
+        .redo(&editor.branch_head().unwrap())
+        .unwrap();
+    editor
+        .history()
+        .redo(&editor.branch_head().unwrap())
+        .unwrap();
     assert_eq!(x_of(&editor).unwrap(), 3);
     taken(
         edit(&editor, |w| w.insert_keyed(b"bolt", part("bolt", 4, 0))),
@@ -93,9 +105,10 @@ fn a_gesture_inserting_a_key_lands_on_adoption_and_leaves_nothing_cancelled() {
     let (_home, editor) = editor_home();
     let insert = |gesture: &WorkspaceGesture<Cad>, x| {
         let write = |w: &mut Draft<'_, Cad, Edit>| w.insert_keyed(b"bolt", part("bolt", x, 0));
-        (gesture.act(Run::fresh(gesture.principal(), Edit {}), |draft, _| {
-            write(draft)
-        }))
+        (gesture.act(
+            Run::fresh(gesture.pin().unwrap().principal(), Edit {}),
+            |draft, _| write(draft),
+        ))
         .and_then(Acted::executed)
         .unwrap();
         assert_eq!(gesture.pin().unwrap().view(bolt()).unwrap().x, x);
@@ -108,6 +121,6 @@ fn a_gesture_inserting_a_key_lands_on_adoption_and_leaves_nothing_cancelled() {
     );
     let adopted = editor.begin_gesture().unwrap();
     insert(&adopted, 2);
-    adopted.adopt().unwrap();
+    adopted.adopt(None).unwrap();
     assert_eq!(x_of(&editor).unwrap(), 2);
 }

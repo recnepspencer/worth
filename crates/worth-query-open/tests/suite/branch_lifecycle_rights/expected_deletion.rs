@@ -3,13 +3,15 @@
 //! Whatever changed it first keeps it, with its name and its rows.
 
 use std::sync::Barrier;
+use worth_query_ops::OpsSessionBranchesExt;
+use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{Ability, BranchProtection};
 use worth_query_host::{
-    BranchHead, BranchId, Error, ExpectedSharingToken, GrantTarget, Home, RefusalKind, Session,
-    SnapshotRead, MAIN,
+    BranchHead, BranchId, Error, GrantTarget, Home, RefusalKind, Session, SnapshotRead, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::ExpectedSharingToken;
 
 use super::super::fixture::{
     config, grant, open_on, principal, ram_home, Cad, PartsByName, EDITOR, OWNER, VIEWER,
@@ -97,7 +99,7 @@ fn a_commit_landing_after_the_look_keeps_the_branch() {
     assert_eq!(parts(&draft), 1);
     // An undo returns to the commit looked at, but not to the branch
     // looked at: its future is now another's work.
-    draft.undo(&draft.branch_head().unwrap()).unwrap();
+    draft.history().undo(&draft.branch_head().unwrap()).unwrap();
     assert_eq!(draft.branch_head().unwrap().head(), seen.head.head());
     assert_eq!(code(delete(&main, &seen)), "REL_HEAD_MOVED");
     delete(&main, &look(&draft)).unwrap();
@@ -250,11 +252,11 @@ fn matching_tokens_stand_in_for_no_right_protection_or_name() {
     // An undone future belongs to its line's history, not to whoever
     // copied `Delete` onto it.
     insert(&main, "undone").unwrap();
-    main.undo(&main.branch_head().unwrap()).unwrap();
-    let line = main.lines().unwrap()[0].line();
+    main.history().undo(&main.branch_head().unwrap()).unwrap();
+    let line = main.history().lines().unwrap()[0].line();
     draft.branches().switch(line).unwrap();
     assert_eq!(code(delete(&main, &look(&draft))), "REL_SCHEMA");
-    assert_eq!(main.lines().unwrap().len(), 1);
+    assert_eq!(main.history().lines().unwrap().len(), 1);
 }
 
 #[test]

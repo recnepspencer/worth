@@ -246,7 +246,9 @@ pub(super) fn drain(w: &mut World) {
 pub(super) fn undo(w: &mut World) {
     let before = w.read_payments();
     let session = w.home.session(w.people.billing).expect("a session");
-    let undone = session.undo(&session.branch_head().expect("observe history head"));
+    let undone = session
+        .history()
+        .undo(&session.branch_head().expect("observe history head"));
     let after = w.read_payments();
     assert!(
         after.is_subset(&before),

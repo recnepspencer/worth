@@ -193,13 +193,16 @@ impl World {
         plans: &[(usize, &str)],
     ) -> Result<(), Error> {
         gesture
-            .act(Run::fresh(gesture.principal(), Arrange {}), |d, _| {
-                for &(shelf, plan) in plans {
-                    d.set(self.shelves[shelf], Shelf::PARCELS, text(plan))?;
-                }
-                gone.iter()
-                    .try_for_each(|&shelf| d.delete(self.shelves[shelf]))
-            })
+            .act(
+                Run::fresh(gesture.pin()?.principal(), Arrange {}),
+                |d, _| {
+                    for &(shelf, plan) in plans {
+                        d.set(self.shelves[shelf], Shelf::PARCELS, text(plan))?;
+                    }
+                    gone.iter()
+                        .try_for_each(|&shelf| d.delete(self.shelves[shelf]))
+                },
+            )
             .and_then(Acted::executed)
             .map(drop)
     }

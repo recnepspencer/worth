@@ -1,6 +1,5 @@
 use super::*;
 use crate::suite::one_job::{runs, AskOnce};
-use worth_query_host::SnapshotRead;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 #[test]
@@ -16,13 +15,25 @@ fn spatial_self_join_discloses_each_pair_once_with_fewer_projections() {
         let pin = session.pin().unwrap();
         let mut oracle = BTreeMap::new();
         for &id in &ids {
-            let (pairs, gaps) = shown(pin.pairs_of_within::<FindNear>(id, 0.).unwrap());
+            let (pairs, gaps) = shown(
+                pin.pairs::<FindNear>(worth_query_ops::PairQuery::Within {
+                    end: id,
+                    clearance: 0.,
+                })
+                .unwrap(),
+            );
             assert!(gaps.is_empty());
             oracle.extend(pairs);
         }
         assert_eq!(oracle.len(), expected);
         let baseline = pin.rows_projected();
-        let selected = || pin.settled_pairs_in::<FindNear>(&probe, 0.).unwrap();
+        let selected = || {
+            pin.pairs::<FindNear>(worth_query_ops::PairQuery::Window {
+                probe: &probe,
+                clearance: 0.,
+            })
+            .unwrap()
+        };
         let page = selected();
         let projected = pin.rows_projected() - baseline;
         assert!(
@@ -31,7 +42,12 @@ fn spatial_self_join_discloses_each_pair_once_with_fewer_projections() {
         );
         assert_eq!(shown(page), (oracle, vec![]));
         assert_eq!(selected().into_parts().0.len(), expected);
-        assert!(pin.settled_pairs_in::<FindNear>(&probe, PAD + 0.1).is_err());
+        assert!(pin
+            .pairs::<FindNear>(worth_query_ops::PairQuery::Window {
+                probe: &probe,
+                clearance: PAD + 0.1
+            })
+            .is_err());
     }
 }
 

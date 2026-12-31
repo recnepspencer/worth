@@ -2,6 +2,7 @@
 //! elsewhere in the source snapshot cannot supply an incoming row.
 use super::*;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsReadExt;
 
 #[test]
 fn a_revert_does_not_import_an_untouched_birth_from_its_parent() {

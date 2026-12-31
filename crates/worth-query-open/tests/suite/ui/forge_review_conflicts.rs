@@ -1,14 +1,13 @@
 use worth_query_decl::EntityId;
-use worth_query_host::{ConflictKind, FieldConflict, LifecycleConflict};
+use worth_query_host::{Conflict, ConflictSeal, Side};
 
-fn forge(entity: EntityId) {
-    let _ = FieldConflict {
+fn forge(entity: EntityId, seal: ConflictSeal) {
+    let _ = ConflictSeal {};
+    let _ = Conflict::Delete {
         entity,
-        row: "part",
-        field: "cost",
-        kind: ConflictKind::BothModified,
+        edited_side: Side::Source,
+        seal,
     };
-    let _ = LifecycleConflict { entity };
 }
 
 fn main() {}

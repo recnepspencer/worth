@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::OpsConflictReviewExt;
 
 #[test]
 fn one_draft_keeps_all_four_families_across_review_rounds() {
@@ -48,52 +49,155 @@ fn one_draft_keeps_all_four_families_across_review_rounds() {
             .and_then(Acted::executed)
             .unwrap();
     }
-    let mut first = b.review(source).unwrap();
-    let mut choices = first.clone();
+    let mut first = b
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .unwrap();
+    let mut choices = first.clone_merge().unwrap();
     choices
-        .choose(&first.field_conflicts()[0], Side::Source)
+        .resolve(
+            first
+                .conflicts()
+                .iter()
+                .find(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+                .unwrap(),
+            Side::Source,
+        )
         .unwrap();
     choices
-        .choose_edge(first.edge_conflicts().next().unwrap(), Side::Target)
+        .resolve(
+            first
+                .conflicts()
+                .iter()
+                .find(|c| {
+                    matches!(
+                        c,
+                        worth_query_host::Conflict::Relation {
+                            directions: None,
+                            ..
+                        }
+                    )
+                })
+                .unwrap(),
+            Side::Target,
+        )
         .unwrap();
     choices
-        .choose_lifecycle(&first.lifecycle_conflicts()[0], Side::Target)
+        .resolve(
+            first
+                .conflicts()
+                .iter()
+                .find(|c| matches!(c, worth_query_host::Conflict::Delete { .. }))
+                .unwrap(),
+            Side::Target,
+        )
         .unwrap();
-    assert!(first.derived_conflicts().is_empty());
-    let second = choices.clone().refresh().unwrap().0;
+    assert!(first.conflicts().iter().all(|c| !matches!(
+        c,
+        worth_query_host::Conflict::Relation {
+            directions: Some(_),
+            ..
+        }
+    )));
+    let second = {
+        let mut _r = choices.clone_merge().unwrap();
+        _r.refresh().unwrap();
+        _r
+    };
     let chosen = choose(&second, Side::Source);
-    let digest = chosen.clone().refresh().unwrap().0.digest();
-    let saved = b.save_merge_review_choices(&chosen).unwrap();
+    let digest = {
+        let mut _r = chosen.clone_merge().unwrap();
+        _r.refresh().unwrap();
+        _r
+    }
+    .digest()
+    .unwrap();
+    let _ = b.save_merge_review_choices(&chosen).unwrap();
+    let saved = b.resume_merge_review(source).unwrap().unwrap();
     let resumed = b.resume_merge_review(source).unwrap().unwrap();
     for r in [&saved, &resumed] {
-        assert_eq!(r.digest(), digest);
+        assert_eq!(r.digest().unwrap(), digest);
         assert_eq!(
-            r.chosen(&r.field_conflicts()[0]).unwrap(),
-            Some(Side::Source)
+            r.chosen(
+                r.conflicts()
+                    .iter()
+                    .find(|c| matches!(c, worth_query_host::Conflict::Field { .. }))
+                    .unwrap()
+            )
+            .unwrap(),
+            Some(worth_query_host::Resolution::Side(Side::Source))
         );
         assert_eq!(
-            r.chosen_edge(r.edge_conflicts().next().unwrap()).unwrap(),
-            Some(Side::Target)
+            r.chosen(
+                r.conflicts()
+                    .iter()
+                    .find(|c| matches!(
+                        c,
+                        worth_query_host::Conflict::Relation {
+                            directions: None,
+                            ..
+                        }
+                    ))
+                    .unwrap()
+            )
+            .unwrap(),
+            Some(worth_query_host::Resolution::Side(Side::Target))
         );
         assert_eq!(
-            r.chosen_lifecycle(&r.lifecycle_conflicts()[0]).unwrap(),
-            Some(Side::Target)
+            r.chosen(
+                r.conflicts()
+                    .iter()
+                    .find(|c| matches!(c, worth_query_host::Conflict::Delete { .. }))
+                    .unwrap()
+            )
+            .unwrap(),
+            Some(worth_query_host::Resolution::Side(Side::Target))
         );
         assert_eq!(
-            r.chosen_derived(&r.derived_conflicts()[0]).unwrap(),
-            Some(DerivedChoice::SourceBeforeTarget)
+            r.chosen(
+                r.conflicts()
+                    .iter()
+                    .find(|c| matches!(
+                        c,
+                        worth_query_host::Conflict::Relation {
+                            directions: Some(_),
+                            ..
+                        }
+                    ))
+                    .unwrap()
+            )
+            .unwrap(),
+            Some(worth_query_host::Resolution::Derived(
+                DerivedChoice::SourceBeforeTarget
+            ))
         );
     }
 
     // Replaying the answers in memory must retain the three choices
     // that made the fourth question accessible.
-    let structural = first.carry(&resumed).unwrap();
-    assert!(structural.fields.is_empty());
-    let mut next = first.clone().refresh().unwrap().0;
-    assert_eq!(next.derived_conflicts().len(), 1);
-    let complete = next.carry(&resumed).unwrap();
-    assert!(complete.derived.is_empty());
-    assert_eq!(next.clone().refresh().unwrap().0.digest(), digest);
+    let structural = first.carry_merge(&resumed).unwrap();
+    assert!(structural.is_empty());
+    let mut next = {
+        let mut _r = first.clone_merge().unwrap();
+        _r.refresh().unwrap();
+        _r
+    };
+    assert_eq!(
+        next.conflicts()
+            .iter()
+            .filter(|c| matches!(
+                c,
+                worth_query_host::Conflict::Relation {
+                    directions: Some(_),
+                    ..
+                }
+            ))
+            .count(),
+        1
+    );
+    let complete = next.carry_merge(&resumed).unwrap();
+    assert!(complete.is_empty());
+    next.refresh().unwrap();
+    assert_eq!(next.digest().unwrap(), digest);
 }
 
 #[test]
@@ -112,14 +216,21 @@ fn merge_review_keeps_the_receivers_derived_prerequisite() {
                 Side::Source
             }
         };
-        let mut receiver = choose(&old, side(own)).clone().refresh().unwrap().0;
-        assert!(receiver.derived_conflicts().is_empty());
-        let result = receiver.carry(&choose(&old, side(prior))).unwrap();
-        assert!(result.derived.is_empty());
+        let mut receiver = choose(&old, side(own));
+        receiver.refresh().unwrap();
+        assert!(receiver.conflicts().iter().all(|c| !matches!(
+            c,
+            worth_query_host::Conflict::Relation {
+                directions: Some(_),
+                ..
+            }
+        )));
+        let result = receiver.carry_merge(&choose(&old, side(prior))).unwrap();
+        assert!(result.is_empty());
         branches
             .ref_transaction()
             .unwrap()
-            .land(receiver.clone(), None)
+            .land(receiver.clone_merge().unwrap(), None)
             .unwrap();
         let action = w
             .actor

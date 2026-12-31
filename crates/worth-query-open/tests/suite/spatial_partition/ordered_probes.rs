@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::OpsCommittedExt;
 
 #[test]
 fn an_empty_ordered_probe_retries_only_when_the_racing_write_enters_its_floor() {

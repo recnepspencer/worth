@@ -1,19 +1,20 @@
-//! Draft, ref-transaction, and job-supply internal runtime seams.
+//! Core draft, ref-transaction, and job-supply internal runtime seams.
 
 use worth_id::{BranchId, EntityId};
 use worth_query_decl::{
     lowering::PlatformRecord, Declares, Entity, EntityRef, FamilyAnswer, FamilyPart, FieldType,
-    Record, WorthAnswer, WorthEffect, WorthProgram, Writes,
+    PurposeId, Record, WorthAction, WorthAnswer, WorthEffect, WorthProgram, Writes,
 };
 use worth_relational::{
-    EffectInput, EffectIntent, EffectQuestion, EntityName, NamingBatch, OfEntity, StagedBlobId,
+    EffectInput, EffectQuestion, EntityName, NamingBatch, OfEntity, StagedBlobId,
 };
 use worth_value::{RawBytes, Value};
 
 use super::EffectField;
 use crate::{Error, PlatformRecordGrant, Supplying};
 
-/// Internal seam implemented by `worth_query_host::Draft<'_, P, A>` for ops draft extensions.
+/// Internal seam implemented by `worth_query_host::Draft<'_, P, A>` for core
+/// platform-service draft extensions.
 // v2-guard: law-trait
 pub trait RuntimeDraft<P, A> {
     type Asked<An: WorthAnswer>;
@@ -76,7 +77,7 @@ pub trait RuntimeDraft<P, A> {
         &mut self,
         field: EffectField,
         agent: EntityId,
-        purpose: worth_query_decl::PurposeId,
+        purpose: PurposeId,
     ) -> Result<EffectInput, Error>
     where
         P: WorthProgram;
@@ -128,10 +129,6 @@ pub trait RuntimeDraft<P, A> {
     where
         P: WorthProgram;
 
-    fn runtime_send_effect(&mut self, intent: EffectIntent) -> Result<(), Error>
-    where
-        P: WorthProgram;
-
     fn runtime_send_with_inputs<E: WorthEffect>(
         &mut self,
         message: &E,
@@ -145,10 +142,10 @@ pub trait RuntimeDraft<P, A> {
         &mut self,
         asked: &Self::Asked<An>,
         agent: EntityId,
-        purpose: worth_query_decl::PurposeId,
+        purpose: PurposeId,
     ) -> Result<Vec<EffectInput>, Error>;
 
-    fn runtime_schedule<S: worth_query_decl::WorthAction<Basis = worth_query_decl::Latest>>(
+    fn runtime_schedule<S: WorthAction<Basis = worth_query_decl::Latest>>(
         &mut self,
         name: &[u8],
         temporal: worth_signal::Temporal,
@@ -190,6 +187,6 @@ pub trait RuntimeSessionSupply<P> {
     where
         P: WorthProgram,
         A: WorthAnswer<Supplier = worth_query_decl::lowering::JobAnswered>,
-        S: worth_query_decl::WorthAction + Writes<A>,
+        S: WorthAction + Writes<A>,
         E: From<Error>;
 }

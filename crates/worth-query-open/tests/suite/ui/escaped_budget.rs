@@ -1,6 +1,7 @@
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity};
-use worth_query_host::{Draft, Error, ExecutionBudget, Session};
+use worth_query_host::{Draft, Error, ExecutionBudget, PinnedSnapshot};
 use worth_query_open::HomeConfig;
+use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
 
 #[derive(WorthEntity)]
 #[worth(name = "escape.row")]
@@ -26,7 +27,7 @@ worth_program! {
 pub fn escape(
     draft: &mut Draft<'_, Records, Change>,
     config: HomeConfig,
-    session: &Session<Records>,
+    pin: &PinnedSnapshot<Records>,
 ) -> Result<(), Error> {
     let mut escaped = None;
     draft.edit_ordered(
@@ -39,7 +40,7 @@ pub fn escape(
     )?;
     if let Some(unbounded) = escaped {
         let _config = config.execution(worth_query_open::ExecutionProfile { managed_jobs: unbounded, ..Default::default() });
-        let _job = session.compute_job(unbounded, worth_query_host::CancellationSource::new().token())?;
+        let _job = pin.compute_job(unbounded, CancellationSource::new().token())?;
     }
     Ok(())
 }

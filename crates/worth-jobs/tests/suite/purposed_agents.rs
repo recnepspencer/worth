@@ -4,6 +4,7 @@
 //! purpose. Bound to another purpose its reads open nothing.
 //! No session reads the job's record, whatever it holds.
 use std::time::Duration;
+use worth_query_ops::OpsSessionExt;
 
 use worth_jobs::{Error, JobRun, JobStatus, LeasedJob};
 use worth_query_decl::{Ability, PurposeId, Rights, Value};

@@ -3,6 +3,7 @@
 
 use std::io::Read;
 use std::path::Path;
+use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, ChangedKey, EntityId, EntityRef, RebacPolicy, Scope,
@@ -183,17 +184,14 @@ fn reopen(path: &Path, input: &mut dyn Read) {
     let s = home.session(editor).unwrap();
     selection.check(&s, 10, 8_000);
     assert_eq!(
-        s.redo_choices(&s.branch_head().unwrap())
-            .unwrap()
-            .iter()
-            .map(|offer| offer.line())
-            .collect::<Vec<_>>(),
+        s.history().futures(&s.branch_head().unwrap()).unwrap(),
         [MAIN]
     );
-    s.redo(&s.branch_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     selection.check(&s, 15, 12_000);
     assert!(s
-        .redo_choices(&s.branch_head().unwrap())
+        .history()
+        .futures(&s.branch_head().unwrap())
         .unwrap()
         .is_empty());
     drop(s);
@@ -220,14 +218,10 @@ fn prepare(path: &Path) -> Vec<u8> {
     );
     assert_eq!(s.pin().unwrap().commit(), before);
     selection.check(&s, 15, 12_000);
-    s.undo(&s.branch_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     selection.check(&s, 10, 8_000);
     assert_eq!(
-        s.redo_choices(&s.branch_head().unwrap())
-            .unwrap()
-            .iter()
-            .map(|offer| offer.line())
-            .collect::<Vec<_>>(),
+        s.history().futures(&s.branch_head().unwrap()).unwrap(),
         [MAIN]
     );
     drop(s);

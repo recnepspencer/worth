@@ -30,7 +30,7 @@ fn selection_ignores_losing_quotes_and_replaces_an_expired_alternative() {
     time.advance(Duration::from_micros(1)).unwrap();
     assert!(matches!(display.poll().unwrap(), DisplayFrame::Quiet));
     s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
-        assert_eq!(d.row(older)?.until, Some(at(1)));
+        assert_eq!(d.get_row(older)?.unwrap().until, Some(at(1)));
         d.rely_on_valid(newer)?;
         d.set(older, Quote::PRICE, 8)
     })
@@ -93,7 +93,7 @@ fn latest_applicable_waiver_replaces_the_old_arm_and_alone_binds_publication() {
     display.renew();
     select(&mut display);
     s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
-        assert_eq!(d.row(first)?.until, at(1));
+        assert_eq!(d.get_row(first)?.unwrap().until, at(1));
         d.rely_on_valid(second)?;
         d.insert(Quote {
             price: 1,

@@ -41,6 +41,7 @@ DEAD_EXPORT_ALLOW = {
             "OfGroup", "OfRelation",
             "RelationName"), _SIGNATURE),
         "MAX_COMMIT_SUMMARY": "the bound Tx::note refuses past; an embedder sizes summaries by it",
+        "LandedRow": "exercised by worth-home Tier-1 witnessed_rows wake tests",
         **dict.fromkeys(("SpillKind", "SpillRef", "StoredValue"), _STORED_FIELD),
         "SPILL_THRESHOLD_BYTES": "the size at which a field is stored outside its row; an embedder sizes fields by it",
     },

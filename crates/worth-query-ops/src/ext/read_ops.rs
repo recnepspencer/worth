@@ -1,25 +1,23 @@
-//! Operator extensions on `PinnedSnapshot`, `Session`, and `Error`,
-//! plus detached compute execution.
+//! Operator provenance, compute, fold, history, and disclosure extensions on
+//! [`PinnedSnapshot`].
 
-use worth_authz::DisclosedOptional;
-use worth_home::{PrefixReport, ReleaseFence};
-use worth_id::{BranchId, EntityId, HomeId};
+use worth_exec::{CancellationSource, CancellationToken, ExecutionBudget};
+use worth_id::{CommitId, EntityId};
 use worth_query_decl::{
-    lowering::FieldId, lowering::ObservedChannelDecl, Declares, Entity, EntityRef, FieldRef,
-    FieldType, Observed, Producer, WorthAction, WorthAnswer, WorthEntity, WorthObservedChannel,
-    WorthProgram, WorthRecipe, Writes,
+    lowering::{FieldId, FoldSubject, ReaderFold, ReleasedFold},
+    Declares, Entity, EntityRef, FamilyAnswer, FamilyPart, FieldRef, FieldType, Fold, NamedRef,
+    Naming, PartKey, Producer, Reduced, WorthEntity, WorthFold, WorthNamingScheme, WorthRecipe,
 };
-use worth_query_host::{Acted, Draft, Error, Home, PinnedSnapshot, Session, SnapshotRead};
+use worth_query_host::{Error, Home, PinnedSnapshot, Walk};
 use worth_query_runtime::{
-    error_backup_indeterminate, error_closed_effect, error_foreign_home,
-    error_is_store_outside_coverage, error_revoked_later, error_schedule_failures,
-    error_speculative_cut, FieldRevision, PlatformRecordGrant, ProducerStats, ReplicaRow,
-    RuntimeHome, RuntimeSession, RuntimeSessionSupply, RuntimeSnapshot,
+    commit_log_page, CommitLogPage, CommitRecord, DisclosureFingerprint, FieldRevision,
+    ProducerStats, RuntimeComputeOps, RuntimeHome, RuntimeSnapshot, WalkRelation,
 };
-use worth_relational::{CausalBudget, DerivedCauseTree, FieldMerge, ImpactReport};
-use worth_value::{Timestamp, Value};
+use worth_relational::{CausalBudget, ClassOwner, DerivedCauseTree, FieldMerge, ImpactReport};
 
-/// Operator causal-provenance, impact, and measurement extensions on [`PinnedSnapshot`].
+use crate::{JobContext, ManagedComputeJob};
+
+/// Operator provenance, compute, fold, history, and disclosure extensions on [`PinnedSnapshot`].
 // v2-guard: law-trait
 pub trait PinnedSnapshotOpsExt<P> {
     fn why_changed<E: WorthEntity, T: FieldType, const I: u16>(
@@ -73,6 +71,70 @@ pub trait PinnedSnapshotOpsExt<P> {
 
     fn aspects_read(&self) -> Result<u64, Error>;
     fn rows_projected(&self) -> u64;
+
+    fn commit_log(&self, after: Option<CommitId>, limit: usize) -> Result<CommitLogPage, Error>;
+    fn commit_info(&self) -> Result<Option<CommitRecord>, Error>;
+    fn tag(&self, slot: u32) -> Result<Option<CommitId>, Error>;
+    fn lease(&self, subject: EntityId) -> Result<Option<worth_relational::LeaseState>, Error>;
+
+    fn component<E: WorthEntity>(
+        &self,
+        from: EntityRef<E>,
+        relations: &[WalkRelation<P, E>],
+        rows: usize,
+        edges: usize,
+    ) -> Result<Walk<E>, Error>
+    where
+        P: Declares<Entity, E>;
+
+    fn named<S: WorthNamingScheme<Target: WorthEntity>>(
+        &self,
+        row: EntityRef<S::Target>,
+    ) -> Result<NamedRef<S>, Error>
+    where
+        P: Declares<Naming, S> + Declares<Entity, S::Target>;
+
+    fn released_fold<F: WorthFold<Audience = ReleasedFold>>(
+        &self,
+        root: EntityRef<FoldSubject<F>>,
+    ) -> Result<Option<F::Summary>, Error>
+    where
+        P: Declares<Fold, F>;
+
+    fn fold<F: WorthFold<Audience = ReaderFold>>(
+        &self,
+        root: EntityRef<FoldSubject<F>>,
+    ) -> Result<Reduced<F::Summary>, Error>
+    where
+        P: Declares<Fold, F>;
+
+    fn compute_job(
+        &self,
+        budget: ExecutionBudget,
+        stop: CancellationToken,
+    ) -> Result<ManagedComputeJob<P>, Error>;
+
+    fn with_job<R>(
+        &self,
+        run: impl FnOnce(&JobContext<'_, P>) -> Result<R, Error>,
+    ) -> Result<R, Error>;
+
+    fn disclosure_fingerprint(&self) -> Result<DisclosureFingerprint, Error>;
+    fn has_unrestricted_read_disclosure(&self) -> Result<bool, Error>;
+    fn class_owner(&self, entity: EntityId) -> Result<ClassOwner, Error>;
+    fn answer_family<A: FamilyAnswer>(
+        &self,
+        row: EntityRef<A>,
+    ) -> Result<Option<(bool, worth_value::RawBytes)>, Error>
+    where
+        P: Declares<Entity, A>;
+    fn part_ref<C: FamilyPart>(
+        &self,
+        owner: EntityRef<C::Owner>,
+        key: C::Key,
+    ) -> Result<EntityRef<C>, Error>
+    where
+        P: Declares<Entity, C>;
 }
 
 impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
@@ -151,206 +213,126 @@ impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
     fn rows_projected(&self) -> u64 {
         self.runtime_rows_projected()
     }
-}
 
-fn decode_replica_row(
-    row: ReplicaRow,
-    width: usize,
-) -> Option<Option<Vec<Option<worth_authz::DisclosedField>>>> {
-    let Some(row) = row else { return Some(None) };
-    if row.len() != width {
-        return None;
+    fn commit_log(&self, after: Option<CommitId>, limit: usize) -> Result<CommitLogPage, Error> {
+        self.runtime_pinned()?
+            .read(|view| Ok(commit_log_page(view, after, limit)?))
     }
-    let mut slots = Vec::with_capacity(width);
-    for field in row {
-        let verdict = match field {
-            None => DisclosedOptional::Absent,
-            Some(None) => DisclosedOptional::Withheld,
-            Some(Some(Value::Secret(_))) => return None,
-            Some(Some(v)) => DisclosedOptional::Present(v),
-        };
-        slots.push(verdict.into_field());
+
+    fn commit_info(&self) -> Result<Option<CommitRecord>, Error> {
+        self.runtime_pinned()?
+            .read(|view| Ok(view.commit_meta()?.map(CommitRecord::of)))
     }
-    Some(Some(slots))
-}
 
-fn validate_report<C: WorthObservedChannel>(bytes: &[u8]) -> Result<(), Error> {
-    let _ = C::decode_report(bytes)?;
-    Ok(())
-}
+    fn tag(&self, slot: u32) -> Result<Option<CommitId>, Error> {
+        self.runtime_pinned()?
+            .read(|view| Ok(view.branch_tag(slot)?))
+    }
 
-/// Operator replica, reporter-enrollment, and job-supply extensions on [`Session`].
-// v2-guard: law-trait
-pub trait OpsSessionExt<P> {
-    fn replicated_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
-    where
-        P: Declares<Entity, E>;
+    fn lease(&self, subject: EntityId) -> Result<Option<worth_relational::LeaseState>, Error> {
+        let pinned = self.runtime_pinned()?;
+        let fenced = pinned
+            .core
+            .open_view(self.branch(), pinned.reader, Some(self.commit()))?;
+        let fence = worth_home::ReleaseFence::Across(&fenced.view, worth_relational::MAIN);
+        pinned
+            .core
+            .release_after(fence, None, || Ok(fenced.view.lease(subject)?))
+    }
 
-    fn enroll_reporter<C: WorthObservedChannel>(
+    fn component<E: WorthEntity>(
         &self,
-        until: Timestamp,
-    ) -> Result<worth_query_runtime::ReportConnection, Error>
-    where
-        P: Declares<Observed, C>;
-
-    fn branch_effect_posture(&self) -> Result<worth_relational::EffectPosture, Error>;
-
-    fn try_supply<A, S, R, E>(
-        &self,
-        grant: &PlatformRecordGrant<P>,
-        row: EntityRef<A>,
-        write: impl FnMut(&mut Draft<'_, P, S>) -> Result<R, E>,
-    ) -> Result<Acted<R>, E>
-    where
-        P: WorthProgram,
-        A: WorthAnswer<Supplier = worth_query_decl::lowering::JobAnswered>,
-        S: WorthAction + Writes<A>,
-        E: From<Error>;
-}
-
-impl<P> OpsSessionExt<P> for Session<P> {
-    fn replicated_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
+        from: EntityRef<E>,
+        relations: &[WalkRelation<P, E>],
+        rows: usize,
+        edges: usize,
+    ) -> Result<Walk<E>, Error>
     where
         P: Declares<Entity, E>,
     {
-        if E::FIELDS
-            .iter()
-            .any(|f| matches!(f.shape().policy(), worth_authz::FieldPolicy::Secret))
-        {
-            return self.pin()?.view(id);
-        }
-        let core = self.runtime_core();
-        core.require_open()?;
-        let branch = self.runtime_branch()?;
-        let actor = self.runtime_reader();
-        let admitted = core.open_view(branch, actor, None)?;
-        let route = core.replica.lock()?.connection.upgrade();
-        if let Some(route) = route
-            && let Some((row, expiry, point)) = route.request(core, &admitted, id.id())
-            && let Some(slots) = decode_replica_row(
-                row,
-                core.lowered.layout(id.id().table())?.field_slots().len(),
-            )
-        {
-            let fence = ReleaseFence::Views(&[&admitted.view]);
-            let expiry = Some(Timestamp::from_unix_micros(expiry));
-            let stands = || -> Result<bool, Error> {
-                core.require_open()?;
-                let status = core.rel.principal_status(actor.principal())?;
-                Ok(self.runtime_branch()? == branch
-                    && matches!(status, worth_authz::PrincipalStatus::Active)
-                    && core.open_view(branch, actor, None)?.mark() == admitted.mark()
-                    && route.eligible(core, &admitted, point))
-            };
-            let released = core.release_after(fence, expiry, || Ok::<_, Error>(()));
-            if released.is_ok() && stands().unwrap_or(false) {
-                core.released_rows
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                return Ok(E::view(
-                    &slots.ok_or_else(|| Error::not_found_entity(id.id()))?,
-                )?);
-            }
-        }
-        self.pin()?.view(id)
+        self.runtime_component(from, relations, rows, edges)
     }
 
-    fn enroll_reporter<C: WorthObservedChannel>(
+    fn named<S: WorthNamingScheme<Target: WorthEntity>>(
         &self,
-        until: Timestamp,
-    ) -> Result<worth_query_runtime::ReportConnection, Error>
+        row: EntityRef<S::Target>,
+    ) -> Result<NamedRef<S>, Error>
     where
-        P: Declares<Observed, C>,
+        P: Declares<Naming, S> + Declares<Entity, S::Target>,
     {
-        let core = self.runtime_core();
-        core.require_open()?;
-        core.open_reporter(
-            self.runtime_branch()?,
-            self.runtime_reader(),
-            ObservedChannelDecl::of::<C>(),
-            until,
-            validate_report::<C>,
-        )
+        self.runtime_named::<S>(row)
     }
 
-    fn branch_effect_posture(&self) -> Result<worth_relational::EffectPosture, Error> {
-        let core = self.runtime_core();
-        core.require_open()?;
-        let branch = self.runtime_branch()?;
-        let actor = self.runtime_reader();
-        core.require(branch, actor, worth_authz::Ability::Enter)?;
-        if !core.rel.branch(branch)?.dispatches() {
-            return Ok(worth_relational::EffectPosture::Inert);
-        }
-        Ok(core.rel.effect_posture()?)
-    }
-
-    fn try_supply<A, S, R, E>(
+    fn released_fold<F: WorthFold<Audience = ReleasedFold>>(
         &self,
-        grant: &PlatformRecordGrant<P>,
+        root: EntityRef<FoldSubject<F>>,
+    ) -> Result<Option<F::Summary>, Error>
+    where
+        P: Declares<Fold, F>,
+    {
+        self.runtime_released_fold::<F>(root)
+    }
+
+    fn fold<F: WorthFold<Audience = ReaderFold>>(
+        &self,
+        root: EntityRef<FoldSubject<F>>,
+    ) -> Result<Reduced<F::Summary>, Error>
+    where
+        P: Declares<Fold, F>,
+    {
+        self.with_job(|job| job.fold::<F>(root))
+    }
+
+    fn compute_job(
+        &self,
+        budget: ExecutionBudget,
+        stop: CancellationToken,
+    ) -> Result<ManagedComputeJob<P>, Error> {
+        ManagedComputeJob::open(self, budget, stop)
+    }
+
+    fn with_job<R>(
+        &self,
+        run: impl FnOnce(&JobContext<'_, P>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        let core = self.runtime_core_ref()?;
+        let budget = core.execution_profile().managed_jobs;
+        let job = ManagedComputeJob::open(self, budget, CancellationSource::new().token())?;
+        Ok(job.run(|ctx| run(ctx))?.0)
+    }
+
+    fn disclosure_fingerprint(&self) -> Result<DisclosureFingerprint, Error> {
+        self.runtime_disclosure_fingerprint()
+    }
+
+    fn has_unrestricted_read_disclosure(&self) -> Result<bool, Error> {
+        self.runtime_has_unrestricted_read_disclosure()
+    }
+
+    fn class_owner(&self, entity: EntityId) -> Result<ClassOwner, Error> {
+        self.runtime_class_owner(entity)
+    }
+
+    fn answer_family<A: FamilyAnswer>(
+        &self,
         row: EntityRef<A>,
-        write: impl FnMut(&mut Draft<'_, P, S>) -> Result<R, E>,
-    ) -> Result<Acted<R>, E>
+    ) -> Result<Option<(bool, worth_value::RawBytes)>, Error>
     where
-        P: WorthProgram,
-        A: WorthAnswer<Supplier = worth_query_decl::lowering::JobAnswered>,
-        S: WorthAction + Writes<A>,
-        E: From<Error>,
+        P: Declares<Entity, A>,
     {
-        self.runtime_try_supply(grant, row, write)
-    }
-}
-
-/// Operator error inspection on [`worth_query_host::Error`].
-// v2-guard: law-trait
-pub trait OpsErrorExt {
-    fn closed_effect(&self) -> Option<u64>;
-    fn foreign_home(&self) -> Option<HomeId>;
-    fn revoked_later(&self) -> Option<&PrefixReport>;
-    fn is_outside_coverage(&self) -> bool;
-    fn schedule_failures(&self) -> Option<&[(EntityId, Error)]>;
-    fn backup_indeterminate(&self) -> Option<worth_store::BackupId>;
-    fn speculative_cut(&self) -> Option<(&worth_store::RecoveryPoint, Option<BranchId>)>;
-}
-
-impl OpsErrorExt for Error {
-    fn closed_effect(&self) -> Option<u64> {
-        error_closed_effect(self)
+        self.runtime_answer_family(row)
     }
 
-    fn foreign_home(&self) -> Option<HomeId> {
-        error_foreign_home(self)
+    fn part_ref<C: FamilyPart>(
+        &self,
+        owner: EntityRef<C::Owner>,
+        key: C::Key,
+    ) -> Result<EntityRef<C>, Error>
+    where
+        P: Declares<Entity, C>,
+    {
+        let key = key.coordinate().to_le_bytes();
+        let id = worth_relational::part_row(C::ENTITY.table(), owner.id(), &key);
+        Ok(EntityRef::new(id)?)
     }
-
-    fn revoked_later(&self) -> Option<&PrefixReport> {
-        error_revoked_later(self)
-    }
-
-    fn is_outside_coverage(&self) -> bool {
-        error_is_store_outside_coverage(self)
-    }
-
-    fn schedule_failures(&self) -> Option<&[(EntityId, Error)]> {
-        error_schedule_failures(self)
-    }
-
-    fn backup_indeterminate(&self) -> Option<worth_store::BackupId> {
-        error_backup_indeterminate(self)
-    }
-
-    fn speculative_cut(&self) -> Option<(&worth_store::RecoveryPoint, Option<BranchId>)> {
-        error_speculative_cut(self)
-    }
-}
-
-/// Bounded ordered work without a home, reader or snapshot.
-pub fn detached_compute<R>(
-    policy: worth_exec::ExecutionRequestPolicy,
-    budget: worth_exec::ExecutionBudget,
-    stop: worth_exec::CancellationToken,
-    run: impl FnOnce(&worth_exec::Work) -> Result<R, Error>,
-) -> Result<(R, worth_exec::WorkLedger), Error> {
-    let work = worth_exec::issue_root_work(policy, budget, stop);
-    let answer = run(&work);
-    work.require_running()?;
-    Ok((answer?, work.ledger()))
 }

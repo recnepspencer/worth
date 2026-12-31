@@ -6,14 +6,16 @@
 //! or not.
 
 use std::collections::BTreeSet;
+use worth_query_ops::OpsQueryPageExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, RebacPolicy, WorthAction,
     WorthEntity, WorthQuery,
 };
-use worth_query_host::{Acted, Home, QueryPage, QueryPlan, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Home, QueryPage, Run, Session, SnapshotRead};
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
+use worth_query_ops::QueryPlan;
 
 use super::fixture::{clock, principal, text, EDITOR, HOME, VIEWER};
 

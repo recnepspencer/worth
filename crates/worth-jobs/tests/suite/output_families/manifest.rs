@@ -7,6 +7,7 @@ use crate::suite::formal_vectors::lean_vector;
 use worth_id::Domain;
 use worth_query_decl::Derivation;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 const MODEL: &str = include_str!("../../../../../proofs/lean/AdmissionSoundness/AnswerFamily.lean");
 
@@ -53,7 +54,11 @@ fn lean_family_vector_matches_atomic_publication_membership_and_shared_retiremen
     assert!(matches!(replaced, Err(Error::PartsMismatch)));
     let reader = s.session(s.w.people.reader)?;
     assert!(solved(&reader)?.is_empty());
-    assert!(reader.pin()?.query_all(Tiles)?.is_empty());
+    assert!(reader
+        .pin()?
+        .query_with(Tiles, worth_query_host::QueryOptions::All)?
+        .into_rows()
+        .is_empty());
     let result = jobs.complete_with::<Solve>(jobs.verify(&lease)?, &true, Parts::new(handles));
     observed.push(u8::from(result.is_ok()));
     result?;
@@ -150,7 +155,8 @@ fn duplicate_cross_pack_keys_and_replayed_handles_cannot_publish_or_spend_ticket
     assert!(s
         .session(s.w.people.reader)?
         .pin()?
-        .query_all(Tiles)?
+        .query_with(Tiles, worth_query_host::QueryOptions::All)?
+        .into_rows()
         .is_empty());
     Ok(())
 }
@@ -184,7 +190,11 @@ fn the_check_reads_the_uploaded_parts_and_its_refusal_reaches_only_the_requester
             Err(Error::UnknownJob)
         ));
         assert!(solved(&reader)?.is_empty());
-        assert!(reader.pin()?.query_all(Tiles)?.is_empty());
+        assert!(reader
+            .pin()?
+            .query_with(Tiles, worth_query_host::QueryOptions::All)?
+            .into_rows()
+            .is_empty());
     }
     Ok(())
 }
@@ -200,7 +210,11 @@ fn an_ill_typed_payload_publishes_no_part_of_its_answer() -> Test {
         .is_err());
     let reader = s.session(s.w.people.reader)?;
     assert!(solved(&reader)?.is_empty());
-    assert!(reader.pin()?.query_all(Tiles)?.is_empty());
+    assert!(reader
+        .pin()?
+        .query_with(Tiles, worth_query_host::QueryOptions::All)?
+        .into_rows()
+        .is_empty());
     Ok(())
 }
 
@@ -250,7 +264,9 @@ fn picking_only_a_release_cannot_strip_a_current_family() -> Test {
     s.grant_main(s.w.people.ana, "merge", &[worth_query_decl::Ability::Merge])?;
     crate::suite::world::quoted(&writer, Quote::of(8))?;
     let before = writer.branch_head()?;
-    let review = writer.branches().review(fork);
+    let review = writer
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(fork));
     assert_eq!(
         review.err().ok_or("review cleared a current tile")?.kind(),
         worth_query_host::RefusalKind::StalePlan
@@ -295,12 +311,14 @@ fn a_merge_can_retire_an_answer_and_release_its_tile_together() -> Test {
     s.grant_main(s.w.people.ana, "merge", &[worth_query_decl::Ability::Merge])?;
     crate::suite::world::quoted(&writer, Quote::of(8))?;
     require_family(&writer.pin()?, id)?;
-    writer.branches().review(fork)?;
+    let _review = writer
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(fork))?;
     writer.branches().merge_branch(fork, None, None)?;
     let pin = writer.pin()?;
     assert!(matches!(
         pin.standing(id)?,
-        Some(worth_query_host::Standing::Retired(_))
+        Some(worth_query_host::Standing::Retired { .. })
     ));
     assert!(pin.row(pin.part_ref::<Tile>(id, 1)?)?.data.is_none());
     assert!(pin.row(pin.part_ref::<Tile>(id, 2)?)?.data.is_some());
@@ -316,14 +334,23 @@ fn reverting_publication_restores_the_open_question_without_its_tiles() -> Test 
     let published = writer.branch_head()?.head();
     let before = writer.pin()?;
     require_family(&before, id)?;
-    assert_eq!(before.query_all(Tiles)?.len(), 2);
+    assert_eq!(
+        before
+            .query_with(Tiles, worth_query_host::QueryOptions::All)?
+            .into_rows()
+            .len(),
+        2
+    );
     writer.branches().revert_commit(published)?;
     let reverted = writer.pin()?;
     assert!(matches!(
         reverted.standing(id)?,
         Some(worth_query_host::Standing::Open)
     ));
-    assert!(reverted.query_all(Tiles)?.is_empty());
+    assert!(reverted
+        .query_with(Tiles, worth_query_host::QueryOptions::All)?
+        .into_rows()
+        .is_empty());
     assert!(matches!(reverted.manifest(id), Err(Error::PartUnavailable)));
     require_family(&before, id)?;
     Ok(())
@@ -345,17 +372,32 @@ fn reverting_publication_after_an_input_edit_withdraws_the_retired_family() -> T
     let before = writer.pin()?;
     assert!(matches!(
         before.standing(id)?,
-        Some(super::Standing::Retired(answer)) if answer.historical() == Some(&true)
+        Some(super::Standing::Retired {
+            historical: Some(true),
+            ..
+        })
     ));
-    assert_eq!(before.query_all(Tiles)?.len(), 2);
+    assert_eq!(
+        before
+            .query_with(Tiles, worth_query_host::QueryOptions::All)?
+            .into_rows()
+            .len(),
+        2
+    );
     writer.branches().revert_commit(published)?;
     let reverted = writer.pin()?;
     assert!(matches!(
         reverted.standing(id)?,
-        Some(super::Standing::Retired(answer)) if answer.historical().is_none()
+        Some(super::Standing::Retired {
+            historical: None,
+            ..
+        })
     ));
     assert_eq!(reverted.row(quote)?.wanted.tiles, [3]);
-    assert!(reverted.query_all(Tiles)?.is_empty());
+    assert!(reverted
+        .query_with(Tiles, worth_query_host::QueryOptions::All)?
+        .into_rows()
+        .is_empty());
     assert!(matches!(reverted.manifest(id), Err(Error::PartUnavailable)));
     Ok(())
 }
@@ -385,7 +427,13 @@ fn reverting_publication_after_the_deadline_withdraws_the_expired_family() -> Te
         before.standing(id)?,
         Some(super::Standing::Expired { at }) if at == deadline
     ));
-    assert_eq!(before.query_all(Tiles)?.len(), 2);
+    assert_eq!(
+        before
+            .query_with(Tiles, worth_query_host::QueryOptions::All)?
+            .into_rows()
+            .len(),
+        2
+    );
     assert!(before.answer_family(id)?.is_some());
     writer.branches().revert_commit(published)?;
     let reverted = writer.pin()?;
@@ -394,7 +442,10 @@ fn reverting_publication_after_the_deadline_withdraws_the_expired_family() -> Te
         Some(super::Standing::Expired { at }) if at == deadline
     ));
     assert!(reverted.answer_family(id)?.is_none());
-    assert!(reverted.query_all(Tiles)?.is_empty());
+    assert!(reverted
+        .query_with(Tiles, worth_query_host::QueryOptions::All)?
+        .into_rows()
+        .is_empty());
     assert!(matches!(reverted.manifest(id), Err(Error::PartUnavailable)));
     Ok(())
 }

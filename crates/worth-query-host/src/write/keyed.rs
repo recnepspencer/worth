@@ -32,8 +32,8 @@ pub struct RunKey {
 
 impl RunKey {
     /// A key its caller first issued at `issued_at`: its receipt retires
-    /// once `Home::retire_keyed_runs` passes that instant, and a
-    /// retry after that is answered [`Error::IdempotencyUnknown`].
+    /// once `OpsHome::retire_keyed_runs` passes that instant, and a
+    /// retry after that is answered `ErrorKind::IdempotencyUnknown`.
     pub const fn windowed(issued_at: Timestamp, raw: [u8; 32]) -> Self {
         Self {
             raw,
@@ -100,13 +100,8 @@ impl RunKey {
         }
     }
 
-    pub fn raw(&self) -> [u8; 32] {
+    pub(crate) fn raw(&self) -> [u8; 32] {
         self.raw
-    }
-
-    /// When the caller first issued the request; `None` when unbounded.
-    pub fn issued_at(&self) -> Option<Timestamp> {
-        self.issued
     }
 
     /// The issue instant the spine keeps: an unbounded key's lies past
