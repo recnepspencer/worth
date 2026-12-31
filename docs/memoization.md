@@ -11,6 +11,7 @@ of the `item: EntityRef<Item>` field. Without that attribute it returns `None`.
 a subject grants no authority to read it.
 
 ```rust
+use worth_query_host::SnapshotRead;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 #[derive(WorthRecipe)]

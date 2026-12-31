@@ -948,7 +948,7 @@ check the current holder, generation, term and release flag and compare
 `home.clock()?` with `expires_at` before use. Equality means expired.
 `OpsHome::new(&home).next_lease_expiry()?` supplies the next wake for the Home owner.
 
-**Self-service governance.** `Session` changes grants and
+**Self-service governance.** Through `worth_query_ops::OpsSessionExt`, `Session` changes grants and
 memberships on the session principal's own authority, each change one
 home transaction requiring a session on `MAIN`, judged as it
 begins and again as it commits. Grants and memberships reach every branch,
@@ -1488,11 +1488,11 @@ quorum cannot authorize publication of a branch.
   writes). A withheld field refuses the read with `HOST_WITHHELD`
   (`err.withheld_field()`). Use `draft.read_field(id, field)?` to read just one
   field.
-- relations: `relate`, `unrelate`, `set_payload`; for an identifiable relation (via `worth_query_ops::OpsDraftAdvancedExt`), whose
+- relations: `relate`, `unrelate`; for an identifiable relation (via `worth_query_ops::OpsDraftAdvancedExt`), whose
   edges follow their rows (`relate` and `unrelate` refuse it),
-  `relate_identified` (returns its `RelationId`), `rewire`,
+  `relate_identified` (returns its `RelationId`), `rewire`, `set_payload`,
   `unrelate_identified` and `edge`;
-- aspects and records: `put_record` (permanent records), `write_expiring_record` (records declared `#[worth(name = "..", expiring)]`), `delete_record` (plus `set_aspect` and `scan_records` via `worth_query_ops::OpsDraftAdvancedExt`);
+- aspects and records: `put_record` (permanent records) and `delete_record` (plus `set_aspect`, `write_expiring_record` for records declared `#[worth(name = "..", expiring)]`, and `scan_records` via `worth_query_ops::OpsDraftAdvancedExt`);
 - preconditions: `draft.require(Precondition::{Stamp, Before, GrantStands, PrincipalActive, PrincipalKeyActive, Unbroken})` and `OpsDraftAdvancedExt::expect_field` (the whole field: every
   member of a set);
 - secrets: `seal`, `rotate`;
@@ -2053,7 +2053,7 @@ including empty probes, remain tracked after reopening the home.
 A declaration grants no additional read authority. Reading another
 root at the same or a later rank refuses publication.
 
-`committed.derived()` reports `footprint_updates`, `dag_waves` and
+`committed.derived()` (via `worth_query_ops::OpsCommittedExt`) reports `footprint_updates`, `dag_waves` and
 `dag_nodes_executed`. These count root projections, ready frontiers and
 root dispatches respectively. With stage projections each stage has its
 own frontiers. Two disjoint consumers following one resolution wave
@@ -2522,7 +2522,7 @@ Bind a directed `max_out = 1` relation with `on_delete = block` and
 `target_ability = Read` for a read-only library. The named child must
 declare a required open `public_projection`. The assembly owns repairs.
 List its visible failures with
-`pin.broken_references::<ReleaseReferences, _>(assembly)?`. Call
+`pin.broken_references::<ReleaseReferences, _>(assembly)?` (via `worth_query_ops::OpsReadExt`). Call
 `draft.require(Precondition::unbroken::<ReleaseReferences, _>(assembly))?` for every
 owner included in a scoped release action. A protected branch checks
 its whole destination, even after an unrelated edit or a restart.
@@ -4133,17 +4133,17 @@ branch rights at runtime.
    conflict. Refresh after choosing until the review shows a settled plan.
    Use exact heads and omit the proof during planning.
 2. Pass the completed review, a persistent unbounded 32-byte ticket, subject,
-   typed action and one draft closure to `plan_signed_merge`. The closure
+   typed action and one draft closure to `plan_signed_merge` (via `worth_query_ops::OpsRefTransactionExt`). The closure
    sees the merged values. Keep it free of external work. Save the ticket
    and `plan.digest()` before publication.
-3. Each reviewer calls `inspect_signed_merge` and votes with
+3. Each reviewer calls `inspect_signed_merge` (via `worth_query_ops::OpsSessionExt`) and votes with
    `session.branches().approve(plan.proposal())`. Consult
    `session.branches().approval_readiness(plan.proposal())` for the native tally. A gate requiring the approved
    subject remains unknown until joint admission. A standalone approved
    action still needs direct-write permission and cannot attest a merge.
 4. Obtain any required fresh proof for `plan.proposal().intent()`, covering
    both the branch and the action subject. The original publisher calls
-   `prepare_signed_merge`. Inspect the settled rows. Drop a staged result
+   `prepare_signed_merge` (via `worth_query_ops::OpsSessionExt`). Inspect the settled rows. Drop a staged result
    to cancel, or pass it once to `publish_signed_merge` (via `worth_query_ops::OpsSessionExt`). Only a committed
    merge records sign-off. Even a fast-forwardable change has two parents.
 5. After a lost reply reopen authoritatively and use
@@ -4323,8 +4323,8 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   Call `review.resolve(&conflict, resolution)?` for every conflict variant
   (`Conflict::{Field, Relation, Unique, Name, Delete, Policy}`), passing `Side::Source`/`Side::Target` or a `Resolution`.
   Inspection returns owned data without publication.
-  Use `OpsReadExt` (`neighbors_many`, `neighbors_in_many`, `partition`, `diff_from`, `edge_diff_from`, `name_of`, `lineage_of`, `verify_name`, `resolve_name`, `resolve_side`) on that candidate.
-  Call `p.with_job(|job| job.ask::<W>(&question))`. Nested recipes see the same settled
+  Use `SnapshotRead` (`name_of`, `resolve_name`, `resolve_side`) and `worth_query_ops::OpsReadExt` (`neighbors_many`, `neighbors_in_many`, `partition`, `diff_from`, `edge_diff_from`, `lineage_of`, `verify_name`) on that candidate.
+  Call `p.with_job(|job| job.ask::<W>(&question))` (via `worth_query_ops::OpsPreviewExt`). Nested recipes see the same settled
   rows, edges and required outputs. A reading answers from the reader's
   committed durable memo while the candidate leaves everything that memo
   rests on alone. Entries that are only resident are bypassed. Otherwise it
