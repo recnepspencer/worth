@@ -132,6 +132,7 @@ pub(super) fn error_kind(error: &Error) -> ErrorKind {
         | ErrorInner::EmissionOwner(_)
         | ErrorInner::Schema { .. }
         | ErrorInner::CyclicProducerDependency
+        | ErrorInner::UnbornQuestionSubject(_)
         | ErrorInner::QuestionTooLarge
         | ErrorInner::QuestionDeclined { .. }
         | ErrorInner::OutsideFootprint { .. }
@@ -198,6 +199,7 @@ pub(super) fn refusal_spec(error: &Error) -> RefusalSpec {
         ErrorInner::ObservationCapacity => ErrorSpec::new("HOST_OBSERVATION_CAPACITY", Unavailable, FINAL, ORACLE, 503, "Review the channel entry limit on this branch."),
         ErrorInner::ScheduleFailures(_) => ErrorSpec::new("HOST_SCHEDULE_FAILURES", Unavailable, !error.is_fatal(), ORACLE, 503, "Inspect the failed schedules and their causes."),
         ErrorInner::EffectHandler { .. } => ErrorSpec::new("HOST_EFFECT_HANDLER", Unavailable, RETRY, ORACLE, 503, "Inspect the effect handler error reported to on_error."),
+        ErrorInner::UnbornQuestionSubject(_) => ErrorSpec::new("HOST_UNBORN_QUESTION_SUBJECT", Validation, FINAL, ORACLE, 422, "commit the subject first, then ask in the next action"),
         ErrorInner::AnswerClosed(_) => ErrorSpec::new("HOST_ANSWER_CLOSED", Stale, FINAL, ORACLE, 409, "Ask the question again on the current head; the new row waits for a new answer."),
         ErrorInner::AnswerRefused(_) => ErrorSpec::new("HOST_ANSWER_REFUSED", Validation, FINAL, SAFE, 422, "Correct the value for the reason the answer's check names."),
         ErrorInner::LiveClosed => ErrorSpec::new("HOST_LIVE_CLOSED", Unavailable, FINAL, SAFE, 410, "Open a new live handle with Session::live or Session::changes."),
@@ -226,6 +228,7 @@ pub(super) fn fmt_inner(inner: &ErrorInner, f: &mut fmt::Formatter<'_>) -> fmt::
         ErrorInner::AccessDenied { record } => write!(f, "`{record}` is owned by the actions that declare it; read it in one of them"),
         ErrorInner::UnconfinedRead => f.write_str("untracked PinnedSnapshot read in producer: use Confined or ProducerReads"),
         ErrorInner::LeaseChanged => worth_relational::Error::LeaseChanged.fmt(f),
+        ErrorInner::UnbornQuestionSubject(row) => write!(f, "{} has no committed question basis; commit the subject first, then ask in the next action", row.diagnostic()),
         ErrorInner::AnswerClosed(row) => write!(f, "{} no longer waits for this answer; ask the question again", row.diagnostic()),
         ErrorInner::AnswerRefused(refusal) => refusal.fmt(f),
         ErrorInner::ForeignView => worth_relational::Error::ForeignView.fmt(f),

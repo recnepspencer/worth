@@ -146,6 +146,25 @@ pub fn ask_inspection(
     Ok(d.request_answer::<Inspection>(part)?.row())
 }
 
+#[worth_query_host::action(name = "floor.ask_pair", writes_from(AskInspection))]
+pub fn ask_pair(
+    d: &mut Draft<'_, Floor, AskPair>,
+    first: PartRef,
+    second: PartRef,
+) -> Result<(EntityRef<Inspection>, EntityRef<Inspection>), Error> {
+    Ok((
+        d.subaction(AskInspection { part: first })?,
+        d.subaction(AskInspection { part: second })?,
+    ))
+}
+
+#[worth_query_host::action(name = "floor.create_and_ask", writes(Part, Inspection))]
+pub fn create_and_ask(d: &mut Draft<'_, Floor, CreateAndAsk>, size: u64) -> Result<(), Error> {
+    let subject = d.insert(part(size))?;
+    d.request_answer::<Inspection>(subject)?;
+    Ok(())
+}
+
 #[worth_query_host::action(name = "floor.ask_clearance", subject = part, writes(Clearance))]
 pub fn ask_clearance(
     d: &mut Draft<'_, Floor, AskClearance>,
@@ -232,7 +251,7 @@ worth_program! {
     declare: [
         Areas, Part, Inspection, Clearance, Fixing, Nominal,
         ActNew, DeletePart, SetSize, SetNote, SetArea,
-        AskInspection, AskClearance, AskFixing,
+        AskInspection, AskPair, CreateAndAsk, AskClearance, AskFixing,
         AnswerInspection, AnswerAndMove, AnswerClearance, AnswerFixing, RelyInspection,
         Parts, Size, Inspect, Crowd, Inventory
     ],
@@ -430,6 +449,35 @@ fn closed<T: std::fmt::Debug>(result: Result<T, Error>) {
         matches!(result, Err(ref __e) if __e.code() == "HOST_ANSWER_CLOSED"),
         "{result:?}"
     );
+}
+
+#[test]
+fn composed_questions_witness_only_their_own_subject() {
+    let w = World::new();
+    let second = act(&w.s, ActNew { size: 11 }).unwrap();
+    let (a, b) = act(
+        &w.s,
+        AskPair {
+            first: w.part,
+            second,
+        },
+    )
+    .unwrap();
+    assert_ne!(a, b);
+    w.size(8);
+    closed(w.answer(a, 6));
+    w.answer(b, 11).unwrap();
+    assert_eq!(w.standing(b), "current 11");
+}
+
+#[test]
+fn unborn_question_subject_refuses_before_reading_the_parent() {
+    let w = World::new();
+    let error = act(&w.s, CreateAndAsk { size: 3 }).unwrap_err();
+    assert_eq!(error.code(), "HOST_UNBORN_QUESTION_SUBJECT");
+    assert!(error
+        .to_string()
+        .contains("commit the subject first, then ask in the next action"));
 }
 
 #[test]

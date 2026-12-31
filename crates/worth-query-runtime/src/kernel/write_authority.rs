@@ -45,12 +45,16 @@ verus_fn! {
 verus_fn! {
     /// A subaction may be composed inside another action only when it requires
     /// neither quorum approval nor fresh-authentication step-up.
-    pub fn admit_subaction(has_quorum: bool, has_fresh_auth: bool) -> (allowed: bool);
+    /// The installed handler supplies its own subject, independent of
+    /// the caller, even when several frames share the same transaction.
+    pub fn admit_subaction(has_quorum: bool, has_fresh_auth: bool, _outer: Option<u128>, frame: u128) -> (bound: Option<u128>);
     ensures {
-        allowed <==> (!has_quorum && !has_fresh_auth),
+        (has_quorum || has_fresh_auth) ==> bound == None,
+        (!has_quorum && !has_fresh_auth) ==> bound == Some(frame),
+        bound.is_some() && _outer != Some(frame) ==> bound != _outer,
     }
     body {
-        !has_quorum && !has_fresh_auth
+        if !has_quorum && !has_fresh_auth { Some(frame) } else { None }
     }
 }
 

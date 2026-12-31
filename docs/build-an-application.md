@@ -3520,7 +3520,12 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 
   Register both entities and the producer in the program. Declare
   `writes(Appraisal)` on the action and run it with a writable branch
-  subject. Within the action, `let row = draft.request_answer::<Appraisal>(lot)?.row();`
+  subject. Each composed action asks on its own subject. For a new subject,
+  commit the subject first, then ask in the next action. A same-action ask
+  returns `HOST_UNBORN_QUESTION_SUBJECT`. The answer row stores the commit ID
+  of the observation. A candidate containing that row would need its own ID
+  before sealing its contents. The committed parent cannot witness a birth.
+  Within the action, `let row = draft.request_answer::<Appraisal>(lot)?.row();`
   records the question on the action's parent and writes the result, basis
   stamp and observed inputs together. Each new asking commit gives you
   a new row even if the price repeats. Spatial probes through

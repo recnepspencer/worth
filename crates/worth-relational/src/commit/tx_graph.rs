@@ -173,6 +173,7 @@ impl Tx {
         }
         let mut at = 0;
         while let Some(member) = doomed.get(at).copied() {
+            self.record_writer(member)?;
             for row in self.erase(member)? {
                 self.schema.require_authored(row.table())?;
                 if !doomed.contains(&row) {

@@ -129,6 +129,7 @@ pub enum ErrorInner {
     EffectHandler {
         reason: Box<str>,
     },
+    UnbornQuestionSubject(EntityId),
     AnswerClosed(EntityId),
     AnswerRefused(Box<AnswerRefusal>),
     LiveClosed,

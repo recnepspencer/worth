@@ -69,6 +69,11 @@ impl<P: worth_query_decl::lowering::ProgramScope, W> Draft<'_, P, W> {
         P: Declares<Entity, A> + Declares<Entity, A::Subject> + Declares<Producer, A::Question>,
     {
         let view = self.inner.view;
+        if self.inner.log.fields.created.contains(&subject.id()) {
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::UnbornQuestionSubject(subject.id()),
+            ));
+        }
         if !view.exists(subject.id())? {
             return Err(Error::not_found_entity(subject.id()));
         }
