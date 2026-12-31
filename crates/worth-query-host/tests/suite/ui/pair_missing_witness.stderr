@@ -1,5 +1,5 @@
 error: a pair is computed from both of its ends, so both are its witnesses: write witnessed_by with the two fields of key, in order
-  --> tests/suite/ui/pair_missing_witness.rs:11:51
+  --> tests/suite/ui/pair_missing_witness.rs:11:48
    |
-11 | #[worth(settled = "fence.pair", key(left, right), witnessed_by(left))]
-   |                                                   ^^^^^^^^^^^^
+11 | #[worth(name = "fence.pair", key(left, right), witnessed_by(left))]
+   |                                                ^^^^^^^^^^^^

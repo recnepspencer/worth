@@ -2,9 +2,9 @@ error[E0277]: the trait bound `PersistentNameId: worth_query_decl::key::sealed::
  --> tests/suite/ui/name_in_key.rs:5:45
   |
 5 | pub struct Bad(EntityRef<pick_parts::Part>, PersistentNameId);
-  |                                             ^^^^^^^^^^^^^^^^ the trait `worth_query_decl::__KeyRecord` is not implemented for `PersistentNameId`
+  |                                             ^^^^^^^^^^^^^^^^ the trait `worth_query_decl::__macro::__KeyRecord` is not implemented for `PersistentNameId`
   |
-  = help: the following other types implement trait `worth_query_decl::__KeyRecord`:
+  = help: the following other types implement trait `worth_query_decl::__macro::__KeyRecord`:
             Bad
             BoundedVec<T, N>
             EntityRef<E>
@@ -27,9 +27,9 @@ error[E0277]: the trait bound `PersistentNameId: worth_query_decl::key::sealed::
  --> tests/suite/ui/name_in_key.rs:5:45
   |
 5 | pub struct Bad(EntityRef<pick_parts::Part>, PersistentNameId);
-  |                                             ^^^^^^^^^^^^^^^^ the trait `worth_query_decl::__KeyRecord` is not implemented for `PersistentNameId`
+  |                                             ^^^^^^^^^^^^^^^^ the trait `worth_query_decl::__macro::__KeyRecord` is not implemented for `PersistentNameId`
   |
-  = help: the following other types implement trait `worth_query_decl::__KeyRecord`:
+  = help: the following other types implement trait `worth_query_decl::__macro::__KeyRecord`:
             Bad
             BoundedVec<T, N>
             EntityRef<E>

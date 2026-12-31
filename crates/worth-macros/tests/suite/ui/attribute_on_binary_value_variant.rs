@@ -1,5 +1,5 @@
 #[derive(worth_macros::WorthBinaryValue)]
-#[worth(namespace = "acme.priority")]
+#[worth(name = "acme.priority")]
 #[repr(u8)]
 pub enum Priority {
     Low = 1,

@@ -12,7 +12,7 @@ help: the trait `Reads<Custody>` is not implemented for `Weigh`
 17 | #[derive(WorthAction)]
    |          ^^^^^^^^^^^
    = help: for that trait implementation, expected `Parcel`, found `Custody`
-   = note: required for `worth_query_decl::Owned` to implement `AdmitsReader<Weigh, Custody>`
+   = note: required for `worth_query_decl::lowering::Owned` to implement `AdmitsReader<Weigh, Custody>`
 note: required by a bound in `worth_query_host::write::record::<impl Draft<'_, P, A>>::record`
   --> src/write/record.rs
    |

@@ -1,13 +1,13 @@
-use worth_query_decl::{ChangedKey, Scope, ScopeRows, Violation, WorthInvariant, WorthSchema};
+use worth_query_decl::{ChangedKey, Scope, ScopeRows, Violation, WorthInvariant, WorthEntity};
 
-#[derive(WorthSchema)]
-#[worth(entity = "acme.account")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.account")]
 pub struct Account {
     pub region: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "acme.branch_office")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.branch_office")]
 pub struct Office {
     pub region: u32,
 }

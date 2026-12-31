@@ -1,7 +1,7 @@
-use worth_query_decl::{FieldRef, WorthBinaryValue, WorthSchema};
+use worth_query_decl::{FieldRef, WorthBinaryValue, WorthEntity};
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "acme.reading", version = 2)]
+#[worth(name = "acme.reading", version = 2)]
 pub struct Reading {
     pub celsius: i32,
     #[worth(since = 2)]
@@ -10,14 +10,14 @@ pub struct Reading {
 
 /// `Reading`'s namespace, version and fields, without its evolution.
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "acme.reading", version = 2)]
+#[worth(name = "acme.reading", version = 2)]
 pub struct Twin {
     pub celsius: i32,
     pub humidity: u8,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "acme.sensor")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.sensor")]
 pub struct Sensor {
     pub reading: Reading,
 }

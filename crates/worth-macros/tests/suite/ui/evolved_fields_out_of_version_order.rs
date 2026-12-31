@@ -1,5 +1,5 @@
 #[derive(worth_macros::WorthBinaryValue)]
-#[worth(namespace = "acme.reading", version = 3)]
+#[worth(name = "acme.reading", version = 3)]
 pub struct Reading {
     pub celsius: i32,
     #[worth(since = 3)]

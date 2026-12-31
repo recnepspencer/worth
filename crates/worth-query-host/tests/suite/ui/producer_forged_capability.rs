@@ -2,7 +2,7 @@
 mod declared;
 use declared::*;
 use std::marker::PhantomData;
-use worth_query_decl::{ReadAt, ReadSlot, ReadsField, WorthReadSet};
+use worth_query_decl::{__macro::ReadAt, __macro::ReadSlot, lowering::ReadsField, WorthReadSet};
 use worth_query_host::ProducerReads;
 
 /// The capability itself has no implementation outside its declaration.

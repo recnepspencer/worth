@@ -1,7 +1,7 @@
 //! An application names no action or record of the identity home by taking
 //! the program's list of declarations apart.
 
-use worth_query_decl::{Listing, ProgramScope};
+use worth_query_decl::{__macro::Listing, lowering::ProgramScope};
 use worth_query_host::{Error, Run, Session};
 use worth_sso::Identity;
 

@@ -1,8 +1,8 @@
 error[E0277]: the trait bound `bool: ProducerRefusal` is not satisfied
-  --> tests/suite/ui/check_failing_with_bool.rs:11:77
+  --> tests/suite/ui/check_failing_with_bool.rs:11:73
    |
-11 | #[worth(producer = "bank.hold", subject = Account, check(pass = i64, fail = bool))]
-   |                                                                             ^^^^ the trait `ProducerRefusal` is not implemented for `bool`
+11 | #[worth(name = "bank.hold", subject = Account, check(pass = i64, fail = bool))]
+   |                                                                         ^^^^ the trait `ProducerRefusal` is not implemented for `bool`
    |
 help: the trait `ProducerRefusal` is implemented for `NoRefusal`
   --> src/refusal.rs

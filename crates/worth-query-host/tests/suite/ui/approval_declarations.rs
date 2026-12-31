@@ -1,7 +1,7 @@
-use worth_query_decl::{Ability, QuorumExpr, WorthAction, WorthProducer, WorthSchema};
+use worth_query_decl::{Ability, QuorumExpr, WorthAction, WorthEntity};
 
-#[derive(WorthSchema)]
-#[worth(entity = "plant.part")]
+#[derive(WorthEntity)]
+#[worth(name = "plant.part")]
 pub struct Part {
     quantity: u64,
 }
@@ -13,31 +13,31 @@ const ONE: QuorumExpr = QuorumExpr::AtLeast {
 };
 
 #[derive(WorthAction)]
-#[worth(action = "plant.release", writes(Part), quorum = ONE)]
+#[worth(name = "plant.release", writes(Part), quorum = ONE)]
 pub struct NoCase {}
 
 #[derive(WorthAction)]
-#[worth(action = "plant.sign", writes(Part), approves = Part)]
+#[worth(name = "plant.sign", writes(Part), approves = Part)]
 pub struct NoQuorum {}
 
-#[derive(WorthProducer)]
-#[worth(producer = "plant.empty", evaluation = fresh, required, case = Part)]
+#[derive(worth_query_decl::WorthApprovalCase)]
+#[worth(name = "plant.empty", subject = Part, output = Part)]
 pub struct NoReads;
 
-#[derive(WorthProducer)]
-#[worth(producer = "plant.optional", evaluation = fresh, reads(Part::QUANTITY), case = Part)]
-pub struct Optional;
+#[derive(worth_query_decl::WorthApprovalCase)]
+#[worth(name = "plant.unknown", reads(Part::QUANTITY), output = Part)]
+pub struct NoSubject;
 
-#[derive(WorthProducer)]
-#[worth(producer = "plant.cached", evaluation = history_dependent, required, reads(Part::QUANTITY), case = Part)]
+#[derive(worth_query_decl::WorthApprovalCase)]
+#[worth(name = "plant.cached", evaluation = history_dependent, reads(Part::QUANTITY), subject = Part, output = Part)]
 pub struct Historical;
 
-#[derive(WorthProducer)]
-#[worth(producer = "plant.total", evaluation = fresh, reads(Part::QUANTITY), output = u64)]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "plant.total", question = worth_query_decl::EntityRef<Part>, reads(Part::QUANTITY), output = u64)]
 pub struct Total;
 
 #[derive(WorthAction)]
-#[worth(action = "plant.issue", writes(Part), quorum = ONE, approves = Total)]
+#[worth(name = "plant.issue", writes(Part), quorum = ONE, approves = Total)]
 pub struct NotACase {}
 
 fn main() {}

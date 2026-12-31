@@ -7,7 +7,7 @@ error[E0271]: type mismatch resolving `<Priced as WorthEntity>::Openness == Open
 note: expected this to be `Openness<true>`
   --> tests/suite/ui/manual_all_open_on_sensitive_entity.rs:3:10
    |
- 3 | #[derive(WorthSchema)]
+ 3 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^
    = note: expected struct `Openness<true>`
               found struct `Openness<false>`
@@ -16,4 +16,4 @@ note: required by a bound in `AllOpen`
    |
    | pub trait AllOpen: WorthEntity<Openness = Openness<true>> {}
    |                                ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `AllOpen`
-   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)

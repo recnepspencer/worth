@@ -1,18 +1,18 @@
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthSchema,
+    WorthEntity,
 };
 use worth_query_host::{Draft, Error};
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.account")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.account")]
 pub struct Account {
     pub label: BoundedString<8>,
     pub note: Option<BoundedString<8>>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "fence.teller", writes(Account))]
+#[worth(name = "fence.teller", writes(Account))]
 pub struct Teller {}
 
 worth_program! {

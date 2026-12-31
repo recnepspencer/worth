@@ -1,15 +1,15 @@
-error[E0277]: the trait bound `Celsius: worth_query_decl::__DerivedFieldMarker` is not satisfied
+error[E0277]: the trait bound `Celsius: worth_query_decl::__macro::__DerivedFieldMarker` is not satisfied
  --> tests/suite/ui/field_type_implemented_by_hand.rs:5:20
   |
 5 | impl FieldType for Celsius {
   |                    ^^^^^^^ unsatisfied trait bound
   |
-help: the trait `worth_query_decl::__DerivedFieldMarker` is not implemented for `Celsius`
+help: the trait `worth_query_decl::__macro::__DerivedFieldMarker` is not implemented for `Celsius`
  --> tests/suite/ui/field_type_implemented_by_hand.rs:3:1
   |
 3 | pub struct Celsius(pub i64);
   | ^^^^^^^^^^^^^^^^^^
-  = help: the following other types implement trait `worth_query_decl::__DerivedFieldMarker`:
+  = help: the following other types implement trait `worth_query_decl::__macro::__DerivedFieldMarker`:
             (A, B)
             AnswerRef<A>
             Arc<str>

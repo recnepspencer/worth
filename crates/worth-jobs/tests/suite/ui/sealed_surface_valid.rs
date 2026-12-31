@@ -5,13 +5,13 @@ use worth_jobs::{
     AdmissionMode, Error, FamilyLimits, JobBlob, JobDispatch, JobHost, JobId,
     JobLimits, JobOptions, JobRun, JobStatus, Parts, PluginSession, SignedJobLease, WorthJob,
 };
-use worth_query_decl::{worth_program, BlobField, BranchAuthorization, EntityRef, EvidenceRef, FamilyAnswer, PartLayout, RebacPolicy, WorthAction, WorthBinaryValue, WorthProducer, WorthSchema, PurposeId};
+use worth_query_decl::{worth_program, BlobField, BranchAuthorization, EntityRef, EvidenceRef, FamilyAnswer, PartLayout, RebacPolicy, WorthAction, WorthBinaryValue, WorthProducer, WorthEntity, PurposeId};
 use worth_query_host::{Confined, Draft, PinnedSnapshot, Session};
 
 /// Asks every question of an artifact.
 #[derive(WorthAction)]
 #[worth(
-    action = "ui.ask",
+    name = "ui.ask",
     writes(Answer, Count, Approval, JobRun),
     effect = external
 )]
@@ -19,7 +19,7 @@ pub struct Ask {}
 
 /// Edits an artifact, and asks nothing.
 #[derive(WorthAction)]
-#[worth(action = "ui.attach", writes(Artifact))]
+#[worth(name = "ui.attach", writes(Artifact))]
 pub struct Attach {}
 
 worth_program! {
@@ -29,26 +29,26 @@ worth_program! {
     entities: [Artifact, Answer, Page, Count, Approval],
     records: [JobRun],
     actions: [Ask, Attach],
-    producers: [Brief],
+    recipes: [Brief],
     effects: [JobDispatch<Render>, JobDispatch<Tally>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 #[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "ui.pages")]
+#[worth(name = "ui.pages")]
 pub struct Pages {
     pub pages: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "ui.artifact")]
+#[derive(WorthEntity)]
+#[worth(name = "ui.artifact")]
 pub struct Artifact {
     pub pages: u32,
     pub data: Option<BlobField<Pages>>,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "ui.brief", question = EntityRef<Artifact>, evaluation = fresh, reads(Artifact::PAGES),
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "ui.brief", question = EntityRef<Artifact>, reads(Artifact::PAGES),
         memo(Artifact::PAGES), output = Pages)]
 pub struct Brief;
 
@@ -63,8 +63,8 @@ impl Brief {
 }
 
 /// A rendering, delivered as pages.
-#[derive(WorthSchema)]
-#[worth(entity = "ui.answer", answers = Brief)]
+#[derive(WorthEntity)]
+#[worth(name = "ui.answer", answers = Brief)]
 pub struct Answer {
     pub artifact: EntityRef<Artifact>,
     #[worth(evidence)]
@@ -73,8 +73,8 @@ pub struct Answer {
     pub pages: Option<Pages>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "ui.page", part_of = Answer, key(section, page))]
+#[derive(WorthEntity)]
+#[worth(name = "ui.page", part_of = Answer, key(section, page))]
 pub struct Page {
     pub owner: EntityRef<Answer>,
     pub section: u32,
@@ -90,8 +90,8 @@ impl FamilyAnswer for Answer {
     }
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "ui.count", answers = Brief)]
+#[derive(WorthEntity)]
+#[worth(name = "ui.count", answers = Brief)]
 pub struct Count {
     pub artifact: EntityRef<Artifact>,
     #[worth(evidence)]
@@ -100,8 +100,8 @@ pub struct Count {
     pub words: Option<u64>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "ui.approval", answers = Brief)]
+#[derive(WorthEntity)]
+#[worth(name = "ui.approval", answers = Brief)]
 pub struct Approval {
     pub artifact: EntityRef<Artifact>,
     #[worth(evidence)]

@@ -2,24 +2,24 @@
 //! computation a reader may run.
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, FoldLaw, RebacPolicy, WorthBinaryValue,
-    WorthFold, WorthSchema, WorthSummary,
+    WorthFold, WorthEntity, WorthSummary,
 };
 use worth_query_host::{PinnedSnapshot, Work};
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.item")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.item")]
 pub struct Item {
     pub grams: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "stock.kit_line", from = Item, to = Item, acyclic, identifiable)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "stock.kit_line", from = Item, to = Item, acyclic, identifiable)]
 pub struct Line {
     pub quantity: u64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "stock.grams")]
+#[worth(name = "stock.grams")]
 pub struct Grams(u64);
 impl WorthSummary for Grams {
     const MAX_WIRE_BYTES: usize = 8;
@@ -35,7 +35,7 @@ impl WorthSummary for Grams {
 }
 
 #[derive(WorthFold)]
-#[worth(fold = "stock.mass", along = Line, node(Item::GRAMS), summary = Grams)]
+#[worth(name = "stock.mass", along = Line, node(Item::GRAMS), summary = Grams)]
 pub struct Mass;
 impl FoldLaw for Mass {
     fn node(item: MassNode) -> Grams {
@@ -44,7 +44,7 @@ impl FoldLaw for Mass {
 }
 
 #[derive(WorthFold)]
-#[worth(fold = "stock.shipping", along = Line, node(Item::GRAMS), summary = Grams, releases = "carriers need the mass")]
+#[worth(name = "stock.shipping", along = Line, node(Item::GRAMS), summary = Grams, releases = "carriers need the mass")]
 pub struct Shipping;
 impl FoldLaw for Shipping {
     fn node(item: ShippingNode) -> Grams {

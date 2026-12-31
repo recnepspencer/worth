@@ -1,13 +1,13 @@
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthAbilities};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "acme.abilities")]
+#[worth(name = "acme.abilities")]
 pub enum Publishing {
     Publish,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "acme.abilities")]
+#[worth(name = "acme.abilities")]
 pub enum Payroll {
     SeeSalary,
 }

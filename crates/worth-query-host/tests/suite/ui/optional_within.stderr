@@ -21,15 +21,15 @@ note: inside `worth_query_decl::handles::<impl FieldDecl>::within::<worth_query_
 note: erroneous constant encountered
  --> tests/suite/ui/optional_within.rs:4:10
   |
-4 | #[derive(WorthSchema)]
+4 | #[derive(WorthEntity)]
   |          ^^^^^^^^^^^
   |
-  = note: this note originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+  = note: this note originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
   --> tests/suite/ui/optional_within.rs:13:10
    |
-13 | #[derive(WorthSchema)]
-   |          ^^^^^^^^^^^
+13 | #[derive(worth_query_decl::WorthRelation)]
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
-   = note: this note originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this note originates in the derive macro `worth_query_decl::WorthRelation` (in Nightly builds, run with -Z macro-backtrace for more info)

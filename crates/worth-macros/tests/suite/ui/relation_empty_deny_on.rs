@@ -1,5 +1,5 @@
-#[derive(worth_macros::WorthSchema)]
-#[worth(relation = "acme.authored", from = Paper, to = Person, deny_on())]
+#[derive(worth_macros::WorthRelation)]
+#[worth(name = "acme.authored", from = Paper, to = Person, deny_on())]
 pub struct Authored {
     pub since: u64,
 }

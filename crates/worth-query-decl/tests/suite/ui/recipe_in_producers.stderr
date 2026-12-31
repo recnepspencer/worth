@@ -1,0 +1,30 @@
+error[E0080]: evaluation panicked: move Quote to recipes:
+  --> tests/suite/ui/recipe_in_producers.rs:13:49
+   |
+13 |     name: "desk", entities: [Book], producers: [Quote],
+   |                                                 ^^^^^ evaluation of `_` failed here
+   |
+   = note: this error originates in the macro `$crate::panic::panic_2021` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Quote: SettledProducer` is not satisfied
+  --> tests/suite/ui/recipe_in_producers.rs:13:49
+   |
+13 |     name: "desk", entities: [Book], producers: [Quote],
+   |                                                 ^^^^^ unsatisfied trait bound
+   |
+help: the trait `SettledProducer` is not implemented for `Quote`
+  --> tests/suite/ui/recipe_in_producers.rs:9:1
+   |
+ 9 | struct Quote;
+   | ^^^^^^^^^^^^
+   = note: WorthRecipe declarations belong in recipes:; list only settled producers in producers:
+note: required by a bound in `producer`
+  --> tests/suite/ui/recipe_in_producers.rs:11:1
+   |
+11 | / worth_program! {
+12 | |     struct Desk;
+13 | |     name: "desk", entities: [Book], producers: [Quote],
+14 | |     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+15 | | }
+   | |_^ required by this bound in `producer`
+   = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)

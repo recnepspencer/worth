@@ -13,7 +13,7 @@ help: the trait `WritableField<2>` is not implemented for `Account`
 help: `Account` implements trait `WritableField<F>`
   --> tests/suite/ui/derived_field_directly_written.rs:6:10
    |
- 6 | #[derive(WorthSchema)]
+ 6 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^
    |          |
    |          `WritableField<0>`
@@ -23,4 +23,4 @@ note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, 
    |
    |     pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
    |                                 ^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
-   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)

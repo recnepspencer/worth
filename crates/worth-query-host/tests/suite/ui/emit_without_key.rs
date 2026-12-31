@@ -3,7 +3,7 @@ mod addresses;
 use addresses::*;
 
 #[derive(worth_query_decl::WorthProducer)]
-#[worth(producer="address.bad", subject = Book, output=u64, emits(Book))]
+#[worth(name="address.bad", subject = Book, output=u64, emits(Book))]
 pub struct Bad;
 
 fn main() {}

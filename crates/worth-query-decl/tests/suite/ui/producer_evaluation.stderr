@@ -1,5 +1,5 @@
-error: settled producers are always fresh. Remove evaluation
-  --> tests/suite/ui/producer_evaluation.rs:11:57
+error: remove evaluation; derive WorthProducer for settlement, WorthRecipe for demand or WorthApprovalCase for approvals
+  --> tests/suite/ui/producer_evaluation.rs:11:53
    |
-11 | #[worth(producer = "ledger.balance", subject = Account, evaluation = fresh)]
-   |                                                         ^^^^^^^^^^
+11 | #[worth(name = "ledger.balance", subject = Account, evaluation = fresh)]
+   |                                                     ^^^^^^^^^^

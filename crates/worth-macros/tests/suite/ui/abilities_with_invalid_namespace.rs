@@ -1,5 +1,5 @@
 #[derive(Clone, Copy, PartialEq, Eq, worth_macros::WorthAbilities)]
-#[worth(abilities = "")]
+#[worth(name = "")]
 pub enum Acme {
     Publish,
 }

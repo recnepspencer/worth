@@ -4,7 +4,7 @@ error[E0277]: `Manual` cannot be nested in a structural value
 12 |     pub quantity: Manual,
    |                   ^^^^^^ unsatisfied trait bound
    |
-help: the trait `worth_query_decl::__DerivedValue` is not implemented for `Manual`
+help: the trait `worth_query_decl::__macro::__DerivedValue` is not implemented for `Manual`
   --> tests/suite/ui/structural_manual_codec.rs:2:1
    |
  2 | pub struct Manual(u32);

@@ -1,18 +1,18 @@
-use worth_query_decl::{AnswerRef, EntityRef, EvidenceRef, WorthProducer, WorthSchema};
+use worth_query_decl::{AnswerRef, EntityRef, EvidenceRef, WorthEntity};
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.item")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.item")]
 pub struct Item {
     pub cost: u64,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "shop.quote", evaluation = fresh, reads(Item::COST),
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "shop.quote", reads(Item::COST),
         memo(Item::COST), question = EntityRef<Item>, output = u64)]
 pub struct Quote;
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.price", answers = Quote)]
+#[derive(WorthEntity)]
+#[worth(name = "shop.price", answers = Quote)]
 pub struct Price {
     pub item: EntityRef<Item>,
     #[worth(evidence)]
@@ -21,8 +21,8 @@ pub struct Price {
     pub value: Option<u64>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.review")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.review")]
 pub struct Review {
     pub first: AnswerRef<Price>,
     pub second: Option<AnswerRef<Price>>,

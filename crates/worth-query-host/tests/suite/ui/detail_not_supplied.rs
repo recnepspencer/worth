@@ -1,5 +1,5 @@
 use worth_query_decl::{
-    Declares, OpenOf, PairProducer, Settled, WorthPairProducer, WorthProgram, WorthSettledRow,
+    Declares, lowering::OpenOf, PairProducer, Settled, WorthPairProducer, WorthProgram, WorthSettledRow,
 };
 use worth_query_host::{HomeBuilder, Unproduced};
 

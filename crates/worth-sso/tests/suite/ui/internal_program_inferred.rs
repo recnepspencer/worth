@@ -1,7 +1,7 @@
 //! An application cannot have the compiler find the program behind the
 //! identity home's public one for it.
 
-use worth_query_decl::{Behind, FaceOf, WorthProgram};
+use worth_query_decl::{lowering::Behind, lowering::FaceOf, WorthProgram};
 use worth_query_host::{Error, Home};
 use worth_sso::Identity;
 

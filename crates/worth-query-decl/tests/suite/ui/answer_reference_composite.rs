@@ -1,16 +1,16 @@
 #[path = "pass/answer_reference.rs"]
 mod shop;
 use shop::Price;
-use worth_query_decl::{AnswerRef, WorthBinaryValue, WorthSchema};
+use worth_query_decl::{AnswerRef, WorthBinaryValue, WorthEntity};
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "shop.bundle")]
+#[worth(name = "shop.bundle")]
 pub struct Bundle {
     pub quote: AnswerRef<Price>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.package")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.package")]
 pub struct Package {
     pub bundle: Bundle,
 }

@@ -51,10 +51,10 @@ error[E0271]: type mismatch resolving `<StoredIn as WorthRelation>::To == Part`
    |                        ^^^^^^^^ type mismatch resolving `<StoredIn as WorthRelation>::To == Part`
    |
 note: expected this to be `Part`
-  --> tests/suite/ui/graph_read_wrong_endpoint.rs:21:57
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:21:53
    |
-21 | #[worth(relation = "fence.stored_in", from = Part, to = Bin)]
-   |                                                         ^^^
+21 | #[worth(name = "fence.stored_in", from = Part, to = Bin)]
+   |                                                     ^^^
 note: required by a bound in `worth_query_host::read::graph::<impl PinnedSnapshot<P>>::walk`
   --> src/read/graph.rs
    |

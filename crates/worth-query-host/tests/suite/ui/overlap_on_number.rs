@@ -1,13 +1,13 @@
-use worth_query_decl::{WorthQuery, WorthSchema};
+use worth_query_decl::{WorthQuery, WorthEntity};
 
-#[derive(WorthSchema)]
-#[worth(entity = "map.room")]
+#[derive(WorthEntity)]
+#[worth(name = "map.room")]
 pub struct Room {
     area: u64,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "map.rooms", from = Room, public)]
+#[worth(name = "map.rooms", from = Room, public)]
 pub struct Rooms {
     #[worth(on = Room::AREA, overlaps)]
     window: u64,

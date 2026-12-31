@@ -1,10 +1,10 @@
 #[path = "pass/answer_reference.rs"]
 mod shop;
 use shop::Price;
-use worth_query_decl::{AnswerRef, BoundedVec, WorthSchema};
+use worth_query_decl::{AnswerRef, BoundedVec, WorthEntity};
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.batch")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.batch")]
 pub struct Batch {
     pub quotes: BoundedVec<AnswerRef<Price>, 4>,
     pub pair: [AnswerRef<Price>; 2],

@@ -1,7 +1,7 @@
-use worth_query_decl::{AllOpen, WorthSchema};
+use worth_query_decl::{lowering::AllOpen, WorthEntity};
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.priced")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.priced")]
 pub struct Priced {
     #[worth(sensitive)]
     pub cost: i64,

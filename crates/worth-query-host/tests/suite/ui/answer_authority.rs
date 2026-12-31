@@ -1,19 +1,19 @@
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, EvidenceRef, FieldRef, RebacPolicy, WorthAction,
-    WorthProducer, WorthSchema,
+    WorthEntity,
 };
 use worth_query_host::{CurrentAnswer, Draft, Error, Standing};
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.lot")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.lot")]
 pub struct Lot { pub size: u64 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "bank.price", evaluation = fresh, question = EntityRef<Lot>, output = u64, reads(Lot::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "bank.price", question = EntityRef<Lot>, output = u64, reads(Lot::SIZE))]
 pub struct Price;
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.appraisal", answers = Price)]
+#[derive(WorthEntity)]
+#[worth(name = "bank.appraisal", answers = Price)]
 pub struct Appraisal {
     pub lot: EntityRef<Lot>,
     #[worth(evidence)] pub asked: EvidenceRef<Price>,
@@ -21,12 +21,12 @@ pub struct Appraisal {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "bank.edit", writes(Appraisal, Lot))]
+#[worth(name = "bank.edit", writes(Appraisal, Lot))]
 pub struct Edit {}
 
 worth_program! {
     pub struct Bank;
-    name: "bank", entities: [Lot, Appraisal], actions: [Edit], producers: [Price],
+    name: "bank", entities: [Lot, Appraisal], actions: [Edit], recipes: [Price],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

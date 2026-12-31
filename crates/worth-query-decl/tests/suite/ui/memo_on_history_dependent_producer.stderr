@@ -1,5 +1,5 @@
-error: only evaluation = fresh is supported
-  --> tests/suite/ui/memo_on_history_dependent_producer.rs:10:42
+error: remove evaluation; derive WorthProducer for settlement, WorthRecipe for demand or WorthApprovalCase for approvals
+  --> tests/suite/ui/memo_on_history_dependent_producer.rs:10:38
    |
-10 | #[worth(producer = "acme.running_total", evaluation = history_dependent, output = u64, memo(Order::QUANTITY), reads(Order::QUANTITY))]
-   |                                          ^^^^^^^^^^
+10 | #[worth(name = "acme.running_total", evaluation = history_dependent, output = u64, memo(Order::QUANTITY), reads(Order::QUANTITY))]
+   |                                      ^^^^^^^^^^

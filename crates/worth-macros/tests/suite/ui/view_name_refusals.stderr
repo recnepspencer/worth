@@ -1,35 +1,35 @@
 error: `view = ""` is not a Rust type name: give one such as "TaskRow"
- --> tests/suite/ui/view_name_refusals.rs:2:32
+ --> tests/suite/ui/view_name_refusals.rs:2:30
   |
-2 | #[worth(entity = "acme.order", view = "")]
-  |                                ^^^^
+2 | #[worth(name = "acme.order", view = "")]
+  |                              ^^^^
 
 error: `view = "Invoice Row"` is not a Rust type name: give one such as "TaskRow"
- --> tests/suite/ui/view_name_refusals.rs:8:34
+ --> tests/suite/ui/view_name_refusals.rs:8:32
   |
-8 | #[worth(entity = "acme.invoice", view = "Invoice Row")]
-  |                                  ^^^^
+8 | #[worth(name = "acme.invoice", view = "Invoice Row")]
+  |                                ^^^^
 
 error: `view = "Ledger"` names the entity itself; its view is another type
-  --> tests/suite/ui/view_name_refusals.rs:14:33
+  --> tests/suite/ui/view_name_refusals.rs:14:31
    |
-14 | #[worth(entity = "acme.ledger", view = "Ledger")]
-   |                                 ^^^^
+14 | #[worth(name = "acme.ledger", view = "Ledger")]
+   |                               ^^^^
 
 error: `view = " SpacedRow "` is not a Rust type name: give one such as "TaskRow"
-  --> tests/suite/ui/view_name_refusals.rs:20:33
+  --> tests/suite/ui/view_name_refusals.rs:20:31
    |
-20 | #[worth(entity = "acme.spaced", view = " SpacedRow ")]
-   |                                 ^^^^
+20 | #[worth(name = "acme.spaced", view = " SpacedRow ")]
+   |                               ^^^^
 
 error: `view = "NotedRow // the row"` is not a Rust type name: give one such as "TaskRow"
-  --> tests/suite/ui/view_name_refusals.rs:26:32
+  --> tests/suite/ui/view_name_refusals.rs:26:30
    |
-26 | #[worth(entity = "acme.noted", view = "NotedRow // the row")]
-   |                                ^^^^
+26 | #[worth(name = "acme.noted", view = "NotedRow // the row")]
+   |                              ^^^^
 
 error: `view = "r#RawRow"` is not a Rust type name: give one such as "TaskRow"
-  --> tests/suite/ui/view_name_refusals.rs:32:30
+  --> tests/suite/ui/view_name_refusals.rs:32:28
    |
-32 | #[worth(entity = "acme.raw", view = "r#RawRow")]
-   |                              ^^^^
+32 | #[worth(name = "acme.raw", view = "r#RawRow")]
+   |                            ^^^^

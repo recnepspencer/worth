@@ -1,20 +1,20 @@
 use worth_http::{ActionCodec, Error, QueryCodec};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity, WorthQuery,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "mount.item")]
+#[derive(WorthEntity)]
+#[worth(name = "mount.item")]
 pub struct Item {
     pub count: i64,
 }
 
 #[derive(WorthQuery)]
-#[worth(query="mount.stock",from=Item,public,order_by(count),select(count),limit=5)]
+#[worth(name="mount.stock",from=Item,public,order_by(count),select(count),limit=5)]
 pub struct Stock;
 
 #[derive(WorthAction)]
-#[worth(action = "mount.order", writes(Item))]
+#[worth(name = "mount.order", writes(Item))]
 pub struct Order {}
 
 worth_program! {
@@ -40,7 +40,7 @@ impl ActionCodec<Order> for Json {
 }
 
 #[derive(WorthQuery)]
-#[worth(query="mount.audit",from=Item,public,order_by(count),select(count),limit=5)]
+#[worth(name="mount.audit",from=Item,public,order_by(count),select(count),limit=5)]
 pub struct Audit;
 
 pub struct OtherCodec;

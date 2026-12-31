@@ -1,5 +1,5 @@
 #[derive(worth_macros::WorthRecord)]
-#[worth(record = "acme.quote", key(id), expiring)]
+#[worth(name = "acme.quote", key(id), expiring)]
 struct Quote {
     id: u64,
     #[worth(valid_until)]

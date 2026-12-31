@@ -1,17 +1,17 @@
-use worth_query_decl::{WorthGroup, WorthSchema};
+use worth_query_decl::{WorthGroup, WorthEntity};
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.depot")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.depot")]
 struct Depot { code: u64 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.line")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.line")]
 struct Line {
     code: u64,
 }
 
 #[derive(WorthGroup)]
-#[worth(group = "stock.wave", groups(Line by (Line::CODE)))]
+#[worth(name = "stock.wave", groups(Line by (Line::CODE)))]
 struct Wave;
 
 fn main() {}

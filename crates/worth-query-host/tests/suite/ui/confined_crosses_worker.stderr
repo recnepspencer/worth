@@ -140,7 +140,7 @@ note: required by a bound in `worth_exec::ordered::<impl worth_query_host::Work>
    |         F: Fn(&Work, &T) -> Result<R, E> + Sync,
    |                                            ^^^^ required by this bound in `worth_exec::ordered::<impl Work>::map_ordered`
 
-error[E0277]: `dyn for<'a> Fn(worth_query_host::home::recipe::call::Asks<'a>) -> Result<Vec<Arc<worth_query_decl::Value>>, Demanded<NoRefusal>>` cannot be shared between threads safely
+error[E0277]: `dyn for<'a> Fn(worth_query_host::home::recipe::call::Asks<'a>) -> Result<Vec<Arc<worth_query_decl::lowering::Value>>, Demanded<NoRefusal>>` cannot be shared between threads safely
   --> tests/suite/ui/confined_crosses_worker.rs:10:37
    |
 10 |       let _ = work.map_ordered(tasks, |_, task| {
@@ -152,10 +152,10 @@ error[E0277]: `dyn for<'a> Fn(worth_query_host::home::recipe::call::Asks<'a>) ->
 11 | |         c.field(*task, Task::COST)?;
 12 | |         Ok::<_, Demanded<NoRefusal>>(())
 13 | |     });
-   | |_____^ `dyn for<'a> Fn(worth_query_host::home::recipe::call::Asks<'a>) -> Result<Vec<Arc<worth_query_decl::Value>>, Demanded<NoRefusal>>` cannot be shared between threads safely
+   | |_____^ `dyn for<'a> Fn(worth_query_host::home::recipe::call::Asks<'a>) -> Result<Vec<Arc<worth_query_decl::lowering::Value>>, Demanded<NoRefusal>>` cannot be shared between threads safely
    |
-   = help: within `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:10:37: 10:46}`, the trait `Sync` is not implemented for `dyn for<'a> Fn(worth_query_host::home::recipe::call::Asks<'a>) -> Result<Vec<Arc<worth_query_decl::Value>>, Demanded<NoRefusal>>`
-   = note: required because it appears within the type `&dyn for<'a> Fn(worth_query_host::home::recipe::call::Asks<'a>) -> Result<Vec<Arc<worth_query_decl::Value>>, Demanded<NoRefusal>>`
+   = help: within `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:10:37: 10:46}`, the trait `Sync` is not implemented for `dyn for<'a> Fn(worth_query_host::home::recipe::call::Asks<'a>) -> Result<Vec<Arc<worth_query_decl::lowering::Value>>, Demanded<NoRefusal>>`
+   = note: required because it appears within the type `&dyn for<'a> Fn(worth_query_host::home::recipe::call::Asks<'a>) -> Result<Vec<Arc<worth_query_decl::lowering::Value>>, Demanded<NoRefusal>>`
 note: required because it appears within the type `worth_query_host::home::recipe::call::Call<'_>`
   --> src/home/recipe/call.rs
    |

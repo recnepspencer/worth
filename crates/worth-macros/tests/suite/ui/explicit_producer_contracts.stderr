@@ -1,0 +1,23 @@
+error: declare output = Type for a scalar producer or recipe
+ --> tests/suite/ui/explicit_producer_contracts.rs:3:8
+  |
+3 | struct Total;
+  |        ^^^^^
+
+error: WorthRecipe requires `question`
+ --> tests/suite/ui/explicit_producer_contracts.rs:7:8
+  |
+7 | struct Quote;
+  |        ^^^^^
+
+error: declare output = Type for a scalar producer or recipe
+  --> tests/suite/ui/explicit_producer_contracts.rs:11:8
+   |
+11 | struct Estimate;
+   |        ^^^^^^^^
+
+error: an approval case requires `output`
+  --> tests/suite/ui/explicit_producer_contracts.rs:15:8
+   |
+15 | struct Review;
+   |        ^^^^^^

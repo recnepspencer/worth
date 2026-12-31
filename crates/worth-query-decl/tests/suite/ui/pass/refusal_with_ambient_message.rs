@@ -1,7 +1,7 @@
 use worth_query_decl::*;
 
 #[derive(Clone, Debug, ProducerRefusal)]
-#[worth(namespace = "bank.hold")]
+#[worth(name = "bank.hold")]
 pub enum Refusal {
     #[worth(say = "unavailable {{code}} {code} ({code})")]
     Unavailable { code: u32 },

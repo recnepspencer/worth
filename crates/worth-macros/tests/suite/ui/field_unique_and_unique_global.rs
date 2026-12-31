@@ -1,5 +1,5 @@
-#[derive(worth_macros::WorthSchema)]
-#[worth(entity = "acme.account")]
+#[derive(worth_macros::WorthEntity)]
+#[worth(name = "acme.account")]
 pub struct Account {
     #[worth(index(unique, unique_global))]
     pub iban: u64,

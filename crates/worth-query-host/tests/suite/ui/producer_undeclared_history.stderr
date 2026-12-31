@@ -11,16 +11,16 @@ help: the trait `ReadAt<ReadSlot<declared::Task, 19>>` is not implemented for `B
 11 | #[derive(WorthReads)]
    |          ^^^^^^^^^^
    = help: for that trait implementation, expected `declared::Next`, found `declared::Task`
-   = note: required for `Before` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<declared::Task, 19>>`
+   = note: required for `Before` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
    = note: required for `Before` to implement `ReadsPresence<declared::Task>`
-note: required by a bound in `ProducerReads::<'_, C>::predecessor_named`
-  --> src/produce/dispatch.rs
+note: required by a bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::predecessor_named`
+  --> src/produce/dispatch/queries.rs
    |
    |     pub fn predecessor_named<R: WorthRelation, E: WorthEntity>(
    |            ----------------- required by a bound in this associated function
 ...
-   |         C: d::ReadsPredecessor<R> + d::ReadsPresence<E>,
-   |                                     ^^^^^^^^^^^^^^^^^^^ required by this bound in `ProducerReads::<'_, C>::predecessor_named`
+   |         C: d::lowering::ReadsPredecessor<R> + d::lowering::ReadsPresence<E>,
+   |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::predecessor_named`
    = note: this error originates in the derive macro `WorthReads` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0308]: mismatched types
@@ -45,30 +45,30 @@ error[E0277]: declare predecessor(declared::Next) on Costs
 27 |     let _ = reads.predecessor::<Next, ByCost>(task, probe);
    |                   ^^^^^^^^^^^ unsatisfied trait bound
    |
-help: the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Next, 12>>` is not implemented for `Costs`
+help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Next, 12>>` is not implemented for `Costs`
   --> tests/suite/ui/producer_undeclared_history.rs:9:1
    |
  9 | pub struct Costs;
    | ^^^^^^^^^^^^^^^^
-help: `Costs` implements trait `worth_query_decl::ReadAt<Slot>`
+help: `Costs` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
   --> tests/suite/ui/producer_undeclared_history.rs:7:10
    |
  7 | #[derive(WorthReads)]
    |          ^^^^^^^^^^
    |          |
-   |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::ByCost, 5>>`
-   |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Item, 11, 1>>`
-   |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Item, 18>>`
-   = note: required for `Costs` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<declared::Next, 12>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Item, 11, 1>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Item, 18>>`
+   = note: required for `Costs` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Next, 12>>`
    = note: required for `Costs` to implement `ReadsPredecessor<declared::Next>`
-note: required by a bound in `ProducerReads::<'_, C>::predecessor`
-  --> src/produce/dispatch.rs
+note: required by a bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::predecessor`
+  --> src/produce/dispatch/queries.rs
    |
    |     pub fn predecessor<R: WorthRelation, I: WorthIndex<On: WorthEntity>>(
    |            ----------- required by a bound in this associated function
 ...
-   |         C: d::ReadsPredecessor<R> + d::Probes<I>,
-   |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ProducerReads::<'_, C>::predecessor`
+   |         C: d::lowering::ReadsPredecessor<R> + d::lowering::Probes<I>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::predecessor`
    = note: this error originates in the derive macro `WorthReads` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: declare departing(declared::Item) on declared::Position
@@ -77,27 +77,27 @@ error[E0277]: declare departing(declared::Item) on declared::Position
 31 |     let _ = reads.departing::<Item>();
    |                   ^^^^^^^^^ unsatisfied trait bound
    |
-help: the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Item, 18>>` is not implemented for `declared::Position`
+help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Item, 18>>` is not implemented for `declared::Position`
   --> tests/suite/ui/../compile_fences/declared.rs
    |
    | pub struct Position;
    | ^^^^^^^^^^^^^^^^^^^
-help: `declared::Position` implements trait `worth_query_decl::ReadAt<Slot>`
+help: `declared::Position` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
   --> tests/suite/ui/../compile_fences/declared.rs
    |
    | #[derive(WorthReads)]
    |          ^^^^^^^^^^
    |          |
-   |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Task, 0, 1>>`
-   |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Task, 19>>`
-   = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<declared::Item, 18>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, 1>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
+   = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Item, 18>>`
    = note: required for `declared::Position` to implement `Departures<declared::Item>`
-note: required by a bound in `ProducerReads::<'_, C>::departing`
-  --> src/produce/dispatch.rs
+note: required by a bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::departing`
+  --> src/produce/dispatch/queries.rs
    |
-   |     pub fn departing<E: d::EmittedEntity>(&mut self) -> Result<Vec<Departing<E, C>>, ProducerStop>
+   |     pub fn departing<E: d::lowering::EmittedEntity>(
    |            --------- required by a bound in this associated function
-   |     where
-   |         C: d::Departures<E>,
-   |            ^^^^^^^^^^^^^^^^ required by this bound in `ProducerReads::<'_, C>::departing`
+...
+   |         C: d::lowering::Departures<E>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::departing`
    = note: this error originates in the derive macro `WorthReads` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -4,30 +4,30 @@ error[E0277]: declare probes(declared::ByCost) on Prefix
 14 |     let _ = reads.probe::<ByCost>(board, probe);
    |                   ^^^^^ unsatisfied trait bound
    |
-help: the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::ByCost, 5>>` is not implemented for `Prefix`
+help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>` is not implemented for `Prefix`
   --> tests/suite/ui/producer_undeclared_probe.rs:9:1
    |
  9 | pub struct Prefix;
    | ^^^^^^^^^^^^^^^^^
-help: `Prefix` implements trait `worth_query_decl::ReadAt<Slot>`
+help: `Prefix` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
   --> tests/suite/ui/producer_undeclared_probe.rs:7:10
    |
  7 | #[derive(WorthReads)]
    |          ^^^^^^^^^^
    |          |
-   |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::ByCost, 10>>`
-   |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Task, 0, 2>>`
-   |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Task, 19>>`
-   = note: required for `Prefix` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<declared::ByCost, 5>>`
-   = note: required for `Prefix` to implement `worth_query_decl::Probes<declared::ByCost>`
-note: required by a bound in `ProducerReads::<'_, C>::probe`
-  --> src/produce/dispatch.rs
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 10>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, 2>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
+   = note: required for `Prefix` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>`
+   = note: required for `Prefix` to implement `worth_query_decl::lowering::Probes<declared::ByCost>`
+note: required by a bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::probe`
+  --> src/produce/dispatch/queries.rs
    |
    |     pub fn probe<I: WorthIndex<On: WorthEntity>>(
    |            ----- required by a bound in this associated function
 ...
-   |         C: d::Probes<I>,
-   |            ^^^^^^^^^^^^ required by this bound in `ProducerReads::<'_, C>::probe`
+   |         C: d::lowering::Probes<I>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::probe`
    = note: this error originates in the derive macro `WorthReads` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: declare probes(declared::ByCost) on Prefix
@@ -36,28 +36,28 @@ error[E0277]: declare probes(declared::ByCost) on Prefix
 15 |     let _ = reads.probe_first::<ByCost>(board, probe);
    |                   ^^^^^^^^^^^ unsatisfied trait bound
    |
-help: the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::ByCost, 5>>` is not implemented for `Prefix`
+help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>` is not implemented for `Prefix`
   --> tests/suite/ui/producer_undeclared_probe.rs:9:1
    |
  9 | pub struct Prefix;
    | ^^^^^^^^^^^^^^^^^
-help: `Prefix` implements trait `worth_query_decl::ReadAt<Slot>`
+help: `Prefix` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
   --> tests/suite/ui/producer_undeclared_probe.rs:7:10
    |
  7 | #[derive(WorthReads)]
    |          ^^^^^^^^^^
    |          |
-   |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::ByCost, 10>>`
-   |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Task, 0, 2>>`
-   |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Task, 19>>`
-   = note: required for `Prefix` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<declared::ByCost, 5>>`
-   = note: required for `Prefix` to implement `worth_query_decl::Probes<declared::ByCost>`
-note: required by a bound in `ProducerReads::<'_, C>::probe_first`
-  --> src/produce/dispatch.rs
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 10>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, 2>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
+   = note: required for `Prefix` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>`
+   = note: required for `Prefix` to implement `worth_query_decl::lowering::Probes<declared::ByCost>`
+note: required by a bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::probe_first`
+  --> src/produce/dispatch/queries.rs
    |
    |     pub fn probe_first<I: WorthIndex<On: WorthEntity>>(
    |            ----------- required by a bound in this associated function
 ...
-   |         C: d::Probes<I>,
-   |            ^^^^^^^^^^^^ required by this bound in `ProducerReads::<'_, C>::probe_first`
+   |         C: d::lowering::Probes<I>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::probe_first`
    = note: this error originates in the derive macro `WorthReads` (in Nightly builds, run with -Z macro-backtrace for more info)

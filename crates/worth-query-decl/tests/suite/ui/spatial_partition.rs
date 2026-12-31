@@ -1,18 +1,18 @@
-use worth_query_decl::{SpatialBox, WorthMultikeyIndex, WorthSchema};
+use worth_query_decl::{SpatialBox, WorthMultikeyIndex, WorthEntity};
 
-#[derive(WorthSchema)]
-#[worth(entity = "map.room")]
+#[derive(WorthEntity)]
+#[worth(name = "map.room")]
 pub struct Room {
     area: SpatialBox<3>,
     floor: u64,
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "map.bad_partition", on = Room, spatial(area; area))]
+#[worth(name = "map.bad_partition", on = Room, spatial(area; area))]
 pub struct BadPartition;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "map.bad_area", on = Room, spatial(floor; floor))]
+#[worth(name = "map.bad_area", on = Room, spatial(floor; floor))]
 pub struct BadArea;
 
 fn main() {}

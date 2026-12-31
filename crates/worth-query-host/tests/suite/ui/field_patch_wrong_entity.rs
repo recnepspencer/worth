@@ -1,14 +1,14 @@
-use worth_query_decl::{BoundedString, Disclosed, WorthSchema};
+use worth_query_decl::{BoundedString, Disclosed, WorthEntity};
 use worth_query_host::{Error, FieldPatch};
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.account")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.account")]
 pub struct Account {
     pub label: BoundedString<32>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.customer")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.customer")]
 pub struct Customer {
     pub name: BoundedString<32>,
 }

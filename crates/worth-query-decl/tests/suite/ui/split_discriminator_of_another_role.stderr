@@ -1,14 +1,14 @@
 error[E0271]: type mismatch resolving `<EdgeOrdinal as WorthNameDiscriminator>::Role == FaceRole`
-  --> tests/suite/ui/split_discriminator_of_another_role.rs:30:77
+  --> tests/suite/ui/split_discriminator_of_another_role.rs:30:75
    |
-30 | #[worth(scheme = "acme.faces", entity = Face, role = FaceRole, split(Side = EdgeOrdinal))]
-   |                                                                             ^^^^^^^^^^^ type mismatch resolving `<EdgeOrdinal as WorthNameDiscriminator>::Role == FaceRole`
+30 | #[worth(name = "acme.faces", entity = Face, role = FaceRole, split(Side = EdgeOrdinal))]
+   |                                                                           ^^^^^^^^^^^ type mismatch resolving `<EdgeOrdinal as WorthNameDiscriminator>::Role == FaceRole`
    |
 note: expected this to be `FaceRole`
-  --> tests/suite/ui/split_discriminator_of_another_role.rs:18:49
+  --> tests/suite/ui/split_discriminator_of_another_role.rs:18:44
    |
-18 | #[worth(namespace = "acme.edge_ordinal", role = EdgeRole)]
-   |                                                 ^^^^^^^^
+18 | #[worth(name = "acme.edge_ordinal", role = EdgeRole)]
+   |                                            ^^^^^^^^
 note: required by a bound in `splits`
   --> tests/suite/ui/split_discriminator_of_another_role.rs:29:10
    |

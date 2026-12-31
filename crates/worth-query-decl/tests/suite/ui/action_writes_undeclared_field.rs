@@ -1,7 +1,7 @@
-use worth_query_decl::{BoundedString, FieldRef, WorthAction, WorthSchema, WritesField};
+use worth_query_decl::{BoundedString, FieldRef, WorthAction, WorthEntity, lowering::WritesField};
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.account")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.account")]
 pub struct Account {
     pub label: BoundedString<8>,
     pub note: BoundedString<8>,
@@ -9,7 +9,7 @@ pub struct Account {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "fence.relabel", writes(Account::LABEL, Account::NOTE))]
+#[worth(name = "fence.relabel", writes(Account::LABEL, Account::NOTE))]
 pub struct Relabel {}
 
 /// What a field write door asks of an action before it writes `field`.

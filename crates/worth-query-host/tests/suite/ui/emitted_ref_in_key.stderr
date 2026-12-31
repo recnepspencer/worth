@@ -4,12 +4,12 @@ error[E0271]: type mismatch resolving `<Page as WorthEntity>::Origin == Authored
 7 | pub struct Bad(pub worth_query_decl::EntityRef<Page>);
   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ type mismatch resolving `<Page as WorthEntity>::Origin == Authored`
   |
-note: expected this to be `worth_query_decl::Authored`
+note: expected this to be `worth_query_decl::lowering::Authored`
  --> tests/suite/ui/../compile_fences/addresses.rs
   |
-  | #[derive(WorthSchema)]
+  | #[derive(WorthEntity)]
   |          ^^^^^^^^^^^
-  = note: required for `EntityRef<addresses::Page>` to implement `worth_query_decl::__KeyRecord`
+  = note: required for `EntityRef<addresses::Page>` to implement `worth_query_decl::__macro::__KeyRecord`
   = note: required for `EntityRef<addresses::Page>` to implement `worth_query_decl::key::sealed::Part`
 note: required by a bound in `HAS_LIFE`
  --> $WORKSPACE/crates/worth-query-decl/src/key.rs
@@ -18,7 +18,7 @@ note: required by a bound in `HAS_LIFE`
   |                    ^^^^^^^^^^^^ required by this bound in `KeyPart::HAS_LIFE`
   |     const HAS_LIFE: bool;
   |           -------- required by a bound in this associated constant
-  = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+  = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Page as WorthEntity>::Origin == Authored`
  --> tests/suite/ui/emitted_ref_in_key.rs:7:20
@@ -26,12 +26,12 @@ error[E0271]: type mismatch resolving `<Page as WorthEntity>::Origin == Authored
 7 | pub struct Bad(pub worth_query_decl::EntityRef<Page>);
   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ type mismatch resolving `<Page as WorthEntity>::Origin == Authored`
   |
-note: expected this to be `worth_query_decl::Authored`
+note: expected this to be `worth_query_decl::lowering::Authored`
  --> tests/suite/ui/../compile_fences/addresses.rs
   |
-  | #[derive(WorthSchema)]
+  | #[derive(WorthEntity)]
   |          ^^^^^^^^^^^
-  = note: required for `EntityRef<addresses::Page>` to implement `worth_query_decl::__KeyRecord`
+  = note: required for `EntityRef<addresses::Page>` to implement `worth_query_decl::__macro::__KeyRecord`
   = note: required for `EntityRef<addresses::Page>` to implement `worth_query_decl::key::sealed::Part`
 note: required by a bound in `visit_part`
  --> $WORKSPACE/crates/worth-query-decl/src/key.rs
@@ -41,7 +41,7 @@ note: required by a bound in `visit_part`
   |     const HAS_LIFE: bool;
   |     fn visit_part(&self, visit: &mut impl FnMut(TableId, EntityId));
   |        ---------- required by a bound in this associated function
-  = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+  = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Page as WorthEntity>::Origin == Authored`
   --> tests/suite/ui/emitted_ref_in_key.rs:11:25
@@ -49,15 +49,15 @@ error[E0271]: type mismatch resolving `<Page as WorthEntity>::Origin == Authored
 11 | pub struct BadChain(pub worth_query_decl::BoundedVec<worth_query_decl::EntityRef<Page>,3>);
    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ type mismatch resolving `<Page as WorthEntity>::Origin == Authored`
    |
-note: expected this to be `worth_query_decl::Authored`
+note: expected this to be `worth_query_decl::lowering::Authored`
   --> tests/suite/ui/../compile_fences/addresses.rs
    |
-   | #[derive(WorthSchema)]
+   | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^
-   = note: required for `EntityRef<addresses::Page>` to implement `worth_query_decl::__KeyRecord`
+   = note: required for `EntityRef<addresses::Page>` to implement `worth_query_decl::__macro::__KeyRecord`
    = note: required for `EntityRef<addresses::Page>` to implement `KeyPart`
    = note: 1 redundant requirement hidden
-   = note: required for `BoundedVec<EntityRef<addresses::Page>, 3>` to implement `worth_query_decl::__KeyRecord`
+   = note: required for `BoundedVec<EntityRef<addresses::Page>, 3>` to implement `worth_query_decl::__macro::__KeyRecord`
    = note: required for `BoundedVec<EntityRef<addresses::Page>, 3>` to implement `worth_query_decl::key::sealed::Part`
 note: required by a bound in `HAS_LIFE`
   --> $WORKSPACE/crates/worth-query-decl/src/key.rs
@@ -66,7 +66,7 @@ note: required by a bound in `HAS_LIFE`
    |                    ^^^^^^^^^^^^ required by this bound in `KeyPart::HAS_LIFE`
    |     const HAS_LIFE: bool;
    |           -------- required by a bound in this associated constant
-   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Page as WorthEntity>::Origin == Authored`
   --> tests/suite/ui/emitted_ref_in_key.rs:11:25
@@ -74,15 +74,15 @@ error[E0271]: type mismatch resolving `<Page as WorthEntity>::Origin == Authored
 11 | pub struct BadChain(pub worth_query_decl::BoundedVec<worth_query_decl::EntityRef<Page>,3>);
    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ type mismatch resolving `<Page as WorthEntity>::Origin == Authored`
    |
-note: expected this to be `worth_query_decl::Authored`
+note: expected this to be `worth_query_decl::lowering::Authored`
   --> tests/suite/ui/../compile_fences/addresses.rs
    |
-   | #[derive(WorthSchema)]
+   | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^
-   = note: required for `EntityRef<addresses::Page>` to implement `worth_query_decl::__KeyRecord`
+   = note: required for `EntityRef<addresses::Page>` to implement `worth_query_decl::__macro::__KeyRecord`
    = note: required for `EntityRef<addresses::Page>` to implement `KeyPart`
    = note: 1 redundant requirement hidden
-   = note: required for `BoundedVec<EntityRef<addresses::Page>, 3>` to implement `worth_query_decl::__KeyRecord`
+   = note: required for `BoundedVec<EntityRef<addresses::Page>, 3>` to implement `worth_query_decl::__macro::__KeyRecord`
    = note: required for `BoundedVec<EntityRef<addresses::Page>, 3>` to implement `worth_query_decl::key::sealed::Part`
 note: required by a bound in `visit_part`
   --> $WORKSPACE/crates/worth-query-decl/src/key.rs
@@ -92,4 +92,4 @@ note: required by a bound in `visit_part`
    |     const HAS_LIFE: bool;
    |     fn visit_part(&self, visit: &mut impl FnMut(TableId, EntityId));
    |        ---------- required by a bound in this associated function
-   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)

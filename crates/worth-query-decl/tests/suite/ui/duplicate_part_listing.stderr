@@ -1,4 +1,4 @@
-error[E0119]: conflicting implementations of trait `worth_query_decl::ListedIn<_, Effect>` for type `Notice`
+error[E0119]: conflicting implementations of trait `worth_query_decl::__macro::ListedIn<_, Effect>` for type `Notice`
  --> tests/suite/ui/duplicate_part_listing.rs:6:1
   |
 5 | worth_part! { pub struct First; effects: [Notice] }

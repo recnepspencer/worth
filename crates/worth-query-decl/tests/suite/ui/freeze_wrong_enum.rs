@@ -1,7 +1,7 @@
-use worth_query_decl::{WorthBinaryValue, WorthSchema};
+use worth_query_decl::{WorthBinaryValue, WorthEntity};
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "freeze.state")]
+#[worth(name = "freeze.state")]
 #[repr(u8)]
 pub enum State {
     Draft = 1,
@@ -9,15 +9,15 @@ pub enum State {
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "freeze.other")]
+#[worth(name = "freeze.other")]
 #[repr(u8)]
 pub enum Other {
     Draft = 1,
     Released = 2,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "freeze.item", frozen_when(STATE = Other::Released))]
+#[derive(WorthEntity)]
+#[worth(name = "freeze.item", frozen_when(STATE = Other::Released))]
 pub struct Item {
     pub state: State,
 }

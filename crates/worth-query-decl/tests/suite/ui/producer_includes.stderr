@@ -1,8 +1,8 @@
 error[E0277]: the trait bound `Account: WorthReadSet` is not satisfied
-  --> tests/suite/ui/producer_includes.rs:11:66
+  --> tests/suite/ui/producer_includes.rs:11:62
    |
-11 | #[worth(producer = "ledger.balance", subject = Account, includes(Account))]
-   |                                                                  ^^^^^^^ unsatisfied trait bound
+11 | #[worth(name = "ledger.balance", subject = Account, includes(Account), output = u64)]
+   |                                                              ^^^^^^^ unsatisfied trait bound
    |
 help: the trait `WorthReadSet` is not implemented for `Account`
   --> tests/suite/ui/producer_includes.rs:5:1

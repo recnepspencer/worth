@@ -55,8 +55,8 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
 note: required by a bound in `FieldDecl::of`
  --> src/row/mod.rs
   |
-  |     pub const fn of<T: crate::StoredField>(name: &'static str) -> Self {
-  |                        ^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
+  |     pub const fn of<T: crate::field::StoredField>(name: &'static str) -> Self {
+  |                        ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
 
 error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisfied
   --> tests/suite/ui/answer_reference_collection.rs:10:15
@@ -79,13 +79,13 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
 note: required by a bound in `FieldDecl::of`
   --> src/row/mod.rs
    |
-   |     pub const fn of<T: crate::StoredField>(name: &'static str) -> Self {
-   |                        ^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
+   |     pub const fn of<T: crate::field::StoredField>(name: &'static str) -> Self {
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
 
 error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisfied
  --> tests/suite/ui/answer_reference_collection.rs:6:10
   |
-6 | #[derive(WorthSchema)]
+6 | #[derive(WorthEntity)]
   |          ^^^^^^^^^^^ the trait `WorthBinaryValue` is not implemented for `AnswerRef<Price>`
   |
   = help: the following other types implement trait `WorthBinaryValue`:
@@ -99,12 +99,12 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
             BoundedString<N>
           and $N others
   = note: required for `BoundedVec<AnswerRef<Price>, 4>` to implement `FieldType`
-  = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+  = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisfied
  --> tests/suite/ui/answer_reference_collection.rs:6:10
   |
-6 | #[derive(WorthSchema)]
+6 | #[derive(WorthEntity)]
   |          ^^^^^^^^^^^ the trait `WorthBinaryValue` is not implemented for `AnswerRef<Price>`
   |
   = help: the following other types implement trait `WorthBinaryValue`:
@@ -123,12 +123,12 @@ note: required by a bound in `RowSlots::<'a>::field`
   |
   |     pub fn field<T: FieldType>(&self, index: usize) -> Result<T, Error> {
   |                     ^^^^^^^^^ required by this bound in `RowSlots::<'a>::field`
-  = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+  = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisfied
  --> tests/suite/ui/answer_reference_collection.rs:6:10
   |
-6 | #[derive(WorthSchema)]
+6 | #[derive(WorthEntity)]
   |          ^^^^^^^^^^^ the trait `WorthBinaryValue` is not implemented for `AnswerRef<Price>`
   |
   = help: the following other types implement trait `WorthBinaryValue`:
@@ -150,12 +150,12 @@ note: required by a bound in `FieldRef::<R, T, F>::new`
 ...
   |     pub const fn new(index: u16) -> Self {
   |                  --- required by a bound in this associated function
-  = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+  = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisfied
  --> tests/suite/ui/answer_reference_collection.rs:6:10
   |
-6 | #[derive(WorthSchema)]
+6 | #[derive(WorthEntity)]
   |          ^^^^^^^^^^^ the trait `WorthBinaryValue` is not implemented for `AnswerRef<Price>`
   |
   = help: the following other types implement trait `WorthBinaryValue`:
@@ -177,4 +177,4 @@ note: required by a bound in `FieldRef::<R, T, F>::new`
 ...
   |     pub const fn new(index: u16) -> Self {
   |                  --- required by a bound in this associated function
-  = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+  = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)

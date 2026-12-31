@@ -2,9 +2,9 @@ error[E0277]: the trait bound `Label<32>: worth_query_decl::key::sealed::Part` i
  --> tests/suite/ui/label_key_part.rs:4:20
   |
 4 | pub struct Key(pub Label<32>);
-  |                    ^^^^^^^^^ the trait `worth_query_decl::__KeyRecord` is not implemented for `Label<32>`
+  |                    ^^^^^^^^^ the trait `worth_query_decl::__macro::__KeyRecord` is not implemented for `Label<32>`
   |
-  = help: the following other types implement trait `worth_query_decl::__KeyRecord`:
+  = help: the following other types implement trait `worth_query_decl::__macro::__KeyRecord`:
             BoundedVec<T, N>
             EntityRef<E>
             Key
@@ -27,9 +27,9 @@ error[E0277]: the trait bound `Label<32>: worth_query_decl::key::sealed::Part` i
  --> tests/suite/ui/label_key_part.rs:4:20
   |
 4 | pub struct Key(pub Label<32>);
-  |                    ^^^^^^^^^ the trait `worth_query_decl::__KeyRecord` is not implemented for `Label<32>`
+  |                    ^^^^^^^^^ the trait `worth_query_decl::__macro::__KeyRecord` is not implemented for `Label<32>`
   |
-  = help: the following other types implement trait `worth_query_decl::__KeyRecord`:
+  = help: the following other types implement trait `worth_query_decl::__macro::__KeyRecord`:
             BoundedVec<T, N>
             EntityRef<E>
             Key

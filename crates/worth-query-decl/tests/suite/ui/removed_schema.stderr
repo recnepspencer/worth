@@ -1,0 +1,5 @@
+error[E0433]: cannot find `WorthSchema` in `worth_query_decl`
+ --> tests/suite/ui/removed_schema.rs:1:28
+  |
+1 | #[derive(worth_query_decl::WorthSchema)]
+  |                            ^^^^^^^^^^^ could not find `WorthSchema` in `worth_query_decl`

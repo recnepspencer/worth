@@ -1,5 +1,5 @@
 #[derive(worth_macros::WorthBinaryValue)]
-#[worth(namespace = "acme.label")]
+#[worth(name = "acme.label")]
 #[repr(u8)]
 pub enum Label {
     Plain(String) = 1,

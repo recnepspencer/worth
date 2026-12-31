@@ -1,19 +1,19 @@
-use worth_query_decl::{WorthComponents, WorthSchema};
+use worth_query_decl::{WorthComponents, WorthEntity};
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.depot")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.depot")]
 struct Depot { code: u64 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.bin")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.bin")]
 struct Bin { code: u64 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "stock.lane", from = Bin, to = Bin, same_partition)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "stock.lane", from = Bin, to = Bin, same_partition)]
 struct Lane;
 
 #[derive(WorthComponents)]
-#[worth(components = "stock.zone", of = Bin, joined_by(Lane))]
+#[worth(name = "stock.zone", of = Bin, joined_by(Lane))]
 struct Zone;
 
 fn main() {}

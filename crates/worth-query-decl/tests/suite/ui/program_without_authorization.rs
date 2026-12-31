@@ -1,7 +1,7 @@
-use worth_query_decl::{worth_program, WorthSchema};
+use worth_query_decl::{worth_program, WorthEntity};
 
-#[derive(WorthSchema)]
-#[worth(entity = "acme.order")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.order")]
 pub struct Order {
     pub quantity: u32,
 }

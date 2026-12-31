@@ -1,5 +1,5 @@
 #[derive(worth_macros::WorthBranch)]
-#[worth(branch = "main")]
+#[worth(name = "main")]
 pub struct Main;
 
 fn main() {}

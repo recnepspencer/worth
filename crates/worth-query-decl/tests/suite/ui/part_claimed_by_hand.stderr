@@ -4,7 +4,7 @@ error[E0277]: the trait bound `Empty: worth_query_decl::program::listed::sealed:
 6 | impl Contains<Model> for Empty {}
   |                          ^^^^^ unsatisfied trait bound
   |
-help: the trait `worth_query_decl::PartAt<Model>` is not implemented for `Empty`
+help: the trait `worth_query_decl::__macro::PartAt<Model>` is not implemented for `Empty`
  --> tests/suite/ui/part_claimed_by_hand.rs:4:1
   |
 4 | worth_part! { pub struct Empty; }
