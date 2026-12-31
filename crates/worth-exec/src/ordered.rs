@@ -27,7 +27,7 @@ impl Work {
         F: Fn(&Work, &T) -> Result<R, E> + Sync,
     {
         self.ordered_batch(
-            Batch::Plain,
+            Some(Batch::Plain),
             items,
             &mut (),
             |work, (), item| map(work, item),
@@ -60,11 +60,33 @@ impl Work {
         F: Fn(&Work, &T) -> Result<R, E> + Sync,
     {
         self.ordered_batch(
-            Batch::Checked,
+            Some(Batch::Checked),
             items,
             &mut (),
             |work, (), item| map(work, item),
             |_, item, _, _| !stands(item),
+            |(), value| Ok(value),
+        )
+    }
+
+    /// A checked map that has used its speculation depth. Keep the same
+    /// child allowances, cancellation boundaries, cost recording and span.
+    pub(crate) fn inline<T, R, E>(
+        &self,
+        items: &[T],
+        map: impl Fn(&Work, &T) -> Result<R, E> + Sync,
+    ) -> Result<Vec<R>, E>
+    where
+        T: Sync,
+        R: Send,
+        E: From<Error> + Send,
+    {
+        self.ordered_batch(
+            None,
+            items,
+            &mut (),
+            |work, (), item| map(work, item),
+            |_, _, _, _| false,
             |(), value| Ok(value),
         )
     }
@@ -139,9 +161,9 @@ impl Work {
             let ready = pending.iter().take_while(|i| is_ready(&state, i)).count();
             let (wave, rest) = pending.split_at(ready.max(1));
             self.ordered_batch(
-                Batch::Wave {
+                Some(Batch::Wave {
                     offset: items.len() - pending.len(),
-                },
+                }),
                 wave,
                 &mut state,
                 &evaluate,
@@ -163,7 +185,7 @@ impl Work {
     /// prefix (including replacement footprints from retries).
     fn ordered_batch<S, T, R, A, E>(
         &self,
-        batch: Batch,
+        batch: Option<Batch>,
         items: &[T],
         state: &mut S,
         evaluate: impl Fn(&Work, &S, &T) -> Result<R, E> + Sync,
@@ -177,8 +199,8 @@ impl Work {
         E: From<Error> + Send,
     {
         let offset = match batch {
-            Batch::Plain | Batch::Checked => 0,
-            Batch::Wave { offset } => offset,
+            None | Some(Batch::Plain | Batch::Checked) => 0,
+            Some(Batch::Wave { offset }) => offset,
         };
         let _caller = if !self.in_ordered_batch && !items.is_empty() {
             self.enter_batch()
@@ -206,7 +228,7 @@ impl Work {
             let first = ahead.is_none();
             if workers > 1
                 && first
-                && can_speculate_at(batch, index)
+                && batch.is_some_and(|kind| can_speculate_at(kind, index))
                 && let Some(pending) = items.get(index..)
                 && let Some(helpers) = self.lease().take(workers.min(pending.len()) - 1)
             {

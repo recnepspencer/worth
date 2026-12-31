@@ -2,7 +2,7 @@
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
-use worth_exec::{BatchRun, ChargedBytes, Work};
+use worth_exec::{ChargedBytes, Work};
 use worth_query_decl::{ProducerDecl, Reproducibility};
 use worth_relational::{DirectDisclosure, RecordedRead};
 use worth_value::Value;
@@ -80,7 +80,6 @@ impl From<worth_exec::Error> for Refused {
 struct Piece<'q> {
     at: usize,
     question: &'q Question,
-    run: BatchRun,
     left: Mutex<Left>,
 }
 
@@ -459,7 +458,6 @@ impl Engine<'_> {
             .map(|(at, question)| Piece {
                 at,
                 question,
-                run: BatchRun::default(),
                 left: Mutex::default(),
             })
             .collect();
@@ -467,7 +465,7 @@ impl Engine<'_> {
         // A worker's own stack may be smaller than the one asking.
         let caller = std::thread::current().id();
         let (dues, available, depth) = (&at.dues, at.room, at.depth);
-        let settle = |work: &Work, piece: &Piece<'_>| {
+        let settle = |work: &Work, piece: &Piece<'_>, dues| {
             let room = crate::kernel::stack_room(
                 std::thread::current().id() == caller,
                 available,
@@ -476,24 +474,20 @@ impl Engine<'_> {
             let _entered = forked.enter();
             let at = Descent {
                 work,
-                dues: dues.start(&piece.run),
+                dues,
                 room,
                 depth,
             };
             let mut left = Left::default();
             let answer = (self.request(piece.question).map_err(Ended::from))
                 .and_then(|request| self.one(&at, request, None, &mut left));
-            piece.run.spent(work);
             *lock(&piece.left) = left;
             answer.map_err(|ended| Refused {
                 at: Some(piece.at),
                 ended,
             })
         };
-        let runs = pieces.iter().map(|piece| piece.run.clone()).collect();
-        let mut settling = dues.settling(runs);
-        let answers = (at.work)
-            .map_ordered_checked(&pieces, settle, |piece: &Piece<'_>| settling(&piece.run));
+        let answers = dues.map_ordered(at.work, &pieces, settle);
         // A loop never reaches the questions after its refusal.
         let reached = match &answers {
             Err(Refused { at: Some(at), .. }) => at.saturating_add(1),
