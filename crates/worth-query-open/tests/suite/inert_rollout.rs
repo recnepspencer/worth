@@ -4,7 +4,7 @@ use worth_query_ops::OpsSessionExt;
 mod ownership;
 mod scale;
 use super::branch_lifecycle_rights::insert;
-use super::effects_and_schedules::{intent, ops, ticket, Notify};
+use super::effects_and_schedules::{ops, ticket, OpsNotifyOp, SendEffect};
 use super::fixture::{clock, config, open_on, principal, OWNER};
 use worth_query_decl::{Ability, Rights};
 use worth_query_host::{Acted, Grant, GrantTarget, Run, MAIN};
@@ -69,7 +69,7 @@ fn name_head_and_class_survive_replay_and_cold_checkpoint() {
 fn effect_only_preview_and_parent_claim_have_disjoint_custody() {
     let clock = clock();
     let (home, session, actor) = ops(&clock);
-    let row = ticket(&session);
+    let _row = ticket(&session);
     let target = GrantTarget::Branch(MAIN);
     home.govern(|tx| {
         tx.grant(&Grant::allow(
@@ -82,7 +82,9 @@ fn effect_only_preview_and_parent_claim_have_disjoint_custody() {
     .unwrap();
     let send = || {
         session
-            .act(Run::fresh(row, Notify {}), |w, _| w.send(&intent(9)))
+            .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
+                operation: 9,
+            })))
             .and_then(Acted::executed)
             .unwrap()
             .1

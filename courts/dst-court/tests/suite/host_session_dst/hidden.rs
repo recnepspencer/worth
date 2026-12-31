@@ -9,7 +9,7 @@ use worth_query_host::{Acted, CommitId, Error, Grant, GrantTarget, Run, RunKey, 
 use worth_query_ops::OpsSessionExt;
 
 use super::plan::Plan;
-use super::program::{Doc, Edit, Ledger, Vault};
+use super::program::{DeleteLedger, InsertLedger, Ledger, SetDocCost, Vault};
 use super::world::{World, FOLDERS};
 
 /// Bob alone makes the extra commits. The editor can read their accounts
@@ -53,11 +53,9 @@ pub fn align_merge(twins: &[World], plan: &Plan) {
 }
 
 fn book(bob: &Session<Vault>, amount: i64) -> Result<worth_query_decl::EntityRef<Ledger>, Error> {
-    bob.act(Run::fresh(bob.principal(), Edit {}), |w, _| {
-        w.insert(Ledger { amount })
-    })
-    .and_then(Acted::executed)
-    .map(|(line, _)| line)
+    bob.act(Run::fresh(InsertLedger { amount }))
+        .and_then(Acted::executed)
+        .map(|(line, _)| line)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -112,9 +110,9 @@ impl Hidden {
             Self::Book { amount } => book(bob, amount).map(|_| ()),
             Self::Unbook { amount } => {
                 let line = book(bob, amount)?;
-                (bob.act(Run::fresh(bob.principal(), Edit {}), |w, _| w.delete(line))
-                    .and_then(Acted::executed))
-                .map(|_| ())
+                bob.act(Run::fresh(DeleteLedger { ledger: line }))
+                    .and_then(Acted::executed)
+                    .map(|_| ())
             }
             Self::Cost { doc, cost } => edit_costs(twins, plan, doc, cost, compare),
             Self::Grant { folder } => {
@@ -160,11 +158,10 @@ impl Hidden {
             Self::Keyed { at } => {
                 let mut raw = [0xB0; 32];
                 raw[..8].copy_from_slice(&at.to_be_bytes());
-                (bob.act(
-                    Run::fresh(bob.principal(), Edit {})
+                bob.act(
+                    Run::fresh(InsertLedger { amount: 1 })
                         .with_request_key(RunKey::unbounded(raw).with_request(raw)),
-                    |w, _| w.insert(Ledger { amount: 1 }).map(|_| ()),
-                ))
+                )
                 .map(|_| ())
             }
         }
@@ -182,9 +179,10 @@ fn edit_costs(
     // across draws and neither can match the original by accident.
     let edit = |world: &World, twin: usize, value| {
         let bob = &world.auditor;
-        bob.act(Run::fresh(bob.principal(), Edit {}), |w, _| {
-            w.set(plan.doc(doc, twin), Doc::COST, value)
-        })
+        bob.act(Run::fresh(SetDocCost {
+            doc: plan.doc(doc, twin),
+            cost: value,
+        }))
         .and_then(Acted::executed)
         .map(|_| ())
     };

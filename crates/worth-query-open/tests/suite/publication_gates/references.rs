@@ -4,27 +4,25 @@ use crate::suite::one_job::SaveOnce;
 use worth_query_decl::{Ability, NameStanding, Rights};
 use worth_query_host::{Grant, GrantTarget, SnapshotRead, MAIN};
 use worth_query_open::RamDisk;
+use worth_query_ops::OpsReadExt;
 use worth_query_ops::Picked;
 use worth_query_ops::PinnedSnapshotOpsExt;
-use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
 #[test]
 fn clear_keeps_the_authored_birth_through_retirement_and_undo() {
     let home = open(&RamDisk::new());
     let (s, w) = drawing(&home);
     let pick = s.pin().unwrap().named::<Faces>(w.root).unwrap();
-    let anchor = edit(&s, |d| {
-        d.delete(w.datum)?;
-        d.insert(
-            NewAnchor {
-                model: w.model,
-                target: Some(pick),
-            }
-            .build()?,
-        )
-    })
+    let anchor = edit(
+        &s,
+        ReplaceDatumWithAnchor {
+            datum: w.datum,
+            model: w.model,
+            target: pick,
+        },
+    )
     .unwrap();
-    edit(&s, |d| d.delete(w.root)).unwrap();
+    edit(&s, DeleteFace { face: w.root }).unwrap();
     let pin = s.pin().unwrap();
     assert_eq!(pin.view(anchor).unwrap().target, Some(pick));
     assert_eq!(pin.view(anchor).unwrap().state, Some(NameStanding::Retired));
@@ -53,51 +51,57 @@ fn clear_keeps_the_authored_birth_through_retirement_and_undo() {
 fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_local() {
     let home = open(&RamDisk::new());
     let (s, w) = drawing(&home);
-    let (one, two, first, second, study, simulation) = edit(&s, |d| {
-        d.delete(w.datum)?;
-        let target = d.part::<Geometry>().named::<Faces>(w.root)?;
-        let simulation = d.insert(Model { revision: 3 })?;
-        let study = d.insert(
-            NewStudy {
-                model: simulation,
-                part: w.model,
-                target,
-            }
-            .build()?,
-        )?;
-        let one = d.insert(Model { revision: 1 })?;
-        let two = d.insert(Model { revision: 2 })?;
-        let first = d.insert(
-            NewUsage {
-                assembly: one,
-                part: w.model,
-                target,
-            }
-            .build()?,
-        )?;
-        let second = d.insert(
-            NewUsage {
-                assembly: two,
-                part: w.model,
-                target,
-            }
-            .build()?,
-        )?;
-        Ok((one, two, first, second, study, simulation))
-    })
+    let out = edit(
+        &s,
+        Edit {
+            batch: PickOps {
+                ops: vec![PickOp::SetupTwoAssemblies {
+                    datum: w.datum,
+                    model: w.model,
+                    root: w.root,
+                }],
+            },
+        },
+    )
     .unwrap();
-    assert!(edit(&s, |d| d.set(first, Usage::PART, two)).is_err());
-    let foreign = edit(&s, |d| {
-        let other = d.insert(Face {
-            model: two,
-            area: 10,
-        })?;
-        d.name_entity(other, "pick.faces", b"other-owner")?;
-        d.named::<Faces>(other)
-    })
-    .unwrap();
+    let (one, two, simulation) = (out.models[0], out.models[1], out.models[2]);
+    let (first, second) = (out.usages[0], out.usages[1]);
+    let study = out.studies[0];
+    assert!(edit(
+        &s,
+        Edit {
+            batch: PickOps {
+                ops: vec![PickOp::SetUsagePart {
+                    usage: first,
+                    part: two,
+                }],
+            },
+        },
+    )
+    .is_err());
+    let foreign = edit(
+        &s,
+        Edit {
+            batch: PickOps {
+                ops: vec![PickOp::InsertNamedFaceAndReturn {
+                    model: two,
+                    area: 10,
+                }],
+            },
+        },
+    )
+    .unwrap()
+    .targets[0];
     // Both standings are Live. The replacement still belongs to a different class.
-    assert!(edit(&s, |d| d.set(first, Usage::TARGET, foreign)).is_err());
+    assert!(edit(
+        &s,
+        SetUsageTarget {
+            usage: first,
+            target: foreign,
+            require_unbroken: None,
+        },
+    )
+    .is_err());
     let inspect = || home.save::<Inspect>(&s.pin().unwrap(), first).unwrap();
     assert_eq!(inspect(), held_by(w.root));
     w.split(&s);
@@ -126,7 +130,14 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
         ))
     })
     .unwrap();
-    assert!(edit(&s, |d| d.set(w.model, Model::REVISION, 9)).is_err());
+    assert!(edit(
+        &s,
+        SetModelRevision {
+            model: w.model,
+            revision: 9,
+        },
+    )
+    .is_err());
     let pin = s.pin().unwrap().program_part::<Geometry>();
     for (owner, row) in [(one, first), (two, second)] {
         let broken = pin.broken_references::<Resolve, _>(owner).unwrap();
@@ -135,9 +146,13 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
         assert_eq!(broken[0].field, "target");
         assert_eq!(broken[0].standing, NameStanding::Choose);
         assert_eq!(
-            edit(&s, |d| d
-                .part::<Geometry>()
-                .require_unbroken::<Resolve, _>(owner))
+            edit(
+                &s,
+                RequireUnbrokenResolve {
+                    owner,
+                    via_part: true,
+                },
+            )
             .unwrap_err()
             .spec()
             .gate_subject,
@@ -157,8 +172,11 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
     let left = pin.named::<Faces>(w.left).unwrap();
     let right = pin.named::<Faces>(w.right).unwrap();
     s.preview(
-        worth_query_host::Run::fresh(s.principal(), Edit {}),
-        |d, _| d.set(first, Usage::TARGET, left),
+        worth_query_host::Run::fresh(SetUsageTarget {
+            usage: first,
+            target: left,
+            require_unbroken: None,
+        }),
         |_, v| {
             let v = v.part::<Geometry>();
             assert!(matches!(v.picked(first,Usage::TARGET)?,Picked::Holder(id) if id == w.left));
@@ -169,24 +187,60 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
     )
     .unwrap();
     assert_eq!(inspect(), 2);
-    edit(&s, |d| d.set(first, Usage::TARGET, left)).unwrap();
+    edit(
+        &s,
+        SetUsageTarget {
+            usage: first,
+            target: left,
+            require_unbroken: None,
+        },
+    )
+    .unwrap();
     assert_eq!(inspect(), held_by(w.left));
     counts.push(count(false));
     s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(inspect(), 2);
     assert_eq!(count(false), 2);
-    edit(&s, |d| d.set(first, Usage::TARGET, left)).unwrap();
+    edit(
+        &s,
+        SetUsageTarget {
+            usage: first,
+            target: left,
+            require_unbroken: None,
+        },
+    )
+    .unwrap();
     assert_eq!(inspect(), held_by(w.left));
     // Both sides stay live. Only the authored pick changes, while the
     // previous resolution and standing would still be reusable.
-    edit(&s, |d| d.set(first, Usage::TARGET, right)).unwrap();
+    edit(
+        &s,
+        SetUsageTarget {
+            usage: first,
+            target: right,
+            require_unbroken: None,
+        },
+    )
+    .unwrap();
     assert_eq!(inspect(), held_by(w.right));
-    edit(&s, |d| d.set(first, Usage::TARGET, left)).unwrap();
+    edit(
+        &s,
+        SetUsageTarget {
+            usage: first,
+            target: left,
+            require_unbroken: None,
+        },
+    )
+    .unwrap();
     assert_eq!(inspect(), held_by(w.left));
-    edit(&s, |d| {
-        d.require_unbroken::<Resolve, _>(one)?;
-        d.set(second, Usage::TARGET, right)
-    })
+    edit(
+        &s,
+        SetUsageTarget {
+            usage: second,
+            target: right,
+            require_unbroken: Some(one),
+        },
+    )
     .unwrap();
     assert!(
         matches!(s.pin().unwrap().picked(second, Usage::TARGET).unwrap(), Picked::Holder(id) if id == w.right)
@@ -213,28 +267,32 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
 fn live_picks_are_absent_from_the_broken_postings() {
     let home = open(&RamDisk::new());
     let (s, w) = drawing(&home);
-    let target = edit(&s, |d| {
-        let other = d.insert(Face {
-            model: w.model,
-            area: 7,
-        })?;
-        d.name_entity(other, "pick.faces", b"other")?;
-        d.named::<Faces>(other)
-    })
-    .unwrap();
+    let target = edit(
+        &s,
+        Edit {
+            batch: PickOps {
+                ops: vec![PickOp::InsertNamedFaceAndReturn {
+                    model: w.model,
+                    area: 7,
+                }],
+            },
+        },
+    )
+    .unwrap()
+    .targets[0];
     for _ in 0..100 {
-        edit(&s, |d| {
-            for _ in 0..1000 {
-                d.insert(
-                    NewDatum {
+        edit(
+            &s,
+            Edit {
+                batch: PickOps {
+                    ops: vec![PickOp::InsertDatumBatch {
                         model: w.model,
                         target,
-                    }
-                    .build()?,
-                )?;
-            }
-            Ok(())
-        })
+                        count: 1000,
+                    }],
+                },
+            },
+        )
         .unwrap();
     }
     w.split(&s);
@@ -251,10 +309,20 @@ fn scoped_release_rechecks_a_break_created_in_its_own_action() {
     let home = open(&RamDisk::new());
     let (s, w) = drawing(&home);
     let before = s.pin().unwrap().commit();
-    let refused = edit(&s, |d| {
-        d.require_unbroken::<Resolve, _>(w.model)?;
-        d.delete(w.root)
-    })
+    let refused = edit(
+        &s,
+        Edit {
+            batch: PickOps {
+                ops: vec![
+                    PickOp::RequireUnbrokenResolve {
+                        owner: w.model,
+                        via_part: false,
+                    },
+                    PickOp::DeleteFace { face: w.root },
+                ],
+            },
+        },
+    )
     .unwrap_err();
     assert_eq!(
         refused.spec().gate_reason,
@@ -268,29 +336,22 @@ fn scoped_release_rechecks_a_break_created_in_its_own_action() {
 fn withheld_side_prevents_clear_and_blocks_release() {
     let home = open(&RamDisk::new());
     let (s, w) = drawing(&home);
-    let (anchor, hidden) = edit(&s, |d| {
-        d.delete(w.datum)?;
-        let target = Some(d.named::<Faces>(w.root)?);
-        let anchor = d.insert(
-            NewAnchor {
-                model: w.model,
-                target,
-            }
-            .build()?,
-        )?;
-        let other = d.insert(Model { revision: 2 })?;
-        let hidden = d.insert(Face {
-            model: other,
-            area: 1,
-        })?;
-        d.split_entity::<Faces, _>(
-            w.parent,
-            Role::Side,
-            &[(Side { index: 1 }, w.left), (Side { index: 2 }, hidden)],
-        )?;
-        Ok((anchor, other))
-    })
+    let out = edit(
+        &s,
+        Edit {
+            batch: PickOps {
+                ops: vec![PickOp::SplitWithHiddenAnchor {
+                    datum: w.datum,
+                    model: w.model,
+                    root: w.root,
+                    parent_bytes: w.parent.id().to_bytes(),
+                    left: w.left,
+                }],
+            },
+        },
+    )
     .unwrap();
+    let (anchor, hidden) = (out.anchors[0], out.models[0]);
     let pin = s.pin().unwrap();
     assert_eq!(
         pin.view(anchor).unwrap().state,
@@ -317,7 +378,14 @@ fn withheld_side_prevents_clear_and_blocks_release() {
         s.pin().unwrap().picked(anchor, Anchor::TARGET).unwrap(),
         Picked::Withheld
     ));
-    let refused = edit(&s, |d| d.require_unbroken::<Resolve, _>(w.model)).unwrap_err();
+    let refused = edit(
+        &s,
+        RequireUnbrokenResolve {
+            owner: w.model,
+            via_part: false,
+        },
+    )
+    .unwrap_err();
     assert_eq!(refused.spec().gate_reason, Some("broken_reference"));
 }
 
@@ -326,14 +394,32 @@ fn a_prepared_release_tracks_an_initially_empty_owner_partition() {
     use worth_query_host::{PreparedPreview, Run};
     let home = open(&RamDisk::new());
     let (s, w) = drawing(&home);
-    let other = edit(&s, |d| d.insert(Model { revision: 0 })).unwrap();
-    let (_, staged) = s
-        .prepare_preview::<_, _, _>(
-            Run::fresh(s.principal(), Edit {}),
-            |d, _| {
-                d.require_unbroken::<Resolve, _>(w.model)?;
-                d.set(other, Model::REVISION, 9)
+    let other = edit(
+        &s,
+        Edit {
+            batch: PickOps {
+                ops: vec![PickOp::InsertModel { revision: 0 }],
             },
+        },
+    )
+    .unwrap()
+    .models[0];
+    let (_, staged) = s
+        .prepare_preview::<_, _>(
+            Run::fresh(Edit {
+                batch: PickOps {
+                    ops: vec![
+                        PickOp::RequireUnbrokenResolve {
+                            owner: w.model,
+                            via_part: false,
+                        },
+                        PickOp::SetModelRevision {
+                            model: other,
+                            revision: 9,
+                        },
+                    ],
+                },
+            }),
             |_, _| Ok(()),
         )
         .and_then(PreparedPreview::settled)

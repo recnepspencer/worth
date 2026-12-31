@@ -1,3 +1,73 @@
+error[E0277]: the trait bound `Scope<for<'a> fn(&'a u8)>: ProgramScope` is not satisfied
+  --> tests/suite/ui/uncontained_part.rs:18:17
+   |
+18 | fn coerce(home: Home<Scope<fn(&u8)>>) -> Home<Scope<fn(&'static u8)>> {
+   |                 ^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `ProgramScope` is not implemented for `Scope<for<'a> fn(&'a u8)>`
+  --> tests/suite/ui/uncontained_part.rs:16:1
+   |
+16 | struct Scope<T>(T);
+   | ^^^^^^^^^^^^^^^
+help: the following other types implement trait `ProgramScope`
+  --> tests/suite/ui/uncontained_part.rs:6:1
+   |
+ 6 |   worth_part! { pub struct Other; }
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Other`
+   |
+  ::: tests/suite/ui/parts/mod.rs
+   |
+   |   worth_part! { pub struct Model;
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Model`
+...
+   |   worth_part! { pub struct Assembly; uses: [Model] }
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Assembly`
+   |
+   | / worth_program! {
+   | |     pub struct App;
+   | |__________________^ `App`
+note: required by a bound in `worth_query_host::Home`
+  --> $WORKSPACE/crates/worth-query-host/src/home/mod.rs
+   |
+   | pub struct Home<P: ProgramScope> {
+   |                    ^^^^^^^^^^^^ required by this bound in `Home`
+   = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Scope<fn(&'static u8)>: ProgramScope` is not satisfied
+  --> tests/suite/ui/uncontained_part.rs:18:42
+   |
+18 | fn coerce(home: Home<Scope<fn(&u8)>>) -> Home<Scope<fn(&'static u8)>> {
+   |                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `ProgramScope` is not implemented for `Scope<fn(&'static u8)>`
+  --> tests/suite/ui/uncontained_part.rs:16:1
+   |
+16 | struct Scope<T>(T);
+   | ^^^^^^^^^^^^^^^
+help: the following other types implement trait `ProgramScope`
+  --> tests/suite/ui/uncontained_part.rs:6:1
+   |
+ 6 |   worth_part! { pub struct Other; }
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Other`
+   |
+  ::: tests/suite/ui/parts/mod.rs
+   |
+   |   worth_part! { pub struct Model;
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Model`
+...
+   |   worth_part! { pub struct Assembly; uses: [Model] }
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Assembly`
+   |
+   | / worth_program! {
+   | |     pub struct App;
+   | |__________________^ `App`
+note: required by a bound in `worth_query_host::Home`
+  --> $WORKSPACE/crates/worth-query-host/src/home/mod.rs
+   |
+   | pub struct Home<P: ProgramScope> {
+   |                    ^^^^^^^^^^^^ required by this bound in `Home`
+   = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
 error[E0277]: `App` does not contain `Other`
  --> tests/suite/ui/uncontained_part.rs:9:18
   |
@@ -25,7 +95,7 @@ help: `App` implements trait `worth_query_decl::__macro::PartAt<M>`
 note: required by a bound in `worth_query_host::Home::<P>::part`
  --> $WORKSPACE/crates/worth-query-host/src/home/mod.rs
   |
-  |     pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> Home<M>
+  |     pub fn part<M>(&self) -> Home<M>
   |            ---- required by a bound in this associated function
   |     where
   |         P: worth_query_decl::lowering::Contains<M>,
@@ -55,7 +125,7 @@ help: the trait `worth_query_decl::__macro::PartAt<Assembly>` is implemented for
 note: required by a bound in `worth_query_host::Home::<P>::part`
   --> $WORKSPACE/crates/worth-query-host/src/home/mod.rs
    |
-   |     pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> Home<M>
+   |     pub fn part<M>(&self) -> Home<M>
    |            ---- required by a bound in this associated function
    |     where
    |         P: worth_query_decl::lowering::Contains<M>,
@@ -75,7 +145,7 @@ error[E0271]: type mismatch resolving `<(((Member<Model>,),),) as Lookup<Place<0
 note: required by a bound in `worth_query_host::Home::<P>::part`
   --> $WORKSPACE/crates/worth-query-host/src/home/mod.rs
    |
-   |     pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> Home<M>
+   |     pub fn part<M>(&self) -> Home<M>
    |            ---- required by a bound in this associated function
    |     where
    |         P: worth_query_decl::lowering::Contains<M>,
@@ -111,9 +181,38 @@ help: the following other types implement trait `WorthPart`
 note: required by a bound in `worth_query_host::Home::<P>::part`
   --> $WORKSPACE/crates/worth-query-host/src/home/mod.rs
    |
-   |     pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> Home<M>
-   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
+   |     pub fn part<M>(&self) -> Home<M>
+   |            ---- required by a bound in this associated function
+...
+   |         M: worth_query_decl::lowering::WorthPart + ProjectResources<P>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
    = note: this error originates in the macro `worth_program` which comes from the expansion of the macro `worth_part` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `App: ProjectResources<Model>` is not satisfied
+  --> tests/suite/ui/uncontained_part.rs:11:41
+   |
+11 |     let _ = home.part::<Model>().part::<App>();
+   |                                  ----   ^^^ unsatisfied trait bound
+   |                                  |
+   |                                  required by a bound introduced by this call
+   |
+help: the trait `ProjectResources<Model>` is not implemented for `App`
+      but trait `ProjectResources<App>` is implemented for it
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | / worth_program! {
+   | |     pub struct App;
+   | |__________________^
+   = help: for that trait implementation, expected `App`, found `Model`
+note: required by a bound in `worth_query_host::Home::<P>::part`
+  --> $WORKSPACE/crates/worth-query-host/src/home/mod.rs
+   |
+   |     pub fn part<M>(&self) -> Home<M>
+   |            ---- required by a bound in this associated function
+...
+   |         M: worth_query_decl::lowering::WorthPart + ProjectResources<P>,
+   |                                                    ^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
+   = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `Model` does not contain `App`
   --> tests/suite/ui/uncontained_part.rs:11:34
@@ -144,7 +243,7 @@ help: the following other types implement trait `worth_query_decl::__macro::Part
 note: required by a bound in `worth_query_host::Home::<P>::part`
   --> $WORKSPACE/crates/worth-query-host/src/home/mod.rs
    |
-   |     pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> Home<M>
+   |     pub fn part<M>(&self) -> Home<M>
    |            ---- required by a bound in this associated function
    |     where
    |         P: worth_query_decl::lowering::Contains<M>,
@@ -164,11 +263,71 @@ error[E0271]: type mismatch resolving `<(((Member<Model>,),),) as Lookup<Place<0
 note: required by a bound in `worth_query_host::Home::<P>::part`
   --> $WORKSPACE/crates/worth-query-host/src/home/mod.rs
    |
-   |     pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> Home<M>
+   |     pub fn part<M>(&self) -> Home<M>
    |            ---- required by a bound in this associated function
    |     where
    |         P: worth_query_decl::lowering::Contains<M>,
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
+
+error[E0277]: the trait bound `Scope<fn(&u8)>: ProgramScope` is not satisfied
+  --> tests/suite/ui/uncontained_part.rs:18:42
+   |
+18 | fn coerce(home: Home<Scope<fn(&u8)>>) -> Home<Scope<fn(&'static u8)>> {
+   |                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `ProgramScope` is not implemented for `Scope<fn(&u8)>`
+  --> tests/suite/ui/uncontained_part.rs:16:1
+   |
+16 | struct Scope<T>(T);
+   | ^^^^^^^^^^^^^^^
+help: the following other types implement trait `ProgramScope`
+  --> tests/suite/ui/uncontained_part.rs:6:1
+   |
+ 6 |   worth_part! { pub struct Other; }
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Other`
+   |
+  ::: tests/suite/ui/parts/mod.rs
+   |
+   |   worth_part! { pub struct Model;
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Model`
+...
+   |   worth_part! { pub struct Assembly; uses: [Model] }
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Assembly`
+   |
+   | / worth_program! {
+   | |     pub struct App;
+   | |__________________^ `App`
+   = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Scope<for<'a> fn(&'a u8)>: ProgramScope` is not satisfied
+  --> tests/suite/ui/uncontained_part.rs:18:11
+   |
+18 | fn coerce(home: Home<Scope<fn(&u8)>>) -> Home<Scope<fn(&'static u8)>> {
+   |           ^^^^ unsatisfied trait bound
+   |
+help: the trait `ProgramScope` is not implemented for `Scope<for<'a> fn(&'a u8)>`
+  --> tests/suite/ui/uncontained_part.rs:16:1
+   |
+16 | struct Scope<T>(T);
+   | ^^^^^^^^^^^^^^^
+help: the following other types implement trait `ProgramScope`
+  --> tests/suite/ui/uncontained_part.rs:6:1
+   |
+ 6 |   worth_part! { pub struct Other; }
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Other`
+   |
+  ::: tests/suite/ui/parts/mod.rs
+   |
+   |   worth_part! { pub struct Model;
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Model`
+...
+   |   worth_part! { pub struct Assembly; uses: [Model] }
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Assembly`
+   |
+   | / worth_program! {
+   | |     pub struct App;
+   | |__________________^ `App`
+   = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0308]: mismatched types
   --> tests/suite/ui/uncontained_part.rs:19:5

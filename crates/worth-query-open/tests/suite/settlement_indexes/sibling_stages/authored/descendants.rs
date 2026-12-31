@@ -86,27 +86,32 @@ fn explicit_stages_follow_the_rank_of_an_authored_child_through_two_emissions() 
     let home = pipeline(&disk, 1, calls.clone());
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who)?;
-    let ((parent, child), _) = s
-        .act(Run::fresh(who, Change {}), |d, _| {
-            let track = d.insert(Track {
+    let (seeded, _) = s
+        .act(Run::fresh(Change::ops([
+            TaskOp::InsertTrack {
                 calendar: 1,
                 support: 1,
-            })?;
-            let parent = d.insert(marker(track, 6, 0.1))?;
-            let middle = d.insert(marker(track, 4, 0.1))?;
-            d.insert(task(track, middle, 50))?;
-            d.insert_child(track, b"other", task(track, parent, 22))?;
-            Ok((
-                parent,
-                d.insert_child(track, b"edit", task(track, parent, 11))?,
-            ))
-        })?
+            },
+            TaskOp::InsertMarkerOnLastTrack { position: 4 },
+            TaskOp::InsertTaskOnLast { value: 50 },
+            TaskOp::InsertMarkerOnLastTrack { position: 6 },
+            TaskOp::InsertChildTaskOnLast {
+                key: worth_query_decl::BoundedString::new("other").unwrap(),
+                value: 22,
+            },
+            TaskOp::InsertChildTaskOnLast {
+                key: worth_query_decl::BoundedString::new("edit").unwrap(),
+                value: 11,
+            },
+        ])))?
         .executed()?;
+    let (parent, child) = (seeded.bookings[1], seeded.tasks[2]);
     assert_eq!(answers(&s), [vec![6], vec![6], vec![4]]);
     assert_eq!(take().map(|v| v.len()), [3; 3]);
-    s.act(Run::fresh(who, Change {}), |d, _| {
-        d.set(child, Task::VALUE, 12)
-    })?
+    s.act(Run::fresh(Change::ops([TaskOp::SetTaskValue {
+        task: child,
+        value: 12,
+    }])))?
     .executed()?;
     assert_eq!(take(), [[12]; 3]);
     worth_query_ops::OpsHome::new(&home).checkpoint()?;
@@ -116,19 +121,23 @@ fn explicit_stages_follow_the_rank_of_an_authored_child_through_two_emissions() 
     let s = home.session(who)?;
     assert_eq!(answers(&s), [vec![6], vec![6], vec![4]]);
     assert_eq!(take().map(|v| v.len()), [0; 3]);
-    s.act(Run::fresh(who, Change {}), |d, _| {
-        d.set(parent, Booking::POSITION, 2)
-    })?
+    s.act(Run::fresh(Change::ops([TaskOp::SetBookingPosition {
+        booking: parent,
+        position: 2,
+    }])))?
     .executed()?;
     assert_eq!(answers(&s), [vec![2], vec![2], vec![4, 12, 22]]);
-    s.act(Run::fresh(who, Change {}), |d, _| {
-        d.set(parent, Booking::POSITION, 7)
-    })?
+    s.act(Run::fresh(Change::ops([TaskOp::SetBookingPosition {
+        booking: parent,
+        position: 7,
+    }])))?
     .executed()?;
     assert_eq!(answers(&s), [vec![7], vec![7], vec![4]]);
     take();
-    s.act(Run::fresh(who, Change {}), |d, _| d.delete(child))?
-        .executed()?;
+    s.act(Run::fresh(Change::ops([TaskOp::DeleteTask {
+        task: child,
+    }])))?
+    .executed()?;
     assert_eq!(answers(&s), [vec![7], vec![4]]);
     assert_eq!(take().map(|v| v.len()), [0; 3]);
     Ok(())

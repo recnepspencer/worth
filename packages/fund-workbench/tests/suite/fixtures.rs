@@ -1,7 +1,9 @@
 use fund_workbench::*;
 use std::num::NonZeroU64;
 use std::sync::Arc;
-use worth_query_decl::{Ability, EntityRef, Label, Rights, ScopeKey, SpatialBox, Timestamp};
+use worth_query_decl::{
+    Ability, BoundedVec, EntityRef, Label, Rights, ScopeKey, SpatialBox, Timestamp,
+};
 use worth_query_host::{
     ExecutionBudget, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN,
 };
@@ -50,38 +52,70 @@ pub(super) struct Market {
     pub(super) book: EntityRef<Book>,
 }
 pub(super) fn market(s: &User) -> Result<Market> {
-    Ok(s.act(Run::fresh(s.principal(), OpenFund), |d, _| {
-        let fund = d.insert(Fund {
-            name: Label::new("Capital")?,
-        })?;
-        let desk = d.insert(Desk {
-            kind: DeskKind::Trading,
-            fund,
-            name: Label::new("Alpha")?,
-            alpha_cents: 500,
-        })?;
-        let buyer = d.insert(Desk {
-            kind: DeskKind::Trading,
-            fund,
-            name: Label::new("Beta")?,
-            alpha_cents: 0,
-        })?;
-        let desk = d.insert(DeskAccount { desk })?;
-        let buyer = d.insert(DeskAccount { desk: buyer })?;
-        let book = d.insert(Book {
-            desk,
-            limit_cents: 10_000,
-            watch: SpatialBox::new([0., 90.], [30., 110.])?,
-        })?;
-        Ok(Market {
-            fund,
-            desk,
-            buyer,
-            book,
-        })
-    })?
-    .executed()?
-    .0)
+    let fund = EntityRef::new(
+        s.act(Run::fresh(OpenFund {
+            ops: BoundedVec::new(vec![OpenFundOp::CreateFund {
+                name: Label::new("Capital")?,
+            }])?,
+        }))?
+        .executed()?
+        .0
+        .into_iter()
+        .next()
+        .ok_or("missing fund")?,
+    )?;
+    let desks = s
+        .act(Run::fresh(OpenFund {
+            ops: BoundedVec::new(vec![
+                OpenFundOp::AddDesk {
+                    kind: DeskKind::Trading,
+                    fund,
+                    name: Label::new("Alpha")?,
+                    alpha_cents: 500,
+                },
+                OpenFundOp::AddDesk {
+                    kind: DeskKind::Trading,
+                    fund,
+                    name: Label::new("Beta")?,
+                    alpha_cents: 0,
+                },
+            ])?,
+        }))?
+        .executed()?
+        .0;
+    let [d0, d1]: [_; 2] = desks.try_into().map_err(|_| "expected 2 desks")?;
+    let (alpha_desk, beta_desk) = (EntityRef::new(d0)?, EntityRef::new(d1)?);
+    let accts = s
+        .act(Run::fresh(OpenFund {
+            ops: BoundedVec::new(vec![
+                OpenFundOp::CreateDeskAccount { desk: alpha_desk },
+                OpenFundOp::CreateDeskAccount { desk: beta_desk },
+            ])?,
+        }))?
+        .executed()?
+        .0;
+    let [a0, a1]: [_; 2] = accts.try_into().map_err(|_| "expected 2 accounts")?;
+    let (desk, buyer) = (EntityRef::new(a0)?, EntityRef::new(a1)?);
+    let book = EntityRef::new(
+        s.act(Run::fresh(OpenFund {
+            ops: BoundedVec::new(vec![OpenFundOp::CreateBook {
+                desk,
+                limit_cents: 10_000,
+                watch: SpatialBox::new([0., 90.], [30., 110.])?,
+            }])?,
+        }))?
+        .executed()?
+        .0
+        .into_iter()
+        .next()
+        .ok_or("missing book")?,
+    )?;
+    Ok(Market {
+        fund,
+        desk,
+        buyer,
+        book,
+    })
 }
 pub(super) fn order(
     s: &User,
@@ -98,22 +132,22 @@ pub(super) fn dated_order(
     value_cents: i64,
     note: &str,
 ) -> Result<EntityRef<Trade>> {
-    Ok(s.act(Run::fresh(desk.id(), TradeOrder), |d, _| {
-        let trade = d.insert(Trade {
+    Ok(s.act(Run::fresh(TradeOrder {
+        op: TradeOp::Book {
             desk,
-            rank: ticket,
             ticket,
             value_cents,
             allocation: Allocation::Fill,
             risk_bucket: SpatialBox::new([5., 98.], [20., 102.])?,
             note: Label::new(note)?,
             mark: 100,
-        })?;
-        d.relate::<Membership>(trade, desk)?;
-        Ok(trade)
-    })?
+        },
+    }))?
     .executed()?
-    .0)
+    .0
+    .into_iter()
+    .next()
+    .ok_or("missing trade")?)
 }
 pub(super) fn budget() -> ExecutionBudget {
     ExecutionBudget::bounded(
@@ -123,17 +157,22 @@ pub(super) fn budget() -> ExecutionBudget {
 }
 
 pub(super) fn quote(s: &User, m: &Market) -> Result<EntityRef<DealerQuote>> {
-    Ok(s.act(Run::fresh(m.desk.id(), Allocate), |d, _| {
-        d.insert(DealerQuote {
-            desk: m.desk,
-            currency: CurrencyCode::new("EUR")?,
-            fx_micros: 1_200_000,
-            spread: 100,
-            expires_at: Timestamp::from_unix_micros(9_000_000),
-        })
-    })?
-    .executed()?
-    .0)
+    Ok(EntityRef::new(
+        s.act(Run::fresh(Allocate {
+            ops: BoundedVec::new(vec![AllocateOp::AddQuote {
+                desk: m.desk,
+                currency: CurrencyCode::new("EUR")?,
+                fx_micros: 1_200_000,
+                spread: 100,
+                expires_at: Timestamp::from_unix_micros(9_000_000),
+            }])?,
+        }))?
+        .executed()?
+        .0
+        .into_iter()
+        .next()
+        .ok_or("missing quote")?,
+    )?)
 }
 
 /// An exclusively created directory per test process and world. Keep the
@@ -212,18 +251,16 @@ pub(super) fn counterparty(home: &Home<FundProgram>, name: &str, m: &Market) -> 
 
 pub(super) fn hedge(s: &User, m: &Market, number: u64) -> Result<EntityRef<Hedge>> {
     let target_lot = lot_name(s, number)?;
-    Ok(s.act(Run::fresh(m.buyer.id(), BookHedge), |d, _| {
-        d.insert(
-            NewHedge {
-                buyer: m.buyer,
-                desk: m.desk,
-                target_lot,
-            }
-            .build()?,
-        )
-    })?
+    Ok(s.act(Run::fresh(BookHedge {
+        op: HedgeOp::Book {
+            buyer: m.buyer,
+            desk: m.desk,
+            target_lot,
+        },
+    }))?
     .executed()?
-    .0)
+    .0
+    .ok_or("booked hedge")?)
 }
 
 pub(super) fn lot_name(s: &User, number: u64) -> Result<worth_query_decl::NamedRef<LotNames>> {
@@ -239,9 +276,12 @@ pub(super) fn lot_name(s: &User, number: u64) -> Result<worth_query_decl::NamedR
 }
 
 pub(super) fn allocate(s: &User, t: EntityRef<Trade>, allocation: Allocation) -> Result {
-    s.act(Run::fresh(t.id(), TradeOrder), |d, _| {
-        d.set(t, Trade::ALLOCATION, allocation)
-    })?
+    s.act(Run::fresh(TradeOrder {
+        op: TradeOp::SetAllocation {
+            trade: t,
+            allocation,
+        },
+    }))?
     .executed()?;
     Ok(())
 }
@@ -290,16 +330,17 @@ pub(super) fn reviewed(
 }
 
 pub(super) fn swap(s: &User, m: &Market) -> Result<EntityRef<FxSwap>> {
-    Ok(s.act(Run::fresh(m.desk.id(), Swap), |d, _| {
-        d.insert(FxSwap {
+    Ok(s.act(Run::fresh(Swap {
+        op: SwapOp::Create {
             desk: m.desk,
             number: 7,
             pay_cents: -900,
             receive_cents: 1000,
-        })
-    })?
+        },
+    }))?
     .executed()?
-    .0)
+    .0
+    .ok_or("created swap")?)
 }
 pub(super) fn check_legs(s: &User, pay: i64, receive: i64) -> Result {
     let pin = s.pin()?;
@@ -320,59 +361,121 @@ pub(super) fn diamond(
     q: EntityRef<DealerQuote>,
 ) -> Result<EntityRef<Portfolio>> {
     let leaf = s.pin()?.row(m.desk)?.desk;
-    let ((root, l, r), _) = s
-        .act(Run::fresh(m.fund.id(), OpenFund), |d, _| {
-            let mut node = |name, kind| {
-                d.insert(Desk {
-                    kind,
+    let nodes = s
+        .act(Run::fresh(OpenFund {
+            ops: BoundedVec::new(vec![
+                OpenFundOp::AddDesk {
+                    kind: DeskKind::Fund,
                     fund: m.fund,
-                    name: Label::new(name)?,
+                    name: Label::new("Fund")?,
                     alpha_cents: 0,
-                })
-            };
-            Ok((
-                node("Fund", DeskKind::Fund)?,
-                node("Growth", DeskKind::SubFund)?,
-                node("Income", DeskKind::SubFund)?,
-            ))
-        })?
-        .executed()?;
-    Ok(s.act(Run::fresh(root.id(), Allocate), |d, _| {
-        for (a, b) in [(root, l), (root, r), (l, leaf), (r, leaf)] {
-            d.relate::<Owns>(a, b)?;
-        }
-        let portfolio = d.insert(Portfolio { root })?;
-        d.relate::<Prices>(portfolio, q)?;
-        Ok(portfolio)
-    })?
-    .executed()?
-    .0)
+                },
+                OpenFundOp::AddDesk {
+                    kind: DeskKind::SubFund,
+                    fund: m.fund,
+                    name: Label::new("Growth")?,
+                    alpha_cents: 0,
+                },
+                OpenFundOp::AddDesk {
+                    kind: DeskKind::SubFund,
+                    fund: m.fund,
+                    name: Label::new("Income")?,
+                    alpha_cents: 0,
+                },
+            ])?,
+        }))?
+        .executed()?
+        .0;
+    let [n0, n1, n2]: [_; 3] = nodes.try_into().map_err(|_| "expected 3 nodes")?;
+    let (root, l, r) = (
+        EntityRef::new(n0)?,
+        EntityRef::new(n1)?,
+        EntityRef::new(n2)?,
+    );
+    let portfolio = EntityRef::new(
+        s.act(Run::fresh(Allocate {
+            ops: BoundedVec::new(vec![
+                AllocateOp::LinkOwns {
+                    parent: root,
+                    child: l,
+                },
+                AllocateOp::LinkOwns {
+                    parent: root,
+                    child: r,
+                },
+                AllocateOp::LinkOwns {
+                    parent: l,
+                    child: leaf,
+                },
+                AllocateOp::LinkOwns {
+                    parent: r,
+                    child: leaf,
+                },
+                AllocateOp::CreatePortfolio { root },
+            ])?,
+        }))?
+        .executed()?
+        .0
+        .into_iter()
+        .next()
+        .ok_or("missing portfolio")?,
+    )?;
+    s.act(Run::fresh(Allocate {
+        ops: BoundedVec::new(vec![AllocateOp::LinkPrice {
+            portfolio,
+            quote: q,
+        }])?,
+    }))?
+    .executed()?;
+    Ok(portfolio)
 }
 
 pub(super) fn netting(s: &User, m: &Market) -> Result {
-    let ((a, b, c), _) = s
-        .act(Run::fresh(m.fund.id(), Net), |d, _| {
-            let mut party = |name, grounded| {
-                d.insert(Clearinghouse {
+    let parties = s
+        .act(Run::fresh(Net {
+            ops: BoundedVec::new(vec![
+                NetOp::AddClearinghouse {
                     fund: m.fund,
-                    name: Label::new(name)?,
-                    grounded,
-                })
-            };
-            let a = party("A", false)?;
-            let b = party("B", false)?;
-            let c = party("CCP", true)?;
-            for (posted, received) in [(a, b), (b, c)] {
-                d.insert(CollateralLink {
+                    name: Label::new("A")?,
+                    grounded: false,
+                },
+                NetOp::AddClearinghouse {
                     fund: m.fund,
-                    posted,
-                    received,
-                    active: true,
-                })?;
-            }
-            Ok((a, b, c))
-        })?
-        .executed()?;
+                    name: Label::new("B")?,
+                    grounded: false,
+                },
+                NetOp::AddClearinghouse {
+                    fund: m.fund,
+                    name: Label::new("CCP")?,
+                    grounded: true,
+                },
+            ])?,
+        }))?
+        .executed()?
+        .0;
+    let [p0, p1, p2]: [_; 3] = parties.try_into().map_err(|_| "expected 3 parties")?;
+    let (a, b, c) = (
+        EntityRef::new(p0)?,
+        EntityRef::new(p1)?,
+        EntityRef::new(p2)?,
+    );
+    s.act(Run::fresh(Net {
+        ops: BoundedVec::new(vec![
+            NetOp::AddLink {
+                fund: m.fund,
+                posted: a,
+                received: b,
+                active: true,
+            },
+            NetOp::AddLink {
+                fund: m.fund,
+                posted: b,
+                received: c,
+                active: true,
+            },
+        ])?,
+    }))?
+    .executed()?;
     let pin = s.pin()?;
     let cluster = pin.component_of::<NettingCluster>(a)?.ok_or("no cluster")?;
     assert!(pin.component_of::<NettingCluster>(b)? == Some(cluster));

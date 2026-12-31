@@ -280,11 +280,14 @@ pub struct WriteDocCase;
 #[derive(WorthAction)]
 #[worth(
     name = "userland.write_doc",
+    subject = doc,
     writes(Doc, Review, Note, Tag),
     quorum = DUAL_QUORUM,
     approves = WriteDocCase
 )]
-pub struct WriteDoc;
+pub struct WriteDoc {
+    pub doc: EntityRef<Doc>,
+}
 
 const ENGINEERING: ExpressionProfile = ExpressionProfile::engineering();
 

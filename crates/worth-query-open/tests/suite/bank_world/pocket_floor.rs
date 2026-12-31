@@ -2,21 +2,83 @@
 //! program remains available for pre-activation and negative read tests.
 mod disclosure;
 use super::super::fixture::{clock, grant, text, HOME};
-use super::pocket_totals::allocation;
 use super::program::*;
 use crate::suite::bank_world::program::Pockets;
+use std::sync::{Arc, Mutex, OnceLock};
 use worth_query_decl::{worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy};
-use worth_query_host::{Acted, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
+
+#[derive(Clone, Default)]
+pub struct FloorHooks {
+    pub home: Arc<OnceLock<Home<Bank>>>,
+    pub actor: Arc<OnceLock<worth_query_decl::EntityId>>,
+    pub attempts: Arc<Mutex<usize>>,
+}
+
+#[worth_query_host::action(
+    name = "bank.floor.blind_rival_hold",
+    subject = left,
+    writes(Allocation::USD_CENTS),
+    with = FloorHooks
+)]
+pub fn blind_rival_hold(
+    w: &mut Draft<'_, Bank, BlindRivalHold>,
+    hooks: &FloorHooks,
+    left: EntityRef<Allocation>,
+    right: EntityRef<Allocation>,
+    right_cents: i64,
+) -> Result<(), Error> {
+    let mut attempts = hooks.attempts.lock().unwrap();
+    *attempts += 1;
+    let first = *attempts == 1;
+    drop(attempts);
+    w.set(left, Allocation::USD_CENTS, -60)?;
+    if first {
+        let other = hooks
+            .home
+            .get()
+            .unwrap()
+            .session(*hooks.actor.get().unwrap())?;
+        replace_hold(&other, right, right_cents)?;
+    }
+    Ok(())
+}
 
 worth_program! {
     pub struct Bank;
     name: "bank",
     version: 2,
-
-
-
-    declare: [CreditFloor, nonnegative(ByPocket, "bank.pocket_floor"), ByCreditLimit, CreditAlias, Customer, ClearingHub, Account, SubAccount, Allocation, Regulator, Assessment, Teller, Relabel, Draw, Reprice, Reserve, ByPocket, ByMemo, Dashboard, Accounts, Headroom, HeadroomAnyField, Overreach, Guarantees],
+    resources: [FloorHooks],
+    declare: [
+        CreditFloor,
+        nonnegative(ByPocket, "bank.pocket_floor"),
+        ByCreditLimit,
+        CreditAlias,
+        Customer,
+        ClearingHub,
+        Account,
+        SubAccount,
+        Allocation,
+        Regulator,
+        Assessment,
+        Teller,
+        super::program::DailyTeller,
+        Relabel,
+        Draw,
+        Reprice,
+        Reserve,
+        BlindRivalHold,
+        ByPocket,
+        ByMemo,
+        Dashboard,
+        Accounts,
+        Headroom,
+        HeadroomAnyField,
+        Overreach,
+        Guarantees,
+        BankNotice,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -48,17 +110,26 @@ fn session(
 }
 
 fn bank() -> (Home<Bank>, Session<Bank>) {
+    let (home, teller, _) = bank_with_hooks();
+    (home, teller)
+}
+
+fn bank_with_hooks() -> (Home<Bank>, Session<Bank>, FloorHooks) {
+    let hooks = FloorHooks::default();
     let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
         .birth_key(crate::suite::fixture::paired_key());
     let home = pricing(worth_query_open::HomeBuilder::<Bank>::new(
         RamMedia::new(&RamDisk::new()),
         config,
     ))
+    .provide(hooks.clone())
     .open()
     .unwrap()
     .0;
+    let _ = hooks.home.set(home.clone());
     let teller = session(&home, "teller", &[NORTH, SOUTH, HUB], TELLER);
-    (home, teller)
+    let _ = hooks.actor.set(teller.principal());
+    (home, teller, hooks)
 }
 
 struct Pocket {
@@ -69,36 +140,64 @@ struct Pocket {
 }
 
 fn pocket(teller: &Session<Bank>, scope: worth_query_decl::ScopeKey, cents: i64) -> Pocket {
-    teller
-        .act(Run::fresh(teller.principal(), Teller {}), |w, _| {
-            w.in_scope(HUB);
-            let hub = w.insert(ClearingHub { code: text("CHX") })?;
-            w.in_scope(scope);
-            let customer = w.insert(Customer {
-                name: text("customer"),
-            })?;
-            let owner = w.insert(account(customer, hub, "account"))?;
-            Ok(Pocket {
-                owner,
-                credit: w.insert(allocation(owner, 7, cents))?,
-                left: w.insert(allocation(owner, 7, 0))?,
-                right: w.insert(allocation(owner, 7, 0))?,
-            })
-        })
+    let hub = teller
+        .act(Run::fresh(Teller::ops([
+            BankOp::InScope { scope: HUB },
+            BankOp::InsertHub { code: text("CHX") },
+        ])))
         .unwrap()
         .executed()
         .unwrap()
         .0
+        .hubs[0];
+    let out = teller
+        .act(Run::fresh(Teller::ops([
+            BankOp::InScope { scope },
+            BankOp::InsertCustomer {
+                name: text("customer"),
+            },
+            BankOp::InsertAccountOnLastCustomer {
+                hub,
+                label: text("account"),
+                region: text("north"),
+                balance: 100,
+                credit_limit: 500,
+                keyed: None,
+            },
+            BankOp::InsertAllocationOnLastAccount {
+                pocket: 7,
+                usd_cents: cents,
+            },
+            BankOp::InsertAllocationOnLastAccount {
+                pocket: 7,
+                usd_cents: 0,
+            },
+            BankOp::InsertAllocationOnLastAccount {
+                pocket: 7,
+                usd_cents: 0,
+            },
+        ])))
+        .unwrap()
+        .executed()
+        .unwrap()
+        .0;
+    Pocket {
+        owner: out.accounts[0],
+        credit: out.allocations[0],
+        left: out.allocations[1],
+        right: out.allocations[2],
+    }
 }
 
 fn replace_hold(
     teller: &Session<Bank>,
     hold: EntityRef<Allocation>,
     cents: i64,
-) -> Result<Acted<()>, Error> {
-    teller.act(Run::fresh(hold, Teller {}), |w, _| {
-        w.set(hold, Allocation::USD_CENTS, cents)
-    })
+) -> Result<Acted<BankOut>, Error> {
+    teller.act(Run::fresh(Teller::ops([BankOp::SetAllocationCents {
+        allocation: hold,
+        usd_cents: cents,
+    }])))
 }
 
 fn floor<T>(answer: Result<T, Error>) {
@@ -151,18 +250,32 @@ fn departure_and_last_positive_removal_check_the_old_group() {
     let (_home, teller) = bank();
     let p = pocket(&teller, NORTH, 100);
     replace_hold(&teller, p.left, -80).unwrap();
-    floor(teller.act(Run::fresh(p.credit, Teller {}), |w, _| {
-        w.set(p.credit, Allocation::POCKET, 8)?;
-        w.set(p.credit, Allocation::USD_CENTS, 90)
-    }));
-    floor(teller.act(Run::fresh(p.credit, Teller {}), |w, _| w.delete(p.credit)));
+    floor(teller.act(Run::fresh(Teller::ops([
+        BankOp::SetAllocationPocket {
+            allocation: p.credit,
+            pocket: 8,
+        },
+        BankOp::SetAllocationCents {
+            allocation: p.credit,
+            usd_cents: 90,
+        },
+    ]))));
+    floor(
+        teller.act(Run::fresh(Teller::ops([BankOp::DeleteAllocation {
+            allocation: p.credit,
+        }]))),
+    );
     assert_eq!(total(&teller, &p), 20);
     teller
-        .act(Run::fresh(p.credit, Teller {}), |w, _| {
-            w.delete(p.credit)?;
-            w.delete(p.left)?;
-            w.delete(p.right)
-        })
+        .act(Run::fresh(Teller::ops([
+            BankOp::DeleteAllocation {
+                allocation: p.credit,
+            },
+            BankOp::DeleteAllocation { allocation: p.left },
+            BankOp::DeleteAllocation {
+                allocation: p.right,
+            },
+        ])))
         .unwrap();
     assert_eq!(total(&teller, &p), 0);
 }
@@ -197,19 +310,14 @@ fn merged_invariants_decide_the_resolved_holds_once() {
 #[test]
 fn blind_rivals_retry_against_the_published_pocket() {
     for right in [-60, -40] {
-        let (home, teller) = bank();
+        let (_home, teller, hooks) = bank_with_hooks();
         let p = pocket(&teller, NORTH, 100);
-        let other = home.session(teller.principal()).unwrap();
-        let mut attempts = 0;
-        let result = teller.act(Run::fresh(p.left, Teller {}), |w, _| {
-            attempts += 1;
-            w.set(p.left, Allocation::USD_CENTS, -60)?;
-            if attempts == 1 {
-                replace_hold(&other, p.right, right)?;
-            }
-            Ok(())
-        });
-        assert_eq!(attempts, 2);
+        let result = teller.act(Run::fresh(BlindRivalHold {
+            left: p.left,
+            right: p.right,
+            right_cents: right,
+        }));
+        assert_eq!(*hooks.attempts.lock().unwrap(), 2);
         if right == -60 {
             floor(result);
             assert_eq!(total(&teller, &p), 40);
@@ -305,21 +413,22 @@ fn cold_reopen_preserves_only_the_lawful_keyed_hold() {
         pricing(worth_query_open::HomeBuilder::<Bank>::directory(
             path, mode, config,
         ))
+        .provide(FloorHooks::default())
         .open()
         .unwrap()
     };
     let keyed = |teller: &Session<Bank>, hold: EntityRef<Allocation>| {
         let run = Some(RunKey::unbounded([7; 32]).with_request([60; 32]));
-        teller.act(
-            {
-                let request = Run::fresh(hold, Teller {});
-                match run {
-                    Some(key) => request.with_request_key(key),
-                    None => request,
-                }
-            },
-            |w, _| w.set(hold, Allocation::USD_CENTS, -60),
-        )
+        teller.act({
+            let request = Run::fresh(Teller::ops([BankOp::SetAllocationCents {
+                allocation: hold,
+                usd_cents: -60,
+            }]));
+            match run {
+                Some(key) => request.with_request_key(key),
+                None => request,
+            }
+        })
     };
     if let Some(path) = std::env::var_os(WRITER) {
         let path = Path::new(&path);
@@ -387,10 +496,15 @@ fn a_resurrected_hold_must_fit_the_target_balance() {
     replace_hold(&teller, p.right, -60).unwrap();
     branches.switch(MAIN).unwrap();
     teller
-        .act(Run::fresh(p.right, Teller {}), |w, _| {
-            w.delete(p.right)?;
-            w.set(p.left, Allocation::USD_CENTS, -60)
-        })
+        .act(Run::fresh(Teller::ops([
+            BankOp::DeleteAllocation {
+                allocation: p.right,
+            },
+            BankOp::SetAllocationCents {
+                allocation: p.left,
+                usd_cents: -60,
+            },
+        ])))
         .unwrap();
     let review = branches
         .review(worth_query_host::ReviewTarget::Merge(fork))

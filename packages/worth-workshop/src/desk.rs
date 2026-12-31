@@ -5,22 +5,20 @@
 use std::sync::Arc;
 
 use worth_jobs::{
-    InstalledPlugin, JobAuthority, JobHost, JobId, JobOptions, PluginHost, VerifiedPluginManifest,
-    WorthWebhookIngress,
+    InstalledPlugin, JobAuthority, JobDispatcher, JobHost, JobId, PluginHost,
+    VerifiedPluginManifest, WorthWebhookIngress,
 };
-use worth_query_decl::{Ability, EntityId, Label, Principal, Rights};
-use worth_query_host::{Grant, GrantTarget, Home, RefusalKind, Run, Session, MAIN};
+use worth_query_decl::{Ability, BoundedVec, EntityId, Label, Rights};
+use worth_query_host::{Grant, GrantTarget, Home, Run, Session, MAIN};
 use worth_query_open::{FreshAuthIssuer, HomeBuilder, HomeConfig, Media};
 use worth_query_ops::{OpsHome, OpsSessionExt};
 use worth_sso::{
     HybridSigningKey, Identity, KeyCustody, SsoConfig, SsoStepUpAuthenticator, SubjectId, WorthSso,
 };
 
-use crate::erp::{ErpSync, SyncPurchaseOrderToErp, SYNC_LEASE};
 use crate::program::{
-    line_key, line_ref, line_scope, order_key, order_ref, order_scope, AcceptPrice, DraftOrder,
-    PoLine, PurchaseOrder, RevisePrice, Sku, SubmitOrder, Workshop, ERP_DRAFT, ERP_SUBMITTED,
-    SHIPMENT_NONE,
+    line_ref, line_scope, order_ref, order_scope, AcceptPrice, DraftLine, DraftOrder, RevisePrice,
+    Sku, SubmitAuthority, SubmitOrder, Workshop,
 };
 use crate::Error;
 
@@ -188,7 +186,7 @@ impl PurchaseDesk {
         );
         self.home
             .govern(|tx| tx.grant(&if delegable { grant.delegable() } else { grant }))?;
-        let label = format!("workshop.lines\0{who}").into_bytes();
+        let label = format!("workshop.lines\0{}", who.diagnostic()).into_bytes();
         self.home.govern(|tx| {
             tx.grant(&Grant::allow(
                 worth_query_host::grant_named(&label),
@@ -220,7 +218,7 @@ impl PurchaseDesk {
         let parent = worth_query_host::grant_named(&rows_label(buyer.principal()));
         let label = format!(
             "workshop.delegation\0{}\0{}",
-            buyer.principal(),
+            buyer.principal().diagnostic(),
             plugin.plugin_id().as_str()
         )
         .into_bytes();
@@ -238,40 +236,21 @@ impl PurchaseDesk {
 
     /// `buyer` drafts `order` on its session's branch.
     pub fn draft(&self, buyer: &Session<Workshop>, order: &NewOrder) -> Result<(), Error> {
-        let who = buyer.principal();
-        let acted = buyer.try_act::<_, _, Error>(Run::fresh(who, DraftOrder {}), |d, _| {
-            let d = d.in_scope(order_scope());
-            let po = d.insert_keyed(
-                &order_key(order.number),
-                PurchaseOrder {
-                    number: order.number,
-                    buyer: Principal::new(who),
-                    supplier: Label::new(&order.supplier)?,
-                    erp_status: ERP_DRAFT,
-                    shipment: SHIPMENT_NONE,
-                    shipment_seq: 0,
-                    budget_cents: order.budget_cents,
-                    internal_note: Label::new(&order.internal_note)?,
-                },
-            )?;
-            d.in_scope(line_scope());
-            for (line, new) in (1..).zip(&order.lines) {
-                d.insert_keyed(
-                    &line_key(order.number, line),
-                    PoLine {
-                        po,
-                        number: order.number,
-                        line,
-                        sku: Sku::new(&new.sku)?,
-                        quantity: new.quantity,
-                        unit_price_cents: new.unit_price_cents,
-                        approved_unit_price_cents: new.unit_price_cents,
-                        line_total_cents: 0,
-                    },
-                )?;
-            }
-            Ok(())
-        })?;
+        let mut lines = Vec::with_capacity(order.lines.len());
+        for new in &order.lines {
+            lines.push(DraftLine {
+                sku: Sku::new(&new.sku)?,
+                quantity: new.quantity,
+                unit_price_cents: new.unit_price_cents,
+            });
+        }
+        let acted = buyer.act(Run::fresh(DraftOrder {
+            number: order.number,
+            supplier: Label::new(&order.supplier)?,
+            budget_cents: order.budget_cents,
+            internal_note: Label::new(&order.internal_note)?,
+            lines: BoundedVec::new(lines)?,
+        }))?;
         acted.executed()?;
         Ok(())
     }
@@ -280,33 +259,18 @@ impl PurchaseDesk {
     /// submitted and its sync is asked for on `authority`. An order already
     /// submitted refuses with `JobExists`, and one never drafted with
     /// [`Error::UnknownOrder`], each decided in that very commit.
-    /// Use the job host of the buyer’s current Home, including on a fork.
     pub fn submit(
-        jobs: &JobHost<Workshop>,
         buyer: &Session<Workshop>,
         number: u64,
         authority: JobAuthority,
     ) -> Result<JobId, Error> {
-        let order = order_ref(number);
-        let options = JobOptions {
+        let order = order_ref(number)?;
+        let authority = SubmitAuthority::from_job_authority(authority)?;
+        let acted = buyer.act(Run::fresh(SubmitOrder {
+            order,
+            number,
             authority,
-            timeout: SYNC_LEASE,
-            max_attempts: 3,
-        };
-        let acted = buyer.try_act::<_, _, Error>(Run::fresh(order, SubmitOrder {}), |d, _| {
-            match d.read_field(order, PurchaseOrder::ERP_STATUS) {
-                Ok(Some(ERP_DRAFT)) => {}
-                Ok(Some(_)) => return Err(worth_jobs::Error::JobExists.into()),
-                Ok(None) => return Err(Error::UnknownOrder(number)),
-                Err(e) if e.kind() == RefusalKind::NotFound => {
-                    return Err(Error::UnknownOrder(number))
-                }
-                Err(e) => return Err(e.into()),
-            }
-            d.set(order, PurchaseOrder::ERP_STATUS, ERP_SUBMITTED)?;
-            let sync = d.request_answer::<ErpSync>(order)?;
-            Ok(jobs.dispatch::<SyncPurchaseOrderToErp>(d, &sync, options)?)
-        })?;
+        }))?;
         Ok(acted.executed()?.0)
     }
 
@@ -319,22 +283,21 @@ impl PurchaseDesk {
         (number, line): (u64, u64),
         price: i64,
     ) -> Result<(), Error> {
-        let line = line_ref(number, line);
-        let acted = buyer.act(Run::fresh(line, RevisePrice {}), |d, _| {
-            d.set(line, PoLine::UNIT_PRICE_CENTS, price)
-        })?;
+        let line = line_ref(number, line)?;
+        let acted = buyer.act(Run::fresh(RevisePrice { line, price }))?;
         acted.executed()?;
         Ok(())
     }
 }
 
-/// The desk's home on `media` under `config`, not yet open; `ErpHandoff` and
-/// `AdmitAck` auto-install on `Home::open()`.
+/// The desk's home on `media` under `config`, not yet open; `ErpHandoff`,
+/// `AdmitAck` auto-install and `JobDispatcher<Workshop>` is provided on
+/// `Home::open()`.
 pub fn workshop_home(media: impl Media + 'static, config: HomeConfig) -> HomeBuilder<Workshop> {
-    HomeBuilder::new(media, config)
+    HomeBuilder::new(media, config).provide_from(JobDispatcher::open)
 }
 
 /// The label of `who`'s grant on the orders' rows.
 fn rows_label(who: EntityId) -> Vec<u8> {
-    format!("workshop.orders\0{who}").into_bytes()
+    format!("workshop.orders\0{}", who.diagnostic()).into_bytes()
 }

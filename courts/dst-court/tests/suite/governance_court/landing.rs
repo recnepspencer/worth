@@ -18,8 +18,8 @@ use worth_query_open::RamDisk;
 use worth_query_ops::OpsReadExt;
 
 use super::super::governed_home::{
-    self, administer, administrator, allow, Account, Debit, Edit, FiledIn, Folder, Item, Linked,
-    SetClock, LIFECYCLE, OPEN, SEALED, START,
+    self, administer, administrator, allow, EditLanding, Item, SeedLanding, SetClock, LIFECYCLE,
+    OPEN, START,
 };
 
 /// What the reader previews in one twin, and the public ids it knows.
@@ -103,18 +103,7 @@ fn preview(hiding: bool) -> Landed {
     );
     let author = home.session(admin).expect("a session opens");
     let (history, _) = author
-        .act(Run::fresh(admin, Edit {}), |w, _| {
-            let public = w.in_scope(OPEN);
-            let edited = public.insert(Item { amount: 1, cost: 1 })?;
-            let linked = public.insert(Item { amount: 1, cost: 1 })?;
-            let account = public.insert(Account { label: 1 })?;
-            let shown = w.in_scope(SEALED).insert(Item { amount: 1, cost: 1 })?;
-            let sealed = match hiding {
-                true => Some(w.in_scope(SEALED).insert(Item { amount: 1, cost: 1 })?),
-                false => None,
-            };
-            Ok((edited, linked, account, shown, sealed))
-        })
+        .act(Run::fresh(SeedLanding { hiding }))
         .and_then(Acted::executed)
         .expect("the history lands");
     let (edited, linked, account, shown, sealed) = history;
@@ -126,20 +115,13 @@ fn preview(hiding: bool) -> Landed {
     allow(&home, "reader review", reader, &[Ability::Enter], enter);
     author.branches().switch(review).expect("switches");
     let (debit, _) = author
-        .act(Run::fresh(admin, Edit {}), |w, _| {
-            w.set(edited, Item::AMOUNT, 5)?;
-            w.relate::<Linked>(edited, linked)?;
-            let debit = w
-                .in_scope(OPEN)
-                .insert_owned(account, Debit { slot: 0, amount: 3 })?;
-            if let Some(sealed) = sealed {
-                w.set(sealed, Item::AMOUNT, 9)?;
-                w.relate::<Linked>(shown, sealed)?;
-                let folder = w.in_scope(SEALED).insert(Folder { label: 1 })?;
-                w.relate::<FiledIn>(sealed, folder)?;
-            }
-            Ok(debit)
-        })
+        .act(Run::fresh(EditLanding {
+            edited,
+            linked,
+            account,
+            shown,
+            sealed,
+        }))
         .and_then(Acted::executed)
         .expect("the review edits land");
     let session = home.session(reader).expect("a session opens");

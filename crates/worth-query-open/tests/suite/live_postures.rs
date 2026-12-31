@@ -20,9 +20,9 @@ use worth_query_host::{
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
 
 use super::fixture::{
-    clock, config_at, editor_home, entrant, grant, open_on, part, principal, rights_on, text, Cad,
-    Doc, Docs, DriveEdit, Edit, FiledIn, Folder, Held, Part, PartsByName, RefusedReads, Seen,
-    EDITOR, SCOPE, VIEWER,
+    clock, config_at, editor_home, entrant, grant, open_on, principal, rights_on, text, Cad, Docs,
+    DriveEdit, DriveOp, DriveOps, Held, Part, PartsByName, RefusedReads, Seen, EDITOR, SCOPE,
+    VIEWER,
 };
 use super::live_revocation::{tells_nothing_hidden, told_beside};
 use super::posture_isolation::{drive_on, refile};
@@ -37,9 +37,12 @@ fn window(boundary: Timestamp, opening: bool) -> (Arc<ManualClock>, Home<Cad>, S
     );
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 2, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bolt"),
+            x: 2,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let reader = entrant(&home, "reader");
@@ -178,16 +181,26 @@ fn a_live_handle_tells_no_boundary_once_its_branch_is_closed_to_it() {
 fn told_beside_a_hidden_doc(refiled: bool, nth: u64) -> (Vec<String>, bool) {
     let clock = RefusedReads::new();
     let (_home, editor, reader, (_, second, shown)) = drive_on(config_at(clock.clone()));
-    let (third, hidden) = editor
-        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
-            let label = text("third");
-            let (third, doc) = (w.insert(Folder { label })?, w.insert(Doc { size: 9 })?);
-            w.relate::<FiledIn>(doc, second)?;
-            Ok((third, doc))
-        })
+    let res = editor
+        .act(Run::fresh(DriveEdit {
+            batch: DriveOps {
+                ops: vec![
+                    DriveOp::InsertFolder {
+                        scope: None,
+                        label: text("third"),
+                    },
+                    DriveOp::InsertFiledDoc {
+                        scope: None,
+                        folder: second,
+                        size: 9,
+                    },
+                ],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0;
+    let (third, hidden) = (res.folders[0], res.docs[0]);
     let posture = || reader.pin().unwrap().disclosure_fingerprint().unwrap();
     let mut filed = (second, third);
     told_beside(
@@ -196,9 +209,10 @@ fn told_beside_a_hidden_doc(refiled: bool, nth: u64) -> (Vec<String>, bool) {
         Docs,
         || {
             editor
-                .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
-                    w.set(shown, Doc::SIZE, 8)
-                })
+                .act(Run::fresh(crate::suite::fixture::SetDocSize {
+                    doc: shown,
+                    size: 8,
+                }))
                 .and_then(Acted::executed)
                 .unwrap();
         },

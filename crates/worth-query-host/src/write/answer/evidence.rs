@@ -49,7 +49,7 @@ impl DraftCore<'_> {
         worth_query_runtime::asking_set_value(&mut asking, Some(value));
         let payload = asking.encode()?;
         (self.tx.field_writes()).put(row, answer_aspect(layout.name()), payload)?;
-        self.log.wrote(layout.name());
+        self.log.wrote(layout.name(), self.active_action);
         Ok(())
     }
 

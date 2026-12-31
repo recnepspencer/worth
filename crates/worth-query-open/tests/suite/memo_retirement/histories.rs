@@ -11,7 +11,7 @@ fn trial(disk: &RamDisk, ran: &Ran) -> (Home<Press>, BranchId, Vec<Id>) {
     let ids = plates(&presser, 3);
     persist(&home, &presser.pin().unwrap(), &ids[..1]);
     let trial = presser.branches().create("trial").unwrap();
-    cut(&presser, trial, |d| d.insert(Plate { size: 9 }));
+    cut(&presser, trial, CutOp::Insert { size: 9 });
     persist(
         &home,
         &presser
@@ -67,7 +67,7 @@ fn a_memo_whose_commit_came_back_through_a_merge_stays_warm() {
     let ran = Ran::default();
     let (home, trial, ids) = trial(&disk, &ran);
     let presser = session(&home);
-    cut(&presser, MAIN, |d| d.insert(Plate { size: 50 }));
+    cut(&presser, MAIN, CutOp::Insert { size: 50 });
     persist(&home, &presser.pin().unwrap(), &ids);
     // The trial takes main in, then main moves to the trial's head: main's
     // earlier commit is now the second parent of its own head.
@@ -93,7 +93,7 @@ fn a_memo_of_undone_work_stays_while_a_redo_can_reach_it() {
     let home: Home<Press> = ran.open(&RamDisk::new(), config());
     let presser = session(&home);
     let ids = plates(&presser, 1);
-    cut(&presser, MAIN, |d| d.insert(Plate { size: 9 }));
+    cut(&presser, MAIN, CutOp::Insert { size: 9 });
     persist(&home, &presser.pin().unwrap(), &ids);
     ran.take();
     presser
@@ -112,7 +112,7 @@ fn a_memo_of_undone_work_stays_while_a_redo_can_reach_it() {
         .history()
         .undo(&presser.branch_head().unwrap())
         .unwrap();
-    cut(&presser, MAIN, |d| d.insert(Plate { size: 10 }));
+    cut(&presser, MAIN, CutOp::Insert { size: 10 });
     assert_eq!(retire(&home, WHOLE), step(1, 1), "main no longer holds it");
 }
 
@@ -122,14 +122,14 @@ fn a_commit_the_budget_cannot_decide_keeps_its_memo() {
     let home: Home<Press> = ran.open(&RamDisk::new(), config());
     let presser = session(&home);
     let ids = plates(&presser, 1);
-    cut(&presser, MAIN, |d| d.insert(Plate { size: 9 }));
+    cut(&presser, MAIN, CutOp::Insert { size: 9 });
     persist(&home, &presser.pin().unwrap(), &ids);
     presser
         .history()
         .undo(&presser.branch_head().unwrap())
         .unwrap();
     for size in 100..108 {
-        cut(&presser, MAIN, |d| d.insert(Plate { size }));
+        cut(&presser, MAIN, CutOp::Insert { size });
     }
     // Main's newer commits stand between its head and the undone one.
     for commits in [0, 1, 4] {
@@ -149,7 +149,7 @@ fn a_step_reads_no_commit_its_limit_does_not_allow() {
     for name in ["left", "right"] {
         let branch = presser.branches().create(name).unwrap();
         for size in 0..200 {
-            let id = cut(&presser, branch, |d| d.insert(Plate { size }));
+            let id = cut(&presser, branch, CutOp::Insert { size })[0];
             persist(
                 &home,
                 &presser
@@ -159,9 +159,9 @@ fn a_step_reads_no_commit_its_limit_does_not_allow() {
             );
             // Keep history traversal distinguishable from reading the tagged
             // observations, even when the memo rows span more pages.
-            cut(&presser, branch, |d| d.insert(Plate { size: 500 + size }));
+            cut(&presser, branch, CutOp::Insert { size: 500 + size });
         }
-        cut(&presser, branch, |d| d.insert(Plate { size: 999 }));
+        cut(&presser, branch, CutOp::Insert { size: 999 });
     }
     drop(presser);
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();

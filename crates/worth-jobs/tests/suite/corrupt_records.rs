@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use worth_id::Domain;
 use worth_jobs::{
-    AppendWebhook, ExternalCursor, InboxDelivery, JobAuthority, JobDispatch, JobHost, JobOptions,
-    PluginHost, PluginId, PluginManifest, WebhookInbox, WebhookReply,
+    AppendWebhook, ExternalCursor, InboxDelivery, JobDispatch, JobHost, PluginHost, PluginId,
+    PluginManifest, WebhookInbox, WebhookReply,
 };
 use worth_query_decl::lowering::Derivation;
 use worth_query_decl::{
@@ -23,15 +23,14 @@ use super::input_blobs::Restricted;
 use super::lifecycle::Proof;
 use super::output_families::{Field, Fields, Grid, ImportField, Solve, Tile, Tiles};
 use super::plugin_mart::{
-    self, Due, ErpEvents, Filing, Filings, Mart, Order, Orders, Request as MartRequest, ShipOrder,
-    Status, SyncOrder, Synced, Ticketing, Vault,
+    self, Due, ErpEvents, FileDue, Filing, Filings, Mart, Order, Orders, RequestSync, ShipOrder,
+    SyncOrder, Ticketing, Vault,
 };
 use super::plugin_world::{self, ERP};
 use super::staging_world::{Extract, Import, Single};
 use super::worker_control::{Archive, Artifact, Export, Scan};
 use super::world::{
-    checked, Briefing, Desk, Edit, Hold, Print, Quote, Render, Rendering, Renderings, Request,
-    Test, World, LEASE,
+    checked, Briefing, Desk, Hold, Print, Quote, Render, Rendering, Renderings, Test, World, LEASE,
 };
 
 const CORRUPT_STATE: u64 = 0xFE;
@@ -41,7 +40,7 @@ fn corrupt(raw: &mut RawJobRun) {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-#[worth(name = "worth.jobs.run", key(job))]
+#[worth(name = "worth.jobs.run", key(job), governed)]
 pub(super) struct RawJobRun {
     job: InlineBytes<32>,
     origin: u64,
@@ -78,7 +77,7 @@ pub(super) struct RawJobRun {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-#[worth(name = "worth.jobs.plugin", key(plugin, slot))]
+#[worth(name = "worth.jobs.plugin", key(plugin, slot), governed)]
 struct RawPluginRecord {
     plugin: InlineBytes<32>,
     slot: u64,
@@ -99,9 +98,7 @@ worth_program! {
     name: "desk",
     version: 1,
 
-
-
-    declare: [Quote, Rendering, Scan, Artifact, Restricted, Worker, Field, Tile, Request, Edit, Print, RawJobRun, Renderings, Fields, Tiles, JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>, JobDispatch<Proof>,
+    declare: [Quote, Rendering, Scan, Artifact, Restricted, Worker, Field, Tile, Print, RawJobRun, Renderings, Fields, Tiles, JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>, JobDispatch<Proof>,
         JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>, Briefing, Grid],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -111,9 +108,7 @@ worth_program! {
     name: "mart",
     version: 1,
 
-
-
-    declare: [Order, Vault, Due, Filing, MartRequest, Synced, Status, AppendWebhook, RawJobRun, RawPluginRecord, WebhookInbox, ExternalCursor, WebhookReply, Orders, Filings, JobDispatch<SyncOrder>, JobDispatch<ShipOrder>, InboxDelivery<ErpEvents>, Ticketing],
+    declare: [Order, Vault, Due, Filing, AppendWebhook, RawJobRun, RawPluginRecord, WebhookInbox, ExternalCursor, WebhookReply, Orders, Filings, JobDispatch<SyncOrder>, JobDispatch<ShipOrder>, InboxDelivery<ErpEvents>, Ticketing],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -180,7 +175,7 @@ fn open_mart_with_erp() -> Test<(RamDisk, HomeConfig, Home<Mart>, PluginId)> {
     )));
     let disk = RamDisk::new();
     let cfg = HomeConfig::new(plugin_world::HOME, clock, CursorKey::new([5; 32]));
-    let (home, _) = plugin_mart::checked(worth_query_open::HomeBuilder::<Mart>::new(
+    let (home, _) = plugin_mart::checked_mart(worth_query_open::HomeBuilder::<Mart>::new(
         RamMedia::new(&disk),
         cfg.clone(),
     ))
@@ -222,7 +217,7 @@ fn unknown_plugin_status_byte_is_refused_never_decoded_as_suspended() -> Test {
     tamper.close()?;
     drop(tamper);
 
-    let (home, _) = plugin_mart::checked(worth_query_open::HomeBuilder::<Mart>::new(
+    let (home, _) = plugin_mart::checked_mart(worth_query_open::HomeBuilder::<Mart>::new(
         RamMedia::new(&disk),
         cfg,
     ))
@@ -289,22 +284,19 @@ fn corrupt_job_dispatched_to_mismatched_plugin_lane_is_not_overwritten_as_refuse
             GrantTarget::Branch(MAIN),
         ))
     })?;
-    let options = JobOptions {
-        authority: JobAuthority::Workload(other_agent),
-        timeout: LEASE,
-        max_attempts: 2,
-    };
     let session = home.session(requester)?;
-    let filed = session.act(Run::fresh(requester, Synced {}), |d, _| {
-        d.in_scope(plugin_mart::SCOPE).insert(Due { order: 77 })
-    })?;
-    let due = filed.executed()?.0;
+    let due = session
+        .act(Run::fresh(FileDue { order: 77 }))?
+        .executed()?
+        .0;
     let jobs = JobHost::open(home.clone(), plugin_world::key("lease-signer")?)?;
     let (job, _) = session
-        .try_act::<_, _, worth_jobs::Error>(Run::fresh(due, MartRequest {}), |d, _| {
-            let asked = d.request_answer::<Filing>(due)?;
-            jobs.dispatch::<SyncOrder>(d, &asked, options)
-        })?
+        .act(Run::fresh(RequestSync {
+            due,
+            workload: other_agent.to_le_bytes(),
+            timeout_micros: u64::try_from(LEASE.as_micros()).unwrap_or(u64::MAX),
+            max_attempts: 2,
+        }))?
         .executed()?;
     drop(session);
     drop(jobs);
@@ -314,7 +306,7 @@ fn corrupt_job_dispatched_to_mismatched_plugin_lane_is_not_overwritten_as_refuse
         worth_query_open::HomeBuilder::<TamperMart>::new(RamMedia::new(&disk), cfg.clone());
     tamper_job(plugin_mart::checked(stored), job, corrupt)?;
 
-    let (home, _) = plugin_mart::checked(worth_query_open::HomeBuilder::<Mart>::new(
+    let (home, _) = plugin_mart::checked_mart(worth_query_open::HomeBuilder::<Mart>::new(
         RamMedia::new(&disk),
         cfg,
     ))
@@ -360,7 +352,9 @@ fn corrupt_job_attempt_checks_refuse_as_corrupt_not_stale_attempt() -> Test {
     let w2 = World::new()?;
     assert_eq!(w2.request(1, w2.workload())?, job);
     let mut w2 = w2.changed(|disk, cfg| {
-        let desk = worth_query_open::HomeBuilder::<Desk>::new(RamMedia::new(disk), cfg);
+        let desk = worth_query_open::HomeBuilder::<Desk>::new(RamMedia::new(disk), cfg)
+            .provide_from(worth_jobs::JobDispatcher::open)
+            .provide(super::world::DeskHooks::default());
         let (home, _) = checked(desk, &Hold::default()).open()?;
         let _ = home.govern(|tx| tx.set_principal(b"epoch-bump", true))?.0;
         Ok(home.close()?)

@@ -19,8 +19,8 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::{
     lowering::DisclosedField, worth_program, Ability, BoundedString, BranchAuthorization, EntityId,
-    EntityRef, Landing, QuorumExpr, RebacPolicy, ScopeKey, WorthAbilities, WorthAction,
-    WorthBranch, WorthEntity,
+    EntityRef, Landing, QuorumExpr, RebacPolicy, ScopeKey, WorthAbilities, WorthBranch,
+    WorthEntity,
 };
 use worth_query_host::{
     Acted, BranchId, Error, GrantTarget, Home, LandingOutcome, RefusalKind, Run, Session, Side,
@@ -48,9 +48,20 @@ pub struct Item {
     pub labels: BTreeSet<BoundedString<16>>,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "shop.edit", writes(Item))]
-pub struct Stock {}
+#[worth_query_host::action(name = "shop.edit", writes(Item))]
+pub fn stock_item(
+    w: &mut worth_query_host::Draft<'_, Shop, Stock>,
+    name: BoundedString<32>,
+    price: i64,
+) -> Result<EntityRef<Item>, Error> {
+    w.insert(Item {
+        name,
+        price,
+        labels: BTreeSet::from([text("alpha")]),
+    })
+}
+
+pub type Stock = StockItem;
 
 fn whole(_: &Landing) -> InvariantScope {
     InvariantScope::Table
@@ -118,12 +129,30 @@ impl WorthBranchPolicy for Pricing {
 #[worth(name = "draft", policy = Pricing)]
 pub struct Draft;
 
+#[worth_query_host::action(name = "shop.set_item_price", writes(Item::PRICE))]
+pub fn set_item_price(
+    d: &mut worth_query_host::Draft<'_, Shop, SetItemPrice>,
+    row: worth_query_decl::EntityRef<Item>,
+    value: i64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Item::PRICE, value)
+}
+
+#[worth_query_host::action(name = "shop.set_item_labels", writes(Item::LABELS))]
+pub fn set_item_labels(
+    d: &mut worth_query_host::Draft<'_, Shop, SetItemLabels>,
+    row: worth_query_decl::EntityRef<Item>,
+    value: BTreeSet<BoundedString<16>>,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Item::LABELS, value)
+}
+
 worth_program! {
     pub struct Shop;
     name: "shop",
 
 
-    declare: [Release, Pricing, Main, Draft, Item, ShopAbility, Stock],
+    declare: [Release, Pricing, Main, Draft, Item, ShopAbility, Stock, SetItemPrice, SetItemLabels],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -156,32 +185,19 @@ fn member(home: &Home<Shop>, name: &str, rows: &[Ability], main: &[Ability]) -> 
 }
 
 fn stock(session: &Session<Shop>, name: &str, price: i64) -> Result<EntityRef<Item>, Error> {
-    let item = Item {
+    let acted = session.act(Run::fresh(Stock {
         name: text(name),
         price,
-        labels: BTreeSet::from([text("alpha")]),
-    };
-    let acted = session.act(Run::fresh(session.principal(), Stock {}), |w, _| {
-        w.insert(item.clone_item())
-    });
+    }));
     acted.and_then(Acted::executed).map(|(item, _)| item)
-}
-
-impl Item {
-    fn clone_item(&self) -> Self {
-        Self {
-            name: self.name.clone(),
-            price: self.price,
-            labels: self.labels.clone(),
-        }
-    }
 }
 
 fn reprice(session: &Session<Shop>, item: EntityRef<Item>, price: i64) {
     session
-        .act(Run::fresh(session.principal(), Stock {}), |w, _| {
-            w.set(item, Item::PRICE, price)
-        })
+        .act(Run::fresh(SetItemPrice {
+            row: item,
+            value: price,
+        }))
         .and_then(Acted::executed)
         .unwrap();
 }
@@ -363,9 +379,10 @@ fn a_label_added_beside_the_first_triggers_the_label_rule() {
     let labels = BTreeSet::from([text("alpha"), text("zeta")]);
     let source = feature(&alice, |alice| {
         alice
-            .act(Run::fresh(alice.principal(), Stock {}), |w, _| {
-                w.set(bolt, Item::LABELS, labels.clone())
-            })
+            .act(Run::fresh(SetItemLabels {
+                row: bolt,
+                value: labels.clone(),
+            }))
             .and_then(Acted::executed)
             .unwrap();
     });

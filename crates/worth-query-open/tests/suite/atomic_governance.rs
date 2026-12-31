@@ -10,13 +10,28 @@ use worth_query_host::{Error, PrincipalStatus};
 use worth_query_ops::OpsSessionExt;
 use worth_query_ops::{OpsGovernanceTxExt, OpsGovernanceWriteExt};
 
-use super::fixture::Unit;
-use super::standing_races::{chain, landed, lapsing, refusal, unit, LENT, TTL};
+use super::fixture::{text, GovUnit};
+use super::standing_races::{chain, lapsing, refusal, LENT, TTL};
+
+fn gov_unit(per_metre: i64) -> GovUnit {
+    GovUnit {
+        code: text("mm"),
+        per_metre,
+        supplier: None,
+    }
+}
+
+fn landed(session: &worth_query_host::Session<super::fixture::Cad>) -> bool {
+    session
+        .record::<GovUnit>(&worth_query_decl::BoundedString::new("mm").unwrap())
+        .unwrap()
+        .is_some()
+}
 
 fn rate(c: &super::standing_races::Chain) -> i64 {
     let read = c
         .bot
-        .record::<Unit>(&worth_query_decl::BoundedString::new("mm").unwrap())
+        .record::<GovUnit>(&worth_query_decl::BoundedString::new("mm").unwrap())
         .unwrap();
     read.unwrap().decode().unwrap().per_metre
 }
@@ -32,7 +47,7 @@ fn principal_membership_and_record_land_together_and_move_postures() {
     let carol = c
         .home
         .govern(|g| {
-            g.put_record(unit(5))?;
+            g.put_record(gov_unit(5))?;
             let carol = g.set_principal(b"carol", true)?;
             g.set_member(carol, c.bob, true)?;
             Ok::<_, Error>(carol)
@@ -58,7 +73,7 @@ fn principal_membership_and_record_land_together_and_move_postures() {
 fn a_refused_governance_transaction_lands_nothing() {
     let c = chain(|g, _| g);
     let refused = c.home.govern(|g| {
-        g.put_record(unit(5))?;
+        g.put_record(gov_unit(5))?;
         let carol = g.set_principal(b"carol", true)?;
         g.set_member(carol, c.bob, true)?;
         Err::<(), _>(Error::lease_changed())
@@ -86,7 +101,7 @@ fn a_deactivation_landing_mid_attempt_reruns_and_refuses() {
                 .deactivate_principal(bob)
                 .unwrap();
         }
-        g.put_record(unit(5))
+        g.put_record(gov_unit(5))
     });
     let bob = c.bob;
     assert_eq!(
@@ -105,30 +120,32 @@ fn a_deactivation_landing_mid_attempt_reruns_and_refuses() {
 fn a_record_read_mid_attempt_reruns_on_the_record_that_landed() {
     let c = chain(|g, _| g);
     c.home
-        .govern(|g| g.put_record(unit(1)))
+        .govern(|g| g.put_record(gov_unit(1)))
         .map(|(answer, _)| answer)
         .unwrap();
     let mut seen = Vec::new();
     c.home
         .govern(|g| {
             let now = g
-                .record::<Unit>(&worth_query_decl::BoundedString::new("mm").unwrap())?
+                .record::<GovUnit>(&worth_query_decl::BoundedString::new("mm").unwrap())?
                 .expect("seeded");
             if seen.is_empty() {
                 c.home
-                    .govern(|g| g.put_record(unit(2)))
+                    .govern(|g| g.put_record(gov_unit(2)))
                     .map(|(answer, _)| answer)
                     .unwrap();
             }
             seen.push(now.per_metre);
-            g.put_record(unit(now.per_metre + 1))
+            g.put_record(gov_unit(now.per_metre + 1))
         })
         .map(|(answer, _)| answer)
         .unwrap();
     assert_eq!(seen, [1, 2], "no update is lost");
     assert_eq!(rate(&c), 3);
     c.home
-        .govern(|g| g.delete_record::<Unit>(&worth_query_decl::BoundedString::new("mm").unwrap()))
+        .govern(|g| {
+            g.delete_record::<GovUnit>(&worth_query_decl::BoundedString::new("mm").unwrap())
+        })
         .map(|(answer, _)| answer)
         .unwrap();
     assert!(!landed(&c.bot));
@@ -163,7 +180,7 @@ fn a_deadline_passing_before_the_seal_refuses_the_home_write() {
         if runs == 1 {
             c.time.advance(TTL).unwrap();
         }
-        g.put_record(unit(5))
+        g.put_record(gov_unit(5))
     });
     assert!(
         matches!(refused, Err(ref e) if e.code() == "REL_LEASE_CHANGED"),
@@ -188,7 +205,7 @@ fn a_grant_lapsing_before_the_seal_reruns_and_refuses_the_home_write() {
         if runs == 1 {
             c.time.advance(TTL).unwrap();
         }
-        g.put_record(unit(5))
+        g.put_record(gov_unit(5))
     });
     assert!(matches!(refusal(refused), Refusal::GrantWithdrawn { .. }));
     assert_eq!(runs, 2, "the lapse is judged again under the writer lock");

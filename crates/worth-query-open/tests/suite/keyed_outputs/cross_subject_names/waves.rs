@@ -9,13 +9,21 @@ pub(super) fn crated(w: &World, plans: &[(usize, &str)]) -> Result<(), Error> {
 
 pub(super) fn crate_on(w: &World, at: usize, plans: &[(usize, &str)]) -> Result<(), Error> {
     w.runs.lock().unwrap().clear();
-    let result =
-        w.s.act(Run::fresh(w.s.principal(), Arrange {}), |d, _| {
-            for &(shelf, plan) in plans {
-                d.set(w.shelves[shelf], Shelf::PARCELS, text(plan))?;
-            }
-            d.set(w.shelves[at], Shelf::CRATES, text("c=box"))
+    let mut ops: Vec<_> = plans
+        .iter()
+        .map(|&(shelf, plan)| ArrangeOp::SetShelfParcels {
+            shelf: w.shelves[shelf],
+            parcels: text(plan),
         })
+        .collect();
+    ops.push(ArrangeOp::SetShelfCrates {
+        shelf: w.shelves[at],
+        crates: text("c=box"),
+    });
+    let result =
+        w.s.act(Run::fresh(Arrange {
+            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+        }))
         .and_then(Acted::executed)
         .map(drop);
     // Pack supplies Holds to Stow. Even if the shelf plan changed too,

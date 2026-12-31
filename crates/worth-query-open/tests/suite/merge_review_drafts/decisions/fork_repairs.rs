@@ -4,24 +4,48 @@ use worth_query_ops::{OpsConflictReviewExt, OpsSessionBranchesExt};
 #[test]
 fn first_repair_on_a_fork_and_next_repair_on_the_draft_reopen_only_changed_parts() {
     let (_home, actor) = start();
-    let [x, y, z] = edit(&actor, |w| {
-        Ok([
-            w.insert(part("x", 0, 0))?,
-            w.insert(part("y", 0, 0))?,
-            w.insert(part("z", 0, 0))?,
-        ])
-    })
+    let res = edit(
+        &actor,
+        vec![
+            CadOp::InsertPart {
+                scope: None,
+                name: text("x"),
+                x: 0,
+                y: 0,
+                cost: None,
+                notes: None,
+            },
+            CadOp::InsertPart {
+                scope: None,
+                name: text("y"),
+                x: 0,
+                y: 0,
+                cost: None,
+                notes: None,
+            },
+            CadOp::InsertPart {
+                scope: None,
+                name: text("z"),
+                x: 0,
+                y: 0,
+                cost: None,
+                notes: None,
+            },
+        ],
+    )
     .unwrap();
+    let [x, y, z] = [res.parts[0], res.parts[1], res.parts[2]];
     let b = actor.branches();
     let design = b.create("design").unwrap();
     for (branch, value) in [(design, 2), (MAIN, 1)] {
         b.switch(branch).unwrap();
-        edit(&actor, |w| {
-            for part in [x, y, z] {
-                w.set(part, Part::X, value)?;
-            }
-            Ok(())
-        })
+        edit(
+            &actor,
+            [x, y, z]
+                .into_iter()
+                .map(|part| CadOp::SetPartX { part, x: value })
+                .collect(),
+        )
         .unwrap();
     }
     let earlier = b
@@ -52,7 +76,14 @@ fn first_repair_on_a_fork_and_next_repair_on_the_draft_reopen_only_changed_parts
     let draft = b.create("draft").unwrap();
     for (changed, value) in [(x, 3), (y, 4)] {
         b.switch(draft).unwrap();
-        edit(&actor, |w| w.set(changed, Part::X, value)).unwrap();
+        edit(
+            &actor,
+            vec![CadOp::SetPartX {
+                part: changed,
+                x: value,
+            }],
+        )
+        .unwrap();
         b.switch(MAIN).unwrap();
         let mut next = b
             .review(worth_query_host::ReviewTarget::Merge(draft))
@@ -101,7 +132,7 @@ fn only_a_disclosed_descendant_can_carry_identical_questions() {
             Rights::of(&[Ability::Read])
         };
         let other = b.create_withholding("other", withheld).unwrap();
-        edit(&actor, |w| w.set(bolt, Part::Y, 7)).unwrap();
+        edit(&actor, vec![CadOp::SetPartY { part: bolt, y: 7 }]).unwrap();
         let draft = b.create_withholding("draft", withheld).unwrap();
         b.switch(MAIN).unwrap();
         let old = b
@@ -153,7 +184,14 @@ fn moving_the_target_reopens_the_same_field_on_design_and_its_fork() {
     let b = actor.branches();
     for (branch, value) in [(design, 2), (MAIN, 1)] {
         b.switch(branch).unwrap();
-        edit(&actor, |w| w.set(bolt, Part::Y, value)).unwrap();
+        edit(
+            &actor,
+            vec![CadOp::SetPartY {
+                part: bolt,
+                y: value,
+            }],
+        )
+        .unwrap();
     }
     let old = b
         .review(worth_query_host::ReviewTarget::Merge(design))
@@ -169,9 +207,20 @@ fn moving_the_target_reopens_the_same_field_on_design_and_its_fork() {
     b.switch(design).unwrap();
     let draft = b.create("draft").unwrap();
     // The draft inherits the reviewed head, not this later tip.
-    edit(&actor, |w| w.insert(part("later", 0, 0))).unwrap();
+    edit(
+        &actor,
+        vec![CadOp::InsertPart {
+            scope: None,
+            name: text("later"),
+            x: 0,
+            y: 0,
+            cost: None,
+            notes: None,
+        }],
+    )
+    .unwrap();
     b.switch(MAIN).unwrap();
-    edit(&actor, |w| w.set(bolt, Part::Y, 3)).unwrap();
+    edit(&actor, vec![CadOp::SetPartY { part: bolt, y: 3 }]).unwrap();
     for source in [design, draft] {
         let mut now = b
             .review(worth_query_host::ReviewTarget::Merge(source))
@@ -259,7 +308,14 @@ fn refresh_replays_earlier_answers_before_reopening_a_changed_question() {
         for (branch, original, value) in [(source, 2, right), (MAIN, 1, left)] {
             b.switch(branch).unwrap();
             if value != original {
-                edit(&actor, |w| w.set(bolt, Part::X, value)).unwrap();
+                edit(
+                    &actor,
+                    vec![CadOp::SetPartX {
+                        part: bolt,
+                        x: value,
+                    }],
+                )
+                .unwrap();
             }
         }
         let reopened = second.refresh().unwrap();

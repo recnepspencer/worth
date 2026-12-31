@@ -35,13 +35,13 @@ pub(super) struct Holder(pub(super) NameHolder);
 impl fmt::Display for Holder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.0 {
-            NameHolder::Entity(entity) => write!(f, "entity {entity}"),
+            NameHolder::Entity(entity) => write!(f, "entity {}", entity.diagnostic()),
             NameHolder::Relation(edge) => write!(
                 f,
                 "the relation {} edge from {} to {}",
                 edge.relation(),
-                edge.from(),
-                edge.to()
+                edge.from().diagnostic(),
+                edge.to().diagnostic()
             ),
             NameHolder::Group => f.write_str("a group"),
         }

@@ -12,13 +12,19 @@ fn names_that_end_during_a_move_follow_the_warehouse() {
     let there = EDITED_ELSEWHERE[0];
     let who = w.s.principal();
     grant(&w.home, ("move", who), OWNER, GrantTarget::Scope(there));
-    w.s.act(Run::fresh(who, Arrange {}), |d, _| {
-        d.move_scope(w.warehouse, there)?;
-        for (shelf, plan) in [(0, ""), (1, "a<w#1"), (2, "b<w#2")] {
-            d.set(w.shelves[shelf], Shelf::PARCELS, text(plan))?;
-        }
-        Ok(())
-    })
+    let mut ops = vec![ArrangeOp::MoveWarehouseScope {
+        warehouse: w.warehouse,
+        scope: there.get(),
+    }];
+    for (shelf, plan) in [(0, ""), (1, "a<w#1"), (2, "b<w#2")] {
+        ops.push(ArrangeOp::SetShelfParcels {
+            shelf: w.shelves[shelf],
+            parcels: text(plan),
+        });
+    }
+    w.s.act(Run::fresh(Arrange {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
     .and_then(Acted::executed)
     .unwrap();
 

@@ -5,18 +5,17 @@
 //! commit with nothing written, and no schedule
 //! may fire such an action, since a firing has no subject to decide it on.
 
-use std::time::Duration;
-use worth_query_ops::OpsDraftExt;
+use std::sync::atomic::Ordering;
 use worth_query_ops::OpsSessionExt;
 
-use worth_query_decl::{Rights, Timestamp};
-use worth_query_host::{Acted, Grant, GrantTarget, Run, RunKey, SnapshotRead, TickSpan};
+use worth_query_decl::{EntityRef, Rights, Timestamp};
+use worth_query_host::{Acted, Draft, Error, Grant, GrantTarget, Run, RunKey, SnapshotRead};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
-use worth_query_ops::{MissedTicks, Temporal};
 
 use super::fixture::shop::{
-    approving, catalogued, home, member, revoke_approval, ApprovePo, Curate, PurchaseOrder, Shop,
-    ShopAbility, APPROVE_PO, CATALOG, FLOOR, WRITE,
+    approving, catalogued, home, home_with, member, revoke_approval, ApprovePo, Curate, CurateOp,
+    PurchaseOrder, ReviewPo, ScheduledApprovePo, ScheduledCurate, Shop, ShopAbility, ShopHooks,
+    APPROVE_PO, FLOOR, WRITE,
 };
 use super::fixture::{clock, HOME};
 
@@ -27,15 +26,11 @@ fn a_revoked_approver_replays_no_keyed_receipt() {
     let shown = approver.durable_shown().unwrap();
     let approve = || {
         let key = RunKey::unbounded([1; 32]).with_request([2; 32]);
-        approver.act(
-            worth_query_host::Run::reviewed(
-                shown.head(),
-                key,
-                po.id(),
-                super::fixture::shop::ReviewPo {},
-            ),
-            |w, _| w.set(po, PurchaseOrder::APPROVED, true),
-        )
+        approver.act(worth_query_host::Run::reviewed(
+            shown.head(),
+            key,
+            ReviewPo { po },
+        ))
     };
     assert!(matches!(approve().unwrap(), Acted::Executed(..)));
     assert!(matches!(approve().unwrap(), Acted::Replayed { .. }));
@@ -50,29 +45,21 @@ fn a_revoked_approver_replays_no_keyed_receipt() {
 #[test]
 fn a_revocation_landing_mid_attempt_refuses_the_approval_with_nothing_written() {
     for run in [None, Some(RunKey::unbounded([3; 32]).with_request([4; 32]))] {
-        let home = home();
+        let hooks = ShopHooks::default();
+        let home = home_with(hooks.clone());
         let (approver, po) = approving(&home);
-        let mut attempts = 0;
-        let refused = approver.act(
-            {
-                let request = Run::fresh(po, ApprovePo {});
-                match run {
-                    Some(key) => request.with_request_key(key),
-                    None => request,
-                }
-            },
-            |w, _| {
-                attempts += 1;
-                if attempts == 1 {
-                    // The action has been admitted and its transaction is open.
-                    // Join the competing publisher before letting this attempt seal.
-                    std::thread::scope(|scope| {
-                        scope.spawn(|| revoke_approval(&home));
-                    });
-                }
-                w.set(po, PurchaseOrder::APPROVED, true)
-            },
-        );
+        let req = Run::fresh(ApprovePo {
+            po,
+            pause_on_first: true,
+            advance_secs: 0,
+        });
+        let req = match run {
+            Some(key) => req.with_request_key(key),
+            None => req,
+        };
+        let refused = hooks
+            .approve_pause
+            .during(|| approver.act(req), || revoke_approval(&home));
         // The approver's authority moved under the attempt: its refusal is
         // withheld like any answer it decided.
         assert!(
@@ -83,18 +70,22 @@ fn a_revocation_landing_mid_attempt_refuses_the_approval_with_nothing_written() 
             !approver.pin().unwrap().view(po).unwrap().approved,
             "{run:?}"
         );
-        assert_eq!(attempts, 2, "{run:?}: the revocation reran the attempt");
+        assert_eq!(
+            hooks.approve_attempts.load(Ordering::SeqCst),
+            2,
+            "{run:?}: the revocation reran the attempt"
+        );
     }
 }
 
 #[test]
 fn an_approval_whose_grant_lapses_before_the_commit_seals_is_refused_with_nothing_written() {
     let clock = clock();
-    let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([7; 32]));
-    let (home, _) =
-        worth_query_open::HomeBuilder::<Shop>::new(RamMedia::new(&RamDisk::new()), config)
-            .open()
-            .unwrap();
+    let hooks = ShopHooks {
+        clock: Some(clock.clone()),
+        ..ShopHooks::default()
+    };
+    let home = home_with(hooks);
     let approver = member(&home, "approver", (WRITE, &[]));
     let id = worth_query_host::grant_named(b"approver until lapse");
     let lapses = Timestamp::from_unix_micros(5_000_000);
@@ -102,16 +93,18 @@ fn an_approval_whose_grant_lapses_before_the_commit_seals_is_refused_with_nothin
     let window = Grant::allow(id, approver.principal(), rights, GrantTarget::Scope(FLOOR));
     home.govern(|tx| tx.grant(&window.expiring_at(lapses)))
         .unwrap();
-    let (po, _) = approver
-        .act(Run::fresh(approver.principal(), Curate {}), |w, _| {
-            w.insert(PurchaseOrder { approved: false })
-        })
+    let (res, _) = approver
+        .act(Run::fresh(Curate {
+            op: CurateOp::InsertPurchaseOrder { approved: false },
+        }))
         .and_then(Acted::executed)
         .unwrap();
-    let refused = approver.act(Run::fresh(po, ApprovePo {}), |w, _| {
-        clock.advance(Duration::from_secs(10)).unwrap();
-        w.set(po, PurchaseOrder::APPROVED, true)
-    });
+    let po = res.po.unwrap();
+    let refused = approver.act(Run::fresh(ApprovePo {
+        po,
+        pause_on_first: false,
+        advance_secs: 10,
+    }));
     // The grant lapsed under the attempt: its refusal is withheld.
     assert!(matches!(refused, Ok(Acted::Withheld)), "{refused:?}");
     assert!(!approver.pin().unwrap().view(po).unwrap().approved);
@@ -122,26 +115,31 @@ fn a_subject_the_approver_may_not_see_refuses_as_an_absent_one() {
     let home = home();
     let (approver, po) = approving(&home);
     let (curator, _) = catalogued(&home);
-    let (hidden, _) = curator
-        .act(Run::fresh(curator.principal(), Curate {}), |w, _| {
-            w.in_scope(CATALOG)
-                .insert(PurchaseOrder { approved: false })
-        })
+    let hidden = curator
+        .act(Run::fresh(Curate {
+            op: CurateOp::InsertPurchaseOrderInCatalog { approved: false },
+        }))
         .and_then(Acted::executed)
+        .unwrap()
+        .0
+        .po
         .unwrap();
-    let (absent, _) = approver
-        .act(Run::fresh(approver.principal(), Curate {}), |w, _| {
-            let absent = w.insert(PurchaseOrder { approved: false })?;
-            w.delete(absent)?;
-            Ok(absent)
-        })
+    let absent = approver
+        .act(Run::fresh(Curate {
+            op: CurateOp::InsertAndDeletePurchaseOrder,
+        }))
         .and_then(Acted::executed)
+        .unwrap()
+        .0
+        .po
         .unwrap();
     let approve = |subject: worth_query_decl::EntityRef<PurchaseOrder>| {
         let refused = approver
-            .act(Run::fresh(subject, ApprovePo {}), |w, _| {
-                w.set(po, PurchaseOrder::APPROVED, true)
-            })
+            .act(Run::fresh(ApprovePo {
+                po: subject,
+                pause_on_first: false,
+                advance_secs: 0,
+            }))
             .and_then(Acted::executed)
             .map(drop);
         assert!(
@@ -154,21 +152,14 @@ fn a_subject_the_approver_may_not_see_refuses_as_an_absent_one() {
     assert!(!approver.pin().unwrap().view(po).unwrap().approved);
 }
 
-fn every_second() -> Temporal {
-    Temporal::Interval {
-        period: TickSpan::new(1_000_000).unwrap(),
-        missed: MissedTicks::CatchUpAll,
-    }
-}
-
 #[test]
 fn no_schedule_may_fire_an_action_that_requires_an_ability() {
     let opened = |media| {
         let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
-        worth_query_open::HomeBuilder::<Shop>::new(media, config)
+        worth_query_open::HomeBuilder::<Shop>::new(media, config).provide(ShopHooks::default())
     };
     let refused = opened(RamMedia::new(&RamDisk::new()))
-        .bind_schedule::<ApprovePo>(|_, _| Ok(()))
+        .bind_schedule::<ScheduledApprovePo>()
         .open()
         .map(drop);
     assert!(
@@ -179,14 +170,14 @@ fn no_schedule_may_fire_an_action_that_requires_an_ability() {
         "{refused:?}"
     );
     let (home, _) = opened(RamMedia::new(&RamDisk::new()))
-        .bind_schedule::<Curate>(|_, _| Ok(()))
+        .bind_schedule::<ScheduledCurate>()
         .open()
         .unwrap();
-    let (approver, po) = approving(&home);
+    let (approver, _) = approving(&home);
     let refused = approver
-        .act(Run::fresh(po, Curate {}), |w, _| {
-            w.schedule::<ApprovePo>(b"approve", every_second())
-        })
+        .act(Run::fresh(Curate {
+            op: CurateOp::ScheduleApprove,
+        }))
         .and_then(Acted::executed);
     assert!(
         matches!(
@@ -196,17 +187,37 @@ fn no_schedule_may_fire_an_action_that_requires_an_ability() {
         "{refused:?}"
     );
     approver
-        .act(Run::fresh(po, Curate {}), |w, _| {
-            w.schedule::<Curate>(b"curate", every_second())
-        })
+        .act(Run::fresh(Curate {
+            op: CurateOp::ScheduleCurate,
+        }))
         .and_then(Acted::executed)
         .unwrap();
 }
 
-#[derive(worth_query_decl::WorthAction)]
-#[worth(name = "shop.certify", writes(PurchaseOrder), requires = ShopAbility::ApprovePo,
-    fresh_auth(max_age_secs = 60, single_use))]
-pub struct Certify {}
+#[worth_query_host::action(
+    name = "shop.certify",
+    subject = po,
+    writes(PurchaseOrder),
+    requires = ShopAbility::ApprovePo,
+    fresh_auth(max_age_secs = 60, single_use)
+)]
+pub fn certify(
+    w: &mut Draft<'_, Certification, Certify>,
+    po: EntityRef<PurchaseOrder>,
+    write: bool,
+) -> Result<(), Error> {
+    if write {
+        w.set(po, PurchaseOrder::APPROVED, true)?;
+    }
+    Ok(())
+}
+
+#[worth_query_host::action(name = "shop.create", writes(PurchaseOrder))]
+pub fn create_order(
+    w: &mut Draft<'_, Certification, CreateOrder>,
+) -> Result<EntityRef<PurchaseOrder>, Error> {
+    w.insert(PurchaseOrder { approved: false })
+}
 
 worth_query_decl::worth_program! {
     pub struct Certification;
@@ -217,10 +228,6 @@ worth_query_decl::worth_program! {
     declare: [PurchaseOrder, ShopAbility, Certify, CreateOrder],
     authorization: worth_query_decl::BranchAuthorization::all_from(worth_query_decl::RebacPolicy::new()),
 }
-
-#[derive(worth_query_decl::WorthAction)]
-#[worth(name = "shop.create", writes(PurchaseOrder))]
-pub struct CreateOrder {}
 
 #[test]
 fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
@@ -235,9 +242,7 @@ fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
     let who = principal(&home, "certifier", &[EDITOR, &[APPROVE_PO]].concat());
     let session = home.session(who).unwrap();
     let (po, _) = session
-        .act(Run::fresh(who, CreateOrder {}), |w, _| {
-            w.insert(PurchaseOrder { approved: false })
-        })
+        .act(Run::fresh(CreateOrder {}))
         .and_then(Acted::executed)
         .unwrap();
     let proof = issuer()
@@ -258,17 +263,13 @@ fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
         )
         .unwrap();
     let gesture = session.begin_gesture().unwrap();
-    let result = gesture.act(Run::fresh(po, Certify {}).with_proof(&proof), |_, _| Ok(()));
+    let result = gesture.act(Run::fresh(Certify { po, write: false }).with_proof(&proof));
     assert!(
         matches!(result.map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(e))
         if matches!(*e, worth_relational::Error::EffectPosture { branch } if branch == gesture.branch()))
     );
     gesture.cancel().unwrap();
-    let certify = || {
-        session.act(Run::fresh(po, Certify {}).with_proof(&proof), |w, _| {
-            w.set(po, PurchaseOrder::APPROVED, true)
-        })
-    };
+    let certify = || session.act(Run::fresh(Certify { po, write: true }).with_proof(&proof));
     branches.switch(preview).unwrap();
     assert!(
         matches!(certify().map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(e))
@@ -297,9 +298,7 @@ fn action_requires_step_up_checks_the_declared_ability_without_write() {
             .unwrap();
     let writer = home.session(principal(&home, "writer", EDITOR)).unwrap();
     let (po, _) = writer
-        .act(Run::fresh(writer.principal(), CreateOrder {}), |w, _| {
-            w.insert(PurchaseOrder { approved: false })
-        })
+        .act(Run::fresh(CreateOrder {}))
         .and_then(Acted::executed)
         .unwrap();
     let who = principal(&home, "certifier", &[Ability::Read, APPROVE_PO]);
@@ -315,16 +314,12 @@ fn action_requires_step_up_checks_the_declared_ability_without_write() {
         .issue(&7, who, intent, [GrantTarget::Entity(po.id())])
         .unwrap();
     let certify = |proof| {
-        certifier.act(
-            {
-                let request = Run::fresh(po, Certify {});
-                match proof {
-                    Some(proof) => request.with_proof(proof),
-                    None => request,
-                }
-            },
-            |_, _| Ok(()),
-        )
+        let request = Run::fresh(Certify { po, write: false });
+        let request = match proof {
+            Some(proof) => request.with_proof(proof),
+            None => request,
+        };
+        certifier.act(request)
     };
     assert!(
         matches!(certify(None), Err(ref e) if e.category() == worth_query_host::ErrorKind::StepUpRequired)

@@ -286,20 +286,6 @@ pub trait SnapshotRead<P>: source::Source<P> {
         }
     }
 
-    fn probe<I: WorthIndex<On: WorthEntity>>(
-        &self,
-        probe: impl Into<I::Probe>,
-    ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
-    where
-        P: Declares<Index, I>,
-    {
-        let raw = I::lower_probe(probe.into())?;
-        match self.door() {
-            source::Door::Pin(pin) => pin.probe::<I>(&raw),
-            source::Door::Confined(c) => c.probe::<I>(&raw),
-        }
-    }
-
     neighborhood!(neighbors, From, To, Out);
     neighborhood!(neighbors_in, To, From, In);
 

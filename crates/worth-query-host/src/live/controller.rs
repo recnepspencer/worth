@@ -19,7 +19,7 @@ pub struct LiveStreamController<P> {
     program: std::marker::PhantomData<fn() -> P>,
 }
 
-impl<P> Session<P> {
+impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     /// Multiplex queries on this session's current branch and purpose.
     /// Later session switches cannot retarget an existing audience.
     #[inline]

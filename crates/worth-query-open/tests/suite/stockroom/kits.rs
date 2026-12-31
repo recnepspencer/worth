@@ -35,9 +35,185 @@ pub struct Line {
     pub quantity: u64,
 }
 
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "kits.op")]
+#[repr(u8)]
+pub enum KitOp {
+    InScope {
+        scope: ScopeKey,
+    } = 1,
+    InsertItem {
+        tare: u64,
+        tags: u32,
+    } = 2,
+    SetItemTare {
+        item: EntityRef<Item>,
+        tare: u64,
+    } = 3,
+    SetItemNote {
+        item: EntityRef<Item>,
+        note: u64,
+    } = 4,
+    RelateLine {
+        from: EntityRef<Item>,
+        to: EntityRef<Item>,
+        quantity: u64,
+    } = 5,
+    RelateByIdx {
+        from_idx: u32,
+        to_idx: u32,
+        quantity: u64,
+    } = 6,
+    RelateLastToItem {
+        to: EntityRef<Item>,
+        quantity: u64,
+    } = 7,
+    SetLineQuantity {
+        id: worth_query_decl::EntityId,
+        quantity: u64,
+    } = 8,
+    RewireLine {
+        id: worth_query_decl::EntityId,
+        from: EntityRef<Item>,
+        to: EntityRef<Item>,
+    } = 9,
+    BuildDeepDiamond = 10,
+    InsertScopedChildren {
+        root: EntityRef<Item>,
+        count: u32,
+        part_scope: ScopeKey,
+        line_scope: ScopeKey,
+        tare: u64,
+        tags: u32,
+    } = 11,
+    InsertFiveTaggedPairs = 12,
+}
+
+#[derive(Debug, Default)]
+pub struct KitOut {
+    pub items: Vec<EntityRef<Item>>,
+    pub lines: Vec<worth_query_decl::lowering::RelationId<Line>>,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "kits.edit", writes(Item, Line))]
-pub struct Edit {}
+pub struct Edit {
+    pub ops: worth_query_decl::BoundedVec<KitOp, 4096>,
+}
+
+impl Edit {
+    pub fn ops(ops: impl Into<Vec<KitOp>>) -> Self {
+        Self {
+            ops: worth_query_decl::BoundedVec::new(ops.into()).unwrap(),
+        }
+    }
+}
+
+impl<P> worth_query_host::InstalledAction<P> for Edit
+where
+    P: worth_query_decl::lowering::ProgramScope
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Item>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Relation, Line>,
+{
+    type Output = KitOut;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut Draft<'_, P, Self>,
+        input: Self,
+        _resources: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let mut out = KitOut::default();
+        for op in input.ops.as_slice().iter().cloned() {
+            match op {
+                KitOp::InScope { scope } => {
+                    d.in_scope(scope);
+                }
+                KitOp::InsertItem { tare, tags } => {
+                    out.items.push(d.insert(item(tare, tags))?);
+                }
+                KitOp::SetItemTare { item, tare } => d.set(item, Item::TARE, tare)?,
+                KitOp::SetItemNote { item, note } => d.set(item, Item::NOTE, note)?,
+                KitOp::RelateLine { from, to, quantity } => {
+                    out.lines
+                        .push(d.relate_identified(from, to, Line { quantity })?);
+                }
+                KitOp::RelateByIdx {
+                    from_idx,
+                    to_idx,
+                    quantity,
+                } => {
+                    let from = out.items[from_idx as usize];
+                    let to = out.items[to_idx as usize];
+                    out.lines
+                        .push(d.relate_identified(from, to, Line { quantity })?);
+                }
+                KitOp::RelateLastToItem { to, quantity } => {
+                    let from = *out.items.last().unwrap();
+                    out.lines
+                        .push(d.relate_identified(from, to, Line { quantity })?);
+                }
+                KitOp::SetLineQuantity { id, quantity } => {
+                    let edge = worth_query_decl::lowering::RelationId::<Line>::new(id)?;
+                    d.set_payload(edge, Line::QUANTITY, quantity)?;
+                }
+                KitOp::RewireLine { id, from, to } => {
+                    let edge = worth_query_decl::lowering::RelationId::<Line>::new(id)?;
+                    d.rewire(edge, from, to)?;
+                }
+                KitOp::BuildDeepDiamond => {
+                    let root = d.insert(item(0, 0))?;
+                    let mut head = root;
+                    for _ in 0..60 {
+                        let child = d.insert(item(0, 0))?;
+                        d.relate_identified(head, child, Line { quantity: 1 })?;
+                        head = child;
+                    }
+                    let left = d.insert(item(0, 0))?;
+                    let right = d.insert(item(0, 0))?;
+                    let leaf = d.insert(item(1, 4))?;
+                    for (a, b, quantity) in [
+                        (head, left, 2),
+                        (head, right, 3),
+                        (left, leaf, 5),
+                        (right, leaf, 7),
+                    ] {
+                        d.relate_identified(a, b, Line { quantity })?;
+                    }
+                    out.items.push(root);
+                    out.items.push(leaf);
+                }
+                KitOp::InsertScopedChildren {
+                    root,
+                    count,
+                    part_scope,
+                    line_scope,
+                    tare,
+                    tags,
+                } => {
+                    for _ in 0..count {
+                        let part = d.in_scope(part_scope).insert(item(tare, tags))?;
+                        d.in_scope(line_scope).relate_identified(
+                            root,
+                            part,
+                            Line { quantity: 1 },
+                        )?;
+                        out.items.push(part);
+                    }
+                }
+                KitOp::InsertFiveTaggedPairs => {
+                    for bits in [u32::MAX, u32::MAX, u32::MAX, u32::MAX, 1] {
+                        let root = d.insert(item(1, 0))?;
+                        let child = d.insert(item(2, bits))?;
+                        d.relate_identified(root, child, Line { quantity: 3 })?;
+                        out.items.push(root);
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
 #[worth(name = "kits.grams")]
@@ -162,11 +338,8 @@ fn builder(disk: &RamDisk) -> HomeBuilder<Kits> {
     worth_query_open::HomeBuilder::<Kits>::new(RamMedia::new(disk), config())
         .bind_released_fold::<Policy>()
 }
-fn edit<T>(
-    s: &Session<Kits>,
-    mut f: impl FnMut(&mut Draft<'_, Kits, Edit>) -> Result<T, Error>,
-) -> T {
-    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
+fn edit(s: &Session<Kits>, ops: impl Into<Vec<KitOp>>) -> KitOut {
+    s.act(Run::fresh(Edit::ops(ops)))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -193,27 +366,8 @@ fn deep_diamond_defers_publication_until_all_work_succeeds_and_reuses_cold_answe
         let home = builder(&disk).open().unwrap().0;
         let who = principal(&home, "builder", OWNER);
         let session = home.session(who).unwrap();
-        let (root, leaf) = edit(&session, |d| {
-            let root = d.insert(item(0, 0))?;
-            let mut head = root;
-            for _ in 0..60 {
-                let child = d.insert(item(0, 0))?;
-                d.relate_identified(head, child, Line { quantity: 1 })?;
-                head = child;
-            }
-            let left = d.insert(item(0, 0))?;
-            let right = d.insert(item(0, 0))?;
-            let leaf = d.insert(item(1, 4))?;
-            for (a, b, quantity) in [
-                (head, left, 2),
-                (head, right, 3),
-                (left, leaf, 5),
-                (right, leaf, 7),
-            ] {
-                d.relate_identified(a, b, Line { quantity })?;
-            }
-            Ok((root, leaf))
-        });
+        let seeded = edit(&session, [KitOp::BuildDeepDiamond]);
+        let (root, leaf) = (seeded.items[0], seeded.items[1]);
         let pin = session.pin().unwrap();
         let writer = worth_query_ops::OpsHome::new(&home).memo_writer();
         let stop = CancellationSource::new();
@@ -306,7 +460,13 @@ fn deep_diamond_defers_publication_until_all_work_succeeds_and_reuses_cold_answe
             .inherited,
         4
     );
-    edit(&session, |d| d.set(leaf, Item::NOTE, 9));
+    edit(
+        &session,
+        [KitOp::SetItemNote {
+            item: leaf,
+            note: 9,
+        }],
+    );
     let next = session.pin().unwrap();
     assert_eq!(
         run(&next, |w| w.fold::<Mass>(root)),
@@ -319,7 +479,13 @@ fn deep_diamond_defers_publication_until_all_work_succeeds_and_reuses_cold_answe
             .misses,
         0
     );
-    edit(&session, |d| d.set(leaf, Item::TARE, 2));
+    edit(
+        &session,
+        [KitOp::SetItemTare {
+            item: leaf,
+            tare: 2,
+        }],
+    );
     refold();
     assert_eq!(
         worth_query_ops::OpsHome::new(&home)
@@ -328,7 +494,13 @@ fn deep_diamond_defers_publication_until_all_work_succeeds_and_reuses_cold_answe
             .misses,
         64
     );
-    edit(&session, |d| d.set(leaf, Item::TARE, 0));
+    edit(
+        &session,
+        [KitOp::SetItemTare {
+            item: leaf,
+            tare: 0,
+        }],
+    );
     refold();
     let model = include_str!("../../../../../proofs/lean/relational/RelationFold.lean");
     assert!(
@@ -349,7 +521,7 @@ fn hidden_targets_only_change_declared_answers_and_public_wakes() {
         OWNER,
         GrantTarget::Scope(private),
     );
-    let root = edit(&editor, |d| d.insert(item(7, 0)));
+    let root = edit(&editor, [KitOp::InsertItem { tare: 7, tags: 0 }]).items[0];
     let mut watch = reader.live_released::<Policy>(root).unwrap();
     let wakes = Arc::new(AtomicUsize::new(0));
     let counter = wakes.clone();
@@ -369,19 +541,21 @@ fn hidden_targets_only_change_declared_answers_and_public_wakes() {
         run(&p, |w| shipping.poll(w.work())),
         Frame::Reset(Reduced::Complete(Grams(7)))
     );
-    for count in [1, 2] {
-        let hidden = edit(&editor, |d| {
-            let mut last = root;
-            for _ in 0..count {
-                last = d.in_scope(private).insert(item(91, 8))?;
-                d.in_scope(ScopeKey::DEFAULT).relate_identified(
-                    root,
-                    last,
-                    Line { quantity: 1 },
-                )?;
-            }
-            Ok(last)
-        });
+    for count in [1_u32, 2] {
+        let hidden = *edit(
+            &editor,
+            [KitOp::InsertScopedChildren {
+                root,
+                count,
+                part_scope: private,
+                line_scope: ScopeKey::DEFAULT,
+                tare: 91,
+                tags: 8,
+            }],
+        )
+        .items
+        .last()
+        .unwrap();
         let pin = reader.pin().unwrap();
         assert_eq!(pin.released_fold::<Policy>(hidden).unwrap(), None);
         assert_eq!(

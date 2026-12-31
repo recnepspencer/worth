@@ -1,3 +1,19 @@
+error[E0277]: the trait bound `P: worth_query_decl::program::ProgramScope` is not satisfied
+ --> tests/suite/ui/backup_audit.rs:3:24
+  |
+3 | fn export<P>(session: &Session<P>, interval: AuditInterval) {
+  |                        ^^^^^^^^^^ the trait `worth_query_decl::program::ProgramScope` is not implemented for `P`
+  |
+note: required by a bound in `Session`
+ --> $WORKSPACE/crates/worth-query-host/src/session/mod.rs
+  |
+  | pub struct Session<P: ProgramScope> {
+  |                       ^^^^^^^^^^^^ required by this bound in `Session`
+help: consider restricting type parameter `P` with trait `ProgramScope`
+  |
+3 | fn export<P: worth_query_decl::program::ProgramScope>(session: &Session<P>, interval: AuditInterval) {
+  |            +++++++++++++++++++++++++++++++++++++++++
+
 error[E0599]: no method named `export_audit` found for reference `&Session<P>` in the current scope
  --> tests/suite/ui/backup_audit.rs:4:13
   |

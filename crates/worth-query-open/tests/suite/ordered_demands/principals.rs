@@ -2,12 +2,12 @@
 //! the reader may see, share nothing across principals, and are fenced by
 //! the same release as the parent.
 use worth_query_decl::ScopeKey;
-use worth_query_host::{GrantTarget, Home, Session, SnapshotRead};
+use worth_query_host::{GrantTarget, Home, Session};
 use worth_query_open::RamDisk;
 
 use super::program::{
-    boarded, brought, built, edit, measured, observe, region, report, request, solid, workers,
-    Areas, Assembly, Board, Contact, Fan, Gauge, Runs, Solid,
+    apply, boarded, brought, built, f, measured, observe, region, report, request, workers, Areas,
+    Assembly, AssemblyOp, Board, Fan, Gauge, Runs,
 };
 use crate::suite::fixture::{config, grant, principal, Interlude, EDITOR, SCOPE, VIEWER};
 
@@ -26,26 +26,43 @@ fn hidden_rows_and_edges_change_no_answer_and_rerun_no_child() {
         let reader = home.session(principal(&home, "reader", EDITOR)).unwrap();
         let mut seen = vec![observe(&home, &reader, &board, true)];
         // Every range and predicate the children read gains a hidden match.
-        let secret = edit(&editor, |d| {
-            if !hidden {
-                d.insert(solid(50., 9))?;
-                return Ok(None);
-            }
-            let secret = d.in_scope(PRIVATE).insert(solid(0., 1))?;
-            for owner in [1, 2, 3] {
-                d.relate::<Contact>(board.ids[owner], secret)?;
-                d.relate::<Contact>(secret, board.ids[owner])?;
-            }
-            Ok(Some(secret))
-        });
+        let secret = if !hidden {
+            apply(
+                &editor,
+                vec![AssemblyOp::InsertSolid {
+                    scope: None,
+                    x: f(50.),
+                    height: 9,
+                }],
+            );
+            None
+        } else {
+            Some(
+                apply(
+                    &editor,
+                    vec![AssemblyOp::SeedPrivateContacts {
+                        scope: PRIVATE.get(),
+                        owners: vec![board.ids[1], board.ids[2], board.ids[3]],
+                    }],
+                )[0],
+            )
+        };
         seen.push(observe(&home, &reader, &board, true));
         // The same children computed afresh with the hidden rows present.
         let fresh = home.session(principal(&home, "fresh", EDITOR)).unwrap();
         seen.push(observe(&home, &fresh, &board, true));
-        edit(&editor, |d| match secret {
-            Some(secret) => d.set(secret, Solid::HEIGHT, 2),
-            None => d.insert(solid(50., 9)).map(drop),
-        });
+        let op = match secret {
+            Some(secret) => AssemblyOp::SetSolidHeight {
+                id: secret,
+                height: 2,
+            },
+            None => AssemblyOp::InsertSolid {
+                scope: None,
+                x: f(50.),
+                height: 9,
+            },
+        };
+        apply(&editor, vec![op]);
         seen.push(observe(&home, &reader, &board, true));
         seen
     };

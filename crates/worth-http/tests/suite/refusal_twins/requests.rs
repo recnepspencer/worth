@@ -3,7 +3,7 @@
 use serde_json::json;
 use worth_http::*;
 use worth_query_decl::{BoundedString, EntityId, EntityRef, Timestamp};
-use worth_query_host::{Draft, Error as Refused, Precondition, Run, RunKey, MAIN};
+use worth_query_host::{Draft, Error as Refused, Precondition, MAIN};
 use worth_query_ops::OpsDraftAdvancedExt;
 
 use super::super::bank::caller;
@@ -93,10 +93,6 @@ impl ActionCodec<AboutOp> for About {
         let target = EntityRef::new(EntityId::from_le_bytes(bytes)).map_err(|_| Error::Invalid)?;
         Ok(AboutOp { target })
     }
-
-    fn subject(input: &AboutOp, _: EntityId) -> EntityId {
-        input.target.id()
-    }
 }
 
 struct Auth;
@@ -109,7 +105,7 @@ impl HttpAuthenticator for Auth {
     }
 }
 
-fn apply(d: &mut Draft<'_, Twin, EditOp>, what: &str, rows: Rows) -> Result<(), Refused> {
+pub fn apply(d: &mut Draft<'_, Twin, EditOp>, what: &str, rows: Rows) -> Result<(), Refused> {
     let Rows {
         shown,
         other,
@@ -156,29 +152,10 @@ fn apply(d: &mut Draft<'_, Twin, EditOp>, what: &str, rows: Rows) -> Result<(), 
 }
 
 pub fn server(world: &World) -> Test<WorthHttpServer<Twin>> {
-    let (rows, stale) = (world.rows, world.stale);
-    let clerk = world.home.session(world.clerk.principal())?;
+    let rows = world.rows;
     let mut routes = WorthHttpRouter::<Twin>::new();
-    routes.action::<EditOp, Wire>("/edit", move |d, input| {
-        if input.what.as_str() == "expect a moved head" {
-            clerk
-                .act(
-                    Run::reviewed(
-                        &stale,
-                        RunKey::unbounded([8; 32]),
-                        clerk.principal(),
-                        super::program::Review {},
-                    ),
-                    |_, _| Err::<(), _>(Refused::live_closed()),
-                )?
-                .executed()?;
-            return Ok(());
-        }
-        Ok(apply(d, input.what.as_str(), rows)?)
-    })?;
-    routes.action::<AboutOp, About>("/about", move |d, _| {
-        Ok(d.set(rows.other, Note::LABEL, 6)?)
-    })?;
+    routes.action::<EditOp, Wire>("/edit")?;
+    routes.action::<AboutOp, About>("/about")?;
     for (path, row) in [("/hidden-file", rows.hidden), ("/shown-file", rows.shown)] {
         let target = BlobTarget::Fixed(MAIN, row);
         routes.blob::<Edit, _, _, _>(path, target, Note::FILE, [6; 32])?;

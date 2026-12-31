@@ -38,9 +38,18 @@ pub struct Touch {
     reads(Block::LOAD, OtherBlock::LOAD))]
 pub struct Find;
 
-#[derive(WorthAction)]
-#[worth(name = "stack.edit", writes(Block))]
-pub struct Edit {}
+#[worth_query_host::action(name = "stack.edit", writes(Block))]
+pub fn edit(
+    d: &mut worth_query_host::Draft<'_, Stack, Edit>,
+) -> Result<(), worth_query_host::Error> {
+    for x in [0.0, 0.5] {
+        d.insert(Block {
+            area: cube([x, 0.0, 0.0], 1.0),
+            load: 3,
+        })?;
+    }
+    Ok(())
+}
 
 worth_program! {
     pub struct Stack;
@@ -76,15 +85,7 @@ fn a_caught_read_through_another_declaration_settles_no_pair() {
         let who = principal(&home, "stacker", EDITOR);
         let session = home.session(who).unwrap();
         let before = session.pin().unwrap().commit();
-        let result = session.act(Run::fresh(who, Edit {}), |d, _| {
-            for x in [0.0, 0.5] {
-                d.insert(Block {
-                    area: cube([x, 0.0, 0.0], 1.0),
-                    load: 3,
-                })?;
-            }
-            Ok(())
-        });
+        let result = session.act(Run::fresh(Edit {}));
         if other {
             assert!(
                 matches!(result, Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE"),

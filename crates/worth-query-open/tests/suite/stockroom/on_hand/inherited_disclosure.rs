@@ -39,9 +39,13 @@ fn equal_cost_replays_the_current_member_deadline_on_a_memo_hit() -> Result<(), 
     for end in [None, Some(1_000_004), Some(1_000_002)] {
         let until = end.map(Timestamp::from_unix_micros);
         if until.is_some() {
-            s.act(Run::fresh(s.principal(), Post {}), |d, _| {
-                d.set(entry, Movement::UNTIL, until)
-            })?
+            s.act(Run::fresh(Post {
+                ops: worth_query_decl::BoundedVec::new(vec![PostOp::SetMovementUntil {
+                    movement: entry,
+                    until,
+                }])
+                .unwrap(),
+            }))?
             .executed()?;
         }
         let offer = offered(&mut display);
@@ -68,9 +72,13 @@ fn equal_required_output_inherits_the_current_reduction_deadline() -> Result<(),
     let mut display = s.live_display()?;
     for end in [1_000_004, 1_000_002] {
         let until = Some(Timestamp::from_unix_micros(end));
-        s.act(Run::fresh(s.principal(), Post {}), |d, _| {
-            d.set(entry, Movement::UNTIL, until)
-        })?
+        s.act(Run::fresh(Post {
+            ops: worth_query_decl::BoundedVec::new(vec![PostOp::SetMovementUntil {
+                movement: entry,
+                until,
+            }])
+            .unwrap(),
+        }))?
         .executed()?;
         let offer = offered(&mut display);
         assert_eq!(

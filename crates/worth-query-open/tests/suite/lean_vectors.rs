@@ -8,9 +8,9 @@ use worth_query_host::{Acted, Grant, GrantTarget, Home, Run, Session, SnapshotRe
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::PinnedSnapshotOpsExt;
 
-use super::fixture::{config, entrant, open_on, part, Cad, Edit, Part, EDITOR, SCOPE, VIEWER};
+use super::fixture::{config, entrant, open_on, Cad, Part, EDITOR, SCOPE, VIEWER};
 use super::tier_one_producers::{
-    builder, complete, principal, Edit as SheetEdit, Locked, Lockers, Panel, UnitPrice,
+    builder, complete, principal, InsertPanel, Locked, Lockers, Panel, UnitPrice,
 };
 
 const EXPOSURE: &str = include_str!("../../../../proofs/lean/HostSoundness/Tier1Exposure.lean");
@@ -121,15 +121,12 @@ fn register(subject: u64, reads: &[(u64, u64)]) -> (bool, Option<u64>) {
         });
         let (home, _) = neighbour.open().unwrap();
         let editor = principal(&home, "editor", EDITOR);
-        let row = || Panel {
-            width: 1,
-            height: 1,
-            cost: 1,
-        };
         let refused = editor
-            .act(Run::fresh(editor.principal(), SheetEdit {}), |w, _| {
-                w.insert(row())
-            })
+            .act(Run::fresh(InsertPanel {
+                width: 1,
+                height: 1,
+                cost: 1,
+            }))
             .and_then(Acted::executed);
         assert!(matches!(
             refused,
@@ -143,15 +140,12 @@ fn register(subject: u64, reads: &[(u64, u64)]) -> (bool, Option<u64>) {
     assert_eq!(policies, [0, 1], "a subject-row read of Panel's fields");
     let (home, _) = complete().open().unwrap();
     let editor = principal(&home, "editor", EDITOR);
-    let row = || Panel {
-        width: 3,
-        height: 4,
-        cost: 1200,
-    };
     let id = editor
-        .act(Run::fresh(editor.principal(), SheetEdit {}), |w, _| {
-            w.insert(row())
-        })
+        .act(Run::fresh(InsertPanel {
+            width: 3,
+            height: 4,
+            cost: 1200,
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0;
@@ -233,9 +227,12 @@ fn alice_home() -> (Home<Cad>, Session<Cad>, EntityRef<Part>, (u64, u64)) {
         .session(super::fixture::principal(&home, "editor", EDITOR))
         .unwrap();
     let row = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("row59", 5, 9))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("row59"),
+            x: 5,
+            y: 9,
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0;

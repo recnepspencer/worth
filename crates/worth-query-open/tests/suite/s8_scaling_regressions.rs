@@ -6,16 +6,18 @@
 //!   observationally identical `diff_from` / `edge_diff_from` answers and errors.
 
 use std::sync::Arc;
+use worth_query_decl::lowering::ProgramScope;
 use worth_query_ops::OpsReadExt;
 
-use worth_query_decl::lowering::{Action, Declares};
+use worth_query_decl::lowering::{Action, Declares, Entity, Relation};
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, Hop, PathRule,
-    PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthEntity, WorthProgram,
-    WorthQuery,
+    PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthBinaryValue,
+    WorthEntity, WorthProgram, WorthQuery,
 };
 use worth_query_host::{
-    Acted, Error, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN,
+    Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, Run, Session,
+    SnapshotRead, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
@@ -46,9 +48,100 @@ pub struct Conflict;
 #[worth(name = "s8reg.all_nodes", from = Node, public, order_by(label))]
 pub struct AllNodes;
 
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "s8reg.op")]
+#[repr(u8)]
+pub enum MutateOp {
+    MixedBatch {
+        interleave_private: bool,
+    } = 1,
+    SeedChainAndPair = 2,
+    RelateConflict {
+        from: EntityRef<Node>,
+        to: EntityRef<Node>,
+    } = 3,
+    SeedChainAndSink = 4,
+    InsertSink = 5,
+    AddHiddenConflicts {
+        target: EntityRef<Node>,
+        count: u32,
+    } = 6,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "s8reg.mutate", writes(Node, Parent, Conflict))]
-pub struct Mutate {}
+pub struct Mutate {
+    pub scope: ScopeKey,
+    pub op: MutateOp,
+}
+
+impl<P> InstalledAction<P> for Mutate
+where
+    P: ProgramScope
+        + Declares<Entity, Node>
+        + Declares<Relation, Parent>
+        + Declares<Relation, Conflict>,
+{
+    type Output = Vec<EntityRef<Node>>;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut Draft<'_, P, Self>,
+        input: Self,
+        _resources: &P::Resources,
+    ) -> Result<Vec<EntityRef<Node>>, Error> {
+        d.in_scope(input.scope);
+        match input.op {
+            MutateOp::MixedBatch { interleave_private } => {
+                let a = d.insert(node("pub-00"))?;
+                assert_eq!(a.id().slot() >> 63, 0, "bit 63 must stay cleared");
+                if interleave_private {
+                    d.in_scope(private_scope());
+                    for i in 0..12 {
+                        let h = d.insert(node(&format!("priv-{i:02}")))?;
+                        assert_eq!(h.id().slot() >> 63, 0, "bit 63 must stay cleared");
+                    }
+                    d.in_scope(public_scope());
+                }
+                for i in 1..16 {
+                    let p = d.insert(node(&format!("pub-{i:02}")))?;
+                    assert_eq!(p.id().slot() >> 63, 0, "bit 63 must stay cleared");
+                }
+                Ok(Vec::new())
+            }
+            MutateOp::SeedChainAndPair => {
+                let a = d.insert(node("priv-a"))?;
+                let b = d.insert(node("priv-b"))?;
+                let c = d.insert(node("priv-c"))?;
+                let x = d.insert(node("priv-x"))?;
+                let y = d.insert(node("priv-y"))?;
+                d.relate::<Parent>(a, b)?;
+                d.relate::<Parent>(b, c)?;
+                Ok(vec![a, x, y])
+            }
+            MutateOp::RelateConflict { from, to } => {
+                d.relate::<Conflict>(from, to)?;
+                Ok(Vec::new())
+            }
+            MutateOp::SeedChainAndSink => {
+                let a = d.insert(node("a"))?;
+                let b = d.insert(node("b"))?;
+                let c = d.insert(node("c"))?;
+                d.relate::<Parent>(a, b)?;
+                d.relate::<Parent>(b, c)?;
+                Ok(vec![d.insert(node("sink"))?])
+            }
+            MutateOp::InsertSink => Ok(vec![d.insert(node("sink"))?]),
+            MutateOp::AddHiddenConflicts { target, count } => {
+                for i in 0..count {
+                    let n = d.insert(node(&format!("h-{i}")))?;
+                    d.relate::<Conflict>(n, target)?;
+                }
+                Ok(Vec::new())
+            }
+        }
+    }
+}
 
 worth_program! {
     pub struct SmallBudgetProgram;
@@ -147,19 +240,16 @@ fn setup_roles<P: WorthProgram>(home: &Home<P>) -> (EntityId, EntityId) {
     (admin, supplier)
 }
 
-fn act<P, T>(
-    session: &Session<P>,
-    scope: ScopeKey,
-    mut write: impl FnMut(&mut worth_query_host::Draft<'_, P, Mutate>) -> Result<T, Error>,
-) -> T
+fn run_op<P>(session: &Session<P>, scope: ScopeKey, op: MutateOp) -> Vec<EntityRef<Node>>
 where
-    P: WorthProgram + Declares<Action, Mutate>,
+    P: WorthProgram
+        + Declares<Action, Mutate>
+        + Declares<Entity, Node>
+        + Declares<Relation, Parent>
+        + Declares<Relation, Conflict>,
 {
     session
-        .act(Run::fresh(session.principal(), Mutate {}), |d, _| {
-            d.in_scope(scope);
-            write(d)
-        })
+        .act(Run::fresh(Mutate { scope, op }))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -185,23 +275,11 @@ fn mixed_scope_batch_creations_keep_uncorrelated_ids_with_cleared_top_bit() {
         let admin_s = home.session(admin).unwrap();
 
         // Single transaction creating public A, optional private H_0..H_11, then public B..P.
-        act(&admin_s, public_scope(), |d| {
-            let a = d.insert(node("pub-00"))?;
-            assert_eq!(a.id().slot() >> 63, 0, "bit 63 must stay cleared");
-            if interleave_private {
-                d.in_scope(private_scope());
-                for i in 0..12 {
-                    let h = d.insert(node(&format!("priv-{i:02}")))?;
-                    assert_eq!(h.id().slot() >> 63, 0, "bit 63 must stay cleared");
-                }
-                d.in_scope(public_scope());
-            }
-            for i in 1..16 {
-                let p = d.insert(node(&format!("pub-{i:02}")))?;
-                assert_eq!(p.id().slot() >> 63, 0, "bit 63 must stay cleared");
-            }
-            Ok(())
-        });
+        run_op(
+            &admin_s,
+            public_scope(),
+            MutateOp::MixedBatch { interleave_private },
+        );
 
         let sup_s = home.session(supplier).unwrap();
         let pin = sup_s.pin().unwrap();
@@ -257,17 +335,8 @@ fn hidden_traversal_exhaustion_is_twin_world_identical_on_external_diff() {
         let admin_s = home.session(admin).unwrap();
 
         // Private chain A -> B -> C (exceeds traversal budget 2) plus private X, Y.
-        let (a, x, y): (EntityRef<Node>, EntityRef<Node>, EntityRef<Node>) =
-            act(&admin_s, private_scope(), |d| {
-                let a = d.insert(node("priv-a"))?;
-                let b = d.insert(node("priv-b"))?;
-                let c = d.insert(node("priv-c"))?;
-                let x = d.insert(node("priv-x"))?;
-                let y = d.insert(node("priv-y"))?;
-                d.relate::<Parent>(a, b)?;
-                d.relate::<Parent>(b, c)?;
-                Ok((a, x, y))
-            });
+        let seeded = run_op(&admin_s, private_scope(), MutateOp::SeedChainAndPair);
+        let (a, x, y) = (seeded[0], seeded[1], seeded[2]);
 
         let sup_s = home
             .session(supplier)
@@ -276,10 +345,12 @@ fn hidden_traversal_exhaustion_is_twin_world_identical_on_external_diff() {
         let before = sup_s.pin().unwrap();
 
         // World A adds private Conflict(X, Y); World B adds private Conflict(A, Y).
-        act(&admin_s, private_scope(), |d| {
-            let src = if attach_conflict_to_a { a } else { x };
-            d.relate::<Conflict>(src, y)
-        });
+        let src = if attach_conflict_to_a { a } else { x };
+        run_op(
+            &admin_s,
+            private_scope(),
+            MutateOp::RelateConflict { from: src, to: y },
+        );
 
         let after = sup_s.pin().unwrap();
         let row_err = after.diff_from(&before).is_err();
@@ -314,26 +385,20 @@ fn crossing_incremental_fallback_threshold_via_hidden_writes_is_twin_world_ident
         .unwrap();
         let (admin, supplier) = setup_roles(&home);
         let admin_s = home.session(admin).unwrap();
-        let target: EntityRef<Node> = act(&admin_s, private_scope(), |d| {
-            let a = d.insert(node("a"))?;
-            let b = d.insert(node("b"))?;
-            let c = d.insert(node("c"))?;
-            d.relate::<Parent>(a, b)?;
-            d.relate::<Parent>(b, c)?;
-            d.insert(node("sink"))
-        });
+        let target = run_op(&admin_s, private_scope(), MutateOp::SeedChainAndSink)[0];
         let sup_s = home
             .session(supplier)
             .unwrap()
             .with_purpose(Some(SUPPLIER_PURPOSE));
         let before = sup_s.pin().unwrap();
-        act(&admin_s, private_scope(), |d| {
-            for i in 0..hidden_edges {
-                let n = d.insert(node(&format!("h-{i}")))?;
-                d.relate::<Conflict>(n, target)?;
-            }
-            Ok(())
-        });
+        run_op(
+            &admin_s,
+            private_scope(),
+            MutateOp::AddHiddenConflicts {
+                target,
+                count: hidden_edges as u32,
+            },
+        );
         let after = sup_s.pin().unwrap();
         (
             after.diff_from(&before).is_err(),
@@ -355,19 +420,20 @@ fn crossing_incremental_fallback_threshold_via_hidden_writes_is_twin_world_ident
         .unwrap();
         let (admin, supplier) = setup_roles(&home);
         let admin_s = home.session(admin).unwrap();
-        let target: EntityRef<Node> = act(&admin_s, private_scope(), |d| d.insert(node("sink")));
+        let target = run_op(&admin_s, private_scope(), MutateOp::InsertSink)[0];
         let sup_s = home
             .session(supplier)
             .unwrap()
             .with_purpose(Some(SUPPLIER_PURPOSE));
         let before = sup_s.pin().unwrap();
-        act(&admin_s, private_scope(), |d| {
-            for i in 0..hidden_edges {
-                let n = d.insert(node(&format!("h-{i}")))?;
-                d.relate::<Conflict>(n, target)?;
-            }
-            Ok(())
-        });
+        run_op(
+            &admin_s,
+            private_scope(),
+            MutateOp::AddHiddenConflicts {
+                target,
+                count: hidden_edges as u32,
+            },
+        );
         let after = sup_s.pin().unwrap();
         (
             after.diff_from(&before).unwrap().len(),

@@ -13,7 +13,7 @@ use worth_query_ops::LiveStats;
 
 use super::super::fixture::{grant, text, Held, Seen, EDITOR, SCOPE};
 use super::{
-    account, commit, held, insert, set, world, Account, AtRisk, ByRank, Ledger, OpenByCode, World,
+    apply, held, insert, set, world, Account, AtRisk, ByRank, Ledger, LedgerOp, OpenByCode, World,
 };
 
 fn fresh(page: &Held<Ledger, OpenByCode>, reader: &worth_query_host::Session<Ledger>, code: i64) {
@@ -58,7 +58,7 @@ fn births_edits_moves_and_deletes_follow_the_proved_wake_vector() {
     observe();
     set(&editor, row, Account::CODE, 2);
     observe();
-    commit(&editor, |w| w.delete(row));
+    apply(&editor, vec![LedgerOp::DeleteAccount { row }]);
     observe();
 
     assert_eq!(actual, wake_vector("predicateVector"));
@@ -92,11 +92,16 @@ fn hidden_batch(hidden_code: i64) -> (Seen, LiveStats, u64) {
     );
     let other = insert(&editor, "visible", 1);
     set(&editor, other, Account::CODE, 2);
-    let hidden = commit(&editor, |w| {
-        let mut row = account("hidden", 1);
-        row.code = hidden_code;
-        w.in_scope(office).insert(row)
-    });
+    let hidden = apply(
+        &editor,
+        vec![LedgerOp::InsertAccount {
+            scope: Some(office.get()),
+            label: text("hidden"),
+            rank: 1,
+            code: hidden_code,
+        }],
+    )
+    .accounts[0];
     let (mut page, calls) = held(
         viewer
             .live(OpenByCode { code: 1 }, Pace::immediate())
@@ -105,10 +110,19 @@ fn hidden_batch(hidden_code: i64) -> (Seen, LiveStats, u64) {
     assert_eq!(page.poll(), Seen::Rows(0));
     // A hidden candidate must never let another entity's visible change
     // through the fence for the whole batch.
-    commit(&editor, |w| {
-        w.set(hidden, Account::RANK, 4)?;
-        w.set(other, Account::RANK, 5)
-    });
+    apply(
+        &editor,
+        vec![
+            LedgerOp::SetAccountRank {
+                row: hidden,
+                value: 4,
+            },
+            LedgerOp::SetAccountRank {
+                row: other,
+                value: 5,
+            },
+        ],
+    );
     (page.poll(), page.stats(), calls.load(Ordering::SeqCst))
 }
 
@@ -325,10 +339,13 @@ fn simultaneous_point_pages_keep_distinct_predicates_and_recheck_revocation() {
         page
     };
     let (mut first, mut twin, mut other, mut delayed) = (page(1), page(1), page(2), page(2));
-    commit(&editor, |draft| {
-        draft.set(a, Account::RANK, 41)?;
-        draft.set(b, Account::RANK, 42)
-    });
+    apply(
+        &editor,
+        vec![
+            LedgerOp::SetAccountRank { row: a, value: 41 },
+            LedgerOp::SetAccountRank { row: b, value: 42 },
+        ],
+    );
     for (page, code) in [(&mut first, 1), (&mut twin, 1), (&mut other, 2)] {
         assert_eq!(page.poll(), Seen::Rows(1));
         fresh(page, &viewer, code);
@@ -379,7 +396,7 @@ fn a_display_edit_and_a_key_move_follow_the_disclosed_routing_vector() {
     observe(1);
     set(&editor, row, Account::CODE, 2);
     observe(2);
-    commit(&editor, |w| w.delete(row));
+    apply(&editor, vec![LedgerOp::DeleteAccount { row }]);
     observe(1);
     assert_eq!(actual, wake_vector("routingVector"));
 }

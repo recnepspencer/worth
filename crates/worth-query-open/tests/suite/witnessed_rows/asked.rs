@@ -12,9 +12,21 @@ fn a_changed_child_is_recalled_during_parent_rerun_on_a_pin_behind_head() {
     let q = world.band(2);
     assert_eq!(world.pin().once::<Report>(q).unwrap(), 1);
     assert_eq!(reports.take(), [2, 1, 0]);
-    edit(&world.author, |d| d.set(world.parts[2], Part::GAP, 17));
+    edit_ops(
+        &world.author,
+        vec![YardOp::SetGap {
+            part: world.parts[2],
+            gap: 17,
+        }],
+    );
     let pin = world.pin();
-    edit(&world.author, |d| d.set(world.parts[2], Part::GAP, 37));
+    edit_ops(
+        &world.author,
+        vec![YardOp::SetGap {
+            part: world.parts[2],
+            gap: 37,
+        }],
+    );
     let before = worth_query_ops::OpsHome::new(&world.home)
         .diagnostics()
         .reading_stats();
@@ -39,7 +51,13 @@ fn shared_children_run_once_per_settlement_and_never_survive_reopen_behind_head(
     };
     let at = world.pin().commit();
     let reader = world.reader.principal();
-    edit(&world.author, |d| d.set(world.parts[2], Part::GAP, 37));
+    edit_ops(
+        &world.author,
+        vec![YardOp::SetGap {
+            part: world.parts[2],
+            gap: 37,
+        }],
+    );
     let check = |home: &Home<Yard>, reports: &Reports| {
         let pin = home
             .session(reader)
@@ -77,21 +95,27 @@ fn a_parent_kept_over_an_equal_child_is_refused_with_that_childs_witness() {
     let q = world.band(1);
     assert_eq!(world.pin().once::<Report>(q).unwrap(), 1);
     assert_eq!(reports.take(), [1, 0]);
-    let replacement = edit(&world.author, |d| {
-        part_from(d, second)?;
-        let replacement = d.in_scope(APART).insert(Part {
-            gap: 7,
-            spot: None,
-            against: None,
-        })?;
-        meet(d, [first, replacement, right])?;
-        Ok(replacement)
-    });
+    let replacement = edit_ops(
+        &world.author,
+        vec![YardOp::ReplaceAndMeet {
+            first,
+            old_second: second,
+            right,
+            new_scope: APART.get(),
+        }],
+    )
+    .parts[0];
     let pin = world.pin();
     assert_eq!(pin.once::<Report>(q).unwrap(), 1);
     assert_eq!(reports.take(), [0]);
     let posture = world.posture();
-    edit(&world.author, |d| d.move_scope(replacement, DENIED));
+    edit_ops(
+        &world.author,
+        vec![YardOp::MoveScope {
+            part: replacement,
+            scope: DENIED.get(),
+        }],
+    );
     assert_eq!(world.posture(), posture);
     assert_eq!(pin.once::<Report>(q).unwrap(), 0);
     // The parent holds no witness of its own, so the leaf loses it first.
@@ -104,7 +128,13 @@ fn an_equal_child_that_loses_its_witness_while_it_runs_is_not_handed_over() {
     let q = world.band(1);
     assert_eq!(world.pin().once::<Report>(q).unwrap(), 1);
     // The clash moves within its band.
-    edit(&world.author, |d| d.set(world.parts[2], Part::GAP, 8));
+    edit_ops(
+        &world.author,
+        vec![YardOp::SetGap {
+            part: world.parts[2],
+            gap: 8,
+        }],
+    );
     let (pin, posture) = (world.pin(), world.posture());
     let stats = || {
         let readings = worth_query_ops::OpsHome::new(&world.home)

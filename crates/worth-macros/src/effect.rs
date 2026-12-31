@@ -20,6 +20,8 @@ fn u64_expr(entry: &Entry) -> Result<TokenStream> {
         | Value::Float(_)
         | Value::Call(_)
         | Value::Paths(_)
+        | Value::Types(_)
+        | Value::Expr(_)
         | Value::Partitioned(..)
         | Value::GlobalBarrier(_)
         | Value::List(_) => Err(Error::new(

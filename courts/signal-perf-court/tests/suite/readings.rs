@@ -1,11 +1,11 @@
 //! End-to-end commit latency with a single affected reading.
 use std::sync::Arc;
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, RebacPolicy, Rights, ScopeKey, Timestamp,
-    WorthAction, WorthEntity,
+    worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Rights, ScopeKey,
+    Timestamp, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ExecutionBudget, Grant, GrantTarget, HomeId, Run, SnapshotRead, MAIN,
+    Acted, Draft, Error, ExecutionBudget, Grant, GrantTarget, HomeId, Run, SnapshotRead, MAIN,
 };
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
@@ -15,9 +15,23 @@ use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
 pub struct Item {
     pub size: i64,
 }
-#[derive(WorthAction)]
-#[worth(name = "meter.resize", writes(Item))]
-pub struct Resize {}
+#[worth_query_host::action(name = "meter.seed", writes(Item))]
+pub fn seed_items(
+    w: &mut Draft<'_, Meter, SeedItems>,
+    count: i64,
+) -> Result<Vec<EntityRef<Item>>, Error> {
+    (0..count).map(|size| w.insert(Item { size })).collect()
+}
+
+#[worth_query_host::action(name = "meter.resize", writes(Item::SIZE))]
+pub fn resize(
+    w: &mut Draft<'_, Meter, Resize>,
+    item: EntityRef<Item>,
+    size: i64,
+) -> Result<(), Error> {
+    w.set(item, Item::SIZE, size)
+}
+
 #[derive(worth_query_decl::WorthRecipe)]
 #[worth(name="meter.measure", question=worth_query_decl::EntityRef<Item>, output=i64, reads(Item::SIZE), memo = none)]
 pub struct Measure;
@@ -25,7 +39,7 @@ worth_program! {
  pub struct Meter;
  name:"meter",
 
-    declare: [Item, Resize, Measure],
+    declare: [Item, SeedItems, Resize, Measure],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -71,11 +85,7 @@ fn marking_one_of_4096_readings() {
     }
     let editor = home.session(who).unwrap();
     let (ids, _) = editor
-        .act(Run::fresh(who, Resize {}), |w, _| {
-            (0..4097)
-                .map(|size| w.insert(Item { size }))
-                .collect::<Result<Vec<_>, _>>()
-        })
+        .act(Run::fresh(SeedItems { count: 4097 }))
         .and_then(Acted::executed)
         .unwrap();
     let all = std::num::NonZeroU64::MAX;
@@ -99,9 +109,7 @@ fn marking_one_of_4096_readings() {
     let timed = |id, size| {
         let start = timer.monotonic();
         editor
-            .act(Run::fresh(who, Resize {}), |w, _| {
-                w.set(id, Item::SIZE, size)
-            })
+            .act(Run::fresh(Resize { item: id, size }))
             .and_then(Acted::executed)
             .unwrap();
         timer.monotonic().saturating_duration_since(start)

@@ -3,23 +3,8 @@ use super::*;
 #[test]
 fn reverting_a_bin_deletion_reconnects_its_unchanged_weak_mount() {
     let (_home, s) = world(&RamDisk::new());
-    let (x, y) = edit(&s, |d| {
-        let depot = d.insert(Depot { number: 1 })?;
-        let bin = |number| Bin {
-            depot,
-            number,
-            grounded: false,
-        };
-        let x = d.insert(bin(1))?;
-        let y = d.insert(bin(2))?;
-        d.insert(Mount {
-            depot,
-            a: Some(x),
-            b: Some(y),
-            active: true,
-        })?;
-        Ok((x, y))
-    });
+    let seeded = edit(&s, vec![ZoneOp::SeedPairWithMount]);
+    let (x, y) = (seeded.bins[0], seeded.bins[1]);
     let check_pair = || {
         let pin = s.pin().unwrap();
         let island = pin.component_of::<Island>(x).unwrap().unwrap();
@@ -27,7 +12,7 @@ fn reverting_a_bin_deletion_reconnects_its_unchanged_weak_mount() {
         assert_eq!(pin.output::<Size>(&island).unwrap(), Some(2));
     };
     check_pair();
-    edit(&s, |d| d.delete(x));
+    edit(&s, vec![ZoneOp::DeleteBin { bin: x }]);
     let deleted = s.pin().unwrap();
     assert_eq!(deleted.component_of::<Island>(x).unwrap(), None);
     let alone = deleted.component_of::<Island>(y).unwrap().unwrap();
@@ -43,14 +28,15 @@ fn a_link_cannot_join_bins_of_another_owner() {
     let b = chain(&s, 1, false)[0];
     let depot = check(&s, &[a]).owner();
     let result = s
-        .act(Run::fresh(s.principal(), Arrange {}), |d, _| {
-            d.insert(Mount {
+        .act(Run::fresh(Arrange {
+            ops: worth_query_decl::BoundedVec::new(vec![ZoneOp::InsertMount {
                 depot,
                 a: Some(a),
                 b: Some(b),
                 active: true,
-            })
-        })
+            }])
+            .unwrap(),
+        }))
         .and_then(Acted::executed);
     assert!(matches!(result, Err(ref e) if e.code().starts_with("REL_")));
     let pin = s.pin().unwrap();
@@ -64,7 +50,13 @@ fn a_link_cannot_join_bins_of_another_owner() {
 fn component_group_lifecycle() {
     let (_home, s) = world(&RamDisk::new());
     let ids = chain(&s, 4, false);
-    edit(&s, |d| d.unrelate::<TransferLane>(ids[1], ids[2]));
+    edit(
+        &s,
+        vec![ZoneOp::UnrelateLane {
+            from: ids[1],
+            to: ids[2],
+        }],
+    );
     let mut actual = Vec::new();
     for step in 0..3 {
         let old = s.pin().unwrap();
@@ -89,14 +81,27 @@ fn component_group_lifecycle() {
             })
             .collect::<Vec<_>>();
         match step {
-            0 => edit(&s, |d| d.relate::<TransferLane>(ids[1], ids[2])),
-            1 => edit(&s, |d| d.delete(ids[0])),
-            _ => edit(&s, |d| {
-                for &id in &ids[1..] {
-                    d.delete(id)?;
-                }
-                Ok(())
-            }),
+            0 => {
+                edit(
+                    &s,
+                    vec![ZoneOp::RelateLane {
+                        from: ids[1],
+                        to: ids[2],
+                    }],
+                );
+            }
+            1 => {
+                edit(&s, vec![ZoneOp::DeleteBin { bin: ids[0] }]);
+            }
+            _ => {
+                edit(
+                    &s,
+                    ids[1..]
+                        .iter()
+                        .map(|&bin| ZoneOp::DeleteBin { bin })
+                        .collect(),
+                );
+            }
         }
         let head = s.pin().unwrap();
         assert_eq!(head.output::<ZoneCover>(&lost).unwrap(), None);
@@ -183,31 +188,14 @@ fn a_restored_checkpoint_preserves_mobile_islands_and_world_mounts() {
         let (home, _) = source.open().unwrap();
         let picker = principal(&home, "picker", OWNER);
         let s = home.session(picker).unwrap();
-        let (x, y) = s
-            .act(Run::fresh(picker, Arrange {}), |d, _| {
-                let depot = d.insert(Depot { number: 1 })?;
-                let bin = |number| Bin {
-                    depot,
-                    number,
-                    grounded: false,
-                };
-                let x = d.insert(bin(1))?;
-                let y = d.insert(bin(2))?;
-                for a in [Some(x), None] {
-                    for b in [Some(y), None] {
-                        d.insert(Mount {
-                            depot,
-                            a,
-                            b,
-                            active: true,
-                        })?;
-                    }
-                }
-                Ok((x, y))
-            })
+        let seeded = s
+            .act(Run::fresh(Arrange {
+                ops: worth_query_decl::BoundedVec::new(vec![ZoneOp::SeedWorldMountsPair]).unwrap(),
+            }))
             .and_then(Acted::executed)
             .unwrap()
             .0;
+        let (x, y) = (seeded.bins[0], seeded.bins[1]);
         let before = s.pin().unwrap();
         let island = before.component_of::<Island>(x).unwrap().unwrap();
         assert_eq!(before.component_of::<Island>(y).unwrap(), Some(island));
@@ -251,27 +239,17 @@ fn cutting_one_of_a_hundred_zones_visits_exactly_its_fifty_members() {
         .0;
     let s = home.session(principal(&home, "picker", OWNER)).unwrap();
     let ids = s
-        .act(Run::fresh(s.principal(), Arrange {}), |d, _| {
-            let depot = d.insert(Depot { number: 1 })?;
-            let ids = (0..5000)
-                .map(|number| {
-                    d.insert(Bin {
-                        depot,
-                        number,
-                        grounded: false,
-                    })
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            for group in ids.as_chunks::<50>().0 {
-                for pair in group.windows(2) {
-                    d.relate::<TransferLane>(pair[0], pair[1])?;
-                }
-            }
-            Ok(ids)
-        })
+        .act(Run::fresh(Arrange {
+            ops: worth_query_decl::BoundedVec::new(vec![ZoneOp::SeedGroupedChains {
+                count: 5000,
+                group_size: 50,
+            }])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap()
-        .0;
+        .0
+        .bins;
     let stats = |id| {
         worth_query_ops::OpsHome::new(&home)
             .diagnostics()
@@ -282,9 +260,13 @@ fn cutting_one_of_a_hundred_zones_visits_exactly_its_fifty_members() {
         assert_eq!(stats(Some(id.id())).settlement.component_visits, 0);
     }
     let before = stats(None);
-    s.act(Run::fresh(s.principal(), Arrange {}), |d, _| {
-        d.unrelate::<TransferLane>(ids[2524], ids[2525])
-    })
+    s.act(Run::fresh(Arrange {
+        ops: worth_query_decl::BoundedVec::new(vec![ZoneOp::UnrelateLane {
+            from: ids[2524],
+            to: ids[2525],
+        }])
+        .unwrap(),
+    }))
     .and_then(Acted::executed)
     .unwrap();
     let work = stats(None).since(before).unwrap();

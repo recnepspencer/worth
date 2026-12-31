@@ -8,13 +8,12 @@ use std::fmt::Debug;
 use std::path::Path;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
-use worth_query_decl::FormulaField;
 use worth_query_decl::{BoundedString, EntityRef};
 use worth_query_host::{Error, Home, PinnedSnapshot, Session};
 use worth_query_open::DirectoryMode;
 use worth_query_ops::{CausalBudget, DerivedCauseTree};
 
-use super::cold_formula_sibling_writes::{edit, source, Quote, Quotes, BLANKS, CLERK, ROWS_ALONE};
+use super::cold_formula_sibling_writes::{edit, Quote, QuoteOp, Quotes, BLANKS, CLERK, ROWS_ALONE};
 use super::directory_open::in_directory;
 use super::fixture::{config, principal, OWNER};
 
@@ -68,15 +67,20 @@ fn world(path: &Path) -> World {
         &[CLERK, &[worth_query_decl::Ability::Merge]].concat(),
     );
     let session = home.session(owner).unwrap();
-    let quote = Quote {
-        name: BoundedString::new("bracket").unwrap(),
-        base: 40,
-        margin: FormulaField::new("=1"),
-        total: source(BLANKS, "=base + 1"),
-    };
-    let row = edit(&session, |d| d.insert(quote.clone())).unwrap();
+    let row = edit(
+        &session,
+        QuoteOp::InsertTotalBlanks {
+            name: BoundedString::new("bracket").unwrap(),
+            base: 40,
+            blanks: BLANKS as u32,
+            margin: BoundedString::new("=1").unwrap(),
+            total: BoundedString::new("=base + 1").unwrap(),
+        },
+    )
+    .unwrap()
+    .unwrap();
     let past = session.pin().unwrap().commit();
-    edit(&session, |d| d.set(row, Quote::BASE, 41)).unwrap();
+    edit(&session, QuoteOp::SetBase { row, base: 41 }).unwrap();
     drop(session);
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     home.close().unwrap();
@@ -155,15 +159,32 @@ fn hidden_formula_disclosure_survives_a_blob_outage_in_commit_and_preview() {
         let branches = w.owner.branches();
         let source = branches.create("change").unwrap();
         branches.switch(source).unwrap();
-        edit(&w.owner, |d| d.set(w.row, Quote::BASE, 42)).unwrap();
+        edit(
+            &w.owner,
+            QuoteOp::SetBase {
+                row: w.row,
+                base: 42,
+            },
+        )
+        .unwrap();
         branches.switch(worth_query_host::MAIN).unwrap();
-        edit(&w.owner, |d| {
-            d.set(w.row, Quote::NAME, BoundedString::new("changed").unwrap())
-        })
+        edit(
+            &w.owner,
+            QuoteOp::SetName {
+                row: w.row,
+                name: BoundedString::new("changed").unwrap(),
+            },
+        )
         .unwrap();
 
         let attempt = || {
-            let commit = edit(&w.clerk, |d| d.set(w.row, Quote::BASE, 43));
+            let commit = edit(
+                &w.clerk,
+                QuoteOp::SetBase {
+                    row: w.row,
+                    base: 43,
+                },
+            );
             let preview = w
                 .clerk
                 .branches()
@@ -173,7 +194,13 @@ fn hidden_formula_disclosure_survives_a_blob_outage_in_commit_and_preview() {
         };
         let during = unreadable(path, || {
             let result = attempt();
-            let owner = edit(&w.owner, |d| d.set(w.row, Quote::BASE, 43));
+            let owner = edit(
+                &w.owner,
+                QuoteOp::SetBase {
+                    row: w.row,
+                    base: 43,
+                },
+            );
             assert!(
                 matches!(owner, Err(ref e) if e.code().starts_with("STORE_")),
                 "{owner:?}"
@@ -192,6 +219,13 @@ fn hidden_formula_disclosure_survives_a_blob_outage_in_commit_and_preview() {
             .unwrap()
             .conflicts()
             .is_empty());
-        edit(&w.clerk, |d| d.set(w.row, Quote::BASE, 43)).unwrap();
+        edit(
+            &w.clerk,
+            QuoteOp::SetBase {
+                row: w.row,
+                base: 43,
+            },
+        )
+        .unwrap();
     });
 }

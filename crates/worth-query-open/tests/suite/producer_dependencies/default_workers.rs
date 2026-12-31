@@ -1,7 +1,7 @@
 //! Independent messages can settle together even without a workers override.
 use super::{
-    principal, Acted, Body, Edit, Mail, Mailbox, Message, Probe, RamDisk, RamMedia, References,
-    Run, Total, EDITOR,
+    principal, Acted, Body, Edit, Mail, MailOp, Message, Probe, RamDisk, RamMedia, References, Run,
+    Total, EDITOR,
 };
 use crate::suite::fixture::{budget, clock, HOME};
 use std::io::Write;
@@ -70,12 +70,13 @@ fn settle(config: HomeConfig, expected: ExecutionRequestPolicy) -> (Vec<Vec<u8>>
     let who = principal(&home, "writer", EDITOR);
     let session = home.session(who).unwrap();
     let (ids, _) = session
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let mailbox = d.insert(Mailbox { label: 1 })?;
-            (1..=16)
-                .map(|size| d.insert(Message { mailbox, size }))
-                .collect::<Result<Vec<_>, _>>()
-        })
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![MailOp::MailboxWithMessages {
+                label: 1,
+                count: 16,
+            }])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let observed = *overlap.arrivals.lock().unwrap();

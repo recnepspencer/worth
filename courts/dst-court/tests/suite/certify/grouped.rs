@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use worth_query_decl::lowering::{Declares, FieldRef, Query, WorthQuery};
+use worth_query_decl::lowering::{Declares, FieldRef, ProgramScope, Query, WorthQuery};
 use worth_query_host::{Aggregate, Frame, GroupDelta, LiveGroup, Pace, Session};
 use worth_query_ops::{LiveStats, OpsLiveGroupExt};
 
@@ -25,13 +25,13 @@ pub struct Buckets {
     pub stats: LiveStats,
 }
 
-pub struct Groups<P, Q: WorthQuery> {
+pub struct Groups<P: ProgramScope, Q: WorthQuery> {
     live: LiveGroup<P, Q, i64>,
     held: BTreeMap<i64, Aggregate>,
     by: By<Q>,
 }
 
-impl<P: Declares<Query, Q>, Q: WorthQuery> Groups<P, Q> {
+impl<P: ProgramScope + Declares<Query, Q>, Q: WorthQuery> Groups<P, Q> {
     pub fn open(reader: &Session<P>, query: Q, by: By<Q>) -> Result<Self, String> {
         let live = grouped(reader, query, by)?;
         live.live().on_dirty(|| {}).map_err(e)?;
@@ -89,7 +89,7 @@ impl<P: Declares<Query, Q>, Q: WorthQuery> Groups<P, Q> {
 }
 
 /// The buckets a fresh grouping of `query` by `by` delivers first.
-pub fn fresh<P: Declares<Query, Q>, Q: WorthQuery>(
+pub fn fresh<P: ProgramScope + Declares<Query, Q>, Q: WorthQuery>(
     reader: &Session<P>,
     query: Q,
     by: By<Q>,
@@ -102,7 +102,7 @@ pub fn fresh<P: Declares<Query, Q>, Q: WorthQuery>(
     }
 }
 
-fn grouped<P: Declares<Query, Q>, Q: WorthQuery>(
+fn grouped<P: ProgramScope + Declares<Query, Q>, Q: WorthQuery>(
     reader: &Session<P>,
     query: Q,
     (key, field): By<Q>,

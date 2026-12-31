@@ -13,7 +13,8 @@ use worth_query_host::{Session, Side, SnapshotRead, MAIN};
 
 use super::super::fixture::text;
 use super::program::{
-    act, diverge, home, member, merge, open_account, open_hub, Account, Bank, Teller, NORTH, TELLER,
+    act_teller, diverge, home, member, merge, open_account, open_hub, Account, Bank, BankOp, NORTH,
+    TELLER,
 };
 
 fn tags(names: &[&str]) -> BTreeSet<BoundedString<16>> {
@@ -34,7 +35,14 @@ fn opened() -> (
 }
 
 fn relabel(teller: &Session<Bank>, north: EntityRef<Account>, label: &str) {
-    act::<Teller, _>(teller, |w| w.set(north, Account::LABEL, text(label))).unwrap();
+    act_teller(
+        teller,
+        [BankOp::SetAccountLabel {
+            account: north,
+            label: text(label),
+        }],
+    )
+    .unwrap();
 }
 
 #[test]
@@ -42,16 +50,34 @@ fn concurrent_counter_set_and_richer_edits_land_without_a_conflict() {
     let (_home, teller, north) = opened();
     let (fork, review) = diverge(
         &teller,
-        |w| {
-            w.add(north, Account::BALANCE, 30)?;
-            w.set(north, Account::TAGS, tags(&["retail", "vip"]))?;
-            w.set(north, Account::NOTE, Some(text("audited")))
-        },
-        |w| {
-            w.add(north, Account::BALANCE, -20)?;
-            w.set(north, Account::TAGS, tags(&["payroll"]))?;
-            w.set(north, Account::NOTE, None)
-        },
+        [
+            BankOp::AddAccountBalance {
+                account: north,
+                delta: 30,
+            },
+            BankOp::SetAccountTags {
+                account: north,
+                tags: tags(&["retail", "vip"]),
+            },
+            BankOp::SetAccountNote {
+                account: north,
+                note: Some(text("audited")),
+            },
+        ],
+        [
+            BankOp::AddAccountBalance {
+                account: north,
+                delta: -20,
+            },
+            BankOp::SetAccountTags {
+                account: north,
+                tags: tags(&["payroll"]),
+            },
+            BankOp::SetAccountNote {
+                account: north,
+                note: None,
+            },
+        ],
     );
     assert!(review.conflicts().is_empty(), "{:?}", review.conflicts());
     assert!(review
@@ -112,11 +138,20 @@ fn resolving_the_credit_limit_by_its_source_keeps_the_targets_label_edit() {
     let (_home, teller, north) = opened();
     let (fork, review) = diverge(
         &teller,
-        |w| w.set(north, Account::CREDIT_LIMIT, 300),
-        |w| {
-            w.set(north, Account::CREDIT_LIMIT, 800)?;
-            w.set(north, Account::LABEL, text("North Main"))
-        },
+        [BankOp::SetAccountCreditLimit {
+            account: north,
+            credit_limit: 300,
+        }],
+        [
+            BankOp::SetAccountCreditLimit {
+                account: north,
+                credit_limit: 800,
+            },
+            BankOp::SetAccountLabel {
+                account: north,
+                label: text("North Main"),
+            },
+        ],
     );
     let conflicts = review.conflicts();
     assert_eq!(conflicts.len(), 1, "{conflicts:?}");
@@ -165,11 +200,24 @@ fn resolving_the_credit_limit_by_its_source_keeps_the_targets_label_edit() {
 #[test]
 fn a_cleared_note_stays_cleared_beside_a_sibling_edit() {
     let (_home, teller, north) = opened();
-    act::<Teller, _>(&teller, |w| w.set(north, Account::NOTE, Some(text("old")))).unwrap();
+    act_teller(
+        &teller,
+        [BankOp::SetAccountNote {
+            account: north,
+            note: Some(text("old")),
+        }],
+    )
+    .unwrap();
     let (fork, review) = diverge(
         &teller,
-        |w| w.set(north, Account::NOTE, None),
-        |w| w.set(north, Account::LABEL, text("North Main")),
+        [BankOp::SetAccountNote {
+            account: north,
+            note: None,
+        }],
+        [BankOp::SetAccountLabel {
+            account: north,
+            label: text("North Main"),
+        }],
     );
     assert!(review.conflicts().is_empty(), "{:?}", review.conflicts());
     merge(&teller, fork, None);
@@ -191,8 +239,11 @@ fn an_edit_against_a_delete_resolves_toward_either_side() {
         let (_home, teller, north) = opened();
         let (fork, review) = diverge(
             &teller,
-            |w| w.delete(north),
-            |w| w.set(north, Account::LABEL, text("North Main")),
+            [BankOp::DeleteAccount { account: north }],
+            [BankOp::SetAccountLabel {
+                account: north,
+                label: text("North Main"),
+            }],
         );
         assert!(
             review
@@ -237,19 +288,25 @@ fn restoring_an_account_requires_its_customer_and_preserves_its_hub() {
     for remove_customer in [false, true] {
         let (_home, teller, north) = opened();
         let prior = teller.pin().unwrap().view(north).unwrap();
+        let mut ours = vec![BankOp::DeleteAccount { account: north }];
+        if remove_customer {
+            ours.push(BankOp::DeleteCustomer {
+                customer: prior.owner,
+            });
+        }
         let (fork, review) = diverge(
             &teller,
-            |w| {
-                w.set(north, Account::LABEL, text("restored"))?;
-                w.set(north, Account::REGION, text("west"))
-            },
-            |w| {
-                w.delete(north)?;
-                if remove_customer {
-                    w.delete(prior.owner)?;
-                }
-                Ok(())
-            },
+            [
+                BankOp::SetAccountLabel {
+                    account: north,
+                    label: text("restored"),
+                },
+                BankOp::SetAccountRegion {
+                    account: north,
+                    region: text("west"),
+                },
+            ],
+            ours,
         );
         let mut choices = review.clone_merge().unwrap();
         assert_eq!(

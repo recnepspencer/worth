@@ -7,7 +7,7 @@ use worth_query_host::{Home, Session, MAIN};
 use worth_query_open::RamDisk;
 
 use super::{
-    foreign, heavy, item, lot, open, put, reopen, stock, Item, Lots, KIND_A, KIND_B, LENIENT,
+    foreign, heavy, item, lot, open, put, reopen, stock, Lots, StockOp, KIND_A, KIND_B, LENIENT,
     STRICT,
 };
 
@@ -118,7 +118,14 @@ fn a_revert_is_decided_by_the_reopened_closures() {
     let (_home, strict, lighter) = tightened(&disk, |session| {
         let lot = lot(session);
         let (heaviest, _) = put(session, lot, item(1, KIND_A, 90)).unwrap();
-        let (_, lighter) = stock(session, |w| w.set(heaviest, Item::WEIGHT, 20)).unwrap();
+        let (_, lighter) = stock(
+            session,
+            StockOp::SetItemWeight {
+                item: heaviest,
+                weight: 20,
+            },
+        )
+        .unwrap();
         put(session, lot, item(2, KIND_A, 50)).unwrap();
         lighter
     });
@@ -133,7 +140,7 @@ fn undo_and_redo_move_between_decided_commits_without_deciding_again() {
     let (_home, strict, (stocked, removed)) = tightened(&disk, |session| {
         let lot = lot(session);
         let (foreign, stocked) = put(session, lot, item(1, KIND_B, 1)).unwrap();
-        let (_, removed) = stock(session, |w| w.delete(foreign)).unwrap();
+        let (_, removed) = stock(session, StockOp::DeleteItem { item: foreign }).unwrap();
         (stocked, removed)
     });
     assert_eq!(head(&strict), removed);

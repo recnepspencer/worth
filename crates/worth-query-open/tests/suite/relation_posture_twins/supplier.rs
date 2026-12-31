@@ -7,9 +7,9 @@ use std::sync::Arc;
 use worth_query_ops::OpsReadExt;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, ScopeKey, WorthAction,
+    worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, ScopeKey,
 };
-use worth_query_host::{Acted, GrantTarget, Home, Pace, Run, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Pace, Run, SnapshotRead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::super::fixture::{
@@ -21,9 +21,39 @@ use super::super::fixture::{
 #[worth(name = "drive.references", from = Doc, to = Folder, cross_context)]
 pub struct References;
 
-#[derive(WorthAction)]
-#[worth(name = "drive.share", writes(Doc, Folder, FiledIn, References))]
-pub struct Share {}
+#[worth_query_host::action(name = "drive.seed_shared", writes(Folder, Doc, FiledIn))]
+pub fn seed_shared(
+    w: &mut Draft<'_, SharedDrive, SeedShared>,
+) -> Result<(EntityRef<Folder>, EntityRef<Doc>), Error> {
+    let folder = w.insert(Folder {
+        label: text("part"),
+    })?;
+    let doc = w.insert(Doc { size: 7 })?;
+    w.relate::<FiledIn>(doc, folder)?;
+    Ok((folder, doc))
+}
+
+#[worth_query_host::action(name = "drive.add_hidden_ref", writes(Doc, References))]
+pub fn add_hidden_ref(
+    w: &mut Draft<'_, SharedDrive, AddHiddenRef>,
+    folder: EntityRef<Folder>,
+    linked: bool,
+) -> Result<EntityRef<Doc>, Error> {
+    let hidden = w.in_scope(INTERNAL).insert(Doc { size: 42 })?;
+    if linked {
+        w.relate::<References>(hidden, folder)?;
+    }
+    Ok(hidden)
+}
+
+#[worth_query_host::action(name = "drive.unfile_doc", writes(FiledIn))]
+pub fn unfile_doc(
+    w: &mut Draft<'_, SharedDrive, UnfileDoc>,
+    doc: EntityRef<Doc>,
+    folder: EntityRef<Folder>,
+) -> Result<(), Error> {
+    w.unrelate::<FiledIn>(doc, folder)
+}
 
 worth_program! {
     pub struct SharedDrive;
@@ -31,7 +61,11 @@ worth_program! {
 
 
 
-    declare: [Folder, Doc, Share, Docs, SeenSize, FiledIn, References],
+    declare: [
+        Folder, Doc,
+        SeedShared, AddHiddenRef, UnfileDoc,
+        Docs, SeenSize, FiledIn, References
+    ],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new().inherit_through::<FiledIn>()
     ),
@@ -55,14 +89,7 @@ fn shared(home: &Home<SharedDrive>) -> (EntityId, EntityId, EntityRef<Folder>, E
     );
     let writer = home.session(editor).unwrap();
     let ((folder, doc), _) = writer
-        .act(Run::fresh(editor, Share {}), |w, _| {
-            let folder = w.insert(Folder {
-                label: text("part"),
-            })?;
-            let doc = w.insert(Doc { size: 7 })?;
-            w.relate::<FiledIn>(doc, folder)?;
-            Ok((folder, doc))
-        })
+        .act(Run::fresh(SeedShared {}))
         .and_then(Acted::executed)
         .unwrap();
     let supplier = home
@@ -83,13 +110,7 @@ fn shared(home: &Home<SharedDrive>) -> (EntityId, EntityId, EntityRef<Folder>, E
 fn reference(home: &Home<SharedDrive>, editor: EntityId, folder: EntityRef<Folder>, linked: bool) {
     let writer = home.session(editor).unwrap();
     let (hidden, _) = writer
-        .act(Run::fresh(editor, Share {}), |w, _| {
-            let hidden = w.in_scope(INTERNAL).insert(Doc { size: 42 })?;
-            if linked {
-                w.relate::<References>(hidden, folder)?;
-            }
-            Ok(hidden)
-        })
+        .act(Run::fresh(AddHiddenRef { folder, linked }))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(
@@ -153,9 +174,7 @@ fn a_persisted_read_survives_a_reference_but_expires_on_unfiling() {
     assert_eq!(read(&home), (7, 0));
     home.session(editor)
         .unwrap()
-        .act(Run::fresh(editor, Share {}), |w, _| {
-            w.unrelate::<FiledIn>(doc, folder)
-        })
+        .act(Run::fresh(UnfileDoc { doc, folder }))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(read(&home), (-1, 1));

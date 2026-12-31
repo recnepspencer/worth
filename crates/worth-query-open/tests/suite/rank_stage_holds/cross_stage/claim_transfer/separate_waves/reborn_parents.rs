@@ -202,7 +202,7 @@ fn relocate((roots, children): (&'static str, &'static str), reborn: &'static st
 struct Stage {
     _home: Home<Mounting>,
     session: Session<Mounting>,
-    who: EntityId,
+    _who: EntityId,
     frame: EntityRef<Frame>,
     members: Vec<EntityRef<Member>>,
 }
@@ -248,25 +248,18 @@ impl Stage {
         .0;
         let who = principal(&home, "rigger", OWNER);
         let session = home.session(who).unwrap();
-        let ((frame, members), _) = session
-            .act(Run::fresh(who, Edit {}), |d, _| {
-                let frame = d.insert(Frame { revision: 0 })?;
-                let mut members = Vec::new();
-                for position in 0..3 {
-                    members.push(d.insert(Member {
-                        frame,
-                        position,
-                        bias: 0,
-                    })?);
-                }
-                Ok((frame, members))
-            })
+        let seeded = session
+            .act(Run::fresh(Edit {
+                op: TargetEditOp::SeedMembers { count: 3 },
+            }))
             .and_then(Acted::executed)
-            .unwrap();
+            .unwrap()
+            .0;
+        let (frame, members) = (seeded.frame.unwrap(), seeded.members);
         Self {
             _home: home,
             session,
-            who,
+            _who: who,
             frame,
             members,
         }
@@ -274,12 +267,12 @@ impl Stage {
 
     fn advance(&self, step: u64) {
         (self.session)
-            .act(Run::fresh(self.who, Edit {}), |d, _| {
-                for &id in &self.members {
-                    d.set(id, Member::BIAS, step)?;
-                }
-                Ok(())
-            })
+            .act(Run::fresh(Edit {
+                op: TargetEditOp::SetBiases {
+                    biases: vec![step; self.members.len()],
+                    members: self.members.clone(),
+                },
+            }))
             .and_then(Acted::executed)
             .unwrap_or_else(|e| panic!("step {step} failed with {} {e:?}", e.spec().code));
     }
@@ -301,12 +294,13 @@ impl Stage {
         self.advance(2);
         let studs = self.standing();
         (self.session)
-            .act(Run::fresh(self.who, Brace {}), |d, _| {
-                for &(stud, _) in &studs {
-                    d.relate::<Stay>(self.frame, stud)?;
-                }
-                Ok(())
-            })
+            .act(Run::fresh(Brace {
+                frame: self.frame,
+                studs: worth_query_decl::BoundedVec::new(
+                    studs.iter().map(|&(stud, _)| stud).collect(),
+                )
+                .unwrap(),
+            }))
             .and_then(Acted::executed)
             .unwrap();
         studs

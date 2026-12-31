@@ -1,15 +1,16 @@
 //! A pin fits every board it is posted on. Check edits from either side,
 //! including detachments and moves, through the same declared program.
 
-use std::cell::Cell;
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use worth_query_decl::lowering::{
     LinkChange, RuleChanges, RuleDecl, Watch, WorthEntity, WorthRule,
 };
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ProgramDecl, RebacPolicy, ScopeKey, Violation,
-    WorthAction, WorthEntity,
+    WorthBinaryValue, WorthEntity,
 };
 use worth_query_host::{Acted, Error, GrantTarget, Run, Session, SnapshotRead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
@@ -32,9 +33,97 @@ pub struct Pin {
 #[worth(name = "board.posted", from = Pin, to = Board, on_delete = detach, cross_context)]
 pub struct Posted;
 
-#[derive(WorthAction)]
-#[worth(name = "board.edit", writes(Board, Pin, Posted, Doc))]
-pub struct Edit {}
+#[derive(Clone, Default)]
+pub struct BoardRace {
+    pub attempts: Arc<AtomicUsize>,
+    pub on_first: Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, WorthBinaryValue)]
+#[worth(name = "board.op")]
+#[repr(u8)]
+pub enum BoardOp {
+    SeedPosted = 1,
+    SetBoardLimit {
+        board: EntityRef<Board>,
+        limit: i64,
+    } = 2,
+    SetPinSize {
+        pin: EntityRef<Pin>,
+        size: i64,
+    } = 3,
+    MovePinScope {
+        pin: EntityRef<Pin>,
+        scope: u64,
+    } = 4,
+    DeletePin {
+        pin: EntityRef<Pin>,
+    } = 5,
+    Post {
+        pin: EntityRef<Pin>,
+        board: EntityRef<Board>,
+    } = 6,
+    Unpost {
+        pin: EntityRef<Pin>,
+        board: EntityRef<Board>,
+    } = 7,
+    InsertDoc {
+        size: i64,
+    } = 8,
+    FireRace = 9,
+}
+
+#[derive(Debug, Default)]
+pub struct BoardOut {
+    pub pins: Vec<EntityRef<Pin>>,
+    pub boards: Vec<EntityRef<Board>>,
+}
+
+#[worth_query_host::action(
+    name = "board.edit",
+    writes(Board, Pin, Posted, Doc),
+    with = BoardRace
+)]
+pub fn edit_board(
+    w: &mut worth_query_host::Draft<'_, Boards, Edit>,
+    race: &BoardRace,
+    ops: worth_query_decl::BoundedVec<BoardOp, 4096>,
+) -> Result<BoardOut, Error> {
+    let mut out = BoardOut::default();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            BoardOp::SeedPosted => {
+                let board = w.insert(Board { limit: 10 })?;
+                let pin = w.insert(Pin { size: 3 })?;
+                w.relate::<Posted>(pin, board)?;
+                out.boards.push(board);
+                out.pins.push(pin);
+            }
+            BoardOp::SetBoardLimit { board, limit } => w.set(board, Board::LIMIT, limit)?,
+            BoardOp::SetPinSize { pin, size } => w.set(pin, Pin::SIZE, size)?,
+            BoardOp::MovePinScope { pin, scope } => {
+                w.move_scope(pin, ScopeKey::__from_raw_storage(scope))?;
+            }
+            BoardOp::DeletePin { pin } => w.delete(pin)?,
+            BoardOp::Post { pin, board } => w.relate::<Posted>(pin, board)?,
+            BoardOp::Unpost { pin, board } => w.unrelate::<Posted>(pin, board)?,
+            BoardOp::InsertDoc { size } => {
+                w.insert(Doc { size })?;
+            }
+            BoardOp::FireRace => {
+                let n = race.attempts.fetch_add(1, Ordering::SeqCst) + 1;
+                if n == 1
+                    && let Some(f) = race.on_first.lock().unwrap().take()
+                {
+                    f();
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+pub type Edit = EditBoard;
 
 const RULE: &str = "board.fits";
 const LARGE: &str = "pin exceeds board limit";
@@ -189,60 +278,62 @@ impl WorthRule for Access {
 worth_program! {
     pub struct Boards;
     name: "board.program",
-
-
-
+    resources: [BoardRace],
 
     declare: [Fits, Access, Board, Pin, Doc, Folder, Edit, Posted, FiledIn],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 type Writer = Session<Boards>;
-type Draft<'a> = worth_query_host::Draft<'a, Boards, Edit>;
 
-fn edit<R>(
-    session: &Writer,
-    mut write: impl FnMut(&mut Draft<'_>) -> Result<R, Error>,
-) -> Result<R, Error> {
+fn edit(session: &Writer, ops: Vec<BoardOp>) -> Result<BoardOut, Error> {
     session
-        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-            write(draft)
-        })
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+        }))
         .and_then(Acted::executed)
         .map(|(value, _)| value)
 }
 
-fn posted() -> (Writer, Writer, EntityRef<Pin>, EntityRef<Board>) {
+fn posted() -> (BoardRace, Writer, Writer, EntityRef<Pin>, EntityRef<Board>) {
+    let race = BoardRace::default();
     let home =
         worth_query_open::HomeBuilder::<Boards>::new(RamMedia::new(&RamDisk::new()), config())
+            .provide(race.clone())
             .open()
             .unwrap()
             .0;
     let who = principal(&home, "writer", OWNER);
     grant(&home, ("other", who), OWNER, GrantTarget::Scope(OTHER));
     let writer = home.session(who).unwrap();
-    let (pin, board) = edit(&writer, |w| {
-        let board = w.insert(Board { limit: 10 })?;
-        let pin = w.insert(Pin { size: 3 })?;
-        w.relate::<Posted>(pin, board)?;
-        Ok((pin, board))
-    })
-    .unwrap();
-    (writer, home.session(who).unwrap(), pin, board)
+    let out = edit(&writer, vec![BoardOp::SeedPosted]).unwrap();
+    (
+        race,
+        writer,
+        home.session(who).unwrap(),
+        out.pins[0],
+        out.boards[0],
+    )
 }
 
 #[test]
 fn a_combined_resize_move_and_detach_has_two_images_and_refuses_atomically() {
-    let (writer, _, pin, board) = posted();
+    let (_race, writer, _, pin, board) = posted();
     let head = writer.pin().unwrap().commit();
     refused_by(
-        edit(&writer, |w| {
-            w.set(board, Board::LIMIT, 4)?;
-            w.set(pin, Pin::SIZE, 6)?;
-            w.set(pin, Pin::SIZE, 5)?;
-            w.move_scope(pin, OTHER)?;
-            w.unrelate::<Posted>(pin, board)
-        }),
+        edit(
+            &writer,
+            vec![
+                BoardOp::SetBoardLimit { board, limit: 4 },
+                BoardOp::SetPinSize { pin, size: 6 },
+                BoardOp::SetPinSize { pin, size: 5 },
+                BoardOp::MovePinScope {
+                    pin,
+                    scope: OTHER.get(),
+                },
+                BoardOp::Unpost { pin, board },
+            ],
+        ),
         RULE,
         "cannot detach during resize",
     );
@@ -251,54 +342,73 @@ fn a_combined_resize_move_and_detach_has_two_images_and_refuses_atomically() {
     assert_eq!(snapshot.row(pin).unwrap().size, 3);
     assert_eq!(snapshot.row(board).unwrap().limit, 10);
     refused_by(
-        edit(&writer, |w| w.set(board, Board::LIMIT, 2)),
+        edit(&writer, vec![BoardOp::SetBoardLimit { board, limit: 2 }]),
         RULE,
         LARGE,
     );
-    edit(&writer, |w| w.move_scope(pin, OTHER)).unwrap();
+    edit(
+        &writer,
+        vec![BoardOp::MovePinScope {
+            pin,
+            scope: OTHER.get(),
+        }],
+    )
+    .unwrap();
     refused_by(
-        edit(&writer, |w| w.move_scope(pin, SCOPE)),
+        edit(
+            &writer,
+            vec![BoardOp::MovePinScope {
+                pin,
+                scope: SCOPE.get(),
+            }],
+        ),
         RULE,
         "cannot move a pin back",
     );
-    edit(&writer, |w| w.set(pin, Pin::SIZE, 5)).unwrap();
-    refused_by(edit(&writer, |w| w.delete(pin)), RULE, "protected pin");
+    edit(&writer, vec![BoardOp::SetPinSize { pin, size: 5 }]).unwrap();
+    refused_by(
+        edit(&writer, vec![BoardOp::DeletePin { pin }]),
+        RULE,
+        "protected pin",
+    );
     assert_eq!(writer.pin().unwrap().row(pin).unwrap().size, 5);
-    edit(&writer, |w| w.set(pin, Pin::SIZE, 4)).unwrap();
-    edit(&writer, |w| w.delete(pin)).unwrap();
+    edit(&writer, vec![BoardOp::SetPinSize { pin, size: 4 }]).unwrap();
+    edit(&writer, vec![BoardOp::DeletePin { pin }]).unwrap();
     assert!(writer.pin().unwrap().row(pin).is_err());
 }
 
 #[test]
 fn an_edge_alone_triggers_the_rule_and_repeated_writes_supply_only_the_net_edge() {
-    let (writer, _, pin, board) = posted();
-    edit(&writer, |w| w.unrelate::<Posted>(pin, board)).unwrap();
-    edit(&writer, |w| w.set(pin, Pin::SIZE, 11)).unwrap();
+    let (_race, writer, _, pin, board) = posted();
+    edit(&writer, vec![BoardOp::Unpost { pin, board }]).unwrap();
+    edit(&writer, vec![BoardOp::SetPinSize { pin, size: 11 }]).unwrap();
     refused_by(
-        edit(&writer, |w| {
-            w.relate::<Posted>(pin, board)?;
-            w.unrelate::<Posted>(pin, board)?;
-            w.relate::<Posted>(pin, board)
-        }),
+        edit(
+            &writer,
+            vec![
+                BoardOp::Post { pin, board },
+                BoardOp::Unpost { pin, board },
+                BoardOp::Post { pin, board },
+            ],
+        ),
         RULE,
         LARGE,
     );
-    edit(&writer, |w| w.set(board, Board::LIMIT, 1)).unwrap();
+    edit(&writer, vec![BoardOp::SetBoardLimit { board, limit: 1 }]).unwrap();
 }
 
 #[test]
 fn a_racing_limit_change_forces_a_fresh_decision_and_refuses_the_resize() {
-    let (writer, second, pin, board) = posted();
-    let attempts = Cell::new(0);
-    let outcome = edit(&writer, |w| {
-        attempts.set(attempts.get() + 1);
-        if attempts.get() == 1 {
-            edit(&second, |other| other.set(board, Board::LIMIT, 4)).unwrap();
-        }
-        w.set(pin, Pin::SIZE, 6)
-    });
+    let (race, writer, second, pin, board) = posted();
+    *race.on_first.lock().unwrap() = Some(Box::new(move || {
+        edit(&second, vec![BoardOp::SetBoardLimit { board, limit: 4 }]).unwrap();
+    }));
+    let outcome = edit(
+        &writer,
+        vec![BoardOp::FireRace, BoardOp::SetPinSize { pin, size: 6 }],
+    );
     refused_by(outcome, RULE, LARGE);
-    assert_eq!(attempts.get(), 2);
+    assert_eq!(race.attempts.load(Ordering::SeqCst), 2);
     let snapshot = writer.pin().unwrap();
     assert_eq!(snapshot.row(pin).unwrap().size, 3);
     assert_eq!(snapshot.row(board).unwrap().limit, 4);
@@ -306,12 +416,12 @@ fn a_racing_limit_change_forces_a_fresh_decision_and_refuses_the_resize() {
 
 #[test]
 fn a_merge_checks_the_result_against_the_target_board() {
-    let (writer, _, pin, board) = posted();
+    let (_race, writer, _, pin, board) = posted();
     let branch = writer.branches().create("resize").unwrap();
     writer.branches().switch(branch).unwrap();
-    edit(&writer, |w| w.set(pin, Pin::SIZE, 8)).unwrap();
+    edit(&writer, vec![BoardOp::SetPinSize { pin, size: 8 }]).unwrap();
     writer.branches().switch(MAIN).unwrap();
-    edit(&writer, |w| w.set(board, Board::LIMIT, 6)).unwrap();
+    edit(&writer, vec![BoardOp::SetBoardLimit { board, limit: 6 }]).unwrap();
     let head = writer.pin().unwrap().commit();
     refused_by(
         writer.branches().merge_branch(branch, None, None).map(drop),
@@ -323,14 +433,14 @@ fn a_merge_checks_the_result_against_the_target_board() {
 
 #[test]
 fn undeclared_changes_candidates_and_adjacencies_fail_closed_even_when_discarded() {
-    let (writer, ..) = posted();
+    let (_race, writer, ..) = posted();
     for size in 0..4 {
         assert!(matches!(
-            edit(&writer, |w| w.insert(Doc { size })),
+            edit(&writer, vec![BoardOp::InsertDoc { size }]),
             Err(ref __e) if __e.invariant().map(|v| v.rule()) == Some("board.access")
         ));
     }
-    edit(&writer, |w| w.insert(Doc { size: 4 })).unwrap();
+    edit(&writer, vec![BoardOp::InsertDoc { size: 4 }]).unwrap();
 }
 
 #[test]

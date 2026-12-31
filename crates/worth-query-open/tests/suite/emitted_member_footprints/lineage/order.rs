@@ -43,9 +43,13 @@ fn a_name_resolves_only_after_the_rank_of_its_holder() {
 
 /// Moves member `at` to `position`.
 fn move_to(w: &World, at: usize, position: u64) -> Result<Committed, Error> {
-    w.s.act(Run::fresh(w.s.principal(), Build {}), |d, _| {
-        d.set(w.members[at], Member::POSITION, position)
-    })
+    w.s.act(Run::fresh(Build {
+        ops: worth_query_decl::BoundedVec::new(vec![FrameOp::SetPosition {
+            member: w.members[at],
+            position,
+        }])
+        .unwrap(),
+    }))
     .and_then(Acted::executed)
     .map(|(_, receipt)| receipt)
 }

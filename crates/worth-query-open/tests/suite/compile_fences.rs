@@ -43,7 +43,7 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 168] = [
+const CHECK_ONLY_UI_FILES: [&str; 173] = [
     "typed_probe_wrong_key.rs",
     "typed_record_wrong_key.rs",
     "typed_approval_wrong_plan_subject.rs",
@@ -212,6 +212,11 @@ const CHECK_ONLY_UI_FILES: [&str; 168] = [
     "part_registration.rs",
     "part_draft_alias.rs",
     "part_draft_custody.rs",
+    "installed_action_only.rs",
+    "written_by_and_put_denied.rs",
+    "written_by_disallowed_targets.rs",
+    "undeclared_probe_and_draft_read.rs",
+    "typed_key_and_entity_id_display.rs",
 ];
 
 #[test]
@@ -280,13 +285,9 @@ fn part_actions_accept_only_their_declared_basis() {
     use worth_query_host::{Error, Run, RunKey, Session};
     fn edit(app: &Session<App>, key: RunKey) -> Result<(), Error> {
         let session = app.part::<Model>();
-        let who = session.principal();
-        session.act(Run::fresh(who, Edit {}), |_, _| Ok(()))?;
+        session.act(Run::fresh(Edit {}))?;
         let shown = session.durable_shown()?;
-        session.act(
-            worth_query_host::Run::reviewed(shown.head(), key, who, Apply {}),
-            |_, _| Ok(()),
-        )?;
+        session.act(worth_query_host::Run::reviewed(shown.head(), key, Apply {}))?;
         Ok(())
     }
     let _ = edit;

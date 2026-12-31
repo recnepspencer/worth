@@ -12,14 +12,14 @@
 use std::path::PathBuf;
 
 use cad_graph_court::{allocations_during, Allocated};
-use worth_query_decl::{EntityRef, InlineBytes};
+use worth_query_decl::EntityRef;
 use worth_query_host::{Home, SnapshotRead};
 use worth_query_open::{DirectoryMode, RamDisk, RamMedia};
 use worth_query_ops::MediaCounterSnapshot;
 
 use super::program::{
-    corrupt_blob_files, corrupt_blobs, directory, edit, open, principal, shell, text, AssemblyPart,
-    Parts, Quote, ENGINEER, MIB,
+    corrupt_blob_files, corrupt_blobs, directory, open, principal, text, AssemblyPart, Parts,
+    ENGINEER, MIB,
 };
 
 /// A spilled mesh in the fast suite: four 64 KiB blob chunks.
@@ -104,40 +104,32 @@ pub(super) fn small_costs(
     let engineer = principal(&home, "engineer", ENGINEER);
     let session = home.session(engineer).unwrap();
     let name = |i: usize| text::<64>(&format!("{i:064}"));
-    let len = |at: usize| {
-        if at.is_multiple_of(parts / spilled) {
-            mesh
-        } else {
-            INLINE
-        }
-    };
     let mut meshed: Vec<EntityRef<AssemblyPart>> = Vec::with_capacity(parts);
-    for batch in (0..parts)
-        .collect::<Vec<_>>()
-        .chunks((PER_COMMIT / mesh).max(1))
-    {
+    let step = (PER_COMMIT / mesh).max(1);
+    for start in (0..parts).step_by(step) {
+        let end = (start + step).min(parts);
         meshed.extend(
-            edit(&session, |d| {
-                let mut ids = Vec::with_capacity(batch.len());
-                for &at in batch {
-                    let mesh = InlineBytes::new(shell(len(at), at as u64))?;
-                    ids.push(d.insert(AssemblyPart {
-                        name: name(at),
-                        mesh,
-                    })?);
-                }
-                Ok(ids)
-            })
+            super::program::run_action(
+                &session,
+                super::program::InsertPartsRange {
+                    start: start as u32,
+                    end: end as u32,
+                    spilled: spilled as u32,
+                    mesh_len: mesh as u32,
+                    inline_len: INLINE as u32,
+                },
+            )
             .unwrap(),
         );
     }
-    let cost = InlineBytes::new(vec![7; 64]).unwrap();
-    let quote = edit(&session, |d| {
-        d.insert(Quote {
+    let quote = super::program::run_action(
+        &session,
+        super::program::InsertQuote {
             name: name(0),
-            cost: cost.clone(),
-        })
-    })
+            fill: 7,
+            len: 64,
+        },
+    )
     .unwrap();
     drop(session);
     let (mut home, mut taken) = (home, 0);
@@ -145,7 +137,14 @@ pub(super) fn small_costs(
     for behind in BEHIND {
         let session = home.session(engineer).unwrap();
         while taken < behind {
-            edit(&session, |d| d.set(quote, Quote::NAME, name(taken))).unwrap();
+            super::program::run_action(
+                &session,
+                super::program::SetQuoteName {
+                    quote,
+                    name: name(taken),
+                },
+            )
+            .unwrap();
             worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
             taken += 1;
         }
@@ -163,17 +162,38 @@ pub(super) fn small_costs(
         });
         let renamed = |i: usize| name((RUN + 1) * (1 + behind) + i);
         let cold = measure(&home, || {
-            edit(&session, |d| d.set(quote, Quote::NAME, renamed(RUN))).unwrap();
+            super::program::run_action(
+                &session,
+                super::program::SetQuoteName {
+                    quote,
+                    name: renamed(RUN),
+                },
+            )
+            .unwrap();
         });
         let commit = measure(&home, || {
             for i in 0..RUN {
-                edit(&session, |d| d.set(quote, Quote::NAME, renamed(i))).unwrap();
+                super::program::run_action(
+                    &session,
+                    super::program::SetQuoteName {
+                        quote,
+                        name: renamed(i),
+                    },
+                )
+                .unwrap();
             }
         });
         let part = meshed[parts / 2];
         let beside = measure(&home, || {
             for i in 0..RUN {
-                edit(&session, |d| d.set(part, AssemblyPart::NAME, renamed(i))).unwrap();
+                super::program::run_action(
+                    &session,
+                    super::program::SetPartName {
+                        part,
+                        name: renamed(i),
+                    },
+                )
+                .unwrap();
             }
         });
         println!("{parts} parts, {spilled} spilled, behind {behind}: view {read:?}, cold commit {cold:?}, warm commits {commit:?}, beside {beside:?}");

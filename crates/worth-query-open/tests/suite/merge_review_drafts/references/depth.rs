@@ -7,20 +7,10 @@ use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 fn inactive_receipt(
     s: &Session<Ledger>,
-    who: EntityId,
+    _who: EntityId,
 ) -> (EntityRef<Book>, EntityRef<ReceiptRow>) {
     let ((book, receipt), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let book = d.insert(Book { year: 2026 })?;
-            Ok((
-                book,
-                d.insert(ReceiptRow {
-                    book,
-                    number: 7,
-                    active: false,
-                })?,
-            ))
-        })
+        .act(Run::fresh(SeedInactiveReceipt { number: 7 }))
         .and_then(Acted::executed)
         .unwrap();
     (book, receipt)
@@ -51,9 +41,10 @@ fn successive_merges(alternate: bool) {
     };
     let activate = |branch| {
         branches.switch(branch).unwrap();
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(receipt, ReceiptRow::ACTIVE, true)
-        })
+        s.act(Run::fresh(SetReceiptActive {
+            receipt,
+            active: true,
+        }))
         .unwrap();
         lot()
     };
@@ -67,22 +58,17 @@ fn successive_merges(alternate: bool) {
             (MAIN, dev, main_lot)
         };
         branches.switch(source).unwrap();
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(Issue {
-                book,
-                number: 7,
-                count: 1,
-                bound: true,
-            })
-        })
+        s.act(Run::fresh(AddIssue {
+            book,
+            number: 7,
+            count: 1,
+            bound: true,
+        }))
         .unwrap();
         let from = head();
         branches.switch(target).unwrap();
         if alternate {
-            s.act(Run::fresh(who, Edit {}), |d, _| {
-                d.insert(Book { year: 2026 + sync })
-            })
-            .unwrap();
+            s.act(Run::fresh(InsertBook { year: 2026 + sync })).unwrap();
         }
         let into = head();
         let review = branches.review(worth_query_host::ReviewTarget::Merge(source));
@@ -206,14 +192,12 @@ fn history(name: Option<&str>, ops: &[&str], refusals: &[&str]) {
             .map(|r| r.id().unwrap())
     };
     let post = || {
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(Issue {
-                book,
-                number: 7,
-                count: 1,
-                bound: true,
-            })
-        })
+        s.act(Run::fresh(AddIssue {
+            book,
+            number: 7,
+            count: 1,
+            bound: true,
+        }))
         .unwrap();
         let pin = s.pin().unwrap();
         let source = pin.query(Lots).unwrap().rows()[0].id().unwrap();
@@ -236,9 +220,10 @@ fn history(name: Option<&str>, ops: &[&str], refusals: &[&str]) {
             "start" => {}
             "deactivate" => {
                 let old = lot(MAIN).unwrap();
-                s.act(Run::fresh(who, Edit {}), |d, _| {
-                    d.set(receipt, ReceiptRow::ACTIVE, false)
-                })
+                s.act(Run::fresh(SetReceiptActive {
+                    receipt,
+                    active: false,
+                }))
                 .unwrap();
                 assert_eq!(lot(MAIN), None);
                 withdrawal = Some((s.pin().unwrap().commit(), old));
@@ -274,14 +259,10 @@ fn history(name: Option<&str>, ops: &[&str], refusals: &[&str]) {
                     _ => MAIN,
                 };
                 b.switch(branch).unwrap();
-                s.act(Run::fresh(who, Edit {}), |d, _| {
-                    d.set(receipt, ReceiptRow::ACTIVE, true)?;
-                    d.set(
-                        receipt,
-                        ReceiptRow::NUMBER,
-                        if op == "withdraw" { 8 } else { 7 },
-                    )
-                })
+                s.act(Run::fresh(ActivateWithNumber {
+                    receipt,
+                    number: if op == "withdraw" { 8 } else { 7 },
+                }))
                 .unwrap();
                 if op != "withdraw" {
                     let id = lot(branch).unwrap();

@@ -66,17 +66,7 @@ fn sync_postings(births: Births, route: SyncRoute) {
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let ((book, receipt), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let book = d.insert(Book { year: 2026 })?;
-            Ok((
-                book,
-                d.insert(ReceiptRow {
-                    book,
-                    number: 7,
-                    active: false,
-                })?,
-            ))
-        })
+        .act(Run::fresh(SeedInactiveReceipt { number: 7 }))
         .and_then(Acted::executed)
         .unwrap();
     let branches = s.branches();
@@ -94,23 +84,22 @@ fn sync_postings(births: Births, route: SyncRoute) {
             .unwrap()
     };
     let post = || {
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(Issue {
-                book,
-                number: 7,
-                count: 1,
-                bound: true,
-            })
-        })
+        s.act(Run::fresh(AddIssue {
+            book,
+            number: 7,
+            count: 1,
+            bound: true,
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0
     };
     let activate = |branch| {
         branches.switch(branch).unwrap();
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(receipt, ReceiptRow::ACTIVE, true)
-        })
+        s.act(Run::fresh(SetReceiptActive {
+            receipt,
+            active: true,
+        }))
         .unwrap();
         lot()
     };
@@ -140,10 +129,7 @@ fn sync_postings(births: Births, route: SyncRoute) {
         if accepting != MAIN {
             branches.switch(MAIN).unwrap();
             // Force a real merge even when MAIN inherits the integration lot.
-            s.act(Run::fresh(who, Edit {}), |d, _| {
-                d.set(book, Book::YEAR, 2027)
-            })
-            .unwrap();
+            s.act(Run::fresh(SetBookYear { book, year: 2027 })).unwrap();
             assert!(s.pin().unwrap().query(Lots).unwrap().rows().is_empty());
             if matches!(births, Births::Independent | Births::Common) {
                 main = activate(MAIN);
@@ -156,10 +142,10 @@ fn sync_postings(births: Births, route: SyncRoute) {
         (first, retained, main)
     };
     if matches!(route, SyncRoute::Replace) {
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            d.delete(first)?;
-            d.set(receipt, ReceiptRow::ACTIVE, false)
-        })
+        s.act(Run::fresh(ClearIssuesAndDeactivate {
+            issues: worth_query_decl::BoundedVec::new(vec![first]).unwrap(),
+            receipt,
+        }))
         .unwrap();
         let replacement = activate(MAIN);
         assert_ne!(replacement, intermediate);

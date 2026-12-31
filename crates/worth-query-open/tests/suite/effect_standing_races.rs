@@ -3,13 +3,15 @@
 //! settling the effect after the check but before the seal makes the
 //! action run again, which refuses it, and nothing it wrote lands.
 
+use std::sync::atomic::Ordering;
 use worth_query_host::{Acted, Error, Run, Session};
-use worth_query_ops::OpsDraftExt;
 use worth_query_ops::{
     Dispatch, DriverOutcome, EffectDriver, EffectIntent, Probe, ReconcileOutcome,
 };
 
-use super::effects_and_schedules::{intent, ops, ticket, tickets, Edit, Notify, Ops, Ticket};
+use super::effects_and_schedules::{
+    ops_with_hooks, ticket, tickets, Edit, Ops, OpsEditOp, OpsHooks, OpsNotifyOp, SendEffect,
+};
 use super::fixture::{clock, text};
 
 /// A provider that finishes every effect it is sent.
@@ -28,20 +30,39 @@ impl EffectDriver for Finishes {
 /// Files a follow-up ticket while effect `id` is live; `race` lands
 /// between the check and the seal of the first attempt. Answers the
 /// outcome and how many attempts ran.
-fn follow_up(session: &Session<Ops>, id: u64, race: impl FnOnce()) -> (Result<(), Error>, u32) {
-    let (mut race, mut runs) = (Some(race), 0);
-    let acted = session.act(Run::fresh(session.principal(), Edit {}), |w, _| {
-        runs += 1;
-        w.require_current_effect(id, worth_query_host::MAIN)?;
-        if let Some(race) = race.take() {
+fn follow_up(
+    session: &Session<Ops>,
+    hooks: &OpsHooks,
+    id: u64,
+    race: Option<impl FnOnce() + Send>,
+) -> (Result<(), Error>, u32) {
+    hooks.edit_runs.store(0, Ordering::SeqCst);
+    let pause = race.is_some();
+    let input = Edit {
+        ops: worth_query_decl::BoundedVec::new(vec![
+            OpsEditOp::RequireCurrentEffect {
+                effect: id,
+                branch: worth_query_host::MAIN.get(),
+                pause,
+            },
+            OpsEditOp::InsertTicket {
+                title: text("follow up"),
+                sent: 0,
+            },
+        ])
+        .unwrap(),
+    };
+    let acted = match race {
+        None => session.act(Run::fresh(input)),
+        Some(race) => std::thread::scope(|scope| {
+            let running = scope.spawn(|| session.act(Run::fresh(input)));
+            hooks.edit_pause.wait_entered();
             race();
-        }
-        let row = Ticket {
-            title: text("follow up"),
-            sent: 0,
-        };
-        w.insert(row).map(drop)
-    });
+            hooks.edit_pause.release();
+            running.join().unwrap()
+        }),
+    };
+    let runs = hooks.edit_runs.load(Ordering::SeqCst) as u32;
     (acted.and_then(Acted::executed).map(drop), runs)
 }
 
@@ -54,22 +75,30 @@ pub(super) fn spine(result: Result<(), Error>) -> worth_relational::Error {
 
 #[test]
 fn an_effect_settling_mid_attempt_reruns_and_refuses_the_write() {
-    let (home, session, _) = ops(&clock());
-    let row = ticket(&session);
+    let hooks = OpsHooks::default();
+    let (home, session, _) = ops_with_hooks(&clock(), hooks.clone());
+    let _row = ticket(&session);
     let (_, sent) = session
-        .act(Run::fresh(row, Notify {}), |w, _| w.send(&intent(1)))
+        .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
+            operation: 1,
+        })))
         .and_then(Acted::executed)
         .unwrap();
     let id = sent.effects()[0];
-    let (live, runs) = follow_up(&session, id, || {});
+    let (live, runs) = follow_up(&session, &hooks, id, None::<fn()>);
     live.unwrap();
     assert_eq!(runs, 1, "a pending effect is live");
     let filed = tickets(&session);
-    let (refused, runs) = follow_up(&session, id, || {
-        worth_query_ops::OpsHome::new(&home)
-            .drive_effects(&Finishes, 1)
-            .unwrap();
-    });
+    let (refused, runs) = follow_up(
+        &session,
+        &hooks,
+        id,
+        Some(|| {
+            worth_query_ops::OpsHome::new(&home)
+                .drive_effects(&Finishes, 1)
+                .unwrap();
+        }),
+    );
     let closed = worth_relational::Error::EffectClosed { effect: id };
     assert_eq!(spine(refused), closed);
     assert_eq!(runs, 2, "the settlement conflicts the first attempt");
@@ -79,5 +108,8 @@ fn an_effect_settling_mid_attempt_reruns_and_refuses_the_write() {
         "nothing the refused attempt wrote lands"
     );
     let unknown = worth_relational::Error::EffectClosed { effect: id + 1 };
-    assert_eq!(spine(follow_up(&session, id + 1, || {}).0), unknown);
+    assert_eq!(
+        spine(follow_up(&session, &hooks, id + 1, None::<fn()>).0),
+        unknown
+    );
 }

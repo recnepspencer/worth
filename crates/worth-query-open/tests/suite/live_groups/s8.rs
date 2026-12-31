@@ -13,7 +13,8 @@ use worth_query_ops::{LiveStats, OpsLiveGroupExt};
 
 use super::super::fixture::text;
 use super::{
-    commit, fold, key, regions, set, world, Account, Board, Key, Labels, World, BRANCH_OFFICE,
+    account_op, fold, key, regions, run, world, Account, Board, DeskOp, Key, Labels, World,
+    BRANCH_OFFICE,
 };
 
 type DeskFrame = Frame<BTreeMap<Option<Key>, Aggregate>, Vec<GroupDelta<Option<Key>>>>;
@@ -26,13 +27,27 @@ fn desks_told(desk: Option<&str>) -> Vec<(DeskFrame, LiveStats, u64)> {
         editor, auditor, ..
     } = world();
     let shared = super::insert(&editor, "shared", "us", 1);
-    set(&editor, shared, Account::DESK, Some(key("d0")));
-    let office = commit(&editor, |w| {
-        w.in_scope(BRANCH_OFFICE);
-        let mut row = super::account("office", "eu", 2);
-        row.desk = desk.map(key);
-        w.insert(row)
-    });
+    run(
+        &editor,
+        vec![DeskOp::SetAccountDesk {
+            row: shared,
+            value: Some(key("d0")),
+        }],
+    );
+    let office = run(
+        &editor,
+        vec![DeskOp::InsertAccount {
+            scope: Some(BRANCH_OFFICE),
+            label: text("office"),
+            region: key("eu"),
+            balance: 2,
+            note: text("quiet"),
+            open: 1,
+            desk: desk.map(key),
+            exposure: 0,
+        }],
+    )
+    .accounts[0];
     let live = auditor.live(Labels, Pace::immediate()).unwrap();
     let mut board = Board::new(live.grouped(Account::DESK, Account::BALANCE));
     let mut told = Vec::new();
@@ -41,11 +56,23 @@ fn desks_told(desk: Option<&str>) -> Vec<(DeskFrame, LiveStats, u64)> {
         told.push((frame, board.live.stats(), board.wakes()));
     };
     step(&mut board);
-    set(&editor, office, Account::BALANCE, 5);
+    run(
+        &editor,
+        vec![DeskOp::SetAccountBalance {
+            row: office,
+            value: 5,
+        }],
+    );
     step(&mut board);
-    set(&editor, shared, Account::BALANCE, 7);
+    run(
+        &editor,
+        vec![DeskOp::SetAccountBalance {
+            row: shared,
+            value: 7,
+        }],
+    );
     step(&mut board);
-    commit(&editor, |w| w.delete(office));
+    run(&editor, vec![DeskOp::DeleteAccount { row: office }]);
     step(&mut board);
     told
 }
@@ -75,18 +102,31 @@ fn exposure_told(
         editor, auditor, ..
     } = world();
     let shared = super::insert(&editor, "shared", "us", 1);
-    let office = commit(&editor, |w| {
-        w.in_scope(BRANCH_OFFICE);
-        w.insert(super::account("office", "us", 2))
-    });
+    let office = run(
+        &editor,
+        vec![account_op(Some(BRANCH_OFFICE), "office", "us", 2)],
+    )
+    .accounts[0];
     let live = auditor.live(Labels, Pace::immediate()).unwrap();
     let mut board = Board::new(live.grouped(Account::REGION, Account::EXPOSURE));
     let mut told = vec![(board.poll(), board.live.stats(), board.wakes())];
     for exposure in exposures {
-        set(&editor, office, Account::EXPOSURE, *exposure);
+        run(
+            &editor,
+            vec![DeskOp::SetAccountExposure {
+                row: office,
+                value: *exposure,
+            }],
+        );
         told.push((board.poll(), board.live.stats(), board.wakes()));
     }
-    set(&editor, shared, Account::EXPOSURE, 3);
+    run(
+        &editor,
+        vec![DeskOp::SetAccountExposure {
+            row: shared,
+            value: 3,
+        }],
+    );
     told.push((board.poll(), board.live.stats(), board.wakes()));
     told
 }
@@ -113,18 +153,32 @@ fn a_revocation_inside_a_debounce_window_wakes_at_once_and_evicts_its_buckets() 
         ..
     } = world();
     let shared = super::insert(&editor, "shared", "us", 1);
-    commit(&editor, |w| {
-        w.in_scope(BRANCH_OFFICE);
-        w.insert(super::account("office", "eu", 2))?;
-        w.insert(super::account("office2", "us", 4))
-    });
+    run(
+        &editor,
+        vec![
+            account_op(Some(BRANCH_OFFICE), "office", "eu", 2),
+            account_op(Some(BRANCH_OFFICE), "office2", "us", 4),
+        ],
+    );
     let pace = Pace::debounce(TickSpan::new(1_000_000).unwrap());
     let live = viewer.live(super::OpenLabels, pace).unwrap();
     let mut board = Board::new(live.grouped(Account::REGION, Account::BALANCE));
     board.poll();
     assert_eq!(board.groups[&key("us")], fold(&[1, 4]));
-    set(&editor, shared, Account::NOTE, text("unwatched"));
-    set(&editor, shared, Account::BALANCE, 6);
+    run(
+        &editor,
+        vec![DeskOp::SetAccountNote {
+            row: shared,
+            value: text("unwatched"),
+        }],
+    );
+    run(
+        &editor,
+        vec![DeskOp::SetAccountBalance {
+            row: shared,
+            value: 6,
+        }],
+    );
     assert!(matches!(board.poll(), Frame::Pending { .. }), "debounced");
     let woken = board.wakes();
     clock.advance(Duration::from_millis(100)).unwrap();

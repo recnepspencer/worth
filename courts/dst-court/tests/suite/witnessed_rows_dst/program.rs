@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
-use worth_query_host::Home;
+use worth_query_host::{Draft, Error, Home};
 use worth_query_open::{Below, HomeConfig, RamDisk, RamMedia, Reached};
 
 #[derive(WorthEntity)]
@@ -118,20 +118,219 @@ pub struct FindCloseDetail;
 )]
 pub struct FindClose;
 
-#[derive(WorthAction)]
-#[worth(
-    name = "works.edit",
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
+#[worth(name = "works.recipe_seed")]
+pub struct RecipeSeed {
+    pub id: u32,
+    pub scope: u8,
+    pub weight: i64,
+    pub steps: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
+#[worth(name = "works.member_seed")]
+pub struct MemberSeed {
+    pub id: u32,
+    pub container: u8,
+    pub scope: u8,
+    pub offset: i64,
+    pub cost: i64,
+    pub inner: Option<u8>,
+    pub recipe: Option<u32>,
+}
+
+fn owned_scope(scope: u8) -> ScopeKey {
+    ScopeKey::__from_raw_storage(91 + u64::from(scope))
+}
+
+pub type FilledAssembly = (
+    Vec<EntityRef<Container>>,
+    Vec<EntityRef<Root>>,
+    Vec<(usize, EntityRef<Recipe>)>,
+    Vec<(usize, EntityRef<Member>)>,
+);
+
+#[worth_query_host::action(
+    name = "works.fill_assembly",
     writes(Container, Root, Member, Recipe, Inner, Supplied)
 )]
-pub struct Edit {}
+pub fn fill_assembly(
+    d: &mut Draft<'_, Works, FillAssembly>,
+    containers_count: u8,
+    roots_count: u8,
+    recipes: BoundedVec<RecipeSeed, 32>,
+    members: BoundedVec<MemberSeed, 64>,
+) -> Result<FilledAssembly, Error> {
+    let common_scope = ScopeKey::__from_raw_storage(90);
+    let mut containers = Vec::with_capacity(usize::from(containers_count));
+    for label in 0..u64::from(containers_count) {
+        containers.push(d.in_scope(common_scope).insert(Container { label })?);
+    }
+    let mut roots = Vec::with_capacity(usize::from(roots_count));
+    for &container in containers.iter().take(usize::from(roots_count)) {
+        roots.push(d.in_scope(common_scope).insert(Root { container })?);
+    }
+    let mut recipe_ids = std::collections::BTreeMap::new();
+    let mut recipe_list = Vec::with_capacity(recipes.as_slice().len());
+    for r in recipes.as_slice() {
+        let row = d.in_scope(owned_scope(r.scope)).insert(Recipe {
+            weight: r.weight,
+            steps: r.steps,
+        })?;
+        recipe_ids.insert(r.id as usize, row);
+        recipe_list.push((r.id as usize, row));
+    }
+    let mut member_list = Vec::with_capacity(members.as_slice().len());
+    for m in members.as_slice() {
+        let row = d.in_scope(owned_scope(m.scope)).insert(Member {
+            container: containers[usize::from(m.container)],
+            label: u64::from(m.id),
+            offset: m.offset,
+            cost: m.cost,
+        })?;
+        if let Some(inner) = m.inner {
+            d.relate::<Inner>(row, containers[usize::from(inner)])?;
+        }
+        if let Some(recipe) = m.recipe {
+            d.relate::<Supplied>(row, recipe_ids[&(recipe as usize)])?;
+        }
+        member_list.push((m.id as usize, row));
+    }
+    Ok((containers, roots, recipe_list, member_list))
+}
+
+#[worth_query_host::action(name = "works.insert_member", writes(Member, Inner, Supplied))]
+pub fn insert_member(
+    d: &mut Draft<'_, Works, InsertMember>,
+    scope: u8,
+    container: EntityRef<Container>,
+    label: u64,
+    offset: i64,
+    cost: i64,
+    inner: Option<EntityRef<Container>>,
+    recipe: Option<EntityRef<Recipe>>,
+) -> Result<EntityRef<Member>, Error> {
+    let row = d.in_scope(owned_scope(scope)).insert(Member {
+        container,
+        label,
+        offset,
+        cost,
+    })?;
+    if let Some(inner) = inner {
+        d.relate::<Inner>(row, inner)?;
+    }
+    if let Some(recipe) = recipe {
+        d.relate::<Supplied>(row, recipe)?;
+    }
+    Ok(row)
+}
+
+#[worth_query_host::action(name = "works.set_member_offset", writes(Member::OFFSET))]
+pub fn set_member_offset(
+    d: &mut Draft<'_, Works, SetMemberOffset>,
+    member: EntityRef<Member>,
+    offset: i64,
+) -> Result<(), Error> {
+    d.set(member, Member::OFFSET, offset)
+}
+
+#[worth_query_host::action(name = "works.set_member_cost", writes(Member::COST))]
+pub fn set_member_cost(
+    d: &mut Draft<'_, Works, SetMemberCost>,
+    member: EntityRef<Member>,
+    cost: i64,
+) -> Result<(), Error> {
+    d.set(member, Member::COST, cost)
+}
+
+#[worth_query_host::action(name = "works.move_member_scope", writes(Member))]
+pub fn move_member_scope(
+    d: &mut Draft<'_, Works, MoveMemberScope>,
+    member: EntityRef<Member>,
+    scope: u8,
+) -> Result<(), Error> {
+    d.move_scope(member, owned_scope(scope))
+}
+
+#[worth_query_host::action(name = "works.delete_member", writes(Member))]
+pub fn delete_member(
+    d: &mut Draft<'_, Works, DeleteMember>,
+    member: EntityRef<Member>,
+) -> Result<(), Error> {
+    d.delete(member)
+}
+
+#[worth_query_host::action(name = "works.set_recipe_weight", writes(Recipe::WEIGHT))]
+pub fn set_recipe_weight(
+    d: &mut Draft<'_, Works, SetRecipeWeight>,
+    recipe: EntityRef<Recipe>,
+    weight: i64,
+) -> Result<(), Error> {
+    d.set(recipe, Recipe::WEIGHT, weight)
+}
+
+#[worth_query_host::action(name = "works.set_recipe_steps", writes(Recipe::STEPS))]
+pub fn set_recipe_steps(
+    d: &mut Draft<'_, Works, SetRecipeSteps>,
+    recipe: EntityRef<Recipe>,
+    steps: i64,
+) -> Result<(), Error> {
+    d.set(recipe, Recipe::STEPS, steps)
+}
+
+#[worth_query_host::action(name = "works.nest_member", writes(Inner))]
+pub fn nest_member(
+    d: &mut Draft<'_, Works, NestMember>,
+    member: EntityRef<Member>,
+    all_containers: BoundedVec<EntityRef<Container>, 16>,
+    to: Option<EntityRef<Container>>,
+) -> Result<(), Error> {
+    for container in all_containers.as_slice() {
+        d.unrelate::<Inner>(member, *container)?;
+    }
+    to.map_or(Ok(()), |to| d.relate::<Inner>(member, to))
+}
+
+#[worth_query_host::action(name = "works.supply_member", writes(Supplied))]
+pub fn supply_member(
+    d: &mut Draft<'_, Works, SupplyMember>,
+    member: EntityRef<Member>,
+    all_recipes: BoundedVec<EntityRef<Recipe>, 32>,
+    to: Option<EntityRef<Recipe>>,
+) -> Result<(), Error> {
+    for recipe in all_recipes.as_slice() {
+        d.unrelate::<Supplied>(member, *recipe)?;
+    }
+    to.map_or(Ok(()), |to| d.relate::<Supplied>(member, to))
+}
 
 worth_program! {
     pub struct Works;
     name: "works.program",
-
-
-
-    declare: [FindClose, Members, Areas, Container, Root, Member, Recipe, Placed, Close, Edit, Place, Inner, Supplied],
+    declare: [
+        FindClose,
+        Members,
+        Areas,
+        Container,
+        Root,
+        Member,
+        Recipe,
+        Placed,
+        Close,
+        FillAssembly,
+        InsertMember,
+        SetMemberOffset,
+        SetMemberCost,
+        MoveMemberScope,
+        DeleteMember,
+        SetRecipeWeight,
+        SetRecipeSteps,
+        NestMember,
+        SupplyMember,
+        Place,
+        Inner,
+        Supplied,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

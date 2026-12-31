@@ -179,12 +179,12 @@ impl TapState {
 
 /// A shareable tap on one home: clone it into the code that writes, and
 /// read it through the inspecting session.
-pub struct TransactionTap<P> {
+pub struct TransactionTap<P: worth_query_decl::lowering::ProgramScope> {
     home: Home<P>,
     state: Arc<Mutex<TapState>>,
 }
 
-impl<P> Clone for TransactionTap<P> {
+impl<P: worth_query_decl::lowering::ProgramScope> Clone for TransactionTap<P> {
     fn clone(&self) -> Self {
         Self {
             home: self.home.clone(),
@@ -193,7 +193,7 @@ impl<P> Clone for TransactionTap<P> {
     }
 }
 
-impl<P> TransactionTap<P> {
+impl<P: worth_query_decl::lowering::ProgramScope> TransactionTap<P> {
     /// Taps every transaction `home` publishes from now on.
     pub fn open(home: &Home<P>, config: TransactionTapConfig) -> Result<Self, Error>
     where
@@ -326,7 +326,7 @@ fn attach(state: &mut TapState, landed: usize, principal: EntityId, metrics: Wor
     }
 }
 
-fn disclose<P>(
+fn disclose<P: worth_query_decl::lowering::ProgramScope>(
     session: &Session<P>,
     (principal, branch): (EntityId, BranchId),
     captured: Captured,
@@ -364,7 +364,7 @@ fn disclose<P>(
             outcome: TapOutcome::Refused { code, message },
             at,
             summary: FieldCell::Present(label),
-            actor: FieldCell::Present(refused.to_string()),
+            actor: FieldCell::Present(refused.diagnostic()),
             work: Some(work),
         }),
     })

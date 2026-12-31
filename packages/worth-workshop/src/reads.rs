@@ -57,7 +57,7 @@ impl PurchaseDesk {
     ) -> Result<Option<OrderView>, Error> {
         let pinned = reader.pin()?;
         pinned
-            .get_view(order_ref(number))?
+            .get_view(order_ref(number)?)?
             .map(|row| read_order(&pinned, row, &acknowledged(&pinned)?))
             .transpose()
     }
@@ -98,10 +98,8 @@ fn read_order(
 ) -> Result<OrderView, Error> {
     let mut lines = Vec::new();
     let mut total = 0_i128;
-    for source in pinned
-        .neighbors_in::<LineOf>(order_ref(row.number), usize::MAX)?
-        .rows()
-    {
+    let order = order_ref(row.number)?;
+    for source in pinned.neighbors_in::<LineOf>(order, usize::MAX)?.rows() {
         let line: PoLine = source.decode()?;
         total += i128::from(line.line_total_cents);
         lines.push(LineView {
@@ -114,7 +112,7 @@ fn read_order(
         });
     }
     lines.sort_by_key(|line| line.line);
-    let erp_order = synced.get(&order_ref(row.number)).copied();
+    let erp_order = synced.get(&order).copied();
     Ok(OrderView {
         number: row.number,
         supplier: row.supplier.as_str().to_owned(),

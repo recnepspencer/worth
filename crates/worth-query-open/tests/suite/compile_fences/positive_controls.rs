@@ -49,12 +49,17 @@ fn whole_program_operations_accept_a_program_and_branch_reads_need_no_bound() {
         Ok(())
     }
 
-    fn lookup<P>(session: &Session<P>) -> Result<(), Error> {
+    fn lookup<P: worth_query_decl::lowering::ProgramScope>(
+        session: &Session<P>,
+    ) -> Result<(), Error> {
         session.branches().lookup("fork")?;
         Ok(())
     }
 
-    let _ = (review::<draft_group_read::Bank>, lookup::<()>);
+    let _ = (
+        review::<draft_group_read::Bank>,
+        lookup::<draft_group_read::Bank>,
+    );
 }
 
 #[test]
@@ -82,7 +87,10 @@ fn positive_controls_compile_for_backup_and_job_doors() {
         b.close()
     }
 
-    fn tally<P>(session: &Session<P>, rows: &[EntityId]) -> Result<usize, Error> {
+    fn tally<P: worth_query_decl::lowering::ProgramScope>(
+        session: &Session<P>,
+        rows: &[EntityId],
+    ) -> Result<usize, Error> {
         const UNITS: NonZeroU64 = NonZeroU64::MIN.saturating_add(999);
         const BYTES: NonZeroU64 = NonZeroU64::MIN.saturating_add(4_095);
         let job = session.pin()?.compute_job(
@@ -145,8 +153,12 @@ fn positive_controls_compile_for_publication_schedule_and_effect_doors() {
 
 #[test]
 fn positive_control_named_scope_and_subject_construct_cleanly() {
+    #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
+    #[worth(name = "catalog.part_key", version = 1, life = owner)]
+    pub struct PartKey(pub u32);
+
     #[derive(WorthEntity)]
-    #[worth(name = "catalog.part")]
+    #[worth(name = "catalog.part", keyed = PartKey)]
     pub struct Part {
         pub complete: bool,
     }
@@ -155,7 +167,7 @@ fn positive_control_named_scope_and_subject_construct_cleanly() {
     let _ = ScopeKey::DEFAULT;
     let _ = ScopeKey::named("commercial");
     let scope = ScopeKey::derived("vendor", id);
-    let part_ref = EntityRef::<Part>::keyed(scope, id);
+    let part_ref = EntityRef::<Part>::keyed(scope, &PartKey(42)).unwrap();
     let _ = Violation::with_subject("incomplete", part_ref);
 }
 
@@ -191,9 +203,25 @@ fn positive_control_spilled_field_round_trips_across_checkpoint_and_reopen() {
         pub solid: SolidPayload,
     }
 
-    #[derive(WorthAction)]
-    #[worth(name = "cad.create_body", writes(SolidBody))]
-    pub struct CreateBody {}
+    #[worth_query_host::action(name = "cad.create_body", writes(SolidBody))]
+    pub fn create_body(
+        draft: &mut Draft<'_, Solids, CreateBody>,
+        name: BoundedString<128>,
+        solid: SolidPayload,
+    ) -> Result<EntityRef<SolidBody>, Error> {
+        draft.insert(SolidBody { name, solid })
+    }
+
+    #[worth_query_host::action(name = "cad.update_body", writes(SolidBody))]
+    pub fn update_body(
+        draft: &mut Draft<'_, Solids, UpdateBody>,
+        body: EntityRef<SolidBody>,
+        name: BoundedString<128>,
+        solid: SolidPayload,
+    ) -> Result<(), Error> {
+        draft.set(body, SolidBody::NAME, name)?;
+        draft.set(body, SolidBody::SOLID, solid)
+    }
 
     worth_program! {
         pub struct Solids;
@@ -201,7 +229,7 @@ fn positive_control_spilled_field_round_trips_across_checkpoint_and_reopen() {
         version: 1,
 
 
-    declare: [SolidBody, CreateBody],
+    declare: [SolidBody, CreateBody, UpdateBody],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 
@@ -247,12 +275,10 @@ fn positive_control_spilled_field_round_trips_across_checkpoint_and_reopen() {
         face_count: 1_420,
     };
     let (body, _) = session
-        .act(Run::fresh(engineer, CreateBody {}), |draft, _| {
-            draft.insert(SolidBody {
-                name: BoundedString::new("wrap_cut_34")?,
-                solid: wrap_cut.clone(),
-            })
-        })
+        .act(Run::fresh(CreateBody {
+            name: BoundedString::new("wrap_cut_34").unwrap(),
+            solid: wrap_cut.clone(),
+        }))
         .unwrap()
         .executed()
         .unwrap();
@@ -263,10 +289,11 @@ fn positive_control_spilled_field_round_trips_across_checkpoint_and_reopen() {
         face_count: 1_428,
     };
     session
-        .act(Run::fresh(engineer, CreateBody {}), |draft, _| {
-            draft.set(body, SolidBody::NAME, BoundedString::new("wrap_cut_34b")?)?;
-            draft.set(body, SolidBody::SOLID, recut.clone())
-        })
+        .act(Run::fresh(UpdateBody {
+            body,
+            name: BoundedString::new("wrap_cut_34b").unwrap(),
+            solid: recut.clone(),
+        }))
         .unwrap()
         .executed()
         .unwrap();

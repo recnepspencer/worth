@@ -12,8 +12,8 @@ use worth_query_decl::EntityRef;
 use worth_query_host::{Acted, Home, Run, Session, SnapshotRead};
 
 use super::fixture::{
-    contractor, insert_in, owner, ram_home, seal_pin, tapped_insert, task, Desk, Edit, Task,
-    HIDDEN, PIN, PUBLIC,
+    contractor, insert_in, owner, ram_home, seal_pin, tapped_insert, task, DeleteTask, Desk,
+    InsertTask, Task, UpdateBudget, HIDDEN, PIN, PUBLIC,
 };
 
 mod refresh;
@@ -146,7 +146,7 @@ fn wakes_fire_on_visible_commits_and_never_on_hidden_ones() {
     assert_eq!(changed, [shown.id()]);
     let json = disclosed(&dock);
     assert!(
-        !json.contains(&secret.id().to_string()) && !json.contains("hidden plan"),
+        !json.contains(&secret.id().diagnostic().to_string()) && !json.contains("hidden plan"),
         "{json}"
     );
     assert!(
@@ -190,15 +190,14 @@ fn an_updated_row_turns_stale_and_a_deleted_row_leaves_the_dock() {
     dock.inspect(row_view(&owner, first));
     dock.inspect(row_view(&owner, second));
     owner
-        .act(Run::fresh(owner.principal(), Edit {}), |w, _| {
-            w.set(first, Task::BUDGET, 5)
-        })
+        .act(Run::fresh(UpdateBudget {
+            task: first,
+            budget: 5,
+        }))
         .and_then(Acted::executed)
         .expect("updates");
     owner
-        .act(Run::fresh(owner.principal(), Edit {}), |w, _| {
-            w.delete(second)
-        })
+        .act(Run::fresh(DeleteTask { task: second }))
         .and_then(Acted::executed)
         .expect("deletes");
     dock.refresh(&owner).expect("refreshes");
@@ -307,9 +306,12 @@ fn disclosed_text_is_escaped_in_json_and_html() {
     let label = "say \"hi\" \\ \u{0}\u{1f}\n\r\t é <b>&";
     let row = task("x", 1);
     let refused = dock.tap().run(&contractor, label, |s| {
-        s.act(Run::fresh(s.principal(), Edit {}), |w, _| {
-            w.insert(row.clone())
-        })
+        s.act(Run::fresh(InsertTask {
+            hidden: false,
+            summary: None,
+            title: row.title.clone(),
+            budget: row.budget,
+        }))
         .and_then(Acted::executed)
         .map(|_| ())
     });

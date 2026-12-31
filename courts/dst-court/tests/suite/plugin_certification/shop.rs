@@ -5,15 +5,16 @@ use std::time::Duration;
 use worth_query_host::SnapshotRead;
 
 use worth_jobs::{
-    AdmissionMode, AppendWebhook, ExternalCursor, ExternalVersion, GrantSpec, JobDispatch, JobRun,
-    OutOfOrderPolicy, PluginAdmission, PluginManifestSpec, PluginRecord, WebhookInbox,
-    WebhookReply, WebhookRouteSpec, WorthJob, WorthWebhook,
+    admit_direct, AdmissionMode, AppendWebhook, ExternalCursor, ExternalVersion, GrantSpec,
+    JobAuthority, JobDispatch, JobDispatcher, JobOptions, JobRun, OutOfOrderPolicy,
+    PluginAdmission, PluginManifestSpec, PluginRecord, WebhookAdmitOutput, WebhookDelivery,
+    WebhookInbox, WebhookReply, WebhookRouteSpec, WorthJob, WorthWebhook,
 };
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, EntityRef, EvidenceRef, PurposeId,
-    RebacPolicy, Rights, ScopeKey, WorthAction, WorthBinaryValue, WorthEntity, WorthQuery,
+    RebacPolicy, Rights, ScopeKey, WorthBinaryValue, WorthEntity, WorthQuery,
 };
-use worth_query_host::{Confined, GrantTarget, HomeId, KmsScope, MAIN};
+use worth_query_host::{Confined, Draft, GrantTarget, HomeId, KmsScope, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, LocalKmsProvider, ManualClock};
 use worth_sso::HybridSigningKey;
 use worth_value::{MasterKey, SecretBinding};
@@ -95,37 +96,88 @@ pub struct Syncs;
 #[worth(name = "shop.ledgers", from = Ledger, ability = Read, order_by(secret))]
 pub struct Ledgers;
 
-#[derive(WorthAction)]
-#[worth(name = "shop.request", writes(Synced, JobRun), effect = external)]
-pub struct Request {}
+#[worth_query_host::action(
+    name = "shop.request",
+    subject = item,
+    writes(Synced),
+    effect = external,
+    with = JobDispatcher<Shop>
+)]
+pub fn request(
+    d: &mut Draft<'_, Shop, Request>,
+    dispatcher: &JobDispatcher<Shop>,
+    item: EntityRef<Item>,
+    agent_bytes: [u8; 16],
+    delegated: bool,
+    reviewed: bool,
+) -> Result<(), worth_jobs::Error> {
+    let agent = EntityId::from_le_bytes(agent_bytes);
+    let authority = if delegated {
+        JobAuthority::Delegated {
+            agent,
+            grant: worth_query_host::grant_named(b"mirror<-ana"),
+            target: GrantTarget::Scope(SCOPE),
+        }
+    } else {
+        JobAuthority::Workload(agent)
+    };
+    let options = JobOptions {
+        authority,
+        timeout: LEASE,
+        max_attempts: 3,
+    };
+    let asked = d.request_answer::<Synced>(item)?;
+    if reviewed {
+        dispatcher.dispatch::<ReviewedSync>(d, &asked, options)?;
+    } else {
+        dispatcher.dispatch::<Sync>(d, &asked, options)?;
+    }
+    Ok(())
+}
 
-#[derive(WorthAction)]
-#[worth(name = "shop.stock", writes(Item))]
-pub struct Stock {}
+#[worth_query_host::action(name = "shop.stock", writes(Item))]
+pub fn stock(
+    d: &mut Draft<'_, Shop, Stock>,
+    key: u64,
+    seq: u64,
+) -> Result<EntityRef<Item>, worth_query_host::Error> {
+    d.in_scope(SCOPE).insert(Item {
+        known: Row { key, seq },
+    })
+}
 
 /// Any session that may write the scope's rows may write a mirrored one.
-#[derive(WorthAction)]
-#[worth(name = "shop.write_mirror", writes(Mirror))]
-pub struct WriteMirror {}
+#[worth_query_host::action(name = "shop.write_mirror", writes(Mirror))]
+pub fn write_mirror(
+    d: &mut Draft<'_, Shop, WriteMirror>,
+    key: u64,
+    seq: u64,
+) -> Result<EntityRef<Mirror>, worth_query_host::Error> {
+    d.in_scope(SCOPE).insert(Mirror { key, seq })
+}
 
-#[derive(WorthAction)]
-#[worth(
+#[worth_query_host::action(
     name = "shop.status",
     writes(Mirror, WebhookInbox, ExternalCursor, WebhookReply)
 )]
-pub struct Status {}
+pub fn status(
+    d: &mut Draft<'_, Shop, Status>,
+    delivery: WebhookDelivery,
+) -> Result<WebhookAdmitOutput, worth_jobs::Error> {
+    admit_direct::<Events>(d, delivery)
+}
 
-#[derive(WorthAction)]
-#[worth(name = "shop.book", writes(Ledger))]
-pub struct Book {}
+#[worth_query_host::action(name = "shop.book", writes(Ledger))]
+pub fn book(d: &mut Draft<'_, Shop, Book>, secret: u64) -> Result<(), worth_query_host::Error> {
+    d.in_scope(VAULT).insert(Ledger { secret })?;
+    Ok(())
+}
 
 worth_program! {
     pub struct Shop;
     name: "shop",
     version: 1,
-
-
-
+    resources: [JobDispatcher<Shop>],
     declare: [Mirror, Item, Synced, Ledger, Request, Stock, WriteMirror, Status, Book, AppendWebhook, JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply, Mirrors, Syncs, Ledgers, JobDispatch<Sync>, JobDispatch<ReviewedSync>, worth_jobs::InboxDelivery<Events>, Due],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -174,14 +226,27 @@ impl WorthWebhook for Events {
     const PURPOSE: PurposeId = SYNC;
     const ADMISSION: AdmissionMode = AdmissionMode::Direct;
     const ORDER: OutOfOrderPolicy = OutOfOrderPolicy::IgnoreStale;
+    type Program = Shop;
     type Event = Row;
     type Admit = Status;
+
+    fn action(delivery: WebhookDelivery) -> Self::Admit {
+        Status { delivery }
+    }
 
     fn version(event: &Row) -> ExternalVersion {
         ExternalVersion {
             subject: event.key.to_le_bytes().to_vec(),
             seq: event.seq,
         }
+    }
+
+    fn admit(d: &mut Draft<'_, Shop, Status>, e: &Row) -> Result<(), worth_jobs::Error> {
+        d.in_scope(SCOPE).insert(Mirror {
+            key: e.key,
+            seq: e.seq,
+        })?;
+        Ok(())
     }
 }
 

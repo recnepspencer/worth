@@ -89,10 +89,12 @@ impl Raced {
     pub fn open() -> Test<Self> {
         let clock = Interrupting::new();
         let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([3; 32]));
+        let custody = Arc::new(Custody::new()?).key_custody();
         let (home, _) =
             worth_query_open::HomeBuilder::<Identity>::new(RamMedia::new(&RamDisk::new()), config)
+                .provide(custody.clone())
                 .open()?;
-        let idp = IdentityHome::open(home.clone(), Arc::new(Custody::new()?).key_custody())?;
+        let idp = IdentityHome::open(home.clone(), custody)?;
         Ok(Self { idp, home, clock })
     }
 }

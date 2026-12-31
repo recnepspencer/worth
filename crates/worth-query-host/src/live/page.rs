@@ -56,7 +56,7 @@ pub struct Live<P, Q> {
     program: PhantomData<fn() -> (P, Q)>,
 }
 
-impl<P> Session<P> {
+impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     /// A live view of `query` on the session's branch, re-evaluated under
     /// `pace`; its first poll delivers the current page as `Reset`. It
     /// follows the session onto any branch it later stands on: the first

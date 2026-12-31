@@ -11,10 +11,10 @@ use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::lowering::WorthQuery;
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityId, RebacPolicy, WorthAction,
+    worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
     WorthEntity, WorthQuery, WorthScalar,
 };
-use worth_query_host::{Acted, Home, QueryPage, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Home, QueryPage, Run, Session, SnapshotRead};
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::QueryPlan;
 
@@ -105,9 +105,49 @@ word_query!(HiddenFrom, "lex.hidden_from", hidden_rank, ">=", i64);
 mod membership;
 use membership::Ranks;
 
-#[derive(WorthAction)]
-#[worth(name = "lex.write", writes(Word))]
-pub struct WriteWords {}
+#[worth_query_host::action(name = "lex.seed_texts", writes(Word))]
+pub fn seed_texts(w: &mut Draft<'_, Lexicon, SeedTexts>) -> Result<(), Error> {
+    for (word, rank) in TEXTS.iter().zip(RANKS.iter().cycle()) {
+        w.insert(Word {
+            keyed: token(word),
+            plain: text(word),
+            rank: *rank,
+            score: *rank,
+            hidden: token(word),
+            hidden_rank: *rank,
+        })?;
+    }
+    Ok(())
+}
+
+#[worth_query_host::action(name = "lex.insert_rank_word", writes(Word))]
+pub fn insert_rank_word(
+    w: &mut Draft<'_, Lexicon, InsertRankWord>,
+    rank: i64,
+) -> Result<(), Error> {
+    let word = text("rank");
+    let tok = token("rank");
+    w.insert(Word {
+        keyed: tok.clone(),
+        plain: word,
+        rank,
+        score: rank,
+        hidden: tok,
+        hidden_rank: rank,
+    })
+    .map(drop)
+}
+
+#[worth_query_host::action(name = "lex.rename_word", writes(Word))]
+pub fn rename_word(
+    w: &mut Draft<'_, Lexicon, RenameWord>,
+    id: EntityRef<Word>,
+    keyed: LexToken,
+    plain: BoundedString<16>,
+) -> Result<(), Error> {
+    w.set(id, Word::KEYED, keyed)?;
+    w.set(id, Word::PLAIN, plain)
+}
 
 worth_program! {
     pub struct Lexicon;
@@ -115,8 +155,12 @@ worth_program! {
 
 
 
-    declare: [ByKeyed, ByRank, ByHidden, ByHiddenRank, Word, WriteWords, KeyedPrefix, PlainPrefix, HiddenPrefix, RankAbove, RankFrom, RankBelow, RankTo,
-        ScoreAbove, ScoreFrom, ScoreBelow, ScoreTo, HiddenFrom, Ranks],
+    declare: [
+        ByKeyed, ByRank, ByHidden, ByHiddenRank, Word,
+        SeedTexts, InsertRankWord, RenameWord,
+        KeyedPrefix, PlainPrefix, HiddenPrefix, RankAbove, RankFrom, RankBelow, RankTo,
+        ScoreAbove, ScoreFrom, ScoreBelow, ScoreTo, HiddenFrom, Ranks
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -158,41 +202,13 @@ fn lexicon() -> (Home<Lexicon>, Session<Lexicon>, Session<Lexicon>) {
             .unwrap();
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
-    let rows = TEXTS.iter().zip(RANKS.iter().cycle());
     editor
-        .act(Run::fresh(editor.principal(), WriteWords {}), |w, _| {
-            for (word, rank) in rows.clone() {
-                w.insert(Word {
-                    keyed: token(word),
-                    plain: text(word),
-                    rank: *rank,
-                    score: *rank,
-                    hidden: token(word),
-                    hidden_rank: *rank,
-                })?;
-            }
-            Ok(())
-        })
+        .act(Run::fresh(SeedTexts {}))
         .and_then(Acted::executed)
         .unwrap();
-    for rank in RANKS {
-        let row = |w: &mut worth_query_host::Draft<'_, Lexicon, WriteWords>| {
-            let word = text("rank");
-            let tok = token("rank");
-            let row = Word {
-                keyed: tok.clone(),
-                plain: word,
-                rank: *rank,
-                score: *rank,
-                hidden: tok,
-                hidden_rank: *rank,
-            };
-            w.insert(row).map(drop)
-        };
+    for &rank in RANKS {
         editor
-            .act(Run::fresh(editor.principal(), WriteWords {}), |draft, _| {
-                row(draft)
-            })
+            .act(Run::fresh(InsertRankWord { rank }))
             .and_then(Acted::executed)
             .unwrap();
     }
@@ -381,10 +397,11 @@ fn a_prefix_answer_follows_edits_across_its_boundary() {
     let moved = *before.iter().next().unwrap();
     let id = worth_query_decl::EntityRef::<Word>::new(moved).unwrap();
     editor
-        .act(Run::fresh(moved, WriteWords {}), |w, _| {
-            w.set(id, Word::KEYED, token("b"))?;
-            w.set(id, Word::PLAIN, text("b"))
-        })
+        .act(Run::fresh(RenameWord {
+            id,
+            keyed: token("b"),
+            plain: text("b"),
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let pin = editor.pin().unwrap();
@@ -429,14 +446,26 @@ fn repr_u8_fieldless_enum_index_orders_exact_pred_and_succ_by_tag() {
     #[worth(name = "lex.ticket_by_priority", on = Ticket, ordered(priority))]
     struct TicketByPriority;
 
-    #[derive(WorthAction)]
-    #[worth(name = "lex.write_ticket", writes(Ticket))]
-    struct WriteTicket;
+    #[worth_query_host::action(name = "lex.write_ticket", writes(Ticket))]
+    fn write_tickets(
+        w: &mut Draft<'_, TicketProgram, WriteTickets>,
+    ) -> Result<(EntityId, EntityId, EntityId), Error> {
+        let high = w.insert(Ticket {
+            priority: Priority::High,
+        })?;
+        let low = w.insert(Ticket {
+            priority: Priority::Low,
+        })?;
+        let mid = w.insert(Ticket {
+            priority: Priority::Mid,
+        })?;
+        Ok((low.id(), mid.id(), high.id()))
+    }
 
     worth_program! {
         struct TicketProgram;
         name: "lex.tickets",
-        declare: [Ticket, TicketByPriority, WriteTicket],
+        declare: [Ticket, TicketByPriority, WriteTickets],
         authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 
@@ -448,18 +477,7 @@ fn repr_u8_fieldless_enum_index_orders_exact_pred_and_succ_by_tag() {
     .unwrap();
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let (low_id, mid_id, high_id) = editor
-        .act(Run::fresh(editor.principal(), WriteTicket), |w, _| {
-            let high = w.insert(Ticket {
-                priority: Priority::High,
-            })?;
-            let low = w.insert(Ticket {
-                priority: Priority::Low,
-            })?;
-            let mid = w.insert(Ticket {
-                priority: Priority::Mid,
-            })?;
-            Ok((low.id(), mid.id(), high.id()))
-        })
+        .act(Run::fresh(WriteTickets {}))
         .and_then(Acted::executed)
         .unwrap()
         .0;

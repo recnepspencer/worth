@@ -53,10 +53,10 @@ pub use workloads::WorkloadToken;
 
 use crate::{codec::TokenVerifier, policy::TokenPolicy, ring::HybridKeyRing, Error};
 use keys::{open_ring, Unsealed};
-use program::{IdentityStore, Record};
+use program::IdentityStore;
 use std::sync::Arc;
 use worth_query_decl::{Ability, EntityId, Rights, Timestamp};
-use worth_query_host::{Draft, Grant, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_host::{Grant, GrantTarget, Home, Session, MAIN};
 use worth_query_ops::{OpsHome, StandingBindings};
 
 /// The principal the identity home writes as.
@@ -179,24 +179,4 @@ impl IdentityHome {
     fn session(&self) -> Result<Session<IdentityStore>, Error> {
         Ok(self.0.home.session(self.0.service)?)
     }
-
-    fn act<R>(
-        &self,
-        write: impl FnMut(&mut Draft<'_, IdentityStore, Record>) -> Result<R, Error>,
-    ) -> Result<R, Error> {
-        act(&self.session()?, write)
-    }
-}
-
-/// Runs `write` as the identity home's action, rerun when a commit changes
-/// what an attempt read. A refusal `write` returns lands nothing.
-fn act<R>(
-    session: &Session<IdentityStore>,
-    mut write: impl FnMut(&mut Draft<'_, IdentityStore, Record>) -> Result<R, Error>,
-) -> Result<R, Error> {
-    let acted = session
-        .try_act::<_, _, Error>(Run::fresh(session.principal(), Record {}), |draft, _| {
-            write(draft)
-        })?;
-    Ok(acted.executed()?.0)
 }

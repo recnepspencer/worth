@@ -13,13 +13,13 @@ use base64::Engine as _;
 use http::{HeaderMap, HeaderName, HeaderValue};
 use worth_jobs::{
     AdmissionMode, AppendWebhook, Error, ExternalCursor, ExternalVersion, HmacAlg, HmacVerifier,
-    InboxDelivery, InboxKey, OutOfOrderPolicy, SealedSecret, StagingPolicy, WebhookAdmission,
-    WebhookConfig, WebhookInbox, WebhookMount, WebhookReply, WorthWebhook, WorthWebhookIngress,
+    InboxDelivery, InboxKey, OutOfOrderPolicy, SealedSecret, StagingPolicy, WebhookConfig,
+    WebhookInbox, WebhookMount, WebhookReply, WorthWebhook, WorthWebhookIngress,
 };
 use worth_query_decl::lowering::WorthEffect;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, PurposeId, RebacPolicy, Rights,
-    ScopeKey, Timestamp, WorthAction, WorthBinaryValue, WorthEntity, WorthQuery,
+    ScopeKey, Timestamp, WorthBinaryValue, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
     BranchId, Draft, Grant, GrantTarget, Home, HomeId, KmsScope, SnapshotRead, MAIN,
@@ -32,8 +32,8 @@ use super::super::coverage::Coverage;
 
 mod program;
 pub use program::{
-    binding, config, record, secret, Billing, InvoicePaid, Ledger, Notice, Notify, Payments, Till,
-    FORK, HOME, INTAKE, INVOICES, LEDGER_INVOICES, LEDGER_SECRET, MAX_BODY, SCOPE, START, WINDOW,
+    binding, config, secret, Billing, InvoicePaid, Ledger, Notice, Notify, Payments, Till, FORK,
+    HOME, INTAKE, INVOICES, LEDGER_INVOICES, LEDGER_SECRET, MAX_BODY, SCOPE, START, WINDOW,
 };
 
 /// How the oracle expects an inbox entry to stand.
@@ -266,9 +266,7 @@ fn ledger(
     };
     let verifier = HmacVerifier::open(HmacAlg::Sha256, kms, current, None).expect("a verifier");
     let config = WebhookConfig::new(verifier, people.importer);
-    ingress
-        .mount(config, WebhookAdmission::new(record))
-        .expect("a quarantined mount")
+    ingress.mount(config).expect("a quarantined mount")
 }
 
 fn mounted(
@@ -299,9 +297,7 @@ fn mounted(
     .expect("a verifier");
     let mut config = WebhookConfig::new(verifier, people.billing);
     config.max_body_bytes = MAX_BODY;
-    ingress
-        .mount(config, WebhookAdmission::new(record))
-        .expect("a least-privileged mount")
+    ingress.mount(config).expect("a least-privileged mount")
 }
 
 /// The body of a payment event.

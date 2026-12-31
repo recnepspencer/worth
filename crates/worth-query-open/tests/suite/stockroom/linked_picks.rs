@@ -5,8 +5,8 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, NameStanding, NamedRef, RebacPolicy, ScopeKey,
-    WorthAction, WorthBinaryValue, WorthEntity, WorthFold, WorthNameRole, WorthNamingScheme,
-    WorthReferenceGate, WorthSummary,
+    WorthBinaryValue, WorthEntity, WorthFold, WorthNameRole, WorthNamingScheme, WorthReferenceGate,
+    WorthSummary,
 };
 use worth_query_host::{Acted, Draft, Error, Frame, GrantTarget, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
@@ -83,12 +83,68 @@ impl WorthBranchPolicy for Release {
     );
 }
 
-#[derive(WorthAction)]
-#[worth(
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "picks.op")]
+#[repr(u8)]
+pub enum PickOp {
+    InsertSupplierComponent {
+        scope: ScopeKey,
+    } = 1,
+    InsertOrder {
+        supplier: EntityRef<Supplier>,
+        item: NamedRef<Names>,
+    } = 2,
+    RelateBundle {
+        from: EntityRef<Order>,
+        to: EntityRef<Order>,
+    } = 3,
+}
+
+#[derive(Debug, Default)]
+pub struct PickOut {
+    pub supplier: Option<EntityRef<Supplier>>,
+    pub component: Option<EntityRef<Component>>,
+    pub order: Option<EntityRef<Order>>,
+}
+
+pub type Edit = EditPicks;
+#[worth_query_host::action(
     name = "picks.edit",
     writes(Supplier, Buyer, Component, Order, Supplies, Bundles)
 )]
-pub struct Edit {}
+pub fn edit_picks(
+    d: &mut Draft<'_, Picks, Edit>,
+    ops: worth_query_decl::BoundedVec<PickOp, 4096>,
+) -> Result<PickOut, Error> {
+    let mut out = PickOut::default();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            PickOp::InsertSupplierComponent { scope } => {
+                let d = d.in_scope(scope);
+                let supplier = d.insert(Supplier { revision: 0 })?;
+                let component = d.insert(Component { supplier, size: 1 })?;
+                d.name_entity(component, "picks.names", &supplier.id().to_le_bytes())?;
+                out.supplier = Some(supplier);
+                out.component = Some(component);
+            }
+            PickOp::InsertOrder { supplier, item } => {
+                let buyer = d.insert(Buyer { revision: 0 })?;
+                out.order = Some(
+                    d.insert(
+                        NewOrder {
+                            buyer,
+                            supplier,
+                            item,
+                        }
+                        .build()?,
+                    )?,
+                );
+            }
+            PickOp::RelateBundle { from, to } => d.relate::<Bundles>(from, to)?,
+        }
+    }
+    Ok(out)
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
 #[worth(name = "picks.count")]
@@ -136,37 +192,23 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn edit<T>(
-    s: &Session<Picks>,
-    mut f: impl FnMut(&mut Draft<'_, Picks, Edit>) -> Result<T, Error>,
-) -> T {
-    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+fn edit(s: &Session<Picks>, ops: impl Into<Vec<PickOp>>) -> PickOut {
+    s.act(Run::fresh(Edit {
+        ops: worth_query_decl::BoundedVec::new(ops.into()).unwrap(),
+    }))
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
 }
 
 /// An order visible to every reader, picking from a supplier in `scope`.
 fn order(s: &Session<Picks>, scope: ScopeKey) -> EntityRef<Order> {
-    let (supplier, component) = edit(s, |d| {
-        let d = d.in_scope(scope);
-        let supplier = d.insert(Supplier { revision: 0 })?;
-        let component = d.insert(Component { supplier, size: 1 })?;
-        d.name_entity(component, "picks.names", &supplier.id().to_le_bytes())?;
-        Ok((supplier, component))
-    });
+    let out = edit(s, [PickOp::InsertSupplierComponent { scope }]);
+    let (supplier, component) = (out.supplier.unwrap(), out.component.unwrap());
     let item = s.pin().unwrap().named::<Names>(component).unwrap();
-    edit(s, |d| {
-        let buyer = d.insert(Buyer { revision: 0 })?;
-        d.insert(
-            NewOrder {
-                buyer,
-                supplier,
-                item,
-            }
-            .build()?,
-        )
-    })
+    edit(s, [PickOp::InsertOrder { supplier, item }])
+        .order
+        .unwrap()
 }
 
 #[test]
@@ -189,10 +231,19 @@ fn hidden_linked_pick_owner_returns_undisclosed_on_fold() {
     let open = order(&owner, ScopeKey::DEFAULT);
     let sealed = order(&owner, private);
     let bundle = order(&owner, ScopeKey::DEFAULT);
-    edit(&owner, |d| {
-        d.relate::<Bundles>(bundle, open)?;
-        d.relate::<Bundles>(bundle, sealed)
-    });
+    edit(
+        &owner,
+        [
+            PickOp::RelateBundle {
+                from: bundle,
+                to: open,
+            },
+            PickOp::RelateBundle {
+                from: bundle,
+                to: sealed,
+            },
+        ],
+    );
     let folds = |s: &Session<Picks>, root| {
         let pin = s.pin().unwrap();
         let mut live = s.live_fold::<Picked>(root).unwrap();

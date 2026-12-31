@@ -2,10 +2,9 @@ use super::super::{
     directory_open::in_directory,
     fixture::{clock, grant, HOME},
 };
-use super::pocket_totals::allocation;
 use super::program::{
-    diverge, member, merge, open_account, open_hub, Account, Bank, Reserve, Teller, CLERK, NORTH,
-    TELLER,
+    act_teller, diverge, member, merge, open_account, open_hub, AllocSpec, Bank, BankHooks, BankOp,
+    Reserve, Teller, CLERK, NORTH, TELLER,
 };
 use worth_query_decl::{Ability, Rights};
 use worth_query_host::{Acted, GrantTarget, Home, Run, SnapshotRead, MAIN};
@@ -26,6 +25,7 @@ fn audit_bank_window_preserves_every_durable_move() {
                 HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
                     .birth_key(crate::suite::fixture::paired_key()),
             ))
+            .provide(BankHooks::default())
             .open()
             .unwrap()
             .0
@@ -55,15 +55,22 @@ fn audit_bank_window_preserves_every_durable_move() {
             .unwrap();
         let side = teller.branches().create("fast").unwrap();
         teller.branches().switch(side).unwrap();
-        super::program::act::<Teller, _>(&teller, |w| w.add(owner, Account::BALANCE, 1)).unwrap();
+        act_teller(
+            &teller,
+            [BankOp::AddAccountBalance {
+                account: owner,
+                delta: 1,
+            }],
+        )
+        .unwrap();
         teller.branches().switch(MAIN).unwrap();
         merge(&teller, side, None);
         let gesture = teller.begin_gesture().unwrap();
         gesture
-            .act(
-                Run::fresh(gesture.pin().unwrap().principal(), Teller {}),
-                |w, _| w.add(owner, Account::BALANCE, 2),
-            )
+            .act(Run::fresh(Teller::ops([BankOp::AddAccountBalance {
+                account: owner,
+                delta: 2,
+            }])))
             .and_then(Acted::executed)
             .unwrap();
         gesture.adopt(None).unwrap();
@@ -75,8 +82,14 @@ fn audit_bank_window_preserves_every_durable_move() {
         );
         let (fork, review) = diverge(
             &teller,
-            |w| w.add(owner, Account::BALANCE, 10),
-            |w| w.add(owner, Account::BALANCE, 20),
+            [BankOp::AddAccountBalance {
+                account: owner,
+                delta: 10,
+            }],
+            [BankOp::AddAccountBalance {
+                account: owner,
+                delta: 20,
+            }],
         );
         let approval = clerk
             .branches()
@@ -88,7 +101,14 @@ fn audit_bank_window_preserves_every_durable_move() {
             .unwrap();
 
         teller.branches().switch(fork).unwrap();
-        super::program::act::<Teller, _>(&teller, |w| w.add(owner, Account::BALANCE, 5)).unwrap();
+        act_teller(
+            &teller,
+            [BankOp::AddAccountBalance {
+                account: owner,
+                delta: 5,
+            }],
+        )
+        .unwrap();
         let pick = teller.pin().unwrap().commit();
         teller.branches().switch(MAIN).unwrap();
         teller.branches().cherry_pick(pick).unwrap();
@@ -111,11 +131,18 @@ fn audit_bank_window_preserves_every_durable_move() {
             })
             .unwrap();
         teller
-            .act(Run::fresh(owner, Reserve {}), |w, _| {
-                w.summary("transfer");
-                w.insert(allocation(owner, 7, 60))?;
-                w.send(&crate::suite::bank_world::program::BankNotice { operation: 60 })
-            })
+            .act(Run::fresh(Reserve {
+                owner,
+                summary: Some(worth_query_decl::BoundedString::new("transfer").unwrap()),
+                allocations: worth_query_decl::BoundedVec::new(vec![AllocSpec {
+                    account: owner,
+                    pocket: 7,
+                    usd_cents: 60,
+                }])
+                .unwrap(),
+                notice_operation: Some(60),
+                check_initial_sum: None,
+            }))
             .and_then(Acted::executed)
             .unwrap();
         let drain = |home: &Home<Bank>, dst: &mut BackupArchive| {

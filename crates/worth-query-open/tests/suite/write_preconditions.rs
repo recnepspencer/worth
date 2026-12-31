@@ -5,9 +5,12 @@
 
 use worth_query_decl::{Ability, EntityId, EntityRef, ScopeKey};
 use worth_query_host::{Acted, GrantTarget, Home, Run, SnapshotRead, MAIN};
-use worth_query_ops::OpsDraftAdvancedExt;
+use worth_query_open::{RamDisk, RamMedia};
 
-use super::fixture::{editor_home, grant, part, Attached, Cad, Edit, Part, SCOPE};
+use super::fixture::{
+    config, editor_home, grant, open_on_with_hooks, principal, Cad, CadHooks, CadOp, CadOps,
+    DeletePart, EditCad, Part, EDITED_ELSEWHERE, EDITOR, SCOPE,
+};
 
 const OTHER: ScopeKey = ScopeKey::__from_raw_storage(1);
 
@@ -31,9 +34,12 @@ fn scoped_writer(home: &Home<Cad>) -> EntityId {
 
 fn hidden_part(editor: &worth_query_host::Session<Cad>) -> EntityRef<Part> {
     let (hidden, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.in_scope(OTHER).insert(part("hidden", 5, 5))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: Some((OTHER).get()),
+            name: crate::suite::fixture::text("hidden"),
+            x: 5,
+            y: 5,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     hidden
@@ -43,17 +49,25 @@ fn hidden_part(editor: &worth_query_host::Session<Cad>) -> EntityRef<Part> {
 fn a_guess_at_a_withheld_field_refuses_as_withheld_whether_right_or_wrong() {
     let (home, editor) = editor_home();
     let (bracket, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("bracket", 3, 4))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bracket"),
+            x: 3,
+            y: 4,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let writer = home.session(scoped_writer(&home)).unwrap();
     for guess in [30, 31] {
         let inline = writer
-            .act(Run::fresh(writer.principal(), Edit {}), |w, _| {
-                w.expect_field(bracket, Part::COST, Some(guess)).map(|_| ())
-            })
+            .act(Run::fresh(EditCad {
+                batch: CadOps {
+                    ops: vec![CadOp::ExpectPartCost {
+                        part: bracket,
+                        expected: Some(guess),
+                    }],
+                },
+            }))
             .and_then(Acted::executed)
             .map(|_| ());
         assert!(
@@ -61,10 +75,20 @@ fn a_guess_at_a_withheld_field_refuses_as_withheld_whether_right_or_wrong() {
             "{inline:?}"
         );
         let stored = writer
-            .act(Run::fresh(bracket, Edit {}), |w, _| {
-                w.expect_field(bracket, Part::COST, Some(guess))?;
-                w.set(bracket, Part::X, 9)
-            })
+            .act(Run::fresh(EditCad {
+                batch: CadOps {
+                    ops: vec![
+                        CadOp::ExpectPartCost {
+                            part: bracket,
+                            expected: Some(guess),
+                        },
+                        CadOp::SetPartX {
+                            part: bracket,
+                            x: 9,
+                        },
+                    ],
+                },
+            }))
             .and_then(Acted::executed)
             .map(|_| ());
         assert!(
@@ -73,41 +97,63 @@ fn a_guess_at_a_withheld_field_refuses_as_withheld_whether_right_or_wrong() {
         );
     }
     editor
-        .act(Run::fresh(bracket, Edit {}), |w, _| {
-            w.expect_field(bracket, Part::COST, Some(30))?;
-            w.set(bracket, Part::X, 9)
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![
+                    CadOp::ExpectPartCost {
+                        part: bracket,
+                        expected: Some(30),
+                    },
+                    CadOp::SetPartX {
+                        part: bracket,
+                        x: 9,
+                    },
+                ],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
 }
 
 #[test]
 fn a_stamp_check_on_a_hidden_row_refuses_as_on_an_absent_one() {
-    let (home, editor) = editor_home();
+    let hooks = CadHooks::default();
+    let home = open_on_with_hooks(RamMedia::new(&RamDisk::new()), config(), hooks.clone());
+    let editor_id = principal(&home, "editor", EDITOR);
+    for scope in EDITED_ELSEWHERE {
+        let label = format!("editor@{}", scope.get());
+        grant(
+            &home,
+            (&label, editor_id),
+            EDITOR,
+            GrantTarget::Scope(scope),
+        );
+    }
+    let editor = home.session(editor_id).unwrap();
     let hidden = hidden_part(&editor);
     let stamp = editor.pin().unwrap().stamp(hidden).unwrap();
     let (gone, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("gone", 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("gone"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.delete(gone)
-        })
+        .act(Run::fresh(DeletePart { part: gone }))
         .and_then(Acted::executed)
         .unwrap();
     let writer = home.session(scoped_writer(&home)).unwrap();
     for (row, stamp) in [(hidden, stamp), (gone, None)] {
+        *hooks.expected_stamp.lock().unwrap() = stamp;
         let checked = writer
-            .act(Run::fresh(writer.principal(), Edit {}), |w, _| {
-                w.require(worth_query_host::Precondition::Stamp {
-                    entity: row.id(),
-                    stamp,
-                })
-                .map(|_| ())
-            })
+            .act(Run::fresh(EditCad {
+                batch: CadOps {
+                    ops: vec![CadOp::RequireHookStamp { entity: row.id() }],
+                },
+            }))
             .and_then(Acted::executed)
             .map(|_| ());
         assert!(
@@ -122,29 +168,35 @@ fn unrelating_from_a_hidden_row_refuses_as_from_an_absent_one() {
     let (home, editor) = editor_home();
     let hidden = hidden_part(&editor);
     let (gone, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("gone", 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("gone"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.delete(gone)
-        })
+        .act(Run::fresh(DeletePart { part: gone }))
         .and_then(Acted::executed)
         .unwrap();
     let writer = home.session(scoped_writer(&home)).unwrap();
     let (mine, _) = writer
-        .act(Run::fresh(writer.principal(), Edit {}), |w, _| {
-            w.insert(part("mine", 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("mine"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     for to in [hidden, gone] {
         let unrelated = writer
-            .act(Run::fresh(writer.principal(), Edit {}), |w, _| {
-                w.unrelate::<Attached>(mine, to)
-            })
+            .act(Run::fresh(crate::suite::fixture::EditCad {
+                batch: crate::suite::fixture::CadOps {
+                    ops: vec![crate::suite::fixture::CadOp::UnrelateAttached { from: mine, to }],
+                },
+            }))
             .and_then(Acted::executed)
             .map(|_| ());
         assert!(

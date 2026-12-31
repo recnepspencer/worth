@@ -18,7 +18,8 @@ use worth_query_host::{Acted, GrantTarget, Live, Pace, Run, Session};
 use worth_query_ops::LiveStats;
 
 use super::fixture::{
-    clock, config_at, text, Doc, Docs, Drive, DriveEdit, FiledIn, Folder, Held, Seen,
+    clock, config_at, text, Doc, Docs, Drive, DriveEdit, DriveOp, DriveOps, Folder, Held,
+    SeedDrive, Seen,
 };
 use super::posture_isolation::{drive_on, refile, span};
 
@@ -29,42 +30,38 @@ const QUIET: u64 = 60_000_000;
 type Hidden = (EntityRef<Folder>, EntityRef<Folder>, EntityRef<Doc>);
 
 fn hidden(editor: &Session<Drive>) -> Hidden {
-    editor
-        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
-            let here = w.insert(Folder {
-                label: text("here"),
-            })?;
-            let there = w.insert(Folder {
-                label: text("there"),
-            })?;
-            let doc = w.insert(Doc { size: 40 })?;
-            w.relate::<FiledIn>(doc, here)?;
-            Ok((here, there, doc))
-        })
+    let (here, there, doc) = editor
+        .act(Run::fresh(SeedDrive {
+            first: text("here"),
+            second: text("there"),
+            doc_size: Some(40),
+        }))
         .and_then(Acted::executed)
         .unwrap()
-        .0
+        .0;
+    (here, there, doc.unwrap())
 }
 
 /// Files three more docs, of sizes 1 to 3, in the reader's `folder`.
 fn file_three(editor: &Session<Drive>, folder: EntityRef<Folder>) {
-    editor
-        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
-            for size in 1..=3 {
-                let doc = w.insert(Doc { size })?;
-                w.relate::<FiledIn>(doc, folder)?;
-            }
-            Ok(())
+    let ops = (1..=3)
+        .map(|size| DriveOp::InsertFiledDoc {
+            scope: None,
+            folder,
+            size,
         })
+        .collect();
+    editor
+        .act(Run::fresh(DriveEdit {
+            batch: DriveOps { ops },
+        }))
         .and_then(Acted::executed)
         .unwrap();
 }
 
 fn resize(editor: &Session<Drive>, doc: EntityRef<Doc>, size: i64) {
     editor
-        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
-            w.put(doc, Doc { size })
-        })
+        .act(Run::fresh(crate::suite::fixture::SetDocSize { doc, size }))
         .and_then(Acted::executed)
         .unwrap();
 }

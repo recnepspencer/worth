@@ -6,12 +6,12 @@
 //! standing it decides on: a sign-in registers a principal it finds
 //! unknown, and a deactivation landing meanwhile runs it again, refused.
 use super::{
-    ledger::{Ledger, Writer},
+    ledger::RecordReader,
     passkeys::random,
     program::IdentityStore,
     records::{
-        bytes, key, FederatedGroup, FederatedTx, FederatedUser, Federation, GROUP, MEMBERS,
-        USED_FEDERATION,
+        bytes, key, FederatedGroup, FederatedTx, FederatedUser, Federation, CLIENT, GROUP, MEMBERS,
+        PROVIDER, URI, USED_FEDERATION,
     },
     sessions::after,
     subjects::standing,
@@ -27,8 +27,8 @@ use crate::{
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use std::collections::BTreeSet;
-use worth_query_decl::{BoundedString, EntityId};
-use worth_query_host::{GovernanceTx, PrincipalStatus};
+use worth_query_decl::{BoundedString, EntityId, InlineBytes, Timestamp};
+use worth_query_host::{Draft, GovernanceTx, PrincipalStatus, Run};
 use worth_query_ops::{OpsDraftAdvancedExt, OpsGovernanceWriteExt, OpsHome};
 
 /// A provider this home accepts sign-ins from.
@@ -67,6 +67,74 @@ fn group_names(names: &[Box<str>]) -> Result<BTreeSet<BoundedString<GROUP>>, Err
     Ok(names)
 }
 
+#[worth_query_host::action(name = "worth.sso.register_federation", writes(Federation))]
+pub(crate) fn register_federation_action(
+    w: &mut Draft<'_, IdentityStore, RegisterFederationAction>,
+    id: InlineBytes<PROVIDER>,
+    issuer: BoundedString<URI>,
+    client_id: BoundedString<CLIENT>,
+    algs: u8,
+    group_claim: Option<BoundedString<GROUP>>,
+) -> Result<(), Error> {
+    let stored = w.record::<Federation>(&id)?;
+    if stored.is_some_and(|s| s.issuer != issuer) {
+        return Err(Error::FederationRefused);
+    }
+    w.put_record(Federation {
+        id,
+        issuer,
+        client_id,
+        algs,
+        group_claim,
+    })?;
+    Ok(())
+}
+
+// SAFETY: `BeginFederationAction` MUST remain unkeyed (`Run::fresh` without
+// `with_request_key`) because its input carries the ephemeral PKCE verifier
+// and OIDC nonce, which must never be hashed into durable keyed-request digests.
+#[worth_query_host::action(name = "worth.sso.begin_federation", writes(FederatedTx))]
+pub(crate) fn begin_federation_action(
+    w: &mut Draft<'_, IdentityStore, BeginFederationAction>,
+    state_digest: InlineBytes<48>,
+    provider: BoundedString<PROVIDER>,
+    nonce: BoundedString<64>,
+    verifier: BoundedString<64>,
+    expires_at: Timestamp,
+) -> Result<(), Error> {
+    w.write_expiring_record(
+        FederatedTx {
+            state: state_digest,
+            provider,
+            nonce,
+            verifier,
+            expires_at,
+        },
+        expires_at,
+    )?;
+    Ok(())
+}
+
+#[worth_query_host::action(name = "worth.sso.take_federation", writes(FederatedTx))]
+pub(crate) fn take_federation_action(
+    w: &mut Draft<'_, IdentityStore, TakeFederationAction>,
+    provider: BoundedString<PROVIDER>,
+    state_digest: InlineBytes<48>,
+) -> Result<Pending, Error> {
+    let row = w
+        .record::<FederatedTx>(&state_digest)?
+        .ok_or(Error::FederationRefused)?;
+    let live = row.provider == provider && w.now()? < row.expires_at;
+    if !live || !w.spend_nonce(USED_FEDERATION, state_digest.as_bytes())? {
+        return Err(Error::FederationRefused);
+    }
+    w.delete_record::<FederatedTx>(&state_digest)?;
+    Ok(Pending {
+        nonce: row.nonce.as_str().into(),
+        verifier: row.verifier.as_str().into(),
+    })
+}
+
 impl IdentityHome {
     /// Accepts sign-ins from the provider `config` describes. An id stays
     /// bound to the issuer it was first registered with, since it is part
@@ -83,26 +151,24 @@ impl IdentityHome {
         {
             return Err(Error::FederationRefused);
         }
-        let row = Federation {
-            id: bytes(config.id.as_bytes())?,
-            issuer: text(config.issuer)?,
-            client_id: text(config.client_id)?,
-            algs: InteropAlg::encode_bits(algs),
-            group_claim: config.group_claim.map(text).transpose()?,
-        };
-        self.act(|w| {
-            let stored = w.record::<Federation>(&key(config.id.as_bytes())?)?;
-            if stored.is_some_and(|s| s.issuer.as_str() != config.issuer) {
-                return Err(Error::FederationRefused);
-            }
-            Ok(w.put_record(row.clone())?)
-        })
+        self.session()?
+            .act(Run::fresh(RegisterFederationAction {
+                id: bytes(config.id.as_bytes())?,
+                issuer: text(config.issuer)?,
+                client_id: text(config.client_id)?,
+                algs: InteropAlg::encode_bits(algs),
+                group_claim: config.group_claim.map(text).transpose()?,
+            }))?
+            .executed()?;
+        Ok(())
     }
 
     /// The registered provider `id`.
     pub(crate) fn provider(&self, id: &str) -> Result<Provider, Error> {
-        let row = self.session()?.read::<Federation>(&key(id.as_bytes())?)?;
-        let row = row.ok_or(Error::FederationRefused)?;
+        let row: Federation = self
+            .session()?
+            .read_rec(&key(id.as_bytes())?)?
+            .ok_or(Error::FederationRefused)?;
         Ok(Provider {
             id: id.into(),
             issuer: row.issuer.as_str().into(),
@@ -123,14 +189,15 @@ impl IdentityHome {
             verifier: secret()?,
         };
         let expires_at = after(self.now()?, self.0.lifetimes.transaction.get())?;
-        let row = FederatedTx {
-            state: bytes(&state.digest())?,
-            provider: text(provider)?,
-            nonce: text(&pending.nonce)?,
-            verifier: text(&pending.verifier)?,
-            expires_at,
-        };
-        self.act(|w| Ok(w.write_expiring_record(row.clone(), expires_at)?))?;
+        self.session()?
+            .act(Run::fresh(BeginFederationAction {
+                state_digest: bytes(&state.digest())?,
+                provider: text(provider)?,
+                nonce: text(&pending.nonce)?,
+                verifier: text(&pending.verifier)?,
+                expires_at,
+            }))?
+            .executed()?;
         Ok((state, pending))
     }
 
@@ -142,19 +209,14 @@ impl IdentityHome {
         state: &FederationState,
     ) -> Result<Pending, Error> {
         let digest = state.digest();
-        self.act(|w| {
-            let row = w.record::<FederatedTx>(&key(&digest)?)?;
-            let row = row.ok_or(Error::FederationRefused)?;
-            let live = row.provider.as_str() == provider && self.now()? < row.expires_at;
-            if !live || !w.spend_nonce(USED_FEDERATION, &digest)? {
-                return Err(Error::FederationRefused);
-            }
-            w.delete_record::<FederatedTx>(&key(&digest)?)?;
-            Ok(Pending {
-                nonce: row.nonce.as_str().into(),
-                verifier: row.verifier.as_str().into(),
-            })
-        })
+        Ok(self
+            .session()?
+            .act(Run::fresh(TakeFederationAction {
+                provider: text(provider)?,
+                state_digest: bytes(&digest)?,
+            }))?
+            .executed()?
+            .0)
     }
 
     /// The principal an external provider's user is, and its standing.
@@ -240,7 +302,7 @@ impl IdentityHome {
                 let Some(claimed) = &claimed else {
                     return Ok(());
                 };
-                let stored = g.read::<FederatedUser>(&key(&principal_key)?)?;
+                let stored = g.record::<FederatedUser>(&key(&principal_key)?)?;
                 let before = (stored.as_ref())
                     .map(|u| u.claimed.clone())
                     .unwrap_or_default();
@@ -251,7 +313,7 @@ impl IdentityHome {
                 for name in before.difference(claimed) {
                     leave_unless_provisioned(g, &provider.id, name.as_str(), &principal_key)?;
                 }
-                Ok(g.put(FederatedUser {
+                Ok(g.put_record(FederatedUser {
                     claimed: claimed.clone(),
                     ..stored.unwrap_or(FederatedUser {
                         principal: bytes(&principal_key)?,
@@ -274,7 +336,7 @@ pub(super) fn leave_unless_provisioned(
     member: &[u8],
 ) -> Result<(), Error> {
     let group = group_key(provider, name);
-    let stored = g.read::<FederatedGroup>(&key(&group)?)?;
+    let stored = g.record::<FederatedGroup>(&key(&group)?)?;
     if stored.is_some_and(|s| s.members.iter().any(|m| m.as_bytes() == member)) {
         return Ok(());
     }

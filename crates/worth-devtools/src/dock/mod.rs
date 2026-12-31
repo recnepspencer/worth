@@ -52,7 +52,7 @@ impl From<TransactionTapConfig> for DockPolicy {
 }
 
 /// A docked inspector over one home, following one session at a time.
-pub struct DevToolsDock<P> {
+pub struct DevToolsDock<P: worth_query_decl::lowering::ProgramScope> {
     home: Home<P>,
     policy: DockPolicy,
     tap: TransactionTap<P>,
@@ -360,7 +360,11 @@ impl<P: worth_query_decl::WorthProgram> DevToolsDock<P> {
 
 /// The journaled history of the session's branch from `head`, newest
 /// first, following first parents until the journal discloses no more.
-fn walk<P>(session: &Session<P>, head: CommitId, depth: usize) -> Result<Vec<CommitView>, Error> {
+fn walk<P: worth_query_decl::lowering::ProgramScope>(
+    session: &Session<P>,
+    head: CommitId,
+    depth: usize,
+) -> Result<Vec<CommitView>, Error> {
     let mut history = Vec::new();
     let mut next = Some(head);
     while let Some(commit) = next.take()

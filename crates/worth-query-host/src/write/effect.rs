@@ -70,7 +70,7 @@ impl crate::write::DraftCore<'_> {
     }
 }
 
-impl<P, A> Draft<'_, P, A> {
+impl<P: worth_query_decl::lowering::ProgramScope, A> Draft<'_, P, A> {
     /// Send a typed message with fields resolved by this draft.
     #[inline]
     pub(crate) fn send_with_inputs_inner<E: WorthEffect>(
@@ -93,6 +93,38 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Effect, E>,
     {
         self.inner.send_bounded::<E>(message, None, Vec::new())
+    }
+
+    /// Enqueue an already-encoded effect whose `(destination, operation)` is
+    /// verified against the program's declared effects (for platform crates
+    /// like `worth-jobs` whose `AppendWebhook` dispatches a provider's declared
+    /// `InboxDelivery<H>`).
+    #[inline]
+    pub(crate) fn send_declared_effect_inner(
+        &mut self,
+        destination: u64,
+        operation: u64,
+        payload: RawBytes,
+    ) -> Result<(), Error> {
+        let declared = self
+            .inner
+            .core
+            .program
+            .parts()
+            .effects
+            .iter()
+            .any(|e| e.lane() == Some((destination, operation)));
+        if !declared {
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::UndeclaredEffect,
+            ));
+        }
+        self.inner.send_effect(EffectIntent {
+            destination,
+            operation,
+            payload: EffectPayload::Inline(payload),
+            max_sends: None,
+        })
     }
 }
 

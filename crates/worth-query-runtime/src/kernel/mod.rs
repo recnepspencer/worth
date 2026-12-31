@@ -32,6 +32,8 @@ mod review;
 pub use review::admit_review;
 mod schedule_claim;
 pub use schedule_claim::{admit_schedule_claim, release_schedule_claim};
+mod write_authority;
+pub use write_authority::{admit_record_writer, admit_slot_write, admit_subaction};
 
 pub use pacer_kernel::{admit_page, plan_poll, PageAdmission, PollPlan};
 

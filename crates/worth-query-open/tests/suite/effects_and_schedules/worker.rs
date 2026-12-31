@@ -1,15 +1,14 @@
 //! Local adapters use the durable ledger and the same graph as the daemon.
-use super::{clock, enroll, expected_intent, intent, File, Notify, Ops, HOME};
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    mpsc, Arc,
+use super::{
+    clock, enroll, expected_intent, intent, text, Edit, File, Notify, NotifyScheduleMode, Ops,
+    OpsEditOp, OpsHooks, OpsNotifyOp, ScheduleActionKind, SendEffect, TemporalSpec, HOME,
 };
+use std::sync::{atomic::AtomicBool, mpsc, Arc, Mutex};
 use std::time::Duration;
 use worth_query_decl::{WorthBinaryValue, WorthEffect};
-use worth_query_host::{Acted, Committed, Draft, Error, Home, Run, Session, Tick, MAIN};
+use worth_query_host::{Acted, Committed, Error, Home, Run, Session, Tick, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::EffectState;
-use worth_query_ops::OpsDraftExt;
 use worth_query_ops::{
     Dispatch, DriverOutcome, EffectDriver, EffectIntent, Probe, ReconcileOutcome, Temporal,
 };
@@ -17,52 +16,63 @@ use worth_query_ops::{
 #[derive(WorthBinaryValue, WorthEffect)]
 #[worth(name = "ops.notice", destination = 7, operation = 11)]
 pub struct Notice {
-    ticket: u64,
+    pub ticket: u64,
 }
 mod clock_bounds;
 mod isolation;
 mod registration;
 
 fn opened(time: &Arc<ManualClock>) -> (Home<Ops>, Session<Ops>) {
+    opened_with_hooks(time, OpsHooks::default()).0
+}
+
+fn opened_with_hooks(
+    time: &Arc<ManualClock>,
+    hooks: OpsHooks,
+) -> ((Home<Ops>, Session<Ops>), OpsHooks) {
     let config = HomeConfig::new(HOME, time.clone(), CursorKey::new([7; 32]));
     let (home, _) =
         worth_query_open::HomeBuilder::<Ops>::new(RamMedia::new(&RamDisk::new()), config)
+            .provide(hooks.clone())
             .open()
             .unwrap();
     let session = home.session(enroll(&home, "watcher")).unwrap();
-    (home, session)
+    ((home, session), hooks)
 }
 
 fn schedule(session: &Session<Ops>) {
     session
-        .act(Run::fresh(session.principal(), File {}), |w, _| {
-            w.schedule::<Notify>(b"page", Temporal::AtOrAfter(Tick::new(2_000_000)))
-        })
+        .act(Run::fresh(Edit::one(OpsEditOp::DefineSchedule {
+            kind: ScheduleActionKind::Notify,
+            name: text("page"),
+            temporal: TemporalSpec::from_temporal(Temporal::AtOrAfter(Tick::new(2_000_000))),
+        })))
         .and_then(Acted::executed)
         .unwrap();
 }
 
-fn enqueue(
-    session: &Session<Ops>,
-    mut send: impl FnMut(&mut Draft<'_, Ops, Notify>) -> Result<(), Error>,
-) -> Committed {
+fn enqueue(session: &Session<Ops>, ops: Vec<OpsNotifyOp>) -> Committed {
     session
-        .act(Run::fresh(session.principal(), Notify {}), |draft, _| {
-            send(draft)
-        })
+        .act(Run::fresh(SendEffect {
+            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .1
 }
 
 fn notify(session: &Session<Ops>, ticket: u64) -> u64 {
-    enqueue(session, |w| w.send(&Notice { ticket })).effects()[0]
+    enqueue(session, vec![OpsNotifyOp::SendNotice { ticket }]).effects()[0]
 }
 
 #[test]
 fn scheduled_message_is_decoded_again_for_a_probe_without_resending() {
     let time = clock();
-    let (home, session) = opened(&time);
+    let hooks = OpsHooks {
+        notify_schedule: Arc::new(Mutex::new(NotifyScheduleMode::SendNoticeOffset(41))),
+        ..OpsHooks::default()
+    };
+    let ((home, session), _) = opened_with_hooks(&time, hooks);
     let (tx, rx) = mpsc::channel();
     let mut worker = worth_query_ops::HomeWorkerBuilder::new(&home)
         .on_effect::<Notice>(move |send, message| {
@@ -81,11 +91,7 @@ fn scheduled_message_is_decoded_again_for_a_probe_without_resending() {
             assert_eq!(probe.through_generation(), 1);
             Ok(ReconcileOutcome::Confirmed)
         })
-        .on_schedule::<Notify>(|w, occ| {
-            w.send(&Notice {
-                ticket: 41 + occ.ordinal(),
-            })
-        })
+        .on_schedule::<Notify>()
         .on_error(|error| panic!("{error}"))
         .build()
         .unwrap();
@@ -120,21 +126,22 @@ fn scheduled_message_is_decoded_again_for_a_probe_without_resending() {
 #[test]
 fn threaded_worker_wakes_for_publication_retries_on_the_clock_and_joins() {
     let time = clock();
-    let (home, session) = opened(&time);
+    let hooks = OpsHooks {
+        notify_schedule: Arc::new(Mutex::new(NotifyScheduleMode::FailOnceThenNotice {
+            failed: Arc::new(AtomicBool::new(true)),
+            ticket: 2,
+        })),
+        ..OpsHooks::default()
+    };
+    let ((home, session), _) = opened_with_hooks(&time, hooks);
     schedule(&session);
     worth_query_ops::OpsHome::new(&home)
         .tick_schedules(MAIN)
         .unwrap();
-    let fail = AtomicBool::new(true);
     let (sent, received) = mpsc::channel();
     let (errors, failed) = mpsc::channel();
     let worker = worth_query_ops::HomeWorkerBuilder::new(&home)
-        .on_schedule::<Notify>(move |w, _| {
-            if fail.swap(false, Ordering::SeqCst) {
-                return Err(worth_query_host::Error::observation_unavailable());
-            }
-            w.send(&Notice { ticket: 2 })
-        })
+        .on_schedule::<Notify>()
         .on_effect::<Notice>(move |_, message| {
             sent.send(message.ticket).unwrap();
             Ok(DriverOutcome::Completed)
@@ -171,21 +178,19 @@ fn threaded_worker_wakes_for_publication_retries_on_the_clock_and_joins() {
 #[test]
 fn dropping_a_worker_releases_its_schedule_captures_and_registration() {
     let (home, session) = opened(&clock());
+    drop(session);
     let worker = worth_query_ops::HomeWorkerBuilder::new(&home)
-        .on_schedule::<File>(move |_, _| {
-            let _principal = session.principal();
-            Ok(())
-        })
+        .on_schedule::<File>()
         .spawn()
         .unwrap();
     assert!(worth_query_ops::HomeWorkerBuilder::new(&home)
-        .on_schedule::<File>(|_, _| Ok(()))
+        .on_schedule::<File>()
         .build()
         .is_err());
     drop(worker);
     drop(
         worth_query_ops::HomeWorkerBuilder::new(&home)
-            .on_schedule::<File>(|_, _| Ok(()))
+            .on_schedule::<File>()
             .build()
             .unwrap(),
     );
@@ -195,15 +200,16 @@ fn dropping_a_worker_releases_its_schedule_captures_and_registration() {
 #[test]
 fn a_schedule_only_worker_leaves_due_effects_pending() {
     let time = clock();
-    let (home, session) = opened(&time);
+    let (tx, rx) = mpsc::channel();
+    let hooks = OpsHooks {
+        notify_schedule: Arc::new(Mutex::new(NotifyScheduleMode::RecordOrdinal(tx))),
+        ..OpsHooks::default()
+    };
+    let ((home, session), _) = opened_with_hooks(&time, hooks);
     let id = notify(&session, 1);
     schedule(&session);
-    let (tx, rx) = mpsc::channel();
     let mut worker = worth_query_ops::HomeWorkerBuilder::new(&home)
-        .on_schedule::<Notify>(move |_, occ| {
-            tx.send(occ.ordinal()).unwrap();
-            Ok(())
-        })
+        .on_schedule::<Notify>()
         .on_error(|error| panic!("{error}"))
         .build()
         .unwrap();
@@ -217,24 +223,15 @@ fn a_schedule_only_worker_leaves_due_effects_pending() {
 #[test]
 fn draining_inside_a_schedule_backs_off_after_one_contended_turn() {
     let time = clock();
-    let (home, session) = opened(&time);
-    let inner = home.clone();
     let (sent, received) = mpsc::channel();
+    let hooks = OpsHooks::default();
+    let ((home, session), _) = opened_with_hooks(&time, hooks.clone());
+    *hooks.notify_schedule.lock().unwrap() = NotifyScheduleMode::NestedWorkerDrain {
+        home: home.clone(),
+        sent,
+    };
     let mut worker = worth_query_ops::HomeWorkerBuilder::new(&home)
-        .on_schedule::<Notify>(move |_, _| {
-            let (report, reported) = mpsc::sync_channel(1);
-            let mut nested = worth_query_ops::HomeWorkerBuilder::new(&inner)
-                .on_error(move |error| {
-                    assert!(matches!(error, e if e.code() == "HOST_CONTENDED"));
-                    // Fail on an immediate retry instead of hanging on regression.
-                    report.try_send(()).unwrap();
-                })
-                .build()?;
-            assert_eq!(nested.drain_due()?, 1);
-            reported.try_recv().unwrap();
-            sent.send(nested.next_wake()).unwrap();
-            Ok(())
-        })
+        .on_schedule::<Notify>()
         .on_error(|error| panic!("{error}"))
         .build()
         .unwrap();
@@ -256,7 +253,7 @@ fn inert_fork_never_dispatches_and_missing_routes_preserve_uncertainty() {
         .unwrap();
     let branch = session.branches().create("preview").unwrap();
     session.branches().switch(branch).unwrap();
-    let held = enqueue(&session, |w| w.send(&intent(10))).effects()[0];
+    let held = enqueue(&session, vec![OpsNotifyOp::SendOpsEffect { operation: 10 }]).effects()[0];
     assert_eq!(worker.drain_due().unwrap(), 0);
     assert_eq!(
         worth_query_ops::OpsHome::new(&home)
@@ -267,7 +264,7 @@ fn inert_fork_never_dispatches_and_missing_routes_preserve_uncertainty() {
     );
     assert!(seen.try_recv().is_err());
     session.branches().switch(MAIN).unwrap();
-    let live = enqueue(&session, |w| w.send(&intent(20))).effects()[0];
+    let live = enqueue(&session, vec![OpsNotifyOp::SendOpsEffect { operation: 20 }]).effects()[0];
     worker.drain_due().unwrap();
     seen.try_recv().unwrap();
     time.advance(Duration::from_secs(1)).unwrap();
@@ -314,10 +311,13 @@ fn a_send_only_route_keeps_its_probes_and_malformed_bytes_out_of_fallback() {
         .on_error(move |_| errors.send(()).unwrap())
         .build()
         .unwrap();
-    let receipt = enqueue(&session, |w| {
-        w.send(&intent(12))?;
-        w.send(&Notice { ticket: 3 })
-    });
+    let receipt = enqueue(
+        &session,
+        vec![
+            OpsNotifyOp::SendOpsEffect { operation: 12 },
+            OpsNotifyOp::SendNotice { ticket: 3 },
+        ],
+    );
     worker.drain_due().unwrap();
     assert_eq!(seen.try_iter().count(), 0);
     time.advance(Duration::from_secs(1)).unwrap();
@@ -344,7 +344,7 @@ fn a_probe_only_route_never_delegates_inline_sends_to_fallback() {
         .on_error(move |_| errors.send(()).unwrap())
         .build()
         .unwrap();
-    let receipt = enqueue(&session, |w| w.send(&Notice { ticket: 3 }));
+    let receipt = enqueue(&session, vec![OpsNotifyOp::SendNotice { ticket: 3 }]);
     worker.drain_due().unwrap();
     assert_eq!(seen.try_iter().count(), 1);
     for &id in receipt.effects() {
@@ -386,6 +386,7 @@ fn a_blob_on_a_typed_route_uses_the_raw_driver() {
     drop(source);
     let config = HomeConfig::new(HOME, time.clone(), CursorKey::new([7; 32]));
     let (home, _) = worth_query_open::HomeBuilder::<Ops>::new(RamMedia::new(&disk), config)
+        .provide(OpsHooks::default())
         .open()
         .unwrap();
     let mut worker = worth_query_ops::HomeWorkerBuilder::new(&home)

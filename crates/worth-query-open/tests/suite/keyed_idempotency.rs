@@ -13,18 +13,17 @@ use worth_query_host::{Acted, Error, Run, RunKey, Session};
 use worth_query_ops::{DriverOutcome, Inbound, ReconcileOutcome};
 
 use super::effects_and_schedules::{
-    enroll, intent, ops, ticket, tickets, Edit, Notify, Ops, Ticket,
+    enroll, ops, ticket, tickets, Edit, Ops, OpsEditOp, OpsNotifyOp, OpsOut, SendEffect,
 };
 use super::fixture::{clock, text};
 
-fn file(session: &Session<Ops>, key: RunKey) -> Result<Acted<()>, Error> {
-    let row = || Ticket {
-        title: text("keyed"),
-        sent: 0,
-    };
+fn file(session: &Session<Ops>, key: RunKey) -> Result<Acted<OpsOut>, Error> {
     session.act(
-        Run::fresh(session.principal(), Edit {}).with_request_key(key.with_request([2; 32])),
-        |w, _| w.insert(row()).map(|_| ()),
+        Run::fresh(Edit::one(OpsEditOp::InsertTicket {
+            title: text("keyed"),
+            sent: 0,
+        }))
+        .with_request_key(key.with_request([2; 32])),
     )
 }
 
@@ -112,12 +111,12 @@ fn an_unbounded_key_survives_every_retirement() {
 fn replayed_states(
     session: &Session<Ops>,
     key: RunKey,
-    subject: worth_query_decl::EntityId,
+    _subject: worth_query_decl::EntityId,
 ) -> Vec<EffectState> {
     let outcome = session
         .act(
-            Run::fresh(subject, Notify {}).with_request_key(key.with_request([9; 32])),
-            |w, _| w.send(&intent(7)),
+            Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect { operation: 7 }))
+                .with_request_key(key.with_request([9; 32])),
         )
         .unwrap();
     let Acted::Replayed { effects, .. } = outcome else {
@@ -134,11 +133,11 @@ fn a_replay_reports_the_live_state_of_the_effects_its_first_run_sent() {
     let key = RunKey::unbounded([8; 32]);
     let first = session
         .act(
-            Run::fresh(subject, Notify {}).with_request_key(key.with_request([9; 32])),
-            |w, _| w.send(&intent(7)),
+            Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect { operation: 7 }))
+                .with_request_key(key.with_request([9; 32])),
         )
         .unwrap();
-    let Acted::Executed((), receipt) = first else {
+    let Acted::Executed(_, receipt) = first else {
         panic!("the first run executes")
     };
     let [effect] = receipt.effects() else {
@@ -189,11 +188,18 @@ fn a_replay_reports_the_live_state_of_the_effects_its_first_run_sent() {
 fn a_key_reused_after_retirement_never_resurrects_the_retired_runs_effects() {
     let clock = clock();
     let (home, first, _) = ops(&clock);
-    let subject = ticket(&first).id();
+    let _subject = ticket(&first).id();
     let notify = |session: &Session<Ops>, key: RunKey, effects: u64| {
         session.act(
-            Run::fresh(subject, Notify {}).with_request_key(key.with_request([3; 32])),
-            |w, _| (0..effects).try_for_each(|operation| w.send(&intent(operation))),
+            Run::fresh(SendEffect {
+                ops: worth_query_decl::BoundedVec::new(
+                    (0..effects)
+                        .map(|operation| OpsNotifyOp::SendOpsEffect { operation })
+                        .collect(),
+                )
+                .unwrap(),
+            })
+            .with_request_key(key.with_request([3; 32])),
         )
     };
     let raw = [5; 32];
@@ -226,16 +232,17 @@ fn a_key_reused_after_retirement_never_resurrects_the_retired_runs_effects() {
 fn reconciling_an_ambiguous_answer_keeps_the_effect_uncertain() {
     let clock = clock();
     let (home, session, _) = ops(&clock);
-    let subject = ticket(&session).id();
+    let _subject = ticket(&session).id();
     let send = |key: u8| {
         let outcome = session
             .act(
-                Run::fresh(subject, Notify {})
-                    .with_request_key(RunKey::unbounded([key; 32]).with_request([key; 32])),
-                |w, _| w.send(&intent(u64::from(key))),
+                Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
+                    operation: u64::from(key),
+                }))
+                .with_request_key(RunKey::unbounded([key; 32]).with_request([key; 32])),
             )
             .unwrap();
-        let Acted::Executed((), receipt) = outcome else {
+        let Acted::Executed(_, receipt) = outcome else {
             panic!("executes")
         };
         receipt.effects()[0]

@@ -143,10 +143,10 @@ pub(crate) fn declaration(
             type Payload = #body;
             type Slot = #slot;
             const PAYLOAD: ::worth_query_decl::lowering::FieldRef<Self, Self::Slot> = Self::#field.unplaced();
-            fn key(&self) -> Self::Key { (#(self.#key_fields),*) }
+            fn key(&self) -> <Self as ::worth_query_decl::lowering::FamilyPart>::Key { (#(self.#key_fields),*) }
             fn owner(&self) -> ::worth_query_decl::EntityRef<#owner> { self.#via }
             fn payload(&self) -> ::core::option::Option<::worth_query_decl::BlobField<Self::Payload>> { #get }
-            fn metadata_slots(owner: ::worth_query_decl::EntityRef<#owner>, key: Self::Key, metadata: Self::Metadata)
+            fn metadata_slots(owner: ::worth_query_decl::EntityRef<#owner>, key: <Self as ::worth_query_decl::lowering::FamilyPart>::Key, metadata: Self::Metadata)
                 -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::lowering::Value>>, ::worth_query_decl::Error> {
                 ::core::result::Result::Ok(::std::vec![#(#slots),*])
             }

@@ -7,7 +7,7 @@
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_host::{Acted, CommitId, Error, Run, Session, MAIN};
 
-use super::super::governed_home::{Edit, Gov, Item, OPEN};
+use super::super::governed_home::{Gov, InsertItem};
 use super::super::matrix_run::run_matrix;
 use super::elevation_expiry::Elevated;
 
@@ -36,12 +36,11 @@ fn rewind(seed: u64, trace: &mut Trace) {
     trace.op(0, format!("{later} ordinary commits after the audit"));
     for amount in 0..later {
         admin
-            .act(Run::fresh(admin.principal(), Edit {}), |w, _| {
-                w.in_scope(OPEN).insert(Item {
-                    amount: amount as i64,
-                    cost: 0,
-                })
-            })
+            .act(Run::fresh(InsertItem {
+                scope: 0,
+                amount: amount as i64,
+                cost: 0,
+            }))
             .and_then(Acted::executed)
             .expect("an ordinary commit lands");
     }

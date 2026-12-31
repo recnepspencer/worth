@@ -5,13 +5,16 @@ use super::super::keys::{caller, Keys, Test};
 use std::sync::Arc;
 use worth_net::{ConnectionId, WorthNetClient, WorthNetServer, MAX_FRAME_BYTES};
 use worth_query_decl::{
-    worth_program, Ability, BlobField, BranchAuthorization, EntityId, RebacPolicy, Rights,
-    ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthBinaryValue, WorthEntity,
+    worth_program, Ability, BlobField, BranchAuthorization, EntityId, InlineBytes, RebacPolicy,
+    Rights, ScopeKey, Timestamp, WorthAbilities, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{CommitId, Grant, GrantTarget, Home, HomeId, Run, MAIN};
+use worth_query_host::{
+    CommitId, Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, Run, StagedBlobId, MAIN,
+};
 use worth_query_open::{
     CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia, ReadReplica, ReplicaSite,
 };
+use worth_query_ops::{decode_admitted, encode_column, DecodeBudget};
 
 const HOME: HomeId = HomeId::from_bytes([1; 16]);
 const SCOPE: ScopeKey = ScopeKey::DEFAULT;
@@ -39,9 +42,21 @@ pub struct Sheet {
     pub drawing: Option<BlobField<Drawing>>,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "sheets.draw", writes(Sheet))]
-pub struct Draw {}
+#[worth_query_host::action(name = "sheets.draw", writes(Sheet))]
+pub fn draw(
+    d: &mut Draft<'_, Sheets, Draw>,
+    number: u64,
+    staged_bytes: InlineBytes<64>,
+) -> Result<(), HostError> {
+    let ticket: StagedBlobId = decode_admitted(staged_bytes.as_bytes(), DecodeBudget::STORED)
+        .map_err(|_| HostError::unsupported("staged", "invalid staged blob id"))?;
+    d.in_scope(SCOPE);
+    let row = d.insert(Sheet {
+        number,
+        drawing: None,
+    })?;
+    d.attach_blob(row, Sheet::DRAWING, ticket)
+}
 
 worth_program! {
     pub struct Sheets;
@@ -139,14 +154,10 @@ impl World {
         }
         let ticket = writer.commit()?;
         session
-            .act(Run::fresh(self.author, Draw {}), |d, _| {
-                d.in_scope(SCOPE);
-                let row = d.insert(Sheet {
-                    number,
-                    drawing: None,
-                })?;
-                d.attach_blob(row, Sheet::DRAWING, ticket)
-            })?
+            .act(Run::fresh(Draw {
+                number,
+                staged_bytes: InlineBytes::new(encode_column(&ticket)?.into_vec())?,
+            }))?
             .executed()?;
         Ok(session.pin()?.commit())
     }

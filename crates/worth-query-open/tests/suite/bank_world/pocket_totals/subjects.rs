@@ -1,6 +1,6 @@
 //! A measured child remains an ordinary subject for approvals and merge choices.
-use super::super::program::Reprice;
-use super::{act, add, diverge, member, opened, pair, reader_of, Allocation, Teller, TELLER};
+use super::super::program::{BankOp, Reprice};
+use super::{act_teller, add, diverge, member, opened, pair, reader_of, TELLER};
 use worth_query_host::{Acted, ApprovalOutcome, Run, Side, SnapshotRead};
 use worth_query_ops::OpsReadinessExt;
 use worth_query_ops::{GateReadiness, ReadinessReason};
@@ -9,8 +9,11 @@ fn action_approval_on_a_measured_child_binds_its_source_fields() {
     let (home, author, owner) = opened();
     let row = add(&author, owner, 100);
     let reviewer = member(&home, "reviewer", TELLER);
-    let request = Reprice { cents: 70 };
-    let plan = author.plan_action(row, request).unwrap();
+    let request = Reprice {
+        allocation: row,
+        cents: 70,
+    };
+    let plan = author.plan_action(request).unwrap();
     assert_eq!(
         reviewer
             .branches()
@@ -32,9 +35,7 @@ fn action_approval_on_a_measured_child_binds_its_source_fields() {
         GateReadiness::Pass
     );
     author
-        .act(Run::approved(&plan), |w, input| {
-            w.set(row, Allocation::USD_CENTS, input.cents)
-        })
+        .act(Run::approved(&plan))
         .and_then(Acted::executed)
         .unwrap();
     let pin = author.pin().unwrap();
@@ -62,13 +63,19 @@ fn action_approval_hides_measured_children_exactly_like_absent_ones() {
     let reader = reader_of(&home, "reader", another);
     let hidden = add(&author, owner, 10);
     let absent = add(&author, owner, 20);
-    let request = Reprice { cents: 7 };
-    let plans = [hidden, absent].map(|r| author.plan_action(r, request).unwrap());
-    act::<Teller, _>(&author, |w| w.delete(absent)).unwrap();
+    let plans = [hidden, absent].map(|r| {
+        author
+            .plan_action(Reprice {
+                allocation: r,
+                cents: 7,
+            })
+            .unwrap()
+    });
+    act_teller(&author, [BankOp::DeleteAllocation { allocation: absent }]).unwrap();
     for plan in plans {
         let id = plan.subject();
         assert!(
-            matches!(reader.plan_action(id, request), Err(ref __e) if __e.not_found() == Some(id.id()))
+            matches!(reader.plan_action(Reprice { allocation: id, cents: 7 }), Err(ref __e) if __e.not_found() == Some(id.id()))
         );
         assert!(
             matches!(reader.branches().approve(plan.proposal()).map(|vote|vote.outcome()), Err(ref __e) if __e.not_found() == Some(id.id()))
@@ -93,8 +100,11 @@ fn merge_review_resumes_a_measured_child_modify_delete_choice() {
     let row = add(&teller, owner, 100);
     let (source, preview) = diverge(
         &teller,
-        |w| w.set(row, Allocation::USD_CENTS, 70),
-        |w| w.delete(row),
+        [BankOp::SetAllocationCents {
+            allocation: row,
+            usd_cents: 70,
+        }],
+        [BankOp::DeleteAllocation { allocation: row }],
     );
     assert!(preview
         .conflicts()
@@ -153,14 +163,26 @@ fn merge_review_can_save_a_whole_measured_child_placement() {
     // move the allocation, which gets its own whole-row placement choice.
     let (source, review) = diverge(
         &teller,
-        |w| {
-            w.move_scope(bank.customer, SOUTH)?;
-            w.move_scope(bank.account, SOUTH)
-        },
-        |w| {
-            w.move_scope(bank.customer, HUB)?;
-            w.move_scope(bank.account, HUB)
-        },
+        [
+            BankOp::MoveCustomerScope {
+                customer: bank.customer,
+                scope: SOUTH,
+            },
+            BankOp::MoveAccountScope {
+                account: bank.account,
+                scope: SOUTH,
+            },
+        ],
+        [
+            BankOp::MoveCustomerScope {
+                customer: bank.customer,
+                scope: HUB,
+            },
+            BankOp::MoveAccountScope {
+                account: bank.account,
+                scope: HUB,
+            },
+        ],
     );
     let conflict = review
         .conflicts()

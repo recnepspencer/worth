@@ -5,47 +5,87 @@
 
 use worth_query_decl::{Ability, Rights};
 use worth_query_host::{Acted, Grant, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsCommittedExt;
 
 use super::fixture::{
-    editor_home, grant, part, principal, Cad, Edit, PartsAtX, EDITED_ELSEWHERE, EDITOR,
+    cad_with_hooks, config, grant, principal, text, Cad, CadHooks, CadOp, CadOps, EditCad,
+    QueryPartsAtX, EDITED_ELSEWHERE, EDITOR,
 };
 
 /// A home holding one part at `x = 1` in the shared scope and one in
 /// another scope, and a writer granted the shared scope alone.
-fn two_scopes() -> (Home<Cad>, Session<Cad>) {
-    let (home, editor) = editor_home();
+fn two_scopes() -> (Home<Cad>, Session<Cad>, CadHooks) {
+    let hooks = CadHooks::default();
+    let home = cad_with_hooks(
+        worth_query_open::HomeBuilder::<Cad>::new(RamMedia::new(&RamDisk::new()), config()),
+        hooks.clone(),
+    )
+    .open()
+    .unwrap()
+    .0;
+    let editor = principal(&home, "editor", EDITOR);
+    for scope in EDITED_ELSEWHERE {
+        let label = format!("editor@{}", scope.get());
+        grant(&home, (&label, editor), EDITOR, GrantTarget::Scope(scope));
+    }
+    let editor = home.session(editor).unwrap();
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 1, 1))?;
-            w.in_scope(EDITED_ELSEWHERE[0]).insert(part("nut", 1, 2))
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![
+                    CadOp::InsertPart {
+                        scope: None,
+                        name: text("bolt"),
+                        x: 1,
+                        y: 1,
+                        cost: None,
+                        notes: None,
+                    },
+                    CadOp::InsertPart {
+                        scope: Some(EDITED_ELSEWHERE[0].get()),
+                        name: text("nut"),
+                        x: 1,
+                        y: 2,
+                        cost: None,
+                        notes: None,
+                    },
+                ],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let writer = home.session(principal(&home, "writer", EDITOR)).unwrap();
-    (home, writer)
+    (home, writer, hooks)
 }
 
 /// The rows each attempt's query found, while `change` runs inside the
 /// first attempt before it queries, and how many attempts landed it.
-fn queried_while(writer: &Session<Cad>, mut change: impl FnMut()) -> (Vec<usize>, u8) {
-    let mut found = Vec::new();
-    let (_, committed) = writer
-        .act(Run::fresh(writer.principal(), Edit {}), |w, _| {
-            if found.is_empty() {
-                change();
-            }
-            found.push(w.query(PartsAtX { x: 1 })?.rows().len());
-            w.insert(part("mark", 99, 0)).map(drop)
-        })
-        .and_then(Acted::executed)
-        .unwrap();
+fn queried_while(
+    writer: &Session<Cad>,
+    hooks: &CadHooks,
+    change: impl FnOnce(),
+) -> (Vec<usize>, u8) {
+    let (_, committed) = hooks.query_pause.during(
+        || {
+            writer
+                .act(Run::fresh(QueryPartsAtX {
+                    x: 1,
+                    pause_first: true,
+                    mark: true,
+                }))
+                .and_then(Acted::executed)
+                .unwrap()
+        },
+        change,
+    );
+    let found = hooks.query_counts.lock().unwrap().clone();
     (found, committed.attempts())
 }
 
 #[test]
 fn a_grant_landing_mid_attempt_reruns_it_under_the_widened_authority() {
-    let (home, writer) = two_scopes();
+    let (home, writer, hooks) = two_scopes();
     let elsewhere = GrantTarget::Scope(EDITED_ELSEWHERE[0]);
     let widen = || {
         grant(
@@ -55,12 +95,12 @@ fn a_grant_landing_mid_attempt_reruns_it_under_the_widened_authority() {
             elsewhere,
         )
     };
-    assert_eq!(queried_while(&writer, widen), (vec![1, 2], 2));
+    assert_eq!(queried_while(&writer, &hooks, widen), (vec![1, 2], 2));
 }
 
 #[test]
 fn a_revocation_landing_mid_attempt_reruns_it_under_the_narrowed_authority() {
-    let (home, writer) = two_scopes();
+    let (home, writer, hooks) = two_scopes();
     let elsewhere = GrantTarget::Scope(EDITED_ELSEWHERE[0]);
     grant(
         &home,
@@ -72,12 +112,12 @@ fn a_revocation_landing_mid_attempt_reruns_it_under_the_narrowed_authority() {
         let id = worth_query_host::grant_named(b"writer@elsewhere");
         home.govern(|tx| tx.revoke(elsewhere, id)).unwrap();
     };
-    assert_eq!(queried_while(&writer, narrow), (vec![2, 1], 2));
+    assert_eq!(queried_while(&writer, &hooks, narrow), (vec![2, 1], 2));
 }
 
 #[test]
 fn an_attempt_may_not_query_a_branch_its_writer_may_not_enter() {
-    let (home, writer) = two_scopes();
+    let (home, writer, hooks) = two_scopes();
     let no_entry = Grant::deny(
         worth_query_host::grant_named(b"writer-kept-out"),
         writer.principal(),
@@ -85,16 +125,15 @@ fn an_attempt_may_not_query_a_branch_its_writer_may_not_enter() {
         GrantTarget::Branch(MAIN),
     );
     home.govern(|tx| tx.grant(&no_entry)).unwrap();
-    let mut answered = false;
     let refused = writer
-        .act(Run::fresh(writer.principal(), Edit {}), |w, _| {
-            let page = w.query(PartsAtX { x: 1 })?;
-            answered = true;
-            Ok(page.rows().len())
-        })
+        .act(Run::fresh(QueryPartsAtX {
+            x: 1,
+            pause_first: false,
+            mark: false,
+        }))
         .unwrap_err();
     assert!(
-        !answered,
+        hooks.query_counts.lock().unwrap().is_empty(),
         "the query answered a writer kept out of the branch"
     );
     let Err(kept_out) = writer.pin() else {

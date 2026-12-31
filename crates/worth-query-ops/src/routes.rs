@@ -3,11 +3,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use worth_home::{Dispatch, EffectDriver, Occurrence, Probe};
-use worth_query_decl::lowering::{Action, Declares, Effect, Latest, WorthAction, WorthEffect};
+use worth_home::{Dispatch, EffectDriver, Probe};
+use worth_query_decl::lowering::{Action, Declares, Effect, ProgramScope, WorthEffect};
 use worth_query_decl::WorthProgram;
-use worth_query_host::{Draft, Error, Home};
-use worth_query_runtime::ScheduleRegistry;
+use worth_query_host::{Error, Home, ScheduledAction};
+use worth_query_runtime::{RuntimeHome, ScheduleRegistry};
 use worth_relational::{DriverOutcome, EffectIntent, EffectPayload, ReconcileOutcome};
 use worth_value::{decode_admitted, DecodeBudget, TypeFingerprint};
 
@@ -74,7 +74,7 @@ impl EffectDriver for Router<'_> {
 
 /// Typed provider routes and schedule handlers for one local driver.
 #[must_use]
-pub struct HomeWorkerBuilder<'a, P> {
+pub struct HomeWorkerBuilder<'a, P: ProgramScope> {
     home: Home<P>,
     schedules: ScheduleRegistry,
     router: Router<'a>,
@@ -163,15 +163,14 @@ impl<'a, P: WorthProgram> HomeWorkerBuilder<'a, P> {
         self
     }
 
-    /// Register a scheduled action through the same admission as `HomeBuilder`.
-    pub fn on_schedule<A: WorthAction<Basis = Latest>>(
-        mut self,
-        handler: impl Fn(&mut Draft<'_, P, A>, &Occurrence) -> Result<(), Error> + Send + Sync + 'static,
-    ) -> Self
+    /// Register an installed scheduled action through the same admission as `HomeBuilder`.
+    pub fn on_schedule<A: ScheduledAction<P>>(mut self) -> Self
     where
         P: Declares<Action, A> + 'static,
     {
-        self.schedules.register::<Home<P>, P, A>(handler);
+        let resources = <Home<P> as RuntimeHome<P>>::runtime_resources(&self.home).clone();
+        self.schedules
+            .register::<Home<P>, P, A>(resources, A::apply_scheduled);
         self
     }
 

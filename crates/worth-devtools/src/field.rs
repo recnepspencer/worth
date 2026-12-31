@@ -112,7 +112,7 @@ fn render_value(value: &Value) -> Option<String> {
         Value::Bool(value) => value.to_string(),
         Value::Int(value) => value.to_string(),
         Value::UInt(value) => value.to_string(),
-        Value::Entity(entity) => entity.to_string(),
+        Value::Entity(entity) => entity.diagnostic(),
         Value::Bytes(bytes) => format!("<{} bytes>", bytes.as_bytes().len()),
         Value::Float(_)
         | Value::Decimal(_)
@@ -182,7 +182,7 @@ impl RowView {
     pub(crate) fn json(&self) -> Json {
         Json::Obj(vec![
             ("row", Json::str(self.row.clone())),
-            ("entity", Json::str(self.entity.to_string())),
+            ("entity", Json::str(self.entity.diagnostic())),
             ("stale", Json::Bool(self.stale)),
             // `[name, cell]` pairs, in the order the app added them.
             (

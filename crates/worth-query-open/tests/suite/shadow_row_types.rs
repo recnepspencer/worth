@@ -10,14 +10,14 @@
 //! is the shadow or a hand-written one claiming the sensor's declaration
 //! over other fields.
 
-use worth_query_decl::lowering::{EntityDecl, WorthEntity, WorthRow};
+use worth_query_decl::lowering::{EntityDecl, Reads, WorthEntity, WorthRow};
 use worth_query_decl::{
     lowering::DisclosedField, lowering::FieldDecl, lowering::Openness, worth_program,
-    BranchAuthorization, Error as DeclError, InlineBytes, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthEntity, WorthQuery,
+    BranchAuthorization, Error as DeclError, InlineBytes, RebacPolicy, WorthBinaryValue,
+    WorthEntity, WorthQuery,
 };
 use worth_query_host::SnapshotRead;
-use worth_query_host::{Error, Home, Pace, Session};
+use worth_query_host::{Draft, Error, Home, Pace, Session};
 use worth_query_open::{RamDisk, RamMedia};
 
 use worth_value::Value;
@@ -81,6 +81,7 @@ impl WorthRow for Forged {
 impl WorthEntity for Forged {
     type Profile = worth_query_decl::lowering::Ordinary;
     type Origin = worth_query_decl::lowering::Authored;
+    type Key = ();
     const ENTITY: EntityDecl = <Sensor as WorthEntity>::ENTITY;
     type View = ();
     type Openness = Openness<true>;
@@ -109,9 +110,28 @@ pub enum Over {
 #[worth(name = "shadow.tally", question = Over, output = u64, reads(Sensor::RANK), memo = none)]
 pub struct Tally;
 
-#[derive(WorthAction)]
-#[worth(name = "shadow.record", writes(Sensor))]
-pub struct Record {}
+#[worth_query_host::action(name = "shadow.record", writes(Sensor))]
+pub fn record(w: &mut Draft<'_, Station, Record>, query: Option<Over>) -> Result<usize, Error> {
+    match query {
+        None => {
+            w.insert(Sensor {
+                rank: 1,
+                reading: Reading {
+                    celsius: 20,
+                    humidity: 40,
+                },
+                label: 7,
+            })?;
+            Ok(0)
+        }
+        Some(Over::Shadow) => Ok(w.query(Shadows)?.rows().len()),
+        Some(Over::Forged) => Ok(w.query(Forgeries)?.rows().len()),
+        Some(Over::Sensor) => Ok(w.query(Sensors)?.rows().len()),
+    }
+}
+
+impl Reads<Shadow> for Record {}
+impl Reads<Forged> for Record {}
 
 worth_program! {
     pub struct Station;

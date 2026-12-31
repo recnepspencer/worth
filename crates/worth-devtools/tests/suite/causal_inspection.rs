@@ -8,7 +8,7 @@ use worth_query_ops::{
 };
 
 use super::fixture::{contractor, PUBLIC};
-use super::inspection::{insert, trace, Detail, Row, Rows, Trace, Write};
+use super::inspection::{insert, trace, Detail, InsertDetail, Row, Rows, Trace};
 
 const FULL: CausalBudget = CausalBudget {
     max_depth: 4,
@@ -29,12 +29,7 @@ fn label(field: FieldId) -> String {
 
 fn add_sensitive_dependent(writer: &Session<Trace>, id: EntityRef<Row>) -> EntityRef<Detail> {
     let (detail, _) = writer
-        .act(Run::fresh(writer.principal(), Write {}), |draft, _| {
-            draft.insert(Detail {
-                parent: id,
-                hidden: 0,
-            })
-        })
+        .act(Run::fresh(InsertDetail { parent: id }))
         .and_then(Acted::executed)
         .expect("adds a sensitive dependent");
     let all = writer.pin().expect("owner graph");
@@ -59,9 +54,11 @@ fn assert_visible_chain(html: &str, entity: EntityId, count: usize, truncated: b
     assert!(html.contains("trace.increasing"));
     assert!(!html.contains("<middle>"));
     let middle = "&lt;middle&gt;&amp;&quot;&#39;";
-    let derived = |field: &str| format!("<tr><td>{entity}</td><td>{field}</td></tr>");
+    let derived =
+        |field: &str| format!("<tr><td>{}</td><td>{field}</td></tr>", entity.diagnostic());
     let edge = |out: &str, input: &str| {
-        format!("<tr><td>{entity}</td><td>{out}</td><td>{entity}</td><td>{input}</td></tr>")
+        let diag = entity.diagnostic();
+        format!("<tr><td>{diag}</td><td>{out}</td><td>{diag}</td><td>{input}</td></tr>")
     };
     assert_eq!(html.contains(&derived(middle)), count >= 1);
     assert_eq!(html.contains(&derived("output")), count == 2);
@@ -100,7 +97,10 @@ fn hidden_dependents_and_absent_twins_give_identical_escaped_panels_at_each_budg
             DevToolsDock::<Trace>::render_causes(&twin, twin_tree.as_ref(), &[], label)
         );
         assert_visible_chain(&html, id.id(), count, truncated);
-        assert!(!html.contains("private detail") && !html.contains(&detail.id().to_string()));
+        assert!(
+            !html.contains("private detail")
+                && !html.contains(&detail.id().diagnostic().to_string())
+        );
         let unavailable = hidden
             .why_derived(detail, Detail::HIDDEN, budget)
             .expect("hidden");

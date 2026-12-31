@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionExt};
+use worth_query_ops::OpsSessionExt;
 
 #[test]
 fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
@@ -19,17 +19,19 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
     let home = open();
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
-    let (left, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
+    let (out, _) = s
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 1,
-            })?;
-            d.insert(marker(track, 20, 0.1))?;
-            d.insert(booking(track, 7, 8, 15, 0.1))
-        })
+            },
+            marker_on_op(0, 20, 0.1),
+            booking_on_op(0, 7, 8, 15, 0.1),
+        ])))
         .and_then(Acted::executed)
         .unwrap();
+    let left = out.bookings[1];
     assert_eq!(answer(&s), [7, 0, 7]);
     // Count every user producer, including speculative calls.
     let mut phases = vec![take()];
@@ -38,9 +40,10 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
     let gesture = s.begin_gesture().unwrap();
     for start in [9, 11] {
         gesture
-            .act(Run::fresh(who, Edit {}), |d, _| {
-                d.set(left, Booking::START, start)
-            })
+            .act(Run::fresh(Edit::one(TimetableOp::SetBookingStart {
+                booking: left,
+                start,
+            })))
             .and_then(Acted::executed)
             .unwrap();
         phases.push(take());
@@ -110,30 +113,17 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
 
 #[test]
 fn draft_settlement_stop_survives_a_second_limit_and_releases_the_unique_key() {
-    use std::num::NonZeroU64;
-    use worth_query_host::ExecutionBudget;
-    use worth_query_ops::CancellationSource;
     let home = open(&RamDisk::new(), 2, Calls::default());
     let who = principal(&home, "editor", EDITOR);
     let session = home.session(who).unwrap();
-    let source = CancellationSource::new();
-    let budget = ExecutionBudget::bounded(NonZeroU64::MAX, NonZeroU64::MAX);
-    let write = |stop: &CancellationSource| {
+    let write = |cancel_first: bool| {
         session
-            .act(Run::fresh(who, Edit {}), |draft, _| {
-                draft.limit_settlement(budget, stop.token());
-                draft.limit_settlement(budget, CancellationSource::new().token());
-                draft.insert(Track {
-                    calendar: 1,
-                    support: 1,
-                })
-            })
+            .act(Run::fresh(DoubleLimitTrack { cancel_first }))
             .and_then(Acted::executed)
     };
-    source.cancel();
     assert_eq!(
-        write(&source).err().unwrap().interruption(),
+        write(true).err().unwrap().interruption(),
         Some(worth_query_host::Interruption::Cancelled)
     );
-    write(&CancellationSource::new()).unwrap();
+    write(false).unwrap();
 }

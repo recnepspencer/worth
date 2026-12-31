@@ -13,7 +13,7 @@ use worth_query_host::{Acted, HistoryStep, Home, Run, Session, SnapshotRead};
 use worth_query_open::{Clock, ManualClock, RamDisk, RamMedia};
 use worth_value::MonotonicInstant;
 
-use super::fixture::{open_on, part, principal, Cad, Edit, EDITOR};
+use super::fixture::{open_on, principal, text, Cad, InsertPart, EDITOR};
 
 type Race = Box<dyn FnOnce() + Send>;
 
@@ -86,9 +86,12 @@ pub(super) fn race_clock() -> Arc<RaceClock> {
 
 fn edit(session: &Session<Cad>, y: i64) {
     let (bolt, _) = session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 0, y))
-        })
+        .act(Run::fresh(InsertPart {
+            scope: None,
+            name: text("bolt"),
+            x: 0,
+            y,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(session.pin().unwrap().view(bolt).unwrap().y, y);

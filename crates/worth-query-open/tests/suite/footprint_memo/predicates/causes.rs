@@ -12,7 +12,7 @@ pub struct Noting {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "shop.noted", question = Noting, publishes = Note::NUMBER, output = u64, reads(Solid::AREA, Solid::HEIGHT), memo = none)]
+#[worth(name = "shop.noted", question = Noting, publishes = Note::NUMBER, output = u64, reads(Solid::AREA, Solid::HEIGHT), probes(Areas), memo = none)]
 pub struct Noted;
 
 pub(super) fn noted(r: &Confined<'_, Shop, Noted>, asked: &Noting) -> Result<u64, Error> {
@@ -28,14 +28,29 @@ fn persisted_causes_follow_only_disclosed_spatial_and_ordered_hits() {
     let home = open(&disk);
     let who = principal(&home, "editor", EDITOR);
     let editor = home.session(who).unwrap();
-    let (near, far, spatial, ordered) = edit(&editor, |d| {
-        Ok((
-            d.insert(solid(0., 3))?,
-            d.insert(solid(50., 9))?,
-            d.insert(Note { number: 3 })?,
-            d.insert(Note { number: 30 })?,
-        ))
-    });
+    let seeded = edit(
+        &editor,
+        vec![
+            ShopOp::InsertSolid {
+                scope_raw: None,
+                x_tenths: 0,
+                height: 3,
+            },
+            ShopOp::InsertSolid {
+                scope_raw: None,
+                x_tenths: 500,
+                height: 9,
+            },
+            ShopOp::InsertNote { number: 3 },
+            ShopOp::InsertNote { number: 30 },
+        ],
+    );
+    let (near, far, spatial, ordered) = (
+        seeded.solids[0],
+        seeded.solids[1],
+        seeded.notes[0],
+        seeded.notes[1],
+    );
     let pin = editor.pin().unwrap();
     for (on, pages) in [(spatial, false), (ordered, true)] {
         let noted = home.save::<Noted>(&pin, Noting { on, pages });
@@ -81,7 +96,14 @@ fn persisted_causes_follow_only_disclosed_spatial_and_ordered_hits() {
     let home = open(&disk);
     let editor = home.session(who).unwrap();
     assert_eq!(inspect(&editor.pin().unwrap()), before);
-    edit(&editor, |d| d.set(near, Solid::HEIGHT, 10));
+    edit(
+        &editor,
+        vec![ShopOp::SetSolidHeight {
+            scope_raw: None,
+            solid: near,
+            height: 10,
+        }],
+    );
     let now = editor.pin().unwrap();
     assert!(now
         .why_derived(

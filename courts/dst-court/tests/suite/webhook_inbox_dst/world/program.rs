@@ -28,23 +28,34 @@ pub struct Payment {
 #[worth(name = "till.payments", from = Payment, ability = Read, order_by(seq))]
 pub struct Payments;
 
-#[derive(WorthAction)]
-#[worth(
+#[worth_query_host::action(
     name = "till.record_payment",
     writes(Payment, WebhookInbox, ExternalCursor, WebhookReply)
 )]
-pub struct RecordPayment {}
+pub fn record_payment(
+    d: &mut Draft<'_, Till, RecordPayment>,
+    delivery: worth_jobs::WebhookDelivery,
+) -> Result<worth_jobs::WebhookAdmitOutput, Error> {
+    worth_jobs::admit_direct::<Billing>(d, delivery)
+}
 
-#[derive(WorthAction)]
-#[worth(
-    name = "till.record_payment_staged", basis = reviewed,
+#[worth_query_host::action(
+    name = "till.record_payment_staged",
+    basis = reviewed,
     writes(Payment, WebhookInbox, ExternalCursor, WebhookReply)
 )]
-pub struct StageRecordPayment {}
+pub fn stage_record_payment(
+    d: &mut Draft<'_, Till, StageRecordPayment>,
+    delivery: worth_jobs::WebhookDelivery,
+) -> Result<worth_jobs::WebhookAdmitOutput, Error> {
+    worth_jobs::admit_staged::<Ledger>(d, delivery)
+}
 
-#[derive(WorthAction)]
-#[worth(name = "till.notify", writes(Payment), effect = external)]
-pub struct Notify {}
+#[worth_query_host::action(name = "till.notify", writes(Payment), effect = external)]
+pub fn notify(d: &mut Draft<'_, Till, Notify>, order: u64) -> Result<(), worth_query_host::Error> {
+    d.send(&Notice { order })?;
+    Ok(())
+}
 
 worth_program! {
     pub struct Till;
@@ -72,14 +83,23 @@ impl WorthWebhook for Billing {
     const PURPOSE: PurposeId = PurposeId::new(21);
     const ADMISSION: AdmissionMode = AdmissionMode::Direct;
     const ORDER: OutOfOrderPolicy = OutOfOrderPolicy::IgnoreStale;
+    type Program = Till;
     type Event = InvoicePaid;
     type Admit = RecordPayment;
+
+    fn action(delivery: worth_jobs::WebhookDelivery) -> Self::Admit {
+        RecordPayment { delivery }
+    }
 
     fn version(event: &InvoicePaid) -> ExternalVersion {
         ExternalVersion {
             subject: event.invoice.to_le_bytes().to_vec(),
             seq: event.seq,
         }
+    }
+
+    fn admit(draft: &mut Draft<'_, Till, RecordPayment>, event: &InvoicePaid) -> Result<(), Error> {
+        record(draft, event)
     }
 }
 
@@ -93,11 +113,23 @@ impl WorthWebhook for Ledger {
     const PURPOSE: PurposeId = PurposeId::new(21);
     const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(INTAKE);
     const ORDER: OutOfOrderPolicy = OutOfOrderPolicy::IgnoreStale;
+    type Program = Till;
     type Event = InvoicePaid;
     type Admit = StageRecordPayment;
 
+    fn action(delivery: worth_jobs::WebhookDelivery) -> Self::Admit {
+        StageRecordPayment { delivery }
+    }
+
     fn version(event: &InvoicePaid) -> ExternalVersion {
         Billing::version(event)
+    }
+
+    fn admit(
+        draft: &mut Draft<'_, Till, StageRecordPayment>,
+        event: &InvoicePaid,
+    ) -> Result<(), Error> {
+        record(draft, event)
     }
 }
 

@@ -1,8 +1,12 @@
 use worth_query_decl::*;
 use worth_query_decl::lowering::*;
 
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
+#[worth(name = "desk.book_key", version = 1, life = owner)]
+struct BookKey(u64);
+
 #[derive(WorthEntity)]
-#[worth(name = "desk.book")]
+#[worth(name = "desk.book", keyed = BookKey)]
 struct Book { price: i64 }
 
 #[derive(WorthBinaryValue, WorthQuestion)]
@@ -26,7 +30,7 @@ worth_program! {
 }
 
 fn main() {
-    let selected = EntityRef::keyed(ScopeKey::named("desk"), b"book");
+    let selected = EntityRef::<Book>::keyed(ScopeKey::named("desk"), &BookKey(1)).unwrap();
     assert_eq!(Selection { selected }.about(), Some(selected.id()));
     assert_eq!(Filter { selected }.about(), None);
 }

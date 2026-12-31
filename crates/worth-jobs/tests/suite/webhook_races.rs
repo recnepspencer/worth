@@ -7,14 +7,10 @@ use std::sync::{Arc, OnceLock};
 
 use http::HeaderMap;
 use worth_jobs::{
-    Error, HmacVerifier, InboxKey, InboxStatus, RejectReason, WebhookAdmission, WebhookConfig,
-    WebhookMount,
+    Error, HmacVerifier, InboxKey, InboxStatus, RejectReason, WebhookConfig, WebhookMount,
 };
-use worth_query_host::Draft;
 
-use super::webhook_world::{
-    paid, record, signed, Billing, InvoicePaid, RecordPayment, Shop, Test, World, SECRET,
-};
+use super::webhook_world::{paid, signed, Billing, Shop, Test, World, SECRET};
 
 type Mount = WebhookMount<Shop, Billing, HmacVerifier>;
 type Race = dyn Fn(&Mount) -> Result<(), Error> + Send + Sync;
@@ -25,14 +21,14 @@ fn racing(w: &World, race: Box<Race>) -> Test<(Mount, Arc<AtomicBool>)> {
     let cell: Arc<OnceLock<Mount>> = Arc::new(OnceLock::new());
     let raced = Arc::new(AtomicBool::new(false));
     let (inner, flag) = (Arc::clone(&cell), Arc::clone(&raced));
-    let admit = move |d: &mut Draft<'_, Shop, RecordPayment>, event: &InvoicePaid| {
+    w.hook.set(move || {
         if !flag.swap(true, Ordering::SeqCst) {
             race(inner.get().ok_or(Error::InvalidConfig)?)?;
         }
-        record(d, event)
-    };
+        Ok(())
+    });
     let config = WebhookConfig::new(w.hmac(SECRET, None)?, w.people.billing);
-    let mount: Mount = w.ingress.mount(config, WebhookAdmission::new(admit))?;
+    let mount: Mount = w.ingress.mount(config)?;
     cell.set(mount.clone()).map_err(|_| "set once")?;
     Ok((mount, raced))
 }

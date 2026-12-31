@@ -1,0 +1,17 @@
+error: `written_by` and `initial` apply only to writable fields on branch entities and relations (not derived, standing, settled, record, home entity, or action input fields)
+  --> tests/suite/ui/written_by_disallowed_targets.rs:10:31
+   |
+10 |     #[worth(written_by(Edit), initial = 0)]
+   |                               ^^^^^^^
+
+error: `written_by` and `initial` apply only to writable fields on branch entities and relations (not derived, standing, settled, record, home entity, or action input fields)
+  --> tests/suite/ui/written_by_disallowed_targets.rs:17:31
+   |
+17 |     #[worth(written_by(Edit), initial = 0)]
+   |                               ^^^^^^^
+
+error: `written_by` and `initial` apply only to writable fields on branch entities and relations (not derived, standing, settled, record, home entity, or action input fields)
+  --> tests/suite/ui/written_by_disallowed_targets.rs:30:31
+   |
+30 |     #[worth(written_by(Edit), initial = 0)]
+   |                               ^^^^^^^

@@ -5,19 +5,25 @@
 //! ```
 //! use std::sync::Arc;
 //! use worth_query_decl::{
-//!     worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, ScopeKey,
-//!     Timestamp, WorthAction, WorthEntity,
+//!     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Rights,
+//!     ScopeKey, Timestamp, WorthEntity,
 //! };
-//! use worth_query_host::{grant_named, Grant, GrantTarget, HomeId, Run, SnapshotRead, MAIN};
+//! use worth_query_host::{
+//!     grant_named, Draft, Error, Grant, GrantTarget, HomeId, Run, SnapshotRead, MAIN,
+//! };
 //! use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 //! #[derive(WorthEntity)]
 //! #[worth(name = "notes.note")]
 //! pub struct Note {
 //!     pub title: BoundedString<64>,
 //! }
-//! #[derive(WorthAction)]
-//! #[worth(name = "notes.write", writes(Note))]
-//! pub struct WriteNote {}
+//! #[worth_query_host::action(name = "notes.write", writes(Note))]
+//! pub fn write_note(
+//!     d: &mut Draft<'_, Notes, WriteNote>,
+//!     title: BoundedString<64>,
+//! ) -> Result<EntityRef<Note>, Error> {
+//!     d.insert(Note { title })
+//! }
 //! worth_program! {
 //!     pub struct Notes;
 //!     name: "notes",
@@ -36,9 +42,7 @@
 //! home.govern(|tx| tx.grant(&Grant::allow(grant_named(b"ada@main"), ada, Rights::of(&[Ability::Enter, Ability::Commit]), GrantTarget::Branch(MAIN))))?;
 //! let session = home.session(ada)?;
 //! let (note, _) = session
-//!     .act(Run::fresh(ada, WriteNote {}), |d, _| {
-//!         d.insert(Note { title: BoundedString::new("hello")? })
-//!     })?
+//!     .act(Run::fresh(WriteNote { title: BoundedString::new("hello")? }))?
 //!     .executed()?;
 //! assert_eq!(session.pin()?.row(note)?.title.as_str(), "hello");
 //! # Ok::<(), Box<dyn std::error::Error>>(())

@@ -1,13 +1,14 @@
-use super::{clock, notify, opened, schedule, Error, File, Home, Notice, Notify, Ops};
+use super::{
+    clock, notify, opened, opened_with_hooks, schedule, Error, File, Home, Notice, Notify,
+    NotifyScheduleMode, Ops, OpsHooks,
+};
 use crate::suite::lean_vectors::{definition, numbers};
 use std::sync::{mpsc, Barrier};
 use std::time::Duration;
 use worth_query_ops::{DriverOutcome, EffectState, HomeWorker, HomeWorkerBuilder, OpsHome};
 
 fn register(home: &Home<Ops>) -> Result<HomeWorker<'static, Ops>, Error> {
-    HomeWorkerBuilder::new(home)
-        .on_schedule::<File>(|_, _| Ok(()))
-        .build()
+    HomeWorkerBuilder::new(home).on_schedule::<File>().build()
 }
 
 #[test]
@@ -38,11 +39,13 @@ fn concurrent_claims_have_one_owner_until_drop() {
 #[test]
 fn an_unwinding_manual_step_releases_the_registration() {
     let time = clock();
-    let (home, session) = opened(&time);
+    let hooks = OpsHooks::default();
+    let ((home, session), _) = opened_with_hooks(&time, hooks.clone());
     schedule(&session);
     time.advance(Duration::from_secs(1)).unwrap();
+    *hooks.notify_schedule.lock().unwrap() = NotifyScheduleMode::ReturnObservationUnavailable;
     let mut worker = HomeWorkerBuilder::new(&home)
-        .on_schedule::<Notify>(|_, _| Err(Error::observation_unavailable()))
+        .on_schedule::<Notify>()
         .on_error(|_| panic!("observer unwound"))
         .build()
         .unwrap();
@@ -51,8 +54,9 @@ fn an_unwinding_manual_step_releases_the_registration() {
         unwind.unwrap_err().downcast_ref::<&str>(),
         Some(&"observer unwound")
     );
+    *hooks.notify_schedule.lock().unwrap() = NotifyScheduleMode::Noop;
     assert!(HomeWorkerBuilder::new(&home)
-        .on_schedule::<Notify>(|_, _| Ok(()))
+        .on_schedule::<Notify>()
         .build()
         .is_ok());
 }
@@ -78,7 +82,7 @@ fn worker_observations_match_the_boundary_vector() {
     let (sent, received) = mpsc::channel();
     let ledger = home.clone();
     let worker = HomeWorkerBuilder::new(&home)
-        .on_schedule::<File>(|_, _| Ok(()))
+        .on_schedule::<File>()
         .on_effect::<Notice>(move |send, notice| {
             let entry = OpsHome::new(&ledger).effect(send.pin().effect())?;
             sent.send((notice.ticket, entry.state())).unwrap();

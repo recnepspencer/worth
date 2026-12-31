@@ -110,12 +110,191 @@ pub struct Contents;
 #[worth(name = "shipping.total", subject = Order, output = u64, reads(Order::MODE, Package::PRICE), outgoing(Contains))]
 pub struct Total;
 
-#[derive(WorthAction)]
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "shipping.op")]
+#[repr(u8)]
+pub enum ShipOp {
+    SeedWorld {
+        mode: u64,
+    } = 1,
+    SeedScopedOrder {
+        scope: u64,
+        code: u64,
+        mode: u64,
+        price: u64,
+    } = 2,
+    InsertOrder {
+        account: EntityRef<Account>,
+        mode: u64,
+        price: u64,
+    } = 3,
+    SetOrderMode {
+        order: EntityRef<Order>,
+        mode: u64,
+    } = 4,
+    SetOrderPrice {
+        order: EntityRef<Order>,
+        price: u64,
+    } = 5,
+    SetManifestRevision {
+        manifest: EntityRef<Manifest>,
+        revision: u64,
+    } = 6,
+    SetManifestItem {
+        manifest: EntityRef<Manifest>,
+        item: Option<EntityRef<Package>>,
+    } = 7,
+    RelateNote {
+        manifest: EntityRef<Manifest>,
+        package: EntityRef<Package>,
+    } = 8,
+    RelateReserved {
+        manifest: EntityRef<Manifest>,
+        package: EntityRef<Package>,
+    } = 9,
+    DeleteOrder {
+        order: EntityRef<Order>,
+    } = 10,
+    DeleteAccount {
+        account: EntityRef<Account>,
+    } = 11,
+    DeleteManifest {
+        manifest: EntityRef<Manifest>,
+    } = 12,
+    MoveAccountScope {
+        account: EntityRef<Account>,
+        scope: u64,
+    } = 13,
+    AssertPackagePrice {
+        package: EntityRef<Package>,
+        expected: u64,
+    } = 14,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ShipOut {
+    pub accounts: Vec<EntityRef<Account>>,
+    pub orders: Vec<EntityRef<Order>>,
+    pub manifests: Vec<EntityRef<Manifest>>,
+}
+
+#[derive(worth_query_decl::WorthAction)]
 #[worth(
     name = "shipping.edit",
+    reads(Package),
     writes(Account, Order, Manifest, Note, Reserved)
 )]
-pub struct Ship {}
+pub struct Ship {
+    pub ops: worth_query_decl::BoundedVec<ShipOp, 4096>,
+}
+
+impl Ship {
+    pub fn one(op: ShipOp) -> Self {
+        Self {
+            ops: worth_query_decl::BoundedVec::new(vec![op]).unwrap(),
+        }
+    }
+}
+
+impl worth_query_host::InstalledAction<Shipping> for Ship {
+    type Output = ShipOut;
+    type Refusal = worth_query_host::Error;
+
+    fn apply(
+        d: &mut worth_query_host::Draft<'_, Shipping, Self>,
+        input: Self,
+        _resources: &<Shipping as worth_query_decl::lowering::ProgramScope>::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let mut out = ShipOut::default();
+        for op in input.ops.as_slice().iter().cloned() {
+            match op {
+                ShipOp::SeedWorld { mode } => {
+                    let owner = d.insert(Account { code: 1 })?;
+                    let order = d.insert(Order {
+                        account: owner,
+                        mode,
+                        price: 50,
+                    })?;
+                    let manifest = d.insert(Manifest {
+                        revision: 0,
+                        item: None,
+                    })?;
+                    out.accounts.push(owner);
+                    out.orders.push(order);
+                    out.manifests.push(manifest);
+                }
+                ShipOp::SeedScopedOrder {
+                    scope,
+                    code,
+                    mode,
+                    price,
+                } => {
+                    d.in_scope(worth_query_decl::ScopeKey::__from_raw_storage(scope));
+                    let account = d.insert(Account { code })?;
+                    let order = d.insert(Order {
+                        account,
+                        mode,
+                        price,
+                    })?;
+                    out.accounts.push(account);
+                    out.orders.push(order);
+                }
+                ShipOp::InsertOrder {
+                    account,
+                    mode,
+                    price,
+                } => {
+                    out.orders.push(d.insert(Order {
+                        account,
+                        mode,
+                        price,
+                    })?);
+                }
+                ShipOp::SetOrderMode { order, mode } => d.set(order, Order::MODE, mode)?,
+                ShipOp::SetOrderPrice { order, price } => d.set(order, Order::PRICE, price)?,
+                ShipOp::SetManifestRevision { manifest, revision } => {
+                    d.set(manifest, Manifest::REVISION, revision)?
+                }
+                ShipOp::SetManifestItem { manifest, item } => {
+                    d.set(manifest, Manifest::ITEM, item)?
+                }
+                ShipOp::RelateNote { manifest, package } => d.relate::<Note>(manifest, package)?,
+                ShipOp::RelateReserved { manifest, package } => {
+                    d.relate::<Reserved>(manifest, package)?
+                }
+                ShipOp::DeleteOrder { order } => d.delete(order)?,
+                ShipOp::DeleteAccount { account } => d.delete(account)?,
+                ShipOp::DeleteManifest { manifest } => d.delete(manifest)?,
+                ShipOp::MoveAccountScope { account, scope } => d.move_scope(
+                    account,
+                    worth_query_decl::ScopeKey::__from_raw_storage(scope),
+                )?,
+                ShipOp::AssertPackagePrice { package, expected } => {
+                    assert_eq!(d.get_row(package)?.unwrap().price, expected);
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+#[worth_query_host::action(name = "shipping.core.set_order_price", writes(Order::PRICE))]
+pub fn set_order_price(
+    d: &mut worth_query_host::Draft<'_, Shipping, SetOrderPrice>,
+    row: worth_query_decl::EntityRef<Order>,
+    value: u64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Order::PRICE, value)
+}
+
+#[worth_query_host::action(name = "shipping.core.unrelate_reserved", writes(Reserved))]
+pub fn unrelate_reserved(
+    d: &mut worth_query_host::Draft<'_, Shipping, UnrelateReserved>,
+    from: worth_query_decl::EntityRef<Manifest>,
+    to: worth_query_decl::EntityRef<Package>,
+) -> Result<(), worth_query_host::Error> {
+    d.unrelate::<Reserved>(from, to)
+}
 
 worth_program! {
     pub struct Shipping;
@@ -124,7 +303,7 @@ worth_program! {
 
 
 
-    declare: [protection::Review, protection::Release, Account,Order,Package,Manifest, Pack,Contents,Total, Ship, Names, Packages, Next,Contains,Note,Reserved,Destination,BillTo],
+    declare: [protection::Review, protection::Release, Account,Order,Package,Manifest, Pack,Contents,Total, Ship, Names, Packages, Next,Contains,Note,Reserved,Destination,BillTo, SetOrderPrice, UnrelateReserved],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -261,9 +440,10 @@ fn splits_and_merges_preserve_typed_lineage_and_pinned_links_after_reopen() {
         let old = w.s.pin().unwrap();
         assert_eq!(old.output::<Total>(w.order).unwrap(), Some(50));
         let parent = old.name_of(whole.id()).unwrap().unwrap();
-        w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
-            d.set(w.order, Order::PRICE, 70)
-        })
+        w.s.act(Run::fresh(SetOrderPrice {
+            row: w.order,
+            value: 70,
+        }))
         .and_then(Acted::executed)
         .unwrap();
         assert_eq!(
@@ -310,7 +490,7 @@ fn splits_and_merges_preserve_typed_lineage_and_pinned_links_after_reopen() {
         ResolvedName::Exact(merged.id())
     );
     let name = s.pin().unwrap().name_of(merged.id()).unwrap().unwrap();
-    s.act(Run::fresh(who, Ship {}), |d, _| d.delete(order))
+    s.act(Run::fresh(Ship::one(ShipOp::DeleteOrder { order })))
         .and_then(Acted::executed)
         .unwrap();
     assert!(matches!(
@@ -337,19 +517,32 @@ fn failed_batches_and_strong_links_roll_back_while_weak_links_detach() {
             before.name_of(id.id()).unwrap()
         );
     }
-    s.act(Run::fresh(s.principal(), Ship {}), |d, _| {
-        assert_eq!(d.get_row(id)?.unwrap().price, 50);
-        d.relate::<Note>(w.manifest, id)?;
-        d.relate::<Reserved>(w.manifest, id)
-    })
+    s.act(Run::fresh(Ship {
+        ops: worth_query_decl::BoundedVec::new(vec![
+            ShipOp::AssertPackagePrice {
+                package: id,
+                expected: 50,
+            },
+            ShipOp::RelateNote {
+                manifest: w.manifest,
+                package: id,
+            },
+            ShipOp::RelateReserved {
+                manifest: w.manifest,
+                package: id,
+            },
+        ])
+        .unwrap(),
+    }))
     .and_then(Acted::executed)
     .unwrap();
     let linked = s.pin().unwrap();
     assert!(w.mode(0).is_err());
     assert_eq!(s.pin().unwrap().commit(), linked.commit());
-    s.act(Run::fresh(s.principal(), Ship {}), |d, _| {
-        d.unrelate::<Reserved>(w.manifest, id)
-    })
+    s.act(Run::fresh(UnrelateReserved {
+        from: w.manifest,
+        to: id,
+    }))
     .and_then(Acted::executed)
     .unwrap();
     w.mode(0).unwrap();

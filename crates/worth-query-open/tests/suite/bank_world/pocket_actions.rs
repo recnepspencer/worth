@@ -3,19 +3,20 @@ use worth_query_ops::{OpsCommittedExt, OpsDraftAdvancedExt};
 mod keyed;
 
 use super::super::fixture::text;
-use super::pocket_totals::{add, allocation, opened, pair};
+use super::pocket_totals::{add, allocation, pair};
 use super::program::{
-    account, act, open_account, open_hub, Account, Allocation, Bank, ByMemo, ByPocket, Customer,
-    Relabel, Teller, NORTH,
+    account, act, act_teller, home_with_hooks, member, open_account, open_hub, Account, Allocation,
+    Bank, BankHooks, BankOp, ByMemo, ByPocket, ClearingHub, Customer, Relabel, RelabelOp, NORTH,
+    TELLER,
 };
 use super::sub_accounts::reader_of;
 use crate::suite::bank_world::program::Memos;
 use crate::suite::bank_world::program::Pockets;
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Run, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead};
 
-fn current(
-    w: &mut Draft<'_, Bank, Teller>,
+fn current<A: worth_query_decl::lowering::Reads<Allocation>>(
+    w: &mut Draft<'_, Bank, A>,
     owner: EntityRef<Account>,
     k: i64,
 ) -> Result<(u64, i128), Error> {
@@ -25,50 +26,56 @@ fn current(
     Ok((answer.count(), answer.sum()))
 }
 
-#[test]
-fn new_owner_and_each_edited_prefix_have_their_own_exact_pair() {
-    let (_home, teller, owner) = opened();
-    let before = teller.pin().unwrap();
-    let hub = open_hub(&teller);
-    let born = act::<Teller, _>(&teller, |w| {
-        let row = w.insert(allocation(owner, 7, 0))?;
-        assert_eq!(current(w, owner, 7)?, (1, 0));
-        w.set(row, Allocation::USD_CENTS, 100)?;
-        assert_eq!(current(w, owner, 7)?, (1, 100));
-        assert_eq!(
-            w.staged_total::<ByMemo>(&worth_query_decl::lowering::GroupRef::<Memos>::new(
-                owner,
-                (0,)
-            ))?
-            .sum(),
-            100
-        );
-        for (from, to) in [(7, 8), (8, 7)] {
-            w.set(row, Allocation::POCKET, to)?;
-            assert_eq!(current(w, owner, from)?, (0, 0));
-            assert_eq!(current(w, owner, to)?, (1, 100));
-            assert_eq!(pair(&before, owner, 7), (0, 0));
-        }
-        w.delete(row)?;
-        assert_eq!(current(w, owner, 7)?, (0, 0));
-        w.in_scope(NORTH);
-        let customer = w.insert(Customer { name: text("bea") })?;
-        let born = w.insert(account(customer, hub, "bea"))?;
-        assert_eq!(current(w, born, 7)?, (0, 0));
-        w.insert(allocation(born, 7, -60))?;
-        assert_eq!(current(w, born, 7)?, (1, -60));
-        w.delete(owner)?;
-        assert!(
-            matches!(current(w, owner, 7), Err(ref __e) if __e.not_found() == Some(owner.id()))
-        );
-        Ok(born)
-    })
-    .unwrap();
-    assert_eq!(pair(&teller.pin().unwrap(), born, 7), (1, -60));
+fn opened_with_hooks() -> (Home<Bank>, Session<Bank>, EntityRef<Account>, BankHooks) {
+    let hooks = BankHooks::default();
+    let home = home_with_hooks(hooks.clone());
+    let teller = member(&home, "teller", TELLER);
+    let _ = hooks.actor.set(teller.principal());
+    let owner = open_account(&teller, NORTH, open_hub(&teller), "ada").account;
+    (home, teller, owner, hooks)
+}
+
+#[worth_query_host::action(
+    name = "bank.prefix_pairs_check",
+    writes(Account, Allocation, Customer)
+)]
+pub fn prefix_pairs_check(
+    w: &mut Draft<'_, Bank, PrefixPairsCheck>,
+    owner: EntityRef<Account>,
+    hub: EntityRef<ClearingHub>,
+) -> Result<EntityRef<Account>, Error> {
+    let row = w.insert(allocation(owner, 7, 0))?;
+    assert_eq!(current(w, owner, 7)?, (1, 0));
+    w.set(row, Allocation::USD_CENTS, 100)?;
+    assert_eq!(current(w, owner, 7)?, (1, 100));
+    assert_eq!(
+        w.staged_total::<ByMemo>(&worth_query_decl::lowering::GroupRef::<Memos>::new(
+            owner,
+            (0,)
+        ))?
+        .sum(),
+        100
+    );
+    for (from, to) in [(7, 8), (8, 7)] {
+        w.set(row, Allocation::POCKET, to)?;
+        assert_eq!(current(w, owner, from)?, (0, 0));
+        assert_eq!(current(w, owner, to)?, (1, 100));
+    }
+    w.delete(row)?;
+    assert_eq!(current(w, owner, 7)?, (0, 0));
+    w.in_scope(NORTH);
+    let customer = w.insert(Customer { name: text("bea") })?;
+    let born = w.insert(account(customer, hub, "bea"))?;
+    assert_eq!(current(w, born, 7)?, (0, 0));
+    w.insert(allocation(born, 7, -60))?;
+    assert_eq!(current(w, born, 7)?, (1, -60));
+    w.delete(owner)?;
+    assert!(matches!(current(w, owner, 7), Err(ref __e) if __e.not_found() == Some(owner.id())));
+    Ok(born)
 }
 
 #[derive(Debug)]
-enum Withdrawal {
+pub enum Withdrawal {
     Insufficient,
     Platform(Error),
 }
@@ -78,24 +85,210 @@ impl From<Error> for Withdrawal {
     }
 }
 
+#[worth_query_host::action(
+    name = "bank.two_holds_withdrawal",
+    subject = owner,
+    writes(Allocation),
+    reads(Account)
+)]
+pub fn two_holds_withdrawal(
+    w: &mut Draft<'_, Bank, TwoHoldsWithdrawal>,
+    owner: EntityRef<Account>,
+    second: i64,
+) -> Result<(u64, i128), Withdrawal> {
+    for amount in [60, second] {
+        if current(w, owner, 7)?.1 < i128::from(amount) {
+            return Err(Withdrawal::Insufficient);
+        }
+        w.insert(allocation(owner, 7, -amount))?;
+        if amount == 60 {
+            assert_eq!(current(w, owner, 7)?, (2, 40));
+        }
+    }
+    Ok(current(w, owner, 7)?)
+}
+
+#[worth_query_host::action(
+    name = "bank.rebase_rival_holds",
+    subject = owner,
+    writes(Allocation),
+    reads(Account),
+    with = BankHooks
+)]
+pub fn rebase_rival_holds(
+    w: &mut Draft<'_, Bank, RebaseRivalHolds>,
+    hooks: &BankHooks,
+    owner: EntityRef<Account>,
+    left: EntityRef<Allocation>,
+    right: EntityRef<Allocation>,
+) -> Result<(), Withdrawal> {
+    let available = current(w, owner, 7)?.1;
+    let mut answers = hooks.answers.lock().unwrap();
+    answers.push(available);
+    let first = answers.len() == 1;
+    drop(answers);
+    if available < 60 {
+        return Err(Withdrawal::Insufficient);
+    }
+    w.set(left, Allocation::USD_CENTS, -60)?;
+    if first {
+        let other = hooks
+            .home
+            .get()
+            .unwrap()
+            .session(*hooks.actor.get().unwrap())?;
+        act_teller(
+            &other,
+            [
+                BankOp::AssertPocketTotal {
+                    owner,
+                    pocket: 7,
+                    expected_count: 3,
+                    expected_sum: 100,
+                },
+                BankOp::SetAllocationCents {
+                    allocation: right,
+                    usd_cents: -60,
+                },
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+#[worth_query_host::action(
+    name = "bank.empty_probe_check",
+    subject = owner,
+    writes(Account::LABEL),
+    reads(Allocation),
+    with = BankHooks
+)]
+pub fn empty_probe_check(
+    w: &mut Draft<'_, Bank, EmptyProbeCheck>,
+    hooks: &BankHooks,
+    owner: EntityRef<Account>,
+    unrelated: EntityRef<Account>,
+    bucket: i64,
+) -> Result<(), Error> {
+    let count = w
+        .staged_total::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(
+            owner,
+            (7,),
+        ))?
+        .count();
+    let mut counts = hooks.counts.lock().unwrap();
+    counts.push(count);
+    let first = counts.len() == 1;
+    drop(counts);
+    if first {
+        let other = hooks
+            .home
+            .get()
+            .unwrap()
+            .session(*hooks.actor.get().unwrap())?;
+        act_teller(
+            &other,
+            [BankOp::InsertAllocation {
+                account: owner,
+                pocket: bucket,
+                usd_cents: 0,
+            }],
+        )?;
+    }
+    w.set(unrelated, Account::LABEL, text("changed"))
+}
+
+#[worth_query_host::action(
+    name = "bank.equal_pair_substitution",
+    subject = owner,
+    writes(Account, Allocation),
+    with = BankHooks
+)]
+pub fn equal_pair_substitution(
+    w: &mut Draft<'_, Bank, EqualPairSubstitution>,
+    hooks: &BankHooks,
+    owner: EntityRef<Account>,
+    a: EntityRef<Allocation>,
+    b: EntityRef<Allocation>,
+    moved: bool,
+) -> Result<(), Error> {
+    if moved {
+        w.set(a, Allocation::POCKET, 8)?;
+    }
+    let seen_now = current(w, owner, 7)?;
+    let mut seen = hooks.seen_pairs.lock().unwrap();
+    seen.push(seen_now);
+    let first = seen.len() == 1;
+    drop(seen);
+    if moved {
+        // Erase the move before seal. Only the read can retain its source dependency.
+        w.set(a, Allocation::POCKET, 7)?;
+    }
+    if first {
+        let other = hooks
+            .home
+            .get()
+            .unwrap()
+            .session(*hooks.actor.get().unwrap())?;
+        act_teller(
+            &other,
+            [
+                BankOp::SetAllocationCents {
+                    allocation: a,
+                    usd_cents: 70,
+                },
+                BankOp::SetAllocationCents {
+                    allocation: b,
+                    usd_cents: 30,
+                },
+            ],
+        )?;
+    }
+    w.set(owner, Account::LABEL, text("accepted"))
+}
+
+#[worth_query_host::action(
+    name = "bank.revocation_fence_check",
+    writes(Allocation),
+    reads(Account),
+    with = BankHooks
+)]
+pub fn revocation_fence_check(
+    w: &mut Draft<'_, Bank, RevocationFenceCheck>,
+    hooks: &BankHooks,
+    owner: EntityRef<Account>,
+) -> Result<EntityRef<Allocation>, Error> {
+    let mut tries = hooks.tries.lock().unwrap();
+    *tries += 1;
+    let first = *tries == 1;
+    drop(tries);
+    current(w, owner, 7)?;
+    if first {
+        hooks.home.get().unwrap().govern(|tx| {
+            tx.revoke(
+                GrantTarget::Scope(NORTH),
+                worth_query_host::grant_named(b"teller@10"),
+            )
+        })?;
+    }
+    w.insert(allocation(owner, 7, -60))
+}
+
+#[test]
+fn new_owner_and_each_edited_prefix_have_their_own_exact_pair() {
+    let (_home, teller, owner, _) = opened_with_hooks();
+    let before = teller.pin().unwrap();
+    assert_eq!(pair(&before, owner, 7), (0, 0));
+    let hub = open_hub(&teller);
+    let born = act(&teller, PrefixPairsCheck { owner, hub }).unwrap();
+    assert_eq!(pair(&teller.pin().unwrap(), born, 7), (1, -60));
+}
+
 #[test]
 fn typed_batches_refusal_rolls_back_the_first_hold_too() {
-    let (_home, teller, owner) = opened();
+    let (_home, teller, owner, _) = opened_with_hooks();
     add(&teller, owner, 100);
-    let debit = |second| {
-        teller.try_act::<_, _, Withdrawal>(Run::fresh(owner, Teller {}), |w, _| {
-            for amount in [60, second] {
-                if current(w, owner, 7)?.1 < i128::from(amount) {
-                    return Err(Withdrawal::Insufficient);
-                }
-                w.insert(allocation(owner, 7, -amount))?;
-                if amount == 60 {
-                    assert_eq!(current(w, owner, 7)?, (2, 40));
-                }
-            }
-            Ok(current(w, owner, 7)?)
-        })
-    };
+    let debit = |second| teller.act(Run::fresh(TwoHoldsWithdrawal { owner, second }));
     match debit(60) {
         Err(Withdrawal::Insufficient) => {}
         Err(Withdrawal::Platform(error)) => panic!("{error}"),
@@ -108,56 +301,32 @@ fn typed_batches_refusal_rolls_back_the_first_hold_too() {
 
 #[test]
 fn same_branch_rebase_retries_disjoint_holds_then_refuses_the_loser() {
-    let (home, teller, owner) = opened();
-    let other = home.session(teller.principal()).unwrap();
+    let (_home, teller, owner, hooks) = opened_with_hooks();
     add(&teller, owner, 100);
     let left = add(&teller, owner, 0);
     let right = add(&teller, owner, 0);
-    let mut answers = vec![];
-    let result = teller.try_act::<_, _, Withdrawal>(Run::fresh(owner, Teller {}), |w, _| {
-        let available = current(w, owner, 7)?.1;
-        answers.push(available);
-        if available < 60 {
-            return Err(Withdrawal::Insufficient);
-        }
-        w.set(left, Allocation::USD_CENTS, -60)?;
-        if answers.len() == 1 {
-            act::<Teller, _>(&other, |d| {
-                assert_eq!(current(d, owner, 7)?, (3, 100));
-                d.set(right, Allocation::USD_CENTS, -60)
-            })?;
-        }
-        Ok(())
-    });
+    let result = teller.act(Run::fresh(RebaseRivalHolds { owner, left, right }));
     assert!(matches!(result, Err(Withdrawal::Insufficient)));
-    assert_eq!(answers, [100, 40]);
+    assert_eq!(*hooks.answers.lock().unwrap(), [100, 40]);
     assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (3, 40));
 }
 
 #[test]
 fn empty_probe_detects_zero_but_ignores_an_adjacent_bucket() {
     for bucket in [7, 8] {
-        let (home, teller, owner) = opened();
-        let other = home.session(teller.principal()).unwrap();
+        let (_home, teller, owner, hooks) = opened_with_hooks();
         // Editing the observed owner itself also reads its incoming edges
         // during scope discovery. Use a genuinely unrelated row.
         let unrelated = open_account(&teller, NORTH, open_hub(&teller), "unrelated").account;
-        let mut counts = vec![];
         let (_, receipt) = teller
-            .act(Run::fresh(owner, Relabel {}), |w, _| {
-                counts.push(
-                    w.staged_total::<ByPocket>(
-                        &worth_query_decl::lowering::GroupRef::<Pockets>::new(owner, (7,)),
-                    )?
-                    .count(),
-                );
-                if counts.len() == 1 {
-                    act::<Teller, _>(&other, |d| d.insert(allocation(owner, bucket, 0)))?;
-                }
-                w.set(unrelated, Account::LABEL, text("changed"))
-            })
+            .act(Run::fresh(EmptyProbeCheck {
+                owner,
+                unrelated,
+                bucket,
+            }))
             .and_then(Acted::executed)
             .unwrap();
+        let counts = hooks.counts.lock().unwrap().clone();
         if bucket == 7 {
             assert_eq!(counts, [0, 1]);
             assert_eq!(receipt.attempts(), 2);
@@ -171,31 +340,14 @@ fn empty_probe_detects_zero_but_ignores_an_adjacent_bucket() {
 #[test]
 fn equal_pair_substitution_fences_only_a_member_used_by_the_prefix() {
     for moved in [false, true] {
-        let (home, teller, owner) = opened();
-        let other = home.session(teller.principal()).unwrap();
+        let (_home, teller, owner, hooks) = opened_with_hooks();
         let a = add(&teller, owner, 100);
         let b = add(&teller, owner, 0);
-        let mut seen = vec![];
         let (_, receipt) = teller
-            .act(Run::fresh(owner, Teller {}), |w, _| {
-                if moved {
-                    w.set(a, Allocation::POCKET, 8)?;
-                }
-                seen.push(current(w, owner, 7)?);
-                if moved {
-                    // Erase the move before seal. Only the read can retain its source dependency.
-                    w.set(a, Allocation::POCKET, 7)?;
-                }
-                if seen.len() == 1 {
-                    act::<Teller, _>(&other, |d| {
-                        d.set(a, Allocation::USD_CENTS, 70)?;
-                        d.set(b, Allocation::USD_CENTS, 30)
-                    })?;
-                }
-                w.set(owner, Account::LABEL, text("accepted"))
-            })
+            .act(Run::fresh(EqualPairSubstitution { owner, a, b, moved }))
             .and_then(Acted::executed)
             .unwrap();
+        let seen = hooks.seen_pairs.lock().unwrap().clone();
         if moved {
             assert_eq!(seen, [(1, 0), (1, 30)]);
             assert_eq!(receipt.attempts(), 2);
@@ -209,11 +361,11 @@ fn equal_pair_substitution_fences_only_a_member_used_by_the_prefix() {
 
 #[test]
 fn disclosure_twins_refuse_hidden_and_absent_equally_and_revocation_fences_a_decision() {
-    let (home, teller, owner) = opened();
+    let (home, teller, owner, hooks) = opened_with_hooks();
     let hub = open_hub(&teller);
     let hidden = open_account(&teller, NORTH, hub, "hidden").account;
     let gone = open_account(&teller, NORTH, hub, "absent").account;
-    act::<Teller, _>(&teller, |w| w.delete(gone)).unwrap();
+    act_teller(&teller, [BankOp::DeleteAccount { account: gone }]).unwrap();
     add(&teller, hidden, 99);
     let reader = reader_of(&home, "observer", owner);
     super::super::fixture::grant(
@@ -227,34 +379,19 @@ fn disclosure_twins_refuse_hidden_and_absent_equally_and_revocation_fences_a_dec
         assert!(pin.get_view(id).unwrap().is_none());
         assert!(matches!(pin.view(id), Err(ref __e) if __e.not_found() == Some(id.id())));
     }
-    act::<Relabel, _>(&reader, |w| {
-        for id in [gone, hidden] {
-            assert!(
-                matches!(w.staged_total::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(id,(7,))), Err(ref __e) if __e.not_found() == Some(id.id()))
-            );
-        }
-        Ok(())
-    })
+    act(
+        &reader,
+        Relabel::ops([RelabelOp::CheckHiddenPockets {
+            accounts: vec![gone, hidden],
+        }]),
+    )
     .unwrap();
 
-    let mut tries = 0;
-    let result = act::<Teller, _>(&teller, |w| {
-        tries += 1;
-        current(w, owner, 7)?;
-        if tries == 1 {
-            home.govern(|tx| {
-                tx.revoke(
-                    GrantTarget::Scope(NORTH),
-                    worth_query_host::grant_named(b"teller@10"),
-                )
-            })?;
-        }
-        w.insert(allocation(owner, 7, -60))
-    });
+    let result = act(&teller, RevocationFenceCheck { owner });
     assert!(
         matches!(result, Err(ref __e) if __e.not_found() == Some(owner.id())),
         "{result:?}"
     );
-    assert_eq!(tries, 2);
+    assert_eq!(*hooks.tries.lock().unwrap(), 2);
     assert_eq!(pair(&reader.pin().unwrap(), owner, 7), (0, 0));
 }

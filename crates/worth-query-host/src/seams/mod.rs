@@ -10,14 +10,14 @@ mod ops_live;
 mod read;
 mod read_confined;
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use worth_authz::Ability;
 use worth_home::Occurrence;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::lowering::{
     Action, ActionDecl, Approves, Declares, Entity, FieldId, FieldRef, FieldType, Latest, Producer,
-    ProducerDecl, Record, WorthAction, WorthEntity, WorthRecipe, WorthRecord,
+    ProducerDecl, ProgramScope, Record, WorthAction, WorthEntity, WorthRecipe, WorthRecord,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
 use worth_query_runtime::{
@@ -36,12 +36,36 @@ use crate::session::{ConflictReview, Session};
 use crate::write::{write_in, Draft};
 use crate::Error;
 
-impl<P> RuntimeHome<P> for Home<P> {
+impl<P: ProgramScope> RuntimeHome<P> for Home<P> {
     type Snapshot = PinnedSnapshot<P>;
     type LogPage = CommitLogPage;
 
-    fn from_runtime(core: Arc<Core>, schedules: Arc<ScheduleRegistry>) -> Self {
-        Home::from_core(core, schedules)
+    fn from_runtime(
+        core: Arc<Core>,
+        schedules: Arc<ScheduleRegistry>,
+        resources: Arc<OnceLock<P::Resources>>,
+    ) -> Self {
+        Home::from_core(core, schedules, resources)
+    }
+
+    fn install_resource_rebuilder(
+        &self,
+        rebuilder: Arc<dyn Fn(&Self) -> Result<P::Resources, Error> + Send + Sync>,
+    ) {
+        self.rebuilder.get_or_init(|| rebuilder);
+    }
+
+    fn fork_with_core(&self, core: Arc<Core>) -> Result<Self, Error> {
+        let resources = Arc::new(OnceLock::new());
+        let mut forked = Home::from_core(core, Arc::clone(&self.schedules), Arc::clone(&resources));
+        forked.rebuilder = Arc::clone(&self.rebuilder);
+        if let Some(rebuilder) = self.rebuilder.get() {
+            let built = rebuilder(&forked)?;
+            resources.get_or_init(|| built);
+        } else if let Some(res) = self.resources.get() {
+            resources.get_or_init(|| res.clone());
+        }
+        Ok(forked)
     }
 
     fn runtime_core(&self) -> &Arc<Core> {
@@ -52,14 +76,15 @@ impl<P> RuntimeHome<P> for Home<P> {
         &self.schedules
     }
 
+    fn runtime_resources(&self) -> &Arc<OnceLock<P::Resources>> {
+        &self.resources
+    }
+
     fn family_inspector() -> FamilyInspector {
         crate::read::install_families
     }
 
-    fn register_part_folds(recipes: &mut Recipes)
-    where
-        P: worth_query_decl::lowering::ProgramScope,
-    {
+    fn register_part_folds(recipes: &mut Recipes) {
         crate::read::register_part_folds::<P>(recipes);
     }
 
@@ -114,7 +139,7 @@ impl<P: WorthProgram> RuntimeHomeReview<P> for Home<P> {
     }
 }
 
-impl<P: 'static, W: WorthRecipe> RuntimeRecipeBuilder<P, W> for Home<P> {
+impl<P: ProgramScope, W: WorthRecipe> RuntimeRecipeBuilder<P, W> for Home<P> {
     type Confined<'r> = Confined<'r, P, W>;
 
     fn build_recipe(
@@ -127,7 +152,7 @@ impl<P: 'static, W: WorthRecipe> RuntimeRecipeBuilder<P, W> for Home<P> {
     }
 }
 
-impl<P: 'static, A: Approves> RuntimeCaseBuilder<P, A> for Home<P> {
+impl<P: ProgramScope, A: Approves> RuntimeCaseBuilder<P, A> for Home<P> {
     type Confined<'r> = Confined<'r, P, A::Case>;
 
     fn build_case<F: CaseCallback<P, A, Self>>(decl: ProducerDecl, produce: F) -> CaseProducer {
@@ -145,7 +170,7 @@ impl<P: 'static, A: Approves> RuntimeCaseBuilder<P, A> for Home<P> {
     }
 }
 
-impl<P, A> RuntimeScheduleWrite<P, A> for Home<P> {
+impl<P: ProgramScope, A> RuntimeScheduleWrite<P, A> for Home<P> {
     type Draft<'d> = Draft<'d, P, A>;
 
     fn run_scheduled(
@@ -153,33 +178,54 @@ impl<P, A> RuntimeScheduleWrite<P, A> for Home<P> {
         tx: &mut Tx,
         decl: &ActionDecl,
         occurrence: &Occurrence,
-        handler: &(impl Fn(&mut Self::Draft<'_>, &Occurrence) -> Result<(), Error> + Send + Sync),
+        resources: &P::Resources,
+        handler: fn(&mut Self::Draft<'_>, &Occurrence, &P::Resources) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let view = tx.view()?;
-        write_in(core, (tx, &view), Some(decl), |d| handler(d, occurrence)).map(|_| ())
+        write_in(core, (tx, &view), Some(decl), resources, |d| {
+            handler(d, occurrence, resources)
+        })
+        .map(|_| ())
     }
 
-    fn run_transition<R>(
+    fn run_transition<T, R, E: From<Error>>(
         core: &Arc<Core>,
         principal: EntityId,
         branch: BranchId,
-        migrate: impl FnOnce(&mut Self::Draft<'_>) -> Result<R, Error>,
-    ) -> Result<(R, worth_home::Receipt), Error>
+        resources: &P::Resources,
+        input: T,
+        migrate: fn(&mut Self::Draft<'_>, T, &P::Resources) -> Result<R, E>,
+    ) -> Result<(R, worth_home::Receipt), E>
     where
         P: WorthProgram,
     {
+        struct Raised<E>(E);
+        impl<E: From<Error>> From<worth_relational::Error> for Raised<E> {
+            fn from(err: worth_relational::Error) -> Self {
+                Self(Error::from(err).into())
+            }
+        }
         core.require_open()?;
-        let (answer, receipt) = core.rel.with_program_transition(principal, branch, |tx| {
-            let view = tx.view()?;
-            let (answer, log) = write_in(core, (tx, &view), None, migrate)?;
-            crate::write::note(core, tx, principal, log.summary)?;
-            Ok::<_, Error>(answer)
-        })?;
-        Ok((answer, receipt))
+        let mut input = Some(input);
+        core.rel
+            .with_program_transition(principal, branch, |tx| -> Result<R, Raised<E>> {
+                let view = tx.view()?;
+                let arg = input
+                    .take()
+                    .ok_or_else(|| Raised(Error::release_unavailable().into()))?;
+                let (answer, log) = write_in(core, (tx, &view), None, resources, |d| {
+                    migrate(d, arg, resources)
+                })
+                .map_err(Raised)?;
+                crate::write::note(core, tx, principal, log.summary)
+                    .map_err(|e| Raised(Error::from(e).into()))?;
+                Ok(answer)
+            })
+            .map_err(|Raised(e)| e)
     }
 }
 
-impl<P> RuntimeSession<P> for Session<P> {
+impl<P: ProgramScope> RuntimeSession<P> for Session<P> {
     type Snapshot = PinnedSnapshot<P>;
 
     fn runtime_core(&self) -> &Arc<Core> {

@@ -29,14 +29,41 @@ pub struct Prefix;
 #[worth(name="links.spans",from=Span,public,order_by(label))]
 pub struct Spans;
 
+#[derive(Clone, Default)]
+pub struct LinksHooks {
+    dest: Destination,
+}
+
+#[worth_query_host::action(
+    name = "links.seed",
+    writes(Track, Booking),
+    with = LinksHooks
+)]
+pub fn seed_links(
+    d: &mut worth_query_host::Draft<'_, Links, SeedLinks>,
+    hooks: &LinksHooks,
+    retract: bool,
+    capture_clean: bool,
+) -> Result<(EntityRef<Booking>, EntityRef<Booking>), Error> {
+    let track = d.insert(Track {
+        calendar: 1,
+        support: 1,
+    })?;
+    let clean = d.insert(booking(track, 0, 0, 1, 0.1))?;
+    let a = d.insert(booking(track, 1, i64::from(retract), 2, 0.1))?;
+    let b = d.insert(booking(track, 2, 0, 2, 0.1))?;
+    hooks
+        .dest
+        .set(if capture_clean { clean } else { a })
+        .unwrap();
+    Ok((a, b))
+}
+
 worth_program! {
     pub struct Links;
     name:"links.program",
-
-
-
-
-    declare: [Track,Booking,Span,Marker, Build,Count,Prefix, Edit, Spans, Located,Targets,Predecessor],
+    resources: [LinksHooks],
+    declare: [Track,Booking,Span,Marker, Build,Count,Prefix, Edit, SeedLinks, Spans, Located,Targets,Predecessor],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -54,8 +81,12 @@ type Destination = Arc<OnceLock<EntityRef<Booking>>>;
 
 fn open_links(disk: &RamDisk, read: Read, destination: Destination) -> Home<Links> {
     let target = destination.clone();
+    let hooks = LinksHooks {
+        dest: destination.clone(),
+    };
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
     worth_query_open::HomeBuilder::<Links>::new(RamMedia::new(disk), config().workers(policy))
+        .provide(hooks)
         .bind_footprint(Booking::POSITION, 1, |rank| Footprint::Keys(vec![rank]))
         .bind_row_producer::<Build>(move |r, id, rows| {
             let position = r.rank()?.unwrap();
@@ -140,22 +171,12 @@ fn exercise(read: Read, retract: bool, cold: bool) -> Result<u64, Error> {
     let home = open_links(&disk, read, dest.clone());
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who)?;
+    let capture_clean = matches!(read, Read::Cold | Read::Target | Read::Independent);
     let ((a, b), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })?;
-            let clean = d.insert(booking(track, 0, 0, 1, 0.1))?;
-            let a = d.insert(booking(track, 1, i64::from(retract), 2, 0.1))?;
-            let b = d.insert(booking(track, 2, 0, 2, 0.1))?;
-            dest.set(match read {
-                Read::Cold | Read::Target | Read::Independent => clean,
-                Read::Owner | Read::Later | Read::Own | Read::Prefix => a,
-            })
-            .unwrap();
-            Ok((a, b))
-        })?
+        .act(Run::fresh(SeedLinks {
+            retract,
+            capture_clean,
+        }))?
         .executed()?;
     drop(s);
     let home = if cold {
@@ -166,10 +187,16 @@ fn exercise(read: Read, retract: bool, cold: bool) -> Result<u64, Error> {
         home
     };
     let s = home.session(who)?;
-    let change = s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(a, Booking::START, if retract { 0 } else { 2 })?;
-        d.set(b, Booking::START, 2)
-    });
+    let change = s.act(Run::fresh(Edit::ops(vec![
+        TimetableOp::SetBookingStart {
+            booking: a,
+            start: if retract { 0 } else { 2 },
+        },
+        TimetableOp::SetBookingStart {
+            booking: b,
+            start: 2,
+        },
+    ])));
     let (_, receipt) = change?.executed()?;
     assert_eq!(receipt.derived().footprint_updates, 2);
     let pin = s.pin()?;

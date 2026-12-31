@@ -204,7 +204,10 @@ impl Peer {
         self.role = ServerPeerRole::Stream(slot);
         Ok(())
     }
-    fn publish<P>(&mut self, service: &Service<P>) -> Result<(), Error> {
+    fn publish<P: worth_query_decl::lowering::ProgramScope>(
+        &mut self,
+        service: &Service<P>,
+    ) -> Result<(), Error> {
         let ServerPeerRole::Stream(slot) = &mut self.role else {
             return Ok(());
         };

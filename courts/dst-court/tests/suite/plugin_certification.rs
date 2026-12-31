@@ -13,10 +13,10 @@ use worth_devtools::{
     AdmissionReport, Error as Unchecked, SandboxProvider,
 };
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, WorthAction,
+    worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights,
     WorthBinaryValue, WorthEffect, WorthEntity,
 };
-use worth_query_host::{Acted, Grant, GrantTarget, Home, Run, MAIN};
+use worth_query_host::{Acted, Draft, Grant, GrantTarget, Home, Run, MAIN};
 use worth_query_open::{HomeConfig, RamMedia};
 
 use world::{Plugin, Shopfront};
@@ -27,9 +27,14 @@ pub struct Parcel {
     pub label: BoundedString<16>,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "relay.ship", writes(Parcel), effect = external)]
-pub struct Ship {}
+#[worth_query_host::action(name = "relay.ship", writes(Parcel), effect = external)]
+pub fn ship(
+    draft: &mut Draft<'_, Relay, Ship>,
+    number: u64,
+) -> Result<(), worth_query_host::Error> {
+    draft.send(&ParcelSend { number })?;
+    Ok(())
+}
 
 #[derive(Clone, Debug, WorthBinaryValue, WorthEffect)]
 #[worth(name = "relay.parcel_send", destination = 1, operation = 1)]
@@ -81,12 +86,7 @@ impl AdmissionPluginBench for Bench {
                 GrantTarget::Branch(MAIN),
             ))
         })?;
-        let shipped = home
-            .session(clerk)?
-            .act(Run::fresh(clerk, Ship {}), |draft, _| {
-                draft.send(&ParcelSend { number })?;
-                Ok(())
-            });
+        let shipped = home.session(clerk)?.act(Run::fresh(Ship { number }));
         shipped.and_then(Acted::executed).map(|_| ())
     }
 

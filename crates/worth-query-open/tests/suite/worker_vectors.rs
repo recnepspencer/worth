@@ -8,14 +8,15 @@ use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use worth_query_ops::OpsDraftExt;
-
 use worth_query_decl::EntityId;
 use worth_query_host::{Acted, Error, Home, Run, Session, SnapshotRead, Tick};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{HomeTask, HomeTurn, HomeWork, Temporal};
 
-use super::effects_and_schedules::{enroll, AllTickets, File, Ops, Ticket};
+use super::effects_and_schedules::{
+    enroll, AllTickets, Edit, File, FileScheduleMode, Ops, OpsEditOp, OpsHooks, ScheduleActionKind,
+    TemporalSpec,
+};
 use super::fixture::{clock, text, HOME};
 use super::lean_vectors::{definition, numbers};
 
@@ -87,25 +88,34 @@ impl Script {
 fn opened(time: &Arc<ManualClock>, script: &Arc<Mutex<Script>>) -> Home<Ops> {
     let config = HomeConfig::new(HOME, time.clone(), CursorKey::new([7; 32]));
     let script = script.clone();
-    let opened = worth_query_open::HomeBuilder::<Ops>::new(RamMedia::new(&RamDisk::new()), config)
-        .bind_schedule::<File>(move |w, occurrence| {
-            let mut script = script.lock().unwrap();
-            let is_mine = |(id, _): &(EntityId, _)| *id == occurrence.schedule();
-            let at = script.schedules.iter().position(is_mine).unwrap();
-            match script.attempts[at].pop_front().expect("an owed attempt") {
-                Attempt::Fired => {}
-                Attempt::Refused => return Err(worth_query_host::Error::observation_unavailable()),
-                Attempt::Fatal => return Err(worth_store::Error::Crashed.into()),
-                Attempt::Panicked => {
-                    drop(script);
-                    panic!("the handler panics")
+    let hooks = OpsHooks {
+        file_schedule: Arc::new(Mutex::new(FileScheduleMode::Scripted(Arc::new(
+            move |occurrence| {
+                let mut script = script.lock().unwrap();
+                let is_mine = |(id, _): &(EntityId, _)| *id == occurrence.schedule();
+                let at = script.schedules.iter().position(is_mine).unwrap();
+                match script.attempts[at].pop_front().expect("an owed attempt") {
+                    Attempt::Fired => {}
+                    Attempt::Refused => {
+                        return Err(worth_query_host::Error::observation_unavailable())
+                    }
+                    Attempt::Fatal => return Err(worth_store::Error::Crashed.into()),
+                    Attempt::Panicked => {
+                        drop(script);
+                        panic!("the handler panics")
+                    }
                 }
-            }
-            let title = text(&format!("fired by {at}"));
-            w.insert(Ticket { title, sent: 0 })?;
-            let (_, name) = script.schedules[at];
-            w.schedule::<File>(name, script.due(at)).map(drop)
-        })
+                let (_, name) = script.schedules[at];
+                let name = std::str::from_utf8(name).unwrap().to_string();
+                let due = script.due(at);
+                Ok(Some((format!("fired by {at}"), name, due)))
+            },
+        )))),
+        ..OpsHooks::default()
+    };
+    let opened = worth_query_open::HomeBuilder::<Ops>::new(RamMedia::new(&RamDisk::new()), config)
+        .provide(hooks)
+        .bind_schedule::<File>()
         .open();
     opened.unwrap().0
 }
@@ -153,16 +163,29 @@ impl Lane {
         &self,
         names: impl Fn(&Script) -> [&'static [u8]; 3],
     ) -> Vec<(EntityId, &'static [u8])> {
-        let act = self
+        let (ops, labels): (Vec<_>, Vec<_>) = {
+            let mut script = self.script.lock().unwrap();
+            let selected = names(&script);
+            let mut ops = Vec::with_capacity(3);
+            for (at, &name) in selected.iter().enumerate() {
+                ops.push(OpsEditOp::DefineSchedule {
+                    kind: ScheduleActionKind::File,
+                    name: text(std::str::from_utf8(name).unwrap()),
+                    temporal: TemporalSpec::from_temporal(script.due(at)),
+                });
+            }
+            (ops, selected.to_vec())
+        };
+        let ids = self
             .session
-            .act(Run::fresh(self.session.principal(), File {}), |w, _| {
-                let mut script = self.script.lock().unwrap();
-                let named = names(&script).into_iter().enumerate();
-                named
-                    .map(|(at, name)| Ok((w.schedule::<File>(name, script.due(at))?, name)))
-                    .collect::<Result<Vec<_>, Error>>()
-            });
-        act.and_then(Acted::executed).unwrap().0
+            .act(Run::fresh(Edit {
+                ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+            }))
+            .and_then(Acted::executed)
+            .unwrap()
+            .0
+            .schedules;
+        ids.into_iter().zip(labels).collect()
     }
 
     fn now(&self) -> u64 {

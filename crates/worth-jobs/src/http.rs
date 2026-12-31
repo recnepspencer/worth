@@ -8,7 +8,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use http::{Method, Response, StatusCode};
 use worth_http::WorthHttpRouter;
-use worth_query_decl::lowering::{Declares, Effect, Entity, FamilyAnswer};
+use worth_query_decl::lowering::{Declares, Effect, Entity, FamilyAnswer, ProgramScope};
 use worth_query_decl::{WorthBinaryValue, WorthProgram};
 use worth_query_host::CancellationToken;
 use worth_value::{decode_admitted, DecodeBudget, RawBytes};
@@ -91,14 +91,14 @@ type Completer<P> =
 type Downloader<P> =
     fn(&JobHost<P>, &JobLeaseToken, JobDownload, &CancellationToken) -> Result<Bytes, Error>;
 
-struct Lane<P> {
+struct Lane<P: ProgramScope> {
     download: Downloader<P>,
     complete: Box<Completer<P>>,
     limits: crate::JobLimits,
 }
 
 /// The admissions one completion route serves, one per job kind.
-pub struct JobCompletions<P> {
+pub struct JobCompletions<P: ProgramScope> {
     host: JobHost<P>,
     kinds: BTreeMap<(u64, u64), Lane<P>>,
 }

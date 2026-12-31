@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use super::program::{
-    audited, built, each, edit, open, request, saved, solid, summed, workers, Assembly, Audit, Fan,
-    Gauge, Measure, Report, Runs, Solid,
+    apply, audited, built, each, f, open, request, saved, summed, workers, Assembly, AssemblyOp,
+    Audit, Fan, Gauge, Measure, Report, Runs, Solid,
 };
 use crate::suite::fixture::{config, principal, EDITOR};
 use crate::suite::one_job::{runs, AskOnce};
@@ -36,11 +36,17 @@ fn stored() -> (RamDisk, EntityId, EntityRef<Solid>) {
     let mut writer = s.upload_blob().unwrap();
     writer.push(&[7; 200_000]).unwrap();
     let upload = writer.commit().unwrap();
-    let id = edit(&s, |d| {
-        let id = d.insert(solid(0., 1))?;
-        d.attach_blob(id, Solid::DRAWING, upload)?;
-        Ok(id)
-    });
+    let staged =
+        worth_query_decl::InlineBytes::new(worth_value::encode_column(&upload).unwrap().into_vec())
+            .unwrap();
+    let id = apply(
+        &s,
+        vec![AssemblyOp::InsertWithDrawing {
+            x: f(0.),
+            height: 1,
+            staged,
+        }],
+    )[0];
     drop(s);
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     home.close().unwrap();

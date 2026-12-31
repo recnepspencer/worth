@@ -10,7 +10,7 @@ use worth_query_decl::*;
 use worth_query_host::{
     Acted, ActionPlan, ChargedBytes, Confined,
     Demanded::{self, Refused},
-    Error, ReviewedHead, Run, RunKey, Session, SnapshotRead, Work,
+    Draft, Error, ReviewedHead, Run, RunKey, Session, SnapshotRead, Work,
 };
 use worth_query_open::{AnswerRejection, UploadedParts};
 use worth_query_ops::OpsDraftAdvancedExt;
@@ -27,12 +27,14 @@ pub enum PeriodState {
 #[worth(name = "fund.period", frozen_when(STATE = PeriodState::Closed))]
 pub struct AccountingPeriod {
     pub name: Label<64>,
+    #[worth(written_by(CloseAccountingPeriod), initial = PeriodState::Open)]
     pub state: PeriodState,
     #[worth(weak_ref = "answer identity is validated by Draft::rely_on")]
     pub run: EntityRef<VarRun>,
     #[worth(fk(name = "fund.period_quote", on_delete = block))]
     pub quote: EntityRef<DealerQuote>,
 }
+
 /// Closing notes are part of the period's frozen disclosure class.
 #[derive(WorthEntity)]
 #[worth(name = "fund.period_note", disclosed_with = AccountingPeriod)]
@@ -40,15 +42,65 @@ pub struct PeriodNote {
     pub period: EntityRef<AccountingPeriod>,
     pub text: Label<64>,
 }
-#[derive(WorthAction)]
-#[worth(name = "fund.annotate", writes(PeriodNote))]
-pub struct AnnotatePeriod;
-#[derive(WorthAction)]
-#[worth(name = "fund.begin_period", writes(AccountingPeriod))]
-pub struct BeginPeriod;
-#[derive(WorthAction)]
-#[worth(name = "fund.rename", writes(AccountingPeriod::NAME))]
-pub struct RenamePeriod;
+
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "fund.annotate_op")]
+#[repr(u8)]
+pub enum AnnotateOp {
+    Add {
+        period: EntityRef<AccountingPeriod>,
+        text: Label<64>,
+    } = 0,
+    Edit {
+        note: EntityRef<PeriodNote>,
+        text: Label<64>,
+    } = 1,
+}
+
+#[worth_query_host::action(name = "fund.annotate", writes(PeriodNote))]
+pub fn annotate_period(
+    d: &mut Draft<'_, FundProgram, AnnotatePeriod>,
+    op: AnnotateOp,
+) -> Result<EntityRef<PeriodNote>, Error> {
+    match op {
+        AnnotateOp::Add { period, text } => d.insert(PeriodNote { period, text }),
+        AnnotateOp::Edit { note, text } => {
+            d.set(note, PeriodNote::TEXT, text)?;
+            Ok(note)
+        }
+    }
+}
+
+#[worth_query_host::action(
+    as = BeginPeriod,
+    name = "fund.begin_period",
+    subject = run,
+    reads(VarRun, DealerQuote),
+    writes(AccountingPeriod)
+)]
+pub fn begin_period_action(
+    d: &mut Draft<'_, FundProgram, BeginPeriod>,
+    run: EntityRef<VarRun>,
+    quote: EntityRef<DealerQuote>,
+    name: Label<64>,
+) -> Result<EntityRef<AccountingPeriod>, Error> {
+    d.rely_on(run)?;
+    d.rely_on_valid(quote)?;
+    d.insert(NewAccountingPeriod { name, run, quote }.build()?)
+}
+
+#[worth_query_host::action(
+    name = "fund.rename",
+    subject = period,
+    writes(AccountingPeriod::NAME)
+)]
+pub fn rename_period(
+    d: &mut Draft<'_, FundProgram, RenamePeriod>,
+    period: EntityRef<AccountingPeriod>,
+    name: Label<64>,
+) -> Result<(), Error> {
+    d.set(period, AccountingPeriod::NAME, name)
+}
 
 pub fn begin_period(
     s: &Session<FundProgram>,
@@ -56,18 +108,9 @@ pub fn begin_period(
     quote: EntityRef<DealerQuote>,
     name: Label<64>,
 ) -> Result<EntityRef<AccountingPeriod>, Error> {
-    Ok(s.act(Run::fresh(run, BeginPeriod), |d, _| {
-        d.rely_on(run)?;
-        d.rely_on_valid(quote)?;
-        d.insert(AccountingPeriod {
-            name: name.clone(),
-            state: PeriodState::Open,
-            run,
-            quote,
-        })
-    })?
-    .executed()?
-    .0)
+    Ok(s.act(Run::fresh(BeginPeriod { run, quote, name }))?
+        .executed()?
+        .0)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
@@ -151,13 +194,47 @@ pub fn admit_risk_signoff(
     Ok(())
 }
 
-#[derive(WorthAction)]
-#[worth(name = "fund.request_signoff", writes(RiskSignoff))]
-pub struct RequestSignoff;
-#[derive(WorthAction)]
-#[worth(name = "fund.record_signoff", basis = reviewed, writes(RiskSignoff))]
-pub struct RecordRiskSignoff {
-    pub signoff: EntityRef<RiskSignoff>,
+#[worth_query_host::action(
+    as = RequestSignoff,
+    name = "fund.request_signoff",
+    subject = period,
+    reads(AccountingPeriod, VarRun, DealerQuote),
+    writes(RiskSignoff)
+)]
+pub fn request_signoff_action(
+    d: &mut Draft<'_, FundProgram, RequestSignoff>,
+    period: EntityRef<AccountingPeriod>,
+) -> Result<EntityRef<RiskSignoff>, Error> {
+    let p = d.get_row(period)?.ok_or_else(blocked)?;
+    if p.state != PeriodState::Open {
+        return Err(blocked());
+    }
+    d.rely_on(p.run)?;
+    d.rely_on_valid(p.quote)?;
+    Ok(d.request_answer::<RiskSignoff>(period)?.row())
+}
+
+#[worth_query_host::action(
+    name = "fund.record_signoff",
+    basis = reviewed,
+    subject = signoff,
+    reads(AccountingPeriod, VarRun, DealerQuote),
+    writes(RiskSignoff)
+)]
+pub fn record_risk_signoff(
+    d: &mut Draft<'_, FundProgram, RecordRiskSignoff>,
+    signoff: EntityRef<RiskSignoff>,
+) -> Result<(), Error> {
+    let period = d
+        .read_field(signoff, RiskSignoff::PERIOD)?
+        .ok_or_else(blocked)?;
+    let p = d.get_row(period)?.ok_or_else(blocked)?;
+    if p.state != PeriodState::Open {
+        return Err(blocked());
+    }
+    d.rely_on(p.run)?;
+    d.rely_on_valid(p.quote)?;
+    d.answer(signoff, true)
 }
 
 #[derive(WorthEntity)]
@@ -208,15 +285,39 @@ pub const TWO_OFFICERS: QuorumExpr = QuorumExpr::AtLeast {
     ability: Ability::Approve,
     distinct_from_authors: true,
 };
-#[derive(WorthAction)]
-#[worth(
+
+#[worth_query_host::action(
     name = "fund.close",
+    subject = period,
+    reads(RiskSignoff, VarRun, Scenario, Book, DealerQuote),
     writes(AccountingPeriod::STATE),
     quorum = TWO_OFFICERS,
     approves = CloseCaseOf
 )]
-pub struct CloseAccountingPeriod {
-    pub signoff: EntityRef<RiskSignoff>,
+pub fn close_accounting_period(
+    d: &mut Draft<'_, FundProgram, CloseAccountingPeriod>,
+    period: EntityRef<AccountingPeriod>,
+    signoff: EntityRef<RiskSignoff>,
+) -> Result<(), Error> {
+    let p = d.get_row(period)?.ok_or_else(blocked)?;
+    if p.state != PeriodState::Open
+        || d.read_field(signoff, RiskSignoff::PERIOD)? != Some(period)
+        || !d.rely_on(signoff)?
+    {
+        return Err(blocked());
+    }
+    d.rely_on(p.run)?;
+    let scenario = d.read_field(p.run, VarRun::SCENARIO)?.ok_or_else(blocked)?;
+    let book = d
+        .read_field(scenario, Scenario::BOOK)?
+        .ok_or_else(blocked)?;
+    let desk = d.read_field(book, Book::DESK)?.ok_or_else(blocked)?;
+    if d.read_field(p.quote, DealerQuote::DESK)? != Some(desk) {
+        return Err(blocked());
+    }
+    d.rely_on_valid(p.quote)?;
+    d.require_unbroken::<PeriodCloseReferences, _>(desk)?;
+    d.set(period, AccountingPeriod::STATE, PeriodState::Closed)
 }
 
 fn blocked() -> Error {
@@ -230,17 +331,7 @@ pub fn request_signoff(
     s: &Session<FundProgram>,
     period: EntityRef<AccountingPeriod>,
 ) -> Result<EntityRef<RiskSignoff>, Error> {
-    Ok(s.act(Run::fresh(period, RequestSignoff), |d, _| {
-        let p = d.get_row(period)?.ok_or_else(blocked)?;
-        if p.state != PeriodState::Open {
-            return Err(blocked());
-        }
-        d.rely_on(p.run)?;
-        d.rely_on_valid(p.quote)?;
-        Ok(d.request_answer::<RiskSignoff>(period)?.row())
-    })?
-    .executed()?
-    .0)
+    Ok(s.act(Run::fresh(RequestSignoff { period }))?.executed()?.0)
 }
 
 pub fn sign(
@@ -249,53 +340,12 @@ pub fn sign(
     key: RunKey,
     signoff: EntityRef<RiskSignoff>,
 ) -> Result<Acted<()>, Error> {
-    let request = RecordRiskSignoff { signoff }.request_digest()?;
-    s.act(
-        Run::reviewed(
-            head,
-            key.with_request(request),
-            signoff.id(),
-            RecordRiskSignoff { signoff },
-        ),
-        |d, _| {
-            let period = d
-                .read_field(signoff, RiskSignoff::PERIOD)?
-                .ok_or_else(blocked)?;
-            let p = d.get_row(period)?.ok_or_else(blocked)?;
-            if p.state != PeriodState::Open {
-                return Err(blocked());
-            }
-            d.rely_on(p.run)?;
-            d.rely_on_valid(p.quote)?;
-            d.answer(signoff, true)
-        },
-    )
+    s.act(Run::reviewed(head, key, RecordRiskSignoff { signoff }))
 }
 
 pub fn close_period(
     s: &Session<FundProgram>,
     plan: &ActionPlan<CloseAccountingPeriod>,
 ) -> Result<Acted<()>, Error> {
-    let period = plan.subject();
-    s.act(Run::approved(plan), |d, input| {
-        let p = d.get_row(period)?.ok_or_else(blocked)?;
-        if p.state != PeriodState::Open
-            || d.read_field(input.signoff, RiskSignoff::PERIOD)? != Some(period)
-            || !d.rely_on(input.signoff)?
-        {
-            return Err(blocked());
-        }
-        d.rely_on(p.run)?;
-        let scenario = d.read_field(p.run, VarRun::SCENARIO)?.ok_or_else(blocked)?;
-        let book = d
-            .read_field(scenario, Scenario::BOOK)?
-            .ok_or_else(blocked)?;
-        let desk = d.read_field(book, Book::DESK)?.ok_or_else(blocked)?;
-        if d.read_field(p.quote, DealerQuote::DESK)? != Some(desk) {
-            return Err(blocked());
-        }
-        d.rely_on_valid(p.quote)?;
-        d.require_unbroken::<PeriodCloseReferences, _>(desk)?;
-        d.set(period, AccountingPeriod::STATE, PeriodState::Closed)
-    })
+    s.act(Run::approved(plan))
 }

@@ -151,9 +151,10 @@ fn a_reunion_lands_beside_another_shipment_only_the_target_split() {
 
 fn note_and_reserve(w: &World, id: EntityRef<Package>) {
     w.reserve(id);
-    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
-        d.relate::<Note>(w.manifest, id)
-    })
+    w.s.act(Run::fresh(Ship::one(ShipOp::RelateNote {
+        manifest: w.manifest,
+        package: id,
+    })))
     .and_then(Acted::executed)
     .unwrap();
 }

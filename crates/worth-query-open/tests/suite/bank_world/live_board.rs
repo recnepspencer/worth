@@ -16,8 +16,8 @@ use worth_query_host::{Aggregate, Frame, GrantTarget, GroupDelta, Pace, RowDelta
 
 use super::super::fixture::{text, Held, Seen};
 use super::program::{
-    act, member, open_account, open_hub, Account, Accounts, Customer, Dashboard, Teller, CLERK,
-    SOUTH, TELLER,
+    act_teller, member, open_account, open_hub, Account, Accounts, BankOp, Dashboard, CLERK, SOUTH,
+    TELLER,
 };
 
 fn counted(count: &Arc<AtomicU64>) -> impl Fn() + Send + Sync + 'static {
@@ -51,7 +51,14 @@ fn a_clerks_dashboard_and_liquidity_board_follow_the_bank_live() {
         open_account(&teller, super::program::NORTH, hub, label);
     }
     let south = open_account(&teller, SOUTH, hub, "s1").account;
-    act::<Teller, _>(&teller, |w| w.set(south, Account::REGION, region("south"))).unwrap();
+    act_teller(
+        &teller,
+        [BankOp::SetAccountRegion {
+            account: south,
+            region: region("south"),
+        }],
+    )
+    .unwrap();
 
     let mut dashboard = Held::new(clerk.live(Dashboard, Pace::immediate()).unwrap());
     let accounts = clerk.live(Accounts, Pace::immediate()).unwrap();
@@ -66,10 +73,24 @@ fn a_clerks_dashboard_and_liquidity_board_follow_the_bank_live() {
     assert_eq!(regions[&region("north")], liquidity(&[100; 6]));
 
     // A deposit moves the balance and the credit derived from it, together.
-    act::<Teller, _>(&teller, |w| w.add(first, Account::BALANCE, 50)).unwrap();
+    act_teller(
+        &teller,
+        [BankOp::AddAccountBalance {
+            account: first,
+            delta: 50,
+        }],
+    )
+    .unwrap();
     let mut live = clerk.live(Dashboard, Pace::immediate()).unwrap();
     assert!(matches!(live.poll().unwrap(), Frame::Reset(_)));
-    act::<Teller, _>(&teller, |w| w.add(first, Account::BALANCE, 25)).unwrap();
+    act_teller(
+        &teller,
+        [BankOp::AddAccountBalance {
+            account: first,
+            delta: 25,
+        }],
+    )
+    .unwrap();
     let Frame::Delta(deltas) = live.poll().unwrap() else {
         panic!("a deposit is a delta")
     };
@@ -93,7 +114,14 @@ fn a_clerks_dashboard_and_liquidity_board_follow_the_bank_live() {
     );
 
     // Moving an account between regions tells those two regions alone.
-    act::<Teller, _>(&teller, |w| w.set(first, Account::REGION, region("east"))).unwrap();
+    act_teller(
+        &teller,
+        [BankOp::SetAccountRegion {
+            account: first,
+            region: region("east"),
+        }],
+    )
+    .unwrap();
     let frame = board.poll().unwrap();
     let Frame::Delta(changes) = &frame else {
         panic!("a move is a delta")
@@ -115,13 +143,21 @@ fn a_clerks_dashboard_and_liquidity_board_follow_the_bank_live() {
         wakes.0.load(Ordering::SeqCst),
         wakes.1.load(Ordering::SeqCst),
     );
-    act::<Teller, _>(&teller, |w| {
-        w.in_scope(super::program::NORTH);
-        w.insert(Customer {
-            name: text("walk-in"),
-        })?;
-        w.set(first, Account::NOTE, Some(text("called")))
-    })
+    act_teller(
+        &teller,
+        [
+            BankOp::InScope {
+                scope: super::program::NORTH,
+            },
+            BankOp::InsertCustomer {
+                name: text("walk-in"),
+            },
+            BankOp::SetAccountNote {
+                account: first,
+                note: Some(text("called")),
+            },
+        ],
+    )
     .unwrap();
     let after = (
         wakes.0.load(Ordering::SeqCst),

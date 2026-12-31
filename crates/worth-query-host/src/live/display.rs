@@ -58,7 +58,7 @@ pub struct LiveDisplay<P> {
     reset: bool,
 }
 
-impl<P> Session<P> {
+impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     #[inline]
     pub fn live_display(&self) -> Result<LiveDisplay<P>, Error> {
         let mut changes = self.changes()?;

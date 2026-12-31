@@ -42,6 +42,7 @@ pub(super) struct Program {
     pub(super) version: Option<LitInt>,
     pub(super) imports: Vec<Type>,
     pub(super) declared: Vec<Type>,
+    pub(super) resources: Vec<Type>,
     pub(super) floors: Vec<(Type, LitStr)>,
     pub(super) authorization: Option<Expr>,
     /// The program this one is the public face of.
@@ -63,6 +64,7 @@ impl Program {
             version: None,
             imports: Vec::new(),
             declared: Vec::new(),
+            resources: Vec::new(),
             floors: Vec::new(),
             authorization: None,
             face_of: None,
@@ -70,6 +72,7 @@ impl Program {
         };
         let mut seen_declare = false;
         let mut seen_imports = false;
+        let mut seen_resources = false;
         let mut seen_types = std::collections::BTreeSet::new();
         while !input.is_empty() {
             let key: Ident = input.parse()?;
@@ -77,10 +80,11 @@ impl Program {
             let repeated = || Error::new(key.span(), format!("`{key}` is given twice"));
             let name = key.to_string();
             let import_key = kind.imports();
-            if kind == Kind::Part && name != "declare" && name != import_key {
+            if kind == Kind::Part && name != "declare" && name != "resources" && name != import_key
+            {
                 return Err(Error::new(
                     key.span(),
-                    format!("unknown key `{key}`; worth_part! accepts `uses: [...]` and `declare: [...]`"),
+                    format!("unknown key `{key}`; worth_part! accepts `uses: [...]`, `resources: [...]`, and `declare: [...]`"),
                 ));
             }
             match name.as_str() {
@@ -91,6 +95,28 @@ impl Program {
                 }
                 "face_of" if program.face_of.is_none() => program.face_of = Some(input.parse()?),
                 "name" | "version" | "authorization" | "face_of" => return Err(repeated()),
+                "resources" => {
+                    if seen_resources {
+                        return Err(repeated());
+                    }
+                    seen_resources = true;
+                    let content;
+                    bracketed!(content in input);
+                    let types: Vec<Type> =
+                        Punctuated::<Type, Token![,]>::parse_terminated(&content)?
+                            .into_iter()
+                            .collect();
+                    let mut seen_res = std::collections::BTreeSet::new();
+                    for ty in &types {
+                        if !seen_res.insert(quote!(#ty).to_string()) {
+                            return Err(Error::new_spanned(
+                                ty,
+                                "duplicate entry in resources: remove this second entry",
+                            ));
+                        }
+                    }
+                    program.resources = types;
+                }
                 k if k == import_key => {
                     if seen_imports {
                         return Err(repeated());
@@ -142,7 +168,7 @@ impl Program {
                     return Err(Error::new(
                         key.span(),
                         format!(
-                            "unknown key `{key}`; worth_program! accepts `name`, `version`, `face_of`, `parts`, `declare`, `authorization` (put all declared types in `declare: [...]`)"
+                            "unknown key `{key}`; worth_program! accepts `name`, `version`, `face_of`, `parts`, `resources`, `declare`, `authorization` (put all declared types in `declare: [...]`)"
                         ),
                     ));
                 }

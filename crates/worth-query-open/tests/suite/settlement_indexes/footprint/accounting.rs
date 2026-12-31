@@ -14,18 +14,30 @@ fn canonical_counts_exclude_wave_verification_and_historical_inspection() -> Res
     let s = home.session(who)?;
     let diagnostics = worth_query_ops::OpsHome::new(&home).diagnostics();
     let initial = diagnostics.settlement_stats::<Pocket>(None)?;
-    let ((a, b), receipt) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
+    let (seeded, receipt) = s
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 1,
-            })?;
-            Ok((
-                d.insert(booking(track, 1, 0, 2, 1.))?,
-                d.insert(booking(track, 2, 0, 3, 9.))?,
-            ))
-        })?
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 1,
+                start: 0,
+                end: 2,
+                area: area(1.),
+                marker: false,
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 2,
+                start: 0,
+                end: 3,
+                area: area(9.),
+                marker: false,
+            },
+        ])))?
         .executed()?;
+    let (a, b) = (seeded.bookings[0], seeded.bookings[1]);
     assert_eq!(receipt.derived().dag_waves, 1);
     let wave = diagnostics
         .settlement_stats::<Pocket>(None)?
@@ -39,10 +51,16 @@ fn canonical_counts_exclude_wave_verification_and_historical_inspection() -> Res
     let left = sample(a.id())?;
     let right = sample(b.id())?;
     let (_, edit) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(a, Booking::AREA, area(2.))?;
-            d.set(b, Booking::AREA, area(8.))
-        })?
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::SetBookingArea {
+                booking: a,
+                area: area(2.),
+            },
+            TimetableOp::SetBookingArea {
+                booking: b,
+                area: area(8.),
+            },
+        ])))?
         .executed()?;
     assert_eq!(edit.derived().dag_waves, 1);
     for delta in [
@@ -66,9 +84,10 @@ fn canonical_counts_exclude_wave_verification_and_historical_inspection() -> Res
     let diagnostics = worth_query_ops::OpsHome::new(&home).diagnostics();
     let sample = || diagnostics.settlement_stats::<Pocket>(Some(b.id()));
     let before = sample()?;
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(a, Booking::AREA, area(3.))
-    })?
+    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingArea {
+        booking: a,
+        area: area(3.),
+    })))?
     .executed()?;
     let delta = sample()?.since(before).unwrap();
     assert_eq!(
@@ -125,21 +144,20 @@ fn registered_producer_refuses_outer_pin_and_recovers() -> Result<(), Error> {
             .0;
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
-    let (track, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })
-        })?
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::one(TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 1,
+            support: 1,
+        })))?
         .executed()?;
+    let track = seeded.tracks[0];
     let pin = Arc::new(s.pin()?);
     assert!(captured.set(Arc::downgrade(&pin)).is_ok());
     let insert = || {
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(booking(track, 1, 0, 2, 1.))
-        })
-        .and_then(Acted::executed)
+        s.act(Run::fresh(Edit::one(booking_op(track, 1, 0, 2, 1.))))
+            .and_then(Acted::executed)
+            .map(|(out, r)| (out.bookings[0], r))
     };
     let refused = insert().err();
     assert!(
@@ -177,28 +195,52 @@ fn parallel_ranked_chains_do_not_repeat_disjoint_invalidations() -> Result<(), E
     .0;
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
-    let ((a, b, c), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 1,
-            })?;
-            Ok((
-                d.insert(booking(track, 1, 0, 2, 1.))?,
-                d.insert(booking(track, 2, 0, 3, 4.))?,
-                d.insert(booking(track, 3, 0, 4, 9.))?,
-            ))
-        })?
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 1,
+                start: 0,
+                end: 2,
+                area: area(1.),
+                marker: false,
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 2,
+                start: 0,
+                end: 3,
+                area: area(4.),
+                marker: false,
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 3,
+                start: 0,
+                end: 4,
+                area: area(9.),
+                marker: false,
+            },
+        ])))?
         .executed()?;
+    let (a, b, c) = (seeded.bookings[0], seeded.bookings[1], seeded.bookings[2]);
     let stats = worth_query_ops::OpsHome::new(&home).diagnostics();
     let sample = |id| stats.settlement_stats::<Pocket>(Some(id));
     let before = sample(c.id())?;
     let total = stats.settlement_stats::<Pocket>(None)?;
     let (_, receipt) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(a, Booking::AREA, area(2.))?;
-            d.set(b, Booking::AREA, area(5.))
-        })?
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::SetBookingArea {
+                booking: a,
+                area: area(2.),
+            },
+            TimetableOp::SetBookingArea {
+                booking: b,
+                area: area(5.),
+            },
+        ])))?
         .executed()?;
     assert_eq!(receipt.derived().dag_nodes_executed, 2);
     assert_eq!(

@@ -29,12 +29,95 @@ pub struct Project;
 #[derive(WorthProducer)]
 #[worth(name="document.annotate", subject = Span, output=i64, emits(Marker), reads(Span::{LABEL, START}))]
 pub struct Annotate;
+#[worth_query_host::action(
+    name = "document.revisions.set_revision_start",
+    writes(Revision::START)
+)]
+pub fn set_revision_start(
+    d: &mut worth_query_host::Draft<'_, Revisions, SetRevisionStart>,
+    row: worth_query_decl::EntityRef<Revision>,
+    value: i64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Revision::START, value)
+}
+
+#[worth_query_host::action(
+    name = "document.revisions.set_revision_parent",
+    writes(Revision::PARENT)
+)]
+pub fn set_revision_parent(
+    d: &mut worth_query_host::Draft<'_, Revisions, SetRevisionParent>,
+    row: worth_query_decl::EntityRef<Revision>,
+    value: Option<EntityRef<Revision>>,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Revision::PARENT, value)
+}
+
+#[worth_query_host::action(
+    name = "document.revisions.set_revision_scoped",
+    writes(Revision::SCOPED)
+)]
+pub fn set_revision_scoped(
+    d: &mut worth_query_host::Draft<'_, Revisions, SetRevisionScoped>,
+    row: worth_query_decl::EntityRef<Revision>,
+    value: bool,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Revision::SCOPED, value)
+}
+
+#[worth_query_host::action(
+    name = "document.revisions.act_a_moved_span_wakes_the_diamond_but_not_the_sibling",
+    writes(Track, Revision)
+)]
+pub fn act_a_moved_span_wakes_the_diamond_but_not_the_sibling(
+    d: &mut worth_query_host::Draft<'_, Revisions, ActAMovedSpanWakesTheDiamondButNotTheSibling>,
+) -> Result<
+    (
+        worth_query_decl::EntityRef<Revision>,
+        worth_query_decl::EntityRef<Revision>,
+        worth_query_decl::EntityRef<Revision>,
+        worth_query_decl::EntityRef<Revision>,
+    ),
+    worth_query_host::Error,
+> {
+    let doc = d.insert(Track {
+        calendar: 1,
+        support: 1,
+    })?;
+    let base = d.insert(Revision {
+        start: 90,
+        ..revision(doc, 1, None)
+    })?;
+    let left = d.insert(revision(doc, 2, Some(base)))?;
+    let right = d.insert(revision(doc, 3, Some(base)))?;
+    let join = d.insert(Revision {
+        merge: Some(right),
+        ..revision(doc, 4, Some(left))
+    })?;
+    let sibling = d.insert(revision(doc, 5, None))?;
+    Ok((base, left, join, sibling))
+}
+
+#[worth_query_host::action(
+    name = "document.revisions.act_a_moved_span_wakes_the_diamond_but_not_the_sibling_2",
+    writes(Track, Revision)
+)]
+pub fn act_a_moved_span_wakes_the_diamond_but_not_the_sibling_2(
+    d: &mut worth_query_host::Draft<'_, Revisions, ActAMovedSpanWakesTheDiamondButNotTheSibling2>,
+    sibling: worth_query_decl::EntityRef<Revision>,
+    base: worth_query_decl::EntityRef<Revision>,
+    left: worth_query_decl::EntityRef<Revision>,
+) -> Result<(), worth_query_host::Error> {
+    d.set(sibling, Revision::PARENT, Some(base))?;
+    d.set(left, Revision::START, 10)
+}
+
 worth_program! {
     pub struct Revisions;
     name:"document.revisions",
 
 
-    declare: [Windows, Track,Revision,Span,Marker, Transform,Project,Annotate, Revise, Markers],
+    declare: [Windows, Track,Revision,Span,Marker, Transform,Project,Annotate, Revise, Markers, SetRevisionStart, SetRevisionParent, SetRevisionScoped, ActAMovedSpanWakesTheDiamondButNotTheSibling, ActAMovedSpanWakesTheDiamondButNotTheSibling2],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 type Id = EntityRef<Revision>;
@@ -116,24 +199,7 @@ fn a_moved_span_wakes_the_diamond_but_not_the_sibling() -> Result<(), Error> {
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
     let ((base, left, join, sibling), _) = s
-        .act(Run::fresh(who, Revise {}), |d, _| {
-            let doc = d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })?;
-            let base = d.insert(Revision {
-                start: 90,
-                ..revision(doc, 1, None)
-            })?;
-            let left = d.insert(revision(doc, 2, Some(base)))?;
-            let right = d.insert(revision(doc, 3, Some(base)))?;
-            let join = d.insert(Revision {
-                merge: Some(right),
-                ..revision(doc, 4, Some(left))
-            })?;
-            let sibling = d.insert(revision(doc, 5, None))?;
-            Ok((base, left, join, sibling))
-        })?
+        .act(Run::fresh(ActAMovedSpanWakesTheDiamondButNotTheSibling {}))?
         .executed()?;
     let observe = || -> Result<Vec<i64>, Error> {
         let pin = s.pin()?;
@@ -149,9 +215,10 @@ fn a_moved_span_wakes_the_diamond_but_not_the_sibling() -> Result<(), Error> {
     assert_eq!(observe()?, [1, 2, 3, 5, 9]);
     calls.lock().unwrap().clear();
     annotations.lock().unwrap().clear();
-    s.act(Run::fresh(who, Revise {}), |d, _| {
-        d.set(base, Revision::START, 10)
-    })?
+    s.act(Run::fresh(SetRevisionStart {
+        row: base,
+        value: 10,
+    }))?
     .executed()?;
     assert_eq!(observe()?, [1, 3, 4, 5, 11]);
     assert!(!calls.lock().unwrap().contains(&5));
@@ -160,9 +227,10 @@ fn a_moved_span_wakes_the_diamond_but_not_the_sibling() -> Result<(), Error> {
     starts.dedup();
     assert_eq!(starts, [10, 20, 30, 40]);
     let before = s.pin()?.commit();
-    let back = s.act(Run::fresh(who, Revise {}), |d, _| {
-        d.set(base, Revision::PARENT, Some(join))
-    });
+    let back = s.act(Run::fresh(SetRevisionParent {
+        row: base,
+        value: Some(join),
+    }));
     assert!(matches!(
         back,
         Err(ref __e) if __e.code() == "HOST_PRODUCER_DEFECT"));
@@ -170,16 +238,18 @@ fn a_moved_span_wakes_the_diamond_but_not_the_sibling() -> Result<(), Error> {
 
     // The sibling now asks for the base alone. Moving left into the same
     // interval exposes the distinction between earlier and predecessor.
-    s.act(Run::fresh(who, Revise {}), |d, _| {
-        d.set(sibling, Revision::PARENT, Some(base))?;
-        d.set(left, Revision::START, 10)
-    })?
+    s.act(Run::fresh(ActAMovedSpanWakesTheDiamondButNotTheSibling2 {
+        sibling,
+        base,
+        left,
+    }))?
     .executed()?;
     assert_eq!(s.pin()?.output::<Transform>(sibling)?, Some(5 + 1 + 3));
     let before = s.pin()?.commit();
-    let scoped = s.act(Run::fresh(who, Revise {}), |d, _| {
-        d.set(sibling, Revision::SCOPED, true)
-    });
+    let scoped = s.act(Run::fresh(SetRevisionScoped {
+        row: sibling,
+        value: true,
+    }));
     assert!(
         matches!(
             &scoped,

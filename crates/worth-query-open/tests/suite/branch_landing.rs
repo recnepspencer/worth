@@ -14,11 +14,11 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, Counter, EntityRef, QuorumExpr,
-    RebacPolicy, Rights, ScopeKey, WorthAction, WorthBranch, WorthEntity, WorthQuery,
+    RebacPolicy, Rights, ScopeKey, WorthBinaryValue, WorthBranch, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
-    Acted, BranchId, Error, GrantTarget, Home, LandingOutcome, Pace, Run, Session, SnapshotRead,
-    MAIN,
+    Acted, BranchId, Draft, Error, GrantTarget, Home, LandingOutcome, Pace, Run, Session,
+    SnapshotRead, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::BreakGlassRequest;
@@ -32,9 +32,45 @@ pub struct Bin {
     pub stock: Counter,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "depot.restock", writes(Bin))]
-pub struct Restock {}
+#[derive(Clone, Debug, PartialEq, Eq, WorthBinaryValue)]
+#[worth(name = "depot.op")]
+#[repr(u8)]
+pub enum RestockOp {
+    InsertBin {
+        name: BoundedString<32>,
+    } = 1,
+    RenameBin {
+        bin: EntityRef<Bin>,
+        name: BoundedString<32>,
+    } = 2,
+    AddStock {
+        bin: EntityRef<Bin>,
+        delta: i64,
+    } = 3,
+}
+
+#[worth_query_host::action(name = "depot.restock", writes(Bin))]
+pub fn restock_action(
+    w: &mut Draft<'_, Depot, Restock>,
+    op: RestockOp,
+) -> Result<Option<EntityRef<Bin>>, Error> {
+    match op {
+        RestockOp::InsertBin { name } => Ok(Some(w.insert(Bin {
+            name,
+            stock: Counter::new(0),
+        })?)),
+        RestockOp::RenameBin { bin, name } => {
+            w.set(bin, Bin::NAME, name)?;
+            Ok(None)
+        }
+        RestockOp::AddStock { bin, delta } => {
+            w.add(bin, Bin::STOCK, delta)?;
+            Ok(None)
+        }
+    }
+}
+
+pub type Restock = RestockAction;
 
 #[derive(WorthQuery)]
 #[worth(name = "depot.bins", from = Bin, public, order_by(name))]
@@ -104,33 +140,22 @@ fn member(home: &Home<Depot>, name: &str, rows: &[Ability], main: &[Ability]) ->
     home.session(who).unwrap()
 }
 
-fn restock(
-    session: &Session<Depot>,
-    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Depot, Restock>) -> Result<(), Error>,
-) {
+fn restock(session: &Session<Depot>, op: RestockOp) -> Option<EntityRef<Bin>> {
     session
-        .act(Run::fresh(session.principal(), Restock {}), |draft, _| {
-            write(draft)
-        })
+        .act(Run::fresh(Restock { op }))
         .and_then(Acted::executed)
-        .unwrap();
+        .unwrap()
+        .0
 }
 
 /// A bin `session` stocks on main before main closes to direct writes.
 fn bin(home: &Home<Depot>, session: &Session<Depot>, name: &str) -> EntityRef<Bin> {
-    let fresh = Bin {
-        name: text(name),
-        stock: Counter::new(0),
-    };
     let acted = seeded(home, || {
-        session.act(Run::fresh(session.principal(), Restock {}), |w, _| {
-            w.insert(Bin {
-                name: fresh.name.clone(),
-                stock: Counter::new(0),
-            })
-        })
+        session.act(Run::fresh(Restock {
+            op: RestockOp::InsertBin { name: text(name) },
+        }))
     });
-    acted.and_then(Acted::executed).unwrap().0
+    acted.and_then(Acted::executed).unwrap().0.unwrap()
 }
 
 /// A feature branch `session` forks from main and writes with `write`;
@@ -157,7 +182,13 @@ fn names(session: &Session<Depot>) -> Vec<String> {
 
 /// `session` renames `bin` to `name`.
 fn rename(session: &Session<Depot>, bin: EntityRef<Bin>, name: &str) {
-    restock(session, |w| w.set(bin, Bin::NAME, text(name)));
+    restock(
+        session,
+        RestockOp::RenameBin {
+            bin,
+            name: text(name),
+        },
+    );
 }
 
 fn refused(outcome: Result<LandingOutcome<Depot>, Error>) {
@@ -183,7 +214,13 @@ fn an_approval_rule_on_a_counter_holds_only_merges_changing_that_counter() {
         "{outcome:?}"
     );
     let counted = feature(&alice, "count", |alice| {
-        restock(alice, |w| w.add(bolts, Bin::STOCK, 3))
+        restock(
+            alice,
+            RestockOp::AddStock {
+                bin: bolts,
+                delta: 3,
+            },
+        );
     });
     let LandingOutcome::NotReady { review, .. } = alice
         .branches()

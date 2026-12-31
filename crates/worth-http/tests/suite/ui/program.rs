@@ -15,9 +15,12 @@ pub struct Item {
 #[worth(name="mount.stock",from=Item,public,order_by(count),select(count),limit=5)]
 pub struct Stock;
 
-#[derive(WorthAction)]
-#[worth(name = "mount.order", writes(Item))]
-pub struct Order {}
+#[worth_query_host::action(name = "mount.order", writes(Item))]
+pub fn order(
+    _d: &mut worth_query_host::Draft<'_, Store, Order>,
+) -> Result<(), worth_query_host::Error> {
+    Ok(())
+}
 
 #[derive(WorthAction)]
 #[worth(name = "mount.named_order", writes(Item))]

@@ -8,11 +8,12 @@ use std::sync::{mpsc, Arc};
 use std::time::Duration;
 use worth_query_decl::lowering::WorthEffect;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, Rights, Timestamp, WorthAction,
-    WorthBinaryValue, WorthEntity, WorthRecord,
+    worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Rights, Timestamp,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthRecord,
 };
 use worth_query_host::{
-    Acted, BranchId, Error, Grant, GrantTarget, Home, Run, Session, Side, SnapshotRead, Tick, MAIN,
+    Acted, BranchId, Draft, Error, Grant, GrantTarget, Home, LeaseGrant, Occurrence, Run,
+    ScheduledAction, Session, Side, SnapshotRead, Tick, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::OpsDraftAdvancedExt;
@@ -34,21 +35,115 @@ pub struct Progress {
     pub value: i64,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "dst.change", writes(Agent, Ledger, Progress))]
-pub struct Change {}
+#[worth_query_host::action(name = "dst.office_insert_ledger", writes(Ledger))]
+pub fn office_insert_ledger(
+    d: &mut Draft<'_, Office, OfficeInsertLedger>,
+    private: bool,
+    amount: i64,
+) -> Result<EntityRef<Ledger>, Error> {
+    d.in_scope(if private { SEALED } else { OPEN })
+        .insert(Ledger { amount })
+}
+
+#[worth_query_host::action(name = "dst.office_set_ledger", writes(Ledger::AMOUNT))]
+pub fn office_set_ledger(
+    d: &mut Draft<'_, Office, OfficeSetLedger>,
+    row: EntityRef<Ledger>,
+    amount: i64,
+) -> Result<(), Error> {
+    d.set(row, Ledger::AMOUNT, amount)
+}
+
+#[worth_query_host::action(name = "dst.office_delete_ledger", writes(Ledger))]
+pub fn office_delete_ledger(
+    d: &mut Draft<'_, Office, OfficeDeleteLedger>,
+    row: EntityRef<Ledger>,
+) -> Result<(), Error> {
+    d.delete(row)
+}
+
+#[worth_query_host::action(name = "dst.office_edit_and_insert", writes(Ledger))]
+pub fn office_edit_and_insert(
+    d: &mut Draft<'_, Office, OfficeEditAndInsert>,
+    row: EntityRef<Ledger>,
+    set_amount: i64,
+    insert_amount: i64,
+) -> Result<EntityRef<Ledger>, Error> {
+    d.set(row, Ledger::AMOUNT, set_amount)?;
+    d.insert(Ledger {
+        amount: insert_amount,
+    })
+}
+
+#[worth_query_host::action(name = "dst.office_place_agent", writes(Agent))]
+pub fn office_place_agent(
+    d: &mut Draft<'_, Office, OfficePlaceAgent>,
+    who_bytes: [u8; 16],
+    number: i64,
+) -> Result<EntityRef<Agent>, Error> {
+    d.place_principal(EntityId::from_le_bytes(who_bytes), Agent { number })
+}
+
+#[worth_query_host::action(name = "dst.office_put_progress", writes(Progress))]
+pub fn office_put_progress(
+    d: &mut Draft<'_, Office, OfficePutProgress>,
+    slot: i64,
+    value: i64,
+) -> Result<(), Error> {
+    d.put_record(Progress { slot, value })
+}
+
+#[worth_query_host::action(name = "dst.office_setup_durable", writes(Ledger, Progress))]
+pub fn office_setup_durable(
+    d: &mut Draft<'_, Office, OfficeSetupDurable>,
+    who_bytes: [u8; 16],
+) -> Result<LeaseGrant, Error> {
+    let who = EntityId::from_le_bytes(who_bytes);
+    d.put_record(Progress { slot: 1, value: 77 })?;
+    d.schedule::<PublishScheduled>(b"deliver", Temporal::AtOrAfter(Tick::ZERO))?;
+    d.acquire_lease(who, who, None, Duration::from_secs(30))
+}
+
+#[worth_query_host::action(name = "dst.publish", writes(Ledger), effect = external)]
+pub fn publish(d: &mut Draft<'_, Office, Publish>, id: u64) -> Result<(), Error> {
+    d.send(&Message { id })?;
+    Ok(())
+}
 
 #[derive(WorthAction)]
-#[worth(name = "dst.publish", writes(Ledger), effect = external)]
-pub struct Publish {}
+#[worth(name = "dst.publish_scheduled", writes(Ledger), effect = external)]
+pub struct PublishScheduled {}
+
+impl ScheduledAction<Office> for PublishScheduled {
+    fn apply_scheduled(
+        d: &mut Draft<'_, Office, Self>,
+        _: &Occurrence,
+        _: &(),
+    ) -> Result<(), Error> {
+        d.send(&Message { id: 2 })?;
+        Ok(())
+    }
+}
 
 worth_program! {
     pub struct Office;
     name: "dst.office",
     version: 1,
-
-
-    declare: [Ledger, Agent, Change, Publish, Progress, Message],
+    declare: [
+        Ledger,
+        Agent,
+        OfficeInsertLedger,
+        OfficeSetLedger,
+        OfficeDeleteLedger,
+        OfficeEditAndInsert,
+        OfficePlaceAgent,
+        OfficePutProgress,
+        OfficeSetupDurable,
+        Publish,
+        PublishScheduled,
+        Progress,
+        Message,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -96,21 +191,16 @@ pub(super) fn team(home: &Home<Office>, label: &str, private: bool) -> Session<O
 }
 
 pub(super) fn insert(s: &Session<Office>, private: bool, amount: i64) -> EntityRef<Ledger> {
-    s.act(Run::fresh(s.principal(), Change {}), |w, _| {
-        w.in_scope(if private { SEALED } else { OPEN })
-            .insert(Ledger { amount })
-    })
-    .and_then(Acted::executed)
-    .expect("insert")
-    .0
+    s.act(Run::fresh(OfficeInsertLedger { private, amount }))
+        .and_then(Acted::executed)
+        .expect("insert")
+        .0
 }
 
 pub(super) fn set(s: &Session<Office>, row: EntityRef<Ledger>, amount: i64) {
-    s.act(Run::fresh(s.principal(), Change {}), |w, _| {
-        w.set(row, Ledger::AMOUNT, amount)
-    })
-    .and_then(Acted::executed)
-    .expect("edit");
+    s.act(Run::fresh(OfficeSetLedger { row, amount }))
+        .and_then(Acted::executed)
+        .expect("edit");
 }
 
 pub(super) fn amount(s: &Session<Office>, row: EntityRef<Ledger>) -> i64 {
@@ -154,13 +244,14 @@ pub(super) fn hidden(b: &Session<Office>, count: usize) -> Vec<EntityRef<Ledger>
     let mut rows = Vec::new();
     for n in 0..count {
         let row = insert(b, true, n as i64);
-        b.act(Run::fresh(row, Change {}), |w, _| {
-            w.set(row, Ledger::AMOUNT, 500 + n as i64)
-        })
+        b.act(Run::fresh(OfficeSetLedger {
+            row,
+            amount: 500 + n as i64,
+        }))
         .and_then(Acted::executed)
         .expect("private edit");
         if n % 3 == 2 {
-            b.act(Run::fresh(row, Change {}), |w, _| w.delete(row))
+            b.act(Run::fresh(OfficeDeleteLedger { row }))
                 .and_then(Acted::executed)
                 .expect("private delete");
         } else {
@@ -185,24 +276,20 @@ fn durable(home: &Home<Office>, s: &Session<Office>, clock: &ManualClock) -> Vec
                 .expect("reconciliation");
             Ok(ReconcileOutcome::Confirmed)
         })
-        .on_schedule::<Publish>(|w, _| w.send(&Message { id: 2 }))
+        .on_schedule::<PublishScheduled>()
         .on_error(|error| panic!("worker: {error:?}"))
         .build()
         .expect("worker");
     let lease = s
-        .act(Run::fresh(who, Change {}), |w, _| {
-            w.put_record(Progress { slot: 1, value: 77 })?;
-            w.schedule::<Publish>(b"deliver", Temporal::AtOrAfter(Tick::ZERO))?;
-            w.acquire_lease(who, who, None, Duration::from_secs(30))
-        })
+        .act(Run::fresh(OfficeSetupDurable {
+            who_bytes: who.to_le_bytes(),
+        }))
         .and_then(Acted::executed)
         .expect("parent record, schedule and lease")
         .0;
-    s.act(Run::fresh(who, Publish {}), |w, _| {
-        w.send(&Message { id: 1 })
-    })
-    .and_then(Acted::executed)
-    .expect("parent send");
+    s.act(Run::fresh(Publish { id: 1 }))
+        .and_then(Acted::executed)
+        .expect("parent send");
     worker.drain_due().expect("fire and send");
     clock
         .advance(Duration::from_secs(1))
@@ -293,9 +380,10 @@ fn run(count: usize, adopt_first: bool, early_worker: bool) -> (Vec<i64>, Vec<(B
     let a = team(&home, "writer", false);
     let b = team(&home, "custodian", true);
     let peer = home.session(a.principal()).expect("live peer");
-    a.act(Run::fresh(a.principal(), Change {}), |w, _| {
-        w.place_principal(a.principal(), Agent { number: 1 })
-    })
+    a.act(Run::fresh(OfficePlaceAgent {
+        who_bytes: a.principal().to_le_bytes(),
+        number: 1,
+    }))
     .and_then(Acted::executed)
     .expect("place lease subject");
     let shared = insert(&a, false, 10);
@@ -305,26 +393,24 @@ fn run(count: usize, adopt_first: bool, early_worker: bool) -> (Vec<i64>, Vec<(B
     let gesture = a.begin_gesture().expect("main gesture");
     let child = named.begin_gesture().expect("named gesture");
     let pending = gesture
-        .act(Run::fresh(a.principal(), Change {}), |w, _| {
-            w.insert(Ledger { amount: 11 })
-        })
+        .act(Run::fresh(OfficeInsertLedger {
+            private: false,
+            amount: 11,
+        }))
         .and_then(Acted::executed)
         .expect("gesture write")
         .0;
     let side = child
-        .act(Run::fresh(a.principal(), Change {}), |w, _| {
-            w.insert(Ledger { amount: 22 })
-        })
+        .act(Run::fresh(OfficeInsertLedger {
+            private: false,
+            amount: 22,
+        }))
         .and_then(Acted::executed)
         .expect("named gesture write")
         .0;
-    assert!(gesture
-        .act(Run::fresh(a.principal(), Publish {}), |w, _| w
-            .send(&Message { id: 3 }))
-        .is_err());
+    assert!(gesture.act(Run::fresh(Publish { id: 3 })).is_err());
     assert!(child
-        .act(Run::fresh(a.principal(), Change {}), |w, _| w
-            .put_record(Progress { slot: 1, value: 0 }))
+        .act(Run::fresh(OfficePutProgress { slot: 1, value: 0 }))
         .is_err());
     let events = early_worker.then(|| durable(&home, &peer, &clock));
     let private = hidden(&b, count);
@@ -341,9 +427,10 @@ fn run(count: usize, adopt_first: bool, early_worker: bool) -> (Vec<i64>, Vec<(B
     // charging its author for the private rows main gained meanwhile.
     let clash = a.begin_gesture().expect("clashing gesture");
     clash
-        .act(Run::fresh(a.principal(), Change {}), |w, _| {
-            w.set(shared, Ledger::AMOUNT, 12)
-        })
+        .act(Run::fresh(OfficeSetLedger {
+            row: shared,
+            amount: 12,
+        }))
         .and_then(Acted::executed)
         .expect("gesture edit");
     hidden(&b, count);
@@ -381,9 +468,7 @@ fn run(count: usize, adopt_first: bool, early_worker: bool) -> (Vec<i64>, Vec<(B
             .expect("intact")
             .amount;
         assert!(value >= 500);
-        let attempt = a.act(Run::fresh(a.principal(), Change {}), |w, _| {
-            w.set(row, Ledger::AMOUNT, value)
-        });
+        let attempt = a.act(Run::fresh(OfficeSetLedger { row, amount: value }));
         assert!(
             matches!(attempt, Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound)
         );

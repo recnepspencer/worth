@@ -4,21 +4,23 @@
 
 use worth_query_decl::lowering::Disclosed;
 use worth_query_host::{Acted, Run, SnapshotRead};
-use worth_query_ops::OpsDraftAdvancedExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 use super::fixture::{
-    editor_home, entrant, part, principal, text, Edit, Part, PartsAtX, PartsByName, Vault,
-    EDITED_ELSEWHERE, VIEWER,
+    editor_home, entrant, principal, text, CadOp, CadOps, DeletePart, EditCad, InsertPart,
+    PartsAtX, PartsByName, EDITED_ELSEWHERE, VIEWER,
 };
 
 #[test]
 fn sensitive_fields_are_withheld_from_a_plain_reader() {
     let (home, editor) = editor_home();
     let (bracket, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("bracket", 3, 4))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bracket"),
+            x: 3,
+            y: 4,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
@@ -35,21 +37,25 @@ fn sensitive_fields_are_withheld_from_a_plain_reader() {
 fn an_ungranted_reader_cannot_tell_a_hidden_row_from_an_absent_one() {
     let (home, editor) = editor_home();
     let (bracket, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("bracket", 3, 4))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bracket"),
+            x: 3,
+            y: 4,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let (gone, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("gone", 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("gone"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.delete(gone)
-        })
+        .act(Run::fresh(DeletePart { part: gone }))
         .and_then(Acted::executed)
         .unwrap();
     let stranger = home.session(entrant(&home, "stranger")).unwrap();
@@ -65,9 +71,10 @@ fn an_ungranted_reader_cannot_tell_a_hidden_row_from_an_absent_one() {
     assert!(!stranger.pin().unwrap().exists(bracket).unwrap());
     assert!(!stranger.pin().unwrap().exists(gone).unwrap());
     let write = stranger
-        .act(Run::fresh(stranger.principal(), Edit {}), |w, _| {
-            w.set(bracket, Part::X, 9)
-        })
+        .act(Run::fresh(crate::suite::fixture::SetPartX {
+            part: bracket,
+            x: 9,
+        }))
         .and_then(Acted::executed)
         .map(|_| ())
         .unwrap_err();
@@ -77,17 +84,18 @@ fn an_ungranted_reader_cannot_tell_a_hidden_row_from_an_absent_one() {
 #[test]
 fn an_absent_field_and_a_withheld_one_answer_apart() {
     let (home, editor) = editor_home();
-    let vault = |drawing| Vault {
-        label: text("v"),
-        pin: None,
-        drawing,
-    };
-    let (empty, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(vault(None))
-        })
+    let (res, _) = editor
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::InsertVault {
+                    scope: None,
+                    label: text("v"),
+                }],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let empty = res.vaults[0];
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     // The editor reads sensitive fields: an unset one is absent.
     let seen = editor.pin().unwrap().view(empty).unwrap();
@@ -103,15 +111,38 @@ fn an_absent_field_and_a_withheld_one_answer_apart() {
 /// with `hidden` more parts at `x = 3` in a partition it may not see.
 fn rows_disclosed_with(hidden: usize) -> u64 {
     let (home, editor) = editor_home();
+    let mut ops = vec![
+        CadOp::InsertPart {
+            scope: None,
+            name: text("bracket"),
+            x: 3,
+            y: 4,
+            cost: None,
+            notes: None,
+        },
+        CadOp::InsertPart {
+            scope: None,
+            name: text("brace"),
+            x: 5,
+            y: 1,
+            cost: None,
+            notes: None,
+        },
+    ];
+    for at in 0..hidden {
+        ops.push(CadOp::InsertPart {
+            scope: Some(EDITED_ELSEWHERE[0].get()),
+            name: text(&format!("hidden {at}")),
+            x: 3,
+            y: 9,
+            cost: None,
+            notes: None,
+        });
+    }
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("bracket", 3, 4))?;
-            w.insert(part("brace", 5, 1))?;
-            for at in 0..hidden {
-                (w.in_scope(EDITED_ELSEWHERE[0])).insert(part(&format!("hidden {at}"), 3, 9))?;
-            }
-            Ok(())
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps { ops },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
@@ -148,10 +179,12 @@ fn supplier_displays_have_equal_wakes_frames_and_boundaries() {
         .unwrap();
         install(&mut d);
         if hidden {
-            s.act(Run::fresh(s.principal(), Edit {}), |w, _| {
-                w.in_scope(EDITED_ELSEWHERE[0])
-                    .insert(part("private", 1, 1))
-            })
+            s.act(Run::fresh(InsertPart {
+                scope: Some(EDITED_ELSEWHERE[0].get()),
+                name: text("private"),
+                x: 1,
+                y: 1,
+            }))
             .and_then(Acted::executed)
             .unwrap();
         }
@@ -182,22 +215,22 @@ fn a_withheld_piece_has_uniform_standing_and_gate_answer() {
             GrantTarget::Scope(secret),
         );
         let hidden = seeded(&home, || {
-            let hidden = edit(&s, |d| {
-                let model = d.in_scope(secret).insert(Model { revision: 0 })?;
-                let hidden = d.insert(Face { model, area: 4 })?;
-                d.split_entity::<Faces, _>(
-                    drawing.parent,
-                    Role::Side,
-                    &[
-                        (Side { index: 1 }, drawing.left),
-                        (Side { index: 2 }, hidden),
-                    ],
-                )?;
-                Ok(hidden)
-            })
-            .unwrap();
+            let hidden = edit(
+                &s,
+                Edit {
+                    batch: PickOps {
+                        ops: vec![PickOp::SplitWithSecretFace {
+                            secret: secret.get(),
+                            parent_bytes: drawing.parent.id().to_bytes(),
+                            left: drawing.left,
+                        }],
+                    },
+                },
+            )
+            .unwrap()
+            .faces[0];
             if retire {
-                edit(&s, |d| d.delete(hidden)).unwrap();
+                edit(&s, DeleteFace { face: hidden }).unwrap();
             }
             hidden
         });
@@ -205,7 +238,14 @@ fn a_withheld_piece_has_uniform_standing_and_gate_answer() {
         assert!(!supplier.pin().unwrap().exists(hidden).unwrap());
         let state = drawing.state(&supplier);
         assert_eq!(state, worth_query_decl::NameStanding::Unresolved);
-        let refusal = edit(&supplier, |d| d.set(drawing.model, Model::REVISION, 2)).unwrap_err();
+        let refusal = edit(
+            &supplier,
+            SetModelRevision {
+                model: drawing.model,
+                revision: 2,
+            },
+        )
+        .unwrap_err();
         assert_eq!(refusal.spec().gate_subject, Some(drawing.datum.id()));
         assert_eq!(refusal.spec().gate_reason, Some("broken_reference"));
         (

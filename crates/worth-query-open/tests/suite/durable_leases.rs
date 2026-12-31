@@ -3,14 +3,15 @@
 use std::sync::Arc;
 use std::time::Duration;
 use worth_query_ops::LeaseState;
-use worth_query_ops::OpsDraftAdvancedExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::{Ability, EntityId, EntityRef, Timestamp};
 use worth_query_host::{Error, GrantTarget, Home, HomeId, Session, SnapshotRead};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
-use super::fixture::org::{organize, owner_grant, staff, Employee, Org, STAFF};
+use super::fixture::org::{
+    organize, owner_grant, staff, Employee, Org, OrgHooks, OrgOp, Organize, STAFF,
+};
 use super::fixture::{clock, text, HOME};
 
 mod authority;
@@ -24,8 +25,40 @@ fn config(id: HomeId, time: &Arc<ManualClock>) -> HomeConfig {
     HomeConfig::new(id, time.clone(), CursorKey::new([3; 32]))
 }
 
+pub(super) fn acquire_op(
+    subject: EntityId,
+    holder: EntityId,
+    prior: Option<u64>,
+    ttl: Duration,
+) -> OrgOp {
+    OrgOp::AcquireLease {
+        subject_bytes: subject.to_le_bytes(),
+        holder_bytes: holder.to_le_bytes(),
+        prior,
+        ttl_secs: ttl.as_secs(),
+        ttl_nanos: ttl.subsec_nanos(),
+    }
+}
+
+pub(super) fn renew_op(subject: EntityId, generation: u64, ttl: Duration) -> OrgOp {
+    OrgOp::RenewLease {
+        subject_bytes: subject.to_le_bytes(),
+        generation,
+        ttl_secs: ttl.as_secs(),
+        ttl_nanos: ttl.subsec_nanos(),
+    }
+}
+
+pub(super) fn release_op(subject: EntityId, generation: u64) -> OrgOp {
+    OrgOp::ReleaseLease {
+        subject_bytes: subject.to_le_bytes(),
+        generation,
+    }
+}
+
 struct Office {
     home: Home<Org>,
+    hooks: OrgHooks,
     time: Arc<ManualClock>,
     admin: Session<Org>,
     subject: EntityRef<Employee>,
@@ -34,7 +67,9 @@ struct Office {
 
 impl Office {
     fn open(disk: &RamDisk, time: Arc<ManualClock>) -> Self {
+        let hooks = OrgHooks::default();
         let home = worth_query_open::HomeBuilder::new(RamMedia::new(disk), config(HOME, &time))
+            .provide(hooks.clone())
             .open()
             .unwrap()
             .0;
@@ -45,6 +80,7 @@ impl Office {
         let holder = staff(&home, "holder", &[Ability::Read]);
         Self {
             home,
+            hooks,
             time,
             admin,
             subject,
@@ -53,9 +89,11 @@ impl Office {
     }
 
     fn acquire(&self, prior: Option<u64>) -> Result<LeaseState, Error> {
-        organize(&self.admin, |w| {
-            w.acquire_lease(self.subject.id(), self.holder, prior, TTL)
-        })
+        organize(
+            &self.admin,
+            Organize::one(acquire_op(self.subject.id(), self.holder, prior, TTL)),
+        )
+        .map(|res| res.leases[0])
     }
 
     fn state(&self) -> Option<LeaseState> {
@@ -68,10 +106,16 @@ impl Office {
 
 fn place(home: &Home<Org>, admin: &Session<Org>, name: &str) -> EntityRef<Employee> {
     let who = staff(home, name, &[]);
-    organize(admin, |w| {
-        w.place_principal(who, Employee { name: text(name) })
-    })
+    organize(
+        admin,
+        Organize::one(OrgOp::PlaceEmployee {
+            scope: None,
+            who_bytes: who.to_le_bytes(),
+            name: text(name),
+        }),
+    )
     .unwrap()
+    .employees[0]
 }
 
 fn office() -> Office {
@@ -105,9 +149,9 @@ fn only_first_creation_accepts_none_and_release_preserves_the_generation() {
     assert_eq!(pin.lease(s).unwrap(), Some(first));
     changed(o.acquire(None));
     changed(o.acquire(Some(1)));
-    changed(organize(&o.admin, |w| w.release_lease(s, 2)));
+    changed(organize(&o.admin, Organize::one(release_op(s, 2))));
     let holder = o.home.session(o.holder).unwrap();
-    organize(&holder, |w| w.release_lease(s, 1)).unwrap();
+    organize(&holder, Organize::one(release_op(s, 1))).unwrap();
     assert_eq!(
         o.state(),
         Some(LeaseState {
@@ -116,8 +160,8 @@ fn only_first_creation_accepts_none_and_release_preserves_the_generation() {
             ..first
         })
     );
-    changed(organize(&holder, |w| w.release_lease(s, 1)));
-    changed(organize(&o.admin, |w| w.renew_lease(s, 1, TTL * 2)));
+    changed(organize(&holder, Organize::one(release_op(s, 1))));
+    changed(organize(&o.admin, Organize::one(renew_op(s, 1, TTL * 2))));
     changed(o.acquire(None));
     changed(o.acquire(Some(2)));
     let second = o.acquire(Some(1)).unwrap();
@@ -125,7 +169,7 @@ fn only_first_creation_accepts_none_and_release_preserves_the_generation() {
         (second.generation, second.revision, second.released),
         (2, 3, false)
     );
-    changed(organize(&o.admin, |w| w.release_lease(s, 1)));
+    changed(organize(&o.admin, Organize::one(release_op(s, 1))));
     assert_eq!(o.state(), Some(second));
 }
 
@@ -135,9 +179,11 @@ fn renewal_and_takeover_have_disjoint_deadline_boundaries() {
     let s = o.subject.id();
     let first = o.acquire(None).unwrap();
     let holder = o.home.session(o.holder).unwrap();
-    changed(organize(&holder, |w| w.renew_lease(s, 2, TTL * 2)));
+    changed(organize(&holder, Organize::one(renew_op(s, 2, TTL * 2))));
     o.time.advance(TTL / 2).unwrap();
-    let renewed = organize(&holder, |w| w.renew_lease(s, 1, TTL)).unwrap();
+    let renewed = organize(&holder, Organize::one(renew_op(s, 1, TTL)))
+        .unwrap()
+        .leases[0];
     assert_eq!(
         renewed,
         LeaseState {
@@ -151,13 +197,15 @@ fn renewal_and_takeover_have_disjoint_deadline_boundaries() {
     changed(o.acquire(Some(1)));
     o.time.advance(tick).unwrap();
     assert_eq!(o.home.clock().unwrap(), renewed.expires_at);
-    changed(organize(&holder, |w| w.renew_lease(s, 1, TTL)));
+    changed(organize(&holder, Organize::one(renew_op(s, 1, TTL))));
     changed(o.acquire(None));
     assert_eq!(o.state(), Some(renewed));
     let other = o.admin.principal();
-    let next = organize(&o.admin, |w| w.acquire_lease(s, other, Some(1), TTL)).unwrap();
+    let next = organize(&o.admin, Organize::one(acquire_op(s, other, Some(1), TTL)))
+        .unwrap()
+        .leases[0];
     assert_eq!((next.holder, next.generation, next.revision), (other, 2, 3));
-    assert!(organize(&holder, |w| w.release_lease(s, 2)).is_err());
+    assert!(organize(&holder, Organize::one(release_op(s, 2))).is_err());
 }
 
 #[test]
@@ -173,15 +221,21 @@ fn wake_tracks_ties_renewal_release_and_expired_prefixes() {
     };
     assert_eq!(wake(), None);
     let first = o.acquire(None).unwrap();
-    let later = organize(&o.admin, |w| {
-        w.acquire_lease(b, o.holder, None, TTL)?;
-        w.acquire_lease(c, o.holder, None, TTL * 2)
-    })
-    .unwrap();
+    let later = organize(
+        &o.admin,
+        Organize::ops(vec![
+            acquire_op(b, o.holder, None, TTL),
+            acquire_op(c, o.holder, None, TTL * 2),
+        ]),
+    )
+    .unwrap()
+    .leases[1];
     assert_eq!(wake(), Some(first.expires_at));
-    let last = organize(&o.admin, |w| w.renew_lease(a, 1, TTL * 3)).unwrap();
+    let last = organize(&o.admin, Organize::one(renew_op(a, 1, TTL * 3)))
+        .unwrap()
+        .leases[0];
     assert_eq!(wake(), Some(first.expires_at));
-    organize(&o.admin, |w| w.release_lease(b, 1)).unwrap();
+    organize(&o.admin, Organize::one(release_op(b, 1))).unwrap();
     assert_eq!(wake(), Some(later.expires_at));
     o.time.advance(TTL * 2).unwrap();
     assert_eq!(wake(), Some(last.expires_at));
@@ -202,9 +256,9 @@ fn hidden_subjects_answer_alike_before_during_and_after_a_grant() {
             |r: Result<(), Error>| assert!(matches!(r, Err(ref __e) if __e.not_found() == Some(s)));
         absent(hidden.pin().and_then(|pin| pin.lease(s)).map(drop));
         absent(pin.lease(s).map(drop));
-        absent(organize(&hidden, |w| w.acquire_lease(s, stranger, None, TTL)).map(drop));
-        absent(organize(&hidden, |w| w.renew_lease(s, 1, TTL)).map(drop));
-        absent(organize(&hidden, |w| w.release_lease(s, 1)));
+        absent(organize(&hidden, Organize::one(acquire_op(s, stranger, None, TTL))).map(drop));
+        absent(organize(&hidden, Organize::one(renew_op(s, 1, TTL))).map(drop));
+        absent(organize(&hidden, Organize::one(release_op(s, 1))).map(drop));
     };
     probes();
     let first = o.acquire(None).unwrap();
@@ -221,8 +275,8 @@ fn hidden_subjects_answer_alike_before_during_and_after_a_grant() {
         Some(first)
     );
     assert_eq!(pin.lease(s).unwrap(), Some(first));
-    assert!(organize(&hidden, |w| w.renew_lease(s, 1, TTL * 2)).is_err());
-    assert!(organize(&hidden, |w| w.release_lease(s, 1)).is_err());
+    assert!(organize(&hidden, Organize::one(renew_op(s, 1, TTL * 2))).is_err());
+    assert!(organize(&hidden, Organize::one(release_op(s, 1))).is_err());
     o.home
         .govern(|tx| tx.revoke(grant.target(), grant.id()))
         .unwrap();
@@ -237,27 +291,34 @@ fn suspension_refuses_renewal_even_by_a_controller_and_fences_pending_writes() {
     let s = o.subject.id();
     let first = o.acquire(None).unwrap();
     let holder = o.home.session(o.holder).unwrap();
-    let renewal = organize(&o.admin, |w| {
-        w.renew_lease(s, 1, TTL * 2)?;
+    let renewal = std::thread::scope(|scope| {
+        let acting = scope.spawn(|| {
+            organize(
+                &o.admin,
+                Organize::ops(vec![renew_op(s, 1, TTL * 2), OrgOp::Pause]),
+            )
+        });
+        o.hooks.pause.wait_entered();
         worth_query_ops::OpsHome::new(&o.home)
             .governance()
             .deactivate_principal(o.holder)
+            .unwrap();
+        o.hooks.pause.release();
+        acting.join().unwrap()
     });
     assert!(renewal.is_err());
-    assert!(organize(&holder, |w| w.renew_lease(s, 1, TTL * 2)).is_err());
+    assert!(organize(&holder, Organize::one(renew_op(s, 1, TTL * 2))).is_err());
     assert_eq!(o.state(), Some(first));
-    organize(&o.admin, |w| w.release_lease(s, 1)).unwrap();
+    organize(&o.admin, Organize::one(release_op(s, 1))).unwrap();
     assert!(o.acquire(Some(1)).is_err());
     worth_query_ops::OpsHome::new(&o.home)
         .governance()
         .deactivate_principal(s)
         .unwrap();
-    assert!(organize(&o.admin, |w| w.acquire_lease(
-        s,
-        o.admin.principal(),
-        Some(1),
-        TTL
-    ))
+    assert!(organize(
+        &o.admin,
+        Organize::one(acquire_op(s, o.admin.principal(), Some(1), TTL))
+    )
     .is_err());
 }
 
@@ -265,16 +326,27 @@ fn suspension_refuses_renewal_even_by_a_controller_and_fences_pending_writes() {
 fn a_losing_first_create_retries_on_the_winners_home_row() {
     let o = office();
     let s = o.subject.id();
-    let mut winner = None;
-    let race = organize(&o.admin, |w| {
-        w.acquire_lease(s, o.admin.principal(), None, TTL)?;
-        if winner.is_none() {
-            winner = Some(o.acquire(None)?);
-        }
-        w.set(o.subject, Employee::NAME, text("lost"))
+    let (race, winner) = std::thread::scope(|scope| {
+        let acting = scope.spawn(|| {
+            organize(
+                &o.admin,
+                Organize::ops(vec![
+                    acquire_op(s, o.admin.principal(), None, TTL),
+                    OrgOp::Pause,
+                    OrgOp::SetEmployeeName {
+                        employee: o.subject,
+                        name: text("lost"),
+                    },
+                ]),
+            )
+        });
+        o.hooks.pause.wait_entered();
+        let winner = o.acquire(None).unwrap();
+        o.hooks.pause.release();
+        (acting.join().unwrap(), winner)
     });
     changed(race);
-    assert_eq!(o.state(), Some(winner.unwrap()));
+    assert_eq!(o.state(), Some(winner));
     assert_eq!(
         o.admin.pin().unwrap().view(o.subject).unwrap().name,
         text("unassigned")
@@ -286,23 +358,35 @@ fn refusals_and_elapsed_deadlines_roll_back_assignment_and_lease_together() {
     let o = office();
     let s = o.subject.id();
     let missing = EntityRef::<Employee>::new(o.holder).unwrap();
-    let failed = organize(&o.admin, |w| {
-        w.acquire_lease(s, o.holder, None, TTL)?;
-        w.set(missing, Employee::NAME, text("assigned"))
-    });
+    let failed = organize(
+        &o.admin,
+        Organize::ops(vec![
+            acquire_op(s, o.holder, None, TTL),
+            OrgOp::SetEmployeeName {
+                employee: missing,
+                name: text("assigned"),
+            },
+        ]),
+    );
     assert!(matches!(failed, Err(ref __e) if __e.not_found() == Some(o.holder)));
     assert_eq!(o.state(), None);
+    *o.hooks.clock_advance.lock().unwrap() = Some((o.time.clone(), TTL));
     let slow = |renew| {
-        organize(&o.admin, |w| {
-            if renew {
-                w.renew_lease(s, 1, TTL * 2)?;
-            } else {
-                w.acquire_lease(s, o.holder, None, TTL)?;
-            }
-            w.set(o.subject, Employee::NAME, text("assigned"))?;
-            o.time.advance(TTL).unwrap();
-            Ok(())
-        })
+        organize(
+            &o.admin,
+            Organize::ops(vec![
+                if renew {
+                    renew_op(s, 1, TTL * 2)
+                } else {
+                    acquire_op(s, o.holder, None, TTL)
+                },
+                OrgOp::SetEmployeeName {
+                    employee: o.subject,
+                    name: text("assigned"),
+                },
+                OrgOp::AdvanceHookClock,
+            ]),
+        )
     };
     changed(slow(false));
     assert_eq!(o.state(), None);
@@ -332,11 +416,11 @@ fn unrepresentable_ttls_never_create_or_extend_a_lease() {
         Duration::from_micros(i64::MAX.cast_unsigned()),
     ];
     for ttl in invalid {
-        assert!(organize(&o.admin, |w| w.acquire_lease(s, o.holder, None, ttl)).is_err());
+        assert!(organize(&o.admin, Organize::one(acquire_op(s, o.holder, None, ttl))).is_err());
     }
     let first = o.acquire(None).unwrap();
     for ttl in invalid {
-        assert!(organize(&o.admin, |w| w.renew_lease(s, 1, ttl)).is_err());
+        assert!(organize(&o.admin, Organize::one(renew_op(s, 1, ttl))).is_err());
     }
     assert_eq!(o.state(), Some(first));
 }
@@ -349,9 +433,10 @@ fn a_pin_cannot_extend_a_lease_at_its_deadline() {
     let subject = o.subject.id();
     assert_eq!(pin.lease(subject).unwrap(), Some(first));
     o.time.advance(TTL).unwrap();
-    changed(organize(&o.admin, |w| {
-        w.renew_lease(subject, first.generation, TTL)
-    }));
+    changed(organize(
+        &o.admin,
+        Organize::one(renew_op(subject, first.generation, TTL)),
+    ));
     assert_eq!(o.state(), Some(first));
     let next = o.acquire(Some(first.generation)).unwrap();
     assert_eq!(next.generation, first.generation + 1);
@@ -364,10 +449,12 @@ fn a_renewal_behind_the_writer_loses_at_exact_equality() {
     use std::sync::Barrier;
 
     let clock = race_clock();
+    let hooks = OrgHooks::default();
     let home = worth_query_open::HomeBuilder::new(
         RamMedia::new(&RamDisk::new()),
         config_at(clock.clone()),
     )
+    .provide(hooks.clone())
     .open()
     .unwrap()
     .0;
@@ -377,37 +464,58 @@ fn a_renewal_behind_the_writer_loses_at_exact_equality() {
     let subject = place(&home, &admin, "unassigned").id();
     let other = place(&home, &admin, "other");
     let holder = staff(&home, "holder", &[Ability::Read]);
-    let first = organize(&admin, |w| w.acquire_lease(subject, holder, None, TTL)).unwrap();
+    let first = organize(
+        &admin,
+        Organize::one(acquire_op(subject, holder, None, TTL)),
+    )
+    .unwrap()
+    .leases[0];
     let pin = admin.pin().unwrap();
     let gate = Arc::new(Barrier::new(2));
-    std::thread::scope(|scope| {
-        let writer = scope.spawn(|| {
-            organize(&admin, |w| {
-                w.set(other, Employee::NAME, text("changed"))?;
-                // Skip the account's sample and park at the seal refresh.
-                let gate = gate.clone();
-                let time = clock.clone();
-                clock.arm(1, move || {
-                    gate.wait();
-                    gate.wait();
-                    time.advance(TTL);
-                    gate.wait();
-                });
-                Ok(())
-            })
-        });
-        gate.wait();
-        changed(organize(&admin, |w| {
-            let renewal = w.renew_lease(subject, first.generation, TTL * 2)?;
-            // The draft was admitted while the writer was parked. Every
-            // sample from the account on must see its advance.
-            let gate = gate.clone();
-            clock.arm(0, move || {
+    {
+        let gate = gate.clone();
+        let time = clock.clone();
+        *hooks.race_hook.lock().unwrap() = Some(Box::new(move || {
+            let inner_time = time.clone();
+            time.arm(1, move || {
                 gate.wait();
+                gate.wait();
+                inner_time.advance(TTL);
                 gate.wait();
             });
-            Ok(renewal)
         }));
+    }
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(|| {
+            organize(
+                &admin,
+                Organize::ops(vec![
+                    OrgOp::SetEmployeeName {
+                        employee: other,
+                        name: text("changed"),
+                    },
+                    OrgOp::RunRaceHook,
+                ]),
+            )
+        });
+        gate.wait();
+        {
+            let gate = gate.clone();
+            let time = clock.clone();
+            *hooks.race_hook.lock().unwrap() = Some(Box::new(move || {
+                time.arm(0, move || {
+                    gate.wait();
+                    gate.wait();
+                });
+            }));
+        }
+        changed(organize(
+            &admin,
+            Organize::ops(vec![
+                renew_op(subject, first.generation, TTL * 2),
+                OrgOp::RunRaceHook,
+            ]),
+        ));
         writer.join().unwrap().unwrap();
     });
     assert!(clock.ran());

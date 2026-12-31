@@ -8,38 +8,58 @@ fn labels_are_unique_per_owner_and_queryable_after_reopen() {
         let home = open(&disk, Arc::default());
         let who = principal(&home, "picker", OWNER);
         let s = home.session(who).unwrap();
-        let ((a, b, bin, first), _) = s
-            .act(Run::fresh(who, Pack {}), |d, _| {
-                let bin = d.insert(Bin {
+        let (seeded, _) = s
+            .act(Run::fresh(Pack::ops([
+                PackOp::InsertBin {
                     capacity: 3,
                     private_count: 7,
-                })?;
-                let a = d.insert(list())?;
-                let b = d.insert(list())?;
-                Ok((a, b, bin, d.insert(line(a, bin, "Blue crate"))?))
-            })
+                },
+                PackOp::InsertList,
+                PackOp::InsertList,
+                PackOp::InsertLineOnLastListAndBin {
+                    list_idx: 0,
+                    title: Label::new("Blue crate").unwrap(),
+                },
+            ])))
             .and_then(Acted::executed)
             .unwrap();
+        let (a, b, bin, first) = (
+            seeded.lists[0],
+            seeded.lists[1],
+            seeded.bins[0],
+            seeded.lines[0],
+        );
         let head = s.pin().unwrap().commit();
         let duplicate = s
-            .act(Run::fresh(who, Pack {}), |d, _| {
-                d.insert(line(a, bin, "Blue crate"))
-            })
+            .act(Run::fresh(Pack::ops([PackOp::InsertLine {
+                list: a,
+                bin,
+                title: Label::new("Blue crate").unwrap(),
+            }])))
             .and_then(Acted::executed)
             .unwrap_err();
         assert!(duplicate.to_string().contains("uniqueness"), "{duplicate}");
         assert_eq!(s.pin().unwrap().commit(), head);
-        s.act(Run::fresh(who, Pack {}), |d, _| {
-            d.insert(line(b, bin, "Blue crate"))?;
-            d.insert(line(a, bin, "Amber crate"))
-        })
+        s.act(Run::fresh(Pack::ops([
+            PackOp::InsertLine {
+                list: b,
+                bin,
+                title: Label::new("Blue crate").unwrap(),
+            },
+            PackOp::InsertLine {
+                list: a,
+                bin,
+                title: Label::new("Amber crate").unwrap(),
+            },
+        ])))
         .and_then(Acted::executed)
         .unwrap();
         // Both a direct label read and a forwarded output are declared.
         for quantity in [0, 1, 2] {
-            s.act(Run::fresh(who, Pack {}), |d, _| {
-                d.set(first, PickLine::QUANTITY, quantity)
-            })
+            s.act(Run::fresh(Pack::ops([PackOp::SetLineQuantity {
+                line: first,
+                quantity,
+            }])))
             .and_then(Acted::executed)
             .unwrap();
             assert_eq!(s.pin().unwrap().output::<Fits>(first).unwrap(), Some(true));
@@ -77,9 +97,10 @@ fn labels_are_unique_per_owner_and_queryable_after_reopen() {
             .unwrap()
     };
     let before = stats();
-    s.act(Run::fresh(who, Pack {}), |d, _| {
-        d.set(first, PickLine::TITLE, Label::new("Green crate")?)
-    })
+    s.act(Run::fresh(Pack::ops([PackOp::SetLineTitle {
+        line: first,
+        title: Label::new("Green crate").unwrap(),
+    }])))
     .and_then(Acted::executed)
     .unwrap();
     assert_eq!(stats().since(before).unwrap().settlement.executions, 0);
@@ -87,9 +108,10 @@ fn labels_are_unique_per_owner_and_queryable_after_reopen() {
         s.pin().unwrap().output::<Display>(first).unwrap(),
         Some(false)
     );
-    s.act(Run::fresh(who, Pack {}), |d, _| {
-        d.set(bin, Bin::CAPACITY, 1)
-    })
+    s.act(Run::fresh(Pack::ops([PackOp::SetBinCapacity {
+        bin,
+        capacity: 1,
+    }])))
     .and_then(Acted::executed)
     .unwrap();
     assert_eq!(s.pin().unwrap().output::<Fits>(first).unwrap(), Some(false));
@@ -102,25 +124,24 @@ fn ten_times_more_unrelated_lists_never_replay_their_producers() {
         let home = open(&RamDisk::new(), calls.clone());
         let who = principal(&home, "picker", OWNER);
         let s = home.session(who).unwrap();
-        let (first, _) = s
-            .act(Run::fresh(who, Pack {}), |d, _| {
-                let bin = d.insert(Bin {
+        let (seeded, _) = s
+            .act(Run::fresh(Pack::ops([
+                PackOp::InsertBin {
                     capacity: 3,
                     private_count: 0,
-                })?;
-                for _ in 0..unrelated {
-                    let owner = d.insert(list())?;
-                    d.insert(line(owner, bin, "Other"))?;
-                }
-                let owner = d.insert(list())?;
-                d.insert(line(owner, bin, "Selected"))
-            })
+                },
+                PackOp::InsertUnrelatedLists {
+                    count: unrelated as u32,
+                },
+            ])))
             .and_then(Acted::executed)
             .unwrap();
+        let first = *seeded.lines.last().unwrap();
         assert_eq!(calls.swap(0, Ordering::Relaxed), unrelated + 1);
-        s.act(Run::fresh(who, Pack {}), |d, _| {
-            d.set(first, PickLine::QUANTITY, 4)
-        })
+        s.act(Run::fresh(Pack::ops([PackOp::SetLineQuantity {
+            line: first,
+            quantity: 4,
+        }])))
         .and_then(Acted::executed)
         .unwrap();
         assert_eq!(calls.load(Ordering::Relaxed), 1);

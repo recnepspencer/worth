@@ -3,8 +3,8 @@ use crate::suite::fixture::{config, grant, principal, OWNER, VIEWER};
 use crate::suite::one_job::{runs, SaveOnce};
 use worth_query_decl::lowering::{Footprint, TopologicalRank, WorthRelation};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, WorthAction,
-    WorthBinaryValue, WorthEntity, WorthProducer, WorthReach,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, WorthBinaryValue,
+    WorthEntity, WorthProducer, WorthReach,
 };
 use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead};
 use worth_query_open::{HomeBuilder, RamDisk, RamMedia};
@@ -61,12 +61,123 @@ pub struct Authored;
 #[worth(name = "stock.unlisted", over = PickTask, along(AuthoredBefore), rows = 2, edges = 1)]
 pub struct Unlisted;
 
-#[derive(WorthAction)]
-#[worth(
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "stock.pick_order_op")]
+#[repr(u8)]
+pub enum PickOrderOp {
+    SeedTasks {
+        count: u64,
+    } = 1,
+    RelateAuthored {
+        from: Task,
+        to: Task,
+    } = 2,
+    RelateAisle {
+        from: Task,
+        to: Task,
+    } = 3,
+    UnrelateAuthored {
+        from: Task,
+        to: Task,
+    } = 4,
+    UnrelateAisle {
+        from: Task,
+        to: Task,
+    } = 5,
+    SetStart {
+        task: Task,
+        start: Option<Task>,
+    } = 6,
+    SetRank {
+        task: Task,
+        rank: u64,
+    } = 7,
+    ChainAuthored {
+        tasks: Vec<Task>,
+    } = 8,
+    AssertShortRowsAndExact {
+        from: Task,
+        to: Task,
+    } = 9,
+    AssertOneEdges {
+        from: Task,
+        to: Task,
+    } = 10,
+    AssertPickOrder {
+        from: Task,
+        to: Task,
+    } = 11,
+    AddHiddenBridges {
+        scope_name: worth_query_decl::BoundedString<64>,
+        from: Task,
+        to: Task,
+        count: u64,
+        crowded: bool,
+    } = 12,
+}
+
+pub type Edit = EditStock;
+#[worth_query_host::action(
     name = "stock.edit",
     writes(Wave, PickTask, Member, AuthoredBefore, AisleBefore)
 )]
-pub struct Edit {}
+pub fn edit_stock(
+    w: &mut Draft<'_, Stockroom, Edit>,
+    ops: worth_query_decl::BoundedVec<PickOrderOp, 4096>,
+) -> Result<Vec<Task>, Error> {
+    let mut out = Vec::new();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            PickOrderOp::SeedTasks { count } => out.extend(tasks(w, count)?),
+            PickOrderOp::RelateAuthored { from, to } => w.relate::<AuthoredBefore>(from, to)?,
+            PickOrderOp::RelateAisle { from, to } => w.relate::<AisleBefore>(from, to)?,
+            PickOrderOp::UnrelateAuthored { from, to } => w.unrelate::<AuthoredBefore>(from, to)?,
+            PickOrderOp::UnrelateAisle { from, to } => w.unrelate::<AisleBefore>(from, to)?,
+            PickOrderOp::SetStart { task, start } => w.set(task, PickTask::START, start)?,
+            PickOrderOp::SetRank { task, rank } => w.set(task, PickTask::RANK, rank)?,
+            PickOrderOp::ChainAuthored { tasks } => {
+                for pair in tasks.windows(2) {
+                    w.relate::<AuthoredBefore>(pair[0], pair[1])?;
+                }
+            }
+            PickOrderOp::AssertShortRowsAndExact { from, to } => {
+                limit(
+                    w.reaches::<Short>(from, to),
+                    "stock.short",
+                    TraversalLimit::Rows,
+                );
+                assert!(w.reaches::<Exact>(from, to)?);
+            }
+            PickOrderOp::AssertOneEdges { from, to } => {
+                limit(
+                    w.reaches::<One>(from, to),
+                    "stock.one",
+                    TraversalLimit::Edges,
+                );
+            }
+            PickOrderOp::AssertPickOrder { from, to } => {
+                assert!(w.reaches::<PickOrder>(from, to)?);
+            }
+            PickOrderOp::AddHiddenBridges {
+                scope_name,
+                from,
+                to,
+                count,
+                crowded,
+            } => {
+                let hidden = tasks(w.in_scope(ScopeKey::named(scope_name.as_str())), count)?;
+                if crowded {
+                    for &id in &hidden {
+                        w.relate::<AuthoredBefore>(from, id)?;
+                        w.relate::<AuthoredBefore>(id, to)?;
+                    }
+                }
+                out.extend(hidden);
+            }
+        }
+    }
+    Ok(out)
+}
 #[derive(worth_query_decl::WorthReads)]
 #[worth(reaches(Unlisted, Short))]
 pub struct AttemptClaims;
@@ -113,11 +224,13 @@ fn open(disk: &RamDisk) -> Home<Stockroom> {
         .0
 }
 
-fn edit<T>(s: &Session<Stockroom>, mut f: impl FnMut(&mut Writer<'_>) -> Result<T, Error>) -> T {
-    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+fn edit(s: &Session<Stockroom>, ops: Vec<PickOrderOp>) -> Vec<Task> {
+    s.act(Run::fresh(Edit {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
 }
 
 fn tasks(w: &mut Writer<'_>, count: u64) -> Result<Vec<Task>, Error> {
@@ -138,7 +251,7 @@ fn tasks(w: &mut Writer<'_>, count: u64) -> Result<Vec<Task>, Error> {
 fn world(n: u64) -> (Home<Stockroom>, Session<Stockroom>, Vec<Task>) {
     let home = open(&RamDisk::new());
     let s = home.session(principal(&home, "picker", OWNER)).unwrap();
-    let ids = edit(&s, |w| tasks(w, n));
+    let ids = edit(&s, vec![PickOrderOp::SeedTasks { count: n }]);
     (home, s, ids)
 }
 
@@ -152,17 +265,18 @@ fn limit(answer: Result<bool, Error>, name: &str, expected: TraversalLimit) {
 #[test]
 fn exact_row_edge_and_depth_bounds_distinguish_closed_from_unfinished() {
     let (_home, s, v) = world(41);
-    assert!(edit(&s, |w| {
-        for pair in v[..40].windows(2) {
-            w.relate::<AuthoredBefore>(pair[0], pair[1])?;
-        }
-        limit(
-            w.reaches::<Short>(v[0], v[39]),
-            "stock.short",
-            TraversalLimit::Rows,
-        );
-        w.reaches::<Exact>(v[0], v[39])
-    }));
+    edit(
+        &s,
+        vec![
+            PickOrderOp::ChainAuthored {
+                tasks: v[..40].to_vec(),
+            },
+            PickOrderOp::AssertShortRowsAndExact {
+                from: v[0],
+                to: v[39],
+            },
+        ],
+    );
     let p = s.pin().unwrap();
     assert!(p.reaches::<PickOrder>(v[0], v[0]).unwrap());
     assert!(p.reaches::<Exact>(v[0], v[39]).unwrap());
@@ -200,7 +314,10 @@ fn catching_an_undeclared_reach_cannot_publish_a_required_output() {
         .0;
     let s = home.session(principal(&home, "picker", OWNER)).unwrap();
     let result = s
-        .act(Run::fresh(s.principal(), Edit {}), |w, _| tasks(w, 1))
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![PickOrderOp::SeedTasks { count: 1 }])
+                .unwrap(),
+        }))
         .and_then(Acted::executed);
     assert!(matches!(
         result,
@@ -220,13 +337,25 @@ fn required_producer_cannot_publish_a_caught_refusal_at_the_ranked_cut() {
         .unwrap()
         .0;
     let s = home.session(principal(&home, "picker", OWNER)).unwrap();
-    let v = edit(&s, |w| tasks(w, 3));
+    let v = edit(&s, vec![PickOrderOp::SeedTasks { count: 3 }]);
     let result = s
-        .act(Run::fresh(s.principal(), Edit {}), |w, _| {
-            w.relate::<AuthoredBefore>(v[0], v[1])?;
-            w.relate::<AisleBefore>(v[1], v[2])?;
-            w.set(v[2], PickTask::START, Some(v[0]))
-        })
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                PickOrderOp::RelateAuthored {
+                    from: v[0],
+                    to: v[1],
+                },
+                PickOrderOp::RelateAisle {
+                    from: v[1],
+                    to: v[2],
+                },
+                PickOrderOp::SetStart {
+                    task: v[2],
+                    start: Some(v[0]),
+                },
+            ])
+            .unwrap(),
+        }))
         .and_then(Acted::executed);
     limit(result.map(|_| true), "stock.one", TraversalLimit::Edges);
     assert!(!s.pin().unwrap().reaches::<PickOrder>(v[0], v[2]).unwrap());
@@ -236,12 +365,27 @@ fn required_producer_cannot_publish_a_caught_refusal_at_the_ranked_cut() {
 fn shared_operand_stops_at_each_ranked_cut_and_empty_tails_wake_once() {
     let (home, s, v) = world(6);
     let (start, tail, cut, later, end) = (v[0], v[1], v[2], v[3], v[4]);
-    edit(&s, |w| {
-        w.relate::<AuthoredBefore>(start, tail)?;
-        w.relate::<AisleBefore>(start, later)?;
-        w.set(cut, PickTask::START, Some(start))?;
-        w.set(end, PickTask::START, Some(start))
-    });
+    edit(
+        &s,
+        vec![
+            PickOrderOp::RelateAuthored {
+                from: start,
+                to: tail,
+            },
+            PickOrderOp::RelateAisle {
+                from: start,
+                to: later,
+            },
+            PickOrderOp::SetStart {
+                task: cut,
+                start: Some(start),
+            },
+            PickOrderOp::SetStart {
+                task: end,
+                start: Some(start),
+            },
+        ],
+    );
     let executions = |id: Task| {
         worth_query_ops::OpsHome::new(&home)
             .diagnostics()
@@ -253,10 +397,22 @@ fn shared_operand_stops_at_each_ranked_cut_and_empty_tails_wake_once() {
     let produced = |id| s.pin().unwrap().output::<Ready>(id).unwrap().unwrap();
     let before = (executions(cut), executions(end));
     assert!(!produced(cut) && !produced(end));
-    edit(&s, |w| w.relate::<AuthoredBefore>(later, end));
+    edit(
+        &s,
+        vec![PickOrderOp::RelateAuthored {
+            from: later,
+            to: end,
+        }],
+    );
     assert_eq!((executions(cut), executions(end)), (before.0, before.1 + 1));
     assert!(!produced(cut) && produced(end));
-    edit(&s, |w| w.relate::<AisleBefore>(tail, cut));
+    edit(
+        &s,
+        vec![PickOrderOp::RelateAisle {
+            from: tail,
+            to: cut,
+        }],
+    );
     assert!(produced(cut));
     assert_eq!(executions(cut), before.0 + 1);
     let p = s.pin().unwrap();
@@ -267,23 +423,41 @@ fn shared_operand_stops_at_each_ranked_cut_and_empty_tails_wake_once() {
 #[test]
 fn rank_excludes_only_settled_branches_and_target_stops_before_next_relation() {
     let (_home, s, v) = world(5);
-    edit(&s, |w| {
-        w.relate::<AuthoredBefore>(v[0], v[3])?;
-        w.relate::<AisleBefore>(v[3], v[4])?;
-        limit(
-            w.reaches::<One>(v[0], v[2]),
-            "stock.one",
-            TraversalLimit::Edges,
-        );
-        Ok(())
-    });
+    edit(
+        &s,
+        vec![
+            PickOrderOp::RelateAuthored {
+                from: v[0],
+                to: v[3],
+            },
+            PickOrderOp::RelateAisle {
+                from: v[3],
+                to: v[4],
+            },
+            PickOrderOp::AssertOneEdges {
+                from: v[0],
+                to: v[2],
+            },
+        ],
+    );
     assert!(!s.pin().unwrap().reaches::<One>(v[0], v[2]).unwrap());
-    edit(&s, |w| {
-        w.relate::<AisleBefore>(v[0], v[1])?;
-        w.relate::<AuthoredBefore>(v[4], v[2])?;
-        assert!(w.reaches::<PickOrder>(v[0], v[2])?);
-        Ok(())
-    });
+    edit(
+        &s,
+        vec![
+            PickOrderOp::RelateAisle {
+                from: v[0],
+                to: v[1],
+            },
+            PickOrderOp::RelateAuthored {
+                from: v[4],
+                to: v[2],
+            },
+            PickOrderOp::AssertPickOrder {
+                from: v[0],
+                to: v[2],
+            },
+        ],
+    );
     let p = s.pin().unwrap();
     assert!(p.reaches::<One>(v[0], v[3]).unwrap());
     assert!(p.reaches::<PickOrder>(v[0], v[2]).unwrap());
@@ -295,27 +469,43 @@ mod scale {
     fn edge_only_repair_reads_two_ranks_at_every_owner_size() {
         for size in [10, 500, 5000] {
             let (home, s, v) = world(size);
-            edit(&s, |w| {
-                for pair in v.windows(2) {
-                    w.relate::<AuthoredBefore>(pair[0], pair[1])?;
-                }
-                Ok(())
-            });
+            edit(&s, vec![PickOrderOp::ChainAuthored { tasks: v.clone() }]);
             let stats = worth_query_ops::OpsHome::new(&home).diagnostics();
             let before = stats.rank_reads();
-            edit(&s, |w| w.relate::<AisleBefore>(v[0], v[2]));
+            edit(
+                &s,
+                vec![PickOrderOp::RelateAisle {
+                    from: v[0],
+                    to: v[2],
+                }],
+            );
             assert_eq!(stats.rank_reads() - before, 2, "{size} tasks");
             let (rows, edges) = stats.reach_visits();
             assert!(s.pin().unwrap().reaches::<One>(v[0], v[1]).unwrap());
             assert_eq!(stats.reach_visits(), (rows + 2, edges + 1));
             let before = stats.rank_reads();
-            edit(&s, |w| w.unrelate::<AisleBefore>(v[0], v[2]));
+            edit(
+                &s,
+                vec![PickOrderOp::UnrelateAisle {
+                    from: v[0],
+                    to: v[2],
+                }],
+            );
             assert_eq!(stats.rank_reads(), before);
             if size == 10 {
-                edit(&s, |w| {
-                    w.unrelate::<AuthoredBefore>(v[0], v[1])?;
-                    w.relate::<AisleBefore>(v[1], v[0])
-                });
+                edit(
+                    &s,
+                    vec![
+                        PickOrderOp::UnrelateAuthored {
+                            from: v[0],
+                            to: v[1],
+                        },
+                        PickOrderOp::RelateAisle {
+                            from: v[1],
+                            to: v[0],
+                        },
+                    ],
+                );
                 assert!(stats.rank_reads() - before >= size);
                 let p = s.pin().unwrap();
                 assert!(p.row(v[1]).unwrap().rank < p.row(v[0]).unwrap().rank);

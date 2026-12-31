@@ -1,12 +1,12 @@
 //! Compare disclosed lineage and causal observations across the twins.
 
-use worth_query_decl::lowering::{Declares, Entity, FieldRef, Query, WorthQuery};
+use worth_query_decl::lowering::{Declares, Entity, FieldRef, ProgramScope, Query, WorthQuery};
 use worth_query_host::{DisclosedEntity, PinnedSnapshot, SnapshotRead};
 use worth_query_ops::{CausalBudget, OpsReadExt, PinnedSnapshotOpsExt};
 
 use super::{e, Lens};
 
-impl<P, Q: WorthQuery> Lens<P, Q>
+impl<P: ProgramScope, Q: WorthQuery> Lens<P, Q>
 where
     P: Declares<Query, Q> + Declares<Entity, Q::From>,
 {

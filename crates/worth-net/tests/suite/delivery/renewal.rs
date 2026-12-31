@@ -1,11 +1,11 @@
 use super::*;
 
 fn concurrent_transcript(server: &Keys, client: &Keys, hidden: bool) -> Test<Vec<Vec<u8>>> {
-    use bank_program::{Account, BackedBy, Customer, Update};
-    use worth_query_decl::{Ability, Rights, ScopeKey};
+    use bank_program::{Account, BankOp, BoundedString, EntityRef, Update};
+    use worth_query_decl::{Ability, BoundedVec, Rights, ScopeKey};
     use worth_query_host::{Grant, Run};
     let w = World::new()?;
-    let scope = ScopeKey::__from_raw_storage(11);
+    let scope = ScopeKey::named("private");
     w.home.govern(|tx| {
         tx.grant(&Grant::allow(
             worth_query_host::grant_named(b"private"),
@@ -15,22 +15,45 @@ fn concurrent_transcript(server: &Keys, client: &Keys, hidden: bool) -> Test<Vec
         ))
     })?;
     let author = w.home.session(w.author)?;
-    let ((left, right), _) = author
-        .act(Run::fresh(w.author, Update {}), |d, _| {
-            d.in_scope(scope);
-            let owner = d.insert(Customer { number: 9 })?;
-            let mut insert = || {
-                d.insert(Account {
+    let owner = EntityRef::new(
+        author
+            .act(Run::fresh(Update {
+                scope: Some(BoundedString::new("private")?),
+                ops: BoundedVec::new(vec![BankOp::InsertCustomer { number: 9 }])?,
+            }))?
+            .executed()?
+            .0
+            .into_iter()
+            .next()
+            .ok_or("missing customer")?,
+    )?;
+    let accts = author
+        .act(Run::fresh(Update {
+            scope: Some(BoundedString::new("private")?),
+            ops: BoundedVec::new(vec![
+                BankOp::InsertAccount {
                     owner,
                     region: 5,
                     balance: 22,
                     note: 0,
                     tax: 0,
-                })
-            };
-            Ok((insert()?, insert()?))
-        })?
-        .executed()?;
+                },
+                BankOp::InsertAccount {
+                    owner,
+                    region: 5,
+                    balance: 22,
+                    note: 0,
+                    tax: 0,
+                },
+            ])?,
+        }))?
+        .executed()?
+        .0;
+    let [left_id, right_id]: [_; 2] = accts.try_into().map_err(|_| "expected 2 accounts")?;
+    let (left, right) = (
+        EntityRef::<Account>::new(left_id)?,
+        EntityRef::<Account>::new(right_id)?,
+    );
     let mut s = w.server(server, client, b"reader")?;
     let (id, mut c, first) = open(&mut s, server, client, None)?;
     c.credit(LIVE, 12)?;
@@ -46,14 +69,22 @@ fn concurrent_transcript(server: &Keys, client: &Keys, hidden: bool) -> Test<Vec
             let work = scope.spawn(move || -> Result<(), worth_query_host::Error> {
                 writer.wait();
                 if hidden {
+                    let op = if i % 2 == 0 {
+                        BankOp::RelateBackedBy {
+                            from: left,
+                            to: right,
+                        }
+                    } else {
+                        BankOp::UnrelateBackedBy {
+                            from: left,
+                            to: right,
+                        }
+                    };
                     author
-                        .act(Run::fresh(w.author, Update {}), |d, _| {
-                            if i % 2 == 0 {
-                                d.relate::<BackedBy>(left, right)
-                            } else {
-                                d.unrelate::<BackedBy>(left, right)
-                            }
-                        })?
+                        .act(Run::fresh(Update {
+                            scope: None,
+                            ops: BoundedVec::new(vec![op])?,
+                        }))?
                         .executed()?;
                 }
                 Ok(())

@@ -156,6 +156,9 @@ pub(crate) fn take_fks(
             #[allow(non_camel_case_types)]
             #[doc(hidden)]
             #rel_vis struct #rel_ident;
+            impl ::worth_query_decl::lowering::ReadableTarget for #rel_ident {
+                const TARGET_NAME: &'static str = #rel_name;
+            }
             impl ::worth_query_decl::lowering::WorthRow for #rel_ident {
                 type Kind = ();
                 const ROW_NAME: &'static str = #rel_name;

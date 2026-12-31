@@ -7,10 +7,9 @@
 use std::collections::BTreeSet;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthEntity,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity,
 };
-use worth_query_host::{Acted, Error, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Draft, Error, Home, Run, SnapshotRead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::MediaCounterSnapshot;
 
@@ -31,9 +30,34 @@ pub struct Drawing {
     pub notes: BTreeSet<Member>,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "setmembers.edit", writes(Drawing))]
-pub struct Edit {}
+#[worth_query_host::action(name = "setmembers.insert_drawing", writes(Drawing))]
+pub fn insert_drawing(
+    d: &mut Draft<'_, Drawings, InsertDrawing>,
+    name: BoundedString<64>,
+    notes: BTreeSet<Member>,
+) -> Result<EntityRef<Drawing>, Error> {
+    d.insert(Drawing { name, notes })
+}
+
+#[worth_query_host::action(name = "setmembers.set_notes", writes(Drawing))]
+pub fn set_notes(
+    d: &mut Draft<'_, Drawings, SetNotes>,
+    row: EntityRef<Drawing>,
+    notes: BTreeSet<Member>,
+) -> Result<(), Error> {
+    d.set(row, Drawing::NOTES, notes)
+}
+
+#[worth_query_host::action(name = "setmembers.set_all", writes(Drawing))]
+pub fn set_all(
+    d: &mut Draft<'_, Drawings, SetAll>,
+    row: EntityRef<Drawing>,
+    name: BoundedString<64>,
+    notes: BTreeSet<Member>,
+) -> Result<(), Error> {
+    d.set(row, Drawing::NAME, name)?;
+    d.set(row, Drawing::NOTES, notes)
+}
 
 worth_program! {
     pub struct Drawings;
@@ -41,7 +65,7 @@ worth_program! {
     version: 1,
 
 
-    declare: [Drawing, Edit],
+    declare: [Drawing, InsertDrawing, SetNotes, SetAll],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -54,18 +78,6 @@ fn open(disk: &RamDisk) -> Home<Drawings> {
         .open()
         .unwrap()
         .0
-}
-
-fn edit<T>(
-    session: &Session<Drawings>,
-    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Drawings, Edit>) -> Result<T, Error>,
-) -> Result<T, Error> {
-    session
-        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-            write(draft)
-        })
-        .and_then(Acted::executed)
-        .map(|(done, _)| done)
 }
 
 /// A long member of `fill` bytes, or a short one naming it.
@@ -100,11 +112,15 @@ fn putting_back_a_merged_set_of_long_members_after_reopen_is_no_change() {
     let owner = principal(&home, "drafter", OWNER);
     let session = home.session(owner).unwrap();
     let base = notes(b"m", false);
-    let drawing = Drawing {
-        name: BoundedString::new("plan").unwrap(),
-        notes: base.clone(),
-    };
-    let row: EntityRef<Drawing> = edit(&session, |d| d.insert(drawing.clone())).unwrap();
+    let plan_name = BoundedString::new("plan").unwrap();
+    let row: EntityRef<Drawing> = session
+        .act(Run::fresh(InsertDrawing {
+            name: plan_name.clone(),
+            notes: base.clone(),
+        }))
+        .and_then(Acted::executed)
+        .unwrap()
+        .0;
 
     // Each branch adds long members, and one adds a short one beside them:
     // eight long members land in an order no digest happens to share.
@@ -115,9 +131,21 @@ fn putting_back_a_merged_set_of_long_members_after_reopen_is_no_change() {
     let theirs: BTreeSet<_> = base.iter().cloned().chain(notes(b"efgh", true)).collect();
     let fork = session.branches().create("fork").unwrap();
     session.branches().switch(fork).unwrap();
-    edit(&session, |d| d.set(row, Drawing::NOTES, theirs.clone())).unwrap();
+    session
+        .act(Run::fresh(SetNotes {
+            row,
+            notes: theirs.clone(),
+        }))
+        .and_then(Acted::executed)
+        .unwrap();
     session.branches().switch(MAIN).unwrap();
-    edit(&session, |d| d.set(row, Drawing::NOTES, ours.clone())).unwrap();
+    session
+        .act(Run::fresh(SetNotes {
+            row,
+            notes: ours.clone(),
+        }))
+        .and_then(Acted::executed)
+        .unwrap();
     let branches = session.branches();
     let digest = (branches.review(worth_query_host::ReviewTarget::Merge(fork)))
         .unwrap()
@@ -138,16 +166,25 @@ fn putting_back_a_merged_set_of_long_members_after_reopen_is_no_change() {
     assert!(before.is_some());
 
     let (done, set) = moved(&home, || {
-        edit(&session, |d| d.set(row, Drawing::NOTES, merged.clone()))
+        session
+            .act(Run::fresh(SetNotes {
+                row,
+                notes: merged.clone(),
+            }))
+            .and_then(Acted::executed)
     });
     done.unwrap();
     assert_eq!(stamped(), before, "a set put back as merged moves the row");
     assert!(set.write_bytes < ROWS_ALONE, "{set:?}");
-    let whole = Drawing {
-        notes: merged.clone(),
-        ..drawing
-    };
-    let (done, put) = moved(&home, || edit(&session, |d| d.put(row, whole.clone())));
+    let (done, put) = moved(&home, || {
+        session
+            .act(Run::fresh(SetAll {
+                row,
+                name: plan_name.clone(),
+                notes: merged.clone(),
+            }))
+            .and_then(Acted::executed)
+    });
     done.unwrap();
     assert_eq!(stamped(), before, "a row put back as merged moves the row");
     assert!(put.write_bytes < ROWS_ALONE, "{put:?}");

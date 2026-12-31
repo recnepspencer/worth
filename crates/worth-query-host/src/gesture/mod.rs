@@ -6,24 +6,25 @@
 //! parent itself and a parent that admits direct writes.
 
 use std::marker::PhantomData;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use worth_authz::{Ability, BranchOperation};
 use worth_home::{Receipt, ReplayActor};
 use worth_id::BranchId;
-use worth_query_decl::lowering::{Action, Declares, WorthAction};
+use worth_query_decl::lowering::{Action, Declares, Latest, ProgramScope, WorthAction};
 use worth_relational::Reader;
 
 use crate::home::Core;
 use crate::read::PinnedSnapshot;
 use crate::session::Session;
-use crate::write::{Acted, Draft, Run};
+use crate::write::{Acted, InstalledAction, Run};
 use crate::Error;
 use worth_query_runtime::StoredGestureSlots as GestureSlots;
 
 /// One open gesture.
-pub struct WorkspaceGesture<P> {
+pub struct WorkspaceGesture<P: ProgramScope> {
     core: Arc<Core>,
+    resources: Arc<OnceLock<P::Resources>>,
     parent: BranchId,
     gesture: BranchId,
     actor: Reader,
@@ -38,6 +39,7 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
         let (parent, gesture) = self.inner.begin_gesture()?;
         Ok(WorkspaceGesture {
             core: self.inner.core.clone(),
+            resources: self.resources.clone(),
             parent,
             gesture,
             actor: self.reader(),
@@ -68,7 +70,7 @@ impl crate::session::SessionCore {
     }
 }
 
-impl<P> WorkspaceGesture<P> {
+impl<P: ProgramScope> WorkspaceGesture<P> {
     /// The memory-only branch the gesture commits on.
     pub fn branch(&self) -> BranchId {
         self.gesture
@@ -83,31 +85,33 @@ impl<P> WorkspaceGesture<P> {
         PinnedSnapshot::head(&self.core, self.gesture, self.actor)
     }
 
-    /// Runs declared action `A` on the gesture as
+    /// Runs installed declared action `A` on the gesture as
     /// [`Session::act`] does on the session's branch: committed in memory,
     /// never synced.
-    pub fn act<
-        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
-            + worth_query_decl::lowering::WorthRow,
-        R,
-    >(
+    pub fn act<A: InstalledAction<P> + WorthAction<Basis = Latest>>(
         &self,
         run: Run<'_, A>,
-        mut write: impl FnMut(&mut Draft<'_, P, A>, &A) -> Result<R, Error>,
-    ) -> Result<Acted<R>, Error>
+    ) -> Result<Acted<A::Output>, A::Refusal>
     where
         P: Declares<Action, A>,
     {
+        let resources = self.resources.get().ok_or_else(|| {
+            Error::unsupported(
+                "resources",
+                "home resources are not yet initialized; finish HomeBuilder::open before running actions",
+            )
+        })?;
         let target = (self.gesture, self.actor);
-        let request = run.resolve(self.gesture)?;
+        let mut request = run.resolve(self.gesture, self.actor.principal())?;
         let claim = (request.subject, request.proof, None);
         crate::write::act(
             &self.core,
+            resources,
             target,
             claim,
             request.approved,
             request.repeat,
-            &mut |draft| write(draft, &request.input),
+            &mut |draft| request.apply(draft, resources, |_| Ok(())),
             None,
         )
     }
@@ -153,7 +157,7 @@ fn may_land(core: &Core, parent: BranchId, actor: Reader) -> Result<(), Error> {
     core.permits(parent, BranchOperation::DirectWrite)
 }
 
-impl<P> Drop for WorkspaceGesture<P> {
+impl<P: ProgramScope> Drop for WorkspaceGesture<P> {
     fn drop(&mut self) {
         if let Ok(mut memo) = self.core.memo.lock() {
             memo.gestures.remove(&self.gesture);

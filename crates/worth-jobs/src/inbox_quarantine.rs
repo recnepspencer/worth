@@ -1,40 +1,73 @@
 //! Quarantined admission of a staged provider's event, in two commits,
-//! since a fork may change no home record. The first runs on the intake
-//! branch the delivery names, as the integration principal for the
-//! provider's purpose, only at the intake's fork head: while the entry is
-//! owed and above its subject's cursor, and the principal's grant on the
-//! intake stands, it writes the event's rows there. The second, on `MAIN`
-//! as the ingress, reads the entry and cursor again: a delivery settled
-//! meanwhile lands nothing, one a higher sequence overtook is superseded,
-//! and otherwise, with the integration principal active and its intake
-//! grant standing, it advances the cursor, records a reply against the
-//! outbound webhook it answers and marks the entry quarantined on the
-//! intake, all at once. A reply quarantined so confirms its outbound
-//! webhook, which its sender plainly received; the cursor counts the event
-//! seen whether its intake later lands or is rejected. A retry after a
-//! crash between the commits finds the intake ahead of its fork and goes
-//! straight to the second, so the event is written once; an intake its
-//! entry does not end quarantined on is retired. A crash after the record
-//! but before the intake was sealed is sealed by the next admission or
-//! reconciliation of the delivery, which finds it quarantined.
-use worth_query_decl::lowering::{Action, Declares, WorthAction, Writes};
-use worth_query_host::{GrantTarget, Run};
+//! since a fork may change no home record.
+use worth_query_decl::lowering::{Action, Declares, WorthAction};
+use worth_query_host::{BranchId, Draft, GrantTarget, Run};
+use worth_value::{decode_admitted, DecodeBudget};
 
-use crate::admission::{book, opened, supersede, Landed, Opened, Reads};
+use crate::admission::{Landed, Reads};
 use crate::inbox::{
-    Correlation, ExternalCursor, InboxKey, InboxStatus, WebhookInbox, WebhookReply,
+    cursor_key, decode_entity, Correlation, ExternalCursor, InboxKey, InboxStatus,
+    WebhookAdmitOutput, WebhookDelivery, WebhookInbox,
 };
-use crate::ingress::Mount;
+use crate::ingress::{Mount, EVENT_DEPTH, EVENT_ITEMS};
 use crate::intake_records::hex;
 use crate::staging::{Intake, IntakeWrite};
 use crate::webhook::{WebhookProgram, WorthWebhook};
+use crate::wire::ProviderId;
 use crate::{AppendWebhook, Error, StagingPolicy};
+
+/// Execute a staged (`Reviewed`) webhook delivery on its intake branch inside
+/// provider `H`'s installed `#[worth_query_host::action(..., basis = reviewed)]`
+/// function.
+pub fn admit_staged<H>(
+    d: &mut Draft<'_, H::Program, H::Admit>,
+    delivery: WebhookDelivery,
+) -> Result<WebhookAdmitOutput, Error>
+where
+    H: WorthWebhook,
+    H::Program: WebhookProgram,
+{
+    if delivery.provider.as_str() != H::PROVIDER {
+        return Err(Error::Corrupt);
+    }
+    let inbox = d
+        .record::<WebhookInbox>(&delivery.inbox)?
+        .ok_or(Error::UnknownWebhook)?;
+    if inbox.provider() != H::PROVIDER {
+        return Err(Error::Corrupt);
+    }
+    if !inbox.is_accepted() {
+        return Ok(WebhookAdmitOutput((inbox.status()?, None)));
+    }
+    let max_body = usize::try_from(delivery.max_body_bytes).map_err(|_| Error::Corrupt)?;
+    let budget = DecodeBudget::new(max_body, EVENT_DEPTH, EVENT_ITEMS);
+    let event = decode_admitted::<H::Event>(inbox.body(), budget).map_err(|_| Error::Corrupt)?;
+    let provider = ProviderId::new(H::PROVIDER)?;
+    let version = H::version(&event);
+    let (_, cursor_at) = cursor_key(provider, &version.subject)?;
+    let seen = d
+        .record::<ExternalCursor>(&cursor_at)?
+        .map(|c| c.last_seq());
+    if seen.is_some_and(|seen| version.seq <= seen) {
+        return Ok(WebhookAdmitOutput((InboxStatus::Accepted, None)));
+    }
+    let agent = decode_entity(&delivery.intake_agent.ok_or(Error::Corrupt)?)?;
+    let branch = BranchId::new(delivery.intake_branch.ok_or(Error::Corrupt)?);
+    let grant = decode_entity(&delivery.intake_grant.ok_or(Error::Corrupt)?)?;
+    d.require(worth_query_host::Precondition::GrantStands {
+        subject: agent,
+        target: GrantTarget::Branch(branch),
+        grant,
+        purpose: Some(H::PURPOSE),
+    })?;
+    H::admit(d, &event)?;
+    Ok(WebhookAdmitOutput((InboxStatus::Accepted, None)))
+}
 
 impl<P, H, V> Mount<P, H, V>
 where
     P: WebhookProgram + Declares<Action, H::Admit>,
-    H: WorthWebhook,
-    H::Admit: Writes<WebhookInbox> + Writes<ExternalCursor> + Writes<WebhookReply>,
+    H: WorthWebhook<Program = P>,
 {
     /// Lands `event`, under `key`, on its intake under `policy`, then
     /// settles its entry on `MAIN`.
@@ -53,7 +86,7 @@ where
             .intakes
             .intake(policy, self.integration, worth_query_host::MAIN, name)?;
         let reads = self.reads(key, event)?;
-        let landed = match self.stage(&reads, event, digest, &intake) {
+        let landed = match self.stage(&reads, digest, &intake) {
             Ok(IntakeWrite::Busy) => return Err(worth_query_host::Error::contended(1).into()),
             Ok(IntakeWrite::Settled) => self.record(&reads, reply, &intake),
             Err(error) => Err(error),
@@ -87,7 +120,6 @@ where
     fn stage(
         &self,
         reads: &Reads,
-        event: &H::Event,
         digest: [u8; 32],
         intake: &Intake,
     ) -> Result<IntakeWrite, Error> {
@@ -96,25 +128,21 @@ where
             .session(self.integration)?
             .with_purpose(Some(H::PURPOSE));
         session.branches().switch(intake.branch)?;
-        let on = GrantTarget::Branch(intake.branch);
         self.intakes.at_fork_head(intake, &session, |expected| {
-            <<H::Admit as WorthAction>::Basis as crate::basis::AdmissionBasis<H::Admit>>::stage(
+            let delivery = WebhookDelivery::staged(
+                reads.key,
+                self.provider,
+                self.max_body,
+                intake.agent,
+                intake.branch,
+                intake.grant,
+            )?;
+            <<H::Admit as WorthAction>::Basis as crate::basis::AdmissionBasis<P, H::Admit>>::stage(
                 &session,
                 expected,
                 reads.key.to_bytes(),
                 digest,
-                |d| {
-                    if let Opened::Owed(_) = opened(d, reads)? {
-                        d.require(worth_query_host::Precondition::GrantStands {
-                            subject: intake.agent,
-                            target: on,
-                            grant: intake.grant,
-                            purpose: Some(H::PURPOSE),
-                        })?;
-                        (self.admit)(d, event)?;
-                    }
-                    Ok(())
-                },
+                H::action(delivery),
             )
         })
     }
@@ -128,26 +156,14 @@ where
         intake: &Intake,
     ) -> Result<Landed, Error> {
         let session = self.home.session(self.ingress)?;
-        let on = GrantTarget::Branch(intake.branch);
-        let acted = session.try_act::<_, _, Error>(
-            Run::fresh(self.ingress, AppendWebhook {}),
-            |d, _| match opened(d, reads)? {
-                Opened::Owed(inbox) => {
-                    d.require(worth_query_host::Precondition::PrincipalActive(
-                        self.integration,
-                    ))?;
-                    d.require(worth_query_host::Precondition::GrantStands {
-                        subject: intake.agent,
-                        target: on,
-                        grant: intake.grant,
-                        purpose: Some(H::PURPOSE),
-                    })?;
-                    book(d, inbox, (reads, reply), Some(intake.branch))
-                }
-                Opened::Stale(inbox, seen) => supersede(d, inbox, seen),
-                Opened::Settled(status) => Ok((status, None)),
-            },
+        let action = AppendWebhook::record_quarantined_parts(
+            (reads.key, reads.cursor, reads.seq),
+            reply,
+            self.integration,
+            (intake.agent, intake.branch, intake.grant),
+            H::PURPOSE,
         )?;
+        let acted = session.act(Run::fresh(action))?;
         Ok(acted.executed()?.0)
     }
 }

@@ -4,11 +4,11 @@ use worth_exec::{CancellationToken, ExecutionBudget};
 use worth_home::{RecordKey, RecordPage};
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
-    AdmitsReader, Declares, Entity, Expiring, FieldRef, FieldType, GroupRef, IdentifiableRelation,
-    Naming, Observed, Reach, Record, Reduction, Relation, RelationId, SplitsWith, WorthAction,
-    WorthAspect, WorthEntity, WorthNameDiscriminator, WorthNamingScheme, WorthObservedChannel,
-    WorthPrincipal, WorthReach, WorthRecord, WorthReduction, WorthReferenceGate, WritableField,
-    Writes, WritesField,
+    ActionWritten, AdmitsReader, Declares, Entity, Expiring, FieldRef, FieldType, GroupRef,
+    IdentifiableRelation, Naming, Observed, ProgramScope, Reach, Reads, Record, Reduction,
+    Relation, RelationId, SplitsWith, WorthAction, WorthAspect, WorthEntity, WorthGroup,
+    WorthNameDiscriminator, WorthNamingScheme, WorthObservedChannel, WorthPrincipal, WorthReach,
+    WorthRecord, WorthReduction, WorthReferenceGate, WritableField, Writes, WritesField,
 };
 use worth_query_decl::{EntityRef, NamedRef, PurposeId, Timestamp, WorthProgram};
 use worth_query_runtime::{RuntimeDraftOps, SignedTotal};
@@ -17,14 +17,7 @@ use worth_relational::{Birth, EntityName};
 use crate::write::Draft;
 use crate::Error;
 
-impl<P, A> RuntimeDraftOps<P, A> for Draft<'_, P, A> {
-    type SubDraft<'d, B>
-        = Draft<'d, P, B>
-    where
-        Self: 'd,
-        A: 'd,
-        B: 'd;
-
+impl<P: ProgramScope, A> RuntimeDraftOps<P, A> for Draft<'_, P, A> {
     fn runtime_insert_witnessed<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
         &mut self,
         key: &[u8],
@@ -76,7 +69,11 @@ impl<P, A> RuntimeDraftOps<P, A> for Draft<'_, P, A> {
         self.rewire_inner(id, from, to)
     }
 
-    fn runtime_set_payload<R: IdentifiableRelation + WritableField<I>, T: FieldType, const I: u16>(
+    fn runtime_set_payload<
+        R: IdentifiableRelation + WritableField<I, A>,
+        T: FieldType,
+        const I: u16,
+    >(
         &mut self,
         id: RelationId<R>,
         field: FieldRef<R, T, I>,
@@ -106,6 +103,7 @@ impl<P, A> RuntimeDraftOps<P, A> for Draft<'_, P, A> {
     ) -> Result<Option<(EntityRef<R::From>, EntityRef<R::To>, R)>, Error>
     where
         P: Declares<Relation, R>,
+        A: Reads<R>,
     {
         self.edge_inner(id)
     }
@@ -122,7 +120,7 @@ impl<P, A> RuntimeDraftOps<P, A> for Draft<'_, P, A> {
         self.set_aspect_inner(entity, record)
     }
 
-    fn runtime_write_expiring_record<R: WorthRecord<Expiry = Expiring>>(
+    fn runtime_write_expiring_record<R: WorthRecord<Expiry = Expiring, Writer = ActionWritten>>(
         &mut self,
         record: R,
         expires_at: Timestamp,
@@ -143,6 +141,7 @@ impl<P, A> RuntimeDraftOps<P, A> for Draft<'_, P, A> {
     ) -> Result<RecordPage<R>, Error>
     where
         P: Declares<Record, R>,
+        A: Reads<R>,
         R::Access: AdmitsReader<A, R>,
     {
         self.scan_records_inner(prefix, after, limit, at)
@@ -154,6 +153,7 @@ impl<P, A> RuntimeDraftOps<P, A> for Draft<'_, P, A> {
     ) -> Result<SignedTotal, Error>
     where
         P: Declares<Reduction, R>,
+        A: Reads<<R::Group as WorthGroup>::Row>,
     {
         self.staged_total_inner::<R>(at)
     }
@@ -191,8 +191,13 @@ impl<P, A> RuntimeDraftOps<P, A> for Draft<'_, P, A> {
     ) -> Result<NamedRef<S>, Error>
     where
         P: Declares<Naming, S> + Declares<Entity, S::Target>,
+        A: Reads<S::Target>,
     {
         self.named_inner::<S>(row)
+    }
+
+    fn runtime_verify_name(&self, bytes: [u8; 32]) -> Result<EntityName, Error> {
+        self.verify_name_inner(bytes)
     }
 
     fn runtime_split_entity<S, D>(
@@ -227,7 +232,7 @@ impl<P, A> RuntimeDraftOps<P, A> for Draft<'_, P, A> {
     ) -> Result<C, Error>
     where
         P: WorthProgram + Declares<Observed, C>,
-        A: WorthAction,
+        A: WorthAction + Reads<C>,
     {
         self.require_fresh_inner::<C>(subject)
     }
@@ -250,6 +255,7 @@ impl<P, A> RuntimeDraftOps<P, A> for Draft<'_, P, A> {
     ) -> Result<bool, Error>
     where
         P: Declares<Reach, R>,
+        A: Reads<R::Over>,
     {
         self.reaches_inner::<R>(from, to)
     }
@@ -270,14 +276,8 @@ impl<P, A> RuntimeDraftOps<P, A> for Draft<'_, P, A> {
     ) -> Result<(), Error>
     where
         P: Declares<Entity, E>,
+        A: Reads<E>,
     {
         self.expect_field_inner(id, field, expected)
-    }
-
-    fn runtime_subaction<B: WorthAction>(&mut self) -> Self::SubDraft<'_, B>
-    where
-        A: worth_query_decl::lowering::Composes<B>,
-    {
-        self.subaction_inner::<B>()
     }
 }

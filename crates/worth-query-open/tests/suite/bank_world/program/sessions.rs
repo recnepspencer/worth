@@ -1,15 +1,22 @@
 use super::*;
 
 pub fn home() -> Home<Bank> {
+    home_with_hooks(BankHooks::default())
+}
+
+pub fn home_with_hooks(hooks: BankHooks) -> Home<Bank> {
     let config = HomeConfig::new(HOME, clock(), worth_query_open::CursorKey::new([7; 32]))
         .birth_key(crate::suite::fixture::paired_key());
-    pricing(worth_query_open::HomeBuilder::<Bank>::new(
+    let home = pricing(worth_query_open::HomeBuilder::<Bank>::new(
         RamMedia::new(&RamDisk::new()),
         config,
     ))
+    .provide(hooks.clone())
     .open()
     .expect("the bank home opens")
-    .0
+    .0;
+    let _ = hooks.home.set(home.clone());
+    home
 }
 
 /// Registers `name` holding `rights` on every partition and on `main`.
@@ -61,11 +68,15 @@ pub struct Opened {
 
 /// The clearing hub, opened in its own partition.
 pub fn open_hub(teller: &Session<Bank>) -> EntityRef<ClearingHub> {
-    act::<Teller, _>(teller, |w| {
-        w.in_scope(HUB);
-        w.insert(ClearingHub { code: text("CHX") })
-    })
+    act_teller(
+        teller,
+        [
+            BankOp::InScope { scope: HUB },
+            BankOp::InsertHub { code: text("CHX") },
+        ],
+    )
     .unwrap()
+    .hubs[0]
 }
 
 /// A customer and their account, both in partition `scope`.
@@ -75,45 +86,58 @@ pub fn open_account(
     hub: EntityRef<ClearingHub>,
     label: &str,
 ) -> Opened {
-    act::<Teller, _>(teller, |w| {
-        w.in_scope(scope);
-        let customer = w.insert(Customer { name: text(label) })?;
-        let account = w.insert(account(customer, hub, label))?;
-        Ok(Opened { customer, account })
-    })
-    .unwrap()
+    let out = act_teller(
+        teller,
+        [
+            BankOp::InScope { scope },
+            BankOp::InsertCustomer { name: text(label) },
+            BankOp::InsertAccountOnLastCustomer {
+                hub,
+                label: text(label),
+                region: text("north"),
+                balance: 100,
+                credit_limit: 500,
+                keyed: None,
+            },
+        ],
+    )
+    .unwrap();
+    Opened {
+        customer: out.customers[0],
+        account: out.accounts[0],
+    }
 }
 
-/// Runs action `A` once as the session's own principal and commits it.
-pub fn act<
-    A: WorthAction<Basis = worth_query_decl::lowering::Latest> + worth_query_decl::WorthEmptyAction,
-    R,
->(
-    session: &Session<Bank>,
-    mut write: impl FnMut(&mut Draft<'_, Bank, A>) -> Result<R, Error>,
-) -> Result<R, Error>
+/// Runs installed action `A` once and commits it.
+pub fn act<A>(session: &Session<Bank>, action: A) -> Result<A::Output, A::Refusal>
 where
+    A: worth_query_host::InstalledAction<Bank>
+        + WorthAction<Basis = worth_query_decl::lowering::Latest>,
     Bank: Declares<Action, A>,
 {
-    (session.act(Run::fresh(session.principal(), A::empty()), |draft, _| {
-        write(draft)
-    }))
-    .and_then(Acted::executed)
-    .map(|(answer, _)| answer)
+    session
+        .act(Run::fresh(action))
+        .and_then(|acted| acted.executed().map_err(A::Refusal::from))
+        .map(|(answer, _)| answer)
+}
+
+/// Runs `Teller` with the given operations and commits it.
+pub fn act_teller(session: &Session<Bank>, ops: impl Into<Vec<BankOp>>) -> Result<BankOut, Error> {
+    act(session, Teller::ops(ops))
 }
 
 /// Writes `theirs` as a teller on a fork of `main` and then `ours` on
 /// `main`, and leaves the session on `main` with the fork's review.
 pub fn diverge(
     teller: &Session<Bank>,
-    theirs: impl FnMut(&mut Draft<'_, Bank, Teller>) -> Result<(), Error>,
-    ours: impl FnMut(&mut Draft<'_, Bank, Teller>) -> Result<(), Error>,
+    theirs: impl Into<Vec<BankOp>>,
+    ours: impl Into<Vec<BankOp>>,
 ) -> (BranchId, ConflictReview<Bank>) {
     let fork = teller.branches().create("fork").unwrap();
     teller.branches().switch(fork).unwrap();
-    act::<Teller, _>(teller, theirs).unwrap();
+    act_teller(teller, theirs).unwrap();
     teller.branches().switch(MAIN).unwrap();
-    act::<Teller, _>(teller, ours).unwrap();
+    act_teller(teller, ours).unwrap();
     let review = teller
         .branches()
         .review(worth_query_host::ReviewTarget::Merge(fork));

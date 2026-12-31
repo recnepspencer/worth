@@ -13,18 +13,26 @@ fn hidden_bridge_spends_no_visible_row_or_edge_and_cannot_change_refusal() {
             OWNER,
             GrantTarget::Scope(private),
         );
-        let hidden = edit(&s, |w| {
-            w.relate::<AisleBefore>(v[0], v[1])?;
-            w.relate::<AisleBefore>(v[1], v[2])?;
-            let hidden = tasks(w.in_scope(private), 3)?;
-            if crowded {
-                for &id in &hidden {
-                    w.relate::<AuthoredBefore>(v[0], id)?;
-                    w.relate::<AuthoredBefore>(id, v[3])?;
-                }
-            }
-            Ok(hidden)
-        });
+        let hidden = edit(
+            &s,
+            vec![
+                PickOrderOp::RelateAisle {
+                    from: v[0],
+                    to: v[1],
+                },
+                PickOrderOp::RelateAisle {
+                    from: v[1],
+                    to: v[2],
+                },
+                PickOrderOp::AddHiddenBridges {
+                    scope_name: worth_query_decl::BoundedString::new("private").unwrap(),
+                    from: v[0],
+                    to: v[3],
+                    count: 3,
+                    crowded,
+                },
+            ],
+        );
         let p = reader.pin().unwrap();
         let stats = worth_query_ops::OpsHome::new(&home).diagnostics();
         let (rows, edges) = stats.reach_visits();
@@ -53,11 +61,14 @@ fn memo_records_empty_union_tails_and_ignores_unvisited_ranges_after_reopen() {
     let home = open(&disk);
     let who = principal(&home, "picker", OWNER);
     let s = home.session(who).unwrap();
-    let v = edit(&s, |w| {
-        let v = tasks(w, 5)?;
-        w.relate::<AuthoredBefore>(v[0], v[1])?;
-        Ok(v)
-    });
+    let v = edit(&s, vec![PickOrderOp::SeedTasks { count: 5 }]);
+    edit(
+        &s,
+        vec![PickOrderOp::RelateAuthored {
+            from: v[0],
+            to: v[1],
+        }],
+    );
     let ask = |home: &Home<Stockroom>| {
         let pin = home.session(who).unwrap().pin().unwrap();
         let ask = || home.save::<Answer>(&pin, Precedes(v[0], v[2])).unwrap();
@@ -72,14 +83,32 @@ fn memo_records_empty_union_tails_and_ignores_unvisited_ranges_after_reopen() {
     let s = home.session(who).unwrap();
     assert_eq!(ask(&home), (false, 0));
     // The reopened memo observed the target's rank, not its other fields.
-    edit(&s, |w| w.set(v[2], PickTask::START, Some(v[0])));
+    edit(
+        &s,
+        vec![PickOrderOp::SetStart {
+            task: v[2],
+            start: Some(v[0]),
+        }],
+    );
     assert_eq!(ask(&home), (false, 0));
-    edit(&s, |w| w.set(v[2], PickTask::RANK, 5));
+    edit(
+        &s,
+        vec![PickOrderOp::SetRank {
+            task: v[2],
+            rank: 5,
+        }],
+    );
     assert_eq!(ask(&home), (false, 1));
     let before = worth_query_ops::OpsHome::new(&home)
         .diagnostics()
         .rank_reads();
-    edit(&s, |w| w.relate::<AuthoredBefore>(v[3], v[4]));
+    edit(
+        &s,
+        vec![PickOrderOp::RelateAuthored {
+            from: v[3],
+            to: v[4],
+        }],
+    );
     assert_eq!(
         worth_query_ops::OpsHome::new(&home)
             .diagnostics()
@@ -88,7 +117,13 @@ fn memo_records_empty_union_tails_and_ignores_unvisited_ranges_after_reopen() {
         2
     );
     assert_eq!(ask(&home), (false, 0));
-    edit(&s, |w| w.relate::<AisleBefore>(v[1], v[2]));
+    edit(
+        &s,
+        vec![PickOrderOp::RelateAisle {
+            from: v[1],
+            to: v[2],
+        }],
+    );
     assert_eq!(ask(&home), (true, 1));
     assert_eq!(ask(&home), (true, 0));
 }
@@ -127,15 +162,22 @@ fn reach_vector_agrees_with_both_models() {
     let ranked =
         include_str!("../../../../../../proofs/lean/composition/ranked_reach/RankedReach.lean");
     let (_home, s, v) = world(4);
-    edit(&s, |w| {
-        for (id, rank) in v.iter().zip(numbers(definition(ranked, "hints"))) {
-            w.set(*id, PickTask::RANK, rank)?;
-        }
-        let edges = numbers(definition(ranked, "mixed"));
-        let index = |at: usize| v[edges[at] as usize];
-        w.relate::<AuthoredBefore>(index(0), index(1))?;
-        w.relate::<AisleBefore>(index(2), index(3))
+    let mut ops: Vec<PickOrderOp> = v
+        .iter()
+        .zip(numbers(definition(ranked, "hints")))
+        .map(|(&task, rank)| PickOrderOp::SetRank { task, rank })
+        .collect();
+    let edges = numbers(definition(ranked, "mixed"));
+    let index = |at: usize| v[edges[at] as usize];
+    ops.push(PickOrderOp::RelateAuthored {
+        from: index(0),
+        to: index(1),
     });
+    ops.push(PickOrderOp::RelateAisle {
+        from: index(2),
+        to: index(3),
+    });
+    edit(&s, ops);
     let p = s.pin().unwrap();
     let yes = u64::from(p.reaches::<PickOrder>(v[0], v[2]).unwrap());
     let no = u64::from(p.reaches::<PickOrder>(v[0], v[3]).unwrap());
@@ -173,12 +215,25 @@ fn seeded_link_and_unlink_sequence_agrees_with_transitive_closure() {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
         let a = (seed >> 32) as usize % 7;
         let b = a + 1 + (seed >> 48) as usize % (7 - a);
-        edit(&s, |w| match ((a + b).is_multiple_of(2), edges[a][b]) {
-            (true, false) => w.relate::<AuthoredBefore>(v[a], v[b]),
-            (false, false) => w.relate::<AisleBefore>(v[a], v[b]),
-            (true, true) => w.unrelate::<AuthoredBefore>(v[a], v[b]),
-            (false, true) => w.unrelate::<AisleBefore>(v[a], v[b]),
-        });
+        let op = match ((a + b).is_multiple_of(2), edges[a][b]) {
+            (true, false) => PickOrderOp::RelateAuthored {
+                from: v[a],
+                to: v[b],
+            },
+            (false, false) => PickOrderOp::RelateAisle {
+                from: v[a],
+                to: v[b],
+            },
+            (true, true) => PickOrderOp::UnrelateAuthored {
+                from: v[a],
+                to: v[b],
+            },
+            (false, true) => PickOrderOp::UnrelateAisle {
+                from: v[a],
+                to: v[b],
+            },
+        };
+        edit(&s, vec![op]);
         edges[a][b] = !edges[a][b];
         let mut paths = edges;
         for k in 0..8 {
@@ -211,7 +266,10 @@ fn a_reach_installed_for_other_callers_is_not_a_producer_input() {
     let s = home.session(principal(&home, "picker", OWNER)).unwrap();
     let before = s.pin().unwrap().commit();
     let result = s
-        .act(Run::fresh(s.principal(), Edit {}), |w, _| tasks(w, 1))
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![PickOrderOp::SeedTasks { count: 1 }])
+                .unwrap(),
+        }))
         .and_then(Acted::executed);
     assert!(matches!(
         result,

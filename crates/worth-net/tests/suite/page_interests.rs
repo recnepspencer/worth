@@ -1,18 +1,19 @@
 //! A commit wakes the reactor for a stream only when it changes what the
 //! stream's own query reads, whatever else its reader may see.
 use super::bank::*;
-use bank_program::{Bank, Customer, Minimum, Update};
+use bank_program::{BankOp, Minimum, Update};
 use std::time::Duration;
 use worth_net::*;
-use worth_query_host::{Draft, Error, Run};
+use worth_query_decl::BoundedVec;
+use worth_query_host::Run;
 
-fn commit(w: &World, change: impl Fn(&mut Draft<'_, Bank, Update>) -> Result<(), Error>) -> Test {
+fn commit(w: &World, op: BankOp) -> Test {
     w.home
         .session(w.author)?
-        .act(Run::fresh(w.author, Update {}), |d, _| {
-            d.in_scope(SCOPE);
-            change(d)
-        })?
+        .act(Run::fresh(Update {
+            scope: None,
+            ops: BoundedVec::new(vec![op])?,
+        }))?
         .executed()?;
     Ok(())
 }
@@ -34,8 +35,14 @@ fn a_commit_to_a_table_or_field_the_stream_does_not_read_never_wakes_it() -> Tes
         s.step(id, &[], None)?;
     }
     for number in 2..10 {
-        commit(&w, |d| d.insert(Customer { number }).map(drop))?;
-        commit(&w, |d| d.set(w.row, bank_program::Account::NOTE, number))?;
+        commit(&w, BankOp::InsertCustomer { number })?;
+        commit(
+            &w,
+            BankOp::SetNote {
+                account: w.row,
+                note: number,
+            },
+        )?;
         assert!(!woken(&mut s)?, "an unread table or field woke the stream");
     }
     w.balance(61)?;

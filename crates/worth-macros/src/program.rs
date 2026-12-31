@@ -50,7 +50,9 @@ impl Kind {
 }
 
 mod parse;
+mod resources;
 use parse::Program;
+use resources::emit_resources;
 
 /// `types` in tuples of [`WIDTH`], at least one, the last filled with `()`.
 fn sixteens(mut types: Vec<TokenStream>) -> Vec<TokenStream> {
@@ -189,6 +191,7 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
         version,
         imports,
         declared,
+        resources,
         floors,
         authorization,
         face_of,
@@ -200,6 +203,8 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
 
     if let Some(behind) = face_of {
         let whole = quote!(<#behind as ::worth_query_decl::WorthProgram>);
+        let behind_scope = quote!(<#behind as ::worth_query_decl::lowering::ProgramScope>);
+        let (res_scope, res_impls) = emit_resources(&ident, &resources, kind);
         return Ok(quote! {
             #places
             #locations
@@ -208,14 +213,23 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
                 type Kind = ::worth_query_decl::__macro::ScopeKind<true>;
                 const OWN: ::worth_query_decl::lowering::ProgramParts = #whole::PARTS;
                 fn register_reductions<V: ::worth_query_decl::lowering::ReductionRegistry>(registry: &mut V) {
-                    <#behind as ::worth_query_decl::lowering::ProgramScope>::register_reductions(registry);
+                    #behind_scope::register_reductions(registry);
                 }
                 fn register_folds<V: ::worth_query_decl::lowering::FoldRegistry>(registry: &mut V) {
-                    <#behind as ::worth_query_decl::lowering::ProgramScope>::register_folds(registry);
+                    #behind_scope::register_folds(registry);
                 }
                 type Declared = #listed;
                 type Parts = #parts;
+                #res_scope
             }
+            #res_impls
+            const _: () = {
+                const fn _same_resources<T>(_: ::core::marker::PhantomData<(T, T)>) {}
+                _same_resources::<#behind_scope::Resources>(::core::marker::PhantomData::<(
+                    <#ident as ::worth_query_decl::lowering::ProgramScope>::Resources,
+                    #behind_scope::Resources,
+                )>);
+            };
             impl ::worth_query_decl::lowering::FaceOf<::worth_query_decl::lowering::Behind<#behind>> for #ident {}
             impl ::worth_query_decl::WorthProgram for #ident {
                 const NAME: &'static str = #whole::NAME;
@@ -227,6 +241,7 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
         });
     }
 
+    let (res_scope, res_impls) = emit_resources(&ident, &resources, kind);
     let floor_entries = floors.iter().map(|(index, rule_name)| {
         quote!({
             const fn declared<P: ::worth_query_decl::lowering::Declares<::worth_query_decl::lowering::Reduction, #index>>() {}
@@ -263,7 +278,9 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
             };
             type Declared = #listed;
             type Parts = #parts;
+            #res_scope
         }
+        #res_impls
     };
     if kind == Kind::Part {
         return Ok(quote! {

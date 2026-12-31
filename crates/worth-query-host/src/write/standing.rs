@@ -8,7 +8,7 @@ use worth_id::{BranchId, EntityId};
 use super::Draft;
 use crate::Error;
 
-impl<P, A> Draft<'_, P, A> {
+impl<P: worth_query_decl::lowering::ProgramScope, A> Draft<'_, P, A> {
     #[inline]
     pub(crate) fn require_principal_key_active_inner(
         &mut self,

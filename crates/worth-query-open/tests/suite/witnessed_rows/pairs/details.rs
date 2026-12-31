@@ -10,7 +10,13 @@ use worth_query_ops::{OpsReadExt, OpsSessionExt, PinnedSnapshotOpsExt};
 fn priced(cost: i64) -> (Shop, Vec<EntityRef<Block>>, [Session<Floor>; 2]) {
     let shop = Shop::new();
     let ids = shop.insert(&[OWNERS[0], OWNERS[1]].map(|owner| (owner, cube([0.0; 3], 1.0))));
-    edit(&shop.author, |d| d.set(ids[0], Block::COST, cost));
+    edit(
+        &shop.author,
+        vec![FloorOp::SetCost {
+            block: ids[0],
+            cost,
+        }],
+    );
     let buyer = [Ability::Read, Ability::ReadSensitive];
     let readers = [
         shop.reader("reader", &buyer[..1], &OWNERS),
@@ -47,7 +53,13 @@ fn a_reader_without_the_right_sees_one_row_whether_its_price_failed_or_not() {
 fn a_new_cost_prices_the_pair_again_without_deciding_it_again() {
     let (shop, ids, [_, buyer]) = priced(5);
     shop.runs.take();
-    edit(&shop.author, |d| d.set(ids[1], Block::COST, 3));
+    edit(
+        &shop.author,
+        vec![FloorOp::SetCost {
+            block: ids[1],
+            cost: 3,
+        }],
+    );
     let (decided, priced) = shop.runs.take();
     assert_eq!((decided.len(), priced.len()), (0, 1));
     let new = Disclosed::Present(Detailed::Computed(16));
@@ -57,7 +69,13 @@ fn a_new_cost_prices_the_pair_again_without_deciding_it_again() {
 #[test]
 fn a_pair_that_cannot_be_decided_is_a_gap_and_its_commit_lands() {
     let (shop, ids, [reader, _]) = priced(5);
-    edit(&shop.author, |d| d.set(ids[0], Block::LOAD, -1));
+    edit(
+        &shop.author,
+        vec![FloorOp::SetLoad {
+            block: ids[0],
+            load: -1,
+        }],
+    );
     for block in &ids {
         let (rows, gaps) = near(&reader.pin().unwrap(), *block);
         assert!(rows.is_empty());
@@ -67,7 +85,13 @@ fn a_pair_that_cannot_be_decided_is_a_gap_and_its_commit_lands() {
         assert_eq!(gap.producer, FindNear::NAME);
         assert_eq!(gap.refusal::<FindNear>().unwrap(), Some(Unloaded::NoLoad));
     }
-    edit(&shop.author, |d| d.set(ids[0], Block::LOAD, 4));
+    edit(
+        &shop.author,
+        vec![FloorOp::SetLoad {
+            block: ids[0],
+            load: 4,
+        }],
+    );
     let (rows, gaps) = near(&reader.pin().unwrap(), ids[1]);
     assert_eq!((rows.len(), gaps), (1, vec![]));
 }
@@ -86,7 +110,13 @@ fn every_reader_is_told_exactly_what_lean_tells_it() {
     for (world, told) in worlds.chunks(4).zip(told.chunks(3)) {
         let (shop, ids, _) = priced(if world[3] == 1 { -1 } else { 2 });
         if world[2] == 1 {
-            edit(&shop.author, |d| d.set(ids[0], Block::LOAD, -1));
+            edit(
+                &shop.author,
+                vec![FloorOp::SetLoad {
+                    block: ids[0],
+                    load: -1,
+                }],
+            );
         }
         let scopes = (0..2).filter(|at| world[0] & (1 << at) != 0);
         let scopes: Vec<_> = scopes.map(|at| OWNERS[at]).collect();
@@ -142,7 +172,13 @@ fn told_through(costs: [i64; 3]) -> (Vec<String>, usize) {
         .unwrap();
     let mut told = Vec::new();
     for cost in costs {
-        edit(&shop.author, |d| d.set(ids[0], Block::COST, cost));
+        edit(
+            &shop.author,
+            vec![FloorOp::SetCost {
+                block: ids[0],
+                cost,
+            }],
+        );
         let expected = match cost {
             cost if cost < 0 => Detailed::Failed(Unpriced::NoPrice),
             cost => Detailed::Computed((cost + 2) * 2),

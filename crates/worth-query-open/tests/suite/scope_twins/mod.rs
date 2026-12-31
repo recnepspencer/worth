@@ -13,10 +13,11 @@ use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
-    WorthAction, WorthEntity, WorthIndex, WorthProjection, WorthQuery,
+    WorthEntity, WorthIndex, WorthProjection, WorthQuery,
 };
 use worth_query_host::{
-    Acted, Draft, Error, GrantTarget, Home, Pace, Run, Session, Side, SnapshotRead, MAIN,
+    Acted, Draft, Error, GrantTarget, Home, InstalledAction, Pace, Run, Session, Side,
+    SnapshotRead, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::QueryPlan;
@@ -45,9 +46,76 @@ pub struct Ranked {
     pub rank: i64,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "twin.edit", writes(Item, Links))]
-pub struct Edit {}
+#[worth_query_host::action(name = "twin.seed_scope", writes(Item, Links))]
+pub fn seed_scope(
+    w: &mut Draft<'_, Twin, SeedScope>,
+    scope: ScopeKey,
+) -> Result<Vec<EntityRef<Item>>, Error> {
+    w.in_scope(scope);
+    let rows = (0..14_i64)
+        .map(|i| {
+            w.insert(Item {
+                code: i % 3,
+                rank: i % 2,
+                weight: i % 4 / 3,
+                body: text(WORDS[i as usize % 4]),
+                risk: i,
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    for (at, &row) in rows.iter().enumerate() {
+        for step in [1, 4, 5] {
+            w.relate::<Links>(row, rows[(at + step) % rows.len()])?;
+        }
+    }
+    Ok(rows)
+}
+
+#[worth_query_host::action(name = "twin.move_batch", writes(Item))]
+pub fn move_batch(
+    w: &mut Draft<'_, Twin, MoveBatch>,
+    rows: worth_query_decl::BoundedVec<EntityRef<Item>, 4096>,
+    scopes: worth_query_decl::BoundedVec<ScopeKey, 4096>,
+) -> Result<(), Error> {
+    for (row, scope) in rows
+        .as_slice()
+        .iter()
+        .cloned()
+        .zip(scopes.as_slice().iter().cloned())
+    {
+        w.move_scope(row, scope)?;
+    }
+    Ok(())
+}
+
+#[worth_query_host::action(name = "twin.set_item_field", writes(Item))]
+pub fn set_item_field(
+    w: &mut Draft<'_, Twin, SetItemField>,
+    row: EntityRef<Item>,
+    field: u8,
+    value: i64,
+) -> Result<(), Error> {
+    match field {
+        0 => w.set(row, Item::CODE, value),
+        1 => w.set(row, Item::RANK, value),
+        2 => w.set(row, Item::WEIGHT, value),
+        _ => w.set(row, Item::BODY, text(WORDS[value as usize])),
+    }
+}
+
+#[worth_query_host::action(name = "twin.set_risk_and_link", writes(Item, Links))]
+pub fn set_risk_and_link(
+    w: &mut Draft<'_, Twin, SetRiskAndLink>,
+    row: EntityRef<Item>,
+    risk: i64,
+    link_to: Option<EntityRef<Item>>,
+) -> Result<(), Error> {
+    w.set(row, Item::RISK, risk)?;
+    if let Some(target) = link_to {
+        w.relate::<Links>(row, target)?;
+    }
+    Ok(())
+}
 
 #[derive(WorthIndex)]
 #[worth(name = "twin.codes", on = Item, ordered(code))]
@@ -82,7 +150,11 @@ worth_program! {
 
 
 
-    declare: [Codes, Text, Item, Edit, InCodes, FromCode, Everything, Links],
+    declare: [
+        Codes, Text, Item,
+        SeedScope, MoveBatch, SetItemField, SetRiskAndLink,
+        InCodes, FromCode, Everything, Links
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -117,11 +189,13 @@ impl Rng {
     }
 }
 
-fn act<R>(
-    who: &Session<Twin>,
-    mut edit: impl FnMut(&mut Draft<'_, Twin, Edit>) -> Result<R, Error>,
-) -> Result<R, Error> {
-    (who.act(Run::fresh(who.principal(), Edit {}), |draft, _| edit(draft)))
+fn act<A>(who: &Session<Twin>, input: A) -> Result<A::Output, Error>
+where
+    Twin: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
+    A: InstalledAction<Twin, Refusal = Error>
+        + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
+{
+    who.act(Run::fresh(input))
         .and_then(Acted::executed)
         .map(|(value, _)| value)
 }
@@ -149,29 +223,7 @@ fn world() -> World {
         }
     }
     let (editor, reader) = (home.session(editor).unwrap(), home.session(reader).unwrap());
-    let insert = |scope| {
-        act(&editor, |w| {
-            w.in_scope(scope);
-            let rows = (0..14_i64)
-                .map(|i| {
-                    w.insert(Item {
-                        code: i % 3,
-                        rank: i % 2,
-                        weight: i % 4 / 3,
-                        body: text(WORDS[i as usize % 4]),
-                        risk: i,
-                    })
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            for (at, &row) in rows.iter().enumerate() {
-                for step in [1, 4, 5] {
-                    w.relate::<Links>(row, rows[(at + step) % rows.len()])?;
-                }
-            }
-            Ok(rows)
-        })
-        .unwrap()
-    };
+    let insert = |scope| act(&editor, SeedScope { scope }).unwrap();
     let (rows, hidden) = (insert(SCOPE), insert(HIDDEN[0]));
     World {
         disk,
@@ -189,27 +241,33 @@ impl World {
     }
 
     fn place(&self, rows: &[EntityRef<Item>], rng: &mut Rng, among: &[ScopeKey]) {
-        act(&self.editor, |w| {
-            for &row in rows {
-                if rng.below(2) == 0 {
-                    w.move_scope(row, among[rng.below(among.len())])?;
-                }
+        let mut to_move = Vec::new();
+        let mut scopes = Vec::new();
+        for &row in rows {
+            if rng.below(2) == 0 {
+                to_move.push(row);
+                scopes.push(among[rng.below(among.len())]);
             }
-            Ok(())
-        })
+        }
+        act(
+            &self.editor,
+            MoveBatch {
+                rows: worth_query_decl::BoundedVec::new(to_move).unwrap(),
+                scopes: worth_query_decl::BoundedVec::new(scopes).unwrap(),
+            },
+        )
         .unwrap();
     }
 
     fn set(&self, row: usize, field: usize, value: i64) {
-        act(&self.editor, |w| {
-            let at = self.rows[row];
-            match field {
-                0 => w.set(at, Item::CODE, value),
-                1 => w.set(at, Item::RANK, value),
-                2 => w.set(at, Item::WEIGHT, value),
-                _ => w.set(at, Item::BODY, text(WORDS[value as usize])),
-            }
-        })
+        act(
+            &self.editor,
+            SetItemField {
+                row: self.rows[row],
+                field: field as u8,
+                value,
+            },
+        )
         .unwrap();
     }
 }
@@ -275,23 +333,24 @@ fn a_merge_of_rows_both_sides_moved_holds_each_row_once_in_its_place() {
             world.editor.branches().switch(side).unwrap();
             world.set(12, 1, 6);
         }
-        act(&moved.editor, |w| {
-            moved
-                .rows
-                .iter()
-                .try_for_each(|&row| w.move_scope(row, SEEN[2]))
-        })
+        act(
+            &moved.editor,
+            MoveBatch {
+                rows: worth_query_decl::BoundedVec::new(moved.rows.clone()).unwrap(),
+                scopes: worth_query_decl::BoundedVec::new(vec![SEEN[2]; moved.rows.len()]).unwrap(),
+            },
+        )
         .unwrap();
         for world in [&moved, &still] {
             world.editor.branches().switch(MAIN).unwrap();
         }
-        act(&moved.editor, |w| {
-            moved
-                .rows
-                .iter()
-                .take(9)
-                .try_for_each(|&row| w.move_scope(row, SEEN[1]))
-        })
+        act(
+            &moved.editor,
+            MoveBatch {
+                rows: worth_query_decl::BoundedVec::new(moved.rows[..9].to_vec()).unwrap(),
+                scopes: worth_query_decl::BoundedVec::new(vec![SEEN[1]; 9]).unwrap(),
+            },
+        )
         .unwrap();
         let review = moved
             .editor

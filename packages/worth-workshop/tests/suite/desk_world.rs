@@ -145,11 +145,6 @@ impl World {
     /// A desk whose home is `id`, reading time from `clock` and signing
     /// leases with the key `leases` keeps.
     pub fn open_as(id: HomeId, clock: Arc<ManualClock>, leases: Arc<LeaseCustody>) -> Test<Self> {
-        let (identity, _) = worth_query_open::HomeBuilder::<Identity>::new(
-            RamMedia::new(&RamDisk::new()),
-            config(IDP, &clock),
-        )
-        .open()?;
         let provider: Arc<dyn KeyProvider> = Arc::new(LocalKmsProvider::from_master_key(
             MasterKey::hybrid([17; 32]),
         ));
@@ -158,6 +153,12 @@ impl World {
             scope: KmsScope::new("workshop.idp")?,
             home: IDP,
         };
+        let (identity, _) = worth_query_open::HomeBuilder::<Identity>::new(
+            RamMedia::new(&RamDisk::new()),
+            config(IDP, &clock),
+        )
+        .provide(custody.clone())
+        .open()?;
         let sso = SsoConfig::new(ORIGIN)?
             .login_ui("/login")
             .audience(AUDIENCE);
@@ -219,7 +220,6 @@ impl World {
     pub fn submit(&self, number: u64) -> Test<JobId> {
         self.draft(number)?;
         Ok(PurchaseDesk::submit(
-            self.desk.jobs(),
             &self.buyer_session()?,
             number,
             self.delegation,

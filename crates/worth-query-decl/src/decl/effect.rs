@@ -4,12 +4,37 @@ use std::any::TypeId;
 
 /// One message type a program sends. Its destination and operation belong
 /// to the host; which worker delivers it is no part of the program.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct EffectDecl(TypeId);
+#[derive(Clone, Copy, Debug)]
+pub struct EffectDecl {
+    id: TypeId,
+    lane: Option<(u64, u64)>,
+}
+
+impl PartialEq for EffectDecl {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for EffectDecl {}
 
 impl EffectDecl {
     pub const fn of<E: 'static>() -> Self {
-        Self(TypeId::of::<E>())
+        Self {
+            id: TypeId::of::<E>(),
+            lane: None,
+        }
+    }
+
+    pub const fn of_effect<E: WorthEffect>() -> Self {
+        Self {
+            id: TypeId::of::<E>(),
+            lane: Some((E::DESTINATION, E::OPERATION)),
+        }
+    }
+
+    pub const fn lane(self) -> Option<(u64, u64)> {
+        self.lane
     }
 }
 

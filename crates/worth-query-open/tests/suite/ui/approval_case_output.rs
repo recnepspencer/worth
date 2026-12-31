@@ -26,8 +26,10 @@ const ONE: QuorumExpr = QuorumExpr::AtLeast {
 };
 
 #[derive(WorthAction)]
-#[worth(name = "plant.release", writes(Part), quorum = ONE, approves = Inspect)]
-pub struct Release {}
+#[worth(name = "plant.release", subject = part, writes(Part), quorum = ONE, approves = Inspect)]
+pub struct Release {
+    pub part: worth_query_decl::EntityRef<Part>,
+}
 
 worth_program! {
     pub struct Plant;

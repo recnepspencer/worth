@@ -9,12 +9,7 @@ impl Release {
     }
     fn born(&self, writer: &Session<Program>) -> [EntityRef<Entry>; 2] {
         writer
-            .act(Run::fresh(writer.principal(), Edit {}), |d, _| {
-                Ok([
-                    d.insert(Entry { amount: 10 })?,
-                    d.insert(Entry { amount: 20 })?,
-                ])
-            })
+            .act(Run::fresh(Edit {}))
             .and_then(Acted::executed)
             .unwrap()
             .0
@@ -31,13 +26,31 @@ fn rows_created_on_the_source_are_signed_and_released_in_one_commit() {
     let r = Release::new();
     let [part, material] = r.source_born();
     let p = r
-        .signed_with(1, |d| {
-            assert_eq!(d.get_row(part)?.unwrap().amount, 10);
-            d.set(part, Entry::AMOUNT, 11)?;
-            d.put(material, Entry { amount: 21 })?;
-            d.relate::<Cites>(part, material)?;
-            d.relate::<Cites>(r.rows[2], part)
-        })
+        .signed_with(
+            1,
+            vec![
+                SignOp::CheckAmount {
+                    row: part,
+                    expected: 10,
+                },
+                SignOp::SetAmount {
+                    row: part,
+                    amount: 11,
+                },
+                SignOp::SetAmount {
+                    row: material,
+                    amount: 21,
+                },
+                SignOp::RelateCites {
+                    from: part,
+                    to: material,
+                },
+                SignOp::RelateCites {
+                    from: r.rows[2],
+                    to: part,
+                },
+            ],
+        )
         .unwrap();
     let main = r.actor.pin().unwrap();
     r.approve(&p);
@@ -76,9 +89,21 @@ fn rows_of_an_unmerged_branch_stay_absent_to_the_signing_action() {
     r.writers[1].branches().switch(elsewhere).unwrap();
     let [stranger, _] = r.born(&r.writers[1]);
     let [part, _] = r.source_born();
-    let set = r.signed_with(1, |d| d.set(stranger, Entry::AMOUNT, 1));
+    let set = r.signed_with(
+        1,
+        vec![SignOp::SetAmount {
+            row: stranger,
+            amount: 1,
+        }],
+    );
     assert!(matches!(set, Err(ref __e) if __e.not_found() == Some(stranger.id())));
-    let related = r.signed_with(1, |d| d.relate::<Cites>(part, stranger));
+    let related = r.signed_with(
+        1,
+        vec![SignOp::RelateCites {
+            from: part,
+            to: stranger,
+        }],
+    );
     assert!(matches!(related, Err(ref __e) if __e.not_found() == Some(stranger.id())));
 }
 
@@ -87,7 +112,13 @@ fn a_source_that_moves_after_staging_releases_none_of_its_rows() {
     let r = Release::new();
     let [part, _] = r.source_born();
     let p = r
-        .signed_with(1, |d| d.set(part, Entry::AMOUNT, 11))
+        .signed_with(
+            1,
+            vec![SignOp::SetAmount {
+                row: part,
+                amount: 11,
+            }],
+        )
         .unwrap();
     r.approve(&p);
     let stage = r.stage(&p);
@@ -104,7 +135,7 @@ fn a_signature_covers_the_values_written_to_new_rows() {
     let r = Release::new();
     let [part, _] = r.source_born();
     let write = |amount| {
-        r.signed_with(1, |d| d.set(part, Entry::AMOUNT, amount))
+        r.signed_with(1, vec![SignOp::SetAmount { row: part, amount }])
             .unwrap()
     };
     let (shown, swapped) = (write(11), write(12));

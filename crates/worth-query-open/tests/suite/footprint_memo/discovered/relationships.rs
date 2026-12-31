@@ -1,44 +1,81 @@
 use super::*;
+use worth_query_ops::OpsReadExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
-use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
 #[test]
 fn keyed_children_follow_the_owner_across_preview_and_commit() {
     let home = open(&RamDisk::new());
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let (a, b) = edit(&s, |d| {
-        let mut d = d.subaction::<Edit>();
-        Ok((d.insert(Node { value: 1 })?, d.insert(Node { value: 2 })?))
-    });
+    let seeded = edit(
+        &s,
+        vec![
+            BatchOp::Edit(EditOp::InsertNode {
+                scope_raw: None,
+                value: 1,
+            }),
+            BatchOp::Edit(EditOp::InsertNode {
+                scope_raw: None,
+                value: 2,
+            }),
+        ],
+    );
+    let (a, b) = (seeded.nodes[0], seeded.nodes[1]);
     let observe = || total(&home, &s.pin().unwrap(), &Tally::Keyed(a));
     assert_eq!(observe(), (1, 0));
-    let insert = |d: &mut Draft<'_, Parts, Batch>, parent| {
-        d.subaction::<Edit>()
-            .insert_child(parent, b"x", Child { parent, value: 3 })
+    let insert_op = |parent| {
+        BatchOp::Edit(EditOp::InsertChild {
+            scope_raw: None,
+            parent,
+            key: worth_query_decl::BoundedString::new("x").unwrap(),
+            value: 3,
+        })
     };
     // A new child under another owner leaves this absence valid.
-    let other = edit(&s, |d| insert(d, b));
+    let other = edit(&s, vec![insert_op(b)]).children[0];
     assert_eq!(observe(), (0, 0));
-    edit(&s, |d| d.subaction::<Edit>().set(other, Child::VALUE, 9));
+    edit(
+        &s,
+        vec![BatchOp::Edit(EditOp::SetChildValue {
+            child: other,
+            value: 9,
+        })],
+    );
     assert_eq!(observe(), (0, 0));
     s.preview(
-        worth_query_host::Run::fresh(s.principal(), Batch {}),
-        |d, _| insert(d, a),
-        |id, p| {
-            assert_eq!(p.get_child::<Child>(a, b"x")?, Some(id));
+        worth_query_host::Run::fresh(Batch {
+            ops: worth_query_decl::BoundedVec::new(vec![insert_op(a)]).unwrap(),
+        }),
+        |out, p| {
+            let id = out.children[0];
+            assert_eq!(p.get_child::<Child>(a, &TextKey::new("x"))?, Some(id));
             Ok(())
         },
     )
     .unwrap();
     assert_eq!(observe(), (0, 0));
-    let id = edit(&s, |d| insert(d, a));
+    let id = edit(&s, vec![insert_op(a)]).children[0];
     assert_eq!(observe(), (1, 1));
     let pin = s.pin().unwrap();
-    assert_eq!(pin.get_child::<Child>(a, b"x").unwrap(), Some(id));
-    assert_eq!(pin.get_child::<Child>(a, b"y").unwrap(), None);
-    edit(&s, |d| d.subaction::<Edit>().delete(other));
+    assert_eq!(
+        pin.get_child::<Child>(a, &TextKey::new("x")).unwrap(),
+        Some(id)
+    );
+    assert_eq!(pin.get_child::<Child>(a, &TextKey::new("y")).unwrap(), None);
+    edit(
+        &s,
+        vec![BatchOp::Edit(EditOp::DeleteChild {
+            scope_raw: None,
+            child: other,
+        })],
+    );
     assert_eq!(observe(), (0, 1));
-    edit(&s, |d| d.subaction::<Edit>().delete(id));
+    edit(
+        &s,
+        vec![BatchOp::Edit(EditOp::DeleteChild {
+            scope_raw: None,
+            child: id,
+        })],
+    );
     assert_eq!(observe(), (0, 0)); // The original absence is valid again.
 }
 
@@ -51,16 +88,17 @@ fn lazy_attachment_reads_are_bounded_released_and_skipped_on_hits() {
     let mut writer = s.upload_blob().unwrap();
     writer.push(b"abcd").unwrap();
     let upload = writer.commit().unwrap();
-    let id = edit(&s, |d| {
-        let mut d = d.subaction::<Edit>();
-        let id = d.insert(Vault {
-            label: crate::suite::fixture::text("v"),
-            pin: None,
-            drawing: None,
-        })?;
-        d.attach_blob(id, Vault::DRAWING, upload)?;
-        Ok(id)
-    });
+    let blob = InlineBytes::new(
+        worth_query_decl::lowering::encode_column(&upload)
+            .unwrap()
+            .as_bytes(),
+    )
+    .unwrap();
+    let id = edit(
+        &s,
+        vec![BatchOp::Edit(EditOp::InsertVaultWithBlob { blob })],
+    )
+    .vaults[0];
     let drawing = u64::from(u32::from_le_bytes(*b"abcd"));
     let observe = |home: &Home<Parts>| {
         let pin = home.session(actor).unwrap().pin().unwrap();
@@ -103,13 +141,8 @@ fn lazy_attachment_reads_are_bounded_released_and_skipped_on_hits() {
 fn incoming_discovery_follows_only_the_returned_rows_in_a_composed_batch() {
     let home = open(&RamDisk::new());
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let (from, to) = edit(&s, |d| {
-        let mut rows = d.subaction::<Edit>();
-        let from = rows.insert(Node { value: 4 })?;
-        let to = rows.insert(Node { value: 7 })?;
-        d.subaction::<Connect>().relate::<Link>(from, to)?;
-        Ok((from, to))
-    });
+    let seeded = edit(&s, vec![BatchOp::SeedIncomingPair]);
+    let (from, to) = (seeded.nodes[0], seeded.nodes[1]);
     let observe = || {
         let pin = s.pin().unwrap();
         let ask = || pin.once::<Total>(Tally::Incoming(to)).unwrap();
@@ -117,11 +150,23 @@ fn incoming_discovery_follows_only_the_returned_rows_in_a_composed_batch() {
         (ran, value)
     };
     assert_eq!(observe(), (1, 4));
-    edit(&s, |d| d.subaction::<Edit>().set(to, Node::VALUE, 11));
+    edit(
+        &s,
+        vec![BatchOp::Edit(EditOp::SetNodeValue {
+            node: to,
+            value: 11,
+        })],
+    );
     assert_eq!(observe(), (0, 4));
-    edit(&s, |d| d.subaction::<Edit>().set(from, Node::VALUE, 12));
+    edit(
+        &s,
+        vec![BatchOp::Edit(EditOp::SetNodeValue {
+            node: from,
+            value: 12,
+        })],
+    );
     assert_eq!(observe(), (1, 12));
-    edit(&s, |d| d.subaction::<Connect>().unrelate::<Link>(from, to));
+    edit(&s, vec![BatchOp::Connect(ConnectOp::Unrelate { from, to })]);
     assert_eq!(observe(), (1, 0));
 }
 
@@ -139,13 +184,20 @@ fn a_hidden_child_and_an_absent_child_leave_the_same_public_reading() {
             GrantTarget::Scope(private),
         );
         let editor = home.session(writer).unwrap();
-        let (visible, hidden) = edit(&editor, |d| {
-            let mut d = d.subaction::<Edit>();
-            Ok((
-                d.insert(Node { value: 7 })?,
-                d.in_scope(private).insert(Node { value: 8 })?,
-            ))
-        });
+        let seeded = edit(
+            &editor,
+            vec![
+                BatchOp::Edit(EditOp::InsertNode {
+                    scope_raw: None,
+                    value: 7,
+                }),
+                BatchOp::Edit(EditOp::InsertNode {
+                    scope_raw: Some(private.get()),
+                    value: 8,
+                }),
+            ],
+        );
+        let (visible, hidden) = (seeded.nodes[0], seeded.nodes[1]);
         let observe = || {
             let pin = reader.pin().unwrap();
             let ask = || pin.once::<Single>(Tally::Node(visible)).unwrap();
@@ -155,23 +207,32 @@ fn a_hidden_child_and_an_absent_child_leave_the_same_public_reading() {
         let (ran, value, posture) = observe();
         assert_eq!((ran, value), (1, 7));
         let child = hidden_child.then(|| {
-            edit(&editor, |d| {
-                let row = Child {
+            edit(
+                &editor,
+                vec![BatchOp::Edit(EditOp::InsertChild {
+                    scope_raw: Some(private.get()),
                     parent: hidden,
+                    key: worth_query_decl::BoundedString::new("one").unwrap(),
                     value: 1,
-                };
-                d.subaction::<Edit>()
-                    .in_scope(private)
-                    .insert_child(hidden, b"one", row)
-            })
+                })],
+            )
+            .children[0]
         });
         assert_eq!(observe(), (0, 7, posture));
         let pin = reader.pin().unwrap();
-        assert_eq!(pin.get_child::<Child>(hidden, b"one").unwrap(), None);
+        assert_eq!(
+            pin.get_child::<Child>(hidden, &TextKey::new("one"))
+                .unwrap(),
+            None
+        );
         if let Some(child) = child {
-            edit(&editor, |d| {
-                d.subaction::<Edit>().in_scope(private).delete(child)
-            });
+            edit(
+                &editor,
+                vec![BatchOp::Edit(EditOp::DeleteChild {
+                    scope_raw: Some(private.get()),
+                    child,
+                })],
+            );
         }
         let (ran, value, next) = observe();
         assert_eq!((ran, value, next), (0, 7, posture));
@@ -207,28 +268,19 @@ fn cold_neighbour_comparison_reuses_shared_endpoints_and_detects_a_removed_link(
     let home = open(&disk);
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
-    let (root, owner, end) = edit(&s, |d| {
-        let mut rows = d.subaction::<Edit>();
-        let root = rows.insert(Node { value: 1 })?;
-        let ends = (0..8)
-            .map(|value| rows.insert(Node { value }))
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut last = root;
-        for value in 0..64 {
-            last = d.subaction::<Edit>().insert(Node { value })?;
-            let mut links = d.subaction::<Connect>();
-            links.relate::<Link>(root, last)?;
-            for &end in &ends {
-                links.relate::<Link>(last, end)?;
-            }
-        }
-        Ok((root, last, ends[0]))
-    });
+    let seeded = edit(&s, vec![BatchOp::SeedTwoHops]);
+    let (root, owner, end) = (seeded.nodes[0], seeded.nodes[1], seeded.nodes[2]);
     let question = Tally::TwoHops(root);
     assert_eq!(total(&home, &s.pin().unwrap(), &question), (1, 512));
     // The saved answer now has a different basis. Every adjacency must
     // still be checked even though the edit changes no edge.
-    edit(&s, |d| d.subaction::<Edit>().set(root, Node::VALUE, 2));
+    edit(
+        &s,
+        vec![BatchOp::Edit(EditOp::SetNodeValue {
+            node: root,
+            value: 2,
+        })],
+    );
     drop(s);
     home.close().unwrap();
     drop(home);
@@ -262,8 +314,12 @@ fn cold_neighbour_comparison_reuses_shared_endpoints_and_detects_a_removed_link(
         cost.bytes_total
     );
     drop(pin);
-    edit(&s, |d| {
-        d.subaction::<Connect>().unrelate::<Link>(owner, end)
-    });
+    edit(
+        &s,
+        vec![BatchOp::Connect(ConnectOp::Unrelate {
+            from: owner,
+            to: end,
+        })],
+    );
     assert_eq!(total(&home, &s.pin().unwrap(), &question), (1, 511));
 }

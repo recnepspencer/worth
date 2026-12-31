@@ -67,7 +67,7 @@ fn quoted_through() -> Quoting {
 /// What `home` quotes, and how many quotes it ran for it.
 fn quotes<P, W>(home: &Home<P>, who: EntityId) -> (i64, u64)
 where
-    P: Declares<Producer, W>,
+    P: worth_query_decl::lowering::ProgramScope + Declares<Producer, W>,
     W: WorthRecipe<Question = Quoting, Output = i64, Refusal = NoRefusal>,
 {
     let pin = home.session(who).unwrap().pin().unwrap();

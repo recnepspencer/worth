@@ -22,30 +22,32 @@ fn inserted_at_once(shop: &Shop, apart: f64) -> (Vec<[EntityRef<Block>; 2]>, u32
     });
     let mut most = 0;
     let rounds = (0..ROUNDS).map(|round| {
+        shop.hooks
+            .runs
+            .store(0, std::sync::atomic::Ordering::SeqCst);
         let start = Barrier::new(2);
         let insert = &|at: usize| {
             start.wait();
-            let mut runs = 0;
             let corner = [10.0 * round as f64, 10.0 * round as f64, apart * at as f64];
-            let block = edit(&writers[at], |d| {
-                runs += 1;
-                d.in_scope(OWNERS[at]).insert(Block {
+            edit(
+                &writers[at],
+                vec![FloorOp::InsertBlock {
+                    scope_raw: Some(OWNERS[at].get()),
                     area: cube(corner, 1.0),
                     load: 1,
                     cost: 1,
-                    thrust: 0,
-                })
-            });
-            (block, runs)
+                    run_hook: true,
+                }],
+            )
+            .blocks[0]
         };
         let blocks = thread::scope(|threads| {
             let running = [0, 1].map(|at| threads.spawn(move || insert(at)));
             running.map(|thread| thread.join().unwrap())
         });
-        blocks.map(|(block, runs)| {
-            most = most.max(runs);
-            block
-        })
+        let total = shop.hooks.runs.load(std::sync::atomic::Ordering::SeqCst) as u32;
+        most = most.max(total.div_ceil(2));
+        blocks
     });
     (rounds.collect(), most)
 }
@@ -81,26 +83,42 @@ fn committed_while_settling_again(apart: f64) -> usize {
     grant(&shop.home, ("writer on main", who), OWNER, on_main);
     let (reached, settling) = mpsc::channel();
     let (go_on, waiting) = mpsc::channel();
+    let pause_slot = shop.runs.pause.clone();
+    let author_session = shop.home.session(shop.author.principal()).unwrap();
     let mut pause = Some((reached, waiting));
-    let mut runs = 0;
+    shop.hooks
+        .runs
+        .store(0, std::sync::atomic::Ordering::SeqCst);
+    *shop.hooks.before_write.lock().unwrap() = Some(Box::new(move || {
+        if let Some(pause) = pause.take() {
+            // Crossed before it settles, so it must settle again.
+            edit(
+                &author_session,
+                vec![FloorOp::InsertBlock {
+                    scope_raw: Some(DENIED.get()),
+                    area: cube([0.0; 3], 1.0),
+                    load: 1,
+                    cost: 2,
+                    run_hook: false,
+                }],
+            );
+            *pause_slot.lock().unwrap() = Some(pause);
+        }
+    }));
     let (block, attempts) = thread::scope(|threads| {
         let writing = threads.spawn(|| {
-            let acted = writer.act(Run::fresh(who, Edit {}), |d, _| {
-                runs += 1;
-                if let Some(pause) = pause.take() {
-                    // Crossed before it settles, so it must settle again.
-                    shop.insert(&[(DENIED, cube([0.0; 3], 1.0))]);
-                    *shop.runs.pause.lock().unwrap() = Some(pause);
-                }
-                d.in_scope(OWNERS[0]).insert(Block {
+            let acted = writer.act(Run::fresh(Edit {
+                ops: worth_query_decl::BoundedVec::new(vec![FloorOp::InsertBlock {
+                    scope_raw: Some(OWNERS[0].get()),
                     area: cube([0.0; 3], 1.0),
                     load: 1,
                     cost: 1,
-                    thrust: 0,
-                })
-            });
-            let (block, committed) = acted.and_then(Acted::executed).unwrap();
-            (block, committed.attempts())
+                    run_hook: true,
+                }])
+                .unwrap(),
+            }));
+            let (out, committed) = acted.and_then(Acted::executed).unwrap();
+            (out.blocks[0], committed.attempts())
         });
         settling.recv().unwrap();
         let (landed, landing) = mpsc::channel();
@@ -116,6 +134,7 @@ fn committed_while_settling_again(apart: f64) -> usize {
         other.expect("a commit waited for the callback of another");
         wrote
     });
+    let runs = shop.hooks.runs.load(std::sync::atomic::Ordering::SeqCst);
     assert_eq!((runs, attempts), (1, 1));
     let (rows, _) = near(&shop.author.pin().unwrap(), block);
     rows.len()

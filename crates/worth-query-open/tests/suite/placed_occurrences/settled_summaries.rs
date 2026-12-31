@@ -12,14 +12,7 @@ fn placed_volumes_and_readiness_settle_with_the_summary_they_follow() {
     let s = engineer(&home);
     let who = s.principal();
     let assembly = assembly(&s);
-    let (bolt, plate, first) = edit(&s, |w| {
-        let bolt = define(w, Some(2))?;
-        let plate = define(w, None)?;
-        let first = instantiate(w, assembly, 1, bolt)?;
-        instantiate(w, assembly, 2, plate)?;
-        Ok((bolt, plate, first))
-    })
-    .unwrap();
+    let (bolt, plate, first) = act(&s, SeedTwoDefs { assembly }).unwrap();
     // An unsolved definition has no summary, so its occurrence no volume.
     assert_eq!(meeting(&s, 0.0, 500.0), [1]);
     assert_eq!(s.pin().unwrap().output::<Place>(first).unwrap(), Some(true));
@@ -35,10 +28,14 @@ fn placed_volumes_and_readiness_settle_with_the_summary_they_follow() {
     assert_eq!(meeting(&s, 103.0, 1.0), [1]);
 
     // Another definition's summary replaces it, and a retired one leaves none.
-    edit(&s, |w| {
-        w.unrelate::<Instantiates>(first, bolt)?;
-        w.relate::<Instantiates>(first, plate)
-    })
+    act(
+        &s,
+        RetargetOcc {
+            occurrence: first,
+            old: bolt,
+            new: plate,
+        },
+    )
     .unwrap();
     assert_eq!((placed(&s, true), placed(&s, false)), (vec![], vec![1, 2]));
     let retargeted = s.pin().unwrap().commit();
@@ -76,20 +73,18 @@ fn a_reader_of_a_summary_never_judges_the_one_being_replaced() {
     let who = s.principal();
     let assembly = assembly(&s);
     // One commit writes every row of the chain, its last reader first.
-    let (bolt, sheet) = edit(&s, |w| {
-        let sheet = w.in_scope(SCOPE).insert(Sheet { ready: 1 })?;
-        let bolt = define(w, Some(2))?;
-        let occurrence = instantiate(w, assembly, 1, bolt)?;
-        w.relate::<Shows>(sheet, occurrence)?;
-        Ok((bolt, sheet))
-    })
-    .unwrap();
+    let (bolt, sheet) = act(&s, SeedSheetChain { assembly }).unwrap();
     let drawn = |s: &Session<Fleet>| s.pin().unwrap().output::<Draw>(sheet).unwrap();
     let redraw = |s: &Session<Fleet>, size, ready| {
-        edit(s, |w| {
-            w.set(sheet, Sheet::READY, ready)?;
-            w.set(bolt, Definition::SIZE, Some(size))
-        })
+        act(
+            s,
+            RedrawSheet {
+                sheet,
+                ready,
+                definition: bolt,
+                size,
+            },
+        )
     };
     // The sheet agrees with the summary each commit settles, and with none
     // that it replaces.
@@ -121,12 +116,27 @@ fn a_merge_places_occurrences_by_the_summary_it_brings() {
     let home = open(&RamDisk::new());
     let s = engineer(&home);
     let assembly = assembly(&s);
-    let bolt = edit(&s, |w| define(w, Some(2))).unwrap();
+    let bolt = act(
+        &s,
+        DefinePart {
+            size: Some(2),
+            recipe: 7,
+        },
+    )
+    .unwrap();
     let fork = s.branches().create("resized").unwrap();
     s.branches().switch(fork).unwrap();
     resize(&s, bolt, Some(9)).unwrap();
     s.branches().switch(MAIN).unwrap();
-    edit(&s, |w| instantiate(w, assembly, 1, bolt)).unwrap();
+    act(
+        &s,
+        InstantiatePart {
+            assembly,
+            number: 1,
+            definition: bolt,
+        },
+    )
+    .unwrap();
     assert!(meeting(&s, 108.0, 0.5).is_empty());
     // Neither side held the occurrence at the size the merge gives it.
     s.branches().merge_branch(fork, None, None).unwrap();

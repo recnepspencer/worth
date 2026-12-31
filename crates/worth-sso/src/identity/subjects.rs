@@ -1,6 +1,6 @@
 use super::{
-    ledger::{sign_out, STANDING_RECONCILE},
-    program::{IdentityStore, Record},
+    ledger::{sign_out_gov, STANDING_RECONCILE},
+    program::IdentityStore,
     provisioning::propagate,
     records::ReconcileStanding,
     roster::enlist,
@@ -63,7 +63,7 @@ impl IdentityHome {
         let principal_key = subject.principal_key();
         let (principal, _) = self.0.home.govern(|g| {
             set_standing(g, &principal_key, true)?;
-            let revision = STANDING_RECONCILE.bump(g)?;
+            let revision = STANDING_RECONCILE.bump_gov(g)?;
             g.send_effect(&ReconcileStanding {
                 principal: worth_value::RawBytes::try_new(&*principal_key)?,
                 revision,
@@ -93,8 +93,8 @@ impl IdentityHome {
 /// Refuses, in this attempt, a subject that is not registered and active.
 /// Its standing joins the attempt's read set, so a deactivation landing
 /// before the commit runs the attempt again, which refuses it.
-pub(super) fn require_active(
-    w: &mut Draft<'_, IdentityStore, Record>,
+pub(super) fn require_active<A>(
+    w: &mut Draft<'_, IdentityStore, A>,
     subject: &[u8],
 ) -> Result<(), Error> {
     match w.require_principal_key_active(subject) {
@@ -128,7 +128,7 @@ pub(super) fn set_standing(
     g.set_principal(principal_key, active)?;
     if !active && status == PrincipalStatus::Active {
         let now = g.now()?;
-        sign_out(g, principal_key, now)?;
+        sign_out_gov(g, principal_key, now)?;
     }
     Ok(())
 }

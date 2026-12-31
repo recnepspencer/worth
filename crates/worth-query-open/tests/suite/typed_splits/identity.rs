@@ -4,9 +4,12 @@ use worth_id::{Derivation, Domain};
 use worth_query_decl::EntityId;
 use worth_query_host::{NameSelection, ResolvedName, Side, SnapshotRead, MAIN};
 use worth_query_open::RamDisk;
-use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
+use worth_query_ops::OpsReadExt;
 
-use super::{edit, open, ordinal, setup, split, Names, Parcel, Role, Row, HIGH};
+use super::{
+    open, ordinal, run, setup, split, DeleteParcels, InsertPair, InsertParcel, Names, Role, Row,
+    SetArea, SplitInsertOne, SplitInsertPair, SplitOrdinal, HIGH,
+};
 
 pub(super) fn vector(name: &str) -> Vec<u8> {
     let lean = include_str!("../../../../../proofs/lean/relational/TypedSplit.lean");
@@ -70,11 +73,17 @@ fn full_column_and_parent_match_the_lean_child_preimage() {
     // from the vector. A fresh home allocates different holders.
     let other = open(&RamDisk::new());
     let (s, parent, [_, _, _]) = setup(&other);
-    let other_children = edit(&s, |w| {
-        let c = w.insert(Parcel { area: 11 })?;
-        let d = w.insert(Parcel { area: 9 })?;
-        w.split_entity::<Names, _>(parent, Role::Side, &[(ordinal(HIGH), c), (ordinal(1), d)])
-    })
+    let (other_children, _, _) = run(
+        &s,
+        SplitInsertPair {
+            parent: parent.id(),
+            role: Role::Side as u16,
+            left_area: 11,
+            left_index: HIGH,
+            right_area: 9,
+            right_index: 1,
+        },
+    )
     .unwrap();
     assert_eq!(other_children, [children[1], children[0]]);
 }
@@ -94,15 +103,17 @@ fn resolve_divergence(side: Side) -> (Vec<u8>, Vec<u8>) {
     let (s, parent, [_, a, b]) = setup(&home);
     let fork = s.branches().create("other").unwrap();
     s.branches().switch(fork).unwrap();
-    let (other, c, d) = edit(&s, |w| {
-        let c = w.insert(Parcel { area: 10 })?;
-        let d = w.insert(Parcel { area: 10 })?;
-        Ok((
-            w.split_entity::<Names, _>(parent, Role::End, &[(ordinal(1), c), (ordinal(HIGH), d)])?,
-            c,
-            d,
-        ))
-    })
+    let (other, c, d) = run(
+        &s,
+        SplitInsertPair {
+            parent: parent.id(),
+            role: Role::End as u16,
+            left_area: 10,
+            left_index: 1,
+            right_area: 10,
+            right_index: HIGH,
+        },
+    )
     .unwrap();
     s.branches().switch(MAIN).unwrap();
     let accepted = split(&s, parent, a, b, false);
@@ -182,7 +193,14 @@ fn one_sided_split_arrives_on_a_diverged_target() {
     s.branches().switch(fork).unwrap();
     let children = split(&s, parent, a, b, false);
     s.branches().switch(MAIN).unwrap();
-    edit(&s, |w| w.set(root, Parcel::AREA, 21)).unwrap();
+    run(
+        &s,
+        SetArea {
+            parcel: root,
+            area: 21,
+        },
+    )
+    .unwrap();
     s.branches().merge_branch(fork, None, None).unwrap();
     let pin = s.pin().unwrap();
     assert_eq!(pin.row(root).unwrap().area, 21);
@@ -202,20 +220,29 @@ fn one_sided_split_arrives_on_a_diverged_target() {
 fn an_authored_label_selects_a_sibling_before_following_its_lineage() {
     let home = open(&RamDisk::new());
     let (s, parent, [_, a, b]) = setup(&home);
-    let children = edit(&s, |w| {
-        w.split_entity::<Names, _>(parent, Role::Side, &[(ordinal(17), a), (ordinal(91), b)])
-    })
+    let children = run(
+        &s,
+        SplitOrdinal {
+            parent: parent.id(),
+            role: Role::Side as u16,
+            left_index: 17,
+            left: a,
+            right_index: 91,
+            right: b,
+        },
+    )
     .unwrap();
-    let (c, d) = edit(&s, |w| {
-        let c = w.insert(Parcel { area: 5 })?;
-        let d = w.insert(Parcel { area: 6 })?;
-        w.split_entity::<Names, _>(
-            children[1],
-            Role::Side,
-            &[(ordinal(17), c), (ordinal(42), d)],
-        )?;
-        Ok((c, d))
-    })
+    let (_, c, d) = run(
+        &s,
+        SplitInsertPair {
+            parent: children[1].id(),
+            role: Role::Side as u16,
+            left_area: 5,
+            left_index: 17,
+            right_area: 6,
+            right_index: 42,
+        },
+    )
     .unwrap();
     let side = |name, index| {
         s.pin()
@@ -229,7 +256,13 @@ fn an_authored_label_selects_a_sibling_before_following_its_lineage() {
     record(children[1], 17);
     record(parent, 91);
     assert!(matches!(side(parent, 42), ResolvedName::Ambiguous { .. }));
-    edit(&s, |w| w.delete(a)).unwrap();
+    run(
+        &s,
+        DeleteParcels {
+            parcels: worth_query_decl::BoundedVec::new(vec![a]).unwrap(),
+        },
+    )
+    .unwrap();
     record(parent, 17);
     record(children[1], 17);
     s.history().undo(&s.branch_head().unwrap()).unwrap();
@@ -245,20 +278,28 @@ fn choosing_a_split_preserves_shared_children_and_removes_the_losing_subtree() {
     let (s, parent, [_, a, b]) = setup(&home);
     let fork = s.branches().create("short").unwrap();
     s.branches().switch(fork).unwrap();
-    let (other, c) = edit(&s, |w| {
-        let c = w.insert(Parcel { area: 10 })?;
-        Ok((
-            w.split_entity::<Names, _>(parent, Role::Side, &[(ordinal(1), a), (ordinal(2), c)])?,
-            c,
-        ))
-    })
+    let (other, c) = run(
+        &s,
+        SplitInsertOne {
+            parent: parent.id(),
+            left_index: 1,
+            left: a,
+            right_index: 2,
+            right_area: 10,
+        },
+    )
     .unwrap();
     s.branches().switch(MAIN).unwrap();
     let local = split(&s, parent, a, b, false);
     assert_eq!(local[0], other[0]);
-    let (d, e) = edit(&s, |w| {
-        Ok((w.insert(Parcel { area: 3 })?, w.insert(Parcel { area: 4 })?))
-    })
+    let (d, e) = run(
+        &s,
+        InsertPair {
+            scope: None,
+            a: 3,
+            b: 4,
+        },
+    )
     .unwrap();
     let nested = split(&s, local[1], d, e, true);
     let branches = s.branches();
@@ -295,13 +336,28 @@ fn overlapping_splits_are_one_choice_on_the_parent_holder() {
     for side in [Side::Source, Side::Target] {
         let home = open(&RamDisk::new());
         let (s, parent, [root, a, b]) = setup(&home);
-        let c = edit(&s, |w| w.insert(Parcel { area: 10 })).unwrap();
+        let c = run(
+            &s,
+            InsertParcel {
+                scope: None,
+                area: 10,
+            },
+        )
+        .unwrap();
         let branches = s.branches();
         let fork = branches.create("overlap").unwrap();
         branches.switch(fork).unwrap();
-        let incoming = edit(&s, |w| {
-            w.split_entity::<Names, _>(parent, Role::Side, &[(ordinal(1), c), (ordinal(2), b)])
-        })
+        let incoming = run(
+            &s,
+            SplitOrdinal {
+                parent: parent.id(),
+                role: Role::Side as u16,
+                left_index: 1,
+                left: c,
+                right_index: 2,
+                right: b,
+            },
+        )
         .unwrap();
         branches.switch(MAIN).unwrap();
         let local = split(&s, parent, a, b, false);

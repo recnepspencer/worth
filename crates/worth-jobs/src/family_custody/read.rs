@@ -28,7 +28,7 @@ pub trait ReadPin<P> {
     fn part<C: FamilyPart>(
         &self,
         owner: EntityRef<C::Owner>,
-        key: C::Key,
+        key: <C as FamilyPart>::Key,
     ) -> Result<C::Payload, Error>
     where
         C::Owner: FamilyAnswer<Part = C>,
@@ -42,7 +42,7 @@ pub trait ReadPin<P> {
     fn parts<C: FamilyPart>(
         &self,
         owner: EntityRef<C::Owner>,
-        range: impl RangeBounds<C::Key>,
+        range: impl RangeBounds<<C as FamilyPart>::Key>,
     ) -> Result<Vec<C>, Error>
     where
         C::Owner: FamilyAnswer<Part = C>,
@@ -52,7 +52,8 @@ pub trait ReadPin<P> {
         let manifest = directory(pin, owner, false)?;
         let mut page = Vec::new();
         for entry in manifest.entries() {
-            let key = C::Key::from_coordinate(entry.key).ok_or(Error::PartUnavailable)?;
+            let key = <<C as FamilyPart>::Key>::from_coordinate(entry.key)
+                .ok_or(Error::PartUnavailable)?;
             if range.contains(&key) {
                 page.push(member::<C, P>(pin, owner, entry, key)?.1);
             }
@@ -74,7 +75,7 @@ pub trait ReadPin<P> {
     fn historical_part<C: FamilyPart>(
         &self,
         owner: EntityRef<C::Owner>,
-        key: C::Key,
+        key: <C as FamilyPart>::Key,
     ) -> Result<HistoricalChunk<C::Payload>, Error>
     where
         C::Owner: FamilyAnswer<Part = C>,
@@ -130,7 +131,7 @@ fn member<C: FamilyPart, P: Declares<Entity, C>>(
     pin: &PinnedSnapshot<P>,
     owner: EntityRef<C::Owner>,
     entry: &PartIdentity,
-    key: C::Key,
+    key: <C as FamilyPart>::Key,
 ) -> Result<(EntityRef<C>, C), Error> {
     let id = pin.part_ref::<C>(owner, key)?;
     let row = pin
@@ -143,7 +144,7 @@ fn member<C: FamilyPart, P: Declares<Entity, C>>(
 fn read_one<C: FamilyPart, P>(
     pin: &PinnedSnapshot<P>,
     owner: EntityRef<C::Owner>,
-    key: C::Key,
+    key: <C as FamilyPart>::Key,
     historical: bool,
 ) -> Result<(PartIdentity, C::Payload), Error>
 where
@@ -166,7 +167,7 @@ fn verified<C: FamilyPart, P: Declares<Entity, C>>(
     owner: EntityRef<C::Owner>,
     part: &PartIdentity,
 ) -> Result<C::Payload, Error> {
-    let key = C::Key::from_coordinate(part.key).ok_or(Error::PartUnavailable)?;
+    let key = <<C as FamilyPart>::Key>::from_coordinate(part.key).ok_or(Error::PartUnavailable)?;
     let (child, _) = member::<C, P>(pin, owner, part, key)?;
     let reader = pin
         .open_blob(child, C::PAYLOAD)?
@@ -215,7 +216,7 @@ where
 /// Clears the payloads at `keys` of a retired answer, keeping their
 /// identities. Earlier pins and retained history keep their own references.
 pub fn release_parts<R, T, P, A>(
-    jobs: &crate::JobHost<P>,
+    dispatcher: &crate::JobDispatcher<P>,
     draft: &mut Draft<'_, P, A>,
     owner: EntityRef<R>,
     keys: &[<R::Part as FamilyPart>::Key],
@@ -224,7 +225,8 @@ where
     R: FamilyAnswer,
     R::Part: FamilyPart<Slot = Option<BlobField<T>>, Payload = T, Permit = JobAnswered>,
     T: WorthBinaryValue + FieldType,
-    P: Declares<worth_query_decl::lowering::Record, crate::JobRun>
+    P: worth_query_decl::lowering::ProgramScope
+        + Declares<worth_query_decl::lowering::Record, crate::JobRun>
         + Declares<Entity, R::Part>
         + Declares<Entity, R>,
     A: Writes<R::Part>,
@@ -240,7 +242,7 @@ where
             .entries()
             .binary_search_by_key(&coordinate, |p| p.key)
             .map_err(|_| Error::PartsMismatch)?;
-        draft.release_output_part::<R::Part, T>(&jobs.0.grant, owner, *key)?;
+        draft.release_output_part::<R::Part, T>(&dispatcher.0, owner, *key)?;
     }
     Ok(())
 }

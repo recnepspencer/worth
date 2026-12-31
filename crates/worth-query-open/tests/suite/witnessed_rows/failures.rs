@@ -33,14 +33,27 @@ fn refused(scopes: Option<&[ScopeKey]>) -> Error {
         world.home.session(editor).unwrap()
     });
     let [first, second, third] = world.parts;
-    edit(&world.author, |d| {
-        d.set(third, Part::AGAINST, Some(first.min(second)))
-    });
+    edit_ops(
+        &world.author,
+        vec![YardOp::SetAgainst {
+            part: third,
+            against: Some(first.min(second)),
+        }],
+    );
     let session = editor.as_ref().unwrap_or(&world.author);
-    let acted = session.act(Run::fresh(session.principal(), Edit {}), |d, _| {
-        d.set(first, Part::SPOT, Some(first))?;
-        d.set(second, Part::SPOT, Some(first))
-    });
+    let acted = session.act(Run::fresh(Edit {
+        ops: worth_query_decl::BoundedVec::new(vec![
+            YardOp::SetSpot {
+                part: first,
+                spot: Some(first),
+            },
+            YardOp::SetSpot {
+                part: second,
+                spot: Some(first),
+            },
+        ])
+        .unwrap(),
+    }));
     acted.map(drop).unwrap_err()
 }
 

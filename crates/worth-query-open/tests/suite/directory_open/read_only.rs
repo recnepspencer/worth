@@ -90,9 +90,7 @@ fn readers_share_a_live_directory_without_writes_or_extra_authority() {
         let (doc, _) = home
             .session(owner)
             .unwrap()
-            .act(Run::fresh(owner, DriveEdit {}), |draft, _| {
-                draft.insert(Doc { size: 41 })
-            })
+            .act(Run::fresh(crate::suite::fixture::InsertDoc { size: 41 }))
             .and_then(Acted::executed)
             .unwrap();
         worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
@@ -231,12 +229,25 @@ fn a_concurrent_open_observes_both_edits_of_each_commit_together() {
     in_directory("atomic-readers", |path| {
         let (home, owner) = create(path);
         let session = home.session(owner).unwrap();
-        let ([left, right], _) = session
-            .act(Run::fresh(owner, DriveEdit {}), |d, _| {
-                Ok([d.insert(Doc { size: 0 })?, d.insert(Doc { size: 0 })?])
-            })
+        let seeded = session
+            .act(Run::fresh(DriveEdit {
+                batch: crate::suite::fixture::DriveOps {
+                    ops: vec![
+                        crate::suite::fixture::DriveOp::InsertDoc {
+                            scope: None,
+                            size: 0,
+                        },
+                        crate::suite::fixture::DriveOp::InsertDoc {
+                            scope: None,
+                            size: 0,
+                        },
+                    ],
+                },
+            }))
             .and_then(Acted::executed)
-            .unwrap();
+            .unwrap()
+            .0;
+        let [left, right] = [seeded.docs[0], seeded.docs[1]];
         worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
         let start = Barrier::new(3);
         let observe = || {
@@ -256,10 +267,17 @@ fn a_concurrent_open_observes_both_edits_of_each_commit_together() {
                 scope.spawn(read);
                 start.wait();
                 session
-                    .act(Run::fresh(owner, DriveEdit {}), |d, _| {
-                        d.set(left, Doc::SIZE, n)?;
-                        d.set(right, Doc::SIZE, -n)
-                    })
+                    .act(Run::fresh(DriveEdit {
+                        batch: crate::suite::fixture::DriveOps {
+                            ops: vec![
+                                crate::suite::fixture::DriveOp::SetDocSize { doc: left, size: n },
+                                crate::suite::fixture::DriveOp::SetDocSize {
+                                    doc: right,
+                                    size: -n,
+                                },
+                            ],
+                        },
+                    }))
                     .and_then(Acted::executed)
                     .unwrap();
                 worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
@@ -274,13 +292,21 @@ fn a_held_pin_reads_its_cold_rows_after_checkpoints_replace_them() {
     in_directory("retired-pages", |path| {
         let (home, owner) = create(path);
         let session = home.session(owner).unwrap();
-        let (docs, _) = session
-            .act(Run::fresh(owner, DriveEdit {}), |d, _| {
-                let docs = (0..300).map(|_| d.insert(Doc { size: 41 }));
-                docs.collect::<Result<Vec<_>, _>>()
-            })
+        let docs = session
+            .act(Run::fresh(DriveEdit {
+                batch: crate::suite::fixture::DriveOps {
+                    ops: (0..300)
+                        .map(|_| crate::suite::fixture::DriveOp::InsertDoc {
+                            scope: None,
+                            size: 41,
+                        })
+                        .collect(),
+                },
+            }))
             .and_then(Acted::executed)
-            .unwrap();
+            .unwrap()
+            .0
+            .docs;
         let sizes = |pin: &PinnedSnapshot<Drive>| {
             let sizes = docs.iter().map(|doc| pin.row(*doc).unwrap().size);
             sizes.collect::<BTreeSet<_>>()
@@ -299,9 +325,14 @@ fn a_held_pin_reads_its_cold_rows_after_checkpoints_replace_them() {
         let held = reader(path).inspect(owner).unwrap();
         for size in 42..52 {
             session
-                .act(Run::fresh(owner, DriveEdit {}), |d, _| {
-                    docs.iter().try_for_each(|doc| d.set(*doc, Doc::SIZE, size))
-                })
+                .act(Run::fresh(DriveEdit {
+                    batch: crate::suite::fixture::DriveOps {
+                        ops: docs
+                            .iter()
+                            .map(|&doc| crate::suite::fixture::DriveOp::SetDocSize { doc, size })
+                            .collect(),
+                    },
+                }))
                 .and_then(Acted::executed)
                 .unwrap();
             worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
@@ -326,9 +357,7 @@ fn cold_inspection_ignores_unpublished_and_torn_frames_without_repair() {
         let tail = fs::read(path.join("durable_tail")).ok();
         home.session(owner)
             .unwrap()
-            .act(Run::fresh(owner, DriveEdit {}), |d, _| {
-                d.insert(Doc { size: 99 })
-            })
+            .act(Run::fresh(crate::suite::fixture::InsertDoc { size: 99 }))
             .and_then(Acted::executed)
             .unwrap();
         drop(home);

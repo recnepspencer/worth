@@ -1,46 +1,46 @@
-use super::Ops;
 use super::{
-    clock, opened, schedule, Acted, Duration, Error, File, Notify, Run, Temporal, Tick, MAIN,
+    clock, opened_with_hooks, schedule, text, Acted, Duration, Edit, Error, Notify,
+    NotifyScheduleMode, Ops, OpsEditOp, OpsHooks, Run, ScheduleActionKind, Temporal, TemporalSpec,
+    Tick, MAIN,
 };
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    mpsc,
-};
+use std::sync::{atomic::AtomicBool, mpsc, Arc};
 use worth_query_decl::EntityId;
 use worth_query_host::Session;
-use worth_query_ops::OpsDraftExt;
 
 fn simultaneous(session: &Session<Ops>) -> [EntityId; 4] {
-    let (mut ids, _) = session
-        .act(Run::fresh(session.principal(), File {}), |w, _| {
-            let mut define = |name| w.schedule::<Notify>(name, Temporal::AtOrAfter(Tick::ZERO));
-            Ok([define(b"a")?, define(b"b")?, define(b"c")?, define(b"d")?])
-        })
+    let mut ids = session
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(
+                ["a", "b", "c", "d"]
+                    .into_iter()
+                    .map(|name| OpsEditOp::DefineSchedule {
+                        kind: ScheduleActionKind::Notify,
+                        name: text(name),
+                        temporal: TemporalSpec::from_temporal(Temporal::AtOrAfter(Tick::ZERO)),
+                    })
+                    .collect(),
+            )
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
-        .unwrap();
+        .unwrap()
+        .0
+        .schedules;
     ids.sort();
-    ids
+    ids.try_into().unwrap()
 }
 
 #[test]
 fn each_failure_is_identified_and_healthy_siblings_land_before_backoff() {
     let time = clock();
-    let (home, session) = opened(&time);
+    let hooks = OpsHooks::default();
+    let ((home, session), _) = opened_with_hooks(&time, hooks.clone());
     let [first, second, third, fourth] = simultaneous(&session);
     let (errors, reported) = mpsc::channel();
     let (ran, healthy) = mpsc::channel();
+    *hooks.notify_schedule.lock().unwrap() = NotifyScheduleMode::PerSchedule { first, third, ran };
     let mut worker = worth_query_ops::HomeWorkerBuilder::new(&home)
-        .on_schedule::<Notify>(move |_, occurrence| {
-            let id = occurrence.schedule();
-            if id == first {
-                return Err(worth_query_host::Error::observation_unavailable());
-            }
-            if id == third {
-                return Err(worth_query_host::Error::invalid_report());
-            }
-            ran.send(id).unwrap();
-            Ok(())
-        })
+        .on_schedule::<Notify>()
         .on_error(move |error| {
             let Some(failures) = worth_query_ops::OpsErrorExt::schedule_failures(error) else {
                 panic!("{error}")
@@ -72,18 +72,18 @@ fn each_failure_is_identified_and_healthy_siblings_land_before_backoff() {
 #[test]
 fn a_panicking_handler_is_reported_and_the_worker_retries_after_backoff() {
     let time = clock();
-    let (home, session) = opened(&time);
+    let hooks = OpsHooks::default();
+    let ((home, session), _) = opened_with_hooks(&time, hooks.clone());
     schedule(&session);
     time.advance(Duration::from_secs(1)).unwrap();
-    let first = AtomicBool::new(true);
     let (errors, failed) = mpsc::channel();
     let (ran, retry) = mpsc::channel();
+    *hooks.notify_schedule.lock().unwrap() = NotifyScheduleMode::PanicOnceThenRecord {
+        first: Arc::new(AtomicBool::new(true)),
+        ran,
+    };
     let worker = worth_query_ops::HomeWorkerBuilder::new(&home)
-        .on_schedule::<Notify>(move |_, occurrence| {
-            assert!(!first.swap(false, Ordering::SeqCst), "handler panic");
-            ran.send(occurrence.ordinal()).unwrap();
-            Ok(())
-        })
+        .on_schedule::<Notify>()
         .on_error(move |error| {
             let Some(failures) = worth_query_ops::OpsErrorExt::schedule_failures(error) else {
                 panic!("{error}")
@@ -112,19 +112,14 @@ fn a_panicking_handler_is_reported_and_the_worker_retries_after_backoff() {
 #[test]
 fn a_fatal_handler_error_stops_the_worker_and_remains_joinable() {
     let time = clock();
-    let (home, session) = opened(&time);
+    let hooks = OpsHooks::default();
+    let ((home, session), _) = opened_with_hooks(&time, hooks.clone());
     let [first, fatal, _, _] = simultaneous(&session);
     let (errors, failed) = mpsc::channel();
     let (started, calls) = mpsc::channel();
+    *hooks.notify_schedule.lock().unwrap() = NotifyScheduleMode::FailThenFatal { first, started };
     let worker = worth_query_ops::HomeWorkerBuilder::new(&home)
-        .on_schedule::<Notify>(move |_, occurrence| {
-            let id = occurrence.schedule();
-            started.send(id).unwrap();
-            if id == first {
-                return Err(worth_query_host::Error::observation_unavailable());
-            }
-            Err(worth_store::Error::Crashed.into())
-        })
+        .on_schedule::<Notify>()
         .on_error(move |error| {
             let Some(failures) = worth_query_ops::OpsErrorExt::schedule_failures(error) else {
                 panic!("{error}")
@@ -153,7 +148,8 @@ fn a_fatal_handler_error_stops_the_worker_and_remains_joinable() {
 #[test]
 fn an_unwinding_tick_observer_cannot_poison_the_next_turn() {
     let time = clock();
-    let (home, session) = opened(&time);
+    let hooks = OpsHooks::default();
+    let ((home, session), _) = opened_with_hooks(&time, hooks.clone());
     schedule(&session);
     time.advance(Duration::from_secs(1)).unwrap();
     let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -163,8 +159,9 @@ fn an_unwinding_tick_observer_cannot_poison_the_next_turn() {
         })
     }));
     assert!(panic.is_err());
+    *hooks.notify_schedule.lock().unwrap() = NotifyScheduleMode::Noop;
     let _registration = worth_query_ops::HomeWorkerBuilder::new(&home)
-        .on_schedule::<Notify>(|_, _| Ok(()))
+        .on_schedule::<Notify>()
         .build()
         .unwrap();
     assert_eq!(
@@ -178,7 +175,7 @@ fn an_unwinding_tick_observer_cannot_poison_the_next_turn() {
 
 #[test]
 fn an_operation_panic_completes_the_worker_ticket_and_reports_the_failure() {
-    let (home, session) = opened(&clock());
+    let ((home, session), _) = opened_with_hooks(&clock(), OpsHooks::default());
     super::notify(&session, 7);
     let (errors, reported) = mpsc::channel();
     let mut worker = worth_query_ops::HomeWorkerBuilder::new(&home)
@@ -196,21 +193,16 @@ fn an_operation_panic_completes_the_worker_ticket_and_reports_the_failure() {
 }
 
 fn check_fatal_variant(nested: bool) {
-    let (home, session) = opened(&clock());
+    let hooks = OpsHooks::default();
+    let ((home, session), _) = opened_with_hooks(&clock(), hooks.clone());
     let [first, second, _, _] = simultaneous(&session);
     let (started, calls) = mpsc::channel();
+    *hooks.notify_schedule.lock().unwrap() = NotifyScheduleMode::Crash {
+        nested: nested.then_some(second),
+        started,
+    };
     let _registered = worth_query_ops::HomeWorkerBuilder::new(&home)
-        .on_schedule::<Notify>(move |_, occurrence| {
-            started.send(occurrence.schedule()).unwrap();
-            let crash = Error::from(worth_store::Error::Crashed);
-            Err(if nested {
-                worth_query_runtime::error_from_inner(
-                    worth_query_runtime::ErrorInner::ScheduleFailures(vec![(second, crash)]),
-                )
-            } else {
-                crash
-            })
-        })
+        .on_schedule::<Notify>()
         .build()
         .unwrap();
     let check = |error: Error| {
@@ -260,19 +252,18 @@ fn a_nested_crash_preserves_the_fatal_variant_and_stops_siblings() {
 #[test]
 fn a_tick_of_one_branch_never_contends_with_a_tick_of_another() {
     let time = clock();
-    let (home, session) = opened(&time);
+    let hooks = OpsHooks::default();
+    let ((home, session), _) = opened_with_hooks(&time, hooks.clone());
     let preview = session.branches().create("preview").unwrap();
     schedule(&session);
-    let (inner, (sent, received)) = (home.clone(), mpsc::channel());
+    let (sent, received) = mpsc::channel();
+    *hooks.notify_schedule.lock().unwrap() = NotifyScheduleMode::TickOtherBranch {
+        home: home.clone(),
+        branch: preview,
+        sent,
+    };
     let mut worker = worth_query_ops::HomeWorkerBuilder::new(&home)
-        .on_schedule::<Notify>(move |_, _| {
-            // MAIN's tick is running on this very call stack.
-            let fired = worth_query_ops::OpsHome::new(&inner)
-                .tick_schedules(preview)
-                .map(|fired| fired.len());
-            sent.send(fired).unwrap();
-            Ok(())
-        })
+        .on_schedule::<Notify>()
         .on_error(|error| panic!("{error}"))
         .build()
         .unwrap();

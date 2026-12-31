@@ -1,7 +1,5 @@
 //! Generational entity handles.
 
-use std::fmt;
-
 use crate::{derive, Derivation, Domain, ScopeKey};
 
 /// The table an entity row lives in.
@@ -132,10 +130,11 @@ impl EntityId {
             generation: u32::from_le_bytes([g0, g1, g2, g3]),
         }
     }
-}
 
-impl fmt::Display for EntityId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}@{}", self.table.0, self.slot, self.generation)
+    /// Explicit diagnostic formatting (`table:slot@generation`) for devtools
+    /// and error traces. [`EntityId`] deliberately does not implement `Display`
+    /// so handles cannot be accidentally string-smuggled via `format!("{id}")`.
+    pub fn diagnostic(self) -> String {
+        format!("{}:{}@{}", self.table.0, self.slot, self.generation)
     }
 }

@@ -6,35 +6,60 @@ use worth_query_decl::lowering::Value;
 use worth_query_host::{Acted, Run, SnapshotRead};
 use worth_query_ops::OpsSessionExt;
 
-use super::fixture::{editor_home, part, text, Edit, Hole, Part, Vault, SCOPE};
+use super::fixture::{editor_home, text, CadOp, CadOps, EditCad, SCOPE};
 
 #[test]
 fn batch_inserts_updates_and_reads_back_typed_rows() {
     let (_home, session) = editor_home();
-    let (bracket, committed) = session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.summary("add bracket");
-            w.insert(part("bracket", 3, 4))
-        })
+    let (res, committed) = session
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![
+                    CadOp::SetSummary {
+                        text: text("add bracket"),
+                    },
+                    CadOp::InsertPart {
+                        scope: None,
+                        name: text("bracket"),
+                        x: 3,
+                        y: 4,
+                        cost: None,
+                        notes: None,
+                    },
+                ],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let bracket = res.parts[0];
     assert!(committed.commit().is_some());
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.set(bracket, Part::Y, 9)
-        })
+        .act(Run::fresh(crate::suite::fixture::SetPartY {
+            part: bracket,
+            y: 9,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.add(bracket, Part::REVISIONS, 2)
-        })
+        .act(Run::fresh(crate::suite::fixture::EditCad {
+            batch: crate::suite::fixture::CadOps {
+                ops: vec![crate::suite::fixture::CadOp::AddPartRevisions {
+                    part: bracket,
+                    delta: 2,
+                }],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.add(bracket, Part::REVISIONS, 3)
-        })
+        .act(Run::fresh(crate::suite::fixture::EditCad {
+            batch: crate::suite::fixture::CadOps {
+                ops: vec![crate::suite::fixture::CadOp::AddPartRevisions {
+                    part: bracket,
+                    delta: 3,
+                }],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let read = session.pin().unwrap().view(bracket).unwrap();
@@ -48,21 +73,38 @@ fn batch_inserts_updates_and_reads_back_typed_rows() {
 fn owned_rows_are_checked_by_the_drill_budget_invariant() {
     let (_home, session) = editor_home();
     let (plate, _) = session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert(part("plate", 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("plate"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert_owned(plate, Hole { slot: 1, depth: 60 })
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::InsertHole {
+                    scope: None,
+                    part: plate,
+                    slot: 1,
+                    depth: 60,
+                }],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let refused = session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert_owned(plate, Hole { slot: 2, depth: 50 })
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::InsertHole {
+                    scope: None,
+                    part: plate,
+                    slot: 2,
+                    depth: 50,
+                }],
+            },
+        }))
         .and_then(Acted::executed);
     match refused {
         Err(ref e) if e.invariant().is_some() => {
@@ -76,9 +118,16 @@ fn owned_rows_are_checked_by_the_drill_budget_invariant() {
         ),
     }
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert_owned(plate, Hole { slot: 2, depth: 40 })
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::InsertHole {
+                    scope: None,
+                    part: plate,
+                    slot: 2,
+                    depth: 40,
+                }],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
 }
@@ -88,10 +137,23 @@ fn commit_info_reports_parent_timestamp_actor_and_summary() {
     let (home, session) = editor_home();
     let parent = session.pin().unwrap().commit();
     let (_, committed) = session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.summary("add bracket");
-            w.insert(part("bracket", 3, 4))
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![
+                    CadOp::SetSummary {
+                        text: text("add bracket"),
+                    },
+                    CadOp::InsertPart {
+                        scope: None,
+                        name: text("bracket"),
+                        x: 3,
+                        y: 4,
+                        cost: None,
+                        notes: None,
+                    },
+                ],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let info = session
@@ -111,16 +173,16 @@ fn commit_info_reports_parent_timestamp_actor_and_summary() {
 fn partition_and_table_invariants_read_every_row_of_their_real_scope() {
     let (_home, editor) = editor_home();
     let other = worth_query_decl::ScopeKey::__from_raw_storage(1);
-    let vault = |scope, label: &str| {
-        let row = || Vault {
-            label: text(label),
-            pin: None,
-            drawing: None,
-        };
+    let vault = |scope: worth_query_decl::ScopeKey, label: &str| {
         editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                w.in_scope(scope).insert(row())
-            })
+            .act(Run::fresh(EditCad {
+                batch: CadOps {
+                    ops: vec![CadOp::InsertVault {
+                        scope: Some(scope.get()),
+                        label: text(label),
+                    }],
+                },
+            }))
             .and_then(Acted::executed)
             .map(|_| ())
     };

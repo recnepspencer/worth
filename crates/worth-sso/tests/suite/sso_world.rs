@@ -12,9 +12,9 @@ use worth_http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
 use worth_query_decl::AuthChallengePolicy;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
-    Rights, ScopeKey, SecretField, WorthAction, WorthBinaryValue, WorthEntity, WorthProgram,
+    Rights, ScopeKey, SecretField, WorthBinaryValue, WorthEntity, WorthProgram,
 };
-use worth_query_host::{Grant, GrantTarget, Home, HomeId, KmsScope, Run, MAIN};
+use worth_query_host::{Draft, Grant, GrantTarget, Home, HomeId, KmsScope, Run, MAIN};
 use worth_query_open::{
     CursorKey, FreshAuthIssuer, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia,
 };
@@ -39,9 +39,13 @@ pub struct Locker {
     pub pin: Option<SecretField<Pin>>,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "vault.edit", writes(Locker))]
-pub struct Edit {}
+#[worth_query_host::action(name = "vault.edit", writes(Locker))]
+pub fn edit(d: &mut Draft<'_, Vault, Edit>) -> Result<EntityRef<Locker>, worth_query_host::Error> {
+    d.insert(Locker {
+        number: 1,
+        pin: None,
+    })
+}
 
 worth_program! {
     pub struct Vault;
@@ -141,6 +145,7 @@ impl World {
         let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([3; 32]));
         let (identity, _) =
             worth_query_open::HomeBuilder::<Identity>::new(RamMedia::new(&RamDisk::new()), config)
+                .provide(custody.key_custody())
                 .open()?;
         let delivered = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&delivered);
@@ -174,16 +179,10 @@ impl World {
         let kms = KmsScope::new("vault")?;
         let pin = Pin::new(CANARY)?;
         let session = app.session(owner)?;
-        let locker = (session.act(Run::fresh(owner, Edit {}), |d, _| {
-            let locker = d.insert(Locker {
-                number: 1,
-                pin: None,
-            })?;
-            d.seal(locker, Locker::PIN, &pin, (&*keys, &kms))?;
-            Ok(locker)
-        })?)
-        .executed()?
-        .0;
+        let locker = session.act(Run::fresh(Edit {}))?.executed()?.0;
+        session
+            .write_secret::<Edit, _, _, _>(locker, Locker::PIN, Some(&pin), None, (&*keys, &kms))?
+            .executed()?;
         let mut routes = WorthHttpRouter::<Vault>::new();
         sso.mount(&mut routes)?;
         let reveal = Arc::clone(&issuer);

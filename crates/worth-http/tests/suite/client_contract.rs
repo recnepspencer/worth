@@ -78,7 +78,7 @@ fn partial_and_ambiguous_contracts_are_refused_before_emission() -> Test {
         })
     ));
     let mut routes = router("/flags")?;
-    routes.action::<Deposit, Json>("/deposit", |_, n| Ok(n.amount))?;
+    routes.action::<Deposit, Json>("/deposit")?;
     let dir = Output::new("unsupported-action")?;
     assert!(matches!(
         routes

@@ -1,9 +1,8 @@
 //! A preview cannot schedule or run work. A refused firing on production
 //! spends its occurrence without blocking another definer.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use worth_query_ops::OpsDraftExt;
 
 use worth_query_decl::{Ability, EntityId, EntityRef, Rights};
 use worth_query_host::{Acted, Grant, GrantTarget, Home, Run, Session, TickSpan, MAIN};
@@ -11,9 +10,10 @@ use worth_query_open::{HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::{MissedTicks, Temporal};
 
 use super::effects_and_schedules::{
-    builder, enroll, intent, ticket, tickets, File, Notify, Ops, Ticket,
+    builder, enroll, ticket, tickets, Edit, File, FileScheduleMode, Notify, Ops, OpsEditOp,
+    OpsHooks, OpsNotifyOp, ScheduleActionKind, SendEffect, TemporalSpec, Ticket,
 };
-use super::fixture::{clock, rights_on, EDITOR, HOME, SCOPE};
+use super::fixture::{clock, rights_on, text, EDITOR, HOME, SCOPE};
 
 fn every_second() -> Temporal {
     Temporal::Interval {
@@ -25,11 +25,13 @@ fn every_second() -> Temporal {
 /// Defines schedule `daily` of `File` on `session`'s branch, as its
 /// principal.
 fn define_daily(session: &Session<Ops>) {
-    let subject = ticket(session);
+    let _subject = ticket(session);
     session
-        .act(Run::fresh(subject, File {}), |w, _| {
-            w.schedule::<File>(b"daily", every_second())
-        })
+        .act(Run::fresh(Edit::one(OpsEditOp::DefineSchedule {
+            kind: ScheduleActionKind::File,
+            name: text("daily"),
+            temporal: TemporalSpec::from_temporal(every_second()),
+        })))
         .and_then(Acted::executed)
         .unwrap();
 }
@@ -70,10 +72,13 @@ fn a_preview_cannot_replace_or_fire_a_production_schedule() {
     let on_main = home.session(alice).unwrap();
 
     define_daily(&on_main);
-    let subject = ticket(&on_feature);
+    let _subject = ticket(&on_feature);
     assert!(on_feature
-        .act(Run::fresh(subject, File {}), |w, _| w
-            .schedule::<File>(b"daily", every_second()))
+        .act(Run::fresh(Edit::one(OpsEditOp::DefineSchedule {
+            kind: ScheduleActionKind::File,
+            name: text("daily"),
+            temporal: TemporalSpec::from_temporal(every_second()),
+        })))
         .is_err());
     for branch in [MAIN, feature] {
         assert!(worth_query_ops::OpsHome::new(&home)
@@ -120,7 +125,13 @@ fn touching(
     clock: &Arc<worth_query_open::ManualClock>,
 ) -> (Home<Ops>, Arc<OnceLock<EntityRef<Ticket>>>) {
     let target = Arc::new(OnceLock::<EntityRef<Ticket>>::new());
-    let touched = target.clone();
+    let hooks = OpsHooks {
+        file_schedule: Arc::new(Mutex::new(FileScheduleMode::SetTargetSent {
+            target: target.clone(),
+            use_ordinal: true,
+        })),
+        ..OpsHooks::default()
+    };
     let config = HomeConfig::new(
         HOME,
         clock.clone(),
@@ -128,12 +139,9 @@ fn touching(
     );
     let (home, _) =
         worth_query_open::HomeBuilder::<Ops>::new(RamMedia::new(&RamDisk::new()), config)
-            .bind_schedule::<File>(move |w, occurrence| {
-                let row = *touched.get().expect("the target is set before any firing");
-                let sent = u32::try_from(occurrence.ordinal()).unwrap_or(u32::MAX);
-                w.set(row, Ticket::SENT, sent)
-            })
-            .bind_schedule::<Notify>(|w, occurrence| w.send(&intent(occurrence.ordinal())))
+            .provide(hooks)
+            .bind_schedule::<File>()
+            .bind_schedule::<Notify>()
             .open()
             .unwrap();
     (home, target)
@@ -148,15 +156,19 @@ fn a_definer_who_lost_sight_of_its_row_is_refused_terminally_while_others_fire()
     let row = ticket(&as_alice);
     target.set(row).unwrap();
     as_alice
-        .act(Run::fresh(row, File {}), |w, _| {
-            w.schedule::<File>(b"touch", every_second())
-        })
+        .act(Run::fresh(Edit::one(OpsEditOp::DefineSchedule {
+            kind: ScheduleActionKind::File,
+            name: text("touch"),
+            temporal: TemporalSpec::from_temporal(every_second()),
+        })))
         .and_then(Acted::executed)
         .unwrap();
     as_bob
-        .act(Run::fresh(row, Notify {}), |w, _| {
-            w.schedule::<Notify>(b"page", every_second())
-        })
+        .act(Run::fresh(SendEffect::one(OpsNotifyOp::DefineSchedule {
+            kind: ScheduleActionKind::Notify,
+            name: text("page"),
+            temporal: TemporalSpec::from_temporal(every_second()),
+        })))
         .and_then(Acted::executed)
         .unwrap();
     assert!(worth_query_ops::OpsHome::new(&home)

@@ -2,7 +2,10 @@
 //! branches that each fill one part of an empty key merge into a claimed
 //! key, and a merge that would give two rows one key is refused.
 
-use super::{edit, fork, insert, is_unique_refusal, merge, on, slate, slot, Conflict, Slot};
+use super::{
+    edit, fork, insert, insert_slot_op, is_unique_refusal, merge, on, slate, slot, Conflict,
+    SlateOp, Slot,
+};
 use worth_query_host::SnapshotRead;
 
 #[test]
@@ -11,9 +14,23 @@ fn two_branches_completing_one_optional_key_merge_into_a_claimed_key() {
     let row = insert(&session, slot(0, 1, "row", "first"));
     let feature = fork(&session);
     on(&session, feature, || {
-        edit(&session, |w| w.set(row, Slot::A, Some(1))).unwrap();
+        edit(
+            &session,
+            vec![SlateOp::SetSlotA {
+                row,
+                value: Some(1),
+            }],
+        )
+        .unwrap();
     });
-    edit(&session, |w| w.set(row, Slot::B, Some(2))).unwrap();
+    edit(
+        &session,
+        vec![SlateOp::SetSlotB {
+            row,
+            value: Some(2),
+        }],
+    )
+    .unwrap();
     let (conflicts, merged) = merge(&session, feature);
     assert_eq!(conflicts, []);
     merged.unwrap();
@@ -24,15 +41,16 @@ fn two_branches_completing_one_optional_key_merge_into_a_claimed_key() {
         b: Some(2),
         ..slot(2, 3, "twin", "second")
     };
-    let refused = edit(&session, |w| w.insert(duplicate())).unwrap_err();
+    let refused = edit(&session, vec![insert_slot_op(duplicate())]).unwrap_err();
     assert!(is_unique_refusal(&refused), "{refused}");
     // Another key is free: only the merged key is claimed.
-    edit(&session, |w| {
-        w.insert(Slot {
+    edit(
+        &session,
+        vec![insert_slot_op(Slot {
             b: Some(3),
             ..duplicate()
-        })
-    })
+        })],
+    )
     .unwrap();
 }
 
@@ -45,16 +63,35 @@ fn a_merge_completing_a_key_another_row_holds_is_refused() {
     );
     let feature = fork(&session);
     on(&session, feature, || {
-        edit(&session, |w| {
-            w.set(first, Slot::A, Some(1))?;
-            w.set(second, Slot::A, Some(1))?;
-            w.set(second, Slot::B, Some(2))
-        })
+        edit(
+            &session,
+            vec![
+                SlateOp::SetSlotA {
+                    row: first,
+                    value: Some(1),
+                },
+                SlateOp::SetSlotA {
+                    row: second,
+                    value: Some(1),
+                },
+                SlateOp::SetSlotB {
+                    row: second,
+                    value: Some(2),
+                },
+            ],
+        )
         .unwrap();
     });
     // Each branch alone keeps every key unique: `first` is only complete
     // once the merge joins the target's part with the source's.
-    edit(&session, |w| w.set(first, Slot::B, Some(2))).unwrap();
+    edit(
+        &session,
+        vec![SlateOp::SetSlotB {
+            row: first,
+            value: Some(2),
+        }],
+    )
+    .unwrap();
     let (conflicts, merged) = merge(&session, feature);
     assert!(
         matches!(conflicts.as_slice(), [Conflict::Policy { .. }]),
@@ -76,12 +113,27 @@ fn two_rows_exchanging_their_keys_in_one_commit_land() {
     };
     let first = insert(&session, keyed(1, 2, "first"));
     let second = insert(&session, keyed(3, 4, "second"));
-    edit(&session, |w| {
-        w.set(first, Slot::A, Some(3))?;
-        w.set(first, Slot::B, Some(4))?;
-        w.set(second, Slot::A, Some(1))?;
-        w.set(second, Slot::B, Some(2))
-    })
+    edit(
+        &session,
+        vec![
+            SlateOp::SetSlotA {
+                row: first,
+                value: Some(3),
+            },
+            SlateOp::SetSlotB {
+                row: first,
+                value: Some(4),
+            },
+            SlateOp::SetSlotA {
+                row: second,
+                value: Some(1),
+            },
+            SlateOp::SetSlotB {
+                row: second,
+                value: Some(2),
+            },
+        ],
+    )
     .unwrap();
     let pinned = session.pin().unwrap();
     let key = |row: worth_query_decl::EntityRef<Slot>| {
@@ -92,6 +144,6 @@ fn two_rows_exchanging_their_keys_in_one_commit_land() {
         (key(first), key(second)),
         ((Some(3), Some(4)), (Some(1), Some(2)))
     );
-    let refused = edit(&session, |w| w.insert(keyed(1, 2, "third"))).unwrap_err();
+    let refused = edit(&session, vec![insert_slot_op(keyed(1, 2, "third"))]).unwrap_err();
     assert!(is_unique_refusal(&refused), "{refused}");
 }

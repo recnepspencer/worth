@@ -4,8 +4,8 @@ use crate::suite::one_job::{runs, AskOnce};
 use worth_query_decl::lowering::{encode_column, Reduced};
 use worth_query_decl::ReductionLeaf;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, ExactSum, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthEntity, WorthGroup, WorthProducer, WorthReduction, WorthSummary,
+    worth_program, BranchAuthorization, EntityRef, ExactSum, RebacPolicy, WorthBinaryValue,
+    WorthEntity, WorthGroup, WorthProducer, WorthReduction, WorthSummary,
 };
 use worth_query_host::{Error, Home, Run, Session, SnapshotRead, MAIN};
 use worth_query_open::{ExecutionRequestPolicy, RamDisk, RamMedia};
@@ -143,17 +143,197 @@ type Cost = Reduced<ExactSum<i64>>;
 #[worth(name="stock.cost",question=EntityRef<Warehouse>,reads(Warehouse::REORDER),memo(Warehouse::REORDER),reductions(StockValue),output=Cost)]
 pub struct CostReading;
 
-#[derive(WorthAction)]
-#[worth(
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "stock.post_op")]
+#[repr(u8)]
+pub enum PostOp {
+    InsertWarehouse {
+        reorder: i64,
+    } = 1,
+    InsertMovement {
+        warehouse: EntityRef<Warehouse>,
+        bin: i64,
+        posted: u64,
+        delta: i64,
+        until: Option<worth_query_decl::Timestamp>,
+        unit_cost_cents: i64,
+        adjustment: i64,
+    } = 2,
+    InsertMovementsRange {
+        warehouse: EntityRef<Warehouse>,
+        count: u64,
+        until: worth_query_decl::Timestamp,
+    } = 3,
+    SetMovementBin {
+        movement: EntityRef<Movement>,
+        bin: i64,
+    } = 4,
+    SetMovementPosted {
+        movement: EntityRef<Movement>,
+        posted: u64,
+    } = 5,
+    SetMovementUntil {
+        movement: EntityRef<Movement>,
+        until: Option<worth_query_decl::Timestamp>,
+    } = 6,
+    SetMovementCostAndAdj {
+        movement: EntityRef<Movement>,
+        unit_cost_cents: i64,
+        adjustment: i64,
+    } = 7,
+    DeleteMovement {
+        movement: EntityRef<Movement>,
+    } = 8,
+    InsertReservation {
+        warehouse: EntityRef<Warehouse>,
+        bin: i64,
+        quantity: i64,
+        until: worth_query_decl::Timestamp,
+    } = 9,
+    RequestDecision {
+        warehouse: EntityRef<Warehouse>,
+    } = 10,
+    ReadStagedTotal {
+        warehouse: EntityRef<Warehouse>,
+        adjustment: bool,
+    } = 11,
+    MoveAndCheckReceipts {
+        warehouse: EntityRef<Warehouse>,
+        row: EntityRef<Movement>,
+    } = 12,
+}
+
+#[derive(Debug, Default)]
+pub struct PostOut {
+    pub warehouses: Vec<EntityRef<Warehouse>>,
+    pub movements: Vec<EntityRef<Movement>>,
+    pub staged_total: Option<(u64, i128)>,
+}
+
+#[worth_query_host::action(
     name = "stock.post",
     writes(Warehouse, Movement, Decision, Reservation)
 )]
-pub struct Post {}
+pub fn post(
+    d: &mut worth_query_host::Draft<'_, Inventory, Post>,
+    ops: worth_query_decl::BoundedVec<PostOp, 4096>,
+) -> Result<PostOut, Error> {
+    use worth_query_ops::OpsDraftAdvancedExt;
+    let mut out = PostOut::default();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            PostOp::InsertWarehouse { reorder } => {
+                out.warehouses.push(d.insert(Warehouse { reorder })?);
+            }
+            PostOp::InsertMovement {
+                warehouse,
+                bin,
+                posted,
+                delta,
+                until,
+                unit_cost_cents,
+                adjustment,
+            } => {
+                out.movements.push(d.insert(Movement {
+                    warehouse,
+                    bin,
+                    posted,
+                    delta,
+                    until,
+                    unit_cost_cents,
+                    adjustment,
+                })?);
+            }
+            PostOp::InsertMovementsRange {
+                warehouse,
+                count,
+                until,
+            } => {
+                for posted in 0..count {
+                    d.insert(Movement {
+                        warehouse,
+                        bin: 7,
+                        posted,
+                        delta: 1,
+                        until: Some(until),
+                        unit_cost_cents: 10,
+                        adjustment: -3,
+                    })?;
+                }
+            }
+            PostOp::SetMovementBin { movement, bin } => d.set(movement, Movement::BIN, bin)?,
+            PostOp::SetMovementPosted { movement, posted } => {
+                d.set(movement, Movement::POSTED, posted)?;
+            }
+            PostOp::SetMovementUntil { movement, until } => {
+                d.set(movement, Movement::UNTIL, until)?;
+            }
+            PostOp::SetMovementCostAndAdj {
+                movement,
+                unit_cost_cents,
+                adjustment,
+            } => {
+                d.set(movement, Movement::UNIT_COST_CENTS, unit_cost_cents)?;
+                d.set(movement, Movement::ADJUSTMENT, adjustment)?;
+            }
+            PostOp::DeleteMovement { movement } => d.delete(movement)?,
+            PostOp::InsertReservation {
+                warehouse,
+                bin,
+                quantity,
+                until,
+            } => {
+                d.insert(Reservation {
+                    warehouse,
+                    bin,
+                    quantity,
+                    until,
+                })?;
+            }
+            PostOp::RequestDecision { warehouse } => {
+                d.request_answer::<Decision>(warehouse)?;
+            }
+            PostOp::ReadStagedTotal {
+                warehouse,
+                adjustment,
+            } => {
+                let at = worth_query_decl::lowering::GroupRef::<ByBin>::new(warehouse, (7,));
+                let total = if adjustment {
+                    d.staged_total::<Adjustments>(&at)?
+                } else {
+                    d.staged_total::<StockValue>(&at)?
+                };
+                out.staged_total = Some((total.count(), total.sum()));
+            }
+            PostOp::MoveAndCheckReceipts { warehouse, row } => {
+                let from = worth_query_decl::lowering::GroupRef::<Receipts>::new(warehouse, (7, 9));
+                let to = worth_query_decl::lowering::GroupRef::<Receipts>::new(warehouse, (7, 10));
+                let total = d.staged_total::<ByReceipt>(&from)?;
+                assert_eq!((total.count(), total.sum()), (1, 5));
+                d.set(row, Movement::POSTED, 10)?;
+                let total = d.staged_total::<ByReceipt>(&from)?;
+                assert_eq!((total.count(), total.sum()), (0, 0));
+                let total = d.staged_total::<ByReceipt>(&to)?;
+                assert_eq!((total.count(), total.sum()), (2, 16));
+            }
+        }
+    }
+    Ok(out)
+}
 
 worth_query_decl::worth_part! {
     pub struct Totals;
     declare: [OnHand,StockValue,Last,ReceiptCost,Adjustments,Reserved,ByReceipt],
 }
+#[worth_query_host::action(name = "stock.request_decision", subject = warehouse, writes(Decision))]
+pub fn request_decision(
+    d: &mut worth_query_host::Draft<'_, Inventory, RequestDecision>,
+    warehouse: EntityRef<Warehouse>,
+) -> Result<(), Error> {
+    d.request_answer::<Decision>(warehouse)?;
+    Ok(())
+}
+
 worth_program! {
     pub struct Inventory;
     name:"stock.inventory",
@@ -161,7 +341,7 @@ worth_program! {
     parts:[Totals],
 
 
-    declare: [Warehouse,Movement,Decision,Reservation, StockRights, BelowReorder, OrderNeeded, Expensive, Post, ReorderBadge, CostReading],
+    declare: [Warehouse,Movement,Decision,Reservation, StockRights, BelowReorder, OrderNeeded, Expensive, Post, RequestDecision, ReorderBadge, CostReading],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -204,11 +384,13 @@ fn open(disk: &RamDisk, workers: usize) -> Result<Home<Inventory>, Error> {
 fn setup(home: &Home<Inventory>) -> Result<(Session<Inventory>, EntityRef<Warehouse>), Error> {
     let s = home.session(principal(home, "owner", OWNER))?;
     let owner = s
-        .act(Run::fresh(s.principal(), Post {}), |d, _| {
-            d.insert(Warehouse { reorder: 5 })
-        })?
+        .act(Run::fresh(Post {
+            ops: worth_query_decl::BoundedVec::new(vec![PostOp::InsertWarehouse { reorder: 5 }])
+                .unwrap(),
+        }))?
         .executed()?
-        .0;
+        .0
+        .warehouses[0];
     Ok((s, owner))
 }
 fn insert(
@@ -217,8 +399,8 @@ fn insert(
     posted: u64,
     delta: i64,
 ) -> Result<EntityRef<Movement>, Error> {
-    Ok(s.act(Run::fresh(s.principal(), Post {}), |d, _| {
-        d.insert(Movement {
+    Ok(s.act(Run::fresh(Post {
+        ops: worth_query_decl::BoundedVec::new(vec![PostOp::InsertMovement {
             warehouse,
             bin: 7,
             posted,
@@ -226,10 +408,12 @@ fn insert(
             until: None,
             unit_cost_cents: 50,
             adjustment: -3,
-        })
-    })?
+        }])
+        .unwrap(),
+    }))?
     .executed()?
-    .0)
+    .0
+    .movements[0])
 }
 
 #[test]
@@ -247,10 +431,16 @@ fn moves_deletes_and_tied_posts_are_deterministic_after_merge_and_reopen() -> Re
                 s.pin()?.reduction::<OnHand>(&at)?,
                 Reduced::Complete(ExactSum::of(i64::MIN).combine(&ExactSum::of(i64::MAX)))
             );
-            s.act(Run::fresh(who, Post {}), |d, _| {
-                d.set(moved, Movement::BIN, 8)?;
-                d.delete(deleted)
-            })?
+            s.act(Run::fresh(Post {
+                ops: worth_query_decl::BoundedVec::new(vec![
+                    PostOp::SetMovementBin {
+                        movement: moved,
+                        bin: 8,
+                    },
+                    PostOp::DeleteMovement { movement: deleted },
+                ])
+                .unwrap(),
+            }))?
             .executed()?;
             assert_eq!(
                 s.pin()?.reduction::<OnHand>(&at)?,
@@ -341,8 +531,8 @@ worth_program! {
 }
 
 fn receipt(s: &Session<Inventory>, warehouse: EntityRef<Warehouse>, end: i64) -> Result<(), Error> {
-    s.act(Run::fresh(s.principal(), Post {}), |d, _| {
-        d.insert(Movement {
+    s.act(Run::fresh(Post {
+        ops: worth_query_decl::BoundedVec::new(vec![PostOp::InsertMovement {
             warehouse,
             bin: 7,
             posted: 1,
@@ -350,8 +540,9 @@ fn receipt(s: &Session<Inventory>, warehouse: EntityRef<Warehouse>, end: i64) ->
             until: Some(worth_query_decl::Timestamp::from_unix_micros(end)),
             unit_cost_cents: 50,
             adjustment: -3,
-        })
-    })?
+        }])
+        .unwrap(),
+    }))?
     .executed()?;
     Ok(())
 }

@@ -132,8 +132,7 @@ impl AdmissionWorld for Certified {
             .desk
             .draft(&buyer, &order(number))
             .map_err(unchecked)?;
-        worth_workshop::PurchaseDesk::submit(&self.jobs, &buyer, number, authority)
-            .map_err(unchecked)?;
+        worth_workshop::PurchaseDesk::submit(&buyer, number, authority).map_err(unchecked)?;
         self.drain(number)
     }
 

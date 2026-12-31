@@ -143,11 +143,27 @@ pub(super) fn check_uses(
                 "an action declares the rows it writes: `writes(Entity, ...)`",
             ));
         }
+        for &read_row in action.read_rows() {
+            if !parts.observed.iter().any(|c| c.name() == read_row) {
+                catalog.row(action.name(), read_row)?;
+            }
+        }
         for target in action.written() {
             if emitted.contains(target.row()) {
                 return Err(Error::invalid(
                     action.name(),
                     "an action cannot write a producer's rows",
+                ));
+            }
+            if parts.records.iter().any(|r| {
+                r.name() == target.row() && r.writer() == crate::decl::RecordWriter::Governance
+            }) {
+                return Err(Error::invalid(
+                    action.name(),
+                    format!(
+                        "governance-written record `{}` cannot be written by an action",
+                        target.row()
+                    ),
                 ));
             }
             let fields = catalog.row(action.name(), target.row())?;
@@ -164,12 +180,40 @@ pub(super) fn check_uses(
                 ));
             }
         }
+        for sub in action.composed_actions() {
+            if !parts.actions.iter().any(|a| a.name() == sub.name()) {
+                return Err(Error::Undeclared {
+                    by: action.name().into(),
+                    missing: sub.name().into(),
+                    list: "actions",
+                });
+            }
+            if sub.approval_rule().is_some() || sub.fresh_auth_policy().is_some() {
+                return Err(Error::invalid(
+                    action.name(),
+                    format!(
+                        "cannot compose subaction `{}`: actions with quorum or fresh_auth cannot be composed",
+                        sub.name()
+                    ),
+                ));
+            }
+            if sub.is_reviewed() && !action.is_reviewed() {
+                return Err(Error::invalid(
+                    action.name(),
+                    format!(
+                        "cannot compose reviewed-basis subaction `{}` from a latest-basis action",
+                        sub.name()
+                    ),
+                ));
+            }
+        }
         for field in action.field_decls() {
             if let Some(target) = field.shape().target() {
                 catalog.entity(action.name(), target)?;
             }
         }
     }
+    authority::check_field_authority(catalog)?;
     let mut queries = Vec::new();
     for query in parts.queries {
         let entity = catalog.entity(query.name(), query.from())?;
@@ -319,5 +363,6 @@ fn check_producer(catalog: &Catalog<'_>, producer: &ProducerDecl) -> Result<(), 
     Ok(())
 }
 
+mod authority;
 mod queries;
 use queries::check_query;

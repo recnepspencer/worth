@@ -70,15 +70,15 @@ pub trait UnboundRelation: WorthRelation + __Emission<Allowed = Openness<true>> 
 impl<R: WorthRelation + __Emission<Allowed = Openness<true>>> UnboundRelation for R {}
 
 pub struct Slot<E: EmittedEntity> {
-    key: E::Key,
+    key: <E as EmittedEntity>::Key,
     address: Target<E>,
 }
 impl<E: EmittedEntity> Slot<E> {
     #[doc(hidden)]
-    pub fn __new(key: E::Key, address: Target<E>) -> Self {
+    pub fn __new(key: <E as EmittedEntity>::Key, address: Target<E>) -> Self {
         Self { key, address }
     }
-    pub fn key(&self) -> &E::Key {
+    pub fn key(&self) -> &<E as EmittedEntity>::Key {
         &self.key
     }
     #[doc(hidden)]

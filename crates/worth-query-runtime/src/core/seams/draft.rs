@@ -49,7 +49,7 @@ pub trait RuntimeDraft<P, A> {
         &mut self,
         grant: &PlatformRecordGrant<P>,
         open: &mut Supplying<C::Owner>,
-        key_meta: (C::Key, C::Metadata),
+        key_meta: (<C as FamilyPart>::Key, C::Metadata),
         ticket: StagedBlobId,
     ) -> Result<C, Error>
     where
@@ -111,7 +111,7 @@ pub trait RuntimeDraft<P, A> {
         &mut self,
         grant: &PlatformRecordGrant<P>,
         owner: EntityRef<C::Owner>,
-        key: C::Key,
+        key: <C as FamilyPart>::Key,
     ) -> Result<(), Error>
     where
         C: FamilyPart<
@@ -123,12 +123,13 @@ pub trait RuntimeDraft<P, A> {
         P: Declares<Entity, C>,
         A: Writes<C>;
 
-    fn runtime_rename(
+    fn runtime_rename<E: worth_query_decl::lowering::WorthEntity>(
         &mut self,
         batch: &NamingBatch<OfEntity>,
     ) -> Result<Vec<Vec<EntityName>>, Error>
     where
-        P: WorthProgram;
+        P: WorthProgram + Declares<Entity, E>,
+        A: Writes<E>;
 
     fn runtime_send_with_inputs<E: WorthEffect>(
         &mut self,
@@ -139,12 +140,26 @@ pub trait RuntimeDraft<P, A> {
     where
         P: Declares<Effect, E>;
 
+    fn runtime_send_declared_effect(
+        &mut self,
+        destination: u64,
+        operation: u64,
+        payload: RawBytes,
+    ) -> Result<(), Error>
+    where
+        P: WorthProgram;
+
     fn runtime_asked_inputs<An: WorthAnswer>(
         &mut self,
         asked: &Self::Asked<An>,
         agent: EntityId,
         purpose: PurposeId,
     ) -> Result<Vec<EffectInput>, Error>;
+
+    fn runtime_asked_question<'q, An: WorthAnswer>(
+        &self,
+        asked: &'q Self::Asked<An>,
+    ) -> &'q RawBytes;
 
     fn runtime_schedule<S: WorthAction<Basis = Latest>>(
         &mut self,

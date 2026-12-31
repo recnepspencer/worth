@@ -100,6 +100,18 @@ impl<S: WorthNamingScheme> worth_value::OrderedKey for NamedRef<S> {
         input.read().map(Self::decoded)
     }
 }
+impl<S: WorthNamingScheme> worth_value::WorthBinaryValue for NamedRef<S> {
+    const FINGERPRINT: TypeFingerprint = <Self as FieldType>::IDENTITY;
+    const MIN_WIRE_BYTES: usize = PersistentNameId::MIN_WIRE_BYTES;
+
+    fn encode(&self, out: &mut worth_value::ColumnWriter) -> Result<(), worth_value::Error> {
+        self.id.encode(out)
+    }
+
+    fn decode(input: &mut worth_value::ColumnReader<'_>) -> Result<Self, worth_value::Error> {
+        PersistentNameId::decode(input).map(Self::decoded)
+    }
+}
 impl<S: WorthNamingScheme> crate::probe::KeyDomain for NamedRef<S> {}
 impl<S: WorthNamingScheme> std::fmt::Debug for NamedRef<S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

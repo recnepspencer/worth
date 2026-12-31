@@ -9,50 +9,62 @@ use worth_query_ops::OpsConflictReviewExt;
 /// Main moves the backup away while the leaf still stands. Both branches
 /// also edit distinct visible rows so the absent twin takes the same path.
 fn diverge(editor: &Session<Checked>, scope: Option<ScopeKey>, retire_root: bool) -> BranchId {
-    let who = editor.principal();
-    let ((book, marker, linked), _) = editor
-        .act(Run::fresh(who, Change {}), |d, _| {
-            let book = d.insert(Book { label: 1 })?;
-            let marker = d.insert_owned(book, entry(20))?;
-            let linked = if let Some(scope) = scope {
-                let other = d.in_scope(scope).insert(Book { label: 2 })?;
-                let root = d.insert_owned(other, entry(1))?;
-                let leaf = d.insert_owned(other, entry(7))?;
-                let mut replacement = entry(9);
-                replacement.area = area(7);
-                let backup = d.insert_owned(other, replacement)?;
-                d.relate::<Link>(root, leaf)?;
-                Some((root, leaf, backup))
-            } else {
-                None
-            };
-            Ok((book, marker, linked))
-        })
+    let mut ops = vec![
+        RecordOp::InsertBook { label: 1 },
+        entry_on_last_op(entry(20)),
+    ];
+    if let Some(scope) = scope {
+        ops.push(RecordOp::InScope { scope });
+        ops.push(RecordOp::InsertBook { label: 2 });
+        ops.push(entry_on_last_op(entry(1)));
+        ops.push(entry_on_last_op(entry(7)));
+        let mut replacement = entry(9);
+        replacement.area = area(7);
+        ops.push(entry_on_last_op(replacement));
+        ops.push(RecordOp::RelateEntriesByIdx {
+            from_idx: 1,
+            to_idx: 2,
+        });
+    }
+    let (seeded, _) = editor
+        .act(Run::fresh(Change::ops(ops)))
         .and_then(Acted::executed)
         .unwrap();
+    let (book, marker) = (seeded.books[0], seeded.entries[0]);
+    let linked = if scope.is_some() {
+        Some((seeded.entries[1], seeded.entries[2], seeded.entries[3]))
+    } else {
+        None
+    };
     let branches = editor.branches();
     let fork = branches.create("feat").unwrap();
     branches.switch(fork).unwrap();
+    let mut fork_ops = Vec::new();
+    if let Some((root, leaf, _)) = linked {
+        fork_ops.push(RecordOp::DeleteEntry { entry: leaf });
+        if retire_root {
+            fork_ops.push(RecordOp::DeleteEntry { entry: root });
+        }
+    }
+    fork_ops.push(RecordOp::SetEntryEnd {
+        entry: marker,
+        end: 40,
+    });
     editor
-        .act(Run::fresh(who, Change {}), |d, _| {
-            if let Some((root, leaf, _)) = linked {
-                d.delete(leaf)?;
-                if retire_root {
-                    d.delete(root)?;
-                }
-            }
-            d.set(marker, Entry::END, 40)
-        })
+        .act(Run::fresh(Change::ops(fork_ops)))
         .and_then(Acted::executed)
         .unwrap();
     branches.switch(MAIN).unwrap();
+    let mut main_ops = Vec::new();
+    if let Some((_, _, backup)) = linked {
+        main_ops.push(RecordOp::SetEntryArea {
+            entry: backup,
+            area: area(99),
+        });
+    }
+    main_ops.push(RecordOp::SetBookLabel { book, label: 3 });
     editor
-        .act(Run::fresh(who, Change {}), |d, _| {
-            if let Some((_, _, backup)) = linked {
-                d.set(backup, Entry::AREA, area(99))?;
-            }
-            d.set(book, Book::LABEL, 3)
-        })
+        .act(Run::fresh(Change::ops(main_ops)))
         .and_then(Acted::executed)
         .unwrap();
     fork

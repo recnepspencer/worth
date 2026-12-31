@@ -1,8 +1,8 @@
 //! The retry client can keep bytes, but no Rust value from the old process.
 
 use super::super::fixture::{
-    clock, config, directory, editor_home, issuer, open_on, part, principal, ApplyBatch, Cad,
-    Invoice, EDITOR, HOME,
+    cad_with_hooks, clock, config, directory, editor_home, issuer, open_on, principal, text,
+    ApplyBatch, Cad, CadHooks, Invoice, EDITOR, HOME,
 };
 use crate::suite::fixture::cad;
 use worth_query_decl::PurposeId;
@@ -30,15 +30,15 @@ fn a_lost_reply_replays_from_bytes_in_a_fresh_process() {
             saved.extend_from_slice(&payload);
             saved.extend_from_slice(&shown.review_token().unwrap());
             session
-                .act(
-                    worth_query_host::Run::reviewed(
-                        shown.head(),
-                        key,
-                        session.principal(),
-                        ApplyBatch {},
-                    ),
-                    |d, _| d.insert(part("reviewed", i64::from(payload[0]), 2)),
-                )
+                .act(worth_query_host::Run::reviewed(
+                    shown.head(),
+                    key,
+                    ApplyBatch {
+                        insert_name: Some(text("reviewed")),
+                        insert_x: Some(i64::from(payload[0])),
+                        ..ApplyBatch::empty()
+                    },
+                ))
                 .and_then(Acted::executed)
                 .unwrap();
             assert_ne!(session.branch_head().unwrap(), *shown.head().position());
@@ -52,10 +52,11 @@ fn a_lost_reply_replays_from_bytes_in_a_fresh_process() {
             let payload = directory::read::<32>(input);
             let mut token = Vec::new();
             input.read_to_end(&mut token).unwrap();
-            let (home, _) = cad(worth_query_open::HomeBuilder::<Cad>::new(
-                FsMedia::open(path).unwrap(),
-                config(),
-            ))
+            let hooks = CadHooks::default();
+            let (home, _) = cad_with_hooks(
+                worth_query_open::HomeBuilder::<Cad>::new(FsMedia::open(path).unwrap(), config()),
+                hooks.clone(),
+            )
             .open()
             .unwrap();
             let (who, _) = worth_query_ops::OpsHome::new(&home)
@@ -65,21 +66,27 @@ fn a_lost_reply_replays_from_bytes_in_a_fresh_process() {
             let session = home.session(who).unwrap();
             let reviewed = session.decode_reviewed_head(&token).unwrap();
             assert_ne!(*reviewed.position(), session.branch_head().unwrap());
-            let mut runs = 0;
-            let mut retry = |digest| {
+            let retry = |digest| {
                 let key = RunKey::unbounded(raw).with_request(digest);
-                session.act(
-                    worth_query_host::Run::reviewed(&reviewed, key, who, ApplyBatch {}),
-                    |_, _| {
-                        runs += 1;
-                        Ok(())
+                session.act(worth_query_host::Run::reviewed(
+                    &reviewed,
+                    key,
+                    ApplyBatch {
+                        insert_name: Some(text("reviewed")),
+                        insert_x: Some(i64::from(payload[0])),
+                        ..ApplyBatch::empty()
                     },
-                )
+                ))
             };
             let result = retry(payload);
             assert!(matches!(result, Ok(Acted::Replayed { .. })), "{result:?}");
             assert!(matches!(retry([30; 32]), Ok(Acted::Conflict)));
-            assert_eq!(runs, 0);
+            assert_eq!(
+                hooks
+                    .apply_batch_calls
+                    .load(std::sync::atomic::Ordering::SeqCst),
+                0
+            );
         },
     );
 }
@@ -167,17 +174,18 @@ fn a_reviewed_publication_survives_checkpoint_inspection_and_isolated_restore() 
         let token = shown.review_token().unwrap();
         let key = RunKey::unbounded([31; 32]).with_request([17; 32]);
         let (row, _) = editor
-            .act(
-                worth_query_host::Run::reviewed(
-                    shown.head(),
-                    key,
-                    editor.principal(),
-                    ApplyBatch {},
-                ),
-                |draft, _| draft.insert(part("reviewed", 17, 2)),
-            )
+            .act(worth_query_host::Run::reviewed(
+                shown.head(),
+                key,
+                ApplyBatch {
+                    insert_name: Some(text("reviewed")),
+                    insert_x: Some(17),
+                    ..ApplyBatch::empty()
+                },
+            ))
             .and_then(Acted::executed)
             .unwrap();
+        let row = row.unwrap();
         let head = editor.pin().unwrap().commit();
         let request = BackupRequest {
             attempt: [3; 32],
@@ -191,10 +199,15 @@ fn a_reviewed_publication_survives_checkpoint_inspection_and_isolated_restore() 
         assert_eq!(receipt.cut.main, head);
         let review = editor.decode_reviewed_head(&token).unwrap();
         assert!(matches!(
-            editor.act(
-                worth_query_host::Run::reviewed(&review, key, editor.principal(), ApplyBatch {}),
-                |_, _| -> Result<(), worth_query_host::Error> { panic!("repeated publication") }
-            ),
+            editor.act(worth_query_host::Run::reviewed(
+                &review,
+                key,
+                ApplyBatch {
+                    insert_name: Some(text("reviewed")),
+                    insert_x: Some(17),
+                    ..ApplyBatch::empty()
+                },
+            )),
             Ok(Acted::Replayed { .. })
         ));
         drop((shown, editor, archive));

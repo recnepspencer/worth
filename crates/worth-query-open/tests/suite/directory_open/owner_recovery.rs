@@ -9,7 +9,7 @@ use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, Timestam
 use worth_query_open::{Clock, ManualClock};
 use worth_value::MonotonicInstant;
 
-use super::super::fixture::{FiledIn, Folder};
+use super::super::fixture::{Docs, FiledIn, Folder};
 use super::initial_owner::{check_grants, grants};
 use super::{
     clock, config, fs, image, in_directory, CreateOnly, CursorKey, Doc, DriveEdit, ExistingOnly,
@@ -26,7 +26,7 @@ worth_program! {
 
 
 
-    declare: [Main, Folder, Doc, DriveEdit, FiledIn],
+    declare: [Main, Folder, Doc, Docs, DriveEdit, FiledIn],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -106,9 +106,14 @@ fn recovered(path: &Path) {
     check_grants(&home, owner);
     home.session(owner)
         .unwrap()
-        .act(Run::fresh(owner, DriveEdit {}), |draft, _| {
-            draft.insert(Doc { size: 9 })
-        })
+        .act(Run::fresh(DriveEdit {
+            batch: crate::suite::fixture::DriveOps {
+                ops: vec![crate::suite::fixture::DriveOp::InsertDoc {
+                    scope: None,
+                    size: 9,
+                }],
+            },
+        }))
         .unwrap()
         .executed()
         .unwrap();

@@ -12,9 +12,9 @@ use std::time::Duration;
 use bytes::Bytes;
 use http::{HeaderMap, Method};
 use worth_http::WorthHttpRouter;
-use worth_query_decl::lowering::{Declares, Effect};
+use worth_query_decl::lowering::{Declares, Effect, ProgramScope};
 use worth_query_decl::{Ability, EntityId, Rights, WorthProgram};
-use worth_query_host::{Draft, GovernanceTx, Grant, GrantTarget, Home, PrincipalStatus, Run, MAIN};
+use worth_query_host::{GovernanceTx, Grant, GrantTarget, Home, PrincipalStatus, Run, MAIN};
 use worth_query_ops::OpsGovernanceTxExt;
 use worth_value::DecodeBudget;
 
@@ -27,8 +27,8 @@ use crate::{Error, Intakes, StagingPolicy};
 /// The principal every provider's deliveries are appended as.
 const INGRESS: &[u8] = b"worth.jobs.webhook.ingress";
 /// The deepest nesting and most items one event may decode.
-const EVENT_DEPTH: u16 = 32;
-const EVENT_ITEMS: u64 = 1 << 14;
+pub(crate) const EVENT_DEPTH: u16 = 32;
+pub(crate) const EVENT_ITEMS: u64 = 1 << 14;
 
 /// How a provider's deliveries are deduplicated.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -63,56 +63,18 @@ impl<V> WebhookConfig<V> {
     }
 }
 
-type Admit<P, H> = dyn Fn(
-        &mut Draft<'_, P, <H as WorthWebhook>::Admit>,
-        &<H as WorthWebhook>::Event,
-    ) -> Result<(), Error>
-    + Send
-    + Sync;
 type Stale<H> = dyn Fn(&<H as WorthWebhook>::Event, u64) + Send + Sync;
 
-/// What admits one provider's events: its action's writes and, under
-/// [`OutOfOrderPolicy::ReconcileFromProvider`], what a stale event does.
-pub struct WebhookAdmission<P, H: WorthWebhook> {
-    admit: Box<Admit<P, H>>,
-    stale: Option<Box<Stale<H>>>,
-}
-
-impl<P, H: WorthWebhook> WebhookAdmission<P, H> {
-    pub fn new(
-        admit: impl Fn(&mut Draft<'_, P, H::Admit>, &H::Event) -> Result<(), Error>
-            + Send
-            + Sync
-            + 'static,
-    ) -> Self {
-        Self {
-            admit: Box::new(admit),
-            stale: None,
-        }
-    }
-
-    /// Hands each stale event and its subject's sequence to `reconcile`
-    /// once its superseding commit lands. Required exactly when the
-    /// provider reconciles from itself.
-    pub fn reconcile_stale(
-        mut self,
-        reconcile: impl Fn(&H::Event, u64) + Send + Sync + 'static,
-    ) -> Self {
-        self.stale = Some(Box::new(reconcile));
-        self
-    }
-}
-
 /// The webhook ingress of one open home. Clones share it.
-pub struct WorthWebhookIngress<P>(Arc<Ingress<P>>);
+pub struct WorthWebhookIngress<P: ProgramScope>(Arc<Ingress<P>>);
 
-struct Ingress<P> {
+struct Ingress<P: ProgramScope> {
     home: Home<P>,
     principal: EntityId,
     intakes: Intakes<P>,
 }
 
-impl<P> Clone for WorthWebhookIngress<P> {
+impl<P: ProgramScope> Clone for WorthWebhookIngress<P> {
     fn clone(&self) -> Self {
         Self(Arc::clone(&self.0))
     }
@@ -179,25 +141,43 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
     }
 
     /// Mounts provider `H`, verified by `config.verifier` and admitted
-    /// through `admission`. Refused with [`Error::IngressOverPrivileged`]
-    /// when the ingress principal holds any grant outside the inbox, and
-    /// with [`Error::InvalidConfig`] for a limit or window out of range,
-    /// a reconcile hook the provider's order policy does not call for or
-    /// lacks, the ingress acting as the integration principal, or a staged
-    /// provider's invalid policy or a quorum `MAIN`'s protection does not
-    /// demand; and with [`Error::StagingOverPrivileged`] when a staged
-    /// provider's integration principal holds a right on `MAIN` beyond
-    /// its quarantine.
-    pub fn mount<H: WorthWebhook, V: WebhookVerifier>(
+    /// through [`WorthWebhook::admit`]. Refused with
+    /// [`Error::IngressOverPrivileged`] when the ingress principal holds any
+    /// grant outside the inbox, and with [`Error::InvalidConfig`] for a limit
+    /// or window out of range, a provider whose order policy requires a
+    /// reconcile hook (use [`Self::mount_reconciling`]), the ingress acting as
+    /// the integration principal, or a staged provider's invalid policy or a
+    /// quorum `MAIN`'s protection does not demand; and with
+    /// [`Error::StagingOverPrivileged`] when a staged provider's integration
+    /// principal holds a right on `MAIN` beyond its quarantine.
+    pub fn mount<H: WorthWebhook<Program = P>, V: WebhookVerifier>(
         &self,
         config: WebhookConfig<V>,
-        admission: WebhookAdmission<P, H>,
+    ) -> Result<WebhookMount<P, H, V>, Error> {
+        self.mount_inner(config, None)
+    }
+
+    /// Mounts provider `H` with an out-of-band reconcile callback invoked
+    /// after a stale delivery is superseded under
+    /// [`OutOfOrderPolicy::ReconcileFromProvider`].
+    pub fn mount_reconciling<H: WorthWebhook<Program = P>, V: WebhookVerifier>(
+        &self,
+        config: WebhookConfig<V>,
+        reconcile: impl Fn(&H::Event, u64) + Send + Sync + 'static,
+    ) -> Result<WebhookMount<P, H, V>, Error> {
+        self.mount_inner(config, Some(Box::new(reconcile)))
+    }
+
+    fn mount_inner<H: WorthWebhook<Program = P>, V: WebhookVerifier>(
+        &self,
+        config: WebhookConfig<V>,
+        stale: Option<Box<Stale<H>>>,
     ) -> Result<WebhookMount<P, H, V>, Error> {
         let staging = H::ADMISSION.staging()?;
         let provider = ProviderId::new(H::PROVIDER)?;
         let reconciles = H::ORDER == OutOfOrderPolicy::ReconcileFromProvider;
         let valid = (1..=wire::MAX_WEBHOOK_BODY).contains(&config.max_body_bytes)
-            && reconciles == admission.stale.is_some()
+            && reconciles == stale.is_some()
             && config.integration_principal != self.0.principal
             && worth_query_decl::Timestamp::whole_micros(config.replay_window).is_ok_and(|w| w > 0);
         self.require_mountable(valid, staging, config.integration_principal)?;
@@ -214,8 +194,7 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
             staging,
             intakes: self.0.intakes.clone(),
             budget,
-            admit: admission.admit,
-            stale: admission.stale,
+            stale,
         })))
     }
 
@@ -270,25 +249,24 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
 }
 
 /// One mounted provider. Clones share it.
-pub struct WebhookMount<P, H: WorthWebhook, V>(pub(crate) Arc<Mount<P, H, V>>);
+pub struct WebhookMount<P: ProgramScope, H: WorthWebhook, V>(pub(crate) Arc<Mount<P, H, V>>);
 
-pub(crate) struct Mount<P, H: WorthWebhook, V> {
+pub(crate) struct Mount<P: ProgramScope, H: WorthWebhook, V> {
     pub home: Home<P>,
     pub ingress: EntityId,
     pub provider: ProviderId,
     verifier: V,
     window: Duration,
-    max_body: usize,
+    pub max_body: usize,
     dedupe: Dedupe,
     pub integration: EntityId,
     pub staging: Option<StagingPolicy>,
     pub intakes: Intakes<P>,
     pub budget: DecodeBudget,
-    pub admit: Box<Admit<P, H>>,
     pub stale: Option<Box<Stale<H>>>,
 }
 
-impl<P, H: WorthWebhook, V> Clone for WebhookMount<P, H, V> {
+impl<P: ProgramScope, H: WorthWebhook, V> Clone for WebhookMount<P, H, V> {
     fn clone(&self) -> Self {
         Self(Arc::clone(&self.0))
     }
@@ -307,7 +285,7 @@ pub struct WebhookReceipt {
 impl<P, H, V> WebhookMount<P, H, V>
 where
     P: WebhookProgram + Declares<Effect, InboxDelivery<H>>,
-    H: WorthWebhook,
+    H: WorthWebhook<Program = P>,
     V: WebhookVerifier,
 {
     /// Receives one delivery: its body bounded, its signature verified
@@ -367,19 +345,9 @@ impl<P: WebhookProgram, H: WorthWebhook, V> Mount<P, H, V> {
         P: Declares<Effect, InboxDelivery<H>>,
     {
         let session = self.home.session(self.ingress)?;
-        let at = key.key()?;
-        let acted = session.try_act::<_, _, Error>(
-            Run::fresh(self.ingress, AppendWebhook {}),
-            |d, _| {
-                if d.record::<WebhookInbox>(&at)?.is_some() {
-                    return Ok(InboxStatus::Deduplicated);
-                }
-                d.put_record(WebhookInbox::accepted(key, self.provider, d.now()?, body)?)?;
-                d.send(&InboxDelivery::<H>::of(key))?;
-                Ok(InboxStatus::Accepted)
-            },
-        )?;
-        Ok(acted.executed()?.0)
+        let action = AppendWebhook::append(key, self.provider, body, H::DESTINATION, H::OPERATION)?;
+        let acted = session.act(Run::fresh(action))?;
+        Ok(acted.executed()?.0 .0)
     }
 
     /// The inbox's entry for the delivery under `key`.

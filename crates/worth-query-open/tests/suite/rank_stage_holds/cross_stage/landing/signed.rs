@@ -19,14 +19,21 @@ fn deleting_a_frame_at_signing_withdraws_its_note_before_a_probe_miss() {
             seen,
         },
     ) = setup_with_home(Route::Probe);
-    let who = s.principal();
-    let (other, _) = s
-        .act(Run::fresh(who, Annotate {}), |d, _| {
-            d.set(last, Member::BIAS, 1)?;
-            d.insert(Frame { revision: 0 })
-        })
+    let _who = s.principal();
+    let (out, _) = s
+        .act(Run::fresh(Annotate {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                AnnotateOp::SetBias {
+                    member: last,
+                    bias: 1,
+                },
+                AnnotateOp::InsertFrame { revision: 0 },
+            ])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let other = out.frames[0];
     let pin = s.pin().unwrap();
     let z = pin.query(Studs).unwrap().rows()[2].id().unwrap();
     assert!(pin.name_of(z.id()).unwrap().is_some());
@@ -34,18 +41,31 @@ fn deleting_a_frame_at_signing_withdraws_its_note_before_a_probe_miss() {
     let branches = s.branches();
     let draft = branches.create("plans").unwrap();
     branches.switch(draft).unwrap();
-    s.act(Run::fresh(who, Annotate {}), |d, _| {
-        d.set(first, Member::PLAN, text("t:2"))?;
-        d.set(last, Member::PLAN, text("y:8=z0|y:8"))?;
-        d.relate::<Note>(other, z)
-    })
+    s.act(Run::fresh(Annotate {
+        ops: worth_query_decl::BoundedVec::new(vec![
+            AnnotateOp::SetPlan {
+                member: first,
+                plan: text("t:2"),
+            },
+            AnnotateOp::SetPlan {
+                member: last,
+                plan: text("y:8=z0|y:8"),
+            },
+            AnnotateOp::RelateNote {
+                frame: other,
+                stud: z,
+            },
+        ])
+        .unwrap(),
+    }))
     .and_then(Acted::executed)
     .unwrap();
     assert!(s.pin().unwrap().edge::<Note>(other, z).unwrap());
     branches.switch(MAIN).unwrap();
-    s.act(Run::fresh(who, Annotate {}), |d, _| {
-        d.set(last, Member::BIAS, 0)
-    })
+    s.act(Run::fresh(Annotate::one(AnnotateOp::SetBias {
+        member: last,
+        bias: 0,
+    })))
     .and_then(Acted::executed)
     .unwrap();
     assert_eq!(s.pin().unwrap().query(Studs).unwrap().rows().len(), 2);
@@ -62,9 +82,14 @@ fn deleting_a_frame_at_signing_withdraws_its_note_before_a_probe_miss() {
     assert!(review.conflicts().is_empty());
     seen.lock().unwrap().clear();
     let plan = refs
-        .plan_signed_merge(&review, [1; 32], frame.id(), Sign {}, |d, _| {
-            d.delete(other)
-        })
+        .plan_signed_merge(
+            &review,
+            [1; 32],
+            Sign {
+                frame,
+                delete: other,
+            },
+        )
         .unwrap();
     home.session(reviewer)
         .unwrap()

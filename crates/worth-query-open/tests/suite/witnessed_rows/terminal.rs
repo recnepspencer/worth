@@ -99,9 +99,176 @@ pub struct Show;
 #[worth(name = "tree.report", question = EntityRef<View>, output = Vec<i64>, reads(Shown::VIEW, Entry::PATH), memo = none)]
 pub struct Report;
 
-#[derive(WorthAction)]
-#[worth(name = "tree.edit", writes(Container, Root, Step, Inner, Child, View))]
-pub struct Edit {}
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "tree.op")]
+#[repr(u8)]
+pub enum TreeOp {
+    Seed = 1,
+    SetStepOffset {
+        step: EntityRef<Step>,
+        offset: i64,
+    } = 2,
+    DeleteChild {
+        child: EntityRef<Child>,
+    } = 3,
+    SetContainerSize {
+        container: EntityRef<Container>,
+        size: i64,
+    } = 4,
+    UnrelateInner {
+        step: EntityRef<Step>,
+        container: EntityRef<Container>,
+    } = 5,
+    InsertChild {
+        scope_raw: Option<u64>,
+        owner: EntityRef<Container>,
+        value: i64,
+    } = 6,
+    SeedHiddenPrivate {
+        scope_raw: u64,
+        parent: EntityRef<Container>,
+        owner: EntityRef<Container>,
+    } = 7,
+    SetChildValue {
+        child: EntityRef<Child>,
+        value: i64,
+    } = 8,
+    MoveContainerScope {
+        container: EntityRef<Container>,
+        scope_raw: u64,
+    } = 9,
+    MoveChildScope {
+        child: EntityRef<Child>,
+        scope_raw: u64,
+    } = 10,
+    InsertContainer {
+        scope_raw: Option<u64>,
+        size: i64,
+    } = 11,
+    DeleteContainer {
+        container: EntityRef<Container>,
+    } = 12,
+    SeedSubstitutedView {
+        target: EntityRef<Container>,
+    } = 13,
+}
+
+#[derive(Debug, Default)]
+pub struct TreeOut {
+    pub items: Option<Items>,
+    pub containers: Vec<EntityRef<Container>>,
+    pub children: Vec<EntityRef<Child>>,
+    pub views: Vec<EntityRef<View>>,
+}
+
+pub type Edit = EditTree;
+#[worth_query_host::action(name = "tree.edit", writes(Container, Root, Step, Inner, Child, View))]
+pub fn edit_tree(
+    d: &mut Draft<'_, Tree, Edit>,
+    ops: worth_query_decl::BoundedVec<TreeOp, 4096>,
+) -> Result<TreeOut, Error> {
+    let mut out = TreeOut::default();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            TreeOp::Seed => {
+                let parent = d.insert(Container { size: 1 })?;
+                let owner = d.insert(Container { size: 2 })?;
+                let sibling = d.insert(Container { size: 3 })?;
+                let root = d.insert(Root {
+                    container: parent,
+                    substitute: None,
+                })?;
+                let view = d.insert(View { root })?;
+                let mut place = |offset| {
+                    let step = d.insert(Step {
+                        container: parent,
+                        offset,
+                        cost: 0,
+                    })?;
+                    d.relate::<Inner>(step, owner)?;
+                    Ok::<_, Error>(step)
+                };
+                let paths = [place(10)?, place(20)?];
+                let mut child = |value| d.insert(Child { owner, value });
+                let children = [child(1)?, child(2)?];
+                out.items = Some(Items {
+                    view,
+                    parent,
+                    owner,
+                    sibling,
+                    paths,
+                    children,
+                });
+            }
+            TreeOp::SetStepOffset { step, offset } => d.set(step, Step::OFFSET, offset)?,
+            TreeOp::DeleteChild { child } => d.delete(child)?,
+            TreeOp::SetContainerSize { container, size } => {
+                d.set(container, Container::SIZE, size)?
+            }
+            TreeOp::UnrelateInner { step, container } => d.unrelate::<Inner>(step, container)?,
+            TreeOp::InsertChild {
+                scope_raw,
+                owner,
+                value,
+            } => {
+                let row = Child { owner, value };
+                let id = match scope_raw {
+                    Some(raw) => d.in_scope(ScopeKey::__from_raw_storage(raw)).insert(row)?,
+                    None => d.insert(row)?,
+                };
+                out.children.push(id);
+            }
+            TreeOp::SeedHiddenPrivate {
+                scope_raw,
+                parent,
+                owner,
+            } => {
+                let scope = ScopeKey::__from_raw_storage(scope_raw);
+                let item = d.in_scope(scope).insert(Container { size: 4 })?;
+                let step = d.insert(Step {
+                    container: parent,
+                    offset: -1,
+                    cost: 0,
+                })?;
+                d.relate::<Inner>(step, item)?;
+                let child = d.in_scope(scope).insert(Child { owner, value: 9 })?;
+                out.containers.push(item);
+                out.children.push(child);
+            }
+            TreeOp::SetChildValue { child, value } => d.set(child, Child::VALUE, value)?,
+            TreeOp::MoveContainerScope {
+                container,
+                scope_raw,
+            } => d.move_scope(container, ScopeKey::__from_raw_storage(scope_raw))?,
+            TreeOp::MoveChildScope { child, scope_raw } => {
+                d.move_scope(child, ScopeKey::__from_raw_storage(scope_raw))?
+            }
+            TreeOp::InsertContainer { scope_raw, size } => {
+                let row = Container { size };
+                let id = match scope_raw {
+                    Some(raw) => d.in_scope(ScopeKey::__from_raw_storage(raw)).insert(row)?,
+                    None => d.insert(row)?,
+                };
+                out.containers.push(id);
+            }
+            TreeOp::DeleteContainer { container } => d.delete(container)?,
+            TreeOp::SeedSubstitutedView { target } => {
+                let container = d.insert(Container { size: 1 })?;
+                let root = d.insert(Root {
+                    container,
+                    substitute: Some(target),
+                })?;
+                d.insert(Step {
+                    container,
+                    offset: 5,
+                    cost: 0,
+                })?;
+                out.views.push(d.insert(View { root })?);
+            }
+        }
+    }
+    Ok(out)
+}
 
 worth_program! {
     pub struct Tree;
@@ -194,18 +361,18 @@ fn open(disk: &RamDisk, runs: &Arc<Mutex<Runs>>) -> Home<Tree> {
         .0
 }
 
-fn edit<T>(
-    s: &Session<Tree>,
-    mut write: impl FnMut(&mut Draft<'_, Tree, Edit>) -> Result<T, Error>,
-) -> T {
-    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| write(draft))
-        .unwrap()
-        .executed()
-        .unwrap()
-        .0
+fn edit(s: &Session<Tree>, ops: Vec<TreeOp>) -> TreeOut {
+    s.act(Run::fresh(Edit {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
+    .unwrap()
+    .executed()
+    .unwrap()
+    .0
 }
 
-struct Items {
+#[derive(Debug)]
+pub struct Items {
     view: EntityRef<View>,
     parent: EntityRef<Container>,
     owner: EntityRef<Container>,
@@ -215,36 +382,7 @@ struct Items {
 }
 
 fn seed(s: &Session<Tree>) -> Items {
-    edit(s, |d| {
-        let parent = d.insert(Container { size: 1 })?;
-        let owner = d.insert(Container { size: 2 })?;
-        let sibling = d.insert(Container { size: 3 })?;
-        let root = d.insert(Root {
-            container: parent,
-            substitute: None,
-        })?;
-        let view = d.insert(View { root })?;
-        let mut place = |offset| {
-            let step = d.insert(Step {
-                container: parent,
-                offset,
-                cost: 0,
-            })?;
-            d.relate::<Inner>(step, owner)?;
-            Ok::<_, Error>(step)
-        };
-        let paths = [place(10)?, place(20)?];
-        let mut child = |value| d.insert(Child { owner, value });
-        let children = [child(1)?, child(2)?];
-        Ok(Items {
-            view,
-            parent,
-            owner,
-            sibling,
-            paths,
-            children,
-        })
-    })
+    edit(s, vec![TreeOp::Seed]).items.unwrap()
 }
 
 fn values(s: &Session<Tree>, view: EntityRef<View>) -> Vec<i64> {
@@ -281,7 +419,13 @@ fn only_changed_pairs_run_and_cold_open_reuses_every_row() {
     let items = seed(&s);
     assert_eq!(values(&s, items.view), [11, 12, 21, 22]);
     assert_eq!(take().entries.len(), 4);
-    edit(&s, |d| d.set(items.paths[0], Step::OFFSET, 30));
+    edit(
+        &s,
+        vec![TreeOp::SetStepOffset {
+            step: items.paths[0],
+            offset: 30,
+        }],
+    );
     let mut moved = take();
     moved.entries.sort();
     assert_eq!(moved.entries, [(30, 1), (30, 2)]);
@@ -290,7 +434,12 @@ fn only_changed_pairs_run_and_cold_open_reuses_every_row() {
     let before = worth_query_ops::OpsHome::new(&home)
         .diagnostics()
         .pair_stats::<List>();
-    edit(&s, |d| d.delete(items.children[0]));
+    edit(
+        &s,
+        vec![TreeOp::DeleteChild {
+            child: items.children[0],
+        }],
+    );
     assert_eq!(
         worth_query_ops::OpsHome::new(&home)
             .diagnostics()
@@ -301,7 +450,13 @@ fn only_changed_pairs_run_and_cold_open_reuses_every_row() {
     );
     assert_eq!(values(&s, items.view), [22, 32]);
     assert_eq!(take(), Runs::default());
-    edit(&s, |d| d.set(items.sibling, Container::SIZE, 7));
+    edit(
+        &s,
+        vec![TreeOp::SetContainerSize {
+            container: items.sibling,
+            size: 7,
+        }],
+    );
     assert_eq!(take(), Runs::default());
     drop(s);
     drop(home);
@@ -318,16 +473,28 @@ fn missing_targets_stay_at_the_root_and_refusals_reach_only_matching_children() 
     let home = open(&RamDisk::new(), &Arc::default());
     let s = home.session(principal(&home, "writer", EDITOR)).unwrap();
     let items = seed(&s);
-    edit(&s, |d| {
-        d.unrelate::<Inner>(items.paths[0], items.owner)?;
-        d.set(items.paths[1], Step::OFFSET, -1)
-    });
-    let other = edit(&s, |d| {
-        d.insert(Child {
+    edit(
+        &s,
+        vec![
+            TreeOp::UnrelateInner {
+                step: items.paths[0],
+                container: items.owner,
+            },
+            TreeOp::SetStepOffset {
+                step: items.paths[1],
+                offset: -1,
+            },
+        ],
+    );
+    let other = edit(
+        &s,
+        vec![TreeOp::InsertChild {
+            scope_raw: None,
             owner: items.sibling,
             value: 3,
-        })
-    });
+        }],
+    )
+    .children[0];
     let pin = s.pin().unwrap();
     let (hits, gaps) = pin
         .pairs::<Show>(worth_query_ops::PairQuery::Left(items.view))

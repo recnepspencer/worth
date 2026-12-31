@@ -5,12 +5,12 @@ use std::io::Read;
 use std::path::Path;
 use worth_query_decl::lowering::encode_column;
 use worth_query_decl::{
-    worth_program, BlobField, BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthAction,
+    worth_program, BlobField, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
     WorthBinaryValue, WorthEntity, WorthNameRole, WorthNamingScheme,
 };
 use worth_query_host::{
-    BranchHead, BranchId, CommitId, EntityName, Error, HistoryStep, Home, NameSelection,
-    PinnedSnapshot, ResolvedName, Run, Session, SnapshotRead,
+    BranchHead, BranchId, CommitId, Draft, EntityName, Error, HistoryStep, Home, NameSelection,
+    PinnedSnapshot, ResolvedName, Run, Session, SnapshotRead, StagedBlobId,
 };
 use worth_query_open::{FsMedia, Media, OpenReport, RamDisk, RamMedia};
 use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
@@ -42,9 +42,32 @@ pub enum Role {
 #[worth(name = "sheet.names", entity = Face, role = Role)]
 pub struct Names;
 
-#[derive(WorthAction)]
-#[worth(name = "sheet.edit", writes(Face))]
-pub struct Edit {}
+#[worth_query_host::action(name = "sheet.seed_faces", writes(Face))]
+pub fn seed_faces(draft: &mut Draft<'_, Sheet, SeedFaces>) -> Result<Vec<Selection>, Error> {
+    (1..=6_u32)
+        .map(|height| {
+            let face = draft.insert(Face {
+                width: 10,
+                height,
+                raster: None,
+            })?;
+            let (name, _) = draft.name_entity(face, "sheet.names", &height.to_le_bytes())?;
+            Ok((face, name))
+        })
+        .collect::<Result<Vec<_>, Error>>()
+}
+
+#[worth_query_host::action(name = "sheet.attach_raster", subject = face, writes(Face::RASTER))]
+pub fn attach_raster(
+    w: &mut Draft<'_, Sheet, AttachRaster>,
+    face: EntityRef<Face>,
+    ticket: worth_query_decl::InlineBytes<128>,
+) -> Result<(), Error> {
+    let ticket: StagedBlobId =
+        worth_value::decode_admitted(ticket.as_bytes(), worth_value::DecodeBudget::STORED)
+            .map_err(|_| Error::release_unavailable())?;
+    w.attach_blob(face, Face::RASTER, ticket)
+}
 
 #[derive(Debug, PartialEq, WorthBinaryValue)]
 #[worth(name = "sheet.bounds")]
@@ -65,11 +88,20 @@ pub struct Scaled {
 #[worth(name = "sheet.outline", question = Scaled, output = Bounds, memo(Face::WIDTH, Face::HEIGHT), reads(Face::{WIDTH, HEIGHT}))]
 pub struct Outline;
 
+#[worth_query_host::action(name = "sheet.display.set_face_width", writes(Face::WIDTH))]
+pub fn set_face_width(
+    d: &mut worth_query_host::Draft<'_, Sheet, SetFaceWidth>,
+    row: worth_query_decl::EntityRef<Face>,
+    value: u32,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Face::WIDTH, value)
+}
+
 worth_program! {
     pub struct Sheet;
     name: "sheet.display",
 
-    declare: [Face, Edit, Names, Outline],
+    declare: [Face, SeedFaces, AttachRaster, Names, Outline, SetFaceWidth],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -97,24 +129,7 @@ fn sheet(home: &Home<Sheet>) -> (Session<Sheet>, Vec<Selection>) {
     let s = home.session(principal(home, "designer", OWNER)).unwrap();
     let line = s.branches().create("personal").unwrap();
     s.branches().switch(line).unwrap();
-    let (faces, _) = s
-        .act(Run::fresh(s.principal(), Edit {}), |draft, _| {
-            (1..=6_u32)
-                .map(|height| {
-                    let face = draft.insert(Face {
-                        width: 10,
-                        height,
-                        raster: None,
-                    })?;
-                    let (name, _) =
-                        draft.name_entity(face, "sheet.names", &height.to_le_bytes())?;
-                    Ok((face, name))
-                })
-                .collect::<Result<Vec<_>, Error>>()
-        })
-        .unwrap()
-        .executed()
-        .unwrap();
+    let (faces, _) = s.act(Run::fresh(SeedFaces {})).unwrap().executed().unwrap();
     (s, faces)
 }
 
@@ -163,9 +178,10 @@ fn display_edit_then_undo(
     let line = s.branch().unwrap();
     let original = s.pin().unwrap().commit();
     let face = faces[0].0;
-    s.act(Run::fresh(face, Edit {}), |w, _| {
-        w.set(face, Face::WIDTH, 17)
-    })
+    s.act(Run::fresh(SetFaceWidth {
+        row: face,
+        value: 17,
+    }))
     .unwrap()
     .executed()
     .unwrap();

@@ -13,8 +13,7 @@ use worth_jobs::{
 };
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, BranchProtection, EntityId, EntityRef,
-    EvidenceRef, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthEntity,
-    WorthQuery,
+    EvidenceRef, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
     BranchId, Confined, Grant, GrantTarget, Home, HomeId, KmsScope, Run, SnapshotRead, Standing,
@@ -31,9 +30,9 @@ use super::super::coverage::Coverage;
 
 mod program;
 pub use program::{
-    desk, Custody, Desk, Edit, Job, Kind, Leased, Live, People, Quote, Render, Rendering,
-    Renderings, Request, Staged, State, Who, FORK, HOME, INTAKE, LEASE, MAX_ATTEMPTS, MOST_JOBS,
-    RETRY_CAP, SCOPE,
+    desk, Custody, Desk, InsertModel, InsertQuote, Job, Kind, Leased, Live, People, Render,
+    Renderings, RequestRender, RequestSolve, SetQuoteNumber, Staged, State, Who, FORK, HOME,
+    INTAKE, LEASE, MAX_ATTEMPTS, MOST_JOBS, RETRY_CAP, SCOPE,
 };
 
 pub struct World {
@@ -152,36 +151,22 @@ impl World {
 
     pub fn request_on(&mut self, kind: Kind, branch: BranchId) {
         let number = self.jobs.len() as u64 + 1;
-        let authority = match kind {
-            Kind::Delegated => JobAuthority::Delegated {
-                agent: self.people.bot,
-                grant: worth_query_host::grant_named(b"bot<-ana"),
-                target: GrantTarget::Scope(SCOPE),
-            },
-            Kind::Workload => JobAuthority::Workload(self.people.robot),
-            Kind::Staged => JobAuthority::Workload(self.people.importer),
-        };
-        let options = JobOptions {
-            authority,
-            timeout: Duration::from_micros(LEASE.unsigned_abs()),
-            max_attempts: MAX_ATTEMPTS,
+        let (agent, delegated, staged) = match kind {
+            Kind::Delegated => (self.people.bot, true, false),
+            Kind::Workload => (self.people.robot, false, false),
+            Kind::Staged => (self.people.importer, false, true),
         };
         let clerk = self.people.clerk;
         let session = self.live().home.session(clerk).expect("a session");
         session.branches().switch(branch).expect("origin");
-        let quoted = session.act(Run::fresh(clerk, Edit {}), |d, _| {
-            d.in_scope(SCOPE).insert(Quote { number })
-        });
+        let quoted = session.act(Run::fresh(InsertQuote { number }));
         let quote = quoted.expect("a quote").executed().expect("committed").0;
-        let acted = session.try_act::<_, _, Error>(Run::fresh(quote, Request {}), |d, _| {
-            let asked = d.request_answer::<Rendering>(quote)?;
-            match kind {
-                Kind::Staged => self.live().jobs.dispatch::<Staged>(d, &asked, options),
-                Kind::Workload | Kind::Delegated => {
-                    self.live().jobs.dispatch::<Render>(d, &asked, options)
-                }
-            }
-        });
+        let acted = session.act(Run::fresh(RequestRender {
+            quote,
+            agent_bytes: agent.to_le_bytes(),
+            delegated,
+            staged,
+        }));
         let id = acted.expect("a dispatch").executed().expect("committed").0;
         self.jobs.push(Job {
             id,
@@ -210,9 +195,7 @@ impl World {
         session.branches().switch(origin).expect("origin");
         let there = number + 100;
         for number in [there, if back { number } else { there + 1 }] {
-            let edited = session.act(Run::fresh(quote, Edit {}), |d, _| {
-                d.set(quote, Quote::NUMBER, number)
-            });
+            let edited = session.act(Run::fresh(SetQuoteNumber { quote, number }));
             edited.expect("an edit").executed().expect("committed");
         }
         self.jobs[i].edited = true;

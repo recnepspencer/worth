@@ -1,12 +1,15 @@
 //! Domain code names its own declarations even when another part calls it.
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::time::Duration;
-use worth_query_decl::lowering::Disclosed;
+use worth_query_decl::lowering::{Declares, Disclosed, Entity, ProgramScope};
 use worth_query_decl::{
     worth_part, worth_program, BranchAuthorization, EntityRef, PurposeId, RebacPolicy, WorthAction,
-    WorthEntity, WorthProducer,
+    WorthBinaryValue, WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Error, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{
+    Acted, Draft, Error, Home, InstalledAction, Occurrence, Run, ScheduledAction, Session,
+    SnapshotRead, MAIN,
+};
 use worth_query_open::{PartBuilder, RamDisk, RamMedia};
 
 use super::fixture::{answered, config, principal, EDITOR, VIEWER};
@@ -20,9 +23,70 @@ pub struct Body {
     pub cost: i64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, WorthBinaryValue)]
+#[worth(name = "model.body_op")]
+#[repr(u8)]
+pub enum BodyOp {
+    InsertAndResize { cost: i64 } = 1,
+    SetLength { id: EntityRef<Body>, length: i64 } = 2,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "model.edit", writes(Body))]
-pub struct Edit {}
+pub struct Edit {
+    pub op: BodyOp,
+}
+
+impl<P> InstalledAction<P> for Edit
+where
+    P: ProgramScope + Declares<Entity, Body>,
+{
+    type Output = Option<EntityRef<Body>>;
+    type Refusal = Error;
+
+    fn apply(
+        draft: &mut Draft<'_, P, Self>,
+        input: Self,
+        _: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        match input.op {
+            BodyOp::InsertAndResize { cost } => {
+                let now = draft.now()?;
+                draft.require(worth_query_host::Precondition::Before(
+                    now.checked_add_elapsed(Duration::from_secs(1))?,
+                ))?;
+                let id = draft.insert(Body {
+                    length: 4,
+                    height: 6,
+                    cost,
+                })?;
+                draft.set(id, Body::LENGTH, 5)?;
+                Ok(Some(id))
+            }
+            BodyOp::SetLength { id, length } => {
+                draft.set(id, Body::LENGTH, length)?;
+                Ok(None)
+            }
+        }
+    }
+}
+
+#[derive(WorthAction)]
+#[worth(name = "model.tick", writes(Body))]
+pub struct Tick {}
+
+impl<P> ScheduledAction<P> for Tick
+where
+    P: ProgramScope + Declares<Entity, Body>,
+{
+    fn apply_scheduled(
+        _: &mut Draft<'_, P, Self>,
+        _: &Occurrence,
+        _: &P::Resources,
+    ) -> Result<(), Error> {
+        Ok(())
+    }
+}
 
 #[derive(WorthProducer)]
 #[worth(name = "model.width", subject = Body, output = i64, reads(Body::LENGTH))]
@@ -34,7 +98,7 @@ pub struct Measure;
 
 worth_part! {
     pub struct Model;
-    declare: [Body, Width, Edit, Measure],
+    declare: [Body, Width, Edit, Tick, Measure],
 }
 
 fn model(builder: PartBuilder<Model>) -> PartBuilder<Model> {
@@ -98,11 +162,11 @@ fn open(disk: &RamDisk) -> Home<App> {
 #[test]
 fn duplicate_schedule_handlers_across_parts_refuse_open_in_either_order() {
     fn bind_model(part: PartBuilder<Model>) -> PartBuilder<Model> {
-        model(part).bind_schedule::<Edit>(|_, _| Ok(()))
+        model(part).bind_schedule::<Tick>()
     }
 
     fn bind_assembly(part: PartBuilder<Assembly>) -> PartBuilder<Assembly> {
-        assembly(part).bind_schedule::<Edit>(|_, _| Ok(()))
+        assembly(part).bind_schedule::<Tick>()
     }
 
     for model_first in [true, false] {
@@ -124,7 +188,7 @@ fn duplicate_schedule_handlers_across_parts_refuse_open_in_either_order() {
         assert!(matches!(
             worth_query_runtime::error_inner(&error),
             worth_query_runtime::ErrorInner::Unsupported {
-                item: "model.edit",
+                item: "model.tick",
                 why: "schedule handler already registered",
             }
         ));
@@ -133,24 +197,13 @@ fn duplicate_schedule_handlers_across_parts_refuse_open_in_either_order() {
 
 fn insert(editor: &Session<App>, cost: i64) -> EntityRef<Body> {
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |draft, _| {
-            let mut assembly = draft.part::<Assembly>();
-            let mut model = assembly.part::<Model>();
-            let now = model.now()?;
-            model.require(worth_query_host::Precondition::Before(
-                now.checked_add_elapsed(Duration::from_secs(1))?,
-            ))?;
-            let id = model.insert(Body {
-                length: 4,
-                height: 6,
-                cost,
-            })?;
-            draft.set(id, Body::LENGTH, 5)?;
-            Ok(id)
-        })
+        .act(Run::fresh(Edit {
+            op: BodyOp::InsertAndResize { cost },
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0
+        .unwrap()
 }
 
 #[test]
@@ -168,17 +221,18 @@ fn narrowed_actions_reborrow_one_draft_and_previews_stay_unpublished() {
     assert_eq!(model.pin().unwrap().view(id).unwrap().length, 5);
     let preview = editor
         .preview(
-            worth_query_host::Run::fresh(id.id(), Edit {}),
-            |draft, _| draft.part::<Model>().set(id, Body::LENGTH, 11),
-            |(), preview| Ok(preview.part::<Assembly>().part::<Model>().view(id)?.length),
+            worth_query_host::Run::fresh(Edit {
+                op: BodyOp::SetLength { id, length: 11 },
+            }),
+            |_, preview| Ok(preview.part::<Assembly>().part::<Model>().view(id)?.length),
         )
         .unwrap();
     assert_eq!(preview, 11);
     assert_eq!(model.pin().unwrap().view(id).unwrap().length, 5);
     model
-        .act(Run::fresh(id, Edit {}), |draft, _| {
-            draft.set(id, Body::LENGTH, 7)
-        })
+        .act(Run::fresh(Edit {
+            op: BodyOp::SetLength { id, length: 7 },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(editor.pin().unwrap().view(id).unwrap().length, 7);
@@ -224,9 +278,9 @@ fn nested_part_memos_survive_reopen_and_track_their_settled_inputs() {
     // Only Width changes. The parent must inherit the nested dependency.
     home.session(actor)
         .unwrap()
-        .act(Run::fresh(id, Edit {}), |draft, _| {
-            draft.set(id, Body::LENGTH, 7)
-        })
+        .act(Run::fresh(Edit {
+            op: BodyOp::SetLength { id, length: 7 },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     read(&home, 20, 1);

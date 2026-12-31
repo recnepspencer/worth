@@ -8,7 +8,9 @@
 use worth_query_decl::{Ability, EntityRef};
 use worth_query_host::{BranchId, Home, Session};
 
-use super::{edit, fork, is_unique_refusal, merge, on, principal, slate, text, Badge, Slate};
+use super::{
+    edit, fork, is_unique_refusal, merge, on, principal, slate, text, Badge, Slate, SlateOp,
+};
 
 /// A world: its home, the merger's and a viewer's sessions, and the branch
 /// a merge would take into `MAIN`.
@@ -20,13 +22,17 @@ struct World {
 }
 
 fn badge(session: &Session<Slate>, (holder, code): (i64, i64)) -> EntityRef<Badge> {
-    let row = || Badge {
-        holder,
-        code,
-        label: text("badge"),
-        share: 0,
-    };
-    edit(session, |w| w.insert(row())).unwrap().0
+    edit(
+        session,
+        vec![SlateOp::InsertBadge {
+            holder,
+            code,
+            label: text("badge"),
+        }],
+    )
+    .unwrap()
+    .0
+    .badges[0]
 }
 
 /// A world whose badges `setup` places on `MAIN` before the fork, whose
@@ -73,14 +79,26 @@ fn a_merge_preview_lists_the_landed_fields_and_no_derived_output() {
     let world = world(
         |merger| badge(merger, (1, 7)),
         |merger, row| {
-            edit(merger, |w| w.set(*row, Badge::CODE, 9))
-                .map(drop)
-                .unwrap()
+            edit(
+                merger,
+                vec![SlateOp::SetBadgeCode {
+                    row: *row,
+                    value: 9,
+                }],
+            )
+            .map(drop)
+            .unwrap()
         },
         |merger, row| {
-            edit(merger, |w| w.set(*row, Badge::LABEL, text("main")))
-                .map(drop)
-                .unwrap()
+            edit(
+                merger,
+                vec![SlateOp::SetBadgeLabel {
+                    row: *row,
+                    value: text("main"),
+                }],
+            )
+            .map(drop)
+            .unwrap()
         },
     );
     use worth_query_decl::lowering::WorthRow;
@@ -105,14 +123,26 @@ fn twin_worlds_differing_in_a_hidden_key_part_show_a_viewer_the_same_merge() {
         let world = world(
             |merger| badge(merger, (1, code)),
             |merger, row| {
-                edit(merger, |w| w.set(*row, Badge::CODE, code + 1))
-                    .map(drop)
-                    .unwrap()
+                edit(
+                    merger,
+                    vec![SlateOp::SetBadgeCode {
+                        row: *row,
+                        value: code + 1,
+                    }],
+                )
+                .map(drop)
+                .unwrap()
             },
             |merger, row| {
-                edit(merger, |w| w.set(*row, Badge::HOLDER, 2))
-                    .map(drop)
-                    .unwrap()
+                edit(
+                    merger,
+                    vec![SlateOp::SetBadgeHolder {
+                        row: *row,
+                        value: 2,
+                    }],
+                )
+                .map(drop)
+                .unwrap()
             },
         );
         let seen = previewed(&world, &world.viewer);
@@ -132,9 +162,15 @@ fn a_key_collision_on_a_hidden_part_never_reaches_a_viewer_preview() {
         let world = world(
             |merger| badge(merger, (2, code)),
             |merger, moved| {
-                edit(merger, |w| w.set(*moved, Badge::HOLDER, 1))
-                    .map(drop)
-                    .unwrap()
+                edit(
+                    merger,
+                    vec![SlateOp::SetBadgeHolder {
+                        row: *moved,
+                        value: 1,
+                    }],
+                )
+                .map(drop)
+                .unwrap()
             },
             |merger, _| {
                 badge(merger, (1, 5));
@@ -162,14 +198,26 @@ fn a_producer_refusal_on_a_hidden_input_never_reaches_a_viewer_preview() {
         let world = world(
             |merger| badge(merger, (2, 5)),
             |merger, row| {
-                edit(merger, |w| w.set(*row, Badge::CODE, code))
-                    .map(drop)
-                    .unwrap()
+                edit(
+                    merger,
+                    vec![SlateOp::SetBadgeCode {
+                        row: *row,
+                        value: code,
+                    }],
+                )
+                .map(drop)
+                .unwrap()
             },
             |merger, row| {
-                edit(merger, |w| w.set(*row, Badge::HOLDER, 1))
-                    .map(drop)
-                    .unwrap()
+                edit(
+                    merger,
+                    vec![SlateOp::SetBadgeHolder {
+                        row: *row,
+                        value: 1,
+                    }],
+                )
+                .map(drop)
+                .unwrap()
             },
         );
         let seen = previewed(&world, &world.viewer);

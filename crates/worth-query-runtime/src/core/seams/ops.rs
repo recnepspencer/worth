@@ -106,7 +106,6 @@ pub trait RuntimeSessionOps<P> {
     fn runtime_plan_branch_action<A: WorthAction<Basis = Latest> + WorthRow>(
         &self,
         source: BranchId,
-        subject: A::Subject,
         input: A,
         intent: &BranchIntent,
     ) -> Result<Self::ActionPlan<A>, Error>
@@ -243,9 +242,8 @@ pub trait RuntimeRefTxOps<P: WorthProgram>: Sized {
         self,
         reviewed: &Self::Review,
         ticket: [u8; 32],
-        subject: EntityId,
         input: A,
-        draft: impl FnOnce(&mut Self::Draft<'_, A>, &A) -> Result<(), Error>,
+        apply: fn(&mut Self::Draft<'_, A>, A, &P::Resources) -> Result<(), Error>,
     ) -> Result<SignedPlanState, Error>
     where
         P: Declares<Action, A>;

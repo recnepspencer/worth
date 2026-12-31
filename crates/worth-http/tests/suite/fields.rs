@@ -6,7 +6,9 @@ use worth_query_decl::{
     worth_program, Ability, BlobField, BoundedString, BranchAuthorization, EntityId, EntityRef,
     RebacPolicy, Rights, ScopeKey, SecretField, Timestamp, WorthAction, WorthEntity, WorthQuery,
 };
-use worth_query_host::{BranchId, Grant, GrantTarget, Home, HomeId, KmsScope, Run, MAIN};
+use worth_query_host::{
+    BranchId, Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, KmsScope, Run, MAIN,
+};
 use worth_query_open::{
     AuthenticatedEvent, CursorKey, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator,
     HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia,
@@ -34,6 +36,27 @@ struct Vault {
 #[worth(name = "files.edit", writes(Vault))]
 struct Edit {}
 
+#[worth_query_host::action(name = "files.insert_vault", writes(Vault))]
+fn insert_vault(
+    d: &mut Draft<'_, Files, InsertVault>,
+    number: i64,
+) -> Result<EntityRef<Vault>, HostError> {
+    d.insert(Vault {
+        number,
+        file: None,
+        other: None,
+        pin: None,
+    })
+}
+
+#[worth_query_host::action(name = "files.delete_vault", writes(Vault))]
+fn delete_vault(
+    d: &mut Draft<'_, Files, DeleteVault>,
+    vault: EntityRef<Vault>,
+) -> Result<(), HostError> {
+    d.delete(vault)
+}
+
 #[derive(WorthQuery)]
 #[worth(name="files.list",from=Vault,public,order_by(number),select(number,pin),limit=10)]
 struct List;
@@ -42,9 +65,7 @@ worth_program! {
     struct Files;
     name: "files",
 
-
-
-    declare: [Vault, Edit, List],
+    declare: [Vault, Edit, InsertVault, DeleteVault, List],
     authorization: BranchAuthorization::all_from(RebacPolicy::new())
 }
 
@@ -182,14 +203,7 @@ fn open_on(media: RamMedia, home: u8, once: bool) -> Test<World> {
     }
     let session = home.session(owner)?;
     let vault = session
-        .act(Run::fresh(owner, Edit {}), |d, _| {
-            d.insert(Vault {
-                number: 1,
-                file: None,
-                other: None,
-                pin: None,
-            })
-        })?
+        .act(Run::fresh(InsertVault { number: 1 }))?
         .executed()?
         .0;
     make(home, owner, viewer, vault, issuer, MAIN)

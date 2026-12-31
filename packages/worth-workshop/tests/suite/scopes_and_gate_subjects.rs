@@ -2,20 +2,45 @@
 use std::sync::Arc;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, Landing, RebacPolicy, Rights, ScopeKey,
-    ScopeRows, Timestamp, Violation, WorthAction, WorthBranch, WorthEntity, WorthPolicy,
+    ScopeRows, Timestamp, Violation, WorthBranch, WorthEntity, WorthKey, WorthPolicy,
 };
-use worth_query_host::{Error, Grant, GrantTarget, Home, HomeId, Run, SnapshotRead, MAIN};
+use worth_query_host::{Draft, Error, Grant, GrantTarget, Home, HomeId, Run, SnapshotRead, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
+#[worth(name = "catalog.part_key", version = 1, life = owner)]
+pub struct PartKey(pub u64);
+
 #[derive(WorthEntity)]
-#[worth(name = "catalog.part")]
+#[worth(name = "catalog.part", keyed = PartKey)]
 pub struct Part {
     pub complete: bool,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "catalog.file", writes(Part))]
-pub struct File {}
+#[worth_query_host::action(name = "catalog.insert_parts", writes(Part))]
+pub fn insert_parts(d: &mut Draft<'_, Catalog, InsertParts>) -> Result<(), Error> {
+    let scopes = [
+        ScopeKey::DEFAULT,
+        ScopeKey::named("commercial"),
+        ScopeKey::derived("vendor", b"42"),
+    ];
+    for scope in scopes {
+        if scope != ScopeKey::DEFAULT {
+            d.in_scope(scope);
+        }
+        let row = d.insert_keyed(&PartKey(42), Part { complete: true })?;
+        assert_eq!(row, EntityRef::keyed(scope, &PartKey(42))?);
+    }
+    Ok(())
+}
+
+#[worth_query_host::action(name = "catalog.mark_incomplete", subject = part, writes(Part::COMPLETE))]
+pub fn mark_incomplete(
+    d: &mut Draft<'_, Catalog, MarkIncomplete>,
+    part: EntityRef<Part>,
+) -> Result<(), Error> {
+    d.set(part, Part::COMPLETE, false)
+}
 
 #[worth_query_decl::gate(
     name = "catalog.complete",
@@ -43,7 +68,7 @@ pub struct Main;
 worth_program! {
     pub struct Catalog;
     name: "catalog",
-    declare: [Part, File, Main, Ready],
+    declare: [Part, InsertParts, MarkIncomplete, Main, Ready],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -88,26 +113,15 @@ fn scoped_grants_reopen_and_a_refusal_names_the_exact_part(
         })?;
     }
     home.session(clerk)?
-        .act(Run::fresh(clerk, File {}), |d, _| {
-            for scope in scopes {
-                if scope != ScopeKey::DEFAULT {
-                    d.in_scope(scope);
-                }
-                let row = d.insert_keyed(b"42", Part { complete: true })?;
-                assert_eq!(row, EntityRef::keyed(scope, b"42"));
-            }
-            Ok(())
-        })?
+        .act(Run::fresh(InsertParts {}))?
         .executed()?;
     home.close()?;
     drop(home);
     let home = open(&disk)?;
     let session = home.session(clerk)?;
     for scope in scopes {
-        let row = EntityRef::<Part>::keyed(scope, b"42");
-        let denied = session.act(Run::fresh(clerk, File {}), |d, _| {
-            d.set(row, Part::COMPLETE, false)
-        });
+        let row = EntityRef::<Part>::keyed(scope, &PartKey(42))?;
+        let denied = session.act(Run::fresh(MarkIncomplete { part: row }));
         let spec = denied.err().ok_or("incomplete part landed")?.spec();
         assert_eq!(
             (spec.gate_reason, spec.gate_subject),

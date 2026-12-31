@@ -123,7 +123,9 @@ pub(super) fn region() -> SpatialBox<3> {
     SpatialBox::new([0.; 3], [1., 1., 0.4]).unwrap()
 }
 
-pub(super) fn probe<W: WorthProducer>(r: &Confined<'_, Shop, W>) -> Result<u64, Error> {
+pub(super) fn probe<W: WorthProducer + worth_query_decl::lowering::Probes<Areas>>(
+    r: &Confined<'_, Shop, W>,
+) -> Result<u64, Error> {
     let rows = r.probe::<Areas>(region())?;
     Ok(rows
         .iter()
@@ -169,7 +171,8 @@ fn measure(
         Look::Probe => probe(r)?,
         Look::Pages => pages(r)?,
         Look::PagesAfterInvalid => {
-            let missing = EntityRef::<Solid>::keyed(ScopeKey::DEFAULT, b"absent");
+            let missing =
+                EntityRef::<Solid>::keyed(ScopeKey::DEFAULT, &TextKey::new("absent")).unwrap();
             let refused = r.view(missing);
             assert!(
                 matches!(refused, Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound)

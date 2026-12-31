@@ -112,7 +112,7 @@ impl Lowered {
         let mut builder = Schema::builder()
             .program_name(program.name())
             .policy(policy);
-        if let Some(binding) = class::profile_binding(program.parts()) {
+        if let Some(binding) = class::profile_binding(program.parts())? {
             builder = builder.profile_binding(binding);
         }
         if let Some(ability) = transitions {

@@ -12,7 +12,7 @@ use worth_query_host::{
     MAIN,
 };
 
-use super::fixture::{entrant, part, principal, ram_home, Cad, Edit, OWNER};
+use super::fixture::{entrant, principal, ram_home, Cad, OWNER};
 
 /// A home and the session of a principal holding every data and
 /// lifecycle right on `MAIN`, and so on every branch it forks.
@@ -24,9 +24,12 @@ fn owned() -> (Home<Cad>, Session<Cad>) {
 
 /// Whether `session` lands a commit on its branch, by trying.
 fn commits(session: &Session<Cad>) -> bool {
-    let inserted = session.act(Run::fresh(session.principal(), Edit {}), |w, _| {
-        w.insert(part("probe", 0, 0))
-    });
+    let inserted = session.act(Run::fresh(crate::suite::fixture::InsertPart {
+        scope: None,
+        name: crate::suite::fixture::text("probe"),
+        x: 0,
+        y: 0,
+    }));
     inserted.and_then(Acted::executed).is_ok()
 }
 

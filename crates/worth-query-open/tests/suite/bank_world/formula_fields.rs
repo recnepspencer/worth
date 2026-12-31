@@ -10,7 +10,8 @@ use worth_query_host::{Home, Session, SnapshotRead, MAIN};
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 use super::program::{
-    act, decimal, home, member, merge, open_account, open_hub, Account, Bank, Teller, NORTH, TELLER,
+    act_teller, decimal, home, member, merge, open_account, open_hub, Account, Bank, BankOp, NORTH,
+    TELLER,
 };
 
 fn fee(
@@ -36,16 +37,23 @@ fn opened() -> (Home<Bank>, Session<Bank>, EntityRef<Account>) {
 fn a_formula_settles_with_its_write_and_with_what_it_reads() {
     let (_home, teller, account) = opened();
     assert_eq!(fee(&teller, account), Disclosed::Present(decimal("0")));
-    act::<Teller, _>(&teller, |w| {
-        w.set(
+    act_teller(
+        &teller,
+        [BankOp::SetAccountFee {
             account,
-            Account::FEE,
-            worth_query_decl::FormulaField::new(r#"=rate * decimal("100")"#),
-        )
-    })
+            source: worth_query_decl::BoundedString::new(r#"=rate * decimal("100")"#).unwrap(),
+        }],
+    )
     .unwrap();
     assert_eq!(fee(&teller, account), Disclosed::Present(decimal("5.00")));
-    act::<Teller, _>(&teller, |w| w.set(account, Account::RATE, decimal("0.07"))).unwrap();
+    act_teller(
+        &teller,
+        [BankOp::SetAccountRate {
+            account,
+            rate: decimal("0.07"),
+        }],
+    )
+    .unwrap();
     assert_eq!(fee(&teller, account), Disclosed::Present(decimal("7.00")));
     let pin = teller.pin().unwrap();
     let budget = worth_query_ops::CausalBudget {
@@ -67,13 +75,13 @@ fn a_formula_settles_with_its_write_and_with_what_it_reads() {
 fn refused(source: &str) -> (Option<(u32, u32)>, String) {
     let (_home, teller, account) = opened();
     let head = teller.pin().unwrap().commit();
-    let error = act::<Teller, _>(&teller, |w| {
-        w.set(
+    let error = act_teller(
+        &teller,
+        [BankOp::SetAccountFee {
             account,
-            Account::FEE,
-            worth_query_decl::FormulaField::new(source),
-        )
-    });
+            source: worth_query_decl::BoundedString::new(source).unwrap(),
+        }],
+    );
     assert_eq!(
         teller.pin().unwrap().commit(),
         head,
@@ -127,17 +135,24 @@ fn a_formula_edit_and_an_operand_edit_merge_and_settle() {
     let (_home, teller, account) = opened();
     let fork = teller.branches().create("fee").unwrap();
     teller.branches().switch(fork).unwrap();
-    act::<Teller, _>(&teller, |w| {
-        w.set(
+    act_teller(
+        &teller,
+        [BankOp::SetAccountFee {
             account,
-            Account::FEE,
-            worth_query_decl::FormulaField::new(r#"=rate * decimal("200")"#),
-        )
-    })
+            source: worth_query_decl::BoundedString::new(r#"=rate * decimal("200")"#).unwrap(),
+        }],
+    )
     .unwrap();
     assert_eq!(fee(&teller, account), Disclosed::Present(decimal("10.00")));
     teller.branches().switch(MAIN).unwrap();
-    act::<Teller, _>(&teller, |w| w.set(account, Account::RATE, decimal("0.10"))).unwrap();
+    act_teller(
+        &teller,
+        [BankOp::SetAccountRate {
+            account,
+            rate: decimal("0.10"),
+        }],
+    )
+    .unwrap();
     assert_eq!(fee(&teller, account), Disclosed::Present(decimal("0")));
     merge(&teller, fork, None);
     assert_eq!(fee(&teller, account), Disclosed::Present(decimal("20.00")));

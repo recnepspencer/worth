@@ -28,22 +28,26 @@ fn replay(replay: Replay) {
         seen,
         ..
     } = setup(Route::Probe);
-    let who = s.principal();
+    let _who = s.principal();
     let branches = s.branches();
     let change = |active: bool, fixed: bool| {
-        s.act(Run::fresh(who, Annotate {}), |d, _| {
-            d.set(
-                first,
-                Member::PLAN,
-                text(if active { "t:2" } else { "t:1" }),
-            )?;
-            d.set(
-                last,
-                Member::PLAN,
-                text(if active { "z:9=z0|z:9" } else { "" }),
-            )?;
-            d.set(last, Member::BIAS, u64::from(fixed))
-        })
+        s.act(Run::fresh(Annotate {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                AnnotateOp::SetPlan {
+                    member: first,
+                    plan: text(if active { "t:2" } else { "t:1" }),
+                },
+                AnnotateOp::SetPlan {
+                    member: last,
+                    plan: text(if active { "z:9=z0|z:9" } else { "" }),
+                },
+                AnnotateOp::SetBias {
+                    member: last,
+                    bias: u64::from(fixed),
+                },
+            ])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
     };
@@ -85,9 +89,10 @@ fn replay(replay: Replay) {
     assert_eq!(s.pin().unwrap().name_of(fresh.id()).unwrap(), None);
 
     // The old birth must still be available beside the new unnamed z.
-    s.act(Run::fresh(who, Annotate {}), |d, _| {
-        d.set(last, Member::PLAN, text("y:8=z0 z:9"))
-    })
+    s.act(Run::fresh(Annotate::one(AnnotateOp::SetPlan {
+        member: last,
+        plan: text("y:8=z0 z:9"),
+    })))
     .and_then(Acted::executed)
     .unwrap();
     let pin = s.pin().unwrap();
@@ -106,24 +111,37 @@ fn a_cherry_picked_note_brings_its_unnamed_stud_through_a_probe_miss() {
         last,
         seen,
     } = setup(Route::Probe);
-    let who = s.principal();
+    let _who = s.principal();
     let branches = s.branches();
     let draft = branches.create("annotated").unwrap();
     branches.switch(draft).unwrap();
     // The pick excludes the fixed placement, but includes a reference to it.
-    s.act(Run::fresh(who, Annotate {}), |d, _| {
-        d.set(last, Member::BIAS, 2)
-    })
+    s.act(Run::fresh(Annotate::one(AnnotateOp::SetBias {
+        member: last,
+        bias: 2,
+    })))
     .and_then(Acted::executed)
     .unwrap();
     let linked = s.pin().unwrap().query(Studs).unwrap().rows()[2]
         .id()
         .unwrap();
-    s.act(Run::fresh(who, Annotate {}), |d, _| {
-        d.set(first, Member::PLAN, text("t:2"))?;
-        d.set(last, Member::PLAN, text("z:9"))?;
-        d.relate::<Note>(frame, linked)
-    })
+    s.act(Run::fresh(Annotate {
+        ops: worth_query_decl::BoundedVec::new(vec![
+            AnnotateOp::SetPlan {
+                member: first,
+                plan: text("t:2"),
+            },
+            AnnotateOp::SetPlan {
+                member: last,
+                plan: text("z:9"),
+            },
+            AnnotateOp::RelateNote {
+                frame,
+                stud: linked,
+            },
+        ])
+        .unwrap(),
+    }))
     .and_then(Acted::executed)
     .unwrap();
     let selected = s.pin().unwrap().commit();

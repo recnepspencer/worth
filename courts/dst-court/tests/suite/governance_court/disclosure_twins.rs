@@ -18,13 +18,13 @@ mod transcript;
 use std::sync::Arc;
 
 use dst_court::{Matrix, Rng, Trace};
-use worth_query_decl::{Ability, EntityId, EntityRef};
-use worth_query_host::{Acted, BranchId, Draft, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_decl::{Ability, BoundedVec, EntityId, EntityRef};
+use worth_query_host::{Acted, BranchId, GrantTarget, Home, Run, Session, MAIN};
 use worth_query_open::RamDisk;
 
 use super::super::governed_home::{
-    self, administer, administrator, allow, Edit, FiledIn, Folder, Gov, Item, SetClock, LIFECYCLE,
-    OPEN, SEALED, START,
+    self, administer, administrator, allow, EditDisclosureTwin, Folder, Gov, Item,
+    SeedDisclosureTwin, SetClock, LIFECYCLE, OPEN, START,
 };
 use super::super::matrix_run::run_matrix;
 use transcript::Reader;
@@ -187,18 +187,10 @@ impl Twin {
                 let hidden = if hiding { hidden } else { 0 };
                 let session = self.on(branch);
                 let ((item, sealed), _) = session
-                    .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-                        let item = w.in_scope(OPEN).insert(Item { amount, cost: 1 })?;
-                        let sealed = (0..hidden)
-                            .map(|n| {
-                                w.in_scope(SEALED).insert(Item {
-                                    amount: n as i64,
-                                    cost: 1,
-                                })
-                            })
-                            .collect::<Result<Vec<_>, _>>()?;
-                        Ok((item, sealed))
-                    })
+                    .act(Run::fresh(SeedDisclosureTwin {
+                        amount,
+                        hidden: hidden as u32,
+                    }))
                     .and_then(Acted::executed)
                     .expect("the step lands");
                 self.public.push((item, branch));
@@ -222,30 +214,17 @@ impl Twin {
                 let left = (self.filed.iter())
                     .find(|(row, _)| Some(*row) == refiled)
                     .map(|(_, folder)| *folder);
-                let hidden = |w: &mut Draft<'_, Gov, Edit>| {
-                    w.set(item, Item::COST, at as i64 + 2)?;
-                    for row in &sealed {
-                        w.set(*row, Item::AMOUNT, at as i64)?;
-                    }
-                    let Some(row) = refiled else {
-                        return Ok(None);
-                    };
-                    if let Some(folder) = left {
-                        w.unrelate::<FiledIn>(row, folder)?;
-                    }
-                    let folder = w.in_scope(SEALED).insert(Folder { label: at as i64 })?;
-                    w.relate::<FiledIn>(row, folder)?;
-                    Ok::<_, worth_query_host::Error>(Some((row, folder)))
-                };
                 let session = self.on(branch);
                 let (moved, _) = session
-                    .act(Run::fresh(item, Edit {}), |w, _| {
-                        w.set(item, Item::AMOUNT, amount)?;
-                        match hiding {
-                            true => hidden(w),
-                            false => Ok(None),
-                        }
-                    })
+                    .act(Run::fresh(EditDisclosureTwin {
+                        item,
+                        amount,
+                        hiding,
+                        at: at as i64,
+                        sealed: BoundedVec::new(sealed).expect("at most 3 sealed"),
+                        refiled,
+                        left,
+                    }))
                     .and_then(Acted::executed)
                     .expect("the step lands");
                 if let Some((row, folder)) = moved {

@@ -4,7 +4,7 @@
 //! shop also sends signed shipment notices to a partner, whose replies
 //! confirm them.
 use std::error::Error as StdError;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use aws_lc_rs::hmac;
@@ -12,14 +12,15 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use http::{HeaderMap, HeaderName, HeaderValue};
 use worth_jobs::{
-    AdmissionMode, AppendWebhook, Correlation, Error, ExternalCursor, ExternalVersion, HmacAlg,
-    HmacVerifier, InboxDelivery, OutOfOrderPolicy, SealedSecret, WebhookAdmission, WebhookConfig,
-    WebhookInbox, WebhookMount, WebhookReply, WebhookVerifier, WorthWebhook, WorthWebhookIngress,
+    admit_direct, admit_staged, AdmissionMode, AppendWebhook, Correlation, Error, ExternalCursor,
+    ExternalVersion, HmacAlg, HmacVerifier, InboxDelivery, OutOfOrderPolicy, SealedSecret,
+    WebhookAdmitOutput, WebhookConfig, WebhookDelivery, WebhookInbox, WebhookMount, WebhookReply,
+    WebhookVerifier, WorthWebhook, WorthWebhookIngress,
 };
 use worth_query_decl::lowering::WorthEffect;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, PurposeId, RebacPolicy, Rights,
-    ScopeKey, Timestamp, WorthAction, WorthBinaryValue, WorthEntity, WorthQuery,
+    ScopeKey, Timestamp, WorthBinaryValue, WorthEntity, WorthQuery,
 };
 use worth_query_host::{Draft, Grant, GrantTarget, Home, HomeId, KmsScope, SnapshotRead, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia};
@@ -52,50 +53,148 @@ pub struct Payment {
 #[worth(name = "shop.payments", from = Payment, ability = Read, order_by(seq))]
 pub struct Payments;
 
-/// Admits a payment event: one `Payment` row.
-#[derive(WorthAction)]
-#[worth(
+/// Optional test hook resource invoked once before webhook admission commits.
+#[derive(Clone, Default)]
+pub struct ShopHook {
+    pub before_admit: Arc<Mutex<Option<Box<dyn FnOnce() -> Result<(), Error> + Send>>>>,
+}
+
+impl ShopHook {
+    pub fn set(&self, f: impl FnOnce() -> Result<(), Error> + Send + 'static) {
+        if let Ok(mut guard) = self.before_admit.lock() {
+            *guard = Some(Box::new(f));
+        }
+    }
+
+    fn run_once(&self) -> Result<(), Error> {
+        let next = self
+            .before_admit
+            .lock()
+            .map_err(|_| Error::InvalidConfig)?
+            .take();
+        if let Some(f) = next {
+            f()?;
+        }
+        Ok(())
+    }
+}
+
+/// Admits a direct billing payment event: one `Payment` row.
+#[worth_query_host::action(
     name = "shop.record_payment",
+    writes(Payment, WebhookInbox, ExternalCursor, WebhookReply),
+    with = ShopHook
+)]
+pub fn record_payment(
+    d: &mut Draft<'_, Shop, RecordPayment>,
+    hook: &ShopHook,
+    delivery: WebhookDelivery,
+) -> Result<WebhookAdmitOutput, Error> {
+    hook.run_once()?;
+    admit_direct::<Billing>(d, delivery)
+}
+
+/// Admits a mirror billing payment event with stale reconciliation.
+#[worth_query_host::action(
+    name = "shop.record_mirror",
     writes(Payment, WebhookInbox, ExternalCursor, WebhookReply)
 )]
-pub struct RecordPayment {}
+pub fn record_mirror(
+    d: &mut Draft<'_, Shop, RecordMirror>,
+    delivery: WebhookDelivery,
+) -> Result<WebhookAdmitOutput, Error> {
+    admit_direct::<Mirror>(d, delivery)
+}
 
-#[derive(WorthAction)]
-#[worth(
-    name = "shop.record_payment_staged", basis = reviewed,
-    writes(Payment, WebhookInbox, ExternalCursor, WebhookReply)
+/// Admits a staged billing payment event on an intake branch.
+#[worth_query_host::action(
+    name = "shop.record_payment_staged",
+    basis = reviewed,
+    writes(Payment, WebhookInbox, ExternalCursor, WebhookReply),
+    with = ShopHook
 )]
-pub struct StageRecordPayment {}
+pub fn stage_record_payment(
+    d: &mut Draft<'_, Shop, StageRecordPayment>,
+    hook: &ShopHook,
+    delivery: WebhookDelivery,
+) -> Result<WebhookAdmitOutput, Error> {
+    hook.run_once()?;
+    admit_staged::<Staged>(d, delivery)
+}
 
-/// Sends a shipment notice to the partner; it writes no row itself.
-#[derive(WorthAction)]
-#[worth(name = "shop.notify", writes(Payment), effect = external)]
-pub struct Notify {}
+/// Sends a shipment notice to the partner.
+#[worth_query_host::action(name = "shop.send_notice", writes(Payment), effect = external)]
+pub fn send_shipment_notice(
+    d: &mut Draft<'_, Shop, SendShipmentNotice>,
+    order: u64,
+) -> Result<(), worth_query_host::Error> {
+    d.send(&ShipmentNotice { order })?;
+    Ok(())
+}
+
+/// Sends a partner acknowledgement.
+#[worth_query_host::action(name = "shop.send_ack", writes(Payment), effect = external)]
+pub fn send_partner_ack(
+    d: &mut Draft<'_, Shop, SendPartnerAck>,
+    effect: u64,
+    event: [u8; 32],
+) -> Result<(), worth_query_host::Error> {
+    d.send(&PartnerAck { effect, event })?;
+    Ok(())
+}
 
 /// Admits a partner's acknowledgement: no domain rows.
-#[derive(WorthAction)]
-#[worth(
+#[worth_query_host::action(
     name = "shop.acknowledge",
     writes(WebhookInbox, ExternalCursor, WebhookReply)
 )]
-pub struct Acknowledge {}
+pub fn acknowledge(
+    d: &mut Draft<'_, Shop, Acknowledge>,
+    delivery: WebhookDelivery,
+) -> Result<WebhookAdmitOutput, Error> {
+    admit_direct::<Partner>(d, delivery)
+}
 
-#[derive(WorthAction)]
-#[worth(
-    name = "shop.acknowledge_staged", basis = reviewed,
+/// Admits a shipment notice at a partner home: no domain rows.
+#[worth_query_host::action(
+    name = "shop.acknowledge_notice",
     writes(WebhookInbox, ExternalCursor, WebhookReply)
 )]
-pub struct StageAcknowledge {}
+pub fn acknowledge_notice(
+    d: &mut Draft<'_, Shop, AcknowledgeNotice>,
+    delivery: WebhookDelivery,
+) -> Result<WebhookAdmitOutput, Error> {
+    admit_direct::<Notices>(d, delivery)
+}
+
+/// Admits a staged partner acknowledgement on an intake branch.
+#[worth_query_host::action(
+    name = "shop.acknowledge_staged",
+    basis = reviewed,
+    writes(WebhookInbox, ExternalCursor, WebhookReply)
+)]
+pub fn stage_acknowledge(
+    d: &mut Draft<'_, Shop, StageAcknowledge>,
+    delivery: WebhookDelivery,
+) -> Result<WebhookAdmitOutput, Error> {
+    admit_staged::<StagedReplies>(d, delivery)
+}
 
 worth_program! {
     pub struct Shop;
     name: "shop",
     version: 1,
+    resources: [ShopHook],
 
-
-    declare: [Payment, RecordPayment, StageRecordPayment, Notify, Acknowledge, StageAcknowledge, AppendWebhook, WebhookInbox, ExternalCursor, WebhookReply, Payments, ShipmentNotice, PartnerAck,
+    declare: [
+        Payment, RecordPayment, RecordMirror, StageRecordPayment,
+        SendShipmentNotice, SendPartnerAck,
+        Acknowledge, AcknowledgeNotice, StageAcknowledge,
+        AppendWebhook, WebhookInbox, ExternalCursor, WebhookReply,
+        Payments, ShipmentNotice, PartnerAck,
         InboxDelivery<Billing>, InboxDelivery<Partner>, InboxDelivery<Mirror>,
-        InboxDelivery<Notices>, InboxDelivery<Staged>, InboxDelivery<StagedReplies>],
+        InboxDelivery<Notices>, InboxDelivery<Staged>, InboxDelivery<StagedReplies>,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -111,6 +210,7 @@ pub struct InvoicePaid {
 pub struct Billing;
 
 impl WorthWebhook for Billing {
+    type Program = Shop;
     const PROVIDER: &'static str = "billing";
     const DESTINATION: u64 = 0x5745_4201;
     const OPERATION: u64 = 1;
@@ -120,11 +220,19 @@ impl WorthWebhook for Billing {
     type Event = InvoicePaid;
     type Admit = RecordPayment;
 
+    fn action(delivery: WebhookDelivery) -> Self::Admit {
+        RecordPayment { delivery }
+    }
+
     fn version(event: &InvoicePaid) -> ExternalVersion {
         ExternalVersion {
             subject: event.invoice.to_le_bytes().to_vec(),
             seq: event.seq,
         }
+    }
+
+    fn admit(d: &mut Draft<'_, Shop, RecordPayment>, event: &InvoicePaid) -> Result<(), Error> {
+        record(d, event)
     }
 }
 
@@ -158,6 +266,7 @@ pub struct PartnerAck {
 pub struct Partner;
 
 impl WorthWebhook for Partner {
+    type Program = Shop;
     const PROVIDER: &'static str = "partner";
     const DESTINATION: u64 = 0x5745_4202;
     const OPERATION: u64 = 1;
@@ -166,6 +275,10 @@ impl WorthWebhook for Partner {
     const ORDER: OutOfOrderPolicy = OutOfOrderPolicy::IgnoreStale;
     type Event = PartnerAck;
     type Admit = Acknowledge;
+
+    fn action(delivery: WebhookDelivery) -> Self::Admit {
+        Acknowledge { delivery }
+    }
 
     fn version(event: &PartnerAck) -> ExternalVersion {
         ExternalVersion {
@@ -179,6 +292,10 @@ impl WorthWebhook for Partner {
             effect: event.effect,
             event: event.event,
         })
+    }
+
+    fn admit(_: &mut Draft<'_, Shop, Acknowledge>, _: &PartnerAck) -> Result<(), Error> {
+        Ok(())
     }
 }
 
@@ -212,6 +329,7 @@ pub struct World {
     pub people: People,
     pub kms: LocalKmsProvider,
     pub scope: KmsScope,
+    pub hook: ShopHook,
 }
 
 pub fn config(id: HomeId, clock: &Arc<ManualClock>) -> HomeConfig {
@@ -242,8 +360,10 @@ impl World {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(START)));
         let disk = RamDisk::new();
         let media = RamMedia::with_faults(&disk, plan);
-        let (home, _) =
-            worth_query_open::HomeBuilder::<Shop>::new(media, config(id, &clock)).open()?;
+        let hook = ShopHook::default();
+        let (home, _) = worth_query_open::HomeBuilder::<Shop>::new(media, config(id, &clock))
+            .provide(hook.clone())
+            .open()?;
         let people = enroll(&home)?;
         let ingress = WorthWebhookIngress::open(home.clone())?;
         let kms = LocalKmsProvider::from_master_key(MasterKey::hybrid([5; 32]));
@@ -256,6 +376,7 @@ impl World {
             people,
             kms,
             scope,
+            hook,
         })
     }
 
@@ -269,12 +390,14 @@ impl World {
             people,
             kms,
             scope,
+            hook,
         } = self;
         let id = home.home_id();
         drop((ingress, home));
         disk.crash();
         let (home, _) =
             worth_query_open::HomeBuilder::<Shop>::new(RamMedia::new(&disk), config(id, &clock))
+                .provide(hook.clone())
                 .open()?;
         let ingress = WorthWebhookIngress::open(home.clone())?;
         Ok(Self {
@@ -285,6 +408,7 @@ impl World {
             people,
             kms,
             scope,
+            hook,
         })
     }
 
@@ -322,7 +446,7 @@ impl World {
     /// The billing provider, verified by `verifier`, admitted as billing.
     pub fn billing<V: WebhookVerifier>(&self, verifier: V) -> Test<WebhookMount<Shop, Billing, V>> {
         let config = WebhookConfig::new(verifier, self.people.billing);
-        Ok(self.ingress.mount(config, WebhookAdmission::new(record))?)
+        Ok(self.ingress.mount(config)?)
     }
 
     pub fn worker<V: WebhookVerifier>(

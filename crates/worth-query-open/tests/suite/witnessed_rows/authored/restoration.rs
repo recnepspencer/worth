@@ -1,6 +1,5 @@
 use super::*;
 use worth_query_host::SnapshotRead;
-use worth_query_ops::OpsDraftAdvancedExt;
 use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 fn retired_on_source(new_part: bool) -> (World, Session<Yard>, BranchId, EntityRef<Chunk>) {
@@ -10,7 +9,7 @@ fn retired_on_source(new_part: bool) -> (World, Session<Yard>, BranchId, EntityR
     // Start the feature at a retirement so the base lacks both rows.
     let existing = (!new_part).then(|| {
         let row = publish(&w, &designer, 7).unwrap();
-        edit(&supplier, |d| d.delete(w.parts[1]));
+        edit_ops(&supplier, vec![YardOp::DeletePart { part: w.parts[1] }]);
         row
     });
     let source = branch(&w);
@@ -23,47 +22,55 @@ fn retired_on_source(new_part: bool) -> (World, Session<Yard>, BranchId, EntityR
         );
         session.branches().switch(source).unwrap();
     }
-    let subject = w.parts[0].id();
+    let subject = w.parts[0];
     let (part, row) = if let Some(row) = existing {
         supplier
             .branches()
             .revert_commit(supplier.pin().unwrap().commit())
             .unwrap();
         designer
-            .act(Run::fresh(subject, Edit {}), |d, _| {
-                d.set(row, Chunk::GAP, 21)
-            })
+            .act(Run::fresh(EditAs {
+                subject,
+                ops: worth_query_decl::BoundedVec::new(vec![YardOp::SetChunkGap {
+                    chunk: row,
+                    gap: 21,
+                }])
+                .unwrap(),
+            }))
             .unwrap();
         (w.parts[1], row)
     } else {
-        let part = edit(&supplier, |d| {
-            d.in_scope(OWNERS[1]).insert(Part {
+        let part = edit_ops(
+            &supplier,
+            vec![YardOp::InsertPart {
+                scope: OWNERS[1].get(),
                 gap: 9,
                 spot: None,
                 against: None,
-            })
-        });
+            }],
+        )
+        .parts[0];
         let row = designer
-            .act(Run::fresh(subject, Edit {}), |d, _| {
-                d.insert_witnessed(
-                    b"new",
-                    Chunk {
-                        gap: 21,
-                        data: None,
-                    },
-                    &[part.id()],
-                )
-            })
+            .act(Run::fresh(EditAs {
+                subject,
+                ops: worth_query_decl::BoundedVec::new(vec![YardOp::InsertWitnessedChunk {
+                    key: worth_query_decl::InlineBytes::new(b"new").unwrap(),
+                    gap: 21,
+                    witnesses: vec![part.id()],
+                }])
+                .unwrap(),
+            }))
             .and_then(Acted::executed)
             .unwrap()
-            .0;
+            .0
+            .chunks[0];
         (part, row)
     };
     assert_eq!(
         w.author.pin().unwrap().get_row(row).unwrap().unwrap().gap,
         21
     );
-    edit(&supplier, |d| d.delete(part));
+    edit_ops(&supplier, vec![YardOp::DeletePart { part }]);
     assert!(!w.author.pin().unwrap().exists(row).unwrap());
     (w, supplier, source, row)
 }
@@ -81,7 +88,13 @@ fn refused(new_part: bool, pick: bool, diverge: bool) {
     let restored = supplier.pin().unwrap().commit();
     w.author.branches().switch(MAIN).unwrap();
     if diverge {
-        edit(&w.author, |d| d.set(w.parts[2], Part::GAP, 18));
+        edit_ops(
+            &w.author,
+            vec![YardOp::SetGap {
+                part: w.parts[2],
+                gap: 18,
+            }],
+        );
     }
     let branches = supplier.branches();
     branches.switch(MAIN).unwrap();
@@ -121,7 +134,7 @@ fn picking_the_targets_own_retired_row_restores_its_blob() {
     let w = apart(false, &OWNERS[..2]);
     let supplier = user(&w, "supplier", &[], EDITOR);
     let row = publish(&w, &w.author, 7).unwrap();
-    edit(&supplier, |d| d.delete(w.parts[1]));
+    edit_ops(&supplier, vec![YardOp::DeletePart { part: w.parts[1] }]);
     let source = branch(&w);
     grant(
         &w.home,
@@ -164,9 +177,14 @@ fn after_landing(insert: bool, route: Return) {
     }
     let row = if let Some(row) = original {
         designer
-            .act(Run::fresh(w.parts[0].id(), Edit {}), |d, _| {
-                d.set(row, Chunk::GAP, 21)
-            })
+            .act(Run::fresh(EditAs {
+                subject: w.parts[0],
+                ops: worth_query_decl::BoundedVec::new(vec![YardOp::SetChunkGap {
+                    chunk: row,
+                    gap: 21,
+                }])
+                .unwrap(),
+            }))
             .unwrap();
         row
     } else {
@@ -176,7 +194,7 @@ fn after_landing(insert: bool, route: Return) {
         w.author.pin().unwrap().get_row(row).unwrap().unwrap().gap,
         21
     );
-    edit(&supplier, |d| d.delete(w.parts[1]));
+    edit_ops(&supplier, vec![YardOp::DeletePart { part: w.parts[1] }]);
     let deletion = supplier.pin().unwrap().commit();
     let branches = supplier.branches();
     w.author.branches().switch(MAIN).unwrap();
@@ -264,7 +282,7 @@ fn reverting_the_targets_own_deletion_restores_its_original_row() {
     let w = apart(false, &OWNERS[..2]);
     let supplier = user(&w, "supplier", &[], EDITOR);
     let row = publish(&w, &w.author, 7).unwrap();
-    edit(&supplier, |d| d.delete(w.parts[1]));
+    edit_ops(&supplier, vec![YardOp::DeletePart { part: w.parts[1] }]);
     assert!(!w.pin().exists(row).unwrap());
     supplier
         .branches()

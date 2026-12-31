@@ -52,24 +52,15 @@ fn enter(home: &Home<Plant>, name: &str, rows: &[Ability], companies: &[usize]) 
     who
 }
 
-fn edit<T>(
-    session: &Session<Plant>,
-    mut write: impl FnMut(&mut Draft<'_, Plant, Edit>) -> Result<T, Error>,
-) -> T {
-    let acted = session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-        write(draft)
-    });
+fn edit(session: &Session<Plant>, ops: Vec<PlantOp>) -> PlantOut {
+    let acted = session.act(Run::fresh(Edit {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }));
     acted.and_then(Acted::executed).unwrap().0
 }
 
-fn stand(
-    d: &mut Draft<'_, Plant, Edit>,
-    member: EntityRef<Member>,
-    [x, y, z]: Point,
-) -> Result<(), Error> {
-    d.set(member, Member::X, x)?;
-    d.set(member, Member::Y, y)?;
-    d.set(member, Member::Z, z)
+fn stand(session: &Session<Plant>, member: EntityRef<Member>, [x, y, z]: Point) {
+    edit(session, vec![PlantOp::Stand { member, x, y, z }]);
 }
 
 impl Skid {
@@ -95,7 +86,7 @@ impl Skid {
             stations: [[0, 0, 0], [3, 0, 0]],
             ..*layout
         };
-        edit(session, |d| stand(d, self.stations[1], moved.stations[1]));
+        stand(session, self.stations[1], moved.stations[1]);
         session.branches().switch(MAIN).unwrap();
         (fork, moved)
     }
@@ -106,42 +97,30 @@ impl Skid {
         let all = [Ability::Read, Ability::Write];
         let who = enter(&home, "integrator", &all, &[0, 1, 2, 3, LIBRARY]);
         let integrator = home.session(who).unwrap();
-        let (product, view, stations, motor, bolt) = edit(&integrator, |d| {
-            let mut define = |owner, size: Point, solid| {
-                d.in_scope(company(owner)).insert(Definition {
-                    extent: cuboid([0; 3], size.map(|side| side as f64)),
-                    solid,
-                    recipe: 7,
-                })
-            };
-            let skid = define(INTEGRATOR, [30, 3, 1], false)?;
-            let built = [
-                define(STATIONS[0], [4, 2, 1], false)?,
-                define(STATIONS[1], [4, 2, 1], false)?,
-            ];
-            let drive = define(INTEGRATOR, [2, 1, 1], false)?;
-            let (frame, part) = (define(LIBRARY, FRAME, true)?, define(LIBRARY, PART, true)?);
-            let mut put = |owner, within, shape, [x, y, z]: Point| {
-                let member = Member { within, x, y, z };
-                let member = d.in_scope(company(owner)).insert(member)?;
-                d.relate::<Shape>(member, shape)?;
-                Ok::<_, Error>(member)
-            };
-            for (station, within) in STATIONS.into_iter().zip(built) {
-                put(station, within, frame, [0; 3])?;
-                put(station, within, drive, DRIVE)?;
-            }
-            let motor = put(INTEGRATOR, drive, part, layout.motor)?;
-            let bolt = put(BOLTS, drive, part, layout.bolt)?;
-            let stations = [
-                put(INTEGRATOR, skid, built[0], layout.stations[0])?,
-                put(INTEGRATOR, skid, built[1], layout.stations[1])?,
-            ];
-            let d = d.in_scope(company(INTEGRATOR));
-            let product = d.insert(Product { definition: skid })?;
-            let view = d.insert(View { product })?;
-            Ok((product, view, stations, motor, bolt))
-        });
+        let built = edit(
+            &integrator,
+            vec![PlantOp::BuildSkid {
+                s0x: layout.stations[0][0],
+                s0y: layout.stations[0][1],
+                s0z: layout.stations[0][2],
+                s1x: layout.stations[1][0],
+                s1y: layout.stations[1][1],
+                s1z: layout.stations[1][2],
+                mx: layout.motor[0],
+                my: layout.motor[1],
+                mz: layout.motor[2],
+                bx: layout.bolt[0],
+                by: layout.bolt[1],
+                bz: layout.bolt[2],
+            }],
+        );
+        let (product, view, stations, motor, bolt) = (
+            built.product.unwrap(),
+            built.view.unwrap(),
+            [built.stations[0], built.stations[1]],
+            built.motor.unwrap(),
+            built.bolt.unwrap(),
+        );
         Self {
             home,
             integrator,
@@ -240,10 +219,10 @@ fn each_company_is_told_of_exactly_the_parts_pairs_and_drawing_it_may_open() {
     );
     let supplier = skid.home.session(supplier).unwrap();
     layout.bolt = [0, 3, 0];
-    edit(&supplier, |d| stand(d, skid.bolt, layout.bolt));
+    stand(&supplier, skid.bolt, layout.bolt);
     check(&layout);
     layout.motor = [2, 0, 0];
-    edit(&skid.integrator, |d| stand(d, skid.motor, layout.motor));
+    stand(&skid.integrator, skid.motor, layout.motor);
     check(&layout);
     let pin = skid.integrator.pin().unwrap();
     let tile = SpatialBox::new([0.5, 3.5], [1.5, 4.5]).unwrap();
@@ -293,7 +272,7 @@ fn a_live_clash_page_loses_what_a_revoked_supplier_made() {
     };
     // The frame touches the bolt and the motor, which stand a unit apart.
     assert_eq!(held(), 2);
-    edit(&skid.integrator, |d| stand(d, skid.motor, [1, 0, 0]));
+    stand(&skid.integrator, skid.motor, [1, 0, 0]);
     assert_eq!(held(), 3);
     let target = GrantTarget::Scope(company(BOLTS));
     let id =
@@ -301,7 +280,7 @@ fn a_live_clash_page_loses_what_a_revoked_supplier_made() {
     skid.home.govern(|tx| tx.revoke(target, id)).unwrap();
     assert_eq!(held(), 1);
     // The revoked supplier's bolt goes on moving, and nobody is told.
-    edit(&skid.integrator, |d| stand(d, skid.bolt, [9, 9, 9]));
+    stand(&skid.integrator, skid.bolt, [9, 9, 9]);
     assert_eq!(held(), 1);
 }
 
@@ -317,7 +296,7 @@ fn a_station_moved_on_a_branch_clashes_once_merged_and_after_a_reopen() {
     session.branches().switch(MAIN).unwrap();
     assert_eq!(skid.told(session), layout.told(&EVERYONE));
     layout.motor = [1, 1, 0];
-    edit(session, |d| stand(d, skid.motor, layout.motor));
+    stand(session, skid.motor, layout.motor);
     let merged = session.branches().merge_branch(fork, None, None);
     merged.unwrap();
     layout.stations = moved.stations;
@@ -347,9 +326,7 @@ fn a_station_moved_on_a_branch_clashes_once_merged_and_after_a_reopen() {
     );
     assert_eq!(skid.runs.load(Ordering::Relaxed), 0);
     layout.stations[1] = [5, 0, 0];
-    edit(&skid.integrator, |d| {
-        stand(d, skid.stations[1], layout.stations[1])
-    });
+    stand(&skid.integrator, skid.stations[1], layout.stations[1]);
     assert_eq!(skid.told(&skid.integrator), layout.told(&EVERYONE));
     assert_ne!(skid.runs.load(Ordering::Relaxed), 0);
 }

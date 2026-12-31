@@ -50,10 +50,11 @@ fn shared_board_wakes_for_one_disclosed_field_and_transmits_only_its_patch() -> 
     let _pending = r.wait(Some(Duration::ZERO))?;
     w.home
         .session(w.teller)?
-        .act(Run::fresh(w.teller, Update {}), |d, _| {
-            d.set(w.account, Account::NOTE, 88)?;
-            d.set(w.account, Account::TAX, 123)
-        })?
+        .act(Run::fresh(SetNoteAndTax {
+            account: w.account,
+            note: 88,
+            tax: 123,
+        }))?
         .executed()?;
     assert!(!r.wait(Some(Duration::ZERO))?);
     for id in [socket, events, region] {

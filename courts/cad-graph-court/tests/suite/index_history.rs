@@ -6,14 +6,14 @@ use std::path::Path;
 use cad_graph_court::{allocations_during, byte_balance, clock};
 use worth_query_decl::lowering::WorthIndex;
 use worth_query_decl::{
-    __macro::Member, __macro::PartAt, __macro::Place, lowering::IndexDecl, lowering::IndexKind,
-    lowering::ProgramParts, lowering::ProgramScope, worth_part, Ability, BlobField,
-    BranchAuthorization, EntityRef, RebacPolicy, Rights, ScopeKey, WorthAction, WorthBinaryValue,
-    WorthEntity, WorthIndex, WorthProgram,
+    __macro::Member, __macro::PartAt, __macro::Place, lowering::encode_column, lowering::IndexDecl,
+    lowering::IndexKind, lowering::ProgramParts, lowering::ProgramScope, worth_part, Ability,
+    BlobField, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy, Rights, ScopeKey,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthProgram,
 };
 use worth_query_host::{
-    Acted, CommitId, Grant, GrantTarget, Home, HomeId, PinnedSnapshot, Run, Session, SnapshotRead,
-    MAIN,
+    Acted, CommitId, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction,
+    PinnedSnapshot, Run, Session, SnapshotRead, StagedBlobId, MAIN,
 };
 use worth_query_open::{CursorKey, DirectoryMode, HomeConfig};
 
@@ -49,7 +49,32 @@ pub struct Unused {
 
 #[derive(WorthAction)]
 #[worth(name = "probe.edit", writes(File))]
-pub struct Edit {}
+pub struct Edit {
+    pub index: u32,
+    pub staged_bytes: InlineBytes<64>,
+}
+
+impl<const N: usize> InstalledAction<Files<N>> for Edit {
+    type Output = EntityRef<File>;
+    type Refusal = Error;
+    fn apply(
+        d: &mut Draft<'_, Files<N>, Self>,
+        input: Self,
+        _: &(),
+    ) -> Result<Self::Output, Error> {
+        let ticket: StagedBlobId = worth_query_ops::decode_admitted(
+            input.staged_bytes.as_bytes(),
+            worth_query_ops::DecodeBudget::STORED,
+        )
+        .map_err(|_| Error::unsupported("staged", "invalid staged blob id"))?;
+        let id = d.insert(File {
+            index: input.index,
+            payload: None,
+        })?;
+        d.attach_blob(id, File::PAYLOAD, ticket)?;
+        Ok(id)
+    }
+}
 
 #[derive(WorthIndex)]
 #[worth(name = "probe.by_index", on = File, ordered(index))]
@@ -109,6 +134,11 @@ impl<const N: usize> ProgramScope for Files<N> {
     type Declared = ();
     type Kind = worth_query_decl::__macro::ScopeKind<true>;
     type Parts = (((Member<Self>, Member<Probe>),),);
+    type ResourceSlots = ();
+    type Resources = ();
+    fn finalize_resources(_: Self::ResourceSlots) -> Result<Self::Resources, &'static str> {
+        Ok(())
+    }
 }
 
 impl<const N: usize> WorthProgram for Files<N> {
@@ -142,15 +172,12 @@ fn insert<const N: usize>(s: &Session<Files<N>>, value: u8) -> (EntityRef<File>,
     writer.push(&[value]).unwrap();
     writer.flush().unwrap();
     let ticket = writer.commit().unwrap();
+    let staged_bytes = InlineBytes::new(encode_column(&ticket).unwrap().as_bytes()).unwrap();
     let (id, receipt) = s
-        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
-            let id = d.insert(File {
-                index: value.into(),
-                payload: None,
-            })?;
-            d.attach_blob(id, File::PAYLOAD, ticket)?;
-            Ok(id)
-        })
+        .act(Run::fresh(Edit {
+            index: value.into(),
+            staged_bytes,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     (id, receipt.commit().unwrap())

@@ -2,13 +2,12 @@
 
 use worth_query_host::SnapshotRead;
 use worth_query_host::MAIN;
-use worth_query_ops::OpsDraftAdvancedExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
-use super::super::fixture::org::TEAM_B;
+use super::super::fixture::org::{OrgOp, Organize, TEAM_B};
 use super::{
-    office, organize, owner_grant, staff, text, Ability, Employee, EntityId, Error, GrantTarget,
-    Home, Org, Session, TTL,
+    acquire_op, office, organize, owner_grant, release_op, renew_op, staff, text, Ability,
+    EntityId, Error, GrantTarget, Home, Org, Session, TTL,
 };
 
 fn team_editor(home: &Home<Org>) -> Session<Org> {
@@ -37,37 +36,40 @@ fn a_fork_local_placement_cannot_disclose_release_or_take_over_a_main_lease() {
     let early = editor.branches().create("early").unwrap();
     let subject = super::place(&o.home, &o.admin, "private");
     let s = subject.id();
-    let first = organize(&o.admin, |w| w.acquire_lease(s, o.holder, None, TTL)).unwrap();
+    let first = organize(&o.admin, Organize::one(acquire_op(s, o.holder, None, TTL)))
+        .unwrap()
+        .leases[0];
     hidden(editor.pin().and_then(|pin| pin.lease(s)), s);
 
     editor.branches().switch(early).unwrap();
-    organize(&editor, |w| {
-        w.in_scope(TEAM_B).place_principal(
-            s,
-            Employee {
-                name: text("local"),
-            },
-        )
-    })
+    organize(
+        &editor,
+        Organize::one(OrgOp::PlaceEmployee {
+            scope: Some(TEAM_B.get()),
+            who_bytes: s.to_le_bytes(),
+            name: text("local"),
+        }),
+    )
     .unwrap();
     let pin = editor.pin().unwrap();
     assert_eq!(pin.view(subject).unwrap().name, text("local"));
     assert!(editor.can(Ability::Write, GrantTarget::Entity(s)).unwrap());
     hidden(editor.pin().and_then(|pin| pin.lease(s)), s);
     hidden(pin.lease(s), s);
-    hidden(organize(&editor, |w| w.renew_lease(s, 1, TTL * 2)), s);
-    hidden(organize(&editor, |w| w.release_lease(s, 1)), s);
+    hidden(organize(&editor, Organize::one(renew_op(s, 1, TTL * 2))), s);
+    hidden(organize(&editor, Organize::one(release_op(s, 1))), s);
     assert_eq!(
         o.admin.pin().and_then(|pin| pin.lease(s)).unwrap(),
         Some(first)
     );
 
     // Even a matching CAS against a legitimately retired generation fails.
-    organize(&o.admin, |w| w.release_lease(s, 1)).unwrap();
+    organize(&o.admin, Organize::one(release_op(s, 1))).unwrap();
     hidden(
-        organize(&editor, |w| {
-            w.acquire_lease(s, editor.principal(), Some(1), TTL)
-        }),
+        organize(
+            &editor,
+            Organize::one(acquire_op(s, editor.principal(), Some(1), TTL)),
+        ),
         s,
     );
     let retired = o.admin.pin().and_then(|pin| pin.lease(s)).unwrap().unwrap();
@@ -103,10 +105,14 @@ fn a_hidden_placed_holder_refuses_as_an_unregistered_holder() {
     let o = office();
     let editor = team_editor(&o.home);
     let ceo = staff(&o.home, "ceo", &[]);
-    organize(&editor, |w| {
-        w.in_scope(TEAM_B)
-            .place_principal(ceo, Employee { name: text("ceo") })
-    })
+    organize(
+        &editor,
+        Organize::one(OrgOp::PlaceEmployee {
+            scope: Some(TEAM_B.get()),
+            who_bytes: ceo.to_le_bytes(),
+            name: text("ceo"),
+        }),
+    )
     .unwrap();
     let stranger = worth_query_ops::OpsHome::new(&o.home)
         .governance()
@@ -115,9 +121,10 @@ fn a_hidden_placed_holder_refuses_as_an_unregistered_holder() {
         .0;
     for named in [stranger, ceo] {
         hidden(
-            organize(&o.admin, |w| {
-                w.acquire_lease(o.subject.id(), named, None, TTL)
-            }),
+            organize(
+                &o.admin,
+                Organize::one(acquire_op(o.subject.id(), named, None, TTL)),
+            ),
             named,
         );
         assert_eq!(o.state(), None);
@@ -129,23 +136,29 @@ fn a_hidden_placed_holder_refuses_as_an_unregistered_holder() {
 fn a_concurrent_hidden_placement_fences_an_unplaced_holder() {
     let o = office();
     let editor = team_editor(&o.home);
-    let mut placed = false;
-    let result = organize(&o.admin, |w| {
-        let grant = w.acquire_lease(o.subject.id(), o.holder, None, TTL)?;
-        if !placed {
-            organize(&editor, |other| {
-                other.in_scope(TEAM_B).place_principal(
-                    o.holder,
-                    Employee {
-                        name: text("worker"),
-                    },
-                )
-            })?;
-            placed = true;
-        }
-        Ok(grant)
+    let result = std::thread::scope(|scope| {
+        let acting = scope.spawn(|| {
+            organize(
+                &o.admin,
+                Organize::ops(vec![
+                    acquire_op(o.subject.id(), o.holder, None, TTL),
+                    OrgOp::Pause,
+                ]),
+            )
+        });
+        o.hooks.pause.wait_entered();
+        organize(
+            &editor,
+            Organize::one(OrgOp::PlaceEmployee {
+                scope: Some(TEAM_B.get()),
+                who_bytes: o.holder.to_le_bytes(),
+                name: text("worker"),
+            }),
+        )
+        .unwrap();
+        o.hooks.pause.release();
+        acting.join().unwrap()
     });
-    assert!(placed);
     hidden(result, o.holder);
     assert_eq!(o.state(), None);
     owner_grant(

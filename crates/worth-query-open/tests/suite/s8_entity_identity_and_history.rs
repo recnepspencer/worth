@@ -2,16 +2,18 @@
 //! historical head-fenced traversal bounds & hidden-chain twin worlds (Blocker 3).
 
 use std::sync::Arc;
+use worth_query_decl::lowering::ProgramScope;
 use worth_query_ops::OpsReadExt;
 
-use worth_query_decl::lowering::{Action, Declares};
+use worth_query_decl::lowering::{Action, Declares, Entity, Relation};
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, Hop, PathRule,
-    PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthEntity, WorthProgram,
-    WorthQuery,
+    PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthBinaryValue,
+    WorthEntity, WorthProgram, WorthQuery,
 };
 use worth_query_host::{
-    Acted, CommitId, Error, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN,
+    Acted, CommitId, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, Run, Session,
+    SnapshotRead, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
@@ -42,9 +44,137 @@ pub struct Conflict;
 #[worth(name = "s8hist.all_nodes", from = Node, public, order_by(label))]
 pub struct AllNodes;
 
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "s8hist.op")]
+#[repr(u8)]
+pub enum MutateOp {
+    InsertNode {
+        label: BoundedString<64>,
+    } = 1,
+    InsertChildrenWithOptionalHidden {
+        owner: EntityRef<Node>,
+        insert_hidden_owner: bool,
+    } = 2,
+    SeedBudgetGraph = 3,
+    AddConflictAndPad {
+        x: EntityRef<Node>,
+        y: EntityRef<Node>,
+        pad: u32,
+    } = 4,
+    RelateTwoParents {
+        a: EntityRef<Node>,
+        b2: EntityRef<Node>,
+        b3: EntityRef<Node>,
+    } = 5,
+    AddHiddenConflicts {
+        sink: EntityRef<Node>,
+        count: u32,
+    } = 6,
+    SeedHiddenChain = 7,
+    InsertChildParent {
+        row: EntityRef<Node>,
+        label: BoundedString<64>,
+    } = 8,
+    InsertEndpointLink {
+        target: EntityRef<Node>,
+        as_parent: bool,
+    } = 9,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "s8hist.mutate", writes(Node, Parent, Conflict))]
-pub struct Mutate {}
+pub struct Mutate {
+    pub scope: ScopeKey,
+    pub op: MutateOp,
+}
+
+impl<P> InstalledAction<P> for Mutate
+where
+    P: ProgramScope
+        + Declares<Entity, Node>
+        + Declares<Relation, Parent>
+        + Declares<Relation, Conflict>,
+{
+    type Output = Vec<EntityRef<Node>>;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut Draft<'_, P, Self>,
+        input: Self,
+        _resources: &P::Resources,
+    ) -> Result<Vec<EntityRef<Node>>, Error> {
+        d.in_scope(input.scope);
+        match input.op {
+            MutateOp::InsertNode { label } => Ok(vec![d.insert(Node { label })?]),
+            MutateOp::InsertChildrenWithOptionalHidden {
+                owner,
+                insert_hidden_owner,
+            } => {
+                let c1 = d.insert(node("child-1"))?;
+                d.relate::<Parent>(c1, owner)?;
+                if insert_hidden_owner {
+                    let _hidden = d.insert(node("owner-hidden"))?;
+                }
+                let c2 = d.insert(node("child-2"))?;
+                d.relate::<Parent>(c2, owner)?;
+                Ok(Vec::new())
+            }
+            MutateOp::SeedBudgetGraph => {
+                let a = d.insert(node("priv-a"))?;
+                let b1 = d.insert(node("priv-b1"))?;
+                let b2 = d.insert(node("priv-b2"))?;
+                let b3 = d.insert(node("priv-b3"))?;
+                let x = d.insert(node("priv-x"))?;
+                let y = d.insert(node("priv-y"))?;
+                d.relate::<Parent>(a, b1)?;
+                Ok(vec![a, b1, b2, b3, x, y])
+            }
+            MutateOp::AddConflictAndPad { x, y, pad } => {
+                d.relate::<Conflict>(x, y)?;
+                for i in 0..pad {
+                    d.insert(node(&format!("pad-{i}")))?;
+                }
+                Ok(Vec::new())
+            }
+            MutateOp::RelateTwoParents { a, b2, b3 } => {
+                d.relate::<Parent>(a, b2)?;
+                d.relate::<Parent>(a, b3)?;
+                Ok(Vec::new())
+            }
+            MutateOp::AddHiddenConflicts { sink, count } => {
+                for i in 0..count {
+                    let n = d.insert(node(&format!("h-{i}")))?;
+                    d.relate::<Conflict>(n, sink)?;
+                }
+                Ok(Vec::new())
+            }
+            MutateOp::SeedHiddenChain => {
+                let a = d.insert(node("a"))?;
+                let b1 = d.insert(node("b1"))?;
+                let b2 = d.insert(node("b2"))?;
+                let b3 = d.insert(node("b3"))?;
+                d.relate::<Parent>(a, b1)?;
+                d.relate::<Parent>(a, b2)?;
+                d.relate::<Parent>(a, b3)?;
+                Ok(Vec::new())
+            }
+            MutateOp::InsertChildParent { row, label } => {
+                let middle = d.insert(Node { label })?;
+                d.relate::<Parent>(row, middle)?;
+                Ok(vec![middle])
+            }
+            MutateOp::InsertEndpointLink { target, as_parent } => {
+                let endpoint = d.insert(node("endpoint"))?;
+                if as_parent {
+                    d.relate::<Parent>(target, endpoint)?;
+                } else {
+                    d.relate::<Conflict>(target, endpoint)?;
+                }
+                Ok(vec![endpoint])
+            }
+        }
+    }
+}
 
 worth_program! {
     pub struct InheritProgram;
@@ -149,19 +279,20 @@ fn setup_roles<P: WorthProgram>(home: &Home<P>, grant_shared_scope: bool) -> (En
     (admin, supplier)
 }
 
-fn act<P, T>(
+fn run_op<P>(
     session: &Session<P>,
     scope: ScopeKey,
-    mut write: impl FnMut(&mut worth_query_host::Draft<'_, P, Mutate>) -> Result<T, Error>,
-) -> (T, CommitId)
+    op: MutateOp,
+) -> (Vec<EntityRef<Node>>, CommitId)
 where
-    P: WorthProgram + Declares<Action, Mutate>,
+    P: WorthProgram
+        + Declares<Action, Mutate>
+        + Declares<Entity, Node>
+        + Declares<Relation, Parent>
+        + Declares<Relation, Conflict>,
 {
     let (val, receipt) = session
-        .act(Run::fresh(session.principal(), Mutate {}), |d, _| {
-            d.in_scope(scope);
-            write(d)
-        })
+        .act(Run::fresh(Mutate { scope, op }))
         .and_then(Acted::executed)
         .unwrap();
     (val, receipt.commit().unwrap())
@@ -179,9 +310,14 @@ fn same_scope_hidden_owner_between_visible_children_leaks_no_slot_correlation() 
         let admin_s = home.session(admin).unwrap();
 
         // Pre-existing owner in SHARED_SCOPE; supplier only has an entity grant on it.
-        let (owner, _) = act(&admin_s, shared_scope(), |d| {
-            d.insert(node("owner-visible"))
-        });
+        let (owners, _) = run_op(
+            &admin_s,
+            shared_scope(),
+            MutateOp::InsertNode {
+                label: BoundedString::new("owner-visible").unwrap(),
+            },
+        );
+        let owner = owners[0];
         home.govern(|tx| {
             tx.grant(&Grant::allow(
                 worth_query_host::grant_named(b"sup-owner"),
@@ -194,16 +330,14 @@ fn same_scope_hidden_owner_between_visible_children_leaks_no_slot_correlation() 
 
         // Single transaction in SHARED_SCOPE: create visible child-1, optionally create an
         // undisclosed owner in the SAME scope, then create visible child-2.
-        act(&admin_s, shared_scope(), |d| {
-            let c1 = d.insert(node("child-1"))?;
-            d.relate::<Parent>(c1, owner)?;
-            if insert_hidden_owner {
-                let _hidden = d.insert(node("owner-hidden"))?;
-            }
-            let c2 = d.insert(node("child-2"))?;
-            d.relate::<Parent>(c2, owner)?;
-            Ok(())
-        });
+        run_op(
+            &admin_s,
+            shared_scope(),
+            MutateOp::InsertChildrenWithOptionalHidden {
+                owner,
+                insert_hidden_owner,
+            },
+        );
 
         let sup_s = home.session(supplier).unwrap();
         let pin = sup_s.pin().unwrap();
@@ -261,43 +395,26 @@ fn historical_head_traversal_budget_is_identical_across_incremental_fallback_thr
         let (admin, supplier) = setup_roles(&home, true);
         let admin_s = home.session(admin).unwrap();
 
-        let ((a, b1, b2, b3, x, y), s0): (
-            (
-                EntityRef<Node>,
-                EntityRef<Node>,
-                EntityRef<Node>,
-                EntityRef<Node>,
-                EntityRef<Node>,
-                EntityRef<Node>,
-            ),
-            CommitId,
-        ) = act(&admin_s, private_scope(), |d| {
-            let a = d.insert(node("priv-a"))?;
-            let b1 = d.insert(node("priv-b1"))?;
-            let b2 = d.insert(node("priv-b2"))?;
-            let b3 = d.insert(node("priv-b3"))?;
-            let x = d.insert(node("priv-x"))?;
-            let y = d.insert(node("priv-y"))?;
-            d.relate::<Parent>(a, b1)?;
-            Ok((a, b1, b2, b3, x, y))
-        });
+        let (seeded, s0) = run_op(&admin_s, private_scope(), MutateOp::SeedBudgetGraph);
+        let (a, b2, b3, x, y) = (seeded[0], seeded[2], seeded[3], seeded[4], seeded[5]);
 
         // S1: 1 policy edge (Conflict(x, y)) plus 0 or 300 unrelated private rows (<= 2 edges total).
-        let (_, s1) = act(&admin_s, private_scope(), |d| {
-            d.relate::<Conflict>(x, y)?;
-            for i in 0..extra_private_rows {
-                d.insert(node(&format!("pad-{i}")))?;
-            }
-            Ok(())
-        });
+        let (_, s1) = run_op(
+            &admin_s,
+            private_scope(),
+            MutateOp::AddConflictAndPad {
+                x,
+                y,
+                pad: extra_private_rows as u32,
+            },
+        );
 
         // Later shared head: adds 2 more private Parent edges leaving A (3 total > budget 3).
-        let _ = b1;
-        act(&admin_s, private_scope(), |d| {
-            d.relate::<Parent>(a, b2)?;
-            d.relate::<Parent>(a, b3)?;
-            Ok(())
-        });
+        run_op(
+            &admin_s,
+            private_scope(),
+            MutateOp::RelateTwoParents { a, b2, b3 },
+        );
 
         let sup_s = home
             .session(supplier)
@@ -337,19 +454,27 @@ fn hidden_chain_present_vs_absent_matches_full_scan_and_public_diff_twins() {
         .unwrap();
         let (admin, supplier) = setup_roles(&home, true);
         let admin_s = home.session(admin).unwrap();
-        let (sink, _) = act(&admin_s, private_scope(), |d| d.insert(node("sink")));
+        let (sinks, _) = run_op(
+            &admin_s,
+            private_scope(),
+            MutateOp::InsertNode {
+                label: BoundedString::new("sink").unwrap(),
+            },
+        );
+        let sink = sinks[0];
         let sup_s = home
             .session(supplier)
             .unwrap()
             .with_purpose(Some(SUPPLIER_PURPOSE));
         let before = sup_s.pin().unwrap();
-        act(&admin_s, private_scope(), |d| {
-            for i in 0..hidden_edges {
-                let n = d.insert(node(&format!("h-{i}")))?;
-                d.relate::<Conflict>(n, sink)?;
-            }
-            Ok(())
-        });
+        run_op(
+            &admin_s,
+            private_scope(),
+            MutateOp::AddHiddenConflicts {
+                sink,
+                count: hidden_edges as u32,
+            },
+        );
         let after = sup_s.pin().unwrap();
         (
             after.diff_from(&before).unwrap().len(),
@@ -371,23 +496,20 @@ fn hidden_chain_present_vs_absent_matches_full_scan_and_public_diff_twins() {
         let (admin, supplier) = setup_roles(&home, true);
         let admin_s = home.session(admin).unwrap();
         if with_hidden_chain {
-            act(&admin_s, private_scope(), |d| {
-                let a = d.insert(node("a"))?;
-                let b1 = d.insert(node("b1"))?;
-                let b2 = d.insert(node("b2"))?;
-                let b3 = d.insert(node("b3"))?;
-                d.relate::<Parent>(a, b1)?;
-                d.relate::<Parent>(a, b2)?;
-                d.relate::<Parent>(a, b3)?;
-                Ok(())
-            });
+            run_op(&admin_s, private_scope(), MutateOp::SeedHiddenChain);
         }
         let sup_s = home
             .session(supplier)
             .unwrap()
             .with_purpose(Some(SUPPLIER_PURPOSE));
         let before = sup_s.pin().unwrap();
-        act(&admin_s, shared_scope(), |d| d.insert(node("pub-new")));
+        run_op(
+            &admin_s,
+            shared_scope(),
+            MutateOp::InsertNode {
+                label: BoundedString::new("pub-new").unwrap(),
+            },
+        );
         let after = sup_s.pin().unwrap();
         after.diff_from(&before).unwrap().len()
     };

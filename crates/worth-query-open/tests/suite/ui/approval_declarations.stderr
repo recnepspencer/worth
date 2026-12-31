@@ -37,10 +37,10 @@ warning: unused imports: `WorthAction` and `WorthEntity`
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
 error[E0277]: the trait bound `Total: WorthApprovalCase` is not satisfied
-  --> tests/suite/ui/approval_declarations.rs:41:70
+  --> tests/suite/ui/approval_declarations.rs:41:86
    |
-41 | #[worth(name = "plant.issue", writes(Part), quorum = ONE, approves = Total)]
-   |                                                                      ^^^^^ unsatisfied trait bound
+41 | #[worth(name = "plant.issue", subject = part, writes(Part), quorum = ONE, approves = Total)]
+   |                                                                                      ^^^^^ unsatisfied trait bound
    |
 help: the trait `WorthApprovalCase` is not implemented for `Total`
   --> tests/suite/ui/approval_declarations.rs:38:1
@@ -80,12 +80,12 @@ help: the trait `worth_query_decl::__macro::CaseBinding` is not implemented for 
    = note: this error originates in the derive macro `WorthAction` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `Total: WorthApprovalCase` is not satisfied
-  --> tests/suite/ui/approval_declarations.rs:41:70
+  --> tests/suite/ui/approval_declarations.rs:41:86
    |
 40 | #[derive(WorthAction)]
    |          ----------- required by a bound introduced by this call
-41 | #[worth(name = "plant.issue", writes(Part), quorum = ONE, approves = Total)]
-   |                                                                      ^^^^^ unsatisfied trait bound
+41 | #[worth(name = "plant.issue", subject = part, writes(Part), quorum = ONE, approves = Total)]
+   |                                                                                      ^^^^^ unsatisfied trait bound
    |
 help: the trait `WorthApprovalCase` is not implemented for `Total`
   --> tests/suite/ui/approval_declarations.rs:38:1

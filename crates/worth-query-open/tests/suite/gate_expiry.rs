@@ -7,9 +7,11 @@ use super::fixture::{clock, config_at, principal, OWNER};
 use worth_query_decl::lowering::{BranchGateDecl, BranchPolicyDecl, WorthBranchPolicy, WorthGate};
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, Landing, RebacPolicy, RefMove, Scope,
-    ScopeRows, Timestamp, Violation, WorthAction, WorthBranch, WorthEntity,
+    ScopeRows, Timestamp, Violation, WorthBranch, WorthEntity,
 };
-use worth_query_host::{Acted, Error, PreparedPreview, Run, RunKey, Session, SnapshotRead, MAIN};
+use worth_query_host::{
+    Acted, Draft, Error, PreparedPreview, Run, RunKey, Session, SnapshotRead, MAIN,
+};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::GateReadiness;
 
@@ -21,9 +23,14 @@ pub struct Waiver {
     pub revision: i64,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "release.edit", writes(Waiver))]
-pub struct Edit {}
+#[worth_query_host::action(name = "release.edit", writes(Waiver))]
+pub fn edit(
+    d: &mut Draft<'_, Releases, Edit>,
+    row: EntityRef<Waiver>,
+    revision: i64,
+) -> Result<(), Error> {
+    d.set(row, Waiver::REVISION, revision)
+}
 
 struct Current;
 impl WorthGate for Current {
@@ -74,12 +81,27 @@ impl WorthBranchPolicy for Release {
 #[worth(name = "main", policy = Release)]
 pub struct Main;
 
+#[worth_query_host::action(name = "release.insert_waiver", writes(Waiver))]
+pub fn insert_waiver(
+    d: &mut worth_query_host::Draft<'_, Releases, InsertWaiver>,
+    scope: Option<u64>,
+    expires: Timestamp,
+    revision: i64,
+) -> Result<worth_query_decl::EntityRef<Waiver>, worth_query_host::Error> {
+    match scope {
+        Some(s) => d
+            .in_scope(worth_query_decl::ScopeKey::__from_raw_storage(s))
+            .insert(Waiver { expires, revision }),
+        None => d.insert(Waiver { expires, revision }),
+    }
+}
+
 worth_program! {
     pub struct Releases;
     name: "release",
 
 
-    declare: [Release, Main, Waiver, Edit],
+    declare: [Release, Main, Waiver, Edit, InsertWaiver],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -88,12 +110,11 @@ type Row = EntityRef<Waiver>;
 
 fn insert(session: &Session<Releases>, expires: Timestamp) -> Row {
     session
-        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-            draft.insert(Waiver {
-                expires,
-                revision: 0,
-            })
-        })
+        .act(Run::fresh(InsertWaiver {
+            scope: None,
+            expires,
+            revision: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -104,16 +125,12 @@ fn revise(
     row: Row,
     run: Option<worth_query_host::RunKey>,
 ) -> Result<Acted<()>, Error> {
-    session.act(
-        {
-            let request = Run::fresh(session.principal(), Edit {});
-            match run {
-                Some(key) => request.with_request_key(key),
-                None => request,
-            }
-        },
-        |d, _| d.set(row, Waiver::REVISION, 1),
-    )
+    let request = Run::fresh(Edit { row, revision: 1 });
+    let request = match run {
+        Some(key) => request.with_request_key(key),
+        None => request,
+    };
+    session.act(request)
 }
 
 fn expired(error: Error, reason: &str, row: Row) {
@@ -145,15 +162,17 @@ fn a_preview_sealed_before_expiry_cannot_publish_at_the_deadline_or_consume_its_
     let waiver = insert(&session, END);
     let before = session.branch_head().unwrap();
     let ((), staged) = session
-        .prepare_preview::<_, _, _>(
+        .prepare_preview(
             {
-                let request = Run::fresh(who, Edit {});
+                let request = Run::fresh(Edit {
+                    row: waiver,
+                    revision: 1,
+                });
                 match keyed() {
                     Some(key) => request.with_request_key(key),
                     None => request,
                 }
             },
-            |draft, _| draft.set(waiver, Waiver::REVISION, 1),
             |(), snap| {
                 assert_eq!(snap.view(waiver)?.revision, 1);
                 Ok(())
@@ -281,9 +300,11 @@ fn an_expired_sensitive_deadline_cannot_identify_its_waiver_to_a_writer() {
     let writer = home.session(who).unwrap();
     let before = writer.branch_head().unwrap();
     let ((), staged) = writer
-        .prepare_preview::<_, _, _>(
-            Run::fresh(who, Edit {}),
-            |d, _| d.set(waiver, Waiver::REVISION, 1),
+        .prepare_preview(
+            Run::fresh(Edit {
+                row: waiver,
+                revision: 1,
+            }),
             |(), _| Ok(()),
         )
         .and_then(PreparedPreview::settled)

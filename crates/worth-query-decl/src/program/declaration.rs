@@ -18,8 +18,16 @@ use crate::reduction::ReductionRegistry;
 pub enum ManualBound {}
 
 /// Marker for fn-attached pure declarations (`#[worth_query_host::producer]`,
-/// `::recipe`, `::approval_case`, `::admit`) that auto-install on `Home::open`.
+/// `::recipe`, `::approval_case`, `::admit`, `::action`) that auto-install on `Home::open`.
 pub enum HostBound {}
+
+/// Marker for an action whose approval case `C` is fn-attached and auto-installs
+/// on `C` rather than on the action type itself.
+pub struct CaseBound<C>(std::marker::PhantomData<C>);
+
+/// Marker combining two auto-install bindings (e.g. an installed action that
+/// also carries a fn-attached approval case).
+pub struct BothBound<A, B>(std::marker::PhantomData<(A, B)>);
 
 /// Reports whether an approval case type is manually wired or fn-attached.
 #[doc(hidden)]

@@ -7,7 +7,9 @@ use worth_query_decl::lowering::Disclosed;
 use worth_query_host::{Frame, Pace, RowDelta, Session};
 
 use super::super::fixture::{text, Seen};
-use super::{commit, held, insert, matches_fresh, set, world, Account, Ledger, TopAccounts, World};
+use super::{
+    apply, held, insert, matches_fresh, set, world, Account, Ledger, LedgerOp, TopAccounts, World,
+};
 
 #[test]
 fn entering_and_reset_rows_do_not_expose_the_live_cache_through_text() {
@@ -118,16 +120,21 @@ fn applied_frames_rebuild_the_page_a_fresh_query_reads() {
         assert_eq!(seen, Seen::Rows(3), "an insert pushes the last row off");
         let seen = step(&mut page, reader, || set(&editor, d, Account::RANK, 99));
         assert_eq!(seen, Seen::Rows(3), "a rank past the page drops it there");
-        let seen = step(&mut page, reader, || commit(&editor, |w| w.delete(b)));
+        let seen = step(&mut page, reader, || {
+            apply(&editor, vec![LedgerOp::DeleteAccount { row: b }]);
+        });
         assert_eq!(seen, Seen::Rows(3), "a deletion pulls the next row on");
         let seen = step(&mut page, reader, || {
-            commit(&editor, |w| {
-                w.delete(a)?;
-                w.delete(c)
-            })
+            apply(
+                &editor,
+                vec![
+                    LedgerOp::DeleteAccount { row: a },
+                    LedgerOp::DeleteAccount { row: c },
+                ],
+            );
         });
         assert_eq!(seen, Seen::Rows(1));
-        commit(&editor, |w| w.delete(d));
+        apply(&editor, vec![LedgerOp::DeleteAccount { row: d }]);
         assert_eq!(step(&mut page, reader, || ()), Seen::Rows(0));
     }
 }

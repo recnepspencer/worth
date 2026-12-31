@@ -59,7 +59,7 @@ fn live_measures(report: &LiveReport) -> Vec<Vec<String>> {
     rows
 }
 
-impl<P> DevToolsDock<P> {
+impl<P: worth_query_decl::lowering::ProgramScope> DevToolsDock<P> {
     /// An independent fragment for a poll the application already performed.
     pub fn render_live(report: &LiveReport) -> String {
         let mut out = String::from("<section class=\"worth-devtools\">");
@@ -112,7 +112,7 @@ fn forward_impact<F: Copy>(
         forward
             .derived
             .iter()
-            .map(|(entity, field)| vec![entity.to_string(), label(*field)]),
+            .map(|(entity, field)| vec![entity.diagnostic(), label(*field)]),
     );
     table(
         out,
@@ -143,9 +143,9 @@ fn backward_causes<F: Copy>(
             .iter()
             .map(|((output, field), (input, dependency))| {
                 vec![
-                    output.to_string(),
+                    output.diagnostic(),
                     label(*field),
-                    input.to_string(),
+                    input.diagnostic(),
                     label(*dependency),
                 ]
             }),
@@ -165,7 +165,7 @@ pub(super) fn render(model: &DockModel) -> String {
     };
     let head = format!(
         "principal {} on branch {}",
-        view.principal,
+        view.principal.diagnostic(),
         view.branch.get()
     );
     heading(&mut out, &head);
@@ -202,15 +202,19 @@ pub(super) fn render(model: &DockModel) -> String {
         &mut out,
         "Row changes",
         &["entity", "row", "change"],
-        view.changes
-            .iter()
-            .map(|c| vec![c.entity.to_string(), c.row.to_owned(), change_kind(&c.kind)]),
+        view.changes.iter().map(|c| {
+            vec![
+                c.entity.diagnostic(),
+                c.row.to_owned(),
+                change_kind(&c.kind),
+            ]
+        }),
     );
     for row in &view.rows {
         let title = format!(
             "{} {}{}",
             row.row(),
-            row.entity(),
+            row.entity().diagnostic(),
             if row.is_stale() { " (stale)" } else { "" }
         );
         table(

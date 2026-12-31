@@ -13,6 +13,7 @@
 //! when it lands or is rejected.
 mod land;
 
+use worth_query_decl::lowering::ProgramScope;
 use worth_query_decl::lowering::{ApprovalTrigger, Bypass};
 use worth_query_decl::{Ability, EntityId, Rights, WorthProgram};
 use worth_query_host::{
@@ -87,7 +88,7 @@ pub(crate) type OnReject<P> =
     fn(&Home<P>, &Session<P>, StagingPolicy, &str, BranchId) -> Result<(), Error>;
 
 /// The intake branches of one open home. Clones share it.
-pub struct Intakes<P> {
+pub struct Intakes<P: ProgramScope> {
     home: Home<P>,
     steward: EntityId,
     recorded: Recorded<P>,
@@ -95,7 +96,7 @@ pub struct Intakes<P> {
     on_reject: OnReject<P>,
 }
 
-impl<P> Clone for Intakes<P> {
+impl<P: ProgramScope> Clone for Intakes<P> {
     fn clone(&self) -> Self {
         Self {
             home: self.home.clone(),
@@ -331,11 +332,11 @@ impl<P: WorthProgram> Intakes<P> {
     /// head: the head is read before it is found unmoved, so a commit that
     /// landed there since, which only the agent can make, is never made
     /// again. A change racing it runs it again, at most [`DEFAULT_RACE_RETRY_LIMIT`] times.
-    pub(crate) fn at_fork_head(
+    pub(crate) fn at_fork_head<T>(
         &self,
         intake: &Intake,
         agent: &Session<P>,
-        mut commit: impl FnMut(&ReviewedHead) -> Result<Acted<()>, Error>,
+        mut commit: impl FnMut(&ReviewedHead) -> Result<Acted<T>, Error>,
     ) -> Result<IntakeWrite, Error> {
         for _ in 0..DEFAULT_RACE_RETRY_LIMIT {
             let shown = agent.durable_shown()?;

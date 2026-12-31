@@ -11,7 +11,6 @@ use std::sync::{
     Arc,
 };
 use worth_query_decl::lowering::WorthProducer;
-use worth_query_decl::FormulaField;
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthProducer};
 use worth_query_host::{Acted, Run, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
@@ -77,17 +76,7 @@ fn a_lying_marker_is_refused_and_latched() {
         let who = principal(&home, "editor", OWNER);
         let session = home.session(who).unwrap();
         let head = session.pin().unwrap().commit();
-        let result = session
-            .act(Run::fresh(who, Edit {}), |d, _| {
-                let board = d.insert(Board { version: 1 })?;
-                d.insert(Task {
-                    board,
-                    position: 7,
-                    cost: 2,
-                    rule: FormulaField::new("=cost + 1"),
-                })
-            })
-            .and_then(Acted::executed);
+        let result = session.act(Run::fresh(Edit {})).and_then(Acted::executed);
         assert!(called.load(Ordering::SeqCst), "kind {kind}: {result:?}");
         let pin = session.pin().unwrap();
         assert_eq!(head == pin.commit(), result.is_err());

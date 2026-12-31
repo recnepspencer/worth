@@ -181,8 +181,9 @@ pub fn counting_home(
         + Sync
         + 'static,
 ) -> Home<Cad> {
-    let home =
-        worth_query_open::HomeBuilder::<Cad>::new(media, config).bind_recipe::<PartCount>(count);
+    let home = worth_query_open::HomeBuilder::<Cad>::new(media, config)
+        .provide(super::CadHooks::default())
+        .bind_recipe::<PartCount>(count);
     let home = home.bind_recipe::<PartAudit>(audit_parts);
     screened(home).open().expect("the cad home opens").0
 }
@@ -206,6 +207,11 @@ pub fn screened(home: HomeBuilder<Cad>) -> HomeBuilder<Cad> {
 
 /// The cad program's builder with every recipe it declares.
 pub fn cad(builder: HomeBuilder<Cad>) -> HomeBuilder<Cad> {
-    let home = builder.bind_recipe::<PartCount>(count_parts);
+    cad_with_hooks(builder, super::CadHooks::default())
+}
+
+/// The cad program's builder with explicit synchronization hooks.
+pub fn cad_with_hooks(builder: HomeBuilder<Cad>, hooks: super::CadHooks) -> HomeBuilder<Cad> {
+    let home = builder.provide(hooks).bind_recipe::<PartCount>(count_parts);
     screened(home.bind_recipe::<PartAudit>(audit_parts))
 }

@@ -111,18 +111,21 @@ fn settle(codes: &[i64], gate: Option<Arc<Gate>>) -> Result<(Waves, Vec<u64>), E
     let home = layout(&disk, calls.clone(), gate);
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
-    let (_, receipt) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })?;
-            for (rank, &code) in (1..).zip(codes) {
-                d.insert(booking(track, rank, code, 1, 0.))?;
-            }
-            Ok(())
-        })?
-        .executed()?;
+    let mut ops = vec![TimetableOp::InsertTrack {
+        scope: None,
+        calendar: 1,
+        support: 1,
+    }];
+    for (rank, &code) in (1..).zip(codes) {
+        ops.push(TimetableOp::InsertBookingOnLastTrack {
+            position: rank,
+            start: code,
+            end: 1,
+            area: area(0.),
+            marker: false,
+        });
+    }
+    let (_, receipt) = s.act(Run::fresh(Edit::ops(ops)))?.executed()?;
     let calls = calls.lock().unwrap().clone();
     let report = receipt.derived();
     let waves = (
@@ -154,18 +157,37 @@ fn an_edit_on_one_floor_never_reruns_the_other_after_reopen() -> Result<(), Erro
     let home = layout(&disk, calls.clone(), None);
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
-    let (first, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 1,
-            })?;
-            let first = d.insert(booking(track, 1, 1, 1, 0.))?;
-            d.insert(booking(track, 2, 2, 1, 0.))?;
-            d.insert(booking(track, 3, 1, 1, 0.))?;
-            Ok(first)
-        })?
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 1,
+                start: 1,
+                end: 1,
+                area: area(0.),
+                marker: false,
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 2,
+                start: 2,
+                end: 1,
+                area: area(0.),
+                marker: false,
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 3,
+                start: 1,
+                end: 1,
+                area: area(0.),
+                marker: false,
+            },
+        ])))?
         .executed()?;
+    let first = seeded.bookings[0];
     worth_query_ops::OpsHome::new(&home).checkpoint()?;
     drop(s);
     drop(home);
@@ -173,9 +195,10 @@ fn an_edit_on_one_floor_never_reruns_the_other_after_reopen() -> Result<(), Erro
     let home = layout(&disk, calls.clone(), None);
     let s = home.session(who)?;
     let (_, edit) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(first, Booking::END, 5)
-        })?
+        .act(Run::fresh(Edit::one(TimetableOp::SetBookingEnd {
+            booking: first,
+            end: 5,
+        })))?
         .executed()?;
     // Rank 3 shares floor 1 and the room; rank 2 on floor 2 stays clean.
     assert_eq!(*calls.lock().unwrap(), [1, 3]);
@@ -190,19 +213,37 @@ fn a_wide_perimeter_coalesces_and_never_wakes_for_its_interior() -> Result<(), E
     let home = layout(&disk, calls.clone(), None);
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
-    let ((centre, rim, perimeter), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 1,
-            })?;
-            Ok((
-                d.insert(booking(track, 1, 5, 1, 0.))?,
-                d.insert(booking(track, 2, 6, 1, 0.))?,
-                d.insert(booking(track, 3, 4, 1, 0.))?,
-            ))
-        })?
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 1,
+                start: 5,
+                end: 1,
+                area: area(0.),
+                marker: false,
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 2,
+                start: 6,
+                end: 1,
+                area: area(0.),
+                marker: false,
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 3,
+                start: 4,
+                end: 1,
+                area: area(0.),
+                marker: false,
+            },
+        ])))?
         .executed()?;
+    let (centre, rim, perimeter) = (seeded.bookings[0], seeded.bookings[1], seeded.bookings[2]);
     // The perimeter reads the rim slot but not the centre.
     assert_eq!(s.pin()?.output::<Place>(perimeter)?, Some(2));
     worth_query_ops::OpsHome::new(&home).checkpoint()?;
@@ -214,17 +255,21 @@ fn a_wide_perimeter_coalesces_and_never_wakes_for_its_interior() -> Result<(), E
     let stats = worth_query_ops::OpsHome::new(&home).diagnostics();
     let executions = || stats.settlement_stats::<Place>(Some(perimeter.id()));
     let before = executions()?;
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(centre, Booking::END, 9)
-    })?
+    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingEnd {
+        booking: centre,
+        end: 9,
+    })))?
     .executed()?;
     assert_eq!(*calls.lock().unwrap(), [1]);
     assert_eq!(
         executions()?.since(before).unwrap().settlement.executions,
         0
     );
-    s.act(Run::fresh(who, Edit {}), |d, _| d.set(rim, Booking::END, 9))?
-        .executed()?;
+    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingEnd {
+        booking: rim,
+        end: 9,
+    })))?
+    .executed()?;
     assert_eq!(*calls.lock().unwrap(), [1, 2, 3]);
     assert_eq!(
         executions()?.since(before).unwrap().settlement.executions,

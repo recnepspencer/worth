@@ -7,14 +7,12 @@ use std::time::Duration;
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use worth_jobs::{
-    Dedupe, Ed25519WebhookVerifier, Error, InboxStatus, WebhookAdmission, WebhookConfig,
-};
+use worth_jobs::{Dedupe, Ed25519WebhookVerifier, Error, InboxStatus, WebhookConfig};
 use worth_query_decl::{Ability, Rights};
 use worth_query_host::{Grant, GrantTarget, MAIN};
 
 use super::webhook_world::{
-    headers, paid, record, signed, Billing, Test, World, OLD_SECRET, SCOPE, SECRET,
+    headers, paid, signed, Billing, Test, World, OLD_SECRET, SCOPE, SECRET,
 };
 
 #[test]
@@ -223,9 +221,7 @@ fn a_provider_without_event_ids_deduplicates_by_content_when_it_opts_in() -> Tes
     let w = World::new()?;
     let mut config = WebhookConfig::new(w.hmac(SECRET, None)?, w.people.billing);
     config.dedupe = Dedupe::ContentHash;
-    let mount = w
-        .ingress
-        .mount::<Billing, _>(config, WebhookAdmission::new(record))?;
+    let mount = w.ingress.mount::<Billing, _>(config)?;
     let now = w.seconds()?;
     let body = paid(1, 1)?;
     let mut sent = signed(SECRET, "", now, &body)?;
@@ -354,9 +350,7 @@ fn a_grant_reaching_the_ingress_through_a_group_mounts_nothing() -> Test {
 /// Whether mounting the billing provider is refused as over-privileged.
 fn over_privileged(w: &World) -> Test<bool> {
     let config = WebhookConfig::new(w.hmac(SECRET, None)?, w.people.billing);
-    let mounted = w
-        .ingress
-        .mount::<Billing, _>(config, WebhookAdmission::new(record));
+    let mounted = w.ingress.mount::<Billing, _>(config);
     Ok(matches!(mounted, Err(Error::IngressOverPrivileged)))
 }
 
@@ -364,21 +358,16 @@ fn over_privileged(w: &World) -> Test<bool> {
 fn a_mount_admitting_as_the_ingress_or_with_a_stray_reconcile_hook_is_refused() -> Test {
     let w = World::new()?;
     let as_ingress = WebhookConfig::new(w.hmac(SECRET, None)?, w.ingress.principal());
-    let refused = w
-        .ingress
-        .mount::<Billing, _>(as_ingress, WebhookAdmission::new(record));
+    let refused = w.ingress.mount::<Billing, _>(as_ingress);
     assert!(matches!(refused, Err(Error::InvalidConfig)));
     let config = WebhookConfig::new(w.hmac(SECRET, None)?, w.people.billing);
-    let stray = WebhookAdmission::new(record).reconcile_stale(|_, _| {});
     assert!(matches!(
-        w.ingress.mount::<Billing, _>(config, stray),
+        w.ingress.mount_reconciling::<Billing, _>(config, |_, _| {}),
         Err(Error::InvalidConfig)
     ));
     let mut oversized = WebhookConfig::new(w.hmac(SECRET, None)?, w.people.billing);
     oversized.max_body_bytes = worth_jobs::MAX_WEBHOOK_BODY + 1;
-    let refused = w
-        .ingress
-        .mount::<Billing, _>(oversized, WebhookAdmission::new(record));
+    let refused = w.ingress.mount::<Billing, _>(oversized);
     assert!(matches!(refused, Err(Error::InvalidConfig)));
     Ok(())
 }

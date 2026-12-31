@@ -1,10 +1,13 @@
 //! The action input names the answers. Every home installs the same producer.
-use super::super::fixture::{config_at, SCOPE};
-use std::{num::NonZeroU8, sync::Arc};
+use super::super::fixture::{config_at, text, TextKey, SCOPE};
+use std::{
+    num::NonZeroU8,
+    sync::{Arc, Mutex},
+};
 use worth_query_decl::lowering::{AnswerRef, FoldLaw, Reduced};
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, EvidenceRef, ExactSum, QuorumExpr,
-    RebacPolicy, Timestamp, WorthAction, WorthEntity, WorthFold,
+    RebacPolicy, Timestamp, WorthBinaryValue, WorthEntity, WorthFold,
 };
 use worth_query_host::SnapshotRead;
 use worth_query_host::{Acted, ActionPlan, Draft, Error, Home, Run, Session};
@@ -38,12 +41,77 @@ pub struct Basis {
     expires: Timestamp,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "release.edit", writes(Part, Station, Finding, Connections))]
-pub struct Edit {}
+#[derive(Clone, Default)]
+pub struct PlantHooks {
+    pub(super) on_release: Arc<Mutex<Option<Box<dyn FnMut() -> Result<(), Error> + Send>>>>,
+    pub(super) set_analysis_on_release: Arc<Mutex<Option<u64>>>,
+}
+
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "release.edit_op")]
+#[repr(u8)]
+pub enum PlantOp {
+    InsertPart { until_micros: Option<i64> } = 1,
+    SetColor { row: Row, color: u64 } = 2,
+    SetMargin { row: Row, margin: u64 } = 3,
+    SetPrivate { row: Row, private: u64 } = 4,
+    SetDiameter { row: Row, diameter: u64 } = 5,
+    SetAnalysis { row: Row, analysis: u64 } = 6,
+    DeletePart { row: Row } = 7,
+    MovePartScope { row: Row, scope: u64 } = 8,
+    FoundFirst = 9,
+    RequestFinding { row: Row } = 10,
+    RequestConnections { row: Row } = 11,
+}
+
+#[derive(Debug, Default)]
+pub struct PlantOut {
+    pub parts: Vec<Row>,
+    pub findings: Vec<EntityRef<Finding>>,
+    pub connections: Vec<EntityRef<Connections>>,
+}
+
+pub type Edit = EditAction;
+#[worth_query_host::action(name = "release.edit", writes(Part, Station, Finding, Connections))]
+pub fn edit_action(
+    d: &mut Draft<'_, Plant, Edit>,
+    ops: worth_query_decl::BoundedVec<PlantOp, 4096>,
+) -> Result<PlantOut, Error> {
+    let mut out = PlantOut::default();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            PlantOp::InsertPart { until_micros } => {
+                out.parts
+                    .push(d.insert(part_until(until_micros.map(Timestamp::from_unix_micros)))?);
+            }
+            PlantOp::SetColor { row, color } => d.set(row, Part::COLOR, color)?,
+            PlantOp::SetMargin { row, margin } => d.set(row, Part::MARGIN, margin)?,
+            PlantOp::SetPrivate { row, private } => d.set(row, Part::PRIVATE, private)?,
+            PlantOp::SetDiameter { row, diameter } => d.set(row, Part::DIAMETER, diameter)?,
+            PlantOp::SetAnalysis { row, analysis } => d.set(row, Part::ANALYSIS, analysis)?,
+            PlantOp::DeletePart { row } => d.delete(row)?,
+            PlantOp::MovePartScope { row, scope } => {
+                d.move_scope(row, worth_query_decl::ScopeKey::__from_raw_storage(scope))?
+            }
+            PlantOp::FoundFirst => {
+                let station = Station { name: 1 };
+                d.in_scope(SCOPE)
+                    .insert_keyed(&TextKey(text("first")), station)?;
+            }
+            PlantOp::RequestFinding { row } => {
+                out.findings.push(d.request_answer::<Finding>(row)?.row());
+            }
+            PlantOp::RequestConnections { row } => {
+                out.connections
+                    .push(d.request_answer::<Connections>(row)?.row());
+            }
+        }
+    }
+    Ok(out)
+}
 
 #[derive(WorthEntity)]
-#[worth(name = "release.station")]
+#[worth(name = "release.station", keyed = TextKey)]
 pub struct Station {
     name: u64,
 }
@@ -101,20 +169,63 @@ const TWO: QuorumExpr = QuorumExpr::AtLeast {
     distinct_from_authors: true,
 };
 
-#[derive(Clone, Copy, Default, WorthAction)]
-#[worth(name = "release.land", writes(Part::RELEASED, Part::ANALYSIS), quorum = TWO, approves = ReleaseCaseOf)]
-pub struct Release {
-    pub(super) lot: u64,
-    pub(super) analysis: Option<EntityRef<Finding>>,
-    pub(super) links: Option<EntityRef<Connections>>,
-    pub(super) limit: Option<AnswerRef<Finding>>,
+#[worth_query_host::action(
+    name = "release.land",
+    subject = part,
+    writes(Part::RELEASED, Part::ANALYSIS),
+    quorum = TWO,
+    approves = ReleaseCaseOf,
+    with = PlantHooks
+)]
+pub fn release(
+    d: &mut Draft<'_, Plant, Release>,
+    hooks: &PlantHooks,
+    part: Row,
+    lot: u64,
+    analysis: Option<EntityRef<Finding>>,
+    links: Option<EntityRef<Connections>>,
+    limit: Option<AnswerRef<Finding>>,
+) -> Result<(), Error> {
+    let _ = (lot, analysis, links, limit);
+    if let Some(ref mut f) = *hooks.on_release.lock().unwrap() {
+        f()?;
+    }
+    if let Some(val) = *hooks.set_analysis_on_release.lock().unwrap() {
+        d.set(part, Part::ANALYSIS, val)?;
+    }
+    d.set(part, Part::RELEASED, true)
+}
+
+#[worth_query_host::action(name = "release.act_supply", subject = answer, writes(Part, Station, Finding, Connections))]
+pub fn act_supply(
+    d: &mut worth_query_host::Draft<'_, Plant, ActSupply>,
+    answer: EntityRef<Finding>,
+    value: u64,
+) -> Result<(), worth_query_host::Error> {
+    d.answer(answer, value)
+}
+
+#[worth_query_host::action(name = "release.request_finding", subject = row, writes(Finding))]
+pub fn request_finding(
+    d: &mut worth_query_host::Draft<'_, Plant, RequestFinding>,
+    row: Row,
+) -> Result<EntityRef<Finding>, worth_query_host::Error> {
+    Ok(d.request_answer::<Finding>(row)?.row())
+}
+
+#[worth_query_host::action(name = "release.request_connections", subject = row, writes(Connections))]
+pub fn request_connections(
+    d: &mut worth_query_host::Draft<'_, Plant, RequestConnections>,
+    row: Row,
+) -> Result<EntityRef<Connections>, worth_query_host::Error> {
+    Ok(d.request_answer::<Connections>(row)?.row())
 }
 
 worth_program! {
     pub struct Plant;
     name: "release",
-
-    declare: [Part, Station, Finding, Connections, Edit, Release, Joined, Analyze, Links, Link],
+    resources: [PlantHooks],
+    declare: [Part, Station, Finding, Connections, Edit, RequestFinding, RequestConnections, Release, Joined, Analyze, Links, Link, ActSupply],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -139,8 +250,10 @@ pub(super) fn part_until(until: Option<Timestamp>) -> Part {
     }
 }
 
-pub(super) fn open(disk: &RamDisk, clock: Arc<ManualClock>) -> Home<Plant> {
-    worth_query_open::HomeBuilder::<Plant>::new(RamMedia::new(disk), config_at(clock))
+pub(super) fn open(disk: &RamDisk, clock: Arc<ManualClock>) -> (Home<Plant>, PlantHooks) {
+    let hooks = PlantHooks::default();
+    let home = worth_query_open::HomeBuilder::<Plant>::new(RamMedia::new(disk), config_at(clock))
+        .provide(hooks.clone())
         .bind_answer_check::<Finding>(|_, _, _, _| Ok(()))
         .bind_case::<Release>(|reads, row, input| {
             Ok(reads.case(Basis {
@@ -175,7 +288,7 @@ pub(super) fn open(disk: &RamDisk, clock: Arc<ManualClock>) -> Home<Plant> {
             Ok(analysis.ok_or_else(|| worth_query_host::Error::not_found_entity(row.id()))?)
         })
         .bind_recipe::<Links>(|reads, _| {
-            let station = EntityRef::keyed(SCOPE, b"first");
+            let station = EntityRef::keyed(SCOPE, &TextKey(text("first")))?;
             Ok(match reads.fold::<Joined>(station)? {
                 Reduced::Complete(_) => 2,
                 Reduced::Undisclosed => 1,
@@ -183,35 +296,22 @@ pub(super) fn open(disk: &RamDisk, clock: Arc<ManualClock>) -> Home<Plant> {
         })
         .open()
         .unwrap()
-        .0
+        .0;
+    (home, hooks)
 }
 
-pub(super) fn edit<T>(
-    user: &User,
-    mut write: impl FnMut(&mut Draft<'_, Plant, Edit>) -> Result<T, Error>,
-) -> T {
-    user.act(Run::fresh(user.principal(), Edit {}), |draft, _| {
-        write(draft)
-    })
+pub(super) fn edit(user: &User, ops: Vec<PlantOp>) -> PlantOut {
+    user.act(Run::fresh(Edit {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
     .and_then(Acted::executed)
     .unwrap()
     .0
 }
 
-/// Founds the station [`Links`] folds from.
-pub(super) fn found_first(draft: &mut Draft<'_, Plant, Edit>) -> Result<(), Error> {
-    let station = Station { name: 1 };
-    draft
-        .in_scope(SCOPE)
-        .insert_keyed(b"first", station)
-        .map(drop)
-}
-
 pub(super) fn ask(user: &User, row: Row) -> EntityRef<Finding> {
     let answer = user
-        .act(Run::fresh(row, Edit {}), |d, _| {
-            Ok(d.request_answer::<Finding>(row)?.row())
-        })
+        .act(Run::fresh(RequestFinding { row }))
         .and_then(Acted::executed)
         .unwrap()
         .0;
@@ -219,17 +319,15 @@ pub(super) fn ask(user: &User, row: Row) -> EntityRef<Finding> {
     answer
 }
 
-pub(super) fn supply(user: &User, row: Row, answer: EntityRef<Finding>, value: u64) {
-    user.act(Run::fresh(row, Edit {}), |d, _| d.answer(answer, value))
+pub(super) fn supply(user: &User, _row: Row, answer: EntityRef<Finding>, value: u64) {
+    user.act(Run::fresh(ActSupply { answer, value }))
         .and_then(Acted::executed)
         .unwrap();
 }
 
 pub(super) fn ask_links(user: &User, row: Row) -> EntityRef<Connections> {
-    user.act(Run::fresh(row, Edit {}), |d, _| {
-        Ok(d.request_answer::<Connections>(row)?.row())
-    })
-    .and_then(Acted::executed)
-    .unwrap()
-    .0
+    user.act(Run::fresh(RequestConnections { row }))
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
 }

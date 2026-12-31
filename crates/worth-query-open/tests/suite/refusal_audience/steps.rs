@@ -54,16 +54,37 @@ pub struct Packed {
 )]
 pub struct Pack;
 
-#[derive(WorthAction)]
-#[worth(name = "kit.fill", writes(Crate, Order, Item, Inner))]
-pub struct Fill {}
+#[worth_query_host::action(name = "kit.seed_crate_and_item", writes(Crate, Item))]
+pub fn seed_crate_and_item(
+    d: &mut Draft<'_, Kit, SeedCrateAndItem>,
+    scope: ScopeKey,
+    missing: u64,
+) -> Result<EntityRef<Crate>, Error> {
+    let within = d.in_scope(SCOPE).insert(Crate { size: 1 })?;
+    d.in_scope(scope).insert(Item { within, missing })?;
+    Ok(within)
+}
+
+#[worth_query_host::action(name = "kit.program.insert_order", writes(Order))]
+pub fn insert_order(
+    d: &mut Draft<'_, Kit, InsertOrder>,
+    scope: Option<u64>,
+    holds: EntityRef<Crate>,
+) -> Result<EntityRef<Order>, Error> {
+    match scope {
+        Some(s) => d
+            .in_scope(ScopeKey::__from_raw_storage(s))
+            .insert(Order { holds }),
+        None => d.insert(Order { holds }),
+    }
+}
 
 worth_program! {
     pub struct Kit;
     name: "kit.program",
 
 
-    declare: [Items, Crate, Order, Item, Packed, Fill, Pack, Inner],
+    declare: [Items, Crate, Order, Item, Packed, SeedCrateAndItem, Pack, Inner, InsertOrder],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -92,18 +113,15 @@ fn ordered(scope: ScopeKey, missing: u64) -> [Error; 2] {
     let clerk = principal(&home, "clerk", CLERK);
     let packer = home.session(packer).unwrap();
     let (within, _) = packer
-        .act(Run::fresh(packer.principal(), Fill {}), |d, _| {
-            let within = d.in_scope(SCOPE).insert(Crate { size: 1 })?;
-            d.in_scope(scope).insert(Item { within, missing })?;
-            Ok(within)
-        })
+        .act(Run::fresh(SeedCrateAndItem { scope, missing }))
         .and_then(Acted::executed)
         .unwrap();
     [home.session(clerk).unwrap(), packer].map(|session| {
         session
-            .act(Run::fresh(session.principal(), Fill {}), |d, _| {
-                d.in_scope(SCOPE).insert(Order { holds: within })
-            })
+            .act(Run::fresh(InsertOrder {
+                scope: Some((SCOPE).get()),
+                holds: within,
+            }))
             .map(drop)
             .unwrap_err()
     })

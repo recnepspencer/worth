@@ -12,7 +12,7 @@ use worth_query_ops::OpsSessionExt;
 use worth_query_ops::MAX_DELEGATION_DEPTH;
 
 use super::fixture::org::{
-    org_home, organize, owner_grant, staff, Expense, Org, APPROVE, TEAM_A, TEAM_B,
+    org_home, organize, owner_grant, staff, Expense, Org, OrgOp, Organize, APPROVE, TEAM_A, TEAM_B,
 };
 
 /// Ada holds a delegable read and write on team A's rows and a plain
@@ -39,12 +39,25 @@ pub fn teams() -> Teams {
             GrantTarget::Scope(team),
         );
     }
-    let expense = |amount| Expense {
-        amount,
-        approved: false,
-    };
-    let expense_a = organize(&hr, |w| w.in_scope(TEAM_A).insert(expense(1))).unwrap();
-    organize(&hr, |w| w.in_scope(TEAM_B).insert(expense(2))).unwrap();
+    let expense_a = organize(
+        &hr,
+        Organize::one(OrgOp::InsertExpense {
+            scope: Some(TEAM_A.get()),
+            amount: 1,
+            approved: false,
+        }),
+    )
+    .unwrap()
+    .expenses[0];
+    organize(
+        &hr,
+        Organize::one(OrgOp::InsertExpense {
+            scope: Some(TEAM_B.get()),
+            amount: 2,
+            approved: false,
+        }),
+    )
+    .unwrap();
     let (ada, bob) = (staff(&home, "ada", &[]), staff(&home, "bob", &[]));
     let parent = worth_query_host::grant_named(b"ada@a");
     let parent =

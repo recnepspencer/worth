@@ -30,6 +30,25 @@ pub(crate) enum Posture {
     Link(&'static str, std::any::TypeId, std::any::TypeId),
 }
 
+/// Initial slot value encoded lazily; equality compares the encoded slot,
+/// never the function pointer address.
+#[derive(Clone, Copy)]
+struct InitialValue(fn() -> Result<Option<worth_value::Value>, crate::Error>);
+
+impl std::fmt::Debug for InitialValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("InitialValue").field(&(self.0)()).finish()
+    }
+}
+
+impl PartialEq for InitialValue {
+    fn eq(&self, other: &Self) -> bool {
+        (self.0)() == (other.0)()
+    }
+}
+
+impl Eq for InitialValue {}
+
 /// One declared field: its name and its type's shape.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FieldDecl {
@@ -47,6 +66,8 @@ pub struct FieldDecl {
     formula: Option<ValueKind>,
     answer_ref: bool,
     snapshot: Option<&'static str>,
+    written_by: &'static [&'static str],
+    initial: Option<InitialValue>,
     structs: StructVisitor,
 }
 
@@ -68,8 +89,44 @@ impl FieldDecl {
             formula: T::FORMULA,
             answer_ref: T::ANSWER_REF,
             snapshot: None,
+            written_by: &[],
+            initial: None,
             structs: StructVisitor::of::<T>(),
         }
+    }
+
+    /// Restricts writes of this field to the listed action names (and `Transition`).
+    pub const fn written_by(self, writers: &'static [&'static str]) -> Self {
+        Self {
+            written_by: writers,
+            ..self
+        }
+    }
+
+    /// The action names authorized to write this field; empty means unrestricted.
+    pub const fn written_by_actions(&self) -> &'static [&'static str] {
+        self.written_by
+    }
+
+    /// Declares the required initial value when an unlisted action inserts a row.
+    pub const fn initial(
+        self,
+        encode: fn() -> Result<Option<worth_value::Value>, crate::Error>,
+    ) -> Self {
+        Self {
+            initial: Some(InitialValue(encode)),
+            ..self
+        }
+    }
+
+    /// Whether this field has a declared `initial = ...` value.
+    pub const fn has_initial(&self) -> bool {
+        self.initial.is_some()
+    }
+
+    /// Evaluates the declared `initial = ...` slot value, if any.
+    pub fn initial_value(&self) -> Result<Option<Option<worth_value::Value>>, crate::Error> {
+        self.initial.map(|init| (init.0)()).transpose()
     }
 
     /// Explicit opt-in for storing a frozen copy of a derived producer/recipe

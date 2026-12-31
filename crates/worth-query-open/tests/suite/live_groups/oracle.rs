@@ -5,11 +5,10 @@
 //! touches at most two buckets per changed row, and a run past a quarter
 //! of the rows rebuilds.
 
-use worth_query_decl::EntityRef;
-use worth_query_host::Frame;
+use worth_query_host::{Acted, Frame, Run};
 use worth_query_ops::OpsLiveGroupExt;
 
-use super::{commit, key, region_board, regions, world, Account, World};
+use super::{account_op, region_board, regions, run, world, ApplyOracleRound, World};
 
 const REGIONS: [&str; 4] = ["us", "eu", "apac", "latam"];
 
@@ -25,50 +24,20 @@ impl Draws {
     }
 }
 
-/// One random edit of `rows`, which it may shrink or grow.
-fn edit(
-    w: &mut worth_query_host::Draft<'_, super::Desk, super::Edit>,
-    draws: &mut Draws,
-    rows: &mut Vec<EntityRef<Account>>,
-    born: &mut usize,
-) -> Result<(), worth_query_host::Error> {
-    let at = draws.below(rows.len());
-    match draws.below(5) {
-        0 => w.set(rows[at], Account::REGION, key(REGIONS[draws.below(4)])),
-        1 => w.set(rows[at], Account::BALANCE, draws.below(21) as i64 - 10),
-        2 => w.set(rows[at], Account::OPEN, draws.below(2) as i64),
-        3 if rows.len() > 8 => {
-            let gone = rows.swap_remove(at);
-            w.delete(gone).map(drop)
-        }
-        _ => {
-            *born += 1;
-            let region = REGIONS[draws.below(4)];
-            let row = w.insert(super::account(&format!("n{born}"), region, *born as i64))?;
-            rows.push(row);
-            Ok(())
-        }
-    }
-}
-
 fn follows_random_edits(seed: u64) {
     let World { editor, viewer, .. } = world();
     let mut draws = Draws(seed);
-    let mut rows = commit(&editor, |w| {
+    let mut rows = run(
+        &editor,
         (0..40)
-            .map(|at| {
-                w.insert(super::account(
-                    &format!("a{at:02}"),
-                    REGIONS[at % 4],
-                    at as i64,
-                ))
-            })
-            .collect::<Result<Vec<_>, _>>()
-    });
+            .map(|at| account_op(None, &format!("a{at:02}"), REGIONS[at % 4], at as i64))
+            .collect(),
+    )
+    .accounts;
     let mut board = region_board(&viewer);
     board.poll();
     assert_eq!(board.groups, regions(&viewer));
-    let mut born = 0;
+    let mut born = 0_u32;
     let (mut sparse, mut dense) = (0, 0);
     // A commit moving no row the query admits wakes nothing, so the next
     // evaluation reads its rows too.
@@ -78,9 +47,18 @@ fn follows_random_edits(seed: u64) {
             7 => 16,
             _ => 1 + draws.below(3),
         };
-        commit(&editor, |w| {
-            (0..edits).try_for_each(|_| edit(w, &mut draws, &mut rows, &mut born))
-        });
+        let ((next_seed, next_rows, next_born), _) = editor
+            .act(Run::fresh(ApplyOracleRound {
+                seed: draws.0,
+                edits: edits as u32,
+                rows: worth_query_decl::BoundedVec::new(rows).unwrap(),
+                born,
+            }))
+            .and_then(Acted::executed)
+            .unwrap();
+        draws.0 = next_seed;
+        rows = next_rows;
+        born = next_born;
         unread += edits as u64;
         let evaluations = board.live.stats().evaluations;
         let frame = board.poll();

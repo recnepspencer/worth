@@ -15,7 +15,7 @@ fn branch_actions_count_the_entire_range_and_spend_once() {
     let anchor = r.rows[2];
     let plan = r
         .actor
-        .plan_branch_action(r.source, anchor.id(), Sign { value: 3 }, &r.intent)
+        .plan_branch_action(r.source, Sign::simple(anchor, 3), &r.intent)
         .unwrap();
     let vote = |s: &Session<Program>| s.branches().approve(plan.proposal()).unwrap();
     for s in &r.writers {
@@ -55,17 +55,12 @@ fn branch_actions_count_the_entire_range_and_spend_once() {
         )
         .unwrap();
     let execute = |proof| {
+        let request = Run::approved(&plan);
         r.actor
-            .act(
-                {
-                    let request = Run::approved(&plan);
-                    match proof {
-                        Some(proof) => request.with_proof(proof),
-                        None => request,
-                    }
-                },
-                |w, input| w.set(anchor, Entry::AMOUNT, input.value),
-            )
+            .act(match proof {
+                Some(proof) => request.with_proof(proof),
+                None => request,
+            })
             .and_then(Acted::executed)
     };
     assert!(execute(None).is_err());
@@ -256,7 +251,16 @@ fn moving_the_source_inside_an_approved_action_aborts_its_writes() {
     let anchor = r.rows[2];
     let plan = r
         .actor
-        .plan_branch_action(r.source, anchor.id(), Sign { value: 9 }, &r.intent)
+        .plan_branch_action(
+            r.source,
+            Sign {
+                anchor,
+                value: 9,
+                extra: worth_query_decl::BoundedVec::new(Vec::new()).unwrap(),
+                pause: true,
+            },
+            &r.intent,
+        )
         .unwrap();
     for signer in [&r.reviewer, &r.second] {
         signer.branches().approve(plan.proposal()).unwrap();
@@ -272,13 +276,17 @@ fn moving_the_source_inside_an_approved_action_aborts_its_writes() {
             ],
         )
         .unwrap();
-    let result = r
-        .actor
-        .act(Run::approved(&plan).with_proof(&proof), |draft, input| {
-            change(&r.writers[0], r.rows[0], 4);
-            draft.set(anchor, Entry::AMOUNT, input.value)
-        })
-        .and_then(Acted::executed);
+    let result = std::thread::scope(|scope| {
+        let running = scope.spawn(|| {
+            r.actor
+                .act(Run::approved(&plan).with_proof(&proof))
+                .and_then(Acted::executed)
+        });
+        r.hooks.sign_pause.wait_entered();
+        change(&r.writers[0], r.rows[0], 4);
+        r.hooks.sign_pause.release();
+        running.join().unwrap()
+    });
     assert!(matches!(result,Err(ref __e) if __e.code() == "REL_MERGE_PLAN_CHANGED"));
     assert_eq!(r.actor.pin().unwrap().row(anchor).unwrap().amount, 0);
 }
@@ -305,7 +313,7 @@ fn staged_approved_preview_refuses_after_vote_withdrawal_or_expired_approver() {
         let anchor = r.rows[2];
         let plan = r
             .actor
-            .plan_branch_action(r.source, anchor.id(), Sign { value: 42 }, &r.intent)
+            .plan_branch_action(r.source, Sign::simple(anchor, 42), &r.intent)
             .unwrap();
         for signer in [&r.reviewer, &r.second] {
             signer.branches().approve(plan.proposal()).unwrap();
@@ -323,11 +331,9 @@ fn staged_approved_preview_refuses_after_vote_withdrawal_or_expired_approver() {
             .unwrap();
         let prepared = r
             .actor
-            .prepare_preview::<_, _, _>(
-                Run::approved(&plan).with_proof(&proof),
-                |draft, input| draft.set(anchor, Entry::AMOUNT, input.value),
-                |_, preview| Ok(preview.row(anchor)?.amount),
-            )
+            .prepare_preview(Run::approved(&plan).with_proof(&proof), |_, preview| {
+                Ok(preview.row(anchor)?.amount)
+            })
             .unwrap();
         let PreparedPreview::Settled(seen, staged) = prepared else {
             panic!("expected settled preview");
@@ -339,7 +345,7 @@ fn staged_approved_preview_refuses_after_vote_withdrawal_or_expired_approver() {
                 // `second`'s vote on `plan`.
                 let replacement = r
                     .actor
-                    .plan_branch_action(r.source, anchor.id(), Sign { value: 99 }, &r.intent)
+                    .plan_branch_action(r.source, Sign::simple(anchor, 99), &r.intent)
                     .unwrap();
                 r.second.branches().approve(replacement.proposal()).unwrap();
                 ("REL_CONFLICT_READ_SET", "AUTHZ_QUORUM_UNMET")
@@ -380,9 +386,7 @@ fn staged_approved_preview_refuses_after_vote_withdrawal_or_expired_approver() {
         );
         let retry_err = r
             .actor
-            .act(Run::approved(&plan).with_proof(&proof), |draft, input| {
-                draft.set(anchor, Entry::AMOUNT, input.value)
-            })
+            .act(Run::approved(&plan).with_proof(&proof))
             .unwrap_err();
         assert_eq!(
             retry_err.code(),

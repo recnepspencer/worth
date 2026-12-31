@@ -5,8 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use worth_query_decl::lowering::{Declares, Entity, FoldLaw, Producer, Reduced, WorthAnswer};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, EvidenceRef, ExactSum, RebacPolicy, SpatialBox,
-    Timestamp, WorthAction, WorthEntity, WorthFold, WorthIndex,
+    worth_program, BoundedString, BranchAuthorization, CanonicalF64, EntityRef, EvidenceRef,
+    ExactSum, RebacPolicy, ScopeKey, SpatialBox, Timestamp, WorthBinaryValue, WorthEntity,
+    WorthFold, WorthIndex, WorthKey,
 };
 use worth_query_host::{
     Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead, Standing, MAIN,
@@ -17,8 +18,16 @@ use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::StandingVerdict;
 use StandingVerdict::{Current, Expired, ForeignLine, Retired};
 
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
+#[worth(name = "inspection.text_key", version = 1, life = owner)]
+pub struct TextKey(pub BoundedString<32>);
+
+pub fn text(s: &str) -> BoundedString<32> {
+    BoundedString::new(s).unwrap()
+}
+
 #[derive(WorthEntity)]
-#[worth(name = "inspection.part")]
+#[worth(name = "inspection.part", keyed = TextKey)]
 pub struct Part {
     length: u64,
     color: u64,
@@ -78,7 +87,7 @@ pub struct BatchLength;
 /// Reading a relation also observes its ends, so they live apart from the
 /// part that stores the evidence.
 #[derive(WorthEntity)]
-#[worth(name = "inspection.station")]
+#[worth(name = "inspection.station", keyed = TextKey)]
 pub struct Station {
     number: u64,
 }
@@ -101,18 +110,125 @@ impl FoldLaw for Joined {
 #[worth(name = "inspection.links", question = EntityRef<Part>, output = u64, reads(Part::LENGTH), folds(Joined))]
 pub struct Links;
 
-#[derive(WorthAction)]
-#[worth(
+#[derive(Clone, Debug, PartialEq, Eq, WorthBinaryValue)]
+#[worth(name = "inspection.op")]
+#[repr(u8)]
+pub enum InspectOp {
+    InsertPart = 1,
+    InsertPartKeyed {
+        key: BoundedString<32>,
+    } = 2,
+    DeletePart {
+        row: EntityRef<Part>,
+    } = 3,
+    SetPartLength {
+        row: EntityRef<Part>,
+        length: u64,
+    } = 4,
+    SetPartColor {
+        row: EntityRef<Part>,
+        color: u64,
+    } = 5,
+    SetPartArea {
+        row: EntityRef<Part>,
+        x: CanonicalF64,
+    } = 6,
+    MovePartScope {
+        row: EntityRef<Part>,
+        scope: u64,
+    } = 7,
+    RequestMeasurement {
+        row: EntityRef<Part>,
+    } = 8,
+    RequestConnections {
+        row: EntityRef<Part>,
+    } = 9,
+    SeedBatch {
+        count: u64,
+    } = 10,
+    RequestBatchMeasurement {
+        batch: EntityRef<Batch>,
+    } = 11,
+}
+
+#[derive(Debug, Default)]
+pub struct EditOut {
+    pub parts: Vec<EntityRef<Part>>,
+    pub measurements: Vec<EntityRef<Measurement>>,
+    pub connections: Vec<EntityRef<Connections>>,
+    pub batches: Vec<EntityRef<Batch>>,
+    pub batch_measurements: Vec<EntityRef<BatchMeasurement>>,
+}
+
+#[worth_query_host::action(
     name = "inspection.edit",
     writes(Part, Measurement, Connections, Batch, BatchMeasurement)
 )]
-pub struct Edit {}
+pub fn edit(d: &mut Draft<'_, Inspection, Edit>, op: InspectOp) -> Result<EditOut, Error> {
+    let mut out = EditOut::default();
+    match op {
+        InspectOp::InsertPart => out.parts.push(d.insert(part())?),
+        InspectOp::InsertPartKeyed { key } => {
+            out.parts.push(d.insert_keyed(&TextKey(key), part())?);
+        }
+        InspectOp::DeletePart { row } => d.delete(row)?,
+        InspectOp::SetPartLength { row, length } => d.set(row, Part::LENGTH, length)?,
+        InspectOp::SetPartColor { row, color } => d.set(row, Part::COLOR, color)?,
+        InspectOp::SetPartArea { row, x } => d.set(row, Part::AREA, area(x.to_f64()))?,
+        InspectOp::MovePartScope { row, scope } => {
+            d.move_scope(row, ScopeKey::__from_raw_storage(scope))?;
+        }
+        InspectOp::RequestMeasurement { row } => {
+            out.measurements
+                .push(d.request_answer::<Measurement>(row)?.row());
+        }
+        InspectOp::RequestConnections { row } => {
+            out.connections
+                .push(d.request_answer::<Connections>(row)?.row());
+        }
+        InspectOp::SeedBatch { count } => {
+            for index in 0..count {
+                d.insert_keyed(&TextKey(text(&format!("p{index}"))), part())?;
+            }
+            out.batches.push(d.insert(Batch { count })?);
+        }
+        InspectOp::RequestBatchMeasurement { batch } => {
+            out.batch_measurements
+                .push(d.request_answer::<BatchMeasurement>(batch)?.row());
+        }
+    }
+    Ok(out)
+}
+
+#[worth_query_host::action(name = "inspection.request_measurement", subject = row, writes(Measurement))]
+pub fn request_measurement(
+    d: &mut Draft<'_, Inspection, RequestMeasurement>,
+    row: EntityRef<Part>,
+) -> Result<EntityRef<Measurement>, Error> {
+    Ok(d.request_answer::<Measurement>(row)?.row())
+}
+
+#[worth_query_host::action(name = "inspection.request_connections", subject = row, writes(Connections))]
+pub fn request_connections(
+    d: &mut Draft<'_, Inspection, RequestConnections>,
+    row: EntityRef<Part>,
+) -> Result<EntityRef<Connections>, Error> {
+    Ok(d.request_answer::<Connections>(row)?.row())
+}
+
+#[worth_query_host::action(name = "inspection.request_batch_measurement", subject = batch, writes(BatchMeasurement))]
+pub fn request_batch_measurement(
+    d: &mut Draft<'_, Inspection, RequestBatchMeasurement>,
+    batch: EntityRef<Batch>,
+) -> Result<EntityRef<BatchMeasurement>, Error> {
+    Ok(d.request_answer::<BatchMeasurement>(batch)?.row())
+}
 
 worth_program! {
     pub struct Inspection;
     name: "inspection",
 
-    declare: [Nearby, Part, Station, Measurement, Connections, Batch, BatchMeasurement, Edit, Joined, Measure, Links, BatchLength, Link],
+    declare: [Nearby, Part, Station, Measurement, Connections, Batch, BatchMeasurement, Edit, RequestMeasurement, RequestConnections, RequestBatchMeasurement, Joined, Measure, Links, BatchLength, Link],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -132,11 +248,8 @@ fn part() -> Part {
     }
 }
 
-fn edit<T>(
-    s: &Editor,
-    mut f: impl FnMut(&mut Draft<'_, Inspection, Edit>) -> Result<T, Error>,
-) -> T {
-    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
+pub fn apply(s: &Editor, op: InspectOp) -> EditOut {
+    s.act(Run::fresh(Edit { op }))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -146,7 +259,7 @@ fn open(disk: &RamDisk, time: Arc<ManualClock>) -> Home<Inspection> {
     worth_query_open::HomeBuilder::new(RamMedia::new(disk), config_at(time))
         .bind_recipe::<Measure>(|c, asked| {
             {
-                assert!(!c.exists(Row::keyed(SCOPE, b"missing"))?);
+                assert!(!c.exists(Row::keyed(SCOPE, &TextKey(text("missing"))).unwrap())?);
                 let beside = area(0.);
                 assert!(c.probe_ids::<Nearby>(beside)?.is_empty());
             }
@@ -156,13 +269,13 @@ fn open(disk: &RamDisk, time: Arc<ManualClock>) -> Home<Inspection> {
             let mut total = 0;
             let count = c.field(*batch, Batch::COUNT)?.present().unwrap();
             for index in 0..count {
-                let part = Row::keyed(SCOPE, &index.to_le_bytes());
+                let part = Row::keyed(SCOPE, &TextKey(text(&format!("p{index}")))).unwrap();
                 total += crate::suite::one_job::answered(c.ask::<Measure>(&part)?);
             }
             Ok(total)
         })
         .bind_recipe::<Links>(|c, _| {
-            let nowhere = EntityRef::<Station>::keyed(SCOPE, b"nowhere");
+            let nowhere = EntityRef::<Station>::keyed(SCOPE, &TextKey(text("nowhere"))).unwrap();
             Ok(u64::from(
                 c.fold::<Joined>(nowhere)? == Reduced::Undisclosed,
             ))
@@ -175,17 +288,15 @@ fn open(disk: &RamDisk, time: Arc<ManualClock>) -> Home<Inspection> {
 fn world(disk: &RamDisk, time: Arc<ManualClock>) -> (Home<Inspection>, Editor, Row) {
     let home = open(disk, time);
     let s = home.session(principal(&home, "owner", OWNER)).unwrap();
-    let row = edit(&s, |d| d.insert(part()));
+    let row = apply(&s, InspectOp::InsertPart).parts[0];
     (home, s, row)
 }
 
 fn ask(s: &Editor, row: Row) -> EntityRef<Measurement> {
-    s.act(Run::fresh(row, Edit {}), |d, _| {
-        Ok(d.request_answer::<Measurement>(row)?.row())
-    })
-    .and_then(Acted::executed)
-    .unwrap()
-    .0
+    s.act(Run::fresh(RequestMeasurement { row }))
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
 }
 
 fn check(
@@ -227,7 +338,7 @@ fn revert_preserves_retirement_across_checkpoint_crash_and_cold_pages() {
 
     let line = ask(&s, row);
     assert_eq!(verdict(&s, line), Current);
-    edit(&s, |d| d.set(row, Part::LENGTH, 9));
+    apply(&s, InspectOp::SetPartLength { row, length: 9 });
     let changed = s.pin().unwrap().commit();
     assert_eq!(verdict(&s, line), Retired);
     s.history().undo(&s.branch_head().unwrap()).unwrap();
@@ -256,7 +367,7 @@ fn a_checked_prefix_saves_work_and_a_refusal_never_advances_it() {
         32
     };
     for color in 1..=count {
-        edit(&s, |d| d.set(row, Part::COLOR, color));
+        apply(&s, InspectOp::SetPartColor { row, color });
     }
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     assert_eq!(
@@ -291,10 +402,10 @@ fn the_source_history_matters_even_when_the_merge_agrees_with_both_heads() {
     let source = s.branches().create("source").unwrap();
     s.branches().switch(source).unwrap();
     let line = ask(&s, row);
-    edit(&s, |d| d.set(row, Part::LENGTH, 9));
-    edit(&s, |d| d.set(row, Part::LENGTH, 7));
+    apply(&s, InspectOp::SetPartLength { row, length: 9 });
+    apply(&s, InspectOp::SetPartLength { row, length: 7 });
     s.branches().switch(MAIN).unwrap();
-    edit(&s, |d| d.set(row, Part::COLOR, 4));
+    apply(&s, InspectOp::SetPartColor { row, color: 4 });
     let review = s
         .branches()
         .review(worth_query_host::ReviewTarget::Merge(source))
@@ -314,7 +425,7 @@ fn the_clock_floor_expires_an_unprojected_deadline_on_reopen() {
     let line = ask(&s, row);
     time.advance(Duration::from_micros(2)).unwrap();
     assert_eq!(verdict(&s, line), Expired);
-    edit(&s, |d| d.set(row, Part::COLOR, 4));
+    apply(&s, InspectOp::SetPartColor { row, color: 4 });
     drop((s, home));
     disk.crash();
     let home = open(&disk, clock());
@@ -332,9 +443,9 @@ fn merged(source_asks: bool, change: bool) -> StandingVerdict {
         .switch(if source_asks { MAIN } else { other })
         .unwrap();
     if change {
-        edit(&s, |d| d.set(row, Part::LENGTH, 8));
+        apply(&s, InspectOp::SetPartLength { row, length: 8 });
     } else {
-        edit(&s, |d| d.set(row, Part::COLOR, 2));
+        apply(&s, InspectOp::SetPartColor { row, color: 2 });
     }
     if !source_asks {
         s.branches().switch(MAIN).unwrap();
@@ -358,16 +469,14 @@ fn movable(home: &Home<Inspection>, s: &Editor) -> Row {
         OWNER,
         GrantTarget::Scope(EDITED_ELSEWHERE[0]),
     );
-    edit(s, |d| d.insert(part()))
+    apply(s, InspectOp::InsertPart).parts[0]
 }
 
 fn ask_links(s: &Editor, row: Row) -> EntityRef<Connections> {
-    s.act(Run::fresh(row, Edit {}), |d, _| {
-        Ok(d.request_answer::<Connections>(row)?.row())
-    })
-    .and_then(Acted::executed)
-    .unwrap()
-    .0
+    s.act(Run::fresh(RequestConnections { row }))
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
 }
 
 mod history_evidence;

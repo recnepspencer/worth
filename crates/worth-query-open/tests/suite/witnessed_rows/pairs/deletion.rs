@@ -12,8 +12,12 @@ use worth_query_host::{Home, Run};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsReadExt;
 
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
+#[worth(name = "layout.block_key", version = 1, life = owner)]
+pub struct BlockKey(pub BoundedString<32>);
+
 #[derive(WorthEntity)]
-#[worth(name = "layout.block", disclosed_with = Recipe)]
+#[worth(name = "layout.block", disclosed_with = Recipe, keyed = BlockKey)]
 pub struct Block {
     pub owner: EntityRef<Recipe>,
     pub area: SpatialBox<3>,
@@ -39,16 +43,53 @@ pub struct Find;
 #[worth(name = "layout.count", question = EntityRef<Block>, output = u64, reads(Overlap::LEFT), memo = none)]
 pub struct Count;
 
-#[derive(WorthAction)]
-#[worth(name = "layout.edit", writes(Recipe, Block))]
-pub struct Edit {}
+#[worth_query_host::action(name = "layout.edit", writes(Recipe, Block))]
+pub fn edit(
+    d: &mut worth_query_host::Draft<'_, Layout, Edit>,
+) -> Result<
+    (
+        EntityRef<Block>,
+        EntityRef<Block>,
+        EntityRef<Block>,
+        EntityRef<Block>,
+    ),
+    worth_query_host::Error,
+> {
+    let owner = d.insert(Recipe {
+        weight: 1,
+        steps: 2,
+    })?;
+    let mut block = |key: &str, x| {
+        d.insert_child(
+            owner,
+            &BlockKey(BoundedString::new(key).unwrap()),
+            Block {
+                owner,
+                area: cube([x, 0.0, 0.0], 1.0),
+            },
+        )
+    };
+    let near = block("a", 0.0)?;
+    let removed = block("b", 0.5)?;
+    let far = block("c", 10.0)?;
+    let cold = block("d", 10.5)?;
+    Ok((near, removed, far, cold))
+}
+
+#[worth_query_host::action(name = "layout.program.delete_block", writes(Block))]
+pub fn delete_block(
+    d: &mut worth_query_host::Draft<'_, Layout, DeleteBlock>,
+    row: worth_query_decl::EntityRef<Block>,
+) -> Result<(), worth_query_host::Error> {
+    d.delete(row)
+}
 
 worth_program! {
     pub struct Layout;
     name: "layout.program",
 
 
-    declare: [Find, Areas, Recipe, Block, Overlap, Edit, Count],
+    declare: [Find, Areas, Recipe, Block, Overlap, Edit, Count, DeleteBlock],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -80,27 +121,7 @@ fn removing_a_class_member_reruns_only_its_overlapping_group() {
     let who = principal(&home, "writer", EDITOR);
     let writer = home.session(who).unwrap();
     let (near, removed, far, cold) = writer
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let owner = d.insert(Recipe {
-                weight: 1,
-                steps: 2,
-            })?;
-            let mut block = |key: &[u8], x| {
-                d.insert_child(
-                    owner,
-                    key,
-                    Block {
-                        owner,
-                        area: cube([x, 0.0, 0.0], 1.0),
-                    },
-                )
-            };
-            let near = block(b"a", 0.0)?;
-            let removed = block(b"b", 0.5)?;
-            let far = block(b"c", 10.0)?;
-            let cold = block(b"d", 10.5)?;
-            Ok((near, removed, far, cold))
-        })
+        .act(Run::fresh(Edit {}))
         .unwrap()
         .executed()
         .unwrap()
@@ -114,7 +135,7 @@ fn removing_a_class_member_reruns_only_its_overlapping_group() {
     assert_eq!(count(&home, cold), (1, 1));
     assert!(pairs.swap(0, Ordering::Relaxed) > 0);
     writer
-        .act(Run::fresh(who, Edit {}), |d, _| d.delete(removed))
+        .act(Run::fresh(DeleteBlock { row: removed }))
         .unwrap()
         .executed()
         .unwrap();

@@ -13,31 +13,38 @@ fn review(hidden_count: u64) -> Result<(Vec<u8>, Vec<EntityRef<Task>>), Error> {
     grant(&home, ("private", who), OWNER, GrantTarget::Scope(hidden));
     let reviewer = principal(&home, "reviewer", &[VIEWER, &[Ability::Merge]].concat());
     let s = home.session(who)?;
-    let ((mut visible, public, private), _) = s
-        .act(Run::fresh(who, Change {}), |d, _| {
-            let track = d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })?;
-            let parent = d.insert(marker(track, 3, 0.1))?;
-            let a = d.insert_child(track, b"visible a", task(track, parent, 11))?;
-            let b = d.insert_child(track, b"visible b", task(track, parent, 22))?;
-            let mut private = None;
-            if hidden_count > 0 {
-                d.in_scope(hidden);
-                let track = d.insert(Track {
-                    calendar: 2,
-                    support: 1,
-                })?;
-                let parent = d.insert(marker(track, 1, 0.1))?;
-                private = Some(parent);
-                for value in 1..=hidden_count {
-                    d.insert(task(track, parent, value))?;
-                }
-            }
-            Ok(([a, b], parent, private))
-        })?
-        .executed()?;
+    let mut ops = vec![
+        TaskOp::InsertTrack {
+            calendar: 1,
+            support: 1,
+        },
+        TaskOp::InsertMarkerOnLastTrack { position: 3 },
+        TaskOp::InsertChildTaskOnLast {
+            key: worth_query_decl::BoundedString::new("visible a").unwrap(),
+            value: 11,
+        },
+        TaskOp::InsertChildTaskOnLast {
+            key: worth_query_decl::BoundedString::new("visible b").unwrap(),
+            value: 22,
+        },
+    ];
+    if hidden_count > 0 {
+        ops.push(TaskOp::InScope { scope: hidden });
+        ops.push(TaskOp::InsertTrack {
+            calendar: 2,
+            support: 1,
+        });
+        ops.push(TaskOp::InsertMarkerOnLastTrack { position: 1 });
+        ops.push(TaskOp::InsertTaskRangeOnLast {
+            start: 1,
+            end: hidden_count,
+            keyed: false,
+        });
+    }
+    let (seeded, _) = s.act(Run::fresh(Change::ops(ops)))?.executed()?;
+    let mut visible = [seeded.tasks[0], seeded.tasks[1]];
+    let public = seeded.bookings[0];
+    let private = seeded.bookings.get(1).copied();
     let branches = s.branches();
     let fork = branches.create("proposal")?;
     grant(
@@ -46,22 +53,23 @@ fn review(hidden_count: u64) -> Result<(Vec<u8>, Vec<EntityRef<Task>>), Error> {
         VIEWER,
         GrantTarget::Branch(fork),
     );
-    s.act(Run::fresh(who, Change {}), |d, _| {
-        d.insert(Track {
-            calendar: 3,
-            support: 1,
-        })
-    })?
+    s.act(Run::fresh(Change::ops([TaskOp::InsertTrack {
+        calendar: 3,
+        support: 1,
+    }])))?
     .executed()?;
     branches.switch(fork)?;
-    s.act(Run::fresh(who, Change {}), |d, _| {
-        d.set(public, Booking::POSITION, 4)?;
-        if let Some(parent) = private {
-            d.set(parent, Booking::POSITION, 2)?;
-        }
-        Ok(())
-    })?
-    .executed()?;
+    let mut fork_ops = vec![TaskOp::SetBookingPosition {
+        booking: public,
+        position: 4,
+    }];
+    if let Some(parent) = private {
+        fork_ops.push(TaskOp::SetBookingPosition {
+            booking: parent,
+            position: 2,
+        });
+    }
+    s.act(Run::fresh(Change::ops(fork_ops)))?.executed()?;
     visible.sort();
     branches.switch(MAIN)?;
     let preview = || -> Result<_, Error> {
@@ -137,25 +145,22 @@ fn ranked_previews_never_run_a_withheld_child_after_the_graph_grows() -> Result<
     grant(&home, ("private", who), OWNER, GrantTarget::Scope(hidden));
     let reviewer = principal(&home, "reviewer", &[VIEWER, &[Ability::Merge]].concat());
     let s = home.session(who)?;
-    let (tasks, _) = s
-        .act(Run::fresh(who, Change {}), |d, _| {
-            let mut tasks = Vec::new();
-            for calendar in [1, 2] {
-                if calendar == 2 {
-                    d.in_scope(hidden);
-                }
-                let track = d.insert(Track {
-                    calendar,
-                    support: 1,
-                })?;
-                for rank in 1..5 {
-                    let parent = d.insert(marker(track, rank, 0.1))?;
-                    tasks.push(d.insert(task(track, parent, rank))?);
-                }
-            }
-            Ok(tasks)
-        })?
-        .executed()?;
+    let mut ops = Vec::new();
+    for calendar in [1, 2] {
+        if calendar == 2 {
+            ops.push(TaskOp::InScope { scope: hidden });
+        }
+        ops.push(TaskOp::InsertTrack {
+            calendar,
+            support: 1,
+        });
+        for rank in 1..5 {
+            ops.push(TaskOp::InsertMarkerOnLastTrack { position: rank });
+            ops.push(TaskOp::InsertTaskOnLast { value: rank });
+        }
+    }
+    let (seeded, _) = s.act(Run::fresh(Change::ops(ops)))?.executed()?;
+    let tasks = seeded.tasks;
     let branches = s.branches();
     let fork = branches.create("proposal")?;
     grant(
@@ -164,25 +169,24 @@ fn ranked_previews_never_run_a_withheld_child_after_the_graph_grows() -> Result<
         VIEWER,
         GrantTarget::Branch(fork),
     );
-    s.act(Run::fresh(who, Change {}), |d, _| {
-        d.insert(Track {
-            calendar: 3,
-            support: 1,
-        })
-    })?
+    s.act(Run::fresh(Change::ops([TaskOp::InsertTrack {
+        calendar: 3,
+        support: 1,
+    }])))?
     .executed()?;
     branches.switch(fork)?;
-    s.act(Run::fresh(who, Change {}), |d, _| {
-        let (shown, private) = tasks.split_at(4);
-        for (&id, value) in shown.iter().zip(11..) {
-            d.set(id, Task::VALUE, value)?;
-        }
-        for &id in private {
-            d.set(id, Task::VALUE, WITHHELD)?;
-        }
-        Ok(())
-    })?
-    .executed()?;
+    let (shown, private) = tasks.split_at(4);
+    let mut fork_ops = Vec::new();
+    for (&id, value) in shown.iter().zip(11..) {
+        fork_ops.push(TaskOp::SetTaskValue { task: id, value });
+    }
+    for &id in private {
+        fork_ops.push(TaskOp::SetTaskValue {
+            task: id,
+            value: WITHHELD,
+        });
+    }
+    s.act(Run::fresh(Change::ops(fork_ops)))?.executed()?;
     branches.switch(MAIN)?;
     let preview = || -> Result<_, Error> {
         take();

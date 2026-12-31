@@ -7,8 +7,8 @@ use super::fixture::{config, entrant, principal, OWNER};
 use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
-    WorthEntity, WorthIndex, WorthNameRole, WorthNamingScheme, WorthProducer,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthEntity,
+    WorthIndex, WorthNameRole, WorthNamingScheme, WorthProducer,
 };
 use worth_query_host::{Acted, Home, Run, Session, SnapshotRead, MAIN};
 use worth_query_open::{NamePlan, RamDisk, RamMedia};
@@ -73,9 +73,127 @@ pub struct Names;
 #[derive(WorthProducer)]
 #[worth(names(Names), name="document.transform", subject = Edit, output=u64, emits(Span), rank=Edit::POSITION, owner=Edit::DOCUMENT, footprint=global("arbitrary predecessor edges can span the entire document"), reads(Edit::{INPUT, OCCURRENCE, POSITION, SELECTED, START, WEIGHT}, Span::WEIGHT), outgoing(DependsOn), predecessor(DependsOn), probes(Tags, Areas, WeightedAreas, Starts, Windows))]
 pub struct Transform;
-#[derive(WorthAction)]
-#[worth(name = "document.change", writes(Edit, Document, DependsOn))]
-pub struct Change {}
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "document.change_op")]
+#[repr(u8)]
+pub enum DocOp {
+    SeedDiamond = 1,
+    SeedReaders = 2,
+    SetStart { row: Step, start: i64 } = 3,
+    SetOccurrence { row: Step, occurrence: u64 } = 4,
+    SetWeight { row: Step, weight: u64 } = 5,
+    SetSelected { row: Step, selected: Option<Step> } = 6,
+    RelateDependsOn { from: Step, to: Step } = 7,
+    UnrelateDependsOn { from: Step, to: Step } = 8,
+}
+
+#[derive(Debug, Default)]
+pub struct DocOut {
+    pub steps: Vec<Step>,
+}
+
+#[worth_query_host::action(name = "document.change", writes(Edit, Document, DependsOn))]
+pub fn change(
+    d: &mut worth_query_host::Draft<'_, Documents, Change>,
+    ops: worth_query_decl::BoundedVec<DocOp, 4096>,
+) -> Result<DocOut, worth_query_host::Error> {
+    let mut out = DocOut::default();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            DocOp::SeedDiamond => {
+                let document = d.insert(Document { edition: 1 })?;
+                let mut insert = |position, input, weight, start| {
+                    d.insert(Edit {
+                        document,
+                        position,
+                        input,
+                        selected: None,
+                        occurrence: position,
+                        weight,
+                        start,
+                    })
+                };
+                let root = insert(1, 0, 3, 20)?;
+                let a = insert(2, 1, 3, 4)?;
+                let b = insert(3, 1, 0, 4)?;
+                let join = insert(4, 2, 0, 4)?;
+                let last = insert(5, 4, 1, 4)?;
+                for (child, parent) in [(a, root), (b, root), (join, a), (join, b), (last, join)] {
+                    d.relate::<DependsOn>(child, parent)?;
+                }
+                out.steps.extend([root, a, b, join, last]);
+            }
+            DocOp::SeedReaders => {
+                let document = d.insert(Document { edition: 1 })?;
+                let other = d.insert(Document { edition: 2 })?;
+                let author = |position, start| Edit {
+                    document,
+                    position,
+                    input: 0,
+                    occurrence: position,
+                    weight: 1,
+                    start,
+                    selected: None,
+                };
+                let a = d.insert(author(1, 12))?;
+                let b = d.insert(author(2, 4))?;
+                out.steps.push(a);
+                out.steps.push(b);
+                for input in 1..=6 {
+                    let child = d.insert(Edit {
+                        input,
+                        selected: Some(a),
+                        ..author(2 + input, -1)
+                    })?;
+                    d.relate::<DependsOn>(child, a)?;
+                    out.steps.push(child);
+                }
+                let foreign = d.insert(Edit {
+                    document: other,
+                    input: 1,
+                    selected: Some(a),
+                    ..author(9, -1)
+                })?;
+                d.relate::<DependsOn>(foreign, a)?;
+                out.steps.push(foreign);
+            }
+            DocOp::SetStart { row, start } => d.set(row, Edit::START, start)?,
+            DocOp::SetOccurrence { row, occurrence } => d.set(row, Edit::OCCURRENCE, occurrence)?,
+            DocOp::SetWeight { row, weight } => d.set(row, Edit::WEIGHT, weight)?,
+            DocOp::SetSelected { row, selected } => d.set(row, Edit::SELECTED, selected)?,
+            DocOp::RelateDependsOn { from, to } => d.relate::<DependsOn>(from, to)?,
+            DocOp::UnrelateDependsOn { from, to } => d.unrelate::<DependsOn>(from, to)?,
+        }
+    }
+    Ok(out)
+}
+
+#[worth_query_host::action(name = "documents.set_edit_start", writes(Edit::START))]
+pub fn set_edit_start(
+    d: &mut worth_query_host::Draft<'_, Documents, SetEditStart>,
+    row: worth_query_decl::EntityRef<Edit>,
+    value: i64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Edit::START, value)
+}
+
+#[worth_query_host::action(name = "documents.relate_depends_on", writes(DependsOn))]
+pub fn relate_depends_on(
+    d: &mut worth_query_host::Draft<'_, Documents, RelateDependsOn>,
+    from: worth_query_decl::EntityRef<Edit>,
+    to: worth_query_decl::EntityRef<Edit>,
+) -> Result<(), worth_query_host::Error> {
+    d.relate::<DependsOn>(from, to)
+}
+
+#[worth_query_host::action(name = "documents.set_edit_input", writes(Edit::INPUT))]
+pub fn set_edit_input(
+    d: &mut worth_query_host::Draft<'_, Documents, SetEditInput>,
+    row: worth_query_decl::EntityRef<Edit>,
+    value: u64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Edit::INPUT, value)
+}
 
 worth_program! {
     pub struct Documents;
@@ -84,7 +202,7 @@ worth_program! {
 
 
 
-    declare: [Windows,Starts,Areas,WeightedAreas,Tags, Document,Edit,Span, Transform, Change, Names, DependsOn],
+    declare: [Windows,Starts,Areas,WeightedAreas,Tags, Document,Edit,Span, Transform, Change, Names, DependsOn, SetEditStart, RelateDependsOn, SetEditInput],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 type Calls = Arc<Mutex<Vec<u64>>>;
@@ -197,32 +315,15 @@ fn open(disk: &RamDisk, calls: Calls) -> Home<Documents> {
         .0
 }
 fn seed(s: &Session<Documents>) -> [Step; 5] {
-    s.act(Run::fresh(s.principal(), Change {}), |d, _| {
-        let document = d.insert(Document { edition: 1 })?;
-        let mut insert = |position, input, weight, start| {
-            d.insert(Edit {
-                document,
-                position,
-                input,
-                selected: None,
-                occurrence: position,
-                weight,
-                start,
-            })
-        };
-        let root = insert(1, 0, 3, 20)?;
-        let a = insert(2, 1, 3, 4)?;
-        let b = insert(3, 1, 0, 4)?;
-        let join = insert(4, 2, 0, 4)?;
-        let last = insert(5, 4, 1, 4)?;
-        for (child, parent) in [(a, root), (b, root), (join, a), (join, b), (last, join)] {
-            d.relate::<DependsOn>(child, parent)?;
-        }
-        Ok([root, a, b, join, last])
-    })
+    s.act(Run::fresh(Change {
+        ops: worth_query_decl::BoundedVec::new(vec![DocOp::SeedDiamond]).unwrap(),
+    }))
     .and_then(Acted::executed)
     .unwrap()
     .0
+    .steps
+    .try_into()
+    .unwrap()
 }
 fn result(s: &Session<Documents>, id: Step) -> u64 {
     s.pin().unwrap().output::<Transform>(id).unwrap().unwrap()
@@ -241,9 +342,10 @@ fn diamond_reads_only_the_selected_predecessor() {
 }
 
 fn move_span(s: &Session<Documents>, step: Step, start: i64) {
-    s.act(Run::fresh(s.principal(), Change {}), |d, _| {
-        d.set(step, Edit::START, start)
-    })
+    s.act(Run::fresh(SetEditStart {
+        row: step,
+        value: start,
+    }))
     .and_then(Acted::executed)
     .unwrap();
 }
@@ -259,8 +361,7 @@ fn empty_ranges_retract_and_recover_without_sibling_work() {
     assert!(hidden.pin().unwrap().output::<Transform>(join).is_err());
     let before = s
         .preview(
-            worth_query_host::Run::fresh(who, Change {}),
-            |d, _| d.set(a, Edit::START, 12),
+            worth_query_host::Run::fresh(SetEditStart { row: a, value: 12 }),
             |_, p| p.output::<Transform>(last),
         )
         .unwrap();
@@ -278,9 +379,10 @@ fn empty_ranges_retract_and_recover_without_sibling_work() {
     move_span(&s, a, 4);
     assert_eq!(result(&s, last), 7);
     let cycle = s
-        .act(Run::fresh(who, Change {}), |d, _| {
-            d.relate::<DependsOn>(root, last)
-        })
+        .act(Run::fresh(RelateDependsOn {
+            from: root,
+            to: last,
+        }))
         .and_then(Acted::executed);
     assert!(cycle.is_err());
     let walk = s
@@ -356,14 +458,21 @@ fn handover(retire: bool) {
         move_span(&s, a, -1);
         assert_eq!(result(&s, join), 0);
     }
-    s.act(Run::fresh(who, Change {}), |d, _| {
-        if !retire {
-            d.set(a, Edit::START, -1)?;
-        }
-        d.set(b, Edit::OCCURRENCE, 2)?;
-        d.set(b, Edit::WEIGHT, 3)?;
-        d.set(b, Edit::START, 4)
-    })
+    let mut ops = Vec::new();
+    if !retire {
+        ops.push(DocOp::SetStart { row: a, start: -1 });
+    }
+    ops.extend([
+        DocOp::SetOccurrence {
+            row: b,
+            occurrence: 2,
+        },
+        DocOp::SetWeight { row: b, weight: 3 },
+        DocOp::SetStart { row: b, start: 4 },
+    ]);
+    s.act(Run::fresh(Change {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
     .and_then(Acted::executed)
     .unwrap();
     if retire {
@@ -371,9 +480,10 @@ fn handover(retire: bool) {
     }
     assert_eq!(s.pin().unwrap().name_of(span()).unwrap(), Some(name));
     assert_eq!(result(&s, join), 0);
-    s.act(Run::fresh(who, Change {}), |d, _| {
-        d.set(join, Edit::INPUT, 3)
-    })
+    s.act(Run::fresh(SetEditInput {
+        row: join,
+        value: 3,
+    }))
     .and_then(Acted::executed)
     .unwrap();
     assert_eq!(result(&s, join), 6);

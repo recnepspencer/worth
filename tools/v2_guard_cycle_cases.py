@@ -11,7 +11,7 @@ CYCLE_CASES = [
   [('crates/worth-query-host/src/memo/answers/mod.rs', 'mod answer;',
     'mod answer;\nuse crate::session::Session;')],
   None, None, 'read -> session (memo/answers/mod.rs:'),
- ("module 2-cycle", [('crates/worth-id/src/entity.rs', '\nuse std::fmt;', '\nuse std::fmt;\nuse crate::names::PackageName;'),
+ ("module 2-cycle", [('crates/worth-id/src/entity.rs', '\nuse crate::{derive,', '\nuse crate::names::PackageName;\nuse crate::{derive,'),
                      ('crates/worth-id/src/names.rs', '\nuse std::fmt;', '\nuse std::fmt;\nuse crate::entity::TableId;')],
   None, None, 'crates/worth-id/src: module cycle entity -> names -> entity (entity.rs:'),
  ("module 3-cycle", [('crates/worth-id/src/band.rs', '\n\n', '\n\nuse crate::{names::{BranchId, HomeId}, Error};\n'),

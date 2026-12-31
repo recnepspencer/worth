@@ -92,7 +92,7 @@ pub trait SaveOnce<P> {
     }
 }
 
-impl<P> SaveOnce<P> for MemoWriter<P> {
+impl<P: worth_query_decl::lowering::ProgramScope> SaveOnce<P> for MemoWriter<P> {
     fn persist<W: WorthRecipe>(
         &self,
         pin: &PinnedSnapshot<P>,
@@ -105,7 +105,7 @@ impl<P> SaveOnce<P> for MemoWriter<P> {
     }
 }
 
-impl<P> SaveOnce<P> for Home<P> {
+impl<P: worth_query_decl::lowering::ProgramScope> SaveOnce<P> for Home<P> {
     fn persist<W: WorthRecipe>(
         &self,
         pin: &PinnedSnapshot<P>,

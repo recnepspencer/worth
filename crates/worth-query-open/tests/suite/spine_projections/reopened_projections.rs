@@ -11,8 +11,8 @@ use worth_query_host::{Acted, Error, Home, Run, SnapshotRead};
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, RamDisk, RamMedia};
 
 use super::{
-    clock, edit, found, insert, is_unique_refusal, principal, slate_on, slot, stabbed, Badge,
-    EditSlate, Slate, Slot, Spans, Texts, EDITOR, HOME,
+    clock, edit, found, insert, insert_slot_op, is_unique_refusal, principal, slate_on, slot,
+    stabbed, Badge, EditSlate, Slate, SlateOp, Slot, Spans, Texts, EDITOR, HOME,
 };
 
 fn config() -> HomeConfig {
@@ -61,7 +61,7 @@ fn check_projection_sources(checkpoint: bool) {
     let reader = session.principal();
     if checkpoint {
         worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
-        edit(&session, |w| w.set(row, Slot::END, 30)).unwrap();
+        edit(&session, vec![SlateOp::SetSlotEnd { row, value: 30 }]).unwrap();
     }
     drop(session);
     drop(home);
@@ -87,7 +87,7 @@ fn check_projection_sources(checkpoint: bool) {
     assert_eq!(stabbed(&session, 15), [row.id()]);
     assert_eq!(stabbed(&session, 25).is_empty(), !checkpoint);
     assert_eq!(found(&session, "beta"), [row.id()]);
-    edit(&session, |w| w.set(row, Slot::START, 16)).unwrap();
+    edit(&session, vec![SlateOp::SetSlotStart { row, value: 16 }]).unwrap();
     assert!(stabbed(&session, 15).is_empty());
 }
 
@@ -97,9 +97,10 @@ macro_rules! regions {
     ($module:ident, $axes:literal) => {
         mod $module {
             use worth_query_decl::{
-                worth_program, BranchAuthorization, RebacPolicy, SpatialBox, WorthAction,
+                worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox,
                 WorthEntity, WorthIndex,
             };
+            use worth_query_host::{Draft, Error};
 
             #[derive(WorthEntity)]
             #[worth(name = "map.region")]
@@ -111,9 +112,13 @@ macro_rules! regions {
             #[worth(name = "map.area", on = Region, spatial(area))]
             pub struct Area;
 
-            #[derive(WorthAction)]
-            #[worth(name = "map.edit", writes(Region))]
-            pub struct Edit {}
+            #[worth_query_host::action(name = "map.edit", writes(Region))]
+            pub fn edit(
+                w: &mut Draft<'_, Regions, Edit>,
+                area: SpatialBox<$axes>,
+            ) -> Result<EntityRef<Region>, Error> {
+                w.insert(Region { area })
+            }
 
             worth_program! {
                         pub struct Regions;
@@ -142,11 +147,9 @@ fn check_spatial_axes(checkpoint: bool) {
     let who = principal(&home, "editor", EDITOR);
     let editor = home.session(who).unwrap();
     let (row, _) = editor
-        .act(Run::fresh(who, plane::Edit {}), |w, _| {
-            w.insert(plane::Region {
-                area: SpatialBox::new([0.0; 2], [1.0; 2]).unwrap(),
-            })
-        })
+        .act(Run::fresh(plane::Edit {
+            area: SpatialBox::new([0.0; 2], [1.0; 2]).unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
     drop(editor);
@@ -184,6 +187,11 @@ impl ProgramScope for Foreign {
     type Declared = <Slate as ProgramScope>::Declared;
     type Kind = worth_query_decl::__macro::ScopeKind<true>;
     type Parts = (((Member<Self>,),),);
+    type ResourceSlots = ();
+    type Resources = ();
+    fn finalize_resources(_: Self::ResourceSlots) -> Result<Self::Resources, &'static str> {
+        Ok(())
+    }
 }
 
 impl WorthProgram for Foreign {
@@ -200,6 +208,11 @@ impl ProgramScope for Upgrade {
     type Declared = <Slate as ProgramScope>::Declared;
     type Kind = worth_query_decl::__macro::ScopeKind<true>;
     type Parts = (((Member<Self>,),),);
+    type ResourceSlots = ();
+    type Resources = ();
+    fn finalize_resources(_: Self::ResourceSlots) -> Result<Self::Resources, &'static str> {
+        Ok(())
+    }
 }
 
 impl WorthProgram for Upgrade {
@@ -237,7 +250,7 @@ fn check_program_name(checkpoint: bool, tail: bool) {
             worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
         }
         if tail {
-            edit(&session, |w| w.set(row, Slot::END, 30)).unwrap();
+            edit(&session, vec![SlateOp::SetSlotEnd { row, value: 30 }]).unwrap();
         }
         let foreign = || {
             worth_query_open::HomeBuilder::<Foreign>::directory(path, ExistingOnly, config())
@@ -328,15 +341,18 @@ worth_program! {
 
 fn seed_calendar(home: &Home<Calendar>) -> (EntityId, EntityRef<Slot>) {
     let who = principal(home, "owner", EDITOR);
-    let (row, _) = home
+    let (out, _) = home
         .session(who)
         .unwrap()
-        .act(Run::fresh(who, EditSlate {}), |w, _| {
-            w.insert(slot(10, 20, "kept", "data"))
-        })
+        .act(Run::fresh(EditSlate {
+            ops: worth_query_decl::BoundedVec::new(vec![insert_slot_op(slot(
+                10, 20, "kept", "data",
+            ))])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
-    (who, row)
+    (who, out.slots[0])
 }
 
 fn scheduled<P>(home: HomeBuilder<P>) -> HomeBuilder<P>

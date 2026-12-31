@@ -16,14 +16,22 @@ fn a_key_left_incomplete_across_a_checkpoint_is_claimed_once_completed() {
     home.close().unwrap();
     drop(home);
     let (_home, session) = slate_on(&disk, "after");
-    edit(&session, |w| w.set(row, Slot::B, Some(2))).unwrap();
-    let refused = edit(&session, |w| {
-        w.insert(Slot {
+    edit(
+        &session,
+        vec![SlateOp::SetSlotB {
+            row,
+            value: Some(2),
+        }],
+    )
+    .unwrap();
+    let refused = edit(
+        &session,
+        vec![insert_slot_op(Slot {
             a: Some(1),
             b: Some(2),
             ..slot(2, 3, "twin", "row")
-        })
-    })
+        })],
+    )
     .unwrap_err();
     assert!(is_unique_refusal(&refused), "{refused}");
 }

@@ -13,7 +13,7 @@ use worth_query_ops::BreakGlassReason;
 use worth_query_ops::OpsSessionExt;
 
 use dst_court::{Matrix, Rng, Trace};
-use worth_query_decl::{Ability, EntityId, EntityRef, Rights};
+use worth_query_decl::{Ability, BoundedVec, EntityId, EntityRef, Rights};
 use worth_query_host::{
     Acted, DisclosedEntity, Error, Frame, GrantTarget, Home, Live, Pace, PinnedSnapshot, Run,
     Session, SnapshotRead, MAIN,
@@ -22,7 +22,8 @@ use worth_query_open::RamDisk;
 use worth_query_ops::BreakGlassRequest;
 
 use super::super::governed_home::{
-    self, administrator, allow, enter, Edit, Gov, Item, Items, Seen, SetClock, OPEN, START,
+    self, administrator, allow, enter, Gov, InsertCostItems, Item, Items, Seen, SetClock, OPEN,
+    START,
 };
 use super::super::matrix_run::run_matrix;
 
@@ -80,16 +81,9 @@ impl Elevated {
             .collect();
         let session = home.session(admin).expect("a session");
         let (items, _) = session
-            .act(Run::fresh(admin, Edit {}), |w, _| {
-                (costs.iter().enumerate())
-                    .map(|(at, cost)| {
-                        w.in_scope(OPEN).insert(Item {
-                            amount: at as i64,
-                            cost: *cost,
-                        })
-                    })
-                    .collect::<Result<Vec<_>, Error>>()
-            })
+            .act(Run::fresh(InsertCostItems {
+                costs: BoundedVec::new(costs).expect("at most 5 costs"),
+            }))
             .and_then(Acted::executed)
             .expect("the items land");
         let ttl = Duration::from_secs(rng.range(5, 60));

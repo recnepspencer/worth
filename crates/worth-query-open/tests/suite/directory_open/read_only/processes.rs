@@ -74,14 +74,20 @@ fn as_writer(path: &Path, commit: bool) -> bool {
         let owner = owner(&home);
         let session = home.session(owner).unwrap();
         let pin = session.pin().unwrap();
-        session
-            .act(Run::fresh(owner, DriveEdit {}), |draft, _| {
-                for doc in docs(&pin) {
-                    let size = pin.row(doc).unwrap().size;
-                    draft.set(doc, Doc::SIZE, size + 1)?;
+        let ops = docs(&pin)
+            .into_iter()
+            .map(|doc| {
+                let size = pin.row(doc).unwrap().size;
+                crate::suite::fixture::DriveOp::SetDocSize {
+                    doc,
+                    size: size + 1,
                 }
-                Ok(())
             })
+            .collect();
+        session
+            .act(Run::fresh(DriveEdit {
+                batch: crate::suite::fixture::DriveOps { ops },
+            }))
             .and_then(Acted::executed)
             .unwrap();
     }
@@ -124,12 +130,16 @@ fn commands_sharing_a_drive_each_read_one_whole_revision() {
         let (home, owner) = create(path);
         home.session(owner)
             .unwrap()
-            .act(Run::fresh(owner, DriveEdit {}), |draft, _| {
-                for _ in 0..DOCS {
-                    draft.insert(Doc { size: 0 })?;
-                }
-                Ok(())
-            })
+            .act(Run::fresh(DriveEdit {
+                batch: crate::suite::fixture::DriveOps {
+                    ops: (0..DOCS)
+                        .map(|_| crate::suite::fixture::DriveOp::InsertDoc {
+                            scope: None,
+                            size: 0,
+                        })
+                        .collect(),
+                },
+            }))
             .and_then(Acted::executed)
             .unwrap();
         home.close().unwrap();

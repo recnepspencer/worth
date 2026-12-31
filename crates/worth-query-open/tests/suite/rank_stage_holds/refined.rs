@@ -22,9 +22,17 @@ pub struct Contribution {
     pub position: u64,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "cut.build", writes(Frame, Contribution))]
-pub struct Cut {}
+#[worth_query_host::action(name = "cut.build", writes(Frame, Contribution))]
+pub fn cut(
+    d: &mut worth_query_host::Draft<'_, Machining, Cut>,
+) -> Result<Vec<EntityRef<Contribution>>, worth_query_host::Error> {
+    let frame = d.insert(Frame { revision: 0 })?;
+    let mut ids = Vec::new();
+    for position in 0..=8 {
+        ids.push(d.insert(Contribution { frame, position })?);
+    }
+    Ok(ids)
+}
 
 #[derive(WorthEntity)]
 #[worth(name = "cut.feature_row", disclosed_with = Frame, via=frame, local_key=PlanKey)]
@@ -270,17 +278,7 @@ fn separated_cuts(named: bool) {
     let home = machining(named, overlap.clone());
     let who = principal(&home, "machinist", OWNER);
     let s = home.session(who).unwrap();
-    let (ids, receipt) = s
-        .act(Run::fresh(who, Cut {}), |d, _| {
-            let frame = d.insert(Frame { revision: 0 })?;
-            let mut ids = Vec::new();
-            for position in 0..=8 {
-                ids.push(d.insert(Contribution { frame, position })?);
-            }
-            Ok(ids)
-        })
-        .and_then(Acted::executed)
-        .unwrap();
+    let (ids, receipt) = s.act(Run::fresh(Cut {})).and_then(Acted::executed).unwrap();
     let report = receipt.derived();
     let peak = overlap.peak.load(SeqCst);
     assert_eq!(peak, 4, "named={named} {report:?}");

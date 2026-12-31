@@ -6,9 +6,9 @@
 use worth_query_decl::lowering::{WorthIndex, WorthRow};
 use worth_query_decl::{
     lowering::IndexDecl, lowering::IndexKind, lowering::RankOrder, worth_program, BoundedString,
-    BranchAuthorization, RebacPolicy, WorthAction, WorthEntity,
+    BranchAuthorization, RebacPolicy, WorthEntity,
 };
-use worth_query_host::{Acted, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Run, Session, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{config, principal, text, EDITOR};
@@ -78,16 +78,26 @@ impl WorthIndex for ByRelevance {
     }
 }
 
-#[derive(WorthAction)]
-#[worth(name = "tie.jot", writes(Note))]
-pub struct Jot {}
+#[worth_query_host::action(name = "tie.jot", writes(Note))]
+pub fn jot_notes(
+    w: &mut Draft<'_, Ties, JotNotes>,
+    priorities: worth_query_decl::BoundedVec<i64, 4096>,
+) -> Result<(), Error> {
+    for priority in priorities.as_slice().iter().cloned() {
+        w.insert(Note {
+            body: text("gear"),
+            priority,
+        })?;
+    }
+    Ok(())
+}
 
 worth_program! {
     pub struct Ties;
     name: "tie.core",
 
 
-    declare: [ByRelevanceThenPriority, ByRelevance, Note, Jot],
+    declare: [ByRelevanceThenPriority, ByRelevance, Note, JotNotes],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -99,15 +109,9 @@ fn noted(priorities: &[i64]) -> Session<Ties> {
         .0;
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     editor
-        .act(Run::fresh(editor.principal(), Jot {}), |w, _| {
-            for &priority in priorities {
-                w.insert(Note {
-                    body: text("gear"),
-                    priority,
-                })?;
-            }
-            Ok(())
-        })
+        .act(Run::fresh(JotNotes {
+            priorities: worth_query_decl::BoundedVec::new(priorities.to_vec()).unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
     editor

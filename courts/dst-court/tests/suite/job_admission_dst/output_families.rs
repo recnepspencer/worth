@@ -1,14 +1,12 @@
 //! Enumerate actual mutations, including ticket writes, WAL appends and syncs.
 //! The oracle derives every expected coordinate and byte from the input count.
-use super::world::{config, desk, enroll, Custody, Desk, Edit, People, Request, HOME, SCOPE};
+use super::world::{config, desk, enroll, Custody, Desk, InsertModel, People, RequestSolve, HOME};
 use dst_court::Rng;
-use std::{
-    sync::{mpsc, Arc},
-    time::Duration,
-};
+use std::sync::{mpsc, Arc};
+use std::time::Duration;
 use worth_jobs::{
-    AdmissionMode, Error, FamilyLimits, JobAuthority, JobHost, JobLeaseToken, JobLimits,
-    JobOptions, JobStatus, Parts, ReadPin, WorthJob,
+    AdmissionMode, Error, FamilyLimits, JobHost, JobLeaseToken, JobLimits, JobStatus, Parts,
+    ReadPin, WorthJob,
 };
 use worth_query_decl::lowering::{FamilyAnswer, PartLayout};
 use worth_query_decl::{
@@ -156,25 +154,18 @@ impl Case {
     }
 
     fn lease(&self, n: u32) -> Test<JobLeaseToken> {
-        let options = JobOptions {
-            authority: JobAuthority::Workload(self.people.robot),
-            timeout: Duration::from_secs(60),
-            max_attempts: 3,
-        };
         let home = self.jobs.home();
         let actor = self.people.clerk;
         let session = home.session(actor)?;
         let model = session
-            .act(Run::fresh(actor, Edit {}), |d, _| {
-                d.in_scope(SCOPE).insert(Model { count: n })
-            })?
+            .act(Run::fresh(InsertModel { count: n }))?
             .executed()?
             .0;
         session
-            .try_act::<_, _, Error>(Run::fresh(model, Request {}), |d, _| {
-                let asked = d.request_answer::<Mesh>(model)?;
-                self.jobs.dispatch::<Solve>(d, &asked, options)
-            })?
+            .act(Run::fresh(RequestSolve {
+                model,
+                agent_bytes: self.people.robot.to_le_bytes(),
+            }))?
             .executed()?;
         let (send, recv) = mpsc::channel();
         let mut worker = self

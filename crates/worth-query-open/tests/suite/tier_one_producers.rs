@@ -7,10 +7,12 @@
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef,
-    Error as DeclError, ProducerRefusal, ProgramDecl, RebacPolicy, SecretField, WorthAction,
-    WorthBinaryValue, WorthEntity, WorthProducer,
+    Error as DeclError, ProducerRefusal, ProgramDecl, RebacPolicy, SecretField, WorthBinaryValue,
+    WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{
+    Acted, Draft, Error, Grant, GrantTarget, Home, Run, Session, SnapshotRead, MAIN,
+};
 use worth_query_open::{HomeBuilder, ProducerReads, ProducerStop, RamDisk, RamMedia};
 use worth_relational::ProducerDefect;
 
@@ -66,10 +68,60 @@ pub enum Unpriced {
 #[worth(name = "sheet.unit_price", refusal = Unpriced, subject = Panel, output = i64, reads(Panel::{COST, HEIGHT, WIDTH}))]
 pub struct UnitPrice;
 
-/// Edits panels.
-#[derive(WorthAction)]
-#[worth(name = "sheet.edit", writes(Panel))]
-pub struct Edit {}
+#[worth_query_host::action(name = "sheet.insert_panel", writes(Panel))]
+pub fn insert_panel(
+    d: &mut Draft<'_, Sheet, InsertPanel>,
+    width: i64,
+    height: i64,
+    cost: i64,
+) -> Result<EntityRef<Panel>, Error> {
+    d.insert(Panel {
+        width,
+        height,
+        cost,
+    })
+}
+
+#[worth_query_host::action(name = "sheet.set_width", writes(Panel::WIDTH))]
+pub fn set_width(
+    d: &mut Draft<'_, Sheet, SetWidth>,
+    panel: EntityRef<Panel>,
+    width: i64,
+) -> Result<(), Error> {
+    d.set(panel, Panel::WIDTH, width)
+}
+
+#[worth_query_host::action(name = "sheet.set_size", writes(Panel::WIDTH, Panel::HEIGHT))]
+pub fn set_size(
+    d: &mut Draft<'_, Sheet, SetSize>,
+    panel: EntityRef<Panel>,
+    width: i64,
+    height: i64,
+) -> Result<(), Error> {
+    d.set(panel, Panel::WIDTH, width)?;
+    d.set(panel, Panel::HEIGHT, height)
+}
+
+#[worth_query_host::action(name = "sheet.zero_and_insert", writes(Panel))]
+pub fn zero_and_insert(
+    d: &mut Draft<'_, Sheet, ZeroAndInsert>,
+    panel: EntityRef<Panel>,
+) -> Result<EntityRef<Panel>, Error> {
+    d.set(panel, Panel::WIDTH, 0)?;
+    d.insert(Panel {
+        width: 1,
+        height: 1,
+        cost: 1,
+    })
+}
+
+#[worth_query_host::action(name = "sheet.delete_panel", writes(Panel))]
+pub fn delete_panel(
+    d: &mut Draft<'_, Sheet, DeletePanel>,
+    panel: EntityRef<Panel>,
+) -> Result<(), Error> {
+    d.delete(panel)
+}
 
 worth_program! {
     pub struct Sheet;
@@ -77,7 +129,7 @@ worth_program! {
     version: 1,
 
 
-    declare: [Panel, Area, Perimeter, UnitPrice, Edit, Measure],
+    declare: [Panel, Area, Perimeter, UnitPrice, InsertPanel, SetWidth, SetSize, ZeroAndInsert, DeletePanel, Measure],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -195,15 +247,12 @@ fn sheet() -> (Home<Sheet>, Session<Sheet>) {
 }
 
 fn insert(session: &Session<Sheet>, (width, height): (i64, i64)) -> EntityRef<Panel> {
-    let row = || Panel {
-        width,
-        height,
-        cost: 1200,
-    };
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert(row())
-        })
+        .act(Run::fresh(InsertPanel {
+            width,
+            height,
+            cost: 1200,
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -217,9 +266,10 @@ fn a_required_output_is_current_in_the_very_commit_of_its_edit() {
     assert_eq!(pinned.output::<Area>(id).unwrap(), Some(12));
     assert_eq!(pinned.output::<UnitPrice>(id).unwrap(), Some(100));
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.set(id, Panel::WIDTH, 6)
-        })
+        .act(Run::fresh(SetWidth {
+            panel: id,
+            width: 6,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let edited = editor.pin().unwrap();
@@ -238,14 +288,7 @@ fn a_refusing_required_producer_refuses_its_whole_commit_and_leaves_no_half_stat
     let id = insert(&editor, (3, 4));
     let before = editor.pin().unwrap().commit();
     let refused = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.set(id, Panel::WIDTH, 0)?;
-            w.insert(Panel {
-                width: 1,
-                height: 1,
-                cost: 1,
-            })
-        })
+        .act(Run::fresh(ZeroAndInsert { panel: id }))
         .and_then(Acted::executed)
         .err()
         .unwrap();
@@ -269,10 +312,11 @@ fn required_outputs_settle_together_or_not_at_all() {
     let (_home, editor) = sheet();
     let id = insert(&editor, (3, 4));
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.set(id, Panel::WIDTH, 5)?;
-            w.set(id, Panel::HEIGHT, 10)
-        })
+        .act(Run::fresh(SetSize {
+            panel: id,
+            width: 5,
+            height: 10,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let pinned = editor.pin().unwrap();
@@ -281,10 +325,11 @@ fn required_outputs_settle_together_or_not_at_all() {
     // The perimeter refuses; the area its partner would have settled to
     // (-5 * 2) never publishes either.
     let refused = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.set(id, Panel::WIDTH, -5)?;
-            w.set(id, Panel::HEIGHT, 2)
-        })
+        .act(Run::fresh(SetSize {
+            panel: id,
+            width: -5,
+            height: 2,
+        }))
         .and_then(Acted::executed)
         .err()
         .unwrap();

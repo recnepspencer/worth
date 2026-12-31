@@ -1,3 +1,13 @@
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name = "fixture.text_key", version = 1, life = owner)]
+pub struct TextKey(pub worth_query_decl::BoundedString<64>);
+
+impl TextKey {
+    pub fn new(value: &str) -> Self {
+        Self(worth_query_decl::BoundedString::new(value).expect("text key fits"))
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
 #[worth(name ="fixture.ordinal",version=1,life=owner)]
 pub struct Ordinal(pub i64);

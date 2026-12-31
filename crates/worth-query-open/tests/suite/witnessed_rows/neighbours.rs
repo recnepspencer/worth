@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 use worth_query_host::{
-    Acted, Draft, Error, GrantTarget, Home, PinnedSnapshot, Run, Session, MAIN,
+    Acted, Draft, Error, GrantTarget, Home, PinnedSnapshot, Run, Session, SnapshotRead, MAIN,
 };
 use worth_query_open::{Below, RamDisk, RamMedia, Reached};
 use worth_query_ops::{Gap, SettledPage, UndecidedReason};
@@ -77,12 +77,142 @@ pub struct Reviewed {
 )]
 pub struct ReviewPaths;
 
-#[derive(WorthAction)]
-#[worth(
+#[derive(Clone, Default)]
+pub struct AssembleHooks {
+    pub runs: Arc<std::sync::atomic::AtomicUsize>,
+    pub on_step: Arc<Mutex<Option<Box<dyn FnMut() + Send>>>>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "assembly.assemble_op")]
+#[repr(u8)]
+pub enum AssembleOp {
+    Seed200 = 1,
+    SetStepOffset {
+        step: EntityRef<Step>,
+        offset: i64,
+    } = 2,
+    SeedChain {
+        first_scope_raw: u64,
+    } = 3,
+    InsertStep {
+        scope_raw: u64,
+        container: EntityRef<Container>,
+        offset: i64,
+        run_hook: bool,
+    } = 4,
+    InsertReview {
+        scope_raw: u64,
+        root: EntityRef<Root>,
+    } = 5,
+    SeedPreviewRoot = 6,
+    DeleteStep {
+        step: EntityRef<Step>,
+    } = 7,
+    SeedWindowRoot = 8,
+}
+
+#[derive(Debug, Default)]
+pub struct AssembleOut {
+    pub containers: Vec<EntityRef<Container>>,
+    pub roots: Vec<EntityRef<Root>>,
+    pub reviews: Vec<EntityRef<Review>>,
+    pub steps: Vec<EntityRef<Step>>,
+}
+
+#[worth_query_host::action(
     name = "assembly.assemble",
-    writes(Container, Root, Step, Inner, Review)
+    writes(Container, Root, Step, Inner, Review),
+    with = AssembleHooks
 )]
-pub struct Assemble {}
+pub fn assemble(
+    d: &mut Draft<'_, Assembled, Assemble>,
+    hooks: &AssembleHooks,
+    ops: worth_query_decl::BoundedVec<AssembleOp, 4096>,
+) -> Result<AssembleOut, Error> {
+    let mut out = AssembleOut::default();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            AssembleOp::Seed200 => {
+                let scopes = [OWNERS[0], OWNERS[1], OWNERS[2], APART];
+                let pose = |at: i64| at * 37 % 300;
+                let d = d.in_scope(OWNERS[0]);
+                let container = d.insert(Container { size: 1 })?;
+                let root = d.insert(Root { container })?;
+                for at in 0..200_usize {
+                    let member = step(container, pose(i64::try_from(at).unwrap()));
+                    out.steps.push(d.in_scope(scopes[at % 4]).insert(member)?);
+                }
+                out.roots.push(root);
+            }
+            AssembleOp::SetStepOffset { step, offset } => d.set(step, Step::OFFSET, offset)?,
+            AssembleOp::SeedChain { first_scope_raw } => {
+                let scope = ScopeKey::__from_raw_storage(first_scope_raw);
+                let d = d.in_scope(OWNERS[0]);
+                let mut container = d.insert(Container { size: 1 })?;
+                let root = d.insert(Root { container })?;
+                let review = d.insert(Review { root })?;
+                d.insert(step(container, 500))?;
+                for level in 0..4 {
+                    let owner = if level == 0 { scope } else { OWNERS[0] };
+                    let member = d.in_scope(owner).insert(step(container, 10))?;
+                    out.steps.push(member);
+                    container = d.insert(Container { size: 1 })?;
+                    d.relate::<Inner>(member, container)?;
+                }
+                out.roots.push(root);
+                out.reviews.push(review);
+            }
+            AssembleOp::InsertStep {
+                scope_raw,
+                container,
+                offset,
+                run_hook,
+            } => {
+                if run_hook {
+                    hooks.runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+                let placed = d
+                    .in_scope(ScopeKey::__from_raw_storage(scope_raw))
+                    .insert(step(container, offset))?;
+                if run_hook {
+                    let mut hook = hooks.on_step.lock().unwrap().take();
+                    if let Some(ref mut f) = hook {
+                        f();
+                    }
+                }
+                out.steps.push(placed);
+            }
+            AssembleOp::InsertReview { scope_raw, root } => {
+                let review = d
+                    .in_scope(ScopeKey::__from_raw_storage(scope_raw))
+                    .insert(Review { root })?;
+                out.reviews.push(review);
+            }
+            AssembleOp::SeedPreviewRoot => {
+                let d = d.in_scope(OWNERS[0]);
+                let container = d.insert(Container { size: 1 })?;
+                let root = d.insert(Root { container })?;
+                d.insert(step(container, 30))?;
+                let retired = d.insert(step(container, 31))?;
+                out.containers.push(container);
+                out.roots.push(root);
+                out.steps.push(retired);
+            }
+            AssembleOp::DeleteStep { step } => d.delete(step)?,
+            AssembleOp::SeedWindowRoot => {
+                let d = d.in_scope(OWNERS[0]);
+                let container = d.insert(Container { size: 1 })?;
+                let root = d.insert(Root { container })?;
+                for offset in [1, 2, 3] {
+                    d.insert(step(container, offset))?;
+                }
+                out.roots.push(root);
+            }
+        }
+    }
+    Ok(out)
+}
 
 worth_program! {
     pub struct Assembled;
@@ -92,6 +222,7 @@ worth_program! {
 
 
     declare: [FindNeighbours, ReviewPaths, Members, Overrides, ProjectedAreas, Placed, Reviews, Container, Root, Step, Override, Review, PlacedPath, Neighbour, Reviewed, Assemble, PlacePaths, Inner, Supply],
+    resources: [AssembleHooks],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -115,16 +246,19 @@ struct World {
     home: Home<Assembled>,
     author: Session<Assembled>,
     runs: Runs,
+    hooks: AssembleHooks,
 }
 
 impl World {
     fn new() -> Self {
         let runs = Runs::default();
+        let hooks = AssembleHooks::default();
         let (paths, pairs) = (runs.paths.clone(), runs.pairs.clone());
         let home = worth_query_open::HomeBuilder::<Assembled>::new(
             RamMedia::new(&RamDisk::new()),
             config(),
         )
+        .provide(hooks.clone())
         .bind_path_producer::<PlacePaths>(move |reads, at| {
             *paths.lock().unwrap() += 1;
             let offset = reads.read_field(at.step, Step::OFFSET)?;
@@ -166,7 +300,12 @@ impl World {
             grant(&home, (&label, author), OWNER, GrantTarget::Scope(scope));
         }
         let author = home.session(author).unwrap();
-        Self { home, author, runs }
+        Self {
+            home,
+            author,
+            runs,
+            hooks,
+        }
     }
 
     fn reader(&self, scopes: &[ScopeKey]) -> Session<Assembled> {
@@ -179,14 +318,10 @@ impl World {
         self.home.session(who).unwrap()
     }
 
-    fn edit<T>(
-        &self,
-        mut write: impl FnMut(&mut Draft<'_, Assembled, Assemble>) -> Result<T, Error>,
-    ) -> T {
-        let who = self.author.principal();
-        let acted = self
-            .author
-            .act(Run::fresh(who, Assemble {}), |draft, _| write(draft));
+    fn edit(&self, ops: Vec<AssembleOp>) -> AssembleOut {
+        let acted = self.author.act(Run::fresh(Assemble {
+            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+        }));
         acted.and_then(Acted::executed).unwrap().0
     }
 
@@ -227,19 +362,10 @@ fn neighbours(
 #[test]
 fn moving_one_of_200_members_runs_one_path_and_only_its_pairs() {
     let world = World::new();
-    let scopes = [OWNERS[0], OWNERS[1], OWNERS[2], APART];
     // A stride through the poses, so that each has a few close neighbours.
     let pose = |at: i64| at * 37 % 300;
-    let (root, steps) = world.edit(|d| {
-        let d = d.in_scope(OWNERS[0]);
-        let container = d.insert(Container { size: 1 })?;
-        let root = d.insert(Root { container })?;
-        let steps = (0..200_usize).map(|at| {
-            let member = step(container, pose(i64::try_from(at).unwrap()));
-            d.in_scope(scopes[at % 4]).insert(member)
-        });
-        Ok((root, steps.collect::<Result<Vec<_>, _>>()?))
-    });
+    let seeded = world.edit(vec![AssembleOp::Seed200]);
+    let (root, steps) = (seeded.roots[0], seeded.steps);
     let mut poses: Vec<_> = (0..200).map(pose).collect();
     let expected = |poses: &[i64], moved: usize| {
         let own = world.at(root, poses[moved]);
@@ -260,7 +386,10 @@ fn moving_one_of_200_members_runs_one_path_and_only_its_pairs() {
         .find(|at| !poses.contains(at) && poses.contains(&(at - 1)) && poses.contains(&(at + 1)));
     for (moved, to) in [(9, free.unwrap()), (9, 1_000), (60, 1_001)] {
         let lost = expected(&poses, moved)[0].clone();
-        world.edit(|d| d.set(steps[moved], Step::OFFSET, to));
+        world.edit(vec![AssembleOp::SetStepOffset {
+            step: steps[moved],
+            offset: to,
+        }]);
         poses[moved] = to;
         let [(own, pairs)] = &expected(&poses, moved)[..] else {
             panic!("one member stands at {to}")
@@ -284,26 +413,14 @@ struct Chain {
 }
 
 fn chain(world: &World, scope: ScopeKey) -> Chain {
-    world.edit(|d| {
-        let d = d.in_scope(OWNERS[0]);
-        let mut container = d.insert(Container { size: 1 })?;
-        let root = d.insert(Root { container })?;
-        let review = d.insert(Review { root })?;
-        d.insert(step(container, 500))?;
-        let mut steps = Vec::new();
-        for level in 0..4 {
-            let owner = if level == 0 { scope } else { OWNERS[0] };
-            let member = d.in_scope(owner).insert(step(container, 10))?;
-            steps.push(member);
-            container = d.insert(Container { size: 1 })?;
-            d.relate::<Inner>(member, container)?;
-        }
-        Ok(Chain {
-            root,
-            review,
-            first: steps[0],
-        })
-    })
+    let seeded = world.edit(vec![AssembleOp::SeedChain {
+        first_scope_raw: scope.get(),
+    }]);
+    Chain {
+        root: seeded.roots[0],
+        review: seeded.reviews[0],
+        first: seeded.steps[0],
+    }
 }
 
 fn reasons(gaps: &[Gap]) -> Vec<(&'static str, &UndecidedReason)> {
@@ -319,7 +436,10 @@ fn a_page_with_no_hits_tells_of_every_member_below_a_refused_one() {
     let below = world.at(chain.root, 30)[0];
     let (rows, gaps) = neighbours(&reader.pin().unwrap(), alone);
     assert!(rows.is_empty() && gaps.is_empty());
-    world.edit(|d| d.set(chain.first, Step::OFFSET, -1));
+    world.edit(vec![AssembleOp::SetStepOffset {
+        step: chain.first,
+        offset: -1,
+    }]);
     let pin = reader.pin().unwrap();
     let refused = UndecidedReason::Refused(
         worth_relational::Refusal::encode(&Unplaced::MissingPose).unwrap(),
@@ -353,7 +473,10 @@ fn a_key_join_settles_undecided_pairs_of_undecided_members() {
             .unwrap()
     };
     assert_eq!(page(&reader).complete().unwrap().len(), 5);
-    world.edit(|d| d.set(chain.first, Step::OFFSET, -1));
+    world.edit(vec![AssembleOp::SetStepOffset {
+        step: chain.first,
+        offset: -1,
+    }]);
     let (rows, gaps) = page(&reader).into_parts();
     assert_eq!(rows.len(), 1);
     let of = |producer: &str| {
@@ -362,7 +485,10 @@ fn a_key_join_settles_undecided_pairs_of_undecided_members() {
     };
     assert_eq!(of(ReviewPaths::NAME), vec![UndecidedReason::Input; 4]);
     assert_eq!(of(PlacePaths::NAME).len(), 4);
-    world.edit(|d| d.set(chain.first, Step::OFFSET, 20));
+    world.edit(vec![AssembleOp::SetStepOffset {
+        step: chain.first,
+        offset: 20,
+    }]);
     let poses = page(&reader).complete().unwrap();
     let poses: BTreeSet<_> = poses
         .iter()
@@ -386,7 +512,10 @@ fn a_reader_who_cannot_see_the_refused_member_is_told_of_none_below_it() {
         (neighbours(&pin, alone), rows.len(), gaps)
     };
     let before = told(&reader);
-    world.edit(|d| d.set(chain.first, Step::OFFSET, -1));
+    world.edit(vec![AssembleOp::SetStepOffset {
+        step: chain.first,
+        offset: -1,
+    }]);
     assert_eq!(told(&reader), before);
     assert_eq!(before.1, 1);
     assert_eq!(told(&world.author).0 .1.len(), 4);
@@ -396,22 +525,39 @@ fn a_reader_who_cannot_see_the_refused_member_is_told_of_none_below_it() {
 fn a_review_landing_while_a_member_is_placed_is_paired_with_it() {
     let world = World::new();
     let Chain { root, .. } = chain(&world, OWNERS[1]);
-    let container = world.edit(|d| Ok(d.get_row(root)?.unwrap().container));
+    let container = world.author.pin().unwrap().row(root).unwrap().container;
     // The review is not written by whoever places the member, and it is no
     // left row, so only the member's own join region can tell of it.
-    let mut landed = None;
-    let mut runs = 0;
-    world.edit(|d| {
-        runs += 1;
-        let placed = d.in_scope(OWNERS[0]).insert(step(container, 600))?;
-        landed.get_or_insert_with(|| {
-            world.edit(|other| other.in_scope(OWNERS[2]).insert(Review { root }))
-        });
-        Ok(placed)
-    });
+    let landed: Arc<Mutex<Option<EntityRef<Review>>>> = Arc::default();
+    let landed_slot = landed.clone();
+    let other_session = world.home.session(world.author.principal()).unwrap();
+    *world.hooks.on_step.lock().unwrap() = Some(Box::new(move || {
+        let review = other_session
+            .act(Run::fresh(Assemble {
+                ops: worth_query_decl::BoundedVec::new(vec![AssembleOp::InsertReview {
+                    scope_raw: OWNERS[2].get(),
+                    root,
+                }])
+                .unwrap(),
+            }))
+            .and_then(Acted::executed)
+            .unwrap()
+            .0
+            .reviews[0];
+        *landed_slot.lock().unwrap() = Some(review);
+    }));
+    world.edit(vec![AssembleOp::InsertStep {
+        scope_raw: OWNERS[0].get(),
+        container,
+        offset: 600,
+        run_hook: true,
+    }]);
+    let runs = world.hooks.runs.load(std::sync::atomic::Ordering::SeqCst);
     let pin = world.author.pin().unwrap();
     let page = pin
-        .pairs::<ReviewPaths>(worth_query_ops::PairQuery::Right(landed.unwrap()))
+        .pairs::<ReviewPaths>(worth_query_ops::PairQuery::Right(
+            landed.lock().unwrap().unwrap(),
+        ))
         .unwrap();
     let poses = page.complete().unwrap();
     let poses: BTreeSet<_> = poses

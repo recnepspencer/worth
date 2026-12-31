@@ -13,11 +13,11 @@ use crate::home::Standing;
 use crate::Error;
 
 /// The session's history tree handle: undo, redo, line checkout, and bookmarks.
-pub struct SessionHistory<'s, P> {
+pub struct SessionHistory<'s, P: worth_query_decl::lowering::ProgramScope> {
     session: &'s Session<P>,
 }
 
-impl<P> Session<P> {
+impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     /// Access undo, redo, history lines and bookmarks for this session.
     #[inline]
     pub fn history(&self) -> SessionHistory<'_, P> {

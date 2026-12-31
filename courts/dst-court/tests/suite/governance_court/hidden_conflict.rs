@@ -12,7 +12,8 @@ use worth_query_host::{Acted, GrantTarget, Run, SnapshotRead, MAIN};
 use worth_query_open::RamDisk;
 
 use super::super::governed_home::{
-    self, administer, administrator, allow, Edit, Item, SetClock, LIFECYCLE, OPEN, SEALED, START,
+    self, administer, administrator, allow, EditHiddenConflict, SeedHiddenConflict, SetClock,
+    LIFECYCLE, OPEN, START,
 };
 
 #[test]
@@ -47,14 +48,7 @@ fn preview(hiding: bool) -> (usize, String) {
     );
     let author = home.session(admin).expect("a session opens");
     let ((public, sealed), _) = author
-        .act(Run::fresh(author.principal(), Edit {}), |w, _| {
-            let public = w.in_scope(OPEN).insert(Item { amount: 1, cost: 1 })?;
-            let sealed = match hiding {
-                true => Some(w.in_scope(SEALED).insert(Item { amount: 1, cost: 1 })?),
-                false => None,
-            };
-            Ok((public, sealed))
-        })
+        .act(Run::fresh(SeedHiddenConflict { hiding }))
         .and_then(Acted::executed)
         .expect("the history lands");
     let review = author.branches().create("review").expect("forks");
@@ -69,15 +63,11 @@ fn preview(hiding: bool) -> (usize, String) {
     for (branch, amount) in [(MAIN, 2), (review, 3)] {
         author.branches().switch(branch).expect("switches");
         let edit = author
-            .act(Run::fresh(author.principal(), Edit {}), |w, _| {
-                if branch == MAIN {
-                    w.set(public, Item::AMOUNT, amount)?;
-                }
-                if let Some(sealed) = sealed {
-                    w.set(sealed, Item::AMOUNT, amount)?;
-                }
-                Ok(())
-            })
+            .act(Run::fresh(EditHiddenConflict {
+                public: (branch == MAIN).then_some(public),
+                sealed,
+                amount,
+            }))
             .and_then(Acted::executed);
         edit.expect("the edit lands");
     }

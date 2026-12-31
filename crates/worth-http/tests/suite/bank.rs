@@ -1,24 +1,30 @@
+use serde::Serialize;
 use serde_json::Value;
 use std::{
     io::{self, Write},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 use worth_http::*;
 use worth_query_decl::lowering::{BranchGateDecl, BranchPolicyDecl, WorthBranchPolicy, WorthGate};
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, EntityId, EntityRef, Landing, PurposeId,
-    RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp, Violation, WorthAction,
-    WorthBranch, WorthEntity, WorthQuery,
+    worth_program, Ability, BoundedString, BoundedVec, BranchAuthorization, EntityId, EntityRef,
+    Landing, PurposeId, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp, Violation,
+    WorthAction, WorthBranch, WorthEntity, WorthKey, WorthQuery,
 };
 use worth_query_host::{
-    Grant, GrantTarget, Home, HomeId, Live, LiveGroup, Pace, Run, Session, MAIN,
+    Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, Live, LiveGroup, Pace, Run,
+    Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 pub type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
+#[worth(name = "bank.customer_key", version = 1, life = owner)]
+pub struct CustomerKey(pub BoundedString<16>);
+
 #[derive(WorthEntity)]
-#[worth(name = "bank.customer")]
+#[worth(name = "bank.customer", keyed = CustomerKey)]
 pub struct Customer {
     pub number: i64,
 }
@@ -43,34 +49,245 @@ pub struct Account {
 #[worth(name = "bank.backed_by", from = Account, to = Account)]
 pub struct BackedBy;
 
-#[derive(WorthAction)]
-#[worth(name = "bank.update", writes(Customer, Account, BackedBy))]
-pub struct Update {}
-
-#[derive(WorthAction)]
-#[worth(name = "bank.deposit", writes(Customer, Account, BackedBy))]
-pub struct Deposit {
-    pub amount: i64,
+#[derive(Clone, Default)]
+pub struct BankContext {
+    pub account: Arc<OnceLock<EntityRef<Account>>>,
+    pub before: Arc<OnceLock<Arc<dyn Fn() + Send + Sync>>>,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "bank.set_flag", writes(Account))]
-pub struct SetFlagAction {
-    pub enabled: bool,
+impl BankContext {
+    fn account(&self) -> Result<EntityRef<Account>, HostError> {
+        self.account
+            .get()
+            .copied()
+            .ok_or_else(|| HostError::unsupported("bank", "account not initialized"))
+    }
+}
+
+#[derive(Serialize)]
+pub struct FlagReceipt {
+    pub applied: bool,
     pub revision: u32,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "bank.wide", writes(Account))]
-pub struct WideAction {
+#[derive(Serialize)]
+pub struct WideReceipt {
     pub signed: i64,
     pub unsigned: u64,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "bank.change", writes(Account))]
-pub struct ChangeAction {
+#[derive(Serialize)]
+pub struct ChangeReceipt {
     pub enabled: bool,
+}
+
+#[derive(Serialize)]
+pub struct SequenceReceipt {
+    pub next: u64,
+}
+
+#[derive(WorthAction)]
+#[worth(name = "bank.update", writes(Customer, Account, BackedBy))]
+pub struct Update {}
+
+#[worth_query_host::action(
+    name = "bank.deposit",
+    writes(Account::BALANCE),
+    with = BankContext
+)]
+pub fn deposit(
+    d: &mut Draft<'_, Bank, Deposit>,
+    ctx: &BankContext,
+    amount: i64,
+) -> Result<i64, HostError> {
+    if let Some(before) = ctx.before.get() {
+        before();
+    }
+    let account = ctx.account()?;
+    let balance = d
+        .read_field(account, Account::BALANCE)?
+        .ok_or_else(|| HostError::not_found_entity(account.id()))?
+        + amount;
+    d.set(account, Account::BALANCE, balance)?;
+    Ok(balance)
+}
+
+#[worth_query_host::action(name = "bank.refuse", writes(Account))]
+pub fn refuse(_d: &mut Draft<'_, Bank, Refuse>, amount: i64) -> Result<i64, HostError> {
+    let _ = amount;
+    Err(HostError::invariant_violation("hidden", "hidden"))
+}
+
+#[worth_query_host::action(name = "bank.deposit_customer", writes(Customer))]
+pub fn deposit_customer(
+    d: &mut Draft<'_, Bank, DepositCustomer>,
+    amount: i64,
+) -> Result<i64, HostError> {
+    let key = CustomerKey(
+        BoundedString::new("visible").map_err(|_| HostError::unsupported("key", "invalid"))?,
+    );
+    d.insert_keyed(&key, Customer { number: amount })?;
+    Ok(amount)
+}
+
+#[worth_query_host::action(
+    name = "bank.set_flag",
+    as = SetFlagAction,
+    writes(Account::CLASS),
+    with = BankContext
+)]
+pub fn set_flag(
+    d: &mut Draft<'_, Bank, SetFlagAction>,
+    ctx: &BankContext,
+    enabled: bool,
+    revision: u32,
+) -> Result<FlagReceipt, HostError> {
+    let account = ctx.account()?;
+    d.set(account, Account::CLASS, Some(enabled))?;
+    Ok(FlagReceipt {
+        applied: enabled,
+        revision,
+    })
+}
+
+#[worth_query_host::action(
+    name = "bank.wide",
+    as = WideAction,
+    writes(Account::NOTE),
+    with = BankContext
+)]
+pub fn wide_action(
+    d: &mut Draft<'_, Bank, WideAction>,
+    ctx: &BankContext,
+    signed: i64,
+    unsigned: u64,
+) -> Result<WideReceipt, HostError> {
+    let account = ctx.account()?;
+    d.set(account, Account::NOTE, signed)?;
+    Ok(WideReceipt { signed, unsigned })
+}
+
+#[worth_query_host::action(
+    name = "bank.change",
+    as = ChangeAction,
+    writes(Account::CLASS, Account::BALANCE),
+    with = BankContext
+)]
+pub fn change_action(
+    d: &mut Draft<'_, Bank, ChangeAction>,
+    ctx: &BankContext,
+    enabled: bool,
+) -> Result<ChangeReceipt, HostError> {
+    let account = ctx.account()?;
+    d.set(account, Account::CLASS, enabled.then_some(true))?;
+    d.set(account, Account::BALANCE, i64::MAX - 1)?;
+    Ok(ChangeReceipt { enabled })
+}
+
+#[worth_query_host::action(name = "bank.advance_sequence", writes(Account))]
+pub fn advance_sequence(
+    _d: &mut Draft<'_, Bank, AdvanceSequence>,
+    enabled: bool,
+    revision: u32,
+) -> Result<SequenceReceipt, HostError> {
+    let _ = (enabled, revision);
+    Ok(SequenceReceipt { next: u64::MAX })
+}
+
+#[worth_query_host::action(name = "bank.create_account", writes(Customer, Account))]
+pub fn create_account(
+    d: &mut Draft<'_, Bank, CreateAccount>,
+    hidden: bool,
+    balance: i64,
+) -> Result<EntityRef<Account>, HostError> {
+    d.in_scope(if hidden { HIDDEN } else { MAIN_SCOPE });
+    let owner = d.insert(Customer { number: 7 })?;
+    d.insert(Account {
+        owner,
+        region: 4,
+        balance,
+        note: 9,
+        tax: 42,
+        r#type: true,
+        r#class: None,
+        file: None,
+    })
+}
+
+#[worth_query_host::action(name = "bank.set_balance", writes(Account::BALANCE))]
+pub fn set_balance(
+    d: &mut Draft<'_, Bank, SetBalance>,
+    account: EntityRef<Account>,
+    balance: i64,
+) -> Result<(), HostError> {
+    d.set(account, Account::BALANCE, balance)
+}
+
+#[worth_query_host::action(name = "bank.set_note_and_tax", writes(Account::NOTE, Account::TAX))]
+pub fn set_note_and_tax(
+    d: &mut Draft<'_, Bank, SetNoteAndTax>,
+    account: EntityRef<Account>,
+    note: i64,
+    tax: i64,
+) -> Result<(), HostError> {
+    d.set(account, Account::NOTE, note)?;
+    d.set(account, Account::TAX, tax)
+}
+
+#[worth_query_host::action(name = "bank.relate_backed_by", writes(Account::BALANCE, BackedBy))]
+pub fn relate_backed_by(
+    d: &mut Draft<'_, Bank, RelateBackedBy>,
+    a: EntityRef<Account>,
+    b: EntityRef<Account>,
+    balance_a: Option<i64>,
+) -> Result<(), HostError> {
+    if let Some(balance) = balance_a {
+        d.set(a, Account::BALANCE, balance)?;
+    }
+    d.relate::<BackedBy>(a, b)
+}
+
+#[worth_query_host::action(name = "bank.move_account_scope", writes(Account))]
+pub fn move_account_scope(
+    d: &mut Draft<'_, Bank, MoveAccountScope>,
+    account: EntityRef<Account>,
+    hidden: bool,
+) -> Result<(), HostError> {
+    d.move_scope(account, if hidden { HIDDEN } else { MAIN_SCOPE })
+}
+
+#[worth_query_host::action(name = "bank.bulk_accounts", writes(Customer, Account))]
+pub fn bulk_accounts(
+    d: &mut Draft<'_, Bank, BulkAccounts>,
+    start: i64,
+    end: i64,
+) -> Result<(), HostError> {
+    let owner = d.insert(Customer { number: 8 })?;
+    for balance in start..end {
+        d.insert(Account {
+            owner,
+            region: 4,
+            balance,
+            note: 9,
+            tax: 42,
+            r#type: true,
+            r#class: None,
+            file: None,
+        })?;
+    }
+    Ok(())
+}
+
+#[worth_query_host::action(name = "bank.seed_hidden_customers", writes(Customer))]
+pub fn seed_hidden_customers(
+    d: &mut Draft<'_, Bank, SeedHiddenCustomers>,
+    keys: BoundedVec<BoundedString<16>, 32>,
+) -> Result<(), HostError> {
+    for key in keys.as_slice() {
+        d.in_scope(HIDDEN)
+            .insert_keyed(&CustomerKey(key.clone()), Customer { number: -11 })?;
+    }
+    Ok(())
 }
 
 #[derive(Default, WorthQuery)]
@@ -138,6 +355,7 @@ pub struct Main;
 worth_program! {
     pub struct Bank;
     name: "bank",
+    resources: [BankContext],
     declare: [
         BankPolicy,
         Main,
@@ -145,9 +363,19 @@ worth_program! {
         Account,
         Update,
         Deposit,
+        Refuse,
+        DepositCustomer,
         SetFlagAction,
         WideAction,
         ChangeAction,
+        AdvanceSequence,
+        CreateAccount,
+        SetBalance,
+        SetNoteAndTax,
+        RelateBackedBy,
+        MoveAccountScope,
+        BulkAccounts,
+        SeedHiddenCustomers,
         Board,
         Owners,
         Flags,
@@ -173,22 +401,44 @@ impl GroupCodec<Board> for Json {
     }
     const KEY: JsonGroupKey<i64> = JsonGroupKey::scalar();
 }
+fn decode_amount(json: &Value) -> Result<i64, Error> {
+    if let Some(amount) = json.as_i64() {
+        Ok(amount)
+    } else {
+        let map = json.as_object().ok_or(Error::Invalid)?;
+        if map.len() != 1 {
+            return Err(Error::Invalid);
+        }
+        map.get("amount")
+            .and_then(Value::as_i64)
+            .ok_or(Error::Invalid)
+    }
+}
+
 impl ActionCodec<Deposit> for Json {
     type Output = i64;
     fn decode_input(json: &Value) -> Result<Deposit, Error> {
-        if let Some(amount) = json.as_i64() {
-            Ok(Deposit { amount })
-        } else {
-            let map = json.as_object().ok_or(Error::Invalid)?;
-            if map.len() != 1 {
-                return Err(Error::Invalid);
-            }
-            let amount = map
-                .get("amount")
-                .and_then(Value::as_i64)
-                .ok_or(Error::Invalid)?;
-            Ok(Deposit { amount })
-        }
+        Ok(Deposit {
+            amount: decode_amount(json)?,
+        })
+    }
+}
+
+impl ActionCodec<Refuse> for Json {
+    type Output = i64;
+    fn decode_input(json: &Value) -> Result<Refuse, Error> {
+        Ok(Refuse {
+            amount: decode_amount(json)?,
+        })
+    }
+}
+
+impl ActionCodec<DepositCustomer> for Json {
+    type Output = i64;
+    fn decode_input(json: &Value) -> Result<DepositCustomer, Error> {
+        Ok(DepositCustomer {
+            amount: decode_amount(json)?,
+        })
     }
 }
 
@@ -250,8 +500,11 @@ pub fn world(
         CursorKey::new([3; 32]),
     )
     .birth_key(crate::suite::paired_key()?);
+    let ctx = BankContext::default();
+    ctx.before.get_or_init(|| Arc::new(before));
     let (home, _) =
         worth_query_open::HomeBuilder::<Bank>::new(RamMedia::new(&RamDisk::new()), config)
+            .provide(ctx.clone())
             .open()?;
     let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
     let teller = home.govern(|tx| tx.set_principal(b"teller", true))?.0;
@@ -290,25 +543,12 @@ pub fn world(
         ))
     })?;
     let account = create(&home.session(teller)?, MAIN_SCOPE, 50)?;
+    ctx.account.get_or_init(|| account);
     let mut routes = WorthHttpRouter::<Bank>::new();
     routes.paced_query::<Board, Json>("/board", pace)?;
     routes.grouped::<Board, Json>("/regions", Pace::immediate())?;
-    routes.conditional_action::<Deposit, Json, Board, Json>(
-        "/deposit",
-        |_| Board,
-        move |d, input| {
-            before();
-            let balance = d
-                .read_field(account, Account::BALANCE)?
-                .ok_or(Error::Missing)?
-                + input.amount;
-            d.set(account, Account::BALANCE, balance)?;
-            Ok(balance)
-        },
-    )?;
-    routes.action::<Deposit, Json>("/refuse", |_, _| {
-        Err(worth_query_host::Error::invariant_violation("hidden", "hidden").into())
-    })?;
+    routes.conditional_action::<Deposit, Json, Board, Json>("/deposit", |_| Board)?;
+    routes.action::<Refuse, Json>("/refuse")?;
     let server = WorthHttpServer::new(home.clone(), routes, Auth, limits)?;
     Ok(World {
         server,
@@ -322,20 +562,10 @@ pub fn world(
 
 pub fn create(session: &Session<Bank>, scope: ScopeKey, balance: i64) -> Test<EntityRef<Account>> {
     Ok(session
-        .act(Run::fresh(session.principal(), Update {}), |d, _| {
-            d.in_scope(scope);
-            let owner = d.insert(Customer { number: 7 })?;
-            d.insert(Account {
-                owner,
-                region: 4,
-                balance,
-                note: 9,
-                tax: 42,
-                r#type: true,
-                r#class: None,
-                file: None,
-            })
-        })?
+        .act(Run::fresh(CreateAccount {
+            hidden: scope == HIDDEN,
+            balance,
+        }))?
         .executed()?
         .0)
 }
@@ -344,9 +574,10 @@ impl World {
     pub fn balance(&self, n: i64) -> Test {
         self.home
             .session(self.teller)?
-            .act(Run::fresh(self.teller, Update {}), |d, _| {
-                d.set(self.account, Account::BALANCE, n)
-            })?
+            .act(Run::fresh(SetBalance {
+                account: self.account,
+                balance: n,
+            }))?
             .executed()?;
         Ok(())
     }

@@ -1,6 +1,6 @@
 //! A cold fork writes the same bounded delta at both scales. The only
 //! cold grant pages admission needs are on the caller's index paths.
-use super::super::fixture::{part, Edit};
+use super::super::fixture::{text, CadOp, CadOps, EditCad};
 use super::*;
 use worth_query_decl::EntityId;
 
@@ -11,12 +11,20 @@ fn measure(size: u64) -> u64 {
         let owner = principal(&home, "owner", OWNER);
         let session = home.session(owner).unwrap();
         session
-            .act(Run::fresh(owner, Edit {}), |draft, _| {
-                for i in 0..size {
-                    draft.insert(part(&format!("w{i}"), 1, 1))?;
-                }
-                Ok(())
-            })
+            .act(Run::fresh(EditCad {
+                batch: CadOps {
+                    ops: (0..size)
+                        .map(|i| CadOp::InsertPart {
+                            scope: None,
+                            name: text(&format!("w{i}")),
+                            x: 1,
+                            y: 1,
+                            cost: None,
+                            notes: None,
+                        })
+                        .collect(),
+                },
+            }))
             .and_then(Acted::executed)
             .unwrap();
         for i in 0..size {
@@ -150,13 +158,16 @@ fn fork_and_first_switch_share_sibling_authority() {
 
 fn retirement(size: u64) -> [u64; 3] {
     on_disk(&format!("retire-{size}"), |media| {
-        use super::super::effects_and_schedules::{enroll, Ops};
+        use super::super::effects_and_schedules::{
+            enroll, Edit, Ops, OpsEditOp, OpsHooks, OpsNotifyOp, SendEffect,
+        };
         let config = worth_query_open::HomeConfig::new(
             super::super::fixture::HOME,
             clock(),
             worth_query_open::CursorKey::new([7; 32]),
         );
         let home = worth_query_open::HomeBuilder::<Ops>::new(media, config)
+            .provide(OpsHooks::default())
             .open()
             .unwrap()
             .0;
@@ -174,12 +185,14 @@ fn retirement(size: u64) -> [u64; 3] {
         .unwrap();
         let send = |count| {
             session
-                .act(Run::fresh(row, Notify {}), |w, _| {
-                    for i in 0..count {
-                        w.send(&intent(i))?;
-                    }
-                    Ok(())
-                })
+                .act(Run::fresh(SendEffect {
+                    ops: worth_query_decl::BoundedVec::new(
+                        (0..count)
+                            .map(|i| OpsNotifyOp::SendOpsEffect { operation: i })
+                            .collect(),
+                    )
+                    .unwrap(),
+                }))
                 .and_then(Acted::executed)
                 .unwrap();
         };
@@ -189,10 +202,10 @@ fn retirement(size: u64) -> [u64; 3] {
         let cancel = allocated(|| gesture.cancel().unwrap());
         let gesture = session.begin_gesture().unwrap();
         gesture
-            .act(
-                Run::fresh(row, super::super::effects_and_schedules::Edit {}),
-                |w, _| w.set(row, super::super::effects_and_schedules::Ticket::SENT, 1),
-            )
+            .act(Run::fresh(Edit::one(OpsEditOp::SetTicketSent {
+                ticket: row,
+                sent: 1,
+            })))
             .and_then(Acted::executed)
             .unwrap();
         let adopt = allocated(|| {

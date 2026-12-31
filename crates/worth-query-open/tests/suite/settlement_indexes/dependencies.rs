@@ -13,9 +13,27 @@ pub struct Allocate;
 #[worth(name="calendar.count", subject = Track, output=u64, reads(Track::SUPPORT, Span::LABEL), probes(Windows))]
 pub struct Count;
 
-#[derive(WorthAction)]
-#[worth(name = "calendar.change", writes(Track))]
-pub struct Change {}
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "calendar.change_op")]
+#[repr(u8)]
+pub enum ChangeOp {
+    Insert { calendar: u64, support: u64 } = 1,
+    Delete { track: EntityRef<Track> } = 2,
+}
+
+#[worth_query_host::action(name = "calendar.change", writes(Track))]
+pub fn change(
+    d: &mut Draft<'_, Calendar, Change>,
+    op: ChangeOp,
+) -> Result<Option<EntityRef<Track>>, Error> {
+    match op {
+        ChangeOp::Insert { calendar, support } => Ok(Some(d.insert(Track { calendar, support })?)),
+        ChangeOp::Delete { track } => {
+            d.delete(track)?;
+            Ok(None)
+        }
+    }
+}
 
 worth_program! {
     pub struct Calendar;
@@ -60,20 +78,23 @@ fn calendar() -> Session<Calendar> {
 fn scalar_feeds_an_unranked_writer_before_the_index_is_read() {
     let s = calendar();
     let (track, _) = s
-        .act(Run::fresh(s.principal(), Change {}), |d, _| {
-            d.insert(Track {
+        .act(Run::fresh(Change {
+            op: ChangeOp::Insert {
                 calendar: 1,
                 support: 4,
-            })
-        })
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let track = track.unwrap();
     let pin = s.pin().unwrap();
     assert_eq!(pin.output::<Allocate>(track).unwrap(), Some(8));
     assert_eq!(pin.output::<Count>(track).unwrap(), Some(1));
-    s.act(Run::fresh(s.principal(), Change {}), |d, _| d.delete(track))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(Change {
+        op: ChangeOp::Delete { track },
+    }))
+    .and_then(Acted::executed)
+    .unwrap();
     assert!(s.pin().unwrap().probe::<Windows>(7).unwrap().is_empty());
 }
 
@@ -93,9 +114,17 @@ pub struct AllocateFromBooking;
 #[worth(name="authored.count", subject = Track, output=u64, reads(Track::SUPPORT, Span::LABEL), probes(Windows))]
 pub struct CountSpans;
 
-#[derive(WorthAction)]
-#[worth(name = "authored.change", writes(Track, Booking))]
-pub struct ChangeAuthored {}
+#[worth_query_host::action(name = "authored.change", writes(Track, Booking))]
+pub fn change_authored(
+    d: &mut Draft<'_, AuthoredIndexed, ChangeAuthored>,
+) -> Result<(EntityRef<Track>, EntityRef<Booking>), Error> {
+    let track = d.insert(Track {
+        calendar: 1,
+        support: 1,
+    })?;
+    let row = d.insert(booking(track, 1, 10, 15, 0.1))?;
+    Ok((track, row))
+}
 
 worth_program! {
     pub struct AuthoredIndexed;
@@ -141,14 +170,7 @@ fn authored_indexed_child_scalar_feeds_an_unranked_emitter() {
     .0;
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let ((track, row), _) = s
-        .act(Run::fresh(s.principal(), ChangeAuthored {}), |d, _| {
-            let track = d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })?;
-            let row = d.insert(booking(track, 1, 10, 15, 0.1))?;
-            Ok((track, row))
-        })
+        .act(Run::fresh(ChangeAuthored {}))
         .and_then(Acted::executed)
         .unwrap();
     let pin = s.pin().unwrap();
@@ -196,32 +218,35 @@ fn an_early_probe_sees_later_stage_spans_only_from_lower_ranks() {
     .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let ([first, second, last], _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
+    let (out, _) = s
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 1,
-            })?;
-            let other = d.insert(Track {
+            },
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 2,
-            })?;
-            let last = d.insert(booking(track, 8, 1, 9, 0.1))?;
-            d.insert(booking(other, 1, 1, 9, 0.1))?;
-            let second = d.insert(booking(track, 4, 1, 9, 0.1))?;
-            let first = d.insert(booking(track, 2, 1, 9, 0.1))?;
-            Ok([first, second, last])
-        })
+            },
+            booking_on_op(0, 8, 1, 9, 0.1),
+            booking_on_op(1, 1, 1, 9, 0.1),
+            booking_on_op(0, 4, 1, 9, 0.1),
+            booking_on_op(0, 2, 1, 9, 0.1),
+        ])))
         .and_then(Acted::executed)
         .unwrap();
+    let [first, second, last] = [out.bookings[3], out.bookings[2], out.bookings[0]];
     let totals = || {
         let pin = s.pin().unwrap();
         [first, second, last].map(|id| pin.output::<Early>(id).unwrap().unwrap())
     };
     assert_eq!(totals(), [0, 2, 6]);
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(first, Booking::START, 6)
-    })
+    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingStart {
+        booking: first,
+        start: 6,
+    })))
     .and_then(Acted::executed)
     .unwrap();
     assert_eq!(totals(), [0, 0, 4]);

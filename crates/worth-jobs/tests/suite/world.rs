@@ -7,24 +7,24 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use worth_jobs::{
-    AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobOptions, JobRun, LeasedJob,
-    WorthJob,
+    AdmissionMode, Error, JobAuthority, JobDispatch, JobDispatcher, JobHost, JobId, JobOptions,
+    JobRun, LeasedJob, WorthJob,
 };
 use worth_query_decl::lowering::Declares;
 use worth_query_decl::{
-    worth_program, Ability, BlobField, BranchAuthorization, EntityId, EntityRef, EvidenceRef,
-    ProducerRefusal, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction,
-    WorthBinaryValue, WorthEntity, WorthQuery, WorthRecipe,
+    worth_program, Ability, BlobField, BoundedString, BoundedVec, BranchAuthorization, EntityId,
+    EntityRef, EvidenceRef, InlineBytes, ProducerRefusal, PurposeId, RebacPolicy, Rights, ScopeKey,
+    Timestamp, WorthBinaryValue, WorthEntity, WorthKey, WorthQuery, WorthRecipe,
 };
 use worth_query_host::{
-    ChargedBytes, Confined, Grant, GrantTarget, Home, HomeId, KmsScope, Run, Session, SnapshotRead,
-    Standing, MAIN,
+    ChargedBytes, Confined, Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, KmsScope,
+    Run, Session, SnapshotRead, StagedBlobId, Standing, MAIN,
 };
 use worth_query_open::{
     AnswerRejection, CursorKey, HomeBuilder, HomeConfig, LocalKmsProvider, ManualClock, RamDisk,
     RamMedia,
 };
-use worth_query_ops::HomeWorker;
+use worth_query_ops::{HomeWorker, OpsDraftExt, PlatformRecordGrant};
 use worth_sso::HybridSigningKey;
 use worth_value::{MasterKey, SecretBinding, SecretEnvelope};
 
@@ -67,9 +67,13 @@ impl From<Vec<u64>> for Wanted {
     }
 }
 
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
+#[worth(name = "desk.quote_key", version = 1, life = owner)]
+pub struct QuoteKey(pub BoundedString<4096>);
+
 /// A quote, with the files a worker needs to answer questions about it.
 #[derive(WorthEntity)]
-#[worth(name = "desk.quote")]
+#[worth(name = "desk.quote", keyed = QuoteKey)]
 pub struct Quote {
     pub number: u64,
     pub wanted: Wanted,
@@ -167,29 +171,380 @@ pub struct Rendering {
 #[worth(name = "desk.renderings", from = Rendering, ability = Read, order_by(quote))]
 pub struct Renderings;
 
-/// Asks for a job's answer and dispatches it in the same commit.
-#[derive(WorthAction)]
-#[worth(
-    name = "desk.request",
-    writes(Rendering, Field, Scan, JobRun),
-    effect = external
-)]
-pub struct Request {}
+/// Optional test hooks resource for `Desk` actions (aborted id capture & foreign grant probe).
+#[derive(Clone, Default)]
+pub struct DeskHooks {
+    pub aborted_job: Arc<Mutex<Option<JobId>>>,
+    pub foreign_grant: Arc<Mutex<Option<(Arc<PlatformRecordGrant<Desk>>, JobRun)>>>,
+}
 
-/// Edits the desk's own rows.
-#[derive(WorthAction)]
-#[worth(name = "desk.edit", writes(Quote, Artifact, Restricted, Worker, Tile))]
-pub struct Edit {}
+#[derive(Clone, Copy, Debug, WorthBinaryValue)]
+#[worth(name = "desk.job_kind")]
+#[repr(u8)]
+pub enum DeskJobKind {
+    Render = 0,
+    Unlimited = 1,
+    Proof = 2,
+    Extract = 3,
+    Import = 4,
+    Single = 5,
+    Solve = 6,
+    ImportField = 7,
+    Export = 8,
+    Archive = 9,
+}
+
+#[derive(Clone, Copy, Debug, WorthBinaryValue)]
+#[worth(name = "desk.job_authority")]
+#[repr(u8)]
+pub enum DeskAuthority {
+    Workload { principal: [u8; 16] } = 0,
+    DelegatedBotScope { agent: [u8; 16] } = 1,
+}
+
+impl DeskAuthority {
+    pub fn from_authority(authority: JobAuthority) -> Result<Self, Error> {
+        match authority {
+            JobAuthority::Workload(principal) => Ok(Self::Workload {
+                principal: principal.to_le_bytes(),
+            }),
+            JobAuthority::Delegated { agent, .. } => Ok(Self::DelegatedBotScope {
+                agent: agent.to_le_bytes(),
+            }),
+        }
+    }
+
+    fn into_authority(self) -> JobAuthority {
+        match self {
+            Self::Workload { principal } => {
+                JobAuthority::Workload(EntityId::from_le_bytes(principal))
+            }
+            Self::DelegatedBotScope { agent } => JobAuthority::Delegated {
+                agent: EntityId::from_le_bytes(agent),
+                grant: worth_query_host::grant_named(b"bot<-ana"),
+                target: GrantTarget::Scope(SCOPE),
+            },
+        }
+    }
+}
+
+/// Files a keyed `Quote` row in `SCOPE`.
+#[worth_query_host::action(name = "desk.file_quote", writes(Quote))]
+pub fn file_quote(
+    d: &mut Draft<'_, Desk, FileQuote>,
+    key: BoundedString<4096>,
+    number: u64,
+    wanted: Wanted,
+    until: Option<Timestamp>,
+    first: Option<EntityRef<Artifact>>,
+    second: Option<EntityRef<Artifact>>,
+    sealed: Option<EntityRef<Restricted>>,
+) -> Result<EntityRef<Quote>, HostError> {
+    d.in_scope(SCOPE).insert_keyed(
+        &QuoteKey(key),
+        Quote {
+            number,
+            wanted,
+            until,
+            first,
+            second,
+            sealed,
+        },
+    )
+}
+
+/// Asks for a job's answer and dispatches it in the same commit.
+#[worth_query_host::action(
+    name = "desk.request",
+    subject = quote,
+    writes(Rendering, Field, Scan),
+    effect = external,
+    with = JobDispatcher<Desk>
+)]
+pub fn request_job(
+    d: &mut Draft<'_, Desk, RequestJob>,
+    jobs: &JobDispatcher<Desk>,
+    quote: EntityRef<Quote>,
+    kind: DeskJobKind,
+    authority: DeskAuthority,
+    timeout_secs: u64,
+    timeout_nanos: u32,
+    max_attempts: u32,
+) -> Result<(EntityId, JobId), Error> {
+    let options = JobOptions {
+        authority: authority.into_authority(),
+        timeout: Duration::new(timeout_secs, timeout_nanos),
+        max_attempts,
+    };
+    match kind {
+        DeskJobKind::Render => {
+            let asked = d.request_answer::<Rendering>(quote)?;
+            Ok((
+                asked.row().id(),
+                jobs.dispatch::<Render>(d, &asked, options)?,
+            ))
+        }
+        DeskJobKind::Unlimited => {
+            let asked = d.request_answer::<Field>(quote)?;
+            Ok((
+                asked.row().id(),
+                jobs.dispatch::<Unlimited>(d, &asked, options)?,
+            ))
+        }
+        DeskJobKind::Proof => {
+            let asked = d.request_answer::<Rendering>(quote)?;
+            Ok((
+                asked.row().id(),
+                jobs.dispatch::<Proof>(d, &asked, options)?,
+            ))
+        }
+        DeskJobKind::Extract => {
+            let asked = d.request_answer::<Rendering>(quote)?;
+            Ok((
+                asked.row().id(),
+                jobs.dispatch::<Extract>(d, &asked, options)?,
+            ))
+        }
+        DeskJobKind::Import => {
+            let asked = d.request_answer::<Rendering>(quote)?;
+            Ok((
+                asked.row().id(),
+                jobs.dispatch::<Import>(d, &asked, options)?,
+            ))
+        }
+        DeskJobKind::Single => {
+            let asked = d.request_answer::<Rendering>(quote)?;
+            Ok((
+                asked.row().id(),
+                jobs.dispatch::<Single>(d, &asked, options)?,
+            ))
+        }
+        DeskJobKind::Solve => {
+            let asked = d.request_answer::<Field>(quote)?;
+            Ok((
+                asked.row().id(),
+                jobs.dispatch::<Solve>(d, &asked, options)?,
+            ))
+        }
+        DeskJobKind::ImportField => {
+            let asked = d.request_answer::<Field>(quote)?;
+            Ok((
+                asked.row().id(),
+                jobs.dispatch::<ImportField>(d, &asked, options)?,
+            ))
+        }
+        DeskJobKind::Export => {
+            let asked = d.request_answer::<Field>(quote)?;
+            Ok((
+                asked.row().id(),
+                jobs.dispatch::<Export>(d, &asked, options)?,
+            ))
+        }
+        DeskJobKind::Archive => {
+            let asked = d.request_answer::<Scan>(quote)?;
+            Ok((
+                asked.row().id(),
+                jobs.dispatch::<Archive>(d, &asked, options)?,
+            ))
+        }
+    }
+}
+
+/// Asks for a rendering without dispatching any job.
+#[worth_query_host::action(name = "desk.ask_unsent_rendering", subject = quote, writes(Rendering))]
+pub fn ask_unsent_rendering(
+    d: &mut Draft<'_, Desk, AskUnsentRendering>,
+    quote: EntityRef<Quote>,
+) -> Result<EntityRef<Rendering>, HostError> {
+    Ok(d.request_answer::<Rendering>(quote)?.row())
+}
+
+/// Dispatches both a staged `Import` and a direct `Render` for one `Rendering`.
+#[worth_query_host::action(
+    name = "desk.ask_staged_and_direct",
+    subject = quote,
+    writes(Rendering),
+    effect = external,
+    with = JobDispatcher<Desk>
+)]
+pub fn ask_staged_and_direct(
+    d: &mut Draft<'_, Desk, AskStagedAndDirect>,
+    jobs: &JobDispatcher<Desk>,
+    quote: EntityRef<Quote>,
+    importer: [u8; 16],
+    robot: [u8; 16],
+    timeout_micros: u64,
+) -> Result<(JobId, JobId), Error> {
+    let asked = d.request_answer::<Rendering>(quote)?;
+    let options = |agent| JobOptions {
+        authority: JobAuthority::Workload(EntityId::from_le_bytes(agent)),
+        timeout: Duration::from_micros(timeout_micros),
+        max_attempts: 3,
+    };
+    Ok((
+        jobs.dispatch::<Import>(d, &asked, options(importer))?,
+        jobs.dispatch::<Render>(d, &asked, options(robot))?,
+    ))
+}
+
+/// Dispatches a `Render` and then aborts the transaction, recording the rolled-back `JobId`.
+#[worth_query_host::action(
+    name = "desk.ask_aborted_render",
+    subject = quote,
+    writes(Rendering),
+    effect = external,
+    with = (JobDispatcher<Desk>, DeskHooks)
+)]
+pub fn ask_aborted_render(
+    d: &mut Draft<'_, Desk, AskAbortedRender>,
+    jobs: &JobDispatcher<Desk>,
+    hooks: &DeskHooks,
+    quote: EntityRef<Quote>,
+    workload: [u8; 16],
+    timeout_micros: u64,
+    max_attempts: u32,
+) -> Result<(), Error> {
+    let asked = d.request_answer::<Rendering>(quote)?;
+    let options = JobOptions {
+        authority: JobAuthority::Workload(EntityId::from_le_bytes(workload)),
+        timeout: Duration::from_micros(timeout_micros),
+        max_attempts,
+    };
+    let job = jobs.dispatch::<Render>(d, &asked, options)?;
+    if let Ok(mut slot) = hooks.aborted_job.lock() {
+        *slot = Some(job);
+    }
+    Err(Error::InvalidConfig)
+}
+
+/// Attempts to write a platform record with a foreign home's grant.
+#[worth_query_host::action(
+    name = "desk.probe_foreign_grant",
+    writes(Rendering),
+    with = DeskHooks
+)]
+pub fn probe_foreign_grant(
+    d: &mut Draft<'_, Desk, ProbeForeignGrant>,
+    hooks: &DeskHooks,
+) -> Result<(), HostError> {
+    let (grant, row) = hooks
+        .foreign_grant
+        .lock()
+        .ok()
+        .and_then(|mut g| g.take())
+        .ok_or_else(|| HostError::unsupported("probe", "missing grant"))?;
+    d.put_platform_record(&grant, row)
+}
+
+/// Encodes a `StagedBlobId` for passing into an installed action.
+pub fn encode_staged(staged: &StagedBlobId) -> Result<InlineBytes<64>, Error> {
+    let encoded = worth_value::encode_column(staged).map_err(|_| Error::InvalidConfig)?;
+    InlineBytes::new(encoded.as_bytes()).map_err(|_| Error::InvalidConfig)
+}
+
+/// Inserts or updates an `Artifact` and attaches a staged blob.
+#[worth_query_host::action(name = "desk.attach_artifact", writes(Artifact))]
+pub fn attach_artifact(
+    d: &mut Draft<'_, Desk, AttachArtifact>,
+    existing: Option<EntityRef<Artifact>>,
+    staged_bytes: InlineBytes<64>,
+) -> Result<EntityRef<Artifact>, HostError> {
+    let ticket: StagedBlobId = worth_query_ops::decode_admitted(
+        staged_bytes.as_bytes(),
+        worth_query_ops::DecodeBudget::STORED,
+    )
+    .map_err(|_| HostError::unsupported("staged", "invalid staged blob id"))?;
+    let id = match existing {
+        Some(id) => id,
+        None => d.in_scope(SCOPE).insert(Artifact { data: None })?,
+    };
+    d.attach_blob(id, Artifact::DATA, ticket)?;
+    Ok(id)
+}
+
+/// Clears an `Artifact`'s data field.
+#[worth_query_host::action(name = "desk.clear_artifact", writes(Artifact::DATA))]
+pub fn clear_artifact(
+    d: &mut Draft<'_, Desk, ClearArtifact>,
+    artifact: EntityRef<Artifact>,
+) -> Result<(), HostError> {
+    d.set(artifact, Artifact::DATA, None)
+}
+
+/// Inserts a `Restricted` row and attaches a staged blob.
+#[worth_query_host::action(name = "desk.attach_restricted", writes(Restricted))]
+pub fn attach_restricted(
+    d: &mut Draft<'_, Desk, AttachRestricted>,
+    label: u64,
+    staged_bytes: InlineBytes<64>,
+) -> Result<EntityRef<Restricted>, HostError> {
+    let ticket: StagedBlobId = worth_query_ops::decode_admitted(
+        staged_bytes.as_bytes(),
+        worth_query_ops::DecodeBudget::STORED,
+    )
+    .map_err(|_| HostError::unsupported("staged", "invalid staged blob id"))?;
+    let id = d.in_scope(SCOPE).insert(Restricted { label, data: None })?;
+    d.attach_blob(id, Restricted::DATA, ticket)?;
+    Ok(id)
+}
+
+/// Updates a `Quote`'s number.
+#[worth_query_host::action(name = "desk.set_quote_number", subject = quote, writes(Quote::NUMBER))]
+pub fn set_quote_number(
+    d: &mut Draft<'_, Desk, SetQuoteNumber>,
+    quote: EntityRef<Quote>,
+    number: u64,
+) -> Result<(), HostError> {
+    d.set(quote, Quote::NUMBER, number)
+}
+
+/// Updates a `Quote`'s wanted tiles.
+#[worth_query_host::action(name = "desk.set_quote_wanted", subject = quote, writes(Quote::WANTED))]
+pub fn set_quote_wanted(
+    d: &mut Draft<'_, Desk, SetQuoteWanted>,
+    quote: EntityRef<Quote>,
+    wanted: Wanted,
+) -> Result<(), HostError> {
+    d.set(quote, Quote::WANTED, wanted)
+}
+
+/// Releases retired tile payloads of a `Field`.
+#[worth_query_host::action(
+    name = "desk.release_tiles",
+    subject = quote,
+    writes(Tile),
+    with = JobDispatcher<Desk>
+)]
+pub fn release_tiles(
+    d: &mut Draft<'_, Desk, ReleaseTiles>,
+    jobs: &JobDispatcher<Desk>,
+    quote: EntityRef<Quote>,
+    field: EntityRef<Field>,
+    keys: BoundedVec<u64, 16>,
+) -> Result<(), Error> {
+    let _ = quote;
+    worth_jobs::release_parts(jobs, d, field, keys.as_slice())
+}
 
 worth_program! {
     pub struct Desk;
     name: "desk",
     version: 1,
+    resources: [JobDispatcher<Desk>, DeskHooks],
 
-
-
-    declare: [super::staging_races::Conditional, super::staging_races::OptionalVote, super::staging_races::Reviewed, Quote,Rendering,Scan,Artifact,Restricted,Worker,Field,Tile, Request, Edit, Print, JobRun, Renderings,Fields,Tiles, JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>,JobDispatch<Proof>,
-        JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>, JobDispatch<Unlimited>, Briefing, Grid],
+    declare: [
+        super::staging_races::Conditional, super::staging_races::OptionalVote,
+        super::staging_races::Reviewed,
+        Quote, Rendering, Scan, Artifact, Restricted, Worker, Field, Tile,
+        FileQuote, RequestJob, AskUnsentRendering, AskStagedAndDirect, AskAbortedRender,
+        ProbeForeignGrant, AttachArtifact, ClearArtifact, AttachRestricted,
+        SetQuoteNumber, SetQuoteWanted, ReleaseTiles, Print,
+        JobRun, Renderings, Fields, Tiles,
+        JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>,
+        JobDispatch<Export>, JobDispatch<Proof>, JobDispatch<Extract>, JobDispatch<Import>,
+        JobDispatch<Single>, JobDispatch<Unlimited>,
+        Briefing, Grid,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -209,10 +564,20 @@ const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLea
     distinct_from_authors: true,
 };
 
-#[derive(WorthAction)]
-#[worth(name = "desk.print", writes(Quote::WANTED), quorum = REVIEW, approves = PrintCaseOf)]
-pub struct Print {
-    pub rendering: EntityRef<Rendering>,
+#[worth_query_host::action(
+    name = "desk.print",
+    subject = quote,
+    writes(Quote::WANTED),
+    quorum = REVIEW,
+    approves = PrintCaseOf
+)]
+pub fn print(
+    d: &mut Draft<'_, Desk, Print>,
+    quote: EntityRef<Quote>,
+    rendering: EntityRef<Rendering>,
+) -> Result<(), HostError> {
+    let _ = rendering;
+    d.set(quote, Quote::WANTED, vec![5].into())
 }
 
 pub struct Render;
@@ -375,6 +740,7 @@ pub struct World {
     pub jobs: JobHost<Desk>,
     pub people: People,
     pub hold: Hold,
+    pub hooks: DeskHooks,
 }
 
 pub fn config(id: HomeId, clock: &Arc<ManualClock>) -> HomeConfig {

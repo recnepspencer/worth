@@ -1,12 +1,13 @@
 //! Required lookups over the keys of rows with computed fields.
 use super::directory_open::{in_directory, layout_digest};
 use super::fixture::{config, principal, EDITOR};
-use worth_query_decl::lowering::{Action, Declares, Entity};
+use worth_query_decl::lowering::{Action, Declares, Entity, ProgramScope};
 use worth_query_decl::{
-    lowering::IndexKind, worth_program, BoundedString, BranchAuthorization, EntityId, ProgramDecl,
-    RebacPolicy, WorthAction, WorthEntity, WorthProgram, WorthQuery, WorthScalar,
+    lowering::IndexKind, worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef,
+    ProgramDecl, RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity, WorthProgram, WorthQuery,
+    WorthScalar,
 };
-use worth_query_host::{Acted, Run, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, InstalledAction, Run, SnapshotRead};
 use worth_query_open::DirectoryMode::{CreateOnly, ExistingOnly};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsQueryPageExt;
@@ -35,9 +36,48 @@ pub struct Line {
     pub full: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, WorthBinaryValue)]
+#[worth(name = "orders.line_spec")]
+pub struct LineSpec {
+    pub number: i64,
+    pub sku: OrderSku,
+    pub revision: i64,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "orders.add", writes(Line))]
-pub struct Add {}
+pub struct Add {
+    pub lines: worth_query_decl::BoundedVec<LineSpec, 4096>,
+}
+
+impl<P> InstalledAction<P> for Add
+where
+    P: ProgramScope + Declares<Entity, Line>,
+{
+    type Output = Vec<EntityRef<Line>>;
+    type Refusal = Error;
+
+    fn apply(
+        w: &mut Draft<'_, P, Self>,
+        input: Self,
+        _: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let mut out = Vec::new();
+        for spec in input.lines.as_slice().iter().cloned() {
+            let row = NewLine {
+                number: spec.number,
+                sku: spec.sku,
+                revision: spec.revision,
+                quantity: 3,
+                unit_price: 25,
+            }
+            .build()?;
+            assert_eq!((row.amount, row.full), (0, false));
+            out.push(w.insert(row)?);
+        }
+        Ok(out)
+    }
+}
 
 #[derive(WorthQuery)]
 #[worth(name = "orders.number", from = Line, public, require_index)]
@@ -85,21 +125,19 @@ fn unique_probes_narrow_candidates_and_return_spine_computed_values() {
             .0;
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     editor
-        .act(Run::fresh(editor.principal(), Add {}), |w, _| {
-            for (number, s, revision) in [(1, "red", 1), (2, "red", 2), (3, "blue", 1)] {
-                let row = NewLine {
-                    number,
-                    sku: sku(s),
-                    revision,
-                    quantity: 3,
-                    unit_price: 25,
-                }
-                .build()?;
-                assert_eq!((row.amount, row.full), (0, false));
-                w.insert(row)?;
-            }
-            Ok(())
-        })
+        .act(Run::fresh(Add {
+            lines: worth_query_decl::BoundedVec::new(
+                [(1, "red", 1), (2, "red", 2), (3, "blue", 1)]
+                    .into_iter()
+                    .map(|(number, s, revision)| LineSpec {
+                        number,
+                        sku: sku(s),
+                        revision,
+                    })
+                    .collect(),
+            )
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let pin = editor.pin().unwrap();
@@ -132,23 +170,20 @@ where
         .open()
         .unwrap();
     let who = principal(&home, "editor", EDITOR);
-    let (line, _) = home
+    let (lines, _) = home
         .session(who)
         .unwrap()
-        .act(Run::fresh(who, Add {}), |w, _| {
-            w.insert(
-                NewLine {
-                    number: 7,
-                    sku: sku("red"),
-                    revision: 2,
-                    quantity: 3,
-                    unit_price: 25,
-                }
-                .build()?,
-            )
-        })
+        .act(Run::fresh(Add {
+            lines: worth_query_decl::BoundedVec::new(vec![LineSpec {
+                number: 7,
+                sku: sku("red"),
+                revision: 2,
+            }])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let line = lines[0];
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     let before = layout_digest(path, &home, 1);
     drop(home);

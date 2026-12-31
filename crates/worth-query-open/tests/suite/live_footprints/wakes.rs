@@ -9,7 +9,7 @@ use worth_query_host::{Frame, Pace, RowDelta};
 use worth_query_ops::LiveStats;
 
 use super::super::fixture::{text, Seen};
-use super::{commit, held, insert, set, world, Account, Customer, OpenByCode, TopAccounts, World};
+use super::{apply, held, insert, set, world, Account, LedgerOp, OpenByCode, TopAccounts, World};
 
 #[test]
 fn commits_to_unread_fields_and_tables_never_wake_a_live_page() {
@@ -19,11 +19,12 @@ fn commits_to_unread_fields_and_tables_never_wake_a_live_page() {
     assert_eq!(page.poll(), Seen::Rows(1));
     let before = page.stats();
     for at in 0..50_i64 {
-        commit(&editor, |w| {
-            w.insert(Customer {
+        apply(
+            &editor,
+            vec![LedgerOp::InsertCustomer {
                 name: text(&format!("c{at}")),
-            })
-        });
+            }],
+        );
         set(&editor, first, Account::NOTE, text(&format!("n{at}")));
     }
     assert_eq!(wakes.load(Ordering::SeqCst), 0, "no commit woke it");
@@ -173,11 +174,12 @@ fn a_live_page_watches_only_its_fields_before_its_first_poll() {
     }))
     .unwrap();
     for at in 0..5_i64 {
-        commit(&editor, |w| {
-            w.insert(Customer {
+        apply(
+            &editor,
+            vec![LedgerOp::InsertCustomer {
                 name: text(&format!("c{at}")),
-            })
-        });
+            }],
+        );
         set(&editor, first, Account::NOTE, text(&format!("n{at}")));
     }
     assert_eq!(wakes.load(Ordering::SeqCst), 0, "no unread commit woke it");

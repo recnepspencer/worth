@@ -12,8 +12,7 @@ use std::time::Duration;
 use worth_query_host::SnapshotRead;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
-    WorthEntity,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthBinaryValue, WorthEntity,
 };
 use worth_query_host::{Acted, Error, Home, PinnedSnapshot, RawBytes, Run, Session};
 use worth_query_open::{HomeConfig, Media, RamDisk, RamMedia};
@@ -30,9 +29,33 @@ pub struct Thread {
     pub size: i64,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "loom.spin", writes(Thread))]
-pub struct Spin {}
+#[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "loom.spin_op")]
+#[repr(u8)]
+pub enum SpinOp {
+    InsertThreads { sizes: Vec<i64> } = 1,
+    SetSize { thread: Id, size: i64 } = 2,
+}
+
+pub type Spin = SpinThreads;
+#[worth_query_host::action(name = "loom.spin", writes(Thread))]
+pub fn spin_threads(
+    d: &mut worth_query_host::Draft<'_, Loom, Spin>,
+    ops: worth_query_decl::BoundedVec<SpinOp, 4096>,
+) -> Result<Vec<Id>, Error> {
+    let mut out = Vec::new();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            SpinOp::InsertThreads { sizes } => {
+                for size in sizes {
+                    out.push(d.insert(Thread { size })?);
+                }
+            }
+            SpinOp::SetSize { thread, size } => d.set(thread, Thread::SIZE, size)?,
+        }
+    }
+    Ok(out)
+}
 
 /// What a cloth is woven of.
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue, worth_query_decl::WorthQuestion)]
@@ -156,13 +179,10 @@ fn session(home: &Home<Loom>) -> Session<Loom> {
     home.session(principal(home, "weaver", OWNER)).unwrap()
 }
 
-fn spin<T>(
-    session: &Session<Loom>,
-    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Loom, Spin>) -> Result<T, Error>,
-) -> T {
-    let done = session.act(Run::fresh(session.principal(), Spin {}), |draft, _| {
-        write(draft)
-    });
+fn spin(session: &Session<Loom>, ops: Vec<SpinOp>) -> Vec<Id> {
+    let done = session.act(Run::fresh(Spin {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }));
     done.and_then(Acted::executed).unwrap().0
 }
 
@@ -203,20 +223,23 @@ fn outdated(count: i64) -> (RamDisk, Vec<Id>) {
     let disk = RamDisk::new();
     let home = open(RamMedia::new(&disk));
     let weaver = session(&home);
-    let ids = spin(&weaver, |w| {
-        (0..count)
-            .map(|size| w.insert(Thread { size }))
-            .collect::<Result<Vec<_>, _>>()
-    });
+    let ids = spin(
+        &weaver,
+        vec![SpinOp::InsertThreads {
+            sizes: (0..count).collect(),
+        }],
+    );
     let pin = weaver.pin().unwrap();
     for id in &ids {
         persist(&home, &pin, *id);
     }
-    spin(&weaver, |w| {
+    spin(
+        &weaver,
         ids.iter()
             .zip(100..)
-            .try_for_each(|(id, size)| w.set(*id, Thread::SIZE, size))
-    });
+            .map(|(&thread, size)| SpinOp::SetSize { thread, size })
+            .collect(),
+    );
     drop((pin, weaver));
     home.close().unwrap();
     (disk, ids)
@@ -226,9 +249,7 @@ fn outdated(count: i64) -> (RamDisk, Vec<Id>) {
 fn sixteen_readers_of_one_new_reading_write_its_slot_once() {
     let home = open(RamMedia::new(&RamDisk::new()));
     let weaver = session(&home);
-    let ids = spin(&weaver, |w| {
-        Ok([w.insert(Thread { size: 1 })?, w.insert(Thread { size: 2 })?])
-    });
+    let ids = spin(&weaver, vec![SpinOp::InsertThreads { sizes: vec![1, 2] }]);
     let pin = weaver.pin().unwrap();
     let before = worth_query_ops::OpsHome::new(&home).media_counters();
     persist(&home, &pin, ids[0]);
@@ -266,14 +287,20 @@ fn a_reader_at_an_older_pin_leaves_the_newer_row_in_the_slot() {
     let disk = RamDisk::new();
     let (home, interlude) = held(&disk, config());
     let weaver = session(&home);
-    let id = spin(&weaver, |w| w.insert(Thread { size: 1 }));
+    let id = spin(&weaver, vec![SpinOp::InsertThreads { sizes: vec![1] }])[0];
     let older = weaver.pin().unwrap();
     // The old child finishes computing before the new pin asks the same
     // question. Its parent still holds the unpublished save.
     let baled = || home.persist::<Bale>(&older, &bale(vec![Weft::Thread(id)]));
     let answer = interlude.during(baled, || {
         // The slot was empty when this reader looked. It fills meanwhile.
-        spin(&weaver, |w| w.set(id, Thread::SIZE, 2));
+        spin(
+            &weaver,
+            vec![SpinOp::SetSize {
+                thread: id,
+                size: 2,
+            }],
+        );
         let newer = weaver.pin().unwrap();
         assert_eq!(persist(&home, &newer, id), (cloth(2), true));
     });
@@ -287,14 +314,26 @@ fn a_reader_of_undone_work_leaves_the_row_of_the_history_that_replaced_it() {
     let disk = RamDisk::new();
     let (home, interlude) = held(&disk, config());
     let weaver = session(&home);
-    let id = spin(&weaver, |w| w.insert(Thread { size: 1 }));
-    spin(&weaver, |w| w.set(id, Thread::SIZE, 2));
+    let id = spin(&weaver, vec![SpinOp::InsertThreads { sizes: vec![1] }])[0];
+    spin(
+        &weaver,
+        vec![SpinOp::SetSize {
+            thread: id,
+            size: 2,
+        }],
+    );
     let undone = weaver.pin().unwrap();
     let baled = || home.persist::<Bale>(&undone, &bale(vec![Weft::Thread(id)]));
     let answer = interlude.during(baled, || {
         let head = weaver.branch_head().unwrap();
         weaver.history().undo(&head).unwrap();
-        spin(&weaver, |w| w.set(id, Thread::SIZE, 3));
+        spin(
+            &weaver,
+            vec![SpinOp::SetSize {
+                thread: id,
+                size: 3,
+            }],
+        );
         let head = weaver.pin().unwrap();
         assert_eq!(persist(&home, &head, id), (cloth(3), true));
     });
@@ -308,8 +347,14 @@ fn a_row_of_undone_work_gives_way_to_the_head() {
     let disk = RamDisk::new();
     let home = open(RamMedia::new(&disk));
     let weaver = session(&home);
-    let id = spin(&weaver, |w| w.insert(Thread { size: 1 }));
-    spin(&weaver, |w| w.set(id, Thread::SIZE, 2));
+    let id = spin(&weaver, vec![SpinOp::InsertThreads { sizes: vec![1] }])[0];
+    spin(
+        &weaver,
+        vec![SpinOp::SetSize {
+            thread: id,
+            size: 2,
+        }],
+    );
     persist(&home, &weaver.pin().unwrap(), id);
     weaver
         .history()

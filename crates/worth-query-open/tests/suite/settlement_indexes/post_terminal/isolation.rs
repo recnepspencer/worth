@@ -33,19 +33,19 @@ fn foreign_view(populated: bool, existing: bool) -> (Vec<u64>, usize) {
     let (own, hidden) = (track(&s, 1), track(&s, 2));
     assert!(plan.foreign.set(hidden).is_ok());
     if populated {
-        arrange(&s, |d| d.insert(booking(hidden, 1, 5, 20, 0.1))).unwrap();
+        arrange(&s, [booking_tiling_op(hidden, 1, 5, 20, 0.1)]).unwrap();
     }
     if !existing {
-        arrange(&s, |d| d.delete(hidden)).unwrap();
+        arrange(&s, [TilingOp::DeleteTrack { track: hidden }]).unwrap();
     }
-    arrange(&s, |d| {
-        d.insert(tile(own, 0, 0.1))?;
-        d.insert(booking(own, 1, 5, 20, 0.1))
-    })
+    arrange(
+        &s,
+        [tile_op(own, 0, 0.1), booking_tiling_op(own, 1, 5, 20, 0.1)],
+    )
     .unwrap();
     plan.woken();
     if existing {
-        arrange(&s, |d| d.insert(booking(hidden, 2, 8, 20, 0.1))).unwrap();
+        arrange(&s, [booking_tiling_op(hidden, 2, 8, 20, 0.1)]).unwrap();
     }
     let wakes = plan.woken();
     let wakes = wakes.iter().filter(|(writer, _)| *writer == Writer::Fill);

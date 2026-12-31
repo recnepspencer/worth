@@ -1,11 +1,13 @@
 //! Read-only inspection front door for immutable checkpoints and restored homes.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use worth_authz::{Ability, GrantTarget};
 use worth_home::{BranchIntent, Divergence, PrefixReport};
 use worth_id::{BranchId, CommitId, EntityId, HomeId};
-use worth_query_decl::lowering::{Declares, Entity, Record, WorthEntity, WorthRecord};
+use worth_query_decl::lowering::{
+    Declares, Entity, ProgramScope, Record, WorthEntity, WorthRecord,
+};
 use worth_query_decl::{EntityRef, WorthProgram};
 use worth_query_host::{
     ConflictReview, DisclosedEntity, Error, GovernanceTx, Home, PinnedSnapshot, MAIN,
@@ -60,14 +62,18 @@ fn concealed(error: Error) -> Error {
 ///     snapshot.branches();
 /// }
 /// ```
-pub struct IsolatedHome<P> {
+pub struct IsolatedHome<P: ProgramScope> {
     home: Home<P>,
 }
 
 impl<P: WorthProgram> IsolatedHome<P> {
     pub(crate) fn new(core: Arc<Core>) -> Self {
         Self {
-            home: <Home<P> as RuntimeHome<P>>::from_runtime(core, Arc::default()),
+            home: <Home<P> as RuntimeHome<P>>::from_runtime(
+                core,
+                Arc::default(),
+                Arc::new(OnceLock::new()),
+            ),
         }
     }
 
@@ -105,7 +111,8 @@ impl<P: WorthProgram> IsolatedHome<P> {
     #[inline]
     pub fn behind<Q: WorthProgram>(&self) -> Result<IsolatedHome<Q>, Error>
     where
-        P: worth_query_decl::lowering::FaceOf<worth_query_decl::lowering::Behind<Q>>,
+        P: worth_query_decl::lowering::FaceOf<worth_query_decl::lowering::Behind<Q>>
+            + ProgramScope<Resources = Q::Resources>,
     {
         Ok(IsolatedHome {
             home: self.home.behind::<Q>()?,
@@ -113,7 +120,7 @@ impl<P: WorthProgram> IsolatedHome<P> {
     }
 }
 
-impl<P> IsolatedHome<P> {
+impl<P: ProgramScope> IsolatedHome<P> {
     fn core(&self) -> &Arc<Core> {
         <Home<P> as RuntimeHome<P>>::runtime_core(&self.home)
     }

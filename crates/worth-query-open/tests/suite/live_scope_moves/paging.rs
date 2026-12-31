@@ -5,7 +5,7 @@ use worth_id::{derive, Domain};
 use worth_query_decl::{EntityId, ScopeKey};
 use worth_query_host::{Cursor, CursorRefusal};
 
-use super::{world, Item, Kind, SEEN};
+use super::{world, Kind, MoveOp, SEEN};
 
 const KINDS: [Kind; 4] = [
     Kind::FirstOfCode(1),
@@ -129,8 +129,17 @@ fn a_cursor_outlives_the_row_it_follows() {
     };
     world.place(rows[limit - 1], super::HIDDEN);
     assert_eq!(next(), expected);
-    world.edit(|w| w.delete(rows[limit - 1])).unwrap();
+    world
+        .run(vec![MoveOp::Delete {
+            row: rows[limit - 1],
+        }])
+        .unwrap();
     assert_eq!(next(), expected);
-    world.edit(|w| w.set(rows[0], Item::RANK, 9)).unwrap();
+    world
+        .run(vec![MoveOp::SetRank {
+            row: rows[0],
+            rank: 9,
+        }])
+        .unwrap();
     assert_eq!(next(), expected);
 }

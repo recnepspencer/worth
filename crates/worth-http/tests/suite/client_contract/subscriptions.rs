@@ -1,5 +1,4 @@
 use super::*;
-use serde::Serialize;
 use worth_query_decl::EntityRef;
 use worth_query_host::{Live, LiveGroup, Pace, MAIN};
 
@@ -12,19 +11,16 @@ impl GroupCodec<Board> for Page {
 }
 
 // A boolean-only action exercises noUnusedLocals without an integer import.
-#[derive(Serialize)]
-struct Change {
-    enabled: bool,
-}
+struct Change;
 
 impl ActionCodec<ChangeAction> for Change {
-    type Output = Self;
+    type Output = ChangeReceipt;
     const JSON: Option<JsonAction<ChangeAction, Self>> = Some(JsonAction::of());
 }
 
 impl DescribableActionCodec<ChangeAction> for Change {
-    fn output() -> JsonRecord<Self> {
-        JsonRecord::<Self>::default().boolean("enabled", |value| &value.enabled)
+    fn output() -> JsonRecord<ChangeReceipt> {
+        JsonRecord::<ChangeReceipt>::default().boolean("enabled", |value| &value.enabled)
     }
 }
 
@@ -42,13 +38,7 @@ pub(super) fn bank(
         Account::FILE,
         [4; 32],
     )?;
-    routes.action::<ChangeAction, Change>("/change", move |draft, change| {
-        draft.set(account, Account::CLASS, change.enabled.then_some(true))?;
-        draft.set(account, Account::BALANCE, i64::MAX - 1)?;
-        Ok(Change {
-            enabled: change.enabled,
-        })
-    })?;
+    routes.action::<ChangeAction, Change>("/change")?;
     Ok(routes)
 }
 

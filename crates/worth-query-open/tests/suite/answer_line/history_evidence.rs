@@ -9,11 +9,17 @@ fn persisted_lines_match_the_lean_vector() {
     let line = ask(&s, row);
     let asking = s.pin().unwrap().commit();
     seen.push(verdict(&s, line));
-    edit(&s, |d| d.set(row, Part::COLOR, 1));
-    edit(&s, |d| d.set(row, Part::AREA, area(4.)));
+    apply(&s, InspectOp::SetPartColor { row, color: 1 });
+    apply(
+        &s,
+        InspectOp::SetPartArea {
+            row,
+            x: CanonicalF64::from_f64(4.).unwrap(),
+        },
+    );
     seen.push(verdict(&s, line));
-    edit(&s, |d| d.set(row, Part::LENGTH, 8));
-    edit(&s, |d| d.set(row, Part::LENGTH, 7));
+    apply(&s, InspectOp::SetPartLength { row, length: 8 });
+    apply(&s, InspectOp::SetPartLength { row, length: 7 });
     seen.push(verdict(&s, line));
     // A fresh reader has no checked prefix for this line.
     let reader = _home.session(principal(&_home, "reader", OWNER)).unwrap();
@@ -25,15 +31,36 @@ fn persisted_lines_match_the_lean_vector() {
 
     let (_home, s, row) = world(&RamDisk::new(), clock());
     let line = ask(&s, row);
-    let inserted = edit(&s, |d| d.insert_keyed(b"missing", part()));
-    assert_eq!(inserted, Row::keyed(SCOPE, b"missing"));
-    edit(&s, |d| d.delete(inserted));
+    let inserted = apply(
+        &s,
+        InspectOp::InsertPartKeyed {
+            key: text("missing"),
+        },
+    )
+    .parts[0];
+    assert_eq!(
+        inserted,
+        Row::keyed(SCOPE, &TextKey(text("missing"))).unwrap()
+    );
+    apply(&s, InspectOp::DeletePart { row: inserted });
     seen.push(verdict(&s, line));
 
     let (_home, s, row) = world(&RamDisk::new(), clock());
     let line = ask(&s, row);
-    edit(&s, |d| d.set(row, Part::AREA, area(0.)));
-    edit(&s, |d| d.set(row, Part::AREA, area(8.)));
+    apply(
+        &s,
+        InspectOp::SetPartArea {
+            row,
+            x: CanonicalF64::from_f64(0.).unwrap(),
+        },
+    );
+    apply(
+        &s,
+        InspectOp::SetPartArea {
+            row,
+            x: CanonicalF64::from_f64(8.).unwrap(),
+        },
+    );
     seen.push(verdict(&s, line));
     seen.extend([
         merged(false, false),
@@ -74,7 +101,13 @@ fn moving_scope_retires_a_whole_relation_observation() {
     let (home, s, row) = world(&RamDisk::new(), clock());
     let other = movable(&home, &s);
     let line = ask_links(&s, row);
-    edit(&s, |d| d.move_scope(other, EDITED_ELSEWHERE[0]));
+    apply(
+        &s,
+        InspectOp::MovePartScope {
+            row: other,
+            scope: EDITED_ELSEWHERE[0].get(),
+        },
+    );
     assert_eq!(verdict(&s, line), Retired);
 }
 
@@ -86,7 +119,13 @@ fn imported_relation_evidence_crosses_the_epoch_from_the_source() {
     s.branches().switch(source).unwrap();
     let line = ask_links(&s, row);
     s.branches().switch(MAIN).unwrap();
-    edit(&s, |d| d.move_scope(other, EDITED_ELSEWHERE[0]));
+    apply(
+        &s,
+        InspectOp::MovePartScope {
+            row: other,
+            scope: EDITED_ELSEWHERE[0].get(),
+        },
+    );
     let review = s
         .branches()
         .review(worth_query_host::ReviewTarget::Merge(source))
@@ -102,21 +141,20 @@ fn an_unrelated_history_page_costs_the_same_for_one_or_fifty_children() {
     // Independent homes start with the same cold prefix for both walks.
     let measure = |count: u64, unrelated| {
         let (_home, s, subject) = world(&RamDisk::new(), clock());
-        let batch = edit(&s, |d| {
-            for index in 0..count {
-                d.insert_keyed(&index.to_le_bytes(), part())?;
-            }
-            d.insert(Batch { count })
-        });
+        let batch = apply(&s, InspectOp::SeedBatch { count }).batches[0];
         let line = s
-            .act(Run::fresh(batch, Edit {}), |d, _| {
-                Ok(d.request_answer::<BatchMeasurement>(batch)?.row())
-            })
+            .act(Run::fresh(RequestBatchMeasurement { batch }))
             .and_then(Acted::executed)
             .unwrap()
             .0;
         if unrelated {
-            edit(&s, |d| d.set(subject, Part::COLOR, 3));
+            apply(
+                &s,
+                InspectOp::SetPartColor {
+                    row: subject,
+                    color: 3,
+                },
+            );
         }
         let (cost, _) = s
             .pin()
@@ -132,8 +170,14 @@ fn an_unrelated_history_page_costs_the_same_for_one_or_fifty_children() {
                 Ok(ctx.work().ledger().work_units())
             })
             .unwrap();
-        let last = Row::keyed(SCOPE, &(count - 1).to_le_bytes());
-        edit(&s, |d| d.set(last, Part::LENGTH, 8));
+        let last = Row::keyed(SCOPE, &TextKey(text(&format!("p{}", count - 1)))).unwrap();
+        apply(
+            &s,
+            InspectOp::SetPartLength {
+                row: last,
+                length: 8,
+            },
+        );
         assert_eq!(verdict(&s, line), Retired);
         cost
     };

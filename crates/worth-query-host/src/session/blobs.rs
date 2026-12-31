@@ -1,13 +1,16 @@
 //! Principal-bound staging and reads through disclosed blob fields.
 
-use worth_query_decl::lowering::{BlobSlot, Declares, Entity, FieldRef, WorthEntity, WorthRow};
-use worth_query_decl::EntityRef;
+use worth_query_decl::lowering::{
+    Action, BlobSlot, Declares, Entity, FieldRef, Latest, ProgramScope, WorthAction, WorthEntity,
+    WorthRow, WritableField, WritesField,
+};
+use worth_query_decl::{EntityRef, WorthEmptyAction};
 use worth_relational::StagedBlobId;
 use worth_store::{BlobId, BlobReader};
 use worth_value::Value;
 
 use super::Session;
-use crate::{Error, SnapshotRead};
+use crate::{write::Repeat, Acted, Error, SnapshotRead};
 
 /// A principal-bound resumable blob upload.
 pub struct BlobUpload(worth_home::BlobUpload);
@@ -49,28 +52,31 @@ impl BlobUpload {
     }
 
     /// Durable bytes available for resume of staged upload `id`.
-    pub fn offset<P>(session: &Session<P>, id: StagedBlobId) -> Result<u64, Error> {
+    pub fn offset<P: ProgramScope>(session: &Session<P>, id: StagedBlobId) -> Result<u64, Error> {
         let core = &session.inner.core;
         core.require_open()?;
         Ok(core.rel.upload_offset(session.principal(), id)?)
     }
 
     /// Continue from the durable prefix of staged upload `id`.
-    pub fn resume<P>(session: &Session<P>, id: StagedBlobId) -> Result<Self, Error> {
+    pub fn resume<P: ProgramScope>(session: &Session<P>, id: StagedBlobId) -> Result<Self, Error> {
         let core = &session.inner.core;
         session.admit_staging()?;
         Ok(Self(core.rel.resume_upload(session.principal(), id)?))
     }
 
     /// Release either an unfinished upload or a finished, unattached one.
-    pub fn abort_staged<P>(session: &Session<P>, id: StagedBlobId) -> Result<(), Error> {
+    pub fn abort_staged<P: ProgramScope>(
+        session: &Session<P>,
+        id: StagedBlobId,
+    ) -> Result<(), Error> {
         let core = &session.inner.core;
         session.admit_staging()?;
         Ok(core.rel.abort_upload(session.principal(), id)?)
     }
 }
 
-impl<P> Session<P> {
+impl<P: ProgramScope> Session<P> {
     // Uploads are principal-owned storage. An inert branch may edit
     // its own attachments without gaining authority to dispatch effects.
     fn admit_staging(&self) -> Result<(), Error> {
@@ -85,6 +91,34 @@ impl<P> Session<P> {
         let core = &self.inner.core;
         self.admit_staging()?;
         Ok(BlobUpload(core.rel.begin_upload(self.principal())?))
+    }
+
+    /// Attaches a committed staged blob upload to declared blob `field` of `id`
+    /// under zero-field action `A`, without exposing a `Draft` closure.
+    pub fn attach_blob<A, E, F, const I: u16>(
+        &self,
+        id: EntityRef<E>,
+        field: FieldRef<E, F, I>,
+        staged: StagedBlobId,
+    ) -> Result<Acted<()>, Error>
+    where
+        P: Declares<Entity, E> + Declares<Action, A>,
+        A: WorthAction<Basis = Latest> + WorthEmptyAction + WritesField<E, I>,
+        E: WorthEntity + WritableField<I, A>,
+        F: BlobSlot,
+    {
+        let branch = self.branch()?;
+        let resources = self.resources_ref()?;
+        crate::write::act::<P, A, (), Acted<()>, Error>(
+            &self.inner.core,
+            resources,
+            (branch, self.inner.actor),
+            (id.id(), None, None),
+            None,
+            Repeat::Fresh,
+            &mut |draft| draft.attach_blob(id, field, staged),
+            None,
+        )
     }
 
     /// Opens the attachment at a fresh session head. For a row selected

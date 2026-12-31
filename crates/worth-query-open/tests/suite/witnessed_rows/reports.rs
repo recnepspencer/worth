@@ -76,7 +76,7 @@ pub(super) fn reporting(disk: &RamDisk, readable: &[ScopeKey]) -> (World, Report
     let reports = Reports::default();
     let home = reports.install(settling(disk, false)).open().unwrap().0;
     let world = enroll(home, readable);
-    edit(&world.author, |d| meet(d, world.parts));
+    edit_ops(&world.author, vec![meet_op(world.parts)]);
     (world, reports)
 }
 

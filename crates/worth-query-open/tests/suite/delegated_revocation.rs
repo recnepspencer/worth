@@ -11,7 +11,7 @@ use worth_query_host::{Grant, GrantTarget, Pace, RefusalKind, Session};
 use worth_query_ops::OpsSessionExt;
 
 use super::delegated_grants::{child, reads, refused_on, teams, Teams};
-use super::fixture::org::{organize, owner_grant, staff, Expenses, Org, Team, TEAM_A};
+use super::fixture::org::{organize, owner_grant, staff, Expenses, Org, OrgOp, Organize, TEAM_A};
 use super::fixture::{text, Held, Seen};
 
 /// Ada delegates team A's reads to Bob; Bob's live list of expenses shows
@@ -128,7 +128,15 @@ fn a_protector_of_a_groups_row_manages_its_members() {
         .home
         .session(staff(&teams.home, "hr2", &[Ability::Read, Ability::Write]))
         .unwrap();
-    let ops = organize(&hr, |w| w.insert(Team { name: text("ops") })).unwrap();
+    let ops = organize(
+        &hr,
+        Organize::one(OrgOp::InsertTeam {
+            scope: None,
+            name: text("ops"),
+        }),
+    )
+    .unwrap()
+    .teams[0];
     let team = GrantTarget::Entity(ops.id());
     let carol = teams
         .home

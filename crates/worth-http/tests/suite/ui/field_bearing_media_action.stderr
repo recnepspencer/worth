@@ -15,8 +15,8 @@ help: the trait `WorthEmptyAction` is not implemented for `program::NamedOrder`
 help: the trait `WorthEmptyAction` is implemented for `Order`
   --> tests/suite/ui/program.rs
    |
-   | #[derive(WorthAction)]
-   |          ^^^^^^^^^^^
+   | #[worth_query_host::action(name = "mount.order", writes(Item))]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: required by a bound in `worth_http::router::media::upload::<impl WorthHttpRouter<P>>::blob`
   --> src/router/media/upload.rs
    |
@@ -25,4 +25,4 @@ note: required by a bound in `worth_http::router::media::upload::<impl WorthHttp
 ...
    |             + WorthEmptyAction
    |               ^^^^^^^^^^^^^^^^ required by this bound in `worth_http::router::media::upload::<impl WorthHttpRouter<P>>::blob`
-   = note: this error originates in the derive macro `WorthAction` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the attribute macro `worth_query_host::action` (in Nightly builds, run with -Z macro-backtrace for more info)

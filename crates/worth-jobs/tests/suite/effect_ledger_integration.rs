@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use worth_jobs::{
     Error, HybridWebhookVerifier, IntakeDisposition, JobOptions, JobStatus, OutboundSigner,
-    OutboundWebhooks, WebhookAdmission, WebhookConfig,
+    OutboundWebhooks, WebhookConfig,
 };
 use worth_query_host::{HomeId, Run, MAIN};
 use worth_query_ops::EffectState;
@@ -23,17 +23,15 @@ use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::staging_world::{Import, Staging, BULK};
 use super::webhook_world::{
-    binding, Notify, Partner, PartnerAck, ShipmentNotice, Test as WebhookTest,
-    World as WebhookWorld,
+    binding, Partner, PartnerAck, SendPartnerAck, SendShipmentNotice, ShipmentNotice,
+    Test as WebhookTest, World as WebhookWorld,
 };
 use super::world::{Render, Test, World, LEASE};
 
 fn emit_notice(w: &WebhookWorld, order: u64) -> WebhookTest {
     let session = w.home.session(w.people.partner)?;
     session
-        .try_act::<_, _, Error>(Run::fresh(w.people.partner, Notify {}), |d, _| {
-            Ok(d.send(&ShipmentNotice { order })?)
-        })?
+        .act(Run::fresh(SendShipmentNotice { order }))?
         .executed()?;
     Ok(())
 }
@@ -41,9 +39,7 @@ fn emit_notice(w: &WebhookWorld, order: u64) -> WebhookTest {
 fn emit_ack(w: &WebhookWorld, effect: u64, event: [u8; 32]) -> WebhookTest {
     let session = w.home.session(w.people.partner)?;
     session
-        .try_act::<_, _, Error>(Run::fresh(w.people.partner, Notify {}), |d, _| {
-            Ok(d.send(&PartnerAck { effect, event })?)
-        })?
+        .act(Run::fresh(SendPartnerAck { effect, event }))?
         .executed()?;
     Ok(())
 }
@@ -60,13 +56,10 @@ fn webhook_reply_after_probe_exhaustion_is_admitted_and_confirmed_immediately() 
     );
     let (key_a, key_b) = (signing_key(&a, "exhaust-a")?, signing_key(&b, "exhaust-b")?);
     let notices = OutboundWebhooks::new(&a.ingress, OutboundSigner::new(key_a));
-    let replies = a.ingress.mount::<Partner, _>(
-        WebhookConfig::new(
-            HybridWebhookVerifier::new(key_b.verifying_key().clone()),
-            a.people.partner,
-        ),
-        WebhookAdmission::new(|_, _| Ok(())),
-    )?;
+    let replies = a.ingress.mount::<Partner, _>(WebhookConfig::new(
+        HybridWebhookVerifier::new(key_b.verifying_key().clone()),
+        a.people.partner,
+    ))?;
     let (sent_tx, sent_rx) = std::sync::mpsc::channel();
     let worker = notices.serve::<ShipmentNotice>(
         worth_query_ops::HomeWorkerBuilder::new(&a.home),

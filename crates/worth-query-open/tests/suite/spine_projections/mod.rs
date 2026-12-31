@@ -11,12 +11,14 @@ mod replay_parity;
 mod restored_rows;
 mod undisclosed_projections;
 
+use worth_query_decl::lowering::{Declares, Entity, ProgramScope};
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
-    WorthAction, WorthEntity, WorthIndex,
+    ScopeKey, WorthAction, WorthBinaryValue, WorthEntity, WorthIndex,
 };
 use worth_query_host::{
-    Acted, BranchId, CommitId, Conflict, Error, Home, Run, Session, SnapshotRead, MAIN,
+    Acted, BranchId, CommitId, Conflict, Draft, Error, Home, InstalledAction, Run, Session,
+    SnapshotRead, MAIN,
 };
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
 use worth_value::GraphBreach;
@@ -56,9 +58,191 @@ pub struct Spans;
 #[worth(name = "slate.texts", on = Slot, bm25(title, body))]
 pub struct Texts;
 
+#[derive(Clone, Debug, PartialEq, Eq, WorthBinaryValue)]
+#[worth(name = "slate.op")]
+#[repr(u8)]
+pub enum SlateOp {
+    InsertSlot {
+        a: Option<i64>,
+        b: Option<i64>,
+        start: i64,
+        end: i64,
+        title: BoundedString<32>,
+        body: BoundedString<64>,
+    } = 1,
+    InsertSlotInScope {
+        scope: u64,
+        a: Option<i64>,
+        b: Option<i64>,
+        start: i64,
+        end: i64,
+        title: BoundedString<32>,
+        body: BoundedString<64>,
+    } = 2,
+    SetSlotA {
+        row: EntityRef<Slot>,
+        value: Option<i64>,
+    } = 3,
+    SetSlotB {
+        row: EntityRef<Slot>,
+        value: Option<i64>,
+    } = 4,
+    SetSlotStart {
+        row: EntityRef<Slot>,
+        value: i64,
+    } = 5,
+    SetSlotEnd {
+        row: EntityRef<Slot>,
+        value: i64,
+    } = 6,
+    SetSlotTitle {
+        row: EntityRef<Slot>,
+        value: BoundedString<32>,
+    } = 7,
+    SetSlotBody {
+        row: EntityRef<Slot>,
+        value: BoundedString<64>,
+    } = 8,
+    DeleteSlot {
+        row: EntityRef<Slot>,
+    } = 9,
+    MoveSlotScope {
+        row: EntityRef<Slot>,
+        scope: u64,
+    } = 10,
+    InsertBadge {
+        holder: i64,
+        code: i64,
+        label: BoundedString<32>,
+    } = 11,
+    SetBadgeHolder {
+        row: EntityRef<Badge>,
+        value: i64,
+    } = 12,
+    SetBadgeCode {
+        row: EntityRef<Badge>,
+        value: i64,
+    } = 13,
+    SetBadgeLabel {
+        row: EntityRef<Badge>,
+        value: BoundedString<32>,
+    } = 14,
+}
+
+#[derive(Debug, Default)]
+pub struct SlateOut {
+    pub slots: Vec<EntityRef<Slot>>,
+    pub badges: Vec<EntityRef<Badge>>,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "slate.edit", writes(Slot, Badge))]
-pub struct EditSlate {}
+pub struct EditSlate {
+    pub ops: worth_query_decl::BoundedVec<SlateOp, 4096>,
+}
+
+impl<P> InstalledAction<P> for EditSlate
+where
+    P: ProgramScope + Declares<Entity, Slot> + Declares<Entity, Badge>,
+{
+    type Output = SlateOut;
+    type Refusal = Error;
+
+    fn apply(
+        w: &mut Draft<'_, P, Self>,
+        input: Self,
+        _: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let mut out = SlateOut::default();
+        for op in input.ops.as_slice().iter().cloned() {
+            match op {
+                SlateOp::InsertSlot {
+                    a,
+                    b,
+                    start,
+                    end,
+                    title,
+                    body,
+                } => out.slots.push(w.insert(Slot {
+                    a,
+                    b,
+                    start,
+                    end,
+                    title,
+                    body,
+                })?),
+                SlateOp::InsertSlotInScope {
+                    scope,
+                    a,
+                    b,
+                    start,
+                    end,
+                    title,
+                    body,
+                } => out
+                    .slots
+                    .push(
+                        w.in_scope(ScopeKey::__from_raw_storage(scope))
+                            .insert(Slot {
+                                a,
+                                b,
+                                start,
+                                end,
+                                title,
+                                body,
+                            })?,
+                    ),
+                SlateOp::SetSlotA { row, value } => w.set(row, Slot::A, value)?,
+                SlateOp::SetSlotB { row, value } => w.set(row, Slot::B, value)?,
+                SlateOp::SetSlotStart { row, value } => w.set(row, Slot::START, value)?,
+                SlateOp::SetSlotEnd { row, value } => w.set(row, Slot::END, value)?,
+                SlateOp::SetSlotTitle { row, value } => w.set(row, Slot::TITLE, value)?,
+                SlateOp::SetSlotBody { row, value } => w.set(row, Slot::BODY, value)?,
+                SlateOp::DeleteSlot { row } => w.delete(row)?,
+                SlateOp::MoveSlotScope { row, scope } => {
+                    w.move_scope(row, ScopeKey::__from_raw_storage(scope))?;
+                }
+                SlateOp::InsertBadge {
+                    holder,
+                    code,
+                    label,
+                } => out.badges.push(w.insert(Badge {
+                    holder,
+                    code,
+                    label,
+                    share: 0,
+                })?),
+                SlateOp::SetBadgeHolder { row, value } => w.set(row, Badge::HOLDER, value)?,
+                SlateOp::SetBadgeCode { row, value } => w.set(row, Badge::CODE, value)?,
+                SlateOp::SetBadgeLabel { row, value } => w.set(row, Badge::LABEL, value)?,
+            }
+        }
+        Ok(out)
+    }
+}
+
+pub fn insert_slot_op(row: Slot) -> SlateOp {
+    SlateOp::InsertSlot {
+        a: row.a,
+        b: row.b,
+        start: row.start,
+        end: row.end,
+        title: row.title,
+        body: row.body,
+    }
+}
+
+pub fn insert_slot_in_scope_op(scope: ScopeKey, row: Slot) -> SlateOp {
+    SlateOp::InsertSlotInScope {
+        scope: scope.get(),
+        a: row.a,
+        b: row.b,
+        start: row.start,
+        end: row.end,
+        title: row.title,
+        body: row.body,
+    }
+}
 
 worth_program! {
     pub struct Slate;
@@ -106,24 +290,18 @@ pub fn keyed(a: i64, b: i64, title: &str) -> Slot {
     }
 }
 
-/// Runs `edit` as one committed action of `session`; answers its commit.
-pub fn edit<R>(
-    session: &Session<Slate>,
-    edit: impl Fn(&mut worth_query_host::Draft<'_, Slate, EditSlate>) -> Result<R, Error>,
-) -> Result<(R, CommitId), Error> {
+/// Runs `ops` as one committed action of `session`; answers its commit.
+pub fn edit(session: &Session<Slate>, ops: Vec<SlateOp>) -> Result<(SlateOut, CommitId), Error> {
     let (answer, committed) = session
-        .act(Run::fresh(session.principal(), EditSlate {}), |draft, _| {
-            edit(draft)
-        })
+        .act(Run::fresh(EditSlate {
+            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+        }))
         .and_then(Acted::executed)?;
     Ok((answer, committed.commit().unwrap()))
 }
 
 pub fn insert(session: &Session<Slate>, row: Slot) -> EntityRef<Slot> {
-    let row = std::cell::RefCell::new(Some(row));
-    edit(session, |w| w.insert(row.borrow_mut().take().unwrap()))
-        .unwrap()
-        .0
+    edit(session, vec![insert_slot_op(row)]).unwrap().0.slots[0]
 }
 
 /// Forks `feature` off the session's branch; the session stays put.
@@ -193,18 +371,35 @@ fn a_scope_move_transfers_composite_claims_and_indexes_at_both_cluster_distances
         grant(&home, ("write", editor.principal()), EDITOR, target);
         let reader = home.session(who).unwrap();
         let row = insert(&editor, keyed(1, 2, "parcel"));
-        let (other, _) = edit(&editor, |w| {
-            w.in_scope(scope).insert(keyed(1, 2, "existing"))
-        })
-        .unwrap();
-        let refused = edit(&editor, |w| w.move_scope(row, scope)).unwrap_err();
+        let other = edit(
+            &editor,
+            vec![insert_slot_in_scope_op(scope, keyed(1, 2, "existing"))],
+        )
+        .unwrap()
+        .0
+        .slots[0];
+        let refused = edit(
+            &editor,
+            vec![SlateOp::MoveSlotScope {
+                row,
+                scope: scope.get(),
+            }],
+        )
+        .unwrap_err();
         assert!(is_unique_refusal(&refused), "{refused:?}");
         assert!(found(&reader, "parcel").is_empty());
         assert_eq!(stabbed(&reader, 0), [other.id()]);
-        edit(&editor, |w| w.delete(other)).unwrap();
+        edit(&editor, vec![SlateOp::DeleteSlot { row: other }]).unwrap();
         let branch = fork(&editor);
         on(&editor, branch, || {
-            edit(&editor, |w| w.move_scope(row, scope)).unwrap();
+            edit(
+                &editor,
+                vec![SlateOp::MoveSlotScope {
+                    row,
+                    scope: scope.get(),
+                }],
+            )
+            .unwrap();
         });
         insert(&editor, keyed(8, 9, "other"));
         let (conflicts, merged) = merge(&editor, branch);
@@ -213,9 +408,10 @@ fn a_scope_move_transfers_composite_claims_and_indexes_at_both_cluster_distances
         assert_eq!(found(&reader, "parcel"), [row.id()]);
         assert_eq!(stabbed(&reader, 0), [row.id()]);
         insert(&editor, keyed(1, 2, "released"));
-        let duplicate = edit(&editor, |w| {
-            w.in_scope(scope).insert(keyed(1, 2, "duplicate"))
-        })
+        let duplicate = edit(
+            &editor,
+            vec![insert_slot_in_scope_op(scope, keyed(1, 2, "duplicate"))],
+        )
         .unwrap_err();
         assert!(is_unique_refusal(&duplicate));
     }

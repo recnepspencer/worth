@@ -15,7 +15,7 @@ use worth_query_decl::lowering::{
     FieldRef, WorthAction, WorthEntity, WritableField, WritesField,
 };
 use worth_query_decl::{EntityRef, WorthEmptyAction, WorthProgram};
-use worth_query_host::{BlobUpload, BranchId, Run, Session, StagedBlobId};
+use worth_query_host::{BlobUpload, BranchId, Session, StagedBlobId};
 use zeroize::Zeroizing;
 
 type Resolve<E> = dyn Fn(&QueryParams) -> Result<(BranchId, EntityRef<E>), Error> + Send + Sync;
@@ -53,7 +53,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         A: WorthAction<Basis = worth_query_decl::lowering::Latest>
             + WorthEmptyAction
             + WritesField<E, I>,
-        E: WorthEntity + WritableField<I> + 'static,
+        E: WorthEntity + WritableField<I, A> + 'static,
         F: BlobSlot + 'static,
     {
         let route = Destination {
@@ -99,7 +99,7 @@ impl Destination {
         A: WorthAction<Basis = worth_query_decl::lowering::Latest>
             + WorthEmptyAction
             + WritesField<E, I>,
-        E: WorthEntity + WritableField<I> + 'static,
+        E: WorthEntity + WritableField<I, A> + 'static,
         F: BlobSlot + 'static,
     {
         if branch != session.branch()? {
@@ -132,12 +132,8 @@ impl Destination {
             field.name(),
             session,
             move |session, staged| {
-                crate::router::acted_error(
-                    session.act(Run::fresh(id, A::empty()), |draft, _| {
-                        draft.attach_blob(id, field, staged)
-                    })?,
-                )
-                .map(drop)
+                crate::router::acted_error(session.attach_blob::<A, E, F, I>(id, field, staged)?)
+                    .map(drop)
             },
         )
     }

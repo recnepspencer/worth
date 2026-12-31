@@ -39,9 +39,12 @@ fn consolidate(s: &User, m: &Market, t: EntityRef<Trade>) -> Result {
     )?;
     check(NameStanding::Choose, 2)?;
     let child = lot_name(s, 8)?;
-    s.act(Run::fresh(pick.id(), BookHedge), |d, _| {
-        d.set(pick, Hedge::TARGET_LOT, child)
-    })?
+    s.act(Run::fresh(BookHedge {
+        op: HedgeOp::Retarget {
+            hedge: pick,
+            target_lot: child,
+        },
+    }))?
     .executed()?;
     check(NameStanding::Live, 1)?;
     allocate(
@@ -157,15 +160,15 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
     );
     let period = begin_period(&desk, run, q, Label::new("December")?)?;
     let (note, _) = desk
-        .act(Run::fresh(period.id(), AnnotatePeriod), |d, _| {
-            d.insert(PeriodNote {
+        .act(Run::fresh(AnnotatePeriod {
+            op: AnnotateOp::Add {
                 period,
                 text: Label::new("reconciled")?,
-            })
-        })?
+            },
+        }))?
         .executed()?;
     let signoff = reviewed(&risk, period, 4000, 17)?;
-    let plan = desk.plan_action(period, CloseAccountingPeriod { signoff })?;
+    let plan = desk.plan_action(CloseAccountingPeriod { period, signoff })?;
     a.branches().approve(plan.proposal())?;
     assert_eq!(
         close_period(&desk, &plan)
@@ -195,11 +198,12 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
     close_period(&desk, &plan)?.executed()?;
     assert_eq!(desk.pin()?.row(period)?.state, PeriodState::Closed);
     assert!(matches!(
-        desk.act(Run::fresh(note.id(), AnnotatePeriod), |d, _| d.set(
-            note,
-            PeriodNote::TEXT,
-            Label::new("changed")?
-        )),
+        desk.act(Run::fresh(AnnotatePeriod {
+            op: AnnotateOp::Edit {
+                note,
+                text: Label::new("changed")?,
+            },
+        })),
         Err(ref err) if err.code() == "REL_FROZEN"
     ));
     assert_eq!(desk.pin()?.row(note)?.text.as_str(), "reconciled");

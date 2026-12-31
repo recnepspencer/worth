@@ -16,6 +16,7 @@ fn restore_through_reads_a_transient_blob_after_its_last_history_branch_is_delet
                 },
             ),
         ))
+        .provide(BankHooks::default())
         .open()
         .unwrap()
         .0;
@@ -31,7 +32,7 @@ fn restore_through_reads_a_transient_blob_after_its_last_history_branch_is_delet
         let original = b"short lived collateral";
         let middle = attach(&teller, account, original);
         attach(&teller, account, b"replacement");
-        act::<Teller, _>(&teller, |w| w.set(account, Account::COLLATERAL, None)).unwrap();
+        act_teller(&teller, [BankOp::ClearAccountCollateral { account }]).unwrap();
         // Undo parks that future on a history branch. Diverge on MAIN,
         // then force the one-line retention policy to delete the old future.
         for _ in 0..3 {
@@ -41,7 +42,7 @@ fn restore_through_reads_a_transient_blob_after_its_last_history_branch_is_delet
                 .unwrap();
         }
         let old = teller.history().lines().unwrap()[0].line();
-        act::<Teller, _>(&teller, |w| w.add(account, Account::BALANCE, 2)).unwrap();
+        act_teller(&teller, [BankOp::AddAccountBalance { account, delta: 2 }]).unwrap();
         teller
             .history()
             .undo(&teller.branch_head().unwrap())
@@ -64,6 +65,7 @@ fn restore_through_reads_a_transient_blob_after_its_last_history_branch_is_delet
                 RamMedia::new(&RamDisk::new()),
                 config(),
             ))
+            .provide(BankHooks::default())
             .recovery_source(worth_query_open::RecoveryOptions::new(
                 HOME,
                 plan.request.deployment,

@@ -37,8 +37,10 @@ const ONE: QuorumExpr = QuorumExpr::AtLeast {
 };
 
 #[derive(WorthAction)]
-#[worth(name = "ap.close", writes(Book), quorum = ONE, approves = CloseCase)]
-pub struct Close;
+#[worth(name = "ap.close", subject = book, writes(Book), quorum = ONE, approves = CloseCase)]
+pub struct Close {
+    pub book: EntityRef<Book>,
+}
 
 worth_program! {
     pub struct Ap;
@@ -48,7 +50,7 @@ worth_program! {
 }
 
 fn wrong_plan_subject(session: &Session<Ap>, other: EntityRef<Other>) {
-    let _ = session.plan_action(other, Close);
+    let _ = session.plan_action(Close { book: other });
 }
 
 fn main() {}

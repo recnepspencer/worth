@@ -14,7 +14,7 @@ use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::ops::Answer;
 use super::plan::Plan;
-use super::program::{Doc, Docs, Edit, FiledIn};
+use super::program::{Doc, Docs, InsertDoc};
 use super::world::World;
 
 /// What must survive a crash unchanged.
@@ -135,11 +135,11 @@ pub fn fault(
     let folder = faulty.ids.folders[0];
     let inserted = faulty
         .editor
-        .act(Run::fresh(faulty.editor.principal(), Edit {}), |w, _| {
-            let doc = w.insert(Doc { size, cost: 2 })?;
-            w.relate::<FiledIn>(doc, folder)?;
-            Ok(doc)
-        })
+        .act(Run::fresh(InsertDoc {
+            folder,
+            size,
+            cost: 2,
+        }))
         .and_then(Acted::executed);
     let world = reopen(faulty, (plan, twin), None);
     let landed = editor_docs(&world);

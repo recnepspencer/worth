@@ -23,7 +23,7 @@ use worth_relational::{
 };
 
 /// The session's branch operations.
-pub struct SessionBranches<'s, P> {
+pub struct SessionBranches<'s, P: worth_query_decl::lowering::ProgramScope> {
     pub(super) session: &'s Session<P>,
     pub(super) intent: crate::BranchIntent,
     pub(super) proof: Option<&'s crate::FreshAuthProof>,
@@ -54,7 +54,7 @@ fn fork_named(
     Ok(core.rel.fork(from, plan, ForkNote::Name(name.to_owned()))?)
 }
 
-impl<'s, P> SessionBranches<'s, P> {
+impl<'s, P: worth_query_decl::lowering::ProgramScope> SessionBranches<'s, P> {
     pub(super) fn new(session: &'s Session<P>) -> Self {
         Self {
             session,

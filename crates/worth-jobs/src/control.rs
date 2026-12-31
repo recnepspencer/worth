@@ -17,7 +17,7 @@ pub enum Heartbeat {
     Cancelling,
 }
 
-fn require_requester<P, const WRITE: bool>(
+fn require_requester<P: worth_query_decl::lowering::ProgramScope, const WRITE: bool>(
     run: &JobRun,
     d: &mut GovernanceTx<'_, P, WRITE>,
     caller: EntityId,

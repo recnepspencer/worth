@@ -47,8 +47,10 @@ pub(super) fn in_directory(name: &str, test: impl FnOnce(&Path) -> Test) -> Test
 /// An identity home in directory `path`, on `clock`.
 pub(super) fn directory_home(path: &Path, clock: &Arc<ManualClock>) -> Test<Home<Identity>> {
     let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([3; 32]));
+    let custody = Arc::new(Custody::new()?).key_custody();
     Ok(
         worth_query_open::HomeBuilder::directory(path, DirectoryMode::CreateOnly, config)
+            .provide(custody)
             .open()?
             .0,
     )

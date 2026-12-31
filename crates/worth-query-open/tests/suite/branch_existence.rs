@@ -10,9 +10,7 @@ use worth_query_host::{
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsSessionBranchesExt;
 
-use super::fixture::{
-    config, editor_home, entrant, grant, open_on, part, principal, Cad, Edit, EDITOR,
-};
+use super::fixture::{config, editor_home, entrant, grant, open_on, principal, Cad, EDITOR};
 
 /// The ability a refusal says `who` lacked on `branch`, after checking it
 /// names that principal and that branch and nothing else.
@@ -176,9 +174,12 @@ fn a_session_shut_out_of_its_own_line_learns_nothing_of_a_truncated_one() {
     let set = |y: i64| {
         let name = format!("bolt {y}");
         editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                w.insert(part(&name, 0, y))
-            })
+            .act(Run::fresh(crate::suite::fixture::InsertPart {
+                scope: None,
+                name: crate::suite::fixture::text(&name),
+                x: 0,
+                y,
+            }))
             .and_then(Acted::executed)
             .unwrap();
     };

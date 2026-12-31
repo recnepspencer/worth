@@ -8,23 +8,26 @@ use std::collections::BTreeSet;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::{BoundedString, SpatialBox};
-use worth_query_host::{Acted, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Run, Session};
 use worth_query_ops::SetProbe;
 
 use super::fixture::{
-    editor_home, principal, text, Cad, Edit, Region, RegionsByArea, RegionsByTag, VIEWER,
+    editor_home, principal, text, Cad, CadOp, CadOps, EditCad, Region, RegionsByArea, RegionsByTag,
+    VIEWER,
 };
 
 fn region(session: &Session<Cad>, name: &str, (min, max): ([f64; 2], [f64; 2]), tags: &[&str]) {
-    let row = || Region {
-        name: text(name),
-        area: SpatialBox::new(min, max).unwrap(),
-        tags: tags.iter().map(|tag| text(tag)).collect::<BTreeSet<_>>(),
-    };
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert(row())
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::InsertRegion {
+                    scope: None,
+                    name: text(name),
+                    area: SpatialBox::new(min, max).unwrap(),
+                    tags: tags.iter().map(|tag| text(tag)).collect::<BTreeSet<_>>(),
+                }],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
 }

@@ -2,9 +2,11 @@
 
 use worth_query_host::{NameSelection, PinnedSnapshot, ResolvedName, Side, SnapshotRead, MAIN};
 use worth_query_open::RamDisk;
-use worth_query_ops::{OpsConflictReviewExt, OpsDraftAdvancedExt, OpsReadExt};
+use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
-use super::super::{edit, open, ordinal, setup, split, Lots, Names, Parcel, Role};
+use super::super::{
+    open, run, setup, split, InsertEight, InsertPair, Lots, NestedGrandchild, Role, SplitInsertPair,
+};
 use super::{symbolic_holders, vector};
 
 #[test]
@@ -22,13 +24,17 @@ fn repeat(side: Side) -> Vec<u8> {
     let fork = branches.create("alternate").unwrap();
     let local = split(&s, parent, a, b, false);
     branches.switch(fork).unwrap();
-    let (incoming, c, d) = edit(&s, |w| {
-        let c = w.insert(Parcel { area: 7 })?;
-        let d = w.insert(Parcel { area: 13 })?;
-        let names =
-            w.split_entity::<Names, _>(parent, Role::End, &[(ordinal(8), c), (ordinal(9), d)])?;
-        Ok((names, c, d))
-    })
+    let (incoming, c, d) = run(
+        &s,
+        SplitInsertPair {
+            parent: parent.id(),
+            role: Role::End as u16,
+            left_area: 7,
+            left_index: 8,
+            right_area: 13,
+            right_index: 9,
+        },
+    )
     .unwrap();
     branches.switch(MAIN).unwrap();
     let initial = branches
@@ -43,9 +49,14 @@ fn repeat(side: Side) -> Vec<u8> {
         .unwrap();
     assert_eq!(s.pin().unwrap().name_of(c.id()).unwrap(), None);
     branches.switch(fork).unwrap();
-    let (e, f) = edit(&s, |w| {
-        Ok((w.insert(Parcel { area: 2 })?, w.insert(Parcel { area: 5 })?))
-    })
+    let (e, f) = run(
+        &s,
+        InsertPair {
+            scope: None,
+            a: 2,
+            b: 5,
+        },
+    )
     .unwrap();
     let nested = split(&s, incoming[0], e, f, false);
     branches.switch(MAIN).unwrap();
@@ -137,26 +148,17 @@ fn reverting_a_nested_split_disputes_the_nearest_shared_parent() {
     let home = open(&RamDisk::new());
     let (s, outer, [_, p, sibling]) = setup(&home);
     let pair = split(&s, outer, p, sibling, false);
-    let [a, b, c, d, e, f, x, y] = edit(&s, |w| {
-        let mut row = || w.insert(Parcel { area: 1 });
-        Ok([
-            row()?,
-            row()?,
-            row()?,
-            row()?,
-            row()?,
-            row()?,
-            row()?,
-            row()?,
-        ])
-    })
-    .unwrap();
-    let grandchild = edit(&s, |w| {
-        let child =
-            w.split_entity::<Names, _>(pair[0], Role::Side, &[(ordinal(1), a), (ordinal(2), b)])?
-                [0];
-        Ok(w.split_entity::<Names, _>(child, Role::Side, &[(ordinal(3), c), (ordinal(4), d)])?[0])
-    })
+    let [a, b, c, d, e, f, x, y] = run(&s, InsertEight { area: 1 }).unwrap();
+    let grandchild = run(
+        &s,
+        NestedGrandchild {
+            parent: pair[0].id(),
+            a,
+            b,
+            c,
+            d_row: d,
+        },
+    )
     .unwrap();
     let original = s.pin().unwrap().commit();
     let branches = s.branches();

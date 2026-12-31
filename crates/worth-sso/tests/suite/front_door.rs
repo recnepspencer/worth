@@ -2,12 +2,13 @@
 //! home: requests and `/ws` streams over the byte pipe, on one clock the
 //! test moves.
 use super::fixture::*;
-use bank_program::{Account, Bank, Board, Customer, EntityRef, Update};
+use bank_program::{Account, Bank, BankOp, Board, EntityRef, RatesHook, Update};
 use std::time::Duration;
 use worth_http::{
     ConnectionId, DescribableCodec, HttpLimits, JsonPage, QueryCodec, Reactor, WorthBin,
     WorthFrame, WorthHttpRouter, WorthHttpServer,
 };
+use worth_query_decl::BoundedVec;
 use worth_query_decl::{Ability, EntityId, Rights, ScopeKey};
 use worth_query_host::{Grant, GrantTarget, Home, HomeId, Pace, Run, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
@@ -76,24 +77,41 @@ impl World {
         );
         let (home, _) =
             worth_query_open::HomeBuilder::<Bank>::new(RamMedia::new(&RamDisk::new()), config)
+                .provide(RatesHook::default())
                 .open()?;
         let clerk = member(&home, &subject(CLERK).principal_key(), CLERK)?;
         member(&home, &subject(TELLER).principal_key(), TELLER)?;
-        let account = home
-            .session(clerk)?
-            .act(Run::fresh(clerk, Update {}), |d, _| {
-                d.in_scope(SCOPE);
-                let owner = d.insert(Customer { number: 1 })?;
-                d.insert(Account {
-                    owner,
-                    region: 4,
-                    balance: 50,
-                    note: 9,
-                    tax: 42,
-                })
-            })?
-            .executed()?
-            .0;
+        let session = home.session(clerk)?;
+        let owner = EntityRef::new(
+            session
+                .act(Run::fresh(Update {
+                    scope: None,
+                    ops: BoundedVec::new(vec![BankOp::InsertCustomer { number: 1 }])?,
+                }))?
+                .executed()?
+                .0
+                .into_iter()
+                .next()
+                .ok_or("missing customer")?,
+        )?;
+        let account = EntityRef::new(
+            session
+                .act(Run::fresh(Update {
+                    scope: None,
+                    ops: BoundedVec::new(vec![BankOp::InsertAccount {
+                        owner,
+                        region: 4,
+                        balance: 50,
+                        note: 9,
+                        tax: 42,
+                    }])?,
+                }))?
+                .executed()?
+                .0
+                .into_iter()
+                .next()
+                .ok_or("missing account")?,
+        )?;
         let mut routes = WorthHttpRouter::<Bank>::new();
         routes.paced_query::<Board, Page>("/board", Pace::immediate())?;
         let credentials = credentials(&idp)?;
@@ -111,9 +129,13 @@ impl World {
     pub fn set_balance(&self, balance: i64) -> Test {
         self.home
             .session(self.clerk)?
-            .act(Run::fresh(self.clerk, Update {}), |d, _| {
-                d.set(self.account, Account::BALANCE, balance)
-            })?
+            .act(Run::fresh(Update {
+                scope: None,
+                ops: BoundedVec::new(vec![BankOp::SetBalance {
+                    account: self.account,
+                    balance,
+                }])?,
+            }))?
             .executed()?;
         Ok(())
     }

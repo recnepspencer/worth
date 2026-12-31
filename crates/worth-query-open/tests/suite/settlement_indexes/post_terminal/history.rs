@@ -51,18 +51,20 @@ fn pages_after_a_journey(workers: usize) -> Vec<u8> {
     let home = tiling(&disk, workers, &plan).unwrap();
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let track = track(&s, 1);
-    let (tiles, late) = arrange(&s, |d| {
-        let tiles = [
-            d.insert(tile(track, 0, 0.1))?,
-            d.insert(tile(track, 100, 0.5))?,
-        ];
-        // Three independent subjects meet in the first tile.
-        d.insert(booking(track, 9, 5, 35, 0.1))?;
-        d.insert(booking(track, 4, 8, 12, 0.1))?;
-        let late = d.insert(booking(track, 1, 25, 31, 0.5))?;
-        Ok((tiles, late))
-    })
+    let seeded = arrange(
+        &s,
+        [
+            tile_op(track, 0, 0.1),
+            tile_op(track, 100, 0.5),
+            // Three independent subjects meet in the first tile.
+            booking_tiling_op(track, 9, 5, 35, 0.1),
+            booking_tiling_op(track, 4, 8, 12, 0.1),
+            booking_tiling_op(track, 1, 25, 31, 0.5),
+        ],
+    )
     .unwrap();
+    let tiles = [seeded.tiles[0], seeded.tiles[1]];
+    let late = seeded.bookings[2];
     let overlaps = |at: usize| {
         let pin = s.pin().unwrap();
         pin.output::<Fill>(tiles[at]).unwrap().unwrap()
@@ -73,16 +75,25 @@ fn pages_after_a_journey(workers: usize) -> Vec<u8> {
     assert_eq!(rolled(&s, track), (70, 4));
     let all = [(5, vec![5, 35]), (8, vec![8, 12]), (25, vec![25, 31])];
     assert_eq!(caps(&s), all);
-    arrange(&s, |d| {
-        d.set(late, Booking::START, 108)?;
-        d.set(late, Booking::END, 112)
-    })
+    arrange(
+        &s,
+        [
+            TilingOp::SetBookingStart {
+                booking: late,
+                start: 108,
+            },
+            TilingOp::SetBookingEnd {
+                booking: late,
+                end: 112,
+            },
+        ],
+    )
     .unwrap();
     let moved = [(0, 2, 34), (20, 1, 30), (100, 1, 4), (120, 0, 0)];
     assert_eq!(filled(&s), moved);
     assert_eq!((overlaps(0), overlaps(1)), (vec![2, 5], vec![1, 108]));
     assert_eq!(rolled(&s, track), (68, 4));
-    arrange(&s, |d| d.delete(late)).unwrap();
+    arrange(&s, [TilingOp::DeleteBooking { booking: late }]).unwrap();
     assert_eq!(caps(&s), all[..2]);
     assert_eq!(rolled(&s, track), (64, 3));
     s.history().undo(&s.branch_head().unwrap()).unwrap();
@@ -108,21 +119,34 @@ fn one_changed_piece_wakes_only_its_own_caps_and_the_tiles_it_touches() {
     let home = tiling(&RamDisk::new(), 8, &plan).unwrap();
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let (track, other) = (track(&s, 1), track(&s, 2));
-    let (mover, far) = arrange(&s, |d| {
-        for start in [0, 100, 200, 300] {
-            d.insert(tile(track, start, start as f64))?;
-        }
-        d.insert(tile(other, 0, 0.0))?;
-        for start in [5, 205, 305] {
-            d.insert(booking(track, start as u64, start, start + 30, 0.0))?;
-        }
-        let mover = d.insert(booking(track, 1, 105, 135, 100.0))?;
-        Ok((mover, d.insert(tile(track, 900, 900.0))?))
-    })
-    .unwrap();
+    let mut ops = Vec::new();
+    for start in [0, 100, 200, 300] {
+        ops.push(tile_op(track, start, start as f64));
+    }
+    ops.push(tile_op(other, 0, 0.0));
+    for start in [5, 205, 305] {
+        ops.push(booking_tiling_op(
+            track,
+            start as u64,
+            start,
+            start + 30,
+            0.0,
+        ));
+    }
+    ops.push(booking_tiling_op(track, 1, 105, 135, 100.0));
+    ops.push(tile_op(track, 900, 900.0));
+    let seeded = arrange(&s, ops).unwrap();
+    let (mover, far) = (seeded.bookings[3], seeded.tiles[5]);
     plan.woken();
     // Both ends stay inside the same buckets, whose lengths still change.
-    arrange(&s, |d| d.set(mover, Booking::END, 136)).unwrap();
+    arrange(
+        &s,
+        [TilingOp::SetBookingEnd {
+            booking: mover,
+            end: 136,
+        }],
+    )
+    .unwrap();
     let local = [
         (PlaceW, 105),
         (CutW, 105),
@@ -132,21 +156,40 @@ fn one_changed_piece_wakes_only_its_own_caps_and_the_tiles_it_touches() {
     ];
     assert_eq!(plan.woken(), local);
     // The other owner's tile covers the same time and area.
-    arrange(&s, |d| d.insert(booking(other, 1, 5, 35, 0.0))).unwrap();
+    arrange(&s, [booking_tiling_op(other, 1, 5, 35, 0.0)]).unwrap();
     assert_eq!(
         plan.woken(),
         [(PlaceW, 5), (CutW, 5), (SealW, 5), (FillW, 0), (RollW, 0)]
     );
     // Hits sort by rank, so a reorder reaches the one tile that holds this
     // piece. Its buckets come out equal and stop there.
-    arrange(&s, |d| d.set(mover, Booking::POSITION, 800)).unwrap();
+    arrange(
+        &s,
+        [TilingOp::SetBookingPosition {
+            booking: mover,
+            position: 800,
+        }],
+    )
+    .unwrap();
     assert_eq!(plan.woken(), local[..4]);
     // Leaving one tile for another wakes the two, not those between.
-    arrange(&s, |d| {
-        d.set(mover, Booking::AREA, area(300.0))?;
-        d.set(mover, Booking::START, 306)?;
-        d.set(mover, Booking::END, 334)
-    })
+    arrange(
+        &s,
+        [
+            TilingOp::SetBookingArea {
+                booking: mover,
+                area: area(300.0),
+            },
+            TilingOp::SetBookingStart {
+                booking: mover,
+                start: 306,
+            },
+            TilingOp::SetBookingEnd {
+                booking: mover,
+                end: 334,
+            },
+        ],
+    )
     .unwrap();
     let tiles: Vec<_> = plan
         .woken()
@@ -154,7 +197,7 @@ fn one_changed_piece_wakes_only_its_own_caps_and_the_tiles_it_touches() {
         .filter(|(writer, _)| *writer == FillW)
         .collect();
     assert_eq!(tiles, [(FillW, 100), (FillW, 300)]);
-    arrange(&s, |d| d.delete(far)).unwrap();
+    arrange(&s, [TilingOp::DeleteTile { tile: far }]).unwrap();
     assert_eq!(plan.woken(), [(RollW, 0)]);
 }
 
@@ -167,15 +210,18 @@ fn staged_rows_and_their_gaps_survive_a_checkpoint_and_a_crash() {
         let who = principal(&home, "editor", EDITOR);
         let s = home.session(who).unwrap();
         let track = track(&s, 1);
-        arrange(&s, |d| {
-            d.insert(tile(track, 0, 0.1))?;
-            d.insert(tile(track, 100, 0.5))?;
-            d.insert(booking(track, 2, 5, 35, 0.1))
-        })
+        arrange(
+            &s,
+            [
+                tile_op(track, 0, 0.1),
+                tile_op(track, 100, 0.5),
+                booking_tiling_op(track, 2, 5, 35, 0.1),
+            ],
+        )
         .unwrap();
         worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
         // This commit is only in the log.
-        arrange(&s, |d| d.insert(booking(track, 1, 8, 12, 0.1))).unwrap();
+        arrange(&s, [booking_tiling_op(track, 1, 8, 12, 0.1)]).unwrap();
         let before = (filled(&s), caps(&s), rolled(&s, track));
         assert_eq!(before.2, (64, 3));
         drop(s);
@@ -189,7 +235,7 @@ fn staged_rows_and_their_gaps_survive_a_checkpoint_and_a_crash() {
         assert_eq!((filled(&s), caps(&s), rolled(&s, track)), before);
         assert!(plan.woken().is_empty());
         // The empty tile kept its gap, and the filled one did not wake.
-        arrange(&s, |d| d.insert(booking(track, 3, 125, 135, 0.5))).unwrap();
+        arrange(&s, [booking_tiling_op(track, 3, 125, 135, 0.5)]).unwrap();
         let woken = plan.woken();
         assert!(woken.contains(&(FillW, 100)) && !woken.contains(&(FillW, 0)));
         assert_eq!(rolled(&s, track), (74, 4));

@@ -30,13 +30,14 @@ fn attaching_a_raster_is_an_edit_and_session_open_selects_the_current_field() {
         .into_vec();
         let mut writer = s.upload_blob().unwrap();
         writer.push(&bytes).unwrap();
-        let ticket = writer.commit().unwrap();
-        s.act(Run::fresh(face, Edit {}), |w, _| {
-            w.attach_blob(face, Face::RASTER, ticket)
-        })
-        .unwrap()
-        .executed()
+        let ticket = worth_query_decl::InlineBytes::new(
+            encode_column(&writer.commit().unwrap()).unwrap().into_vec(),
+        )
         .unwrap();
+        s.act(Run::fresh(AttachRaster { face, ticket }))
+            .unwrap()
+            .executed()
+            .unwrap();
         bytes
     };
     let first = attach(1);

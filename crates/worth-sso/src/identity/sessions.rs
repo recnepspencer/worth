@@ -2,9 +2,14 @@
 //! which only the newest may rotate it. Attempting rotation with any older
 //! one ends the family. Read-only authentication refuses it without a write.
 use super::{
-    ledger::{end, ended, logouts, sign_out, Ledger, EPOCH},
-    program::{IdentityStore, Record},
-    records::{bytes, key, Family, RefreshGrant, AUDIENCE, USED_REFRESH},
+    ledger::{
+        end_action, ended, logouts, read_family, sign_out_action, NonceReader, RecordReader, EPOCH,
+    },
+    program::IdentityStore,
+    records::{
+        bytes, key, Counter, Family, GovCounter, RefreshGrant, RevocationEntry, WorkloadFamily,
+        AUDIENCE, PRINCIPAL_KEY, USED_REFRESH,
+    },
     revocation::Login,
     subjects::require_active,
     IdentityHome, SubjectId,
@@ -12,13 +17,13 @@ use super::{
 use crate::{
     claims::{TokenClaims, MAX_ACCESS_TTL},
     codec::encode,
-    grant::RefreshTokenDigest,
     Error, RefreshTokenSecret,
 };
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use std::time::Duration;
+use worth_query_decl::lowering::{Reads, Writes};
 use worth_query_decl::{BoundedString, InlineBytes, PurposeId, Timestamp};
-use worth_query_host::Draft;
+use worth_query_host::{Draft, Run};
 use worth_query_ops::OpsDraftAdvancedExt;
 
 /// Who signs in, for what, and for how long.
@@ -52,7 +57,7 @@ pub struct IssuedSession {
 
 /// A sign-in's terms, as the identity home stores them.
 pub(super) struct Terms {
-    pub subject: InlineBytes<{ super::records::PRINCIPAL_KEY }>,
+    pub subject: InlineBytes<PRINCIPAL_KEY>,
     pub purpose: Option<u32>,
     pub audience: BoundedString<AUDIENCE>,
     pub ttl: u64,
@@ -111,18 +116,21 @@ pub(super) fn draw_family_id() -> Result<[u8; 16], Error> {
 
 /// Begins family `id` of `terms` in this attempt, rotated next by
 /// `refresh`.
-pub(super) fn begin(
-    w: &mut Draft<'_, IdentityStore, Record>,
+pub(super) fn begin<A>(
+    w: &mut Draft<'_, IdentityStore, A>,
     terms: &Terms,
     id: [u8; 16],
-    refresh: RefreshTokenDigest,
+    refresh: InlineBytes<48>,
     now: Timestamp,
-) -> Result<Family, Error> {
+) -> Result<Family, Error>
+where
+    A: Reads<Counter> + Reads<GovCounter> + Writes<Family> + Writes<RefreshGrant>,
+{
     let family = Family {
         family: bytes(&id)?,
         subject: terms.subject.clone(),
         generation: 0,
-        refresh: bytes(&refresh.to_bytes())?,
+        refresh,
         purpose: terms.purpose,
         audience: terms.audience.clone(),
         logout: logouts(terms.subject.as_bytes()).count(w)?,
@@ -142,10 +150,105 @@ fn grant_of(family: &Family) -> Result<RefreshGrant, Error> {
     })
 }
 
-enum Rotation {
+pub(crate) enum Rotation {
     Rotated(Family),
     /// A used token came back, and its family ended in this commit.
     Reused,
+}
+
+#[worth_query_host::action(
+    name = "worth.sso.issue_session",
+    reads(Counter, GovCounter),
+    writes(Family, RefreshGrant)
+)]
+pub(crate) fn issue_session_action(
+    w: &mut Draft<'_, IdentityStore, IssueSessionAction>,
+    family_id_bytes: InlineBytes<16>,
+    subject: InlineBytes<PRINCIPAL_KEY>,
+    purpose: Option<u32>,
+    audience: BoundedString<AUDIENCE>,
+    ttl: u64,
+    refresh_ttl: u64,
+    refresh_digest: InlineBytes<48>,
+) -> Result<(Family, Timestamp), Error> {
+    require_active(w, subject.as_bytes())?;
+    let now = w.now()?;
+    let id: [u8; 16] = family_id_bytes
+        .as_bytes()
+        .try_into()
+        .map_err(|_| Error::SessionRefused)?;
+    let terms = Terms {
+        subject,
+        purpose,
+        audience,
+        ttl,
+        refresh_ttl,
+    };
+    let family = begin(w, &terms, id, refresh_digest, now)?;
+    Ok((family, now))
+}
+
+#[worth_query_host::action(
+    name = "worth.sso.rotate_refresh",
+    reads(WorkloadFamily, GovCounter),
+    writes(RefreshGrant, Family, Counter, RevocationEntry)
+)]
+pub(crate) fn rotate_refresh_action(
+    w: &mut Draft<'_, IdentityStore, RotateRefreshAction>,
+    presented_digest: InlineBytes<48>,
+    next_digest: InlineBytes<48>,
+    audience: BoundedString<AUDIENCE>,
+) -> Result<(Rotation, Timestamp), Error> {
+    let now = w.now()?;
+    let mut family = match check_refresh(
+        w,
+        presented_digest.as_bytes(),
+        audience.as_str(),
+        now,
+        OpsDraftAdvancedExt::spend_nonce,
+        require_active,
+    )? {
+        Refresh::Current(family) => family,
+        Refresh::Reused(family) => {
+            end_action(w, &family, now)?;
+            return Ok((Rotation::Reused, now));
+        }
+    };
+    family.generation += 1;
+    family.refresh = next_digest;
+    w.put_record(grant_of(&family)?)?;
+    w.put_record(family.clone())?;
+    Ok((Rotation::Rotated(family), now))
+}
+
+#[worth_query_host::action(
+    name = "worth.sso.logout_family",
+    reads(Family, WorkloadFamily, GovCounter),
+    writes(Counter, RevocationEntry)
+)]
+pub(crate) fn logout_family_action(
+    w: &mut Draft<'_, IdentityStore, LogoutFamilyAction>,
+    family_id_bytes: InlineBytes<16>,
+) -> Result<(), Error> {
+    let now = w.now()?;
+    let family = read_family(w, family_id_bytes.as_bytes())?.ok_or(Error::UnknownGrant)?;
+    if !ended(w, &family)? {
+        end_action(w, &family, now)?;
+    }
+    Ok(())
+}
+
+#[worth_query_host::action(
+    name = "worth.sso.sign_out_principal",
+    reads(GovCounter),
+    writes(Counter, RevocationEntry)
+)]
+pub(crate) fn sign_out_principal_action(
+    w: &mut Draft<'_, IdentityStore, SignOutPrincipalAction>,
+    principal_key: InlineBytes<PRINCIPAL_KEY>,
+) -> Result<(), Error> {
+    let now = w.now()?;
+    sign_out_action(w, principal_key.as_bytes(), now)
 }
 
 impl IdentityHome {
@@ -154,13 +257,19 @@ impl IdentityHome {
     pub fn issue_session(&self, auth: SubjectAuth<'_>) -> Result<IssuedSession, Error> {
         let terms = Terms::new(&auth)?;
         let (id, refresh) = (draw_family_id()?, RefreshTokenSecret::draw()?);
-        let (family, now) = self.act(|w| {
-            // Read in the attempt, so a deactivation landing before its
-            // commit runs it again, refused.
-            require_active(w, terms.subject.as_bytes())?;
-            let now = self.now()?;
-            Ok((begin(w, &terms, id, refresh.digest(), now)?, now))
-        })?;
+        let (family, now) = self
+            .session()?
+            .act(Run::fresh(IssueSessionAction {
+                family_id_bytes: bytes(&id)?,
+                subject: terms.subject,
+                purpose: terms.purpose,
+                audience: terms.audience,
+                ttl: terms.ttl,
+                refresh_ttl: terms.refresh_ttl,
+                refresh_digest: bytes(&refresh.digest().to_bytes())?,
+            }))?
+            .executed()?
+            .0;
         self.issued(&family, refresh, now)
     }
 
@@ -175,28 +284,15 @@ impl IdentityHome {
     ) -> Result<IssuedSession, Error> {
         let digest = presented.digest().to_bytes();
         let next = RefreshTokenSecret::draw()?;
-        let (rotation, now) = self.act(|w| {
-            let now = self.now()?;
-            let mut family = match check_refresh(
-                w,
-                &digest,
-                audience,
-                now,
-                OpsDraftAdvancedExt::spend_nonce,
-                require_active,
-            )? {
-                Refresh::Current(family) => family,
-                Refresh::Reused(family) => {
-                    end(w, &family, now)?;
-                    return Ok((Rotation::Reused, now));
-                }
-            };
-            family.generation += 1;
-            family.refresh = bytes(&next.digest().to_bytes())?;
-            w.put_record(grant_of(&family)?)?;
-            w.put_record(family.clone())?;
-            Ok((Rotation::Rotated(family), now))
-        })?;
+        let (rotation, now) = self
+            .session()?
+            .act(Run::fresh(RotateRefreshAction {
+                presented_digest: bytes(&digest)?,
+                next_digest: bytes(&next.digest().to_bytes())?,
+                audience: BoundedString::new(audience).map_err(|_| Error::AudienceRefused)?,
+            }))?
+            .executed()?
+            .0;
         match rotation {
             Rotation::Rotated(family) => self.issued(&family, next, now),
             Rotation::Reused => Err(Error::TokenReuseDetected),
@@ -207,15 +303,12 @@ impl IdentityHome {
     /// and its open streams close. The subject's other sign-ins stand.
     /// Ending it again changes nothing.
     pub fn logout(&self, family_id: [u8; 16]) -> Result<(), Error> {
-        self.act(|w| {
-            let now = self.now()?;
-            let family = w.read::<Family>(&key(&family_id)?)?;
-            let family = family.ok_or(Error::UnknownGrant)?;
-            if !ended(w, &family)? {
-                end(w, &family, now)?;
-            }
-            Ok(())
-        })
+        self.session()?
+            .act(Run::fresh(LogoutFamilyAction {
+                family_id_bytes: bytes(&family_id)?,
+            }))?
+            .executed()?;
+        Ok(())
     }
 
     /// Ends every sign-in of `subject`, including any it began meanwhile.
@@ -225,7 +318,12 @@ impl IdentityHome {
 
     /// Ends every sign-in of the principal `principal_key` names.
     pub(crate) fn sign_out_key(&self, principal_key: &[u8]) -> Result<(), Error> {
-        self.act(|w| sign_out(w, principal_key, self.now()?))
+        self.session()?
+            .act(Run::fresh(SignOutPrincipalAction {
+                principal_key: bytes(principal_key)?,
+            }))?
+            .executed()?;
+        Ok(())
     }
 
     /// How many times a sign-in or a subject's every sign-in was ended. It
@@ -295,20 +393,24 @@ pub(super) enum Refresh {
     Reused(Family),
 }
 
-pub(super) fn check_refresh<L: Ledger>(
+pub(super) fn check_refresh<L>(
     ledger: &mut L,
     digest: &[u8],
     audience: &str,
     now: Timestamp,
     unused: impl FnOnce(&mut L, &str, &[u8]) -> Result<bool, worth_query_host::Error>,
     active: impl FnOnce(&mut L, &[u8]) -> Result<(), Error>,
-) -> Result<Refresh, Error> {
-    let grant = ledger
-        .read::<RefreshGrant>(&key(digest)?)?
-        .ok_or(Error::UnknownGrant)?;
-    let family = ledger
-        .read::<Family>(&key(grant.family.as_bytes())?)?
-        .ok_or(Error::UnknownGrant)?;
+) -> Result<Refresh, Error>
+where
+    L: RecordReader<RefreshGrant>
+        + RecordReader<Family>
+        + RecordReader<WorkloadFamily>
+        + RecordReader<Counter>
+        + RecordReader<GovCounter>
+        + NonceReader,
+{
+    let grant: RefreshGrant = ledger.read_rec(&key(digest)?)?.ok_or(Error::UnknownGrant)?;
+    let family = read_family(ledger, grant.family.as_bytes())?.ok_or(Error::UnknownGrant)?;
     if family.audience.as_str() != audience {
         return Err(Error::AudienceRefused);
     }

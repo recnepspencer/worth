@@ -1,12 +1,31 @@
 use super::{Entry, Value};
 use syn::meta::ParseNestedMeta;
+use syn::parse::Parse;
+use syn::spanned::Spanned;
 use syn::{bracketed, parenthesized, Error, LitFloat, LitInt, LitStr, Path, Result, Token};
 
 pub(super) fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
     let path = meta.path.clone();
     let value = if meta.input.peek(Token![=]) {
         let input = meta.value()?;
-        if input.peek(LitStr) {
+        if path.is_ident("initial") {
+            Value::Expr(Box::new(input.parse()?))
+        } else if path.is_ident("with") {
+            if input.peek(syn::token::Paren) {
+                let content;
+                parenthesized!(content in input);
+                let tys = content.parse_terminated(syn::Type::parse, Token![,])?;
+                if tys.is_empty() {
+                    return Err(Error::new(
+                        path.span(),
+                        "`with = ()` declares no resource; remove `with` or name a resource type",
+                    ));
+                }
+                Value::Types(tys.into_iter().collect())
+            } else {
+                Value::Types(vec![input.parse()?])
+            }
+        } else if input.peek(LitStr) {
             Value::Str(input.parse()?)
         } else if input.peek(LitInt) {
             Value::Int(input.parse()?)

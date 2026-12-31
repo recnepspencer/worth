@@ -127,9 +127,170 @@ pub struct Caps;
 #[worth(name ="tiling.counted", subject = Track, output=u64, reads(Bucket::{PIECES, TIME}), probes(BucketTimes))]
 pub struct Counted;
 
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "tiling.op")]
+#[repr(u8)]
+pub enum TilingOp {
+    InsertTrack {
+        calendar: u64,
+        support: u64,
+    } = 1,
+    DeleteTrack {
+        track: EntityRef<Track>,
+    } = 2,
+    InsertTile {
+        track: EntityRef<Track>,
+        start: i64,
+        end: i64,
+        area: SpatialBox<2>,
+    } = 3,
+    InsertTileOnLastTrack {
+        start: i64,
+        end: i64,
+        area: SpatialBox<2>,
+    } = 4,
+    DeleteTile {
+        tile: EntityRef<Tile>,
+    } = 5,
+    SetTileStart {
+        tile: EntityRef<Tile>,
+        start: i64,
+    } = 6,
+    InsertBooking {
+        track: EntityRef<Track>,
+        position: u64,
+        start: i64,
+        end: i64,
+        area: SpatialBox<2>,
+    } = 7,
+    InsertBookingOnLastTrack {
+        position: u64,
+        start: i64,
+        end: i64,
+        area: SpatialBox<2>,
+    } = 8,
+    SetBookingStart {
+        booking: EntityRef<Booking>,
+        start: i64,
+    } = 9,
+    SetBookingEnd {
+        booking: EntityRef<Booking>,
+        end: i64,
+    } = 10,
+    SetBookingPosition {
+        booking: EntityRef<Booking>,
+        position: u64,
+    } = 11,
+    SetBookingArea {
+        booking: EntityRef<Booking>,
+        area: SpatialBox<2>,
+    } = 12,
+    DeleteBooking {
+        booking: EntityRef<Booking>,
+    } = 13,
+}
+
+#[derive(Debug, Default)]
+pub struct TilingOut {
+    pub tracks: Vec<EntityRef<Track>>,
+    pub tiles: Vec<EntityRef<Tile>>,
+    pub bookings: Vec<EntityRef<Booking>>,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "tiling.arrange", writes(Booking, Track, Tile))]
-pub struct Arrange {}
+pub struct Arrange {
+    pub ops: worth_query_decl::BoundedVec<TilingOp, 4096>,
+}
+
+impl worth_query_host::InstalledAction<Tiling> for Arrange {
+    type Output = TilingOut;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut Draft<'_, Tiling, Self>,
+        input: Self,
+        _resources: &<Tiling as worth_query_decl::lowering::ProgramScope>::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let mut out = TilingOut::default();
+        for op in input.ops.as_slice().iter().cloned() {
+            match op {
+                TilingOp::InsertTrack { calendar, support } => {
+                    out.tracks.push(d.insert(Track { calendar, support })?);
+                }
+                TilingOp::DeleteTrack { track } => d.delete(track)?,
+                TilingOp::InsertTile {
+                    track,
+                    start,
+                    end,
+                    area,
+                } => {
+                    out.tiles.push(d.insert(Tile {
+                        track,
+                        start,
+                        end,
+                        area,
+                    })?);
+                }
+                TilingOp::InsertTileOnLastTrack { start, end, area } => {
+                    let track = *out.tracks.last().unwrap();
+                    out.tiles.push(d.insert(Tile {
+                        track,
+                        start,
+                        end,
+                        area,
+                    })?);
+                }
+                TilingOp::DeleteTile { tile } => d.delete(tile)?,
+                TilingOp::SetTileStart { tile, start } => d.set(tile, Tile::START, start)?,
+                TilingOp::InsertBooking {
+                    track,
+                    position,
+                    start,
+                    end,
+                    area,
+                } => {
+                    out.bookings.push(d.insert(Booking {
+                        track,
+                        position,
+                        start,
+                        end,
+                        area,
+                        marker: false,
+                    })?);
+                }
+                TilingOp::InsertBookingOnLastTrack {
+                    position,
+                    start,
+                    end,
+                    area,
+                } => {
+                    let track = *out.tracks.last().unwrap();
+                    out.bookings.push(d.insert(Booking {
+                        track,
+                        position,
+                        start,
+                        end,
+                        area,
+                        marker: false,
+                    })?);
+                }
+                TilingOp::SetBookingStart { booking, start } => {
+                    d.set(booking, Booking::START, start)?;
+                }
+                TilingOp::SetBookingEnd { booking, end } => d.set(booking, Booking::END, end)?,
+                TilingOp::SetBookingPosition { booking, position } => {
+                    d.set(booking, Booking::POSITION, position)?;
+                }
+                TilingOp::SetBookingArea { booking, area } => {
+                    d.set(booking, Booking::AREA, area)?;
+                }
+                TilingOp::DeleteBooking { booking } => d.delete(booking)?,
+            }
+        }
+        Ok(out)
+    }
+}
 #[derive(WorthQuery)]
 #[worth(name ="tiling.pieces",from=Piece,public,order_by(start))]
 pub struct Pieces;
@@ -316,30 +477,47 @@ fn tiling(disk: &RamDisk, workers: usize, plan: &Plan) -> Result<Home<Tiling>, E
         .map(|(home, _)| home)
 }
 
-fn arrange<T>(
-    s: &Session<Tiling>,
-    change: impl Fn(&mut Draft<'_, Tiling, Arrange>) -> Result<T, Error>,
-) -> Result<T, Error> {
-    s.act(Run::fresh(s.principal(), Arrange {}), |d, _| change(d))
-        .and_then(Acted::executed)
-        .map(|(value, _)| value)
+fn arrange(s: &Session<Tiling>, ops: impl Into<Vec<TilingOp>>) -> Result<TilingOut, Error> {
+    s.act(Run::fresh(Arrange {
+        ops: worth_query_decl::BoundedVec::new(ops.into()).unwrap(),
+    }))
+    .and_then(Acted::executed)
+    .map(|(value, _)| value)
 }
 
 fn track(s: &Session<Tiling>, support: u64) -> EntityRef<Track> {
-    arrange(s, |d| {
-        d.insert(Track {
+    arrange(
+        s,
+        [TilingOp::InsertTrack {
             calendar: 1,
             support,
-        })
-    })
+        }],
+    )
     .unwrap()
+    .tracks[0]
 }
 
-fn tile(track: EntityRef<Track>, start: i64, x: f64) -> Tile {
-    Tile {
+fn tile_op(track: EntityRef<Track>, start: i64, x: f64) -> TilingOp {
+    TilingOp::InsertTile {
         track,
         start,
         end: start + 40,
+        area: area(x),
+    }
+}
+
+fn booking_tiling_op(
+    track: EntityRef<Track>,
+    position: u64,
+    start: i64,
+    end: i64,
+    x: f64,
+) -> TilingOp {
+    TilingOp::InsertBooking {
+        track,
+        position,
+        start,
+        end,
         area: area(x),
     }
 }

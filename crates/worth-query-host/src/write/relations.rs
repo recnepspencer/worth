@@ -7,11 +7,10 @@
 
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::lowering::{
-    Declares, FieldRef, FieldType, Relation, RelationId, WorthRelation, Writes,
+    Declares, FieldRef, FieldType, IdentifiableRelation, ProgramScope, Reads, Relation, RelationId,
+    WorthRelation, WritableField, Writes, WritesField,
 };
-use worth_query_decl::{
-    lowering::IdentifiableRelation, lowering::WritableField, lowering::WritesField, EntityRef,
-};
+use worth_query_decl::EntityRef;
 use worth_value::Value;
 
 use super::Draft;
@@ -23,7 +22,7 @@ type Ends<R> = (
     EntityRef<<R as WorthRelation>::To>,
 );
 
-impl<P, A> Draft<'_, P, A> {
+impl<P: ProgramScope, A> Draft<'_, P, A> {
     #[inline]
     pub(crate) fn relate_identified_inner<R: IdentifiableRelation>(
         &mut self,
@@ -54,7 +53,7 @@ impl<P, A> Draft<'_, P, A> {
 
     #[inline]
     pub(crate) fn set_payload_inner<
-        R: IdentifiableRelation + WritableField<I>,
+        R: IdentifiableRelation + WritableField<I, A>,
         T: FieldType,
         const I: u16,
     >(
@@ -89,6 +88,7 @@ impl<P, A> Draft<'_, P, A> {
     ) -> Result<Option<(EntityRef<R::From>, EntityRef<R::To>, R)>, Error>
     where
         P: Declares<Relation, R>,
+        A: Reads<R>,
     {
         self.inner.edge::<R>(id)
     }
@@ -123,11 +123,7 @@ impl crate::write::DraftCore<'_> {
         self.place::<R>(id.id(), (from.id(), to.id()))
     }
 
-    pub(super) fn set_payload<
-        R: IdentifiableRelation + WritableField<I>,
-        T: FieldType,
-        const I: u16,
-    >(
+    pub(super) fn set_payload<R: IdentifiableRelation, T: FieldType, const I: u16>(
         &mut self,
         id: RelationId<R>,
         field: FieldRef<R, T, I>,
@@ -143,7 +139,8 @@ impl crate::write::DraftCore<'_> {
         id: RelationId<R>,
     ) -> Result<(), Error> {
         self.endpoints(id)?;
-        self.log.wrote(R::RELATION.name());
+        self.field_stage().check_delete_guarded_fields(id.id())?;
+        self.log.wrote(R::RELATION.name(), self.active_action);
         self.tx.delete(id.id())?;
         Ok(())
     }
@@ -198,7 +195,7 @@ impl crate::write::DraftCore<'_> {
         let aspect = self.endpoints_aspect::<R>()?;
         let ends = vec![Value::Entity(from), Value::Entity(to)];
         self.tx.put(edge, aspect, ends)?;
-        self.log.wrote(R::RELATION.name());
+        self.log.wrote(R::RELATION.name(), self.active_action);
         Ok(())
     }
 

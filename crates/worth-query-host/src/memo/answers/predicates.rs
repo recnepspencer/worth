@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use worth_query_decl::lowering::{
-    Declares, Index, QueryParam, RawIndexProbe, WorthEntity, WorthIndex, WorthPairProducer,
+    Declares, Index, Probes, QueryParam, RawIndexProbe, WorthEntity, WorthIndex, WorthPairProducer,
     WorthQuery, WorthRow,
 };
 use worth_query_decl::EntityRef;
@@ -26,6 +26,20 @@ pub(super) enum Probe<'a> {
 }
 
 impl<P, W> Confined<'_, P, W> {
+    /// Probe declared index `I` within `W`'s declared `probes(..)` footprint.
+    #[inline]
+    pub fn probe<I: WorthIndex<On: WorthEntity>>(
+        &self,
+        probe: impl Into<I::Probe>,
+    ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
+    where
+        P: Declares<Index, I>,
+        W: Probes<I>,
+    {
+        let raw = I::lower_probe(probe.into())?;
+        self.inner.probe::<I>(&raw)
+    }
+
     /// IDs in a disclosed spatial window. Only the box and partition
     /// columns participate in the probe, including when it finds no rows.
     #[inline]
@@ -35,6 +49,7 @@ impl<P, W> Confined<'_, P, W> {
     ) -> Result<Vec<EntityRef<I::On>>, Error>
     where
         P: Declares<Index, I>,
+        W: Probes<I>,
     {
         let raw = I::lower_probe(probe.into())?;
         self.inner.probe_ids::<I>(&raw)

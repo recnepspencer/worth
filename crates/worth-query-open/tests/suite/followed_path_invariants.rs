@@ -9,9 +9,9 @@ use worth_query_decl::lowering::{ChangedKey, Follow, Row, WorthInvariant};
 use worth_query_decl::FollowPath;
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeRows,
-    Violation, WorthAction, WorthEntity,
+    Violation, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Acted, Error, GrantTarget, Run, Session, MAIN};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Run, Session, MAIN};
 
 use super::fixture::{config, grant, text, OWNER, SCOPE};
 
@@ -79,12 +79,72 @@ impl WorthInvariant for LiveProjects {
     }
 }
 
-#[derive(WorthAction)]
-#[worth(
+#[derive(Clone, Debug, PartialEq, Eq, WorthBinaryValue)]
+#[worth(name = "work.op")]
+#[repr(u8)]
+pub enum WorkOp {
+    SeedPlan {
+        done: bool,
+    } = 1,
+    SetProjectArchived {
+        project: EntityRef<Project>,
+        archived: bool,
+    } = 2,
+    MoveMilestone {
+        milestone: EntityRef<Milestone>,
+        from: EntityRef<Project>,
+        to: EntityRef<Project>,
+    } = 3,
+    SetTaskDone {
+        task: EntityRef<Task>,
+        done: bool,
+    } = 4,
+}
+
+#[worth_query_host::action(
     name = "work.edit",
     writes(Task, Milestone, Project, PartOf, InProject)
 )]
-pub struct WorkEdit {}
+pub fn work_edit(w: &mut Draft<'_, Work, WorkEdit>, op: WorkOp) -> Result<Option<Plan>, Error> {
+    match op {
+        WorkOp::SeedPlan { done } => {
+            let task = w.insert(Task {
+                title: text("ship"),
+                done,
+            })?;
+            let milestone = w.insert(Milestone {
+                title: text("beta"),
+            })?;
+            let project = w.insert(Project { archived: false })?;
+            let spare = w.insert(Project { archived: false })?;
+            w.relate::<PartOf>(task, milestone)?;
+            w.relate::<InProject>(milestone, project)?;
+            Ok(Some(Plan {
+                task,
+                milestone,
+                project,
+                spare,
+            }))
+        }
+        WorkOp::SetProjectArchived { project, archived } => {
+            w.set(project, Project::ARCHIVED, archived)?;
+            Ok(None)
+        }
+        WorkOp::MoveMilestone {
+            milestone,
+            from,
+            to,
+        } => {
+            w.unrelate::<InProject>(milestone, from)?;
+            w.relate::<InProject>(milestone, to)?;
+            Ok(None)
+        }
+        WorkOp::SetTaskDone { task, done } => {
+            w.set(task, Task::DONE, done)?;
+            Ok(None)
+        }
+    }
+}
 
 worth_program! {
     pub struct Work;
@@ -95,8 +155,6 @@ worth_program! {
     declare: [LiveProjects, Task, Milestone, Project, WorkEdit, PartOf, InProject],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
-
-type Draft<'a> = worth_query_host::Draft<'a, Work, WorkEdit>;
 
 /// An owner's session on a fresh home.
 fn owner() -> Session<Work> {
@@ -116,14 +174,9 @@ fn owner() -> Session<Work> {
     home.session(who).unwrap()
 }
 
-fn edit<R>(
-    session: &Session<Work>,
-    mut write: impl FnMut(&mut Draft<'_>) -> Result<R, Error>,
-) -> Result<R, Error> {
+fn edit(session: &Session<Work>, op: WorkOp) -> Result<Option<Plan>, Error> {
     session
-        .act(Run::fresh(session.principal(), WorkEdit {}), |draft, _| {
-            write(draft)
-        })
+        .act(Run::fresh(WorkEdit { op }))
         .and_then(Acted::executed)
         .map(|(answer, _)| answer)
 }
@@ -138,7 +191,8 @@ fn refused<T: std::fmt::Debug>(outcome: Result<T, Error>) {
     }
 }
 
-struct Plan {
+#[derive(Debug)]
+pub struct Plan {
     task: EntityRef<Task>,
     milestone: EntityRef<Milestone>,
     project: EntityRef<Project>,
@@ -148,45 +202,61 @@ struct Plan {
 /// A task (done as given) part of a milestone in a live project, and a
 /// spare project no task reaches.
 fn plan(session: &Session<Work>, done: bool) -> Plan {
-    edit(session, |w| {
-        let task = w.insert(Task {
-            title: text("ship"),
-            done,
-        })?;
-        let milestone = w.insert(Milestone {
-            title: text("beta"),
-        })?;
-        let project = w.insert(Project { archived: false })?;
-        let spare = w.insert(Project { archived: false })?;
-        w.relate::<PartOf>(task, milestone)?;
-        w.relate::<InProject>(milestone, project)?;
-        Ok(Plan {
-            task,
-            milestone,
-            project,
-            spare,
-        })
-    })
-    .unwrap()
+    edit(session, WorkOp::SeedPlan { done }).unwrap().unwrap()
 }
 
 #[test]
 fn archiving_a_project_two_hops_from_a_done_task_is_refused() {
     let owner = owner();
     let plan = plan(&owner, true);
-    refused(edit(&owner, |w| {
-        w.set(plan.project, Project::ARCHIVED, true)
-    }));
-    edit(&owner, |w| w.set(plan.spare, Project::ARCHIVED, true)).unwrap();
+    refused(edit(
+        &owner,
+        WorkOp::SetProjectArchived {
+            project: plan.project,
+            archived: true,
+        },
+    ));
+    edit(
+        &owner,
+        WorkOp::SetProjectArchived {
+            project: plan.spare,
+            archived: true,
+        },
+    )
+    .unwrap();
     // The milestone moves onto the archived spare: its second hop changes.
-    refused(edit(&owner, |w| {
-        w.unrelate::<InProject>(plan.milestone, plan.project)?;
-        w.relate::<InProject>(plan.milestone, plan.spare)
-    }));
+    refused(edit(
+        &owner,
+        WorkOp::MoveMilestone {
+            milestone: plan.milestone,
+            from: plan.project,
+            to: plan.spare,
+        },
+    ));
     // Reopening the task first lets the project archive.
-    edit(&owner, |w| w.set(plan.task, Task::DONE, false)).unwrap();
-    edit(&owner, |w| w.set(plan.project, Project::ARCHIVED, true)).unwrap();
-    refused(edit(&owner, |w| w.set(plan.task, Task::DONE, true)));
+    edit(
+        &owner,
+        WorkOp::SetTaskDone {
+            task: plan.task,
+            done: false,
+        },
+    )
+    .unwrap();
+    edit(
+        &owner,
+        WorkOp::SetProjectArchived {
+            project: plan.project,
+            archived: true,
+        },
+    )
+    .unwrap();
+    refused(edit(
+        &owner,
+        WorkOp::SetTaskDone {
+            task: plan.task,
+            done: true,
+        },
+    ));
 }
 
 #[test]
@@ -195,9 +265,23 @@ fn a_task_done_apart_from_its_project_archived_refuses_to_merge() {
     let plan = plan(&owner, false);
     let feature = owner.branches().create("feature").unwrap();
     owner.branches().switch(feature).unwrap();
-    edit(&owner, |w| w.set(plan.task, Task::DONE, true)).unwrap();
+    edit(
+        &owner,
+        WorkOp::SetTaskDone {
+            task: plan.task,
+            done: true,
+        },
+    )
+    .unwrap();
     owner.branches().switch(MAIN).unwrap();
-    edit(&owner, |w| w.set(plan.project, Project::ARCHIVED, true)).unwrap();
+    edit(
+        &owner,
+        WorkOp::SetProjectArchived {
+            project: plan.project,
+            archived: true,
+        },
+    )
+    .unwrap();
     let head = owner.pin().unwrap().commit();
     let merged = owner.branches().merge_branch(feature, None, None);
     refused(merged);

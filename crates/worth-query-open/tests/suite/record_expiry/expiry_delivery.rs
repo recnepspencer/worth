@@ -1,5 +1,4 @@
 use super::*;
-use worth_query_ops::OpsDraftAdvancedExt;
 
 #[test]
 fn governance_record_write_rejects_mismatched_encoded_key() {
@@ -39,14 +38,29 @@ fn governance_record_write_rejects_mismatched_encoded_key() {
         ))
     })
     .unwrap();
+    let first = Principal::of(
+        EntityRef::<Item>::new(
+            home.govern(|tx| tx.set_principal(b"item-a", true))
+                .unwrap()
+                .0,
+        )
+        .unwrap(),
+    );
+    let second = Principal::of(
+        EntityRef::<Item>::new(
+            home.govern(|tx| tx.set_principal(b"item-b", true))
+                .unwrap()
+                .0,
+        )
+        .unwrap(),
+    );
     let session = home.session(admin).unwrap();
     let (item_a, item_b) = session
-        .act(Run::fresh(admin, Begin {}), |d, _| {
-            d.in_scope(scope);
-            let a = d.insert(Item { title: text("a") })?;
-            let b = d.insert(Item { title: text("b") })?;
-            Ok((Principal::new(a.id()), Principal::new(b.id())))
-        })
+        .act(Run::fresh(InsertTwoItems {
+            scope,
+            first,
+            second,
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0;
@@ -61,12 +75,12 @@ fn governance_record_write_rejects_mismatched_encoded_key() {
 
     // Writing a record whose key fields encode to `item_b` under key address
     // `item_a` must be rejected atomically without deleting `branch`.
-    let res = worth_query_ops::OpsHome::new(&home).delete_branch_with_record::<ItemNote>(
+    let res = worth_query_ops::OpsHome::new(&home).delete_branch_with_record::<BranchAudit>(
         &session,
         branch,
         &item_a,
         move |_| {
-            Ok(Some(ItemNote {
+            Ok(Some(BranchAudit {
                 item: item_b,
                 note: text("mismatched"),
             }))
@@ -86,9 +100,7 @@ fn governance_record_write_rejects_mismatched_encoded_key() {
         "rejected atomic delete must leave the branch intact"
     );
     let rows = session
-        .act(Run::fresh(admin, Begin {}), |d, _| {
-            Ok(d.scan_records::<ItemNote>(b"", None, 16, None)?.items.len())
-        })
+        .act(Run::fresh(CountBranchAudits {}))
         .and_then(Acted::executed)
         .unwrap()
         .0;
@@ -119,18 +131,7 @@ fn a_waiting_worker_is_told_of_a_record_that_expires_before_its_next_turn() {
         .unwrap();
     assert!(work.wake_deadline().unwrap() > soon);
     session
-        .act(Run::fresh(session.principal(), Begin {}), |d, _| {
-            for name in ["login:00", "login:01", "login:02"] {
-                d.write_expiring_record(
-                    Ceremony {
-                        challenge: text(name),
-                        kind: 1,
-                    },
-                    soon,
-                )?;
-            }
-            Ok(())
-        })
+        .act(Run::fresh(SeedThreeCeremonies { soon }))
         .and_then(Acted::executed)
         .unwrap();
     assert!(work.advance(None, &|e| panic!("{e}")).unwrap().is_empty());

@@ -3,8 +3,10 @@ use super::{draft::Placement, EditStage};
 use crate::home::Core;
 use crate::Error;
 use worth_id::EntityId;
-use worth_query_decl::lowering::{Declares, Entity, Relation, WorthEntity, WorthOwned, Writes};
-use worth_query_decl::{lowering::UnboundRelation, EntityRef};
+use worth_query_decl::lowering::{
+    Declares, Entity, Relation, UnboundRelation, WorthEntity, WorthKey, WorthOwned, Writes,
+};
+use worth_query_decl::EntityRef;
 use worth_query_settle::EntityLayout;
 
 /// The layout of `E`, a row inserted standing alone: neither owned by a
@@ -51,12 +53,13 @@ impl<P, A> EditStage<'_, P, A> {
     #[inline]
     pub fn insert_keyed<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
         &mut self,
-        key: &[u8],
+        key: &E::Key,
         row: E,
     ) -> Result<EntityRef<E>, Error>
     where
         P: Declares<Entity, E>,
         A: Writes<E>,
+        E::Key: WorthKey,
     {
         self.inner.insert_keyed::<E>(key, row)
     }
@@ -131,11 +134,15 @@ impl crate::write::EditStageCore<'_> {
 
     pub(super) fn insert_keyed<E: WorthEntity>(
         &mut self,
-        key: &[u8],
+        key: &E::Key,
         row: E,
-    ) -> Result<EntityRef<E>, Error> {
+    ) -> Result<EntityRef<E>, Error>
+    where
+        E::Key: WorthKey,
+    {
         free_standing::<E>(self.core)?;
-        self.place(row, Placement::ByKey(key))
+        let encoded = WorthKey::encode_key(key)?;
+        self.place(row, Placement::ByKey(encoded.as_bytes()))
     }
 
     /// Creates `row`, which no other row owns, where `placement` names it.
@@ -165,10 +172,62 @@ impl crate::write::EditStageCore<'_> {
         Ok(EntityRef::new(entity)?)
     }
 
+    /// Refuses deleting an entity or identified relation row — or any owned
+    /// child, cascaded source, or identified edge row erased along with it —
+    /// when a removed row carries `written_by`-guarded fields, unless the
+    /// active action is a listed writer of each guarded field or the field's
+    /// current value still equals `initial`.
+    pub(super) fn check_delete_guarded_fields(&mut self, id: EntityId) -> Result<(), Error> {
+        let Some(active) = self.active_action else {
+            return Ok(());
+        };
+        let doomed = self.tx.deletion_closure(id)?;
+        for member in doomed {
+            let Ok(layout) = self.core.lowered.layout(member.table()) else {
+                continue;
+            };
+            for (index, field) in layout.fields().iter().enumerate() {
+                let writers = field.written_by_actions();
+                if writers.is_empty() || writers.contains(&active) {
+                    continue;
+                }
+                let at_initial = if field.has_initial() {
+                    let slot = layout.slot(index)?;
+                    let current = self
+                        .tx
+                        .get(member, slot.aspect())?
+                        .map(|cell| slot.value(&cell))
+                        .transpose()?
+                        .flatten();
+                    let initial = field.initial_value()?.flatten();
+                    current == initial
+                } else {
+                    false
+                };
+                if !at_initial {
+                    return Err(worth_query_runtime::error_from_inner(
+                        worth_query_runtime::ErrorInner::UndeclaredWrite {
+                            action: active,
+                            wrote: field.name(),
+                        },
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn delete<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error> {
         self.visible(id.id())?;
+        self.check_delete_guarded_fields(id.id())?;
         self.tx.delete(id.id())?;
-        self.log.wrote.insert((E::ROW_NAME, None));
+        self.log.wrote.insert(super::SlotWrite {
+            row: E::ROW_NAME,
+            slot: None,
+            writer: self.active_action,
+            born: false,
+            matches_initial: false,
+        });
         Ok(())
     }
 
@@ -204,7 +263,13 @@ impl crate::write::EditStageCore<'_> {
         }
         self.visible(from)?;
         self.visible(to)?;
-        self.log.wrote.insert((R::RELATION.name(), None));
+        self.log.wrote.insert(super::SlotWrite {
+            row: R::RELATION.name(),
+            slot: None,
+            writer: self.active_action,
+            born: false,
+            matches_initial: false,
+        });
         self.core
             .lowered
             .relation(R::RELATION.name())

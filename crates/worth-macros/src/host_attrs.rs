@@ -1,11 +1,17 @@
 //! Fn-attached pure host attributes:
+//! - `#[worth_query_host::action(...)]`
+//! - `#[worth_query_host::transition]`
 //! - `#[worth_query_host::producer(...)]`
 //! - `#[worth_query_host::recipe(...)]`
 //! - `#[worth_query_host::approval_case(...)]`
 //! - `#[worth_query_host::admit(for = AnswerEntity)]`
 
+mod action;
 mod admit;
+mod transition;
+pub(crate) use action::action;
 pub(crate) use admit::admit;
+pub(crate) use transition::transition;
 
 use proc_macro2::TokenStream;
 use quote::quote;
@@ -346,7 +352,7 @@ pub(crate) fn approval_case(
         let generics = &func.sig.generics;
         let where_clause = &func.sig.generics.where_clause;
         quote! {
-            impl #generics ::worth_query_open::AutoInstall<#program_ty> for #action_ty #where_clause {
+            impl #generics ::worth_query_open::AutoInstall<#program_ty> for #ty_ident #where_clause {
                 fn install(builder: ::worth_query_open::HomeBuilder<#program_ty>) -> ::worth_query_open::HomeBuilder<#program_ty> {
                     builder.bind_case::<#action_ty>(|r, subject, input| { #body })
                 }
@@ -354,7 +360,7 @@ pub(crate) fn approval_case(
         }
     } else {
         quote! {
-            impl ::worth_query_open::AutoInstall<#program_ty> for #action_ty {
+            impl ::worth_query_open::AutoInstall<#program_ty> for #ty_ident {
                 fn install(builder: ::worth_query_open::HomeBuilder<#program_ty>) -> ::worth_query_open::HomeBuilder<#program_ty> {
                     builder.bind_case::<#action_ty>(|r, subject, input| { #body })
                 }
@@ -366,7 +372,7 @@ pub(crate) fn approval_case(
         #vis struct #ty_ident;
         #decl_impls
         impl ::worth_query_decl::__macro::CaseBinding for #ty_ident {
-            type Binding = ::worth_query_decl::__macro::HostBound;
+            type Binding = ::worth_query_decl::__macro::CaseBound<#ty_ident>;
         }
         #auto_install
     })

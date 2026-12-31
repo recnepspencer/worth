@@ -15,15 +15,15 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use dst_court::{Rng, Trace};
-use worth_query_decl::{Ability, EntityId, EntityRef, Rights};
+use worth_query_decl::{Ability, BoundedString, EntityId, EntityRef, Rights};
 use worth_query_host::{CommitId, Grant, GrantTarget, Home, MAIN};
 use worth_query_open::{RamDisk, RamMedia, ReadReplica, ReplicaSite};
 use worth_query_ops::{BackupArchive, RangeReceipt};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::world::{
-    config, edit, engineer, label, open, solid, Crashes, Operations, Plate, Solid, HOME, IN_PLACE,
-    MIB,
+    config, edit, engineer, open, Crashes, DeleteSolid, InsertPlates, InsertSolids, Operations,
+    Plate, ReshellSolid, Solid, HOME, IN_PLACE, MIB,
 };
 pub use coverage::{sweep_seeds, Coverage};
 use shipping::{follower, plan};
@@ -75,10 +75,27 @@ pub struct World {
 /// One commit's rows, written whole by one action.
 #[derive(Clone)]
 enum Write {
-    Plates(Vec<Plate>),
-    Chunked(Vec<Plate>),
-    Solids(Vec<Solid>),
-    Reshell(usize, Solid),
+    Plates {
+        start: u32,
+        count: u32,
+        len: u32,
+    },
+    Chunked {
+        start: u32,
+        count: u32,
+        len: u32,
+    },
+    Solids {
+        name: &'static str,
+        len: u32,
+        count: u8,
+        first_seed: u8,
+    },
+    Reshell {
+        at: usize,
+        len: u32,
+        seed: u8,
+    },
     Delete(usize),
 }
 
@@ -159,13 +176,11 @@ impl World {
     /// WAL record past the 16 MiB frame payload.
     fn chunked(&mut self) -> Write {
         let bytes = self.floor + self.rng.index(3 * MIB);
-        let start = self.model.plates.len();
-        let plates = (0..bytes / IN_PLACE)
-            .map(|n| Plate {
-                label: label(start + n, IN_PLACE),
-            })
-            .collect();
-        Write::Chunked(plates)
+        Write::Chunked {
+            start: self.model.plates.len() as u32,
+            count: (bytes / IN_PLACE) as u32,
+            len: IN_PLACE as u32,
+        }
     }
 
     /// A drawn commit: small rows mostly, a long shell often, and one of
@@ -178,15 +193,23 @@ impl World {
         let shell = 16 * 1024 + self.rng.index(300 * 1024);
         let fill = self.rng.below(256) as u8;
         match self.rng.weighted(&[4, 3, 2, 2]) {
-            1 => Write::Solids(vec![solid("solid", shell, fill)]),
-            2 if solids > 0 => Write::Reshell(self.rng.index(solids), solid("solid", shell, fill)),
+            1 => Write::Solids {
+                name: "solid",
+                len: shell as u32,
+                count: 1,
+                first_seed: fill,
+            },
+            2 if solids > 0 => Write::Reshell {
+                at: self.rng.index(solids),
+                len: shell as u32,
+                seed: fill,
+            },
             3 if solids > 0 => Write::Delete(self.rng.index(solids)),
-            _ => {
-                let rank = self.model.plates.len();
-                Write::Plates(vec![Plate {
-                    label: label(rank, 64 + self.rng.index(4000)),
-                }])
-            }
+            _ => Write::Plates {
+                start: self.model.plates.len() as u32,
+                count: 1,
+                len: (64 + self.rng.index(4000)) as u32,
+            },
         }
     }
 
@@ -197,36 +220,64 @@ impl World {
             return (self.model.clone(), false);
         };
         let mut after = self.model.clone();
-        let mut made = Model::default();
-        let done = edit(&session, |d| {
-            made = Model::default();
-            match write {
-                Write::Plates(rows) | Write::Chunked(rows) => {
-                    for row in rows {
-                        made.plates.push((d.insert(row.clone())?, row.clone()));
+        let done = match *write {
+            Write::Plates { start, count, len } | Write::Chunked { start, count, len } => {
+                match edit(&session, InsertPlates { start, count, len }) {
+                    Ok(plates) => {
+                        after.plates.extend(plates);
+                        true
                     }
+                    Err(_) => false,
                 }
-                Write::Solids(rows) => {
-                    for row in rows {
-                        made.solids.push((d.insert(row.clone())?, row.clone()));
-                    }
-                }
-                Write::Reshell(at, row) => {
-                    let id = self.model.solids[*at].0;
-                    d.set(id, Solid::SHELL, row.shell.clone())?;
-                }
-                Write::Delete(at) => d.delete(self.model.solids[*at].0)?,
             }
-            Ok(())
-        })
-        .is_ok();
-        after.plates.extend(made.plates.iter().cloned());
-        after.solids.extend(made.solids.iter().cloned());
-        match write {
-            Write::Reshell(at, row) => after.solids[*at].1.shell = row.shell.clone(),
-            Write::Delete(at) => after.deleted.push(after.solids.remove(*at).0),
-            _ => {}
-        }
+            Write::Solids {
+                name,
+                len,
+                count,
+                first_seed,
+            } => match edit(
+                &session,
+                InsertSolids {
+                    name: BoundedString::new(name).expect("fits"),
+                    len,
+                    count,
+                    first_seed,
+                },
+            ) {
+                Ok(rows) => {
+                    after.solids.extend(rows);
+                    true
+                }
+                Err(_) => false,
+            },
+            Write::Reshell { at, len, seed } => {
+                let solid_ref = self.model.solids[at].0;
+                match edit(
+                    &session,
+                    ReshellSolid {
+                        solid_ref,
+                        len,
+                        seed,
+                    },
+                ) {
+                    Ok(row) => {
+                        after.solids[at].1.shell = row.shell;
+                        true
+                    }
+                    Err(_) => false,
+                }
+            }
+            Write::Delete(at) => {
+                let solid_ref = self.model.solids[at].0;
+                match edit(&session, DeleteSolid { solid_ref }) {
+                    Ok(()) => {
+                        after.deleted.push(after.solids.remove(at).0);
+                        true
+                    }
+                    Err(_) => false,
+                }
+            }
+        };
         (after, done)
     }
 
@@ -248,7 +299,7 @@ impl World {
             },
         };
         let write = self.draw();
-        let appends = if matches!(write, Write::Chunked(_)) {
+        let appends = if matches!(write, Write::Chunked { .. }) {
             5
         } else {
             1
@@ -292,7 +343,7 @@ impl World {
         self.lose_power();
         if done || self.holds(&after) {
             self.model = after;
-            if matches!(write, Write::Chunked(_)) {
+            if matches!(write, Write::Chunked { .. }) {
                 self.landed_chunked();
             }
         }
@@ -311,7 +362,7 @@ impl World {
         let (after, done) = self.write(write);
         assert!(done, "a fault-free commit lands");
         self.model = after;
-        if matches!(write, Write::Chunked(_)) {
+        if matches!(write, Write::Chunked { .. }) {
             self.landed_chunked();
         }
     }
@@ -346,8 +397,12 @@ impl World {
         }
         if chunked {
             // Ships in parts, as a tail or within a fresh base.
-            let hulls = (0..2).map(|n| solid("hull", 17 * MIB, n)).collect();
-            self.commit(&Write::Solids(hulls));
+            self.commit(&Write::Solids {
+                name: "hull",
+                len: (17 * MIB) as u32,
+                count: 2,
+                first_seed: 0,
+            });
         }
         self.check();
         self.replicate();

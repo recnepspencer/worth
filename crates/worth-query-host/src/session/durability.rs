@@ -7,7 +7,7 @@ use super::{Session, SessionBranches};
 use crate::home::Fenced;
 use crate::{Error, ReviewedHead, Shown};
 
-impl<P> SessionBranches<'_, P> {
+impl<P: worth_query_decl::lowering::ProgramScope> SessionBranches<'_, P> {
     pub(crate) fn is_speculative_inner(&self, branch: BranchId) -> Result<bool, Error> {
         let (selected, on_gesture) = self.session.inner.selected()?;
         let entered = on_gesture && selected == branch;
@@ -15,7 +15,7 @@ impl<P> SessionBranches<'_, P> {
     }
 }
 
-impl<P> Session<P> {
+impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     #[inline]
     pub(crate) fn is_speculative_inner(&self) -> Result<bool, Error> {
         self.inner.is_speculative()

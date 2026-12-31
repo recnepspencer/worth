@@ -301,9 +301,7 @@ pub(super) fn fork(w: &mut World) {
     forked
         .session(billing)
         .expect("a session")
-        .try_act::<_, _, Error>(Run::fresh(billing, Notify {}), |d, _| {
-            Ok(d.send(&Notice { order: 1 })?)
-        })
+        .act(Run::fresh(Notify { order: 1 }))
         .expect("a notice")
         .executed()
         .expect("executed");

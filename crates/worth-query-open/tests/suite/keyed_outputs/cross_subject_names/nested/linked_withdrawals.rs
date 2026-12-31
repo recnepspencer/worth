@@ -12,9 +12,43 @@ pub struct Contains;
 #[worth(name = "storage.wrap", subject = Warehouse, output = u64, emits(Case), reads(Warehouse::REVISION))]
 pub struct Wrap;
 
-#[derive(WorthAction)]
-#[worth(name = "storage.replace", writes(Warehouse, Contains))]
-pub struct Replace {}
+#[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "storage.replace_op")]
+#[repr(u8)]
+pub enum ReplaceOp {
+    InsertWarehouse {
+        revision: u64,
+    } = 1,
+    RelateContains {
+        case: EntityRef<Case>,
+        parcel: EntityRef<Parcel>,
+    } = 2,
+    SetRevision {
+        warehouse: EntityRef<Warehouse>,
+        revision: u64,
+    } = 3,
+}
+
+#[worth_query_host::action(name = "storage.replace", writes(Warehouse, Contains))]
+pub fn replace(
+    d: &mut worth_query_host::Draft<'_, OwnCases, Replace>,
+    op: ReplaceOp,
+) -> Result<Option<EntityRef<Warehouse>>, Error> {
+    match op {
+        ReplaceOp::InsertWarehouse { revision } => Ok(Some(d.insert(Warehouse { revision })?)),
+        ReplaceOp::RelateContains { case, parcel } => {
+            d.relate::<Contains>(case, parcel)?;
+            Ok(None)
+        }
+        ReplaceOp::SetRevision {
+            warehouse,
+            revision,
+        } => {
+            d.set(warehouse, Warehouse::REVISION, revision)?;
+            Ok(None)
+        }
+    }
+}
 
 worth_program! {
     pub struct OwnCases;
@@ -49,11 +83,13 @@ fn linked_withdrawals_release_dependent_writers_with_separate_owners() {
             .unwrap()
             .0;
     let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
-    let (warehouse, _) = s
-        .act(Run::fresh(s.principal(), Replace {}), |d, _| {
-            d.insert(Warehouse { revision: 1 })
-        })
+    let warehouse = s
+        .act(Run::fresh(Replace {
+            op: ReplaceOp::InsertWarehouse { revision: 1 },
+        }))
         .and_then(Acted::executed)
+        .unwrap()
+        .0
         .unwrap();
     let pair = |pin: &PinnedSnapshot<OwnCases>| {
         let (cases, parcels) = (pin.query(AllCases).unwrap(), pin.query(Parcels).unwrap());
@@ -63,15 +99,18 @@ fn linked_withdrawals_release_dependent_writers_with_separate_owners() {
         (case.id().unwrap(), parcel.id().unwrap())
     };
     let (case, parcel) = pair(&s.pin().unwrap());
-    s.act(Run::fresh(s.principal(), Replace {}), |d, _| {
-        d.relate::<Contains>(case, parcel)
-    })
+    s.act(Run::fresh(Replace {
+        op: ReplaceOp::RelateContains { case, parcel },
+    }))
     .and_then(Acted::executed)
     .unwrap();
     assert!(s.pin().unwrap().edge::<Contains>(case, parcel).unwrap());
-    s.act(Run::fresh(s.principal(), Replace {}), |d, _| {
-        d.set(warehouse, Warehouse::REVISION, 2)
-    })
+    s.act(Run::fresh(Replace {
+        op: ReplaceOp::SetRevision {
+            warehouse,
+            revision: 2,
+        },
+    }))
     .and_then(Acted::executed)
     .unwrap();
     let pin = s.pin().unwrap();
@@ -106,9 +145,14 @@ pub struct PackCase;
 #[worth(name = "storage.fill_case", subject = SharedCase, output = u64, emits(Parcel), reads(SharedCase::NUMBER))]
 pub struct FillCase;
 
-#[derive(WorthAction)]
-#[worth(name = "storage.connect", writes(Packed))]
-pub struct Connect {}
+#[worth_query_host::action(name = "storage.connect", writes(Packed))]
+pub fn connect(
+    d: &mut worth_query_host::Draft<'_, Shared, Connect>,
+    case: EntityRef<SharedCase>,
+    parcel: EntityRef<Parcel>,
+) -> Result<(), Error> {
+    d.relate::<Packed>(case, parcel)
+}
 
 worth_program! {
     pub struct Shared;
@@ -149,18 +193,25 @@ fn linked_withdrawals_release_dependent_writers_sharing_a_disclosure_owner() {
             .unwrap()
             .0;
     let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
-    let (shelf, _) = s
-        .act(Run::fresh(s.principal(), Arrange {}), |d, _| {
-            let warehouse = d.insert(Warehouse { revision: 0 })?;
-            d.insert(Shelf {
-                warehouse,
-                number: 1,
-                parcels: text(""),
-                crates: text(""),
-            })
-        })
+    let warehouse = s
+        .act(Run::fresh(Arrange::one(ArrangeOp::InsertWarehouse {
+            revision: 0,
+        })))
         .and_then(Acted::executed)
-        .unwrap();
+        .unwrap()
+        .0
+        .warehouses[0];
+    let shelf = s
+        .act(Run::fresh(Arrange::one(ArrangeOp::InsertShelf {
+            warehouse,
+            number: 1,
+            parcels: text(""),
+            crates: text(""),
+        })))
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
+        .shelves[0];
     let pair = |pin: &PinnedSnapshot<Shared>| {
         let (cases, parcels) = (pin.query(SharedCases).unwrap(), pin.query(Parcels).unwrap());
         let ([case], [parcel]) = (cases.rows(), parcels.rows()) else {
@@ -169,15 +220,14 @@ fn linked_withdrawals_release_dependent_writers_sharing_a_disclosure_owner() {
         (case.id().unwrap(), parcel.id().unwrap())
     };
     let (case, parcel) = pair(&s.pin().unwrap());
-    s.act(Run::fresh(s.principal(), Connect {}), |d, _| {
-        d.relate::<Packed>(case, parcel)
-    })
-    .and_then(Acted::executed)
-    .unwrap();
+    s.act(Run::fresh(Connect { case, parcel }))
+        .and_then(Acted::executed)
+        .unwrap();
     assert!(s.pin().unwrap().edge::<Packed>(case, parcel).unwrap());
-    s.act(Run::fresh(s.principal(), Arrange {}), |d, _| {
-        d.set(shelf, Shelf::NUMBER, 2)
-    })
+    s.act(Run::fresh(Arrange::one(ArrangeOp::SetShelfNumber {
+        shelf,
+        number: 2,
+    })))
     .and_then(Acted::executed)
     .unwrap();
     let pin = s.pin().unwrap();

@@ -4,14 +4,35 @@
 //! risk is sensitive, so a writer who may not read it is still refused by
 //! the rule that does.
 
-use worth_query_decl::lowering::{ChangedKey, Follow, WorthInvariant};
+use std::sync::{Arc, Mutex};
+use worth_query_decl::lowering::{Action, ChangedKey, Follow, Latest, WorthAction, WorthInvariant};
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, RebacPolicy, Scope,
-    ScopeRows, Violation, WorthAction, WorthEntity,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
+    Scope, ScopeRows, Violation, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Acted, Error, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_host::{
+    Acted, Draft, Error, GrantTarget, Home, InstalledAction, Run, Session, MAIN,
+};
 
-use super::{config, grant, text, SCOPE};
+#[derive(Clone, Default)]
+pub struct PlanRace {
+    pub before_apply: Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>,
+}
+
+impl PlanRace {
+    pub fn arm(&self, f: impl FnOnce() + Send + 'static) {
+        *self.before_apply.lock().unwrap() = Some(Box::new(f));
+    }
+
+    pub fn fire_once(&self) {
+        let f = self.before_apply.lock().unwrap().take();
+        if let Some(f) = f {
+            f();
+        }
+    }
+}
+
+use super::{config, grant, SCOPE};
 
 #[derive(WorthEntity)]
 #[worth(name = "plan.task")]
@@ -124,28 +145,175 @@ impl WorthInvariant for ReleaseGate {
     }
 }
 
-#[derive(WorthAction)]
-#[worth(
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "plan.op")]
+#[repr(u8)]
+pub enum PlanOp {
+    InsertTask {
+        title: BoundedString<32>,
+        done: bool,
+    } = 1,
+    SetTaskDone {
+        task: EntityRef<Task>,
+        done: bool,
+    } = 2,
+    DeleteTask {
+        task: EntityRef<Task>,
+    } = 3,
+    BlockTask {
+        task: EntityRef<Task>,
+        blocker: EntityRef<Task>,
+    } = 4,
+    UnblockTask {
+        task: EntityRef<Task>,
+        blocker: EntityRef<Task>,
+    } = 5,
+    BlockLastTasks = 6,
+    InsertNote {
+        text: BoundedString<32>,
+    } = 7,
+    MentionTask {
+        note: EntityRef<Note>,
+        task: EntityRef<Task>,
+    } = 8,
+    InsertPart {
+        released: bool,
+    } = 9,
+    SetPartReleased {
+        part: EntityRef<Part>,
+        released: bool,
+    } = 10,
+    InsertChangeOrder {
+        open: bool,
+        risk: i64,
+    } = 11,
+    SetChangeOrderOpen {
+        order: EntityRef<ChangeOrder>,
+        open: bool,
+    } = 12,
+    SetChangeOrderRisk {
+        order: EntityRef<ChangeOrder>,
+        risk: i64,
+    } = 13,
+    DeleteChangeOrder {
+        order: EntityRef<ChangeOrder>,
+    } = 14,
+    AffectPart {
+        order: EntityRef<ChangeOrder>,
+        part: EntityRef<Part>,
+    } = 15,
+    UnaffectPart {
+        order: EntityRef<ChangeOrder>,
+        part: EntityRef<Part>,
+    } = 16,
+    AffectLastOrderOnLastPart = 17,
+    InsertTaskInScope {
+        scope: u64,
+        title: BoundedString<32>,
+        done: bool,
+    } = 18,
+    MoveTaskScope {
+        task: EntityRef<Task>,
+        scope: u64,
+    } = 19,
+    SetTaskTitle {
+        task: EntityRef<Task>,
+        title: BoundedString<32>,
+    } = 20,
+}
+
+#[derive(Clone, Debug, Default, WorthBinaryValue)]
+#[worth(name = "plan.ops")]
+pub struct PlanOps {
+    pub ops: Vec<PlanOp>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct PlanResult {
+    pub tasks: Vec<EntityRef<Task>>,
+    pub notes: Vec<EntityRef<Note>>,
+    pub parts: Vec<EntityRef<Part>>,
+    pub orders: Vec<EntityRef<ChangeOrder>>,
+}
+
+#[worth_query_host::action(
     name = "plan.edit",
-    writes(Task, BlockedBy, Note, Mentions, Part, ChangeOrder, Affects)
+    writes(Task, BlockedBy, Note, Mentions, Part, ChangeOrder, Affects),
+    with = PlanRace
 )]
-pub struct PlanEdit {}
+pub fn plan_edit(
+    d: &mut Draft<'_, Plan, PlanEdit>,
+    race: &PlanRace,
+    batch: PlanOps,
+) -> Result<PlanResult, Error> {
+    race.fire_once();
+    let mut out = PlanResult::default();
+    for op in batch.ops {
+        match op {
+            PlanOp::InsertTask { title, done } => {
+                out.tasks.push(d.insert(Task { title, done })?);
+            }
+            PlanOp::SetTaskDone { task, done } => d.set(task, Task::DONE, done)?,
+            PlanOp::DeleteTask { task } => d.delete(task)?,
+            PlanOp::BlockTask { task, blocker } => d.relate::<BlockedBy>(task, blocker)?,
+            PlanOp::UnblockTask { task, blocker } => d.unrelate::<BlockedBy>(task, blocker)?,
+            PlanOp::BlockLastTasks => {
+                let n = out.tasks.len();
+                d.relate::<BlockedBy>(out.tasks[n - 2], out.tasks[n - 1])?;
+            }
+            PlanOp::InsertNote { text } => out.notes.push(d.insert(Note { text })?),
+            PlanOp::MentionTask { note, task } => d.relate::<Mentions>(note, task)?,
+            PlanOp::InsertPart { released } => out.parts.push(d.insert(Part { released })?),
+            PlanOp::SetPartReleased { part, released } => d.set(part, Part::RELEASED, released)?,
+            PlanOp::InsertChangeOrder { open, risk } => {
+                out.orders.push(d.insert(ChangeOrder { open, risk })?);
+            }
+            PlanOp::SetChangeOrderOpen { order, open } => d.set(order, ChangeOrder::OPEN, open)?,
+            PlanOp::SetChangeOrderRisk { order, risk } => d.set(order, ChangeOrder::RISK, risk)?,
+            PlanOp::DeleteChangeOrder { order } => d.delete(order)?,
+            PlanOp::AffectPart { order, part } => d.relate::<Affects>(order, part)?,
+            PlanOp::UnaffectPart { order, part } => d.unrelate::<Affects>(order, part)?,
+            PlanOp::AffectLastOrderOnLastPart => {
+                let o = *out.orders.last().expect("order");
+                let p = *out.parts.last().expect("part");
+                d.relate::<Affects>(o, p)?;
+            }
+            PlanOp::InsertTaskInScope { scope, title, done } => {
+                out.tasks.push(
+                    d.in_scope(worth_query_decl::ScopeKey::__from_raw_storage(scope))
+                        .insert(Task { title, done })?,
+                );
+            }
+            PlanOp::MoveTaskScope { task, scope } => {
+                d.move_scope(task, worth_query_decl::ScopeKey::__from_raw_storage(scope))?;
+            }
+            PlanOp::SetTaskTitle { task, title } => {
+                d.set(task, Task::TITLE, title)?;
+            }
+        }
+    }
+    Ok(out)
+}
 
 worth_program! {
     pub struct Plan;
     name: "plan.core",
     version: 1,
-
-
-
+    resources: [PlanRace],
     declare: [TaskIntegrity, ReleaseGate, Task, Note, Part, ChangeOrder, PlanEdit, BlockedBy, Mentions, Affects],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 /// A fresh planning home.
 pub fn plan_home() -> Home<Plan> {
+    plan_home_with(PlanRace::default())
+}
+
+/// A fresh planning home with a custom concurrency hook.
+pub fn plan_home_with(race: PlanRace) -> Home<Plan> {
     let media = worth_query_open::RamMedia::new(&worth_query_open::RamDisk::new());
     worth_query_open::HomeBuilder::<Plan>::new(media, config())
+        .provide(race)
         .open()
         .unwrap()
         .0
@@ -168,24 +336,16 @@ pub fn planner(home: &Home<Plan>, name: &str, abilities: &[Ability]) -> Session<
     home.session(who).unwrap()
 }
 
-/// Runs `write` as one plan edit on the session's branch.
-pub fn edit<R>(
-    session: &Session<Plan>,
-    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Plan, PlanEdit>) -> Result<R, Error>,
-) -> Result<R, Error> {
+/// Runs a declared action on `Plan`.
+pub fn edit<A>(session: &Session<Plan>, input: A) -> Result<A::Output, Error>
+where
+    Plan: worth_query_decl::lowering::Declares<Action, A>,
+    A: InstalledAction<Plan, Refusal = Error> + WorthAction<Basis = Latest>,
+{
     session
-        .act(Run::fresh(session.principal(), PlanEdit {}), |draft, _| {
-            write(draft)
-        })
+        .act(Run::fresh(input))
         .and_then(Acted::executed)
         .map(|(answer, _)| answer)
-}
-
-pub fn task(title: &str, done: bool) -> Task {
-    Task {
-        title: text(title),
-        done,
-    }
 }
 
 /// Whether `outcome` is `rule` refusing with `message`.

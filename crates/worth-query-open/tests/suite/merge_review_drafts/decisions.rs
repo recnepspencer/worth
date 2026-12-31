@@ -1,5 +1,5 @@
 //! Decisions survive only the question to which the reviewer answered.
-use super::super::fixture::EDITED_ELSEWHERE;
+use super::super::fixture::{text, CadOp, EDITED_ELSEWHERE};
 use super::super::keyed_rows::edit;
 use super::*;
 use worth_query_decl::Counter;
@@ -36,18 +36,28 @@ fn equal_eight_mm_alternatives_still_record_the_selected_source() {
     // Equal ordinary fields converge. A counter can have two equal totals
     // whose independent deltas overflow when combined.
     let (_home, actor) = start();
-    let bolt = edit(&actor, |w| {
-        w.insert(Part {
-            revisions: Counter::new(8 - i64::MAX),
-            ..part("travel in mm", 0, 0)
-        })
-    })
-    .unwrap();
+    let bolt = edit(
+        &actor,
+        vec![CadOp::InsertPartWithRevisions {
+            scope: None,
+            name: text("travel in mm"),
+            revisions: 8 - i64::MAX,
+        }],
+    )
+    .unwrap()
+    .parts[0];
     let b = actor.branches();
     let source = b.create("travel").unwrap();
     for branch in [source, MAIN] {
         b.switch(branch).unwrap();
-        edit(&actor, |w| w.add(bolt, Part::REVISIONS, i64::MAX)).unwrap();
+        edit(
+            &actor,
+            vec![CadOp::AddPartRevisions {
+                part: bolt,
+                delta: i64::MAX,
+            }],
+        )
+        .unwrap();
         assert_eq!(
             actor.pin().unwrap().view(bolt).unwrap().revisions,
             Counter::new(8)
@@ -91,7 +101,7 @@ fn a_repair_reopens_one_of_three_and_each_save_replaces_the_review_and_choices()
     let b = actor.branches();
     for (branch, y) in [(source, 5), (MAIN, 6)] {
         b.switch(branch).unwrap();
-        edit(&actor, |w| w.set(bolt, Part::Y, y)).unwrap();
+        edit(&actor, vec![CadOp::SetPartY { part: bolt, y }]).unwrap();
     }
     let initial = b
         .review(worth_query_host::ReviewTarget::Merge(source))
@@ -122,7 +132,7 @@ fn a_repair_reopens_one_of_three_and_each_save_replaces_the_review_and_choices()
             decisions.resolve(field, Side::Target).unwrap();
         }
     }
-    edit(&actor, |w| w.set(bolt, Part::X, 9)).unwrap();
+    edit(&actor, vec![CadOp::SetPartX { part: bolt, x: 9 }]).unwrap();
     let mut repaired = b
         .review(worth_query_host::ReviewTarget::Merge(source))
         .unwrap();
@@ -201,12 +211,24 @@ fn reversing_the_ordered_pair_reopens_every_question() {
 #[test]
 fn recreating_the_same_key_with_the_same_value_is_a_new_question() {
     let (_home, actor) = start();
-    let bolt = edit(&actor, |w| w.insert_keyed(b"bolt", part("bolt", 0, 0))).unwrap();
+    let bolt = edit(
+        &actor,
+        vec![CadOp::InsertPartKeyed {
+            scope: None,
+            key: text("bolt"),
+            name: text("bolt"),
+            x: 0,
+            y: 0,
+            cost: None,
+        }],
+    )
+    .unwrap()
+    .parts[0];
     let b = actor.branches();
     let source = b.create("incoming").unwrap();
     for (branch, x) in [(source, 2), (MAIN, 1)] {
         b.switch(branch).unwrap();
-        edit(&actor, |w| w.set(bolt, Part::X, x)).unwrap();
+        edit(&actor, vec![CadOp::SetPartX { part: bolt, x }]).unwrap();
     }
     let earlier = b
         .review(worth_query_host::ReviewTarget::Merge(source))
@@ -222,17 +244,20 @@ fn recreating_the_same_key_with_the_same_value_is_a_new_question() {
             Side::Source,
         )
         .unwrap();
-    edit(&actor, |w| w.delete(bolt)).unwrap();
-    let again = edit(&actor, |w| {
-        w.insert_keyed(
-            b"bolt",
-            Part {
-                x: 1,
-                ..part("bolt", 0, 0)
-            },
-        )
-    })
-    .unwrap();
+    edit(&actor, vec![CadOp::DeletePart { part: bolt }]).unwrap();
+    let again = edit(
+        &actor,
+        vec![CadOp::InsertPartKeyed {
+            scope: None,
+            key: text("bolt"),
+            name: text("bolt"),
+            x: 1,
+            y: 0,
+            cost: None,
+        }],
+    )
+    .unwrap()
+    .parts[0];
     assert_eq!(again, bolt);
     let mut now = b
         .review(worth_query_host::ReviewTarget::Merge(source))
@@ -263,27 +288,61 @@ fn a_placement_carries_but_an_edited_delete_bundle_reopens_as_one() {
             GrantTarget::Scope(scope),
         );
     }
-    let (moved, deleted) = edit(&actor, |w| {
-        Ok((
-            w.insert(part("moved", 0, 0))?,
-            w.insert(part("deleted", 0, 0))?,
-        ))
-    })
+    let res = edit(
+        &actor,
+        vec![
+            CadOp::InsertPart {
+                scope: None,
+                name: text("moved"),
+                x: 0,
+                y: 0,
+                cost: None,
+                notes: None,
+            },
+            CadOp::InsertPart {
+                scope: None,
+                name: text("deleted"),
+                x: 0,
+                y: 0,
+                cost: None,
+                notes: None,
+            },
+        ],
+    )
     .unwrap();
+    let (moved, deleted) = (res.parts[0], res.parts[1]);
     let branches = actor.branches();
     let source = branches.create("edit").unwrap();
     branches.switch(source).unwrap();
-    edit(&actor, |w| {
-        w.move_scope(moved, a)?;
-        w.delete(deleted)
-    })
+    edit(
+        &actor,
+        vec![
+            CadOp::MovePartScope {
+                part: moved,
+                scope: a.get(),
+            },
+            CadOp::DeletePart { part: deleted },
+        ],
+    )
     .unwrap();
     branches.switch(MAIN).unwrap();
-    edit(&actor, |w| {
-        w.move_scope(moved, b)?;
-        w.set(deleted, Part::X, 1)?;
-        w.set(deleted, Part::Y, 2)
-    })
+    edit(
+        &actor,
+        vec![
+            CadOp::MovePartScope {
+                part: moved,
+                scope: b.get(),
+            },
+            CadOp::SetPartX {
+                part: deleted,
+                x: 1,
+            },
+            CadOp::SetPartY {
+                part: deleted,
+                y: 2,
+            },
+        ],
+    )
     .unwrap();
     let initial = branches
         .review(worth_query_host::ReviewTarget::Merge(source))
@@ -341,7 +400,14 @@ fn a_placement_carries_but_an_edited_delete_bundle_reopens_as_one() {
             Some(worth_query_host::Resolution::Side(Side::Target))
         );
     }
-    edit(&actor, |w| w.set(deleted, Part::Y, 3)).unwrap();
+    edit(
+        &actor,
+        vec![CadOp::SetPartY {
+            part: deleted,
+            y: 3,
+        }],
+    )
+    .unwrap();
     let mut now = branches
         .review(worth_query_host::ReviewTarget::Merge(source))
         .unwrap();
@@ -373,13 +439,25 @@ fn a_placement_carries_but_an_edited_delete_bundle_reopens_as_one() {
 #[test]
 fn advancing_only_the_shared_base_reopens_the_same_alternatives() {
     let (_home, actor) = start();
-    let bolt = edit(&actor, |w| w.insert(part("bolt", 0, 0))).unwrap();
+    let bolt = edit(
+        &actor,
+        vec![CadOp::InsertPart {
+            scope: None,
+            name: text("bolt"),
+            x: 0,
+            y: 0,
+            cost: None,
+            notes: None,
+        }],
+    )
+    .unwrap()
+    .parts[0];
     let b = actor.branches();
     let source = b.create("incoming").unwrap();
     let common = b.create("common").unwrap();
     for (branch, x) in [(source, 2), (MAIN, 1)] {
         b.switch(branch).unwrap();
-        edit(&actor, |w| w.set(bolt, Part::X, x)).unwrap();
+        edit(&actor, vec![CadOp::SetPartX { part: bolt, x }]).unwrap();
     }
     let before = b
         .review(worth_query_host::ReviewTarget::Merge(source))
@@ -396,7 +474,18 @@ fn advancing_only_the_shared_base_reopens_the_same_alternatives() {
         )
         .unwrap();
     b.switch(common).unwrap();
-    edit(&actor, |w| w.insert(part("unrelated", 0, 0))).unwrap();
+    edit(
+        &actor,
+        vec![CadOp::InsertPart {
+            scope: None,
+            name: text("unrelated"),
+            x: 0,
+            y: 0,
+            cost: None,
+            notes: None,
+        }],
+    )
+    .unwrap();
     for branch in [source, MAIN] {
         b.switch(branch).unwrap();
         b.merge_branch(common, None, None).unwrap();
@@ -435,7 +524,14 @@ fn carried_and_prerequisite_choices_install_the_approved_cells() {
         for (branch, before, after) in [(source, 2, right), (MAIN, 1, left)] {
             b.switch(branch).unwrap();
             if before != after {
-                edit(&actor, |w| w.set(bolt, Part::X, after)).unwrap();
+                edit(
+                    &actor,
+                    vec![CadOp::SetPartX {
+                        part: bolt,
+                        x: after,
+                    }],
+                )
+                .unwrap();
             }
         }
         let prerequisite = (own == 1).then(|| partial(&actor, source, bolt, Side::Target));

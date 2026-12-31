@@ -1,0 +1,79 @@
+error[E0271]: type mismatch resolving `<Parent as WorthEntity>::Key == [u8; 3]`
+  --> tests/suite/ui/typed_key_and_entity_id_display.rs:30:15
+   |
+30 |     let _ = d.insert_keyed(b"raw", Parent { label: 1 })?;
+   |               ^^^^^^^^^^^^ type mismatch resolving `<Parent as WorthEntity>::Key == [u8; 3]`
+   |
+note: expected this to be `[u8; 3]`
+  --> tests/suite/ui/typed_key_and_entity_id_display.rs:16:38
+   |
+16 | #[worth(name = "key.parent", keyed = CodeKey)]
+   |                                      ^^^^^^^
+
+error[E0271]: type mismatch resolving `<Child as WorthEntity>::Key == [u8; 3]`
+  --> tests/suite/ui/typed_key_and_entity_id_display.rs:31:15
+   |
+31 |     let _ = d.insert_child(parent, b"raw", Child { parent, value: 2 })?;
+   |               ^^^^^^^^^^^^ type mismatch resolving `<Child as WorthEntity>::Key == [u8; 3]`
+   |
+note: expected this to be `[u8; 3]`
+  --> tests/suite/ui/typed_key_and_entity_id_display.rs:22:76
+   |
+22 | #[worth(name = "key.child", disclosed_with = Parent, via = parent, keyed = CodeKey)]
+   |                                                                            ^^^^^^^
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/typed_key_and_entity_id_display.rs:43:59
+   |
+43 |     let _ = EntityRef::<Parent>::keyed(ScopeKey::DEFAULT, b"raw");
+   |             --------------------------                    ^^^^^^ expected `&CodeKey`, found `&[u8; 3]`
+   |             |
+   |             arguments to this function are incorrect
+   |
+   = note: expected reference `&CodeKey`
+              found reference `&'static [u8; 3]`
+note: associated function defined here
+  --> $WORKSPACE/crates/worth-query-decl/src/key.rs
+   |
+   |     pub fn keyed(scope: worth_id::ScopeKey, key: &E::Key) -> Result<Self, crate::Error>
+   |            ^^^^^
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/typed_key_and_entity_id_display.rs:44:44
+   |
+44 |     let _ = pin.get_child::<Child>(parent, b"raw");
+   |                 ------------------         ^^^^^^ expected `&CodeKey`, found `&[u8; 3]`
+   |                 |
+   |                 arguments to this method are incorrect
+   |
+   = note: expected reference `&CodeKey`
+              found reference `&'static [u8; 3]`
+note: method defined here
+  --> $WORKSPACE/crates/worth-query-ops/src/ext/read_ops_ext.rs
+   |
+   |     fn get_child<E: ClassChild>(
+   |        ^^^^^^^^^
+
+error[E0599]: `EntityId` doesn't implement `std::fmt::Display`
+  --> tests/suite/ui/typed_key_and_entity_id_display.rs:45:16
+   |
+45 |     let _ = id.to_string();
+   |                ^^^^^^^^^ method cannot be called on `EntityId` due to unsatisfied trait bounds
+   |
+  ::: $WORKSPACE/crates/worth-id/src/entity.rs
+   |
+   | pub struct EntityId {
+   | ------------------- doesn't satisfy `EntityId: ToString` or `EntityId: std::fmt::Display`
+   |
+   = note: the following trait bounds were not satisfied:
+           `EntityId: std::fmt::Display`
+           which is required by `EntityId: ToString`
+
+error[E0277]: `EntityId` doesn't implement `std::fmt::Display`
+  --> tests/suite/ui/typed_key_and_entity_id_display.rs:46:22
+   |
+46 |     let _ = format!("{id}");
+   |                      ^^^^ `EntityId` cannot be formatted with the default formatter
+   |
+   = help: the trait `std::fmt::Display` is not implemented for `EntityId`
+   = note: in format strings you may be able to use `{:?}` (or `{:#?}` for pretty-print) instead

@@ -25,7 +25,11 @@ pub(super) struct Names {
     audience: String,
 }
 
-pub(super) fn names<P>(home: &Home<P>, id: &PluginId, generation: u64) -> Names {
+pub(super) fn names<P: worth_query_decl::lowering::ProgramScope>(
+    home: &Home<P>,
+    id: &PluginId,
+    generation: u64,
+) -> Names {
     let workload = workload_name(home.home_id(), id, generation);
     Names {
         key: format!("worth:workload:{workload}").into_bytes(),
@@ -45,7 +49,7 @@ pub(super) fn workload_name(home: HomeId, id: &PluginId, generation: u64) -> Str
 }
 
 /// The audience every plugin workload token of `home` names.
-pub(super) fn audience<P>(home: &Home<P>) -> String {
+pub(super) fn audience<P: worth_query_decl::lowering::ProgramScope>(home: &Home<P>) -> String {
     format!("worth.home.{}", hex(&home.home_id().to_bytes()))
 }
 

@@ -1,8 +1,7 @@
 //! Moving a registered row with an unchanged ordered key preserves its posting.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, ScopeKey, WorthAction, WorthEntity,
-    WorthIndex, WorthQuery,
+    worth_program, BranchAuthorization, RebacPolicy, ScopeKey, WorthEntity, WorthIndex, WorthQuery,
 };
 use worth_query_host::{Acted, GrantTarget, Run, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
@@ -27,9 +26,45 @@ pub struct MembersByCode {
     pub code: i64,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "directory.place", writes(Member))]
-pub struct Place {}
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "directory.place_op")]
+#[repr(u8)]
+pub enum PlaceOp {
+    Place {
+        who_bytes: [u8; 16],
+    } = 1,
+    Replace {
+        member: worth_query_decl::EntityRef<Member>,
+        scope: u64,
+    } = 2,
+    Move {
+        member: worth_query_decl::EntityRef<Member>,
+        scope: u64,
+    } = 3,
+}
+
+#[worth_query_host::action(name = "directory.place", writes(Member))]
+pub fn place(
+    w: &mut worth_query_host::Draft<'_, Directory, Place>,
+    op: PlaceOp,
+) -> Result<Option<worth_query_decl::EntityRef<Member>>, worth_query_host::Error> {
+    let row = || Member { code: 1, rank: 7 };
+    match op {
+        PlaceOp::Place { who_bytes } => Ok(Some(
+            w.place_principal(worth_query_decl::EntityId::from_le_bytes(who_bytes), row())?,
+        )),
+        PlaceOp::Replace { member, scope } => {
+            w.delete(member)?;
+            w.in_scope(ScopeKey::__from_raw_storage(scope))
+                .place_principal(member.id(), row())?;
+            Ok(None)
+        }
+        PlaceOp::Move { member, scope } => {
+            w.move_scope(member, ScopeKey::__from_raw_storage(scope))?;
+            Ok(None)
+        }
+    }
+}
 
 worth_program! {
     pub struct Directory;
@@ -59,13 +94,15 @@ fn round_trip(destination: ScopeKey, replace: bool) -> Vec<usize> {
         .govern(|tx| tx.set_principal(b"member", true))
         .unwrap()
         .0;
-    let row = || Member { code: 1, rank: 7 };
     let (member, _) = editor
-        .act(Run::fresh(writer, Place {}), |w, _| {
-            w.place_principal(id, row())
-        })
+        .act(Run::fresh(Place {
+            op: PlaceOp::Place {
+                who_bytes: id.to_le_bytes(),
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let member = member.unwrap();
     let observe = || {
         let pin = editor.pin().unwrap();
         assert!(pin.exists(member).unwrap());
@@ -78,16 +115,19 @@ fn round_trip(destination: ScopeKey, replace: bool) -> Vec<usize> {
     let mut counts = vec![observe()];
     for scope in [destination, SCOPE] {
         editor
-            .act(Run::fresh(writer, Place {}), |w, _| {
-                if replace {
-                    w.delete(member)?;
-                    w.in_scope(scope)
-                        .place_principal(member.id(), row())
-                        .map(drop)
+            .act(Run::fresh(Place {
+                op: if replace {
+                    PlaceOp::Replace {
+                        member,
+                        scope: scope.get(),
+                    }
                 } else {
-                    w.move_scope(member, scope)
-                }
-            })
+                    PlaceOp::Move {
+                        member,
+                        scope: scope.get(),
+                    }
+                },
+            }))
             .and_then(Acted::executed)
             .unwrap();
         counts.push(observe());

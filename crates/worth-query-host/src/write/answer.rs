@@ -11,7 +11,7 @@ use crate::{Error, PinnedSnapshot};
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
     encode_atomic, Declares, Entity, FamilyAnswer, FamilyPart, JobAnswered, PartKey, Person,
-    Producer, WorthAnswer, Writes,
+    Producer, Reads, WorthAnswer, Writes,
 };
 use worth_query_decl::{EntityRef, PurposeId};
 use worth_query_settle::answer_aspect;
@@ -35,15 +35,14 @@ impl<A: WorthAnswer> Asked<A> {
 
     /// The canonical column of the question's output, as its answerer is
     /// given it; empty for an answer the question computed.
-    #[doc(hidden)]
-    pub fn question(&self) -> &RawBytes {
+    pub(crate) fn question(&self) -> &RawBytes {
         &self.question
     }
 }
 
 use worth_query_runtime::Supplying;
 
-impl<P, W> Draft<'_, P, W> {
+impl<P: worth_query_decl::lowering::ProgramScope, W> Draft<'_, P, W> {
     fn question_basis(&self) -> Result<PinnedSnapshot<P>, Error> {
         let core = self.inner.core;
         let view = self.inner.view;
@@ -109,7 +108,9 @@ impl<P, W> Draft<'_, P, W> {
         writes.put(id, layout.aspect_of(0)?, vec![Value::Entity(subject.id())])?;
         writes.put(id, answer_aspect(layout.name()), payload)?;
         writes.put(id, stamp, vec![encode_atomic(&line.evidence_stamp())?])?;
-        self.inner.log.wrote(layout.name());
+        self.inner
+            .log
+            .wrote(layout.name(), self.inner.active_action);
         self.inner.log.fields.created.insert(id);
         Ok(Asked {
             row: EntityRef::new(id)?,
@@ -158,7 +159,7 @@ impl<P, W> Draft<'_, P, W> {
         &mut self,
         grant: &worth_query_runtime::PlatformRecordGrant<P>,
         open: &mut Supplying<C::Owner>,
-        (key, metadata): (C::Key, C::Metadata),
+        (key, metadata): (<C as FamilyPart>::Key, C::Metadata),
         ticket: crate::StagedBlobId,
     ) -> Result<C, Error>
     where
@@ -183,7 +184,7 @@ impl<P, W> Draft<'_, P, W> {
                 blob,
             },
         );
-        self.row(id)
+        self.inner.row(id)
     }
 
     /// Judges the value with everything bound to it, then writes it.
@@ -262,6 +263,7 @@ impl<P, W> Draft<'_, P, W> {
     pub fn rely_on<A: WorthAnswer>(&mut self, row: EntityRef<A>) -> Result<A::Value, Error>
     where
         P: Declares<Entity, A> + Declares<Producer, A::Question>,
+        W: Reads<A>,
     {
         let pin = self.question_basis()?;
         let Some(answer) = pin.standing_detail(row)? else {

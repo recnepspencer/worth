@@ -8,7 +8,10 @@ use worth_query_host::{
 };
 use worth_query_ops::{OpsReadExt, PinnedSnapshotOpsExt};
 
-use super::fixture::{config, editor_home, part, principal, ram_home, Edit, Part, EDITOR, SCOPE};
+use super::fixture::{
+    config, editor_home, principal, ram_home, text, CadOp, CadOps, EditCad, MigratePart, Part,
+    EDITOR, SCOPE,
+};
 
 #[test]
 fn close_refuses_with_a_census_until_every_holder_drops() {
@@ -40,8 +43,15 @@ fn program_transition_demands_the_declared_ability() {
         config().program_transitions(Ability::Approve),
     );
     let editor = principal(&home, "editor", EDITOR);
-    let refused = worth_query_ops::OpsHome::new(&home)
-        .with_program_transition(editor, MAIN, |w| w.insert(part("migrated", 1, 1)));
+    let refused = worth_query_ops::OpsHome::new(&home).run_transition(
+        editor,
+        MAIN,
+        MigratePart {
+            name: text("migrated"),
+            x: 1,
+            y: 1,
+        },
+    );
     assert!(
         refused.is_err(),
         "an editor without the transition ability may not migrate"
@@ -54,7 +64,15 @@ fn program_transition_demands_the_declared_ability() {
     );
     home.govern(|tx| tx.grant(&admin)).unwrap();
     let (migrated, receipt) = worth_query_ops::OpsHome::new(&home)
-        .with_program_transition(editor, MAIN, |w| w.insert(part("migrated", 1, 1)))
+        .run_transition(
+            editor,
+            MAIN,
+            MigratePart {
+                name: text("migrated"),
+                x: 1,
+                y: 1,
+            },
+        )
         .unwrap();
     assert!(receipt.commit().is_some());
     assert!(home
@@ -71,9 +89,13 @@ fn keyed_run_commits_once_and_replays_the_retry() {
     let (_home, session) = editor_home();
     let first = session
         .act(
-            Run::fresh(session.principal(), Edit {})
-                .with_request_key(RunKey::unbounded([1; 32]).with_request([2; 32])),
-            |w, _| w.insert(part("bolt", 1, 1)),
+            Run::fresh(crate::suite::fixture::InsertPart {
+                scope: None,
+                name: crate::suite::fixture::text("bolt"),
+                x: 1,
+                y: 1,
+            })
+            .with_request_key(RunKey::unbounded([1; 32]).with_request([2; 32])),
         )
         .unwrap();
     let Acted::Executed(bolt, _) = first else {
@@ -81,17 +103,25 @@ fn keyed_run_commits_once_and_replays_the_retry() {
     };
     let retry = session
         .act(
-            Run::fresh(session.principal(), Edit {})
-                .with_request_key(RunKey::unbounded([1; 32]).with_request([2; 32])),
-            |w, _| w.insert(part("bolt", 1, 1)),
+            Run::fresh(crate::suite::fixture::InsertPart {
+                scope: None,
+                name: crate::suite::fixture::text("bolt"),
+                x: 1,
+                y: 1,
+            })
+            .with_request_key(RunKey::unbounded([1; 32]).with_request([2; 32])),
         )
         .unwrap();
     assert!(matches!(retry, Acted::Replayed { .. }));
     let reused = session
         .act(
-            Run::fresh(session.principal(), Edit {})
-                .with_request_key(RunKey::unbounded([1; 32]).with_request([3; 32])),
-            |w, _| w.insert(part("other", 1, 1)),
+            Run::fresh(crate::suite::fixture::InsertPart {
+                scope: None,
+                name: crate::suite::fixture::text("other"),
+                x: 1,
+                y: 1,
+            })
+            .with_request_key(RunKey::unbounded([1; 32]).with_request([3; 32])),
         )
         .unwrap();
     assert!(matches!(reused, Acted::Conflict));
@@ -101,23 +131,55 @@ fn keyed_run_commits_once_and_replays_the_retry() {
 #[test]
 fn a_commit_diff_names_inserted_updated_and_removed_rows() {
     let (_home, session) = editor_home();
-    let (keep, gone) = session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            Ok((w.insert(part("keep", 1, 1))?, w.insert(part("gone", 2, 2))?))
-        })
+    let res = session
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![
+                    CadOp::InsertPart {
+                        scope: None,
+                        name: text("keep"),
+                        x: 1,
+                        y: 1,
+                        cost: None,
+                        notes: None,
+                    },
+                    CadOp::InsertPart {
+                        scope: None,
+                        name: text("gone"),
+                        x: 2,
+                        y: 2,
+                        cost: None,
+                        notes: None,
+                    },
+                ],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0;
+    let (keep, gone) = (res.parts[0], res.parts[1]);
     let from = session.pin().unwrap().commit();
     let added = session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.set(keep, Part::X, 5)?;
-            w.delete(gone)?;
-            w.insert(part("new", 3, 3))
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![
+                    CadOp::SetPartX { part: keep, x: 5 },
+                    CadOp::DeletePart { part: gone },
+                    CadOp::InsertPart {
+                        scope: None,
+                        name: text("new"),
+                        x: 3,
+                        y: 3,
+                        cost: None,
+                        notes: None,
+                    },
+                ],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap()
-        .0;
+        .0
+        .parts[0];
     let to = session.pin().unwrap().commit();
     let changes = (session
         .pin_at(worth_query_host::PinTarget::Commit(to))
@@ -158,9 +220,12 @@ fn transaction_feed_reports_batches_and_undo() {
         .subscribe_transactions()
         .unwrap();
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bolt"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     session

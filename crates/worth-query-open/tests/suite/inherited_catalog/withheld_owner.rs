@@ -11,21 +11,12 @@ use worth_query_ops::ClassOwner;
 use worth_query_ops::OpsReadExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
-use super::{Catalog, Edit, Entry, Lot, Parent};
+use super::{Catalog, DeleteLotAndLink, SeedOwnerLot};
 use crate::suite::fixture::{config, principal, EDITOR, VIEWER};
 use crate::suite::lean_vectors::{items, vector};
 
 const LEAN: &str =
     include_str!("../../../../../proofs/lean/HostSoundness/ClassOwnerProjection.lean");
-
-fn entry(sku: i64) -> Entry {
-    Entry {
-        sku,
-        active: true,
-        price: 3,
-        cost: 1,
-    }
-}
 
 /// An owner as the Lean vector writes it, `rows` being its rows 0 and 1.
 fn lean(owner: Option<ClassOwner>, rows: [EntityId; 2]) -> String {
@@ -51,18 +42,8 @@ fn a_deleted_lot_whose_entry_inherited_a_denial_names_no_owner() {
             .unwrap()
             .0;
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let who = editor.principal();
     let ((owner, supplier, lot), _) = editor
-        .act(Run::fresh(who, Edit {}), |w, _| {
-            let owner = w.insert(entry(0))?;
-            let supplier = w.insert(entry(1))?;
-            let lot = w.insert(Lot {
-                parent: owner,
-                units: 2,
-                value: 0,
-            })?;
-            Ok((owner, supplier, lot))
-        })
+        .act(Run::fresh(SeedOwnerLot {}))
         .and_then(Acted::executed)
         .unwrap();
     let reader = principal(&home, "viewer", VIEWER);
@@ -83,10 +64,11 @@ fn a_deleted_lot_whose_entry_inherited_a_denial_names_no_owner() {
     );
 
     editor
-        .act(Run::fresh(who, Edit {}), |w, _| {
-            w.delete(lot)?;
-            w.relate::<Parent>(owner, supplier)
-        })
+        .act(Run::fresh(DeleteLotAndLink {
+            lot,
+            owner,
+            supplier,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let after = reader.pin().unwrap();

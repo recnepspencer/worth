@@ -4,9 +4,9 @@
 
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy,
-    WorthAction, WorthEntity, WorthProducer,
+    WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Error, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Home, Run, Session, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::CancellationSource;
 use worth_query_ops::PinnedSnapshotOpsExt;
@@ -51,15 +51,29 @@ pub struct Quote;
 )]
 pub struct Label;
 
-#[derive(WorthAction)]
-#[worth(name = "mill.cast", writes(Casting))]
-pub struct Cast {}
+#[worth_query_host::action(name = "mill.insert_casting", writes(Casting))]
+pub fn insert_casting(
+    d: &mut Draft<'_, Mill, InsertCasting>,
+    size: i64,
+    cost: i64,
+) -> Result<EntityRef<Casting>, Error> {
+    d.insert(Casting { size, cost })
+}
+
+#[worth_query_host::action(name = "mill.set_size", writes(Casting))]
+pub fn set_size(
+    d: &mut Draft<'_, Mill, SetSize>,
+    casting: EntityRef<Casting>,
+    size: i64,
+) -> Result<(), Error> {
+    d.set(casting, Casting::SIZE, size)
+}
 
 worth_program! {
     pub struct Mill;
     name: "mill.quotes",
 
-    declare: [Casting, Quote, Label, Cast],
+    declare: [Casting, Quote, Label, InsertCasting, SetSize],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -92,7 +106,11 @@ fn world(cost: i64) -> World {
     let buyer = home.session(principal(&home, "buyer", OWNER)).unwrap();
     let plain = [Ability::Read, Ability::Write];
     let caster = home.session(principal(&home, "caster", &plain)).unwrap();
-    let casting = resize(&buyer, |d| d.insert(Casting { size: 1, cost })).unwrap();
+    let casting = buyer
+        .act(Run::fresh(InsertCasting { size: 1, cost }))
+        .and_then(Acted::executed)
+        .unwrap()
+        .0;
     World {
         _home: home,
         buyer,
@@ -101,21 +119,14 @@ fn world(cost: i64) -> World {
     }
 }
 
-fn resize<R>(
-    session: &Session<Mill>,
-    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Mill, Cast>) -> Result<R, Error>,
-) -> Result<R, Error> {
-    session
-        .act(Run::fresh(session.principal(), Cast {}), |draft, _| {
-            write(draft)
-        })
-        .and_then(Acted::executed)
-        .map(|(answer, _)| answer)
-}
-
 impl World {
     fn shrink(&self, by: &Session<Mill>) -> Error {
-        resize(by, |d| d.set(self.casting, Casting::SIZE, 0)).unwrap_err()
+        by.act(Run::fresh(SetSize {
+            casting: self.casting,
+            size: 0,
+        }))
+        .and_then(Acted::executed)
+        .unwrap_err()
     }
 
     /// All the caster can come by: what its commit and its preview were
@@ -128,8 +139,10 @@ impl World {
             "{refused:?}"
         );
         let previewed = self.caster.preview(
-            worth_query_host::Run::fresh(self.caster.principal(), Cast {}),
-            |d, _| d.set(self.casting, Casting::SIZE, 0),
+            Run::fresh(SetSize {
+                casting: self.casting,
+                size: 0,
+            }),
             |(), preview| {
                 use worth_query_host::SnapshotRead;
                 let quote = preview.output::<Quote>(self.casting);

@@ -101,7 +101,7 @@ pub(crate) fn maintain_core(core: &Core) -> Result<bool, Error> {
     Ok(memos? | expiries? | blobs)
 }
 
-impl<P> OpsHome<'_, P> {
+impl<P: worth_query_decl::lowering::ProgramScope> OpsHome<'_, P> {
     /// What the tier-two memo holds and has reused since the home opened.
     #[inline]
     pub fn memo_stats(&self) -> Result<MemoStats, Error> {

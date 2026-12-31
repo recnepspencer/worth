@@ -2,11 +2,13 @@
 use super::{config, principal, OWNER};
 use worth_query_decl::lowering::ComponentRef;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthComponents,
-    WorthEntity, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
+    WorthComponents, WorthEntity, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer,
+    WorthQuery,
 };
 use worth_query_host::{
-    Acted, Draft, Error, Home, NameSelection, ResolvedName, Run, Session, SnapshotRead, MAIN,
+    Acted, Draft, Error, Home, InstalledAction, NameSelection, ResolvedName, Run, Session,
+    SnapshotRead, MAIN,
 };
 use worth_query_open::{NamePlan, RamDisk, RamMedia};
 
@@ -52,9 +54,212 @@ pub struct Island;
 #[worth(name="stock.zone",of=Bin,prescribed=Bin::GROUNDED,joined_by(TransferLane))]
 struct Unregistered;
 
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "stock.zone_op")]
+#[repr(u8)]
+pub enum ZoneOp {
+    Chain {
+        count: u64,
+        ring: bool,
+    } = 1,
+    UnrelateLane {
+        from: Id,
+        to: Id,
+    } = 2,
+    RelateLane {
+        from: Id,
+        to: Id,
+    } = 3,
+    SeedGroundedAndMounts = 4,
+    SetGrounded {
+        bin: Id,
+        grounded: bool,
+    } = 5,
+    SetMountActive {
+        mount: EntityRef<Mount>,
+        active: bool,
+    } = 6,
+    SetMountB {
+        mount: EntityRef<Mount>,
+        b: Option<Id>,
+    } = 7,
+    DeleteBin {
+        bin: Id,
+    } = 8,
+    SeedPairWithMount = 9,
+    InsertMount {
+        depot: EntityRef<Depot>,
+        a: Option<Id>,
+        b: Option<Id>,
+        active: bool,
+    } = 10,
+    SeedWorldMountsPair = 11,
+    SeedGroupedChains {
+        count: u64,
+        group_size: u64,
+    } = 12,
+}
+
+#[derive(Debug, Default)]
+pub struct ZoneOut {
+    pub bins: Vec<Id>,
+    pub mounts: Vec<EntityRef<Mount>>,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "stock.arrange", writes(Depot, Bin, TransferLane, Mount))]
-pub struct Arrange {}
+pub struct Arrange {
+    pub ops: worth_query_decl::BoundedVec<ZoneOp, 4096>,
+}
+
+impl<P: worth_query_decl::lowering::ProgramScope> InstalledAction<P> for Arrange
+where
+    P: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Depot>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Bin>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Mount>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Relation, TransferLane>,
+{
+    type Output = ZoneOut;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut Draft<'_, P, Self>,
+        input: Self,
+        _: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let mut out = ZoneOut::default();
+        for op in input.ops.as_slice().iter().cloned() {
+            match op {
+                ZoneOp::Chain { count, ring } => {
+                    let depot = d.insert(Depot { number: 1 })?;
+                    let mut ids = (0..count)
+                        .map(|number| {
+                            d.insert(Bin {
+                                depot,
+                                number,
+                                grounded: false,
+                            })
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    ids.sort();
+                    for pair in ids.windows(2) {
+                        d.relate::<TransferLane>(pair[0], pair[1])?;
+                    }
+                    if ring {
+                        d.relate::<TransferLane>(*ids.last().unwrap(), ids[0])?;
+                    }
+                    out.bins.extend(ids);
+                }
+                ZoneOp::UnrelateLane { from, to } => d.unrelate::<TransferLane>(from, to)?,
+                ZoneOp::RelateLane { from, to } => d.relate::<TransferLane>(from, to)?,
+                ZoneOp::SeedGroundedAndMounts => {
+                    let depot = d.insert(Depot { number: 1 })?;
+                    let bins = (0..5)
+                        .map(|number| {
+                            d.insert(Bin {
+                                depot,
+                                number,
+                                grounded: number == 0,
+                            })
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    for i in [1, 3] {
+                        d.relate::<TransferLane>(bins[i], bins[i + 1])?;
+                        for b in [None, Some(bins[0])] {
+                            d.insert(Mount {
+                                depot,
+                                a: Some(bins[i]),
+                                b,
+                                active: true,
+                            })?;
+                        }
+                    }
+                    let bridge = d.insert(Mount {
+                        depot,
+                        a: Some(bins[2]),
+                        b: Some(bins[3]),
+                        active: false,
+                    })?;
+                    out.bins.extend(bins);
+                    out.mounts.push(bridge);
+                }
+                ZoneOp::SetGrounded { bin, grounded } => d.set(bin, Bin::GROUNDED, grounded)?,
+                ZoneOp::SetMountActive { mount, active } => d.set(mount, Mount::ACTIVE, active)?,
+                ZoneOp::SetMountB { mount, b } => d.set(mount, Mount::B, b)?,
+                ZoneOp::DeleteBin { bin } => d.delete(bin)?,
+                ZoneOp::SeedPairWithMount => {
+                    let depot = d.insert(Depot { number: 1 })?;
+                    let bin = |number| Bin {
+                        depot,
+                        number,
+                        grounded: false,
+                    };
+                    let x = d.insert(bin(1))?;
+                    let y = d.insert(bin(2))?;
+                    let mount = d.insert(Mount {
+                        depot,
+                        a: Some(x),
+                        b: Some(y),
+                        active: true,
+                    })?;
+                    out.bins.extend([x, y]);
+                    out.mounts.push(mount);
+                }
+                ZoneOp::InsertMount {
+                    depot,
+                    a,
+                    b,
+                    active,
+                } => out.mounts.push(d.insert(Mount {
+                    depot,
+                    a,
+                    b,
+                    active,
+                })?),
+                ZoneOp::SeedWorldMountsPair => {
+                    let depot = d.insert(Depot { number: 1 })?;
+                    let bin = |number| Bin {
+                        depot,
+                        number,
+                        grounded: false,
+                    };
+                    let x = d.insert(bin(1))?;
+                    let y = d.insert(bin(2))?;
+                    for a in [Some(x), None] {
+                        for b in [Some(y), None] {
+                            d.insert(Mount {
+                                depot,
+                                a,
+                                b,
+                                active: true,
+                            })?;
+                        }
+                    }
+                    out.bins.extend([x, y]);
+                }
+                ZoneOp::SeedGroupedChains { count, group_size } => {
+                    let depot = d.insert(Depot { number: 1 })?;
+                    let ids = (0..count)
+                        .map(|number| {
+                            d.insert(Bin {
+                                depot,
+                                number,
+                                grounded: false,
+                            })
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    for group in ids.chunks(group_size as usize) {
+                        for pair in group.windows(2) {
+                            d.relate::<TransferLane>(pair[0], pair[1])?;
+                        }
+                    }
+                    out.bins.extend(ids);
+                }
+            }
+        }
+        Ok(out)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
 #[worth(name = "stock.bin_key", version = 1)]
@@ -135,37 +340,17 @@ fn world(disk: &RamDisk) -> (Home<Storage>, Store) {
     (home, s)
 }
 
-fn edit<T>(
-    s: &Store,
-    mut f: impl FnMut(&mut Draft<'_, Storage, Arrange>) -> Result<T, Error>,
-) -> T {
-    s.act(Run::fresh(s.principal(), Arrange {}), |draft, _| f(draft))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+fn edit(s: &Store, ops: Vec<ZoneOp>) -> ZoneOut {
+    s.act(Run::fresh(Arrange {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
 }
 
 fn chain(s: &Store, n: u64, ring: bool) -> Vec<Id> {
-    edit(s, |d| {
-        let depot = d.insert(Depot { number: 1 })?;
-        let mut ids = (0..n)
-            .map(|number| {
-                d.insert(Bin {
-                    depot,
-                    number,
-                    grounded: false,
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        ids.sort();
-        for pair in ids.windows(2) {
-            d.relate::<TransferLane>(pair[0], pair[1])?;
-        }
-        if ring {
-            d.relate::<TransferLane>(*ids.last().unwrap(), ids[0])?;
-        }
-        Ok(ids)
-    })
+    edit(s, vec![ZoneOp::Chain { count: n, ring }]).bins
 }
 
 fn check(s: &Store, bins: &[Id]) -> ComponentRef<Zone> {
@@ -187,7 +372,13 @@ fn split_zone_labels_and_answers_survive_cold_reopen() {
     let disk = RamDisk::new();
     let (home, s) = world(&disk);
     let bins = chain(&s, 5, false);
-    edit(&s, |d| d.unrelate::<TransferLane>(bins[1], bins[2]));
+    edit(
+        &s,
+        vec![ZoneOp::UnrelateLane {
+            from: bins[1],
+            to: bins[2],
+        }],
+    );
     let (left, right) = bins.split_at(2);
     let labels = (check(&s, left), check(&s, right));
     let who = s.principal();
@@ -228,7 +419,13 @@ fn redundant_ring_cut_then_split_rejoin_and_atomic_replacement() {
             .unwrap()
     };
     let before = stats();
-    edit(&s, |d| d.unrelate::<TransferLane>(ids[5], ids[0]));
+    edit(
+        &s,
+        vec![ZoneOp::UnrelateLane {
+            from: ids[5],
+            to: ids[0],
+        }],
+    );
     let work = stats().since(before).unwrap();
     assert_eq!(
         (
@@ -239,7 +436,13 @@ fn redundant_ring_cut_then_split_rejoin_and_atomic_replacement() {
         (0, 0, 6)
     );
     assert_eq!(check(&s, &ids), whole);
-    edit(&s, |d| d.unrelate::<TransferLane>(ids[2], ids[3]));
+    edit(
+        &s,
+        vec![ZoneOp::UnrelateLane {
+            from: ids[2],
+            to: ids[3],
+        }],
+    );
     assert_eq!(
         stats().since(before).unwrap().settlement.component_splits,
         1
@@ -247,15 +450,30 @@ fn redundant_ring_cut_then_split_rejoin_and_atomic_replacement() {
     check(&s, &ids[..3]);
     let lost = check(&s, &ids[3..]);
     assert_eq!(old.component_of::<Zone>(ids[5]).unwrap(), Some(whole));
-    edit(&s, |d| d.relate::<TransferLane>(ids[2], ids[3]));
+    edit(
+        &s,
+        vec![ZoneOp::RelateLane {
+            from: ids[2],
+            to: ids[3],
+        }],
+    );
     assert_eq!(stats().since(before).unwrap().settlement.component_joins, 1);
     assert_eq!(s.pin().unwrap().output::<ZoneCover>(&lost).unwrap(), None);
     check(&s, &ids);
     let before = stats();
-    edit(&s, |d| {
-        d.unrelate::<TransferLane>(ids[2], ids[3])?;
-        d.relate::<TransferLane>(ids[5], ids[0])
-    });
+    edit(
+        &s,
+        vec![
+            ZoneOp::UnrelateLane {
+                from: ids[2],
+                to: ids[3],
+            },
+            ZoneOp::RelateLane {
+                from: ids[5],
+                to: ids[0],
+            },
+        ],
+    );
     assert_eq!(check(&s, &ids), whole);
     let work = stats().since(before).unwrap();
     assert_eq!(
@@ -277,10 +495,22 @@ fn opposite_branch_cuts_split_only_on_merge() {
         let branches = s.branches();
         let fork = branches.create("south").unwrap();
         branches.switch(fork).unwrap();
-        edit(&s, |d| d.unrelate::<TransferLane>(ids[2], ids[3]));
+        edit(
+            &s,
+            vec![ZoneOp::UnrelateLane {
+                from: ids[2],
+                to: ids[3],
+            }],
+        );
         check(&s, &ids);
         branches.switch(MAIN).unwrap();
-        edit(&s, |d| d.unrelate::<TransferLane>(ids[5], ids[0]));
+        edit(
+            &s,
+            vec![ZoneOp::UnrelateLane {
+                from: ids[5],
+                to: ids[0],
+            }],
+        );
         check(&s, &ids);
         branches.merge_branch(fork, None, None).unwrap();
         check(&s, &ids[..3]);
@@ -289,7 +519,13 @@ fn opposite_branch_cuts_split_only_on_merge() {
     };
     let (_home, s) = world(&disk);
     check(&s, &ids[3..]);
-    edit(&s, |d| d.relate::<TransferLane>(ids[5], ids[0]));
+    edit(
+        &s,
+        vec![ZoneOp::RelateLane {
+            from: ids[5],
+            to: ids[0],
+        }],
+    );
     check(&s, &ids);
 }
 
@@ -298,36 +534,8 @@ fn grounded_and_world_mounts_never_bridge_mobile_covers() {
     let disk = RamDisk::new();
     let (bins, bridge) = {
         let (_home, s) = world(&disk);
-        edit(&s, |d| {
-            let depot = d.insert(Depot { number: 1 })?;
-            let bins = (0..5)
-                .map(|number| {
-                    d.insert(Bin {
-                        depot,
-                        number,
-                        grounded: number == 0,
-                    })
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            for i in [1, 3] {
-                d.relate::<TransferLane>(bins[i], bins[i + 1])?;
-                for b in [None, Some(bins[0])] {
-                    d.insert(Mount {
-                        depot,
-                        a: Some(bins[i]),
-                        b,
-                        active: true,
-                    })?;
-                }
-            }
-            let bridge = d.insert(Mount {
-                depot,
-                a: Some(bins[2]),
-                b: Some(bins[3]),
-                active: false,
-            })?;
-            Ok((bins, bridge))
-        })
+        let seeded = edit(&s, vec![ZoneOp::SeedGroundedAndMounts]);
+        (seeded.bins, seeded.mounts[0])
     };
     let (_home, s) = world(&disk);
     let island = |i: usize| s.pin().unwrap().component_of::<Island>(bins[i]).unwrap();
@@ -341,16 +549,40 @@ fn grounded_and_world_mounts_never_bridge_mobile_covers() {
     assert_eq!(island(0), None);
     assert_ne!(island(1), island(3));
     assert_eq!((size(1), size(4)), (2, 2));
-    edit(&s, |d| d.set(bins[0], Bin::GROUNDED, false));
+    edit(
+        &s,
+        vec![ZoneOp::SetGrounded {
+            bin: bins[0],
+            grounded: false,
+        }],
+    );
     assert_eq!(size(4), 5);
-    edit(&s, |d| d.set(bins[0], Bin::GROUNDED, true));
+    edit(
+        &s,
+        vec![ZoneOp::SetGrounded {
+            bin: bins[0],
+            grounded: true,
+        }],
+    );
     assert_eq!(size(4), 2);
-    edit(&s, |d| d.set(bridge, Mount::ACTIVE, true));
+    edit(
+        &s,
+        vec![ZoneOp::SetMountActive {
+            mount: bridge,
+            active: true,
+        }],
+    );
     assert_eq!(size(4), 4);
-    edit(&s, |d| {
-        d.set(bridge, Mount::B, Some(bins[4]))?;
-        d.delete(bins[4])
-    });
+    edit(
+        &s,
+        vec![
+            ZoneOp::SetMountB {
+                mount: bridge,
+                b: Some(bins[4]),
+            },
+            ZoneOp::DeleteBin { bin: bins[4] },
+        ],
+    );
     assert_eq!(island(4), None);
     assert_eq!((size(1), size(3)), (2, 1));
 }

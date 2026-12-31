@@ -123,12 +123,100 @@ pub struct Countersigned {
 )]
 pub struct Countersign;
 
-#[derive(WorthAction)]
-#[worth(
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "assembly.approve_op")]
+#[repr(u8)]
+pub enum ApproveOp {
+    SeedWorld {
+        owner_raw: u64,
+    } = 1,
+    SetStepOffset {
+        step: EntityRef<Step>,
+        offset: i64,
+    } = 2,
+    SeedReceipt {
+        within_reach: bool,
+    } = 3,
+    UpdateAndInsertInspector {
+        inspector: EntityRef<Inspector>,
+        root: EntityRef<Root>,
+    } = 4,
+}
+
+#[derive(Debug, Default)]
+pub struct ApproveOut {
+    pub roots: Vec<EntityRef<Root>>,
+    pub reviews: Vec<EntityRef<Review>>,
+    pub steps: Vec<EntityRef<Step>>,
+    pub inspectors: Vec<EntityRef<Inspector>>,
+    pub approvals: Vec<EntityRef<Approval>>,
+}
+
+#[worth_query_host::action(
     name = "assembly.approve",
     writes(Container, Root, Step, Inner, Review, Inspector, Approval)
 )]
-pub struct Approve {}
+pub fn approve(
+    d: &mut Draft<'_, Approving, Approve>,
+    ops: worth_query_decl::BoundedVec<ApproveOp, 4096>,
+) -> Result<ApproveOut, Error> {
+    let mut out = ApproveOut::default();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            ApproveOp::SeedWorld { owner_raw } => {
+                let owner = ScopeKey::__from_raw_storage(owner_raw);
+                let d = d.in_scope(OWNERS[0]);
+                let container = d.insert(Container { size: 1 })?;
+                let inside = d.insert(Container { size: 1 })?;
+                let root = d.insert(Root { container })?;
+                let step = |container, offset| Step {
+                    container,
+                    offset,
+                    cost: 0,
+                };
+                d.insert(step(container, 100))?;
+                let refused = d.in_scope(owner).insert(step(container, 20))?;
+                d.relate::<Inner>(refused, inside)?;
+                d.insert(step(inside, 3))?;
+                let review = d.insert(Review { root })?;
+                let elsewhere = d.insert(Root { container: inside })?;
+                let mut approve_one = |root, grade| {
+                    let inspector = d.insert(Inspector { root, grade })?;
+                    d.insert(Approval { review, inspector })
+                };
+                let approvals = [
+                    approve_one(root, 7)?,
+                    approve_one(root, -1)?,
+                    approve_one(elsewhere, 7)?,
+                ];
+                out.reviews.push(review);
+                out.steps.push(refused);
+                out.approvals.extend(approvals);
+            }
+            ApproveOp::SetStepOffset { step, offset } => d.set(step, Step::OFFSET, offset)?,
+            ApproveOp::SeedReceipt { within_reach } => {
+                let d = d.in_scope(OWNERS[0]);
+                let container = d.insert(Container { size: 1 })?;
+                let root = d.insert(Root { container })?;
+                let elsewhere = d.insert(Root { container })?;
+                let inspector = d.insert(Inspector { root, grade: 1 })?;
+                let root_of_review = if within_reach { root } else { elsewhere };
+                let review = d.in_scope(DENIED).insert(Review {
+                    root: root_of_review,
+                })?;
+                out.roots.push(root);
+                out.inspectors.push(inspector);
+                out.reviews.push(review);
+            }
+            ApproveOp::UpdateAndInsertInspector { inspector, root } => {
+                d.set(inspector, Inspector::GRADE, 2)?;
+                let added = d.in_scope(OWNERS[0]).insert(Inspector { root, grade: 3 })?;
+                out.inspectors.push(added);
+            }
+        }
+    }
+    Ok(out)
+}
 
 worth_program! {
     pub struct Approving;
@@ -154,13 +242,10 @@ struct World {
     approvals: [EntityRef<Approval>; 3],
 }
 
-fn edit<T>(
-    author: &Session<Approving>,
-    mut write: impl FnMut(&mut Draft<'_, Approving, Approve>) -> Result<T, Error>,
-) -> T {
-    let acted = author.act(Run::fresh(author.principal(), Approve {}), |draft, _| {
-        write(draft)
-    });
+fn edit(author: &Session<Approving>, ops: Vec<ApproveOp>) -> ApproveOut {
+    let acted = author.act(Run::fresh(Approve {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }));
     acted.and_then(Acted::executed).unwrap().0
 }
 
@@ -227,33 +312,19 @@ impl World {
     /// The refused member belongs to `owner`.
     fn new(owner: ScopeKey) -> Self {
         let (home, author) = open(&RamDisk::new());
-        let (review, refused, approvals) = edit(&author, |d| {
-            let d = d.in_scope(OWNERS[0]);
-            let container = d.insert(Container { size: 1 })?;
-            let inside = d.insert(Container { size: 1 })?;
-            let root = d.insert(Root { container })?;
-            let step = |container, offset| Step {
-                container,
-                offset,
-                cost: 0,
-            };
-            d.insert(step(container, 100))?;
-            let refused = d.in_scope(owner).insert(step(container, 20))?;
-            d.relate::<Inner>(refused, inside)?;
-            d.insert(step(inside, 3))?;
-            let review = d.insert(Review { root })?;
-            let elsewhere = d.insert(Root { container: inside })?;
-            let mut approve = |root, grade| {
-                let inspector = d.insert(Inspector { root, grade })?;
-                d.insert(Approval { review, inspector })
-            };
-            let approvals = [
-                approve(root, 7)?,
-                approve(root, -1)?,
-                approve(elsewhere, 7)?,
-            ];
-            Ok((review, refused, approvals))
-        });
+        let seeded = edit(
+            &author,
+            vec![ApproveOp::SeedWorld {
+                owner_raw: owner.get(),
+            }],
+        );
+        let review = seeded.reviews[0];
+        let refused = seeded.steps[0];
+        let approvals = [
+            seeded.approvals[0],
+            seeded.approvals[1],
+            seeded.approvals[2],
+        ];
         let pin = author.pin().unwrap();
         let page = pin
             .pairs::<ReviewPaths>(worth_query_ops::PairQuery::Right(review))
@@ -263,7 +334,13 @@ impl World {
             let found = rows.iter().find(|row| row.1.decode().unwrap().pose == pose);
             found.unwrap().0
         });
-        edit(&author, |d| d.set(refused, Step::OFFSET, -1));
+        edit(
+            &author,
+            vec![ApproveOp::SetStepOffset {
+                step: refused,
+                offset: -1,
+            }],
+        );
         Self {
             home,
             author,

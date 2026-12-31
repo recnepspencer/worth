@@ -55,7 +55,11 @@ fn reading_elections_saves_and_branch_lifetimes_match_the_model() {
             saving.pause();
             Ok(answers.into_iter().map(answered).sum())
         });
-        screened(builder).open().unwrap().0
+        screened(builder)
+            .provide(super::super::fixture::CadHooks::default())
+            .open()
+            .unwrap()
+            .0
     };
     let home = open();
     let who = principal(&home, "editor", &[EDITOR, &[Ability::Delete]].concat());

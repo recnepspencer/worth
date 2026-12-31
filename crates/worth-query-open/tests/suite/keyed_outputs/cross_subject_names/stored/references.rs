@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::{OpsCommittedExt, OpsConflictReviewExt, OpsDraftAdvancedExt, OpsReadExt};
+use worth_query_ops::{OpsCommittedExt, OpsConflictReviewExt, OpsReadExt};
 
 #[test]
 fn foreign_and_absent_roots_refuse_assignment_before_any_callback() {
@@ -7,8 +7,8 @@ fn foreign_and_absent_roots_refuse_assignment_before_any_callback() {
     let home = open(&RamDisk::new(), &runs);
     let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
     let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
-    let public = act(&s, |d| d.insert(Warehouse { revision: 0 }));
-    let private = act(&s, |d| d.insert(Warehouse { revision: 1 }));
+    let public = act(&s, vec![InventoryOp::InsertWarehouse { revision: 0 }]).warehouses[0];
+    let private = act(&s, vec![InventoryOp::InsertWarehouse { revision: 1 }]).warehouses[0];
     let hidden = shelf(&s, private, "");
     let shown = shelf(&s, public, "");
     hide(&home, &reader, private);
@@ -19,16 +19,14 @@ fn foreign_and_absent_roots_refuse_assignment_before_any_callback() {
     let target = s.pin().unwrap().named::<ShelfNames>(hidden).unwrap();
     let refuse = |branch| {
         s.branches().switch(branch).unwrap();
-        s.act(Run::fresh(s.principal(), Stock {}), |d, _| {
-            d.insert(
-                NewTicket {
-                    warehouse: public,
-                    target: None,
-                    shelf: Some(target),
-                }
-                .build()?,
-            )
-        })
+        s.act(Run::fresh(Stock {
+            ops: worth_query_decl::BoundedVec::new(vec![InventoryOp::InsertTicket {
+                warehouse: public,
+                target: None,
+                shelf: Some(target),
+            }])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap_err()
         .to_string()
@@ -63,8 +61,8 @@ fn adding_a_withheld_split_sibling_changes_neither_bytes_nor_callbacks() {
     let home = open(&RamDisk::new(), &runs);
     let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
     let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
-    let public = act(&s, |d| d.insert(Warehouse { revision: 0 }));
-    let private = act(&s, |d| d.insert(Warehouse { revision: 1 }));
+    let public = act(&s, vec![InventoryOp::InsertWarehouse { revision: 0 }]).warehouses[0];
+    let private = act(&s, vec![InventoryOp::InsertWarehouse { revision: 1 }]).warehouses[0];
     let hidden = shelf(&s, private, "");
     let [root, a, b] = std::array::from_fn(|_| shelf(&s, public, ""));
     let name = birth(&s, root);
@@ -79,13 +77,21 @@ fn adding_a_withheld_split_sibling_changes_neither_bytes_nor_callbacks() {
     admit_fork(&home, &reader, fork);
     let observe = |third| {
         runs.store(0, Ordering::Relaxed);
-        let mut parts = vec![(Side { index: 1 }, a), (Side { index: 2 }, b)];
+        let mut indices = vec![1, 2];
+        let mut shelves = vec![a, b];
         if third {
-            parts.push((Side { index: 3 }, hidden));
+            indices.push(3);
+            shelves.push(hidden);
         }
-        let children = act(&s, |d| {
-            d.split_entity::<ShelfNames, _>(name, Role::Side, &parts)
-        });
+        let children = act(
+            &s,
+            vec![InventoryOp::SplitShelf {
+                name_bytes: RawBytes::from_array(&name.id().to_bytes()),
+                indices,
+                shelves,
+            }],
+        )
+        .names;
         (children, observe_ticket(&home, &reader, ticket, &runs))
     };
     let (_, baseline) = observe(false);
@@ -110,13 +116,14 @@ fn adding_a_withheld_split_sibling_changes_neither_bytes_nor_callbacks() {
         (holders(vec![a.id(), b.id(), hidden.id()]), 2)
     );
     let [c, d] = std::array::from_fn(|_| shelf(&s, public, ""));
-    act(&s, |w| {
-        w.split_entity::<ShelfNames, _>(
-            children[2],
-            Role::Side,
-            &[(Side { index: 4 }, c), (Side { index: 5 }, d)],
-        )
-    });
+    act(
+        &s,
+        vec![InventoryOp::SplitShelf {
+            name_bytes: RawBytes::from_array(&children[2].id().to_bytes()),
+            indices: vec![4, 5],
+            shelves: vec![c, d],
+        }],
+    );
     assert_eq!(
         reader.pin().unwrap().output::<Follow>(ticket).unwrap(),
         Some(holders(vec![a.id(), b.id(), c.id(), d.id()]))
@@ -128,26 +135,24 @@ fn adding_a_withheld_split_sibling_changes_neither_bytes_nor_callbacks() {
 fn a_new_standing_waits_for_the_parcel_writer_to_finish_retiring_its_target() {
     let home = open(&RamDisk::new(), &Arc::default());
     let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
-    let supplier = act(&s, |d| d.insert(Warehouse { revision: 0 }));
-    let buyer = act(&s, |d| d.insert(Warehouse { revision: 1 }));
+    let supplier = act(&s, vec![InventoryOp::InsertWarehouse { revision: 0 }]).warehouses[0];
+    let buyer = act(&s, vec![InventoryOp::InsertWarehouse { revision: 1 }]).warehouses[0];
     let rack = shelf(&s, supplier, "whole=first");
     let holder = EntityRef::new(parcels_now(&s)[0]).unwrap();
     let item = s.pin().unwrap().named::<ParcelNames>(holder).unwrap();
-    let (order, receipt) = s
-        .act(Run::fresh(s.principal(), Stock {}), |d, _| {
-            let order = d.insert(
-                NewOrder {
-                    buyer,
-                    supplier,
-                    item,
-                }
-                .build()?,
-            )?;
-            d.set(rack, Shelf::PARCELS, text(""))?;
-            Ok(order)
-        })
+    let (out, receipt) = s
+        .act(Run::fresh(Stock {
+            ops: worth_query_decl::BoundedVec::new(vec![InventoryOp::InsertOrderAndClearShelf {
+                buyer,
+                supplier,
+                item,
+                rack,
+            }])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let order = out.orders[0];
     assert_eq!(
         s.pin().unwrap().view(order).unwrap().state,
         NameStanding::Retired
@@ -161,25 +166,25 @@ fn two_buyers_follow_the_destination_holder_after_independent_emission() {
     use worth_query_ops::Picked;
     let home = open(&RamDisk::new(), &Arc::default());
     let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
-    let supplier = act(&s, |d| d.insert(Warehouse { revision: 0 }));
+    let supplier = act(&s, vec![InventoryOp::InsertWarehouse { revision: 0 }]).warehouses[0];
     let rack = shelf(&s, supplier, "");
     let fork = s.branches().create("independent").unwrap();
     let buy = |branch| {
         s.branches().switch(branch).unwrap();
-        act(&s, |d| d.set(rack, Shelf::PARCELS, text("whole=first")));
+        act(
+            &s,
+            vec![InventoryOp::SetShelfParcels {
+                shelf: rack,
+                parcels: text("whole=first"),
+            }],
+        );
         let holder = EntityRef::new(parcels_now(&s)[0]).unwrap();
         let item = s.pin().unwrap().named::<ParcelNames>(holder).unwrap();
-        let order = act(&s, |d| {
-            let buyer = d.insert(Warehouse { revision: 1 })?;
-            d.insert(
-                NewOrder {
-                    buyer,
-                    supplier,
-                    item,
-                }
-                .build()?,
-            )
-        });
+        let order = act(
+            &s,
+            vec![InventoryOp::InsertBuyerAndOrder { supplier, item }],
+        )
+        .orders[0];
         (order, holder)
     };
     let (imported, source) = buy(fork);
@@ -214,19 +219,23 @@ fn reused_parent_key_across_subjects_starts_a_fresh_split() {
         for position in 0..3 {
             let home = open(&RamDisk::new(), &Arc::default());
             let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
-            let warehouse = act(&s, |d| d.insert(Warehouse { revision: 0 }));
+            let warehouse =
+                act(&s, vec![InventoryOp::InsertWarehouse { revision: 0 }]).warehouses[0];
             // Vary which allocated subject supplies the parent independently
             // of the order in which the plans are submitted.
             let mut racks =
                 [0, 1, 2].map(|i| shelf(&s, warehouse, if i == position { "w=first" } else { "" }));
             racks.rotate_left(position);
             let plan = |entries: [&str; 3]| {
-                act(&s, |d| {
-                    for (rack, entry) in racks.into_iter().zip(entries) {
-                        d.set(rack, Shelf::PARCELS, text(entry))?;
-                    }
-                    Ok(())
-                })
+                let ops = racks
+                    .into_iter()
+                    .zip(entries)
+                    .map(|(shelf, entry)| InventoryOp::SetShelfParcels {
+                        shelf,
+                        parcels: text(entry),
+                    })
+                    .collect();
+                act(&s, ops);
             };
             let picks = || {
                 parcels_now(&s)

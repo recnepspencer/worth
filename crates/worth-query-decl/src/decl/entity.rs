@@ -308,11 +308,18 @@ impl EntityDecl {
     }
 }
 
+/// Uninhabited key marker for entities that do not declare `keyed = MyKey`.
+/// Does not implement [`WorthKey`](crate::key::WorthKey), so keyed lookup and
+/// keyed insertion fail at compile time on unkeyed entities.
+pub enum NoKey {}
+
 /// An entity table: rows with generational [`worth_id::EntityId`]s.
 // v2-guard: law-trait
 pub trait WorthEntity: WorthRow<Kind = ()> {
     type Origin;
     type Profile: crate::field::Profile;
+    /// Declared typed key for keyed insertion and [`EntityRef::keyed`](crate::EntityRef::keyed).
+    type Key;
     /// The declaration; its table derives from the persisted name, so it is
     /// stable across Rust renames.
     const ENTITY: EntityDecl;

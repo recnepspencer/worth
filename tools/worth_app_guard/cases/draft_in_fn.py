@@ -8,7 +8,7 @@ CASES = [
                 pub fn run_with<P, A>(f: impl FnMut(&mut Draft<P, A>) -> Result<(), Error>) {}
             """
         },
-        advisories=1,
+        errors=1,
     ),
     Case(
         "renamed Draft inside dyn FnOnce type",
@@ -18,7 +18,21 @@ CASES = [
                 pub fn deferred(f: Box<dyn FnOnce(&mut TxDraft<App, Edit>)>) {}
             """
         },
-        advisories=1,
+        errors=1,
+    ),
+    Case(
+        "Draft inside fn pointer field provided as resource",
+        {
+            "src/lib.rs": """
+                pub struct Holder {
+                    pub cb: fn(&mut Draft<App, Edit>) -> Result<(), Error>,
+                }
+                pub fn wire(b: HomeBuilder<App>) -> HomeBuilder<App> {
+                    b.provide(Holder { cb: |d| Ok(()) })
+                }
+            """
+        },
+        errors=1,
     ),
     Case(
         "concrete helper taking &mut Draft directly",

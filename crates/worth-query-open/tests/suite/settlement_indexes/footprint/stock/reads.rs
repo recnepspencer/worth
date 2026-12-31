@@ -73,21 +73,27 @@ fn read_clean(mode: Read, covered: bool) -> Result<(), Error> {
             .0;
     let who = principal(&home, "designer", EDITOR);
     let s = home.session(who)?;
-    let ((track, stock), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 1,
-            })?;
-            Ok((track, d.insert(booking(track, 0, 0, 1, 0.))?))
-        })?
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 0,
+                start: 0,
+                end: 1,
+                area: area(0.),
+                marker: false,
+            },
+        ])))?
         .executed()?;
+    let (track, stock) = (seeded.tracks[0], seeded.bookings[0]);
     let pin = s.pin()?;
     let span = pin.probe::<Areas>(area(1.))?[0].id()?;
     ids.set((stock, span)).unwrap();
-    let result = s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.insert(booking(track, 1, 0, 1, 0.))
-    });
+    let result = s.act(Run::fresh(Edit::one(booking_op(track, 1, 0, 1, 0.))));
     result?.executed()?;
     assert_ne!(s.pin()?.commit(), pin.commit(), "{mode:?}");
     Ok(())
@@ -133,15 +139,29 @@ fn a_new_uncovered_hit_restarts_placement() {
     let who = principal(&home, "designer", EDITOR);
     let s = home.session(who).unwrap();
     let before = s.pin().unwrap().commit();
-    let result = s.act(Run::fresh(who, Edit {}), |d, _| {
-        let track = d.insert(Track {
+    let result = s.act(Run::fresh(Edit::ops(vec![
+        TimetableOp::InsertTrack {
+            scope: None,
             calendar: 1,
             support: 1,
-        })?;
-        d.insert(booking(track, 0, 0, 1, 0.))?;
-        d.insert(booking(track, 1, 0, 1, 0.))
-    });
-    let (reader, _) = result.unwrap().executed().unwrap();
+        },
+        TimetableOp::InsertBookingOnLastTrack {
+            position: 0,
+            start: 0,
+            end: 1,
+            area: area(0.),
+            marker: false,
+        },
+        TimetableOp::InsertBookingOnLastTrack {
+            position: 1,
+            start: 0,
+            end: 1,
+            area: area(0.),
+            marker: false,
+        },
+    ])));
+    let (seeded, _) = result.unwrap().executed().unwrap();
+    let reader = seeded.bookings[1];
     let pin = s.pin().unwrap();
     assert_ne!(pin.commit(), before);
     assert_eq!(pin.output::<super::Place>(reader).unwrap(), Some(area(1.)));
@@ -193,20 +213,29 @@ fn foreign_read(case: Foreign, present: bool) -> Result<(SpatialBox<2>, u64), St
     let who = principal(&home, "designer", EDITOR);
     let s = home.session(who).unwrap();
     let rank = if case == Foreign::Higher { 5 } else { 0 };
-    let ((visible, foreign), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let visible = d.insert(Track {
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 1,
-            })?;
-            let withheld = d.insert(Track {
+            },
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 2,
-            })?;
-            Ok((visible, d.insert(booking(withheld, rank, 0, 1, 0.))?))
-        })
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: rank,
+                start: 0,
+                end: 1,
+                area: area(0.),
+                marker: false,
+            },
+        ])))
         .and_then(Acted::executed)
         .unwrap();
+    let (visible, foreign) = (seeded.tracks[0], seeded.bookings[0]);
     let probe = area(7.);
     let spans = |s: &Session<LinkedStock>| {
         let pin = s.pin().unwrap();
@@ -215,25 +244,39 @@ fn foreign_read(case: Foreign, present: bool) -> Result<(SpatialBox<2>, u64), St
     };
     span.set(spans(&s)[0]).unwrap();
     // The present twin rewrites its span; the absent twin retracts it.
-    s.act(Run::fresh(who, Edit {}), |d, _| match present {
-        true => d.set(foreign, Booking::START, 3),
-        false => d.set(foreign, Booking::END, 3),
-    })
-    .and_then(Acted::executed)
-    .unwrap();
+    let twin_op = match present {
+        true => TimetableOp::SetBookingStart {
+            booking: foreign,
+            start: 3,
+        },
+        false => TimetableOp::SetBookingEnd {
+            booking: foreign,
+            end: 3,
+        },
+    };
+    s.act(Run::fresh(Edit::one(twin_op)))
+        .and_then(Acted::executed)
+        .unwrap();
     let before = s.pin().unwrap().commit();
-    let read = s.act(Run::fresh(who, Edit {}), |d, _| {
-        if case == Foreign::SameWave {
-            // The present span is retracted by a lower rank in the same
-            // stage wave as the marker's second read.
-            d.set(foreign, Booking::START, 4)?;
-            d.set(foreign, Booking::END, 0)?;
-        }
-        d.insert(marker(visible, 1, 0.))
-    });
-    let (reader, _) = read
+    let mut ops = Vec::new();
+    if case == Foreign::SameWave {
+        // The present span is retracted by a lower rank in the same
+        // stage wave as the marker's second read.
+        ops.push(TimetableOp::SetBookingStart {
+            booking: foreign,
+            start: 4,
+        });
+        ops.push(TimetableOp::SetBookingEnd {
+            booking: foreign,
+            end: 0,
+        });
+    }
+    ops.push(booking_row_op(marker(visible, 1, 0.)));
+    let read = s.act(Run::fresh(Edit::ops(ops)));
+    let (seeded, _) = read
         .and_then(Acted::executed)
         .map_err(|e| format!("{e:?}"))?;
+    let reader = seeded.bookings[0];
     assert_ne!(s.pin().unwrap().commit(), before);
     let kept = present && case != Foreign::SameWave;
     let expected = span.get().copied().filter(|_| kept);

@@ -4,7 +4,7 @@ use super::fixture::{config, entrant, grant, principal, text, EDITOR, SCOPE, VIE
 use worth_query_decl::lowering::WorthEntity as _;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
-    ScopeKey, WorthAction, WorthEntity,
+    ScopeKey, WorthEntity,
 };
 use worth_query_host::{
     Acted, ChangeKind, ConflictReview, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN,
@@ -19,16 +19,57 @@ pub struct Task {
     pub title: BoundedString<32>,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "daymark.move_task", writes(Task))]
-pub struct MoveTask {}
+#[worth_query_host::action(name = "daymark.move_task", writes(Task))]
+pub fn move_task(
+    w: &mut worth_query_host::Draft<'_, Daymark, MoveTask>,
+    task: EntityRef<Task>,
+    dest: u64,
+    rewrite: bool,
+) -> Result<(), Error> {
+    if rewrite {
+        w.set(task, Task::TITLE, text("published"))?;
+    }
+    w.move_scope(task, ScopeKey::__from_raw_storage(dest))
+}
+
+#[worth_query_host::action(name = "daymark.move_task_scope", writes(Task))]
+pub fn move_task_scope(
+    d: &mut worth_query_host::Draft<'_, Daymark, MoveTaskScope>,
+    row: worth_query_decl::EntityRef<Task>,
+    scope: u64,
+) -> Result<(), worth_query_host::Error> {
+    d.move_scope(row, worth_query_decl::ScopeKey::__from_raw_storage(scope))
+}
+
+#[worth_query_host::action(name = "daymark.insert_task", writes(Task))]
+pub fn insert_task(
+    d: &mut worth_query_host::Draft<'_, Daymark, InsertTask>,
+    scope: Option<u64>,
+    title: BoundedString<32>,
+) -> Result<worth_query_decl::EntityRef<Task>, worth_query_host::Error> {
+    match scope {
+        Some(s) => d
+            .in_scope(worth_query_decl::ScopeKey::__from_raw_storage(s))
+            .insert(Task { title }),
+        None => d.insert(Task { title }),
+    }
+}
+
+#[worth_query_host::action(name = "daymark.set_task_title", writes(Task::TITLE))]
+pub fn set_task_title(
+    d: &mut worth_query_host::Draft<'_, Daymark, SetTaskTitle>,
+    row: worth_query_decl::EntityRef<Task>,
+    value: BoundedString<32>,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Task::TITLE, value)
+}
 
 worth_program! {
     pub struct Daymark;
     name: "daymark",
 
 
-    declare: [Task, MoveTask],
+    declare: [Task, MoveTask, MoveTaskScope, InsertTask, SetTaskTitle],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -36,9 +77,10 @@ const DEST: ScopeKey = ScopeKey::__from_raw_storage(9);
 
 fn relocate(session: &Session<Daymark>, row: EntityRef<Task>) -> Result<(), Error> {
     session
-        .act(Run::fresh(session.principal(), MoveTask {}), |w, _| {
-            w.move_scope(row, DEST)
-        })
+        .act(Run::fresh(MoveTaskScope {
+            row,
+            scope: (DEST).get(),
+        }))
         .and_then(Acted::executed)
         .map(drop)
 }
@@ -67,11 +109,10 @@ fn moving_a_task_requires_both_write_grants_and_never_distinguishes_hidden_from_
     );
     let destination = home.session(reader).unwrap();
     let (row, _) = editor
-        .act(Run::fresh(writer, MoveTask {}), |w, _| {
-            w.insert(Task {
-                title: text("inventory"),
-            })
-        })
+        .act(Run::fresh(InsertTask {
+            scope: None,
+            title: text("inventory"),
+        }))
         .and_then(Acted::executed)
         .unwrap();
     for session in [&editor, &destination] {
@@ -127,11 +168,12 @@ fn review_world(dest: ScopeKey) -> (Home<Daymark>, Session<Daymark>, [EntityId; 
     (home, editor, [new, old, writer])
 }
 
-fn insert_task(editor: &Session<Daymark>, title: &str) -> EntityRef<Task> {
+fn make_task(editor: &Session<Daymark>, title: &str) -> EntityRef<Task> {
     editor
-        .act(Run::fresh(editor.principal(), MoveTask {}), |w, _| {
-            w.insert(Task { title: text(title) })
-        })
+        .act(Run::fresh(InsertTask {
+            scope: None,
+            title: text(title),
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -148,20 +190,18 @@ fn preview_move(
     EntityRef<Task>,
 ); 3] {
     let (home, editor, reviewers) = review_world(dest);
-    let writer = editor.principal();
-    let task = insert_task(&editor, original);
+    let task = make_task(&editor, original);
     let source = editor.branches().create("move").unwrap();
     if diverge {
-        insert_task(&editor, "unrelated");
+        make_task(&editor, "unrelated");
     }
     editor.branches().switch(source).unwrap();
     editor
-        .act(Run::fresh(writer, MoveTask {}), |w, _| {
-            if rewrite {
-                w.set(task, Task::TITLE, text("published"))?;
-            }
-            w.move_scope(task, dest)
-        })
+        .act(Run::fresh(MoveTask {
+            task,
+            dest: dest.get(),
+            rewrite,
+        }))
         .unwrap()
         .executed()
         .unwrap();
@@ -260,20 +300,22 @@ fn a_move_without_edits_reports_only_visibility_changes_in_the_preview() {
 fn a_source_field_hidden_on_its_branch_stays_hidden_when_the_target_moved() {
     use worth_query_ops::OpsReadExt;
     let (home, editor, [reviewer, _, _]) = review_world(SAME_CLUSTER);
-    let task = insert_task(&editor, "initial");
+    let task = make_task(&editor, "initial");
     let source = editor.branches().create("edit").unwrap();
     editor
-        .act(Run::fresh(task, MoveTask {}), |w, _| {
-            w.move_scope(task, SAME_CLUSTER)
-        })
+        .act(Run::fresh(MoveTaskScope {
+            row: task,
+            scope: (SAME_CLUSTER).get(),
+        }))
         .unwrap()
         .executed()
         .unwrap();
     editor.branches().switch(source).unwrap();
     editor
-        .act(Run::fresh(task, MoveTask {}), |w, _| {
-            w.set(task, Task::TITLE, text("revised"))
-        })
+        .act(Run::fresh(SetTaskTitle {
+            row: task,
+            value: text("revised"),
+        }))
         .unwrap()
         .executed()
         .unwrap();

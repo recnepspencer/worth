@@ -6,13 +6,13 @@
 //! price on `MAIN` around the step-up: not a bare revision, and not the
 //! sync plugin, which writes no line at all.
 use worth_jobs::{InboxStatus, PluginHost};
+use worth_query_decl::{BoundedVec, Label};
 use worth_query_host::{
     Acted, BranchId, FreshAuthProof, RefusalKind, ReviewedHead, Run, RunKey, Session,
 };
 use worth_query_ops::HomeWorker;
 use worth_workshop::{
-    line_key, line_ref, line_scope, order_ref, order_scope, AcceptPrice, DraftOrder, Error, PoLine,
-    PriceEvent, RevisePrice, Sku, SupplierPrice, Workshop,
+    line_ref, AcceptPrice, DraftLine, DraftOrder, Error, PriceEvent, RevisePrice, Sku, Workshop,
 };
 
 use super::desk_world::{Test, World, BOLTS, BOLT_PRICE, ORDER};
@@ -66,35 +66,30 @@ fn accept_bolts(
     price: i64,
     proof: Option<&FreshAuthProof>,
 ) -> Result<Acted<()>, worth_query_host::Error> {
-    let line = line_ref(BOLTS.0, BOLTS.1);
-    let acceptance = AcceptPrice { price };
-    let run = Run::reviewed(
-        reviewed,
-        key.with_request(acceptance.request()),
-        line.id(),
-        acceptance,
-    );
+    let line = line_ref(BOLTS.0, BOLTS.1)?;
+    let acceptance = AcceptPrice { line, price };
+    let run = Run::reviewed(reviewed, key.with_request(acceptance.request()), acceptance);
     let run = match proof {
         Some(proof) => run.with_proof(proof),
         None => run,
     };
-    buyer.act(run, |d, input| {
-        d.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, input.price)
-    })
-}
-
-/// Whether `refusal` is `MAIN`'s gate refusing a line outside the lines'
-/// scope.
-fn out_of_scope(refusal: &worth_jobs::Error) -> bool {
-    matches!(refusal, worth_jobs::Error::Home(e) if gated_for(e, "wrong_scope"))
+    buyer.act(run)
 }
 
 /// Whether `refusal` is a write to rows its writer's grants do not open,
 /// refused before any gate: an insert as out of reach, a change to a row
 /// as though the row were not there.
-fn unwritable(refusal: &worth_jobs::Error) -> bool {
+fn unwritable_host(refusal: &worth_query_host::Error) -> bool {
     let kinds = [RefusalKind::Authz, RefusalKind::NotFound];
-    matches!(refusal, worth_jobs::Error::Home(e) if kinds.contains(&e.kind()))
+    kinds.contains(&refusal.kind())
+}
+
+fn unwritable(refusal: &Error) -> bool {
+    match refusal {
+        Error::Home(e) => unwritable_host(e),
+        Error::Jobs(e) => matches!(&**e, worth_jobs::Error::Home(h) if unwritable_host(h)),
+        Error::Identity(_) | Error::Http(_) | Error::Wire(_) | Error::UnknownOrder(_) => false,
+    }
 }
 
 fn refused_by_gate<T>(result: Result<T, Error>) -> bool {
@@ -215,17 +210,12 @@ fn a_price_written_straight_onto_main_lands_only_once_stepped_up_to() -> Test {
     let mut w = World::open()?;
     w.draft(ORDER)?;
     let buyer = w.buyer_session()?;
-    let line = line_ref(BOLTS.0, BOLTS.1);
+    let line = line_ref(BOLTS.0, BOLTS.1)?;
     use worth_query_ops::OpsSessionExt;
-    let direct = buyer.act(
-        Run::reviewed(
-            buyer.durable_shown()?.head(),
-            worth_query_host::RunKey::unbounded([37; 32]).with_request([1; 32]),
-            line.id(),
-            SupplierPrice {},
-        ),
-        |d, _| d.set(line, PoLine::UNIT_PRICE_CENTS, QUOTED),
-    );
+    let direct = buyer.act(Run::fresh(RevisePrice {
+        line,
+        price: QUOTED,
+    }));
     assert!(
         matches!(&direct, Err(e) if gated(e)),
         "{:?}",
@@ -255,57 +245,33 @@ fn the_sync_plugins_own_session_writes_no_line_on_main() -> Test {
     let w = World::open()?;
     w.draft(ORDER)?;
     let sync = PluginHost::open_session(w.desk.home(), w.sync.installed.plugin_id())?;
-    let line = line_ref(BOLTS.0, BOLTS.1);
-    let revised = sync.act(Run::fresh(sync.principal(), RevisePrice {}), |d, _| {
-        Ok(d.set(line, PoLine::UNIT_PRICE_CENTS, QUOTED)?)
+    let line = line_ref(BOLTS.0, BOLTS.1)?;
+    let revised = sync.act(RevisePrice {
+        line,
+        price: QUOTED,
     });
     assert!(
-        matches!(&revised, Err(e) if unwritable(e)),
+        matches!(&revised, Err(e) if unwritable_host(e)),
         "{:?}",
         revised.map(drop)
     );
     let total = w.order(ORDER)?.total_cents;
     let sku = Sku::new("ROGUE")?;
-    let rogue = || PoLine {
-        po: order_ref(ORDER),
-        number: ORDER,
-        line: 3,
-        sku: sku.clone(),
-        quantity: 1,
-        unit_price_cents: 1,
-        approved_unit_price_cents: 1,
-        line_total_cents: 0,
-    };
-    let drafted = sync.act(Run::fresh(sync.principal(), DraftOrder {}), |d, _| {
-        Ok(d.in_scope(line_scope())
-            .insert_keyed(&line_key(ORDER, 3), rogue())?)
+    let drafted = sync.act(DraftOrder {
+        number: ORDER + 10,
+        supplier: Label::new("Rogue")?,
+        budget_cents: 1,
+        internal_note: Label::new("rogue")?,
+        lines: BoundedVec::new(vec![DraftLine {
+            sku,
+            quantity: 1,
+            unit_price_cents: 1,
+        }])?,
     });
     assert!(
         matches!(&drafted, Err(e) if unwritable(e)),
         "{:?}",
         drafted.map(drop)
-    );
-    // The orders' scope, which it writes, holds no line MAIN lands: keyed
-    // or not, the gate refuses it.
-    let keyed = sync.act(Run::fresh(sync.principal(), DraftOrder {}), |d, _| {
-        let line = d
-            .in_scope(order_scope())
-            .insert_keyed(&line_key(ORDER, 3), rogue())?;
-        Ok(line)
-    });
-    assert!(
-        matches!(&keyed, Err(e) if out_of_scope(e)),
-        "{:?}",
-        keyed.map(drop)
-    );
-    let unkeyed = sync.act(Run::fresh(sync.principal(), DraftOrder {}), |d, _| {
-        let line = d.in_scope(order_scope()).insert(rogue())?;
-        Ok(line)
-    });
-    assert!(
-        matches!(&unkeyed, Err(e) if out_of_scope(e)),
-        "{:?}",
-        unkeyed.map(drop)
     );
     assert_eq!(bolt(&w)?, (BOLT_PRICE, BOLT_PRICE));
     let order = w.order(ORDER)?;

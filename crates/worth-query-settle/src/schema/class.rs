@@ -78,7 +78,7 @@ pub(super) fn lower_classes(
 /// Frame in declaration-name order so module registration order is immaterial.
 pub(super) fn profile_binding(
     parts: &worth_query_decl::lowering::ProgramParts,
-) -> Option<[u8; 32]> {
+) -> Result<Option<[u8; 32]>, crate::Error> {
     use worth_id::{usize_to_u64, Derivation, Domain};
 
     let entities = parts
@@ -100,7 +100,12 @@ pub(super) fn profile_binding(
             rows.insert(relation.name(), (structural, fields));
         }
     }
-    rows.retain(|_, (structural, fields)| *structural || fields.iter().any(|f| f.contains_label()));
+    rows.retain(|_, (structural, fields)| {
+        *structural
+            || fields.iter().any(|f| {
+                f.contains_label() || !f.written_by_actions().is_empty() || f.has_initial()
+            })
+    });
     let shared: BTreeMap<_, _> = parts
         .producers
         .iter()
@@ -111,7 +116,7 @@ pub(super) fn profile_binding(
         })
         .collect();
     if rows.is_empty() && parts.folds.is_empty() && shared.is_empty() {
-        return None;
+        return Ok(None);
     }
     let mut hash = Derivation::new(Domain::Declarations).u64(usize_to_u64(rows.len()));
     for (row, (structural, fields)) in rows {
@@ -124,6 +129,26 @@ pub(super) fn profile_binding(
                 .framed(field.name().as_bytes())
                 .u64(field.identity().identity_tag())
                 .fixed(&[u8::from(field.contains_label())]);
+            let writers = field.written_by_actions();
+            if !writers.is_empty() || field.has_initial() {
+                hash = hash
+                    .fixed(b"field-authority-v1")
+                    .u64(usize_to_u64(writers.len()));
+                let mut sorted: Vec<&str> = writers.to_vec();
+                sorted.sort_unstable();
+                for writer in sorted {
+                    hash = hash.framed(writer.as_bytes());
+                }
+                match field.initial_value()? {
+                    Some(val) => {
+                        let encoded = worth_value::encode_column(&[val])?;
+                        hash = hash.fixed(&[1]).framed(encoded.as_bytes());
+                    }
+                    None => {
+                        hash = hash.fixed(&[0]);
+                    }
+                }
+            }
         }
     }
     let readers: BTreeMap<_, _> = parts
@@ -181,5 +206,5 @@ pub(super) fn profile_binding(
             }
         }
     }
-    Some(hash.finish())
+    Ok(Some(hash.finish()))
 }

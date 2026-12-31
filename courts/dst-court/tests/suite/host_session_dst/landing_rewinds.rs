@@ -5,7 +5,8 @@
 //! and leave his rows exactly as he last wrote them, also once the home
 //! was reopened from its log or from a checkpoint.
 use super::gesture_interleavings::{
-    amount, hidden, insert, manual, merge, office_on, set, team, Change, Office,
+    amount, hidden, insert, manual, merge, office_on, set, team, Office, OfficeDeleteLedger,
+    OfficeEditAndInsert,
 };
 use super::program::Ledger;
 use super::run_matrix;
@@ -72,10 +73,11 @@ fn land(landing: Landing, count: usize) -> Landed {
         }
         Landing::Adoption => {
             gesture
-                .act(Run::fresh(alice.principal(), Change {}), |w, _| {
-                    w.set(shared, Ledger::AMOUNT, 20)?;
-                    w.insert(Ledger { amount: 30 })
-                })
+                .act(Run::fresh(OfficeEditAndInsert {
+                    row: shared,
+                    set_amount: 20,
+                    insert_amount: 30,
+                }))
                 .and_then(Acted::executed)
                 .expect("gesture edits")
                 .0
@@ -162,9 +164,8 @@ impl Landed {
         set(&self.bob, *row, *value);
         if self.private.len() > 1 {
             let (gone, _) = self.private.pop().expect("a second row");
-            let who = self.bob.principal();
-            (self.bob)
-                .act(Run::fresh(who, Change {}), |w, _| w.delete(gone))
+            self.bob
+                .act(Run::fresh(OfficeDeleteLedger { row: gone }))
                 .and_then(Acted::executed)
                 .expect("private delete");
         }

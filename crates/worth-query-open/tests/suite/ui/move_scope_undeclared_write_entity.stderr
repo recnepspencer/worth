@@ -20,6 +20,11 @@ help: the trait `Writes<_>` is not implemented for `Change`
 13 | pub struct Change {}
    | ^^^^^^^^^^^^^^^^^
    = note: add `_` to the action's `#[worth(writes(..))]`, or run the write as an action that declares it
+help: the trait `Writes<T>` is implemented for `Transition`
+  --> $WORKSPACE/crates/worth-query-decl/src/decl/action.rs
+   |
+   | impl<T: ?Sized> Writes<T> for Transition {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::move_scope`
   --> $WORKSPACE/crates/worth-query-host/src/write/rows.rs
    |

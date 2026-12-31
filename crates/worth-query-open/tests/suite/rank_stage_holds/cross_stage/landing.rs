@@ -174,41 +174,46 @@ fn setup_with_home(route: Route) -> (Home<Authored>, Landing) {
     let home = rig(route, triggers.clone(), seen.clone());
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
-    let ((frame, first, second, third, last), _) = s
-        .act(Run::fresh(who, Annotate {}), |d, _| {
-            let frame = d.insert(Frame { revision: 0 })?;
-            let member = |position, plan| Member {
-                frame,
-                position,
-                plan: text(plan),
-                pegs: text(""),
-                host: None,
-                after: None,
-                bias: 0,
-            };
-            let first = d.insert(member(0, "t:1"))?;
-            let second = d.insert(member(1, ""))?;
-            let third = d.insert(member(2, ""))?;
-            let last = if route == Route::Rekey {
-                d.insert(member(3, ""))?
-            } else {
-                third
-            };
-            Ok((frame, first, second, third, last))
-        })
+    let mut plans = vec![(0, text("t:1")), (1, text("")), (2, text(""))];
+    if route == Route::Rekey {
+        plans.push((3, text("")));
+    }
+    let (out, _) = s
+        .act(Run::fresh(Annotate::one(AnnotateOp::SeedFrameMembers {
+            plans,
+        })))
         .and_then(Acted::executed)
         .unwrap();
+    let frame = out.frames[0];
+    let first = out.members[0];
+    let second = out.members[1];
+    let third = out.members[2];
+    let last = if route == Route::Rekey {
+        out.members[3]
+    } else {
+        third
+    };
     let base = s.pin().unwrap().query(Studs).unwrap();
     triggers
         .set(base.rows().iter().map(|row| row.id().unwrap()).collect())
         .unwrap();
-    s.act(Run::fresh(who, Annotate {}), |d, _| {
-        d.set(first, Member::PEGS, text("watch"))?;
-        if route == Route::Rekey {
-            d.set(third, Member::PEGS, text("watch"))?;
-        }
-        d.set(second, Member::PEGS, text("watch"))
-    })
+    let mut ops = vec![AnnotateOp::SetPegs {
+        member: first,
+        pegs: text("watch"),
+    }];
+    if route == Route::Rekey {
+        ops.push(AnnotateOp::SetPegs {
+            member: third,
+            pegs: text("watch"),
+        });
+    }
+    ops.push(AnnotateOp::SetPegs {
+        member: second,
+        pegs: text("watch"),
+    });
+    s.act(Run::fresh(Annotate {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
     .and_then(Acted::executed)
     .unwrap();
 
@@ -232,41 +237,51 @@ fn merge(route: Route, block: bool) {
         last,
         seen,
     } = setup(route);
-    let who = s.principal();
+    let _who = s.principal();
     let branches = s.branches();
     let draft = branches.create("annotated").unwrap();
     branches.switch(draft).unwrap();
-    s.act(Run::fresh(who, Annotate {}), |d, _| {
-        d.set(first, Member::PLAN, text("t:2"))?;
-        d.set(
-            last,
-            Member::PLAN,
-            text(if route == Route::Rekey {
-                "w:3=w0"
-            } else {
-                "s:3"
-            }),
-        )
-    })
+    s.act(Run::fresh(Annotate {
+        ops: worth_query_decl::BoundedVec::new(vec![
+            AnnotateOp::SetPlan {
+                member: first,
+                plan: text("t:2"),
+            },
+            AnnotateOp::SetPlan {
+                member: last,
+                plan: text(if route == Route::Rekey {
+                    "w:3=w0"
+                } else {
+                    "s:3"
+                }),
+            },
+        ])
+        .unwrap(),
+    }))
     .and_then(Acted::executed)
     .unwrap();
     let pin = s.pin().unwrap();
     let linked = pin.query(Studs).unwrap().rows()[1].id().unwrap();
     let name = pin.name_of(linked.id()).unwrap();
     assert_eq!(name.is_some(), route == Route::Rekey);
-    s.act(Run::fresh(who, Annotate {}), |d, _| {
-        if block {
-            d.relate::<Anchor>(frame, linked)
-        } else {
-            d.relate::<Note>(frame, linked)
+    s.act(Run::fresh(Annotate::one(if block {
+        AnnotateOp::RelateAnchor {
+            frame,
+            stud: linked,
         }
-    })
+    } else {
+        AnnotateOp::RelateNote {
+            frame,
+            stud: linked,
+        }
+    })))
     .and_then(Acted::executed)
     .unwrap();
     branches.switch(MAIN).unwrap();
-    s.act(Run::fresh(who, Annotate {}), |d, _| {
-        d.set(frame, Frame::REVISION, 1)
-    })
+    s.act(Run::fresh(Annotate::one(AnnotateOp::SetFrameRevision {
+        frame,
+        revision: 1,
+    })))
     .and_then(Acted::executed)
     .unwrap();
     assert_eq!(
@@ -308,9 +323,10 @@ fn unnamed_rows_cannot_take_the_ids_of_withdrawn_birth_and_split_reservations() 
         ..
     } = setup(Route::Probe);
     let edit = |plan: &str| {
-        s.act(Run::fresh(s.principal(), Annotate {}), |d, _| {
-            d.set(last, Member::PLAN, text(plan))
-        })
+        s.act(Run::fresh(Annotate::one(AnnotateOp::SetPlan {
+            member: last,
+            plan: text(plan),
+        })))
         .and_then(Acted::executed)
         .unwrap();
     };
@@ -333,14 +349,19 @@ fn unnamed_rows_cannot_take_the_ids_of_withdrawn_birth_and_split_reservations() 
     seen.lock().unwrap().clear();
     // Reclaim all three retired IDs on the first hit. The miss withdraws
     // the whole set. On the final hit the same keys have no name plans.
-    s.act(Run::fresh(s.principal(), Annotate {}), |d, _| {
-        d.set(first, Member::PLAN, text("t:2"))?;
-        d.set(
-            last,
-            Member::PLAN,
-            text("a:7<w#1 b:8<w#2 z:9=z0|a:7 b:8 z:9"),
-        )
-    })
+    s.act(Run::fresh(Annotate {
+        ops: worth_query_decl::BoundedVec::new(vec![
+            AnnotateOp::SetPlan {
+                member: first,
+                plan: text("t:2"),
+            },
+            AnnotateOp::SetPlan {
+                member: last,
+                plan: text("a:7<w#1 b:8<w#2 z:9=z0|a:7 b:8 z:9"),
+            },
+        ])
+        .unwrap(),
+    }))
     .and_then(Acted::executed)
     .unwrap();
     let mut probes = seen.lock().unwrap().clone();

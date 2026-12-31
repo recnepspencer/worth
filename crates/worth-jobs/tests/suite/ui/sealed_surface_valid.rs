@@ -16,7 +16,7 @@ use worth_query_host::{Confined, Draft, PinnedSnapshot, Session, SnapshotRead};
 #[derive(WorthAction)]
 #[worth(
     name = "ui.ask",
-    writes(Answer, Count, Approval, JobRun),
+    writes(Answer, Count, Approval),
     effect = external
 )]
 pub struct Ask {}

@@ -216,6 +216,21 @@ impl<P> PinnedSnapshot<P> {
     pub(crate) fn disclosure_fingerprint_inner(&self) -> Result<DisclosureFingerprint, Error> {
         self.inner.disclosure_fingerprint()
     }
+
+    /// Probe declared index `I` on this pinned snapshot (typed read-only).
+    #[inline]
+    pub fn probe<
+        I: worth_query_decl::lowering::WorthIndex<On: worth_query_decl::lowering::WorthEntity>,
+    >(
+        &self,
+        probe: impl Into<I::Probe>,
+    ) -> Result<Vec<crate::DisclosedEntity<I::On>>, Error>
+    where
+        P: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Index, I>,
+    {
+        let raw = I::lower_probe(probe.into())?;
+        self.inner.probe::<I>(&raw)
+    }
 }
 
 impl crate::read::PinnedCore {

@@ -13,8 +13,8 @@ use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 use super::super::fixture::{grant, text};
 use super::program::{
-    act, decimal, member, open_account, open_hub, Account, Bank, ClearingHub, Opened, SubAccount,
-    Teller, NORTH, SOUTH, TELLER,
+    act_teller, decimal, member, open_account, open_hub, Account, Bank, BankOp, Opened, SubAccount,
+    NORTH, SOUTH, TELLER,
 };
 
 /// A principal reading the north partition and the hub only, who may
@@ -38,14 +38,15 @@ pub(super) fn north_reader(home: &Home<Bank>) -> Session<Bank> {
 }
 
 pub(super) fn child(teller: &Session<Bank>, parent: EntityRef<Account>) -> EntityRef<SubAccount> {
-    act::<Teller, _>(teller, |w| {
-        w.insert(SubAccount {
+    act_teller(
+        teller,
+        [BankOp::InsertSubAccount {
             parent,
             principal: decimal("1000"),
-            interest: decimal("0"),
-        })
-    })
+        }],
+    )
     .unwrap()
+    .subs[0]
 }
 
 /// The three accounts of a world: one born on the fork, one that crosses
@@ -130,10 +131,19 @@ fn world(hidden: bool) -> (Session<Bank>, Session<Bank>, BranchId, Rows) {
     teller.branches().switch(fork).unwrap();
     let (crossing_child, crossing) = match early {
         Some((child, opened)) => {
-            act::<Teller, _>(&teller, |w| {
-                w.move_scope(opened.customer, NORTH)?;
-                w.move_scope(opened.account, NORTH)
-            })
+            act_teller(
+                &teller,
+                [
+                    BankOp::MoveCustomerScope {
+                        customer: opened.customer,
+                        scope: NORTH,
+                    },
+                    BankOp::MoveAccountScope {
+                        account: opened.account,
+                        scope: NORTH,
+                    },
+                ],
+            )
             .unwrap();
             (child, opened)
         }
@@ -145,7 +155,14 @@ fn world(hidden: bool) -> (Session<Bank>, Session<Bank>, BranchId, Rows) {
     let born = open_account(&teller, NORTH, hub, "bo");
     let born_child = child(&teller, born.account);
     teller.branches().switch(MAIN).unwrap();
-    act::<Teller, _>(&teller, |w| w.set(south, Account::LABEL, text("sid2"))).unwrap();
+    act_teller(
+        &teller,
+        [BankOp::SetAccountLabel {
+            account: south,
+            label: text("sid2"),
+        }],
+    )
+    .unwrap();
     let rows = Rows {
         born,
         born_child,
@@ -166,11 +183,20 @@ fn merge_preview_pins_and_live_name_the_same_owner_on_each_side() {
     let doomed = open_account(&teller, NORTH, hub, "bea").account;
     let fork = teller.branches().create("fork").unwrap();
     teller.branches().switch(fork).unwrap();
-    act::<Teller, _>(&teller, |w| {
-        w.set(kept_child, SubAccount::PRINCIPAL, decimal("25"))?;
-        w.set(hub, ClearingHub::CODE, text("CHY"))?;
-        w.delete(doomed)
-    })
+    act_teller(
+        &teller,
+        [
+            BankOp::SetSubAccountPrincipal {
+                sub: kept_child,
+                principal: decimal("25"),
+            },
+            BankOp::SetHubCode {
+                hub,
+                code: text("CHY"),
+            },
+            BankOp::DeleteAccount { account: doomed },
+        ],
+    )
     .unwrap();
     let born = open_account(&teller, NORTH, hub, "cy");
     teller.branches().switch(MAIN).unwrap();

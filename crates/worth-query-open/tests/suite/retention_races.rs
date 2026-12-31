@@ -10,13 +10,16 @@ use worth_query_host::{Acted, BranchId, Error, HistoryStep, Home, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::bookmark_races::race_clock;
-use super::fixture::{config, config_at, open_on, part, principal, Cad, Edit, EDITOR};
+use super::fixture::{config, config_at, open_on, principal, Cad, EDITOR};
 
 fn edit(session: &Session<Cad>, name: &str) {
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert(part(name, 0, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text(name),
+            x: 0,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
 }

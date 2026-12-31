@@ -22,8 +22,8 @@ use worth_query_host::{
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
 
 use super::fixture::{
-    clock, config_at, grant, open_on, part, principal, Cad, Edit, Held, Part, PartsByName,
-    RefusedReads, Seen, EDITED_ELSEWHERE, EDITOR, SCOPE, VIEWER,
+    clock, config_at, grant, open_on, principal, Cad, Held, PartsByName, RefusedReads, Seen,
+    EDITED_ELSEWHERE, EDITOR, SCOPE, VIEWER,
 };
 use super::live_queries::{clocked, insert, live, span};
 
@@ -199,7 +199,10 @@ fn elapsed_time_alone_releases_a_paced_reader_and_retries_its_failed_refresh() {
 /// `query`, byte for byte, while `show` lands commits it sees, `hide` moves
 /// what it does not, and the `nth` wall reading of some polls is refused;
 /// and whether any of those polls read the clock so often.
-pub(super) fn told_beside<P: Declares<Query, Q>, Q: WorthQuery>(
+pub(super) fn told_beside<
+    P: worth_query_decl::lowering::ProgramScope + Declares<Query, Q>,
+    Q: WorthQuery,
+>(
     (clock, nth): (&RefusedReads, u64),
     reader: &Session<P>,
     query: Q,
@@ -292,17 +295,18 @@ fn told_beside_a_hidden_part(edited: bool, nth: u64) -> (Vec<String>, bool) {
     // Edited, never inserted: a row's id also counts the commits before it.
     let shown = insert(&editor, "shown", 1);
     let hidden = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.in_scope(EDITED_ELSEWHERE[0]).insert(part("hidden", 0, 0))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: Some((EDITED_ELSEWHERE[0]).get()),
+            name: crate::suite::fixture::text("hidden"),
+            x: 0,
+            y: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0;
     let set_x = |row, x| {
         editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                w.set(row, Part::X, x)
-            })
+            .act(Run::fresh(crate::suite::fixture::SetPartX { part: row, x }))
             .and_then(Acted::executed)
             .unwrap();
     };

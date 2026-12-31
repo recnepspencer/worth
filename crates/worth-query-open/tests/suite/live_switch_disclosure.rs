@@ -17,8 +17,8 @@ use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsSessionExt;
 
 use super::fixture::{
-    config_at, editor_home, grant, open_on, part, principal, Cad, Doc, Docs, Drive, DriveEdit,
-    Edit, Folder, Part, PartsByName, RefusedReads, EDITOR, SCOPE, VIEWER,
+    config_at, editor_home, grant, open_on, principal, Cad, Doc, Docs, Drive, Folder, Part,
+    PartsByName, RefusedReads, EDITOR, SCOPE, VIEWER,
 };
 use super::posture_isolation::{drive, refile};
 
@@ -34,9 +34,12 @@ fn forked() -> (Home<Cad>, Session<Cad>, BranchId) {
 fn fork(home: Home<Cad>, editor: &Session<Cad>) -> (Home<Cad>, Session<Cad>, BranchId) {
     for (name, x) in [("a", 2), ("b", 3)] {
         editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                w.insert(part(name, x, 1))
-            })
+            .act(Run::fresh(crate::suite::fixture::InsertPart {
+                scope: None,
+                name: crate::suite::fixture::text(name),
+                x,
+                y: 1,
+            }))
             .and_then(Acted::executed)
             .unwrap();
     }
@@ -182,9 +185,10 @@ fn observed_across_the_switch(relabels: bool) -> (Frame<u64, Vec<RowChange>>, (u
     let fork = fork_without_the_edge(&home, (&editor, &reader), filed);
     if relabels {
         editor
-            .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
-                w.set(filed.2, Doc::SIZE, 9)
-            })
+            .act(Run::fresh(crate::suite::fixture::SetDocSize {
+                doc: filed.2,
+                size: 9,
+            }))
             .and_then(Acted::executed)
             .unwrap();
     }
@@ -229,9 +233,12 @@ fn switched_past(
     let elsewhere = home.session(editor.principal()).unwrap();
     elsewhere.branches().switch(feature).unwrap();
     elsewhere
-        .act(Run::fresh(elsewhere.principal(), Edit {}), |w, _| {
-            w.insert(part("feature only", 4, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("feature only"),
+            x: 4,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let session = follows(editor, reader);

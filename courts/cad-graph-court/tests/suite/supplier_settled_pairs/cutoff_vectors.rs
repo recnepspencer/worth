@@ -2,7 +2,6 @@
 //! `proofs/lean/WorthSignal/WorthSignal.lean` through settled pairs: which
 //! callbacks one edit runs, what they read, and what the pair then holds.
 use super::*;
-use worth_query_host::{Draft, Error};
 use worth_query_ops::{OpsReadExt, PairQuery};
 
 const MODEL: &str = include_str!("../../../../../proofs/lean/WorthSignal/WorthSignal.lean");
@@ -57,36 +56,41 @@ fn open(disk: &RamDisk, reads: &Reads) -> Home<CadPairProgram> {
         .0
 }
 
-type Edit<'a> = &'a dyn Fn(
-    &mut Draft<'_, CadPairProgram, CadPairEdit>,
-    EntityRef<PartnerPart>,
-) -> Result<(), Error>;
-
 /// Settles two partners of one anchor at `(101, 5)`, edits the first, and
 /// observes the edited pair and its sibling as the model does.
-fn observe(edit: Edit<'_>) -> [[i64; 5]; 2] {
+fn observe(
+    clearance_um: Option<i64>,
+    unit_cost: Option<i64>,
+    bounds: Option<SpatialBox<3>>,
+) -> [[i64; 5]; 2] {
     let reads = Reads::default();
     let home = open(&RamDisk::new(), &reads);
     let (_, admin) = grant_user(&home, "integrator", ADMIN_RIGHTS, &ALL_SUPPLIERS);
-    let (anchor, partners) = admin
-        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
-            let anchor = d.in_scope(SUPPLIER_A).insert(AnchorPart {
-                bounds: cube(0.0, 0.0, 0.0, 5.0),
-                tolerance_um: 0,
-                rework_cost: 0,
-            })?;
-            let mut partner = |scope| {
-                d.in_scope(scope).insert(PartnerPart {
+    let (anchor, partners_vec) = admin
+        .act(Run::fresh(SeedScene {
+            anchor_bounds: cube(0.0, 0.0, 0.0, 5.0),
+            tolerance_um: 0,
+            rework_cost: 0,
+            partners: BoundedVec::new(vec![
+                PartnerSpec {
+                    supplier: 1,
                     bounds: cube(1.0, 1.0, 1.0, 2.0),
                     clearance_um: 101,
                     unit_cost: 5,
-                })
-            };
-            Ok((anchor, [partner(SUPPLIER_B)?, partner(SUPPLIER_C)?]))
-        })
+                },
+                PartnerSpec {
+                    supplier: 2,
+                    bounds: cube(1.0, 1.0, 1.0, 2.0),
+                    clearance_um: 101,
+                    unit_cost: 5,
+                },
+            ])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0;
+    let partners = [partners_vec[0], partners_vec[1]];
     let take = || {
         let decided = std::mem::take(&mut *reads.decided.lock().unwrap());
         (decided, std::mem::take(&mut *reads.priced.lock().unwrap()))
@@ -101,9 +105,12 @@ fn observe(edit: Edit<'_>) -> [[i64; 5]; 2] {
     };
     let before = replayed();
     admin
-        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
-            edit(d, partners[0])
-        })
+        .act(Run::fresh(EditPartner {
+            partner: partners[0],
+            clearance_um,
+            unit_cost,
+            bounds,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let (decided, priced) = take();
@@ -138,18 +145,13 @@ fn observe(edit: Edit<'_>) -> [[i64; 5]; 2] {
 
 #[test]
 fn each_edit_runs_the_callbacks_the_lean_vector_allows_and_replays_no_sibling() {
-    let [capped, sibling] = observe(&|d, partner| d.set(partner, PartnerPart::CLEARANCE_UM, 102));
-    let [changed, beside_changed] =
-        observe(&|d, partner| d.set(partner, PartnerPart::CLEARANCE_UM, 50));
-    let [detailed, beside_detailed] =
-        observe(&|d, partner| d.set(partner, PartnerPart::UNIT_COST, 9));
+    let [capped, sibling] = observe(Some(102), None, None);
+    let [changed, beside_changed] = observe(Some(50), None, None);
+    let [detailed, beside_detailed] = observe(None, Some(9), None);
     assert_eq!(vec![sibling, capped, changed, detailed], vector());
     assert_eq!([beside_changed, beside_detailed], [sibling; 2]);
     // Moving a partner within reach joins the anchor again, and still
     // neither pair's own inputs moved.
-    let moved = observe(&|d, partner| {
-        let bounds = cube(1.0, 1.0, 1.0, 3.0);
-        d.set(partner, PartnerPart::BOUNDS, bounds)
-    });
+    let moved = observe(None, None, Some(cube(1.0, 1.0, 1.0, 3.0)));
     assert_eq!(moved, [sibling; 2]);
 }

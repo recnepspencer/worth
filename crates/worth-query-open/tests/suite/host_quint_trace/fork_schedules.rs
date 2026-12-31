@@ -1,17 +1,19 @@
 //! Real operator transitions, including a handler suspended across pause.
 use super::super::effect_dispatch::DuringCall;
-use super::super::effects_and_schedules::{intent, ops, ticket, Notify, Ops};
-use super::super::fixture::clock;
+use super::super::effects_and_schedules::{
+    ops, ticket, Notify, NotifyScheduleMode, Ops, OpsHooks, OpsNotifyOp, ScheduleActionKind,
+    SendEffect, TemporalSpec,
+};
+use super::super::fixture::{clock, text};
 use super::{flag, op, same_as_committed, Trace};
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
-    Arc, Barrier,
+    Arc, Barrier, Mutex,
 };
 use std::time::Duration;
 use worth_query_host::{Acted, Home, HomeId, Run, Tick, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::EffectState;
-use worth_query_ops::OpsDraftExt;
 use worth_query_ops::{
     Dispatch, DriverOutcome, EffectPosture, Probe,
     SchedulePosture::{Paused, Running},
@@ -50,12 +52,21 @@ fn observe(trace: &mut Trace, home: &Home<Ops>, event: &'static str, fired: usiz
 fn replay_preview_requires_separate_schedule_and_provider_opt_in() {
     let clock = clock();
     let (source, session, _) = ops(&clock);
-    let subject = ticket(&session);
+    let _subject = ticket(&session);
     let (_, receipt) = session
-        .act(Run::fresh(subject, Notify {}), |w, _| {
-            w.send(&intent(90))?;
-            w.schedule::<Notify>(b"reminder", Temporal::AtOrAfter(Tick::new(2_000_000)))
-        })
+        .act(Run::fresh(SendEffect {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                OpsNotifyOp::SendOpsEffect { operation: 90 },
+                OpsNotifyOp::DefineSchedule {
+                    kind: ScheduleActionKind::Notify,
+                    name: text("reminder"),
+                    temporal: TemporalSpec::from_temporal(Temporal::AtOrAfter(Tick::new(
+                        2_000_000,
+                    ))),
+                },
+            ])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let inherited = receipt.effects()[0];
@@ -117,16 +128,16 @@ fn replay_preview_requires_separate_schedule_and_provider_opt_in() {
 
     let gate = Arc::new(Barrier::new(2));
     let calls = Arc::new(AtomicUsize::new(0));
-    let (block, counter) = (gate.clone(), calls.clone());
+    let hooks = OpsHooks {
+        notify_schedule: Arc::new(Mutex::new(NotifyScheduleMode::SendIntentThenBarrierOnce {
+            calls: calls.clone(),
+            gate: gate.clone(),
+        })),
+        ..OpsHooks::default()
+    };
     let (preview, _) = worth_query_open::HomeBuilder::<Ops>::new(RamMedia::new(&disk), config)
-        .bind_schedule::<Notify>(move |w, occurrence| {
-            w.send(&intent(occurrence.ordinal()))?;
-            if counter.fetch_add(1, Ordering::SeqCst) == 0 {
-                block.wait();
-                block.wait();
-            }
-            Ok(())
-        })
+        .provide(hooks)
+        .bind_schedule::<Notify>()
         .open()
         .unwrap();
     observe(&mut trace, &preview, "restart", 0, 0);

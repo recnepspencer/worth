@@ -15,45 +15,48 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
             cost,
         } => answer(
             editor
-                .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                    let doc = w.insert(Doc { size, cost })?;
-                    w.relate::<FiledIn>(doc, folder(at))?;
-                    Ok(doc)
-                })
+                .act(Run::fresh(InsertDoc {
+                    folder: folder(at),
+                    size,
+                    cost,
+                }))
                 .and_then(Acted::executed),
             |(doc, _)| Answer::Doc(doc),
         ),
         Op::Edit { doc, size } => done(
             editor
-                .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                    w.set(plan.doc(doc, twin), Doc::SIZE, size)
-                })
+                .act(Run::fresh(SetDocSize {
+                    doc: plan.doc(doc, twin),
+                    size,
+                }))
                 .and_then(Acted::executed),
         ),
         Op::Refile { doc, to } => {
             let from = plan.folder_of[doc];
             done(
                 editor
-                    .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                        w.unrelate::<FiledIn>(plan.doc(doc, twin), folder(from))?;
-                        w.relate::<FiledIn>(plan.doc(doc, twin), folder(to))
-                    })
+                    .act(Run::fresh(RefileDoc {
+                        doc: plan.doc(doc, twin),
+                        from: folder(from),
+                        to: folder(to),
+                    }))
                     .and_then(Acted::executed),
             )
         }
         Op::Flag { doc, folder: at } => done(
             editor
-                .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                    w.relate::<Flagged>(plan.doc(doc, twin), folder(at))
-                })
+                .act(Run::fresh(FlagDoc {
+                    doc: plan.doc(doc, twin),
+                    folder: folder(at),
+                }))
                 .and_then(Acted::executed),
         ),
         Op::Delete { doc } => done(
             editor
-                .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                    w.unrelate::<FiledIn>(plan.doc(doc, twin), folder(plan.folder_of[doc]))?;
-                    w.delete(plan.doc(doc, twin))
-                })
+                .act(Run::fresh(DeleteDoc {
+                    doc: plan.doc(doc, twin),
+                    folder: folder(plan.folder_of[doc]),
+                }))
                 .and_then(Acted::executed),
         ),
         Op::Grant { folder: at } => {
@@ -149,11 +152,11 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
             None => Answer::Note("no feature".into()),
             Some(feature) => answer(
                 feature
-                    .act(Run::fresh(feature.principal(), Edit {}), |w, _| {
-                        let doc = w.insert(Doc { size, cost: 1 })?;
-                        w.relate::<FiledIn>(doc, folder(at))?;
-                        Ok(doc)
-                    })
+                    .act(Run::fresh(InsertDoc {
+                        folder: folder(at),
+                        size,
+                        cost: 1,
+                    }))
                     .and_then(Acted::executed),
                 |(doc, _)| Answer::Doc(doc),
             ),
@@ -207,10 +210,11 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
         ),
         Op::Notify { doc, size } => {
             let id = plan.doc(doc, twin);
-            let notified = editor.act(Run::fresh(id, Notify { doc: id }), |w, _| {
-                w.send(&notice(plan.ops))?;
-                w.set(id, Doc::SIZE, size)
-            });
+            let notified = editor.act(Run::fresh(Notify {
+                doc: id,
+                size,
+                operation: plan.ops,
+            }));
             done(notified.and_then(Acted::executed))
         }
         Op::Drive { effect, choice } => keyed::drive(world, (plan, twin), effect, choice),

@@ -1,5 +1,5 @@
 use super::*;
-use crate::suite::fixture::{Region, EDITED_ELSEWHERE, SCOPE, VIEWER};
+use crate::suite::fixture::{EDITED_ELSEWHERE, SCOPE, VIEWER};
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::io::Write;
 use worth_query_decl::SpatialBox;
@@ -25,17 +25,18 @@ fn churn(n: usize) -> ([u64; 2], u64) {
         check(&home, &pin, reading);
     }
     drop(pin);
-    editor
-        .act(Run::fresh(who, Edit {}), |w, _| {
-            for i in 0..n {
-                w.insert(Region {
-                    name: text(&i.to_string()),
-                    area: SpatialBox::new([0.; 2], [1.; 2]).unwrap(),
-                    tags: Default::default(),
-                })?;
-            }
-            Ok(())
+    let ops = (0..n)
+        .map(|i| CadOp::InsertRegion {
+            scope: None,
+            name: text(&i.to_string()),
+            area: SpatialBox::new([0.; 2], [1.; 2]).unwrap(),
+            tags: Default::default(),
         })
+        .collect();
+    editor
+        .act(Run::fresh(EditCad {
+            batch: CadOps { ops },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let pin = editor.pin().unwrap();
@@ -111,23 +112,30 @@ fn persisted_row_and_table_follow_values_presence_and_disclosure() {
     };
     check(true, 0);
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.set(id, Part::X, 8)
-        })
+        .act(Run::fresh(crate::suite::fixture::EditCad {
+            batch: crate::suite::fixture::CadOps {
+                ops: vec![crate::suite::fixture::CadOp::SetPartX { part: id, x: 8 }],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     check(true, 8);
     for (scope, seen) in [(EDITED_ELSEWHERE[0], false), (SCOPE, true)] {
         editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                w.move_scope(id, scope)
-            })
+            .act(Run::fresh(EditCad {
+                batch: CadOps {
+                    ops: vec![CadOp::MovePartScope {
+                        part: id,
+                        scope: scope.get(),
+                    }],
+                },
+            }))
             .and_then(Acted::executed)
             .unwrap();
         check(seen, if seen { 8 } else { 0 });
     }
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| w.delete(id))
+        .act(Run::fresh(DeletePart { part: id }))
         .and_then(Acted::executed)
         .unwrap();
     check(false, 0);
@@ -144,9 +152,7 @@ fn a_persisted_table_watch_includes_arrivals_and_departures() {
     let row = parts(&editor, 1)[0];
     assert_eq!(count(), 1);
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.delete(row)
-        })
+        .act(Run::fresh(DeletePart { part: row }))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(count(), 0);
@@ -164,13 +170,14 @@ fn diff_page_bounds_work_before_the_first_table_projection_mismatch() {
             pin.once::<PartCount>(Count::First).unwrap()
         };
         assert!(read(&editor.pin().unwrap()) < 128);
+        let ops = ids
+            .iter()
+            .map(|&part| CadOp::SetPartX { part, x: 999 })
+            .collect();
         editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                for &id in &ids {
-                    w.set(id, Part::X, 999)?;
-                }
-                Ok(())
-            })
+            .act(Run::fresh(EditCad {
+                batch: CadOps { ops },
+            }))
             .and_then(Acted::executed)
             .unwrap();
         let pin = editor.pin().unwrap();

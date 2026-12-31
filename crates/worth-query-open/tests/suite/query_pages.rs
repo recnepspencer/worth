@@ -9,7 +9,8 @@ use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::QueryPlan;
 
 use super::fixture::{
-    editor_home, entrant, grant, part, Costly, Edit, PartsAtX, PartsByName, SCOPE, VIEWER,
+    editor_home, entrant, grant, text, CadOp, CadOps, Costly, EditCad, PartsAtX, PartsByName,
+    SCOPE, VIEWER,
 };
 
 fn names<E>(page: &worth_query_host::QueryPage<E>) -> Vec<i64>
@@ -26,12 +27,21 @@ where
 fn equality_parameter_on_an_indexed_field_runs_on_the_index() {
     let (_home, session) = editor_home();
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            for (name, x, y) in [("a", 1, 3), ("b", 1, 1), ("c", 2, 2), ("d", 1, 2)] {
-                w.insert(part(name, x, y))?;
-            }
-            Ok(())
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: [("a", 1, 3), ("b", 1, 1), ("c", 2, 2), ("d", 1, 2)]
+                    .into_iter()
+                    .map(|(name, x, y)| CadOp::InsertPart {
+                        scope: None,
+                        name: text(name),
+                        x,
+                        y,
+                        cost: None,
+                        notes: None,
+                    })
+                    .collect(),
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let first = session.pin().unwrap().query(PartsAtX { x: 1 }).unwrap();
@@ -86,12 +96,21 @@ fn equality_parameter_on_an_indexed_field_runs_on_the_index() {
 fn forged_tampered_and_foreign_cursors_are_refused() {
     let (_home, session) = editor_home();
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            for name in ["a", "b", "c"] {
-                w.insert(part(name, 1, 1))?;
-            }
-            Ok(())
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: ["a", "b", "c"]
+                    .into_iter()
+                    .map(|name| CadOp::InsertPart {
+                        scope: None,
+                        name: text(name),
+                        x: 1,
+                        y: 1,
+                        cost: None,
+                        notes: None,
+                    })
+                    .collect(),
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let page = session.pin().unwrap().query(PartsAtX { x: 1 }).unwrap();
@@ -138,12 +157,21 @@ fn forged_tampered_and_foreign_cursors_are_refused() {
 fn revocation_between_pages_applies_to_the_next_page() {
     let (home, editor) = editor_home();
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            for name in ["a", "b", "c", "d"] {
-                w.insert(part(name, 1, 1))?;
-            }
-            Ok(())
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: ["a", "b", "c", "d"]
+                    .into_iter()
+                    .map(|name| CadOp::InsertPart {
+                        scope: None,
+                        name: text(name),
+                        x: 1,
+                        y: 1,
+                        cost: None,
+                        notes: None,
+                    })
+                    .collect(),
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     // Rows, and entry to the branch: the public query needs no other
@@ -181,13 +209,28 @@ fn revocation_between_pages_applies_to_the_next_page() {
 fn bm25_search_ranks_only_rows_the_reader_may_see() {
     let (home, editor) = editor_home();
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            let mut gear = part("gear", 1, 1);
-            gear.notes = super::fixture::text("gear gear tooth");
-            w.insert(gear)?;
-            w.insert(part("rail", 2, 2))?;
-            Ok(())
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![
+                    CadOp::InsertPart {
+                        scope: None,
+                        name: text("gear"),
+                        x: 1,
+                        y: 1,
+                        cost: None,
+                        notes: Some(text("gear gear tooth")),
+                    },
+                    CadOp::InsertPart {
+                        scope: None,
+                        name: text("rail"),
+                        x: 2,
+                        y: 2,
+                        cost: None,
+                        notes: None,
+                    },
+                ],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let hits = editor
@@ -225,12 +268,21 @@ fn bm25_search_ranks_only_rows_the_reader_may_see() {
 fn a_scan_and_a_ranked_search_each_project_three_matches_once() {
     let (_home, editor) = editor_home();
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            for name in ["a", "b", "c"] {
-                w.insert(part(name, 1, 1))?;
-            }
-            Ok(())
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: ["a", "b", "c"]
+                    .into_iter()
+                    .map(|name| CadOp::InsertPart {
+                        scope: None,
+                        name: text(name),
+                        x: 1,
+                        y: 1,
+                        cost: None,
+                        notes: None,
+                    })
+                    .collect(),
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let scan = editor.pin().unwrap();

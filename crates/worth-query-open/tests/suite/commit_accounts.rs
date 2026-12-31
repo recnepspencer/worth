@@ -10,7 +10,10 @@ use worth_query_host::{Acted, CommitId, Run, Session, SnapshotRead, MAIN};
 use worth_query_ops::TransactionKind;
 use worth_query_ops::{OpsCommittedExt, OpsSessionExt};
 
-use super::fixture::{editor_home, part, principal, Cad, Edit, Part, EDITOR, VIEWER};
+use super::fixture::{
+    config, editor_home, open_on_with_hooks, principal, text, Cad, CadHooks, CadOp, CadOps,
+    EditCad, EDITOR, VIEWER,
+};
 
 fn kind_of(session: &Session<Cad>, commit: CommitId) -> TransactionKind {
     (session.commit_info(commit).unwrap())
@@ -24,24 +27,29 @@ fn merges_cherry_picks_reverts_and_adopted_gestures_carry_their_account() {
     let merging = [EDITOR, &[worth_query_decl::Ability::Merge]].concat();
     let merger = home.session(principal(&home, "merger", &merging)).unwrap();
     let (bolt, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 0, 0))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bolt"),
+            x: 0,
+            y: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let feature = editor.branches().create("feature").unwrap();
     editor.branches().switch(feature).unwrap();
     let (_, on_feature) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.set(bolt, Part::X, 5)
-        })
+        .act(Run::fresh(crate::suite::fixture::SetPartX {
+            part: bolt,
+            x: 5,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     editor.branches().switch(MAIN).unwrap();
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.set(bolt, Part::Y, 6)
-        })
+        .act(Run::fresh(crate::suite::fixture::SetPartY {
+            part: bolt,
+            y: 6,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let merged = (merger.branches())
@@ -66,10 +74,10 @@ fn merges_cherry_picks_reverts_and_adopted_gestures_carry_their_account() {
     );
     let gesture = editor.begin_gesture().unwrap();
     gesture
-        .act(
-            Run::fresh(gesture.pin().unwrap().principal(), Edit {}),
-            |w, _| w.set(bolt, Part::X, 9),
-        )
+        .act(Run::fresh(crate::suite::fixture::SetPartX {
+            part: bolt,
+            x: 9,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let adopted = gesture.adopt(None).unwrap();
@@ -82,14 +90,27 @@ fn merges_cherry_picks_reverts_and_adopted_gestures_carry_their_account() {
 #[test]
 fn the_actor_is_withheld_from_a_reader_without_read_sensitive() {
     let (home, editor) = editor_home();
-    let (hidden, committed) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.summary("add bolt");
-            w.in_scope(super::fixture::EDITED_ELSEWHERE[0])
-                .insert(part("bolt", 0, 0))
-        })
+    let (out, committed) = editor
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![
+                    CadOp::SetSummary {
+                        text: text("add bolt"),
+                    },
+                    CadOp::InsertPart {
+                        scope: Some(super::fixture::EDITED_ELSEWHERE[0].get()),
+                        name: text("bolt"),
+                        x: 0,
+                        y: 0,
+                        cost: None,
+                        notes: None,
+                    },
+                ],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let hidden = out.parts[0];
     let commit = committed.commit().unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     assert!(!viewer.pin().unwrap().exists(hidden).unwrap());
@@ -107,9 +128,12 @@ fn the_actor_is_withheld_from_a_reader_without_read_sensitive() {
 fn a_principal_who_may_not_read_the_branch_learns_nothing_of_its_commits() {
     let (home, editor) = editor_home();
     let (_, committed) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 0, 0))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bolt"),
+            x: 0,
+            y: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let stranger = home
@@ -131,9 +155,12 @@ fn a_failing_due_listener_cannot_mask_a_landed_action() {
         .home_work(|| panic!("subscriber failed"))
         .unwrap();
     let (_, committed) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 0, 0))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bolt"),
+            x: 0,
+            y: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(committed.stamp().seq().get(), committed.lsn());
@@ -149,19 +176,25 @@ fn concurrent_revocation_after_install_withholds_the_reply_without_reexecution()
         atomic::{AtomicBool, Ordering},
         Arc,
     };
-    use worth_query_host::{Error, RunKey};
+    use worth_query_host::RunKey;
+    use worth_query_open::{RamDisk, RamMedia};
 
     for run in [
         None,
         Some(RunKey::unbounded([42; 32]).with_request([19; 32])),
     ] {
-        let (home, editor) = editor_home();
+        let hooks = CadHooks::default();
+        let home = open_on_with_hooks(RamMedia::new(&RamDisk::new()), config(), hooks.clone());
+        let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
         let reader = home.session(principal(&home, "witness", EDITOR)).unwrap();
         let actor = editor.principal();
         let (id, _) = editor
-            .act(Run::fresh(actor, Edit {}), |w, _| {
-                w.insert(part("bolt", 0, 0))
-            })
+            .act(Run::fresh(crate::suite::fixture::InsertPart {
+                scope: None,
+                name: crate::suite::fixture::text("bolt"),
+                x: 0,
+                y: 0,
+            }))
             .and_then(Acted::executed)
             .unwrap();
         let once = Arc::new(AtomicBool::new(true));
@@ -181,24 +214,22 @@ fn concurrent_revocation_after_install_withholds_the_reply_without_reexecution()
                 }
             })
             .unwrap();
-        let mut attempts = 0;
+        hooks.apply_batch_calls.store(0, Ordering::SeqCst);
+        let request = Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![
+                    CadOp::SetPartX { part: id, x: 27 },
+                    CadOp::ReadPartX { part: id },
+                ],
+            },
+        });
         let answer = editor
-            .try_act::<_, _, Error>(
-                {
-                    let request = Run::fresh(actor, Edit {});
-                    match run {
-                        Some(key) => request.with_request_key(key),
-                        None => request,
-                    }
-                },
-                |w, _| {
-                    attempts += 1;
-                    w.set(id, Part::X, 27)?;
-                    Ok(w.get_row(id)?.unwrap().x)
-                },
-            )
+            .act(match run {
+                Some(key) => request.with_request_key(key),
+                None => request,
+            })
             .unwrap();
-        assert_eq!(attempts, 1);
+        assert_eq!(hooks.apply_batch_calls.load(Ordering::SeqCst), 1);
         assert!(matches!(answer, Acted::Withheld));
         assert!(matches!(answer.executed(), Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE"));
         assert_eq!(reader.pin().unwrap().view(id).unwrap().x, 27);
@@ -208,7 +239,7 @@ fn concurrent_revocation_after_install_withholds_the_reply_without_reexecution()
 #[test]
 fn removing_ones_own_disclosure_edge_withholds_the_value_but_keeps_the_edit() {
     use super::{
-        fixture::{grant, Doc, Docs, DriveEdit, FiledIn, SCOPE},
+        fixture::{grant, DriveEdit, DriveOp, DriveOps, SCOPE},
         posture_isolation::drive,
     };
     use worth_query_decl::Ability;
@@ -233,30 +264,17 @@ fn removing_ones_own_disclosure_edge_withholds_the_value_but_keeps_the_edit() {
             &[Ability::Write],
             GrantTarget::Branch(MAIN),
         );
+        let read_op = match read {
+            Read::Row => DriveOp::ReadDocRow { doc },
+            Read::Query => DriveOp::CountDocs,
+            Read::Ordered => DriveOp::OrderedReadDocSize { doc },
+        };
         let answer = reader
-            .act(Run::fresh(who, DriveEdit {}), |w, _| {
-                let size = match read {
-                    Read::Row => w.get_row(doc)?.unwrap().size,
-                    Read::Query => {
-                        let page = w.query(Docs)?;
-                        i64::try_from(page.rows().len()).unwrap()
-                    }
-                    Read::Ordered => {
-                        let value = std::cell::Cell::new(None);
-                        w.edit_ordered(
-                            &[doc],
-                            |view, &id| view.read_field(id, Doc::SIZE),
-                            |_, size| {
-                                value.set(size);
-                                Ok(())
-                            },
-                        )?;
-                        value.get().unwrap()
-                    }
-                };
-                w.unrelate::<FiledIn>(doc, first)?;
-                Ok(size)
-            })
+            .act(Run::fresh(DriveEdit {
+                batch: DriveOps {
+                    ops: vec![read_op, DriveOp::UnfileDoc { doc, folder: first }],
+                },
+            }))
             .unwrap();
         assert!(matches!(answer, Acted::Withheld));
         assert!(!reader.pin().unwrap().exists(doc).unwrap());

@@ -6,9 +6,9 @@ use syn::{DeriveInput, Error, Ident, Result, Visibility};
 
 use crate::attr::{Attrs, Entry, Value};
 use crate::field_index::{self, FieldIndexes};
-use crate::fields::{emit_row, named_fields, persisted, position, Field};
+use crate::fields::{emit_row, named_fields, persisted, position, Field, RowMode};
 
-const ENTITY_KEYS: &str = "name, answers, part_of, structural, emitted_key, local_key, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, witnessed, disclosed_with, via, frozen_when(FIELD = State::Variant), view, new, principal (use valid_until on a timestamp field)";
+const ENTITY_KEYS: &str = "name, answers, part_of, structural, emitted_key, local_key, keyed, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, witnessed, disclosed_with, via, frozen_when(FIELD = State::Variant), view, new, principal (use valid_until on a timestamp field)";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -45,7 +45,18 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         )
     };
     let admission = admission(ident, &attrs, &fields)?;
-    let row = emit_row(ident, &name, version, &mut fields, false)?;
+    let row_mode = if attrs
+        .get("scope")
+        .ok()
+        .and_then(|e| e.word().ok())
+        .as_deref()
+        == Some("home")
+    {
+        RowMode::HomeEntity
+    } else {
+        RowMode::Stored
+    };
+    let row = emit_row(ident, &name, version, &mut fields, row_mode)?;
     let entity = entity(
         (ident, &input.vis, origin, key_decl),
         &name,
@@ -241,6 +252,19 @@ fn entity(
         ),
         false => (TokenStream::new(), TokenStream::new()),
     };
+    let (key_ty, key_check) = match attrs.take("keyed")? {
+        Some(entry) => {
+            let ty = entry.path()?;
+            (
+                quote!(#ty),
+                quote_spanned!(entry.span()=> const _: fn() = || { fn keyed<K: ::worth_query_decl::lowering::WorthKey>() {} keyed::<#ty>(); };),
+            )
+        }
+        None => (
+            quote!(::worth_query_decl::lowering::NoKey),
+            TokenStream::new(),
+        ),
+    };
     let view_name = generated_name(ident, attrs, "view", format_ident!("{}View", ident))?;
     let (view, view_items) = crate::view::emit_view((ident, &view_name), vis, fields);
     Ok(quote! {
@@ -248,6 +272,7 @@ fn entity(
         impl ::worth_query_decl::lowering::WorthEntity for #ident {
             type Profile = #profile;
             type Origin = #origin;
+            type Key = #key_ty;
             const ENTITY: ::worth_query_decl::lowering::EntityDecl = ::worth_query_decl::lowering::EntityDecl::new(
                 <Self as ::worth_query_decl::lowering::WorthRow>::ROW_NAME,
                 ::worth_query_decl::lowering::TableId::new(#table),
@@ -277,6 +302,7 @@ fn entity(
         #owned
         #principal_impl
         #class_check
+        #key_check
         const _: fn() = || {
             fn aspect_of<A: ::worth_query_decl::lowering::WorthAspect<Of = #ident>>() {}
             #(aspect_of::<#members>();)*

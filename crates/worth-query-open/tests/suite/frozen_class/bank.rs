@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_decl::WorthProducer;
+use worth_query_decl::{WorthAction, WorthProducer};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, WorthBinaryValue)]
 #[worth(name = "bank.state")]
@@ -42,6 +42,70 @@ pub struct Converted;
 #[worth(name = "bank.post", writes(Statement, Line, Rate, Quote))]
 pub struct Post {}
 
+#[worth_query_host::action(name = "bank.set_line_amount", writes(Line::AMOUNT))]
+pub fn set_line_amount(
+    d: &mut worth_query_host::Draft<'_, Bank, SetLineAmount>,
+    row: worth_query_decl::EntityRef<Line>,
+    value: i64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Line::AMOUNT, value)
+}
+
+#[worth_query_host::action(name = "bank.set_rate_price", writes(Rate::PRICE))]
+pub fn set_rate_price(
+    d: &mut worth_query_host::Draft<'_, Bank, SetRatePrice>,
+    row: worth_query_decl::EntityRef<Rate>,
+    value: i64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Rate::PRICE, value)
+}
+
+#[worth_query_host::action(
+    name = "bank.act_closed_statement_preserves_lines_and_recomputes_at_the_current_rate",
+    writes(Statement, Line, Rate, Quote)
+)]
+pub fn act_closed_statement_preserves_lines_and_recomputes_at_the_current_rate(
+    w: &mut worth_query_host::Draft<
+        '_,
+        Bank,
+        ActClosedStatementPreservesLinesAndRecomputesAtTheCurrentRate,
+    >,
+) -> Result<
+    (
+        worth_query_decl::EntityRef<Statement>,
+        worth_query_decl::EntityRef<Line>,
+        worth_query_decl::EntityRef<Rate>,
+    ),
+    worth_query_host::Error,
+> {
+    let statement = w.insert(Statement {
+        state: State::Open,
+        units: 3,
+    })?;
+    let line = w.insert(Line {
+        statement,
+        amount: 3,
+    })?;
+    let rate = w.insert(Rate { price: 2 })?;
+    w.relate::<Quote>(statement, rate)?;
+    Ok((statement, line, rate))
+}
+
+#[worth_query_host::action(
+    name = "bank.act_closed_statement_preserves_lines_and_recomputes_at_the_current_rate_2",
+    writes(Statement, Line, Rate, Quote)
+)]
+pub fn act_closed_statement_preserves_lines_and_recomputes_at_the_current_rate_2(
+    w: &mut worth_query_host::Draft<
+        '_,
+        Bank,
+        ActClosedStatementPreservesLinesAndRecomputesAtTheCurrentRate2,
+    >,
+    statement: worth_query_decl::EntityRef<Statement>,
+) -> Result<(), worth_query_host::Error> {
+    w.set(statement, Statement::STATE, State::Closed)
+}
+
 worth_program! {
     pub struct Bank;
     name: "bank",
@@ -49,7 +113,7 @@ worth_program! {
 
 
 
-    declare: [Statement, Line, Rate, Converted, Post, Quote],
+    declare: [Statement, Line, Rate, Converted, Post, Quote, SetLineAmount, SetRatePrice, ActClosedStatementPreservesLinesAndRecomputesAtTheCurrentRate, ActClosedStatementPreservesLinesAndRecomputesAtTheCurrentRate2],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -68,34 +132,28 @@ fn closed_statement_preserves_lines_and_recomputes_at_the_current_rate() {
     let who = principal(&home, "teller", OWNER);
     let s = home.session(who).unwrap();
     let ((statement, line, rate), _) = s
-        .act(Run::fresh(who, Post {}), |w, _| {
-            let statement = w.insert(Statement {
-                state: State::Open,
-                units: 3,
-            })?;
-            let line = w.insert(Line {
-                statement,
-                amount: 3,
-            })?;
-            let rate = w.insert(Rate { price: 2 })?;
-            w.relate::<Quote>(statement, rate)?;
-            Ok((statement, line, rate))
-        })
+        .act(Run::fresh(
+            ActClosedStatementPreservesLinesAndRecomputesAtTheCurrentRate {},
+        ))
         .and_then(Acted::executed)
         .unwrap();
-    s.act(Run::fresh(who, Post {}), |w, _| {
-        w.set(statement, Statement::STATE, State::Closed)
-    })
+    s.act(Run::fresh(
+        ActClosedStatementPreservesLinesAndRecomputesAtTheCurrentRate2 { statement },
+    ))
     .unwrap();
     let closed = s.pin().unwrap();
     frozen(
-        s.act(Run::fresh(who, Post {}), |w, _| {
-            w.set(line, Line::AMOUNT, 7)
-        }),
+        s.act(Run::fresh(SetLineAmount {
+            row: line,
+            value: 7,
+        })),
         statement.id(),
     );
-    s.act(Run::fresh(who, Post {}), |w, _| w.set(rate, Rate::PRICE, 5))
-        .unwrap();
+    s.act(Run::fresh(SetRatePrice {
+        row: rate,
+        value: 5,
+    }))
+    .unwrap();
     assert_eq!(closed.output::<Converted>(statement).unwrap(), Some(6));
     let latest = s.pin().unwrap();
     assert_eq!(latest.output::<Converted>(statement).unwrap(), Some(15));

@@ -20,17 +20,18 @@
 //! ```
 //! # use std::sync::Arc;
 //! use worth_devtools::{DevToolsDock, SchemaCatalog, TransactionTapConfig};
-//! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity};
+//! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity};
 //! # use worth_query_decl::Ability;
-//! # use worth_query_host::{Grant, GrantTarget, HomeId, Run, MAIN};
+//! # use worth_query_host::{Draft, Error, Grant, GrantTarget, HomeId, Run, MAIN};
 //! # use worth_query_decl::{Rights, ScopeKey, Timestamp};
 //! # use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 //! #[derive(Clone, WorthEntity)]
 //! #[worth(name = "notes.note")]
 //! pub struct Note { pub title: BoundedString<64> }
-//! #[derive(WorthAction)]
-//! #[worth(name = "notes.write", writes(Note))]
-//! pub struct WriteNote {}
+//! #[worth_query_host::action(name = "notes.write", writes(Note))]
+//! pub fn write_note(w: &mut Draft<'_, Notes, WriteNote>, title: BoundedString<64>) -> Result<EntityRef<Note>, Error> {
+//!     w.insert(Note { title })
+//! }
 //! worth_program! { pub struct Notes; name: "notes", declare: [Note, WriteNote], authorization: BranchAuthorization::all_from(RebacPolicy::new()) }
 //! # let config = HomeConfig::new(HomeId::from_bytes([7; 16]), Arc::new(ManualClock::new(Timestamp::from_unix_micros(1))), CursorKey::new([7; 32]));
 //! # let (home, _) = HomeBuilder::<Notes>::new(RamMedia::new(&RamDisk::new()), config).open()?;
@@ -43,8 +44,8 @@
 //! let mut dock = DevToolsDock::attach(&home, TransactionTapConfig::new().with_refusals(), || {})?;
 //! assert!(dock.refresh(&session)?, "the first refresh reads the home");
 //! assert!(!dock.refresh(&session)?, "no wake, no read");
-//! let note = Note { title: BoundedString::new("hello")? };
-//! dock.tap().run(&session, "Add note", |s| s.act(Run::fresh(ada, WriteNote {}), |w, _| w.insert(note.clone()))?.executed())?;
+//! let title = BoundedString::new("hello")?;
+//! dock.tap().run(&session, "Add note", |s| s.act(Run::fresh(WriteNote { title: title.clone() }))?.executed())?;
 //! assert!(dock.refresh(&session)?, "the visible commit woke the dock");
 //! let view = dock.model().view.as_ref().expect("refreshed");
 //! assert_eq!((view.changes.len(), view.transactions.len()), (1, 1));

@@ -5,22 +5,19 @@
 
 use worth_query_decl::{Ability, BranchProtection};
 use worth_query_host::{
-    action_intent, Acted, Draft, Error, GrantTarget, Run, Session, SnapshotRead, MAIN,
+    action_intent, Acted, Error, GrantTarget, Run, Session, SnapshotRead, MAIN,
 };
 
 use super::super::fixture::{
-    entrant, grant, guarded_home, issuer, part, principal, Edit, Invoice, Part, EDITED_ELSEWHERE,
-    EDITOR, OWNER, SCOPE, VIEWER,
+    entrant, grant, guarded_home, issuer, principal, Invoice, EDITED_ELSEWHERE, EDITOR, OWNER,
+    SCOPE, VIEWER,
 };
-use super::{draw, preview, ram, refused_preview, sheet, upload, Draw, Sheet, Sheets};
+use super::{draw, preview, ram, refused_preview, upload, DrawOp, Sheets, KIND};
 
-/// Asserts previewing `write` meets the very error committing it does.
-fn refused_alike<T: std::fmt::Debug>(
-    session: &Session<Sheets>,
-    write: impl Fn(&mut Draft<'_, Sheets, Draw>) -> Result<T, Error> + Copy,
-) {
-    let previewed = refused_preview(session, write);
-    let committed = draw(session, write).unwrap_err();
+/// Asserts previewing `ops` meets the very error committing it does.
+fn refused_alike(session: &Session<Sheets>, ops: Vec<DrawOp>) {
+    let previewed = refused_preview(session, ops.clone());
+    let committed = draw(session, ops).unwrap_err();
     assert_eq!(format!("{previewed:?}"), format!("{committed:?}"));
 }
 
@@ -39,20 +36,42 @@ fn a_preview_refuses_every_actor_and_scope_the_commit_refuses() {
         GrantTarget::Scope(SCOPE),
     );
     let scribe = home.session(scribe).unwrap();
-    let (base, _) = draw(&drafter, |w| w.insert(sheet(10))).unwrap();
-    let insert = |w: &mut Draft<'_, Sheets, Draw>| w.insert(sheet(20_000));
-    let resize = move |w: &mut Draft<'_, Sheets, Draw>| w.set(base, Sheet::SIZE, 20_000);
+    let base = draw(
+        &drafter,
+        vec![DrawOp::Insert {
+            kind: KIND,
+            size: 10,
+        }],
+    )
+    .unwrap()
+    .0
+    .sheets[0];
+    let insert = vec![DrawOp::Insert {
+        kind: KIND,
+        size: 20_000,
+    }];
+    let resize = vec![DrawOp::SetSize {
+        row: base,
+        size: 20_000,
+    }];
     for session in [&viewer, &stranger, &scribe] {
-        refused_alike(session, insert);
-        refused_alike(session, resize);
+        refused_alike(session, insert.clone());
+        refused_alike(session, resize.clone());
     }
     let elsewhere = EDITED_ELSEWHERE[0];
-    refused_alike(&drafter, move |w| w.in_scope(elsewhere).insert(sheet(1)));
+    refused_alike(
+        &drafter,
+        vec![DrawOp::InsertInScope {
+            scope: elsewhere.get(),
+            kind: KIND,
+            size: 1,
+        }],
+    );
     let governance = worth_query_ops::OpsHome::new(&home).governance();
     let declared = governance.protection(MAIN).unwrap();
     let guarded = BranchProtection::open().forbid_direct_writes();
     governance.protect(MAIN, guarded).unwrap();
-    refused_alike(&drafter, insert);
+    refused_alike(&drafter, insert.clone());
     governance.protect(MAIN, declared).unwrap();
     let retired = principal(&home, "retired", EDITOR);
     let session = home.session(retired).unwrap();
@@ -73,18 +92,33 @@ fn a_preview_hides_and_withholds_exactly_what_the_committed_head_does() {
         GrantTarget::Scope(elsewhere),
     );
     let owner = home.session(owner).unwrap();
-    let hidden = |w: &mut Draft<'_, Sheets, Draw>| w.in_scope(elsewhere).insert(sheet(20_000));
-    let (hidden, _) = draw(&owner, hidden).unwrap();
+    let hidden = draw(
+        &owner,
+        vec![DrawOp::InsertInScope {
+            scope: elsewhere.get(),
+            kind: KIND,
+            size: 20_000,
+        }],
+    )
+    .unwrap()
+    .0
+    .sheets[0];
     let clerk = &[Ability::Read, Ability::Write];
     let clerk = home.session(principal(&home, "clerk", clerk)).unwrap();
-    refused_alike(&clerk, move |w| w.set(hidden, Sheet::SIZE, 11));
+    refused_alike(
+        &clerk,
+        vec![DrawOp::SetSize {
+            row: hidden,
+            size: 11,
+        }],
+    );
     let staged = upload(&clerk, &[9; 20_000]);
-    let filed = move |w: &mut Draft<'_, Sheets, Draw>| {
-        let filed = w.insert(sheet(30_000))?;
-        w.attach_blob(filed, Sheet::DRAWING, staged)?;
-        Ok(filed)
-    };
-    let (previewed, unseen) = preview(&clerk, filed, |filed, snapshot| {
+    let filed = vec![DrawOp::InsertWithBlob {
+        size: 30_000,
+        staged,
+    }];
+    let (previewed, unseen) = preview(&clerk, filed.clone(), |out, snapshot| {
+        let filed = out.sheets[0];
         assert!(!snapshot.exists(hidden)?);
         Ok((super::seen(snapshot, filed), super::seen(snapshot, hidden)))
     })
@@ -92,15 +126,13 @@ fn a_preview_hides_and_withholds_exactly_what_the_committed_head_does() {
     let missing = Err::<(), _>(Error::not_found_entity(hidden.id()));
     assert_eq!(unseen, format!("{missing:?} {missing:?} {missing:?}"));
     assert!(previewed.contains("Withheld"), "{previewed}");
-    let (filed, _) = draw(&clerk, filed).unwrap();
+    let filed = draw(&clerk, filed).unwrap().0.sheets[0];
     let pin = clerk.pin().unwrap();
     assert_eq!(previewed, super::seen(&pin, filed));
     assert_eq!(unseen, super::seen(&pin, hidden));
-    let owned = preview(
-        &owner,
-        |_| Ok(()),
-        |(), snapshot| Ok(super::seen(snapshot, hidden)),
-    );
+    let owned = preview(&owner, vec![DrawOp::Noop], |_, snapshot| {
+        Ok(super::seen(snapshot, hidden))
+    });
     assert_eq!(owned.unwrap(), super::seen(&owner.pin().unwrap(), hidden));
 }
 
@@ -109,9 +141,12 @@ fn a_preview_demands_a_single_use_step_up_without_spending_it() {
     let home = guarded_home();
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let (bolt, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bolt"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let intent = action_intent::<Invoice>(bolt.id());
@@ -120,18 +155,17 @@ fn a_preview_demands_a_single_use_step_up_without_spending_it() {
         .issue(&7, editor.principal(), intent, target)
         .unwrap();
     let previewed = |proof| {
-        editor.preview(
-            {
-                let _r = worth_query_host::Run::fresh(bolt.id(), Invoice { part: bolt });
-                if let Some(_p) = proof {
-                    _r.with_proof(_p)
-                } else {
-                    _r
-                }
-            },
-            |w, _| w.set(bolt, Part::X, 2),
-            |(), snapshot| Ok(snapshot.view(bolt)?.x),
-        )
+        let run = worth_query_host::Run::fresh(Invoice {
+            part: bolt,
+            set_x: Some(2),
+            set_cost: None,
+        });
+        let run = if let Some(proof) = proof {
+            run.with_proof(proof)
+        } else {
+            run
+        };
+        editor.preview(run, |(), snapshot| Ok(snapshot.view(bolt)?.x))
     };
     let missing = previewed(None);
     assert!(
@@ -143,8 +177,12 @@ fn a_preview_demands_a_single_use_step_up_without_spending_it() {
     assert_eq!(editor.pin().unwrap().view(bolt).unwrap().x, 1);
     editor
         .act(
-            Run::fresh(bolt, Invoice { part: bolt }).with_proof(&once),
-            |w, _| w.set(bolt, Part::X, 2),
+            Run::fresh(Invoice {
+                part: bolt,
+                set_x: Some(2),
+                set_cost: None,
+            })
+            .with_proof(&once),
         )
         .and_then(Acted::executed)
         .unwrap();

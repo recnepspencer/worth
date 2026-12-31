@@ -12,7 +12,7 @@ use worth_query_host::{
 use worth_query_open::FsMedia;
 
 use super::fixture::{
-    editor_home, part, principal, ram_home, Attached, Cad, Edit, Part, OWNER, VIEWER,
+    editor_home, principal, ram_home, text, Cad, CadOp, CadOps, CadResult, EditCad, OWNER, VIEWER,
 };
 
 fn kind<T>(result: Result<T, Error>) -> RefusalKind {
@@ -22,29 +22,41 @@ fn kind<T>(result: Result<T, Error>) -> RefusalKind {
     }
 }
 
-fn edit<R>(
-    session: &Session<Cad>,
-    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Cad, Edit>) -> Result<R, Error>,
-) -> Result<R, Error> {
-    let acted = session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-        write(draft)
-    });
+fn edit(session: &Session<Cad>, ops: Vec<CadOp>) -> Result<CadResult, Error> {
+    let acted = session.act(Run::fresh(EditCad {
+        batch: CadOps { ops },
+    }));
     acted.and_then(Acted::executed).map(|(answer, _)| answer)
 }
 
-fn part_named(name: &str) -> Part {
-    part(name, 1, 1)
+fn insert_op(scope: Option<u64>, name: &str, x: i64, y: i64) -> CadOp {
+    CadOp::InsertPart {
+        scope,
+        name: text(name),
+        x,
+        y,
+        cost: None,
+        notes: None,
+    }
 }
 
 #[test]
 fn a_withheld_row_and_a_row_that_never_existed_are_one_kind() {
     let (home, editor) = editor_home();
-    let hidden = edit(&editor, |w| {
-        w.in_scope(ScopeKey::__from_raw_storage(1))
-            .insert(part_named("hidden"))
-    })
-    .unwrap();
-    let undone = edit(&editor, |w| w.insert(part_named("undone"))).unwrap();
+    let hidden = edit(
+        &editor,
+        vec![insert_op(
+            Some(ScopeKey::__from_raw_storage(1).get()),
+            "hidden",
+            1,
+            1,
+        )],
+    )
+    .unwrap()
+    .parts[0];
+    let undone = edit(&editor, vec![insert_op(None, "undone", 1, 1)])
+        .unwrap()
+        .parts[0];
     editor
         .history()
         .undo(&editor.branch_head().unwrap())
@@ -63,22 +75,25 @@ fn a_withheld_row_and_a_row_that_never_existed_are_one_kind() {
 fn authorization_protection_and_graph_law_refusals_are_told_apart() {
     let (home, editor) = editor_home();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
-    let written = edit(&viewer, |w| w.insert(part_named("by a viewer")));
+    let written = edit(&viewer, vec![insert_op(None, "by a viewer", 1, 1)]);
     assert_eq!(kind(written), RefusalKind::Authz);
 
-    let (a, b) = edit(&editor, |w| {
-        let a = w.insert(part("a", 1, 1))?;
-        let b = w.insert(part("b", 2, 2))?;
-        w.relate::<Attached>(a, b)?;
-        Ok((a, b))
-    })
+    let res = edit(
+        &editor,
+        vec![
+            insert_op(None, "a", 1, 1),
+            insert_op(None, "b", 2, 2),
+            CadOp::RelateAttachedLastToLastTwo,
+        ],
+    )
     .unwrap();
-    let cycle = edit(&editor, |w| w.relate::<Attached>(b, a));
+    let (a, b) = (res.parts[0], res.parts[1]);
+    let cycle = edit(&editor, vec![CadOp::RelateAttached { from: b, to: a }]);
     assert_eq!(kind(cycle), RefusalKind::GraphLaw);
 
     let release = editor.branches().create("release/1.0").unwrap();
     editor.branches().switch(release).unwrap();
-    let direct = edit(&editor, |w| w.insert(part_named("direct")));
+    let direct = edit(&editor, vec![insert_op(None, "direct", 1, 1)]);
     assert_eq!(kind(direct), RefusalKind::Protection);
     let protection = worth_query_ops::OpsHome::new(&home)
         .governance()
@@ -98,7 +113,7 @@ fn a_stale_merge_plan_and_a_taken_name_are_stale_and_conflict() {
     let editor = home.session(principal(&home, "owner", OWNER)).unwrap();
     let feature = editor.branches().create("feature").unwrap();
     editor.branches().switch(feature).unwrap();
-    edit(&editor, |w| w.insert(part_named("first"))).unwrap();
+    edit(&editor, vec![insert_op(None, "first", 1, 1)]).unwrap();
     editor.branches().switch(MAIN).unwrap();
     let planned = editor
         .branches()
@@ -107,7 +122,7 @@ fn a_stale_merge_plan_and_a_taken_name_are_stale_and_conflict() {
         .digest()
         .unwrap();
     editor.branches().switch(feature).unwrap();
-    edit(&editor, |w| w.insert(part_named("second"))).unwrap();
+    edit(&editor, vec![insert_op(None, "second", 1, 1)]).unwrap();
     editor.branches().switch(MAIN).unwrap();
     let merged = editor.branches().merge_branch(feature, Some(planned), None);
     assert_eq!(kind(merged), RefusalKind::Stale);

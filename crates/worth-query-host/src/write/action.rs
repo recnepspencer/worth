@@ -3,7 +3,7 @@
 //! commit, a step-up it demands is admitted before it runs and spent in its own commit, and the
 //! action writes only the rows and fields it declares.
 
-use super::{Draft, Repeat, WriteLog};
+use super::{Draft, Repeat};
 use crate::{home::Core, Error};
 use std::sync::Arc;
 use worth_authz::{
@@ -12,8 +12,7 @@ use worth_authz::{
 };
 use worth_home::ReleaseFence;
 use worth_id::{derive, BranchId, Domain, EntityId};
-use worth_query_decl::lowering::WorthAction;
-use worth_query_decl::{lowering::ActionDecl, lowering::ActionWrite};
+use worth_query_decl::lowering::{ActionDecl, WorthAction};
 use worth_relational::{ReadView, Reader, StepUp, Tx};
 use worth_value::Timestamp;
 
@@ -186,16 +185,18 @@ impl<'a> ActionRun<'a> {
     }
     /// Drafts the admitted action in `tx`, one attempt: `write` runs judged through `view`, the
     /// transaction's own, and the commit it drafts is fenced and noted.
-    pub(super) fn draft<P, A, R, E: From<Error>>(
+    pub(super) fn draft<P: worth_query_decl::lowering::ProgramScope, A, R, E: From<Error>>(
         &self,
         core: &Arc<Core>,
         (tx, view): (&mut Tx, &ReadView),
+        resources: &P::Resources,
         write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<R, E>,
     ) -> Result<R, E> {
         let principal = view.audience().principal();
         self.seal(core, tx, view)?;
         tx.bind_action_subject(self.subject).map_err(Error::from)?;
-        let (answer, log) = super::write_in(core, (&mut *tx, view), Some(&self.decl), write)?;
+        let (answer, log) =
+            super::write_in(core, (&mut *tx, view), Some(&self.decl), resources, write)?;
         self.fence(tx, principal)?;
         super::note(core, tx, principal, log.summary).map_err(Error::from)?;
         Ok(answer)
@@ -279,24 +280,4 @@ impl<'a> ActionRun<'a> {
 /// Whether action `decl` may send external effects.
 pub(crate) fn sends_effects(decl: &ActionDecl) -> bool {
     decl.is_external()
-}
-
-/// Backstop for handwritten `Writes` and `WritesField` implementations. A whole row covers every
-/// slot. Even all its individual fields together do not authorize a whole-row operation.
-pub(super) fn confine(decl: &ActionDecl, log: &WriteLog) -> Result<(), Error> {
-    for &(row, slot) in &log.fields.wrote {
-        let permitted = decl.written().iter().any(|target| match target {
-            ActionWrite::Row(name) => *name == row,
-            ActionWrite::Field(field) => field.row() == row && Some(field.index()) == slot,
-        });
-        if !permitted {
-            return Err(worth_query_runtime::error_from_inner(
-                worth_query_runtime::ErrorInner::UndeclaredWrite {
-                    action: decl.name(),
-                    wrote: row,
-                },
-            ));
-        }
-    }
-    Ok(())
 }

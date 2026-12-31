@@ -6,17 +6,19 @@ mod authors;
 mod currentness;
 
 use std::num::NonZeroU8;
-use std::sync::Barrier;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Barrier, Mutex, OnceLock};
+use std::time::Duration;
 
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy,
-    WorthAbilities, WorthAction, WorthEntity,
+    worth_program, Ability, BranchAuthorization, EntityId, EntityRef, QuorumExpr, RebacPolicy,
+    WorthAbilities, WorthAction, WorthBinaryValue, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ActionPlan, ApprovalDiscard, ApprovalOutcome, Error, GrantTarget, Home, RefusalKind,
-    Run, RunKey, Session, SnapshotRead, MAIN,
+    Acted, ActionPlan, ApprovalDiscard, ApprovalOutcome, Draft, Error, GrantTarget, Home,
+    InstalledAction, RefusalKind, Run, RunKey, Session, SnapshotRead, MAIN,
 };
-use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{ApprovalProgress, GateReadiness};
 
 use super::fixture::{clock, grant, issuer, principal, EDITOR, HOME, VIEWER};
@@ -42,9 +44,115 @@ pub struct Restricted {
     pub revision: i64,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "qms.edit", writes(Eco, Restricted))]
-pub struct Edit {}
+#[derive(Clone, Default)]
+pub enum MidAttempt {
+    #[default]
+    None,
+    PanicStale,
+    ReviseEco(EntityRef<Eco>, i64),
+    RevokeTwoQa,
+    AdvanceClock(Arc<ManualClock>, Duration),
+    WaitBarrier(Arc<Barrier>),
+    FailNotFound(EntityId),
+}
+
+#[derive(Clone, Default)]
+pub struct QmsHooks {
+    pub calls: Arc<AtomicUsize>,
+    pub certify_calls: Arc<AtomicUsize>,
+    pub certify_set_revision: Arc<AtomicBool>,
+    pub mid: Arc<Mutex<MidAttempt>>,
+    pub home: Arc<OnceLock<Home<Qms>>>,
+    pub author_id: Arc<OnceLock<EntityId>>,
+}
+
+impl QmsHooks {
+    fn run_mid(&self) -> Result<(), Error> {
+        let count = self.calls.fetch_add(1, Ordering::SeqCst);
+        let action = self.mid.lock().unwrap().clone();
+        match action {
+            MidAttempt::None => Ok(()),
+            MidAttempt::PanicStale => panic!("stale input reached the write"),
+            MidAttempt::ReviseEco(eco, rev) => {
+                if count == 0 {
+                    let home = self.home.get().unwrap();
+                    let who = *self.author_id.get().unwrap();
+                    home.session(who)?.act(Run::fresh(SetEcoRevision {
+                        row: eco,
+                        value: rev,
+                    }))?;
+                }
+                Ok(())
+            }
+            MidAttempt::RevokeTwoQa => {
+                if count == 0 {
+                    let home = self.home.get().unwrap();
+                    home.govern(|tx| {
+                        tx.revoke(
+                            GrantTarget::Branch(MAIN),
+                            worth_query_host::grant_named(b"two.qa"),
+                        )
+                    })?;
+                }
+                Ok(())
+            }
+            MidAttempt::AdvanceClock(clk, dur) => {
+                if count == 0 {
+                    clk.advance(dur).unwrap();
+                }
+                Ok(())
+            }
+            MidAttempt::WaitBarrier(b) => {
+                if count < 2 {
+                    b.wait();
+                }
+                Ok(())
+            }
+            MidAttempt::FailNotFound(id) => Err(worth_query_host::Error::not_found_entity(id)),
+        }
+    }
+}
+
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "qms.edit_op")]
+#[repr(u8)]
+pub enum QmsEditOp {
+    InsertRestricted {
+        revision: i64,
+    } = 1,
+    DeleteRestricted {
+        row: EntityRef<Restricted>,
+    } = 2,
+    SetRestrictedRevision {
+        row: EntityRef<Restricted>,
+        revision: i64,
+    } = 3,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct QmsEditOut {
+    pub restricted: Vec<EntityRef<Restricted>>,
+}
+
+#[worth_query_host::action(name = "qms.edit", writes(Eco, Restricted))]
+pub fn edit(
+    d: &mut Draft<'_, Qms, Edit>,
+    ops: worth_query_decl::BoundedVec<QmsEditOp, 4096>,
+) -> Result<QmsEditOut, Error> {
+    let mut out = QmsEditOut::default();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            QmsEditOp::InsertRestricted { revision } => {
+                out.restricted.push(d.insert(Restricted { revision })?);
+            }
+            QmsEditOp::DeleteRestricted { row } => d.delete(row)?,
+            QmsEditOp::SetRestrictedRevision { row, revision } => {
+                d.set(row, Restricted::REVISION, revision)?;
+            }
+        }
+    }
+    Ok(out)
+}
 
 const QA: Ability = Role::Qa.ability();
 const TWO: QuorumExpr = QuorumExpr::AtLeast {
@@ -69,48 +177,141 @@ pub struct RevisionOf;
 pub struct RestrictedRevisionOf;
 
 #[derive(WorthAction, Clone, Copy)]
-#[worth(name = "qms.release", version = 2, writes(Eco), quorum = TWO, approves = RevisionOf)]
+#[worth(name = "qms.release", version = 2, subject = eco, writes(Eco), quorum = TWO, approves = RevisionOf)]
 pub struct ReleaseEco {
+    pub eco: EntityRef<Eco>,
     pub revision: i64,
+}
+
+impl InstalledAction<Qms> for ReleaseEco {
+    type Output = ();
+    type Refusal = Error;
+
+    fn apply(
+        w: &mut Draft<'_, Qms, Self>,
+        input: Self,
+        resources: &(Arc<QmsHooks>,),
+    ) -> Result<Self::Output, Self::Refusal> {
+        resources.0.run_mid()?;
+        w.set(input.eco, Eco::RELEASED, input.revision)
+    }
 }
 
 #[derive(WorthAction, Clone, Copy)]
-#[worth(name = "qms.release_restricted", writes(Restricted), quorum = TWO, approves = RestrictedRevisionOf)]
+#[worth(name = "qms.release_restricted", subject = target, writes(Restricted), quorum = TWO, approves = RestrictedRevisionOf)]
 pub struct ReleaseRestricted {
+    pub target: EntityRef<Restricted>,
     pub revision: i64,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "qms.override", writes(Eco), quorum = TWO, approves = RevisionOf, bypassable_by = Role::Override)]
-pub struct Override {}
+impl InstalledAction<Qms> for ReleaseRestricted {
+    type Output = ();
+    type Refusal = Error;
 
-#[derive(WorthAction)]
-#[worth(name = "qms.certify", writes(Eco::RELEASED, Eco::REVISION), quorum = TWO, approves = RevisionOf,
+    fn apply(
+        _w: &mut Draft<'_, Qms, Self>,
+        _input: Self,
+        resources: &(Arc<QmsHooks>,),
+    ) -> Result<Self::Output, Self::Refusal> {
+        resources.0.run_mid()
+    }
+}
+
+#[derive(WorthAction, Clone, Copy)]
+#[worth(name = "qms.override", subject = eco, writes(Eco), quorum = TWO, approves = RevisionOf, bypassable_by = Role::Override)]
+pub struct Override {
+    pub eco: EntityRef<Eco>,
+}
+
+impl InstalledAction<Qms> for Override {
+    type Output = ();
+    type Refusal = Error;
+
+    fn apply(
+        _w: &mut Draft<'_, Qms, Self>,
+        _input: Self,
+        _resources: &(Arc<QmsHooks>,),
+    ) -> Result<Self::Output, Self::Refusal> {
+        Ok(())
+    }
+}
+
+#[derive(WorthAction, Clone, Copy)]
+#[worth(name = "qms.certify", subject = eco, writes(Eco::RELEASED, Eco::REVISION), quorum = TWO, approves = RevisionOf,
         fresh_auth(max_age_secs = 60, single_use))]
-pub struct Certify {}
+pub struct Certify {
+    pub eco: EntityRef<Eco>,
+}
 
-const INPUT: ReleaseEco = ReleaseEco { revision: 7 };
+impl InstalledAction<Qms> for Certify {
+    type Output = ();
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut Draft<'_, Qms, Self>,
+        input: Self,
+        resources: &(Arc<QmsHooks>,),
+    ) -> Result<Self::Output, Self::Refusal> {
+        let hooks = &resources.0;
+        hooks.certify_calls.fetch_add(1, Ordering::SeqCst);
+        if hooks.certify_set_revision.load(Ordering::SeqCst) {
+            d.set(input.eco, Eco::REVISION, 8)
+        } else {
+            d.set(input.eco, Eco::RELEASED, 7)
+        }
+    }
+}
+
+fn input_for(eco: EntityRef<Eco>) -> ReleaseEco {
+    ReleaseEco { eco, revision: 7 }
+}
 const KEYED: Option<worth_query_host::RunKey> =
     Some(RunKey::unbounded([5; 32]).with_request([3; 32]));
+
+#[worth_query_host::action(name = "qms.insert_eco", writes(Eco))]
+pub fn insert_eco(
+    d: &mut worth_query_host::Draft<'_, Qms, InsertEco>,
+    scope: Option<u64>,
+    revision: i64,
+    released: i64,
+) -> Result<worth_query_decl::EntityRef<Eco>, worth_query_host::Error> {
+    match scope {
+        Some(s) => d
+            .in_scope(worth_query_decl::ScopeKey::__from_raw_storage(s))
+            .insert(Eco { revision, released }),
+        None => d.insert(Eco { revision, released }),
+    }
+}
+
+#[worth_query_host::action(name = "qms.set_eco_revision", writes(Eco::REVISION))]
+pub fn set_eco_revision(
+    d: &mut worth_query_host::Draft<'_, Qms, SetEcoRevision>,
+    row: worth_query_decl::EntityRef<Eco>,
+    value: i64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Eco::REVISION, value)
+}
 
 worth_program! {
     pub struct Qms;
     name: "qms",
-
-    declare: [Eco, Restricted, Role, Edit, ReleaseEco, ReleaseRestricted, Override, Certify],
+    resources: [QmsHooks],
+    declare: [Eco, Restricted, Role, Edit, ReleaseEco, ReleaseRestricted, Override, Certify, InsertEco, SetEcoRevision],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn open(disk: &RamDisk) -> Home<Qms> {
+fn open(disk: &RamDisk) -> (Home<Qms>, QmsHooks) {
     let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
     configured(disk, config)
 }
 
-fn configured(disk: &RamDisk, config: HomeConfig) -> Home<Qms> {
-    worth_query_open::HomeBuilder::<Qms>::new(
+fn configured(disk: &RamDisk, config: HomeConfig) -> (Home<Qms>, QmsHooks) {
+    let hooks = QmsHooks::default();
+    let home = worth_query_open::HomeBuilder::<Qms>::new(
         RamMedia::new(disk),
         config.action_issuer::<Certify, _>(issuer()),
     )
+    .provide(hooks.clone())
     .bind_case::<Certify>(|reads, id, _| revision(reads, id))
     .bind_case::<ReleaseEco>(|reads, id, _| revision(reads, id))
     .bind_case::<ReleaseRestricted>(|reads, id, _| {
@@ -123,7 +324,8 @@ fn configured(disk: &RamDisk, config: HomeConfig) -> Home<Qms> {
     .bind_case::<Override>(|reads, id, _| revision(reads, id))
     .open()
     .unwrap()
-    .0
+    .0;
+    (home, hooks)
 }
 
 fn revision<'read>(
@@ -139,6 +341,7 @@ fn revision<'read>(
 
 struct Review {
     home: Home<Qms>,
+    hooks: QmsHooks,
     author: Session<Qms>,
     qa: [Session<Qms>; 3],
     eco: EntityRef<Eco>,
@@ -150,8 +353,10 @@ impl Review {
         Self::on(open(disk))
     }
 
-    fn on(home: Home<Qms>) -> Self {
-        let author = home.session(principal(&home, "author", EDITOR)).unwrap();
+    fn on((home, hooks): (Home<Qms>, QmsHooks)) -> Self {
+        let author_id = principal(&home, "author", EDITOR);
+        let author = home.session(author_id).unwrap();
+        let _ = hooks.author_id.set(author_id);
         let reviewer = |name| {
             let id = principal(&home, name, VIEWER);
             grant(
@@ -164,17 +369,17 @@ impl Review {
         };
         let qa = ["one", "two", "three"].map(reviewer);
         let (eco, _) = author
-            .act(Run::fresh(author.principal(), Edit {}), |w, _| {
-                w.insert(Eco {
-                    revision: 7,
-                    released: 0,
-                })
-            })
+            .act(Run::fresh(InsertEco {
+                scope: None,
+                revision: 7,
+                released: 0,
+            }))
             .and_then(Acted::executed)
             .unwrap();
-        let plan = author.plan_action(eco, INPUT).unwrap();
+        let plan = author.plan_action(input_for(eco)).unwrap();
         Self {
             home,
+            hooks,
             author,
             qa,
             eco,
@@ -207,16 +412,13 @@ impl Review {
     }
 
     fn release(&self, run: Option<worth_query_host::RunKey>) -> Result<Acted<()>, Error> {
-        self.author.act(
-            {
-                let request = Run::approved(&self.plan);
-                match run {
-                    Some(key) => request.with_request_key(key),
-                    None => request,
-                }
-            },
-            |w, input| w.set(self.eco, Eco::RELEASED, input.revision),
-        )
+        self.author.act({
+            let request = Run::approved(&self.plan);
+            match run {
+                Some(key) => request.with_request_key(key),
+                None => request,
+            }
+        })
     }
 
     fn revoke(&self) {
@@ -234,8 +436,7 @@ impl Review {
 #[test]
 fn two_distinct_qa_principals_release_the_approved_revision_once() {
     let r = Review::new(&RamDisk::new());
-    let id = r.eco.id();
-    let direct = r.author.act(Run::fresh(id, INPUT), |_, _| Ok(()));
+    let direct = r.author.act(Run::fresh(input_for(r.eco)));
     assert_eq!(direct.unwrap_err().kind(), RefusalKind::Approval);
     assert!(r
         .author
@@ -290,25 +491,25 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
     assert!(matches!(r.release(KEYED).unwrap(), Acted::Replayed { .. }));
     let changed_plan = r
         .author
-        .plan_action(r.eco, ReleaseEco { revision: 8 })
+        .plan_action(ReleaseEco {
+            eco: r.eco,
+            revision: 8,
+        })
         .unwrap();
-    let changed = r.author.act(
-        {
-            let request = Run::approved(&changed_plan);
-            match KEYED {
-                Some(key) => request.with_request_key(key),
-                None => request,
-            }
-        },
-        |_, _| Ok(()),
-    );
+    let changed = r.author.act({
+        let request = Run::approved(&changed_plan);
+        match KEYED {
+            Some(key) => request.with_request_key(key),
+            None => request,
+        }
+    });
     assert!(matches!(changed.unwrap(), Acted::Conflict));
     r.author
         .history()
         .undo(&r.author.branch_head().unwrap())
         .unwrap();
     assert_eq!(
-        r.author.plan_action(r.eco, INPUT).unwrap().digest(),
+        r.author.plan_action(input_for(r.eco)).unwrap().digest(),
         r.plan.digest()
     );
     assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::Approval);
@@ -318,27 +519,25 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
 fn a_changed_payload_or_stored_field_refuses_before_running_writes() {
     let r = Review::new(&RamDisk::new());
     r.approve_pair();
-    let id = r.eco.id();
-    let refused = |plan| {
-        r.author
-            .act(Run::approved(plan), |_, _| -> Result<(), Error> {
-                panic!("stale input reached the write")
-            })
-            .unwrap_err()
-    };
+    *r.hooks.mid.lock().unwrap() = MidAttempt::PanicStale;
+    let refused = |plan| r.author.act(Run::approved(plan)).unwrap_err();
     let changed = r
         .author
-        .plan_action(r.eco, ReleaseEco { revision: 8 })
+        .plan_action(ReleaseEco {
+            eco: r.eco,
+            revision: 8,
+        })
         .unwrap();
     assert_ne!(changed.digest(), r.plan.digest());
     assert_eq!(refused(&changed).kind(), RefusalKind::Approval);
     r.author
-        .act(Run::fresh(id, Edit {}), |w, _| {
-            w.set(r.eco, Eco::REVISION, 8)
-        })
+        .act(Run::fresh(SetEcoRevision {
+            row: r.eco,
+            value: 8,
+        }))
         .unwrap();
     assert_eq!(refused(&r.plan).kind(), RefusalKind::StalePlan);
-    let current = r.author.plan_action(r.eco, INPUT).unwrap();
+    let current = r.author.plan_action(input_for(r.eco)).unwrap();
     assert_ne!(current.digest(), r.plan.digest());
     assert_eq!(
         r.qa[2]

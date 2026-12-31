@@ -95,6 +95,7 @@ fn the_identity_program_lists_only_its_public_watermark_and_query() {
     fn open(config: HomeConfig, custody: KeyCustody) -> Result<IdentityHome, Error> {
         let (home, _) =
             worth_query_open::HomeBuilder::<Identity>::new(RamMedia::new(&RamDisk::new()), config)
+                .provide(custody.clone())
                 .open()?;
         IdentityHome::open(home, custody)
     }

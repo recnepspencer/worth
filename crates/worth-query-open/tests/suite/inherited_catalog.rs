@@ -4,9 +4,9 @@ use worth_query_decl::lowering::{ChangedKey, Disclosed, Follow, WorthInvariant};
 use worth_query_decl::FollowPath;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Rights, Scope, ScopeRows,
-    Violation, WorthAction, WorthEntity, WorthQuery,
+    Violation, WorthEntity, WorthQuery,
 };
-use worth_query_host::{Acted, Grant, GrantTarget, Run, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Grant, GrantTarget, Run, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsCommittedExt;
 
@@ -88,9 +88,128 @@ impl WorthInvariant for Active {
     }
 }
 
-#[derive(WorthAction)]
-#[worth(name = "catalog.edit", writes(Entry, Parent, Order, Orders, Lot))]
-pub struct Edit {}
+#[worth_query_host::action(name = "catalog.seed_graph", writes(Entry, Parent))]
+pub fn seed_graph(
+    w: &mut Draft<'_, Catalog, SeedGraph>,
+    hidden_cost: i64,
+) -> Result<Vec<EntityRef<Entry>>, Error> {
+    let mut ids = Vec::new();
+    for sku in 0..7 {
+        let cost = if matches!(sku, 2 | 4 | 5 | 6) {
+            hidden_cost
+        } else {
+            sku * 10
+        };
+        ids.push(w.insert(Entry {
+            sku,
+            cost,
+            active: true,
+            price: 3,
+        })?);
+    }
+    for (child, parent) in [
+        (1, 0),
+        (2, 0),
+        (3, 1),
+        (4, 1),
+        (4, 2),
+        (5, 2),
+        (2, 5),
+        (6, 1),
+    ] {
+        w.relate::<Parent>(ids[child], ids[parent])?;
+    }
+    Ok(ids)
+}
+
+#[worth_query_host::action(
+    name = "catalog.seed_orders",
+    writes(Entry, Parent, Order, Orders, Lot)
+)]
+pub fn seed_orders(
+    w: &mut Draft<'_, Catalog, SeedOrders>,
+) -> Result<
+    (
+        EntityRef<Entry>,
+        EntityRef<Entry>,
+        EntityRef<Order>,
+        Vec<EntityRef<Lot>>,
+    ),
+    Error,
+> {
+    let entry = |sku| Entry {
+        sku,
+        active: true,
+        price: 3,
+        cost: 1,
+    };
+    let vendor = w.insert(entry(0))?;
+    let item = w.insert(entry(1))?;
+    let other = w.insert(entry(2))?;
+    w.relate::<Parent>(item, vendor)?;
+    w.relate::<Parent>(other, vendor)?;
+    let pending = w.insert(Order { pending: true })?;
+    let closed = w.insert(Order { pending: false })?;
+    for order in [pending, closed] {
+        w.relate::<Orders>(order, item)?;
+        w.relate::<Orders>(order, other)?;
+    }
+    let mut lots = Vec::new();
+    for units in [2, 3] {
+        lots.push(w.insert(Lot {
+            parent: item,
+            units,
+            value: 0,
+        })?);
+    }
+    Ok((vendor, item, pending, lots))
+}
+
+#[worth_query_host::action(name = "catalog.deactivate_vendor", writes(Entry, Order))]
+pub fn deactivate_vendor(
+    w: &mut Draft<'_, Catalog, DeactivateVendor>,
+    pending: EntityRef<Order>,
+    item: EntityRef<Entry>,
+    vendor: EntityRef<Entry>,
+    close: bool,
+) -> Result<(), Error> {
+    if close {
+        w.set(pending, Order::PENDING, false)?;
+    }
+    w.set(item, Entry::PRICE, 7)?;
+    w.set(vendor, Entry::ACTIVE, false)
+}
+
+#[worth_query_host::action(name = "catalog.seed_owner_lot", writes(Entry, Lot))]
+pub fn seed_owner_lot(
+    w: &mut Draft<'_, Catalog, SeedOwnerLot>,
+) -> Result<(EntityRef<Entry>, EntityRef<Entry>, EntityRef<Lot>), Error> {
+    let entry = |sku| Entry {
+        sku,
+        active: true,
+        price: 3,
+        cost: 1,
+    };
+    let owner = w.insert(entry(0))?;
+    let supplier = w.insert(entry(1))?;
+    let lot = w.insert(Lot {
+        parent: owner,
+        units: 2,
+        value: 0,
+    })?;
+    Ok((owner, supplier, lot))
+}
+
+#[worth_query_host::action(name = "catalog.delete_lot_and_link", writes(Lot, Parent))]
+pub fn delete_lot_and_link(
+    w: &mut Draft<'_, Catalog, DeleteLotAndLink>,
+    lot: EntityRef<Lot>,
+    owner: EntityRef<Entry>,
+    supplier: EntityRef<Entry>,
+) -> Result<(), Error> {
+    w.delete(lot)?;
+    w.relate::<Parent>(owner, supplier)
+}
 
 worth_program! {
     pub struct Catalog;
@@ -99,7 +218,11 @@ worth_program! {
 
 
 
-    declare: [Active, Entry, Order, Lot, Edit, Entries, Parent, Orders],
+    declare: [
+        Active, Entry, Order, Lot,
+        SeedGraph, SeedOrders, DeactivateVendor, SeedOwnerLot, DeleteLotAndLink,
+        Entries, Parent, Orders
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through::<Parent>()),
 }
 
@@ -111,37 +234,7 @@ fn observed(hidden_cost: i64) -> Vec<(i64, Disclosed<i64>)> {
             .0;
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let (ids, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            let mut ids = Vec::new();
-            for sku in 0..7 {
-                let cost = if matches!(sku, 2 | 4 | 5 | 6) {
-                    hidden_cost
-                } else {
-                    sku * 10
-                };
-                ids.push(w.insert(Entry {
-                    sku,
-                    cost,
-                    active: true,
-                    price: 3,
-                })?);
-            }
-            // 4 reaches 0 through both 1 and 2. The 2-5 cycle inherits
-            // Read but also a deny. 6 has a direct deny of Read itself.
-            for (child, parent) in [
-                (1, 0),
-                (2, 0),
-                (3, 1),
-                (4, 1),
-                (4, 2),
-                (5, 2),
-                (2, 5),
-                (6, 1),
-            ] {
-                w.relate::<Parent>(ids[child], ids[parent])?;
-            }
-            Ok(ids)
-        })
+        .act(Run::fresh(SeedGraph { hidden_cost }))
         .and_then(Acted::executed)
         .unwrap();
     let reader = entrant(&home, "viewer");
@@ -201,47 +294,18 @@ fn pending_orders_reject_a_shared_supplier_change_and_roll_back_lot_values() {
             .unwrap()
             .0;
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let who = editor.principal();
     let ((vendor, item, pending, lots), _) = editor
-        .act(Run::fresh(who, Edit {}), |w, _| {
-            let entry = |sku| Entry {
-                sku,
-                active: true,
-                price: 3,
-                cost: 1,
-            };
-            let vendor = w.insert(entry(0))?;
-            let item = w.insert(entry(1))?;
-            let other = w.insert(entry(2))?;
-            w.relate::<Parent>(item, vendor)?;
-            w.relate::<Parent>(other, vendor)?;
-            let pending = w.insert(Order { pending: true })?;
-            let closed = w.insert(Order { pending: false })?;
-            for order in [pending, closed] {
-                w.relate::<Orders>(order, item)?;
-                w.relate::<Orders>(order, other)?;
-            }
-            let mut lots = Vec::new();
-            for units in [2, 3] {
-                lots.push(w.insert(Lot {
-                    parent: item,
-                    units,
-                    value: 0,
-                })?);
-            }
-            Ok((vendor, item, pending, lots))
-        })
+        .act(Run::fresh(SeedOrders {}))
         .and_then(Acted::executed)
         .unwrap();
     let change = |close| {
         editor
-            .act(Run::fresh(who, Edit {}), |w, _| {
-                if close {
-                    w.set(pending, Order::PENDING, false)?;
-                }
-                w.set(item, Entry::PRICE, 7)?;
-                w.set(vendor, Entry::ACTIVE, false)
-            })
+            .act(Run::fresh(DeactivateVendor {
+                pending,
+                item,
+                vendor,
+                close,
+            }))
             .and_then(Acted::executed)
     };
     let head = editor.pin().unwrap().commit();

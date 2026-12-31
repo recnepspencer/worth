@@ -3,9 +3,9 @@
 use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeRows, Violation,
-    WorthAction, WorthEntity, WorthIndex, WorthQuery,
+    WorthEntity, WorthIndex, WorthQuery,
 };
-use worth_query_host::{Acted, Home, Run, Session};
+use worth_query_host::{Acted, Draft, Error, Home, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{config, owner};
@@ -42,9 +42,27 @@ pub struct AtX {
 #[worth(name = "trace.by_x", on = Row, ordered(x))]
 pub struct ByX;
 
-#[derive(WorthAction)]
-#[worth(name = "trace.write", writes(Row, Detail))]
-pub struct Write {}
+#[worth_query_host::action(name = "trace.insert_row", writes(Row))]
+pub fn insert_row(d: &mut Draft<'_, Trace, InsertRow>, x: i64) -> Result<EntityRef<Row>, Error> {
+    d.insert(Row { x, y: 0, z: 0 })
+}
+
+#[worth_query_host::action(name = "trace.set_row_x", writes(Row::X))]
+pub fn set_row_x(
+    d: &mut Draft<'_, Trace, SetRowX>,
+    row: EntityRef<Row>,
+    x: i64,
+) -> Result<(), Error> {
+    d.set(row, Row::X, x)
+}
+
+#[worth_query_host::action(name = "trace.insert_detail", writes(Detail))]
+pub fn insert_detail(
+    d: &mut Draft<'_, Trace, InsertDetail>,
+    parent: EntityRef<Row>,
+) -> Result<EntityRef<Detail>, Error> {
+    d.insert(Detail { parent, hidden: 0 })
+}
 
 pub struct Increasing;
 
@@ -80,7 +98,9 @@ worth_program! {
 
 
 
-    declare: [Increasing, ByX, Row, Detail, Write, Rows, AtX],
+    declare: [
+        Increasing, ByX, Row, Detail, InsertRow, SetRowX, InsertDetail, Rows, AtX,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -96,13 +116,7 @@ pub fn trace() -> (Home<Trace>, Session<Trace>) {
 
 pub fn insert(writer: &Session<Trace>, value: i64) -> EntityRef<Row> {
     writer
-        .act(Run::fresh(writer.principal(), Write {}), |draft, _| {
-            draft.insert(Row {
-                x: value,
-                y: 0,
-                z: 0,
-            })
-        })
+        .act(Run::fresh(InsertRow { x: value }))
         .and_then(Acted::executed)
         .expect("inserts")
         .0

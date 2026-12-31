@@ -11,15 +11,16 @@ Its reads are those of a pinned snapshot via [`SnapshotRead`](crate::SnapshotRea
 
 ```
 # use worth_query_decl::*;
-# use worth_query_host::{Error, Run, Session, SnapshotRead};
+# use worth_query_host::{Draft, Error, Run, Session, SnapshotRead};
 # #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
-# #[derive(WorthAction)] #[worth(name = "tag.mark", writes(Tag))] pub struct Mark {}
+# #[worth_query_host::action(name = "tag.mark", subject = tag, writes(Tag))]
+# pub fn mark(_d: &mut Draft<'_, Tags, Mark>, tag: EntityRef<Tag>) -> Result<(), Error> { Ok(()) }
 # worth_program! {
 #     pub struct Tags; name: "tag.program", declare: [Tag, Mark],
 #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 # }
 fn code(session: &Session<Tags>, tag: EntityRef<Tag>) -> Result<Option<i64>, Error> {
-    session.preview(Run::fresh(tag.id(), Mark {}), |_, _| Ok(()), |(), seen| {
+    session.preview(Run::fresh(Mark { tag }), |(), seen| {
         Ok(seen.field(tag, Tag::CODE)?.present())
     })
 }
@@ -29,15 +30,16 @@ But it never outlives `inspect`:
 
 ```compile_fail
 # use worth_query_decl::*;
-# use worth_query_host::{Run, Session};
+# use worth_query_host::{Draft, Error, Run, Session};
 # #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
-# #[derive(WorthAction)] #[worth(name = "tag.mark", writes(Tag))] pub struct Mark {}
+# #[worth_query_host::action(name = "tag.mark", subject = tag, writes(Tag))]
+# pub fn mark(_d: &mut Draft<'_, Tags, Mark>, tag: EntityRef<Tag>) -> Result<(), Error> { Ok(()) }
 # worth_program! {
 #     pub struct Tags; name: "tag.program", declare: [Tag, Mark],
 #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 # }
 fn kept(session: &Session<Tags>, tag: EntityRef<Tag>) {
-    let _ = session.preview(Run::fresh(tag.id(), Mark {}), |_, _| Ok(()), |(), seen| Ok(seen));
+    let _ = session.preview(Run::fresh(Mark { tag }), |(), seen| Ok(seen));
 }
 ```
 
@@ -45,15 +47,16 @@ is never cloned out of it:
 
 ```compile_fail,E0599
 # use worth_query_decl::*;
-# use worth_query_host::{PreviewSnapshot, Run, Session};
+# use worth_query_host::{Draft, Error, PreviewSnapshot, Run, Session};
 # #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
-# #[derive(WorthAction)] #[worth(name = "tag.mark", writes(Tag))] pub struct Mark {}
+# #[worth_query_host::action(name = "tag.mark", subject = tag, writes(Tag))]
+# pub fn mark(_d: &mut Draft<'_, Tags, Mark>, tag: EntityRef<Tag>) -> Result<(), Error> { Ok(()) }
 # worth_program! {
 #     pub struct Tags; name: "tag.program", declare: [Tag, Mark],
 #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 # }
 fn cloned(session: &Session<Tags>, tag: EntityRef<Tag>) {
-    let _ = session.preview(Run::fresh(tag.id(), Mark {}), |_, _| Ok(()), |(), seen| {
+    let _ = session.preview(Run::fresh(Mark { tag }), |(), seen| {
         Ok(PreviewSnapshot::clone(seen))
     });
 }
@@ -63,15 +66,16 @@ and exposes no write or commit doors:
 
 ```compile_fail,E0599
 # use worth_query_decl::*;
-# use worth_query_host::{Run, Session};
+# use worth_query_host::{Draft, Error, Run, Session};
 # #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
-# #[derive(WorthAction)] #[worth(name = "tag.mark", writes(Tag))] pub struct Mark {}
+# #[worth_query_host::action(name = "tag.mark", subject = tag, writes(Tag))]
+# pub fn mark(_d: &mut Draft<'_, Tags, Mark>, tag: EntityRef<Tag>) -> Result<(), Error> { Ok(()) }
 # worth_program! {
 #     pub struct Tags; name: "tag.program", declare: [Tag, Mark],
 #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 # }
 fn mutated(session: &Session<Tags>, tag: EntityRef<Tag>) {
-    let _ = session.preview(Run::fresh(tag.id(), Mark {}), |_, _| Ok(()), |(), seen| {
+    let _ = session.preview(Run::fresh(Mark { tag }), |(), seen| {
         seen.set(tag, Tag::CODE, 1)
     });
 }

@@ -32,12 +32,17 @@ fn third_page_changes_invalidate_resident_and_reopened_answers_but_private_rows_
         EDITOR,
         GrantTarget::Scope(private),
     );
-    edit(&home.session(writer).unwrap(), |d| {
-        for z in [8, 1, 6, 2, 5] {
-            d.insert(solid(0., z))?;
-        }
-        Ok(())
-    });
+    edit(
+        &home.session(writer).unwrap(),
+        [8, 1, 6, 2, 5]
+            .into_iter()
+            .map(|height| ShopOp::InsertSolid {
+                scope_raw: None,
+                x_tenths: 0,
+                height,
+            })
+            .collect(),
+    );
     assert_eq!(
         demand(&home, &home.session(reader).unwrap(), true),
         (1, 12568)
@@ -57,16 +62,37 @@ fn third_page_changes_invalidate_resident_and_reopened_answers_but_private_rows_
         let _ = demand(&home, &session, false);
         assert_eq!(demand(&home, &session, false), (0, previous));
         let before = session.pin().unwrap();
-        row = edit(&home.session(writer).unwrap(), |d| match row {
-            None => {
-                if hidden {
-                    d.in_scope(private);
-                }
-                d.insert(solid(0., height)).map(Some)
+        row = match row {
+            None => Some(
+                edit(
+                    &home.session(writer).unwrap(),
+                    vec![ShopOp::InsertSolid {
+                        scope_raw: hidden.then_some(private.get()),
+                        x_tenths: 0,
+                        height,
+                    }],
+                )
+                .solids[0],
+            ),
+            Some(id) if height == 0 => {
+                edit(
+                    &home.session(writer).unwrap(),
+                    vec![ShopOp::DeleteSolid { solid: id }],
+                );
+                None
             }
-            Some(id) if height == 0 => d.delete(id).map(|()| None),
-            Some(id) => d.set(id, Solid::HEIGHT, height).map(|()| Some(id)),
-        });
+            Some(id) => {
+                edit(
+                    &home.session(writer).unwrap(),
+                    vec![ShopOp::SetSolidHeight {
+                        scope_raw: None,
+                        solid: id,
+                        height,
+                    }],
+                );
+                Some(id)
+            }
+        };
         let outcome = (u64::from(!hidden), expected);
         assert_eq!(demand(&home, &session, false), outcome);
         let tag = 1 + 2 * u8::try_from(height).unwrap() + u8::from(hidden);
@@ -140,7 +166,15 @@ fn translated_disclosure_denial_and_revoked_release_outrank_domain_refusals() {
     let (home, watch) = watched(&RamDisk::new(), config());
     let editor = home.session(principal(&home, "writer", EDITOR)).unwrap();
     let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
-    let visible = edit(&editor, |d| d.insert(solid(0., 1)));
+    let visible = edit(
+        &editor,
+        vec![ShopOp::InsertSolid {
+            scope_raw: None,
+            x_tenths: 0,
+            height: 1,
+        }],
+    )
+    .solids[0];
     let private = ScopeKey::named("private");
     grant(
         &home,
@@ -148,7 +182,15 @@ fn translated_disclosure_denial_and_revoked_release_outrank_domain_refusals() {
         EDITOR,
         GrantTarget::Scope(private),
     );
-    let hidden = edit(&editor, |d| d.in_scope(private).insert(solid(0., 2)));
+    let hidden = edit(
+        &editor,
+        vec![ShopOp::InsertSolid {
+            scope_raw: Some(private.get()),
+            x_tenths: 0,
+            height: 2,
+        }],
+    )
+    .solids[0];
     let pin = reader.pin().unwrap();
     let denied = pin.demand::<Appraise>(&Appraising::Shown(hidden));
     assert!(
@@ -179,14 +221,19 @@ fn a_preview_drains_the_settled_rows_without_publishing_its_reading() {
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let digits = || Measuring::from(Look::Digits);
     s.preview(
-        worth_query_host::Run::fresh(s.principal(), Edit {}),
-        |d, _| {
-            for z in 1..=5 {
-                d.insert(solid(0., z))?;
-            }
-            Ok(())
-        },
-        |(), preview| {
+        worth_query_host::Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(
+                (1..=5)
+                    .map(|height| ShopOp::InsertSolid {
+                        scope_raw: None,
+                        x_tenths: 0,
+                        height,
+                    })
+                    .collect(),
+            )
+            .unwrap(),
+        }),
+        |_, preview| {
             assert_eq!(
                 preview
                     .query_with(Low { ceiling: 9 }, worth_query_host::QueryOptions::All)?
@@ -216,8 +263,16 @@ fn ordinary_child_handles_missing_rows_equally_on_miss_resident_hit_and_reopen()
     let home = open(&disk);
     let who = principal(&home, "editor", EDITOR);
     let editor = home.session(who).unwrap();
-    let missing = edit(&editor, |d| d.insert(solid(0., 1)));
-    edit(&editor, |d| d.delete(missing));
+    let missing = edit(
+        &editor,
+        vec![ShopOp::InsertSolid {
+            scope_raw: None,
+            x_tenths: 0,
+            height: 1,
+        }],
+    )
+    .solids[0];
+    edit(&editor, vec![ShopOp::DeleteSolid { solid: missing }]);
     let optional = Measuring::from(Look::Optional(missing));
     let check = |home: &Home<Shop>, tag, expected_runs| {
         let pin = home.session(who).unwrap().pin().unwrap();
@@ -251,12 +306,23 @@ fn exhaustive_order_matches_authenticated_pages_with_ties_and_hidden_rows() {
         EDITOR,
         GrantTarget::Scope(private),
     );
-    let hidden = edit(&home.session(writer).unwrap(), |d| {
-        for z in [4, 2, 2, 1, 2, 9, 3, 3] {
-            d.insert(solid(0., z))?;
-        }
-        d.in_scope(private).insert(solid(0., 2))
+    let mut ops: Vec<_> = [4, 2, 2, 1, 2, 9, 3, 3]
+        .into_iter()
+        .map(|height| ShopOp::InsertSolid {
+            scope_raw: None,
+            x_tenths: 0,
+            height,
+        })
+        .collect();
+    ops.push(ShopOp::InsertSolid {
+        scope_raw: Some(private.get()),
+        x_tenths: 0,
+        height: 2,
     });
+    let hidden = *edit(&home.session(writer).unwrap(), ops)
+        .solids
+        .last()
+        .unwrap();
     let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
     let pin = reader.pin().unwrap();
     let query = || Low { ceiling: 4 };
@@ -286,12 +352,17 @@ fn exhaustive_order_matches_authenticated_pages_with_ties_and_hidden_rows() {
 fn a_page_projects_only_its_rows_and_an_exhaustive_query_each_candidate_once() {
     let home = open(&RamDisk::new());
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    edit(&editor, |d| {
-        for z in (1..=400).rev() {
-            d.insert(solid(0., z))?;
-        }
-        Ok(())
-    });
+    edit(
+        &editor,
+        (1..=400)
+            .rev()
+            .map(|height| ShopOp::InsertSolid {
+                scope_raw: None,
+                x_tenths: 0,
+                height,
+            })
+            .collect(),
+    );
     let pin = editor.pin().unwrap();
     let query = || Low { ceiling: 400 };
     assert_eq!(pin.query(query()).unwrap().rows().len(), 2);

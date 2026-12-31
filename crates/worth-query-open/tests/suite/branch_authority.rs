@@ -11,8 +11,8 @@ use worth_query_decl::{Ability, BranchProtection};
 use worth_query_host::{Acted, Error, GrantTarget, Run, Session, SnapshotRead, MAIN};
 
 use super::fixture::{
-    editor_home, entrant, grant, part, principal, Cad, Costly, Edit, Part, PartsAtX, EDITOR, SCOPE,
-    VIEWER,
+    editor_home, entrant, grant, principal, text, Cad, Costly, InsertPart, PartsAtX, SetPartX,
+    EDITOR, SCOPE, VIEWER,
 };
 
 fn refused<T: std::fmt::Debug>(result: Result<T, Error>) {
@@ -28,9 +28,12 @@ fn feature(session: &Session<Cad>) -> worth_query_host::BranchId {
     let feature = session.branches().create("feature").unwrap();
     session.branches().switch(feature).unwrap();
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert(part("feature part", 1, 1))
-        })
+        .act(Run::fresh(InsertPart {
+            scope: None,
+            name: text("feature part"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     session.branches().switch(MAIN).unwrap();
@@ -58,9 +61,12 @@ fn deleting_needs_delete_and_cherry_picking_and_reverting_need_commit() {
     let branch = feature(&editor);
     refused(viewer.branches().delete("feature"));
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("main part", 2, 2))
-        })
+        .act(Run::fresh(InsertPart {
+            scope: None,
+            name: text("main part"),
+            x: 2,
+            y: 2,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let commit = editor.pin().unwrap().commit();
@@ -133,9 +139,12 @@ fn merging_needs_merge_on_the_target_and_an_approval_the_approver_mints() {
 fn a_declared_query_needs_its_ability_on_the_branch_itself() {
     let (home, editor) = editor_home();
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("bracket", 3, 4))
-        })
+        .act(Run::fresh(InsertPart {
+            scope: None,
+            name: text("bracket"),
+            x: 3,
+            y: 4,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let who = home
@@ -179,9 +188,12 @@ fn a_declared_query_needs_its_ability_on_the_branch_itself() {
 fn a_home_that_began_closing_admits_no_further_mutation() {
     let (home, editor) = editor_home();
     let (bolt, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 1, 1))
-        })
+        .act(Run::fresh(InsertPart {
+            scope: None,
+            name: text("bolt"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let seen = editor.branch_head().unwrap();
@@ -191,7 +203,7 @@ fn a_home_that_began_closing_admits_no_further_mutation() {
     };
     closed(
         editor
-            .act(Run::fresh(bolt, Edit {}), |w, _| w.set(bolt, Part::X, 2))
+            .act(Run::fresh(SetPartX { part: bolt, x: 2 }))
             .map(|_| ()),
     );
     closed(editor.history().undo(&seen).map(|_| ()));
@@ -213,9 +225,12 @@ fn unreadable_commit(
     let b = editor.branches().create("b").unwrap();
     editor.branches().switch(b).unwrap();
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("b part", 5, 5))
-        })
+        .act(Run::fresh(InsertPart {
+            scope: None,
+            name: text("b part"),
+            x: 5,
+            y: 5,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let commit = editor.pin().unwrap().commit();

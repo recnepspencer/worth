@@ -53,23 +53,41 @@ fn read_cap_name(attempt: Attempt, retired: bool) -> Result<(), Error> {
     let home = tiling(&RamDisk::new(), 1, &plan).unwrap();
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let track = track(&s, 1);
-    let (laid, booked) = arrange(&s, |d| {
-        let laid = d.insert(tile(track, 0, 0.1))?;
-        Ok((laid, d.insert(booking(track, 1, 5, 35, 0.1))?))
-    })
+    let seeded = arrange(
+        &s,
+        [
+            tile_op(track, 0, 0.1),
+            booking_tiling_op(track, 1, 5, 35, 0.1),
+        ],
+    )
     .unwrap();
+    let (laid, booked) = (seeded.tiles[0], seeded.bookings[0]);
     let pin = s.pin().unwrap();
     let caps = pin.query(AllCaps).unwrap();
     let cap = caps.rows()[0].id().unwrap().id();
     let name = pin.name_of(cap).unwrap().unwrap();
     if retired {
         plan.retire.store(true, std::sync::atomic::Ordering::SeqCst);
-        arrange(&s, |d| d.set(booked, Booking::END, 36)).unwrap();
+        arrange(
+            &s,
+            [TilingOp::SetBookingEnd {
+                booking: booked,
+                end: 36,
+            }],
+        )
+        .unwrap();
     }
     let pin = s.pin().unwrap();
     *ARMED.lock().unwrap() = Some((cap, name));
     let before = pin.commit();
-    let moved = arrange(&s, |d| d.set(laid, Tile::START, 2));
+    let moved = arrange(
+        &s,
+        [TilingOp::SetTileStart {
+            tile: laid,
+            start: 2,
+        }],
+    )
+    .map(|_| ());
     if moved.is_err() {
         assert_eq!(s.pin().unwrap().commit(), before);
     }

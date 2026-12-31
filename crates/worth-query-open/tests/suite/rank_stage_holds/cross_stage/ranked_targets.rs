@@ -22,9 +22,63 @@ pub struct Scout;
 #[worth(name="assembly.scouted_layout", subject = Member, output=u64, uses(Scout), emits(Stud), rank=Member::POSITION, owner=Member::FRAME, reads(Member::{BIAS, FRAME, POSITION}, Tag::FRAME, Stud::FRAME), probes(Sizes))]
 pub struct ScoutedLayout;
 
-#[derive(WorthAction)]
+#[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "assembly.target_edit_op")]
+#[repr(u8)]
+pub enum TargetEditOp {
+    SeedMembers {
+        count: u64,
+    } = 1,
+    SetBiases {
+        members: Vec<EntityRef<Member>>,
+        biases: Vec<u64>,
+    } = 2,
+}
+
+#[derive(Debug, Default)]
+pub struct TargetEditOut {
+    pub frame: Option<EntityRef<Frame>>,
+    pub members: Vec<EntityRef<Member>>,
+}
+
+#[derive(worth_query_decl::WorthAction)]
 #[worth(name = "assembly.edit", writes(Frame, Member))]
-pub struct Edit {}
+pub struct Edit {
+    pub op: TargetEditOp,
+}
+
+impl<P> worth_query_host::InstalledAction<P> for Edit
+where
+    P: worth_query_decl::lowering::ProgramScope
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Frame>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Member>,
+{
+    type Output = TargetEditOut;
+    type Refusal = worth_query_host::Error;
+
+    fn apply(
+        d: &mut worth_query_host::Draft<'_, P, Self>,
+        input: Self,
+        _: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let mut out = TargetEditOut::default();
+        match input.op {
+            TargetEditOp::SeedMembers { count } => {
+                let frame = d.insert(Frame { revision: 0 })?;
+                out.frame = Some(frame);
+                for position in 0..count {
+                    out.members.push(d.insert(member(frame, position))?);
+                }
+            }
+            TargetEditOp::SetBiases { members, biases } => {
+                for (m, bias) in members.into_iter().zip(biases) {
+                    d.set(m, Member::BIAS, bias)?;
+                }
+            }
+        }
+        Ok(out)
+    }
+}
 
 worth_program! {
     pub struct Scouted;
@@ -95,13 +149,14 @@ pub(super) fn scout_tag(length: u64) -> Observation {
             .0;
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
-    let ((first, second), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let frame = d.insert(Frame { revision: 0 })?;
-            Ok((d.insert(member(frame, 0))?, d.insert(member(frame, 1))?))
-        })
+    let seeded = s
+        .act(Run::fresh(Edit {
+            op: TargetEditOp::SeedMembers { count: 2 },
+        }))
         .and_then(Acted::executed)
-        .unwrap();
+        .unwrap()
+        .0;
+    let (first, second) = (seeded.members[0], seeded.members[1]);
     let holder = || {
         let pin = s.pin().unwrap();
         let studs = pin.query(Studs).unwrap();
@@ -115,10 +170,12 @@ pub(super) fn scout_tag(length: u64) -> Observation {
     let head = s.pin().unwrap().commit();
     trace.lock().unwrap().clear();
     let result = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(first, Member::BIAS, 1)?;
-            d.set(second, Member::BIAS, length)
-        })
+        .act(Run::fresh(Edit {
+            op: TargetEditOp::SetBiases {
+                members: vec![first, second],
+                biases: vec![1, length],
+            },
+        }))
         .and_then(Acted::executed);
     let mut events = trace.lock().unwrap();
     events.dedup();
@@ -179,9 +236,50 @@ pub struct Layout;
 #[worth(name="assembly.annotate", subject = Frame, output=u64, emits(Note), targets(Stud), reads(Frame::REVISION))]
 pub struct Annotate;
 
-#[derive(WorthAction)]
-#[worth(name = "assembly.mark", writes(Frame, Member, Bookmark))]
-pub struct Mark {}
+#[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "assembly.mark_op")]
+#[repr(u8)]
+pub enum MarkOp {
+    Seed = 1,
+    BookmarkNote {
+        frame: EntityRef<Frame>,
+        note: EntityRef<Note>,
+    } = 2,
+    AdvanceRevision {
+        frame: EntityRef<Frame>,
+        subject: Option<EntityRef<Member>>,
+    } = 3,
+}
+
+#[derive(Debug, Default)]
+pub struct MarkOut {
+    pub frame: Option<EntityRef<Frame>>,
+    pub subject: Option<EntityRef<Member>>,
+}
+
+#[worth_query_host::action(name = "assembly.mark", writes(Frame, Member, Bookmark))]
+pub fn mark(
+    d: &mut worth_query_host::Draft<'_, Annotated, Mark>,
+    op: MarkOp,
+) -> Result<MarkOut, worth_query_host::Error> {
+    let mut out = MarkOut::default();
+    match op {
+        MarkOp::Seed => {
+            let frame = d.insert(Frame { revision: 0 })?;
+            let subject = d.insert(member(frame, 0))?;
+            out.frame = Some(frame);
+            out.subject = Some(subject);
+        }
+        MarkOp::BookmarkNote { frame, note } => d.relate::<Bookmark>(frame, note)?,
+        MarkOp::AdvanceRevision { frame, subject } => {
+            if let Some(subject) = subject {
+                d.set(subject, Member::BIAS, 1)?;
+            }
+            d.set(frame, Frame::REVISION, 1)?;
+        }
+    }
+    Ok(out)
+}
 
 worth_program! {
     pub struct Annotated;
@@ -237,22 +335,21 @@ pub(super) fn withdraw(republish: bool) -> Observation {
             .0;
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
-    let ((frame, subject), _) = s
-        .act(Run::fresh(who, Mark {}), |d, _| {
-            let frame = d.insert(Frame { revision: 0 })?;
-            Ok((frame, d.insert(member(frame, 0))?))
-        })
+    let seeded = s
+        .act(Run::fresh(Mark { op: MarkOp::Seed }))
         .and_then(Acted::executed)
-        .unwrap();
+        .unwrap()
+        .0;
+    let (frame, subject) = (seeded.frame.unwrap(), seeded.subject.unwrap());
     let pin = s.pin().unwrap();
     let notes = pin.query(Notes).unwrap();
     assert_eq!(notes.rows().len(), 2);
     let first = notes.rows()[0].id().unwrap();
     let second = notes.rows()[1].id().unwrap();
     let stud = pin.query(Studs).unwrap().rows()[0].id().unwrap();
-    s.act(Run::fresh(who, Mark {}), |d, _| {
-        d.relate::<Bookmark>(frame, first)
-    })
+    s.act(Run::fresh(Mark {
+        op: MarkOp::BookmarkNote { frame, note: first },
+    }))
     .and_then(Acted::executed)
     .unwrap();
     let marked = || {
@@ -266,12 +363,12 @@ pub(super) fn withdraw(republish: bool) -> Observation {
     };
     assert_eq!(marked(), [first]);
     let head = s.pin().unwrap().commit();
-    s.act(Run::fresh(who, Mark {}), |d, _| {
-        if republish {
-            d.set(subject, Member::BIAS, 1)?;
-        }
-        d.set(frame, Frame::REVISION, 1)
-    })
+    s.act(Run::fresh(Mark {
+        op: MarkOp::AdvanceRevision {
+            frame,
+            subject: republish.then_some(subject),
+        },
+    }))
     .and_then(Acted::executed)
     .unwrap();
     assert!(marked().is_empty());

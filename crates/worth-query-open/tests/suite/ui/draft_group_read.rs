@@ -48,7 +48,11 @@ impl WorthAction for Inspect {
     type Subject = worth_query_decl::EntityId;
     const ACTION: worth_query_decl::lowering::ActionDecl =
         worth_query_decl::lowering::ActionDecl::new("bank.inspect", 1);
+    fn subject(&self, actor: worth_query_decl::EntityId) -> Self::Subject {
+        actor
+    }
 }
+impl worth_query_decl::lowering::Reads<Allocation> for Inspect {}
 
 worth_program! {
     pub struct Bank;

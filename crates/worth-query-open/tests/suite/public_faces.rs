@@ -19,7 +19,7 @@ pub struct Notice {
 macro_rules! records {
     ($($record:ident as $name:literal;)*) => {$(
         #[derive(WorthRecord)]
-        #[worth(name = $name, key(slot))]
+        #[worth(name = $name, key(slot), governed)]
         pub(crate) struct $record {
             pub(crate) slot: u64,
             pub(crate) value: u64,

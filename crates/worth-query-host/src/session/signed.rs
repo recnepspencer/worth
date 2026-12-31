@@ -17,15 +17,14 @@ use worth_relational::Error::MergePlanChanged;
 use worth_value::encode_column;
 
 impl<P: WorthProgram> RefTransaction<'_, P> {
-    /// Bind the last exact-head review, edits, unbounded ticket and typed
-    /// action. The closure runs once and must do no out-of-band work.
+    /// Bind the last exact-head review, edits, unbounded ticket and installed
+    /// typed action.
     pub(crate) fn plan_signed_merge_inner<A: WorthAction<Basis = Latest> + WorthRow>(
         self,
         reviewed: &ConflictReview<P>,
         ticket: [u8; 32],
-        subject: EntityId,
         input: A,
-        draft: impl FnOnce(&mut Draft<'_, P, A>, &A) -> Result<(), Error>,
+        apply: fn(&mut Draft<'_, P, A>, A, &P::Resources) -> Result<(), Error>,
     ) -> Result<SignedPlanState, Error>
     where
         P: Declares<Action, A>,
@@ -60,7 +59,9 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
                 worth_query_runtime::ErrorInner::NoMergeContribution,
             ));
         }
+        let subject: EntityId = input.subject(session.principal()).into();
         let slots = input.into_slots()?;
+        let resources = session.resources_ref()?;
         let action = session.bind_action(decl, subject, encode_column(&slots)?.as_bytes())?;
         let plan = self.refs.plan_signed(
             state.binding.proposal.inner(),
@@ -76,10 +77,13 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
                     tx.require(right, subject);
                 }
                 tx.bind_action_subject(subject)?;
-                let (_, log) =
-                    write::write_in(&session.inner.core, (tx, view), Some(&decl), |d| {
-                        draft(d, &A::from_slots(&slots)?)
-                    })?;
+                let (_, log) = write::write_in(
+                    &session.inner.core,
+                    (tx, view),
+                    Some(&decl),
+                    resources,
+                    |d| apply(d, A::from_slots(&slots)?, resources),
+                )?;
                 write::note(&session.inner.core, tx, session.principal(), log.summary)?;
                 Ok(())
             },

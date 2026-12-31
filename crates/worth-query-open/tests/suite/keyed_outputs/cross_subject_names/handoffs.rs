@@ -59,12 +59,122 @@ pub struct Shelve;
 #[worth(name = "storage.climb", subject = Bay, output = u64, emits(Parcel), rank = Bay::HEIGHT, owner = Bay::WAREHOUSE, reads(Bay::{HEIGHT, PARCELS}))]
 pub struct Climb;
 
-#[derive(WorthAction)]
+#[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "storage.stock_op")]
+#[repr(u8)]
+pub enum StockOp {
+    SeedTwoBays {
+        plan0: BoundedString<64>,
+        plan1: BoundedString<64>,
+    } = 1,
+    SetBayParcels {
+        bay: EntityRef<Bay>,
+        parcels: BoundedString<64>,
+    } = 2,
+    SetBayCrated {
+        bay: EntityRef<Bay>,
+        parcels: BoundedString<64>,
+    } = 3,
+    DeleteBay {
+        bay: EntityRef<Bay>,
+    } = 4,
+    Tag {
+        warehouse: EntityRef<Warehouse>,
+        parcel: EntityRef<Parcel>,
+    } = 5,
+    Pin {
+        warehouse: EntityRef<Warehouse>,
+        parcel: EntityRef<Parcel>,
+    } = 6,
+    Rest {
+        top: EntityRef<Parcel>,
+        below: EntityRef<Parcel>,
+    } = 7,
+    Bond {
+        from: EntityRef<Parcel>,
+        to: EntityRef<Parcel>,
+    } = 8,
+    Pair {
+        from: EntityRef<Parcel>,
+        to: EntityRef<Parcel>,
+    } = 9,
+}
+
+#[derive(Debug, Default)]
+pub struct StockOut {
+    pub warehouse: Option<EntityRef<Warehouse>>,
+    pub bays: Vec<EntityRef<Bay>>,
+}
+
+#[derive(worth_query_decl::WorthAction)]
 #[worth(
     name = "storage.stock",
     writes(Warehouse, Bay, TagsParcel, PinsParcel, RestsOn, Bonded, Paired)
 )]
-pub struct Stock {}
+pub struct Stock {
+    pub ops: worth_query_decl::BoundedVec<StockOp, 4096>,
+}
+
+impl<P: worth_query_decl::lowering::ProgramScope> worth_query_host::InstalledAction<P> for Stock
+where
+    P: worth_query_decl::lowering::ProgramScope
+        + Declares<Entity, Warehouse>
+        + Declares<Entity, Bay>
+        + Declares<Entity, Parcel>
+        + Declares<Relation, TagsParcel>
+        + Declares<Relation, PinsParcel>
+        + Declares<Relation, RestsOn>
+        + Declares<Relation, Bonded>
+        + Declares<Relation, Paired>,
+{
+    type Output = StockOut;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut Draft<'_, P, Self>,
+        input: Self,
+        _: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let mut out = StockOut::default();
+        for op in input.ops.as_slice().iter().cloned() {
+            match op {
+                StockOp::SeedTwoBays { plan0, plan1 } => {
+                    let warehouse = d.insert(Warehouse { revision: 0 })?;
+                    let b0 = d.insert(Bay {
+                        warehouse,
+                        height: 0,
+                        parcels: plan0,
+                        crates: text(""),
+                    })?;
+                    let b1 = d.insert(Bay {
+                        warehouse,
+                        height: 1,
+                        parcels: plan1,
+                        crates: text(""),
+                    })?;
+                    out.warehouse = Some(warehouse);
+                    out.bays.extend([b0, b1]);
+                }
+                StockOp::SetBayParcels { bay, parcels } => d.set(bay, Bay::PARCELS, parcels)?,
+                StockOp::SetBayCrated { bay, parcels } => {
+                    d.set(bay, Bay::PARCELS, parcels)?;
+                    d.set(bay, Bay::CRATES, text("c"))?;
+                }
+                StockOp::DeleteBay { bay } => d.delete(bay)?,
+                StockOp::Tag { warehouse, parcel } => d.relate::<TagsParcel>(warehouse, parcel)?,
+                StockOp::Pin { warehouse, parcel } => d.relate::<PinsParcel>(warehouse, parcel)?,
+                StockOp::Rest { top, below } => d.relate::<RestsOn>(top, below)?,
+                StockOp::Bond { from, to } => {
+                    d.relate_identified(from, to, Bonded { strength: 1 })?;
+                }
+                StockOp::Pair { from, to } => {
+                    d.relate_identified(from, to, Paired { strength: 1 })?;
+                }
+            }
+        }
+        Ok(out)
+    }
+}
 
 worth_program! {
     pub struct Waves;
@@ -154,7 +264,7 @@ impl Depot for Heights {
 }
 
 /// A warehouse with a bay on each of two heights.
-struct Site<P> {
+struct Site<P: worth_query_decl::lowering::ProgramScope> {
     _home: Home<P>,
     s: Session<P>,
     warehouse: EntityRef<Warehouse>,
@@ -180,56 +290,59 @@ impl<P: Depot> Site<P> {
         let home = P::open();
         let who = principal(&home, "keeper", OWNER);
         let s = home.session(who).unwrap();
-        let (warehouse, bays) = s
-            .act(Run::fresh(who, Stock {}), |d, _| {
-                let warehouse = d.insert(Warehouse { revision: 0 })?;
-                let mut bay = |height: u64, plan| {
-                    d.insert(Bay {
-                        warehouse,
-                        height,
-                        parcels: text(plan),
-                        crates: text(""),
-                    })
-                };
-                Ok((warehouse, [bay(0, plans[0])?, bay(1, plans[1])?]))
-            })
+        let seeded = s
+            .act(Run::fresh(Stock {
+                ops: worth_query_decl::BoundedVec::new(vec![StockOp::SeedTwoBays {
+                    plan0: text(plans[0]),
+                    plan1: text(plans[1]),
+                }])
+                .unwrap(),
+            }))
             .and_then(Acted::executed)
             .unwrap()
             .0;
         Self {
             _home: home,
             s,
-            warehouse,
-            bays,
+            warehouse: seeded.warehouse.unwrap(),
+            bays: [seeded.bays[0], seeded.bays[1]],
         }
     }
 
-    fn write(&self, d: &mut Draft<'_, P, Stock>, step: Step) -> Result<(), Error> {
+    fn op_of(&self, step: Step) -> StockOp {
         match step {
-            Step::Plan(bay, plan) => d.set(self.bays[bay], Bay::PARCELS, text(plan)),
-            Step::Crated(bay, plan) => {
-                d.set(self.bays[bay], Bay::PARCELS, text(plan))?;
-                d.set(self.bays[bay], Bay::CRATES, text("c"))
-            }
-            Step::Delete(bay) => d.delete(self.bays[bay]),
-            Step::Tag(parcel) => d.relate::<TagsParcel>(self.warehouse, parcel),
-            Step::Pin(parcel) => d.relate::<PinsParcel>(self.warehouse, parcel),
-            Step::Rest([top, below]) => d.relate::<RestsOn>(top, below),
-            Step::Bond([from, to]) => d
-                .relate_identified(from, to, Bonded { strength: 1 })
-                .map(drop),
-            Step::Pair([from, to]) => d
-                .relate_identified(from, to, Paired { strength: 1 })
-                .map(drop),
+            Step::Plan(bay, plan) => StockOp::SetBayParcels {
+                bay: self.bays[bay],
+                parcels: text(plan),
+            },
+            Step::Crated(bay, plan) => StockOp::SetBayCrated {
+                bay: self.bays[bay],
+                parcels: text(plan),
+            },
+            Step::Delete(bay) => StockOp::DeleteBay {
+                bay: self.bays[bay],
+            },
+            Step::Tag(parcel) => StockOp::Tag {
+                warehouse: self.warehouse,
+                parcel,
+            },
+            Step::Pin(parcel) => StockOp::Pin {
+                warehouse: self.warehouse,
+                parcel,
+            },
+            Step::Rest([top, below]) => StockOp::Rest { top, below },
+            Step::Bond([from, to]) => StockOp::Bond { from, to },
+            Step::Pair([from, to]) => StockOp::Pair { from, to },
         }
     }
 
     /// Takes every step in one commit.
     fn commit(&self, steps: &[Step]) -> Result<(), Error> {
+        let ops = steps.iter().map(|&step| self.op_of(step)).collect();
         self.s
-            .act(Run::fresh(self.s.principal(), Stock {}), |d, _| {
-                steps.iter().try_for_each(|&step| self.write(d, step))
-            })
+            .act(Run::fresh(Stock {
+                ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+            }))
             .and_then(Acted::executed)
             .map(drop)
     }
@@ -268,10 +381,9 @@ impl<P: Depot> Site<P> {
             let gesture = self.s.begin_gesture().unwrap();
             for &step in steps {
                 gesture
-                    .act(
-                        Run::fresh(gesture.pin().unwrap().principal(), Stock {}),
-                        |d, _| self.write(d, step),
-                    )
+                    .act(Run::fresh(Stock {
+                        ops: worth_query_decl::BoundedVec::new(vec![self.op_of(step)]).unwrap(),
+                    }))
                     .and_then(Acted::executed)
                     .unwrap_or_else(|e| panic!("{step:?}: {e:?}"));
             }

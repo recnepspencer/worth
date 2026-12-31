@@ -94,7 +94,7 @@ macro_rules! fields_of {
 
 impl SchemaCatalog {
     /// The catalog of the program `home` runs.
-    pub fn of<P>(home: &Home<P>) -> Self {
+    pub fn of<P: worth_query_decl::lowering::ProgramScope>(home: &Home<P>) -> Self {
         Self::of_program(home.program())
     }
 

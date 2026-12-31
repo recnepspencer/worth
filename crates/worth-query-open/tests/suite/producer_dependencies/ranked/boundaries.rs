@@ -1,6 +1,7 @@
 mod previews;
 use super::{
-    config, entry, open, principal, Account, Entry, Ledger, Link, Posted, Statement, Write, EDITOR,
+    config, open, principal, Account, Entry, Ledger, LedgerOp, Link, Posted, Statement, Write,
+    EDITOR,
 };
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthProducer};
 use worth_query_host::{Acted, Error, Home, Run, SnapshotRead};
@@ -36,26 +37,38 @@ fn cross_boundary(read: Peer) {
             .0;
     let who = principal(&home, "writer", EDITOR);
     let session = home.session(who).unwrap();
-    let ((subject, other), _) = session
-        .act(Run::fresh(who, Write {}), |d, _| {
-            let account = d.insert(Account { number: 1 })?;
-            let subject = d.insert(entry(account, 10, 1))?;
-            let other = d.insert(entry(account, 5, 1))?;
-            d.set(subject, Entry::CARRY, Some(other))?;
-            match read {
-                Peer::Out => d.relate::<Link>(subject, other)?,
-                Peer::In => d.relate::<Link>(other, subject)?,
-                Peer::Exists => {}
-            }
-            Ok((subject, other))
-        })
+    let mut ops = vec![
+        LedgerOp::InsertAccount { number: 1 },
+        LedgerOp::InsertEntryOnLastAccount {
+            position: 10,
+            amount: 1,
+            carry_last: false,
+        },
+        LedgerOp::InsertEntryOnLastAccount {
+            position: 5,
+            amount: 1,
+            carry_last: false,
+        },
+        LedgerOp::SetCarryLastToPrev,
+    ];
+    match read {
+        Peer::Out => ops.push(LedgerOp::RelateLastPair { reverse: false }),
+        Peer::In => ops.push(LedgerOp::RelateLastPair { reverse: true }),
+        Peer::Exists => {}
+    }
+    let (out, _) = session
+        .act(Run::fresh(Write {
+            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let (subject, other) = (out.entries[0], out.entries[1]);
     let pin = session.pin().unwrap();
     assert_eq!(pin.output::<Posted>(subject).unwrap(), Some(1));
-    let moved = session.act(Run::fresh(who, Write {}), |d, _| {
-        d.set(other, Entry::POSITION, 20)
-    });
+    let moved = session.act(Run::fresh(Write::one(LedgerOp::SetPosition {
+        entry: other,
+        position: 20,
+    })));
     assert!(
         matches!(
             moved,
@@ -120,21 +133,30 @@ fn a_caught_pending_output_still_waits_for_its_producer() {
     let home = reversed(&RamDisk::new()).unwrap();
     let who = principal(&home, "writer", EDITOR);
     let session = home.session(who).unwrap();
-    let (id, _) = session
-        .act(Run::fresh(who, Write {}), |d, _| {
-            let account = d.insert(Account { number: 1 })?;
-            d.insert(entry(account, 10, 7))
-        })
+    let (out, _) = session
+        .act(Run::fresh(Write {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                LedgerOp::InsertAccount { number: 1 },
+                LedgerOp::InsertEntryOnLastAccount {
+                    position: 10,
+                    amount: 7,
+                    carry_last: false,
+                },
+            ])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let id = out.entries[0];
     assert_eq!(
         session.pin().unwrap().output::<Balance>(id).unwrap(),
         Some(7)
     );
     session
-        .act(Run::fresh(who, Write {}), |d, _| {
-            d.set(id, Entry::AMOUNT, 9)
-        })
+        .act(Run::fresh(Write::one(LedgerOp::SetAmount {
+            entry: id,
+            amount: 9,
+        })))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(
@@ -150,10 +172,17 @@ fn persisted_stages_cannot_be_reversed_on_reopen() {
     let who = principal(&home, "writer", EDITOR);
     home.session(who)
         .unwrap()
-        .act(Run::fresh(who, Write {}), |d, _| {
-            let account = d.insert(Account { number: 1 })?;
-            d.insert(entry(account, 10, 7))
-        })
+        .act(Run::fresh(Write {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                LedgerOp::InsertAccount { number: 1 },
+                LedgerOp::InsertEntryOnLastAccount {
+                    position: 10,
+                    amount: 7,
+                    carry_last: false,
+                },
+            ])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();

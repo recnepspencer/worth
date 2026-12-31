@@ -223,6 +223,7 @@ fn replica_durable_before_apply_survives_crash_without_writer_open() -> Test {
     disk.crash();
     assert!(
         worth_query_open::HomeBuilder::<Bank>::new(RamMedia::new(&disk), config(&w))
+            .provide(bank_program::RatesHook::default())
             .open()
             .is_err()
     );

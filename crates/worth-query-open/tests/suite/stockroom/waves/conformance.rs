@@ -1,32 +1,61 @@
 //! Replay the Lean population vector and the committed Quint trace on Home.
-use super::{edit, line, units, world, zone, Order, PickLine, Tickets};
+use super::{edit, line, units, world, zone, Tickets, WaveOp};
 use worth_query_host::SnapshotRead;
 use worth_query_open::RamDisk;
 
 #[test]
 fn occupied_subjects_match_quint() {
     let (_home, s) = world(&RamDisk::new());
-    let order = edit(&s, |d| d.insert(Order { number: 1 }));
+    let order = edit(&s, vec![WaveOp::InsertOrder { number: 1 }]).orders[0];
     let mut line_id = None;
     let mut births = std::collections::BTreeSet::new();
     let mut trace = String::from("{\n  \"#meta\": { \"format\": \"ITF\" },\n  \"vars\": [\"trace\"],\n  \"states\": [\n    { \"#meta\": { \"index\": 0 } }");
     for (i, op) in [1u64, 4, 2, 3, 1].into_iter().enumerate() {
-        line_id = edit(&s, |d| match op {
-            1 => d.insert(line(order, 1)).map(Some),
-            4 => {
-                d.delete(line_id.unwrap())?;
-                d.insert(line(order, 1)).map(Some)
+        let ins = || {
+            let l = line(order, 1);
+            WaveOp::InsertLine {
+                order: l.order,
+                carrier: l.carrier,
+                cutoff: l.cutoff,
+                units: l.units,
+                note: l.note,
             }
+        };
+        line_id = match op {
+            1 => Some(edit(&s, vec![ins()]).lines[0]),
+            4 => Some(
+                edit(
+                    &s,
+                    vec![
+                        WaveOp::DeleteLine {
+                            line: line_id.unwrap(),
+                        },
+                        ins(),
+                    ],
+                )
+                .lines[0],
+            ),
             2 => {
-                d.set(line_id.unwrap(), PickLine::CARRIER, 2)?;
-                Ok(line_id)
+                edit(
+                    &s,
+                    vec![WaveOp::SetCarrier {
+                        line: line_id.unwrap(),
+                        carrier: 2,
+                    }],
+                );
+                line_id
             }
             3 => {
-                d.delete(line_id.unwrap())?;
-                Ok(None)
+                edit(
+                    &s,
+                    vec![WaveOp::DeleteLine {
+                        line: line_id.unwrap(),
+                    }],
+                );
+                None
             }
             _ => unreachable!(),
-        });
+        };
         if let Some(id) = zone(&s, 1) {
             births.insert(id);
         }
@@ -78,26 +107,34 @@ fn group_subject_vector() {
             .try_into()
             .unwrap();
         let (_home, s) = world(&RamDisk::new());
-        let (order, ids) = edit(&s, |d| {
-            let order = d.insert(Order { number: 1 })?;
-            let ids = (0..prior.max(1))
-                .map(|_| d.insert(line(order, 1)))
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok((order, ids))
-        });
+        let seeded = edit(
+            &s,
+            vec![WaveOp::SeedOrderAndCarriers {
+                number: 1,
+                carriers: vec![1; prior.max(1) as usize],
+            }],
+        );
+        let (order, ids) = (seeded.orders[0], seeded.lines);
         let old = zone(&s, 1).unwrap();
         if prior == 0 {
-            edit(&s, |d| d.delete(ids[0]));
+            edit(&s, vec![WaveOp::DeleteLine { line: ids[0] }]);
         }
-        edit(&s, |d| {
-            for id in ids.iter().take(remove as usize) {
-                d.delete(*id)?;
-            }
-            for _ in 0..add {
-                d.insert(line(order, 1))?;
-            }
-            Ok(())
-        });
+        let mut ops: Vec<WaveOp> = ids
+            .iter()
+            .take(remove as usize)
+            .map(|&line| WaveOp::DeleteLine { line })
+            .collect();
+        for _ in 0..add {
+            let l = line(order, 1);
+            ops.push(WaveOp::InsertLine {
+                order: l.order,
+                carrier: l.carrier,
+                cutoff: l.cutoff,
+                units: l.units,
+                note: l.note,
+            });
+        }
+        edit(&s, ops);
         assert_eq!(units(&s, order, 1), (expected > 0).then_some(expected));
         let new = zone(&s, 1);
         assert_eq!(new.is_some(), expected > 0);

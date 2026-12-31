@@ -45,27 +45,20 @@ fn an_answer_over_a_three_level_path_names_every_step_that_led_to_it() {
     grant(b"builder@steps", who, &edits, GrantTarget::Scope(HIDDEN));
     let outsider = principal(&home, "outsider", EDITOR);
     let session = home.session(who).unwrap();
-    let ((summary, root, steps), _) = session
-        .act(Run::fresh(who, Edit {}), |draft, _| {
-            let summary = draft.insert(Container { size: 0 })?;
-            let mut container = draft.insert(Container { size: 1 })?;
-            let root = draft.insert(Root { container })?;
-            let mut steps = Vec::new();
-            for offset in [10, 20, 30] {
-                let step = draft.in_scope(HIDDEN).insert(Step {
-                    container,
-                    offset,
-                    cost: 1,
-                })?;
-                container = draft.insert(Container { size: 1 })?;
-                draft.relate::<Inner>(step, container)?;
-                steps.push(step.id());
-            }
-            Ok((summary, root, steps))
-        })
+    let seeded = session
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![AssemblyOp::SeedCausalThreeLevel {
+                scope_raw: HIDDEN.get(),
+            }])
+            .unwrap(),
+        }))
         .unwrap()
         .executed()
-        .unwrap();
+        .unwrap()
+        .0;
+    let summary = seeded.containers[0];
+    let root = seeded.roots[0];
+    let steps: Vec<_> = seeded.steps.into_iter().map(|s| s.id()).collect();
     let asked = PlacedAt {
         root,
         at: 60,

@@ -29,16 +29,13 @@ fn one_summary_recomputes_only_the_occurrences_following_it() {
     let who = s.principal();
     let assembly = assembly(&s);
     // Every part has its own definition but the last two, which share one.
-    let parts = edit(&s, |w| {
-        let mut parts = Vec::new();
-        for number in 1..PARTS {
-            let part = define(w, Some(2))?;
-            instantiate(w, assembly, number, part)?;
-            parts.push(part);
-        }
-        instantiate(w, assembly, PARTS, parts[parts.len() - 1])?;
-        Ok(parts)
-    })
+    let parts = act(
+        &s,
+        SeedFanOut {
+            assembly,
+            parts_count: PARTS,
+        },
+    )
     .unwrap();
     let everyone: Vec<_> = (1..=PARTS).collect();
     assert_eq!(placed(&s, true), everyone);
@@ -62,7 +59,14 @@ fn one_summary_recomputes_only_the_occurrences_following_it() {
     assert_eq!(placed(&s, false), [PARTS - 1, PARTS]);
     // An input the summary does not carry stops at the definition.
     let (solve, place) = cost(&home, || {
-        edit(&s, |w| w.set(parts[7], Definition::RECIPE, 8)).unwrap();
+        act(
+            &s,
+            SetRecipe {
+                definition: parts[7],
+                recipe: 8,
+            },
+        )
+        .unwrap();
     });
     assert_eq!(
         (solve.settlement.executions, place.settlement.executions),

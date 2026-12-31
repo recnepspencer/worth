@@ -7,15 +7,13 @@ use std::sync::Arc;
 
 use worth_devtools::Error as Unchecked;
 use worth_jobs::{
-    Error, HybridWebhookVerifier, JobAuthority, JobDispatch, JobHost, JobOptions, PluginHost,
-    PluginId, PluginManifest, SignedJobLease, WebhookAdmission, WebhookConfig, WebhookMount,
-    WorthJob, WorthWebhookIngress,
+    Error, HybridWebhookVerifier, JobAuthority, JobDispatcher, JobHost, PluginHost, PluginId,
+    PluginManifest, SignedJobLease, WebhookConfig, WebhookMount, WorthWebhookIngress,
 };
-use worth_query_decl::lowering::{Declares, Effect};
 use worth_query_decl::{Ability, EntityId, Rights, Timestamp};
 use worth_query_host::{
-    Draft, Grant, GrantTarget, Home, KeyProvider, KmsScope, PinnedSnapshot, Run, SnapshotRead,
-    Standing, MAIN,
+    Grant, GrantTarget, Home, KeyProvider, KmsScope, PinnedSnapshot, Run, SnapshotRead, Standing,
+    MAIN,
 };
 use worth_query_open::{LocalKmsProvider, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::HomeWorker;
@@ -23,8 +21,8 @@ use worth_sso::{HybridSigningKey, Identity, IdentityHome, KeyCustody};
 use worth_value::MasterKey;
 
 use super::shop::{
-    config, key, manifest, Book, Events, Item, Ledger, Ledgers, Mirror, Mirrors, Request, Row,
-    Shop, Status, Stock, Sync, Synced, Syncs, WriteMirror, HOME, IDP, JOB_ROW, LEASE, SCOPE, VAULT,
+    config, key, manifest, Book, Events, Ledgers, Mirrors, Request, Shop, Stock, Sync, Synced,
+    Syncs, WriteMirror, HOME, IDP, JOB_ROW, SCOPE, VAULT,
 };
 
 mod admission;
@@ -145,6 +143,7 @@ impl Shopfront {
             RamMedia::new(&RamDisk::new()),
             config(HOME, &clock),
         )
+        .provide_from(JobDispatcher::open)
         .bind_recipe::<super::shop::Due>(super::shop::Due::evaluate)
         .bind_answer_check::<Synced>(|_, _, _, _| Ok(()))
         .open()
@@ -152,22 +151,20 @@ impl Shopfront {
         let kms: Arc<dyn KeyProvider> = Arc::new(LocalKmsProvider::from_master_key(
             MasterKey::hybrid([29; 32]),
         ));
+        let scope = KmsScope::new("shop.idp").expect("a scope");
+        let custody = KeyCustody {
+            provider: kms,
+            scope,
+            home: IDP,
+        };
         let (idp, _) = worth_query_open::HomeBuilder::<Identity>::new(
             RamMedia::new(&RamDisk::new()),
             config(IDP, &clock),
         )
+        .provide(custody.clone())
         .open()
         .expect("an idp");
-        let scope = KmsScope::new("shop.idp").expect("a scope");
-        let idp = IdentityHome::open(
-            idp,
-            KeyCustody {
-                provider: kms,
-                scope,
-                home: IDP,
-            },
-        )
-        .expect("an idp");
+        let idp = IdentityHome::open(idp, custody).expect("an idp");
         let (publisher, key) = (super::shop::key("publisher"), key("plugin"));
         let signed = PluginManifest::new(manifest(&key))
             .and_then(|m| m.sign_pq(&publisher))
@@ -232,10 +229,7 @@ impl Shopfront {
         .map(|_| ())
         .expect("a delegation");
         let session = home.session(owner).expect("a session");
-        let booked = session.act(Run::fresh(owner, Book {}), |d, _| {
-            d.in_scope(VAULT).insert(Ledger { secret })?;
-            Ok(())
-        });
+        let booked = session.act(Run::fresh(Book { secret }));
         booked
             .and_then(|acted| acted.executed())
             .expect("the ledger");
@@ -251,14 +245,7 @@ impl Shopfront {
             HybridWebhookVerifier::new(key.verifying_key().clone()),
             principal,
         );
-        let admission = WebhookAdmission::new(|d: &mut Draft<'_, Shop, Status>, e: &Row| {
-            d.in_scope(SCOPE).insert(Mirror {
-                key: e.key,
-                seq: e.seq,
-            })?;
-            Ok(())
-        });
-        let hook = PluginHost::mount_webhook(&ingress, &id, config, admission).expect("a mount");
+        let hook = PluginHost::mount_webhook(&ingress, &id, config).expect("a mount");
         Self {
             plugin,
             clock,
@@ -299,11 +286,9 @@ impl Shopfront {
     fn around(&self, key: u64, seq: u64) -> Result<(), Unchecked> {
         let session = PluginHost::open_session(&self.home, &self.id).map_err(unchecked)?;
         session
-            .act(Run::fresh(session.principal(), WriteMirror {}), |d, _| {
-                d.in_scope(SCOPE).insert(Mirror { key, seq })?;
-                Ok(())
-            })
-            .map_err(unchecked)
+            .act(WriteMirror { key, seq })
+            .map(|_| ())
+            .map_err(|e| Unchecked::Unchecked(e.to_string()))
     }
 
     /// Mirrored rows and ledger entries, as `session` reads them.
@@ -334,29 +319,21 @@ impl Shopfront {
     }
 
     /// The owner asks for the job row's item, known at `seq`, to be synced
-    /// by a job of kind `J` on `authority`.
-    fn ask<J>(&self, seq: u64, authority: JobAuthority) -> Result<(), Unchecked>
-    where
-        J: WorthJob<Answer = Synced>,
-        Shop: Declares<Effect, JobDispatch<J>>,
-    {
+    /// by a job on `authority` (staged when `reviewed`).
+    fn ask(&self, seq: u64, authority: JobAuthority, reviewed: bool) -> Result<(), Unchecked> {
         let session = self.home.session(self.owner)?;
-        let known = Row { key: JOB_ROW, seq };
-        let stocked = session.act(Run::fresh(self.owner, Stock {}), |d, _| {
-            d.in_scope(SCOPE).insert(Item {
-                known: known.clone(),
-            })
-        });
+        let stocked = session.act(Run::fresh(Stock { key: JOB_ROW, seq }));
         let item = stocked?.executed()?.0;
-        let options = JobOptions {
-            authority,
-            timeout: LEASE,
-            max_attempts: 3,
+        let (agent, delegated) = match authority {
+            JobAuthority::Workload(agent) => (agent, false),
+            JobAuthority::Delegated { agent, .. } => (agent, true),
         };
-        let asked = session.try_act::<_, _, Error>(Run::fresh(item, Request {}), |d, _| {
-            let asked = d.request_answer::<Synced>(item)?;
-            self.jobs.dispatch::<J>(d, &asked, options)
-        });
+        let asked = session.act(Run::fresh(Request {
+            item,
+            agent_bytes: agent.to_le_bytes(),
+            delegated,
+            reviewed,
+        }));
         asked.map_err(unchecked)?.executed()?;
         Ok(())
     }

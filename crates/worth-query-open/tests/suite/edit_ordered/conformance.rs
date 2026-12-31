@@ -1,5 +1,8 @@
 //! The field model and its authority assumptions observed at publication.
-use super::{editors, part, Acted, Edit, Part, Run};
+use super::{
+    editors, open_ordered, Acted, ExpiredReadWave, LeanFieldWave, OrderedEdit, OrderedHooks,
+    OrderedOp, Run,
+};
 use worth_query_host::SnapshotRead;
 use worth_query_ops::OpsCommittedExt;
 
@@ -9,54 +12,26 @@ fn lean_field_vector_observes_landed_writes_and_the_caught_read_fence() {
     let lean = include_str!("../../../../../proofs/lean/exec_determinism/ExecDeterminism.lean");
     let vector = |name| numbers(definition(lean, name));
     let run = |workers, script: &[u64], racing: Option<u64>| {
-        let (editor, other) = editors(workers);
-        let (rows, _) = editor
-            .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
-                (0..=26)
-                    .map(|_| d.insert(part("mark", 0, 0)))
-                    .collect::<Result<Vec<_>, _>>()
-            })
+        let (editor, hooks) = editors(workers);
+        *hooks.first.lock().unwrap() = true;
+        let (seeded, _) = editor
+            .act(Run::fresh(OrderedEdit {
+                ops: worth_query_decl::BoundedVec::new(
+                    (0..=26)
+                        .map(|_| OrderedOp::InsertPart { x: 0, y: 0 })
+                        .collect(),
+                )
+                .unwrap(),
+            }))
             .and_then(Acted::executed)
             .unwrap();
-        let mut first = true;
+        let rows = seeded.parts;
         let (_, commit) = editor
-            .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
-                let answer = d.edit_ordered(
-                    script,
-                    |v, &key| {
-                        let row = rows[key as usize];
-                        match v.read_field(row, Part::X)? {
-                            Some(1) => Ok(key + 10),
-                            _ if key == 7 => {
-                                Err(worth_query_host::Error::not_found_entity(row.id()))
-                            }
-                            _ => Ok(key),
-                        }
-                    },
-                    |s, proposal| {
-                        let actual = if proposal == 5 { 6 } else { proposal };
-                        s.set(rows[actual as usize], Part::X, 1)
-                    },
-                );
-                if first {
-                    if script.contains(&7) {
-                        assert!(
-                            matches!(answer, Err(ref __e) if __e.not_found() == Some(rows[7].id()))
-                        );
-                    } else {
-                        answer?;
-                    }
-                    first = false;
-                    if let Some(key) = racing {
-                        other
-                            .act(Run::fresh(other.principal(), Edit {}), |d, _| {
-                                d.set(rows[key as usize], Part::X, 1)
-                            })?
-                            .executed()?;
-                    }
-                }
-                d.set(rows[0], Part::Y, 1)
-            })
+            .act(Run::fresh(LeanFieldWave {
+                rows: worth_query_decl::BoundedVec::new(rows.clone()).unwrap(),
+                script: worth_query_decl::BoundedVec::new(script.to_vec()).unwrap(),
+                racing,
+            }))
             .and_then(Acted::executed)
             .unwrap();
         let pin = editor.pin().unwrap();
@@ -86,15 +61,12 @@ fn lean_field_vector_observes_landed_writes_and_the_caught_read_fence() {
 
 #[test]
 fn expired_read_on_a_different_scope_cannot_authorize_publication() {
-    use super::super::fixture::{
-        clock, config_at, open_on, principal, EDITED_ELSEWHERE, EDITOR, VIEWER,
-    };
-    use std::time::Duration;
+    use super::super::fixture::{clock, principal, EDITED_ELSEWHERE, EDITOR, VIEWER};
     use worth_query_decl::{Rights, Timestamp};
     use worth_query_host::{Grant, GrantTarget};
-    use worth_query_open::{RamDisk, RamMedia};
     let clock = clock();
-    let home = open_on(RamMedia::new(&RamDisk::new()), config_at(clock.clone()));
+    let hooks = OrderedHooks::default();
+    let home = open_ordered(2, hooks, Some(clock));
     let actor = principal(&home, "reader", EDITOR);
     let author = principal(&home, "author", EDITOR);
     let scope = EDITED_ELSEWHERE[0];
@@ -112,28 +84,23 @@ fn expired_read_on_a_different_scope_cannot_authorize_publication() {
         };
         home.govern(|tx| tx.grant(&grant)).unwrap();
     }
-    let ((output, input), _) = home
+    let (seeded, _) = home
         .session(author)
         .unwrap()
-        .act(Run::fresh(author, Edit {}), |d, _| {
-            Ok((
-                d.insert(part("output", 0, 0))?,
-                d.in_scope(scope).insert(part("input", 42, 0))?,
-            ))
-        })
+        .act(Run::fresh(OrderedEdit {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                OrderedOp::InsertPart { x: 0, y: 0 },
+                OrderedOp::InScope { scope },
+                OrderedOp::InsertPart { x: 42, y: 0 },
+            ])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let (output, input) = (seeded.parts[0], seeded.parts[1]);
     let editor = home.session(actor).unwrap();
     let answer = editor
-        .act(Run::fresh(actor, Edit {}), |d, _| {
-            d.edit_ordered(
-                &[input],
-                |v, &id| v.read_field(id, Part::X),
-                |s, x| s.set(output, Part::X, x.unwrap()),
-            )?;
-            clock.advance(Duration::from_secs(10)).unwrap();
-            Ok(())
-        })
+        .act(Run::fresh(ExpiredReadWave { input, output }))
         .and_then(Acted::executed);
     assert!(
         matches!(answer, Err(ref __e) if __e.not_found() == Some(input.id())),

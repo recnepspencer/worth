@@ -1,4 +1,4 @@
-//! Environment forks, privileged branch forks/deletes, and program transitions on `OpsHome`.
+//! Environment forks, privileged branch forks/deletes, and installed program transitions on `OpsHome`.
 
 use std::sync::Arc;
 
@@ -6,10 +6,10 @@ use worth_authz::Ability;
 use worth_home::{DeleteNote, ForkNote, ForkPlan, ForkProtection, OpenReport, Receipt};
 use worth_id::{BranchId, EntityId};
 use worth_query_decl::lowering::{
-    Declares, Permanent, Reads, Record, WorthRecord, Writes, WritesField,
+    Declares, GovernanceWritten, Permanent, Record, RecordWriter, Transition, WorthRecord,
 };
 use worth_query_decl::WorthProgram;
-use worth_query_host::{Draft, Error, Home, Session};
+use worth_query_host::{Error, Home, InstalledTransition, Session};
 use worth_query_runtime::{
     error_from_inner, governance_record_write, Core, ErrorInner, HomeConfig, RuntimeHome,
     RuntimeScheduleWrite, RuntimeSession,
@@ -18,14 +18,6 @@ use worth_relational::{DurabilityPolicy, ForkGrantCeiling};
 use worth_store::Media;
 
 use super::OpsHome;
-
-/// The writer of a program transition: it may write every row of the program,
-/// and only a principal holding the home's transition ability on the branch ever runs it.
-pub enum Transition {}
-
-impl<T: ?Sized> Reads<T> for Transition {}
-impl<T: ?Sized> Writes<T> for Transition {}
-impl<E: ?Sized, const F: u16> WritesField<E, F> for Transition {}
 
 fn fork_named(
     core: &Core,
@@ -53,7 +45,7 @@ impl<P: WorthProgram> OpsHome<'_, P> {
         config: HomeConfig,
     ) -> Result<(Home<P>, OpenReport), Error> {
         let (core, report) = self.core().environment_fork(Arc::new(media), config)?;
-        let home = <Home<P> as RuntimeHome<P>>::from_runtime(core, Arc::clone(self.schedules()));
+        let home = <Home<P> as RuntimeHome<P>>::fork_with_core(self.home, core)?;
         Ok((home, report))
     }
 
@@ -117,9 +109,12 @@ impl<P: WorthProgram> OpsHome<'_, P> {
             .delete_branch(branch, Some(session.principal()), DeleteNote::Held)?)
     }
 
-    /// Deletes exact `branch` as `session` and updates permanent keyed record `R` atomically.
+    /// Deletes exact `branch` as `session` and updates permanent governed keyed
+    /// record `R` atomically.
     #[inline]
-    pub fn delete_branch_with_record<R: WorthRecord<Expiry = Permanent>>(
+    pub fn delete_branch_with_record<
+        R: WorthRecord<Expiry = Permanent, Writer = GovernanceWritten>,
+    >(
         &self,
         session: &Session<P>,
         branch: BranchId,
@@ -129,6 +124,15 @@ impl<P: WorthProgram> OpsHome<'_, P> {
     where
         P: Declares<Record, R>,
     {
+        if !worth_query_runtime::admit_record_writer(
+            true,
+            R::RECORD.writer() == RecordWriter::Governance,
+        ) {
+            return Err(Error::unsupported(
+                R::ROW_NAME,
+                "action-written records cannot be written by delete_branch_with_record; declare `#[worth(governed)]`",
+            ));
+        }
         let core = self.core();
         if !Arc::ptr_eq(core, session.runtime_core()) {
             return Err(error_from_inner(ErrorInner::BranchName { exists: false }));
@@ -145,19 +149,27 @@ impl<P: WorthProgram> OpsHome<'_, P> {
         )?)
     }
 
-    /// Runs `migrate` as one program-transition commit on `branch` as `principal`.
+    /// Runs installed program transition `T` on `branch` as `principal`.
     #[inline]
-    pub fn with_program_transition<R>(
+    pub fn run_transition<T: InstalledTransition<P>>(
         &self,
         principal: EntityId,
         branch: BranchId,
-        migrate: impl FnOnce(&mut Draft<'_, P, Transition>) -> Result<R, Error>,
-    ) -> Result<(R, Receipt), Error> {
+        input: T,
+    ) -> Result<(T::Output, Receipt), T::Refusal> {
+        let resources = self.resources().get().ok_or_else(|| {
+            Error::unsupported(
+                "resources",
+                "home resources are not yet initialized; finish HomeBuilder::open before running transitions",
+            )
+        })?;
         <Home<P> as RuntimeScheduleWrite<P, Transition>>::run_transition(
             self.core(),
             principal,
             branch,
-            migrate,
+            resources,
+            input,
+            T::apply,
         )
     }
 }

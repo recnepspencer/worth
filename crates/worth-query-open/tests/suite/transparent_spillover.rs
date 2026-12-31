@@ -7,9 +7,11 @@
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy,
-    WorthAction, WorthEntity, WorthIndex, WorthScalar,
+    WorthEntity, WorthIndex, WorthScalar,
 };
-use worth_query_host::{Acted, Error, Home, HomeId, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{
+    Acted, Draft, Error, Home, HomeId, InstalledAction, Run, Session, SnapshotRead, MAIN,
+};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::{MediaCounterSnapshot, ReclaimLimits};
 
@@ -53,9 +55,56 @@ pub struct Tag {
 #[worth(name = "spill.tags_by_label", on = Tag, ordered(label))]
 pub struct ByLabel;
 
-#[derive(WorthAction)]
-#[worth(name = "spill.edit", writes(Body, Quote, Tag))]
-pub struct Edit {}
+#[worth_query_host::action(name = "spill.insert_body", writes(Body))]
+pub fn insert_body(
+    draft: &mut Draft<'_, Solids, InsertBody>,
+    name: BoundedString<128>,
+    shell: InlineBytes<{ 32 << 20 }>,
+    notes: BoundedString<{ 1 << 20 }>,
+) -> Result<EntityRef<Body>, Error> {
+    draft.insert(Body { name, shell, notes })
+}
+
+#[worth_query_host::action(name = "spill.set_shell", writes(Body))]
+pub fn set_shell(
+    draft: &mut Draft<'_, Solids, SetShell>,
+    body: EntityRef<Body>,
+    shell: InlineBytes<{ 32 << 20 }>,
+) -> Result<(), Error> {
+    draft.set(body, Body::SHELL, shell)
+}
+
+#[worth_query_host::action(name = "spill.insert_body_and_long_tag", writes(Body, Tag))]
+pub fn insert_body_and_long_tag(
+    draft: &mut Draft<'_, Solids, InsertBodyAndLongTag>,
+    shell: InlineBytes<{ 32 << 20 }>,
+    notes: BoundedString<{ 1 << 20 }>,
+    label: TagLabel,
+) -> Result<EntityRef<Tag>, Error> {
+    draft.insert(Body {
+        name: BoundedString::new("body")?,
+        shell,
+        notes,
+    })?;
+    draft.insert(Tag { label })
+}
+
+#[worth_query_host::action(name = "spill.insert_tag", writes(Tag))]
+pub fn insert_tag(
+    draft: &mut Draft<'_, Solids, InsertTag>,
+    label: TagLabel,
+) -> Result<EntityRef<Tag>, Error> {
+    draft.insert(Tag { label })
+}
+
+#[worth_query_host::action(name = "spill.insert_quote", writes(Quote))]
+pub fn insert_quote(
+    draft: &mut Draft<'_, Solids, InsertQuote>,
+    name: BoundedString<128>,
+    cost: InlineBytes<{ 32 << 20 }>,
+) -> Result<EntityRef<Quote>, Error> {
+    draft.insert(Quote { name, cost })
+}
 
 worth_program! {
     pub struct Solids;
@@ -63,7 +112,10 @@ worth_program! {
     version: 1,
 
 
-    declare: [ByLabel, Body, Quote, Tag, Edit],
+    declare: [
+        ByLabel, Body, Quote, Tag,
+        InsertBody, SetShell, InsertBodyAndLongTag, InsertTag, InsertQuote
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -96,20 +148,28 @@ fn body(shell: Vec<u8>, notes: &str) -> Body {
     }
 }
 
-fn edit<T>(
-    session: &Session<Solids>,
-    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Solids, Edit>) -> Result<T, Error>,
-) -> Result<T, Error> {
+fn act<A>(session: &Session<Solids>, input: A) -> Result<A::Output, Error>
+where
+    Solids: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
+    A: InstalledAction<Solids, Refusal = Error>
+        + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
+{
     session
-        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-            write(draft)
-        })
+        .act(Run::fresh(input))
         .and_then(Acted::executed)
         .map(|(done, _)| done)
 }
 
 fn insert(session: &Session<Solids>, row: &Body) -> EntityRef<Body> {
-    edit(session, |draft| draft.insert(row.clone())).unwrap()
+    act(
+        session,
+        InsertBody {
+            name: row.name.clone(),
+            shell: row.shell.clone(),
+            notes: row.notes.clone(),
+        },
+    )
+    .unwrap()
 }
 
 fn sweep(home: &Home<Solids>) -> u64 {
@@ -180,9 +240,13 @@ fn a_cold_rows_long_field_is_read_only_when_it_is_read_and_never_rewritten_as_it
 
     // The same bytes set again are no change: nothing of them is written.
     let before = worth_query_ops::OpsHome::new(&home).media_counters();
-    edit(&session, |draft| {
-        draft.set(big, Body::SHELL, solid.shell.clone())
-    })
+    act(
+        &session,
+        SetShell {
+            body: big,
+            shell: solid.shell.clone(),
+        },
+    )
     .unwrap();
     let rewritten = since(&home, &before);
     assert!(rewritten.write_bytes < ROWS_ALONE, "{rewritten:?}");
@@ -196,13 +260,14 @@ fn a_refused_action_stores_nothing_of_the_long_field_it_wrote() {
     let (home, session) = open(&RamDisk::new());
     let head = session.pin().unwrap().commit();
     let before = worth_query_ops::OpsHome::new(&home).media_counters();
-    let refused = edit(&session, |draft| {
-        draft.insert(body(vec![9; SOLID], "refused"))?;
-        // An ordered key may not be a long field, so this refuses the lot.
-        draft.insert(Tag {
-            label: TagLabel::new(accented(LONG))?,
-        })
-    });
+    let refused = act(
+        &session,
+        InsertBodyAndLongTag {
+            shell: InlineBytes::new(vec![9; SOLID]).unwrap(),
+            notes: BoundedString::new("refused").unwrap(),
+            label: TagLabel::new(accented(LONG)).unwrap(),
+        },
+    );
     assert!(refused.is_err());
     assert!(since(&home, &before).write_bytes < ROWS_ALONE);
     assert_eq!(session.pin().unwrap().commit(), head);
@@ -214,11 +279,12 @@ fn a_refused_action_stores_nothing_of_the_long_field_it_wrote() {
 fn an_ordered_key_is_admitted_one_byte_short_of_a_long_field_and_refused_at_it() {
     let (_home, session) = open(&RamDisk::new());
     let tag = |bytes: usize| {
-        edit(&session, |draft| {
-            draft.insert(Tag {
-                label: TagLabel::new(accented(bytes))?,
-            })
-        })
+        act(
+            &session,
+            InsertTag {
+                label: TagLabel::new(accented(bytes)).unwrap(),
+            },
+        )
     };
     let kept = tag(LONG - 1).expect("the longest key a row holds in place");
     let head = session.pin().unwrap().commit();
@@ -245,9 +311,13 @@ fn a_long_field_is_kept_while_history_or_a_pin_reads_it_and_then_reclaimed_whole
     let row = insert(&session, &body(first.clone(), "first"));
     let before = branches.create("before").unwrap();
     let overwrite = InlineBytes::new(second.clone()).unwrap();
-    edit(&session, |draft| {
-        draft.set(row, Body::SHELL, overwrite.clone())
-    })
+    act(
+        &session,
+        SetShell {
+            body: row,
+            shell: overwrite,
+        },
+    )
     .unwrap();
     let after = branches.create("after").unwrap();
     let shell = |session: &Session<Solids>| session.pin().unwrap().row(row).unwrap().shell.to_vec();
@@ -300,12 +370,13 @@ fn a_long_field_is_kept_while_history_or_a_pin_reads_it_and_then_reclaimed_whole
 fn refused_view(cost: usize) -> (String, Disclosed<InlineBytes<{ 32 << 20 }>>, u64) {
     let disk = RamDisk::new();
     let (home, session) = open(&disk);
-    let quote = edit(&session, |draft| {
-        draft.insert(Quote {
-            name: BoundedString::new("wrap cut")?,
-            cost: InlineBytes::new(vec![0xC0; cost])?,
-        })
-    })
+    let quote = act(
+        &session,
+        InsertQuote {
+            name: BoundedString::new("wrap cut").unwrap(),
+            cost: InlineBytes::new(vec![0xC0; cost]).unwrap(),
+        },
+    )
     .unwrap();
     drop(session);
     let (home, _) = cold(&disk, home);

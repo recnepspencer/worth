@@ -1,6 +1,6 @@
 //! A point tile draws the frontmost line of the settled paths it sees.
 //! An unresolved projection leaves every tile of its root incomplete.
-use super::changes::{edit, step};
+use super::changes::edit;
 use super::*;
 use crate::suite::fixture::{grant, OWNER};
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
@@ -91,14 +91,13 @@ fn hidden_line_tiles_follow_only_visible_moves_and_report_unresolved_parts() {
     let reader = home
         .session(principal(&home, "viewer", &[Ability::Read]))
         .unwrap();
-    let (root, visible, hidden) = edit(&editor, |d| {
-        let container = d.insert(Container { size: 2 })?;
-        Ok((
-            d.insert(Root { container })?,
-            d.insert(step(container, 1))?,
-            d.in_scope(private).insert(step(container, 3))?,
-        ))
-    });
+    let seeded = edit(
+        &editor,
+        vec![AssemblyOp::SeedVisibleAndHiddenSteps {
+            private_raw: private.get(),
+        }],
+    );
+    let (root, visible, hidden) = (seeded.roots[0], seeded.steps[0], seeded.steps[1]);
     let line = Some(true);
     let blank = Some(false);
     let draw = |session: &Session<Assembly>| {
@@ -114,18 +113,35 @@ fn hidden_line_tiles_follow_only_visible_moves_and_report_unresolved_parts() {
         draw(&reader),
         ([line, blank, blank, blank], vec![1, 2, 3, 4])
     );
-    edit(&editor, |d| d.set(visible, Step::OFFSET, 2));
+    edit(
+        &editor,
+        vec![AssemblyOp::SetStepOffset {
+            step: visible,
+            offset: 2,
+        }],
+    );
     assert_eq!(draw(&editor), ([blank, line, line, blank], vec![1, 2]));
     assert_eq!(draw(&reader), ([blank, line, blank, blank], vec![1, 2]));
-    edit(&editor, |d| {
-        d.in_scope(private).set(hidden, Step::OFFSET, 4)
-    });
+    edit(
+        &editor,
+        vec![AssemblyOp::SetStepOffsetInScope {
+            scope_raw: private.get(),
+            step: hidden,
+            offset: 4,
+        }],
+    );
     assert_eq!(draw(&reader), ([blank, line, blank, blank], vec![]));
     assert_eq!(draw(&editor), ([blank, line, blank, line], vec![3, 4]));
     let branch = editor.branches().create("drawing").unwrap();
     editor.branches().switch(branch).unwrap();
     assert_eq!(draw(&editor), ([blank, line, blank, line], vec![]));
-    edit(&editor, |d| d.set(visible, Step::OFFSET, -1));
+    edit(
+        &editor,
+        vec![AssemblyOp::SetStepOffset {
+            step: visible,
+            offset: -1,
+        }],
+    );
     assert_eq!(draw(&editor), ([None; 4], vec![1, 2, 3, 4]));
 }
 
@@ -135,13 +151,14 @@ fn partitionless_coverage_survives_reopen_and_detects_a_gap_without_a_hit() {
     let home = open(&disk, Arc::default());
     let who = principal(&home, "drafter", EDITOR);
     let editor = home.session(who).unwrap();
-    let (root, member) = edit(&editor, |d| {
-        let container = d.insert(Container { size: 1 })?;
-        Ok((
-            d.insert(Root { container })?,
-            d.insert(step(container, -1))?,
-        ))
-    });
+    let seeded = edit(
+        &editor,
+        vec![AssemblyOp::SeedRootWithSteps {
+            size: 1,
+            offsets: vec![-1],
+        }],
+    );
+    let (root, member) = (seeded.roots[0], seeded.steps[0]);
     let asked = Unresolved {
         absent: 65_537,
         ..Unresolved::of(root)
@@ -152,7 +169,7 @@ fn partitionless_coverage_survives_reopen_and_detects_a_gap_without_a_hit() {
         .diagnostics()
         .reading_stats()
         .read_units;
-    edit(&editor, |d| d.insert(Container { size: 2 }));
+    edit(&editor, vec![AssemblyOp::InsertContainer { size: 2 }]);
     drop(editor);
     home.close().unwrap();
     drop(home);
@@ -181,7 +198,7 @@ fn partitionless_coverage_survives_reopen_and_detects_a_gap_without_a_hit() {
         2
     );
     // Deleting an unresolved path changes only the gap set.
-    edit(&editor, |d| d.delete(member));
+    edit(&editor, vec![AssemblyOp::DeleteStep { step: member }]);
     let pin = editor.pin().unwrap();
     assert_eq!(pin.once::<Missing>(asked).unwrap(), 0);
 }
@@ -190,16 +207,8 @@ fn partitionless_coverage_survives_reopen_and_detects_a_gap_without_a_hit() {
 fn empty_coverage_tracks_gaps_only_in_its_own_partition() {
     let home = open(&RamDisk::new(), Arc::default());
     let editor = home.session(principal(&home, "drafter", EDITOR)).unwrap();
-    let (root, own, other) = edit(&editor, |d| {
-        let a = d.insert(Container { size: 1 })?;
-        let b = d.insert(Container { size: 1 })?;
-        d.insert(Root { container: b })?;
-        Ok((
-            d.insert(Root { container: a })?,
-            d.insert(step(a, 1))?,
-            d.insert(step(b, 2))?,
-        ))
-    });
+    let seeded = edit(&editor, vec![AssemblyOp::SeedTwoPartitions]);
+    let (root, own, other) = (seeded.roots[0], seeded.steps[0], seeded.steps[1]);
     let read = |tag| {
         let asked = Unresolved {
             tag,
@@ -212,7 +221,13 @@ fn empty_coverage_tracks_gaps_only_in_its_own_partition() {
     let before = worth_query_ops::OpsHome::new(&home)
         .diagnostics()
         .reading_stats();
-    edit(&editor, |d| d.set(other, Step::OFFSET, -1));
+    edit(
+        &editor,
+        vec![AssemblyOp::SetStepOffset {
+            step: other,
+            offset: -1,
+        }],
+    );
     assert_eq!(read(0), (0, 0));
     let after = worth_query_ops::OpsHome::new(&home)
         .diagnostics()
@@ -221,11 +236,17 @@ fn empty_coverage_tracks_gaps_only_in_its_own_partition() {
         (after.marked, after.compared),
         (before.marked, before.compared)
     );
-    edit(&editor, |d| d.set(own, Step::OFFSET, -1));
+    edit(
+        &editor,
+        vec![AssemblyOp::SetStepOffset {
+            step: own,
+            offset: -1,
+        }],
+    );
     assert_eq!(read(0), (1, 1));
     // Start a second reading here so no previous complete answer can serve it.
     assert_eq!(read(1), (1, 1));
-    edit(&editor, |d| d.delete(own));
+    edit(&editor, vec![AssemblyOp::DeleteStep { step: own }]);
     assert_eq!(read(1), (0, 1));
 }
 
@@ -245,21 +266,8 @@ fn the_last_of_sixty_four_steps_tracks_linked_and_local_inputs_in_either_registr
         };
         let home = builder.open().unwrap().0;
         let s = home.session(principal(&home, "builder", OWNER)).unwrap();
-        let (root, supplier, local) = edit(&s, |d| {
-            let mut container = d.insert(Container { size: 1 })?;
-            let root = d.insert(Root { container })?;
-            let warehouse = d.insert(Container { size: 1 })?;
-            let supplier = d.insert(step(warehouse, 2))?;
-            for _ in 1..64 {
-                let member = d.insert(step(container, 1))?;
-                let next = d.insert(Container { size: 1 })?;
-                d.relate::<Inner>(member, next)?;
-                container = next;
-            }
-            let local = d.insert(step(container, 1))?;
-            d.relate::<Supply>(local, supplier)?;
-            Ok((root, supplier, local))
-        });
+        let seeded = edit(&s, vec![AssemblyOp::SeedSixtyFourChain]);
+        let (root, supplier, local) = (seeded.roots[0], seeded.steps[0], seeded.steps[1]);
         let visible = |at| {
             s.pin()
                 .unwrap()
@@ -269,10 +277,22 @@ fn the_last_of_sixty_four_steps_tracks_linked_and_local_inputs_in_either_registr
         assert_eq!(visible(66), Some(true));
         assert_eq!(visible(66), Some(true));
         assert_eq!(*drawn.lock().unwrap(), [66]);
-        edit(&s, |d| d.set(supplier, Step::OFFSET, 3));
+        edit(
+            &s,
+            vec![AssemblyOp::SetStepOffset {
+                step: supplier,
+                offset: 3,
+            }],
+        );
         assert_eq!(visible(66), Some(false));
         assert_eq!(visible(67), Some(true));
-        edit(&s, |d| d.set(local, Step::OFFSET, 2));
+        edit(
+            &s,
+            vec![AssemblyOp::SetStepOffset {
+                step: local,
+                offset: 2,
+            }],
+        );
         assert_eq!(visible(67), Some(false));
         assert_eq!(visible(68), Some(true));
     }

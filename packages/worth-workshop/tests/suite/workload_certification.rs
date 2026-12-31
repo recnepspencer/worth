@@ -24,8 +24,8 @@ use worth_query_ops::HomeWorker;
 use worth_workshop::{order_scope, ErpAck, PRICE_INTAKES, SYNC_LEASE};
 
 use super::certification::{
-    ask, install_staged, protected_main, relay, reviewers, Parcel, Parcels, Receive, Relay,
-    ReviewedSync, Syncs,
+    ask, install_staged, protected_main, relay, reviewers, Parcels, Receive, Relay, ReviewedSync,
+    Syncs,
 };
 use super::desk_world::{config, Test, World};
 
@@ -279,20 +279,14 @@ fn write(home: &Home<Relay>, who: EntityId, scope: ScopeKey, label: String) -> T
         .finish();
     use worth_query_ops::OpsSessionExt;
     session
-        .try_act::<_, _, Error>(
-            worth_query_host::Run::reviewed(
-                session.durable_shown()?.head(),
-                worth_query_host::RunKey::unbounded(key).with_request(key),
-                who,
-                Receive {},
-            ),
-            |d, _| {
-                d.in_scope(scope).insert(Parcel {
-                    label: label.clone(),
-                })?;
-                Ok(())
+        .act(worth_query_host::Run::reviewed(
+            session.durable_shown()?.head(),
+            worth_query_host::RunKey::unbounded(key).with_request(key),
+            Receive {
+                in_vault: scope == ScopeKey::named("relay.vault"),
+                label,
             },
-        )?
+        ))?
         .executed()?;
     Ok(())
 }

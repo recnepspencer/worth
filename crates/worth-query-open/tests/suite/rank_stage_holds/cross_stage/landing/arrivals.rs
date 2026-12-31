@@ -64,12 +64,13 @@ fn land(change: Change) {
         last,
         seen,
     } = setup(Route::Probe);
-    let who = s.principal();
+    let _who = s.principal();
     let branches = s.branches();
     let fixed = |bias| {
-        s.act(Run::fresh(who, Annotate {}), |d, _| {
-            d.set(last, Member::BIAS, bias)
-        })
+        s.act(Run::fresh(Annotate::one(AnnotateOp::SetBias {
+            member: last,
+            bias,
+        })))
         .and_then(Acted::executed)
         .unwrap();
     };
@@ -78,9 +79,10 @@ fn land(change: Change) {
         // Fork before z exists. Main changes the frame (base one), while
         // the draft gains z (base two). Merge the original heads both ways.
         let draft = branches.create("plans").unwrap();
-        s.act(Run::fresh(who, Annotate {}), |d, _| {
-            d.set(frame, Frame::REVISION, 1)
-        })
+        s.act(Run::fresh(Annotate::one(AnnotateOp::SetFrameRevision {
+            frame,
+            revision: 1,
+        })))
         .and_then(Acted::executed)
         .unwrap();
         branches.switch(draft).unwrap();
@@ -96,9 +98,10 @@ fn land(change: Change) {
 
     let remove = matches!(change, Change::MergeRemoval | Change::PickRemoval);
     if remove {
-        s.act(Run::fresh(who, Annotate {}), |d, _| {
-            d.relate::<Note>(frame, original)
-        })
+        s.act(Run::fresh(Annotate::one(AnnotateOp::RelateNote {
+            frame,
+            stud: original,
+        })))
         .and_then(Acted::executed)
         .unwrap();
         assert!(s.pin().unwrap().edge::<Note>(frame, original).unwrap());
@@ -106,19 +109,40 @@ fn land(change: Change) {
 
     // The fixed placement keeps z unchanged on the source. The target drops it
     // by clearing the override, so only the landing runs the new plan.
-    let plan = |d: &mut worth_query_host::Draft<'_, Authored, Annotate>| {
-        d.set(first, Member::PLAN, text("t:2"))?;
+    let plan = || {
+        let mut ops = vec![AnnotateOp::SetPlan {
+            member: first,
+            plan: text("t:2"),
+        }];
         if remove {
-            d.unrelate::<Note>(frame, original)?;
+            ops.push(AnnotateOp::UnrelateNote {
+                frame,
+                stud: original,
+            });
         }
         if change == Change::PickRestamped {
-            d.relate::<Note>(frame, original)?;
+            ops.push(AnnotateOp::RelateNote {
+                frame,
+                stud: original,
+            });
         }
         if change == Change::Note {
-            d.set(last, Member::PLAN, text("z:9"))?;
-            d.relate::<Note>(frame, original)
+            ops.push(AnnotateOp::SetPlan {
+                member: last,
+                plan: text("z:9"),
+            });
+            ops.push(AnnotateOp::RelateNote {
+                frame,
+                stud: original,
+            });
         } else {
-            d.set(last, Member::PLAN, text("y:8=z0|y:8"))
+            ops.push(AnnotateOp::SetPlan {
+                member: last,
+                plan: text("y:8=z0|y:8"),
+            });
+        }
+        Annotate {
+            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
         }
     };
     let retire = || {
@@ -129,7 +153,7 @@ fn land(change: Change) {
     if change == Change::Adopt {
         let gesture = s.begin_gesture().unwrap();
         gesture
-            .act(Run::fresh(who, Annotate {}), |draft, _| plan(draft))
+            .act(Run::fresh(plan()))
             .and_then(Acted::executed)
             .unwrap();
         assert_eq!(
@@ -167,25 +191,25 @@ fn land(change: Change) {
         let with_note = if change == Change::PickRestamped {
             let with_note = branches.create("with-note").unwrap();
             branches.switch(with_note).unwrap();
-            s.act(Run::fresh(who, Annotate {}), |d, _| {
-                d.relate::<Note>(frame, original)
-            })
+            s.act(Run::fresh(Annotate::one(AnnotateOp::RelateNote {
+                frame,
+                stud: original,
+            })))
             .and_then(Acted::executed)
             .unwrap();
             branches.switch(from).unwrap();
             // Advance one branch so the two edge writes have different stamps.
-            s.act(Run::fresh(who, Annotate {}), |d, _| {
-                d.set(frame, Frame::REVISION, 1)
-            })
+            s.act(Run::fresh(Annotate::one(AnnotateOp::SetFrameRevision {
+                frame,
+                revision: 1,
+            })))
             .and_then(Acted::executed)
             .unwrap();
             Some(with_note)
         } else {
             None
         };
-        s.act(Run::fresh(who, Annotate {}), |draft, _| plan(draft))
-            .and_then(Acted::executed)
-            .unwrap();
+        s.act(Run::fresh(plan())).and_then(Acted::executed).unwrap();
         assert_eq!(
             s.pin().unwrap().query(Studs).unwrap().rows()[2]
                 .id()
@@ -263,16 +287,23 @@ fn resolve_note(side: worth_query_host::Side) {
         last,
         seen,
     } = setup(Route::Probe);
-    let who = s.principal();
+    let _who = s.principal();
     let branches = s.branches();
     let keep = side == Side::Source;
-    let (other, _) = s
-        .act(Run::fresh(who, Annotate {}), |d, _| {
-            d.set(last, Member::BIAS, if keep { 2 } else { 1 })?;
-            d.insert(Frame { revision: 0 })
-        })
+    let (out, _) = s
+        .act(Run::fresh(Annotate {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                AnnotateOp::SetBias {
+                    member: last,
+                    bias: if keep { 2 } else { 1 },
+                },
+                AnnotateOp::InsertFrame { revision: 0 },
+            ])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let other = out.frames[0];
     let pin = s.pin().unwrap();
     let z = pin.query(Studs).unwrap().rows()[2].id().unwrap();
     assert_eq!(pin.name_of(z.id()).unwrap().is_none(), keep);
@@ -280,15 +311,17 @@ fn resolve_note(side: worth_query_host::Side) {
     if keep {
         // Only one of the two bases has the Note. Both merge heads
         // inherit it before main retires the stud and drops its link.
-        s.act(Run::fresh(who, Annotate {}), |d, _| {
-            d.set(frame, Frame::REVISION, 1)
-        })
+        s.act(Run::fresh(Annotate::one(AnnotateOp::SetFrameRevision {
+            frame,
+            revision: 1,
+        })))
         .and_then(Acted::executed)
         .unwrap();
         branches.switch(draft).unwrap();
-        s.act(Run::fresh(who, Annotate {}), |d, _| {
-            d.relate::<Note>(other, z)
-        })
+        s.act(Run::fresh(Annotate::one(AnnotateOp::RelateNote {
+            frame: other,
+            stud: z,
+        })))
         .and_then(Acted::executed)
         .unwrap();
         let linked = branches.create("linked").unwrap();
@@ -298,25 +331,43 @@ fn resolve_note(side: worth_query_host::Side) {
         assert!(s.pin().unwrap().edge::<Note>(other, z).unwrap());
     }
     branches.switch(draft).unwrap();
-    s.act(Run::fresh(who, Annotate {}), |d, _| {
-        d.set(first, Member::PLAN, text("t:2"))?;
-        if keep {
-            d.set(last, Member::PLAN, text("z:9"))
-        } else {
-            d.relate::<Note>(other, z)?;
-            d.set(last, Member::PLAN, text("y:8=z0|y:8"))
-        }
-    })
+    let mut ops = vec![AnnotateOp::SetPlan {
+        member: first,
+        plan: text("t:2"),
+    }];
+    if keep {
+        ops.push(AnnotateOp::SetPlan {
+            member: last,
+            plan: text("z:9"),
+        });
+    } else {
+        ops.push(AnnotateOp::RelateNote {
+            frame: other,
+            stud: z,
+        });
+        ops.push(AnnotateOp::SetPlan {
+            member: last,
+            plan: text("y:8=z0|y:8"),
+        });
+    }
+    s.act(Run::fresh(Annotate {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
     .and_then(Acted::executed)
     .unwrap();
     assert!(s.pin().unwrap().edge::<Note>(other, z).unwrap());
     branches.switch(MAIN).unwrap();
-    s.act(Run::fresh(who, Annotate {}), |d, _| {
-        if !keep {
-            d.delete(other)?;
-        }
-        d.set(last, Member::BIAS, 0)
-    })
+    let mut ops = Vec::new();
+    if !keep {
+        ops.push(AnnotateOp::DeleteFrame { frame: other });
+    }
+    ops.push(AnnotateOp::SetBias {
+        member: last,
+        bias: 0,
+    });
+    s.act(Run::fresh(Annotate {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
     .and_then(Acted::executed)
     .unwrap();
     assert_eq!(s.pin().unwrap().query(Studs).unwrap().rows().len(), 2);

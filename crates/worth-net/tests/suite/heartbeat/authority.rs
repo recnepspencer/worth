@@ -156,21 +156,37 @@ fn hidden_edges_do_not_revoke_an_enter_only_reporter() -> Test {
         .govern(|tx| tx.set_principal(b"tenant-right", true))?
         .0;
     let planner = w.home.session(w.planner)?;
-    let ((a, b), _) = planner
-        .act(Run::fresh(w.planner, Place {}), |d, _| {
-            Ok((
-                d.place_principal(left, Worker { assigned: 1 })?,
-                d.place_principal(right, Worker { assigned: 2 })?,
-            ))
-        })?
-        .executed()?;
+    let PlaceOut::Placed(a) = planner
+        .act(Run::fresh(Place {
+            op: PlaceOp::PlacePrincipal {
+                who: InlineBytes::new(left.to_le_bytes())?,
+                assigned: 1,
+            },
+        }))?
+        .executed()?
+        .0
+    else {
+        return Err("expected placed worker".into());
+    };
+    let PlaceOut::Placed(b) = planner
+        .act(Run::fresh(Place {
+            op: PlaceOp::PlacePrincipal {
+                who: InlineBytes::new(right.to_le_bytes())?,
+                assigned: 2,
+            },
+        }))?
+        .executed()?
+        .0
+    else {
+        return Err("expected placed worker".into());
+    };
     let mut s = w.server(b"worker")?;
     let mut stream = w.open(&mut s)?;
     let buffered = stream.request(1, 7)?;
     planner
-        .act(Run::fresh(w.planner, Place {}), |d, _| {
-            d.relate::<Link>(a, b)
-        })?
+        .act(Run::fresh(Place {
+            op: PlaceOp::Relate { from: a, to: b },
+        }))?
         .executed()?;
     let worker = w.home.session(w.worker)?;
     for row in [a, b] {

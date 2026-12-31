@@ -138,15 +138,18 @@ fn a_run_whose_callback_swallows_a_cancel_still_refuses() {
 
 #[test]
 fn the_held_pin_survives_a_later_commit() {
-    use super::fixture::{editor_home, part, Edit};
+    use super::fixture::{editor_home, text, InsertPart};
     use worth_query_host::Run;
     use worth_query_ops::CancellationSource;
     let (_home, session) = editor_home();
     let shown = session.pin().unwrap();
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert(part("later", 1, 2))
-        })
+        .act(Run::fresh(InsertPart {
+            scope: None,
+            name: text("later"),
+            x: 1,
+            y: 2,
+        }))
         .unwrap();
     assert_ne!(shown.commit(), session.pin().unwrap().commit());
     let job = shown

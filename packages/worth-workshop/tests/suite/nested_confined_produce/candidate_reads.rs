@@ -2,19 +2,20 @@
 mod graph;
 
 use super::{
-    edit, editor, item, open, open_with_report, Assembly, Inspection, Member, Occurrence, Test,
+    apply, editor, ins, open, open_with_report, Assembly, EditOp, Inspection, Occurrence, Test,
     Weight,
 };
 use crate::suite::one_job::{AskOnce, SaveOnce};
 use worth_query_decl::{
-    Ability, EntityRef, Rights, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
+    Ability, BoundedString, EntityRef, Rights, WorthNameDiscriminator, WorthNameRole,
+    WorthNamingScheme,
 };
 use worth_query_host::{
     Error, Grant, GrantTarget, Home, NameSelection, ResolvedName, ReviewTarget, Session,
     SnapshotRead, MAIN,
 };
 use worth_query_open::RamDisk;
-use worth_query_ops::{OpsConflictReviewExt, OpsDraftAdvancedExt, OpsHome, OpsReadExt};
+use worth_query_ops::{OpsConflictReviewExt, OpsHome, OpsReadExt};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
 #[worth(name = "assembly.roles")]
@@ -26,7 +27,7 @@ pub enum Role {
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthNameDiscriminator)]
 #[worth(name = "assembly.ordinal", role = Role)]
 pub struct Ordinal {
-    index: u64,
+    pub index: u64,
 }
 
 #[derive(WorthNamingScheme)]
@@ -52,28 +53,48 @@ fn reviewer(home: &Home<Assembly>) -> Test<Session<Assembly>> {
 fn candidate_resolves_new_renamed_and_deleted_holders_without_moving_main() -> Test {
     let home = open(&RamDisk::new())?;
     let s = reviewer(&home)?;
-    let (root, old, removed, retired) = edit(&s, |w| {
-        let root = w.insert(item(1))?;
-        let removed = w.insert(item(2))?;
-        let old = w.name_entity(root, "assembly.names", b"original")?.0;
-        let retired = w.name_entity(removed, "assembly.names", b"removed")?.0;
-        Ok((root, old, removed, retired))
-    })?;
+    let init = apply(
+        &s,
+        vec![
+            EditOp::InsertAndName {
+                weight: 1,
+                transform: 3,
+                label: BoundedString::new("original")?,
+            },
+            EditOp::InsertAndName {
+                weight: 2,
+                transform: 3,
+                label: BoundedString::new("removed")?,
+            },
+        ],
+    )?;
+    let [root, removed]: [_; 2] = init.parts.try_into().map_err(|_| "expected 2 parts")?;
+    let [old, retired]: [_; 2] = init.names.try_into().map_err(|_| "expected 2 names")?;
     let b = s.branches();
     let source = b.create("split")?;
     b.switch(source)?;
-    let (child, names, new) = edit(&s, |w| {
-        let child = w.insert(item(3))?;
-        let other = w.insert(item(4))?;
-        let parts = [(Ordinal { index: 1 }, child), (Ordinal { index: 2 }, other)];
-        let names = w.split_entity::<Names, _>(old, Role::Side, &parts)?;
-        let new = w.name_entity(root, "assembly.names", b"replacement")?.0;
-        w.delete(removed)?;
-        Ok((child, names, new))
-    })?;
+    let inserted = apply(&s, vec![ins(3), ins(4)])?;
+    let [child, other]: [_; 2] = inserted.parts.try_into().map_err(|_| "expected 2 parts")?;
+    let split = apply(
+        &s,
+        vec![
+            EditOp::Split {
+                parent: old.id().to_bytes(),
+                first_idx: 1,
+                first: child,
+                second_idx: 2,
+                second: other,
+            },
+            EditOp::Name {
+                part: root,
+                label: BoundedString::new("replacement")?,
+            },
+            EditOp::Delete { part: removed },
+        ],
+    )?;
+    let [first, _, new]: [_; 3] = split.names.try_into().map_err(|_| "expected 3 names")?;
     b.switch(MAIN)?;
     let review = b.review(ReviewTarget::Merge(source))?;
-    let first = *names.first().ok_or("missing child name")?;
     review.with_candidate(|p| {
         assert_eq!(p.name_of(root.id())?, Some(new));
         assert_eq!(
@@ -122,10 +143,16 @@ fn a_hidden_candidate_name_and_producer_subject_answer_like_an_absent_one() -> T
     let clear = b.create("clear")?;
     let private = b.create("private")?;
     b.switch(private)?;
-    let (row, name) = edit(&s, |w| {
-        let row = w.insert(item(8))?;
-        Ok((row, w.name_entity(row, "assembly.names", b"private")?.0))
-    })?;
+    let created = apply(
+        &s,
+        vec![EditOp::InsertAndName {
+            weight: 8,
+            transform: 3,
+            label: BoundedString::new("private")?,
+        }],
+    )?;
+    let row = *created.parts.first().ok_or("missing part")?;
+    let name = *created.names.first().ok_or("missing name")?;
     b.switch(MAIN)?;
     let visible = b.review(ReviewTarget::Merge(private))?;
     assert_eq!(visible.with_candidate(|p| p.name_of(row.id()))?, Some(name));
@@ -154,23 +181,32 @@ fn nested_candidate_reads_match_landing_and_leave_no_writes_even_at_crash() -> T
     let home = open(&disk)?;
     let s = reviewer(&home)?;
     let who = s.principal();
-    let (owner, part) = edit(&s, |w| {
-        let owner = w.insert(item(0))?;
-        let part = w.insert(item(4))?;
-        w.relate::<Member>(part, owner)?;
-        Ok((owner, part))
-    })?;
+    let parts = apply(&s, vec![ins(0), ins(4)])?.parts;
+    let [owner, part]: [_; 2] = parts.try_into().map_err(|_| "expected 2 parts")?;
+    apply(&s, vec![EditOp::Relate { child: part, owner }])?;
     let b = s.branches();
     let source = b.create("assembly")?;
     b.switch(source)?;
-    edit(&s, |w| {
-        w.set(part, Occurrence::WEIGHT, 8)?;
-        w.set(part, Occurrence::TRANSFORM, 7)?;
-        let extra = w.insert(item(7))?;
-        w.relate::<Member>(extra, owner)
-    })?;
+    apply(
+        &s,
+        vec![
+            EditOp::SetWeight { part, weight: 8 },
+            EditOp::SetTransform { part, transform: 7 },
+            EditOp::InsertAndRelate {
+                weight: 7,
+                transform: 3,
+                owner,
+            },
+        ],
+    )?;
     b.switch(MAIN)?;
-    edit(&s, |w| w.set(owner, Occurrence::TRANSFORM, 5))?;
+    apply(
+        &s,
+        vec![EditOp::SetTransform {
+            part: owner,
+            transform: 5,
+        }],
+    )?;
     let reading = Inspection::Assembly(owner);
     assert_eq!(
         OpsHome::new(&home)
@@ -219,13 +255,9 @@ fn nested_candidate_reads_match_landing_and_leave_no_writes_even_at_crash() -> T
 fn a_candidate_reuses_a_nested_assembly_until_the_merge_reaches_a_member() -> Test {
     let home = open(&RamDisk::new())?;
     let s = reviewer(&home)?;
-    let (owner, part, apart) = edit(&s, |w| {
-        let owner = w.insert(item(0))?;
-        let part = w.insert(item(4))?;
-        let apart = w.insert(item(9))?;
-        w.relate::<Member>(part, owner)?;
-        Ok((owner, part, apart))
-    })?;
+    let parts = apply(&s, vec![ins(0), ins(4), ins(9)])?.parts;
+    let [owner, part, apart]: [_; 3] = parts.try_into().map_err(|_| "expected 3 parts")?;
+    apply(&s, vec![EditOp::Relate { child: part, owner }])?;
     let b = s.branches();
     let source = b.create("assembly")?;
     let reading = Inspection::Assembly(owner);
@@ -239,7 +271,13 @@ fn a_candidate_reuses_a_nested_assembly_until_the_merge_reaches_a_member() -> Te
     assert_eq!(sample()?.since(before)?.settlement.executions, 1);
     let preview = |change: (Part, u64)| -> Test<(u64, u64)> {
         b.switch(source)?;
-        edit(&s, |w| w.set(change.0, Occurrence::WEIGHT, change.1))?;
+        apply(
+            &s,
+            vec![EditOp::SetWeight {
+                part: change.0,
+                weight: change.1,
+            }],
+        )?;
         b.switch(MAIN)?;
         let review = b.review(ReviewTarget::Merge(source))?;
         let before = sample()?;
@@ -260,10 +298,16 @@ fn withdrawal_before_release_withholds_candidate_name_and_nested_output() -> Tes
     let b = s.branches();
     let source = b.create("named")?;
     b.switch(source)?;
-    let (row, name) = edit(&s, |w| {
-        let row = w.insert(item(1))?;
-        Ok((row, w.name_entity(row, "assembly.names", b"part")?.0))
-    })?;
+    let created = apply(
+        &s,
+        vec![EditOp::InsertAndName {
+            weight: 1,
+            transform: 3,
+            label: BoundedString::new("part")?,
+        }],
+    )?;
+    let row = *created.parts.first().ok_or("missing part")?;
+    let name = *created.names.first().ok_or("missing name")?;
     b.switch(MAIN)?;
     let review = b.review(ReviewTarget::Merge(source))?;
     let answer = review.with_candidate(|p| {

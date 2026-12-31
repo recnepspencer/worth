@@ -2,7 +2,6 @@
 
 use worth_id::EntityId;
 use worth_query_host::SnapshotRead;
-use worth_query_ops::OpsDraftAdvancedExt;
 use worth_relational::{Error as Refused, NameHolder};
 use worth_value::PersistentNameId;
 
@@ -15,8 +14,25 @@ fn duplicate_birth_discloses_only_a_readable_holder() {
     let (s, _, [_, a, _]) = setup(&home);
     let hidden = private_row(&home, &s);
     let peer = home.session(principal(&home, "peer", EDITOR)).unwrap();
-    let name = edit(&s, |w| Ok(w.name_entity(hidden, "lot.names", b"guess")?.0)).unwrap();
-    let taken = || taken(edit(&peer, |w| w.name_entity(a, "lot.names", b"guess")));
+    let name = run(
+        &s,
+        NameParcel {
+            parcel: hidden,
+            scheme: text("lot.names"),
+            key: text("guess"),
+        },
+    )
+    .unwrap();
+    let taken = || {
+        taken(run(
+            &peer,
+            NameParcel {
+                parcel: a,
+                scheme: text("lot.names"),
+                key: text("guess"),
+            },
+        ))
+    };
     assert_eq!(
         taken(),
         (name.id(), a.id()),
@@ -53,12 +69,35 @@ fn a_row_deny_hides_only_the_withheld_occurrence() {
     let home = open(&RamDisk::new());
     let (s, _, [_, a, hidden]) = setup(&home);
     let peer = home.session(principal(&home, "peer", EDITOR)).unwrap();
-    let (name, _) = edit(&s, |w| w.name_entity(hidden, "lot.names", b"guess")).unwrap();
+    let name = run(
+        &s,
+        NameParcel {
+            parcel: hidden,
+            scheme: text("lot.names"),
+            key: text("guess"),
+        },
+    )
+    .unwrap();
     deny_read(&home, &peer, hidden);
-    let attempt = |key: &[u8]| edit(&peer, |w| w.name_entity(a, "lot.names", key));
-    assert_eq!(taken(attempt(b"guess")), (name.id(), a.id()));
-    edit(&s, |w| w.delete(hidden)).unwrap();
-    assert_eq!(taken(attempt(b"guess")), (name.id(), a.id()));
-    let (fresh, _) = attempt(b"fresh").unwrap();
+    let attempt = |key: &str| {
+        run(
+            &peer,
+            NameParcel {
+                parcel: a,
+                scheme: text("lot.names"),
+                key: text(key),
+            },
+        )
+    };
+    assert_eq!(taken(attempt("guess")), (name.id(), a.id()));
+    run(
+        &s,
+        DeleteParcels {
+            parcels: worth_query_decl::BoundedVec::new(vec![hidden]).unwrap(),
+        },
+    )
+    .unwrap();
+    assert_eq!(taken(attempt("guess")), (name.id(), a.id()));
+    let fresh = attempt("fresh").unwrap();
     assert_eq!(s.pin().unwrap().name_of(a.id()).unwrap(), Some(fresh));
 }

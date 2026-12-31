@@ -7,7 +7,9 @@
 use worth_query_decl::EntityRef;
 use worth_query_host::{BranchId, Error, Session, SnapshotRead, MAIN};
 
-use super::fixture::{edit, plan_home, planner, refused_by, task, BlockedBy, Plan, Task, OWNER};
+use super::fixture::{
+    edit, plan_home, planner, refused_by, text, Plan, PlanEdit, PlanOp, PlanOps, Task, OWNER,
+};
 
 /// An owner's session on `main` holding tasks `a` and `b` (done as
 /// given, `a` blocked by `b` when `edge`), and a `feature` branch forked
@@ -17,14 +19,27 @@ fn forked(
     edge: bool,
 ) -> (Session<Plan>, EntityRef<Task>, EntityRef<Task>, BranchId) {
     let owner = planner(&plan_home(), "owner", OWNER);
-    let (a, b) = edit(&owner, |w| {
-        let (a, b) = (w.insert(task("a", a_done))?, w.insert(task("b", b_done))?);
-        if edge {
-            w.relate::<BlockedBy>(a, b)?;
-        }
-        Ok((a, b))
-    })
+    let mut ops = vec![
+        PlanOp::InsertTask {
+            title: text("a"),
+            done: a_done,
+        },
+        PlanOp::InsertTask {
+            title: text("b"),
+            done: b_done,
+        },
+    ];
+    if edge {
+        ops.push(PlanOp::BlockLastTasks);
+    }
+    let res = edit(
+        &owner,
+        PlanEdit {
+            batch: PlanOps { ops },
+        },
+    )
     .unwrap();
+    let (a, b) = (res.tasks[0], res.tasks[1]);
     let feature = owner.branches().create("feature").unwrap();
     (owner, a, b, feature)
 }
@@ -59,11 +74,30 @@ fn refused_landing_nothing((merged, kept): (Result<(), Error>, bool)) {
 }
 
 fn set(session: &Session<Plan>, task: EntityRef<Task>, done: bool) {
-    edit(session, |w| w.set(task, Task::DONE, done)).unwrap();
+    edit(
+        session,
+        PlanEdit {
+            batch: PlanOps {
+                ops: vec![PlanOp::SetTaskDone { task, done }],
+            },
+        },
+    )
+    .unwrap();
 }
 
 fn relate(session: &Session<Plan>, (a, b): (EntityRef<Task>, EntityRef<Task>)) {
-    edit(session, |w| w.relate::<BlockedBy>(a, b)).unwrap();
+    edit(
+        session,
+        PlanEdit {
+            batch: PlanOps {
+                ops: vec![PlanOp::BlockTask {
+                    task: a,
+                    blocker: b,
+                }],
+            },
+        },
+    )
+    .unwrap();
 }
 
 #[test]
@@ -104,7 +138,17 @@ fn a_blocker_deleted_on_one_side_and_related_on_the_other_lands_nothing() {
     let (owner, a, b, feature) = forked((true, true), false);
     let (merged, kept) = merge_after(
         (&owner, feature),
-        |s| edit(s, |w| w.delete(b)).unwrap(),
+        |s| {
+            edit(
+                s,
+                PlanEdit {
+                    batch: PlanOps {
+                        ops: vec![PlanOp::DeleteTask { task: b }],
+                    },
+                },
+            )
+            .unwrap();
+        },
         |s| relate(s, (a, b)),
     );
     assert!(merged.is_err(), "an edge to a deleted task cannot land");
@@ -118,10 +162,18 @@ fn merges_that_keep_every_task_behind_its_blockers_land() {
         (&owner, feature),
         |s| set(s, b, true),
         |s| {
-            edit(s, |w| {
-                w.set(a, Task::TITLE, super::fixture::text("renamed"))
-            })
-            .unwrap()
+            edit(
+                s,
+                PlanEdit {
+                    batch: PlanOps {
+                        ops: vec![PlanOp::SetTaskTitle {
+                            task: a,
+                            title: text("renamed"),
+                        }],
+                    },
+                },
+            )
+            .unwrap();
         },
     );
     merged.unwrap();

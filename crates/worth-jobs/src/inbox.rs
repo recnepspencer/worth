@@ -5,7 +5,10 @@
 //! takes back its rows, never its inbox entry, so a sender's retry is
 //! answered from the entry and the delivery never lands twice.
 use worth_query_decl::lowering::Derivation;
-use worth_query_decl::{BoundedString, InlineBytes, Timestamp, WorthAction, WorthRecord};
+use worth_query_decl::{
+    BoundedString, EntityId, InlineBytes, PurposeId, Timestamp, WorthAction, WorthBinaryValue,
+    WorthRecord,
+};
 use worth_query_host::BranchId;
 
 use crate::wire::{EventId, ProviderId, MAX_WEBHOOK_BODY};
@@ -18,6 +21,10 @@ const REJECTED: u64 = 3;
 const QUARANTINED: u64 = 4;
 /// A stored [`Correlation`]: its effect's id, then its event id.
 const REPLY_BYTES: usize = 40;
+
+pub(crate) const OP_APPEND: u8 = 0;
+pub(crate) const OP_REJECT: u8 = 1;
+pub(crate) const OP_RECORD_QUARANTINED: u8 = 2;
 
 /// One delivery, as the inbox keeps it. List it among the program's
 /// records.
@@ -78,17 +85,200 @@ pub struct WebhookReply {
     inbox: InlineBytes<32>,
 }
 
+/// Opaque delivery envelope handed by `worth-jobs` to a provider's installed
+/// `#[worth_query_host::action]` admit function, which passes it directly to
+/// [`admit_direct`](crate::admit_direct) or
+/// [`admit_staged`](crate::admit_staged).
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "worth.jobs.webhook_delivery")]
+pub struct WebhookDelivery {
+    pub(crate) inbox: InlineBytes<32>,
+    pub(crate) provider: BoundedString<64>,
+    pub(crate) max_body_bytes: u64,
+    pub(crate) reply_effect: Option<u64>,
+    pub(crate) reply_event: Option<InlineBytes<32>>,
+    pub(crate) intake_agent: Option<InlineBytes<16>>,
+    pub(crate) intake_branch: Option<u64>,
+    pub(crate) intake_grant: Option<InlineBytes<16>>,
+}
+
+fn encode_entity(id: EntityId) -> Result<InlineBytes<16>, Error> {
+    Ok(InlineBytes::new(id.to_le_bytes())?)
+}
+
+pub(crate) fn decode_entity(bytes: &InlineBytes<16>) -> Result<EntityId, Error> {
+    let raw: [u8; 16] = bytes.as_bytes().try_into().map_err(|_| Error::Corrupt)?;
+    Ok(EntityId::from_le_bytes(raw))
+}
+
+impl WebhookDelivery {
+    pub(crate) fn direct(
+        key: InboxKey,
+        provider: ProviderId,
+        max_body_bytes: usize,
+        reply: Option<Correlation>,
+    ) -> Result<Self, Error> {
+        let (reply_effect, reply_event) = match reply {
+            Some(c) => (Some(c.effect), Some(InlineBytes::new(c.event)?)),
+            None => (None, None),
+        };
+        Ok(Self {
+            inbox: key.key()?,
+            provider: BoundedString::new(provider.as_str())?,
+            max_body_bytes: u64::try_from(max_body_bytes).map_err(|_| Error::InvalidConfig)?,
+            reply_effect,
+            reply_event,
+            intake_agent: None,
+            intake_branch: None,
+            intake_grant: None,
+        })
+    }
+
+    pub(crate) fn staged(
+        key: InboxKey,
+        provider: ProviderId,
+        max_body_bytes: usize,
+        agent: EntityId,
+        branch: BranchId,
+        grant: EntityId,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            inbox: key.key()?,
+            provider: BoundedString::new(provider.as_str())?,
+            max_body_bytes: u64::try_from(max_body_bytes).map_err(|_| Error::InvalidConfig)?,
+            reply_effect: None,
+            reply_event: None,
+            intake_agent: Some(encode_entity(agent)?),
+            intake_branch: Some(branch.get()),
+            intake_grant: Some(encode_entity(grant)?),
+        })
+    }
+
+    pub(crate) fn reply(&self) -> Result<Option<Correlation>, Error> {
+        match (self.reply_effect, &self.reply_event) {
+            (Some(effect), Some(event)) => Ok(Some(Correlation {
+                effect,
+                event: event.as_bytes().try_into().map_err(|_| Error::Corrupt)?,
+            })),
+            (None, None) => Ok(None),
+            _ => Err(Error::Corrupt),
+        }
+    }
+}
+
+/// Opaque return value of [`admit_direct`](crate::admit_direct) and
+/// [`admit_staged`](crate::admit_staged).
+pub struct WebhookAdmitOutput(pub(crate) (InboxStatus, Option<u64>));
+
 /// Appends deliveries and records refusals, as the ingress principal, and
 /// settles a staged provider's entries on `MAIN`. List it among the
-/// program's actions; only this crate runs it, and it writes nothing but
-/// the inbox, its cursors and replies.
+/// program's actions; only this crate can construct or run it, and it writes
+/// nothing but the inbox, its cursors and replies.
 #[derive(WorthAction)]
 #[worth(
     name = "worth.jobs.webhook_append",
     writes(WebhookInbox, ExternalCursor, WebhookReply),
     effect = external
 )]
-pub struct AppendWebhook {}
+pub struct AppendWebhook {
+    pub(crate) kind: u8,
+    pub(crate) key: InlineBytes<32>,
+    pub(crate) provider: Option<BoundedString<64>>,
+    pub(crate) body: Option<InlineBytes<MAX_WEBHOOK_BODY>>,
+    pub(crate) destination: u64,
+    pub(crate) operation: u64,
+    pub(crate) reason: u64,
+    pub(crate) cursor: Option<InlineBytes<32>>,
+    pub(crate) seq: u64,
+    pub(crate) reply_effect: Option<u64>,
+    pub(crate) reply_event: Option<InlineBytes<32>>,
+    pub(crate) integration: Option<InlineBytes<16>>,
+    pub(crate) intake_agent: Option<InlineBytes<16>>,
+    pub(crate) intake_branch: Option<u64>,
+    pub(crate) intake_grant: Option<InlineBytes<16>>,
+    pub(crate) purpose: Option<u32>,
+}
+
+impl AppendWebhook {
+    pub(crate) fn append(
+        key: InboxKey,
+        provider: ProviderId,
+        body: &[u8],
+        destination: u64,
+        operation: u64,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            kind: OP_APPEND,
+            key: key.key()?,
+            provider: Some(BoundedString::new(provider.as_str())?),
+            body: Some(InlineBytes::new(body.to_vec())?),
+            destination,
+            operation,
+            reason: 0,
+            cursor: None,
+            seq: 0,
+            reply_effect: None,
+            reply_event: None,
+            integration: None,
+            intake_agent: None,
+            intake_branch: None,
+            intake_grant: None,
+            purpose: None,
+        })
+    }
+
+    pub(crate) fn reject(key: InboxKey, reason: RejectReason) -> Result<Self, Error> {
+        Ok(Self {
+            kind: OP_REJECT,
+            key: key.key()?,
+            provider: None,
+            body: None,
+            destination: 0,
+            operation: 0,
+            reason: reason.code(),
+            cursor: None,
+            seq: 0,
+            reply_effect: None,
+            reply_event: None,
+            integration: None,
+            intake_agent: None,
+            intake_branch: None,
+            intake_grant: None,
+            purpose: None,
+        })
+    }
+
+    pub(crate) fn record_quarantined_parts(
+        (key, cursor, seq): (InboxKey, [u8; 32], u64),
+        reply: Option<Correlation>,
+        integration: EntityId,
+        (agent, branch, grant): (EntityId, BranchId, EntityId),
+        purpose: PurposeId,
+    ) -> Result<Self, Error> {
+        let (reply_effect, reply_event) = match reply {
+            Some(c) => (Some(c.effect), Some(InlineBytes::new(c.event)?)),
+            None => (None, None),
+        };
+        Ok(Self {
+            kind: OP_RECORD_QUARANTINED,
+            key: key.key()?,
+            provider: None,
+            body: None,
+            destination: 0,
+            operation: 0,
+            reason: 0,
+            cursor: Some(InlineBytes::new(cursor)?),
+            seq,
+            reply_effect,
+            reply_event,
+            integration: Some(encode_entity(integration)?),
+            intake_agent: Some(encode_entity(agent)?),
+            intake_branch: Some(branch.get()),
+            intake_grant: Some(encode_entity(grant)?),
+            purpose: Some(purpose.get()),
+        })
+    }
+}
 
 /// Where one delivery stands.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -132,6 +322,10 @@ impl RejectReason {
             Self::Authority => 2,
             Self::UnknownCorrelation => 3,
         }
+    }
+
+    pub(crate) fn from_code(code: u64) -> Option<Self> {
+        Self::ALL.into_iter().find(|r| r.code() == code)
     }
 }
 
@@ -191,15 +385,15 @@ pub(crate) fn cursor_key(
 }
 
 impl WebhookInbox {
-    pub(crate) fn accepted(
+    pub(crate) fn accepted_named(
         key: InboxKey,
-        provider: ProviderId,
+        provider: BoundedString<64>,
         now: Timestamp,
         body: &[u8],
     ) -> Result<Self, Error> {
         Ok(Self {
             inbox: InlineBytes::new(key.to_bytes())?,
-            provider: BoundedString::new(provider.as_str())?,
+            provider,
             received_at: now,
             body: InlineBytes::new(body.to_vec())?,
             state: ACCEPTED,
@@ -209,6 +403,10 @@ impl WebhookInbox {
             intake: None,
             reply: InlineBytes::new([])?,
         })
+    }
+
+    pub(crate) fn provider(&self) -> &str {
+        self.provider.as_str()
     }
 
     pub(crate) fn body(&self) -> &[u8] {
@@ -285,10 +483,7 @@ impl WebhookInbox {
                 branch_id: self.intake().ok_or(Error::UnknownWebhook)?,
             },
             REJECTED => InboxStatus::Rejected {
-                reason: RejectReason::ALL
-                    .into_iter()
-                    .find(|reason| reason.code() == self.reason)
-                    .ok_or(Error::UnknownWebhook)?,
+                reason: RejectReason::from_code(self.reason).ok_or(Error::UnknownWebhook)?,
             },
             _ => return Err(Error::UnknownWebhook),
         })

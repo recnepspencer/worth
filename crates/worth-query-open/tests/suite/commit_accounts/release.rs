@@ -2,7 +2,8 @@
 use super::super::{
     bookmark_races::race_clock,
     fixture::{
-        config_at, drive_home, grant, Doc, Docs, DriveEdit, FiledIn, Interlude, SeenSize, SCOPE,
+        config_at, drive_home, grant, Doc, Docs, DriveEdit, DriveOp, DriveOps, Interlude, SeenSize,
+        SCOPE,
     },
     posture_isolation::{drive, drive_in, drive_on, refile},
 };
@@ -41,9 +42,7 @@ fn fresh_blind_write_needs_commit_without_branch_entry() {
     let session = home.session(who).unwrap();
     assert!(session.pin().is_err());
     session
-        .act(Run::fresh(who, DriveEdit {}), |w, _| {
-            w.insert(Doc { size: 1 })
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertDoc { size: 1 }))
         .and_then(Acted::executed)
         .unwrap();
 }
@@ -55,29 +54,28 @@ fn query_and_ordered_reads_survive_an_authority_neutral_edge() {
         Some(RunKey::unbounded([17; 32]).with_request([4; 32])),
     ] {
         let (_, editor, _, (_, second, doc)) = drive();
-        let (count, _) = editor
-            .act(
-                {
-                    let request = Run::fresh(editor.principal(), DriveEdit {});
-                    match run {
-                        Some(key) => request.with_request_key(key),
-                        None => request,
-                    }
-                },
-                |w, _| {
-                    let count = w.query(Docs)?.rows().len();
-                    w.edit_ordered(
-                        &[doc],
-                        |read, &id| read.read_field(id, Doc::SIZE),
-                        |stage, size| stage.set(doc, Doc::SIZE, size.unwrap() + 1),
-                    )?;
-                    w.relate::<FiledIn>(doc, second)?;
-                    Ok(count)
-                },
-            )
+        let (out, _) = editor
+            .act({
+                let request = Run::fresh(DriveEdit {
+                    batch: DriveOps {
+                        ops: vec![
+                            DriveOp::CountDocs,
+                            DriveOp::OrderedIncrementDoc { doc },
+                            DriveOp::FileDoc {
+                                doc,
+                                folder: second,
+                            },
+                        ],
+                    },
+                });
+                match run {
+                    Some(key) => request.with_request_key(key),
+                    None => request,
+                }
+            })
             .and_then(Acted::executed)
             .unwrap();
-        assert_eq!(count, 1);
+        assert_eq!(out.read_value, Some(1));
         assert_eq!(editor.pin().unwrap().view(doc).unwrap().size, 8);
     }
 }
@@ -96,10 +94,15 @@ fn a_second_installed_edge_cannot_withhold_the_first_writers_reply() {
                 let writer = other.clone();
                 std::thread::spawn(move || {
                     writer
-                        .act(Run::fresh(writer.principal(), DriveEdit {}), |w, _| {
-                            let hidden = w.insert(Doc { size: 3 })?;
-                            w.relate::<FiledIn>(hidden, second)
-                        })
+                        .act(Run::fresh(DriveEdit {
+                            batch: DriveOps {
+                                ops: vec![DriveOp::InsertFiledDoc {
+                                    scope: None,
+                                    folder: second,
+                                    size: 3,
+                                }],
+                            },
+                        }))
                         .and_then(Acted::executed)
                         .unwrap();
                 })
@@ -109,17 +112,23 @@ fn a_second_installed_edge_cannot_withhold_the_first_writers_reply() {
             }
         })
         .unwrap();
-    let (size, _) = editor
-        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
-            let size = w.get_row(doc)?.unwrap().size;
-            w.relate::<FiledIn>(doc, second)?;
-            Ok(size)
-        })
+    let (out, _) = editor
+        .act(Run::fresh(DriveEdit {
+            batch: DriveOps {
+                ops: vec![
+                    DriveOp::ReadDocRow { doc },
+                    DriveOp::FileDoc {
+                        doc,
+                        folder: second,
+                    },
+                ],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     assert!(!first.load(Ordering::SeqCst));
     assert!(executed.load(Ordering::SeqCst));
-    assert_eq!(size, 7);
+    assert_eq!(out.read_value, Some(7));
 }
 
 #[test]
@@ -129,14 +138,22 @@ fn another_principals_hidden_edge_cannot_change_a_read_handoff() {
         let (_, editor, reader, (_, second, doc)) = drive_on(config_at(clock.clone()));
         let commit = reader.pin().unwrap().commit();
         clock.arm(1, move || {
+            let op = if add_edge {
+                DriveOp::InsertFiledDoc {
+                    scope: None,
+                    folder: second,
+                    size: 1,
+                }
+            } else {
+                DriveOp::InsertDoc {
+                    scope: None,
+                    size: 1,
+                }
+            };
             editor
-                .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
-                    let hidden = w.insert(Doc { size: 1 })?;
-                    if add_edge {
-                        w.relate::<FiledIn>(hidden, second)?;
-                    }
-                    Ok(())
-                })
+                .act(Run::fresh(DriveEdit {
+                    batch: DriveOps { ops: vec![op] },
+                }))
                 .and_then(Acted::executed)
                 .unwrap();
         });
@@ -182,14 +199,22 @@ fn hidden_edges_do_not_change_a_produced_answer_or_publish_a_stale_key() {
                 false => pin.once::<SeenSize>(doc),
             };
             let result = hold.during(ask, || {
+                let op = if add_edge {
+                    DriveOp::InsertFiledDoc {
+                        scope: None,
+                        folder: second,
+                        size: 1,
+                    }
+                } else {
+                    DriveOp::InsertDoc {
+                        scope: None,
+                        size: 1,
+                    }
+                };
                 editor
-                    .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
-                        let hidden = w.insert(Doc { size: 1 })?;
-                        if add_edge {
-                            w.relate::<FiledIn>(hidden, second)?;
-                        }
-                        Ok(())
-                    })
+                    .act(Run::fresh(DriveEdit {
+                        batch: DriveOps { ops: vec![op] },
+                    }))
                     .and_then(Acted::executed)
                     .unwrap();
                 after_edit = Some(worth_query_ops::OpsHome::new(&home).media_counters());
@@ -226,14 +251,22 @@ fn a_hidden_edge_during_history_does_not_stale_the_selected_revision() {
         );
         let pin = reader.pin().unwrap();
         clock.arm(1, move || {
+            let op = if add_edge {
+                DriveOp::InsertFiledDoc {
+                    scope: None,
+                    folder: second,
+                    size: 1,
+                }
+            } else {
+                DriveOp::InsertDoc {
+                    scope: None,
+                    size: 1,
+                }
+            };
             editor
-                .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
-                    let hidden = w.insert(Doc { size: 1 })?;
-                    if add_edge {
-                        w.relate::<FiledIn>(hidden, second)?;
-                    }
-                    Ok(())
-                })
+                .act(Run::fresh(DriveEdit {
+                    batch: DriveOps { ops: vec![op] },
+                }))
                 .and_then(Acted::executed)
                 .unwrap();
         });

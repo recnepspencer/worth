@@ -1,33 +1,30 @@
 use super::*;
-use worth_query_ops::OpsDraftAdvancedExt;
 
 #[test]
 fn a_reference_gate_and_a_deadline_gate_each_guard_the_same_branch() {
     let (time, _home, s) = world();
-    let (face, datum) = s
-        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
-            let model = d.insert(Model { revision: 0 })?;
-            let face = d.insert(Face { model, area: 1 })?;
-            d.name_entity(face, "pick.faces", b"original")?;
-            let target = d.named::<Faces>(face)?;
-            let datum = d.insert(NewDatum { model, target }.build()?)?;
-            d.insert(Term { until: Some(at(1)) })?;
-            Ok((face, datum))
-        })
+    let out = s
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::SeedReferenceAndTerm]).unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0;
+    let (face, datum) = (out.faces[0], out.datums[0]);
     let before = s.branch_head().unwrap();
     let broken = s
-        .act(Run::fresh(s.principal(), Edit {}), |d, _| d.delete(face))
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::DeleteFace { face }]).unwrap(),
+        }))
         .unwrap_err();
     assert_eq!(broken.gate().map(|g| g.gate()), Some(REFERENCES.id()));
     assert_eq!(broken.spec().gate_subject, Some(datum.id()));
     time.advance(Duration::from_micros(1)).unwrap();
     let expired = s
-        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
-            d.set(face, Face::AREA, 2)
-        })
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::SetFaceArea { face, area: 2 }])
+                .unwrap(),
+        }))
         .unwrap_err();
     assert_eq!(expired.gate().map(|g| g.gate()), Some(CURRENT.id()));
     assert_eq!(expired.spec().gate_reason, Some("expired"));
@@ -38,9 +35,10 @@ fn a_reference_gate_and_a_deadline_gate_each_guard_the_same_branch() {
 fn indexed_current_gate_checks_unchanged_rows_on_the_actual_candidate_at_publication() {
     let (time, home, s) = world();
     let term = s
-        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
-            d.insert(Term { until: Some(at(1)) })
-        })
+        .act(Run::fresh(InsertTerm {
+            scope: None,
+            until: Some(at(1)),
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0;
@@ -48,16 +46,21 @@ fn indexed_current_gate_checks_unchanged_rows_on_the_actual_candidate_at_publica
     let writer = home
         .session(principal(&home, "writer", &[Ability::Read, Ability::Write]))
         .unwrap();
-    let denied = writer.act(Run::fresh(writer.principal(), Edit {}), |d, _| {
-        d.rely_on_valid(term)
-    });
+    let denied = writer.act(Run::fresh(Edit {
+        ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::RelyOnTerm { term }]).unwrap(),
+    }));
     assert!(matches!(denied, Err(ref e) if e.code() == "HOST_WITHHELD"));
     let before = s.branch_head().unwrap();
     let ((), staged) = s
-        .prepare_preview::<_, _, _>(
-            Run::fresh(s.principal(), Edit {}),
-            |d, _| d.set(other, Quote::PRICE, 1),
-            |(), _| Ok(()),
+        .prepare_preview(
+            Run::fresh(Edit {
+                ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::SetQuotePrice {
+                    row: other,
+                    price: 1,
+                }])
+                .unwrap(),
+            }),
+            |_, _| Ok(()),
         )
         .and_then(PreparedPreview::settled)
         .unwrap();
@@ -69,7 +72,7 @@ fn indexed_current_gate_checks_unchanged_rows_on_the_actual_candidate_at_publica
         "{error:?}"
     );
     assert_eq!(error.spec().gate_reason, Some("expired"));
-    let hidden = rely(&writer, other, || {}).unwrap_err();
+    let hidden = rely(&writer, other).unwrap_err();
     assert!(
         matches!(&hidden, __e if __e.code() == "AUTHZ_ROWS_OUT_OF_REACH"),
         "{hidden:?}"
@@ -78,14 +81,15 @@ fn indexed_current_gate_checks_unchanged_rows_on_the_actual_candidate_at_publica
     assert_eq!(s.branch_head().unwrap(), before);
     time.advance(Duration::from_micros(1)).unwrap();
     assert_eq!(
-        rely(&s, other, || {}).unwrap_err().gate().map(|g| g.gate()),
+        rely(&s, other).unwrap_err().gate().map(|g| g.gate()),
         Some(CURRENT.id())
     );
-    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
-        d.set(term, Term::UNTIL, None)
-    })
+    s.act(Run::fresh(Edit {
+        ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::SetTermUntil { term, until: None }])
+            .unwrap(),
+    }))
     .unwrap();
-    rely(&s, other, || {}).unwrap();
+    rely(&s, other).unwrap();
 }
 
 #[test]
@@ -118,19 +122,17 @@ fn deadline_trace_matches_disclosure_and_both_seal_samples_even_after_recovery()
         .unwrap();
     let quiet = next(&mut hidden, &[early]);
     time.advance(Duration::from_micros(1)).unwrap();
-    let before = rely(&s, early, || {}).is_ok();
+    let before = rely(&s, early).is_ok();
     let head = s.branch_head().unwrap();
-    let late = rely(&s, early, || {
-        time.advance(Duration::from_micros(1)).unwrap()
-    });
+    let late = rely_with(&s, early, Some(1), false);
     assert!(
         matches!(late, Err(ref e) if e.code() == "REL_LEASE_CHANGED"),
         "{late:?}"
     );
-    let equal = rely(&s, early, || panic!("expired draft"));
+    let equal = rely_with(&s, early, None, true);
     let after_wake = next(&mut d, &[early]);
     time.advance(Duration::from_micros(1)).unwrap();
-    let after = rely(&s, early, || panic!("expired draft"));
+    let after = rely_with(&s, early, None, true);
     assert!(matches!(equal, Err(ref e) if e.code() == "REL_LEASE_CHANGED"));
     assert!(matches!(after, Err(ref e) if e.code() == "REL_LEASE_CHANGED"));
     assert_eq!(s.branch_head().unwrap(), head);

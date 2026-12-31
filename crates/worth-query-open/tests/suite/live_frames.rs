@@ -12,15 +12,19 @@ use worth_query_host::{Acted, Frame, Live, Pace, RowDelta, Run, Session, Snapsho
 use worth_query_ops::Changes;
 
 use super::fixture::{
-    editor_home, part, Cad, Count, Edit, Held, Part, PartCount, PartsAtX, PartsByName, Seen,
+    editor_home, text, Cad, CadOp, CadOps, Count, DeletePart, EditCad, Held, Part, PartCount,
+    PartsAtX, PartsByName, Seen, TextKey,
 };
 use super::one_job::AskOnce;
 
 fn insert(session: &Session<Cad>, name: &str, x: i64, y: i64) -> EntityRef<Part> {
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert(part(name, x, y))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text(name),
+            x,
+            y,
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -32,12 +36,30 @@ pub(super) fn edit<const F: u16>(
     field: worth_query_decl::lowering::FieldRef<Part, i64, F>,
     value: i64,
 ) where
-    Part: worth_query_decl::lowering::WritableField<F>,
+    Part: worth_query_decl::lowering::WritableField<F, crate::suite::fixture::EditCad>,
 {
+    let op = if field.id() == Part::X.id() {
+        CadOp::SetPartX {
+            part: row,
+            x: value,
+        }
+    } else if field.id() == Part::Y.id() {
+        CadOp::SetPartY {
+            part: row,
+            y: value,
+        }
+    } else if field.id() == Part::COST.id() {
+        CadOp::SetPartCost {
+            part: row,
+            cost: value,
+        }
+    } else {
+        panic!("unsupported part field in live_frames::edit");
+    };
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.set(row, field, value)
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps { ops: vec![op] },
+        }))
         .and_then(Acted::executed)
         .unwrap();
 }
@@ -130,7 +152,7 @@ fn applying_every_frame_rebuilds_the_page_a_fresh_query_reads() {
     assert_eq!(page.poll(), Seen::Rows(2));
     assert_eq!(rebuilt(&page, &editor), [a.id(), b.id()]);
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| w.delete(a))
+        .act(Run::fresh(DeletePart { part: a }))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(page.poll(), Seen::Rows(2));
@@ -256,7 +278,7 @@ fn row_schedule_follows_the_accepted_pin_across_skips_and_failed_siblings() {
     assert_eq!(rows.len(), 1);
     let next = held.shown();
     assert_eq!(schedule(next, row), 2);
-    let missing = EntityRef::keyed(super::fixture::SCOPE, b"missing");
+    let missing = EntityRef::keyed(super::fixture::SCOPE, &TextKey(text("missing"))).unwrap();
     let failed = next.pin().once::<PartCount>(Count::X(missing));
     assert!(
         matches!(failed, Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound),
@@ -277,22 +299,35 @@ fn row_schedule_follows_the_accepted_pin_across_skips_and_failed_siblings() {
 #[test]
 fn edge_only_commit_changes_the_neighbor_producer() {
     use super::ordered_demands::program::{
-        assembly, edit, solid, workers, Assembly, Contact, Gauge, Measure,
+        apply, assembly, f, workers, Assembly, AssemblyOp, Gauge, Measure,
     };
     let (home, s) = assembly(workers(0));
     let supplier = home
         .session(super::fixture::entrant(&home, "supplier"))
         .unwrap();
     let mut hidden = supplier.live_display().unwrap();
-    let (a, b) = edit(&s, |w| {
-        Ok((w.insert(solid(1., 1))?, w.insert(solid(2., 23))?))
-    });
+    let res = apply(
+        &s,
+        vec![
+            AssemblyOp::InsertSolid {
+                scope: None,
+                x: f(1.),
+                height: 1,
+            },
+            AssemblyOp::InsertSolid {
+                scope: None,
+                x: f(2.),
+                height: 23,
+            },
+        ],
+    );
+    let (a, b) = (res[0], res[1]);
     let count = |v: &Shown<Assembly>| v.pin().once::<Measure>(Gauge::Touching(a)).unwrap();
     let mut d = s.live_display().unwrap();
     install(&mut d);
     let before = count(d.shown().unwrap());
     install(&mut hidden);
-    edit(&s, |w| w.relate::<Contact>(a, b));
+    apply(&s, vec![AssemblyOp::RelateContact { from: a, to: b }]);
     assert!(matches!(hidden.poll().unwrap(), DisplayFrame::Quiet));
     let offer = offered(&mut d);
     let DisplayChange::Step { rows, edges, .. } = offer.change() else {
@@ -302,7 +337,7 @@ fn edge_only_commit_changes_the_neighbor_producer() {
     assert_eq!(edges.len(), 1);
     let linked = count(offer.shown());
     assert_eq!(d.accept(offer).unwrap(), Accepted::Shown);
-    edit(&s, |w| w.unrelate::<Contact>(a, b));
+    apply(&s, vec![AssemblyOp::UnrelateContact { from: a, to: b }]);
     assert!(matches!(hidden.poll().unwrap(), DisplayFrame::Quiet));
     let removed = offered(&mut d);
     assert_eq!(

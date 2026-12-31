@@ -3,11 +3,11 @@
 use super::*;
 use crate::suite::fixture::{config, text};
 use crate::suite::graph_walks::program::{
-    edit as graph_edit, graph_home, nodes, Around, Degree, Node, Tag,
+    act as graph_act, graph_home, Around, Degree, DeleteTag, InsertManyTags, SeedNodeAndTwoTags,
+    SetNodeLabel, SetTagName,
 };
 use crate::suite::ordered_demands::program::{brought, built};
 use std::sync::{Arc, Mutex};
-use worth_query_decl::ScopeKey;
 use worth_query_host::SnapshotRead;
 
 mod accumulation;
@@ -16,13 +16,15 @@ mod accumulation;
 /// rows, once a first one has made the comparison they share.
 fn checked_after(count: usize) -> u64 {
     let (home, s) = assembly(workers(0));
-    let ids = edit(&s, |d| {
-        (0..64)
-            .map(|_| d.insert(solid(50., 9)))
-            .collect::<Result<Vec<_>, _>>()
-    });
+    let ids = apply(
+        &s,
+        vec![AssemblyOp::ImportChain {
+            count: 64,
+            link_chain: false,
+        }],
+    );
     assert_eq!(sweep(&home, &s, &ids).len(), 64);
-    import(&s, count, |_| Ok(()));
+    import(&s, count, vec![]);
     assert!(sweep(&home, &s, &ids[..1]).is_empty());
     let hits = worth_query_ops::OpsHome::new(&home)
         .memo_stats()
@@ -68,11 +70,13 @@ fn reread_among(count: usize) -> u64 {
         brought,
     );
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    *rows.lock().unwrap() = edit(&s, |d| {
-        (0..count)
-            .map(|_| d.insert(solid(50., 9)))
-            .collect::<Result<Vec<_>, _>>()
-    });
+    *rows.lock().unwrap() = apply(
+        &s,
+        vec![AssemblyOp::ImportChain {
+            count: u32::try_from(count).unwrap(),
+            link_chain: false,
+        }],
+    );
     s.pin().unwrap().once::<Measure>(Gauge::Key(0)).unwrap();
     *bytes.lock().unwrap()
 }
@@ -86,16 +90,7 @@ fn reading_a_row_again_costs_the_same_in_a_run_that_read_ten_times_the_rows() {
 #[test]
 fn a_large_import_keeps_named_rows_warm_until_their_fields_change() {
     let (home, editor, reader) = graph_home();
-    let (node, tag, other) = graph_edit(&editor, |w| {
-        let node = nodes(w, ScopeKey::DEFAULT, 1)?[0];
-        Ok((
-            node,
-            w.insert(Tag { name: text("old") })?,
-            w.insert(Tag {
-                name: text("initial"),
-            })?,
-        ))
-    });
+    let (node, tag, other) = graph_act(&editor, SeedNodeAndTwoTags {});
     let observe = || {
         let pin = reader.pin().unwrap();
         let ask = |around| {
@@ -109,9 +104,13 @@ fn a_large_import_keeps_named_rows_warm_until_their_fields_change() {
     assert_eq!(observe(), ([true, true], 2, 3));
     // 90,000 rows move more than the 262,144 cells a comparison names.
     for _ in 0..9 {
-        graph_edit(&editor, |w| {
-            (0..10_000).try_for_each(|_| w.insert(Tag { name: text("new") }).map(drop))
-        });
+        graph_act(
+            &editor,
+            InsertManyTags {
+                count: 10_000,
+                name: text("new"),
+            },
+        );
     }
     assert_eq!(
         observe(),
@@ -119,14 +118,32 @@ fn a_large_import_keeps_named_rows_warm_until_their_fields_change() {
         "the import left both rows alone"
     );
     // The tag question observes both identities but reads only tag's name.
-    graph_edit(&editor, |w| w.set(other, Tag::NAME, text("changed")));
+    graph_act(
+        &editor,
+        SetTagName {
+            tag: other,
+            name: text("changed"),
+        },
+    );
     assert_eq!(observe(), ([false, false], 2, 3));
-    graph_edit(&editor, |w| w.set(tag, Tag::NAME, text("changed")));
+    graph_act(
+        &editor,
+        SetTagName {
+            tag,
+            name: text("changed"),
+        },
+    );
     assert_eq!(observe(), ([false, true], 2, 7));
     assert_eq!(observe(), ([false, false], 2, 7));
-    graph_edit(&editor, |w| w.set(node, Node::LABEL, text("moved")));
+    graph_act(
+        &editor,
+        SetNodeLabel {
+            node,
+            label: text("moved"),
+        },
+    );
     assert_eq!(observe(), ([true, false], 5, 7));
-    graph_edit(&editor, |w| w.delete(other));
+    graph_act(&editor, DeleteTag { tag: other });
     assert_eq!(observe(), ([false, true], 5, 7));
     assert_eq!(observe(), ([false, false], 5, 7));
 }

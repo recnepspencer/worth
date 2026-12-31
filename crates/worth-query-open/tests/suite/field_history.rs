@@ -2,52 +2,61 @@
 
 use crate::suite::fixture::cad;
 use worth_query_decl::PurposeId;
-use worth_query_host::{Acted, Error, GrantTarget, HomeId, Run, RunKey, SnapshotRead, MAIN};
+use worth_query_host::{Acted, GrantTarget, HomeId, Run, RunKey, SnapshotRead, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 use super::fixture::{
-    clock, editor_home, grant, part, principal, ApplyBatch, Cad, Edit, Part, EDITOR, VIEWER,
+    clock, config, editor_home, grant, open_on_with_hooks, principal, text, ApplyBatch, Cad,
+    CadHooks, Part, SetPartX, EDITOR, VIEWER,
 };
+use std::sync::atomic::Ordering;
 
 #[test]
 fn a_head_move_during_the_draft_refuses_the_whole_write_without_retry() {
-    let (home, editor) = editor_home();
-    let who = editor.principal();
+    let hooks = CadHooks::default();
+    let home = open_on_with_hooks(RamMedia::new(&RamDisk::new()), config(), hooks.clone());
+    let who = principal(&home, "editor", EDITOR);
+    let editor = home.session(who).unwrap();
     let peer = home.session(who).unwrap();
     let initial = *editor.durable_shown().unwrap().head();
     let (row, _) = editor
-        .act(
-            worth_query_host::Run::reviewed(
-                &initial,
-                RunKey::unbounded([1; 32]),
-                who,
-                ApplyBatch {},
-            ),
-            |w, _| {
-                w.summary("created");
-                w.insert(part("entry", 0, 0))
+        .act(worth_query_host::Run::reviewed(
+            &initial,
+            RunKey::unbounded([1; 32]),
+            ApplyBatch {
+                summary: Some(text("created")),
+                insert_name: Some(text("entry")),
+                insert_x: Some(0),
+                insert_y: Some(0),
+                ..ApplyBatch::empty()
             },
-        )
+        ))
         .and_then(Acted::executed)
         .unwrap();
+    let row = row.unwrap();
     let expected = *editor.durable_shown().unwrap().head();
-    let mut attempts = 0;
-    let refused = editor.try_act::<_, _, Error>(
-        worth_query_host::Run::reviewed(&expected, RunKey::unbounded([2; 32]), who, ApplyBatch {}),
-        |w, _| {
-            attempts += 1;
-            w.set(row, Part::Y, 20)?;
-            peer.act(Run::fresh(who, Edit {}), |other, _| {
-                other.set(row, Part::X, 10)
-            })?
-            .executed()?;
-            Ok(())
+    hooks.apply_batch_calls.store(0, Ordering::SeqCst);
+    let peer_home = home.clone();
+    hooks.arm_step(move |_| {
+        let peer_s = peer_home.session(who).unwrap();
+        peer_s
+            .act(Run::fresh(SetPartX { part: row, x: 10 }))
+            .and_then(Acted::executed)
+            .unwrap();
+    });
+    let refused = editor.act(worth_query_host::Run::reviewed(
+        &expected,
+        RunKey::unbounded([2; 32]),
+        ApplyBatch {
+            set_part: Some(row),
+            set_y: Some(20),
+            ..ApplyBatch::empty()
         },
-    );
+    ));
     assert!(matches!(refused, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"));
-    assert_eq!(attempts, 1);
+    assert_eq!(hooks.apply_batch_calls.load(Ordering::SeqCst), 1);
     let now = editor.pin().unwrap();
     let read = now.view(row).unwrap();
     assert_eq!((read.x, read.y), (10, 0));
@@ -68,17 +77,31 @@ fn a_head_move_during_the_draft_refuses_the_whole_write_without_retry() {
             .timestamp()
     );
     assert!(matches!(
-        editor.act(worth_query_host::Run::reviewed(&expected, RunKey::unbounded([2; 32]), who, ApplyBatch {}),
-            |_, _| -> Result<(), Error> { panic!("stale draft ran") }
-        ),
-        Err(ref e) if e.code() == "REL_HEAD_MOVED"));
+        editor.act(worth_query_host::Run::reviewed(
+            &expected,
+            RunKey::unbounded([2; 32]),
+            ApplyBatch {
+                panic_if_ran: true,
+                ..ApplyBatch::empty()
+            },
+        )),
+        Err(ref e) if e.code() == "REL_HEAD_MOVED"
+    ));
     let token = *editor.durable_shown().unwrap().head();
     let other = editor.branches().create("other").unwrap();
     peer.branches().switch(other).unwrap();
     assert!(matches!(
-        peer.act(worth_query_host::Run::reviewed(&token, RunKey::unbounded([3; 32]), who, ApplyBatch {}),  |w, _| w
-            .set(row, Part::X, 42)),
-        Err(ref e) if e.code() == "REL_HEAD_MOVED"));
+        peer.act(worth_query_host::Run::reviewed(
+            &token,
+            RunKey::unbounded([3; 32]),
+            ApplyBatch {
+                set_part: Some(row),
+                set_x: Some(42),
+                ..ApplyBatch::empty()
+            },
+        )),
+        Err(ref e) if e.code() == "REL_HEAD_MOVED"
+    ));
     assert_eq!(peer.pin().unwrap().view(row).unwrap().x, 10);
 }
 
@@ -124,11 +147,8 @@ fn resize(
     doc: worth_query_decl::EntityRef<super::fixture::Doc>,
     size: i64,
 ) {
-    use super::fixture::{Doc, DriveEdit};
     editor
-        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
-            w.set(doc, Doc::SIZE, size)
-        })
+        .act(Run::fresh(crate::suite::fixture::SetDocSize { doc, size }))
         .and_then(Acted::executed)
         .unwrap();
 }

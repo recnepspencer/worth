@@ -13,8 +13,8 @@ use worth_query_open::LocalKmsProvider;
 use worth_query_ops::{EffectPosture, MemoSweepLimits};
 
 use super::fixture::{
-    grant, guarded_home, issuer, part, principal, text, Cad, Edit, Part, PartsByName, Unit, Vault,
-    EDITOR, SCOPE,
+    grant, guarded_home, issuer, principal, text, Cad, CadOp, CadOps, EditCad, InsertPart, Part,
+    PartsByName, SetPartXTransition, Unit, Vault, EDITOR, SCOPE,
 };
 
 /// A home with one part and one vault, written by an editor, and a
@@ -37,33 +37,48 @@ fn world(deleted: bool) -> World {
     let editor = home
         .session(principal(&home, "editor", &abilities))
         .unwrap();
-    let ((part, vault), _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            let vault = Vault {
-                label: text("v"),
-                pin: None,
-                drawing: None,
-            };
-            Ok((w.insert(part("bolt", 1, 1))?, w.insert(vault)?))
-        })
+    let (res, _) = editor
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![
+                    CadOp::InsertPart {
+                        scope: None,
+                        name: text("bolt"),
+                        x: 1,
+                        y: 1,
+                        cost: None,
+                        notes: None,
+                    },
+                    CadOp::InsertVault {
+                        scope: None,
+                        label: text("v"),
+                    },
+                ],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let (part, vault) = (res.parts[0], res.vaults[0]);
     let commit = editor.pin().unwrap().commit();
     let feature = editor.branches().create("feature").unwrap();
     editor.branches().switch(feature).unwrap();
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(super::fixture::part("nut", 2, 2))
-        })
+        .act(Run::fresh(InsertPart {
+            scope: None,
+            name: text("nut"),
+            x: 2,
+            y: 2,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     editor.branches().switch(MAIN).unwrap();
     if deleted {
         editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                w.delete(part)?;
-                w.delete(vault)
-            })
+            .act(Run::fresh(EditCad {
+                batch: CadOps {
+                    ops: vec![CadOp::DeletePart { part }, CadOp::DeleteVault { vault }],
+                },
+            }))
             .and_then(Acted::executed)
             .unwrap();
     }
@@ -144,21 +159,18 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
         FrontDoorOp::Subscribe => outcome(session.changes()),
         FrontDoorOp::Act => outcome(
             session
-                .act(Run::fresh(part, Edit {}), |w, _| w.set(part, Part::X, 9))
+                .act(Run::fresh(crate::suite::fixture::SetPartX { part, x: 9 }))
                 .and_then(Acted::executed),
         ),
-        FrontDoorOp::Transition => {
-            outcome(worth_query_ops::OpsHome::new(home).with_program_transition(
-                session.principal(),
-                MAIN,
-                |w| w.set(part, Part::X, 9),
-            ))
-        }
+        FrontDoorOp::Transition => outcome(worth_query_ops::OpsHome::new(home).run_transition(
+            session.principal(),
+            MAIN,
+            SetPartXTransition { part, x: 9 },
+        )),
         FrontDoorOp::KeyedRun => outcome(
             session.act(
-                Run::fresh(session.principal(), Edit {})
+                Run::fresh(crate::suite::fixture::SetPartX { part, x: 9 })
                     .with_request_key(RunKey::unbounded([1; 32]).with_request([2; 32])),
-                |w, _| w.set(part, Part::X, 9),
             ),
         ),
         FrontDoorOp::HomeRows => {

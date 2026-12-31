@@ -1,6 +1,8 @@
 //! Replacing a row preserves disclosed content without granting a digest probe.
 
-use super::{editor_home, empty, principal, read_all, text, upload, vault_with, Edit, Run, Vault};
+use super::{
+    editor_home, principal, read_all, text, upload, vault_with, CadOp, CadOps, EditCad, Run, Vault,
+};
 use worth_query_decl::Ability;
 use worth_query_host::SnapshotRead;
 
@@ -15,22 +17,28 @@ fn row_and_field_edits_keep_disclosed_blobs_but_cannot_copy_another() {
         else {
             panic!("the editor sees the drawing")
         };
-        editor.act(Run::fresh(vault, Edit {}), |draft, _| {
-            draft.put(
-                vault,
-                Vault {
-                    label: text("renamed"),
-                    drawing,
-                    ..empty()
-                },
-            )
-        })
+        editor.act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![
+                    CadOp::SetVaultLabel {
+                        vault,
+                        label: text("renamed"),
+                    },
+                    CadOp::SetVaultDrawing { vault, drawing },
+                ],
+            },
+        }))
     };
     replace(vault).unwrap().executed().unwrap();
     editor
-        .act(Run::fresh(other, Edit {}), |draft, _| {
-            draft.set(other, Vault::LABEL, text("renamed"))
-        })
+        .act(Run::fresh(crate::suite::fixture::EditCad {
+            batch: crate::suite::fixture::CadOps {
+                ops: vec![crate::suite::fixture::CadOp::SetVaultLabel {
+                    vault: other,
+                    label: text("renamed"),
+                }],
+            },
+        }))
         .unwrap()
         .executed()
         .unwrap();
@@ -64,9 +72,17 @@ fn replacing_a_withheld_blob_refuses_equal_and_unequal_guesses_identically() {
             panic!("the editor sees the drawing")
         };
         let error = blind
-            .act(Run::fresh(vault, Edit {}), |draft, _| {
-                draft.put(vault, Vault { drawing, ..empty() })
-            })
+            .act(Run::fresh(EditCad {
+                batch: CadOps {
+                    ops: vec![
+                        CadOp::SetVaultLabel {
+                            vault,
+                            label: text("v"),
+                        },
+                        CadOp::SetVaultDrawing { vault, drawing },
+                    ],
+                },
+            }))
             .unwrap_err();
         assert_eq!(error.spec().code, "STORE_LEASE_MISSING");
         format!("{error:?}")
@@ -92,9 +108,14 @@ fn a_scope_move_keeps_blob_content_and_transfers_disclosure_without_another_uplo
     assert_eq!(read_all(&old, vault), b"retained");
     assert!(!reader.pin().unwrap().exists(vault).unwrap());
     editor
-        .act(Run::fresh(vault, Edit {}), |draft, _| {
-            draft.move_scope(vault, scope)
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::MoveVaultScope {
+                    vault,
+                    scope: scope.get(),
+                }],
+            },
+        }))
         .unwrap()
         .executed()
         .unwrap();

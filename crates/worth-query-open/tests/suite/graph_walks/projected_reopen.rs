@@ -1,7 +1,8 @@
 use super::super::fixture::{config, observed, principal, text, Memo, EDITOR};
-use super::program::{edit, nodes, walked, Graph, LabelLength, Link, Node};
+use super::program::{
+    act, walked, Graph, LabelLength, RelateLink, SeedSortedLink, SetNodeLabel, SetNodeWeight,
+};
 use crate::suite::one_job::{AskOnce, SaveOnce};
-use worth_query_decl::ScopeKey;
 use worth_query_host::Home;
 use worth_query_open::{RamDisk, RamMedia};
 
@@ -15,13 +16,7 @@ fn a_strict_subset_batch_projection_survives_reopen() {
     let home = open();
     let who = principal(&home, "editor", EDITOR);
     let editor = home.session(who).unwrap();
-    let rows = edit(&editor, |w| {
-        let mut v = nodes(w, ScopeKey::DEFAULT, 4)?;
-        // Keep the prefix fixed as later targets enter the batch.
-        v[1..].sort_by_key(|id| id.id());
-        w.relate::<Link>(v[0], v[1])?;
-        Ok(v)
-    });
+    let rows = act(&editor, SeedSortedLink {});
     let read = |home: &Home<Graph>, save: bool| {
         observed(home, || {
             let pin = home.session(who).unwrap().pin().unwrap();
@@ -45,15 +40,37 @@ fn a_strict_subset_batch_projection_survives_reopen() {
         writes
     );
     let editor = home.session(who).unwrap();
-    edit(&editor, |w| w.set(rows[1], Node::WEIGHT, 42));
+    act(
+        &editor,
+        SetNodeWeight {
+            node: rows[1],
+            weight: 42,
+        },
+    );
     assert_eq!(read(&home, false), (2, Memo::Reused));
-    edit(&editor, |w| w.relate::<Link>(rows[0], rows[2]));
+    act(
+        &editor,
+        RelateLink {
+            from: rows[0],
+            to: rows[2],
+        },
+    );
     assert_eq!(read(&home, false), (3, Memo::Produced));
-    edit(&editor, |w| w.relate::<Link>(rows[0], rows[3]));
+    act(
+        &editor,
+        RelateLink {
+            from: rows[0],
+            to: rows[3],
+        },
+    );
     assert_eq!(read(&home, false), (3, Memo::Reused));
-    edit(&home.session(who).unwrap(), |w| {
-        w.set(rows[1], Node::LABEL, text("updated"))
-    });
+    act(
+        &home.session(who).unwrap(),
+        SetNodeLabel {
+            node: rows[1],
+            label: text("updated"),
+        },
+    );
     assert_eq!(read(&home, false), (8, Memo::Produced));
     assert_eq!(read(&home, false), (8, Memo::Reused));
 }

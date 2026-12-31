@@ -1,7 +1,7 @@
 //! Inspect a Workshop order before landing, including its settled line total.
 
 use std::sync::Arc;
-use worth_query_decl::{Ability, Label, Principal, Rights, Timestamp};
+use worth_query_decl::{Ability, BoundedVec, Label, Rights, Timestamp};
 use worth_query_host::{
     Acted, BranchId, Error, Grant, GrantTarget, Home, HomeId, RefusalKind, Run, Session, Side,
     SnapshotRead, MAIN,
@@ -11,25 +11,37 @@ use worth_query_open::{
     HomeConfig, ManualClock, OpenReport, RamDisk, RamMedia,
 };
 use worth_workshop::{
-    line_key, line_ref, line_scope, order_key, order_ref, order_scope, workshop_home, AcceptPrice,
-    DraftOrder, PoLine, PoLines, PurchaseOrder, Sku, Workshop,
+    line_ref, line_scope, order_ref, order_scope, workshop_home, AcceptPrice, DraftLine,
+    DraftOrder, PoLine, PoLines, PurchaseOrder, RevisePrice, ReviseQuantity, Sku, Workshop,
 };
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-struct NoStepUp;
-impl FreshAuthenticator for NoStepUp {
-    type Credential = ();
-    fn authenticate(&self, _: FreshAuthRequest<'_>, _: &()) -> Option<AuthenticatedEvent> {
-        None
+pub(super) struct AcceptAll;
+impl FreshAuthenticator for AcceptAll {
+    type Credential = u64;
+    fn authenticate(&self, _req: FreshAuthRequest<'_>, cred: &u64) -> Option<AuthenticatedEvent> {
+        Some(AuthenticatedEvent::new(
+            *cred,
+            Timestamp::from_unix_micros(1),
+        ))
     }
 }
 
-pub(super) fn open(disk: &RamDisk) -> Test<(Home<Workshop>, OpenReport)> {
+pub(super) fn open_with_issuer(
+    disk: &RamDisk,
+) -> Test<(Home<Workshop>, Arc<FreshAuthIssuer<AcceptAll>>, OpenReport)> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
+    let issuer = Arc::new(FreshAuthIssuer::new(AcceptAll));
     let config = HomeConfig::new(HomeId::from_bytes([3; 16]), clock, CursorKey::new([7; 32]))
-        .action_issuer::<AcceptPrice, _>(&FreshAuthIssuer::new(NoStepUp));
-    Ok(workshop_home(RamMedia::new(disk), config).open()?)
+        .action_issuer::<AcceptPrice, _>(&issuer);
+    let (home, report) = workshop_home(RamMedia::new(disk), config).open()?;
+    Ok((home, issuer, report))
+}
+
+pub(super) fn open(disk: &RamDisk) -> Test<(Home<Workshop>, OpenReport)> {
+    let (home, _, report) = open_with_issuer(disk)?;
+    Ok((home, report))
 }
 
 pub(super) fn buyer(home: &Home<Workshop>, name: &str) -> Test<Session<Workshop>> {
@@ -64,52 +76,37 @@ pub(super) fn buyer(home: &Home<Workshop>, name: &str) -> Test<Session<Workshop>
 }
 
 pub(super) fn draft(actor: &Session<Workshop>) -> Test {
-    let who = actor.principal();
     actor
-        .act(Run::fresh(who, DraftOrder {}), |d, _| {
-            d.in_scope(order_scope());
-            let po = d.insert_keyed(
-                &order_key(1),
-                PurchaseOrder {
-                    number: 1,
-                    buyer: Principal::new(who),
-                    supplier: Label::new("Acme")?,
-                    erp_status: 0,
-                    shipment: 0,
-                    shipment_seq: 0,
-                    budget_cents: 500,
-                    internal_note: Label::new("stock")?,
+        .act(Run::fresh(DraftOrder {
+            number: 1,
+            supplier: Label::new("Acme")?,
+            budget_cents: 500,
+            internal_note: Label::new("stock")?,
+            lines: BoundedVec::new(vec![
+                DraftLine {
+                    sku: Sku::new("washer")?,
+                    quantity: 1,
+                    unit_price_cents: 10,
                 },
-            )?;
-            d.in_scope(line_scope());
-            for line in [1, 2] {
-                d.insert_keyed(
-                    &line_key(1, line),
-                    PoLine {
-                        po,
-                        number: 1,
-                        line,
-                        sku: Sku::new("washer")?,
-                        quantity: 1,
-                        unit_price_cents: 10,
-                        approved_unit_price_cents: 10,
-                        line_total_cents: 0,
-                    },
-                )?;
-            }
-            Ok(())
-        })
-        .and_then(Acted::executed)?;
+                DraftLine {
+                    sku: Sku::new("washer")?,
+                    quantity: 1,
+                    unit_price_cents: 10,
+                },
+            ])?,
+        }))?
+        .executed()?;
     Ok(())
 }
 
 fn quantity(actor: &Session<Workshop>, branch: BranchId, line: u64, n: i64) -> Test {
     actor.branches().switch(branch)?;
-    let row = line_ref(1, line);
+    let row = line_ref(1, line)?;
     actor
-        .act(Run::fresh(row, DraftOrder {}), |d, _| {
-            d.set(row, PoLine::QUANTITY, n)
-        })
+        .act(Run::fresh(ReviseQuantity {
+            line: row,
+            quantity: n,
+        }))
         .and_then(Acted::executed)?;
     actor.branches().switch(MAIN)?;
     Ok(())
@@ -145,12 +142,13 @@ fn settled_inspection_creates_no_branch_wal_or_memo_even_after_crash() -> Test {
     assert_eq!(conflict.matches_field(PoLine::UNIT_PRICE_CENTS), None);
     assert_eq!(
         conflict.matches_field(PoLine::QUANTITY),
-        Some(line_ref(1, 1))
+        Some(line_ref(1, 1)?)
     );
     assert!(res.with_candidate(|_| Ok(())).is_err());
     res.resolve(conflict, Side::Source)?;
+    let line1 = line_ref(1, 1)?;
     let summary = res.with_candidate(|preview| {
-        let line = preview.row(line_ref(1, 1))?;
+        let line = preview.row(line1)?;
         Ok((
             line.quantity,
             line.line_total_cents,
@@ -158,7 +156,7 @@ fn settled_inspection_creates_no_branch_wal_or_memo_even_after_crash() -> Test {
         ))
     })?;
     assert_eq!(summary, (7, 70, 2));
-    assert_eq!(actor.pin()?.row(line_ref(1, 1))?.quantity, 4);
+    assert_eq!(actor.pin()?.row(line1)?.quantity, 4);
     assert_eq!(branches.list("")?, before);
     assert_eq!(worth_query_ops::OpsHome::new(&home).memo_stats()?, memo);
     assert_eq!(
@@ -173,7 +171,7 @@ fn settled_inspection_creates_no_branch_wal_or_memo_even_after_crash() -> Test {
     let actor = home.session(who)?;
     assert_eq!(actor.branches().list("")?, before);
     assert_eq!(actor.pin()?.commit(), head);
-    assert_eq!(actor.pin()?.row(line_ref(1, 1))?.line_total_cents, 40);
+    assert_eq!(actor.pin()?.row(line1)?.line_total_cents, 40);
     Ok(())
 }
 
@@ -223,9 +221,10 @@ fn candidate_equals_landed_disclosure_on_all_three_paths() -> Test {
         for c in review.conflicts() {
             res.resolve(c, Side::Source)?;
         }
+        let order1 = order_ref(1)?;
         macro_rules! disclosed_rows {
             ($snapshot:expr) => {{
-                let o = $snapshot.view(order_ref(1))?;
+                let o = $snapshot.view(order1)?;
                 let order = (
                     o.number,
                     o.buyer,
@@ -274,7 +273,8 @@ fn disclosed(hidden_conflict: bool) -> Test<(i64, i64, bool, usize)> {
     let owner = buyer(&home, "owner")?;
     let viewer = buyer(&home, "viewer")?;
     draft(&owner)?;
-    let hidden = line_ref(1, 2);
+    let hidden = line_ref(1, 2)?;
+    let line1 = line_ref(1, 1)?;
     home.govern(|tx| {
         tx.grant(&Grant::deny(
             worth_query_host::grant_named(b"private"),
@@ -295,7 +295,7 @@ fn disclosed(hidden_conflict: bool) -> Test<(i64, i64, bool, usize)> {
     assert!(review.conflicts().is_empty());
     let choices = review.clone_merge()?;
     let result = choices.with_candidate(|p| {
-        let row = p.row(line_ref(1, 1))?;
+        let row = p.row(line1)?;
         Ok((
             row.quantity,
             row.line_total_cents,

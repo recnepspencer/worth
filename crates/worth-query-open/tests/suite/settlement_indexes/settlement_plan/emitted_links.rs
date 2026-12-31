@@ -10,30 +10,28 @@ fn the_last_deletion_empties_the_range() {
     for reverse in [false, true] {
         let calls = Arc::<[AtomicUsize; 3]>::default();
         let (_home, s) = ranges(calls.clone());
-        let who = s.principal();
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(Track {
-                calendar: 1,
-                support: 2,
-            })
-        })
+        let _who = s.principal();
+        s.act(Run::fresh(Edit::one(TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 1,
+            support: 2,
+        })))
         .and_then(Acted::executed)
         .unwrap();
         calls[2].store(0, SeqCst);
-        let ((track, a, b), _) = s
-            .act(Run::fresh(who, Edit {}), |d, _| {
-                let track = d.insert(Track {
+        let (out, _) = s
+            .act(Run::fresh(Edit::ops(vec![
+                TimetableOp::InsertTrack {
+                    scope: None,
                     calendar: 1,
                     support: 0,
-                })?;
-                Ok((
-                    track,
-                    d.insert(booking(track, 0, 0, 12, 0.1))?,
-                    d.insert(booking(track, 1, 0, 12, 0.1))?,
-                ))
-            })
+                },
+                booking_on_op(0, 0, 0, 12, 0.1),
+                booking_on_op(0, 1, 0, 12, 0.1),
+            ])))
             .and_then(Acted::executed)
             .unwrap();
+        let (track, a, b) = (out.tracks[0], out.bookings[0], out.bookings[1]);
         let mut trace = Vec::new();
         let mut answers = Vec::new();
         for (i, remove) in [
@@ -45,9 +43,11 @@ fn the_last_deletion_empties_the_range() {
         .enumerate()
         {
             if let Some(id) = remove {
-                s.act(Run::fresh(who, Edit {}), |d, _| d.delete(id))
-                    .and_then(Acted::executed)
-                    .unwrap();
+                s.act(Run::fresh(Edit::one(TimetableOp::DeleteBooking {
+                    booking: id,
+                })))
+                .and_then(Acted::executed)
+                .unwrap();
             }
             let seen = s.pin().unwrap().output::<Count>(track).unwrap().unwrap();
             let runs = calls[0].swap(0, SeqCst);
@@ -76,23 +76,21 @@ fn the_last_deletion_empties_the_range() {
 fn an_empty_range_is_still_a_dependency() {
     let calls = Arc::<[AtomicUsize; 3]>::default();
     let (_home, s) = ranges(calls.clone());
-    let who = s.principal();
-    let (track, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(Track {
-                calendar: 1,
-                support: 0,
-            })
-        })
+    let _who = s.principal();
+    let (out, _) = s
+        .act(Run::fresh(Edit::one(TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 1,
+            support: 0,
+        })))
         .and_then(Acted::executed)
         .unwrap();
+    let track = out.tracks[0];
     assert_eq!(s.pin().unwrap().output::<Count>(track).unwrap(), Some(0));
     calls[0].store(0, SeqCst);
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.insert(booking(track, 1, 0, 12, 0.1))
-    })
-    .and_then(Acted::executed)
-    .unwrap();
+    s.act(Run::fresh(Edit::one(booking_op(track, 1, 0, 12, 0.1))))
+        .and_then(Acted::executed)
+        .unwrap();
     assert_eq!(calls[0].load(SeqCst), 1);
     assert_eq!(s.pin().unwrap().output::<Count>(track).unwrap(), Some(1));
 }
@@ -123,22 +121,22 @@ fn an_unranked_emitted_link_requires_a_completed_writer_even_on_a_miss() {
             .0;
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
-    let ((track, id), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
+    let (out, _) = s
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 0,
-            })?;
-            Ok((track, d.insert(booking(track, 0, 0, 12, 0.1))?))
-        })
+            },
+            booking_on_op(0, 0, 0, 12, 0.1),
+        ])))
         .and_then(Acted::executed)
         .unwrap();
+    let (track, id) = (out.tracks[0], out.bookings[0]);
     let before = s.pin().unwrap();
     assert_eq!(before.output::<Assigned>(id).unwrap(), Some(1));
     assert_eq!(calls.load(SeqCst), 1);
-    let result = s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.insert(booking(track, 1, 0, 12, 0.1))
-    });
+    let result = s.act(Run::fresh(Edit::one(booking_op(track, 1, 0, 12, 0.1))));
     assert!(
         matches!(
             &result,

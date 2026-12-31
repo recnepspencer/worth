@@ -7,10 +7,12 @@ use super::fixture::{config, principal, OWNER, SCOPE};
 use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, WorthAction, WorthEntity,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, WorthEntity,
     WorthProducer, WorthQuery,
 };
-use worth_query_host::{Acted, BranchId, CommitId, Error, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{
+    Acted, BranchId, CommitId, Draft, Error, Home, Run, Session, SnapshotRead, MAIN,
+};
 use worth_query_open::{ExecutionRequestPolicy, RamDisk, RamMedia};
 
 mod merge_steps;
@@ -59,20 +61,52 @@ pub struct Shape;
 #[worth(name = "drive.annotate", subject = Dimension, output = u64, reads(Dimension::VALUE))]
 pub struct Annotate;
 
-#[derive(WorthAction)]
-#[worth(name = "drive.edit", writes(Machine, Settings, Feature))]
-pub struct Edit {}
-
 #[derive(WorthQuery)]
 #[worth(name = "drive.dimensions", from = Dimension, public, order_by(value))]
 pub struct Dimensions;
+
+#[worth_query_host::action(name = "drive.core.act_set", writes(Settings::WIDTH, Settings::TRAVEL))]
+pub fn act_set(
+    d: &mut Draft<'_, Drives, ActSet>,
+    settings: EntityRef<Settings>,
+    width: u64,
+    travel: u64,
+) -> Result<(), Error> {
+    d.set(settings, Settings::WIDTH, width)?;
+    d.set(settings, Settings::TRAVEL, travel)
+}
+
+#[worth_query_host::action(name = "drive.core.seed_rig", writes(Machine, Settings, Feature))]
+pub fn seed_rig(
+    d: &mut Draft<'_, Drives, SeedRig>,
+    scope: ScopeKey,
+    idler: u64,
+) -> Result<Rig, Error> {
+    let d = d.in_scope(scope);
+    let machine = d.insert(Machine { number: 1 })?;
+    let settings = d.insert(Settings {
+        machine,
+        width: WIDTH,
+        travel: TRAVEL,
+    })?;
+    let mut feature = |position, follows_travel| {
+        d.insert(Feature {
+            machine,
+            position,
+            settings,
+            follows_travel,
+        })
+    };
+    let features = [feature(idler, false)?, feature(1 - idler, true)?];
+    Ok(Rig { settings, features })
+}
 
 worth_program! {
     pub struct Drives;
     name: "drive.core",
 
 
-    declare: [Machine, Settings, Feature, Dimension, Project, Shape, Annotate, Edit, Dimensions],
+    declare: [Machine, Settings, Feature, Dimension, Project, Shape, Annotate, Dimensions, ActSet, SeedRig],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -133,7 +167,7 @@ fn open(disk: &RamDisk, workers: usize, ran: &Ran) -> Home<Drives> {
 /// One machine's settings and the two parts driven from them: the first
 /// from the width, the second from the travel.
 #[derive(Clone, Copy)]
-struct Rig {
+pub struct Rig {
     settings: EntityRef<Settings>,
     features: [EntityRef<Feature>; 2],
 }
@@ -153,28 +187,10 @@ const WAYS: [(usize, u64); 4] = [(1, 0), (1, 1), (4, 0), (4, 1)];
 
 /// A machine in `scope` whose width-driven part has rank `idler`.
 fn rig(s: &Session<Drives>, scope: ScopeKey, idler: u64) -> Rig {
-    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
-        let d = d.in_scope(scope);
-        let machine = d.insert(Machine { number: 1 })?;
-        let settings = d.insert(Settings {
-            machine,
-            width: WIDTH,
-            travel: TRAVEL,
-        })?;
-        let mut feature = |position, follows_travel| {
-            d.insert(Feature {
-                machine,
-                position,
-                settings,
-                follows_travel,
-            })
-        };
-        let features = [feature(idler, false)?, feature(1 - idler, true)?];
-        Ok(Rig { settings, features })
-    })
-    .and_then(Acted::executed)
-    .unwrap()
-    .0
+    s.act(Run::fresh(SeedRig { scope, idler }))
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
 }
 
 /// Commits both settings of `rig` on `branch`, if they change it, and
@@ -188,10 +204,11 @@ fn set(
 ) -> Option<CommitId> {
     s.branches().switch(branch).unwrap();
     let (_, receipt) = s
-        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
-            d.set(rig.settings, Settings::WIDTH, width)?;
-            d.set(rig.settings, Settings::TRAVEL, travel)
-        })
+        .act(Run::fresh(ActSet {
+            settings: rig.settings,
+            width,
+            travel,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     s.branches().switch(MAIN).unwrap();

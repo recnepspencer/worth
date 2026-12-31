@@ -6,9 +6,10 @@ use super::super::{
     directory_open::in_directory,
     fixture::{grant, HOME},
 };
-use super::pocket_totals::{add, allocation};
+use super::pocket_totals::add;
 use super::program::{
-    diverge, member, merge, open_account, open_hub, Account, Bank, Reserve, CLERK, NORTH, TELLER,
+    diverge, member, merge, open_account, open_hub, Account, AllocSpec, Bank, BankHooks, BankOp,
+    Reserve, CLERK, NORTH, TELLER,
 };
 use std::{
     fs,
@@ -75,7 +76,8 @@ fn inspect(path: &Path, lsn: u64, head: CommitId, stage: &str) {
         path.with_extension("absent"),
         DirectoryMode::ExistingOnly,
         config(Arc::new(Wall(AtomicI64::new(0)))),
-    ));
+    ))
+    .provide(BankHooks::default());
     let wrong = builder.installed_release([4; 32]).unwrap();
     assert!(verified.inspect(&wrong, limits).is_err());
     let release = builder.installed_release([3; 32]).unwrap();
@@ -138,7 +140,8 @@ fn inspect(path: &Path, lsn: u64, head: CommitId, stage: &str) {
             &path,
             DirectoryMode::CreateOnly,
             config,
-        ));
+        ))
+        .provide(BankHooks::default());
         (
             builder.recovery_source(worth_query_open::RecoveryOptions::new(HOME, [3; 32])),
             path,
@@ -213,6 +216,7 @@ fn before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundar
             DirectoryMode::CreateOnly,
             config(wall.clone()),
         ))
+        .provide(BankHooks::default())
         .open()
         .unwrap();
         let teller = member(&home, "teller", TELLER);
@@ -262,8 +266,14 @@ fn before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundar
         wall.0.store(90, Ordering::SeqCst);
         let (fork, _) = diverge(
             &teller,
-            |w| w.add(owner, Account::BALANCE, 10),
-            |w| w.add(owner, Account::BALANCE, 20),
+            [BankOp::AddAccountBalance {
+                account: owner,
+                delta: 10,
+            }],
+            [BankOp::AddAccountBalance {
+                account: owner,
+                delta: 20,
+            }],
         );
         merge(&teller, fork, None);
         let merged = teller.pin().unwrap().commit();
@@ -301,20 +311,31 @@ fn before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundar
         wall.0.store(130, Ordering::SeqCst);
         let run = Some(RunKey::unbounded([9; 32]).with_request([11; 32]));
         let (_, wrong) = teller
-            .act(
-                {
-                    let request = Run::fresh(owner, Reserve {});
-                    match run {
-                        Some(key) => request.with_request_key(key),
-                        None => request,
-                    }
-                },
-                |w, _| {
-                    w.insert(allocation(owner, 7, -60))?;
-                    w.insert(allocation(other, 7, 60))?;
-                    w.send(&crate::suite::bank_world::program::BankNotice { operation: 60 })
-                },
-            )
+            .act({
+                let request = Run::fresh(Reserve {
+                    owner,
+                    summary: None,
+                    allocations: worth_query_decl::BoundedVec::new(vec![
+                        AllocSpec {
+                            account: owner,
+                            pocket: 7,
+                            usd_cents: -60,
+                        },
+                        AllocSpec {
+                            account: other,
+                            pocket: 7,
+                            usd_cents: 60,
+                        },
+                    ])
+                    .unwrap(),
+                    notice_operation: Some(60),
+                    check_initial_sum: None,
+                });
+                match run {
+                    Some(key) => request.with_request_key(key),
+                    None => request,
+                }
+            })
             .and_then(Acted::executed)
             .unwrap();
         let after = teller.pin().unwrap().commit();

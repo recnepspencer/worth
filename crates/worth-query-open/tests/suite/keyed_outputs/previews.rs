@@ -19,14 +19,13 @@ fn divergent() -> (Session<Billing>, EntityRef<Invoice>, BranchId) {
 #[test]
 fn a_new_line_colliding_with_a_target_claim_blocks_preview_and_merge() {
     let (s, _, fork) = divergent();
-    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
-        d.insert(Invoice {
-            quantity: 1,
-            offset: 0,
-            revision: 0,
-            price: 7,
-        })
-    })
+    s.act(Run::fresh(InsertInvoice {
+        scope: None,
+        quantity: 1,
+        offset: 0,
+        revision: 0,
+        price: 7,
+    }))
     .and_then(Acted::executed)
     .unwrap();
     let before = lines(&s);

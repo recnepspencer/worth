@@ -5,15 +5,17 @@
 //! `SignedMergeStatus::Published`.
 
 use std::num::NonZeroU8;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use worth_query_ops::OpsRefTransactionExt;
 use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, EntityId, PurposeId, QuorumExpr, RebacPolicy,
-    Rights, ScopeKey, WorthAbilities, WorthAction, WorthEntity,
+    worth_program, Ability, BranchAuthorization, EntityId, EntityRef, PurposeId, QuorumExpr,
+    RebacPolicy, Rights, ScopeKey, WorthAbilities, WorthEntity,
 };
 use worth_query_host::{
-    action_intent, Acted, Grant, GrantTarget, Home, Run, RunKey, Session, Side, MAIN,
+    action_intent, Acted, Draft, Error, Grant, GrantTarget, Home, Run, RunKey, Session, Side, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::{SignedMergePreparation, SignedMergeStatus};
@@ -38,22 +40,44 @@ pub struct Order {
     pub approved: bool,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "vault.edit", writes(Order))]
-pub struct EditOrder {}
+#[derive(Clone, Default)]
+pub struct VaultHooks {
+    pub entered: Arc<AtomicBool>,
+}
 
-#[derive(WorthAction)]
-#[worth(name = "vault.approve", writes(Order), requires = VaultAbility::Approve)]
-pub struct ApproveOrder {}
-
-#[derive(WorthAction)]
-#[worth(
-    name = "vault.certify",
+#[worth_query_host::action(
+    name = "vault.approve",
+    subject = order,
     writes(Order),
     requires = VaultAbility::Approve,
-    fresh_auth(max_age_secs = 60, single_use)
+    with = VaultHooks
 )]
-pub struct CertifyOrder {}
+pub fn approve_order(
+    w: &mut Draft<'_, Vault, ApproveOrder>,
+    hooks: &VaultHooks,
+    order: EntityRef<Order>,
+) -> Result<(), Error> {
+    hooks.entered.store(true, Ordering::SeqCst);
+    w.set(order, Order::APPROVED, true)
+}
+
+#[worth_query_host::action(
+    name = "vault.certify",
+    subject = order,
+    writes(Order),
+    requires = VaultAbility::Approve,
+    fresh_auth(max_age_secs = 60, single_use),
+    with = VaultHooks
+)]
+pub fn certify_order(
+    _w: &mut Draft<'_, Vault, CertifyOrder>,
+    hooks: &VaultHooks,
+    order: EntityRef<Order>,
+) -> Result<(), Error> {
+    let _ = order;
+    hooks.entered.store(true, Ordering::SeqCst);
+    Ok(())
+}
 
 const ONE_APPROVAL: QuorumExpr = QuorumExpr::AtLeast {
     count: NonZeroU8::MIN,
@@ -61,14 +85,43 @@ const ONE_APPROVAL: QuorumExpr = QuorumExpr::AtLeast {
     distinct_from_authors: true,
 };
 
-#[derive(WorthAction)]
-#[worth(
+#[worth_query_host::action(
     name = "vault.authorize_merge",
+    subject = order,
     writes(Order),
     requires = VaultAbility::Approve,
     branch_quorum = ONE_APPROVAL
 )]
-pub struct AuthorizeMerge {}
+pub fn authorize_merge(
+    d: &mut Draft<'_, Vault, AuthorizeMerge>,
+    order: EntityRef<Order>,
+) -> Result<(), Error> {
+    d.set(order, Order::APPROVED, true)
+}
+
+#[worth_query_host::action(name = "vault.insert_order", writes(Order))]
+pub fn insert_order(
+    d: &mut Draft<'_, Vault, InsertOrder>,
+    scope: Option<u64>,
+    price: i64,
+    approved: bool,
+) -> Result<EntityRef<Order>, Error> {
+    match scope {
+        Some(s) => d
+            .in_scope(ScopeKey::__from_raw_storage(s))
+            .insert(Order { price, approved }),
+        None => d.insert(Order { price, approved }),
+    }
+}
+
+#[worth_query_host::action(name = "vault.set_order_price", writes(Order::PRICE))]
+pub fn set_order_price(
+    d: &mut Draft<'_, Vault, SetOrderPrice>,
+    row: EntityRef<Order>,
+    value: i64,
+) -> Result<(), Error> {
+    d.set(row, Order::PRICE, value)
+}
 
 worth_program! {
     pub struct Vault;
@@ -76,17 +129,21 @@ worth_program! {
 
 
 
-    declare: [Order, VaultAbility, EditOrder, ApproveOrder, CertifyOrder, AuthorizeMerge],
+    resources: [VaultHooks],
+    declare: [Order, VaultAbility, ApproveOrder, CertifyOrder, AuthorizeMerge, InsertOrder, SetOrderPrice],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn open_vault() -> Home<Vault> {
+fn open_vault() -> (Home<Vault>, VaultHooks) {
+    let hooks = VaultHooks::default();
     let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
         .action_issuer::<CertifyOrder, _>(issuer());
-    worth_query_open::HomeBuilder::<Vault>::new(RamMedia::new(&RamDisk::new()), config)
+    let home = worth_query_open::HomeBuilder::<Vault>::new(RamMedia::new(&RamDisk::new()), config)
+        .provide(hooks.clone())
         .open()
         .unwrap()
-        .0
+        .0;
+    (home, hooks)
 }
 
 fn grant_for_purpose(home: &Home<Vault>, label: &str, who: EntityId, ability: Ability) {
@@ -98,12 +155,11 @@ fn grant_for_purpose(home: &Home<Vault>, label: &str, who: EntityId, ability: Ab
 
 fn seed_order(session: &Session<Vault>, price: i64) -> worth_query_decl::EntityRef<Order> {
     session
-        .act(Run::fresh(session.principal(), EditOrder {}), |w, _| {
-            w.insert(Order {
-                price,
-                approved: false,
-            })
-        })
+        .act(Run::fresh(InsertOrder {
+            scope: None,
+            price,
+            approved: false,
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -111,7 +167,7 @@ fn seed_order(session: &Session<Vault>, price: i64) -> worth_query_decl::EntityR
 
 #[test]
 fn purpose_bound_custom_grant_cannot_replay_keyed_action_or_enter_fresh_action() {
-    let home = open_vault();
+    let (home, hooks) = open_vault();
     let who = principal(&home, "actor", EDITOR);
     let unbound_id = worth_query_host::grant_named(b"unbound-approve");
     home.govern(|tx| {
@@ -126,34 +182,16 @@ fn purpose_bound_custom_grant_cannot_replay_keyed_action_or_enter_fresh_action()
     let session = home.session(who).unwrap();
     let order = seed_order(&session, 10);
 
-    let keyed = || Some(RunKey::unbounded([5; 32]).with_request([6; 32]));
+    let keyed = || RunKey::unbounded([5; 32]).with_request([6; 32]);
     assert!(matches!(
         session
-            .act(
-                {
-                    let request = Run::fresh(order, ApproveOrder {});
-                    match keyed() {
-                        Some(key) => request.with_request_key(key),
-                        None => request,
-                    }
-                },
-                |w, _| { w.set(order, Order::APPROVED, true) }
-            )
+            .act(Run::fresh(ApproveOrder { order }).with_request_key(keyed()))
             .unwrap(),
         Acted::Executed(..)
     ));
     assert!(matches!(
         session
-            .act(
-                {
-                    let request = Run::fresh(order, ApproveOrder {});
-                    match keyed() {
-                        Some(key) => request.with_request_key(key),
-                        None => request,
-                    }
-                },
-                |_, _| Ok(())
-            )
+            .act(Run::fresh(ApproveOrder { order }).with_request_key(keyed()))
             .unwrap(),
         Acted::Replayed { .. }
     ));
@@ -176,39 +214,27 @@ fn purpose_bound_custom_grant_cannot_replay_keyed_action_or_enter_fresh_action()
         )
         .unwrap());
 
-    let replayed = scoped.act(
-        {
-            let request = Run::fresh(order, ApproveOrder {});
-            match keyed() {
-                Some(key) => request.with_request_key(key),
-                None => request,
-            }
-        },
-        |_, _| Ok(()),
-    );
+    let replayed = scoped.act(Run::fresh(ApproveOrder { order }).with_request_key(keyed()));
     assert!(
         matches!(replayed, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "purpose-bound custom grant must not replay keyed receipt: {replayed:?}"
     );
 
-    let mut entered = false;
-    let fresh = scoped.act(Run::fresh(order, ApproveOrder {}), |_, _| {
-        entered = true;
-        Ok(())
-    });
+    hooks.entered.store(false, Ordering::SeqCst);
+    let fresh = scoped.act(Run::fresh(ApproveOrder { order }));
     assert!(
         matches!(fresh, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "purpose-bound custom grant must not admit fresh action: {fresh:?}"
     );
     assert!(
-        !entered,
-        "fresh action closure must not execute when custom ability is only purpose-bound"
+        !hooks.entered.load(Ordering::SeqCst),
+        "fresh action must not execute when custom ability is only purpose-bound"
     );
 }
 
 #[test]
 fn purpose_bound_custom_grant_cannot_pass_action_step_up() {
-    let home = open_vault();
+    let (home, hooks) = open_vault();
     let who = principal(&home, "certifier", EDITOR);
     let order = seed_order(&home.session(who).unwrap(), 10);
     grant_for_purpose(
@@ -227,14 +253,8 @@ fn purpose_bound_custom_grant_cannot_pass_action_step_up() {
         )
         .unwrap();
     let scoped = home.session(who).unwrap().with_purpose(Some(PURPOSE));
-    let mut entered = false;
-    let refused = scoped.act(
-        Run::fresh(order, CertifyOrder {}).with_proof(&proof),
-        |_, _| {
-            entered = true;
-            Ok(())
-        },
-    );
+    hooks.entered.store(false, Ordering::SeqCst);
+    let refused = scoped.act(Run::fresh(CertifyOrder { order }).with_proof(&proof));
     assert!(
         matches!(
             refused,
@@ -242,12 +262,12 @@ fn purpose_bound_custom_grant_cannot_pass_action_step_up() {
         ),
         "purpose-bound custom grant must not pass action step-up: {refused:?}"
     );
-    assert!(!entered);
+    assert!(!hooks.entered.load(Ordering::SeqCst));
 }
 
 #[test]
 fn purpose_bound_custom_grant_cannot_record_escalated_manual_conflict_choice() {
-    let home = open_vault();
+    let (home, _) = open_vault();
     let rights = [EDITOR, &[Ability::Merge]].concat();
     let who = principal(&home, "merger", &rights);
     let session = home.session(who).unwrap();
@@ -256,9 +276,10 @@ fn purpose_bound_custom_grant_cannot_record_escalated_manual_conflict_choice() {
     let feature = session.branches().create("price-cut").unwrap();
     session.branches().switch(feature).unwrap();
     session
-        .act(Run::fresh(who, EditOrder {}), |w, _| {
-            w.set(order, Order::PRICE, 6)
-        })
+        .act(Run::fresh(SetOrderPrice {
+            row: order,
+            value: 6,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     session.branches().switch(MAIN).unwrap();
@@ -301,7 +322,7 @@ fn purpose_bound_custom_grant_cannot_record_escalated_manual_conflict_choice() {
 
 #[test]
 fn purpose_bound_custom_grant_cannot_read_signed_merge_published_status() {
-    let home = open_vault();
+    let (home, _) = open_vault();
     let publisher = principal(&home, "publisher", OWNER);
     let unbound_id = worth_query_host::grant_named(b"unbound-merge-approve");
     home.govern(|tx| {
@@ -326,9 +347,10 @@ fn purpose_bound_custom_grant_cannot_read_signed_merge_published_status() {
     );
     pub_session.branches().switch(source).unwrap();
     pub_session
-        .act(Run::fresh(publisher, EditOrder {}), |w, _| {
-            w.set(order, Order::PRICE, 12)
-        })
+        .act(Run::fresh(SetOrderPrice {
+            row: order,
+            value: 12,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     pub_session.branches().switch(MAIN).unwrap();
@@ -337,9 +359,7 @@ fn purpose_bound_custom_grant_cannot_read_signed_merge_published_status() {
     let refs = pub_session.branches().ref_transaction().unwrap();
     let shown = refs.review(source).unwrap();
     let plan = refs
-        .plan_signed_merge(&shown, ticket, order.id(), AuthorizeMerge {}, |d, _| {
-            d.set(order, Order::APPROVED, true)
-        })
+        .plan_signed_merge(&shown, ticket, AuthorizeMerge { order })
         .unwrap();
     home.session(reviewer)
         .unwrap()

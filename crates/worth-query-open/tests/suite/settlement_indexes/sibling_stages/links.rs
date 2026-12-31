@@ -49,17 +49,23 @@ fn earlier_inspections_supply_assignments_from_a_later_stage() {
             .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        let track = d.insert(Track {
+    s.act(Run::fresh(Edit::ops(vec![
+        TimetableOp::InsertTrack {
+            scope: None,
             calendar: 1,
             support: 1,
-        })?;
-        d.insert(marker(track, 1, 0.1))?;
-        d.insert(Booking {
+        },
+        marker_on_op(0, 1, 0.1),
+        TimetableOp::InsertBookingOnTrack {
+            track_idx: 0,
+            scope: None,
+            position: 2,
             start: 50,
-            ..marker(track, 2, 0.1)
-        })
-    })
+            end: 10,
+            area: area(0.1),
+            marker: true,
+        },
+    ])))
     .and_then(Acted::executed)
     .unwrap();
     let pin = s.pin().unwrap();
@@ -121,16 +127,18 @@ fn refused_assignment(dependency: Dependency) {
             .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let ((track, booking), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
+    let (out, _) = s
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 1,
-            })?;
-            Ok((track, d.insert(marker(track, 1, 0.1))?))
-        })
+            },
+            marker_on_op(0, 1, 0.1),
+        ])))
         .and_then(Acted::executed)
         .unwrap();
+    let (track, booking) = (out.tracks[0], out.bookings[0]);
     let before = s.pin().unwrap();
     let inspection = before.query(Checks).unwrap().rows()[0].id().unwrap();
     assert_eq!(
@@ -138,9 +146,10 @@ fn refused_assignment(dependency: Dependency) {
         matches!(dependency, Dependency::Direct)
     );
     // Enable the read on the first inspection without replacing either endpoint.
-    let result = s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(booking, Booking::START, -1)
-    });
+    let result = s.act(Run::fresh(Edit::one(TimetableOp::SetBookingStart {
+        booking,
+        start: -1,
+    })));
     assert!(
         matches!(
             &result,

@@ -1,5 +1,4 @@
 use super::*;
-use worth_query_ops::OpsDraftAdvancedExt;
 
 #[test]
 fn hidden_and_missing_parents_and_holders_refuse_alike() {
@@ -15,13 +14,7 @@ fn hidden_and_missing_parents_and_holders_refuse_alike() {
     );
     let fork = s.branches().create("private").unwrap();
     s.branches().switch(fork).unwrap();
-    let (hidden, row) = edit(&s, |w| {
-        w.in_scope(secret);
-        let row = w.insert(Parcel { area: 7 })?;
-        let other = w.insert(Parcel { area: 8 })?;
-        Ok((w.name_entity(other, "lot.names", b"hidden")?.0, row))
-    })
-    .unwrap();
+    let (hidden, row) = run(&s, InsertHiddenNamed { scope: secret }).unwrap();
     let peer = home.session(principal(&home, "peer", EDITOR)).unwrap();
     grant(
         &home,
@@ -29,10 +22,18 @@ fn hidden_and_missing_parents_and_holders_refuse_alike() {
         EDITOR,
         GrantTarget::Branch(fork),
     );
-    let attempt = |who: &Session<Lots>, name, second| {
-        edit(who, |w| {
-            w.split_entity::<Names, _>(name, Role::Side, &[(ordinal(1), a), (ordinal(2), second)])
-        })
+    let attempt = |who: &Session<Lots>, name: EntityName, second| {
+        run(
+            who,
+            SplitOrdinal {
+                parent: name.id(),
+                role: Role::Side as u16,
+                left_index: 1,
+                left: a,
+                right_index: 2,
+                right: second,
+            },
+        )
         .unwrap_err()
         .to_string()
     };
@@ -51,9 +52,17 @@ fn hidden_and_missing_parents_and_holders_refuse_alike() {
         missing,
         (attempt(&peer, hidden, b), attempt(&peer, parent, row))
     );
-    let refusal = edit(&other, |w| {
-        w.split_entity::<Names, _>(parent, Role::Side, &[(ordinal(1), a), (ordinal(2), b)])
-    })
+    let refusal = run(
+        &other,
+        SplitOrdinal {
+            parent: parent.id(),
+            role: Role::Side as u16,
+            left_index: 1,
+            left: a,
+            right_index: 2,
+            right: b,
+        },
+    )
     .unwrap_err();
     assert!(
         matches!(worth_query_runtime::error_into_inner(refusal), worth_query_runtime::ErrorInner::Relational(inner)
@@ -96,7 +105,7 @@ fn hidden_and_missing_parents_and_holders_refuse_alike() {
 
 #[test]
 fn stored_standing_matches_cold_resolution_across_history_and_both_merge_directions() {
-    use super::super::fixture::datums::{self, Model, Picks};
+    use super::super::fixture::datums::{self, Picks};
     use super::super::lean_vectors::{definition, numbers};
     use worth_query_decl::lowering::{FieldType, Value};
     use worth_query_decl::NameStanding;
@@ -138,7 +147,14 @@ fn stored_standing_matches_cold_resolution_across_history_and_both_merge_directi
         check(&s);
         drawing.split(&s);
         s.branches().switch(other).unwrap();
-        datums::edit(&s, |d| d.set(drawing.model, Model::REVISION, 7)).unwrap();
+        datums::edit(
+            &s,
+            datums::SetModelRevision {
+                model: drawing.model,
+                revision: 7,
+            },
+        )
+        .unwrap();
         let (target, source) = if reverse {
             (drawing.branch, other)
         } else {

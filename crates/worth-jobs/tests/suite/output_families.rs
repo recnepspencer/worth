@@ -4,10 +4,10 @@ mod manifest;
 use super::input_blobs::Restricted;
 use super::staging_world::{Staging, BULK};
 use super::worker_control::Artifact;
-use super::world::{files, Desk, Edit, Quote, Sheet, Test, LEASE, RENDER_PURPOSE, SCOPE};
+use super::world::{files, Desk, Quote, Sheet, Test, LEASE, RENDER_PURPOSE, SCOPE};
 use worth_jobs::{
-    pack_v1, release_parts, require_family, AdmissionMode, Error, FamilyLimits, JobBlob,
-    JobLeaseToken, JobLimits, JobOptions, Parts, ReadPin, SignedJobLease, WorthJob,
+    pack_v1, require_family, AdmissionMode, Error, FamilyLimits, JobBlob, JobLeaseToken, JobLimits,
+    JobOptions, Parts, ReadPin, SignedJobLease, WorthJob,
 };
 use worth_query_decl::lowering::{FamilyAnswer, PartLayout};
 use worth_query_decl::{

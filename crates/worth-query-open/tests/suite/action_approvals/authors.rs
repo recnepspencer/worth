@@ -12,7 +12,7 @@ use worth_query_ops::OpsGovernanceWriteExt;
 use worth_query_ops::OpsReadinessExt;
 
 use super::super::fixture::{grant, SCOPE};
-use super::{Eco, Edit, Review, INPUT};
+use super::{input_for, InsertEco, Review, SetEcoRevision};
 
 fn allow_edits(r: &Review) {
     grant(
@@ -42,38 +42,37 @@ fn merged_revisions(unrelated_edits: i64) -> (Review, CommitId, BranchId) {
     allow_edits(&r);
     let source = r.author.branches().create("source").unwrap();
     let replay = r.author.branches().create("replay").unwrap();
-    let id = r.eco.id();
     r.qa[0].branches().switch(source).unwrap();
     let (other, _) = r.qa[0]
-        .act(Run::fresh(id, Edit {}), |w, _| {
-            w.insert(Eco {
-                revision: 0,
-                released: 0,
-            })
-        })
+        .act(Run::fresh(InsertEco {
+            scope: None,
+            revision: 0,
+            released: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     for revision in 1..=unrelated_edits {
         r.qa[0]
-            .act(Run::fresh(other, Edit {}), |w, _| {
-                w.set(other, Eco::REVISION, revision)
-            })
+            .act(Run::fresh(SetEcoRevision {
+                row: other,
+                value: revision,
+            }))
             .unwrap();
     }
     r.qa[2].branches().switch(source).unwrap();
     r.qa[2]
-        .act(Run::fresh(id, Edit {}), |w, _| {
-            w.set(r.eco, Eco::REVISION, 8)
-        })
+        .act(Run::fresh(SetEcoRevision {
+            row: r.eco,
+            value: 8,
+        }))
         .unwrap();
     // Diverge the target so the merge has two parents.
     r.author
-        .act(Run::fresh(id, Edit {}), |w, _| {
-            w.insert(Eco {
-                revision: 2,
-                released: 0,
-            })
-        })
+        .act(Run::fresh(InsertEco {
+            scope: None,
+            revision: 2,
+            released: 0,
+        }))
         .unwrap();
     r.author
         .branches()
@@ -88,7 +87,7 @@ fn unrelated_row_editor_on_replayed_merge() {
     let (r, merged, replay) = merged_revisions(0);
     let _id = r.eco.id();
     let check = |branch| {
-        let plan = r.author.plan_action(r.eco, INPUT).unwrap();
+        let plan = r.author.plan_action(input_for(r.eco)).unwrap();
         for qa in &r.qa {
             qa.branches().switch(branch).unwrap();
             qa.branches()
@@ -138,19 +137,19 @@ fn missing_author_evidence_beyond_the_walk_limit_refuses_the_quorum() {
     r.approve_pair();
     let (other, _) = r
         .author
-        .act(Run::fresh(r.eco, Edit {}), |w, _| {
-            w.insert(Eco {
-                revision: 0,
-                released: 0,
-            })
-        })
+        .act(Run::fresh(InsertEco {
+            scope: None,
+            revision: 0,
+            released: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let edit = |revision| {
         r.author
-            .act(Run::fresh(other, Edit {}), |w, _| {
-                w.set(other, Eco::REVISION, revision)
-            })
+            .act(Run::fresh(SetEcoRevision {
+                row: other,
+                value: revision,
+            }))
             .unwrap();
     };
     // The empty root and both inserts already occupy three visits.
@@ -179,7 +178,7 @@ fn a_short_branch_cannot_exceed_the_author_limit_through_a_replayed_merge() {
     r.author.branches().switch(replay).unwrap();
     r.author.branches().cherry_pick(merged).unwrap();
     let _id = r.eco.id();
-    let plan = r.author.plan_action(r.eco, INPUT).unwrap();
+    let plan = r.author.plan_action(input_for(r.eco)).unwrap();
     for qa in &r.qa[..2] {
         qa.branches().switch(replay).unwrap();
         qa.branches()
@@ -242,7 +241,7 @@ fn linking_a_local_author_rejudges_pending_votes_in_both_directions() {
     r.approve(2);
     assert_eq!(r.readiness().verdict, GateReadiness::Pass);
     drop(r);
-    let reopened = super::open(&disk);
+    let (reopened, _) = super::open(&disk);
     assert!(reopened
         .govern_read(|tx| tx.linked_principals(old))
         .unwrap()
@@ -262,12 +261,11 @@ fn a_home_can_refuse_partial_author_evidence_after_two_commits() {
     r.approve_pair();
     assert_eq!(r.readiness().verdict, GateReadiness::Pass);
     r.author
-        .act(Run::fresh(r.eco, Edit {}), |w, _| {
-            w.insert(Eco {
-                revision: 0,
-                released: 0,
-            })
-        })
+        .act(Run::fresh(InsertEco {
+            scope: None,
+            revision: 0,
+            released: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let readiness = r.readiness();

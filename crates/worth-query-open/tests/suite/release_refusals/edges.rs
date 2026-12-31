@@ -9,7 +9,7 @@ use worth_query_decl::{Ability, EntityRef};
 use worth_query_host::{Acted, GrantTarget, Home, Pace, Run, Session, MAIN};
 
 use super::super::bookmark_races::{race_clock, RaceClock};
-use super::super::fixture::{config_at, grant, Doc, Docs, Drive, DriveEdit, Folder, Held};
+use super::super::fixture::{config_at, grant, Doc, Docs, Drive, Folder, Held};
 use super::super::posture_isolation::{drive_on, refile};
 use super::{at_release, unavailable};
 
@@ -41,9 +41,10 @@ fn a_merge_review_unfiled_at_release_is_withheld() {
         let feature = editor.branches().create("feature").unwrap();
         editor.branches().switch(feature).unwrap();
         editor
-            .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
-                w.set(*doc, Doc::SIZE, 9)
-            })
+            .act(Run::fresh(crate::suite::fixture::SetDocSize {
+                doc: *doc,
+                size: 9,
+            }))
             .and_then(Acted::executed)
             .unwrap();
         editor.branches().switch(MAIN).unwrap();

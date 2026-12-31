@@ -4,13 +4,8 @@ use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 #[test]
 fn merge_preview_joins_coincident_paths_from_opposite_branches() {
     let w = World::new();
-    let (container, root, retired) = w.edit(|d| {
-        let d = d.in_scope(OWNERS[0]);
-        let container = d.insert(Container { size: 1 })?;
-        let root = d.insert(Root { container })?;
-        d.insert(step(container, 30))?;
-        Ok((container, root, d.insert(step(container, 31))?))
-    });
+    let seeded = w.edit(vec![AssembleOp::SeedPreviewRoot]);
+    let (container, root, retired) = (seeded.containers[0], seeded.roots[0], seeded.steps[0]);
     let survivor = w.at(root, 30)[0];
     let deleted = w.at(root, 31)[0];
     assert_eq!(neighbours(&w.author.pin().unwrap(), survivor).0.len(), 1);
@@ -24,17 +19,31 @@ fn merge_preview_joins_coincident_paths_from_opposite_branches() {
         GrantTarget::Branch(fork),
     );
     branches.switch(fork).unwrap();
-    w.edit(|d| {
-        d.delete(retired)?;
-        d.in_scope(OWNERS[1]).insert(step(container, 10))
-    });
+    w.edit(vec![
+        AssembleOp::DeleteStep { step: retired },
+        AssembleOp::InsertStep {
+            scope_raw: OWNERS[1].get(),
+            container,
+            offset: 10,
+            run_hook: false,
+        },
+    ]);
     let source = w.at(root, 10)[0];
     branches.switch(MAIN).unwrap();
-    w.edit(|d| {
-        let d = d.in_scope(OWNERS[0]);
-        d.insert(step(container, 50))?;
-        d.insert(step(container, 10))
-    });
+    w.edit(vec![
+        AssembleOp::InsertStep {
+            scope_raw: OWNERS[0].get(),
+            container,
+            offset: 50,
+            run_hook: false,
+        },
+        AssembleOp::InsertStep {
+            scope_raw: OWNERS[0].get(),
+            container,
+            offset: 10,
+            run_hook: false,
+        },
+    ]);
     let distant = w.at(root, 50)[0];
     let target = w.at(root, 10)[0];
     assert_ne!(source, target);

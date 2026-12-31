@@ -9,7 +9,8 @@ use worth_query_ops::PinnedSnapshotOpsExt;
 #[test]
 fn field_history_and_snapshot_diffs_hide_undisclosed_changes() -> Result<(), Error> {
     use super::super::super::governed_home::{
-        administer, administrator, allow, open, register, Edit, Item, SetClock, OPEN, SEALED, START,
+        administer, administrator, allow, open, register, EditItem, InsertItem, Item, SetClock,
+        OPEN, START,
     };
     use std::sync::Arc;
     use worth_query_decl::Ability;
@@ -20,9 +21,11 @@ fn field_history_and_snapshot_diffs_hide_undisclosed_changes() -> Result<(), Err
         let admin = administrator(&home, MAIN);
         let writer = home.session(admin)?;
         let (row, _) = writer
-            .act(Run::fresh(admin, Edit {}), |w, _| {
-                w.in_scope(OPEN).insert(Item { amount: 1, cost: 2 })
-            })
+            .act(Run::fresh(InsertItem {
+                scope: 0,
+                amount: 1,
+                cost: 2,
+            }))
             .and_then(Acted::executed)?;
         if hidden {
             writer.branches().create("other")?;
@@ -47,26 +50,29 @@ fn field_history_and_snapshot_diffs_hide_undisclosed_changes() -> Result<(), Err
         let reader = home.session(who)?;
         let before = reader.pin()?;
         writer
-            .act(Run::fresh(admin, Edit {}), |w, _| {
-                w.in_scope(SEALED).insert(Item { amount: 9, cost: 9 })
-            })
+            .act(Run::fresh(InsertItem {
+                scope: 2,
+                amount: 9,
+                cost: 9,
+            }))
             .and_then(Acted::executed)?;
         if hidden {
             writer
-                .act(Run::fresh(admin, Edit {}), |w, _| {
-                    w.in_scope(SEALED).insert(Item { amount: 7, cost: 8 })
-                })
+                .act(Run::fresh(InsertItem {
+                    scope: 2,
+                    amount: 7,
+                    cost: 8,
+                }))
                 .and_then(Acted::executed)?;
         }
         assert!(reader.pin()?.diff_from(&before)?.is_empty());
         writer.branches().switch(source)?;
         writer
-            .act(Run::fresh(admin, Edit {}), |w, _| {
-                if hidden {
-                    w.set(row, Item::COST, 17)?;
-                }
-                w.set(row, Item::AMOUNT, 3)
-            })
+            .act(Run::fresh(EditItem {
+                item: row,
+                amount: Some(3),
+                cost: hidden.then_some(17),
+            }))
             .and_then(Acted::executed)?;
         writer.branches().switch(MAIN)?;
         writer.branches().merge_branch(source, None, None)?;

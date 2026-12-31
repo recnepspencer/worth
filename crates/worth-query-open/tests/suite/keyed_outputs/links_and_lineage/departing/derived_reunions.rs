@@ -57,16 +57,67 @@ pub struct Post;
 #[derive(WorthProducer)]
 #[worth(name="demo.partition", subject = Posting, output=bool, departing(Piece::NUMBER), emits(Piece), reads(Posting::{SPLIT, VALUE}))]
 pub struct Partition;
-#[derive(WorthAction)]
-#[worth(name = "demo.edit", writes(Input, Held, Required))]
-pub struct Edit {}
+#[worth_query_host::action(name = "demo.edit", writes(Input, Held, Required))]
+pub fn edit(
+    d: &mut worth_query_host::Draft<'_, Demo, Edit>,
+    input: EntityRef<Input>,
+    left: u64,
+    joined: Option<EntityRef<Piece>>,
+    link_held: bool,
+    link_required: bool,
+) -> Result<(), Error> {
+    d.set(input, Input::LEFT, left)?;
+    if let Some(joined) = joined {
+        if link_held {
+            d.relate::<Held>(input, joined)?;
+        }
+        if link_required {
+            d.relate::<Required>(input, joined)?;
+        }
+    }
+    Ok(())
+}
+
+#[worth_query_host::action(name = "demo.core.insert_input", writes(Input))]
+pub fn insert_input(
+    d: &mut worth_query_host::Draft<'_, Demo, InsertInput>,
+    scope: Option<u64>,
+    split: bool,
+    left: u64,
+    right: u64,
+) -> Result<worth_query_decl::EntityRef<Input>, worth_query_host::Error> {
+    match scope {
+        Some(s) => d
+            .in_scope(worth_query_decl::ScopeKey::__from_raw_storage(s))
+            .insert(Input { split, left, right }),
+        None => d.insert(Input { split, left, right }),
+    }
+}
+
+#[worth_query_host::action(name = "demo.core.set_input_split", writes(Input::SPLIT))]
+pub fn set_input_split(
+    d: &mut worth_query_host::Draft<'_, Demo, SetInputSplit>,
+    row: worth_query_decl::EntityRef<Input>,
+    value: bool,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Input::SPLIT, value)
+}
+
+#[worth_query_host::action(name = "demo.core.set_input_right", writes(Input::RIGHT))]
+pub fn set_input_right(
+    d: &mut worth_query_host::Draft<'_, Demo, SetInputRight>,
+    row: worth_query_decl::EntityRef<Input>,
+    value: u64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Input::RIGHT, value)
+}
 
 worth_program! {
     pub struct Demo;
     name:"demo.core",
 
 
-    declare: [Input,Posting,Piece, Post,Partition, Edit, Names, Pieces, Held,Required],
+    declare: [Input,Posting,Piece, Post,Partition, Edit, Names, Pieces, Held,Required, InsertInput, SetInputSplit, SetInputRight],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -186,20 +237,20 @@ fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
     let owner = principal(&home, "owner", OWNER);
     let session = home.session(owner).unwrap();
     let (input, _) = session
-        .act(Run::fresh(owner, Edit {}), |d, _| {
-            d.insert(Input {
-                split: false,
-                left: 0,
-                right: 0,
-            })
-        })
+        .act(Run::fresh(InsertInput {
+            scope: None,
+            split: false,
+            left: 0,
+            right: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let set = |split| {
         session
-            .act(Run::fresh(owner, Edit {}), |d, _| {
-                d.set(input, Input::SPLIT, split)
-            })
+            .act(Run::fresh(SetInputSplit {
+                row: input,
+                value: split,
+            }))
             .and_then(Acted::executed)
             .unwrap();
     };
@@ -229,18 +280,13 @@ fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
     };
     let source = (!matches!(history, Reunion::Target)).then(reunite);
     session
-        .act(Run::fresh(owner, Edit {}), |d, _| {
-            d.set(input, Input::LEFT, 10)?;
-            if let Some(joined) = &source {
-                if links.0 {
-                    d.relate::<Held>(input, joined.entity)?;
-                }
-                if links.1 {
-                    d.relate::<Required>(input, joined.entity)?;
-                }
-            }
-            Ok(())
-        })
+        .act(Run::fresh(Edit {
+            input,
+            left: 10,
+            joined: source.as_ref().map(|j| j.entity),
+            link_held: links.0,
+            link_required: links.1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     if let Some(joined) = &source {
@@ -262,9 +308,10 @@ fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
         vec![source.unwrap_or_else(reunite)]
     };
     session
-        .act(Run::fresh(owner, Edit {}), |d, _| {
-            d.set(input, Input::RIGHT, 20)
-        })
+        .act(Run::fresh(SetInputRight {
+            row: input,
+            value: 20,
+        }))
         .and_then(Acted::executed)
         .unwrap();
 

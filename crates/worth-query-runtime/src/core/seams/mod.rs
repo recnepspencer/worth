@@ -93,18 +93,26 @@ impl EffectField {
 
 /// Internal seam implemented by `worth_query_host::Home<P>`.
 // v2-guard: law-trait
-pub trait RuntimeHome<P>: Sized + Clone {
+pub trait RuntimeHome<P: worth_query_decl::lowering::ProgramScope>: Sized + Clone {
     type Snapshot;
     type LogPage;
 
-    fn from_runtime(core: Arc<Core>, schedules: Arc<ScheduleRegistry>) -> Self;
+    fn from_runtime(
+        core: Arc<Core>,
+        schedules: Arc<ScheduleRegistry>,
+        resources: Arc<std::sync::OnceLock<P::Resources>>,
+    ) -> Self;
+    fn install_resource_rebuilder(
+        &self,
+        rebuilder: Arc<dyn Fn(&Self) -> Result<P::Resources, Error> + Send + Sync>,
+    );
+    fn fork_with_core(&self, core: Arc<Core>) -> Result<Self, Error>;
     fn runtime_core(&self) -> &Arc<Core>;
     fn runtime_schedules(&self) -> &Arc<ScheduleRegistry>;
+    fn runtime_resources(&self) -> &Arc<std::sync::OnceLock<P::Resources>>;
     fn family_inspector() -> FamilyInspector;
 
-    fn register_part_folds(recipes: &mut Recipes)
-    where
-        P: worth_query_decl::lowering::ProgramScope;
+    fn register_part_folds(recipes: &mut Recipes);
 
     fn pin_head(
         core: &Arc<Core>,
@@ -184,7 +192,7 @@ pub trait RuntimeCaseBuilder<P, A: Approves>: Sized {
 /// Internal seam implemented by `worth_query_host::Home<P>` to execute
 /// scheduled handlers and program transitions.
 // v2-guard: law-trait
-pub trait RuntimeScheduleWrite<P, A>: Sized {
+pub trait RuntimeScheduleWrite<P: worth_query_decl::lowering::ProgramScope, A>: Sized {
     type Draft<'d>;
 
     fn run_scheduled(
@@ -192,15 +200,18 @@ pub trait RuntimeScheduleWrite<P, A>: Sized {
         tx: &mut Tx,
         decl: &ActionDecl,
         occurrence: &Occurrence,
-        handler: &(impl Fn(&mut Self::Draft<'_>, &Occurrence) -> Result<(), Error> + Send + Sync),
+        resources: &P::Resources,
+        handler: fn(&mut Self::Draft<'_>, &Occurrence, &P::Resources) -> Result<(), Error>,
     ) -> Result<(), Error>;
 
-    fn run_transition<R>(
+    fn run_transition<T, R, E: From<Error>>(
         core: &Arc<Core>,
         principal: EntityId,
         branch: BranchId,
-        migrate: impl FnOnce(&mut Self::Draft<'_>) -> Result<R, Error>,
-    ) -> Result<(R, worth_home::Receipt), Error>
+        resources: &P::Resources,
+        input: T,
+        migrate: fn(&mut Self::Draft<'_>, T, &P::Resources) -> Result<R, E>,
+    ) -> Result<(R, worth_home::Receipt), E>
     where
         P: WorthProgram;
 }

@@ -10,7 +10,8 @@ use worth_query_open::RamDisk;
 use worth_query_ops::{ApprovalProgress, GateReadiness, ReadinessReason};
 
 use super::super::governed_home::{
-    administrator, allow, open, register, Edit, Folder, Revise, SetClock, OPEN, START,
+    administrator, allow, open, register, InsertFolder, InsertItem, Revise, SetClock, SetItemCost,
+    OPEN, START,
 };
 use super::super::matrix_run::run_matrix;
 use worth_query_ops::OpsReadinessExt;
@@ -50,14 +51,12 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     let reader = reviewer("reader");
     let other = reviewer("other");
     let (folder, _) = admin
-        .act(Run::fresh(admin.principal(), Edit {}), |w, _| {
-            w.insert(Folder { label: 0 })
-        })
+        .act(Run::fresh(InsertFolder { scope: 0, label: 0 }))
         .and_then(Acted::executed)
         .expect("the folder is committed");
-    let input = || Revise { label };
+    let input = || Revise { folder, label };
     let plan = reader
-        .plan_action(folder, input())
+        .plan_action(input())
         .expect("the reader can preview the folder revision");
     let mut transcript = Vec::new();
     let mut observe = || {
@@ -113,9 +112,12 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     assert_eq!(full.approvers.len(), usize::from(own) + usize::from(hidden));
     assert_eq!(full.verdict == GateReadiness::Pass, own || hidden);
     if hidden {
-        let changed = || Revise { label: label + 1 };
+        let changed = || Revise {
+            folder,
+            label: label + 1,
+        };
         let next = other
-            .plan_action(folder, changed())
+            .plan_action(changed())
             .expect("the other reviewer can preview the changed input");
         other
             .branches()
@@ -161,8 +163,6 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
 
 #[test]
 fn a_withheld_subject_change_keeps_the_same_unknown_readiness() {
-    use super::super::governed_home::Item;
-
     let home = open(&RamDisk::new(), &Arc::new(SetClock::at(START)));
     let admin = home
         .session(administrator(&home, MAIN))
@@ -184,17 +184,19 @@ fn a_withheld_subject_change_keeps_the_same_unknown_readiness() {
     );
     let reader = home.session(who).expect("the reader session opens");
     let (item, _) = admin
-        .act(Run::fresh(admin.principal(), Edit {}), |w, _| {
-            w.insert(Item { amount: 1, cost: 2 })
-        })
+        .act(Run::fresh(InsertItem {
+            scope: 0,
+            amount: 1,
+            cost: 2,
+        }))
         .and_then(Acted::executed)
         .expect("the item is committed");
-    let input = || crate::suite::governed_home::ReviseItem { label: 1 };
+    let input = || crate::suite::governed_home::ReviseItem { item, label: 1 };
     let plan = admin
-        .plan_action(item, input())
+        .plan_action(input())
         .expect("the administrator can preview the item");
     let observe = || {
-        assert!(reader.plan_action(item, input()).is_err());
+        assert!(reader.plan_action(input()).is_err());
         reader
             .branches()
             .approval_readiness(plan.proposal())
@@ -208,12 +210,12 @@ fn a_withheld_subject_change_keeps_the_same_unknown_readiness() {
     assert_eq!(before.verdict, GateReadiness::Unknown);
     assert_eq!(before.reason, Some(ReadinessReason::SubjectUnavailable));
     admin
-        .act(Run::fresh(item, Edit {}), |w, _| w.set(item, Item::COST, 3))
+        .act(Run::fresh(SetItemCost { item, cost: 3 }))
         .expect("the cost change commits");
     assert_ne!(
         plan.digest(),
         admin
-            .plan_action(item, input())
+            .plan_action(input())
             .expect("the administrator can preview the changed item")
             .digest()
     );

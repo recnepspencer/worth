@@ -15,7 +15,9 @@ use std::sync::Arc;
 use worth_authz::{Ability, BranchProtection, Grant, GrantTarget, PrincipalStatus};
 use worth_home::CommitOutcome;
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::lowering::{Declares, Permanent, Record, WorthRecord};
+use worth_query_decl::lowering::{
+    Declares, GovernanceWritten, Permanent, Record, RecordWriter, WorthRecord,
+};
 use worth_relational::{Tx, DEFAULT_RACE_RETRY_LIMIT};
 use worth_value::Timestamp;
 
@@ -237,21 +239,46 @@ impl<P: worth_query_decl::WorthProgram> GovernanceTx<'_, P> {
         Ok(self.tx.set_approval_group(branch, group, threshold)?)
     }
 
-    /// Writes permanent durable keyed record `record`, replacing the one under its key.
-    pub fn put_record<R: WorthRecord<Expiry = Permanent>>(&mut self, record: R) -> Result<(), Error>
+    /// Writes permanent durable governed keyed record `record`, replacing the
+    /// one under its key. Refuses action-written records.
+    pub fn put_record<R: WorthRecord<Expiry = Permanent, Writer = GovernanceWritten>>(
+        &mut self,
+        record: R,
+    ) -> Result<(), Error>
     where
         P: Declares<Record, R>,
     {
+        if !worth_query_runtime::admit_record_writer(
+            true,
+            R::RECORD.writer() == RecordWriter::Governance,
+        ) {
+            return Err(Error::unsupported(
+                R::ROW_NAME,
+                "action-written records cannot be written from Home::govern; declare `#[worth(governed)]` or write through an action",
+            ));
+        }
         let home = self.durable(R::ROW_NAME)?;
         let (key, row) = home.keyed(record.into_slots()?)?;
         write_keyed(self.tx, &home, &key, Some(row))
     }
 
-    /// Deletes the durable keyed record of `R` under `key`.
-    pub fn delete_record<R: WorthRecord>(&mut self, key: &R::Key) -> Result<(), Error>
+    /// Deletes the durable governed keyed record of `R` under `key`.
+    pub fn delete_record<R: WorthRecord<Writer = GovernanceWritten>>(
+        &mut self,
+        key: &R::Key,
+    ) -> Result<(), Error>
     where
         P: Declares<Record, R>,
     {
+        if !worth_query_runtime::admit_record_writer(
+            true,
+            R::RECORD.writer() == RecordWriter::Governance,
+        ) {
+            return Err(Error::unsupported(
+                R::ROW_NAME,
+                "action-written records cannot be deleted from Home::govern; declare `#[worth(governed)]` or write through an action",
+            ));
+        }
         let encoded = R::encode_record_key(key)?;
         let home = self.durable(R::ROW_NAME)?;
         write_keyed(self.tx, &home, &encoded, None)

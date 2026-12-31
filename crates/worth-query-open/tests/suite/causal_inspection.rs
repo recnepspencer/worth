@@ -4,9 +4,9 @@ use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
 use worth_query_decl::FormulaField;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeRows, Violation,
-    WorthAction, WorthEntity, WorthNameRole, WorthNamingScheme, WorthQuery,
+    WorthEntity, WorthNameRole, WorthNamingScheme, WorthQuery,
 };
-use worth_query_host::{Acted, Home, Pace, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Home, Pace, Run, Session, SnapshotRead};
 use worth_query_open::{CursorKey, FsMedia, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::CausalBudget;
 use worth_query_ops::OpsLiveGroupExt;
@@ -71,9 +71,23 @@ impl WorthInvariant for HasSource {
     }
 }
 
-#[derive(WorthAction)]
-#[worth(name = "trace.write", writes(Row, Detail, Formulas))]
-pub struct Write {}
+#[worth_query_host::action(name = "trace.insert_named_row", writes(Row))]
+pub fn insert_named_row(w: &mut Draft<'_, Trace, InsertNamedRow>) -> Result<EntityRef<Row>, Error> {
+    let row = w.insert(Row { x: 4, y: 0, z: 0 })?;
+    w.name_entity(row, "trace.names", b"first")?;
+    Ok(row)
+}
+
+#[worth_query_host::action(name = "trace.add_details", writes(Detail))]
+pub fn add_details(
+    w: &mut Draft<'_, Trace, AddDetails>,
+    parent: EntityRef<Row>,
+) -> Result<EntityRef<Detail>, Error> {
+    for _ in 0..9 {
+        w.insert(Detail { parent, hidden: 0 })?;
+    }
+    w.insert(Detail { parent, hidden: 0 })
+}
 
 #[derive(WorthQuery)]
 #[worth(name = "trace.rows", from = Row, public, order_by(x))]
@@ -118,13 +132,25 @@ impl WorthInvariant for Increasing {
     }
 }
 
+#[worth_query_host::action(name = "trace.program.act_formulas", writes(Row, Detail, Formulas))]
+pub fn act_formulas(
+    w: &mut worth_query_host::Draft<'_, Trace, ActFormulas>,
+) -> Result<worth_query_decl::EntityRef<Formulas>, worth_query_host::Error> {
+    w.insert(Formulas {
+        x: 7,
+        a: FormulaField::new("=x + 1"),
+        b: FormulaField::new("=a + 1"),
+        c: FormulaField::new("=b + 1"),
+    })
+}
+
 worth_program! {
     pub struct Trace;
     name: "trace.program",
 
 
 
-    declare: [Increasing, HasSource, Row, Detail, Formulas, Write, Names, Rows],
+    declare: [Increasing, HasSource, Row, Detail, Formulas, InsertNamedRow, AddDetails, Names, Rows, ActFormulas],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -134,11 +160,7 @@ fn config() -> HomeConfig {
 
 fn insert(session: &Session<Trace>) -> EntityRef<Row> {
     session
-        .act(Run::fresh(session.principal(), Write {}), |w, _| {
-            let row = w.insert(Row { x: 4, y: 0, z: 0 })?;
-            w.name_entity(row, "trace.names", b"first")?;
-            Ok(row)
-        })
+        .act(Run::fresh(InsertNamedRow {}))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -151,18 +173,7 @@ const BUDGET: CausalBudget = CausalBudget {
 
 fn add_private_readers(writer: &Session<Trace>, id: EntityRef<Row>) -> EntityRef<Detail> {
     writer
-        .act(Run::fresh(writer.principal(), Write {}), |w, _| {
-            let mut add = || {
-                w.insert(Detail {
-                    parent: id,
-                    hidden: 0,
-                })
-            };
-            for _ in 0..9 {
-                add()?;
-            }
-            add()
-        })
+        .act(Run::fresh(AddDetails { parent: id }))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -360,14 +371,7 @@ fn formulas() -> (Home<Trace>, Session<Trace>, EntityRef<Formulas>) {
             .0;
     let writer = home.session(principal(&home, "writer", EDITOR)).unwrap();
     let (row, _) = writer
-        .act(Run::fresh(writer.principal(), Write {}), |w, _| {
-            w.insert(Formulas {
-                x: 7,
-                a: FormulaField::new("=x + 1"),
-                b: FormulaField::new("=a + 1"),
-                c: FormulaField::new("=b + 1"),
-            })
-        })
+        .act(Run::fresh(ActFormulas {}))
         .and_then(Acted::executed)
         .unwrap();
     (home, writer, row)

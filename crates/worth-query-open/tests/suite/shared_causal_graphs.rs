@@ -8,10 +8,9 @@ use std::sync::Arc;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
-    WorthProducer,
+    worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, GrantTarget, Home, PinnedSnapshot, Run, Session};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, PinnedSnapshot, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::CausalBudget;
 
@@ -40,9 +39,46 @@ pub struct Hole {
 #[worth(name = "press.weigh", subject = Plate, output = u64, reads(Plate::WIDTH))]
 pub struct Weigh;
 
-#[derive(WorthAction)]
-#[worth(name = "press.edit", writes(Plate, Hole))]
-pub struct Edit {}
+#[worth_query_host::action(name = "press.seed_plates", writes(Plate, Hole))]
+pub fn seed_plates(
+    w: &mut Draft<'_, Press, SeedPlates>,
+    count: u32,
+) -> Result<Vec<EntityRef<Plate>>, Error> {
+    let mut plates = Vec::with_capacity(count as usize);
+    for width in 0..count {
+        let plate = w.insert(Plate {
+            width: i64::from(width),
+            folded: 0,
+            price: 0,
+        })?;
+        w.insert(Hole { plate })?;
+        plates.push(plate);
+    }
+    Ok(plates)
+}
+
+#[worth_query_host::action(name = "press.widen_plate", writes(Plate))]
+pub fn widen_plate(
+    w: &mut Draft<'_, Press, WidenPlate>,
+    plate: EntityRef<Plate>,
+    width: i64,
+) -> Result<(), Error> {
+    w.set(plate, Plate::WIDTH, width)
+}
+
+#[worth_query_host::action(name = "press.replace_plate", writes(Plate))]
+pub fn replace_plate(
+    w: &mut Draft<'_, Press, ReplacePlate>,
+    old: EntityRef<Plate>,
+    width: i64,
+) -> Result<EntityRef<Plate>, Error> {
+    w.delete(old)?;
+    w.insert(Plate {
+        width,
+        folded: 0,
+        price: 0,
+    })
+}
 
 worth_program! {
     pub struct Press;
@@ -50,7 +86,7 @@ worth_program! {
 
 
 
-    declare: [Plate, Hole, Weigh, Edit],
+    declare: [Plate, Hole, Weigh, SeedPlates, WidenPlate, ReplacePlate],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -86,20 +122,13 @@ impl World {
                 .unwrap()
                 .0;
         let owner = home.session(principal(&home, "owner", OWNER)).unwrap();
-        let plates = owner.act(Run::fresh(owner.principal(), Edit {}), |w, _| {
-            let mut plates = Vec::with_capacity(PLATES);
-            for width in 0..PLATES {
-                let plate = w.insert(Plate {
-                    width: width as i64,
-                    folded: 0,
-                    price: 0,
-                })?;
-                w.insert(Hole { plate })?;
-                plates.push(plate);
-            }
-            Ok(plates)
-        });
-        let plates = plates.and_then(Acted::executed).unwrap().0;
+        let plates = owner
+            .act(Run::fresh(SeedPlates {
+                count: PLATES as u32,
+            }))
+            .and_then(Acted::executed)
+            .unwrap()
+            .0;
         Self {
             home,
             owner,
@@ -109,11 +138,10 @@ impl World {
     }
 
     fn widen(&self, plate: EntityRef<Plate>) {
-        let edit = |w: &mut worth_query_host::Draft<'_, Press, Edit>| w.set(plate, Plate::WIDTH, 9);
-        let edited = (self.owner).act(Run::fresh(self.owner.principal(), Edit {}), |draft, _| {
-            edit(draft)
-        });
-        edited.and_then(Acted::executed).unwrap();
+        self.owner
+            .act(Run::fresh(WidenPlate { plate, width: 9 }))
+            .and_then(Acted::executed)
+            .unwrap();
     }
 
     fn runs<T>(&self, read: impl FnOnce() -> T) -> (T, usize) {
@@ -203,15 +231,13 @@ fn a_new_pin_answers_from_its_own_commit() {
     let old = world.impacts(|| before.clone());
     let added = world
         .owner
-        .act(Run::fresh(world.owner.principal(), Edit {}), |w, _| {
-            w.delete(plate)?;
-            w.insert(Plate {
-                width: 1,
-                folded: 0,
-                price: 0,
-            })
-        });
-    let added = added.and_then(Acted::executed).unwrap().0;
+        .act(Run::fresh(ReplacePlate {
+            old: plate,
+            width: 1,
+        }))
+        .and_then(Acted::executed)
+        .unwrap()
+        .0;
     let after = world.owner.pin().unwrap();
     let derived =
         |pin: &PinnedSnapshot<Press>, id| pin.impact(id, Plate::WIDTH, BUDGET).unwrap().derived;

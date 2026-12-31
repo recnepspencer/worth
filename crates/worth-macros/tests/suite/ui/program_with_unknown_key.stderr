@@ -1,4 +1,4 @@
-error: unknown key `tables`; worth_program! accepts `name`, `version`, `face_of`, `parts`, `declare`, `authorization` (put all declared types in `declare: [...]`)
+error: unknown key `tables`; worth_program! accepts `name`, `version`, `face_of`, `parts`, `resources`, `declare`, `authorization` (put all declared types in `declare: [...]`)
  --> tests/suite/ui/program_with_unknown_key.rs:4:5
   |
 4 |     tables: [Order],

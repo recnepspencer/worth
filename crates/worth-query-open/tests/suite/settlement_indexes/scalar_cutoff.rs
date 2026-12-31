@@ -82,16 +82,18 @@ fn an_unchanged_condition_wakes_nobody() -> Result<(), Error> {
         let disk = RamDisk::new();
         let mut home = open(&disk)?;
         let who = principal(&home, "editor", EDITOR);
-        let (subject, _) = home
+        let (out, _) = home
             .session(who)?
-            .act(Run::fresh(who, Edit {}), |d, _| {
-                let track = d.insert(Track {
+            .act(Run::fresh(Edit::ops(vec![
+                TimetableOp::InsertTrack {
+                    scope: None,
                     calendar: 40,
                     support: 1,
-                })?;
-                Ok((track, d.insert(booking(track, 1, 1, 1, 0.1))?))
-            })?
+                },
+                booking_on_op(0, 1, 1, 1, 0.1),
+            ])))?
             .executed()?;
+        let subject = (out.tracks[0], out.bookings[0]);
         let id = subject.1;
         let mut labels = vec![1; 40];
         labels[0] = 0;
@@ -119,15 +121,33 @@ fn an_unchanged_condition_wakes_nobody() -> Result<(), Error> {
                     .executions
             };
             let before = (writers(), runs());
-            s.act(Run::fresh(who, Edit {}), |d, _| match step {
-                0 => d.set(id, Booking::POSITION, 2),
-                1 => d.set(id, Booking::POSITION, 3),
-                2 => d.set(id, Booking::MARKER, true),
-                3 => d.set(id, Booking::START, 0),
-                4 => d.set(id, Booking::END, 2),
-                _ => d.set(id, Booking::END, 0),
-            })?
-            .executed()?;
+            let op = match step {
+                0 => TimetableOp::SetBookingPosition {
+                    booking: id,
+                    position: 2,
+                },
+                1 => TimetableOp::SetBookingPosition {
+                    booking: id,
+                    position: 3,
+                },
+                2 => TimetableOp::SetBookingMarker {
+                    booking: id,
+                    marker: true,
+                },
+                3 => TimetableOp::SetBookingStart {
+                    booking: id,
+                    start: 0,
+                },
+                4 => TimetableOp::SetBookingEnd {
+                    booking: id,
+                    end: 2,
+                },
+                _ => TimetableOp::SetBookingEnd {
+                    booking: id,
+                    end: 0,
+                },
+            };
+            s.act(Run::fresh(Edit::one(op)))?.executed()?;
             if step == 0 {
                 labels[1..].fill(2);
             }
@@ -173,21 +193,25 @@ fn scratch(inputs: &[Inputs]) -> Result<(Session<Calendar>, Vec<Subject>), Error
     let home = open(&RamDisk::new())?;
     let who = principal(&home, "editor", EDITOR);
     let session = home.session(who)?;
-    let (subjects, _) = session
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let mut subjects = Vec::new();
-            for (index, input) in inputs.iter().enumerate() {
-                let track = d.insert(Track {
-                    calendar: 2,
-                    support: index as u64,
-                })?;
-                let mut row = booking(track, input.label, input.start, input.end, 0.1);
-                row.marker = input.marker;
-                subjects.push((track, d.insert(row)?));
-            }
-            Ok(subjects)
-        })?
-        .executed()?;
+    let mut ops = Vec::with_capacity(inputs.len() * 2);
+    for (index, input) in inputs.iter().enumerate() {
+        ops.push(TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 2,
+            support: index as u64,
+        });
+        ops.push(TimetableOp::InsertBookingOnTrack {
+            track_idx: index as u64,
+            scope: None,
+            position: input.label,
+            start: input.start,
+            end: input.end,
+            area: area(0.1),
+            marker: input.marker,
+        });
+    }
+    let (out, _) = session.act(Run::fresh(Edit::ops(ops)))?.executed()?;
+    let subjects = out.tracks.into_iter().zip(out.bookings).collect();
     Ok((session, subjects))
 }
 
@@ -209,30 +233,40 @@ mod two_thousand_seeded_edit_sequences_match_fresh_homes {
             .collect::<Vec<_>>();
         let (live, subjects) = scratch(&inputs)?;
         for step in 0..4 {
-            live.act(Run::fresh(live.principal(), Edit {}), |d, _| {
-                for (input, &(_, id)) in inputs.iter_mut().zip(&subjects) {
-                    match input.draw() % 4 {
-                        0 => {
-                            input.label = input.draw();
-                            d.set(id, Booking::POSITION, input.label)?;
-                        }
-                        1 => {
-                            input.marker = !input.marker;
-                            d.set(id, Booking::MARKER, input.marker)?;
-                        }
-                        2 => {
-                            input.start = 1 - input.start;
-                            d.set(id, Booking::START, input.start)?;
-                        }
-                        _ => {
-                            input.end = 1 - input.end;
-                            d.set(id, Booking::END, input.end)?;
-                        }
+            let mut ops = Vec::with_capacity(inputs.len());
+            for (input, &(_, id)) in inputs.iter_mut().zip(&subjects) {
+                match input.draw() % 4 {
+                    0 => {
+                        input.label = input.draw();
+                        ops.push(TimetableOp::SetBookingPosition {
+                            booking: id,
+                            position: input.label,
+                        });
+                    }
+                    1 => {
+                        input.marker = !input.marker;
+                        ops.push(TimetableOp::SetBookingMarker {
+                            booking: id,
+                            marker: input.marker,
+                        });
+                    }
+                    2 => {
+                        input.start = 1 - input.start;
+                        ops.push(TimetableOp::SetBookingStart {
+                            booking: id,
+                            start: input.start,
+                        });
+                    }
+                    _ => {
+                        input.end = 1 - input.end;
+                        ops.push(TimetableOp::SetBookingEnd {
+                            booking: id,
+                            end: input.end,
+                        });
                     }
                 }
-                Ok(())
-            })?
-            .executed()?;
+            }
+            live.act(Run::fresh(Edit::ops(ops)))?.executed()?;
             let (fresh, copies) = scratch(&inputs)?;
             for (seed, (&id, copy)) in seeds.clone().zip(subjects.iter().zip(copies)) {
                 assert_eq!(

@@ -1,6 +1,6 @@
 //! Floor and viewport form one selector, even when floor is declared first.
 use super::super::fixture::{Held, Seen, SCOPE};
-use super::{cube, edit, open, principal, Building, Calls, Map, Room, EDITOR, VIEWER};
+use super::{cube, edit, open, principal, Calls, Map, MapOp, Room, EDITOR, VIEWER};
 use worth_query_decl::{SpatialBox, WorthQuery};
 use worth_query_host::{GrantTarget, Pace, Session, SnapshotRead};
 use worth_query_open::RamDisk;
@@ -28,14 +28,17 @@ fn watch(reader: &Session<Map>, floor: u64, low: f64) -> Held<Map, RoomsInView> 
 fn moving_inside_one_window_judges_only_that_viewer_on_a_shared_floor() {
     let home = open(&RamDisk::new(), Calls::default());
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let room = edit(&editor, |d| {
-        let building = d.insert(Building { address: 11 })?;
-        d.insert(Room {
-            building,
-            floor: 2,
-            area: cube(0.),
-        })
-    });
+    let room = edit(
+        &editor,
+        vec![
+            MapOp::InsertBuilding { address: 11 },
+            MapOp::InsertRoomOnLastBuilding {
+                floor: 2,
+                area: cube(0.),
+            },
+        ],
+    )
+    .rooms[0];
     let readers: Vec<_> = (0..100)
         .map(|i| {
             home.session(principal(&home, &format!("viewer{i}"), VIEWER))
@@ -54,7 +57,13 @@ fn moving_inside_one_window_judges_only_that_viewer_on_a_shared_floor() {
     let before = worth_query_ops::OpsHome::new(&home)
         .diagnostics()
         .live_dispatch();
-    edit(&editor, |d| d.set(room, Room::AREA, cube(1.)));
+    edit(
+        &editor,
+        vec![MapOp::SetRoomArea {
+            room,
+            area: cube(1.),
+        }],
+    );
     assert_eq!(
         worth_query_ops::OpsHome::new(&home)
             .diagnostics()
@@ -77,14 +86,17 @@ fn floor_windows_follow_revocation_and_keep_fork_edits_separate_after_reopen() {
     let first = principal(&home, "first", VIEWER);
     let second = principal(&home, "second", VIEWER);
     let editor = home.session(author).unwrap();
-    let room = edit(&editor, |d| {
-        let building = d.insert(Building { address: 11 })?;
-        d.insert(Room {
-            building,
-            floor: 1,
-            area: cube(0.),
-        })
-    });
+    let room = edit(
+        &editor,
+        vec![
+            MapOp::InsertBuilding { address: 11 },
+            MapOp::InsertRoomOnLastBuilding {
+                floor: 1,
+                area: cube(0.),
+            },
+        ],
+    )
+    .rooms[0];
     let fork = editor.branches().create("upstairs").unwrap();
     {
         let a = home.session(first).unwrap();
@@ -93,7 +105,7 @@ fn floor_windows_follow_revocation_and_keep_fork_edits_separate_after_reopen() {
         let mut two = watch(&b, 2, 0.);
         assert_eq!((one.poll(), two.poll()), (Seen::Rows(1), Seen::Rows(0)));
         editor.branches().switch(fork).unwrap();
-        edit(&editor, |d| d.set(room, Room::FLOOR, 2));
+        edit(&editor, vec![MapOp::SetRoomFloor { room, floor: 2 }]);
         assert_eq!((one.poll(), two.poll()), (Seen::Quiet, Seen::Quiet));
         home.govern(|tx| {
             tx.revoke(
@@ -124,7 +136,13 @@ fn floor_windows_follow_revocation_and_keep_fork_edits_separate_after_reopen() {
     assert_eq!(rows.plan(), QueryPlan::Spatial { index: "map.rooms" });
     let mut upstairs = watch(&editor, 2, 0.);
     assert_eq!(upstairs.poll(), Seen::Rows(1));
-    edit(&editor, |d| d.set(room, Room::AREA, cube(30.)));
+    edit(
+        &editor,
+        vec![MapOp::SetRoomArea {
+            room,
+            area: cube(30.),
+        }],
+    );
     assert_eq!(upstairs.poll(), Seen::Rows(0));
     assert_eq!(main.poll(), Seen::Quiet);
     assert_eq!(

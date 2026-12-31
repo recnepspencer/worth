@@ -13,10 +13,9 @@ use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::OpsReadExt;
 
 use super::fixture::shop::{
-    catalogued, home, member, planning, relate, CatalogPart, Cites, Curate, Plan, Uses, CATALOG,
-    LINK, WRITE,
+    catalogued, home, member, planning, relate_cites, relate_uses, CatalogPart, Cites, Curate,
+    CurateOp, Plan, PlanOp, PurchaseOrder, ShopAbility, Uses, WorkOrder, CATALOG, LINK, WRITE,
 };
-use super::fixture::shop::{ApprovePo, PurchaseOrder, ShopAbility, WorkOrder};
 use super::fixture::{clock, grant, text, HOME};
 
 #[test]
@@ -24,19 +23,19 @@ fn a_link_holder_relates_and_unrelates_a_part_it_may_not_write() {
     let home = home();
     let (_, part) = catalogued(&home);
     let (planner, order) = planning(&home, &[Ability::Read, LINK]);
-    relate::<Uses>(&planner, order, part).unwrap();
+    relate_uses(&planner, order, part).unwrap();
     assert!(planner.pin().unwrap().edge::<Uses>(order, part).unwrap());
     planner
-        .act(Run::fresh(planner.principal(), Plan {}), |w, _| {
-            w.unrelate::<Uses>(order, part)
-        })
+        .act(Run::fresh(Plan {
+            op: PlanOp::UnrelateUses { order, part },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     assert!(!planner.pin().unwrap().edge::<Uses>(order, part).unwrap());
     let edit = planner
-        .act(Run::fresh(planner.principal(), Curate {}), |w, _| {
-            w.set(part, CatalogPart::COST, 1)
-        })
+        .act(Run::fresh(Curate {
+            op: CurateOp::SetCatalogPartCost { part, cost: 1 },
+        }))
         .and_then(Acted::executed);
     assert!(
         matches!(edit, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
@@ -54,7 +53,7 @@ fn a_reader_without_the_target_ability_may_not_link() {
     let (_, part) = catalogued(&home);
     let (planner, order) = planning(&home, &[Ability::Read]);
     let head = planner.pin().unwrap().commit();
-    let refused = relate::<Uses>(&planner, order, part);
+    let refused = relate_uses(&planner, order, part);
     assert!(
         matches!(refused, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{refused:?}"
@@ -66,20 +65,20 @@ fn a_reader_without_the_target_ability_may_not_link() {
 fn a_link_without_read_answers_relate_as_for_an_absent_part() {
     let home = home();
     let (curator, part) = catalogued(&home);
-    let (gone, _) = curator
-        .act(Run::fresh(curator.principal(), Curate {}), |w, _| {
-            let gone = w.in_scope(CATALOG).insert(CatalogPart {
+    let (res, _) = curator
+        .act(Run::fresh(Curate {
+            op: CurateOp::InsertCatalogPart {
                 name: text("retired"),
                 cost: 1,
-            })?;
-            Ok(gone)
-        })
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let gone = res.part.unwrap();
     curator
-        .act(Run::fresh(curator.principal(), Curate {}), |w, _| {
-            w.delete(gone)
-        })
+        .act(Run::fresh(Curate {
+            op: CurateOp::DeleteCatalogPart { part: gone },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let (planner, order) = planning(&home, &[LINK]);
@@ -91,12 +90,15 @@ fn a_link_without_read_answers_relate_as_for_an_absent_part() {
     let head = pin.commit();
     for (target, label) in [(part, "hidden"), (gone, "absent")] {
         let unlink = planner
-            .act(Run::fresh(order, Plan {}), |w, _| {
-                w.unrelate::<Uses>(order, target)
-            })
+            .act(Run::fresh(Plan {
+                op: PlanOp::UnrelateUses {
+                    order,
+                    part: target,
+                },
+            }))
             .and_then(Acted::executed)
             .map(drop);
-        for refused in [relate::<Uses>(&planner, order, target), unlink] {
+        for refused in [relate_uses(&planner, order, target), unlink] {
             assert!(
                 matches!(refused, Err(ref __e) if __e.not_found() == Some(target.id())),
                 "{label}: {refused:?}"
@@ -111,7 +113,7 @@ fn deleting_a_linked_part_detaches_sources_its_deleter_may_not_see() {
     let home = home();
     let (curator, part) = catalogued(&home);
     let (planner, order) = planning(&home, &[Ability::Read, LINK]);
-    relate::<Uses>(&planner, order, part).unwrap();
+    relate_uses(&planner, order, part).unwrap();
     let pin = curator.pin().unwrap();
     assert!(
         matches!(pin.view(order), Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound)
@@ -122,9 +124,9 @@ fn deleting_a_linked_part_detaches_sources_its_deleter_may_not_see() {
         .steps()
         .is_empty());
     curator
-        .act(Run::fresh(curator.principal(), Curate {}), |w, _| {
-            w.delete(part)
-        })
+        .act(Run::fresh(Curate {
+            op: CurateOp::DeleteCatalogPart { part },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let after = planner.pin().unwrap();
@@ -145,19 +147,19 @@ fn an_edge_its_deleter_unrelates_itself_needs_write_on_the_source() {
         let catalog = &[Ability::Read, Ability::Write, LINK];
         let reviewer = member(&home, "reviewer", (&[Ability::Read], catalog));
         match detaching {
-            true => relate::<Uses>(&planner, order, part),
-            false => relate::<Cites>(&planner, order, part),
+            true => relate_uses(&planner, order, part),
+            false => relate_cites(&planner, order, part),
         }
         .unwrap();
         let head = reviewer.pin().unwrap().commit();
         let refused = reviewer
-            .act(Run::fresh(reviewer.principal(), Curate {}), |w, _| {
-                match detaching {
-                    true => w.unrelate::<Uses>(order, part)?,
-                    false => w.unrelate::<Cites>(order, part)?,
-                }
-                w.delete(part)
-            })
+            .act(Run::fresh(Curate {
+                op: CurateOp::UnrelateAndDeletePart {
+                    order,
+                    part,
+                    uses: detaching,
+                },
+            }))
             .and_then(Acted::executed);
         assert!(
             matches!(refused, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
@@ -165,9 +167,9 @@ fn an_edge_its_deleter_unrelates_itself_needs_write_on_the_source() {
         );
         assert_eq!(reviewer.pin().unwrap().commit(), head, "nothing landed");
         let deleted = reviewer
-            .act(Run::fresh(reviewer.principal(), Curate {}), |w, _| {
-                w.delete(part)
-            })
+            .act(Run::fresh(Curate {
+                op: CurateOp::DeleteCatalogPart { part },
+            }))
             .and_then(Acted::executed);
         // Deleting alone detaches the order, or is blocked by its citation.
         assert_eq!(deleted.is_ok(), detaching, "{deleted:?}");
@@ -188,7 +190,7 @@ worth_program! {
 
 
 
-    declare: [WorkOrder, CatalogPart, PurchaseOrder, ShopAbility, Plan, Curate, ApprovePo, Uses, Cites],
+    declare: [WorkOrder, CatalogPart, PurchaseOrder, ShopAbility, Uses, Cites],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new().inherit_through::<Uses>(),
     ),
@@ -229,13 +231,16 @@ fn target_ability_applies_to_fast_forward_and_three_way_merge() {
         }
         let source = planner.branches().create("plan").unwrap();
         planner.branches().switch(source).unwrap();
-        relate::<Uses>(&planner, order, part).unwrap();
+        relate_uses(&planner, order, part).unwrap();
         planner.branches().switch(MAIN).unwrap();
         if diverge {
             planner
-                .act(Run::fresh(order, Plan {}), |w, _| {
-                    w.set(order, WorkOrder::TITLE, text("urgent"))
-                })
+                .act(Run::fresh(Plan {
+                    op: PlanOp::SetWorkOrderTitle {
+                        order,
+                        title: text("urgent"),
+                    },
+                }))
                 .and_then(Acted::executed)
                 .unwrap();
         }
@@ -258,9 +263,9 @@ fn target_ability_survives_adoption_rewind_and_replay() {
     let (planner, order) = planning(&home, &[Ability::Read, LINK]);
     let gesture = planner.begin_gesture().unwrap();
     gesture
-        .act(Run::fresh(order, Plan {}), |w, _| {
-            w.relate::<Uses>(order, part)
-        })
+        .act(Run::fresh(Plan {
+            op: PlanOp::RelateUses { order, part },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     gesture.adopt(None).unwrap();
@@ -296,12 +301,12 @@ fn target_ability_does_not_cover_a_field_merged_with_the_link() {
     );
     let branch = planner.branches().create("reprice").unwrap();
     planner.branches().switch(branch).unwrap();
-    relate::<Uses>(&planner, order, part).unwrap();
+    relate_uses(&planner, order, part).unwrap();
     curator.branches().switch(branch).unwrap();
     curator
-        .act(Run::fresh(part, Curate {}), |w, _| {
-            w.set(part, CatalogPart::COST, 15)
-        })
+        .act(Run::fresh(Curate {
+            op: CurateOp::SetCatalogPartCost { part, cost: 15 },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     planner.branches().switch(MAIN).unwrap();
@@ -328,9 +333,9 @@ fn target_ability_alone_cannot_adopt_a_link_after_read_is_revoked() {
     );
     let gesture = planner.begin_gesture().unwrap();
     gesture
-        .act(Run::fresh(order, Plan {}), |w, _| {
-            w.relate::<Uses>(order, part)
-        })
+        .act(Run::fresh(Plan {
+            op: PlanOp::RelateUses { order, part },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let head = planner.pin().unwrap().commit();
@@ -355,18 +360,18 @@ fn adopting_an_unlink_the_parent_also_made_still_needs_the_target_ability() {
         let scope = GrantTarget::Scope(CATALOG);
         let label = ("temporary link", planner.principal());
         grant(&home, label, &[LINK], scope);
-        relate::<Uses>(&planner, order, part).unwrap();
+        relate_uses(&planner, order, part).unwrap();
         let gesture = planner.begin_gesture().unwrap();
         gesture
-            .act(Run::fresh(order, Plan {}), |w, _| {
-                w.unrelate::<Uses>(order, part)
-            })
+            .act(Run::fresh(Plan {
+                op: PlanOp::UnrelateUses { order, part },
+            }))
             .and_then(Acted::executed)
             .unwrap();
         planner
-            .act(Run::fresh(order, Plan {}), |w, _| {
-                w.unrelate::<Uses>(order, part)
-            })
+            .act(Run::fresh(Plan {
+                op: PlanOp::UnrelateUses { order, part },
+            }))
             .and_then(Acted::executed)
             .unwrap();
         if revoked {
@@ -395,14 +400,18 @@ fn adopting_a_deletion_the_parent_also_made_needs_no_write_on_detached_sources()
     let (curator, part) = catalogued(&home);
     let (planner, order) = planning(&home, &[Ability::Read, LINK]);
     let reviewer = member(&home, "reviewer", (&[Ability::Read], WRITE));
-    relate::<Uses>(&planner, order, part).unwrap();
+    relate_uses(&planner, order, part).unwrap();
     let gesture = reviewer.begin_gesture().unwrap();
     gesture
-        .act(Run::fresh(part, Curate {}), |w, _| w.delete(part))
+        .act(Run::fresh(Curate {
+            op: CurateOp::DeleteCatalogPart { part },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     curator
-        .act(Run::fresh(part, Curate {}), |w, _| w.delete(part))
+        .act(Run::fresh(Curate {
+            op: CurateOp::DeleteCatalogPart { part },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     gesture.adopt(None).unwrap();

@@ -1,10 +1,9 @@
 //! Parameter matching and expression filters see the same numeric zero.
 use super::fixture::{config, principal, EDITOR};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, CanonicalF64, RebacPolicy, WorthAction, WorthEntity,
-    WorthQuery,
+    worth_program, BranchAuthorization, CanonicalF64, RebacPolicy, WorthEntity, WorthQuery,
 };
-use worth_query_host::{Acted, Run, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Run, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -13,9 +12,14 @@ pub struct Sample {
     pub reading: CanonicalF64,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "measure.record", writes(Sample))]
-pub struct Record {}
+#[worth_query_host::action(name = "measure.record", writes(Sample))]
+pub fn record(w: &mut Draft<'_, Measures, Record>, negative: CanonicalF64) -> Result<(), Error> {
+    w.insert(Sample {
+        reading: CanonicalF64::from_f64(1.0).unwrap(),
+    })?;
+    w.insert(Sample { reading: negative })?;
+    Ok(())
+}
 
 #[derive(WorthQuery)]
 #[worth(name = "measure.matching", from = Sample, public, order_by(reading))]
@@ -44,14 +48,9 @@ fn either_zero_parameter_and_the_expression_select_the_same_stored_row() {
             .0;
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let negative = CanonicalF64::from_f64(-0.0).unwrap();
-    s.act(Run::fresh(s.principal(), Record {}), |w, _| {
-        w.insert(Sample {
-            reading: CanonicalF64::from_f64(1.0).unwrap(),
-        })?;
-        w.insert(Sample { reading: negative })
-    })
-    .and_then(Acted::executed)
-    .unwrap();
+    s.act(Run::fresh(Record { negative }))
+        .and_then(Acted::executed)
+        .unwrap();
     let pin = s.pin().unwrap();
     let filtered = pin.query(Zero).unwrap();
     assert_eq!(filtered.rows().len(), 1);

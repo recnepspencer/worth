@@ -27,8 +27,28 @@ note: required by a bound in `PlatformRecord`
    |
    | pub trait PlatformRecord:
    |           -------------- required by a bound in this trait
-   |     WorthRecord<Expiry = Permanent, Access = Owned> + platform::Eligible
-   |                                                       ^^^^^^^^^^^^^^^^^^ required by this bound in `PlatformRecord`
+   |     WorthRecord<Expiry = Permanent, Access = Owned, Writer = GovernanceWritten> + platform::Eligible
+   |                                                                                   ^^^^^^^^^^^^^^^^^^ required by this bound in `PlatformRecord`
    = note: `PlatformRecord` is a "sealed trait", because to implement it you also need to implement `worth_query_decl::decl::record::platform::Eligible`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
    = help: the following type implements the trait:
              worth_query_decl::lowering::JobRun
+
+error[E0271]: type mismatch resolving `<Impostor as WorthRecord>::Writer == GovernanceWritten`
+  --> tests/suite/ui/platform_record_authority.rs:10:25
+   |
+10 | impl PlatformRecord for Impostor {}
+   |                         ^^^^^^^^ type mismatch resolving `<Impostor as WorthRecord>::Writer == GovernanceWritten`
+   |
+note: expected this to be `GovernanceWritten`
+  --> tests/suite/ui/platform_record_authority.rs:4:10
+   |
+ 4 | #[derive(WorthRecord)]
+   |          ^^^^^^^^^^^
+note: required by a bound in `PlatformRecord`
+  --> $WORKSPACE/crates/worth-query-decl/src/decl/record.rs
+   |
+   | pub trait PlatformRecord:
+   |           -------------- required by a bound in this trait
+   |     WorthRecord<Expiry = Permanent, Access = Owned, Writer = GovernanceWritten> + platform::Eligible
+   |                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `PlatformRecord`
+   = note: this error originates in the derive macro `WorthRecord` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -1,6 +1,5 @@
 use super::*;
 use worth_query_host::SnapshotRead;
-use worth_query_ops::OpsDraftAdvancedExt;
 use worth_query_ops::OpsRefTransactionExt;
 use worth_query_ops::{OpsConflictReviewExt, OpsReadExt, OpsSessionExt};
 use worth_query_ops::{SignedMergePreparation, SignedMergeStatus};
@@ -29,7 +28,7 @@ fn supplier_view(hidden: bool, movement: Movement) -> (bool, usize, Vec<RowChang
         Movement::MergeRestore | Movement::ForwardRestore | Movement::EditedRestore
     );
     if restore {
-        edit(&supplier, |d| d.delete(part));
+        edit_ops(&supplier, vec![YardOp::DeletePart { part }]);
     }
     let source = branch(&w);
     grant(
@@ -45,14 +44,19 @@ fn supplier_view(hidden: bool, movement: Movement) -> (bool, usize, Vec<RowChang
             .revert_commit(supplier.pin().unwrap().commit())
             .unwrap();
     } else {
-        edit(&supplier, |d| d.delete(part));
+        edit_ops(&supplier, vec![YardOp::DeletePart { part }]);
     }
     if matches!(movement, Movement::EditedRestore) {
         let row = id.unwrap();
         w.author
-            .act(Run::fresh(w.parts[0].id(), Edit {}), |d, _| {
-                d.set(row, Chunk::GAP, 21)
-            })
+            .act(Run::fresh(EditAs {
+                subject: w.parts[0],
+                ops: worth_query_decl::BoundedVec::new(vec![YardOp::SetChunkGap {
+                    chunk: row,
+                    gap: 21,
+                }])
+                .unwrap(),
+            }))
             .unwrap();
     }
     let deletion = supplier.pin().unwrap().commit();
@@ -61,15 +65,26 @@ fn supplier_view(hidden: bool, movement: Movement) -> (bool, usize, Vec<RowChang
         movement,
         Movement::Merge | Movement::MergeEdited | Movement::MergeRestore
     ) {
-        edit(&w.author, |d| d.set(w.parts[2], Part::GAP, 18));
+        edit_ops(
+            &w.author,
+            vec![YardOp::SetGap {
+                part: w.parts[2],
+                gap: 18,
+            }],
+        );
     }
     if matches!(movement, Movement::MergeEdited | Movement::PickEdited)
         && let Some(row) = id
     {
         designer
-            .act(Run::fresh(w.parts[0].id(), Edit {}), |d, _| {
-                d.set(row, Chunk::GAP, 12)
-            })
+            .act(Run::fresh(EditAs {
+                subject: w.parts[0],
+                ops: worth_query_decl::BoundedVec::new(vec![YardOp::SetChunkGap {
+                    chunk: row,
+                    gap: 12,
+                }])
+                .unwrap(),
+            }))
             .unwrap();
     }
     let reverting = matches!(movement, Movement::Revert);
@@ -143,13 +158,24 @@ fn keeping_a_witness_keeps_the_edited_dependent_on_either_side() {
             (MAIN, source)
         };
         branches.switch(deleted).unwrap();
-        edit(&w.author, |d| d.delete(w.parts[1]));
+        edit_ops(&w.author, vec![YardOp::DeletePart { part: w.parts[1] }]);
         branches.switch(edited).unwrap();
-        edit(&w.author, |d| d.set(w.parts[1], Part::GAP, 17));
+        edit_ops(
+            &w.author,
+            vec![YardOp::SetGap {
+                part: w.parts[1],
+                gap: 17,
+            }],
+        );
         w.author
-            .act(Run::fresh(w.parts[0].id(), Edit {}), |d, _| {
-                d.set(row, Chunk::GAP, 12)
-            })
+            .act(Run::fresh(EditAs {
+                subject: w.parts[0],
+                ops: worth_query_decl::BoundedVec::new(vec![YardOp::SetChunkGap {
+                    chunk: row,
+                    gap: 12,
+                }])
+                .unwrap(),
+            }))
             .unwrap();
         branches.switch(MAIN).unwrap();
         let review = branches
@@ -257,34 +283,54 @@ fn reverting_a_supplier_deletion_restores_hidden_dependents_silently() {
 fn adopting_gestures_preserves_the_subject_of_inserted_edited_and_deleted_rows() {
     let w = apart(false, &OWNERS[..2]);
     let designer = user(&w, "designer", EDITOR, VIEWER);
-    let subject = w.parts[0].id();
+    let subject = w.parts[0];
     let mut upload = designer.upload_blob().unwrap();
     upload.push(b"draft").unwrap();
     let ticket = upload.commit().unwrap();
+    let blob = worth_query_decl::InlineBytes::new(
+        worth_query_decl::lowering::encode_column(&ticket)
+            .unwrap()
+            .into_vec(),
+    )
+    .unwrap();
     let gesture = designer.begin_gesture().unwrap();
     let row = gesture
-        .act(Run::fresh(subject, Edit {}), |d, _| {
-            let row =
-                d.insert_witnessed(b"draft", Chunk { gap: 7, data: None }, &[w.parts[1].id()])?;
-            d.attach_blob(row, Chunk::DATA, ticket)?;
-            Ok(row)
-        })
+        .act(Run::fresh(EditAs {
+            subject,
+            ops: worth_query_decl::BoundedVec::new(vec![YardOp::InsertWitnessedChunkWithBlob {
+                key: worth_query_decl::InlineBytes::new(b"draft").unwrap(),
+                gap: 7,
+                witnesses: vec![w.parts[1].id()],
+                blob,
+            }])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap()
-        .0;
+        .0
+        .chunks[0];
     gesture.adopt(None).unwrap();
     assert_eq!(bytes(&w.pin(), row).unwrap(), b"draft");
     let gesture = designer.begin_gesture().unwrap();
     gesture
-        .act(Run::fresh(subject, Edit {}), |d, _| {
-            d.set(row, Chunk::GAP, 12)
-        })
+        .act(Run::fresh(EditAs {
+            subject,
+            ops: worth_query_decl::BoundedVec::new(vec![YardOp::SetChunkGap {
+                chunk: row,
+                gap: 12,
+            }])
+            .unwrap(),
+        }))
         .unwrap();
     gesture.adopt(None).unwrap();
     assert_eq!(w.pin().get_row(row).unwrap().unwrap().gap, 12);
     let gesture = designer.begin_gesture().unwrap();
     gesture
-        .act(Run::fresh(subject, Edit {}), |d, _| d.delete(row))
+        .act(Run::fresh(EditAs {
+            subject,
+            ops: worth_query_decl::BoundedVec::new(vec![YardOp::DeleteChunk { chunk: row }])
+                .unwrap(),
+        }))
         .unwrap();
     gesture.adopt(None).unwrap();
     assert!(!w.pin().exists(row).unwrap());
@@ -317,40 +363,73 @@ fn signed(insert: bool, lost: bool) {
         );
     }
     let reviewer = w.home.session(reviewer).unwrap();
-    let mut row = if insert {
-        edit(&w.author, |d| d.set(w.parts[0], Part::GAP, 10));
+    let row = if insert {
+        edit_ops(
+            &w.author,
+            vec![YardOp::SetGap {
+                part: w.parts[0],
+                gap: 10,
+            }],
+        );
         None
     } else {
         Some(publish(&w, &w.author, 7).unwrap())
     };
     w.author.branches().switch(MAIN).unwrap();
     if lost {
-        edit(&w.author, |d| d.delete(w.parts[1]));
+        edit_ops(&w.author, vec![YardOp::DeletePart { part: w.parts[1] }]);
     }
     let refs = w.author.branches().ref_transaction().unwrap();
     let shown = refs.review(source).unwrap();
+    let mut sign_ops = Vec::new();
+    if insert {
+        sign_ops.push(YardOp::InsertWitnessedChunk {
+            key: worth_query_decl::InlineBytes::new(b"signed").unwrap(),
+            gap: 7,
+            witnesses: vec![w.parts[1].id()],
+        });
+    }
+    sign_ops.push(YardOp::SetGap {
+        part: w.parts[2],
+        gap: 22,
+    });
     let plan = refs
-        .plan_signed_merge(&shown, [9; 32], w.parts[2].id(), Sign {}, |d, _| {
-            if insert {
-                row = Some(d.insert_witnessed(
-                    b"signed",
-                    Chunk { gap: 7, data: None },
-                    &[w.parts[1].id()],
-                )?);
-            }
-            d.set(w.parts[2], Part::GAP, 22)
-        })
+        .plan_signed_merge(
+            &shown,
+            [9; 32],
+            Sign {
+                subject: w.parts[2],
+                ops: worth_query_decl::BoundedVec::new(sign_ops).unwrap(),
+            },
+        )
         .unwrap();
-    let row = row.unwrap();
     reviewer.branches().approve(plan.proposal()).unwrap();
-    let (_, visible) = w
+    let (_, (inspected_row, visible)) = w
         .author
-        .inspect_signed_merge(&plan, |_, pin| pin.exists(row))
+        .inspect_signed_merge(&plan, |_, pin| {
+            let found = match row {
+                Some(r) => Some(r),
+                None => pin
+                    .query(Chunks)?
+                    .rows()
+                    .first()
+                    .map(|r| r.id())
+                    .transpose()?,
+            };
+            let vis = match found {
+                Some(r) => pin.exists(r)?,
+                None => false,
+            };
+            Ok((found, vis))
+        })
         .unwrap();
     assert_eq!(visible, !lost);
     let SignedMergePreparation::Staged(stage, visible) = w
         .author
-        .prepare_signed_merge(&plan, None, |pin| pin.exists(row))
+        .prepare_signed_merge(&plan, None, |pin| match inspected_row {
+            Some(r) => pin.exists(r),
+            None => Ok(false),
+        })
         .unwrap()
     else {
         panic!("missing stage")
@@ -360,9 +439,13 @@ fn signed(insert: bool, lost: bool) {
         w.author.publish_signed_merge(stage).unwrap(),
         SignedMergeStatus::Published(_)
     ));
-    assert_eq!(w.pin().exists(row).unwrap(), !lost);
-    if !insert && !lost {
-        assert_eq!(bytes(&w.pin(), row).unwrap(), 7u64.to_le_bytes());
+    if let Some(row) = inspected_row {
+        assert_eq!(w.pin().exists(row).unwrap(), !lost);
+        if !insert && !lost {
+            assert_eq!(bytes(&w.pin(), row).unwrap(), 7u64.to_le_bytes());
+        }
+    } else {
+        assert!(lost);
     }
 }
 
@@ -395,9 +478,18 @@ fn a_signed_action_cannot_edit_a_landed_row_under_another_subject() {
     w.author.branches().switch(MAIN).unwrap();
     let refs = w.author.branches().ref_transaction().unwrap();
     let shown = refs.review(source).unwrap();
-    let plan = refs.plan_signed_merge(&shown, [1; 32], w.parts[2].id(), Sign {}, |d, _| {
-        d.set(row, Chunk::GAP, 21)
-    });
+    let plan = refs.plan_signed_merge(
+        &shown,
+        [1; 32],
+        Sign {
+            subject: w.parts[2],
+            ops: worth_query_decl::BoundedVec::new(vec![YardOp::SetChunkGap {
+                chunk: row,
+                gap: 21,
+            }])
+            .unwrap(),
+        },
+    );
     assert!(matches!(plan, Err(ref __e) if __e.not_found() == Some(row.id())));
 }
 
@@ -414,7 +506,11 @@ fn an_explicit_deletion_still_needs_the_original_subjects_write_right() {
         GrantTarget::Branch(source),
     );
     w.author
-        .act(Run::fresh(w.parts[0].id(), Edit {}), |d, _| d.delete(row))
+        .act(Run::fresh(EditAs {
+            subject: w.parts[0],
+            ops: worth_query_decl::BoundedVec::new(vec![YardOp::DeleteChunk { chunk: row }])
+                .unwrap(),
+        }))
         .unwrap();
     let deletion = w.author.pin().unwrap().commit();
     assert!(supplier.branches().cherry_pick(deletion).is_err());

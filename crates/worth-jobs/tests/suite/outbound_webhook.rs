@@ -8,7 +8,7 @@ use std::time::Duration;
 use worth_jobs::{
     AdmissionMode, Error, ExternalVersion, HmacVerifier, HybridWebhookVerifier, InboxStatus,
     OutOfOrderPolicy, OutboundSigner, OutboundWebhooks, RejectReason, SealedSecret, SignedWebhook,
-    StagingPolicy, WebhookAdmission, WebhookConfig, WorthWebhook, WorthWebhookIngress,
+    StagingPolicy, WebhookConfig, WebhookDelivery, WorthWebhook, WorthWebhookIngress,
 };
 use worth_query_decl::lowering::{Declares, Effect, WorthEffect};
 use worth_query_decl::{Ability, PurposeId, Rights};
@@ -18,8 +18,8 @@ use worth_query_ops::{DriverOutcome, EffectPosture, EffectState, HomeWorker};
 use worth_sso::HybridSigningKey;
 
 use super::webhook_world::{
-    binding, config, Acknowledge, Notify, Partner, PartnerAck, ShipmentNotice, Shop, Test, World,
-    PARTNER, SECRET,
+    binding, config, AcknowledgeNotice, Partner, PartnerAck, SendPartnerAck, SendShipmentNotice,
+    ShipmentNotice, Shop, ShopHook, Test, World, PARTNER, SECRET,
 };
 
 impl ::worth_query_decl::__macro::WorthDeclaration for PartnerAck {
@@ -39,6 +39,7 @@ impl WorthEffect for PartnerAck {
 pub struct Notices;
 
 impl WorthWebhook for Notices {
+    type Program = Shop;
     const PROVIDER: &'static str = "shop-a";
     const DESTINATION: u64 = 0x5745_4204;
     const OPERATION: u64 = 1;
@@ -46,7 +47,11 @@ impl WorthWebhook for Notices {
     const ADMISSION: AdmissionMode = AdmissionMode::Direct;
     const ORDER: OutOfOrderPolicy = OutOfOrderPolicy::IgnoreStale;
     type Event = ShipmentNotice;
-    type Admit = Acknowledge;
+    type Admit = AcknowledgeNotice;
+
+    fn action(delivery: WebhookDelivery) -> Self::Admit {
+        AcknowledgeNotice { delivery }
+    }
 
     fn version(event: &ShipmentNotice) -> ExternalVersion {
         ExternalVersion {
@@ -54,22 +59,31 @@ impl WorthWebhook for Notices {
             seq: 1,
         }
     }
+
+    fn admit(
+        _: &mut worth_query_host::Draft<'_, Shop, AcknowledgeNotice>,
+        _: &ShipmentNotice,
+    ) -> Result<(), Error> {
+        Ok(())
+    }
 }
 
 fn key(w: &World, label: &'static str) -> Test<HybridSigningKey> {
     Ok(HybridSigningKey::create(&w.kms, binding(&w.scope, label))?.0)
 }
 
-/// Sends `message` from `w`'s home in a commit of its own.
-fn emit<E: WorthEffect>(w: &World, message: &E) -> Test
-where
-    Shop: Declares<Effect, E>,
-{
+fn emit_notice(w: &World, order: u64) -> Test {
     let session = w.home.session(w.people.partner)?;
     session
-        .try_act::<_, _, Error>(Run::fresh(w.people.partner, Notify {}), |d, _| {
-            Ok(d.send(message)?)
-        })?
+        .act(Run::fresh(SendShipmentNotice { order }))?
+        .executed()?;
+    Ok(())
+}
+
+fn emit_ack(w: &World, effect: u64, event: [u8; 32]) -> Test {
+    let session = w.home.session(w.people.partner)?;
+    session
+        .act(Run::fresh(SendPartnerAck { effect, event }))?
         .executed()?;
     Ok(())
 }
@@ -125,14 +139,14 @@ fn a_signed_notice_verifies_at_a_worth_home_and_its_signed_reply_confirms_it() -
     };
     let signer = OutboundSigner::new(key_a).with_legacy_hmac(&a.kms, sealed)?;
     let notices = OutboundWebhooks::new(&a.ingress, signer);
-    let replies = a.ingress.mount::<Partner, _>(
-        WebhookConfig::new(HybridWebhookVerifier::new(b_verifier), a.people.partner),
-        WebhookAdmission::new(|_, _| Ok(())),
-    )?;
+    let replies = a.ingress.mount::<Partner, _>(WebhookConfig::new(
+        HybridWebhookVerifier::new(b_verifier),
+        a.people.partner,
+    ))?;
     let (worker, posted) =
         outbound::<ShipmentNotice>(&notices, worth_query_ops::HomeWorkerBuilder::new(&a.home));
     let mut a_worker = replies.serve(worker).build()?;
-    emit(&a, &ShipmentNotice { order: 7 })?;
+    emit_notice(&a, 7)?;
     a_worker.drain_due()?;
     let notice = posted.try_recv()?;
     assert_eq!(
@@ -145,11 +159,10 @@ fn a_signed_notice_verifies_at_a_worth_home_and_its_signed_reply_confirms_it() -
     );
 
     // The partner's home verifies the hybrid signature over exact bytes.
-    let admit = |_: &mut worth_query_host::Draft<'_, Shop, Acknowledge>, _: &ShipmentNotice| Ok(());
-    let inbox = b.ingress.mount::<Notices, _>(
-        WebhookConfig::new(HybridWebhookVerifier::new(a_kid), b.people.partner),
-        WebhookAdmission::new(admit),
-    )?;
+    let inbox = b.ingress.mount::<Notices, _>(WebhookConfig::new(
+        HybridWebhookVerifier::new(a_kid),
+        b.people.partner,
+    ))?;
     assert_eq!(
         inbox.receive(&notice.headers, &notice.body)?.status,
         InboxStatus::Accepted
@@ -165,10 +178,9 @@ fn a_signed_notice_verifies_at_a_worth_home_and_its_signed_reply_confirms_it() -
         Err(Error::WebhookRefused)
     ));
     // A legacy receiver checks the HMAC-SHA256 header alone.
-    let legacy = b.ingress.mount::<Notices, _>(
-        WebhookConfig::new(b.hmac(SECRET, None)?, b.people.partner),
-        WebhookAdmission::new(admit),
-    )?;
+    let legacy = b
+        .ingress
+        .mount::<Notices, _>(WebhookConfig::new(b.hmac(SECRET, None)?, b.people.partner))?;
     assert_eq!(
         legacy.receive(&notice.headers, &notice.body)?.status,
         InboxStatus::Deduplicated
@@ -178,13 +190,7 @@ fn a_signed_notice_verifies_at_a_worth_home_and_its_signed_reply_confirms_it() -
     let acks = OutboundWebhooks::new(&b.ingress, OutboundSigner::new(key_b));
     let (b_worker, b_posted) =
         outbound::<PartnerAck>(&acks, worth_query_ops::HomeWorkerBuilder::new(&b.home));
-    emit(
-        &b,
-        &PartnerAck {
-            effect: notice.effect,
-            event: notice.event,
-        },
-    )?;
+    emit_ack(&b, notice.effect, notice.event)?;
     b_worker.build()?.drain_due()?;
     let reply = b_posted.try_recv()?;
     let receipt = replies.receive(&reply.headers, &reply.body)?;
@@ -208,17 +214,14 @@ fn a_reply_naming_an_event_the_home_never_sent_confirms_nothing() -> Test {
     let (a, b) = (World::new()?, World::at(HomeId::from_bytes([53; 16]))?);
     let (key_a, key_b) = (key(&a, "a")?, key(&b, "b")?);
     let notices = OutboundWebhooks::new(&a.ingress, OutboundSigner::new(key_a));
-    let replies = a.ingress.mount::<Partner, _>(
-        WebhookConfig::new(
-            HybridWebhookVerifier::new(key_b.verifying_key().clone()),
-            a.people.partner,
-        ),
-        WebhookAdmission::new(|_, _| Ok(())),
-    )?;
+    let replies = a.ingress.mount::<Partner, _>(WebhookConfig::new(
+        HybridWebhookVerifier::new(key_b.verifying_key().clone()),
+        a.people.partner,
+    ))?;
     let (worker, posted) =
         outbound::<ShipmentNotice>(&notices, worth_query_ops::HomeWorkerBuilder::new(&a.home));
     let mut a_worker = replies.serve(worker).build()?;
-    emit(&a, &ShipmentNotice { order: 7 })?;
+    emit_notice(&a, 7)?;
     a_worker.drain_due()?;
     let notice = posted.try_recv()?;
     let acks = OutboundWebhooks::new(&b.ingress, OutboundSigner::new(key_b));
@@ -226,13 +229,7 @@ fn a_reply_naming_an_event_the_home_never_sent_confirms_nothing() -> Test {
         outbound::<PartnerAck>(&acks, worth_query_ops::HomeWorkerBuilder::new(&b.home));
     let mut forged = notice.event;
     *forged.first_mut().ok_or("an event id")? ^= 1;
-    emit(
-        &b,
-        &PartnerAck {
-            effect: notice.effect,
-            event: forged,
-        },
-    )?;
+    emit_ack(&b, notice.effect, forged)?;
     b_worker.build()?.drain_due()?;
     let reply = b_posted.try_recv()?;
     let key = replies.receive(&reply.headers, &reply.body)?.key;
@@ -253,29 +250,20 @@ fn a_reply_its_integration_principal_may_no_longer_admit_confirms_nothing() -> T
     let (a, b) = (World::new()?, World::at(HomeId::from_bytes([55; 16]))?);
     let (key_a, key_b) = (key(&a, "a")?, key(&b, "b")?);
     let notices = OutboundWebhooks::new(&a.ingress, OutboundSigner::new(key_a));
-    let replies = a.ingress.mount::<Partner, _>(
-        WebhookConfig::new(
-            HybridWebhookVerifier::new(key_b.verifying_key().clone()),
-            a.people.partner,
-        ),
-        WebhookAdmission::new(|_, _| Ok(())),
-    )?;
+    let replies = a.ingress.mount::<Partner, _>(WebhookConfig::new(
+        HybridWebhookVerifier::new(key_b.verifying_key().clone()),
+        a.people.partner,
+    ))?;
     let (worker, posted) =
         outbound::<ShipmentNotice>(&notices, worth_query_ops::HomeWorkerBuilder::new(&a.home));
     let mut a_worker = replies.serve(worker).build()?;
-    emit(&a, &ShipmentNotice { order: 7 })?;
+    emit_notice(&a, 7)?;
     a_worker.drain_due()?;
     let notice = posted.try_recv()?;
     let acks = OutboundWebhooks::new(&b.ingress, OutboundSigner::new(key_b));
     let (b_worker, b_posted) =
         outbound::<PartnerAck>(&acks, worth_query_ops::HomeWorkerBuilder::new(&b.home));
-    emit(
-        &b,
-        &PartnerAck {
-            effect: notice.effect,
-            event: notice.event,
-        },
-    )?;
+    emit_ack(&b, notice.effect, notice.event)?;
     b_worker.build()?.drain_due()?;
     let reply = b_posted.try_recv()?;
     let key = replies.receive(&reply.headers, &reply.body)?.key;
@@ -321,6 +309,7 @@ fn an_environment_fork_signs_and_sends_no_webhook() -> Test {
             [5; 32],
         )),
         scope: a.scope.clone(),
+        hook: ShopHook::default(),
     };
     // The fork's operator holds the production key and serves notices.
     let notices = OutboundWebhooks::new(&forked.ingress, OutboundSigner::new(key(&a, "a")?));
@@ -329,7 +318,7 @@ fn an_environment_fork_signs_and_sends_no_webhook() -> Test {
         worth_query_ops::HomeWorkerBuilder::new(&forked.home),
     );
     let mut worker = worker.build()?;
-    emit(&forked, &ShipmentNotice { order: 9 })?;
+    emit_notice(&forked, 9)?;
     pump(&forked, &mut worker, || Ok(false))?;
     assert!(posted.try_recv().is_err(), "an inert fork posts nothing");
     Ok(())
@@ -345,6 +334,7 @@ const REPLIES: StagingPolicy = StagingPolicy {
 };
 
 impl WorthWebhook for StagedReplies {
+    type Program = Shop;
     const PROVIDER: &'static str = "partner-staged";
     const DESTINATION: u64 = 0x5745_4205;
     const OPERATION: u64 = 1;
@@ -354,12 +344,23 @@ impl WorthWebhook for StagedReplies {
     type Event = PartnerAck;
     type Admit = super::webhook_world::StageAcknowledge;
 
+    fn action(delivery: WebhookDelivery) -> Self::Admit {
+        super::webhook_world::StageAcknowledge { delivery }
+    }
+
     fn version(event: &PartnerAck) -> ExternalVersion {
         Partner::version(event)
     }
 
     fn correlation(event: &PartnerAck) -> Option<worth_jobs::Correlation> {
         Partner::correlation(event)
+    }
+
+    fn admit(
+        _: &mut worth_query_host::Draft<'_, Shop, super::webhook_world::StageAcknowledge>,
+        _: &PartnerAck,
+    ) -> Result<(), Error> {
+        Ok(())
     }
 }
 
@@ -379,27 +380,20 @@ fn a_quarantined_reply_still_confirms_the_notice_it_answers() -> Test {
         ))
     })?;
     let notices = OutboundWebhooks::new(&a.ingress, OutboundSigner::new(key_a));
-    let replies = a.ingress.mount::<StagedReplies, _>(
-        WebhookConfig::new(
-            HybridWebhookVerifier::new(key_b.verifying_key().clone()),
-            acker,
-        ),
-        WebhookAdmission::new(|_, _| Ok(())),
-    )?;
+    let replies = a.ingress.mount::<StagedReplies, _>(WebhookConfig::new(
+        HybridWebhookVerifier::new(key_b.verifying_key().clone()),
+        acker,
+    ))?;
     let (worker, posted) =
         outbound::<ShipmentNotice>(&notices, worth_query_ops::HomeWorkerBuilder::new(&a.home));
     let mut a_worker = replies.serve(worker).build()?;
-    emit(&a, &ShipmentNotice { order: 7 })?;
+    emit_notice(&a, 7)?;
     a_worker.drain_due()?;
     let notice = posted.try_recv()?;
     let acks = OutboundWebhooks::new(&b.ingress, OutboundSigner::new(key_b));
     let (b_worker, b_posted) =
         outbound::<PartnerAck>(&acks, worth_query_ops::HomeWorkerBuilder::new(&b.home));
-    let ack = PartnerAck {
-        effect: notice.effect,
-        event: notice.event,
-    };
-    emit(&b, &ack)?;
+    emit_ack(&b, notice.effect, notice.event)?;
     b_worker.build()?.drain_due()?;
     let reply = b_posted.try_recv()?;
     let receipt = replies.receive(&reply.headers, &reply.body)?;

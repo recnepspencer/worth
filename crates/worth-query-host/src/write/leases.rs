@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use worth_id::EntityId;
-use worth_query_decl::lowering::{Declares, Entity, EntityDecl, WorthAction, WorthEntity};
+use worth_query_decl::lowering::{Declares, Entity, EntityDecl, Reads, WorthAction, WorthEntity};
 use worth_query_decl::{lowering::ProgramScope, EntityRef, WorthProgram};
 
 use super::Draft;
@@ -60,6 +60,7 @@ impl<P: ProgramScope, A: WorthAction> Draft<'_, P, A> {
     pub fn rely_on_valid<E: WorthEntity>(&mut self, row: EntityRef<E>) -> Result<(), Error>
     where
         P: Declares<Entity, E>,
+        A: Reads<E>,
     {
         self.inner.rely_on_valid(row.id(), E::ROW_NAME, &E::ENTITY)
     }

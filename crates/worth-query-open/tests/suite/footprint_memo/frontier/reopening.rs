@@ -78,9 +78,11 @@ fn one_graph_and_one_position_force_comparison_then_branch_eviction() {
     assert_eq!(readings(&home, &first, &ids[..1]), [(0, Memo::Produced)]);
     let change = |n| {
         editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                w.set(ids[1], Part::X, n)
-            })
+            .act(Run::fresh(crate::suite::fixture::EditCad {
+                batch: crate::suite::fixture::CadOps {
+                    ops: vec![crate::suite::fixture::CadOp::SetPartX { part: ids[1], x: n }],
+                },
+            }))
             .and_then(Acted::executed)
             .unwrap()
     };

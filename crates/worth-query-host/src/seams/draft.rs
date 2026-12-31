@@ -3,7 +3,7 @@
 use worth_id::{BranchId, EntityId};
 use worth_query_decl::lowering::{
     Action, Declares, Effect, Entity, FamilyAnswer, FamilyPart, FieldType, Latest, PlatformRecord,
-    Record, WorthAction, WorthAnswer, WorthEffect, Writes,
+    ProgramScope, Record, WorthAction, WorthAnswer, WorthEffect, Writes,
 };
 use worth_query_decl::{EntityRef, PurposeId, WorthProgram};
 use worth_query_runtime::{
@@ -19,7 +19,7 @@ use crate::session::Session;
 use crate::write::{Acted, Draft};
 use crate::Error;
 
-impl<P, A> RuntimeDraft<P, A> for Draft<'_, P, A> {
+impl<P: ProgramScope, A> RuntimeDraft<P, A> for Draft<'_, P, A> {
     type Asked<An: WorthAnswer> = crate::write::Asked<An>;
 
     fn runtime_put_platform_record<R: PlatformRecord>(
@@ -60,7 +60,7 @@ impl<P, A> RuntimeDraft<P, A> for Draft<'_, P, A> {
         &mut self,
         grant: &PlatformRecordGrant<P>,
         open: &mut Supplying<C::Owner>,
-        key_meta: (C::Key, C::Metadata),
+        key_meta: (<C as FamilyPart>::Key, C::Metadata),
         ticket: StagedBlobId,
     ) -> Result<C, Error>
     where
@@ -146,7 +146,7 @@ impl<P, A> RuntimeDraft<P, A> for Draft<'_, P, A> {
         &mut self,
         grant: &PlatformRecordGrant<P>,
         owner: EntityRef<C::Owner>,
-        key: C::Key,
+        key: <C as FamilyPart>::Key,
     ) -> Result<(), Error>
     where
         C: FamilyPart<
@@ -161,14 +161,15 @@ impl<P, A> RuntimeDraft<P, A> for Draft<'_, P, A> {
         self.release_output_part_inner::<C, T>(grant, owner, key)
     }
 
-    fn runtime_rename(
+    fn runtime_rename<E: worth_query_decl::lowering::WorthEntity>(
         &mut self,
         batch: &NamingBatch<OfEntity>,
     ) -> Result<Vec<Vec<EntityName>>, Error>
     where
-        P: WorthProgram,
+        P: WorthProgram + Declares<Entity, E>,
+        A: Writes<E>,
     {
-        self.rename_inner(batch)
+        self.rename_inner::<E>(batch)
     }
 
     fn runtime_send_with_inputs<E: WorthEffect>(
@@ -183,6 +184,18 @@ impl<P, A> RuntimeDraft<P, A> for Draft<'_, P, A> {
         self.send_with_inputs_inner(message, max_sends, inputs)
     }
 
+    fn runtime_send_declared_effect(
+        &mut self,
+        destination: u64,
+        operation: u64,
+        payload: RawBytes,
+    ) -> Result<(), Error>
+    where
+        P: WorthProgram,
+    {
+        self.send_declared_effect_inner(destination, operation, payload)
+    }
+
     fn runtime_asked_inputs<An: WorthAnswer>(
         &mut self,
         asked: &Self::Asked<An>,
@@ -190,6 +203,13 @@ impl<P, A> RuntimeDraft<P, A> for Draft<'_, P, A> {
         purpose: PurposeId,
     ) -> Result<Vec<EffectInput>, Error> {
         self.asked_inputs_inner(asked, agent, purpose)
+    }
+
+    fn runtime_asked_question<'q, An: WorthAnswer>(
+        &self,
+        asked: &'q Self::Asked<An>,
+    ) -> &'q RawBytes {
+        asked.question()
     }
 
     fn runtime_schedule<S: WorthAction<Basis = Latest>>(
@@ -224,7 +244,7 @@ impl<P: WorthProgram> RuntimeRefTransaction<P> for crate::session::RefTransactio
     }
 }
 
-impl<P> RuntimeSessionSupply<P> for Session<P> {
+impl<P: ProgramScope> RuntimeSessionSupply<P> for Session<P> {
     type Draft<'d, S> = Draft<'d, P, S>;
     type Acted<R> = Acted<R>;
 

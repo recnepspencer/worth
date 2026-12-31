@@ -6,8 +6,8 @@
 use crate::suite::fixture::{config, principal, OWNER};
 use crate::suite::one_job::AskOnce;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
-    WorthReads, WorthRecipe,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthReads,
+    WorthRecipe,
 };
 use worth_query_host::{Acted, Error, Run, SnapshotRead};
 use worth_query_open::{HomeBuilder, RamDisk, RamMedia};
@@ -20,9 +20,21 @@ pub struct Item {
     pub unrelated: i64,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "inc.edit", writes(Item))]
-pub struct Edit;
+#[worth_query_host::action(name = "inc.edit", writes(Item))]
+pub fn edit(
+    w: &mut worth_query_host::Draft<'_, IncApp, Edit>,
+    item: EntityRef<Item>,
+    unrelated: Option<i64>,
+    included: Option<i64>,
+) -> Result<(), Error> {
+    if let Some(v) = unrelated {
+        w.set(item, Item::UNRELATED, v)?;
+    }
+    if let Some(v) = included {
+        w.set(item, Item::INCLUDED, v)?;
+    }
+    Ok(())
+}
 
 #[derive(WorthReads)]
 #[worth(reads(Item::INCLUDED))]
@@ -48,10 +60,28 @@ pub struct Combined;
 )]
 pub struct Overstepping;
 
+#[worth_query_host::action(
+    name = "inc.app.act_recipe_with_reads_and_includes_memoizes_both_and_refuses_undeclared_reads",
+    writes(Item)
+)]
+pub fn act_recipe_with_reads_and_includes_memoizes_both_and_refuses_undeclared_reads(
+    w: &mut worth_query_host::Draft<
+        '_,
+        IncApp,
+        ActRecipeWithReadsAndIncludesMemoizesBothAndRefusesUndeclaredReads,
+    >,
+) -> Result<worth_query_decl::EntityRef<Item>, worth_query_host::Error> {
+    w.insert(Item {
+        direct: 10,
+        included: 5,
+        unrelated: 1,
+    })
+}
+
 worth_program! {
     pub struct IncApp;
     name: "inc.app",
-    declare: [Item, Edit, Combined, Overstepping],
+    declare: [Item, Edit, Combined, Overstepping, ActRecipeWithReadsAndIncludesMemoizesBothAndRefusesUndeclaredReads],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -80,13 +110,9 @@ fn recipe_with_reads_and_includes_memoizes_both_and_refuses_undeclared_reads() {
 
     let session = home.session(principal(&home, "editor", OWNER)).unwrap();
     let item = session
-        .act(Run::fresh(session.principal(), Edit), |w, _| {
-            w.insert(Item {
-                direct: 10,
-                included: 5,
-                unrelated: 1,
-            })
-        })
+        .act(Run::fresh(
+            ActRecipeWithReadsAndIncludesMemoizesBothAndRefusesUndeclaredReads {},
+        ))
         .and_then(Acted::executed)
         .unwrap()
         .0;
@@ -97,9 +123,11 @@ fn recipe_with_reads_and_includes_memoizes_both_and_refuses_undeclared_reads() {
 
     // Editing an unrelated field reuses the memoized answer.
     session
-        .act(Run::fresh(session.principal(), Edit), |w, _| {
-            w.set(item, Item::UNRELATED, 99)
-        })
+        .act(Run::fresh(Edit {
+            item,
+            unrelated: Some(99),
+            included: None,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let pin2 = session.pin().unwrap();
@@ -109,9 +137,11 @@ fn recipe_with_reads_and_includes_memoizes_both_and_refuses_undeclared_reads() {
 
     // Editing the included field invalidates and recomputes cleanly.
     session
-        .act(Run::fresh(session.principal(), Edit), |w, _| {
-            w.set(item, Item::INCLUDED, 20)
-        })
+        .act(Run::fresh(Edit {
+            item,
+            unrelated: None,
+            included: Some(20),
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let pin3 = session.pin().unwrap();

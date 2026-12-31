@@ -1,13 +1,13 @@
 use super::{
     config, create, grant, in_directory, initial_owner, open, reader, unchanged, Acted, CreateOnly,
-    Doc, Drive, DriveEdit, EntityId, Error, ExistingOnly, GrantTarget, IsolatedHome, Run, HOME,
+    Doc, Drive, EntityId, Error, ExistingOnly, GrantTarget, IsolatedHome, Run, HOME,
 };
 use crate::suite::fixture::{OWNER, SCOPE};
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthRecord};
 use worth_query_host::{BranchId, BranchIntent, KeyProvider, PrincipalStatus, Side, MAIN};
 use worth_query_open::LocalKmsProvider;
 #[derive(WorthRecord)]
-#[worth(name = "workspace.creator", key(slot))]
+#[worth(name = "workspace.creator", key(slot), governed)]
 pub struct Creator {
     pub slot: i64,
     pub principal: worth_query_decl::InlineBytes<16>,
@@ -123,9 +123,7 @@ fn history_and_saved_choices_follow_the_selected_branch_without_main_access() {
         grant(&home, ("reviewer", owner), OWNER, GrantTarget::Branch(MAIN));
         let writer = home.session(owner).unwrap();
         let (doc, _) = writer
-            .act(Run::fresh(owner, DriveEdit {}), |d, _| {
-                d.insert(Doc { size: 1 })
-            })
+            .act(Run::fresh(crate::suite::fixture::InsertDoc { size: 1 }))
             .and_then(Acted::executed)
             .unwrap();
         let work = writer.branches().create("work").unwrap();
@@ -133,9 +131,7 @@ fn history_and_saved_choices_follow_the_selected_branch_without_main_access() {
         for (branch, size) in [(MAIN, 2), (work, 3), (peer, 4)] {
             writer.branches().switch(branch).unwrap();
             writer
-                .act(Run::fresh(doc, DriveEdit {}), |d, _| {
-                    d.set(doc, Doc::SIZE, size)
-                })
+                .act(Run::fresh(crate::suite::fixture::SetDocSize { doc, size }))
                 .and_then(Acted::executed)
                 .unwrap();
         }

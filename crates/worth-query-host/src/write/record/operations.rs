@@ -1,10 +1,10 @@
 use super::{
-    AdmitsReader, Declares, Draft, EntityRef, Error, Expiring, Permanent, PlatformRecord,
-    PlatformRecordGrant, Record, RecordKey, RecordPage, Timestamp, WorthAspect, WorthRecord,
-    Writes,
+    ActionWritten, AdmitsReader, Declares, Draft, EntityRef, Error, Expiring, Permanent,
+    PlatformRecord, PlatformRecordGrant, ProgramScope, Reads, Record, RecordKey, RecordPage,
+    Timestamp, WorthAspect, WorthRecord, Writes,
 };
 
-impl<P, A> Draft<'_, P, A> {
+impl<P: ProgramScope, A> Draft<'_, P, A> {
     #[inline]
     pub(crate) fn set_aspect_inner<R: WorthAspect>(
         &mut self,
@@ -21,10 +21,14 @@ impl<P, A> Draft<'_, P, A> {
         }
     }
 
-    /// Writes permanent durable keyed record `record`, replacing the one under
-    /// its key. Every entity its key names must be visible to the writer.
+    /// Writes permanent durable action-written keyed record `record`, replacing
+    /// the one under its key. Every entity its key names must be visible to the
+    /// writer. Refuses governed records.
     #[inline]
-    pub fn put_record<R: WorthRecord<Expiry = Permanent>>(&mut self, record: R) -> Result<(), Error>
+    pub fn put_record<R: WorthRecord<Expiry = Permanent, Writer = ActionWritten>>(
+        &mut self,
+        record: R,
+    ) -> Result<(), Error>
     where
         P: Declares<Record, R>,
         A: Writes<R>,
@@ -62,7 +66,9 @@ impl<P, A> Draft<'_, P, A> {
     }
 
     #[inline]
-    pub(crate) fn write_expiring_record_inner<R: WorthRecord<Expiry = Expiring>>(
+    pub(crate) fn write_expiring_record_inner<
+        R: WorthRecord<Expiry = Expiring, Writer = ActionWritten>,
+    >(
         &mut self,
         record: R,
         expires_at: Timestamp,
@@ -84,6 +90,7 @@ impl<P, A> Draft<'_, P, A> {
     ) -> Result<RecordPage<R>, Error>
     where
         P: Declares<Record, R>,
+        A: Reads<R>,
         R::Access: AdmitsReader<A, R>,
     {
         match at {
@@ -92,9 +99,12 @@ impl<P, A> Draft<'_, P, A> {
         }
     }
 
-    /// Deletes the durable keyed record of `R` under `key`.
+    /// Deletes the durable action-written keyed record of `R` under `key`.
     #[inline]
-    pub fn delete_record<R: WorthRecord>(&mut self, key: &R::Key) -> Result<(), Error>
+    pub fn delete_record<R: WorthRecord<Writer = ActionWritten>>(
+        &mut self,
+        key: &R::Key,
+    ) -> Result<(), Error>
     where
         P: Declares<Record, R>,
         A: Writes<R>,
@@ -104,20 +114,67 @@ impl<P, A> Draft<'_, P, A> {
     }
 
     /// Durable keyed record `R` under `key`, as this attempt leaves it;
-    /// `None` when there is none.
-    /// The read joins the attempt's read set: a commit that changes the
-    /// record meanwhile makes the attempt run again on the new head rather
-    /// than land over a record it never read. Refused unless the writer may
-    /// read the branch and observe every field of the record. An
-    /// [owned](worth_query_decl::lowering::RecordAccess::Owned) record is read only by
-    /// an action declaring that it reads or writes it.
+    /// `None` when there is none. Requires the action to declare `reads(R)`
+    /// or `writes(R)`.
     #[inline]
     pub fn record<R: WorthRecord>(&mut self, key: &R::Key) -> Result<Option<R>, Error>
     where
         P: Declares<Record, R>,
+        A: Reads<R>,
         R::Access: AdmitsReader<A, R>,
     {
         let encoded = R::encode_record_key(key)?;
         self.inner.record::<R>(&encoded)
+    }
+}
+
+pub(in crate::write) struct HomeReferences {
+    before: std::collections::BTreeSet<worth_id::EntityId>,
+    after: std::collections::BTreeSet<worth_id::EntityId>,
+}
+
+impl crate::write::EditStageCore<'_> {
+    /// Check every new target before taking even the first reference.
+    /// The reads stay in the attempt if the action catches a refusal.
+    pub(in crate::write) fn prepare_references(
+        &mut self,
+        before: &[Option<worth_value::Value>],
+        after: &[Option<worth_value::Value>],
+    ) -> Result<HomeReferences, Error> {
+        let lowered = &self.core.lowered;
+        let homes =
+            |row: &[Option<worth_value::Value>]| -> std::collections::BTreeSet<worth_id::EntityId> {
+                row.iter()
+                    .flatten()
+                    .filter_map(|value| {
+                        if let worth_value::Value::Entity(target) = value
+                            && lowered.is_home_entity(target.table())
+                        {
+                            Some(*target)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect()
+            };
+        let (before, after) = (homes(before), homes(after));
+        for target in after.difference(&before) {
+            self.tx.require_record(*target)?;
+        }
+        Ok(HomeReferences { before, after })
+    }
+
+    pub(in crate::write) fn reference_homes(
+        &mut self,
+        entity: worth_id::EntityId,
+        HomeReferences { before, after }: HomeReferences,
+    ) -> Result<(), Error> {
+        for target in after.difference(&before) {
+            self.tx.reference_record(entity, *target)?;
+        }
+        for target in before.difference(&after) {
+            self.tx.unreference_record(entity, *target)?;
+        }
+        Ok(())
     }
 }

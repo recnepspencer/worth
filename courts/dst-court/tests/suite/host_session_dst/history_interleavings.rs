@@ -1,7 +1,7 @@
 //! Clock and publication callbacks place another session's move on either
 //! side of the rewind, or inside its decision. The model uses only heads observed at commit time.
 use super::super::dock_interleavings::Interleave;
-use super::program::{configured, Edit, Ledger, Vault, HOME};
+use super::program::{configured, InsertLedger, Vault, HOME};
 use super::{run_matrix, world::setup};
 use dst_court::{Matrix, Rng};
 use std::sync::{
@@ -28,9 +28,7 @@ fn home_keeping(lines: usize) -> (Home<Vault>, Arc<Interleave>) {
 
 fn edit(writer: &Session<Vault>, amount: i64) -> CommitId {
     writer
-        .act(Run::fresh(writer.principal(), Edit {}), |w, _| {
-            w.insert(Ledger { amount })
-        })
+        .act(Run::fresh(InsertLedger { amount }))
         .and_then(Acted::executed)
         .expect("edit")
         .1

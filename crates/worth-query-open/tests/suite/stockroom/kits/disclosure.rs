@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionExt, PinnedSnapshotOpsExt};
+use worth_query_ops::{OpsSessionExt, PinnedSnapshotOpsExt};
 
 #[test]
 fn backup_inspection_and_isolated_restore_preserve_129_released_tags() {
@@ -16,16 +16,7 @@ fn backup_inspection_and_isolated_restore_preserve_129_released_tags() {
         let home = source.open().unwrap().0;
         let owner = principal(&home, "planner", OWNER);
         let session = home.session(owner).unwrap();
-        let roots = edit(&session, |d| {
-            let mut roots = Vec::new();
-            for bits in [u32::MAX, u32::MAX, u32::MAX, u32::MAX, 1] {
-                let root = d.insert(item(1, 0))?;
-                let child = d.insert(item(2, bits))?;
-                d.relate_identified(root, child, Line { quantity: 3 })?;
-                roots.push(root);
-            }
-            Ok(roots)
-        });
+        let roots = edit(&session, [KitOp::InsertFiveTaggedPairs]).items;
         let pin = session.pin().unwrap();
         for &root in &roots {
             assert_eq!(
@@ -101,27 +92,36 @@ fn hidden_parts_and_lines_leave_the_reader_and_its_work_ledger_alone() {
             OWNER,
             GrantTarget::Scope(private),
         );
-        let root = edit(&editor, |d| {
-            let root = d.insert(item(7, 0))?;
-            let part = d.insert(item(2, 0))?;
-            d.relate_identified(root, part, Line { quantity: 3 })?;
-            Ok(root)
-        });
+        let root = edit(
+            &editor,
+            [
+                KitOp::InsertItem { tare: 7, tags: 0 },
+                KitOp::InsertItem { tare: 2, tags: 0 },
+                KitOp::RelateByIdx {
+                    from_idx: 0,
+                    to_idx: 1,
+                    quantity: 3,
+                },
+            ],
+        )
+        .items[0];
         let mut shipping = reader.live_fold::<Shipping>(root).unwrap();
         let before = reader.pin().unwrap();
         assert_eq!(
             run(&before, |w| shipping.poll(w.work())),
             Frame::Reset(Reduced::Complete(Grams(13)))
         );
-        edit(&editor, |d| {
-            for _ in 0..count {
-                // Untagged, so the released policy announces nothing either.
-                let part = d.in_scope(part).insert(item(91, 0))?;
-                d.in_scope(line)
-                    .relate_identified(root, part, Line { quantity: 1 })?;
-            }
-            Ok(())
-        });
+        edit(
+            &editor,
+            [KitOp::InsertScopedChildren {
+                root,
+                count: count as u32,
+                part_scope: part,
+                line_scope: line,
+                tare: 91,
+                tags: 0,
+            }],
+        );
         let pin = reader.pin().unwrap();
         let stop = CancellationSource::new();
         let job = pin
@@ -165,12 +165,19 @@ fn withheld_field_absorbs_upward_and_the_owner_still_sees_it() {
     let home = builder(&RamDisk::new()).open().unwrap().0;
     let editor = home.session(principal(&home, "editor", OWNER)).unwrap();
     let reader = home.session(principal(&home, "customer", VIEWER)).unwrap();
-    let root = edit(&editor, |d| {
-        let root = d.insert(item(1, 1))?;
-        let part = d.insert(item(1, 2))?;
-        d.relate_identified(root, part, Line { quantity: 1 })?;
-        Ok(root)
-    });
+    let root = edit(
+        &editor,
+        [
+            KitOp::InsertItem { tare: 1, tags: 1 },
+            KitOp::InsertItem { tare: 1, tags: 2 },
+            KitOp::RelateByIdx {
+                from_idx: 0,
+                to_idx: 1,
+                quantity: 1,
+            },
+        ],
+    )
+    .items[0];
     let seen = |s: &Session<Kits>| {
         let pin = s.pin().unwrap();
         run(&pin, |w| w.fold::<Flags>(root))
@@ -189,17 +196,33 @@ fn withheld_field_absorbs_upward_and_the_owner_still_sees_it() {
 fn equal_child_answer_stops_the_wave_and_rewired_line_wakes_its_reader() {
     let home = builder(&RamDisk::new()).open().unwrap().0;
     let session = home.session(principal(&home, "builder", OWNER)).unwrap();
-    let (root, mid, left, right, spare) = edit(&session, |d| {
-        let root = d.insert(item(0, 0))?;
-        let mid = d.insert(item(0, 0))?;
-        let bolt = d.insert(item(1, 0))?;
-        let nut = d.insert(item(1, 0))?;
-        let spare = d.insert(item(10, 0))?;
-        d.relate_identified(root, mid, Line { quantity: 1 })?;
-        let left = d.relate_identified(mid, bolt, Line { quantity: 2 })?;
-        let right = d.relate_identified(mid, nut, Line { quantity: 3 })?;
-        Ok((root, mid, left, right, spare))
-    });
+    let seeded = edit(
+        &session,
+        [
+            KitOp::InsertItem { tare: 0, tags: 0 },
+            KitOp::InsertItem { tare: 0, tags: 0 },
+            KitOp::InsertItem { tare: 1, tags: 0 },
+            KitOp::InsertItem { tare: 1, tags: 0 },
+            KitOp::InsertItem { tare: 10, tags: 0 },
+            KitOp::RelateByIdx {
+                from_idx: 0,
+                to_idx: 1,
+                quantity: 1,
+            },
+            KitOp::RelateByIdx {
+                from_idx: 1,
+                to_idx: 2,
+                quantity: 2,
+            },
+            KitOp::RelateByIdx {
+                from_idx: 1,
+                to_idx: 3,
+                quantity: 3,
+            },
+        ],
+    );
+    let (root, mid, spare) = (seeded.items[0], seeded.items[1], seeded.items[4]);
+    let (left, right) = (seeded.lines[1].id(), seeded.lines[2].id());
     let mut watch = session.live_fold::<Mass>(root).unwrap();
     let mut poll = || {
         let pin = session.pin().unwrap();
@@ -210,10 +233,19 @@ fn equal_child_answer_stops_the_wave_and_rewired_line_wakes_its_reader() {
         .memo_stats()
         .unwrap()
         .misses;
-    edit(&session, |d| {
-        d.set_payload(left, Line::QUANTITY, 3)?;
-        d.set_payload(right, Line::QUANTITY, 2)
-    });
+    edit(
+        &session,
+        [
+            KitOp::SetLineQuantity {
+                id: left,
+                quantity: 3,
+            },
+            KitOp::SetLineQuantity {
+                id: right,
+                quantity: 2,
+            },
+        ],
+    );
     assert_eq!(poll(), Frame::Quiet);
     assert_eq!(
         worth_query_ops::OpsHome::new(&home)
@@ -223,10 +255,23 @@ fn equal_child_answer_stops_the_wave_and_rewired_line_wakes_its_reader() {
             - before,
         1
     );
-    edit(&session, |d| d.rewire(left, mid, spare));
+    edit(
+        &session,
+        [KitOp::RewireLine {
+            id: left,
+            from: mid,
+            to: spare,
+        }],
+    );
     assert_eq!(poll(), Frame::Delta(Reduced::Complete(Grams(32))));
     // A stop is no answer, so the movement stays owed.
-    edit(&session, |d| d.set(spare, Item::TARE, 20));
+    edit(
+        &session,
+        [KitOp::SetItemTare {
+            item: spare,
+            tare: 20,
+        }],
+    );
     let pin = session.pin().unwrap();
     let stop = CancellationSource::new();
     let job = pin.compute_job(budget(3, 10000000), stop.token()).unwrap();
@@ -245,21 +290,45 @@ fn equal_child_answer_stops_the_wave_and_rewired_line_wakes_its_reader() {
 fn merged_branches_refold_to_the_cold_answer_and_refuse_a_joint_cycle() {
     let home = builder(&RamDisk::new()).open().unwrap().0;
     let session = home.session(principal(&home, "builder", OWNER)).unwrap();
-    let (root, part, line, spare) = edit(&session, |d| {
-        let root = d.insert(item(0, 0))?;
-        let part = d.insert(item(5, 1))?;
-        let spare = d.insert(item(1, 4))?;
-        let line = d.relate_identified(root, part, Line { quantity: 2 })?;
-        Ok((root, part, line, spare))
-    });
+    let seeded = edit(
+        &session,
+        [
+            KitOp::InsertItem { tare: 0, tags: 0 },
+            KitOp::InsertItem { tare: 5, tags: 1 },
+            KitOp::InsertItem { tare: 1, tags: 4 },
+            KitOp::RelateByIdx {
+                from_idx: 0,
+                to_idx: 1,
+                quantity: 2,
+            },
+        ],
+    );
+    let (root, part, spare) = (seeded.items[0], seeded.items[1], seeded.items[2]);
+    let line = seeded.lines[0].id();
     let side = session.branches().create("side").unwrap();
     session.branches().switch(side).unwrap();
-    edit(&session, |d| {
-        d.set_payload(line, Line::QUANTITY, 3)?;
-        d.relate_identified(part, spare, Line { quantity: 1 })
-    });
+    edit(
+        &session,
+        [
+            KitOp::SetLineQuantity {
+                id: line,
+                quantity: 3,
+            },
+            KitOp::RelateLine {
+                from: part,
+                to: spare,
+                quantity: 1,
+            },
+        ],
+    );
     session.branches().switch(MAIN).unwrap();
-    edit(&session, |d| d.set(part, Item::TARE, 7));
+    edit(
+        &session,
+        [KitOp::SetItemTare {
+            item: part,
+            tare: 7,
+        }],
+    );
     assert_eq!(mass(&session, root), Reduced::Complete(Grams(14)));
     let review = session
         .branches()
@@ -285,17 +354,25 @@ fn merged_branches_refold_to_the_cold_answer_and_refuse_a_joint_cycle() {
 
     let other = session.branches().create("other").unwrap();
     session.branches().switch(other).unwrap();
-    let extra = edit(&session, |d| {
-        let extra = d.insert(item(1, 0))?;
-        d.relate_identified(extra, root, Line { quantity: 1 })?;
-        Ok(extra)
-    });
+    let extra = edit(
+        &session,
+        [
+            KitOp::InsertItem { tare: 1, tags: 0 },
+            KitOp::RelateLastToItem {
+                to: root,
+                quantity: 1,
+            },
+        ],
+    )
+    .items[0];
     session.branches().switch(MAIN).unwrap();
     let head = session.pin().unwrap().commit();
     let cycle = session
-        .act(Run::fresh(session.principal(), Edit {}), |d, _| {
-            d.relate_identified(spare, root, Line { quantity: 1 })
-        })
+        .act(Run::fresh(Edit::ops([KitOp::RelateLine {
+            from: spare,
+            to: root,
+            quantity: 1,
+        }])))
         .and_then(Acted::executed);
     let Err(worth_query_runtime::ErrorInner::Relational(refused)) =
         cycle.as_ref().map_err(worth_query_runtime::error_inner)
@@ -321,18 +398,34 @@ fn merged_branches_refold_to_the_cold_answer_and_refuse_a_joint_cycle() {
     );
 
     // Each branch adds a lawful line. Only their union closes the cycle.
-    let (a, b) = edit(&session, |d| {
-        Ok((d.insert(item(1, 0))?, d.insert(item(1, 0))?))
-    });
+    let ab = edit(
+        &session,
+        [
+            KitOp::InsertItem { tare: 1, tags: 0 },
+            KitOp::InsertItem { tare: 1, tags: 0 },
+        ],
+    )
+    .items;
+    let (a, b) = (ab[0], ab[1]);
     let joint = session.branches().create("joint").unwrap();
     session.branches().switch(joint).unwrap();
-    edit(&session, |d| {
-        d.relate_identified(a, b, Line { quantity: 1 })
-    });
+    edit(
+        &session,
+        [KitOp::RelateLine {
+            from: a,
+            to: b,
+            quantity: 1,
+        }],
+    );
     session.branches().switch(MAIN).unwrap();
-    edit(&session, |d| {
-        d.relate_identified(b, a, Line { quantity: 1 })
-    });
+    edit(
+        &session,
+        [KitOp::RelateLine {
+            from: b,
+            to: a,
+            quantity: 1,
+        }],
+    );
     let review = session
         .branches()
         .review(worth_query_host::ReviewTarget::Merge(joint))

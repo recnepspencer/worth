@@ -73,12 +73,20 @@ fn reverted(w: &World) -> (i64, Vec<usize>) {
 fn published(w: &World) -> (i64, Vec<usize>) {
     let (total, staged) = w
         .maker
-        .prepare_preview::<_, _, _>(
-            Run::fresh(w.maker.principal(), Cut {}),
-            |d, _| {
-                d.set(w.ids[0], Blank::SIDE, 10)?;
-                d.set(w.ids[1], Blank::SIDE, 20)
-            },
+        .prepare_preview(
+            Run::fresh(Cut {
+                ops: worth_query_decl::BoundedVec::new(vec![
+                    CutOp::SetBlankSide {
+                        blank: w.ids[0],
+                        side: 10,
+                    },
+                    CutOp::SetBlankSide {
+                        blank: w.ids[1],
+                        side: 20,
+                    },
+                ])
+                .unwrap(),
+            }),
             |_, head| previewed(head, &w.ids),
         )
         .and_then(PreparedPreview::settled)
@@ -89,18 +97,24 @@ fn published(w: &World) -> (i64, Vec<usize>) {
 }
 
 fn acted_again(w: &World) -> (i64, Vec<usize>) {
-    let write = |d: &mut worth_query_host::Draft<'_, Mill, Cut>| {
-        d.set(w.ids[0], Blank::SIDE, 10)?;
-        d.set(w.ids[1], Blank::SIDE, 20)
-    };
-    let who = w.maker.principal();
+    let ops = vec![
+        CutOp::SetBlankSide {
+            blank: w.ids[0],
+            side: 10,
+        },
+        CutOp::SetBlankSide {
+            blank: w.ids[1],
+            side: 20,
+        },
+    ];
     let shown = w.maker.preview(
-        worth_query_host::Run::fresh(who, Cut {}),
-        |w, _| (write)(w),
+        worth_query_host::Run::fresh(Cut {
+            ops: worth_query_decl::BoundedVec::new(ops.clone()).unwrap(),
+        }),
         |_, head| previewed(head, &w.ids),
     );
     let ran = w.ran.take();
-    cut(&w.maker, MAIN, write);
+    cut(&w.maker, MAIN, ops);
     (shown.unwrap(), ran)
 }
 
@@ -177,10 +191,14 @@ fn a_merge_that_brings_a_co_disclosed_child_is_adopted_too() {
     let w = World::new();
     w.set(MAIN, 1, 20);
     let blank = w.ids[0];
-    cut(&w.maker, w.work, |d| {
-        d.set(blank, Blank::SIDE, 10)?;
-        d.insert(Chip { blank })
-    });
+    cut(
+        &w.maker,
+        w.work,
+        vec![
+            CutOp::SetBlankSide { blank, side: 10 },
+            CutOp::InsertChip { blank },
+        ],
+    );
     assert_eq!(w.review(), (100 + 400 + 9, vec![0, 1, 2, TOTAL]));
     w.merge();
     assert_eq!(w.read(), (100 + 400 + 9, vec![]));

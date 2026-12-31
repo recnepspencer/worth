@@ -39,17 +39,66 @@ pub struct Path;
 #[derive(WorthProducer)]
 #[worth(name="route.build",subject=Path,output=u64,emits(Item),reads(Generator::{SLOT,SUBSTITUTE}))]
 pub struct Build;
-#[derive(WorthAction)]
-#[worth(name = "route.edit", writes(Book, Generator))]
-pub struct Edit {}
+#[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "route.op")]
+#[repr(u8)]
+pub enum RouteOp {
+    Seed = 1,
+    DeleteGenerator { generator: EntityRef<Generator> } = 2,
+    InsertGenerator { book: EntityRef<Book>, slot: u32 } = 3,
+}
+
+#[derive(Debug, Default)]
+pub struct RouteOut {
+    pub book: Option<EntityRef<Book>>,
+    pub gens: Vec<EntityRef<Generator>>,
+    pub foreign: Option<EntityRef<Generator>>,
+}
+
+#[worth_query_host::action(name = "route.edit", writes(Book, Generator))]
+pub fn edit(
+    d: &mut worth_query_host::Draft<'_, Routes, Edit>,
+    op: RouteOp,
+) -> Result<RouteOut, Error> {
+    let mut out = RouteOut::default();
+    match op {
+        RouteOp::Seed => {
+            let book = d.insert(Book { number: 1 })?;
+            let other = d.insert(Book { number: 2 })?;
+            let foreign = d.insert(generator(other, 0))?;
+            out.book = Some(book);
+            out.foreign = Some(foreign);
+            for n in 1..=3 {
+                out.gens.push(d.insert(generator(book, n))?);
+            }
+        }
+        RouteOp::DeleteGenerator { generator } => d.delete(generator)?,
+        RouteOp::InsertGenerator { book, slot } => {
+            out.gens.push(d.insert(generator(book, slot))?);
+        }
+    }
+    Ok(out)
+}
 #[derive(WorthQuery)]
 #[worth(name="route.items",from=Item,public,order_by(number))]
 pub struct Items;
+#[worth_query_host::action(
+    name = "route.core.set_generator_substitute",
+    writes(Generator::SUBSTITUTE)
+)]
+pub fn set_generator_substitute(
+    d: &mut worth_query_host::Draft<'_, Routes, SetGeneratorSubstitute>,
+    row: worth_query_decl::EntityRef<Generator>,
+    value: Option<EntityRef<Generator>>,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Generator::SUBSTITUTE, value)
+}
+
 worth_program! {
     pub struct Routes;
     name:"route.core",
 
-    declare: [Book,Generator,Item, Build, Edit, Items],
+    declare: [Book,Generator,Item, Build, Edit, Items, SetGeneratorSubstitute],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -88,16 +137,14 @@ fn every_hop_controls_disclosure_retirement_and_recreation() {
             .0;
     let who = principal(&home, "writer", OWNER);
     let s = home.session(who).unwrap();
-    let ((book, mut ids, foreign), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let book = d.insert(Book { number: 1 })?;
-            let other = d.insert(Book { number: 2 })?;
-            let foreign = d.insert(generator(other, 0))?;
-            let mut hop = |n| d.insert(generator(book, n));
-            Ok((book, [hop(1)?, hop(2)?, hop(3)?], foreign))
-        })
+    let seeded = s
+        .act(Run::fresh(Edit { op: RouteOp::Seed }))
         .and_then(Acted::executed)
-        .unwrap();
+        .unwrap()
+        .0;
+    let book = seeded.book.unwrap();
+    let mut ids = [seeded.gens[0], seeded.gens[1], seeded.gens[2]];
+    let foreign = seeded.foreign.unwrap();
     let items = || {
         s.pin()
             .unwrap()
@@ -115,9 +162,10 @@ fn every_hop_controls_disclosure_retirement_and_recreation() {
         assert_eq!(old.len(), 1);
         assert!(seen.insert(old[0]));
         let refused = s
-            .act(Run::fresh(who, Edit {}), |d, _| {
-                d.set(*id, Generator::SUBSTITUTE, Some(foreign))
-            })
+            .act(Run::fresh(SetGeneratorSubstitute {
+                row: *id,
+                value: Some(foreign),
+            }))
             .and_then(Acted::executed);
         assert!(
             matches!(
@@ -126,24 +174,31 @@ fn every_hop_controls_disclosure_retirement_and_recreation() {
             "{refused:?}"
         );
         assert_eq!(before, s.pin().unwrap().commit());
-        s.act(Run::fresh(who, Edit {}), |d, _| d.delete(*id))
-            .and_then(Acted::executed)
-            .unwrap();
+        s.act(Run::fresh(Edit {
+            op: RouteOp::DeleteGenerator { generator: *id },
+        }))
+        .and_then(Acted::executed)
+        .unwrap();
         assert!(items().is_empty());
         let retired = *id;
         *id = s
-            .act(Run::fresh(who, Edit {}), |d, _| {
-                d.insert(generator(book, i as u32 + 1))
-            })
+            .act(Run::fresh(Edit {
+                op: RouteOp::InsertGenerator {
+                    book,
+                    slot: i as u32 + 1,
+                },
+            }))
             .and_then(Acted::executed)
             .unwrap()
-            .0;
+            .0
+            .gens[0];
         assert_ne!(*id, retired);
         assert!(s.pin().unwrap().get_row(old[0]).unwrap().is_none());
         let stale = s
-            .act(Run::fresh(who, Edit {}), |d, _| {
-                d.set(*id, Generator::SUBSTITUTE, Some(retired))
-            })
+            .act(Run::fresh(SetGeneratorSubstitute {
+                row: *id,
+                value: Some(retired),
+            }))
             .and_then(Acted::executed);
         assert!(
             matches!(

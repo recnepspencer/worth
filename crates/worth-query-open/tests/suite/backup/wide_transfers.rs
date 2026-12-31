@@ -5,7 +5,7 @@
 use crate::suite::fixture::{clock, entrant, grant, principal, Drawing, EDITOR, HOME};
 use worth_query_decl::{
     worth_program, BlobField, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
-    WorthAbilities, WorthAction, WorthEntity,
+    WorthAbilities, WorthEntity,
 };
 use worth_query_host::{Acted, Home, Run};
 use worth_query_open::{
@@ -29,9 +29,24 @@ pub struct Sheet {
     pub drawing: Option<BlobField<Drawing>>,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "sheets.draw", writes(Sheet))]
-pub struct Draw {}
+pub type Draw = DrawAction;
+#[worth_query_host::action(name = "sheets.draw", writes(Sheet))]
+pub fn draw_action(
+    w: &mut worth_query_host::Draft<'_, Sheets, Draw>,
+    number: u64,
+    staged: worth_query_decl::InlineBytes<128>,
+) -> Result<EntityRef<Sheet>, worth_query_host::Error> {
+    let ticket: worth_query_host::StagedBlobId = worth_query_decl::lowering::decode_admitted(
+        staged.as_bytes(),
+        worth_query_decl::lowering::DecodeBudget::STORED,
+    )?;
+    let row = w.insert(Sheet {
+        number,
+        drawing: None,
+    })?;
+    w.attach_blob(row, Sheet::DRAWING, ticket)?;
+    Ok(row)
+}
 
 worth_program! {
     pub struct Sheets;
@@ -64,15 +79,14 @@ pub fn draw(home: &Home<Sheets>, who: EntityId, number: u64, bytes: &[u8]) -> En
         writer.push(chunk).unwrap();
     }
     let ticket = writer.commit().unwrap();
+    let staged = worth_query_decl::InlineBytes::new(
+        worth_query_decl::lowering::encode_column(&ticket)
+            .unwrap()
+            .as_bytes(),
+    )
+    .unwrap();
     session
-        .act(Run::fresh(who, Draw {}), |w, _| {
-            let row = w.insert(Sheet {
-                number,
-                drawing: None,
-            })?;
-            w.attach_blob(row, Sheet::DRAWING, ticket)?;
-            Ok(row)
-        })
+        .act(Run::fresh(Draw { number, staged }))
         .and_then(Acted::executed)
         .unwrap()
         .0

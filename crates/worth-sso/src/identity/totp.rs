@@ -3,19 +3,22 @@
 //! time step is accepted once, and ten failures in an hour refuse the
 //! subject until the next.
 use super::{
-    ledger::Chain,
+    ledger::{Chain, RecordReader},
     passkeys::random,
-    records::{bytes, key, TotpSeed, USED_TOTP_STEP},
+    program::IdentityStore,
+    records::{bytes, key, Counter, GovCounter, TotpSeed, PRINCIPAL_KEY, USED_TOTP_STEP},
     subjects::require_active,
     IdentityHome, SubjectId,
 };
 use crate::{wire::form, Error};
 use aws_lc_rs::{
     constant_time::verify_slices_are_equal,
+    digest::{digest, SHA256},
     hmac::{self, HMAC_SHA1_FOR_LEGACY_USE_ONLY, HMAC_SHA256},
 };
-use worth_query_decl::lowering::TableId;
-use worth_query_decl::EntityId;
+use worth_query_decl::lowering::{encode_column, SecretEnvelope, TableId};
+use worth_query_decl::{EntityId, InlineBytes};
+use worth_query_host::{Draft, Run};
 use worth_query_ops::OpsDraftAdvancedExt;
 use worth_value::{reveal_secret, seal_secret, SecretBinding, SecretInput};
 use zeroize::Zeroizing;
@@ -41,6 +44,66 @@ pub struct TotpEnrollment {
     pub uri: Zeroizing<String>,
 }
 
+fn seed_digest(stored: &TotpSeed) -> Result<InlineBytes<32>, Error> {
+    let raw = encode_column(&stored.seed)?;
+    let mut material = Vec::with_capacity(1 + raw.as_bytes().len());
+    material.push(stored.algorithm);
+    material.extend_from_slice(raw.as_bytes());
+    Ok(bytes(digest(&SHA256, &material).as_ref())?)
+}
+
+#[worth_query_host::action(name = "worth.sso.enroll_totp", writes(TotpSeed))]
+pub(crate) fn enroll_totp_action(
+    w: &mut Draft<'_, IdentityStore, EnrollTotpAction>,
+    subject: InlineBytes<PRINCIPAL_KEY>,
+    seed: SecretEnvelope,
+    algorithm: u8,
+) -> Result<(), Error> {
+    require_active(w, subject.as_bytes())?;
+    w.put_record(TotpSeed {
+        subject,
+        seed,
+        algorithm,
+    })?;
+    Ok(())
+}
+
+#[worth_query_host::action(
+    name = "worth.sso.record_totp_attempt",
+    reads(TotpSeed, GovCounter),
+    writes(Counter)
+)]
+pub(crate) fn record_totp_attempt_action(
+    w: &mut Draft<'_, IdentityStore, RecordTotpAttemptAction>,
+    principal_key: InlineBytes<PRINCIPAL_KEY>,
+    expected_seed_digest: InlineBytes<32>,
+    matched_step: Option<i64>,
+) -> Result<bool, Error> {
+    let stored = w
+        .record::<TotpSeed>(&principal_key)?
+        .ok_or(Error::CredentialRefused)?;
+    if seed_digest(&stored)? != expected_seed_digest {
+        return Err(Error::CredentialRefused);
+    }
+    let now = w.now()?.unix_micros();
+    let hour = [principal_key.as_bytes(), &(now / HOUR_MICROS).to_be_bytes()].concat();
+    let failures = Chain::new("worth.sso.totp-failures", &hour);
+    if failures.count(w)? >= FAILURES_PER_HOUR {
+        return Err(Error::TooManyAttempts);
+    }
+    let current_step = now / STEP_MICROS;
+    let valid_step = matched_step.filter(|s| *s == current_step || *s == current_step - 1);
+    if let Some(step) = valid_step {
+        let spent = [principal_key.as_bytes(), &step.to_be_bytes()].concat();
+        if w.spend_nonce(USED_TOTP_STEP, &spent)? {
+            require_active(w, principal_key.as_bytes())?;
+            return Ok(true);
+        }
+    }
+    failures.bump_action(w)?;
+    Ok(false)
+}
+
 impl IdentityHome {
     fn totp_binding<'a>(&'a self, principal_key: &'a str) -> SecretBinding<'a> {
         SecretBinding {
@@ -64,14 +127,13 @@ impl IdentityHome {
         let field = std::str::from_utf8(&principal_key).map_err(|_| Error::ClaimsRefused)?;
         let input = SecretInput::new(&*seed)?;
         let sealed = seal_secret(&*self.0.custody.provider, self.totp_binding(field), &input)?;
-        self.act(|w| {
-            require_active(w, &principal_key)?;
-            Ok(w.put_record(TotpSeed {
+        self.session()?
+            .act(Run::fresh(EnrollTotpAction {
                 subject: bytes(&principal_key)?,
-                seed: sealed.clone(),
+                seed: sealed,
                 algorithm: u8::from(alg == TotpAlg::Sha256),
-            })?)
-        })?;
+            }))?
+            .executed()?;
         let secret = Zeroizing::new(base32(&*seed));
         let name = if alg == TotpAlg::Sha1 {
             "SHA1"
@@ -94,35 +156,36 @@ impl IdentityHome {
     pub fn verify_totp(&self, subject: SubjectId, code: &str) -> Result<(), Error> {
         let principal_key = subject.principal_key();
         let field = std::str::from_utf8(&principal_key).map_err(|_| Error::ClaimsRefused)?;
-        let accepted = self.act(|w| {
-            let stored = w.record::<TotpSeed>(&key(&principal_key)?)?;
-            let stored = stored.ok_or(Error::CredentialRefused)?;
-            let now = self.now()?.unix_micros();
-            let hour = [&*principal_key, &(now / HOUR_MICROS).to_be_bytes()].concat();
-            let failures = Chain::new("worth.sso.totp-failures", &hour);
-            if failures.count(w)? >= FAILURES_PER_HOUR {
-                return Err(Error::TooManyAttempts);
-            }
-            let binding = self.totp_binding(field);
-            let seed = reveal_secret::<[u8; 32]>(&*self.0.custody.provider, binding, &stored.seed)?;
-            let alg = if stored.algorithm == 1 {
-                &HMAC_SHA256
-            } else {
-                &HMAC_SHA1_FOR_LEGACY_USE_ONLY
-            };
-            let seed = hmac::Key::new(*alg, seed.expose());
-            let step = now / STEP_MICROS;
-            let matched = [step, step - 1].into_iter().find(|step| {
-                verify_slices_are_equal(hotp(&seed, *step).as_bytes(), code.as_bytes()).is_ok()
-            });
-            let spent = [&*principal_key, &matched.unwrap_or_default().to_be_bytes()].concat();
-            if matched.is_some() && w.spend_nonce(USED_TOTP_STEP, &spent)? {
-                require_active(w, &principal_key)?;
-                return Ok(true);
-            }
-            failures.bump(w)?;
-            Ok(false)
-        })?;
+        let mut session = self.session()?;
+        let stored: TotpSeed = session
+            .read_rec(&key(&principal_key)?)?
+            .ok_or(Error::CredentialRefused)?;
+        let now = self.now()?.unix_micros();
+        let hour = [&*principal_key, &(now / HOUR_MICROS).to_be_bytes()].concat();
+        let failures = Chain::new("worth.sso.totp-failures", &hour);
+        if failures.count(&mut session)? >= FAILURES_PER_HOUR {
+            return Err(Error::TooManyAttempts);
+        }
+        let binding = self.totp_binding(field);
+        let seed = reveal_secret::<[u8; 32]>(&*self.0.custody.provider, binding, &stored.seed)?;
+        let alg = if stored.algorithm == 1 {
+            &HMAC_SHA256
+        } else {
+            &HMAC_SHA1_FOR_LEGACY_USE_ONLY
+        };
+        let seed = hmac::Key::new(*alg, seed.expose());
+        let step = now / STEP_MICROS;
+        let matched_step = [step, step - 1].into_iter().find(|step| {
+            verify_slices_are_equal(hotp(&seed, *step).as_bytes(), code.as_bytes()).is_ok()
+        });
+        let accepted = session
+            .act(Run::fresh(RecordTotpAttemptAction {
+                principal_key: bytes(&principal_key)?,
+                expected_seed_digest: seed_digest(&stored)?,
+                matched_step,
+            }))?
+            .executed()?
+            .0;
         accepted.then_some(()).ok_or(Error::CredentialRefused)
     }
 }

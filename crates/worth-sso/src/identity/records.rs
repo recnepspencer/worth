@@ -70,6 +70,38 @@ pub(crate) struct Family {
     pub refresh_expires_at: Timestamp,
 }
 
+/// A workload's own governance-created family (separated from action-written
+/// [`Family`] so governance and action record planes stay disjoint).
+#[derive(Clone, Debug, WorthRecord)]
+#[worth(name = "worth.sso.workload_family", key(family), governed)]
+pub(crate) struct WorkloadFamily {
+    pub family: InlineBytes<16>,
+    pub subject: InlineBytes<PRINCIPAL_KEY>,
+    pub generation: u64,
+    pub refresh: InlineBytes<48>,
+    pub purpose: Option<u32>,
+    pub audience: BoundedString<AUDIENCE>,
+    pub logout: u64,
+    pub ttl: u64,
+    pub refresh_expires_at: Timestamp,
+}
+
+impl From<WorkloadFamily> for Family {
+    fn from(w: WorkloadFamily) -> Self {
+        Self {
+            family: w.family,
+            subject: w.subject,
+            generation: w.generation,
+            refresh: w.refresh,
+            purpose: w.purpose,
+            audience: w.audience,
+            logout: w.logout,
+            ttl: w.ttl,
+            refresh_expires_at: w.refresh_expires_at,
+        }
+    }
+}
+
 /// Which family and generation a refresh token was minted for.
 #[derive(Clone, WorthRecord)]
 #[worth(name = "worth.sso.refresh_grant", key(digest))]
@@ -113,11 +145,19 @@ pub(crate) struct KeyRing {
     pub keys: BTreeSet<InlineBytes<32>>,
 }
 
-/// Where a nonce-chain counter last stood: a hint, since a restore can
-/// rewind it while the chain's nonces stay spent.
+/// Where a nonce-chain counter last stood for action-originated steps: a hint,
+/// since a restore can rewind it while the chain's nonces stay spent.
 #[derive(Clone, WorthRecord)]
 #[worth(name = "worth.sso.counter", key(counter))]
 pub(crate) struct Counter {
+    pub counter: InlineBytes<320>,
+    pub count: u64,
+}
+
+/// Where a nonce-chain counter last stood for governance-originated steps.
+#[derive(Clone, WorthRecord)]
+#[worth(name = "worth.sso.gov_counter", key(counter), governed)]
+pub(crate) struct GovCounter {
     pub counter: InlineBytes<320>,
     pub count: u64,
 }
@@ -200,10 +240,10 @@ pub(crate) struct CookieGrant {
     pub family: InlineBytes<16>,
 }
 
-/// A registered workload: its credential, its terms, the family its own
-/// tokens belong to, and the users' delegations it holds.
+/// A registered workload: its credential, its terms, and the family its own
+/// tokens belong to. Governance-written.
 #[derive(Clone, WorthRecord)]
-#[worth(name = "worth.sso.workload", key(name))]
+#[worth(name = "worth.sso.workload", key(name), governed)]
 pub(crate) struct Workload {
     pub name: InlineBytes<WORKLOAD_NAME>,
     pub kind: u8,
@@ -214,12 +254,20 @@ pub(crate) struct Workload {
     pub audience: BoundedString<AUDIENCE>,
     pub ttl: u64,
     pub family: InlineBytes<16>,
+}
+
+/// User delegations held by a workload. Action-written, separated from the
+/// governance-written [`Workload`] registration.
+#[derive(Clone, WorthRecord)]
+#[worth(name = "worth.sso.workload_delegations", key(workload))]
+pub(crate) struct WorkloadDelegations {
+    pub workload: InlineBytes<WORKLOAD_NAME>,
     pub delegations: BTreeSet<InlineBytes<16>>,
 }
 
 /// Which workload presents the certificate with this SHA-256.
 #[derive(Clone, WorthRecord)]
-#[worth(name = "worth.sso.workload_cert", key(fingerprint))]
+#[worth(name = "worth.sso.workload_cert", key(fingerprint), governed)]
 pub(crate) struct WorkloadCert {
     pub fingerprint: InlineBytes<32>,
     pub name: InlineBytes<WORKLOAD_NAME>,
@@ -251,7 +299,7 @@ pub(crate) struct FederatedTx {
 /// A principal of an external provider: the name SCIM provisioned it
 /// under, and the groups its provider's ID tokens last claimed.
 #[derive(Clone, WorthRecord)]
-#[worth(name = "worth.sso.federated_user", key(principal))]
+#[worth(name = "worth.sso.federated_user", key(principal), governed)]
 pub(crate) struct FederatedUser {
     pub principal: InlineBytes<PRINCIPAL_KEY>,
     pub user_name: Option<BoundedString<PARAM>>,
@@ -261,7 +309,7 @@ pub(crate) struct FederatedUser {
 /// Which principal a provider's SCIM client named `userName`, keyed by
 /// `<provider>:<userName>`.
 #[derive(Clone, WorthRecord)]
-#[worth(name = "worth.sso.federated_name", key(name))]
+#[worth(name = "worth.sso.federated_name", key(name), governed)]
 pub(crate) struct FederatedName {
     pub name: InlineBytes<NAME>,
     pub principal: InlineBytes<PRINCIPAL_KEY>,
@@ -270,7 +318,7 @@ pub(crate) struct FederatedName {
 /// A group SCIM provisioned, and the principal keys of the members SCIM
 /// gave it.
 #[derive(Clone, WorthRecord)]
-#[worth(name = "worth.sso.federated_group", key(principal))]
+#[worth(name = "worth.sso.federated_group", key(principal), governed)]
 pub(crate) struct FederatedGroup {
     pub principal: InlineBytes<PRINCIPAL_KEY>,
     pub members: BTreeSet<InlineBytes<PRINCIPAL_KEY>>,
@@ -279,17 +327,30 @@ pub(crate) struct FederatedGroup {
 /// A principal whose standing the identity home has set: enumerated
 /// directly by native home-record prefix scan.
 #[derive(Clone, WorthRecord)]
-#[worth(name = "worth.sso.standing_entry", key(principal))]
+#[worth(name = "worth.sso.standing_entry", key(principal), governed)]
 pub(crate) struct StandingEntry {
     pub principal: InlineBytes<PRINCIPAL_KEY>,
 }
 
-/// One active revocation whose tokens may still be live: keyed by
-/// `b'f' || family_id[16]` (family end) or `b'p' || principal_key` (sign-out
-/// cutoff). Expires automatically once every token it ends has expired.
+/// One active action-originated revocation whose tokens may still be live:
+/// keyed by `b'f' || family_id[16]` (family end) or `b'p' || principal_key`
+/// (sign-out cutoff). Expires automatically once every token it ends has expired.
 #[derive(Clone, WorthRecord)]
 #[worth(name = "worth.sso.revocation_entry", key(entry), expiring)]
 pub(crate) struct RevocationEntry {
+    pub entry: InlineBytes<{ 1 + PRINCIPAL_KEY }>,
+    pub sign_outs: u64,
+}
+
+/// One active governance-originated revocation whose tokens may still be live.
+#[derive(Clone, WorthRecord)]
+#[worth(
+    name = "worth.sso.gov_revocation_entry",
+    key(entry),
+    expiring,
+    governed
+)]
+pub(crate) struct GovRevocationEntry {
     pub entry: InlineBytes<{ 1 + PRINCIPAL_KEY }>,
     pub sign_outs: u64,
 }

@@ -1,27 +1,27 @@
 //! Reopen between edits so each validation must reconstruct persisted evidence.
 use crate::suite::fixture::{
-    config, grant, principal, Interlude, TurnedDown, Vault, EDITOR, SCOPE, VIEWER,
+    config, grant, principal, Interlude, TextKey, TurnedDown, Vault, EDITOR, SCOPE, VIEWER,
 };
 use crate::suite::lean_vectors::{definition, items, numbers, vector};
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, WorthAction,
+    worth_program, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy, ScopeKey,
     WorthBinaryValue, WorthEntity,
 };
 use worth_query_host::{
     Acted, Demanded, Draft, Error, GrantTarget, Home, PinnedSnapshot, Run, Session, SnapshotRead,
 };
 use worth_query_open::{RamDisk, RamMedia};
-use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
+use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]
-#[worth(name = "parts.node")]
+#[worth(name = "parts.node", keyed = TextKey)]
 pub struct Node {
     value: u64,
 }
 
 #[derive(WorthEntity)]
-#[worth(name="parts.child",disclosed_with=Node)]
+#[worth(name="parts.child",disclosed_with=Node,keyed=TextKey)]
 pub struct Child {
     parent: EntityRef<Node>,
     value: u64,
@@ -78,23 +78,234 @@ pub struct Handling {
 #[worth(name="parts.single", question=Tally, output=u64, reads(Node::VALUE), memo = none)]
 pub struct Single;
 
-#[derive(WorthAction)]
-#[worth(name = "parts.edit", writes(Node, Child, Vault))]
-pub struct Edit {}
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "parts.edit_op")]
+#[repr(u8)]
+pub enum EditOp {
+    InsertNode {
+        scope_raw: Option<u64>,
+        value: u64,
+    } = 1,
+    InsertNodeKeyed {
+        key: worth_query_decl::BoundedString<64>,
+        value: u64,
+    } = 2,
+    SetNodeValue {
+        node: Id,
+        value: u64,
+    } = 3,
+    DeleteNode {
+        node: Id,
+    } = 4,
+    InsertChild {
+        scope_raw: Option<u64>,
+        parent: Id,
+        key: worth_query_decl::BoundedString<64>,
+        value: u64,
+    } = 5,
+    SetChildValue {
+        child: EntityRef<Child>,
+        value: u64,
+    } = 6,
+    DeleteChild {
+        scope_raw: Option<u64>,
+        child: EntityRef<Child>,
+    } = 7,
+    InsertVaultWithBlob {
+        blob: InlineBytes<256>,
+    } = 8,
+}
 
-#[derive(WorthAction)]
-#[worth(name = "parts.connect", writes(Link))]
-pub struct Connect {}
+#[derive(Debug, Default)]
+pub struct EditOut {
+    pub nodes: Vec<Id>,
+    pub children: Vec<EntityRef<Child>>,
+    pub vaults: Vec<EntityRef<Vault>>,
+}
 
-#[derive(WorthAction)]
-#[worth(name = "parts.batch", writes_from(Edit, Connect))]
-pub struct Batch {}
+pub type Edit = EditParts;
+#[worth_query_host::action(name = "parts.edit", writes(Node, Child, Vault))]
+pub fn edit_parts(d: &mut Draft<'_, Parts, Edit>, op: EditOp) -> Result<EditOut, Error> {
+    let mut out = EditOut::default();
+    match op {
+        EditOp::InsertNode { scope_raw, value } => {
+            let id = match scope_raw {
+                Some(raw) => d
+                    .in_scope(ScopeKey::__from_raw_storage(raw))
+                    .insert(Node { value })?,
+                None => d.insert(Node { value })?,
+            };
+            out.nodes.push(id);
+        }
+        EditOp::InsertNodeKeyed { key, value } => {
+            out.nodes
+                .push(d.insert_keyed(&TextKey::new(key.as_str()), Node { value })?);
+        }
+        EditOp::SetNodeValue { node, value } => d.set(node, Node::VALUE, value)?,
+        EditOp::DeleteNode { node } => d.delete(node)?,
+        EditOp::InsertChild {
+            scope_raw,
+            parent,
+            key,
+            value,
+        } => {
+            let row = Child { parent, value };
+            let id = match scope_raw {
+                Some(raw) => d.in_scope(ScopeKey::__from_raw_storage(raw)).insert_child(
+                    parent,
+                    &TextKey::new(key.as_str()),
+                    row,
+                )?,
+                None => d.insert_child(parent, &TextKey::new(key.as_str()), row)?,
+            };
+            out.children.push(id);
+        }
+        EditOp::SetChildValue { child, value } => d.set(child, Child::VALUE, value)?,
+        EditOp::DeleteChild { scope_raw, child } => match scope_raw {
+            Some(raw) => d
+                .in_scope(ScopeKey::__from_raw_storage(raw))
+                .delete(child)?,
+            None => d.delete(child)?,
+        },
+        EditOp::InsertVaultWithBlob { blob } => {
+            let upload =
+                worth_query_decl::lowering::decode_admitted::<worth_query_host::StagedBlobId>(
+                    blob.as_bytes(),
+                    worth_query_decl::lowering::DecodeBudget::STORED,
+                )?;
+            let id = d.insert(Vault {
+                label: crate::suite::fixture::text("v"),
+                pin: None,
+                drawing: None,
+            })?;
+            d.attach_blob(id, Vault::DRAWING, upload)?;
+            out.vaults.push(id);
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "parts.connect_op")]
+#[repr(u8)]
+pub enum ConnectOp {
+    Relate { from: Id, to: Id } = 1,
+    Unrelate { from: Id, to: Id } = 2,
+}
+
+#[worth_query_host::action(name = "parts.connect", writes(Link))]
+pub fn connect(d: &mut Draft<'_, Parts, Connect>, op: ConnectOp) -> Result<(), Error> {
+    match op {
+        ConnectOp::Relate { from, to } => d.relate::<Link>(from, to),
+        ConnectOp::Unrelate { from, to } => d.unrelate::<Link>(from, to),
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "parts.batch_op")]
+#[repr(u8)]
+pub enum BatchOp {
+    Edit(EditOp) = 1,
+    Connect(ConnectOp) = 2,
+    SeedIncomingPair = 3,
+    SeedTwoHops = 4,
+}
+
+#[worth_query_host::action(name = "parts.batch", writes_from(Edit, Connect))]
+pub fn batch(
+    d: &mut Draft<'_, Parts, Batch>,
+    ops: worth_query_decl::BoundedVec<BatchOp, 4096>,
+) -> Result<EditOut, Error> {
+    let mut out = EditOut::default();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            BatchOp::Edit(op) => {
+                let sub = d.subaction(Edit { op })?;
+                out.nodes.extend(sub.nodes);
+                out.children.extend(sub.children);
+                out.vaults.extend(sub.vaults);
+            }
+            BatchOp::Connect(op) => d.subaction(Connect { op })?,
+            BatchOp::SeedIncomingPair => {
+                let from = d
+                    .subaction(Edit {
+                        op: EditOp::InsertNode {
+                            scope_raw: None,
+                            value: 4,
+                        },
+                    })?
+                    .nodes[0];
+                let to = d
+                    .subaction(Edit {
+                        op: EditOp::InsertNode {
+                            scope_raw: None,
+                            value: 7,
+                        },
+                    })?
+                    .nodes[0];
+                d.subaction(Connect {
+                    op: ConnectOp::Relate { from, to },
+                })?;
+                out.nodes.extend([from, to]);
+            }
+            BatchOp::SeedTwoHops => {
+                let root = d
+                    .subaction(Edit {
+                        op: EditOp::InsertNode {
+                            scope_raw: None,
+                            value: 1,
+                        },
+                    })?
+                    .nodes[0];
+                let mut ends = Vec::new();
+                for value in 0..8 {
+                    ends.push(
+                        d.subaction(Edit {
+                            op: EditOp::InsertNode {
+                                scope_raw: None,
+                                value,
+                            },
+                        })?
+                        .nodes[0],
+                    );
+                }
+                let mut last = root;
+                for value in 0..64 {
+                    last = d
+                        .subaction(Edit {
+                            op: EditOp::InsertNode {
+                                scope_raw: None,
+                                value,
+                            },
+                        })?
+                        .nodes[0];
+                    d.subaction(Connect {
+                        op: ConnectOp::Relate {
+                            from: root,
+                            to: last,
+                        },
+                    })?;
+                    for &end in &ends {
+                        d.subaction(Connect {
+                            op: ConnectOp::Relate {
+                                from: last,
+                                to: end,
+                            },
+                        })?;
+                    }
+                }
+                out.nodes.extend([root, last, ends[0]]);
+            }
+        }
+    }
+    Ok(out)
+}
 
 worth_program! {
     pub struct Parts;
     name:"parts",
 
-    declare: [Node,Child,Vault, Batch, Total, Audit, Single, Link],
+    declare: [Node,Child,Vault, Edit, Connect, Batch, Total, Audit, Single, Link],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -120,7 +331,9 @@ fn held(disk: &RamDisk) -> (Home<Parts>, Interlude) {
                     assert!(ids.is_empty() || ids == [*target]);
                     value(*target)? + value(*other)? + 2 * ids.len() as u64
                 }
-                Tally::Keyed(owner) => u64::from(c.get_child::<Child>(*owner, b"x")?.is_some()),
+                Tally::Keyed(owner) => {
+                    u64::from(c.get_child::<Child>(*owner, &TextKey::new("x"))?.is_some())
+                }
                 Tally::TwoHops(root) => {
                     let mut paths = 0;
                     for owner in c.neighbor_ids::<Link>(*root, 64)? {
@@ -185,14 +398,13 @@ fn held(disk: &RamDisk) -> (Home<Parts>, Interlude) {
     (home.open().unwrap().0, interlude)
 }
 
-fn edit<T>(
-    s: &Session<Parts>,
-    mut f: impl FnMut(&mut Draft<'_, Parts, Batch>) -> Result<T, Error>,
-) -> T {
-    s.act(Run::fresh(s.principal(), Batch {}), |draft, _| f(draft))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+fn edit(s: &Session<Parts>, ops: Vec<BatchOp>) -> EditOut {
+    s.act(Run::fresh(Batch {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
 }
 
 /// How often the total of `tally` ran to be saved for `pin`, and its value.
@@ -216,14 +428,21 @@ fn disclosed_rows_and_incident_prefixes_match_the_proved_trace_across_reopens() 
         EDITOR,
         GrantTarget::Scope(private),
     );
-    let (owner, hidden) = edit(&home.session(writer).unwrap(), |d| {
-        let mut d = d.subaction::<Edit>();
-        Ok((
-            d.insert(Node { value: 1 })?,
-            d.in_scope(private).insert(Node { value: 8 })?,
-        ))
-    });
-    let target = EntityRef::<Node>::keyed(SCOPE, b"target");
+    let seeded = edit(
+        &home.session(writer).unwrap(),
+        vec![
+            BatchOp::Edit(EditOp::InsertNode {
+                scope_raw: None,
+                value: 1,
+            }),
+            BatchOp::Edit(EditOp::InsertNode {
+                scope_raw: Some(private.get()),
+                value: 8,
+            }),
+        ],
+    );
+    let (owner, hidden) = (seeded.nodes[0], seeded.nodes[1]);
+    let target = EntityRef::<Node>::keyed(SCOPE, &TextKey::new("target")).unwrap();
     let traced = Tally::Traced {
         owner,
         target,
@@ -244,26 +463,61 @@ fn disclosed_rows_and_incident_prefixes_match_the_proved_trace_across_reopens() 
         let s = home.session(writer).unwrap();
         match op {
             1 => assert_eq!(
-                edit(&s, |d| d
-                    .subaction::<Edit>()
-                    .insert_keyed(b"target", Node { value: 4 })),
+                edit(
+                    &s,
+                    vec![BatchOp::Edit(EditOp::InsertNodeKeyed {
+                        key: worth_query_decl::BoundedString::new("target").unwrap(),
+                        value: 4,
+                    })]
+                )
+                .nodes[0],
                 target
             ),
-            2 => edit(&s, |d| {
-                d.subaction::<Connect>().relate::<Link>(owner, target)
-            }),
-            3 => edit(&s, |d| d.subaction::<Edit>().set(hidden, Node::VALUE, 9)),
-            4 => edit(&s, |d| {
-                d.subaction::<Connect>().unrelate::<Link>(owner, target)
-            }),
+            2 => {
+                edit(
+                    &s,
+                    vec![BatchOp::Connect(ConnectOp::Relate {
+                        from: owner,
+                        to: target,
+                    })],
+                );
+            }
+            3 => {
+                edit(
+                    &s,
+                    vec![BatchOp::Edit(EditOp::SetNodeValue {
+                        node: hidden,
+                        value: 9,
+                    })],
+                );
+            }
+            4 => {
+                edit(
+                    &s,
+                    vec![BatchOp::Connect(ConnectOp::Unrelate {
+                        from: owner,
+                        to: target,
+                    })],
+                );
+            }
             5 => grant(
                 &home,
                 ("reveal", reader),
                 VIEWER,
                 GrantTarget::Scope(private),
             ),
-            6 => edit(&s, |d| d.subaction::<Edit>().set(target, Node::VALUE, 7)),
-            7 => edit(&s, |d| d.subaction::<Edit>().delete(target)),
+            6 => {
+                edit(
+                    &s,
+                    vec![BatchOp::Edit(EditOp::SetNodeValue {
+                        node: target,
+                        value: 7,
+                    })],
+                );
+            }
+            7 => {
+                edit(&s, vec![BatchOp::Edit(EditOp::DeleteNode { node: target })]);
+            }
             _ => panic!("unknown operation"),
         }
         let [runs, value]: [u64; 2] = numbers(outcome).try_into().unwrap();
@@ -277,7 +531,7 @@ fn a_missing_row_is_an_answer_and_an_undeclared_relation_is_refused() {
     let home = open(&RamDisk::new());
     let reader = principal(&home, "reader", VIEWER);
     let pin = home.session(reader).unwrap().pin().unwrap();
-    let id = Id::keyed(SCOPE, b"missing");
+    let id = Id::keyed(SCOPE, &TextKey::new("missing")).unwrap();
     assert_eq!(pin.once::<Single>(Tally::Node(id)).unwrap(), 0);
     let links = Tally::Linked {
         id,
@@ -292,7 +546,7 @@ fn a_recipe_cannot_hide_a_refused_read_behind_an_answer_or_a_refusal() {
     let home = open(&RamDisk::new());
     let reader = principal(&home, "reader", VIEWER);
     let pin = home.session(reader).unwrap().pin().unwrap();
-    let id = Id::keyed(SCOPE, b"missing");
+    let id = Id::keyed(SCOPE, &TextKey::new("missing")).unwrap();
     let before = worth_query_ops::OpsHome::new(&home).media_counters();
     let mut unexpected = Vec::new();
     for incoming in [false, true] {
@@ -337,7 +591,7 @@ fn a_parent_answering_around_a_childs_refused_read_cannot_save_its_fallback() {
     let home = open(&RamDisk::new());
     let reader = principal(&home, "reader", VIEWER);
     let pin = home.session(reader).unwrap().pin().unwrap();
-    let id = Id::keyed(SCOPE, b"missing");
+    let id = Id::keyed(SCOPE, &TextKey::new("missing")).unwrap();
     let before = worth_query_ops::OpsHome::new(&home).media_counters();
     let fallback = home.save::<Total>(&pin, Tally::Audited(id));
     assert_eq!(fallback.unwrap(), 7);

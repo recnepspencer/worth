@@ -4,7 +4,7 @@
 //! gate nothing.
 
 use worth_query_ops::OpsReadinessExt;
-use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionBranchesExt};
+use worth_query_ops::OpsSessionBranchesExt;
 mod references;
 
 use worth_query_decl::lowering::{
@@ -41,9 +41,28 @@ const ONE: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast 
     ability: Ability::Approve,
     distinct_from_authors: true,
 };
-#[derive(WorthAction)]
-#[worth(name = "ship.authorize", writes(Item), branch_quorum=ONE)]
-pub struct Authorize {}
+#[worth_query_host::action(
+    name = "ship.authorize",
+    subject = approved_item,
+    writes(Item),
+    branch_quorum = ONE
+)]
+pub fn authorize(
+    d: &mut worth_query_host::Draft<'_, Ship, Authorize>,
+    approved_item: EntityRef<Item>,
+    item: EntityRef<Item>,
+    amount: i64,
+    package: Option<worth_query_decl::InlineBytes<128>>,
+) -> Result<(), Error> {
+    let _ = approved_item;
+    if let Some(bytes) = package {
+        let staged: worth_query_host::StagedBlobId =
+            worth_value::decode_admitted(bytes.as_bytes(), worth_value::DecodeBudget::STORED)
+                .map_err(|_| Error::release_unavailable())?;
+        d.attach_blob(item, Item::PACKAGE, staged)?;
+    }
+    d.set(item, Item::AMOUNT, amount)
+}
 mod signed_subject;
 
 const PIN: &str = "release/r1";
@@ -142,12 +161,37 @@ pub struct Main;
 #[worth(prefix = "release/", forbid_delete)]
 pub struct Released;
 
+#[worth_query_host::action(name = "ship.set_item_amount", writes(Item::AMOUNT))]
+pub fn set_item_amount(
+    d: &mut worth_query_host::Draft<'_, Ship, SetItemAmount>,
+    row: worth_query_decl::EntityRef<Item>,
+    value: i64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Item::AMOUNT, value)
+}
+
+#[worth_query_host::action(name = "ship.act_world_on", writes(Item))]
+pub fn act_world_on(
+    d: &mut worth_query_host::Draft<'_, Ship, ActWorldOn>,
+) -> Result<[worth_query_decl::EntityRef<Item>; 2], worth_query_host::Error> {
+    Ok([
+        d.insert(Item {
+            amount: 1,
+            package: None,
+        })?,
+        d.insert(Item {
+            amount: 1,
+            package: None,
+        })?,
+    ])
+}
+
 worth_program! {
     pub struct Ship;
     name: "ship",
 
 
-    declare: [Shipping, Main, Released, Item, ShipEdit, Authorize],
+    declare: [Shipping, Main, Released, Item, ShipEdit, Authorize, SetItemAmount, ActWorldOn],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -157,9 +201,10 @@ fn frozen() -> BranchProtection {
 
 fn set(session: &Session<Ship>, item: EntityRef<Item>, amount: i64) -> CommitId {
     session
-        .act(Run::fresh(session.principal(), ShipEdit {}), |d, _| {
-            d.set(item, Item::AMOUNT, amount)
-        })
+        .act(Run::fresh(SetItemAmount {
+            row: item,
+            value: amount,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     session.pin().unwrap().commit()
@@ -169,6 +214,7 @@ struct World {
     _home: Home<Ship>,
     session: Session<Ship>,
     item: EntityRef<Item>,
+    other: EntityRef<Item>,
     source: BranchId,
     head: CommitId,
 }
@@ -187,18 +233,7 @@ fn world_on(home: Home<Ship>, diverged: bool) -> World {
     let who = principal(&home, "releaser", &[OWNER, &[Ability::Protect]].concat());
     let session = home.session(who).unwrap();
     let ([item, other], _) = session
-        .act(Run::fresh(who, ShipEdit {}), |d, _| {
-            Ok([
-                d.insert(Item {
-                    amount: 1,
-                    package: None,
-                })?,
-                d.insert(Item {
-                    amount: 1,
-                    package: None,
-                })?,
-            ])
-        })
+        .act(Run::fresh(ActWorldOn {}))
         .and_then(Acted::executed)
         .unwrap();
     let source = session.branches().create("next").unwrap();
@@ -213,6 +248,7 @@ fn world_on(home: Home<Ship>, diverged: bool) -> World {
         _home: home,
         session,
         item,
+        other,
         source,
         head,
     }
@@ -331,7 +367,7 @@ fn a_movement_publishing_no_ref_shows_the_gate_no_edit() {
 
 #[test]
 fn release_checks_every_datum_even_after_an_unrelated_commit() {
-    use super::fixture::datums::{self, Datum};
+    use super::fixture::datums::{self};
     let home = datums::open(&RamDisk::new());
     let (s, drawing) = datums::drawing(&home);
     drawing.split(&s);
@@ -355,10 +391,13 @@ fn release_checks_every_datum_even_after_an_unrelated_commit() {
     );
     assert_eq!(refused.spec().gate_subject, Some(drawing.datum.id()));
     branches.switch(drawing.branch).unwrap();
-    datums::edit(&s, |d| {
-        let target = d.named::<datums::Faces>(drawing.left)?;
-        d.set(drawing.datum, Datum::TARGET, target)
-    })
+    datums::edit(
+        &s,
+        datums::RetargetDatumFace {
+            datum: drawing.datum,
+            face: drawing.left,
+        },
+    )
     .unwrap();
     branches.switch(MAIN).unwrap();
     branches.merge_branch(drawing.branch, None, None).unwrap();

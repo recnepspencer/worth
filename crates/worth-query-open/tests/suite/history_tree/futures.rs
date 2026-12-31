@@ -36,36 +36,42 @@ fn redo_on_a_keeper_never_offers_its_rewound_parent() {
 
 #[test]
 fn a_keyed_write_restarts_after_undo_and_replays_only_the_landing() {
+    use super::super::fixture::{
+        config, open_on_with_hooks, principal, CadHooks, CadOp, CadOps, EditCad, EDITOR,
+    };
+    use std::sync::atomic::Ordering;
     use worth_query_host::{Acted, Run, RunKey};
-    let (_home, session) = editor_home();
+    use worth_query_open::{RamDisk, RamMedia};
+    let hooks = CadHooks::default();
+    let home = open_on_with_hooks(RamMedia::new(&RamDisk::new()), config(), hooks.clone());
+    let who = principal(&home, "editor", EDITOR);
+    let session = home.session(who).unwrap();
     let part = bolt(&session);
     set_y(&session, part, 1);
     let run = Some(RunKey::unbounded([4; 32]).with_request([5; 32]));
-    let mut attempts = 0;
-    let mut write = || {
-        session.act(
-            {
-                let request = Run::fresh(session.principal(), super::Edit {});
-                match run {
-                    Some(key) => request.with_request_key(key),
-                    None => request,
-                }
+    hooks.apply_batch_calls.store(0, Ordering::SeqCst);
+    let write = || {
+        let request = Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::PauseFirstAttempt, CadOp::SetPartY { part, y: 3 }],
             },
-            |draft, _| {
-                attempts += 1;
-                if attempts == 1 {
-                    session
-                        .history()
-                        .undo(&session.branch_head().unwrap())
-                        .unwrap();
-                }
-                draft.set(part, super::Part::Y, 3)
-            },
-        )
+        });
+        session.act(match run {
+            Some(key) => request.with_request_key(key),
+            None => request,
+        })
     };
-    assert!(matches!(write().unwrap(), Acted::Executed(..)));
+    let first = std::thread::scope(|scope| {
+        let acting = scope.spawn(write);
+        hooks.apply_batch_pause.wait_entered();
+        let peer = home.session(who).unwrap();
+        peer.history().undo(&peer.branch_head().unwrap()).unwrap();
+        hooks.apply_batch_pause.release();
+        acting.join().unwrap()
+    });
+    assert!(matches!(first.unwrap(), Acted::Executed(..)));
     assert!(matches!(write().unwrap(), Acted::Replayed { .. }));
-    assert_eq!(attempts, 2);
+    assert_eq!(hooks.apply_batch_calls.load(Ordering::SeqCst), 2);
     assert_eq!(head_y(&session, part), 3);
 }
 

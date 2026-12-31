@@ -15,7 +15,7 @@ mod session_ops_impl;
 use worth_id::{BranchId, EntityId};
 use worth_query_decl::lowering::{
     Action, Declares, Effect, Entity, FamilyAnswer, FamilyPart, FieldType, Latest, PlatformRecord,
-    Record, WorthAction, WorthAnswer, WorthEffect, Writes,
+    ProgramScope, Record, WorthAction, WorthAnswer, WorthEffect, Writes,
 };
 use worth_query_decl::{EntityRef, PurposeId, WorthProgram};
 use worth_query_host::{Asked, Draft, Error};
@@ -32,7 +32,7 @@ pub use gov::{OpsGovernanceTxExt, OpsGovernanceWriteExt, OpsRefTransactionExt};
 pub use read_ops::PinnedSnapshotOpsExt;
 pub use read_ops_ext::OpsReadExt;
 pub use review_ops::{OpsCommittedExt, OpsConflictReviewExt, OpsQueryPageExt, OpsReadinessExt};
-pub use session_ops::OpsSessionExt;
+pub use session_ops::{OpsSessionExt, PlatformSupply};
 
 /// Operator and platform-service write extensions on [`Draft`].
 // v2-guard: law-trait
@@ -66,7 +66,7 @@ pub trait OpsDraftExt<P, A> {
         &mut self,
         grant: &PlatformRecordGrant<P>,
         open: &mut Supplying<C::Owner>,
-        key_meta: (C::Key, C::Metadata),
+        key_meta: (<C as FamilyPart>::Key, C::Metadata),
         ticket: StagedBlobId,
     ) -> Result<C, Error>
     where
@@ -124,7 +124,7 @@ pub trait OpsDraftExt<P, A> {
         &mut self,
         grant: &PlatformRecordGrant<P>,
         owner: EntityRef<C::Owner>,
-        key: C::Key,
+        key: <C as FamilyPart>::Key,
     ) -> Result<(), Error>
     where
         C: FamilyPart<
@@ -136,9 +136,13 @@ pub trait OpsDraftExt<P, A> {
         P: Declares<Entity, C>,
         A: Writes<C>;
 
-    fn rename(&mut self, batch: &NamingBatch<OfEntity>) -> Result<Vec<Vec<EntityName>>, Error>
+    fn rename<E: worth_query_decl::lowering::WorthEntity>(
+        &mut self,
+        batch: &NamingBatch<OfEntity>,
+    ) -> Result<Vec<Vec<EntityName>>, Error>
     where
-        P: WorthProgram;
+        P: WorthProgram + Declares<Entity, E>,
+        A: Writes<E>;
 
     fn send_with_inputs<E: WorthEffect>(
         &mut self,
@@ -149,12 +153,23 @@ pub trait OpsDraftExt<P, A> {
     where
         P: Declares<Effect, E>;
 
+    fn send_declared_effect(
+        &mut self,
+        destination: u64,
+        operation: u64,
+        payload: RawBytes,
+    ) -> Result<(), Error>
+    where
+        P: WorthProgram;
+
     fn asked_inputs<An: WorthAnswer>(
         &mut self,
         asked: &Asked<An>,
         agent: EntityId,
         purpose: PurposeId,
     ) -> Result<Vec<EffectInput>, Error>;
+
+    fn asked_question<'q, An: WorthAnswer>(&self, asked: &'q Asked<An>) -> &'q RawBytes;
 
     fn schedule<S: WorthAction<Basis = Latest>>(
         &mut self,
@@ -169,7 +184,7 @@ pub trait OpsDraftExt<P, A> {
         P: WorthProgram;
 }
 
-impl<P, A> OpsDraftExt<P, A> for Draft<'_, P, A> {
+impl<P: ProgramScope, A> OpsDraftExt<P, A> for Draft<'_, P, A> {
     fn put_platform_record<R: PlatformRecord>(
         &mut self,
         grant: &PlatformRecordGrant<P>,
@@ -208,7 +223,7 @@ impl<P, A> OpsDraftExt<P, A> for Draft<'_, P, A> {
         &mut self,
         grant: &PlatformRecordGrant<P>,
         open: &mut Supplying<C::Owner>,
-        key_meta: (C::Key, C::Metadata),
+        key_meta: (<C as FamilyPart>::Key, C::Metadata),
         ticket: StagedBlobId,
     ) -> Result<C, Error>
     where
@@ -290,7 +305,7 @@ impl<P, A> OpsDraftExt<P, A> for Draft<'_, P, A> {
         &mut self,
         grant: &PlatformRecordGrant<P>,
         owner: EntityRef<C::Owner>,
-        key: C::Key,
+        key: <C as FamilyPart>::Key,
     ) -> Result<(), Error>
     where
         C: FamilyPart<
@@ -305,11 +320,15 @@ impl<P, A> OpsDraftExt<P, A> for Draft<'_, P, A> {
         self.runtime_release_output_part::<C, T>(grant, owner, key)
     }
 
-    fn rename(&mut self, batch: &NamingBatch<OfEntity>) -> Result<Vec<Vec<EntityName>>, Error>
+    fn rename<E: worth_query_decl::lowering::WorthEntity>(
+        &mut self,
+        batch: &NamingBatch<OfEntity>,
+    ) -> Result<Vec<Vec<EntityName>>, Error>
     where
-        P: WorthProgram,
+        P: WorthProgram + Declares<Entity, E>,
+        A: Writes<E>,
     {
-        self.runtime_rename(batch)
+        self.runtime_rename::<E>(batch)
     }
 
     fn send_with_inputs<E: WorthEffect>(
@@ -324,6 +343,18 @@ impl<P, A> OpsDraftExt<P, A> for Draft<'_, P, A> {
         self.runtime_send_with_inputs(message, max_sends, inputs)
     }
 
+    fn send_declared_effect(
+        &mut self,
+        destination: u64,
+        operation: u64,
+        payload: RawBytes,
+    ) -> Result<(), Error>
+    where
+        P: WorthProgram,
+    {
+        self.runtime_send_declared_effect(destination, operation, payload)
+    }
+
     fn asked_inputs<An: WorthAnswer>(
         &mut self,
         asked: &Asked<An>,
@@ -331,6 +362,10 @@ impl<P, A> OpsDraftExt<P, A> for Draft<'_, P, A> {
         purpose: PurposeId,
     ) -> Result<Vec<EffectInput>, Error> {
         self.runtime_asked_inputs(asked, agent, purpose)
+    }
+
+    fn asked_question<'q, An: WorthAnswer>(&self, asked: &'q Asked<An>) -> &'q RawBytes {
+        self.runtime_asked_question(asked)
     }
 
     fn schedule<S: WorthAction<Basis = Latest>>(

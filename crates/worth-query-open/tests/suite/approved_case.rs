@@ -4,7 +4,7 @@ use worth_query_ops::OpsReadinessExt;
 use worth_query_ops::OpsSessionExt;
 mod plant;
 use super::fixture::{clock, config_at, grant, principal, EDITED_ELSEWHERE, OWNER};
-use plant::{ask, edit, open, part, part_until, Part, Plan, Plant, Release, Row, User};
+use plant::{ask, edit, open, part, Plan, Plant, PlantHooks, PlantOp, Release, Row, User};
 use std::{sync::Arc, time::Duration};
 use worth_query_decl::{Ability, Timestamp};
 use worth_query_host::{
@@ -16,6 +16,7 @@ use worth_query_ops::{ApprovalProgress, GateReadiness, ReadinessReason};
 struct Review {
     disk: RamDisk,
     clock: Arc<ManualClock>,
+    hooks: PlantHooks,
     home: Home<Plant>,
     owner: User,
     voters: [User; 2],
@@ -32,21 +33,28 @@ impl Review {
     fn with_evidence(links: Option<bool>) -> Self {
         let disk = RamDisk::new();
         let clock = clock();
-        let home = open(&disk, clock.clone());
+        let (home, hooks) = open(&disk, clock.clone());
         let owner = home.session(principal(&home, "owner", OWNER)).unwrap();
         let voters = ["qa", "safety"].map(|name| {
             home.session(principal(&home, name, &[Ability::Read, Ability::Approve]))
                 .unwrap()
         });
-        let row = edit(&owner, |draft| draft.insert(part()));
+        let row = edit(&owner, vec![PlantOp::InsertPart { until_micros: None }]).parts[0];
         let mut input = Release {
+            part: row,
             lot: 8,
-            ..Default::default()
+            analysis: None,
+            links: None,
+            limit: None,
         };
         if let Some(links) = links {
-            let other = edit(&owner, |draft| {
-                draft.insert(part_until(Some(Timestamp::from_unix_micros(1_000_005))))
-            });
+            let other = edit(
+                &owner,
+                vec![PlantOp::InsertPart {
+                    until_micros: Some(1_000_005),
+                }],
+            )
+            .parts[0];
             let limit = ask(&owner, other);
             input.limit = Some(
                 worth_query_decl::lowering::FieldType::from_value(&worth_value::Value::Entity(
@@ -60,10 +68,11 @@ impl Review {
                 input.analysis = Some(ask(&owner, row));
             }
         }
-        let plan = owner.plan_action(row, input).unwrap();
+        let plan = owner.plan_action(input.clone()).unwrap();
         Self {
             disk,
             clock,
+            hooks,
             home,
             owner,
             voters,
@@ -86,7 +95,7 @@ impl Review {
         }
     }
     fn preview(&self) -> Plan {
-        self.owner.plan_action(self.row, self.input).unwrap()
+        self.owner.plan_action(self.input.clone()).unwrap()
     }
     fn progress(&self, plan: &Plan) -> ApprovalProgress {
         self.owner
@@ -99,16 +108,11 @@ impl Review {
             .1
     }
     fn land(&self, run: Option<worth_query_host::RunKey>) -> Result<Acted<()>, Error> {
-        self.owner.act(
-            {
-                let request = Run::approved(&self.plan);
-                match run {
-                    Some(key) => request.with_request_key(key),
-                    None => request,
-                }
-            },
-            |draft, _| draft.set(self.row, Part::RELEASED, true),
-        )
+        let request = Run::approved(&self.plan);
+        self.owner.act(match run {
+            Some(key) => request.with_request_key(key),
+            None => request,
+        })
     }
     fn reopen(self) -> Self {
         let owner = self.owner.principal();
@@ -119,11 +123,12 @@ impl Review {
             .unwrap();
         drop(self.home);
         self.disk.crash();
-        let home = open(&self.disk, self.clock.clone());
+        let (home, hooks) = open(&self.disk, self.clock.clone());
         Self {
             owner: home.session(owner).unwrap(),
             voters: voters.map(|id| home.session(id).unwrap()),
             home,
+            hooks,
             ..self
         }
     }
@@ -133,15 +138,24 @@ impl Review {
 fn votes_survive_a_thousand_edits_and_equal_output_after_reopen() {
     let r = Review::new(false);
     r.approve();
-    let other = edit(&r.owner, |d| d.insert(part()));
+    let other = edit(&r.owner, vec![PlantOp::InsertPart { until_micros: None }]).parts[0];
     for color in 1..=1_000 {
-        edit(&r.owner, |d| d.set(other, Part::COLOR, color));
+        edit(&r.owner, vec![PlantOp::SetColor { row: other, color }]);
         assert_eq!(r.preview().digest(), r.plan.digest());
     }
-    edit(&r.owner, |d| {
-        d.set(r.row, Part::COLOR, 99)?;
-        d.set(r.row, Part::MARGIN, 2)
-    });
+    edit(
+        &r.owner,
+        vec![
+            PlantOp::SetColor {
+                row: r.row,
+                color: 99,
+            },
+            PlantOp::SetMargin {
+                row: r.row,
+                margin: 2,
+            },
+        ],
+    );
     let r = r.reopen();
     let fresh = r.preview();
     assert_eq!(fresh.digest(), r.plan.digest());
@@ -158,13 +172,20 @@ fn supersession_names_only_a_disclosed_changed_output() {
     for hidden in [false, true] {
         let r = Review::new(false);
         r.approve();
-        edit(&r.owner, |d| {
-            if hidden {
-                d.set(r.row, Part::PRIVATE, 2)
+        edit(
+            &r.owner,
+            vec![if hidden {
+                PlantOp::SetPrivate {
+                    row: r.row,
+                    private: 2,
+                }
             } else {
-                d.set(r.row, Part::DIAMETER, 11)
-            }
-        });
+                PlantOp::SetDiameter {
+                    row: r.row,
+                    diameter: 11,
+                }
+            }],
+        );
         let r = r.reopen();
         let current = r.preview();
         assert_ne!(current.digest(), r.plan.digest());
@@ -208,10 +229,20 @@ fn supersession_names_only_a_disclosed_changed_output() {
 fn an_edit_during_execution_cannot_rebase_a_checked_case() {
     let r = Review::new(false);
     r.approve();
-    let result = r.owner.act(Run::approved(&r.plan), |d, _| {
-        edit(&r.owner, |d| d.set(r.row, Part::DIAMETER, 11));
-        d.set(r.row, Part::RELEASED, true)
-    });
+    {
+        let home = r.home.clone();
+        let owner_id = r.owner.principal();
+        let row = r.row;
+        *r.hooks.on_release.lock().unwrap() = Some(Box::new(move || {
+            edit(
+                &home.session(owner_id)?,
+                vec![PlantOp::SetDiameter { row, diameter: 11 }],
+            );
+            Ok(())
+        }));
+    }
+    let result = r.owner.act(Run::approved(&r.plan));
+    *r.hooks.on_release.lock().unwrap() = None;
     assert!(result.is_err());
     assert!(!r.owner.pin().unwrap().row(r.row).unwrap().released);
 }
@@ -221,10 +252,15 @@ fn expiry_during_the_draft_refuses_publication() {
     let r = Review::new(false);
     r.approve();
     assert_eq!(r.plan.deadline(), Some(part().expires));
-    let result = r.owner.act(Run::approved(&r.plan), |d, _| {
-        r.clock.advance(Duration::from_micros(10)).unwrap();
-        d.set(r.row, Part::RELEASED, true)
-    });
+    {
+        let clock = r.clock.clone();
+        *r.hooks.on_release.lock().unwrap() = Some(Box::new(move || {
+            clock.advance(Duration::from_micros(10)).unwrap();
+            Ok(())
+        }));
+    }
+    let result = r.owner.act(Run::approved(&r.plan));
+    *r.hooks.on_release.lock().unwrap() = None;
     assert!(result.is_err());
     assert!(!r.owner.pin().unwrap().row(r.row).unwrap().released);
 }
@@ -242,16 +278,52 @@ fn persisted_approval_matches_the_lean_vector() {
             r.approve();
         }
         match scenario {
-            1 => edit(&r.owner, |d| d.set(r.row, Part::COLOR, 1)),
-            2 => edit(&r.owner, |d| d.set(r.row, Part::DIAMETER, 11)),
+            1 => {
+                edit(
+                    &r.owner,
+                    vec![PlantOp::SetColor {
+                        row: r.row,
+                        color: 1,
+                    }],
+                );
+            }
+            2 => {
+                edit(
+                    &r.owner,
+                    vec![PlantOp::SetDiameter {
+                        row: r.row,
+                        diameter: 11,
+                    }],
+                );
+            }
             3 => {
-                edit(&r.owner, |d| d.set(r.row, Part::ANALYSIS, 8));
-                edit(&r.owner, |d| d.set(r.row, Part::ANALYSIS, 7));
+                edit(
+                    &r.owner,
+                    vec![PlantOp::SetAnalysis {
+                        row: r.row,
+                        analysis: 8,
+                    }],
+                );
+                edit(
+                    &r.owner,
+                    vec![PlantOp::SetAnalysis {
+                        row: r.row,
+                        analysis: 7,
+                    }],
+                );
             }
             4 => {
                 r.clock.advance(Duration::from_micros(10)).unwrap();
             }
-            6 => edit(&r.owner, |d| d.set(r.row, Part::MARGIN, 1)),
+            6 => {
+                edit(
+                    &r.owner,
+                    vec![PlantOp::SetMargin {
+                        row: r.row,
+                        margin: 1,
+                    }],
+                );
+            }
             _ => {}
         }
         let r = r.reopen();
@@ -259,7 +331,7 @@ fn persisted_approval_matches_the_lean_vector() {
         let landed = matches!(r.land(run), Ok(Acted::Executed(..)));
         assert_eq!(landed, r.owner.pin().unwrap().row(r.row).unwrap().released);
         if scenario == 3 {
-            assert!(r.owner.plan_action(r.row, r.input).is_err());
+            assert!(r.owner.plan_action(r.input.clone()).is_err());
             assert_eq!(
                 r.progress(&r.plan).reason,
                 Some(ReadinessReason::AnswerNotCurrent)
@@ -287,7 +359,7 @@ fn a_different_human_value_on_the_same_asking_row_cannot_inherit_votes() {
         .history()
         .undo(&r.owner.branch_head().unwrap())
         .unwrap();
-    assert!(r.owner.plan_action(r.row, r.input).is_err());
+    assert!(r.owner.plan_action(r.input.clone()).is_err());
     plant::supply(&r.owner, r.row, r.input.analysis.unwrap(), 8);
     assert_ne!(r.preview().digest(), r.plan.digest());
     assert!(!r.progress(&r.plan).met());
@@ -328,18 +400,14 @@ fn the_installed_case_and_canonical_input_are_required() {
     r.approve();
     let different = r
         .owner
-        .plan_action(r.row, Release { lot: 9, ..r.input })
+        .plan_action(Release {
+            lot: 9,
+            ..r.input.clone()
+        })
         .unwrap();
     assert_ne!(r.plan.digest(), different.digest());
-    assert!(r
-        .owner
-        .act(Run::approved(&different), |d, _| d.set(
-            r.row,
-            Part::RELEASED,
-            true
-        ))
-        .is_err());
-    edit(&r.owner, |d| d.delete(r.row));
+    assert!(r.owner.act(Run::approved(&different)).is_err());
+    edit(&r.owner, vec![PlantOp::DeletePart { row: r.row }]);
     let progress = r.progress(&r.plan);
     assert_eq!(progress.verdict, GateReadiness::Unknown);
     assert!(progress.approvers.is_empty());
@@ -353,8 +421,7 @@ fn a_case_quorum_cannot_authorize_branch_publication() {
     let source = r.owner.branches().create("work").unwrap();
     let result = r.owner.plan_branch_action(
         source,
-        r.row,
-        r.input,
+        r.input.clone(),
         &worth_query_host::BranchIntent::default(),
     );
     assert!(matches!(

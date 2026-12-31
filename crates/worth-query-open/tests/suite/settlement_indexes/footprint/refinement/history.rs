@@ -2,10 +2,16 @@ use super::*;
 use worth_query_ops::OpsCommittedExt;
 
 fn endpoints(s: &Session<Layout>, ids: &[Id], x: f64) -> DerivedReport {
-    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
-        d.set(ids[1], Booking::AREA, area(x))?;
-        d.set(ids[3], Booking::AREA, area(x))
-    })
+    s.act(Run::fresh(Edit::ops(vec![
+        TimetableOp::SetBookingArea {
+            booking: ids[1],
+            area: area(x),
+        },
+        TimetableOp::SetBookingArea {
+            booking: ids[3],
+            area: area(x),
+        },
+    ])))
     .and_then(Acted::executed)
     .unwrap()
     .1
@@ -79,9 +85,10 @@ fn a_disjoint_declaration_discovers_a_clean_same_stage_predecessor() {
         drop(home);
         let home = layout(&disk, workers, 2, Arc::default(), 2);
         let s = home.session(who).unwrap();
-        let result = s.act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(ids[2], Booking::AREA, area(14.))
-        });
+        let result = s.act(Run::fresh(Edit::one(TimetableOp::SetBookingArea {
+            booking: ids[2],
+            area: area(14.),
+        })));
         result.unwrap().executed().unwrap();
         assert_eq!(observe(&s, &ids), [8, 9, 4]);
     }

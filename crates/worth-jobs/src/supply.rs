@@ -19,6 +19,9 @@ impl<J: WorthJob> WorthAction for SupplyAnswer<J> {
     type Subject = worth_query_decl::EntityId;
     const ACTION: ActionDecl = ActionDecl::new("worth.jobs.supply_answer", 1)
         .writes(&[ActionWrite::Row(<J::Answer as WorthRow>::ROW_NAME)]);
+    fn subject(&self, actor: worth_query_decl::EntityId) -> Self::Subject {
+        actor
+    }
 }
 impl<J: WorthJob> Reads<J::Answer> for SupplyAnswer<J> {}
 impl<J: WorthJob> Writes<J::Answer> for SupplyAnswer<J> {}
@@ -30,6 +33,9 @@ impl<J: WorthJob<Answer: FamilyAnswer>> WorthAction for SupplyFamily<J> {
         ActionWrite::Row(<J::Answer as WorthRow>::ROW_NAME),
         ActionWrite::Row(<<J::Answer as FamilyAnswer>::Part as WorthRow>::ROW_NAME),
     ]);
+    fn subject(&self, actor: worth_query_decl::EntityId) -> Self::Subject {
+        actor
+    }
 }
 impl<J: WorthJob<Answer: FamilyAnswer>> Reads<J::Answer> for SupplyFamily<J> {}
 impl<J: WorthJob<Answer: FamilyAnswer>> Writes<J::Answer> for SupplyFamily<J> {}

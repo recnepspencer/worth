@@ -13,14 +13,7 @@ fn designers_world(recipe: u64) -> Vec<String> {
     let s = engineer(&home);
     let designer = member(&home, "designer", &[SCOPE]);
     let assembly = assembly(&s);
-    let (bolt, plate, first, second) = edit(&s, |w| {
-        let (bolt, plate) = (define(w, Some(2))?, define(w, Some(1))?);
-        w.set(bolt, Definition::RECIPE, recipe)?;
-        w.set(plate, Definition::RECIPE, recipe)?;
-        let first = instantiate(w, assembly, 1, bolt)?;
-        Ok((bolt, plate, first, instantiate(w, assembly, 2, plate)?))
-    })
-    .unwrap();
+    let (bolt, plate, first, second) = act(&s, SeedDesignersWorld { assembly, recipe }).unwrap();
     let state = |part| {
         let pin = s.pin().unwrap();
         let states = pin.neighbors_in::<StateOf>(part, 2).unwrap();
@@ -48,11 +41,25 @@ fn designers_world(recipe: u64) -> Vec<String> {
     };
     observe(&designer);
     // The gate names the designer's own row and the projection it follows.
-    let refused = edit(&designer, |w| w.set(second, Occurrence::RELEASED, true)).unwrap_err();
+    let refused = act(
+        &designer,
+        SetReleased {
+            occurrence: second,
+            released: true,
+        },
+    )
+    .unwrap_err();
     assert_eq!(refused.spec().gate_subject, Some(second.id()));
     let refused = format!("{refused:?} {refused} {:?}", refused.spec());
     let unwritable = resize(&designer, bolt, None).unwrap_err();
-    edit(&designer, |w| w.set(first, Occurrence::RELEASED, true)).unwrap();
+    act(
+        &designer,
+        SetReleased {
+            occurrence: first,
+            released: true,
+        },
+    )
+    .unwrap();
     resize(&s, bolt, Some(4)).unwrap();
     observe(&designer);
     seen.push(refused);
@@ -73,16 +80,24 @@ fn librarians_world(designs: u64, x: i64) -> Vec<String> {
     let home = open(&RamDisk::new());
     let s = engineer(&home);
     let librarian = member(&home, "librarian", &[LIBRARY]);
-    let part = edit(&s, |w| define(w, Some(2))).unwrap();
+    let part = act(
+        &s,
+        DefinePart {
+            size: Some(2),
+            recipe: 7,
+        },
+    )
+    .unwrap();
     let assembly = assembly(&s);
-    edit(&s, |w| {
-        for number in 1..=designs {
-            let occurrence = instantiate(w, assembly, number, part)?;
-            w.set(occurrence, Occurrence::X, x)?;
-            w.set(occurrence, Occurrence::RELEASED, true)?;
-        }
-        Ok(())
-    })
+    act(
+        &s,
+        SeedLibrarianOccurrences {
+            assembly,
+            part,
+            designs,
+            x,
+        },
+    )
     .unwrap();
     let before = librarian.pin().unwrap().commit();
     let seen = [Some(1), None].map(|size| {

@@ -7,11 +7,10 @@
 
 use worth_query_decl::{Ability, EntityId};
 use worth_query_host::{GrantTarget, MAIN};
-use worth_query_ops::OpsDraftAdvancedExt;
 use worth_query_ops::OpsSessionExt;
 
 use super::delegated_grants::{reads, refused_on, teams};
-use super::fixture::org::{chart, organize, owner_grant, staff, Employee, Team, STAFF, TEAM_A};
+use super::fixture::org::{chart, organize, owner_grant, staff, OrgOp, Organize, STAFF, TEAM_A};
 use super::fixture::text;
 
 #[test]
@@ -95,11 +94,22 @@ fn a_principal_is_no_group_a_protector_may_join() {
     let ceo = staff(&teams.home, "ceo", &[]);
     let a = GrantTarget::Scope(TEAM_A);
     owner_grant(&teams.home, "ceo@a", ceo, &[Ability::Read], a);
-    let ops = organize(&hr, |w| {
-        w.place_principal(ceo, Employee { name: text("ceo") })?;
-        w.insert(Team { name: text("ops") })
-    })
-    .unwrap();
+    let ops = organize(
+        &hr,
+        Organize::ops(vec![
+            OrgOp::PlaceEmployee {
+                scope: None,
+                who_bytes: ceo.to_le_bytes(),
+                name: text("ceo"),
+            },
+            OrgOp::InsertTeam {
+                scope: None,
+                name: text("ops"),
+            },
+        ]),
+    )
+    .unwrap()
+    .teams[0];
     let bob = teams.bob.principal();
     let staff_rows = GrantTarget::Scope(STAFF);
     owner_grant(

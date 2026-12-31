@@ -11,8 +11,8 @@ use worth_query_host::{
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 use super::fixture::{
-    entrant, grant, part, principal, ram_home, rights_on, Cad, Edit, Part, PartsByName,
-    EDITED_ELSEWHERE, EDITOR, SCOPE, VIEWER,
+    entrant, grant, principal, ram_home, rights_on, Cad, Part, PartsByName, EDITED_ELSEWHERE,
+    EDITOR, SCOPE, VIEWER,
 };
 
 #[test]
@@ -90,9 +90,12 @@ fn world(crowded: bool) -> (Home<Cad>, Session<Cad>, EntityRef<Part>) {
     let home = ram_home();
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let (row, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bolt"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let stranger = entrant(&home, "stranger");

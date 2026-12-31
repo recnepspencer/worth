@@ -19,7 +19,7 @@ pub(crate) struct LiveFold<T> {
     unannounced: bool,
 }
 
-impl<P> Session<P> {
+impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     pub(crate) fn live_fold_inner<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,

@@ -9,15 +9,18 @@
 use worth_authz::{Ability, FreshAuthDecision, FreshAuthProof, IntentDigest, Rights};
 use worth_home::ReleaseFence;
 use worth_id::EntityId;
-use worth_query_decl::lowering::{Declares, Entity, FieldRef, FieldType, WorthEntity};
-use worth_query_decl::EntityRef;
+use worth_query_decl::lowering::{
+    Action, Declares, Entity, FieldRef, FieldType, Latest, ProgramScope, Reads, SecretSlot,
+    WorthAction, WorthEntity, WritableField, WritesField,
+};
+use worth_query_decl::{EntityRef, WorthEmptyAction};
 use worth_relational::{FreshAuthSpend, ReadView, RevealAuthorization, RevealRequest, StepUp};
-use worth_value::{KeyProvider, KmsScope, RevealedSecret, Timestamp};
+use worth_value::{KeyProvider, KeyVersion, KmsScope, RevealedSecret, Timestamp};
 
 use super::Session;
 
-use crate::write::secret_binding;
-use crate::Error;
+use crate::write::{secret_binding, Repeat};
+use crate::{Acted, Error};
 
 /// The intent a step-up proof must be issued for to reveal `field` of
 /// `id`.
@@ -37,13 +40,58 @@ struct Cell {
     intent: IntentDigest,
 }
 
-impl<P> Session<P> {
+impl<P: ProgramScope> Session<P> {
+    /// Seals `value` (`Some`) or rotates (`None`) secret `field` of `id` under
+    /// zero-field action `A` without exposing a `Draft` closure. Returns
+    /// `Ok(Acted<bool>)` (`true` when sealed or rotated, `false` on no-op rotation).
+    #[inline]
+    pub fn write_secret<A, E, S, const I: u16>(
+        &self,
+        id: EntityRef<E>,
+        field: FieldRef<E, S, I>,
+        value: Option<&S::Plain>,
+        rotate_to: Option<KeyVersion>,
+        custody: (&dyn KeyProvider, &KmsScope),
+    ) -> Result<Acted<bool>, Error>
+    where
+        P: Declares<Entity, E> + Declares<Action, A>,
+        A: WorthAction<Basis = Latest> + WorthEmptyAction + WritesField<E, I> + Reads<E>,
+        E: WorthEntity + WritableField<I, A>,
+        S: SecretSlot,
+    {
+        let branch = self.branch()?;
+        let resources = self.resources_ref()?;
+        crate::write::act::<P, A, bool, Acted<bool>, Error>(
+            &self.inner.core,
+            resources,
+            (branch, self.inner.actor),
+            (id.id(), None, None),
+            None,
+            Repeat::Fresh,
+            &mut |draft| match (value, rotate_to) {
+                (Some(plain), _) => {
+                    draft.seal(id, field, plain, custody)?;
+                    Ok(true)
+                }
+                (None, Some(version)) => {
+                    draft.read_field(id, field)?;
+                    draft.rotate(id, field, custody, version)
+                }
+                (None, None) => Err(Error::unsupported(
+                    field.name(),
+                    "write_secret requires plaintext to seal or a target key version to rotate",
+                )),
+            },
+            None,
+        )
+    }
+
     /// Reveals secret `field` of `id` as its declared plaintext type, with
     /// a fresh `proof` issued for [`reveal_intent`]. A row the principal
     /// may not see, a field it may not reveal and a missing or spent proof
     /// refuse alike.
     #[inline]
-    pub fn reveal<E: WorthEntity, S: worth_query_decl::lowering::SecretSlot, const I: u16>(
+    pub fn reveal<E: WorthEntity, S: SecretSlot, const I: u16>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,

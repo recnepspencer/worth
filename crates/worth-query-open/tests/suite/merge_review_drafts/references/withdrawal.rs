@@ -62,17 +62,7 @@ fn withdrawn_lot(attempt: Attempt) {
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let ((book, receipt), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let book = d.insert(Book { year: 2026 })?;
-            Ok((
-                book,
-                d.insert(ReceiptRow {
-                    book,
-                    number: 7,
-                    active: false,
-                })?,
-            ))
-        })
+        .act(Run::fresh(SeedInactiveReceipt { number: 7 }))
         .and_then(Acted::executed)
         .unwrap();
     let branches = s.branches();
@@ -83,9 +73,10 @@ fn withdrawn_lot(attempt: Attempt) {
             .unwrap()
     };
     let active = |value| {
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(receipt, ReceiptRow::ACTIVE, value)
-        })
+        s.act(Run::fresh(SetReceiptActive {
+            receipt,
+            active: value,
+        }))
         .unwrap();
     };
     let partner = if matches!(attempt, Attempt::Keep) {
@@ -124,10 +115,8 @@ fn withdrawn_lot(attempt: Attempt) {
         // Use competing numbers to force a manual choice. Transfer key 7
         // between receipts on the same book to retain its exact holder.
         let number = |n| {
-            s.act(Run::fresh(who, Edit {}), |d, _| {
-                d.set(receipt, ReceiptRow::NUMBER, n)
-            })
-            .unwrap();
+            s.act(Run::fresh(SetReceiptNumber { receipt, number: n }))
+                .unwrap();
         };
         number(8);
         let withdrawn = head();
@@ -169,14 +158,12 @@ fn withdrawn_lot(attempt: Attempt) {
     };
     assert_eq!(lot(), holder);
     let (_issue, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(Issue {
-                book,
-                number: 7,
-                count: 1,
-                bound: true,
-            })
-        })
+        .act(Run::fresh(AddIssue {
+            book,
+            number: 7,
+            count: 1,
+            bound: true,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let change = head();
@@ -213,7 +200,7 @@ fn withdrawn_lot(attempt: Attempt) {
 // change to number 8. The key stays continuously occupied on this branch.
 pub(super) fn keep_lot(
     s: &worth_query_host::Session<Ledger>,
-    who: worth_query_decl::EntityId,
+    _who: worth_query_decl::EntityId,
     book: worth_query_decl::EntityRef<Book>,
     receipt: worth_query_decl::EntityRef<ReceiptRow>,
 ) {
@@ -222,14 +209,12 @@ pub(super) fn keep_lot(
         .id()
         .unwrap();
     let (alternate, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(receipt, ReceiptRow::NUMBER, 9)?;
-            d.insert(ReceiptRow {
-                book,
-                number: 7,
-                active: true,
-            })
-        })
+        .act(Run::fresh(RekeyAndSpawnReceipt {
+            book,
+            receipt,
+            old_to: 9,
+            new_num: 7,
+        }))
         .and_then(Acted::executed)
         .unwrap();
 
@@ -246,10 +231,11 @@ pub(super) fn keep_lot(
         .land(choices, None)
         .unwrap();
     assert_eq!(s.pin().unwrap().row(receipt).unwrap().number, 9);
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.delete(alternate)?;
-        d.set(receipt, ReceiptRow::NUMBER, 7)
-    })
+    s.act(Run::fresh(DeleteAndRekeyReceipt {
+        delete: alternate,
+        receipt,
+        number: 7,
+    }))
     .unwrap();
 
     assert!(s.pin().unwrap().exists(old).unwrap());

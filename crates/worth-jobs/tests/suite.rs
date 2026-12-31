@@ -10,6 +10,7 @@ mod suite {
     mod effect_ledger_integration;
     mod epochs;
     mod feature_jobs;
+    mod forged_webhook_delivery;
     mod formal_vectors;
     mod http;
     mod input_blobs;

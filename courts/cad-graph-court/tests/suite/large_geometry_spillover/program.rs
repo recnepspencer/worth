@@ -9,14 +9,16 @@ use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
-    RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthBinaryValue,
-    WorthEntity, WorthIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
-    WorthScalar,
+    RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthBinaryValue, WorthEntity,
+    WorthIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery, WorthScalar,
 };
-use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, HomeId, Run, Session, MAIN};
+use worth_query_host::{
+    Acted, Draft, EntityName, Error, Grant, GrantTarget, Home, HomeId, Run, Session, MAIN,
+};
 use worth_query_open::{
     CursorKey, DirectoryMode, HomeBuilder, HomeConfig, ManualClock, Media, RamDisk, RamMedia,
 };
+use worth_query_ops::OpsDraftAdvancedExt;
 
 pub const HOME: HomeId = HomeId::from_bytes([0xCA; 16]);
 pub const MIB: usize = 1 << 20;
@@ -116,12 +118,246 @@ pub struct SweepSolver;
 #[worth(name = "cad.wrap_cut_solver", subject = WrapCutFeature, output = SolidPayload, reads(WrapCutFeature::{REVISION, SLOT_COUNT}))]
 pub struct WrapCutSolver;
 
-#[derive(WorthAction)]
-#[worth(
-    name = "cad.edit",
-    writes(SweepFeature, WrapCutFeature, PartNote, Quote, AssemblyPart, PartSheet)
+#[worth_query_host::action(name = "cad.insert_sweep", writes(SweepFeature))]
+pub fn insert_sweep(
+    d: &mut Draft<'_, Parts, InsertSweep>,
+    name: BoundedString<64>,
+) -> Result<EntityRef<SweepFeature>, Error> {
+    d.insert(SweepFeature {
+        name,
+        lumens: 3,
+        revision: 0,
+    })
+}
+
+#[worth_query_host::action(name = "cad.insert_wrap_cut", writes(WrapCutFeature))]
+pub fn insert_wrap_cut(
+    d: &mut Draft<'_, Parts, InsertWrapCut>,
+    name: FeatureName,
+    slots: u32,
+) -> Result<EntityRef<WrapCutFeature>, Error> {
+    d.insert(WrapCutFeature {
+        name,
+        slot_count: slots,
+        revision: 0,
+    })
+}
+
+#[worth_query_host::action(name = "cad.insert_named_cut", writes(WrapCutFeature, PartNote))]
+pub fn insert_named_cut(
+    d: &mut Draft<'_, Parts, InsertNamedCut>,
+    name: FeatureName,
+    slots: u32,
+    note: BoundedString<256>,
+) -> Result<(EntityRef<WrapCutFeature>, EntityName), Error> {
+    let raw = name.as_str().as_bytes().to_vec();
+    let cut = d.insert(WrapCutFeature {
+        name,
+        slot_count: slots,
+        revision: 0,
+    })?;
+    let (entity_name, _) = d.name_entity(cut, "cad.cut_names", &raw)?;
+    d.insert(PartNote {
+        feature: cut,
+        text: note,
+    })?;
+    Ok((cut, entity_name))
+}
+
+#[worth_query_host::action(
+    name = "cad.insert_sweep_and_cut",
+    writes(SweepFeature, WrapCutFeature, PartNote)
 )]
-pub struct Edit {}
+pub fn insert_sweep_and_cut(
+    d: &mut Draft<'_, Parts, InsertSweepAndCut>,
+    sweep_name: BoundedString<64>,
+    cut_name: FeatureName,
+    slots: u32,
+    note: BoundedString<256>,
+) -> Result<(EntityRef<SweepFeature>, EntityRef<WrapCutFeature>), Error> {
+    let swept = d.insert(SweepFeature {
+        name: sweep_name,
+        lumens: 3,
+        revision: 0,
+    })?;
+    let raw = cut_name.as_str().as_bytes().to_vec();
+    let cut = d.insert(WrapCutFeature {
+        name: cut_name,
+        slot_count: slots,
+        revision: 0,
+    })?;
+    let (_name, _) = d.name_entity(cut, "cad.cut_names", &raw)?;
+    d.insert(PartNote {
+        feature: cut,
+        text: note,
+    })?;
+    Ok((swept, cut))
+}
+
+#[worth_query_host::action(name = "cad.revise_cut", writes(WrapCutFeature::REVISION))]
+pub fn revise_cut(
+    d: &mut Draft<'_, Parts, ReviseCut>,
+    cut: EntityRef<WrapCutFeature>,
+    revision: u32,
+) -> Result<(), Error> {
+    d.set(cut, WrapCutFeature::REVISION, revision)
+}
+
+#[worth_query_host::action(name = "cad.revise_sweep", writes(SweepFeature::REVISION))]
+pub fn revise_sweep(
+    d: &mut Draft<'_, Parts, ReviseSweep>,
+    sweep: EntityRef<SweepFeature>,
+    revision: u32,
+) -> Result<(), Error> {
+    d.set(sweep, SweepFeature::REVISION, revision)
+}
+
+#[worth_query_host::action(
+    name = "cad.revise_both",
+    writes(SweepFeature::REVISION, WrapCutFeature::REVISION)
+)]
+pub fn revise_both(
+    d: &mut Draft<'_, Parts, ReviseBoth>,
+    sweep: EntityRef<SweepFeature>,
+    cut: EntityRef<WrapCutFeature>,
+    revision: u32,
+) -> Result<(), Error> {
+    d.set(sweep, SweepFeature::REVISION, revision)?;
+    d.set(cut, WrapCutFeature::REVISION, revision)
+}
+
+#[worth_query_host::action(name = "cad.delete_cut", writes(WrapCutFeature))]
+pub fn delete_cut(
+    d: &mut Draft<'_, Parts, DeleteCut>,
+    cut: EntityRef<WrapCutFeature>,
+) -> Result<(), Error> {
+    d.delete(cut)
+}
+
+#[worth_query_host::action(name = "cad.insert_assembly", writes(AssemblyPart, PartSheet))]
+pub fn insert_assembly(
+    d: &mut Draft<'_, Parts, InsertAssembly>,
+    parts: u32,
+    sheets_per_part: u32,
+    mesh_len: u32,
+    sheet_len: u32,
+    cost_layout: bool,
+) -> Result<Vec<(EntityRef<AssemblyPart>, Vec<EntityRef<PartSheet>>)>, Error> {
+    let mut ids = Vec::with_capacity(parts as usize);
+    for part_idx in 0..parts as usize {
+        let mesh_seed = if cost_layout {
+            part_idx as u64
+        } else {
+            (part_idx * 16 + 15) as u64
+        };
+        let mesh = InlineBytes::new(shell(mesh_len as usize, mesh_seed))?;
+        let id = d.insert(AssemblyPart {
+            name: text(&format!("part_{part_idx}")),
+            mesh,
+        })?;
+        let mut sheet_ids = Vec::with_capacity(sheets_per_part as usize);
+        for s in 0..sheets_per_part as usize {
+            let s_seed = if cost_layout {
+                (parts as usize + part_idx) as u64
+            } else {
+                (part_idx * 16 + s) as u64
+            };
+            let sheet = InlineBytes::new(shell(sheet_len as usize, s_seed))?;
+            sheet_ids.push(d.insert(PartSheet { part: id, sheet })?);
+        }
+        ids.push((id, sheet_ids));
+    }
+    Ok(ids)
+}
+
+#[worth_query_host::action(name = "cad.insert_single_part", writes(AssemblyPart))]
+pub fn insert_single_part(
+    d: &mut Draft<'_, Parts, InsertSinglePart>,
+    name: BoundedString<64>,
+    mesh_len: u32,
+    seed: u64,
+) -> Result<EntityRef<AssemblyPart>, Error> {
+    let mesh = InlineBytes::new(shell(mesh_len as usize, seed))?;
+    d.insert(AssemblyPart { name, mesh })
+}
+
+#[worth_query_host::action(name = "cad.insert_parts_range", writes(AssemblyPart))]
+pub fn insert_parts_range(
+    d: &mut Draft<'_, Parts, InsertPartsRange>,
+    start: u32,
+    end: u32,
+    spilled: u32,
+    mesh_len: u32,
+    inline_len: u32,
+) -> Result<Vec<EntityRef<AssemblyPart>>, Error> {
+    let mut ids = Vec::with_capacity((end - start) as usize);
+    for at in start..end {
+        let len = if at < spilled { mesh_len } else { inline_len } as usize;
+        let mesh = InlineBytes::new(shell(len, u64::from(at)))?;
+        ids.push(d.insert(AssemblyPart {
+            name: text(&format!("row_{at:08}")),
+            mesh,
+        })?);
+    }
+    Ok(ids)
+}
+
+#[worth_query_host::action(name = "cad.insert_quotes_batch", writes(Quote))]
+pub fn insert_quotes_batch(
+    d: &mut Draft<'_, Parts, InsertQuotesBatch>,
+    start: u32,
+    end: u32,
+) -> Result<Vec<EntityRef<Quote>>, Error> {
+    let cost = InlineBytes::new(vec![7; 64])?;
+    let mut ids = Vec::with_capacity((end - start) as usize);
+    for at in start..end {
+        ids.push(d.insert(Quote {
+            name: text(&format!("quote_{at}")),
+            cost: cost.clone(),
+        })?);
+    }
+    Ok(ids)
+}
+
+#[worth_query_host::action(name = "cad.insert_quote", writes(Quote))]
+pub fn insert_quote(
+    d: &mut Draft<'_, Parts, InsertQuote>,
+    name: BoundedString<64>,
+    fill: u8,
+    len: u32,
+) -> Result<EntityRef<Quote>, Error> {
+    let cost = InlineBytes::new(vec![fill; len as usize])?;
+    d.insert(Quote { name, cost })
+}
+
+#[worth_query_host::action(name = "cad.set_quote_name", writes(Quote::NAME))]
+pub fn set_quote_name(
+    d: &mut Draft<'_, Parts, SetQuoteName>,
+    quote: EntityRef<Quote>,
+    name: BoundedString<64>,
+) -> Result<(), Error> {
+    d.set(quote, Quote::NAME, name)
+}
+
+#[worth_query_host::action(name = "cad.set_quote_cost", writes(Quote::COST))]
+pub fn set_quote_cost(
+    d: &mut Draft<'_, Parts, SetQuoteCost>,
+    quote: EntityRef<Quote>,
+    fill: u8,
+    len: u32,
+) -> Result<(), Error> {
+    let cost = InlineBytes::new(vec![fill; len as usize])?;
+    d.set(quote, Quote::COST, cost)
+}
+
+#[worth_query_host::action(name = "cad.set_part_name", writes(AssemblyPart::NAME))]
+pub fn set_part_name(
+    d: &mut Draft<'_, Parts, SetPartName>,
+    part: EntityRef<AssemblyPart>,
+    name: BoundedString<64>,
+) -> Result<(), Error> {
+    d.set(part, AssemblyPart::NAME, name)
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(name = "cad.operations")]
@@ -134,11 +370,15 @@ worth_program! {
     name: "cad.parts",
     version: 1,
 
-
-
-
-
-    declare: [CutsByName, SweepFeature, WrapCutFeature, PartNote, Quote, AssemblyPart, PartSheet, Operations, SweepSolver, WrapCutSolver, Edit, CutNames, Quotes],
+    declare: [
+        CutsByName, SweepFeature, WrapCutFeature, PartNote, Quote, AssemblyPart, PartSheet,
+        Operations, SweepSolver, WrapCutSolver,
+        InsertSweep, InsertWrapCut, InsertNamedCut, InsertSweepAndCut,
+        ReviseCut, ReviseSweep, ReviseBoth, DeleteCut,
+        InsertAssembly, InsertSinglePart, InsertPartsRange,
+        InsertQuotesBatch, InsertQuote, SetQuoteName, SetQuoteCost, SetPartName,
+        CutNames, Quotes,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -286,15 +526,18 @@ pub fn principal(home: &Home<Parts>, name: &str, abilities: &[Ability]) -> Entit
     who
 }
 
-/// Runs one edit as the session's principal.
-pub fn edit<T>(
-    session: &Session<Parts>,
-    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Parts, Edit>) -> Result<T, Error>,
-) -> Result<T, Error> {
+/// Runs one installed action on `session`.
+pub fn run_action<A>(session: &Session<Parts>, input: A) -> Result<A::Output, Error>
+where
+    Parts: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
+    A: worth_query_host::InstalledAction<
+            Parts,
+            Basis = worth_query_decl::lowering::Latest,
+            Refusal = Error,
+        > + worth_query_decl::lowering::WorthRow,
+{
     session
-        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-            write(draft)
-        })
+        .act(Run::fresh(input))
         .and_then(Acted::executed)
         .map(|(done, _)| done)
 }
@@ -303,22 +546,8 @@ pub fn text<const N: usize>(value: &str) -> BoundedString<N> {
     BoundedString::new(value).unwrap()
 }
 
-/// A wrap cut named `name` of `slots` slots at revision 0.
-pub fn wrap_cut(name: &str, slots: u32) -> WrapCutFeature {
-    WrapCutFeature {
-        name: FeatureName::new(name).unwrap(),
-        slot_count: slots,
-        revision: 0,
-    }
-}
-
-/// A three-lumen sweep named `name` at revision 0.
-pub fn sweep(name: &str) -> SweepFeature {
-    SweepFeature {
-        name: text(name),
-        lumens: 3,
-        revision: 0,
-    }
+pub fn feature_name(value: &str) -> FeatureName {
+    FeatureName::new(value).unwrap()
 }
 
 /// Every blob segment of `disk` rots a byte in each 16 KiB past its first,

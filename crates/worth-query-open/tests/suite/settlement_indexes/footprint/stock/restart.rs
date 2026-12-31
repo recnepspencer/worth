@@ -108,26 +108,37 @@ fn run_restart(workers: usize, version: u64) -> [(usize, usize); 2] {
     let home = parts(&disk, workers, 1, log.clone());
     let who = principal(&home, "designer", EDITOR);
     let s = home.session(who).unwrap();
-    let (ids, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })?;
-            let mut ids = Vec::new();
-            for (i, start) in [10, 10, 70, 49, 10, 51].into_iter().enumerate() {
-                ids.push(d.insert(booking(track, i as u64 + 1, start, 0, 0.))?);
-            }
-            Ok(ids)
-        })
+    let mut ops = vec![TimetableOp::InsertTrack {
+        scope: None,
+        calendar: 1,
+        support: 1,
+    }];
+    for (i, start) in [10, 10, 70, 49, 10, 51].into_iter().enumerate() {
+        ops.push(TimetableOp::InsertBookingOnLastTrack {
+            position: i as u64 + 1,
+            start,
+            end: 0,
+            area: area(0.),
+            marker: false,
+        });
+    }
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::ops(ops)))
         .and_then(Acted::executed)
         .unwrap();
+    let ids = seeded.bookings;
     log.lock().unwrap().clear();
     let (_, _receipt) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(ids[0], Booking::END, 1)?;
-            d.set(ids[4], Booking::END, 1)
-        })
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::SetBookingEnd {
+                booking: ids[0],
+                end: 1,
+            },
+            TimetableOp::SetBookingEnd {
+                booking: ids[4],
+                end: 1,
+            },
+        ])))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(s.pin().unwrap().output::<Finish>(ids[4]).unwrap(), Some(50));
@@ -143,10 +154,16 @@ fn run_restart(workers: usize, version: u64) -> [(usize, usize); 2] {
     let s = home.session(who).unwrap();
     let endpoints = |label| {
         let (_, edit) = s
-            .act(Run::fresh(who, Edit {}), |d, _| {
-                d.set(ids[3], Booking::END, label)?;
-                d.set(ids[5], Booking::END, label)
-            })
+            .act(Run::fresh(Edit::ops(vec![
+                TimetableOp::SetBookingEnd {
+                    booking: ids[3],
+                    end: label,
+                },
+                TimetableOp::SetBookingEnd {
+                    booking: ids[5],
+                    end: label,
+                },
+            ])))
             .and_then(Acted::executed)
             .unwrap();
         let report = edit.derived();
@@ -157,10 +174,16 @@ fn run_restart(workers: usize, version: u64) -> [(usize, usize); 2] {
     assert_eq!(log.lock().unwrap().len(), if version == 1 { 2 } else { 8 });
     // Bracket the retired extent [10,11] with [9,10] and [11,12].
     // After the move, an independent label edit must find no bridge.
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(ids[3], Booking::START, 9)?;
-        d.set(ids[5], Booking::START, 11)
-    })
+    s.act(Run::fresh(Edit::ops(vec![
+        TimetableOp::SetBookingStart {
+            booking: ids[3],
+            start: 9,
+        },
+        TimetableOp::SetBookingStart {
+            booking: ids[5],
+            start: 11,
+        },
+    ])))
     .and_then(Acted::executed)
     .unwrap();
     [moved, endpoints(3)]

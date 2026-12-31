@@ -15,11 +15,17 @@ fn scope_epoch_or_changed_fold_retires_relation_references_but_keeps_field_refer
             OWNER,
             worth_query_host::GrantTarget::Scope(elsewhere),
         );
-        let other = edit(&r.owner, |d| d.insert(part()));
+        let other = edit(&r.owner, vec![PlantOp::InsertPart { until_micros: None }]).parts[0];
         if joins {
-            edit(&r.owner, plant::found_first);
+            edit(&r.owner, vec![PlantOp::FoundFirst]);
         } else {
-            edit(&r.owner, |d| d.move_scope(other, elsewhere));
+            edit(
+                &r.owner,
+                vec![PlantOp::MovePartScope {
+                    row: other,
+                    scope: elsewhere.get(),
+                }],
+            );
         }
         let r = r.reopen();
         let progress = r.progress(&r.plan);
@@ -47,10 +53,9 @@ fn a_case_automatically_fences_the_answer_inputs_changed_by_the_approved_action(
     r.approve();
     let r = r.reopen();
     assert!(r.progress(&r.plan).met());
-    let result = r.owner.act(Run::approved(&r.plan), |d, _| {
-        d.set(r.row, Part::ANALYSIS, 99)?;
-        d.set(r.row, Part::RELEASED, true)
-    });
+    *r.hooks.set_analysis_on_release.lock().unwrap() = Some(99);
+    let result = r.owner.act(Run::approved(&r.plan));
+    *r.hooks.set_analysis_on_release.lock().unwrap() = None;
     assert!(matches!(result, Err(ref __e) if __e.code() == "REL_ASKED_THEN_CHANGED"));
     r.land(None).and_then(Acted::executed).unwrap();
 }
@@ -74,11 +79,11 @@ fn a_decoded_citation_cannot_reveal_an_answer_hidden_from_the_reviewer() {
     let reader = r.home.session(reviewer).unwrap();
     let visible = Release {
         limit: None,
-        ..r.input
+        ..r.input.clone()
     };
-    reader.plan_action(r.row, visible).unwrap();
+    reader.plan_action(visible).unwrap();
     assert!(matches!(
-        reader.plan_action(r.row, r.input),
+        reader.plan_action(r.input.clone()),
         Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound));
     assert!(reader.branches().approve(r.plan.proposal()).is_err());
     assert!(!r.progress(&r.plan).met());

@@ -43,9 +43,23 @@ pub struct Measure;
 #[worth(name = "planing.plane", subject = Plank, output = u64, emits(Shaving), rank = Plank::POSITION, owner = Plank::BENCH, uses(Measure), reads(Plank::POSITION, Shaving::BENCH))]
 pub struct Plane;
 
-#[derive(WorthAction)]
-#[worth(name = "planing.lay", writes(Bench, Plank))]
-pub struct Lay {}
+#[worth_query_host::action(name = "planing.lay", writes(Bench, Plank))]
+pub fn lay(
+    d: &mut worth_query_host::Draft<'_, Planing, Lay>,
+    widths: worth_query_decl::BoundedVec<u64, 4096>,
+) -> Result<Vec<EntityRef<Plank>>, worth_query_host::Error> {
+    let bench = d.insert(Bench { revision: 0 })?;
+    let mut planks = Vec::new();
+    for (position, width) in (0u64..).zip(widths.as_slice().iter().copied()) {
+        planks.push(d.insert(Plank {
+            bench,
+            position,
+            width,
+            guide: None,
+        })?);
+    }
+    Ok(planks)
+}
 
 worth_program! {
     pub struct Planing;
@@ -89,20 +103,9 @@ fn plane(policy: ExecutionRequestPolicy, guided: bool, widths: &[u64]) -> Vec<u6
     let who = principal(&home, "planer", OWNER);
     let s = home.session(who).unwrap();
     let (planks, _) = s
-        .act(Run::fresh(who, Lay {}), |d, _| {
-            let bench = d.insert(Bench { revision: 0 })?;
-            let mut planks = Vec::new();
-            for (position, &width) in (0..).zip(widths) {
-                let guide = None;
-                planks.push(d.insert(Plank {
-                    bench,
-                    position,
-                    width,
-                    guide,
-                })?);
-            }
-            Ok(planks)
-        })
+        .act(Run::fresh(Lay {
+            widths: worth_query_decl::BoundedVec::new(widths.to_vec()).unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let pin = s.pin().unwrap();

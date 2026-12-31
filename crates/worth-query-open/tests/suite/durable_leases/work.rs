@@ -1,13 +1,14 @@
-use super::super::effects_and_schedules::{enroll, File, Ops};
+use super::super::effects_and_schedules::{
+    enroll, Edit, Ops, OpsEditOp, OpsHooks, ScheduleActionKind, TemporalSpec,
+};
 use super::{
-    office, CursorKey, Duration, Error, Home, HomeConfig, ManualClock, RamDisk, RamMedia,
+    office, text, CursorKey, Duration, Error, Home, HomeConfig, ManualClock, RamDisk, RamMedia,
     Timestamp, HOME, TTL,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use worth_query_host::{Run, Tick};
 use worth_query_open::Clock;
-use worth_query_ops::OpsDraftExt;
 use worth_query_ops::{HomeTask, Temporal};
 
 #[test]
@@ -33,14 +34,17 @@ fn scheduled_home(time: Arc<dyn Clock>) -> Home<Ops> {
     let config = HomeConfig::new(HOME, time, CursorKey::new([7; 32]));
     let (home, _) =
         worth_query_open::HomeBuilder::<Ops>::new(RamMedia::new(&RamDisk::new()), config)
+            .provide(OpsHooks::default())
             .open()
             .unwrap();
     let who = enroll(&home, "author");
     home.session(who)
         .unwrap()
-        .act(Run::fresh(who, File {}), |w, _| {
-            w.schedule::<File>(b"ready", Temporal::AtOrAfter(Tick::ZERO))
-        })
+        .act(Run::fresh(Edit::one(OpsEditOp::DefineSchedule {
+            kind: ScheduleActionKind::File,
+            name: text("ready"),
+            temporal: TemporalSpec::from_temporal(Temporal::AtOrAfter(Tick::ZERO)),
+        })))
         .unwrap()
         .executed()
         .unwrap();

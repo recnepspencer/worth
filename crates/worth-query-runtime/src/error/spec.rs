@@ -217,14 +217,14 @@ pub(super) fn fmt_inner(inner: &ErrorInner, f: &mut fmt::Formatter<'_>) -> fmt::
         ErrorInner::Unsupported { item, why } => write!(f, "`{item}` cannot open: {why}"),
         ErrorInner::Undeclared { name } => write!(f, "`{name}` is not declared by the program; add it to worth_program!"),
         ErrorInner::Frozen { owner } => worth_relational::Error::Frozen { owner: *owner }.fmt(f),
-        ErrorInner::NotFound(entity) => write!(f, "{entity} does not exist on this branch or is not visible to this principal"),
+        ErrorInner::NotFound(entity) => write!(f, "{} does not exist on this branch or is not visible to this principal", entity.diagnostic()),
         ErrorInner::Cursor(refusal) => write!(f, "pagination cursor refused ({refusal:?}); restart the query from its first page"),
         ErrorInner::Invariant(v) => write!(f, "invariant `{}` refused the write: {}", v.rule(), v.message()),
         ErrorInner::HeadMoved { branch } => worth_relational::Error::HeadMoved { branch: *branch }.fmt(f),
         ErrorInner::AccessDenied { record } => write!(f, "`{record}` is owned by the actions that declare it; read it in one of them"),
         ErrorInner::UnconfinedRead => f.write_str("untracked PinnedSnapshot read in producer: use Confined or ProducerReads"),
         ErrorInner::LeaseChanged => worth_relational::Error::LeaseChanged.fmt(f),
-        ErrorInner::AnswerClosed(row) => write!(f, "{row} no longer waits for this answer; ask the question again"),
+        ErrorInner::AnswerClosed(row) => write!(f, "{} no longer waits for this answer; ask the question again", row.diagnostic()),
         ErrorInner::AnswerRefused(refusal) => refusal.fmt(f),
         ErrorInner::ForeignView => worth_relational::Error::ForeignView.fmt(f),
         ErrorInner::Contended { attempts } => write!(f, "the branch head moved under the write {attempts} times; retry later"),
@@ -233,7 +233,7 @@ pub(super) fn fmt_inner(inner: &ErrorInner, f: &mut fmt::Formatter<'_>) -> fmt::
         ErrorInner::UnknownBookmark => f.write_str("no bookmark has that name; list them with Session::bookmarks"),
         ErrorInner::BranchName { exists: true } => f.write_str("a branch already has that name; pick another"),
         ErrorInner::BranchName { exists: false } => f.write_str("no branch has that name; list them with SessionBranches::list"),
-        ErrorInner::StepUpRequired(entity) => write!(f, "{entity} needs a fresh step-up proof from the home's trusted issuer"),
+        ErrorInner::StepUpRequired(entity) => write!(f, "{} needs a fresh step-up proof from the home's trusted issuer", entity.diagnostic()),
         ErrorInner::Withheld { field } => write!(f, "field `{field}` is not disclosed to this reader; read the row through its view with PinnedSnapshot::view"),
         ErrorInner::SpeculativeBranch { branch } => write!(f, "branch {} is speculative; select a durable branch", branch.get()),
         ErrorInner::NoMergeContribution => f.write_str("the target already contains this contribution"),
@@ -253,11 +253,11 @@ pub(super) fn fmt_inner(inner: &ErrorInner, f: &mut fmt::Formatter<'_>) -> fmt::
             write!(f, "schema: producer `{producer}` emits `{table}` from class root `{root}`, but the row requires direct owner `{required}`")
         }
         ErrorInner::Schema { producer, root } => write!(f, "schema: ranked producer {producer} on root table {root} requires a registered footprint or an explicit global barrier"),
-        ErrorInner::BrokenReference(b) => write!(f, "{}.{} on subject {}: {:?} reference", b.row, b.field, b.subject, b.breach),
-        ErrorInner::ContestedKey { row, subject } => write!(f, "duplicate key for {row} on subject {subject}"),
+        ErrorInner::BrokenReference(b) => write!(f, "{}.{} on subject {}: {:?} reference", b.row, b.field, b.subject.diagnostic(), b.breach),
+        ErrorInner::ContestedKey { row, subject } => write!(f, "duplicate key for {row} on subject {}", subject.diagnostic()),
         ErrorInner::ProducerOrder { problem, path } => write!(f, "producer order {problem:?}: {path:?}"),
-        ErrorInner::ProducerRefused(refused) => write!(f, "required producer `{}` refused the commit over {}; read its reason with Error::producer_refusal", refused.producer(), refused.subject()),
-        ErrorInner::ProducerDefect { producer, subject, defect } => write!(f, "producer `{producer}` broke its contract over {subject}: {defect:?}"),
+        ErrorInner::ProducerRefused(refused) => write!(f, "required producer `{}` refused the commit over {}; read its reason with Error::producer_refusal", refused.producer(), refused.subject().diagnostic()),
+        ErrorInner::ProducerDefect { producer, subject, defect } => write!(f, "producer `{producer}` broke its contract over {}: {defect:?}", subject.diagnostic()),
         ErrorInner::DerivedField { row, field, cause } => write!(f, "the derived field `{row}.{field}` has no value: {cause}"),
         ErrorInner::Formula(fault) => match fault.span() {
             Some((start, end)) => write!(f, "the formula written to `{}.{}` does not admit at bytes {start}..{end}: {}", fault.entity(), fault.field(), fault.reason()),
@@ -274,7 +274,7 @@ pub(super) fn fmt_inner(inner: &ErrorInner, f: &mut fmt::Formatter<'_>) -> fmt::
                 if index != 0 {
                     f.write_str(", ")?;
                 }
-                write!(f, "schedule {id} failed: {cause}")?;
+                write!(f, "schedule {} failed: {cause}", id.diagnostic())?;
             }
             Ok(())
         }

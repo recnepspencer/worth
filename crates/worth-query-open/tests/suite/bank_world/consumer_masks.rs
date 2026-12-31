@@ -5,9 +5,7 @@
 //! observe.
 
 use worth_query_decl::lowering::{WorthAction, Writes};
-use worth_query_decl::{
-    lowering::ActionWrite, lowering::Reads, lowering::WritesField, Ability, Counter,
-};
+use worth_query_decl::{lowering::ActionWrite, lowering::WritesField, Ability, Counter};
 use worth_query_host::Error;
 use worth_query_host::SnapshotRead;
 use worth_query_ops::OpsReadExt;
@@ -15,8 +13,8 @@ use worth_query_ops::PinnedSnapshotOpsExt;
 
 use super::super::fixture::text;
 use super::program::{
-    act, home, member, open_account, open_hub, Account, AccountSummary, Relabel, Teller, CLERK,
-    NORTH, TELLER,
+    act, act_teller, home, member, open_account, open_hub, Account, AccountSummary, BankOp,
+    Relabel, RelabelOp, CLERK, NORTH, TELLER,
 };
 
 #[test]
@@ -31,10 +29,19 @@ fn an_action_declaring_two_fields_writes_them() {
     let home = home();
     let teller = member(&home, "teller", TELLER);
     let north = open_account(&teller, NORTH, open_hub(&teller), "north").account;
-    act::<Relabel, _>(&teller, |w| {
-        w.set(north, Account::LABEL, text("North Prime"))?;
-        w.set(north, Account::NOTE, Some(text("renamed")))
-    })
+    act(
+        &teller,
+        Relabel::ops([
+            RelabelOp::SetLabel {
+                account: north,
+                label: text("North Prime"),
+            },
+            RelabelOp::SetNote {
+                account: north,
+                note: Some(text("renamed")),
+            },
+        ]),
+    )
     .unwrap();
     let account = teller.pin().unwrap().view(north).unwrap();
     assert_eq!(account.label, text("North Prime"));
@@ -45,7 +52,6 @@ fn an_action_declaring_two_fields_writes_them() {
 // still enforce Relabel's two declared fields, including within a batch.
 impl WritesField<Account, { Account::CREDIT_LIMIT.position() }> for Relabel {}
 impl WritesField<Account, { Account::BALANCE.position() }> for Relabel {}
-impl Reads<Account> for Relabel {}
 impl Writes<Account> for Relabel {}
 
 #[test]
@@ -53,16 +59,14 @@ fn ordered_edits_accept_both_declared_fields() {
     let home = home();
     let teller = member(&home, "teller", TELLER);
     let id = open_account(&teller, NORTH, open_hub(&teller), "north").account;
-    act::<Relabel, _>(&teller, |w| {
-        w.edit_ordered(
-            &[()],
-            |_, _| Ok(()),
-            |s, ()| {
-                s.set(id, Account::LABEL, text("new"))?;
-                s.set(id, Account::NOTE, Some(text("updated")))
-            },
-        )
-    })
+    act(
+        &teller,
+        Relabel::ops([RelabelOp::OrderedSetBoth {
+            account: id,
+            label: text("new"),
+            note: Some(text("updated")),
+        }]),
+    )
     .unwrap();
     let account = teller.pin().unwrap().view(id).unwrap();
     assert_eq!(account.label, text("new"));
@@ -85,18 +89,14 @@ fn a_sibling_field_is_refused_in_ordinary_and_ordered_writes() {
     let id = open_account(&teller, NORTH, open_hub(&teller), "north").account;
     let head = teller.pin().unwrap().commit();
     for ordered in [true, false] {
-        refused(act::<Relabel, _>(&teller, |w| {
-            w.set(id, Account::LABEL, text("discard"))?;
-            if ordered {
-                w.edit_ordered(
-                    &[()],
-                    |_, _| Ok(()),
-                    |s, ()| s.set(id, Account::CREDIT_LIMIT, 900),
-                )
-            } else {
-                w.set(id, Account::CREDIT_LIMIT, 900)
-            }
-        }));
+        refused(act(
+            &teller,
+            Relabel::ops([RelabelOp::TrySetCreditLimit {
+                account: id,
+                credit_limit: 900,
+                ordered,
+            }]),
+        ));
         assert_eq!(teller.pin().unwrap().commit(), head);
     }
 }
@@ -108,16 +108,20 @@ fn field_access_grants_neither_counter_nor_whole_row_writes() {
     let hub = open_hub(&teller);
     let opened = open_account(&teller, NORTH, hub, "north");
     let head = teller.pin().unwrap().commit();
-    // Even when only the label changes, put requires a whole-row declaration.
-    refused(act::<Relabel, _>(&teller, |w| {
-        w.put(
-            opened.account,
-            super::program::account(opened.customer, hub, "new"),
-        )
-    }));
-    refused(act::<Relabel, _>(&teller, |w| {
-        w.add(opened.account, Account::BALANCE, 1)
-    }));
+    // Deleting a row requires a whole-row declaration.
+    refused(act(
+        &teller,
+        Relabel::ops([RelabelOp::TryDeleteAccount {
+            account: opened.account,
+        }]),
+    ));
+    refused(act(
+        &teller,
+        Relabel::ops([RelabelOp::TryAddBalance {
+            account: opened.account,
+            delta: 1,
+        }]),
+    ));
     assert_eq!(teller.pin().unwrap().commit(), head);
 }
 
@@ -146,15 +150,15 @@ fn a_draft_reads_its_own_writes_for_a_read_modify_write() {
     let home = home();
     let teller = member(&home, "teller", TELLER);
     let north = open_account(&teller, NORTH, open_hub(&teller), "north").account;
-    let seen = act::<Teller, _>(&teller, |w| {
-        w.add(north, Account::BALANCE, 25)?;
-        let balance = w.read_field(north, Account::BALANCE)?.unwrap();
-        let account = w.get_row(north)?.unwrap();
-        let label = format!("{} ({})", account.label.as_str(), balance.total());
-        w.set(north, Account::LABEL, text(&label))?;
-        w.read_field(north, Account::LABEL)
-    })
-    .unwrap();
+    let seen = act_teller(
+        &teller,
+        [BankOp::ReadModifyWriteLabel {
+            account: north,
+            delta: 25,
+        }],
+    )
+    .unwrap()
+    .label_read;
     assert_eq!(seen, Some(text("north (125)")));
     assert_eq!(
         teller.pin().unwrap().view(north).unwrap().label,
@@ -168,14 +172,16 @@ fn a_draft_refuses_a_field_its_writer_may_not_observe() {
     let teller = member(&home, "teller", TELLER);
     let north = open_account(&teller, NORTH, open_hub(&teller), "north").account;
     let writer = member(&home, "writer", &[Ability::Read, Ability::Write]);
-    let label = act::<Teller, _>(&writer, |w| w.read_field(north, Account::LABEL)).unwrap();
+    let label = act_teller(&writer, [BankOp::ReadAccountLabel { account: north }])
+        .unwrap()
+        .label_read;
     assert_eq!(label, Some(text("north")));
-    let tax_id = act::<Teller, _>(&writer, |w| w.read_field(north, Account::TAX_ID));
+    let tax_id = act_teller(&writer, [BankOp::ReadAccountTaxId { account: north }]);
     assert!(
         matches!(tax_id, Err(ref __e) if __e.code() == "HOST_WITHHELD"),
         "{tax_id:?}"
     );
-    let whole = act::<Teller, _>(&writer, |w| w.get_row(north).map(drop));
+    let whole = act_teller(&writer, [BankOp::GetAccountRow { account: north }]);
     assert!(
         matches!(whole, Err(ref e) if e.code() == "HOST_WITHHELD"),
         "{whole:?}"
@@ -187,7 +193,13 @@ fn a_rule_refusal_names_the_field_that_witnesses_it() {
     let home = home();
     let teller = member(&home, "teller", TELLER);
     let north = open_account(&teller, NORTH, open_hub(&teller), "north").account;
-    let refused = act::<Teller, _>(&teller, |w| w.set(north, Account::CREDIT_LIMIT, -1));
+    let refused = act_teller(
+        &teller,
+        [BankOp::SetAccountCreditLimit {
+            account: north,
+            credit_limit: -1,
+        }],
+    );
     let Err(ref err) = refused else {
         panic!("refused by the rule: {refused:?}");
     };

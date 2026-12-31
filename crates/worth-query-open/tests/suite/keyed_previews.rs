@@ -18,7 +18,10 @@ use worth_query_host::{
 use worth_query_open::RamDisk;
 
 use super::fixture::{principal, EDITOR};
-use super::preview_publish::{open_clocked, open_ram, PreviewCad, PreviewEdit, PreviewPart};
+use super::preview_publish::{
+    open_clocked, open_ram_with_hooks, DeletePreviewPart, InsertPreviewPart, PreviewCad,
+    PreviewHooks, PreviewPart,
+};
 use worth_query_decl::EntityRef;
 
 type Part = EntityRef<PreviewPart>;
@@ -27,17 +30,23 @@ type Staged = StagedPreview<PreviewCad, Part>;
 struct World {
     disk: RamDisk,
     calls: Arc<AtomicUsize>,
+    hooks: PreviewHooks,
     home: Home<PreviewCad>,
     who: EntityId,
 }
 
 fn world() -> World {
-    let (disk, calls) = (RamDisk::new(), Arc::new(AtomicUsize::new(0)));
-    let home = open_ram(&disk, calls.clone());
+    let (disk, calls, hooks) = (
+        RamDisk::new(),
+        Arc::new(AtomicUsize::new(0)),
+        PreviewHooks::default(),
+    );
+    let home = open_ram_with_hooks(&disk, calls.clone(), hooks.clone());
     let who = principal(&home, "editor", EDITOR);
     World {
         disk,
         calls,
+        hooks,
         home,
         who,
     }
@@ -63,15 +72,12 @@ fn prepare(
     run: Option<worth_query_host::RunKey>,
     tag: i64,
 ) -> Result<PreparedPreview<PreviewCad, Part, ()>, Error> {
-    session.prepare_preview::<_, _, _>(
-        {
-            let request = Run::fresh(session.principal(), PreviewEdit {});
-            match run {
-                Some(key) => request.with_request_key(key),
-                None => request,
-            }
+    let request = Run::fresh(InsertPreviewPart { scope: None, tag });
+    session.prepare_preview(
+        match run {
+            Some(key) => request.with_request_key(key),
+            None => request,
         },
-        |draft, _| draft.insert(PreviewPart { tag }),
         |part, head| {
             assert_eq!(head.view(*part)?.tag, tag);
             Ok(())
@@ -91,41 +97,35 @@ fn insert(
     run: Option<worth_query_host::RunKey>,
     tag: i64,
 ) -> Result<Acted<Part>, Error> {
-    session.act(
-        {
-            let request = Run::fresh(session.principal(), PreviewEdit {});
-            match run {
-                Some(key) => request.with_request_key(key),
-                None => request,
-            }
-        },
-        |draft, _| draft.insert(PreviewPart { tag }),
-    )
+    let request = Run::fresh(InsertPreviewPart { scope: None, tag });
+    session.act(match run {
+        Some(key) => request.with_request_key(key),
+        None => request,
+    })
 }
 
-/// Retries `run` at both doors with a draft neither may run, and answers
-/// the stamp both replay.
-fn replayed(session: &Session<PreviewCad>, run: Option<worth_query_host::RunKey>) -> Stamp {
-    let acted = session.act::<_, ()>(
+/// Retries `run` at both doors and answers the stamp both replay.
+fn replayed(
+    session: &Session<PreviewCad>,
+    run: Option<worth_query_host::RunKey>,
+    tag: i64,
+) -> Stamp {
+    let acted = session.act({
+        let request = Run::fresh(InsertPreviewPart { scope: None, tag });
+        match run {
+            Some(key) => request.with_request_key(key),
+            None => request,
+        }
+    });
+    let prepared = session.prepare_preview(
         {
-            let request = Run::fresh(session.principal(), PreviewEdit {});
+            let request = Run::fresh(InsertPreviewPart { scope: None, tag });
             match run {
                 Some(key) => request.with_request_key(key),
                 None => request,
             }
         },
-        |_, _| panic!("a replay drafted at the action door"),
-    );
-    let prepared = session.prepare_preview::<_, (), ()>(
-        {
-            let request = Run::fresh(session.principal(), PreviewEdit {});
-            match run {
-                Some(key) => request.with_request_key(key),
-                None => request,
-            }
-        },
-        |_, _| panic!("a replay drafted at the preview door"),
-        |(), _| panic!("a replay was inspected"),
+        |_, _| -> Result<(), Error> { panic!("a replay was inspected") },
     );
     match (acted, prepared) {
         (
@@ -157,7 +157,9 @@ fn a_staged_keyed_run_settles_once_and_lands_its_receipt_with_the_commit() {
     assert_eq!(committed.attempts(), 1);
     let head = session.branch_head().unwrap();
     assert_eq!(committed.commit(), Some(head.head()));
-    assert_eq!(replayed(&session, keyed(1)), committed.stamp());
+    w.hooks.panic_on_apply.store(true, Ordering::SeqCst);
+    assert_eq!(replayed(&session, keyed(1), 17), committed.stamp());
+    w.hooks.panic_on_apply.store(false, Ordering::SeqCst);
     assert_eq!(session.branch_head().unwrap(), head);
     assert_eq!(w.settled(), 1, "a replay settled");
 }
@@ -176,14 +178,13 @@ fn a_key_either_door_committed_replays_at_both_after_the_head_moves_and_a_cold_r
             .unwrap();
         // The row the first run made is gone, and no draft of it would land.
         session
-            .act(Run::fresh(w.who, PreviewEdit {}), |draft, _| {
-                draft.delete(staged_part)
-            })
+            .act(Run::fresh(DeletePreviewPart { row: staged_part }))
             .and_then(Acted::executed)
             .unwrap();
         let head = session.branch_head().unwrap();
-        assert_eq!(replayed(&session, keyed(1)), staged.stamp());
-        assert_eq!(replayed(&session, keyed(2)), acted.stamp());
+        w.hooks.panic_on_apply.store(true, Ordering::SeqCst);
+        assert_eq!(replayed(&session, keyed(1), 17), staged.stamp());
+        assert_eq!(replayed(&session, keyed(2), 18), acted.stamp());
         assert_eq!(session.branch_head().unwrap(), head);
         if checkpoint {
             worth_query_ops::OpsHome::new(&w.home).checkpoint().unwrap();
@@ -191,16 +192,17 @@ fn a_key_either_door_committed_replays_at_both_after_the_head_moves_and_a_cold_r
         let World {
             disk,
             calls,
+            hooks,
             home,
             who,
         } = w;
         drop((session, home));
         disk.crash();
         let settled = calls.load(Ordering::SeqCst);
-        let home = open_ram(&disk, calls.clone());
+        let home = open_ram_with_hooks(&disk, calls.clone(), hooks);
         let session = home.session(who).unwrap();
-        assert_eq!(replayed(&session, keyed(1)), staged.stamp());
-        assert_eq!(replayed(&session, keyed(2)), acted.stamp());
+        assert_eq!(replayed(&session, keyed(1), 17), staged.stamp());
+        assert_eq!(replayed(&session, keyed(2), 18), acted.stamp());
         assert_eq!(session.branch_head().unwrap().head(), head.head());
         assert!(!session.pin().unwrap().exists(staged_part).unwrap());
         assert_eq!(calls.load(Ordering::SeqCst), settled);
@@ -237,39 +239,24 @@ fn a_refused_or_dropped_preview_uses_its_key_no_more_than_a_refused_action() {
     let session = w.session();
     let head = session.branch_head().unwrap();
     let refusal = || Error::release_unavailable();
-    let acted = session.act::<_, ()>(
-        {
-            let request = Run::fresh(w.who, PreviewEdit {});
-            match keyed(1) {
-                Some(key) => request.with_request_key(key),
-                None => request,
-            }
-        },
-        |_, _| Err(refusal()),
-    );
+    w.hooks.refuse_on_apply.store(true, Ordering::SeqCst);
+    let acted = insert(&session, keyed(1), 1);
     assert!(matches!(acted, Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE"));
-    let undrafted = session.prepare_preview::<_, (), ()>(
-        {
-            let request = Run::fresh(w.who, PreviewEdit {});
-            match keyed(2) {
-                Some(key) => request.with_request_key(key),
-                None => request,
-            }
-        },
-        |_, _| Err(refusal()),
-        |(), _| Ok(()),
-    );
+    let undrafted = prepare(&session, keyed(2), 2);
     assert!(matches!(undrafted.err(), Some(ref __e) if __e.code() == "HOST_RELEASE_UNAVAILABLE"));
-    let rejected = session.prepare_preview::<_, _, ()>(
+    w.hooks.refuse_on_apply.store(false, Ordering::SeqCst);
+    let rejected = session.prepare_preview(
         {
-            let request = Run::fresh(w.who, PreviewEdit {});
+            let request = Run::fresh(InsertPreviewPart {
+                scope: None,
+                tag: 3,
+            });
             match keyed(3) {
                 Some(key) => request.with_request_key(key),
                 None => request,
             }
         },
-        |draft, _| draft.insert(PreviewPart { tag: 3 }),
-        |_, _| Err(refusal()),
+        |_, _| -> Result<(), Error> { Err(refusal()) },
     );
     assert!(matches!(rejected.err(), Some(ref __e) if __e.code() == "HOST_RELEASE_UNAVAILABLE"));
     drop(stage(&session, keyed(4), 4));

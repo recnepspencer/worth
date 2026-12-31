@@ -23,14 +23,13 @@ impl Kit {
         let home = open(&RamDisk::new());
         let s = home.session(principal(&home, "owner", OWNER)).unwrap();
         let reader = principal(&home, "reader", if self.visible { VIEWER } else { &[] });
-        let kit = edit(&s, |d| {
-            let kit = d.insert(item(1))?;
-            let child = d.insert(item(self.sku))?;
-            if self.linked {
-                d.relate::<KitLine>(kit, child)?;
-            }
-            Ok(kit)
-        });
+        let kit = edit(
+            &s,
+            vec![StockOp::SeedKitPair {
+                child_sku: self.sku,
+                linked: self.linked,
+            }],
+        )[0];
         demand(&home, &home.session(reader).unwrap(), kit).0
     }
 }
@@ -51,9 +50,14 @@ fn seeded_actions_match_a_fresh_home_and_the_kit_model() {
     let mut home = reopen();
     let writer = principal(&home, "owner", OWNER);
     let reader = principal(&home, "reader", VIEWER);
-    let (kit, mut child) = edit(&home.session(writer).unwrap(), |d| {
-        Ok((d.insert(item(1))?, d.insert(item(2))?))
-    });
+    let seeded = edit(
+        &home.session(writer).unwrap(),
+        vec![
+            StockOp::InsertItem { sku: 1 },
+            StockOp::InsertItem { sku: 2 },
+        ],
+    );
+    let (kit, mut child) = (seeded[0], seeded[1]);
     let mut model = Kit {
         sku: 2,
         linked: false,
@@ -68,26 +72,55 @@ fn seeded_actions_match_a_fresh_home_and_the_kit_model() {
         let op = (seed >> 32) % 10;
         match op {
             0 => {
-                edit(&s, |d| d.set(child, Item::SKU, value));
+                edit(
+                    &s,
+                    vec![StockOp::SetSku {
+                        item: child,
+                        sku: value,
+                    }],
+                );
                 model.sku = value;
             }
-            1 => edit(&s, |d| d.set(child, Item::TARE_GRAMS, value)),
+            1 => {
+                edit(
+                    &s,
+                    vec![StockOp::SetTare {
+                        item: child,
+                        tare: value,
+                    }],
+                );
+            }
             2 => {
                 if model.linked {
-                    edit(&s, |d| d.unrelate::<KitLine>(kit, child));
+                    edit(
+                        &s,
+                        vec![StockOp::UnrelateKitLine {
+                            from: kit,
+                            to: child,
+                        }],
+                    );
                 } else {
-                    edit(&s, |d| d.relate::<KitLine>(kit, child));
+                    edit(
+                        &s,
+                        vec![StockOp::RelateKitLine {
+                            from: kit,
+                            to: child,
+                        }],
+                    );
                 }
                 model.linked = !model.linked;
             }
             3 => {
-                child = edit(&s, |d| {
-                    if model.linked {
-                        d.unrelate::<KitLine>(kit, child)?;
-                    }
-                    d.delete(child)?;
-                    d.insert(item(value))
-                });
+                let mut ops = Vec::new();
+                if model.linked {
+                    ops.push(StockOp::UnrelateKitLine {
+                        from: kit,
+                        to: child,
+                    });
+                }
+                ops.push(StockOp::DeleteItem { item: child });
+                ops.push(StockOp::InsertItem { sku: value });
+                child = edit(&s, ops)[0];
                 model.linked = false;
                 model.sku = value;
             }
@@ -129,13 +162,25 @@ fn seeded_actions_match_a_fresh_home_and_the_kit_model() {
             7 => {
                 let branch = s.branches().create(&format!("fork-{step}")).unwrap();
                 s.branches().switch(branch).unwrap();
-                edit(&s, |d| d.set(child, Item::SKU, value));
+                edit(
+                    &s,
+                    vec![StockOp::SetSku {
+                        item: child,
+                        sku: value,
+                    }],
+                );
                 s.branches().switch(MAIN).unwrap();
                 s.branches().merge_branch(branch, None, None).unwrap();
                 model.sku = value;
             }
             8 => {
-                edit(&s, |d| d.set(child, Item::SKU, value));
+                edit(
+                    &s,
+                    vec![StockOp::SetSku {
+                        item: child,
+                        sku: value,
+                    }],
+                );
                 s.history().undo(&s.branch_head().unwrap()).unwrap();
                 assert_eq!(
                     demand(&home, &home.session(reader).unwrap(), kit).0,

@@ -4,7 +4,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use worth_query_ops::OpsDraftExt;
 
 use worth_jobs::{
     AdmissionMode, Error, JobAdmission, JobOptions, JobStatus, WorthJob, MAX_JOB_TIMEOUT,
@@ -13,7 +12,7 @@ use worth_query_decl::PurposeId;
 use worth_query_host::Run;
 use worth_query_ops::EffectState;
 
-use super::world::{quoted, Quote, Render, Rendering, Request, Test, World};
+use super::world::{quoted, Quote, Render, Rendering, Test, World};
 
 #[test]
 fn a_leased_attempt_lands_its_result_once_and_settles_the_effect() -> Test {
@@ -139,15 +138,20 @@ fn a_job_lands_only_with_the_commit_that_asks_it() -> Test {
         timeout: Duration::from_secs(5),
         max_attempts: 2,
     };
-    let mut aborted = None;
-    let rolled_back =
-        session.try_act::<_, (), Error>(Run::fresh(quote.id(), Request {}), |d, _| {
-            let asked = d.request_answer::<Rendering>(quote)?;
-            aborted = Some(w.jobs.dispatch::<Render>(d, &asked, options)?);
-            Err(Error::InvalidConfig)
-        });
+    let rolled_back = session.act(Run::fresh(super::world::AskAbortedRender {
+        quote,
+        workload: w.people.robot.to_le_bytes(),
+        timeout_micros: u64::try_from(options.timeout.as_micros()).unwrap_or(u64::MAX),
+        max_attempts: options.max_attempts,
+    }));
     assert!(matches!(rolled_back, Err(Error::InvalidConfig)));
-    let job = aborted.ok_or("missing aborted id")?;
+    let job = w
+        .hooks
+        .aborted_job
+        .lock()
+        .map_err(|_| "lock")?
+        .take()
+        .ok_or("missing aborted id")?;
     assert!(matches!(
         w.jobs.status(&w.home.session(w.people.ana)?, job),
         Err(Error::UnknownJob)
@@ -290,7 +294,9 @@ fn ledger_grants_are_bound_to_the_issuing_home() -> Test {
         .home
         .govern_read(|g| g.record::<JobRun>(&key))?
         .ok_or("missing run")?;
-    let grant = worth_query_ops::OpsHome::new(&source.home).platform_record_grant::<JobRun>()?;
+    let grant = std::sync::Arc::new(
+        worth_query_ops::OpsHome::new(&source.home).platform_record_grant::<JobRun>()?,
+    );
     for id in [HomeId::from_bytes([43; 16]), source.home.home_id()] {
         let disk = RamDisk::new();
         let builder = worth_query_open::HomeBuilder::<Desk>::new(
@@ -298,10 +304,9 @@ fn ledger_grants_are_bound_to_the_issuing_home() -> Test {
             config(id, &source.clock),
         );
         let other = World::opened(source.clock.clone(), disk, builder)?;
+        *other.hooks.foreign_grant.lock().map_err(|_| "lock")? = Some((grant.clone(), row.clone()));
         let session = other.home.session(other.people.ana)?;
-        let attempt = session.act(Run::fresh(other.people.ana, Request {}), |d, _| {
-            d.put_platform_record(&grant, row.clone())
-        });
+        let attempt = session.act(Run::fresh(super::world::ProbeForeignGrant {}));
         assert!(matches!(
             attempt,
             Err(ref err) if err.code() == "HOST_ACCESS_DENIED"

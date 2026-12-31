@@ -21,7 +21,7 @@ pub struct Slot {
 }
 
 #[derive(WorthAction)]
-#[worth(name = "rec.edit", writes(Book))]
+#[worth(name = "rec.edit", reads(Slot), writes(Book))]
 pub struct Edit;
 
 worth_program! {

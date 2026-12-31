@@ -9,11 +9,12 @@ use std::{
     sync::{Arc, Condvar, Mutex},
     time::Duration,
 };
+use worth_query_decl::lowering::ProgramScope;
 use worth_query_decl::{EntityId, PurposeId, Timestamp, WorthProgram};
 use worth_query_host::{Home, Session};
 use worth_signal::DeliveryCursor;
 
-pub struct WorthHttpServer<P> {
+pub struct WorthHttpServer<P: ProgramScope> {
     pub(crate) home: Home<P>,
     pub(crate) router: WorthHttpRouter<P>,
     pub(crate) limits: HttpLimits,

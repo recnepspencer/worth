@@ -130,17 +130,17 @@ fn only_a_producer_declaring_parcels_reads_their_names_through_their_own_scheme(
     let who = principal(&home, "keeper", OWNER);
     let s = home.session(who).unwrap();
     let warehouse = warehouse(&s);
-    let (shelf, _) = s
-        .act(Run::fresh(who, Arrange {}), |d, _| {
-            d.insert(Shelf {
-                warehouse,
-                number: 0,
-                parcels: text("p=first"),
-                crates: text(""),
-            })
-        })
+    let shelf = s
+        .act(Run::fresh(Arrange::one(ArrangeOp::InsertShelf {
+            warehouse,
+            number: 0,
+            parcels: text("p=first"),
+            crates: text(""),
+        })))
         .and_then(Acted::executed)
-        .unwrap();
+        .unwrap()
+        .0
+        .shelves[0];
     let pin = s.pin().unwrap();
     let parcel = named(&pin)["0/p"];
     let id = pin.resolve_name(parcel, NameSelection::Exact).unwrap();
@@ -151,9 +151,10 @@ fn only_a_producer_declaring_parcels_reads_their_names_through_their_own_scheme(
         *probe.asked.lock().unwrap() = Some((ask, id, parcel));
         let before = s.pin().unwrap().commit();
         let result = s
-            .act(Run::fresh(who, Arrange {}), |d, _| {
-                d.set(shelf, Shelf::CRATES, text(&format!("c{turn}=box{turn}")))
-            })
+            .act(Run::fresh(Arrange::one(ArrangeOp::SetShelfCrates {
+                shelf,
+                crates: text(&format!("c{turn}=box{turn}")),
+            })))
             .and_then(Acted::executed);
         assert!(result.is_err());
         assert_eq!(before, s.pin().unwrap().commit());
@@ -165,9 +166,10 @@ fn only_a_producer_declaring_parcels_reads_their_names_through_their_own_scheme(
             .unwrap()
             .starts_with("Err"));
         let read = s
-            .act(Run::fresh(who, Arrange {}), |d, _| {
-                d.set(shelf, Shelf::PARCELS, text(&format!("p=first q{turn}")))
-            })
+            .act(Run::fresh(Arrange::one(ArrangeOp::SetShelfParcels {
+                shelf,
+                parcels: text(&format!("p=first q{turn}")),
+            })))
             .and_then(Acted::executed);
         let answer = probe.answers.lock().unwrap().remove("inspector").unwrap();
         // A scheme of the same name is another scheme, though the reader
@@ -197,24 +199,32 @@ fn a_retired_parcel_name_refuses_the_packer_and_its_lineage_never_wakes_it() {
     let who = principal(&home, "keeper", OWNER);
     let s = home.session(who).unwrap();
     let warehouse = warehouse(&s);
-    let (shelf, _) = s
-        .act(Run::fresh(who, Arrange {}), |d, _| {
-            d.insert(Shelf {
-                warehouse,
-                number: 0,
-                parcels: text("p=first"),
-                crates: text(""),
-            })
-        })
+    let shelf = s
+        .act(Run::fresh(Arrange::one(ArrangeOp::InsertShelf {
+            warehouse,
+            number: 0,
+            parcels: text("p=first"),
+            crates: text(""),
+        })))
         .and_then(Acted::executed)
-        .unwrap();
+        .unwrap()
+        .0
+        .shelves[0];
     let set = |crates: Option<&str>, parcels: &str| {
-        s.act(Run::fresh(who, Arrange {}), |d, _| {
-            if let Some(crates) = crates {
-                d.set(shelf, Shelf::CRATES, text(crates))?;
-            }
-            d.set(shelf, Shelf::PARCELS, text(parcels))
-        })
+        let mut ops = Vec::new();
+        if let Some(crates) = crates {
+            ops.push(ArrangeOp::SetShelfCrates {
+                shelf,
+                crates: text(crates),
+            });
+        }
+        ops.push(ArrangeOp::SetShelfParcels {
+            shelf,
+            parcels: text(parcels),
+        });
+        s.act(Run::fresh(Arrange {
+            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
         std::mem::take(&mut *probe.answers.lock().unwrap())
@@ -233,9 +243,10 @@ fn a_retired_parcel_name_refuses_the_packer_and_its_lineage_never_wakes_it() {
     *probe.asked.lock().unwrap() = Some((Ask::Resolve, id, parcel));
     let before = s.pin().unwrap().commit();
     let attempt = s
-        .act(Run::fresh(who, Arrange {}), |d, _| {
-            d.set(shelf, Shelf::CRATES, text("c=box"))
-        })
+        .act(Run::fresh(Arrange::one(ArrangeOp::SetShelfCrates {
+            shelf,
+            crates: text("c=box"),
+        })))
         .and_then(Acted::executed);
     assert!(attempt.is_err());
     assert_eq!(s.pin().unwrap().commit(), before);

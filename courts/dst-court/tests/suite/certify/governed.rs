@@ -26,7 +26,8 @@ use worth_query_decl::EntityRef;
 use worth_query_host::{Home, Session, SnapshotRead};
 
 use super::super::governed_home::{
-    Chain, Chains, Debit, Gov, Item, ItemPages, Items, Seen, CEILING, OPEN, SEALED,
+    Chain, Chains, DeleteItem, ExceedDebitCeiling, Gov, InsertItem, Item, ItemPages, Items, Seen,
+    SetItemAmount,
 };
 use super::super::matrix_run::run_matrix;
 use super::{certify, e, told, Certifiable, Judge, Lens, Tally};
@@ -106,25 +107,43 @@ impl Governed {
     /// The keeper's write of a sealed item the reader holds no right on:
     /// on the main line, or on the review branch.
     fn hidden(&mut self, (secret, touched, cost): (i64, u64, i64)) {
-        let item = || Item {
-            amount: secret,
-            cost,
-        };
         let lands = "the keeper's write lands";
         if touched % 3 == 2 {
             let review = self.world.review(true);
-            write(review, |w| w.in_scope(SEALED).insert(item())).expect(lands);
+            write(
+                review,
+                InsertItem {
+                    scope: 2,
+                    amount: secret,
+                    cost,
+                },
+            )
+            .expect(lands);
             return;
         }
         let keeper = self.world.keeper();
         match (touched % 2, self.sealed.len()) {
             (0, _) | (_, 0) => {
-                let sealed = write(keeper, |w| w.in_scope(SEALED).insert(item()));
+                let sealed = write(
+                    keeper,
+                    InsertItem {
+                        scope: 2,
+                        amount: secret,
+                        cost,
+                    },
+                );
                 self.sealed.push(sealed.expect(lands));
             }
             (_, held) => {
                 let sealed = self.sealed[(touched as usize / 2) % held];
-                write(keeper, |w| w.set(sealed, Item::AMOUNT, secret)).expect(lands);
+                write(
+                    keeper,
+                    SetItemAmount {
+                        item: sealed,
+                        amount: secret,
+                    },
+                )
+                .expect(lands);
             }
         }
     }
@@ -174,19 +193,26 @@ impl Certifiable for Governed {
         let admin = self.world.admin();
         let said = match rng.weighted(&[4, 4, 1, 3, 1, 2, 1, 1, 1, 1]) {
             0 => {
-                let item = write(admin, |w| w.in_scope(OPEN).insert(Item { amount, cost }));
+                let item = write(
+                    admin,
+                    InsertItem {
+                        scope: 0,
+                        amount,
+                        cost,
+                    },
+                );
                 self.items
                     .push(item.expect("the administrator's insert lands"));
                 format!("insert {amount}")
             }
             1 if !self.items.is_empty() => {
                 let item = self.items[rng.index(self.items.len())];
-                write(admin, |w| w.set(item, Item::AMOUNT, amount)).expect("the edit lands");
+                write(admin, SetItemAmount { item, amount }).expect("the edit lands");
                 format!("set {amount}")
             }
             2 if !self.items.is_empty() => {
                 let item = self.items.remove(rng.index(self.items.len()));
-                write(admin, |w| w.delete(item)).expect("the delete lands");
+                write(admin, DeleteItem { item }).expect("the delete lands");
                 self.gone.push(item);
                 "delete".to_owned()
             }
@@ -197,8 +223,14 @@ impl Certifiable for Governed {
             }
             4 => self.world.toggle_denial(),
             5 => {
-                let item = || Item { amount, cost };
-                let item = write(self.world.feature(), |w| w.in_scope(OPEN).insert(item()));
+                let item = write(
+                    self.world.feature(),
+                    InsertItem {
+                        scope: 0,
+                        amount,
+                        cost,
+                    },
+                );
                 self.pending.push(item.expect("the feature insert lands"));
                 format!("feature insert {amount}")
             }
@@ -224,10 +256,14 @@ impl Certifiable for Governed {
                 format!("redo {:?}", redone.map(|_| ()).map_err(|e| e.spec().code))
             }
             9 => {
-                let item = || Item { amount, cost };
-                write(self.world.review(false), |w| {
-                    w.in_scope(OPEN).insert(item())
-                })
+                write(
+                    self.world.review(false),
+                    InsertItem {
+                        scope: 0,
+                        amount,
+                        cost,
+                    },
+                )
                 .expect("the review insert lands");
                 format!("review insert {amount}")
             }
@@ -247,24 +283,10 @@ impl Certifiable for Governed {
         let (admin, reader) = (self.world.admin(), self.world.reader());
         let account = self.world.ids.account;
         match rng.weighted(&[2, 2, 1, 1]) {
-            1 => code(
-                "ceiling",
-                write(admin, |w| {
-                    let first = Debit {
-                        slot: 0,
-                        amount: CEILING,
-                    };
-                    w.in_scope(OPEN).insert_owned(account, first)?;
-                    let over = Debit { slot: 1, amount: 1 };
-                    w.in_scope(OPEN).insert_owned(account, over)
-                }),
-            ),
+            1 => code("ceiling", write(admin, ExceedDebitCeiling { account })),
             2 if !self.gone.is_empty() => {
                 let item = self.gone[gone as usize % self.gone.len()];
-                code(
-                    "edit gone",
-                    write(admin, |w| w.set(item, Item::AMOUNT, amount)),
-                )
+                code("edit gone", write(admin, SetItemAmount { item, amount }))
             }
             3 => {
                 let feature = self.world.ids.feature;
@@ -273,13 +295,17 @@ impl Certifiable for Governed {
                     .map_err(|refused| refused.spec().code);
                 code("reader merge", merged)
             }
-            _ => {
-                let item = || Item { amount, cost: 1 };
-                code(
-                    "reader write",
-                    write(reader, |w| w.in_scope(OPEN).insert(item())),
-                )
-            }
+            _ => code(
+                "reader write",
+                write(
+                    reader,
+                    InsertItem {
+                        scope: 0,
+                        amount,
+                        cost: 1,
+                    },
+                ),
+            ),
         }
     }
 

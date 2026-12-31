@@ -5,7 +5,7 @@ use super::super::super::{
 };
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, ScopeKey,
-    WorthAction, WorthEntity, WorthIndex,
+    WorthEntity, WorthIndex,
 };
 use worth_query_host::{Acted, Grant, GrantTarget, Run, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
@@ -24,9 +24,50 @@ pub struct Filed;
 #[worth(name = "search.body", on = Doc, bm25(body))]
 pub struct Body;
 
-#[derive(WorthAction)]
-#[worth(name = "search.edit", writes(Doc, Folder, Filed))]
-pub struct Edit {}
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "search.op")]
+#[repr(u8)]
+pub enum SearchOp {
+    Seed {
+        scope: u64,
+    } = 1,
+    RelateFiled {
+        doc: worth_query_decl::EntityRef<Doc>,
+        folder: worth_query_decl::EntityRef<Folder>,
+    } = 2,
+}
+
+#[derive(Debug, Default)]
+pub struct SearchOut {
+    pub docs: Vec<worth_query_decl::EntityRef<Doc>>,
+    pub folders: Vec<worth_query_decl::EntityRef<Folder>>,
+}
+
+#[worth_query_host::action(name = "search.edit", writes(Doc, Folder, Filed))]
+pub fn edit(
+    w: &mut worth_query_host::Draft<'_, Search, Edit>,
+    op: SearchOp,
+) -> Result<SearchOut, worth_query_host::Error> {
+    let mut out = SearchOut::default();
+    match op {
+        SearchOp::Seed { scope } => {
+            let a = w.insert(Doc { body: text("gear") })?;
+            let b = w.insert(Doc {
+                body: text("gear shaft bolt"),
+            })?;
+            w.in_scope(ScopeKey::__from_raw_storage(scope));
+            let folder = w.insert(Folder {
+                label: text("denied"),
+            })?;
+            out.docs.extend([a, b]);
+            out.folders.push(folder);
+        }
+        SearchOp::RelateFiled { doc, folder } => {
+            w.relate::<Filed>(doc, folder)?;
+        }
+    }
+    Ok(out)
+}
 
 worth_program! {
     pub struct Search;
@@ -59,20 +100,15 @@ fn a_newly_hidden_match_outside_the_limit_cannot_influence_the_returned_score() 
         EDITOR,
         GrantTarget::Scope(elsewhere),
     );
-    let ((a, b, folder), _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            let a = w.insert(Doc { body: text("gear") })?;
-            let b = w.insert(Doc {
-                body: text("gear shaft bolt"),
-            })?;
-            w.in_scope(elsewhere);
-            let folder = w.insert(Folder {
-                label: text("denied"),
-            })?;
-            Ok((a, b, folder))
-        })
+    let (out, _) = editor
+        .act(Run::fresh(Edit {
+            op: SearchOp::Seed {
+                scope: elsewhere.get(),
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let (a, b, folder) = (out.docs[0], out.docs[1], out.folders[0]);
     home.govern(|tx| {
         tx.grant(&Grant::deny(
             worth_query_host::grant_named(b"deny folder"),
@@ -93,9 +129,9 @@ fn a_newly_hidden_match_outside_the_limit_cannot_influence_the_returned_score() 
     let both = score();
     clock.arm(1, move || {
         editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                w.relate::<Filed>(b, folder)
-            })
+            .act(Run::fresh(Edit {
+                op: SearchOp::RelateFiled { doc: b, folder },
+            }))
             .and_then(Acted::executed)
             .unwrap();
     });

@@ -1,4 +1,4 @@
-use super::fixture::{part, principal, ram_home, Cad, Edit, Part, OWNER};
+use super::fixture::{principal, ram_home, text, Cad, CadOp, CadOps, EditCad, Part, OWNER};
 use worth_query_decl::{Ability, BranchProtection, EntityRef};
 use worth_query_host::{Acted, CommitId, Error, Run, Session, SnapshotRead, MAIN};
 use worth_query_ops::OpsSessionExt;
@@ -6,16 +6,19 @@ use worth_query_ops::TransactionKind;
 
 fn plate(maker: &Session<Cad>) -> (EntityRef<Part>, CommitId) {
     let (row, added) = maker
-        .act(Run::fresh(maker.principal(), Edit {}), |d, _| {
-            d.insert(part("plate", 12, 0))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("plate"),
+            x: 12,
+            y: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     (row, added.commit().unwrap())
 }
 
 fn set(s: &Session<Cad>, row: EntityRef<Part>, x: i64) -> CommitId {
-    s.act(Run::fresh(row, Edit {}), |d, _| d.set(row, Part::X, x))
+    s.act(Run::fresh(crate::suite::fixture::SetPartX { part: row, x }))
         .and_then(Acted::executed)
         .unwrap()
         .1
@@ -28,15 +31,32 @@ fn a_disjoint_writer_invalidates_the_inspected_clearance() {
     let home = ram_home();
     let maker = home.session(principal(&home, "maker", OWNER)).unwrap();
     let writer = home.session(principal(&home, "writer", OWNER)).unwrap();
-    let ([width, position], _) = maker
-        .act(Run::fresh(maker.principal(), Edit {}), |d, _| {
-            Ok([
-                d.insert(part("width", 10, 0))?,
-                d.insert(part("position", 30, 0))?,
-            ])
-        })
+    let (res, _) = maker
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![
+                    CadOp::InsertPart {
+                        scope: None,
+                        name: text("width"),
+                        x: 10,
+                        y: 0,
+                        cost: None,
+                        notes: None,
+                    },
+                    CadOp::InsertPart {
+                        scope: None,
+                        name: text("position"),
+                        x: 30,
+                        y: 0,
+                        cost: None,
+                        notes: None,
+                    },
+                ],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let [width, position] = [res.parts[0], res.parts[1]];
     let branches = maker.branches();
     let source = branches.create("move").unwrap();
     branches.switch(source).unwrap();
@@ -191,9 +211,10 @@ fn incomplete_disclosure_hides_clean_and_conflicting_picks_like_missing_commits(
         b.switch(source).unwrap();
         let cost = |amount| {
             maker
-                .act(Run::fresh(row, Edit {}), |d, _| {
-                    d.set(row, Part::COST, amount)
-                })
+                .act(Run::fresh(crate::suite::fixture::SetPartCost {
+                    part: row,
+                    cost: amount,
+                }))
                 .and_then(Acted::executed)
                 .unwrap()
                 .1

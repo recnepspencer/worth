@@ -1,0 +1,107 @@
+//! Per-field write authority (`written_by(...)` and `initial = expr`).
+
+use proc_macro2::TokenStream;
+use quote::{quote, quote_spanned};
+use syn::{Error, Ident, Result, Type};
+
+use crate::attr::Attrs;
+
+pub(super) struct FieldAuthority {
+    pub(super) decl_calls: TokenStream,
+    pub(super) writable_impls: TokenStream,
+}
+
+pub(super) fn emit(
+    ty: &Ident,
+    field_ty: &Type,
+    declared: u16,
+    attrs: &mut Attrs,
+    can_write: bool,
+    allow_authority: bool,
+) -> Result<FieldAuthority> {
+    let writers = attrs
+        .take("written_by")?
+        .map(|entry| entry.names())
+        .transpose()?
+        .unwrap_or_default();
+    let initial = attrs.take("initial")?;
+    if (!writers.is_empty() || initial.is_some()) && (!can_write || !allow_authority) {
+        let span = initial.as_ref().map_or_else(|| attrs.span(), |e| e.span());
+        return Err(Error::new(
+            span,
+            "`written_by` and `initial` apply only to writable fields on branch entities and relations (not derived, standing, settled, record, home entity, or action input fields)",
+        ));
+    }
+    if initial.is_some() && writers.is_empty() {
+        let span = initial.as_ref().map_or_else(|| attrs.span(), |e| e.span());
+        return Err(Error::new(
+            span,
+            "`initial = ...` requires `written_by(Action, ...)` to guard the field",
+        ));
+    }
+    let mut decl_calls = TokenStream::new();
+    if !writers.is_empty() {
+        decl_calls.extend(quote! {
+            .written_by(&[#(<#writers as ::worth_query_decl::lowering::WorthRow>::ROW_NAME),*])
+        });
+    }
+    if let Some(entry) = initial {
+        let expr = entry.expr()?;
+        let span = entry.span();
+        decl_calls.extend(quote_spanned! {span=>
+            .initial(|| <#field_ty as ::worth_query_decl::lowering::FieldType>::write_slot(#expr))
+        });
+    }
+    let writable_impls = if !can_write {
+        TokenStream::new()
+    } else if writers.is_empty() {
+        quote!(impl<__WorthAction: ?::core::marker::Sized> ::worth_query_decl::lowering::WritableField<#declared, __WorthAction> for #ty {})
+    } else {
+        quote! {
+            const _: fn() = || {
+                fn is_action<A: ::worth_query_decl::lowering::WorthAction>() {}
+                #(is_action::<#writers>();)*
+            };
+            #(impl ::worth_query_decl::lowering::WritableField<#declared, #writers> for #ty {})*
+            impl ::worth_query_decl::lowering::WritableField<#declared, ::worth_query_decl::lowering::Transition> for #ty {}
+        }
+    };
+    Ok(FieldAuthority {
+        decl_calls,
+        writable_impls,
+    })
+}
+
+pub(crate) fn option_inner(ty: &syn::Type) -> Option<&syn::Type> {
+    let syn::Type::Path(path) = ty else {
+        return None;
+    };
+    let last = path.path.segments.last()?;
+    if last.ident != "Option" {
+        return None;
+    }
+    let syn::PathArguments::AngleBracketed(args) = &last.arguments else {
+        return None;
+    };
+    match args.args.first() {
+        Some(syn::GenericArgument::Type(inner)) if args.args.len() == 1 => Some(inner),
+        _ => None,
+    }
+}
+
+pub(super) fn inline_writes_const(fields: &[crate::fields::Field]) -> TokenStream {
+    let inline_writes: Vec<TokenStream> = fields
+        .iter()
+        .filter_map(|field| {
+            field
+                .fk_link
+                .as_ref()
+                .map(|rel| quote!(<#rel as ::worth_query_decl::lowering::WorthRow>::ROW_NAME))
+        })
+        .collect();
+    if inline_writes.is_empty() {
+        TokenStream::new()
+    } else {
+        quote!(const INLINE_WRITES: &'static [&'static str] = &[#(#inline_writes),*];)
+    }
+}

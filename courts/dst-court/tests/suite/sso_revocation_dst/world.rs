@@ -91,10 +91,6 @@ impl World {
         let id = HomeId::from_bytes([9; 16]);
         let config = HomeConfig::new(id, clock.clone(), CursorKey::new([3; 32]))
             .birth_key(crate::suite::birth_key());
-        let (home, _) =
-            worth_query_open::HomeBuilder::<Identity>::new(RamMedia::new(&RamDisk::new()), config)
-                .open()
-                .expect("the identity home opens");
         let custody = KeyCustody {
             provider: Arc::new(LocalKmsProvider::from_master_key(MasterKey::hybrid(
                 [7; 32],
@@ -102,6 +98,11 @@ impl World {
             scope: KmsScope::new("worth.sso.signing").expect("a scope"),
             home: id,
         };
+        let (home, _) =
+            worth_query_open::HomeBuilder::<Identity>::new(RamMedia::new(&RamDisk::new()), config)
+                .provide(custody.clone())
+                .open()
+                .expect("the identity home opens");
         let idp = IdentityHome::open(home.clone(), custody).expect("the identity home serves");
         for n in 0..SUBJECTS {
             idp.register_subject(subject(n))

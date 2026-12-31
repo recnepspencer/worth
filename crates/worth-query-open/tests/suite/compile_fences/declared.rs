@@ -1,9 +1,11 @@
+use worth_query_decl::lowering::ProgramScope;
+use worth_query_decl::lowering::{Declares, Entity};
 use worth_query_decl::FormulaField;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
     WorthIndex, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer, WorthReach, WorthReads,
 };
-use worth_query_host::{EntityName, NameSelection, SnapshotRead};
+use worth_query_host::{Draft, EntityName, Error, InstalledAction, NameSelection, SnapshotRead};
 use worth_query_open::{HomeBuilder, ProducerReads, ProducerStop};
 pub use worth_query_ops::OrderedProbe;
 
@@ -90,6 +92,28 @@ pub struct Bill;
 #[derive(WorthAction)]
 #[worth(name = "tasks.edit", writes(Board, Task))]
 pub struct Edit {}
+
+impl<P> InstalledAction<P> for Edit
+where
+    P: ProgramScope + Declares<Entity, Board> + Declares<Entity, Task>,
+{
+    type Output = EntityRef<Task>;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut Draft<'_, P, Self>,
+        _input: Self,
+        _resources: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let board = d.insert(Board { version: 1 })?;
+        d.insert(Task {
+            board,
+            position: 7,
+            cost: 2,
+            rule: FormulaField::new("=cost + 1"),
+        })
+    }
+}
 
 worth_program! {
     pub struct Jobs;

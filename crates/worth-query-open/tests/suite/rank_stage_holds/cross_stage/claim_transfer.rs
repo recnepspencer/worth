@@ -35,9 +35,66 @@ pub struct Raise;
 #[worth(name = "assembly.tether", from = Frame, to = Peg, on_delete = detach)]
 pub struct Tether;
 
-#[derive(WorthAction)]
-#[worth(name = "assembly.edit", writes(Frame, Member, Tether))]
-pub struct Edit {}
+#[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "assembly.claim_edit_op")]
+#[repr(u8)]
+pub enum ClaimEditOp {
+    SeedMembers {
+        count: u64,
+        bias: u64,
+    } = 1,
+    SetBias {
+        members: Vec<EntityRef<Member>>,
+        bias: u64,
+    } = 2,
+    SetPegs {
+        member: EntityRef<Member>,
+        pegs: BoundedString<64>,
+    } = 3,
+    RelateTether {
+        frame: EntityRef<Frame>,
+        peg: EntityRef<Peg>,
+    } = 4,
+}
+
+#[derive(Debug, Default)]
+pub struct ClaimEditOut {
+    pub frame: Option<EntityRef<Frame>>,
+    pub members: Vec<EntityRef<Member>>,
+}
+
+#[worth_query_host::action(name = "assembly.edit", writes(Frame, Member, Tether))]
+pub fn edit(
+    d: &mut worth_query_host::Draft<'_, Assembly, Edit>,
+    op: ClaimEditOp,
+) -> Result<ClaimEditOut, worth_query_host::Error> {
+    let mut out = ClaimEditOut::default();
+    match op {
+        ClaimEditOp::SeedMembers { count, bias } => {
+            let frame = d.insert(Frame { revision: 0 })?;
+            out.frame = Some(frame);
+            for position in 0..count {
+                out.members.push(d.insert(Member {
+                    frame,
+                    position,
+                    plan: text(""),
+                    pegs: text(""),
+                    host: None,
+                    after: None,
+                    bias,
+                })?);
+            }
+        }
+        ClaimEditOp::SetBias { members, bias } => {
+            for member in members {
+                d.set(member, Member::BIAS, bias)?;
+            }
+        }
+        ClaimEditOp::SetPegs { member, pegs } => d.set(member, Member::PEGS, pegs)?,
+        ClaimEditOp::RelateTether { frame, peg } => d.relate::<Tether>(frame, peg)?,
+    }
+    Ok(out)
+}
 
 #[derive(WorthNamingScheme)]
 #[worth(name="assembly.stud_names", entity=Stud, role=Role, split(Side=Side))]
@@ -116,24 +173,14 @@ pub(super) fn move_peg(length: u64) -> Observation {
             .0;
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
-    let (first, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let frame = d.insert(Frame { revision: 0 })?;
-            let member = |position| Member {
-                frame,
-                position,
-                plan: text(""),
-                pegs: text(""),
-                host: None,
-                after: None,
-                bias: 3,
-            };
-            let first = d.insert(member(0))?;
-            d.insert(member(1))?;
-            Ok(first)
-        })
+    let first = s
+        .act(Run::fresh(Edit {
+            op: ClaimEditOp::SeedMembers { count: 2, bias: 3 },
+        }))
         .and_then(Acted::executed)
-        .unwrap();
+        .unwrap()
+        .0
+        .members[0];
     let standing = || {
         let pin = s.pin().unwrap();
         let studs = pin.query(Studs).unwrap();
@@ -154,9 +201,12 @@ pub(super) fn move_peg(length: u64) -> Observation {
     let head = s.pin().unwrap().commit();
     trace.lock().unwrap().clear();
     let result = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(first, Member::BIAS, length)
-        })
+        .act(Run::fresh(Edit {
+            op: ClaimEditOp::SetBias {
+                members: vec![first],
+                bias: length,
+            },
+        }))
         .and_then(Acted::executed);
     // Discovery can repeat a callback. Check the stage transitions,
     // including the raise before a real refusal.
@@ -243,31 +293,20 @@ fn ranked_refill(move_birth: bool) {
             .0;
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
-    let (members, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let frame = d.insert(Frame { revision: 0 })?;
-            let member = |position| Member {
-                frame,
-                position,
-                plan: text(""),
-                pegs: text(""),
-                host: None,
-                after: None,
-                bias: 0,
-            };
-            Ok([d.insert(member(0))?, d.insert(member(1))?])
-        })
+    let members = s
+        .act(Run::fresh(Edit {
+            op: ClaimEditOp::SeedMembers { count: 2, bias: 0 },
+        }))
         .and_then(Acted::executed)
-        .unwrap();
+        .unwrap()
+        .0
+        .members;
     let before = s.pin().unwrap();
     let parent = before.query(Studs).unwrap().rows()[0].id().unwrap();
     let name = before.name_of(parent.id()).unwrap().unwrap();
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        for member in members {
-            d.set(member, Member::BIAS, 1)?;
-        }
-        Ok(())
-    })
+    s.act(Run::fresh(Edit {
+        op: ClaimEditOp::SetBias { members, bias: 1 },
+    }))
     .and_then(Acted::executed)
     .unwrap();
     let after = s.pin().unwrap();
@@ -291,36 +330,28 @@ mod separate_waves;
 /// One frame's members at the given ranks, all at step 0.
 fn crew<const N: usize>(
     s: &Session<Assembly>,
-    who: EntityId,
+    _who: EntityId,
 ) -> (EntityRef<Frame>, [EntityRef<Member>; N]) {
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        let frame = d.insert(Frame { revision: 0 })?;
-        let mut members = Vec::new();
-        for position in (0..).take(N) {
-            members.push(d.insert(Member {
-                frame,
-                position,
-                plan: text(""),
-                pegs: text(""),
-                host: None,
-                after: None,
+    let seeded = s
+        .act(Run::fresh(Edit {
+            op: ClaimEditOp::SeedMembers {
+                count: N as u64,
                 bias: 0,
-            })?);
-        }
-        Ok((frame, members.try_into().unwrap()))
-    })
-    .and_then(Acted::executed)
-    .unwrap()
-    .0
+            },
+        }))
+        .and_then(Acted::executed)
+        .unwrap()
+        .0;
+    (seeded.frame.unwrap(), seeded.members.try_into().unwrap())
 }
 
-fn advance(s: &Session<Assembly>, who: EntityId, members: &[EntityRef<Member>], step: u64) {
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        for &member in members {
-            d.set(member, Member::BIAS, step)?;
-        }
-        Ok(())
-    })
+fn advance(s: &Session<Assembly>, _who: EntityId, members: &[EntityRef<Member>], step: u64) {
+    s.act(Run::fresh(Edit {
+        op: ClaimEditOp::SetBias {
+            members: members.to_vec(),
+            bias: step,
+        },
+    }))
     .and_then(Acted::executed)
     .unwrap();
 }

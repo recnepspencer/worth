@@ -21,7 +21,7 @@ pub(crate) struct Changes {
     pub(super) seen: Option<Mark>,
 }
 
-impl<P> Session<P> {
+impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     #[inline]
     pub(crate) fn changes(&self) -> Result<Changes, Error> {
         self.inner.changes()

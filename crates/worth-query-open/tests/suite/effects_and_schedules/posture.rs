@@ -1,15 +1,15 @@
 use super::{
-    clock, enroll, ticket, Acted, File, Home, HomeConfig, MissedTicks, Ops, RamDisk, RamMedia, Run,
-    Temporal, TickSpan, MAIN,
+    clock, enroll, text, ticket, Acted, Edit, File, FileScheduleMode, Home, HomeConfig,
+    MissedTicks, Ops, OpsEditOp, OpsHooks, RamDisk, RamMedia, Run, ScheduleActionKind, Temporal,
+    TemporalSpec, TickSpan, MAIN,
 };
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
-    Arc, Barrier,
+    Arc, Barrier, Mutex,
 };
 use std::time::Duration;
 use worth_query_host::{BranchId, HomeId};
 use worth_query_open::CursorKey;
-use worth_query_ops::OpsDraftExt;
 use worth_query_ops::{
     EffectPosture,
     SchedulePosture::{Paused, Running},
@@ -27,12 +27,13 @@ fn paused_forks_preserve_the_parent_frontier_without_reading_cold_definitions() 
         )
     };
     let open = |disk: &RamDisk, n| {
-        let calls = calls.clone();
+        let hooks = OpsHooks {
+            file_schedule: Arc::new(Mutex::new(FileScheduleMode::Count(calls.clone()))),
+            ..OpsHooks::default()
+        };
         worth_query_open::HomeBuilder::<Ops>::new(RamMedia::new(disk), config(n))
-            .bind_schedule::<File>(move |_, _| {
-                calls.fetch_add(1, Ordering::SeqCst);
-                Ok(())
-            })
+            .provide(hooks)
+            .bind_schedule::<File>()
             .open()
             .unwrap()
             .0
@@ -45,15 +46,17 @@ fn paused_forks_preserve_the_parent_frontier_without_reading_cold_definitions() 
         Running
     );
     let session = parent.session(enroll(&parent, "scheduler")).unwrap();
-    let subject = ticket(&session);
+    let _subject = ticket(&session);
     let every = Temporal::Interval {
         period: TickSpan::new(1_000_000).unwrap(),
         missed: MissedTicks::CatchUpAll,
     };
     session
-        .act(Run::fresh(subject, File {}), |w, _| {
-            w.schedule::<File>(b"daily", every)
-        })
+        .act(Run::fresh(Edit::one(OpsEditOp::DefineSchedule {
+            kind: ScheduleActionKind::File,
+            name: text("daily"),
+            temporal: TemporalSpec::from_temporal(every),
+        })))
         .and_then(Acted::executed)
         .unwrap();
     assert!(worth_query_ops::OpsHome::new(&parent)
@@ -188,6 +191,7 @@ fn concurrent_destination_and_schedule_edits_both_survive_restart() {
     let config = HomeConfig::new(super::HOME, clock(), CursorKey::new([7; 32]));
     let open = || {
         worth_query_open::HomeBuilder::<Ops>::new(RamMedia::new(&disk), config.clone())
+            .provide(OpsHooks::default())
             .open()
             .unwrap()
             .0

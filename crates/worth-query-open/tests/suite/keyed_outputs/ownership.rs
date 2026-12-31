@@ -1,8 +1,8 @@
 //! No other producer or action can claim a writer's targets.
 
 use super::*;
-use worth_query_decl::lowering::WorthEntity;
-use worth_query_decl::{ProgramDecl, WorthEntity, WorthProgram};
+use worth_query_decl::lowering::{WorthAction as _, WorthEntity};
+use worth_query_decl::{ProgramDecl, WorthAction, WorthEntity, WorthProgram};
 
 #[derive(WorthProducer)]
 #[worth(name = "billing.other", subject = Invoice, output = u64, emits(Line, Charge))]
@@ -53,9 +53,9 @@ fn overlapping_writers_action_writes_and_owned_placement_are_rejected() {
 }
 
 // Hand-written marker implementations must not confer ownership.
-impl worth_query_decl::lowering::Reads<Line> for Edit {}
-impl worth_query_decl::lowering::Writes<Line> for Edit {}
-impl<const I: u16> worth_query_decl::lowering::WritesField<Line, I> for Edit {}
+impl worth_query_decl::lowering::Reads<Line> for ForgedLineProbe {}
+impl worth_query_decl::lowering::Writes<Line> for ForgedLineProbe {}
+impl<const I: u16> worth_query_decl::lowering::WritesField<Line, I> for ForgedLineProbe {}
 impl worth_query_decl::lowering::WorthOwned for Line {
     type Parent = Invoice;
 }
@@ -65,23 +65,9 @@ fn forged_action_markers_cannot_edit_even_an_unchanged_line() {
     let (_home, s, invoice) = start(&RamDisk::new());
     let id = lines(&s)[0];
     let before = s.pin().unwrap();
-    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
-        assert!(d
-            .insert(Line {
-                invoice,
-                number: 7,
-                code: 7,
-                price: 7
-            })
-            .is_err());
-        assert!(d.set(id, Line::PRICE, 10).is_err());
-        assert!(d.set(id, Line::PRICE, 99).is_err());
-        assert!(d.reparent(id, invoice).is_err());
-        assert!(d.delete(id).is_err());
-        Ok(())
-    })
-    .and_then(Acted::executed)
-    .unwrap();
+    s.act(Run::fresh(ForgedLineProbe { invoice, id }))
+        .and_then(Acted::executed)
+        .unwrap();
     assert_eq!(s.pin().unwrap().commit(), before.commit());
 }
 

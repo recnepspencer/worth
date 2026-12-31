@@ -52,7 +52,7 @@ pub struct Audited {
 impl WorthQuestion for Audited {}
 
 #[derive(WorthRecipe)]
-#[worth(name ="stock.price",  question=Priced, output=u64, memo(Bin::PRICE,Bin::AREA), reads(Bin::{PRICE, AREA}))]
+#[worth(name ="stock.price",  question=Priced, output=u64, memo(Bin::PRICE,Bin::AREA), reads(Bin::{PRICE, AREA}), probes(Areas))]
 pub struct Price;
 
 #[derive(worth_query_decl::WorthProducer)]
@@ -67,9 +67,68 @@ pub struct Inventory;
 #[worth(name ="stock.audit",  question=Audited, output=u64, reads(Item::{SKU, TARE_GRAMS}), memo = none)]
 pub struct Audit;
 
-#[derive(WorthAction)]
-#[worth(name = "stock.update", writes(Item, Bin, Located))]
-pub struct Update {}
+#[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "stock.warehouse_op")]
+#[repr(u8)]
+pub enum WarehouseOp {
+    InsertBin {
+        price: u64,
+    } = 1,
+    SetBinArea {
+        bin: EntityRef<Bin>,
+        area: SpatialBox<2>,
+    } = 2,
+    SetBinPrice {
+        bin: EntityRef<Bin>,
+        price: u64,
+    } = 3,
+    SetBinQuantity {
+        bin: EntityRef<Bin>,
+        quantity: u64,
+    } = 4,
+    SetBinCount {
+        bin: EntityRef<Bin>,
+        count: u64,
+    } = 5,
+    SetItemTare {
+        item: Id,
+        tare: u64,
+    } = 6,
+    SeedLocatedItemAndBin = 7,
+}
+
+#[derive(Debug, Default)]
+pub struct WarehouseOut {
+    pub items: Vec<Id>,
+    pub bins: Vec<EntityRef<Bin>>,
+}
+
+pub type Update = UpdateWarehouse;
+#[worth_query_host::action(name = "stock.update", writes(Item, Bin, Located))]
+pub fn update_warehouse(
+    d: &mut Draft<'_, Warehouse, Update>,
+    ops: worth_query_decl::BoundedVec<WarehouseOp, 4096>,
+) -> Result<WarehouseOut, Error> {
+    let mut out = WarehouseOut::default();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            WarehouseOp::InsertBin { price } => out.bins.push(d.insert(bin(price))?),
+            WarehouseOp::SetBinArea { bin, area } => d.set(bin, Bin::AREA, area)?,
+            WarehouseOp::SetBinPrice { bin, price } => d.set(bin, Bin::PRICE, price)?,
+            WarehouseOp::SetBinQuantity { bin, quantity } => d.set(bin, Bin::QUANTITY, quantity)?,
+            WarehouseOp::SetBinCount { bin, count } => d.set(bin, Bin::COUNT, count)?,
+            WarehouseOp::SetItemTare { item, tare } => d.set(item, Item::TARE_GRAMS, tare)?,
+            WarehouseOp::SeedLocatedItemAndBin => {
+                let id = d.insert(item(1))?;
+                let at = d.insert(bin(7))?;
+                d.relate::<Located>(id, at)?;
+                out.items.push(id);
+                out.bins.push(at);
+            }
+        }
+    }
+    Ok(out)
+}
 
 worth_program! {
     pub struct Warehouse;
@@ -131,14 +190,13 @@ fn audited(disk: &RamDisk, item_first: bool) -> Home<Warehouse> {
         .0
 }
 
-fn update<T>(
-    s: &Session<Warehouse>,
-    mut f: impl FnMut(&mut Draft<'_, Warehouse, Update>) -> Result<T, Error>,
-) -> T {
-    s.act(Run::fresh(s.principal(), Update {}), |draft, _| f(draft))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+fn update(s: &Session<Warehouse>, ops: Vec<WarehouseOp>) -> WarehouseOut {
+    s.act(Run::fresh(Update {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
 }
 
 fn area(x: f64) -> SpatialBox<2> {
@@ -160,18 +218,30 @@ fn bin(price: u64) -> Bin {
 fn an_empty_probe_tracks_entry_but_no_other_fields_of_a_hit() {
     let home = warehouse(&RamDisk::new());
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let id = update(&s, |d| d.insert(bin(7)));
+    let id = update(&s, vec![WarehouseOp::InsertBin { price: 7 }]).bins[0];
     let observe = || {
         let pin = s.pin().unwrap();
         let ask = || pin.once::<Price>(Priced::Region).unwrap();
         runs::<_, Price, _>(&home, &pin, ask)
     };
     assert_eq!(observe(), (0, 1));
-    update(&s, |d| d.set(id, Bin::AREA, area(5.)));
+    update(
+        &s,
+        vec![WarehouseOp::SetBinArea {
+            bin: id,
+            area: area(5.),
+        }],
+    );
     assert_eq!(observe(), (0, 0));
-    update(&s, |d| d.set(id, Bin::AREA, area(0.)));
+    update(
+        &s,
+        vec![WarehouseOp::SetBinArea {
+            bin: id,
+            area: area(0.),
+        }],
+    );
     assert_eq!(observe(), (1, 1));
-    update(&s, |d| d.set(id, Bin::PRICE, 9));
+    update(&s, vec![WarehouseOp::SetBinPrice { bin: id, price: 9 }]);
     assert_eq!(observe(), (1, 0));
 }
 
@@ -180,7 +250,11 @@ pub(in super::super) fn selection_trace(ops: &[u64], reopen: bool) -> Vec<(u64, 
     let mut home = warehouse(&disk);
     let writer = principal(&home, "editor", EDITOR);
     let reader = principal(&home, "reader", VIEWER);
-    let id = update(&home.session(writer).unwrap(), |d| d.insert(bin(7)));
+    let id = update(
+        &home.session(writer).unwrap(),
+        vec![WarehouseOp::InsertBin { price: 7 }],
+    )
+    .bins[0];
     let observe = |home: &Home<Warehouse>| {
         let pin = home.session(reader).unwrap().pin().unwrap();
         let save = || home.save::<Price>(&pin, Priced::Trace(id)).unwrap();
@@ -200,15 +274,37 @@ pub(in super::super) fn selection_trace(ops: &[u64], reopen: bool) -> Vec<(u64, 
         match op {
             1 => {
                 qty += 1;
-                update(&s, |d| d.set(id, Bin::QUANTITY, qty));
+                update(
+                    &s,
+                    vec![WarehouseOp::SetBinQuantity {
+                        bin: id,
+                        quantity: qty,
+                    }],
+                );
             }
             2 => {
                 price += 1;
-                update(&s, |d| d.set(id, Bin::PRICE, price));
+                update(&s, vec![WarehouseOp::SetBinPrice { bin: id, price }]);
             }
-            3 => update(&s, |d| d.set(id, Bin::AREA, area(0.))),
+            3 => {
+                update(
+                    &s,
+                    vec![WarehouseOp::SetBinArea {
+                        bin: id,
+                        area: area(0.),
+                    }],
+                );
+            }
             4 => grant(&home, ("reveal", reader), EDITOR, GrantTarget::Scope(SCOPE)),
-            5 => update(&s, |d| d.set(id, Bin::AREA, area(5.))),
+            5 => {
+                update(
+                    &s,
+                    vec![WarehouseOp::SetBinArea {
+                        bin: id,
+                        area: area(5.),
+                    }],
+                );
+            }
             _ => unreachable!(),
         }
         let result = observe(&home);
@@ -230,7 +326,7 @@ fn withheld_revealed_and_revoked_twins_release_identical_answers_stats_and_refus
         let home = warehouse(&RamDisk::new());
         let s = home.session(principal(&home, "writer", EDITOR)).unwrap();
         let reader = principal(&home, "reader", VIEWER);
-        let id = update(&s, |d| d.insert(bin(secret)));
+        let id = update(&s, vec![WarehouseOp::InsertBin { price: secret }]).bins[0];
         let read = |expected, runs| {
             let pin = home.session(reader).unwrap().pin().unwrap();
             let before = worth_query_ops::OpsHome::new(&home)
@@ -255,7 +351,7 @@ fn withheld_revealed_and_revoked_twins_release_identical_answers_stats_and_refus
             (answer.to_le_bytes(), stats, refusal)
         };
         let mut entries = vec![read(0, 1)];
-        update(&s, |d| d.set(id, Bin::PRICE, 7));
+        update(&s, vec![WarehouseOp::SetBinPrice { bin: id, price: 7 }]);
         entries.push(read(0, 0));
         grant(&home, ("reveal", reader), EDITOR, GrantTarget::Scope(SCOPE));
         entries.push(read(7, 1));
@@ -268,7 +364,13 @@ fn withheld_revealed_and_revoked_twins_release_identical_answers_stats_and_refus
         .unwrap();
         // The original restricted variant is reusable after revocation.
         entries.push(read(0, 0));
-        update(&s, |d| d.set(id, Bin::PRICE, secret + 1));
+        update(
+            &s,
+            vec![WarehouseOp::SetBinPrice {
+                bin: id,
+                price: secret + 1,
+            }],
+        );
         entries.push(read(0, 0));
         entries
     };
@@ -280,12 +382,8 @@ fn boundary(units: u64, item_first: bool) -> Vec<u8> {
     let home = audited(&disk, item_first);
     let writer = principal(&home, "writer", EDITOR);
     let s = home.session(writer).unwrap();
-    let (id, at) = update(&s, |d| {
-        let id = d.insert(item(1))?;
-        let at = d.insert(bin(7))?;
-        d.relate::<Located>(id, at)?;
-        Ok((id, at))
-    });
+    let seeded = update(&s, vec![WarehouseOp::SeedLocatedItemAndBin]);
+    let (id, at) = (seeded.items[0], seeded.bins[0]);
     let asked = Audited {
         item: id,
         among: units - 2,
@@ -318,12 +416,18 @@ fn boundary(units: u64, item_first: bool) -> Vec<u8> {
     let home = audited(&disk, item_first);
     assert_eq!(read(&home), (0, 1));
     let s = home.session(writer).unwrap();
-    update(&s, |d| d.set(at, Bin::COUNT, 4));
+    update(&s, vec![WarehouseOp::SetBinCount { bin: at, count: 4 }]);
     assert_eq!(s.pin().unwrap().output::<Inventory>(id).unwrap(), Some(4));
     assert_eq!(read(&home), (0, 1));
-    update(&s, |d| d.set(at, Bin::QUANTITY, 5));
+    update(
+        &s,
+        vec![WarehouseOp::SetBinQuantity {
+            bin: at,
+            quantity: 5,
+        }],
+    );
     assert_eq!(read(&home), (1, 5));
-    update(&s, |d| d.set(id, Item::TARE_GRAMS, 3));
+    update(&s, vec![WarehouseOp::SetItemTare { item: id, tare: 3 }]);
     assert_eq!(read(&home), (1, 8));
     wal
 }

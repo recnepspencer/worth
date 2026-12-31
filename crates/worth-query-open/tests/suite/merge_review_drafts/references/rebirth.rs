@@ -23,18 +23,7 @@ fn unreferenced_rebirth(on_source: bool, hidden: bool) {
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let ((book, receipt, other), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let book = d.insert(Book { year: 2026 })?;
-            Ok((
-                book,
-                d.insert(ReceiptRow {
-                    book,
-                    number: 7,
-                    active: true,
-                })?,
-                d.insert(Book { year: 2020 })?,
-            ))
-        })
+        .act(Run::fresh(SeedReceiptAndOtherBook {}))
         .and_then(Acted::executed)
         .unwrap();
     let branches = s.branches();
@@ -43,17 +32,16 @@ fn unreferenced_rebirth(on_source: bool, hidden: bool) {
         .switch(if on_source { draft } else { MAIN })
         .unwrap();
     for active in [false, true] {
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(receipt, ReceiptRow::ACTIVE, active)
-        })
-        .unwrap();
+        s.act(Run::fresh(SetReceiptActive { receipt, active }))
+            .unwrap();
     }
     branches
         .switch(if on_source { MAIN } else { draft })
         .unwrap();
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(other, Book::YEAR, 2021)
-    })
+    s.act(Run::fresh(SetBookYear {
+        book: other,
+        year: 2021,
+    }))
     .unwrap();
     branches.switch(MAIN).unwrap();
     let lot = s.pin().unwrap().query(Lots).unwrap().rows()[0]
@@ -98,33 +86,18 @@ fn ignoring_an_unused_rebirth_never_certifies_a_later_authored_link() {
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let ((book, receipt), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let book = d.insert(Book { year: 2026 })?;
-            Ok((
-                book,
-                d.insert(ReceiptRow {
-                    book,
-                    number: 7,
-                    active: true,
-                })?,
-            ))
-        })
+        .act(Run::fresh(SeedReceipt { number: 7 }))
         .and_then(Acted::executed)
         .unwrap();
     let branches = s.branches();
     let draft = branches.create("old-lot").unwrap();
     branches.switch(MAIN).unwrap();
     for active in [false, true] {
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(receipt, ReceiptRow::ACTIVE, active)
-        })
-        .unwrap();
+        s.act(Run::fresh(SetReceiptActive { receipt, active }))
+            .unwrap();
     }
     branches.switch(draft).unwrap();
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(book, Book::YEAR, 2027)
-    })
-    .unwrap();
+    s.act(Run::fresh(SetBookYear { book, year: 2027 })).unwrap();
     let lot = s.pin().unwrap().query(Lots).unwrap().rows()[0]
         .id()
         .unwrap();
@@ -133,9 +106,7 @@ fn ignoring_an_unused_rebirth_never_certifies_a_later_authored_link() {
     let head = s.pin().unwrap().commit();
     branches.switch(draft).unwrap();
     let (_assignment, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(Allocation { book, lot })
-        })
+        .act(Run::fresh(InsertAllocation { book, lot }))
         .and_then(Acted::executed)
         .unwrap();
     branches.switch(MAIN).unwrap();

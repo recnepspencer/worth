@@ -5,9 +5,9 @@ use worth_home::BranchIntent;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::ApprovalDigest;
 use worth_query_decl::lowering::{
-    Action, Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, Latest, RawIndexProbe,
-    ReaderFold, Record, Reduced, ReleasedFold, WorthAction, WorthEntity, WorthFold, WorthIndex,
-    WorthRecord, WorthRow, WorthSettledRow,
+    Action, Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, Latest, ProgramScope,
+    RawIndexProbe, ReaderFold, Record, Reduced, ReleasedFold, WorthAction, WorthEntity, WorthFold,
+    WorthIndex, WorthRecord, WorthRow, WorthSettledRow,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
 use worth_query_runtime::{
@@ -26,7 +26,7 @@ use crate::session::{Conflict, ConflictReview, RefTransaction, Session, SessionB
 use crate::write::{ActionPlan, Draft};
 use crate::Error;
 
-impl<P> RuntimeSessionOps<P> for Session<P> {
+impl<P: ProgramScope> RuntimeSessionOps<P> for Session<P> {
     type Shown = Shown<P>;
     type ReviewedHead = ReviewedHead;
     type Disclosed<E> = DisclosedEntity<E>;
@@ -108,14 +108,13 @@ impl<P> RuntimeSessionOps<P> for Session<P> {
     fn runtime_plan_branch_action<A: WorthAction<Basis = Latest> + WorthRow>(
         &self,
         source: BranchId,
-        subject: A::Subject,
         input: A,
         intent: &BranchIntent,
     ) -> Result<Self::ActionPlan<A>, Error>
     where
         P: WorthProgram + Declares<Action, A>,
     {
-        self.plan_branch_action_inner(source, subject, input, intent)
+        self.plan_branch_action_inner(source, input, intent)
     }
 
     fn runtime_changes(&self) -> Result<ChangesDriver<Self::ChangesFrame>, Error> {
@@ -221,7 +220,7 @@ impl RuntimeReadiness for ApprovalReadiness {
     }
 }
 
-impl<P> RuntimeBranchesOps<P> for SessionBranches<'_, P> {
+impl<P: ProgramScope> RuntimeBranchesOps<P> for SessionBranches<'_, P> {
     type Review
         = ConflictReview<P>
     where
@@ -316,14 +315,13 @@ impl<P: WorthProgram> RuntimeRefTxOps<P> for RefTransaction<'_, P> {
         self,
         reviewed: &Self::Review,
         ticket: [u8; 32],
-        subject: EntityId,
         input: A,
-        draft: impl FnOnce(&mut Self::Draft<'_, A>, &A) -> Result<(), Error>,
+        apply: fn(&mut Self::Draft<'_, A>, A, &P::Resources) -> Result<(), Error>,
     ) -> Result<SignedPlanState, Error>
     where
         P: Declares<Action, A>,
     {
-        self.plan_signed_merge_inner(reviewed, ticket, subject, input, draft)
+        self.plan_signed_merge_inner(reviewed, ticket, input, apply)
     }
 }
 

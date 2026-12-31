@@ -19,8 +19,8 @@ use worth_query_ops::BreakGlassRequest;
 use worth_value::MonotonicInstant;
 
 use super::fixture::{
-    grant, open_on, part, principal, Cad, Count, Edit, Held, Part, PartCount, PartsByName, EDITOR,
-    SCOPE, VIEWER,
+    grant, open_on, principal, Cad, Count, Held, Part, PartCount, PartsByName, EDITOR, SCOPE,
+    VIEWER,
 };
 
 /// The partition only the editor is granted.
@@ -79,15 +79,21 @@ fn an_elevation_moves_every_handle_and_lapses_for_good_with_no_commit() {
         GrantTarget::Branch(MAIN),
     );
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("public", 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("public"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let (sealed, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.in_scope(SEALED).insert(part("incident", 2, 2))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: Some((SEALED).get()),
+            name: crate::suite::fixture::text("incident"),
+            x: 2,
+            y: 2,
+        }))
         .and_then(Acted::executed)
         .unwrap();
 
@@ -199,9 +205,12 @@ fn an_elevation_on_one_branch_never_follows_its_holder_onto_another() {
     let editor = home.session(editor).unwrap();
     for scope in [SCOPE, SEALED] {
         editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                w.in_scope(scope).insert(part("part", 1, 1))
-            })
+            .act(Run::fresh(crate::suite::fixture::InsertPart {
+                scope: Some((scope).get()),
+                name: crate::suite::fixture::text("part"),
+                x: 1,
+                y: 1,
+            }))
             .and_then(Acted::executed)
             .unwrap();
     }

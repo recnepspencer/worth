@@ -7,7 +7,6 @@ mod resumption;
 
 use std::sync::Mutex;
 use std::time::Duration;
-use worth_query_ops::OpsDraftExt;
 use worth_query_ops::{Dispatch, EffectPin, Probe};
 
 use worth_query_host::{Acted, HomeId, Run, TickSpan, MAIN};
@@ -17,8 +16,10 @@ use worth_query_ops::{
     MissedTicks, ReconcileOutcome, Temporal,
 };
 
-use super::effects_and_schedules::{intent, ops, ticket, Notify};
-use super::fixture::{clock, HOME};
+use super::effects_and_schedules::{
+    intent, ops, ticket, OpsNotifyOp, ScheduleActionKind, SendEffect, TemporalSpec,
+};
+use super::fixture::{clock, text, HOME};
 
 struct Provider<'a> {
     ledger: &'a worth_query_host::Home<super::effects_and_schedules::Ops>,
@@ -67,9 +68,11 @@ fn only_proven_nonexecution_permits_resend_and_terminal_outcomes_stay_settled() 
     ] {
         let clock = clock();
         let (home, session, _) = ops(&clock);
-        let row = ticket(&session);
+        let _row = ticket(&session);
         session
-            .act(Run::fresh(row, Notify {}), |w, _| w.send(&intent(22)))
+            .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
+                operation: 22,
+            })))
             .and_then(Acted::executed)
             .unwrap();
         let ledger = &home;
@@ -137,16 +140,23 @@ fn only_proven_nonexecution_permits_resend_and_terminal_outcomes_stay_settled() 
 fn forked_schedules_dispatch_only_new_intents_after_explicit_opt_in() {
     let clock = clock();
     let (home, session, _) = ops(&clock);
-    let row = ticket(&session);
+    let _row = ticket(&session);
     let every = Temporal::Interval {
         period: TickSpan::new(1_000_000).unwrap(),
         missed: MissedTicks::CollapseToOne,
     };
     session
-        .act(Run::fresh(row, Notify {}), |w, _| {
-            w.send(&intent(99))?;
-            w.schedule::<Notify>(b"notify", every)
-        })
+        .act(Run::fresh(SendEffect {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                OpsNotifyOp::SendOpsEffect { operation: 99 },
+                OpsNotifyOp::DefineSchedule {
+                    kind: ScheduleActionKind::Notify,
+                    name: text("notify"),
+                    temporal: TemporalSpec::from_temporal(every),
+                },
+            ])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
     assert!(worth_query_ops::OpsHome::new(&home)
@@ -253,10 +263,16 @@ fn redoing_an_inherited_cancellation_never_makes_it_dispatchable() {
     let (home, session, who) = ops(&clock);
     let row = ticket(&session);
     session
-        .act(Run::fresh(row, Notify {}), |w, _| {
-            w.set(row, super::effects_and_schedules::Ticket::SENT, 1)?;
-            w.send(&intent(99))
-        })
+        .act(Run::fresh(SendEffect {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                OpsNotifyOp::SetTicketSent {
+                    ticket: row,
+                    sent: 1,
+                },
+                OpsNotifyOp::SendOpsEffect { operation: 99 },
+            ])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let id = worth_query_ops::OpsHome::new(&home).due_effects(1).unwrap()[0].id();
@@ -305,11 +321,11 @@ fn redoing_an_inherited_cancellation_never_makes_it_dispatchable() {
 }
 
 fn enqueue(session: &worth_query_host::Session<super::effects_and_schedules::Ops>, operation: u64) {
-    let row = ticket(session);
+    let _row = ticket(session);
     session
-        .act(Run::fresh(row, Notify {}), |w, _| {
-            w.send(&intent(operation))
-        })
+        .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
+            operation,
+        })))
         .and_then(Acted::executed)
         .unwrap();
 }

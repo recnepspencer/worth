@@ -3,17 +3,7 @@ use super::*;
 #[test]
 fn partitioned_join_restricts_both_ends_and_retains_upstream_gaps() {
     let world = World::new();
-    let make = || {
-        world.edit(|d| {
-            let d = d.in_scope(OWNERS[0]);
-            let container = d.insert(Container { size: 1 })?;
-            let root = d.insert(Root { container })?;
-            for offset in [1, 2, 3] {
-                d.insert(step(container, offset))?;
-            }
-            Ok(root)
-        })
-    };
+    let make = || world.edit(vec![AssembleOp::SeedWindowRoot]).roots[0];
     let root = make();
     let _other = make();
     let reader = world.reader(&OWNERS);
@@ -35,7 +25,10 @@ fn partitioned_join_restricts_both_ends_and_retains_upstream_gaps() {
         BTreeSet::from([pair.left.id(), pair.right.id()])
     );
     let chain = chain(&world, OWNERS[1]);
-    world.edit(|d| d.set(chain.first, Step::OFFSET, -1));
+    world.edit(vec![AssembleOp::SetStepOffset {
+        step: chain.first,
+        offset: -1,
+    }]);
     let pin = reader.pin().unwrap();
     let (rows, gaps) = pin
         .pairs::<FindNeighbours>(worth_query_ops::PairQuery::Window {

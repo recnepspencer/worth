@@ -105,25 +105,18 @@ fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
             .unwrap();
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who)?;
-    let ((writers, payment), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let book = d.insert(Book { year: 2026 })?;
-            let mut writers = Vec::new();
-            for number in order {
-                writers.push(d.insert(Invoice {
-                    book,
-                    number,
-                    cents: 0,
-                })?);
-            }
-            let payment = d.insert(Payment {
-                book,
-                number: 1,
-                active: true,
-            })?;
-            Ok((writers, payment))
-        })
+    let mut ops = vec![LedgerOp::InsertBook { year: 2026 }];
+    for number in order {
+        ops.push(LedgerOp::InsertInvoiceOnLastBook { number, cents: 0 });
+    }
+    ops.push(LedgerOp::InsertPaymentOnLastBook {
+        number: 1,
+        active: true,
+    });
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::ops(ops)))
         .and_then(Acted::executed)?;
+    let (writers, payment) = (seeded.invoices, seeded.payments[0]);
     let entries = || {
         let view = s.pin().unwrap();
         view.query(Entries)
@@ -139,13 +132,18 @@ fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
     let opening = entries();
     let name = s.pin()?.name_of(opening[&1].id())?.unwrap();
     let advance = |step| {
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            for &writer in &writers {
-                d.set(writer, Invoice::CENTS, step)?;
-            }
-            d.set(payment, Payment::NUMBER, result)
-        })
-        .and_then(Acted::executed)
+        let mut ops: Vec<_> = writers
+            .iter()
+            .map(|&invoice| LedgerOp::SetInvoiceCents {
+                invoice,
+                cents: step,
+            })
+            .collect();
+        ops.push(LedgerOp::SetPaymentNumber {
+            payment,
+            number: result,
+        });
+        s.act(Run::fresh(Edit::ops(ops))).and_then(Acted::executed)
     };
     advance(1)?;
     let current = entries();

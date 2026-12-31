@@ -8,7 +8,9 @@ use worth_query_decl::{EntityId, Timestamp};
 use worth_query_host::{Acted, Error, PreparedPreview, Run, RunKey, Session};
 
 use super::{definition, items, numbers, vector};
-use crate::suite::effects_and_schedules::{enroll, intent, ops, ticket, Notify, Ops};
+use crate::suite::effects_and_schedules::{
+    enroll, ops, ticket, Ops, OpsNotifyOp, OpsOut, SendEffect,
+};
 use crate::suite::fixture::clock;
 
 const KEYED: &str =
@@ -56,43 +58,46 @@ impl Seen {
 }
 
 /// One door a keyed `Notify` run sending `n` effects passes.
-type Door = fn(&Session<Ops>, Option<RunKey>, EntityId, u64) -> Result<Acted<()>, Error>;
+type Door = fn(&Session<Ops>, Option<RunKey>, EntityId, u64) -> Result<Acted<OpsOut>, Error>;
+
+fn send_n(n: u64) -> SendEffect {
+    SendEffect {
+        ops: worth_query_decl::BoundedVec::new(
+            (0..n)
+                .map(|operation| OpsNotifyOp::SendOpsEffect { operation })
+                .collect(),
+        )
+        .unwrap(),
+    }
+}
 
 fn acted(
     session: &Session<Ops>,
     run: Option<worth_query_host::RunKey>,
-    subject: EntityId,
+    _subject: EntityId,
     n: u64,
-) -> Result<Acted<()>, Error> {
-    session.act(
-        {
-            let request = Run::fresh(subject, Notify {});
-            match run {
-                Some(key) => request.with_request_key(key),
-                None => request,
-            }
-        },
-        |w, _| (0..n).try_for_each(|operation| w.send(&intent(operation))),
-    )
+) -> Result<Acted<OpsOut>, Error> {
+    let request = Run::fresh(send_n(n));
+    session.act(match run {
+        Some(key) => request.with_request_key(key),
+        None => request,
+    })
 }
 
 /// The same run settled as a preview, then published.
 fn staged(
     session: &Session<Ops>,
     run: Option<worth_query_host::RunKey>,
-    subject: EntityId,
+    _subject: EntityId,
     n: u64,
-) -> Result<Acted<()>, Error> {
-    let prepared = session.prepare_preview::<_, _, _>(
-        {
-            let request = Run::fresh(subject, Notify {});
-            match run {
-                Some(key) => request.with_request_key(key),
-                None => request,
-            }
+) -> Result<Acted<OpsOut>, Error> {
+    let request = Run::fresh(send_n(n));
+    let prepared = session.prepare_preview(
+        match run {
+            Some(key) => request.with_request_key(key),
+            None => request,
         },
-        |w, _| (0..n).try_for_each(|operation| w.send(&intent(operation))),
-        |(), _| Ok(()),
+        |_, _| Ok(()),
     )?;
     match prepared {
         PreparedPreview::Settled((), staged) => session.publish_preview(staged),
@@ -141,12 +146,12 @@ fn replay_keyed(name: &str, door: Door) -> Vec<Seen> {
         let effects = rest[1];
         let request = [rest[0] as u8; 32];
         let outcome = door(session, Some(key.with_request(request)), subject, effects);
-        if let Ok(Acted::Executed((), receipt)) = &outcome {
+        if let Ok(Acted::Executed(_, receipt)) = &outcome {
             sent.extend(receipt.effects());
         }
         let index = |id: u64| sent.iter().position(|&x| x == id).expect("a sent effect");
         seen.push(match outcome {
-            Ok(Acted::Executed((), receipt)) => {
+            Ok(Acted::Executed(_, receipt)) => {
                 Seen::Executed(receipt.effects().iter().map(|&id| index(id)).collect())
             }
             Ok(Acted::Replayed { effects, .. }) => {

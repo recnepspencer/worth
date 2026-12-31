@@ -10,15 +10,15 @@ use http::StatusCode;
 use std::sync::Arc;
 use worth_query_decl::lowering::SecretSlot;
 use worth_query_decl::lowering::{
-    decode_admitted, encode_column, Action, Declares, DecodeBudget, Entity, FieldRef, WorthAction,
-    WorthEntity,
+    decode_admitted, encode_column, Action, Declares, DecodeBudget, Entity, FieldRef, Reads,
+    WorthAction, WorthEntity,
 };
 use worth_query_decl::{
     lowering::WritableField, lowering::WritesField, EntityId, EntityRef, WorthEmptyAction,
     WorthProgram,
 };
 use worth_query_host::{
-    reveal_intent, FreshAuthProof, GrantTarget, IntentDigest, KeyProvider, KmsScope, Run, Session,
+    reveal_intent, FreshAuthProof, GrantTarget, IntentDigest, KeyProvider, KmsScope, Session,
 };
 use zeroize::Zeroizing;
 
@@ -43,11 +43,12 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             + 'static,
     ) -> Result<(), Error>
     where
-        P: Declares<Entity, E> + Declares<Action, A>,
+        P: worth_query_decl::lowering::ProgramScope + Declares<Entity, E> + Declares<Action, A>,
         A: WorthAction<Basis = worth_query_decl::lowering::Latest>
             + WorthEmptyAction
-            + WritesField<E, I>,
-        E: WorthEntity + WritableField<I> + 'static,
+            + WritesField<E, I>
+            + Reads<E>,
+        E: WorthEntity + WritableField<I, A> + 'static,
         S: SecretSlot + 'static,
     {
         let authority = Arc::new(Authority {
@@ -120,11 +121,12 @@ impl Authority {
         body: &[u8],
     ) -> Result<Reply, Error>
     where
-        P: Declares<Entity, E> + Declares<Action, A>,
+        P: worth_query_decl::lowering::ProgramScope + Declares<Entity, E> + Declares<Action, A>,
         A: WorthAction<Basis = worth_query_decl::lowering::Latest>
             + WorthEmptyAction
-            + WritesField<E, I>,
-        E: WorthEntity + WritableField<I>,
+            + WritesField<E, I>
+            + Reads<E>,
+        E: WorthEntity + WritableField<I, A>,
         S: SecretSlot,
     {
         let Self { keys, kms, issue } = self;
@@ -137,9 +139,7 @@ impl Authority {
                 );
                 crate::router::acted_error(
                     session
-                        .act(Run::fresh(id, A::empty()), |d, _| {
-                            d.seal(id, field, &plain, custody)
-                        })
+                        .write_secret::<A, E, S, I>(id, field, Some(&plain), None, custody)
                         .map_err(|_| Error::Missing)?,
                 )?;
             }
@@ -147,12 +147,7 @@ impl Authority {
                 let version = keys.active_version(kms).map_err(|_| Error::Transport)?;
                 crate::router::acted_error(
                     session
-                        .act(Run::fresh(id, A::empty()), |d, _| {
-                            // Require disclosure before even a no-op rotation
-                            // can distinguish a populated slot from absence.
-                            d.read_field(id, field)?;
-                            d.rotate(id, field, custody, version)
-                        })
+                        .write_secret::<A, E, S, I>(id, field, None, Some(version), custody)
                         .map_err(|_| Error::Missing)?,
                 )?;
             }

@@ -11,7 +11,7 @@ use std::{
     sync::{Arc, Mutex, Weak},
 };
 use worth_http::{Declares, Query, WorthQuery};
-use worth_query_decl::lowering::Value;
+use worth_query_decl::lowering::{ProgramScope, Value};
 use worth_query_decl::{lowering::DisclosedField, EntityId, PurposeId, Timestamp};
 use worth_query_host::{
     DisclosedEntity, Frame, LiveDelivery, LiveStreamController, QueryPage, RelayedPage, RowDelta,
@@ -38,13 +38,13 @@ type Open<P> = dyn Fn(&[u8], &Arc<LiveStreamController<P>>, Arc<Waker>) -> Resul
 /// Evaluates one query's page, whatever its row type, and answers the
 /// fence that evaluation stands behind.
 type Poll = dyn FnMut(bool) -> Result<(Option<Snapshot>, LiveDelivery), worth_http::Error> + Send;
-pub(crate) struct Routes<P> {
+pub(crate) struct Routes<P: ProgramScope> {
     open: BTreeMap<&'static str, Box<Open<P>>>,
     /// One live watch per audience: one principal acting for two purposes
     /// may be shown different rows, so it never shares a page across them.
     audiences: BTreeMap<(EntityId, Option<PurposeId>), Weak<LiveStreamController<P>>>,
 }
-impl<P: 'static> Routes<P> {
+impl<P: ProgramScope> Routes<P> {
     pub fn new() -> Self {
         Self {
             open: BTreeMap::new(),

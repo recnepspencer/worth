@@ -12,9 +12,55 @@ pub struct Configured {
     pub offsets: BTreeSet<i64>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "assembly.configure_op")]
+#[repr(u8)]
+pub enum ConfigureOp {
+    Seed = 1,
+    SetOffsets {
+        root: EntityRef<Configured>,
+        offsets: Vec<i64>,
+    } = 2,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "assembly.configure", writes(Container, Configured, Step))]
-pub struct Configure {}
+pub struct Configure {
+    pub op: ConfigureOp,
+}
+
+impl<P: ProgramScope> worth_query_host::InstalledAction<P> for Configure
+where
+    P: Declares<Entity, Container> + Declares<Entity, Configured> + Declares<Entity, Step>,
+{
+    type Output = Option<EntityRef<Configured>>;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut worth_query_host::Draft<'_, P, Self>,
+        input: Self,
+        _: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        match input.op {
+            ConfigureOp::Seed => {
+                let container = d.insert(Container { size: 1 })?;
+                d.insert(Step {
+                    container,
+                    offset: 0,
+                    cost: 0,
+                })?;
+                Ok(Some(d.insert(Configured {
+                    container,
+                    offsets: BTreeSet::new(),
+                })?))
+            }
+            ConfigureOp::SetOffsets { root, offsets } => {
+                d.set(root, Configured::OFFSETS, offsets.into_iter().collect())?;
+                Ok(None)
+            }
+        }
+    }
+}
 
 // Keep the stored names and all inputs identical across the three programs.
 macro_rules! installation {
@@ -74,22 +120,14 @@ fn seed(disk: &RamDisk) -> (Home<original::Program>, EntityRef<Configured>) {
     let root = home
         .session(who)
         .unwrap()
-        .act(Run::fresh(who, Configure {}), |d, _| {
-            let container = d.insert(Container { size: 1 })?;
-            d.insert(Step {
-                container,
-                offset: 0,
-                cost: 0,
-            })?;
-            d.insert(Configured {
-                container,
-                offsets: BTreeSet::new(),
-            })
-        })
+        .act(Run::fresh(Configure {
+            op: ConfigureOp::Seed,
+        }))
         .unwrap()
         .executed()
         .unwrap()
-        .0;
+        .0
+        .unwrap();
     (home, root)
 }
 
@@ -124,9 +162,12 @@ fn path_fields_rebuild_empty_and_multi_member_additive_sets() {
         (vec![2, 9], 11),
         (vec![], 0),
     ] {
-        s.act(Run::fresh(who, Configure {}), |d, _| {
-            d.set(root, Configured::OFFSETS, members.iter().copied().collect())
-        })
+        s.act(Run::fresh(Configure {
+            op: ConfigureOp::SetOffsets {
+                root,
+                offsets: members,
+            },
+        }))
         .unwrap()
         .executed()
         .unwrap();
@@ -147,7 +188,7 @@ fn unchanged_versions_reopen_the_same_position_without_execution() {
     assert_eq!(runs.load(Ordering::Relaxed), 0);
 }
 
-fn refuses_changed_version<P>(
+fn refuses_changed_version<P: worth_query_decl::lowering::ProgramScope>(
     install: impl Fn(&RamDisk, Arc<AtomicUsize>) -> Result<Home<P>, Error>,
 ) {
     let disk = RamDisk::new();

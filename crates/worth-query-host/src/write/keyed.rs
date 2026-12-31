@@ -62,9 +62,8 @@ impl RunKey {
         Self::windowed(Timestamp::from_unix_micros(micros), raw)
     }
 
-    /// Bind additional inputs, including closure captures. A latest run
-    /// already binds its typed input. A reviewed-head call must supply a
-    /// digest whenever its declaration has fields.
+    /// Bind an extra caller-chosen request digest alongside the action's
+    /// canonical typed input (which every keyed run already binds).
     #[must_use]
     pub const fn with_request(mut self, digest: [u8; 32]) -> Self {
         self.request = Some(digest);
@@ -74,16 +73,7 @@ impl RunKey {
     pub(crate) fn reviewed<A: worth_query_decl::lowering::WorthAction>(
         self,
     ) -> Result<super::Repeat, Error> {
-        let payload = match &self.request {
-            Some(bytes) => bytes.as_slice(),
-            None if A::ACTION.field_decls().is_empty() => &[],
-            None => {
-                return Err(Error::unsupported(
-                    A::ACTION.name(),
-                    "reviewed input without a request digest",
-                ))
-            }
-        };
+        let payload = self.request.as_ref().map_or(&[][..], |b| b.as_slice());
         let request = worth_id::derive(
             worth_id::Domain::KeyedReceipt,
             &[
@@ -146,8 +136,15 @@ impl<E: From<Error>> Refused<E> {
 /// Runs `write` as admitted `action` under idempotency `key` for
 /// `request`. Only latest actions can retry on movement. Staged writes
 /// hand the settlement to the caller for separate publication.
-pub(super) fn run<P, A, R, T: From<Acted<R>>, E: From<Error>>(
+pub(super) fn run<
+    P: worth_query_decl::lowering::ProgramScope,
+    A,
+    R,
+    T: From<Acted<R>>,
+    E: From<Error>,
+>(
     core: &Arc<Core>,
+    resources: &P::Resources,
     (branch, actor): (BranchId, Reader),
     (key, request, reviewed): (RunKey, [u8; 32], Option<&crate::ReviewedHead>),
     action: &ActionRun,
@@ -173,7 +170,7 @@ pub(super) fn run<P, A, R, T: From<Acted<R>>, E: From<Error>>(
         let outcome = core.rel.run_with_key(run, |tx: &mut Tx| {
             attempts = attempts.saturating_add(1);
             let view = basis.insert(tx.view()?);
-            let drafted = action.draft(core, (tx, &*view), &mut *write);
+            let drafted = action.draft(core, (tx, &*view), resources, &mut *write);
             drafted.map_err(Refused::Caller)
         });
         let acted = match outcome? {

@@ -6,7 +6,9 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
     WorthEntity, WorthGroup, WorthProducer,
 };
-use worth_query_host::{Acted, ChargedBytes, Home, Run, SnapshotRead, Work};
+use worth_query_host::{
+    Acted, ChargedBytes, Draft, Error, Home, InstalledAction, Run, SnapshotRead, Work,
+};
 use worth_query_open::{ProducerStop, RamDisk, RamMedia};
 use worth_query_ops::MeterReading;
 use worth_query_ops::OpsDraftAdvancedExt;
@@ -79,9 +81,190 @@ pub struct Review;
 #[worth(name="balance.publish", subject=Bucket, output=u64, shares(Closed),
     reads(Entry::{POSITION, AMOUNT}, Book::{BASIS,REFRESH}))]
 pub struct Publish;
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "balance.op")]
+#[repr(u8)]
+pub enum BalanceOp {
+    SeedPricingRetry = 1,
+    SeedPricingPair = 2,
+    SeedIsolationMain = 3,
+    SeedTwoBooks = 4,
+    InsertStep {
+        book: EntityRef<Book>,
+        position: u64,
+        amount: u64,
+    } = 5,
+    SetStepPosition {
+        step: EntityRef<Step>,
+        position: u64,
+    } = 6,
+    SetStepAmount {
+        step: EntityRef<Step>,
+        amount: u64,
+    } = 7,
+    DeleteStep {
+        step: EntityRef<Step>,
+    } = 8,
+    SetBookBasis {
+        book: EntityRef<Book>,
+        basis: u64,
+    } = 9,
+    SetBookRefresh {
+        book: EntityRef<Book>,
+        refresh: u64,
+    } = 10,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct BalanceOut {
+    pub books: Vec<EntityRef<Book>>,
+    pub steps: Vec<EntityRef<Step>>,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "balance.edit", writes(Book, Step))]
-pub struct Edit {}
+pub struct Edit {
+    pub limit_units: Option<u64>,
+    pub limit_bytes: Option<u64>,
+    pub cancel: bool,
+    pub ops: worth_query_decl::BoundedVec<BalanceOp, 4096>,
+}
+
+impl Edit {
+    pub fn ops(ops: Vec<BalanceOp>) -> Self {
+        Self {
+            limit_units: None,
+            limit_bytes: None,
+            cancel: false,
+            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+        }
+    }
+
+    pub fn one(op: BalanceOp) -> Self {
+        Self::ops(vec![op])
+    }
+}
+
+impl<P> InstalledAction<P> for Edit
+where
+    P: worth_query_decl::lowering::ProgramScope
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Book>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Step>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, Edit>,
+{
+    type Output = BalanceOut;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut Draft<'_, P, Self>,
+        input: Self,
+        _resources: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        if let (Some(units), Some(bytes)) = (input.limit_units, input.limit_bytes) {
+            let source = CancellationSource::new();
+            if input.cancel {
+                source.cancel();
+            }
+            d.limit_settlement(budget(units, bytes), source.token());
+        }
+        let mut out = BalanceOut::default();
+        for op in input.ops.as_slice().iter().cloned() {
+            match op {
+                BalanceOp::SeedPricingRetry => {
+                    let book = d.insert(Book {
+                        basis: 1,
+                        refresh: 0,
+                    })?;
+                    out.books.push(book);
+                    for amount in [1, 2] {
+                        out.steps.push(d.insert(Step {
+                            book,
+                            position: 0,
+                            amount,
+                        })?);
+                    }
+                }
+                BalanceOp::SeedPricingPair => {
+                    let book = d.insert(Book {
+                        basis: 1,
+                        refresh: 0,
+                    })?;
+                    out.books.push(book);
+                    for amount in [3, 4] {
+                        out.steps.push(d.insert(Step {
+                            book,
+                            position: 0,
+                            amount,
+                        })?);
+                    }
+                }
+                BalanceOp::SeedIsolationMain => {
+                    let book = d.insert(Book {
+                        basis: 1,
+                        refresh: 0,
+                    })?;
+                    out.books.push(book);
+                    for (position, amount) in [(0, 10), (1, 2), (2, 3), (10, 0), (11, 0)] {
+                        out.steps.push(d.insert(Step {
+                            book,
+                            position,
+                            amount,
+                        })?);
+                    }
+                }
+                BalanceOp::SeedTwoBooks => {
+                    let left = d.insert(Book {
+                        basis: 2,
+                        refresh: 0,
+                    })?;
+                    let right = d.insert(Book {
+                        basis: 2,
+                        refresh: 0,
+                    })?;
+                    out.books.push(left);
+                    out.books.push(right);
+                    d.insert(Step {
+                        book: right,
+                        position: 0,
+                        amount: 8,
+                    })?;
+                    out.steps.push(d.insert(Step {
+                        book: left,
+                        position: 0,
+                        amount: 8,
+                    })?);
+                }
+                BalanceOp::InsertStep {
+                    book,
+                    position,
+                    amount,
+                } => {
+                    out.steps.push(d.insert(Step {
+                        book,
+                        position,
+                        amount,
+                    })?);
+                }
+                BalanceOp::SetStepPosition { step, position } => {
+                    d.set(step, Step::POSITION, position)?;
+                }
+                BalanceOp::SetStepAmount { step, amount } => {
+                    d.set(step, Step::AMOUNT, amount)?;
+                }
+                BalanceOp::DeleteStep { step } => {
+                    d.delete(step)?;
+                }
+                BalanceOp::SetBookBasis { book, basis } => {
+                    d.set(book, Book::BASIS, basis)?;
+                }
+                BalanceOp::SetBookRefresh { book, refresh } => {
+                    d.set(book, Book::REFRESH, refresh)?;
+                }
+            }
+        }
+        Ok(out)
+    }
+}
 worth_program! {
     pub struct Ledger;
     name:"balance.ledger",
@@ -293,24 +476,12 @@ fn assert_retry_refuses(calculate: Calculation) {
         let s = home.session(who).unwrap();
         let head = s.pin().unwrap().commit();
         let result = s
-            .act(Run::fresh(who, Edit {}), |d, _| {
-                d.limit_settlement(
-                    budget(COST + COST / 2, 1 << 20),
-                    CancellationSource::new().token(),
-                );
-                let book = d.insert(Book {
-                    basis: 1,
-                    refresh: 0,
-                })?;
-                for amount in [1, 2] {
-                    d.insert(Step {
-                        book,
-                        position: 0,
-                        amount,
-                    })?;
-                }
-                Ok(())
-            })
+            .act(Run::fresh(Edit {
+                limit_units: Some(COST + COST / 2),
+                limit_bytes: Some(1 << 20),
+                cancel: false,
+                ops: worth_query_decl::BoundedVec::new(vec![BalanceOp::SeedPricingRetry]).unwrap(),
+            }))
             .and_then(Acted::executed);
         let stop = result.err().and_then(|e| e.interruption());
         assert_eq!(
@@ -340,23 +511,11 @@ fn assert_reopened_hit(calculate: Calculation, new_position: u64) {
             let home = pricing(&disk, policy, calculate);
             let who = principal(&home, "writer", OWNER);
             let s = home.session(who).unwrap();
-            let (pair, _) = s
-                .act(Run::fresh(who, Edit {}), |d, _| {
-                    let book = d.insert(Book {
-                        basis: 1,
-                        refresh: 0,
-                    })?;
-                    let mut insert = |amount| {
-                        d.insert(Step {
-                            book,
-                            position: 0,
-                            amount,
-                        })
-                    };
-                    Ok([insert(3)?, insert(4)?])
-                })
+            let (out, _) = s
+                .act(Run::fresh(Edit::one(BalanceOp::SeedPricingPair)))
                 .and_then(Acted::executed)
                 .unwrap();
+            let pair = [out.steps[0], out.steps[1]];
             drop(s);
             worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
             drop(home);
@@ -365,11 +524,20 @@ fn assert_reopened_hit(calculate: Calculation, new_position: u64) {
             let s = home.session(who).unwrap();
             let other = 1 - holder;
             let basis = [3, 4][holder];
-            s.act(Run::fresh(who, Edit {}), |d, _| {
-                d.set(pair[holder], Step::POSITION, 1)?;
-                d.set(pair[other], Step::POSITION, new_position)?;
-                d.set(pair[other], Step::AMOUNT, basis)
-            })
+            s.act(Run::fresh(Edit::ops(vec![
+                BalanceOp::SetStepPosition {
+                    step: pair[holder],
+                    position: 1,
+                },
+                BalanceOp::SetStepPosition {
+                    step: pair[other],
+                    position: new_position,
+                },
+                BalanceOp::SetStepAmount {
+                    step: pair[other],
+                    amount: basis,
+                },
+            ])))
             .and_then(Acted::executed)
             .unwrap();
             let pin = s.pin().unwrap();

@@ -22,7 +22,7 @@ impl AdmissionWorld for Shopfront {
             false => JobAuthority::Workload(self.principal),
         };
         self.asked += 1;
-        self.ask::<Sync>(self.asked, authority)?;
+        self.ask(self.asked, authority, false)?;
         Ok(self.drain()?.is_some())
     }
 

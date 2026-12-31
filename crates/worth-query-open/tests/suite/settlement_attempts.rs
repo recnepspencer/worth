@@ -10,11 +10,11 @@ use worth_query_ops::{AttemptStats, Attempts};
 use worth_relational::ProducerDefect;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthAction,
-    WorthEntity, WorthProducer, WorthQuery,
+    worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthEntity,
+    WorthProducer, WorthQuery,
 };
 use worth_query_host::{
-    Acted, BranchId, ChargedBytes, Error, Home, HomeId, PreparedPreview, Run, Session,
+    Acted, BranchId, ChargedBytes, Draft, Error, Home, HomeId, PreparedPreview, Run, Session,
     SnapshotRead, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
@@ -52,16 +52,47 @@ pub struct Insured;
 #[worth(name = "depot.bays", from = Bay, public, order_by(pallets))]
 pub struct Bays;
 
-#[derive(WorthAction)]
-#[worth(name = "depot.move", writes(Bay))]
-pub struct Move {}
+#[worth_query_host::action(name = "depot.program.seed_bays", writes(Bay))]
+pub fn seed_bays(
+    d: &mut Draft<'_, Depot, SeedBays>,
+) -> Result<(EntityRef<Bay>, EntityRef<Bay>), Error> {
+    Ok((
+        d.insert(Bay {
+            pallets: 1,
+            value: 5,
+        })?,
+        d.insert(Bay {
+            pallets: 2,
+            value: 6,
+        })?,
+    ))
+}
+
+#[worth_query_host::action(name = "depot.program.set_bay_pallets", writes(Bay::PALLETS))]
+pub fn set_bay_pallets(
+    d: &mut Draft<'_, Depot, SetBayPallets>,
+    row: EntityRef<Bay>,
+    value: u64,
+) -> Result<(), Error> {
+    d.set(row, Bay::PALLETS, value)
+}
+
+#[worth_query_host::action(name = "depot.program.set_bay_value_and_pallets", writes(Bay))]
+pub fn set_bay_value_and_pallets(
+    d: &mut Draft<'_, Depot, SetBayValueAndPallets>,
+    row: EntityRef<Bay>,
+    pallets: u64,
+) -> Result<(), Error> {
+    d.set(row, Bay::VALUE, pallets)?;
+    d.set(row, Bay::PALLETS, pallets)
+}
 
 worth_program! {
     pub struct Depot;
     name: "depot.program",
 
 
-    declare: [Bay, Busy, Insured, Move, Bays],
+    declare: [Bay, Busy, Insured, Bays, SeedBays, SetBayPallets, SetBayValueAndPallets],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -114,19 +145,10 @@ fn world() -> World {
     let script = Script::default();
     let home = open(&RamDisk::new(), &script);
     let session = home.session(principal(&home, "keeper", OWNER)).unwrap();
-    let ((bay, other), _) = act(&session, |d| {
-        Ok((
-            d.insert(Bay {
-                pallets: 1,
-                value: 5,
-            })?,
-            d.insert(Bay {
-                pallets: 2,
-                value: 6,
-            })?,
-        ))
-    })
-    .unwrap();
+    let ((bay, other), _) = session
+        .act(Run::fresh(SeedBays {}))
+        .and_then(Acted::executed)
+        .unwrap();
     World {
         home,
         session,
@@ -136,22 +158,15 @@ fn world() -> World {
     }
 }
 
-type Draft<'a> = worth_query_host::Draft<'a, Depot, Move>;
-
-fn act<T>(
-    session: &Session<Depot>,
-    mut write: impl FnMut(&mut Draft<'_>) -> Result<T, Error>,
-) -> Result<(T, worth_query_host::Committed), Error> {
-    session
-        .act(Run::fresh(session.principal(), Move {}), |draft, _| {
-            write(draft)
-        })
-        .and_then(Acted::executed)
-}
-
 impl World {
     fn put(&self, bay: EntityRef<Bay>, pallets: u64) -> Result<(), Error> {
-        act(&self.session, |d| d.set(bay, Bay::PALLETS, pallets)).map(drop)
+        self.session
+            .act(Run::fresh(SetBayPallets {
+                row: bay,
+                value: pallets,
+            }))
+            .and_then(Acted::executed)
+            .map(drop)
     }
 
     /// A branch whose only change is the first bay's pallets, beside a main
@@ -255,9 +270,11 @@ fn a_prepared_commit_counts_a_preview_and_publishing_it_nothing() {
     let session = &world.session;
     let (staged, delta, runs) = world.counted(|| {
         session
-            .prepare_preview::<_, _, _>(
-                Run::fresh(session.principal(), Move {}),
-                |d, _| d.set(world.bay, Bay::PALLETS, 60),
+            .prepare_preview(
+                Run::fresh(SetBayPallets {
+                    row: world.bay,
+                    value: 60,
+                }),
                 |(), head| head.output::<Busy>(world.bay),
             )
             .and_then(PreparedPreview::settled)
@@ -288,13 +305,13 @@ fn a_prepared_commit_counts_a_preview_and_publishing_it_nothing() {
 fn a_gestures_frames_count_apart_and_its_adoption_runs_nothing() {
     let world = world();
     let gesture = world.session.begin_gesture().unwrap();
-    let who = world.session.principal();
     for pallets in [55, 60] {
         let (_, delta, runs) = world.counted(|| {
             gesture
-                .act(Run::fresh(who, Move {}), |d, _| {
-                    d.set(world.bay, Bay::PALLETS, pallets)
-                })
+                .act(Run::fresh(SetBayPallets {
+                    row: world.bay,
+                    value: pallets,
+                }))
                 .and_then(Acted::executed)
                 .unwrap()
         });

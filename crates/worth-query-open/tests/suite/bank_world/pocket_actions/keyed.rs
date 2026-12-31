@@ -4,9 +4,8 @@ use super::super::super::{
     directory_open::in_directory,
     fixture::{clock, HOME},
 };
-use super::super::program::{member, Reserve, TELLER};
-use super::{add, allocation, open_account, open_hub, pair, Account, Bank, ByPocket, NORTH};
-use crate::suite::bank_world::program::Pockets;
+use super::super::program::{member, AllocSpec, BankHooks, Reserve, TELLER};
+use super::{add, open_account, open_hub, pair, Account, Bank, NORTH};
 use std::{
     fs,
     path::Path,
@@ -19,38 +18,31 @@ use std::{
 use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::{Acted, Run, RunKey, Session};
 use worth_query_open::{CursorKey, FsMedia, HomeConfig};
-use worth_query_ops::OpsDraftAdvancedExt;
 use worth_store::{
     AchievedDurability, Error, Media, MediaCounterObserver, SyncStrength, WriterLease,
 };
 
-fn reserve(session: &Session<Bank>, owner: EntityRef<Account>) -> Acted<i128> {
+fn reserve(session: &Session<Bank>, owner: EntityRef<Account>) -> Acted<Option<i128>> {
     let run = Some(RunKey::unbounded([7; 32]).with_request([60; 32]));
     session
-        .act(
-            {
-                let request = Run::fresh(owner, Reserve {});
-                match run {
-                    Some(key) => request.with_request_key(key),
-                    None => request,
-                }
-            },
-            |w, _| {
-                assert_eq!(
-                    w.staged_total::<ByPocket>(
-                        &worth_query_decl::lowering::GroupRef::<Pockets>::new(owner, (7,))
-                    )?
-                    .sum(),
-                    100
-                );
-                w.insert(allocation(owner, 7, -60))?;
-                w.send(&crate::suite::bank_world::program::BankNotice { operation: 60 })?;
-                Ok(w.staged_total::<ByPocket>(
-                    &worth_query_decl::lowering::GroupRef::<Pockets>::new(owner, (7,)),
-                )?
-                .sum())
-            },
-        )
+        .act({
+            let request = Run::fresh(Reserve {
+                owner,
+                summary: None,
+                allocations: worth_query_decl::BoundedVec::new(vec![AllocSpec {
+                    account: owner,
+                    pocket: 7,
+                    usd_cents: -60,
+                }])
+                .unwrap(),
+                notice_operation: Some(60),
+                check_initial_sum: Some(100),
+            });
+            match run {
+                Some(key) => request.with_request_key(key),
+                None => request,
+            }
+        })
         .unwrap()
 }
 
@@ -67,6 +59,7 @@ fn writer(path: &Path, after: bool) -> ! {
     };
     let (home, _) =
         super::super::program::pricing(worth_query_open::HomeBuilder::<Bank>::new(media, config()))
+            .provide(BankHooks::default())
             .open()
             .unwrap();
     let teller = member(&home, "teller", TELLER);
@@ -111,6 +104,7 @@ fn retry_after_wal_uncertainty_recovers_one_hold_and_one_effect() {
                     FsMedia::open(path).unwrap(),
                     config(),
                 ))
+                .provide(BankHooks::default())
                 .open()
                 .unwrap();
             assert!(report.from_checkpoint);
@@ -133,7 +127,9 @@ fn retry_after_wal_uncertainty_recovers_one_hold_and_one_effect() {
                 usize::from(cut == "after")
             );
             match (cut, reserve(&teller, owner)) {
-                ("before", Acted::Executed(40, receipt)) => assert_eq!(receipt.effects().len(), 1),
+                ("before", Acted::Executed(Some(40), receipt)) => {
+                    assert_eq!(receipt.effects().len(), 1)
+                }
                 ("after", Acted::Replayed { effects, .. }) => assert_eq!(effects.len(), 1),
                 other => panic!("wrong recovered decision {other:?}"),
             }

@@ -19,35 +19,78 @@
 use crate::record::uploads::RunUploads;
 use crate::record::{RunControl, RunState};
 use worth_query_decl::lowering::{Declares, Entity, WorthAction, Writes};
+use worth_query_decl::{EntityRef, PurposeId};
 use worth_query_host::{Draft, GrantTarget, Stamp};
-use worth_query_ops::{OpsGovernanceTxExt, OpsSessionExt, Supplying};
+use worth_query_ops::{OpsGovernanceTxExt, OpsSessionExt, PlatformRecordGrant, PlatformSupply};
 
-use crate::admit::{opened, Fence};
+use crate::admit::{opened, Fence, SupplyWriter};
 use crate::host::Inner;
 use crate::intake_records::{hex, job_attempt, job_intake};
 
-use crate::staging::Intake;
-use crate::uploads::JobBlobs;
+use crate::staging::{Intake, Intakes};
 use crate::{
     Error, JobAdmission, JobAuthority, JobId, JobProgram, JobRun, StagingPolicy, WorthJob,
 };
 
+struct StagedSupply<'a, P: JobProgram, J: WorthJob, S, W> {
+    intakes: &'a Intakes<P>,
+    intake: &'a Intake,
+    fence: &'a Fence<'a, J>,
+    purpose: Option<PurposeId>,
+    writer: &'a mut W,
+    _marker: std::marker::PhantomData<fn(&S)>,
+}
+
+impl<P, J, S, W> PlatformSupply<P> for StagedSupply<'_, P, J, S, W>
+where
+    P: JobProgram + Declares<Entity, J::Answer>,
+    J: WorthJob,
+    S: WorthAction + Writes<J::Answer>,
+    W: SupplyWriter<P, J, S>,
+{
+    type Answer = J::Answer;
+    type Action = S;
+    type Output = ();
+    type Refusal = Error;
+
+    fn row(&self) -> EntityRef<Self::Answer> {
+        self.fence.row
+    }
+
+    fn apply(
+        &mut self,
+        d: &mut Draft<'_, P, Self::Action>,
+        grant: &PlatformRecordGrant<P>,
+    ) -> Result<(), Error> {
+        if self.intakes.has_landed(self.intake)? {
+            return Ok(());
+        }
+        if let Some(run) = opened(d, self.fence, grant)? {
+            d.require(worth_query_host::Precondition::GrantStands {
+                subject: self.intake.agent,
+                target: GrantTarget::Branch(self.intake.branch),
+                grant: self.intake.grant,
+                purpose: self.purpose,
+            })?;
+            self.fence.supply(d, &run, grant, self.writer)?;
+        }
+        Ok(())
+    }
+}
+
 impl<P: JobProgram> Inner<P> {
-    /// Lands `write` of the fenced attempt on its intake under `policy`,
+    /// Lands `writer` of the fenced attempt on its intake under `policy`,
     /// then ends the job quarantined there.
-    pub(crate) fn quarantine<J: WorthJob, S>(
+    pub(crate) fn quarantine<J: WorthJob, S, W>(
         &self,
         policy: StagingPolicy,
         fence: &Fence<'_, J>,
-        write: &mut impl FnMut(
-            &mut Draft<'_, P, S>,
-            Supplying<J::Answer>,
-            &JobBlobs,
-        ) -> Result<(), Error>,
+        writer: &mut W,
     ) -> Result<JobAdmission, Error>
     where
         P: Declares<Entity, J::Answer>,
         S: WorthAction + Writes<J::Answer>,
+        W: SupplyWriter<P, J, S>,
     {
         let (token, attempt) = (fence.token, fence.attempt);
         self.intakes
@@ -57,7 +100,7 @@ impl<P: JobProgram> Inner<P> {
         let intake = self
             .intakes
             .intake(policy, token.agent(), token.origin(), name)?;
-        let acted = match self.stage::<J, S>(fence, &intake, write) {
+        let acted = match self.stage::<J, S, W>(fence, &intake, writer) {
             Ok(()) => self.record(fence, &intake),
             // A retry that recorded this same result meanwhile closed the
             // intake to its agent, so only the job's record can say that the
@@ -114,41 +157,33 @@ impl<P: JobProgram> Inner<P> {
     /// earlier call's landed there already. The answer line lets the draft
     /// commit only on the head it opened at, so an intake found unmoved
     /// after that is still at its fork head when the commit lands.
-    fn stage<J: WorthJob, S>(
+    fn stage<J: WorthJob, S, W>(
         &self,
         fence: &Fence<'_, J>,
         intake: &Intake,
-        write: &mut impl FnMut(
-            &mut Draft<'_, P, S>,
-            Supplying<J::Answer>,
-            &JobBlobs,
-        ) -> Result<(), Error>,
+        writer: &mut W,
     ) -> Result<(), Error>
     where
         P: Declares<Entity, J::Answer>,
         S: WorthAction + Writes<J::Answer>,
+        W: SupplyWriter<P, J, S>,
     {
         let token = fence.token;
         let session = self.home.session(token.agent())?;
         let session = session.with_purpose(Some(J::PURPOSE));
         session.branches().switch(intake.branch)?;
-        let on = GrantTarget::Branch(intake.branch);
         let purpose = Some(token.purpose());
-        let acted = session.try_supply::<J::Answer, S, _, Error>(&self.grant, fence.row, |d| {
-            if self.intakes.has_landed(intake)? {
-                return Ok(());
-            }
-            if let Some(run) = opened(d, fence, &self.grant)? {
-                d.require(worth_query_host::Precondition::GrantStands {
-                    subject: intake.agent,
-                    target: on,
-                    grant: intake.grant,
-                    purpose,
-                })?;
-                fence.supply(d, &run, &self.grant, write)?;
-            }
-            Ok(())
-        })?;
+        let acted = session.try_supply(
+            &self.grant,
+            StagedSupply {
+                intakes: &self.intakes,
+                intake,
+                fence,
+                purpose,
+                writer,
+                _marker: std::marker::PhantomData,
+            },
+        )?;
         acted.executed()?;
         Ok(())
     }

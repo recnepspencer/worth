@@ -16,9 +16,9 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeRows, Violation,
-    WorthAction, WorthEntity, WorthProgram,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthProgram,
 };
-use worth_query_host::{Acted, CommitId, Draft, Error, Home, Run, Session};
+use worth_query_host::{Acted, CommitId, Draft, Error, Home, InstalledAction, Run, Session};
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, RamDisk, RamMedia};
 
 use super::fixture::{clock, principal, refused_by, HOME, OWNER};
@@ -37,9 +37,69 @@ pub struct Item {
     pub weight: i64,
 }
 
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "lot.stock_op")]
+#[repr(u8)]
+pub enum StockOp {
+    InsertLot {
+        code: i64,
+    } = 1,
+    InsertItem {
+        lot: EntityRef<Lot>,
+        slot: u16,
+        kind: i64,
+        weight: i64,
+    } = 2,
+    SetItemWeight {
+        item: EntityRef<Item>,
+        weight: i64,
+    } = 3,
+    DeleteItem {
+        item: EntityRef<Item>,
+    } = 4,
+}
+
+#[derive(Debug, Default)]
+pub struct StockOut {
+    pub lots: Vec<EntityRef<Lot>>,
+    pub items: Vec<EntityRef<Item>>,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "lot.stock", writes(Lot, Item))]
-pub struct Stock {}
+pub struct Stock {
+    pub op: StockOp,
+}
+
+impl<P: worth_query_decl::lowering::ProgramScope> InstalledAction<P> for Stock
+where
+    P: Declares<Entity, Lot> + Declares<Entity, Item>,
+{
+    type Output = StockOut;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut Draft<'_, P, Self>,
+        input: Self,
+        _: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let mut out = StockOut::default();
+        match input.op {
+            StockOp::InsertLot { code } => out.lots.push(d.insert(Lot { code })?),
+            StockOp::InsertItem {
+                lot,
+                slot,
+                kind,
+                weight,
+            } => out
+                .items
+                .push(d.insert_owned(lot, Item { slot, kind, weight })?),
+            StockOp::SetItemWeight { item, weight } => d.set(item, Item::WEIGHT, weight)?,
+            StockOp::DeleteItem { item } => d.delete(item)?,
+        }
+        Ok(out)
+    }
+}
 
 pub const KINDS: &str = "lot.kinds";
 pub const LOAD: &str = "lot.load";
@@ -182,15 +242,13 @@ fn opened(disk: &RamDisk, limits: Limits) -> Result<Home<Lots>, Error> {
     .map(|(home, _)| home)
 }
 
-/// Runs `write` as one stocking commit on the session's branch.
-pub fn stock<P: WorthProgram + Declares<Action, Stock>, T>(
-    session: &Session<P>,
-    mut write: impl FnMut(&mut Draft<'_, P, Stock>) -> Result<T, Error>,
-) -> Result<(T, CommitId), Error> {
+/// Runs `op` as one stocking commit on the session's branch.
+pub fn stock<P>(session: &Session<P>, op: StockOp) -> Result<(StockOut, CommitId), Error>
+where
+    P: WorthProgram + Declares<Action, Stock> + Declares<Entity, Lot> + Declares<Entity, Item>,
+{
     session
-        .act(Run::fresh(session.principal(), Stock {}), |draft, _| {
-            write(draft)
-        })
+        .act(Run::fresh(Stock { op }))
         .and_then(Acted::executed)
         .map(|(value, committed)| (value, committed.commit().unwrap()))
 }
@@ -199,7 +257,10 @@ pub fn lot<P>(session: &Session<P>) -> EntityRef<Lot>
 where
     P: WorthProgram + Declares<Action, Stock> + Declares<Entity, Lot> + Declares<Entity, Item>,
 {
-    stock(session, |w| w.insert(Lot { code: 7 })).unwrap().0
+    stock(session, StockOp::InsertLot { code: 7 })
+        .unwrap()
+        .0
+        .lots[0]
 }
 
 pub fn item(slot: u16, kind: i64, weight: i64) -> Item {
@@ -216,10 +277,16 @@ where
     P: WorthProgram + Declares<Action, Stock> + Declares<Entity, Lot> + Declares<Entity, Item>,
 {
     let Item { slot, kind, weight } = item;
-    // A contended run is retried, so each attempt builds its own row.
-    stock(session, |w| {
-        w.insert_owned(lot, Item { slot, kind, weight })
-    })
+    let (out, commit) = stock(
+        session,
+        StockOp::InsertItem {
+            lot,
+            slot,
+            kind,
+            weight,
+        },
+    )?;
+    Ok((out.items[0], commit))
 }
 
 pub fn foreign<T: std::fmt::Debug>(outcome: Result<T, Error>) {

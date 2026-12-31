@@ -7,15 +7,13 @@ use std::process::Command;
 use std::time::Duration;
 
 use cad_graph_court::allocations_during;
-use worth_query_decl::{EntityRef, InlineBytes};
+use worth_query_decl::EntityRef;
 use worth_query_host::{HomeId, SnapshotRead, MAIN};
 use worth_query_open::{Clock, DirectoryMode, FsMedia, SystemClock};
-use worth_query_ops::OpsDraftAdvancedExt;
 
 use super::program::{
-    config_of, directory, edit, principal, scratch, shell, sweep, sweep_solid, text, wrap_cut,
-    wrap_cut_solid, AssemblyPart, PartNote, PartSheet, Quote, SweepSolver, WrapCutSolver, ENGINEER,
-    MIB,
+    config_of, directory, principal, scratch, sweep_solid, text, wrap_cut_solid, Quote,
+    SweepSolver, WrapCutSolver, ENGINEER, MIB,
 };
 use super::scaling::{assert_scaling, small_costs, Disk};
 
@@ -82,63 +80,65 @@ fn a_large_cad_home_records_its_reopen_fork_and_commit_ceiling() {
     let home = directory(&dir, DirectoryMode::CreateOnly);
     let engineer = principal(&home, "engineer", ENGINEER);
     let session = home.session(engineer).unwrap();
-    let cost = InlineBytes::new(vec![7; 64]).unwrap();
     let mut quotes: Vec<EntityRef<Quote>> = Vec::with_capacity(ROWS);
     for batch in 0..ROWS / ROWS_PER_COMMIT {
-        let rows = batch * ROWS_PER_COMMIT..(batch + 1) * ROWS_PER_COMMIT;
+        let start = (batch * ROWS_PER_COMMIT) as u32;
+        let end = ((batch + 1) * ROWS_PER_COMMIT) as u32;
         quotes.extend(
-            edit(&session, |d| {
-                let mut ids = Vec::with_capacity(ROWS_PER_COMMIT);
-                for at in rows.clone() {
-                    let name = text(&format!("quote_{at}"));
-                    ids.push(d.insert(Quote {
-                        name,
-                        cost: cost.clone(),
-                    })?);
-                }
-                Ok(ids)
-            })
-            .unwrap(),
+            super::program::run_action(&session, super::program::InsertQuotesBatch { start, end })
+                .unwrap(),
         );
     }
     // Both derived solids, the cut named and noted under its disclosure.
-    let (swept, cut) = edit(&session, |d| {
-        let swept = d.insert(sweep("sweep_3"))?;
-        let cut = d.insert(wrap_cut("wrap_cut_34", 34))?;
-        let (_name, _) = d.name_entity(cut, "cad.cut_names", b"wrap_cut_34")?;
-        d.insert(PartNote {
-            feature: cut,
-            text: text("34 slots"),
-        })?;
-        Ok((swept, cut))
-    })
+    let (swept, cut) = super::program::run_action(
+        &session,
+        super::program::InsertSweepAndCut {
+            sweep_name: text("sweep_3"),
+            cut_name: super::program::feature_name("wrap_cut_34"),
+            slots: 34,
+            note: text("34 slots"),
+        },
+    )
     .unwrap();
     // The assembly lands on its own line, a sheet disclosed with each
     // part, and merges into a main that moved meanwhile.
     let branches = session.branches();
     let line = branches.create("assembly").unwrap();
     branches.switch(line).unwrap();
-    let parts = edit(&session, |d| {
-        let mut ids = Vec::with_capacity(PARTS);
-        for at in 0..PARTS {
-            let mesh = InlineBytes::new(shell(MESH, at as u64))?;
-            let part = d.insert(AssemblyPart {
-                name: text(&format!("part_{at}")),
-                mesh,
-            })?;
-            let sheet = InlineBytes::new(shell(SHEET, (PARTS + at) as u64))?;
-            d.insert(PartSheet { part, sheet })?;
-            ids.push(part);
-        }
-        Ok(ids)
-    })
-    .unwrap();
+    let parts: Vec<_> = super::program::run_action(
+        &session,
+        super::program::InsertAssembly {
+            parts: PARTS as u32,
+            sheets_per_part: 1,
+            mesh_len: MESH as u32,
+            sheet_len: SHEET as u32,
+            cost_layout: true,
+        },
+    )
+    .unwrap()
+    .into_iter()
+    .map(|(part, _)| part)
+    .collect();
     branches.switch(MAIN).unwrap();
-    edit(&session, |d| d.set(quotes[0], Quote::NAME, text("moved"))).unwrap();
+    super::program::run_action(
+        &session,
+        super::program::SetQuoteName {
+            quote: quotes[0],
+            name: text("moved"),
+        },
+    )
+    .unwrap();
     branches.merge_branch(line, None, None).unwrap();
     for (at, quote) in quotes.iter().enumerate().take(CHECKPOINTS) {
         let name = text(&format!("renamed_{at}"));
-        edit(&session, |d| d.set(*quote, Quote::NAME, name.clone())).unwrap();
+        super::program::run_action(
+            &session,
+            super::program::SetQuoteName {
+                quote: *quote,
+                name,
+            },
+        )
+        .unwrap();
         worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     }
     drop(session);
@@ -191,7 +191,14 @@ fn a_large_cad_home_records_its_reopen_fork_and_commit_ceiling() {
         allocations_during(|| {
             for (at, quote) in quotes.iter().enumerate().take(COMMITS) {
                 let name = text(&format!("again_{at}"));
-                edit(&session, |d| d.set(*quote, Quote::NAME, name.clone())).unwrap();
+                super::program::run_action(
+                    &session,
+                    super::program::SetQuoteName {
+                        quote: *quote,
+                        name,
+                    },
+                )
+                .unwrap();
             }
         })
     });

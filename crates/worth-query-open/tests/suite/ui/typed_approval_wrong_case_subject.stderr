@@ -1,9 +1,9 @@
 error[E0631]: type mismatch in closure arguments
-  --> tests/suite/ui/typed_approval_wrong_case_subject.rs:52:21
+  --> tests/suite/ui/typed_approval_wrong_case_subject.rs:54:21
    |
-52 |     let _ = builder.bind_case::<Close>(
+54 |     let _ = builder.bind_case::<Close>(
    |                     ^^^^^^^^^ expected due to this
-53 |         |reads: &Confined<'_, Ap, CloseCase>, _subject: EntityRef<Other>, _action: &Close| {
+55 |         |reads: &Confined<'_, Ap, CloseCase>, _subject: EntityRef<Other>, _action: &Close| {
    |         ---------------------------------------------------------------------------------- found signature defined here
    |
    = note: expected closure signature `for<'a, 'b, 'read> fn(&'a Confined<'read, Ap, CloseCase>, EntityRef<Book>, &'b Close) -> _`

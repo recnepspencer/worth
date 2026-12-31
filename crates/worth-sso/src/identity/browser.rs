@@ -2,8 +2,11 @@
 //! refresh token, so no script sees a grant. The cookie mints short access
 //! tokens until its family ends; it never rotates, so tabs never race.
 use super::{
-    ledger::Ledger,
-    records::{bytes, key, CookieGrant, Family},
+    ledger::{read_family, RecordReader},
+    program::IdentityStore,
+    records::{
+        bytes, key, CookieGrant, Counter, Family, GovCounter, RefreshGrant, AUDIENCE, PRINCIPAL_KEY,
+    },
     revocation::Login,
     sessions::{begin, draw_family_id, Terms},
     subjects::require_active,
@@ -11,7 +14,8 @@ use super::{
 };
 use crate::{grant::CookieSecret, Error, RefreshTokenSecret};
 use std::time::Duration;
-use worth_query_decl::Timestamp;
+use worth_query_decl::{BoundedString, InlineBytes, Timestamp};
+use worth_query_host::{Draft, Run};
 use worth_query_ops::OpsDraftAdvancedExt;
 
 /// A browser's access token, minted from its cookie.
@@ -19,6 +23,45 @@ pub(crate) struct BrowserAccess {
     pub principal_key: Box<[u8]>,
     pub access: String,
     pub expires_at: Timestamp,
+}
+
+#[worth_query_host::action(
+    name = "worth.sso.sign_in_browser",
+    reads(Counter, GovCounter),
+    writes(Family, RefreshGrant, CookieGrant)
+)]
+pub(crate) fn sign_in_browser_action(
+    w: &mut Draft<'_, IdentityStore, SignInBrowserAction>,
+    family_id_bytes: InlineBytes<16>,
+    subject: InlineBytes<PRINCIPAL_KEY>,
+    audience: BoundedString<AUDIENCE>,
+    ttl: u64,
+    refresh_ttl: u64,
+    refresh_digest: InlineBytes<48>,
+    cookie_digest: InlineBytes<48>,
+) -> Result<(Family, Timestamp), Error> {
+    require_active(w, subject.as_bytes())?;
+    let now = w.now()?;
+    let id: [u8; 16] = family_id_bytes
+        .as_bytes()
+        .try_into()
+        .map_err(|_| Error::SessionRefused)?;
+    let terms = Terms {
+        subject,
+        purpose: None,
+        audience,
+        ttl,
+        refresh_ttl,
+    };
+    let family = begin(w, &terms, id, refresh_digest, now)?;
+    w.write_expiring_record(
+        CookieGrant {
+            digest: cookie_digest,
+            family: family_id_bytes,
+        },
+        family.refresh_expires_at,
+    )?;
+    Ok((family, now))
 }
 
 impl IdentityHome {
@@ -35,20 +78,19 @@ impl IdentityHome {
         let (id, cookie) = (draw_family_id()?, CookieSecret::draw()?);
         // The family's refresh token is never handed out.
         let refresh = RefreshTokenSecret::draw()?.digest();
-        let digest = bytes(&cookie.digest())?;
-        let (family, now) = self.act(|w| {
-            require_active(w, terms.subject.as_bytes())?;
-            let now = self.now()?;
-            let family = begin(w, &terms, id, refresh, now)?;
-            w.write_expiring_record(
-                CookieGrant {
-                    digest: digest.clone(),
-                    family: bytes(&id)?,
-                },
-                family.refresh_expires_at,
-            )?;
-            Ok((family, now))
-        })?;
+        let (family, now) = self
+            .session()?
+            .act(Run::fresh(SignInBrowserAction {
+                family_id_bytes: bytes(&id)?,
+                subject: terms.subject,
+                audience: terms.audience,
+                ttl: terms.ttl,
+                refresh_ttl: terms.refresh_ttl,
+                refresh_digest: bytes(&refresh.to_bytes())?,
+                cookie_digest: bytes(&cookie.digest())?,
+            }))?
+            .executed()?
+            .0;
         Ok((cookie, self.browser_access(&family, now)?))
     }
 
@@ -72,10 +114,11 @@ impl IdentityHome {
     fn cookie_admits(&self, cookie: &CookieSecret) -> Result<(Family, Timestamp), Error> {
         let now = self.now()?;
         let mut session = self.session()?;
-        let grant = session.read::<CookieGrant>(&key(&cookie.digest())?)?;
-        let grant = grant.ok_or(Error::UnknownGrant)?;
-        let family = session.read::<Family>(&key(grant.family.as_bytes())?)?;
-        let family = family.ok_or(Error::UnknownGrant)?;
+        let grant: CookieGrant = session
+            .read_rec(&key(&cookie.digest())?)?
+            .ok_or(Error::UnknownGrant)?;
+        let family =
+            read_family(&mut session, grant.family.as_bytes())?.ok_or(Error::UnknownGrant)?;
         if !Login::Held(&family).stands(&mut session, now, |_, key| self.is_active(key))? {
             return Err(Error::FamilyRevoked);
         }

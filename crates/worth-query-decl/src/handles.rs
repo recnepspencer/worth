@@ -8,7 +8,7 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 
-use worth_id::{EntityId, ScopeKey};
+use worth_id::EntityId;
 use worth_value::{
     ColumnReader, ColumnWriter, KeyReader, KeyWriter, OrderedKey, TypeFingerprint, Value,
     ValueKind, WorthBinaryValue,
@@ -46,15 +46,6 @@ impl<E: WorthEntity> EntityRef<E> {
             });
         }
         Ok(Self::admitted(id))
-    }
-
-    /// The row of `E` that caller key `key` names in disclosure scope
-    /// `scope`, where a host draft's `insert_keyed` inserts it. It is
-    /// computed, never looked up: a reader reaches the row by its key with
-    /// one point read, and the handle names no row until a writer inserts
-    /// the key in that scope.
-    pub fn keyed(scope: ScopeKey, key: &[u8]) -> Self {
-        Self::admitted(EntityId::keyed(E::ENTITY.table(), scope, key))
     }
 
     /// The id, already checked against `E`'s table.
@@ -235,13 +226,41 @@ impl<E: WorthEntity> FieldType for EntityRef<E> {
 pub struct Principal(EntityId);
 
 impl Principal {
-    /// The principal with id `id`, as a session's `principal()` gives it.
-    pub const fn new(id: EntityId) -> Self {
+    /// Admits `id` as a principal from the host principal table, refusing any
+    /// non-principal entity table. For programs declaring a custom
+    /// `#[worth(principal)]` entity, use [`Principal::of`] or
+    /// [`Principal::in_program`].
+    pub fn new(id: EntityId) -> Result<Self, Error> {
+        let expected = worth_id::SystemTable::HostPrincipals.table();
+        if id.table() != expected {
+            return Err(Error::WrongTable {
+                entity: "worth.principal",
+                expected,
+                found: id.table(),
+            });
+        }
+        Ok(Self(id))
+    }
+
+    /// Admits a row of the program's declared `#[worth(principal)]` entity.
+    pub const fn of<E: crate::decl::WorthPrincipal>(entity: EntityRef<E>) -> Self {
+        Self(entity.id())
+    }
+
+    /// Platform-internal admission after the caller verified the principal table.
+    #[doc(hidden)]
+    pub const fn admitted(id: EntityId) -> Self {
         Self(id)
     }
 
     pub const fn id(self) -> EntityId {
         self.0
+    }
+}
+
+impl From<Principal> for EntityId {
+    fn from(principal: Principal) -> Self {
+        principal.id()
     }
 }
 

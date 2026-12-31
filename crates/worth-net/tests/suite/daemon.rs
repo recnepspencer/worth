@@ -1,10 +1,8 @@
 use super::bank::*;
-use bank_program::Update;
+use bank_program::{BoundedString, RatesHook, ScheduleRates};
 use std::time::Duration;
 use worth_net::*;
 use worth_query_host::{Run, TickSpan, MAIN};
-use worth_query_ops::OpsDraftExt;
-use worth_query_ops::{MissedTicks, Temporal};
 
 #[test]
 fn due_schedules_run_and_shutdown_drains_before_close() -> Test {
@@ -14,15 +12,12 @@ fn due_schedules_run_and_shutdown_drains_before_close() -> Test {
     let period = TickSpan::new(1_000_000).ok_or("invalid interval")?;
     w.home
         .session(w.author)?
-        .act(Run::fresh(w.author, Update {}), |draft, _| {
-            draft.schedule::<Update>(
-                b"rates",
-                Temporal::Interval {
-                    period,
-                    missed: MissedTicks::CatchUpAll,
-                },
-            )
-        })?
+        .act(Run::fresh(ScheduleRates {
+            name: BoundedString::new("rates")?,
+            at_tick: None,
+            interval_micros: Some(period.get()),
+            catch_up_all: true,
+        }))?
         .executed()?;
     let activation = worth_query_ops::OpsHome::new(&w.home)
         .next_wake(MAIN)?
@@ -244,10 +239,9 @@ fn bounded_driver_wakes_for_an_earlier_insert_and_never_blocks_revocation() -> T
         }
     }
     let (fired, schedule) = mpsc::channel();
-    let w = World::with_handler(move |_| {
-        let _result = fired.send(());
-        Ok(())
-    })?;
+    let hook = RatesHook::default();
+    *hook.notify.lock().map_err(|_| "lock")? = Some(fired);
+    let w = World::with_hook(hook)?;
     let (server, device) = (Keys::new()?, Keys::new()?);
     let s = w.server(&server, &device, b"reader")?;
     let key = s.verifying_key();
@@ -268,21 +262,23 @@ fn bounded_driver_wakes_for_an_earlier_insert_and_never_blocks_revocation() -> T
         let (mut client, mut socket) = network_peer(addr, &server, &device, key)?;
         w.home
             .session(w.author)?
-            .act(Run::fresh(w.row, bank_program::Notify {}), |draft, _| {
-                draft.send(&bank_program::AlertOne { sequence: 1 })?;
-                draft.send(&bank_program::AlertTwo { sequence: 2 })?;
-                Ok(())
-            })?
+            .act(Run::fresh(bank_program::Notify {
+                account: w.row,
+                alert_one: Some(1),
+                alert_two: Some(2),
+            }))?
             .executed()?;
         assert_eq!(entered.recv_timeout(Duration::from_secs(5))?, 1);
         // A second thread must fire the schedule while effect one is
         // blocked. Effect two must still await its predecessor.
         w.home
             .session(w.author)?
-            .act(Run::fresh(w.author, Update {}), |draft, _| {
-                draft
-                    .schedule::<Update>(b"rates", Temporal::AtOrAfter(worth_query_host::Tick::ZERO))
-            })?
+            .act(Run::fresh(ScheduleRates {
+                name: BoundedString::new("rates")?,
+                at_tick: Some(0),
+                interval_micros: None,
+                catch_up_all: false,
+            }))?
             .executed()?;
         schedule.recv_timeout(Duration::from_secs(5))?;
         worth_query_ops::OpsHome::new(&w.home)

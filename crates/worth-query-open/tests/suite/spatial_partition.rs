@@ -9,8 +9,8 @@ use super::fixture::{config, principal, EDITOR, VIEWER};
 use super::lean_vectors::{definition, items, numbers};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
-    WorthBinaryValue, WorthEntity, WorthIndex, WorthProducer,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthBinaryValue,
+    WorthEntity, WorthIndex, WorthProducer,
 };
 use worth_query_host::{Acted, Draft, Error, Home, Run, Session, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
@@ -77,15 +77,274 @@ pub enum Zoned {
 #[derive(worth_query_decl::WorthRecipe)]
 #[worth(name = "map.zones", question = Zoned, probes(FloorZones, WingZones), output = u64, reads(Zone::FLOOR), memo = none)]
 pub struct Zones;
-#[derive(WorthAction)]
-#[worth(name = "map.edit", writes(Building, Room, Display, Zone))]
-pub struct Edit {}
+#[derive(Clone, Default)]
+pub struct MapHooks {
+    pub on_probe: Arc<Mutex<Option<Box<dyn FnMut(usize) -> Result<(), Error> + Send>>>>,
+}
+
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "map.op")]
+#[repr(u8)]
+pub enum MapOp {
+    SeedDisplays = 1,
+    InsertBuilding {
+        address: u64,
+    } = 2,
+    SetBuildingAddress {
+        building: EntityRef<Building>,
+        address: u64,
+    } = 3,
+    InsertRoom {
+        building: EntityRef<Building>,
+        floor: u64,
+        area: SpatialBox<3>,
+    } = 4,
+    InsertRoomOnLastBuilding {
+        floor: u64,
+        area: SpatialBox<3>,
+    } = 5,
+    SetRoomFloorAndArea {
+        room: EntityRef<Room>,
+        floor: u64,
+        area: SpatialBox<3>,
+    } = 6,
+    SetRoomArea {
+        room: EntityRef<Room>,
+        area: SpatialBox<3>,
+    } = 7,
+    SetRoomFloor {
+        room: EntityRef<Room>,
+        floor: u64,
+    } = 8,
+    DeleteRoom {
+        room: EntityRef<Room>,
+    } = 9,
+    InsertDisplayOnLastBuilding {
+        floor: u64,
+    } = 10,
+    SetDisplayFloor {
+        display: EntityRef<Display>,
+        floor: u64,
+    } = 11,
+    InsertZone {
+        floor: u64,
+        wing: u64,
+    } = 12,
+    SetZoneFloor {
+        zone: EntityRef<Zone>,
+        floor: u64,
+    } = 13,
+    SetZoneWing {
+        zone: EntityRef<Zone>,
+        wing: u64,
+    } = 14,
+    DeleteZone {
+        zone: EntityRef<Zone>,
+    } = 15,
+    SeedOwnedGrid {
+        start: worth_query_decl::CanonicalF64,
+        step: worth_query_decl::CanonicalF64,
+        width: worth_query_decl::CanonicalF64,
+        query: SpatialBox<3>,
+    } = 16,
+    ProbeFloorZonesAndHook {
+        floor: u64,
+        building: EntityRef<Building>,
+        address: u64,
+    } = 17,
+    ProbeRoomsAndHook {
+        floor: u64,
+    } = 18,
+    MoveAndProbeRooms {
+        room: EntityRef<Room>,
+        area: SpatialBox<3>,
+    } = 19,
+}
+
+#[derive(Debug, Default)]
+pub struct MapOut {
+    pub buildings: Vec<EntityRef<Building>>,
+    pub rooms: Vec<EntityRef<Room>>,
+    pub displays: Vec<EntityRef<Display>>,
+    pub zones: Vec<EntityRef<Zone>>,
+    pub probed: Option<u64>,
+}
+
+pub type Edit = EditAction;
+#[worth_query_host::action(
+    name = "map.edit",
+    writes(Building, Room, Display, Zone),
+    probes(Rooms, FloorZones),
+    with = MapHooks
+)]
+pub fn edit_action(
+    d: &mut Draft<'_, Map, Edit>,
+    hooks: &MapHooks,
+    ops: worth_query_decl::BoundedVec<MapOp, 4096>,
+) -> Result<MapOut, Error> {
+    let mut out = MapOut::default();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            MapOp::SeedDisplays => {
+                let building = d.insert(Building { address: 11 })?;
+                for floor in 3..=12 {
+                    d.insert(Display { building, floor })?;
+                }
+                d.insert(Room {
+                    building,
+                    floor: 2,
+                    area: cube(0.),
+                })?;
+                out.buildings.push(building);
+                out.displays.push(d.insert(Display { building, floor: 1 })?);
+                out.displays.push(d.insert(Display { building, floor: 2 })?);
+            }
+            MapOp::InsertBuilding { address } => {
+                out.buildings.push(d.insert(Building { address })?);
+            }
+            MapOp::SetBuildingAddress { building, address } => {
+                d.set(building, Building::ADDRESS, address)?;
+            }
+            MapOp::InsertRoom {
+                building,
+                floor,
+                area,
+            } => {
+                out.rooms.push(d.insert(Room {
+                    building,
+                    floor,
+                    area,
+                })?);
+            }
+            MapOp::InsertRoomOnLastBuilding { floor, area } => {
+                let building = *out.buildings.last().unwrap();
+                out.rooms.push(d.insert(Room {
+                    building,
+                    floor,
+                    area,
+                })?);
+            }
+            MapOp::SetRoomFloorAndArea { room, floor, area } => {
+                d.set(room, Room::FLOOR, floor)?;
+                d.set(room, Room::AREA, area)?;
+            }
+            MapOp::SetRoomArea { room, area } => {
+                d.set(room, Room::AREA, area)?;
+            }
+            MapOp::SetRoomFloor { room, floor } => {
+                d.set(room, Room::FLOOR, floor)?;
+            }
+            MapOp::DeleteRoom { room } => {
+                d.delete(room)?;
+            }
+            MapOp::InsertDisplayOnLastBuilding { floor } => {
+                let building = *out.buildings.last().unwrap();
+                out.displays.push(d.insert(Display { building, floor })?);
+            }
+            MapOp::SetDisplayFloor { display, floor } => {
+                d.set(display, Display::FLOOR, floor)?;
+            }
+            MapOp::InsertZone { floor, wing } => {
+                out.zones.push(d.insert(zone(floor, wing))?);
+            }
+            MapOp::SetZoneFloor { zone, floor } => {
+                d.set(zone, Zone::FLOOR, floor)?;
+            }
+            MapOp::SetZoneWing { zone, wing } => {
+                d.set(zone, Zone::WING, wing)?;
+            }
+            MapOp::DeleteZone { zone } => {
+                d.delete(zone)?;
+            }
+            MapOp::SeedOwnedGrid {
+                start,
+                step,
+                width,
+                query,
+            } => {
+                let (start, step, width) = (start.to_f64(), step.to_f64(), width.to_f64());
+                let building = d.insert(Building { address: 1 })?;
+                for i in 0..500 {
+                    let low = start + f64::from(i * 137 % 500) * step;
+                    let area = SpatialBox::new([low; 3], [low + width; 3]).unwrap();
+                    d.insert(Room {
+                        building,
+                        floor: 1,
+                        area,
+                    })?;
+                }
+                let near = query.max().map(f64::next_up);
+                d.insert(Room {
+                    building,
+                    floor: 2,
+                    area: SpatialBox::new(near, near).unwrap(),
+                })?;
+                out.displays.push(d.insert(Display { building, floor: 0 })?);
+            }
+            MapOp::ProbeFloorZonesAndHook {
+                floor,
+                building,
+                address,
+            } => {
+                let query = (floor, zone(floor, 5).span);
+                let mut found = 0;
+                d.edit_ordered(
+                    &[()],
+                    |v, _| Ok::<_, Error>(v.probe::<FloorZones>(query)?.len()),
+                    |_, count| {
+                        found = count;
+                        Ok(())
+                    },
+                )?;
+                if let Some(ref mut f) = *hooks.on_probe.lock().unwrap() {
+                    f(found)?;
+                }
+                d.set(building, Building::ADDRESS, address)?;
+            }
+            MapOp::ProbeRoomsAndHook { floor } => {
+                let mut found = 0;
+                d.edit_ordered(
+                    &[()],
+                    |v, ()| Ok::<_, Error>(v.probe::<Rooms>(probe(floor))?.len()),
+                    |_, count| {
+                        found = count;
+                        Ok(())
+                    },
+                )?;
+                if let Some(ref mut f) = *hooks.on_probe.lock().unwrap() {
+                    f(found)?;
+                }
+                d.insert(Building { address: 3 })?;
+            }
+            MapOp::MoveAndProbeRooms { room, area } => {
+                d.edit_ordered(
+                    &[false, true],
+                    |v, &read| {
+                        if read {
+                            Ok::<_, Error>(Some(v.probe::<Rooms>(probe(1))?.len() as u64))
+                        } else {
+                            Ok(None)
+                        }
+                    },
+                    |w, answer| {
+                        if let Some(count) = answer {
+                            out.probed = Some(count);
+                            Ok(())
+                        } else {
+                            w.set(room, Room::AREA, area)
+                        }
+                    },
+                )?;
+            }
+        }
+    }
+    Ok(out)
+}
+
 worth_program! {
     pub struct Map;
     name: "map",
-
-
-
+    resources: [MapHooks],
     declare: [Rooms, FloorZones, WingZones, Building, Room, Display, Zone, Count, Edit, RoomsInView, Report, Zones],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -101,11 +360,25 @@ fn probe(floor: u64) -> (u64, SpatialBox<3>) {
 type Calls = Arc<Mutex<Vec<u64>>>;
 
 fn open(disk: &RamDisk, calls: Calls) -> Home<Map> {
-    open_at(disk, calls, cube(0.))
+    open_at_with_hooks(disk, calls, cube(0.), MapHooks::default())
+}
+
+fn open_with_hooks(disk: &RamDisk, calls: Calls, hooks: MapHooks) -> Home<Map> {
+    open_at_with_hooks(disk, calls, cube(0.), hooks)
 }
 
 fn open_at(disk: &RamDisk, calls: Calls, area: SpatialBox<3>) -> Home<Map> {
+    open_at_with_hooks(disk, calls, area, MapHooks::default())
+}
+
+fn open_at_with_hooks(
+    disk: &RamDisk,
+    calls: Calls,
+    area: SpatialBox<3>,
+    hooks: MapHooks,
+) -> Home<Map> {
     worth_query_open::HomeBuilder::<Map>::new(RamMedia::new(disk), config())
+        .provide(hooks)
         .bind_producer::<Count>(move |r, id| {
             let building = r.read_field(id, Display::BUILDING)?;
             let floor = r.read_field(id, Display::FLOOR)?;
@@ -133,14 +406,13 @@ fn open_at(disk: &RamDisk, calls: Calls, area: SpatialBox<3>) -> Home<Map> {
         .0
 }
 
-fn edit<T>(
-    s: &Session<Map>,
-    mut f: impl FnMut(&mut Draft<'_, Map, Edit>) -> Result<T, Error>,
-) -> T {
-    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+fn edit(s: &Session<Map>, ops: Vec<MapOp>) -> MapOut {
+    s.act(Run::fresh(Edit {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
 }
 
 fn memo(home: &Home<Map>, s: &Session<Map>, floor: u64) -> (u64, u64) {
@@ -157,25 +429,9 @@ fn identical_coordinates_wake_only_the_changed_floor_even_after_reopen() {
     let home = open(&disk, calls.clone());
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
-    let (building, displays) = edit(&s, |d| {
-        let building = d.insert(Building { address: 11 })?;
-        // Force the read rows onto disk, including cold misses.
-        for floor in 3..=12 {
-            d.insert(Display { building, floor })?;
-        }
-        d.insert(Room {
-            building,
-            floor: 2,
-            area: cube(0.),
-        })?;
-        Ok((
-            building,
-            [
-                d.insert(Display { building, floor: 1 })?,
-                d.insert(Display { building, floor: 2 })?,
-            ],
-        ))
-    });
+    let seeded = edit(&s, vec![MapOp::SeedDisplays]);
+    let building = seeded.buildings[0];
+    let displays = [seeded.displays[0], seeded.displays[1]];
     assert_eq!(memo(&home, &s, 1), (0, 1));
     assert_eq!(memo(&home, &s, 2), (1, 1));
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
@@ -207,21 +463,27 @@ fn identical_coordinates_wake_only_the_changed_floor_even_after_reopen() {
         let [floor, start]: [u64; 2] = numbers(action).try_into().unwrap();
         let area = cube(start as f64 / 10.);
         let before = stats();
-        moving = edit(&s, |d| match moving {
-            None => d
-                .insert(Room {
-                    building,
-                    floor,
-                    area,
-                })
-                .map(Some),
-            Some(id) if floor == 0 => d.delete(id).map(|()| None),
-            Some(id) => {
-                d.set(id, Room::FLOOR, floor)?;
-                d.set(id, Room::AREA, area)?;
-                Ok(Some(id))
+        moving = match moving {
+            None => Some(
+                edit(
+                    &s,
+                    vec![MapOp::InsertRoom {
+                        building,
+                        floor,
+                        area,
+                    }],
+                )
+                .rooms[0],
+            ),
+            Some(room) if floor == 0 => {
+                edit(&s, vec![MapOp::DeleteRoom { room }]);
+                None
             }
-        });
+            Some(room) => {
+                edit(&s, vec![MapOp::SetRoomFloorAndArea { room, floor, area }]);
+                Some(room)
+            }
+        };
         let [one, two, wake_one, wake_two]: [u64; 4] = numbers(expected).try_into().unwrap();
         let pin = s.pin().unwrap();
         assert_eq!(pin.disclosure_fingerprint().unwrap(), posture, "{action}");
@@ -279,10 +541,14 @@ fn zone(floor: u64, wing: u64) -> Zone {
 fn deleting_the_last_posting_preserves_both_hits_and_misses_on_other_floors() {
     let home = open(&RamDisk::new(), Calls::default());
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let id = edit(&editor, |d| {
-        d.insert(zone(2, 5))?;
-        d.insert(zone(1, 5))
-    });
+    let id = edit(
+        &editor,
+        vec![
+            MapOp::InsertZone { floor: 2, wing: 5 },
+            MapOp::InsertZone { floor: 1, wing: 5 },
+        ],
+    )
+    .zones[1];
     let observe = || {
         [1_u64, 2, 3].map(|floor| {
             let pin = editor.pin().unwrap();
@@ -291,9 +557,9 @@ fn deleting_the_last_posting_preserves_both_hits_and_misses_on_other_floors() {
         })
     };
     assert_eq!(observe(), [(1, 1), (1, 1), (0, 1)]);
-    edit(&editor, |d| d.delete(id));
+    edit(&editor, vec![MapOp::DeleteZone { zone: id }]);
     assert_eq!(observe(), [(0, 1), (1, 0), (0, 0)]);
-    edit(&editor, |d| d.insert(zone(1, 5)));
+    edit(&editor, vec![MapOp::InsertZone { floor: 1, wing: 5 }]);
     assert_eq!(observe(), [(1, 1), (1, 0), (0, 0)]);
 }
 
@@ -311,7 +577,7 @@ fn a_withheld_partition_discloses_neither_membership_nor_memo_misses() {
             (pin.probe::<WingZones>(query).unwrap().len(), answer, runs)
         };
         let empty = observe();
-        let id = edit(&editor, |d| d.insert(zone(1, wing)));
+        let id = edit(&editor, vec![MapOp::InsertZone { floor: 1, wing }]).zones[0];
         let inserted = observe();
         assert_eq!(
             editor
@@ -322,7 +588,13 @@ fn a_withheld_partition_discloses_neither_membership_nor_memo_misses() {
                 .len(),
             usize::from(wing == 5)
         );
-        edit(&editor, |d| d.set(id, Zone::WING, 11 - wing));
+        edit(
+            &editor,
+            vec![MapOp::SetZoneWing {
+                zone: id,
+                wing: 11 - wing,
+            }],
+        );
         assert_eq!(
             editor
                 .pin()

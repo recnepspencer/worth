@@ -18,10 +18,10 @@ mod withdrawn_targets;
 
 use super::fixture::{config, principal, EDITOR};
 use crate::suite::fixture::Ordinal;
-use worth_query_decl::lowering::{WorthAction, WorthProducer};
+use worth_query_decl::lowering::WorthProducer;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthEntity, WorthProducer, WorthQuery,
+    worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthBinaryValue,
+    WorthEntity, WorthProducer, WorthQuery,
 };
 use worth_query_host::{Acted, Committed, Error, Home, Run, Session, SnapshotRead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
@@ -93,17 +93,109 @@ pub struct Taxed {
 #[worth(name = "billing.summary", question = Taxed, publishes = Invoice::REVISION, output = u64, reads(Charge::TOTAL))]
 pub struct Summary;
 
-#[derive(WorthAction)]
-#[worth(name = "billing.edit", writes(Invoice))]
-pub struct Edit {}
+#[derive(Clone, Copy, Debug, WorthBinaryValue)]
+#[worth(name = "billing.invoice_field")]
+#[repr(u8)]
+pub enum InvoiceField {
+    Quantity = 1,
+    Price = 2,
+    Offset = 3,
+    Revision = 4,
+}
+
+#[worth_query_host::action(name = "billing.core.set_invoice_field", writes(Invoice))]
+pub fn set_invoice_field(
+    d: &mut worth_query_host::Draft<'_, Billing, SetInvoiceField>,
+    invoice: EntityRef<Invoice>,
+    field: InvoiceField,
+    value: u64,
+) -> Result<(), worth_query_host::Error> {
+    match field {
+        InvoiceField::Quantity => d.set(invoice, Invoice::QUANTITY, value),
+        InvoiceField::Price => d.set(invoice, Invoice::PRICE, value),
+        InvoiceField::Offset => d.set(invoice, Invoice::OFFSET, value),
+        InvoiceField::Revision => d.set(invoice, Invoice::REVISION, value),
+    }
+}
+
+#[worth_query_host::action(name = "billing.core.replace_invoice", writes(Invoice))]
+pub fn replace_invoice(
+    d: &mut worth_query_host::Draft<'_, Billing, ReplaceInvoice>,
+    old: EntityRef<Invoice>,
+    quantity: u64,
+    price: u64,
+    offset: u64,
+    revision: u64,
+) -> Result<EntityRef<Invoice>, worth_query_host::Error> {
+    d.delete(old)?;
+    d.insert(Invoice {
+        quantity,
+        price,
+        offset,
+        revision,
+    })
+}
+
+#[worth_query_host::action(name = "billing.core.insert_invoice", writes(Invoice))]
+pub fn insert_invoice(
+    d: &mut worth_query_host::Draft<'_, Billing, InsertInvoice>,
+    scope: Option<u64>,
+    quantity: u64,
+    price: u64,
+    offset: u64,
+    revision: u64,
+) -> Result<worth_query_decl::EntityRef<Invoice>, worth_query_host::Error> {
+    match scope {
+        Some(s) => d
+            .in_scope(worth_query_decl::ScopeKey::__from_raw_storage(s))
+            .insert(Invoice {
+                quantity,
+                price,
+                offset,
+                revision,
+            }),
+        None => d.insert(Invoice {
+            quantity,
+            price,
+            offset,
+            revision,
+        }),
+    }
+}
+
+#[worth_query_host::action(name = "billing.core.delete_invoice", writes(Invoice))]
+pub fn delete_invoice(
+    d: &mut worth_query_host::Draft<'_, Billing, DeleteInvoice>,
+    row: worth_query_decl::EntityRef<Invoice>,
+) -> Result<(), worth_query_host::Error> {
+    d.delete(row)
+}
+
+#[worth_query_host::action(name = "billing.core.forged_line_probe", writes(Invoice))]
+pub fn forged_line_probe(
+    d: &mut worth_query_host::Draft<'_, Billing, ForgedLineProbe>,
+    invoice: EntityRef<Invoice>,
+    id: EntityRef<Line>,
+) -> Result<(), worth_query_host::Error> {
+    assert!(d
+        .insert(Line {
+            invoice,
+            number: 7,
+            code: 7,
+            price: 7
+        })
+        .is_err());
+    assert!(d.set(id, Line::PRICE, 10).is_err());
+    assert!(d.set(id, Line::PRICE, 99).is_err());
+    assert!(d.reparent(id, invoice).is_err());
+    assert!(d.delete(id).is_err());
+    Ok(())
+}
 
 worth_program! {
     pub struct Billing;
     name: "billing.core",
-
-
-
-    declare: [Invoice, Line, Charge, Itemize, Bill, Tax, Edit, Lines, Charges, Summary],
+    declare: [Invoice, Line, Charge, Itemize, Bill, Tax, SetInvoiceField, ReplaceInvoice, Lines, Charges, Summary, InsertInvoice, DeleteInvoice, ForgedLineProbe],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -169,14 +261,13 @@ fn start(disk: &RamDisk) -> (Home<Billing>, Session<Billing>, EntityRef<Invoice>
     let who = principal(&home, "writer", EDITOR);
     let session = home.session(who).unwrap();
     let (id, _) = session
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(Invoice {
-                quantity: 2,
-                price: 10,
-                offset: 0,
-                revision: 0,
-            })
-        })
+        .act(Run::fresh(InsertInvoice {
+            scope: None,
+            quantity: 2,
+            price: 10,
+            offset: 0,
+            revision: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     (home, session, id)
@@ -209,17 +300,22 @@ fn charges(session: &Session<Billing>) -> Vec<EntityRef<Charge>> {
 fn change<const I: u16>(
     session: &Session<Billing>,
     id: EntityRef<Invoice>,
-    field: worth_query_decl::lowering::FieldRef<Invoice, u64, I>,
+    _field: worth_query_decl::lowering::FieldRef<Invoice, u64, I>,
     value: u64,
-) -> Result<Committed, Error>
-where
-    Invoice: worth_query_decl::lowering::WritableField<I>,
-    Edit: worth_query_decl::lowering::WritesField<Invoice, I>,
-{
+) -> Result<Committed, Error> {
+    let field = match I {
+        0 => InvoiceField::Quantity,
+        1 => InvoiceField::Price,
+        2 => InvoiceField::Offset,
+        3 => InvoiceField::Revision,
+        _ => panic!("unknown invoice field {I}"),
+    };
     session
-        .act(Run::fresh(session.principal(), Edit {}), |d, _| {
-            d.set(id, field, value)
-        })
+        .act(Run::fresh(SetInvoiceField {
+            invoice: id,
+            field,
+            value,
+        }))
         .and_then(Acted::executed)
         .map(|(_, receipt)| receipt)
 }
@@ -240,7 +336,7 @@ fn complete_sets_create_and_retract_descendants_in_the_same_commit() {
     assert!(!s.pin().unwrap().exists(fees[1]).unwrap());
     change(&s, invoice, Invoice::QUANTITY, 2).unwrap();
     assert_ne!(lines(&s)[1], ids[1]);
-    s.act(Run::fresh(s.principal(), Edit {}), |d, _| d.delete(invoice))
+    s.act(Run::fresh(DeleteInvoice { row: invoice }))
         .and_then(Acted::executed)
         .unwrap();
     assert!(lines(&s).is_empty() && charges(&s).is_empty());
@@ -304,14 +400,13 @@ fn unique_values_exchange_without_exchanging_row_ids() {
 fn duplicate_local_keys_unique_collisions_and_late_refusals_publish_nothing() {
     let (_home, s, invoice) = start(&RamDisk::new());
     let (other, _) = s
-        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
-            d.insert(Invoice {
-                quantity: 1,
-                price: 30,
-                offset: 5,
-                revision: 0,
-            })
-        })
+        .act(Run::fresh(InsertInvoice {
+            scope: None,
+            quantity: 1,
+            price: 30,
+            offset: 5,
+            revision: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let (ids, fees) = (lines(&s), charges(&s));

@@ -9,10 +9,9 @@
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use worth_authz::FreshAuthProof;
 use worth_home::CommitPreview;
-use worth_id::{BranchId, EntityId};
-use worth_query_decl::lowering::WorthAction;
+use worth_id::BranchId;
+use worth_query_decl::lowering::ProgramScope;
 use worth_relational::{ReadView, Reader};
 use worth_value::Timestamp;
 
@@ -90,8 +89,9 @@ type Settle<'a, W, T, E> =
     dyn FnMut(&ActionRun<'_>, W, CommitPreview, &ReadView) -> Result<T, E> + 'a;
 
 /// Drafts and settles admitted `action` once, under no key.
-pub(super) fn fresh<P, A, W, T, E: From<Error>>(
+pub(super) fn fresh<P: ProgramScope, A, W, T, E: From<Error>>(
     core: &Arc<Core>,
+    resources: &P::Resources,
     (branch, actor): (BranchId, Reader),
     action: &ActionRun<'_>,
     write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<W, E>,
@@ -100,7 +100,7 @@ pub(super) fn fresh<P, A, W, T, E: From<Error>>(
     let mut tx = core.open_tx(branch, actor)?;
     let view = tx.view().map_err(Error::from)?;
     let answer = action.release_after(core, Some(&view), || {
-        let written = action.draft(core, (&mut tx, &view), write)?;
+        let written = action.draft(core, (&mut tx, &view), resources, write)?;
         let preview = core.rel.preview_commit(tx).map_err(Error::from)?;
         (staging.settle)(action, written, preview, &view)
     })?;
@@ -134,46 +134,62 @@ fn inspected<P, R>(
 /// only when every disclosure behind it may still be released, as a
 /// committed action's would be: the attempt's own, and every row and edge
 /// `inspect` observed on the settled head.
-pub(crate) fn preview<P, A: WorthAction, W, R>(
+pub(crate) fn preview<P: ProgramScope, A: super::InstalledAction<P>, R>(
     core: &Arc<Core>,
+    resources: &P::Resources,
     (branch, actor): (BranchId, Reader),
-    (subject, proof): (EntityId, Option<&FreshAuthProof>),
-    write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<W, Error>,
-    inspect: impl FnOnce(W, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
-) -> Result<R, Error> {
-    let declared = (A::ACTION, subject, action_intent::<A>(subject));
-    let action = ActionRun::admit(core, (branch, actor), declared, proof, None, Repeat::Fresh)?;
+    mut run: super::Request<'_, A>,
+    inspect: impl FnOnce(A::Output, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
+) -> Result<R, A::Refusal> {
+    let declared = (A::ACTION, run.subject, action_intent::<A>(run.subject));
+    let action = ActionRun::admit(
+        core,
+        (branch, actor),
+        declared,
+        run.proof,
+        run.approved.map(|(p, _)| p),
+        Repeat::Fresh,
+    )?;
     let mut inspect = once(inspect);
     let mut settle = |action: &ActionRun<'_>, written, preview: CommitPreview, view: &ReadView| {
-        let inspect = inspect()?;
+        let inspect = inspect().map_err(A::Refusal::from)?;
         inspected(core, (action, actor), (&preview, view), |head| {
             inspect(written, head)
         })
+        .map_err(A::Refusal::from)
     };
     let staging = &mut Staging {
         settle: &mut settle,
         views: &mut Vec::new(),
     };
-    fresh(core, (branch, actor), &action, write, staging)
+    fresh(
+        core,
+        resources,
+        (branch, actor),
+        &action,
+        |draft: &mut Draft<'_, P, A>| run.apply::<P, A::Refusal>(draft, resources, |_| Ok(())),
+        staging,
+    )
 }
 
 /// Drafts, settles once, and inspects action `A` as [`preview`] does, under
 /// `run`, keeping the settlement for [`super::publish_preview`] to land. It
 /// passes the one write door, so a key already committed answers before
 /// anything is drafted.
-pub(crate) fn prepare_preview<P, A: WorthAction, W, R>(
+pub(crate) fn prepare_preview<P: ProgramScope, A: super::InstalledAction<P>, R>(
     core: &Arc<Core>,
+    resources: &P::Resources,
     (branch, actor): (BranchId, Reader),
-    run: super::Request<'_, A>,
-    write: impl FnOnce(&mut Draft<'_, P, A>, &A) -> Result<W, Error>,
-    inspect: impl FnOnce(&W, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
-) -> Result<PreparedPreview<P, W, R>, Error> {
-    let (mut write, mut inspect) = (once(write), once(inspect));
+    mut run: super::Request<'_, A>,
+    inspect: impl FnOnce(&A::Output, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
+) -> Result<PreparedPreview<P, A::Output, R>, A::Refusal> {
+    let mut inspect = once(inspect);
     let mut settle = |action: &ActionRun<'_>, written, preview: CommitPreview, view: &ReadView| {
-        let inspect = inspect()?;
+        let inspect = inspect().map_err(A::Refusal::from)?;
         let answer = inspected(core, (action, actor), (&preview, view), |head| {
             inspect(&written, head)
-        })?;
+        })
+        .map_err(A::Refusal::from)?;
         let staged = StagedPreview {
             core: core.clone(),
             branch,
@@ -181,7 +197,7 @@ pub(crate) fn prepare_preview<P, A: WorthAction, W, R>(
             preview,
             written,
             views: Vec::new(),
-            deadline: action.deadline(&[view])?,
+            deadline: action.deadline(&[view]).map_err(A::Refusal::from)?,
             _program: PhantomData,
         };
         Ok(PreparedPreview::Settled(answer, staged))
@@ -192,13 +208,14 @@ pub(crate) fn prepare_preview<P, A: WorthAction, W, R>(
         views: &mut views,
     };
     let subject = (run.subject, run.proof, None);
-    let mut prepared: PreparedPreview<P, W, R> = super::act::act(
+    let mut prepared: PreparedPreview<P, A::Output, R> = super::act::act(
         core,
+        resources,
         (branch, actor),
         subject,
         run.approved,
         run.repeat,
-        &mut |draft: &mut Draft<'_, P, A>| write()?(draft, &run.input),
+        &mut |draft: &mut Draft<'_, P, A>| run.apply::<P, A::Refusal>(draft, resources, |_| Ok(())),
         Some(staging),
     )?;
     // Released through these; publishing releases through them again.

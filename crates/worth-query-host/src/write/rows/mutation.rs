@@ -1,6 +1,6 @@
 use super::{
     Counter, EffectField, EntityId, EntityLayout, EntityRef, Error, FieldRef, Placement, ScopeKey,
-    Value, WorthEntity, WorthOwned, WorthPrincipal, WritableField, Written,
+    Value, WorthEntity, WorthOwned, WorthPrincipal, Written,
 };
 
 impl crate::write::DraftCore<'_> {
@@ -116,7 +116,7 @@ impl crate::write::DraftCore<'_> {
             // still authorizes the write on the row and its parent, so a
             // writer refused either learns nothing from a move in place.
             self.tx.relate(owner.relation(), old, id)?;
-            self.log.wrote(layout.name());
+            self.log.wrote(layout.name(), self.active_action);
             return Ok(());
         }
         let (slots, cold) = self.field_stage().stored_slots(layout, id)?;
@@ -128,26 +128,6 @@ impl crate::write::DraftCore<'_> {
             ((&slots, Some(old)), &cold),
             moved,
             Written::NONE,
-        )
-    }
-
-    pub(in crate::write) fn put<E: WorthEntity>(
-        &mut self,
-        id: EntityRef<E>,
-        row: E,
-    ) -> Result<(), Error> {
-        self.visible(id.id())?;
-        let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        let mut fields = self.field_stage();
-        let parent = fields.parent_of(layout, id.id())?;
-        let (before, cold) = fields.stored_slots(layout, id.id())?;
-        let after = row.into_slots()?;
-        let written = Written::ALL;
-        fields.store(
-            (layout, id.id()),
-            ((&before, parent), &cold),
-            (&after, parent),
-            written,
         )
     }
 
@@ -174,7 +154,7 @@ impl crate::write::DraftCore<'_> {
         Ok(blob)
     }
 
-    pub(in crate::write) fn add<E: WorthEntity + WritableField<I>, const I: u16>(
+    pub(in crate::write) fn add<E: WorthEntity, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, Counter, I>,
@@ -182,6 +162,30 @@ impl crate::write::DraftCore<'_> {
     ) -> Result<(), Error> {
         self.visible(id.id())?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
+        if let Some(decl) = layout.fields().get(field.index()) {
+            let writers = decl.written_by_actions();
+            if !writers.is_empty() {
+                let is_transition = self.active_action.is_none();
+                let writer_authorized = self
+                    .active_action
+                    .is_some_and(|name| writers.contains(&name));
+                if !worth_query_runtime::admit_slot_write(
+                    is_transition,
+                    true,
+                    writer_authorized,
+                    decl.has_initial(),
+                    false,
+                    false,
+                ) {
+                    return Err(worth_query_runtime::error_from_inner(
+                        worth_query_runtime::ErrorInner::UndeclaredWrite {
+                            action: self.active_action.unwrap_or("transition"),
+                            wrote: decl.name(),
+                        },
+                    ));
+                }
+            }
+        }
         let aspect = layout.aspect_of(field.index())?;
         let total = match self.tx.get(id.id(), aspect)?.as_deref() {
             Some([Value::Int(total)]) => *total,
@@ -192,10 +196,13 @@ impl crate::write::DraftCore<'_> {
             "the counter would overflow i64",
         ))?;
         self.tx.put(id.id(), aspect, vec![Value::Int(total)])?;
-        self.log
-            .fields
-            .wrote
-            .insert((layout.name(), Some(field.index())));
+        self.log.fields.wrote.insert(crate::write::SlotWrite {
+            row: layout.name(),
+            slot: Some(field.index()),
+            writer: self.active_action,
+            born: false,
+            matches_initial: false,
+        });
         Ok(())
     }
 
@@ -205,7 +212,7 @@ impl crate::write::DraftCore<'_> {
         scope: ScopeKey,
     ) -> Result<(), Error> {
         self.tx.move_scope(entity.id(), scope)?;
-        self.log.wrote(E::ROW_NAME);
+        self.log.wrote(E::ROW_NAME, self.active_action);
         Ok(())
     }
 }

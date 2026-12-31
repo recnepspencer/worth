@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn display_validates_twenty_unchanged_answers_without_evaluating_them() {
-    use super::super::fixture::{editor_home, Cad, Count, Edit as PartEdit, Part, PartCount};
+    use super::super::fixture::{editor_home, Cad, Count, PartCount, SetPartX};
     use super::super::live_frames::{install, offered};
     use worth_query_host::{DisplayFrame, Shown};
     for edits in [1, 100] {
@@ -20,12 +20,9 @@ fn display_validates_twenty_unchanged_answers_without_evaluating_them() {
         demand(d.shown().unwrap());
         assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
         for i in 1..=edits {
-            s.act(
-                worth_query_host::Run::fresh(s.principal(), PartEdit {}),
-                |w, _| w.set(b, Part::X, i),
-            )
-            .and_then(worth_query_host::Acted::executed)
-            .unwrap();
+            s.act(worth_query_host::Run::fresh(SetPartX { part: b, x: i }))
+                .and_then(worth_query_host::Acted::executed)
+                .unwrap();
         }
         let next = offered(&mut d);
         let stats = || {

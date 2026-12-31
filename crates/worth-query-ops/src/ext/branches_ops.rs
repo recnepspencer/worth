@@ -51,7 +51,9 @@ pub trait OpsSessionBranchesExt<P> {
         P: WorthProgram;
 }
 
-impl<P> OpsSessionBranchesExt<P> for SessionBranches<'_, P> {
+impl<P: worth_query_decl::lowering::ProgramScope> OpsSessionBranchesExt<P>
+    for SessionBranches<'_, P>
+{
     fn tag(&self, branch: BranchId, slot: u32) -> Result<Option<CommitId>, Error> {
         self.runtime_tag(branch, slot)
     }

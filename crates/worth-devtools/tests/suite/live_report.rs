@@ -6,7 +6,7 @@ use worth_query_decl::EntityRef;
 use worth_query_host::{Acted, Frame, Live, Pace, Run, Session, TickSpan};
 use worth_query_ops::{LiveStats, OpsLiveExt, OpsLiveGroupExt, QueryPlan};
 
-use super::inspection::{insert, trace, AtX, Row, Rows, Trace, Write};
+use super::inspection::{insert, trace, AtX, Row, Rows, SetRowX, Trace};
 
 fn poll<Q: WorthQuery>(live: &mut Live<Trace, Q>) -> LiveReport {
     let before = live.stats();
@@ -16,9 +16,7 @@ fn poll<Q: WorthQuery>(live: &mut Live<Trace, Q>) -> LiveReport {
 
 fn change(writer: &Session<Trace>, id: EntityRef<Row>, value: i64) {
     writer
-        .act(Run::fresh(writer.principal(), Write {}), |draft, _| {
-            draft.set(id, Row::X, value)
-        })
+        .act(Run::fresh(SetRowX { row: id, x: value }))
         .and_then(Acted::executed)
         .expect("edits x");
 }

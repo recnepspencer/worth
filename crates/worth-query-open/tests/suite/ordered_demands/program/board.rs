@@ -34,27 +34,7 @@ pub struct Board {
 
 impl Board {
     pub fn new(s: &Session<Assembly>, runs: Runs) -> Self {
-        let ids = edit(s, |d| {
-            let mut ids = Vec::new();
-            for (x, height) in [
-                (50., 9), // 0: a named row
-                (50., 9), // 1: an owner with one edge
-                (50., 9), // 2: an owner without any
-                (50., 9), // 3: another, of which one edge is read
-                (0., 9),  // 4: inside the probed region
-                (50., 1), // 5..8: three matches over two pages
-                (50., 2),
-                (50., 3),
-                (50., 6), // 8, 9: the grandchildren's rows
-                (50., 7),
-                (50., 9), // 10, 11: read by no one
-                (50., 9),
-            ] {
-                ids.push(d.insert(solid(x, height))?);
-            }
-            d.relate::<Contact>(ids[1], ids[10])?;
-            Ok(ids)
-        });
+        let ids = apply(s, vec![AssemblyOp::SeedBoard]);
         Self { ids, runs }
     }
 
@@ -85,20 +65,45 @@ impl Board {
 
     /// Changes exactly what a child of `kind` rests on.
     pub fn touch(&self, s: &Session<Assembly>, kind: Kind) {
-        edit(s, |d| self.touch_in(d, kind));
+        apply(s, vec![self.touch_op(kind)]);
     }
 
-    pub fn touch_in(&self, d: &mut Draft<'_, Assembly, Edit>, kind: Kind) -> Result<(), Error> {
+    pub fn touch_op(&self, kind: Kind) -> AssemblyOp {
         let ids = &self.ids;
         match kind {
-            Kind::Row => d.set(ids[0], Solid::HEIGHT, 8),
-            Kind::AbsentRow => d.insert_keyed(b"absent", solid(50., 9)).map(drop),
-            Kind::Edges => d.relate::<Contact>(ids[1], ids[11]),
-            Kind::EmptyRange => d.relate::<Contact>(ids[10], ids[2]),
-            Kind::OneEdge => d.relate::<Contact>(ids[3], ids[10]),
-            Kind::Probe => d.set(ids[4], Solid::AREA, solid(50., 9).area),
-            Kind::Query => d.set(ids[7], Solid::HEIGHT, 4),
-            Kind::Grandchildren => d.set(ids[9], Solid::HEIGHT, 8),
+            Kind::Row => AssemblyOp::SetSolidHeight {
+                id: ids[0],
+                height: 8,
+            },
+            Kind::AbsentRow => AssemblyOp::InsertSolidKeyed {
+                key: text("absent"),
+                x: f(50.),
+                height: 9,
+            },
+            Kind::Edges => AssemblyOp::RelateContact {
+                from: ids[1],
+                to: ids[11],
+            },
+            Kind::EmptyRange => AssemblyOp::RelateContact {
+                from: ids[10],
+                to: ids[2],
+            },
+            Kind::OneEdge => AssemblyOp::RelateContact {
+                from: ids[3],
+                to: ids[10],
+            },
+            Kind::Probe => AssemblyOp::SetSolidArea {
+                id: ids[4],
+                x: f(50.),
+            },
+            Kind::Query => AssemblyOp::SetSolidHeight {
+                id: ids[7],
+                height: 4,
+            },
+            Kind::Grandchildren => AssemblyOp::SetSolidHeight {
+                id: ids[9],
+                height: 8,
+            },
         }
     }
 }

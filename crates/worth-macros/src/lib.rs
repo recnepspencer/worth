@@ -370,6 +370,16 @@ pub fn gate(attr: TokenStream, item: TokenStream) -> TokenStream {
 }
 
 #[proc_macro_attribute]
+pub fn host_action(attr: TokenStream, item: TokenStream) -> TokenStream {
+    emit(host_attrs::action(attr, item))
+}
+
+#[proc_macro_attribute]
+pub fn host_transition(attr: TokenStream, item: TokenStream) -> TokenStream {
+    emit(host_attrs::transition(attr, item))
+}
+
+#[proc_macro_attribute]
 pub fn host_producer(attr: TokenStream, item: TokenStream) -> TokenStream {
     emit(host_attrs::producer(attr, item))
 }

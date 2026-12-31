@@ -2,11 +2,13 @@
 //! level. A named peg that only depends on a scalar has a lawful order.
 use super::fixture::{config, principal, OWNER};
 use crate::suite::fixture::Ordinal;
+use worth_query_decl::lowering::ProgramScope;
+use worth_query_decl::lowering::{Declares, Entity};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
-    WorthIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
+    WorthEntity, WorthIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
 };
-use worth_query_host::{Acted, Run, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, InstalledAction, Run, SnapshotRead};
 use worth_query_open::{NamePlan, RamDisk, RamMedia};
 #[derive(WorthEntity)]
 #[worth(name = "seesaw.board")]
@@ -70,9 +72,43 @@ pub struct Follow;
 #[worth(name = "seesaw.height", subject = Board, output = u64, reads(Board::TILTED))]
 pub struct Height;
 
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "seesaw.tilt_op")]
+#[repr(u8)]
+pub enum TiltOp {
+    Insert {
+        tilted: bool,
+    } = 1,
+    SetTilted {
+        board: EntityRef<Board>,
+        tilted: bool,
+    } = 2,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "seesaw.tilt", writes(Board))]
-pub struct Tilt {}
+pub struct Tilt {
+    pub op: TiltOp,
+}
+
+impl<P: ProgramScope + Declares<Entity, Board>> InstalledAction<P> for Tilt {
+    type Output = Option<EntityRef<Board>>;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut Draft<'_, P, Self>,
+        input: Self,
+        _resources: &P::Resources,
+    ) -> Result<Self::Output, Error> {
+        match input.op {
+            TiltOp::Insert { tilted } => Ok(Some(d.insert(Board { tilted })?)),
+            TiltOp::SetTilted { board, tilted } => {
+                d.set(board, Board::TILTED, tilted)?;
+                Ok(None)
+            }
+        }
+    }
+}
 
 worth_program! {
     pub struct Seesaw;
@@ -141,18 +177,22 @@ fn a_writer_held_for_its_names_still_reads_the_scalar_it_waits_on() {
     let who = principal(&home, "player", OWNER);
     let s = home.session(who).unwrap();
     let (board, _) = s
-        .act(Run::fresh(who, Tilt {}), |d, _| {
-            d.insert(Board { tilted: false })
-        })
+        .act(Run::fresh(Tilt {
+            op: TiltOp::Insert { tilted: false },
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let board = board.unwrap();
     let pin = s.pin().unwrap();
     let peg = pin.query(Lefts).unwrap().rows()[0].id().unwrap();
     let name = pin.name_of(peg.id()).unwrap().unwrap();
     assert_eq!(pin.row(peg).unwrap().height, 2);
-    s.act(Run::fresh(who, Tilt {}), |d, _| {
-        d.set(board, Board::TILTED, true)
-    })
+    s.act(Run::fresh(Tilt {
+        op: TiltOp::SetTilted {
+            board,
+            tilted: true,
+        },
+    }))
     .and_then(Acted::executed)
     .unwrap();
     let raised = s.pin().unwrap();
