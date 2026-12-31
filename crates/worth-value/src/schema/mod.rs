@@ -3,8 +3,8 @@
 mod laws;
 
 pub use laws::{
-    ChangedRow, ContinuityRule, DeleteRule, EdgeDirection, GraphBreach, GraphLaw, InvariantScope,
-    MergeLaw, RefMove, MAX_FOLLOW_HOPS,
+    validate_follow_route, ChangedRow, ContinuityRule, DeleteRule, EdgeDirection, FollowRouteFault,
+    GraphBreach, GraphLaw, InvariantScope, MergeLaw, RefMove, MAX_FOLLOW_HOPS,
 };
 
 use crate::codec::{ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue};

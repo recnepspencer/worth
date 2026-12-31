@@ -285,7 +285,7 @@ fn later_spends_override_rewound_refresh_generation_and_active_key() -> Test {
         let archive = archive.end(&home)?;
         drop((writer, home));
         use worth_query_open::LaterAuthority;
-        use worth_query_ops::OpsErrorExt;
+        use worth_query_open::OpenErrorExt;
         let Err(refused) = archive.restore("refuse", &clock, LaterAuthority::Refuse) else {
             return Err("expected later spends".into());
         };

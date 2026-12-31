@@ -231,11 +231,11 @@ fn read_weight(
         let hits = r.predecessor::<DependsOn, Windows>(parent, at)?;
         let spatial = area(at);
         assert_eq!(hits, r.predecessor::<DependsOn, Areas>(parent, spatial)?);
-        let tags = worth_query_ops::SetProbe::Exact(at as u64);
-        let range = worth_query_ops::SetProbe::Range(at as u64, at as u64 + 1);
+        let tags = worth_query_host::SetProbe::Exact(at as u64);
+        let range = worth_query_host::SetProbe::Range(at as u64, at as u64 + 1);
         assert_eq!(hits, r.predecessor::<DependsOn, Tags>(parent, tags)?);
         assert_eq!(hits, r.predecessor::<DependsOn, Tags>(parent, range)?);
-        let seek = worth_query_ops::OrderedProbe::pred(at);
+        let seek = worth_query_host::OrderedProbe::pred(at);
         let before = r.predecessor::<DependsOn, Starts>(parent, seek)?;
         if !hits.is_empty() {
             assert_eq!(hits, before);
@@ -272,17 +272,17 @@ fn open(disk: &RamDisk, calls: Calls) -> Home<Documents> {
                 let hits = match input {
                     2 => r.predecessor::<DependsOn, Tags>(
                         parent,
-                        worth_query_ops::SetProbe::Exact(5),
+                        worth_query_host::SetProbe::Exact(5),
                     )?,
                     3 => r.predecessor::<DependsOn, Tags>(
                         parent,
-                        worth_query_ops::SetProbe::Range(5, 6),
+                        worth_query_host::SetProbe::Range(5, 6),
                     )?,
                     4 => r.predecessor::<DependsOn, Areas>(parent, area(5))?,
                     5 => r.predecessor::<DependsOn, WeightedAreas>(parent, (1_u64, area(5)))?,
                     6 => r.predecessor::<DependsOn, Starts>(
                         parent,
-                        worth_query_ops::OrderedProbe::pred(5),
+                        worth_query_host::OrderedProbe::pred(5),
                     )?,
                     _ => r.predecessor::<DependsOn, Windows>(parent, 5)?,
                 };

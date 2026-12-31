@@ -88,7 +88,7 @@ fn calendar(disk: &RamDisk, workers: usize, calls: Calls) -> Home<Calendar> {
             let track = r.read_field(id, Marker::TRACK)?;
             let start = r.read_field(id, Marker::TIME)?;
             calls.lock().unwrap().push(start as u64);
-            let next = r.probe::<Moments>(track, worth_query_ops::OrderedProbe::succ(start))?;
+            let next = r.probe::<Moments>(track, worth_query_host::OrderedProbe::succ(start))?;
             let Some(&next) = next.first() else {
                 return Ok(0);
             };
@@ -253,7 +253,7 @@ fn terminal_writers_can_follow_later_ranked_links_and_outputs() {
         .bind_row_producer::<Partition>(|r, id, rows| {
             let track = r.read_field(id, Marker::TRACK)?;
             let start = r.read_field(id, Marker::TIME)?;
-            let next = r.probe::<Moments>(track, worth_query_ops::OrderedProbe::succ(start))?;
+            let next = r.probe::<Moments>(track, worth_query_host::OrderedProbe::succ(start))?;
             if let Some(&next) = next.first() {
                 let label = r.output::<Label>(next)?.unwrap();
                 let span = r.outgoing::<Source>(next)?.pop().unwrap();

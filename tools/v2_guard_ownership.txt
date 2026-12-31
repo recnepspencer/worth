@@ -29,7 +29,7 @@ crates/worth-home/src/effects.rs effects::Home::effect EffectRecord
 crates/worth-home/src/effects.rs effects::Home::effect_pin effect_pin
 crates/worth-home/src/effects.rs effects::Home::effect_posture EffectPosture EffectPosture effect_posture
 crates/worth-home/src/effects.rs effects::Home::effects EffectRecord
-crates/worth-home/src/effects.rs effects::Home::report EffectRetry
+crates/worth-home/src/effects.rs effects::Home::publish_effect_outcome EffectRetry
 crates/worth-home/src/effects.rs effects::Home::resume_probe EffectState EffectState resume_probe
 crates/worth-home/src/effects.rs effects::Home::schedule_posture SchedulePosture schedule_posture
 crates/worth-home/src/effects.rs effects::Home::set_effect_posture EffectPosture set_effect_posture

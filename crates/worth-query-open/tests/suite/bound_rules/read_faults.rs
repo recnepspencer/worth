@@ -149,7 +149,7 @@ static READS: [(&str, Read); 6] = [
     (
         "probe",
         Read::Scope(|rows| {
-            let far = worth_query_ops::OrderedProbe::Exact(FAR);
+            let far = worth_query_host::OrderedProbe::Exact(FAR);
             rows.probe::<ByCode>(far).is_err()
         }),
     ),

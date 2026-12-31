@@ -39,10 +39,10 @@ pub fn hidden_selection_step(
         &[()],
         |v, _| {
             for q in [
-                worth_query_ops::SetProbe::Exact(3),
-                worth_query_ops::SetProbe::All(vec![3]),
-                worth_query_ops::SetProbe::Any(vec![3]),
-                worth_query_ops::SetProbe::Range(3, 4),
+                worth_query_host::SetProbe::Exact(3),
+                worth_query_host::SetProbe::All(vec![3]),
+                worth_query_host::SetProbe::Any(vec![3]),
+                worth_query_host::SetProbe::Range(3, 4),
             ] {
                 assert!(v.probe::<ByTag>(q)?.is_empty());
             }

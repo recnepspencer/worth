@@ -15,7 +15,7 @@ fn foreign_view(populated: bool, existing: bool) -> (Vec<u64>, usize) {
         let hidden = *tiles.foreign.get().unwrap();
         if at == 0 && hidden != track {
             let all = r.probe::<PieceWindows>(hidden, 10)?;
-            let next = worth_query_ops::OrderedProbe::succ(0);
+            let next = worth_query_host::OrderedProbe::succ(0);
             let first = r.probe_first::<PieceStarts>(hidden, next)?;
             let area = area(0.1);
             let near = r.probe::<PieceAreas>(hidden, area)?;

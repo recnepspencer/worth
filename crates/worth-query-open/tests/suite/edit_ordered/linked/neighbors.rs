@@ -53,7 +53,7 @@ pub fn probe_owned_pred(
         &[()],
         |v, _| {
             let hits =
-                v.probe_owned::<Position>(book, worth_query_ops::OrderedProbe::pred(key(6, 2)))?;
+                v.probe_owned::<Position>(book, worth_query_host::OrderedProbe::pred(key(6, 2)))?;
             hits.into_iter()
                 .map(|row| row.id())
                 .collect::<Result<Vec<_>, Error>>()
@@ -80,9 +80,9 @@ pub fn adjacent_gap_step(
 ) -> Result<(), Error> {
     use ChangeKey::*;
     let query = if sign < 0 {
-        worth_query_ops::OrderedProbe::pred(key(0, 0)).bounded_below(key(-8, 0))
+        worth_query_host::OrderedProbe::pred(key(0, 0)).bounded_below(key(-8, 0))
     } else {
-        worth_query_ops::OrderedProbe::succ(key(0, 0)).bounded_above(key(8, 9))
+        worth_query_host::OrderedProbe::succ(key(0, 0)).bounded_above(key(8, 9))
     };
     let book = d.insert(Book { label: 1 })?;
     let other = d.insert(Book { label: 2 })?;
@@ -236,15 +236,18 @@ fn predecessor_and_successor_choose_the_full_key_and_all_visible_ties_after_reop
     };
     let mut ties = vec![a, b];
     ties.sort_by_key(|id| id.id());
-    assert_eq!(ids(worth_query_ops::OrderedProbe::pred(key(6, 2))), ties);
-    assert_eq!(ids(worth_query_ops::OrderedProbe::succ(key(6, 0))), ties);
-    assert_eq!(ids(worth_query_ops::OrderedProbe::succ(key(6, 2))), [after]);
+    assert_eq!(ids(worth_query_host::OrderedProbe::pred(key(6, 2))), ties);
+    assert_eq!(ids(worth_query_host::OrderedProbe::succ(key(6, 0))), ties);
     assert_eq!(
-        ids(worth_query_ops::OrderedProbe::pred(key(6, 2)).inclusive()),
+        ids(worth_query_host::OrderedProbe::succ(key(6, 2))),
+        [after]
+    );
+    assert_eq!(
+        ids(worth_query_host::OrderedProbe::pred(key(6, 2)).inclusive()),
         [same]
     );
     assert_eq!(
-        ids(worth_query_ops::OrderedProbe::succ(key(6, 2)).inclusive()),
+        ids(worth_query_host::OrderedProbe::succ(key(6, 2)).inclusive()),
         [same]
     );
     assert!(

@@ -79,8 +79,8 @@ pub use facts::{
 };
 pub use governance::{
     require_distinct_recorded_actor, ActionApprovalRequest, ApprovalClause, ApprovalDiscard,
-    ApprovalFreshness, ApprovalSubject, AuthorSet, BranchAdmission, BranchAuthorization,
-    BranchIntent, BranchOperation, BranchPolicyId, BranchProtection, Bypass, ExtraClauses, GateId,
+    ApprovalFreshness, ApprovalSubject, AuthorSet, BranchAuthorization, BranchIntent,
+    BranchOperation, BranchPolicyId, BranchProtection, Bypass, ExtraClauses, GateId,
     MergeAdmission, MergeRequest, ProtectionRule, PublicationEdit, PublicationEdits, QuorumExpr,
     QuorumProgress, QuorumRequest, RebacMergeGate, RefOrigin, RuleId, ScopeWriteProbe,
     SignedAction, WriteAdmission, WriteRequest,

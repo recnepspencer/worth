@@ -5,9 +5,9 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
     WorthIndex, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer, WorthReach, WorthReads,
 };
+pub use worth_query_host::OrderedProbe;
 use worth_query_host::{Draft, EntityName, Error, InstalledAction, NameSelection, SnapshotRead};
 use worth_query_open::{HomeBuilder, ProducerReads, ProducerStop};
-pub use worth_query_ops::OrderedProbe;
 
 #[derive(WorthEntity)]
 #[worth(name = "tasks.board")]

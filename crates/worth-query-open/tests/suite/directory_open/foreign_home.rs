@@ -1,5 +1,5 @@
 use std::fs;
-use worth_query_ops::OpsErrorExt;
+use worth_query_open::OpenErrorExt;
 
 use worth_query_host::{Error, HomeId, PrincipalStatus};
 use worth_query_open::DirectoryMode::{CreateOnly, ExistingOnly};
@@ -54,7 +54,7 @@ fn foreign_home_refusal_reports_stored_home_id_without_parsing() {
         });
         assert_eq!(direct_store.foreign_home(), Some(HOME));
         assert_eq!(
-            worth_query_ops::OpsErrorExt::foreign_home(&Error::foreign_view()),
+            worth_query_open::OpenErrorExt::foreign_home(&Error::foreign_view()),
             None
         );
     });

@@ -59,20 +59,20 @@ pub use worth_home::{
 };
 pub use worth_id::RecoveryEpoch;
 pub use worth_query_decl::lowering::{
-    decode_admitted, encode_column, AnswerRef, CheckVerdict, ComponentRef, DecodeBudget,
-    Derivation, Direction, Disclosed, EdgeDirection, FoldLaw, GroupRef, NoRefusal, OrderedProbe,
-    Reduced, RefOrigin, RelationId, Sealed, SetProbe, SettledRef, ValueError, Watch,
+    decode_admitted, encode_column, AnswerRef, CheckVerdict, DecodeBudget, Derivation, Direction,
+    EdgeDirection, FoldLaw, GroupRef, NoRefusal, Reduced, RefOrigin, RelationId, Sealed,
+    SettledRef, ValueError, Watch,
 };
 pub use worth_query_host::Error;
 pub use worth_query_runtime::{
     audit_publications, inspect_audit, BackupArchive, BrokenPick, CommitLogPage, CommitRecord,
     Coverage, DisclosureFingerprint, EffectField, FieldRevision, Gap, HomeConfig,
     InspectionRevision, InstalledRelease, LiveId, LiveStats, MemoStats, NeighborBatch,
-    ObservedValue, PairQuery, Picked, PlatformRecordGrant, ProducerStats, ProtectedBranch,
-    QueryPlan, ReadReplica, ReadingStats, ReplicaConnection, ReplicaSite, ReplicaSource,
-    ReportConnection, ReportStatus, SampleOrigin, ScheduleRegistration, SignedMergeReceipt,
-    SignedMergeStatus, SignedTotal, StandingBinding, StandingBindings, Supplying, TagChange,
-    TimeSelection, VerifiedBase, VerifiedPrefix, WalkRelation,
+    ObservedValue, OpenErrorExt, PairQuery, Picked, PlatformRecordGrant, ProducerStats,
+    ProtectedBranch, QueryPlan, ReadReplica, ReadingStats, ReplicaConnection, ReplicaSite,
+    ReplicaSource, ReportConnection, ReportStatus, SampleOrigin, ScheduleRegistration,
+    SignedMergeReceipt, SignedMergeStatus, SignedTotal, StandingBinding, StandingBindings,
+    Supplying, TagChange, TimeSelection, VerifiedBase, VerifiedPrefix, WalkRelation,
 };
 pub use worth_query_settle::{SettledWork, UndecidedReason};
 pub use worth_relational::{

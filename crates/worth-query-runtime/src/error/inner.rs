@@ -10,11 +10,6 @@ use super::{
 /// Exhaustive internal error variants behind opaque [`Error`].
 #[derive(Clone, Debug)]
 pub enum ErrorInner {
-    BrokenReference(worth_relational::BrokenReference),
-    ContestedKey {
-        row: &'static str,
-        subject: EntityId,
-    },
     ReachIncomplete {
         reach: &'static str,
         limit: worth_relational::TraversalLimit,

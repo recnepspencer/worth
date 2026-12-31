@@ -80,6 +80,37 @@ pub fn error_speculative_cut(
     Some((point.as_ref(), *gesture))
 }
 
+/// Opening and recovery error inspection on [`Error`], shared by
+/// `worth-query-open` and `worth-query-ops` (via `OpsErrorExt: OpenErrorExt`).
+// v2-guard: law-trait
+pub trait OpenErrorExt {
+    /// When restore stopped because later archive records withdrew authority,
+    /// returns the inspected prefix report.
+    fn revoked_later(&self) -> Option<&worth_home::PrefixReport>;
+
+    /// When a restore stopped at a speculative cut, returns the cut point and
+    /// any active gesture branch.
+    fn speculative_cut(&self) -> Option<(&worth_store::RecoveryPoint, Option<BranchId>)>;
+
+    /// When an operation received a handle from a different home, returns
+    /// the foreign home id.
+    fn foreign_home(&self) -> Option<HomeId>;
+}
+
+impl OpenErrorExt for Error {
+    fn revoked_later(&self) -> Option<&worth_home::PrefixReport> {
+        error_revoked_later(self)
+    }
+
+    fn speculative_cut(&self) -> Option<(&worth_store::RecoveryPoint, Option<BranchId>)> {
+        error_speculative_cut(self)
+    }
+
+    fn foreign_home(&self) -> Option<HomeId> {
+        error_foreign_home(self)
+    }
+}
+
 pub fn error_from_answer_refusal(
     name: &'static str,
     reason: &impl ProducerRefusal,

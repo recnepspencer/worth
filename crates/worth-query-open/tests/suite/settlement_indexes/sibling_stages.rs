@@ -123,8 +123,8 @@ fn schedule(
             events.lock().unwrap().push(time as u64);
             let mut result = vec![r.rank()?.unwrap()];
             for query in [
-                worth_query_ops::OrderedProbe::pred(time),
-                worth_query_ops::OrderedProbe::succ(time),
+                worth_query_host::OrderedProbe::pred(time),
+                worth_query_host::OrderedProbe::succ(time),
             ] {
                 let hits = r.probe::<Times>(track, query)?;
                 result.push(match hits.first() {

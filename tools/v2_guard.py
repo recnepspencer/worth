@@ -70,6 +70,7 @@ import sys
 import tomllib
 from collections.abc import Callable
 
+import docs_api_guard
 import v2_guard_boundaries
 import v2_guard_doors
 import v2_guard_ownership
@@ -436,6 +437,7 @@ def main(argv: list[str], guard: Guard | None = None) -> int:
     check_rows_and_capabilities(guard)
     check_host_shadow_state(guard)
     v2_guard_doors.check_doors(guard, ROOT, sanitize, line_of)
+    docs_api_guard.check_into_guard(guard, ROOT)
     base = argv[argv.index("--ownership-base") + 1] if "--ownership-base" in argv else None
     v2_guard_ownership.check(guard, ROOT, base)
     status = guard.run()

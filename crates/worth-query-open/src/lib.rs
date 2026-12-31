@@ -50,14 +50,12 @@
 #![forbid(unsafe_code)]
 
 mod builder;
-mod ext;
 mod isolated;
 
 pub use builder::{
     AutoInstall, HomeBuilder, InstallEntries, InstallParts, PairDetail, PartBuilder,
     RecoveryOptions,
 };
-pub use ext::OpenErrorExt;
 pub use isolated::{IsolatedHome, RestoreReport};
 pub use worth_authz::{AuthenticatedEvent, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator};
 pub use worth_exec::ExecutionRequestPolicy;
@@ -71,8 +69,8 @@ pub use worth_query_decl::lowering::{
 pub use worth_query_host::Error;
 pub use worth_query_runtime::{
     AnswerRejection, CaseOutput, CommitLogPage, CommitRecord, CursorKey, ExecutionProfile,
-    HomeConfig, InstalledRelease, QueryPolicy, ReadReplica, ReplicaRoutingPolicy, ReplicaSite,
-    UploadedParts, VerifiedBase, VerifiedPrefix,
+    HomeConfig, InstalledRelease, OpenErrorExt, QueryPolicy, ReadReplica, ReplicaRoutingPolicy,
+    ReplicaSite, UploadedParts, VerifiedBase, VerifiedPrefix,
 };
 pub use worth_query_settle::{
     Below, Departing, EarlierReads, NamePlan, PathStep, ProducerReads, ProducerStop, Reached,

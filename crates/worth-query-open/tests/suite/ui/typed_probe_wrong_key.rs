@@ -6,7 +6,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, RebacPolicy, SpatialBox, WorthEntity, WorthIndex,
 };
 use worth_query_host::{PinnedSnapshot, SnapshotRead};
-use worth_query_ops::{OrderedProbe, SetProbe};
+use worth_query_host::{OrderedProbe, SetProbe};
 
 #[derive(WorthEntity)]
 #[worth(name = "probe.entry")]

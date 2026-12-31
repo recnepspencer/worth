@@ -219,8 +219,6 @@ pub trait RuntimeScheduleWrite<P: worth_query_decl::lowering::ProgramScope, A>: 
 /// Internal seam implemented by `worth_query_host::Session<P>` for ops/replica extensions.
 // v2-guard: law-trait
 pub trait RuntimeSession<P> {
-    type Snapshot;
-
     fn runtime_core(&self) -> &Arc<Core>;
     fn runtime_reader(&self) -> Reader;
     fn runtime_branch(&self) -> Result<BranchId, Error>;
@@ -229,7 +227,6 @@ pub trait RuntimeSession<P> {
         branch: BranchId,
         ability: worth_authz::Ability,
     ) -> Result<(), Error>;
-    fn runtime_pin(&self) -> Result<Self::Snapshot, Error>;
     fn runtime_watch_record<R: WorthRecord>(
         &self,
         core: &Arc<Core>,
@@ -240,7 +237,6 @@ pub trait RuntimeSession<P> {
         P: Declares<Record, R>;
     fn runtime_branch_moves(&self) -> worth_signal::DeliveryCursor<BranchId>;
     fn runtime_follows_moves(&self, moves: &worth_signal::DeliveryCursor<BranchId>) -> bool;
-    fn runtime_follows_branch(&self, branch: BranchId) -> bool;
 }
 
 /// Internal seam implemented by `worth_query_host::PinnedSnapshot<P>` for ops provenance.

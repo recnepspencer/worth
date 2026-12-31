@@ -71,6 +71,12 @@ pub(crate) trait RunState: Sized {
     fn require_live(&self, attempt: &Attempt) -> Result<(), Error>;
     fn require_attempt(&self, attempt: &Attempt) -> Result<(), Error>;
     fn replays(&self, attempt: &Attempt, digest: [u8; 32]) -> bool;
+    fn admit_result(
+        &self,
+        attempt: &Attempt,
+        effect: u64,
+        digest: [u8; 32],
+    ) -> Result<Option<(EffectQuestion, EntityId)>, Error>;
     fn issue(&mut self, generation: u64, effect: u64, now: Timestamp) -> Result<Issued, Error>;
     fn probe(&mut self, generation: u64, now: Timestamp) -> Result<Probed, Error>;
     fn complete(&mut self, result: [u8; 32], intake: Option<BranchId>) -> Result<(), Error>;
@@ -243,6 +249,24 @@ impl RunState for JobRun {
                 .result
                 .as_ref()
                 .is_some_and(|landed| landed.as_bytes() == digest)
+    }
+
+    /// Single admission decision shared by direct and quarantined commits:
+    /// validates the record, returns `Ok(None)` when `attempt` replays an
+    /// identical landed `digest`, otherwise requires a live attempt and
+    /// returns the asked `(question, row)` to fence in the transaction.
+    fn admit_result(
+        &self,
+        attempt: &Attempt,
+        effect: u64,
+        digest: [u8; 32],
+    ) -> Result<Option<(EffectQuestion, EntityId)>, Error> {
+        self.validate_state()?;
+        if self.replays(attempt, digest) {
+            return Ok(None);
+        }
+        self.require_live(attempt)?;
+        Ok(Some(self.asked(effect, false)?))
     }
 
     /// Issues the lease of attempt `generation` of effect `effect`, until

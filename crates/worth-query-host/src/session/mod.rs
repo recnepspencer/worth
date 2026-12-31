@@ -103,10 +103,6 @@ impl SessionCore {
     pub(crate) fn branch_moves_cursor(&self) -> worth_signal::DeliveryCursor<BranchId> {
         self.branch_moves()
     }
-
-    pub(crate) fn follows_branch(&self, branch: BranchId) -> bool {
-        self.branch().is_ok_and(|current| current == branch)
-    }
 }
 
 pub(crate) use merges::{divergence as branch_divergence, saved_review};

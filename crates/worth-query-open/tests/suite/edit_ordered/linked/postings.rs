@@ -1,7 +1,7 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use worth_query_decl::{Ability, BoundedString, WorthExtractor};
-use worth_query_ops::SetProbe;
+use worth_query_host::SetProbe;
 
 #[derive(WorthEntity)]
 #[worth(name = "notes.memo")]
@@ -39,7 +39,7 @@ where
                     if read {
                         calls.fetch_add(1, Ordering::Relaxed);
                         assert!(v
-                            .probe::<Tags>(worth_query_ops::SetProbe::Exact(3))?
+                            .probe::<Tags>(worth_query_host::SetProbe::Exact(3))?
                             .is_empty());
                     }
                     Ok::<_, Error>(read)

@@ -21,6 +21,19 @@ use super::open::OpenReport;
 use super::publish::Receipt;
 use super::{Home, HomeConfig};
 
+/// Source of an inbound effect outcome transition.
+#[derive(Clone, Copy)]
+enum InboundEffect<'a> {
+    Pinned {
+        pin: EffectPin,
+        outcome: ReconcileOutcome,
+    },
+    Confirmed {
+        id: u64,
+        key: &'a worth_relational::IdempotencyKey,
+    },
+}
+
 /// Every effect record in `root`'s ledger.
 pub(super) fn effects_in(root: &DbRoot) -> Result<Vec<EffectRecord>, Error> {
     let mut records = Vec::new();
@@ -187,47 +200,7 @@ impl Home {
         pin: EffectPin,
         outcome: ReconcileOutcome,
     ) -> Result<Inbound<Receipt>, Error> {
-        let pass = admit::<ReportEffectOp>(&self.shared.admission)?;
-        let mut answer = None;
-        let receipt = self
-            .publish_home(&pass, LaneSet::none(), |root, _| {
-                let mut found = record(root, pin.effect)?;
-                let decision = adjudicate(&found, root.home, &pin, outcome)?;
-                match decision {
-                    Inbound::Recorded(mut next) => {
-                        let policy = EffectRetry::load(&root.home_rows, found.policy_revision())?;
-                        schedule_effect(
-                            &mut next,
-                            EffectSchedule::Reconciled,
-                            root.home,
-                            self.effect_time()?,
-                            policy,
-                        )?;
-                        Ok::<_, Error>(Some((rewrite(&next), None)))
-                    }
-                    Inbound::ConflictingReport { recorded } => {
-                        answer = Some(Inbound::ConflictingReport { recorded });
-                        if found.disposition() == worth_relational::EffectDisposition::Contradictory
-                        {
-                            return Ok(None);
-                        }
-                        Ok(Some((
-                            super::operation::quarantine(root, &mut found)?,
-                            None,
-                        )))
-                    }
-                    Inbound::AlreadyRecorded => {
-                        answer = Some(Inbound::AlreadyRecorded);
-                        Ok(None)
-                    }
-                    Inbound::RetryBeforeAcceptance => {
-                        answer = Some(Inbound::RetryBeforeAcceptance);
-                        Ok(None)
-                    }
-                }
-            })?
-            .into_result()?;
-        Ok(answer.unwrap_or(Inbound::Recorded(receipt)))
+        self.publish_effect_outcome(InboundEffect::Pinned { pin, outcome })
     }
 
     /// Confirms an unsettled effect directly by id and idempotency key
@@ -237,27 +210,48 @@ impl Home {
         id: u64,
         key: &worth_relational::IdempotencyKey,
     ) -> Result<Inbound<Receipt>, Error> {
+        self.publish_effect_outcome(InboundEffect::Confirmed { id, key })
+    }
+
+    /// Single publication state machine for effect reconciliation and
+    /// out-of-band confirmation: validates the pin under the writer lock,
+    /// adjudicates the outcome, schedules (preserving recorded vs default
+    /// retry policy) or quarantines, and commits.
+    fn publish_effect_outcome(&self, input: InboundEffect<'_>) -> Result<Inbound<Receipt>, Error> {
         let pass = admit::<ReportEffectOp>(&self.shared.admission)?;
         let mut answer = None;
         let receipt = self
             .publish_home(&pass, LaneSet::none(), |root, _| {
-                let mut found = record(root, id)?;
-                found.require_reportable()?;
-                let pin = EffectPin {
-                    revision: None,
-                    ..EffectPin::new(root.home, &found)
+                let (mut found, pin, outcome, load_policy) = match input {
+                    InboundEffect::Pinned { pin, outcome } => {
+                        (record(root, pin.effect)?, pin, outcome, true)
+                    }
+                    InboundEffect::Confirmed { id, key } => {
+                        let found = record(root, id)?;
+                        found.require_reportable()?;
+                        let pin = EffectPin {
+                            revision: None,
+                            ..EffectPin::new(root.home, &found)
+                        };
+                        if &pin.key != key {
+                            return Err(Error::EffectPinMismatch { effect: id });
+                        }
+                        (found, pin, ReconcileOutcome::Confirmed, false)
+                    }
                 };
-                if &pin.key != key {
-                    return Err(Error::EffectPinMismatch { effect: id });
-                }
-                match adjudicate(&found, root.home, &pin, ReconcileOutcome::Confirmed)? {
+                match adjudicate(&found, root.home, &pin, outcome)? {
                     Inbound::Recorded(mut next) => {
+                        let policy = if load_policy {
+                            EffectRetry::load(&root.home_rows, found.policy_revision())?
+                        } else {
+                            Default::default()
+                        };
                         schedule_effect(
                             &mut next,
                             EffectSchedule::Reconciled,
                             root.home,
                             self.effect_time()?,
-                            Default::default(),
+                            policy,
                         )?;
                         Ok::<_, Error>(Some((rewrite(&next), None)))
                     }

@@ -83,62 +83,25 @@ fn an_isolated_target_admits_no_merge_into_it() {
 }
 
 #[test]
-fn a_protected_branch_cannot_be_forked_or_deleted_but_an_open_one_can() {
-    let world = world();
-    let alice = Audience::new(principal(1), CONTROL, at(0));
+fn a_protected_branch_refuses_fork_and_delete_while_an_open_one_allows_them() {
     let sealed = BranchProtection::open()
         .forbid_branch_from()
         .forbid_delete();
-    let gate = governance();
     assert_eq!(
-        gate.authorize_branch_from(&world, alice, sealed).err(),
+        sealed.require(BranchOperation::BranchFrom, CONTROL).err(),
         Some(Error::BranchFromForbidden { branch: CONTROL })
     );
     assert_eq!(
-        gate.authorize_delete(&world, alice, sealed).err(),
+        sealed.require(BranchOperation::Delete, CONTROL).err(),
         Some(Error::DeleteForbidden { branch: CONTROL })
     );
-    let fork = gate
-        .authorize_branch_from(&world, alice, BranchProtection::open())
-        .expect("an open branch forks");
     assert_eq!(
-        (fork.actor(), fork.branch(), fork.operation()),
-        (principal(1), CONTROL, BranchOperation::BranchFrom)
+        BranchProtection::open().require(BranchOperation::BranchFrom, CONTROL),
+        Ok(())
     );
-    let delete = gate
-        .authorize_delete(&world, alice, BranchProtection::open())
-        .expect("an open branch is deleted by a holder of delete");
-    assert_eq!(delete.operation(), BranchOperation::Delete);
-}
-
-#[test]
-fn forking_needs_fork_and_deleting_needs_delete_on_the_branch() {
-    let mut world = FactWorld::new();
-    let data = [Ability::Read, Ability::ReadSensitive, Ability::Write];
-    world.allow(principal(2), &data, GrantTarget::Branch(MAIN));
-    let bob = Audience::new(principal(2), MAIN, at(0));
-    let open = BranchProtection::open();
-    let missing = |ability| Error::MissingRight {
-        principal: principal(2),
-        ability,
-        target: GrantTarget::Branch(MAIN),
-    };
     assert_eq!(
-        governance().authorize_branch_from(&world, bob, open).err(),
-        Some(missing(Ability::Fork)),
-        "data rights on the branch open no lifecycle operation"
-    );
-    world.allow(principal(2), &[Ability::Merge], GrantTarget::Branch(MAIN));
-    assert_eq!(
-        governance().authorize_delete(&world, bob, open).err(),
-        Some(missing(Ability::Delete)),
-        "merge does not stand in for delete"
-    );
-    world.allow(principal(2), &[Ability::Delete], GrantTarget::Branch(MAIN));
-    let deleting = governance().authorize_delete(&world, bob, open);
-    assert_eq!(
-        deleting.map(|admitted| admitted.operation()),
-        Ok(BranchOperation::Delete)
+        BranchProtection::open().require(BranchOperation::Delete, CONTROL),
+        Ok(())
     );
 }
 

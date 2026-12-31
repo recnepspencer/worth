@@ -1,37 +1,32 @@
 //! Operator error inspection and detached compute execution.
 
-use worth_home::PrefixReport;
-use worth_id::{BranchId, EntityId, HomeId};
+use worth_id::EntityId;
 use worth_query_host::Error;
 use worth_query_runtime::{
-    error_backup_indeterminate, error_closed_effect, error_foreign_home,
-    error_is_store_outside_coverage, error_revoked_later, error_schedule_failures,
-    error_speculative_cut,
+    error_backup_indeterminate, error_closed_effect, error_is_store_outside_coverage,
+    error_schedule_failures, OpenErrorExt,
 };
 
 /// Operator error inspection on [`worth_query_host::Error`].
+///
+/// Requires [`OpenErrorExt`] as a supertrait for the shared recovery
+/// accessors (`revoked_later`, `speculative_cut`, `foreign_home`), avoiding
+/// duplicate trait definitions. Because Rust does not bring supertrait
+/// methods into scope on a concrete type via a subtrait import alone,
+/// callers invoking those three methods on `Error` must import
+/// `OpenErrorExt` (re-exported by both `worth-query-open` and
+/// `worth-query-ops`).
 // v2-guard: law-trait
-pub trait OpsErrorExt {
+pub trait OpsErrorExt: OpenErrorExt {
     fn closed_effect(&self) -> Option<u64>;
-    fn foreign_home(&self) -> Option<HomeId>;
-    fn revoked_later(&self) -> Option<&PrefixReport>;
     fn is_outside_coverage(&self) -> bool;
     fn schedule_failures(&self) -> Option<&[(EntityId, Error)]>;
     fn backup_indeterminate(&self) -> Option<worth_store::BackupId>;
-    fn speculative_cut(&self) -> Option<(&worth_store::RecoveryPoint, Option<BranchId>)>;
 }
 
 impl OpsErrorExt for Error {
     fn closed_effect(&self) -> Option<u64> {
         error_closed_effect(self)
-    }
-
-    fn foreign_home(&self) -> Option<HomeId> {
-        error_foreign_home(self)
-    }
-
-    fn revoked_later(&self) -> Option<&PrefixReport> {
-        error_revoked_later(self)
     }
 
     fn is_outside_coverage(&self) -> bool {
@@ -44,10 +39,6 @@ impl OpsErrorExt for Error {
 
     fn backup_indeterminate(&self) -> Option<worth_store::BackupId> {
         error_backup_indeterminate(self)
-    }
-
-    fn speculative_cut(&self) -> Option<(&worth_store::RecoveryPoint, Option<BranchId>)> {
-        error_speculative_cut(self)
     }
 }
 

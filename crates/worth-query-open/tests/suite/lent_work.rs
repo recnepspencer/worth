@@ -254,7 +254,7 @@ impl World {
         let codes: Vec<u64> = (lots.rows().iter())
             .map(|row| pin.view(row.id().unwrap()).unwrap().code)
             .collect();
-        let on_route = worth_query_ops::SetProbe::Exact(ROUTE);
+        let on_route = worth_query_host::SetProbe::Exact(ROUTE);
         let indexed = pin.probe::<ByRoute>(on_route).unwrap().len();
         let total = pin.once::<Manifest>(Shipment::Every).unwrap();
         let worked = self.totals.load(Ordering::SeqCst);

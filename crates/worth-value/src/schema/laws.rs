@@ -232,3 +232,63 @@ pub enum EdgeDirection {
     /// Both ways.
     Both,
 }
+
+/// Failure from validating a followed invariant path's structural route laws.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FollowRouteFault {
+    /// Fewer than 1 or more than [`MAX_FOLLOW_HOPS`] hops.
+    HopCount,
+    /// A hop requested [`EdgeDirection::Both`] instead of a single direction.
+    BidirectionalHop,
+    /// A hop's oriented relation endpoints do not join the current node to the next.
+    EndpointMismatch { hop: usize },
+    /// The same `(relation, direction)` route appeared more than once.
+    DuplicateRoute,
+}
+
+/// Validates the shared structural route laws of one followed path:
+/// 1. Hop count in `1..=MAX_FOLLOW_HOPS`.
+/// 2. Each hop follows a single direction (`Out` or `In`, never `Both`).
+/// 3. Each hop's oriented relation endpoints join the current node to `next`.
+/// 4. The `(relation, direction)` route is not already present in `seen`.
+///
+/// Callers supply `resolve` to look up a relation's `(from, to)` endpoints
+/// (preserving crate-specific missing-relation diagnostics) and `visit` for
+/// any per-hop boundary checks after endpoint continuity passes. Returns the
+/// final node reached on success.
+pub fn validate_follow_route<R, N, E>(
+    (start, declared_depth): (N, usize),
+    hops: &[(R, EdgeDirection, N)],
+    seen: &mut std::collections::BTreeSet<Vec<(R, EdgeDirection)>>,
+    resolve: impl Fn(usize, R) -> Result<(N, N), E>,
+    on_fault: impl Fn(FollowRouteFault) -> E,
+    mut visit: impl FnMut(usize, N) -> Result<(), E>,
+) -> Result<N, E>
+where
+    R: Copy + Ord,
+    N: Copy + Eq,
+{
+    if !(1..=MAX_FOLLOW_HOPS).contains(&declared_depth) || declared_depth != hops.len() {
+        return Err(on_fault(FollowRouteFault::HopCount));
+    }
+    let mut from = start;
+    let mut route = Vec::with_capacity(hops.len());
+    for (index, &(relation, direction, next)) in hops.iter().enumerate() {
+        let (rel_from, rel_to) = resolve(index, relation)?;
+        let joins = match direction {
+            EdgeDirection::Out => (rel_from, rel_to),
+            EdgeDirection::In => (rel_to, rel_from),
+            EdgeDirection::Both => return Err(on_fault(FollowRouteFault::BidirectionalHop)),
+        };
+        if joins != (from, next) {
+            return Err(on_fault(FollowRouteFault::EndpointMismatch { hop: index }));
+        }
+        visit(index, next)?;
+        route.push((relation, direction));
+        from = next;
+    }
+    if !seen.insert(route) {
+        return Err(on_fault(FollowRouteFault::DuplicateRoute));
+    }
+    Ok(from)
+}

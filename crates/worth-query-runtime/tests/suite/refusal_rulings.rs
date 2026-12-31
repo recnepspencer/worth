@@ -95,8 +95,6 @@ every_variant! {
     ErrorInner::QuestionDeclined { .. } => ErrorInner::QuestionDeclined { recipe: "r" },
     ErrorInner::EmissionOwner(_) => ErrorInner::EmissionOwner(Box::new(EmissionOwner { producer: "p", table: "t", root: "r", required: "o" })),
     ErrorInner::Schema { .. } => ErrorInner::Schema { producer: "p", root: "r" },
-    ErrorInner::BrokenReference(_) => ErrorInner::BrokenReference(worth_relational::BrokenReference { row: "r", field: "f", subject: SUBJECT, breach: worth_relational::ReferenceBreach::Missing }),
-    ErrorInner::ContestedKey { .. } => ErrorInner::ContestedKey { row: "r", subject: SUBJECT },
     ErrorInner::ProducerOrder { .. } => ErrorInner::ProducerOrder { problem: worth_relational::OrderProblem::Cycle, path: Box::new([]) },
     ErrorInner::ProducerDefect { .. } => ErrorInner::ProducerDefect { producer: "p", subject: SUBJECT, defect: worth_relational::ProducerDefect::Codec },
     ErrorInner::DerivedField { .. } => ErrorInner::DerivedField { row: "r", field: "f", cause: worth_query_decl::lowering::FormulaCause::Overflow },
@@ -134,4 +132,26 @@ fn every_safe_code_of_the_front_door_is_ruled_on() {
         .map(|spec| spec.code)
         .collect();
     assert_eq!(safe, adjudicated());
+}
+
+#[test]
+fn relational_broken_reference_and_contested_key_preserve_metadata_and_category() {
+    let broken = Error::from(Spine::BrokenReference(worth_relational::BrokenReference {
+        row: "r",
+        field: "f",
+        subject: SUBJECT,
+        breach: worth_relational::ReferenceBreach::Missing,
+    }));
+    assert_eq!(broken.code(), "REL_BROKEN_REFERENCE");
+    assert_eq!(broken.category(), worth_query_runtime::ErrorKind::Invalid);
+
+    let contested = Error::from(Spine::ContestedKey {
+        row: "r",
+        subject: SUBJECT,
+    });
+    assert_eq!(contested.code(), "REL_CONTESTED_KEY");
+    assert_eq!(
+        contested.category(),
+        worth_query_runtime::ErrorKind::Conflict
+    );
 }

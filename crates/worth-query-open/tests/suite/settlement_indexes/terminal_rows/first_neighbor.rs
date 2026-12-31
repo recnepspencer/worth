@@ -16,8 +16,8 @@ fn election<
     }
     let track = reads.read_field(id, Marker::TRACK)?;
     let probes = [
-        worth_query_ops::OrderedProbe::pred(14),
-        worth_query_ops::OrderedProbe::succ(17),
+        worth_query_host::OrderedProbe::pred(14),
+        worth_query_host::OrderedProbe::succ(17),
     ];
     for (probe, time) in probes.iter().zip(expected) {
         let first = reads.probe_first::<Moments>(track, probe.clone())?.unwrap();

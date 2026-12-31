@@ -447,7 +447,7 @@ fn ranked_keys_report_the_first_contesting_subject() {
     for reverse in [false, true] {
         let (err, first) = combine(&shop(), false, reverse);
         assert!(
-            matches!(worth_query_runtime::error_inner(&err),worth_query_runtime::ErrorInner::ContestedKey{row:"labels.label",subject} if *subject==first),
+            matches!(worth_query_runtime::error_inner(&err), worth_query_runtime::ErrorInner::Relational(inner) if matches!(inner.as_ref(), worth_relational::Error::ContestedKey{row:"labels.label",subject} if *subject==first)),
             "{err:?}"
         );
     }
@@ -493,7 +493,7 @@ fn ranked_keys_refuse_a_claim_against_an_unchanged_holder() {
         .err()
         .unwrap();
     assert!(
-        matches!(worth_query_runtime::error_inner(&err),worth_query_runtime::ErrorInner::ContestedKey{row:"labels.label",subject} if *subject==early.id()),
+        matches!(worth_query_runtime::error_inner(&err), worth_query_runtime::ErrorInner::Relational(inner) if matches!(inner.as_ref(), worth_relational::Error::ContestedKey{row:"labels.label",subject} if *subject==early.id())),
         "{err:?}"
     );
 }

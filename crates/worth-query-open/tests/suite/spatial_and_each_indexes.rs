@@ -8,8 +8,8 @@ use std::collections::BTreeSet;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::{BoundedString, SpatialBox};
+use worth_query_host::SetProbe;
 use worth_query_host::{Acted, Run, Session};
-use worth_query_ops::SetProbe;
 
 use super::fixture::{
     editor_home, principal, text, Cad, CadOp, CadOps, EditCad, Region, RegionsByArea, RegionsByTag,

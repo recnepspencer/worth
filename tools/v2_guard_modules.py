@@ -34,7 +34,7 @@ DEAD_EXPORT_ALLOW = {
         **dict.fromkeys((
             "CommitLifecycle", "HomeOperation", "ProtectionCheck"),
             "operations exercised directly by the CAD graph court"),
-        **dict.fromkeys(("CommitStageSpec", "HomeStageSpec", "SourceRead"), _SIGNATURE),
+        **dict.fromkeys(("BrokenReference", "CommitStageSpec", "HomeStageSpec", "SourceRead"), _SIGNATURE),
         **dict.fromkeys((
             "GroupName",
             "GroupPart", "Lineage", "LineageOp", "Movement",

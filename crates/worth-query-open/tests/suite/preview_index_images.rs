@@ -126,12 +126,12 @@ fn review(probe: Probe) {
         match probe {
             Probe::Interval => r.probe::<Intervals>(owner, posting),
             Probe::Ordered => {
-                r.probe::<Starts>(owner, worth_query_ops::OrderedProbe::pred((posting, 2)))
+                r.probe::<Starts>(owner, worth_query_host::OrderedProbe::pred((posting, 2)))
             }
             Probe::Position => {
-                r.probe::<Positions>(owner, worth_query_ops::OrderedProbe::pred(posting + 1))
+                r.probe::<Positions>(owner, worth_query_host::OrderedProbe::pred(posting + 1))
             }
-            Probe::Tag => r.probe::<Tags>(owner, worth_query_ops::SetProbe::Exact(posting)),
+            Probe::Tag => r.probe::<Tags>(owner, worth_query_host::SetProbe::Exact(posting)),
             Probe::Spatial => {
                 let area = r.read_field(id, Proposal::AREA)?;
                 r.probe::<Areas>(owner, (1u64, area))

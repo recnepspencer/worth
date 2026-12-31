@@ -6,9 +6,9 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, SpatialBox, WorthAction,
     WorthEntity, WorthIndex,
 };
+use worth_query_host::SetProbe;
 use worth_query_host::{Acted, Draft, Error, Home, Run};
 use worth_query_open::{CursorKey, ExecutionRequestPolicy, HomeConfig, RamDisk, RamMedia};
-use worth_query_ops::SetProbe;
 
 #[derive(WorthEntity)]
 #[worth(name = "records.book")]

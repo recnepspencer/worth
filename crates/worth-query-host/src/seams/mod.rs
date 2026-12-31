@@ -226,8 +226,6 @@ impl<P: ProgramScope, A> RuntimeScheduleWrite<P, A> for Home<P> {
 }
 
 impl<P: ProgramScope> RuntimeSession<P> for Session<P> {
-    type Snapshot = PinnedSnapshot<P>;
-
     fn runtime_core(&self) -> &Arc<Core> {
         &self.inner.core
     }
@@ -242,10 +240,6 @@ impl<P: ProgramScope> RuntimeSession<P> for Session<P> {
 
     fn runtime_require_branch(&self, branch: BranchId, ability: Ability) -> Result<(), Error> {
         self.inner.require_branch(branch, ability)
-    }
-
-    fn runtime_pin(&self) -> Result<Self::Snapshot, Error> {
-        self.pin()
     }
 
     fn runtime_watch_record<R: WorthRecord>(
@@ -282,10 +276,6 @@ impl<P: ProgramScope> RuntimeSession<P> for Session<P> {
 
     fn runtime_follows_moves(&self, moves: &worth_signal::DeliveryCursor<BranchId>) -> bool {
         self.inner.follows(moves)
-    }
-
-    fn runtime_follows_branch(&self, branch: BranchId) -> bool {
-        self.inner.follows_branch(branch)
     }
 }
 

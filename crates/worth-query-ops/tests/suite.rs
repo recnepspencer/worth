@@ -14,7 +14,7 @@ mod suite {
         ) -> Option<(
             &worth_query_ops::RecoveryPoint,
             Option<worth_query_host::BranchId>,
-        )> = worth_query_ops::OpsErrorExt::speculative_cut;
+        )> = worth_query_ops::OpenErrorExt::speculative_cut;
         // Stranded ops return types must be nameable from `worth_query_ops`.
         assert!(std::mem::size_of::<worth_query_ops::ReplicaStatus>() > 0);
         assert!(std::mem::size_of::<worth_query_ops::BackupCut>() > 0);

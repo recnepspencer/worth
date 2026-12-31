@@ -603,6 +603,6 @@ fn meeting(session: &Session<Fleet>, x: f64, size: f64) -> Vec<u64> {
 
 /// The occurrences placed as ready, or as not yet ready.
 fn placed(session: &Session<Fleet>, ready: bool) -> Vec<u64> {
-    let probe = worth_query_ops::OrderedProbe::Exact(u64::from(ready));
+    let probe = worth_query_host::OrderedProbe::Exact(u64::from(ready));
     numbers(session.pin().unwrap().probe::<Readiness>(probe).unwrap())
 }

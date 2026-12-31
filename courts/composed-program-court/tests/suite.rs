@@ -311,7 +311,7 @@ mod suite {
             assert_eq!(outputs, (Some(diameter), Some(clearance)));
             let hits = model.by_radius(radius)?;
             let reference = flat
-                .probe::<ByRadius>(worth_query_ops::OrderedProbe::Exact(radius))?
+                .probe::<ByRadius>(worth_query_host::OrderedProbe::Exact(radius))?
                 .iter()
                 .map(|row| row.id())
                 .collect::<Result<Vec<_>, _>>()?;

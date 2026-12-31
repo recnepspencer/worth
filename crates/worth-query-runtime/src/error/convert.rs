@@ -30,8 +30,6 @@ impl From<worth_relational::Error> for Error {
                 field: "reduction input",
             },
             Rel::UnknownEntity(entity) => ErrorInner::NotFound(entity),
-            Rel::BrokenReference(b) => ErrorInner::BrokenReference(b),
-            Rel::ContestedKey { row, subject } => ErrorInner::ContestedKey { row, subject },
             Rel::ProducerOrder { problem, path } => ErrorInner::ProducerOrder { problem, path },
             Rel::ProducerRefused(refused) => return refused_output(*refused),
             Rel::ProducerDefect {
@@ -49,6 +47,8 @@ impl From<worth_relational::Error> for Error {
             }
             other @ (Rel::Id(_)
             | Rel::Value(_)
+            | Rel::BrokenReference(_)
+            | Rel::ContestedKey { .. }
             | Rel::TimeUnavailable
             | Rel::DecisionUnavailable
             | Rel::OutcomeUnknown(_)

@@ -39,30 +39,36 @@ pub(super) fn error_kind(error: &Error) -> ErrorKind {
                 ErrorKind::Unavailable
             }
         },
-        ErrorInner::Relational(_) => match error.spec().kind {
-            RefusalKind::Gate => ErrorKind::Gate,
-            RefusalKind::Authz | RefusalKind::Protection | RefusalKind::Approval => {
-                ErrorKind::Unauthorized
+        ErrorInner::Relational(rel) => {
+            if matches!(rel.as_ref(), worth_relational::Error::ContestedKey { .. }) {
+                return ErrorKind::Conflict;
             }
-            RefusalKind::NotFound => ErrorKind::NotFound,
-            RefusalKind::Conflict | RefusalKind::Stale | RefusalKind::StalePlan => {
-                ErrorKind::Conflict
+            match error.spec().kind {
+                RefusalKind::Gate => ErrorKind::Gate,
+                RefusalKind::Authz | RefusalKind::Protection | RefusalKind::Approval => {
+                    ErrorKind::Unauthorized
+                }
+                RefusalKind::NotFound => ErrorKind::NotFound,
+                RefusalKind::Conflict | RefusalKind::Stale | RefusalKind::StalePlan => {
+                    ErrorKind::Conflict
+                }
+                RefusalKind::GraphLaw | RefusalKind::Validation => ErrorKind::Invalid,
+                RefusalKind::Unavailable => match error.interruption() {
+                    Some(super::Interruption::Cancelled) => ErrorKind::Cancelled,
+                    Some(
+                        super::Interruption::BudgetExceeded
+                        | super::Interruption::NestedBudgetExceeded,
+                    ) => ErrorKind::BudgetExceeded,
+                    Some(
+                        super::Interruption::TimedOut
+                        | super::Interruption::WorkerPanicked
+                        | super::Interruption::Storage,
+                    )
+                    | None => ErrorKind::Unavailable,
+                },
+                RefusalKind::Internal => ErrorKind::Internal,
             }
-            RefusalKind::GraphLaw | RefusalKind::Validation => ErrorKind::Invalid,
-            RefusalKind::Unavailable => match error.interruption() {
-                Some(super::Interruption::Cancelled) => ErrorKind::Cancelled,
-                Some(
-                    super::Interruption::BudgetExceeded | super::Interruption::NestedBudgetExceeded,
-                ) => ErrorKind::BudgetExceeded,
-                Some(
-                    super::Interruption::TimedOut
-                    | super::Interruption::WorkerPanicked
-                    | super::Interruption::Storage,
-                )
-                | None => ErrorKind::Unavailable,
-            },
-            RefusalKind::Internal => ErrorKind::Internal,
-        },
+        }
         ErrorInner::Authz(_) => match error.spec().kind {
             RefusalKind::Gate => ErrorKind::Gate,
             RefusalKind::Authz | RefusalKind::Protection | RefusalKind::Approval => {
@@ -97,8 +103,7 @@ pub(super) fn error_kind(error: &Error) -> ErrorKind {
         | ErrorInner::NotExecuted { .. }
         | ErrorInner::BranchName { exists: true }
         | ErrorInner::IdempotencyUnknown { .. }
-        | ErrorInner::ObservationUnavailable
-        | ErrorInner::ContestedKey { .. } => ErrorKind::Conflict,
+        | ErrorInner::ObservationUnavailable => ErrorKind::Conflict,
         ErrorInner::ReleaseUnavailable
         | ErrorInner::ObservationCapacity
         | ErrorInner::ScheduleFailures(_)
@@ -108,8 +113,7 @@ pub(super) fn error_kind(error: &Error) -> ErrorKind {
         | ErrorInner::ProducerUnregistered { .. }
         | ErrorInner::RecipeBinding { .. }
         | ErrorInner::ProducerDefect { .. } => ErrorKind::Internal,
-        ErrorInner::BrokenReference(_)
-        | ErrorInner::ReachIncomplete { .. }
+        ErrorInner::ReachIncomplete { .. }
         | ErrorInner::Declaration(_)
         | ErrorInner::SpeculativeBranches
         | ErrorInner::SpeculativeCut { .. }
@@ -182,8 +186,6 @@ pub(super) fn refusal_spec(error: &Error) -> RefusalSpec {
         ErrorInner::QuestionTooLarge => ErrorSpec::new("HOST_QUESTION_TOO_LARGE", Validation, FINAL, ORACLE, 422, "Keep encoded questions within 4096 bytes."),
         ErrorInner::EmissionOwner(_) => ErrorSpec::new("HOST_EMISSION_OWNER", Validation, FINAL, ORACLE, 422, "Make the emitted row a direct child of the producer's disclosure root."),
         ErrorInner::Schema { .. } => ErrorSpec::new("HOST_RANKED_FOOTPRINT", Validation, FINAL, ORACLE, 422, "Bind the ranked footprint or declare an explicit global barrier."),
-        ErrorInner::BrokenReference(_) => ErrorSpec::new("REL_BROKEN_REFERENCE", Validation, FINAL, ORACLE, 422, "Supply a live target in the same disclosure class."),
-        ErrorInner::ContestedKey { .. } => ErrorSpec::new("REL_CONTESTED_KEY", Validation, FINAL, ORACLE, 422, "Emit each owner-wide key once."),
         ErrorInner::ProducerOrder { .. } => ErrorSpec::new("HOST_PRODUCER_ORDER", Validation, FINAL, ORACLE, 422, "Remove the cyclic producer dependency."),
         ErrorInner::ProducerRefused(_) => ErrorSpec::new("HOST_PRODUCER_REFUSED", Validation, FINAL, ORACLE, 422, "Change the batch so every required producer accepts what it reads."),
         ErrorInner::ProducerDefect { .. } => ErrorSpec::new("HOST_PRODUCER_DEFECT", Internal, FINAL, ORACLE, 500, "Correct the producer or its declaration."),
@@ -253,8 +255,6 @@ pub(super) fn fmt_inner(inner: &ErrorInner, f: &mut fmt::Formatter<'_>) -> fmt::
             write!(f, "schema: producer `{producer}` emits `{table}` from class root `{root}`, but the row requires direct owner `{required}`")
         }
         ErrorInner::Schema { producer, root } => write!(f, "schema: ranked producer {producer} on root table {root} requires a registered footprint or an explicit global barrier"),
-        ErrorInner::BrokenReference(b) => write!(f, "{}.{} on subject {}: {:?} reference", b.row, b.field, b.subject.diagnostic(), b.breach),
-        ErrorInner::ContestedKey { row, subject } => write!(f, "duplicate key for {row} on subject {}", subject.diagnostic()),
         ErrorInner::ProducerOrder { problem, path } => write!(f, "producer order {problem:?}: {path:?}"),
         ErrorInner::ProducerRefused(refused) => write!(f, "required producer `{}` refused the commit over {}; read its reason with Error::producer_refusal", refused.producer(), refused.subject().diagnostic()),
         ErrorInner::ProducerDefect { producer, subject, defect } => write!(f, "producer `{producer}` broke its contract over {}: {defect:?}", subject.diagnostic()),
