@@ -45,7 +45,14 @@ fn files(root: &Path) -> Test<BTreeMap<PathBuf, (u64, SystemTime, Vec<u8>)>> {
             result.extend(files(&path)?);
             vec![]
         } else {
-            digest(&SHA256, &fs::read(&path)?).as_ref().to_vec()
+            // Windows refuses even an EOF read of the locked writer file.
+            // Its zero length determines the bytes to hash.
+            let bytes = if meta.len() == 0 {
+                Vec::new()
+            } else {
+                fs::read(&path)?
+            };
+            digest(&SHA256, &bytes).as_ref().to_vec()
         };
         result.insert(path, (meta.len(), meta.modified()?, hash));
     }
