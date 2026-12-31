@@ -1,4 +1,4 @@
-use worth_query_decl::lowering::FormulaField;
+use worth_query_decl::FormulaField;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
     WorthIndex, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer, WorthReach, WorthReads,

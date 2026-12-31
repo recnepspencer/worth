@@ -3,13 +3,13 @@
 use worth_id::{EntityId, ScopeKey, Stamp};
 use worth_query_decl::lowering::{
     disclosed_slot, AllOpen, BlobSlot, CheckVerdict, ClassChild, Declares, Disclosed, EndRef,
-    Entity, FieldRef, FieldType, FormulaField, Index, NameField, Naming, PairProducer, Producer,
-    Query, Reach, Record, Reduced, Reduction, ReductionKey, Relation, SettledProducer, SplitsWith,
-    SubjectRef, WorthAspect, WorthCheck, WorthEntity, WorthIndex, WorthNameDiscriminator,
-    WorthNamingScheme, WorthPairProducer, WorthProjection, WorthQuery, WorthReduction,
-    WorthReferenceGate, WorthRelation, WorthRow, WorthSettledRow,
+    Entity, FieldRef, FieldType, Index, NameField, Naming, PairProducer, Producer, Query, Reach,
+    Record, Reduced, Reduction, ReductionKey, Relation, SettledProducer, SplitsWith, SubjectRef,
+    WorthAspect, WorthCheck, WorthEntity, WorthIndex, WorthNameDiscriminator, WorthNamingScheme,
+    WorthPairProducer, WorthProjection, WorthQuery, WorthReduction, WorthReferenceGate,
+    WorthRelation, WorthRow, WorthSettledRow,
 };
-use worth_query_decl::EntityRef;
+use worth_query_decl::{EntityRef, FormulaField};
 use worth_relational::{
     EdgeDirection, EntityLineage, EntityName, NameSelection, PageRoutes, ResolvedName, WalkLimit,
 };

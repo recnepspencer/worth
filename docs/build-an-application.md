@@ -22,7 +22,7 @@ worth-query-host = { git = "https://github.com/recnepspencer/worth" }
 macro. `worth-query-host` holds the running home: `Home`, `Session`, reads,
 writes, live views, branches, effects. Both re-export the identity, value and
 authorization types you need, so you never import a core crate directly.
-For application digests, both facades export `Derivation::application(label)`.
+For application digests, use `worth_query_host::Derivation::application(label)`.
 `packages/worth-review-pkg` is a complete feature built under this rule.
 
 An application that meets the outside world adds the public edge facades,
@@ -384,7 +384,7 @@ let id = draft.insert(line)?;
 ```
 
 `build()` returns `Result<Line, worth_query_decl::Error>`. The generated
-input uses `FieldType::derived_placeholder()` for each derived slot.
+input uses `worth_query_decl::lowering::FieldType::derived_placeholder()` for each derived slot.
 By default it decodes zero or `false` through the field type and propagates
 any refusal. A custom type can supply its own placeholder. No `Default`
 implementation is required. Read the row after commit to see
@@ -2352,9 +2352,11 @@ policy and cannot be combined with this declaration.
   returns `Error::LeaseChanged`. A clock below the durable floor withholds
   timed publication until the wall clock catches up.
 - For an unconditional prerequisite, declare a `#[worth_query_decl::gate]`
-  checking `Term`'s deadline and include it in the branch policy's `gates(..)`
-  so every movement checks standing deadlines. Renewing or removing the
-  expired row can make the candidate eligible again.
+  with `scope = table` checking `Term`'s deadline against `landing.now` and
+  include it in the branch policy's `gates(..)` so every movement checks all
+  standing deadlines (including untouched expired rows, which the default
+  `scope = changed` would skip). Renewing or removing the expired row can
+  make the candidate eligible again.
 - When any one alternative suffices, select one row and rely on that row
   alone. A blanket current gate would require every alternative to stand.
 
@@ -3215,7 +3217,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   and recomputes only the edited face on redo.
 
   Both calls encode the entire typed output as one atomic column.
-  The stored codec limits column bytes to `MAX_COLUMN_BYTES`, nesting to
+  The stored codec limits column bytes to `worth_query_decl::lowering::MAX_COLUMN_BYTES`, nesting to
   64 and variable-length collections to 1,048,576 items in total. The
   **entire encoded Home delta**, including the memo binding and commit
   ID, must fit the 16 MiB WAL payload limit for persistence.
@@ -3632,7 +3634,7 @@ Never substitute today's balance for an unavailable historical one.
 
 ### Keep every pocket nonnegative
 
-Add the floor to the program’s existing rules list. Use an open signed
+Add the floor to the program's `declare: [..]` list. Use an open signed
 reduction over one i64 bucket and one i64 amount, with no order fields.
 
 ```rust

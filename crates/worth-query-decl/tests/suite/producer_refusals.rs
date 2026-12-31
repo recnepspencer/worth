@@ -1,7 +1,8 @@
 use worth_query_decl::lowering::{
-    decode_admitted, encode_column, CheckVerdict, DecodeBudget, Detailed, NoRefusal,
-    ProducerRefusal, SettledProducer, ValueError, WorthCheck, WorthProducer,
+    decode_admitted, encode_column, CheckVerdict, DecodeBudget, NoRefusal, ProducerRefusal,
+    SettledProducer, ValueError, WorthCheck, WorthProducer,
 };
+use worth_query_decl::Detailed;
 use worth_query_decl::{
     lowering::FormulaCause, lowering::StoredField, ProducerRefusal, Verdict, WorthBinaryValue,
     WorthEntity, WorthProducer,

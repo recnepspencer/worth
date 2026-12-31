@@ -7,7 +7,7 @@
 use std::fmt::Debug;
 use std::path::Path;
 
-use worth_query_decl::lowering::FormulaField;
+use worth_query_decl::FormulaField;
 use worth_query_decl::{BoundedString, EntityRef};
 use worth_query_host::{
     CausalBudget, DerivedCauseTree, DirectoryMode, Error, Home, PinnedSnapshot, Session,

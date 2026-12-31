@@ -3,7 +3,8 @@ use super::{
     WorthEntity, WorthRelation,
 };
 use crate::produce::{fetch, refusal::codec};
-use d::lowering::{FieldRef, FieldType, FormulaField, JoinEnd, ProducerDecl};
+use d::lowering::{FieldRef, FieldType, JoinEnd, ProducerDecl};
+use d::FormulaField;
 use worth_id::EntityId;
 use worth_value::Value;
 

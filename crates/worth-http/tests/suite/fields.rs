@@ -1,7 +1,7 @@
 use super::bank::{caller, Test};
 use std::sync::Arc;
 use worth_http::*;
-use worth_query_decl::lowering::AuthChallengePolicy;
+use worth_query_decl::AuthChallengePolicy;
 use worth_query_decl::{
     worth_program, Ability, BlobField, BoundedString, BranchAuthorization, EntityId, EntityRef,
     RebacPolicy, Rights, ScopeKey, SecretField, Timestamp, WorthAction, WorthEntity, WorthQuery,

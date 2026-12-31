@@ -94,11 +94,13 @@ pub use worth_macros::{
     WorthReferenceGate, WorthRelation, WorthSettledRow, WorthShared,
 };
 
-// --- Field & value types (16) ---
+// --- Field & value types (18) ---
 pub use decl::Answer;
 pub use field::{
-    BlobField, BoundedString, BoundedVec, Counter, InlineBytes, Label, NameStanding, SpatialBox,
+    BlobField, BoundedString, BoundedVec, Counter, FormulaField, InlineBytes, Label, NameStanding,
+    SpatialBox,
 };
+pub use program::Detailed;
 pub use worth_value::{BigInt, CanonicalF64, CivilDate, Decimal, ExactSum, SecretField, Timestamp};
 
 // --- Typed handles (5) ---
@@ -107,11 +109,12 @@ pub use decl::NamedRef;
 pub use handles::{EntityRef, Principal};
 pub use worth_id::EntityId;
 
-// --- Authorization & program (14) ---
+// --- Authorization & program (16) ---
 pub use authz::{BranchAuthorization, Hop, PathRule, RebacPolicy};
 pub use program::{ProgramDecl, WorthProgram};
 pub use worth_authz::{
-    Ability, ApprovalClause, BranchProtection, PurposeId, QuorumExpr, Rights, RuleId,
+    Ability, ApprovalClause, AuthChallengePolicy, BranchProtection, PublicationEdit, PurposeId,
+    QuorumExpr, Rights, RuleId,
 };
 pub use worth_id::ScopeKey;
 

@@ -39,7 +39,7 @@ fn a_formula_settles_with_its_write_and_with_what_it_reads() {
         w.set(
             account,
             Account::FEE,
-            worth_query_decl::lowering::FormulaField::new(r#"=rate * decimal("100")"#),
+            worth_query_decl::FormulaField::new(r#"=rate * decimal("100")"#),
         )
     })
     .unwrap();
@@ -70,7 +70,7 @@ fn refused(source: &str) -> (Option<(u32, u32)>, String) {
         w.set(
             account,
             Account::FEE,
-            worth_query_decl::lowering::FormulaField::new(source),
+            worth_query_decl::FormulaField::new(source),
         )
     });
     assert_eq!(
@@ -128,7 +128,7 @@ fn a_formula_edit_and_an_operand_edit_merge_and_settle() {
         w.set(
             account,
             Account::FEE,
-            worth_query_decl::lowering::FormulaField::new(r#"=rate * decimal("200")"#),
+            worth_query_decl::FormulaField::new(r#"=rate * decimal("200")"#),
         )
     })
     .unwrap();

@@ -6,9 +6,8 @@
 
 use std::collections::BTreeSet;
 
-use worth_query_decl::lowering::{
-    Action, ChangedKey, Declares, FormulaField, WorthAction, WorthInvariant,
-};
+use worth_query_decl::lowering::{Action, ChangedKey, Declares, WorthAction, WorthInvariant};
+use worth_query_decl::FormulaField;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, Counter, Decimal, EntityId,
     EntityRef, RebacPolicy, Scope, ScopeKey, ScopeRows, SecretField, Violation, WorthAction,

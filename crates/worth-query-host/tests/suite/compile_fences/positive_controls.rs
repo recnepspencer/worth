@@ -11,8 +11,9 @@ use worth_query_host::SnapshotRead;
 
 use worth_id::HomeId;
 use worth_query_decl::lowering::{
-    Declares, Detailed, FieldRef, NoRefusal, PairProducer, Settled, WorthPairProducer,
+    Declares, FieldRef, NoRefusal, PairProducer, Settled, WorthPairProducer,
 };
+use worth_query_decl::Detailed;
 use worth_query_decl::{
     lowering::OpenOf, worth_program, Ability, BoundedString, BranchAuthorization, EntityId,
     EntityRef, InlineBytes, RebacPolicy, Rights, ScopeKey, Timestamp, Violation, WorthAction,

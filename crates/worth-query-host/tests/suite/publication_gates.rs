@@ -6,8 +6,9 @@
 mod references;
 
 use worth_query_decl::lowering::{
-    BranchGateDecl, BranchPolicyDecl, PublicationEdit, RefOrigin, WorthBranchPolicy, WorthGate,
+    BranchGateDecl, BranchPolicyDecl, RefOrigin, WorthBranchPolicy, WorthGate,
 };
+use worth_query_decl::PublicationEdit;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, BranchProtection, EntityRef, Landing, RebacPolicy,
     RefMove, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthEntity,

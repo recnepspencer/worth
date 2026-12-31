@@ -4,9 +4,9 @@
 //! branch protection by name and prefix.
 
 use worth_query_decl::lowering::{
-    AuthChallengePolicy, WorthAbilities, WorthAction, WorthBranch, WorthEntity, WorthProducer,
-    WorthRelation,
+    WorthAbilities, WorthAction, WorthBranch, WorthEntity, WorthProducer, WorthRelation,
 };
+use worth_query_decl::AuthChallengePolicy;
 use worth_query_decl::{
     lowering::BranchPattern, lowering::ProgramParts, lowering::RelationDecl,
     lowering::Reproducibility, worth_program, Ability, BoundedString, BranchAuthorization,

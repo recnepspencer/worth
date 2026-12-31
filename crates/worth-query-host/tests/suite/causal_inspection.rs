@@ -1,6 +1,7 @@
 //! Observations of real typed fields, both sides of a disclosure boundary.
 
-use worth_query_decl::lowering::{ChangedKey, FormulaField, WorthInvariant};
+use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
+use worth_query_decl::FormulaField;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeRows, Violation,
     WorthAction, WorthEntity, WorthNameRole, WorthNamingScheme, WorthQuery,

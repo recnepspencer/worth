@@ -4,13 +4,22 @@
 
 use std::num::NonZeroU8;
 use worth_query_decl::{
-    worth_program, Ability, ApprovalClause, BoundedString, BranchAuthorization, EntityRef, Error,
-    ExactSum, ExpressionProfile, FollowPath, Hop, Landing, PathRule, ProgramDecl, QuorumExpr,
-    RebacPolicy, ReductionLeaf, Rights, RuleId, ScopeRows, SpatialBox, Violation, WorthAction,
-    WorthApprovalCase, WorthBinaryValue, WorthBoundInvariant, WorthBoundRule, WorthBranch,
-    WorthEffect, WorthEntity, WorthExtractor, WorthIndex, WorthPolicy, WorthProducer, WorthQuery,
-    WorthReduction, WorthRelation, WorthShared, WorthSummary,
+    worth_program, Ability, ApprovalClause, AuthChallengePolicy, BoundedString,
+    BranchAuthorization, Detailed, EntityRef, Error, ExactSum, ExpressionProfile, FollowPath,
+    FormulaField, Hop, Landing, PathRule, ProducerRefusal, ProgramDecl, PublicationEdit,
+    QuorumExpr, RebacPolicy, ReductionLeaf, Rights, RuleId, ScopeRows, SpatialBox, Violation,
+    WorthAction, WorthApprovalCase, WorthBinaryValue, WorthBoundInvariant, WorthBoundRule,
+    WorthBranch, WorthEffect, WorthEntity, WorthExtractor, WorthIndex, WorthPolicy, WorthProducer,
+    WorthQuery, WorthReduction, WorthRelation, WorthShared, WorthSummary,
 };
+
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(name = "userland.unpriced")]
+#[repr(u8)]
+pub enum Unpriced {
+    #[worth(say = "price feed unavailable")]
+    MissingFeed = 1,
+}
 
 #[derive(WorthEntity)]
 #[worth(name = "userland.doc")]
@@ -19,6 +28,7 @@ pub struct Doc {
     #[worth(public_projection)]
     pub ready: bool,
     pub score: i64,
+    pub fee_formula: FormulaField<i64>,
     #[worth(index(spatial, name = "userland.doc_boxes", handle = DocBoxes))]
     pub bounds: SpatialBox<2>,
 }
@@ -207,8 +217,16 @@ pub struct MaxNoteScore;
     reasons("not_ready"),
     follows(sources(Covers))
 )]
-pub fn release_gate(_landing: &Landing, rows: ScopeRows<'_, Doc>) -> Result<(), Violation> {
+pub fn release_gate(landing: &Landing, rows: ScopeRows<'_, Doc>) -> Result<(), Violation> {
     let reviews = FollowPath::sources::<Covers>();
+    for edit in landing.edits.iter() {
+        match edit {
+            PublicationEdit::Pin { .. }
+            | PublicationEdit::Tag { .. }
+            | PublicationEdit::Share { .. }
+            | PublicationEdit::CloseMergedSource { .. } => {}
+        }
+    }
     for row in rows.iter() {
         if row.exists() && !row.get(Doc::READY)? {
             return Err(Violation::new("doc is not ready").with_reason("not_ready"));
@@ -295,6 +313,14 @@ fn root_authoring_contracts_compile_and_validate_without_lowering_imports() {
     assert!(program.entity("userland.doc").is_some());
     assert!(program.query_filter("userland.ready_docs").is_some());
     assert_eq!(RuleId::new(73), RuleId::new(73));
+
+    // Restored root consumer contract types: AuthChallengePolicy, FormulaField, Detailed.
+    let _fresh_auth = AuthChallengePolicy::new(60_000_000).single_use();
+    let formula: FormulaField<i64> = FormulaField::new("score * 2");
+    assert_eq!(formula.source(), "score * 2");
+    let computed: Detailed<i64, Unpriced> = Detailed::Computed(42);
+    let failed: Detailed<i64, Unpriced> = Detailed::Failed(Unpriced::MissingFeed);
+    assert_ne!(computed, failed);
 
     let tokens = LowerWords::extract(b"Hello WORTH").expect("typed extractor runs");
     assert_eq!(

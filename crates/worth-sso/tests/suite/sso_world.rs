@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 use worth_http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
-use worth_query_decl::lowering::AuthChallengePolicy;
+use worth_query_decl::AuthChallengePolicy;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
     Rights, ScopeKey, SecretField, WorthAction, WorthBinaryValue, WorthEntity, WorthProgram,

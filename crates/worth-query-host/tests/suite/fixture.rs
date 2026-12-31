@@ -4,9 +4,8 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
 
-use worth_query_decl::lowering::{
-    AuthChallengePolicy, ChangedKey, InvariantScope, WorthInvariant, Writes,
-};
+use worth_query_decl::lowering::{ChangedKey, InvariantScope, WorthInvariant, Writes};
+use worth_query_decl::AuthChallengePolicy;
 use worth_query_decl::{
     lowering::Reads, lowering::WritesField, worth_program, BlobField, BoundedString,
     BranchAuthorization, Counter, EntityRef, ProducerRefusal, RebacPolicy, Scope, ScopeKey,

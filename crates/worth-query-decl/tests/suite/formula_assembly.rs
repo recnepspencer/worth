@@ -3,7 +3,8 @@
 //! fields of its row's class disclosed no more strictly than it is, and
 //! never itself; each refusal names the declaration at fault.
 
-use worth_query_decl::lowering::{FormulaField, WorthEntity};
+use worth_query_decl::lowering::WorthEntity;
+use worth_query_decl::FormulaField;
 use worth_query_decl::{
     lowering::ProgramParts, Counter, Decimal, EntityRef, Error, ProgramDecl, WorthEntity,
 };

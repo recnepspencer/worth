@@ -309,7 +309,5 @@ fn fresh_auth(entry: &crate::attr::Entry) -> Result<TokenStream> {
             "a step-up states how fresh the authentication must be: add `max_age_secs = N`",
         )
     })?;
-    Ok(
-        quote!(.fresh_auth(::worth_query_decl::lowering::AuthChallengePolicy::new(#micros) #single_use)),
-    )
+    Ok(quote!(.fresh_auth(::worth_query_decl::AuthChallengePolicy::new(#micros) #single_use)))
 }

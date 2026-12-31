@@ -4,7 +4,8 @@
 //! by the fields it names, never against what they held, and a formula
 //! that fails on a withheld value lands alike and settles absent.
 
-use worth_query_decl::lowering::{Disclosed, FormulaField};
+use worth_query_decl::lowering::Disclosed;
+use worth_query_decl::FormulaField;
 use worth_query_decl::{Ability, EntityRef};
 use worth_query_host::{Home, Session};
 
@@ -50,7 +51,7 @@ fn a_formula_reading_a_withheld_formula_is_refused_alike_whatever_it_holds() {
             w.set(
                 row,
                 Assessment::PROBE,
-                worth_query_decl::lowering::FormulaField::new("=hidden + 1"),
+                worth_query_decl::FormulaField::new("=hidden + 1"),
             )
         });
         format!("{probe:?}")
@@ -74,7 +75,7 @@ fn rewriting_a_withheld_formula_as_it_stood_is_judged_alike() {
             w.set(
                 row,
                 Assessment::PROBE,
-                worth_query_decl::lowering::FormulaField::new("=hidden + 1"),
+                worth_query_decl::FormulaField::new("=hidden + 1"),
             )
         });
         format!("{written:?}")
@@ -116,12 +117,12 @@ fn a_formula_reads_one_its_writer_wrote_in_the_attempt() {
         w.set(
             row,
             Assessment::HIDDEN,
-            worth_query_decl::lowering::FormulaField::new("=base"),
+            worth_query_decl::FormulaField::new("=base"),
         )?;
         w.set(
             row,
             Assessment::PROBE,
-            worth_query_decl::lowering::FormulaField::new("=hidden + 1"),
+            worth_query_decl::FormulaField::new("=hidden + 1"),
         )
     });
     assert_eq!(format!("{written:?}"), "Ok(())");
@@ -149,7 +150,7 @@ fn a_failed_write_makes_no_withheld_formula_its_writers() {
             w.set(
                 row,
                 Assessment::PROBE,
-                worth_query_decl::lowering::FormulaField::new("=hidden + 1"),
+                worth_query_decl::FormulaField::new("=hidden + 1"),
             )
         });
         format!("{written:?}")
@@ -167,7 +168,7 @@ fn a_formula_failing_on_a_withheld_value_lands_alike_and_settles_absent() {
             w.set(
                 row,
                 Assessment::PROBE,
-                worth_query_decl::lowering::FormulaField::new("=base / score"),
+                worth_query_decl::FormulaField::new("=base / score"),
             )
         });
         let landed = format!("{landed:?}");

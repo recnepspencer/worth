@@ -24,8 +24,8 @@ pub use crate::decl::{
 };
 pub use crate::field::{
     decode_atomic, encode_atomic, AdmittedIn, BlobSlot, DeltaSum, ElementKeys, FieldShape,
-    FieldType, FormulaField, MultikeyField, Ordinary, Profile, SecretSlot, SetMembers, StoredField,
-    Structural, Summand,
+    FieldType, MultikeyField, Ordinary, Profile, SecretSlot, SetMembers, StoredField, Structural,
+    Summand,
 };
 pub use crate::fold::{FoldDecl, FoldRegistry, FoldSubject, ReaderFold, ReleasedFold, WorthFold};
 pub use crate::group::{
@@ -54,9 +54,9 @@ pub use crate::probe::{
 };
 pub use crate::program::{
     AbilitySet, Action, Behind, Binding, Branch, Contains, Declares, Departures, DetailOf,
-    DetailPayload, DetailRefusalOf, Detailed, Direction, Disputes, EarlierPresence, Effect, EndRef,
-    Entity, EvaluatesField, FaceOf, Fold, HostBound, Includes, Index, IndexListing, JoinEnd,
-    ListedOrder, ManualBound, Naming, NoDetail, Observed, OpenOf, PairDecl, PairProducer, PathDecl,
+    DetailPayload, DetailRefusalOf, Direction, Disputes, EarlierPresence, Effect, EndRef, Entity,
+    EvaluatesField, FaceOf, Fold, HostBound, Includes, Index, IndexListing, JoinEnd, ListedOrder,
+    ManualBound, Naming, NoDetail, Observed, OpenOf, PairDecl, PairProducer, PathDecl,
     PathProducer, Policy, Probes, ProbesEarlier, Producer, ProgramEntry, ProgramParts,
     ProgramScope, Query, QueryAccess, QueryAccessPlan, QueryBound, QuerySource, Ranked, Reach,
     Reaches, ReadsDeparting, ReadsEarlierField, ReadsField, ReadsFold, ReadsIncoming, ReadsLinked,
@@ -74,9 +74,8 @@ pub use crate::row::{
 };
 pub use crate::verdict::CheckVerdict;
 pub use worth_authz::{
-    AbilityId, AuthChallengePolicy, BranchPolicyId, Bypass, Comparison, DisclosedField,
-    FieldPolicy, GateId, PublicationEdit, PublicationEdits, RefOrigin, RelationKind, RowFilter,
-    RowOrder, SortDirection,
+    AbilityId, BranchPolicyId, Bypass, Comparison, DisclosedField, FieldPolicy, GateId,
+    PublicationEdits, RefOrigin, RelationKind, RowFilter, RowOrder, SortDirection,
 };
 pub use worth_id::{BranchMergePair, CommitSeq, Derivation, TableId};
 pub use worth_value::{
