@@ -186,11 +186,17 @@ fn duplicate_index_and_relation_names_are_refused_before_lowering() {
     use worth_query_decl::{Error, WorthProgram};
     for (parts, expected) in [
         (
-            SpatialGraph::PARTS.indexes(&[NodeGrid::INDEX, NodeGrid::INDEX]),
+            worth_query_decl::ProgramParts {
+                indexes: &[NodeGrid::INDEX, NodeGrid::INDEX],
+                ..SpatialGraph::PARTS
+            },
             "graph.node_grid",
         ),
         (
-            SpatialGraph::PARTS.relations(&[Next::RELATION, Next::RELATION]),
+            worth_query_decl::ProgramParts {
+                relations: &[Next::RELATION, Next::RELATION],
+                ..SpatialGraph::PARTS
+            },
             "graph.next",
         ),
     ] {

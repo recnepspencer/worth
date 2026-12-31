@@ -187,7 +187,11 @@ const FIELDS: EntityDecl =
 
 fn refused(entity: EntityDecl, indexes: &'static [IndexDecl]) -> String {
     let entities: &'static [EntityDecl] = Box::leak(Box::new([entity]));
-    let parts = ProgramParts::new().entities(entities).indexes(indexes);
+    let parts = ProgramParts {
+        entities,
+        indexes,
+        ..ProgramParts::EMPTY
+    };
     ProgramDecl::assemble("grep.refused", 1, &parts)
         .expect_err("assembly refuses")
         .to_string()
@@ -266,7 +270,10 @@ fn computed_indexes_read_only_inline_bytes_among_byte_encoded_fields() {
     assert!(refused(FIELDS, BOX).contains("field `region` cannot feed an extractor"));
     const SET: &[IndexDecl] = &[postings::<Trigrams>("grep.by_tags", 4)];
     assert!(refused(FIELDS, SET).contains("field `tags` cannot feed an extractor"));
-    let digests = ProgramParts::new().entities(&[Digest::ENTITY]);
+    let digests = ProgramParts {
+        entities: &[Digest::ENTITY],
+        ..ProgramParts::EMPTY
+    };
     assert!(ProgramDecl::assemble("grep.digests", 1, &digests).is_ok());
 }
 
@@ -287,10 +294,19 @@ fn computed_indexes_refuse_extractors_without_a_persisted_name() {
     let expected = Error::InvalidName {
         name: "Grep Words".into(),
     };
-    let entities = ProgramParts::new().entities(&[FIELDS]);
+    let entities = ProgramParts {
+        entities: &[FIELDS],
+        ..ProgramParts::EMPTY
+    };
     let refusal =
         |parts: &ProgramParts| ProgramDecl::assemble("grep.refused", 1, parts).unwrap_err();
-    assert_eq!(refusal(&entities.indexes(POSTINGS)), expected);
+    assert_eq!(
+        refusal(&ProgramParts {
+            indexes: POSTINGS,
+            ..entities
+        }),
+        expected
+    );
     const RANKED: &[IndexDecl] = &[IndexDecl::new(
         "grep.ranked",
         "grep.file",
@@ -300,7 +316,13 @@ fn computed_indexes_refuse_extractors_without_a_persisted_name() {
             rank: RankOrder::Relevance,
         },
     )];
-    assert_eq!(refusal(&entities.indexes(RANKED)), expected);
+    assert_eq!(
+        refusal(&ProgramParts {
+            indexes: RANKED,
+            ..entities
+        }),
+        expected
+    );
 }
 
 #[derive(WorthSchema)]
@@ -369,7 +391,10 @@ pub struct Window {
 
 #[test]
 fn interval_endpoints_can_have_different_disclosure_policies() {
-    let parts = ProgramParts::new().entities(&[Window::ENTITY]);
+    let parts = ProgramParts {
+        entities: &[Window::ENTITY],
+        ..ProgramParts::EMPTY
+    };
     ProgramDecl::assemble("bounds.windows", 1, &parts).unwrap();
 }
 

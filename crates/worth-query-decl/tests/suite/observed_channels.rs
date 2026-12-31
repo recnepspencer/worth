@@ -79,7 +79,10 @@ fn assembly_rejects_an_impossible_width_or_interval() {
     const NARROW: &[ObservedChannelDecl] = &[ObservedChannelDecl::of::<Narrow>()];
     const LONG: &[ObservedChannelDecl] = &[ObservedChannelDecl::of::<Long>()];
     for entries in [NARROW, LONG] {
-        let parts = worth_query_decl::ProgramParts::new().observed(entries);
+        let parts = worth_query_decl::ProgramParts {
+            observed: entries,
+            ..worth_query_decl::ProgramParts::EMPTY
+        };
         let result = worth_query_decl::ProgramDecl::assemble("cell.program", 1, &parts);
         assert!(matches!(result, Err(Error::InvalidDeclaration { .. })));
     }

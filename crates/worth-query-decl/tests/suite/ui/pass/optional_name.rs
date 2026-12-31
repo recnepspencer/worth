@@ -26,6 +26,6 @@ pub struct Datum {
     pub target: Option<NamedRef<Names>>,
 }
 fn main() {
-    let parts = ProgramParts::new().entities(&[Drawing::ENTITY, Datum::ENTITY]).naming(&[Names::SCHEME]);
+    let parts = ProgramParts { entities: &[Drawing::ENTITY, Datum::ENTITY], naming: &[Names::SCHEME], ..ProgramParts::EMPTY };
     ProgramDecl::assemble("plan", 1, &parts).unwrap();
 }

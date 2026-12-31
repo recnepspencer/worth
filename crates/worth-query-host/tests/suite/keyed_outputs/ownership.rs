@@ -26,11 +26,19 @@ pub struct OwnedWriter;
 #[test]
 fn overlapping_writers_action_writes_and_owned_placement_are_rejected() {
     let parts = Billing::PARTS;
-    let overlap = parts.producers(&[Itemize::PRODUCER, Other::PRODUCER]);
-    let direct = parts.actions(&[Change::ACTION]);
-    let owned = parts
-        .entities(&[Invoice::ENTITY, Line::ENTITY, Charge::ENTITY, Owned::ENTITY])
-        .producers(&[OwnedWriter::PRODUCER]);
+    let overlap = worth_query_decl::ProgramParts {
+        producers: &[Itemize::PRODUCER, Other::PRODUCER],
+        ..parts
+    };
+    let direct = worth_query_decl::ProgramParts {
+        actions: &[Change::ACTION],
+        ..parts
+    };
+    let owned = worth_query_decl::ProgramParts {
+        entities: &[Invoice::ENTITY, Line::ENTITY, Charge::ENTITY, Owned::ENTITY],
+        producers: &[OwnedWriter::PRODUCER],
+        ..parts
+    };
     for (parts, reason) in [
         (overlap, "one producer"),
         (direct, "cannot write"),
@@ -175,11 +183,16 @@ pub struct Router;
 #[test]
 fn a_cascade_cannot_delete_produced_rows_or_own_their_bound_links() {
     use worth_query_decl::WorthRelation;
-    let cascade = Billing::PARTS.relations(&[Cascade::RELATION]);
-    let bound = Billing::PARTS
-        .entities(&[Invoice::ENTITY, Routed::ENTITY])
-        .relations(&[Route::RELATION])
-        .producers(&[Router::PRODUCER]);
+    let cascade = worth_query_decl::ProgramParts {
+        relations: &[Cascade::RELATION],
+        ..Billing::PARTS
+    };
+    let bound = worth_query_decl::ProgramParts {
+        entities: &[Invoice::ENTITY, Routed::ENTITY],
+        relations: &[Route::RELATION],
+        producers: &[Router::PRODUCER],
+        ..Billing::PARTS
+    };
     for (parts, reason) in [
         (cascade, "cascade deletion cannot own"),
         (bound, "blocking bound relation"),

@@ -51,7 +51,7 @@ impl<'s, P> SessionSecrets<'s, P> {
     /// may not see, a field it may not reveal and a missing or spent proof
     /// refuse alike.
     #[inline]
-    pub fn reveal<E: WorthEntity, S: crate::SecretSlot, const I: u16>(
+    pub fn reveal<E: WorthEntity, S: worth_query_decl::SecretSlot, const I: u16>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,
@@ -67,7 +67,7 @@ impl<'s, P> SessionSecrets<'s, P> {
 }
 
 impl super::SessionCore {
-    fn reveal<E: WorthEntity, S: crate::SecretSlot, const I: u16>(
+    fn reveal<E: WorthEntity, S: worth_query_decl::SecretSlot, const I: u16>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,

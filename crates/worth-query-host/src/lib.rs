@@ -101,7 +101,7 @@ pub use diagnostics::{
     Diagnostics, LiveDispatch, TransactionEvent, TransactionFeed, TransactionKind,
 };
 pub use disclose::{DisclosedEntity, FieldRevision};
-pub use effects::{HomeEffectLedger, HomeWorkerBuilder, WorthEffect};
+pub use effects::{HomeEffectLedger, HomeWorkerBuilder};
 pub(crate) use error::Unknown;
 pub use error::{
     CursorRefusal, Demanded, Error, IdempotencyUnknownReason, RefusalKind, RefusedProducer,
@@ -157,8 +157,7 @@ pub use session::{
 
 pub use write::{
     action_intent, Acted, Asked, Committed, Draft, EditStage, EditView, EffectField,
-    PlatformRecordGrant, PreparedPreview, Run, RunKey, SecretSlot, StagedPreview, Supplying,
-    Transition,
+    PlatformRecordGrant, PreparedPreview, Run, RunKey, StagedPreview, Supplying, Transition,
 };
 
 pub use worth_authz::{

@@ -440,28 +440,29 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
                 #(<#included as ::worth_query_decl::ProgramScope>::register_folds(registry);)*
                 #(registry.register::<#folds>();)*
             }
-            const OWN: ::worth_query_decl::ProgramParts = ::worth_query_decl::ProgramParts::new()
-                .reductions(&[#(::worth_query_decl::ReductionDecl::of::<#reductions>()),*])
-                .settled(&[#(<#settled as ::worth_query_decl::WorthSettledRow>::SETTLED),*])
-                .path_producers(&[#(<#path_producers as ::worth_query_decl::WorthPathProducer>::PATHS),*])
-                .pair_producers(&[#(<#pair_producers as ::worth_query_decl::WorthPairProducer>::PAIRS),*])
-                .entities(&[#(<#entities as ::worth_query_decl::WorthEntity>::ENTITY),*])
-                .records(&[#(<#records as ::worth_query_decl::WorthRecord>::RECORD),*])
-                .topological_ranks(&[#topological_ranks])
-                .folds(&[#(<#folds as ::worth_query_decl::WorthFold>::FOLD),*])
-                .reaches(&[#(<#reaches as ::worth_query_decl::WorthReach>::REACH),*])
-                .relations(&[#(<#relations as ::worth_query_decl::WorthRelation>::RELATION),*])
-                .actions(&[#(<#actions as ::worth_query_decl::WorthAction>::ACTION),*])
-                .queries(&[#(<#queries as ::worth_query_decl::WorthQuery>::QUERY),*])
-                .producers(&[#(<#producers as ::worth_query_decl::WorthProducer>::PRODUCER),*])
-                .indexes(&[#(<#indexes as ::worth_query_decl::WorthIndex>::INDEX),*])
-                .rules(&[#(#entries),*])
-                .abilities(&[#(<#abilities as ::worth_query_decl::WorthAbilities>::ABILITIES),*])
-                .branches(&[#(<#branches as ::worth_query_decl::WorthBranch>::RULE),*])
-                .policies(&[#(<#policies as ::worth_query_decl::WorthBranchPolicy>::POLICY),*])
-                .observed(&[#(::worth_query_decl::ObservedChannelDecl::of::<#observed>()),*])
-                .naming(&[#(<#naming as ::worth_query_decl::WorthNamingScheme>::SCHEME),*])
-                .effects(&[#(::worth_query_decl::EffectDecl::of::<#effects>()),*]);
+            const OWN: ::worth_query_decl::ProgramParts = ::worth_query_decl::ProgramParts {
+                reductions: &[#(::worth_query_decl::ReductionDecl::of::<#reductions>()),*],
+                settled: &[#(<#settled as ::worth_query_decl::WorthSettledRow>::SETTLED),*],
+                path_producers: &[#(<#path_producers as ::worth_query_decl::WorthPathProducer>::PATHS),*],
+                pair_producers: &[#(<#pair_producers as ::worth_query_decl::WorthPairProducer>::PAIRS),*],
+                entities: &[#(<#entities as ::worth_query_decl::WorthEntity>::ENTITY),*],
+                records: &[#(<#records as ::worth_query_decl::WorthRecord>::RECORD),*],
+                topological_ranks: &[#topological_ranks],
+                folds: &[#(<#folds as ::worth_query_decl::WorthFold>::FOLD),*],
+                reaches: &[#(<#reaches as ::worth_query_decl::WorthReach>::REACH),*],
+                relations: &[#(<#relations as ::worth_query_decl::WorthRelation>::RELATION),*],
+                actions: &[#(<#actions as ::worth_query_decl::WorthAction>::ACTION),*],
+                queries: &[#(<#queries as ::worth_query_decl::WorthQuery>::QUERY),*],
+                producers: &[#(<#producers as ::worth_query_decl::WorthProducer>::PRODUCER),*],
+                indexes: &[#(<#indexes as ::worth_query_decl::WorthIndex>::INDEX),*],
+                rules: &[#(#entries),*],
+                abilities: &[#(<#abilities as ::worth_query_decl::WorthAbilities>::ABILITIES),*],
+                branches: &[#(<#branches as ::worth_query_decl::WorthBranch>::RULE),*],
+                policies: &[#(<#policies as ::worth_query_decl::WorthBranchPolicy>::POLICY),*],
+                observed: &[#(::worth_query_decl::ObservedChannelDecl::of::<#observed>()),*],
+                naming: &[#(<#naming as ::worth_query_decl::WorthNamingScheme>::SCHEME),*],
+                effects: &[#(::worth_query_decl::EffectDecl::of::<#effects>()),*],
+            };
             type Declared = #listed;
             type Parts = #parts;
         }

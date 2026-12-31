@@ -109,9 +109,11 @@ struct Pay {
 }
 
 fn admit(queries: &'static [QueryDecl]) -> Result<ProgramDecl, worth_query_decl::Error> {
-    let parts = ProgramParts::new()
-        .entities(&[Pay::ENTITY])
-        .queries(queries);
+    let parts = ProgramParts {
+        entities: &[Pay::ENTITY],
+        queries,
+        ..ProgramParts::EMPTY
+    };
     ProgramDecl::assemble("filter.payroll", 1, &parts)
 }
 
@@ -245,9 +247,11 @@ fn a_declared_engineering_filter_keeps_its_visit_budget_on_disclosed_rows() {
         ));
     const BATCH: ExpressionProfile = ExpressionProfile::engineering();
     let run = |queries: &'static [QueryDecl], amount| {
-        let parts = ProgramParts::new()
-            .entities(&[Invoice::ENTITY])
-            .queries(queries);
+        let parts = ProgramParts {
+            entities: &[Invoice::ENTITY],
+            queries,
+            ..ProgramParts::EMPTY
+        };
         let program = ProgramDecl::assemble("filter.core", 1, &parts).unwrap();
         program
             .query_filter(QUERY.name())

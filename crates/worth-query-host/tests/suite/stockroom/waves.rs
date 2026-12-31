@@ -536,13 +536,16 @@ fn departing_grants_no_current_value_cycle() {
     #[worth(producer="stock.cyclic",subject=Loads,emits(Manifest),
         reads(Manifest::TOTAL),departing(Manifest::TOTAL))]
     struct Cyclic;
-    let parts = Dispatch::PARTS.producers(&[
-        Units::PRODUCER,
-        Issue::PRODUCER,
-        Count::PRODUCER,
-        InZone::PRODUCER,
-        Cyclic::PRODUCER,
-    ]);
+    let parts = worth_query_decl::ProgramParts {
+        producers: &[
+            Units::PRODUCER,
+            Issue::PRODUCER,
+            Count::PRODUCER,
+            InZone::PRODUCER,
+            Cyclic::PRODUCER,
+        ],
+        ..Dispatch::PARTS
+    };
     let error = ProgramDecl::assemble("stock.dispatching", 1, &parts)
         .err()
         .unwrap();

@@ -2,7 +2,7 @@
 //! row's existence, and a failure to compute it is disclosed under the same
 //! policy as its value.
 
-use crate::field::{__DerivedFieldMarker, decode_atomic, encode_atomic};
+use crate::field::{__DerivedFieldMarker, encode_atomic};
 use crate::{
     ColumnReader, ColumnWriter, Error, FieldShape, FieldType, NoRefusal, ProducerRefusal,
     TypeFingerprint, Value, ValueError, WorthBinaryValue,
@@ -89,12 +89,5 @@ where
     R: WorthBinaryValue + __DerivedFieldMarker,
 {
     const SHAPE: FieldShape = FieldShape::atomic();
-    const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
-
-    fn to_value(self) -> Result<Value, Error> {
-        encode_atomic(&self)
-    }
-    fn from_value(value: &Value) -> Result<Self, Error> {
-        decode_atomic(value)
-    }
+    crate::field::atomic_codec!();
 }

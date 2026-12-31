@@ -3,10 +3,10 @@
 //! reply confirms, and which declared action admits it, for which purpose.
 use std::marker::PhantomData;
 
+use worth_query_decl::WorthEffect;
 use worth_query_decl::{
     Action, Declares, PurposeId, Record, WorthAction, WorthBinaryValue, WorthProgram,
 };
-use worth_query_host::WorthEffect;
 use worth_value::{ColumnReader, ColumnWriter, TypeFingerprint};
 
 use crate::inbox::{

@@ -150,7 +150,11 @@ const RELATIONS: &[RelationDecl] = &[
     InProject::RELATION,
     ForgedInProject::RELATION,
 ];
-const PARTS: ProgramParts = ProgramParts::new().entities(ENTITIES).relations(RELATIONS);
+const PARTS: ProgramParts = ProgramParts {
+    entities: ENTITIES,
+    relations: RELATIONS,
+    ..ProgramParts::EMPTY
+};
 
 fn refused_as(parts: &ProgramParts, item: &str, reason: &str) {
     match ProgramDecl::assemble("plan.program", 1, parts) {
@@ -167,8 +171,10 @@ fn refused_as(parts: &ProgramParts, item: &str, reason: &str) {
 
 #[test]
 fn a_path_of_joined_hops_up_to_four_assembles() {
-    const LAWFUL: ProgramParts =
-        PARTS.rules(&[RuleDecl::of::<Along<1>>(), RuleDecl::of::<Along<2>>()]);
+    const LAWFUL: ProgramParts = ProgramParts {
+        rules: &[RuleDecl::of::<Along<1>>(), RuleDecl::of::<Along<2>>()],
+        ..PARTS
+    };
     ProgramDecl::assemble("plan.program", 1, &LAWFUL).expect("every hop joins");
     let follows = RuleDecl::of::<Along<2>>().follows();
     let hops: Vec<_> = follows[1].hops().map(|hop| hop.relation()).collect();
@@ -189,15 +195,24 @@ fn a_path_of_joined_hops_up_to_four_assembles() {
 
 #[test]
 fn a_path_past_four_hops_through_a_forged_hop_or_twice_is_refused() {
-    const FIVE: ProgramParts = PARTS.rules(&[RuleDecl::of::<Along<3>>()]);
+    const FIVE: ProgramParts = ProgramParts {
+        rules: &[RuleDecl::of::<Along<3>>()],
+        ..PARTS
+    };
     refused_as(&FIVE, "plan.five_hops", "1 to 4 hops; this one takes more");
-    const FORGED: ProgramParts = PARTS.rules(&[RuleDecl::of::<Along<4>>()]);
+    const FORGED: ProgramParts = ProgramParts {
+        rules: &[RuleDecl::of::<Along<4>>()],
+        ..PARTS
+    };
     refused_as(
         &FORGED,
         "plan.forged_hop",
         "does not join `plan.milestone` to `plan.project`",
     );
-    const TWICE: ProgramParts = PARTS.rules(&[RuleDecl::of::<Along<5>>()]);
+    const TWICE: ProgramParts = ProgramParts {
+        rules: &[RuleDecl::of::<Along<5>>()],
+        ..PARTS
+    };
     refused_as(&TWICE, "plan.path_twice", "followed the same way twice");
 }
 

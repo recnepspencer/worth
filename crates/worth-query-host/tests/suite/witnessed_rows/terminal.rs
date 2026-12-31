@@ -119,7 +119,10 @@ fn a_callback_field_cannot_decide_a_join() {
         pair.left = ByOffset::INDEX;
         pair
     };
-    let parts = Tree::PARTS.pair_producers(&[BAD, Show::PAIRS]);
+    let parts = worth_query_decl::ProgramParts {
+        pair_producers: &[BAD, Show::PAIRS],
+        ..Tree::PARTS
+    };
     let err = ProgramDecl::assemble(Tree::NAME, 1, &parts).unwrap_err();
     assert!(err.to_string().contains("while undecided"), "{err}");
 }

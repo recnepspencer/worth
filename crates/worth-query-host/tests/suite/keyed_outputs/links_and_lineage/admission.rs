@@ -18,13 +18,15 @@ pub struct CopyInvoice;
 
 #[test]
 fn home_references_are_rejected_before_registering_the_writer() {
-    let parts = Shipping::PARTS
-        .entities(&[Account::ENTITY, InvoiceCopy::ENTITY, Supplier::ENTITY])
-        .actions(&[])
-        .relations(&[])
-        .queries(&[])
-        .naming(&[])
-        .producers(&[CopyInvoice::PRODUCER]);
+    let parts = worth_query_decl::ProgramParts {
+        entities: &[Account::ENTITY, InvoiceCopy::ENTITY, Supplier::ENTITY],
+        actions: &[],
+        relations: &[],
+        queries: &[],
+        naming: &[],
+        producers: &[CopyInvoice::PRODUCER],
+        ..Shipping::PARTS
+    };
     let err = ProgramDecl::assemble("shipping.core", 1, &parts)
         .err()
         .unwrap();
@@ -41,7 +43,10 @@ pub struct Overwrite {}
 
 #[test]
 fn the_link_writer_is_exclusive() {
-    let parts = Shipping::PARTS.actions(&[Overwrite::ACTION]);
+    let parts = worth_query_decl::ProgramParts {
+        actions: &[Overwrite::ACTION],
+        ..Shipping::PARTS
+    };
     let err = ProgramDecl::assemble("shipping.core", 1, &parts)
         .err()
         .unwrap();

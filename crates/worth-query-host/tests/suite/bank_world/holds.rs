@@ -87,10 +87,21 @@ fn release_vector_distinguishes_selected_siblings_sets_and_row_existence() {
         Loan::ENTITY,
         Instalment::ENTITY,
     ];
-    let parts = Holds::OWN.entities(ENTITIES).relations(&[Next::RELATION]);
+    let parts = worth_query_decl::ProgramParts {
+        entities: ENTITIES,
+        relations: &[Next::RELATION],
+        ..Holds::OWN
+    };
     let policy = |declarations: &'static [ProducerDecl]| {
         let name = declarations[0].name();
-        match ProgramDecl::assemble("bank.holds", 1, &parts.producers(declarations)) {
+        match ProgramDecl::assemble(
+            "bank.holds",
+            1,
+            &worth_query_decl::ProgramParts {
+                producers: declarations,
+                ..parts
+            },
+        ) {
             Ok(p) => match p.produced_policy(name).unwrap() {
                 FieldPolicy::Open => 0,
                 FieldPolicy::Sensitive => 1,

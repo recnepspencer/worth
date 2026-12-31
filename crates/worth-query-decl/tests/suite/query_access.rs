@@ -33,10 +33,12 @@ fn access(
     indexes: &'static [IndexDecl],
     params: &[QueryParam],
 ) -> QueryAccess {
-    let parts = ProgramParts::new()
-        .entities(&[Row::ENTITY])
-        .queries(queries)
-        .indexes(indexes);
+    let parts = ProgramParts {
+        entities: &[Row::ENTITY],
+        queries,
+        indexes,
+        ..ProgramParts::EMPTY
+    };
     let program = ProgramDecl::assemble("access.core", 1, &parts).unwrap();
     program.query_access("access.query").unwrap().bind(params)
 }

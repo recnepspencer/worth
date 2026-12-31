@@ -61,9 +61,11 @@ fn assembled_policy(
         gates,
         approvals,
     )]));
-    let parts = ProgramParts::new()
-        .entities(&[Book::ENTITY])
-        .policies(policies);
+    let parts = ProgramParts {
+        entities: &[Book::ENTITY],
+        policies,
+        ..ProgramParts::EMPTY
+    };
     ProgramDecl::assemble("shelf", 1, &parts)
 }
 

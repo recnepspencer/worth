@@ -8,13 +8,14 @@ use crate::{
 use bytes::Bytes;
 use http::StatusCode;
 use std::sync::Arc;
+use worth_query_decl::SecretSlot;
 use worth_query_decl::{
     decode_admitted, encode_column, Action, Declares, DecodeBudget, Entity, EntityId, EntityRef,
     FieldRef, WorthAction, WorthEntity, WorthProgram, WritableField, WritesField,
 };
 use worth_query_host::{
     self as host, reveal_intent, FreshAuthProof, GrantTarget, IntentDigest, KeyProvider, KmsScope,
-    Run, SecretSlot, Session,
+    Run, Session,
 };
 use zeroize::Zeroizing;
 

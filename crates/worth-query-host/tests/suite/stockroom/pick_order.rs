@@ -419,8 +419,14 @@ fn assembly_rejects_a_reach_outside_the_installed_family() {
         &[AuthoredBefore::RELATION],
     )];
     for invalid in [
-        parts.topological_ranks(&[]),
-        parts.topological_ranks(PARTIAL),
+        worth_query_decl::ProgramParts {
+            topological_ranks: &[],
+            ..parts
+        },
+        worth_query_decl::ProgramParts {
+            topological_ranks: PARTIAL,
+            ..parts
+        },
     ] {
         assert!(matches!(
             ProgramDecl::assemble(Stockroom::NAME, 1, &invalid),

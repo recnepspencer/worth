@@ -83,10 +83,12 @@ fn assembled(
     entities: &'static [EntityDecl],
     relations: &'static [RelationDecl],
 ) -> Result<ProgramDecl, Error> {
-    let parts = ProgramParts::new()
-        .entities(entities)
-        .relations(relations)
-        .abilities(&[ShopAbility::ABILITIES]);
+    let parts = ProgramParts {
+        entities,
+        relations,
+        abilities: &[ShopAbility::ABILITIES],
+        ..ProgramParts::EMPTY
+    };
     ProgramDecl::assemble("shop.refused", 1, &parts)
 }
 
@@ -101,16 +103,20 @@ fn an_undeclared_domain_ability_is_refused_for_a_link_or_an_action() {
         missing: ShopAbility::Link.ability().to_string(),
         list: "abilities",
     };
-    const LINKS: ProgramParts = ProgramParts::new()
-        .entities(ENDPOINTS)
-        .relations(&[Uses::RELATION]);
+    const LINKS: ProgramParts = ProgramParts {
+        entities: ENDPOINTS,
+        relations: &[Uses::RELATION],
+        ..ProgramParts::EMPTY
+    };
     let refused = ProgramDecl::assemble("shop.refused", 1, &LINKS).unwrap_err();
     assert_eq!(refused, undeclared("shop.uses"));
-    const ACTS: ProgramParts = ProgramParts::new()
-        .entities(ENDPOINTS)
-        .actions(&[ActionDecl::new("shop.link", 1)
+    const ACTS: ProgramParts = ProgramParts {
+        entities: ENDPOINTS,
+        actions: &[ActionDecl::new("shop.link", 1)
             .writes(&[ActionWrite::Row("shop.work_order")])
-            .requires(ShopAbility::Link.ability())]);
+            .requires(ShopAbility::Link.ability())],
+        ..ProgramParts::EMPTY
+    };
     let refused = ProgramDecl::assemble("shop.refused", 1, &ACTS).unwrap_err();
     assert_eq!(refused, undeclared("shop.link"));
 }

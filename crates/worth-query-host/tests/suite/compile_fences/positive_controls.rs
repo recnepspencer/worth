@@ -441,10 +441,12 @@ fn strict_name_controls() {
     #[derive(WorthSchema)]
     #[worth(relation = "pick.uses", from = Pick, to = Part, max_out = 1, on_delete = block)]
     pub struct Uses;
-    let parts = ProgramParts::new()
-        .entities(&[Assembly::ENTITY, Part::ENTITY, Face::ENTITY, Pick::ENTITY])
-        .naming(&[Names::SCHEME])
-        .relations(&[Uses::RELATION]);
+    let parts = ProgramParts {
+        entities: &[Assembly::ENTITY, Part::ENTITY, Face::ENTITY, Pick::ENTITY],
+        naming: &[Names::SCHEME],
+        relations: &[Uses::RELATION],
+        ..ProgramParts::EMPTY
+    };
     ProgramDecl::assemble("pick", 1, &parts).unwrap();
 }
 
@@ -461,10 +463,12 @@ fn imported_ask_is_discovered_without_a_field_list() {
         &[BranchGateDecl::reference::<ReleaseReferences>()],
         &[],
     );
-    let parts = ProgramParts::new()
-        .entities(&[Part::ENTITY, Face::ENTITY, Imported::ENTITY])
-        .naming(&[Names::SCHEME])
-        .policies(&[POLICY]);
+    let parts = ProgramParts {
+        entities: &[Part::ENTITY, Face::ENTITY, Imported::ENTITY],
+        naming: &[Names::SCHEME],
+        policies: &[POLICY],
+        ..ProgramParts::EMPTY
+    };
     let program = ProgramDecl::assemble("pick", 1, &parts).unwrap();
     assert_eq!(
         program.reference_fields(ReleaseReferences::NAME),

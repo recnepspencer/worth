@@ -4,8 +4,9 @@
 use crate::record::{RunControl, RunState};
 use std::marker::PhantomData;
 
+use worth_query_decl::WorthEffect;
 use worth_query_decl::{Declares, Effect, Entity, QuestionOf, WorthAction};
-use worth_query_host::{Asked, Draft, WorthEffect};
+use worth_query_host::{Asked, Draft};
 use worth_value::{
     decode_admitted, ColumnReader, ColumnWriter, DecodeBudget, RawBytes, TypeFingerprint,
     WorthBinaryValue,

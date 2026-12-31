@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use worth_home::EffectPin;
 use worth_home::{Dispatch, DriveReport, EffectDriver, Occurrence, Probe, Receipt};
-use worth_query_decl::{Action, Declares, Effect, WorthAction, WorthBinaryValue};
+use worth_query_decl::{Action, Declares, Effect, WorthAction, WorthEffect};
 use worth_relational::{
     DriverOutcome, EffectIntent, EffectPayload, EffectPosture, EffectRecord, Inbound,
     ReconcileOutcome,
@@ -18,16 +18,6 @@ use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes, TypeFi
 
 use crate::home::{Core, Home, HomeWorker, RunningHomeWorker, ScheduleRegistry};
 use crate::{Draft, Error};
-
-/// An inline provider message. Declare the payload with `WorthBinaryValue`
-/// and list it in the `effects` of the program that sends it.
-/// Include an operation-specific identifier in the payload when identical
-/// messages must have distinct idempotency keys.
-// v2-guard: law-trait
-pub trait WorthEffect: WorthBinaryValue + 'static {
-    const DESTINATION: u64;
-    const OPERATION: u64;
-}
 
 impl<P, A> Draft<'_, P, A> {
     /// Send a typed message with fields resolved by this draft.

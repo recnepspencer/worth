@@ -36,7 +36,7 @@ pub use action::{
 pub use approval::{ApprovalRule, ApprovalTrigger};
 pub(crate) use branch::{check_branch_rules, protection_for};
 pub use branch::{BranchPattern, BranchRuleDecl, WorthBranch};
-pub use effect::EffectDecl;
+pub use effect::{EffectDecl, WorthEffect};
 pub use emission::{__Emission, Authored, Emitted, KeyDecl, KeyLife};
 pub use entity::{
     AllOpen, DisclosedWith, EntityDecl, OneOfDecl, Openness, OwnerDecl, RowScope, UniqueDecl,

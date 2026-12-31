@@ -364,12 +364,15 @@ fn descriptor_vectors_cover_imported_children() {
     .disclosed_with("stock.pick_list", PickList::ENTITY.table(), 0);
     macro_rules! accept {
         ($row:expr,$ty:ty) => {{
-            const PARTS: ProgramParts = ProgramParts::new().entities(&[
-                PickList::ENTITY,
-                $row.fields(&[OWNER_FIELD, FieldDecl::of::<Option<$ty>>("note")])
-                    .unique(&[])
-                    .indexes(&[]),
-            ]);
+            const PARTS: ProgramParts = ProgramParts {
+                entities: &[
+                    PickList::ENTITY,
+                    $row.fields(&[OWNER_FIELD, FieldDecl::of::<Option<$ty>>("note")])
+                        .unique(&[])
+                        .indexes(&[]),
+                ],
+                ..ProgramParts::EMPTY
+            };
             ProgramDecl::assemble("stock", 1, &PARTS).is_ok()
         }};
     }
@@ -453,12 +456,17 @@ fn structural_closure_follows_outputs_from_earlier_ranks() {
     #[worth(producer = "stock.next", subject = Slot, output = bool, rank = Slot::POSITION, owner = Slot::LIST, uses_earlier(Prior))]
     struct Next;
 
-    let parts =
-        ProgramParts::new().entities(&[PickList::ENTITY, Slot::ENTITY, payloads::Vendor::ENTITY]);
+    let parts = ProgramParts {
+        entities: &[PickList::ENTITY, Slot::ENTITY, payloads::Vendor::ENTITY],
+        ..ProgramParts::EMPTY
+    };
     ProgramDecl::assemble(
         "stock",
         1,
-        &parts.producers(&[Next::PRODUCER, Prior::PRODUCER]),
+        &ProgramParts {
+            producers: &[Next::PRODUCER, Prior::PRODUCER],
+            ..parts
+        },
     )
     .unwrap();
 
@@ -469,7 +477,10 @@ fn structural_closure_follows_outputs_from_earlier_ranks() {
     let error = ProgramDecl::assemble(
         "stock",
         1,
-        &parts.producers(&[Next::PRODUCER, Imported::PRODUCER]),
+        &ProgramParts {
+            producers: &[Next::PRODUCER, Imported::PRODUCER],
+            ..parts
+        },
     )
     .unwrap_err()
     .to_string();
@@ -486,10 +497,12 @@ fn a_structural_link_cannot_read_a_private_projection() {
     #[derive(WorthProducer)]
     #[worth(producer = "stock.spy", subject = PickLine, output = bool, linked(PicksFrom, Bin::PRIVATE_COUNT), reads(PickLine::{QUANTITY, TITLE}))]
     struct Spy;
-    let parts = ProgramParts::new()
-        .entities(&[PickList::ENTITY, PickLine::ENTITY, Bin::ENTITY])
-        .relations(&[PicksFrom::RELATION])
-        .producers(&[Spy::PRODUCER]);
+    let parts = ProgramParts {
+        entities: &[PickList::ENTITY, PickLine::ENTITY, Bin::ENTITY],
+        relations: &[PicksFrom::RELATION],
+        producers: &[Spy::PRODUCER],
+        ..ProgramParts::EMPTY
+    };
     let error = ProgramDecl::assemble("stock", 1, &parts)
         .unwrap_err()
         .to_string();
@@ -532,12 +545,15 @@ mod payloads {
 
     #[test]
     fn structural_children_reject_text_bytes_and_weak_references_on_outgoing_edges() {
-        let parts = ProgramParts::new().entities(&[
-            PickList::ENTITY,
-            PickLine::ENTITY,
-            Bin::ENTITY,
-            Vendor::ENTITY,
-        ]);
+        let parts = ProgramParts {
+            entities: &[
+                PickList::ENTITY,
+                PickLine::ENTITY,
+                Bin::ENTITY,
+                Vendor::ENTITY,
+            ],
+            ..ProgramParts::EMPTY
+        };
         for (relations, name, field) in [
             (
                 &[PicksFrom::RELATION, TextNote::RELATION],
@@ -555,7 +571,7 @@ mod payloads {
                 "previous",
             ),
         ] {
-            let error = ProgramDecl::assemble("stock", 1, &parts.relations(relations))
+            let error = ProgramDecl::assemble("stock", 1, &ProgramParts { relations, ..parts })
                 .unwrap_err()
                 .to_string();
             assert!(

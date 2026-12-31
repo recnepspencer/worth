@@ -106,18 +106,18 @@ pub use decl::{
     PlatformRecord, ProducerDecl, ProducerRef, QueryAuthority, QueryDecl, QueryParam, RankOrder,
     ReachDecl, Read, Reads, RecordAccess, RecordDecl, RecordExpiry, RecordPlacement, RelationDecl,
     Reproducibility, Reviewed, RowScope, SharedDecl, SplitsWith, TopologicalRank, UniqueDecl,
-    WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex,
-    WorthLink, WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer, WorthProjection,
-    WorthQuery, WorthQuestion, WorthReach, WorthRecipe, WorthRecord, WorthRelation, WorthShared,
-    WritableField, Writes, WritesField,
+    WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEffect, WorthEntity,
+    WorthExtractor, WorthIndex, WorthLink, WorthNamingScheme, WorthOwned, WorthPrincipal,
+    WorthProducer, WorthProjection, WorthQuery, WorthQuestion, WorthReach, WorthRecipe,
+    WorthRecord, WorthRelation, WorthShared, WritableField, Writes, WritesField,
 };
 pub use error::Error;
 pub use field::{
     __DerivedFallback, __DerivedFieldMarker, __DerivedKind, __DerivedLayout, __DerivedProbe,
     __DerivedSlot, __DerivedValue, decode_atomic, encode_atomic, AdmittedIn, BlobField, BlobSlot,
     BoundedString, BoundedVec, Counter, DeltaSum, ElementKeys, FieldShape, FieldType, FormulaField,
-    InlineBytes, Label, MultikeyField, NameStanding, Ordinary, Profile, SetField, SetMembers,
-    SpatialBox, StoredField, Structural, Summand,
+    InlineBytes, Label, MultikeyField, NameStanding, Ordinary, Profile, SecretSlot, SetField,
+    SetMembers, SpatialBox, StoredField, Structural, Summand,
 };
 pub use handles::{EntityRef, IndexRef, Principal, RelationId, RelationRef};
 pub use invariant::{

@@ -171,17 +171,26 @@ fn topological_assembly_refuses_independently_disclosed_edges_and_owners() {
         &PrivateMember::RELATION,
         &[Before::RELATION, Precedes::RELATION],
     );
-    let parts = Schedule::PARTS.relations(&[
-        Member::RELATION,
-        Before::RELATION,
-        Precedes::RELATION,
-        PrivateBefore::RELATION,
-        PrivateMember::RELATION,
-    ]);
+    let parts = worth_query_decl::ProgramParts {
+        relations: &[
+            Member::RELATION,
+            Before::RELATION,
+            Precedes::RELATION,
+            PrivateBefore::RELATION,
+            PrivateMember::RELATION,
+        ],
+        ..Schedule::PARTS
+    };
     ProgramDecl::assemble(Schedule::NAME, 1, &parts).unwrap();
     let results = [
-        parts.topological_ranks(&[EDGE]),
-        parts.topological_ranks(&[OWNER_LINK]),
+        worth_query_decl::ProgramParts {
+            topological_ranks: &[EDGE],
+            ..parts
+        },
+        worth_query_decl::ProgramParts {
+            topological_ranks: &[OWNER_LINK],
+            ..parts
+        },
     ]
     .map(|p| ProgramDecl::assemble(Schedule::NAME, 1, &p).map(drop));
     assert!(results.iter().all(Result::is_err), "{results:?}");
@@ -402,11 +411,26 @@ fn assembly_refuses_duplicate_ranks_unregistered_relations_and_wrong_endpoints()
         TopologicalRank::new(Task::POSITION, &Before::RELATION, &[Precedes::RELATION]);
     let parts = Schedule::PARTS;
     for invalid in [
-        parts.topological_ranks(&[RULE, RULE]),
-        parts.topological_ranks(&[WRONG]),
-        parts.topological_ranks(&[WRONG_OWNER]),
-        parts.relations(&[Member::RELATION, Before::RELATION]),
-        parts.producers(&[]),
+        worth_query_decl::ProgramParts {
+            topological_ranks: &[RULE, RULE],
+            ..parts
+        },
+        worth_query_decl::ProgramParts {
+            topological_ranks: &[WRONG],
+            ..parts
+        },
+        worth_query_decl::ProgramParts {
+            topological_ranks: &[WRONG_OWNER],
+            ..parts
+        },
+        worth_query_decl::ProgramParts {
+            relations: &[Member::RELATION, Before::RELATION],
+            ..parts
+        },
+        worth_query_decl::ProgramParts {
+            producers: &[],
+            ..parts
+        },
     ] {
         assert!(matches!(
             ProgramDecl::assemble(Schedule::NAME, 1, &invalid),

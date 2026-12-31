@@ -1,10 +1,8 @@
 //! Axis-aligned boxes that a hierarchical-grid spatial index places.
 
-use worth_value::{
-    CanonicalF64, ColumnReader, ColumnWriter, TypeFingerprint, Value, WorthBinaryValue,
-};
+use worth_value::{CanonicalF64, ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue};
 
-use super::{decode_atomic, encode_atomic, FieldShape, FieldType};
+use super::{FieldShape, FieldType};
 use crate::Error;
 
 /// A closed axis-aligned box over `D` axes (1 to 3), with finite corners
@@ -91,13 +89,5 @@ impl<const D: usize> WorthBinaryValue for SpatialBox<D> {
 
 impl<const D: usize> FieldType for SpatialBox<D> {
     const SHAPE: FieldShape = FieldShape::atomic().spatial(Self::AXES);
-    const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
-
-    fn to_value(self) -> Result<Value, Error> {
-        encode_atomic(&self)
-    }
-
-    fn from_value(value: &Value) -> Result<Self, Error> {
-        decode_atomic(value)
-    }
+    crate::field::atomic_codec!();
 }

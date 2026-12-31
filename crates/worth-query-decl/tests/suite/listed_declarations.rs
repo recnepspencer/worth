@@ -163,23 +163,26 @@ type Blank = Row<(), ()>;
 type Row<A, B> = (A, B, (), (), (), (), (), (), (), (), (), (), (), (), (), ());
 type Listings<A, B> = Row<Row<Row<A, B>, Blank>, Blank>;
 
-const BODY: ProgramParts = ProgramParts::new().entities(&[Body::ENTITY]);
+const BODY: ProgramParts = ProgramParts {
+    entities: &[Body::ENTITY],
+    ..ProgramParts::EMPTY
+};
 
 hand_written! {
-    Empty: ProgramParts::new(), <Cells as ProgramScope>::Declared;
+    Empty: ProgramParts::EMPTY, <Cells as ProgramScope>::Declared;
     RuleLeftOut: BODY, Listings<Listing<Entity, Body>, Listing<Rule, Closed>>;
-    RuleReplaced: BODY.rules(&[worth_query_decl::RuleDecl::of::<Unchecked>()]),
+    RuleReplaced: ProgramParts { rules: &[worth_query_decl::RuleDecl::of::<Unchecked>()], ..BODY },
         Listings<Listing<Entity, Body>, Listing<Rule, Closed>>;
     EffectLeftOut: BODY, Listings<Listing<Entity, Body>, Listing<Effect, Exported>>;
-    EffectReplaced: BODY.effects(&[EffectDecl::of::<Closed>()]),
+    EffectReplaced: ProgramParts { effects: &[EffectDecl::of::<Closed>()], ..BODY },
         Listings<Listing<Entity, Body>, Listing<Effect, Exported>>;
-    EffectInstalled: BODY.effects(&[EffectDecl::of::<Exported>()]),
+    EffectInstalled: ProgramParts { effects: &[EffectDecl::of::<Exported>()], ..BODY },
         Listings<Listing<Entity, Body>, Listing<Effect, Exported>>;
     EffectInstalledTwice:
-        BODY.effects(&[EffectDecl::of::<Exported>(), EffectDecl::of::<Exported>()]),
+        ProgramParts { effects: &[EffectDecl::of::<Exported>(), EffectDecl::of::<Exported>()], ..BODY },
         Listings<Listing<Entity, Body>, Listing<Effect, Exported>>;
     ListedTwice: BODY, Listings<Listing<Entity, Body>, Listing<Entity, Body>>;
-    EffectListedTwice: BODY.effects(&[EffectDecl::of::<Exported>()]),
+    EffectListedTwice: ProgramParts { effects: &[EffectDecl::of::<Exported>()], ..BODY },
         Listings<Listing<Effect, Exported>, Listing<Effect, Exported>>;
 }
 

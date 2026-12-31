@@ -6,6 +6,7 @@ pub use admission::{
     __DerivedFallback, __DerivedFieldMarker, __DerivedKind, __DerivedLayout, __DerivedProbe,
     __DerivedSlot, __DerivedValue, AdmittedIn, Ordinary, Profile, StoredField, Structural,
 };
+mod atomic;
 mod binary32;
 mod blob;
 mod bounded;
@@ -13,7 +14,8 @@ mod collections;
 mod delta;
 mod formula;
 mod scalars;
-pub use scalars::NameStanding;
+pub(crate) use atomic::atomic_codec;
+pub use scalars::{NameStanding, SecretSlot};
 mod spatial;
 
 pub use blob::{BlobField, BlobSlot};
