@@ -49,10 +49,13 @@ fn disclosure_twins_foreign_keys_are_absent() {
             s.act(Run::fresh(Edit::ops(ops)))
         };
         let missing = attempt(0);
-        let Some(worth_query_runtime::ErrorInner::BrokenReference(refusal)) =
+        let Some(worth_query_runtime::ErrorInner::Relational(inner)) =
             missing.as_ref().err().map(worth_query_runtime::error_inner)
         else {
             panic!("missing expected")
+        };
+        let worth_relational::Error::BrokenReference(refusal) = inner.as_ref() else {
+            panic!("broken reference expected, got {inner:?}")
         };
         assert_eq!(refusal.breach, ReferenceBreach::Missing);
         assert_eq!(refusal.field, "payment");

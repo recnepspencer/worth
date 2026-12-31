@@ -274,7 +274,7 @@ fn open_tasks_with_hooks(disk: &RamDisk, runs: Runs, hooks: TasksHooks) -> Home<
         }
         if value == u64::MAX {
             let track = r.read_field(id, Task::TRACK)?;
-            let probe = worth_query_ops::OrderedProbe::pred(100);
+            let probe = worth_query_host::OrderedProbe::pred(100);
             for earlier in r.earlier().probe::<Values>(track, probe)? {
                 result.push(r.read_field(earlier, Task::VALUE)?);
             }

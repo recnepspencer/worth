@@ -178,30 +178,39 @@ impl InvariantReads<'_> {
         }
         let mut followed = BTreeSet::new();
         for follow in self.follows {
-            if !(1..=MAX_FOLLOW_HOPS).contains(&follow.hops.len()) {
-                return Err(Error::Schema("an invariant follows a path of 1 to 4 hops"));
-            }
-            let mut from = self.table;
-            for hop in &follow.hops {
-                let relation =
-                    (relations.get(&hop.relation)).ok_or(Error::UnknownRelation(hop.relation))?;
-                let joins = match hop.direction {
-                    EdgeDirection::Out => (relation.from(), relation.to()),
-                    EdgeDirection::In => (relation.to(), relation.from()),
-                    EdgeDirection::Both => return Err(Error::Schema(
+            let hops: Vec<_> = follow
+                .hops
+                .iter()
+                .map(|hop| (hop.relation, hop.direction, hop.table))
+                .collect();
+            let from = worth_value::validate_follow_route(
+                (self.table, follow.hops.len()),
+                &hops,
+                &mut followed,
+                |_, relation| {
+                    relations
+                        .get(&relation)
+                        .map(|decl| (decl.from(), decl.to()))
+                        .ok_or(Error::UnknownRelation(relation))
+                },
+                |fault| {
+                    match fault {
+                    worth_value::FollowRouteFault::HopCount => {
+                        Error::Schema("an invariant follows a path of 1 to 4 hops")
+                    }
+                    worth_value::FollowRouteFault::BidirectionalHop => Error::Schema(
                         "an invariant follows each hop one way; follow it out and in separately",
-                    )),
-                };
-                if joins != (from, hop.table) {
-                    return Err(Error::Schema(
+                    ),
+                    worth_value::FollowRouteFault::EndpointMismatch { .. } => Error::Schema(
                         "an invariant follows each hop from the table the path stands on to the next",
-                    ));
+                    ),
+                    worth_value::FollowRouteFault::DuplicateRoute => {
+                        Error::Schema("an invariant follows one path twice")
+                    }
                 }
-                from = hop.table;
-            }
-            if !followed.insert(follow.route()) {
-                return Err(Error::Schema("an invariant follows one path twice"));
-            }
+                },
+                |_, _| Ok(()),
+            )?;
             reads_of(from, &follow.reads)?;
         }
         Ok(())

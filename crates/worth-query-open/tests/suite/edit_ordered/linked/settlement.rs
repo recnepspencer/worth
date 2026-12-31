@@ -21,7 +21,7 @@ pub fn empty_range_step(
             calls.lock().unwrap()[item] += 1;
             let answer = match item {
                 1 => view
-                    .probe::<ByTag>(worth_query_ops::SetProbe::Range(6, 8))?
+                    .probe::<ByTag>(worth_query_host::SetProbe::Range(6, 8))?
                     .len(),
                 2 => usize::from(view.neighbors::<Link>(root, 0)?.truncated()),
                 3 => view.probe::<BySpan>(42)?.len(),
@@ -67,7 +67,7 @@ pub fn inserted_row_step(
                 1 => view.probe::<ByArea>(area(7))?,
                 2 => view.probe::<BySpan>(8)?,
                 3 => {
-                    let keys = worth_query_ops::SetProbe::Range(16, 18);
+                    let keys = worth_query_host::SetProbe::Range(16, 18);
                     view.probe::<ByTag>(keys)?
                 }
                 _ => view.probe::<ByArea>(area(8))?,
@@ -202,7 +202,7 @@ pub fn other_book_step(
             if read {
                 *calls.lock().unwrap() += 1;
                 for found in [
-                    v.probe_owned::<ByTag>(a, worth_query_ops::SetProbe::Exact(5))?,
+                    v.probe_owned::<ByTag>(a, worth_query_host::SetProbe::Exact(5))?,
                     v.probe_owned::<BySpan>(a, 6)?,
                     v.probe_owned::<ByArea>(a, area(5))?,
                 ] {

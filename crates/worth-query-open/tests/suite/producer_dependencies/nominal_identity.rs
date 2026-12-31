@@ -75,7 +75,7 @@ pub struct TwinByWeight;
 
 impl WorthIndex for TwinByWeight {
     type On = TwinCard;
-    type Probe = worth_query_ops::OrderedProbe<i64>;
+    type Probe = worth_query_host::OrderedProbe<i64>;
     const INDEX: IndexDecl = ByWeight::INDEX;
     fn lower_probe(
         probe: Self::Probe,
@@ -89,7 +89,7 @@ pub struct ProxyByWeight;
 
 impl WorthIndex for ProxyByWeight {
     type On = Card;
-    type Probe = worth_query_ops::OrderedProbe<i64>;
+    type Probe = worth_query_host::OrderedProbe<i64>;
     const INDEX: IndexDecl = IndexDecl::new(
         "desk.by_weight",
         "desk.card",
@@ -200,7 +200,7 @@ fn heaviest(
     twin: Twin,
 ) -> impl Fn(Reads, EntityRef<Drawer>) -> Result<i64, Unproduced<NoRefusal>> + Send + Sync {
     move |r, drawer| {
-        let probe = worth_query_ops::OrderedProbe::pred(i64::MAX);
+        let probe = worth_query_host::OrderedProbe::pred(i64::MAX);
         let hit = if twin == Twin::Probe {
             r.scoped::<Attempt>()
                 .probe_first::<TwinByWeight>(drawer, probe.clone())?

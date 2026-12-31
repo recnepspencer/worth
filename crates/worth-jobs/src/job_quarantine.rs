@@ -17,7 +17,7 @@
 //! each such retirement seals again, so a crash after the record cannot
 //! leave its agent a grant there.
 use crate::record::uploads::RunUploads;
-use crate::record::{RunControl, RunState};
+use crate::record::RunState;
 use worth_query_decl::lowering::{Declares, Entity, WorthAction, Writes};
 use worth_query_decl::{EntityRef, PurposeId};
 use worth_query_host::{Draft, GrantTarget, Stamp};
@@ -28,9 +28,7 @@ use crate::host::Inner;
 use crate::intake_records::{hex, job_attempt, job_intake};
 
 use crate::staging::{Intake, Intakes};
-use crate::{
-    Error, JobAdmission, JobAuthority, JobId, JobProgram, JobRun, StagingPolicy, WorthJob,
-};
+use crate::{Error, JobAdmission, JobId, JobProgram, JobRun, StagingPolicy, WorthJob};
 
 struct StagedSupply<'a, P: JobProgram, J: WorthJob, S, W> {
     intakes: &'a Intakes<P>,
@@ -200,12 +198,9 @@ impl<P: JobProgram> Inner<P> {
         let run = d
             .record::<JobRun>(&token.job().key()?)?
             .ok_or(Error::UnknownJob)?;
-        run.validate_state()?;
-        if run.replays(attempt, fence.digest) {
+        let Some((question, row)) = run.admit_result(attempt, token.effect(), fence.digest)? else {
             return Ok(None);
-        }
-        run.require_live(attempt)?;
-        let (question, row) = run.asked(token.effect(), false)?;
+        };
         d.require_effect_question(question, row)?;
         token.require_generation(d.require_current_effect(
             token.effect(),
@@ -213,13 +208,8 @@ impl<P: JobProgram> Inner<P> {
             token.agent(),
             token.purpose(),
         )?)?;
-        if let JobAuthority::Delegated { grant, target, .. } = fence.authority {
-            d.require(worth_query_host::Precondition::GrantStands {
-                subject: token.agent(),
-                target,
-                grant,
-                purpose: Some(token.purpose()),
-            })?;
+        if let Some(standing) = fence.delegation_precondition() {
+            d.require(standing)?;
         }
         d.require(worth_query_host::Precondition::GrantStands {
             subject: intake.agent,

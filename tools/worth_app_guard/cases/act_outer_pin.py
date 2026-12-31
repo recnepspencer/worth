@@ -37,6 +37,22 @@ CASES = [
         advisories=1,
     ),
     Case(
+        "outer pin read inside .act_checked closure",
+        {
+            "src/lib.rs": """
+                pub fn verify(s: &Session<App>) -> Result<(), Error> {
+                    let pin = s.pin()?;
+                    s.act_checked(Run::fresh(id, Verify), |d, _| {
+                        let _ = pin.row(id)?;
+                        d.set(id, Item::SCORE, 1)
+                    })?;
+                    Ok(())
+                }
+            """
+        },
+        advisories=1,
+    ),
+    Case(
         "reads through draft and rely_on inside .act closure",
         {
             "src/lib.rs": """

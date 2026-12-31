@@ -83,7 +83,7 @@ fn an_emitted_rows_index_tracks_its_computed_upper_bound() {
     assert_eq!(
         s.pin()
             .unwrap()
-            .probe::<Ends>(worth_query_ops::OrderedProbe::succ(4))
+            .probe::<Ends>(worth_query_host::OrderedProbe::succ(4))
             .unwrap()
             .len(),
         1
@@ -95,7 +95,7 @@ fn causal_computed_end_depends_on_emitted_start_at_the_next_depth() {
     let (_home, s, last) = layout();
     let pin = s.pin().unwrap();
     let piece = pin
-        .probe::<Ends>(worth_query_ops::OrderedProbe::succ(7))
+        .probe::<Ends>(worth_query_host::OrderedProbe::succ(7))
         .unwrap()[0]
         .id()
         .unwrap();

@@ -21,11 +21,11 @@ impl WorthGate for KeepCoverage {
                 36 => {
                     // A gate cannot vote to accept after swallowing an undeclared-index error.
                     let _ = rows.probe::<super::neighbors::Position>(
-                        worth_query_ops::OrderedProbe::pred((true, 40, 0)),
+                        worth_query_host::OrderedProbe::pred((true, 40, 0)),
                     );
                 }
                 35 => {
-                    let hits = rows.probe::<ByEnd>(worth_query_ops::OrderedProbe::succ(34))?;
+                    let hits = rows.probe::<ByEnd>(worth_query_host::OrderedProbe::succ(34))?;
                     if hits.len() != 1 || hits[0].0 != row.id() {
                         return Err(Violation::new("missing candidate"));
                     }

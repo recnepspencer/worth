@@ -363,8 +363,8 @@ fn scout(
     Ok(u64::from(at == 0 || has_peg(r, frame, at)?))
 }
 
-fn at_length(at: u64) -> worth_query_ops::OrderedProbe<u64> {
-    worth_query_ops::OrderedProbe::Exact(at)
+fn at_length(at: u64) -> worth_query_host::OrderedProbe<u64> {
+    worth_query_host::OrderedProbe::Exact(at)
 }
 
 fn has_peg<

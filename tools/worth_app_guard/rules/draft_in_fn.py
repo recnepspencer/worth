@@ -1,8 +1,8 @@
 """Flag Draft appearing inside any Fn, FnMut, FnOnce, or fn(...) type (error).
 
-Phase 7.2: passing Draft inside higher-order closures or function pointers
-smuggles mutable transaction authority past installed actions and obscures
-transaction boundaries.
+Passing Draft inside higher-order closures or function pointers smuggles
+mutable transaction authority past installed actions and obscures transaction
+boundaries.
 """
 from __future__ import annotations
 

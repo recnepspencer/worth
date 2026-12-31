@@ -177,6 +177,11 @@ impl crate::write::EditStageCore<'_> {
     /// when a removed row carries `written_by`-guarded fields, unless the
     /// active action is a listed writer of each guarded field or the field's
     /// current value still equals `initial`.
+    ///
+    /// For any undisclosed closure member (or withheld guarded field), returns
+    /// a single value-independent refusal without reading the stored field
+    /// value so a caller cannot probe whether a hidden row's guarded field
+    /// moved off `initial`.
     pub(super) fn check_delete_guarded_fields(&mut self, id: EntityId) -> Result<(), Error> {
         let Some(active) = self.active_action else {
             return Ok(());
@@ -186,6 +191,22 @@ impl crate::write::EditStageCore<'_> {
             let Ok(layout) = self.core.lowered.layout(member.table()) else {
                 continue;
             };
+            let has_unlisted_guard = layout.fields().iter().any(|field| {
+                let writers = field.written_by_actions();
+                !writers.is_empty() && !writers.contains(&active)
+            });
+            if !has_unlisted_guard {
+                continue;
+            }
+            let created_here = self.created(member);
+            if !created_here && !self.tx.visible(member)? {
+                return Err(worth_query_runtime::error_from_inner(
+                    worth_query_runtime::ErrorInner::UndeclaredWrite {
+                        action: active,
+                        wrote: layout.name(),
+                    },
+                ));
+            }
             for (index, field) in layout.fields().iter().enumerate() {
                 let writers = field.written_by_actions();
                 if writers.is_empty() || writers.contains(&active) {
@@ -193,14 +214,23 @@ impl crate::write::EditStageCore<'_> {
                 }
                 let at_initial = if field.has_initial() {
                     let slot = layout.slot(index)?;
-                    let current = self
-                        .tx
-                        .get(member, slot.aspect())?
-                        .map(|cell| slot.value(&cell))
-                        .transpose()?
-                        .flatten();
-                    let initial = field.initial_value()?.flatten();
-                    current == initial
+                    let field_disclosed = created_here
+                        || self
+                            .tx
+                            .disclosed_aspects(member, &[slot.aspect()])?
+                            .is_some_and(|flags| flags == [true]);
+                    if !field_disclosed {
+                        false
+                    } else {
+                        let current = self
+                            .tx
+                            .get(member, slot.aspect())?
+                            .map(|cell| slot.value(&cell))
+                            .transpose()?
+                            .flatten();
+                        let initial = field.initial_value()?.flatten();
+                        current == initial
+                    }
                 } else {
                     false
                 };

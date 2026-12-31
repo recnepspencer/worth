@@ -449,8 +449,8 @@ fn timetable(
     let later_probe = move |reads: &mut worth_query_open::ProducerReads<'_, Attempt>, track| {
         let start = 0;
         if first {
-            let _caught =
-                reads.probe_first::<Starts>(track, worth_query_ops::OrderedProbe::pred((start, 0)));
+            let _caught = reads
+                .probe_first::<Starts>(track, worth_query_host::OrderedProbe::pred((start, 0)));
         } else {
             let _caught = reads.probe::<Windows>(track, start);
         }
@@ -516,8 +516,8 @@ fn timetable(
             events.lock().unwrap().push(time as u64);
             let mut result = Vec::new();
             for probe in [
-                worth_query_ops::OrderedProbe::pred((time, 0)),
-                worth_query_ops::OrderedProbe::succ((time, u64::MAX)),
+                worth_query_host::OrderedProbe::pred((time, 0)),
+                worth_query_host::OrderedProbe::succ((time, u64::MAX)),
             ] {
                 let adjacent = reads.probe::<Starts>(track, probe)?;
                 result.push(match adjacent.first() {

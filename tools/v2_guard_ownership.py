@@ -496,6 +496,8 @@ def relocate_host_surface_collapse(counts):
          (ops + "ext/session_ops_impl.rs", "ext::session_ops_impl::Session::enroll_reporter", "ReportConnection")),
         ((ops + "ext/read_ops.rs", "ext::read_ops::Session::enroll_reporter", "enroll_reporter"),
          (ops + "ext/session_ops_impl.rs", "ext::session_ops_impl::Session::enroll_reporter", "enroll_reporter")),
+        (("crates/worth-home/src/effects.rs", "effects::Home::report", "EffectRetry"),
+         ("crates/worth-home/src/effects.rs", "effects::Home::publish_effect_outcome", "EffectRetry")),
     ]
     for old, new in moves:
         if counts[old]:

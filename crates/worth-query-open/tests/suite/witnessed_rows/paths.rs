@@ -558,7 +558,7 @@ fn with_paths(builder: HomeBuilder<Assembly>, count: Arc<AtomicUsize>) -> HomeBu
         let below = if offset == 0 {
             Below::Stop
         } else if let Some(&change) = reads
-            .probe::<Overrides>(at.root, worth_query_ops::OrderedProbe::Exact(at.step))?
+            .probe::<Overrides>(at.root, worth_query_host::OrderedProbe::Exact(at.step))?
             .first()
         {
             let Some(substitute) = reads.read_field(change, Override::SUBSTITUTE)? else {

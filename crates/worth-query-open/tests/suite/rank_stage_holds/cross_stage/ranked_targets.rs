@@ -186,7 +186,7 @@ pub(super) fn scout_tag(length: u64) -> Observation {
         assert_eq!(*events, [("layout", 0), ("scout", 4), ("layout", 1)]);
     } else {
         assert!(
-            matches!(result.map_err(worth_query_runtime::error_into_inner),Err(worth_query_runtime::ErrorInner::ContestedKey{row:"assembly.stud",subject}) if subject==first.id())
+            matches!(result.map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(inner)) if matches!(inner.as_ref(), worth_relational::Error::ContestedKey{row:"assembly.stud",subject} if *subject==first.id()))
         );
         assert_eq!(s.pin().unwrap().commit(), head);
         assert_eq!(holder(), 1);

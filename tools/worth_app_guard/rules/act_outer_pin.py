@@ -1,6 +1,6 @@
 """Flag outer `pin` used inside a `.act(...)` closure (advisory).
 
-Reading a pre-transaction `pin` inside `.act(` / `.try_act(` / `.act_reviewed(`
+Reading a pre-transaction `pin` inside `.act(` / `.try_act(` / `.act_checked(`
 creates an untracked read-before-write dependency; read through the draft or
 rely on a durable answer instead.
 """
@@ -12,7 +12,7 @@ from v2_guard_syntax import matching
 from worth_app_guard.app import App
 from worth_app_guard.source import Finding
 
-ACT_CALL = re.compile(r"\.\s*(?:try_)?act(?:_reviewed)?\s*(?:::\s*<[^()]*>)?\s*\(")
+ACT_CALL = re.compile(r"\.\s*(?:try_)?act(?:_checked)?\s*(?:::\s*<[^()]*>)?\s*\(")
 OUTER_PIN = re.compile(r"(?<!\.)\bpin\b(?!\s*:)")
 LOCAL_PIN = re.compile(r"\blet\s+(?:mut\s+)?pin\b")
 PARAM_IDENT = re.compile(r"\b(\w+)\b")

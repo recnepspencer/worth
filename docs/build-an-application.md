@@ -1528,7 +1528,7 @@ quorum cannot authorize publication of a branch.
 
 - rows (branch and home rows alike): `insert`, `insert_keyed`, `insert_child`, `insert_owned`, `reparent`, `move_scope`, `set` (pass `None` to clear an optional field), `add`
   (for `Counter`), `delete`;
-- per-field write authority: annotate entity fields with `#[worth(written_by(ClosePeriod), initial = PeriodState::Open)]` so only the listed actions may mutate the field and `New{Entity}` populates the initial value;
+- per-field write authority: annotate entity or identifiable-relation fields with `#[worth(written_by(ClosePeriod), initial = PeriodState::Open)]` so only the listed actions may mutate the field and `New{Entity}` populates the initial value; `written_by` also guards deletes and cascade deletes (direct `delete`, `unrelate_identified`, owned descendants, `on_delete = cascade` sources, and identified edges removed with a deleted endpoint), refusing unlisted actions once a guarded field has moved off `initial` (or whenever a closure member is undisclosed to the principal);
 - `draft.get_row(id)?` returns an optional full row (seeing the attempt's own
   writes). A withheld field refuses the read with `HOST_WITHHELD`
   (`err.withheld_field()`). Use `draft.read_field(id, field)?` to read just one
@@ -2429,9 +2429,11 @@ row, beside its code and HTTP status, set where the refusal is owned. Branch on
 `answer_refusal::<A>()`, `producer_defect()`, `producer_order()`,
 `reach_incomplete()`, `derived_field()`, `missing_ranked_footprint()`,
 `snapshot_stale_commit()`, `head_moved_branch()`, `interruption()`) instead of
-matching the error's text. For operator-only refusals (`backup_indeterminate()`,
-`speculative_cut()`, `revoked_later()`, `schedule_failures()`, `closed_effect()`,
-`foreign_home()`), import `worth_query_ops::OpsErrorExt`. For a `Gate`
+matching the error's text. For opening and recovery refusals (`speculative_cut()`,
+`revoked_later()`, `foreign_home()`), import `worth_query_open::OpenErrorExt` (also
+re-exported from `worth_query_ops::OpenErrorExt`); for operator-only refusals
+(`backup_indeterminate()`, `schedule_failures()`, `closed_effect()`,
+`is_outside_coverage()`), import `worth_query_ops::OpsErrorExt`. For a `Gate`
 refusal, check `error.spec().gate_reason` for a declared public rule tag and
 `error.gate()` for its `GateId`. A
 row withheld from the reader and a row that never existed are both `NotFound`.
@@ -5297,7 +5299,7 @@ child.close()?;
 ```
 
 If the archive withdraws access after the point, the restore publishes
-nothing and answers a refusal whose `OpsErrorExt::revoked_later(&err)` returns
+nothing and answers a refusal whose `OpenErrorExt::revoked_later(&err)` returns
 the `PrefixReport` inspection. Decide on
 the builder, then select the point again.
 
@@ -5308,7 +5310,7 @@ the builder, then select the point again.
   if it is delegated. A denial widens to what either version withholds, and
   one lifted since stays. New allows are not added. When a withdrawal cannot
   be made on those terms, `inapplicable` is above zero and the restore
-  still answers `HOST_REVOKED_LATER` (`OpsErrorExt::revoked_later(&err)`). For example, someone may have joined
+  still answers `HOST_REVOKED_LATER` (`OpenErrorExt::revoked_later(&err)`). For example, someone may have joined
   one group that is both denied one thing and allowed another.
 - `.later_authority(LaterAuthority::Acknowledge(report))` gives the access
   back, for example to reproduce what a suspended principal could see. It
@@ -5324,7 +5326,7 @@ reports applied frames, authority floor, MAIN, retained keyed receipts,
 effect states and excluded upload custody. A missing receipt, a pending
 effect, an in-flight claim and a completed effect have different meanings.
 Later provider history remains unknown. Never resend work based on a drill.
-`OpsErrorExt::speculative_cut(&err)` returns the refused `RecoveryPoint` and identifies an active
+`OpenErrorExt::speculative_cut(&err)` returns the refused `RecoveryPoint` and identifies an active
 gesture or memory-only branch. Inspect it offline or explicitly choose
 another point.
 

@@ -271,12 +271,12 @@ fn deletion_only_checks_require_a_surviving_replacement_and_recover_prior_links(
         assert_eq!(hits[0].0, added.id());
         assert_eq!(hits[0].1.end, 20);
         assert_eq!(
-            rows.probe::<ByTag>(worth_query_ops::SetProbe::Exact(7))?
+            rows.probe::<ByTag>(worth_query_host::SetProbe::Exact(7))?
                 .len(),
             0
         );
         assert_eq!(
-            rows.probe::<ByTag>(worth_query_ops::SetProbe::Range(4, 8))?
+            rows.probe::<ByTag>(worth_query_host::SetProbe::Range(4, 8))?
                 .len(),
             1
         );
@@ -296,7 +296,7 @@ fn deletion_only_checks_require_a_surviving_replacement_and_recover_prior_links(
 fn swallowing_an_unsupported_predicate_cannot_authorize_the_attempt() {
     let home = checked(&RamDisk::new(), |rows| {
         assert!(matches!(
-            rows.probe::<super::neighbors::Position>(worth_query_ops::OrderedProbe::pred((
+            rows.probe::<super::neighbors::Position>(worth_query_host::OrderedProbe::pred((
                 true, 4, 0
             ))),
             Err(worth_query_decl::Error::InvalidDeclaration { .. })

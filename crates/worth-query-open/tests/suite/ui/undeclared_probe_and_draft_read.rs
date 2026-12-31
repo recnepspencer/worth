@@ -6,8 +6,8 @@ use worth_query_decl::{
     WorthEntity, WorthIndex, WorthNameRole, WorthNamingScheme, WorthObservedChannel, WorthRecipe,
     WorthRelation,
 };
-use worth_query_host::{Confined, Draft, Error};
-use worth_query_ops::{OpsDraftAdvancedExt, OrderedProbe};
+use worth_query_host::{Confined, Draft, Error, OrderedProbe};
+use worth_query_ops::OpsDraftAdvancedExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "perm.item")]

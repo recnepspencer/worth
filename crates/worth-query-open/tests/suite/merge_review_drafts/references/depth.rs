@@ -309,7 +309,7 @@ fn history(name: Option<&str>, ops: &[&str], refusals: &[&str]) {
                 );
                 if let Err(error) = result {
                     assert!(
-                        matches!(worth_query_runtime::error_inner(&error),worth_query_runtime::ErrorInner::BrokenReference(r) if r.breach == ReferenceBreach::Withdrawn),
+                        matches!(worth_query_runtime::error_inner(&error), worth_query_runtime::ErrorInner::Relational(inner) if matches!(inner.as_ref(), worth_relational::Error::BrokenReference(r) if r.breach == ReferenceBreach::Withdrawn)),
                         "{error:?}"
                     );
                     assert_eq!(s.pin().unwrap().commit(), before);

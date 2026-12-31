@@ -7,13 +7,13 @@ use worth_query_decl::{
     Ability::{Enter, Read, ReadSensitive, Write},
     EntityRef, PurposeId, Rights, ScopeKey, Timestamp,
 };
+use worth_query_host::Disclosed;
 use worth_query_host::{
     Grant,
     GrantTarget::{Branch, Entity, Scope},
     SnapshotRead, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
-use worth_query_ops::Disclosed;
 
 use super::fixture::{
     clock, config, config_at, edit, grant, open_on, plan_home, planner, principal, text, Part,

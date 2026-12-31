@@ -26,7 +26,7 @@ pub(super) fn stays_withdrawn_unless_acknowledged<'a>(
     let Err(ref err) = undecided.restore_through(base()) else {
         panic!("the clerk's grant came back unasked");
     };
-    let found = worth_query_ops::OpsErrorExt::revoked_later(err).expect("revoked later");
+    let found = worth_query_open::OpenErrorExt::revoked_later(err).expect("revoked later");
     assert_eq!(*found, report);
     assert!(!path.exists());
 

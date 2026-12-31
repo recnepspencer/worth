@@ -192,7 +192,7 @@ fn check<const N: usize>(pin: &PinnedSnapshot<Files<N>>, id: EntityRef<File>, va
         .read_to_end(&mut bytes)
         .unwrap();
     assert_eq!(bytes, [value]);
-    let probe = worth_query_ops::OrderedProbe::pred(u32::from(value) + 1);
+    let probe = worth_query_host::OrderedProbe::pred(u32::from(value) + 1);
     let hits = pin.probe::<ByIndex>(probe).unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].id().unwrap(), id);
@@ -206,7 +206,7 @@ fn transitions<const N: usize>(s: &Session<Files<N>>, rows: &[(EntityRef<File>, 
             .pin_at(worth_query_host::PinTarget::Commit(commit))
             .unwrap();
         check(&old, id, i as u8);
-        let later = worth_query_ops::OrderedProbe::succ(i as u32);
+        let later = worth_query_host::OrderedProbe::succ(i as u32);
         assert!(old.probe::<ByIndex>(later).unwrap().is_empty());
         if let Some(&(next, _)) = rows.get(i + 1) {
             assert!(!old.exists(next).unwrap());

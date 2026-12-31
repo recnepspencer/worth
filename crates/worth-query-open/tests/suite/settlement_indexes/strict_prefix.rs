@@ -32,8 +32,8 @@ fn neighbors(
         r.probe::<Areas>(track, overlap)?.len() as u64,
     ];
     for probe in [
-        worth_query_ops::OrderedProbe::pred((start, 0)),
-        worth_query_ops::OrderedProbe::succ((start, u64::MAX)),
+        worth_query_host::OrderedProbe::pred((start, 0)),
+        worth_query_host::OrderedProbe::succ((start, u64::MAX)),
     ] {
         let first = r.probe_first::<Starts>(track, probe.clone())?;
         let all = r.probe::<Starts>(track, probe)?;

@@ -158,7 +158,7 @@ fn a_restore_applying_later_revocations_keeps_every_family_that_ended_after_its_
         let Err(refused) = undecided else {
             return Err("later endings came back unasked".into());
         };
-        use worth_query_ops::OpsErrorExt;
+        use worth_query_open::OpenErrorExt;
         let later = Box::new(
             *refused
                 .revoked_later()

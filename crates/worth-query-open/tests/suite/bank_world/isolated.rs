@@ -1,4 +1,4 @@
-use worth_query_ops::OpsErrorExt;
+use worth_query_open::OpenErrorExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::{OpsCommittedExt, OpsSessionBranchesExt, OpsSessionExt};
 mod transient;

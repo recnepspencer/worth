@@ -51,7 +51,7 @@ pub fn hidden_closer_step(
     other: EntityRef<Entry>,
     hidden: bool,
 ) -> Result<(), Error> {
-    let query = worth_query_ops::OrderedProbe::succ(key(0, 0));
+    let query = worth_query_host::OrderedProbe::succ(key(0, 0));
     d.edit_ordered(
         &[()],
         |v, _| {
@@ -103,7 +103,7 @@ pub fn racing_insert_gap_step(
                 return Ok::<_, Error>(None);
             }
             let hits =
-                v.probe_owned::<Position>(book, worth_query_ops::OrderedProbe::pred(key(10, 0)))?;
+                v.probe_owned::<Position>(book, worth_query_host::OrderedProbe::pred(key(10, 0)))?;
             Ok(Some(hits[0].view()?.end))
         },
         |stage, hit| {
@@ -142,7 +142,7 @@ pub fn withheld_note_step(
     hooks: &LedgerHooks,
     id: EntityRef<Entry>,
 ) -> Result<(), Error> {
-    let query = worth_query_ops::OrderedProbe::pred(25);
+    let query = worth_query_host::OrderedProbe::pred(25);
     let calls = Arc::clone(&hooks.calls);
     d.edit_ordered(
         &[false, true],
@@ -173,7 +173,7 @@ pub fn grant_after_open_step(
     hooks: &LedgerHooks,
     id: EntityRef<Entry>,
 ) -> Result<(), Error> {
-    let query = worth_query_ops::OrderedProbe::pred(25);
+    let query = worth_query_host::OrderedProbe::pred(25);
     if hooks.attempts.lock().unwrap().is_empty() {
         let everywhere = GrantTarget::Scope(SCOPE);
         grant(
@@ -230,9 +230,10 @@ pub fn reveal_step(
         &[()],
         |v, _| {
             Ok::<_, Error>(if posting {
-                v.probe::<ByTag>(worth_query_ops::SetProbe::Exact(1))?.len()
+                v.probe::<ByTag>(worth_query_host::SetProbe::Exact(1))?
+                    .len()
             } else {
-                v.probe::<Position>(worth_query_ops::OrderedProbe::succ(key(0, 0)))?
+                v.probe::<Position>(worth_query_host::OrderedProbe::succ(key(0, 0)))?
                     .len()
             })
         },
@@ -296,7 +297,7 @@ fn a_hidden_closer_key_is_absent_from_successor_answers_and_publication_conflict
         let (book, visible, other) = (seeded.books[0], seeded.entries[0], seeded.entries[1]);
         let reader = principal(&home, "reader", &[Ability::Read, Ability::Write]);
         let editor = home.session(reader).unwrap();
-        let query = worth_query_ops::OrderedProbe::succ(key(0, 0));
+        let query = worth_query_host::OrderedProbe::succ(key(0, 0));
         let hits = editor
             .pin()
             .unwrap()
@@ -363,7 +364,7 @@ fn a_withheld_ordered_field_neither_wins_nor_wakes_a_speculative_reader() {
     let id = seeded.entries[0];
     let reader = principal(&home, "reader", &[Ability::Read, Ability::Write]);
     let editor = home.session(reader).unwrap();
-    let query = worth_query_ops::OrderedProbe::pred(25);
+    let query = worth_query_host::OrderedProbe::pred(25);
     assert!(editor
         .pin()
         .unwrap()

@@ -47,12 +47,11 @@ pub use core::{
     TimeSelection, UploadedParts, VerifiedBase, VerifiedPrefix, WalkRelation,
 };
 pub use error::{
-    error_backup_indeterminate, error_closed_effect, error_foreign_home, error_from_answer_refusal,
-    error_from_inner, error_inner, error_into_inner, error_is_store_outside_coverage,
-    error_revoked_later, error_schedule_failures, error_speculative_cut, fatal_schedule_cause,
-    AnswerRefusal, CursorRefusal, Demanded, EmissionOwner, Error, ErrorInner, ErrorKind,
-    FormulaFault, GateRefusal, IdempotencyUnknownReason, Interruption, RefusalSpec,
-    RefusedProducer, Unknown, Violation,
+    error_backup_indeterminate, error_closed_effect, error_from_answer_refusal, error_from_inner,
+    error_inner, error_into_inner, error_is_store_outside_coverage, error_schedule_failures,
+    fatal_schedule_cause, AnswerRefusal, CursorRefusal, Demanded, EmissionOwner, Error, ErrorInner,
+    ErrorKind, FormulaFault, GateRefusal, IdempotencyUnknownReason, Interruption, OpenErrorExt,
+    RefusalSpec, RefusedProducer, Unknown, Violation,
 };
 pub use kernel::{
     accept_flight, admit_page, admit_platform_record_write, admit_record_writer, admit_review,

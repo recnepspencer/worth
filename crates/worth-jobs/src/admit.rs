@@ -16,7 +16,7 @@ pub use support::JobAdmission;
 pub(crate) use support::{answer, Fence};
 use support::{denies_entry, output_digest, Gate};
 
-use crate::record::{RunControl, RunState};
+use crate::record::RunState;
 use worth_query_decl::lowering::{Declares, Effect, Entity, WorthAction, Writes};
 use worth_query_decl::{EntityRef, PurposeId};
 use worth_query_host::{BranchId, Draft, Stamp};
@@ -275,6 +275,21 @@ impl<J: WorthJob> Fence<'_, J> {
         writer.write(d, open, &custody, grant)?;
         Ok(d.settle_uploads(&custody.tickets())?)
     }
+
+    /// Delegated grant precondition when this job runs under a named delegation.
+    pub(crate) fn delegation_precondition(&self) -> Option<worth_query_host::Precondition> {
+        match self.authority {
+            JobAuthority::Delegated { grant, target, .. } => {
+                Some(worth_query_host::Precondition::GrantStands {
+                    subject: self.token.agent(),
+                    target,
+                    grant,
+                    purpose: Some(self.token.purpose()),
+                })
+            }
+            JobAuthority::Workload(_) => None,
+        }
+    }
 }
 
 /// The job's record as the admission commit reads it, once the lease is
@@ -295,21 +310,13 @@ pub(crate) fn opened<P: JobProgram, S: WorthAction, J: WorthJob>(
     let run = d
         .platform_record::<JobRun>(grant, &key)?
         .ok_or(Error::UnknownJob)?;
-    run.validate_state()?;
-    if run.replays(attempt, fence.digest) {
+    let Some((question, row)) = run.admit_result(attempt, token.effect(), fence.digest)? else {
         return Ok(None);
-    }
-    run.require_live(attempt)?;
-    let (question, row) = run.asked(token.effect(), false)?;
+    };
     d.require_effect_question(question, row)?;
     token.require_generation(d.require_current_effect(token.effect(), run.origin())?)?;
-    if let JobAuthority::Delegated { grant, target, .. } = fence.authority {
-        d.require(worth_query_host::Precondition::GrantStands {
-            subject: token.agent(),
-            target,
-            grant,
-            purpose: Some(token.purpose()),
-        })?;
+    if let Some(standing) = fence.delegation_precondition() {
+        d.require(standing)?;
     }
     Ok(Some(run))
 }

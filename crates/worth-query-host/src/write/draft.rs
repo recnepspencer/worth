@@ -206,7 +206,7 @@ impl<'a> crate::write::DraftCore<'a> {
 }
 
 impl crate::write::EditStageCore<'_> {
-    fn created(&self, entity: EntityId) -> bool {
+    pub(super) fn created(&self, entity: EntityId) -> bool {
         self.log.created.contains(&entity)
             || self
                 .prior

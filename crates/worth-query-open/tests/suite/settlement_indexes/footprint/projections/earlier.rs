@@ -87,7 +87,7 @@ macro_rules! earlier_probe {
                 .bind_row_producer::<Place>(emit)
                 .bind_producer::<Count>(|r, id| {
                     let owner = r.read_field(id, Booking::TRACK)?;
-                    Ok(r.earlier().probe::<$index>(owner, worth_query_ops::OrderedProbe::succ($after))?.len() as u64)
+                    Ok(r.earlier().probe::<$index>(owner, worth_query_host::OrderedProbe::succ($after))?.len() as u64)
                 })
                 .open()?.0;
             let (s, ids) = seed(&home)?;
@@ -141,7 +141,7 @@ fn earlier_outputs_on_pieces_with_an_unrelated_derived_bound() -> Result<(), Err
     let (s, _) = seed(&home)?;
     let pin = s.pin()?;
     let mut totals = Vec::new();
-    for piece in pin.probe::<Ends>(worth_query_ops::OrderedProbe::succ(4))? {
+    for piece in pin.probe::<Ends>(worth_query_host::OrderedProbe::succ(4))? {
         totals.push(pin.output::<Total>(piece.id()?)?.unwrap());
     }
     totals.sort();

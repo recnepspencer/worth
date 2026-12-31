@@ -195,9 +195,12 @@ fn unresolved_forward_target_refuses_the_whole_batch() {
         .and_then(Acted::executed)
         .err()
         .unwrap();
-    let worth_query_runtime::ErrorInner::BrokenReference(b) =
+    let worth_query_runtime::ErrorInner::Relational(inner) =
         worth_query_runtime::error_inner(&error)
     else {
+        panic!("{error:?}")
+    };
+    let worth_relational::Error::BrokenReference(b) = inner.as_ref() else {
         panic!("{error:?}")
     };
     assert_eq!(

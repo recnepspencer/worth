@@ -30,7 +30,7 @@ use worth_query_ops::{OpsHome, OpsSessionExt, PlatformSupply};
 use super::fixture::{config, grant, principal, EDITED_ELSEWHERE, EDITOR, OWNER};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(name = "p72.period_state")]
+#[worth(name = "authority.period_state")]
 #[repr(u8)]
 pub enum PeriodState {
     Open = 1,
@@ -38,7 +38,7 @@ pub enum PeriodState {
 }
 
 #[derive(WorthEntity)]
-#[worth(name = "p72.period", frozen_when(STATE = PeriodState::Closed))]
+#[worth(name = "authority.period", frozen_when(STATE = PeriodState::Closed))]
 pub struct Period {
     pub code: u64,
     #[worth(written_by(ClosePeriod), initial = PeriodState::Open)]
@@ -46,7 +46,7 @@ pub struct Period {
 }
 
 #[derive(WorthEntity)]
-#[worth(name = "p72.ledger_row")]
+#[worth(name = "authority.ledger_row")]
 pub struct LedgerRow {
     pub tag: u64,
     #[worth(written_by(SealLedgerRow), initial = 0)]
@@ -54,17 +54,17 @@ pub struct LedgerRow {
 }
 
 #[derive(WorthEntity)]
-#[worth(name = "p72.note")]
+#[worth(name = "authority.note")]
 pub struct Note {
     pub value: u64,
 }
 
 #[derive(WorthRecipe)]
-#[worth(name = "p72.score", question = EntityRef<Note>, output = u64, reads(Note::VALUE))]
+#[worth(name = "authority.score", question = EntityRef<Note>, output = u64, reads(Note::VALUE))]
 pub struct Score;
 
 #[derive(WorthEntity)]
-#[worth(name = "p72.score_answer", answers = Score)]
+#[worth(name = "authority.score_answer", answers = Score)]
 pub struct ScoreAnswer {
     pub note: EntityRef<Note>,
     #[worth(evidence)]
@@ -73,7 +73,7 @@ pub struct ScoreAnswer {
     pub value: Option<u64>,
 }
 
-#[worth_query_host::action(name = "p72.begin_period", writes(Period))]
+#[worth_query_host::action(name = "authority.begin_period", writes(Period))]
 pub fn begin_period(
     d: &mut Draft<'_, Books, BeginPeriod>,
     code: u64,
@@ -86,7 +86,7 @@ pub fn begin_period(
     d.insert(row)
 }
 
-#[worth_query_host::action(name = "p72.close_period", subject = period, writes(Period::STATE))]
+#[worth_query_host::action(name = "authority.close_period", subject = period, writes(Period::STATE))]
 pub fn close_period(
     d: &mut Draft<'_, Books, ClosePeriod>,
     period: EntityRef<Period>,
@@ -94,7 +94,7 @@ pub fn close_period(
     d.set(period, Period::STATE, PeriodState::Closed)
 }
 
-#[worth_query_host::action(name = "p72.delete_and_reinsert_period", writes(Period))]
+#[worth_query_host::action(name = "authority.delete_and_reinsert_period", writes(Period))]
 pub fn delete_and_reinsert_period(
     d: &mut Draft<'_, Books, DeleteAndReinsertPeriod>,
     period: EntityRef<Period>,
@@ -109,7 +109,7 @@ pub fn delete_and_reinsert_period(
     )
 }
 
-#[worth_query_host::action(name = "p72.seed_ledger_row", writes(LedgerRow))]
+#[worth_query_host::action(name = "authority.seed_ledger_row", writes(LedgerRow))]
 pub fn seed_ledger_row(
     d: &mut Draft<'_, Books, SeedLedgerRow>,
     tag: u64,
@@ -117,7 +117,7 @@ pub fn seed_ledger_row(
     d.insert(LedgerRow { tag, sealed: 0 })
 }
 
-#[worth_query_host::action(name = "p72.delete_ledger_row", writes(LedgerRow))]
+#[worth_query_host::action(name = "authority.delete_ledger_row", writes(LedgerRow))]
 pub fn delete_ledger_row(
     d: &mut Draft<'_, Books, DeleteLedgerRow>,
     row: EntityRef<LedgerRow>,
@@ -138,7 +138,7 @@ impl From<Error> for SealRefusal {
 }
 
 #[worth_query_host::action(
-    name = "p72.seal_ledger_row",
+    name = "authority.seal_ledger_row",
     subject = row,
     requires = Ability::Approve,
     writes(LedgerRow::SEALED, Note)
@@ -157,7 +157,11 @@ pub fn seal_ledger_row(
     Ok(note)
 }
 
-#[worth_query_host::action(name = "p72.outer_compose", writes(Note), writes_from(SealLedgerRow))]
+#[worth_query_host::action(
+    name = "authority.outer_compose",
+    writes(Note),
+    writes_from(SealLedgerRow)
+)]
 pub fn outer_compose(
     d: &mut Draft<'_, Books, OuterCompose>,
     row: EntityRef<LedgerRow>,
@@ -182,12 +186,12 @@ pub fn outer_compose(
     }
 }
 
-#[worth_query_host::action(name = "p72.seed_note", writes(Note))]
+#[worth_query_host::action(name = "authority.seed_note", writes(Note))]
 pub fn seed_note(d: &mut Draft<'_, Books, SeedNote>, value: u64) -> Result<EntityRef<Note>, Error> {
     d.insert(Note { value })
 }
 
-#[worth_query_host::action(name = "p72.ask_score", subject = note, writes(ScoreAnswer))]
+#[worth_query_host::action(name = "authority.ask_score", subject = note, writes(ScoreAnswer))]
 pub fn ask_score(
     d: &mut Draft<'_, Books, AskScore>,
     note: EntityRef<Note>,
@@ -197,7 +201,7 @@ pub fn ask_score(
 
 worth_program! {
     pub struct Books;
-    name: "p72.books",
+    name: "authority.books",
     declare: [
         JobRun,
         Period,
@@ -612,12 +616,12 @@ fn try_supply_refuses_forged_action_decl_shadowing_declared_action_or_writing_no
         .platform_record_grant::<JobRun>()
         .unwrap();
 
-    // Forged PlatformSupply #1: shadows declared action name `p72.close_period`!
+    // Forged PlatformSupply #1: shadows declared action name `authority.close_period`!
     struct ShadowSupply {
         row: EntityRef<ScoreAnswer>,
     }
     #[derive(Clone, WorthAction)]
-    #[worth(name = "p72.close_period", writes(ScoreAnswer))]
+    #[worth(name = "authority.close_period", writes(ScoreAnswer))]
     struct ShadowAction;
     impl PlatformSupply<Books> for ShadowSupply {
         type Action = ShadowAction;
@@ -647,7 +651,7 @@ fn try_supply_refuses_forged_action_decl_shadowing_declared_action_or_writing_no
         row: EntityRef<ScoreAnswer>,
     }
     #[derive(Clone, WorthAction)]
-    #[worth(name = "p72.forged_supply_broad", writes(ScoreAnswer, Period))]
+    #[worth(name = "authority.forged_supply_broad", writes(ScoreAnswer, Period))]
     struct BroadAction;
     impl PlatformSupply<Books> for BroadSupply {
         type Action = BroadAction;
@@ -1074,4 +1078,385 @@ fn cascade_delete_refuses_wiping_moved_written_by_field_on_owned_descendant() {
         .unwrap();
     let pin2 = s.pin().unwrap();
     assert!(!pin2.exists(f2).unwrap() && !pin2.exists(c2).unwrap() && !pin2.exists(sc2).unwrap());
+}
+
+#[test]
+fn cascade_delete_refusal_on_hidden_owned_child_is_value_independent_across_twins() {
+    use worth_query_decl::Rights;
+    use worth_query_host::{grant_named, Grant};
+
+    #[derive(WorthEntity)]
+    #[worth(name = "authority.dossier")]
+    pub struct Dossier {
+        pub code: u64,
+    }
+
+    #[derive(WorthEntity)]
+    #[worth(name = "authority.attachment", owned_by = Dossier)]
+    pub struct Attachment {
+        pub label: u64,
+        #[worth(written_by(ApproveAttachment), initial = 0)]
+        pub approved: u64,
+    }
+
+    #[worth_query_host::action(name = "authority.seed_dossier", writes(Dossier, Attachment))]
+    pub fn seed_dossier(
+        d: &mut Draft<'_, TwinProg, SeedDossier>,
+    ) -> Result<(EntityRef<Dossier>, EntityRef<Attachment>), Error> {
+        let dossier = d.insert(Dossier { code: 1 })?;
+        let attachment = d.insert_owned(dossier, NewAttachment { label: 7 }.build()?)?;
+        Ok((dossier, attachment))
+    }
+
+    #[worth_query_host::action(name = "authority.approve_attachment", writes(Attachment::APPROVED))]
+    pub fn approve_attachment(
+        d: &mut Draft<'_, TwinProg, ApproveAttachment>,
+        attachment: EntityRef<Attachment>,
+    ) -> Result<(), Error> {
+        d.set(attachment, Attachment::APPROVED, 1)
+    }
+
+    #[worth_query_host::action(name = "authority.delete_dossier", writes(Dossier))]
+    pub fn delete_dossier(
+        d: &mut Draft<'_, TwinProg, DeleteDossier>,
+        dossier: EntityRef<Dossier>,
+    ) -> Result<(), Error> {
+        d.delete(dossier)
+    }
+
+    worth_program! {
+        pub struct TwinProg;
+        name: "authority.twin_prog",
+        declare: [Dossier, Attachment, SeedDossier, ApproveAttachment, DeleteDossier],
+        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    }
+
+    let run_world = |move_hidden_field: bool| {
+        let (home, _) = worth_query_open::HomeBuilder::<TwinProg>::new(
+            RamMedia::new(&RamDisk::new()),
+            config(),
+        )
+        .open()
+        .unwrap();
+        let owner_id = principal(&home, "owner", OWNER);
+        // `caller` sees and writes `DEFAULT` (where `Dossier` lives), and is explicitly
+        // denied `Read` on the owned child row `attachment`.
+        let caller_id = principal(&home, "caller", EDITOR);
+        let owner = home.session(owner_id).unwrap();
+        let caller = home.session(caller_id).unwrap();
+
+        let ((dossier, attachment), _) = owner
+            .act(Run::fresh(SeedDossier {}))
+            .and_then(Acted::executed)
+            .unwrap();
+        home.govern(|tx| {
+            tx.grant(&Grant::deny(
+                grant_named(b"hide-attachment"),
+                caller_id,
+                Rights::of(&[Ability::Read]),
+                GrantTarget::Entity(attachment.id()),
+            ))
+        })
+        .unwrap();
+        if move_hidden_field {
+            owner
+                .act(Run::fresh(ApproveAttachment { attachment }))
+                .and_then(Acted::executed)
+                .unwrap();
+        }
+        assert!(caller.pin().unwrap().exists(dossier).unwrap());
+        assert!(!caller.pin().unwrap().exists(attachment).unwrap());
+
+        let head = caller.pin().unwrap().commit();
+        let err = caller
+            .act(Run::fresh(DeleteDossier { dossier }))
+            .expect_err("deleting parent with hidden guarded child must refuse");
+        assert_eq!(caller.pin().unwrap().commit(), head);
+        assert!(owner.pin().unwrap().exists(attachment).unwrap());
+        (err.code(), err.category(), err.to_string())
+    };
+
+    let at_initial = run_world(false);
+    let moved = run_world(true);
+    assert_eq!(
+        at_initial, moved,
+        "hidden owned child deletion refusal must be identical whether written_by field is at initial or moved"
+    );
+    assert!(
+        !at_initial.2.contains("approved"),
+        "refusal on undisclosed child must not leak field name `approved`: {}",
+        at_initial.2
+    );
+}
+
+#[test]
+fn on_delete_cascade_source_enforces_written_by_guarded_fields() {
+    use worth_query_decl::WorthRelation;
+
+    #[derive(WorthEntity)]
+    #[worth(name = "authority.parent_target")]
+    pub struct ParentTarget {
+        pub code: u64,
+    }
+
+    #[derive(WorthEntity)]
+    #[worth(name = "authority.cascaded_source")]
+    pub struct CascadedSource {
+        pub tag: u64,
+        #[worth(written_by(LockCascadedSource, PurgeParentTarget), initial = 0)]
+        pub locked: u64,
+    }
+
+    #[derive(WorthRelation)]
+    #[worth(
+        name = "authority.cascades_from",
+        from = CascadedSource,
+        to = ParentTarget,
+        on_delete = cascade
+    )]
+    pub struct CascadesFrom;
+
+    #[worth_query_host::action(
+        name = "authority.seed_cascade_pair",
+        writes(ParentTarget, CascadedSource, CascadesFrom)
+    )]
+    pub fn seed_cascade_pair(
+        d: &mut Draft<'_, CascadeProg, SeedCascadePair>,
+        code: u64,
+    ) -> Result<(EntityRef<ParentTarget>, EntityRef<CascadedSource>), Error> {
+        let target = d.insert(ParentTarget { code })?;
+        let source = d.insert(NewCascadedSource { tag: code }.build()?)?;
+        d.relate::<CascadesFrom>(source, target)?;
+        Ok((target, source))
+    }
+
+    #[worth_query_host::action(
+        name = "authority.lock_cascaded_source",
+        writes(CascadedSource::LOCKED)
+    )]
+    pub fn lock_cascaded_source(
+        d: &mut Draft<'_, CascadeProg, LockCascadedSource>,
+        source: EntityRef<CascadedSource>,
+    ) -> Result<(), Error> {
+        d.set(source, CascadedSource::LOCKED, 1)
+    }
+
+    #[worth_query_host::action(name = "authority.delete_parent_target", writes(ParentTarget))]
+    pub fn delete_parent_target(
+        d: &mut Draft<'_, CascadeProg, DeleteParentTarget>,
+        target: EntityRef<ParentTarget>,
+    ) -> Result<(), Error> {
+        d.delete(target)
+    }
+
+    #[worth_query_host::action(
+        name = "authority.purge_parent_target",
+        writes(ParentTarget, CascadedSource)
+    )]
+    pub fn purge_parent_target(
+        d: &mut Draft<'_, CascadeProg, PurgeParentTarget>,
+        target: EntityRef<ParentTarget>,
+    ) -> Result<(), Error> {
+        d.delete(target)
+    }
+
+    worth_program! {
+        pub struct CascadeProg;
+        name: "authority.cascade_prog",
+        declare: [
+            ParentTarget,
+            CascadedSource,
+            CascadesFrom,
+            SeedCascadePair,
+            LockCascadedSource,
+            DeleteParentTarget,
+            PurgeParentTarget,
+        ],
+        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    }
+
+    let (home, _) =
+        worth_query_open::HomeBuilder::<CascadeProg>::new(RamMedia::new(&RamDisk::new()), config())
+            .open()
+            .unwrap();
+    let s = home.session(principal(&home, "owner", OWNER)).unwrap();
+
+    // Positive control: deleting target when cascaded source's guarded field is at `initial` succeeds.
+    let ((t0, src0), _) = s
+        .act(Run::fresh(SeedCascadePair { code: 1 }))
+        .and_then(Acted::executed)
+        .unwrap();
+    s.act(Run::fresh(DeleteParentTarget { target: t0 }))
+        .and_then(Acted::executed)
+        .unwrap();
+    let pin0 = s.pin().unwrap();
+    assert!(!pin0.exists(t0).unwrap() && !pin0.exists(src0).unwrap());
+
+    // Adversarial: moving cascaded source's guarded field off `initial` blocks unlisted target delete.
+    let ((t1, src1), _) = s
+        .act(Run::fresh(SeedCascadePair { code: 2 }))
+        .and_then(Acted::executed)
+        .unwrap();
+    s.act(Run::fresh(LockCascadedSource { source: src1 }))
+        .and_then(Acted::executed)
+        .unwrap();
+    let head = s.pin().unwrap().commit();
+    let refused = s.act(Run::fresh(DeleteParentTarget { target: t1 }));
+    assert!(
+        refused.is_err(),
+        "deleting target must refuse cascading a moved written_by field on source, got {refused:?}"
+    );
+    assert_eq!(s.pin().unwrap().commit(), head);
+    assert_eq!(s.pin().unwrap().row(src1).unwrap().locked, 1);
+
+    // Positive control 2: listed writer (`PurgeParentTarget`) succeeds even after field moved.
+    s.act(Run::fresh(PurgeParentTarget { target: t1 }))
+        .and_then(Acted::executed)
+        .unwrap();
+    let pin1 = s.pin().unwrap();
+    assert!(!pin1.exists(t1).unwrap() && !pin1.exists(src1).unwrap());
+}
+
+#[test]
+fn endpoint_delete_enforces_written_by_guarded_fields_on_incident_identified_edges() {
+    use worth_query_decl::{EntityId, WorthRelation};
+    use worth_query_ops::{OpsDraftAdvancedExt, RelationId};
+
+    #[derive(WorthEntity)]
+    #[worth(name = "authority.endpoint_node")]
+    pub struct EndpointNode {
+        pub label: u64,
+    }
+
+    #[derive(WorthRelation)]
+    #[worth(
+        name = "authority.endpoint_edge",
+        from = EndpointNode,
+        to = EndpointNode,
+        identifiable
+    )]
+    pub struct EndpointEdge {
+        pub weight: u64,
+        #[worth(written_by(SealEndpointEdge, PurgeEndpointNode), initial = 0)]
+        pub sealed: u64,
+    }
+
+    #[derive(Clone, Copy, Debug, WorthBinaryValue)]
+    #[worth(name = "authority.endpoint_edge_handle")]
+    pub struct EdgeHandle(pub EntityId);
+
+    #[worth_query_host::action(
+        name = "authority.seed_endpoint_edge",
+        writes(EndpointNode, EndpointEdge)
+    )]
+    pub fn seed_endpoint_edge(
+        d: &mut Draft<'_, EdgeDeleteProg, SeedEndpointEdge>,
+        label: u64,
+    ) -> Result<
+        (
+            EntityRef<EndpointNode>,
+            EntityRef<EndpointNode>,
+            RelationId<EndpointEdge>,
+        ),
+        Error,
+    > {
+        let a = d.insert(EndpointNode { label })?;
+        let b = d.insert(EndpointNode { label: label + 1 })?;
+        let edge = d.relate_identified(
+            a,
+            b,
+            EndpointEdge {
+                weight: 1,
+                sealed: 0,
+            },
+        )?;
+        Ok((a, b, edge))
+    }
+
+    #[worth_query_host::action(name = "authority.seal_endpoint_edge", writes(EndpointEdge::SEALED))]
+    pub fn seal_endpoint_edge(
+        d: &mut Draft<'_, EdgeDeleteProg, SealEndpointEdge>,
+        edge: EdgeHandle,
+    ) -> Result<(), Error> {
+        let id = RelationId::<EndpointEdge>::new(edge.0)?;
+        d.set_payload(id, EndpointEdge::SEALED, 1)
+    }
+
+    #[worth_query_host::action(name = "authority.delete_endpoint_node", writes(EndpointNode))]
+    pub fn delete_endpoint_node(
+        d: &mut Draft<'_, EdgeDeleteProg, DeleteEndpointNode>,
+        node: EntityRef<EndpointNode>,
+    ) -> Result<(), Error> {
+        d.delete(node)
+    }
+
+    #[worth_query_host::action(
+        name = "authority.purge_endpoint_node",
+        writes(EndpointNode, EndpointEdge)
+    )]
+    pub fn purge_endpoint_node(
+        d: &mut Draft<'_, EdgeDeleteProg, PurgeEndpointNode>,
+        node: EntityRef<EndpointNode>,
+    ) -> Result<(), Error> {
+        d.delete(node)
+    }
+
+    worth_program! {
+        pub struct EdgeDeleteProg;
+        name: "authority.edge_delete_prog",
+        declare: [
+            EndpointNode,
+            EndpointEdge,
+            SeedEndpointEdge,
+            SealEndpointEdge,
+            DeleteEndpointNode,
+            PurgeEndpointNode,
+        ],
+        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    }
+
+    let (home, _) = worth_query_open::HomeBuilder::<EdgeDeleteProg>::new(
+        RamMedia::new(&RamDisk::new()),
+        config(),
+    )
+    .open()
+    .unwrap();
+    let s = home.session(principal(&home, "owner", OWNER)).unwrap();
+
+    // Positive control: deleting an endpoint when its incident identified edge is at `initial` succeeds.
+    let ((a0, _b0, _e0), _) = s
+        .act(Run::fresh(SeedEndpointEdge { label: 1 }))
+        .and_then(Acted::executed)
+        .unwrap();
+    s.act(Run::fresh(DeleteEndpointNode { node: a0 }))
+        .and_then(Acted::executed)
+        .unwrap();
+    assert!(!s.pin().unwrap().exists(a0).unwrap());
+
+    // Adversarial: once `SealEndpointEdge` moves `sealed` off `initial`, deleting either endpoint
+    // with an unlisted action is refused.
+    let ((a1, b1, e1), _) = s
+        .act(Run::fresh(SeedEndpointEdge { label: 10 }))
+        .and_then(Acted::executed)
+        .unwrap();
+    s.act(Run::fresh(SealEndpointEdge {
+        edge: EdgeHandle(e1.id()),
+    }))
+    .and_then(Acted::executed)
+    .unwrap();
+    let head = s.pin().unwrap().commit();
+    for endpoint in [a1, b1] {
+        let refused = s.act(Run::fresh(DeleteEndpointNode { node: endpoint }));
+        assert!(
+            refused.is_err(),
+            "deleting endpoint must refuse removing incident identified edge with moved written_by field, got {refused:?}"
+        );
+        assert_eq!(s.pin().unwrap().commit(), head);
+    }
+
+    // Positive control 2: listed writer (`PurgeEndpointNode`) succeeds even after field moved.
+    s.act(Run::fresh(PurgeEndpointNode { node: a1 }))
+        .and_then(Acted::executed)
+        .unwrap();
+    assert!(!s.pin().unwrap().exists(a1).unwrap());
 }

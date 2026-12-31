@@ -395,7 +395,7 @@ fn fill(
         )?;
     }
     let overlap = r.read_field(id, Tile::AREA)?;
-    let next = worth_query_ops::OrderedProbe::succ(start - 1);
+    let next = worth_query_host::OrderedProbe::succ(start - 1);
     let first = match r.probe_first::<PieceStarts>(track, next)? {
         Some(piece) => r.read_field(piece, Piece::START)?,
         None => 0,
@@ -415,7 +415,7 @@ fn buckets<
     let mut after = i64::MIN;
     // One bucket per time, so each strict successor is the next bucket.
     while let Some(bucket) =
-        r.probe_first::<BucketTimes>(track, worth_query_ops::OrderedProbe::succ(after))?
+        r.probe_first::<BucketTimes>(track, worth_query_host::OrderedProbe::succ(after))?
     {
         after = r.read_field(bucket, Bucket::TIME)?;
         all.push(bucket);
