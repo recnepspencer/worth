@@ -92,7 +92,7 @@ fn what_if(h: &Home<FundProgram>, s: &User, t: EntityRef<Trade>) -> Result {
     let review = s.branches().review(ReviewTarget::Merge(fork))?;
     assert_eq!(review.with_candidate(|p| Ok(p.view(t)?.value_cents))?, 4200);
     assert!(matches!(
-        review.commit(None)?,
+        review.commit(None, None)?,
         LandingOutcome::Landed { .. }
     ));
     assert_eq!(s.pin()?.row(t)?.value_cents, 4200);

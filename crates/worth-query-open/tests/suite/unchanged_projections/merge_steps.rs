@@ -70,7 +70,7 @@ fn a_reviewed_replay_runs_an_affected_producer_once() {
             .unwrap();
         let seen = review.with_candidate(|head| shapes(head, w.rig)).unwrap();
         assert_eq!(seen, [Some(2 * WIDTH), Some(600)]);
-        let LandingOutcome::Landed { receipt } = review.commit(None).unwrap() else {
+        let LandingOutcome::Landed { receipt } = review.commit(None, None).unwrap() else {
             panic!("cherry-pick did not land");
         };
         let picked = receipt.commit().unwrap();
@@ -82,7 +82,7 @@ fn a_reviewed_replay_runs_an_affected_producer_once() {
             .unwrap();
         let seen = review.with_candidate(|head| shapes(head, w.rig)).unwrap();
         assert_eq!(seen, [Some(2 * WIDTH), Some(2 * TRAVEL)]);
-        review.commit(None).unwrap();
+        review.commit(None, None).unwrap();
         assert_eq!(w.ran.take(), driven_by(TRAVEL), "{at}");
         assert_eq!(w.shapes(), seen);
 

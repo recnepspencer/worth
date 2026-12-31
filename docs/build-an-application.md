@@ -4138,10 +4138,10 @@ session.branches().switch(explore)?;
 session.act(Run::fresh(ada, Plan {}), |d, _| d.set(task, Task::COST, 400))?.executed()?;
 
 session.branches().switch(main)?;
-let review = session.branches().review(explore)?;
+let review = session.branches().review(ReviewTarget::Merge(explore))?;
 assert!(review.conflicts().is_empty());
-match session.branches().land(review, None)? {
-    LandingOutcome::Landed { receipt, .. } => show_receipt(receipt),
+match review.commit(None, None)? {
+    LandingOutcome::Landed { receipt } => show_receipt(receipt),
     LandingOutcome::NotReady { review, reopened } => show_review(review, reopened),
 }
 ```
@@ -4210,7 +4210,7 @@ fn release<P: worth_query_decl::WorthProgram>(branches: worth_query_host::Sessio
 }
 let review = release(session.branches().governed(intent.clone(), None), explore)?
     .review(explore)?;
-let proposal = review.proposal();
+let proposal = review.proposal()?;
 reviewer.branches().approve(proposal)?;
 team_member.branches().approve(proposal)?;
 let proof = issuer.issue(&evidence, session.principal(), proposal.intent(),
@@ -4291,7 +4291,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   ```rust
   let mut review = branches.review(ReviewTarget::Merge(source))?;
   for conflict in review.conflicts().to_vec() {
-      if conflict.is_field(Account::CREDIT_LIMIT) == Some(account) {
+      if conflict.matches_field(Account::CREDIT_LIMIT) == Some(account) {
           review.resolve(&conflict, Side::Source)?;
       }
   }
@@ -4310,7 +4310,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   Hidden disputes keep the target during inspection and may prevent landing.
   The proposal, digest and readiness describe the last preview.
   Call `let reopened = review.refresh()?;` after editing to update
-  them before requesting votes. Inspection and landing (`review.commit(approval)`) use the current choices.
+  them before requesting votes. Inspection and landing (`review.commit(approval, proof)`) use the current choices.
 - **Producer disputes.** A required producer can call
   `reads.dispute_precedence::<Precedes>(a, b)?` and return its ordinary
   ambiguous answer. Both rows must be authored, readable by the producer
@@ -4345,8 +4345,8 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   After reopening, use the same target and original intent, then call
   `branches.resume_merge_review(source)?`. A matching draft gives
   `Some(review)`. Both operations issue a whole review with new handles
-  for answered and outstanding questions. Inspect recorded decisions with
-  `review.chosen(field)?`, `chosen_edge`, `chosen_lifecycle` and `chosen_derived`.
+  for answered and outstanding questions. Inspect recorded decisions for
+  any conflict variant with `review.chosen(&conflict)?`.
   Refresh after choosing to expose dependent questions. The next review
   keeps previously answered prerequisites and lists outstanding conflicts.
   Both branches require `Enter` and `Read`, and the target also requires
@@ -4355,25 +4355,27 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   `branches.discard_merge_review(source)?` to delete your own draft.
   Landing clears all reviewers' drafts for that branch pair atomically.
 - **Carry choices after repair.** Use
-  `let (mut current, reopened) = review.refresh()?;` to rebuild on the
-  current heads. A changed subject, side, target or common frontier reopens
+  `let reopened = review.refresh()?;` to rebuild on the
+  current heads in place. A changed subject, side, target or common frontier reopens
   the question. A withheld question yields neither a choice nor a handle.
-  Answer the returned handles on `current`. Lifecycle bundles reopen together.
+  Answer the returned handles on `review`. Lifecycle bundles reopen together.
   Producer decisions require the same subject directory, direction basis
   and endpoint bundles on both heads. For a repair on a different source,
-  open a review of the fork and call `let reopened = current.carry(&earlier)?;`.
+  open a review of the fork and call `let reopened = current.carry_merge(&earlier)?;`
+  (via `OpsConflictReviewExt`).
   The fork must include the reviewed source head, and the reader needs
   current history access on the target and both sources. Carry preserves
   the receiver's prerequisites and leaves saved drafts alone.
 - **Protected targets.** On a target with `require_distinct_approver`, the
   approver's own session mints an `Approval` with
-  `branches().approve(review.proposal())`. A holder of `Approve` without
+  `branches().approve(review.proposal()?)`. A holder of `Approve` without
   `Merge` may `review` the plan it approves. `ApprovalDigest` prints
   as 64 hex digits and parses back with `str::parse`. `from_bytes` and
   `as_bytes` give the raw 32 bytes.
   `BranchProtection::without(ProtectionRule::..)` lifts one rule and keeps
   the rest.
-- **Readiness.** `review.readiness()` lists, for each approval rule, the
+- **Readiness.** `review.readiness()?.details()` (via `OpsReadinessExt`) lists,
+  for each approval rule, the
   approvers it counts and each approval it discards, with an
   `ApprovalDiscard` reason: `PlanChanged`, `Lander`, `Inactive`, `OutOfReach`,
   `LacksAbility`, `AuthorCannotApprove` or `AuthorsUnknown`. Approvers are shown as a
@@ -4381,12 +4383,12 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   target sees only its own discarded approval, never another's.
   `branches().readiness_for(&review, lander)` asks the same for
   another lander. It needs `ReadSensitive` to see that lander.
-  `review.readiness().independent_publisher` certifies separation from
+  `review.readiness()?.details().independent_publisher` certifies separation from
   every source author, including linked accounts. Hidden contributor
   identities, unknown authors, replays and multi-parent contributions
   prevent certification. This verdict alone grants no permission to land.
-- **Landing.** `branches.land(review, approval)?` consumes the review.
-  `LandingOutcome::Landed { receipt, review }` describes the plan published.
+- **Landing.** `review.commit(approval, proof)?` consumes the review.
+  `LandingOutcome::Landed { receipt }` describes the published commit.
   A moved head, unresolved question, failing gate or missing quorum can
   return `LandingOutcome::NotReady { review, reopened }` without publishing.
   Inspect the returned review before resubmitting, even if every choice
@@ -4398,7 +4400,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   A conflict refuses the pick. Call
   `let clear = review.with_candidate(|head| check_clearance(head))?;`
   to run queries and producers on the candidate. Drop `review` to cancel.
-  If the check passes, call `review.commit(None)?`.
+  If the check passes, call `review.commit(None, None)?`.
   The writer checks both references and their protection. Any target
   movement, even a change to another row, returns `REL_HEAD_MOVED` (`err.head_moved_branch()`).
   Start a fresh review and repeat the check. Calling `cherry_pick(selected)`
@@ -4410,7 +4412,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   `OpsConflictReviewExt::inspect_revert_sides` lends **current**, **selected** and **before** (first parent)
   in that order. Resolve each offered `Conflict` with `review.resolve(&conflict, Side::Target)?` (keep current)
   or `Side::Source` (restore before).
-  Once resolved, call `review.with_candidate(|head| ...)` to inspect and `review.commit(None)?`
+  Once resolved, call `review.with_candidate(|head| ...)` to inspect and `review.commit(None, None)?`
   to publish, or drop `review` to cancel. Inspection never
   creates a branch or publishes a change.
   Shared writable and delete-protected branches allow direct revert subject
@@ -4755,7 +4757,7 @@ let intake = admitted.intake.expect("a staged result names its intake");
 
 // Review and land: another principal approves, the lead merges.
 let review = jobs.intakes().preview_land(&lead, intake)?;
-let approval = rev.branches().approve(review.proposal())?;
+let approval = rev.branches().approve(review.proposal()?)?;
 jobs.intakes().land(AI_QUOTES, &lead, review, Some(&approval))?;
 // Or throw it away: nothing of it reaches MAIN.
 jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;

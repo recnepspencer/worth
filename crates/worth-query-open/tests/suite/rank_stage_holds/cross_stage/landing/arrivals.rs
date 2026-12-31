@@ -221,7 +221,7 @@ fn land(change: Change) {
             choices.resolve(&conflicts[0], Side::Target).unwrap();
             seen.lock().unwrap().clear();
             assert!(matches!(
-                choices.commit(None).unwrap(),
+                choices.commit(None, None).unwrap(),
                 LandingOutcome::Landed { .. }
             ));
         } else {
@@ -344,7 +344,7 @@ fn resolve_note(side: worth_query_host::Side) {
         choices.resolve(conflict, side).unwrap();
     }
     seen.lock().unwrap().clear();
-    let result = choices.commit(None).unwrap();
+    let result = choices.commit(None, None).unwrap();
     assert!(
         matches!(result, LandingOutcome::Landed { .. }),
         "{result:?}"

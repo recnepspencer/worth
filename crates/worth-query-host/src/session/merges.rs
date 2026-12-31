@@ -100,6 +100,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
         let state = super::review::merge_review(
             &self.session.inner.core,
             reader,
+            self.intent.clone(),
             &plan.choices,
             Default::default(),
             reviewed,
@@ -349,6 +350,7 @@ pub(crate) fn saved_review<P: WorthProgram>(
     super::review::merge_review(
         core,
         reader,
+        intent.clone(),
         &choices,
         Default::default(),
         (landing, readiness),

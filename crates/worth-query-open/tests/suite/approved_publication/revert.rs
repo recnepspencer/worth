@@ -26,13 +26,13 @@ fn approval_protection_routes_revert_through_an_approved_branch() {
     assert_eq!(value, 0);
     assert_eq!(b.list("").unwrap(), names);
     assert!(
-        matches!(shown.commit(None),Err(ref __e) if __e.code() == "AUTHZ_DIRECT_WRITE_FORBIDDEN")
+        matches!(shown.commit(None, None),Err(ref __e) if __e.code() == "AUTHZ_DIRECT_WRITE_FORBIDDEN")
     );
     assert_eq!(w.actor.pin().unwrap().commit(), id);
     let work = b.create("repair").unwrap();
     b.switch(work).unwrap();
     assert!(matches!(
-        staged().0.commit(None).unwrap(),
+        staged().0.commit(None, None).unwrap(),
         worth_query_host::LandingOutcome::Landed { .. }
     ));
     b.switch(MAIN).unwrap();

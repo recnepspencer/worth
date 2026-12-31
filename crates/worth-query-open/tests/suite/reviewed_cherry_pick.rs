@@ -51,7 +51,7 @@ fn a_disjoint_writer_invalidates_the_inspected_clearance() {
         .unwrap();
     assert_eq!(clearance, 5);
     let written = set(&writer, width, 20);
-    let result = review.commit(None);
+    let result = review.commit(None, None);
     assert!(
         matches!(result, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"),
         "{result:?}"
@@ -107,7 +107,8 @@ fn dropping_or_declining_a_pick_leaves_no_writes_and_repeating_it_is_unchanged()
 
     let first = stage();
     assert_eq!(first.with_candidate(|v| Ok(v.view(row)?.x)).unwrap(), 12);
-    let worth_query_host::LandingOutcome::Landed { receipt } = first.commit(None).unwrap() else {
+    let worth_query_host::LandingOutcome::Landed { receipt } = first.commit(None, None).unwrap()
+    else {
         panic!("expected cherry-pick to land")
     };
     let landed = receipt.commit().unwrap();
@@ -119,7 +120,7 @@ fn dropping_or_declining_a_pick_leaves_no_writes_and_repeating_it_is_unchanged()
     let second = stage();
     let _ = second.with_candidate(|v| Ok(v.view(row)?.x)).unwrap();
     let worth_query_host::LandingOutcome::Landed { receipt: repeated } =
-        second.commit(None).unwrap()
+        second.commit(None, None).unwrap()
     else {
         panic!("expected cherry-pick replay")
     };
@@ -152,7 +153,7 @@ fn a_pick_is_bound_to_its_reader_branch_and_source_protection() {
     let _ = other;
     let shown = inspect();
     b.switch(source).unwrap();
-    changed(shown.commit(None).unwrap_err());
+    changed(shown.commit(None, None).unwrap_err());
     b.switch(MAIN).unwrap();
     let held = b
         .review(worth_query_host::ReviewTarget::CherryPick(selected))
@@ -162,7 +163,7 @@ fn a_pick_is_bound_to_its_reader_branch_and_source_protection() {
         .governance()
         .protect(source, BranchProtection::open().forbid_merge_as_source())
         .unwrap();
-    changed(shown.commit(None).unwrap_err());
+    changed(shown.commit(None, None).unwrap_err());
     assert!(matches!(
         held.with_candidate::<()>(|_| panic!("source lost protection clearance")),
         Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE"));

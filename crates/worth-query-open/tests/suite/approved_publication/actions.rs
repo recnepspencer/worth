@@ -281,11 +281,13 @@ fn staged_approved_preview_refuses_after_vote_withdrawal_or_expired_approver() {
     use worth_query_decl::Rights;
     use worth_query_host::{Grant, PreparedPreview};
     enum Disruption {
+        WithdrawVote,
         WithdrawApproverAuthority,
         DeactivateApprover,
         ExpireStepUp,
     }
     for disruption in [
+        Disruption::WithdrawVote,
         Disruption::WithdrawApproverAuthority,
         Disruption::DeactivateApprover,
         Disruption::ExpireStepUp,
@@ -324,7 +326,17 @@ fn staged_approved_preview_refuses_after_vote_withdrawal_or_expired_approver() {
             panic!("expected settled preview");
         };
         assert_eq!(seen, 42);
-        match disruption {
+        let (expected_publish_code, expected_retry_code) = match disruption {
+            Disruption::WithdrawVote => {
+                // Approving a different plan for the same subject replaces (withdraws)
+                // `second`'s vote on `plan`.
+                let replacement = r
+                    .actor
+                    .plan_branch_action(r.source, anchor.id(), Sign { value: 99 }, &r.intent)
+                    .unwrap();
+                r.second.branches().approve(replacement.proposal()).unwrap();
+                ("REL_CONFLICT_READ_SET", "AUTHZ_QUORUM_UNMET")
+            }
             Disruption::WithdrawApproverAuthority => {
                 r.home
                     .govern(|tx| {
@@ -336,20 +348,39 @@ fn staged_approved_preview_refuses_after_vote_withdrawal_or_expired_approver() {
                         ))
                     })
                     .unwrap();
+                ("REL_CONFLICT_READ_SET", "AUTHZ_QUORUM_UNMET")
             }
             Disruption::DeactivateApprover => {
                 r.home
                     .govern(|tx| tx.set_principal(b"second", false))
                     .unwrap();
+                ("REL_CONFLICT_READ_SET", "AUTHZ_QUORUM_UNMET")
             }
             Disruption::ExpireStepUp => {
                 r.time.advance(Duration::from_secs(120)).unwrap();
+                ("HOST_RELEASE_UNAVAILABLE", "HOST_STEP_UP_REQUIRED")
             }
-        }
-        let refused = r.actor.publish_preview(staged).and_then(Acted::executed);
-        assert!(
-            refused.is_err(),
-            "publish_preview must refuse after disruption"
+        };
+        let err = r
+            .actor
+            .publish_preview(staged)
+            .and_then(Acted::executed)
+            .unwrap_err();
+        assert_eq!(
+            err.code(),
+            expected_publish_code,
+            "unexpected publish_preview refusal: {err:?}"
+        );
+        let retry_err = r
+            .actor
+            .act(Run::approved(&plan).with_proof(&proof), |draft, input| {
+                draft.set(anchor, Entry::AMOUNT, input.value)
+            })
+            .unwrap_err();
+        assert_eq!(
+            retry_err.code(),
+            expected_retry_code,
+            "unexpected post-disruption act refusal: {retry_err:?}"
         );
         assert_eq!(r.actor.pin().unwrap().row(anchor).unwrap().amount, 0);
     }

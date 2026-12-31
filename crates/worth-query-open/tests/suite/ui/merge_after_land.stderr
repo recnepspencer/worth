@@ -3,13 +3,13 @@ error[E0382]: borrow of moved value: `review`
   |
 4 | fn reused<P: WorthProgram>(review: ConflictReview<P>) {
   |                            ------ move occurs because `review` has type `ConflictReview<P>`, which does not implement the `Copy` trait
-5 |     let _ = review.commit(None);
-  |                    ------------ `review` moved due to this method call
+5 |     let _ = review.commit(None, None);
+  |                    ------------------ `review` moved due to this method call
 6 |     let _ = review.digest();
   |             ^^^^^^ value borrowed here after move
   |
 note: `worth_query_host::ConflictReview::<P>::commit` takes ownership of the receiver `self`, which moves `review`
  --> $WORKSPACE/crates/worth-query-host/src/session/review.rs
   |
-  |     pub fn commit(self, approval: Option<&Approval>) -> Result<LandingOutcome<P>, Error> {
-  |                   ^^^^
+  |         self,
+  |         ^^^^

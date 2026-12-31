@@ -72,8 +72,9 @@ pub(crate) struct ActionShape {
 }
 
 impl ActionShape {
-    pub(crate) fn of<A: WorthAction + WorthRow, C: ActionCodec<A>>() -> Option<Self> {
-        C::JSON.and_then(|descriptor| (descriptor.0)().ok())
+    pub(crate) fn of<A: WorthAction + WorthRow, C: ActionCodec<A>>() -> Result<Option<Self>, Error>
+    {
+        C::JSON.map(|descriptor| (descriptor.0)()).transpose()
     }
 
     pub(crate) fn accepts(fields: &Fields, value: &Json) -> bool {

@@ -124,7 +124,7 @@ fn price_review_with_moving_target() -> Test {
         let LandingOutcome::NotReady {
             review: mut next,
             reopened,
-        } = review.commit(None)?
+        } = review.commit(None, None)?
         else {
             return Err("a stale review moved the target".into());
         };
@@ -134,7 +134,10 @@ fn price_review_with_moving_target() -> Test {
             assert_eq!(next.chosen(&conflict)?, None);
             next.resolve(&conflict, Side::Source)?;
         }
-        assert!(matches!(next.commit(None)?, LandingOutcome::Landed { .. }));
+        assert!(matches!(
+            next.commit(None, None)?,
+            LandingOutcome::Landed { .. }
+        ));
         let row = reviewer.pin()?.row(line)?;
         assert_eq!((row.unit_price_cents, row.line_total_cents), (12, 12));
     }

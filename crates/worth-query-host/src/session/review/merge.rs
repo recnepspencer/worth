@@ -58,6 +58,7 @@ impl MergeBinding {
 pub(in crate::session) struct MergeState<P: WorthProgram> {
     core: Weak<Core>,
     pub(in crate::session) binding: Arc<MergeBinding>,
+    pub(in crate::session) intent: crate::BranchIntent,
     pub(in crate::session) choices: Resolutions,
     pub(in crate::session) fast_forward: bool,
     pub(in crate::session) up_to_date: bool,
@@ -71,6 +72,7 @@ impl<P: WorthProgram> Clone for MergeState<P> {
         Self {
             core: self.core.clone(),
             binding: self.binding.clone(),
+            intent: self.intent.clone(),
             choices: self.choices.clone(),
             fast_forward: self.fast_forward,
             up_to_date: self.up_to_date,
@@ -156,7 +158,7 @@ impl<P: WorthProgram> MergeState<P> {
                 self.choices.choose_derived(dispute, side.into())?;
                 Ok(())
             }
-            (Entry::Policy, _) => Err(Error::unsupported(
+            (Entry::Policy(_), _) => Err(Error::unsupported(
                 "conflict",
                 "policy conflicts cannot be resolved by side selection",
             )),
@@ -186,7 +188,7 @@ impl<P: WorthProgram> MergeState<P> {
                     None
                 })
             }),
-            Entry::Policy => Ok(None),
+            Entry::Policy(_) => Ok(None),
         }
     }
 
@@ -261,12 +263,24 @@ impl<P: WorthProgram> MergeState<P> {
         )
     }
 
-    pub(super) fn commit(self, approval: Option<&Approval>) -> Result<LandingOutcome<P>, Error> {
+    pub(super) fn commit(
+        self,
+        approval: Option<&Approval>,
+        proof: Option<&crate::FreshAuthProof>,
+    ) -> Result<LandingOutcome<P>, Error> {
         let core = self.core()?;
         let (pair, _) = self.binding.branches()?;
         let reader = self.binding.reader;
         core.require(pair.target, reader, Ability::Merge)?;
         let (next, reopened) = self.refresh_on(&core)?;
+        let refs = core.rel.ref_transaction(pair.target, reader);
+        let work = core.review_work();
+        refs.check_review(
+            next.binding.proposal.inner(),
+            &next.intent,
+            next.heads()?,
+            &work,
+        )?;
         let changed_plan = self.heads()? != next.heads()? || self.choices != next.choices;
         let is_ready = next.binding.disputes.items.is_empty()
             && (next.has_landed || next.up_to_date)
@@ -277,7 +291,6 @@ impl<P: WorthProgram> MergeState<P> {
                 reopened,
             });
         }
-        let refs = core.rel.ref_transaction(pair.target, reader);
         let plan = super::super::merges::Plan {
             resolutions: next.choices.clone(),
             reviewed_heads: Some(next.heads()?),
@@ -289,7 +302,7 @@ impl<P: WorthProgram> MergeState<P> {
             &core,
             reader,
             pair,
-            (Default::default(), None),
+            (next.intent.clone(), proof),
             plan,
         ) {
             Ok(receipt) => Ok(LandingOutcome::Landed { receipt }),
@@ -330,6 +343,7 @@ impl<P: WorthProgram> MergeState<P> {
 pub(in crate::session) fn merge_review<P: WorthProgram>(
     core: &Arc<Core>,
     reader: Reader,
+    intent: crate::BranchIntent,
     choices: &Resolutions,
     prerequisites: Prerequisites,
     (landing, readiness): (worth_home::MergeLanding, worth_home::ApprovalReadiness),
@@ -346,6 +360,7 @@ pub(in crate::session) fn merge_review<P: WorthProgram>(
             disputes: Disputes::issue(core, &preview.conflicts, preview.derived),
             prerequisites,
         }),
+        intent,
         choices: choices.clone(),
         fast_forward: preview.fast_forward,
         up_to_date: preview.up_to_date,

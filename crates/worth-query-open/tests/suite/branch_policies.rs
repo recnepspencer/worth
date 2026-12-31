@@ -201,7 +201,7 @@ fn a_merge_lands_once_its_approval_rule_and_gate_are_satisfied() {
         .branches()
         .review(worth_query_host::ReviewTarget::Merge(source))
         .unwrap();
-    let LandingOutcome::NotReady { review, .. } = request.commit(None).unwrap() else {
+    let LandingOutcome::NotReady { review, .. } = request.commit(None, None).unwrap() else {
         panic!("no approval was recorded yet");
     };
     let readiness = review.readiness().unwrap().details();
@@ -215,7 +215,7 @@ fn a_merge_lands_once_its_approval_rule_and_gate_are_satisfied() {
     };
     assert_eq!(readiness.approvals, vec![(REVIEWED.id(), waiting)]);
     bob.branches().approve(review.proposal().unwrap()).unwrap();
-    let outcome = review.commit(None).unwrap();
+    let outcome = review.commit(None, None).unwrap();
     assert!(
         matches!(outcome, LandingOutcome::Landed { .. }),
         "{outcome:?}"
@@ -326,7 +326,7 @@ fn a_price_cut_waits_for_a_resolution_by_a_holder_of_the_pricing_ability() {
         refused.unwrap_err().kind(),
         worth_query_host::RefusalKind::Stale
     );
-    let outcome = request.commit(None).unwrap();
+    let outcome = request.commit(None, None).unwrap();
     assert!(
         matches!(outcome, LandingOutcome::Landed { .. }),
         "{outcome:?}"
@@ -352,7 +352,7 @@ fn a_label_added_beside_the_first_triggers_the_label_rule() {
         .branches()
         .review(worth_query_host::ReviewTarget::Merge(source))
         .unwrap();
-    let LandingOutcome::NotReady { review, .. } = request.commit(None).unwrap() else {
+    let LandingOutcome::NotReady { review, .. } = request.commit(None, None).unwrap() else {
         panic!("no approval was recorded yet");
     };
     let rules: Vec<_> = (review.readiness().unwrap().details().approvals.iter())
@@ -410,7 +410,7 @@ fn revert_resolution_rechecks_pricing_at_choice_and_seal() {
     home.govern(|tx| tx.revoke(ROWS, worth_query_host::grant_named(b"price")))
         .unwrap();
     let before = s.branch_head().unwrap();
-    assert!(shown.commit(None).is_err());
+    assert!(shown.commit(None, None).is_err());
     assert_eq!(s.branch_head().unwrap(), before);
 }
 

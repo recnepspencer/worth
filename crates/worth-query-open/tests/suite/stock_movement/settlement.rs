@@ -71,7 +71,7 @@ fn land(s: &Session<Routes>, fork: worth_query_host::BranchId, source: Point, ke
     review.resolve(&conflict, keep)?;
     review.refresh()?;
     assert!(review.conflicts().is_empty(), "{:?}", review.conflicts());
-    let LandingOutcome::Landed { .. } = review.commit(None)? else {
+    let LandingOutcome::Landed { .. } = review.commit(None, None)? else {
         return Err("resolved link did not land".into());
     };
     Ok(())
@@ -185,7 +185,7 @@ fn keeping_an_edited_stop_does_not_revive_its_deleted_transfer_destination() -> 
         Ok(())
     })?;
     assert!(matches!(
-        review.commit(None)?,
+        review.commit(None, None)?,
         LandingOutcome::Landed { .. }
     ));
     let pin = s.pin()?;
@@ -399,6 +399,67 @@ fn cherry_picking_a_repoint_rebuilds_the_emitted_link_after_target_deletion() ->
     assert_eq!(
         pin.neighbors_in::<Pick>(next, 2)?.steps()[0].1.id()?,
         ticket
+    );
+    Ok(())
+}
+
+#[test]
+fn two_edges_on_one_deleted_endpoint_resolve_independently_in_opposite_directions() -> Test {
+    use worth_query_host::{Conflict, Resolution};
+
+    let (s, [a, b, c]) = route(true)?;
+    let who = s.principal();
+    let branches = s.branches();
+    let fork = branches.create("drop_and_link")?;
+    // Source deletes `c` (the shared endpoint); target adds two distinct edges
+    // anchored on `c` (`c -> a` and `c -> b`).
+    branches.switch(fork)?;
+    s.act(Run::fresh(who, Route {}), |d, _| d.delete(c))?
+        .executed()?;
+    branches.switch(MAIN)?;
+    s.act(Run::fresh(who, Route {}), |d, _| {
+        d.relate::<Transfer>(c, a)?;
+        d.relate::<Transfer>(c, b)
+    })?
+    .executed()?;
+
+    let mut review = branches.review(worth_query_host::ReviewTarget::Merge(fork))?;
+    let edges: Vec<Conflict> = review
+        .conflicts()
+        .iter()
+        .filter(|item| {
+            matches!(
+                item,
+                Conflict::Relation {
+                    directions: None,
+                    ..
+                }
+            )
+        })
+        .cloned()
+        .collect();
+    assert_eq!(
+        edges.len(),
+        2,
+        "expected two relation conflicts on one endpoint"
+    );
+    assert_eq!(edges[0].entity(), c.id());
+    assert_eq!(edges[1].entity(), c.id());
+    assert_ne!(
+        edges[0], edges[1],
+        "distinct edge conflicts on the same endpoint must not compare equal"
+    );
+
+    review.resolve(&edges[0], Side::Target)?;
+    review.resolve(&edges[1], Side::Source)?;
+
+    assert_eq!(
+        review.chosen(&edges[0])?,
+        Some(Resolution::Side(Side::Target))
+    );
+    assert_eq!(
+        review.chosen(&edges[1])?,
+        Some(Resolution::Side(Side::Source))
     );
     Ok(())
 }

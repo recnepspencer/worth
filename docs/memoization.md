@@ -88,11 +88,11 @@ would return the same value. A draft's reliance is checked again at seal.
 ## Landing what a preview computed
 
 ```rust
-let review = branches.review(work)?;
+let review = branches.review(ReviewTarget::Merge(work))?;
 let shown = review.with_candidate(|head| {
     head.with_job(|job| job.ask::<Price>(&item))
 })?;
-branches.land(review, None)?;
+review.commit(None, None)?;
 ```
 
 Preview jobs use the settled candidate and cannot use a memo writer. The

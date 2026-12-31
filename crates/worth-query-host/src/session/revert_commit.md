@@ -13,7 +13,7 @@ fn restore<P: WorthProgram>(s: &Session<P>, id: CommitId) -> Result<Option<Landi
     review.resolve(&field, Side::Source)?;
     if !review.conflicts().is_empty() { return Ok(None) }
     review.with_candidate(|_candidate| Ok(()))?;
-    review.commit(None).map(Some)
+    review.commit(None, None).map(Some)
 }
 ```
 

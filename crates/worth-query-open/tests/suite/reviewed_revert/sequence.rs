@@ -97,7 +97,8 @@ fn run(open: impl Fn() -> Home<Cad>) {
                 r.resolve(&field, KeepCurrent).unwrap();
                 let x = r.with_candidate(|v| Ok(v.view(row)?.x)).unwrap();
                 assert_eq!(x, expected.0, "seed 909 {prefix:?}");
-                let worth_query_host::LandingOutcome::Landed { receipt } = r.commit(None).unwrap()
+                let worth_query_host::LandingOutcome::Landed { receipt } =
+                    r.commit(None, None).unwrap()
                 else {
                     panic!("expected revert to land");
                 };
@@ -116,19 +117,20 @@ fn run(open: impl Fn() -> Home<Cad>) {
     expected.1 = next();
     current = write(&other, row, None, Some(expected.1));
     check!("sibling edit");
-    assert!(old.commit(None).is_err());
+    assert!(old.commit(None, None).is_err());
     check!("stale");
     let shown = stage(&s, selected, row);
     let scope = GrantTarget::Scope(SCOPE);
     home.govern(|tx| tx.revoke(scope, worth_query_host::grant_named(b"maker")))
         .unwrap();
-    assert!(shown.commit(None).is_err());
+    assert!(shown.commit(None, None).is_err());
     check!("revoked");
     grant(&home, ("restored", who), OWNER, scope);
     let shown = stage(&s, selected, row);
     check!("restored");
     let parent = current;
-    let worth_query_host::LandingOutcome::Landed { receipt } = shown.commit(None).unwrap() else {
+    let worth_query_host::LandingOutcome::Landed { receipt } = shown.commit(None, None).unwrap()
+    else {
         panic!("landed")
     };
     current = receipt.commit().unwrap();
@@ -189,7 +191,7 @@ fn torn_frame_and_lost_reply_recover_only_matching_prefixes() {
     let before = tip().len();
     let home = open_on(RamMedia::new(&disk), config());
     let s = home.session(who).unwrap();
-    stage(&s, id, row).commit(None).unwrap();
+    stage(&s, id, row).commit(None, None).unwrap();
     let sync = worth_query_ops::OpsHome::new(&home)
         .media_counters()
         .file_syncs()
@@ -210,7 +212,7 @@ fn torn_frame_and_lost_reply_recover_only_matching_prefixes() {
             worth_query_ops::OpsHome::new(&home).media_counters().writes,
             0
         );
-        let error = shown.commit(None).unwrap_err();
+        let error = shown.commit(None, None).unwrap_err();
         if landed {
             assert!(
                 matches!(&error, __e if __e.code() == "REL_OUTCOME_UNKNOWN"),
@@ -266,7 +268,7 @@ fn reverting_a_field_edit_after_a_move_restores_the_whole_part_to_its_original_s
     let part = review.with_candidate(|v| v.view(row)).unwrap();
     assert_eq!((part.x, part.name), (2, text::<64>("plate")));
     assert!(matches!(
-        review.commit(None).unwrap(),
+        review.commit(None, None).unwrap(),
         worth_query_host::LandingOutcome::Landed { .. }
     ));
     let restored = s.pin().unwrap();

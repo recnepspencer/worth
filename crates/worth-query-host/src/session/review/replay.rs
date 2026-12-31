@@ -6,9 +6,9 @@ use std::sync::{Arc, Mutex, Weak};
 use worth_home::{CommitPreview, ReleaseFence, ReplayAs, RevertPlan};
 use worth_id::{BranchId, CommitId};
 use worth_query_decl::WorthProgram;
-use worth_relational::{Error::MergePlanChanged, Reader};
+use worth_relational::{Error::MergePlanChanged, Reader, Side};
 
-use super::super::conflict::{Disputes, Entry};
+use super::super::conflict::{ConflictKey, Disputes, Entry};
 use super::super::{Conflict, LandingOutcome, Resolution};
 use super::{ConflictReview, ReviewKind};
 use crate::home::{Core, Fenced, Standing};
@@ -22,6 +22,7 @@ pub(in crate::session) struct RevertState<P: WorthProgram> {
     reader: Reader,
     pub(super) plan: RevertPlan,
     pub(super) disputes: Disputes,
+    resolved: Vec<(ConflictKey, Side)>,
     settled: Mutex<Option<CommitPreview>>,
     program: PhantomData<fn(P) -> P>,
 }
@@ -60,7 +61,7 @@ impl<P: WorthProgram> RevertState<P> {
         let raw = match self.disputes.lookup(conflict)? {
             Entry::Row(raw) => *raw,
             Entry::Lifecycle(rows) => *rows.first().ok_or(MergePlanChanged)?,
-            Entry::Policy | Entry::Derived(_) => {
+            Entry::Policy(_) | Entry::Derived(_) => {
                 return Err(Error::unsupported(
                     "revert",
                     "this conflict cannot be resolved on a revert review",
@@ -69,11 +70,29 @@ impl<P: WorthProgram> RevertState<P> {
         };
         let core = self.core()?;
         self.plan = self.plan.choose(&core.rel, &raw, side)?;
+        let key = conflict.key().clone();
+        if let Some((_, existing)) = self.resolved.iter_mut().find(|(k, _)| *k == key) {
+            *existing = side;
+        } else {
+            self.resolved.push((key, side));
+        }
         self.disputes = self
             .disputes
             .reissue(&core, self.plan.conflicts(), Vec::new());
         *self.settled.lock()? = None;
         Ok(())
+    }
+
+    pub(super) fn chosen(&self, conflict: &Conflict) -> Result<Option<Resolution>, Error> {
+        self.disputes.check_token(conflict)?;
+        let _core = self.core()?;
+        check_branch(&self.standing, self.branch)?;
+        let key = conflict.key();
+        if let Some((_, side)) = self.resolved.iter().find(|(k, _)| k == key) {
+            return Ok(Some(Resolution::Side(*side)));
+        }
+        let _ = self.disputes.lookup(conflict)?;
+        Ok(None)
     }
 
     pub(super) fn with_candidate<R>(
@@ -181,6 +200,7 @@ pub(in crate::session) fn revert_review<P: WorthProgram>(
             reader,
             plan,
             disputes,
+            resolved: Vec::new(),
             settled: Mutex::new(None),
             program: PhantomData,
         })),

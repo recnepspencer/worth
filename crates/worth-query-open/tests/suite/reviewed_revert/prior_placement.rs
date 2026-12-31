@@ -48,7 +48,7 @@ fn choice_scope_drops_prior_placement_tokens() {
         r.resolve(&field, KeepCurrent).unwrap();
     }
     let x = r.with_candidate(|v| Ok(v.view(row)?.x)).unwrap();
-    let worth_query_host::LandingOutcome::Landed { receipt } = r.commit(None).unwrap() else {
+    let worth_query_host::LandingOutcome::Landed { receipt } = r.commit(None, None).unwrap() else {
         panic!("expected revert to land");
     };
     assert!(receipt.changed());
@@ -81,7 +81,8 @@ fn reverting_creation_keeps_or_removes_the_later_aspect_with_its_row() {
         review.resolve(&conflict, side).unwrap();
         let exists = review.with_candidate(|v| v.exists(row)).unwrap();
         assert_eq!(exists, side == KeepCurrent);
-        let worth_query_host::LandingOutcome::Landed { receipt } = review.commit(None).unwrap()
+        let worth_query_host::LandingOutcome::Landed { receipt } =
+            review.commit(None, None).unwrap()
         else {
             panic!("expected revert to land");
         };

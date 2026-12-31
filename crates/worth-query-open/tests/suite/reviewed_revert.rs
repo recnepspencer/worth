@@ -79,7 +79,14 @@ fn later_sibling_survives_reopen() {
             .review(worth_query_host::ReviewTarget::Revert(selected))
             .unwrap();
         let field = copy.conflicts()[0].clone();
+        assert_eq!(copy.chosen(&field).unwrap(), None);
         copy.resolve(&field, side).unwrap();
+        assert_eq!(
+            copy.chosen(&field).unwrap(),
+            Some(worth_query_host::Resolution::Side(side))
+        );
+        // A different review must reject a conflict issued by `copy`.
+        assert!(r.chosen(&field).is_err());
         let vals = copy
             .with_candidate(|v| {
                 let p = v.view(row)?;
@@ -95,7 +102,8 @@ fn later_sibling_survives_reopen() {
     assert_eq!(values, (vectors()[4], vectors()[3]));
     assert!(feed.poll().unwrap().unwrap().is_empty());
     assert_eq!(s.pin().unwrap().commit(), current);
-    let worth_query_host::LandingOutcome::Landed { receipt } = restore.commit(None).unwrap() else {
+    let worth_query_host::LandingOutcome::Landed { receipt } = restore.commit(None, None).unwrap()
+    else {
         panic!("expected revert to land")
     };
     let landed = receipt.commit().unwrap();
@@ -157,7 +165,7 @@ fn choice_scope_requires_fresh_subject_actor_and_target() {
     assert_eq!(x, (2, 0));
     let work = b.create("work").unwrap();
     b.switch(work).unwrap();
-    assert!(c.commit(None).is_err());
+    assert!(c.commit(None, None).is_err());
     assert_eq!(s.pin().unwrap().commit(), head);
     b.switch(MAIN).unwrap();
     drop(a);
@@ -179,7 +187,8 @@ fn protection_admits_shared_and_delete_only_but_never_direct_closed() {
             .review(worth_query_host::ReviewTarget::Revert(selected))
             .unwrap();
         r.with_candidate(|_| Ok(())).unwrap();
-        let worth_query_host::LandingOutcome::Landed { receipt } = r.commit(None).unwrap() else {
+        let worth_query_host::LandingOutcome::Landed { receipt } = r.commit(None, None).unwrap()
+        else {
             panic!("expected revert to land")
         };
         assert!(receipt.changed());
@@ -198,7 +207,7 @@ fn protection_admits_shared_and_delete_only_but_never_direct_closed() {
     assert_eq!(x, 2);
     let start = worth_query_ops::OpsHome::new(&home).media_counters();
     for error in [
-        shown.commit(None).unwrap_err(),
+        shown.commit(None, None).unwrap_err(),
         b.revert_commit(selected).unwrap_err(),
     ] {
         assert!(
@@ -233,13 +242,13 @@ fn stale_and_revoked_answers_never_escape() {
     s.history().undo(&s.branch_head().unwrap()).unwrap();
     s.history().redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(s.pin().unwrap().commit(), selected);
-    assert!(shown.commit(None).is_err());
+    assert!(shown.commit(None, None).is_err());
     let shown = stage();
     worth_query_ops::OpsHome::new(&home)
         .governance()
         .protect(MAIN, BranchProtection::open().forbid_delete())
         .unwrap();
-    assert!(shown.commit(None).is_err());
+    assert!(shown.commit(None, None).is_err());
     let r = b
         .review(worth_query_host::ReviewTarget::Revert(selected))
         .unwrap();
@@ -311,7 +320,7 @@ fn keep_current_publishes_no_empty_record() {
     let field = r.conflicts()[0].clone();
     r.resolve(&field, KeepCurrent).unwrap();
     r.with_candidate(|_| Ok(())).unwrap();
-    let worth_query_host::LandingOutcome::Landed { receipt } = r.commit(None).unwrap() else {
+    let worth_query_host::LandingOutcome::Landed { receipt } = r.commit(None, None).unwrap() else {
         panic!("expected keep-current revert")
     };
     assert!(!receipt.changed());
@@ -359,7 +368,7 @@ fn stale_and_revoked_expiring_write_and_wrong_purpose() {
         .unwrap();
     shown.with_candidate(|_| Ok(())).unwrap();
     time.advance(Duration::from_micros(1)).unwrap();
-    assert!(shown.commit(None).is_err());
+    assert!(shown.commit(None, None).is_err());
     assert_eq!(s.pin().unwrap().commit(), id);
 }
 

@@ -231,7 +231,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     where
         P: Declares<worth_query_decl::Action, A>,
     {
-        let shape = ActionShape::of::<A, C>();
+        let shape = ActionShape::of::<A, C>()?;
         let write: Box<Write<P>> = Box::new(move |session, action, shape| {
             if shape.is_some_and(|shape| !ActionShape::accepts(&shape.input, &action.input)) {
                 return Err(Error::Invalid);

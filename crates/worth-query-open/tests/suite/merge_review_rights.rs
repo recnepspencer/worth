@@ -298,7 +298,7 @@ fn a_landing_answers_its_receipt_with_the_plan_it_landed() {
         .approve(plan.proposal().unwrap())
         .unwrap();
 
-    let outcome = plan.commit(None).unwrap();
+    let outcome = plan.commit(None, None).unwrap();
     let LandingOutcome::Landed { receipt } = outcome else {
         panic!("the approved merge lands: {outcome:?}");
     };

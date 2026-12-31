@@ -444,8 +444,8 @@ def relocate_query_role_split(counts):
 def relocate_host_surface_collapse(counts):
     # One-for-one relocation of existing host/ops/http ownership entries during
     # Phase 6 host userland surface collapse. Every move accounts for at most
-    # the original entry; retired entries (`act_reviewed`, host `ReportStatus`)
-    # are dropped so the total inventory strictly shrinks.
+    # the original entry; retired entries (`Session::act_reviewed` -> `Run::reviewed`,
+    # host `ReportStatus`) are dropped so the total inventory strictly shrinks.
     host = "crates/worth-query-host/src/"
     ops = "crates/worth-query-ops/src/"
     http = "crates/worth-http/src/"

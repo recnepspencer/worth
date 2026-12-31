@@ -278,7 +278,7 @@ fn refresh_replays_earlier_answers_before_reopening_a_changed_question() {
             .unwrap();
         assert_eq!(shown, expected);
         assert!(matches!(
-            second.commit(None).unwrap(),
+            second.commit(None, None).unwrap(),
             LandingOutcome::Landed { .. }
         ));
         let row = actor.pin().unwrap().view(bolt).unwrap();

@@ -21,13 +21,13 @@ error[E0382]: use of moved value: `shown`
    |
  8 | fn twice<P: WorthProgram>(shown: ConflictReview<P>) {
    |                           ----- move occurs because `shown` has type `ConflictReview<P>`, which does not implement the `Copy` trait
- 9 |     let _ = shown.commit(None);
-   |                   ------------ `shown` moved due to this method call
-10 |     let _ = shown.commit(None);
+ 9 |     let _ = shown.commit(None, None);
+   |                   ------------------ `shown` moved due to this method call
+10 |     let _ = shown.commit(None, None);
    |             ^^^^^ value used here after move
    |
 note: `worth_query_host::ConflictReview::<P>::commit` takes ownership of the receiver `self`, which moves `shown`
   --> $WORKSPACE/crates/worth-query-host/src/session/review.rs
    |
-   |     pub fn commit(self, approval: Option<&Approval>) -> Result<LandingOutcome<P>, Error> {
-   |                   ^^^^
+   |         self,
+   |         ^^^^

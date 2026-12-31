@@ -365,7 +365,7 @@ fn inspected_revert_observes_trusted_time_again_at_submission() {
     assert_eq!(x, 0);
     time.advance(Duration::from_micros(1)).unwrap();
     assert_eq!(home.clock().unwrap(), END);
-    expired(shown.commit(None).unwrap_err(), "revert", waiver);
+    expired(shown.commit(None, None).unwrap_err(), "revert", waiver);
     assert_eq!(session.branch_head().unwrap(), before);
 }
 
@@ -401,6 +401,6 @@ fn an_inspected_pick_rechecks_the_commit_gate_at_the_deadline() {
         .unwrap();
     assert_eq!(revision, 1);
     time.advance(Duration::from_micros(1)).unwrap();
-    expired(shown.commit(None).unwrap_err(), "commit", waiver);
+    expired(shown.commit(None, None).unwrap_err(), "commit", waiver);
     assert_eq!(session.branch_head().unwrap(), before);
 }

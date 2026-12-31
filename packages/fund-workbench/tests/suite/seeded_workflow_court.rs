@@ -277,7 +277,7 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                         .branches()
                         .review(ReviewTarget::Merge(branch.ok_or("no branch")?))?;
                     assert!(matches!(
-                        review.commit(None)?,
+                        review.commit(None, None)?,
                         LandingOutcome::Landed { .. }
                     ));
                     ledger.trades.insert(ticket, -amount);

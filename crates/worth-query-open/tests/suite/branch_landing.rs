@@ -165,7 +165,7 @@ fn an_approval_rule_on_a_counter_holds_only_merges_changing_that_counter() {
     let outcome = alice
         .branches()
         .review(worth_query_host::ReviewTarget::Merge(renamed))
-        .and_then(|review| review.commit(None));
+        .and_then(|review| review.commit(None, None));
     assert!(
         matches!(outcome, Ok(LandingOutcome::Landed { .. })),
         "{outcome:?}"
@@ -176,7 +176,7 @@ fn an_approval_rule_on_a_counter_holds_only_merges_changing_that_counter() {
     let LandingOutcome::NotReady { review, .. } = alice
         .branches()
         .review(worth_query_host::ReviewTarget::Merge(counted))
-        .and_then(|review| review.commit(None))
+        .and_then(|review| review.commit(None, None))
         .unwrap()
     else {
         panic!("a change of the counter waits for an approval");
@@ -186,7 +186,7 @@ fn an_approval_rule_on_a_counter_holds_only_merges_changing_that_counter() {
     assert_eq!(approvals[0].0, COUNTED.id());
     assert!(!approvals[0].1.met());
     let approval = bob.branches().approve(review.proposal().unwrap()).unwrap();
-    let outcome = review.commit(Some(&approval));
+    let outcome = review.commit(Some(&approval), None);
     assert!(
         matches!(outcome, Ok(LandingOutcome::Landed { .. })),
         "{outcome:?}"
@@ -214,7 +214,7 @@ fn a_merge_right_lapsed_since_the_review_lands_nothing() {
         READER,
         GrantTarget::Branch(MAIN),
     );
-    refused(review.commit(None));
+    refused(review.commit(None, None));
     assert_eq!(names(&alice), ["bolts"]);
 }
 
@@ -246,7 +246,7 @@ fn an_expired_emergency_merge_right_lands_nothing() {
     let outcome = alice
         .branches()
         .review(worth_query_host::ReviewTarget::Merge(first))
-        .and_then(|review| review.commit(None));
+        .and_then(|review| review.commit(None, None));
     assert!(
         matches!(outcome, Ok(LandingOutcome::Landed { .. })),
         "{outcome:?}"
@@ -257,7 +257,7 @@ fn an_expired_emergency_merge_right_lands_nothing() {
         alice
             .branches()
             .review(worth_query_host::ReviewTarget::Merge(second))
-            .and_then(|review| review.commit(None)),
+            .and_then(|review| review.commit(None, None)),
     );
     assert_eq!(names(&alice), ["nuts"]);
 }
@@ -275,7 +275,7 @@ fn a_live_query_on_the_target_sees_what_a_landing_brought() {
     let outcome = alice
         .branches()
         .review(worth_query_host::ReviewTarget::Merge(source))
-        .and_then(|review| review.commit(None));
+        .and_then(|review| review.commit(None, None));
     assert!(
         matches!(outcome, Ok(LandingOutcome::Landed { .. })),
         "{outcome:?}"

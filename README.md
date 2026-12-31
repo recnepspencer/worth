@@ -65,7 +65,7 @@ In WORTH, moving a row is one primitive, `draft.reparent(row, new_parent)`:
   parent's invariant is refused as a whole.
 - **Everything downstream updates in the same commit:** the owned key and the
   cascade follow the row, and live views and folds update.
-- **Merges see the move as one change:** `branches.review(source)?` shows
+- **Merges see the move as one change:** `branches.review(ReviewTarget::Merge(source))?` shows
   the old owner edge removed and the new one added.
 
 ```rust
@@ -170,8 +170,8 @@ both write the application and operate inside it.
   live state, try multi-step plans, inspect the derived consequences, and
   throw away dead ends. None of this can send an email or start a payment.
 - **Autonomy, with production still governed.** A winning branch lands
-  through the same merge fence as any human change. `branches.review(source)?`
-  returns a plan sealed by its digest. `branches.land(review, approval)?`
+  through the same merge fence as any human change. `branches.review(ReviewTarget::Merge(source))?`
+  returns a plan sealed by its digest. `review.commit(approval, proof)?`
   checks declared invariants, branch protection (`forbid_direct_writes`,
   `require_distinct_approver`) and approvals minted by the approver's own
   session. Agents get real autonomy, but no unchecked write access to

@@ -129,7 +129,7 @@ fn destination_changes_once() -> Test {
     let conflict = conflict.clone();
     review.resolve(&conflict, Side::Source)?;
     assert!(matches!(
-        review.commit(None)?,
+        review.commit(None, None)?,
         LandingOutcome::Landed { .. }
     ));
     check(&s, item, bins, Some(bins[1]))?;
@@ -380,7 +380,7 @@ fn a_concurrent_target_delete_is_reviewed_once_on_the_source_field() -> Test {
             let conflict = conflict.clone();
             review.resolve(&conflict, keep)?;
             assert!(matches!(
-                review.commit(None)?,
+                review.commit(None, None)?,
                 LandingOutcome::Landed { .. }
             ));
             if keep == linking {

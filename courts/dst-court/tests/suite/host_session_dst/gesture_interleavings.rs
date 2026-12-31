@@ -131,7 +131,7 @@ fn settle(s: &Session<Office>, branch: BranchId, side: Side) {
         .resolve(&field, side)
         .expect("choose the disputed field");
     assert!(matches!(
-        review.commit(None).expect("settled merge"),
+        review.commit(None, None).expect("settled merge"),
         worth_query_host::LandingOutcome::Landed { .. }
     ));
 }

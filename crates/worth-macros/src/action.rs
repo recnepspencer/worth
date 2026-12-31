@@ -92,6 +92,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let row = emit_row(ident, &name, version, &mut fields, false)?;
     let empty_impl = if is_empty {
         quote! {
+            impl ::worth_query_decl::__macro::__EmptyAction for #ident {}
             impl ::worth_query_decl::WorthEmptyAction for #ident {
                 fn empty() -> Self {
                     Self {}

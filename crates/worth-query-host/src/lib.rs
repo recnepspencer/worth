@@ -88,7 +88,7 @@ pub use worth_exec::{
     CancellationToken, ChargedBytes, ExecutionBudget, ExecutionStop, Loan, Reading as MeterReading,
     Usage, Work, WorkLedger,
 };
-pub use worth_home::{BranchIntent, CommitNotice, Divergence, ExtraClauses, Receipt};
+pub use worth_home::{try_tick_of, BranchIntent, CommitNotice, Divergence, ExtraClauses, Receipt};
 pub use worth_id::{BranchId, CommitId, ErrorSpec as RefusalSpec, HomeId, RefusalKind, Stamp};
 pub use worth_merge::ApprovalDigest;
 pub use worth_query_runtime::{

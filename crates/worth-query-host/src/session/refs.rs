@@ -198,6 +198,7 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
         let state = super::review::merge_review(
             &self.door.session.inner.core,
             reader,
+            self.door.intent.clone(),
             &choices,
             Default::default(),
             reviewed,
@@ -223,6 +224,7 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
         let next = super::review::merge_review(
             &self.door.session.inner.core,
             self.door.session.reader(),
+            self.door.intent.clone(),
             &state.choices,
             state.prerequisites(),
             reviewed,

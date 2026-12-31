@@ -186,7 +186,7 @@ fn a_merge_preview_lands_a_reparent_as_the_old_owner_edge_removed_and_the_new_on
     assert!(review.conflicts().is_empty());
     let view = review.with_candidate(|p| p.view(moved)).unwrap();
     assert_eq!(view.slot, 1);
-    let _ = review.commit(None).unwrap();
+    let _ = review.commit(None, None).unwrap();
     // After landing the reparent, slot 1 is free under `left`, taken under `right`,
     // deleting `left` leaves `moved`, and deleting `right` cascades it.
     hole(&main, left, 1, 5);

@@ -8,40 +8,42 @@ use worth_query_decl::{
 };
 use worth_query_settle::EntityLayout;
 use worth_relational::{
-    ConflictKind, DerivedChoice, DerivedDispute, MergeConflict as RawConflict, Side,
+    ConflictKind, DerivedChoice, DerivedDispute, MergeConflict as RawConflict, RowKey, Side,
 };
 
 use crate::home::Core;
 use crate::Error;
 
+/// Exact private conflict identity sealed inside [`ConflictSeal`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum ConflictKey {
+    Row(RowKey),
+    Lifecycle(EntityId),
+    Derived(DerivedDispute),
+    Policy(EntityId),
+}
+
 /// Opaque review-binding seal carried inside a [`Conflict`]. Prevents external
 /// forging and binds every conflict handle to the [`ConflictReview`](crate::ConflictReview)
-/// that issued it, without leaking identity across twin-world comparisons.
+/// that issued it, without leaking pointer identity across twin-world comparisons.
 #[derive(Clone)]
 pub struct ConflictSeal {
     review: Arc<()>,
-    derived: Option<DerivedDispute>,
+    key: ConflictKey,
 }
 
 impl ConflictSeal {
-    fn row(review: &Arc<()>) -> Self {
+    fn new(review: &Arc<()>, key: ConflictKey) -> Self {
         Self {
             review: Arc::clone(review),
-            derived: None,
-        }
-    }
-
-    fn derived(review: &Arc<()>, dispute: DerivedDispute) -> Self {
-        Self {
-            review: Arc::clone(review),
-            derived: Some(dispute),
+            key,
         }
     }
 }
 
 impl PartialEq for ConflictSeal {
-    fn eq(&self, _other: &Self) -> bool {
-        true
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
     }
 }
 
@@ -170,11 +172,18 @@ impl Conflict {
         &self,
         choice: impl Into<DerivedChoice>,
     ) -> Option<(EntityRef<R::From>, EntityRef<R::To>)> {
-        let edge = self.seal().derived?.alternative(choice.into())?;
+        let ConflictKey::Derived(dispute) = self.seal().key else {
+            return None;
+        };
+        let edge = dispute.alternative(choice.into())?;
         (edge.kind == R::RELATION.kind().get()).then_some((
             EntityRef::new(edge.from).ok()?,
             EntityRef::new(edge.to).ok()?,
         ))
+    }
+
+    pub(super) fn key(&self) -> &ConflictKey {
+        &self.seal().key
     }
 
     fn seal(&self) -> &ConflictSeal {
@@ -195,7 +204,27 @@ pub(super) enum Entry {
     Row(RawConflict),
     Lifecycle(Vec<RawConflict>),
     Derived(DerivedDispute),
-    Policy,
+    Policy(EntityId),
+}
+
+impl Entry {
+    fn matches(&self, key: &ConflictKey) -> bool {
+        match (self, key) {
+            (Self::Row(raw), ConflictKey::Row(row_key)) => raw.row_key() == *row_key,
+            (Self::Lifecycle(rows), ConflictKey::Lifecycle(entity)) => {
+                rows.first().is_some_and(|r| r.entity() == *entity)
+            }
+            (Self::Derived(dispute), ConflictKey::Derived(other)) => dispute == other,
+            (Self::Policy(entity), ConflictKey::Policy(other)) => entity == other,
+            (
+                Self::Row(_) | Self::Lifecycle(_) | Self::Derived(_) | Self::Policy(_),
+                ConflictKey::Row(_)
+                | ConflictKey::Lifecycle(_)
+                | ConflictKey::Derived(_)
+                | ConflictKey::Policy(_),
+            ) => false,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -242,7 +271,7 @@ impl Disputes {
                     items.push(Conflict::Delete {
                         entity: conflict.entity(),
                         edited_side,
-                        seal: ConflictSeal::row(&token),
+                        seal: ConflictSeal::new(&token, ConflictKey::Lifecycle(conflict.entity())),
                     });
                     entries.push(Entry::Lifecycle(bundle));
                 }
@@ -251,9 +280,9 @@ impl Disputes {
             if conflict.kind() == ConflictKind::Law {
                 items.push(Conflict::Policy {
                     entity: conflict.entity(),
-                    seal: ConflictSeal::row(&token),
+                    seal: ConflictSeal::new(&token, ConflictKey::Policy(conflict.entity())),
                 });
-                entries.push(Entry::Policy);
+                entries.push(Entry::Policy(conflict.entity()));
                 continue;
             }
             if let Some((layout, field_idx)) =
@@ -266,17 +295,18 @@ impl Disputes {
                     row: layout.name(),
                     field: decl.name(),
                     field_id: FieldId::new(layout.name(), pos),
-                    seal: ConflictSeal::row(&token),
+                    seal: ConflictSeal::new(&token, ConflictKey::Row(conflict.row_key())),
                 });
                 entries.push(Entry::Row(*conflict));
                 continue;
             }
+            let seal = ConflictSeal::new(&token, ConflictKey::Row(conflict.row_key()));
             let item = match conflict.kind() {
                 ConflictKind::Naming
                 | ConflictKind::OccurrenceCollision
                 | ConflictKind::HolderCollision => Conflict::Name {
                     entity: conflict.entity(),
-                    seal: ConflictSeal::row(&token),
+                    seal,
                 },
                 ConflictKind::BothModified
                 | ConflictKind::PlacementConflict
@@ -289,13 +319,13 @@ impl Disputes {
                     {
                         Conflict::Unique {
                             entity: conflict.entity(),
-                            seal: ConflictSeal::row(&token),
+                            seal,
                         }
                     } else {
                         Conflict::Relation {
                             entity: conflict.entity(),
                             directions: None,
-                            seal: ConflictSeal::row(&token),
+                            seal,
                         }
                     }
                 }
@@ -308,7 +338,7 @@ impl Disputes {
             items.push(Conflict::Relation {
                 entity: dispute.subject(),
                 directions: Some(dispute.directions()),
-                seal: ConflictSeal::derived(&token, *dispute),
+                seal: ConflictSeal::new(&token, ConflictKey::Derived(*dispute)),
             });
             entries.push(Entry::Derived(*dispute));
         }
@@ -322,18 +352,20 @@ impl Disputes {
         }
     }
 
-    pub(super) fn lookup(&self, conflict: &Conflict) -> Result<&Entry, Error> {
+    pub(super) fn check_token(&self, conflict: &Conflict) -> Result<(), Error> {
         if !Arc::ptr_eq(&self.token, &conflict.seal().review) {
             return Err(worth_relational::Error::MergePlanChanged.into());
         }
-        let idx = self
-            .items
-            .iter()
-            .position(|c| c == conflict)
-            .ok_or(worth_relational::Error::MergePlanChanged)?;
+        Ok(())
+    }
+
+    pub(super) fn lookup(&self, conflict: &Conflict) -> Result<&Entry, Error> {
+        self.check_token(conflict)?;
+        let target = &conflict.seal().key;
         self.entries
-            .get(idx)
-            .ok_or(worth_relational::Error::MergePlanChanged.into())
+            .iter()
+            .find(|entry| entry.matches(target))
+            .ok_or_else(|| worth_relational::Error::MergePlanChanged.into())
     }
 }
 

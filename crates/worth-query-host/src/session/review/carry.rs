@@ -25,7 +25,14 @@ impl<P: WorthProgram> MergeState<P> {
             let reviewed =
                 core.rel
                     .refresh_merge(self.binding.proposal.inner(), reader, &accepted, &work)?;
-            let mut next = super::merge_review(core, reader, &accepted, prerequisites, reviewed)?;
+            let mut next = super::merge_review(
+                core,
+                reader,
+                self.intent.clone(),
+                &accepted,
+                prerequisites,
+                reviewed,
+            )?;
             let current = next.heads()?;
             if heads.is_some_and(|prior| prior != current) {
                 return Err(worth_relational::Error::MergePlanChanged.into());
@@ -160,7 +167,7 @@ impl<P: WorthProgram> MergeState<P> {
                             reopened.push(item.clone());
                         }
                     }
-                    Entry::Policy => {}
+                    Entry::Policy(_) => {}
                 }
             }
             Ok((choices, reopened))

@@ -74,7 +74,7 @@ fn a_resolved_clear_cannot_publish_the_other_branches_replacement_edge() -> Test
         Ok(())
     })?;
     assert!(matches!(
-        review.commit(None)?,
+        review.commit(None, None)?,
         LandingOutcome::Landed { .. }
     ));
     assert_eq!(s.pin()?.row(id)?.selected, None);

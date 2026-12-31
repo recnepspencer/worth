@@ -4,11 +4,8 @@ error: cannot construct `ConflictSeal` with struct literal syntax due to private
 5 |     let _ = ConflictSeal {};
   |             ^^^^^^^^^^^^
   |
-help: you might have meant to use an associated function to build this type
+help: you might have meant to use the `new` associated function
   |
 5 -     let _ = ConflictSeal {};
-5 +     let _ = ConflictSeal::row(_);
-  |
-5 -     let _ = ConflictSeal {};
-5 +     let _ = ConflictSeal::derived(_, _);
+5 +     let _ = ConflictSeal::new(_, _);
   |

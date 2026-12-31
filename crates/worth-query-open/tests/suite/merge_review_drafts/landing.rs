@@ -64,7 +64,7 @@ fn both_heads_and_the_exact_choices_bind_the_reviewed_digest() {
             .unwrap_err();
         assert_eq!(err.kind(), RefusalKind::Stale);
         let worth_query_host::LandingOutcome::NotReady { review, reopened } =
-            choices.commit(None).unwrap()
+            choices.commit(None, None).unwrap()
         else {
             panic!("moving either head must require another submission");
         };
@@ -121,7 +121,7 @@ fn changed_protection_and_revoked_write_refuse_like_an_unreviewed_merge() {
             .unwrap()
             .land(choices.clone_merge().unwrap(), None)
             .unwrap_err();
-        assert_eq!(choices.commit(None).unwrap_err().kind(), exact.kind());
+        assert_eq!(choices.commit(None, None).unwrap_err().kind(), exact.kind());
         assert_eq!(actor.pin().unwrap().commit(), before);
     }
 }

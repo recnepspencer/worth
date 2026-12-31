@@ -239,7 +239,7 @@ fn a_landed_reunion_reopens_cold_and_its_reviewed_revert_keeps_the_piece() {
         .unwrap();
     assert_eq!(candidate, (vec![joined.clone()], true));
     let reviewed = calls.load(Ordering::Relaxed);
-    review.commit(None).unwrap();
+    review.commit(None, None).unwrap();
     assert_eq!(calls.load(Ordering::Relaxed), reviewed);
     let pin = s.pin().unwrap();
     assert_eq!(histories(&pin).unwrap(), from_ref(&joined));

@@ -401,7 +401,7 @@ fn inspecting_a_pick_cannot_spend_a_merge_approval() {
         .unwrap();
     assert_eq!(values, [0, 1]);
     assert!(
-        matches!(review_pick.commit(None), Err(ref __e) if __e.code() == "AUTHZ_DIRECT_WRITE_FORBIDDEN")
+        matches!(review_pick.commit(None, None), Err(ref __e) if __e.code() == "AUTHZ_DIRECT_WRITE_FORBIDDEN")
     );
     assert_eq!(w.actor.branch_head().unwrap(), before);
     b.merge_branch(w.source, Some(review.digest().unwrap()), None)
@@ -409,4 +409,43 @@ fn inspecting_a_pick_cannot_spend_a_merge_approval() {
     let landed = w.actor.pin().unwrap();
     assert_eq!(landed.view(w.rows[0]).unwrap().amount, 1);
     assert_eq!(landed.view(w.rows[1]).unwrap().amount, 1);
+}
+
+#[test]
+fn governed_review_commit_enforces_branch_intent_and_fresh_auth_proof() {
+    use worth_query_host::{IntentDigest, LandingOutcome, ReviewTarget, SnapshotRead};
+
+    let mut r = Release::new();
+    r.intent.payload = Some(IntentDigest::new([7; 32]));
+    r.intent.source_pinned = true;
+    r.intent.extra.require_fresh_auth = true;
+
+    let review = r
+        .actor
+        .branches()
+        .governed(r.intent.clone(), None)
+        .review(ReviewTarget::Merge(r.source))
+        .unwrap();
+    let proposal = review.proposal().unwrap().clone();
+    for signer in [&r.reviewer, &r.second] {
+        signer.branches().approve(&proposal).unwrap();
+    }
+
+    // Committing without a fresh-auth proof must be refused because the review
+    // carried the governed BranchIntent (require_fresh_auth + payload + extra group + source_pinned).
+    let without_proof = review
+        .clone_merge()
+        .unwrap()
+        .commit(None, None)
+        .unwrap_err();
+    assert_eq!(without_proof.code(), "AUTHZ_FRESH_AUTH_REFUSED");
+
+    // Committing with a valid step-up proof for the governed proposal lands cleanly.
+    let proof = r.proof(r.actor.principal(), proposal.intent());
+    let outcome = review.commit(None, Some(&proof)).unwrap();
+    assert!(matches!(outcome, LandingOutcome::Landed { .. }));
+
+    let landed = r.actor.pin().unwrap();
+    assert_eq!(landed.view(r.rows[0]).unwrap().amount, 1);
+    assert_eq!(landed.view(r.rows[1]).unwrap().amount, 1);
 }

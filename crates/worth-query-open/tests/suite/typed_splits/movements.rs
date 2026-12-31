@@ -357,7 +357,7 @@ fn nested_split_replay_requires_its_parent_then_reverts_as_one_change() {
         .with_candidate(|v| worth_query_host::SnapshotRead::name_of(v, d.id()))
         .unwrap();
     assert_eq!(name, Some(nested[1]));
-    shown.commit(None).unwrap();
+    shown.commit(None, None).unwrap();
     let pin = s.pin().unwrap();
     assert_eq!(pin.name_of(a.id()).unwrap(), None);
     assert_eq!(pin.name_of(d.id()).unwrap(), Some(nested[1]));

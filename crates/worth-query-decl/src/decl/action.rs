@@ -219,6 +219,13 @@ pub trait WorthAction: 'static {
     const ACTION: ActionDecl;
 }
 
+/// Sealed marker emitted solely by `#[derive(WorthAction)]` on zero-field
+/// action structs so external code cannot hand-implement [`WorthEmptyAction`]
+/// on a field-bearing action.
+#[doc(hidden)]
+// v2-guard: law-trait
+pub trait __EmptyAction {}
+
 /// Marker implemented automatically by `#[derive(WorthAction)]` for
 /// zero-field actions. Media, secret, and fieldless job routes bind on this
 /// trait so mounting a field-bearing action fails at compile time.
@@ -228,7 +235,7 @@ pub trait WorthAction: 'static {
     note = "use a zero-field `#[derive(WorthAction)]` struct, or mount on a typed JSON action route"
 )]
 // v2-guard: law-trait
-pub trait WorthEmptyAction: WorthAction + crate::WorthRow {
+pub trait WorthEmptyAction: WorthAction + crate::WorthRow + __EmptyAction {
     /// Construct the zero-field action value without fallible slot decoding.
     fn empty() -> Self;
 }

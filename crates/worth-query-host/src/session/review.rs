@@ -86,7 +86,8 @@ impl<P: WorthProgram> ConflictReview<P> {
     pub fn chosen(&self, conflict: &Conflict) -> Result<Option<Resolution>, Error> {
         match &self.kind {
             ReviewKind::Merge(m) => m.chosen(conflict),
-            ReviewKind::Revert(_) | ReviewKind::CherryPick(_) => Ok(None),
+            ReviewKind::Revert(r) => r.chosen(conflict),
+            ReviewKind::CherryPick(_) => Ok(None),
         }
     }
 
@@ -164,9 +165,18 @@ impl<P: WorthProgram> ConflictReview<P> {
     }
 
     /// Commit this review atomically on its target branch.
-    pub fn commit(self, approval: Option<&Approval>) -> Result<LandingOutcome<P>, Error> {
+    ///
+    /// For governed merges, carries the [`BranchIntent`](crate::BranchIntent)
+    /// bound when [`SessionBranches::governed`](crate::SessionBranches::governed)
+    /// opened the review; supply any required step-up [`FreshAuthProof`](crate::FreshAuthProof)
+    /// in `proof`.
+    pub fn commit(
+        self,
+        approval: Option<&Approval>,
+        proof: Option<&crate::FreshAuthProof>,
+    ) -> Result<LandingOutcome<P>, Error> {
         match self.kind {
-            ReviewKind::Merge(m) => m.commit(approval),
+            ReviewKind::Merge(m) => m.commit(approval, proof),
             ReviewKind::Revert(r) => r.commit(),
             ReviewKind::CherryPick(c) => c.commit(),
         }

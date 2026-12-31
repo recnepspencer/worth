@@ -35,7 +35,7 @@ fn a_reviewed_revert_restores_the_renewed_root_beside_its_live_parts() {
         .unwrap();
     let candidate = review.with_candidate(|v| histories(v)).unwrap();
     assert_eq!(candidate, expected);
-    review.commit(None).unwrap();
+    review.commit(None, None).unwrap();
     assert_eq!(current(&w.s), expected);
 }
 

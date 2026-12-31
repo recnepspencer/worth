@@ -169,7 +169,7 @@ fn land(change: Change, diverge: bool, production: bool) {
         branches.readiness_for(&review, who).unwrap().details(),
         review.readiness().unwrap().details()
     );
-    let outcome = review.commit(None).unwrap();
+    let outcome = review.commit(None, None).unwrap();
     assert!(matches!(outcome, LandingOutcome::Landed { .. }));
     assert_eq!(revealable(), gain);
 }

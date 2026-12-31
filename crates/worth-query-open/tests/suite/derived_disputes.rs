@@ -406,3 +406,77 @@ fn agreeing_or_disjoint_rules_land_without_any_decision() {
         assert_eq!(pin.output::<EffectivePolicy>(key).unwrap(), Some(action));
     }
 }
+
+#[test]
+fn two_derived_disputes_on_one_subject_resolve_independently_in_opposite_directions() {
+    use worth_query_host::{Conflict, LandingOutcome, Resolution};
+    use worth_query_ops::OpsReadExt;
+
+    let w = World::new(&RamDisk::new(), "opposite-derived");
+    let first_target = insert_at(&w.actor, MAIN, w.reports, b"a-target", Allow, 10);
+    let first_source = insert_at(&w.actor, w.source, w.reports, b"a-source", Deny, 10);
+    let second_target = insert_at(&w.actor, MAIN, w.reports, b"b-target", Allow, 20);
+    let second_source = insert_at(&w.actor, w.source, w.reports, b"b-source", Deny, 20);
+
+    let mut review = w.review();
+    let derived: Vec<Conflict> = review
+        .conflicts()
+        .iter()
+        .filter(|c| {
+            matches!(
+                c,
+                Conflict::Relation {
+                    directions: Some(_),
+                    ..
+                }
+            )
+        })
+        .cloned()
+        .collect();
+    assert_eq!(derived.len(), 2, "two distinct disputes on one subject");
+    assert_eq!(derived[0].entity(), w.reports.id());
+    assert_eq!(derived[1].entity(), w.reports.id());
+    assert_ne!(
+        derived[0], derived[1],
+        "distinct derived disputes on one subject must not compare equal"
+    );
+
+    let first_edge = derived[0]
+        .alternative::<Precedes>(DerivedChoice::TargetBeforeSource)
+        .unwrap();
+    let second_edge = derived[1]
+        .alternative::<Precedes>(DerivedChoice::SourceBeforeTarget)
+        .unwrap();
+    assert_ne!(first_edge, second_edge);
+
+    review
+        .resolve(&derived[0], DerivedChoice::TargetBeforeSource)
+        .unwrap();
+    review
+        .resolve(&derived[1], DerivedChoice::SourceBeforeTarget)
+        .unwrap();
+
+    assert_eq!(
+        review.chosen(&derived[0]).unwrap(),
+        Some(Resolution::Derived(DerivedChoice::TargetBeforeSource))
+    );
+    assert_eq!(
+        review.chosen(&derived[1]).unwrap(),
+        Some(Resolution::Derived(DerivedChoice::SourceBeforeTarget))
+    );
+
+    let outcome = review.commit(None, None).unwrap();
+    assert!(matches!(outcome, LandingOutcome::Landed { .. }));
+
+    let pin = w.actor.pin().unwrap();
+    assert!(pin.edge::<Precedes>(first_edge.0, first_edge.1).unwrap());
+    assert!(pin.edge::<Precedes>(second_edge.0, second_edge.1).unwrap());
+    // Verify opposite branch directions actually landed: one Target->Source, one Source->Target.
+    let expected_first = (first_target, first_source);
+    let expected_second = (second_source, second_target);
+    assert!(
+        (first_edge == expected_first && second_edge == expected_second)
+            || (first_edge == (second_target, second_source)
+                && second_edge == (first_source, first_target))
+    );
+}

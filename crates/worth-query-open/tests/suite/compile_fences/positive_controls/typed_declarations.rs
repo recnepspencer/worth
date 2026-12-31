@@ -12,14 +12,14 @@ fn inspected_revert_and_merge_keep_distinct_doors() {
         use worth_query_ops::OpsConflictReviewExt;
         r.inspect_revert_sides(|_, _, _| Ok(()))?;
         r.with_candidate(|_| Ok(()))?;
-        r.commit(None)?;
+        r.commit(None, None)?;
         let mut merge: worth_query_host::ConflictReview<P> =
             b.review(worth_query_host::ReviewTarget::Merge(source))?;
         if let Some(field) = merge.conflicts().first().cloned() {
             merge.resolve(&field, worth_query_host::Side::Target)?;
         }
         let _ = merge.digest();
-        merge.commit(None)?;
+        merge.commit(None, None)?;
         Ok(())
     }
     let _ = lawful::<move_scope_door::Records>;

@@ -43,7 +43,7 @@ fn picked(w: &World) -> (i64, Vec<usize>) {
     assert_eq!(total, 100 + 400 + 9);
     let ran = w.ran.take();
     assert!(matches!(
-        shown.commit(None).unwrap(),
+        shown.commit(None, None).unwrap(),
         worth_query_host::LandingOutcome::Landed { .. }
     ));
     (total, ran)
@@ -64,7 +64,7 @@ fn reverted(w: &World) -> (i64, Vec<usize>) {
         .unwrap();
     let ran = w.ran.take();
     assert!(matches!(
-        review.commit(None).unwrap(),
+        review.commit(None, None).unwrap(),
         worth_query_host::LandingOutcome::Landed { .. }
     ));
     (total, ran)

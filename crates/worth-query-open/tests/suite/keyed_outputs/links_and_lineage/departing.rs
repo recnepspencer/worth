@@ -233,7 +233,7 @@ fn reviewed_inverse_reunites_live_parts_or_recreates_after_retirement() {
         assert_eq!(candidate.len(), 1);
         assert_ne!(candidate[0].name, root);
         assert_eq!(candidate[0].parents.len(), if retire { 0 } else { 2 });
-        review.commit(None).unwrap();
+        review.commit(None, None).unwrap();
         assert_eq!(current(&w.s), candidate);
     }
 }
