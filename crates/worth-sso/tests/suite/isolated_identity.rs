@@ -44,6 +44,10 @@ fn files(root: &Path) -> Test<BTreeMap<PathBuf, (u64, SystemTime, Vec<u8>)>> {
         let hash = if meta.is_dir() {
             result.extend(files(&path)?);
             vec![]
+        } else if meta.len() == 0 {
+            // Windows denies even an EOF read of the writer's locked file.
+            // Length already determines its entire contents.
+            digest(&SHA256, &[]).as_ref().to_vec()
         } else {
             digest(&SHA256, &fs::read(&path)?).as_ref().to_vec()
         };
