@@ -1812,7 +1812,7 @@ ascending order, choosing the ready task with the lowest current position,
 then entity ID. A missing position sorts at `u64::MAX`. Only missing or
 duplicate positions cause the whole scope to be numbered from zero. Only
 changed positions are written. The
-[executable example](../crates/worth-query-host/tests/suite/topological_ranks.rs)
+[executable example](../crates/worth-query-open/tests/suite/topological_ranks.rs)
 shows branch edits, preview, landing and reopen.
 
 **Asking whether one task precedes another.** Import `WorthReach` from
@@ -1849,7 +1849,7 @@ using ranks. If the walk cannot decide within its budget, propagate
 `Error::reach_incomplete()` (returning `Option<(&'static str, TraversalLimit)>`). The limit is
 `TraversalLimit::Depth`, `Rows` or `Edges`. Only a completed negative
 search returns `Ok(false)`. See the
-[stockroom tests](../crates/worth-query-host/tests/suite/stockroom/pick_order.rs).
+[stockroom tests](../crates/worth-query-open/tests/suite/stockroom/pick_order.rs).
 
 **Deriving stages.** Schema assembly always assigns each ranked producer
 to its earliest layer. Manual stage numbers are rejected. For example, suppose a
@@ -2099,7 +2099,7 @@ requested. A discarded attempt cannot pay for its retry. Dropping an entry drops
 Return a domain refusal as data, such as `Ok(None)`. A budget or cancellation stop latches
 through the caller and leaves no answer. `OpsHome::new(&home).diagnostics().shared_attempts::<Closed>()`
 counts executions and stopped executions, excluding hits. See
-[the ranked and grouped example](../crates/worth-query-host/tests/suite/shared_inputs.rs).
+[the ranked and grouped example](../crates/worth-query-open/tests/suite/shared_inputs.rs).
 
 ### Produce one result per occupied group
 
@@ -2145,7 +2145,7 @@ member retires the group's outputs and name claims in that commit. Replacing
 all members in one commit preserves the group. Filling a previously
 committed empty address creates a fresh group. Use the producer's
 `settlement_stats` delta to inspect `group_key_visits` separately from
-callback executions. The [stockroom journey](../crates/worth-query-host/tests/suite/stockroom/waves.rs)
+callback executions. The [stockroom journey](../crates/worth-query-open/tests/suite/stockroom/waves.rs)
 also shows how to group an emitted row by a bound link.
 
 ### Produce one result per connected component
@@ -2196,7 +2196,7 @@ denotes world. The row and its live ends must share a disclosure owner.
 Use open fields and required booleans for the flags. A suppressed link,
 a world end or a grounded bin cannot bridge two mobile islands. Making a
 grounded bin mobile reconsiders its unchanged links in that same commit.
-The [stockroom zones](../crates/worth-query-host/tests/suite/stockroom/zones.rs)
+The [stockroom zones](../crates/worth-query-open/tests/suite/stockroom/zones.rs)
 exercise these declarations, branch merging and name handoff.
 
 ### Give produced rows stable keys
@@ -2244,7 +2244,7 @@ A target needs one required fresh writer of a complete set. A ranked
 writer may supply targets, but cannot request them. Keep value reads,
 linked inputs and `uses(...)` dependencies out of a cycle of targets. Have a
 separate producer inspect the bound rows, as in the cyclic rim example in
-`crates/worth-query-host/tests/suite/keyed_outputs/cyclic_references.rs`.
+`crates/worth-query-open/tests/suite/keyed_outputs/cyclic_references.rs`.
 An unavailable address yields `BrokenReference` with the requesting
 subject and field. Two subjects claiming the same address yield
 `ContestedKey`. Repair the inputs and retry the action. Neither refusal
@@ -3265,7 +3265,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   read the declared dimensions through `confined.field`. Both producer
   calls use the supplied pin. A persisted miss can write a Home memo
   row without moving the branch head or consuming redo. The
-  [display history test](../crates/worth-query-host/tests/suite/display_history.rs)
+  [display history test](../crates/worth-query-open/tests/suite/display_history.rs)
   exercises six named faces at the same scale before and after undo.
   A fresh process reuses the first display of the restored revision
   and recomputes only the edited face on redo.
@@ -3633,7 +3633,7 @@ poll a `withheld_targets` fold before acting on its answer.
 
 When a node's answer stays equal, its ancestors reuse theirs. Recomputing a
 kit with 5,000 lines still combines all 5,000 contributions. The
-[stockroom tests](../crates/worth-query-host/tests/suite/stockroom/kits.rs)
+[stockroom tests](../crates/worth-query-open/tests/suite/stockroom/kits.rs)
 show budgets, merge, backup and reopen.
 
 ### Read an account's pocket in cents

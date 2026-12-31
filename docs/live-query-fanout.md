@@ -21,10 +21,10 @@ the judge. `widened` counts destinations included because a position or
 posture was uncertain. Both totals are operator-only and start at open.
 Neither appears in a principal's `LiveStats`.
 
-The [routing tests](../crates/worth-query-host/tests/suite/live_queries/routing.rs)
+The [routing tests](../crates/worth-query-open/tests/suite/live_queries/routing.rs)
 hold 1,000 disjoint pages for a single reader. The previous dispatcher
 judged 1,000 for each of text, ranges and boxes. Each now judges one.
-The [floor test](../crates/worth-query-host/tests/suite/spatial_partition/live_windows.rs)
+The [floor test](../crates/worth-query-open/tests/suite/spatial_partition/live_windows.rs)
 uses 100 readers of one floor and checks that only one window is judged.
 
 ## Historical integer equality measurements
@@ -232,6 +232,6 @@ reopen, HTTP slots or socket fan-out. No timing threshold runs in CI.
 
 ## Reproducing the comparison
 
-Run the [host scenario](../crates/worth-query-host/tests/suite/live_footprints/wakes.rs)
-with `cargo nextest run --locked -j 4 -p worth-query-host -E 'test(a_parameter_move_leaves)'`.
+Run the [host scenario](../crates/worth-query-open/tests/suite/live_footprints/wakes.rs)
+with `cargo nextest run --locked -j 4 -p worth-query-open -E 'test(a_parameter_move_leaves)'`.
 It checks watch counts and delivery through public APIs at 2, 10 and 100.

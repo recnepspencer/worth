@@ -1093,7 +1093,7 @@ Inspection never publishes a revision or wakes subscribers.
   Cancellation discards the offers. A missing
   row, changed input or failed cache write costs a miss and leaves the
   adoption receipt unchanged.
-- `Home::fork_environment` names a durable preview of the captured session
+- `OpsHome::fork_environment` names a durable preview of the captured session
   branch. Its branch reference shares a commit and two grant roots, the
   original basis and a flat overlay of edits and tombstones. Each right
   remembers the newest fork that excluded it. A later fork can narrow
@@ -1224,8 +1224,8 @@ schema, whose existing open-field rule covers placed principals too: a
 path rule whose hop predicate compares a field not open to every reader,
 on any table its hop reaches, refuses.
 
-Compile-fail fences in `crates/worth-query-decl/tests/suite/ui` and
-`crates/worth-query-host/tests/suite/ui` refuse even earlier, at compile
+Compile-fail fences in `crates/worth-query-decl/tests/suite/ui`,
+`crates/worth-query-open/tests/suite/ui` and `crates/worth-query-ops/tests/suite` refuse even earlier, at compile
 time. They cover raw floats, raw byte vectors, unbounded text, forged
 `FieldRef`s, undeclared writes, ownership cycles, settled producers without
 `subject`, programs without `authorization`, and whole reads of gated
