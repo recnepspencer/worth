@@ -1,21 +1,21 @@
 //! An external reader sees a booking and its two new inspection rows.
 use super::*;
 use crate::suite::fixture::{grant, OWNER, VIEWER};
-use worth_query_decl::Disclosed;
-use worth_query_host::{GrantTarget, ScopeKey};
+use worth_query_decl::{Disclosed, ScopeKey};
+use worth_query_host::GrantTarget;
 
-#[derive(WorthSchema)]
-#[worth(entity = "schedule.price")]
+#[derive(WorthEntity)]
+#[worth(name = "schedule.price")]
 pub struct Price {
     #[worth(sensitive)]
     pub fee: u64,
 }
 #[derive(WorthAction)]
-#[worth(action = "schedule.set_price", writes(Price))]
+#[worth(name = "schedule.set_price", writes(Price))]
 pub struct SetPrice {}
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.confirm",subject=Inspection,output=i64,rank=Booking::POSITION,owner=Booking::TRACK,reads(Inspection::TIME))]
+#[worth(name ="schedule.confirm",subject=Inspection,output=i64,rank=Booking::POSITION,owner=Booking::TRACK,reads(Inspection::TIME))]
 pub struct Confirm;
 
 worth_program! {
@@ -45,7 +45,7 @@ fn sample(
                 worth_query_decl::Footprint::Keys(vec![rank])
             })
             .produce_rows::<Split>(split)
-            .produce::<Confirm>(|r, id| Ok(r.field(id, Inspection::TIME)?))
+            .produce::<Confirm>(|r, id| Ok(r.read_field(id, Inspection::TIME)?))
             .open()
             .unwrap()
             .0
@@ -62,10 +62,12 @@ fn sample(
     );
     let s = home.session(owner)?;
     let (price, _) = s
-        .act::<SetPrice, _>(Run::Fresh, owner, None, |d| d.insert(Price { fee }))?
+        .act(Run::fresh(owner, SetPrice {}), |d, _| {
+            d.insert(Price { fee })
+        })?
         .executed()?;
     let (prior, _) = s
-        .act::<Edit, _>(Run::Fresh, owner, None, |d| {
+        .act(Run::fresh(owner, Edit {}), |d, _| {
             d.insert(Track {
                 calendar: 0,
                 support: 1,
@@ -74,7 +76,7 @@ fn sample(
         .executed()?;
     let hidden = if extra {
         Some(
-            s.act::<Edit, _>(Run::Fresh, owner, None, |d| {
+            s.act(Run::fresh(owner, Edit {}), |d, _| {
                 d.in_scope(private);
                 let track = d.insert(Track {
                     calendar: 2,
@@ -97,7 +99,7 @@ fn sample(
     let s = home.session(owner)?;
     assert_eq!(s.pin()?.view(price)?.fee, Disclosed::Present(fee));
     let ((track, booking), _) = s
-        .act::<Edit, _>(Run::Fresh, owner, None, |d| {
+        .act(Run::fresh(owner, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,

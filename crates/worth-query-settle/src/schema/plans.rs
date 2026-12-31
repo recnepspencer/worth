@@ -2,7 +2,7 @@
 use super::{IndexPlan, LoweredIndex, Predicate};
 use crate::Error;
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_decl::{IndexProbe, RankOrder};
+use worth_query_decl::{lowering::RankOrder, IndexProbe};
 use worth_value::{decode_admitted, DecodeBudget};
 
 impl LoweredIndex {

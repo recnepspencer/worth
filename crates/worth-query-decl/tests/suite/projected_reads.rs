@@ -98,23 +98,21 @@ pub struct ByRate;
 #[worth(name = "stock.total", subject = Line, output = u64, linked_keyed(Uses, Rate::COST))]
 pub struct ByPrivateRate;
 
-const PARTS: ProgramParts = ProgramParts {
-    entities: &[
+const PARTS: ProgramParts = ProgramParts::new()
+    .entities(&[
         Part::ENTITY,
         Quote::ENTITY,
         Ledger::ENTITY,
         Line::ENTITY,
         Rate::ENTITY,
-    ],
-    relations: &[
+    ])
+    .relations(&[
         Uses::RELATION,
         QuoteOf::RELATION,
         BidFor::RELATION,
         BookedIn::RELATION,
         PricedBy::RELATION,
-    ],
-    ..ProgramParts::EMPTY
-};
+    ]);
 
 fn assembled(parts: &ProgramParts) -> Result<ProgramDecl, String> {
     ProgramDecl::assemble("stock.program", 1, parts).map_err(|error| error.to_string())
@@ -122,7 +120,7 @@ fn assembled(parts: &ProgramParts) -> Result<ProgramDecl, String> {
 
 fn reading(total: ProducerDecl) -> Result<ProgramDecl, String> {
     let producers: &'static [ProducerDecl] = Box::leak(Box::new([Price::PRODUCER, total]));
-    assembled(&ProgramParts { producers, ..PARTS })
+    assembled(&PARTS.producers(producers))
 }
 
 #[test]
@@ -230,7 +228,7 @@ fn gated(gate: BranchGateDecl) -> Result<ProgramDecl, String> {
         gates,
         &[],
     )]));
-    assembled(&ProgramParts { policies, ..PARTS })
+    assembled(&PARTS.policies(policies))
 }
 
 #[test]

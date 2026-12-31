@@ -312,12 +312,12 @@ impl Lowered {
                 && let (Some(table), Some(root), Some(required)) =
                     (name(table), name(root), name(required))
             {
-                return Error::EmissionOwner(Box::new(crate::EmissionOwner {
+                return Error::EmissionOwner {
                     producer,
                     table,
                     root,
                     required,
-                }));
+                };
             }
             if let worth_relational::Error::MissingRankedFootprint { output, root } = error
                 && let Some((&producer, _)) =
@@ -368,36 +368,6 @@ impl Lowered {
     }
 }
 
-/// Each declared naming scheme's lowered id and declaration, by name.
-pub(crate) type Schemes = BTreeMap<&'static str, (u32, NamingSchemeDecl)>;
-
-/// The lowered id of `S`: a scheme the program declares exactly as `S`
-/// states it, naming `S::Target`. Every typed use of a scheme admits it
-/// here, so no witness names a scheme for an entity it does not name.
-pub(crate) fn admit_scheme<S: WorthNamingScheme>(schemes: &Schemes) -> Result<u32, Error>
-where
-    S::Target: WorthEntity,
-{
-    let name = S::SCHEME.name();
-    let target = <S::Target as WorthEntity>::ENTITY.name();
-    (schemes.get(name))
-        .filter(|(_, decl)| *decl == S::SCHEME && decl.entity() == target)
-        .map(|(id, _)| *id)
-        .ok_or(Error::Undeclared { name })
-}
-
-impl Lowered {
-    /// The aspect and position holding declared field `field` of the entity
-    /// in `table`: the field's own aspect, whose one field it is.
-    pub fn field_cell(
-        &self,
-        table: TableId,
-        field: usize,
-    ) -> Result<(worth_id::SchemaAspectId, usize), Error> {
-        Ok((self.layout(table)?.aspect_of(field)?, 0))
-    }
-}
-
 /// Resolve the exact typed declaration, including on a program face.
 pub fn reach<R: worth_query_decl::WorthReach>(
     installed: &[worth_query_decl::lowering::ReachDecl],
@@ -415,3 +385,4 @@ pub fn reach<R: worth_query_decl::WorthReach>(
 }
 
 mod registry;
+pub(crate) use registry::{admit_scheme, Schemes};

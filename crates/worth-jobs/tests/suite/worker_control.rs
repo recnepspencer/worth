@@ -13,13 +13,13 @@ use worth_jobs::{
     JobOptions, JobProgress, JobStatus, Parts, ReadPin, SignedJobLease, WorthJob, COMPLETE_PATH,
     HEARTBEAT_PATH, MAX_COMPLETION_BODY_BYTES, UPLOAD_PATH,
 };
-use worth_query_decl::{BlobField, EntityRef, EvidenceRef, PurposeId, WorthSchema};
+use worth_query_decl::{BlobField, EntityRef, EvidenceRef, PurposeId, WorthEntity};
 use worth_query_host::{RawBytes, ReclaimLimits};
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
 
 /// A file a quote names.
-#[derive(WorthSchema)]
-#[worth(entity = "desk.artifact")]
+#[derive(WorthEntity)]
+#[worth(name = "desk.artifact")]
 pub struct Artifact {
     pub data: Option<BlobField<Sheet>>,
 }
@@ -48,8 +48,8 @@ impl WorthJob for Export {
 }
 
 /// A scan of a quote, returned whole in the completion.
-#[derive(WorthSchema)]
-#[worth(entity = "desk.scan", answers = Briefing)]
+#[derive(WorthEntity)]
+#[worth(name = "desk.scan", answers = Briefing)]
 pub struct Scan {
     pub quote: EntityRef<Quote>,
     #[worth(evidence)]

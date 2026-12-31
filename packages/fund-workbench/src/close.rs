@@ -40,14 +40,14 @@ pub struct AccountingPeriod {
 )]
 pub struct PeriodQuote;
 /// Closing notes are part of the period's frozen disclosure class.
-#[derive(WorthSchema)]
-#[worth(entity = "fund.period_note", disclosed_with = AccountingPeriod)]
+#[derive(WorthEntity)]
+#[worth(name = "fund.period_note", disclosed_with = AccountingPeriod)]
 pub struct PeriodNote {
     pub period: EntityRef<AccountingPeriod>,
     pub text: Label<64>,
 }
 #[derive(WorthAction)]
-#[worth(action = "fund.annotate", writes(PeriodNote))]
+#[worth(name = "fund.annotate", writes(PeriodNote))]
 pub struct AnnotatePeriod {}
 
 #[derive(WorthAction)]

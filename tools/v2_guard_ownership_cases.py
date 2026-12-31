@@ -55,8 +55,8 @@ OWNERSHIP_CONTROLS = [
      "fn submit(session: &Session<P>) { session.report(1, sample)?; Session::report(session, 2, sample)?; }"}, None, ISSUE),
     consumer("public reviewed action", "use worth_query_host::RunKey;\n"
              "fn issue(s: &Session<P>, k: RunKey) { s.act_reviewed(head, k, id, None, f); }"),
-    consumer("public keyed run", "fn issue(key: RunKey) { Run::Keyed { key, request }; }"),
-    consumer("imported keyed run", "use worth_query_host::Run::Keyed; fn issue(key: RunKey) { Keyed { key, request }; }"),
+    consumer("public keyed run", "fn issue(key: RunKey) { Run::fresh(id, req).with_request_key(key); }"),
+    consumer("imported keyed run", "use worth_query_host::Run; fn issue(key: RunKey) { Run::fresh(id, req).with_request_key(key); }"),
     plant("graph subscription", "fn observe(graph: &mut Graph) { graph.subscribe(node)?; }"),
     plant("generic graph wake", "fn arm(g: &Graph, w: &Waker) { w.arm(g.next_wake()); }"),
     plant("comments and labels", 'fn label() { /* drive_effects */ let _ = "EffectState"; }'),

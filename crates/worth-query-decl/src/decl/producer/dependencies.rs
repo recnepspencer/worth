@@ -171,9 +171,14 @@ impl ProducerDecl {
     }
 
     /// Whether [`Self::read_set`] names `row`, decided at compile time.
-    pub(crate) const fn reads_row(&self, row: &str) -> bool {
+    pub const fn reads_row(&self, row: &str) -> bool {
         if let Some(subject) = self.subject
             && crate::names::same_name(subject.name(), row)
+        {
+            return true;
+        }
+        if let Some((rank, owner)) = self.rank
+            && Read::contains_row(&[Read::Rank(rank, owner)], row)
         {
             return true;
         }

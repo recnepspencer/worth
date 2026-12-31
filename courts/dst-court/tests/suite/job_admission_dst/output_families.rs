@@ -12,7 +12,7 @@ use worth_jobs::{
 };
 use worth_query_decl::{
     BlobField, EntityRef, EvidenceRef, FamilyAnswer, PartLayout, ProducerRefusal, PurposeId,
-    Timestamp, WorthProducer, WorthQuery, WorthSchema,
+    Timestamp, WorthEntity, WorthQuery, WorthRecipe,
 };
 use worth_query_host::{
     AnswerRejection, ArchivePlan, BackupArchive, BackupRequest, Confined, CursorKey, HomeConfig,
@@ -24,21 +24,21 @@ use worth_store::{FaultEffect, FaultPlan, StoragePolicy};
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 /// What a mesh is asked about: how many blocks it is to have.
-#[derive(WorthSchema)]
-#[worth(entity = "desk.model")]
+#[derive(WorthEntity)]
+#[worth(name = "desk.model")]
 pub struct Model {
     pub count: u32,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "desk.mesh_refusal")]
+#[worth(name = "desk.mesh_refusal")]
 pub enum Miscounted {
     #[worth(say = "{told} blocks were told, not the {asked} asked for")]
     Blocks { asked: u32, told: u32 },
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "desk.grid", question = EntityRef<Model>, evaluation = fresh, reads(Model::COUNT), memo(Model::COUNT),
+#[derive(WorthRecipe)]
+#[worth(name = "desk.grid", question = EntityRef<Model>,  reads(Model::COUNT), memo(Model::COUNT),
         output = u32, refusal = Miscounted)]
 pub struct Grid;
 
@@ -64,8 +64,8 @@ pub fn solved(asked: u32, told: u32) -> Result<(), AnswerRejection<Miscounted>> 
     Ok(())
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "desk.mesh", answers = Grid)]
+#[derive(WorthEntity)]
+#[worth(name = "desk.mesh", answers = Grid)]
 pub struct Mesh {
     pub model: EntityRef<Model>,
     #[worth(evidence)]
@@ -74,8 +74,8 @@ pub struct Mesh {
     pub count: Option<u32>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "desk.block", part_of = Mesh, key(step, region))]
+#[derive(WorthEntity)]
+#[worth(name = "desk.block", part_of = Mesh, key(step, region))]
 pub struct Block {
     pub mesh: EntityRef<Mesh>,
     pub step: u32,
@@ -96,10 +96,10 @@ impl FamilyAnswer for Mesh {
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "desk.meshes", from = Mesh, ability = Read, order_by(model))]
+#[worth(name = "desk.meshes", from = Mesh, ability = Read, order_by(model))]
 pub struct Meshes;
 #[derive(WorthQuery)]
-#[worth(query = "desk.blocks", from = Block, ability = Read, order_by(step, region))]
+#[worth(name = "desk.blocks", from = Block, ability = Read, order_by(step, region))]
 pub struct Blocks;
 
 pub struct Solve;

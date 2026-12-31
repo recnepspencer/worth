@@ -11,7 +11,7 @@ use worth_jobs::{
 };
 use worth_query_decl::{
     BlobField, EntityRef, EvidenceRef, FamilyAnswer, InlineBytes, PartLayout, ProducerRefusal,
-    PurposeId, WorthBinaryValue, WorthProducer, WorthQuery, WorthSchema,
+    PurposeId, WorthBinaryValue, WorthEntity, WorthQuery, WorthRecipe,
 };
 use worth_query_host::{
     AnswerRejection, Confined, ReclaimLimits, Run, Session, SnapshotRead, Standing, UploadedParts,
@@ -22,14 +22,14 @@ pub(super) type Body = InlineBytes<4194304>;
 
 /// What a solver is told: the tiles to solve, over the quote's files.
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "desk.cells")]
+#[worth(name = "desk.cells")]
 pub struct Cells {
     pub keys: Vec<u64>,
     pub files: Vec<BlobField<Sheet>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "desk.solve_refusal")]
+#[worth(name = "desk.solve_refusal")]
 pub enum Flawed {
     #[worth(say = "the solution is inactive")]
     Inactive,
@@ -37,8 +37,8 @@ pub enum Flawed {
     Hollow { key: u64 },
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "desk.grid", question = EntityRef<Quote>, evaluation = fresh, output = Cells, refusal = Flawed,
+#[derive(WorthRecipe)]
+#[worth(name = "desk.grid", question = EntityRef<Quote>,  output = Cells, refusal = Flawed,
         reads(Quote::{WANTED, FIRST, SECOND, SEALED}, Artifact::DATA, Restricted::DATA),
         memo(Quote::WANTED, Quote::FIRST, Quote::SECOND, Quote::SEALED, Artifact::DATA,
         Restricted::DATA))]
@@ -65,8 +65,8 @@ impl Grid {
 }
 
 /// A solved field, whose tiles come with it.
-#[derive(WorthSchema)]
-#[worth(entity = "desk.field", answers = Grid)]
+#[derive(WorthEntity)]
+#[worth(name = "desk.field", answers = Grid)]
 pub struct Field {
     pub quote: EntityRef<Quote>,
     #[worth(evidence)]
@@ -75,8 +75,8 @@ pub struct Field {
     pub active: Option<bool>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "desk.tile", part_of = Field, key(key))]
+#[derive(WorthEntity)]
+#[worth(name = "desk.tile", part_of = Field, key(key))]
 pub struct Tile {
     pub owner: EntityRef<Field>,
     pub key: u64,
@@ -111,11 +111,11 @@ pub(super) fn tiled(
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "desk.fields", from = Field, ability = Read, order_by(quote))]
+#[worth(name = "desk.fields", from = Field, ability = Read, order_by(quote))]
 pub struct Fields;
 
 #[derive(WorthQuery)]
-#[worth(query = "desk.tiles", from = Tile, ability = Read, order_by(key))]
+#[worth(name = "desk.tiles", from = Tile, ability = Read, order_by(key))]
 pub struct Tiles;
 
 pub struct Solve;

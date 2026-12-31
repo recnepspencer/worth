@@ -32,7 +32,8 @@ use std::sync::Arc;
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
-    EntityDecl, EntityRef, ProducerDecl, ProgramDecl, SettledProducer, WorthEntity, WorthSubject,
+    lowering::ProducerDecl, EntityDecl, EntityRef, ProgramDecl, SettledProducer, WorthEntity,
+    WorthSubject,
 };
 use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, ProducerDefect, ProducerLabel, Refusal,
@@ -71,7 +72,7 @@ struct Registration {
     /// The exact declaration of the subject entity, which the program
     /// must declare identically.
     subject: EntityDecl,
-    group: Option<(TypeId, worth_query_decl::GroupDecl)>,
+    group: Option<(TypeId, worth_query_decl::lowering::GroupDecl)>,
     run: Run,
 }
 
@@ -114,11 +115,11 @@ impl Default for SettlementBindings {
 }
 
 impl SettlementBindings {
-    pub fn register_reductions<P: worth_query_decl::ProgramScope>(&mut self) {
+    pub fn register_reductions<P: worth_query_decl::lowering::ProgramScope>(&mut self) {
         P::register_reductions(&mut self.reductions);
     }
 
-    pub fn bind(&mut self, binding: worth_query_decl::RuleBinding) {
+    pub fn bind(&mut self, binding: worth_query_decl::lowering::RuleBinding) {
         self.rules.bind(binding);
     }
 
@@ -246,7 +247,12 @@ impl SettlementBindings {
                 parts
                     .folds
                     .iter()
-                    .filter(|f| matches!(f.mode(), worth_query_decl::FoldMode::Releases { .. }))
+                    .filter(|f| {
+                        matches!(
+                            f.mode(),
+                            worth_query_decl::lowering::FoldMode::Releases { .. }
+                        )
+                    })
                     .map(|f| f.name()),
             )
             .chain(parts.path_producers.iter().map(|path| path.name()))
@@ -285,13 +291,13 @@ impl SettlementBindings {
 mod output;
 
 fn lower_components(
-    decl: worth_query_decl::ComponentDecl,
+    decl: worth_query_decl::lowering::ComponentDecl,
     program: &ProgramDecl,
     layouts: &BTreeMap<TableId, EntityLayout>,
     member: &EntityLayout,
     owner: TableId,
 ) -> Result<worth_relational::ComponentInputs, Error> {
-    use worth_query_decl::ComponentJoin;
+    use worth_query_decl::lowering::ComponentJoin;
     let mut inputs = worth_relational::ComponentInputs {
         prescribed: decl
             .prescribed

@@ -2,10 +2,12 @@
 //! from extracting a cloneable pin out of a borrowed preview.
 use worth_id::{EntityId, ScopeKey, Stamp};
 use worth_query_decl::{
-    lowering::AllOpen, lowering::BlobSlot, CheckVerdict, Declares, Disclosed, Entity, EntityRef, FieldRef,
-    FormulaField, GroupRef, Index, IndexProbe, Naming, Producer, Query, Record, Reduced, Reduction,
-    Relation, SettledProducer, lowering::SplitsWith, WorthAspect, WorthCheck, WorthEntity, WorthIndex,
-    WorthNameDiscriminator, WorthProjection, WorthQuery, WorthReduction, WorthRelation, WorthRow,
+    lowering::{AllOpen, BlobSlot, ClassChild, EndRef, SplitsWith},
+    CheckVerdict, Declares, Disclosed, Entity, EntityRef, FieldRef, FieldType, FormulaField,
+    GroupRef, Index, IndexProbe, Naming, PairProducer, Producer, Query, Record, Reduced, Reduction,
+    Relation, SettledProducer, WorthAspect, WorthCheck, WorthEntity, WorthIndex,
+    WorthNameDiscriminator, WorthPairProducer, WorthProjection, WorthQuery, WorthReduction,
+    WorthRelation, WorthRow, WorthSettledRow,
 };
 use worth_relational::{
     EdgeDirection, EntityLineage, EntityName, NameSelection, PageRoutes, ResolvedName, WalkLimit,
@@ -22,16 +24,14 @@ use super::{
     pairs::{PairsOf, Side},
     NeighborBatch, PinnedSnapshot, SettledPage, Walk,
 };
-
 use neighborhood::neighborhood;
-use worth_query_decl::{lowering::EndRef, FieldType, PairProducer, WorthPairProducer, WorthSettledRow};
 
 /// Disclosed reads common to a published pin and a borrowed settled preview.
 /// A preview cannot be cloned, persisted or used to read live lease state.
 // v2-guard: law-trait
 pub trait SnapshotRead<P>: source::Source<P> {
     /// Look up an owner-relative occurrence. Invisible and absent children coincide.
-    fn get_child<E: worth_query_decl::lowering::ClassChild>(
+    fn get_child<E: ClassChild>(
         &self,
         owner: EntityRef<E::Owner>,
         key: &[u8],

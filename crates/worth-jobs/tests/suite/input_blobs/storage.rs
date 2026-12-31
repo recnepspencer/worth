@@ -283,8 +283,8 @@ fn only_the_declared_purpose_can_capture_a_field_and_replay_it_from_the_journal(
     Ok(())
 }
 
-#[derive(worth_query_decl::WorthSchema)]
-#[worth(entity = "desk.restricted")]
+#[derive(worth_query_decl::WorthEntity)]
+#[worth(name = "desk.restricted")]
 pub struct Restricted {
     pub label: u64,
     #[worth(sensitive)]

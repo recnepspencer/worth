@@ -12,7 +12,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use worth_home::ReleaseFence;
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_query_decl::FieldId;
+use worth_query_decl::lowering::FieldId;
 use worth_relational::{AttemptScope, EdgeDiff, FieldMerge, ReadView, Reader, RowDiff};
 use worth_store::BlobStore;
 

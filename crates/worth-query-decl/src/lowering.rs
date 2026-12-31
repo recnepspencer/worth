@@ -3,14 +3,14 @@ pub use crate::answer::{AnswerOrigin, ByJob, JobAnswered, RefusalOf};
 pub use crate::decl::{
     admit_written, reads_itself, AbilitySetDecl, ActionDecl, ActionWrite, AdmitsReader, AllOpen,
     Authored, BranchPattern, BranchRead, BranchRuleDecl, ClassChild, ClassifiedInputs,
-    ComponentDecl, ComponentJoin,
-    Composes, DisclosedWith, EffectDecl, Emits, Emitted, Expiring, ExtractFn, ExtractorDecl,
-    Formula, FormulaCause, FormulaRead, FormulaRefusal, GroupDecl, IdentifiableRelation, IndexDecl,
-    IndexKind, KeyDecl, KeyLife, LinkedInput, ManualCondition, MemoFootprint, NameField, OneOfDecl,
-    Openness, OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp, Permanent, PlatformRecord,
-    ProducerDecl, ProducerRef, QueryAuthority, QueryDecl, QueryParam, RankOrder, ReachDecl, Reads,
-    RecordAccess, RecordDecl, RecordExpiry, RecordPlacement, ReductionDecl, RelationDecl,
-    Reproducibility, RowScope, SharedDecl, SplitsWith, UniqueDecl, WritableField, WritesField,
+    ComponentDecl, ComponentJoin, Composes, DisclosedWith, EffectDecl, Emits, Emitted, Expiring,
+    ExtractFn, ExtractorDecl, Formula, FormulaCause, FormulaRead, FormulaRefusal, GroupDecl,
+    IdentifiableRelation, IndexDecl, IndexKind, KeyDecl, KeyLife, LinkedInput, ManualCondition,
+    MemoFootprint, NameField, OneOfDecl, Openness, OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp,
+    Permanent, PlatformRecord, ProducerDecl, ProducerRef, QueryAuthority, QueryDecl, QueryParam,
+    RankOrder, ReachDecl, Reads, RecordAccess, RecordDecl, RecordExpiry, RecordPlacement,
+    ReductionDecl, RelationDecl, Reproducibility, RowScope, SharedDecl, SplitsWith, UniqueDecl,
+    WritableField, WritesField,
 };
 pub use crate::field::{
     decode_atomic, encode_atomic, AdmittedIn, BlobSlot, ElementKeys, MultikeyField, Ordinary,

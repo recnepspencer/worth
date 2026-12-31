@@ -77,7 +77,7 @@ impl<'a, P, A> Draft<'a, P, A> {
     #[inline]
     pub fn subaction<B: worth_query_decl::WorthAction>(&mut self) -> Draft<'_, P, B>
     where
-        A: worth_query_decl::Composes<B>,
+        A: worth_query_decl::lowering::Composes<B>,
     {
         self.reborrow()
     }

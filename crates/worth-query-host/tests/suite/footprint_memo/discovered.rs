@@ -52,6 +52,8 @@ pub enum Tally {
     Drawing(EntityRef<Vault>, u64) = 6,
     /// What the audit makes of these links, or seven where it fails.
     Audited(Id) = 7,
+    /// Number of paths of length two, including paths with shared ends.
+    TwoHops(Id) = 8,
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
@@ -117,6 +119,13 @@ fn held(disk: &RamDisk) -> (Home<Parts>, Interlude) {
                     value(*target)? + value(*other)? + 2 * ids.len() as u64
                 }
                 Tally::Keyed(owner) => u64::from(c.get_child::<Child>(*owner, b"x")?.is_some()),
+                Tally::TwoHops(root) => {
+                    let mut paths = 0;
+                    for owner in c.neighbors::<Link>(*root, 64)? {
+                        paths += c.neighbors::<Link>(owner, 8)?.len() as u64;
+                    }
+                    paths
+                }
                 Tally::Incoming(to) => {
                     let mut total = 0;
                     for id in c.neighbors_in::<Link>(*to, 8)? {
@@ -168,6 +177,7 @@ fn held(disk: &RamDisk) -> (Home<Parts>, Interlude) {
             | Tally::Keyed(_)
             | Tally::Incoming(_)
             | Tally::Drawing(..)
+            | Tally::TwoHops(_)
             | Tally::Audited(_)) => unreachable!("{other:?}"),
         });
     (home.open().unwrap().0, interlude)

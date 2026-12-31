@@ -5,9 +5,8 @@ use super::{
 use fund_workbench::*;
 use worth_jobs::ReadPin;
 use worth_query_decl::{Answer, EntityRef, GroupRef, Label, NameStanding, Reduced};
-use worth_query_host::SnapshotRead;
 use worth_query_host::{
-    CancellationSource, Error, Home, LandingOutcome, PinnedSnapshot, Run, Standing,
+    CancellationSource, Error, Home, LandingOutcome, PinnedSnapshot, Run, SnapshotRead, Standing,
 };
 
 fn consolidate(s: &User, m: &Market, t: EntityRef<Trade>) -> Result {
@@ -36,7 +35,7 @@ fn consolidate(s: &User, m: &Market, t: EntityRef<Trade>) -> Result {
     )?;
     check(NameStanding::Choose, 2)?;
     let child = lot_name(s, 8)?;
-    s.act::<BookHedge, _>(Run::Fresh, pick.id(), None, |d| {
+    s.act(Run::fresh(pick.id(), BookHedge {}), |d, _| {
         d.set(pick, Hedge::TARGET_LOT, child)
     })?
     .executed()?;
@@ -67,12 +66,12 @@ fn what_if(h: &Home<FundProgram>, s: &User, t: EntityRef<Trade>) -> Result {
         let count = || {
             h.diagnostics()
                 .question_stats::<Blotter>(&pin, None)
-                .map(|x| x.executions)
+                .map(|x| x.settlement.executions)
         };
         let before = count()?;
         let answer = pin
             .compute_job(budget(), CancellationSource::new().token())?
-            .run(|j| h.memo_writer().ask::<Blotter>(j, &t))?
+            .run(|j| h.memo_writer().persist_answer::<Blotter>(j, &t))?
             .0;
         assert_eq!(answer, Answer::Answered(4200));
         Ok(count()? - before)
@@ -124,7 +123,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
         assert!(matches!(
             actor
                 .pin()?
-                .reduced::<DeskNav>(&GroupRef::new(m.desk, (m.desk,)))?,
+                .reduction::<DeskNav>(&GroupRef::new(m.desk, (m.desk,)))?,
             Reduced::Undisclosed
         ));
     }
@@ -133,9 +132,9 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
         return Err("missing VaR".into());
     };
     super::value_at_risk::reference_losses(4000, 10_000, current.value())?;
-    let before = home.storage().blob_reads();
+    let before = home.blob_reads();
     let part = pin.part::<VarScenarioSliceRow>(run, (10, 299))?;
-    assert_eq!(home.storage().blob_reads() - before, 1);
+    assert_eq!(home.blob_reads() - before, 1);
     assert_eq!(
         (part.path_count, part.question, part.quantile_bucket),
         (34, current.value().question, 299)
@@ -152,7 +151,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
     );
     let period = begin_period(&desk, run, q, Label::new("December")?)?;
     let (note, _) = desk
-        .act::<AnnotatePeriod, _>(Run::Fresh, period.id(), None, |d| {
+        .act(Run::fresh(period.id(), AnnotatePeriod {}), |d, _| {
             d.insert(PeriodNote {
                 period,
                 text: Label::new("reconciled")?,
@@ -160,7 +159,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
         })?
         .executed()?;
     let signoff = reviewed(&risk, period, 4000, 17)?;
-    let plan = desk.preview_action(period.id(), CloseAccountingPeriod { signoff })?;
+    let plan = desk.plan_action(period.id(), CloseAccountingPeriod { signoff })?;
     a.branches().approve(plan.proposal())?;
     assert_eq!(
         close_period(&desk, &plan)
@@ -178,7 +177,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
     }
     let january = desk
         .pin()?
-        .reduced::<DeskNav>(&GroupRef::new(m.buyer, (m.buyer,)))?;
+        .reduction::<DeskNav>(&GroupRef::new(m.buyer, (m.buyer,)))?;
     assert!(matches!(january,Reduced::Complete(sum) if sum.total()==Some((500,5000))));
     let approvals = desk.approval_readiness(plan.proposal())?;
     let [(_, votes)] = approvals.approvals.as_slice() else {
@@ -191,7 +190,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
     close_period(&desk, &plan)?.executed()?;
     assert_eq!(desk.pin()?.row(period)?.state, PeriodState::Closed);
     assert!(matches!(
-        desk.act::<AnnotatePeriod, _>(Run::Fresh, note.id(), None, |d| d.set(
+        desk.act(Run::fresh(note.id(), AnnotatePeriod {}), |d, _| d.set(
             note,
             PeriodNote::TEXT,
             Label::new("changed")?

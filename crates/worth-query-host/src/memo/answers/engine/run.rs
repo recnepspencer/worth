@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
 use worth_exec::{ChargedBytes, Work};
-use worth_query_decl::{ProducerDecl, Reproducibility};
+use worth_query_decl::{lowering::ProducerDecl, lowering::Reproducibility};
 use worth_relational::{DirectDisclosure, RecordedRead};
 use worth_value::Value;
 

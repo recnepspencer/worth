@@ -325,7 +325,7 @@ fn preview_and_recovery_admit_many_individually_bounded_emissions() {
             for key in 0..8 {
                 reads.emit(
                     CHILD,
-                    InlineBytes::try_new(vec![key]).unwrap(),
+                    worth_value::RawBytes::try_new(vec![key]).unwrap(),
                     vec![(DATA, vec![Value::Bool(key == 7); WIDTH])],
                 )?;
             }

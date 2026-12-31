@@ -65,23 +65,23 @@ fn assembly_refuses_duplicate_ranks_unregistered_relations_and_wrong_endpoints()
         TopologicalRank::new(Task::POSITION, &Before::RELATION, &[Precedes::RELATION]);
     let parts = Schedule::PARTS;
     for invalid in [
-        worth_query_decl::ProgramParts {
+        worth_query_decl::lowering::ProgramParts {
             topological_ranks: &[RULE, RULE],
             ..parts
         },
-        worth_query_decl::ProgramParts {
+        worth_query_decl::lowering::ProgramParts {
             topological_ranks: &[WRONG],
             ..parts
         },
-        worth_query_decl::ProgramParts {
+        worth_query_decl::lowering::ProgramParts {
             topological_ranks: &[WRONG_OWNER],
             ..parts
         },
-        worth_query_decl::ProgramParts {
+        worth_query_decl::lowering::ProgramParts {
             relations: &[Member::RELATION, Before::RELATION],
             ..parts
         },
-        worth_query_decl::ProgramParts {
+        worth_query_decl::lowering::ProgramParts {
             producers: &[],
             ..parts
         },

@@ -157,7 +157,7 @@ impl<C> Clone for Departure<C> {
     }
 }
 impl<C> Departure<C> {
-    pub(super) fn admit(&self, field: d::FieldId) -> Result<(), ProducerStop> {
+    pub(super) fn admit(&self, field: d::lowering::FieldId) -> Result<(), ProducerStop> {
         let refused = crate::kernel::read_refused(
             self.failed.get().is_some(),
             self.allowed.binary_search(&Op::Departing(field)).is_ok(),
@@ -192,13 +192,13 @@ impl<C> ProducerReads<'_, C> {
     /// Restrict a helper to its explicitly included set.
     pub fn scoped<S: WorthReadSet>(&mut self) -> ProducerReads<'_, S>
     where
-        C: d::Includes<S>,
+        C: d::lowering::Includes<S>,
     {
         self.reborrow()
     }
     pub fn earlier(&mut self) -> EarlierReads<'_, C>
     where
-        C: d::Ranked,
+        C: d::lowering::Ranked,
     {
         EarlierReads(self.reborrow())
     }
@@ -276,14 +276,14 @@ impl<C> ProducerReads<'_, C> {
     /// writer still tracks its own reads. The evaluator gets no read handle.
     pub fn shared<Q: d::WorthShared>(&mut self, input: &Q) -> Result<Q::Output, ProducerStop>
     where
-        C: SettledProducer + d::Shares<Q>,
+        C: SettledProducer + d::lowering::Shares<Q>,
     {
         self.ordinary(Op::Work, None, |r| r.shared(input))
     }
 
     pub fn rank(&mut self) -> Result<Option<u64>, ProducerStop>
     where
-        C: d::Ranked,
+        C: d::lowering::Ranked,
     {
         self.ordinary(Op::Rank, None, |r| r.rank())
     }
@@ -291,7 +291,7 @@ impl<C> ProducerReads<'_, C> {
 impl<C> EarlierReads<'_, C> {
     pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, ProducerStop>
     where
-        C: d::EarlierPresence<E>,
+        C: d::lowering::EarlierPresence<E>,
     {
         self.0
             .ordinary(Op::EarlierPresence(E::ROW_NAME), Some(id.id()), |r| {
@@ -311,7 +311,7 @@ impl<C> EarlierReads<'_, C> {
         probe: &IndexProbe,
     ) -> Result<Vec<EntityRef<I::On>>, ProducerStop>
     where
-        C: d::ProbesEarlier<I>,
+        C: d::lowering::ProbesEarlier<I>,
     {
         self.0
             .ordinary(Op::EarlierProbe(I::INDEX.name()), None, |r| {
@@ -323,7 +323,7 @@ impl<C> EarlierReads<'_, C> {
         id: impl d::SubjectRef<P, d::Producer, Subject = P::Subject>,
     ) -> Result<Option<P::Output>, ProducerStop>
     where
-        C: d::UsesEarlier<P>,
+        C: d::lowering::UsesEarlier<P>,
     {
         self.0
             .ordinary(Op::EarlierOutput(P::PRODUCER.name()), None, |r| {

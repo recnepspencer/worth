@@ -291,8 +291,8 @@ impl<P> Session<P> {
     /// ```
     /// # use worth_query_decl::*;
     /// # use worth_query_host::{Acted, Error, ReviewedHead, RunKey, Session};
-    /// # #[derive(WorthSchema)] #[worth(entity="fund.signoff")] pub struct Signoff { pub approved: bool }
-    /// # #[derive(WorthAction)] #[worth(action="fund.record", basis=reviewed, writes(Signoff))]
+    /// # #[derive(WorthEntity)] #[worth(name="fund.signoff")] pub struct Signoff { pub approved: bool }
+    /// # #[derive(WorthAction)] #[worth(name="fund.record", basis=reviewed, writes(Signoff))]
     /// # pub struct Record { pub signoff: EntityRef<Signoff> }
     /// # worth_program! {
     /// #    pub struct Fund; name:"fund.program",entities:[Signoff],actions:[Record],

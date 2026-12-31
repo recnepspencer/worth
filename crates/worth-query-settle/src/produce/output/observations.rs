@@ -1,6 +1,6 @@
 //! Select the suppliers and rank reach of each tracked dependency.
 use super::{aspect_id, reads, Error, ProgramDecl, SettlementBindings, TableId};
-use worth_query_decl::{ClassifiedInputs, ProducerDecl, Read};
+use worth_query_decl::{lowering::ClassifiedInputs, lowering::ProducerDecl, Read};
 use worth_relational::{EdgeDirection, Observed, Reach};
 
 pub(super) struct ProducerDependencies {
@@ -90,7 +90,7 @@ impl SettlementBindings {
                     let computed = layout
                         .fields()
                         .get(field.index())
-                        .is_some_and(worth_query_decl::FieldDecl::is_computed);
+                        .is_some_and(worth_query_decl::lowering::FieldDecl::is_computed);
                     observations.push((Observed::Aspect(id), reach(computed)));
                 }
                 for clause in &inputs.manifest {

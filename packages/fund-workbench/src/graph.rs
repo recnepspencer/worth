@@ -300,21 +300,21 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
             Ok(u64::try_from(r.members(&c)?.len()).map_err(|_| RiskRefusal::Overflow)?)
         })
         .produce_rows::<PayLeg>(|r, t, rows| {
-            let key = LotKey(r.field(t, FxSwap::NUMBER)?);
-            let cents = r.field(t, FxSwap::PAY_CENTS)?;
+            let key = LotKey(r.read_field(t, FxSwap::NUMBER)?);
+            let cents = r.read_field(t, FxSwap::PAY_CENTS)?;
             let counter = rows.target::<ReceiveLeg>(key)?.into();
             rows.put(key, NewSwapLeg { cents, counter })?;
             Ok(cents)
         })
         .produce_rows::<Receive>(|r, t, rows| {
-            let key = LotKey(r.field(t, FxSwap::NUMBER)?);
-            let cents = r.field(t, FxSwap::RECEIVE_CENTS)?;
+            let key = LotKey(r.read_field(t, FxSwap::NUMBER)?);
+            let cents = r.read_field(t, FxSwap::RECEIVE_CENTS)?;
             let counter = rows.target::<SwapLeg>(key)?.into();
             rows.put(key, NewReceiveLeg { cents, counter })?;
             Ok(cents)
         })
         .recipe::<Blotter>(|r, t| {
-            r.produced::<crate::TradeSettle, _>(*t)?
+            r.output::<crate::TradeSettle>(*t)?
                 .ok_or(Refused(RiskRefusal::Missing))
         })
         .recipe::<FxBandQuestion>(|r, q| {
@@ -330,7 +330,7 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
                 .field(*q, DealerQuote::CURRENCY)?
                 .present()
                 .ok_or(Refused(RiskRefusal::Missing))?;
-            let nav = amount(r.reduced::<DeskNav>(&GroupRef::new(desk, (desk,)))?)?;
+            let nav = amount(r.reduction::<DeskNav>(&GroupRef::new(desk, (desk,)))?)?;
             // The band consists of all rates yielding the same USD cent.
             // Convert the exact aggregate once, before the memo cutoff.
             desk_mark(nav, base.as_str(), fx).map_err(Refused)
@@ -349,7 +349,7 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
                 .field(*root, Portfolio::ROOT)?
                 .present()
                 .ok_or(Refused(RiskRefusal::Missing))?;
-            let mut total = amount(r.folded::<LookThroughExposure>(node)?)?;
+            let mut total = amount(r.fold::<LookThroughExposure>(node)?)?;
             let quotes = r.neighbors::<Prices>(*root, 4096)?;
             let mut expiry = None;
             for reply in r.ask_each::<DeskMarkToMarketQuestion>(&quotes)? {

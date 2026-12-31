@@ -117,7 +117,7 @@ fn a_callback_field_cannot_decide_a_join() {
         pair.left = ByOffset::INDEX;
         pair
     };
-    let parts = worth_query_decl::ProgramParts {
+    let parts = worth_query_decl::lowering::ProgramParts {
         pair_producers: &[BAD, Show::PAIRS],
         ..Tree::PARTS
     };

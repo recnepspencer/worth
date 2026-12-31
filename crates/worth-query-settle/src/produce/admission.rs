@@ -10,7 +10,7 @@ impl SettlementBindings {
         program: &ProgramDecl,
         decl: &ProducerDecl,
         subject: &EntityDecl,
-        inputs: &worth_query_decl::ClassifiedInputs,
+        inputs: &worth_query_decl::lowering::ClassifiedInputs,
     ) -> Result<(), Error> {
         let name = decl.name();
         // Only reads_earlier requires an emitted supplier. A prefix

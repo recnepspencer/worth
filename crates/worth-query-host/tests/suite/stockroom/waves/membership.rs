@@ -190,19 +190,16 @@ fn cross_group_targets_see_only_their_own_departing_image() {
 fn departing_grants_no_current_value_cycle() {
     use worth_query_decl::{ProgramDecl, WorthProgram};
     #[derive(WorthProducer)]
-    #[worth(producer="stock.cyclic",subject=Loads,emits(Manifest),
+    #[worth(name="stock.cyclic",subject=Loads,emits(Manifest),
         reads(Manifest::TOTAL),departing(Manifest::TOTAL))]
     struct Cyclic;
-    let parts = worth_query_decl::ProgramParts {
-        producers: &[
-            Units::PRODUCER,
-            Issue::PRODUCER,
-            Count::PRODUCER,
-            InZone::PRODUCER,
-            Cyclic::PRODUCER,
-        ],
-        ..Dispatch::PARTS
-    };
+    let parts = Dispatch::PARTS.producers(&[
+        Units::PRODUCER,
+        Issue::PRODUCER,
+        Count::PRODUCER,
+        InZone::PRODUCER,
+        Cyclic::PRODUCER,
+    ]);
     let error = ProgramDecl::assemble("stock.dispatching", 1, &parts)
         .err()
         .unwrap();

@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use worth_query_decl::{
-    Declares, EndRef, EntityRef, FieldType, Index, IndexProbe, PairProducer, Query, QueryParam,
-    WorthEntity, WorthIndex, WorthPairProducer, WorthQuery, WorthRow,
+    lowering::EndRef, lowering::QueryParam, Declares, EntityRef, FieldType, Index, IndexProbe,
+    PairProducer, Query, WorthEntity, WorthIndex, WorthPairProducer, WorthQuery, WorthRow,
 };
 use worth_relational::{FieldSelection, ReadView, RecordedRead as Read, WatchFootprint};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};

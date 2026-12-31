@@ -192,15 +192,12 @@ mod payloads {
 
     #[test]
     fn structural_children_reject_text_bytes_and_weak_references_on_outgoing_edges() {
-        let parts = ProgramParts {
-            entities: &[
-                PickList::ENTITY,
-                PickLine::ENTITY,
-                Bin::ENTITY,
-                Vendor::ENTITY,
-            ],
-            ..ProgramParts::EMPTY
-        };
+        let parts = ProgramParts::new().entities(&[
+            PickList::ENTITY,
+            PickLine::ENTITY,
+            Bin::ENTITY,
+            Vendor::ENTITY,
+        ]);
         for (relations, name, field) in [
             (
                 &[PicksFrom::RELATION, TextNote::RELATION],

@@ -78,12 +78,10 @@ const RELATIONS: &[RelationDecl] = &[Adjacent::RELATION];
 
 fn with(scheme: NamingSchemeDecl) -> ProgramParts {
     let naming: &'static [NamingSchemeDecl] = Box::leak(Box::new([scheme]));
-    ProgramParts {
-        entities: ENTITIES,
-        relations: RELATIONS,
-        naming,
-        ..ProgramParts::EMPTY
-    }
+    ProgramParts::new()
+        .entities(ENTITIES)
+        .relations(RELATIONS)
+        .naming(naming)
 }
 
 #[test]

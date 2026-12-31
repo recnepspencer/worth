@@ -219,6 +219,17 @@ impl From<worth_query_settle::SettleError> for Error {
                 Self::UnlawfulSummary { reduction, law }
             }
             SettleError::Schema { producer, root } => Self::Schema { producer, root },
+            SettleError::EmissionOwner {
+                producer,
+                table,
+                root,
+                required,
+            } => Self::EmissionOwner(Box::new(crate::EmissionOwner {
+                producer,
+                table,
+                root,
+                required,
+            })),
             SettleError::ReleaseUnavailable => Self::ReleaseUnavailable,
             SettleError::UnconfinedRead => Self::UnconfinedRead,
             SettleError::RecipeBinding { recipe } => Self::RecipeBinding { recipe },

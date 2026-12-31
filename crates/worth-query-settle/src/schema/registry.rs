@@ -1,8 +1,28 @@
+use std::collections::BTreeMap;
+
 use super::{
-    admit_scheme, AspectLayout, EntityLayout, Error, HomeLayout, Lowered, LoweredIndex,
+    AspectLayout, EntityLayout, Error, HomeLayout, Lowered, LoweredIndex, NamingSchemeDecl,
     ProgramDecl, QueryDecl, RowScope, SchemaAspectId, Settling, TableId, WorthEntity,
     WorthNamingScheme,
 };
+
+/// Each declared naming scheme's lowered id and declaration, by name.
+pub(crate) type Schemes = BTreeMap<&'static str, (u32, NamingSchemeDecl)>;
+
+/// The lowered id of `S`: a scheme the program declares exactly as `S`
+/// states it, naming `S::Target`. Every typed use of a scheme admits it
+/// here, so no witness names a scheme for an entity it does not name.
+pub(crate) fn admit_scheme<S: WorthNamingScheme>(schemes: &Schemes) -> Result<u32, Error>
+where
+    S::Target: WorthEntity,
+{
+    let name = S::SCHEME.name();
+    let target = <S::Target as WorthEntity>::ENTITY.name();
+    (schemes.get(name))
+        .filter(|(_, decl)| *decl == S::SCHEME && decl.entity() == target)
+        .map(|(id, _)| *id)
+        .ok_or(Error::Undeclared { name })
+}
 
 impl Lowered {
     /// The table and aspect producer `name`'s tier-one output settles in.
@@ -104,7 +124,7 @@ impl Lowered {
             .ok_or(Error::Undeclared { name })
     }
 
-    pub fn pick_scheme(&self, field: &worth_query_decl::FieldDecl) -> Result<u32, Error> {
+    pub fn pick_scheme(&self, field: &worth_query_decl::lowering::FieldDecl) -> Result<u32, Error> {
         field
             .name_scheme()
             .and_then(|s| self.schemes.get(s.name()))
@@ -117,5 +137,15 @@ impl Lowered {
         S::Target: WorthEntity,
     {
         admit_scheme::<S>(&self.schemes)
+    }
+
+    /// The aspect and position holding declared field `field` of the entity
+    /// in `table`: the field's own aspect, whose one field it is.
+    pub fn field_cell(
+        &self,
+        table: TableId,
+        field: usize,
+    ) -> Result<(worth_id::SchemaAspectId, usize), Error> {
+        Ok((self.layout(table)?.aspect_of(field)?, 0))
     }
 }

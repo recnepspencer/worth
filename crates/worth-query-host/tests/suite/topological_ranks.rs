@@ -171,7 +171,7 @@ fn topological_assembly_refuses_independently_disclosed_edges_and_owners() {
         &PrivateMember::RELATION,
         &[Before::RELATION, Precedes::RELATION],
     );
-    let parts = worth_query_decl::ProgramParts {
+    let parts = worth_query_decl::lowering::ProgramParts {
         relations: &[
             Member::RELATION,
             Before::RELATION,
@@ -183,11 +183,11 @@ fn topological_assembly_refuses_independently_disclosed_edges_and_owners() {
     };
     ProgramDecl::assemble(Schedule::NAME, 1, &parts).unwrap();
     let results = [
-        worth_query_decl::ProgramParts {
+        worth_query_decl::lowering::ProgramParts {
             topological_ranks: &[EDGE],
             ..parts
         },
-        worth_query_decl::ProgramParts {
+        worth_query_decl::lowering::ProgramParts {
             topological_ranks: &[OWNER_LINK],
             ..parts
         },

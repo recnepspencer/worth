@@ -1,8 +1,8 @@
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
-#[worth(key="fixture.ordinal",version=1,life=owner)]
+#[worth(name ="fixture.ordinal",version=1,life=owner)]
 pub struct Ordinal(pub i64);
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
-#[worth(key="fixture.plankey",version=1,life=owner)]
+#[worth(name ="fixture.plankey",version=1,life=owner)]
 pub struct PlanKey {
     pub group: u64,
     pub index: u64,

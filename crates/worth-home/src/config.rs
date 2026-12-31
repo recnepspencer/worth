@@ -86,10 +86,10 @@ impl HomeConfig {
     pub fn authentication(&self) -> Option<&worth_authz::AuthChallengePolicy> {
         self.fresh_auth.as_ref()
     }
-    /// Replace the store settings while retaining the home identity.
+    /// Replace the store settings while retaining the home identity and birth key source.
     #[must_use]
     pub fn storage(mut self, policy: worth_store::StoragePolicy) -> Self {
-        self.storage = StoreConfig::configured(self.storage.home(), policy);
+        self.storage = self.storage.with_policy(policy);
         self
     }
 

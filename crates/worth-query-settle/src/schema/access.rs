@@ -3,7 +3,7 @@ use super::entity::Owner;
 use super::{ClassSide, EntityLayout, FieldSlot, Lowered, SettledWork};
 use crate::Error;
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_decl::{FieldDecl, Formula};
+use worth_query_decl::{lowering::FieldDecl, lowering::Formula};
 use worth_relational::Schema;
 
 impl Lowered {

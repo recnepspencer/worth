@@ -94,11 +94,11 @@ fn assembly_rejects_a_reach_outside_the_installed_family() {
         &[AuthoredBefore::RELATION],
     )];
     for invalid in [
-        worth_query_decl::ProgramParts {
+        worth_query_decl::lowering::ProgramParts {
             topological_ranks: &[],
             ..parts
         },
-        worth_query_decl::ProgramParts {
+        worth_query_decl::lowering::ProgramParts {
             topological_ranks: PARTIAL,
             ..parts
         },

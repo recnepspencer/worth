@@ -3,7 +3,7 @@
 
 Models the registration of a required (tier-one) producer: the policy fold
 and its refusal when the program is assembled
-(`crates/worth-query-decl/src/program/storage/feeds.rs`, `fed`), its admission in
+(`crates/worth-query-decl/src/program/storage/dependencies.rs`, `fed`), its admission in
 `crates/worth-query-settle/src/produce/output.rs` (`SettlementBindings::output`) and
 `crates/worth-query-settle/src/produce/admission.rs` (`SettlementBindings::admit`), and the reads it is confined to
 (`crates/worth-query-settle/src/produce/reads.rs`, `Evaluation::layout`).
@@ -50,7 +50,7 @@ Assumptions:
 
 Modeled Rust paths:
   crates/worth-query-decl/src/program/storage.rs: check_storage
-  crates/worth-query-decl/src/program/storage/feeds.rs: fed
+  crates/worth-query-decl/src/program/storage/dependencies.rs: fed
   crates/worth-query-settle/src/produce/output.rs: SettlementBindings::output
   crates/worth-query-settle/src/produce/admission.rs: SettlementBindings::admit
   crates/worth-query-settle/src/produce/reads.rs: Evaluation::layout

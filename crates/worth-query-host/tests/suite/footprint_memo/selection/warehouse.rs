@@ -1,7 +1,8 @@
 use super::*;
+use worth_query_decl::{WorthQuestion, WorthRecipe, WorthRelation};
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.bin")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.bin")]
 pub struct Bin {
     #[worth(sensitive)]
     price: u64,
@@ -12,17 +13,17 @@ pub struct Bin {
     area: SpatialBox<2>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "stock.located", from = Item, to = Bin, max_out = 1)]
+#[derive(WorthRelation)]
+#[worth(name = "stock.located", from = Item, to = Bin, max_out = 1)]
 pub struct Located;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "stock.areas", on = Bin, spatial(area))]
+#[worth(name = "stock.areas", on = Bin, spatial(area))]
 pub struct Areas;
 
 /// Which price is wanted.
 #[derive(Clone, Copy, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "stock.priced")]
+#[worth(name = "stock.priced")]
 #[repr(u8)]
 pub enum Priced {
     /// The bins in the region.
@@ -40,7 +41,7 @@ impl WorthQuestion for Priced {}
 
 /// An item's quantity and tare, among this many rows.
 #[derive(Clone, Copy, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "stock.audited")]
+#[worth(name = "stock.audited")]
 pub struct Audited {
     item: Id,
     among: u64,
@@ -48,30 +49,30 @@ pub struct Audited {
 
 impl WorthQuestion for Audited {}
 
-#[derive(WorthProducer)]
-#[worth(producer="stock.price", evaluation=fresh, question=Priced, output=u64, memo(Bin::PRICE,Bin::AREA), reads(Bin::{PRICE, AREA}))]
+#[derive(WorthRecipe)]
+#[worth(name ="stock.price",  question=Priced, output=u64, memo(Bin::PRICE,Bin::AREA), reads(Bin::{PRICE, AREA}))]
 pub struct Price;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.qty", subject = Item, output=u64, linked(Located,Bin::QUANTITY), reads(Item::{SKU, TARE_GRAMS}))]
+#[worth(name ="stock.qty", subject = Item, output=u64, linked(Located,Bin::QUANTITY), reads(Item::{SKU, TARE_GRAMS}))]
 pub struct Qty;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.inventory", subject = Item, output=u64, linked(Located,Bin::COUNT), reads(Item::{SKU, TARE_GRAMS}))]
+#[worth(name ="stock.inventory", subject = Item, output=u64, linked(Located,Bin::COUNT), reads(Item::{SKU, TARE_GRAMS}))]
 pub struct Inventory;
 
-#[derive(WorthProducer)]
-#[worth(producer="stock.audit", evaluation=fresh, question=Audited, output=u64, reads(Item::{SKU, TARE_GRAMS}))]
+#[derive(WorthRecipe)]
+#[worth(name ="stock.audit",  question=Audited, output=u64, reads(Item::{SKU, TARE_GRAMS}))]
 pub struct Audit;
 
 #[derive(WorthAction)]
-#[worth(action = "stock.update", writes(Item, Bin, Located))]
+#[worth(name = "stock.update", writes(Item, Bin, Located))]
 pub struct Update {}
 
 worth_program! {
     pub struct Warehouse;
     name:"warehouse",entities:[Item,Bin],relations:[Located],indexes:[Areas],
-    actions:[Update],producers:[Price,Qty,Inventory,Audit],
+    actions:[Update],producers:[Qty,Inventory],recipes:[Price,Audit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -14,14 +14,14 @@ help: the trait `ReadAt<ReadSlot<_, 19>>` is not implemented for `Find`
    |          ^^^^^^^^^^^^^^^^^
    = note: required for `Find` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<_, 19>>`
    = note: required for `Find` to implement `ReadsPresence<_>`
-note: required by a bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::exists`
-  --> src/produce/dispatch/queries.rs
+note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::exists`
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/reads.rs
    |
    |     pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, ProducerStop>
    |            ------ required by a bound in this associated function
    |     where
    |         C: d::lowering::ReadsPresence<E>,
-   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::exists`
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::exists`
    = note: this error originates in the derive macro `WorthPairProducer` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: WitnessFields<Price> cannot check presence. Only ordinary reads(_::FIELD) grant exists
@@ -42,14 +42,14 @@ help: the trait `ReadAt<ReadSlot<_, 19, 0>>` is not implemented for `WitnessFiel
    | |_________________________________^
    = note: required for `WitnessFields<Price>` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<_, 19>>`
    = note: required for `WitnessFields<Price>` to implement `ReadsPresence<_>`
-note: required by a bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::exists`
-  --> src/produce/dispatch/queries.rs
+note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::exists`
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/reads.rs
    |
    |     pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, ProducerStop>
    |            ------ required by a bound in this associated function
    |     where
    |         C: d::lowering::ReadsPresence<E>,
-   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::exists`
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::exists`
 
 error[E0277]: Place cannot check presence. Only ordinary reads(_::FIELD) grant exists
   --> tests/suite/ui/witnessed_field_cannot_call_exists.rs:72:25
@@ -67,12 +67,12 @@ help: the trait `ReadAt<ReadSlot<_, 19, 0>>` is not implemented for `Place`
    |          ^^^^^^^^^^^^^^^^^
    = note: required for `Place` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<_, 19>>`
    = note: required for `Place` to implement `ReadsPresence<_>`
-note: required by a bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::exists`
-  --> src/produce/dispatch/queries.rs
+note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::exists`
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/reads.rs
    |
    |     pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, ProducerStop>
    |            ------ required by a bound in this associated function
    |     where
    |         C: d::lowering::ReadsPresence<E>,
-   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::exists`
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::exists`
    = note: this error originates in the derive macro `WorthPathProducer` (in Nightly builds, run with -Z macro-backtrace for more info)

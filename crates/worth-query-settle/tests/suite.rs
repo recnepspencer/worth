@@ -1,9 +1,9 @@
 //! Each installed program owns a single, scoped read fence.
-use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthSchema};
+use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthEntity};
 use worth_query_settle::{SettleError, SettlementBindings};
 
-#[derive(WorthSchema)]
-#[worth(entity = "inventory.part")]
+#[derive(WorthEntity)]
+#[worth(name = "inventory.part")]
 pub struct Part {
     pub quantity: i64,
 }

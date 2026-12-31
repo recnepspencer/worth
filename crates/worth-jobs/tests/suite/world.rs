@@ -13,7 +13,7 @@ use worth_jobs::{
 use worth_query_decl::{
     worth_program, Ability, BlobField, BranchAuthorization, Declares, EntityId, EntityRef,
     EvidenceRef, ProducerRefusal, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction,
-    WorthBinaryValue, WorthProducer, WorthQuery, WorthSchema,
+    WorthBinaryValue, WorthEntity, WorthQuery, WorthRecipe,
 };
 use worth_query_host::{
     AnswerRejection, ChargedBytes, Confined, CursorKey, Grant, GrantTarget, Home, HomeBuilder,
@@ -44,14 +44,14 @@ pub const LEASE: Duration = Duration::from_secs(60);
 
 /// What a file of the desk holds.
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "desk.sheet")]
+#[worth(name = "desk.sheet")]
 pub struct Sheet {
     pub pages: u32,
 }
 
 /// The tiles a solver is asked for.
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "desk.wanted")]
+#[worth(name = "desk.wanted")]
 pub struct Wanted {
     pub tiles: Vec<u64>,
 }
@@ -63,8 +63,8 @@ impl From<Vec<u64>> for Wanted {
 }
 
 /// A quote, with the files a worker needs to answer questions about it.
-#[derive(WorthSchema)]
-#[worth(entity = "desk.quote")]
+#[derive(WorthEntity)]
+#[worth(name = "desk.quote")]
 pub struct Quote {
     pub number: u64,
     pub wanted: Wanted,
@@ -80,21 +80,21 @@ pub struct Quote {
 
 /// What a renderer is told: the quote's number and its files.
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "desk.brief")]
+#[worth(name = "desk.brief")]
 pub struct Brief {
     pub quote: u64,
     pub files: Vec<BlobField<Sheet>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "desk.render_refusal")]
+#[worth(name = "desk.render_refusal")]
 pub enum Refused {
     #[worth(say = "quote {quote} was rendered as no pages")]
     Blank { quote: u64 },
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "desk.briefing", question = EntityRef<Quote>, evaluation = fresh, output = Brief, refusal = Refused,
+#[derive(WorthRecipe)]
+#[worth(name = "desk.briefing", question = EntityRef<Quote>,  output = Brief, refusal = Refused,
         reads(Quote::{NUMBER, FIRST, SECOND, SEALED}, Artifact::DATA, Restricted::DATA),
         memo(Quote::NUMBER, Quote::FIRST, Quote::SECOND, Quote::SEALED, Artifact::DATA,
         Restricted::DATA))]
@@ -145,8 +145,8 @@ impl Briefing {
 }
 
 /// A rendering someone asked for, and its page count once it came back.
-#[derive(WorthSchema)]
-#[worth(entity = "desk.rendering", answers = Briefing)]
+#[derive(WorthEntity)]
+#[worth(name = "desk.rendering", answers = Briefing)]
 pub struct Rendering {
     pub quote: EntityRef<Quote>,
     #[worth(evidence)]
@@ -156,13 +156,13 @@ pub struct Rendering {
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "desk.renderings", from = Rendering, ability = Read, order_by(quote))]
+#[worth(name = "desk.renderings", from = Rendering, ability = Read, order_by(quote))]
 pub struct Renderings;
 
 /// Asks for a job's answer and dispatches it in the same commit.
 #[derive(WorthAction)]
 #[worth(
-    action = "desk.request",
+    name = "desk.request",
     writes(Rendering, Field, Scan, JobRun),
     effect = external
 )]
@@ -170,10 +170,7 @@ pub struct Request {}
 
 /// Edits the desk's own rows.
 #[derive(WorthAction)]
-#[worth(
-    action = "desk.edit",
-    writes(Quote, Artifact, Restricted, Worker, Tile)
-)]
+#[worth(name = "desk.edit", writes(Quote, Artifact, Restricted, Worker, Tile))]
 pub struct Edit {}
 
 worth_program! {
@@ -185,7 +182,7 @@ worth_program! {
     queries: [Renderings,Fields,Tiles],
     actions: [Request, Edit, Print],
     policies: [super::staging_races::Conditional, super::staging_races::OptionalVote, super::staging_races::Reviewed],
-    producers: [Briefing, Grid],
+    recipes: [Briefing, Grid],
     effects: [
         JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>,JobDispatch<Proof>,
         JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>, JobDispatch<Unlimited>,
@@ -193,14 +190,14 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "desk.print_case")]
+#[derive(WorthEntity)]
+#[worth(name = "desk.print_case")]
 pub struct PrintCase {
     rendering: worth_query_decl::AnswerRef<Rendering>,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "desk.print_case_of", evaluation = fresh, required, reads(Rendering::QUOTE), case = PrintCase)]
+#[derive(worth_query_decl::WorthApprovalCase)]
+#[worth(name = "desk.print_case_of", reads(Rendering::QUOTE), subject = Rendering, output = PrintCase)]
 pub struct PrintCaseOf;
 
 const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
@@ -210,7 +207,7 @@ const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLea
 };
 
 #[derive(WorthAction)]
-#[worth(action = "desk.print", writes(Quote::WANTED), quorum = REVIEW, approves = PrintCaseOf)]
+#[worth(name = "desk.print", writes(Quote::WANTED), quorum = REVIEW, approves = PrintCaseOf)]
 pub struct Print {
     pub rendering: EntityRef<Rendering>,
 }

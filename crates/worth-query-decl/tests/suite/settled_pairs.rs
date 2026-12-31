@@ -79,10 +79,7 @@ const fn joined(left: IndexDecl, right: IndexDecl) -> PairDecl {
 }
 
 fn refused(pairs: &'static [PairDecl], why: &str) {
-    let parts = worth_query_decl::ProgramParts {
-        pair_producers: pairs,
-        ..Floor::PARTS
-    };
+    let parts = Floor::PARTS.pair_producers(pairs);
     let error = ProgramDecl::assemble(Floor::NAME, 1, &parts).unwrap_err();
     assert!(error.to_string().contains(why), "{error}");
 }

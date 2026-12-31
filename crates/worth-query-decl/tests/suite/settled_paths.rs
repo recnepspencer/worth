@@ -83,10 +83,7 @@ fn path_declarations_reject_excess_depth_and_restricted_inputs() {
     const RESTRICTED: &[PathDecl] = &[PlacePaths::PATHS.reads(&[Step::COST.id()])];
     const DEEP: &[PathDecl] = &[PathDecl::new::<PlacePaths, Inner, _>(Root::CONTAINER, 65)];
     for paths in [DEEP, RESTRICTED] {
-        let parts = worth_query_decl::ProgramParts {
-            path_producers: paths,
-            ..Assembly::PARTS
-        };
+        let parts = Assembly::PARTS.path_producers(paths);
         assert!(matches!(
             ProgramDecl::assemble(Assembly::NAME, 1, &parts),
             Err(Error::InvalidDeclaration { item, .. }) if item == PlacePaths::NAME
@@ -101,11 +98,7 @@ fn the_terminal_must_reference_the_inward_target() {
         path.row = SettledDecl::path(*path.row.layout(), 0, Some(2));
         path
     };
-    let parts = worth_query_decl::ProgramParts {
-        settled: &[BAD.row],
-        path_producers: &[BAD],
-        ..Assembly::PARTS
-    };
+    let parts = Assembly::PARTS.settled(&[BAD.row]).path_producers(&[BAD]);
     let error = ProgramDecl::assemble(Assembly::NAME, 1, &parts).unwrap_err();
     assert!(error.to_string().contains("inward container"), "{error}");
 }

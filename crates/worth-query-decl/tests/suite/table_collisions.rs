@@ -43,22 +43,11 @@ fn assemble(parts: &ProgramParts) -> Result<ProgramDecl, Error> {
 #[test]
 fn an_identified_relation_sharing_an_entity_table_is_refused_at_assembly() {
     assert_eq!(EDGES.table(), Vertex::ENTITY.table());
-    let vertices = ProgramParts {
-        entities: &[Vertex::ENTITY],
-        ..ProgramParts::EMPTY
-    };
+    let vertices = ProgramParts::new().entities(&[Vertex::ENTITY]);
     assert!(assemble(&vertices).is_ok());
-    assert!(assemble(&ProgramParts {
-        relations: &[PLAIN],
-        ..vertices
-    })
-    .is_ok());
+    assert!(assemble(&vertices.relations(&[PLAIN])).is_ok());
     assert_eq!(
-        assemble(&ProgramParts {
-            relations: &[EDGES],
-            ..vertices
-        })
-        .unwrap_err(),
+        assemble(&vertices.relations(&[EDGES])).unwrap_err(),
         Error::TableCollision {
             first: "graph.edge_5502".into(),
             second: "graph.edge_149635".into(),
@@ -69,27 +58,12 @@ fn an_identified_relation_sharing_an_entity_table_is_refused_at_assembly() {
 #[test]
 fn a_keyed_record_sharing_an_entity_table_is_refused_at_assembly() {
     assert_eq!(NOTES.table(), Part::ENTITY.table());
-    let parts = ProgramParts {
-        entities: &[Part::ENTITY],
-        ..ProgramParts::EMPTY
-    };
+    let parts = ProgramParts::new().entities(&[Part::ENTITY]);
     assert!(assemble(&parts).is_ok());
-    assert!(assemble(&ProgramParts {
-        records: &[NOTES],
-        ..ProgramParts::EMPTY
-    })
-    .is_ok());
-    assert!(assemble(&ProgramParts {
-        records: &[NOTE_ASPECT],
-        ..parts
-    })
-    .is_ok());
+    assert!(assemble(&ProgramParts::new().records(&[NOTES])).is_ok());
+    assert!(assemble(&parts.records(&[NOTE_ASPECT])).is_ok());
     assert_eq!(
-        assemble(&ProgramParts {
-            records: &[NOTES],
-            ..parts
-        })
-        .unwrap_err(),
+        assemble(&parts.records(&[NOTES])).unwrap_err(),
         Error::TableCollision {
             first: "review.part_80431".into(),
             second: "review.note_24808".into(),

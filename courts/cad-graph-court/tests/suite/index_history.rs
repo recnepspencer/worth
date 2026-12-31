@@ -103,10 +103,7 @@ impl<const N: usize> PartAt<Probe> for Files<N> {
 }
 
 impl<const N: usize> ProgramScope for Files<N> {
-    const OWN: ProgramParts = ProgramParts {
-        indexes: INDEXES.split_at(N + 1).0.split_at(1).1,
-        ..ProgramParts::EMPTY
-    };
+    const OWN: ProgramParts = ProgramParts::new().indexes(INDEXES.split_at(N + 1).0.split_at(1).1);
     type Declared = ();
     type Kind = worth_query_decl::__macro::ScopeKind<true>;
     type Parts = (((Member<Self>, Member<Probe>),),);

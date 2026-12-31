@@ -26,15 +26,15 @@ pub struct OwnedWriter;
 #[test]
 fn overlapping_writers_action_writes_and_owned_placement_are_rejected() {
     let parts = Billing::PARTS;
-    let overlap = worth_query_decl::ProgramParts {
+    let overlap = worth_query_decl::lowering::ProgramParts {
         producers: &[Itemize::PRODUCER, Other::PRODUCER],
         ..parts
     };
-    let direct = worth_query_decl::ProgramParts {
+    let direct = worth_query_decl::lowering::ProgramParts {
         actions: &[Change::ACTION],
         ..parts
     };
-    let owned = worth_query_decl::ProgramParts {
+    let owned = worth_query_decl::lowering::ProgramParts {
         entities: &[Invoice::ENTITY, Line::ENTITY, Charge::ENTITY, Owned::ENTITY],
         producers: &[OwnedWriter::PRODUCER],
         ..parts
@@ -183,11 +183,11 @@ pub struct Router;
 #[test]
 fn a_cascade_cannot_delete_produced_rows_or_own_their_bound_links() {
     use worth_query_decl::WorthRelation;
-    let cascade = worth_query_decl::ProgramParts {
+    let cascade = worth_query_decl::lowering::ProgramParts {
         relations: &[Cascade::RELATION],
         ..Billing::PARTS
     };
-    let bound = worth_query_decl::ProgramParts {
+    let bound = worth_query_decl::lowering::ProgramParts {
         entities: &[Invoice::ENTITY, Routed::ENTITY],
         relations: &[Route::RELATION],
         producers: &[Router::PRODUCER],

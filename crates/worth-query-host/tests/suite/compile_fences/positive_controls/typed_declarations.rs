@@ -25,14 +25,14 @@ fn inspected_revert_and_merge_keep_distinct_doors() {
 
 #[test]
 fn positive_controls_compile_for_pair_producers() {
-    #[derive(WorthSchema)]
-    #[worth(entity = "fence.part")]
+    #[derive(WorthEntity)]
+    #[worth(name = "fence.part")]
     pub struct Part {
         pub size: u64,
     }
 
     #[derive(WorthSettledRow)]
-    #[worth(settled = "fence.pair", key(left, right), witnessed_by(left, right))]
+    #[worth(name = "fence.pair", key(left, right), witnessed_by(left, right))]
     pub struct Pair {
         pub left: EntityRef<Part>,
         pub right: EntityRef<Part>,
@@ -42,7 +42,8 @@ fn positive_controls_compile_for_pair_producers() {
     }
 
     fn reads_each_side<
-        W: WorthPairProducer<Left = Part, Right = Part> + worth_query_decl::ReadsField<Part, 0>,
+        W: WorthPairProducer<Left = Part, Right = Part>
+            + worth_query_decl::lowering::ReadsField<Part, 0>,
     >(
         reads: &mut ProducerReads<'_, W>,
         (left, right): (EntityRef<Part>, EntityRef<Part>),
@@ -55,7 +56,7 @@ fn positive_controls_compile_for_pair_producers() {
     where
         P: WorthProgram + Declares<PairProducer, W> + Declares<Settled, Pair>,
         W: WorthPairProducer<Left = Part, Right = Part, Row = Pair>
-            + worth_query_decl::ReadsField<Part, 0>,
+            + worth_query_decl::lowering::ReadsField<Part, 0>,
     {
         builder.produce_pairs_with_detail::<W>(
             |reads, left, right| {
@@ -71,7 +72,7 @@ fn positive_controls_compile_for_pair_producers() {
     where
         P: WorthProgram + Declares<PairProducer, W> + Declares<Settled, Pair>,
         W: WorthPairProducer<Left = Part, Right = Part, Row = Pair>
-            + worth_query_decl::ReadsField<Part, 0>,
+            + worth_query_decl::lowering::ReadsField<Part, 0>,
     {
         let _ = installs::<P, W>(builder);
     }
@@ -81,13 +82,13 @@ fn positive_controls_compile_for_pair_producers() {
 fn strict_name_controls() {
     use pick_parts::*;
     use worth_query_decl::*;
-    #[derive(WorthSchema)]
-    #[worth(entity = "pick.assembly", structural)]
+    #[derive(WorthEntity)]
+    #[worth(name = "pick.assembly", structural)]
     pub struct Assembly {
         pub version: u64,
     }
-    #[derive(WorthSchema)]
-    #[worth(entity = "pick.use", disclosed_with = Assembly)]
+    #[derive(WorthEntity)]
+    #[worth(name = "pick.use", disclosed_with = Assembly)]
     pub struct Pick {
         pub assembly: EntityRef<Assembly>,
         #[worth(link = Uses)]
@@ -96,15 +97,13 @@ fn strict_name_controls() {
         pub face: Option<NamedRef<Names>>,
         pub state: Option<NameStanding>,
     }
-    #[derive(WorthSchema)]
-    #[worth(relation = "pick.uses", from = Pick, to = Part, max_out = 1, on_delete = block)]
+    #[derive(WorthRelation)]
+    #[worth(name = "pick.uses", from = Pick, to = Part, max_out = 1, on_delete = block)]
     pub struct Uses;
-    let parts = ProgramParts {
-        entities: &[Assembly::ENTITY, Part::ENTITY, Face::ENTITY, Pick::ENTITY],
-        naming: &[Names::SCHEME],
-        relations: &[Uses::RELATION],
-        ..ProgramParts::EMPTY
-    };
+    let parts = worth_query_decl::lowering::ProgramParts::new()
+        .entities(&[Assembly::ENTITY, Part::ENTITY, Face::ENTITY, Pick::ENTITY])
+        .naming(&[Names::SCHEME])
+        .relations(&[Uses::RELATION]);
     ProgramDecl::assemble("pick", 1, &parts).unwrap();
 }
 
@@ -113,7 +112,7 @@ fn imported_ask_is_discovered_without_a_field_list() {
     use pick_parts::{Face, Imported, Names, Part};
     use worth_query_decl::*;
     #[derive(WorthReferenceGate)]
-    #[worth(gate = "release.references")]
+    #[worth(name = "release.references")]
     struct ReleaseReferences;
 
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
@@ -121,12 +120,10 @@ fn imported_ask_is_discovered_without_a_field_list() {
         &[BranchGateDecl::reference::<ReleaseReferences>()],
         &[],
     );
-    let parts = ProgramParts {
-        entities: &[Part::ENTITY, Face::ENTITY, Imported::ENTITY],
-        naming: &[Names::SCHEME],
-        policies: &[POLICY],
-        ..ProgramParts::EMPTY
-    };
+    let parts = worth_query_decl::lowering::ProgramParts::new()
+        .entities(&[Part::ENTITY, Face::ENTITY, Imported::ENTITY])
+        .naming(&[Names::SCHEME])
+        .policies(&[POLICY]);
     let program = ProgramDecl::assemble("pick", 1, &parts).unwrap();
     assert_eq!(
         program.reference_fields(ReleaseReferences::NAME),
@@ -136,28 +133,31 @@ fn imported_ask_is_discovered_without_a_field_list() {
 
 #[test]
 fn structural_labels_and_nested_typed_values_compile() {
-    use worth_query_decl::{AdmittedIn, BoundedVec, Label, Structural, WorthEntity, WorthProducer};
+    use worth_query_decl::{
+        lowering::AdmittedIn, lowering::Structural, BoundedVec, Label, WorthEntity, WorthProducer,
+        WorthRecipe,
+    };
     #[derive(WorthBinaryValue)]
-    #[worth(namespace = "stock.point", structural)]
+    #[worth(name = "stock.point", structural)]
     struct Point {
         coordinates: [i32; 3],
     }
     #[derive(WorthBinaryValue)]
     #[repr(u8)]
-    #[worth(namespace = "stock.status")]
+    #[worth(name = "stock.status")]
     enum Status {
         Open = 1,
         Closed = 2,
     }
-    #[derive(WorthSchema)]
-    #[worth(entity = "stock.pick", structural)]
+    #[derive(WorthEntity)]
+    #[worth(name = "stock.pick", structural)]
     struct Pick {
         title: Label<80>,
         status: Status,
         points: BoundedVec<Option<Point>, 8>,
     }
-    #[derive(WorthProducer)]
-    #[worth(producer="stock.show", evaluation=fresh, output=bool, labels(Pick::TITLE), reads(Pick::TITLE))]
+    #[derive(WorthRecipe)]
+    #[worth(name = "stock.show", question = EntityRef<Pick>, output = bool, labels(Pick::TITLE), reads(Pick::TITLE))]
     struct Show;
     fn admitted<T: AdmittedIn<Structural>>() {}
     admitted::<BoundedVec<Option<Point>, 8>>();

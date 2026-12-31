@@ -16,8 +16,9 @@ use worth_authz::{Ability, FieldAccess, GrantTarget, RowShape};
 use worth_home::{RecordKey, RecordPage};
 use worth_id::{Derivation, Domain, EntityId};
 use worth_query_decl::{
-    AdmitsReader, Declares, Entity, EntityRef, Expiring, Permanent, PlatformRecord, Record,
-    RowScope, WorthAspect, WorthEntity, WorthRecord, Writes,
+    lowering::AdmitsReader, lowering::Expiring, lowering::Permanent, lowering::PlatformRecord,
+    lowering::RowScope, Declares, Entity, EntityRef, Record, WorthAspect, WorthEntity, WorthRecord,
+    Writes,
 };
 use worth_value::{Timestamp, Value};
 

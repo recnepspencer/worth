@@ -192,14 +192,14 @@ fn hidden_populated_track_deletion_does_not_leak_in_review_merge() {
     assert_eq!(review_landed(true), (0, true));
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="timetable.ticket",disclosed_with=Booking,via=booking,local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name ="timetable.ticket",disclosed_with=Booking,via=booking,local_key=Ordinal)]
 pub struct Ticket {
     pub booking: EntityRef<Booking>,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="timetable.issue",subject=Booking,output=u64,emits(Ticket),rank=Booking::POSITION,owner=Booking::TRACK,reads(Booking::POSITION))]
+#[worth(name ="timetable.issue",subject=Booking,output=u64,emits(Ticket),rank=Booking::POSITION,owner=Booking::TRACK,reads(Booking::POSITION))]
 pub struct Issue;
 
 worth_program! {

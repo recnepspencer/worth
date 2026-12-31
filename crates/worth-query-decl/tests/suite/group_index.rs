@@ -44,12 +44,10 @@ fn assemble(
     reductions: &'static [ReductionDecl],
     rules: &'static [RuleDecl],
 ) -> Result<ProgramDecl, worth_query_decl::Error> {
-    let parts = ProgramParts {
-        entities: &[Account::ENTITY, Entry::ENTITY],
-        reductions,
-        rules,
-        ..ProgramParts::EMPTY
-    };
+    let parts = ProgramParts::new()
+        .entities(&[Account::ENTITY, Entry::ENTITY])
+        .reductions(reductions)
+        .rules(rules);
     ProgramDecl::assemble("bank", 1, &parts)
 }
 
@@ -148,12 +146,10 @@ mod membership {
             #[derive(WorthProducer)]
             #[worth(name = "bank.size", subject = Subject, output = u64)]
             struct Size;
-            let parts = ProgramParts {
-                entities: &[Account::ENTITY, Node::ENTITY, Link::ENTITY],
-                abilities: &[Permissions::ABILITIES],
-                producers: &[Size::PRODUCER],
-                ..ProgramParts::EMPTY
-            };
+            let parts = ProgramParts::new()
+                .entities(&[Account::ENTITY, Node::ENTITY, Link::ENTITY])
+                .abilities(&[Permissions::ABILITIES])
+                .producers(&[Size::PRODUCER]);
             ProgramDecl::assemble("bank", 1, &parts)
         }};
     }

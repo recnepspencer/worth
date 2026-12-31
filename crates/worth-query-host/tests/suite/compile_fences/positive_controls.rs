@@ -7,7 +7,6 @@
 use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
-use worth_query_decl::lowering::ProgramParts;
 use worth_query_host::SnapshotRead;
 
 use worth_id::HomeId;

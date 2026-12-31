@@ -167,7 +167,7 @@ fn nested_structural_values_check_bounds_depth_and_cumulative_items() {
 #[test]
 fn descriptor_vectors_cover_imported_children() {
     use super::super::lean_vectors::{definition, items, numbers};
-    use worth_query_decl::{BoundedString, EntityDecl, RowScope};
+    use worth_query_decl::{lowering::RowScope, BoundedString, EntityDecl};
     let lean = include_str!("../../../../../proofs/lean/relational/ReferenceAdmission.lean");
     let flags = [
         References::None,
@@ -198,15 +198,12 @@ fn descriptor_vectors_cover_imported_children() {
     .disclosed_with("stock.pick_list", PickList::ENTITY.table(), 0);
     macro_rules! accept {
         ($row:expr,$ty:ty) => {{
-            const PARTS: ProgramParts = ProgramParts {
-                entities: &[
-                    PickList::ENTITY,
-                    $row.fields(&[OWNER_FIELD, FieldDecl::of::<Option<$ty>>("note")])
-                        .unique(&[])
-                        .indexes(&[]),
-                ],
-                ..ProgramParts::EMPTY
-            };
+            const PARTS: ProgramParts = ProgramParts::new().entities(&[
+                PickList::ENTITY,
+                $row.fields(&[OWNER_FIELD, FieldDecl::of::<Option<$ty>>("note")])
+                    .unique(&[])
+                    .indexes(&[]),
+            ]);
             ProgramDecl::assemble("stock", 1, &PARTS).is_ok()
         }};
     }
@@ -228,14 +225,14 @@ fn descriptor_vectors_cover_imported_children() {
 #[test]
 fn reopening_never_reinterprets_text_or_a_different_label_bound() {
     use worth_query_decl::BoundedString;
-    #[derive(WorthSchema)]
-    #[worth(entity = "stock.pick_list")]
+    #[derive(WorthEntity)]
+    #[worth(name = "stock.pick_list")]
     pub struct OldList {
         pub title: BoundedString<80>,
         pub due: Timestamp,
     }
-    #[derive(WorthSchema)]
-    #[worth(entity = "stock.pick_list", structural)]
+    #[derive(WorthEntity)]
+    #[worth(name = "stock.pick_list", structural)]
     pub struct ShortList {
         pub title: Label<8>,
         pub due: Timestamp,
@@ -275,38 +272,33 @@ fn reopening_never_reinterprets_text_or_a_different_label_bound() {
 
 #[test]
 fn structural_closure_follows_outputs_from_earlier_ranks() {
-    #[derive(WorthSchema)]
-    #[worth(entity = "stock.slot", disclosed_with = PickList, via = list)]
+    #[derive(WorthEntity)]
+    #[worth(name = "stock.slot", disclosed_with = PickList, via = list)]
     struct Slot {
         list: EntityRef<PickList>,
         position: u64,
     }
 
     #[derive(WorthProducer)]
-    #[worth(producer = "stock.prior", subject = Slot, output = bool, rank = Slot::POSITION, owner = Slot::LIST)]
+    #[worth(name = "stock.prior", subject = Slot, output = bool, rank = Slot::POSITION, owner = Slot::LIST)]
     struct Prior;
 
     #[derive(WorthProducer)]
-    #[worth(producer = "stock.next", subject = Slot, output = bool, rank = Slot::POSITION, owner = Slot::LIST, uses_earlier(Prior))]
+    #[worth(name = "stock.next", subject = Slot, output = bool, rank = Slot::POSITION, owner = Slot::LIST, uses_earlier(Prior))]
     struct Next;
 
-    let parts = ProgramParts {
-        entities: &[PickList::ENTITY, Slot::ENTITY, payloads::Vendor::ENTITY],
-        ..ProgramParts::EMPTY
-    };
+    let parts =
+        ProgramParts::new().entities(&[PickList::ENTITY, Slot::ENTITY, payloads::Vendor::ENTITY]);
     ProgramDecl::assemble(
         "stock",
         1,
-        &ProgramParts {
-            producers: &[Next::PRODUCER, Prior::PRODUCER],
-            ..parts
-        },
+        &parts.producers(&[Next::PRODUCER, Prior::PRODUCER]),
     )
     .unwrap();
 
     // An imported producer with the same name can read an ordinary class.
     #[derive(WorthProducer)]
-    #[worth(producer = "stock.prior", subject = payloads::Vendor, output = bool, reads(payloads::Vendor::NAME))]
+    #[worth(name = "stock.prior", subject = payloads::Vendor, output = bool, reads(payloads::Vendor::NAME))]
     struct Imported;
     let error = ProgramDecl::assemble(
         "stock",
@@ -329,14 +321,12 @@ fn structural_closure_follows_outputs_from_earlier_ranks() {
 fn a_structural_link_cannot_read_a_private_projection() {
     use worth_query_decl::WorthRelation;
     #[derive(WorthProducer)]
-    #[worth(producer = "stock.spy", subject = PickLine, output = bool, linked(PicksFrom, Bin::PRIVATE_COUNT), reads(PickLine::{QUANTITY, TITLE}))]
+    #[worth(name = "stock.spy", subject = PickLine, output = bool, linked(PicksFrom, Bin::PRIVATE_COUNT), reads(PickLine::{QUANTITY, TITLE}))]
     struct Spy;
-    let parts = ProgramParts {
-        entities: &[PickList::ENTITY, PickLine::ENTITY, Bin::ENTITY],
-        relations: &[PicksFrom::RELATION],
-        producers: &[Spy::PRODUCER],
-        ..ProgramParts::EMPTY
-    };
+    let parts = ProgramParts::new()
+        .entities(&[PickList::ENTITY, PickLine::ENTITY, Bin::ENTITY])
+        .relations(&[PicksFrom::RELATION])
+        .producers(&[Spy::PRODUCER]);
     let error = ProgramDecl::assemble("stock", 1, &parts)
         .unwrap_err()
         .to_string();

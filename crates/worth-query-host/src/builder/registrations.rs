@@ -1,8 +1,7 @@
 use super::{
-    Action, ApprovalCase, Approves, Arc, Declares, DetailOf, DetailRefusalOf, Draft, EndRef,
-    Entity, Error, NoDetail, Occurrence, OpenOf, PairProducer, Producer, ProducerReads,
-    ProducerStop, Settled, Unproduced, WorthAction, WorthPairProducer, WorthSettledRow,
-    WorthSubject,
+    Action, Approves, Arc, Declares, DetailOf, DetailRefusalOf, Draft, EndRef, Entity, Error,
+    NoDetail, Occurrence, OpenOf, PairProducer, Producer, ProducerReads, ProducerStop, Settled,
+    Unproduced, WorthAction, WorthApprovalCase, WorthPairProducer, WorthSettledRow, WorthSubject,
 };
 
 registrations! {
@@ -90,7 +89,7 @@ registrations! {
 
     /// Install a declared release for commit-time settlement on every subject.
     #[must_use]
-    pub fn fold<F:worth_query_decl::WorthFold<Audience=worth_query_decl::ReleasedFold>>(mut self)->Self
+    pub fn fold<F:worth_query_decl::WorthFold<Audience=worth_query_decl::lowering::ReleasedFold>>(mut self)->Self
     where P:Declares<worth_query_decl::Fold,F> {
         self.bindings().settlement.fold::<F>();
         self
@@ -108,7 +107,7 @@ registrations! {
             + 'static,
     ) -> Self
     where
-        W: worth_query_decl::SettledProducer<Door = worth_query_decl::Scalar>,
+        W: worth_query_decl::SettledProducer<Door = worth_query_decl::lowering::Scalar>,
         P: Declares<Producer, W> + Declares<Entity, <W::Subject as WorthSubject>::Input>,
     {
         self.bindings().settlement.register::<W>(produce);
@@ -141,7 +140,7 @@ registrations! {
             + 'static,
     ) -> Self
     where
-        W: worth_query_decl::SettledProducer<Door = worth_query_decl::RowWriter>,
+        W: worth_query_decl::SettledProducer<Door = worth_query_decl::lowering::RowWriter>,
         P: Declares<Producer, W> + Declares<Entity, <W::Subject as WorthSubject>::Input>,
     {
         self.bindings().settlement
@@ -158,7 +157,7 @@ registrations! {
             &crate::Confined<'read, P, A::Case>,
             worth_query_decl::EntityId,
             &A,
-        ) -> Result<crate::CaseOutput<'read, <A::Case as ApprovalCase>::Output>, Error>
+        ) -> Result<crate::CaseOutput<'read, <A::Case as WorthApprovalCase>::Output>, Error>
             + Send + Sync + 'static,
     ) -> Self
     where
@@ -205,7 +204,7 @@ registrations! {
                 &A::Value,
                 &crate::UploadedParts<'_, A>,
                 &crate::Work,
-            ) -> Result<(), crate::AnswerRejection<worth_query_decl::RefusalOf<A>>>
+            ) -> Result<(), crate::AnswerRejection<worth_query_decl::lowering::RefusalOf<A>>>
             + Send
             + Sync
             + 'static,

@@ -3,7 +3,7 @@ use super::*;
 pub(super) trait LayoutChoice:
     worth_query_decl::SettledProducer<
         Subject = Member,
-        Door = worth_query_decl::RowWriter,
+        Door = worth_query_decl::lowering::RowWriter,
         Output = u64,
     > + Emits<Stud>
     + Sized
@@ -70,17 +70,17 @@ impl LayoutChoice for ScoutedLayout {
 pub(super) fn check<P, L, W>(builder: HomeBuilder<P>, change: Change)
 where
     L: LayoutChoice
-        + worth_query_decl::ReadsField<Member, { Member::POSITION.position() }>
-        + worth_query_decl::ReadsField<Member, { Member::FRAME.position() }>
-        + worth_query_decl::ReadsField<Member, { Member::PLAN.position() }>,
+        + worth_query_decl::lowering::ReadsField<Member, { Member::POSITION.position() }>
+        + worth_query_decl::lowering::ReadsField<Member, { Member::FRAME.position() }>
+        + worth_query_decl::lowering::ReadsField<Member, { Member::PLAN.position() }>,
     W: worth_query_decl::SettledProducer<
             Subject = Member,
-            Door = worth_query_decl::RowWriter,
+            Door = worth_query_decl::lowering::RowWriter,
             Output = u64,
         > + Emits<Peg>
-        + worth_query_decl::ReadsField<Member, { Member::POSITION.position() }>
-        + worth_query_decl::ReadsField<Member, { Member::PEGS.position() }>
-        + worth_query_decl::ReadsField<Stud, { Stud::LENGTH.position() }>,
+        + worth_query_decl::lowering::ReadsField<Member, { Member::POSITION.position() }>
+        + worth_query_decl::lowering::ReadsField<Member, { Member::PEGS.position() }>
+        + worth_query_decl::lowering::ReadsField<Stud, { Stud::LENGTH.position() }>,
     P: WorthProgram
         + Declares<Entity, Member>
         + Declares<Entity, Frame>

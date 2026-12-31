@@ -89,7 +89,7 @@ fn release_vector_distinguishes_selected_siblings_sets_and_row_existence() {
         Loan::ENTITY,
         Instalment::ENTITY,
     ];
-    let parts = worth_query_decl::ProgramParts {
+    let parts = worth_query_decl::lowering::ProgramParts {
         entities: ENTITIES,
         relations: &[Next::RELATION],
         ..Holds::OWN
@@ -99,7 +99,7 @@ fn release_vector_distinguishes_selected_siblings_sets_and_row_existence() {
         match ProgramDecl::assemble(
             "bank.holds",
             1,
-            &worth_query_decl::ProgramParts {
+            &worth_query_decl::lowering::ProgramParts {
                 producers: declarations,
                 ..parts
             },

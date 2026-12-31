@@ -30,7 +30,7 @@ pub fn stage_trade(
 ) -> Result<WorkspaceGesture<FundProgram>, Error> {
     let gesture = s.begin_gesture()?;
     gesture
-        .act::<TradeOrder, _>(Run::Fresh, trade.id(), None, |d| {
+        .act(Run::fresh(trade, TradeOrder {}), |d, _| {
             d.set(trade, Trade::VALUE_CENTS, value)
         })?
         .executed()?;

@@ -8,7 +8,7 @@ use crate::{
 use bytes::Bytes;
 use http::StatusCode;
 use std::sync::Arc;
-use worth_query_decl::SecretSlot;
+use worth_query_decl::lowering::SecretSlot;
 use worth_query_decl::{
     decode_admitted, encode_column, lowering::WritableField, lowering::WritesField, Action,
     Declares, DecodeBudget, Entity, EntityId, EntityRef, FieldRef, WorthAction, WorthEntity,

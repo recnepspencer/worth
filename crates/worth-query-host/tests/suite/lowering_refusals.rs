@@ -85,20 +85,8 @@ fn structural_closure_names_the_full_path_to_an_ordinary_input() {
     #[derive(worth_query_decl::WorthRecipe)]
     #[worth(name="stock.raw", question = worth_query_decl::EntityRef<Line>, output=String, reads(Line::LIST))]
     struct Raw;
-    let parts = ProgramParts {
-        entities: &[Line::ENTITY, Face::ENTITY, List::ENTITY],
-        ..ProgramParts::EMPTY
-    };
-    let assemble = |decls| {
-        ProgramDecl::assemble(
-            "stock",
-            1,
-            &ProgramParts {
-                producers: decls,
-                ..parts
-            },
-        )
-    };
+    let parts = ProgramParts::new().entities(&[Line::ENTITY, Face::ENTITY, List::ENTITY]);
+    let assemble = |decls| ProgramDecl::assemble("stock", 1, &parts.producers(decls));
     assemble(&[Sum::PRODUCER]).unwrap();
     let error = assemble(&[Project::PRODUCER]).unwrap_err().to_string();
     assert!(
@@ -121,10 +109,7 @@ fn a_label_never_addresses_an_owned_child() {
     struct Child {
         title: Label<16>,
     }
-    let parts = ProgramParts {
-        entities: &[Face::ENTITY, Child::ENTITY],
-        ..ProgramParts::EMPTY
-    };
+    let parts = ProgramParts::new().entities(&[Face::ENTITY, Child::ENTITY]);
     let error = ProgramDecl::assemble("stock", 1, &parts)
         .unwrap_err()
         .to_string();

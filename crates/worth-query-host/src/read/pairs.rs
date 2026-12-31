@@ -22,7 +22,7 @@ pub(crate) enum Side {
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.settled.selection")]
+#[worth(name = "worth.settled.selection")]
 #[repr(u8)]
 enum Selection {
     End(EntityId) = 0,
@@ -31,7 +31,7 @@ enum Selection {
 
 /// A single end or a spatial self-join.
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.settled.pairs_of")]
+#[worth(name = "worth.settled.pairs_of")]
 pub(crate) struct PairsOf {
     either: bool,
     right: bool,
@@ -91,7 +91,7 @@ impl PairsOf {
         if let Some(clearance) = clearance {
             let declared = matches!(
                 W::PAIRS.left.kind(),
-                worth_query_decl::IndexKind::Spatial { .. }
+                worth_query_decl::lowering::IndexKind::Spatial { .. }
             );
             // Written so that no NaN passes.
             let settled = clearance >= 0.0 && clearance <= W::PAIRS.pad.unwrap_or_default();

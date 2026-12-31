@@ -299,7 +299,20 @@ fn movement(path: &str, outgoing: bool, released: bool) -> bool {
     true
 }
 
-mod bank;
+#[test]
+fn every_write_kind_matches_the_frozen_class_vector() {
+    let lean = include_str!("../../../../proofs/lean/composition/durable_answers/FrozenClass.lean");
+    let mut actual = Vec::new();
+    for path in items(definition(lean, "writeKinds")) {
+        for outgoing in [false, true] {
+            for released in [true, false] {
+                actual.push(movement(path, outgoing, released));
+            }
+        }
+    }
+    assert_eq!(actual.len(), 20);
+    assert_eq!(format!("{actual:?}"), vector(lean, "write_vector"));
+}
 
 mod bank;
 mod recovery;

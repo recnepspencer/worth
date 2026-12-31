@@ -18,6 +18,12 @@ pub enum Error {
         producer: &'static str,
         root: &'static str,
     },
+    EmissionOwner {
+        producer: &'static str,
+        table: &'static str,
+        root: &'static str,
+        required: &'static str,
+    },
     ReleaseUnavailable,
     UnconfinedRead,
     RecipeBinding {

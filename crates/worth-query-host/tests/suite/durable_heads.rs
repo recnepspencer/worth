@@ -364,7 +364,7 @@ fn adopted_birth(activity: impl FnOnce(&Session<Cad>)) -> (BranchId, [u8; 16]) {
     let gesture = writer.begin_gesture().unwrap();
     let branch = gesture.branch();
     let (bolt, _) = gesture
-        .act::<Edit, _>(Run::Fresh, writer.principal(), None, |w| {
+        .act(Run::fresh(writer.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 7, 1))
         })
         .and_then(Acted::executed)
@@ -407,14 +407,14 @@ fn public_births(activity: impl FnOnce(&Session<Cad>, &Session<Cad>)) -> [[u8; 1
     let reader = home.session(principal(&home, "external", VIEWER)).unwrap();
     activity(&writer, &other);
     let (direct, _) = writer
-        .act::<Edit, _>(Run::Fresh, writer.principal(), None, |w| {
+        .act(Run::fresh(writer.principal(), Edit {}), |w, _| {
             w.insert(part("direct", 1, 1))
         })
         .and_then(Acted::executed)
         .unwrap();
     let gesture = writer.begin_gesture().unwrap();
     let (adopted, _) = gesture
-        .act::<Edit, _>(Run::Fresh, writer.principal(), None, |w| {
+        .act(Run::fresh(writer.principal(), Edit {}), |w, _| {
             w.insert(part("adopted", 2, 1))
         })
         .and_then(Acted::executed)
@@ -431,7 +431,7 @@ fn public_births(activity: impl FnOnce(&Session<Cad>, &Session<Cad>)) -> [[u8; 1
 fn cancelled_insert(actor: &Session<Cad>) {
     let gesture = actor.begin_gesture().unwrap();
     let (draft, _) = gesture
-        .act::<Edit, _>(Run::Fresh, actor.principal(), None, |w| {
+        .act(Run::fresh(actor.principal(), Edit {}), |w, _| {
             w.insert(part("draft", 3, 1))
         })
         .and_then(Acted::executed)
@@ -445,7 +445,7 @@ fn work_on_private_fork(actor: &Session<Cad>) {
     let fork = actor.branches().create("private").unwrap();
     actor.branches().switch(fork).unwrap();
     let (local, _) = actor
-        .act::<Edit, _>(Run::Fresh, actor.principal(), None, |w| {
+        .act(Run::fresh(actor.principal(), Edit {}), |w, _| {
             w.insert(part("local", 4, 1))
         })
         .and_then(Acted::executed)
@@ -513,7 +513,7 @@ fn contending_gesture_writers_keep_distinct_adopted_rows_after_a_crash() {
         };
         let adopt = |gesture: worth_query_host::WorkspaceGesture<Cad>, name, x| {
             let (row, _) = gesture
-                .act::<Edit, _>(Run::Fresh, gesture.principal(), None, |w| {
+                .act(Run::fresh(gesture.principal(), Edit {}), |w, _| {
                     w.insert(part(name, x, 1))
                 })
                 .and_then(Acted::executed)
@@ -546,7 +546,9 @@ fn recreating_a_branch_name_resumes_its_own_sequence_after_a_crash() {
         let fork = session.branches().create("private").unwrap();
         session.branches().switch(fork).unwrap();
         let (old, _) = session
-            .act::<Edit, _>(Run::Fresh, owner, None, |w| w.insert(part("row", 1, 1)))
+            .act(Run::fresh(owner, Edit {}), |w, _| {
+                w.insert(part("row", 1, 1))
+            })
             .and_then(Acted::executed)
             .unwrap();
         session.branches().switch(MAIN).unwrap();
@@ -560,7 +562,9 @@ fn recreating_a_branch_name_resumes_its_own_sequence_after_a_crash() {
     let fork = session.branches().create("private").unwrap();
     session.branches().switch(fork).unwrap();
     let (new, _) = session
-        .act::<Edit, _>(Run::Fresh, owner, None, |w| w.insert(part("row", 1, 1)))
+        .act(Run::fresh(owner, Edit {}), |w, _| {
+            w.insert(part("row", 1, 1))
+        })
         .and_then(Acted::executed)
         .unwrap();
     assert_ne!(old, new);

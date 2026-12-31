@@ -169,7 +169,7 @@ use worth_query_host::{
 };
 
 #[derive(WorthProducer)]
-#[worth(producer="balance.price", subject=Step, output=u64, shares(Closed),
+#[worth(name="balance.price", subject=Step, output=u64, shares(Closed),
     reads(Step::{POSITION,AMOUNT}))]
 pub struct Price;
 
@@ -377,7 +377,7 @@ fn assert_reopened_hit(calculate: Calculation, new_position: u64) {
     }
 }
 
-fn read_total<C: worth_query_decl::SettledProducer + worth_query_decl::Shares<Closed>>(
+fn read_total<C: worth_query_decl::SettledProducer + worth_query_decl::lowering::Shares<Closed>>(
     r: &mut worth_query_host::ProducerReads<'_, C>,
     input: Closed,
     check_cost: bool,

@@ -3,9 +3,7 @@ use super::{frozen::Frozen, EmittedEndpoint, Local, PlannedName};
 use crate::rows::StoredCell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use worth_value::{
-    ColumnReader, ColumnWriter, Error, RawBytes, TypeFingerprint, WorthBinaryValue,
-};
+use worth_value::{ColumnReader, ColumnWriter, Error, RawBytes, TypeFingerprint, WorthBinaryValue};
 
 pub(super) type Alternatives = (u32, (worth_id::EntityId, worth_id::EntityId));
 pub(super) type Link = (u32, (EmittedEndpoint, EmittedEndpoint));

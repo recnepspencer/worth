@@ -8,7 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_authz::FieldPolicy;
 use worth_id::{usize_to_u64, Derivation, Domain, SchemaAspectId, TableId};
 use worth_query_decl::FieldShape;
-use worth_query_decl::{ElementKeys, ExtractorDecl, IndexDecl as Declared, IndexKind, RankOrder};
+use worth_query_decl::{
+    lowering::ElementKeys, lowering::ExtractorDecl, lowering::IndexDecl as Declared,
+    lowering::IndexKind, lowering::RankOrder,
+};
 use worth_relational::{AspectDecl, Extractor, IndexDecl, SchemaBuilder};
 use worth_value::Value;
 
@@ -32,7 +35,7 @@ pub(super) enum IndexPlan {
         leading: Option<usize>,
         aspect: SchemaAspectId,
         fields: &'static [u16],
-        row: &'static [worth_query_decl::FieldDecl],
+        row: &'static [worth_query_decl::lowering::FieldDecl],
     },
     /// Stabs the derived interval aspect.
     Interval {
@@ -270,7 +273,7 @@ pub(super) fn lower_indexes(
             layout
                 .fields
                 .get(usize::from(f))
-                .is_some_and(worth_query_decl::FieldDecl::is_computed)
+                .is_some_and(worth_query_decl::lowering::FieldDecl::is_computed)
         };
         let derived_input = match index.kind() {
             IndexKind::Ordered { fields } => fields.iter().copied().any(derived),

@@ -64,12 +64,12 @@ help: `declared::Bill` implements trait `worth_query_decl::__macro::ReadAt<Slot>
    |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Price, 4>>`
    = note: required for `declared::Bill` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Cost, 4>>`
    = note: required for `declared::Bill` to implement `worth_query_decl::lowering::Uses<declared::Cost>`
-note: required by a bound in `worth_query_host::read::memo::asking::<impl Confined<'_, P, W>>::ask`
-  --> src/read/memo/asking.rs
+note: required by a bound in `worth_query_host::read::answers::asking::<impl Confined<'_, P, W>>::ask`
+  --> src/read/../memo/answers/asking.rs
    |
    |     pub fn ask<C: WorthRecipe>(
    |            --- required by a bound in this associated function
 ...
    |         W: Uses<C>,
-   |            ^^^^^^^ required by this bound in `worth_query_host::read::memo::asking::<impl Confined<'_, P, W>>::ask`
+   |            ^^^^^^^ required by this bound in `worth_query_host::read::answers::asking::<impl Confined<'_, P, W>>::ask`
    = note: this error originates in the derive macro `worth_query_decl::WorthRecipe` (in Nightly builds, run with -Z macro-backtrace for more info)

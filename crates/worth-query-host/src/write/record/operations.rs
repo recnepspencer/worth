@@ -138,7 +138,7 @@ impl<P, A> Draft<'_, P, A> {
     /// record meanwhile makes the attempt run again on the new head rather
     /// than land over a record it never read. Refused unless the writer may
     /// read the branch and observe every field of the record. An
-    /// [owned](worth_query_decl::RecordAccess::Owned) record is read only by
+    /// [owned](worth_query_decl::lowering::RecordAccess::Owned) record is read only by
     /// an action declaring that it reads or writes it.
     #[inline]
     pub fn record<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>

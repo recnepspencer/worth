@@ -1,6 +1,6 @@
 //! Purchase order links remain consistent after a refused edit and replay.
 use worth_query_decl::{Direction, ProgramDecl, Watch};
-use worth_query_host::{RamDisk, Run};
+use worth_query_host::{RamDisk, Run, SnapshotRead};
 use worth_workshop::{line_ref, order_ref, DraftOrder, LineOf, PoLine, PurchaseOrder, Workshop};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -22,7 +22,7 @@ fn purchase_lines_cannot_move_one_side_of_the_link() -> Test {
     super::merge_candidates::draft(&buyer)?;
     let (line, po) = (line_ref(1, 1), order_ref(1));
     let head = buyer.pin()?.commit();
-    let result = buyer.act::<DraftOrder, _>(Run::Fresh, line.id(), None, |d| {
+    let result = buyer.act(Run::fresh(line, DraftOrder {}), |d, _| {
         d.set(line, PoLine::PO, order_ref(2))
     });
     assert!(result.is_err());

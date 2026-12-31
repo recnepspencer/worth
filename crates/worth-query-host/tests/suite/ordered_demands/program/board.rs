@@ -2,7 +2,7 @@ use super::*;
 
 /// How a child depends on the assembly.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "assembly.kind")]
+#[worth(name = "assembly.kind")]
 #[repr(u8)]
 pub enum Kind {
     Row = 1,

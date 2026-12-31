@@ -126,6 +126,16 @@ impl StoreConfig {
         }
     }
 
+    /// Replace the storage policy while retaining the home identity and any
+    /// configured birth key source.
+    #[must_use]
+    pub fn with_policy(self, policy: StoragePolicy) -> Self {
+        Self {
+            birth_source: self.birth_source,
+            ..Self::configured(self.home, policy)
+        }
+    }
+
     /// Supply a key only when admitting a writer without one. Existing
     /// manifest keys always take precedence, including on clean reopen.
     #[must_use]

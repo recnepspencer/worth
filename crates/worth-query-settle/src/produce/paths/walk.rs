@@ -7,7 +7,7 @@ use crate::schema::UndecidedReason;
 use std::collections::BTreeSet;
 use worth_id::EntityId;
 use worth_query_decl::WorthBinaryValue;
-use worth_query_decl::{EntityRef, OpenOf, WorthPathProducer, WorthSettledRow};
+use worth_query_decl::{lowering::OpenOf, EntityRef, WorthPathProducer, WorthSettledRow};
 use worth_relational::Refusal;
 use worth_relational::{DerivedReads, ProducerDefect, ProducerStop};
 use worth_value::RawBytes;

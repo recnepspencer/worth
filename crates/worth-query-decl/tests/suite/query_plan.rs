@@ -44,12 +44,10 @@ fn assemble(
     queries: &'static [QueryDecl],
     indexes: &'static [IndexDecl],
 ) -> Result<ProgramDecl, Error> {
-    let parts = ProgramParts {
-        entities: &[Row::ENTITY],
-        queries,
-        indexes,
-        ..ProgramParts::EMPTY
-    };
+    let parts = ProgramParts::new()
+        .entities(&[Row::ENTITY])
+        .queries(queries)
+        .indexes(indexes);
     ProgramDecl::assemble("plan.core", 1, &parts)
 }
 
@@ -117,12 +115,10 @@ fn lines(
     queries: &'static [QueryDecl],
     indexes: &'static [IndexDecl],
 ) -> Result<ProgramDecl, Error> {
-    let parts = ProgramParts {
-        entities: &[Line::ENTITY],
-        queries,
-        indexes,
-        ..ProgramParts::EMPTY
-    };
+    let parts = ProgramParts::new()
+        .entities(&[Line::ENTITY])
+        .queries(queries)
+        .indexes(indexes);
     ProgramDecl::assemble("plan.core", 1, &parts)
 }
 
@@ -225,12 +221,10 @@ fn zones(
     queries: &'static [QueryDecl],
     indexes: &'static [IndexDecl],
 ) -> Result<ProgramDecl, Error> {
-    let parts = ProgramParts {
-        entities: &[Zone::ENTITY],
-        queries,
-        indexes,
-        ..ProgramParts::EMPTY
-    };
+    let parts = ProgramParts::new()
+        .entities(&[Zone::ENTITY])
+        .queries(queries)
+        .indexes(indexes);
     ProgramDecl::assemble("plan.core", 1, &parts)
 }
 
@@ -315,11 +309,9 @@ fn equally_flexible_queries_choose_probes_by_ordered_candidate_lists() {
     // [number, sku] chooses number first. Visiting [sku, code] first
     // would instead make both queries share sku.
     for queries in CASES {
-        let parts = ProgramParts {
-            entities: &[Item::ENTITY],
-            queries,
-            ..ProgramParts::EMPTY
-        };
+        let parts = ProgramParts::new()
+            .entities(&[Item::ENTITY])
+            .queries(queries);
         let program = ProgramDecl::assemble("plan.core", 1, &parts).unwrap();
         let probes: Vec<_> = program.indexes().iter().map(IndexDecl::kind).collect();
         assert_eq!(

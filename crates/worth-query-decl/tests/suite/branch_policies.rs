@@ -100,18 +100,13 @@ fn refusal(parts: &ProgramParts) -> String {
         .to_string()
 }
 
-const ITEMS: ProgramParts = ProgramParts {
-    entities: &[Item::ENTITY],
-    abilities: &[ShopAbility::ABILITIES],
-    ..ProgramParts::EMPTY
-};
+const ITEMS: ProgramParts = ProgramParts::new()
+    .entities(&[Item::ENTITY])
+    .abilities(&[ShopAbility::ABILITIES]);
 
 #[test]
 fn a_branch_rule_naming_an_undeclared_policy_is_refused() {
-    let refused = refusal(&ProgramParts {
-        branches: &[Main::RULE],
-        ..ITEMS
-    });
+    let refused = refusal(&ITEMS.branches(&[Main::RULE]));
     assert!(refused.contains("shop.release"), "{refused}");
 }
 
@@ -122,11 +117,7 @@ fn a_policy_asking_for_approvals_must_close_its_branch_to_direct_writes() {
     }
     const OPEN: BranchRuleDecl = main(BranchProtection::open());
     const MERGES_ONLY: BranchRuleDecl = main(BranchProtection::open().forbid_direct_writes());
-    let refused = refusal(&ProgramParts {
-        branches: &[OPEN],
-        policies: &[Release::POLICY],
-        ..ITEMS
-    });
+    let refused = refusal(&ITEMS.branches(&[OPEN]).policies(&[Release::POLICY]));
     assert!(
         refused.contains("must also forbid direct writes"),
         "{refused}"
@@ -135,16 +126,8 @@ fn a_policy_asking_for_approvals_must_close_its_branch_to_direct_writes() {
     // its branch open to them.
     const GATED: BranchPolicyDecl = BranchPolicyDecl::new("shop.release", &[PRICED], &[]);
     for safe in [
-        ProgramParts {
-            branches: &[MERGES_ONLY],
-            policies: &[Release::POLICY],
-            ..ITEMS
-        },
-        ProgramParts {
-            branches: &[OPEN],
-            policies: &[GATED],
-            ..ITEMS
-        },
+        ITEMS.branches(&[MERGES_ONLY]).policies(&[Release::POLICY]),
+        ITEMS.branches(&[OPEN]).policies(&[GATED]),
     ] {
         ProgramDecl::assemble("shop.reviewed", 1, &safe).unwrap();
     }
@@ -155,31 +138,19 @@ fn a_gate_whose_expression_does_not_admit_is_refused() {
     const BROKEN: BranchGateDecl =
         BranchGateDecl::expression::<Item>("shop.broken", whole, "price +");
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("shop.p", &[BROKEN], &[]);
-    let refused = refusal(&ProgramParts {
-        policies: &[POLICY],
-        ..ITEMS
-    });
+    let refused = refusal(&ITEMS.policies(&[POLICY]));
     assert!(refused.contains("shop.broken"), "{refused}");
     const UNTYPED: BranchGateDecl =
         BranchGateDecl::expression::<Item>("shop.untyped", whole, "price + 1");
     const BOOLEAN: BranchPolicyDecl = BranchPolicyDecl::new("shop.p", &[UNTYPED], &[]);
-    let refused = refusal(&ProgramParts {
-        policies: &[BOOLEAN],
-        ..ITEMS
-    });
+    let refused = refusal(&ITEMS.policies(&[BOOLEAN]));
     assert!(refused.contains("shop.untyped"), "{refused}");
 }
 
 #[test]
 fn a_bypass_or_quorum_ability_the_program_does_not_declare_is_refused() {
-    const BARE: ProgramParts = ProgramParts {
-        entities: &[Item::ENTITY],
-        ..ProgramParts::EMPTY
-    };
-    let refused = refusal(&ProgramParts {
-        policies: &[Release::POLICY],
-        ..BARE
-    });
+    const BARE: ProgramParts = ProgramParts::new().entities(&[Item::ENTITY]);
+    let refused = refusal(&BARE.policies(&[Release::POLICY]));
     let undeclared = [ShopAbility::Pricing, ShopAbility::Override];
     assert!(
         undeclared
@@ -194,10 +165,7 @@ fn an_approval_trigger_on_a_withheld_field_is_refused() {
     const COSTED: ApprovalRule =
         ApprovalRule::new("shop.costed", ApprovalTrigger::field(Item::COST), TWO);
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("shop.p", &[], &[COSTED]);
-    let refused = refusal(&ProgramParts {
-        policies: &[POLICY],
-        ..ITEMS
-    });
+    let refused = refusal(&ITEMS.policies(&[POLICY]));
     assert!(refused.contains("withheld value"), "{refused}");
 }
 
@@ -205,15 +173,9 @@ fn an_approval_trigger_on_a_withheld_field_is_refused() {
 fn a_gate_and_rule_sharing_a_name_and_two_same_named_policies_are_refused() {
     const CLASH: ApprovalRule = ApprovalRule::new("shop.priced", ApprovalTrigger::Always, TWO);
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("shop.p", &[PRICED], &[CLASH]);
-    let refused = refusal(&ProgramParts {
-        policies: &[POLICY],
-        ..ITEMS
-    });
+    let refused = refusal(&ITEMS.policies(&[POLICY]));
     assert!(refused.contains("declared twice"), "{refused}");
-    let refused = refusal(&ProgramParts {
-        policies: &[Release::POLICY, Release::POLICY],
-        ..ITEMS
-    });
+    let refused = refusal(&ITEMS.policies(&[Release::POLICY, Release::POLICY]));
     assert!(refused.contains("shop.release"), "{refused}");
 }
 
@@ -222,11 +184,9 @@ fn a_manual_condition_that_is_not_boolean_is_refused() {
     const PRICE: FieldDecl = Item::FIELDS[1].manual_when("ours + 1");
     const FIELDS: [FieldDecl; 3] = [Item::FIELDS[0], PRICE, Item::FIELDS[2]];
     const ENTITY: worth_query_decl::EntityDecl = Item::ENTITY.fields(&FIELDS);
-    const PARTS: ProgramParts = ProgramParts {
-        entities: &[ENTITY],
-        abilities: &[ShopAbility::ABILITIES],
-        ..ProgramParts::EMPTY
-    };
+    const PARTS: ProgramParts = ProgramParts::new()
+        .entities(&[ENTITY])
+        .abilities(&[ShopAbility::ABILITIES]);
     let refused = refusal(&PARTS);
     assert!(refused.contains("price"), "{refused}");
 }
@@ -247,16 +207,7 @@ fn action_quorums_and_bypasses_validate_every_custom_ability() {
     struct Offer;
     const NESTED: ActionDecl = EDIT.quorum::<Offer>(QuorumExpr::Any(&[TWO, UNKNOWN]));
     const BYPASS: ActionDecl = EDIT.branch_quorum(TWO).bypassable_by(UNDECLARED);
-    for parts in [
-        ProgramParts {
-            actions: &[NESTED],
-            ..ITEMS
-        },
-        ProgramParts {
-            actions: &[BYPASS],
-            ..ITEMS
-        },
-    ] {
+    for parts in [ITEMS.actions(&[NESTED]), ITEMS.actions(&[BYPASS])] {
         assert!(matches!(
             ProgramDecl::assemble("shop", 1, &parts),
             Err(Error::Undeclared { by, list: "abilities", .. }) if by == "shop.edit"
@@ -280,7 +231,7 @@ fn approval_case_reads_must_belong_to_the_program() {
         .writes(&[ActionWrite::Row("shop.item")])
         .quorum::<Quoted>(TWO);
     assert!(matches!(
-        ProgramDecl::assemble("shop", 1, &ProgramParts { actions: &[EDIT], ..ITEMS }),
+        ProgramDecl::assemble("shop", 1, &ITEMS.actions(&[EDIT])),
         Err(Error::Undeclared { by, missing, .. }) if by == "shop.quoted" && missing == "shop.quote"
     ));
 }

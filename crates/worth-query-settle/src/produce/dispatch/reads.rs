@@ -7,7 +7,7 @@ use super::{
 impl<C> ProducerReads<'_, C> {
     pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, ProducerStop>
     where
-        C: d::ReadsPresence<E>,
+        C: d::lowering::ReadsPresence<E>,
     {
         self.ordinary(Op::Presence(E::ROW_NAME), Some(id.id()), |r| r.exists(id))
     }
@@ -16,7 +16,7 @@ impl<C> ProducerReads<'_, C> {
         id: impl d::SubjectRef<P, d::Producer, Subject = P::Subject>,
     ) -> Result<Option<P::Output>, ProducerStop>
     where
-        C: d::Uses<P>,
+        C: d::lowering::Uses<P>,
     {
         self.ordinary(Op::Output(P::PRODUCER.name()), None, |r| {
             r.output::<P>(id, false)
@@ -27,7 +27,7 @@ impl<C> ProducerReads<'_, C> {
         id: EntityRef<R::From>,
     ) -> Result<Vec<EntityRef<R::To>>, ProducerStop>
     where
-        C: d::ReadsOutgoing<R>,
+        C: d::lowering::ReadsOutgoing<R>,
     {
         self.ordinary(Op::Outgoing(R::RELATION.name()), Some(id.id()), |r| {
             r.outgoing::<R>(id)
@@ -38,7 +38,7 @@ impl<C> ProducerReads<'_, C> {
         id: EntityRef<R::To>,
     ) -> Result<Vec<EntityRef<R::From>>, ProducerStop>
     where
-        C: d::ReadsIncoming<R>,
+        C: d::lowering::ReadsIncoming<R>,
     {
         self.ordinary(Op::Incoming(R::RELATION.name()), Some(id.id()), |r| {
             r.incoming::<R>(id)
@@ -50,7 +50,7 @@ impl<C> ProducerReads<'_, C> {
         probe: &IndexProbe,
     ) -> Result<Vec<EntityRef<I::On>>, ProducerStop>
     where
-        C: d::Probes<I>,
+        C: d::lowering::Probes<I>,
     {
         self.call(Op::Probe(I::INDEX.name()), None, |s| match s {
             Source::Ordinary(r) => r.probe::<I>(owner, probe),
@@ -69,7 +69,7 @@ impl<C> ProducerReads<'_, C> {
         probe: &IndexProbe,
     ) -> Result<Option<EntityRef<I::On>>, ProducerStop>
     where
-        C: d::Probes<I>,
+        C: d::lowering::Probes<I>,
     {
         self.ordinary(Op::Probe(I::INDEX.name()), None, |r| {
             r.probe_first::<I>(owner, probe)
@@ -81,7 +81,7 @@ impl<C> ProducerReads<'_, C> {
         probe: &IndexProbe,
     ) -> Result<Vec<EntityRef<I::On>>, ProducerStop>
     where
-        C: d::ReadsPredecessor<R> + d::Probes<I>,
+        C: d::lowering::ReadsPredecessor<R> + d::lowering::Probes<I>,
     {
         self.ordinary(Op::Predecessor(R::RELATION.name()), None, |_| Ok(()))?;
         self.ordinary(Op::Probe(I::INDEX.name()), None, |r| {
@@ -94,7 +94,7 @@ impl<C> ProducerReads<'_, C> {
         name: EntityName,
     ) -> Result<Option<EntityRef<E>>, ProducerStop>
     where
-        C: d::ReadsPredecessor<R> + d::ReadsPresence<E>,
+        C: d::lowering::ReadsPredecessor<R> + d::lowering::ReadsPresence<E>,
     {
         self.ordinary(Op::Predecessor(R::RELATION.name()), None, |r| {
             r.predecessor_named::<R, E>(id, name)
@@ -106,7 +106,7 @@ impl<C> ProducerReads<'_, C> {
         b: EntityRef<R::To>,
     ) -> Result<(), ProducerStop>
     where
-        C: d::Disputes<R>,
+        C: d::lowering::Disputes<R>,
     {
         self.ordinary(Op::Disputes(R::RELATION.name()), Some(a.id()), |r| {
             r.dispute_precedence::<R>(a, b)
@@ -119,13 +119,15 @@ impl<C> ProducerReads<'_, C> {
         b: EntityRef<R::Over>,
     ) -> Result<bool, ProducerStop>
     where
-        C: d::Reaches<R>,
+        C: d::lowering::Reaches<R>,
     {
         self.ordinary(Op::Reaches(R::REACH.name()), None, |r| r.reaches::<R>(a, b))
     }
-    pub fn departing<E: d::EmittedEntity>(&mut self) -> Result<Vec<Departing<E, C>>, ProducerStop>
+    pub fn departing<E: d::lowering::EmittedEntity>(
+        &mut self,
+    ) -> Result<Vec<Departing<E, C>>, ProducerStop>
     where
-        C: d::Departures<E>,
+        C: d::lowering::Departures<E>,
     {
         let failed = self.departures.take().unwrap_or_default();
         self.departures.set(Some(failed.clone()));
@@ -139,7 +141,7 @@ impl<C> ProducerReads<'_, C> {
     }
     /// The complete membership of this evaluation's own group or component,
     /// ordered by member id.
-    pub fn members<G: d::MemberAddress>(
+    pub fn members<G: d::lowering::MemberAddress>(
         &mut self,
         group: &G,
     ) -> Result<Vec<EntityRef<G::Row>>, ProducerStop>
@@ -155,7 +157,7 @@ impl<C> ProducerReads<'_, C> {
         at: &d::GroupRef<R::Group>,
     ) -> Result<R::Summary, ProducerStop>
     where
-        C: d::ReadsReduction<R>,
+        C: d::lowering::ReadsReduction<R>,
     {
         self.ordinary(Op::Reduced(R::NAME), None, |r| r.read_reduction::<R>(at))
     }
@@ -164,7 +166,7 @@ impl<C> ProducerReads<'_, C> {
         id: EntityId,
     ) -> Result<Option<EntityName>, ProducerStop>
     where
-        C: d::ReadsNames<S>,
+        C: d::lowering::ReadsNames<S>,
     {
         self.ordinary(Op::Names(S::SCHEME.name()), None, |r| r.name_of::<S>(id))
     }
@@ -174,7 +176,7 @@ impl<C> ProducerReads<'_, C> {
         selection: NameSelection<'_>,
     ) -> Result<ResolvedName<EntityId>, ProducerStop>
     where
-        C: d::ReadsNames<S>,
+        C: d::lowering::ReadsNames<S>,
     {
         self.ordinary(Op::Names(S::SCHEME.name()), None, |r| {
             r.resolve_name::<S>(name, selection)
@@ -186,14 +188,14 @@ impl<C> ProducerReads<'_, C> {
         selection: NameSelection<'_>,
     ) -> Result<ResolvedName<EntityId>, ProducerStop>
     where
-        C: d::ReadsNames<S>,
+        C: d::lowering::ReadsNames<S>,
     {
         self.ordinary(Op::Names(S::SCHEME.name()), None, |r| {
             r.resolve_stored_name::<S>(name, selection)
         })
     }
     pub fn resolve_side<
-        S: d::SplitsWith<D, Target: WorthEntity>,
+        S: d::lowering::SplitsWith<D, Target: WorthEntity>,
         D: d::WorthNameDiscriminator<Role = S::Role>,
     >(
         &mut self,
@@ -202,7 +204,7 @@ impl<C> ProducerReads<'_, C> {
         side: &D,
     ) -> Result<ResolvedName<EntityId>, ProducerStop>
     where
-        C: d::ReadsNames<S>,
+        C: d::lowering::ReadsNames<S>,
     {
         self.ordinary(Op::Names(S::SCHEME.name()), None, |r| {
             r.resolve_side::<S, D>(name, role, side)

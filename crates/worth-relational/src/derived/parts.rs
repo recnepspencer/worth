@@ -6,7 +6,7 @@ use worth_id::{SchemaAspectId, Stamp};
 use worth_ptree::PTree;
 use worth_value::{
     decode_admitted, encode_column, ColumnReader, ColumnWriter, DecodeBudget, Error as ValueError,
-    InlineBytes, TypeFingerprint, WorthBinaryValue,
+    RawBytes, TypeFingerprint, WorthBinaryValue,
 };
 
 use super::fault::signal;
@@ -103,7 +103,7 @@ fn put_emissions(
     out: &mut ColumnWriter,
     rows: &crate::schema::Emissions,
 ) -> Result<(), ValueError> {
-    out.write(&InlineBytes::try_new(encode_column(rows)?.into_vec())?)
+    out.write(&RawBytes::try_new(encode_column(rows)?.into_vec())?)
 }
 
 fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), ValueError> {
@@ -142,7 +142,7 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
 
 fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
     let read_rows = |input: &mut ColumnReader<'_>| -> Result<crate::schema::Emissions, ValueError> {
-        let frame: InlineBytes = input.read()?;
+        let frame: RawBytes = input.read()?;
         let rows: crate::schema::Emissions =
             decode_admitted(frame.as_bytes(), DecodeBudget::STORED)?;
         if rows.is_empty() {

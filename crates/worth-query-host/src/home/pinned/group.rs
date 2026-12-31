@@ -28,7 +28,7 @@ impl Pinned {
                     | worth_relational::AttemptScope::MergePreview
             )
         {
-            return Ok(self.origin.reduced(&self.origin, slot, owner, key)?);
+            return Ok(self.origin.reduction(&self.origin, slot, owner, key)?);
         }
         if matches!(self.fence, Fence::Attempt(_)) {
             return Err(stale());

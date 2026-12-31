@@ -94,14 +94,14 @@ fn open(disk: &RamDisk) -> Result<Home<Parts>, Error> {
     );
     Ok(Home::<Parts>::builder(RamMedia::new(disk), config)
         .produce::<Geometry>(|reads, id| {
-            let slug = reads.field(id, Definition::SLUG)?;
+            let slug = reads.read_field(id, Definition::SLUG)?;
             if slug == 2 {
                 return Ok(reads
                     .scoped::<Revision>()
                     .linked_field::<Plugin, _, _>(id, Bundle::REVISION)?
                     .unwrap_or_default());
             }
-            if reads.field(id, Definition::PRIVATE)? {
+            if reads.read_field(id, Definition::PRIVATE)? {
                 // Even catching a denied read cannot publish a fallback.
                 return Ok(reads
                     .scoped::<Internal>()
@@ -130,9 +130,8 @@ fn open(disk: &RamDisk) -> Result<Home<Parts>, Error> {
 }
 
 fn member(home: &Home<Parts>, writer: bool) -> Result<Session<Parts>, Error> {
-    let g = home.governance();
     let name = if writer { "installer" } else { "supplier" };
-    let who = g.register_principal(name.as_bytes())?;
+    let who = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
     let rights = if writer {
         Rights::of(&Ability::ALL)
     } else {
@@ -144,8 +143,8 @@ fn member(home: &Home<Parts>, writer: bool) -> Result<Session<Parts>, Error> {
         GrantTarget::Scope(catalog()),
     ] {
         if writer || target != GrantTarget::Scope(catalog()) {
-            let key = g.grant_id(format!("{name}-{target:?}").as_bytes());
-            g.grant(&Grant::allow(key, who, rights, target))?;
+            let key = worth_query_host::grant_named(format!("{name}-{target:?}").as_bytes());
+            home.govern(|tx| tx.grant(&Grant::allow(key, who, rights, target)))?;
         }
     }
     home.session(who)
@@ -155,11 +154,11 @@ fn edit<T>(
     s: &Session<Parts>,
     mut f: impl FnMut(&mut Draft<'_, Parts, Configure>) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    Ok(
-        s.act::<Configure, _>(Run::Fresh, s.principal(), None, |d| f(d.in_scope(design())))
-            .and_then(Acted::executed)?
-            .0,
-    )
+    Ok(s.act(Run::fresh(s.principal(), Configure {}), |d, _| {
+        f(d.in_scope(design()))
+    })
+    .and_then(Acted::executed)?
+    .0)
 }
 
 fn definition(s: &Session<Parts>) -> Result<EntityRef<Definition>, Error> {
@@ -205,7 +204,7 @@ fn an_unreleased_target_has_one_refusal_even_when_absent_or_readable_by_the_inst
             "{refused:?}"
         );
         assert_eq!(s.pin()?.commit(), before);
-        assert_eq!(reader.pin()?.produced::<Geometry>(id)?, Some(0));
+        assert_eq!(reader.pin()?.output::<Geometry>(id)?, Some(0));
     }
     Ok(())
 }
@@ -220,21 +219,25 @@ fn catalog_writers_cannot_distinguish_hidden_design_failures() -> Test {
     ] {
         let home = open(&RamDisk::new())?;
         let s = member(&home, true)?;
-        let g = home.governance();
-        let who = g.register_principal(b"catalog-editor")?;
+        let who = home
+            .govern(|tx| tx.set_principal(b"catalog-editor", true))?
+            .0;
         for target in [GrantTarget::Branch(MAIN), GrantTarget::Scope(catalog())] {
-            let key = g.grant_id(format!("catalog-editor-{target:?}").as_bytes());
-            g.grant(&Grant::allow(
-                key,
-                who,
-                Rights::of(&[
-                    Ability::Enter,
-                    Ability::Read,
-                    Ability::Write,
-                    Ability::Commit,
-                ]),
-                target,
-            ))?;
+            let key =
+                worth_query_host::grant_named(format!("catalog-editor-{target:?}").as_bytes());
+            home.govern(|tx| {
+                tx.grant(&Grant::allow(
+                    key,
+                    who,
+                    Rights::of(&[
+                        Ability::Enter,
+                        Ability::Read,
+                        Ability::Write,
+                        Ability::Commit,
+                    ]),
+                    target,
+                ))
+            })?;
         }
         let writer = home.session(who)?;
         let (id, bundle) = edit(&s, |d| {
@@ -254,7 +257,7 @@ fn catalog_writers_cannot_distinguish_hidden_design_failures() -> Test {
         let change =
             |actor: &Session<Parts>, value| edit(actor, |d| d.set(bundle, Bundle::MANIFEST, value));
         change(&writer, 2)?;
-        assert_eq!(s.pin()?.produced::<Geometry>(id)?, Some(2));
+        assert_eq!(s.pin()?.output::<Geometry>(id)?, Some(2));
         let before = s.pin()?.commit();
         let refusal =
             |actor: &Session<Parts>| change(actor, 0).err().ok_or("failed producer committed");
@@ -263,15 +266,17 @@ fn catalog_writers_cannot_distinguish_hidden_design_failures() -> Test {
         let answer = format!("{hidden:?} {hidden}");
         assert!(!answer.contains("secret-reason") && !answer.contains("parts.geometry"));
         // Row visibility alone does not disclose the sensitive output.
-        g.grant(&Grant::allow(
-            g.grant_id(b"design-read"),
-            who,
-            Rights::of(&[Ability::Read]),
-            GrantTarget::Scope(design()),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"design-read"),
+                who,
+                Rights::of(&[Ability::Read]),
+                GrantTarget::Scope(design()),
+            ))
+        })?;
         writer.pin()?.view(id)?;
         assert!(matches!(
-            writer.pin()?.produced::<Geometry>(id),
+            writer.pin()?.output::<Geometry>(id),
             Err(Error::Withheld { .. })
         ));
         let withheld = refusal(&writer)?;
@@ -315,7 +320,7 @@ fn linked_dependencies_follow_retargets_candidates_and_cold_edits() -> Test {
             })?,
         ))
     })?;
-    let output = |s: &Session<Parts>| s.pin()?.produced::<Geometry>(id);
+    let output = |s: &Session<Parts>| s.pin()?.output::<Geometry>(id);
     assert_eq!(output(&s)?, Some(0));
     edit(&s, |d| d.relate::<Plugin>(id, a))?;
     assert_eq!(output(&s)?, Some(3));
@@ -334,17 +339,18 @@ fn linked_dependencies_follow_retargets_candidates_and_cold_edits() -> Test {
     let supplier = member(&home, false)?;
     assert!(supplier.pin()?.row(b).is_err());
     assert_eq!(output(&supplier)?, Some(11));
-    let g = home.governance();
-    let grant = g.grant_id(b"temporary-catalog");
+    let grant = worth_query_host::grant_named(b"temporary-catalog");
     let target = GrantTarget::Scope(catalog());
-    g.grant(&Grant::allow(
-        grant,
-        supplier.principal(),
-        Rights::of(&[Ability::Read]),
-        target,
-    ))?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            grant,
+            supplier.principal(),
+            Rights::of(&[Ability::Read]),
+            target,
+        ))
+    })?;
     assert_eq!(supplier.pin()?.row(b)?.internal, 8);
-    g.revoke(target, grant)?;
+    home.govern(|tx| tx.revoke(target, grant))?;
     assert!(supplier.pin()?.row(b).is_err());
     assert_eq!(output(&supplier)?, Some(11));
     drop(supplier);
@@ -358,7 +364,7 @@ fn linked_dependencies_follow_retargets_candidates_and_cold_edits() -> Test {
     edit(&s, |d| d.set(a, Bundle::MANIFEST, 13))?;
     let review = s.branches().review(fork)?;
     assert_eq!(
-        review.with_candidate(|p| p.produced::<Geometry>(id))?,
+        review.with_candidate(|p| p.output::<Geometry>(id))?,
         Some(13)
     );
     assert_eq!(output(&s)?, Some(11));

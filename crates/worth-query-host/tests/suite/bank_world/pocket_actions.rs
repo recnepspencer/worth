@@ -1,4 +1,4 @@
-﻿//! Decisions over the accepted prefix of an ordinary typed action.
+//! Decisions over the accepted prefix of an ordinary typed action.
 mod keyed;
 
 use super::super::fixture::text;

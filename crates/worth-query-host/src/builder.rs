@@ -263,5 +263,3 @@ registrations! {
         self
     }
 }
-
-mod producers;

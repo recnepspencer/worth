@@ -126,34 +126,35 @@ fn a_folded_question_matches_the_cold_diamond() {
 }
 
 use super::on_hand::{ByBin, Movement, OnHand, StockRights, Warehouse};
+use worth_query_decl::WorthRecipe;
 use worth_query_host::Error;
 
 #[derive(worth_query_decl::WorthAction)]
-#[worth(action = "cost.post", writes(Warehouse, Movement))]
+#[worth(name = "cost.post", writes(Warehouse, Movement))]
 pub struct Post {}
 
-#[derive(WorthProducer)]
-#[worth(producer="cost.stock",evaluation=fresh,question=EntityRef<Warehouse>,reads(Warehouse::REORDER),memo(Warehouse::REORDER),reductions(OnHand),output=i64)]
+#[derive(WorthRecipe)]
+#[worth(name ="cost.stock", question=EntityRef<Warehouse>,reads(Warehouse::REORDER),memo(Warehouse::REORDER),reductions(OnHand),output=i64)]
 pub struct Stock;
-#[derive(WorthProducer)]
-#[worth(producer="cost.limited",evaluation=fresh,question=EntityRef<Warehouse>,reads(Warehouse::REORDER),memo(Warehouse::REORDER),output=i64)]
+#[derive(WorthRecipe)]
+#[worth(name ="cost.limited", question=EntityRef<Warehouse>,reads(Warehouse::REORDER),memo(Warehouse::REORDER),output=i64)]
 pub struct Limited;
 #[derive(Clone, worth_query_decl::WorthBinaryValue)]
-#[worth(namespace = "cost.parcel")]
+#[worth(name = "cost.parcel")]
 pub struct Parcel {
     item: EntityRef<Item>,
     owner: EntityRef<Warehouse>,
 }
 impl worth_query_decl::WorthQuestion for Parcel {}
-#[derive(WorthProducer)]
-#[worth(producer="cost.shipment",evaluation=fresh,question=Parcel,uses(FreightBand,Stock),output=u64)]
+#[derive(WorthRecipe)]
+#[worth(name ="cost.shipment", question=Parcel,uses(FreightBand,Stock),output=u64)]
 pub struct Shipment;
 
 worth_program! {
     pub struct Shipping;
     name:"kits.shipments", entities:[Item,Warehouse,Movement], relations:[Line],
     actions:[Edit,Post], abilities:[StockRights], folds:[Mass], reductions:[OnHand],
-    producers:[Shipment,FreightBand,Stock,Limited],
+    recipes:[Shipment,FreightBand,Stock,Limited],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -161,19 +162,21 @@ worth_program! {
 fn a_preview_job_combines_a_nested_fold_with_the_drafted_reduction() -> Result<(), Error> {
     let home = Home::<Shipping>::builder(RamMedia::new(&RamDisk::new()), config())
         .recipe::<FreightBand>(|c, &id| {
-            let Reduced::Complete(Grams(grams)) = c.folded::<Mass>(id)? else {
+            let Reduced::Complete(Grams(grams)) = c.fold::<Mass>(id)? else {
                 return Err(Error::NotFound(id.id()).into());
             };
             Ok(grams / 50)
         })
         .recipe::<Stock>(|c, &id| {
-            let Reduced::Complete(total) = c.reduced::<OnHand>(&ByBin::of(id, (7,)))? else {
+            let Reduced::Complete(total) =
+                c.reduction::<OnHand>(&worth_query_decl::GroupRef::<ByBin>::new(id, (7,)))?
+            else {
                 return Err(Error::NotFound(id.id()).into());
             };
             Ok(total.total().unwrap().1.try_into().unwrap())
         })
         .recipe::<Limited>(|c, &id| {
-            c.reduced::<OnHand>(&ByBin::of(id, (7,)))?;
+            c.reduction::<OnHand>(&worth_query_decl::GroupRef::<ByBin>::new(id, (7,)))?;
             Ok(0)
         })
         .recipe::<Shipment>(|c, Parcel { item, owner }| {
@@ -186,7 +189,7 @@ fn a_preview_job_combines_a_nested_fold_with_the_drafted_reduction() -> Result<(
     let who = principal(&home, "packer", OWNER);
     let s = home.session(who)?;
     let (item, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Item {
                 tare: 100,
                 note: 0,
@@ -195,12 +198,15 @@ fn a_preview_job_combines_a_nested_fold_with_the_drafted_reduction() -> Result<(
         })?
         .executed()?;
     let (owner, _) = s
-        .act::<Post, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Post {}), |d, _| {
             d.insert(Warehouse { reorder: 0 })
         })?
         .executed()?;
     let query = Parcel { item, owner };
-    assert_eq!(answered(s.pin()?.ask::<Shipment>(&query)?), 0);
+    assert_eq!(
+        answered(s.pin()?.with_job(|job| job.ask::<Shipment>(&query))?),
+        0
+    );
     let quoted = s.preview_act::<Post, _, _>(
         owner.id(),
         None,
@@ -218,8 +224,14 @@ fn a_preview_job_combines_a_nested_fold_with_the_drafted_reduction() -> Result<(
         |_, seen| seen.with_job(|job| Ok(answered(job.ask::<Shipment>(&query)?))),
     )?;
     assert_eq!(quoted, 6);
-    assert_eq!(answered(s.pin()?.ask::<Shipment>(&query)?), 0);
-    let err = s.pin()?.ask::<Limited>(&owner).unwrap_err();
+    assert_eq!(
+        answered(s.pin()?.with_job(|job| job.ask::<Shipment>(&query))?),
+        0
+    );
+    let err = s
+        .pin()?
+        .with_job(|job| job.ask::<Limited>(&owner))
+        .unwrap_err();
     assert!(
         matches!(
             err,

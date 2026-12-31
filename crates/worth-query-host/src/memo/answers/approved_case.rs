@@ -26,8 +26,10 @@ impl<'read, P, W> Confined<'read, P, W> {
     /// identify every answer citation, in slot order.
     ///
     /// ```
-    /// use worth_query_decl::{worth_program, Ability, BranchAuthorization, EntityRef,
-    ///     QuorumExpr, RebacPolicy, WorthAction, WorthProducer, WorthEntity};
+    /// use worth_query_decl::{
+    ///     worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy,
+    ///     WorthAction, WorthApprovalCase, WorthEntity,
+    /// };
     /// use worth_query_host::{Error, HomeBuilder};
     ///
     /// #[derive(WorthEntity)]
@@ -36,7 +38,7 @@ impl<'read, P, W> Confined<'read, P, W> {
     /// #[derive(WorthEntity)]
     /// #[worth(name = "shop.quote")]
     /// pub struct Quote { price: i64 }
-    /// #[derive(worth_query_decl::WorthApprovalCase)]
+    /// #[derive(WorthApprovalCase)]
     /// #[worth(name = "shop.quote_of", reads(Item::PRICE), subject = Item, output = Quote)]
     /// pub struct QuoteOf;
     /// const ONE: QuorumExpr = QuorumExpr::AtLeast {

@@ -3,8 +3,8 @@
 
 use worth_exec::Work;
 use worth_query_decl::{
-    AllOpen, ClassChild, Declares, Entity, EntityRef, FieldId, ReductionDecl, WorthEntity,
-    WorthProjection, WorthRow,
+    lowering::AllOpen, lowering::ClassChild, lowering::FieldId, lowering::ReductionDecl, Declares,
+    Entity, EntityRef, WorthEntity, WorthProjection, WorthRow,
 };
 use worth_relational::FieldSelection;
 
@@ -39,7 +39,7 @@ pub(super) struct Footprint {
 }
 
 impl Footprint {
-    pub(super) fn of(decl: worth_query_decl::ProducerDecl) -> Self {
+    pub(super) fn of(decl: worth_query_decl::lowering::ProducerDecl) -> Self {
         let inputs = decl.inputs();
         Self {
             recipe: decl.name(),
@@ -188,6 +188,7 @@ impl ConfinedCore<'_> {
     pub(super) fn outside(&self, row: &'static str) -> Error {
         Error::OutsideFootprint {
             reading: self.reads.recipe,
+            reduction: None,
             row,
         }
     }

@@ -281,15 +281,3 @@ pub(super) fn read_output(
         None => Ok(None),
     }
 }
-
-mod snapshot;
-
-impl<P> PinnedSnapshot<P> {
-    /// The current Home lease of a subject visible at MAIN's head.
-    /// The reader must still be able to enter both the pinned branch
-    /// and MAIN. A branch pin never rewinds Home state.
-    #[inline]
-    pub fn lease(&self, subject: EntityId) -> Result<Option<LeaseState>, Error> {
-        self.inner.read_across_main(|view| Ok(view.lease(subject)?))
-    }
-}

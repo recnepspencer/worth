@@ -197,7 +197,7 @@ impl SettlementBindings {
 fn emissions(
     mut derived: DerivedDecl,
     program: &ProgramDecl,
-    decl: &worth_query_decl::ProducerDecl,
+    decl: &worth_query_decl::lowering::ProducerDecl,
     layouts: &BTreeMap<TableId, EntityLayout>,
 ) -> Result<DerivedDecl, Error> {
     let name = decl.name();
@@ -213,7 +213,7 @@ fn emissions(
                 (entity.table(), entity.name()),
                 key.fingerprint,
                 wide.then(|| aspect_id(entity.name(), "emitted-key", 0)),
-                key.life == worth_query_decl::KeyLife::Owner,
+                key.life == worth_query_decl::lowering::KeyLife::Owner,
             );
             for field in entity.field_decls() {
                 if let Some(bound) = field.linked_relation() {
