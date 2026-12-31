@@ -1,4 +1,5 @@
-use worth_query_decl::{ChangedKey, Follow, Scope, ScopeRows, Violation, WorthInvariant, WorthEntity};
+use worth_query_decl::{Scope, ScopeRows, Violation, WorthEntity};
+use worth_query_decl::lowering::{ChangedKey, Follow, WorthInvariant, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "plan.task")]
@@ -20,10 +21,11 @@ pub struct PartOf;
 /// milestones only.
 pub struct Upstream;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Upstream { type Kind = ::worth_query_decl::lowering::Rule; type Binding = ::worth_query_decl::__macro::ManualBound; const ENTRY: ::worth_query_decl::__macro::ProgramEntry = ::worth_query_decl::__macro::ProgramEntry::Rule(::worth_query_decl::lowering::RuleDecl::of::<Self>()); }
 impl WorthInvariant for Upstream {
     const NAME: &'static str = "plan.upstream";
     type Entity = Task;
-    const FOLLOWS: &'static [Follow<Task>] = &[worth_query_decl::FollowPath::targets::<PartOf>().follow()];
+    const FOLLOWS: &'static [Follow<Task>] = &[worth_query_decl::lowering::FollowPath::targets::<PartOf>().follow()];
 
     fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
         Scope::row(changed.entity())
@@ -31,7 +33,7 @@ impl WorthInvariant for Upstream {
 
     fn check(_: &Scope<Task>, tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
         for task in tasks.iter() {
-            task.reached(worth_query_decl::FollowPath::sources::<PartOf>())?;
+            task.reached(worth_query_decl::lowering::FollowPath::sources::<PartOf>())?;
         }
         Ok(())
     }

@@ -98,8 +98,8 @@ fn rollback_preserves_approvals_and_recovery_preserves_the_spend() {
 #[test]
 fn a_declared_bypass_requires_its_branch_ability_and_records_the_rule() {
     let r = Review::new(&RamDisk::new());
-    let id = r.eco.id();
-    let plan = r.author.plan_action(id, Override {}).unwrap();
+    let _id = r.eco.id();
+    let plan = r.author.plan_action(r.eco, Override {}).unwrap();
     assert_ne!(plan.digest(), r.plan.digest());
     let run = || r.author.act(Run::approved(&plan), |_, _| Ok(()));
     assert_eq!(run().unwrap_err().kind(), RefusalKind::Approval);
@@ -122,7 +122,7 @@ fn a_declared_bypass_requires_its_branch_ability_and_records_the_rule() {
 fn changed_case_precedes_step_up_and_preserves_the_single_use_proof() {
     let r = Review::new(&RamDisk::new());
     let id = r.eco.id();
-    let plan = r.author.plan_action(id, Certify {}).unwrap();
+    let plan = r.author.plan_action(r.eco, Certify {}).unwrap();
     for voter in &r.qa[..2] {
         voter.approve(&plan).unwrap();
     }
@@ -173,7 +173,7 @@ fn changed_case_precedes_step_up_and_preserves_the_single_use_proof() {
 fn a_keyed_retry_challenges_then_replays_when_the_action_changed_its_own_case() {
     let r = Review::new(&RamDisk::new());
     let id = r.eco.id();
-    let plan = r.author.plan_action(id, Certify {}).unwrap();
+    let plan = r.author.plan_action(r.eco, Certify {}).unwrap();
     for voter in &r.qa[..2] {
         voter.approve(&plan).unwrap();
     }
@@ -216,7 +216,7 @@ fn a_keyed_retry_challenges_then_replays_when_the_action_changed_its_own_case() 
         .unwrap();
     assert_ne!(
         plan.digest(),
-        r.author.plan_action(id, Certify {}).unwrap().digest()
+        r.author.plan_action(r.eco, Certify {}).unwrap().digest()
     );
     let unused = Some(RunKey::unbounded([6; 32]).with_request([3; 32]));
     assert_eq!(

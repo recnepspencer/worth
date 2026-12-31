@@ -2,7 +2,7 @@
 //! bay settles in, the landed parcel is the one the draft had, with its name
 //! and with every authored link the draft or main gave it.
 use super::*;
-use worth_query_decl::{Action, Declares, Entity, Query, Relation};
+use worth_query_decl::lowering::{Action, Declares, Entity, Query, Relation};
 use worth_query_host::{Draft, PinnedSnapshot, SnapshotRead};
 
 mod every_case;
@@ -68,24 +68,22 @@ pub struct Stock {}
 worth_program! {
     pub struct Waves;
     name: "storage.waves",
-    entities: [Warehouse, Bay, Parcel, Crate],
-    relations: [Stands, TagsParcel, PinsParcel, RestsOn, Bonded, Paired],
-    actions: [Stock],
-    producers: [Lift, Shelve],
-    queries: [Parcels],
-    naming: [ParcelNames],
+
+
+
+
+    declare: [Warehouse, Bay, Parcel, Crate, Lift, Shelve, Stock, ParcelNames, Parcels, Stands, TagsParcel, PinsParcel, RestsOn, Bonded, Paired],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 worth_program! {
     pub struct Heights;
     name: "storage.heights",
-    entities: [Warehouse, Bay, Parcel],
-    relations: [TagsParcel, PinsParcel, RestsOn, Bonded, Paired],
-    actions: [Stock],
-    producers: [Climb],
-    queries: [Parcels],
-    naming: [ParcelNames],
+
+
+
+
+    declare: [Warehouse, Bay, Parcel, Climb, Stock, ParcelNames, Parcels, TagsParcel, PinsParcel, RestsOn, Bonded, Paired],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -137,7 +135,7 @@ impl Depot for Heights {
     fn open() -> Home<Self> {
         Home::<Self>::builder(RamMedia::new(&RamDisk::new()), config())
             .footprint(Bay::HEIGHT, |rank| {
-                worth_query_decl::Footprint::Keys(vec![rank])
+                worth_query_decl::lowering::Footprint::Keys(vec![rank])
             })
             .produce_rows::<Climb>(|r, id, rows| {
                 let plan = r.read_field(id, Bay::PARCELS)?;

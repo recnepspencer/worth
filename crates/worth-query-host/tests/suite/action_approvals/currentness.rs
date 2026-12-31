@@ -9,7 +9,7 @@ use worth_query_host::{
 };
 
 use super::super::fixture::{clock, grant, principal, HOME, SCOPE};
-use super::{Eco, Edit, ReleaseEco, Restricted, Review, INPUT, QA};
+use super::{Eco, Edit, ReleaseRestricted, Restricted, Review, INPUT, QA};
 
 #[test]
 fn only_durable_branches_can_spend_a_dual_approved_plan() {
@@ -36,7 +36,7 @@ fn only_durable_branches_can_spend_a_dual_approved_plan() {
         for reviewer in &r.qa {
             reviewer.branches().switch(branch).unwrap();
         }
-        r.plan = r.author.plan_action(r.eco.id(), INPUT).unwrap();
+        r.plan = r.author.plan_action(r.eco, INPUT).unwrap();
         r.approve_pair();
         assert_eq!(r.readiness().verdict, GateReadiness::Pass);
         if durability != Some(PowerLossDurable) {
@@ -122,7 +122,7 @@ fn a_grant_expiring_during_the_write_removes_the_approval_at_seal() {
     r.release(None).unwrap();
 }
 
-fn withheld_and_absent_subjects() -> (Review, [ActionPlan<ReleaseEco>; 2]) {
+fn withheld_and_absent_subjects() -> (Review, [ActionPlan<ReleaseRestricted>; 2]) {
     let r = Review::new(&RamDisk::new());
     let (rows, _) = r
         .author
@@ -134,7 +134,8 @@ fn withheld_and_absent_subjects() -> (Review, [ActionPlan<ReleaseEco>; 2]) {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let plans = rows.map(|row| r.author.plan_action(row, INPUT).unwrap());
+    let input = ReleaseRestricted { revision: 7 };
+    let plans = rows.map(|row| r.author.plan_action(row, input).unwrap());
     r.author
         .act(Run::fresh(rows[1].id(), Edit {}), |w, _| w.delete(rows[1]))
         .unwrap();
@@ -145,9 +146,12 @@ fn withheld_and_absent_subjects() -> (Review, [ActionPlan<ReleaseEco>; 2]) {
 fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
     let (r, plans) = withheld_and_absent_subjects();
     let reader = &r.qa[0];
+    let input = ReleaseRestricted { revision: 7 };
     for plan in &plans {
         let id = plan.subject();
-        assert!(matches!(reader.plan_action(id, INPUT), Err(Error::NotFound(row)) if row == id));
+        assert!(
+            matches!(reader.plan_action(id, input), Err(Error::NotFound(row)) if row == id.id())
+        );
         let result = reader
             .approval_readiness(plan.proposal())
             .unwrap()
@@ -172,9 +176,9 @@ fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
             .kind()
     };
     assert_eq!(denied(), RefusalKind::Approval);
-    let subject = worth_query_decl::EntityRef::<Restricted>::new(plan.subject()).unwrap();
+    let subject = plan.subject();
     r.author
-        .act(Run::fresh(plan.subject(), Edit {}), |w, _| {
+        .act(Run::fresh(subject, Edit {}), |w, _| {
             w.set(subject, Restricted::REVISION, 8)
         })
         .unwrap();
@@ -207,7 +211,7 @@ fn approval_of_a_partially_visible_subject_matches_an_absent_subject() {
     for plan in &plans {
         let outcome = r.qa[0].approve(plan).map(|vote| vote.outcome());
         assert!(
-            matches!(outcome, Err(Error::NotFound(row)) if row == plan.subject()),
+            matches!(outcome, Err(Error::NotFound(row)) if row == plan.subject().id()),
             "{outcome:?}"
         );
     }
@@ -219,7 +223,7 @@ fn execution_on_a_partially_visible_subject_matches_an_absent_subject() {
     for plan in &plans {
         let outcome = r.qa[0].act(Run::approved(plan), |_, _| Ok(()));
         assert!(
-            matches!(outcome, Err(Error::NotFound(row)) if row == plan.subject()),
+            matches!(outcome, Err(Error::NotFound(row)) if row == plan.subject().id()),
             "{outcome:?}"
         );
     }
@@ -239,7 +243,10 @@ fn disclosure_expiring_before_commit_preserves_the_approved_plan() {
         .and_then(Acted::executed)
         .unwrap();
     let id = subject.id();
-    let plan = r.author.plan_action(id, INPUT).unwrap();
+    let plan = r
+        .author
+        .plan_action(subject, ReleaseRestricted { revision: 7 })
+        .unwrap();
     for (name, qa) in [("first", &r.qa[0]), ("second", &r.qa[1])] {
         grant(
             &r.home,

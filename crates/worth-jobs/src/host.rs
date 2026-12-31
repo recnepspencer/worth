@@ -4,8 +4,9 @@ use crate::record::{Attempt, Issued};
 use crate::record::{RunControl, RunState};
 use crate::{Error, Intakes, JobId, JobLeaseToken, JobRun, JobStatus, SignedJobLease, WorthJob};
 use std::sync::Arc;
+use worth_query_decl::lowering::{Declares, Record};
 use worth_query_decl::{
-    lowering::RefusalOf, Declares, EntityId, EntityRef, PurposeId, Record, Timestamp, WorthProgram,
+    lowering::RefusalOf, EntityId, EntityRef, PurposeId, Timestamp, WorthProgram,
 };
 use worth_query_host::{BranchId, EffectStanding, GovernanceTx, Home, RecordWatch, Session};
 use worth_sso::HybridSigningKey;
@@ -170,7 +171,7 @@ impl<P: JobProgram> JobHost<P> {
 fn visible<P: JobProgram>(
     g: &mut GovernanceTx<'_, P, false>,
     viewer: &Session<P>,
-    key: &[worth_query_decl::Value],
+    key: &worth_query_decl::InlineBytes<32>,
 ) -> Result<JobRun, Error> {
     let run = g.record::<JobRun>(key)?;
     let requester = match &run {

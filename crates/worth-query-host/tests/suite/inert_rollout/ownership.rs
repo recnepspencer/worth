@@ -2,9 +2,10 @@
 //! reveal a vault's existing PIN without changing the PIN itself.
 use super::super::fixture::{grant, text, Folder, Vault, HOME};
 use super::*;
+use worth_query_decl::lowering::Seal;
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, Seal,
-    SecretField, WorthAction, WorthEntity, WorthRelation,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
+    SecretField, WorthAction, WorthEntity,
 };
 use worth_query_host::{
     CursorKey, Home, HomeConfig, KmsScope, LandingOutcome, LocalKmsProvider, SnapshotRead,
@@ -29,10 +30,11 @@ pub struct EditVault {}
 worth_program! {
     pub struct Vaults;
     name: "vaults",
-    entities: [Vault, Locker, Folder],
-    relations: [Owner],
-    actions: [EditVault],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through(Owner::RELATION.kind())),
+
+
+
+    declare: [Vault, Locker, Folder, EditVault, Owner],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through::<Owner>()),
 }
 
 fn home() -> Home<Vaults> {

@@ -2,9 +2,10 @@
 use super::program::{account, Account, ClearingHub, Customer, CLERK, TELLER};
 use crate::suite::fixture::{config, principal, text};
 use crate::suite::lean_vectors::{definition, numbers};
+use worth_query_decl::lowering::{Disclosed, FieldPolicy, Read, WorthProducer};
 use worth_query_decl::{
-    lowering::ProducerDecl, lowering::ProgramScope, worth_program, BranchAuthorization, Disclosed,
-    FieldPolicy, ProgramDecl, Read, RebacPolicy, WorthAction, WorthProducer, WorthReads,
+    lowering::ProducerDecl, lowering::ProgramScope, worth_program, BranchAuthorization,
+    ProgramDecl, RebacPolicy, WorthAction, WorthProducer, WorthReads,
 };
 use worth_query_host::{Acted, Home, RamDisk, RamMedia, Run, SnapshotRead};
 
@@ -23,9 +24,10 @@ pub struct Remaining;
 worth_program! {
     pub struct Holds;
     name: "bank.holds",
-    entities: [Customer, ClearingHub, Account],
-    actions: [Hold],
-    producers: [Remaining],
+
+
+
+    declare: [Customer, ClearingHub, Account, Remaining, Hold],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -77,12 +79,12 @@ struct Reporting;
 #[test]
 fn release_vector_distinguishes_selected_siblings_sets_and_row_existence() {
     use super::loan_schedule::{Instalment, Loan, Next};
-    use worth_query_decl::{WorthEntity, WorthRelation};
+    use worth_query_decl::lowering::{WorthEntity, WorthRelation};
     const SECRET: Read = Read::Field(Account::PIN.id());
     const DIRECT: ProducerDecl = Remaining::PRODUCER.reads(&[SECRET]);
     const INCLUDED: ProducerDecl = Remaining::PRODUCER.reads(&[Read::Includes(&[SECRET])]);
     const WRITER: ProducerDecl = Reporting::PRODUCER.emits::<Instalment>();
-    const ENTITIES: &[worth_query_decl::EntityDecl] = &[
+    const ENTITIES: &[worth_query_decl::lowering::EntityDecl] = &[
         Account::ENTITY,
         Customer::ENTITY,
         ClearingHub::ENTITY,

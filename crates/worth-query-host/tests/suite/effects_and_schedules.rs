@@ -61,10 +61,9 @@ worth_program! {
     pub struct Ops;
     name: "ops.core",
     version: 1,
-    entities: [Ticket],
-    queries: [AllTickets],
-    actions: [Edit, Notify, ReviewNotify, ReviewEdit, File],
-    effects: [worker::Notice],
+
+
+    declare: [Ticket, Edit, Notify, ReviewNotify, ReviewEdit, File, AllTickets, worker::Notice],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

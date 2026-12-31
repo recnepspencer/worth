@@ -1,4 +1,4 @@
-use worth_query_decl::{JobRun, WorthRecord};
+use worth_query_decl::lowering::{JobRun, WorthRecord};
 use worth_query_host::PlatformRecordGrant;
 
 pub fn forge<P>() -> PlatformRecordGrant<P> {

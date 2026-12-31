@@ -100,7 +100,7 @@ impl DerivedConflict {
     }
 
     /// The authored edge, if this direction and relation are offered.
-    pub fn alternative<R: worth_query_decl::WorthRelation>(
+    pub fn alternative<R: worth_query_decl::lowering::WorthRelation>(
         &self,
         choice: impl Into<crate::DerivedChoice>,
     ) -> Option<(

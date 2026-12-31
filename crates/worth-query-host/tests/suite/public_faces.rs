@@ -3,7 +3,7 @@
 //! what the home does not install.
 
 use worth_query_decl::{
-    lowering::Behind, lowering::FaceOf, worth_program, BranchAuthorization, RebacPolicy, Value,
+    lowering::Behind, lowering::FaceOf, worth_program, BranchAuthorization, RebacPolicy,
     WorthEntity, WorthRecord,
 };
 use worth_query_host::{Error, Home, RamDisk, RamMedia};
@@ -36,9 +36,10 @@ macro_rules! programs {
         worth_program! {
             pub(crate) struct $program;
             name: "store",
-            entities: [Notice],
-            records: [$record],
-            authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+
+
+    declare: [Notice, $record],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
         }
     )*};
 }
@@ -50,7 +51,7 @@ programs! {
 worth_program! {
     pub struct Store;
     face_of: Whole,
-    entities: [Notice],
+    declare: [Notice],
 }
 
 /// A claim the face's own crate makes and its home does not bear out.
@@ -74,9 +75,7 @@ fn a_home_opened_by_its_public_face_keeps_the_records_of_the_program_behind_it()
     drop((home, whole));
 
     let whole = open().behind::<Whole>().unwrap();
-    let read = whole
-        .govern_read(|g| g.record::<Kept>(&[Value::UInt(0)]))
-        .unwrap();
+    let read = whole.govern_read(|g| g.record::<Kept>(&0)).unwrap();
     assert_eq!(read.map(|kept| kept.value), Some(7));
 }
 

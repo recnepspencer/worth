@@ -1,9 +1,8 @@
 //! A facade-only parts catalog. Grants and keyed references survive reopening.
 use std::sync::Arc;
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef,
-    Landing, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp, Violation, WorthAction,
-    WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
+    worth_program, Ability, BranchAuthorization, EntityRef, Landing, RebacPolicy, Rights, ScopeKey,
+    ScopeRows, Timestamp, Violation, WorthAction, WorthBranch, WorthEntity, WorthPolicy,
 };
 use worth_query_host::{
     CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia,
@@ -20,31 +19,24 @@ pub struct Part {
 #[worth(name = "catalog.file", writes(Part))]
 pub struct File {}
 
-pub struct Complete;
-impl WorthGate for Complete {
-    const NAME: &'static str = "catalog.complete";
-    const REASONS: &'static [&'static str] = &["incomplete"];
-    type Entity = Part;
-
-    fn prepare_scope(_: &Landing) -> Scope<Part> {
-        Scope::changed()
-    }
-
-    fn check(_: &Landing, _: &Scope<Part>, rows: ScopeRows<'_, Part>) -> Result<(), Violation> {
-        for row in rows.iter().filter(|row| row.exists()) {
-            if !row.get(Part::COMPLETE)? {
-                return Err(Violation::with_subject("incomplete", row.id()));
-            }
+#[worth_query_decl::gate(
+    name = "catalog.complete",
+    on = Part,
+    scope = changed,
+    reasons("incomplete")
+)]
+pub fn complete(_: &Landing, rows: ScopeRows<'_, Part>) -> Result<(), Violation> {
+    for row in rows.iter().filter(|row| row.exists()) {
+        if !row.get(Part::COMPLETE)? {
+            return Err(Violation::with_subject("incomplete", row.id()));
         }
-        Ok(())
     }
+    Ok(())
 }
 
+#[derive(WorthPolicy)]
+#[worth(name = "catalog.ready", gates(Complete))]
 pub struct Ready;
-impl WorthBranchPolicy for Ready {
-    const POLICY: BranchPolicyDecl =
-        BranchPolicyDecl::new("catalog.ready", &[BranchGateDecl::of::<Complete>()], &[]);
-}
 
 #[derive(WorthBranch)]
 #[worth(name = "main", policy = Ready)]
@@ -52,8 +44,8 @@ pub struct Main;
 
 worth_program! {
     pub struct Catalog;
-    name: "catalog", entities: [Part], actions: [File],
-    branches: [Main], policies: [Ready],
+    name: "catalog",
+    declare: [Part, File, Main, Ready],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

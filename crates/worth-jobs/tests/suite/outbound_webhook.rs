@@ -10,8 +10,9 @@ use worth_jobs::{
     OutOfOrderPolicy, OutboundSigner, OutboundWebhooks, RejectReason, SealedSecret, SignedWebhook,
     StagingPolicy, WebhookAdmission, WebhookConfig, WorthWebhook, WorthWebhookIngress,
 };
-use worth_query_decl::WorthEffect;
-use worth_query_decl::{Ability, Declares, Effect, PurposeId, Rights};
+use worth_query_decl::lowering::WorthEffect;
+use worth_query_decl::lowering::{Declares, Effect};
+use worth_query_decl::{Ability, PurposeId, Rights};
 use worth_query_host::{
     DriverOutcome, EffectPosture, EffectState, Grant, GrantTarget, HomeId, HomeWorker, RamDisk,
     RamMedia, Run, MAIN,
@@ -23,6 +24,14 @@ use super::webhook_world::{
     PARTNER, SECRET,
 };
 
+impl ::worth_query_decl::__macro::WorthDeclaration for PartnerAck {
+    type Kind = ::worth_query_decl::lowering::Effect;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Effect(
+            ::worth_query_decl::lowering::EffectDecl::of::<Self>(),
+        );
+}
 impl WorthEffect for PartnerAck {
     const DESTINATION: u64 = 0x5041_0001;
     const OPERATION: u64 = 1;

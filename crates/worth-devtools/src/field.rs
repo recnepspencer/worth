@@ -4,9 +4,8 @@
 //! renders only what its session already disclosed, field by field from
 //! the row's typed view.
 
-use worth_query_decl::{
-    lowering::DisclosedField, Disclosed, EntityId, FieldType, Seal, Sealed, Value,
-};
+use worth_query_decl::lowering::{Disclosed, FieldType, Seal, Sealed, Value};
+use worth_query_decl::{lowering::DisclosedField, EntityId};
 
 use crate::json::Json;
 

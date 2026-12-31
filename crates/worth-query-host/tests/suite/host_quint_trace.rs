@@ -19,7 +19,7 @@ mod readings;
 mod scripts;
 mod standing_release;
 
-use worth_query_decl::WorthQuery;
+use worth_query_decl::lowering::WorthQuery;
 use worth_query_host::{Pace, TickSpan};
 
 use super::fixture::{Held, Seen};

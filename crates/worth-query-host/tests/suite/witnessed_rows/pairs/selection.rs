@@ -10,7 +10,7 @@ fn spatial_self_join_discloses_each_pair_once_with_fewer_projections() {
     let mut blocks = vec![(OWNERS[0], here); 12];
     blocks.push((DENIED, here));
     let ids = shop.insert(&blocks);
-    let probe = IndexProbe::overlapping(here).unwrap();
+    let probe = here;
     for (session, expected) in [(&shop.author, 78), (&reader, 66)] {
         let pin = session.pin().unwrap();
         let mut oracle = BTreeMap::new();
@@ -21,7 +21,7 @@ fn spatial_self_join_discloses_each_pair_once_with_fewer_projections() {
         }
         assert_eq!(oracle.len(), expected);
         let baseline = pin.rows_projected();
-        let selected = || pin.settled_pairs_in::<FindNear>(&probe, 0.).unwrap();
+        let selected = || pin.settled_pairs_in::<FindNear>(probe, 0.).unwrap();
         let page = selected();
         let projected = pin.rows_projected() - baseline;
         assert!(
@@ -30,7 +30,7 @@ fn spatial_self_join_discloses_each_pair_once_with_fewer_projections() {
         );
         assert_eq!(shown(page), (oracle, vec![]));
         assert_eq!(selected().into_parts().0.len(), expected);
-        assert!(pin.settled_pairs_in::<FindNear>(&probe, PAD + 0.1).is_err());
+        assert!(pin.settled_pairs_in::<FindNear>(probe, PAD + 0.1).is_err());
     }
 }
 

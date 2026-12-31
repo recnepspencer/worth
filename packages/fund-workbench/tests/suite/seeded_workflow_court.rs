@@ -11,7 +11,8 @@ use super::{
 use fund_workbench::*;
 use std::{collections::BTreeMap, num::NonZeroUsize, time::Duration};
 use worth_jobs::ReadPin;
-use worth_query_decl::{CheckVerdict, GroupRef, Label, NameStanding, Reduced, Timestamp};
+use worth_query_decl::{Label, NameStanding, Timestamp};
+use worth_query_host::{CheckVerdict, Reduced};
 use worth_query_host::{Error, LandingOutcome, MemoBudget, Run, SnapshotRead, Standing};
 
 struct Ledger {
@@ -52,8 +53,7 @@ impl Ledger {
             }),
             "step {step}"
         );
-        let Reduced::Complete(nav) = pin.reduction::<DeskNav>(&GroupRef::new(m.desk, (m.desk,)))?
-        else {
+        let Reduced::Complete(nav) = pin.reduction::<DeskNav>(m.desk)? else {
             return Err("missing NAV".into());
         };
         assert_eq!(
@@ -249,7 +249,7 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                 Swap => {
                     ledger.pay = -i64::try_from(seed.draw() % 2000)?;
                     ledger.receive = i64::try_from(seed.draw() % 2000)?;
-                    s.act(Run::fresh(legs.id(), fund_workbench::Swap {}), |d, _| {
+                    s.act(Run::fresh(legs.id(), fund_workbench::Swap), |d, _| {
                         d.set(legs, FxSwap::PAY_CENTS, ledger.pay)?;
                         d.set(legs, FxSwap::RECEIVE_CENTS, ledger.receive)
                     })?
@@ -288,7 +288,7 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                 Refresh => {
                     let deadline =
                         Timestamp::from_unix_micros(h.clock()?.unix_micros() + 8_000_000);
-                    s.act(Run::fresh(q.id(), Allocate {}), |d, _| {
+                    s.act(Run::fresh(q.id(), Allocate), |d, _| {
                         d.set(q, DealerQuote::EXPIRES_AT, deadline)
                     })?
                     .executed()?;
@@ -356,7 +356,7 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                     )?;
                     let signoff = reviewed(&h.session(officer)?, id, ledger.net(), month)?;
                     period = Some(id);
-                    plan = Some(s.plan_action(id.id(), CloseAccountingPeriod { signoff })?);
+                    plan = Some(s.plan_action(id, CloseAccountingPeriod { signoff })?);
                 }
                 VoteA | VoteB => {
                     let proposal = plan.as_ref().ok_or("no case")?.proposal();
@@ -377,7 +377,7 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                 FrozenEdit => {
                     let id = period.ok_or("missing period")?;
                     assert!(matches!(
-                        s.act(Run::fresh(id.id(), RenamePeriod {}), |d, _| d.set(
+                        s.act(Run::fresh(id.id(), RenamePeriod), |d, _| d.set(
                             id,
                             AccountingPeriod::NAME,
                             Label::new("new")?

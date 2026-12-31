@@ -4,7 +4,7 @@ use super::*;
 fn catching_a_same_stage_self_read_cannot_publish_a_default() {
     let home = Home::<Ledger>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Entry::ACCOUNT, |account: EntityRef<Account>| {
-            worth_query_decl::Footprint::Keys(vec![account.id().slot()])
+            worth_query_decl::lowering::Footprint::Keys(vec![account.id().slot()])
         })
         .produce::<Posted>(|r, id| {
             let _ = r.earlier().output::<Posted>(id);
@@ -35,7 +35,7 @@ fn catching_a_same_stage_self_read_cannot_publish_a_default() {
 fn authored_peer_fields_obey_the_same_rank_boundary() {
     let home = Home::<Ledger>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Entry::ACCOUNT, |account: EntityRef<Account>| {
-            worth_query_decl::Footprint::Keys(vec![account.id().slot()])
+            worth_query_decl::lowering::Footprint::Keys(vec![account.id().slot()])
         })
         .produce::<Posted>(|r, id| {
             let source = r.read_field(id, Entry::CARRY)?.unwrap_or(id);

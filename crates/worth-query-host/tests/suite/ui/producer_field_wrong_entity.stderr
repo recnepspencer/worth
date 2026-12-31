@@ -1,7 +1,15 @@
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/producer_field_wrong_entity.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthEntity};
+  |                                  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0308]: mismatched types
-  --> tests/suite/ui/producer_field_wrong_entity.rs:24:26
+  --> tests/suite/ui/producer_field_wrong_entity.rs:25:26
    |
-24 |     reads.read_field(id, RateCard::RATE)
+25 |     reads.read_field(id, RateCard::RATE)
    |           ----------     ^^^^^^^^^^^^^^ expected `FieldRef<Panel, i64, 0>`, found `FieldRef<RateCard, i64, 0>`
    |           |
    |           arguments to this method are incorrect

@@ -1,9 +1,10 @@
 use super::{Confined, Error};
 use crate::read::NeighborBatch;
 use worth_id::EntityId;
-use worth_query_decl::{
-    Declares, EntityRef, Relation, WorthEntity, WorthProjection, WorthRelation, WorthRow,
+use worth_query_decl::lowering::{
+    Declares, Relation, WorthEntity, WorthProjection, WorthRelation, WorthRow,
 };
+use worth_query_decl::EntityRef;
 use worth_relational::EdgeDirection;
 impl<P, W> Confined<'_, P, W> {
     /// Outgoing neighbor identities only, without reading any row fields.
@@ -67,13 +68,13 @@ impl<P, W> Confined<'_, P, W> {
     /// Follow declared inputs and record each probe, including empty tails.
     #[must_use = "an incomplete traversal cannot establish absence"]
     #[inline]
-    pub fn reaches<R: worth_query_decl::WorthReach>(
+    pub fn reaches<R: worth_query_decl::lowering::WorthReach>(
         &self,
         from: EntityRef<R::Over>,
         to: EntityRef<R::Over>,
     ) -> Result<bool, Error>
     where
-        P: Declares<worth_query_decl::Reach, R>,
+        P: Declares<worth_query_decl::lowering::Reach, R>,
     {
         self.inner.reaches::<R>(from, to)
     }
@@ -143,7 +144,7 @@ impl super::ConfinedCore<'_> {
         })
     }
 
-    fn reaches<R: worth_query_decl::WorthReach>(
+    fn reaches<R: worth_query_decl::lowering::WorthReach>(
         &self,
         from: EntityRef<R::Over>,
         to: EntityRef<R::Over>,

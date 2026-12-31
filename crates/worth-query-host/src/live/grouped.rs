@@ -14,7 +14,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use worth_id::BranchId;
-use worth_query_decl::{FieldRef, FieldType, WorthQuery};
+use worth_query_decl::lowering::{FieldRef, FieldType, WorthQuery};
 use worth_relational::Reader;
 
 use super::fold::{Bucket, Fold};

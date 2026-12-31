@@ -4,10 +4,10 @@
 use std::io::Read;
 use std::path::Path;
 
+use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, EntityId, EntityRef, RebacPolicy, Scope,
-    ScopeRows, Violation, WorthAction, WorthEntity, WorthInvariant, WorthNameRole,
-    WorthNamingScheme,
+    worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Scope, ScopeRows,
+    Violation, WorthAction, WorthEntity, WorthNameRole, WorthNamingScheme,
 };
 use worth_query_host::{
     Acted, Error, FsMedia, Home, NameSelection, ResolvedName, Run, Session, SnapshotRead, MAIN,
@@ -46,6 +46,14 @@ pub struct Faces;
 
 pub struct OrderedCaps;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for OrderedCaps {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for OrderedCaps {
     const NAME: &'static str = "stock.ordered_caps";
     type Entity = Face;
@@ -78,10 +86,9 @@ pub struct Edit {}
 worth_program! {
     pub struct Stock;
     name: "stock",
-    entities: [PlanPart, Block, Face],
-    rules: [OrderedCaps],
-    actions: [Edit],
-    naming: [Faces],
+
+
+    declare: [OrderedCaps, PlanPart, Block, Face, Edit, Faces],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

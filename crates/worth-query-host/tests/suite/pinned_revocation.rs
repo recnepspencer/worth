@@ -8,7 +8,8 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
 
-use worth_query_decl::{Ability, Disclosed, EntityRef, Rights, Timestamp};
+use worth_query_decl::lowering::Disclosed;
+use worth_query_decl::{Ability, EntityRef, Rights, Timestamp};
 use worth_query_host::{
     Acted, Error, Grant, GrantTarget, Home, ManualClock, Run, Session, SnapshotRead,
 };

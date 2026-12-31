@@ -139,13 +139,13 @@ The declarations below all come from the crate test suites.
 | `WorthEntity` / `WorthRecord` scope | home rows (never rewind) or volatile rows (process lifetime) | `scope = home`, `scope = volatile` |
 | `WorthQuery` | a disclosed, keyset-paged query | `#[worth(name = "x.q", from = E, ability = Read, order_by(f), select(f, g), limit = 50)]`, or `public` |
 | `WorthQuery` parameter | a field compared with a value given at each run | `#[worth(on = f, cmp = "==")]`; also `in` for a collection of values, `!=`, `<`, `<=`, `>`, `>=` and, on text, `starts_with`. An ordered index on `f` serves a bound on either side, a pair of bounds, or a prefix |
-| `WorthManagedIndex` / `WorthMultikeyIndex` | ordered, spatial, per-element and BM25 indexes | `ordered(x)`, `spatial(area)`, `spatial(floor; area)`, `each(tags)`, `bm25(notes)` |
-| `WorthRecipe` | a demand calculation listed in `recipes:` | `#[worth(name = "x.quote", question = EntityRef<E>, output = u64, reads(E::VALUE))]` |
-| `WorthApprovalCase` | evidence named by an action's `approves` | `#[worth(name = "x.release", subject = E, output = ReleaseCase, reads(E::VALUE))]` |
-| `WorthProducer` | commit settlement listed in `producers:` | `#[worth(name = "x.count", subject = E, output = u64, reads(E::VALUE))]` |
+| `WorthIndex` | ordered, interval, spatial, per-element, postings and BM25 indexes (or inline `#[worth(index(...))]` on entity fields) | `ordered(x)`, `interval(start, end)`, `spatial(area)`, `spatial(floor; area)`, `each(tags)`, `bm25(notes)` |
+| `WorthRecipe` / `#[worth_query_host::recipe]` | a demand calculation (memoizes declared `reads(..)` by default; opt out with `memo = none`) | `#[worth_query_host::recipe(name = "x.quote", reads(E::VALUE))]` |
+| `WorthApprovalCase` / `#[worth_query_host::approval_case]` | evidence named by an action's `approves`, receiving typed `EntityRef<Subject>` | `#[worth_query_host::approval_case(name = "x.release", reads(E::VALUE))]` |
+| `WorthProducer` / `#[worth_query_host::producer]` | commit settlement (fn-attached pure producers auto-install on `Home::open()`) | `#[worth_query_host::producer(name = "x.count", reads(E::VALUE))]` |
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
-| `WorthFold` | a summary folded up an acyclic relation | `#[worth(name = "x.mass", along = Line, node(Item::GRAMS), summary = Grams)]` |
-| `WorthInvariant` | a scoped rule the spine enforces | see below |
+| `WorthFold` | a summary folded up an acyclic relation (single-field folds auto-generate `FoldLaw`) | `#[worth(name = "x.mass", along = Line, node(Item::GRAMS), summary = ExactSum<i64>)]` |
+| `#[worth_query_decl::invariant]` / `#[rule]` / `#[gate]` / `WorthPolicy` / `WorthBoundRule` | declarative invariants, changed-row rules, branch gates and policies | `#[worth_query_decl::invariant(name = "x.pos", on = Item, scope = changed)]` |
 | `WorthAbilities` | domain abilities | `#[worth(name = "x.abilities")]` on a plain fieldless enum |
 | `WorthRelation` linking relation | linking, unlinking and merging a link need `Write` on the source and `Read` plus the named ability on the target | `#[worth(name = "x.uses", from = Order, to = Part, on_delete = detach, target_ability = Shop::Link)]`; any built-in or `WorthAbilities` ability. Not with `symmetric`, `on_delete = cascade`, an owning or `identifiable` relation, a co-disclosure class at either end, or a policy inheriting through it |
 | `WorthRelation` (identifiable relation) | an edge with a `RelationId`, rewired and edited in place | `#[worth(name = "x.guarantees", from = C, to = A, identifiable)]` on a struct with payload fields |
@@ -511,20 +511,16 @@ worth_program! {
     pub struct Planner;
     name: "pm.planner",
     version: 1,
-    entities: [Project, Task],
-    relations: [BlockedBy],
-    rules: [ProjectBudget, TaskIntegrity],
-    actions: [Plan],
-    queries: [Tasks],
-    recipes: [TaskCount],
-    branches: [Release],
+    declare: [
+        Project, Task, BlockedBy, ProjectBudget, TaskIntegrity, Plan, Tasks, TaskCount, Release,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 fn count_tasks(
     reads: &worth_query_host::Confined<'_, Planner, TaskCount>,
     selection: &TaskSelection,
-) -> Result<u64, worth_query_host::Demanded<NoRefusal>> {
+) -> Result<u64, worth_query_host::Demanded> {
     match selection {
         TaskSelection::AllVisible => Ok(reads.query_all(Tasks)?.len() as u64),
     }
@@ -546,10 +542,7 @@ diameter from radius. Declare the index once. It needs no runtime binding.
 ```rust
 worth_part! {
     pub struct ModelPart;
-    entities: [Body],
-    indexes: [ByRadius],
-    rules: [PositiveRadius],
-    producers: [Diameter],
+    declare: [Body, ByRadius, PositiveRadius, Diameter],
 }
 
 pub fn install_model(builder: PartBuilder<ModelPart>) -> PartBuilder<ModelPart> {
@@ -577,8 +570,7 @@ pub struct Clearance;
 worth_part! {
     pub struct AssemblyPart;
     uses: [ModelPart],
-    entities: [Seat],
-    producers: [Clearance], recipes: [Quote],
+    declare: [Seat, Clearance, Quote],
 }
 
 pub fn install_assembly(builder: PartBuilder<AssemblyPart>) -> PartBuilder<AssemblyPart> {
@@ -824,7 +816,7 @@ action's durable result survives recovery. Reopening, forking and rewinding
 start with no reports on the new or rewound branch. Fast-forward merges
 preserve the target branch's reports and sequence floors.
 
-**Authorization.** `RebacPolicy::new().inherit_through(Rel::RELATION.kind())`
+**Authorization.** `RebacPolicy::new().inherit_through::<Rel>()`
 makes grants flow along a relation. For example, a grant on a folder covers
 the documents filed in it.
 
@@ -843,13 +835,13 @@ publish a face of it that lists what others may use:
 worth_program! {
     pub(crate) struct Whole;
     name: "acme.store",
-    entities: [Notice], records: [Secret], actions: [Record],
+    declare: [Notice, Secret, Record],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 worth_program! {
     pub struct Store;
     face_of: Whole,
-    entities: [Notice],
+    declare: [Notice],
 }
 ```
 
@@ -1556,15 +1548,14 @@ draft.edit_ordered(
 )?;
 ```
 
-**Keep a worker with its screen.** Implement `DisplayProducer` on a registered
-`WorthRecipe` with `question = EntityRef<E>`. Set `Program` and `Subject` to the screen's program and
-entity type. Implement `read` using its `Confined` reader and typed subject.
-Its `Output` must contain every input the worker needs. Set `Answer` to the
-type the worker returns. Keep one `DisplayQuestion` for each independent
-question on the screen.
+**Keep a worker with its screen.** Any registered `WorthRecipe` (or
+`#[worth_query_host::recipe]`) with `question = EntityRef<E>` works directly
+with `DisplayQuestion<Program, Recipe, Answer>` (where `Answer` defaults to
+`Recipe::Output`). Keep one `DisplayQuestion` for each independent question on
+the screen.
 
 ```rust
-let mut question = DisplayQuestion::<ScreenCost>::new();
+let mut question = DisplayQuestion::<Planner, ScreenCost, Cost>::new();
 // On every offer, before accepting it
 question.want(offer.shown(), task, |ticket, input, stop| {
     workers.start(ticket, input, stop)
@@ -1620,8 +1611,9 @@ action's declared writes. Attachments and effects stay outside the batch.
 
 When coordinates repeat across floors, declare
 `#[worth(name = "map.rooms", on = Room, spatial(floor; area))]` on a
-`WorthMultikeyIndex`. For a `u64` floor and a `SpatialBox<3>` region, use
-`pin.probe::<Rooms>(&IndexProbe::overlapping_in(2_u64, region)?)?`.
+`WorthIndex` (or inline `#[worth(index(spatial, partition = floor, name = "map.rooms", handle = Rooms))]`
+on `Room::area`). For a `u64` floor and a `SpatialBox<3>` region, use
+`pin.probe::<Rooms>(Rooms::overlapping_in(2_u64, region))?`.
 The partition field must support equality and WORTH's ordered key encoding.
 The box can have one, two or three axes. Both fields must be present and
 disclosed to match. Boxes touching at the boundary match.
@@ -1664,10 +1656,7 @@ another ordered edit in the same action.
 let mut affected = Vec::new();
 draft.edit_ordered(
     &[old_area, new_area],
-    |view, area| {
-        let query = IndexProbe::overlapping(*area)?;
-        view.probe_owned::<ByArea>(book, &query)
-    },
+    |view, area| view.probe_owned::<ByArea>(book, *area),
     |_, hits| {
         for hit in hits {
             let id = hit.id()?;
@@ -1681,19 +1670,21 @@ draft.edit_ordered(
 ```
 
 Use `probe` for the whole index, or `probe_owned` for one parent.
-Postings support `Exact`, `Any`, `All` and inclusive `Range`. Intervals use
-`Stab`. A box query refines grid candidates against the stored bounds.
-An incompatible probe refuses, even on an empty index. Supply the declared
-type of each key, including both bounds. Results contain disclosed entities.
+Each `WorthIndex` generates its own typed `Probe` and constructors:
+postings/set indexes accept `MyIndex::exact(k)`, `any(ks)`, `all(ks)`, and
+`range(lo, hi)`; intervals accept the point `T` directly (or `MyIndex::stab(t)`);
+spatial indexes accept `SpatialBox<D>` directly (or `(partition, area)` /
+`MyIndex::overlapping_in(partition, area)`); ordered indexes accept
+`MyIndex::exact(k)`, `pred(k)`, `succ(k)`, and `range(lo, hi)` — all checked
+at compile time with zero raw `Value` or runtime type mismatches.
 
-For an index declared with `ordered(group, position, sequence)`, pass every
-component in declaration order. For example, with three `i64` fields,
-`IndexProbe::pred([Value::Int(1), Value::Int(20), Value::Int(0)])` finds
-the greatest visible key strictly below that tuple. `IndexProbe::succ`
-searches strictly above it. To stay within group 1, use
-`IndexProbe::Successor { key, inclusive: false, upper: Some(vec![Value::Int(1), Value::Int(i64::MAX), Value::Int(i64::MAX)]) }`.
-`Predecessor` takes a corresponding `lower` endpoint. Endpoints are inclusive.
-Set `inclusive: true` to admit the query key itself. All visible ties at
+For an index declared with `ordered(group, position, sequence)`, pass the
+typed tuple `(i64, i64, i64)` directly. For example,
+`MyIndex::pred((1, 20, 0))` finds the greatest visible key strictly below
+that tuple; `MyIndex::succ((1, 20, 0))` searches strictly above it. To stay
+within group 1, chain `.bounded_above((1, i64::MAX, i64::MAX))` (or
+`.bounded_below(...)` on `pred`, and `.inclusive()` to admit the query key
+itself). All visible ties at
 the nearest key return in entity order. An edit tracks through that key,
 or through the endpoint when empty. A change beyond it leaves the read valid.
 Use `neighbors::<Link>(id, limit)` for outgoing edges or `neighbors_in`
@@ -1718,11 +1709,11 @@ the callback can use the following reads.
 ```rust,ignore
 let track = reads.read_field(id, Marker::TRACK)?;
 let time = reads.read_field(id, Marker::TIME)?;
-let left = IndexProbe::pred([Value::Int(time), Value::UInt(0)]);
-let right = IndexProbe::succ([Value::Int(time), Value::UInt(u64::MAX)]);
-let before = reads.probe::<Starts>(track, &left)?;
-let after = reads.probe::<Starts>(track, &right)?;
-let covering = reads.probe::<Windows>(track, &IndexProbe::Stab(Value::Int(time)))?;
+let left = Starts::pred((time, 0_u64));
+let right = Starts::succ((time, u64::MAX));
+let before = reads.probe::<Starts>(track, left)?;
+let after = reads.probe::<Starts>(track, right)?;
+let covering = reads.probe::<Windows>(track, time)?;
 ```
 
 Each accepted stage updates private indexes before later callbacks run.
@@ -1754,8 +1745,7 @@ to edit, a ranked producer with `reads(Edit::POSITION, Span::START)`,
 directly to the producer read.
 
 ```rust
-let at = IndexProbe::Stab(Value::Int(5));
-let spans = reads.predecessor::<DependsOn, Windows>(input, &at)?;
+let spans = reads.predecessor::<DependsOn, Windows>(input, 5_i64)?;
 let holder = reads.predecessor_named::<DependsOn, Span>(input, name)?;
 ```
 
@@ -1772,16 +1762,17 @@ ordered keys. Empty answers track the same predicate. The name lookup
 tracks the exact live holder. Use `resolve_name` for lineage traversal.
 
 **Maintaining a causal order.** When a ranked producer's authored
-`u64` position follows precedence edges, list one rule for its root
-table in `worth_program!`. Import `TopologicalRank` and `WorthRelation`
-from `worth_query_decl`.
+`u64` position follows precedence edges, annotate the rank field directly
+with `#[worth(rank(group = Member, along(Before, Precedes)))]`:
 
 ```rust,ignore
-relations: [Member, Before, Precedes],
-topological_ranks: [
-    TopologicalRank::new(Task::POSITION, &Member::RELATION,
-        &[Before::RELATION, Precedes::RELATION]),
-],
+#[derive(WorthEntity)]
+#[worth(name = "pm.task", disclosed_with = Project)]
+pub struct Task {
+    pub project: EntityRef<Project>,
+    #[worth(rank(group = Member, along(Before, Precedes)))]
+    pub position: u64,
+}
 ```
 
 Link each participating task through `Member` to its disclosure owner.
@@ -1813,10 +1804,8 @@ budget. For example, a stockroom can follow both kinds of precedence.
         along(AuthoredBefore, AisleBefore), rows = 4096, edges = 16384)]
 pub struct PickOrder;
 
-// In worth_program!
-topological_ranks: [TopologicalRank::new(PickTask::RANK, &Member::RELATION,
-    &[AuthoredBefore::RELATION, AisleBefore::RELATION])],
-reaches: [PickOrder],
+// `PickTask::rank` carries `#[worth(rank(group = Member, along(AuthoredBefore, AisleBefore)))]`
+// and `worth_program!` lists `declare: [..., PickTask, PickOrder, ...]`.
 ```
 
 Opening the program checks that every relation belongs to one rank rule
@@ -2257,8 +2246,7 @@ builder
     .produce_rows::<Fill>(|reads, tile, rows| {
         let track = reads.read_field(tile, Tile::TRACK)?;
         let time = reads.read_field(tile, Tile::START)?;
-        let at = IndexProbe::Stab(Value::Int(time));
-        let pieces = reads.probe::<PieceWindows>(track, &at)?;
+        let pieces = reads.probe::<PieceWindows>(track, time)?;
         rows.put(BucketNumber(0), NewBucket { time, pieces: pieces.len() as u64 })?;
         Ok(1)
     })
@@ -2279,8 +2267,7 @@ for row in rows.iter() {
     let old = row.before()?.map(|r| r.get(Entry::AREA)).transpose()?;
     let new = row.exists().then(|| row.get(Entry::AREA)).transpose()?;
     for area in old.into_iter().chain(new) {
-        let query = IndexProbe::overlapping(area)?;
-        if rows.probe::<ByArea>(&query)?.iter().any(|(id, _)| *id != row.id()) {
+        if rows.probe::<ByArea>(area)?.iter().any(|(id, _)| *id != row.id()) {
             return Err(Violation::new("occupied region"));
         }
     }
@@ -3424,7 +3411,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   records the question on the action's parent and writes the result, basis
   stamp and observed inputs together. Each new asking commit gives you
   a new row even if the price repeats. Spatial probes through
-  `r.probe_ids::<Areas>(&IndexProbe::overlapping(window)?)?` record the
+  `r.probe_ids::<Areas>(window)?` record the
   area even when it contains no rows.
 
   Keep the row reference. After reopening, `pin.standing(row)?` checks the
@@ -3537,8 +3524,9 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 
 Use `worth_query_decl::WorthSummary` for a total, associative fold in key
 order. Provide an identity and 3 to 16 samples that cover extremes and ties.
-`validate_summary::<S>()` checks both identities, every sample triple and
-the declared payload bound of at most 1,024 bytes. `ExactSum<Unit>::of(i64)`
+`ProgramDecl::of::<P>()` validates every reduction and fold summary automatically
+(checking both identities, every sample triple, and the declared payload bound of
+at most 1,024 bytes, with a compile-time wire-bound assertion). `ExactSum<Unit>::of(i64)`
 counts members and accumulates in `i128`. Give each unit a distinct
 `WorthBinaryValue` fingerprint so stored sums cannot change units. Its `total()` returns `None` only
 when the count exceeds `u64::MAX`. In a `Reduced<S>` fold, an undisclosed
@@ -3546,10 +3534,9 @@ operand withholds the entire answer.
 
 ### Fold a value along an acyclic relation
 
-Derive `WorthFold` on a unit struct and implement `FoldLaw` for it. The
-derive names the relation, the node and line fields the law may read, and
-the summary. It generates one input struct for the node and one for the
-line. List the fold under `folds` in `worth_program!`.
+Derive `WorthFold` on a unit struct; single-field folds with no edge input
+auto-generate `FoldLaw` (use `custom_law` to write a custom `FoldLaw` impl).
+List the fold in `worth_program!` `declare: [...]`.
 
 ```rust,ignore
 #[derive(WorthFold)]
@@ -3928,7 +3915,7 @@ a settled row and let WORTH find the pairs. This continues a program with
 `Recipe`, whose `weight` is `#[worth(public_projection)]`:
 
 ```rust
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "floor.areas", on = Part, spatial(area))]
 pub struct Areas;
 
@@ -3961,8 +3948,7 @@ pub struct NearDetail;
 pub struct FindNear;
 ```
 
-List them in `worth_program!` under `settled: [Near]` and
-`pair_producers: [FindNear]`, then give the home both callbacks:
+List them in `worth_program!` `declare: [..., Near, FindNear, ...]`, then give the home both callbacks:
 
 ```rust
 let (home, _) = Home::<Floor>::builder(media, config)
@@ -4036,8 +4022,8 @@ rows only when there is no gap. `pairs_of_right` starts from the right end of
 a join of two kinds. `pairs_of_within` narrows to a clearance no larger than
 the pad, and refuses a larger one, because pairs further apart were never
 settled. For a spatial self-join, use
-`pin.settled_pairs_in::<FindNear>(&probe, clearance)?`. Make `probe` with
-`IndexProbe::overlapping(area)` or `IndexProbe::overlapping_in(root, area)`.
+`pin.settled_pairs_in::<FindNear>(area, clearance)?` (or
+`Areas::overlapping_in(root, area)` for a partitioned spatial index).
 Both ends must be in the selection. The page contains each decided pair once
 and reports gaps, including upstream gaps in the partition. A confined read
 tracks the selection even when no pairs match.

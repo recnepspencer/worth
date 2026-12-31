@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use worth_id::CommitId;
-use worth_query_decl::{lowering::ProducerDecl, Declares, Producer, WorthRecipe};
+use worth_query_decl::lowering::ProducerDecl;
+use worth_query_decl::lowering::{Declares, Producer, WorthRecipe};
 
 use super::{asking, MemoDisclosure, Pinned, PinnedSnapshot};
 use crate::memo::{Completion, ProducerStats, Selection};

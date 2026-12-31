@@ -5,12 +5,12 @@
 
 use std::collections::BTreeSet;
 
+use worth_query_decl::lowering::{EntityDecl, Value, WorthEntity, WorthRow};
 use worth_query_decl::{
     lowering::ElementKeys, lowering::ExtractorDecl, lowering::IndexDecl, lowering::IndexKind,
     lowering::ProgramParts, lowering::RankOrder, lowering::RowScope, lowering::UniqueDecl,
-    worth_program, BlobField, BoundedString, BranchAuthorization, EntityDecl, Error, InlineBytes,
-    ProgramDecl, RebacPolicy, SpatialBox, Value, WorthBinaryValue, WorthEntity, WorthExtractor,
-    WorthRow,
+    worth_program, BlobField, BoundedString, BranchAuthorization, Error, InlineBytes, ProgramDecl,
+    RebacPolicy, SpatialBox, WorthBinaryValue, WorthEntity, WorthExtractor,
 };
 
 /// Every distinct three-byte window, for `grep`.
@@ -18,13 +18,14 @@ pub struct Trigrams;
 
 impl WorthExtractor for Trigrams {
     const NAME: &'static str = "grep.trigrams";
+    type Key = BoundedString<16>;
 
-    fn extract(content: &[u8]) -> Result<Vec<Value>, Error> {
+    fn extract(content: &[u8]) -> Result<Vec<Self::Key>, Error> {
         let windows: BTreeSet<&[u8]> = content.windows(3).collect();
-        Ok(windows
+        windows
             .into_iter()
-            .map(|window| Value::text(String::from_utf8_lossy(window).into_owned()))
-            .collect())
+            .map(|window| BoundedString::new(String::from_utf8_lossy(window).as_ref()))
+            .collect()
     }
 }
 
@@ -34,13 +35,11 @@ pub struct Words;
 impl WorthExtractor for Words {
     const NAME: &'static str = "grep.words";
     const VERSION: u16 = 2;
+    type Key = BoundedString<64>;
 
-    fn extract(content: &[u8]) -> Result<Vec<Value>, Error> {
+    fn extract(content: &[u8]) -> Result<Vec<Self::Key>, Error> {
         let text = String::from_utf8_lossy(content).to_lowercase();
-        Ok(text
-            .split_whitespace()
-            .map(|word| Value::text(word.to_owned()))
-            .collect())
+        text.split_whitespace().map(BoundedString::new).collect()
     }
 }
 
@@ -80,7 +79,9 @@ pub struct Snippet {
 
 worth_program! {
     pub struct Grep;
-    name: "grep.search", entities: [File, Snippet],
+    name: "grep.search",
+
+    declare: [File, Snippet],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -276,8 +277,9 @@ pub struct Unnamed;
 
 impl WorthExtractor for Unnamed {
     const NAME: &'static str = "Grep Words";
+    type Key = BoundedString<64>;
 
-    fn extract(content: &[u8]) -> Result<Vec<Value>, Error> {
+    fn extract(content: &[u8]) -> Result<Vec<Self::Key>, Error> {
         Words::extract(content)
     }
 }
@@ -312,25 +314,18 @@ pub struct Digest {
 }
 
 #[test]
-fn postings_refuse_extractor_output_outside_the_declared_key_type() {
+fn postings_extractor_yields_strongly_typed_keys() {
     struct Counts;
     impl WorthExtractor for Counts {
         const NAME: &'static str = "counts";
-        const KEY: worth_query_decl::FieldShape = <i64 as worth_query_decl::FieldType>::SHAPE;
-        fn extract(content: &[u8]) -> Result<Vec<Value>, Error> {
-            Ok(vec![if content.is_empty() {
-                Value::Int(0)
-            } else {
-                Value::UInt(1)
-            }])
+        type Key = i64;
+        fn extract(content: &[u8]) -> Result<Vec<i64>, Error> {
+            Ok(vec![i64::try_from(content.len()).unwrap_or(0)])
         }
     }
     let counts = ExtractorDecl::of::<Counts>();
     assert_eq!(counts.extract(b"").unwrap(), [Value::Int(0)]);
-    assert!(matches!(
-        counts.extract(b"x"),
-        Err(Error::InvalidDeclaration { .. })
-    ));
+    assert_eq!(counts.extract(b"xyz").unwrap(), [Value::Int(3)]);
 }
 
 #[derive(WorthEntity)]
@@ -355,7 +350,9 @@ pub struct Span {
 
 worth_program! {
     pub struct Bounds;
-    name: "bounds", entities: [First,Last,Span],
+    name: "bounds",
+
+    declare: [First,Last,Span],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

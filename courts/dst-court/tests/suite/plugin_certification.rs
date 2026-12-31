@@ -37,8 +37,9 @@ worth_program! {
     pub struct Relay;
     name: "relay",
     version: 1,
-    entities: [Parcel],
-    actions: [Ship],
+
+
+    declare: [Parcel, Ship],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

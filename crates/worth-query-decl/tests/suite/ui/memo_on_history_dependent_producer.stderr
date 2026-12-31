@@ -1,5 +1,13 @@
 error: remove evaluation; derive WorthProducer for settlement, WorthRecipe for demand or WorthApprovalCase for approvals
-  --> tests/suite/ui/memo_on_history_dependent_producer.rs:10:38
+  --> tests/suite/ui/memo_on_history_dependent_producer.rs:11:38
    |
-10 | #[worth(name = "acme.running_total", evaluation = history_dependent, output = u64, memo(Order::QUANTITY), reads(Order::QUANTITY))]
+11 | #[worth(name = "acme.running_total", evaluation = history_dependent, output = u64, memo(Order::QUANTITY), reads(Order::QUANTITY))]
    |                                      ^^^^^^^^^^
+
+warning: unused imports: `WorthEntity` and `WorthProducer`
+ --> tests/suite/ui/memo_on_history_dependent_producer.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthProducer, WorthEntity};
+  |                                  ^^^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

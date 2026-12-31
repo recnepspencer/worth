@@ -4,9 +4,10 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
+use worth_query_decl::lowering::{TopologicalRank, WorthRelation};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, TopologicalRank, WorthAction,
-    WorthEntity, WorthProducer, WorthReach, WorthRelation,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
+    WorthProducer, WorthReach,
 };
 use worth_query_host::{
     Acted, BranchId, ConflictKind, Draft, Error, Home, RamDisk, RamMedia, Run, Session,
@@ -23,6 +24,7 @@ pub struct Plan {
 #[worth(name = "schedule.task", disclosed_with = Plan)]
 pub struct Task {
     pub plan: EntityRef<Plan>,
+    #[worth(rank(group = Member, along(Before, Precedes)))]
     pub position: u64,
     pub effort: u64,
 }
@@ -72,13 +74,7 @@ pub struct Sign {}
 worth_program! {
     pub struct Schedule;
     name: "schedule.core",
-    entities: [Plan, Task],
-    relations: [Member, Before, Precedes],
-    topological_ranks: [TopologicalRank::new(Task::POSITION, &Member::RELATION,
-        &[Before::RELATION, Precedes::RELATION])],
-    reaches: [ScheduleOrder],
-    producers: [Slot],
-    actions: [Edit, Sign],
+    declare: [ScheduleOrder, Plan, Task, Slot, Edit, Sign, Member, Before, Precedes],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

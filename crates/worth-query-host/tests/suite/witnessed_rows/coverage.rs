@@ -4,6 +4,7 @@
 use worth_query_decl::lowering::WitnessedProducer;
 mod receipts;
 
+use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 use worth_query_host::{
     Acted, Below, Draft, Error, Gap, GrantTarget, Home, RamDisk, RamMedia, Reached, Run, Session,
@@ -38,23 +39,23 @@ pub struct Approval {
     pub inspector: EntityRef<Inspector>,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "assembly.inspectors", on = Inspector, ordered(root))]
 pub struct Inspectors;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "assembly.reviewed_in", on = Reviewed, ordered(review))]
 pub struct ReviewedIn;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "assembly.approved_in", on = Approval, ordered(review))]
 pub struct ApprovedIn;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "assembly.assigned", on = Assigned, ordered(review, inspector))]
 pub struct Assignments;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "assembly.approvals", on = Approval, ordered(review, inspector))]
 pub struct Approvals;
 
@@ -131,14 +132,13 @@ pub struct Approve {}
 
 worth_program! {
     pub struct Approving;
-    name: "assembly.approving", entities: [
-        Container, Root, Step, Override, Review, Inspector, Approval,
-    ],
-    relations: [Inner, Supply],
-    indexes: [Members, Overrides, ProjectedAreas, Placed, Reviews, Inspectors, ReviewedIn,
-        ApprovedIn, Assignments, Approvals],
-    settled: [PlacedPath, Reviewed, Approved, Assigned, Countersigned], path_producers: [PlacePaths],
-    pair_producers: [ReviewPaths, ApprovePaths, Assign, Countersign], actions: [Approve],
+    name: "assembly.approving",
+
+
+
+
+    declare: [ReviewPaths, ApprovePaths, Assign, Countersign, Members, Overrides, ProjectedAreas, Placed, Reviews, Inspectors, ReviewedIn,
+        ApprovedIn, Assignments, Approvals, Container, Root, Step, Override, Review, Inspector, Approval, PlacedPath, Reviewed, Approved, Assigned, Countersigned, Approve, PlacePaths, Inner, Supply],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -2,9 +2,10 @@
 //! keeps the design it judged, and only a proof its reader may see passes:
 //! one that never ran, is undecided or is withheld never does.
 
+use worth_query_decl::lowering::CheckVerdict;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, CheckVerdict, EntityRef, ExactSum, ProducerRefusal,
-    RebacPolicy, Verdict, WorthAction, WorthEntity, WorthGroup, WorthProducer, WorthReduction,
+    worth_program, BranchAuthorization, EntityRef, ExactSum, ProducerRefusal, RebacPolicy, Verdict,
+    WorthAction, WorthEntity, WorthGroup, WorthProducer, WorthReduction,
 };
 use worth_query_host::{Acted, Draft, Error, Home, RamDisk, RamMedia, Run, Session, SnapshotRead};
 
@@ -77,8 +78,10 @@ pub struct Count {}
 worth_program! {
     pub struct Stockroom;
     name: "stock.checks",
-    entities: [Room, Carton], actions: [Count], reductions: [LotUnits],
-    producers: [CheckCount, CheckLot, CheckCost],
+
+
+
+    declare: [Room, Carton, CheckCount, CheckLot, CheckCost, Count, LotUnits],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -231,7 +234,10 @@ fn a_check_of_a_group_answers_for_that_group_alone() {
     .unwrap();
     let lot = |session: &Session<Stockroom>, room, lot| {
         let pin = session.pin().unwrap();
-        pin.check::<CheckLot>(&worth_query_decl::GroupRef::<ByLot>::new(room, (lot,)))
+        pin.check::<CheckLot>(&worth_query_decl::lowering::GroupRef::<ByLot>::new(
+            room,
+            (lot,),
+        ))
     };
     assert_eq!(lot(&keeper, bay, 1).unwrap(), CheckVerdict::Pass);
     assert_eq!(lot(&keeper, bay, 2).unwrap(), CheckVerdict::Fail);
@@ -244,7 +250,10 @@ fn a_check_of_a_group_answers_for_that_group_alone() {
             None,
             |d| d.set(last, Carton::UNITS, 10),
             |(), preview| {
-                preview.check::<CheckLot>(&worth_query_decl::GroupRef::<ByLot>::new(bay, (2,)))
+                preview.check::<CheckLot>(&worth_query_decl::lowering::GroupRef::<ByLot>::new(
+                    bay,
+                    (2,),
+                ))
             },
         )
         .unwrap();
@@ -300,9 +309,11 @@ mod managed_outputs {
 
     worth_program! {
         pub struct Packing;
-        name:"stock.packing", entities:[Room, Carton], relations:[Tied], actions:[Pack],
-        reductions:[LotUnits], producers: [Size, CheckLot, CheckCost, Ready], recipes: [Inspect, OnlyLot],
-        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+        name:"stock.packing",
+
+
+    declare: [Room, Carton, Size, CheckLot, CheckCost, Ready, Pack, LotUnits, Inspect, OnlyLot, Tied],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 
     #[test]
@@ -318,7 +329,7 @@ mod managed_outputs {
             })
             .produce::<Ready>(|r, bundle| {
                 let size = r.output::<Size>(&bundle)?.unwrap();
-                let lot = worth_query_decl::GroupRef::<ByLot>::new(bundle.owner(), (1,));
+                let lot = worth_query_decl::lowering::GroupRef::<ByLot>::new(bundle.owner(), (1,));
                 Ok(
                     if matches!(r.output::<CheckLot>(&lot)?, Some(Verdict::Proved(_))) {
                         size
@@ -333,7 +344,7 @@ mod managed_outputs {
                     return Ok((0, (false, false)));
                 };
                 let size = r.output::<Size>(&bundle)?.unwrap();
-                let lot = worth_query_decl::GroupRef::<ByLot>::new(bundle.owner(), (1,));
+                let lot = worth_query_decl::lowering::GroupRef::<ByLot>::new(bundle.owner(), (1,));
                 let proved = matches!(r.output::<CheckLot>(&lot)?, Some(Verdict::Proved(_)));
                 assert_eq!(proved, r.check::<CheckLot>(&lot)? == CheckVerdict::Pass);
                 Ok((

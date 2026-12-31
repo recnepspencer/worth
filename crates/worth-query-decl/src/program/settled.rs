@@ -1,13 +1,15 @@
 //! Rows only settlement writes, identified by their key and authored witnesses.
 
 use super::detail::DetailPayload;
-use crate::{
-    decl::EntityDecl, field::FieldShape, EntityId, EntityRef, FieldType, Settled, ValueError,
-    WorthBinaryValue, WorthEntity, WorthRow,
-};
+use crate::decl::WorthEntity;
+use crate::field::FieldType;
+use crate::program::Settled;
+use crate::row::WorthRow;
+use crate::{decl::EntityDecl, field::FieldShape, EntityId, EntityRef, WorthBinaryValue};
 use std::marker::PhantomData;
 use worth_value::ColumnReader;
 use worth_value::ColumnWriter;
+use worth_value::Error as ValueError;
 use worth_value::TypeFingerprint;
 use worth_value::Value;
 use worth_value::ValueKind;
@@ -163,6 +165,19 @@ where
     const CONTENT: crate::field::__DerivedLayout =
         crate::field::__DerivedLayout::new(worth_value::References::Entities);
 }
+impl<R: WorthSettledRow> worth_value::OrderedKey for SettledRef<R> {
+    fn encode_key(&self, out: &mut worth_value::KeyWriter) {
+        out.write(&self.0);
+    }
+
+    fn decode_key(input: &mut worth_value::KeyReader<'_>) -> Result<Self, ValueError> {
+        let id: EntityId = input.read()?;
+        Self::admitted(id).ok_or(ValueError::NonCanonical {
+            reason: "a settled reference names a row of another table",
+        })
+    }
+}
+
 impl<R: WorthSettledRow> FieldType for SettledRef<R> {
     const REFERENCE_TARGET: Option<std::any::TypeId> = Some(std::any::TypeId::of::<R>());
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Entity)
@@ -224,7 +239,7 @@ where
 pub trait WitnessedProducer: 'static {
     const NAME: &'static str;
     /// Why the callback leaves a row undecided.
-    type Refusal: crate::ProducerRefusal;
+    type Refusal: crate::refusal::ProducerRefusal;
 }
 
 pub type EndRef<E> = <E as JoinEnd>::Ref;

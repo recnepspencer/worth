@@ -1,11 +1,9 @@
 use super::*;
-use worth_query_decl::{
-    BranchGateDecl, BranchPolicyDecl, Landing, Scope, ScopeRows, Violation, WorthBranch,
-    WorthBranchPolicy, WorthGate,
-};
+use worth_query_decl::lowering::{BranchGateDecl, BranchPolicyDecl, WorthBranchPolicy, WorthGate};
+use worth_query_decl::{Landing, Scope, ScopeRows, Violation, WorthBranch};
 use worth_query_host::SnapshotRead;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "records.end", on = Entry, ordered(end))]
 pub struct ByEnd;
 
@@ -19,30 +17,21 @@ impl WorthGate for KeepCoverage {
     }
     fn check(_: &Landing, _: &Scope<Entry>, rows: ScopeRows<'_, Entry>) -> Result<(), Violation> {
         for row in rows.iter().filter(|r| r.exists()) {
-            let key = match row.get(Entry::END)? {
-                31 => IndexProbe::Exact(Value::UInt(3)),
-                32 => IndexProbe::Exact(Value::text("3")),
-                33 => IndexProbe::Range(Value::Int(1), Value::UInt(4)),
-                34 => {
-                    // A gate cannot vote to accept after swallowing the type error.
-                    let _ = rows.probe::<ByEnd>(&IndexProbe::pred([Value::UInt(40)]));
-                    continue;
-                }
+            match row.get(Entry::END)? {
                 36 => {
-                    let _ = rows
-                        .probe::<super::neighbors::Position>(&IndexProbe::pred([Value::Int(40)]));
-                    continue;
+                    // A gate cannot vote to accept after swallowing an undeclared-index error.
+                    let _ = rows.probe::<super::neighbors::Position>(
+                        worth_query_host::OrderedProbe::pred((true, 40, 0)),
+                    );
                 }
                 35 => {
-                    let hits = rows.probe::<ByEnd>(&IndexProbe::succ([Value::Int(34)]))?;
+                    let hits = rows.probe::<ByEnd>(worth_query_host::OrderedProbe::succ(34))?;
                     if hits.len() != 1 || hits[0].0 != row.id() {
                         return Err(Violation::new("missing candidate"));
                     }
-                    continue;
                 }
-                _ => continue,
-            };
-            rows.probe::<ByTag>(&key)?;
+                _ => {}
+            }
         }
         for row in rows.iter().filter(|r| !r.exists()) {
             let before = row
@@ -52,7 +41,7 @@ impl WorthGate for KeepCoverage {
                 continue;
             }
             let area = before.get(Entry::AREA)?;
-            let hits = rows.probe::<ByArea>(&IndexProbe::overlapping(area)?)?;
+            let hits = rows.probe::<ByArea>(area)?;
             if hits.is_empty() || hits.iter().any(|(id, _)| *id == row.id()) {
                 return Err(Violation::new("uncovered"));
             }
@@ -61,6 +50,14 @@ impl WorthGate for KeepCoverage {
     }
 }
 pub struct Protected;
+impl ::worth_query_decl::__macro::WorthDeclaration for Protected {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Protected {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
         "records.protected",
@@ -74,9 +71,11 @@ pub struct Main;
 
 worth_program! {
     pub struct Governed;
-    name: "governed",entities:[Book,Entry], relations:[Link],
-    indexes:[ByArea,ByTag,BySpan,ByEnd], actions:[Change],
-    branches:[Main], policies:[Protected],
+    name: "governed",
+
+
+
+    declare: [Protected, Main, ByArea,ByTag,BySpan,ByEnd, Book,Entry, Change, Link],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -135,18 +134,14 @@ fn a_mistyped_gate_probe_cannot_authorize_a_write() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    for end in [31, 32, 33, 34, 36] {
-        let refused = editor
-            .act(Run::fresh(who, Change {}), |d, _| {
-                d.set(id, Entry::END, end)
-            })
-            .and_then(Acted::executed);
-        assert_eq!(
-            refused.err().unwrap().kind(),
-            worth_query_host::RefusalKind::Gate
-        );
-        assert_eq!(editor.pin().unwrap().view(id).unwrap().end, 5);
-    }
+    let refused = editor
+        .act(Run::fresh(who, Change {}), |d, _| d.set(id, Entry::END, 36))
+        .and_then(Acted::executed);
+    assert_eq!(
+        refused.err().unwrap().kind(),
+        worth_query_host::RefusalKind::Gate
+    );
+    assert_eq!(editor.pin().unwrap().view(id).unwrap().end, 5);
     editor
         .act(Run::fresh(who, Change {}), |d, _| d.set(id, Entry::END, 35))
         .and_then(Acted::executed)

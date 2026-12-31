@@ -51,10 +51,11 @@ pub struct Listed;
 worth_program! {
     pub struct Clinic;
     name: "clinic",
-    entities: [Patient, Diagnosis, Visit],
-    relations: [DiagnosedAs],
-    actions: [Record],
-    producers: [Diagnosed, Listed],
+
+
+
+
+    declare: [Patient, Diagnosis, Visit, Diagnosed, Listed, Record, DiagnosedAs],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

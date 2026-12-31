@@ -1,7 +1,8 @@
 //! Entity names, roles and split discriminators.
+use crate::field::FieldType;
 use crate::naming::{NamingSchemeDecl, WorthNameRole};
 use crate::row::{FieldDecl, Posture, WorthRow};
-use crate::{field::__DerivedFieldMarker, field::FieldShape, Error, FieldType};
+use crate::{field::__DerivedFieldMarker, field::FieldShape, Error};
 use worth_value::{PersistentNameId, TypeFingerprint, Value};
 
 /// A naming scheme over rows of [`WorthNamingScheme::Target`]; derive it
@@ -24,8 +25,8 @@ pub trait SplitsWith<D>: WorthNamingScheme {}
 /// The referencing entity must own a disclosure class or belong to one.
 ///
 /// ```
-/// use worth_query_decl::{EntityRef, NamedRef, NameStanding, PersistentNameId, WorthNameRole,
-///     WorthNamingScheme, WorthEntity};
+/// use worth_query_decl::{EntityRef, NameStanding, NamedRef, WorthEntity, WorthNameRole,
+///     WorthNamingScheme};
 /// #[derive(WorthEntity)]
 /// #[worth(name = "drawing.model")]
 /// pub struct Model { pub revision: u64 }

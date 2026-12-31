@@ -1,6 +1,7 @@
 //! Public cutover, through both landing paths and both recovery paths.
 use super::fixture::{config, grant, open_on, part, principal, Cad, Edit, Part, OWNER};
-use worth_query_decl::{Ability, BranchProtection, EntityRef, RefOrigin};
+use worth_query_decl::lowering::RefOrigin;
+use worth_query_decl::{Ability, BranchProtection, EntityRef};
 use worth_query_host::{
     Acted, BranchId, CommitId, Error, GrantTarget, RamDisk, RamMedia, Run, Session, SnapshotRead,
     TagChange, MAIN,

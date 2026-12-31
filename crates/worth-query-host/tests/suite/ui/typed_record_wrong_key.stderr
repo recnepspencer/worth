@@ -1,0 +1,47 @@
+error[E0308]: mismatched types
+  --> tests/suite/ui/typed_record_wrong_key.rs:34:34
+   |
+34 |     let _ = draft.record::<Slot>(&"not-a-u64");
+   |                   -------------- ^^^^^^^^^^^^ expected `&u64`, found `&&str`
+   |                   |
+   |                   arguments to this method are incorrect
+   |
+   = note: expected reference `&u64`
+              found reference `&&'static str`
+note: method defined here
+  --> src/write/record/operations.rs
+   |
+   |     pub fn record<R: WorthRecord>(&mut self, key: &R::Key) -> Result<Option<R>, Error>
+   |            ^^^^^^
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/typed_record_wrong_key.rs:35:36
+   |
+35 |     let _ = session.record::<Slot>(&"not-a-u64");
+   |                     -------------- ^^^^^^^^^^^^ expected `&u64`, found `&&str`
+   |                     |
+   |                     arguments to this method are incorrect
+   |
+   = note: expected reference `&u64`
+              found reference `&&'static str`
+note: method defined here
+  --> src/session/records.rs
+   |
+   |     pub fn record<R: WorthRecord>(&self, key: &R::Key) -> Result<Option<DisclosedEntity<R>>, Error>
+   |            ^^^^^^
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/typed_record_wrong_key.rs:36:32
+   |
+36 |     let _ = gov.record::<Slot>(&"not-a-u64");
+   |                 -------------- ^^^^^^^^^^^^ expected `&u64`, found `&&str`
+   |                 |
+   |                 arguments to this method are incorrect
+   |
+   = note: expected reference `&u64`
+              found reference `&&'static str`
+note: method defined here
+  --> src/home/govern.rs
+   |
+   |     pub fn record<R: WorthRecord>(&mut self, key: &R::Key) -> Result<Option<R>, Error>
+   |            ^^^^^^

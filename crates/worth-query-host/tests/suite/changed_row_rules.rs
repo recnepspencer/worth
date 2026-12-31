@@ -4,9 +4,12 @@
 use std::cell::Cell;
 use std::collections::BTreeSet;
 
+use worth_query_decl::lowering::{
+    LinkChange, RuleChanges, RuleDecl, Watch, WorthEntity, WorthRule,
+};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, LinkChange, ProgramDecl, RebacPolicy,
-    RuleChanges, RuleDecl, ScopeKey, Violation, Watch, WorthAction, WorthEntity, WorthRule,
+    worth_program, BranchAuthorization, EntityRef, ProgramDecl, RebacPolicy, ScopeKey, Violation,
+    WorthAction, WorthEntity,
 };
 use worth_query_host::{
     Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
@@ -40,6 +43,14 @@ const OTHER: ScopeKey = ScopeKey::__from_raw_storage(1);
 
 pub struct Fits;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Fits {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthRule for Fits {
     const RULE: RuleDecl = RuleDecl::changes(
         RULE,
@@ -89,9 +100,9 @@ fn fits(changes: &RuleChanges<'_>) -> Result<(), Violation> {
 
 fn check_images(
     changes: &RuleChanges<'_>,
-    boards: &[worth_query_decl::Delta<Board>],
-    pins: &[worth_query_decl::Delta<Pin>],
-    links: &[worth_query_decl::LinkDelta<Posted>],
+    boards: &[worth_query_decl::lowering::Delta<Board>],
+    pins: &[worth_query_decl::lowering::Delta<Pin>],
+    links: &[worth_query_decl::lowering::LinkDelta<Posted>],
 ) -> Result<(), Violation> {
     for pin in pins {
         assert_eq!(
@@ -144,6 +155,14 @@ fn check_images(
 /// Attempts even a discarded undeclared read when a document is inserted.
 pub struct Access;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Access {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthRule for Access {
     const RULE: RuleDecl =
         RuleDecl::changes("board.access", &[Watch::rows::<Doc>()], &[], |changes| {
@@ -171,10 +190,11 @@ impl WorthRule for Access {
 worth_program! {
     pub struct Boards;
     name: "board.program",
-    entities: [Board, Pin, Doc, Folder],
-    relations: [Posted, FiledIn],
-    actions: [Edit],
-    rules: [Fits, Access],
+
+
+
+
+    declare: [Fits, Access, Board, Pin, Doc, Folder, Edit, Posted, FiledIn],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -318,6 +338,14 @@ fn undeclared_changes_candidates_and_adjacencies_fail_closed_even_when_discarded
 #[test]
 fn opening_refuses_an_unregistered_watch_or_candidate_table() {
     struct WatchMissing;
+    impl ::worth_query_decl::__macro::WorthDeclaration for WatchMissing {
+        type Kind = ::worth_query_decl::lowering::Rule;
+        type Binding = ::worth_query_decl::__macro::ManualBound;
+        const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+            ::worth_query_decl::__macro::ProgramEntry::Rule(
+                ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+            );
+    }
     impl WorthRule for WatchMissing {
         const RULE: RuleDecl = RuleDecl::changes(
             "board.unknown_link",
@@ -328,10 +356,20 @@ fn opening_refuses_an_unregistered_watch_or_candidate_table() {
     }
     worth_program! {
         struct MissingLink;
-        name: "board.no_links", entities: [Board, Pin], rules: [WatchMissing],
-        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+        name: "board.no_links",
+
+    declare: [WatchMissing, Board, Pin],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
     struct ReadMissing;
+    impl ::worth_query_decl::__macro::WorthDeclaration for ReadMissing {
+        type Kind = ::worth_query_decl::lowering::Rule;
+        type Binding = ::worth_query_decl::__macro::ManualBound;
+        const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+            ::worth_query_decl::__macro::ProgramEntry::Rule(
+                ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+            );
+    }
     impl WorthRule for ReadMissing {
         const RULE: RuleDecl = RuleDecl::changes(
             "board.unknown_row",
@@ -342,8 +380,10 @@ fn opening_refuses_an_unregistered_watch_or_candidate_table() {
     }
     worth_program! {
         struct MissingRow;
-        name: "board.no_pins", entities: [Board], rules: [ReadMissing],
-        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+        name: "board.no_pins",
+
+    declare: [ReadMissing, Board],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
     for (declaration, opened, missing, list) in [
         (

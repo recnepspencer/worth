@@ -1,8 +1,8 @@
 #[path = "../compile_fences/declared.rs"]
 mod declared;
 use declared::*;
-use worth_query_decl::{EntityRef, WorthReads, IndexProbe};
-use worth_query_host::{Departing, EntityName, ProducerReads};
+use worth_query_decl::{EntityRef, WorthReads};
+use worth_query_host::{Departing, EntityName, OrderedProbe, ProducerReads};
 
 #[derive(WorthReads)]
 #[worth(departing(Item::COST), probes(ByCost))]
@@ -21,7 +21,7 @@ fn wrong(
     reads: &mut ProducerReads<'_, Costs>,
     row: &Departing<Item, Costs>,
     task: EntityRef<Task>,
-    probe: &IndexProbe,
+    probe: OrderedProbe<i64>,
 ) {
     let _ = row.field(Item::BOARD);
     let _ = reads.predecessor::<Next, ByCost>(task, probe);

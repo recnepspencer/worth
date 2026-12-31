@@ -4,6 +4,7 @@ mod conformance;
 mod scale;
 
 use super::{config, principal, OWNER};
+use worth_query_decl::lowering::WorthProducer;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
     WorthGroup, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
@@ -153,8 +154,10 @@ pub struct Manifests;
 
 worth_program! {
     pub struct Dispatch;
-    name:"stock.dispatching", entities:[Order,PickLine,Ticket,Zone,Badge,Receipt,Manifest],relations:[Assigned,Printed,Paired],actions:[Edit,Print],
-    producers:[Units,Issue,Count,InZone,Publish],queries:[Tickets,Badges,Manifests],naming:[Names],
+    name:"stock.dispatching",
+
+
+    declare: [Order,PickLine,Ticket,Zone,Badge,Receipt,Manifest, Units,Issue,Count,InZone,Publish, Edit,Print, Names, Tickets,Badges,Manifests, Assigned,Printed,Paired],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -251,7 +254,7 @@ fn line(order: Owner, carrier: u64) -> PickLine {
 fn units(s: &Store, order: Owner, carrier: u64) -> Option<u64> {
     s.pin()
         .unwrap()
-        .output::<Units>(&worth_query_decl::GroupRef::<Wave>::new(
+        .output::<Units>(&worth_query_decl::lowering::GroupRef::<Wave>::new(
             order,
             (carrier, 8),
         ))
@@ -317,15 +320,21 @@ fn swap_keeps_ticket_and_last_withdrawal_retires_name() {
     assert_eq!(
         s.pin()
             .unwrap()
-            .output::<Count>(&worth_query_decl::GroupRef::<Loads>::new(order, (1,)))
+            .output::<Count>(&worth_query_decl::lowering::GroupRef::<Loads>::new(
+                order,
+                (1,)
+            ))
             .unwrap(),
         Some(2)
     );
     edit(&s, |d| d.delete(c));
     let head = s.pin().unwrap();
     assert_eq!(
-        head.output::<Units>(&worth_query_decl::GroupRef::<Wave>::new(order, (1, 8)))
-            .unwrap(),
+        head.output::<Units>(&worth_query_decl::lowering::GroupRef::<Wave>::new(
+            order,
+            (1, 8)
+        ))
+        .unwrap(),
         None
     );
     assert!(head.get_row(ticket).unwrap().is_none());
@@ -335,8 +344,11 @@ fn swap_keeps_ticket_and_last_withdrawal_retires_name() {
     ));
     assert_eq!(old.row(ticket).unwrap().carrier, 1);
     assert_eq!(
-        head.output::<Count>(&worth_query_decl::GroupRef::<Loads>::new(order, (1,)))
-            .unwrap(),
+        head.output::<Count>(&worth_query_decl::lowering::GroupRef::<Loads>::new(
+            order,
+            (1,)
+        ))
+        .unwrap(),
         Some(1)
     );
 }

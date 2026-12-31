@@ -13,17 +13,18 @@ pub struct Priority;
 worth_program! {
     pub struct ByAmount;
     name: "ledger.priority_order",
-    entities: [Account, Entry],
-    relations: [Link],
-    actions: [Write],
-    producers: [Priority],
+
+
+
+
+    declare: [Account, Entry, Priority, Write, Link],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 fn preview(can_read_owner: bool, tie: bool) -> MergeReview<ByAmount> {
     let home = Home::<ByAmount>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Entry::POSITION, |rank| {
-            worth_query_decl::Footprint::Keys(vec![rank])
+            worth_query_decl::lowering::Footprint::Keys(vec![rank])
         })
         .produce::<Priority>(|r, _| Ok(r.earlier().subjects()?.len() as u64))
         .open()

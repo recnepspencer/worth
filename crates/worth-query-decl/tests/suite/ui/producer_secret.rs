@@ -1,4 +1,5 @@
 use worth_query_decl::{WorthEntity, WorthProducer, SecretField};
+use worth_query_decl::lowering::{WorthEntity, WorthProducer};
 
 #[derive(WorthEntity)]
 #[worth(name = "ledger.account")]

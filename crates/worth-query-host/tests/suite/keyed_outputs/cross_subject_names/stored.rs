@@ -6,7 +6,8 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
-use worth_query_decl::{NameStanding, NamedRef, NoRefusal};
+use worth_query_decl::lowering::NoRefusal;
+use worth_query_decl::{NameStanding, NamedRef};
 
 use super::confined::packed_ids as holders;
 use worth_query_decl::Rights;
@@ -67,29 +68,41 @@ pub struct Following {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "storage.lookup", question = Following, output = RawBytes, reads(Ticket::{SHELF, TARGET}, Parcel::SHELF, Shelf::{NUMBER, PARCELS}), uses(Lookup))]
+#[worth(name = "storage.lookup", question = Following, output = RawBytes, reads(Ticket::{SHELF, TARGET}, Parcel::SHELF, Shelf::{NUMBER, PARCELS}), uses(Lookup), memo = none)]
 pub struct Lookup;
 
 #[derive(worth_query_decl::WorthReferenceGate)]
 #[worth(name = "plan.references")]
 pub struct ReferencesGate;
 pub struct Release;
-impl worth_query_decl::WorthBranchPolicy for Release {
-    const POLICY: worth_query_decl::BranchPolicyDecl = worth_query_decl::BranchPolicyDecl::new(
-        "plan.release",
-        &[worth_query_decl::BranchGateDecl::reference::<ReferencesGate>()],
-        &[],
-    );
+impl ::worth_query_decl::__macro::WorthDeclaration for Release {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
+impl worth_query_decl::lowering::WorthBranchPolicy for Release {
+    const POLICY: worth_query_decl::lowering::BranchPolicyDecl =
+        worth_query_decl::lowering::BranchPolicyDecl::new(
+            "plan.release",
+            &[worth_query_decl::lowering::BranchGateDecl::reference::<
+                ReferencesGate,
+            >()],
+            &[],
+        );
 }
 
 worth_program! {
     pub struct Inventory;
     name: "storage.inventory",
-    entities: [Warehouse, Shelf, Ticket, Parcel, Order], relations: [Supplies],
-    actions: [Stock],
-    producers: [Place, Follow], recipes: [Lookup],
-    queries: [Parcels],
-    naming: [ParcelNames, ShelfNames], policies: [Release],
+
+
+
+
+
+    declare: [Release, Warehouse, Shelf, Ticket, Parcel, Order, Place, Follow, Stock, ParcelNames, ShelfNames, Parcels, Lookup, Supplies],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -294,7 +307,7 @@ fn graph_and_names_follow_a_stored_birth_through_split_reunion_and_retirement() 
     let lean = include_str!("../../../../../../proofs/lean/relational/PersistentNaming.lean");
     use crate::suite::lean_vectors::{definition, numbers};
     let expected = numbers(definition(lean, "standingVector"));
-    use worth_query_decl::{FieldType, Value};
+    use worth_query_decl::lowering::{FieldType, Value};
     let stored: Vec<_> = observed
         .into_iter()
         .map(|s| s.to_value().unwrap())

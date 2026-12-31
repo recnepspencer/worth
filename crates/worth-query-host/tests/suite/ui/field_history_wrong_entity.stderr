@@ -1,7 +1,15 @@
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/field_history_wrong_entity.rs:2:52
+  |
+2 | use worth_query_decl::lowering::{Declares, Entity, WorthEntity};
+  |                                                    ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0308]: mismatched types
-  --> tests/suite/ui/field_history_wrong_entity.rs:17:26
+  --> tests/suite/ui/field_history_wrong_entity.rs:18:26
    |
-17 |     pin.why_changed(row, Other::AMOUNT, 1)
+18 |     pin.why_changed(row, Other::AMOUNT, 1)
    |         -----------      ^^^^^^^^^^^^^ expected `FieldRef<Item, i64, _>`, found `FieldRef<Other, i64, 0>`
    |         |
    |         arguments to this method are incorrect

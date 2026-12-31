@@ -76,6 +76,16 @@ impl Core {
         subject: EntityId,
         payload: &[u8],
     ) -> Result<ActionPlan, Error> {
+        if let Some((entity, expected)) = decl.approval_subject()
+            && subject.table() != expected
+        {
+            return Err(worth_query_decl::Error::WrongTable {
+                entity,
+                expected,
+                found: subject.table(),
+            }
+            .into());
+        }
         let rule = decl.approval_rule().ok_or(Error::unsupported(
             decl.name(),
             "the action declares no quorum",

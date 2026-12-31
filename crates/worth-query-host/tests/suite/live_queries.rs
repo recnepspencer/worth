@@ -44,7 +44,7 @@ pub(super) fn live(session: &Session<Cad>, pace: Pace) -> Held<Cad, PartsByName>
 /// first poll.
 fn fold<const F: u16>(
     session: &Session<Cad>,
-    field: worth_query_decl::FieldRef<Part, i64, F>,
+    field: worth_query_decl::lowering::FieldRef<Part, i64, F>,
 ) -> worth_query_host::Live<Cad, PartsByName, Folded> {
     let mut live = session
         .live(PartsByName, Pace::immediate())

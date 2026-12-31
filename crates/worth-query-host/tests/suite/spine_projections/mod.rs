@@ -12,8 +12,8 @@ mod restored_rows;
 mod undisclosed_projections;
 
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, IndexProbe,
-    RebacPolicy, Value, WorthAction, WorthEntity, WorthMultikeyIndex,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
+    WorthAction, WorthEntity, WorthIndex,
 };
 use worth_query_host::{
     Acted, BranchId, CommitId, ConflictKind, Error, Home, HomeConfig, RamDisk, RamMedia, Run,
@@ -48,11 +48,11 @@ pub struct Badge {
     pub share: i64,
 }
 
-#[derive(worth_query_decl::WorthManagedIndex)]
+#[derive(worth_query_decl::WorthIndex)]
 #[worth(name = "slate.spans", on = Slot, interval(start, end))]
 pub struct Spans;
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "slate.texts", on = Slot, bm25(title, body))]
 pub struct Texts;
 
@@ -63,9 +63,9 @@ pub struct EditSlate {}
 worth_program! {
     pub struct Slate;
     name: "slate.core",
-    entities: [Slot, Badge],
-    indexes: [Spans, Texts],
-    actions: [EditSlate],
+
+
+    declare: [Spans, Texts, Slot, Badge, EditSlate],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -158,9 +158,7 @@ pub fn is_unique_refusal(refused: &Error) -> bool {
 /// The slots whose interval holds `point`.
 pub fn stabbed(session: &Session<Slate>, point: i64) -> Vec<EntityId> {
     let found = session.pin().unwrap();
-    let found = found
-        .probe::<Spans>(&IndexProbe::Stab(Value::Int(point)))
-        .unwrap();
+    let found = found.probe::<Spans>(point).unwrap();
     let mut ids: Vec<_> = found.iter().map(|row| row.entity()).collect();
     ids.sort();
     ids

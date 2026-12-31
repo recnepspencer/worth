@@ -1,9 +1,17 @@
+warning: unused imports: `WorthEntity` and `WorthProducer`
+ --> tests/suite/ui/producer_wrong_owner.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthEntity, WorthProducer};
+  |                                  ^^^^^^^^^^^  ^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0308]: mismatched types
-  --> tests/suite/ui/producer_wrong_owner.rs:19:59
+  --> tests/suite/ui/producer_wrong_owner.rs:20:59
    |
-18 | #[derive(WorthProducer)]
+19 | #[derive(WorthProducer)]
    |          ------------- arguments to this function are incorrect
-19 | #[worth(name = "ledger.balance", subject = Account, reads(Account::OTHER), output = u64)]
+20 | #[worth(name = "ledger.balance", subject = Account, reads(Account::OTHER), output = u64)]
    |                                                           ^^^^^^^^^^^^^^ expected `FieldRef<Account, _, _>`, found `FieldRef<Other, u64, 0>`
    |
    = note: expected struct `FieldRef<Account, _, _>`

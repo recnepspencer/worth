@@ -23,11 +23,10 @@ pub struct Hoist {}
 worth_program! {
     pub struct Racks;
     name: "storage.racks",
-    entities: [Warehouse, Rack, Parcel],
-    actions: [Hoist],
-    producers: [Load],
-    queries: [Parcels],
-    naming: [ParcelNames],
+
+
+
+    declare: [Warehouse, Rack, Parcel, Load, Hoist, ParcelNames, Parcels],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -35,7 +34,7 @@ worth_program! {
 fn racks(plans: [&str; 3]) -> (Home<Racks>, Session<Racks>, Vec<EntityRef<Rack>>) {
     let (home, _) = Home::<Racks>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Rack::HEIGHT, |rank| {
-            worth_query_decl::Footprint::Keys(vec![rank])
+            worth_query_decl::lowering::Footprint::Keys(vec![rank])
         })
         .produce_rows::<Load>(|r, id, rows| {
             let plan = r.read_field(id, Rack::PARCELS)?;
@@ -139,11 +138,10 @@ pub struct LocateDonor;
 worth_program! {
     pub struct Donors;
     name: "storage.donors",
-    entities: [Warehouse, Rack, Parcel],
-    actions: [Hoist],
-    producers: [LocateDonor,Load],
-    queries: [Parcels],
-    naming: [ParcelNames],
+
+
+
+    declare: [Warehouse, Rack, Parcel, LocateDonor,Load, Hoist, ParcelNames, Parcels],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -167,7 +165,9 @@ fn a_late_name_donor_holds_its_readers() {
                 }
                 Ok(0)
             })
-            .footprint(Rack::HEIGHT, |_| worth_query_decl::Footprint::Keys(vec![1]))
+            .footprint(Rack::HEIGHT, |_| {
+                worth_query_decl::lowering::Footprint::Keys(vec![1])
+            })
             .produce_rows::<Load>(|r, id, rows| {
                 let plan = r.read_field(id, Rack::PARCELS)?;
                 Ok(stow(

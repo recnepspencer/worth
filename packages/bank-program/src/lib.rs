@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 use worth_query_decl::{
     worth_program, BranchAuthorization, RebacPolicy, SecretField, WorthAction, WorthEntity,
-    WorthQuery, WorthRelation,
+    WorthQuery,
 };
 pub use worth_query_decl::{BoundedString, EntityRef};
 #[derive(WorthEntity)]
@@ -92,10 +92,12 @@ pub enum Operations {
 worth_program! {
     pub struct Bank;
     name: "bank",
-    entities: [Customer, Account, Statement, Attachment, Safe],
-    relations: [BackedBy],
-    actions: [Update,Notify,Print,Seal],
-    queries: [Board,Minimum,Statements],
-    abilities: [Operations],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through(BackedBy::RELATION.kind()))
+    declare: [
+        Customer, Account, Statement, Attachment, Safe,
+        BackedBy,
+        Update, Notify, Print, Seal,
+        Board, Minimum, Statements,
+        Operations,
+    ],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through::<BackedBy>())
 }

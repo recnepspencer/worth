@@ -2,7 +2,8 @@
 //! home.
 use std::collections::BTreeMap;
 
-use worth_query_decl::{Disclosed, EntityId, IndexProbe, SettledRef, SpatialBox};
+use worth_query_decl::lowering::{Disclosed, SettledRef};
+use worth_query_decl::{EntityId, SpatialBox};
 use worth_query_host::{Gap, PinnedSnapshot, SnapshotRead};
 
 use super::World;
@@ -48,8 +49,8 @@ impl World {
         let everywhere = SpatialBox::new([-1e6; 3], [1e6; 3]).expect("a box");
         let mut trails = BTreeMap::new();
         for (at, root) in self.ids.roots.iter().enumerate() {
-            let probe = IndexProbe::overlapping_in(*root, everywhere).expect("a probe");
-            let page = pin.settled::<Areas>(&probe).expect("a page");
+            let probe = (*root, everywhere);
+            let page = pin.settled::<Areas>(probe).expect("a page");
             let (rows, gaps) = page.into_parts();
             let mut placed = BTreeMap::new();
             for row in &rows {

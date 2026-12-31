@@ -61,9 +61,11 @@ fn action_approval_hides_measured_children_exactly_like_absent_ones() {
     act::<Teller, _>(&author, |w| w.delete(absent)).unwrap();
     for plan in plans {
         let id = plan.subject();
-        assert!(matches!(reader.plan_action(id, request), Err(Error::NotFound(row)) if row == id));
         assert!(
-            matches!(reader.branches().approve(plan.proposal()).map(|vote|vote.outcome()), Err(Error::NotFound(row)) if row == id)
+            matches!(reader.plan_action(id, request), Err(Error::NotFound(row)) if row == id.id())
+        );
+        assert!(
+            matches!(reader.branches().approve(plan.proposal()).map(|vote|vote.outcome()), Err(Error::NotFound(row)) if row == id.id())
         );
         let result = reader
             .approval_readiness(plan.proposal())

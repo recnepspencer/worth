@@ -4,7 +4,8 @@ use super::{Error, Pinned};
 use crate::memo::stored::{producer, stamp};
 use std::collections::BTreeSet;
 use worth_id::EntityId;
-use worth_query_decl::{IndexProbe, WorthProjection, WorthRow};
+use worth_query_decl::lowering::RawIndexProbe;
+use worth_query_decl::lowering::{WorthProjection, WorthRow};
 use worth_relational::{FieldSelection, ReadSession, RecordedRead as Read, RecordedReads};
 use worth_value::encode_column;
 
@@ -36,7 +37,10 @@ impl super::ConfinedCore<'_> {
 }
 
 // Keep the unpartitioned operand in its original single-value format.
-pub(super) fn spatial_operands(name: &'static str, probe: &IndexProbe) -> Result<Vec<u8>, Error> {
+pub(super) fn spatial_operands(
+    name: &'static str,
+    probe: &RawIndexProbe,
+) -> Result<Vec<u8>, Error> {
     let (key, area) = crate::read::pairs::spatial_selection(name, probe)?;
     Ok(match key {
         Some(key) => encode_column(&(key.clone(), area.clone()))?.into_vec(),

@@ -1,4 +1,5 @@
 use worth_query_decl::{WorthBinaryValue, WorthQuery, WorthEntity};
+use worth_query_decl::lowering::{WorthQuery, WorthEntity};
 use worth_query_host::{GroupBy, Live};
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthBinaryValue)]

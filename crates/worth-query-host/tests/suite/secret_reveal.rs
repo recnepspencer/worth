@@ -4,7 +4,8 @@
 //! version. Whether a secret is set is itself withheld from a reader who
 //! may not reveal it.
 
-use worth_query_decl::{Ability, EntityRef, Seal};
+use worth_query_decl::lowering::Seal;
+use worth_query_decl::{Ability, EntityRef};
 use worth_query_host::{
     reveal_intent, Acted, Error, FreshAuthProof, GrantTarget, Home, KeyVersion, KmsScope,
     LocalKmsProvider, Run, Session, SnapshotRead,
@@ -200,7 +201,7 @@ fn a_sealed_value_does_not_displace_a_visible_clear_from_limited_history() {
 #[test]
 fn environment_fork_rejects_copied_ciphertext_even_after_authorized_step_up() {
     use super::fixture::{clock, Invoice};
-    use worth_query_decl::AuthChallengePolicy;
+    use worth_query_decl::lowering::AuthChallengePolicy;
     use worth_query_host::{CursorKey, HomeConfig, HomeId, RamDisk, RamMedia};
     let (source, owner) = guarded_home();
     let keys = LocalKmsProvider::from_master_key([9; 32]);

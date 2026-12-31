@@ -1,9 +1,9 @@
 use super::{Confined, Error};
-use worth_query_decl::{
-    lowering::disclosed_slot, CheckVerdict, Declares, Disclosed, Entity, EntityRef, FieldRef,
-    FieldType, Producer, SettledProducer, SubjectRef, WorthCheck, WorthComponents, WorthEntity,
-    WorthRow, WorthSubject,
+use worth_query_decl::lowering::{
+    CheckVerdict, Declares, Disclosed, Entity, FieldRef, FieldType, Producer, SettledProducer,
+    SubjectRef, WorthCheck, WorthComponents, WorthEntity, WorthRow, WorthSubject,
 };
+use worth_query_decl::{lowering::disclosed_slot, EntityRef};
 
 impl<P, W> Confined<'_, P, W> {
     /// Field `field` of row `id` as the reader is disclosed it: one field
@@ -67,7 +67,7 @@ impl<P, W> Confined<'_, P, W> {
     pub fn component_of<C: WorthComponents>(
         &self,
         member: EntityRef<C::Member>,
-    ) -> Result<Option<worth_query_decl::ComponentRef<C>>, Error>
+    ) -> Result<Option<worth_query_decl::lowering::ComponentRef<C>>, Error>
     where
         P: Declares<Entity, C::Member>,
     {
@@ -125,23 +125,24 @@ impl super::ConfinedCore<'_> {
         let pin = self.snapshot.pinned()?;
         let Some(group) = S::GROUP else { return Ok(()) };
         let observe = |read| self.call.evidence.borrow_mut().observe(pin, read);
-        let table = |row: worth_query_decl::EntityDecl, fields: &[u16]| -> Result<(), Error> {
-            let via = row
-                .disclosure_owner()
-                .ok_or(Error::Undeclared { name: row.name() })?
-                .via();
-            let layout = pin.core.lowered.layout(row.table())?;
-            let aspects = std::iter::once(via)
-                .chain(fields.iter().copied().map(usize::from))
-                .map(|i| layout.aspect_of(i))
-                .collect::<Result<_, _>>()?;
-            observe(RecordedRead::Table {
-                table: row.table(),
-                aspects: FieldSelection::Fields(aspects),
-                outputs: Default::default(),
-            });
-            Ok(())
-        };
+        let table =
+            |row: worth_query_decl::lowering::EntityDecl, fields: &[u16]| -> Result<(), Error> {
+                let via = row
+                    .disclosure_owner()
+                    .ok_or(Error::Undeclared { name: row.name() })?
+                    .via();
+                let layout = pin.core.lowered.layout(row.table())?;
+                let aspects = std::iter::once(via)
+                    .chain(fields.iter().copied().map(usize::from))
+                    .map(|i| layout.aspect_of(i))
+                    .collect::<Result<_, _>>()?;
+                observe(RecordedRead::Table {
+                    table: row.table(),
+                    aspects: FieldSelection::Fields(aspects),
+                    outputs: Default::default(),
+                });
+                Ok(())
+            };
         let mut fields = group.fields.to_vec();
         if let Some(components) = group.components {
             fields.extend(components.prescribed);
@@ -171,14 +172,15 @@ impl<P, W> Confined<'_, P, W> {
     /// Record only the owner until disclosure admits the entire group.
     /// Under a field-only memo ceiling, declare `reductions(Total)` to
     /// track membership, order and leaves separately from direct reads.
-    pub fn reduction<R: worth_query_decl::WorthReduction>(
+    pub fn reduction<R: worth_query_decl::lowering::WorthReduction>(
         &self,
-        at: &worth_query_decl::GroupRef<R::Group>,
+        at: impl worth_query_decl::lowering::ReductionKey<R::Group>,
     ) -> Result<worth_value::Reduced<R::Summary>, Error>
     where
-        P: Declares<worth_query_decl::Reduction, R>,
+        P: Declares<worth_query_decl::lowering::Reduction, R>,
     {
         use worth_relational::{FieldSelection, RecordedRead};
+        let at = at.into_group_ref();
         let inner = &self.inner;
         inner.call.read(|| {
             let decl = worth_query_decl::lowering::ReductionDecl::of::<R>();
@@ -203,7 +205,7 @@ impl<P, W> Confined<'_, P, W> {
                     aspects: FieldSelection::Fields(Default::default()),
                 },
             );
-            let result = inner.snapshot.reduction::<R>(at)?;
+            let result = inner.snapshot.reduction::<R>(&at)?;
             if matches!(&result, worth_value::Reduced::Complete(_)) {
                 let table = decl.row.table();
                 let layout = pin.core.lowered.layout(table)?;

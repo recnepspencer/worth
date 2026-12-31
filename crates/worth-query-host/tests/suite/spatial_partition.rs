@@ -8,8 +8,8 @@ use super::fixture::{config, principal, EDITOR, VIEWER};
 use super::lean_vectors::{definition, items, numbers};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, SpatialBox,
-    WorthAction, WorthBinaryValue, WorthEntity, WorthMultikeyIndex, WorthProducer,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
+    WorthBinaryValue, WorthEntity, WorthIndex, WorthProducer,
 };
 use worth_query_host::{Acted, Draft, Error, Home, RamDisk, RamMedia, Run, Session, SnapshotRead};
 
@@ -34,7 +34,7 @@ pub struct Display {
     floor: u64,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "map.rooms", on = Room, spatial(floor; area))]
 pub struct Rooms;
 #[derive(WorthProducer)]
@@ -46,7 +46,7 @@ pub struct Count;
 pub struct Floor(u64);
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "map.report", question = Floor, probes(Rooms), output = u64, reads(Room::BUILDING))]
+#[worth(name = "map.report", question = Floor, probes(Rooms), output = u64, reads(Room::BUILDING), memo = none)]
 pub struct Report;
 #[derive(WorthEntity)]
 #[worth(name = "map.zone")]
@@ -57,10 +57,10 @@ pub struct Zone {
     span: SpatialBox<1>,
     area: SpatialBox<2>,
 }
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "map.floor_zones", on = Zone, spatial(floor; span))]
 pub struct FloorZones;
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "map.wing_zones", on = Zone, spatial(wing; area))]
 pub struct WingZones;
 /// Where to count the zones that meet the origin.
@@ -73,7 +73,7 @@ pub enum Zoned {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "map.zones", question = Zoned, probes(FloorZones, WingZones), output = u64, reads(Zone::FLOOR))]
+#[worth(name = "map.zones", question = Zoned, probes(FloorZones, WingZones), output = u64, reads(Zone::FLOOR), memo = none)]
 pub struct Zones;
 #[derive(WorthAction)]
 #[worth(name = "map.edit", writes(Building, Room, Display, Zone))]
@@ -81,11 +81,10 @@ pub struct Edit {}
 worth_program! {
     pub struct Map;
     name: "map",
-    entities: [Building, Room, Display, Zone],
-    indexes: [Rooms, FloorZones, WingZones],
-    queries: [RoomsInView],
-    producers: [Count], recipes: [Report, Zones],
-    actions: [Edit],
+
+
+
+    declare: [Rooms, FloorZones, WingZones, Building, Room, Display, Zone, Count, Edit, RoomsInView, Report, Zones],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -93,8 +92,8 @@ fn cube(low: f64) -> SpatialBox<3> {
     SpatialBox::new([low; 3], [low + 10.; 3]).unwrap()
 }
 
-fn probe(floor: u64) -> IndexProbe {
-    IndexProbe::overlapping_in(floor, cube(0.)).unwrap()
+fn probe(floor: u64) -> (u64, SpatialBox<3>) {
+    (floor, cube(0.))
 }
 
 type Calls = Arc<Mutex<Vec<u64>>>;
@@ -109,21 +108,21 @@ fn open_at(disk: &RamDisk, calls: Calls, area: SpatialBox<3>) -> Home<Map> {
             let building = r.read_field(id, Display::BUILDING)?;
             let floor = r.read_field(id, Display::FLOOR)?;
             calls.lock().unwrap().push(floor);
-            let query = IndexProbe::overlapping_in(floor, area).unwrap();
-            Ok(r.probe::<Rooms>(building, &query)?.len() as u64)
+            let query = (floor, area);
+            Ok(r.probe::<Rooms>(building, query)?.len() as u64)
         })
-        .recipe::<Report>(|c, floor| Ok(c.probe::<Rooms>(&probe(floor.0))?.len() as u64))
+        .recipe::<Report>(|c, floor| Ok(c.probe::<Rooms>(probe(floor.0))?.len() as u64))
         .recipe::<Zones>(|c, zoned| {
             Ok(match zoned {
                 Zoned::Floor(floor) => {
                     let span = zone(1, 5).span;
-                    let query = IndexProbe::overlapping_in(*floor, span).unwrap();
-                    c.probe::<FloorZones>(&query)?.len() as u64
+                    let query = (*floor, span);
+                    c.probe::<FloorZones>(query)?.len() as u64
                 }
                 Zoned::Wing(wing) => {
                     let area = zone(1, 5).area;
-                    let query = IndexProbe::overlapping_in(*wing, area).unwrap();
-                    c.probe::<WingZones>(&query)?.len() as u64
+                    let query = (*wing, area);
+                    c.probe::<WingZones>(query)?.len() as u64
                 }
             })
         })
@@ -229,7 +228,7 @@ fn identical_coordinates_wake_only_the_changed_floor_even_after_reopen() {
             .into_iter()
             .enumerate()
         {
-            let rows = pin.probe::<Rooms>(&probe(key)).unwrap();
+            let rows = pin.probe::<Rooms>(probe(key)).unwrap();
             assert_eq!(rows.len() as u64, count, "{action} floor {key}");
             assert!(rows
                 .iter()
@@ -261,14 +260,8 @@ fn incompatible_keys_and_dimensions_fail_on_empty_grids() {
     let home = open(&RamDisk::new(), Calls::default());
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let pin = s.pin().unwrap();
-    for wrong in [
-        IndexProbe::overlapping(cube(0.)).unwrap(),
-        IndexProbe::overlapping_in(1_i64, cube(0.)).unwrap(),
-        IndexProbe::overlapping_in(1_u64, SpatialBox::new([0.], [10.]).unwrap()).unwrap(),
-    ] {
-        assert!(pin.probe::<Rooms>(&wrong).is_err());
-    }
-    assert!(pin.probe::<Rooms>(&probe(1)).unwrap().is_empty());
+    // Incompatible partition keys and spatial dimensions are now refused at compile time.
+    assert!(pin.probe::<Rooms>(probe(1)).unwrap().is_empty());
 }
 
 fn zone(floor: u64, wing: u64) -> Zone {
@@ -308,12 +301,12 @@ fn a_withheld_partition_discloses_neither_membership_nor_memo_misses() {
         let home = open(&RamDisk::new(), Calls::default());
         let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
         let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
-        let query = IndexProbe::overlapping_in(5_u64, zone(1, 5).area).unwrap();
+        let query = (5_u64, zone(1, 5).area);
         let observe = || {
             let pin = viewer.pin().unwrap();
             let ask = || home.save::<Zones>(&pin, Zoned::Wing(5)).unwrap();
             let (answer, runs) = runs::<_, Zones, _>(&home, &pin, ask);
-            (pin.probe::<WingZones>(&query).unwrap().len(), answer, runs)
+            (pin.probe::<WingZones>(query).unwrap().len(), answer, runs)
         };
         let empty = observe();
         let id = edit(&editor, |d| d.insert(zone(1, wing)));
@@ -322,7 +315,7 @@ fn a_withheld_partition_discloses_neither_membership_nor_memo_misses() {
             editor
                 .pin()
                 .unwrap()
-                .probe::<WingZones>(&query)
+                .probe::<WingZones>(query)
                 .unwrap()
                 .len(),
             usize::from(wing == 5)
@@ -332,7 +325,7 @@ fn a_withheld_partition_discloses_neither_membership_nor_memo_misses() {
             editor
                 .pin()
                 .unwrap()
-                .probe::<WingZones>(&query)
+                .probe::<WingZones>(query)
                 .unwrap()
                 .len(),
             usize::from(wing != 5)

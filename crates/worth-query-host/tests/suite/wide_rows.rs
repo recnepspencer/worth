@@ -98,9 +98,10 @@ pub struct AllWide;
 worth_program! {
     pub struct WideProgram;
     name: "wide",
-    entities: [Wide],
-    queries: [AllWide],
-    actions: [Edit],
+
+
+
+    declare: [Wide, Edit, AllWide],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

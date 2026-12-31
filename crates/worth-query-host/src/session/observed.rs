@@ -1,7 +1,6 @@
 //! Session admission and disclosure for volatile reports.
-use worth_query_decl::{
-    lowering::ObservedChannelDecl, Declares, Observed, WorthObservedChannel, WorthProgram,
-};
+use worth_query_decl::lowering::{Declares, Observed, WorthObservedChannel};
+use worth_query_decl::{lowering::ObservedChannelDecl, WorthProgram};
 
 use super::Session;
 use crate::home::{ObservedValue, ReportStatus};

@@ -31,8 +31,9 @@ worth_program! {
     pub struct Post;
     name: "post",
     version: 1,
-    entities: [Parcel],
-    actions: [Ship],
+
+
+    declare: [Parcel, Ship],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

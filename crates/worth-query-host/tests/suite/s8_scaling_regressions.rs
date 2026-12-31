@@ -7,10 +7,11 @@
 
 use std::sync::Arc;
 
+use worth_query_decl::lowering::{Action, Declares};
 use worth_query_decl::{
-    worth_program, Ability, Action, BoundedString, BranchAuthorization, Declares, EntityId,
-    EntityRef, Hop, PathRule, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction,
-    WorthEntity, WorthProgram, WorthQuery, WorthRelation,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, Hop, PathRule,
+    PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthEntity, WorthProgram,
+    WorthQuery,
 };
 use worth_query_host::{
     Acted, CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
@@ -52,19 +53,20 @@ worth_program! {
     pub struct SmallBudgetProgram;
     name: "s8reg.small_budget",
     version: 1,
-    entities: [Node],
-    relations: [Parent, Conflict],
-    queries: [AllNodes],
-    actions: [Mutate],
+
+
+
+
+    declare: [Node, Mutate, AllNodes, Parent, Conflict],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new()
             .path(
                 PathRule::allow(Rights::of(&[Ability::Read]))
                     .for_purpose(SUPPLIER_PURPOSE)
-                    .hop(Hop::out(Parent::RELATION.kind()))
-                    .hop(Hop::out(Parent::RELATION.kind())),
+                    .hop(Hop::out::<Parent>())
+                    .hop(Hop::out::<Parent>()),
             )
-            .deny_on_relation(Conflict::RELATION.kind(), Rights::of(&[Ability::Read]))
+            .deny_on_relation::<Conflict>(Rights::of(&[Ability::Read]))
             .with_traversal_budget(2)
     ),
 }
@@ -73,14 +75,15 @@ worth_program! {
     pub struct NormalBudgetProgram;
     name: "s8reg.normal_budget",
     version: 1,
-    entities: [Node],
-    relations: [Parent, Conflict],
-    queries: [AllNodes],
-    actions: [Mutate],
+
+
+
+
+    declare: [Node, Mutate, AllNodes, Parent, Conflict],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new()
-            .inherit_through(Parent::RELATION.kind())
-            .deny_on_relation(Conflict::RELATION.kind(), Rights::of(&[Ability::Read]))
+            .inherit_through::<Parent>()
+            .deny_on_relation::<Conflict>(Rights::of(&[Ability::Read]))
     ),
 }
 

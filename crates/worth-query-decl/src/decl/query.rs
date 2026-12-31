@@ -7,7 +7,8 @@ use worth_value::Value;
 use super::entity::{EntityDecl, WorthEntity};
 use crate::field::FieldType;
 use crate::filter::ExpressionFilter;
-use crate::{row::FieldId, Error, FieldRef};
+use crate::row::FieldRef;
+use crate::{row::FieldId, Error};
 
 use worth_authz::Comparison;
 
@@ -140,14 +141,14 @@ pub struct QueryDecl {
     authority: Option<QueryAuthority>,
     params: &'static [ParamDecl],
     filter: Option<&'static str>,
-    filter_profile: &'static crate::ExpressionProfile,
+    filter_profile: &'static worth_expr::ExpressionProfile,
     order: &'static [OrderDecl],
     select: &'static [FieldId],
     limit: Option<u32>,
     require_index: bool,
 }
 
-const INTERACTIVE: crate::ExpressionProfile = crate::ExpressionProfile::interactive();
+const INTERACTIVE: worth_expr::ExpressionProfile = worth_expr::ExpressionProfile::interactive();
 
 impl QueryDecl {
     pub const fn new(name: &'static str, from: &'static str) -> Self {
@@ -196,7 +197,7 @@ impl QueryDecl {
 
     /// Use this profile for parsing, admission and every disclosed evaluation.
     /// Defaults to the interactive profile.
-    pub const fn filter_profile(self, profile: &'static crate::ExpressionProfile) -> Self {
+    pub const fn filter_profile(self, profile: &'static worth_expr::ExpressionProfile) -> Self {
         Self {
             filter_profile: profile,
             ..self

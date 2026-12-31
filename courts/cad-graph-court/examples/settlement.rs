@@ -41,7 +41,9 @@ pub struct Add {}
 worth_program! {
     pub struct Assembly;
     name: "assembly.program",
-    entities: [Part], actions: [Add], producers: [Mesh], recipes: [Size],
+
+
+    declare: [Part, Mesh, Add, Size],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

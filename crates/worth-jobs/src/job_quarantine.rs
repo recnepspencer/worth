@@ -18,7 +18,7 @@
 //! leave its agent a grant there.
 use crate::record::uploads::RunUploads;
 use crate::record::{RunControl, RunState};
-use worth_query_decl::{Declares, Entity, WorthAction, Writes};
+use worth_query_decl::lowering::{Declares, Entity, WorthAction, Writes};
 use worth_query_host::{Draft, GrantTarget, Stamp, Supplying};
 
 use crate::admit::{opened, Fence};

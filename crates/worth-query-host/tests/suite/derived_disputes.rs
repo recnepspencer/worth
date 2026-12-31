@@ -2,10 +2,13 @@
 //! disagree. Only the producer declares which facts settle that disagreement.
 use super::fixture::{config, principal, text, OWNER};
 use std::num::NonZeroU8;
+use worth_query_decl::lowering::{
+    ApprovalRule, ApprovalTrigger, BranchPolicyDecl, WorthBranchPolicy,
+};
 use worth_query_decl::{
-    worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
-    BranchPolicyDecl, BranchProtection, EntityRef, QuorumExpr, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthBranch, WorthBranchPolicy, WorthEntity, WorthProducer,
+    worth_program, Ability, BoundedString, BranchAuthorization, BranchProtection, EntityRef,
+    QuorumExpr, RebacPolicy, WorthAction, WorthBinaryValue, WorthBranch, WorthEntity,
+    WorthProducer,
 };
 use worth_query_host::{
     Acted, BranchId, DerivedChoice, Error, Home, MergeReview, RamDisk, RamMedia, RefusalKind, Run,
@@ -59,6 +62,14 @@ pub struct Edit {}
 pub struct EffectivePolicy;
 
 pub struct Approval;
+impl ::worth_query_decl::__macro::WorthDeclaration for Approval {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Approval {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
         "policy.review",
@@ -81,8 +92,10 @@ pub struct Main;
 
 worth_program! {
     pub struct Policies;
-    name: "policy.program", entities: [Key, Rule], relations: [Applies, Precedes],
-    actions: [Edit], producers: [EffectivePolicy], branches: [Main], policies: [Approval],
+    name: "policy.program",
+
+
+    declare: [Approval, Main, Key, Rule, EffectivePolicy, Edit, Applies, Precedes],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

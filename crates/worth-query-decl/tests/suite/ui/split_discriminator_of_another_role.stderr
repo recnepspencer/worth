@@ -1,17 +1,25 @@
+warning: unused imports: `WorthEntity`, `WorthNameDiscriminator`, `WorthNameRole`, and `WorthNamingScheme`
+ --> tests/suite/ui/split_discriminator_of_another_role.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthEntity};
+  |                                  ^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0271]: type mismatch resolving `<EdgeOrdinal as WorthNameDiscriminator>::Role == FaceRole`
-  --> tests/suite/ui/split_discriminator_of_another_role.rs:30:75
+  --> tests/suite/ui/split_discriminator_of_another_role.rs:31:75
    |
-30 | #[worth(name = "acme.faces", entity = Face, role = FaceRole, split(Side = EdgeOrdinal))]
+31 | #[worth(name = "acme.faces", entity = Face, role = FaceRole, split(Side = EdgeOrdinal))]
    |                                                                           ^^^^^^^^^^^ type mismatch resolving `<EdgeOrdinal as WorthNameDiscriminator>::Role == FaceRole`
    |
 note: expected this to be `FaceRole`
-  --> tests/suite/ui/split_discriminator_of_another_role.rs:18:44
+  --> tests/suite/ui/split_discriminator_of_another_role.rs:19:44
    |
-18 | #[worth(name = "acme.edge_ordinal", role = EdgeRole)]
+19 | #[worth(name = "acme.edge_ordinal", role = EdgeRole)]
    |                                            ^^^^^^^^
 note: required by a bound in `splits`
-  --> tests/suite/ui/split_discriminator_of_another_role.rs:29:10
+  --> tests/suite/ui/split_discriminator_of_another_role.rs:30:10
    |
-29 | #[derive(WorthNamingScheme)]
+30 | #[derive(WorthNamingScheme)]
    |          ^^^^^^^^^^^^^^^^^ required by this bound in `splits`
    = note: this error originates in the derive macro `WorthNamingScheme` (in Nightly builds, run with -Z macro-backtrace for more info)

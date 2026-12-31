@@ -11,7 +11,7 @@ mod views;
 
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Rights,
-    ScopeKey, WorthAction, WorthEntity, WorthManagedIndex, WorthQuery,
+    ScopeKey, WorthAction, WorthEntity, WorthIndex, WorthQuery,
 };
 use worth_query_host::{
     Acted, Cursor, DisclosedEntity, Draft, Error, Grant, GrantTarget, Home, QueryPage, RamDisk,
@@ -33,7 +33,7 @@ pub struct Item {
 #[worth(name = "moves.edit", writes(Item))]
 pub struct Edit {}
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "moves.codes", on = Item, ordered(code))]
 pub struct Codes;
 
@@ -72,10 +72,10 @@ worth_program! {
     pub struct Moves;
     name: "moves.core",
     version: 1,
-    entities: [Item],
-    queries: [OfCode, FirstOfCode, Lowest, Highest, ByRisk],
-    indexes: [Codes],
-    actions: [Edit],
+
+
+
+    declare: [Codes, Item, Edit, OfCode, FirstOfCode, Lowest, Highest, ByRisk],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

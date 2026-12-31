@@ -1,7 +1,15 @@
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/prepare_scope_reads_a_row.rs:2:62
+  |
+2 | use worth_query_decl::lowering::{ChangedKey, WorthInvariant, WorthEntity};
+  |                                                              ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0277]: `WorthInvariant::prepare_scope` cannot read rows
-  --> tests/suite/ui/prepare_scope_reads_a_row.rs:16:31
+  --> tests/suite/ui/prepare_scope_reads_a_row.rs:18:31
    |
-16 |         let _region = changed.get(Account::REGION);
+18 |         let _region = changed.get(Account::REGION);
    |                               ^^^ prepare_scope sees only the changed key
    |
    = help: the trait `RowsAreReadInCheck` is not implemented for `ChangedKey<'_, Account>`

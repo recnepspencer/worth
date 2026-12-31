@@ -1,8 +1,16 @@
+warning: unused imports: `WorthEntity` and `WorthProducer`
+ --> tests/suite/ui/producer_missing.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthEntity, WorthProducer};
+  |                                  ^^^^^^^^^^^  ^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0599]: no associated function or constant named `DEBIT` found for struct `Account` in the current scope
-  --> tests/suite/ui/producer_missing.rs:11:68
+  --> tests/suite/ui/producer_missing.rs:12:68
    |
- 5 | pub struct Account {
+ 6 | pub struct Account {
    | ------------------ associated function or constant `DEBIT` not found for this struct
 ...
-11 | #[worth(name = "ledger.balance", subject = Account, reads(Account::DEBIT), output = u64)]
+12 | #[worth(name = "ledger.balance", subject = Account, reads(Account::DEBIT), output = u64)]
    |                                                                    ^^^^^ associated function or constant not found in `Account`

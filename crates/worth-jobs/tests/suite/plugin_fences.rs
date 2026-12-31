@@ -10,7 +10,8 @@ use std::time::Duration;
 use worth_jobs::{
     Error, GrantSpec, JobAuthority, JobStatus, PluginHost, PluginId, PluginManifest, PluginState,
 };
-use worth_query_decl::{Ability, Disclosed, PurposeId, Rights, Timestamp};
+use worth_query_decl::lowering::Disclosed;
+use worth_query_decl::{Ability, PurposeId, Rights, Timestamp};
 use worth_query_host::{Grant, GrantTarget, ManualClock, Run, SnapshotRead, MAIN};
 use worth_sso::{WorkloadKind, WorkloadSpec};
 use worth_value::{Clock, MonotonicInstant};

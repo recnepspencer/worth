@@ -35,7 +35,7 @@ pub(crate) fn impls(mut input: DeriveInput, codec: Codec, structural: bool) -> T
     for param in &params {
         field_where
             .predicates
-            .push(parse_quote!(#param: ::worth_query_decl::FieldType));
+            .push(parse_quote!(#param: ::worth_query_decl::lowering::FieldType));
     }
 
     let is_enum = matches!(&input.data, syn::Data::Enum(_));
@@ -82,16 +82,16 @@ pub(crate) fn impls(mut input: DeriveInput, codec: Codec, structural: bool) -> T
                 let width: usize = #min_wire_bytes;
                 ::core::assert!(width >= 1, "a WorthBinaryValue must encode to at least one byte");
                 ::core::assert!(
-                    width <= ::worth_query_decl::MAX_COLUMN_BYTES,
+                    width <= ::worth_query_decl::lowering::MAX_COLUMN_BYTES,
                     "a WorthBinaryValue's minimum encoding exceeds the column bound; store large payloads in a BlobField"
                 );
                 width
             };
-            fn encode(&self, out: &mut ::worth_query_decl::lowering::ColumnWriter) -> ::core::result::Result<(), ::worth_query_decl::ValueError> {
+            fn encode(&self, out: &mut ::worth_query_decl::lowering::ColumnWriter) -> ::core::result::Result<(), ::worth_query_decl::lowering::ValueError> {
                 #encode
                 ::core::result::Result::Ok(())
             }
-            fn decode(input: &mut ::worth_query_decl::lowering::ColumnReader<'_>) -> ::core::result::Result<Self, ::worth_query_decl::ValueError> {
+            fn decode(input: &mut ::worth_query_decl::lowering::ColumnReader<'_>) -> ::core::result::Result<Self, ::worth_query_decl::lowering::ValueError> {
                 #decode
             }
             #historical
@@ -114,15 +114,15 @@ pub(crate) fn impls(mut input: DeriveInput, codec: Codec, structural: bool) -> T
                 }
             };
         }
-        impl #field_impl_generics ::worth_query_decl::FieldType for #ident #ty_generics #field_where_clause {
+        impl #field_impl_generics ::worth_query_decl::lowering::FieldType for #ident #ty_generics #field_where_clause {
             const IS_ENUM: bool = #is_enum;
-            const SHAPE: ::worth_query_decl::FieldShape = ::worth_query_decl::FieldShape::atomic()
+            const SHAPE: ::worth_query_decl::lowering::FieldShape = ::worth_query_decl::lowering::FieldShape::atomic()
                 .holding(<Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT);
             const IDENTITY: ::worth_query_decl::lowering::TypeFingerprint = <Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT;
-            fn to_value(self) -> ::core::result::Result<::worth_query_decl::Value, ::worth_query_decl::Error> {
+            fn to_value(self) -> ::core::result::Result<::worth_query_decl::lowering::Value, ::worth_query_decl::Error> {
                 ::worth_query_decl::lowering::encode_atomic(&self)
             }
-            fn from_value(value: &::worth_query_decl::Value) -> ::core::result::Result<Self, ::worth_query_decl::Error> {
+            fn from_value(value: &::worth_query_decl::lowering::Value) -> ::core::result::Result<Self, ::worth_query_decl::Error> {
                 ::worth_query_decl::lowering::decode_atomic(value)
             }
         }

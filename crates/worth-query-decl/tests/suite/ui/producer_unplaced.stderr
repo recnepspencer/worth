@@ -1,8 +1,16 @@
+warning: unused imports: `WorthEntity` and `WorthProducer`
+ --> tests/suite/ui/producer_unplaced.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthEntity, WorthProducer};
+  |                                  ^^^^^^^^^^^  ^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0080]: evaluation panicked: use a placed field constant in producer reads
-  --> tests/suite/ui/producer_unplaced.rs:14:10
+  --> tests/suite/ui/producer_unplaced.rs:15:10
    |
-14 | #[derive(WorthProducer)]
-   |          ^^^^^^^^^^^^^ evaluation of `<Balance as worth_query_decl::WorthReadSet>::READS` failed inside this call
+15 | #[derive(WorthProducer)]
+   |          ^^^^^^^^^^^^^ evaluation of `<Balance as worth_query_decl::lowering::WorthReadSet>::READS` failed inside this call
    |
 note: inside `FieldRef::<Account, u64, u16::MAX>::__producer_id`
   --> $RUST/core/src/panic.rs
@@ -18,9 +26,9 @@ note: inside `FieldRef::<Account, u64, u16::MAX>::__producer_id`
    | |_________- in this macro invocation
 
 note: erroneous constant encountered
-  --> tests/suite/ui/producer_unplaced.rs:14:10
+  --> tests/suite/ui/producer_unplaced.rs:15:10
    |
-14 | #[derive(WorthProducer)]
+15 | #[derive(WorthProducer)]
    |          ^^^^^^^^^^^^^
    |
    = note: this note originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)

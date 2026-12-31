@@ -2,7 +2,7 @@
 //! at the revision shown before checking divergence from the fork.
 
 use crate::Error;
-use worth_query_decl::{Action, Declares, Latest, Reviewed, WorthAction};
+use worth_query_decl::lowering::{Action, Declares, Latest, Reviewed, WorthAction};
 use worth_query_host::{Acted, Draft, ReviewedHead, Run, Session};
 
 /// Dispatch the configured admission mode through the action's declared
@@ -27,7 +27,9 @@ pub trait AdmissionBasis<A: WorthAction> {
     }
 }
 
-impl<A: WorthAction<Basis = Latest> + worth_query_decl::WorthRow> AdmissionBasis<A> for Latest {
+impl<A: WorthAction<Basis = Latest> + worth_query_decl::lowering::WorthRow> AdmissionBasis<A>
+    for Latest
+{
     fn direct<P: Declares<Action, A>, R>(
         session: &Session<P>,
         mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,

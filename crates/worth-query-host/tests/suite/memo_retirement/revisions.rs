@@ -44,7 +44,7 @@ fn a_predicate_too_long_for_its_row_does_not_hide_a_revised_producer() {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "press.render", question = Rendering, output = i64, reads(Plate::SIZE))]
+#[worth(name = "press.render", question = Rendering, output = i64, reads(Plate::SIZE), memo = none)]
 pub struct NumericRender;
 
 #[derive(worth_query_decl::WorthRecipe)]

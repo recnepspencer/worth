@@ -1,10 +1,13 @@
 //! Persistent entity names and typed split discriminators.
 
+use worth_query_decl::lowering::{
+    EntityDecl, WorthEntity, WorthNameRole, WorthNamingScheme, WorthRelation,
+};
 use worth_query_decl::{
     lowering::NamingSchemeDecl, lowering::ProgramParts, lowering::RelationDecl,
     lowering::SplitRule, lowering::TypeFingerprint, worth_program, BoundedString,
-    BranchAuthorization, EntityDecl, Error, ProgramDecl, RebacPolicy, WorthBinaryValue,
-    WorthEntity, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthRelation,
+    BranchAuthorization, Error, ProgramDecl, RebacPolicy, WorthBinaryValue, WorthEntity,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
@@ -46,8 +49,10 @@ pub struct FaceNames;
 
 worth_program! {
     pub struct Solid;
-    name: "solid.model", entities: [Face], relations: [Adjacent],
-    naming: [FaceNames],
+    name: "solid.model",
+
+
+    declare: [Face, FaceNames, Adjacent],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -3,7 +3,7 @@
 
 use std::sync::atomic::Ordering;
 
-use worth_query_decl::Disclosed;
+use worth_query_decl::lowering::Disclosed;
 use worth_query_host::{Frame, LiveStats, Pace, RowDelta};
 
 use super::super::fixture::{text, Seen};

@@ -6,7 +6,8 @@
 
 use std::collections::BTreeSet;
 
-use worth_query_decl::{IndexProbe, SpatialBox, Value};
+use worth_query_decl::{BoundedString, SpatialBox};
+use worth_query_host::SetProbe;
 use worth_query_host::{Acted, Run, Session, SnapshotRead};
 
 use super::fixture::{
@@ -64,12 +65,7 @@ fn placed() -> (worth_query_host::Home<Cad>, Session<Cad>) {
 fn a_spatial_probe_answers_exactly_the_boxes_that_meet_the_area() {
     let (_home, editor) = placed();
     let area = SpatialBox::new([0.0, 0.0], [10.2, 10.2]).unwrap();
-    let probe = IndexProbe::overlapping(area).unwrap();
-    let found = editor
-        .pin()
-        .unwrap()
-        .probe::<RegionsByArea>(&probe)
-        .unwrap();
+    let found = editor.pin().unwrap().probe::<RegionsByArea>(area).unwrap();
     assert_eq!(
         names(found),
         ["pin", "plate"],
@@ -80,20 +76,15 @@ fn a_spatial_probe_answers_exactly_the_boxes_that_meet_the_area() {
 #[test]
 fn an_each_probe_answers_the_rows_holding_an_element() {
     let (_home, editor) = placed();
-    let steel = IndexProbe::Exact(Value::text("steel"));
+    let tag = |s| BoundedString::new(s).unwrap();
+    let steel = SetProbe::Exact(tag("steel"));
     assert_eq!(
-        names(editor.pin().unwrap().probe::<RegionsByTag>(&steel).unwrap()),
+        names(editor.pin().unwrap().probe::<RegionsByTag>(steel).unwrap()),
         ["far", "plate"]
     );
-    let either = IndexProbe::Any(vec![Value::text("bolt"), Value::text("brass")]);
+    let either = SetProbe::Any(vec![tag("bolt"), tag("brass")]);
     assert_eq!(
-        names(
-            editor
-                .pin()
-                .unwrap()
-                .probe::<RegionsByTag>(&either)
-                .unwrap()
-        ),
+        names(editor.pin().unwrap().probe::<RegionsByTag>(either).unwrap()),
         ["edge", "pin", "plate"]
     );
 }
@@ -103,16 +94,15 @@ fn a_spatial_probe_never_matches_a_box_its_reader_may_not_see() {
     let (home, _editor) = placed();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let area = SpatialBox::new([0.0, 0.0], [100.0, 100.0]).unwrap();
-    let probe = IndexProbe::overlapping(area).unwrap();
     assert!(viewer
         .pin()
         .unwrap()
-        .probe::<RegionsByArea>(&probe)
+        .probe::<RegionsByArea>(area)
         .unwrap()
         .is_empty());
-    let steel = IndexProbe::Exact(Value::text("steel"));
+    let steel = SetProbe::Exact(BoundedString::new("steel").unwrap());
     assert_eq!(
-        names(viewer.pin().unwrap().probe::<RegionsByTag>(&steel).unwrap()),
+        names(viewer.pin().unwrap().probe::<RegionsByTag>(steel).unwrap()),
         ["far", "plate"]
     );
 }
@@ -147,7 +137,7 @@ fn a_probe_checks_posture_on_entry_and_release_for_the_entire_page() {
     let pin = editor.pin().unwrap();
     clock.1.store(0, Ordering::Relaxed);
     let rows = pin
-        .probe::<RegionsByTag>(&IndexProbe::Exact(Value::text("steel")))
+        .probe::<RegionsByTag>(SetProbe::Exact(BoundedString::new("steel").unwrap()))
         .unwrap();
     assert_eq!(rows.len(), 3);
     assert_eq!(clock.1.load(Ordering::Relaxed), 2);

@@ -17,6 +17,7 @@ mod withdrawn_targets;
 
 use super::fixture::{config, principal, EDITOR};
 use crate::suite::fixture::Ordinal;
+use worth_query_decl::lowering::{WorthAction, WorthProducer};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthAction,
     WorthBinaryValue, WorthEntity, WorthProducer, WorthQuery,
@@ -99,10 +100,10 @@ pub struct Edit {}
 worth_program! {
     pub struct Billing;
     name: "billing.core",
-    entities: [Invoice, Line, Charge],
-    actions: [Edit],
-    producers: [Itemize, Bill, Tax], recipes: [Summary],
-    queries: [Lines, Charges],
+
+
+
+    declare: [Invoice, Line, Charge, Itemize, Bill, Tax, Edit, Lines, Charges, Summary],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -208,7 +209,7 @@ fn charges(session: &Session<Billing>) -> Vec<EntityRef<Charge>> {
 fn change<const I: u16>(
     session: &Session<Billing>,
     id: EntityRef<Invoice>,
-    field: worth_query_decl::FieldRef<Invoice, u64, I>,
+    field: worth_query_decl::lowering::FieldRef<Invoice, u64, I>,
     value: u64,
 ) -> Result<Committed, Error>
 where

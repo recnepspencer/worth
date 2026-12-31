@@ -1,9 +1,10 @@
 //! The action input names the answers. Every home installs the same producer.
 use super::super::fixture::{config_at, SCOPE};
 use std::{num::NonZeroU8, sync::Arc};
+use worth_query_decl::lowering::{AnswerRef, FoldLaw, Reduced};
 use worth_query_decl::{
-    worth_program, Ability, AnswerRef, BranchAuthorization, EntityRef, EvidenceRef, ExactSum,
-    FoldLaw, QuorumExpr, RebacPolicy, Reduced, Timestamp, WorthAction, WorthEntity, WorthFold,
+    worth_program, Ability, BranchAuthorization, EntityRef, EvidenceRef, ExactSum, QuorumExpr,
+    RebacPolicy, Timestamp, WorthAction, WorthEntity, WorthFold,
 };
 use worth_query_host::{
     Acted, ActionPlan, Draft, Error, Home, ManualClock, RamDisk, RamMedia, Run, Session,
@@ -53,7 +54,7 @@ pub struct Link;
 
 /// The stations joined below one.
 #[derive(WorthFold)]
-#[worth(name = "release.joined", along = Link, node(Station::NAME), summary = ExactSum<u8>)]
+#[worth(name = "release.joined", along = Link, node(Station::NAME), summary = ExactSum<u8>, custom_law)]
 pub struct Joined;
 impl FoldLaw for Joined {
     fn node(_: JoinedNode) -> ExactSum<u8> {
@@ -111,7 +112,9 @@ pub struct Release {
 
 worth_program! {
     pub struct Plant;
-    name: "release", entities: [Part, Station, Finding, Connections], relations: [Link], folds: [Joined], actions: [Edit, Release], recipes: [Analyze, Links],
+    name: "release",
+
+    declare: [Part, Station, Finding, Connections, Edit, Release, Joined, Analyze, Links, Link],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -139,8 +142,7 @@ pub(super) fn part_until(until: Option<Timestamp>) -> Part {
 pub(super) fn open(disk: &RamDisk, clock: Arc<ManualClock>) -> Home<Plant> {
     Home::<Plant>::builder(RamMedia::new(disk), config_at(clock))
         .admit_answer::<Finding>(|_, _, _, _| Ok(()))
-        .approval_case::<Release>(|reads, id, input| {
-            let row = EntityRef::<Part>::new(id)?;
+        .approval_case::<Release>(|reads, row, input| {
             Ok(reads.case(Basis {
                 analysis: input
                     .analysis
@@ -152,20 +154,20 @@ pub(super) fn open(disk: &RamDisk, clock: Arc<ManualClock>) -> Home<Plant> {
                 diameter: reads
                     .field(row, Part::DIAMETER)?
                     .present()
-                    .ok_or(Error::NotFound(id))?,
+                    .ok_or(Error::NotFound(row.id()))?,
                 acceptable: reads
                     .field(row, Part::MARGIN)?
                     .present()
-                    .ok_or(Error::NotFound(id))?
+                    .ok_or(Error::NotFound(row.id()))?
                     > 0,
                 private: reads
                     .field(row, Part::PRIVATE)?
                     .present()
-                    .ok_or(Error::NotFound(id))?,
+                    .ok_or(Error::NotFound(row.id()))?,
                 expires: reads
                     .field(row, Part::EXPIRES)?
                     .present()
-                    .ok_or(Error::NotFound(id))?,
+                    .ok_or(Error::NotFound(row.id()))?,
             }))
         })
         .recipe::<Analyze>(|reads, row| {

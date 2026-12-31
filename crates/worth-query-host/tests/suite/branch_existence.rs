@@ -46,8 +46,11 @@ fn probes(stranger: &Session<Cad>, branch: BranchId) -> Vec<Ability> {
             branches
                 .ref_transaction()
                 .unwrap()
-                .pin("release", worth_query_decl::RefOrigin::LandedCommit)
-                .tag(0, None, worth_query_decl::RefOrigin::LandedCommit)
+                .pin(
+                    "release",
+                    worth_query_decl::lowering::RefOrigin::LandedCommit,
+                )
+                .tag(0, None, worth_query_decl::lowering::RefOrigin::LandedCommit)
                 .protect(branch, worth_query_decl::BranchProtection::open())
                 .merge(branch, None, None)
                 .map(drop),

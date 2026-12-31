@@ -1,9 +1,11 @@
 //! An order's pick shows only where its supplier does, in a fold as in a row.
 use crate::suite::fixture::{budget, config, grant, principal, OWNER, VIEWER};
+use worth_query_decl::lowering::{
+    BranchGateDecl, BranchPolicyDecl, FoldLaw, Reduced, WorthBranchPolicy,
+};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, FoldLaw,
-    NameStanding, NamedRef, RebacPolicy, Reduced, ScopeKey, WorthAction, WorthBinaryValue,
-    WorthBranchPolicy, WorthEntity, WorthFold, WorthNameRole, WorthNamingScheme,
+    worth_program, BranchAuthorization, EntityRef, NameStanding, NamedRef, RebacPolicy, ScopeKey,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthFold, WorthNameRole, WorthNamingScheme,
     WorthReferenceGate, WorthSummary,
 };
 use worth_query_host::{
@@ -65,6 +67,14 @@ pub struct Bundles;
 #[worth(name = "picks.references")]
 pub struct References;
 pub struct Release;
+impl ::worth_query_decl::__macro::WorthDeclaration for Release {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Release {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
         "picks.release",
@@ -97,7 +107,7 @@ impl WorthSummary for Count {
 }
 
 #[derive(WorthFold)]
-#[worth(name = "picks.picked", along = Bundles, node(Order::ITEM), summary = Count)]
+#[worth(name = "picks.picked", along = Bundles, node(Order::ITEM), summary = Count, custom_law)]
 pub struct Picked;
 impl FoldLaw for Picked {
     fn node(_: PickedNode) -> Count {
@@ -106,7 +116,7 @@ impl FoldLaw for Picked {
 }
 
 #[derive(WorthFold)]
-#[worth(name = "picks.booked", along = Bundles, node(Order::ITEM), summary = Count, releases = "carriers book by the number of picks")]
+#[worth(name = "picks.booked", along = Bundles, node(Order::ITEM), summary = Count, custom_law, releases = "carriers book by the number of picks")]
 pub struct Booked;
 impl FoldLaw for Booked {
     fn node(_: BookedNode) -> Count {
@@ -117,12 +127,12 @@ impl FoldLaw for Booked {
 worth_program! {
     pub struct Picks;
     name: "picks.world",
-    entities: [Supplier, Buyer, Component, Order],
-    relations: [Supplies, Bundles],
-    actions: [Edit],
-    folds: [Picked, Booked],
-    naming: [Names],
-    policies: [Release],
+
+
+
+
+
+    declare: [Release, Supplier, Buyer, Component, Order, Edit, Names, Picked, Booked, Supplies, Bundles],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -1,7 +1,6 @@
 use part_model::{Body, Model};
-use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Entity, __macro::ListedIn, __macro::Place, RebacPolicy,
-};
+use worth_query_decl::{worth_program, BranchAuthorization, __macro::ListedIn, __macro::Place, RebacPolicy};
+use worth_query_decl::lowering::{Declares, Entity};
 
 worth_program! {
     pub struct Empty;

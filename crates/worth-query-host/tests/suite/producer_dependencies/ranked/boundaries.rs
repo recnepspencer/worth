@@ -15,7 +15,7 @@ enum Peer {
 fn cross_boundary(read: Peer) {
     let home = Home::<Ledger>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Entry::POSITION, |rank| {
-            worth_query_decl::Footprint::Keys(vec![rank])
+            worth_query_decl::lowering::Footprint::Keys(vec![rank])
         })
         .produce::<Posted>(move |r, id| {
             if let Some(target) = r.read_field(id, Entry::CARRY)? {
@@ -90,17 +90,18 @@ pub struct Amounts;
 worth_program! {
     pub struct Reversed;
     name: "ledger.program",
-    entities: [Account, Entry],
-    relations: [Link],
-    actions: [Write],
-    producers: [Balance, Amounts],
+
+
+
+
+    declare: [Account, Entry, Balance, Amounts, Write, Link],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 fn reversed(disk: &RamDisk) -> Result<Home<Reversed>, Error> {
     Home::<Reversed>::builder(RamMedia::new(disk), config())
         .footprint(Entry::POSITION, |rank| {
-            worth_query_decl::Footprint::Keys(vec![rank])
+            worth_query_decl::lowering::Footprint::Keys(vec![rank])
         })
         .produce::<Balance>(|r, id| {
             // The reader is declared first. Catching a blocked read must

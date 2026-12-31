@@ -1,7 +1,7 @@
 error[E0117]: only traits defined in the current crate can be implemented for types defined outside of the crate
-  --> tests/suite/ui/identity_fronting_another_program.rs:14:1
+  --> tests/suite/ui/identity_fronting_another_program.rs:16:1
    |
-14 | impl FaceOf<Behind<Mine>> for Identity {}
+16 | impl FaceOf<Behind<Mine>> for Identity {}
    | ^^^^^--------------------^^^^^--------
    |      |                        |
    |      |                        `Identity` is not defined in the current crate

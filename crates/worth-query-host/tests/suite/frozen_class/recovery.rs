@@ -11,14 +11,18 @@ pub struct Changed {
 worth_program! {
     pub struct Original;
     name: "catalog",
-    entities: [Item],
+
+
+    declare: [Item],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 worth_program! {
     pub struct Revised;
     name: "catalog",
-    entities: [Changed],
+
+
+    declare: [Changed],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

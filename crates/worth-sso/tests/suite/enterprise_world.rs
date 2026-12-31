@@ -14,7 +14,8 @@ use std::{sync::Arc, time::Duration};
 use worth_http::{
     DescribableCodec, HttpLimits, JsonPage, QueryCodec, WorthHttpRouter, WorthHttpServer,
 };
-use worth_query_decl::{Ability, AuthChallengePolicy, EntityId, PurposeId, Rights, ScopeKey};
+use worth_query_decl::lowering::AuthChallengePolicy;
+use worth_query_decl::{Ability, EntityId, PurposeId, Rights, ScopeKey};
 use worth_query_host::{
     CursorKey, FreshAuthIssuer, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
     LocalKmsProvider, ManualClock, Pace, RamDisk, RamMedia, Run, MAIN,

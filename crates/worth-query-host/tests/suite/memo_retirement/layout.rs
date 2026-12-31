@@ -113,8 +113,9 @@ pub struct BySize {
 worth_program! {
     pub struct RenamedPress;
     name: "press.floor", version: 1,
-    entities: [Plate], actions: [Cut], queries: [BySize],
-    recipes: [Render, Weigh, Quote],
+
+
+    declare: [Plate, Cut, BySize, Render, Weigh, Quote],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

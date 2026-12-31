@@ -1,6 +1,6 @@
 use super::{
     AdmitsReader, Declares, Draft, Entity, EntityRef, Error, Expiring, Permanent, PlatformRecord,
-    PlatformRecordGrant, Record, RecordKey, RecordPage, Timestamp, Value, WorthAspect, WorthEntity,
+    PlatformRecordGrant, Record, RecordKey, RecordPage, Timestamp, WorthAspect, WorthEntity,
     WorthRecord, Writes,
 };
 
@@ -63,13 +63,14 @@ impl<P, A> Draft<'_, P, A> {
     pub fn platform_record<R: PlatformRecord>(
         &mut self,
         grant: &PlatformRecordGrant<P>,
-        key: &[Value],
+        key: &R::Key,
     ) -> Result<Option<R>, Error>
     where
         P: Declares<Record, R>,
     {
         grant.require::<R>(self.inner.core)?;
-        self.inner.record::<R>(key)
+        let encoded = R::encode_record_key(key)?;
+        self.inner.record::<R>(&encoded)
     }
 
     /// Writes declared expiring keyed record `record` with explicit expiry
@@ -121,19 +122,19 @@ impl<P, A> Draft<'_, P, A> {
         self.inner.scan_records_at::<R>(prefix, after, limit, at)
     }
 
-    /// Deletes the durable keyed record of `R` under `key`, one value per
-    /// key field in key order.
+    /// Deletes the durable keyed record of `R` under `key`.
     #[inline]
-    pub fn delete_record<R: WorthRecord>(&mut self, key: &[Value]) -> Result<(), Error>
+    pub fn delete_record<R: WorthRecord>(&mut self, key: &R::Key) -> Result<(), Error>
     where
         P: Declares<Record, R>,
         A: Writes<R>,
     {
-        self.inner.delete_record::<R>(key)
+        let encoded = R::encode_record_key(key)?;
+        self.inner.delete_record::<R>(&encoded)
     }
 
-    /// Durable keyed record `R` under `key`, one value per key field in
-    /// key order, as this attempt leaves it; `None` when there is none.
+    /// Durable keyed record `R` under `key`, as this attempt leaves it;
+    /// `None` when there is none.
     /// The read joins the attempt's read set: a commit that changes the
     /// record meanwhile makes the attempt run again on the new head rather
     /// than land over a record it never read. Refused unless the writer may
@@ -141,12 +142,13 @@ impl<P, A> Draft<'_, P, A> {
     /// [owned](worth_query_decl::lowering::RecordAccess::Owned) record is read only by
     /// an action declaring that it reads or writes it.
     #[inline]
-    pub fn record<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>
+    pub fn record<R: WorthRecord>(&mut self, key: &R::Key) -> Result<Option<R>, Error>
     where
         P: Declares<Record, R>,
         R::Access: AdmitsReader<A, R>,
     {
-        self.inner.record::<R>(key)
+        let encoded = R::encode_record_key(key)?;
+        self.inner.record::<R>(&encoded)
     }
 
     /// Inserts `row` as a new home entity.

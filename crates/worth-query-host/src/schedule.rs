@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use worth_home::{Fired, Firing, Occurrence, Receipt, ScheduleTick};
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::WorthAction;
+use worth_query_decl::lowering::WorthAction;
 use worth_relational::{SchedulePosture, Tx};
 use worth_signal::Tick;
 
@@ -23,7 +23,10 @@ impl ScheduleRegistry {
     /// Registers `handler` as what every schedule of action `A` does when
     /// it fires: writes as the defining principal, confined to the rows
     /// `A` declares, sending effects only when `A`'s posture is external.
-    pub(crate) fn register<P: 'static, A: WorthAction<Basis = worth_query_decl::Latest>>(
+    pub(crate) fn register<
+        P: 'static,
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>,
+    >(
         &mut self,
         handler: impl Fn(&mut Draft<'_, P, A>, &Occurrence) -> Result<(), Error> + Send + Sync + 'static,
     ) {

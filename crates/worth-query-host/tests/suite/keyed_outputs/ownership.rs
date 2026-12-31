@@ -1,6 +1,7 @@
 //! No other producer or action can claim a writer's targets.
 
 use super::*;
+use worth_query_decl::lowering::WorthEntity;
 use worth_query_decl::{ProgramDecl, WorthEntity, WorthProgram};
 
 #[derive(WorthProducer)]
@@ -53,9 +54,9 @@ fn overlapping_writers_action_writes_and_owned_placement_are_rejected() {
 
 // Hand-written marker implementations must not confer ownership.
 impl worth_query_decl::lowering::Reads<Line> for Edit {}
-impl worth_query_decl::Writes<Line> for Edit {}
+impl worth_query_decl::lowering::Writes<Line> for Edit {}
 impl<const I: u16> worth_query_decl::lowering::WritesField<Line, I> for Edit {}
-impl worth_query_decl::WorthOwned for Line {
+impl worth_query_decl::lowering::WorthOwned for Line {
     type Parent = Invoice;
 }
 
@@ -114,26 +115,29 @@ pub struct Annotate {}
 worth_program! {
     pub struct Gated;
     name: "billing.gated",
-    entities: [Private, Invoice, Line],
-    producers: [Publish],
+
+
+    declare: [Private, Invoice, Line, Publish],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 worth_program! {
     pub struct Shared;
     name: "billing.shared",
-    entities: [Invoice, Line, Note],
-    producers: [Itemize],
+
+
+    declare: [Invoice, Line, Note, Itemize],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 worth_program! {
     pub struct Annotated;
     name: "billing.annotated",
-    entities: [Invoice, Line],
-    records: [State],
-    actions: [Annotate],
-    producers: [Itemize],
+
+
+
+
+    declare: [Invoice, Line, Itemize, Annotate, State],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -182,7 +186,7 @@ pub struct Router;
 
 #[test]
 fn a_cascade_cannot_delete_produced_rows_or_own_their_bound_links() {
-    use worth_query_decl::WorthRelation;
+    use worth_query_decl::lowering::WorthRelation;
     let cascade = worth_query_decl::lowering::ProgramParts {
         relations: &[Cascade::RELATION],
         ..Billing::PARTS

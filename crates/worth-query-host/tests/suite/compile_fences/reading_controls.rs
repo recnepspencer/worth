@@ -14,9 +14,8 @@ fn a_tracked_reading_can_be_owned_with_its_unique_lease() {
 
 #[test]
 fn memo_declarations_and_projections_can_name_the_row_read() {
-    use worth_query_decl::{
-        Declares, Entity, EntityRef, WorthEntity, WorthProducer, WorthProjection,
-    };
+    use worth_query_decl::lowering::{Declares, Entity, WorthProducer};
+    use worth_query_decl::{EntityRef, WorthEntity, WorthProjection};
     use worth_query_host::{Confined, Error};
 
     #[derive(WorthEntity)]
@@ -44,8 +43,10 @@ fn memo_declarations_and_projections_can_name_the_row_read() {
     let _ = project::<Control, Codes>;
     worth_query_decl::worth_program! {
         pub struct Control;
-        name: "stock", entities: [Item], recipes: [Codes],
-        authorization: worth_query_decl::BranchAuthorization::all_from(worth_query_decl::RebacPolicy::new()),
+        name: "stock",
+
+    declare: [Item, Codes],
+    authorization: worth_query_decl::BranchAuthorization::all_from(worth_query_decl::RebacPolicy::new()),
     }
     assert_eq!(
         Codes::PRODUCER.memo_footprint().unwrap().fields(),

@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use worth_query_decl::{Ability, EntityId, EntityRef, Rights, Timestamp, WorthAction};
+use worth_query_decl::lowering::WorthAction;
+use worth_query_decl::{Ability, EntityId, EntityRef, Rights, Timestamp};
 use worth_query_host::{
     Acted, BranchId, DriverOutcome, EffectPin, EffectState, Error, Grant, GrantTarget, Home,
     HomeConfig, Inbound, ManualClock, MissedTicks, RamDisk, RamMedia, ReconcileOutcome, Run,
@@ -340,13 +341,15 @@ impl Script {
     }
 }
 
-fn schedule<A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow>(
+fn schedule<
+    A: WorthAction<Basis = worth_query_decl::lowering::Latest> + worth_query_decl::lowering::WorthRow,
+>(
     session: &Session<Ops>,
     subject: EntityId,
     name: &[u8],
 ) -> Result<(), Error>
 where
-    Ops: worth_query_decl::Declares<worth_query_decl::Action, A>,
+    Ops: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
 {
     session
         .act(Run::fresh(subject, A::from_slots(&[])?), |w, _| {

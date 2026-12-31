@@ -17,10 +17,10 @@ pub struct Labels;
 worth_program! {
     pub struct Calendar;
     name:"calendar.cutoff",
-    entities:[Track,Booking,Span],
-    indexes:[Windows],
-    actions:[Edit],
-    producers:[Available,Warning,Labels],
+
+
+
+    declare: [Windows, Track,Booking,Span, Available,Warning,Labels, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -53,7 +53,7 @@ fn open(disk: &RamDisk) -> Result<Home<Calendar>, Error> {
         .produce::<Warning>(|r, id| Ok(!r.output::<Available>(id)?.unwrap_or_default()))
         .produce::<Labels>(|r, id| {
             let mut labels = Vec::new();
-            for span in r.probe::<Windows>(id, &IndexProbe::Stab(Value::Int(2)))? {
+            for span in r.probe::<Windows>(id, 2)? {
                 labels.push(r.read_field(span, Span::LABEL)?);
             }
             labels.sort_unstable();
@@ -140,12 +140,7 @@ fn an_unchanged_condition_wakes_nobody() -> Result<(), Error> {
                 snapshot(&s, subject)?,
                 (step != 5, step == 5, labels.clone())
             );
-            assert_eq!(
-                s.pin()?
-                    .probe::<Windows>(&IndexProbe::Stab(Value::Int(2)))?
-                    .len(),
-                labels.len()
-            );
+            assert_eq!(s.pin()?.probe::<Windows>(2)?.len(), labels.len());
             assert_eq!(
                 (writers() - before.0, runs() - before.1),
                 (u64::from(step != 3), u64::from(step == 5)),

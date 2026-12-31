@@ -223,9 +223,9 @@ fn a_refused_bucket_key_keeps_the_last_delivered_groups_until_recovery() {
             Err(worth_query_host::Error::Declaration(inner))
                 if matches!(
                     *inner,
-                    worth_query_decl::Error::Value(worth_query_decl::ValueError::OutOfRange {
-                        what: "i8"
-                    })
+                    worth_query_decl::Error::Value(
+                        worth_query_decl::lowering::ValueError::OutOfRange { what: "i8" }
+                    )
                 ) =>
             {
                 assert!(fresh.as_mut().unwrap().poll().is_err());

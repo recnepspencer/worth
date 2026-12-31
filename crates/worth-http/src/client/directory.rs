@@ -6,7 +6,7 @@ use std::{
     path::{Component, Path},
     sync::atomic::{AtomicU64, Ordering},
 };
-use worth_query_decl::Derivation;
+use worth_query_decl::lowering::Derivation;
 use worth_query_host::Domain;
 
 const MANIFEST: &str = ".worth-client-manifest.json";

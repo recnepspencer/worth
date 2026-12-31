@@ -18,7 +18,8 @@ use std::{
     },
     time::Duration,
 };
-use worth_query_decl::{Disclosed, EntityRef};
+use worth_query_decl::lowering::Disclosed;
+use worth_query_decl::EntityRef;
 use worth_query_host::{
     BackupArchive, CursorKey, DirectoryMode, Error, Frame, Home, HomeConfig, HomeId, KmsScope,
     LocalKmsProvider, MissedTicks, RamDisk, RamMedia, Session, SnapshotRead, TagChange, Temporal,

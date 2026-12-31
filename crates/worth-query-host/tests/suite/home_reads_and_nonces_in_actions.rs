@@ -7,7 +7,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use worth_query_decl::{Ability, Timestamp, Value};
+use worth_query_decl::{Ability, Timestamp};
 use worth_query_host::{
     Acted, Draft, Error, Grant, GrantTarget, ManualClock, RamDisk, RamMedia, Run, Session, MAIN,
 };
@@ -31,7 +31,9 @@ fn unit(per_metre: i64) -> Unit {
 fn bump(session: &Session<Cad>) {
     session
         .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            let now = w.record::<Unit>(&[Value::text("mm")])?.expect("seeded");
+            let now = w
+                .record::<Unit>(&worth_query_decl::BoundedString::new("mm").unwrap())?
+                .expect("seeded");
             w.put_record(unit(now.per_metre + 1))
         })
         .and_then(Acted::executed)
@@ -39,7 +41,9 @@ fn bump(session: &Session<Cad>) {
 }
 
 fn rate(session: &Session<Cad>) -> i64 {
-    let read = session.record::<Unit>(&[Value::text("mm")]).unwrap();
+    let read = session
+        .record::<Unit>(&worth_query_decl::BoundedString::new("mm").unwrap())
+        .unwrap();
     read.unwrap().decode().unwrap().per_metre
 }
 
@@ -68,7 +72,9 @@ fn a_tracked_record_read_reruns_an_attempt_writing_elsewhere_when_the_record_mov
                     }
                 },
                 |w, _| {
-                    let now = w.record::<Unit>(&[Value::text("mm")])?.expect("seeded");
+                    let now = w
+                        .record::<Unit>(&worth_query_decl::BoundedString::new("mm").unwrap())?
+                        .expect("seeded");
                     if seen.is_empty() {
                         bump(&other);
                     }
@@ -112,7 +118,8 @@ fn a_record_read_in_an_action_refuses_a_field_the_writer_may_not_read() {
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let read = viewer
         .act(Run::fresh(viewer.principal(), Edit {}), |w, _| {
-            w.record::<Unit>(&[Value::text("mm")]).map(drop)
+            w.record::<Unit>(&worth_query_decl::BoundedString::new("mm").unwrap())
+                .map(drop)
         })
         .and_then(Acted::executed);
     assert!(
@@ -266,7 +273,9 @@ fn a_record_read_under_a_lapsing_right_lands_nothing_once_it_lapses_before_the_s
     let reads = [Ability::Read, Ability::ReadSensitive];
     let (clock, editor, clerk) = lapsing(&[Ability::Write], &reads);
     let landed = across_the_lapse(&clock, &clerk, |w| {
-        let read = w.record::<Unit>(&[Value::text("mm")])?.expect("seeded");
+        let read = w
+            .record::<Unit>(&worth_query_decl::BoundedString::new("mm").unwrap())?
+            .expect("seeded");
         w.spend_nonce(SPACE, &read.per_metre.to_le_bytes())
     });
     // A withheld reply would hide a commit that landed: check the home.

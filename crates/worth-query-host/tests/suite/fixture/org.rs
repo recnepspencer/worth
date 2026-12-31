@@ -6,7 +6,6 @@
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, Hop, PathRule,
     RebacPolicy, Rights, ScopeKey, WorthAbilities, WorthAction, WorthEntity, WorthQuery,
-    WorthRelation,
 };
 use worth_query_host::{
     Acted, BranchId, CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, RamDisk, RamMedia,
@@ -72,19 +71,20 @@ pub struct Expenses;
 pub fn managers_approve() -> BranchAuthorization {
     let rights = Rights::of(&[Ability::Read, Ability::Write, APPROVE, Ability::Protect]);
     let rule = PathRule::allow(rights)
-        .hop(Hop::out(SubmittedBy::RELATION.kind()))
-        .hop(Hop::back(Manages::RELATION.kind()));
+        .hop(Hop::out::<SubmittedBy>())
+        .hop(Hop::back::<Manages>());
     BranchAuthorization::all_from(RebacPolicy::new().path(rule))
 }
 
 worth_program! {
     pub struct Org;
     name: "org.chart",
-    entities: [Employee, Team, Expense],
-    relations: [Manages, SubmittedBy],
-    queries: [Expenses],
-    actions: [Organize, ApproveExpense],
-    abilities: [OrgAbility],
+
+
+
+
+
+    declare: [Employee, Team, Expense, OrgAbility, Organize, ApproveExpense, Expenses, Manages, SubmittedBy],
     authorization: managers_approve(),
 }
 

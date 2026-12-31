@@ -9,9 +9,9 @@ use super::{
     watermark::WATERMARK_TRIGGER,
 };
 use crate::claims::MAX_ACCESS_TTL;
+use worth_query_decl::lowering::{Declares, Record as Kept, WorthRecord, Writes};
 use worth_query_decl::{
-    lowering::BranchRead, lowering::Expiring, lowering::Permanent, Declares, EntityId,
-    Record as Kept, Timestamp, Value, WorthRecord, Writes,
+    lowering::BranchRead, lowering::Expiring, lowering::Permanent, EntityId, Timestamp,
 };
 use worth_query_host::{Draft, Error, GovernanceTx, IsolatedHome, Session, Temporal, Tick};
 
@@ -19,7 +19,7 @@ use worth_query_host::{Draft, Error, GovernanceTx, IsolatedHome, Session, Tempor
 pub(crate) trait Ledger {
     fn read<R: WorthRecord<Access = BranchRead>>(
         &mut self,
-        key: &[Value],
+        key: &R::Key,
     ) -> Result<Option<R>, Error>
     where
         IdentityStore: Declares<Kept, R>;
@@ -32,7 +32,7 @@ pub(crate) trait Ledger {
 impl<A> Ledger for Draft<'_, IdentityStore, A> {
     fn read<R: WorthRecord<Access = BranchRead>>(
         &mut self,
-        key: &[Value],
+        key: &R::Key,
     ) -> Result<Option<R>, Error>
     where
         IdentityStore: Declares<Kept, R>,
@@ -49,7 +49,7 @@ impl<A> Ledger for Draft<'_, IdentityStore, A> {
 impl<const WRITE: bool> Ledger for GovernanceTx<'_, IdentityStore, WRITE> {
     fn read<R: WorthRecord<Access = BranchRead>>(
         &mut self,
-        key: &[Value],
+        key: &R::Key,
     ) -> Result<Option<R>, Error>
     where
         IdentityStore: Declares<Kept, R>,
@@ -79,7 +79,7 @@ pub(crate) trait Writer: Ledger {
         IdentityStore: Declares<Kept, R>,
         Record: Writes<R>;
 
-    fn delete<R: WorthRecord>(&mut self, key: &[Value]) -> Result<(), Error>
+    fn delete<R: WorthRecord>(&mut self, key: &R::Key) -> Result<(), Error>
     where
         IdentityStore: Declares<Kept, R>,
         Record: Writes<R>;
@@ -112,7 +112,7 @@ impl Writer for Draft<'_, IdentityStore, Record> {
         self.write_expiring_record(record, expires_at)
     }
 
-    fn delete<R: WorthRecord>(&mut self, key: &[Value]) -> Result<(), Error>
+    fn delete<R: WorthRecord>(&mut self, key: &R::Key) -> Result<(), Error>
     where
         IdentityStore: Declares<Kept, R>,
         Record: Writes<R>,
@@ -151,7 +151,7 @@ impl Writer for GovernanceTx<'_, IdentityStore> {
         self.write_expiring_record(record, expires_at)
     }
 
-    fn delete<R: WorthRecord>(&mut self, key: &[Value]) -> Result<(), Error>
+    fn delete<R: WorthRecord>(&mut self, key: &R::Key) -> Result<(), Error>
     where
         IdentityStore: Declares<Kept, R>,
         Record: Writes<R>,
@@ -177,7 +177,7 @@ impl Writer for GovernanceTx<'_, IdentityStore> {
 impl Ledger for Session<IdentityStore> {
     fn read<R: WorthRecord<Access = BranchRead>>(
         &mut self,
-        key: &[Value],
+        key: &R::Key,
     ) -> Result<Option<R>, Error>
     where
         IdentityStore: Declares<Kept, R>,
@@ -196,7 +196,7 @@ pub(crate) struct Restored<'a>(pub &'a IsolatedHome<Identity>, pub EntityId);
 impl Ledger for Restored<'_> {
     fn read<R: WorthRecord<Access = BranchRead>>(
         &mut self,
-        key: &[Value],
+        key: &R::Key,
     ) -> Result<Option<R>, Error>
     where
         IdentityStore: Declares<Kept, R>,

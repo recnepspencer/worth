@@ -2,10 +2,10 @@
 //! refuses a different interpretation of the same projected aspect.
 
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
+use worth_query_decl::lowering::Declares;
 use worth_query_decl::{
     __macro::Member, lowering::ProgramParts, lowering::ProgramScope, worth_program,
-    BranchAuthorization, Declares, EntityId, EntityRef, IndexProbe, RebacPolicy, WorthManagedIndex,
-    WorthMultikeyIndex, WorthProgram,
+    BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthIndex, WorthProgram,
 };
 use worth_query_host::{
     Acted, CursorKey, Error, Home, HomeBuilder, HomeConfig, RamDisk, RamMedia, Run, SnapshotRead,
@@ -30,29 +30,29 @@ fn assert_incompatible(refusal: Option<Error>) {
 
 // Same names, tables, positions, synthetic outputs and field offsets.
 // Only the order of the fields feeding one projection changes.
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "slate.spans", on = Slot, interval(end, start))]
 pub struct ReversedSpans;
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "slate.texts", on = Slot, bm25(body, title))]
 pub struct ReversedTexts;
 
 worth_program! {
     pub struct ChangedSpan;
     name: "slate.core",
-    entities: [Slot, Badge],
-    indexes: [ReversedSpans, Texts],
-    actions: [EditSlate],
+
+
+    declare: [ReversedSpans, Texts, Slot, Badge, EditSlate],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 worth_program! {
     pub struct ChangedText;
     name: "slate.core",
-    entities: [Slot, Badge],
-    indexes: [Spans, ReversedTexts],
-    actions: [EditSlate],
+
+
+    declare: [Spans, ReversedTexts, Slot, Badge, EditSlate],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -93,7 +93,7 @@ macro_rules! regions {
         mod $module {
             use worth_query_decl::{
                 worth_program, BranchAuthorization, RebacPolicy, SpatialBox, WorthAction,
-                WorthEntity, WorthMultikeyIndex,
+                WorthEntity, WorthIndex,
             };
 
             #[derive(WorthEntity)]
@@ -102,7 +102,7 @@ macro_rules! regions {
                 pub area: SpatialBox<$axes>,
             }
 
-            #[derive(WorthMultikeyIndex)]
+            #[derive(WorthIndex)]
             #[worth(name = "map.area", on = Region, spatial(area))]
             pub struct Area;
 
@@ -111,13 +111,13 @@ macro_rules! regions {
             pub struct Edit {}
 
             worth_program! {
-                pub struct Regions;
-                name: "map.core",
-                entities: [Region],
-                indexes: [Area],
-                actions: [Edit],
-                authorization: BranchAuthorization::all_from(RebacPolicy::new()),
-            }
+                        pub struct Regions;
+                        name: "map.core",
+
+
+            declare: [Area, Region, Edit],
+            authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+                    }
         }
     };
 }
@@ -141,10 +141,10 @@ fn check_spatial_axes(checkpoint: bool) {
         .and_then(Acted::executed)
         .unwrap();
     drop(editor);
-    let probe = IndexProbe::overlapping(SpatialBox::new([-1.0; 2], [2.0; 2]).unwrap()).unwrap();
+    let probe = SpatialBox::new([-1.0; 2], [2.0; 2]).unwrap();
     let check_hit = |home: &Home<plane::Regions>| {
         let pin = home.session(who).unwrap().pin().unwrap();
-        let hits = pin.probe::<plane::Area>(&probe).unwrap();
+        let hits = pin.probe::<plane::Area>(probe).unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].entity(), row.id());
     };
@@ -285,22 +285,22 @@ pub struct Schedule;
 worth_program! {
     pub struct Calendar;
     name: "slate.core",
-    entities: [Slot, Badge],
-    relations: [Next, Award],
-    recipes: [Schedule],
-    indexes: [Spans, Texts],
-    actions: [EditSlate],
+
+
+
+
+    declare: [Spans, Texts, Slot, Badge, EditSlate, Schedule, Next, Award],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 worth_program! {
     pub struct Reordered;
     name: "slate.core",
-    entities: [Badge, Slot],
-    relations: [Award, Next],
-    recipes: [Schedule],
-    indexes: [Texts, Spans],
-    actions: [EditSlate],
+
+
+
+
+    declare: [Texts, Spans, Badge, Slot, EditSlate, Schedule, Award, Next],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -320,25 +320,25 @@ fn seed_calendar(home: &Home<Calendar>) -> (EntityId, EntityRef<Slot>) {
 fn scheduled<P>(home: HomeBuilder<P>) -> HomeBuilder<P>
 where
     P: WorthProgram
-        + Declares<worth_query_decl::Producer, Schedule>
-        + Declares<worth_query_decl::Relation, Next>
-        + Declares<worth_query_decl::Relation, Award>,
+        + Declares<worth_query_decl::lowering::Producer, Schedule>
+        + Declares<worth_query_decl::lowering::Relation, Next>
+        + Declares<worth_query_decl::lowering::Relation, Award>,
 {
     home.recipe::<Schedule>(|c, slot| {
         Ok(c.neighbors::<Next>(*slot, 1)?.is_empty() && c.neighbors::<Award>(*slot, 1)?.is_empty())
     })
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "slate.ranges", on = Slot, interval(start, end))]
 pub struct Ranges;
 
 worth_program! {
     pub struct RenamedSpan;
     name: "slate.core",
-    entities: [Slot, Badge],
-    indexes: [Ranges, Texts],
-    actions: [EditSlate],
+
+
+    declare: [Ranges, Texts, Slot, Badge, EditSlate],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -358,25 +358,31 @@ pub struct Narrow {
     pub count: u32,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "meter.by_count", on = Wide, ordered(count))]
 pub struct ByCount;
 
 worth_program! {
     pub struct Readings;
-    name: "meter.core", entities: [Wide],
+    name: "meter.core",
+
+    declare: [Wide],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 worth_program! {
     pub struct NarrowReadings;
-    name: "meter.core", entities: [Narrow],
+    name: "meter.core",
+
+    declare: [Narrow],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 worth_program! {
     pub struct ExtraIndex;
-    name: "meter.core", entities: [Wide], indexes: [ByCount],
+    name: "meter.core",
+
+    declare: [ByCount, Wide],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

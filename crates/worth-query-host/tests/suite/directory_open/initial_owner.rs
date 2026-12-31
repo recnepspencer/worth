@@ -2,9 +2,10 @@
 //! without making an application write. Recovery never repairs an owner.
 
 use crate::suite::fixture::sized;
+use worth_query_decl::lowering::WorthEntity;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
-    Rights, WorthEntity, WorthRelation,
+    Rights, WorthEntity,
 };
 use worth_query_host::{
     Acted, Error, Grant, GrantTarget, HomeId, RamDisk, RamMedia, RefusalKind, RolloutPosture, Run,
@@ -250,13 +251,12 @@ worth_program! {
     struct DriveWithMember;
     name: "drive.core",
     version: 2,
-    entities: [Folder, Doc, Member],
-    relations: [FiledIn],
-    queries: [Docs],
-    actions: [DriveEdit],
-    recipes: [SeenSize],
+
+
+
+    declare: [Folder, Doc, Member, DriveEdit, Docs, SeenSize, FiledIn],
     authorization: BranchAuthorization::all_from(
-        RebacPolicy::new().inherit_through(FiledIn::RELATION.kind())
+        RebacPolicy::new().inherit_through::<FiledIn>()
     ),
 }
 
@@ -283,7 +283,9 @@ worth_program! {
     struct RolloutBeforeClass;
     name: "rollout.owner_class",
     version: 1,
-    entities: [Cabinet, NoteBeforeClass],
+
+
+    declare: [Cabinet, NoteBeforeClass],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -291,7 +293,9 @@ worth_program! {
     struct RolloutAfterClass;
     name: "rollout.owner_class",
     version: 2,
-    entities: [Cabinet, NoteAfterClass],
+
+
+    declare: [Cabinet, NoteAfterClass],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

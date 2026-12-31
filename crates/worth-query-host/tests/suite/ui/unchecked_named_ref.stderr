@@ -1,11 +1,11 @@
 error[E0599]: no associated function or constant named `new` found for struct `worth_query_decl::NamedRef<S>` in the current scope
- --> tests/suite/ui/unchecked_named_ref.rs:5:32
+ --> tests/suite/ui/unchecked_named_ref.rs:6:32
   |
-5 |     let _ = NamedRef::<Names>::new(PersistentNameId::from_bytes([0; 32]));
+6 |     let _ = NamedRef::<Names>::new(PersistentNameId::from_bytes([0; 32]));
   |                                ^^^ associated function or constant not found in `worth_query_decl::NamedRef<pick_parts::Names>`
   |
 help: there is a method `ne` with a similar name
   |
-5 -     let _ = NamedRef::<Names>::new(PersistentNameId::from_bytes([0; 32]));
-5 +     let _ = NamedRef::<Names>::ne(PersistentNameId::from_bytes([0; 32]));
+6 -     let _ = NamedRef::<Names>::new(PersistentNameId::from_bytes([0; 32]));
+6 +     let _ = NamedRef::<Names>::ne(PersistentNameId::from_bytes([0; 32]));
   |

@@ -1,4 +1,5 @@
-use worth_query_decl::{EntityRef, WorthManagedIndex, WorthEntity};
+use worth_query_decl::{EntityRef, WorthIndex, WorthEntity};
+use worth_query_decl::lowering::{WorthIndex, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "bank.account")]
@@ -32,21 +33,23 @@ pub struct ByPocket;
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy};
 use worth_query_host::{PinnedSnapshot, SnapshotRead};
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "bank.ordinary", on = Allocation, ordered(pocket))]
 pub struct Ordinary;
 
 worth_program! {
     pub struct Bank;
     name: "bank",
-    entities: [Account, Other, Allocation],
-    indexes: [Ordinary],
+
+
+    
+    declare: [Ordinary, Account, Other, Allocation],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 fn cannot_read(pin: &PinnedSnapshot<Bank>, owner: EntityRef<Account>) {
-    let _ = pin.reduction::<Ordinary>(&worth_query_decl::GroupRef::<Pockets>::new(owner,(7,)));
-    let _ = pin.reduction::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner,(7,)));
+    let _ = pin.reduction::<Ordinary>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(owner,(7,)));
+    let _ = pin.reduction::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(owner,(7,)));
 }
 
 fn main() {}

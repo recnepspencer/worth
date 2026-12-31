@@ -1,0 +1,11 @@
+error[E0271]: type mismatch resolving `<CloseCase as WorthApprovalCase>::Subject == Other`
+  --> tests/suite/ui/typed_approval_wrong_subject.rs:55:21
+   |
+55 |     let _ = session.plan_action(other, Close);
+   |                     ^^^^^^^^^^^ type mismatch resolving `<CloseCase as WorthApprovalCase>::Subject == Other`
+   |
+note: expected this to be `Other`
+  --> tests/suite/ui/typed_approval_wrong_subject.rs:30:43
+   |
+30 | #[worth(name = "ap.close_case", subject = Book, reads(Book::CODE), output = CaseRow)]
+   |                                           ^^^^

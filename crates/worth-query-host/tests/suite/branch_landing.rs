@@ -7,10 +7,12 @@
 use std::num::NonZeroU8;
 use std::time::Duration;
 
+use worth_query_decl::lowering::{
+    ApprovalRule, ApprovalTrigger, BranchPolicyDecl, WorthBranchPolicy,
+};
 use worth_query_decl::{
-    worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
-    BranchPolicyDecl, Counter, EntityRef, QuorumExpr, RebacPolicy, Rights, ScopeKey, WorthAction,
-    WorthBranch, WorthBranchPolicy, WorthEntity, WorthQuery,
+    worth_program, Ability, BoundedString, BranchAuthorization, Counter, EntityRef, QuorumExpr,
+    RebacPolicy, Rights, ScopeKey, WorthAction, WorthBranch, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
     Acted, BranchId, BreakGlassReason, BreakGlassRequest, CursorKey, Error, GrantTarget, Home,
@@ -47,6 +49,14 @@ const COUNTED: ApprovalRule = ApprovalRule::new(
 
 pub struct Stocktake;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Stocktake {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Stocktake {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("depot.stocktake", &[], &[COUNTED]);
 }
@@ -57,8 +67,10 @@ pub struct Main;
 
 worth_program! {
     pub struct Depot;
-    name: "depot", entities: [Bin], queries: [Bins], actions: [Restock],
-    branches: [Main], policies: [Stocktake],
+    name: "depot",
+
+
+    declare: [Stocktake, Main, Bin, Restock, Bins],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -1,8 +1,9 @@
 //! Required indexes must narrow the candidate set for every call.
+use worth_query_decl::lowering::{Comparison, WorthEntity, WorthQuery};
 use worth_query_decl::{
     lowering::IndexDecl, lowering::IndexKind, lowering::ParamDecl, lowering::ProgramParts,
-    lowering::QueryDecl, lowering::QueryParam, lowering::QuerySource, BoundedString, Comparison,
-    Error, ProgramDecl, SpatialBox, WorthEntity, WorthQuery,
+    lowering::QueryDecl, lowering::QueryParam, lowering::QuerySource, BoundedString, Error,
+    ProgramDecl, SpatialBox, WorthEntity, WorthQuery,
 };
 
 #[derive(WorthEntity)]
@@ -268,7 +269,7 @@ fn a_withheld_partition_or_box_never_satisfies_a_required_index() {
     let program = zones(&[VAULTS], &[BY_VAULT]).unwrap();
     let window = SpatialBox::<2>::new([0.; 2], [1.; 2]).unwrap();
     let params = [QueryParam::Scalar(Some(
-        worth_query_decl::FieldType::to_value(window).unwrap(),
+        worth_query_decl::lowering::FieldType::to_value(window).unwrap(),
     ))];
     let bound = program.query_access("plan.vaults").unwrap().bind(&params);
     assert_eq!(bound.source(), &QuerySource::Scan);

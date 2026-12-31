@@ -31,7 +31,7 @@ fn positive_controls_compile_for_pair_producers() {
         pub size: u64,
     }
 
-    #[derive(WorthSettledRow)]
+    #[derive(worth_query_decl::WorthSettledRow)]
     #[worth(name = "fence.pair", key(left, right), witnessed_by(left, right))]
     pub struct Pair {
         pub left: EntityRef<Part>,
@@ -81,6 +81,7 @@ fn positive_controls_compile_for_pair_producers() {
 #[test]
 fn strict_name_controls() {
     use pick_parts::*;
+    use worth_query_decl::lowering::*;
     use worth_query_decl::*;
     #[derive(WorthEntity)]
     #[worth(name = "pick.assembly", structural)]
@@ -110,6 +111,7 @@ fn strict_name_controls() {
 #[test]
 fn imported_ask_is_discovered_without_a_field_list() {
     use pick_parts::{Face, Imported, Names, Part};
+    use worth_query_decl::lowering::*;
     use worth_query_decl::*;
     #[derive(WorthReferenceGate)]
     #[worth(name = "release.references")]
@@ -133,9 +135,9 @@ fn imported_ask_is_discovered_without_a_field_list() {
 
 #[test]
 fn structural_labels_and_nested_typed_values_compile() {
+    use worth_query_decl::lowering::{WorthEntity, WorthProducer};
     use worth_query_decl::{
-        lowering::AdmittedIn, lowering::Structural, BoundedVec, Label, WorthEntity, WorthProducer,
-        WorthRecipe,
+        lowering::AdmittedIn, lowering::Structural, BoundedVec, Label, WorthEntity, WorthRecipe,
     };
     #[derive(WorthBinaryValue)]
     #[worth(name = "stock.point", structural)]

@@ -18,11 +18,13 @@ mod transitions;
 use super::fixture::{config, principal, OWNER};
 use crate::suite::fixture::PlanKey;
 use worth_id::EntityId;
+use worth_query_decl::lowering::{
+    Action, Declares, Entity, Footprint, NoRefusal, Producer, Query, WorthProducer,
+};
 use worth_query_decl::{
-    lowering::Emits, worth_program, Action, BoundedString, BranchAuthorization, Declares, Entity,
-    EntityRef, Footprint, NoRefusal, Producer, Query, RebacPolicy, WorthAction, WorthEntity,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer, WorthProgram,
-    WorthQuery,
+    lowering::Emits, worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy,
+    WorthAction, WorthEntity, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
+    WorthProducer, WorthProgram, WorthQuery,
 };
 use worth_query_host::{
     Acted, Committed, Error, ExecutionRequestPolicy, Home, HomeBuilder, NamePlan, ProducerStop,
@@ -95,11 +97,10 @@ pub struct Build {}
 worth_program! {
     pub struct Framing;
     name: "framing.core",
-    entities: [Frame, Member, Stud],
-    actions: [Build],
-    producers: [Layout, Trace],
-    queries: [Studs],
-    naming: [StudNames],
+
+
+
+    declare: [Frame, Member, Stud, Layout, Trace, Build, StudNames, Studs],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -198,7 +199,10 @@ pub(super) fn builder(disk: &RamDisk) -> HomeBuilder<Framing> {
 }
 
 /// As [`builder`], for any program that lays out frames.
-pub(super) fn builder_of<P: Framed>(disk: &RamDisk) -> HomeBuilder<P> {
+pub(super) fn builder_of<P: Framed>(disk: &RamDisk) -> HomeBuilder<P>
+where
+    P::Parts: worth_query_host::InstallParts<P>,
+{
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
     Home::<P>::builder(RamMedia::new(disk), config().workers(policy)).footprint(
         Member::HOST,

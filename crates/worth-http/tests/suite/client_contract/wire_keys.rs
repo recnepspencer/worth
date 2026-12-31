@@ -1,11 +1,18 @@
 // A hand-declared field need not be a Rust identifier.
 use super::{Customer, Page, Test};
 use worth_http::{ClientTarget, WorthHttpRouter};
+use worth_query_decl::lowering::*;
 use worth_query_decl::lowering::{DisclosedField, FieldDecl, Openness, RowSlots};
 use worth_query_decl::*;
 
 const KEY: &str = "x\"\\\n]; raise Exception() #";
 struct Label(bool);
+impl worth_query_decl::__macro::WorthDeclaration for Label {
+    type Kind = worth_query_decl::lowering::Entity;
+    type Binding = worth_query_decl::__macro::ManualBound;
+    const ENTRY: worth_query_decl::__macro::ProgramEntry =
+        worth_query_decl::__macro::ProgramEntry::Entity(<Self as WorthEntity>::ENTITY);
+}
 impl WorthRow for Label {
     type Kind = ();
     const ROW_NAME: &'static str = Customer::ROW_NAME;
@@ -41,7 +48,9 @@ struct Labels;
 
 worth_program! {
     struct Directory;
-    name:"directory", entities:[Label], actions:[], queries:[Labels],
+    name:"directory",
+
+    declare: [Label, Labels],
     authorization:BranchAuthorization::all_from(RebacPolicy::new())
 }
 

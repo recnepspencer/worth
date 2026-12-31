@@ -2,9 +2,8 @@
 use super::fixture::{config, principal, Ordinal, OWNER};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, BranchProtection, EntityRef, IndexProbe, RebacPolicy,
-    SpatialBox, Value, WorthAction, WorthEntity, WorthManagedIndex, WorthMultikeyIndex,
-    WorthProducer, WorthReads,
+    worth_program, BranchAuthorization, BranchProtection, EntityRef, RebacPolicy, SpatialBox,
+    WorthAction, WorthEntity, WorthIndex, WorthProducer, WorthReads,
 };
 use worth_query_host::{Acted, Home, ProducerReads, RamDisk, RamMedia, Run, MAIN};
 
@@ -31,19 +30,19 @@ pub struct Proposal {
     pub tags: std::collections::BTreeSet<i64>,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name="example.intervals", on=Proposal, interval(posting,posting))]
 pub struct Intervals;
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name="example.starts", on=Proposal, ordered(posting,group))]
 pub struct Starts;
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name="example.areas", on=Proposal, spatial(group; area))]
 pub struct Areas;
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name="example.positions", on=Proposal, ordered(posting))]
 pub struct Positions;
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name="example.tags", on=Proposal, each(tags))]
 pub struct Tags;
 
@@ -81,10 +80,10 @@ pub struct Extra;
 worth_program! {
     pub struct Buckets;
     name:"buckets",
-    entities:[Other,Contribution,Definition,Proposal],
-    indexes:[Intervals,Starts,Areas,Positions,Tags],
-    actions:[Edit],
-    producers:[Extra,Scatter,Shared,Agreement],
+
+
+
+    declare: [Intervals,Starts,Areas,Positions,Tags, Other,Contribution,Definition,Proposal, Extra,Scatter,Shared,Agreement, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -102,18 +101,17 @@ fn review(probe: Probe) {
         let owner = r.read_field(id, Proposal::DEFINITION)?;
         let posting = r.read_field(id, Proposal::POSTING)?;
         match probe {
-            Probe::Interval => r.probe::<Intervals>(owner, &IndexProbe::Stab(Value::Int(posting))),
-            Probe::Ordered => r.probe::<Starts>(
-                owner,
-                &IndexProbe::pred([Value::Int(posting), Value::UInt(2)]),
-            ),
-            Probe::Position => {
-                r.probe::<Positions>(owner, &IndexProbe::pred([Value::Int(posting + 1)]))
+            Probe::Interval => r.probe::<Intervals>(owner, posting),
+            Probe::Ordered => {
+                r.probe::<Starts>(owner, worth_query_host::OrderedProbe::pred((posting, 2)))
             }
-            Probe::Tag => r.probe::<Tags>(owner, &IndexProbe::Exact(Value::Int(posting))),
+            Probe::Position => {
+                r.probe::<Positions>(owner, worth_query_host::OrderedProbe::pred(posting + 1))
+            }
+            Probe::Tag => r.probe::<Tags>(owner, worth_query_host::SetProbe::Exact(posting)),
             Probe::Spatial => {
                 let area = r.read_field(id, Proposal::AREA)?;
-                r.probe::<Areas>(owner, &IndexProbe::overlapping_in(1u64, area).unwrap())
+                r.probe::<Areas>(owner, (1u64, area))
             }
         }
     };
@@ -122,7 +120,7 @@ fn review(probe: Probe) {
     let disk = RamDisk::new();
     let home = Home::<Buckets>::builder(RamMedia::new(&disk), config())
         .footprint(Other::RANK, |rank| {
-            worth_query_decl::Footprint::Keys(vec![rank])
+            worth_query_decl::lowering::Footprint::Keys(vec![rank])
         })
         .produce::<Extra>(|r, id| Ok(r.read_field(id, Other::RANK)?))
         .produce_rows::<Scatter>(|r, id, rows| {

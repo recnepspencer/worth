@@ -1,5 +1,5 @@
 use super::{
-    codec, entities, EntityRef, Evaluation, IndexProbe, ProducerDefect, ProducerStop, Read,
+    codec, entities, EntityRef, Evaluation, ProducerDefect, ProducerStop, RawIndexProbe, Read,
     WorthEntity, WorthIndex, WorthRelation,
 };
 
@@ -13,7 +13,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
     pub(in crate::produce) fn probe<I: WorthIndex<On: WorthEntity>>(
         &mut self,
         owner: EntityRef<impl WorthEntity>,
-        probe: &IndexProbe,
+        probe: &RawIndexProbe,
     ) -> Result<Vec<EntityRef<I::On>>, ProducerStop> {
         let p = self.predicate::<I>(probe)?;
         entities(
@@ -29,7 +29,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
     pub(in crate::produce) fn prefix<I: WorthIndex<On: WorthEntity>>(
         &mut self,
         owner: EntityRef<impl WorthEntity>,
-        probe: &IndexProbe,
+        probe: &RawIndexProbe,
     ) -> Result<Vec<EntityRef<I::On>>, ProducerStop> {
         let p = self.predicate::<I>(probe)?;
         entities(
@@ -44,7 +44,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
     pub(in crate::produce) fn predecessor<R: WorthRelation, I: WorthIndex<On: WorthEntity>>(
         &mut self,
         predecessor: EntityRef<R::To>,
-        probe: &IndexProbe,
+        probe: &RawIndexProbe,
     ) -> Result<Vec<EntityRef<I::On>>, ProducerStop> {
         let kind = self.dependency::<R>(Read::Predecessor(&R::RELATION))?;
         let p = self.predicate::<I>(probe)?;
@@ -100,7 +100,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
     pub(in crate::produce) fn probe_first<I: WorthIndex<On: WorthEntity>>(
         &mut self,
         owner: EntityRef<impl WorthEntity>,
-        probe: &IndexProbe,
+        probe: &RawIndexProbe,
     ) -> Result<Option<EntityRef<I::On>>, ProducerStop> {
         let p = self.predicate::<I>(probe)?;
         self.reads
@@ -112,7 +112,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
 
     pub(super) fn predicate<I: WorthIndex<On: WorthEntity>>(
         &mut self,
-        probe: &IndexProbe,
+        probe: &RawIndexProbe,
     ) -> Result<crate::schema::Predicate, ProducerStop> {
         let name = I::INDEX.name();
         let index = self.inputs.indexes.get(name).filter(|(decl, index)| {

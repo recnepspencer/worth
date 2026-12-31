@@ -1,8 +1,13 @@
 //! The declaration of a producer that follows containment from a root.
 
+use crate::decl::WorthEntity;
+use crate::decl::WorthIndex;
+use crate::decl::WorthRelation;
+use crate::program::WorthSettledRow;
+use crate::row::FieldRef;
 use crate::{
     decl::IndexDecl, decl::LinkedInput, decl::RelationDecl, program::SettledDecl, row::FieldId,
-    EntityRef, FieldRef, WorthEntity, WorthIndex, WorthRelation, WorthSettledRow,
+    EntityRef,
 };
 
 /// The root field starts the walk. The index finds members and the relation
@@ -67,7 +72,7 @@ impl PathDecl {
 
 // v2-guard: law-trait
 pub trait WorthPathProducer:
-    super::settled::WitnessedProducer + crate::WorthReadSet + Sized
+    super::settled::WitnessedProducer + crate::program::WorthReadSet + Sized
 {
     const PATHS: PathDecl;
     type Root: WorthEntity;

@@ -1,4 +1,5 @@
 use worth_query_decl::{EntityRef, WorthEntity, WorthSettledRow};
+use worth_query_decl::lowering::{WorthEntity, WorthSettledRow};
 
 #[derive(WorthEntity)]
 #[worth(name = "fence.part")]

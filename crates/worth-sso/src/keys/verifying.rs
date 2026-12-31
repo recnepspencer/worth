@@ -9,7 +9,8 @@ use aws_lc_rs::error::KeyRejected;
 use aws_lc_rs::signature::{ParsedPublicKey, ED25519, ML_DSA_65};
 use std::collections::BTreeMap;
 use std::fmt;
-use worth_query_decl::{Derivation, Timestamp};
+use worth_query_decl::lowering::Derivation;
+use worth_query_decl::Timestamp;
 use worth_query_host::Domain;
 
 const ML_DSA_65_PUBLIC: usize = 1952;

@@ -23,8 +23,8 @@
 //! pub struct Note { pub title: BoundedString<64> }
 //! #[derive(WorthAction)]
 //! #[worth(name = "notes.write", writes(Note))]
-//! pub struct WriteNote {}
-//! worth_program! { pub struct Notes; name: "notes", entities: [Note], actions: [WriteNote], authorization: BranchAuthorization::all_from(RebacPolicy::new()) }
+//! pub struct WriteNote;
+//! worth_program! { pub struct Notes; name: "notes", declare: [Note, WriteNote], authorization: BranchAuthorization::all_from(RebacPolicy::new()) }
 //! let config = HomeConfig::new(HomeId::from_bytes([7; 16]), Arc::new(ManualClock::new(Timestamp::from_unix_micros(1))), worth_query_host::CursorKey::new([7; 32]));
 //! let (home, _) = Home::<Notes>::open(RamMedia::new(&RamDisk::new()), config)?;
 //! let ada = home.govern(|tx| tx.set_principal(b"ada", true))?.0;
@@ -32,7 +32,7 @@
 //! home.govern(|tx| tx.grant(&Grant::allow(worth_query_host::grant_named(b"ada"), ada, rights, GrantTarget::Scope(ScopeKey::DEFAULT))))?;
 //! home.govern(|tx| tx.grant(&Grant::allow(worth_query_host::grant_named(b"ada@main"), ada, Rights::of(&[Ability::Enter, Ability::Commit]), GrantTarget::Branch(MAIN))))?;
 //! let session = home.session(ada)?;
-//! let (note, _) = session.act(Run::fresh(ada, WriteNote {}), |d, _| d.insert(Note { title: BoundedString::new("hello")? }))?.executed()?;
+//! let (note, _) = session.act(Run::fresh(ada, WriteNote), |d, _| d.insert(Note { title: BoundedString::new("hello")? }))?.executed()?;
 //! assert_eq!(session.pin()?.row(note)?.title.as_str(), "hello");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -91,7 +91,7 @@ mod schedule;
 mod session;
 mod write;
 
-pub use builder::{HomeBuilder, PartBuilder};
+pub use builder::{AutoInstall, HomeBuilder, InstallEntries, InstallParts, PartBuilder};
 pub use compute::{detached_compute, ManagedComputeJob};
 pub use config::{CursorKey, ExecutionProfile, HomeConfig, QueryPolicy, ReplicaRoutingPolicy};
 pub use diagnostics::{
@@ -115,6 +115,16 @@ pub use home::{
     StandingBindings, TimeSelection, VerifiedBase, VerifiedPrefix,
 };
 pub use worth_home::{DeliveryPolicy, MaintenancePolicy, RecordKey, RecordPage, SchedulePolicy};
+pub use worth_query_decl::__macro::{
+    host_admit as admit, host_approval_case as approval_case, host_producer as producer,
+    host_recipe as recipe,
+};
+pub use worth_query_decl::lowering::{
+    decode_admitted, encode_column, AnswerRef, ChangedKey, CheckVerdict, ComponentRef,
+    DecodeBudget, Delta, Derivation, Direction, Disclosed, EdgeDirection, FoldLaw, Follow,
+    FollowPath, Footprint, GroupRef, LinkChange, LinkDelta, NoRefusal, OrderedProbe, Reduced,
+    RefOrigin, RelationId, Row, RuleChanges, SetProbe, ValueError, Watch,
+};
 pub use worth_relational::{
     job_access, job_admission, job_disclosure, job_identity, JobDecision, DEFAULT_RACE_RETRY_LIMIT,
 };
@@ -134,10 +144,10 @@ pub use live::{
 pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats, SampleOrigin};
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{
-    BrokenPick, CaseOutput, ChangeKind, Confined, CurrentAnswer, DisplayProducer, DisplayQuestion,
-    EdgeChange, Gap, Incomplete, JobContext, JobEnd, JobStanding, JobTicket, MemoWriter,
-    NeighborBatch, Picked, PinnedSnapshot, PreviewSnapshot, RetiredAnswer, ReviewedHead, RowChange,
-    SettledPage, SettledView, Shown, SnapshotRead, Standing, Walk, WalkRelation,
+    BrokenPick, CaseOutput, ChangeKind, Confined, CurrentAnswer, DisplayQuestion, EdgeChange, Gap,
+    Incomplete, JobContext, JobEnd, JobStanding, JobTicket, MemoWriter, NeighborBatch, Picked,
+    PinnedSnapshot, PreviewSnapshot, RetiredAnswer, ReviewedHead, RowChange, SettledPage,
+    SettledView, Shown, SnapshotRead, Standing, Walk, WalkRelation,
 };
 pub use session::{
     reveal_intent, Approval, CherryPickReview, CommitLogPage, CommitRecord, DerivedConflict,

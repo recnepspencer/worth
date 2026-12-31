@@ -204,7 +204,7 @@ fn a_newly_hidden_field_resumes_like_no_choice_in_either_world() {
         let actor = home.session(who).unwrap();
         assert_eq!(
             actor.pin().unwrap().view(bolt).unwrap().cost,
-            worth_query_decl::Disclosed::Withheld
+            worth_query_decl::lowering::Disclosed::Withheld
         );
         assert!(actor
             .branches()

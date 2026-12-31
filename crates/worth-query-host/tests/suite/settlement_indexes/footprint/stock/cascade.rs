@@ -42,10 +42,7 @@ fn edit(workers: usize, first: u64) -> ([i64; 3], usize) {
             }
             let track = r.read_field(id, Booking::TRACK)?;
             let mut label = rank;
-            for hit in r
-                .earlier()
-                .probe::<Areas>(track, &IndexProbe::overlapping(b).unwrap())?
-            {
+            for hit in r.earlier().probe::<Areas>(track, b)? {
                 label += r.read_field(hit, Span::LABEL)?;
             }
             rows.put(
@@ -166,10 +163,10 @@ pub struct Dimension;
 worth_program! {
     pub struct Workshop;
     name:"shop.workshop",
-    entities:[Track,Booking,Span,Sheet,Line],
-    indexes:[Areas],
-    actions:[Edit],
-    producers:[Pocket,Offset,Dimension],
+
+
+
+    declare: [Areas, Track,Booking,Span,Sheet,Line, Pocket,Offset,Dimension, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

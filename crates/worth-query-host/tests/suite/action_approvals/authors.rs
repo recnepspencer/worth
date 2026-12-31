@@ -1,6 +1,7 @@
 //! Subject authors across ordinary history and replayed merges.
 
-use worth_query_decl::{Ability, Value};
+use worth_query_decl::lowering::Value;
+use worth_query_decl::Ability;
 use worth_query_host::{
     Acted, ApprovalDiscard, BranchId, CommitId, GateReadiness, GrantTarget, RamDisk, RefusalKind,
     Run, MAIN,
@@ -81,9 +82,9 @@ fn merged_revisions(unrelated_edits: i64) -> (Review, CommitId, BranchId) {
 #[test]
 fn unrelated_row_editor_on_replayed_merge() {
     let (r, merged, replay) = merged_revisions(0);
-    let id = r.eco.id();
+    let _id = r.eco.id();
     let check = |branch| {
-        let plan = r.author.plan_action(id, INPUT).unwrap();
+        let plan = r.author.plan_action(r.eco, INPUT).unwrap();
         for qa in &r.qa {
             qa.branches().switch(branch).unwrap();
             qa.approve(&plan).map(|vote| vote.outcome()).unwrap();
@@ -168,8 +169,8 @@ fn a_short_branch_cannot_exceed_the_author_limit_through_a_replayed_merge() {
     let (r, merged, replay) = merged_revisions(1024);
     r.author.branches().switch(replay).unwrap();
     r.author.branches().cherry_pick(merged).unwrap();
-    let id = r.eco.id();
-    let plan = r.author.plan_action(id, INPUT).unwrap();
+    let _id = r.eco.id();
+    let plan = r.author.plan_action(r.eco, INPUT).unwrap();
     for qa in &r.qa[..2] {
         qa.branches().switch(replay).unwrap();
         qa.approve(&plan).map(|vote| vote.outcome()).unwrap();

@@ -4,7 +4,8 @@
 //! principal that defined it.
 
 use worth_id::{Derivation, Domain, EntityId, SystemTable};
-use worth_query_decl::{lowering::ActionDecl, Action, Declares, WorthAction};
+use worth_query_decl::lowering::ActionDecl;
+use worth_query_decl::lowering::{Action, Declares, WorthAction};
 use worth_relational::{EffectIntent, ScheduleSpec};
 use worth_signal::Temporal;
 
@@ -28,7 +29,7 @@ impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
     /// Redefining a name replaces its schedule. Refused for an action that
     /// requires an ability or a step-up.
     #[inline]
-    pub fn schedule<S: WorthAction<Basis = worth_query_decl::Latest>>(
+    pub fn schedule<S: WorthAction<Basis = worth_query_decl::lowering::Latest>>(
         &mut self,
         name: &[u8],
         temporal: Temporal,
@@ -77,7 +78,7 @@ impl crate::write::DraftCore<'_> {
 
 impl<P: worth_query_decl::WorthProgram> crate::home::GovernanceTx<'_, P> {
     /// Defines or redefines schedule `name` for action `S` bound to `actor`.
-    pub fn schedule_as<S: WorthAction<Basis = worth_query_decl::Latest>>(
+    pub fn schedule_as<S: WorthAction<Basis = worth_query_decl::lowering::Latest>>(
         &mut self,
         actor: worth_query_decl::EntityId,
         name: &[u8],

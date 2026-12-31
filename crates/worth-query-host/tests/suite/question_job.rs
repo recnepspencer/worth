@@ -1,6 +1,7 @@
 //! One question as one request: a job of its own, held only to the home's
 //! ceiling and never cancelled. A test of budgets or stops runs its own job.
-use worth_query_decl::{Answer, Declares, NoRefusal, Producer, WorthRecipe};
+use worth_query_decl::lowering::{Declares, NoRefusal, Producer, WorthRecipe};
+use worth_query_decl::Answer;
 use worth_query_host::{
     CancellationSource, Error, ExecutionBudget, Home, JobContext, MemoWriter, PinnedSnapshot,
     PreviewSnapshot,

@@ -18,12 +18,10 @@ fn an_insert_into_an_empty_range_replaces_the_speculative_answer() {
                     calls.lock().unwrap()[item] += 1;
                     let answer = match item {
                         1 => view
-                            .probe::<ByTag>(&IndexProbe::Range(Value::Int(6), Value::Int(8)))?
+                            .probe::<ByTag>(worth_query_host::SetProbe::Range(6, 8))?
                             .len(),
                         2 => usize::from(view.neighbors::<Link>(root, 0)?.truncated()),
-                        3 => view
-                            .probe::<BySpan>(&IndexProbe::Stab(Value::Int(42)))?
-                            .len(),
+                        3 => view.probe::<BySpan>(42)?.len(),
                         _ => 0,
                     };
                     Ok::<_, Error>((item, answer))
@@ -47,7 +45,7 @@ fn an_insert_into_an_empty_range_replaces_the_speculative_answer() {
         .unwrap();
     assert_eq!(
         editor.pin().unwrap().view(root).unwrap().note,
-        worth_query_decl::Disclosed::Present(1)
+        worth_query_decl::lowering::Disclosed::Present(1)
     );
     assert_eq!(calls.into_inner().unwrap(), [1, 2, 2, 1]);
 }
@@ -68,13 +66,13 @@ fn an_inserted_row_is_found_by_the_later_box_interval_and_key_that_missed_it() {
                     calls.lock().unwrap()[item] += 1;
                     let hits = match item {
                         0 => return Ok(None),
-                        1 => view.probe::<ByArea>(&IndexProbe::overlapping(area(7))?)?,
-                        2 => view.probe::<BySpan>(&IndexProbe::Stab(Value::Int(8)))?,
+                        1 => view.probe::<ByArea>(area(7))?,
+                        2 => view.probe::<BySpan>(8)?,
                         3 => {
-                            let keys = IndexProbe::Range(Value::Int(16), Value::Int(18));
-                            view.probe::<ByTag>(&keys)?
+                            let keys = worth_query_host::SetProbe::Range(16, 18);
+                            view.probe::<ByTag>(keys)?
                         }
-                        _ => view.probe::<ByArea>(&IndexProbe::overlapping(area(8))?)?,
+                        _ => view.probe::<ByArea>(area(8))?,
                     };
                     Ok::<_, Error>(Some(hits.len()))
                 },
@@ -117,9 +115,7 @@ fn deleting_a_linked_row_keeps_the_basis_and_rechecks_the_candidate() {
                     calls.lock().unwrap()[item] += 1;
                     let n = match item {
                         1 => view.neighbors::<Link>(root, 2)?.steps().len(),
-                        2 => view
-                            .probe::<ByArea>(&IndexProbe::overlapping(area(7))?)?
-                            .len(),
+                        2 => view.probe::<ByArea>(area(7))?.len(),
                         3 => {
                             assert_eq!(
                                 view.neighbors_before::<Link>(root, 1)?.steps()[0].1.id()?,
@@ -173,11 +169,7 @@ fn caught_probe_refusal_fences_a_competing_phantom_and_discards_structural_write
             let refused = d.edit_ordered(
                 &[false, true],
                 |view, &probe| {
-                    if probe
-                        && view
-                            .probe::<BySpan>(&IndexProbe::Stab(Value::Int(70)))?
-                            .is_empty()
-                    {
+                    if probe && view.probe::<BySpan>(70)?.is_empty() {
                         return Err(Error::NotFound(root.id()));
                     }
                     Ok(probe)
@@ -242,9 +234,9 @@ fn a_matching_key_in_another_book_neither_appears_nor_invalidates() {
                     if read {
                         *calls.lock().unwrap() += 1;
                         for found in [
-                            v.probe_owned::<ByTag>(a, &IndexProbe::Exact(Value::Int(5)))?,
-                            v.probe_owned::<BySpan>(a, &IndexProbe::Stab(Value::Int(6)))?,
-                            v.probe_owned::<ByArea>(a, &IndexProbe::overlapping(area(5))?)?,
+                            v.probe_owned::<ByTag>(a, worth_query_host::SetProbe::Exact(5))?,
+                            v.probe_owned::<BySpan>(a, 6)?,
+                            v.probe_owned::<ByArea>(a, area(5))?,
                         ] {
                             assert_eq!(found.len(), 1);
                             assert_eq!(found[0].id()?, id);
@@ -283,9 +275,7 @@ fn a_move_within_one_grid_cell_invalidates_only_exact_overlap() {
                 |v, &item| {
                     calls.lock().unwrap()[item] += 1;
                     let x = [0.0, 0.1, 0.4, 0.8][item];
-                    let n = v
-                        .probe_owned::<ByArea>(book, &IndexProbe::overlapping(region(x))?)?
-                        .len();
+                    let n = v.probe_owned::<ByArea>(book, region(x))?.len();
                     Ok::<_, Error>((item, n))
                 },
                 |s, (item, n)| {

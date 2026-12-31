@@ -4,9 +4,10 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
+use worth_query_decl::lowering::{FoldLaw, Reduced};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, FoldLaw, RebacPolicy, Reduced, ScopeKey,
-    WorthAction, WorthBinaryValue, WorthEntity, WorthFold, WorthRelation, WorthSummary,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, WorthAction,
+    WorthBinaryValue, WorthEntity, WorthFold, WorthRelation, WorthSummary,
 };
 use worth_query_host::{
     Acted, BackupArchive, BackupRequest, CancellationSource, ConflictKind, CursorKey,
@@ -109,7 +110,7 @@ impl WorthSummary for Word {
 }
 
 #[derive(WorthFold)]
-#[worth(name ="kits.policy",along=Line,node(Item::TAGS),summary=Word,releases="carriers need the hazard flags of sealed components")]
+#[worth(name ="kits.policy",along=Line,node(Item::TAGS),summary=Word,custom_law,releases="carriers need the hazard flags of sealed components")]
 pub struct Policy;
 impl FoldLaw for Policy {
     fn node(n: PolicyNode) -> Word {
@@ -128,7 +129,7 @@ impl FoldLaw for Policy {
 
 /// Reads a sensitive field on the reader's own rights.
 #[derive(WorthFold)]
-#[worth(name ="kits.flags",along=Line,node(Item::TAGS),summary=Word)]
+#[worth(name ="kits.flags",along=Line,node(Item::TAGS),summary=Word,custom_law)]
 pub struct Flags;
 impl FoldLaw for Flags {
     fn node(n: FlagsNode) -> Word {
@@ -141,7 +142,9 @@ impl FoldLaw for Flags {
 
 worth_program! {
     pub struct Kits;
-    name:"kits.world",entities:[Item],relations:[Line],actions:[Edit],folds:[Mass,Shipping,Flags,Policy],
+    name:"kits.world",
+
+    declare: [Item, Edit, Mass,Shipping,Flags,Policy, Line],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 fn item(tare: u64, tags: u32) -> Item {

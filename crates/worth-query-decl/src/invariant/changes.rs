@@ -4,12 +4,11 @@ use std::collections::BTreeSet;
 
 use super::attempt::Fault;
 use super::{EdgeDirection, RuleCheck, RuleDecl, RuleInput, StoredRow, Violation};
-use crate::{
-    decl::EntityDecl, decl::RelationDecl, EntityId, EntityRef, Error, ScopeKey, WorthEntity,
-    WorthRelation,
-};
+use crate::decl::WorthEntity;
+use crate::decl::WorthRelation;
+use crate::{decl::EntityDecl, decl::RelationDecl, EntityId, EntityRef, Error, ScopeKey};
 
-/// A program lists these in `rules`. Scoped [`crate::WorthInvariant`]s
+/// A program lists these in `rules`. Scoped [`crate::invariant::WorthInvariant`]s
 /// supply their declaration automatically. For a cross-table check, set
 /// `RULE` to [`RuleDecl::changes`] with the watched rows and relations,
 /// the permitted keyed reads and a function taking [`RuleChanges`].

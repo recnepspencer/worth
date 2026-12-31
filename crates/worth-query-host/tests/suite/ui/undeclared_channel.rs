@@ -1,6 +1,5 @@
-use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthObservedChannel, WorthEntity,
-};
+use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthObservedChannel, WorthEntity};
+use worth_query_decl::lowering::{WorthAction, WorthObservedChannel, WorthEntity};
 use worth_query_host::{Draft, Session};
 
 #[derive(WorthObservedChannel)]
@@ -17,7 +16,9 @@ struct Schedule {}
 
 worth_program! {
     struct Cell;
-    name: "cell.program", entities: [Job], actions: [Schedule],
+    name: "cell.program",  
+    
+    declare: [Job, Schedule],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -1,25 +1,34 @@
-error[E0277]: `Store` does not declare `Alias` as `worth_query_decl::Entity`
-  --> tests/suite/ui/component_undeclared_alias.rs:25:29
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/component_undeclared_alias.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthEntity};
+  |                                  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0277]: `Store` does not declare `Alias` as `worth_query_decl::lowering::Entity`
+  --> tests/suite/ui/component_undeclared_alias.rs:28:29
    |
-25 |     let _ = pin.component::<Alias>(alias, &[], 1, 0);
-   |                             ^^^^^ not declared as `worth_query_decl::Entity` by this scope
+28 |     let _ = pin.component::<Alias>(alias, &[], 1, 0);
+   |                             ^^^^^ not declared as `worth_query_decl::lowering::Entity` by this scope
    |
-help: the trait `worth_query_decl::__macro::ListedIn<Store, worth_query_decl::Entity>` is not implemented for `Alias`
-  --> tests/suite/ui/component_undeclared_alias.rs:12:1
+help: the trait `worth_query_decl::__macro::ListedIn<Store, worth_query_decl::lowering::Entity>` is not implemented for `Alias`
+  --> tests/suite/ui/component_undeclared_alias.rs:13:1
    |
-12 | pub struct Alias {
+13 | pub struct Alias {
    | ^^^^^^^^^^^^^^^^
-   = note: list `Alias` as `worth_query_decl::Entity` directly or include its part
-help: the trait `worth_query_decl::__macro::ListedIn<Store, worth_query_decl::Entity>` is implemented for `Part`
-  --> tests/suite/ui/component_undeclared_alias.rs:16:1
+   = note: list `Alias` as `worth_query_decl::lowering::Entity` directly or include its part
+help: the trait `worth_query_decl::__macro::ListedIn<Store, <Part as WorthDeclaration>::Kind>` is implemented for `Part`
+  --> tests/suite/ui/component_undeclared_alias.rs:17:1
    |
-16 | / worth_program! {
-17 | |     pub struct Store;
-18 | |     name: "fence.store",
-19 | |     entities: [Part],
-   | |___________________^
-   = note: required for `Store` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::Entity, Alias>`
-   = note: required for `Store` to implement `Declares<worth_query_decl::Entity, Alias>`
+17 | / worth_program! {
+18 | |     pub struct Store;
+19 | |     name: "fence.store",
+...  |
+22 | |     declare: [Part],
+   | |__________________^
+   = note: required for `Store` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Entity, Alias>`
+   = note: required for `Store` to implement `Declares<worth_query_decl::lowering::Entity, Alias>`
 note: required by a bound in `worth_query_host::read::graph::<impl PinnedSnapshot<P>>::component`
   --> src/read/graph.rs
    |

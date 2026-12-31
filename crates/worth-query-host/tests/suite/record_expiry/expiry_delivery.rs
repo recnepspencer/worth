@@ -57,17 +57,12 @@ fn governance_record_write_rejects_mismatched_encoded_key() {
 
     // Writing a record whose key fields encode to `item_b` under key address
     // `item_a` must be rejected atomically without deleting `branch`.
-    let res = home.delete_branch_with_record::<ItemNote>(
-        &session,
-        branch,
-        &[Value::Entity(item_a.id())],
-        move |_| {
-            Ok(Some(ItemNote {
-                item: item_b,
-                note: text("mismatched"),
-            }))
-        },
-    );
+    let res = home.delete_branch_with_record::<ItemNote>(&session, branch, &item_a, move |_| {
+        Ok(Some(ItemNote {
+            item: item_b,
+            note: text("mismatched"),
+        }))
+    });
     assert!(
         res.is_err(),
         "governance_record_write must reject a record whose encoded key differs from its target address"

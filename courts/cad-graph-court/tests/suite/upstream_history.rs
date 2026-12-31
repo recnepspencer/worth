@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use cad_graph_court::allocations_during;
+use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 use worth_query_host::{
     Acted, CursorKey, DerivedReport, ExecutionRequestPolicy, Grant, GrantTarget, Home, HomeConfig,
@@ -33,10 +34,10 @@ pub struct Edit {}
 worth_program! {
     pub struct Steps;
     name: "history.program",
-    entities: [Plan, Step],
-    indexes: [],
-    actions: [Edit],
-    producers: [Total],
+
+
+
+    declare: [Plan, Step, Total, Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

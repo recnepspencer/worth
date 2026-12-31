@@ -79,8 +79,10 @@ pub struct Overlapping;
 
 worth_program! {
     pub struct Desk;
-    name: "press.desk", entities: [Plate], actions: [Cut],
-    recipes: [Child, Untyped, Typed, Overlapping],
+    name: "press.desk",
+
+
+    declare: [Plate, Cut, Child, Untyped, Typed, Overlapping],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

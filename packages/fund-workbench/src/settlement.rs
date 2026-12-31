@@ -2,7 +2,8 @@
 use crate::FundProgram;
 use worth_query_decl::*;
 use worth_query_host::{
-    Acted, ChargedBytes, CommitId, Error, HomeBuilder, NamePlan, Receipt, Run, Session,
+    Acted, ChargedBytes, CommitId, Error, NamePlan, ProducerReads, Receipt, RowSet, Run, Session,
+    Unproduced,
 };
 
 #[derive(WorthEntity)]
@@ -45,17 +46,9 @@ pub struct Desk {
 #[derive(WorthEntity)]
 #[worth(name = "fund.account", unique(desk))]
 pub struct DeskAccount {
-    #[worth(link = AccountDesk)]
+    #[worth(fk(name = "fund.account_desk", on_delete = block))]
     pub desk: EntityRef<Desk>,
 }
-#[derive(WorthRelation)]
-#[worth(name = "fund.account_desk",
-    from = DeskAccount,
-    to = Desk,
-    max_out = 1,
-    on_delete = block
-)]
-pub struct AccountDesk;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
 #[worth(name = "fund.allocation", structural)]
@@ -77,6 +70,7 @@ pub enum Allocation {
 #[worth(name = "fund.trade", disclosed_with = DeskAccount)]
 pub struct Trade {
     pub desk: EntityRef<DeskAccount>,
+    #[worth(rank(group = Membership, along(Precedes)))]
     pub rank: u64,
     pub ticket: u64,
     /// Hundredths of the desk's base currency, including for yen desks.
@@ -95,13 +89,7 @@ pub struct Membership;
 #[worth(name = "fund.precedes", from = Trade, to = Trade)]
 pub struct Precedes;
 #[derive(WorthReach)]
-#[worth(
-    name = "fund.settlement_dep",
-    over = Trade,
-    along(Precedes),
-    rows = 4096,
-    edges = 16384
-)]
+#[worth(name = "fund.settlement_dep", over = Trade, along(Precedes), rows = 4096, edges = 16384)]
 pub struct SettlementDep;
 #[derive(WorthReach)]
 #[worth(name = "fund.short_probe", over = Trade, along(Precedes), rows = 2, edges = 1)]
@@ -116,21 +104,15 @@ pub struct LotKey(pub u64);
 pub struct FillOccurrence(pub EntityRef<Trade>);
 
 #[derive(WorthEntity)]
-#[worth(name = "fund.position",
-    disclosed_with = DeskAccount,
-    via = desk,
-    emitted_key = LotKey
-)]
+#[worth(name = "fund.position", disclosed_with = DeskAccount, via = desk, emitted_key = LotKey)]
 pub struct PositionLot {
     pub desk: EntityRef<DeskAccount>,
     #[worth(public_projection)]
     pub number: u64,
     pub value_cents: i64,
+    #[worth(index(spatial, name = "fund.risk_buckets", handle = RiskBuckets))]
     pub risk_bucket: SpatialBox<2>,
 }
-#[derive(WorthMultikeyIndex)]
-#[worth(name = "fund.risk_buckets", on = PositionLot, spatial(risk_bucket))]
-pub struct RiskBuckets;
 
 #[derive(WorthEntity)]
 #[worth(name = "fund.cash", disclosed_with = DeskAccount, via = desk, emitted_key = LotKey)]
@@ -158,32 +140,19 @@ pub struct LotNames;
 #[worth(name = "fund.hedge", disclosed_with = DeskAccount, via = buyer)]
 pub struct Hedge {
     pub buyer: EntityRef<DeskAccount>,
-    #[worth(link = HedgesAt)]
+    #[worth(fk(name = "fund.hedges_at", on_delete = block, target_ability = Read))]
     pub desk: EntityRef<DeskAccount>,
     #[worth(within = desk, on_broken = ask, standing = lot_standing)]
     pub target_lot: NamedRef<LotNames>,
     pub lot_standing: NameStanding,
 }
-#[derive(WorthRelation)]
-#[worth(name = "fund.hedges_at",
-    from = Hedge,
-    to = DeskAccount,
-    max_out = 1,
-    on_delete = block,
-    target_ability = Read
-)]
-pub struct HedgesAt;
+
 #[derive(WorthReferenceGate)]
 #[worth(name = "fund.close_references")]
 pub struct PeriodCloseReferences;
+#[derive(WorthPolicy)]
+#[worth(name = "fund.close_policy", gates(PeriodCloseReferences))]
 pub struct ClosePolicy;
-impl WorthBranchPolicy for ClosePolicy {
-    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
-        "fund.close_policy",
-        &[BranchGateDecl::reference::<PeriodCloseReferences>()],
-        &[],
-    );
-}
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
 #[worth(name = "fund.risk_refusal", structural)]
@@ -198,21 +167,6 @@ pub enum RiskRefusal {
     Invalid,
 }
 
-#[derive(WorthProducer)]
-#[worth(
-    name = "fund.settle",
-    subject = Trade,
-    rank = Trade::RANK,
-    owner = Trade::DESK,
-    incoming(Precedes),
-    reaches(SettlementDep),
-    reads(Trade::{TICKET, VALUE_CENTS, ALLOCATION, RISK_BUCKET}),
-    emits(PositionLot, CashLedger),
-    output = i64,
-    refusal = RiskRefusal
-)]
-pub struct TradeSettle;
-
 #[derive(WorthEntity)]
 #[worth(name = "fund.book", disclosed_with = DeskAccount)]
 pub struct Book {
@@ -221,28 +175,10 @@ pub struct Book {
     pub watch: SpatialBox<2>,
 }
 
-#[derive(WorthGroup)]
-#[worth(name = "fund.by_desk", groups(PositionLot by (PositionLot::DESK)))]
-pub struct ByDesk;
 #[derive(WorthReduction)]
-#[worth(
-    name = "fund.nav",
-    group = ByDesk,
-    leaf(PositionLot::VALUE_CENTS),
-    summary = ExactSum<i64>
-)]
+#[worth(name = "fund.nav", on = PositionLot, by = owner, leaf(VALUE_CENTS), summary = ExactSum<i64>)]
 pub struct DeskNav;
-#[derive(WorthProducer)]
-#[worth(
-    name = "fund.exposure",
-    subject = Book,
-    reads(Book::{DESK, WATCH}, PositionLot::VALUE_CENTS),
-    probes(RiskBuckets),
-    reductions(DeskNav),
-    output = Exposure,
-    refusal = RiskRefusal
-)]
-pub struct BookExposure;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
 #[worth(name = "fund.exposure_totals", structural)]
 pub struct Exposure {
@@ -261,40 +197,21 @@ pub enum LimitBreach {
     #[worth(say = "exposure unavailable")]
     Unknown,
 }
-#[derive(WorthProducer)]
-#[worth(
-    name = "fund.risk_check",
-    subject = Book,
-    reads(Book::LIMIT_CENTS),
-    uses(BookExposure),
-    check(pass = WithinLimits, fail = LimitBreach)
-)]
-pub struct RiskLimitCheck;
-#[derive(WorthProducer)]
-#[worth(name = "fund.margin", subject = Book, uses(RiskLimitCheck), output = bool)]
-pub struct MarginCallActive;
-#[derive(WorthProducer)]
-#[worth(
-    name = "fund.collateral_required",
-    subject = Book,
-    reads(Book::LIMIT_CENTS),
-    uses(MarginCallActive),
-    output = i64
-)]
-pub struct CollateralRequired;
 
 #[derive(WorthAction)]
 #[worth(name = "fund.order", writes(Trade, Membership, Precedes))]
-pub struct TradeOrder {}
+pub struct TradeOrder;
 #[derive(WorthAction)]
-#[worth(name = "fund.book_hedge", writes(Hedge, HedgesAt))]
-pub struct BookHedge {}
+#[worth(name = "fund.book_hedge", writes(Hedge))]
+pub struct BookHedge;
 #[derive(WorthQuery)]
 #[worth(name = "fund.positions", from = PositionLot, public, order_by(number))]
 pub struct Positions;
 
 mod producers;
-pub(crate) use producers::install;
+pub use producers::{
+    BookExposure, CollateralRequired, MarginCallActive, RiskLimitCheck, TradeSettle,
+};
 
 mod trades;
 pub use trades::{cancel_trade, precede, rebook, reinstate_trade, CancelledTrade};

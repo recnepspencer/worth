@@ -1,7 +1,5 @@
-use worth_query_decl::{
-    ChangedKey, RuleChanges, RuleDecl, Scope, ScopeRows, Violation, Watch, WorthInvariant,
-    WorthRule, WorthEntity,
-};
+use worth_query_decl::{Scope, ScopeRows, Violation, WorthEntity};
+use worth_query_decl::lowering::{ChangedKey, RuleChanges, RuleDecl, Watch, WorthInvariant, WorthRule, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "yard.crate")]
@@ -12,6 +10,7 @@ pub struct Crate {
 /// Charges for each edit it weighs.
 pub struct Weighed;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Weighed { type Kind = ::worth_query_decl::lowering::Rule; type Binding = ::worth_query_decl::__macro::ManualBound; const ENTRY: ::worth_query_decl::__macro::ProgramEntry = ::worth_query_decl::__macro::ProgramEntry::Rule(::worth_query_decl::lowering::RuleDecl::of::<Self>()); }
 impl WorthRule for Weighed {
     const RULE: RuleDecl =
         RuleDecl::changes("yard.weighed", &[Watch::rows::<Crate>()], &[], weigh);
@@ -28,6 +27,7 @@ fn weigh(changes: &RuleChanges<'_>) -> Result<(), Violation> {
 /// Charges for each row of its scope, which carries no lookups.
 pub struct Bounded;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Bounded { type Kind = ::worth_query_decl::lowering::Rule; type Binding = ::worth_query_decl::__macro::ManualBound; const ENTRY: ::worth_query_decl::__macro::ProgramEntry = ::worth_query_decl::__macro::ProgramEntry::Rule(::worth_query_decl::lowering::RuleDecl::of::<Self>()); }
 impl WorthInvariant for Bounded {
     const NAME: &'static str = "yard.bounded";
     type Entity = Crate;

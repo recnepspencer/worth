@@ -1,7 +1,7 @@
 //! What a recipe without an answer ended with, and what its caller may do
 //! about it. A stop ends every recipe around it, whoever handles it.
 use worth_exec::ExecutionStop;
-use worth_query_decl::NoRefusal;
+use worth_query_decl::lowering::NoRefusal;
 
 use super::Error;
 
@@ -10,7 +10,7 @@ use super::Error;
 /// [`Answer::Declined`](worth_query_decl::Answer::Declined). The others are
 /// never cached or shared.
 #[derive(Clone, Debug)]
-pub enum Demanded<R> {
+pub enum Demanded<R = worth_query_decl::lowering::NoRefusal> {
     /// The recipe declines its question, in the refusal it declares. Every
     /// run on this snapshot repeats it.
     Refused(R),

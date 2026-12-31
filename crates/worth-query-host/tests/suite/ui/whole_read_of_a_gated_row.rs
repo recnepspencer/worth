@@ -1,7 +1,5 @@
-use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, SecretField,
-    WorthAbilities, WorthEntity,
-};
+use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, SecretField, WorthAbilities, WorthEntity};
+use worth_query_decl::lowering::{WorthAbilities, WorthEntity};
 use worth_query_host::PinnedSnapshot;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
@@ -40,8 +38,9 @@ pub struct Vault {
 worth_program! {
     pub struct Shop;
     name: "whole.shop",
-    entities: [Open, Priced, Audited, Vault],
-    abilities: [Audit],
+
+    
+    declare: [Open, Priced, Audited, Vault, Audit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

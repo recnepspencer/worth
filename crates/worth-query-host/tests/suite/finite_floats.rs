@@ -28,7 +28,9 @@ pub struct Zero;
 
 worth_program! {
     pub struct Measures;
-    name: "measure.program", entities: [Sample], actions: [Record], queries: [Matching, Zero],
+    name: "measure.program",
+
+    declare: [Sample, Record, Matching, Zero],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

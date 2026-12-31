@@ -297,7 +297,7 @@ pub struct Output {
     pub part: worth_query_decl::EntityRef<Part>,
 }
 
-#[derive(WorthProducer)]
+#[derive(worth_query_decl::WorthProducer)]
 #[worth(name = "yard.emit", subject = Part, output = u64, emits(Output))]
 pub struct Emit;
 
@@ -308,9 +308,10 @@ pub struct Overwrite {}
 worth_program! {
     pub struct Overlap;
     name: "yard.overlap",
-    entities: [Part, Output],
-    actions: [Overwrite],
-    producers: [Emit],
+
+
+
+    declare: [Part, Output, Emit, Overwrite],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

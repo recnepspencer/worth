@@ -1,9 +1,7 @@
 //! A reader fold has no released answer, and a released fold has no
 //! computation a reader may run.
-use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, FoldLaw, RebacPolicy, WorthBinaryValue,
-    WorthFold, WorthEntity, WorthSummary,
-};
+use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthBinaryValue, WorthFold, WorthEntity, WorthSummary};
+use worth_query_decl::lowering::{FoldLaw, WorthFold, WorthEntity};
 use worth_query_host::PinnedSnapshot;
 
 #[derive(WorthEntity)]
@@ -55,9 +53,10 @@ impl FoldLaw for Shipping {
 worth_program! {
     pub struct Stock;
     name: "stock.world",
-    entities: [Item],
-    relations: [Line],
-    folds: [Mass, Shipping],
+
+
+    
+    declare: [Item, Mass, Shipping, Line],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -35,6 +35,9 @@ pub(crate) struct Permissions {
 }
 
 impl Permissions {
+    pub(crate) fn fields_is_empty(&self) -> bool {
+        self.fields.is_empty()
+    }
     pub(crate) fn push(&mut self, slot: TokenStream, read: TokenStream) {
         self.slots
             .push(quote!(::worth_query_decl::__macro::ReadSlot<#slot>));
@@ -55,13 +58,13 @@ impl Permissions {
         let reads = self.reads;
         let checks = self.checks;
         Ok(quote! {
-            const _: () = { let _ = <#ident as ::worth_query_decl::WorthReadSet>::READS; };
+            const _: () = { let _ = <#ident as ::worth_query_decl::lowering::WorthReadSet>::READS; };
             #checks
             #positions
-            impl ::worth_query_decl::WorthReadSet for #ident {
+            impl ::worth_query_decl::lowering::WorthReadSet for #ident {
                 type Permissions = #table;
                 const FIELDS: &'static [::worth_query_decl::lowering::FieldId] = &[#(#fields),*];
-                const READS: &'static [::worth_query_decl::Read] = &[#(#reads),*];
+                const READS: &'static [::worth_query_decl::lowering::Read] = &[#(#reads),*];
             }
         })
     }
@@ -106,8 +109,8 @@ impl Permissions {
         let evaluates = kind == 1;
         self.push(
             quote!(#row,#kind,{#field.position()}),
-            quote!(::worth_query_decl::Read::#read(
-                ::worth_query_decl::FieldRef::<#row,_,_>::__producer_id(#field,#settled,#evaluates)
+            quote!(::worth_query_decl::lowering::Read::#read(
+                ::worth_query_decl::lowering::FieldRef::<#row,_,_>::__producer_id(#field,#settled,#evaluates)
             )),
         );
     }
@@ -127,7 +130,7 @@ impl Permissions {
             let link = quote!(::worth_query_decl::lowering::ProducerDecl::linked_field::<#relation, _, _>(#field));
             self.push(
                 quote!((#relation,),7,{#field.position()}),
-                quote!(::worth_query_decl::Read::Linked(&#link)),
+                quote!(::worth_query_decl::lowering::Read::Linked(&#link)),
             );
             linked.push(link);
         }
@@ -173,9 +176,10 @@ impl Permissions {
         ] {
             for t in attrs.optional_names(key)? {
                 let d = quote!(::worth_query_decl);
-                let r = quote!(<#t as #d::WorthRelation>::RELATION);
-                let i = quote!(<#t as #d::WorthIndex>::INDEX);
-                let output = quote!(#d::lowering::ProducerRef::of::<#t>(), <<<#t as #d::SettledProducer>::Subject as #d::WorthSubject>::Input as #d::WorthRow>::ROW_NAME);
+                let l = quote!(::worth_query_decl::lowering);
+                let r = quote!(<#t as #l::WorthRelation>::RELATION);
+                let i = quote!(<#t as #l::WorthIndex>::INDEX);
+                let output = quote!(#l::ProducerRef::of::<#t>(), <<<#t as #l::SettledProducer>::Subject as #l::WorthSubject>::Input as #l::WorthRow>::ROW_NAME);
                 let read = match kind {
                     2 => quote!(Outgoing(&#r)),
                     3 => quote!(Incoming(&#r)),
@@ -190,17 +194,17 @@ impl Permissions {
                         continue;
                     }
                     5 => quote!(Probes(&#i)),
-                    6 => quote!(Names(&<#t as #d::WorthNamingScheme>::SCHEME)),
+                    6 => quote!(Names(&<#t as #l::WorthNamingScheme>::SCHEME)),
                     9 => quote!(UsesEarlier(#output)),
                     10 => quote!(ProbesEarlier(&#i)),
                     12 => quote!(Predecessor(&#r)),
                     13 => quote!(Disputes(&#r)),
-                    14 => quote!(Reaches(&<#t as #d::WorthReach>::REACH)),
-                    21 => quote!(Reduces(&#d::lowering::ReductionDecl::of::<#t>())),
-                    22 => quote!(Folds(<#t as #d::WorthFold>::FOLD.name())),
-                    _ => quote!(Includes(<#t as #d::WorthReadSet>::READS)),
+                    14 => quote!(Reaches(&<#t as #l::WorthReach>::REACH)),
+                    21 => quote!(Reduces(&#l::ReductionDecl::of::<#t>())),
+                    22 => quote!(Folds(<#t as #l::WorthFold>::FOLD.name())),
+                    _ => quote!(Includes(<#t as #l::WorthReadSet>::READS)),
                 };
-                self.push(quote!(#t,#kind), quote!(#d::Read::#read));
+                self.push(quote!(#t,#kind), quote!(#l::Read::#read));
             }
         }
         for key in ["linked", "linked_keyed"] {
@@ -215,7 +219,7 @@ impl Permissions {
                     },
                     _=>return Err(syn::Error::new(entry.span(),"declare linked(Relation, Target::FIELD) or linked(Relation, Back, Source::FIELD)")),
                 };
-                self.push(slot,quote!(::worth_query_decl::Read::Linked(&::worth_query_decl::lowering::ProducerDecl::#link)));
+                self.push(slot,quote!(::worth_query_decl::lowering::Read::Linked(&::worth_query_decl::lowering::ProducerDecl::#link)));
             }
         }
         Ok(())

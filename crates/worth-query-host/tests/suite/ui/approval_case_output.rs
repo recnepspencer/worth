@@ -1,7 +1,5 @@
-use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, QuorumExpr, RebacPolicy, WorthAction,
-    WorthEntity,
-};
+use worth_query_decl::{worth_program, Ability, BranchAuthorization, QuorumExpr, RebacPolicy, WorthAction, WorthEntity};
+use worth_query_decl::lowering::{WorthAction, WorthEntity};
 use worth_query_host::{CaseOutput, Confined, HomeBuilder};
 
 #[derive(WorthEntity)]
@@ -32,7 +30,9 @@ pub struct Release {}
 
 worth_program! {
     pub struct Plant;
-    name: "plant", entities: [Part], actions: [Release],
+    name: "plant",  
+    
+    declare: [Part, Release],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

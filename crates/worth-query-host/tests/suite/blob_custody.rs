@@ -6,7 +6,8 @@ use super::fixture::{
 };
 use std::io::{Read, Seek, SeekFrom};
 use std::time::Duration;
-use worth_query_decl::{BlobField, BlobRef, EntityRef, FieldType, Value};
+use worth_query_decl::lowering::{BlobRef, FieldType, Value};
+use worth_query_decl::{BlobField, EntityRef};
 use worth_query_host::{
     Acted, Error, Home, RamDisk, RamMedia, ReclaimLimits, Run, RunKey, Session, SnapshotRead,
     StagedBlobId, MAIN,
@@ -229,7 +230,7 @@ fn only_durable_whole_chunks_resume_after_close_and_cold_reopen() {
     assert!(writer.durable_len() < writer.len());
     writer.flush().unwrap();
     assert_eq!(writer.durable_len(), bytes.len() as u64);
-    let saved = worth_query_decl::encode_column(&writer.lease()).unwrap();
+    let saved = worth_query_decl::lowering::encode_column(&writer.lease()).unwrap();
     let mut short = session.blob_writer().unwrap();
     short.push(b"tail").unwrap();
     short.flush().unwrap();

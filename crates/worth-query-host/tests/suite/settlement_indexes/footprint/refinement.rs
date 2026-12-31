@@ -15,9 +15,10 @@ pub struct Occupy;
 worth_program! {
     pub struct Layout;
     name:"schedule.layout",
-    entities:[Track,Booking],
-    actions:[Edit],
-    producers:[Occupy,ResolveOffset],
+
+
+
+    declare: [Track,Booking, Occupy,ResolveOffset, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -206,7 +207,7 @@ fn a_stage_projection_tracks_the_source_and_requires_registration() {
     assert!(make().open().is_err());
     let home = make()
         .footprint(Booking::POSITION, |rank| {
-            worth_query_decl::Footprint::Keys(vec![rank])
+            worth_query_decl::lowering::Footprint::Keys(vec![rank])
         })
         .stage_footprint::<Occupy>(1, |x| Footprint::Interval { low: x, high: x }.into())
         .open()

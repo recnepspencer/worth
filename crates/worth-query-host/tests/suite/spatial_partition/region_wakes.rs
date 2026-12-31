@@ -29,7 +29,7 @@ pub struct Window {
     site: EntityRef<Site>,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "yard.crates", on = Crate, spatial(floor; area))]
 pub struct Crates;
 
@@ -48,7 +48,7 @@ pub struct Sign;
 pub struct Height(u64);
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "yard.report", question = Height, probes(Crates), output = u64, reads(Crate::SITE))]
+#[worth(name = "yard.report", question = Height, probes(Crates), output = u64, reads(Crate::SITE), memo = none)]
 pub struct Survey;
 
 #[derive(WorthAction)]
@@ -58,10 +58,10 @@ pub struct Move {}
 worth_program! {
     pub struct Yard;
     name: "yard",
-    entities: [Site, Crate, Window],
-    indexes: [Crates],
-    producers: [Held, Sign], recipes: [Survey],
-    actions: [Move],
+
+
+
+    declare: [Crates, Site, Crate, Window, Held, Sign, Move, Survey],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -75,8 +75,8 @@ fn yard(disk: &RamDisk, ran: &Ran) -> Home<Yard> {
             let start = r.read_field(id, Window::START)?;
             counted.lock().unwrap().0.push(start);
             let site = r.read_field(id, Window::SITE)?;
-            let query = IndexProbe::overlapping_in(1_u64, crate_at(start as f64)).unwrap();
-            Ok(r.probe::<Crates>(site, &query)?.len() as u64)
+            let query = (1_u64, crate_at(start as f64));
+            Ok(r.probe::<Crates>(site, query)?.len() as u64)
         })
         .produce::<Sign>(move |r, id| {
             painted
@@ -87,8 +87,8 @@ fn yard(disk: &RamDisk, ran: &Ran) -> Home<Yard> {
             Ok(r.output::<Held>(id)?.unwrap_or_default() * 2)
         })
         .recipe::<Survey>(|c, height| {
-            let query = IndexProbe::overlapping_in(1_u64, crate_at(height.0 as f64)).unwrap();
-            Ok(c.probe::<Crates>(&query)?.len() as u64)
+            let query = (1_u64, crate_at(height.0 as f64));
+            Ok(c.probe::<Crates>(query)?.len() as u64)
         })
         .open()
         .unwrap()
@@ -291,7 +291,7 @@ fn unseen(low: f64) -> Vec<(usize, u64, u64, ProducerStats, Vec<usize>, String)>
         let (floor, area) = (1, crate_at(500.));
         d.insert(Crate { site, floor, area })
     });
-    let query = IndexProbe::overlapping_in(1_u64, crate_at(0.)).unwrap();
+    let query = (1_u64, crate_at(0.));
     let mut seen = Vec::new();
     for to in [low, low + 0.5, 500.] {
         let mut answers = Vec::new();
@@ -299,7 +299,7 @@ fn unseen(low: f64) -> Vec<(usize, u64, u64, ProducerStats, Vec<usize>, String)>
             .act(Run::fresh(writer, Move {}), |d, _| {
                 d.edit_ordered(
                     &[()],
-                    |v, ()| Ok::<_, Error>(v.probe::<Crates>(&query)?.len()),
+                    |v, ()| Ok::<_, Error>(v.probe::<Crates>(query)?.len()),
                     |_, found| {
                         answers.push(found);
                         Ok(())
@@ -323,7 +323,7 @@ fn unseen(low: f64) -> Vec<(usize, u64, u64, ProducerStats, Vec<usize>, String)>
         let (counted, runs) = runs::<_, Survey, _>(&home, &pin, ask);
         let named = pin.view(secret).map(|_| ()).unwrap_err();
         seen.push((
-            pin.probe::<Crates>(&query).unwrap().len(),
+            pin.probe::<Crates>(query).unwrap().len(),
             counted,
             runs,
             home.diagnostics()

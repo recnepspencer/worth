@@ -33,10 +33,7 @@ fn disclosed(case: Case) -> String {
         let area = r.read_field(id, Booking::AREA)?;
         let mut answer = r.rank()?.unwrap();
         if answer == 2 {
-            for span in r
-                .earlier()
-                .probe::<Areas>(track, &IndexProbe::overlapping(area).unwrap())?
-            {
+            for span in r.earlier().probe::<Areas>(track, area)? {
                 answer += r.read_field(span, Span::LABEL)?;
             }
         }

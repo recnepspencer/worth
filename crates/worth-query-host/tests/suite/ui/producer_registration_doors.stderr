@@ -15,8 +15,8 @@ note: required by a bound in `worth_query_host::builder::registrations::<impl Ho
    |     pub fn produce<W>(
    |            ------- required by a bound in this associated function
 ...
-   |         W: worth_query_decl::SettledProducer<Door = worth_query_decl::lowering::Scalar>,
-   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::builder::registrations::<impl HomeBuilder<P>>::produce`
+   |         W: worth_query_decl::lowering::SettledProducer<Door = worth_query_decl::lowering::Scalar>,
+   |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::builder::registrations::<impl HomeBuilder<P>>::produce`
    = note: this error originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Cost as SettledProducer>::Door == RowWriter`
@@ -36,8 +36,8 @@ note: required by a bound in `worth_query_host::builder::registrations::<impl Ho
    |     pub fn produce_rows<W>(
    |            ------------ required by a bound in this associated function
 ...
-   |         W: worth_query_decl::SettledProducer<Door = worth_query_decl::lowering::RowWriter>,
-   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::builder::registrations::<impl HomeBuilder<P>>::produce_rows`
+   |         W: worth_query_decl::lowering::SettledProducer<Door = worth_query_decl::lowering::RowWriter>,
+   |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::builder::registrations::<impl HomeBuilder<P>>::produce_rows`
    = note: this error originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `Demand: SettledProducer` is not satisfied
@@ -71,35 +71,33 @@ note: required by a bound in `worth_query_host::builder::registrations::<impl Ho
    |     pub fn produce<W>(
    |            ------- required by a bound in this associated function
 ...
-   |         W: worth_query_decl::SettledProducer<Door = worth_query_decl::lowering::Scalar>,
-   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::builder::registrations::<impl HomeBuilder<P>>::produce`
+   |         W: worth_query_decl::lowering::SettledProducer<Door = worth_query_decl::lowering::Scalar>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::builder::registrations::<impl HomeBuilder<P>>::produce`
    = note: this error originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `declared::Jobs` does not declare `Demand` as `Producer`
+error[E0277]: `declared::Jobs` does not declare `Demand` as `worth_query_decl::lowering::Producer`
   --> tests/suite/ui/producer_registration_doors.rs:20:21
    |
 20 |     let _ = builder.produce::<Demand>(|_, _| Ok(0));
-   |                     ^^^^^^^ not declared as `Producer` by this scope
+   |                     ^^^^^^^ not declared as `worth_query_decl::lowering::Producer` by this scope
    |
-help: the trait `worth_query_decl::__macro::ListedIn<declared::Jobs, Producer>` is not implemented for `Demand`
+help: the trait `worth_query_decl::__macro::ListedIn<declared::Jobs, worth_query_decl::lowering::Producer>` is not implemented for `Demand`
   --> tests/suite/ui/producer_registration_doors.rs:9:1
    |
  9 | pub struct Demand;
    | ^^^^^^^^^^^^^^^^^
-   = note: list `Demand` as `Producer` directly or include its part
-help: the following other types implement trait `worth_query_decl::__macro::ListedIn<P, K>`
-  --> tests/suite/ui/../compile_fences/declared.rs
-   |
-   | //// worth_program! {
-   | ||||     pub struct Jobs;
-   | ||||     name:"tasks.jobs",entities:[Board,Task,Item],actions:[Edit],producers: [Cost, Lines], recipes: [Price, Bill],
-   | ||||________________________________________________________________________________^______^_________________^_____^ `Bill`
-   |  |||________________________________________________________________________________|______|_________________|
-   |   ||________________________________________________________________________________|______|                 `Price`
-   |   |_________________________________________________________________________________|      `declared::Lines`
-   |                                                                                     `declared::Cost`
-   = note: required for `declared::Jobs` to implement `worth_query_decl::program::listed::sealed::Holds<Producer, Demand>`
-   = note: required for `declared::Jobs` to implement `Declares<Producer, Demand>`
+   = note: list `Demand` as `worth_query_decl::lowering::Producer` directly or include its part
+   = help: the following other types implement trait `worth_query_decl::__macro::ListedIn<P, K>`:
+             `Bill` implements `worth_query_decl::__macro::ListedIn<declared::Jobs, <Bill as WorthDeclaration>::Kind>`
+             `Board` implements `worth_query_decl::__macro::ListedIn<declared::Jobs, <Board as WorthDeclaration>::Kind>`
+             `Edit` implements `worth_query_decl::__macro::ListedIn<declared::Jobs, <Edit as WorthDeclaration>::Kind>`
+             `Item` implements `worth_query_decl::__macro::ListedIn<declared::Jobs, <Item as WorthDeclaration>::Kind>`
+             `Price` implements `worth_query_decl::__macro::ListedIn<declared::Jobs, <Price as WorthDeclaration>::Kind>`
+             `declared::Cost` implements `worth_query_decl::__macro::ListedIn<declared::Jobs, <declared::Cost as WorthDeclaration>::Kind>`
+             `declared::Lines` implements `worth_query_decl::__macro::ListedIn<declared::Jobs, <declared::Lines as WorthDeclaration>::Kind>`
+             `declared::Task` implements `worth_query_decl::__macro::ListedIn<declared::Jobs, <declared::Task as WorthDeclaration>::Kind>`
+   = note: required for `declared::Jobs` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Producer, Demand>`
+   = note: required for `declared::Jobs` to implement `Declares<worth_query_decl::lowering::Producer, Demand>`
 note: required by a bound in `worth_query_host::builder::registrations::<impl HomeBuilder<P>>::produce`
   --> src/builder/registrations.rs
    |
@@ -108,7 +106,6 @@ note: required by a bound in `worth_query_host::builder::registrations::<impl Ho
 ...
    |         P: Declares<Producer, W> + Declares<Entity, <W::Subject as WorthSubject>::Input>,
    |            ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::builder::registrations::<impl HomeBuilder<P>>::produce`
-   = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0107]: method takes 1 generic argument but 2 generic arguments were supplied
   --> tests/suite/ui/producer_registration_doors.rs:24:21
@@ -199,6 +196,6 @@ help: there is a method `produce_rows` with a similar name, but with different a
    | |         produce: impl Fn(
    | |                 &mut ProducerReads<'_, W>,
 ...  |
-   | |         W: worth_query_decl::SettledProducer<Door = worth_query_decl::lowering::RowWriter>,
+   | |         W: worth_query_decl::lowering::SettledProducer<Door = worth_query_decl::lowering::RowWriter>,
    | |         P: Declares<Producer, W> + Declares<Entity, <W::Subject as WorthSubject>::Input>,
    | |_________________________________________________________________________________________^

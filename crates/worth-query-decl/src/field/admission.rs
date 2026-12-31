@@ -6,7 +6,8 @@ use super::{
     BlobField, BoundedString, BoundedVec, DeltaSum, FieldType, FormulaField, InlineBytes, Label,
     NameStanding, SpatialBox, Summand,
 };
-use crate::{NoRefusal, Verdict};
+use crate::refusal::NoRefusal;
+use crate::Verdict;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_value::{
     BigInt, BlobRef, CanonicalF32, CanonicalF64, CivilDate, Decimal, PersistentNameId, References,

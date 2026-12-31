@@ -34,7 +34,7 @@ pub struct Pay {
     pub invoice: u64,
 }
 
-#[derive(worth_macros::WorthManagedIndex)]
+#[derive(worth_macros::WorthIndex)]
 #[worth(name = "acme.by_weight", on = Crate, ordered())]
 pub struct ByWeight;
 

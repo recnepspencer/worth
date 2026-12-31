@@ -8,9 +8,9 @@
 //!
 //! ```
 //! use worth_review_pkg::{ConflictRow, Error};
-//! use worth_query_decl::{EntityId, TableId};
+//! use worth_query_decl::EntityId;
 //! use worth_query_host::{ConflictKind, Side};
-//! let row = ConflictRow { entity: EntityId::new(TableId::new(1), 1, 0), row: Some("cad.part"), kind: ConflictKind::BothModified, resolution: None };
+//! let row = ConflictRow { entity: EntityId::from_le_bytes([1; 16]), row: Some("cad.part"), kind: ConflictKind::BothModified, resolution: None };
 //! assert!(row.resolution.is_none());
 //! let refused = Error::Unresolved { remaining: 1 };
 //! assert!(refused.to_string().contains("1 conflict"));

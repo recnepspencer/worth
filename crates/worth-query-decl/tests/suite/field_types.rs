@@ -4,11 +4,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem::size_of;
 
+use worth_query_decl::lowering::{
+    decode_admitted, encode_column, CanonicalF32, DecodeBudget, FieldPolicy, FieldType, Value,
+    ValueError, ValueKind, WorthEntity, WorthRow,
+};
 use worth_query_decl::{
-    decode_admitted, encode_column, lowering::SecretEnvelope, lowering::TypeFingerprint, BlobField,
-    BoundedString, CanonicalF32, CanonicalF64, DecodeBudget, EntityId, EntityRef, Error,
-    FieldPolicy, FieldType, IndexRef, InlineBytes, SecretField, SpatialBox, Value, ValueError,
-    ValueKind, WorthBinaryValue, WorthEntity, WorthManagedIndex, WorthRow,
+    lowering::SecretEnvelope, lowering::TypeFingerprint, BlobField, BoundedString, CanonicalF64,
+    EntityId, EntityRef, Error, InlineBytes, SecretField, SpatialBox, WorthBinaryValue,
+    WorthEntity, WorthIndex,
 };
 
 #[derive(Debug, WorthEntity)]
@@ -32,7 +35,7 @@ pub struct Label {
     pub r#type: BoundedString<8>,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "acme.crates_by_weight", on = Crate, ordered(weight))]
 pub struct CratesByWeight;
 
@@ -52,7 +55,7 @@ fn field_type_entity_refs_refuse_ids_from_another_table() {
         })
     ));
     assert_eq!(size_of::<EntityRef<Depot>>(), size_of::<EntityId>());
-    assert_eq!(size_of::<IndexRef<CratesByWeight>>(), 0);
+    assert_eq!(size_of::<CratesByWeight>(), 0);
     assert_eq!(
         <EntityRef<Depot> as FieldType>::SHAPE.target(),
         Some("acme.depot")

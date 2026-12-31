@@ -1,4 +1,5 @@
 use worth_query_decl::*;
+use worth_query_decl::lowering::*;
 
 #[derive(Clone, Debug, WorthBinaryValue)]
 #[worth(name = "bank.evidence", opaque(layout = 1, max_bytes = 12))]

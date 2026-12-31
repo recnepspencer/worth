@@ -2,10 +2,12 @@
 //! deletions and relation edges, each one the action declares.
 
 use worth_id::{EntityId, ScopeKey};
-use worth_query_decl::{
-    lowering::UnboundRelation, lowering::WritableField, lowering::WritesField, Counter, Declares,
-    Entity, EntityRef, FieldRef, FieldType, Relation, WorthEntity, WorthOwned, WorthPrincipal,
+use worth_query_decl::lowering::{
+    Declares, Entity, FieldRef, FieldType, Relation, WorthEntity, WorthOwned, WorthPrincipal,
     Writes,
+};
+use worth_query_decl::{
+    lowering::UnboundRelation, lowering::WritableField, lowering::WritesField, Counter, EntityRef,
 };
 use worth_value::Value;
 
@@ -117,7 +119,7 @@ impl<P, A> Draft<'_, P, A> {
         key: C::Key,
     ) -> Result<(), Error>
     where
-        C: worth_query_decl::FamilyPart<
+        C: worth_query_decl::lowering::FamilyPart<
             Permit = worth_query_decl::lowering::JobAnswered,
             Slot = Option<worth_query_decl::BlobField<T>>,
             Payload = T,
@@ -126,9 +128,9 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Entity, C>,
         A: Writes<C>,
     {
-        grant.require::<worth_query_decl::JobRun>(self.inner.core)?;
+        grant.require::<worth_query_decl::lowering::JobRun>(self.inner.core)?;
         let layout = self.inner.core.lowered.layout(C::ENTITY.table())?;
-        let key = worth_query_decl::PartKey::coordinate(key).to_le_bytes();
+        let key = worth_query_decl::lowering::PartKey::coordinate(key).to_le_bytes();
         let id = worth_relational::part_row(layout.table(), owner.id(), &key);
         self.inner
             .field_stage()

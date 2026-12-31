@@ -74,8 +74,10 @@ pub struct Configure {}
 
 worth_program! {
     pub struct Parts;
-    name: "parts.shop", entities: [Definition, Parameter, Bundle, Selection],
-    producers: [Geometry], actions: [Configure], relations: [Plugin, Selected, Fallback],
+    name: "parts.shop",
+
+
+    declare: [Definition, Parameter, Bundle, Selection, Geometry, Configure, Plugin, Selected, Fallback],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

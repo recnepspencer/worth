@@ -1,4 +1,5 @@
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthAbilities};
+use worth_query_decl::lowering::{WorthAbilities};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(name = "acme.abilities")]
@@ -15,7 +16,9 @@ pub enum Payroll {
 worth_program! {
     pub struct Acme;
     name: "acme.app",
-    abilities: [Publishing, Payroll],
+
+    
+    declare: [Publishing, Payroll],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

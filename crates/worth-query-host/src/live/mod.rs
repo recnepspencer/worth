@@ -34,7 +34,8 @@ pub use relation_fold::LiveFold;
 mod settled;
 pub use settled::{LiveSettled, SettledDelta};
 
-use worth_query_decl::{Counter, FieldType};
+use worth_query_decl::lowering::FieldType;
+use worth_query_decl::Counter;
 use worth_signal::{Temporal, Tick, TickSpan};
 
 pub use changes::Changes;

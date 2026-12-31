@@ -72,10 +72,10 @@ pub struct Edit {}
 worth_program! {
     pub struct Model;
     name: "model",
-    entities: [Workspace, Parameter, Definition, Feature],
-    relations: [Source],
-    producers: [Evaluate],
-    actions: [Edit],
+
+
+
+    declare: [Workspace, Parameter, Definition, Feature, Evaluate, Edit, Source],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

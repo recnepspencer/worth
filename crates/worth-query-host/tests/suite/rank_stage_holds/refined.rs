@@ -111,12 +111,11 @@ pub struct NameCell;
 worth_program! {
     pub struct Machining;
     name: "cut.core",
-    entities: [Frame, Contribution, FeatureRow, Discovery, Part, ResultRow, Stud, Peg, Tag],
-    relations: [PartOf],
-    actions: [Cut],
-    producers: [Feature, Discover, Influence, Instance, EvaluateMember, MemberSummary,
-        ProjectMemberBoundary, NamedSupport, ProjectBoundary, Partition, Publish, NameCell],
-    naming: [Parts, StudNames, PegNames, TagNames],
+
+
+
+    declare: [Frame, Contribution, FeatureRow, Discovery, Part, ResultRow, Stud, Peg, Tag, Feature, Discover, Influence, Instance, EvaluateMember, MemberSummary,
+        ProjectMemberBoundary, NamedSupport, ProjectBoundary, Partition, Publish, NameCell, Cut, Parts, StudNames, PegNames, TagNames, PartOf],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

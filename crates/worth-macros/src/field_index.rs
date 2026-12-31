@@ -1,23 +1,25 @@
 //! Indexes and uniqueness declared on a field:
 //! `#[worth(index(ordered, unique))]`, `index(unique_global)`,
-//! `index(interval = end)`, `index(spatial)`,
+//! `index(interval = end)`, `index(spatial)`, `index(spatial, name = "...", handle = MyIndex)`,
 //! `index(multikey)` (set elements), `index(multikey = Extractor)` (computed
 //! postings over text, bytes or a blob), and `index(bm25)` /
 //! `index(bm25 = Extractor, ties = field)` (ranked text).
 
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{Error, Result};
+use syn::{Error, Ident, Result, Visibility};
 
-use crate::attr::Value;
+use crate::attr::{Entry, Value};
 use crate::fields::{declared_index, persisted, position, Field};
+use crate::index::{ordered_helpers, set_helpers};
 
-const FORMS: &str = "ordered, unique, unique_global, interval = end, spatial, multikey, multikey = Extractor, bm25, bm25 = Extractor (ties = field)";
+const FORMS: &str = "ordered, unique, unique_global, interval = end, spatial, multikey, multikey = Extractor, bm25, bm25 = Extractor (ties = field), name = \"...\", handle = TypeName, partition = field";
 
-/// The field-declared indexes and unique constraints of one row.
+/// The field-declared indexes, inline handle types, and unique constraints of one row.
 #[derive(Default)]
 pub(crate) struct FieldIndexes {
     pub(crate) indexes: Vec<TokenStream>,
+    pub(crate) handles: TokenStream,
     deadline: Option<TokenStream>,
     pub(crate) unique: Vec<TokenStream>,
 }
@@ -57,8 +59,13 @@ fn check_deadline(ty: &syn::Type) -> Result<()> {
     ))
 }
 
-/// Only entities can declare unique constraints and validity deadlines.
-pub(crate) fn take(row: &str, fields: &mut [Field], entity: bool) -> Result<FieldIndexes> {
+/// Only entities can declare unique constraints, inline handles, and validity deadlines.
+pub(crate) fn take(
+    row: &str,
+    fields: &mut [Field],
+    owner: Option<(&Ident, &Visibility)>,
+) -> Result<FieldIndexes> {
+    let entity = owner.is_some();
     let mut declared = FieldIndexes::default();
     let declared_entries: Vec<_> = fields
         .iter_mut()
@@ -87,7 +94,40 @@ pub(crate) fn take(row: &str, fields: &mut [Field], entity: bool) -> Result<Fiel
             forms.extend(list.iter());
         }
         let modifier = |key: &str| forms.iter().find(|entry| entry.key() == key).copied();
+        let custom_name = match modifier("name") {
+            Some(entry) => Some((entry.str()?, entry.span())),
+            None => None,
+        };
+        let handle = match modifier("handle") {
+            Some(entry) => {
+                if !entity {
+                    return Err(Error::new(
+                        entry.span(),
+                        "`handle` is declared on entity field indexes",
+                    ));
+                }
+                let path = entry.path()?;
+                let ident = path
+                    .get_ident()
+                    .ok_or_else(|| Error::new_spanned(path, "handle must be a single type name"))?;
+                Some((ident.clone(), entry.span()))
+            }
+            None => None,
+        };
+        let partition = match modifier("partition") {
+            Some(entry) => {
+                let p = entry.path()?;
+                let pos = position(fields, p)?;
+                let p_ty = fields
+                    .get(usize::from(pos))
+                    .map(|f| f.ty.clone())
+                    .ok_or_else(|| Error::new(entry.span(), "unknown partition field"))?;
+                Some((pos, p_ty, entry.span()))
+            }
+            None => None,
+        };
         let mut seen = Vec::new();
+        let mut index_forms = Vec::new();
         for form in &forms {
             let key = form.key();
             if seen.contains(&key) {
@@ -97,81 +137,96 @@ pub(crate) fn take(row: &str, fields: &mut [Field], entity: bool) -> Result<Fiel
                 ));
             }
             seen.push(key.clone());
-            if key == "ties" {
+            if matches!(key.as_str(), "ties" | "name" | "handle" | "partition") {
                 continue;
             }
-            let kind = match (key.as_str(), &form.value) {
-                ("unique" | "unique_global", Value::Flag) if !entity => {
+            if matches!(key.as_str(), "unique" | "unique_global") {
+                if !entity {
                     return Err(Error::new(
                         form.span(),
                         "uniqueness is declared on entity fields",
                     ));
                 }
-                ("unique", Value::Flag) => {
-                    declared
-                        .unique
-                        .push(quote!(::worth_query_decl::lowering::UniqueDecl::scoped(&[#at])));
-                    continue;
-                }
-                ("unique_global", Value::Flag) => {
-                    declared
-                        .unique
-                        .push(quote!(::worth_query_decl::lowering::UniqueDecl::global(&[#at])));
-                    continue;
-                }
-                ("ordered", Value::Flag) => quote!(Ordered { fields: &[#at] }),
-                ("interval", Value::Path(end)) => {
-                    let end = position(fields, end)?;
-                    quote!(Interval { start: #at, end: #end })
-                }
-                ("spatial", Value::Flag) => quote!(Spatial {
-                    field: const {
-                        ::core::assert!(<#ty as ::worth_query_decl::FieldType>::SHAPE.spatial_dimensions().is_some(),
-                                "a spatial index keys a SpatialBox<D> field");
-                        #at
-                    }, partition: ::core::option::Option::None
-                }),
-                ("multikey", Value::Flag) => {
-                    quote!(Each { field: #at, keys: ::worth_query_decl::lowering::ElementKeys::of::<#ty>() })
-                }
-                ("multikey", Value::Path(extractor)) => quote! {
-                    Postings { field: #at, extractor: ::worth_query_decl::lowering::ExtractorDecl::of::<#extractor>() }
-                },
-                ("bm25", Value::Flag | Value::Path(_)) => {
-                    let extractor = match &form.value {
-                        Value::Path(extractor) => {
-                            quote!(::core::option::Option::Some(::worth_query_decl::lowering::ExtractorDecl::of::<#extractor>()))
-                        }
-                        Value::Flag
-                        | Value::Str(_)
-                        | Value::Int(_)
-                        | Value::Paths(_)
-                        | Value::GlobalBarrier(_)
-                        | Value::Partitioned(..)
-                        | Value::Float(_)
-                        | Value::Call(_)
-                        | Value::List(_) => quote!(::core::option::Option::None),
-                    };
-                    let rank = match modifier("ties") {
-                        Some(ties) => {
-                            let tie = position(fields, ties.path()?)?;
-                            quote!(RelevanceThen { field: #tie })
-                        }
-                        None => quote!(Relevance),
-                    };
-                    quote!(Bm25 { fields: &[#at], extractor: #extractor, rank: ::worth_query_decl::lowering::RankOrder::#rank })
-                }
-                _ => {
-                    return Err(Error::new(
-                        form.span(),
-                        format!("unknown index form `{key}`; a field declares: {FORMS}"),
-                    ));
-                }
+                let ctor = if key == "unique" {
+                    quote!(scoped)
+                } else {
+                    quote!(global)
+                };
+                declared
+                    .unique
+                    .push(quote!(::worth_query_decl::lowering::UniqueDecl::#ctor(&[#at])));
+                continue;
+            }
+            index_forms.push((key, *form));
+        }
+        if (custom_name.is_some() || handle.is_some()) && index_forms.len() != 1 {
+            let span = handle
+                .as_ref()
+                .map(|(_, s)| *s)
+                .or_else(|| custom_name.as_ref().map(|(_, s)| *s))
+                .unwrap_or_else(|| ident.span());
+            return Err(Error::new(
+                span,
+                "`name` and `handle` require exactly one index form in `#[worth(index(...))]`",
+            ));
+        }
+        if let Some((_, _, span)) = &partition
+            && !index_forms.iter().any(|(k, _)| k == "spatial")
+        {
+            return Err(Error::new(
+                *span,
+                "`partition` qualifies `spatial`; declare `index(spatial, partition = ..)`",
+            ));
+        }
+        for (key, form) in index_forms {
+            let name = match &custom_name {
+                Some((custom, _)) => custom.clone(),
+                None => format!("{row}.{field}.{key}"),
             };
-            let name = format!("{row}.{field}.{key}");
-            declared.indexes.push(quote! {
+            let ctx = InlineFormCtx {
+                at,
+                ty: &ty,
+                fields,
+                partition: partition.as_ref(),
+            };
+            let (kind, probe_ty, lower_probe, helpers) =
+                lower_inline_form(&key, form, &ctx, &modifier)?;
+            let decl_tokens = quote! {
                 ::worth_query_decl::lowering::IndexDecl::new(#name, #row, ::worth_query_decl::lowering::IndexKind::#kind)
-            });
+            };
+            declared.indexes.push(decl_tokens.clone());
+            if let (Some((handle_ident, _)), Some((entity_ident, vis))) = (&handle, owner) {
+                let helper_impl = if helpers.is_empty() {
+                    TokenStream::new()
+                } else {
+                    quote! {
+                        #[allow(dead_code)]
+                        impl #handle_ident {
+                            #helpers
+                        }
+                    }
+                };
+                declared.handles.extend(quote! {
+                    #vis struct #handle_ident;
+                    impl ::worth_query_decl::lowering::WorthIndex for #handle_ident {
+                        type On = #entity_ident;
+                        type Probe = #probe_ty;
+                        const INDEX: ::worth_query_decl::lowering::IndexDecl = #decl_tokens;
+                        fn lower_probe(probe: Self::Probe) -> ::core::result::Result<::worth_query_decl::lowering::RawIndexProbe, ::worth_query_decl::Error> {
+                            #lower_probe
+                        }
+                    }
+                    #helper_impl
+                    impl ::worth_query_decl::__macro::InlineIndexOf<#entity_ident> for #handle_ident {}
+                    impl<P> ::worth_query_decl::__macro::ListedIn<P, ::worth_query_decl::lowering::Index> for #handle_ident
+                    where
+                        #entity_ident: ::worth_query_decl::__macro::ListedIn<P, ::worth_query_decl::lowering::Entity>,
+                    {
+                        type Part = <#entity_ident as ::worth_query_decl::__macro::ListedIn<P, ::worth_query_decl::lowering::Entity>>::Part;
+                        type At = <#entity_ident as ::worth_query_decl::__macro::ListedIn<P, ::worth_query_decl::lowering::Entity>>::At;
+                    }
+                });
+            }
         }
         if let Some(slot) = fields.get_mut(index)
             && slot.attrs.flag("valid_until")?
@@ -210,4 +265,124 @@ pub(crate) fn take(row: &str, fields: &mut [Field], entity: bool) -> Result<Fiel
         }
     }
     Ok(declared)
+}
+
+struct InlineFormCtx<'a> {
+    at: u16,
+    ty: &'a syn::Type,
+    fields: &'a [Field],
+    partition: Option<&'a (u16, syn::Type, proc_macro2::Span)>,
+}
+
+fn lower_inline_form<'a>(
+    key: &str,
+    form: &Entry,
+    ctx: &InlineFormCtx<'_>,
+    modifier: &impl Fn(&str) -> Option<&'a Entry>,
+) -> Result<(TokenStream, TokenStream, TokenStream, TokenStream)> {
+    let (at, ty, fields, partition) = (ctx.at, ctx.ty, ctx.fields, ctx.partition);
+    match (key, &form.value) {
+        ("ordered", Value::Flag) => {
+            let key_ty = quote!(#ty);
+            Ok((
+                quote!(Ordered { fields: &[#at] }),
+                quote!(::worth_query_decl::lowering::OrderedProbe<#ty>),
+                quote!(::worth_query_decl::lowering::lower_ordered_probe(probe)),
+                ordered_helpers(&key_ty),
+            ))
+        }
+        ("interval", Value::Path(end)) => {
+            let end = position(fields, end)?;
+            Ok((
+                quote!(Interval { start: #at, end: #end }),
+                quote!(#ty),
+                quote!(::worth_query_decl::lowering::lower_interval_probe(probe)),
+                quote!(pub fn stab(point: #ty) -> #ty { point }),
+            ))
+        }
+        ("spatial", Value::Flag) => {
+            let area = quote!(const {
+                ::core::assert!(
+                    <#ty as ::worth_query_decl::lowering::FieldType>::SHAPE.spatial_dimensions().is_some(),
+                    "a spatial index keys a SpatialBox<D> field"
+                );
+                #at
+            });
+            match partition {
+                Some((p_at, p_ty, _)) => Ok((
+                    quote!(Spatial {
+                        field: #area,
+                        partition: ::core::option::Option::Some(const {
+                            ::core::assert!(
+                                <#p_ty as ::worth_query_decl::lowering::FieldType>::SHAPE.is_key()
+                                    && <#p_ty as ::worth_query_decl::lowering::FieldType>::SHAPE.kind().is_ordered(),
+                                "a spatial partition requires an equality key"
+                            );
+                            #p_at
+                        })
+                    }),
+                    quote!((#p_ty, #ty)),
+                    quote!(::worth_query_decl::lowering::lower_partitioned_spatial_probe(probe)),
+                    quote!(pub fn overlapping_in(partition: #p_ty, area: #ty) -> (#p_ty, #ty) { (partition, area) }),
+                )),
+                None => Ok((
+                    quote!(Spatial { field: #area, partition: ::core::option::Option::None }),
+                    quote!(#ty),
+                    quote!(::worth_query_decl::lowering::lower_spatial_probe(probe)),
+                    quote!(pub fn overlapping(area: #ty) -> #ty { area }),
+                )),
+            }
+        }
+        ("multikey", Value::Flag) => {
+            let elem = quote!(<#ty as ::worth_query_decl::lowering::MultikeyField>::Element);
+            Ok((
+                quote!(Each { field: #at, keys: ::worth_query_decl::lowering::ElementKeys::of::<#ty>() }),
+                quote!(::worth_query_decl::lowering::SetProbe<#elem>),
+                quote!(::worth_query_decl::lowering::lower_set_probe(probe)),
+                set_helpers(&elem),
+            ))
+        }
+        ("multikey", Value::Path(extractor)) => {
+            let elem = quote!(<#extractor as ::worth_query_decl::WorthExtractor>::Key);
+            Ok((
+                quote!(Postings { field: #at, extractor: ::worth_query_decl::lowering::ExtractorDecl::of::<#extractor>() }),
+                quote!(::worth_query_decl::lowering::SetProbe<#elem>),
+                quote!(::worth_query_decl::lowering::lower_set_probe(probe)),
+                set_helpers(&elem),
+            ))
+        }
+        ("bm25", Value::Flag | Value::Path(_)) => {
+            let extractor = match &form.value {
+                Value::Path(extractor) => {
+                    quote!(::core::option::Option::Some(::worth_query_decl::lowering::ExtractorDecl::of::<#extractor>()))
+                }
+                Value::Flag
+                | Value::Str(_)
+                | Value::Int(_)
+                | Value::Paths(_)
+                | Value::GlobalBarrier(_)
+                | Value::Partitioned(..)
+                | Value::Float(_)
+                | Value::Call(_)
+                | Value::List(_) => quote!(::core::option::Option::None),
+            };
+            let rank = match modifier("ties") {
+                Some(ties) => {
+                    let tie = position(fields, ties.path()?)?;
+                    quote!(RelevanceThen { field: #tie })
+                }
+                None => quote!(Relevance),
+            };
+            Ok((
+                quote!(Bm25 { fields: &[#at], extractor: #extractor, rank: ::worth_query_decl::lowering::RankOrder::#rank }),
+                quote!(::worth_query_decl::lowering::NoProbe),
+                quote!(match probe {}),
+                TokenStream::new(),
+            ))
+        }
+        _ => Err(Error::new(
+            form.span(),
+            format!("unknown index form `{key}`; a field declares: {FORMS}"),
+        )),
+    }
 }

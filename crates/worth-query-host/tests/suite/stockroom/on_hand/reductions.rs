@@ -14,7 +14,7 @@ fn draft_hides_restricted_sums_even_for_an_empty_bucket() -> Result<(), Error> {
     let read = |actor: &Session<Inventory>, adjustment: bool| {
         actor
             .act(Run::fresh(actor.principal(), Post {}), |draft, _| {
-                let at = worth_query_decl::GroupRef::<ByBin>::new(warehouse, (7,));
+                let at = worth_query_decl::lowering::GroupRef::<ByBin>::new(warehouse, (7,));
                 if adjustment {
                     draft.staged_total::<Adjustments>(&at)
                 } else {
@@ -62,7 +62,7 @@ fn a_carried_badge_tracks_entering_and_departing_deadlines() -> Result<(), Error
     let (s, owner) = setup(&home)?;
     receipt(&s, owner, 1_000_004)?;
     let mut display = s.live_display()?;
-    let mut question = DisplayQuestion::<ReorderBadge>::new();
+    let mut question = DisplayQuestion::<Inventory, ReorderBadge>::new();
     let mut starts = 0;
     let mut show = |end| -> Result<(), Error> {
         let offer = offered(&mut display);
@@ -119,7 +119,7 @@ fn large_groups_keep_complete_evidence_for_display_memo_and_draft() -> Result<()
     })?
     .executed()?;
     let mut display = s.live_display()?;
-    let mut question = DisplayQuestion::<ReorderBadge>::new();
+    let mut question = DisplayQuestion::<Inventory, ReorderBadge>::new();
     let offer = offered(&mut display);
     question.want(offer.shown(), warehouse, |_, below, _| {
         assert!(!below);
@@ -184,7 +184,7 @@ fn a_public_reduction_keeps_sensitive_member_deadlines_private() -> Result<(), E
                 })
             })?
             .executed()?;
-        let at = worth_query_decl::GroupRef::<Reservations>::new(warehouse, (7,));
+        let at = worth_query_decl::lowering::GroupRef::<Reservations>::new(warehouse, (7,));
         let observe = |viewer: &Session<Inventory>, wake| -> Result<Vec<u8>, Error> {
             let mut display = viewer.live_display()?;
             let offer = offered(&mut display);
@@ -249,8 +249,8 @@ fn a_draft_reads_the_entire_tuple_before_and_after_a_move() -> Result<(), Error>
     let (s, owner) = setup(&home)?;
     let row = insert(&s, owner, 9, 5)?;
     insert(&s, owner, 10, 11)?;
-    let from = worth_query_decl::GroupRef::<Receipts>::new(owner, (7, 9));
-    let to = worth_query_decl::GroupRef::<Receipts>::new(owner, (7, 10));
+    let from = worth_query_decl::lowering::GroupRef::<Receipts>::new(owner, (7, 9));
+    let to = worth_query_decl::lowering::GroupRef::<Receipts>::new(owner, (7, 10));
     s.act(Run::fresh(s.principal(), Post {}), |d, _| {
         let total = d.staged_total::<ByReceipt>(&from)?;
         assert_eq!((total.count(), total.sum()), (1, 5));

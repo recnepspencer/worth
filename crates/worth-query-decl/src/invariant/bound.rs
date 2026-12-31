@@ -10,7 +10,8 @@ use super::rows::{ScopeRows, StoredRow};
 use super::rule::decide;
 use super::scope::{ChangedKey, InvariantScope, Scope};
 use super::{RuleChanges, RuleDecl, RuleInput, Violation, Watch};
-use crate::{decl::EntityDecl, Error, WorthEntity};
+use crate::decl::WorthEntity;
+use crate::{decl::EntityDecl, Error};
 
 /// A changed-row rule ([`RuleDecl::changes`]) whose decision each home
 /// binds: `HomeBuilder::bind_changes::<Self>(..)`. Declare it with
@@ -28,7 +29,7 @@ pub trait WorthBoundChangeRule: 'static {
     const READS: &'static [EntityDecl] = &[];
 }
 
-/// A scoped invariant ([`crate::WorthInvariant`]) whose check each home
+/// A scoped invariant ([`crate::invariant::WorthInvariant`]) whose check each home
 /// binds: `HomeBuilder::bind_invariant::<Self>(..)`. Declare it with
 /// `impl WorthRule for I { const RULE: RuleDecl = RuleDecl::bound_invariant::<I>(); }`
 /// and list it in the program's `rules`. A refusal's message reaches the

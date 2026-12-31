@@ -12,5 +12,5 @@ note: required by a bound in `output`
   |     fn output<W: SettledProducer>(
   |        ------ required by a bound in this associated function
   |         &self,
-  |         subject: impl worth_query_decl::SubjectRef<P, Subject = W::Subject>,
-  |                                                       ^^^^^^^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::output`
+  |         subject: impl SubjectRef<P, Subject = W::Subject>,
+  |                                     ^^^^^^^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::output`

@@ -11,8 +11,9 @@ use super::plan::{install_unique_probes, QueryAccessPlan};
 use crate::filter::ExpressionFilter;
 use crate::{
     decl::ActionWrite, decl::EntityDecl, decl::IndexDecl, decl::IndexKind, decl::ParamOp,
-    decl::ProducerDecl, decl::QueryDecl, row::FieldDecl, row::FieldId, Comparison, Error,
+    decl::ProducerDecl, decl::QueryDecl, row::FieldDecl, row::FieldId, Error,
 };
+use worth_authz::Comparison;
 
 /// What assembly resolved of one query: its admitted filter, and how its
 /// rows are found.

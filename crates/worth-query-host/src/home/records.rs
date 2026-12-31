@@ -3,7 +3,8 @@
 //! scanned in key order through `KeyedRecords`.
 
 use worth_home::{keyed_record_write, PublicationWrite, RecordKey, RecordPage};
-use worth_query_decl::{lowering::Permanent, lowering::RowScope, WorthRecord};
+use worth_query_decl::lowering::WorthRecord;
+use worth_query_decl::{lowering::Permanent, lowering::RowScope};
 use worth_relational::{keyed_record_key, RowKey, Tx};
 use worth_value::{Timestamp, Value};
 
@@ -175,19 +176,22 @@ pub(crate) fn governance_record_write<R: WorthRecord<Expiry = Permanent>>(
 impl<P, const WRITE: bool> super::GovernanceTx<'_, P, WRITE> {
     /// The id at `ordinal` in the effects of the commit that last wrote
     /// this record. Use only with a position saved by that same write.
-    pub fn record_effect_id<R: worth_query_decl::WorthRecord>(
+    pub fn record_effect_id<R: worth_query_decl::lowering::WorthRecord>(
         &self,
-        key: &[Value],
+        key: &R::Key,
         ordinal: u64,
     ) -> Result<u64, Error>
     where
-        P: worth_query_decl::Declares<worth_query_decl::Record, R>,
+        P: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Record, R>,
     {
         let home = self.durable(R::ROW_NAME)?;
         let ordinal = u16::try_from(ordinal).map_err(|_| corrupt("effect ordinal"))?;
-        Ok(self
-            .tx
-            .keyed_record_effect_id(&program_space(&home), &home.key_bytes(key)?, ordinal)?)
+        let encoded = R::encode_record_key(key)?;
+        Ok(self.tx.keyed_record_effect_id(
+            &program_space(&home),
+            &home.key_bytes(&encoded)?,
+            ordinal,
+        )?)
     }
 
     /// A dispatch on a still-present origin, in this governance snapshot.

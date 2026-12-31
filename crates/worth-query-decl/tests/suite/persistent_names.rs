@@ -1,6 +1,7 @@
 //! Persistent name roles keep the explicit tags they are declared with:
 //! the tag, not the variant's position, is what a stored name holds.
 
+use worth_query_decl::lowering::WorthNameRole as _;
 use worth_query_decl::WorthNameRole;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]

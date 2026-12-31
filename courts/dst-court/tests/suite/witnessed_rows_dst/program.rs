@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 use worth_query_host::{Below, Home, HomeConfig, RamDisk, RamMedia, Reached};
 
@@ -46,7 +47,7 @@ pub struct Inner {}
 #[worth(name = "works.supplied", from = Member, to = Recipe, max_out = 1, cross_context)]
 pub struct Supplied {}
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "works.members", on = Member, ordered(container))]
 pub struct Members;
 
@@ -61,7 +62,7 @@ pub struct Placed {
     pub area: SpatialBox<3>,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "works.areas", on = Placed, spatial(root; area))]
 pub struct Areas;
 
@@ -125,9 +126,11 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Works;
-    name: "works.program", entities: [Container, Root, Member, Recipe],
-    relations: [Inner, Supplied], indexes: [Members, Areas], settled: [Placed, Close],
-    path_producers: [Place], pair_producers: [FindClose], actions: [Edit],
+    name: "works.program",
+
+
+
+    declare: [FindClose, Members, Areas, Container, Root, Member, Recipe, Placed, Close, Edit, Place, Inner, Supplied],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

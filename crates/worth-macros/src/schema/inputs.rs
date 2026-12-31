@@ -62,7 +62,7 @@ pub(super) fn pair_names(fields: &mut [Field], emitted: bool) -> Result<()> {
                 let [gate] = gates.as_slice() else {
                     return Err(Error::new(entry.span(), syntax));
                 };
-                quote!(::worth_query_decl::lowering::OnBroken::Block(<#gate as ::worth_query_decl::WorthReferenceGate>::NAME))
+                quote!(::worth_query_decl::lowering::OnBroken::Block(<#gate as ::worth_query_decl::lowering::WorthReferenceGate>::NAME))
             }
             Value::Flag
             | Value::Str(_)
@@ -79,7 +79,7 @@ pub(super) fn pair_names(fields: &mut [Field], emitted: bool) -> Result<()> {
             let pos = usize::from(position(fields, via.path()?)?);
             let link = fields
                 .get(pos)
-                .filter(|f| f.attrs.has("link"))
+                .filter(|f| f.attrs.has("link") || f.fk_link.is_some())
                 .ok_or_else(|| {
                     Error::new(
                         via.span(),
@@ -142,7 +142,7 @@ pub(super) fn new_entity(
         let (name, ty, visibility) = (&field.ident, &field.ty, &field.vis);
         if field.attrs.has("derived") || field.standing_for.is_some() {
             values.push(
-                quote!(#name: <#ty as ::worth_query_decl::FieldType>::derived_placeholder()?),
+                quote!(#name: <#ty as ::worth_query_decl::lowering::FieldType>::derived_placeholder()?),
             );
         } else {
             members.push(quote!(#visibility #name: #ty));
@@ -195,7 +195,7 @@ pub(super) fn pending(
         }
         let (name, ty, visibility) = (&field.ident, &field.ty, &field.vis);
         let handle = crate::fields::constant(name);
-        if field.attrs.has("link") {
+        if field.attrs.has("link") || field.fk_link.is_some() {
             members.push(
                 quote!(#visibility #name: <#ty as ::worth_query_decl::__macro::__LinkField>::Input),
             );
@@ -223,6 +223,6 @@ pub(super) fn pending(
             }
         },
         quote!(::worth_query_decl::lowering::Emitted),
-        quote!(.emitted(<#key as ::worth_query_decl::WorthKey>::KEY,#wide)),
+        quote!(.emitted(<#key as ::worth_query_decl::lowering::WorthKey>::KEY,#wide)),
     ))
 }

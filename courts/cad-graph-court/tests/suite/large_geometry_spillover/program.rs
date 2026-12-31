@@ -10,7 +10,7 @@ use std::sync::Arc;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
     RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthBinaryValue,
-    WorthEntity, WorthManagedIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
+    WorthEntity, WorthIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, CursorKey, DirectoryMode, Error, Grant, GrantTarget, Home, HomeBuilder, HomeConfig,
@@ -84,7 +84,7 @@ pub struct PartSheet {
     pub sheet: InlineBytes<{ 16 << 10 }>,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "cad.cuts_by_name", on = WrapCutFeature, ordered(name))]
 pub struct CutsByName;
 
@@ -128,13 +128,12 @@ worth_program! {
     pub struct Parts;
     name: "cad.parts",
     version: 1,
-    entities: [SweepFeature, WrapCutFeature, PartNote, Quote, AssemblyPart, PartSheet],
-    indexes: [CutsByName],
-    queries: [Quotes],
-    actions: [Edit],
-    naming: [CutNames],
-    producers: [SweepSolver, WrapCutSolver],
-    abilities: [Operations],
+
+
+
+
+
+    declare: [CutsByName, SweepFeature, WrapCutFeature, PartNote, Quote, AssemblyPart, PartSheet, Operations, SweepSolver, WrapCutSolver, Edit, CutNames, Quotes],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

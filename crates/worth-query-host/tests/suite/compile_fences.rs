@@ -42,7 +42,10 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 166] = [
+const CHECK_ONLY_UI_FILES: [&str; 169] = [
+    "typed_probe_wrong_key.rs",
+    "typed_record_wrong_key.rs",
+    "typed_approval_wrong_subject.rs",
     "witnessed_field_cannot_call_exists.rs",
     "platform_record_authority.rs",
     "platform_grant_cannot_be_forged.rs",

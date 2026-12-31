@@ -58,7 +58,9 @@ struct Assign {}
 
 worth_program! {
     struct Cell;
-    name: "cell.program", entities: [Worker], actions: [Assign], observed: [Health, Label],
+    name: "cell.program",
+
+    declare: [Health, Label, Worker, Assign],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

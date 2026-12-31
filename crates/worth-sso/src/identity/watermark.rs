@@ -18,7 +18,8 @@ use crate::{
 };
 use std::time::Duration;
 use worth_net::{ProjectionStream, WorthNetServer};
-use worth_query_decl::{InlineBytes, ScopeKey, Timestamp, Writes};
+use worth_query_decl::lowering::Writes;
+use worth_query_decl::{InlineBytes, ScopeKey, Timestamp};
 use worth_query_host::{
     Draft, DriverOutcome, HomeWorker, MissedTicks, ReconcileOutcome, RecordKey, Temporal, TickSpan,
 };

@@ -4,11 +4,14 @@ use crate::{
     FundProgram, MathError, RiskRefusal, VarInput, VarScenarioSlice, VarSpec, VarSummary,
 };
 use worth_jobs::{
-    AdmissionMode, FamilyLimits, JobId, JobLimits, JobOptions, StagingPolicy, WorthJob,
+    AdmissionMode, FamilyAnswer, FamilyLimits, JobId, JobLimits, JobOptions, PartLayout,
+    StagingPolicy, WorthJob,
 };
 use worth_query_decl::*;
 use worth_query_host::{
-    AnswerRejection, ChargedBytes, Demanded::Refused, Error, HomeBuilder, Run, Session,
+    decode_admitted, AnswerRejection, ChargedBytes, Confined, DecodeBudget,
+    Demanded::{self, Refused},
+    Error, Run, Session, UploadedParts, Work,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
@@ -23,7 +26,7 @@ pub struct Calibration {
 #[derive(WorthEntity)]
 #[worth(name = "fund.scenario")]
 pub struct Scenario {
-    #[worth(link = ScenarioBook)]
+    #[worth(fk(name = "fund.scenario_book", on_delete = block))]
     pub book: EntityRef<Book>,
     pub calibration: Option<BlobField<Calibration>>,
     pub paths: u32,
@@ -31,15 +34,6 @@ pub struct Scenario {
     pub horizon: u32,
     pub seed: u64,
 }
-#[derive(worth_query_decl::WorthRelation)]
-#[worth(
-    name = "fund.scenario_book",
-    from = Scenario,
-    to = Book,
-    max_out = 1,
-    on_delete = block
-)]
-pub struct ScenarioBook;
 
 #[derive(Clone, Debug, WorthBinaryValue)]
 #[worth(name = "fund.mandate")]
@@ -76,16 +70,59 @@ impl Mandate {
         })
     }
 }
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(
+
+#[worth_query_host::recipe(
     name = "fund.var",
-    question = EntityRef<Scenario>,
-    output = Mandate,
-    refusal = RiskRefusal,
-    reads(Scenario::{BOOK, CALIBRATION, PATHS, BUCKETS, HORIZON, SEED}, Book::DESK),
-    memo(Scenario::BOOK, Scenario::CALIBRATION, Scenario::PATHS, Scenario::BUCKETS, Scenario::HORIZON, Scenario::SEED, Book::DESK)
+    reads(Scenario::{BOOK, CALIBRATION, PATHS, BUCKETS, HORIZON, SEED}, Book::DESK)
 )]
-pub struct VarQuestion;
+pub fn var_question(
+    r: &Confined<'_, FundProgram, VarQuestion>,
+    id: &EntityRef<Scenario>,
+) -> Result<Mandate, Demanded<RiskRefusal>> {
+    let missing = Refused(RiskRefusal::Missing);
+    let book = r
+        .field(*id, Scenario::BOOK)?
+        .present()
+        .ok_or_else(|| missing.clone())?;
+    let exposure = r
+        .output::<BookExposure>(book)?
+        .ok_or_else(|| missing.clone())?;
+    let source = r
+        .field(*id, Scenario::CALIBRATION)?
+        .present()
+        .flatten()
+        .ok_or_else(|| missing.clone())?;
+    let model = r
+        .open_blob(*id, Scenario::CALIBRATION, 256, |reader| {
+            let mut bytes = Vec::new();
+            reader
+                .read_to_end(&mut bytes)
+                .map_err(|_| Error::NotFound(id.id()))?;
+            Ok(decode_admitted(&bytes, DecodeBudget::STORED)?)
+        })?
+        .ok_or_else(|| missing.clone())?;
+    let q = Mandate {
+        model,
+        source,
+        exposure: exposure.net_cents,
+        paths: r
+            .field(*id, Scenario::PATHS)?
+            .present()
+            .ok_or_else(|| missing.clone())?,
+        buckets: r
+            .field(*id, Scenario::BUCKETS)?
+            .present()
+            .ok_or_else(|| missing.clone())?,
+        horizon: r
+            .field(*id, Scenario::HORIZON)?
+            .present()
+            .ok_or_else(|| missing.clone())?,
+        seed: r.field(*id, Scenario::SEED)?.present().ok_or(missing)?,
+    };
+    q.input().map_err(|_| Refused(RiskRefusal::Invalid))?;
+    Ok(q)
+}
+
 #[derive(WorthEntity)]
 #[worth(name = "fund.var_run", answers = VarQuestion)]
 pub struct VarRun {
@@ -110,6 +147,27 @@ impl FamilyAnswer for VarRun {
         Ok((0..q.buckets)
             .map(|bucket| ((q.horizon, bucket), ()))
             .collect())
+    }
+}
+#[worth_query_host::admit(for = VarRun)]
+pub fn admit_var_run(
+    q: &Mandate,
+    summary: &VarSummary,
+    parts: &UploadedParts<'_, VarRun>,
+    work: &Work,
+) -> Result<(), AnswerRejection<RiskRefusal>> {
+    let invalid = || AnswerRejection::refused(RiskRefusal::Invalid);
+    let input = q.input().map_err(|_| invalid())?;
+    let mut slices = Vec::new();
+    for (key, _) in parts.entries() {
+        slices.push(parts.open(key, work)?.ok_or_else(invalid)?);
+    }
+    match verify_var_result(&input, summary, &slices, &mut |units| {
+        work.charge(units, ChargedBytes::ZERO)
+    }) {
+        Ok(()) => Ok(()),
+        Err(AdmissionError::Refused(_)) => Err(invalid()),
+        Err(AdmissionError::Stopped(stop)) => Err(stop.into()),
     }
 }
 
@@ -151,11 +209,11 @@ impl WorthJob for ComputeIntradayVarJob {
 }
 
 #[derive(WorthAction)]
-#[worth(name = "fund.calibrate", writes(Scenario, ScenarioBook))]
-pub struct Calibrate {}
+#[worth(name = "fund.calibrate", writes(Scenario))]
+pub struct Calibrate;
 #[derive(WorthAction)]
 #[worth(name = "fund.request", writes(VarRun, worth_jobs::JobRun), effect = external)]
-pub struct RequestVar {}
+pub struct RequestVar;
 
 pub fn request_var(
     jobs: &worth_jobs::JobHost<FundProgram>,
@@ -165,7 +223,7 @@ pub fn request_var(
     mode: VarMode,
 ) -> Result<(EntityRef<VarRun>, JobId), worth_jobs::Error> {
     Ok(
-        s.try_act::<_, _, worth_jobs::Error>(Run::fresh(scenario, RequestVar {}), |d, _| {
+        s.try_act::<_, _, worth_jobs::Error>(Run::fresh(scenario, RequestVar), |d, _| {
             let asked = d.request_answer::<VarRun>(scenario)?;
             let id = match mode {
                 VarMode::Intraday => jobs.dispatch::<ComputeIntradayVarJob>(d, &asked, options)?,
@@ -181,67 +239,4 @@ pub fn request_var(
 pub enum VarMode {
     Intraday,
     Staged,
-}
-
-pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProgram> {
-    builder
-        .recipe::<VarQuestion>(|r, id| {
-            let missing = Refused(RiskRefusal::Missing);
-            let book = r
-                .field(*id, Scenario::BOOK)?
-                .present()
-                .ok_or_else(|| missing.clone())?;
-            let exposure = r
-                .output::<BookExposure>(book)?
-                .ok_or_else(|| missing.clone())?;
-            let source = r
-                .field(*id, Scenario::CALIBRATION)?
-                .present()
-                .flatten()
-                .ok_or_else(|| missing.clone())?;
-            let model = r
-                .open_blob(*id, Scenario::CALIBRATION, 256, |reader| {
-                    let mut bytes = Vec::new();
-                    reader
-                        .read_to_end(&mut bytes)
-                        .map_err(|_| Error::NotFound(id.id()))?;
-                    Ok(decode_admitted(&bytes, DecodeBudget::STORED)?)
-                })?
-                .ok_or_else(|| missing.clone())?;
-            let q = Mandate {
-                model,
-                source,
-                exposure: exposure.net_cents,
-                paths: r
-                    .field(*id, Scenario::PATHS)?
-                    .present()
-                    .ok_or_else(|| missing.clone())?,
-                buckets: r
-                    .field(*id, Scenario::BUCKETS)?
-                    .present()
-                    .ok_or_else(|| missing.clone())?,
-                horizon: r
-                    .field(*id, Scenario::HORIZON)?
-                    .present()
-                    .ok_or_else(|| missing.clone())?,
-                seed: r.field(*id, Scenario::SEED)?.present().ok_or(missing)?,
-            };
-            q.input().map_err(|_| Refused(RiskRefusal::Invalid))?;
-            Ok(q)
-        })
-        .admit_answer::<VarRun>(|q, summary, parts, work| {
-            let invalid = || AnswerRejection::refused(RiskRefusal::Invalid);
-            let input = q.input().map_err(|_| invalid())?;
-            let mut slices = Vec::new();
-            for (key, _) in parts.entries() {
-                slices.push(parts.open(key, work)?.ok_or_else(invalid)?);
-            }
-            match verify_var_result(&input, summary, &slices, &mut |units| {
-                work.charge(units, ChargedBytes::ZERO)
-            }) {
-                Ok(()) => Ok(()),
-                Err(AdmissionError::Refused(_)) => Err(invalid()),
-                Err(AdmissionError::Stopped(stop)) => Err(stop.into()),
-            }
-        })
 }

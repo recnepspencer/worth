@@ -141,7 +141,6 @@ crates/worth-http/src/source.rs reference LiveStreamController
 crates/worth-http/src/source.rs source::LiveSource::new LiveStreamController next_posture_boundary on_dirty
 crates/worth-id/src/derive.rs reference KeyedRun
 crates/worth-jobs/src/basis.rs basis::Reviewed::stage RunKey
-crates/worth-macros/src/program.rs program::expand observed
 crates/worth-net/src/client.rs client::WorthNetClient::report report
 crates/worth-net/src/client.rs client::WorthNetClient::take_report_status ReportStatus
 crates/worth-net/src/client.rs reference ReportStatus
@@ -172,13 +171,6 @@ crates/worth-net/src/wire/report.rs reference ReportStatus
 crates/worth-net/src/wire/report.rs wire::report::Packet ReportStatus
 crates/worth-net/src/wire/report.rs wire::report::Packet::decode ReportStatus ReportStatus ReportStatus
 crates/worth-net/src/wire/report.rs wire::report::receipt ReportStatus ReportStatus ReportStatus ReportStatus
-crates/worth-query-decl/src/decl/action.rs decl::action::ActionDecl EffectPosture
-crates/worth-query-decl/src/decl/action.rs decl::action::ActionDecl::effect EffectPosture
-crates/worth-query-decl/src/decl/action.rs decl::action::ActionDecl::external_effect EffectPosture
-crates/worth-query-decl/src/decl/action.rs decl::action::ActionDecl::new EffectPosture
-crates/worth-query-decl/src/decl/action.rs decl::action::EffectPosture EffectPosture
-crates/worth-query-decl/src/decl/mod.rs reference EffectPosture
-crates/worth-query-decl/src/lib.rs reference EffectPosture
 crates/worth-query-host/src/config/mod.rs config::HomeConfig::effect_retry EffectRetry
 crates/worth-query-host/src/effects.rs effects::Home::dead_letters EffectRecord dead_letters dead_letters
 crates/worth-query-host/src/effects.rs effects::Home::drive_effects drive_effects drive_effects
@@ -318,9 +310,7 @@ crates/worth-query-host/src/session/watches.rs session::watches::Watches::shared
 crates/worth-query-host/src/write/act.rs write::act::act Keyed
 crates/worth-query-host/src/write/act.rs write::act::fresh CommitOutcome::Committed landed
 crates/worth-query-host/src/write/act.rs write::act::landed landed
-crates/worth-query-host/src/write/action.rs reference EffectPosture
 crates/worth-query-host/src/write/action.rs write::action::ActionRun::admit Keyed
-crates/worth-query-host/src/write/action.rs write::action::sends_effects EffectPosture
 crates/worth-query-host/src/write/keyed.rs reference KeyedOutcome KeyedRun RunKey
 crates/worth-query-host/src/write/keyed.rs write::keyed::RunKey RunKey
 crates/worth-query-host/src/write/keyed.rs write::keyed::RunKey::bind Keyed

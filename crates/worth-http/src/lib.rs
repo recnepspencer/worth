@@ -91,5 +91,6 @@ pub use tls::{post_quantum_provider, RecordLayer};
 #[cfg(feature = "http")]
 pub use wire::{WorthBin, WorthFrame};
 pub use worker::{Finished, Worker};
-pub use worth_query_decl::{Declares, Observed, Query, WorthProgram, WorthQuery};
+pub use worth_query_decl::lowering::{Declares, Observed, Query, WorthQuery};
+pub use worth_query_decl::WorthProgram;
 pub use worth_query_host::LiveStreamController;

@@ -12,7 +12,6 @@ use std::sync::Arc;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Rights,
     ScopeKey, SecretField, WorthAction, WorthBranch, WorthEntity, WorthProducer, WorthQuery,
-    WorthRelation,
 };
 use worth_query_host::{
     EffectIntent, EffectPayload, Home, HomeBuilder, HomeConfig, HomeId, ManualClock, RawBytes,
@@ -93,16 +92,15 @@ worth_program! {
     pub struct Vault;
     name: "dst.vault",
     version: 1,
-    entities: [Folder, Doc, Ledger],
-    relations: [FiledIn, Flagged],
-    queries: [Docs],
-    actions: [Edit, Notify, Book],
-    producers: [Weight], recipes: [Seen],
-    branches: [Release],
+
+
+
+
+    declare: [Release, Folder, Doc, Ledger, Weight, Edit, Notify, Book, Docs, Seen, FiledIn, Flagged],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new()
-            .inherit_through(FiledIn::RELATION.kind())
-            .deny_on_relation(Flagged::RELATION.kind(), Rights::of(&[Ability::Write]))
+            .inherit_through::<FiledIn>()
+            .deny_on_relation::<Flagged>(Rights::of(&[Ability::Write]))
     ),
 }
 

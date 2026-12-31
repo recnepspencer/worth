@@ -57,12 +57,12 @@ pub enum Tally {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="parts.total", question=Tally, output=u64, reads(Node::VALUE, Child::PARENT, Vault::LABEL), outgoing(Link), uses(Audit))]
+#[worth(name="parts.total", question=Tally, output=u64, reads(Node::VALUE, Child::PARENT, Vault::LABEL), outgoing(Link), uses(Audit), memo = none)]
 pub struct Total;
 
 /// A total that may be declined. It names no relation.
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="parts.audit", question=Handling, output=u64, refusal=TurnedDown, reads(Node::VALUE))]
+#[worth(name="parts.audit", question=Handling, output=u64, refusal=TurnedDown, reads(Node::VALUE), memo = none)]
 pub struct Audit;
 
 /// Links to count, and whether a refusal to is declined or taken for none.
@@ -75,7 +75,7 @@ pub struct Handling {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="parts.single", question=Tally, output=u64, reads(Node::VALUE))]
+#[worth(name="parts.single", question=Tally, output=u64, reads(Node::VALUE), memo = none)]
 pub struct Single;
 
 #[derive(WorthAction)]
@@ -92,8 +92,10 @@ pub struct Batch {}
 
 worth_program! {
     pub struct Parts;
-    name:"parts",entities:[Node,Child,Vault],relations:[Link],actions:[Batch],
-    recipes: [Total, Audit, Single],authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+    name:"parts",
+
+    declare: [Node,Child,Vault, Batch, Total, Audit, Single, Link],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 fn open(disk: &RamDisk) -> Home<Parts> {

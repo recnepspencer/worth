@@ -1,3 +1,4 @@
+use worth_query_decl::lowering::*;
 use worth_query_decl::lowering::{DetailPayload, IndexDecl, PairDecl, SettledKey};
 use worth_query_decl::*;
 
@@ -19,13 +20,13 @@ pub struct Part {
     pub secret_area: SpatialBox<2>,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "floor.areas", on = Part, spatial(zone; area))]
 pub struct Areas;
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "floor.secret_areas", on = Part, spatial(secret_area))]
 pub struct SecretAreas;
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "floor.zones", on = Part, ordered(zone))]
 pub struct Zones;
 
@@ -38,7 +39,7 @@ pub struct Near {
     #[worth(sensitive)]
     pub cost: Detailed<i64, Unpriced>,
 }
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "floor.near_by_left", on = Near, ordered(left))]
 pub struct NearByLeft;
 
@@ -66,8 +67,10 @@ pub struct FindClusters;
 
 worth_program! {
     pub struct Floor;
-    name: "floor.program", entities: [Part], indexes: [Areas, SecretAreas, Zones, NearByLeft],
-    settled: [Near, Cluster], pair_producers: [FindNear, FindClusters],
+    name: "floor.program",
+
+
+    declare: [FindNear, FindClusters, Areas, SecretAreas, Zones, NearByLeft, Part, Near, Cluster],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

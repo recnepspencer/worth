@@ -5,11 +5,14 @@
 //! the rows a path reaches only along a path it follows, and an ordinary row
 //! scope cannot read the prior image available to changed-row checks.
 
+use worth_query_decl::lowering::{
+    ChangedKey, Follow, FollowPath, Prior, Row, RuleDecl, Value, WorthEntity, WorthInvariant,
+    WorthRelation, WorthRow,
+};
 use worth_query_decl::{
     lowering::ChangedRow, lowering::FieldDecl, lowering::ProgramParts, lowering::RelationDecl,
-    lowering::StoredRow, ChangedKey, EntityId, Error, Follow, FollowPath, Prior, ProgramDecl, Row,
-    RuleDecl, Scope, ScopeKey, ScopeRows, Value, Violation, WorthEntity, WorthInvariant,
-    WorthRelation, WorthRow,
+    lowering::StoredRow, EntityId, Error, ProgramDecl, Scope, ScopeKey, ScopeRows, Violation,
+    WorthEntity,
 };
 
 use super::no_lookups;
@@ -120,12 +123,20 @@ along!(
 along!(
     6,
     "plan.first_hop_only",
-    [worth_query_decl::FollowPath::targets::<PartOf>().follow()]
+    [worth_query_decl::lowering::FollowPath::targets::<PartOf>().follow()]
 );
 
 /// Reads how a task stood before the movement.
 pub struct ReadsBefore;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for ReadsBefore {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for ReadsBefore {
     const NAME: &'static str = "plan.reads_before";
     type Entity = Task;
@@ -143,7 +154,7 @@ impl WorthInvariant for ReadsBefore {
     }
 }
 
-const ENTITIES: &[worth_query_decl::EntityDecl] =
+const ENTITIES: &[worth_query_decl::lowering::EntityDecl] =
     &[Task::ENTITY, Milestone::ENTITY, Project::ENTITY];
 const RELATIONS: &[RelationDecl] = &[
     BlockedBy::RELATION,

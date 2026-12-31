@@ -9,7 +9,8 @@
 use crate::record::RunState;
 use std::sync::Arc;
 
-use worth_query_decl::{Declares, Effect, EntityId, QuestionOf};
+use worth_query_decl::lowering::{Declares, Effect, QuestionOf};
+use worth_query_decl::EntityId;
 use worth_query_host::{Dispatch, DriverOutcome, HomeWorkerBuilder, Probe, ReconcileOutcome};
 
 use crate::host::Inner;

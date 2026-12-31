@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
+use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 use worth_query_host::{
     Acted, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia,
@@ -38,7 +39,7 @@ pub struct EquivPart {
 #[worth(name = "equiv.quad", subject = EquivPart, output = i64, reads(EquivPart::LOAD))]
 pub struct QuadLoad;
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "equiv.areas", on = EquivPart, spatial(area))]
 pub struct EquivAreas;
 
@@ -94,12 +95,9 @@ pub struct EquivEdit {}
 worth_program! {
     pub struct EquivProgram;
     name: "equiv.program",
-    entities: [EquivPart, EquivRoute, EquivStep],
-    indexes: [EquivAreas],
-    settled: [EquivClash],
-    producers: [QuadLoad, StepOrder],
-    pair_producers: [CheckClash],
-    actions: [EquivEdit],
+
+
+    declare: [CheckClash, EquivAreas, EquivPart, EquivRoute, EquivStep, EquivClash, QuadLoad, StepOrder, EquivEdit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

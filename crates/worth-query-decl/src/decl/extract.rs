@@ -6,13 +6,20 @@ use std::fmt;
 
 use worth_authz::FieldPolicy;
 use worth_id::{Derivation, Domain};
-use worth_value::{MergeLaw, Value};
+use worth_value::{MergeLaw, OrderedKey, Value};
 
+use crate::field::FieldType;
 use crate::{field::FieldShape, Error};
-use worth_value::ValueKind;
 
 /// The pure extraction function of a [`WorthExtractor`].
 pub type ExtractFn = fn(&[u8]) -> Result<Vec<Value>, Error>;
+
+fn lower_extract<X: WorthExtractor>(content: &[u8]) -> Result<Vec<Value>, Error> {
+    X::extract(content)?
+        .into_iter()
+        .map(FieldType::to_value)
+        .collect()
+}
 
 /// One extractor: its persisted identity and its function. Two extractors
 /// are the same when their name, version and key type agree. Changing what an
@@ -27,11 +34,15 @@ pub struct ExtractorDecl {
 
 impl ExtractorDecl {
     pub const fn of<X: WorthExtractor>() -> Self {
+        assert!(
+            !X::Key::SHAPE.is_optional() && X::Key::SHAPE.kind().is_ordered(),
+            "extractor keys must be required ordered field types"
+        );
         Self {
             name: X::NAME,
             version: X::VERSION,
-            key: X::KEY,
-            extract: X::extract,
+            key: X::Key::SHAPE,
+            extract: lower_extract::<X>,
         }
     }
 
@@ -141,16 +152,14 @@ impl fmt::Debug for ExtractorDecl {
 /// built afresh; it never reads a clock, randomness or other rows.
 // v2-guard: law-trait
 pub trait WorthExtractor: 'static {
+    /// The typed ordered key this extractor produces.
+    type Key: FieldType + OrderedKey;
     /// The persisted extractor name, such as `acme.trigrams`.
     const NAME: &'static str;
     const VERSION: u16 = 1;
-    /// The ordered output type. BM25 terms and ordinary text postings are text.
-    /// Change VERSION when changing the output type.
-    const KEY: FieldShape = FieldShape::stored(ValueKind::Text);
 
-    /// The keys (for a postings index) or terms (for a BM25 index, each a
-    /// text value) of `content`.
-    fn extract(content: &[u8]) -> Result<Vec<Value>, Error>;
+    /// The keys (for a postings index) or terms (for a BM25 index) of `content`.
+    fn extract(content: &[u8]) -> Result<Vec<Self::Key>, Error>;
 }
 
 /// How a BM25 index orders what it returns. Rank order is part of the

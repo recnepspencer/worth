@@ -9,10 +9,12 @@ use aws_lc_rs::hmac;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE, Engine as _};
 use http::StatusCode;
 use std::sync::Arc;
+use worth_query_decl::lowering::{
+    decode_admitted, encode_column, Action, Declares, DecodeBudget, Derivation, Entity, FieldRef,
+    WorthAction, WorthEntity,
+};
 use worth_query_decl::{
-    decode_admitted, encode_column, lowering::BlobSlot, lowering::WritableField,
-    lowering::WritesField, Action, Declares, DecodeBudget, Derivation, Entity, EntityRef, FieldRef,
-    WorthAction, WorthEntity, WorthProgram,
+    lowering::BlobSlot, lowering::WritableField, lowering::WritesField, EntityRef, WorthProgram,
 };
 use worth_query_host::{BlobUpload, BranchId, Domain, Run, Session, StagedBlobId};
 use zeroize::Zeroizing;
@@ -49,8 +51,8 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     ) -> Result<(), Error>
     where
         P: Declares<Entity, E> + Declares<Action, A>,
-        A: WorthAction<Basis = worth_query_decl::Latest>
-            + worth_query_decl::WorthRow
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+            + worth_query_decl::lowering::WorthRow
             + WritesField<E, I>,
         E: WorthEntity + WritableField<I> + 'static,
         F: BlobSlot + 'static,
@@ -95,8 +97,8 @@ impl Destination {
     ) -> Result<Payload, Error>
     where
         P: WorthProgram + Declares<Entity, E> + Declares<Action, A>,
-        A: WorthAction<Basis = worth_query_decl::Latest>
-            + worth_query_decl::WorthRow
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+            + worth_query_decl::lowering::WorthRow
             + WritesField<E, I>,
         E: WorthEntity + WritableField<I> + 'static,
         F: BlobSlot + 'static,

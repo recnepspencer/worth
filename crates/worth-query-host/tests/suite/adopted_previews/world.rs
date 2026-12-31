@@ -40,7 +40,10 @@ impl World {
     }
 }
 
-impl<P: Floor> World<P> {
+impl<P: Floor> World<P>
+where
+    P::Parts: worth_query_host::InstallParts<P>,
+{
     pub(super) fn with(config: HomeConfig) -> Self {
         let disk = RamDisk::new();
         let ran = Ran::default();
@@ -77,7 +80,10 @@ impl<P: Floor> World<P> {
     }
 
     /// The home closed and opened again, with nothing of it in memory.
-    pub(super) fn reopened<Q: Floor>(self) -> World<Q> {
+    pub(super) fn reopened<Q: Floor>(self) -> World<Q>
+    where
+        Q::Parts: worth_query_host::InstallParts<Q>,
+    {
         let Self {
             disk,
             home,

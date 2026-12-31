@@ -43,8 +43,8 @@ fn designers_world(recipe: u64) -> Vec<String> {
             let row = pin.view(state(part)).map(|v| (v.ready, v.derivation));
             seen.push(format!("{row:?}"));
         }
-        let probe = IndexProbe::overlapping(cube(0.0, 500.0)).unwrap();
-        seen.push(format!("{:?}", pin.probe::<Volumes>(&probe)));
+        let probe = cube(0.0, 500.0);
+        seen.push(format!("{:?}", pin.probe::<Volumes>(probe)));
     };
     observe(&designer);
     // The gate names the designer's own row and the projection it follows.

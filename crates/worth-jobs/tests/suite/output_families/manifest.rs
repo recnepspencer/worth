@@ -4,7 +4,7 @@ use super::{
     Field, Flawed, Parts, Quote, ReadPin, Run, Solve, Staging, Test, Tile, Tiles,
 };
 use crate::suite::formal_vectors::lean_vector;
-use worth_query_decl::Derivation;
+use worth_query_decl::lowering::Derivation;
 use worth_query_host::Domain;
 use worth_query_host::SnapshotRead;
 

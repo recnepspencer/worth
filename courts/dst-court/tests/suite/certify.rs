@@ -32,7 +32,7 @@ mod lens;
 mod told;
 
 use dst_court::{Rng, Trace};
-use worth_query_decl::{Declares, Entity, Query, WorthQuery};
+use worth_query_decl::lowering::{Declares, Entity, Query, WorthQuery};
 use worth_query_host::{DisclosureFingerprint, Home, MediaCounterSnapshot, Session};
 
 pub use coverage::Tally;

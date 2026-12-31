@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_decl::NoRefusal;
+use worth_query_decl::lowering::NoRefusal;
 use worth_query_host::SnapshotRead;
 use worth_query_host::Unproduced;
 
@@ -25,10 +25,10 @@ pub struct Finish;
 worth_program! {
     pub struct Pipeline;
     name:"layers.model",
-    entities:[Track,Booking,Span],
-    indexes:[Areas],
-    actions:[Edit],
-    producers:[Finish,MassProperties,Join,Mesh,Cells],
+
+
+
+    declare: [Areas, Track,Booking,Span, Finish,MassProperties,Join,Mesh,Cells, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -52,8 +52,8 @@ fn run_layers(count: u64) -> u64 {
     let sibling = |gate: Arc<Gate>, extra: u64| {
         move |r: &mut worth_query_host::ProducerReads<'_, Sibling>, id: EntityRef<Booking>| {
             let track = r.read_field(id, Booking::TRACK)?;
-            let probe = IndexProbe::overlapping(r.read_field(id, Booking::AREA)?).unwrap();
-            let hits = r.probe::<Areas>(track, &probe)?;
+            let probe = r.read_field(id, Booking::AREA)?;
+            let hits = r.probe::<Areas>(track, probe)?;
             gate.rendezvous(2);
             Ok::<_, Unproduced<NoRefusal>>(extra + hits.len() as u64)
         }
@@ -114,9 +114,10 @@ pub struct Right;
 worth_program! {
     pub struct Cycle;
     name:"layers.cycle",
-    entities:[Track,Booking],
-    actions:[Edit],
-    producers:[Right,Left],
+
+
+
+    declare: [Track,Booking, Right,Left, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -124,7 +125,7 @@ worth_program! {
 fn same_item_cycle_refuses_open_before_evaluation() {
     let opened = Home::<Cycle>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Booking::POSITION, |rank| {
-            worth_query_decl::Footprint::Keys(vec![rank])
+            worth_query_decl::lowering::Footprint::Keys(vec![rank])
         })
         .produce::<Left>(|_, _| unreachable!())
         .produce::<Right>(|_, _| unreachable!())
@@ -158,9 +159,10 @@ pub struct CopyAmount;
 worth_program! {
     pub struct SharedRank;
     name:"layers.shared",
-    entities:[Track,Booking,Reader],
-    actions:[Add],
-    producers:[CopyAmount,Amount],
+
+
+
+    declare: [Track,Booking,Reader, CopyAmount,Amount, Add],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -173,10 +175,10 @@ pub struct ReadPeer;
 worth_program! {
     pub struct PeerIndex;
     name:"layers.index",
-    entities:[Track,Booking,Reader,Span],
-    indexes:[Windows],
-    actions:[Add],
-    producers:[ReadPeer,ProjectSpan],
+
+
+
+    declare: [Windows, Track,Booking,Reader,Span, ReadPeer,ProjectSpan, Add],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -201,8 +203,8 @@ fn read_peer(indexed: bool, position: u64) -> Result<u64, Error> {
                 let track = r.read_field(id, Reader::TRACK)?;
                 // Consume the count alone, without any point read that
                 // could independently refuse an unordered hit.
-                let probe = IndexProbe::Stab(Value::Int(10));
-                return Ok(r.probe::<Windows>(track, &probe)?.len() as u64);
+                let probe = 10;
+                return Ok(r.probe::<Windows>(track, probe)?.len() as u64);
             }
             let source = r.read_field(id, Reader::SOURCE)?;
             Ok(r.output::<ProjectSpan>(source)?.unwrap())
@@ -243,9 +245,10 @@ pub struct Audit;
 worth_program! {
     pub struct Audits;
     name:"layers.audits",
-    entities:[Track,Booking],
-    actions:[Edit],
-    producers:[Audit],
+
+
+
+    declare: [Track,Booking, Audit, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -288,9 +291,10 @@ pub struct Hidden;
 worth_program! {
     pub struct FalsePrefix;
     name:"layers.false_prefix",
-    entities:[Track,Booking,Span],
-    actions:[Edit],
-    producers:[Hidden,Cells],
+
+
+
+    declare: [Track,Booking,Span, Hidden,Cells, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

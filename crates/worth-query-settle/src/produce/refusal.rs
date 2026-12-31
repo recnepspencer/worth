@@ -1,6 +1,6 @@
 //! What a producer callback returns when it has no output: evidence of its
 //! own refusal type, or the platform's stop. A stop is never evidence.
-use worth_query_decl::ProducerRefusal;
+use worth_query_decl::lowering::ProducerRefusal;
 use worth_relational::ProducerDefect;
 
 /// What the engine under a callback answers.
@@ -26,7 +26,7 @@ impl From<worth_exec::Error> for ProducerStop {
 
 /// Why a callback has no output.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Unproduced<R> {
+pub enum Unproduced<R = worth_query_decl::lowering::NoRefusal> {
     /// The producer's own answer: it has none for these inputs.
     Refused(R),
     Stopped(ProducerStop),

@@ -10,10 +10,11 @@
 //! is the shadow or a hand-written one claiming the sensor's declaration
 //! over other fields.
 
+use worth_query_decl::lowering::{EntityDecl, WorthEntity, WorthRow};
 use worth_query_decl::{
     lowering::DisclosedField, lowering::FieldDecl, lowering::Openness, worth_program,
-    BranchAuthorization, EntityDecl, Error as DeclError, InlineBytes, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthEntity, WorthQuery, WorthRow,
+    BranchAuthorization, Error as DeclError, InlineBytes, RebacPolicy, WorthAction,
+    WorthBinaryValue, WorthEntity, WorthQuery,
 };
 use worth_query_host::{Error, Home, Pace, RamDisk, RamMedia, Session};
 
@@ -103,7 +104,7 @@ pub enum Over {
 
 /// Counts rows of a query over the sensors; it reads no other table.
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "shadow.tally", question = Over, output = u64, reads(Sensor::RANK))]
+#[worth(name = "shadow.tally", question = Over, output = u64, reads(Sensor::RANK), memo = none)]
 pub struct Tally;
 
 #[derive(WorthAction)]
@@ -113,10 +114,9 @@ pub struct Record {}
 worth_program! {
     pub struct Station;
     name: "shadow.station",
-    entities: [Sensor],
-    queries: [Sensors, Shadows, Forgeries],
-    actions: [Record],
-    recipes: [Tally],
+
+
+    declare: [Sensor, Record, Sensors, Shadows, Forgeries, Tally],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

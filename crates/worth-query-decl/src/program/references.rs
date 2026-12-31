@@ -35,7 +35,8 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                 (false, Posture::Inferred) => {
                     content == References::None
                         && shape.target().is_none()
-                        && field.identity() != <crate::NameStanding as crate::FieldType>::IDENTITY
+                        && field.identity()
+                            != <crate::NameStanding as crate::field::FieldType>::IDENTITY
                 }
                 (false, Posture::Named(standing, scheme, policy, within)) => {
                     if !entity.is_some_and(|e| catalog.in_disclosure_class(e)) {
@@ -89,9 +90,9 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                         && output.standing_source() == Some(index)
                         && output.identity()
                             == if shape.is_optional() {
-                                <Option<crate::NameStanding> as crate::FieldType>::IDENTITY
+                                <Option<crate::NameStanding> as crate::field::FieldType>::IDENTITY
                             } else {
-                                <crate::NameStanding as crate::FieldType>::IDENTITY
+                                <crate::NameStanding as crate::field::FieldType>::IDENTITY
                             }
                         && catalog.parts.naming.contains(scheme)
                         && worth_authz::FieldPolicy::fed([shape.policy(), output.shape().policy()])

@@ -19,10 +19,10 @@ pub struct Segment {
     pub end: i64,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name="schedule.cover",on=Segment,interval(start,end))]
 pub struct Cover;
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name="schedule.times",on=Segment,ordered(start))]
 pub struct Times;
 
@@ -45,11 +45,9 @@ pub struct Segments;
 worth_program! {
     pub struct Schedule;
     name:"schedule",
-    entities:[Track,Booking,Inspection,Span,Segment,Marker],
-    indexes:[Windows,Starts,Cover,Times],
-    actions:[Edit],
-    producers:[Split,Inspect,Event],
-    queries:[Checks,Segments,Markers],
+
+
+    declare: [Windows,Starts,Cover,Times, Track,Booking,Inspection,Span,Segment,Marker, Split,Inspect,Event, Edit, Checks,Segments,Markers],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -57,7 +55,7 @@ fn split(
     r: &mut worth_query_host::ProducerReads<'_, Split>,
     id: EntityRef<Booking>,
     rows: &mut worth_query_host::RowSet<Split>,
-) -> Result<u64, worth_query_host::Unproduced<worth_query_decl::NoRefusal>> {
+) -> Result<u64, worth_query_host::Unproduced<worth_query_decl::lowering::NoRefusal>> {
     let position = r.read_field(id, Booking::POSITION)?;
     let start = r.read_field(id, Booking::START)?;
     if r.read_field(id, Booking::MARKER)? {
@@ -88,7 +86,7 @@ fn schedule(
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
     Home::<Schedule>::builder(RamMedia::new(disk), config().workers(policy))
         .footprint(Booking::POSITION, |rank| {
-            worth_query_decl::Footprint::Keys(vec![rank])
+            worth_query_decl::lowering::Footprint::Keys(vec![rank])
         })
         .produce_rows::<Split>(split)
         .produce_rows::<Inspect>(move |r, id, rows| {
@@ -100,14 +98,12 @@ fn schedule(
             }
             if time < 0 {
                 // One long segment each, so siblings would overlap if seen.
-                let hits = r.probe::<Cover>(track, &IndexProbe::Stab(Value::Int(time)))?;
+                let hits = r.probe::<Cover>(track, time)?;
                 let (start, end) = (-100, 0);
                 rows.put(Ordinal(0), NewSegment { start, end })?;
                 return Ok(hits.len() as u64);
             }
-            let count = r
-                .probe::<Windows>(track, &IndexProbe::Stab(Value::Int(time)))?
-                .len() as u64;
+            let count = r.probe::<Windows>(track, time)?.len() as u64;
             rows.put(
                 Ordinal(0),
                 NewSegment {
@@ -126,16 +122,16 @@ fn schedule(
             events.lock().unwrap().push(time as u64);
             let mut result = vec![r.rank()?.unwrap()];
             for query in [
-                IndexProbe::pred([Value::Int(time)]),
-                IndexProbe::succ([Value::Int(time)]),
+                worth_query_host::OrderedProbe::pred(time),
+                worth_query_host::OrderedProbe::succ(time),
             ] {
-                let hits = r.probe::<Times>(track, &query)?;
+                let hits = r.probe::<Times>(track, query)?;
                 result.push(match hits.first() {
                     Some(row) => r.read_field(*row, Segment::START)? as u64,
                     None => 0,
                 });
             }
-            let hits = r.probe::<Cover>(track, &IndexProbe::Stab(Value::Int(time + 1)))?;
+            let hits = r.probe::<Cover>(track, time + 1)?;
             result.push(hits.len() as u64);
             rows.put(Ordinal(0), NewMarker { time })?;
             Ok(result)

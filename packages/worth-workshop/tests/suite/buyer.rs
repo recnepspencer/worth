@@ -3,7 +3,8 @@
 //! challenges with a user-verified assertion over exactly the acceptance
 //! it authorizes.
 use worth_http::{WorthHttpServer, WorthProgram};
-use worth_query_decl::{encode_column, BoundedString, EntityId, WorthBinaryValue};
+use worth_query_decl::{BoundedString, EntityId, WorthBinaryValue};
+use worth_query_host::encode_column;
 use worth_query_host::{action_intent, FreshAuthProof, GrantTarget, RawBytes};
 use worth_sso::{step_up_challenge, IdentityHome, StepUpAssertion, SubjectId};
 use worth_workshop::{line_ref, AcceptPrice, StepUpIssuer};

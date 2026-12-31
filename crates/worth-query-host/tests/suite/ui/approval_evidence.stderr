@@ -1,23 +1,39 @@
-error[E0616]: field `proposal` of struct `worth_query_host::ActionPlan` is private
- --> tests/suite/ui/approval_evidence.rs:5:10
+error[E0277]: the trait bound `A: WorthAction` is not satisfied
+ --> tests/suite/ui/approval_evidence.rs:5:33
   |
-5 |     plan.proposal = other.proposal;
+5 | fn replace_digest<A>(plan: &mut ActionPlan<A>, other: ActionPlan<A>) {
+  |                                 ^^^^^^^^^^^^^ the trait `WorthAction` is not implemented for `A`
+  |
+note: required by a bound in `worth_query_host::ActionPlan`
+ --> src/write/run.rs
+  |
+  | pub struct ActionPlan<A: WorthAction> {
+  |                          ^^^^^^^^^^^ required by this bound in `ActionPlan`
+help: consider restricting type parameter `A` with trait `WorthAction`
+  |
+5 | fn replace_digest<A: worth_query_decl::lowering::WorthAction>(plan: &mut ActionPlan<A>, other: ActionPlan<A>) {
+  |                    +++++++++++++++++++++++++++++++++++++++++
+
+error[E0616]: field `proposal` of struct `worth_query_host::ActionPlan` is private
+ --> tests/suite/ui/approval_evidence.rs:6:10
+  |
+6 |     plan.proposal = other.proposal;
   |          ^^^^^^^^ private field
 
 error[E0616]: field `proposal` of struct `worth_query_host::ActionPlan` is private
- --> tests/suite/ui/approval_evidence.rs:5:27
+ --> tests/suite/ui/approval_evidence.rs:6:27
   |
-5 |     plan.proposal = other.proposal;
+6 |     plan.proposal = other.proposal;
   |                           ^^^^^^^^ private field
 
 error[E0616]: field `0` of struct `AnswerRef` is private
- --> tests/suite/ui/approval_evidence.rs:9:15
-  |
-9 |     reference.0 = row;
-  |               ^ private field
+  --> tests/suite/ui/approval_evidence.rs:10:15
+   |
+10 |     reference.0 = row;
+   |               ^ private field
 
 error[E0616]: field `row` of struct `CaseOutput` is private
-  --> tests/suite/ui/approval_evidence.rs:13:12
+  --> tests/suite/ui/approval_evidence.rs:14:12
    |
-13 |     output.row = row;
+14 |     output.row = row;
    |            ^^^ private field

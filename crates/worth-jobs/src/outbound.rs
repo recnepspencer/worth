@@ -12,8 +12,8 @@ use std::sync::Arc;
 use aws_lc_rs::hmac;
 use bytes::Bytes;
 use http::{HeaderMap, HeaderName, HeaderValue};
-use worth_query_decl::WorthEffect;
-use worth_query_decl::{Declares, Derivation, Effect};
+use worth_query_decl::lowering::WorthEffect;
+use worth_query_decl::lowering::{Declares, Derivation, Effect};
 use worth_query_host::{
     Dispatch, DriverOutcome, HomeWorkerBuilder, IdempotencyKey, ReconcileOutcome,
 };

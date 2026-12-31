@@ -6,12 +6,15 @@
 
 use std::num::NonZeroU8;
 
+use worth_query_decl::lowering::{
+    ApprovalRule, ApprovalTrigger, BranchGateDecl, BranchPolicyDecl, InvariantScope,
+    WorthAbilities, WorthBranch, WorthBranchPolicy, WorthEntity, WorthRow,
+};
 use worth_query_decl::{
     lowering::BranchPattern, lowering::BranchRuleDecl, lowering::FieldDecl, lowering::MergeLaw,
-    lowering::ProgramParts, worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString,
-    BranchAuthorization, BranchGateDecl, BranchPolicyDecl, BranchProtection, InvariantScope,
-    Landing, ProgramDecl, QuorumExpr, RebacPolicy, WorthAbilities, WorthBranch, WorthBranchPolicy,
-    WorthEntity, WorthRow,
+    lowering::ProgramParts, worth_program, Ability, BoundedString, BranchAuthorization,
+    BranchProtection, Landing, ProgramDecl, QuorumExpr, RebacPolicy, WorthAbilities, WorthBranch,
+    WorthEntity,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
@@ -52,6 +55,14 @@ const REPRICED: ApprovalRule =
 
 pub struct Release;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Release {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Release {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("shop.release", &[PRICED], &[REPRICED]);
 }
@@ -62,8 +73,10 @@ pub struct Main;
 
 worth_program! {
     pub struct Shop;
-    name: "shop", entities: [Item], abilities: [ShopAbility], branches: [Main],
-    policies: [Release],
+    name: "shop",
+
+
+    declare: [Release, Main, Item, ShopAbility],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -71,8 +84,8 @@ worth_program! {
 fn a_branch_rule_naming_a_policy_governs_its_branches_by_it() {
     let program = ProgramDecl::of::<Shop>().expect("the program assembles");
     let condition = program.manual_condition("shop.item", 1).unwrap();
-    let low = worth_query_decl::Value::Int(1);
-    let high = worth_query_decl::Value::Int(2);
+    let low = worth_query_decl::lowering::Value::Int(1);
+    let high = worth_query_decl::lowering::Value::Int(2);
     assert!(condition.escalates([Some(&low), Some(&high), Some(&low)]));
     assert!(!condition.escalates([Some(&low), Some(&low), Some(&high)]));
     assert!(program.gate("shop.release", "shop.priced").is_some());
@@ -183,7 +196,7 @@ fn a_gate_and_rule_sharing_a_name_and_two_same_named_policies_are_refused() {
 fn a_manual_condition_that_is_not_boolean_is_refused() {
     const PRICE: FieldDecl = Item::FIELDS[1].manual_when("ours + 1");
     const FIELDS: [FieldDecl; 3] = [Item::FIELDS[0], PRICE, Item::FIELDS[2]];
-    const ENTITY: worth_query_decl::EntityDecl = Item::ENTITY.fields(&FIELDS);
+    const ENTITY: worth_query_decl::lowering::EntityDecl = Item::ENTITY.fields(&FIELDS);
     const PARTS: ProgramParts = ProgramParts::new()
         .entities(&[ENTITY])
         .abilities(&[ShopAbility::ABILITIES]);
@@ -193,7 +206,8 @@ fn a_manual_condition_that_is_not_boolean_is_refused() {
 
 #[test]
 fn action_quorums_and_bypasses_validate_every_custom_ability() {
-    use worth_query_decl::{lowering::ActionDecl, lowering::ActionWrite, AbilityId, Error};
+    use worth_query_decl::lowering::AbilityId;
+    use worth_query_decl::{lowering::ActionDecl, lowering::ActionWrite, Error};
     const UNDECLARED: AbilityId = AbilityId::named("shop.unknown", "override");
     const UNKNOWN: QuorumExpr = QuorumExpr::AtLeast {
         count: NonZeroU8::MIN,

@@ -1,45 +1,53 @@
+warning: unused imports: `WorthComponents` and `WorthEntity`
+ --> tests/suite/ui/component_unowned.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthComponents, WorthEntity};
+  |                                  ^^^^^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0277]: the trait bound `Bin: ClassChild` is not satisfied
-  --> tests/suite/ui/component_unowned.rs:16:35
+  --> tests/suite/ui/component_unowned.rs:17:35
    |
-16 | #[worth(name = "stock.zone", of = Bin, joined_by(Lane))]
+17 | #[worth(name = "stock.zone", of = Bin, joined_by(Lane))]
    |                                   ^^^ unsatisfied trait bound
    |
 help: the trait `ClassChild` is not implemented for `Bin`
-  --> tests/suite/ui/component_unowned.rs:9:1
+  --> tests/suite/ui/component_unowned.rs:10:1
    |
- 9 | struct Bin { code: u64 }
+10 | struct Bin { code: u64 }
    | ^^^^^^^^^^
 
 error[E0277]: the trait bound `Bin: ClassChild` is not satisfied
-  --> tests/suite/ui/component_unowned.rs:15:10
+  --> tests/suite/ui/component_unowned.rs:16:10
    |
-15 | #[derive(WorthComponents)]
+16 | #[derive(WorthComponents)]
    |          ^^^^^^^^^^^^^^^ unsatisfied trait bound
    |
 help: the trait `ClassChild` is not implemented for `Bin`
-  --> tests/suite/ui/component_unowned.rs:9:1
+  --> tests/suite/ui/component_unowned.rs:10:1
    |
- 9 | struct Bin { code: u64 }
+10 | struct Bin { code: u64 }
    | ^^^^^^^^^^
    = note: this error originates in the derive macro `WorthComponents` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `Bin: ClassChild` is not satisfied in `ComponentRef<Zone>`
-  --> tests/suite/ui/component_unowned.rs:15:10
+  --> tests/suite/ui/component_unowned.rs:16:10
    |
-15 | #[derive(WorthComponents)]
+16 | #[derive(WorthComponents)]
    |          ^^^^^^^^^^^^^^^ unsatisfied trait bound
    |
 help: within `ComponentRef<Zone>`, the trait `ClassChild` is not implemented for `Bin`
-  --> tests/suite/ui/component_unowned.rs:9:1
+  --> tests/suite/ui/component_unowned.rs:10:1
    |
- 9 | struct Bin { code: u64 }
+10 | struct Bin { code: u64 }
    | ^^^^^^^^^^
 note: required because it appears within the type `ComponentRef<Zone>`
   --> src/group.rs
    |
    | pub struct ComponentRef<C: WorthComponents> {
    |            ^^^^^^^^^^^^
-note: required by a bound in `worth_query_decl::WorthSubject::Ref`
+note: required by a bound in `worth_query_decl::lowering::WorthSubject::Ref`
   --> src/decl/group.rs
    |
    |     type Ref: Clone + Ord + Send + Sync + 'static;

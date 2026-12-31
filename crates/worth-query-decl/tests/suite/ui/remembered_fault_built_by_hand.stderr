@@ -1,11 +1,11 @@
 error[E0432]: unresolved import `worth_query_decl::Fault`
  --> tests/suite/ui/remembered_fault_built_by_hand.rs:1:24
   |
-1 | use worth_query_decl::{Fault, RuleChanges};
+1 | use worth_query_decl::{Fault};
   |                        ^^^^^ no `Fault` in the root
 
 error[E0616]: field `fault` of struct `RuleChanges` is private
- --> tests/suite/ui/remembered_fault_built_by_hand.rs:6:13
+ --> tests/suite/ui/remembered_fault_built_by_hand.rs:7:13
   |
-6 |     changes.fault = Fault::default();
+7 |     changes.fault = Fault::default();
   |             ^^^^^ private field

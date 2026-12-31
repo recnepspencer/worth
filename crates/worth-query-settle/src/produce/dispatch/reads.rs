@@ -1,7 +1,7 @@
 use super::{
-    d, Departing, Departure, EntityId, EntityName, EntityRef, IndexProbe, NameSelection, Op,
-    PhantomData, ProducerDefect, ProducerReads, ProducerStop, ResolvedName, SettledProducer,
-    Source, WorthEntity, WorthIndex, WorthNamingScheme, WorthRelation,
+    d, Departing, Departure, EntityId, EntityName, EntityRef, NameSelection, Op, PhantomData,
+    ProducerDefect, ProducerReads, ProducerStop, ResolvedName, SettledProducer, Source,
+    WorthEntity, WorthIndex, WorthNamingScheme, WorthRelation,
 };
 
 impl<C> ProducerReads<'_, C> {
@@ -13,7 +13,7 @@ impl<C> ProducerReads<'_, C> {
     }
     pub fn output<P: SettledProducer>(
         &mut self,
-        id: impl d::SubjectRef<P, d::Producer, Subject = P::Subject>,
+        id: impl d::lowering::SubjectRef<P, d::lowering::Producer, Subject = P::Subject>,
     ) -> Result<Option<P::Output>, ProducerStop>
     where
         C: d::lowering::Uses<P>,
@@ -47,45 +47,53 @@ impl<C> ProducerReads<'_, C> {
     pub fn probe<I: WorthIndex<On: WorthEntity>>(
         &mut self,
         owner: EntityRef<impl WorthEntity>,
-        probe: &IndexProbe,
+        probe: impl Into<I::Probe>,
     ) -> Result<Vec<EntityRef<I::On>>, ProducerStop>
     where
         C: d::lowering::Probes<I>,
     {
-        self.call(Op::Probe(I::INDEX.name()), None, |s| match s {
-            Source::Ordinary(r) => r.probe::<I>(owner, probe),
-            Source::Path {
-                inputs,
-                reads,
-                visible,
-                ..
-            } => inputs.probe::<I>(reads, visible, owner.id(), probe),
-            source @ Source::Pair { .. } => Err(source.refuse(ProducerDefect::Undeclared)),
+        let probe = probe.into();
+        self.call(Op::Probe(I::INDEX.name()), None, |s| {
+            let raw = I::lower_probe(probe).map_err(crate::produce::refusal::codec)?;
+            match s {
+                Source::Ordinary(r) => r.probe::<I>(owner, &raw),
+                Source::Path {
+                    inputs,
+                    reads,
+                    visible,
+                    ..
+                } => inputs.probe::<I>(reads, visible, owner.id(), &raw),
+                source @ Source::Pair { .. } => Err(source.refuse(ProducerDefect::Undeclared)),
+            }
         })
     }
     pub fn probe_first<I: WorthIndex<On: WorthEntity>>(
         &mut self,
         owner: EntityRef<impl WorthEntity>,
-        probe: &IndexProbe,
+        probe: impl Into<I::Probe>,
     ) -> Result<Option<EntityRef<I::On>>, ProducerStop>
     where
         C: d::lowering::Probes<I>,
     {
+        let probe = probe.into();
         self.ordinary(Op::Probe(I::INDEX.name()), None, |r| {
-            r.probe_first::<I>(owner, probe)
+            let raw = I::lower_probe(probe).map_err(crate::produce::refusal::codec)?;
+            r.probe_first::<I>(owner, &raw)
         })
     }
     pub fn predecessor<R: WorthRelation, I: WorthIndex<On: WorthEntity>>(
         &mut self,
         id: EntityRef<R::To>,
-        probe: &IndexProbe,
+        probe: impl Into<I::Probe>,
     ) -> Result<Vec<EntityRef<I::On>>, ProducerStop>
     where
         C: d::lowering::ReadsPredecessor<R> + d::lowering::Probes<I>,
     {
+        let probe = probe.into();
         self.ordinary(Op::Predecessor(R::RELATION.name()), None, |_| Ok(()))?;
         self.ordinary(Op::Probe(I::INDEX.name()), None, |r| {
-            r.predecessor::<R, I>(id, probe)
+            let raw = I::lower_probe(probe).map_err(crate::produce::refusal::codec)?;
+            r.predecessor::<R, I>(id, &raw)
         })
     }
     pub fn predecessor_named<R: WorthRelation, E: WorthEntity>(
@@ -113,7 +121,7 @@ impl<C> ProducerReads<'_, C> {
         })
     }
     #[must_use = "an incomplete traversal cannot establish absence"]
-    pub fn reaches<R: d::WorthReach>(
+    pub fn reaches<R: d::lowering::WorthReach>(
         &mut self,
         a: EntityRef<R::Over>,
         b: EntityRef<R::Over>,
@@ -146,20 +154,23 @@ impl<C> ProducerReads<'_, C> {
         group: &G,
     ) -> Result<Vec<EntityRef<G::Row>>, ProducerStop>
     where
-        C: SettledProducer<Subject: d::WorthSubject<Ref = G>>,
+        C: SettledProducer<Subject: d::lowering::WorthSubject<Ref = G>>,
     {
         self.ordinary(Op::Members, None, |r| r.members(group))
     }
     /// One declared fold, whole. The address must name this output's own
     /// disclosure owner.
-    pub fn read_reduction<R: d::WorthReduction>(
+    pub fn read_reduction<R: d::lowering::WorthReduction>(
         &mut self,
-        at: &d::GroupRef<R::Group>,
+        at: impl d::lowering::ReductionKey<R::Group>,
     ) -> Result<R::Summary, ProducerStop>
     where
         C: d::lowering::ReadsReduction<R>,
     {
-        self.ordinary(Op::Reduced(R::NAME), None, |r| r.read_reduction::<R>(at))
+        let group = at.into_group_ref();
+        self.ordinary(Op::Reduced(R::NAME), None, |r| {
+            r.read_reduction::<R>(&group)
+        })
     }
     pub fn name_of<S: WorthNamingScheme>(
         &mut self,
@@ -196,7 +207,7 @@ impl<C> ProducerReads<'_, C> {
     }
     pub fn resolve_side<
         S: d::lowering::SplitsWith<D, Target: WorthEntity>,
-        D: d::WorthNameDiscriminator<Role = S::Role>,
+        D: d::lowering::WorthNameDiscriminator<Role = S::Role>,
     >(
         &mut self,
         name: EntityName,

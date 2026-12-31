@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_decl::encode_column;
+use worth_query_decl::lowering::encode_column;
 use worth_query_host::KeyVersion;
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 

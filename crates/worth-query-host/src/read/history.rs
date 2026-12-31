@@ -1,6 +1,7 @@
 //! Typed field history and snapshot differences.
 
-use worth_query_decl::{Declares, Entity, EntityRef, FieldRef, FieldType, WorthEntity};
+use worth_query_decl::lowering::{Declares, Entity, FieldRef, FieldType, WorthEntity};
+use worth_query_decl::EntityRef;
 use worth_relational::FieldMerge;
 
 use super::PinnedSnapshot;

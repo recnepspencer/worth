@@ -7,7 +7,8 @@ use std::time::Duration;
 use worth_jobs::{
     pack_v1, Error, JobAuthority, JobDispatch, JobStatus, Parts, ReadPin, SignedJobLease, WorthJob,
 };
-use worth_query_decl::{Ability, BranchProtection, Declares, Effect, InlineBytes, Rights};
+use worth_query_decl::lowering::{Declares, Effect};
+use worth_query_decl::{Ability, BranchProtection, InlineBytes, Rights};
 use worth_query_host::{BranchId, Grant, GrantTarget, SnapshotRead, MAIN};
 
 fn lease(s: &Staging, branch: BranchId) -> Test<SignedJobLease> {

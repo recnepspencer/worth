@@ -8,10 +8,10 @@ use manifest::ReadOp as Op;
 use std::{cell::Cell, marker::PhantomData, rc::Rc, sync::Arc};
 use worth_exec::Work;
 use worth_id::EntityId;
-use worth_query_decl::{
-    self as d, EntityRef, IndexProbe, SettledProducer, WorthEntity, WorthIndex, WorthNamingScheme,
-    WorthReadSet, WorthRelation,
+use worth_query_decl::lowering::{
+    SettledProducer, WorthEntity, WorthIndex, WorthNamingScheme, WorthReadSet, WorthRelation,
 };
+use worth_query_decl::{self as d, EntityRef};
 use worth_relational::{DerivedReads, EntityName, NameSelection, ProducerDefect, ResolvedName};
 
 pub(super) enum Source<'a, 'p, 'r, 'g> {
@@ -245,7 +245,7 @@ impl<C> ProducerReads<'_, C> {
     ///
     /// Neither the work nor the reads outlive the call:
     /// ```compile_fail
-    /// # use worth_query_decl::WorthReadSet;
+    /// # use worth_query_decl::lowering::WorthReadSet;
     /// # use worth_query_settle::{ProducerReads, ProducerStop};
     /// # use worth_exec::Work;
     /// fn kept<'a, C: WorthReadSet>(reads: &'a mut ProducerReads<'_, C>) -> Result<&'a Work, ProducerStop> {
@@ -274,7 +274,10 @@ impl<C> ProducerReads<'_, C> {
     /// Share one closed calculation with other writers of this owner.
     /// Supply all operands, including order, participants and basis. Each
     /// writer still tracks its own reads. The evaluator gets no read handle.
-    pub fn shared<Q: d::WorthShared>(&mut self, input: &Q) -> Result<Q::Output, ProducerStop>
+    pub fn shared<Q: d::lowering::WorthShared>(
+        &mut self,
+        input: &Q,
+    ) -> Result<Q::Output, ProducerStop>
     where
         C: SettledProducer + d::lowering::Shares<Q>,
     {
@@ -308,19 +311,21 @@ impl<C> EarlierReads<'_, C> {
     pub fn probe<I: WorthIndex<On: WorthEntity>>(
         &mut self,
         owner: EntityRef<impl WorthEntity>,
-        probe: &IndexProbe,
+        probe: impl Into<I::Probe>,
     ) -> Result<Vec<EntityRef<I::On>>, ProducerStop>
     where
         C: d::lowering::ProbesEarlier<I>,
     {
+        let probe = probe.into();
         self.0
             .ordinary(Op::EarlierProbe(I::INDEX.name()), None, |r| {
-                r.prefix::<I>(owner, probe)
+                let raw = I::lower_probe(probe).map_err(crate::produce::refusal::codec)?;
+                r.prefix::<I>(owner, &raw)
             })
     }
     pub fn output<P: SettledProducer>(
         &mut self,
-        id: impl d::SubjectRef<P, d::Producer, Subject = P::Subject>,
+        id: impl d::lowering::SubjectRef<P, d::lowering::Producer, Subject = P::Subject>,
     ) -> Result<Option<P::Output>, ProducerStop>
     where
         C: d::lowering::UsesEarlier<P>,

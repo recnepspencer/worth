@@ -1,7 +1,15 @@
+warning: unused imports: `WorthEntity` and `WorthGroup`
+ --> tests/suite/ui/group_optional_key.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthGroup, WorthEntity};
+  |                                  ^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0080]: evaluation panicked: a group key must be non-optional
-  --> tests/suite/ui/group_optional_key.rs:14:10
+  --> tests/suite/ui/group_optional_key.rs:15:10
    |
-14 | #[derive(WorthGroup)]
+15 | #[derive(WorthGroup)]
    |          ^^^^^^^^^^ evaluation of `_::{constant#0}` failed inside this call
    |
 note: inside `FieldRef::<Line, Option<u64>, 1>::group_position`
@@ -15,10 +23,10 @@ note: inside `FieldRef::<Line, Option<u64>, 1>::group_position`
    |             ----------------------------------------------------------------- in this macro invocation
 
 error[E0080]: evaluation panicked: a group key must be non-optional
-  --> tests/suite/ui/group_optional_key.rs:14:10
+  --> tests/suite/ui/group_optional_key.rs:15:10
    |
-14 | #[derive(WorthGroup)]
-   |          ^^^^^^^^^^ evaluation of `<Wave as worth_query_decl::WorthGroup>::Key::{constant#0}` failed inside this call
+15 | #[derive(WorthGroup)]
+   |          ^^^^^^^^^^ evaluation of `<Wave as worth_query_decl::lowering::WorthGroup>::Key::{constant#0}` failed inside this call
    |
 note: inside `FieldRef::<Line, Option<u64>, 1>::group_position`
   --> $RUST/core/src/panic.rs
@@ -31,10 +39,10 @@ note: inside `FieldRef::<Line, Option<u64>, 1>::group_position`
    |             ----------------------------------------------------------------- in this macro invocation
 
 error[E0080]: evaluation panicked: a group key must be non-optional
-  --> tests/suite/ui/group_optional_key.rs:14:10
+  --> tests/suite/ui/group_optional_key.rs:15:10
    |
-14 | #[derive(WorthGroup)]
-   |          ^^^^^^^^^^ evaluation of `<Wave as worth_query_decl::WorthSubject>::GROUP` failed inside this call
+15 | #[derive(WorthGroup)]
+   |          ^^^^^^^^^^ evaluation of `<Wave as worth_query_decl::lowering::WorthSubject>::GROUP` failed inside this call
    |
 note: inside `FieldRef::<Line, Option<u64>, 1>::group_position`
   --> $RUST/core/src/panic.rs
@@ -47,9 +55,9 @@ note: inside `FieldRef::<Line, Option<u64>, 1>::group_position`
    |             ----------------------------------------------------------------- in this macro invocation
 
 note: erroneous constant encountered
-  --> tests/suite/ui/group_optional_key.rs:14:10
+  --> tests/suite/ui/group_optional_key.rs:15:10
    |
-14 | #[derive(WorthGroup)]
+15 | #[derive(WorthGroup)]
    |          ^^^^^^^^^^
    |
    = note: this note originates in the derive macro `WorthGroup` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -1,7 +1,8 @@
 use super::*;
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 
-use worth_query_decl::{NoRefusal, PersistentNameId, WorthBinaryValue, WorthProducer};
+use worth_query_decl::lowering::{NoRefusal, PersistentNameId, WorthProducer};
+use worth_query_decl::WorthBinaryValue;
 use worth_query_host::{CausalBudget, Confined, HomeBuilder, PinnedSnapshot};
 
 const BUDGET: CausalBudget = CausalBudget {
@@ -32,7 +33,7 @@ const UNKNOWN: u64 = 1_000;
 const RETIRED: u64 = 1_001;
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "lot.locate", question = Lookup, output = u64, reads(Parcel::AREA))]
+#[worth(name = "lot.locate", question = Lookup, output = u64, reads(Parcel::AREA), memo = none)]
 pub struct Locate;
 
 /// The same lookup, whose answer is shown as the area of a parcel.
@@ -44,7 +45,7 @@ pub struct ShownOn {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "lot.shown", question = ShownOn, publishes = Parcel::AREA, output = u64, reads(Parcel::AREA))]
+#[worth(name = "lot.shown", question = ShownOn, publishes = Parcel::AREA, output = u64, reads(Parcel::AREA), memo = none)]
 pub struct Shown;
 
 /// One that declares no row to find holders among.

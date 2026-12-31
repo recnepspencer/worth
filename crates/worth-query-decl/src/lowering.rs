@@ -1,48 +1,94 @@
-//! Platform descriptors, registration and schema lowering.
-pub use crate::answer::{AnswerOrigin, ByJob, JobAnswered, RefusalOf};
+//! Platform descriptors, registration, trait plumbing, and schema lowering.
+//! Zero overlap with the `worth_query_decl` root facade.
+
+pub use crate::answer::{
+    AnswerOrigin, AnswerRef, ByJob, Computed, JobAnswered, Person, QuestionOf, RefusalOf,
+    WorthAnswer,
+};
+pub use crate::authz::{field_aspect_id, HopValue};
 pub use crate::decl::{
     admit_written, reads_itself, AbilitySetDecl, ActionDecl, ActionWrite, AdmitsReader, AllOpen,
-    Authored, BranchPattern, BranchRead, BranchRuleDecl, ClassChild, ClassifiedInputs,
-    ComponentDecl, ComponentJoin, Composes, DisclosedWith, EffectDecl, Emits, Emitted, Expiring,
-    ExtractFn, ExtractorDecl, Formula, FormulaCause, FormulaRead, FormulaRefusal, GroupDecl,
-    IdentifiableRelation, IndexDecl, IndexKind, KeyDecl, KeyLife, LinkedInput, ManualCondition,
-    MemoFootprint, NameField, OneOfDecl, Openness, OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp,
-    Permanent, PlatformRecord, ProducerDecl, ProducerRef, QueryAuthority, QueryDecl, QueryParam,
-    RankOrder, ReachDecl, Reads, RecordAccess, RecordDecl, RecordExpiry, RecordPlacement,
-    ReductionDecl, RelationDecl, Reproducibility, RowScope, SharedDecl, SplitsWith, UniqueDecl,
-    WritableField, WritesField,
+    ApprovalRule, ApprovalTrigger, Authored, BranchPattern, BranchRead, BranchRuleDecl, ClassChild,
+    ClassifiedInputs, ComponentDecl, ComponentJoin, Composes, DisclosedWith, EffectDecl, Emits,
+    Emitted, EntityDecl, Expiring, ExtractFn, ExtractorDecl, Formula, FormulaCause, FormulaRead,
+    FormulaRefusal, GroupDecl, IdentifiableRelation, IndexDecl, IndexKind, JobRun, KeyDecl,
+    KeyLife, Latest, LinkedInput, ManualCondition, MemoFootprint, NameField, OneOfDecl, Openness,
+    OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp, Permanent, PlatformRecord, ProducerDecl,
+    ProducerRef, QueryAuthority, QueryDecl, QueryParam, RankOrder, ReachDecl, Read, Reads,
+    RecordAccess, RecordDecl, RecordExpiry, RecordPlacement, ReductionDecl, RelationDecl,
+    Reproducibility, Reviewed, RowScope, SharedDecl, SplitsWith, TopologicalRank, UniqueDecl,
+    WorthAbilities, WorthAction, WorthApprovalCase, WorthAspect, WorthBranch, WorthEffect,
+    WorthEntity, WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer,
+    WorthProjection, WorthQuery, WorthQuestion, WorthReach, WorthRecipe, WorthRecord,
+    WorthRelation, WorthShared, WorthSubject, WritableField, Writes, WritesField,
 };
 pub use crate::field::{
-    decode_atomic, encode_atomic, AdmittedIn, BlobSlot, ElementKeys, MultikeyField, Ordinary,
-    Profile, SecretSlot, SetMembers, StoredField, Structural, Summand,
+    decode_atomic, encode_atomic, AdmittedIn, BlobSlot, DeltaSum, ElementKeys, FieldShape,
+    FieldType, FormulaField, MultikeyField, Ordinary, Profile, SecretSlot, SetMembers, StoredField,
+    Structural, Summand,
 };
-pub use crate::fold::{FoldDecl, FoldRegistry, FoldSubject, ReaderFold, ReleasedFold};
-pub use crate::group::{ComponentEnd, GroupField, MemberAddress};
+pub use crate::fold::{FoldDecl, FoldRegistry, FoldSubject, ReaderFold, ReleasedFold, WorthFold};
+pub use crate::group::{
+    ComponentEnd, ComponentRef, GroupField, GroupKey, GroupRef, MemberAddress, OwnerGroupKey,
+    ReductionKey, WorthComponents, WorthGroup,
+};
+pub use crate::handles::{Approves, RelationId};
 pub use crate::invariant::{
-    ChangedRow, CheckReads, FollowDecl, FollowHop, GateReads, LoweredGate, RowsAreReadInCheck,
-    RuleBinding, RuleCheck, RuleInput, StoredRow, MAX_FOLLOW_HOPS,
+    BranchGateDecl, BranchPolicyDecl, ChangedKey, ChangedRow, CheckReads, Delta, EdgeDirection,
+    Follow, FollowDecl, FollowHop, FollowPath, GateReads, InvariantScope, LinkChange, LinkDelta,
+    LoweredGate, PolicyGate, Prior, Projected, ProjectedRow, Row, RowsAreReadInCheck, RuleBinding,
+    RuleChanges, RuleCheck, RuleDecl, RuleInput, StoredRow, Watch, WorthBoundChangeRule,
+    WorthBoundInvariant, WorthBranchPolicy, WorthGate, WorthInvariant, WorthReferenceGate,
+    WorthRule, MAX_FOLLOW_HOPS,
 };
-pub use crate::key::KeyPart;
+pub use crate::key::{KeyPart, WorthKey};
 pub use crate::names::name_digest;
-pub use crate::naming::{NamingSchemeDecl, SplitRule};
-pub use crate::observed::ObservedChannelDecl;
-pub use crate::pending::{EmittedEntity, KeyReach, OwnerKeyed, SubjectKeyed, UnboundRelation};
+pub use crate::naming::{NamingSchemeDecl, SplitRule, WorthNameDiscriminator, WorthNameRole};
+pub use crate::observed::{ObservedChannelDecl, WorthObservedChannel};
+pub use crate::parts::{FamilyAnswer, FamilyPart, Packed, PartKey, PartLayout};
+pub use crate::pending::{
+    EmittedEntity, Endpoint, KeyReach, New, OwnerKeyed, Slot, SubjectKeyed, Target, UnboundRelation,
+};
+pub use crate::probe::{
+    lower_interval_probe, lower_ordered_probe, lower_partitioned_spatial_probe, lower_set_probe,
+    lower_spatial_probe, IndexKey, NoProbe, OrderedProbe, RawIndexProbe, SetProbe,
+};
 pub use crate::program::{
-    Behind, Departures, DetailOf, DetailPayload, DetailRefusalOf, Disputes, EarlierPresence,
-    EndRef, EvaluatesField, FaceOf, Includes, IndexListing, JoinEnd, ListedOrder, OpenOf, PairDecl,
-    PathDecl, Probes, ProbesEarlier, ProgramParts, ProgramScope, QueryAccess, QueryAccessPlan,
-    QueryBound, QuerySource, Ranked, Reaches, ReadsDeparting, ReadsEarlierField, ReadsField,
-    ReadsFold, ReadsIncoming, ReadsLinked, ReadsNames, ReadsOutgoing, ReadsPredecessor,
-    ReadsPresence, ReadsReduction, RowWriter, Scalar, SettledDecl, SettledKey, Shares,
-    SubjectAddress, Targets, Uses, UsesEarlier, ValueRange, WitnessFields, WitnessedProducer,
+    AbilitySet, Action, Behind, Binding, Branch, Contains, Declares, Departures, DetailOf,
+    DetailPayload, DetailRefusalOf, Detailed, Direction, Disputes, EarlierPresence, Effect, EndRef,
+    Entity, EvaluatesField, FaceOf, Fold, HostBound, Includes, Index, IndexListing, JoinEnd,
+    ListedOrder, ManualBound, Naming, NoDetail, Observed, OpenOf, PairDecl, PairProducer, PathDecl,
+    PathProducer, Policy, Probes, ProbesEarlier, Producer, ProgramEntry, ProgramParts,
+    ProgramScope, Query, QueryAccess, QueryAccessPlan, QueryBound, QuerySource, Ranked, Reach,
+    Reaches, ReadsDeparting, ReadsEarlierField, ReadsField, ReadsFold, ReadsIncoming, ReadsLinked,
+    ReadsNames, ReadsOutgoing, ReadsPredecessor, ReadsPresence, ReadsReduction, Record, Reduction,
+    Relation, RowWriter, Rule, Scalar, Settled, SettledDecl, SettledKey, SettledProducer,
+    SettledRef, Shares, SubjectAddress, SubjectRef, Targets, Uses, UsesEarlier, ValueRange,
+    WitnessFields, WitnessedProducer, WorthCheck, WorthDeclaration, WorthPairProducer, WorthPart,
+    WorthPathProducer, WorthReadSet, WorthSettledRow,
 };
-pub use crate::reduction::ReductionRegistry;
-pub use crate::row::{disclosed_slot, FieldDecl, FieldId, OnBroken, RowSlots, ViewSlots};
-pub use worth_authz::{BranchPolicyId, DisclosedField, GateId};
-pub use worth_id::BranchMergePair;
+pub use crate::reduction::{ReductionLeaf, ReductionRegistry, WorthReduction};
+pub use crate::refusal::{NoRefusal, ProducerRefusal};
+pub use crate::row::{
+    disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, OnBroken, RowSlots, Seal, Sealed,
+    Shown, ViewSlots, WorthRow,
+};
+pub use crate::verdict::CheckVerdict;
+pub use worth_authz::{
+    AbilityId, AuthChallengePolicy, BranchPolicyId, Bypass, Comparison, DisclosedField,
+    FieldPolicy, GateId, PublicationEdit, PublicationEdits, RefOrigin, RelationKind, RowFilter,
+    RowOrder, RuleId, SortDirection,
+};
+pub use worth_expr::ExpressionProfile;
+pub use worth_id::{BranchMergePair, CommitSeq, Derivation, TableId};
 pub use worth_value::{
-    decode_evolved, decode_key, encode_key, summary_wire_bound, ColumnReader, ColumnWriter,
-    DeleteRule, FoldDisclosure, FoldMode, FoldTypes, GraphLaw, KeyReader, KeyWriter, MergeLaw,
-    OpaqueLayout, OrderedKey, RankedFootprint, References, SchemaDescriptor, SecretEnvelope,
-    TypeFingerprint,
+    decode_admitted, decode_evolved, decode_key, encode_column, encode_key, summary_wire_bound,
+    BlobRef, CanonicalF32, ColumnReader, ColumnWriter, DecodeBudget, DeleteRule,
+    Error as ValueError, FoldDisclosure, FoldLaw, FoldMode, FoldTypes, Footprint, GraphLaw,
+    KeyReader, KeyWriter, MergeLaw, OpaqueLayout, OrderedKey, PersistentNameId, RankedFootprint,
+    RawBytes, Reduced, References, SchemaDescriptor, SecretEnvelope, TypeFingerprint, Value,
+    ValueKind,
 };
+
+/// The largest column value: a `WorthBinaryValue` whose minimum encoding exceeds it does not build.
+pub const MAX_COLUMN_BYTES: usize = worth_value::RawBytes::MAXIMUM_LENGTH;

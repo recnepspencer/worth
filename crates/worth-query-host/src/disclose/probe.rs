@@ -9,14 +9,14 @@ use crate::home::Pinned;
 use crate::Error;
 use worth_query_settle::Predicate;
 
-use worth_query_decl::IndexProbe;
+use worth_query_decl::lowering::RawIndexProbe;
 
 /// The rows a declared index answers for
 /// `probe`, in entity order.
 pub(crate) fn probe<E>(
     pinned: &Pinned,
     index: &'static str,
-    probe: &IndexProbe,
+    probe: &RawIndexProbe,
     selection: Option<&[usize]>,
 ) -> Result<Vec<DisclosedEntity<E>>, Error> {
     let lowered = pinned.core.lowered.index(index)?;

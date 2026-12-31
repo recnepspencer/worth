@@ -60,7 +60,9 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Lots;
-    name: "lot.plan", entities: [Parcel], actions: [Edit], recipes: [Locate, Shown, Unread], naming: [Names, Other],
+    name: "lot.plan",
+
+    declare: [Parcel, Edit, Names, Other, Locate, Shown, Unread],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

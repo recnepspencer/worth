@@ -44,12 +44,11 @@ pub struct Tag {}
 worth_program! {
     pub struct Cases;
     name: "storage.cases",
-    entities: [Warehouse, Shelf, Parcel, Case],
-    relations: [TagsCase, TagsParcel, PinsParcel],
-    actions: [Arrange, Tag],
-    producers: [Encase, Fill],
-    queries: [Parcels, AllCases],
-    naming: [ParcelNames, CaseNames],
+
+
+
+
+    declare: [Warehouse, Shelf, Parcel, Case, Encase, Fill, Arrange, Tag, ParcelNames, CaseNames, Parcels, AllCases, TagsCase, TagsParcel, PinsParcel],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

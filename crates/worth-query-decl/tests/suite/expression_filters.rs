@@ -9,9 +9,9 @@ use worth_authz::{
 };
 use worth_expr::ExpressionProfile;
 use worth_id::{BranchId, EntityId, HomeId, ScopeKey, TableId};
+use worth_query_decl::lowering::{FieldPolicy, Value, ValueKind, WorthEntity};
 use worth_query_decl::{
-    lowering::ProgramParts, lowering::QueryDecl, FieldPolicy, ProgramDecl, RebacPolicy, Rights,
-    Timestamp, Value, ValueKind, WorthEntity,
+    lowering::ProgramParts, lowering::QueryDecl, ProgramDecl, Rights, Timestamp, WorthEntity,
 };
 use worth_value::{seal_secret, KmsScope, LocalKmsProvider, SecretBinding, SecretInput};
 
@@ -65,7 +65,7 @@ fn seen(abilities: &[Ability], amount: i64, note: i64, salary: i64) -> Disclosed
         rights,
         GrantTarget::Scope(SCOPE),
     )]);
-    let policy = RebacPolicy::new();
+    let policy = worth_authz::RebacPolicy::new();
     let audience = Audience::new(id(1), MAIN, Timestamp::from_unix_micros(0));
     let access = Authorizer::new(&facts, &policy)
         .access(audience)
@@ -204,7 +204,7 @@ fn an_operand_bound_to_a_kind_expressions_cannot_read_refuses_at_evaluation() {
         Rights::of(&[Ability::Read]),
         GrantTarget::Scope(SCOPE),
     )]);
-    let policy = RebacPolicy::new();
+    let policy = worth_authz::RebacPolicy::new();
     let audience = Audience::new(id(1), MAIN, Timestamp::from_unix_micros(0));
     let access = Authorizer::new(&facts, &policy)
         .access(audience)
@@ -279,9 +279,9 @@ fn a_declared_engineering_filter_keeps_its_visit_budget_on_disclosed_rows() {
     struct DerivedInteractive {}
 
     const DERIVED_INTERACTIVE: &[QueryDecl] =
-        &[<DerivedInteractive as worth_query_decl::WorthQuery>::QUERY];
+        &[<DerivedInteractive as worth_query_decl::lowering::WorthQuery>::QUERY];
     const DERIVED_ENGINEERING: &[QueryDecl] =
-        &[<DerivedEngineering as worth_query_decl::WorthQuery>::QUERY];
+        &[<DerivedEngineering as worth_query_decl::lowering::WorthQuery>::QUERY];
     assert!(matches!(
         run(DERIVED_INTERACTIVE, 48),
         Err(Error::Expression(_))

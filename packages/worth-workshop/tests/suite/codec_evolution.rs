@@ -58,8 +58,10 @@ mod earlier {
 
     worth_program! {
         pub struct Bays;
-        name: "workshop.bays", version: 1, entities: [Bay], actions: [Book],
-        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+        name: "workshop.bays", version: 1,
+
+    declare: [Bay, Book],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 }
 
@@ -96,8 +98,10 @@ mod current {
 
     worth_program! {
         pub struct Bays;
-        name: "workshop.bays", version: 1, entities: [Bay], actions: [Book],
-        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+        name: "workshop.bays", version: 1,
+
+    declare: [Bay, Book],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 }
 
@@ -116,9 +120,11 @@ mod by_inspection {
 
     worth_program! {
         pub struct Bays;
-        name: "workshop.bays", version: 1, entities: [Bay], actions: [Book],
-        queries: [BaysInspected],
-        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+        name: "workshop.bays", version: 1,
+
+
+    declare: [BaysInspected, Bay, Book],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 }
 

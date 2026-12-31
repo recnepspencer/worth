@@ -3,11 +3,9 @@ use crate::{
     BranchId, BranchIntent, CommitId, CommitLogPage, CommitRecord, Divergence, Error, GrantTarget,
     IsolatedHome, MergeReview, PinnedSnapshot, Unknown, MAIN,
 };
-use worth_query_decl::{
-    Ability, Declares, Entity, EntityId, EntityRef, Record, WorthEntity, WorthRecord,
-};
+use worth_query_decl::lowering::{Declares, Entity, Record, WorthEntity, WorthRecord};
+use worth_query_decl::{Ability, EntityId, EntityRef};
 use worth_relational::Reader;
-use worth_value::Value;
 
 // A durable revocation or deletion can refuse the snapshot before the
 // ordinary branch check runs. Neither refusal may identify a hidden ID.
@@ -165,7 +163,7 @@ impl<P> IsolatedHome<P> {
     pub fn inspect_record<R: WorthRecord>(
         &self,
         principal: EntityId,
-        key: &[Value],
+        key: &R::Key,
     ) -> Result<Option<crate::DisclosedEntity<R>>, Error>
     where
         P: Declares<Record, R>,

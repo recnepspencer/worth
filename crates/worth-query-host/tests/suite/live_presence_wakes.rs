@@ -18,8 +18,6 @@ use worth_query_host::{
     Acted, Frame, GrantTarget, Home, Pace, RamDisk, RamMedia, Run, Session, SnapshotRead,
 };
 
-use worth_value::Value;
-
 use super::fixture::{
     config, config_at, grant, open_on, principal, text, Edit, Held, RefusedReads, Seen, Unit,
     EDITOR, SCOPE, VIEWER,
@@ -64,9 +62,10 @@ pub struct Place {}
 worth_program! {
     pub struct Beacons;
     name: "beacon.core",
-    entities: [Marker, Pin, Seal],
-    queries: [Markers, Pins, Seals],
-    actions: [Place],
+
+
+
+    declare: [Marker, Pin, Seal, Place, Markers, Pins, Seals],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -217,7 +216,7 @@ fn watched_past(switches: bool, nth: u64) -> (Option<bool>, [bool; 2]) {
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let watcher = home.session(editor.principal()).unwrap();
     let side = editor.branches().create("side").unwrap();
-    let key = [Value::text("mm")];
+    let key = text("mm");
     let mut watch = home.watch_record::<Unit>(&watcher, &key, || {}).unwrap();
     assert!(!watch.changed().unwrap());
     if switches {

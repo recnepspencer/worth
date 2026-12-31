@@ -54,8 +54,10 @@ pub struct Place {}
 pub struct Lines;
 worth_program! {
     pub struct Shop;
-    name:"receipt.shop",entities:[Order,Line,Receipt,Summary],relations:[Source],
-    producers:[Itemize,Issue,Total],actions:[Place],queries:[Lines],
+    name:"receipt.shop",
+
+
+    declare: [Order,Line,Receipt,Summary, Itemize,Issue,Total, Place, Lines, Source],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

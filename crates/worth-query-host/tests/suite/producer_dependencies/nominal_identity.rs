@@ -8,10 +8,10 @@
 
 use super::super::fixture::{config, principal, EDITOR};
 use crate::suite::fixture::Ordinal;
+use worth_query_decl::lowering::{NoRefusal, WorthEntity, WorthIndex, WorthRow};
 use worth_query_decl::{
     lowering::Emits, lowering::IndexDecl, lowering::IndexKind, worth_program, BranchAuthorization,
-    EntityRef, IndexProbe, NoRefusal, RebacPolicy, Value, WorthAction, WorthEntity, WorthIndex,
-    WorthManagedIndex, WorthProducer, WorthRow,
+    EntityRef, RebacPolicy, WorthAction, WorthEntity, WorthIndex, WorthProducer,
 };
 use worth_query_host::{
     Acted, Error, Home, ProducerDefect, ProducerReads, RamDisk, RamMedia, Run, SnapshotRead,
@@ -67,7 +67,7 @@ pub struct TwinTag {
     pub drawer: worth_query_decl::EntityRef<Drawer>,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "desk.by_weight", on = Card, ordered(weight))]
 pub struct ByWeight;
 
@@ -76,7 +76,13 @@ pub struct TwinByWeight;
 
 impl WorthIndex for TwinByWeight {
     type On = TwinCard;
+    type Probe = worth_query_host::OrderedProbe<i64>;
     const INDEX: IndexDecl = ByWeight::INDEX;
+    fn lower_probe(
+        probe: Self::Probe,
+    ) -> Result<worth_query_decl::lowering::RawIndexProbe, worth_query_decl::Error> {
+        worth_query_decl::lowering::lower_ordered_probe(probe)
+    }
 }
 
 /// `desk.by_weight` over the declared card, ordered by its bucket instead.
@@ -84,11 +90,17 @@ pub struct ProxyByWeight;
 
 impl WorthIndex for ProxyByWeight {
     type On = Card;
+    type Probe = worth_query_host::OrderedProbe<i64>;
     const INDEX: IndexDecl = IndexDecl::new(
         "desk.by_weight",
         "desk.card",
         IndexKind::Ordered { fields: &[2] },
     );
+    fn lower_probe(
+        probe: Self::Probe,
+    ) -> Result<worth_query_decl::lowering::RawIndexProbe, worth_query_decl::Error> {
+        worth_query_decl::lowering::lower_ordered_probe(probe)
+    }
 }
 
 #[derive(worth_query_decl::WorthGroup)]
@@ -136,28 +148,30 @@ pub struct Edit {}
 worth_program! {
     pub struct Desk;
     name: "desk.program",
-    entities: [Drawer, Card, Tag],
-    indexes: [ByWeight],
-    actions: [Edit],
-    producers: [Heaviest, Tags],
+
+
+
+    declare: [ByWeight, Drawer, Card, Tag, Heaviest, Tags, Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 worth_program! {
     pub struct Floors;
     name: "desk.floors",
-    entities: [Drawer, Card],
-    reductions: [WeightSum],
-    rules: [nonnegative(WeightSum, "desk.floor")],
+
+
+
+    declare: [nonnegative(WeightSum, "desk.floor"), Drawer, Card, WeightSum],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 worth_program! {
     pub struct TwinFloors;
     name: "desk.floors",
-    entities: [Drawer, Card],
-    reductions: [TwinWeightSum],
-    rules: [nonnegative(TwinWeightSum, "desk.floor")],
+
+
+
+    declare: [nonnegative(TwinWeightSum, "desk.floor"), Drawer, Card, TwinWeightSum],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -178,18 +192,17 @@ fn heaviest(
     twin: Twin,
 ) -> impl Fn(Reads, EntityRef<Drawer>) -> Result<i64, Unproduced<NoRefusal>> + Send + Sync {
     move |r, drawer| {
-        let probe = IndexProbe::pred([Value::Int(i64::MAX)]);
+        let probe = worth_query_host::OrderedProbe::pred(i64::MAX);
         let hit = if twin == Twin::Probe {
             r.scoped::<Attempt>()
-                .probe_first::<TwinByWeight>(drawer, &probe)?
+                .probe_first::<TwinByWeight>(drawer, probe.clone())?
                 .map(EntityRef::id)
         } else if twin == Twin::Proxy {
             r.scoped::<Attempt>()
-                .probe_first::<ProxyByWeight>(drawer, &probe)?
+                .probe_first::<ProxyByWeight>(drawer, probe.clone())?
                 .map(EntityRef::id)
         } else {
-            r.probe_first::<ByWeight>(drawer, &probe)?
-                .map(EntityRef::id)
+            r.probe_first::<ByWeight>(drawer, probe)?.map(EntityRef::id)
         };
         let Some(card) = hit else { return Ok(0) };
         if twin == Twin::Read {

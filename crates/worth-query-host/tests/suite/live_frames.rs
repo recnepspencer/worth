@@ -6,7 +6,8 @@
 //! delivers an empty delta beside its new value. Every live handle is
 //! `Send`, so a consumer may poll it from another thread.
 
-use worth_query_decl::{Disclosed, EntityId, EntityRef};
+use worth_query_decl::lowering::Disclosed;
+use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::{
     Acted, Changes, Error, Folded, Frame, Live, Pace, RowDelta, Run, Session, SnapshotRead,
 };
@@ -29,7 +30,7 @@ fn insert(session: &Session<Cad>, name: &str, x: i64, y: i64) -> EntityRef<Part>
 pub(super) fn edit<const F: u16>(
     session: &Session<Cad>,
     row: EntityRef<Part>,
-    field: worth_query_decl::FieldRef<Part, i64, F>,
+    field: worth_query_decl::lowering::FieldRef<Part, i64, F>,
     value: i64,
 ) where
     Part: worth_query_decl::lowering::WritableField<F>,

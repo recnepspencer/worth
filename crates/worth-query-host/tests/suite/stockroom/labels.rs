@@ -167,7 +167,8 @@ fn nested_structural_values_check_bounds_depth_and_cumulative_items() {
 #[test]
 fn descriptor_vectors_cover_imported_children() {
     use super::super::lean_vectors::{definition, items, numbers};
-    use worth_query_decl::{lowering::RowScope, BoundedString, EntityDecl};
+    use worth_query_decl::lowering::EntityDecl;
+    use worth_query_decl::{lowering::RowScope, BoundedString};
     let lean = include_str!("../../../../../proofs/lean/relational/ReferenceAdmission.lean");
     let flags = [
         References::None,
@@ -240,11 +241,13 @@ fn reopening_never_reinterprets_text_or_a_different_label_bound() {
     macro_rules! lists {
         ($program:ident, $row:ident) => {
             worth_program! {
-                pub struct $program;
-                name: "stock.lists",
-                entities: [$row],
-                authorization: BranchAuthorization::all_from(RebacPolicy::new()),
-            }
+                        pub struct $program;
+                        name: "stock.lists",
+
+
+            declare: [$row],
+            authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+                    }
         };
     }
     lists!(Old, OldList);
@@ -319,7 +322,7 @@ fn structural_closure_follows_outputs_from_earlier_ranks() {
 
 #[test]
 fn a_structural_link_cannot_read_a_private_projection() {
-    use worth_query_decl::WorthRelation;
+    use worth_query_decl::lowering::WorthRelation;
     #[derive(WorthProducer)]
     #[worth(name = "stock.spy", subject = PickLine, output = bool, linked(PicksFrom, Bin::PRIVATE_COUNT), reads(PickLine::{QUANTITY, TITLE}))]
     struct Spy;

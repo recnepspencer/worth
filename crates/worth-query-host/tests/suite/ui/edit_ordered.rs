@@ -1,6 +1,5 @@
-use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
-};
+use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity};
+use worth_query_decl::lowering::{WorthAction, WorthEntity};
 use worth_query_host::{EditStage, EditView};
 
 #[derive(WorthEntity)]
@@ -17,8 +16,9 @@ pub struct Change {}
 worth_program! {
     pub struct Records;
     name: "edit.records",
-    entities: [Row],
-    actions: [Change],
+
+    
+    declare: [Row, Change],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

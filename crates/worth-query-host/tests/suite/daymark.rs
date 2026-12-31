@@ -1,9 +1,10 @@
 //! A task's identity and fields survive a change of disclosure scope.
 
 use super::fixture::{config, entrant, grant, principal, text, EDITOR, SCOPE, VIEWER};
+use worth_query_decl::lowering::Value;
 use worth_query_decl::{
     lowering::DisclosedField, worth_program, Ability, BoundedString, BranchAuthorization, EntityId,
-    EntityRef, RebacPolicy, ScopeKey, Value, WorthAction, WorthEntity,
+    EntityRef, RebacPolicy, ScopeKey, WorthAction, WorthEntity,
 };
 use worth_query_host::{
     Acted, ChangeKind, Error, GrantTarget, Home, MergeReview, RamDisk, RamMedia, Run, Session,
@@ -23,8 +24,9 @@ pub struct MoveTask {}
 worth_program! {
     pub struct Daymark;
     name: "daymark",
-    entities: [Task],
-    actions: [MoveTask],
+
+
+    declare: [Task, MoveTask],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -9,10 +9,12 @@ use bytes::Bytes;
 use http::StatusCode;
 use std::sync::Arc;
 use worth_query_decl::lowering::SecretSlot;
+use worth_query_decl::lowering::{
+    decode_admitted, encode_column, Action, Declares, DecodeBudget, Entity, FieldRef, WorthAction,
+    WorthEntity,
+};
 use worth_query_decl::{
-    decode_admitted, encode_column, lowering::WritableField, lowering::WritesField, Action,
-    Declares, DecodeBudget, Entity, EntityId, EntityRef, FieldRef, WorthAction, WorthEntity,
-    WorthProgram,
+    lowering::WritableField, lowering::WritesField, EntityId, EntityRef, WorthProgram,
 };
 use worth_query_host::{
     self as host, reveal_intent, FreshAuthProof, GrantTarget, IntentDigest, KeyProvider, KmsScope,
@@ -42,8 +44,8 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     ) -> Result<(), Error>
     where
         P: Declares<Entity, E> + Declares<Action, A>,
-        A: WorthAction<Basis = worth_query_decl::Latest>
-            + worth_query_decl::WorthRow
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+            + worth_query_decl::lowering::WorthRow
             + WritesField<E, I>,
         E: WorthEntity + WritableField<I> + 'static,
         S: SecretSlot + 'static,
@@ -119,8 +121,8 @@ impl Authority {
     ) -> Result<Reply, Error>
     where
         P: Declares<Entity, E> + Declares<Action, A>,
-        A: WorthAction<Basis = worth_query_decl::Latest>
-            + worth_query_decl::WorthRow
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+            + worth_query_decl::lowering::WorthRow
             + WritesField<E, I>,
         E: WorthEntity + WritableField<I>,
         S: SecretSlot,

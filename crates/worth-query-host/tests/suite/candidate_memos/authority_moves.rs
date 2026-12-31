@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
-    WorthRelation,
 };
 use worth_query_host::{
     Acted, BranchId, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run,
@@ -52,12 +51,12 @@ pub struct PaperEdit {}
 worth_program! {
     pub struct Papers;
     name: "paper.core",
-    entities: [Shelf, Paper],
-    relations: [Shelved, Cites],
-    actions: [PaperEdit],
-    recipes: [Citations],
+
+
+
+    declare: [Shelf, Paper, PaperEdit, Citations, Shelved, Cites],
     authorization: BranchAuthorization::all_from(
-        RebacPolicy::new().inherit_through(Shelved::RELATION.kind())
+        RebacPolicy::new().inherit_through::<Shelved>()
     ),
 }
 

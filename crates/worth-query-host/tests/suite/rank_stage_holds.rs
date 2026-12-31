@@ -30,11 +30,13 @@ use rig::{Edit, Rig};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use worth_id::EntityId;
+use worth_query_decl::lowering::{
+    Declares, Entity, Footprint, Query, WorthEntity, WorthProducer, WorthQuery,
+};
 use worth_query_decl::{
     lowering::AllOpen, lowering::Emits, lowering::SplitsWith, worth_program, BoundedString,
-    BranchAuthorization, Declares, Entity, EntityRef, Footprint, Query, RebacPolicy, WorthAction,
-    WorthEntity, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer,
-    WorthQuery,
+    BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity, WorthNameDiscriminator,
+    WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     EntityName, ExecutionRequestPolicy, Home, NamePlan, NameSelection, ProducerReads, ProducerStop,
@@ -148,12 +150,11 @@ pub struct Build {}
 worth_program! {
     pub struct Rigging;
     name: "rigging.core",
-    entities: [Frame, Member, Stud, Peg, Tag],
-    relations: [Brace],
-    actions: [Build],
-    producers: [Layout, Raise, Mark],
-    queries: [Studs, Pegs, Tags],
-    naming: [StudNames, PegNames, TagNames],
+
+
+
+
+    declare: [Frame, Member, Stud, Peg, Tag, Layout, Raise, Mark, Build, StudNames, PegNames, TagNames, Studs, Pegs, Tags, Brace],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -166,8 +167,8 @@ fn text<const N: usize>(value: &str) -> BoundedString<N> {
 fn lay<W, S, E>(
     rows: &mut RowSet<W>,
     plan: &str,
-    row: impl Fn(&str, u64) -> worth_query_decl::New<E>,
-) -> Result<Vec<worth_query_decl::Slot<E>>, ProducerStop>
+    row: impl Fn(&str, u64) -> worth_query_decl::lowering::New<E>,
+) -> Result<Vec<worth_query_decl::lowering::Slot<E>>, ProducerStop>
 where
     W: WorthProducer + Emits<E>,
     E: worth_query_decl::lowering::EmittedEntity<Key = PlanKey>,
@@ -236,7 +237,10 @@ struct Shared {
     marks: Arc<Mutex<Marks>>,
 }
 
-fn retired<S: worth_query_decl::WorthNamingScheme, C: worth_query_decl::lowering::ReadsNames<S>>(
+fn retired<
+    S: worth_query_decl::lowering::WorthNamingScheme,
+    C: worth_query_decl::lowering::ReadsNames<S>,
+>(
     r: &mut ProducerReads<'_, C>,
     name: EntityName,
 ) -> Result<bool, ProducerStop> {

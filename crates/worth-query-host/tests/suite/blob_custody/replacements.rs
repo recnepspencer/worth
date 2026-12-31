@@ -10,7 +10,7 @@ fn row_and_field_edits_keep_disclosed_blobs_but_cannot_copy_another() {
     let vault = vault_with(&editor, upload(&editor, b"original"));
     let other = vault_with(&editor, upload(&editor, b"other"));
     let replace = |from: super::EntityRef<Vault>| {
-        let worth_query_decl::Disclosed::Present(drawing) =
+        let worth_query_decl::lowering::Disclosed::Present(drawing) =
             editor.pin().unwrap().view(from).unwrap().drawing
         else {
             panic!("the editor sees the drawing")
@@ -58,7 +58,7 @@ fn replacing_a_withheld_blob_refuses_equal_and_unequal_guesses_identically() {
     let vault = vault_with(&editor, upload(&editor, b"one"));
     let other = vault_with(&editor, upload(&editor, b"two"));
     let refused = |from: super::EntityRef<Vault>| {
-        let worth_query_decl::Disclosed::Present(drawing) =
+        let worth_query_decl::lowering::Disclosed::Present(drawing) =
             editor.pin().unwrap().view(from).unwrap().drawing
         else {
             panic!("the editor sees the drawing")

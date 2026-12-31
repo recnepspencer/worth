@@ -12,7 +12,7 @@ pub struct Tile {
     pub level: i64,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name="layout.floors",on=Tile,spatial(floor; area))]
 pub struct Floors;
 
@@ -23,10 +23,10 @@ pub struct Place;
 worth_program! {
     pub struct Layout;
     name:"layout",
-    entities:[Track,Booking,Tile],
-    indexes:[Floors],
-    actions:[Edit],
-    producers:[Place],
+
+
+
+    declare: [Floors, Track,Booking,Tile, Place, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -82,8 +82,8 @@ fn layout(disk: &RamDisk, calls: Calls, gate: Option<Arc<Gate>>) -> Home<Layout>
                 .collect();
             for floor in scope.map_or(FLOORS.to_vec(), |f| vec![f]) {
                 for &area in &areas {
-                    let probe = IndexProbe::overlapping_in(floor, area).unwrap();
-                    for hit in r.earlier().probe::<Floors>(track, &probe)? {
+                    let probe = (floor, area);
+                    for hit in r.earlier().probe::<Floors>(track, probe)? {
                         level += r.read_field(hit, Tile::LEVEL)?;
                     }
                 }

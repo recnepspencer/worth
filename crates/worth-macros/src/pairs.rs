@@ -45,24 +45,24 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     Ok(quote! {
         #grants
         const _: () = ::core::assert!(
-            <#detail as ::worth_query_decl::WorthReadSet>::READS.len()
-                == <#detail as ::worth_query_decl::WorthReadSet>::FIELDS.len(),
+            <#detail as ::worth_query_decl::lowering::WorthReadSet>::READS.len()
+                == <#detail as ::worth_query_decl::lowering::WorthReadSet>::FIELDS.len(),
             "a pair's detail set declares reads(Row::FIELD) alone"
         );
         impl ::worth_query_decl::lowering::WitnessedProducer for #ident {
             const NAME: &'static str = #name;
             type Refusal = #refusal;
         }
-        impl ::worth_query_decl::WorthPairProducer for #ident {
+        impl ::worth_query_decl::lowering::WorthPairProducer for #ident {
             const PAIRS: ::worth_query_decl::lowering::PairDecl = ::worth_query_decl::lowering::PairDecl::new::<Self>()
                 .with_version(#version) #pad
                 .reads(&[#(#reads.id()),*])
                 .labels(&[#(#labels.id()),*])
-                .detail_reads(<#detail as ::worth_query_decl::WorthReadSet>::FIELDS)
+                .detail_reads(<#detail as ::worth_query_decl::lowering::WorthReadSet>::FIELDS)
                 .linked(&[#(#linked),*]);
             type Detail = ::worth_query_decl::lowering::WitnessFields<#detail>;
-            type Left = <#left as ::worth_query_decl::WorthIndex>::On;
-            type Right = <#right as ::worth_query_decl::WorthIndex>::On;
+            type Left = <#left as ::worth_query_decl::lowering::WorthIndex>::On;
+            type Right = <#right as ::worth_query_decl::lowering::WorthIndex>::On;
             type LeftIndex = #left;
             type RightIndex = #right;
             type Row = #row;

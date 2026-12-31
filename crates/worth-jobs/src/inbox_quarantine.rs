@@ -17,7 +17,7 @@
 //! entry does not end quarantined on is retired. A crash after the record
 //! but before the intake was sealed is sealed by the next admission or
 //! reconciliation of the delivery, which finds it quarantined.
-use worth_query_decl::{Action, Declares, WorthAction, Writes};
+use worth_query_decl::lowering::{Action, Declares, WorthAction, Writes};
 use worth_query_host::{GrantTarget, Run};
 
 use crate::admission::{book, opened, supersede, Landed, Opened, Reads};

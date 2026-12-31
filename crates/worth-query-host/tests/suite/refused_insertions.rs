@@ -1,8 +1,9 @@
 //! Catching a missing home reference must not leave a branch row behind.
 
+use worth_query_decl::lowering::Writes;
 use worth_query_decl::{
     lowering::Reads, worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthEntity, Writes,
+    WorthEntity,
 };
 use worth_query_host::{
     Acted, CursorKey, Error, Home, HomeConfig, RamDisk, RamMedia, Run, Session, SnapshotRead,
@@ -41,9 +42,10 @@ impl Writes<Order> for Redirect {}
 worth_program! {
     struct Orders;
     name: "orders",
-    entities: [Supplier, Order, Buyer],
-    relations: [Delivery],
-    actions: [Edit, Redirect],
+
+
+
+    declare: [Supplier, Order, Buyer, Edit, Redirect, Delivery],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -1,9 +1,9 @@
 //! The field owns one merge choice, including both halves of the selected edge.
 mod settlement;
 use super::fixture::{config, grant, principal, EDITOR, OWNER};
+use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, Disclosed, EntityRef, RebacPolicy, WorthAction,
-    WorthEntity,
+    worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
 };
 use worth_query_host::{
     Acted, Error, GrantTarget, Home, LandingOutcome, RamDisk, RamMedia, Run, Session, Side,
@@ -45,9 +45,10 @@ pub struct Move {}
 worth_program! {
     pub struct Stockroom;
     name:"stock.room",
-    entities:[Movement,PrivateMovement,Bin],
-    relations:[Destination, PrivateDestination],
-    actions:[Move],
+
+
+
+    declare: [Movement,PrivateMovement,Bin, Move, Destination, PrivateDestination],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

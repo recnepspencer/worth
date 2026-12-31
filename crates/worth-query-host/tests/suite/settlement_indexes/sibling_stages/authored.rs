@@ -12,7 +12,7 @@ pub struct Task {
     pub booking: EntityRef<Booking>,
     pub value: u64,
 }
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name="schedule.values",on=Task,ordered(value))]
 pub struct Values;
 #[derive(WorthAction)]
@@ -25,11 +25,11 @@ pub struct Price;
 worth_program! {
     pub struct Tasks;
     name:"schedule.tasks",
-    entities:[Track,Booking,Task,Marker],
-    queries:[Markers],
-    indexes:[Values],
-    actions:[Change],
-    producers:[Price],
+
+
+
+
+    declare: [Values, Track,Booking,Task,Marker, Price, Change, Markers],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -55,8 +55,8 @@ fn open_tasks(disk: &RamDisk, runs: Runs) -> Home<Tasks> {
         }
         if value == u64::MAX {
             let track = r.read_field(id, Task::TRACK)?;
-            let probe = IndexProbe::pred([Value::UInt(100)]);
-            for earlier in r.earlier().probe::<Values>(track, &probe)? {
+            let probe = worth_query_host::OrderedProbe::pred(100);
+            for earlier in r.earlier().probe::<Values>(track, probe)? {
                 result.push(r.read_field(earlier, Task::VALUE)?);
             }
         }
@@ -346,15 +346,16 @@ pub struct Charge;
 worth_program! {
     pub struct Charges;
     name:"schedule.charges",
-    entities:[Track,Booking,Task],
-    actions:[Change],
-    producers:[Charge,Bounds],
+
+
+
+    declare: [Track,Booking,Task, Charge,Bounds, Change],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 #[test]
 fn child_projects_the_earlier_output_of_its_ranked_parent() -> Result<(), Error> {
-    use worth_query_decl::Footprint;
+    use worth_query_decl::lowering::Footprint;
     let images = Arc::new(Mutex::new(Vec::new()));
     let observed = images.clone();
     let runs = Runs::default();

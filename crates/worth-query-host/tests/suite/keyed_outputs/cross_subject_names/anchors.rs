@@ -15,12 +15,11 @@ pub struct Settle;
 worth_program! {
     pub struct Anchors;
     name: "storage.anchors",
-    entities: [Warehouse, Shelf, Parcel],
-    relations: [RestsIn],
-    actions: [Arrange],
-    producers: [Settle],
-    queries: [Parcels],
-    naming: [ParcelNames],
+
+
+
+
+    declare: [Warehouse, Shelf, Parcel, Settle, Arrange, ParcelNames, Parcels, RestsIn],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

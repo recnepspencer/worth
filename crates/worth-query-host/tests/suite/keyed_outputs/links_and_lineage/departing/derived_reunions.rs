@@ -63,7 +63,9 @@ pub struct Edit {}
 worth_program! {
     pub struct Demo;
     name:"demo.core",
-    entities:[Input,Posting,Piece], relations:[Held,Required], queries:[Pieces], actions:[Edit], producers:[Post,Partition], naming:[Names],
+
+
+    declare: [Input,Posting,Piece, Post,Partition, Edit, Names, Pieces, Held,Required],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

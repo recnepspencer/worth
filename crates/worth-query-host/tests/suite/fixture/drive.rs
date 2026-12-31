@@ -1,9 +1,10 @@
 //! A drive program: folders and docs, a doc filed in a folder inheriting
 //! the folder's grants, and what its readers produce and query.
 
+use worth_query_decl::lowering::{Declares, Entity, NoRefusal};
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, Declares, Entity, EntityRef, NoRefusal,
-    RebacPolicy, WorthAction, WorthEntity, WorthQuery, WorthRelation,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
+    WorthEntity, WorthQuery,
 };
 use worth_query_host::{Confined, Demanded, Home, HomeBuilder};
 
@@ -28,7 +29,7 @@ pub struct FiledIn;
 
 /// A doc's size as its reader sees it, or -1 where they see none.
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "drive.seen_size", question = EntityRef<Doc>, output = i64, reads(Doc::SIZE))]
+#[worth(name = "drive.seen_size", question = EntityRef<Doc>, output = i64, reads(Doc::SIZE), memo = none)]
 pub struct SeenSize;
 
 /// Every doc its reader may see.
@@ -50,13 +51,12 @@ worth_program! {
     pub struct Drive;
     name: "drive.core",
     version: 1,
-    entities: [Folder, Doc],
-    relations: [FiledIn],
-    queries: [Docs],
-    actions: [DriveEdit],
-    recipes: [SeenSize, RelayedSize],
+
+
+
+    declare: [Folder, Doc, DriveEdit, Docs, SeenSize, RelayedSize, FiledIn],
     authorization: BranchAuthorization::all_from(
-        RebacPolicy::new().inherit_through(FiledIn::RELATION.kind())
+        RebacPolicy::new().inherit_through::<FiledIn>()
     ),
 }
 

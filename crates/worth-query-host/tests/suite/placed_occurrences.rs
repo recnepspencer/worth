@@ -9,11 +9,14 @@ mod projected_twins;
 mod settled_summaries;
 
 use crate::suite::fixture::Ordinal;
+use worth_query_decl::lowering::{
+    BranchGateDecl, BranchPolicyDecl, Follow, FollowPath, WorthBranchPolicy, WorthGate,
+    WorthProducer,
+};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Follow,
-    FollowPath, IndexProbe, Landing, ProducerRefusal, RebacPolicy, RefMove, Scope, ScopeKey,
-    ScopeRows, SpatialBox, Value, Violation, WorthAction, WorthBranch, WorthBranchPolicy,
-    WorthEntity, WorthGate, WorthManagedIndex, WorthMultikeyIndex, WorthProducer,
+    worth_program, BranchAuthorization, EntityRef, Landing, ProducerRefusal, RebacPolicy, RefMove,
+    Scope, ScopeKey, ScopeRows, SpatialBox, Violation, WorthAction, WorthBranch, WorthEntity,
+    WorthIndex, WorthProducer,
 };
 use worth_query_host::{
     Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
@@ -100,11 +103,11 @@ pub struct Stamp {
 #[worth(name = "fleet.shows", from = Sheet, to = Occurrence, max_out = 1, cross_context)]
 pub struct Shows;
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "fleet.volumes", on = Placed, spatial(bounds))]
 pub struct Volumes;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "fleet.readiness", on = Placed, ordered(ready))]
 pub struct Readiness;
 
@@ -185,6 +188,14 @@ const READY: BranchGateDecl = BranchGateDecl::of::<ReleasedAreReady>();
 
 pub struct Governed;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Governed {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Governed {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("fleet.governed", &[READY], &[]);
 }
@@ -196,12 +207,11 @@ pub struct Main;
 worth_program! {
     pub struct Fleet;
     name: "fleet",
-    entities: [Definition, SolidState, Assembly, Occurrence, Placed, Sheet, Stamp],
-    relations: [StateOf, Instantiates, PlacementOf, Shows],
-    indexes: [Volumes, Readiness],
-    producers: [Solve, Place, Draw],
-    actions: [Edit],
-    branches: [Main], policies: [Governed],
+
+
+
+
+    declare: [Governed, Main, Volumes, Readiness, Definition, SolidState, Assembly, Occurrence, Placed, Sheet, Stamp, Solve, Place, Draw, Edit, StateOf, Instantiates, PlacementOf, Shows],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -343,17 +353,17 @@ fn numbers(rows: Vec<worth_query_host::DisclosedEntity<Placed>>) -> Vec<u64> {
 
 /// The occurrences whose placed volume meets the cube at `x` of `size`.
 fn meeting(session: &Session<Fleet>, x: f64, size: f64) -> Vec<u64> {
-    let probe = IndexProbe::overlapping(cube(x, size)).unwrap();
-    numbers(session.pin().unwrap().probe::<Volumes>(&probe).unwrap())
+    numbers(
+        session
+            .pin()
+            .unwrap()
+            .probe::<Volumes>(cube(x, size))
+            .unwrap(),
+    )
 }
 
 /// The occurrences placed as ready, or as not yet ready.
 fn placed(session: &Session<Fleet>, ready: bool) -> Vec<u64> {
-    let ready = vec![Value::UInt(u64::from(ready))];
-    let probe = IndexProbe::Predecessor {
-        key: ready.clone(),
-        inclusive: true,
-        lower: Some(ready),
-    };
-    numbers(session.pin().unwrap().probe::<Readiness>(&probe).unwrap())
+    let probe = worth_query_host::OrderedProbe::Exact(u64::from(ready));
+    numbers(session.pin().unwrap().probe::<Readiness>(probe).unwrap())
 }

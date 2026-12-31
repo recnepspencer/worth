@@ -5,10 +5,13 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use worth_query_decl::lowering::{
+    ChangedKey, EntityDecl, RuleChanges, RuleDecl, Watch, WorthBoundChangeRule,
+    WorthBoundInvariant, WorthEntity, WorthRule,
+};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, EntityDecl, EntityRef, IndexProbe, RebacPolicy,
-    RuleChanges, RuleDecl, Scope, ScopeKey, ScopeRows, Value, Violation, Watch, WorthAction,
-    WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthManagedIndex, WorthRule,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeKey, ScopeRows,
+    Violation, WorthAction, WorthEntity, WorthIndex,
 };
 use worth_query_host::{Acted, CommitId, Error, Home, RamDisk, Run, Session, StoreError};
 
@@ -26,7 +29,7 @@ pub struct Site {
 #[worth(name = "depot.route", from = Site, to = Site)]
 pub struct Route;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "depot.code", on = Site, ordered(code))]
 pub struct ByCode;
 
@@ -41,6 +44,14 @@ impl WorthBoundChangeRule for Routes {
     const WATCH: &'static [Watch] = &[Watch::rows::<Site>(), Watch::links::<Route>()];
     const READS: &'static [EntityDecl] = &[Site::ENTITY];
 }
+impl ::worth_query_decl::__macro::WorthDeclaration for Routes {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthRule for Routes {
     const RULE: RuleDecl = RuleDecl::bound_changes::<Routes>();
 }
@@ -54,6 +65,14 @@ impl WorthBoundInvariant for Codes {
         Scope::changed()
     }
 }
+impl ::worth_query_decl::__macro::WorthDeclaration for Codes {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthRule for Codes {
     const RULE: RuleDecl = RuleDecl::bound_invariant::<Codes>();
 }
@@ -61,8 +80,10 @@ impl WorthRule for Codes {
 worth_program! {
     pub struct Depot;
     name: "depot.program",
-    entities: [Site], relations: [Route], indexes: [ByCode],
-    rules: [Routes, Codes], actions: [Plan],
+
+
+
+    declare: [Routes, Codes, ByCode, Site, Plan, Route],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -105,12 +126,8 @@ static READS: [(&str, Read); 6] = [
     (
         "probe",
         Read::Scope(|rows| {
-            let far = IndexProbe::Successor {
-                key: vec![Value::Int(FAR)],
-                inclusive: true,
-                upper: Some(vec![Value::Int(FAR)]),
-            };
-            rows.probe::<ByCode>(&far).is_err()
+            let far = worth_query_host::OrderedProbe::Exact(FAR);
+            rows.probe::<ByCode>(far).is_err()
         }),
     ),
     (

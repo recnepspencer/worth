@@ -55,10 +55,9 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
         })
         .and_then(Acted::executed)
         .expect("the folder is committed");
-    let id = folder.id();
     let input = || Revise { label };
     let plan = reader
-        .plan_action(id, input())
+        .plan_action(folder, input())
         .expect("the reader can preview the folder revision");
     let mut transcript = Vec::new();
     let mut observe = || {
@@ -109,7 +108,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     if hidden {
         let changed = || Revise { label: label + 1 };
         let next = other
-            .plan_action(id, changed())
+            .plan_action(folder, changed())
             .expect("the other reviewer can preview the changed input");
         other
             .approve(&next)
@@ -176,7 +175,7 @@ fn a_withheld_subject_change_keeps_the_same_unknown_readiness() {
         })
         .and_then(Acted::executed)
         .expect("the item is committed");
-    let input = || Revise { label: 1 };
+    let input = || crate::suite::governed_home::ReviseItem { label: 1 };
     let plan = admin
         .plan_action(item, input())
         .expect("the administrator can preview the item");

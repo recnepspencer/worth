@@ -1,9 +1,10 @@
-use crate::{encode_column, Error, WorthSummary};
+use crate::{Error, WorthSummary};
+use worth_value::encode_column;
 use worth_value::MAX_SUMMARY_BYTES;
 
 /// Check a summary at declaration admission. Finite witnesses can refute
 /// an unlawful implementation but cannot prove the law for all inputs.
-pub fn validate_summary<S: WorthSummary>() -> Result<(), Error> {
+pub(crate) fn validate_summary<S: WorthSummary>() -> Result<(), Error> {
     let refuse = |law| Error::UnlawfulSummary {
         reduction: std::any::type_name::<S>(),
         law,

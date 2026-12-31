@@ -2,11 +2,14 @@
 //! accounts with scoped and global uniqueness, an exclusive account state,
 //! owned postings balanced by an invariant, exact balances and BM25 search.
 
+use worth_query_decl::lowering::{
+    FieldPolicy, ValueKind, WorthAction, WorthEntity, WorthIndex, WorthInvariant, WorthProducer,
+    WorthQuery, WorthRecord,
+};
 use worth_query_decl::{
     lowering::IndexKind, lowering::RecordPlacement, lowering::RowScope, worth_program,
-    BoundedString, BranchAuthorization, CivilDate, Decimal, EntityRef, FieldPolicy, ProgramDecl,
-    RebacPolicy, Scope, ScopeRows, Timestamp, ValueKind, Violation, WorthAction, WorthBinaryValue,
-    WorthEntity, WorthIndex, WorthInvariant, WorthManagedIndex, WorthMultikeyIndex, WorthProducer,
+    BoundedString, BranchAuthorization, CivilDate, Decimal, EntityRef, ProgramDecl, RebacPolicy,
+    Scope, ScopeRows, Timestamp, Violation, WorthAction, WorthBinaryValue, WorthEntity, WorthIndex,
     WorthQuery, WorthRecord,
 };
 
@@ -99,22 +102,32 @@ pub struct Totals {
 #[worth(name = "ledger.totals", question = worth_query_decl::EntityRef<Account>, output = Totals, memo(Account::BALANCE), reads(Account::BALANCE))]
 pub struct DailyTotals;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "ledger.accounts_by_opened", on = Account, ordered(opened, code))]
 pub struct ByOpened;
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "ledger.transfer_search", on = Transfer, bm25(memo))]
 pub struct TransferSearch;
 
 /// The postings of one transfer sum to zero.
 pub struct Balanced;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Balanced {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for Balanced {
     const NAME: &'static str = "ledger.balanced";
     type Entity = Posting;
 
-    fn prepare_scope(changed: worth_query_decl::ChangedKey<'_, Posting>) -> Scope<Posting> {
+    fn prepare_scope(
+        changed: worth_query_decl::lowering::ChangedKey<'_, Posting>,
+    ) -> Scope<Posting> {
         Scope::children_of(changed.parent())
     }
 
@@ -140,13 +153,11 @@ worth_program! {
     pub struct Ledger;
     name: "ledger.core",
     version: 3,
-    entities: [Customer, Account, Transfer, Posting],
-    records: [Open, Frozen, Rate],
-    actions: [Book],
-    queries: [AccountsOf, SolventSince],
-    recipes: [DailyTotals],
-    indexes: [ByOpened, TransferSearch],
-    rules: [Balanced],
+
+
+
+
+    declare: [Balanced, ByOpened, TransferSearch, Customer, Account, Transfer, Posting, Book, Open, Frozen, Rate, AccountsOf, SolventSince, DailyTotals],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -256,8 +267,9 @@ pub struct Reconcile {}
 worth_program! {
     pub struct IncompleteLedger;
     name: "ledger.incomplete",
-    entities: [Transfer],
-    actions: [Reconcile],
+
+
+    declare: [Transfer, Reconcile],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

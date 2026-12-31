@@ -318,7 +318,7 @@ fn labels(catalog: &Catalog<'_>, p: &ProducerDecl) -> Result<(), Error> {
         check(linked.field())?;
     }
     if p.is_required() {
-        use crate::Read;
+        use crate::decl::Read;
         for input in inputs.manifest {
             if let Read::Field(id) | Read::Earlier(id) | Read::Departing(id) | Read::Evaluates(id) =
                 input

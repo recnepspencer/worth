@@ -1,18 +1,26 @@
+warning: unused imports: `WorthEntity` and `WorthProducer`
+ --> tests/suite/ui/producer_includes.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthEntity, WorthProducer};
+  |                                  ^^^^^^^^^^^  ^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0277]: the trait bound `Account: WorthReadSet` is not satisfied
-  --> tests/suite/ui/producer_includes.rs:11:62
+  --> tests/suite/ui/producer_includes.rs:12:62
    |
-11 | #[worth(name = "ledger.balance", subject = Account, includes(Account), output = u64)]
+12 | #[worth(name = "ledger.balance", subject = Account, includes(Account), output = u64)]
    |                                                              ^^^^^^^ unsatisfied trait bound
    |
 help: the trait `WorthReadSet` is not implemented for `Account`
-  --> tests/suite/ui/producer_includes.rs:5:1
+  --> tests/suite/ui/producer_includes.rs:6:1
    |
- 5 | pub struct Account {
+ 6 | pub struct Account {
    | ^^^^^^^^^^^^^^^^^^
 help: the following other types implement trait `WorthReadSet`
-  --> tests/suite/ui/producer_includes.rs:10:10
+  --> tests/suite/ui/producer_includes.rs:11:10
    |
-10 | #[derive(WorthProducer)]
+11 | #[derive(WorthProducer)]
    |          ^^^^^^^^^^^^^ `Balance`
    |
   ::: src/program/capabilities.rs

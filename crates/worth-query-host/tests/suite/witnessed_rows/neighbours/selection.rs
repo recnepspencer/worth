@@ -18,12 +18,10 @@ fn partitioned_join_restricts_both_ends_and_retains_upstream_gaps() {
     let root = make();
     let _other = make();
     let reader = world.reader(&OWNERS);
-    let probe = |root| {
-        IndexProbe::overlapping_in(root, SpatialBox::new([1.; 3], [2.; 3]).unwrap()).unwrap()
-    };
+    let probe = |root| (root, SpatialBox::new([1.; 3], [2.; 3]).unwrap());
     let pin = reader.pin().unwrap();
     let (rows, gaps) = pin
-        .settled_pairs_in::<FindNeighbours>(&probe(root), 1.)
+        .settled_pairs_in::<FindNeighbours>(probe(root), 1.)
         .unwrap()
         .into_parts();
     assert!(gaps.is_empty());
@@ -38,7 +36,7 @@ fn partitioned_join_restricts_both_ends_and_retains_upstream_gaps() {
     world.edit(|d| d.set(chain.first, Step::OFFSET, -1));
     let pin = reader.pin().unwrap();
     let (rows, gaps) = pin
-        .settled_pairs_in::<FindNeighbours>(&probe(chain.root), 1.)
+        .settled_pairs_in::<FindNeighbours>(probe(chain.root), 1.)
         .unwrap()
         .into_parts();
     assert!(rows.is_empty());

@@ -22,12 +22,11 @@ pub struct Raise;
 worth_program! {
     pub struct Framing;
     name: "rigging.framing",
-    entities: [Frame, Member, Stud, Peg],
-    relations: [Brace],
-    actions: [Build],
-    producers: [Measure, Layout, Raise],
-    queries: [Studs],
-    naming: [StudNames],
+
+
+
+
+    declare: [Frame, Member, Stud, Peg, Measure, Layout, Raise, Build, StudNames, Studs, Brace],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

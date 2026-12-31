@@ -46,8 +46,10 @@ impl Review {
             });
             let limit = ask(&owner, other);
             input.limit = Some(
-                worth_query_decl::FieldType::from_value(&worth_value::Value::Entity(limit.id()))
-                    .unwrap(),
+                worth_query_decl::lowering::FieldType::from_value(&worth_value::Value::Entity(
+                    limit.id(),
+                ))
+                .unwrap(),
             );
             if links {
                 input.links = Some(plant::ask_links(&owner, row));
@@ -77,7 +79,7 @@ impl Review {
         }
     }
     fn preview(&self) -> Plan {
-        self.owner.plan_action(self.row.id(), self.input).unwrap()
+        self.owner.plan_action(self.row, self.input).unwrap()
     }
     fn progress(&self, plan: &Plan) -> ApprovalProgress {
         self.owner
@@ -246,7 +248,7 @@ fn persisted_approval_matches_the_lean_vector() {
         let landed = matches!(r.land(run), Ok(Acted::Executed(..)));
         assert_eq!(landed, r.owner.pin().unwrap().row(r.row).unwrap().released);
         if scenario == 3 {
-            assert!(r.owner.plan_action(r.row.id(), r.input).is_err());
+            assert!(r.owner.plan_action(r.row, r.input).is_err());
             assert_eq!(
                 r.progress(&r.plan).reason,
                 Some(ReadinessReason::AnswerNotCurrent)
@@ -271,7 +273,7 @@ fn a_different_human_value_on_the_same_asking_row_cannot_inherit_votes() {
     let r = Review::new(true);
     r.approve();
     r.owner.undo(&r.owner.branch_head().unwrap()).unwrap();
-    assert!(r.owner.plan_action(r.row.id(), r.input).is_err());
+    assert!(r.owner.plan_action(r.row, r.input).is_err());
     plant::supply(&r.owner, r.row, r.input.analysis.unwrap(), 8);
     assert_ne!(r.preview().digest(), r.plan.digest());
     assert!(!r.progress(&r.plan).met());
@@ -307,7 +309,7 @@ fn the_installed_case_and_canonical_input_are_required() {
     r.approve();
     let different = r
         .owner
-        .plan_action(r.row.id(), Release { lot: 9, ..r.input })
+        .plan_action(r.row, Release { lot: 9, ..r.input })
         .unwrap();
     assert_ne!(r.plan.digest(), different.digest());
     assert!(r
@@ -332,7 +334,7 @@ fn a_case_quorum_cannot_authorize_branch_publication() {
     let source = r.owner.branches().create("work").unwrap();
     let result = r.owner.plan_branch_action(
         source,
-        r.row.id(),
+        r.row,
         r.input,
         &worth_query_host::BranchIntent::default(),
     );

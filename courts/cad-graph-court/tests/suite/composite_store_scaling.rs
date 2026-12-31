@@ -13,7 +13,7 @@ use index_stats::page_index_stats;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
     RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthBinaryValue, WorthEntity,
-    WorthManagedIndex, WorthProducer, WorthQuery,
+    WorthIndex, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, CursorKey, DirectoryMode, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
@@ -57,11 +57,11 @@ pub struct PartMetrics {
 #[worth(name = "comp.mates", from = CompositePart, to = CompositePart)]
 pub struct Mates;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "comp.plugins_by_name", on = Plugin, ordered(name))]
 pub struct PluginsByName;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "comp.parts_by_name", on = CompositePart, ordered(name))]
 pub struct PartsByName;
 
@@ -84,12 +84,12 @@ worth_program! {
     pub struct CompositeProgram;
     name: "comp.program",
     version: 1,
-    entities: [Plugin, AssemblyRoot, CompositePart],
-    relations: [Mates],
-    indexes: [PluginsByName, PartsByName],
-    queries: [ListPlugins],
-    actions: [Place],
-    producers: [PartMetricsProducer],
+
+
+
+
+
+    declare: [PluginsByName, PartsByName, Plugin, AssemblyRoot, CompositePart, PartMetricsProducer, Place, ListPlugins, Mates],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

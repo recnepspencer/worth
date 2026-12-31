@@ -203,7 +203,7 @@ fn enum_codec(
         decode: quote! {
             match input.#read_tag()? {
                 #(#decode_arms)*
-                tag => ::core::result::Result::Err(::worth_query_decl::ValueError::UnknownTag { tag: ::core::convert::From::from(tag) }),
+                tag => ::core::result::Result::Err(::worth_query_decl::lowering::ValueError::UnknownTag { tag: ::core::convert::From::from(tag) }),
             }
         },
         historical: TokenStream::new(),

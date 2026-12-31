@@ -1,7 +1,5 @@
-use worth_query_decl::{
-    decode_admitted, worth_program, BranchAuthorization, DecodeBudget, EntityRef, RebacPolicy,
-    WorthAction, WorthBinaryValue, WorthQuery, WorthEntity,
-};
+use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue, WorthQuery, WorthEntity};
+use worth_query_decl::lowering::{decode_admitted, DecodeBudget, WorthAction, WorthQuery, WorthEntity};
 use worth_query_host::{Draft, Error, GroupBy, Live};
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
@@ -30,8 +28,9 @@ pub struct Change {}
 worth_program! {
     pub struct Records;
     name: "expect.records",
-    entities: [Row],
-    actions: [Change],
+
+    
+    declare: [Row, Change],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

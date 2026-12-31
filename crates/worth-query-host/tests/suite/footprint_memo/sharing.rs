@@ -32,7 +32,8 @@ fn held(
     count: impl Fn(
             &worth_query_host::Confined<'_, Cad, PartCount>,
             &crate::suite::fixture::Counting,
-        ) -> Result<u64, worth_query_host::Demanded<worth_query_decl::NoRefusal>>
+        )
+            -> Result<u64, worth_query_host::Demanded<worth_query_decl::lowering::NoRefusal>>
         + Send
         + Sync
         + 'static,
@@ -263,7 +264,7 @@ pub struct Throw {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "doc.sample", question = Throw, output = u64, require_fresh_occurrence, reads(Doc::SIZE))]
+#[worth(name = "doc.sample", question = Throw, output = u64, require_fresh_occurrence, reads(Doc::SIZE), memo = none)]
 pub struct Sample;
 
 type Payload = InlineBytes<65536>;
@@ -277,12 +278,14 @@ pub struct Page {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "doc.render", question = Page, output = Payload, reads(Doc::SIZE))]
+#[worth(name = "doc.render", question = Page, output = Payload, reads(Doc::SIZE), memo = none)]
 pub struct Render;
 
 worth_program! {
     pub struct Reports;
-    name: "doc.reports", entities: [Doc], recipes: [Sample, Render],
+    name: "doc.reports",
+
+    declare: [Doc, Sample, Render],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

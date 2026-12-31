@@ -1,6 +1,7 @@
 //! An action reads observations with its transaction's tracked authority.
 use worth_authz::Ability;
-use worth_query_decl::{Declares, Observed, WorthAction, WorthObservedChannel, WorthProgram};
+use worth_query_decl::lowering::{Declares, Observed, WorthAction, WorthObservedChannel};
+use worth_query_decl::WorthProgram;
 use worth_relational::Reader;
 
 use super::Draft;

@@ -39,8 +39,9 @@ worth_program! {
     pub struct Drawings;
     name: "setmembers.drawings",
     version: 1,
-    entities: [Drawing],
-    actions: [Edit],
+
+
+    declare: [Drawing, Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

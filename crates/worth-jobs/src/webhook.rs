@@ -3,10 +3,9 @@
 //! reply confirms, and which declared action admits it, for which purpose.
 use std::marker::PhantomData;
 
-use worth_query_decl::WorthEffect;
-use worth_query_decl::{
-    Action, Declares, PurposeId, Record, WorthAction, WorthBinaryValue, WorthProgram,
-};
+use worth_query_decl::lowering::WorthEffect;
+use worth_query_decl::lowering::{Action, Declares, Record, WorthAction};
+use worth_query_decl::{PurposeId, WorthBinaryValue, WorthProgram};
 use worth_value::{ColumnReader, ColumnWriter, TypeFingerprint};
 
 use crate::inbox::{
@@ -112,6 +111,15 @@ impl<H: WorthWebhook> WorthBinaryValue for InboxDelivery<H> {
 impl<H: WorthWebhook> WorthEffect for InboxDelivery<H> {
     const DESTINATION: u64 = H::DESTINATION;
     const OPERATION: u64 = H::OPERATION;
+}
+
+impl<H: WorthWebhook> worth_query_decl::__macro::WorthDeclaration for InboxDelivery<H> {
+    type Kind = worth_query_decl::lowering::Effect;
+    type Binding = worth_query_decl::__macro::ManualBound;
+    const ENTRY: worth_query_decl::__macro::ProgramEntry =
+        worth_query_decl::__macro::ProgramEntry::Effect(
+            worth_query_decl::lowering::EffectDecl::of::<Self>(),
+        );
 }
 
 /// A program that keeps a webhook inbox.

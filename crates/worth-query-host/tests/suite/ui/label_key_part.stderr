@@ -1,7 +1,15 @@
-error[E0277]: the trait bound `Label<32>: worth_query_decl::key::sealed::Part` is not satisfied
- --> tests/suite/ui/label_key_part.rs:4:20
+warning: unused import: `WorthKey`
+ --> tests/suite/ui/label_key_part.rs:2:34
   |
-4 | pub struct Key(pub Label<32>);
+2 | use worth_query_decl::lowering::{WorthKey};
+  |                                  ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0277]: the trait bound `Label<32>: worth_query_decl::key::sealed::Part` is not satisfied
+ --> tests/suite/ui/label_key_part.rs:5:20
+  |
+5 | pub struct Key(pub Label<32>);
   |                    ^^^^^^^^^ the trait `worth_query_decl::__macro::__KeyRecord` is not implemented for `Label<32>`
   |
   = help: the following other types implement trait `worth_query_decl::__macro::__KeyRecord`:
@@ -24,9 +32,9 @@ note: required by a bound in `HAS_LIFE`
   |           -------- required by a bound in this associated constant
 
 error[E0277]: the trait bound `Label<32>: worth_query_decl::key::sealed::Part` is not satisfied
- --> tests/suite/ui/label_key_part.rs:4:20
+ --> tests/suite/ui/label_key_part.rs:5:20
   |
-4 | pub struct Key(pub Label<32>);
+5 | pub struct Key(pub Label<32>);
   |                    ^^^^^^^^^ the trait `worth_query_decl::__macro::__KeyRecord` is not implemented for `Label<32>`
   |
   = help: the following other types implement trait `worth_query_decl::__macro::__KeyRecord`:

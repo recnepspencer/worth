@@ -40,9 +40,9 @@ pub struct Top;
 worth_program! {
     pub struct Shelf;
     name: "shelf",
-    entities: [Book],
-    actions: [Edit],
-    queries: [Top],
+
+
+    declare: [Book, Edit, Top],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

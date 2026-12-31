@@ -1,9 +1,10 @@
 //! Disclosed entities over the tracked prefix of one ordered edit.
 use worth_authz::DisclosedOptional;
 use worth_id::EntityId;
-use worth_query_decl::{
-    Declares, EntityRef, Index, Relation, WorthEntity, WorthIndex, WorthRelation,
+use worth_query_decl::lowering::{
+    Declares, Index, Relation, WorthEntity, WorthIndex, WorthRelation,
 };
+use worth_query_decl::EntityRef;
 use worth_relational::EdgeDirection;
 
 use super::EditView;
@@ -15,27 +16,29 @@ impl<P, A> EditView<'_, P, A> {
     #[inline]
     pub fn probe<I: WorthIndex>(
         &mut self,
-        probe: &worth_query_decl::IndexProbe,
+        probe: impl Into<I::Probe>,
     ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
     where
         P: Declares<Index, I>,
         I::On: WorthEntity,
     {
-        self.inner.select::<I>(None, probe)
+        let raw = I::lower_probe(probe.into())?;
+        self.inner.select::<I>(None, &raw)
     }
 
     /// Probe just one parent's index partition, including a newly created parent.
     #[inline]
     pub fn probe_owned<I: WorthIndex>(
         &mut self,
-        owner: EntityRef<<I::On as worth_query_decl::WorthOwned>::Parent>,
-        probe: &worth_query_decl::IndexProbe,
+        owner: EntityRef<<I::On as worth_query_decl::lowering::WorthOwned>::Parent>,
+        probe: impl Into<I::Probe>,
     ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
     where
         P: Declares<Index, I>,
-        I::On: worth_query_decl::WorthOwned,
+        I::On: worth_query_decl::lowering::WorthOwned,
     {
-        self.inner.select::<I>(Some(owner.id()), probe)
+        let raw = I::lower_probe(probe.into())?;
+        self.inner.select::<I>(Some(owner.id()), &raw)
     }
 
     /// At most `limit` visible outgoing neighbors, in entity order.
@@ -102,7 +105,7 @@ impl crate::write::EditViewCore<'_> {
     fn select<I: WorthIndex>(
         &mut self,
         owner: Option<EntityId>,
-        probe: &worth_query_decl::IndexProbe,
+        probe: &worth_query_decl::lowering::RawIndexProbe,
     ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
     where
         I::On: WorthEntity,
@@ -176,20 +179,20 @@ impl<P, A> super::Draft<'_, P, A> {
     /// Read this action's current edges, before rank repair.
     #[must_use = "an incomplete traversal cannot establish absence"]
     #[inline]
-    pub fn reaches<R: worth_query_decl::WorthReach>(
+    pub fn reaches<R: worth_query_decl::lowering::WorthReach>(
         &mut self,
         from: EntityRef<R::Over>,
         to: EntityRef<R::Over>,
     ) -> Result<bool, Error>
     where
-        P: Declares<worth_query_decl::Reach, R>,
+        P: Declares<worth_query_decl::lowering::Reach, R>,
     {
         self.inner.reaches::<R>(from, to)
     }
 }
 
 impl super::DraftCore<'_> {
-    fn reaches<R: worth_query_decl::WorthReach>(
+    fn reaches<R: worth_query_decl::lowering::WorthReach>(
         &mut self,
         from: EntityRef<R::Over>,
         to: EntityRef<R::Over>,

@@ -1,9 +1,7 @@
 use std::collections::BTreeSet;
 
-use worth_query_decl::{
-    BlobField, BoundedString, EntityRef, FieldRef, InlineBytes, lowering::SecretEnvelope, SecretField,
-    SpatialBox, WorthBinaryValue, WorthEntity,
-};
+use worth_query_decl::{BlobField, BoundedString, EntityRef, InlineBytes, lowering::SecretEnvelope, SecretField, SpatialBox, WorthBinaryValue, WorthEntity};
+use worth_query_decl::lowering::{FieldRef, WorthEntity};
 
 #[derive(WorthBinaryValue)]
 #[worth(name = "acme.photo")]

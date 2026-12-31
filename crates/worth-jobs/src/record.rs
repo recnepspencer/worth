@@ -2,7 +2,8 @@
 //! branch undo, checkout or fork), written by dispatch, service attempts and admission.
 use std::time::Duration;
 
-use worth_query_decl::{Derivation, EntityId, InlineBytes, PurposeId, ScopeKey, Timestamp};
+use worth_query_decl::lowering::Derivation;
+use worth_query_decl::{EntityId, InlineBytes, PurposeId, ScopeKey, Timestamp};
 use worth_query_host::{BranchId, CommitId, Domain, EffectQuestion, GrantTarget};
 
 use crate::{Error, JobAuthority, WorthJob};
@@ -25,7 +26,7 @@ mod status;
 pub(crate) mod uploads;
 pub use status::{IntakeDisposition, JobId, JobStatus};
 
-pub use worth_query_decl::JobRun;
+pub use worth_query_decl::lowering::JobRun;
 
 /// What one live attempt is checked against.
 pub(crate) struct Attempt {

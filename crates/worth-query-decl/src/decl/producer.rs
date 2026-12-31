@@ -4,8 +4,11 @@ use std::any::TypeId;
 
 use worth_value::{TypeFingerprint, WorthBinaryValue};
 
-use crate::Read;
-use crate::{row::FieldDecl, row::FieldId, FieldRef, FieldType, WorthEntity};
+use crate::decl::Read;
+use crate::decl::WorthEntity;
+use crate::field::FieldType;
+use crate::row::FieldRef;
+use crate::{row::FieldDecl, row::FieldId};
 
 mod inputs;
 pub use inputs::ClassifiedInputs;
@@ -242,7 +245,7 @@ impl ProducerDecl {
         }
     }
 
-    pub const fn subject<S: crate::WorthSubject>(self) -> Self {
+    pub const fn subject<S: crate::decl::WorthSubject>(self) -> Self {
         Self {
             subject: Some(S::Input::ENTITY),
             group: S::GROUP.as_ref(),
@@ -312,7 +315,7 @@ impl ProducerDecl {
 // v2-guard: law-trait
 pub trait WorthProducer: 'static {
     /// Domain evidence, or NoRefusal when the declaration omits it.
-    type Refusal: crate::ProducerRefusal;
+    type Refusal: crate::refusal::ProducerRefusal;
     type Output: WorthBinaryValue + 'static;
     const PRODUCER: ProducerDecl;
 }

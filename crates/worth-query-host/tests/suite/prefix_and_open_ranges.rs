@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 
+use worth_query_decl::lowering::WorthQuery;
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, RebacPolicy, WorthAction,
     WorthEntity, WorthQuery,
@@ -31,19 +32,19 @@ pub struct Word {
     pub hidden_rank: i64,
 }
 
-#[derive(worth_query_decl::WorthManagedIndex)]
+#[derive(worth_query_decl::WorthIndex)]
 #[worth(name = "lex.by_keyed", on = Word, ordered(keyed))]
 pub struct ByKeyed;
 
-#[derive(worth_query_decl::WorthManagedIndex)]
+#[derive(worth_query_decl::WorthIndex)]
 #[worth(name = "lex.by_rank", on = Word, ordered(rank))]
 pub struct ByRank;
 
-#[derive(worth_query_decl::WorthManagedIndex)]
+#[derive(worth_query_decl::WorthIndex)]
 #[worth(name = "lex.by_hidden", on = Word, ordered(hidden))]
 pub struct ByHidden;
 
-#[derive(worth_query_decl::WorthManagedIndex)]
+#[derive(worth_query_decl::WorthIndex)]
 #[worth(name = "lex.by_hidden_rank", on = Word, ordered(hidden_rank))]
 pub struct ByHiddenRank;
 
@@ -101,13 +102,11 @@ pub struct WriteWords {}
 worth_program! {
     pub struct Lexicon;
     name: "lex.core",
-    entities: [Word],
-    queries: [
-        KeyedPrefix, PlainPrefix, HiddenPrefix, RankAbove, RankFrom, RankBelow, RankTo,
-        ScoreAbove, ScoreFrom, ScoreBelow, ScoreTo, HiddenFrom, Ranks,
-    ],
-    indexes: [ByKeyed, ByRank, ByHidden, ByHiddenRank],
-    actions: [WriteWords],
+
+
+
+    declare: [ByKeyed, ByRank, ByHidden, ByHiddenRank, Word, WriteWords, KeyedPrefix, PlainPrefix, HiddenPrefix, RankAbove, RankFrom, RankBelow, RankTo,
+        ScoreAbove, ScoreFrom, ScoreBelow, ScoreTo, HiddenFrom, Ranks],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

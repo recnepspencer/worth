@@ -1,12 +1,9 @@
 //! What the suites ask of the cad program's parts, and the one recipe that
 //! answers it. A suite that must watch or hold a run installs its own
 //! closure around [`count_parts`].
-use worth_query_decl::{
-    decode_admitted, encode_column, DecodeBudget, EntityId, EntityRef, NoRefusal, WorthBinaryValue,
-};
-use worth_query_host::{
-    Confined, Demanded, DisplayProducer, Home, HomeBuilder, HomeConfig, Media, RawBytes,
-};
+use worth_query_decl::lowering::{decode_admitted, encode_column, DecodeBudget, NoRefusal};
+use worth_query_decl::{EntityId, EntityRef, WorthBinaryValue};
+use worth_query_host::{Confined, Demanded, Home, HomeBuilder, HomeConfig, Media, RawBytes};
 
 use super::{Cad, Costly, Part, PartsAtX, PartsByName, TurnedDown};
 
@@ -79,12 +76,12 @@ impl From<Count> for Counting {
 
 /// How many parts the reader sees, one way or another.
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "cad.part_count", question = Counting, output = u64, reads(Part::NAME), uses(PartCount))]
+#[worth(name = "cad.part_count", question = Counting, output = u64, reads(Part::NAME), memo = none, uses(PartCount))]
 pub struct PartCount;
 
 /// The same count, asked for by a recipe that may decline.
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "cad.part_audit", question = Counting, output = u64, refusal = TurnedDown, reads(Part::NAME), uses(PartCount))]
+#[worth(name = "cad.part_audit", question = Counting, output = u64, refusal = TurnedDown, reads(Part::NAME), memo = none, uses(PartCount))]
 pub struct PartAudit;
 
 pub fn count_parts(
@@ -110,7 +107,7 @@ pub fn count_parts(
             Ok::<_, worth_query_host::Error>(sum + seen)
         })?,
         Count::Slots(from, to) => {
-            let table = <Part as worth_query_decl::WorthEntity>::ENTITY.table();
+            let table = <Part as worth_query_decl::lowering::WorthEntity>::ENTITY.table();
             let mut seen = 0;
             for slot in *from..*to {
                 let id = EntityRef::<Part>::new(EntityId::new(table, slot, 0))?;
@@ -179,14 +176,8 @@ pub fn counting_home(
 
 /// What a screen shows of one part, beside the parts still pending.
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "cad.screening", question = EntityRef<Part>, output = u64, reads(Part::NAME))]
+#[worth(name = "cad.screening", question = EntityRef<Part>, output = u64, reads(Part::NAME), memo = none)]
 pub struct Screening;
-
-impl DisplayProducer for Screening {
-    type Program = Cad;
-    type Subject = Part;
-    type Answer = i64;
-}
 
 /// `home` with the recipe for [`Screening`].
 pub fn screened(home: HomeBuilder<Cad>) -> HomeBuilder<Cad> {

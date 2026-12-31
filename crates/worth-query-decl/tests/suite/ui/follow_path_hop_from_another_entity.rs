@@ -1,4 +1,5 @@
-use worth_query_decl::{FollowPath, WorthEntity};
+use worth_query_decl::{WorthEntity};
+use worth_query_decl::lowering::{FollowPath, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "plan.task")]

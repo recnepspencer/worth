@@ -188,10 +188,10 @@ impl<'a> Layouts<'a> {
         quote! {
             const ADMITTED_HISTORICAL: &'static [(u16, ::worth_query_decl::lowering::TypeFingerprint)] =
                 &[#((#earlier, #fingerprints)),*];
-            fn decode_layout(input: &mut ::worth_query_decl::lowering::ColumnReader<'_>, version: u16) -> ::core::result::Result<Self, ::worth_query_decl::ValueError> {
+            fn decode_layout(input: &mut ::worth_query_decl::lowering::ColumnReader<'_>, version: u16) -> ::core::result::Result<Self, ::worth_query_decl::lowering::ValueError> {
                 match version {
                     #(#arms)*
-                    version => ::core::result::Result::Err(::worth_query_decl::ValueError::UnsupportedVersion { version }),
+                    version => ::core::result::Result::Err(::worth_query_decl::lowering::ValueError::UnsupportedVersion { version }),
                 }
             }
         }

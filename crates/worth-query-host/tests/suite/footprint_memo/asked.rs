@@ -59,7 +59,7 @@ pub enum Quoting {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "tariff.quote", question = Quoting, output = u64, refusal = TurnedDown, reads(Good::WEIGHT), uses(Quote))]
+#[worth(name = "tariff.quote", question = Quoting, output = u64, refusal = TurnedDown, reads(Good::WEIGHT), uses(Quote), memo = none)]
 pub struct Quote;
 
 #[derive(WorthAction)]
@@ -68,7 +68,9 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Tariff;
-    name: "tariff", entities: [Good], actions: [Edit], recipes: [Quote],
+    name: "tariff",
+
+    declare: [Good, Edit, Quote],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

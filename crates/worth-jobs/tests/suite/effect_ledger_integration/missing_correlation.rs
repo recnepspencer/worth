@@ -9,7 +9,7 @@ use worth_jobs::{
     WebhookAdmission, WebhookConfig, WebhookReply, WorthWebhookIngress,
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, InlineBytes, RebacPolicy, Timestamp, Value,
+    worth_program, BoundedString, BranchAuthorization, InlineBytes, RebacPolicy, Timestamp,
     WorthRecord,
 };
 use worth_query_host::{DriverOutcome, Home, HomeId, RamMedia};
@@ -38,11 +38,9 @@ worth_program! {
     struct ShopWithoutReply;
     name: "shop",
     version: 1,
-    entities: [Payment],
-    records: [EntryWithoutReply, ExternalCursor, WebhookReply],
-    queries: [Payments],
-    actions: [Notify],
-    effects: [ShipmentNotice, PartnerAck],
+
+
+    declare: [Payment, Notify, EntryWithoutReply, ExternalCursor, WebhookReply, Payments, ShipmentNotice, PartnerAck],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -87,10 +85,10 @@ fn an_admitted_reply_stored_without_its_correlation_is_refused_never_acknowledge
     a.home.close()?;
     drop(a.home);
     let (old, _) = Home::<ShopWithoutReply>::open(RamMedia::new(&disk), config(id, &clock))?;
-    let bytes = worth_value::RawBytes::try_new(key.to_bytes().to_vec())?;
+    let inbox_key = InlineBytes::<32>::new(key.to_bytes())?;
     old.govern(|g| {
         let entry = g
-            .record::<EntryWithoutReply>(&[Value::Bytes(bytes.clone())])?
+            .record::<EntryWithoutReply>(&inbox_key)?
             .ok_or("the admitted entry")?;
         Ok::<_, Box<dyn std::error::Error>>(g.put_record(entry)?)
     })?;

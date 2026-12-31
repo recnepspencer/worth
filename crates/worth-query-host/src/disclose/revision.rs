@@ -3,7 +3,8 @@
 //! reader may observe it.
 
 use worth_id::{CommitId, EntityId};
-use worth_query_decl::{lowering::FieldId, FieldType};
+use worth_query_decl::lowering::FieldId;
+use worth_query_decl::lowering::FieldType;
 use worth_relational::{DisclosedCommit, MergeDecision};
 use worth_value::Value;
 
@@ -89,9 +90,9 @@ impl Pinned {
                         continue;
                     };
                     let after = match super::observed(slot.disclosed(verdict)?.as_ref())? {
-                        worth_query_decl::Disclosed::Present(value) => Some(value),
-                        worth_query_decl::Disclosed::Absent => None,
-                        worth_query_decl::Disclosed::Withheld => continue,
+                        worth_query_decl::lowering::Disclosed::Present(value) => Some(value),
+                        worth_query_decl::lowering::Disclosed::Absent => None,
+                        worth_query_decl::lowering::Disclosed::Withheld => continue,
                     };
                     let decision = at.why_merged(entity, slot.aspect())?.map(|m| m.decision);
                     revisions.push(FieldRevision::from_account(account, after, decision));

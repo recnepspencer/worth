@@ -1,5 +1,13 @@
 error: a pair is computed from both of its ends, so both are its witnesses: write witnessed_by with the two fields of key, in order
-  --> tests/suite/ui/pair_missing_witness.rs:11:48
+  --> tests/suite/ui/pair_missing_witness.rs:12:48
    |
-11 | #[worth(name = "fence.pair", key(left, right), witnessed_by(left))]
+12 | #[worth(name = "fence.pair", key(left, right), witnessed_by(left))]
    |                                                ^^^^^^^^^^^^
+
+warning: unused imports: `WorthEntity` and `WorthSettledRow`
+ --> tests/suite/ui/pair_missing_witness.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthEntity, WorthSettledRow};
+  |                                  ^^^^^^^^^^^  ^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

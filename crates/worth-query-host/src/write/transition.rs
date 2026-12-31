@@ -6,7 +6,8 @@
 
 use worth_home::Receipt;
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::{lowering::Reads, lowering::WritesField, Writes};
+use worth_query_decl::lowering::Writes;
+use worth_query_decl::{lowering::Reads, lowering::WritesField};
 
 use super::Draft;
 

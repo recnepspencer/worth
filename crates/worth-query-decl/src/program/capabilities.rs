@@ -1,7 +1,11 @@
 //! The same tuple lookup that seals program membership proves each read.
 //! A claimed position alone cannot satisfy a capability bound.
 use super::listed::sealed::Lookup;
-use crate::{Read, WorthProducer, WorthRecipe, WorthRow, WorthSubject};
+use crate::decl::Read;
+use crate::decl::WorthProducer;
+use crate::decl::WorthRecipe;
+use crate::decl::WorthSubject;
+use crate::row::WorthRow;
 use std::marker::PhantomData;
 
 // v2-guard: law-trait

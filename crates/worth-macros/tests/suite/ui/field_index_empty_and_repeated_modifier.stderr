@@ -1,4 +1,4 @@
-error: `index()` declares nothing; name at least one form: ordered, unique, unique_global, interval = end, spatial, multikey, multikey = Extractor, bm25, bm25 = Extractor (ties = field)
+error: `index()` declares nothing; name at least one form: ordered, unique, unique_global, interval = end, spatial, multikey, multikey = Extractor, bm25, bm25 = Extractor (ties = field), name = "...", handle = TypeName, partition = field
  --> tests/suite/ui/field_index_empty_and_repeated_modifier.rs:4:13
   |
 4 |     #[worth(index())]

@@ -20,7 +20,7 @@ mod spatial;
 
 pub use blob::{BlobField, BlobSlot};
 pub use bounded::{BoundedString, BoundedVec, InlineBytes, Label};
-pub use collections::{ElementKeys, MultikeyField, SetField, SetMembers};
+pub use collections::{ElementKeys, MultikeyField, SetMembers};
 pub use delta::{Counter, DeltaSum, Summand};
 pub use formula::FormulaField;
 pub use spatial::SpatialBox;
@@ -273,7 +273,7 @@ pub trait FieldType: Sized + __DerivedFieldMarker {
     /// each bound `N`, entity target and payload type, so a [`FieldRef`]
     /// cannot read a declared field as another type of the same shape.
     ///
-    /// [`FieldRef`]: crate::FieldRef
+    /// [`FieldRef`]: crate::row::FieldRef
     const IDENTITY: TypeFingerprint;
     /// The kind a formula field evaluates to; `None` for every other type.
     const FORMULA: Option<ValueKind> = None;

@@ -1,4 +1,4 @@
-use worth_query_decl::RuleChanges;
+use worth_query_decl::lowering::RuleChanges;
 
 // Only a home hands a rule its candidate, with the reads and charges it
 // answers for.

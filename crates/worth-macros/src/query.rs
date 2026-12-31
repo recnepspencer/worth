@@ -45,7 +45,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             ))
         }
     };
-    let mut decl = quote!(::worth_query_decl::lowering::QueryDecl::new(#name, <#from as ::worth_query_decl::WorthRow>::ROW_NAME) #authority);
+    let mut decl = quote!(::worth_query_decl::lowering::QueryDecl::new(#name, <#from as ::worth_query_decl::lowering::WorthRow>::ROW_NAME) #authority);
     let (params, values): (Vec<_>, Vec<_>) = fields
         .into_iter()
         .map(|field| param(field, &from))
@@ -53,11 +53,20 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         .into_iter()
         .unzip();
     decl.extend(quote!(.params(&[#(#params),*])));
-    if let Some(entry) = attrs.take("filter")? {
+    let has_filter = if let Some(entry) = attrs.take("filter")? {
         let source = entry.str()?;
         decl.extend(quote!(.filter(#source)));
-    }
+        true
+    } else {
+        false
+    };
     if let Some(entry) = attrs.take("filter_profile")? {
+        if !has_filter {
+            return Err(Error::new(
+                entry.span(),
+                "`filter_profile` requires `filter = \"...\"`",
+            ));
+        }
         let profile = match &entry.value {
             Value::Path(path) => quote!(&#path),
             Value::Call(path) => quote!(&const { #path() }),
@@ -95,7 +104,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     attrs.finish(KEYS)?;
     let ident = &input.ident;
     Ok(quote! {
-        impl ::worth_query_decl::WorthQuery for #ident {
+        impl ::worth_query_decl::lowering::WorthQuery for #ident {
             type From = #from;
             const QUERY: ::worth_query_decl::lowering::QueryDecl = #decl;
             fn into_params(self) -> ::core::result::Result<::std::vec::Vec<::worth_query_decl::lowering::QueryParam>, ::worth_query_decl::Error> {
@@ -161,13 +170,13 @@ fn param(mut field: Field, from: &Path) -> Result<(TokenStream, TokenStream)> {
             quote!(<#ty as ::core::iter::IntoIterator>::Item),
             quote! {
                 ::worth_query_decl::lowering::QueryParam::In(::core::iter::IntoIterator::into_iter(self.#ident)
-                    .map(::worth_query_decl::FieldType::to_value).collect::<::core::result::Result<_,_>>()?)
+                    .map(::worth_query_decl::lowering::FieldType::to_value).collect::<::core::result::Result<_,_>>()?)
             },
         )
     } else {
         (
             quote!(#ty),
-            quote!(::worth_query_decl::lowering::QueryParam::Scalar(::worth_query_decl::FieldType::write_slot(self.#ident)?)),
+            quote!(::worth_query_decl::lowering::QueryParam::Scalar(::worth_query_decl::lowering::FieldType::write_slot(self.#ident)?)),
         )
     };
     let param = if overlaps {
@@ -183,7 +192,7 @@ fn param(mut field: Field, from: &Path) -> Result<(TokenStream, TokenStream)> {
         quote!(::worth_query_decl::lowering::ParamDecl::member::<#from, #ty, _>(#name, #target))
     } else {
         quote! {
-            ::worth_query_decl::lowering::ParamDecl::new::<#from, #ty, _>(#name, #target, ::worth_query_decl::Comparison::#op)
+            ::worth_query_decl::lowering::ParamDecl::new::<#from, #ty, _>(#name, #target, ::worth_query_decl::lowering::Comparison::#op)
         }
     };
     Ok((param, value))
@@ -209,7 +218,7 @@ fn order(entry: &Entry, from: &Path) -> Result<Vec<TokenStream>> {
                     .get_ident()
                     .ok_or_else(|| Error::new(key.span(), "order by one field name"))?,
             );
-            Ok(quote!(::worth_query_decl::lowering::OrderDecl::new(<#from>::#field, ::worth_query_decl::SortDirection::#direction)))
+            Ok(quote!(::worth_query_decl::lowering::OrderDecl::new(<#from>::#field, ::worth_query_decl::lowering::SortDirection::#direction)))
         })
         .collect()
 }

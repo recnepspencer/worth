@@ -4,10 +4,12 @@ use crate::suite::fixture::{config, owner, text, TempDir};
 use worth_devtools::{
     AuditVerifier, EvidenceCoverage, ExpectedInterval, GateEvidence, TrustedAuditPolicy,
 };
+use worth_query_decl::lowering::{
+    BranchGateDecl, BranchPolicyDecl, InvariantScope, Value, WorthBranchPolicy,
+};
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
-    InvariantScope, Landing, RebacPolicy, Rights, Value, WorthAbilities, WorthAction, WorthBranch,
-    WorthBranchPolicy, WorthEntity,
+    worth_program, Ability, BoundedString, BranchAuthorization, Landing, RebacPolicy, Rights,
+    WorthAbilities, WorthAction, WorthBranch, WorthEntity,
 };
 use worth_query_host::{
     Acted, AuditInterval, BackupArchive, CommitId, Grant, GrantTarget, Home, RamDisk, RamMedia,
@@ -36,6 +38,14 @@ const CHECK: BranchGateDecl =
     BranchGateDecl::expression::<Build>("build.check", whole, "status >= 0")
         .bypassable_by(BuildAbility::Override.id());
 pub struct Policy;
+impl ::worth_query_decl::__macro::WorthDeclaration for Policy {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Policy {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("build.policy", &[CHECK], &[]);
 }
@@ -43,8 +53,10 @@ impl WorthBranchPolicy for Policy {
 #[worth(name="main",policy=Policy)]
 pub struct Main;
 worth_program! {
- pub struct Builds; name:"build",entities:[Build],actions:[Record],abilities:[BuildAbility],
- branches:[Main],policies:[Policy],authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+ pub struct Builds; name:"build",
+
+    declare: [Policy, Main, Build, BuildAbility, Record],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 #[test]

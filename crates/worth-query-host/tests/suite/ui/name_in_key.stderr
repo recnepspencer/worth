@@ -1,7 +1,15 @@
-error[E0277]: the trait bound `PersistentNameId: worth_query_decl::key::sealed::Part` is not satisfied
- --> tests/suite/ui/name_in_key.rs:5:45
+warning: unused import: `WorthKey`
+ --> tests/suite/ui/name_in_key.rs:2:52
   |
-5 | pub struct Bad(EntityRef<pick_parts::Part>, PersistentNameId);
+2 | use worth_query_decl::lowering::{PersistentNameId, WorthKey};
+  |                                                    ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0277]: the trait bound `PersistentNameId: worth_query_decl::key::sealed::Part` is not satisfied
+ --> tests/suite/ui/name_in_key.rs:6:45
+  |
+6 | pub struct Bad(EntityRef<pick_parts::Part>, PersistentNameId);
   |                                             ^^^^^^^^^^^^^^^^ the trait `worth_query_decl::__macro::__KeyRecord` is not implemented for `PersistentNameId`
   |
   = help: the following other types implement trait `worth_query_decl::__macro::__KeyRecord`:
@@ -24,9 +32,9 @@ note: required by a bound in `HAS_LIFE`
   |           -------- required by a bound in this associated constant
 
 error[E0277]: the trait bound `PersistentNameId: worth_query_decl::key::sealed::Part` is not satisfied
- --> tests/suite/ui/name_in_key.rs:5:45
+ --> tests/suite/ui/name_in_key.rs:6:45
   |
-5 | pub struct Bad(EntityRef<pick_parts::Part>, PersistentNameId);
+6 | pub struct Bad(EntityRef<pick_parts::Part>, PersistentNameId);
   |                                             ^^^^^^^^^^^^^^^^ the trait `worth_query_decl::__macro::__KeyRecord` is not implemented for `PersistentNameId`
   |
   = help: the following other types implement trait `worth_query_decl::__macro::__KeyRecord`:

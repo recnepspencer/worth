@@ -11,6 +11,7 @@ mod lifecycle;
 
 use std::sync::{Arc, Mutex};
 
+use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 use worth_query_host::{
     Acted, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia,
@@ -49,11 +50,11 @@ pub struct PartnerPart {
     pub unit_cost: i64,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "cad_pairs.anchor_boxes", on = AnchorPart, spatial(bounds))]
 pub struct AnchorBoxes;
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "cad_pairs.partner_boxes", on = PartnerPart, spatial(bounds))]
 pub struct PartnerBoxes;
 
@@ -90,11 +91,9 @@ pub struct CadPairEdit {}
 worth_program! {
     pub struct CadPairProgram;
     name: "cad_pairs.program",
-    entities: [AnchorPart, PartnerPart],
-    indexes: [AnchorBoxes, PartnerBoxes],
-    settled: [FitCheck],
-    pair_producers: [CheckFit],
-    actions: [CadPairEdit],
+
+
+    declare: [CheckFit, AnchorBoxes, PartnerBoxes, AnchorPart, PartnerPart, FitCheck, CadPairEdit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

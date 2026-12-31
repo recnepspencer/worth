@@ -10,9 +10,10 @@ use worth_jobs::{
     AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobOptions, JobRun, LeasedJob,
     WorthJob,
 };
+use worth_query_decl::lowering::Declares;
 use worth_query_decl::{
-    worth_program, Ability, BlobField, BranchAuthorization, Declares, EntityId, EntityRef,
-    EvidenceRef, ProducerRefusal, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction,
+    worth_program, Ability, BlobField, BranchAuthorization, EntityId, EntityRef, EvidenceRef,
+    ProducerRefusal, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction,
     WorthBinaryValue, WorthEntity, WorthQuery, WorthRecipe,
 };
 use worth_query_host::{
@@ -106,9 +107,9 @@ pub(super) fn files<P, W>(
     quote: EntityRef<Quote>,
 ) -> Result<Vec<BlobField<Sheet>>, worth_query_host::Error>
 where
-    P: Declares<worth_query_decl::Entity, Quote>
-        + Declares<worth_query_decl::Entity, Artifact>
-        + Declares<worth_query_decl::Entity, Restricted>,
+    P: Declares<worth_query_decl::lowering::Entity, Quote>
+        + Declares<worth_query_decl::lowering::Entity, Artifact>
+        + Declares<worth_query_decl::lowering::Entity, Restricted>,
 {
     let mut files = Vec::new();
     for name in [
@@ -129,11 +130,14 @@ impl Briefing {
     fn evaluate<P>(
         r: &Confined<'_, P, Self>,
         quote: &EntityRef<Quote>,
-    ) -> Result<Brief, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
+    ) -> Result<
+        Brief,
+        worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
+    >
     where
-        P: worth_query_decl::Declares<worth_query_decl::Entity, Quote>
-            + worth_query_decl::Declares<worth_query_decl::Entity, Artifact>
-            + worth_query_decl::Declares<worth_query_decl::Entity, Restricted>,
+        P: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Quote>
+            + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Artifact>
+            + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Restricted>,
     {
         let quote = *quote;
         let number = r.field(quote, Quote::NUMBER)?.present();
@@ -177,27 +181,22 @@ worth_program! {
     pub struct Desk;
     name: "desk",
     version: 1,
-    entities: [Quote,Rendering,Scan,Artifact,Restricted,Worker,Field,Tile],
-    records: [JobRun],
-    queries: [Renderings,Fields,Tiles],
-    actions: [Request, Edit, Print],
-    policies: [super::staging_races::Conditional, super::staging_races::OptionalVote, super::staging_races::Reviewed],
-    recipes: [Briefing, Grid],
-    effects: [
-        JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>,JobDispatch<Proof>,
-        JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>, JobDispatch<Unlimited>,
-    ],
+
+
+
+    declare: [super::staging_races::Conditional, super::staging_races::OptionalVote, super::staging_races::Reviewed, Quote,Rendering,Scan,Artifact,Restricted,Worker,Field,Tile, Request, Edit, Print, JobRun, Renderings,Fields,Tiles, JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>,JobDispatch<Proof>,
+        JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>, JobDispatch<Unlimited>, Briefing, Grid],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 #[derive(WorthEntity)]
 #[worth(name = "desk.print_case")]
 pub struct PrintCase {
-    rendering: worth_query_decl::AnswerRef<Rendering>,
+    rendering: worth_query_decl::lowering::AnswerRef<Rendering>,
 }
 
 #[derive(worth_query_decl::WorthApprovalCase)]
-#[worth(name = "desk.print_case_of", reads(Rendering::QUOTE), subject = Rendering, output = PrintCase)]
+#[worth(name = "desk.print_case_of", reads(Rendering::QUOTE), subject = Quote, output = PrintCase)]
 pub struct PrintCaseOf;
 
 const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
@@ -271,15 +270,15 @@ impl Hold {
 pub(super) fn checked<P>(builder: HomeBuilder<P>, hold: &Hold) -> HomeBuilder<P>
 where
     P: worth_query_decl::WorthProgram
-        + Declares<worth_query_decl::Action, Print>
-        + Declares<worth_query_decl::Entity, Quote>
-        + Declares<worth_query_decl::Entity, Artifact>
-        + Declares<worth_query_decl::Entity, Restricted>
-        + Declares<worth_query_decl::Producer, Briefing>
-        + Declares<worth_query_decl::Producer, Grid>
-        + Declares<worth_query_decl::Entity, Rendering>
-        + Declares<worth_query_decl::Entity, Scan>
-        + Declares<worth_query_decl::Entity, Field>,
+        + Declares<worth_query_decl::lowering::Action, Print>
+        + Declares<worth_query_decl::lowering::Entity, Quote>
+        + Declares<worth_query_decl::lowering::Entity, Artifact>
+        + Declares<worth_query_decl::lowering::Entity, Restricted>
+        + Declares<worth_query_decl::lowering::Producer, Briefing>
+        + Declares<worth_query_decl::lowering::Producer, Grid>
+        + Declares<worth_query_decl::lowering::Entity, Rendering>
+        + Declares<worth_query_decl::lowering::Entity, Scan>
+        + Declares<worth_query_decl::lowering::Entity, Field>,
 {
     let (rendered, scanned, solved) = (hold.clone(), hold.clone(), hold.clone());
     builder

@@ -1,4 +1,5 @@
-use worth_query_decl::{lowering::ColumnReader, lowering::ColumnWriter, lowering::TypeFingerprint, ValueError, WorthBinaryValue};
+use worth_query_decl::{lowering::ColumnReader, lowering::ColumnWriter, lowering::TypeFingerprint, WorthBinaryValue};
+use worth_query_decl::lowering::{ValueError};
 pub struct Manual(u32);
 impl WorthBinaryValue for Manual {
     const FINGERPRINT: TypeFingerprint = u32::FINGERPRINT;

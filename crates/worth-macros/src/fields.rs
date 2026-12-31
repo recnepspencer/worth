@@ -24,6 +24,7 @@ pub(crate) struct Field {
     pub(crate) packed: bool,
     pub(crate) standing_for: Option<usize>,
     pub(crate) named: Option<TokenStream>,
+    pub(crate) fk_link: Option<TokenStream>,
 }
 
 /// The named fields of a struct (none for a unit struct), refusing enums,
@@ -68,6 +69,7 @@ pub(crate) fn named_fields(input: &DeriveInput, what: &str) -> Result<Vec<Field>
                 packed: false,
                 standing_for: None,
                 named: None,
+                fk_link: None,
             })
         })
         .collect()
@@ -243,7 +245,7 @@ pub(crate) fn emit_row(
     settled: bool,
 ) -> Result<TokenStream> {
     let kind = if settled {
-        quote!(::worth_query_decl::Settled)
+        quote!(::worth_query_decl::lowering::Settled)
     } else {
         quote!(())
     };
@@ -267,6 +269,8 @@ pub(crate) fn emit_row(
         }
         if let Some(entry) = field.attrs.take("link")? {
             let relation = entry.path()?;
+            merging.extend(quote!(.link::<#relation>()));
+        } else if let Some(relation) = &field.fk_link {
             merging.extend(quote!(.link::<#relation>()));
         }
         if let Some(entry) = field.attrs.take("weak_ref")? {
@@ -310,10 +314,11 @@ pub(crate) fn emit_row(
         let declared = declared_index(index, field.ident.span())?;
         let ident = &field.ident;
         reads.push(quote!(#ident: slots.field(#index)?));
-        writable.push(quote!(impl ::worth_query_decl::lowering::GroupField<#declared> for #ty { type Value = #field_ty; }));
+        let key_ty = crate::fields::option_inner(field_ty).unwrap_or(field_ty);
+        writable.push(quote!(impl ::worth_query_decl::lowering::GroupField<#declared> for #ty { type Value = #field_ty; type Key = #key_ty; }));
         handles.push(quote! {
-            #vis const #handle: ::worth_query_decl::FieldRef<#ty, #field_ty, #declared> =
-                ::worth_query_decl::FieldRef::new(#declared);
+            #vis const #handle: ::worth_query_decl::lowering::FieldRef<#ty, #field_ty, #declared> =
+                ::worth_query_decl::lowering::FieldRef::new(#declared);
         });
         // A derived field is the commit's to compute: no write names it.
         if !settled && !field.packed && derived.is_none() && field.standing_for.is_none() {
@@ -331,17 +336,32 @@ pub(crate) fn emit_row(
             .collect::<Vec<_>>()
             .join(", ")
     );
+    let inline_writes: Vec<TokenStream> = fields
+        .iter()
+        .filter_map(|field| {
+            field
+                .fk_link
+                .as_ref()
+                .map(|rel| quote!(<#rel as ::worth_query_decl::lowering::WorthRow>::ROW_NAME))
+        })
+        .collect();
+    let inline_writes_const = if inline_writes.is_empty() {
+        TokenStream::new()
+    } else {
+        quote!(const INLINE_WRITES: &'static [&'static str] = &[#(#inline_writes),*];)
+    };
     Ok(quote! {
-        const _: () = { let _ = <#ty as ::worth_query_decl::WorthRow>::FIELDS; };
-        impl ::worth_query_decl::WorthRow for #ty {
+        const _: () = { let _ = <#ty as ::worth_query_decl::lowering::WorthRow>::FIELDS; };
+        impl ::worth_query_decl::lowering::WorthRow for #ty {
             type Kind = #kind;
             const ROW_NAME: &'static str = #name;
             const VERSION: u16 = #version;
             const FIELDS: &'static [::worth_query_decl::lowering::FieldDecl] = &[#(#decls),*];
-            fn into_slots(self) -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::Value>>, ::worth_query_decl::Error> {
-                ::core::result::Result::Ok(::std::vec![#(::worth_query_decl::FieldType::write_slot(self.#idents)?),*])
+            #inline_writes_const
+            fn into_slots(self) -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::lowering::Value>>, ::worth_query_decl::Error> {
+                ::core::result::Result::Ok(::std::vec![#(::worth_query_decl::lowering::FieldType::write_slot(self.#idents)?),*])
             }
-            fn from_slots(slots: &[::core::option::Option<::worth_query_decl::Value>]) -> ::core::result::Result<Self, ::worth_query_decl::Error> {
+            fn from_slots(slots: &[::core::option::Option<::worth_query_decl::lowering::Value>]) -> ::core::result::Result<Self, ::worth_query_decl::Error> {
                 let slots = ::worth_query_decl::lowering::RowSlots::admit::<Self>(slots)?;
                 ::core::result::Result::Ok(Self { #(#reads),* })
             }
@@ -356,4 +376,21 @@ pub(crate) fn emit_row(
         }
         #(#writable)*
     })
+}
+
+pub(crate) fn option_inner(ty: &syn::Type) -> Option<&syn::Type> {
+    let syn::Type::Path(path) = ty else {
+        return None;
+    };
+    let last = path.path.segments.last()?;
+    if last.ident != "Option" {
+        return None;
+    }
+    let syn::PathArguments::AngleBracketed(args) = &last.arguments else {
+        return None;
+    };
+    match args.args.first() {
+        Some(syn::GenericArgument::Type(inner)) if args.args.len() == 1 => Some(inner),
+        _ => None,
+    }
 }

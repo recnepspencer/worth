@@ -1,10 +1,10 @@
-use worth_query_decl::Value;
 mod causal;
 mod changes;
 mod labels;
 mod live_windows;
 mod tiles;
 mod versions;
+use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 
 #[derive(WorthEntity)]
@@ -49,11 +49,11 @@ pub struct Override {
     pub substitute: Option<EntityRef<Container>>,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name="assembly.overrides", on=Override, ordered(member))]
 pub struct Overrides;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "assembly.members", on = Step, ordered(container))]
 pub struct Members;
 
@@ -65,7 +65,7 @@ pub struct PlacedPath {
     pub area: SpatialBox<3>,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "assembly.placed_areas", on = PlacedPath, spatial(root; area))]
 pub struct ProjectedAreas;
 
@@ -102,9 +102,11 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Assembly;
-    name: "assembly.program", entities: [Container, Root, Step, Override], relations: [Inner, Supply],
-    indexes: [Members, Overrides,ProjectedAreas], settled: [PlacedPath], path_producers: [PlacePaths], recipes: [tiles::Missing, tiles::HiddenLines, causal::Placed],
-    actions:[Edit],authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    name: "assembly.program",
+
+
+    declare: [Members, Overrides,ProjectedAreas, Container, Root, Step, Override, PlacedPath, Edit, PlacePaths, tiles::Missing, tiles::HiddenLines, causal::Placed, Inner, Supply],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 pub(in crate::suite) fn area(position: i64) -> SpatialBox<3> {
@@ -148,7 +150,7 @@ fn with_paths(builder: HomeBuilder<Assembly>, count: Arc<AtomicUsize>) -> HomeBu
         let below = if offset == 0 {
             Below::Stop
         } else if let Some(&change) = reads
-            .probe::<Overrides>(at.root, &IndexProbe::Exact(Value::Entity(at.step.id())))?
+            .probe::<Overrides>(at.root, worth_query_host::OrderedProbe::Exact(at.step))?
             .first()
         {
             let Some(substitute) = reads.read_field(change, Override::SUBSTITUTE)? else {
@@ -196,10 +198,7 @@ fn gaps_survive_an_empty_probe_and_cold_reopen() {
     assert_eq!(count.load(Ordering::Relaxed), 2);
     let check = |home: &Home<Assembly>| {
         let pin = home.session(who).unwrap().pin().unwrap();
-        let page = |at| {
-            pin.settled::<ProjectedAreas>(&IndexProbe::overlapping_in(root, area(at)).unwrap())
-                .unwrap()
-        };
+        let page = |at| pin.settled::<ProjectedAreas>((root, area(at))).unwrap();
         let (hits, gaps) = page(42).into_parts();
         assert!(hits.is_empty());
         assert_eq!(gaps.len(), 4);
@@ -233,8 +232,10 @@ fn gaps_survive_an_empty_probe_and_cold_reopen() {
 
 worth_program! {
     pub struct Pathless;
-    name: "assembly.program", entities: [Container, Root, Step, Override], relations: [Inner, Supply],
-    indexes: [Members,Overrides], actions:[Edit],authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    name: "assembly.program",
+
+    declare: [Members,Overrides, Container, Root, Step, Override, Edit, Inner, Supply],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 #[test]
@@ -297,11 +298,11 @@ fn cycle_and_depth_limit_are_local_gaps() {
             .unwrap()
             .executed()
             .unwrap();
-        let probe = IndexProbe::overlapping_in(root, area(1)).unwrap();
+        let probe = (root, area(1));
         let (hits, gaps) = session
             .pin()
             .unwrap()
-            .settled::<ProjectedAreas>(&probe)
+            .settled::<ProjectedAreas>(probe)
             .unwrap()
             .into_parts();
         assert_eq!(hits.len(), 1);
@@ -331,7 +332,7 @@ fn live_empty_window_wakes_when_only_coverage_changes() {
         .unwrap()
         .executed()
         .unwrap();
-    let probe = IndexProbe::overlapping_in(root, area(42)).unwrap();
+    let probe = (root, area(42));
     let mut live = session
         .live_settled::<ProjectedAreas>(probe, Pace::immediate())
         .unwrap();

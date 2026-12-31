@@ -5,9 +5,10 @@ use crate::suite::fixture::{
     VIEWER,
 };
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
+use worth_query_decl::lowering::{Declares, NoRefusal, Producer, WorthProducer, WorthRecipe};
 use worth_query_decl::{
-    lowering::Uses, worth_program, BranchAuthorization, Declares, EntityRef, NoRefusal, Producer,
-    RebacPolicy, WorthAction, WorthBinaryValue, WorthProducer, WorthRecipe,
+    lowering::Uses, worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
+    WorthBinaryValue,
 };
 use worth_query_host::{
     Acted, CausalBudget, Confined, Demanded, Draft, Error, GrantTarget, Home, PinnedSnapshot,
@@ -27,20 +28,20 @@ pub struct Shown {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "ledger.shown_x", question = Shown, publishes = Part::X, output = u64, reads(Part::X, Part::COST), uses(ShownY))]
+#[worth(name = "ledger.shown_x", question = Shown, publishes = Part::X, output = u64, reads(Part::X, Part::COST), uses(ShownY), memo = none)]
 pub struct ShownX;
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "ledger.shown_y", question = Shown, publishes = Part::Y, output = u64, reads(Part::X, Part::COST), uses(ShownY))]
+#[worth(name = "ledger.shown_y", question = Shown, publishes = Part::Y, output = u64, reads(Part::X, Part::COST), uses(ShownY), memo = none)]
 pub struct ShownY;
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "ledger.shown_cost", question = Shown, publishes = Part::COST, output = u64, reads(Part::X, Part::COST), uses(ShownY))]
+#[worth(name = "ledger.shown_cost", question = Shown, publishes = Part::COST, output = u64, reads(Part::X, Part::COST), uses(ShownY), memo = none)]
 pub struct ShownCost;
 
 /// The same sum, shown nowhere.
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "ledger.kept_back", question = Shown, output = u64, reads(Part::X, Part::COST), uses(ShownY))]
+#[worth(name = "ledger.kept_back", question = Shown, output = u64, reads(Part::X, Part::COST), uses(ShownY), memo = none)]
 pub struct KeptBack;
 
 #[derive(WorthAction)]
@@ -49,8 +50,10 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Ledger;
-    name: "ledger", entities: [Part], records: [Drafted, Released], actions: [Edit],
-    recipes: [ShownX, ShownY, ShownCost, KeptBack],
+    name: "ledger",
+
+
+    declare: [Part, Edit, Drafted, Released, ShownX, ShownY, ShownCost, KeptBack],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

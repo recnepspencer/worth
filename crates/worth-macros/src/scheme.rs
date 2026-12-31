@@ -35,7 +35,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             )),
         };
     let mut decl = quote! {
-        ::worth_query_decl::lowering::NamingSchemeDecl::new::<#role>(#name, #version, <#target as ::worth_query_decl::WorthRow>::ROW_NAME)
+        ::worth_query_decl::lowering::NamingSchemeDecl::new::<#role>(#name, #version, <#target as ::worth_query_decl::lowering::WorthRow>::ROW_NAME)
     };
     let mut checks = Vec::new();
     let mut associations = Vec::new();
@@ -78,13 +78,13 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let checks = (!checks.is_empty()).then(|| {
         quote! {
             const _: fn() = || {
-                fn splits<D: ::worth_query_decl::WorthNameDiscriminator<Role = #role>>() {}
+                fn splits<D: ::worth_query_decl::lowering::WorthNameDiscriminator<Role = #role>>() {}
                 #(#checks)*
             };
         }
     });
     Ok(quote! {
-        impl ::worth_query_decl::WorthNamingScheme for #ident {
+        impl ::worth_query_decl::lowering::WorthNamingScheme for #ident {
             type Target = #target;
             type Role = #role;
             const SCHEME: ::worth_query_decl::lowering::NamingSchemeDecl = #decl;
@@ -106,8 +106,12 @@ pub(crate) fn gate(input: DeriveInput) -> Result<TokenStream> {
     let name = attrs.name("release.references")?;
     attrs.finish("name")?;
     Ok(quote! {
-        impl ::worth_query_decl::WorthReferenceGate for #ident {
+        impl ::worth_query_decl::lowering::WorthReferenceGate for #ident {
             const NAME: &'static str = #name;
+        }
+        impl ::worth_query_decl::lowering::PolicyGate for #ident {
+            const GATE: ::worth_query_decl::lowering::BranchGateDecl =
+                ::worth_query_decl::lowering::BranchGateDecl::reference::<Self>();
         }
     })
 }

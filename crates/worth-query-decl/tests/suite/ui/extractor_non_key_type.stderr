@@ -1,0 +1,45 @@
+error[E0277]: the trait bound `Vec<u8>: OrderedKey` is not satisfied
+ --> tests/suite/ui/extractor_non_key_type.rs:7:16
+  |
+7 |     type Key = Vec<u8>;
+  |                ^^^^^^^ the trait `OrderedKey` is not implemented for `Vec<u8>`
+  |
+  = help: the following other types implement trait `OrderedKey`:
+            (A, B)
+            (A, B, C)
+            Arc<str>
+            BoundedString<N>
+            CivilDate
+            EntityId
+            EntityRef<E>
+            InlineBytes<N>
+          and $N others
+note: required by a bound in `worth_query_decl::WorthExtractor::Key`
+ --> src/decl/extract.rs
+  |
+  |     type Key: FieldType + OrderedKey;
+  |                           ^^^^^^^^^^ required by this bound in `WorthExtractor::Key`
+
+error[E0277]: `Vec<u8>` is not a declarable field type
+ --> tests/suite/ui/extractor_non_key_type.rs:7:16
+  |
+7 |     type Key = Vec<u8>;
+  |                ^^^^^^^ not a field type
+  |
+  = help: the trait `FieldType` is not implemented for `Vec<u8>`
+  = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
+  = help: the following other types implement trait `FieldType`:
+            AnswerRef<A>
+            BTreeMap<K, V>
+            BTreeSet<T>
+            BlobField<T>
+            BoundedString<N>
+            BoundedVec<T, N>
+            CanonicalF32
+            CanonicalF64
+          and $N others
+note: required by a bound in `worth_query_decl::WorthExtractor::Key`
+ --> src/decl/extract.rs
+  |
+  |     type Key: FieldType + OrderedKey;
+  |               ^^^^^^^^^ required by this bound in `WorthExtractor::Key`

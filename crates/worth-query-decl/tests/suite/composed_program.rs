@@ -2,9 +2,10 @@
 //! directly in a flat program, even alongside the generic part listings.
 use part_assembly::{Assembly, Clearance, Fits, Positive, Seat};
 use part_model::{Body, ByVolume, Model};
+use worth_query_decl::lowering::{Contains, Declares, Entity, Index, Producer, Relation, Rule};
 use worth_query_decl::{
-    lowering::ProgramScope, worth_program, BranchAuthorization, Contains, Declares, Entity, Error,
-    Index, Producer, ProgramDecl, RebacPolicy, Relation, Rule, WorthEntity, WorthProgram,
+    lowering::ProgramScope, worth_program, BranchAuthorization, Error, ProgramDecl, RebacPolicy,
+    WorthEntity, WorthProgram,
 };
 
 #[derive(WorthEntity)]
@@ -17,18 +18,21 @@ worth_program! {
     pub struct Cad;
     name: "cad.app",
     parts: [Model, Assembly],
-    entities: [Project],
+
+
+    declare: [Project],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 worth_program! {
     pub struct Flat;
     name: "cad.app",
-    entities: [Body, Seat, Project],
-    relations: [Fits],
-    recipes: [Clearance],
-    indexes: [ByVolume],
-    rules: [Positive],
+
+
+
+
+
+    declare: [Positive, ByVolume, Body, Seat, Project, Clearance, Fits],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

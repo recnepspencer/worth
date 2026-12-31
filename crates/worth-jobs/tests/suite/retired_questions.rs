@@ -9,10 +9,10 @@ use worth_jobs::{
     AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobLeaseToken, JobOptions,
     JobRun, JobStatus, WorthJob,
 };
+use worth_query_decl::lowering::{Declares, Effect, Entity, Producer, WorthAnswer};
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, Declares, Effect, Entity, EntityRef, EvidenceRef,
-    IndexProbe, Producer, PurposeId, RebacPolicy, Rights, SpatialBox, Timestamp, WorthAction,
-    WorthAnswer, WorthEntity, WorthMultikeyIndex,
+    worth_program, Ability, BranchAuthorization, EntityRef, EvidenceRef, PurposeId, RebacPolicy,
+    Rights, SpatialBox, Timestamp, WorthAction, WorthEntity, WorthIndex,
 };
 use worth_query_host::{
     Confined, Draft, Grant, GrantTarget, Home, ManualClock, RamDisk, RamMedia, Run, Session,
@@ -29,7 +29,7 @@ pub struct Pallet {
     pub area: SpatialBox<2>,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "yard.areas", on = Pallet, spatial(area))]
 pub struct Areas;
 
@@ -60,8 +60,10 @@ impl Scale {
     fn evaluate(
         r: &Confined<'_, Yard, Self>,
         pallet: &EntityRef<Pallet>,
-    ) -> Result<u64, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
-    {
+    ) -> Result<
+        u64,
+        worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
+    > {
         let pallet = *pallet;
         Ok(r.field(pallet, Pallet::WEIGHT)?.present().unwrap_or(0))
     }
@@ -71,8 +73,10 @@ impl Load {
     fn evaluate(
         r: &Confined<'_, Yard, Self>,
         pallet: &EntityRef<Pallet>,
-    ) -> Result<u64, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
-    {
+    ) -> Result<
+        u64,
+        worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
+    > {
         let pallet = *pallet;
         let load = r.neighbors_in::<Stacked>(pallet, 8)?;
         Ok(u64::try_from(load.len()).unwrap_or(u64::MAX))
@@ -83,10 +87,12 @@ impl Gate {
     fn evaluate(
         r: &Confined<'_, Yard, Self>,
         _: &EntityRef<Pallet>,
-    ) -> Result<u64, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
-    {
+    ) -> Result<
+        u64,
+        worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
+    > {
         let window = SpatialBox::new([0.; 2], [2.; 2])?;
-        let near = r.probe_ids::<Areas>(&IndexProbe::overlapping(window)?)?;
+        let near = r.probe_ids::<Areas>(window)?;
         Ok(u64::try_from(near.len()).unwrap_or(u64::MAX))
     }
 }
@@ -134,13 +140,11 @@ worth_program! {
     pub struct Yard;
     name: "yard",
     version: 1,
-    entities: [Pallet, Weighed, Inspected, Cleared],
-    relations: [Stacked],
-    indexes: [Areas],
-    records: [JobRun],
-    actions: [Shift],
-    recipes: [Scale, Weight, Load, Gate],
-    effects: [JobDispatch<Weigh>, JobDispatch<Inspect>, JobDispatch<Clear>],
+
+
+
+
+    declare: [Areas, Pallet, Weighed, Inspected, Cleared, Shift, JobRun, JobDispatch<Weigh>, JobDispatch<Inspect>, JobDispatch<Clear>, Scale, Weight, Load, Gate, Stacked],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -231,7 +235,7 @@ impl World {
     where
         J: WorthJob,
         J::Answer: WorthAnswer<Subject = Pallet>,
-        Shift: worth_query_decl::Writes<J::Answer>,
+        Shift: worth_query_decl::lowering::Writes<J::Answer>,
         Yard: Declares<Entity, J::Answer>
             + Declares<Producer, <J::Answer as WorthAnswer>::Question>
             + Declares<Effect, JobDispatch<J>>,
@@ -272,7 +276,7 @@ impl World {
     where
         J: WorthJob,
         J::Answer: WorthAnswer<Subject = Pallet, Value = u64>,
-        Shift: worth_query_decl::Writes<J::Answer>,
+        Shift: worth_query_decl::lowering::Writes<J::Answer>,
         Yard: Declares<Entity, J::Answer>
             + Declares<Producer, <J::Answer as WorthAnswer>::Question>
             + Declares<Effect, JobDispatch<J>>,

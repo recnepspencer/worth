@@ -1,5 +1,13 @@
-error[E0080]: evaluation panicked: a structural reference requires an owner, a bound link or a typed name with standing
- --> tests/suite/ui/structural_unbound.rs:8:15
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/structural_unbound.rs:2:34
   |
-8 |     pub list: worth_query_decl::EntityRef<List>,
+2 | use worth_query_decl::lowering::{WorthEntity};
+  |                                  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0080]: evaluation panicked: a structural reference requires an owner, a bound link or a typed name with standing
+ --> tests/suite/ui/structural_unbound.rs:9:15
+  |
+9 |     pub list: worth_query_decl::EntityRef<List>,
   |               ^^^^^^^^^^^^^^^^ evaluation of `_` failed here

@@ -2,6 +2,7 @@
 use super::paths::{Container, Inner, Members, Step};
 use crate::suite::fixture::{config, grant, principal, EDITOR};
 use std::sync::{Arc, Mutex};
+use worth_query_decl::lowering::*;
 use worth_query_decl::lowering::{PairDecl, WitnessedProducer};
 use worth_query_decl::*;
 use worth_query_host::{
@@ -41,19 +42,19 @@ pub struct Path {
     pub offset: i64,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "tree.paths", on = Path, ordered(owner))]
 pub struct ByOwner;
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "tree.roots", on = Path, ordered(root))]
 pub struct ByRoot;
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "tree.offsets", on = Path, ordered(offset))]
 pub struct ByOffset;
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "tree.children", on = Child, ordered(owner))]
 pub struct Children;
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "tree.views", on = View, ordered(root))]
 pub struct Views;
 
@@ -95,7 +96,7 @@ pub struct Shown {
 pub struct Show;
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "tree.report", question = EntityRef<View>, output = Vec<i64>, reads(Shown::VIEW, Entry::PATH))]
+#[worth(name = "tree.report", question = EntityRef<View>, output = Vec<i64>, reads(Shown::VIEW, Entry::PATH), memo = none)]
 pub struct Report;
 
 #[derive(WorthAction)]
@@ -104,10 +105,10 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Tree;
-    name: "tree.program", entities: [Root, Container, Step, Child, View], relations: [Inner],
-    indexes: [Members, ByOwner, ByRoot, ByOffset, Views, Children],
-    settled: [Path, Entry, Shown], path_producers: [Place], pair_producers: [List, Show],
-    recipes: [Report], actions: [Edit], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    name: "tree.program",
+
+    declare: [List, Show, Members, ByOwner, ByRoot, ByOffset, Views, Children, Root, Container, Step, Child, View, Path, Entry, Shown, Edit, Place, Report, Inner],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 #[test]

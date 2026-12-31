@@ -1,7 +1,15 @@
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/field_ref_of_another_entity.rs:2:62
+  |
+2 | use worth_query_decl::lowering::{ChangedKey, WorthInvariant, WorthEntity};
+  |                                                              ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0308]: mismatched types
-  --> tests/suite/ui/field_ref_of_another_entity.rs:27:21
+  --> tests/suite/ui/field_ref_of_another_entity.rs:29:21
    |
-27 |             row.get(Office::REGION)?;
+29 |             row.get(Office::REGION)?;
    |                 --- ^^^^^^^^^^^^^^ expected `FieldRef<Account, _, _>`, found `FieldRef<Office, u32, 0>`
    |                 |
    |                 arguments to this method are incorrect

@@ -1,9 +1,8 @@
 //! A wake for one durable program record, which no branch row carries.
 use std::sync::Arc;
 
-use worth_query_decl::{Declares, Record, WorthRecord};
+use worth_query_decl::lowering::{Declares, Record, WorthRecord};
 use worth_relational::WatchFootprint;
-use worth_value::Value;
 
 use super::Changes;
 use crate::home::record_of;
@@ -27,7 +26,7 @@ impl<P> Home<P> {
     pub fn watch_record<R: WorthRecord>(
         &self,
         watcher: &Session<P>,
-        key: &[Value],
+        key: &R::Key,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<RecordWatch, Error>
     where
@@ -41,7 +40,7 @@ impl crate::home::Core {
     fn watch_record<R: WorthRecord>(
         self: &std::sync::Arc<Self>,
         watcher: &crate::session::SessionCore,
-        key: &[Value],
+        key: &R::Key,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<RecordWatch, Error> {
         if !Arc::ptr_eq(self, &watcher.core) {
@@ -51,7 +50,8 @@ impl crate::home::Core {
             ));
         }
         let mut changes = watcher.changes()?;
-        let record = record_of(self, R::ROW_NAME, key)?;
+        let encoded = R::encode_record_key(key)?;
+        let record = record_of(self, R::ROW_NAME, &encoded)?;
         let footprint = WatchFootprint::new().home_record(record);
         changes.cursor.narrow(footprint)?;
         changes.cursor.rouse(wake)?;

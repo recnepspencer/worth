@@ -4,17 +4,17 @@ use worth_query_decl::Ability;
 use worth_query_host::GrantTarget;
 use worth_query_host::SnapshotRead;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "records.private_span", on = Entry, interval(number, note))]
 pub struct PrivateSpan;
 
 worth_program! {
     pub struct PrivateRecords;
     name: "records.private",
-    entities: [Book, Entry],
-    relations: [Link],
-    indexes: [PrivateSpan],
-    actions: [Change],
+
+
+
+    declare: [PrivateSpan, Book, Entry, Change, Link],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -30,8 +30,8 @@ fn an_interval_with_one_sensitive_endpoint_requires_sensitive_read_access() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let query = IndexProbe::Stab(Value::Int(7));
-    let hits = writer.pin().unwrap().probe::<PrivateSpan>(&query).unwrap();
+    let query = 7;
+    let hits = writer.pin().unwrap().probe::<PrivateSpan>(query).unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].id().unwrap(), row);
     let reader = home
@@ -40,7 +40,7 @@ fn an_interval_with_one_sensitive_endpoint_requires_sensitive_read_access() {
     assert!(reader
         .pin()
         .unwrap()
-        .probe::<PrivateSpan>(&query)
+        .probe::<PrivateSpan>(query)
         .unwrap()
         .is_empty());
 }
@@ -81,19 +81,16 @@ fn hidden_selection_changes_are_indistinguishable_from_unrelated_writes() {
                     d.edit_ordered(
                         &[()],
                         |v, _| {
-                            let k = Value::Int(3);
                             for q in [
-                                IndexProbe::Exact(k.clone()),
-                                IndexProbe::All(vec![k.clone()]),
-                                IndexProbe::Any(vec![k.clone()]),
-                                IndexProbe::Range(k.clone(), Value::Int(4)),
+                                worth_query_host::SetProbe::Exact(3),
+                                worth_query_host::SetProbe::All(vec![3]),
+                                worth_query_host::SetProbe::Any(vec![3]),
+                                worth_query_host::SetProbe::Range(3, 4),
                             ] {
-                                assert!(v.probe::<ByTag>(&q)?.is_empty());
+                                assert!(v.probe::<ByTag>(q)?.is_empty());
                             }
-                            assert!(v.probe::<BySpan>(&IndexProbe::Stab(k))?.is_empty());
-                            assert!(v
-                                .probe::<ByArea>(&IndexProbe::overlapping(area(3)).unwrap())?
-                                .is_empty());
+                            assert!(v.probe::<BySpan>(3)?.is_empty());
+                            assert!(v.probe::<ByArea>(area(3))?.is_empty());
                             Ok::<_, Error>(())
                         },
                         |_, ()| Ok(()),

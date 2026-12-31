@@ -1,7 +1,5 @@
-use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, RelationId,
-    WorthAction, WorthEntity,
-};
+use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity};
+use worth_query_decl::lowering::{RelationId, WorthAction, WorthEntity};
 use worth_query_host::{Draft, Error};
 
 #[derive(WorthEntity)]
@@ -33,9 +31,10 @@ pub struct Teller {}
 worth_program! {
     pub struct Bank;
     name: "fence.bank",
-    entities: [Customer, Account],
-    relations: [Guarantees, Owns],
-    actions: [Teller],
+
+
+    
+    declare: [Customer, Account, Teller, Guarantees, Owns],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

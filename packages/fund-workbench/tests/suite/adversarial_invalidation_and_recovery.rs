@@ -56,7 +56,7 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
             return Err("no baseline answer".into());
         };
         let edit = || {
-            desk.act(Run::fresh(t.id(), TradeOrder {}), |d, _| {
+            desk.act(Run::fresh(t.id(), TradeOrder), |d, _| {
                 d.set(t, Trade::VALUE_CENTS, 1100)
             })?
             .executed()
@@ -87,7 +87,7 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
                 }
                 Correction::Spatial => {
                     let change = |area| {
-                        desk.act(Run::fresh(t.id(), TradeOrder {}), |d, _| {
+                        desk.act(Run::fresh(t.id(), TradeOrder), |d, _| {
                             d.set(t, Trade::RISK_BUCKET, area)
                         })?
                         .executed()
@@ -283,7 +283,7 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
         Ok([a - x, b - y, c - z])
     };
     assert_eq!(ask()?, [1, 1, 1]);
-    s.act(Run::fresh(q.id(), Allocate {}), |d, _| {
+    s.act(Run::fresh(q.id(), Allocate), |d, _| {
         d.set(q, DealerQuote::FX_MICROS, 1_200_001)
     })?
     .executed()?;
@@ -294,14 +294,14 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
     let period = begin_period(&s, run, q, Label::new("December")?)?;
     let approve = |key| -> Result<_> {
         let signoff = reviewed(&risk, period, 5000, key)?;
-        let plan = s.plan_action(period.id(), CloseAccountingPeriod { signoff })?;
+        let plan = s.plan_action(period, CloseAccountingPeriod { signoff })?;
         a.branches().approve(plan.proposal())?;
         b.branches().approve(plan.proposal())?;
         Ok(plan)
     };
     let plan = approve(21)?;
     let mut display = risk.live_display()?;
-    let mut question = DisplayQuestion::<FundReadinessQuestion>::new();
+    let mut question = DisplayQuestion::<FundProgram, FundReadinessQuestion>::new();
     let DisplayFrame::Offered(first) = display.poll()? else {
         return Err("no display".into());
     };
@@ -330,7 +330,7 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
     let refusal = close_period(&s, &plan).err().ok_or("expired close")?;
     assert_eq!(refusal.spec().code, "REL_STALE_PLAN", "{refusal:?}");
     assert_eq!(s.pin()?.row(period)?.state, PeriodState::Open);
-    s.act(Run::fresh(q.id(), Allocate {}), |d, _| {
+    s.act(Run::fresh(q.id(), Allocate), |d, _| {
         d.set(
             q,
             DealerQuote::EXPIRES_AT,

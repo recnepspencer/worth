@@ -161,8 +161,8 @@ impl Skid {
     /// Every solid path this reader sees, and where it stands.
     fn placed(&self, pin: &PinnedSnapshot<Plant>) -> BTreeMap<SettledRef<PlacedPath>, Point> {
         let all = SpatialBox::new([-99.0; 3], [99.0; 3]).unwrap();
-        let probe = IndexProbe::overlapping_in(self.product, all).unwrap();
-        let page = pin.settled::<PlacedAreas>(&probe).unwrap();
+        let probe = (self.product, all);
+        let page = pin.settled::<PlacedAreas>(probe).unwrap();
         let rows = page.complete().unwrap().into_iter();
         let rows = rows.map(|row| (row.id(), row.decode().unwrap()));
         let solid = rows.filter(|(_, row)| row.solid);
@@ -192,8 +192,8 @@ impl Skid {
 
     /// What the drawing holds inside `tile`: corner, then width and height.
     fn tile(&self, pin: &PinnedSnapshot<Plant>, tile: SpatialBox<2>) -> BTreeSet<[i64; 4]> {
-        let probe = IndexProbe::overlapping_in(self.view, tile).unwrap();
-        let rows = pin.settled::<Tiles>(&probe).unwrap().complete().unwrap();
+        let probe = (self.view, tile);
+        let rows = pin.settled::<Tiles>(probe).unwrap().complete().unwrap();
         let areas = rows.iter().map(|row| {
             let area = row.decode().unwrap().area;
             let ([x, y], [right, top]) = (area.min(), area.max());
@@ -260,7 +260,7 @@ fn a_live_clash_page_loses_what_a_revoked_supplier_made() {
         .into_iter()
         .map(|at| {
             let all = SpatialBox::new([-99.0; 3], [99.0; 3]).unwrap();
-            let probe = IndexProbe::overlapping_in(frame(at), all).unwrap();
+            let probe = (frame(at), all);
             let live = reader.live_settled::<NearAreas>(probe, Pace::immediate());
             (live.unwrap(), BTreeSet::new())
         })

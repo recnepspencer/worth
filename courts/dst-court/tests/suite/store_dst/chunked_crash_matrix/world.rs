@@ -47,9 +47,10 @@ worth_program! {
     pub struct Crashes;
     name: "crash.program",
     version: 1,
-    entities: [Plate, Solid],
-    actions: [Edit],
-    abilities: [Operations],
+
+
+
+    declare: [Plate, Solid, Operations, Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

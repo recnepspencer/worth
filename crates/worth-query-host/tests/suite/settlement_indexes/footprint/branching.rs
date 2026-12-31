@@ -32,11 +32,9 @@ pub struct Annotate;
 worth_program! {
     pub struct Revisions;
     name:"document.revisions",
-    entities:[Track,Revision,Span,Marker],
-    indexes:[Windows],
-    actions:[Revise],
-    producers:[Transform,Project,Annotate],
-    queries:[Markers],
+
+
+    declare: [Windows, Track,Revision,Span,Marker, Transform,Project,Annotate, Revise, Markers],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 type Id = EntityRef<Revision>;
@@ -58,11 +56,11 @@ fn revisions(calls: Calls, annotations: Arc<Mutex<Vec<i64>>>) -> Home<Revisions>
             .flatten()
             {
                 let cursor = r.read_field(parent, Revision::CURSOR)?;
-                let probe = IndexProbe::Stab(Value::Int(cursor));
+                let probe = cursor;
                 let spans = if r.read_field(id, Revision::SCOPED)? {
-                    r.earlier().probe::<Windows>(parent, &probe)?
+                    r.earlier().probe::<Windows>(parent, probe)?
                 } else {
-                    r.earlier().probe::<Windows>(doc, &probe)?
+                    r.earlier().probe::<Windows>(doc, probe)?
                 };
                 for span in spans {
                     value += r.earlier().read_field(span, Span::LABEL)?;

@@ -63,7 +63,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         Some(entry) => {
             let policy = entry.path()?;
             any = true;
-            quote!(.policy(<#policy as ::worth_query_decl::WorthBranchPolicy>::POLICY.name()))
+            quote!(.policy(<#policy as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY.name()))
         }
         None => quote!(),
     };
@@ -79,7 +79,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     }
     let ident = &input.ident;
     Ok(quote! {
-        impl ::worth_query_decl::WorthBranch for #ident {
+        impl ::worth_query_decl::lowering::WorthBranch for #ident {
             const RULE: ::worth_query_decl::lowering::BranchRuleDecl = ::worth_query_decl::lowering::BranchRuleDecl::new(
                 ::worth_query_decl::lowering::BranchPattern::#pattern,
                 #protection,

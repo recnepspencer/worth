@@ -1,9 +1,10 @@
 //! Domain code names its own declarations even when another part calls it.
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::time::Duration;
+use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{
-    worth_part, worth_program, BranchAuthorization, Disclosed, EntityRef, PurposeId, RebacPolicy,
-    WorthAction, WorthEntity, WorthProducer,
+    worth_part, worth_program, BranchAuthorization, EntityRef, PurposeId, RebacPolicy, WorthAction,
+    WorthEntity, WorthProducer,
 };
 use worth_query_host::{
     Acted, Error, Home, PartBuilder, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
@@ -34,7 +35,7 @@ pub struct Measure;
 
 worth_part! {
     pub struct Model;
-    entities: [Body], actions: [Edit], producers: [Width], recipes: [Measure],
+    declare: [Body, Width, Edit, Measure],
 }
 
 fn model(builder: PartBuilder<Model>) -> PartBuilder<Model> {
@@ -52,12 +53,13 @@ pub struct Height;
 pub struct Total;
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "assembly.offer", question = EntityRef<Body>, output = Vec<u8>, reads(Body::{COST, HEIGHT, LENGTH}))]
+#[worth(name = "assembly.offer", question = EntityRef<Body>, output = Vec<u8>, reads(Body::{COST, HEIGHT, LENGTH}), memo = none)]
 pub struct Offer;
 
 worth_part! {
     pub struct Assembly;
-    uses: [Model], producers: [Height], recipes: [Total, Offer],
+    uses: [Model],
+    declare: [Height, Total, Offer],
 }
 
 fn assembly(builder: PartBuilder<Assembly>) -> PartBuilder<Assembly> {

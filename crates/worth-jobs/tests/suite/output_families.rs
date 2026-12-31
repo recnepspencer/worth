@@ -9,9 +9,10 @@ use worth_jobs::{
     pack_v1, release_parts, require_family, AdmissionMode, Error, FamilyLimits, JobBlob,
     JobLeaseToken, JobLimits, JobOptions, Parts, ReadPin, SignedJobLease, WorthJob,
 };
+use worth_query_decl::lowering::{FamilyAnswer, PartLayout};
 use worth_query_decl::{
-    BlobField, EntityRef, EvidenceRef, FamilyAnswer, InlineBytes, PartLayout, ProducerRefusal,
-    PurposeId, WorthBinaryValue, WorthEntity, WorthQuery, WorthRecipe,
+    BlobField, EntityRef, EvidenceRef, InlineBytes, ProducerRefusal, PurposeId, WorthBinaryValue,
+    WorthEntity, WorthQuery, WorthRecipe,
 };
 use worth_query_host::{
     AnswerRejection, Confined, ReclaimLimits, Run, Session, SnapshotRead, Standing, UploadedParts,
@@ -48,11 +49,19 @@ impl Grid {
     pub(crate) fn evaluate<P>(
         r: &Confined<'_, P, Self>,
         quote: &EntityRef<Quote>,
-    ) -> Result<Cells, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
+    ) -> Result<
+        Cells,
+        worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
+    >
     where
-        P: worth_query_decl::Declares<worth_query_decl::Entity, Quote>
-            + worth_query_decl::Declares<worth_query_decl::Entity, super::worker_control::Artifact>
-            + worth_query_decl::Declares<worth_query_decl::Entity, super::input_blobs::Restricted>,
+        P: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Quote>
+            + worth_query_decl::lowering::Declares<
+                worth_query_decl::lowering::Entity,
+                super::worker_control::Artifact,
+            > + worth_query_decl::lowering::Declares<
+                worth_query_decl::lowering::Entity,
+                super::input_blobs::Restricted,
+            >,
     {
         let quote = *quote;
         let wanted = r.field(quote, Quote::WANTED)?.present();

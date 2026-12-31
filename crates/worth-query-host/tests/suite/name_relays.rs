@@ -88,11 +88,10 @@ pub struct Drop {}
 worth_program! {
     pub struct Relay;
     name: "relay.core",
-    entities: [Line, Runner, Baton, Flag],
-    actions: [Drop],
-    producers: [Signal, Carry],
-    queries: [Batons, Flags],
-    naming: [BatonNames],
+
+
+
+    declare: [Line, Runner, Baton, Flag, Signal, Carry, Drop, BatonNames, Batons, Flags],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -126,7 +125,7 @@ fn open(names: &Names) -> Home<Relay> {
     let names = names.clone();
     Home::<Relay>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Runner::LEG, |rank| {
-            worth_query_decl::Footprint::Keys(vec![rank])
+            worth_query_decl::lowering::Footprint::Keys(vec![rank])
         })
         .produce_rows::<Signal>(move |r, runner, rows| {
             let (line, leg) = (

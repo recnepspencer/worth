@@ -73,7 +73,7 @@ fn a_probe_after_an_inline_prefix_sees_the_preceding_move() {
                             sibling.release();
                         }
                         let hits = if item == 2 {
-                            view.probe::<Areas>(&region())?.len()
+                            view.probe::<Areas>(region())?.len()
                         } else {
                             0
                         };
@@ -89,7 +89,7 @@ fn a_probe_after_an_inline_prefix_sees_the_preceding_move() {
         });
         let pin = s.pin().unwrap();
         (
-            pin.probe::<Areas>(&region()).unwrap().len(),
+            pin.probe::<Areas>(region()).unwrap().len(),
             pin.view(row).unwrap().height,
         )
     };

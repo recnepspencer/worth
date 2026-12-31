@@ -1,7 +1,7 @@
 use super::super::fixture::{config, principal, text, EDITOR};
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, RebacPolicy, SpatialBox, WorthAction,
-    WorthEntity, WorthMultikeyIndex, WorthQuery,
+    WorthEntity, WorthIndex, WorthQuery,
 };
 use worth_query_host::{Acted, Frame, Home, Pace, RamDisk, RamMedia, Run, Session};
 
@@ -14,7 +14,7 @@ pub struct Site {
     height: i64,
     area: SpatialBox<3>,
 }
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "town.sites", on = Site, spatial(area))]
 pub struct Sites;
 #[derive(WorthQuery)]
@@ -53,10 +53,10 @@ pub struct Edit {}
 worth_program! {
     pub struct Town;
     name: "town",
-    entities: [Site],
-    indexes: [Sites],
-    queries: [Named, Between, Inside, Heights, Tagged],
-    actions: [Edit],
+
+
+
+    declare: [Sites, Site, Edit, Named, Between, Inside, Heights, Tagged],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 fn town() -> (Home<Town>, Session<Town>) {
@@ -84,9 +84,9 @@ fn insert(editor: &Session<Town>) -> worth_query_decl::EntityRef<Site> {
         .unwrap()
         .0
 }
-fn one_hit<Q: worth_query_decl::WorthQuery<From = Site>>(query: impl Fn(i32) -> Q)
+fn one_hit<Q: worth_query_decl::lowering::WorthQuery<From = Site>>(query: impl Fn(i32) -> Q)
 where
-    Town: worth_query_decl::Declares<worth_query_decl::Query, Q>,
+    Town: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Query, Q>,
 {
     let (home, editor) = town();
     let mut pages: Vec<_> = (0..1000)
@@ -122,8 +122,9 @@ fn only_one_of_a_thousand_boxes_is_judged() {
 worth_program! {
     pub struct MissingIndex;
     name:"town",
-    entities:[Site],
-    queries:[Inside],
+
+
+    declare: [Site, Inside],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -7,7 +7,9 @@ use worth_sso::{Identity, Watermark};
 worth_program! {
     pub struct Mine;
     name: "worth.sso.identity",
-    entities: [Watermark],
+
+    
+    declare: [Watermark],
     authorization: BranchAuthorization::all_from(RebacPolicy::new())
 }
 

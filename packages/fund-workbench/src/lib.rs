@@ -72,11 +72,11 @@ pub use landing::{land_var, review_var};
 pub use program::{install, FundProgram, OpenFund};
 pub use settlement::{
     cancel_trade, precede, rebook, reinstate_trade, Allocation, Book, BookExposure, BookHedge,
-    ByDesk, CancelledTrade, CashLedger, CollateralRequired, Desk, DeskAccount, DeskKind, DeskNav,
-    Exposure, Fill, Fund, Hedge, LimitBreach, LimitedPartner, LotKey, LotNames, LotRole,
-    MarginCallActive, Membership, NewHedge, PeriodCloseReferences, PositionLot, Positions,
-    Precedes, RiskBuckets, RiskLimitCheck, RiskRefusal, SettlementDep, ShortProbe, Trade,
-    TradeOrder, TradeSettle, WithinLimits,
+    CancelledTrade, CashLedger, CollateralRequired, Desk, DeskAccount, DeskKind, DeskNav, Exposure,
+    Fill, Fund, Hedge, LimitBreach, LimitedPartner, LotKey, LotNames, LotRole, MarginCallActive,
+    Membership, NewHedge, PeriodCloseReferences, PositionLot, Positions, Precedes, RiskBuckets,
+    RiskLimitCheck, RiskRefusal, SettlementDep, ShortProbe, Trade, TradeOrder, TradeSettle,
+    WithinLimits,
 };
 pub use var::{
     request_var, Calibrate, Calibration, ComputeIntradayVarJob, ComputeVarJob, Mandate, RequestVar,

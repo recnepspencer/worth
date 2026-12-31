@@ -1,4 +1,5 @@
-use worth_query_decl::{Declares, Producer, WorthProgram, WorthRecipe};
+use worth_query_decl::{WorthProgram};
+use worth_query_decl::lowering::{Declares, Producer, WorthRecipe};
 use worth_query_host::{Home, MergeReview};
 
 fn publish<P, W>(home: &Home<P>, r: &MergeReview<P>, asked: &W::Question)

@@ -6,7 +6,8 @@
 //! within one action before it next deletes: the graph never holds an edge
 //! its row does not, nor the reverse.
 
-use worth_query_decl::{EntityRef, RelationId};
+use worth_query_decl::lowering::RelationId;
+use worth_query_decl::EntityRef;
 use worth_query_host::{ConflictKind, Error, MergeReview, Session, Side, SnapshotRead};
 
 use super::super::fixture::text;

@@ -56,7 +56,9 @@ pub struct Cast {}
 
 worth_program! {
     pub struct Mill;
-    name: "mill.quotes", entities: [Casting], actions: [Cast], producers: [Quote, Label],
+    name: "mill.quotes",
+
+    declare: [Casting, Quote, Label, Cast],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

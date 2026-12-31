@@ -53,8 +53,8 @@ pub(crate) fn disclosed_with(
         .map(|field| constant(&field.ident));
     let call = quote! {
         .disclosed_with(
-            <#owner as ::worth_query_decl::WorthRow>::ROW_NAME,
-            <#owner as ::worth_query_decl::WorthEntity>::ENTITY.table(),
+            <#owner as ::worth_query_decl::lowering::WorthRow>::ROW_NAME,
+            <#owner as ::worth_query_decl::lowering::WorthEntity>::ENTITY.table(),
             #index,
         )
     };
@@ -63,7 +63,7 @@ pub(crate) fn disclosed_with(
             type Owner = #owner;
             const VIA: u16 = #index;
         }
-        const _: ::worth_query_decl::FieldRef<#ident, ::worth_query_decl::EntityRef<#owner>, #index> =
+        const _: ::worth_query_decl::lowering::FieldRef<#ident, ::worth_query_decl::EntityRef<#owner>, #index> =
             #ident::#field;
     };
     Ok((call, check))
@@ -114,9 +114,9 @@ pub(crate) fn frozen_when(attrs: &mut Attrs, fields: &[Field], child: bool) -> R
     let variant = state.path()?;
     Ok(quote! {
         .__frozen_when({
-            const { ::core::assert!(<#ty as ::worth_query_decl::FieldType>::IS_ENUM,
+            const { ::core::assert!(<#ty as ::worth_query_decl::lowering::FieldType>::IS_ENUM,
                 "frozen_when requires an enum field"); }
             Self::#name.position()
-        }, || <#ty as ::worth_query_decl::FieldType>::to_value(#variant))
+        }, || <#ty as ::worth_query_decl::lowering::FieldType>::to_value(#variant))
     })
 }

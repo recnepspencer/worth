@@ -11,15 +11,17 @@ macro_rules! registrations {
         impl<P: worth_query_decl::WorthProgram> $crate::builder::HomeBuilder<P> {
             $($method)*
         }
-        impl<P: worth_query_decl::WorthPart> $crate::builder::PartBuilder<'_, P> {
+        impl<P: worth_query_decl::lowering::WorthPart> $crate::builder::PartBuilder<'_, P> {
             $($method)*
         }
     };
 }
 
+mod auto_install;
 mod footprint;
 mod recovery;
 mod rules;
+pub use auto_install::{AutoInstall, InstallEntries, InstallParts};
 use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -27,10 +29,12 @@ use std::sync::Arc;
 use worth_authz::{GrantTarget, Rights};
 use worth_home::Occurrence;
 use worth_home::{LaterAuthority, OpenReport};
+use worth_query_decl::lowering::{
+    Action, Approves, Declares, Entity, NoDetail, PairProducer, Producer, Settled, WorthAction,
+    WorthApprovalCase, WorthPairProducer, WorthSettledRow, WorthSubject,
+};
 use worth_query_decl::{
-    lowering::DetailOf, lowering::DetailRefusalOf, lowering::EndRef, lowering::OpenOf, Action,
-    Approves, Declares, Entity, NoDetail, PairProducer, Producer, Settled, WorthAction,
-    WorthApprovalCase, WorthPairProducer, WorthProgram, WorthSettledRow, WorthSubject,
+    lowering::DetailOf, lowering::DetailRefusalOf, lowering::EndRef, lowering::OpenOf, WorthProgram,
 };
 use worth_relational::InitialOwner;
 use worth_store::{DirectoryMode, Media, StoreSource};
@@ -54,14 +58,20 @@ impl<P: WorthProgram> Home<P> {
     pub fn open(
         media: impl Media + 'static,
         config: HomeConfig,
-    ) -> Result<(Self, OpenReport), Error> {
+    ) -> Result<(Self, OpenReport), Error>
+    where
+        P::Parts: InstallParts<P>,
+    {
         Self::builder(media, config).open()
     }
 
     /// A home on `media`, opened once it is given the implementations its
     /// program declares.
     #[inline]
-    pub fn builder(media: impl Media + 'static, config: HomeConfig) -> HomeBuilder<P> {
+    pub fn builder(media: impl Media + 'static, config: HomeConfig) -> HomeBuilder<P>
+    where
+        P::Parts: InstallParts<P>,
+    {
         HomeBuilder::new(StoreSource::Shared(Arc::new(media)), config)
     }
 
@@ -72,8 +82,11 @@ impl<P: WorthProgram> Home<P> {
     ///
     /// ```no_run
     /// use worth_query_decl::WorthProgram;
-    /// use worth_query_host::{DirectoryMode::ExistingOnly, Home, HomeConfig};
-    /// fn reopen<P: WorthProgram>(path: &std::path::Path, config: HomeConfig) {
+    /// use worth_query_host::{DirectoryMode::ExistingOnly, Home, HomeConfig, InstallParts};
+    /// fn reopen<P: WorthProgram>(path: &std::path::Path, config: HomeConfig)
+    /// where
+    ///     P::Parts: InstallParts<P>,
+    /// {
     ///     let _opened = Home::<P>::directory(path, ExistingOnly, config).open();
     /// }
     /// ```
@@ -82,7 +95,10 @@ impl<P: WorthProgram> Home<P> {
         path: impl Into<PathBuf>,
         mode: DirectoryMode,
         config: HomeConfig,
-    ) -> HomeBuilder<P> {
+    ) -> HomeBuilder<P>
+    where
+        P::Parts: InstallParts<P>,
+    {
         HomeBuilder::new(StoreSource::Directory(path.into(), mode), config)
     }
 }
@@ -127,8 +143,11 @@ impl<P: WorthProgram> HomeBuilder<P> {
         crate::InstalledRelease::new(&self.config, &self.bindings.settlement, deployment)
     }
 
-    fn new(source: StoreSource, config: HomeConfig) -> Self {
-        Self {
+    fn new(source: StoreSource, config: HomeConfig) -> Self
+    where
+        P::Parts: InstallParts<P>,
+    {
+        let builder = Self {
             source,
             config,
             bindings: Bindings::default(),
@@ -137,7 +156,8 @@ impl<P: WorthProgram> HomeBuilder<P> {
             later: LaterAuthority::default(),
             program: PhantomData,
         }
-        .register_derived()
+        .register_derived();
+        P::Parts::install_parts(builder)
     }
 
     /// Enrolls one active principal with exactly these root allows in the
@@ -171,12 +191,12 @@ impl<P: WorthProgram> HomeBuilder<P> {
     /// this program. The callback borrows only this home's registries.
     #[must_use]
     #[inline]
-    pub fn part<M: worth_query_decl::WorthPart>(
+    pub fn part<M: worth_query_decl::lowering::WorthPart>(
         mut self,
         bind: impl FnOnce(PartBuilder<'_, M>) -> PartBuilder<'_, M>,
     ) -> Self
     where
-        P: worth_query_decl::Contains<M>,
+        P: worth_query_decl::lowering::Contains<M>,
     {
         bind(
             PartBuilder {
@@ -248,7 +268,7 @@ registrations! {
     /// refuses a declared question without an implementation, or with two,
     /// with [`Error::RecipeBinding`].
     #[must_use]
-    pub fn recipe<W: worth_query_decl::WorthRecipe>(
+    pub fn recipe<W: worth_query_decl::lowering::WorthRecipe>(
         mut self,
         answer: impl Fn(&crate::Confined<'_, P, W>, &W::Question) -> Result<W::Output, crate::Demanded<W::Refusal>>
             + Send

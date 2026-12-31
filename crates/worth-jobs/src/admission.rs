@@ -14,7 +14,7 @@
 //! A staged provider's event lands in two commits, as
 //! [`crate::inbox_quarantine`] tells; with every intake of its policy open
 //! the delivery stays accepted and its admission effect is retried.
-use worth_query_decl::{Action, Declares, Effect, Value, WorthAction, Writes};
+use worth_query_decl::lowering::{Action, Declares, Effect, WorthAction, Writes};
 use worth_query_host::{
     BranchId, Draft, DriverOutcome, HomeWorkerBuilder, IdempotencyKey, ReconcileOutcome,
     RefusalKind, Run,
@@ -214,9 +214,9 @@ where
 /// The records an admission commit reads, and the event's sequence.
 pub(crate) struct Reads {
     pub key: InboxKey,
-    inbox_at: [Value; 1],
+    inbox_at: worth_query_decl::InlineBytes<32>,
     cursor: [u8; 32],
-    cursor_at: [Value; 1],
+    cursor_at: worth_query_decl::InlineBytes<32>,
     seq: u64,
 }
 

@@ -39,8 +39,9 @@ worth_program! {
     pub struct Parts;
     name: "sibling.parts",
     version: 1,
-    entities: [Part],
-    actions: [Edit],
+
+
+    declare: [Part, Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

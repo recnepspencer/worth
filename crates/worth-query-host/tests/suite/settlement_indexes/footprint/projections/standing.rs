@@ -48,12 +48,9 @@ pub struct Picks;
 worth_program! {
     pub struct Drawing;
     name:"drawing",
-    entities:[Model, Face, Request, Pick],
-    naming:[Faces],
-    policies:[Release],
-    producers:[PickFace, Prior],
-    actions:[Plan],
-    queries:[Picks],
+
+
+    declare: [Release, Model, Face, Request, Pick, PickFace, Prior, Plan, Faces, Picks],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

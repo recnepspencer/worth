@@ -1,9 +1,10 @@
 //! Required lookups over the keys of rows with computed fields.
 use super::directory_open::{in_directory, layout_digest};
 use super::fixture::{config, principal, text, EDITOR};
+use worth_query_decl::lowering::{Action, Declares, Entity};
 use worth_query_decl::{
-    lowering::IndexKind, worth_program, Action, BoundedString, BranchAuthorization, Declares,
-    Entity, EntityId, ProgramDecl, RebacPolicy, WorthAction, WorthEntity, WorthProgram, WorthQuery,
+    lowering::IndexKind, worth_program, BoundedString, BranchAuthorization, EntityId, ProgramDecl,
+    RebacPolicy, WorthAction, WorthEntity, WorthProgram, WorthQuery,
 };
 use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
 use worth_query_host::{Acted, Home, QueryPlan, RamDisk, RamMedia, Run, SnapshotRead};
@@ -51,10 +52,11 @@ macro_rules! orders {
         worth_program! {
             pub struct $program;
             name: "orders",
-            entities: [Line],
-            queries: [$($query),+],
-            actions: [Add],
-            authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+
+
+
+    declare: [Line, Add, $($query),+],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
         }
     };
 }
@@ -110,6 +112,7 @@ fn unique_probes_narrow_candidates_and_return_spine_computed_values() {
 fn checkpoint_line<P>(path: &std::path::Path) -> (EntityId, EntityId, [u8; 32])
 where
     P: WorthProgram + Declares<Action, Add> + Declares<Entity, Line>,
+    P::Parts: worth_query_host::InstallParts<P>,
 {
     let (home, _) = Home::<P>::directory(path, CreateOnly, config())
         .open()

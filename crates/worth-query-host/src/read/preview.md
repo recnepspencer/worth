@@ -22,8 +22,8 @@ Its reads are those of a pinned snapshot:
 # pub struct Count;
 # #[derive(WorthAction)] #[worth(name = "tag.mark", writes(Tag))] pub struct Mark {}
 # worth_program! {
-#     pub struct Tags; name: "tag.program", entities: [Tag], actions: [Mark],
-#     recipes: [Count], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+#     pub struct Tags; name: "tag.program", declare: [Tag, Mark, Count],
+#     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 # }
 fn code(session: &Session<Tags>, tag: EntityRef<Tag>) -> Result<i64, Error> {
     session.preview_act::<Mark, _, _>(tag.id(), None, |_| Ok(()), |(), seen| {
@@ -50,7 +50,7 @@ But it never outlives `inspect`:
 # #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
 # #[derive(WorthAction)] #[worth(name = "tag.mark", writes(Tag))] pub struct Mark {}
 # worth_program! {
-#     pub struct Tags; name: "tag.program", entities: [Tag], actions: [Mark],
+#     pub struct Tags; name: "tag.program", declare: [Tag, Mark],
 #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 # }
 fn kept(session: &Session<Tags>, tag: EntityRef<Tag>) {
@@ -66,7 +66,7 @@ is never cloned out of it:
 # #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
 # #[derive(WorthAction)] #[worth(name = "tag.mark", writes(Tag))] pub struct Mark {}
 # worth_program! {
-#     pub struct Tags; name: "tag.program", entities: [Tag], actions: [Mark],
+#     pub struct Tags; name: "tag.program", declare: [Tag, Mark],
 #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 # }
 fn cloned(session: &Session<Tags>, tag: EntityRef<Tag>) {
@@ -87,8 +87,8 @@ and never persists a reading:
 # pub struct Count;
 # #[derive(WorthAction)] #[worth(name = "tag.mark", writes(Tag))] pub struct Mark {}
 # worth_program! {
-#     pub struct Tags; name: "tag.program", entities: [Tag], actions: [Mark],
-#     recipes: [Count], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+#     pub struct Tags; name: "tag.program", declare: [Tag, Mark, Count],
+#     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 # }
 fn persisted(home: &Home<Tags>, session: &Session<Tags>, tag: EntityRef<Tag>) {
     let _ = session.preview_act::<Mark, _, _>(tag.id(), None, |_| Ok(()), |(), seen| {
@@ -108,7 +108,7 @@ nor reads the live Home lease state a pinned snapshot can:
 # #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
 # #[derive(WorthAction)] #[worth(name = "tag.mark", writes(Tag))] pub struct Mark {}
 # worth_program! {
-#     pub struct Tags; name: "tag.program", entities: [Tag], actions: [Mark],
+#     pub struct Tags; name: "tag.program", declare: [Tag, Mark],
 #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 # }
 fn leased(session: &Session<Tags>, tag: EntityRef<Tag>, subject: EntityId) {

@@ -1,4 +1,5 @@
 use worth_query_decl::{EntityRef, WorthEntity};
+use worth_query_decl::lowering::{WorthEntity};
 use worth_query_host::{ProducerReads, ProducerStop};
 
 #[derive(WorthEntity)]

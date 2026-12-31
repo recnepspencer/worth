@@ -1,5 +1,13 @@
 error: use {field} to name evidence declared on this refusal variant
- --> tests/suite/ui/refusal_with_ambient_message.rs:9:5
+  --> tests/suite/ui/refusal_with_ambient_message.rs:10:5
+   |
+10 |     Unavailable { code: u32 },
+   |     ^^^^^^^^^^^
+
+warning: unused import: `worth_query_decl::lowering::*`
+ --> tests/suite/ui/refusal_with_ambient_message.rs:2:5
   |
-9 |     Unavailable { code: u32 },
-  |     ^^^^^^^^^^^
+2 | use worth_query_decl::lowering::*;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

@@ -56,12 +56,12 @@ fn delete_track(booking_first: bool) {
     })
     .and_then(Acted::executed)
     .unwrap();
-    let stab = IndexProbe::Stab(Value::Int(10));
-    let overlap = IndexProbe::overlapping(area(0.1)).unwrap();
+    let stab = 10;
+    let overlap = area(0.1);
     let before = s.pin().unwrap();
     assert_eq!(answer(&s), [1, 0, 1]);
-    assert_eq!(before.probe::<Windows>(&stab).unwrap().len(), 1);
-    assert_eq!(before.probe::<Areas>(&overlap).unwrap().len(), 1);
+    assert_eq!(before.probe::<Windows>(stab).unwrap().len(), 1);
+    assert_eq!(before.probe::<Areas>(overlap).unwrap().len(), 1);
     s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         if booking_first {
             d.delete(first)?;
@@ -72,8 +72,8 @@ fn delete_track(booking_first: bool) {
     .unwrap();
     let after = s.pin().unwrap();
     assert!(after.query(Markers).unwrap().rows().is_empty());
-    assert!(after.probe::<Windows>(&stab).unwrap().is_empty());
-    assert!(after.probe::<Areas>(&overlap).unwrap().is_empty());
+    assert!(after.probe::<Windows>(stab).unwrap().is_empty());
+    assert!(after.probe::<Areas>(overlap).unwrap().is_empty());
     s.undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), [1, 0, 1]);
 }
@@ -112,8 +112,8 @@ fn merging_and_reverting_a_populated_track_delete_retract_emitted_children() {
     branches
         .merge_branch(fork, Some(preview.digest()), None)
         .unwrap();
-    let stab = IndexProbe::Stab(Value::Int(10));
-    assert!(s.pin().unwrap().probe::<Windows>(&stab).unwrap().is_empty());
+    let stab = 10;
+    assert!(s.pin().unwrap().probe::<Windows>(stab).unwrap().is_empty());
 
     // Reverting the commit that created the populated track also succeeds cleanly.
     let home = open(&RamDisk::new(), 2, Calls::default());
@@ -134,12 +134,7 @@ fn merging_and_reverting_a_populated_track_delete_retract_emitted_children() {
     s2.branches()
         .revert_commit(created.commit().unwrap())
         .unwrap();
-    assert!(s2
-        .pin()
-        .unwrap()
-        .probe::<Windows>(&stab)
-        .unwrap()
-        .is_empty());
+    assert!(s2.pin().unwrap().probe::<Windows>(stab).unwrap().is_empty());
     let _ = delete_receipt;
 }
 
@@ -205,9 +200,10 @@ pub struct Issue;
 worth_program! {
     pub struct Nested;
     name:"timetable.nested",
-    entities:[Track,Booking,Ticket],
-    actions:[Edit],
-    producers:[Issue],
+
+
+
+    declare: [Track,Booking,Ticket, Issue, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -215,7 +211,7 @@ worth_program! {
 fn a_single_writer_must_emit_under_its_outermost_class() {
     let error = Home::<Nested>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Booking::POSITION, |rank| {
-            worth_query_decl::Footprint::Keys(vec![rank])
+            worth_query_decl::lowering::Footprint::Keys(vec![rank])
         })
         .produce_rows::<Issue>(|_, _, _| Ok(0))
         .open()

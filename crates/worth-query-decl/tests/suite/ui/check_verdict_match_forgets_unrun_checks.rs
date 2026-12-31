@@ -1,4 +1,4 @@
-use worth_query_decl::CheckVerdict;
+use worth_query_decl::lowering::CheckVerdict;
 
 fn blocks_release(verdict: CheckVerdict) -> bool {
     match verdict {

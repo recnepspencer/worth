@@ -18,11 +18,10 @@ pub struct Replace {}
 worth_program! {
     pub struct OwnCases;
     name: "storage.own_cases",
-    entities: [Warehouse, Case, Parcel],
-    relations: [Contains],
-    actions: [Replace],
-    producers: [Wrap, Fill],
-    queries: [AllCases, Parcels],
+
+
+
+    declare: [Warehouse, Case, Parcel, Wrap, Fill, Replace, AllCases, Parcels, Contains],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -112,12 +111,11 @@ pub struct Connect {}
 worth_program! {
     pub struct Shared;
     name: "storage.shared",
-    entities: [Warehouse, Shelf, SharedCase, Parcel],
-    relations: [Packed],
-    actions: [Arrange, Connect],
-    producers: [PackCase, FillCase],
-    queries: [SharedCases, Parcels],
-    naming: [ParcelNames],
+
+
+
+
+    declare: [Warehouse, Shelf, SharedCase, Parcel, PackCase, FillCase, Arrange, Connect, ParcelNames, SharedCases, Parcels, Packed],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

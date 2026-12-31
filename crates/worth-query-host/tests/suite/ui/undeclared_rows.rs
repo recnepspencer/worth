@@ -1,7 +1,5 @@
-use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthEntity,
-};
+use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity};
+use worth_query_decl::lowering::{WorthAction, WorthEntity};
 use worth_query_host::{Draft, PinnedSnapshot};
 
 #[derive(WorthEntity)]
@@ -39,8 +37,9 @@ pub struct List {}
 worth_program! {
     pub struct Shop;
     name: "fence.shop",
-    entities: [Listed, Shelf, Bin],
-    actions: [Stock, List],
+
+    
+    declare: [Listed, Shelf, Bin, Stock, List],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

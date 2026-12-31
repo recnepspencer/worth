@@ -11,11 +11,11 @@ pub struct Compare;
 worth_program! {
     pub struct Pipeline;
     name:"schedule.pipeline",
-    entities:[Track,Booking,Task,Marker,Segment],
-    queries:[Segments],
-    indexes:[Cover,Values],
-    actions:[Change],
-    producers: [Expand, Compare, Price],
+
+
+
+
+    declare: [Cover,Values, Track,Booking,Task,Marker,Segment, Expand, Compare, Price, Change, Segments],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -27,7 +27,7 @@ pub(super) fn pipeline(
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
     Home::<Pipeline>::builder(RamMedia::new(disk), config().workers(policy))
         .footprint(Booking::POSITION, |rank| {
-            worth_query_decl::Footprint::Keys(vec![rank])
+            worth_query_decl::lowering::Footprint::Keys(vec![rank])
         })
         .produce_rows::<Price>(move |r, id, rows| {
             let value = r.read_field(id, Task::VALUE)?;
@@ -47,8 +47,8 @@ pub(super) fn pipeline(
             let mut result = vec![r.rank()?.unwrap()];
             if start == 50 {
                 let track = r.read_field(id, Segment::TRACK)?;
-                let probe = IndexProbe::Stab(Value::Int(100));
-                let hits = r.earlier().probe::<Cover>(track, &probe)?;
+                let probe = 100;
+                let hits = r.earlier().probe::<Cover>(track, probe)?;
                 let earlier = r.earlier().subjects()?;
                 assert_eq!(hits, earlier);
                 for other in hits {

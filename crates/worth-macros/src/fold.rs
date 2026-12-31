@@ -23,8 +23,10 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         .unwrap_or_default();
     let releases = attrs.take("releases")?;
     let withheld = attrs.take("withheld_targets")?;
-    attrs
-        .finish("name, version, along, node(..), edge(..), summary, withheld_targets, releases")?;
+    let custom_law = attrs.flag("custom_law")?;
+    attrs.finish(
+        "name, version, along, node(..), edge(..), summary, withheld_targets, releases, custom_law",
+    )?;
     if releases.is_some() && withheld.is_some() {
         return Err(Error::new(
             ty.span(),
@@ -53,11 +55,25 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     };
     let node_ty = format_ident!("{ty}Node");
     let edge_ty = format_ident!("{ty}Edge");
-    let subject = quote!(<#along as ::worth_query_decl::WorthRelation>::From);
-    let (nodes, read_node) = projection(&input.vis, &node_ty, subject, &node)?;
-    let (edges, read_edge) = projection(&input.vis, &edge_ty, quote!(#along), &edge)?;
+    let subject = quote!(<#along as ::worth_query_decl::lowering::WorthRelation>::From);
+    let (nodes, read_node, node_names) = projection(&input.vis, &node_ty, subject, &node)?;
+    let (edges, read_edge, _) = projection(&input.vis, &edge_ty, quote!(#along), &edge)?;
     let node_inputs = inputs(&node);
     let edge_inputs = inputs(&edge);
+    let auto_law = if let [single] = node_names.as_slice()
+        && !custom_law
+        && edge.is_empty()
+    {
+        quote! {
+            impl ::worth_query_decl::lowering::FoldLaw for #ty {
+                fn node(n: #node_ty) -> Self::Summary {
+                    <Self::Summary as ::worth_query_decl::lowering::ReductionLeaf<_>>::leaf(n.#single)
+                }
+            }
+        }
+    } else {
+        TokenStream::new()
+    };
     Ok(quote! {
         #nodes
         #edges
@@ -69,15 +85,16 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         impl ::worth_query_decl::lowering::FoldDisclosure for #ty {
             const MODE: ::worth_query_decl::lowering::FoldMode = ::worth_query_decl::lowering::FoldMode::#mode;
         }
-        impl ::worth_query_decl::WorthFold for #ty {
+        #auto_law
+        impl ::worth_query_decl::lowering::WorthFold for #ty {
             type Along = #along;
             type Audience = ::worth_query_decl::lowering::#audience;
             const FOLD: ::worth_query_decl::lowering::FoldDecl = ::worth_query_decl::lowering::FoldDecl::new::<Self>(
                 #name, #version, &[#(#node_inputs),*], &[#(#edge_inputs),*]);
-            fn project_node(values: &[::worth_query_decl::Value]) -> ::core::result::Result<Self::Node, ::worth_query_decl::Error> { #read_node }
-            fn project_edge(values: &[::worth_query_decl::Value]) -> ::core::result::Result<Self::Edge, ::worth_query_decl::Error> { #read_edge }
+            fn project_node(values: &[::worth_query_decl::lowering::Value]) -> ::core::result::Result<Self::Node, ::worth_query_decl::Error> { #read_node }
+            fn project_edge(values: &[::worth_query_decl::lowering::Value]) -> ::core::result::Result<Self::Edge, ::worth_query_decl::Error> { #read_edge }
         }
-        const _: ::worth_query_decl::lowering::FoldDecl = <#ty as ::worth_query_decl::WorthFold>::FOLD;
+        const _: ::worth_query_decl::lowering::FoldDecl = <#ty as ::worth_query_decl::lowering::WorthFold>::FOLD;
     })
 }
 
@@ -95,7 +112,7 @@ fn projection(
     ty: &syn::Ident,
     row: TokenStream,
     fields: &[Path],
-) -> Result<(TokenStream, TokenStream)> {
+) -> Result<(TokenStream, TokenStream, Vec<syn::Ident>)> {
     let mut names = Vec::new();
     let mut types = Vec::new();
     for path in fields {
@@ -109,16 +126,15 @@ fn projection(
             quote!(<#row as ::worth_query_decl::lowering::GroupField<{#path.position()}>>::Value),
         );
     }
-    Ok((
-        quote! {
-            #(const _: ::worth_query_decl::FieldRef<#row, #types, {#fields.position()}> = #fields;)*
-            #vis struct #ty { #(pub #names: #types,)* }
-        },
-        quote! {
-            let [#(#names),*] = values else {
-                return ::core::result::Result::Err(::worth_query_decl::Error::InvalidDeclaration { item: "fold".into(), reason: "wrong projection width".into() });
-            };
-            ::core::result::Result::Ok(#ty { #(#names: <#types as ::worth_query_decl::FieldType>::read_slot((#names.kind() == <#types as ::worth_query_decl::FieldType>::SHAPE.kind()).then_some(#names),#fields.name())?,)* })
-        },
-    ))
+    let decls = quote! {
+        #(const _: ::worth_query_decl::lowering::FieldRef<#row, #types, {#fields.position()}> = #fields;)*
+        #vis struct #ty { #(pub #names: #types,)* }
+    };
+    let read = quote! {
+        let [#(#names),*] = values else {
+            return ::core::result::Result::Err(::worth_query_decl::Error::InvalidDeclaration { item: "fold".into(), reason: "wrong projection width".into() });
+        };
+        ::core::result::Result::Ok(#ty { #(#names: <#types as ::worth_query_decl::lowering::FieldType>::read_slot((#names.kind() == <#types as ::worth_query_decl::lowering::FieldType>::SHAPE.kind()).then_some(#names),#fields.name())?,)* })
+    };
+    Ok((decls, read, names))
 }

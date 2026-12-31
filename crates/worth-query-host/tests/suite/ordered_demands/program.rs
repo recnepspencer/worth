@@ -4,10 +4,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use worth_query_decl::lowering::{NoRefusal, WorthProducer, WorthQuestion};
 use worth_query_decl::{
-    lowering::Uses, worth_program, BlobField, BranchAuthorization, EntityRef, IndexProbe,
-    NoRefusal, RebacPolicy, SpatialBox, WorthAction, WorthBinaryValue, WorthEntity,
-    WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthQuestion, WorthRecipe,
+    lowering::Uses, worth_program, BlobField, BranchAuthorization, EntityRef, RebacPolicy,
+    SpatialBox, WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthQuery, WorthRecipe,
     WorthRelation,
 };
 use worth_query_host::{
@@ -33,11 +33,11 @@ pub struct Solid {
 #[worth(name = "assembly.contact", from = Solid, to = Solid, cross_context)]
 pub struct Contact;
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "assembly.area", on = Solid, spatial(area))]
 pub struct Areas;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "assembly.height", on = Solid, ordered(height))]
 pub struct Heights;
 
@@ -94,7 +94,7 @@ impl Fan {
 
 /// One child's answer.
 #[derive(WorthRecipe)]
-#[worth(name = "assembly.measure",  question = Gauge, output = u64, reads(Solid::AREA), outgoing(Contact), uses(Measure, Report))]
+#[worth(name = "assembly.measure",  question = Gauge, output = u64, reads(Solid::AREA), outgoing(Contact), uses(Measure, Report), memo = none)]
 pub struct Measure;
 
 /// Waits for a flag another worker is certain to raise.
@@ -110,12 +110,12 @@ pub fn await_raised(flag: &AtomicBool) {
 
 /// The parent over every child.
 #[derive(WorthRecipe)]
-#[worth(name = "assembly.report",  question = Fan, output = u64, reads(Solid::AREA), outgoing(Contact), uses(Measure))]
+#[worth(name = "assembly.report",  question = Fan, output = u64, reads(Solid::AREA), outgoing(Contact), uses(Measure), memo = none)]
 pub struct Report;
 
 /// The same parent when it may decline.
 #[derive(WorthRecipe)]
-#[worth(name = "assembly.audit",  question = Fan, output = u64, refusal = TurnedDown, reads(Solid::AREA), outgoing(Contact), uses(Measure))]
+#[worth(name = "assembly.audit",  question = Fan, output = u64, refusal = TurnedDown, reads(Solid::AREA), outgoing(Contact), uses(Measure), memo = none)]
 pub struct Audit;
 
 #[derive(WorthAction)]
@@ -125,12 +125,11 @@ pub struct Edit {}
 worth_program! {
     pub struct Assembly;
     name: "assembly",
-    entities: [Solid],
-    relations: [Contact],
-    indexes: [Areas, Heights],
-    queries: [Low],
-    recipes: [Measure, Report, Audit],
-    actions: [Edit],
+
+
+
+
+    declare: [Areas, Heights, Solid, Edit, Low, Measure, Report, Audit, Contact],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -258,8 +257,8 @@ pub fn solid(x: f64, height: i64) -> Solid {
     }
 }
 
-pub fn region() -> IndexProbe {
-    IndexProbe::overlapping(SpatialBox::new([0.; 3], [1.; 3]).unwrap()).unwrap()
+pub fn region() -> SpatialBox<3> {
+    SpatialBox::new([0.; 3], [1.; 3]).unwrap()
 }
 mod board;
 pub use board::{Board, Kind, KINDS};
@@ -294,7 +293,7 @@ pub fn measured(c: &Confined<'_, Assembly, Measure>, gauge: &Gauge, runs: &Runs)
         Kind::Edges => count(c.neighbors::<Contact>(ids[0], 8)?.len()),
         Kind::EmptyRange => count(c.neighbors_in::<Contact>(ids[0], 8)?.len()),
         Kind::OneEdge => count(c.neighbors::<Contact>(ids[0], 1)?.len()),
-        Kind::Probe => count(c.probe::<Areas>(&region())?.len()),
+        Kind::Probe => count(c.probe::<Areas>(region())?.len()),
         Kind::Query => {
             let first = c.query(Low { ceiling: 4 })?;
             let mut seen = first.rows().len();

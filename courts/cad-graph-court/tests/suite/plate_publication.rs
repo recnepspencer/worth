@@ -5,6 +5,7 @@
 //! only read. The part tallies all of it.
 use std::sync::Arc;
 
+use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 use worth_query_host::{
     Acted, CursorKey, DerivedReport, Error, ExecutionRequestPolicy, Grant, GrantTarget, Home,
@@ -41,10 +42,10 @@ pub struct Strip {
     pub label: u64,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "plate.cavities", on = Cavity, spatial(area))]
 pub struct Cavities;
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "plate.strips", on = Strip, spatial(area))]
 pub struct Strips;
 
@@ -78,10 +79,10 @@ pub struct Edit {}
 worth_program! {
     pub struct Plate;
     name: "plate.program",
-    entities: [Part, Feature, Cavity, Strip],
-    indexes: [Cavities, Strips],
-    actions: [Edit],
-    producers: [Place, Machine, Trim, Grade, Finish, Tally, Ledger],
+
+
+
+    declare: [Cavities, Strips, Part, Feature, Cavity, Strip, Place, Machine, Trim, Grade, Finish, Tally, Ledger, Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -128,8 +129,8 @@ fn open(workers: usize) -> Home<Plate> {
             let own = r.read_field(id, Feature::AREA)?;
             if r.rank()? != Some(0) {
                 let part = r.read_field(id, Feature::PART)?;
-                let probe = IndexProbe::overlapping(own).unwrap();
-                for hit in r.earlier().probe::<Cavities>(part, &probe)? {
+                let probe = own;
+                for hit in r.earlier().probe::<Cavities>(part, probe)? {
                     r.earlier().read_field(hit, Cavity::LABEL)?;
                 }
             }
@@ -139,10 +140,7 @@ fn open(workers: usize) -> Home<Plate> {
             let part = r.read_field(id, Feature::PART)?;
             let area = r.output::<Place>(id)?.unwrap();
             let mut label = r.rank()?.unwrap();
-            for hit in r
-                .earlier()
-                .probe::<Cavities>(part, &IndexProbe::overlapping(area).unwrap())?
-            {
+            for hit in r.earlier().probe::<Cavities>(part, area)? {
                 label += r.read_field(hit, Cavity::LABEL)?;
             }
             rows.put(Ordinal(0), NewCavity { area, label })?;
@@ -171,7 +169,7 @@ fn open(workers: usize) -> Home<Plate> {
             let [x, y] = area.min();
             let [u, v] = area.max();
             let near = SpatialBox::new([x - REACH, y - REACH], [u + REACH, v + REACH]).unwrap();
-            let hits = r.probe::<Strips>(part, &IndexProbe::overlapping(near).unwrap())?;
+            let hits = r.probe::<Strips>(part, near)?;
             let mut sum = hits.len() as u64 + r.read_field(id, Strip::LABEL)?;
             for hit in hits {
                 sum += r.output::<Grade>(hit)?.unwrap_or(0);
@@ -180,14 +178,14 @@ fn open(workers: usize) -> Home<Plate> {
         })
         .produce::<Tally>(|r, id| {
             let mut sum = 0;
-            for hit in r.probe::<Cavities>(id, &IndexProbe::overlapping(plate()).unwrap())? {
+            for hit in r.probe::<Cavities>(id, plate())? {
                 sum += r.output::<Trim>(hit)?.unwrap_or(0);
             }
             Ok(sum)
         })
         .produce::<Ledger>(|r, id| {
             let mut sum = 0;
-            for hit in r.probe::<Strips>(id, &IndexProbe::overlapping(plate()).unwrap())? {
+            for hit in r.probe::<Strips>(id, plate())? {
                 sum += r.output::<Finish>(hit)?.unwrap_or(0);
             }
             Ok(sum)

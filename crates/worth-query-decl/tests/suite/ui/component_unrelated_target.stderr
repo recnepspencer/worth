@@ -1,16 +1,24 @@
+warning: unused imports: `WorthComponents` and `WorthEntity`
+ --> tests/suite/ui/component_unrelated_target.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthComponents, WorthEntity};
+  |                                  ^^^^^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0271]: type mismatch resolving `<Lane as WorthRelation>::To == Bin`
-  --> tests/suite/ui/component_unrelated_target.rs:16:50
+  --> tests/suite/ui/component_unrelated_target.rs:17:50
    |
-16 | #[worth(name = "stock.zone", of = Bin, joined_by(Lane))]
+17 | #[worth(name = "stock.zone", of = Bin, joined_by(Lane))]
    |                                                  ^^^^ type mismatch resolving `<Lane as WorthRelation>::To == Bin`
    |
 note: expected this to be `Bin`
-  --> tests/suite/ui/component_unrelated_target.rs:12:47
+  --> tests/suite/ui/component_unrelated_target.rs:13:47
    |
-12 | #[worth(name = "stock.lane", from = Bin, to = Depot, same_partition)]
+13 | #[worth(name = "stock.lane", from = Bin, to = Depot, same_partition)]
    |                                               ^^^^^
 note: required by a bound in `worth_query_decl::group::<impl ComponentJoin>::relation`
   --> src/group.rs
    |
-   |     pub const fn relation<M: ClassChild, R: crate::WorthRelation<From = M, To = M>>() -> Self {
-   |                                                                            ^^^^^^ required by this bound in `worth_query_decl::group::<impl ComponentJoin>::relation`
+   |     pub const fn relation<M: ClassChild, R: crate::decl::WorthRelation<From = M, To = M>>() -> Self
+   |                                                                                  ^^^^^^ required by this bound in `worth_query_decl::group::<impl ComponentJoin>::relation`

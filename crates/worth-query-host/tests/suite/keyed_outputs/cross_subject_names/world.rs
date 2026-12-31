@@ -134,8 +134,8 @@ pub(super) fn setup(disk: &RamDisk, plans: &[&str]) -> World {
 }
 
 pub(super) fn warehouse<
-    P: worth_query_decl::Declares<worth_query_decl::Action, Arrange>
-        + worth_query_decl::Declares<worth_query_decl::Entity, Warehouse>,
+    P: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, Arrange>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Warehouse>,
 >(
     s: &Session<P>,
 ) -> EntityRef<Warehouse> {
@@ -253,8 +253,8 @@ pub(super) fn parcels(s: &Session<Storage>) -> BTreeMap<EntityId, String> {
 
 /// The name of every live parcel, by `shelf/key`.
 pub(super) fn named<
-    P: worth_query_decl::Declares<worth_query_decl::Query, Parcels>
-        + worth_query_decl::Declares<worth_query_decl::Entity, Parcel>,
+    P: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Query, Parcels>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Parcel>,
 >(
     pin: &PinnedSnapshot<P>,
 ) -> BTreeMap<String, EntityName> {

@@ -9,10 +9,11 @@ use crate::home::{read_part, BoundPart, Fenced};
 use crate::read::{column_of, inspect_answer, Asking, PinnedCore};
 use crate::{Error, PinnedSnapshot, Standing, Work};
 use worth_id::EntityId;
-use worth_query_decl::{
-    lowering::encode_atomic, lowering::JobAnswered, Declares, Entity, EntityRef, FamilyAnswer,
-    FamilyPart, PartKey, Person, Producer, PurposeId, QuestionOf, WorthAnswer, Writes,
+use worth_query_decl::lowering::{
+    Declares, Entity, FamilyAnswer, FamilyPart, PartKey, Person, Producer, QuestionOf, WorthAnswer,
+    Writes,
 };
+use worth_query_decl::{lowering::encode_atomic, lowering::JobAnswered, EntityRef, PurposeId};
 use worth_query_settle::answer_aspect;
 use worth_relational::{MemoWitness, SupplyRight};
 use worth_value::{decode_admitted, BlobRef, DecodeBudget, RawBytes, Value, ValueKind};
@@ -168,7 +169,7 @@ impl<P, W> Draft<'_, P, W> {
         W: Writes<A>,
         P: Declares<Entity, A>,
     {
-        grant.require::<worth_query_decl::JobRun>(self.inner.core)?;
+        grant.require::<worth_query_decl::lowering::JobRun>(self.inner.core)?;
         self.open_question(row, SupplyRight::Asked)
     }
 
@@ -185,7 +186,7 @@ impl<P, W> Draft<'_, P, W> {
         P: Declares<Entity, C>,
         W: Writes<C::Owner>,
     {
-        grant.require::<worth_query_decl::JobRun>(self.inner.core)?;
+        grant.require::<worth_query_decl::lowering::JobRun>(self.inner.core)?;
         let slots = C::metadata_slots(open.row, key, metadata)?;
         let coordinate = key.coordinate();
         let id = self
@@ -216,7 +217,7 @@ impl<P, W> Draft<'_, P, W> {
         W: Writes<A>,
         P: Declares<Entity, A>,
     {
-        grant.require::<worth_query_decl::JobRun>(self.inner.core)?;
+        grant.require::<worth_query_decl::lowering::JobRun>(self.inner.core)?;
         self.settle_answer(open, value, directory)
     }
 

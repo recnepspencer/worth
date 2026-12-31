@@ -9,10 +9,10 @@ use std::{
     time::Duration,
 };
 use worth_http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
+use worth_query_decl::lowering::AuthChallengePolicy;
 use worth_query_decl::{
-    worth_program, Ability, AuthChallengePolicy, BoundedString, BranchAuthorization, EntityId,
-    EntityRef, RebacPolicy, Rights, ScopeKey, SecretField, WorthAction, WorthBinaryValue,
-    WorthEntity, WorthProgram,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
+    Rights, ScopeKey, SecretField, WorthAction, WorthBinaryValue, WorthEntity, WorthProgram,
 };
 use worth_query_host::{
     CursorKey, FreshAuthIssuer, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
@@ -46,10 +46,10 @@ pub struct Edit {}
 worth_program! {
     pub struct Vault;
     name: "vault",
-    entities: [Locker],
-    relations: [],
-    actions: [Edit],
-    queries: [],
+
+
+
+    declare: [Locker, Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new())
 }
 

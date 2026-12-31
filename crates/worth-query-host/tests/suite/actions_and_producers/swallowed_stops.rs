@@ -39,7 +39,9 @@ pub struct Move {}
 worth_program! {
     pub struct Stock;
     name: "stock.program",
-    entities: [Bay], actions: [Move], producers: [Count],
+
+
+    declare: [Bay, Count, Move],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

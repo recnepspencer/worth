@@ -1,9 +1,9 @@
 //! Mobile storage zones, including mounts to a fixed support or to world.
 use super::{config, principal, OWNER};
+use worth_query_decl::lowering::ComponentRef;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ComponentRef, EntityRef, RebacPolicy, WorthAction,
-    WorthComponents, WorthEntity, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer,
-    WorthQuery,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthComponents,
+    WorthEntity, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, Draft, Error, Home, NamePlan, NameSelection, RamDisk, RamMedia, ResolvedName, Run,
@@ -94,8 +94,10 @@ pub struct Size;
 
 worth_program! {
     pub struct Storage;
-    name:"stock.storage",entities:[Depot,Bin,Mount,Tag],relations:[TransferLane],actions:[Arrange],
-    producers:[ZoneCover,Size],queries:[Tags],naming:[TagNames],
+    name:"stock.storage",
+
+
+    declare: [Depot,Bin,Mount,Tag, ZoneCover,Size, Arrange, TagNames, Tags, TransferLane],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -355,7 +357,9 @@ fn grounded_and_world_mounts_never_bridge_mobile_covers() {
 
 worth_program! {
     pub struct Yard;
-    name:"stock.yard",entities:[Depot,Bin,Mount],relations:[TransferLane],actions:[Arrange],producers:[Size],
+    name:"stock.yard",
+
+    declare: [Depot,Bin,Mount, Size, Arrange, TransferLane],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

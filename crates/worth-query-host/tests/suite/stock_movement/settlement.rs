@@ -27,9 +27,10 @@ pub struct Route {}
 worth_program! {
     pub struct Routes;
     name: "stock.routes",
-    entities: [Stop],
-    relations: [Next, Transfer],
-    actions: [Route],
+
+
+
+    declare: [Stop, Route, Next, Transfer],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -291,10 +292,11 @@ pub struct Print;
 worth_program! {
     pub struct Orders;
     name: "stock.orders",
-    entities: [Warehouse, Rack, Order, Ticket],
-    relations: [Assigned, Pick],
-    actions: [Place],
-    producers: [Print],
+
+
+
+
+    declare: [Warehouse, Rack, Order, Ticket, Print, Place, Assigned, Pick],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

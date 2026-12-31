@@ -12,9 +12,8 @@
 //! judged there too, at the head it lands on. A staged job lands in two commits,
 //! as [`crate::job_quarantine`] tells.
 use crate::record::{RunControl, RunState};
-use worth_query_decl::{
-    Declares, Derivation, Effect, Entity, EntityRef, PurposeId, WorthAction, Writes,
-};
+use worth_query_decl::lowering::{Declares, Derivation, Effect, Entity, WorthAction, Writes};
+use worth_query_decl::{EntityRef, PurposeId};
 use worth_query_host::{BranchId, Domain, Draft, EffectPayload, RefusalKind, Stamp, Supplying};
 
 use worth_value::RawBytes;

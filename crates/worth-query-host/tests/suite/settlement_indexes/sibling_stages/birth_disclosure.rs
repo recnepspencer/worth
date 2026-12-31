@@ -1,7 +1,8 @@
 //! An external reader sees a booking and its two new inspection rows.
 use super::*;
 use crate::suite::fixture::{grant, OWNER, VIEWER};
-use worth_query_decl::{Disclosed, ScopeKey};
+use worth_query_decl::lowering::Disclosed;
+use worth_query_decl::ScopeKey;
 use worth_query_host::GrantTarget;
 
 #[derive(WorthEntity)]
@@ -21,10 +22,9 @@ pub struct Confirm;
 worth_program! {
     pub struct Calendar;
     name: "schedule.calendar",
-    entities: [Track, Booking, Inspection, Span, Price],
-    actions: [Edit, SetPrice],
-    producers: [Split, Confirm],
-    queries: [Checks],
+
+
+    declare: [Track, Booking, Inspection, Span, Price, Split, Confirm, Edit, SetPrice, Checks],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -42,7 +42,7 @@ fn sample(
     let open = || {
         Home::<Calendar>::builder(RamMedia::new(&disk), settings.clone())
             .footprint(Booking::POSITION, |rank| {
-                worth_query_decl::Footprint::Keys(vec![rank])
+                worth_query_decl::lowering::Footprint::Keys(vec![rank])
             })
             .produce_rows::<Split>(split)
             .produce::<Confirm>(|r, id| Ok(r.read_field(id, Inspection::TIME)?))

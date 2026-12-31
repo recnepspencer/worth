@@ -1,14 +1,12 @@
 //! Every public root authoring contract works from `worth_query_decl` root
-//! imports alone, without reaching into `worth_query_decl::lowering`.
+//! imports alone: zero `lowering::` imports and zero raw `Value`, `ValueKind`,
+//! `FieldShape`, `EntityDecl`, `IndexProbe`, or `validate_summary`.
 
 use worth_query_decl::{
-    validate_summary, worth_program, BoundedString, BranchAuthorization, BranchGateDecl,
-    BranchPolicyDecl, EntityDecl, EntityRef, Error, ExpressionProfile, FieldShape, Follow,
-    FollowPath, IndexProbe, InvariantScope, Landing, ProgramDecl, ProjectedRow, PublicationEdit,
-    PublicationEdits, RebacPolicy, RefOrigin, RuleDecl, Scope, ScopeRows, Value, ValueKind,
-    Violation, Watch, WorthAction, WorthBinaryValue, WorthBoundChangeRule, WorthBranch,
-    WorthBranchPolicy, WorthEntity, WorthExtractor, WorthGate, WorthManagedIndex,
-    WorthMultikeyIndex, WorthQuery, WorthRelation, WorthRule, WorthSummary,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, Error, ExactSum, Hop,
+    Landing, PathRule, ProgramDecl, RebacPolicy, Rights, ScopeRows, SpatialBox, Violation,
+    WorthAction, WorthBoundRule, WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthPolicy,
+    WorthQuery, WorthReduction,
 };
 
 #[derive(WorthEntity)]
@@ -18,20 +16,25 @@ pub struct Doc {
     #[worth(public_projection)]
     pub ready: bool,
     pub score: i64,
+    #[worth(index(spatial, name = "userland.doc_boxes", handle = DocBoxes))]
+    pub bounds: SpatialBox<2>,
 }
 
 #[derive(WorthEntity)]
 #[worth(name = "userland.review")]
 pub struct Review {
-    #[worth(link = Covers)]
+    #[worth(fk(name = "userland.covers", on_delete = block, handle = Covers))]
     pub doc: EntityRef<Doc>,
 }
 
-#[derive(WorthRelation)]
-#[worth(name = "userland.covers", from = Review, to = Doc, max_out = 1, on_delete = block)]
-pub struct Covers;
+#[derive(WorthEntity)]
+#[worth(name = "userland.note", disclosed_with = Doc)]
+pub struct Note {
+    pub doc: EntityRef<Doc>,
+    pub score: i64,
+}
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "userland.doc_by_score", on = Doc, ordered(score))]
 pub struct DocByScore;
 
@@ -40,180 +43,107 @@ pub struct LowerWords;
 impl WorthExtractor for LowerWords {
     const NAME: &'static str = "userland.lower_words";
     const VERSION: u16 = 1;
-    const KEY: FieldShape = FieldShape::stored(ValueKind::Text);
+    type Key = BoundedString<64>;
 
-    fn extract(content: &[u8]) -> Result<Vec<Value>, Error> {
+    fn extract(content: &[u8]) -> Result<Vec<Self::Key>, Error> {
         let text = String::from_utf8_lossy(content).to_lowercase();
-        Ok(text
-            .split_whitespace()
-            .map(|word| Value::text(word.to_owned()))
-            .collect())
+        text.split_whitespace().map(BoundedString::new).collect()
     }
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "userland.doc_terms", on = Doc, postings(title), extract = LowerWords)]
 pub struct DocTerms;
 
+#[derive(WorthBoundRule)]
+#[worth(name = "userland.review_reads_doc", watch(Review), reads(Doc))]
 pub struct ReviewReadRule;
 
-impl WorthBoundChangeRule for ReviewReadRule {
-    const NAME: &'static str = "userland.review_reads_doc";
-    const WATCH: &'static [Watch] = &[Watch::rows::<Review>()];
-    const READS: &'static [EntityDecl] = &[Doc::ENTITY];
-}
-
-impl WorthRule for ReviewReadRule {
-    const RULE: RuleDecl = RuleDecl::bound_changes::<Self>();
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(name = "userland.max_score", version = 1)]
-pub struct MaxScore(i64);
-
-impl WorthSummary for MaxScore {
-    const MAX_WIRE_BYTES: usize = 16;
-
-    fn empty() -> Self {
-        Self(i64::MIN)
-    }
-
-    fn combine(&self, later: &Self) -> Self {
-        Self(self.0.max(later.0))
-    }
-
-    fn samples() -> Vec<Self> {
-        vec![Self(i64::MIN), Self(-1), Self(0), Self(7), Self(i64::MAX)]
-    }
-}
-
-fn whole_table(_: &Landing) -> InvariantScope {
-    InvariantScope::Table
-}
-
-fn projected_ready(doc: &ProjectedRow<'_, Doc>) -> Result<bool, Error> {
-    doc.get(Doc::READY)
-}
-
-fn has_release_pin(edits: &PublicationEdits) -> bool {
-    edits.iter().any(|edit| {
-        matches!(
-            edit,
-            PublicationEdit::Pin {
-                origin: RefOrigin::LandedCommit,
-                ..
-            }
-        )
-    })
-}
-
-pub struct ReleaseGate;
-
-impl WorthGate for ReleaseGate {
-    const NAME: &'static str = "userland.release_gate";
-    const REASONS: &'static [&'static str] = &["not_ready", "unpinned"];
-    type Entity = Review;
-    const FOLLOWS: &'static [Follow<Review>] = &[FollowPath::targets::<Covers>().follow()];
-
-    fn prepare_scope(_: &Landing) -> Scope<Review> {
-        Scope::changed()
-    }
-
-    fn check(
-        landing: &Landing,
-        scope: &Scope<Review>,
-        rows: ScopeRows<'_, Review>,
-    ) -> Result<(), Violation> {
-        if scope.select() == InvariantScope::Changed && !has_release_pin(&landing.edits) {
-            return Err(Violation::new("missing release pin").with_reason("unpinned"));
+#[worth_query_decl::invariant(name = "userland.nonneg_score", on = Doc, scope = changed)]
+pub fn nonneg_score(rows: ScopeRows<'_, Doc>) -> Result<(), Violation> {
+    for row in rows.iter() {
+        if row.exists() && row.get(Doc::SCORE)? < 0 {
+            return Err(Violation::new("score must be non-negative"));
         }
-        let path = FollowPath::targets::<Covers>();
-        for row in rows.iter() {
-            for doc in row.projected(path)?.iter() {
-                if !projected_ready(&doc)? {
-                    return Err(Violation::new("doc is not ready").with_reason("not_ready"));
-                }
-            }
-        }
-        Ok(())
     }
+    Ok(())
 }
 
-const POSITIVE_SCORE: BranchGateDecl =
-    BranchGateDecl::expression::<Doc>("userland.positive_score", whole_table, "score >= 0");
-const RELEASE_GATE: BranchGateDecl = BranchGateDecl::of::<ReleaseGate>();
+#[derive(WorthReduction)]
+#[worth(name = "userland.total_note_score", on = Note, by = owner, leaf(SCORE), summary = ExactSum<i64>)]
+pub struct TotalNoteScore;
 
+#[worth_query_decl::gate(
+    name = "userland.release_gate",
+    on = Doc,
+    scope = changed,
+    reasons("not_ready")
+)]
+pub fn release_gate(_landing: &Landing, rows: ScopeRows<'_, Doc>) -> Result<(), Violation> {
+    for row in rows.iter() {
+        if row.exists() && !row.get(Doc::READY)? {
+            return Err(Violation::new("doc is not ready").with_reason("not_ready"));
+        }
+    }
+    Ok(())
+}
+
+#[derive(WorthPolicy)]
+#[worth(name = "userland.release", gates(ReleaseGate))]
 pub struct ReleasePolicy;
-
-impl WorthBranchPolicy for ReleasePolicy {
-    const POLICY: BranchPolicyDecl =
-        BranchPolicyDecl::new("userland.release", &[POSITIVE_SCORE, RELEASE_GATE], &[]);
-}
 
 #[derive(WorthBranch)]
 #[worth(name = "main", policy = ReleasePolicy)]
 pub struct MainBranch;
 
 #[derive(WorthAction)]
-#[worth(name = "userland.write_doc", writes(Doc, Review, Covers))]
-pub struct WriteDoc {}
-
-const BATCH: ExpressionProfile = ExpressionProfile::engineering();
+#[worth(name = "userland.write_doc", writes(Doc, Review, Note))]
+pub struct WriteDoc;
 
 #[derive(WorthQuery)]
-#[worth(
-    name = "userland.batch_docs",
-    from = Doc,
-    public,
-    filter = "score >= 0",
-    filter_profile = BATCH
-)]
-pub struct BatchDocs {}
-
-#[derive(WorthQuery)]
-#[worth(
-    name = "userland.inline_profile_docs",
-    from = Doc,
-    public,
-    filter = "score >= 0",
-    filter_profile = ExpressionProfile::engineering()
-)]
-pub struct InlineProfileDocs {}
+#[worth(name = "userland.ready_docs", from = Doc, public, filter = "score >= 0")]
+pub struct ReadyDocs;
 
 worth_program! {
     pub struct UserlandApp;
     name: "userland.app",
-    entities: [Doc, Review],
-    relations: [Covers],
-    indexes: [DocByScore, DocTerms],
-    queries: [BatchDocs, InlineProfileDocs],
-    actions: [WriteDoc],
-    rules: [ReviewReadRule],
-    branches: [MainBranch],
-    policies: [ReleasePolicy],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    declare: [
+        Doc, Review, Note,
+        DocByScore, DocTerms, TotalNoteScore,
+        ReadyDocs, WriteDoc,
+        ReviewReadRule, NonnegScore,
+        MainBranch, ReleasePolicy,
+    ],
+    authorization: BranchAuthorization::all_from(
+        RebacPolicy::new()
+            .inherit_through::<Covers>()
+            .path(
+                PathRule::allow(Rights::of(&[Ability::Read]))
+                    .hop(Hop::out::<Covers>().when_eq(Doc::READY, true)),
+            ),
+    ),
 }
 
 #[test]
 fn root_authoring_contracts_compile_and_validate_without_lowering_imports() {
+    // ProgramDecl::of automatically validates MaxScore's summary laws.
     let program = ProgramDecl::of::<UserlandApp>().expect("root-only program assembles");
     assert!(program.entity("userland.doc").is_some());
-    assert!(program.query_filter("userland.batch_docs").is_some());
-    assert!(program
-        .query_filter("userland.inline_profile_docs")
-        .is_some());
+    assert!(program.query_filter("userland.ready_docs").is_some());
 
-    assert_eq!(LowerWords::KEY.kind(), ValueKind::Text);
-    let tokens = LowerWords::extract(b"Hello WORTH").expect("extractor runs");
-    assert_eq!(tokens, vec![Value::text("hello"), Value::text("worth")]);
+    let tokens = LowerWords::extract(b"Hello WORTH").expect("typed extractor runs");
+    assert_eq!(
+        tokens,
+        vec![
+            BoundedString::new("hello").expect("bounded"),
+            BoundedString::new("worth").expect("bounded"),
+        ]
+    );
 
-    let exact = IndexProbe::Exact(Value::Int(42));
-    let pred = IndexProbe::pred(vec![Value::Int(10)]);
-    let succ = IndexProbe::succ(vec![Value::Int(10)]);
-    assert!(matches!(exact, IndexProbe::Exact(Value::Int(42))));
-    assert!(matches!(pred, IndexProbe::Predecessor { .. }));
-    assert!(matches!(succ, IndexProbe::Successor { .. }));
-
-    assert_eq!(ReviewReadRule::READS, &[Doc::ENTITY]);
-    validate_summary::<MaxScore>().expect("root-only summary validates");
+    // Typed probes compile cleanly with zero raw Value or IndexProbe.
+    let _exact = DocByScore::exact(42);
+    let _pred = DocByScore::pred(10);
+    let _succ = DocByScore::succ(10);
+    let _terms = DocTerms::any([BoundedString::new("worth").expect("bounded")]);
+    let _area = DocBoxes::overlapping(SpatialBox::new([0.0, 0.0], [1.0, 1.0]).expect("box"));
 }

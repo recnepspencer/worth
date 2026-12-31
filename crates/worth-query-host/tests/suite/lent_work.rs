@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 use worth_query_host::Stop;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, Value, WorthAction,
-    WorthBinaryValue, WorthEntity, WorthMultikeyIndex, WorthProducer, WorthQuery,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
+    WorthEntity, WorthIndex, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, CancellationSource, ChargedBytes, Error, ExecutionRequestPolicy, ExecutionStop, Home,
@@ -28,7 +28,7 @@ pub struct Lot {
     pub routes: BTreeSet<u64>,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "freight.by_route", on = Lot, each(routes))]
 pub struct ByRoute;
 
@@ -45,7 +45,7 @@ pub enum Shipment {
 
 /// A memoized total over every lot.
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "freight.manifest", question = Shipment, output = u64, reads(Lot::CRATES))]
+#[worth(name = "freight.manifest", question = Shipment, output = u64, reads(Lot::CRATES), memo = none)]
 pub struct Manifest;
 
 #[derive(WorthQuery)]
@@ -59,8 +59,9 @@ pub struct Move {}
 worth_program! {
     pub struct Freight;
     name: "freight.program",
-    entities: [Lot], indexes: [ByRoute], queries: [Lots],
-    actions: [Move], producers: [Weigh], recipes: [Manifest],
+
+
+    declare: [ByRoute, Lot, Weigh, Move, Lots, Manifest],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -231,8 +232,8 @@ impl World {
         let codes: Vec<u64> = (lots.rows().iter())
             .map(|row| pin.view(row.id().unwrap()).unwrap().code)
             .collect();
-        let on_route = IndexProbe::Exact(Value::UInt(ROUTE));
-        let indexed = pin.probe::<ByRoute>(&on_route).unwrap().len();
+        let on_route = worth_query_host::SetProbe::Exact(ROUTE);
+        let indexed = pin.probe::<ByRoute>(on_route).unwrap().len();
         let total = pin.once::<Manifest>(Shipment::Every).unwrap();
         let worked = self.totals.load(Ordering::SeqCst);
         (pin.commit(), codes, indexed, total, worked)

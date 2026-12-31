@@ -1,4 +1,6 @@
-use crate::{group::MemberAddress, EntityId, EntityRef, Error, WorthEntity, WorthSubject};
+use crate::decl::WorthEntity;
+use crate::decl::WorthSubject;
+use crate::{group::MemberAddress, EntityId, EntityRef, Error};
 use std::any::TypeId;
 use worth_value::Value;
 mod sealed {
@@ -6,17 +8,20 @@ mod sealed {
     pub trait Address {}
     // v2-guard: law-trait
     pub trait Declared<P, K> {}
-    impl<P, A: super::SubjectAddress> Declared<P, crate::Entity> for A where
-        P: crate::Declares<crate::Entity, <A::Subject as crate::WorthSubject>::Input>
+    impl<P, A: super::SubjectAddress> Declared<P, crate::program::Entity> for A where
+        P: crate::program::Declares<
+            crate::program::Entity,
+            <A::Subject as crate::decl::WorthSubject>::Input,
+        >
     {
     }
     // Producer callbacks are scoped by Uses/UsesEarlier, independent of the
     // installing program. The output's associated subject fixes the address.
-    impl<A: super::SubjectAddress, W: crate::SettledProducer<Subject = A::Subject>>
-        Declared<W, crate::Producer> for A
+    impl<A: super::SubjectAddress, W: crate::program::SettledProducer<Subject = A::Subject>>
+        Declared<W, crate::program::Producer> for A
     {
     }
-    impl<E: crate::WorthEntity> Address for crate::EntityRef<E> {}
+    impl<E: crate::decl::WorthEntity> Address for crate::EntityRef<E> {}
     impl<A: super::MemberAddress> Address for &A {}
 }
 
@@ -44,5 +49,8 @@ impl<A: MemberAddress> SubjectAddress for &A {
 
 /// An address admitted by a program's entity list or a settled producer's subject.
 // v2-guard: law-trait
-pub trait SubjectRef<P, K = crate::Entity>: SubjectAddress + sealed::Declared<P, K> {}
+pub trait SubjectRef<P, K = crate::program::Entity>:
+    SubjectAddress + sealed::Declared<P, K>
+{
+}
 impl<P, K, A: SubjectAddress + sealed::Declared<P, K>> SubjectRef<P, K> for A {}

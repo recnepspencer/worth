@@ -1,14 +1,15 @@
 //! The common disclosed reads. A sealed borrow prevents a generic reader
 //! from extracting a cloneable pin out of a borrowed preview.
 use worth_id::{EntityId, ScopeKey, Stamp};
-use worth_query_decl::{
-    lowering::{AllOpen, BlobSlot, ClassChild, EndRef, SplitsWith},
-    CheckVerdict, Declares, Disclosed, Entity, EntityRef, FieldRef, FieldType, FormulaField,
-    GroupRef, Index, IndexProbe, Naming, PairProducer, Producer, Query, Record, Reduced, Reduction,
-    Relation, SettledProducer, WorthAspect, WorthCheck, WorthEntity, WorthIndex,
-    WorthNameDiscriminator, WorthPairProducer, WorthProjection, WorthQuery, WorthReduction,
-    WorthRelation, WorthRow, WorthSettledRow,
+use worth_query_decl::lowering::{
+    disclosed_slot, AllOpen, BlobSlot, CheckVerdict, ClassChild, Declares, Disclosed, EndRef,
+    Entity, FieldRef, FieldType, FormulaField, Index, NameField, Naming, PairProducer, Producer,
+    Query, Reach, Record, Reduced, Reduction, ReductionKey, Relation, SettledProducer, SplitsWith,
+    SubjectRef, WorthAspect, WorthCheck, WorthEntity, WorthIndex, WorthNameDiscriminator,
+    WorthNamingScheme, WorthPairProducer, WorthProjection, WorthQuery, WorthReduction,
+    WorthReferenceGate, WorthRelation, WorthRow, WorthSettledRow,
 };
+use worth_query_decl::EntityRef;
 use worth_relational::{
     EdgeDirection, EntityLineage, EntityName, NameSelection, PageRoutes, ResolvedName, WalkLimit,
 };
@@ -50,7 +51,6 @@ pub trait SnapshotRead<P>: source::Source<P> {
     fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
         self.snapshot().inner.name_of(entity)
     }
-
     fn lineage_of<E: WorthEntity>(
         &self,
         entity: EntityRef<E>,
@@ -60,24 +60,23 @@ pub trait SnapshotRead<P>: source::Source<P> {
     {
         self.snapshot().inner.lineage_of::<E>(entity)
     }
-
     fn verify_name(&self, bytes: [u8; 32]) -> Result<EntityName, Error> {
         self.snapshot().inner.verify_name(bytes)
     }
 
-    fn picked<E: WorthEntity, F: worth_query_decl::lowering::NameField, const I: u16>(
+    fn picked<E: WorthEntity, F: NameField, const I: u16>(
         &self,
         row: EntityRef<E>,
         field: FieldRef<E, F, I>,
-    ) -> Result<super::Picked<<F::Scheme as worth_query_decl::WorthNamingScheme>::Target>, Error>
+    ) -> Result<super::Picked<<F::Scheme as WorthNamingScheme>::Target>, Error>
     where
         P: Declares<Entity, E>,
-        <F::Scheme as worth_query_decl::WorthNamingScheme>::Target: WorthEntity,
+        <F::Scheme as WorthNamingScheme>::Target: WorthEntity,
     {
         self.snapshot().inner.picked(row, field)
     }
 
-    fn broken_references<G: worth_query_decl::WorthReferenceGate, O: WorthEntity>(
+    fn broken_references<G: WorthReferenceGate, O: WorthEntity>(
         &self,
         owner: EntityRef<O>,
     ) -> Result<Vec<super::BrokenPick>, Error>
@@ -152,26 +151,20 @@ pub trait SnapshotRead<P>: source::Source<P> {
         P: Declares<Entity, E>,
     {
         let slot = self.snapshot().inner.disclosed_field(id, field.index())?;
-        Ok(worth_query_decl::lowering::disclosed_slot(
-            slot.as_ref(),
-            field.name(),
-        )?)
+        Ok(disclosed_slot(slot.as_ref(), field.name())?)
     }
-
     fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error>
     where
         P: Declares<Entity, E>,
     {
         self.snapshot().inner.exists::<E>(id)
     }
-
     fn stamp<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<Stamp>, Error>
     where
         P: Declares<Entity, E>,
     {
         self.snapshot().inner.stamp::<E>(id)
     }
-
     fn aspect<R: WorthAspect>(
         &self,
         entity: EntityRef<R::Of>,
@@ -181,11 +174,8 @@ pub trait SnapshotRead<P>: source::Source<P> {
     {
         self.snapshot().inner.aspect::<R>(entity)
     }
-
-    /// The value formula field `field` of row `id` evaluates to, as the
-    /// reader is disclosed it: disclosed exactly as the formula's source.
-    /// Absent until the commit writing the formula settles it, and when it
-    /// fails to evaluate.
+    /// The value formula field `field` of row `id` evaluates to, disclosed
+    /// identically to its source; absent until settled or on evaluation failure.
     fn formula_value<E: WorthEntity, T: FieldType, const I: u16>(
         &self,
         id: EntityRef<E>,
@@ -196,21 +186,20 @@ pub trait SnapshotRead<P>: source::Source<P> {
     {
         self.snapshot().inner.formula_value::<E, T, I>(id, field)
     }
-
     /// Fold a declared group in its total order. Missing field or owner
     /// rights withhold even the distinction between empty and occupied.
     fn reduction<R: WorthReduction>(
         &self,
-        at: &GroupRef<R::Group>,
+        at: impl ReductionKey<R::Group>,
     ) -> Result<Reduced<R::Summary>, Error>
     where
         P: Declares<Reduction, R>,
     {
-        self.snapshot().inner.reduction::<R>(at)
+        self.snapshot().inner.reduction::<R>(&at.into_group_ref())
     }
     fn output<W: SettledProducer>(
         &self,
-        subject: impl worth_query_decl::SubjectRef<P, Subject = W::Subject>,
+        subject: impl SubjectRef<P, Subject = W::Subject>,
     ) -> Result<Option<W::Output>, Error>
     where
         P: Declares<Producer, W>,
@@ -218,17 +207,15 @@ pub trait SnapshotRead<P>: source::Source<P> {
         let (id, group) = subject.subject()?;
         self.snapshot().inner.output::<W>(id, group, |_| {})
     }
-
     fn check<W: WorthCheck>(
         &self,
-        subject: impl worth_query_decl::SubjectRef<P, Subject = W::Subject>,
+        subject: impl SubjectRef<P, Subject = W::Subject>,
     ) -> Result<CheckVerdict, Error>
     where
         P: Declares<Producer, W>,
     {
         super::PinnedCore::verdict::<W>(self.output::<W>(subject))
     }
-
     fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
     where
         P: Declares<Entity, M::Of>,
@@ -282,12 +269,13 @@ pub trait SnapshotRead<P>: source::Source<P> {
 
     fn probe<I: WorthIndex<On: WorthEntity>>(
         &self,
-        probe: &IndexProbe,
+        probe: impl Into<I::Probe>,
     ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
     where
         P: Declares<Index, I>,
     {
-        self.snapshot().inner.probe::<I>(probe)
+        let raw = I::lower_probe(probe.into())?;
+        self.snapshot().inner.probe::<I>(&raw)
     }
 
     neighborhood!(neighbors, neighbors_many, From, To, Out);
@@ -318,13 +306,13 @@ pub trait SnapshotRead<P>: source::Source<P> {
     }
 
     #[must_use = "an incomplete traversal cannot establish absence"]
-    fn reaches<R: worth_query_decl::WorthReach>(
+    fn reaches<R: worth_query_decl::lowering::WorthReach>(
         &self,
         from: EntityRef<R::Over>,
         to: EntityRef<R::Over>,
     ) -> Result<bool, Error>
     where
-        P: Declares<worth_query_decl::Reach, R>,
+        P: Declares<Reach, R>,
     {
         self.snapshot().inner.reaches::<R>(from, to)
     }
@@ -365,33 +353,33 @@ pub trait SnapshotRead<P>: source::Source<P> {
 
     fn settled_pairs_in<W: WorthPairProducer>(
         &self,
-        probe: &IndexProbe,
+        probe: impl Into<<W::LeftIndex as WorthIndex>::Probe>,
         clearance: f64,
     ) -> Result<SettledPage<W::Row>, Error>
     where
         P: Declares<PairProducer, W>,
     {
+        let raw = <W::LeftIndex as WorthIndex>::lower_probe(probe.into())?;
         self.snapshot().inner.paired::<W>(
-            &PairsOf::window::<W>(probe, clearance)?,
+            &PairsOf::window::<W>(&raw, clearance)?,
             &mut PageRoutes::default(),
         )
     }
 
     fn settled<I: WorthIndex<On: WorthSettledRow>>(
         &self,
-        probe: &IndexProbe,
+        probe: impl Into<I::Probe>,
     ) -> Result<SettledPage<I::On>, Error>
     where
         P: Declares<Index, I>,
     {
-        self.snapshot().inner.settled::<I>(probe)
+        let raw = I::lower_probe(probe.into())?;
+        self.snapshot().inner.settled::<I>(&raw)
     }
-
     /// Compare disclosed rows with an earlier published pin.
     fn diff_from(&self, earlier: &PinnedSnapshot<P>) -> Result<Vec<RowChange>, Error> {
         self.snapshot().inner.row_changes(&earlier.inner)
     }
-
     /// Compare disclosed edges with an earlier published pin.
     fn edge_diff_from(&self, earlier: &PinnedSnapshot<P>) -> Result<Vec<EdgeChange>, Error> {
         self.snapshot().inner.edge_changes(&earlier.inner)

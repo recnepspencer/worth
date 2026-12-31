@@ -42,16 +42,17 @@ pub struct File {}
 
 /// The hours of the tickets the reader sees.
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "shop.hours", question = EntityRef<Ticket>, output = i64, reads(Ticket::DESK))]
+#[worth(name = "shop.hours", question = EntityRef<Ticket>, output = i64, reads(Ticket::DESK), memo = none)]
 pub struct Hours;
 
 worth_program! {
     pub struct Shop;
     name: "shop",
     version: 1,
-    entities: [Desk, Ticket, Label],
-    actions: [File],
-    recipes: [Hours],
+
+
+
+    declare: [Desk, Ticket, Label, Hours, File],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

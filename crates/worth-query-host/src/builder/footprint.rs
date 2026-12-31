@@ -1,6 +1,6 @@
-use worth_query_decl::{
-    lowering::RankedFootprint, Declares, Entity, FieldRef, FieldType, Producer, SettledProducer,
-    WorthEntity, WorthProducer,
+use worth_query_decl::lowering::RankedFootprint;
+use worth_query_decl::lowering::{
+    Declares, Entity, FieldRef, FieldType, Producer, SettledProducer, WorthEntity, WorthProducer,
 };
 
 registrations! {
@@ -12,6 +12,7 @@ registrations! {
     ///
     /// ```
     /// # use worth_query_decl::*;
+    /// # use worth_query_host::Footprint;
     /// # #[derive(WorthEntity)] #[worth(name = "plan.track")] pub struct Track { pub code: i64 }
     /// # #[derive(WorthEntity)] #[worth(name = "plan.job", disclosed_with = Track)]
     /// # pub struct Job { pub track: EntityRef<Track>, pub position: u64 }
@@ -22,8 +23,8 @@ registrations! {
     /// #[worth(name = "plan.place", subject = Job, output = u64, rank = Job::POSITION, owner = Job::TRACK, footprint = Extent)]
     /// pub struct Place;
     /// worth_program! {
-    ///     pub struct Plan; name: "plan.program", entities: [Track, Job],
-    ///     producers: [Extent, Place],
+    ///     pub struct Plan; name: "plan.program",
+    ///     declare: [Track, Job, Extent, Place],
     ///     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     /// }
     /// fn project(builder: worth_query_host::HomeBuilder<Plan>) {
@@ -35,6 +36,7 @@ registrations! {
     ///
     /// ```compile_fail
     /// # use worth_query_decl::*;
+    /// # use worth_query_host::Footprint;
     /// # #[derive(WorthEntity)] #[worth(name = "plan.track")] pub struct Track { pub code: i64 }
     /// # #[derive(WorthEntity)] #[worth(name = "plan.job", disclosed_with = Track)]
     /// # pub struct Job { pub track: EntityRef<Track>, pub position: u64 }
@@ -45,8 +47,8 @@ registrations! {
     /// #[worth(name = "plan.place", subject = Job, output = u64, rank = Job::POSITION, owner = Job::TRACK, footprint = Extent)]
     /// pub struct Place;
     /// worth_program! {
-    ///     pub struct Plan; name: "plan.program", entities: [Track, Job],
-    ///     producers: [Extent],
+    ///     pub struct Plan; name: "plan.program",
+    ///     declare: [Track, Job, Extent],
     ///     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     /// }
     /// fn project(builder: worth_query_host::HomeBuilder<Plan>) {
@@ -76,7 +78,7 @@ registrations! {
     /// stages and children inherit this extent by default. A ranked producer
     /// without this binding needs a registered stage projection or an explicit
     /// `footprint = global("reason")` declaration, or open returns `Error::Schema`.
-    /// Use [`worth_query_decl::Footprint::SpatialBoxes3D`] for disjoint
+    /// Use [`worth_query_decl::lowering::Footprint::SpatialBoxes3D`] for disjoint
     /// zones. Each box participates independently in overlap checks, and
     /// a scope keeps separate partitions apart.
     #[must_use]

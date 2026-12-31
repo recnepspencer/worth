@@ -1,13 +1,16 @@
 //! One installed, typed fold per declaration. Only the two audience markers
 //! below may select a read door.
+use crate::decl::WorthEntity;
+use crate::decl::WorthRelation;
 use crate::{
-    decl::EntityDecl, decl::ProducerDecl, decl::RelationDecl, row::FieldDecl, Error, Reduced,
-    WorthEntity, WorthRelation,
+    decl::EntityDecl, decl::ProducerDecl, decl::RelationDecl, row::FieldDecl, Error,
+    WorthBinaryValue,
 };
 use std::any::TypeId;
 use worth_value::FoldDisclosure;
 use worth_value::FoldMode;
 use worth_value::GraphLaw;
+use worth_value::Reduced;
 use worth_value::Value;
 
 pub enum ReaderFold {}
@@ -107,6 +110,10 @@ impl FoldDecl {
             "fold disclosure mode mismatch"
         );
         let bound = worth_value::summary_wire_bound::<F::Summary>();
+        assert!(
+            F::Summary::MIN_WIRE_BYTES <= bound,
+            "summary MAX_WIRE_BYTES is smaller than MIN_WIRE_BYTES"
+        );
         assert!(
             !released || bound <= 8,
             "released fold summary must fit in 8 wire bytes"

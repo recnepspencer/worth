@@ -6,7 +6,7 @@ fn rights_alone_decide_disclosure_and_hidden_edits_never_wake_a_reading() -> Res
     let (s, owner) = setup(&home)?;
     let clerk = home.session(principal(&home, "clerk", VIEWER))?;
     let outside = home.session(entrant(&home, "outside"))?;
-    let at = worth_query_decl::GroupRef::<ByBin>::new(owner, (7,));
+    let at = worth_query_decl::lowering::GroupRef::<ByBin>::new(owner, (7,));
     let mut calls = 0;
     let mut observations = Vec::new();
     for count in [0, 1, 3] {

@@ -1,21 +1,29 @@
+warning: unused imports: `WorthAction` and `WorthEntity`
+ --> tests/suite/ui/rewire_non_identifiable_relation.rs:2:46
+  |
+2 | use worth_query_decl::lowering::{RelationId, WorthAction, WorthEntity};
+  |                                              ^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0277]: relation `Owns` is not identifiable: its edges have no id to rewire or edit
-  --> tests/suite/ui/rewire_non_identifiable_relation.rs:58:18
+  --> tests/suite/ui/rewire_non_identifiable_relation.rs:57:18
    |
-58 |     draft.rewire(id, from, to)
+57 |     draft.rewire(id, from, to)
    |           ------ ^^ this relation's edges are keyed by their endpoints alone
    |           |
    |           required by a bound introduced by this call
    |
 help: the trait `IdentifiableRelation` is not implemented for `Owns`
-  --> tests/suite/ui/rewire_non_identifiable_relation.rs:27:1
+  --> tests/suite/ui/rewire_non_identifiable_relation.rs:25:1
    |
-27 | pub struct Owns;
+25 | pub struct Owns;
    | ^^^^^^^^^^^^^^^
    = note: add `identifiable` to the `#[worth(name = ..., from = ..., to = ...)]` attribute to mint a RelationId for each edge
 help: the trait `IdentifiableRelation` is implemented for `Guarantees`
-  --> tests/suite/ui/rewire_non_identifiable_relation.rs:19:10
+  --> tests/suite/ui/rewire_non_identifiable_relation.rs:17:10
    |
-19 | #[derive(worth_query_decl::WorthRelation)]
+17 | #[derive(worth_query_decl::WorthRelation)]
    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: required by a bound in `worth_query_host::write::relations::<impl Draft<'_, P, A>>::rewire`
   --> src/write/relations.rs

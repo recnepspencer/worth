@@ -92,12 +92,12 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             values.push(quote!(::core::option::Option::None));
         } else {
             members.push(quote!(#visibility #member: #ty));
-            values.push(quote!(::worth_query_decl::FieldType::write_slot(open.#member)?));
+            values.push(quote!(::worth_query_decl::lowering::FieldType::write_slot(open.#member)?));
         }
     }
     let payload = match detail {
         Some((_, ty)) => quote!(#ty),
-        None => quote!(::worth_query_decl::NoDetail),
+        None => quote!(::worth_query_decl::lowering::NoDetail),
     };
     let with_detail = detail.map(|(at, _)| quote!(.with_detail(#at)));
     let table = worth_id::TableId::derive(&name).get();
@@ -109,14 +109,14 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         #[derive(Eq, PartialEq, ::worth_query_decl::WorthBinaryValue)]
         #[worth(name = #namespace, version = #version)]
         #vis struct #open { #(#members),* }
-        impl ::worth_query_decl::WorthSettledRow for #ident {
+        impl ::worth_query_decl::lowering::WorthSettledRow for #ident {
             const SETTLED: ::worth_query_decl::lowering::SettledDecl = ::worth_query_decl::lowering::SettledDecl::#shape(
-                ::worth_query_decl::EntityDecl::new(#name, ::worth_query_decl::TableId::new(#table), #version,
-                    ::worth_query_decl::lowering::RowScope::Branch).fields(<Self as ::worth_query_decl::WorthRow>::FIELDS), #args) #with_detail;
+                ::worth_query_decl::lowering::EntityDecl::new(#name, ::worth_query_decl::lowering::TableId::new(#table), #version,
+                    ::worth_query_decl::lowering::RowScope::Branch).fields(<Self as ::worth_query_decl::lowering::WorthRow>::FIELDS), #args) #with_detail;
             type Key = #key;
             type Open = #open;
             type Detail = #payload;
-            fn open_slots(open: Self::Open) -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::Value>>, ::worth_query_decl::Error> {
+            fn open_slots(open: Self::Open) -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::lowering::Value>>, ::worth_query_decl::Error> {
                 ::core::result::Result::Ok(::std::vec![#(#values),*])
             }
         }

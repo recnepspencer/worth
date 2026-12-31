@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use worth_query_decl::{EntityRef, IndexProbe};
+use worth_query_decl::EntityRef;
 use worth_query_host::{
     Acted, Error, Frame, Home, HomeConfig, Pace, RamDisk, RamMedia, Run, Session, Tick,
 };
@@ -194,7 +194,7 @@ fn a_settled_page_refused_at_any_step_delivers_the_change_once() {
             let elsewhere = home.session(author.principal()).unwrap();
             elsewhere.branches().switch(feature).unwrap();
             place(&elsewhere, step);
-            let probe = IndexProbe::overlapping_in(root, area(5)).unwrap();
+            let probe = (root, area(5));
             let mut page = author
                 .live_settled::<ProjectedAreas>(probe, Pace::immediate())
                 .unwrap();

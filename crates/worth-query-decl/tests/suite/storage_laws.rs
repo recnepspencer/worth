@@ -2,12 +2,16 @@
 //! declaration alone, so assembly refuses a program the host could not
 //! open: `ProgramDecl::of::<P>()` is the one place a lowering law is checked.
 
+use worth_query_decl::lowering::{
+    ChangedKey, FieldPolicy, RuleDecl, SortDirection, WorthAbilities, WorthEntity, WorthInvariant,
+    WorthRecord,
+};
 use worth_query_decl::{
     lowering::IndexDecl, lowering::IndexKind, lowering::NamingSchemeDecl, lowering::OrderDecl,
     lowering::ProducerDecl, lowering::ProgramParts, lowering::QueryDecl, lowering::RankOrder,
-    lowering::SplitRule, lowering::TypeFingerprint, BoundedString, ChangedKey, Counter, Error,
-    FieldPolicy, ProgramDecl, RuleDecl, Scope, ScopeRows, SecretField, SortDirection, Violation,
-    WorthAbilities, WorthEntity, WorthInvariant, WorthNameRole, WorthRecord,
+    lowering::SplitRule, lowering::TypeFingerprint, BoundedString, Counter, Error, ProgramDecl,
+    Scope, ScopeRows, SecretField, Violation, WorthAbilities, WorthEntity, WorthNameRole,
+    WorthRecord,
 };
 
 #[derive(WorthEntity)]
@@ -181,14 +185,14 @@ fn a_query_never_orders_or_filters_by_a_field_kept_aside() {
 fn a_required_producer_is_fresh_unsealed_and_discloses_like_what_it_reads() {
     const PRICED: ProducerDecl = ProducerDecl::new::<u32>("store.priced", 1)
         .subject::<Bin>()
-        .reads(&[worth_query_decl::Read::Field(Bin::PIN.id())]);
+        .reads(&[worth_query_decl::lowering::Read::Field(Bin::PIN.id())]);
     const SECRET: ProgramParts = ProgramParts::new()
         .entities(&[Bin::ENTITY])
         .producers(&[PRICED]);
     refused_as(&SECRET, "store.priced", "a secret field");
     const LABELS: ProducerDecl = ProducerDecl::new::<u32>("store.labels", 1)
         .subject::<Label>()
-        .reads(&[worth_query_decl::Read::Field(Label::NOTE.id())]);
+        .reads(&[worth_query_decl::lowering::Read::Field(Label::NOTE.id())]);
     const PARTS: ProgramParts = ProgramParts::new()
         .entities(&[Label::ENTITY])
         .producers(&[LABELS]);
@@ -284,6 +288,14 @@ pub struct Yard {
 /// Yard codes are distinct: a rule the spine checks only over branch rows.
 pub struct DistinctYards;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for DistinctYards {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for DistinctYards {
     const NAME: &'static str = "store.distinct_yards";
     type Entity = Yard;

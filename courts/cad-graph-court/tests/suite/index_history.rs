@@ -4,11 +4,12 @@ use std::io::Read;
 use std::path::Path;
 
 use cad_graph_court::{allocations_during, byte_balance, clock};
+use worth_query_decl::lowering::WorthIndex;
 use worth_query_decl::{
     __macro::Member, __macro::PartAt, __macro::Place, lowering::IndexDecl, lowering::IndexKind,
     lowering::ProgramParts, lowering::ProgramScope, worth_part, Ability, BlobField,
-    BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, Rights, ScopeKey, Value, WorthAction,
-    WorthBinaryValue, WorthEntity, WorthIndex, WorthManagedIndex, WorthProgram,
+    BranchAuthorization, EntityRef, RebacPolicy, Rights, ScopeKey, WorthAction, WorthBinaryValue,
+    WorthEntity, WorthIndex, WorthProgram,
 };
 use worth_query_host::{
     Acted, CommitId, CursorKey, DirectoryMode, Grant, GrantTarget, Home, HomeConfig, HomeId,
@@ -49,7 +50,7 @@ pub struct Unused {
 #[worth(name = "probe.edit", writes(File))]
 pub struct Edit {}
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "probe.by_index", on = File, ordered(index))]
 pub struct ByIndex;
 
@@ -92,7 +93,7 @@ static INDEXES: [IndexDecl; 347] = {
 
 worth_part! {
     pub struct Probe;
-    entities: [File, Unused], actions: [Edit], indexes: [ByIndex],
+    declare: [ByIndex, File, Unused, Edit],
 }
 
 /// [`Probe`] with `N` more indexes, on its empty table.
@@ -161,8 +162,8 @@ fn check<const N: usize>(pin: &PinnedSnapshot<Files<N>>, id: EntityRef<File>, va
         .read_to_end(&mut bytes)
         .unwrap();
     assert_eq!(bytes, [value]);
-    let probe = IndexProbe::pred([Value::UInt(u64::from(value) + 1)]);
-    let hits = pin.probe::<ByIndex>(&probe).unwrap();
+    let probe = worth_query_host::OrderedProbe::pred(u32::from(value) + 1);
+    let hits = pin.probe::<ByIndex>(probe).unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].id().unwrap(), id);
 }
@@ -173,8 +174,8 @@ fn transitions<const N: usize>(s: &Session<Files<N>>, rows: &[(EntityRef<File>, 
         check(&pin, id, i as u8);
         let old = s.pin_at(commit).unwrap();
         check(&old, id, i as u8);
-        let later = IndexProbe::succ([Value::UInt(i as u64)]);
-        assert!(old.probe::<ByIndex>(&later).unwrap().is_empty());
+        let later = worth_query_host::OrderedProbe::succ(i as u32);
+        assert!(old.probe::<ByIndex>(later).unwrap().is_empty());
         if let Some(&(next, _)) = rows.get(i + 1) {
             assert!(!old.exists(next).unwrap());
         }

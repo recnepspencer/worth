@@ -40,19 +40,19 @@ pub(super) fn pair(
     bucket: i64,
 ) -> (u64, i128) {
     let result = pin
-        .reduction::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(
+        .reduction::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(
             owner,
             (bucket,),
         ))
         .unwrap();
-    let worth_query_decl::Reduced::Complete(sum) = result else {
+    let worth_query_decl::lowering::Reduced::Complete(sum) = result else {
         panic!("missing pocket")
     };
     sum.total().unwrap()
 }
 fn stale(pin: &PinnedSnapshot<Bank>, owner: EntityRef<Account>) {
     assert!(
-        matches!(pin.reduction::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner,(7,))),Err(Error::SnapshotStale{commit}) if commit==pin.commit())
+        matches!(pin.reduction::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(owner,(7,))),Err(Error::SnapshotStale{commit}) if commit==pin.commit())
     );
 }
 
@@ -67,9 +67,14 @@ fn exact_signed_extremes_and_empty_groups() {
     let before = teller.pin().unwrap();
     // Two logical aliases share the physical ordered slot before both measures.
     let by_memo = before
-        .reduction::<super::program::ByMemo>(&worth_query_decl::GroupRef::<Memos>::new(owner, (0,)))
+        .reduction::<super::program::ByMemo>(&worth_query_decl::lowering::GroupRef::<Memos>::new(
+            owner,
+            (0,),
+        ))
         .unwrap();
-    assert!(matches!(by_memo,worth_query_decl::Reduced::Complete(s) if s.total()==Some((4,0))));
+    assert!(
+        matches!(by_memo,worth_query_decl::lowering::Reduced::Complete(s) if s.total()==Some((4,0)))
+    );
     assert_eq!(pair(&before, owner, 0), (0, 0));
     assert_eq!(pair(&before, owner, 7), (4, 0));
     act::<Teller, _>(&teller, |w| w.delete(min)).unwrap();
@@ -144,8 +149,11 @@ fn same_scope_is_not_the_same_owner_and_revocation_reaches_cached_pins() {
     assert_eq!(pair(&pin, owner, 7), (1, 4));
     let unavailable = |id: EntityRef<Account>| {
         assert!(matches!(
-            pin.reduction::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(id, (7,))),
-            Ok(worth_query_decl::Reduced::Undisclosed)
+            pin.reduction::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(
+                id,
+                (7,)
+            )),
+            Ok(worth_query_decl::lowering::Reduced::Undisclosed)
         ))
     };
     unavailable(other);
@@ -287,8 +295,11 @@ fn release_discards_a_computed_total_on_rewind_or_revocation() {
         .unwrap();
     });
     assert!(matches!(
-        pin.reduction::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner, (7,))),
-        Ok(worth_query_decl::Reduced::Undisclosed)
+        pin.reduction::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(
+            owner,
+            (7,)
+        )),
+        Ok(worth_query_decl::lowering::Reduced::Undisclosed)
     ));
     assert!(clock.ran());
 }

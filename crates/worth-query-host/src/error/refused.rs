@@ -1,5 +1,5 @@
 //! A producer's own refusal, as a failed commit reports it.
-use worth_query_decl::WorthProducer;
+use worth_query_decl::lowering::WorthProducer;
 
 use super::Error;
 

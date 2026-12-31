@@ -13,7 +13,7 @@ pub struct Task {
     pub end: i64,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name="schedule.task_windows", on=Task, interval(start,end))]
 pub struct TaskWindows;
 
@@ -41,10 +41,10 @@ pub struct TotalUnits;
 worth_program! {
     pub struct Calendar;
     name:"schedule.calendar",
-    entities:[Track,Booking,Task],
-    indexes:[TaskWindows],
-    actions:[Plan],
-    producers:[Units,Hits,TotalUnits],
+
+
+
+    declare: [TaskWindows, Track,Booking,Task, Units,Hits,TotalUnits, Plan],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -55,17 +55,12 @@ fn an_authored_interval_settles_before_counting_earlier_tasks_and_their_outputs(
         .produce::<Units>(|_, _| Ok(1))
         .produce::<Hits>(|r, id| {
             let owner = r.read_field(id, Booking::TRACK)?;
-            Ok(r.earlier()
-                .probe::<TaskWindows>(owner, &IndexProbe::Stab(Value::Int(5)))?
-                .len() as u64)
+            Ok(r.earlier().probe::<TaskWindows>(owner, 5)?.len() as u64)
         })
         .produce::<TotalUnits>(|r, id| {
             let owner = r.read_field(id, Booking::TRACK)?;
             let mut units = 0;
-            for task in r
-                .earlier()
-                .probe::<TaskWindows>(owner, &IndexProbe::Stab(Value::Int(5)))?
-            {
+            for task in r.earlier().probe::<TaskWindows>(owner, 5)? {
                 units += r.earlier().output::<Units>(task)?.unwrap();
             }
             Ok(units)

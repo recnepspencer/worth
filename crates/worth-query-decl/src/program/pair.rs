@@ -1,8 +1,10 @@
 //! The declaration of a producer that joins two indexes.
 
+use crate::decl::WorthIndex;
+use crate::program::WorthSettledRow;
 use crate::{
     decl::IndexDecl, decl::LinkedInput, program::EndRef, program::JoinEnd, program::SettledDecl,
-    row::FieldId, WorthIndex, WorthSettledRow,
+    row::FieldId,
 };
 
 /// Two entries meet when their boxes overlap inside one equal partition, or
@@ -83,10 +85,10 @@ impl PairDecl {
 
 // v2-guard: law-trait
 pub trait WorthPairProducer:
-    super::settled::WitnessedProducer + crate::WorthReadSet + Sized
+    super::settled::WitnessedProducer + crate::program::WorthReadSet + Sized
 {
     const PAIRS: PairDecl;
-    type Detail: crate::WorthReadSet;
+    type Detail: crate::program::WorthReadSet;
     type Left: JoinEnd;
     type Right: JoinEnd;
     type LeftIndex: WorthIndex<On = Self::Left>;

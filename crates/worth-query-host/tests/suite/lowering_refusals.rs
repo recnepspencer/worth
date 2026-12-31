@@ -43,16 +43,21 @@ macro_rules! program {
     ($name:ident, $persisted:literal, [$($relation:ty),*], [$($scheme:ty),*]) => {
         worth_program! {
             pub struct $name;
-            name: $persisted, entities: [Face], relations: [$($relation),*],
-            naming: [$($scheme),*],
-            authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+            name: $persisted,
+
+
+    declare: [Face, $($scheme),*, $($relation),*],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
         }
     };
 }
 
 program!(Plain, "lower.plain_program", [Adjacent], [PlainNames]);
 program!(Split, "lower.split_program", [Adjacent], [SplitNames]);
-fn open<P: WorthProgram>() -> Result<(), Error> {
+fn open<P: WorthProgram>() -> Result<(), Error>
+where
+    P::Parts: worth_query_host::InstallParts<P>,
+{
     Home::<P>::open(RamMedia::new(&RamDisk::new()), config()).map(|_| ())
 }
 #[test]
@@ -63,9 +68,8 @@ fn plain_and_splittable_entity_naming_schemes_open() {
 
 #[test]
 fn structural_closure_names_the_full_path_to_an_ordinary_input() {
-    use worth_query_decl::{
-        lowering::ProgramParts, EntityRef, ProgramDecl, WorthEntity, WorthProducer,
-    };
+    use worth_query_decl::lowering::{WorthEntity, WorthProducer};
+    use worth_query_decl::{lowering::ProgramParts, EntityRef, ProgramDecl, WorthEntity};
     #[derive(WorthEntity)]
     #[worth(name = "stock.list", structural)]
     struct List {
@@ -103,6 +107,7 @@ fn structural_closure_names_the_full_path_to_an_ordinary_input() {
 
 #[test]
 fn a_label_never_addresses_an_owned_child() {
+    use worth_query_decl::lowering::WorthEntity;
     use worth_query_decl::{lowering::ProgramParts, Label, ProgramDecl, WorthEntity};
     #[derive(WorthEntity)]
     #[worth(name = "stock.child", owned_by = Face, key = title)]

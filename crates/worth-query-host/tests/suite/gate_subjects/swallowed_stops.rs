@@ -1,10 +1,10 @@
 //! A gate that hides its own refused charge admits nothing and refuses
 //! nothing: the preview ends with the stop, and the target stays put.
 
+use worth_query_decl::lowering::{BranchGateDecl, BranchPolicyDecl, WorthBranchPolicy, WorthGate};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, Landing, RebacPolicy,
-    Scope, ScopeKey, ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy,
-    WorthEntity, WorthGate,
+    worth_program, BranchAuthorization, Landing, RebacPolicy, Scope, ScopeKey, ScopeRows,
+    Violation, WorthAction, WorthBranch, WorthEntity,
 };
 use worth_query_host::{
     Acted, Error, ExecutionStop, GateReadiness, Home, RamDisk, RamMedia, Run, Session, Stop, MAIN,
@@ -46,6 +46,14 @@ impl WorthGate for Sound {
 }
 
 pub struct Guarded;
+impl ::worth_query_decl::__macro::WorthDeclaration for Guarded {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Guarded {
     const POLICY: BranchPolicyDecl =
         BranchPolicyDecl::new("press.guarded", &[BranchGateDecl::of::<Sound>()], &[]);
@@ -57,8 +65,10 @@ pub struct Main;
 
 worth_program! {
     pub struct Press;
-    name: "press", entities: [Sheet], actions: [Edit],
-    branches: [Main], policies: [Guarded],
+    name: "press",
+
+
+    declare: [Guarded, Main, Sheet, Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -3,6 +3,7 @@
 use super::*;
 use crate::suite::fixture::OWNER;
 use std::collections::BTreeSet;
+use worth_query_decl::lowering::WorthKey;
 use worth_query_decl::{BoundedVec, WorthGroup, WorthKey};
 use worth_query_host::SnapshotRead;
 
@@ -46,7 +47,9 @@ pub struct Edit {}
 pub struct Items;
 worth_program! {
     pub struct Routes;
-    name:"route.core", entities:[Book,Generator,Item], actions:[Edit], producers:[Build], queries:[Items],
+    name:"route.core",
+
+    declare: [Book,Generator,Item, Build, Edit, Items],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -183,7 +186,8 @@ fn every_hop_controls_disclosure_retirement_and_recreation() {
             assert!(encoded.insert(bytes));
         }
     }
-    use worth_query_decl::{decode_admitted, encode_column, DecodeBudget, WorthBinaryValue};
+    use worth_query_decl::lowering::{decode_admitted, encode_column, DecodeBudget};
+    use worth_query_decl::WorthBinaryValue;
     let too_many = vec![a, b, c];
     assert!(BoundedVec::<Hop, 2>::new(too_many.clone()).is_err());
     // A valid list body under the bounded column tag still has to meet N.

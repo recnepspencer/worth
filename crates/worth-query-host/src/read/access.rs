@@ -3,10 +3,13 @@
 
 use worth_authz::DisclosedField;
 use worth_id::{EntityId, Stamp};
-use worth_query_decl::{
-    lowering::decode_atomic, lowering::AllOpen, lowering::SplitsWith, CheckVerdict, Declares,
-    Entity, EntityRef, IndexProbe, Query, WorthAspect, WorthCheck, WorthEntity, WorthIndex,
+use worth_query_decl::lowering::{
+    CheckVerdict, Declares, Entity, Query, WorthAspect, WorthCheck, WorthEntity, WorthIndex,
     WorthNameDiscriminator, WorthNameRole, WorthProducer, WorthQuery,
+};
+use worth_query_decl::{
+    lowering::decode_atomic, lowering::AllOpen, lowering::RawIndexProbe, lowering::SplitsWith,
+    EntityRef,
 };
 use worth_relational::{EntityName, NameSelection, ResolvedName};
 
@@ -25,10 +28,10 @@ impl<P> PinnedSnapshot<P> {
     }
 
     /// Resolve a mobile member's component in the selected, disclosed head.
-    pub fn component_of<C: worth_query_decl::WorthComponents>(
+    pub fn component_of<C: worth_query_decl::lowering::WorthComponents>(
         &self,
         member: EntityRef<C::Member>,
-    ) -> Result<Option<worth_query_decl::ComponentRef<C>>, Error>
+    ) -> Result<Option<worth_query_decl::lowering::ComponentRef<C>>, Error>
     where
         P: Declares<Entity, C::Member>,
     {
@@ -125,10 +128,10 @@ impl crate::read::PinnedCore {
         })
     }
 
-    pub(super) fn component_of<C: worth_query_decl::WorthComponents>(
+    pub(super) fn component_of<C: worth_query_decl::lowering::WorthComponents>(
         &self,
         member: EntityRef<C::Member>,
-    ) -> Result<Option<worth_query_decl::ComponentRef<C>>, Error> {
+    ) -> Result<Option<worth_query_decl::lowering::ComponentRef<C>>, Error> {
         let pinned = self.pinned()?;
         let table = *pinned
             .core
@@ -138,7 +141,10 @@ impl crate::read::PinnedCore {
         pinned.read(|view| {
             view.component_of(table, member.id())?
                 .map(|(owner, label)| {
-                    Ok(C::bind(owner, &[worth_query_decl::Value::Entity(label)])?)
+                    Ok(C::bind(
+                        owner,
+                        &[worth_query_decl::lowering::Value::Entity(label)],
+                    )?)
                 })
                 .transpose()
         })
@@ -215,7 +221,7 @@ impl crate::read::PinnedCore {
 
     pub(super) fn probe<I: WorthIndex<On: WorthEntity>>(
         &self,
-        probe: &IndexProbe,
+        probe: &RawIndexProbe,
     ) -> Result<Vec<DisclosedEntity<I::On>>, Error> {
         disclose::probe(self.pinned()?, I::INDEX.name(), probe, None)
     }

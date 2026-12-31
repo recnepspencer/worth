@@ -1,7 +1,8 @@
 use crate::{disclose::Slots, Error, Session};
 use worth_authz::DisclosedOptional;
 use worth_home::ReleaseFence;
-use worth_query_decl::{Declares, Entity, EntityRef, Value, WorthEntity};
+use worth_query_decl::lowering::{Declares, Entity, Value, WorthEntity};
+use worth_query_decl::EntityRef;
 use worth_value::Timestamp;
 
 use crate::home::ReplicaRow;

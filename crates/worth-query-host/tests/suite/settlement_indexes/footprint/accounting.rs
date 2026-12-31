@@ -108,7 +108,7 @@ fn registered_producer_refuses_outer_pin_and_recovers() -> Result<(), Error> {
     let outer = captured.clone();
     let home = Home::<Model>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Booking::POSITION, |rank| {
-            worth_query_decl::Footprint::Keys(vec![rank])
+            worth_query_decl::lowering::Footprint::Keys(vec![rank])
         })
         .produce_rows::<Pocket>(move |reads, id, _| {
             let track = reads.read_field(id, Booking::TRACK)?;

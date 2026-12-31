@@ -1,6 +1,6 @@
 use super::*;
-use worth_query_decl::RefOrigin::BranchHead;
 use worth_query_host::GateReadiness;
+use worth_query_host::RefOrigin::BranchHead;
 use worth_query_host::SnapshotRead;
 
 #[test]

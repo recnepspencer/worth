@@ -1,4 +1,5 @@
-use worth_query_decl::{EntityRef, WorthAnswer, AnswerRef};
+use worth_query_decl::{EntityRef};
+use worth_query_decl::lowering::{WorthAnswer, AnswerRef};
 use worth_query_host::{ActionPlan, CaseOutput};
 
 fn replace_digest<A>(plan: &mut ActionPlan<A>, other: ActionPlan<A>) {

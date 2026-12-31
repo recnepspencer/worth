@@ -25,7 +25,7 @@ pub(crate) use recipe::{
 mod records;
 mod replica;
 /// Missing row, absent field, withheld field, or disclosed value.
-pub(crate) type ReplicaRow = Option<Vec<Option<Option<worth_query_decl::Value>>>>;
+pub(crate) type ReplicaRow = Option<Vec<Option<Option<worth_query_decl::lowering::Value>>>>;
 pub use replica::{ReadReplica, ReplicaConnection, ReplicaSite, ReplicaSource};
 mod standing;
 mod storage;
@@ -199,9 +199,9 @@ impl<P> Home<P> {
 
     /// Use the same open home through a declared part.
     #[inline]
-    pub fn part<M: worth_query_decl::WorthPart>(&self) -> Home<M>
+    pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> Home<M>
     where
-        P: worth_query_decl::Contains<M>,
+        P: worth_query_decl::lowering::Contains<M>,
     {
         Home::from_core(self.core.clone(), self.schedules.clone())
     }

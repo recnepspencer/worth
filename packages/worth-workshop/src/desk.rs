@@ -17,7 +17,7 @@ use worth_sso::{
     HybridSigningKey, Identity, KeyCustody, SsoConfig, SsoStepUpAuthenticator, SubjectId, WorthSso,
 };
 
-use crate::erp::{admit_ack, ErpSync, SyncPurchaseOrderToErp, SYNC_LEASE};
+use crate::erp::{ErpSync, SyncPurchaseOrderToErp, SYNC_LEASE};
 use crate::program::{
     line_key, line_ref, line_scope, order_key, order_ref, order_scope, AcceptPrice, DraftOrder,
     PoLine, PurchaseOrder, RevisePrice, SubmitOrder, Workshop, ERP_DRAFT, ERP_SUBMITTED,
@@ -329,12 +329,10 @@ impl PurchaseDesk {
     }
 }
 
-/// The desk's home on `media` under `config`, not yet open, with the check
-/// every acknowledgement of a sync must pass.
+/// The desk's home on `media` under `config`, not yet open; `ErpHandoff` and
+/// `AdmitAck` auto-install on `Home::open()`.
 pub fn workshop_home(media: impl Media + 'static, config: HomeConfig) -> HomeBuilder<Workshop> {
     Home::builder(media, config)
-        .recipe::<crate::erp::ErpHandoff>(crate::erp::ErpHandoff::evaluate)
-        .admit_answer::<ErpSync>(|asked, ack, _, _| admit_ack(asked, ack))
 }
 
 /// The label of `who`'s grant on the orders' rows.

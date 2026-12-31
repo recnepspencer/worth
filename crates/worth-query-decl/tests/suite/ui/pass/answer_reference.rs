@@ -1,4 +1,5 @@
-use worth_query_decl::{AnswerRef, EntityRef, EvidenceRef, WorthEntity};
+use worth_query_decl::{EntityRef, EvidenceRef, WorthEntity};
+use worth_query_decl::lowering::{AnswerRef, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "shop.item")]

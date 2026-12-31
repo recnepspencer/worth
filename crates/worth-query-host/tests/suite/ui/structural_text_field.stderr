@@ -1,12 +1,26 @@
-error[E0277]: `BoundedString<32>` cannot be stored in a Structural class
-  --> tests/suite/ui/structural_text_field.rs:13:23
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/structural_text_field.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthEntity};
+  |                                  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `WorthEntity`
+  --> tests/suite/ui/structural_text_field.rs:10:34
    |
-13 |         pub bin_code: BoundedString<32>,
+10 | use worth_query_decl::lowering::{WorthEntity};
+   |                                  ^^^^^^^^^^^
+
+error[E0277]: `BoundedString<32>` cannot be stored in a Structural class
+  --> tests/suite/ui/structural_text_field.rs:15:23
+   |
+15 |         pub bin_code: BoundedString<32>,
    |                       ^^^^^^^^^^^^^ the trait `AdmittedIn<Structural>` is not implemented for `BoundedString<32>`
    |
    = note: use #[worth(link = Relation)] EntityRef<T> or Label<N> for display text
 note: required by a bound in `lines::_::{closure#0}::admitted`
-  --> tests/suite/ui/structural_text_field.rs:13:23
+  --> tests/suite/ui/structural_text_field.rs:15:23
    |
-13 |         pub bin_code: BoundedString<32>,
+15 |         pub bin_code: BoundedString<32>,
    |                       ^^^^^^^^^^^^^ required by this bound in `admitted`

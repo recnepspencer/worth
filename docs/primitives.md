@@ -7,11 +7,12 @@ that owner; a second implementation is a review blocker. Paths are under
 
 In the 20-package core, `worth-schema` owns declarations and their laws.
 `worth-relational` binds them to tracked reads, extractors and commit checks.
-Import declaration vocabulary, including `EntityId`, `ScopeKey`, `Value`,
-`Timestamp` and `IndexProbe`, from `worth-query-decl`. Use its `InlineBytes<N>`
+Import declaration vocabulary, including `EntityId`, `ScopeKey`, `Timestamp`,
+and typed field/probe declarations, from `worth-query-decl`. Use its `InlineBytes<N>`
 for a field with a declared bound. The runtime facade `worth-query-host`
-provides Home, sessions, drafts and the dynamically sized codec buffer
-`RawBytes` from `worth-value`.
+provides Home, sessions, drafts, typed probe helpers (`OrderedProbe`, `SetProbe`),
+fn-attached pure host attributes (`#[producer]`, `#[recipe]`, `#[approval_case]`,
+`#[admit]`), and the dynamically sized codec buffer `RawBytes` from `worth-value`.
 
 ## 1. Graph traversals and edge scans
 
@@ -249,7 +250,7 @@ to retained outputs.
 | Aspect rows | `worth-relational/src/view/query.rs::ReadView::aspect_rows` | The rows of one aspect, scanning only its table. |
 | Closed extents | `worth-id/src/extent.rs::closed_extents_meet` | Each low endpoint must be at or below the opposite high endpoint on every axis. Faces, edges, corners and zero-width intervals count. Grid boxes compare integer coordinates after conversion to a common scale. Footprints compare ordered bits after signed-zero normalization, including the scope axis. |
 | Exact probe membership | `worth-schema/src/predicate.rs::IndexQuery::{overlaps, stabs}` | Region reads, ordered edit impacts and disclosed box predicates use the full tagged partition key and exact corners. A stab compares a point with both inclusive ordered endpoints. Subtree covers and publication fences may admit extra candidates, so a same-cell miss can retry a write without becoming an exact hit. |
-| Spatial index | `worth-query-settle/src/schema/predicate.rs::Predicate` and `worth-relational/src/indexes/partitions.rs::IndexSet::answer` | `spatial(area)` uses one coordinate space. For `spatial(floor; area)`, `IndexProbe::overlapping_in(floor, area)` selects a grid by the complete equality key within the requested owner scope. Refine grid candidates against the exact closed box. Both fields must be disclosed. |
+| Spatial index | `worth-query-settle/src/schema/predicate.rs::Predicate` and `worth-relational/src/indexes/partitions.rs::IndexSet::answer` | `spatial(area)` uses one coordinate space (`SpatialBox<D>` directly as probe). For `spatial(floor; area)`, `MyIndex::overlapping_in(floor, area)` (or `(floor, area)`) selects a grid by the complete equality key within the requested owner scope. Refine grid candidates against the exact closed box. Both fields must be disclosed. |
 | Spatial pruning | `worth-ptree/src/spatial/coordinates.rs::Aabb::quantize` and `SpatialIndex::query_with_stats` | Use the same closed cover for postings and probes. Finite binary64 magnitude bits, negated below zero, give ordered ranks with one zero. Each bin covers 2,048 consecutive ranks, including subnormals. The Morton key groups boxes by scale and position. Only disjoint subtree bounds or disjoint bin ranges can reject a box. Count nodes, leaf entries tested and raw candidates separately. Only candidates proceed to disclosure and exact refinement. |
 | Spatial probe diagnostics | `home.diagnostics().settlement_stats::<W>(subject)` | Sample before the edit and call `.since(before)` on the next sample. For each accepted producer evaluation, `probe_candidates` counts the IDs returned by the selected grid before rank, predecessor and exact checks. `probe_hits` counts the rows that pass all three. Both sum across probes. Use `Some(id)` for a subject or `None` for the declaration. Fence rechecks, discarded proposals and pinned reads contribute nothing. `executions` counts callbacks completed for a commit. `preview_executions` counts those completed for a preview, a merge under review, a gesture's frame or a rehearsal, and `attempts` splits both by scope with their declined, stopped, discarded, retried, equal and replayed counts. Each open Home keeps counters of its own, and so does each environment fork of it. `since` refuses samples of two homes, two subjects or two sides of a reset. |
 | Spatial checkpoint roots | `worth-relational/src/indexes/wire.rs::SlotWire`, `indexes/spatial.rs::GridIndex` | The owner directory maps an aspect and owner to a slot. Tag 7 in a slot links a directory of grids keyed by equality bytes. A grid holds one encoding, integer boxes as authored or the bins of binary64 boxes. A box or probe in the other encoding is refused with `worth_ptree::Error::MixedEncoding`, never answered empty. A checkpoint of another manifest fingerprint does not open. Live destinations are process-local and register anew after reopen. |

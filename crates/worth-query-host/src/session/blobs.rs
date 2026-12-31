@@ -2,9 +2,8 @@
 
 use worth_authz::DisclosedOptional;
 use worth_home::BlobUpload;
-use worth_query_decl::{
-    lowering::BlobSlot, Declares, Entity, EntityRef, FieldRef, WorthEntity, WorthRow,
-};
+use worth_query_decl::lowering::{Declares, Entity, FieldRef, WorthEntity, WorthRow};
+use worth_query_decl::{lowering::BlobSlot, EntityRef};
 use worth_relational::StagedBlobId;
 use worth_store::{BlobId, BlobReader};
 use worth_value::Value;

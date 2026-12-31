@@ -3,10 +3,8 @@ use super::{draft::Placement, EditStage};
 use crate::home::Core;
 use crate::Error;
 use worth_id::EntityId;
-use worth_query_decl::{
-    lowering::UnboundRelation, Declares, Entity, EntityRef, Relation, WorthEntity, WorthOwned,
-    Writes,
-};
+use worth_query_decl::lowering::{Declares, Entity, Relation, WorthEntity, WorthOwned, Writes};
+use worth_query_decl::{lowering::UnboundRelation, EntityRef};
 use worth_query_settle::EntityLayout;
 
 /// The layout of `E`, a row inserted standing alone: neither owned by a

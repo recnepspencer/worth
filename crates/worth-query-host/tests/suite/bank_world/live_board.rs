@@ -9,7 +9,8 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use worth_query_decl::{BoundedString, Counter, Disclosed};
+use worth_query_decl::lowering::Disclosed;
+use worth_query_decl::{BoundedString, Counter};
 use worth_query_host::{Aggregate, Frame, GrantTarget, GroupDelta, Pace, RowDelta};
 
 use super::super::fixture::{text, Held, Seen};

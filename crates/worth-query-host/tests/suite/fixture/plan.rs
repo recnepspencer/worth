@@ -4,9 +4,10 @@
 //! risk is sensitive, so a writer who may not read it is still refused by
 //! the rule that does.
 
+use worth_query_decl::lowering::{ChangedKey, Follow, WorthInvariant};
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, ChangedKey, EntityId, Follow,
-    RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthEntity, WorthInvariant,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, RebacPolicy, Scope,
+    ScopeRows, Violation, WorthAction, WorthEntity,
 };
 use worth_query_host::{Acted, Error, GrantTarget, Home, Run, Session, MAIN};
 
@@ -57,11 +58,19 @@ pub struct Affects;
 /// No done task has a blocker that is not done.
 pub struct TaskIntegrity;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for TaskIntegrity {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for TaskIntegrity {
     const NAME: &'static str = "plan.task_integrity";
     type Entity = Task;
     const FOLLOWS: &'static [Follow<Task>] =
-        &[worth_query_decl::FollowPath::targets::<BlockedBy>().follow()];
+        &[worth_query_decl::lowering::FollowPath::targets::<BlockedBy>().follow()];
 
     fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
         Scope::row(changed.entity())
@@ -69,7 +78,8 @@ impl WorthInvariant for TaskIntegrity {
 
     fn check(_: &Scope<Task>, tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
         for task in tasks.iter() {
-            let blockers = task.reached(worth_query_decl::FollowPath::targets::<BlockedBy>())?;
+            let blockers =
+                task.reached(worth_query_decl::lowering::FollowPath::targets::<BlockedBy>())?;
             if task.get(Task::DONE)? && blockers.any(|b| Ok(!b.get(Task::DONE)?))? {
                 return Err(Violation::new("a done task has an open blocker"));
             }
@@ -83,11 +93,19 @@ pub struct ReleaseGate;
 
 pub const GATED: &str = "a released part is affected by an open risky change order";
 
+impl ::worth_query_decl::__macro::WorthDeclaration for ReleaseGate {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for ReleaseGate {
     const NAME: &'static str = "plan.release_gate";
     type Entity = Part;
     const FOLLOWS: &'static [Follow<Part>] =
-        &[worth_query_decl::FollowPath::sources::<Affects>().follow()];
+        &[worth_query_decl::lowering::FollowPath::sources::<Affects>().follow()];
 
     fn prepare_scope(changed: ChangedKey<'_, Part>) -> Scope<Part> {
         Scope::row(changed.entity())
@@ -95,8 +113,9 @@ impl WorthInvariant for ReleaseGate {
 
     fn check(_: &Scope<Part>, parts: ScopeRows<'_, Part>) -> Result<(), Violation> {
         for part in parts.iter() {
-            let orders = part.reached(worth_query_decl::FollowPath::sources::<Affects>())?;
-            let risky = |o: worth_query_decl::Row<'_, ChangeOrder>| {
+            let orders =
+                part.reached(worth_query_decl::lowering::FollowPath::sources::<Affects>())?;
+            let risky = |o: worth_query_decl::lowering::Row<'_, ChangeOrder>| {
                 Ok(o.get(ChangeOrder::OPEN)? && o.get(ChangeOrder::RISK)? >= 5)
             };
             if part.get(Part::RELEASED)? && orders.any(risky)? {
@@ -118,10 +137,10 @@ worth_program! {
     pub struct Plan;
     name: "plan.core",
     version: 1,
-    entities: [Task, Note, Part, ChangeOrder],
-    relations: [BlockedBy, Mentions, Affects],
-    rules: [TaskIntegrity, ReleaseGate],
-    actions: [PlanEdit],
+
+
+
+    declare: [TaskIntegrity, ReleaseGate, Task, Note, Part, ChangeOrder, PlanEdit, BlockedBy, Mentions, Affects],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

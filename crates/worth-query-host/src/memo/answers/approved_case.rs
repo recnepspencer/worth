@@ -7,10 +7,11 @@ use super::{Confined, MemoDisclosure, Pinned, PinnedCore, PinnedSnapshot};
 use crate::home::Call;
 use crate::{Error, Work};
 use worth_id::EntityId;
-use worth_query_decl::{
-    lowering::ProducerDecl, AnswerRef, Declares, Entity, EntityRef, FieldPolicy, FieldType,
-    WorthAnswer, WorthApprovalCase, WorthEntity,
+use worth_query_decl::lowering::{
+    AnswerRef, Declares, Entity, FieldPolicy, FieldType, WorthAnswer, WorthApprovalCase,
+    WorthEntity, WorthRow,
 };
+use worth_query_decl::{lowering::ProducerDecl, EntityRef};
 use worth_relational::{ActionPlan, CaseReview};
 use worth_value::Value;
 
@@ -51,13 +52,13 @@ impl<'read, P, W> Confined<'read, P, W> {
     /// pub struct Sell {}
     /// worth_program! {
     ///     pub struct Shop;
-    ///     name: "shop", entities: [Item], actions: [Sell],
+    ///     name: "shop", declare: [Item, Sell],
     ///     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     /// }
     /// fn install(builder: HomeBuilder<Shop>) -> HomeBuilder<Shop> {
-    ///     builder.approval_case::<Sell>(|reads, id, _| {
-    ///         let price = reads.field(EntityRef::new(id)?, Item::PRICE)?
-    ///             .present().ok_or(Error::NotFound(id))?;
+    ///     builder.approval_case::<Sell>(|reads, item, _| {
+    ///         let price = reads.field(item, Item::PRICE)?
+    ///             .present().ok_or(Error::NotFound(item.id()))?;
     ///         Ok(reads.case(Quote { price }))
     ///     })
     /// }
@@ -102,7 +103,7 @@ fn current(
 }
 
 impl<P> PinnedSnapshot<P> {
-    pub(crate) fn evaluate_case<W, C: WorthEntity>(
+    pub(crate) fn evaluate_case<W: WorthApprovalCase>(
         &self,
         producer: ProducerDecl,
         action: ActionPlan,
@@ -110,9 +111,10 @@ impl<P> PinnedSnapshot<P> {
         mut seal: Option<&mut worth_relational::Tx>,
         produce: impl for<'read> Fn(
             &Confined<'read, P, W>,
-            EntityId,
-        ) -> Result<CaseOutput<'read, C>, Error>,
+            EntityRef<W::Subject>,
+        ) -> Result<CaseOutput<'read, W::Output>, Error>,
     ) -> Result<CaseReview, Error> {
+        let subject = EntityRef::<W::Subject>::new(action.entity())?;
         let pinned = &self.inner.pinned;
         let disclosure = MemoDisclosure::capture(pinned)?;
         let view = &disclosure.view;
@@ -133,7 +135,7 @@ impl<P> PinnedSnapshot<P> {
                     snapshot: &snapshot,
                     reads: &reads,
                 });
-                let case = produce(&confined, action.entity())?;
+                let case = produce(&confined, subject)?;
                 evaluated = Some(case.row.into_slots()?);
                 // The slots stay typed here. Nothing keeps this answer.
                 Ok(Value::Bool(true))
@@ -142,7 +144,7 @@ impl<P> PinnedSnapshot<P> {
             Ok(((), None))
         })?;
         let slots = evaluated.ok_or(worth_relational::Error::StalePlan)?;
-        let mut deadline = match C::ENTITY.deadline() {
+        let mut deadline = match W::Output::ENTITY.deadline() {
             Some((index, _)) => match slots.get(usize::from(index)) {
                 Some(Some(Value::Timestamp(end))) => Some(*end),
                 Some(None) => None,
@@ -152,7 +154,7 @@ impl<P> PinnedSnapshot<P> {
         };
         let mut ids = Vec::new();
         let mut answers = Vec::new();
-        for (field, slot) in C::FIELDS.iter().zip(&slots) {
+        for (field, slot) in W::Output::FIELDS.iter().zip(&slots) {
             if !field.is_answer_ref() || slot.is_none() {
                 continue;
             }
@@ -190,7 +192,7 @@ impl<P> PinnedSnapshot<P> {
                 tx.require_answer_line(found.line, below);
             }
         }
-        let names = C::FIELDS
+        let names = W::Output::FIELDS
             .iter()
             .map(|field| (field.shape().policy() == FieldPolicy::Open).then_some(field.name()))
             .collect();

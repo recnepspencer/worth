@@ -5,7 +5,9 @@ use worth_query_host::{Acted, Draft, Error, Home, RamDisk, RamMedia, Run, Sessio
 
 worth_program! {
     pub struct Picking;
-    name:"stock.scale", entities:[Order,PickLine],actions:[Edit],producers:[Units],
+    name:"stock.scale",
+
+    declare: [Order,PickLine, Units, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -55,7 +57,10 @@ fn moving_one_member_visits_two_keys_at_both_scales() {
         assert_eq!(
             s.pin()
                 .unwrap()
-                .output::<Units>(&worth_query_decl::GroupRef::<Wave>::new(order, (2, 8)))
+                .output::<Units>(&worth_query_decl::lowering::GroupRef::<Wave>::new(
+                    order,
+                    (2, 8)
+                ))
                 .unwrap(),
             Some(2)
         );
@@ -126,7 +131,7 @@ fn seeded_edits_agree_with_a_fresh_home_and_a_cold_sum() {
                 let actual = s
                     .pin()
                     .unwrap()
-                    .output::<Units>(&worth_query_decl::GroupRef::<Wave>::new(
+                    .output::<Units>(&worth_query_decl::lowering::GroupRef::<Wave>::new(
                         owners[owner],
                         (key, 8),
                     ))
@@ -137,7 +142,7 @@ fn seeded_edits_agree_with_a_fresh_home_and_a_cold_sum() {
                     other
                         .pin()
                         .unwrap()
-                        .output::<Units>(&worth_query_decl::GroupRef::<Wave>::new(
+                        .output::<Units>(&worth_query_decl::lowering::GroupRef::<Wave>::new(
                             fresh[owner],
                             (key, 8)
                         ))

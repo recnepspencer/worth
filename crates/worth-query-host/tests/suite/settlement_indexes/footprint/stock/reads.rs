@@ -14,11 +14,11 @@ pub struct Link;
 worth_program! {
     pub struct LinkedStock;
     name:"shop.linked",
-    entities:[Track,Booking,Span],
-    relations:[HasSpan],
-    indexes:[Areas],
-    actions:[Edit],
-    producers:[Link,Place],
+
+
+
+
+    declare: [Areas, Track,Booking,Span, Link,Place, Edit, HasSpan],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -82,7 +82,7 @@ fn read_clean(mode: Read, covered: bool) -> Result<(), Error> {
         })?
         .executed()?;
     let pin = s.pin()?;
-    let span = pin.probe::<Areas>(&IndexProbe::overlapping(area(1.)).unwrap())?[0].id()?;
+    let span = pin.probe::<Areas>(area(1.))?[0].id()?;
     ids.set((stock, span)).unwrap();
     let result = s.act(Run::fresh(who, Edit {}), |d, _| {
         d.insert(booking(track, 1, 0, 1, 0.))
@@ -109,9 +109,7 @@ fn a_new_uncovered_hit_restarts_placement() {
         .stage_footprint::<Machine>(1, |_| Footprint::All.into())
         .produce::<super::Place>(|r, id| {
             let track = r.read_field(id, Booking::TRACK)?;
-            let hits = r
-                .earlier()
-                .probe::<Areas>(track, &IndexProbe::overlapping(area(10.)).unwrap())?;
+            let hits = r.earlier().probe::<Areas>(track, area(10.))?;
             Ok(area(hits.len() as f64))
         })
         .produce_rows::<Machine>(|r, _, rows| {
@@ -207,10 +205,10 @@ fn foreign_read(case: Foreign, present: bool) -> Result<(SpatialBox<2>, u64), St
         })
         .and_then(Acted::executed)
         .unwrap();
-    let probe = IndexProbe::overlapping(area(7.)).unwrap();
+    let probe = area(7.);
     let spans = |s: &Session<LinkedStock>| {
         let pin = s.pin().unwrap();
-        let hits = pin.probe::<Areas>(&probe).unwrap();
+        let hits = pin.probe::<Areas>(probe).unwrap();
         hits.iter().map(|h| h.id().unwrap()).collect::<Vec<_>>()
     };
     span.set(spans(&s)[0]).unwrap();

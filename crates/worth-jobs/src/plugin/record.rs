@@ -3,10 +3,8 @@
 //! canonical bytes, its digest, the plugin's principal and where it stands.
 //! Only governance commits write it, each with the grants and standing it
 //! records, so no part of a plugin is ever kept anywhere else.
-use worth_query_decl::{
-    Declares, Derivation, EntityId, InlineBytes, Record, Timestamp, Value, WorthProgram,
-    WorthRecord,
-};
+use worth_query_decl::lowering::{Declares, Derivation, Record};
+use worth_query_decl::{EntityId, InlineBytes, Timestamp, WorthProgram, WorthRecord};
 use worth_query_host::{Domain, GovernanceTx, HomeId};
 
 use super::manifest::{PluginId, VerifiedPluginManifest, MAX_MANIFEST};
@@ -124,13 +122,9 @@ fn id_digest(id: &PluginId) -> [u8; 32] {
         .finish()
 }
 
-/// The key of plugin `id`'s record.
-pub(crate) fn key(id: &PluginId, slot: u64) -> Result<[Value; 2], Error> {
-    let digest = id_digest(id).to_vec();
-    Ok([
-        Value::Bytes(worth_value::RawBytes::try_new(digest)?),
-        Value::UInt(slot),
-    ])
+/// The typed key of plugin `id`'s record.
+pub(crate) fn key(id: &PluginId, slot: u64) -> Result<(InlineBytes<32>, u64), Error> {
+    Ok((InlineBytes::new(id_digest(id))?, slot))
 }
 
 impl PluginRecord {

@@ -7,10 +7,11 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use worth_devtools::TransactionTap;
+use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
 use worth_query_decl::{
-    worth_program, Ability, BlobField, BoundedString, BranchAuthorization, ChangedKey, EntityId,
-    EntityRef, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, SecretField, Timestamp, Violation,
-    WorthAction, WorthBinaryValue, WorthEntity, WorthInvariant, WorthManagedIndex,
+    worth_program, Ability, BlobField, BoundedString, BranchAuthorization, EntityId, EntityRef,
+    RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, SecretField, Timestamp, Violation,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthIndex,
 };
 use worth_query_host::{
     Acted, Error, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
@@ -45,13 +46,21 @@ pub struct Attachment {
 #[worth(name = "desk.blocks", from = Task, to = Task, acyclic, no_self_edge)]
 pub struct Blocks;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "desk.tasks_by_title", on = Task, ordered(title))]
 pub struct TasksByTitle;
 
 /// Every task has a title.
 pub struct TitledTasks;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for TitledTasks {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for TitledTasks {
     const NAME: &'static str = "desk.titled_tasks";
     type Entity = Task;
@@ -79,11 +88,10 @@ worth_program! {
     pub struct Desk;
     name: "desk",
     version: 1,
-    entities: [Task, Attachment],
-    relations: [Blocks],
-    indexes: [TasksByTitle],
-    rules: [TitledTasks],
-    actions: [Edit],
+
+
+
+    declare: [TitledTasks, TasksByTitle, Task, Attachment, Edit, Blocks],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

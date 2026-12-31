@@ -18,9 +18,7 @@ pub(crate) fn aspect_id(name: &str, role: &str, index: usize) -> SchemaAspectId 
 /// from the names and the field's value kind alone, so renaming a Rust
 /// type never moves stored rows, and retyping a field starts a new aspect.
 pub(crate) fn field_aspect_id(owner: &str, field: &FieldDecl) -> SchemaAspectId {
-    let kind = [field.shape().kind().wire_tag()];
-    let parts: [&[u8]; 4] = [owner.as_bytes(), b"field", field.name().as_bytes(), &kind];
-    SchemaAspectId::new(digest_u32(&derive(Domain::Aspect, &parts)).max(1))
+    worth_query_decl::lowering::field_aspect_id(owner, field)
 }
 
 /// A digest's first four bytes, as a little-endian word.

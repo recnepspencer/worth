@@ -4,7 +4,7 @@ use super::{
     Observation, PinnedSnapshot, Producer, RawBytes, RetiredAnswer, Standing, StandingVerdict,
     Work, WorthAnswer,
 };
-use worth_query_decl::{PartKey, WorthProducer};
+use worth_query_decl::lowering::{PartKey, WorthProducer};
 
 impl<P> PinnedSnapshot<P> {
     /// Runs the declared question and everything it asks, on this pin alone.

@@ -8,9 +8,10 @@ use std::{sync::Arc, time::Duration};
 use worth_net::{
     ConnectionId, Error, ReportStatus, WorthFrame, WorthNetClient, WorthNetDaemon, WorthNetServer,
 };
+use worth_query_decl::lowering::WorthObservedChannel;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, RebacPolicy, Rights, ScopeKey,
-    Timestamp, WorthAction, WorthEntity, WorthObservedChannel, WorthRelation,
+    Timestamp, WorthAction, WorthEntity, WorthObservedChannel,
 };
 use worth_query_host::{
     CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, ObservedValue, RamDisk,
@@ -51,8 +52,10 @@ struct Place {}
 
 worth_program! {
     struct Cell;
-    name: "cell", entities: [Worker], relations: [Link], actions: [Place], observed: [Health, Load],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through(Link::RELATION.kind())),
+    name: "cell",
+
+    declare: [Health, Load, Worker, Place, Link],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through::<Link>()),
 }
 
 type Server = WorthNetServer<Cell>;

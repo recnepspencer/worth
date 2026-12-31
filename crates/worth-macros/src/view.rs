@@ -23,7 +23,8 @@ pub(crate) fn emit_view(
     let mut open = Vec::new();
     for (index, field) in fields.iter().enumerate() {
         let (name, ty, field_vis) = (&field.ident, &field.ty, &field.vis);
-        let secret = quote!({ <#ty as ::worth_query_decl::FieldType>::SHAPE.is_secret() });
+        let secret =
+            quote!({ <#ty as ::worth_query_decl::lowering::FieldType>::SHAPE.is_secret() });
         open.push(match field.gated {
             true => quote!(false),
             false => quote!(!#secret),
@@ -31,17 +32,17 @@ pub(crate) fn emit_view(
         let (shown, read) = if field.gated {
             checks.push(quote_spanned! {ty.span()=>
                 const _: () = ::core::assert!(
-                    !<#ty as ::worth_query_decl::FieldType>::SHAPE.is_secret(),
+                    !<#ty as ::worth_query_decl::lowering::FieldType>::SHAPE.is_secret(),
                     "a secret field is sealed already; remove `sensitive` or `capability`",
                 );
             });
             (
-                quote!(::worth_query_decl::Disclosed<#ty>),
+                quote!(::worth_query_decl::lowering::Disclosed<#ty>),
                 quote!(slots.disclosed::<#ty>(#index)?),
             )
         } else {
             (
-                quote_spanned!(ty.span()=> <#ty as ::worth_query_decl::Shown<#secret>>::View),
+                quote_spanned!(ty.span()=> <#ty as ::worth_query_decl::lowering::Shown<#secret>>::View),
                 quote!(slots.shown::<#ty, #secret>(#index)?),
             )
         };

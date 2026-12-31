@@ -1,4 +1,5 @@
-use worth_query_decl::{Error, FieldShape, FieldType, lowering::TypeFingerprint, Value};
+use worth_query_decl::{Error, lowering::TypeFingerprint};
+use worth_query_decl::lowering::{FieldShape, FieldType, Value};
 
 pub struct Celsius(pub i64);
 

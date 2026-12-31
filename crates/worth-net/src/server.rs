@@ -6,7 +6,8 @@ use std::{collections::BTreeMap, io::Write, sync::Arc, time::Duration};
 use worth_http::{
     AuthenticatedCaller, Declares, Observed, Query, SlabReactor, WorthProgram, WorthQuery,
 };
-use worth_query_decl::{EntityId, Timestamp, WorthObservedChannel};
+use worth_query_decl::lowering::WorthObservedChannel;
+use worth_query_decl::{EntityId, Timestamp};
 use worth_query_host::{BranchId, Home, ReportConnection, Session};
 
 type Enroll<P> = fn(&Session<P>, Timestamp) -> Result<ReportConnection, worth_query_host::Error>;

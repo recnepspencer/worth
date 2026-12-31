@@ -1,4 +1,5 @@
 use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity, ScopeKey};
+use worth_query_decl::lowering::{WorthAction, WorthEntity};
 use worth_query_host::Draft;
 
 #[derive(WorthEntity)]
@@ -14,8 +15,9 @@ pub struct Change {}
 worth_program! {
     pub struct Records;
     name: "scope.records",
-    entities: [Row],
-    actions: [Change],
+
+    
+    declare: [Row, Change],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -5,9 +5,10 @@
 //! bytes are rotten, and is answered exactly as for a short source. Only a
 //! written formula naming it reads it, and only for a writer who may.
 
+use worth_query_decl::lowering::FormulaField;
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, FormulaField,
-    RebacPolicy, WorthAction, WorthEntity,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
+    WorthAction, WorthEntity,
 };
 use worth_query_host::{Acted, Error, Home, MediaCounterSnapshot, RamDisk, RamMedia, Run, Session};
 
@@ -38,8 +39,9 @@ worth_program! {
     pub struct Quotes;
     name: "cold_formula.quotes",
     version: 1,
-    entities: [Quote],
-    actions: [Edit],
+
+
+    declare: [Quote, Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -122,7 +124,7 @@ fn sibling_writes(blanks: usize) -> (String, u64, u64) {
             d.set(
                 row,
                 Quote::TOTAL,
-                worth_query_decl::FormulaField::new("=base * 2"),
+                worth_query_decl::lowering::FormulaField::new("=base * 2"),
             )
         });
         format!("{named:?} {based:?} {totalled:?}")
@@ -171,7 +173,7 @@ fn a_written_formula_naming_a_cold_source_reads_it_only_for_a_writer_who_may() {
             d.set(
                 row,
                 Quote::TOTAL,
-                worth_query_decl::FormulaField::new("=margin + 1"),
+                worth_query_decl::lowering::FormulaField::new("=margin + 1"),
             )
         });
         format!("{closed:?}")
@@ -191,7 +193,7 @@ fn a_written_formula_naming_a_cold_source_reads_it_only_for_a_writer_who_may() {
                 d.set(
                     row,
                     Quote::TOTAL,
-                    worth_query_decl::FormulaField::new("=margin + 1"),
+                    worth_query_decl::lowering::FormulaField::new("=margin + 1"),
                 )
             })
         });

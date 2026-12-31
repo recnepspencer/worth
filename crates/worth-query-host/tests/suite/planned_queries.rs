@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
-    WorthManagedIndex, WorthQuery,
+    WorthIndex, WorthQuery,
 };
 use worth_query_host::{
     Acted, Draft, Error, Frame, Home, Pace, QueryPlan, RamDisk, RamMedia, SnapshotRead,
@@ -22,11 +22,11 @@ pub struct Task {
     pub rank: i64,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "queue.by_status", on = Task, ordered(status))]
 pub struct ByStatus;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "queue.by_rank", on = Task, ordered(rank))]
 pub struct ByRank;
 
@@ -56,10 +56,10 @@ pub struct Edit {}
 worth_program! {
     pub struct Queue;
     name: "queue.core",
-    entities: [Task],
-    queries: [Waiting, InStatus, Ranked, Positive],
-    indexes: [ByStatus, ByRank],
-    actions: [Edit],
+
+
+
+    declare: [ByStatus, ByRank, Task, Edit, Waiting, InStatus, Ranked, Positive],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -3,9 +3,9 @@
 //! fields of its row's class disclosed no more strictly than it is, and
 //! never itself; each refusal names the declaration at fault.
 
+use worth_query_decl::lowering::{FormulaField, WorthEntity};
 use worth_query_decl::{
-    lowering::ProgramParts, Counter, Decimal, EntityRef, Error, FormulaField, ProgramDecl,
-    WorthEntity,
+    lowering::ProgramParts, Counter, Decimal, EntityRef, Error, ProgramDecl, WorthEntity,
 };
 
 #[derive(WorthEntity)]
@@ -157,7 +157,11 @@ fn a_named_input_leaves_the_applications_new_order_type_available() {
     assert_eq!((order.price, order.total), (price, Decimal::ZERO));
 }
 
-fn refused_as(entities: &'static [worth_query_decl::EntityDecl], item: &str, reason: &str) {
+fn refused_as(
+    entities: &'static [worth_query_decl::lowering::EntityDecl],
+    item: &str,
+    reason: &str,
+) {
     let parts = ProgramParts::new().entities(entities);
     match ProgramDecl::assemble("formula.program", 1, &parts) {
         Err(Error::InvalidDeclaration {

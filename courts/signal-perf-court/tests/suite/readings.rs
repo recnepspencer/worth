@@ -22,8 +22,10 @@ pub struct Resize {}
 pub struct Measure;
 worth_program! {
  pub struct Meter;
- name:"meter",entities:[Item],actions:[Resize],recipes: [Measure],
- authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+ name:"meter",
+
+    declare: [Item, Resize, Measure],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 #[test]

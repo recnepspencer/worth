@@ -1,7 +1,8 @@
 //! The commit through which an external answerer supplies an asked value.
 //! No program declares it: only the holder of the answer's permit runs it,
 //! and it acts on the answer row alone.
-use worth_query_decl::{lowering::JobAnswered, EntityRef, WorthAction, WorthAnswer, Writes};
+use worth_query_decl::lowering::{WorthAction, WorthAnswer, Writes};
+use worth_query_decl::{lowering::JobAnswered, EntityRef};
 
 use super::Session;
 use crate::{write::Repeat, Acted, Draft, Error};
@@ -20,7 +21,7 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
         S: WorthAction + Writes<A>,
         E: From<Error>,
     {
-        grant.require::<worth_query_decl::JobRun>(&self.inner.core)?;
+        grant.require::<worth_query_decl::lowering::JobRun>(&self.inner.core)?;
         let target = (self.branch()?, self.inner.actor);
         let claim = (row.id(), None, None);
         crate::write::act(

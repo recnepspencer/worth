@@ -21,7 +21,8 @@ use worth_authz::Ability;
 use worth_home::{ApprovalReadiness, ReleaseFence};
 use worth_id::{BranchMergePair, CommitId, HomeId};
 use worth_merge::ApprovalDigest;
-use worth_query_decl::{WorthEntity, WorthProgram};
+use worth_query_decl::lowering::WorthEntity;
+use worth_query_decl::WorthProgram;
 use worth_relational::{MergeConflict as RawConflict, ReadView, Reader, Resolutions, Side};
 
 /// What merging a source into the session's branch would do now, as the

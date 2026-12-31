@@ -25,8 +25,12 @@ fn a_hidden_closer_key_is_absent_from_successor_answers_and_publication_conflict
             .unwrap();
         let reader = principal(&home, "reader", &[Ability::Read, Ability::Write]);
         let editor = home.session(reader).unwrap();
-        let query = IndexProbe::succ(key(0, 0));
-        let hits = editor.pin().unwrap().probe::<Position>(&query).unwrap();
+        let query = worth_query_host::OrderedProbe::succ(key(0, 0));
+        let hits = editor
+            .pin()
+            .unwrap()
+            .probe::<Position>(query.clone())
+            .unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].id().unwrap(), visible);
         let mut runs = 0;
@@ -35,7 +39,7 @@ fn a_hidden_closer_key_is_absent_from_successor_answers_and_publication_conflict
                 d.edit_ordered(
                     &[()],
                     |v, _| {
-                        let hits = v.probe::<Position>(&query)?;
+                        let hits = v.probe::<Position>(query.clone())?;
                         assert_eq!(hits.len(), 1);
                         assert_eq!(hits[0].id()?, visible);
                         Ok::<_, Error>(())
@@ -82,8 +86,10 @@ fn a_racing_insert_fences_the_predecessor_gap_left_by_the_accepted_prefix() {
                         if !read {
                             return Ok::<_, Error>(None);
                         }
-                        let hits =
-                            v.probe_owned::<Position>(book, &IndexProbe::pred(key(10, 0)))?;
+                        let hits = v.probe_owned::<Position>(
+                            book,
+                            worth_query_host::OrderedProbe::pred(key(10, 0)),
+                        )?;
                         Ok(Some(hits[0].view()?.end))
                     },
                     |stage, hit| {
@@ -127,11 +133,11 @@ fn a_withheld_ordered_field_neither_wins_nor_wakes_a_speculative_reader() {
         .unwrap();
     let reader = principal(&home, "reader", &[Ability::Read, Ability::Write]);
     let editor = home.session(reader).unwrap();
-    let query = IndexProbe::pred([Value::Int(25)]);
+    let query = worth_query_host::OrderedProbe::pred(25);
     assert!(editor
         .pin()
         .unwrap()
-        .probe::<ByNote>(&query)
+        .probe::<ByNote>(query.clone())
         .unwrap()
         .is_empty());
     let calls = AtomicUsize::new(0);
@@ -142,7 +148,7 @@ fn a_withheld_ordered_field_neither_wins_nor_wakes_a_speculative_reader() {
                 |v, &read| {
                     if read {
                         calls.fetch_add(1, Ordering::Relaxed);
-                        assert!(v.probe::<ByNote>(&query)?.is_empty());
+                        assert!(v.probe::<ByNote>(query.clone())?.is_empty());
                     }
                     Ok::<_, Error>(read)
                 },
@@ -173,7 +179,7 @@ fn a_grant_made_after_opening_changes_no_answer_until_the_next_attempt() {
         .and_then(Acted::executed)
         .unwrap();
     let reader = principal(&home, "reader", &[Ability::Read, Ability::Write]);
-    let query = IndexProbe::pred([Value::Int(25)]);
+    let query = worth_query_host::OrderedProbe::pred(25);
     let mut attempts = Vec::new();
     home.session(reader)
         .unwrap()
@@ -191,7 +197,7 @@ fn a_grant_made_after_opening_changes_no_answer_until_the_next_attempt() {
                         return Ok(None);
                     }
                     calls.fetch_add(1, Ordering::Relaxed);
-                    Ok::<_, Error>(Some(v.probe::<ByNote>(&query)?.len()))
+                    Ok::<_, Error>(Some(v.probe::<ByNote>(query.clone())?.len()))
                 },
                 |stage, answer| {
                     match answer {
@@ -301,9 +307,11 @@ fn reveal(posting: bool, activation: Activation) {
                 &[()],
                 |v, _| {
                     Ok::<_, Error>(if posting {
-                        v.probe::<ByTag>(&IndexProbe::Exact(Value::Int(1)))?.len()
+                        v.probe::<ByTag>(worth_query_host::SetProbe::Exact(1))?
+                            .len()
                     } else {
-                        v.probe::<Position>(&IndexProbe::succ(key(0, 0)))?.len()
+                        v.probe::<Position>(worth_query_host::OrderedProbe::succ(key(0, 0)))?
+                            .len()
                     })
                 },
                 |_, n| {

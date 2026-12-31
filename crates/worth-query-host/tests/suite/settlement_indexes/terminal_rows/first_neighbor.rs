@@ -15,12 +15,12 @@ fn election<
     }
     let track = reads.read_field(id, Marker::TRACK)?;
     let probes = [
-        IndexProbe::pred([Value::Int(14)]),
-        IndexProbe::succ([Value::Int(17)]),
+        worth_query_host::OrderedProbe::pred(14),
+        worth_query_host::OrderedProbe::succ(17),
     ];
     for (probe, time) in probes.iter().zip(expected) {
-        let first = reads.probe_first::<Moments>(track, probe)?.unwrap();
-        let all = reads.probe::<Moments>(track, probe)?;
+        let first = reads.probe_first::<Moments>(track, probe.clone())?.unwrap();
+        let all = reads.probe::<Moments>(track, probe.clone())?;
         assert_eq!(all.len(), 48);
         assert_eq!(first.id(), all[0].id());
         assert_eq!(Some(first.id()), all.iter().map(|row| row.id()).min());
@@ -69,18 +69,12 @@ fn ranked_and_terminal_readers_elect_the_minimum_id_at_their_nearest_visible_key
 /// every other shape, and its commit still refuses.
 #[test]
 fn only_a_neighbour_probe_elects_a_first_row() {
-    for stab in [false, true] {
+    {
         let home = builder(&RamDisk::new(), 8)
             .produce::<Label>(|_, _| Ok(0))
             .produce_rows::<Partition>(move |reads, id, _| {
                 let track = reads.read_field(id, Marker::TRACK)?;
-                let first = if stab {
-                    let probe = IndexProbe::Stab(Value::Int(12));
-                    reads.probe_first::<Windows>(track, &probe).is_err()
-                } else {
-                    let probe = IndexProbe::Exact(Value::Int(12));
-                    reads.probe_first::<Moments>(track, &probe).is_err()
-                };
+                let first = reads.probe_first::<Windows>(track, 12).is_err();
                 assert!(first);
                 Ok(0)
             })

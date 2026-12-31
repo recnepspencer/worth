@@ -1,5 +1,6 @@
 //! Where a job and any staged intake stand, and the identity of its asking row.
-use worth_query_decl::{Derivation, EntityId, Value, WorthBinaryValue};
+use worth_query_decl::lowering::Derivation;
+use worth_query_decl::{EntityId, InlineBytes, WorthBinaryValue};
 use worth_query_host::{BranchId, CommitId, Domain};
 
 use crate::{Error, WorthJob};
@@ -40,11 +41,9 @@ impl JobId {
         Self(bytes)
     }
 
-    /// The key of the job's record.
-    pub(crate) fn key(self) -> Result<[Value; 1], Error> {
-        Ok([Value::Bytes(worth_value::RawBytes::try_new(
-            self.0.to_vec(),
-        )?)])
+    /// The typed key of the job's record.
+    pub(crate) fn key(self) -> Result<InlineBytes<32>, Error> {
+        Ok(InlineBytes::new(self.0)?)
     }
 }
 

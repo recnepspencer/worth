@@ -7,7 +7,7 @@ pub fn precede(
     first: EntityRef<Trade>,
     next: EntityRef<Trade>,
 ) -> Result<Acted<()>, Error> {
-    s.act(Run::fresh(first, TradeOrder {}), |d, _| {
+    s.act(Run::fresh(first, TradeOrder), |d, _| {
         if d.reaches::<SettlementDep>(next, first)? {
             return Err(Error::Invariant {
                 rule: "fund.precedes",
@@ -25,7 +25,7 @@ pub fn cancel_trade(
     trade: EntityRef<Trade>,
 ) -> Result<CancelledTrade, Error> {
     let (_, receipt) = s
-        .act(Run::fresh(trade, TradeOrder {}), |d, _| d.delete(trade))?
+        .act(Run::fresh(trade, TradeOrder), |d, _| d.delete(trade))?
         .executed()?;
     receipt
         .commit()
@@ -46,7 +46,7 @@ pub fn rebook(
     trade: EntityRef<Trade>,
     destination: EntityRef<DeskAccount>,
 ) -> Result<Acted<Vec<EntityRef<Trade>>>, Error> {
-    s.act(Run::fresh(trade, TradeOrder {}), |d, _| {
+    s.act(Run::fresh(trade, TradeOrder), |d, _| {
         let mut moved = d.row(trade)?;
         let source = moved.desk;
         let from = d.row(source)?.desk;

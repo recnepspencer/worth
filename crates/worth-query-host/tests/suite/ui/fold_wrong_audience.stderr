@@ -1,13 +1,79 @@
-error[E0271]: type mismatch resolving `<Mass as WorthFold>::Audience == ReleasedFold`
-  --> tests/suite/ui/fold_wrong_audience.rs:67:33
+warning: unused imports: `WorthEntity` and `WorthFold`
+ --> tests/suite/ui/fold_wrong_audience.rs:4:43
+  |
+4 | use worth_query_decl::lowering::{FoldLaw, WorthFold, WorthEntity};
+  |                                           ^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0119]: conflicting implementations of trait `FoldLaw` for type `Mass`
+  --> tests/suite/ui/fold_wrong_audience.rs:35:10
    |
-67 |     let _ = pin.released_fold::<Mass>(item);
+35 | #[derive(WorthFold)]
+   |          ^^^^^^^^^ conflicting implementation for `Mass`
+...
+38 | impl FoldLaw for Mass {
+   | --------------------- first implementation here
+   |
+   = note: this error originates in the derive macro `WorthFold` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0119]: conflicting implementations of trait `FoldLaw` for type `Shipping`
+  --> tests/suite/ui/fold_wrong_audience.rs:44:10
+   |
+44 | #[derive(WorthFold)]
+   |          ^^^^^^^^^ conflicting implementation for `Shipping`
+...
+47 | impl FoldLaw for Shipping {
+   | ------------------------- first implementation here
+   |
+   = note: this error originates in the derive macro `WorthFold` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Grams: ReductionLeaf<_>` is not satisfied
+  --> tests/suite/ui/fold_wrong_audience.rs:35:10
+   |
+35 | #[derive(WorthFold)]
+   |          ^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `ReductionLeaf<_>` is not implemented for `Grams`
+  --> tests/suite/ui/fold_wrong_audience.rs:21:1
+   |
+21 | pub struct Grams(u64);
+   | ^^^^^^^^^^^^^^^^
+help: the trait `ReductionLeaf<i64>` is implemented for `ExactSum<U>`
+  --> $WORKSPACE/crates/worth-query-decl/src/reduction.rs
+   |
+   | impl<U: WorthBinaryValue + 'static> ReductionLeaf<i64> for ExactSum<U> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: this error originates in the derive macro `WorthFold` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Grams: ReductionLeaf<_>` is not satisfied
+  --> tests/suite/ui/fold_wrong_audience.rs:44:10
+   |
+44 | #[derive(WorthFold)]
+   |          ^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `ReductionLeaf<_>` is not implemented for `Grams`
+  --> tests/suite/ui/fold_wrong_audience.rs:21:1
+   |
+21 | pub struct Grams(u64);
+   | ^^^^^^^^^^^^^^^^
+help: the trait `ReductionLeaf<i64>` is implemented for `ExactSum<U>`
+  --> $WORKSPACE/crates/worth-query-decl/src/reduction.rs
+   |
+   | impl<U: WorthBinaryValue + 'static> ReductionLeaf<i64> for ExactSum<U> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: this error originates in the derive macro `WorthFold` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0271]: type mismatch resolving `<Mass as WorthFold>::Audience == ReleasedFold`
+  --> tests/suite/ui/fold_wrong_audience.rs:66:33
+   |
+66 |     let _ = pin.released_fold::<Mass>(item);
    |                                 ^^^^ type mismatch resolving `<Mass as WorthFold>::Audience == ReleasedFold`
    |
 note: expected this to be `ReleasedFold`
-  --> tests/suite/ui/fold_wrong_audience.rs:37:10
+  --> tests/suite/ui/fold_wrong_audience.rs:35:10
    |
-37 | #[derive(WorthFold)]
+35 | #[derive(WorthFold)]
    |          ^^^^^^^^^
 note: required by a bound in `worth_query_host::read::answers::fold::<impl PinnedSnapshot<P>>::released_fold`
   --> src/read/../memo/answers/fold.rs
@@ -17,15 +83,15 @@ note: required by a bound in `worth_query_host::read::answers::fold::<impl Pinne
    = note: this error originates in the derive macro `WorthFold` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Shipping as WorthFold>::Audience == ReaderFold`
-  --> tests/suite/ui/fold_wrong_audience.rs:68:24
+  --> tests/suite/ui/fold_wrong_audience.rs:67:24
    |
-68 |     let _ = pin.fold::<Shipping>(item);
+67 |     let _ = pin.fold::<Shipping>(item);
    |                        ^^^^^^^^ type mismatch resolving `<Shipping as WorthFold>::Audience == ReaderFold`
    |
 note: expected this to be `ReaderFold`
-  --> tests/suite/ui/fold_wrong_audience.rs:46:10
+  --> tests/suite/ui/fold_wrong_audience.rs:44:10
    |
-46 | #[derive(WorthFold)]
+44 | #[derive(WorthFold)]
    |          ^^^^^^^^^
 note: required by a bound in `worth_query_host::read::answers::fold::<impl PinnedSnapshot<P>>::fold`
   --> src/read/../memo/answers/fold.rs

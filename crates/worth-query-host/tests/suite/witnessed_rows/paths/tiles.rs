@@ -37,11 +37,11 @@ impl Unresolved {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "assembly.missing", question = Unresolved, output = u64, reads(PlacedPath::ROOT))]
+#[worth(name = "assembly.missing", question = Unresolved, output = u64, reads(PlacedPath::ROOT), memo = none)]
 pub struct Missing;
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "assembly.hidden_lines", question = Tile, output = Option<bool>, reads(PlacedPath::ROOT))]
+#[worth(name = "assembly.hidden_lines", question = Tile, output = Option<bool>, reads(PlacedPath::ROOT), memo = none)]
 pub struct HiddenLines;
 
 /// The tiles drawn, in order.
@@ -50,8 +50,8 @@ type Drawn = Arc<Mutex<Vec<i64>>>;
 pub(super) fn drawing(home: HomeBuilder<Assembly>, drawn: Drawn) -> HomeBuilder<Assembly> {
     home.recipe::<HiddenLines>(move |reads, tile| {
         drawn.lock().unwrap().push(tile.at);
-        let probe = IndexProbe::overlapping_in(tile.root, area(tile.at))?;
-        let (hits, gaps) = reads.settled::<ProjectedAreas>(&probe)?.into_parts();
+        let probe = (tile.root, area(tile.at));
+        let (hits, gaps) = reads.settled::<ProjectedAreas>(probe)?.into_parts();
         if let Some(gap) = gaps.first() {
             assert_eq!(gap.refusal::<PlacePaths>()?, Some(Unplaced::MissingPose));
             return Ok(None);
@@ -60,8 +60,8 @@ pub(super) fn drawing(home: HomeBuilder<Assembly>, drawn: Drawn) -> HomeBuilder<
     })
     .recipe::<Missing>(|reads, asked| {
         let missing = |root| {
-            let probe = IndexProbe::overlapping_in(root, area(42))?;
-            let (_, gaps) = reads.settled::<ProjectedAreas>(&probe)?.into_parts();
+            let probe = (root, area(42));
+            let (_, gaps) = reads.settled::<ProjectedAreas>(probe)?.into_parts();
             Ok::<_, worth_query_host::Error>(gaps.len() as u64)
         };
         let table = asked.root.id().table();

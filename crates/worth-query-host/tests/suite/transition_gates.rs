@@ -6,10 +6,12 @@
 //! its submitter. Twin worlds that differ only in sensitive data refuse
 //! alike, including any declared rule tag (S8).
 
+use worth_query_decl::lowering::{
+    BranchGateDecl, BranchPolicyDecl, InvariantScope, WorthBranchPolicy, WorthGate,
+};
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
-    EntityRef, InvariantScope, Landing, Principal, RebacPolicy, RefMove, Scope, ScopeRows,
-    Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, Landing, Principal,
+    RebacPolicy, RefMove, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthEntity,
 };
 use worth_query_host::{
     Acted, Error, GrantTarget, Home, RefusalKind, Run, Session, SnapshotRead, MAIN,
@@ -104,6 +106,14 @@ const KNOWN: BranchGateDecl =
 
 pub struct Reviewed;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Reviewed {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Reviewed {
     const POLICY: BranchPolicyDecl =
         BranchPolicyDecl::new("review.reviewed", &[STAYS, FOUR_EYES, KNOWN], &[]);
@@ -119,8 +129,10 @@ pub struct ReviewEdit {}
 
 worth_program! {
     pub struct Reviews;
-    name: "review", entities: [Doc], actions: [ReviewEdit],
-    branches: [Main], policies: [Reviewed],
+    name: "review",
+
+
+    declare: [Reviewed, Main, Doc, ReviewEdit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -216,8 +228,11 @@ fn an_approval_is_taken_back_only_by_a_revert_or_an_undo() {
     let merged = b
         .ref_transaction()
         .unwrap()
-        .pin("release", worth_query_decl::RefOrigin::LandedCommit)
-        .tag(1, None, worth_query_decl::RefOrigin::LandedCommit)
+        .pin(
+            "release",
+            worth_query_decl::lowering::RefOrigin::LandedCommit,
+        )
+        .tag(1, None, worth_query_decl::lowering::RefOrigin::LandedCommit)
         .protect(
             feature,
             worth_query_decl::BranchProtection::open().forbid_direct_writes(),

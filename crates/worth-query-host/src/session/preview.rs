@@ -3,7 +3,7 @@
 
 use worth_authz::FreshAuthProof;
 use worth_id::EntityId;
-use worth_query_decl::{Action, Declares, WorthAction};
+use worth_query_decl::lowering::{Action, Declares, WorthAction};
 
 use super::Session;
 use crate::read::PreviewSnapshot;
@@ -34,7 +34,7 @@ impl<P> Session<P> {
     /// `reductions(OnHand)` on `Stock`. The complete example is in the host suite
     /// under `stockroom/costing.rs`.
     #[inline]
-    pub fn preview_act<A: WorthAction<Basis = worth_query_decl::Latest>, W, R>(
+    pub fn preview_act<A: WorthAction<Basis = worth_query_decl::lowering::Latest>, W, R>(
         &self,
         subject: EntityId,
         proof: Option<&FreshAuthProof>,
@@ -60,7 +60,8 @@ impl<P> Session<P> {
     /// it unused.
     #[inline]
     pub fn prepare_preview<
-        A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow,
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+            + worth_query_decl::lowering::WorthRow,
         W,
         R,
     >(

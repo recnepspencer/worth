@@ -12,7 +12,7 @@ use super::fixture::{
 
 fn names<E>(page: &worth_query_host::QueryPage<E>) -> Vec<i64>
 where
-    E: worth_query_decl::WorthRow,
+    E: worth_query_decl::lowering::WorthRow,
 {
     page.rows()
         .iter()

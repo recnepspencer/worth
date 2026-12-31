@@ -14,7 +14,8 @@ use std::marker::PhantomData;
 use std::sync::{Arc, Mutex};
 
 use worth_id::BranchId;
-use worth_query_decl::{lowering::QueryParam, Declares, FieldRef, Query, WorthQuery};
+use worth_query_decl::lowering::QueryParam;
+use worth_query_decl::lowering::{Declares, FieldRef, Query, WorthQuery};
 use worth_relational::Reader;
 use worth_value::Timestamp;
 

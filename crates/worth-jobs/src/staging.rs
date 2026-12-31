@@ -13,7 +13,8 @@
 //! when it lands or is rejected.
 mod land;
 
-use worth_query_decl::{Ability, ApprovalTrigger, Bypass, EntityId, Rights, WorthProgram};
+use worth_query_decl::lowering::{ApprovalTrigger, Bypass};
+use worth_query_decl::{Ability, EntityId, Rights, WorthProgram};
 use worth_query_host::{
     Acted, BranchId, Error as HomeError, GovernanceTx, Grant, GrantTarget, Home, RefTransaction,
     ReviewedHead, Session,

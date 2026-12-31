@@ -20,9 +20,10 @@ pub struct Render;
 worth_program! {
     pub struct Display;
     name: "catalog.display",
-    entities: [Item, Label, Section],
-    relations: [Shows],
-    producers: [Render],
+
+
+
+    declare: [Item, Label, Section, Render, Shows],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

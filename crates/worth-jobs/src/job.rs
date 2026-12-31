@@ -2,9 +2,8 @@
 //! where its value lands, for which purpose and on whose authority.
 use std::time::Duration;
 
-use worth_query_decl::{
-    EntityId, PurposeId, Timestamp, WorthAnswer, WorthBinaryValue, WorthProgram, WorthRow,
-};
+use worth_query_decl::lowering::{WorthAnswer, WorthRow};
+use worth_query_decl::{EntityId, PurposeId, Timestamp, WorthBinaryValue, WorthProgram};
 use worth_query_host::GrantTarget;
 
 use crate::{Error, JobAnswered};

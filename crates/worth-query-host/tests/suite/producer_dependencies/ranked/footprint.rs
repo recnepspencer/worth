@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_decl::Footprint;
+use worth_query_decl::lowering::Footprint;
 use worth_query_host::SnapshotRead;
 
 fn carry(named: bool) -> Result<(usize, u64), Error> {

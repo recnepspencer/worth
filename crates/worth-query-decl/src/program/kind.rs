@@ -37,3 +37,11 @@ pub enum Naming {}
 pub enum Observed {}
 /// Listed in `effects`: a message the program sends.
 pub enum Effect {}
+/// A declared domain ability set.
+pub enum AbilitySet {}
+/// A declared branch protection rule.
+pub enum Branch {}
+/// A declared branch publication policy.
+pub enum Policy {}
+/// A pure host-bound answer check or side binding.
+pub enum Binding {}

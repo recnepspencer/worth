@@ -18,13 +18,13 @@ pub struct PlacedAt {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "assembly.placed", question = PlacedAt, publishes = Container::SIZE, output = u64, reads(PlacedPath::ROOT))]
+#[worth(name = "assembly.placed", question = PlacedAt, publishes = Container::SIZE, output = u64, reads(PlacedPath::ROOT), memo = none)]
 pub struct Placed;
 
 pub(super) fn counting(home: HomeBuilder<Assembly>) -> HomeBuilder<Assembly> {
     home.recipe::<Placed>(|reads, asked| {
-        let probe = IndexProbe::overlapping_in(asked.root, area(asked.at))?;
-        let (rows, _) = reads.settled::<ProjectedAreas>(&probe)?.into_parts();
+        let probe = (asked.root, area(asked.at));
+        let (rows, _) = reads.settled::<ProjectedAreas>(probe)?.into_parts();
         Ok(worth_id::usize_to_u64(rows.len()))
     })
 }

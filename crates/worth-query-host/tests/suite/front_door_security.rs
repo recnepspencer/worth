@@ -158,7 +158,7 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
             ),
         ),
         FrontDoorOp::HomeRows => {
-            outcome(session.record::<Unit>(&[worth_query_decl::Value::text("mm")]))
+            outcome(session.record::<Unit>(&worth_query_decl::BoundedString::new("mm").unwrap()))
         }
         FrontDoorOp::Governance => outcome(
             home.govern(|tx| tx.set_principal(b"late", true))

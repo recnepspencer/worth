@@ -14,9 +14,10 @@ use std::sync::Arc;
 use worth_authz::{RowFilter, RowRef};
 use worth_exec::{ChargedBytes, Work};
 use worth_id::{usize_to_u64, EntityId, SchemaAspectId};
+use worth_query_decl::lowering::Comparison;
 use worth_query_decl::{
     lowering::ParamOp, lowering::QueryAccess, lowering::QueryAuthority, lowering::QueryDecl,
-    lowering::QueryParam, Comparison,
+    lowering::QueryParam,
 };
 use worth_relational::{OrderedRows, OrderedScan, ReadView, WatchFootprint};
 

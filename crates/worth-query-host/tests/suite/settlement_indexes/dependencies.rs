@@ -20,10 +20,10 @@ pub struct Change {}
 worth_program! {
     pub struct Calendar;
     name:"calendar",
-    entities:[Track,Span],
-    indexes:[Windows],
-    actions:[Change],
-    producers:[Length,Allocate,Count],
+
+
+
+    declare: [Windows, Track,Span, Length,Allocate,Count, Change],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -44,7 +44,7 @@ fn calendar() -> Session<Calendar> {
             Ok(length)
         })
         .produce::<Count>(|reads, id| {
-            let hits = reads.probe::<Windows>(id, &IndexProbe::Stab(Value::Int(7)))?;
+            let hits = reads.probe::<Windows>(id, 7)?;
             // A later wake must not mask an early read of the empty partition.
             assert_eq!(hits.len(), 1);
             Ok(hits.len() as u64)
@@ -73,15 +73,10 @@ fn scalar_feeds_an_unranked_writer_before_the_index_is_read() {
     s.act(Run::fresh(s.principal(), Change {}), |d, _| d.delete(track))
         .and_then(Acted::executed)
         .unwrap();
-    assert!(s
-        .pin()
-        .unwrap()
-        .probe::<Windows>(&IndexProbe::Stab(Value::Int(7)))
-        .unwrap()
-        .is_empty());
+    assert!(s.pin().unwrap().probe::<Windows>(7).unwrap().is_empty());
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "authored.booking_starts", on = Booking, ordered(start))]
 pub struct BookingStarts;
 
@@ -104,10 +99,10 @@ pub struct ChangeAuthored {}
 worth_program! {
     pub struct AuthoredIndexed;
     name:"authored_indexed",
-    entities:[Track,Booking,Span],
-    indexes:[BookingStarts,Windows],
-    actions:[ChangeAuthored],
-    producers:[BookingLength,AllocateFromBooking,CountSpans],
+
+
+
+    declare: [BookingStarts,Windows, Track,Booking,Span, BookingLength,AllocateFromBooking,CountSpans, ChangeAuthored],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -136,7 +131,7 @@ fn authored_indexed_child_scalar_feeds_an_unranked_emitter() {
             Ok(length)
         })
         .produce::<CountSpans>(|reads, id| {
-            let hits = reads.probe::<Windows>(id, &IndexProbe::Stab(Value::Int(12)))?;
+            let hits = reads.probe::<Windows>(id, 12)?;
             assert_eq!(hits.len(), 1);
             Ok(hits.len() as u64)
         })
@@ -165,13 +160,11 @@ fn an_early_probe_sees_later_stage_spans_only_from_lower_ranks() {
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
     let home = Home::<Timetable>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
         .footprint(Booking::POSITION, |rank| {
-            worth_query_decl::Footprint::Keys(vec![rank])
+            worth_query_decl::lowering::Footprint::Keys(vec![rank])
         })
         .produce::<Early>(|r, id| {
             let track = r.read_field(id, Booking::TRACK)?;
-            let hits = r
-                .earlier()
-                .probe::<Windows>(track, &IndexProbe::Stab(Value::Int(5)))?;
+            let hits = r.earlier().probe::<Windows>(track, 5)?;
             let mut total = 0;
             for span in hits {
                 total += r.earlier().read_field(span, Span::LABEL)?;

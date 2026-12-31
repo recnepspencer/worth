@@ -7,10 +7,12 @@
 
 use std::num::NonZeroU8;
 
+use worth_query_decl::lowering::{
+    ApprovalRule, ApprovalTrigger, BranchPolicyDecl, WorthBranchPolicy,
+};
 use worth_query_decl::{
-    worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
-    BranchPolicyDecl, EntityRef, QuorumExpr, RebacPolicy, ScopeKey, WorthAction, WorthBranch,
-    WorthBranchPolicy, WorthEntity,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy,
+    ScopeKey, WorthAction, WorthBranch, WorthEntity,
 };
 use worth_query_host::{
     Acted, ApprovalDigest, ApprovalDiscard, BranchId, CursorKey, Error, GrantTarget, Home,
@@ -41,6 +43,14 @@ const REVIEWED: ApprovalRule = ApprovalRule::new(
 
 pub struct Triage;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Triage {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Triage {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("desk.triage", &[], &[REVIEWED]);
 }
@@ -51,7 +61,9 @@ pub struct Main;
 
 worth_program! {
     pub struct Desk;
-    name: "desk", entities: [Ticket], actions: [File], branches: [Main], policies: [Triage],
+    name: "desk",
+
+    declare: [Triage, Main, Ticket, File],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

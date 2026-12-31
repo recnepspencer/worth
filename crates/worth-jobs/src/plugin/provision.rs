@@ -2,7 +2,8 @@
 //! homes, its grants, and its workload's registration and retirement.
 use std::time::Duration;
 
-use worth_query_decl::{Derivation, EntityId, Rights};
+use worth_query_decl::lowering::Derivation;
+use worth_query_decl::{EntityId, Rights};
 use worth_query_host::{Domain, Grant, Home, HomeId};
 use worth_sso::{IdentityHome, WorkloadKind, WorkloadSpec};
 

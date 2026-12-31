@@ -1,4 +1,5 @@
 use worth_query_decl::{BoundedString, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthEntity};
+use worth_query_decl::lowering::{WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthEntity};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
 #[worth(name = "acme.face_roles")]

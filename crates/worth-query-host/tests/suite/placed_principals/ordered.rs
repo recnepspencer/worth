@@ -2,7 +2,7 @@
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, RebacPolicy, ScopeKey, WorthAction, WorthEntity,
-    WorthManagedIndex, WorthQuery,
+    WorthIndex, WorthQuery,
 };
 use worth_query_host::{Acted, GrantTarget, Home, RamDisk, RamMedia, Run, SnapshotRead};
 
@@ -15,7 +15,7 @@ pub struct Member {
     pub rank: i64,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "directory.by_code", on = Member, ordered(code))]
 pub struct ByCode;
 
@@ -32,10 +32,10 @@ pub struct Place {}
 worth_program! {
     pub struct Directory;
     name: "directory",
-    entities: [Member],
-    indexes: [ByCode],
-    queries: [MembersByCode],
-    actions: [Place],
+
+
+
+    declare: [ByCode, Member, Place, MembersByCode],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

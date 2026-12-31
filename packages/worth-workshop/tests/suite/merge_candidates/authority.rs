@@ -29,7 +29,7 @@ fn only_the_issuing_review_actor_and_exact_heads_can_use_choices() -> Test {
     stale(foreign.ref_transaction()?.land(res.clone(), None));
     let tagged = b
         .ref_transaction()?
-        .tag(1, None, worth_query_decl::RefOrigin::LandedCommit);
+        .tag(1, None, worth_query_host::RefOrigin::LandedCommit);
     stale(tagged.land(res.clone(), None));
     let saved = b.save_merge_review_choices(&res)?;
     stale(saved.chosen(field));

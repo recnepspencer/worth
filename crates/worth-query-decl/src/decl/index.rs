@@ -284,12 +284,15 @@ impl IndexDecl {
 // v2-guard: law-trait
 pub trait WorthIndex: 'static {
     type On: WorthRow;
+    type Probe;
     const INDEX: IndexDecl;
+    #[doc(hidden)]
+    fn lower_probe(probe: Self::Probe) -> Result<crate::probe::RawIndexProbe, Error>;
 }
 
 /// The typed class link generated on a co-disclosed child.
 // v2-guard: law-trait
-pub trait ClassChild: crate::WorthEntity {
-    type Owner: crate::WorthEntity;
+pub trait ClassChild: crate::decl::WorthEntity {
+    type Owner: crate::decl::WorthEntity;
     const VIA: u16;
 }

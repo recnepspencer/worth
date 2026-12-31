@@ -2,8 +2,8 @@ use crate::suite::fixture::{config, grant, principal, EDITOR, OWNER, SCOPE, VIEW
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityId, EntityRef, IndexProbe, RebacPolicy, SpatialBox,
-    WorthAction, WorthBinaryValue, WorthEntity, WorthMultikeyIndex, WorthProducer, WorthProjection,
+    worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, SpatialBox, WorthAction,
+    WorthBinaryValue, WorthEntity, WorthProjection,
 };
 use worth_query_host::Stop;
 use worth_query_host::{
@@ -52,8 +52,10 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Stockroom;
-    name: "stockroom", entities: [Item], relations: [KitLine], actions: [Edit],
-    recipes: [Codes], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    name: "stockroom",
+
+    declare: [Item, Edit, Codes, KitLine],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 fn open(disk: &RamDisk) -> Home<Stockroom> {

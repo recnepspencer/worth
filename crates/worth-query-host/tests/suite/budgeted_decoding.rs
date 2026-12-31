@@ -7,10 +7,11 @@
 //! integer's limbs are bounded by their bytes, so a large manifest of them
 //! is written, read and reopened like any other.
 
+use worth_query_decl::lowering::{ChangedKey, ValueError, WorthInvariant};
 use worth_query_decl::{
     lowering::ColumnReader, lowering::ColumnWriter, lowering::TypeFingerprint, worth_program,
-    BigInt, BranchAuthorization, ChangedKey, EntityRef, RebacPolicy, Scope, ScopeRows, ValueError,
-    Violation, WorthAction, WorthBinaryValue, WorthEntity, WorthInvariant,
+    BigInt, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeRows, Violation, WorthAction,
+    WorthBinaryValue, WorthEntity,
 };
 use worth_query_host::{
     Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
@@ -101,6 +102,14 @@ pub struct Release {
 /// No scrawl nests past 1000 levels.
 pub struct OutlineDepth;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for OutlineDepth {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for OutlineDepth {
     const NAME: &'static str = "sketch.outline_depth";
     type Entity = Sketch;
@@ -127,9 +136,9 @@ worth_program! {
     pub struct Sketching;
     name: "sketch.core",
     version: 1,
-    entities: [Sketch, Release],
-    rules: [OutlineDepth],
-    actions: [Draw],
+
+
+    declare: [OutlineDepth, Sketch, Release, Draw],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

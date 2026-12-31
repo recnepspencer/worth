@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
-    WorthAction, WorthEntity, WorthManagedIndex, WorthMultikeyIndex, WorthProjection, WorthQuery,
+    WorthAction, WorthEntity, WorthIndex, WorthProjection, WorthQuery,
 };
 use worth_query_host::{
     Acted, Draft, Error, GrantTarget, Home, Pace, QueryPlan, RamDisk, RamMedia, Run, Session, Side,
@@ -47,11 +47,11 @@ pub struct Ranked {
 #[worth(name = "twin.edit", writes(Item, Links))]
 pub struct Edit {}
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "twin.codes", on = Item, ordered(code))]
 pub struct Codes;
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "twin.text", on = Item, bm25(body))]
 pub struct Text;
 
@@ -76,11 +76,11 @@ pub struct Everything;
 worth_program! {
     pub struct Twin;
     name: "twin.core",
-    entities: [Item],
-    relations: [Links],
-    queries: [InCodes, FromCode, Everything],
-    indexes: [Codes, Text],
-    actions: [Edit],
+
+
+
+
+    declare: [Codes, Text, Item, Edit, InCodes, FromCode, Everything, Links],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

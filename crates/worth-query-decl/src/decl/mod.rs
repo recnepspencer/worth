@@ -20,6 +20,7 @@ pub use read::{ProducerRef, Read};
 mod producer;
 mod reduction;
 pub use reduction::ReductionDecl;
+pub(crate) use reduction::ReductionLaw;
 mod projection;
 mod query;
 mod record;
@@ -30,8 +31,8 @@ mod written;
 pub(crate) use ability::check_ability_sets;
 pub use ability::{AbilitySetDecl, WorthAbilities};
 pub use action::{
-    ActionDecl, ActionWrite, Approves, Composes, EffectPosture, Latest, Reads, Reviewed,
-    WorthAction, WorthApprovalCase, WritableField, Writes, WritesField,
+    ActionDecl, ActionWrite, Composes, Latest, Reads, Reviewed, WorthAction, WorthApprovalCase,
+    WritableField, Writes, WritesField,
 };
 pub use approval::{ApprovalRule, ApprovalTrigger};
 pub(crate) use branch::{check_branch_rules, protection_for};

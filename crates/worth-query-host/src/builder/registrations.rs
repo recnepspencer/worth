@@ -26,11 +26,11 @@ registrations! {
             + 'static,
     ) -> Self
     where
-        W: worth_query_decl::WorthPathProducer<
-            Row: worth_query_decl::WorthSettledRow<Detail = worth_query_decl::NoDetail>,
+        W: worth_query_decl::lowering::WorthPathProducer<
+            Row: worth_query_decl::lowering::WorthSettledRow<Detail = worth_query_decl::lowering::NoDetail>,
         >,
-        P: Declares<worth_query_decl::PathProducer, W>
-            + Declares<worth_query_decl::Settled, W::Row>
+        P: Declares<worth_query_decl::lowering::PathProducer, W>
+            + Declares<worth_query_decl::lowering::Settled, W::Row>
             + Declares<Entity, W::Step>,
     {
         self.bindings().settlement.paths::<W>(decide);
@@ -89,8 +89,8 @@ registrations! {
 
     /// Install a declared release for commit-time settlement on every subject.
     #[must_use]
-    pub fn fold<F:worth_query_decl::WorthFold<Audience=worth_query_decl::lowering::ReleasedFold>>(mut self)->Self
-    where P:Declares<worth_query_decl::Fold,F> {
+    pub fn fold<F:worth_query_decl::lowering::WorthFold<Audience=worth_query_decl::lowering::ReleasedFold>>(mut self)->Self
+    where P:Declares<worth_query_decl::lowering::Fold,F> {
         self.bindings().settlement.fold::<F>();
         self
     }
@@ -107,7 +107,7 @@ registrations! {
             + 'static,
     ) -> Self
     where
-        W: worth_query_decl::SettledProducer<Door = worth_query_decl::lowering::Scalar>,
+        W: worth_query_decl::lowering::SettledProducer<Door = worth_query_decl::lowering::Scalar>,
         P: Declares<Producer, W> + Declares<Entity, <W::Subject as WorthSubject>::Input>,
     {
         self.bindings().settlement.register::<W>(produce);
@@ -118,7 +118,7 @@ registrations! {
     /// receives only its canonical input and the invoking settlement's work.
     /// Return deterministic refusals in Q::Output. A stop never supplies a value.
     #[must_use]
-    pub fn shared_eval<Q: worth_query_decl::WorthShared>(
+    pub fn shared_eval<Q: worth_query_decl::lowering::WorthShared>(
         mut self, evaluate: fn(&Q, &crate::Work) -> Result<Q::Output, ProducerStop>,
     ) -> Self {
         self.bindings().settlement.register_shared::<Q>(evaluate);
@@ -140,7 +140,7 @@ registrations! {
             + 'static,
     ) -> Self
     where
-        W: worth_query_decl::SettledProducer<Door = worth_query_decl::lowering::RowWriter>,
+        W: worth_query_decl::lowering::SettledProducer<Door = worth_query_decl::lowering::RowWriter>,
         P: Declares<Producer, W> + Declares<Entity, <W::Subject as WorthSubject>::Input>,
     {
         self.bindings().settlement
@@ -149,13 +149,13 @@ registrations! {
     }
 
     /// Install the producer for one action's declared approval case.
-    /// The callback receives only the declared reads, subject and canonical input.
+    /// The callback receives only the declared reads, typed subject and canonical input.
     #[must_use]
     pub fn approval_case<A: Approves>(
         mut self,
         produce: impl for<'read> Fn(
             &crate::Confined<'read, P, A::Case>,
-            worth_query_decl::EntityId,
+            worth_query_decl::EntityRef<<A::Case as WorthApprovalCase>::Subject>,
             &A,
         ) -> Result<crate::CaseOutput<'read, <A::Case as WorthApprovalCase>::Output>, Error>
             + Send + Sync + 'static,
@@ -179,7 +179,9 @@ registrations! {
                 view: view.with_deadlines(None),
             };
             crate::PinnedSnapshot::<P>::side(core, fenced, view.audience().into())
-                .evaluate_case(decl, action, slots, seal, |reads, id| produce(reads, id, &input))
+                .evaluate_case::<A::Case>(decl, action, slots, seal, |reads, subject| {
+                    produce(reads, subject, &input)
+                })
         });
         if cases.producers.insert(name, (A::ACTION, run)).is_some() {
             cases.invalid = Some(name);
@@ -200,7 +202,7 @@ registrations! {
     pub fn admit_answer<A>(
         mut self,
         check: impl Fn(
-                &worth_query_decl::QuestionOf<A>,
+                &worth_query_decl::lowering::QuestionOf<A>,
                 &A::Value,
                 &crate::UploadedParts<'_, A>,
                 &crate::Work,
@@ -210,7 +212,7 @@ registrations! {
             + 'static,
     ) -> Self
     where
-        A: worth_query_decl::WorthAnswer,
+        A: worth_query_decl::lowering::WorthAnswer,
         P: Declares<Entity, A>,
     {
         self.bindings().installed.answers.register::<A>(check);
@@ -228,7 +230,7 @@ registrations! {
         handler: impl Fn(&mut Draft<'_, P, A>, &Occurrence) -> Result<(), Error> + Send + Sync + 'static,
     ) -> Self
     where
-        A: WorthAction<Basis = worth_query_decl::Latest>,
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>,
         P: Declares<Action, A> + 'static,
     {
         self.bindings().schedules.register::<P, A>(handler);

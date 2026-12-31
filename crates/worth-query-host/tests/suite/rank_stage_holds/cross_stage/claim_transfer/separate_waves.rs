@@ -17,12 +17,11 @@ pub struct Brace {}
 worth_program! {
     pub struct Mounting;
     name:"assembly.mounting",
-    entities:[Frame,Member,Stud],
-    relations:[Stay],
-    actions:[Edit,Brace],
-    producers:[Mount],
-    queries:[Studs],
-    naming:[AssemblyNames],
+
+
+
+
+    declare: [Frame,Member,Stud, Mount, Edit,Brace, AssemblyNames, Studs, Stay],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -54,8 +54,7 @@ impl Handing {
     fn evaluate(
         reads: &Confined<'_, Relay, Self>,
         handoff: &EntityRef<Handoff>,
-    ) -> Result<PoRef, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
-    {
+    ) -> Result<PoRef, worth_query_host::Demanded> {
         let handoff = *handoff;
         let number = reads.field(handoff, Handoff::NUMBER)?.present();
         let number = number.ok_or(worth_query_host::Error::NotFound(handoff.id()))?;
@@ -86,12 +85,11 @@ worth_program! {
     pub struct Relay;
     name: "relay",
     version: 1,
-    entities: [Parcel, Handoff, Synced],
-    records: [JobRun, PluginRecord],
-    queries: [Parcels, Syncs],
-    actions: [Ship, Receive],
-    recipes: [Handing],
-    effects: [JobDispatch<ReviewedSync>],
+
+
+
+
+    declare: [Parcels, Syncs, JobRun, PluginRecord, JobDispatch<ReviewedSync>, Parcel, Handoff, Synced, Handing, Ship, Receive],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -1,6 +1,6 @@
 use super::*;
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
-use worth_query_decl::PersistentNameId;
+use worth_query_decl::lowering::PersistentNameId;
 use worth_query_host::{Confined, RawBytes};
 
 /// The rows a stored name leads to.
@@ -15,7 +15,7 @@ pub enum Lead {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "storage.locate", question = Lead, output = RawBytes, reads(Parcel::SHELF))]
+#[worth(name = "storage.locate", question = Lead, output = RawBytes, reads(Parcel::SHELF), memo = none)]
 pub struct Locate;
 
 /// The ids of `rows`, in order.

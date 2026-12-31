@@ -118,10 +118,11 @@ pub struct Ship {}
 worth_program! {
     pub struct Shipping;
     name:"shipping.core",
-    entities:[Account,Order,Package,Manifest],
-    relations:[Next,Contains,Note,Reserved,Destination,BillTo],
-    actions:[Ship], producers:[Pack,Contents,Total], queries:[Packages], naming:[Names],
-    branches:[protection::Release], policies:[protection::Review],
+
+
+
+
+    declare: [protection::Review, protection::Release, Account,Order,Package,Manifest, Pack,Contents,Total, Ship, Names, Packages, Next,Contains,Note,Reserved,Destination,BillTo],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

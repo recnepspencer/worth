@@ -2,9 +2,11 @@
 //! own relations and entities.
 
 use super::assemble::Catalog;
+use crate::invariant::BranchGateDecl;
+use crate::invariant::EdgeDirection;
 use crate::{
     decl::RowScope, invariant::FollowDecl, invariant::FollowHop, invariant::MAX_FOLLOW_HOPS,
-    row::FieldDecl, BranchGateDecl, EdgeDirection, Error,
+    row::FieldDecl, Error,
 };
 
 pub(super) const RESHAPED: &str =

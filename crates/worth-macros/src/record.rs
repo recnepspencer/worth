@@ -17,11 +17,11 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let name = attrs.name("acme.account.frozen")?;
     let version = attrs.version()?;
     let ident = &input.ident;
-    let indexes = field_index::take(&name, &mut fields, false)?.builder();
+    let indexes = field_index::take(&name, &mut fields, None)?.builder();
     let row = emit_row(ident, &name, version, &mut fields, false)?;
     let mut owned = false;
     let mut expiring: Option<Option<u64>> = None;
-    let (placement, aspect) = match attrs.take("aspect_of")? {
+    let (placement, aspect, key_ty, encode_key) = match attrs.take("aspect_of")? {
         Some(entry) => {
             for extra in ["scope", "key", "access", "expiring", "ttl_secs"] {
                 if let Some(extra) = attrs.take(extra)? {
@@ -33,8 +33,10 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             }
             let of = entry.path()?;
             (
-                quote!(aspect(NAME, VERSION, <#of as ::worth_query_decl::WorthRow>::ROW_NAME)),
-                quote!(impl ::worth_query_decl::WorthAspect for #ident { type Of = #of; }),
+                quote!(aspect(NAME, VERSION, <#of as ::worth_query_decl::lowering::WorthRow>::ROW_NAME)),
+                quote!(impl ::worth_query_decl::lowering::WorthAspect for #ident { type Of = #of; }),
+                quote!(()),
+                quote!(::core::result::Result::Ok(::std::vec::Vec::new())),
             )
         }
         None => {
@@ -44,14 +46,44 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             let key = attrs.take("key")?.ok_or_else(|| {
                 Error::new(attrs.span(), "a keyed record names its key: add `key(field, ...)`, or `aspect_of = Entity` for an aspect")
             })?;
-            let indexes = key
-                .names()?
+            let key_names = key.names()?;
+            let indexes = key_names
                 .iter()
                 .map(|name| position(&fields, name))
                 .collect::<Result<Vec<_>>>()?;
+            let key_types: Vec<_> = indexes
+                .iter()
+                .map(|&idx| {
+                    fields
+                        .get(usize::from(idx))
+                        .map(|f| f.ty.clone())
+                        .ok_or_else(|| Error::new(key.span(), "invalid key field"))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let (key_ty, encode_key) = match key_types.as_slice() {
+                [single] => (
+                    quote!(#single),
+                    quote!(::core::result::Result::Ok(::std::vec![
+                        ::worth_query_decl::lowering::FieldType::to_value(
+                            ::core::clone::Clone::clone(key)
+                        )?
+                    ])),
+                ),
+                many => {
+                    let tuple_idx: Vec<_> = (0..many.len()).map(syn::Index::from).collect();
+                    (
+                        quote!((#(#many),*)),
+                        quote!(::core::result::Result::Ok(::std::vec![
+                            #(::worth_query_decl::lowering::FieldType::to_value(::core::clone::Clone::clone(&key.#tuple_idx))?),*
+                        ])),
+                    )
+                }
+            };
             (
                 quote!(keyed(NAME, VERSION, #scope, &[#(#indexes),*])),
                 TokenStream::new(),
+                key_ty,
+                encode_key,
             )
         }
     };
@@ -67,18 +99,22 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     };
     Ok(quote! {
         #row
-        impl ::worth_query_decl::WorthRecord for #ident {
+        impl ::worth_query_decl::lowering::WorthRecord for #ident {
             const RECORD: ::worth_query_decl::lowering::RecordDecl = {
-                const NAME: &str = <#ident as ::worth_query_decl::WorthRow>::ROW_NAME;
-                const VERSION: u16 = <#ident as ::worth_query_decl::WorthRow>::VERSION;
+                const NAME: &str = <#ident as ::worth_query_decl::lowering::WorthRow>::ROW_NAME;
+                const VERSION: u16 = <#ident as ::worth_query_decl::lowering::WorthRow>::VERSION;
                 ::worth_query_decl::lowering::RecordDecl::#placement
-                    .fields(<#ident as ::worth_query_decl::WorthRow>::FIELDS)
+                    .fields(<#ident as ::worth_query_decl::lowering::WorthRow>::FIELDS)
                     #narrowed
                     #expiry_call
                     #indexes
             };
+            type Key = #key_ty;
             type Access = ::worth_query_decl::lowering::#access;
             type Expiry = ::worth_query_decl::lowering::#expiry_ty;
+            fn encode_record_key(key: &Self::Key) -> ::core::result::Result<::std::vec::Vec<::worth_query_decl::lowering::Value>, ::worth_query_decl::Error> {
+                #encode_key
+            }
         }
         #aspect
     })

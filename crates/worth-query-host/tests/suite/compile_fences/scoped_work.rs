@@ -1,6 +1,7 @@
 //! The lawful uses beside the fences on lent work, questions and counters.
 use super::declared::*;
-use worth_query_decl::{Answer, EntityRef, NoRefusal};
+use worth_query_decl::lowering::NoRefusal;
+use worth_query_decl::{Answer, EntityRef};
 use worth_query_host::{
     ChargedBytes, Confined, Demanded, Diagnostics, Error, Home, JobContext, PinnedSnapshot,
     PreviewSnapshot, ProducerReads, ProducerStats, ProducerStop,

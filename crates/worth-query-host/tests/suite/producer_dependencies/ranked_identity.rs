@@ -4,7 +4,8 @@
 
 use super::super::fixture::config;
 use super::nominal_identity::{Card, Drawer};
-use worth_query_decl::{worth_program, BranchAuthorization, Footprint, RebacPolicy, WorthProducer};
+use worth_query_decl::lowering::Footprint;
+use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthProducer};
 use worth_query_host::{Error, Home, HomeBuilder, RamDisk, RamMedia};
 
 #[derive(WorthProducer)]
@@ -18,8 +19,9 @@ pub struct Place;
 worth_program! {
     pub struct Plan;
     name: "plan.program",
-    entities: [Drawer, Card],
-    producers: [Extent, Place],
+
+
+    declare: [Drawer, Card, Extent, Place],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -93,8 +95,9 @@ pub struct Audit;
 worth_program! {
     pub struct Siblings;
     name: "plan.siblings",
-    entities: [Drawer, Card],
-    producers: [Audit, Extent],
+
+
+    declare: [Drawer, Card, Audit, Extent],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

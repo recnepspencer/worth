@@ -13,7 +13,7 @@ use worth_query_decl::{
     RebacPolicy, ScopeKey, WorthAction, WorthEntity, WorthQuery,
 };
 
-use crate::erp::{ErpHandoff, ErpPrices, ErpShipments, ErpSync, SyncPurchaseOrderToErp};
+use crate::erp::{AdmitAck, ErpHandoff, ErpPrices, ErpShipments, ErpSync, SyncPurchaseOrderToErp};
 use crate::gate::{Main, PriceReview};
 
 /// The scope every order is keyed in.
@@ -67,7 +67,7 @@ pub struct PurchaseOrder {
 #[derive(WorthEntity)]
 #[worth(name = "workshop.po_line")]
 pub struct PoLine {
-    #[worth(link = LineOf)]
+    #[worth(fk(name = "workshop.line_of", cross_context, handle = LineOf))]
     pub po: EntityRef<PurchaseOrder>,
     pub number: u64,
     pub line: u64,
@@ -78,10 +78,6 @@ pub struct PoLine {
     #[worth(derived = "quantity * unit_price_cents")]
     pub line_total_cents: i64,
 }
-
-#[derive(worth_query_decl::WorthRelation)]
-#[worth(name = "workshop.line_of", from = PoLine, to = PurchaseOrder, max_out = 1, cross_context)]
-pub struct LineOf;
 
 #[derive(WorthQuery)]
 #[worth(name = "workshop.purchase_orders", from = PurchaseOrder, ability = Read, order_by(number))]
@@ -165,18 +161,14 @@ worth_program! {
     pub struct Workshop;
     name: "workshop",
     version: 1,
-    entities: [PurchaseOrder, PoLine, ErpSync],
-    relations: [LineOf],
-    records: [JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
-    queries: [PurchaseOrders, PoLines, ErpSyncs],
-    actions: [
+    declare: [
+        PurchaseOrder, PoLine, ErpSync,
+        JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply,
+        PurchaseOrders, PoLines, ErpSyncs,
         DraftOrder, SubmitOrder, ShipmentUpdate, SupplierPrice, AcceptPrice, RevisePrice,
-        AppendWebhook
-    ],
-    recipes: [ErpHandoff],
-    branches: [Main],
-    policies: [PriceReview],
-    effects: [
+        AppendWebhook,
+        ErpHandoff, AdmitAck,
+        Main, PriceReview,
         JobDispatch<SyncPurchaseOrderToErp>,
         InboxDelivery<ErpShipments>, InboxDelivery<ErpPrices>,
     ],

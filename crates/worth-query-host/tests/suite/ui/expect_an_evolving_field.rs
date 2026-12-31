@@ -1,7 +1,5 @@
-use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
-    WorthEntity,
-};
+use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity};
+use worth_query_decl::lowering::{WorthAction, WorthEntity};
 use worth_query_host::{Draft, Error};
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
@@ -26,8 +24,9 @@ pub struct Change {}
 worth_program! {
     pub struct Records;
     name: "expect.records",
-    entities: [Row],
-    actions: [Change],
+
+    
+    declare: [Row, Change],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -1,4 +1,5 @@
-use worth_query_decl::{ExactSum, FoldLaw, WorthFold, WorthEntity};
+use worth_query_decl::{ExactSum, WorthFold, WorthEntity};
+use worth_query_decl::lowering::{FoldLaw, WorthFold, WorthEntity};
 use std::collections::BTreeSet;
 
 #[derive(WorthEntity)]

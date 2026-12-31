@@ -5,10 +5,10 @@
 
 use std::sync::{Arc, Mutex};
 
+use worth_query_decl::lowering::{Declares, Entity, NoRefusal, Producer, Query, WorthRecipe};
 use worth_query_decl::{
-    lowering::Uses, worth_program, BranchAuthorization, Declares, Entity, EntityId, EntityRef,
-    NoRefusal, Producer, Query, RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity,
-    WorthProgram, WorthProjection, WorthQuery, WorthRecipe,
+    lowering::Uses, worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthProgram, WorthProjection, WorthQuery,
 };
 use worth_query_host::{
     Acted, BranchId, Confined, Demanded, Error, Home, HomeBuilder, HomeConfig, Media, MemoBudget,
@@ -57,15 +57,15 @@ pub enum Rendering {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "press.render", question = Rendering, output = Sheet, reads(Plate::SIZE))]
+#[worth(name = "press.render", question = Rendering, output = Sheet, reads(Plate::SIZE), memo = none)]
 pub struct Render;
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "press.render", version = 2, question = Rendering, output = Sheet, reads(Plate::SIZE))]
+#[worth(name = "press.render", version = 2, question = Rendering, output = Sheet, reads(Plate::SIZE), memo = none)]
 pub struct RevisedRender;
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "press.weigh", question = EntityRef<Plate>, output = i64, reads(Plate::SIZE))]
+#[worth(name = "press.weigh", question = EntityRef<Plate>, output = i64, reads(Plate::SIZE), memo = none)]
 pub struct Weigh;
 
 /// What a quote adds up.
@@ -125,7 +125,7 @@ pub struct Engraving {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "press.engrave", question = Engraving, publishes = Plate::SIZE, output = Sheet, reads(Plate::SIZE))]
+#[worth(name = "press.engrave", question = Engraving, publishes = Plate::SIZE, output = Sheet, reads(Plate::SIZE), memo = none)]
 pub struct Engrave;
 
 /// What a quote makes of a rendered sheet.
@@ -147,12 +147,13 @@ trait Floor: WorthProgram {
 macro_rules! press {
     ($program:ident, $version:literal, $render:ident, $quote:ident, $sheet:expr) => {
         worth_program! {
-            pub struct $program;
-            name: "press.floor", version: $version,
-            entities: [Plate], actions: [Cut], queries: [Sized],
-            recipes: [$render, $quote, Weigh, Total, Engrave],
-            authorization: BranchAuthorization::all_from(RebacPolicy::new()),
-        }
+                pub struct $program;
+                name: "press.floor", version: $version,
+
+
+        declare: [Plate, Cut, Sized, $render, $quote, Weigh, Total, Engrave],
+        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+            }
 
         impl Floor for $program {
             fn installed(home: HomeBuilder<Self>, ran: &Ran) -> HomeBuilder<Self> {
@@ -248,12 +249,18 @@ type Id = EntityRef<Plate>;
 /// Everything a step may examine in these tests.
 const WHOLE: MemoSweepLimits = MemoSweepLimits::new(1024, 1024);
 
-fn open<P: Floor>(disk: &RamDisk, config: HomeConfig) -> Home<P> {
+fn open<P: Floor>(disk: &RamDisk, config: HomeConfig) -> Home<P>
+where
+    P::Parts: worth_query_host::InstallParts<P>,
+{
     Ran::default().open(disk, config)
 }
 
 /// The home of `disk` closed and reopened with nothing of it in memory.
-fn cold<P: WorthProgram, Q: Floor>(disk: &RamDisk, home: Home<P>) -> Home<Q> {
+fn cold<P: WorthProgram, Q: Floor>(disk: &RamDisk, home: Home<P>) -> Home<Q>
+where
+    Q::Parts: worth_query_host::InstallParts<Q>,
+{
     Ran::default().cold(disk, home)
 }
 
@@ -267,7 +274,7 @@ fn cut<P, T>(
     mut write: impl FnMut(&mut worth_query_host::Draft<'_, P, Cut>) -> Result<T, Error>,
 ) -> T
 where
-    P: Declares<worth_query_decl::Action, Cut>,
+    P: Declares<worth_query_decl::lowering::Action, Cut>,
 {
     session.branches().switch(branch).unwrap();
     let done = session
@@ -281,7 +288,7 @@ where
 
 fn plates<P>(session: &Session<P>, count: i64) -> Vec<Id>
 where
-    P: Declares<worth_query_decl::Action, Cut> + Declares<Entity, Plate>,
+    P: Declares<worth_query_decl::lowering::Action, Cut> + Declares<Entity, Plate>,
 {
     cut(session, MAIN, |d| {
         (0..count).map(|size| d.insert(Plate { size })).collect()
@@ -308,11 +315,17 @@ fn step(rows_examined: usize, rows_retired: usize) -> MemoRetirement {
 struct Ran(Arc<Mutex<Vec<i64>>>);
 
 impl Ran {
-    fn open<P: Floor>(&self, disk: &RamDisk, config: HomeConfig) -> Home<P> {
+    fn open<P: Floor>(&self, disk: &RamDisk, config: HomeConfig) -> Home<P>
+    where
+        P::Parts: worth_query_host::InstallParts<P>,
+    {
         self.open_on(RamMedia::new(disk), config)
     }
 
-    fn open_on<P: Floor>(&self, media: impl Media + 'static, config: HomeConfig) -> Home<P> {
+    fn open_on<P: Floor>(&self, media: impl Media + 'static, config: HomeConfig) -> Home<P>
+    where
+        P::Parts: worth_query_host::InstallParts<P>,
+    {
         let config = config.storage(worth_query_host::StoragePolicy {
             max_commit_bytes: 64 << 20,
             ..Default::default()
@@ -321,7 +334,10 @@ impl Ran {
         home.open().unwrap().0
     }
 
-    fn cold<P: WorthProgram, Q: Floor>(&self, disk: &RamDisk, home: Home<P>) -> Home<Q> {
+    fn cold<P: WorthProgram, Q: Floor>(&self, disk: &RamDisk, home: Home<P>) -> Home<Q>
+    where
+        Q::Parts: worth_query_host::InstallParts<Q>,
+    {
         home.close().unwrap();
         drop(home);
         self.open(disk, config())

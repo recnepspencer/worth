@@ -8,35 +8,41 @@ use worth_home::ApprovalProposal;
 use worth_id::BranchMergePair;
 use worth_id::EntityId;
 use worth_merge::ApprovalDigest;
-use worth_query_decl::{lowering::ActionDecl, Action, Approves, Declares, WorthAction, WorthRow};
+use worth_query_decl::lowering::{
+    Action, Approves, Declares, WorthAction, WorthApprovalCase, WorthRow,
+};
+use worth_query_decl::{lowering::ActionDecl, EntityRef};
 use worth_relational::{ActionPlan as BoundAction, ApprovalOutcome};
 use worth_value::encode_column;
 
 impl<P: worth_query_decl::WorthProgram> Session<P> {
-    /// Bind the typed input to the subject on the current branch.
+    /// Bind the typed input to the typed subject on the current branch.
     #[inline]
     pub fn plan_action<A: Approves>(
         &self,
-        subject: impl Into<EntityId>,
+        subject: EntityRef<<A::Case as WorthApprovalCase>::Subject>,
         input: A,
     ) -> Result<ActionPlan<A>, Error>
     where
         P: Declares<Action, A>,
     {
-        self.inner.plan_action::<A>(subject.into(), input)
+        self.inner.plan_action::<A>(subject, input)
     }
     /// Review a declared action against the whole source contribution.
     /// The row is the anchor for the action's declared ability, if any.
     #[inline]
-    pub fn plan_branch_action<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
+    pub fn plan_branch_action<
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest> + WorthRow,
+    >(
         &self,
         source: crate::BranchId,
-        subject: impl Into<EntityId>,
+        subject: impl Into<A::Subject>,
         input: A,
         intent: &crate::BranchIntent,
     ) -> Result<ActionPlan<A>, Error>
     where
         P: Declares<Action, A>,
+        A::Subject: Into<EntityId>,
     {
         self.inner
             .plan_branch_action::<A>(source, subject.into(), input, intent)
@@ -59,7 +65,7 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
         self.inner.approval_readiness(proposal)
     }
     /// Cast a vote on the typed plan against the current authority.
-    pub fn approve<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
+    pub fn approve<A: WorthAction<Basis = worth_query_decl::lowering::Latest> + WorthRow>(
         &self,
         plan: &ActionPlan<A>,
     ) -> Result<Approval, Error>
@@ -73,14 +79,14 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
 impl crate::session::SessionCore {
     fn plan_action<A: Approves>(
         &self,
-        subject: EntityId,
+        subject: EntityRef<<A::Case as WorthApprovalCase>::Subject>,
         input: A,
     ) -> Result<ActionPlan<A>, Error> {
         self.core.require_open()?;
         let slots = input.into_slots()?;
-        let bound = self
-            .core
-            .bind_action(A::ACTION, subject, encode_column(&slots)?.as_bytes())?;
+        let bound =
+            self.core
+                .bind_action(A::ACTION, subject.id(), encode_column(&slots)?.as_bytes())?;
         let view = self
             .core
             .open_view(self.branch()?, self.reader(), None)?
@@ -94,13 +100,16 @@ impl crate::session::SessionCore {
         Ok(ActionPlan::new(subject, slots, bound, proposal))
     }
 
-    fn plan_branch_action<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
+    fn plan_branch_action<A: WorthAction<Basis = worth_query_decl::lowering::Latest> + WorthRow>(
         &self,
         source: crate::BranchId,
-        subject: EntityId,
+        subject: A::Subject,
         input: A,
         intent: &crate::BranchIntent,
-    ) -> Result<ActionPlan<A>, Error> {
+    ) -> Result<ActionPlan<A>, Error>
+    where
+        A::Subject: Copy + Into<EntityId>,
+    {
         if A::ACTION.approval_case().is_some() {
             return Err(Error::unsupported(
                 A::ACTION.name(),
@@ -110,9 +119,9 @@ impl crate::session::SessionCore {
         let target = self.branch()?;
         super::merges::require_review(&self.core, self.reader(), target, source)?;
         let slots = input.into_slots()?;
-        let bound = self
-            .core
-            .bind_action(A::ACTION, subject, encode_column(&slots)?.as_bytes())?;
+        let bound =
+            self.core
+                .bind_action(A::ACTION, subject.into(), encode_column(&slots)?.as_bytes())?;
         let (proposal, _) = self.core.rel.review_branch_action(
             BranchMergePair { target, source },
             self.reader(),

@@ -190,7 +190,7 @@ impl FieldDecl {
         self.derived
     }
 
-    /// The kind a [`crate::FormulaField`] evaluates to, when it is one: its
+    /// The kind a [`crate::field::FormulaField`] evaluates to, when it is one: its
     /// stored value is the formula's source text.
     pub const fn formula(&self) -> Option<ValueKind> {
         self.formula
@@ -323,6 +323,9 @@ pub trait WorthRow: Sized + 'static {
     const ROW_NAME: &'static str;
     const VERSION: u16;
     const FIELDS: &'static [FieldDecl];
+    /// Additional row names automatically written whenever a whole row of
+    /// this type is written (such as inline foreign-key relations).
+    const INLINE_WRITES: &'static [&'static str] = &[];
 
     /// One slot per declared field, in declaration order.
     fn into_slots(self) -> Result<Vec<Option<Value>>, Error>;

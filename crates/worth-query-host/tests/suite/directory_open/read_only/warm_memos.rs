@@ -6,9 +6,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use worth_query_decl::lowering::{Declares, Entity, NoRefusal, Producer, WorthRecipe};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Entity, EntityId, EntityRef, NoRefusal, Producer,
-    RebacPolicy, WorthProgram, WorthRecipe, WorthRelation,
+    worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthProgram,
 };
 use worth_query_host::{
     Acted, Error, GrantTarget, Home, HomeBuilder, IsolatedHome, PinnedSnapshot, Run, MAIN,
@@ -23,7 +23,7 @@ use super::{create, unchanged};
 
 /// The drive's own producer, revised.
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "drive.seen_size", version = 2, question = EntityRef<Doc>, output = i64, reads(Doc::SIZE))]
+#[worth(name = "drive.seen_size", version = 2, question = EntityRef<Doc>, output = i64, reads(Doc::SIZE), memo = none)]
 struct RevisedSize;
 
 worth_program! {
@@ -31,13 +31,12 @@ worth_program! {
     struct NextDrive;
     name: "drive.core",
     version: 2,
-    entities: [Folder, Doc],
-    relations: [FiledIn],
-    queries: [Docs],
-    actions: [DriveEdit],
-    recipes: [SeenSize],
+
+
+
+    declare: [Folder, Doc, DriveEdit, Docs, SeenSize, FiledIn],
     authorization: BranchAuthorization::all_from(
-        RebacPolicy::new().inherit_through(FiledIn::RELATION.kind())
+        RebacPolicy::new().inherit_through::<FiledIn>()
     ),
 }
 
@@ -46,13 +45,12 @@ worth_program! {
     struct RevisedDrive;
     name: "drive.core",
     version: 1,
-    entities: [Folder, Doc],
-    relations: [FiledIn],
-    queries: [Docs],
-    actions: [DriveEdit],
-    recipes: [RevisedSize],
+
+
+
+    declare: [Folder, Doc, DriveEdit, Docs, RevisedSize, FiledIn],
     authorization: BranchAuthorization::all_from(
-        RebacPolicy::new().inherit_through(FiledIn::RELATION.kind())
+        RebacPolicy::new().inherit_through::<FiledIn>()
     ),
 }
 
@@ -92,6 +90,7 @@ impl<P: WorthProgram + Declares<Entity, Doc>> Reopened<P> {
     fn of<W>(path: &Path, others: impl FnOnce(HomeBuilder<P>) -> HomeBuilder<P>) -> Self
     where
         P: Declares<Producer, W>,
+        P::Parts: worth_query_host::InstallParts<P>,
         W: WorthRecipe<Question = EntityRef<Doc>, Output = i64, Refusal = NoRefusal>,
     {
         let ran = Arc::new(AtomicU64::new(0));
@@ -221,6 +220,7 @@ fn answered<P, W>(
 ) -> Sized
 where
     P: WorthProgram + Declares<Entity, Doc> + Declares<Producer, W>,
+    P::Parts: worth_query_host::InstallParts<P>,
     W: WorthRecipe<Question = EntityRef<Doc>, Output = i64, Refusal = NoRefusal>,
 {
     let reader = Reopened::<P>::of::<W>(path, others);

@@ -148,7 +148,7 @@ fn display_question_rearms_a_carried_deadline_and_expires_once() {
     let (time, _home, s) = world();
     let row = quote(&s, 8, Some(at(2)));
     let mut d = s.live_display().unwrap();
-    let mut q = DisplayQuestion::<Price>::new();
+    let mut q = DisplayQuestion::<Orders, Price>::new();
     let first = offered(&mut d);
     let mut launched = None;
     q.want(first.shown(), row, |ticket, price, stop| {
@@ -188,8 +188,8 @@ fn a_display_question_on_an_expired_offer_lets_the_display_renew() {
     let (time, _home, s) = world();
     let row = quote(&s, 8, Some(at(2)));
     let mut d = s.live_display().unwrap();
-    let mut held = DisplayQuestion::<Price>::new();
-    let mut late = DisplayQuestion::<Price>::new();
+    let mut held = DisplayQuestion::<Orders, Price>::new();
+    let mut late = DisplayQuestion::<Orders, Price>::new();
     let first = offered(&mut d);
     let mut launched = None;
     held.want(first.shown(), row, |ticket, _, stop| {

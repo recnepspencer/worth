@@ -23,8 +23,10 @@ pub struct Main;
 worth_program! {
     pub struct ProtectedDrive;
     name: "drive.protected",
-    entities: [Folder, Doc], relations: [FiledIn],
-    actions: [DriveEdit], branches: [Main],
+
+
+
+    declare: [Main, Folder, Doc, DriveEdit, FiledIn],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

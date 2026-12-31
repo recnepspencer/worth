@@ -40,7 +40,7 @@ pub(super) fn observe(floor: u64, min: [f64; 3], max: [f64; 3]) -> [(&'static st
             &[false, true],
             |v, &read| {
                 if read {
-                    Ok::<_, Error>(Some(v.probe::<Rooms>(&probe(1))?.len() as u64))
+                    Ok::<_, Error>(Some(v.probe::<Rooms>(probe(1))?.len() as u64))
                 } else {
                     Ok(None)
                 }
@@ -55,7 +55,7 @@ pub(super) fn observe(floor: u64, min: [f64; 3], max: [f64; 3]) -> [(&'static st
             },
         )
     });
-    let direct = s.pin().unwrap().probe::<Rooms>(&probe(1)).unwrap();
+    let direct = s.pin().unwrap().probe::<Rooms>(probe(1)).unwrap();
     let (answer, runs) = memo(&home, &s, 1);
     let wakes = calls.lock().unwrap().len() as u64;
     let meets = extent(1, [0.; 3], [10.; 3]).meets(extent(floor, min, max));

@@ -3,10 +3,10 @@
 //! counter step) are program nonces, which a restore re-applies even when
 //! it rewinds the records.
 use std::collections::{BTreeMap, BTreeSet};
-use worth_query_decl::WorthEffect;
+use worth_query_decl::lowering::WorthEffect;
 use worth_query_decl::{
-    lowering::SecretEnvelope, BoundedString, InlineBytes, Timestamp, Value, WorthBinaryValue,
-    WorthEntity, WorthQuery, WorthRecord,
+    lowering::SecretEnvelope, BoundedString, InlineBytes, Timestamp, WorthBinaryValue, WorthEntity,
+    WorthQuery, WorthRecord,
 };
 use worth_query_host::Error;
 
@@ -309,6 +309,15 @@ impl WorthEffect for ReconcileStanding {
     const OPERATION: u64 = 1;
 }
 
+impl worth_query_decl::__macro::WorthDeclaration for ReconcileStanding {
+    type Kind = worth_query_decl::lowering::Effect;
+    type Binding = worth_query_decl::__macro::ManualBound;
+    const ENTRY: worth_query_decl::__macro::ProgramEntry =
+        worth_query_decl::__macro::ProgramEntry::Effect(
+            worth_query_decl::lowering::EffectDecl::of::<Self>(),
+        );
+}
+
 /// One page of the latest signed revocation delta, replaced on each publish.
 // v2-guard: plain-data
 #[derive(Clone, Debug, WorthEntity)]
@@ -343,11 +352,11 @@ pub struct RevocationWatermark {
 #[worth(name = "worth.sso.all_watermarks", from = Watermark, ability = Read, order_by(epoch = desc), select(epoch))]
 pub(crate) struct AllWatermarks;
 
-/// The key of a record keyed by one byte string.
-pub(crate) fn key(bytes: &[u8]) -> Result<[Value; 1], Error> {
-    Ok([Value::Bytes(worth_value::RawBytes::try_new(bytes)?)])
+/// Typed inline-bytes key for records keyed by `InlineBytes<N>`.
+pub(crate) fn key<const N: usize>(raw: &[u8]) -> Result<InlineBytes<N>, Error> {
+    Ok(InlineBytes::new(raw)?)
 }
 
-pub(crate) fn bytes<const N: usize>(bytes: &[u8]) -> Result<InlineBytes<N>, Error> {
-    Ok(InlineBytes::new(bytes)?)
+pub(crate) fn bytes<const N: usize>(raw: &[u8]) -> Result<InlineBytes<N>, Error> {
+    Ok(InlineBytes::new(raw)?)
 }

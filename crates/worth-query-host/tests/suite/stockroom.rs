@@ -13,11 +13,13 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
+use worth_query_decl::lowering::{
+    decode_admitted, encode_column, DecodeBudget, ValueError, WorthEntity, WorthProducer,
+};
 use worth_query_decl::{
-    decode_admitted, encode_column, lowering::FieldDecl, lowering::ProgramParts,
-    lowering::References, worth_program, BoundedVec, BranchAuthorization, CanonicalF64,
-    DecodeBudget, EntityRef, Label, ProgramDecl, RebacPolicy, Timestamp, ValueError, WorthAction,
-    WorthBinaryValue, WorthEntity, WorthMultikeyIndex, WorthProducer, WorthQuery,
+    lowering::FieldDecl, lowering::ProgramParts, lowering::References, worth_program, BoundedVec,
+    BranchAuthorization, CanonicalF64, EntityRef, Label, ProgramDecl, RebacPolicy, Timestamp,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthProducer, WorthQuery,
 };
 use worth_query_host::{Acted, Home, RamDisk, RamMedia, Run, SnapshotRead};
 
@@ -65,7 +67,7 @@ mod lines {
 }
 use lines::{PickLine, PicksFrom};
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "stock.titles", on = PickLine, bm25(title))]
 pub struct Titles;
 
@@ -88,12 +90,11 @@ pub struct Pack {}
 worth_program! {
     pub struct Stockroom;
     name: "stock.room",
-    entities: [PickList,PickLine,Bin],
-    relations: [PicksFrom],
-    producers: [Fits,Display],
-    actions: [Pack],
-    queries: [Lines],
-    indexes: [Titles],
+
+
+
+
+    declare: [Titles, PickList,PickLine,Bin, Fits,Display, Pack, Lines, PicksFrom],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -148,9 +149,11 @@ fn forwarding_a_display_output_requires_its_labels_at_assembly() {
     pub struct Forward;
     worth_program! {
         pub struct MissingLabels;
-        name: "stock.missing_labels", entities: [PickList, PickLine, Bin],
-        relations: [PicksFrom], producers: [Display, Forward],
-        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+        name: "stock.missing_labels",
+
+
+    declare: [PickList, PickLine, Bin, Display, Forward, PicksFrom],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
     let error = ProgramDecl::of::<MissingLabels>().unwrap_err().to_string();
     assert!(
@@ -161,7 +164,8 @@ fn forwarding_a_display_output_requires_its_labels_at_assembly() {
 
 mod payloads {
     use super::*;
-    use worth_query_decl::{BoundedString, InlineBytes, WorthRelation};
+    use worth_query_decl::lowering::WorthRelation;
+    use worth_query_decl::{BoundedString, InlineBytes};
 
     // The target is deliberately ordinary. Only the outgoing payload
     // inherits the line's disclosure profile.
@@ -239,10 +243,12 @@ mod payloads {
                 #[worth(name = "stock.order_from", writes(PickList, Vendor, Order))]
                 pub struct OrderFrom {}
                 worth_program! {
-                    pub struct Orders;
-                    name: "stock.orders", entities: [PickList, Vendor], relations: [Order],
-                    actions: [OrderFrom], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
-                }
+                                pub struct Orders;
+                                name: "stock.orders",
+
+                declare: [PickList, Vendor, OrderFrom, Order],
+                authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+                            }
             }
         };
     }

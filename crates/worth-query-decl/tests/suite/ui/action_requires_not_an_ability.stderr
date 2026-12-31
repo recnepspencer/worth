@@ -1,5 +1,13 @@
 error: `ApprovePo` is not an ability: use a built-in one (Read, ReadSensitive, Reveal, Write, Merge, Approve, Enter, Commit, Fork, Protect, BreakGlass, Delete) or a #[derive(WorthAbilities)] variant such as `AcmeAbility::Publish`
-  --> tests/suite/ui/action_requires_not_an_ability.rs:12:67
+  --> tests/suite/ui/action_requires_not_an_ability.rs:13:67
    |
-12 | #[worth(name = "fence.approve", writes(PurchaseOrder), requires = ApprovePo)]
+13 | #[worth(name = "fence.approve", writes(PurchaseOrder), requires = ApprovePo)]
    |                                                                   ^^^^^^^^^
+
+warning: unused imports: `WorthAction` and `WorthEntity`
+ --> tests/suite/ui/action_requires_not_an_ability.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthAction, WorthEntity};
+  |                                  ^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

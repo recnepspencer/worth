@@ -54,8 +54,10 @@ impl Due {
     pub(crate) fn evaluate(
         reads: &Confined<'_, Shop, Self>,
         item: &EntityRef<Item>,
-    ) -> Result<Row, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
-    {
+    ) -> Result<
+        Row,
+        worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
+    > {
         let item = *item;
         let known = reads.field(item, Item::KNOWN)?.present();
         known
@@ -121,12 +123,10 @@ worth_program! {
     pub struct Shop;
     name: "shop",
     version: 1,
-    entities: [Mirror, Item, Synced, Ledger],
-    records: [JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
-    queries: [Mirrors, Syncs, Ledgers],
-    actions: [Request, Stock, WriteMirror, Status, Book, AppendWebhook],
-    recipes: [Due],
-    effects: [JobDispatch<Sync>, JobDispatch<ReviewedSync>, worth_jobs::InboxDelivery<Events>],
+
+
+
+    declare: [Mirror, Item, Synced, Ledger, Request, Stock, WriteMirror, Status, Book, AppendWebhook, JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply, Mirrors, Syncs, Ledgers, JobDispatch<Sync>, JobDispatch<ReviewedSync>, worth_jobs::InboxDelivery<Events>, Due],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

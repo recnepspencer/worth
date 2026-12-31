@@ -42,11 +42,10 @@ pub struct Payments;
 worth_program! {
     pub struct Lending;
     name:"bank.lending",
-    entities:[Loan,Instalment],
-    relations:[Next],
-    actions:[Issue],
-    producers:[Schedule],
-    queries:[Payments],
+
+
+
+    declare: [Loan,Instalment, Schedule, Issue, Payments, Next],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -63,7 +63,9 @@ impl Diagnostics {
 
     /// Shared evaluations attempted and stopped in this home, including
     /// speculative work. A completed flight or persisted hit costs no attempt.
-    pub fn shared_attempts<Q: worth_query_decl::WorthShared>(&self) -> Result<(u64, u64), Error> {
+    pub fn shared_attempts<Q: worth_query_decl::lowering::WorthShared>(
+        &self,
+    ) -> Result<(u64, u64), Error> {
         self.lowered.confinement().check()?;
         Ok(self.schema.shared_attempts(Q::FINGERPRINT.namespace()))
     }
@@ -91,7 +93,7 @@ impl Diagnostics {
     /// Operator-only settlement counters for W or one subject in this open
     /// home. An environment fork counts apart. Counting starts on first
     /// sample. Spatial attribution visits disjoint regions.
-    pub fn settlement_stats<W: worth_query_decl::WorthProducer>(
+    pub fn settlement_stats<W: worth_query_decl::lowering::WorthProducer>(
         &self,
         subject: Option<EntityId>,
     ) -> Result<crate::ProducerStats, Error> {
@@ -99,14 +101,14 @@ impl Diagnostics {
     }
 
     /// Settlement attempts for a path, including preview and replay work.
-    pub fn path_settlement<W: worth_query_decl::WorthPathProducer>(
+    pub fn path_settlement<W: worth_query_decl::lowering::WorthPathProducer>(
         &self,
     ) -> Result<crate::ProducerStats, Error> {
         self.settled(W::NAME, None)
     }
 
     /// Settlement attempts for a pair producer across all child keys.
-    pub fn pair_settlement<W: worth_query_decl::WorthPairProducer>(
+    pub fn pair_settlement<W: worth_query_decl::lowering::WorthPairProducer>(
         &self,
     ) -> Result<crate::ProducerStats, Error> {
         self.settled(W::NAME, None)
@@ -154,12 +156,16 @@ impl TransactionFeed {
 impl Diagnostics {
     /// Cumulative operator work since this home was opened, in it and in
     /// its environment forks.
-    pub fn path_stats<W: worth_query_decl::WorthPathProducer>(&self) -> crate::SettledWork {
+    pub fn path_stats<W: worth_query_decl::lowering::WorthPathProducer>(
+        &self,
+    ) -> crate::SettledWork {
         self.settled_work(W::NAME)
     }
 
     /// The same for a join. A pair that stopped meeting runs no callback.
-    pub fn pair_stats<W: worth_query_decl::WorthPairProducer>(&self) -> crate::SettledWork {
+    pub fn pair_stats<W: worth_query_decl::lowering::WorthPairProducer>(
+        &self,
+    ) -> crate::SettledWork {
         self.settled_work(W::NAME)
     }
 

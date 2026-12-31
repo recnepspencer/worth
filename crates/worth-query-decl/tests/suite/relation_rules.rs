@@ -5,10 +5,13 @@
 //! handed are admitted against what it follows.
 
 use super::no_lookups;
+use worth_query_decl::lowering::{
+    ChangedKey, EdgeDirection, Follow, RuleDecl, Value, WorthEntity, WorthInvariant, WorthRelation,
+    WorthRow,
+};
 use worth_query_decl::{
     lowering::ChangedRow, lowering::FieldDecl, lowering::RelationDecl, lowering::StoredRow,
-    BoundedString, ChangedKey, EdgeDirection, EntityId, Error, Follow, RuleDecl, Scope, ScopeKey,
-    ScopeRows, Value, Violation, WorthEntity, WorthInvariant, WorthRelation, WorthRow,
+    BoundedString, EntityId, Error, Scope, ScopeKey, ScopeRows, Violation, WorthEntity,
 };
 
 #[derive(WorthEntity)]
@@ -37,11 +40,19 @@ pub struct PartOf;
 /// No done task has a blocker that is not done.
 pub struct TaskIntegrity;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for TaskIntegrity {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for TaskIntegrity {
     const NAME: &'static str = "plan.task_integrity";
     type Entity = Task;
     const FOLLOWS: &'static [Follow<Task>] =
-        &[worth_query_decl::FollowPath::targets::<BlockedBy>().follow()];
+        &[worth_query_decl::lowering::FollowPath::targets::<BlockedBy>().follow()];
 
     fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
         Scope::row(changed.entity())
@@ -49,7 +60,8 @@ impl WorthInvariant for TaskIntegrity {
 
     fn check(_: &Scope<Task>, tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
         for task in tasks.iter() {
-            let blockers = task.reached(worth_query_decl::FollowPath::targets::<BlockedBy>())?;
+            let blockers =
+                task.reached(worth_query_decl::lowering::FollowPath::targets::<BlockedBy>())?;
             if task.get(Task::DONE)? && blockers.any(|b| Ok(!b.get(Task::DONE)?))? {
                 return Err(Violation::new("a done task has an open blocker"));
             }
@@ -62,11 +74,19 @@ impl WorthInvariant for TaskIntegrity {
 /// tasks back along `PartOf`, then (refused) their blockers.
 pub struct MilestoneReached;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for MilestoneReached {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for MilestoneReached {
     const NAME: &'static str = "plan.milestone_reached";
     type Entity = Milestone;
     const FOLLOWS: &'static [Follow<Milestone>] =
-        &[worth_query_decl::FollowPath::sources::<PartOf>().follow()];
+        &[worth_query_decl::lowering::FollowPath::sources::<PartOf>().follow()];
 
     fn prepare_scope(changed: ChangedKey<'_, Milestone>) -> Scope<Milestone> {
         Scope::row(changed.entity())
@@ -77,12 +97,13 @@ impl WorthInvariant for MilestoneReached {
             .iter()
             .filter(|m| matches!(m.get(Milestone::REACHED), Ok(true)))
         {
-            let tasks = milestone.reached(worth_query_decl::FollowPath::sources::<PartOf>())?;
+            let tasks =
+                milestone.reached(worth_query_decl::lowering::FollowPath::sources::<PartOf>())?;
             if tasks.len() < 2 || tasks.any(|t| Ok(!t.get(Task::DONE)?))? {
                 return Err(Violation::new("a reached milestone has an open task"));
             }
             for task in tasks.iter() {
-                task.reached(worth_query_decl::FollowPath::targets::<BlockedBy>())?;
+                task.reached(worth_query_decl::lowering::FollowPath::targets::<BlockedBy>())?;
             }
         }
         Ok(())
@@ -92,11 +113,19 @@ impl WorthInvariant for MilestoneReached {
 /// Reads its blockers' blocked-by sources without following them.
 pub struct ReadsUnfollowed;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for ReadsUnfollowed {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for ReadsUnfollowed {
     const NAME: &'static str = "plan.reads_unfollowed";
     type Entity = Task;
     const FOLLOWS: &'static [Follow<Task>] =
-        &[worth_query_decl::FollowPath::targets::<BlockedBy>().follow()];
+        &[worth_query_decl::lowering::FollowPath::targets::<BlockedBy>().follow()];
 
     fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
         Scope::row(changed.entity())
@@ -104,7 +133,7 @@ impl WorthInvariant for ReadsUnfollowed {
 
     fn check(_: &Scope<Task>, tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
         for task in tasks.iter() {
-            task.reached(worth_query_decl::FollowPath::sources::<BlockedBy>())?;
+            task.reached(worth_query_decl::lowering::FollowPath::sources::<BlockedBy>())?;
         }
         Ok(())
     }
@@ -139,11 +168,19 @@ impl WorthRelation for SpoofedBlockedBy {
 /// Follows `BlockedBy`, then reads its neighbours through the spoof.
 pub struct ReadsSpoofed;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for ReadsSpoofed {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for ReadsSpoofed {
     const NAME: &'static str = "plan.reads_spoofed";
     type Entity = Task;
     const FOLLOWS: &'static [Follow<Task>] =
-        &[worth_query_decl::FollowPath::targets::<BlockedBy>().follow()];
+        &[worth_query_decl::lowering::FollowPath::targets::<BlockedBy>().follow()];
 
     fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
         Scope::row(changed.entity())
@@ -151,7 +188,9 @@ impl WorthInvariant for ReadsSpoofed {
 
     fn check(_: &Scope<Task>, tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
         for task in tasks.iter() {
-            task.reached(worth_query_decl::FollowPath::targets::<SpoofedBlockedBy>())?;
+            task.reached(worth_query_decl::lowering::FollowPath::targets::<
+                SpoofedBlockedBy,
+            >())?;
         }
         Ok(())
     }
@@ -261,7 +300,7 @@ fn rows_are_admitted_against_the_relations_the_rule_follows() {
             matches!(
                 outcome,
                 Err(Error::Value(
-                    worth_query_decl::ValueError::SchemaMismatch { .. }
+                    worth_query_decl::lowering::ValueError::SchemaMismatch { .. }
                 ))
             ),
             "{outcome:?}"

@@ -46,10 +46,10 @@ pub struct Write {}
 worth_program! {
     pub struct Ledger;
     name: "ledger.program",
-    entities: [Account, Entry],
-    actions: [Write],
-    relations: [Link],
-    producers: [Posted, Statement],
+
+
+
+    declare: [Account, Entry, Posted, Statement, Write, Link],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -57,7 +57,7 @@ fn open(disk: &RamDisk, workers: usize) -> Home<Ledger> {
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
     Home::<Ledger>::builder(RamMedia::new(disk), config().workers(policy))
         .footprint(Entry::ACCOUNT, |account: EntityRef<Account>| {
-            worth_query_decl::Footprint::Keys(vec![account.id().slot()])
+            worth_query_decl::lowering::Footprint::Keys(vec![account.id().slot()])
         })
         .produce::<Posted>(|r, id| {
             let mut amount = r.read_field(id, Entry::AMOUNT)?;

@@ -5,7 +5,7 @@ use super::super::super::{
 };
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, ScopeKey,
-    WorthAction, WorthEntity, WorthMultikeyIndex, WorthRelation,
+    WorthAction, WorthEntity, WorthIndex,
 };
 use worth_query_host::{Acted, Grant, GrantTarget, Home, RamDisk, RamMedia, Run, SnapshotRead};
 
@@ -19,7 +19,7 @@ pub struct Doc {
 #[worth(name = "search.filed", from = Doc, to = Folder, cross_context)]
 pub struct Filed;
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "search.body", on = Doc, bm25(body))]
 pub struct Body;
 
@@ -30,12 +30,12 @@ pub struct Edit {}
 worth_program! {
     pub struct Search;
     name: "search.core",
-    entities: [Doc, Folder],
-    relations: [Filed],
-    indexes: [Body],
-    actions: [Edit],
+
+
+
+    declare: [Body, Doc, Folder, Edit, Filed],
     authorization: BranchAuthorization::all_from(
-        RebacPolicy::new().inherit_through(Filed::RELATION.kind())
+        RebacPolicy::new().inherit_through::<Filed>()
     ),
 }
 

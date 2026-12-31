@@ -3,7 +3,7 @@
 //! home entity are shared by every branch and never rewind; and a branch
 //! row keeps the home entity it names alive.
 
-use worth_query_decl::{lowering::DisclosedField, Ability, PurposeId, Rights, Value};
+use worth_query_decl::{lowering::DisclosedField, Ability, PurposeId, Rights};
 use worth_query_host::{Acted, Error, Grant, GrantTarget, Run, SnapshotRead, MAIN};
 
 use super::fixture::{
@@ -93,7 +93,7 @@ fn a_keyed_home_record_is_shared_by_every_branch_and_never_rewinds() {
     })
     .and_then(Acted::executed)
     .unwrap();
-    let key = [Value::text("mm")];
+    let key = text("mm");
     assert_eq!(
         editor
             .record::<Unit>(&key)
@@ -201,7 +201,7 @@ fn a_home_record_is_read_only_by_a_principal_that_may_enter_the_branch() {
     let read = Rights::of(&[Ability::Read]);
     home.govern(|tx| tx.grant(&Grant::allow(id, outsider, read, GrantTarget::Branch(MAIN))))
         .unwrap();
-    let key = [Value::text("mm")];
+    let key = text("mm");
     let refused = home
         .session(outsider)
         .unwrap()
@@ -239,7 +239,7 @@ fn a_write_allowed_only_for_a_purpose_puts_no_home_record() {
             if matches!(**denied, worth_authz::Error::MissingRight { ability: Ability::Write, .. })),
         "a purpose narrows reading only: {refused:?}"
     );
-    let key = [Value::text("mm")];
+    let key = text("mm");
     assert!(
         editor.record::<Unit>(&key).unwrap().is_none(),
         "nothing was put"

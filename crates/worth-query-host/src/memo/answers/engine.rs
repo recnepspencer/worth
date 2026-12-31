@@ -20,7 +20,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use worth_exec::{Due, Dues, Work};
-use worth_query_decl::{lowering::ProducerDecl, NoRefusal};
+use worth_query_decl::lowering::NoRefusal;
+use worth_query_decl::lowering::ProducerDecl;
 use worth_relational::{ReadingKey, RecordedRead, RecordedReads};
 use worth_value::Value;
 

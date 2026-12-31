@@ -1,21 +1,16 @@
 Binds `check` as how this home decides host-bound changed-row rule
 `R` on every commit, merge, cherry-pick and revert, exactly as a
-declared [`RuleDecl::changes`](worth_query_decl::RuleDecl::changes)
-check is decided. Binding `R` twice refuses the open.
+declared `#[worth_query_decl::rule]` check is decided. Binding `R` twice
+refuses the open.
 
 ```
 # use worth_query_decl::*;
 # #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
+#[derive(WorthBoundRule)]
+#[worth(name = "tag.allowed", watch(Tag))]
 pub struct Allowed;
-impl WorthBoundChangeRule for Allowed {
-    const NAME: &'static str = "tag.allowed";
-    const WATCH: &'static [Watch] = &[Watch::rows::<Tag>()];
-}
-impl WorthRule for Allowed {
-    const RULE: RuleDecl = RuleDecl::bound_changes::<Allowed>();
-}
 worth_program! {
-    pub struct Tags; name: "tag.program", entities: [Tag], rules: [Allowed],
+    pub struct Tags; name: "tag.program", declare: [Tag, Allowed],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 fn bind(builder: worth_query_host::HomeBuilder<Tags>, allowed: Vec<i64>) {
@@ -35,16 +30,11 @@ Only a host-bound rule the program declares binds:
 ```compile_fail
 # use worth_query_decl::*;
 # #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
+#[derive(WorthBoundRule)]
+#[worth(name = "tag.allowed", watch(Tag))]
 pub struct Allowed;
-impl WorthBoundChangeRule for Allowed {
-    const NAME: &'static str = "tag.allowed";
-    const WATCH: &'static [Watch] = &[Watch::rows::<Tag>()];
-}
-impl WorthRule for Allowed {
-    const RULE: RuleDecl = RuleDecl::bound_changes::<Allowed>();
-}
 worth_program! {
-    pub struct Tags; name: "tag.program", entities: [Tag],
+    pub struct Tags; name: "tag.program", declare: [Tag],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 fn bind(builder: worth_query_host::HomeBuilder<Tags>) {
@@ -57,13 +47,14 @@ even one shaped as a host-bound rule:
 
 ```compile_fail
 # use worth_query_decl::*;
+# use worth_query_decl::lowering::{Watch, WorthBoundChangeRule};
 # #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
 impl WorthBoundChangeRule for Tag {
     const NAME: &'static str = "tag.allowed";
     const WATCH: &'static [Watch] = &[Watch::rows::<Tag>()];
 }
 worth_program! {
-    pub struct Tags; name: "tag.program", entities: [Tag],
+    pub struct Tags; name: "tag.program", declare: [Tag],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 fn bind(builder: worth_query_host::HomeBuilder<Tags>) {

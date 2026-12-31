@@ -3,10 +3,7 @@ use super::{
     WorthEntity, WorthRelation,
 };
 use crate::produce::{fetch, refusal::codec};
-use d::{
-    lowering::{JoinEnd, ProducerDecl},
-    FieldRef, FieldType,
-};
+use d::lowering::{FieldRef, FieldType, FormulaField, JoinEnd, ProducerDecl};
 use worth_id::EntityId;
 use worth_value::Value;
 
@@ -84,7 +81,7 @@ impl<C> ProducerReads<'_, C> {
     pub fn formula_value<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
-        field: FieldRef<E, d::FormulaField<T>, I>,
+        field: FieldRef<E, FormulaField<T>, I>,
     ) -> Result<Option<T>, ProducerStop>
     where
         C: d::lowering::EvaluatesField<E, I>,

@@ -21,10 +21,10 @@ use crate::suite::one_job::AskOnce;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use worth_query_decl::lowering::{FieldRef, WorthQuery};
 use worth_query_decl::{
     lowering::DisclosedField, lowering::WritableField, worth_program, BoundedString,
-    BranchAuthorization, EntityId, EntityRef, FieldRef, RebacPolicy, WorthAction, WorthEntity,
-    WorthQuery,
+    BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthAction, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
     Acted, CursorKey, Draft, Home, HomeConfig, Live, ManualClock, RamDisk, RamMedia, Run, Session,
@@ -137,7 +137,7 @@ pub struct MembersByCode {
     pub code: i64,
 }
 
-#[derive(worth_query_decl::WorthManagedIndex)]
+#[derive(worth_query_decl::WorthIndex)]
 #[worth(name = "ledger.member_code", on = Member, ordered(code))]
 pub struct MemberCode;
 #[derive(WorthQuery)]
@@ -148,11 +148,11 @@ pub struct Codes;
 #[worth(name = "ledger.edit", writes(Account, Customer, Sheet, Member, Entry))]
 pub struct Edit {}
 
-#[derive(worth_query_decl::WorthManagedIndex)]
+#[derive(worth_query_decl::WorthIndex)]
 #[worth(name = "ledger.by_code", on = Account, ordered(code))]
 pub struct ByCode;
 
-#[derive(worth_query_decl::WorthManagedIndex)]
+#[derive(worth_query_decl::WorthIndex)]
 #[worth(name = "ledger.by_risk", on = Account, ordered(risk))]
 pub struct ByRisk;
 
@@ -172,10 +172,10 @@ worth_program! {
     pub struct Ledger;
     name: "ledger.core",
     version: 1,
-    entities: [Account, Customer, Sheet, Member, Entry],
-    queries: [TopAccounts, OpenByCode, Labels, Titles, ByRank, AtRisk, MembersByCode, Codes, Entries],
-    indexes: [ByCode, ByRisk, MemberCode],
-    actions: [Edit],
+
+
+
+    declare: [ByCode, ByRisk, MemberCode, Account, Customer, Sheet, Member, Entry, Edit, TopAccounts, OpenByCode, Labels, Titles, ByRank, AtRisk, MembersByCode, Codes, Entries],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -329,7 +329,7 @@ pub fn set<T, const F: u16>(
     value: T,
 ) where
     Account: WritableField<F>,
-    T: worth_query_decl::FieldType,
+    T: worth_query_decl::lowering::FieldType,
 {
     let mut value = Some(value);
     commit(session, |w| w.set(row, field, value.take().unwrap()));

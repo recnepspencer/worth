@@ -4,9 +4,10 @@
 //! a reader refused it nothing. No embedder can name or forge where the
 //! home keeps its bytes.
 
+use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, Disclosed, EntityRef, InlineBytes,
-    RebacPolicy, WorthAction, WorthEntity, WorthManagedIndex,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy,
+    WorthAction, WorthEntity, WorthIndex,
 };
 use worth_query_host::{
     Acted, CursorKey, Error, Home, HomeConfig, HomeId, MediaCounterSnapshot, RamDisk, RamMedia,
@@ -45,7 +46,7 @@ pub struct Tag {
     pub label: BoundedString<{ 32 << 10 }>,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "spill.tags_by_label", on = Tag, ordered(label))]
 pub struct ByLabel;
 
@@ -57,9 +58,9 @@ worth_program! {
     pub struct Solids;
     name: "spill.solids",
     version: 1,
-    entities: [Body, Quote, Tag],
-    indexes: [ByLabel],
-    actions: [Edit],
+
+
+    declare: [ByLabel, Body, Quote, Tag, Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

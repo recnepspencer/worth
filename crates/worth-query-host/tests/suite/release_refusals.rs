@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_id::EntityId;
-use worth_query_decl::{Ability, Value};
+use worth_query_decl::Ability;
 use worth_query_host::{Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, MAIN};
 
 use super::bookmark_races::{race_clock, RaceClock};
@@ -209,7 +209,9 @@ fn a_home_record_revoked_at_release_is_withheld() {
         (home, editor)
     };
     let unit = |(_, editor): &(Home<Cad>, Session<Cad>)| {
-        Ok(editor.record::<Unit>(&[Value::text("mm")])?.is_some())
+        Ok(editor
+            .record::<Unit>(&worth_query_decl::BoundedString::new("mm").unwrap())?
+            .is_some())
     };
     assert!(unit(&world(&race_clock())).unwrap(), "the unit is shown");
     let main = GrantTarget::Branch(MAIN);

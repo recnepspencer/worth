@@ -54,8 +54,8 @@ impl From<worth_http::Error> for Error {
     }
 }
 
-impl From<worth_query_decl::ValueError> for Error {
-    fn from(_: worth_query_decl::ValueError) -> Self {
+impl From<worth_query_host::ValueError> for Error {
+    fn from(_: worth_query_host::ValueError) -> Self {
         Self::Wire("a value does not encode")
     }
 }

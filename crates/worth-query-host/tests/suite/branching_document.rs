@@ -6,9 +6,8 @@ use super::fixture::{config, entrant, principal, OWNER};
 use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, SpatialBox, Value,
-    WorthAction, WorthEntity, WorthManagedIndex, WorthMultikeyIndex, WorthNameRole,
-    WorthNamingScheme, WorthProducer,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
+    WorthEntity, WorthIndex, WorthNameRole, WorthNamingScheme, WorthProducer,
 };
 use worth_query_host::{
     Acted, Home, NamePlan, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
@@ -47,19 +46,19 @@ pub struct Span {
     pub area: SpatialBox<2>,
     pub tags: std::collections::BTreeSet<u64>,
 }
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name="document.windows",on=Span,interval(start,end))]
 pub struct Windows;
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name="document.starts",on=Span,ordered(start))]
 pub struct Starts;
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name="document.areas",on=Span,spatial(area))]
 pub struct Areas;
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name="document.weighted_areas",on=Span,spatial(weight; area))]
 pub struct WeightedAreas;
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name="document.tags",on=Span,each(tags))]
 pub struct Tags;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
@@ -81,12 +80,11 @@ pub struct Change {}
 worth_program! {
     pub struct Documents;
     name:"documents",
-    entities:[Document,Edit,Span],
-    relations:[DependsOn],
-    actions:[Change],
-    indexes:[Windows,Starts,Areas,WeightedAreas,Tags],
-    naming:[Names],
-    producers:[Transform],
+
+
+
+
+    declare: [Windows,Starts,Areas,WeightedAreas,Tags, Document,Edit,Span, Transform, Change, Names, DependsOn],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 type Calls = Arc<Mutex<Vec<u64>>>;
@@ -112,16 +110,15 @@ fn read_weight(
             continue;
         }
         let at = if input == 1 { 21 } else { 5 };
-        let hits =
-            r.predecessor::<DependsOn, Windows>(parent, &IndexProbe::Stab(Value::Int(at)))?;
-        let spatial = IndexProbe::overlapping(area(at)).unwrap();
-        assert_eq!(hits, r.predecessor::<DependsOn, Areas>(parent, &spatial)?);
-        let tags = IndexProbe::Exact(Value::UInt(at as u64));
-        let range = IndexProbe::Range(Value::UInt(at as u64), Value::UInt(at as u64 + 1));
-        assert_eq!(hits, r.predecessor::<DependsOn, Tags>(parent, &tags)?);
-        assert_eq!(hits, r.predecessor::<DependsOn, Tags>(parent, &range)?);
-        let seek = IndexProbe::pred([Value::Int(at)]);
-        let before = r.predecessor::<DependsOn, Starts>(parent, &seek)?;
+        let hits = r.predecessor::<DependsOn, Windows>(parent, at)?;
+        let spatial = area(at);
+        assert_eq!(hits, r.predecessor::<DependsOn, Areas>(parent, spatial)?);
+        let tags = worth_query_host::SetProbe::Exact(at as u64);
+        let range = worth_query_host::SetProbe::Range(at as u64, at as u64 + 1);
+        assert_eq!(hits, r.predecessor::<DependsOn, Tags>(parent, tags)?);
+        assert_eq!(hits, r.predecessor::<DependsOn, Tags>(parent, range)?);
+        let seek = worth_query_host::OrderedProbe::pred(at);
+        let before = r.predecessor::<DependsOn, Starts>(parent, seek)?;
         if !hits.is_empty() {
             assert_eq!(hits, before);
         }
@@ -157,28 +154,19 @@ fn open(disk: &RamDisk, calls: Calls) -> Home<Documents> {
                 let hits = match input {
                     2 => r.predecessor::<DependsOn, Tags>(
                         parent,
-                        &IndexProbe::Exact(Value::UInt(5)),
+                        worth_query_host::SetProbe::Exact(5),
                     )?,
                     3 => r.predecessor::<DependsOn, Tags>(
                         parent,
-                        &IndexProbe::Range(Value::UInt(5), Value::UInt(6)),
+                        worth_query_host::SetProbe::Range(5, 6),
                     )?,
-                    4 => r.predecessor::<DependsOn, Areas>(
-                        parent,
-                        &IndexProbe::overlapping(area(5)).unwrap(),
-                    )?,
-                    5 => r.predecessor::<DependsOn, WeightedAreas>(
-                        parent,
-                        &IndexProbe::overlapping_in(1_u64, area(5)).unwrap(),
-                    )?,
+                    4 => r.predecessor::<DependsOn, Areas>(parent, area(5))?,
+                    5 => r.predecessor::<DependsOn, WeightedAreas>(parent, (1_u64, area(5)))?,
                     6 => r.predecessor::<DependsOn, Starts>(
                         parent,
-                        &IndexProbe::pred([Value::Int(5)]),
+                        worth_query_host::OrderedProbe::pred(5),
                     )?,
-                    _ => r.predecessor::<DependsOn, Windows>(
-                        parent,
-                        &IndexProbe::Stab(Value::Int(5)),
-                    )?,
+                    _ => r.predecessor::<DependsOn, Windows>(parent, 5)?,
                 };
                 return Ok(hits.len() as u64);
             }
@@ -301,7 +289,7 @@ fn empty_ranges_retract_and_recover_without_sibling_work() {
         .unwrap()
         .walk::<DependsOn>(
             root,
-            worth_query_decl::EdgeDirection::Out,
+            worth_query_decl::lowering::EdgeDirection::Out,
             worth_query_host::WalkLimit::new(8, 16),
         )
         .unwrap();
@@ -353,7 +341,7 @@ fn handover(retire: bool) {
     let span = || {
         s.pin()
             .unwrap()
-            .probe::<Windows>(&IndexProbe::Stab(Value::Int(5)))
+            .probe::<Windows>(5)
             .unwrap()
             .into_iter()
             .find(|row| row.decode().unwrap().weight == 6)

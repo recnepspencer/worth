@@ -2,7 +2,7 @@
 //! not exist, and fields the reader may not see are withheld; the rows a
 //! snapshot counts as disclosed never move with rows it may not see.
 
-use worth_query_decl::Disclosed;
+use worth_query_decl::lowering::Disclosed;
 use worth_query_host::{Acted, Error, Run, SnapshotRead};
 
 use super::fixture::{

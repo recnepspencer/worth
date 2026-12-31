@@ -269,7 +269,7 @@ impl Certified {
 fn write(home: &Home<Relay>, who: EntityId, scope: ScopeKey, label: String) -> Test {
     let label = BoundedString::new(label)?;
     let session = home.session(who)?;
-    let key = worth_query_decl::Derivation::application("relay.test.write")
+    let key = worth_query_host::Derivation::application("relay.test.write")
         .framed(label.as_str().as_bytes())
         .finish();
     session

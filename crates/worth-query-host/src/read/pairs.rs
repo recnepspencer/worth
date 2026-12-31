@@ -1,10 +1,11 @@
 //! Settled pairs by one of their ends.
 use std::collections::{BTreeMap, BTreeSet};
-use worth_query_decl::IndexProbe;
+use worth_query_decl::lowering::RawIndexProbe;
 
 use worth_authz::DisclosedField;
 use worth_id::EntityId;
-use worth_query_decl::{WorthBinaryValue, WorthPairProducer, WorthSettledRow};
+use worth_query_decl::lowering::{WorthPairProducer, WorthSettledRow};
+use worth_query_decl::WorthBinaryValue;
 use worth_relational::{PageRoutes, ReadView};
 use worth_value::Value;
 
@@ -42,18 +43,18 @@ pub(crate) struct PairsOf {
 
 pub(crate) fn spatial_selection<'a>(
     name: &'static str,
-    probe: &'a IndexProbe,
+    probe: &'a RawIndexProbe,
 ) -> Result<(Option<&'a Value>, &'a Value), Error> {
     Ok(match probe {
-        IndexProbe::Overlaps(area) => (None, area),
-        IndexProbe::OverlapsIn(key, area) => (Some(key), area),
-        IndexProbe::Exact(_)
-        | IndexProbe::All(_)
-        | IndexProbe::Any(_)
-        | IndexProbe::Range(..)
-        | IndexProbe::Predecessor { .. }
-        | IndexProbe::Successor { .. }
-        | IndexProbe::Stab(_) => {
+        RawIndexProbe::Overlaps(area) => (None, area),
+        RawIndexProbe::OverlapsIn(key, area) => (Some(key), area),
+        RawIndexProbe::Exact(_)
+        | RawIndexProbe::All(_)
+        | RawIndexProbe::Any(_)
+        | RawIndexProbe::Range(..)
+        | RawIndexProbe::Predecessor { .. }
+        | RawIndexProbe::Successor { .. }
+        | RawIndexProbe::Stab(_) => {
             return Err(Error::unsupported(name, "expected spatial selection"))
         }
     })
@@ -72,7 +73,7 @@ impl PairsOf {
     }
 
     pub(crate) fn window<W: WorthPairProducer>(
-        probe: &IndexProbe,
+        probe: &RawIndexProbe,
         clearance: f64,
     ) -> Result<Self, Error> {
         let (key, area) = spatial_selection(W::NAME, probe)?;
@@ -129,8 +130,8 @@ impl PairsOf {
             Selection::End(id) => *id,
             Selection::Window(key, area) => {
                 let probe = match key {
-                    Some(key) => IndexProbe::OverlapsIn(key.clone(), area.clone()),
-                    None => IndexProbe::Overlaps(area.clone()),
+                    Some(key) => RawIndexProbe::OverlapsIn(key.clone(), area.clone()),
+                    None => RawIndexProbe::Overlaps(area.clone()),
                 };
                 return self.selected(view, lowered, by, routes, &probe);
             }
@@ -166,7 +167,7 @@ impl PairsOf {
         lowered: &Lowered,
         by: &Settling,
         routes: &mut PageRoutes,
-        probe: &IndexProbe,
+        probe: &RawIndexProbe,
     ) -> Result<(Vec<(EntityId, Slots)>, Vec<Gap>), Error> {
         let end = by.ends().first().ok_or_else(corrupt)?;
         let index = lowered.index(end.index())?;

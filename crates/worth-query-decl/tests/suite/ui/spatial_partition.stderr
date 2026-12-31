@@ -1,39 +1,88 @@
-error[E0080]: evaluation panicked: a spatial partition requires an equality key
-  --> tests/suite/ui/spatial_partition.rs:10:10
+warning: unused imports: `WorthEntity` and `WorthIndex`
+ --> tests/suite/ui/spatial_partition.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthIndex, WorthEntity};
+  |                                  ^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0277]: the trait bound `SpatialBox<3>: OrderedKey` is not satisfied
+  --> tests/suite/ui/spatial_partition.rs:11:10
    |
-10 | #[derive(WorthMultikeyIndex)]
-   |          ^^^^^^^^^^^^^^^^^^ evaluation of `<BadPartition as worth_query_decl::WorthIndex>::INDEX` failed inside this call
+11 | #[derive(WorthIndex)]
+   |          ^^^^^^^^^^ the trait `OrderedKey` is not implemented for `SpatialBox<3>`
+   |
+   = help: the following other types implement trait `OrderedKey`:
+             (A, B)
+             (A, B, C)
+             Arc<str>
+             BoundedString<N>
+             CivilDate
+             EntityId
+             EntityRef<E>
+             InlineBytes<N>
+           and $N others
+note: required by a bound in `worth_query_decl::lowering::lower_partitioned_spatial_probe`
+  --> src/probe.rs
+   |
+   | pub fn lower_partitioned_spatial_probe<P: FieldType + Eq + OrderedKey, const D: usize>(
+   |                                                            ^^^^^^^^^^ required by this bound in `lower_partitioned_spatial_probe`
+   = note: this error originates in the derive macro `WorthIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/spatial_partition.rs:15:10
+   |
+15 | #[derive(WorthIndex)]
+   |          ^^^^^^^^^^
+   |          |
+   |          expected `(_, SpatialBox<_>)`, found `(u64, u64)`
+   |          arguments to this function are incorrect
+   |
+   = note: expected tuple `(_, SpatialBox<_>)`
+              found tuple `(u64, u64)`
+note: function defined here
+  --> src/probe.rs
+   |
+   | pub fn lower_partitioned_spatial_probe<P: FieldType + Eq + OrderedKey, const D: usize>(
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: this error originates in the derive macro `WorthIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0080]: evaluation panicked: a spatial partition requires an equality key
+  --> tests/suite/ui/spatial_partition.rs:11:10
+   |
+11 | #[derive(WorthIndex)]
+   |          ^^^^^^^^^^ evaluation of `<BadPartition as worth_query_decl::lowering::WorthIndex>::INDEX` failed inside this call
    |
 note: inside `<BadPartition as WorthIndex>::INDEX::partition::<SpatialBox<3>, 0>`
-  --> tests/suite/ui/spatial_partition.rs:10:10
+  --> tests/suite/ui/spatial_partition.rs:11:10
    |
-10 | #[derive(WorthMultikeyIndex)]
-   |          ^^^^^^^^^^^^^^^^^^ the failure occurred here
+11 | #[derive(WorthIndex)]
+   |          ^^^^^^^^^^ the failure occurred here
 
 note: erroneous constant encountered
-  --> tests/suite/ui/spatial_partition.rs:10:10
+  --> tests/suite/ui/spatial_partition.rs:11:10
    |
-10 | #[derive(WorthMultikeyIndex)]
-   |          ^^^^^^^^^^^^^^^^^^
+11 | #[derive(WorthIndex)]
+   |          ^^^^^^^^^^
    |
-   = note: this note originates in the derive macro `WorthMultikeyIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this note originates in the derive macro `WorthIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0080]: evaluation panicked: a spatial index keys a SpatialBox<D> field
-  --> tests/suite/ui/spatial_partition.rs:14:10
+  --> tests/suite/ui/spatial_partition.rs:15:10
    |
-14 | #[derive(WorthMultikeyIndex)]
-   |          ^^^^^^^^^^^^^^^^^^ evaluation of `<BadArea as worth_query_decl::WorthIndex>::INDEX` failed inside this call
+15 | #[derive(WorthIndex)]
+   |          ^^^^^^^^^^ evaluation of `<BadArea as worth_query_decl::lowering::WorthIndex>::INDEX` failed inside this call
    |
 note: inside `<BadArea as WorthIndex>::INDEX::area::<u64, 1>`
-  --> tests/suite/ui/spatial_partition.rs:14:10
+  --> tests/suite/ui/spatial_partition.rs:15:10
    |
-14 | #[derive(WorthMultikeyIndex)]
-   |          ^^^^^^^^^^^^^^^^^^ the failure occurred here
+15 | #[derive(WorthIndex)]
+   |          ^^^^^^^^^^ the failure occurred here
 
 note: erroneous constant encountered
-  --> tests/suite/ui/spatial_partition.rs:14:10
+  --> tests/suite/ui/spatial_partition.rs:15:10
    |
-14 | #[derive(WorthMultikeyIndex)]
-   |          ^^^^^^^^^^^^^^^^^^
+15 | #[derive(WorthIndex)]
+   |          ^^^^^^^^^^
    |
-   = note: this note originates in the derive macro `WorthMultikeyIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this note originates in the derive macro `WorthIndex` (in Nightly builds, run with -Z macro-backtrace for more info)

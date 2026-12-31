@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex, Weak};
 
-use worth_query_decl::{Declares, Entity, FieldRef, FieldType, WorthEntity};
+use worth_query_decl::lowering::{Declares, Entity, FieldRef, FieldType, WorthEntity};
 use worth_relational::{Reader, WatchFootprint};
 
 use super::Session;

@@ -1,6 +1,7 @@
 //! Descriptors and tickets for a single attempt, shared by admission and storage.
 use crate::Error;
-use worth_query_decl::{Derivation, WorthBinaryValue};
+use worth_query_decl::lowering::Derivation;
+use worth_query_decl::WorthBinaryValue;
 use worth_query_host::{Domain, StagedBlobId};
 use worth_value::encode_column;
 

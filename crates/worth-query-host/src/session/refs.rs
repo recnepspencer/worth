@@ -3,10 +3,8 @@ use super::{Approval, SessionBranches};
 use crate::{ApprovalDigest, BranchId, CommitId, Error, MergeReview, Receipt, Sharing, Stamp};
 use worth_exec::Work;
 use worth_id::BranchMergePair;
-use worth_query_decl::{
-    lowering::Permanent, Ability, BranchProtection, Declares, Entity, EntityRef, Record, RefOrigin,
-    WorthEntity, WorthRecord,
-};
+use worth_query_decl::lowering::{Declares, Entity, Record, RefOrigin, WorthEntity, WorthRecord};
+use worth_query_decl::{lowering::Permanent, Ability, BranchProtection, EntityRef};
 
 /// A session-bound ref publication. Preview the exact edits before
 /// [`Self::plan_signed_merge`]. Only publication can move the target,
@@ -93,7 +91,7 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
     pub fn with_governance_record<R: WorthRecord<Expiry = Permanent>>(
         mut self,
         home: &crate::Home<P>,
-        key: &[worth_query_decl::Value],
+        key: &R::Key,
         update: impl Fn(Option<R>, CommitId) -> Result<Option<R>, Error> + Send + Sync + 'static,
     ) -> Result<Self, Error>
     where
@@ -103,7 +101,8 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
             return Err(Error::BranchName { exists: false });
         }
         let layout = home.core.lowered.home(R::ROW_NAME)?.clone();
-        let hook = crate::home::governance_record_write(layout, key, update)?;
+        let encoded = R::encode_record_key(key)?;
+        let hook = crate::home::governance_record_write(layout, &encoded, update)?;
         self.refs = self.refs.with_commit_write(hook);
         Ok(self)
     }
@@ -307,7 +306,7 @@ impl<P: worth_query_decl::WorthProgram> crate::Home<P> {
         &self,
         session: &crate::Session<P>,
         branch: BranchId,
-        key: &[worth_query_decl::Value],
+        key: &R::Key,
         update: impl Fn(Option<R>) -> Result<Option<R>, Error> + Send + Sync + 'static,
     ) -> Result<Receipt, Error>
     where
@@ -339,7 +338,7 @@ impl crate::home::Core {
         self: &std::sync::Arc<Self>,
         session: &crate::session::SessionCore,
         branch: BranchId,
-        key: &[worth_query_decl::Value],
+        key: &R::Key,
         update: impl Fn(Option<R>) -> Result<Option<R>, Error> + Send + Sync + 'static,
     ) -> Result<Receipt, Error> {
         if !std::sync::Arc::ptr_eq(self, &session.core) {
@@ -347,7 +346,9 @@ impl crate::home::Core {
         }
         session.require_branch(branch, Ability::Delete)?;
         let layout = self.lowered.home(R::ROW_NAME)?.clone();
-        let hook = crate::home::governance_record_write(layout, key, move |cur, _| update(cur))?;
+        let encoded = R::encode_record_key(key)?;
+        let hook =
+            crate::home::governance_record_write(layout, &encoded, move |cur, _| update(cur))?;
         Ok(self.rel.delete_branch_with_writes(
             branch,
             Some(session.principal()),

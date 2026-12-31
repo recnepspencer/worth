@@ -3,7 +3,8 @@
 //! principal and purpose see and writes only through the program's
 //! declared actions. It hands out no home, governance, storage, branch or
 //! session handle, so plugin code reaches nothing around those two doors.
-use worth_query_decl::{Action, Declares, EntityId, PurposeId, WorthAction};
+use worth_query_decl::lowering::{Action, Declares, WorthAction};
+use worth_query_decl::{EntityId, PurposeId};
 use worth_query_host::{Draft, PinnedSnapshot, Run, Session};
 
 use crate::Error;
@@ -35,7 +36,11 @@ impl<P> PluginSession<P> {
     }
 
     /// Runs declared action `A` as the plugin, in one commit.
-    pub fn act<A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow, R>(
+    pub fn act<
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+            + worth_query_decl::lowering::WorthRow,
+        R,
+    >(
         &self,
         run: Run<'_, A>,
         write: impl FnMut(&mut Draft<'_, P, A>, &A) -> Result<R, Error>,

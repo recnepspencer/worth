@@ -25,7 +25,7 @@ impl crate::write::DraftCore<'_> {
         self.field_stage().place(row, placement)
     }
 
-    pub(in crate::write) fn insert_part<C: worth_query_decl::FamilyPart>(
+    pub(in crate::write) fn insert_part<C: worth_query_decl::lowering::FamilyPart>(
         &mut self,
         owner: EntityId,
         key: u64,

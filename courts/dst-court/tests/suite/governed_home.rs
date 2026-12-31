@@ -16,7 +16,7 @@ use worth_query_host::{
 pub use clock::SetClock;
 pub use program::{
     Account, Chain, Chains, Debit, Edit, FiledIn, Folder, Gov, Item, ItemPages, Items, Linked,
-    Revise, Seen, Tally, CEILING,
+    Revise, ReviseItem, Seen, Tally, CEILING,
 };
 
 pub const HOME: HomeId = HomeId::from_bytes([0xD9; 16]);
@@ -48,7 +48,6 @@ pub fn open(disk: &RamDisk, clock: &Arc<SetClock>) -> Home<Gov> {
 }
 
 pub fn configured(disk: &RamDisk, config: HomeConfig) -> Home<Gov> {
-    use worth_query_decl::EntityRef;
     Home::<Gov>::builder(RamMedia::new(disk), config)
         .recipe::<Seen>(|reads, tally| {
             let mut total = 0;
@@ -68,15 +67,18 @@ pub fn configured(disk: &RamDisk, config: HomeConfig) -> Home<Gov> {
             }
             Ok(total)
         })
-        .approval_case::<Revise>(|reads, id, _| {
-            let field = if let Ok(folder) = EntityRef::<Folder>::new(id) {
-                reads.field(folder, Folder::LABEL)?
-            } else {
-                reads.field(EntityRef::new(id)?, Item::COST)?
-            };
-            let value = field
+        .approval_case::<Revise>(|reads, folder, _| {
+            let value = reads
+                .field(folder, Folder::LABEL)?
                 .present()
-                .ok_or(worth_query_host::Error::NotFound(id))?;
+                .ok_or(worth_query_host::Error::NotFound(folder.id()))?;
+            Ok(reads.case(program::Revision { value }))
+        })
+        .approval_case::<program::ReviseItem>(|reads, item, _| {
+            let value = reads
+                .field(item, Item::COST)?
+                .present()
+                .ok_or(worth_query_host::Error::NotFound(item.id()))?;
             Ok(reads.case(program::Revision { value }))
         })
         .open()

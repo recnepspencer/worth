@@ -22,7 +22,9 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     }
     let packed = attrs.has("part_of");
     let family = crate::parts::declaration(ident, &mut attrs, &mut fields)?;
-    let indexes = field_index::take(&name, &mut fields, true)?;
+    let indexes = field_index::take(&name, &mut fields, Some((ident, &input.vis)))?;
+    let fks = crate::fk::take_fks(ident, &input.vis, &name, &mut fields)?;
+    let ranks = crate::fk::take_ranks(ident, &mut fields)?;
     pair_names(
         &mut fields,
         attrs.has("local_key") || attrs.has("emitted_key"),
@@ -33,7 +35,9 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         (
             new_entity(ident, &input.vis, &fields, &mut attrs)?,
             if packed {
-                quote!(::worth_query_decl::Packed<::worth_query_decl::lowering::JobAnswered>)
+                quote!(
+                    ::worth_query_decl::lowering::Packed<::worth_query_decl::lowering::JobAnswered>
+                )
             } else {
                 quote!(::worth_query_decl::lowering::Authored)
             },
@@ -48,6 +52,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         &mut attrs,
         &fields,
         indexes,
+        fks,
+        ranks,
     )?;
     attrs.finish(ENTITY_KEYS)?;
     Ok(quote!(#row #entity #new #admission #family))
@@ -66,12 +72,12 @@ fn admission(ident: &Ident, attrs: &Attrs, fields: &[Field]) -> Result<TokenStre
             "declare structural only on the disclosure root; children inherit its profile",
         ));
     }
-    let profile = quote!(<#ident as ::worth_query_decl::WorthEntity>::Profile);
+    let profile = quote!(<#ident as ::worth_query_decl::lowering::WorthEntity>::Profile);
     let mut checks = TokenStream::new();
     for (i, field) in fields.iter().enumerate() {
         let ty = &field.ty;
         let weak = field.attrs.has("weak_ref");
-        let bound = field.attrs.has("link") || field.named.is_some();
+        let bound = field.attrs.has("link") || field.fk_link.is_some() || field.named.is_some();
         let owner = if child {
             let index = crate::fields::declared_index(i, ty.span())?;
             quote!(<#ident as ::worth_query_decl::lowering::ClassChild>::VIA == #index)
@@ -129,11 +135,16 @@ fn entity(
     attrs: &mut Attrs,
     fields: &[Field],
     indexes: FieldIndexes,
+    fks: crate::fk::InlineFks,
+    ranks: TokenStream,
 ) -> Result<TokenStream> {
     let scope = row_scope(attrs, "branch")?;
     // Derived here, once, so a typed handle checks its table without hashing.
     let table = worth_id::TableId::derive(name).get();
     let field_indexes = indexes.builder();
+    let index_handles = indexes.handles;
+    let fk_builder = fks.entity_builder();
+    let fk_items = fks.items;
     let mut unique = indexes.unique;
     for (key, constructor) in [
         ("unique", quote!(scoped)),
@@ -164,7 +175,7 @@ fn entity(
             };
             let name = persisted(group_ident);
             groups.push(quote! {
-                ::worth_query_decl::lowering::OneOfDecl::new(#name, &[#(<#aspects as ::worth_query_decl::WorthRow>::ROW_NAME),*])
+                ::worth_query_decl::lowering::OneOfDecl::new(#name, &[#(<#aspects as ::worth_query_decl::lowering::WorthRow>::ROW_NAME),*])
             });
             members.extend(aspects.iter().cloned());
         }
@@ -182,11 +193,11 @@ fn entity(
             };
             (
                 quote!(.owned_by(
-                    <#parent as ::worth_query_decl::WorthRow>::ROW_NAME,
-                    <#parent as ::worth_query_decl::WorthEntity>::ENTITY.table(),
+                    <#parent as ::worth_query_decl::lowering::WorthRow>::ROW_NAME,
+                    <#parent as ::worth_query_decl::lowering::WorthEntity>::ENTITY.table(),
                     #key,
                 )),
-                quote!(impl ::worth_query_decl::WorthOwned for #ident { type Parent = #parent; }),
+                quote!(impl ::worth_query_decl::lowering::WorthOwned for #ident { type Parent = #parent; }),
             )
         }
         None if key.is_some() => {
@@ -203,7 +214,7 @@ fn entity(
     };
     let profile = if attrs.has("disclosed_with") {
         let owner = attrs.get("disclosed_with")?.path()?;
-        quote!(<#owner as ::worth_query_decl::WorthEntity>::Profile)
+        quote!(<#owner as ::worth_query_decl::lowering::WorthEntity>::Profile)
     } else if attrs.flag("structural")? {
         quote!(::worth_query_decl::lowering::Structural)
     } else {
@@ -226,27 +237,29 @@ fn entity(
     let (principal, principal_impl) = match attrs.flag("principal")? {
         true => (
             quote!(.principal()),
-            quote!(impl ::worth_query_decl::WorthPrincipal for #ident {}),
+            quote!(impl ::worth_query_decl::lowering::WorthPrincipal for #ident {}),
         ),
         false => (TokenStream::new(), TokenStream::new()),
     };
     let view_name = generated_name(ident, attrs, "view", format_ident!("{}View", ident))?;
     let (view, view_items) = crate::view::emit_view((ident, &view_name), vis, fields);
     Ok(quote! {
-        impl ::worth_query_decl::WorthEntity for #ident {
+        impl ::worth_query_decl::lowering::WorthEntity for #ident {
             type Profile = #profile;
             type Origin = #origin;
-            const ENTITY: ::worth_query_decl::EntityDecl = ::worth_query_decl::EntityDecl::new(
-                <Self as ::worth_query_decl::WorthRow>::ROW_NAME,
-                ::worth_query_decl::TableId::new(#table),
-                <Self as ::worth_query_decl::WorthRow>::VERSION,
+            const ENTITY: ::worth_query_decl::lowering::EntityDecl = ::worth_query_decl::lowering::EntityDecl::new(
+                <Self as ::worth_query_decl::lowering::WorthRow>::ROW_NAME,
+                ::worth_query_decl::lowering::TableId::new(#table),
+                <Self as ::worth_query_decl::lowering::WorthRow>::VERSION,
                 #scope,
             )
             .__derived_profile::<Self::Profile>()
-            .fields(<Self as ::worth_query_decl::WorthRow>::FIELDS)
+            .fields(<Self as ::worth_query_decl::lowering::WorthRow>::FIELDS)
             .unique(&[#(#unique),*])
             .one_of(&[#(#groups),*])
             #field_indexes
+            #fk_builder
+            #ranks
             #owned_by
             #witnessed
             #part_of
@@ -258,11 +271,13 @@ fn entity(
             #view_items
         }
         #view
+        #index_handles
+        #fk_items
         #owned
         #principal_impl
         #class_check
         const _: fn() = || {
-            fn aspect_of<A: ::worth_query_decl::WorthAspect<Of = #ident>>() {}
+            fn aspect_of<A: ::worth_query_decl::lowering::WorthAspect<Of = #ident>>() {}
             #(aspect_of::<#members>();)*
         };
     })

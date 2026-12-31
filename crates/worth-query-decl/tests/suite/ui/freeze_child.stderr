@@ -1,5 +1,13 @@
 error: declare frozen_when on the class root
-  --> tests/suite/ui/freeze_child.rs:18:54
+  --> tests/suite/ui/freeze_child.rs:19:54
    |
-18 | #[worth(name = "freeze.note", disclosed_with = Item, frozen_when(STATE = State::Released))]
+19 | #[worth(name = "freeze.note", disclosed_with = Item, frozen_when(STATE = State::Released))]
    |                                                      ^^^^^^^^^^^
+
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/freeze_child.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthEntity};
+  |                                  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

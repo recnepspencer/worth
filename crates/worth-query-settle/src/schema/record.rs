@@ -9,9 +9,9 @@ use std::collections::BTreeMap;
 
 use worth_authz::FieldPolicy;
 use worth_id::{SchemaAspectId, TableId};
+use worth_query_decl::lowering::EntityDecl;
 use worth_query_decl::{
     lowering::FieldDecl, lowering::RecordDecl, lowering::RecordPlacement, lowering::RowScope,
-    EntityDecl,
 };
 use worth_relational::{AspectDecl, SchemaBuilder};
 use worth_value::{encode_column, Value};
@@ -190,7 +190,7 @@ pub(super) fn lower_records(
                 let table = record.table();
                 let home = HomeLayout {
                     platform: *record
-                        == <worth_query_decl::JobRun as worth_query_decl::WorthRecord>::RECORD,
+                        == <worth_query_decl::lowering::JobRun as worth_query_decl::lowering::WorthRecord>::RECORD,
                     name,
                     scope,
                     fields,

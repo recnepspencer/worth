@@ -1,6 +1,7 @@
+use worth_query_decl::lowering::CheckVerdict;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, CheckVerdict, EntityRef, ProducerRefusal, RebacPolicy,
-    Verdict, WorthAction, WorthEntity, WorthGroup, WorthProducer,
+    worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, Verdict,
+    WorthAction, WorthEntity, WorthGroup, WorthProducer,
 };
 use worth_query_host::SnapshotRead;
 use worth_query_host::{ChargedBytes, Error, HomeBuilder, PinnedSnapshot, ProducerStop};
@@ -58,8 +59,10 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Bins;
-    name: "bins.bins", entities: [Bin, Carton], actions: [Edit],
-    producers: [CheckCount, CheckLot, Weight],
+    name: "bins.bins",
+
+
+    declare: [Bin, Carton, CheckCount, CheckLot, Weight, Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -82,6 +85,9 @@ pub fn lawful(
     let _ = pin.output::<Weight>(bin)?;
     Ok([
         pin.check::<CheckCount>(bin)?,
-        pin.check::<CheckLot>(&worth_query_decl::GroupRef::<Lots>::new(bin, (7,)))?,
+        pin.check::<CheckLot>(&worth_query_decl::lowering::GroupRef::<Lots>::new(
+            bin,
+            (7,),
+        ))?,
     ])
 }
