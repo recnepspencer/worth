@@ -109,7 +109,7 @@ fn a_preview_demands_a_single_use_step_up_without_spending_it() {
     let home = guarded_home();
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let (bolt, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 1, 1))
         })
         .and_then(Acted::executed)
@@ -136,9 +136,10 @@ fn a_preview_demands_a_single_use_step_up_without_spending_it() {
     assert_eq!(previewed(Some(&once)).unwrap(), 2);
     assert_eq!(editor.pin().unwrap().view(bolt).unwrap().x, 1);
     editor
-        .act::<Invoice, _>(Run::Fresh, bolt.id(), Some(&once), |w| {
-            w.set(bolt, Part::X, 2)
-        })
+        .act(
+            Run::fresh(bolt, Invoice { part: bolt }).with_proof(&once),
+            |w, _| w.set(bolt, Part::X, 2),
+        )
         .and_then(Acted::executed)
         .unwrap();
     let spent = previewed(Some(&once));

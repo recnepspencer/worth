@@ -135,10 +135,12 @@ pub fn world() -> World {
 impl World {
     pub fn edit<R>(
         &self,
-        edit: impl FnMut(&mut Draft<'_, Moves, Edit>) -> Result<R, Error>,
+        mut edit: impl FnMut(&mut Draft<'_, Moves, Edit>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         (self.editor)
-            .act::<Edit, _>(Run::Fresh, self.editor.principal(), None, edit)
+            .act(Run::fresh(self.editor.principal(), Edit {}), |draft, _| {
+                edit(draft)
+            })
             .and_then(Acted::executed)
             .map(|(value, _)| value)
     }

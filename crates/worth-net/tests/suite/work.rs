@@ -16,7 +16,7 @@ use worth_query_host::{
 fn schedule(w: &World, name: &[u8], at: u64) -> Test {
     w.home
         .session(w.author)?
-        .act::<Update, _>(Run::Fresh, w.author, None, |d| {
+        .act(Run::fresh(w.author, Update {}), |d, _| {
             d.schedule::<Update>(
                 name,
                 Temporal::Interval {
@@ -87,7 +87,7 @@ fn schedule_conflict_and_handler_failure_back_off_without_losing_subscriber() ->
     let w = World::with_handler(move |draft| match called.fetch_add(1, Ordering::SeqCst) {
         0 => {
             let row = *row.get().ok_or(HostError::LiveClosed)?;
-            let _snapshot = draft.field(row, bank_program::Account::BALANCE)?;
+            let _snapshot = draft.read_field(row, bank_program::Account::BALANCE)?;
             read_ready.send(()).map_err(|_| HostError::LiveClosed)?;
             changed
                 .lock()
@@ -175,7 +175,7 @@ fn bounded_driver_settles_and_reconciles_by_key_without_resending() -> Test {
             max_sends: None,
         };
         session
-            .act::<Notify, _>(Run::Fresh, w.row.id(), None, |draft| {
+            .act(Run::fresh(w.row, Notify {}), |draft, _| {
                 draft.send_effect(intent.clone())
             })?
             .executed()?;
@@ -240,7 +240,7 @@ fn a_driver_that_panics_stops_the_daemon_instead_of_losing_its_send() -> Test {
     };
     w.home
         .session(w.author)?
-        .act::<Notify, _>(Run::Fresh, w.row.id(), None, |draft| {
+        .act(Run::fresh(w.row, Notify {}), |draft, _| {
             draft.send_effect(intent.clone())
         })?
         .executed()?;

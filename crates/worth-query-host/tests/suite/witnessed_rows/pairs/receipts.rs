@@ -60,21 +60,27 @@ fn landed(supplied: Supplied, (earlier, cold, keyed): (usize, bool, bool)) -> La
     let mut settled = before;
     let mut runs = 0;
     let run = match keyed {
-        true => Run::Keyed {
-            key: worth_query_host::RunKey::unbounded([7; 32]),
-            request: [1; 32],
-        },
-        false => Run::Fresh,
+        true => Some(worth_query_host::RunKey::unbounded([7; 32]).with_request([1; 32])),
+        false => None,
     };
-    let acted = writer.act::<Edit, _>(run, who, None, |d| {
-        runs += 1;
-        if hidden.is_none() {
-            hidden = Some(supply(&shop));
-            settled = shop.home.diagnostics().pair_stats::<FindNear>();
-        }
-        let load = d.row(mine)?.load;
-        d.set(mine, Block::LOAD, load + 1)
-    });
+    let acted = writer.act(
+        {
+            let request = Run::fresh(who, Edit {});
+            match run {
+                Some(key) => request.with_request_key(key),
+                None => request,
+            }
+        },
+        |d, _| {
+            runs += 1;
+            if hidden.is_none() {
+                hidden = Some(supply(&shop));
+                settled = shop.home.diagnostics().pair_stats::<FindNear>();
+            }
+            let load = d.row(mine)?.load;
+            d.set(mine, Block::LOAD, load + 1)
+        },
+    );
     let ((), committed) = acted.and_then(Acted::executed).unwrap();
     let now = shop.home.diagnostics().pair_stats::<FindNear>();
     let hidden = hidden.unwrap();

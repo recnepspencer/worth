@@ -174,7 +174,7 @@ fn installed(bank: HomeBuilder<Bank>) -> HomeBuilder<Bank> {
             Ok(c.probe_ids::<Areas>(&window)?.is_empty().then_some(0))
         })
         .recipe::<District>(|c, lot| {
-            let adjoining = c.folded::<Adjoining>(*lot)?;
+            let adjoining = c.fold::<Adjoining>(*lot)?;
             Ok(u64::from(adjoining == Reduced::Complete(ExactSum::of(1))))
         })
         .recipe::<Filed>(|c, _| Ok(c.query_all(Filings)?.len() as u64))
@@ -210,7 +210,9 @@ fn world_with(disk: &RamDisk, config: HomeConfig) -> (Home<Bank>, Session<Bank>,
     let home = builder(disk, config).open().unwrap().0;
     let s = home.session(principal(&home, "owner", OWNER)).unwrap();
     let lot = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| d.insert(property()))
+        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
+            d.insert(property())
+        })
         .and_then(Acted::executed)
         .unwrap()
         .0;
@@ -220,16 +222,16 @@ fn world_with(disk: &RamDisk, config: HomeConfig) -> (Home<Bank>, Session<Bank>,
 fn edit<T>(
     s: &Session<Bank>,
     lot: Lot,
-    f: impl FnMut(&mut Draft<'_, Bank, Edit>) -> Result<T, Error>,
+    mut f: impl FnMut(&mut Draft<'_, Bank, Edit>) -> Result<T, Error>,
 ) -> T {
-    s.act::<Edit, _>(Run::Fresh, lot.id(), None, f)
+    s.act(Run::fresh(lot, Edit {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0
 }
 
 fn ask(s: &Session<Bank>, lot: Lot) -> Row {
-    edit(s, lot, |d| Ok(d.ask::<Appraisal>(lot)?.row()))
+    edit(s, lot, |d| Ok(d.request_answer::<Appraisal>(lot)?.row()))
 }
 
 fn current(pin: &PinnedSnapshot<Bank>, row: Row) -> worth_query_host::CommitId {
@@ -312,13 +314,13 @@ fn appraisal_through_history_and_cold_recovery() {
 fn a_disjoint_move_preserves_an_empty_area_but_touching_its_edge_retires_it() {
     let (_home, s, lot) = world(&RamDisk::new());
     let other = edit(&s, lot, |d| d.insert(property()));
-    let row = edit(&s, lot, |d| Ok(d.ask::<Nearby>(lot)?.row()));
+    let row = edit(&s, lot, |d| Ok(d.request_answer::<Nearby>(lot)?.row()));
     edit(&s, lot, |d| d.set(other, Property::AREA, area(3.)));
     assert!(
         matches!(s.pin().unwrap().standing(row).unwrap(), Some(Standing::Current(n)) if *n.value() == 0)
     );
     edit(&s, lot, |d| d.set(other, Property::AREA, area(2.)));
-    let pending = edit(&s, lot, |d| Ok(d.ask::<Nearby>(lot)?.row()));
+    let pending = edit(&s, lot, |d| Ok(d.request_answer::<Nearby>(lot)?.row()));
     assert!(matches!(
         s.pin().unwrap().standing(pending).unwrap(),
         Some(Standing::Open)
@@ -342,7 +344,7 @@ fn a_relation_epoch_crossing_retires_only_the_whole_reading() {
     // No observation selects Office. Only the epoch can break the line.
     let other = edit(&s, lot, |d| d.insert(Office { number: 1 }));
     let field = ask(&s, lot);
-    let all = edit(&s, lot, |d| Ok(d.ask::<Survey>(lot)?.row()));
+    let all = edit(&s, lot, |d| Ok(d.request_answer::<Survey>(lot)?.row()));
     assert!(matches!(
         s.pin().unwrap().standing(all).unwrap(),
         Some(Standing::Current(_))

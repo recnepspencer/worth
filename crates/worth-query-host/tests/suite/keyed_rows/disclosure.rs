@@ -102,7 +102,7 @@ fn a_writer_reaching_a_scope_only_through_a_folder_is_refused_alike_whether_its_
         );
         let file = |session: &worth_query_host::Session<_>, size| {
             session
-                .act::<DriveEdit, _>(Run::Fresh, session.principal(), None, |w| {
+                .act(Run::fresh(session.principal(), DriveEdit {}), |w, _| {
                     let doc = w.insert_keyed(b"secret", Doc { size })?;
                     w.relate::<FiledIn>(doc, folder)?;
                     Ok(doc)

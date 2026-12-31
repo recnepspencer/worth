@@ -37,7 +37,7 @@ fn equal_cost_replays_the_current_member_deadline_on_a_memo_hit() -> Result<(), 
     for end in [None, Some(1_000_004), Some(1_000_002)] {
         let until = end.map(Timestamp::from_unix_micros);
         if until.is_some() {
-            s.act::<Post, _>(Run::Fresh, s.principal(), None, |d| {
+            s.act(Run::fresh(s.principal(), Post {}), |d, _| {
                 d.set(entry, Movement::UNTIL, until)
             })?
             .executed()?;
@@ -66,13 +66,13 @@ fn equal_required_output_inherits_the_current_reduction_deadline() -> Result<(),
     let mut display = s.live_display()?;
     for end in [1_000_004, 1_000_002] {
         let until = Some(Timestamp::from_unix_micros(end));
-        s.act::<Post, _>(Run::Fresh, s.principal(), None, |d| {
+        s.act(Run::fresh(s.principal(), Post {}), |d, _| {
             d.set(entry, Movement::UNTIL, until)
         })?
         .executed()?;
         let offer = offered(&mut display);
         assert_eq!(
-            offer.shown().pin().produced::<BelowReorder>(owner)?,
+            offer.shown().pin().output::<BelowReorder>(owner)?,
             Some(false)
         );
         assert_eq!(display.accept(offer)?, Accepted::Shown);
@@ -116,7 +116,7 @@ fn chained_output_inherits_member_deadline_without_a_direct_reduction() -> Resul
     let mut display = s.live_display()?;
     let offer = offered(&mut display);
     assert_eq!(
-        offer.shown().pin().produced::<OrderNeeded>(owner)?,
+        offer.shown().pin().output::<OrderNeeded>(owner)?,
         Some(true)
     );
     assert_eq!(display.accept(offer)?, Accepted::Shown);

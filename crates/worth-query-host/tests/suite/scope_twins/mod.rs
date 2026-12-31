@@ -117,9 +117,9 @@ impl Rng {
 
 fn act<R>(
     who: &Session<Twin>,
-    edit: impl FnMut(&mut Draft<'_, Twin, Edit>) -> Result<R, Error>,
+    mut edit: impl FnMut(&mut Draft<'_, Twin, Edit>) -> Result<R, Error>,
 ) -> Result<R, Error> {
-    (who.act::<Edit, _>(Run::Fresh, who.principal(), None, edit))
+    (who.act(Run::fresh(who.principal(), Edit {}), |draft, _| edit(draft)))
         .and_then(Acted::executed)
         .map(|(value, _)| value)
 }

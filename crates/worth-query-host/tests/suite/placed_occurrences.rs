@@ -214,8 +214,8 @@ fn cube(x: f64, size: f64) -> SpatialBox<3> {
 fn open(disk: &RamDisk) -> Home<Fleet> {
     Home::<Fleet>::builder(RamMedia::new(disk), config())
         .produce_rows::<Solve>(|reads, id, rows| {
-            let recipe = reads.field(id, Definition::RECIPE)?;
-            let Some(size) = reads.field(id, Definition::SIZE)? else {
+            let recipe = reads.read_field(id, Definition::RECIPE)?;
+            let Some(size) = reads.read_field(id, Definition::SIZE)? else {
                 return Ok(false);
             };
             if size == 0 {
@@ -240,11 +240,11 @@ fn open(disk: &RamDisk) -> Home<Fleet> {
             let Some((bounds, ready)) = bounds.zip(ready) else {
                 return Ok(false);
             };
-            let x = reads.field(id, Occurrence::X)? as f64;
+            let x = reads.read_field(id, Occurrence::X)? as f64;
             let placed = rows.put(
                 Ordinal(0),
                 NewPlaced {
-                    number: reads.field(id, Occurrence::NUMBER)?,
+                    number: reads.read_field(id, Occurrence::NUMBER)?,
                     ready: u64::from(ready),
                     bounds: cube(x, bounds.max()[0]),
                 },
@@ -254,7 +254,7 @@ fn open(disk: &RamDisk) -> Home<Fleet> {
         })
         .produce_rows::<Draw>(|reads, id, rows| {
             let ready = reads.linked_through::<Shows, PlacementOf, _, _>(id, Placed::READY)?;
-            let stated = reads.field(id, Sheet::READY)?;
+            let stated = reads.read_field(id, Sheet::READY)?;
             if ready != Some(stated) {
                 return Err(Undrawn::OutOfDate.into());
             }
@@ -287,10 +287,12 @@ fn engineer(home: &Home<Fleet>) -> Session<Fleet> {
 
 fn edit<R>(
     session: &Session<Fleet>,
-    write: impl FnMut(&mut Writer<'_>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut Writer<'_>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(answer, _)| answer)
 }

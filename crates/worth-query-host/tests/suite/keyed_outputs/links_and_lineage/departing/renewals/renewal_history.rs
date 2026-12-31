@@ -7,7 +7,7 @@ fn adopting_a_gesture_keeps_the_renewed_root_and_live_successors() {
         let gesture = w.s.begin_gesture().unwrap();
         for mode in [2, 3] {
             gesture
-                .act::<Ship, _>(Run::Fresh, gesture.principal(), None, |d| {
+                .act(Run::fresh(gesture.principal(), Ship {}), |d, _| {
                     d.set(w.order, Order::MODE, mode)
                 })
                 .and_then(Acted::executed)

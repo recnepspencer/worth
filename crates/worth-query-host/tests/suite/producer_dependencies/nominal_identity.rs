@@ -196,10 +196,10 @@ fn heaviest(
             let card = EntityRef::<TwinCard>::new(card).unwrap();
             // Catching the refusal must not publish a default.
             Ok(r.scoped::<Attempt>()
-                .field(card, TwinCard::WEIGHT)
+                .read_field(card, TwinCard::WEIGHT)
                 .unwrap_or_default())
         } else {
-            Ok(r.field(EntityRef::<Card>::new(card).unwrap(), Card::WEIGHT)?)
+            Ok(r.read_field(EntityRef::<Card>::new(card).unwrap(), Card::WEIGHT)?)
         }
     }
 }
@@ -208,7 +208,7 @@ fn open(twin: Twin) -> Home<Desk> {
     Home::<Desk>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce::<Heaviest>(heaviest(twin))
         .produce_rows::<Tags>(move |r, drawer, rows| {
-            let weight = r.field(drawer, Drawer::LABEL)?;
+            let weight = r.read_field(drawer, Drawer::LABEL)?;
             if twin == Twin::Emit {
                 rows.put(Ordinal(0), NewTwinTag { weight })?;
             } else {
@@ -226,7 +226,7 @@ fn file(home: &Home<Desk>) -> Result<Option<i64>, Error> {
     let who = principal(home, "clerk", EDITOR);
     let session = home.session(who)?;
     let (drawer, _) = session
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let drawer = d.insert(Drawer { label: 3 })?;
             let card = Card {
                 drawer,
@@ -238,7 +238,7 @@ fn file(home: &Home<Desk>) -> Result<Option<i64>, Error> {
             Ok(drawer)
         })
         .and_then(Acted::executed)?;
-    session.pin()?.produced::<Heaviest>(drawer)
+    session.pin()?.output::<Heaviest>(drawer)
 }
 
 #[test]

@@ -34,7 +34,7 @@ fn replay_preview_requires_separate_schedule_and_provider_opt_in() {
     let (source, session, _) = ops(&clock);
     let subject = ticket(&session);
     let (_, receipt) = session
-        .act::<Notify, _>(Run::Fresh, subject.id(), None, |w| {
+        .act(Run::fresh(subject, Notify {}), |w, _| {
             w.send_effect(intent(90))?;
             w.schedule::<Notify>(b"reminder", Temporal::AtOrAfter(Tick::new(2_000_000)))
         })

@@ -131,7 +131,7 @@ fn a_crash_while_deleting_a_named_branch_never_leaves_its_name_behind() {
 fn a_branch_forbidding_branching_from_it_still_keeps_its_undo_history() {
     let (home, editor) = editor_home();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 1, 1))
         })
         .and_then(Acted::executed)
@@ -162,7 +162,9 @@ fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future(
             let editor = principal(&home, "editor", OWNER);
             let session = home.session(editor).unwrap();
             session
-                .act::<Edit, _>(Run::Fresh, editor, None, |w| w.insert(part("bolt", 1, 1)))
+                .act(Run::fresh(editor, Edit {}), |w, _| {
+                    w.insert(part("bolt", 1, 1))
+                })
                 .and_then(Acted::executed)
                 .unwrap();
             let head = session.pin().unwrap().commit();

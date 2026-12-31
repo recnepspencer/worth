@@ -32,7 +32,7 @@ fn forked() -> (Home<Cad>, Session<Cad>, BranchId) {
 fn fork(home: Home<Cad>, editor: &Session<Cad>) -> (Home<Cad>, Session<Cad>, BranchId) {
     for (name, x) in [("a", 2), ("b", 3)] {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.insert(part(name, x, 1))
             })
             .and_then(Acted::executed)
@@ -180,7 +180,7 @@ fn observed_across_the_switch(relabels: bool) -> (Frame<u64, Vec<RowChange>>, (u
     let fork = fork_without_the_edge(&home, (&editor, &reader), filed);
     if relabels {
         editor
-            .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
                 w.set(filed.2, Doc::SIZE, 9)
             })
             .and_then(Acted::executed)
@@ -227,7 +227,7 @@ fn switched_past(
     let elsewhere = home.session(editor.principal()).unwrap();
     elsewhere.branches().switch(feature).unwrap();
     elsewhere
-        .act::<Edit, _>(Run::Fresh, elsewhere.principal(), None, |w| {
+        .act(Run::fresh(elsewhere.principal(), Edit {}), |w, _| {
             w.insert(part("feature only", 4, 1))
         })
         .and_then(Acted::executed)

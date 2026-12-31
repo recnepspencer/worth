@@ -6,7 +6,7 @@ use worth_query_host::{
 };
 
 fn write(s: &Session<Cad>, row: EntityRef<Part>, x: Option<i64>, y: Option<i64>) -> CommitId {
-    s.act::<Edit, _>(Run::Fresh, row.id(), None, |d| {
+    s.act(Run::fresh(row, Edit {}), |d, _| {
         if let Some(x) = x {
             d.set(row, Part::X, x)?;
         }
@@ -26,7 +26,7 @@ fn start(disk: &RamDisk) -> (worth_query_host::Home<Cad>, Session<Cad>, EntityRe
     let home = open_on(RamMedia::new(disk), config());
     let s = home.session(principal(&home, "maker", OWNER)).unwrap();
     let (row, _) = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
             d.insert(part("plate", 2, 0))
         })
         .and_then(Acted::executed)
@@ -285,7 +285,7 @@ fn stale_and_revoked_expiring_write_and_wrong_purpose() {
     let home = open_on(RamMedia::new(&RamDisk::new()), config_at(time.clone()));
     let s = home.session(principal(&home, "owner", OWNER)).unwrap();
     let row = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
             d.insert(part("part", 2, 0))
         })
         .and_then(Acted::executed)

@@ -18,7 +18,7 @@ const ELSEWHERE: ScopeKey = ScopeKey::__from_raw_storage(1);
 
 fn plate(session: &Session<Cad>, scope: ScopeKey, name: &str) -> EntityRef<Part> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.in_scope(scope).insert(part(name, 0, 0))
         })
         .and_then(Acted::executed)
@@ -28,7 +28,7 @@ fn plate(session: &Session<Cad>, scope: ScopeKey, name: &str) -> EntityRef<Part>
 
 fn hole(session: &Session<Cad>, on: EntityRef<Part>, slot: u16, depth: i64) -> EntityRef<Hole> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert_owned(on, Hole { slot, depth })
         })
         .and_then(Acted::executed)
@@ -38,7 +38,7 @@ fn hole(session: &Session<Cad>, on: EntityRef<Part>, slot: u16, depth: i64) -> E
 
 fn reparent(session: &Session<Cad>, id: EntityRef<Hole>, to: EntityRef<Part>) -> Result<(), Error> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.reparent(id, to)
         })
         .and_then(Acted::executed)
@@ -47,7 +47,9 @@ fn reparent(session: &Session<Cad>, id: EntityRef<Hole>, to: EntityRef<Part>) ->
 
 fn delete(session: &Session<Cad>, id: EntityRef<Part>) {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| w.delete(id))
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
+            w.delete(id)
+        })
         .and_then(Acted::executed)
         .unwrap();
 }
@@ -77,7 +79,7 @@ fn a_reparented_row_takes_its_owned_key_and_cascade_to_the_new_parent() {
     // Slot 1 is free under `left` and taken under `right` now.
     hole(&editor, left, 1, 10);
     let refused = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert_owned(right, Hole { slot: 1, depth: 5 })
         })
         .and_then(Acted::executed);

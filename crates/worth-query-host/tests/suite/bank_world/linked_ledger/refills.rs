@@ -31,8 +31,8 @@ fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
     };
     let (home, _) = Home::<NamedLedger>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<PostInvoice>(move |reads, invoice, rows| {
-            let writer = reads.field(invoice, Invoice::NUMBER)?;
-            let step = reads.field(invoice, Invoice::CENTS)?;
+            let writer = reads.read_field(invoice, Invoice::NUMBER)?;
+            let step = reads.read_field(invoice, Invoice::CENTS)?;
             let mut emit = |key, plan| {
                 let payment = rows.target::<Settlement>(Number(7))?.into();
                 let entry = rows.put(
@@ -95,7 +95,7 @@ fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
             Ok(step)
         })
         .produce_rows::<PostPayment>(|reads, payment, rows| {
-            let key = reads.field(payment, Payment::NUMBER)?;
+            let key = reads.read_field(payment, Payment::NUMBER)?;
             let entry = rows.target::<Entry>(Number(key))?.into();
             rows.put(Number(7), NewSettlement { entry })?;
             Ok(key)
@@ -105,7 +105,7 @@ fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who)?;
     let ((writers, payment), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let book = d.insert(Book { year: 2026 })?;
             let mut writers = Vec::new();
             for number in order {
@@ -138,7 +138,7 @@ fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
     let opening = entries();
     let name = s.pin()?.name_of(opening[&1].id())?.unwrap();
     let advance = |step| {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             for &writer in &writers {
                 d.set(writer, Invoice::CENTS, step)?;
             }

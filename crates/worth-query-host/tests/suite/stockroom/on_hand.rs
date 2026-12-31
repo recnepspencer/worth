@@ -182,19 +182,20 @@ fn open(disk: &RamDisk, workers: usize) -> Result<Home<Inventory>, Error> {
         ),
     )
     .produce::<BelowReorder>(|reads, owner| {
-        let total =
-            reads.reduced::<OnHand>(&worth_query_decl::GroupRef::<ByBin>::new(owner, (7,)))?;
-        Ok(total.total().unwrap().1 < i128::from(reads.field(owner, Warehouse::REORDER)?))
+        let total = reads
+            .read_reduction::<OnHand>(&worth_query_decl::GroupRef::<ByBin>::new(owner, (7,)))?;
+        Ok(total.total().unwrap().1 < i128::from(reads.read_field(owner, Warehouse::REORDER)?))
     })
     .produce::<OrderNeeded>(|reads, owner| Ok(reads.output::<BelowReorder>(owner)?.unwrap()))
     .produce::<Expensive>(|reads, owner| {
-        let latest =
-            reads.reduced::<ReceiptCost>(&worth_query_decl::GroupRef::<ByBin>::new(owner, (7,)))?;
+        let latest = reads.read_reduction::<ReceiptCost>(
+            &worth_query_decl::GroupRef::<ByBin>::new(owner, (7,)),
+        )?;
         Ok(latest.0.is_some_and(|price| price > 40))
     })
-    .recipe::<ReorderBadge>(|c, owner| Ok(c.produced::<BelowReorder, _>(*owner)?.unwrap()))
+    .recipe::<ReorderBadge>(|c, owner| Ok(c.output::<BelowReorder>(*owner)?.unwrap()))
     .recipe::<CostReading>(|c, owner| {
-        Ok(c.reduced::<StockValue>(&worth_query_decl::GroupRef::<ByBin>::new(*owner, (7,)))?)
+        Ok(c.reduction::<StockValue>(&worth_query_decl::GroupRef::<ByBin>::new(*owner, (7,)))?)
     })
     .open()?
     .0)
@@ -203,7 +204,7 @@ fn open(disk: &RamDisk, workers: usize) -> Result<Home<Inventory>, Error> {
 fn setup(home: &Home<Inventory>) -> Result<(Session<Inventory>, EntityRef<Warehouse>), Error> {
     let s = home.session(principal(home, "owner", OWNER))?;
     let owner = s
-        .act::<Post, _>(Run::Fresh, s.principal(), None, |d| {
+        .act(Run::fresh(s.principal(), Post {}), |d, _| {
             d.insert(Warehouse { reorder: 5 })
         })?
         .executed()?
@@ -216,7 +217,7 @@ fn insert(
     posted: u64,
     delta: i64,
 ) -> Result<EntityRef<Movement>, Error> {
-    Ok(s.act::<Post, _>(Run::Fresh, s.principal(), None, |d| {
+    Ok(s.act(Run::fresh(s.principal(), Post {}), |d, _| {
         d.insert(Movement {
             warehouse,
             bin: 7,
@@ -243,21 +244,21 @@ fn moves_deletes_and_tied_posts_are_deterministic_after_merge_and_reopen() -> Re
             let moved = insert(&s, owner, 90, i64::MIN)?;
             let deleted = insert(&s, owner, 91, i64::MAX)?;
             assert_eq!(
-                s.pin()?.reduced::<OnHand>(&at)?,
+                s.pin()?.reduction::<OnHand>(&at)?,
                 Reduced::Complete(ExactSum::of(i64::MIN).combine(&ExactSum::of(i64::MAX)))
             );
-            s.act::<Post, _>(Run::Fresh, who, None, |d| {
+            s.act(Run::fresh(who, Post {}), |d, _| {
                 d.set(moved, Movement::BIN, 8)?;
                 d.delete(deleted)
             })?
             .executed()?;
             assert_eq!(
-                s.pin()?.reduced::<OnHand>(&at)?,
+                s.pin()?.reduction::<OnHand>(&at)?,
                 Reduced::Complete(ExactSum::empty())
             );
             assert_eq!(
                 s.pin()?
-                    .reduced::<OnHand>(&worth_query_decl::GroupRef::<ByBin>::new(owner, (8,)))?,
+                    .reduction::<OnHand>(&worth_query_decl::GroupRef::<ByBin>::new(owner, (8,)))?,
                 Reduced::Complete(ExactSum::of(i64::MIN))
             );
             let branches = s.branches();
@@ -277,18 +278,18 @@ fn moves_deletes_and_tied_posts_are_deterministic_after_merge_and_reopen() -> Re
             let check = |s: &Session<Inventory>| -> Result<(), Error> {
                 let pin = s.pin()?;
                 assert_eq!(
-                    pin.reduced::<Last>(&at)?,
+                    pin.reduction::<Last>(&at)?,
                     Reduced::Complete(Latest(Some(if a.id() > b.id() { 4 } else { 5 })))
                 );
                 assert_eq!(
-                    pin.reduced::<OnHand>(&at)?,
+                    pin.reduction::<OnHand>(&at)?,
                     Reduced::Complete(
                         ExactSum::of(4)
                             .combine(&ExactSum::of(5))
                             .combine(&ExactSum::of(-1))
                     )
                 );
-                assert_eq!(pin.produced::<BelowReorder>(owner)?, Some(false));
+                assert_eq!(pin.output::<BelowReorder>(owner)?, Some(false));
                 Ok(())
             };
             check(&s)?;
@@ -339,7 +340,7 @@ worth_program! {
 }
 
 fn receipt(s: &Session<Inventory>, warehouse: EntityRef<Warehouse>, end: i64) -> Result<(), Error> {
-    s.act::<Post, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Post {}), |d, _| {
         d.insert(Movement {
             warehouse,
             bin: 7,

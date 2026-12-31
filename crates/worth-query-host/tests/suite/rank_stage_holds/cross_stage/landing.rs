@@ -51,14 +51,14 @@ fn rig(
     Home::<Authored>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
         .produce_rows::<Layout>(move |r, id, rows| {
-            let frame = r.field(id, Member::FRAME)?;
-            let rank = r.field(id, Member::POSITION)?;
-            let plan = r.field(id, Member::PLAN)?;
+            let frame = r.read_field(id, Member::FRAME)?;
+            let rank = r.read_field(id, Member::POSITION)?;
+            let plan = r.read_field(id, Member::PLAN)?;
             let plan = match rank {
                 // Each head can change one input and still emit the row
                 // that the two changes together omit.
                 0 => match plan.as_str().split_once('|') {
-                    Some((_, after)) if r.field(id, Member::BIAS)? == 1 => after,
+                    Some((_, after)) if r.read_field(id, Member::BIAS)? == 1 => after,
                     Some((before, _)) => before,
                     None => plan.as_str(),
                 },
@@ -71,8 +71,8 @@ fn rig(
                 }
                 // A fixed row lets a replay change both plans without
                 // changing the emitted row in the selected commit.
-                2 if r.field(id, Member::BIAS)? == 1 => "z:9=z0",
-                2 if r.field(id, Member::BIAS)? == 2 => "z:9",
+                2 if r.read_field(id, Member::BIAS)? == 1 => "z:9=z0",
+                2 if r.read_field(id, Member::BIAS)? == 2 => "z:9",
                 2 if route == Route::Rekey => {
                     if has_peg(r, frame, 4)? {
                         "r:10"
@@ -134,14 +134,14 @@ fn rig(
             Ok(rank)
         })
         .produce_rows::<Raise>(move |r, id, rows| {
-            let rank = r.field(id, Member::POSITION)?;
-            let watch = !r.field(id, Member::PEGS)?.as_str().is_empty();
+            let rank = r.read_field(id, Member::POSITION)?;
+            let watch = !r.read_field(id, Member::PEGS)?.as_str().is_empty();
             let plan = match rank {
-                0 if watch && r.field(studs.get().unwrap()[0], Stud::LENGTH)? == 2 => "n:6",
+                0 if watch && r.read_field(studs.get().unwrap()[0], Stud::LENGTH)? == 2 => "n:6",
                 0 => "n:3",
-                1 if watch && r.field(studs.get().unwrap()[1], Stud::LENGTH)? == 5 => "p:3",
+                1 if watch && r.read_field(studs.get().unwrap()[1], Stud::LENGTH)? == 5 => "p:3",
                 1 => "p:4",
-                2 if watch && r.field(studs.get().unwrap()[2], Stud::LENGTH)? == 11 => "q:9",
+                2 if watch && r.read_field(studs.get().unwrap()[2], Stud::LENGTH)? == 11 => "q:9",
                 2 if route == Route::Rekey => "q:8",
                 _ => "",
             };
@@ -175,7 +175,7 @@ fn setup_with_home(route: Route) -> (Home<Authored>, Landing) {
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
     let ((frame, first, second, third, last), _) = s
-        .act::<Annotate, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Annotate {}), |d, _| {
             let frame = d.insert(Frame { revision: 0 })?;
             let member = |position, plan| Member {
                 frame,
@@ -202,7 +202,7 @@ fn setup_with_home(route: Route) -> (Home<Authored>, Landing) {
     triggers
         .set(base.rows().iter().map(|row| row.id().unwrap()).collect())
         .unwrap();
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Annotate {}), |d, _| {
         d.set(first, Member::PEGS, text("watch"))?;
         if route == Route::Rekey {
             d.set(third, Member::PEGS, text("watch"))?;
@@ -236,7 +236,7 @@ fn merge(route: Route, block: bool) {
     let branches = s.branches();
     let draft = branches.create("annotated").unwrap();
     branches.switch(draft).unwrap();
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Annotate {}), |d, _| {
         d.set(first, Member::PLAN, text("t:2"))?;
         d.set(
             last,
@@ -254,7 +254,7 @@ fn merge(route: Route, block: bool) {
     let linked = pin.query(Studs).unwrap().rows()[1].id().unwrap();
     let name = pin.name_of(linked.id()).unwrap();
     assert_eq!(name.is_some(), route == Route::Rekey);
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Annotate {}), |d, _| {
         if block {
             d.relate::<Anchor>(frame, linked)
         } else {
@@ -264,9 +264,11 @@ fn merge(route: Route, block: bool) {
     .and_then(Acted::executed)
     .unwrap();
     branches.switch(MAIN).unwrap();
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.set(frame, Frame::REVISION, 1))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Annotate {}), |d, _| {
+        d.set(frame, Frame::REVISION, 1)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     assert_eq!(
         s.pin().unwrap().query(Studs).unwrap().rows().len(),
         2 + usize::from(route == Route::Rekey)
@@ -306,7 +308,7 @@ fn unnamed_rows_cannot_take_the_ids_of_withdrawn_birth_and_split_reservations() 
         ..
     } = setup(Route::Probe);
     let edit = |plan: &str| {
-        s.act::<Annotate, _>(Run::Fresh, s.principal(), None, |d| {
+        s.act(Run::fresh(s.principal(), Annotate {}), |d, _| {
             d.set(last, Member::PLAN, text(plan))
         })
         .and_then(Acted::executed)
@@ -331,7 +333,7 @@ fn unnamed_rows_cannot_take_the_ids_of_withdrawn_birth_and_split_reservations() 
     seen.lock().unwrap().clear();
     // Reclaim all three retired IDs on the first hit. The miss withdraws
     // the whole set. On the final hit the same keys have no name plans.
-    s.act::<Annotate, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Annotate {}), |d, _| {
         d.set(first, Member::PLAN, text("t:2"))?;
         d.set(
             last,

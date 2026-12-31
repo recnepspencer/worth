@@ -30,29 +30,29 @@ pub(super) fn pipeline(
             worth_query_decl::Footprint::Keys(vec![rank])
         })
         .produce_rows::<Price>(move |r, id, rows| {
-            let value = r.field(id, Task::VALUE)?;
+            let value = r.read_field(id, Task::VALUE)?;
             prices.lock().unwrap().push(value);
             rows.put(Ordinal(0), NewMarker { time: value as i64 })?;
             Ok(vec![r.rank()?.unwrap()])
         })
         .produce_rows::<Expand>(move |r, id, rows| {
-            let start = r.field(id, Marker::TIME)?;
+            let start = r.read_field(id, Marker::TIME)?;
             expansions.lock().unwrap().push(start as u64);
             rows.put(Ordinal(0), NewSegment { start, end: 101 })?;
             Ok(r.rank()?.unwrap())
         })
         .produce::<Compare>(move |r, id| {
-            let start = r.field(id, Segment::START)?;
+            let start = r.read_field(id, Segment::START)?;
             comparisons.lock().unwrap().push(start as u64);
             let mut result = vec![r.rank()?.unwrap()];
             if start == 50 {
-                let track = r.field(id, Segment::TRACK)?;
+                let track = r.read_field(id, Segment::TRACK)?;
                 let probe = IndexProbe::Stab(Value::Int(100));
                 let hits = r.earlier().probe::<Cover>(track, &probe)?;
                 let earlier = r.earlier().subjects()?;
                 assert_eq!(hits, earlier);
                 for other in hits {
-                    result.push(r.field(other, Segment::START)? as u64);
+                    result.push(r.read_field(other, Segment::START)? as u64);
                 }
                 result[1..].sort();
             }
@@ -69,7 +69,7 @@ fn answers(s: &Session<Pipeline>) -> Vec<Vec<u64>> {
         .unwrap()
         .rows()
         .iter()
-        .map(|row| pin.produced::<Compare>(row.id().unwrap()).unwrap().unwrap())
+        .map(|row| pin.output::<Compare>(row.id().unwrap()).unwrap().unwrap())
         .collect()
 }
 
@@ -87,7 +87,7 @@ fn explicit_stages_follow_the_rank_of_an_authored_child_through_two_emissions() 
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who)?;
     let ((parent, child), _) = s
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -95,17 +95,19 @@ fn explicit_stages_follow_the_rank_of_an_authored_child_through_two_emissions() 
             let parent = d.insert(marker(track, 6, 0.1))?;
             let middle = d.insert(marker(track, 4, 0.1))?;
             d.insert(task(track, middle, 50))?;
-            d.insert_class_child_keyed(track, b"other", task(track, parent, 22))?;
+            d.insert_child(track, b"other", task(track, parent, 22))?;
             Ok((
                 parent,
-                d.insert_class_child_keyed(track, b"edit", task(track, parent, 11))?,
+                d.insert_child(track, b"edit", task(track, parent, 11))?,
             ))
         })?
         .executed()?;
     assert_eq!(answers(&s), [vec![6], vec![6], vec![4]]);
     assert_eq!(take().map(|v| v.len()), [3; 3]);
-    s.act::<Change, _>(Run::Fresh, who, None, |d| d.set(child, Task::VALUE, 12))?
-        .executed()?;
+    s.act(Run::fresh(who, Change {}), |d, _| {
+        d.set(child, Task::VALUE, 12)
+    })?
+    .executed()?;
     assert_eq!(take(), [[12]; 3]);
     home.checkpoint()?;
     drop(s);
@@ -114,18 +116,18 @@ fn explicit_stages_follow_the_rank_of_an_authored_child_through_two_emissions() 
     let s = home.session(who)?;
     assert_eq!(answers(&s), [vec![6], vec![6], vec![4]]);
     assert_eq!(take().map(|v| v.len()), [0; 3]);
-    s.act::<Change, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Change {}), |d, _| {
         d.set(parent, Booking::POSITION, 2)
     })?
     .executed()?;
     assert_eq!(answers(&s), [vec![2], vec![2], vec![4, 12, 22]]);
-    s.act::<Change, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Change {}), |d, _| {
         d.set(parent, Booking::POSITION, 7)
     })?
     .executed()?;
     assert_eq!(answers(&s), [vec![7], vec![7], vec![4]]);
     take();
-    s.act::<Change, _>(Run::Fresh, who, None, |d| d.delete(child))?
+    s.act(Run::fresh(who, Change {}), |d, _| d.delete(child))?
         .executed()?;
     assert_eq!(answers(&s), [vec![7], vec![4]]);
     assert_eq!(take().map(|v| v.len()), [0; 3]);

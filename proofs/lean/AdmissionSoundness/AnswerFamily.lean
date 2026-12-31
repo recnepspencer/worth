@@ -30,8 +30,8 @@ Assumptions and unmodeled Rust paths
 
 Rust witnesses:
   crates/worth-jobs/tests/suite/output_families/manifest.rs::lean_family_vector_matches_atomic_publication_membership_and_shared_retirement
-  courts/dst-court/tests/suite/job_admission_dst/output_families.rs::every_publication_cut_recovers_every_pack_or_none_and_collects_orphans
-  crates/worth-jobs/tests/suite/output_families.rs::staged_limits_apply_after_unpack_and_survive_landing
+  courts/dst-court/tests/suite/job_admission_dst/output_families/recovery.rs::every_publication_cut_recovers_every_pack_or_none_and_collects_orphans
+  crates/worth-jobs/tests/suite/output_families/publication.rs::staged_limits_apply_after_unpack_and_survive_landing
 -/
 import StagingQuarantine
 

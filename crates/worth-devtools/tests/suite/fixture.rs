@@ -204,7 +204,7 @@ pub fn insert_in(
     summary: &str,
     row: Task,
 ) -> EntityRef<Task> {
-    let inserted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+    let inserted = session.act(Run::fresh(session.principal(), Edit {}), |w, _| {
         w.summary(summary);
         w.in_scope(scope).insert(row.clone())
     });
@@ -223,7 +223,7 @@ pub fn tapped_insert(
 ) -> Result<(), Error> {
     let row = task(title, 1);
     tap.run(session, title, |s| {
-        s.act::<Edit, _>(Run::Fresh, s.principal(), None, |w| {
+        s.act(Run::fresh(s.principal(), Edit {}), |w, _| {
             w.summary(title);
             w.insert(row.clone())
         })
@@ -237,7 +237,7 @@ pub fn seal_pin(session: &Session<Desk>, task: EntityRef<Task>) {
     let keys = LocalKmsProvider::from_master_key([9; 32]);
     let scope = KmsScope::new("desk.task").expect("a kms scope");
     session
-        .act::<Edit, _>(Run::Fresh, task.id(), None, |w| {
+        .act(Run::fresh(task, Edit {}), |w, _| {
             w.seal(task, Task::PIN, &text(PIN), (&keys, &scope))
         })
         .and_then(Acted::executed)
@@ -302,7 +302,7 @@ pub fn closed_directory_home(dir: &TempDir) -> u64 {
     let length = upload.len();
     let staged = upload.commit().expect("commits the upload");
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             let id = w.insert(Attachment {
                 name: text("sketch"),
                 file: None,

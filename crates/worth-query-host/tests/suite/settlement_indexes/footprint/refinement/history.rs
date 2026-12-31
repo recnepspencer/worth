@@ -1,7 +1,7 @@
 use super::*;
 
 fn endpoints(s: &Session<Layout>, ids: &[Id], x: f64) -> DerivedReport {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         d.set(ids[1], Booking::AREA, area(x))?;
         d.set(ids[3], Booking::AREA, area(x))
     })
@@ -78,7 +78,7 @@ fn a_disjoint_declaration_discovers_a_clean_same_stage_predecessor() {
         drop(home);
         let home = layout(&disk, workers, 2, Arc::default(), 2);
         let s = home.session(who).unwrap();
-        let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        let result = s.act(Run::fresh(who, Edit {}), |d, _| {
             d.set(ids[2], Booking::AREA, area(14.))
         });
         result.unwrap().executed().unwrap();

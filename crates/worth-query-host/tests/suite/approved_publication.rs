@@ -73,7 +73,7 @@ fn open(disk: &RamDisk, time: Arc<ManualClock>) -> Home<Program> {
 }
 
 fn change(s: &Session<Program>, row: EntityRef<Entry>, value: i64) {
-    s.act::<Edit, _>(Run::Fresh, row.id(), None, |d| {
+    s.act(Run::fresh(row, Edit {}), |d, _| {
         d.set(row, Entry::AMOUNT, value)
     })
     .and_then(Acted::executed)
@@ -126,7 +126,7 @@ impl Release {
             .unwrap();
         let rows = seeded(&home, || {
             actor
-                .act::<Edit, _>(Run::Fresh, actor.principal(), None, |d| {
+                .act(Run::fresh(actor.principal(), Edit {}), |d, _| {
                     Ok([
                         d.insert(Entry { amount: 0 })?,
                         d.insert(Entry { amount: 0 })?,

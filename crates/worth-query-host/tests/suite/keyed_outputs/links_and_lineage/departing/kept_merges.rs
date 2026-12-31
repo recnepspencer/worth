@@ -9,8 +9,8 @@ const RELEASE: u64 = 4;
 fn setup_merge() -> World {
     let home = Home::<Shipping>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<Pack>(|r, id, rows| {
-            let mode = r.field(id, Order::MODE)?;
-            let price = r.field(id, Order::PRICE)?;
+            let mode = r.read_field(id, Order::MODE)?;
+            let price = r.read_field(id, Order::PRICE)?;
             let right = rows.put(PlanKey::word("right"), NewPackage { part: mode, price })?;
             if mode == SEPARATE {
                 rows.name(right, NamePlan::birth::<Names>(&PlanKey::word("right")))?;
@@ -44,8 +44,8 @@ fn setup_merge() -> World {
             }
             Ok(mode)
         })
-        .produce::<Contents>(|r, id| Ok(r.field(id, Package::PART)?.to_be_bytes().to_vec()))
-        .produce::<Total>(|r, id| Ok(r.field(id, Order::MODE)?))
+        .produce::<Contents>(|r, id| Ok(r.read_field(id, Package::PART)?.to_be_bytes().to_vec()))
+        .produce::<Total>(|r, id| Ok(r.read_field(id, Order::MODE)?))
         .open()
         .unwrap()
         .0;
@@ -92,7 +92,7 @@ fn adoption_checks_the_absorbed_slot_against_the_parent_plan() {
     let gesture = w.s.begin_gesture().unwrap();
     for mode in [RELEASE, REOPEN] {
         gesture
-            .act::<Ship, _>(Run::Fresh, gesture.principal(), None, |d| {
+            .act(Run::fresh(gesture.principal(), Ship {}), |d, _| {
                 d.set(w.order, Order::MODE, mode)
             })
             .and_then(Acted::executed)

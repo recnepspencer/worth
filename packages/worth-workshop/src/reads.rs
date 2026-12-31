@@ -56,11 +56,10 @@ impl PurchaseDesk {
         number: u64,
     ) -> Result<Option<OrderView>, Error> {
         let pinned = reader.pin()?;
-        match pinned.view(order_ref(number)) {
-            Ok(row) => Ok(Some(read_order(&pinned, row, &acknowledged(&pinned)?)?)),
-            Err(worth_query_host::Error::NotFound(_)) => Ok(None),
-            Err(error) => Err(error.into()),
-        }
+        pinned
+            .get_view(order_ref(number))?
+            .map(|row| read_order(&pinned, row, &acknowledged(&pinned)?))
+            .transpose()
     }
 }
 

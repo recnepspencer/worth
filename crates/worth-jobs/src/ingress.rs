@@ -366,15 +366,17 @@ impl<P: WebhookProgram, H: WorthWebhook, V> Mount<P, H, V> {
     {
         let session = self.home.session(self.ingress)?;
         let at = key.key()?;
-        let acted =
-            session.try_act::<AppendWebhook, _, Error>(Run::Fresh, self.ingress, None, |d| {
+        let acted = session.try_act::<_, _, Error>(
+            Run::fresh(self.ingress, AppendWebhook {}),
+            |d, _| {
                 if d.record::<WebhookInbox>(&at)?.is_some() {
                     return Ok(InboxStatus::Deduplicated);
                 }
                 d.put_record(WebhookInbox::accepted(key, self.provider, d.now()?, body)?)?;
                 d.send(&InboxDelivery::<H>::of(key))?;
                 Ok(InboxStatus::Accepted)
-            })?;
+            },
+        )?;
         Ok(acted.executed()?.0)
     }
 

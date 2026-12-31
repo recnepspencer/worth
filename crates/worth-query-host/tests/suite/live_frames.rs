@@ -18,7 +18,7 @@ use super::one_job::AskOnce;
 
 fn insert(session: &Session<Cad>, name: &str, x: i64, y: i64) -> EntityRef<Part> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part(name, x, y))
         })
         .and_then(Acted::executed)
@@ -35,7 +35,7 @@ pub(super) fn edit<const F: u16>(
     Part: worth_query_decl::WritableField<F>,
 {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.set(row, field, value)
         })
         .and_then(Acted::executed)
@@ -130,7 +130,7 @@ fn applying_every_frame_rebuilds_the_page_a_fresh_query_reads() {
     assert_eq!(page.poll(), Seen::Rows(2));
     assert_eq!(rebuilt(&page, &editor), [a.id(), b.id()]);
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(a))
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| w.delete(a))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(page.poll(), Seen::Rows(2));

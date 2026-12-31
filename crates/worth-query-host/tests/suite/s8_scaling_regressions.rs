@@ -151,7 +151,7 @@ where
     P: WorthProgram + Declares<Action, Mutate>,
 {
     session
-        .act::<Mutate, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), Mutate {}), |d, _| {
             d.in_scope(scope);
             write(d)
         })

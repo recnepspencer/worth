@@ -42,10 +42,12 @@ fn publisher(home: &Home<Cad>) -> Session<Cad> {
 
 fn edit<R>(
     session: &Session<Cad>,
-    write: impl FnMut(&mut Draft<'_, Cad, Edit>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Cad, Edit>) -> Result<R, Error>,
 ) -> R {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .unwrap()
         .0

@@ -17,7 +17,7 @@ fn attempt(reader: u64, writer: u64, covered: bool) -> Result<(), Error> {
         // v2-guard: global-footprint test rank fences even with full downstream coverage
         .stage_footprint::<Machine>(1, |_| Footprint::All.into())
         .produce::<Place>(move |r, id| {
-            if r.field(id, Booking::MARKER)? {
+            if r.read_field(id, Booking::MARKER)? {
                 let _caught = r.earlier().output::<Machine>(*read.get().unwrap());
             }
             Ok(area(1.))
@@ -28,7 +28,7 @@ fn attempt(reader: u64, writer: u64, covered: bool) -> Result<(), Error> {
     let who = principal(&home, "designer", EDITOR);
     let s = home.session(who)?;
     let ((track, id), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -39,7 +39,7 @@ fn attempt(reader: u64, writer: u64, covered: bool) -> Result<(), Error> {
         .executed()?;
     source.set(id).unwrap();
     let before = s.pin()?.commit();
-    let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    let result = s.act(Run::fresh(who, Edit {}), |d, _| {
         d.insert(marker(track, reader, 1.))
     });
     if result.is_err() {
@@ -101,10 +101,10 @@ fn named_prerequisites_drain_across_tables_with_different_first_stages() {
         })
         .stage_footprint::<Cut>(1, |at| Footprint::Keys(vec![at]).into())
         .stage_footprint::<Envelope>(1, |at| Footprint::Keys(vec![at]).into())
-        .produce::<Datum>(|r, id| Ok(r.field(id, Booking::END)? as u64))
+        .produce::<Datum>(|r, id| Ok(r.read_field(id, Booking::END)? as u64))
         .produce::<Envelope>(|r, id| Ok(r.output::<Datum>(id)?.unwrap() + 1))
         .produce::<Locate>(|r, id| {
-            let source = r.field(id, Reader::SOURCE)?;
+            let source = r.read_field(id, Reader::SOURCE)?;
             Ok(r.output::<Envelope>(source)?.unwrap())
         })
         .produce::<Cut>(|r, id| Ok(r.output::<Locate>(id)?.unwrap() * 2))
@@ -114,7 +114,7 @@ fn named_prerequisites_drain_across_tables_with_different_first_stages() {
     let who = principal(&home, "designer", EDITOR);
     let s = home.session(who).unwrap();
     let ((stock, cut), receipt) = s
-        .act::<Add, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Add {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -130,12 +130,16 @@ fn named_prerequisites_drain_across_tables_with_different_first_stages() {
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(receipt.derived().dag_waves, 4);
-    assert_eq!(s.pin().unwrap().produced::<Cut>(cut).unwrap(), Some(12));
-    let result = s.act::<Add, _>(Run::Fresh, who, None, |d| d.set(cut, Reader::POSITION, 10));
+    assert_eq!(s.pin().unwrap().output::<Cut>(cut).unwrap(), Some(12));
+    let result = s.act(Run::fresh(who, Add {}), |d, _| {
+        d.set(cut, Reader::POSITION, 10)
+    });
     result.and_then(Acted::executed).unwrap();
-    assert_eq!(s.pin().unwrap().produced::<Cut>(cut).unwrap(), Some(12));
-    s.act::<Add, _>(Run::Fresh, who, None, |d| d.set(stock, Booking::END, 8))
-        .and_then(Acted::executed)
-        .unwrap();
-    assert_eq!(s.pin().unwrap().produced::<Cut>(cut).unwrap(), Some(18));
+    assert_eq!(s.pin().unwrap().output::<Cut>(cut).unwrap(), Some(12));
+    s.act(Run::fresh(who, Add {}), |d, _| {
+        d.set(stock, Booking::END, 8)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    assert_eq!(s.pin().unwrap().output::<Cut>(cut).unwrap(), Some(18));
 }

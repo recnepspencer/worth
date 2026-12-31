@@ -88,11 +88,11 @@ fn model(disk: &RamDisk, workers: usize, mode: Mode, counts: Arc<Counts>) -> Hom
             }
         })
         .produce_rows::<Pocket>(move |r, id, rows| {
-            let track = r.field(id, Booking::TRACK)?;
+            let track = r.read_field(id, Booking::TRACK)?;
             let rank = r.rank()?.unwrap();
-            let area = r.field(id, Booking::AREA)?;
-            let start = r.field(id, Booking::START)?;
-            let end = r.field(id, Booking::END)?;
+            let area = r.read_field(id, Booking::AREA)?;
+            let start = r.read_field(id, Booking::START)?;
+            let end = r.read_field(id, Booking::END)?;
             counts.calls.lock().unwrap().push(rank);
             if workers == 8 && rank <= 6 {
                 counts.gate.rendezvous(4);
@@ -101,7 +101,7 @@ fn model(disk: &RamDisk, workers: usize, mode: Mode, counts: Arc<Counts>) -> Hom
             if rank == 7 {
                 let probe = IndexProbe::overlapping(area).unwrap();
                 for hit in r.earlier().probe::<Areas>(track, &probe)? {
-                    answer += r.field(hit, Span::LABEL)?;
+                    answer += r.read_field(hit, Span::LABEL)?;
                 }
             }
             rows.put(
@@ -127,7 +127,7 @@ fn features(workers: usize, mode: Mode) -> Result<([usize; 5], Vec<u8>), Error> 
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
     let (fillet, receipt) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -154,7 +154,7 @@ fn features(workers: usize, mode: Mode) -> Result<([usize; 5], Vec<u8>), Error> 
             vec![1, 2, 3, 4, 5, 6, 7]
         }
     );
-    let answer = s.pin()?.produced::<Pocket>(fillet)?.unwrap();
+    let answer = s.pin()?.output::<Pocket>(fillet)?.unwrap();
     home.checkpoint()?;
     Ok((
         [
@@ -191,7 +191,7 @@ fn one_edit_projects_only_the_dirty_root_in_a_populated_index() {
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let (item, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -206,7 +206,9 @@ fn one_edit_projects_only_the_dirty_root_in_a_populated_index() {
     assert_eq!(counts.layers.swap(0, SeqCst), 1025);
     counts.calls.lock().unwrap().clear();
     let (_, receipt) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| d.set(item, Booking::END, 2002))
+        .act(Run::fresh(who, Edit {}), |d, _| {
+            d.set(item, Booking::END, 2002)
+        })
         .and_then(Acted::executed)
         .unwrap();
     let DerivedReport {
@@ -229,7 +231,9 @@ fn one_edit_projects_only_the_dirty_root_in_a_populated_index() {
     counts.calls.lock().unwrap().clear();
     counts.layers.store(0, SeqCst);
     let (_, edit) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| d.set(item, Booking::END, 2003))
+        .act(Run::fresh(who, Edit {}), |d, _| {
+            d.set(item, Booking::END, 2003)
+        })
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(edit.derived().footprint_updates, 1);
@@ -294,7 +298,7 @@ fn disjoint_spatial_edit_skips_the_later_reader() -> Result<(), Error> {
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
     let ((a, b), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 2,
                 support: 2,
@@ -309,15 +313,19 @@ fn disjoint_spatial_edit_skips_the_later_reader() -> Result<(), Error> {
     let sample = || diagnostics.settlement_stats::<Pocket>(Some(b.id()));
     let before = sample()?;
     calls.lock().unwrap().clear();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(a, Booking::AREA, area(3.)))?
-        .executed()?;
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(a, Booking::AREA, area(3.))
+    })?
+    .executed()?;
     let delta = sample()?.since(before).unwrap();
     assert_eq!(delta.settlement.executions, 0);
     assert!(delta.settlement.footprint_skips > 0, "{delta:?}");
     assert_eq!(*calls.lock().unwrap(), [(1, 3)]);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(a, Booking::AREA, area(9.)))?
-        .executed()?;
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(a, Booking::AREA, area(9.))
+    })?
+    .executed()?;
     assert_eq!(sample()?.settlement.executions, 1);
-    assert_eq!(s.pin()?.produced::<Pocket>(b)?, Some(5));
+    assert_eq!(s.pin()?.output::<Pocket>(b)?, Some(5));
     Ok(())
 }

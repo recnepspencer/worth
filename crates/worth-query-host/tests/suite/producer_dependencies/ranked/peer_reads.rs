@@ -18,7 +18,7 @@ fn catching_a_same_stage_self_read_cannot_publish_a_default() {
     let refused = home
         .session(who)
         .unwrap()
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             let account = d.insert(Account { number: 1 })?;
             d.insert(entry(account, 1, 2))
         });
@@ -38,8 +38,8 @@ fn authored_peer_fields_obey_the_same_rank_boundary() {
             worth_query_decl::Footprint::Keys(vec![account.id().slot()])
         })
         .produce::<Posted>(|r, id| {
-            let source = r.field(id, Entry::CARRY)?.unwrap_or(id);
-            Ok(r.field(source, Entry::AMOUNT)?)
+            let source = r.read_field(id, Entry::CARRY)?.unwrap_or(id);
+            Ok(r.read_field(source, Entry::AMOUNT)?)
         })
         .produce::<Statement>(|_, _| Ok(Vec::new()))
         .open()
@@ -48,7 +48,7 @@ fn authored_peer_fields_obey_the_same_rank_boundary() {
     let who = principal(&home, "writer", EDITOR);
     let session = home.session(who).unwrap();
     let ((a, b), _) = session
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             let account = d.insert(Account { number: 1 })?;
             let a = d.insert(entry(account, 1, 2))?;
             let b = d.insert(entry(account, 2, 3))?;
@@ -57,12 +57,10 @@ fn authored_peer_fields_obey_the_same_rank_boundary() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(
-        session.pin().unwrap().produced::<Posted>(b).unwrap(),
-        Some(2)
-    );
-    let refused =
-        session.act::<Write, _>(Run::Fresh, who, None, |d| d.set(a, Entry::CARRY, Some(b)));
+    assert_eq!(session.pin().unwrap().output::<Posted>(b).unwrap(), Some(2));
+    let refused = session.act(Run::fresh(who, Write {}), |d, _| {
+        d.set(a, Entry::CARRY, Some(b))
+    });
     assert!(matches!(
         refused,
         Err(Error::ProducerDefect {

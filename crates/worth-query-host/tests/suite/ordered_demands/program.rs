@@ -226,9 +226,9 @@ pub fn boarded(policy: ExecutionRequestPolicy) -> (Home<Assembly>, Session<Assem
 
 pub fn edit<T>(
     s: &Session<Assembly>,
-    f: impl FnMut(&mut Draft<'_, Assembly, Edit>) -> Result<T, Error>,
+    mut f: impl FnMut(&mut Draft<'_, Assembly, Edit>) -> Result<T, Error>,
 ) -> T {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, f)
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -288,7 +288,7 @@ pub fn measured(c: &Confined<'_, Assembly, Measure>, gauge: &Gauge, runs: &Runs)
         Kind::Row => height(c, ids[0])?,
         Kind::AbsentRow => {
             let absent = Id::keyed(SCOPE, b"absent");
-            u64::from(c.find(absent)?.is_some())
+            u64::from(c.get_view(absent)?.is_some())
         }
         Kind::Edges => count(c.neighbors::<Contact>(ids[0], 8)?.len()),
         Kind::EmptyRange => count(c.neighbors_in::<Contact>(ids[0], 8)?.len()),
@@ -359,7 +359,9 @@ pub fn saved(
     ctx: &JobContext<'_, Assembly>,
     fan: &Fan,
 ) -> Result<u64, Error> {
-    Ok(answered(home.memo_writer().ask::<Report>(ctx, fan)?))
+    Ok(answered(
+        home.memo_writer().persist_answer::<Report>(ctx, fan)?,
+    ))
 }
 
 /// A job on the session's head that may spend this much.

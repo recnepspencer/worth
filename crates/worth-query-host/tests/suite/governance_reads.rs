@@ -89,7 +89,7 @@ fn world(crowded: bool) -> (Home<Cad>, Session<Cad>, EntityRef<Part>) {
     let home = ram_home();
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let (row, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 1, 1))
         })
         .and_then(Acted::executed)

@@ -185,12 +185,14 @@ pub fn graph_home() -> (Home<Graph>, Session<Graph>, Session<Graph>) {
 /// Runs `edit` as `session`'s one commit.
 pub fn edit<R>(
     session: &Session<Graph>,
-    edit: impl FnMut(&mut Draft<'_, Graph, EditGraph>) -> Result<R, Error>,
+    mut edit: impl FnMut(&mut Draft<'_, Graph, EditGraph>) -> Result<R, Error>,
 ) -> R {
-    (session.act::<EditGraph, _>(Run::Fresh, session.principal(), None, edit))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    (session.act(Run::fresh(session.principal(), EditGraph {}), |draft, _| {
+        edit(draft)
+    }))
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
 }
 
 /// Inserts `count` nodes labelled by their index into `scope`, weighing

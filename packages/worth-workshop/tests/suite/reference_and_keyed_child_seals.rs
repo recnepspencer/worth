@@ -33,7 +33,7 @@ fn purchase_lines_cannot_move_one_side_of_the_link() -> Test {
     super::merge_candidates::draft(&buyer)?;
     let (line, po) = (line_ref(1, 1), order_ref(1));
     let head = buyer.pin()?.commit();
-    let result = buyer.act::<DraftOrder, _>(Run::Fresh, line.id(), None, |d| {
+    let result = buyer.act(Run::fresh(line, DraftOrder {}), |d, _| {
         d.set(line, PoLine::PO, order_ref(2))
     });
     assert!(result.is_err());
@@ -139,14 +139,14 @@ fn open(disk: &RamDisk) -> Result<Home<Parts>, Error> {
     );
     Ok(Home::<Parts>::builder(RamMedia::new(disk), config)
         .produce::<Geometry>(|reads, id| {
-            let slug = reads.field(id, Definition::SLUG)?;
+            let slug = reads.read_field(id, Definition::SLUG)?;
             if slug == 2 {
                 return Ok(reads
                     .scoped::<Revision>()
                     .linked_field::<Plugin, _, _>(id, Bundle::REVISION)?
                     .unwrap_or_default());
             }
-            if reads.field(id, Definition::PRIVATE)? {
+            if reads.read_field(id, Definition::PRIVATE)? {
                 // Even catching a denied read cannot publish a fallback.
                 return Ok(reads
                     .scoped::<Internal>()
@@ -199,11 +199,11 @@ fn edit<T>(
     s: &Session<Parts>,
     mut f: impl FnMut(&mut Draft<'_, Parts, Configure>) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    Ok(
-        s.act::<Configure, _>(Run::Fresh, s.principal(), None, |d| f(d.in_scope(design())))
-            .and_then(Acted::executed)?
-            .0,
-    )
+    Ok(s.act(Run::fresh(s.principal(), Configure {}), |d, _| {
+        f(d.in_scope(design()))
+    })
+    .and_then(Acted::executed)?
+    .0)
 }
 
 fn definition(s: &Session<Parts>) -> Result<EntityRef<Definition>, Error> {
@@ -249,7 +249,7 @@ fn an_unreleased_target_has_one_refusal_even_when_absent_or_readable_by_the_inst
             "{refused:?}"
         );
         assert_eq!(s.pin()?.commit(), before);
-        assert_eq!(reader.pin()?.produced::<Geometry>(id)?, Some(0));
+        assert_eq!(reader.pin()?.output::<Geometry>(id)?, Some(0));
     }
     Ok(())
 }
@@ -302,7 +302,7 @@ fn catalog_writers_cannot_distinguish_hidden_design_failures() -> Test {
         let change =
             |actor: &Session<Parts>, value| edit(actor, |d| d.set(bundle, Bundle::MANIFEST, value));
         change(&writer, 2)?;
-        assert_eq!(s.pin()?.produced::<Geometry>(id)?, Some(2));
+        assert_eq!(s.pin()?.output::<Geometry>(id)?, Some(2));
         let before = s.pin()?.commit();
         let refusal =
             |actor: &Session<Parts>| change(actor, 0).err().ok_or("failed producer committed");
@@ -321,7 +321,7 @@ fn catalog_writers_cannot_distinguish_hidden_design_failures() -> Test {
         })?;
         writer.pin()?.view(id)?;
         assert!(matches!(
-            writer.pin()?.produced::<Geometry>(id),
+            writer.pin()?.output::<Geometry>(id),
             Err(Error::Withheld { .. })
         ));
         let withheld = refusal(&writer)?;
@@ -343,89 +343,4 @@ fn catalog_writers_cannot_distinguish_hidden_design_failures() -> Test {
     Ok(())
 }
 
-#[test]
-fn linked_dependencies_follow_retargets_candidates_and_cold_edits() -> Test {
-    let disk = RamDisk::new();
-    let home = open(&disk)?;
-    let s = member(&home, true)?;
-    let who = s.principal();
-    let id = definition(&s)?;
-    let (a, b) = edit(&s, |d| {
-        d.in_scope(catalog());
-        Ok((
-            d.insert(Bundle {
-                manifest: 3,
-                revision: 1,
-                internal: 9,
-            })?,
-            d.insert(Bundle {
-                manifest: 7,
-                revision: 1,
-                internal: 8,
-            })?,
-        ))
-    })?;
-    let output = |s: &Session<Parts>| s.pin()?.produced::<Geometry>(id);
-    assert_eq!(output(&s)?, Some(0));
-    edit(&s, |d| d.relate::<Plugin>(id, a))?;
-    assert_eq!(output(&s)?, Some(3));
-    // A different public field on the same target is outside the declaration.
-    assert!(matches!(
-        edit(&s, |d| d.set(id, Definition::SLUG, 2)),
-        Err(Error::ReleaseUnavailable)
-    ));
-    edit(&s, |d| {
-        d.unrelate::<Plugin>(id, a)?;
-        d.relate::<Plugin>(id, b)
-    })?;
-    assert_eq!(output(&s)?, Some(7));
-    edit(&s, |d| d.set(b, Bundle::MANIFEST, 11))?;
-    assert_eq!(output(&s)?, Some(11));
-    let supplier = member(&home, false)?;
-    assert!(supplier.pin()?.row(b).is_err());
-    assert_eq!(output(&supplier)?, Some(11));
-    let grant = worth_query_host::grant_named(b"temporary-catalog");
-    let target = GrantTarget::Scope(catalog());
-    home.govern(|tx| {
-        tx.grant(&Grant::allow(
-            grant,
-            supplier.principal(),
-            Rights::of(&[Ability::Read]),
-            target,
-        ))
-    })?;
-    assert_eq!(supplier.pin()?.row(b)?.internal, 8);
-    home.govern(|tx| tx.revoke(target, grant))?;
-    assert!(supplier.pin()?.row(b).is_err());
-    assert_eq!(output(&supplier)?, Some(11));
-    drop(supplier);
-    let fork = s.branches().create("plugin")?;
-    s.branches().switch(fork)?;
-    edit(&s, |d| {
-        d.unrelate::<Plugin>(id, b)?;
-        d.relate::<Plugin>(id, a)
-    })?;
-    s.branches().switch(MAIN)?;
-    edit(&s, |d| d.set(a, Bundle::MANIFEST, 13))?;
-    let review = s.branches().review(fork)?;
-    assert_eq!(
-        review.with_candidate(|p| p.produced::<Geometry>(id))?,
-        Some(13)
-    );
-    assert_eq!(output(&s)?, Some(11));
-    s.branches().merge_branch(fork, None, None)?;
-    assert_eq!(output(&s)?, Some(13));
-    home.checkpoint()?;
-    drop((s, home));
-    disk.crash();
-    let home = open(&disk)?;
-    let s = home.session(who)?;
-    edit(&s, |d| d.set(a, Bundle::MANIFEST, 23))?;
-    assert_eq!(output(&s)?, Some(23));
-    edit(&s, |d| d.unrelate::<Plugin>(id, a))?;
-    assert_eq!(output(&s)?, Some(0));
-    let removal = s.pin()?.commit();
-    s.branches().revert_commit(removal)?;
-    assert_eq!(output(&s)?, Some(23));
-    Ok(())
-}
+mod dependencies;

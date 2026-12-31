@@ -58,8 +58,8 @@ fn open_links(disk: &RamDisk, read: Read, destination: Destination) -> Home<Link
         .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
         .produce_rows::<Build>(move |r, id, rows| {
             let position = r.rank()?.unwrap();
-            let start = r.field(id, Booking::START)?;
-            let track = r.field(id, Booking::TRACK)?;
+            let start = r.read_field(id, Booking::START)?;
+            let track = r.read_field(id, Booking::TRACK)?;
             if start > 0 {
                 let span = rows.put(
                     Ordinal(0),
@@ -96,10 +96,10 @@ fn open_links(disk: &RamDisk, read: Read, destination: Destination) -> Home<Link
         })
         .produce::<Count>(move |r, id| {
             let reader = if matches!(read, Read::Later) { 1 } else { 2 };
-            if r.rank()? != Some(reader) || r.field(id, Booking::START)? == 0 {
+            if r.rank()? != Some(reader) || r.read_field(id, Booking::START)? == 0 {
                 return Ok(0);
             }
-            let track = r.field(id, Booking::TRACK)?;
+            let track = r.read_field(id, Booking::TRACK)?;
             let count = match read {
                 Read::Cold | Read::Later | Read::Owner => {
                     if matches!(read, Read::Cold) {
@@ -123,7 +123,7 @@ fn open_links(disk: &RamDisk, read: Read, destination: Destination) -> Home<Link
             Ok(count as u64)
         })
         .produce_rows::<Prefix>(move |r, id, _| {
-            if matches!(read, Read::Prefix) && r.field(id, Span::LABEL)? == 2 {
+            if matches!(read, Read::Prefix) && r.read_field(id, Span::LABEL)? == 2 {
                 return Ok(r.earlier().subjects()?.len() as u64);
             }
             Ok(0)
@@ -140,7 +140,7 @@ fn exercise(read: Read, retract: bool, cold: bool) -> Result<u64, Error> {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who)?;
     let ((a, b), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -165,7 +165,7 @@ fn exercise(read: Read, retract: bool, cold: bool) -> Result<u64, Error> {
         home
     };
     let s = home.session(who)?;
-    let change = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    let change = s.act(Run::fresh(who, Edit {}), |d, _| {
         d.set(a, Booking::START, if retract { 0 } else { 2 })?;
         d.set(b, Booking::START, 2)
     });
@@ -174,9 +174,9 @@ fn exercise(read: Read, retract: bool, cold: bool) -> Result<u64, Error> {
     let pin = s.pin()?;
     if matches!(read, Read::Prefix) {
         let last = pin.query(Spans)?.rows().last().unwrap().id()?;
-        return Ok(pin.produced::<Prefix>(last)?.unwrap());
+        return Ok(pin.output::<Prefix>(last)?.unwrap());
     }
-    Ok(pin.produced::<Count>(b)?.unwrap())
+    Ok(pin.output::<Count>(b)?.unwrap())
 }
 
 #[test]

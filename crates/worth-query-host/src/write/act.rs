@@ -20,7 +20,7 @@ use worth_relational::{ActionPlan, Reader};
 
 use super::action::{action_intent, ActionRun};
 use super::preview::{self, Staging};
-use super::{keyed, Acted, Draft, Run};
+use super::{keyed, Acted, Draft, Repeat};
 
 use crate::home::Core;
 use crate::Error;
@@ -43,7 +43,7 @@ pub(crate) fn act<P, A: WorthAction, R, T: From<Acted<R>>, E: From<Error>>(
         Option<&crate::ReviewedHead>,
     ),
     approved: Option<(&worth_home::ApprovalProposal, ActionPlan)>,
-    run: Run,
+    run: Repeat,
     write: Write<'_, P, A, R, E>,
     mut staging: Option<Staging<'_, R, T, E>>,
 ) -> Result<T, E> {
@@ -58,11 +58,11 @@ pub(crate) fn act<P, A: WorthAction, R, T: From<Acted<R>>, E: From<Error>>(
         run,
     )?;
     let answer = match run {
-        Run::Fresh => match staging.as_mut() {
+        Repeat::Fresh => match staging.as_mut() {
             Some(staging) => preview::fresh(core, (branch, actor), &action, write, staging),
             None => fresh(core, (branch, actor), FreshRun::Attempt(&action, write)).map(T::from),
         },
-        Run::Keyed { key, request } => {
+        Repeat::Keyed { key, request } => {
             // A caller cannot substitute a less privileged action or subject
             // to replay a receipt. Approved plans already bind both.
             let request = match approved {

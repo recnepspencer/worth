@@ -43,7 +43,7 @@ fn paused_forks_preserve_the_parent_frontier_without_reading_cold_definitions() 
         missed: MissedTicks::CatchUpAll,
     };
     session
-        .act::<File, _>(Run::Fresh, subject.id(), None, |w| {
+        .act(Run::fresh(subject, File {}), |w, _| {
             w.schedule::<File>(b"daily", every)
         })
         .and_then(Acted::executed)

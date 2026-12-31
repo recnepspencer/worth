@@ -18,7 +18,7 @@ pub(super) fn diverged(
     let home = open_on(RamMedia::new(disk), config());
     let actor = home.session(principal(&home, "reviewer", OWNER)).unwrap();
     let (bolt, _) = actor
-        .act::<Edit, _>(Run::Fresh, actor.principal(), None, |w| {
+        .act(Run::fresh(actor.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 0, 0))
         })
         .and_then(Acted::executed)
@@ -27,7 +27,7 @@ pub(super) fn diverged(
     for (branch, value) in [(source, cost), (MAIN, 1)] {
         actor.branches().switch(branch).unwrap();
         actor
-            .act::<Edit, _>(Run::Fresh, bolt.id(), None, |w| {
+            .act(Run::fresh(bolt, Edit {}), |w, _| {
                 w.set(bolt, Part::COST, value)?;
                 w.set(bolt, Part::X, if branch == MAIN { 1 } else { 2 })
             })
@@ -123,7 +123,7 @@ fn either_head_moving_invalidates_the_draft() {
             branches.switch(source).unwrap();
         }
         actor
-            .act::<Edit, _>(Run::Fresh, bolt.id(), None, |w| w.set(bolt, Part::Y, 8))
+            .act(Run::fresh(bolt, Edit {}), |w, _| w.set(bolt, Part::Y, 8))
             .unwrap();
         branches.switch(MAIN).unwrap();
         let mut attempted = old.clone();

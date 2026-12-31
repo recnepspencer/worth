@@ -59,7 +59,7 @@ fn one_withdrawal_among_a_hundred_thousand_postings() {
     }
     let s = home.session(who).unwrap();
     let ((book, receipt, issue), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let book = d.insert(Book { year: 2026 })?;
             let receipt = d.insert(ReceiptRow {
                 book,
@@ -83,7 +83,7 @@ fn one_withdrawal_among_a_hundred_thousand_postings() {
         .unwrap();
     let mut baseline = None;
     for batch in 0..100 {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Issue {
                 book,
                 number: 2,
@@ -98,7 +98,7 @@ fn one_withdrawal_among_a_hundred_thousand_postings() {
         let head = s.pin().unwrap().commit();
         let before = calls.load(Ordering::SeqCst);
         let (result, alloc) = allocations_during(|| {
-            s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+            s.act(Run::fresh(who, Edit {}), |d, _| {
                 d.set(receipt, ReceiptRow::ACTIVE, false)
             })
         });

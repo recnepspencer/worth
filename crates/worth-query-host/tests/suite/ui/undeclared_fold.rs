@@ -39,7 +39,7 @@ worth_program! {
 
 /// A recipe folds only what its declaration names.
 fn folds(c: &Confined<'_, Frame, Loose>, part: EntityRef<Part>) {
-    let _ = c.folded::<Weight>(part);
+    let _ = c.fold::<Weight>(part);
 }
 
 fn main() {}

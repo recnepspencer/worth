@@ -143,13 +143,13 @@ pub fn open(disk: &RamDisk, config: HomeConfig, runs: &Arc<AtomicUsize>) -> Home
     Home::<Works>::builder(RamMedia::new(disk), config)
         .produce_paths::<Place>(move |reads, at| {
             placed.fetch_add(1, Ordering::Relaxed);
-            let offset = reads.field(at.step, Member::OFFSET)?;
+            let offset = reads.read_field(at.step, Member::OFFSET)?;
             if offset < 0 {
                 return Err(Unplaced::NoPose.into());
             }
             let weight = reads.linked_field::<Supplied, _, _>(at.step, Recipe::WEIGHT)?;
             let (above, trail) = at.parent.map_or((0, 1), |p| (p.pose, p.trail));
-            let label = reads.field(at.step, Member::LABEL)?;
+            let label = reads.read_field(at.step, Member::LABEL)?;
             let pose = above + offset + weight.unwrap_or(0);
             let row = PlacedOpen {
                 member: at.step,
@@ -165,8 +165,8 @@ pub fn open(disk: &RamDisk, config: HomeConfig, runs: &Arc<AtomicUsize>) -> Home
                 paired.fetch_add(1, Ordering::Relaxed);
                 let (mut poses, mut weight) = (0, 0);
                 for end in [left, right] {
-                    poses += reads.field(end, Placed::POSE)?;
-                    let member = reads.field(end, Placed::MEMBER)?;
+                    poses += reads.read_field(end, Placed::POSE)?;
+                    let member = reads.read_field(end, Placed::MEMBER)?;
                     let own = reads.linked_field::<Supplied, _, _>(member, Recipe::WEIGHT)?;
                     weight += own.unwrap_or(0);
                 }
@@ -181,8 +181,8 @@ pub fn open(disk: &RamDisk, config: HomeConfig, runs: &Arc<AtomicUsize>) -> Home
                 priced.fetch_add(1, Ordering::Relaxed);
                 let mut price = 0;
                 for end in [left, right] {
-                    let member = reads.field(end, Placed::MEMBER)?;
-                    let cost = reads.field(member, Member::COST)?;
+                    let member = reads.read_field(end, Placed::MEMBER)?;
+                    let cost = reads.read_field(member, Member::COST)?;
                     if cost < 0 {
                         return Err(Unpriced::NoPrice.into());
                     }

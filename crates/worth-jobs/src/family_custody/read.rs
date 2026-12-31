@@ -133,7 +133,7 @@ fn member<C: FamilyPart, P: Declares<Entity, C>>(
 ) -> Result<(EntityRef<C>, C), Error> {
     let id = pin.part_ref::<C>(owner, key)?;
     let row = pin
-        .get(id)?
+        .get_row(id)?
         .filter(|r| matches_part(r, owner, entry))
         .ok_or(Error::PartUnavailable)?;
     Ok((id, row))

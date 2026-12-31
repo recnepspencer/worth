@@ -34,8 +34,9 @@ impl<P> Session<P> {
             unannounced: matches!(F::MODE, FoldMode::WithheldTargets { .. }),
             evaluate: Box::new(move |changes, work| {
                 let cursor = &changes.cursor;
-                PinnedSnapshot::<P>::head(cursor.core(), cursor.branch(), cursor.reader())?
-                    .folded::<F>(work, root)
+                let pin =
+                    PinnedSnapshot::<P>::head(cursor.core(), cursor.branch(), cursor.reader())?;
+                crate::JobContext::<P>::new(&pin.inner, &pin, work).fold::<F>(root)
             }),
         })
     }
@@ -50,7 +51,7 @@ impl<P> Session<P> {
         P: Declares<Fold, F>,
     {
         let mut changes = self.changes()?;
-        let (table, aspect) = changes.cursor.core().lowered.produced(F::FOLD.name())?;
+        let (table, aspect) = changes.cursor.core().lowered.output(F::FOLD.name())?;
         changes
             .cursor
             .narrow(worth_relational::WatchFootprint::new().with(table, aspect))?;
@@ -62,7 +63,7 @@ impl<P> Session<P> {
                 let cursor = &changes.cursor;
                 work.checkpoint()?;
                 PinnedSnapshot::<P>::head(cursor.core(), cursor.branch(), cursor.reader())?
-                    .released::<F>(root)
+                    .released_fold::<F>(root)
             }),
         })
     }

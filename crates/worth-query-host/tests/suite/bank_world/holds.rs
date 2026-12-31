@@ -35,7 +35,7 @@ fn a_hold_settles_available_credit_beside_a_sealed_pin() {
         .produce::<Remaining>(|reads, id| {
             Ok(reads
                 .scoped::<Credit>()
-                .field(id, Account::AVAILABLE_CREDIT)?)
+                .read_field(id, Account::AVAILABLE_CREDIT)?)
         })
         .open()
         .unwrap()
@@ -44,7 +44,7 @@ fn a_hold_settles_available_credit_beside_a_sealed_pin() {
     let teller = home.session(who).unwrap();
     let clerk = home.session(principal(&home, "clerk", CLERK)).unwrap();
     let (id, _) = teller
-        .act::<Hold, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, Hold {}), |w, _| {
             let owner = w.insert(Customer { name: text("Ada") })?;
             let hub = w.insert(ClearingHub { code: text("CHX") })?;
             w.insert(account(owner, hub, "cash"))
@@ -53,13 +53,15 @@ fn a_hold_settles_available_credit_beside_a_sealed_pin() {
         .unwrap();
     let before = clerk.pin().unwrap();
     assert_eq!(before.view(id).unwrap().tax_id, Disclosed::Withheld);
-    assert_eq!(before.produced::<Remaining>(id).unwrap(), Some(400));
+    assert_eq!(before.output::<Remaining>(id).unwrap(), Some(400));
     teller
-        .act::<Hold, _>(Run::Fresh, who, None, |w| w.add(id, Account::BALANCE, 50))
+        .act(Run::fresh(who, Hold {}), |w, _| {
+            w.add(id, Account::BALANCE, 50)
+        })
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(
-        clerk.pin().unwrap().produced::<Remaining>(id).unwrap(),
+        clerk.pin().unwrap().output::<Remaining>(id).unwrap(),
         Some(350)
     );
 }

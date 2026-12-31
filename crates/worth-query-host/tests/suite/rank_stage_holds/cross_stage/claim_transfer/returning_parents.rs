@@ -34,10 +34,12 @@ fn returning(arrival: u64, follows: bool, [roots, children, parents]: [&'static 
     let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
         .produce_rows::<Layout>(move |r, id, rows| {
-            let step = r.field(id, Member::BIAS)?;
-            let who = r.field(id, Member::POSITION)?;
+            let step = r.read_field(id, Member::BIAS)?;
+            let who = r.read_field(id, Member::POSITION)?;
             let mut raised = || -> Result<bool, ProducerStop> {
-                Ok(r.earlier().field(*watched.get().unwrap(), Peg::LENGTH)? == 4)
+                Ok(r.earlier()
+                    .read_field(*watched.get().unwrap(), Peg::LENGTH)?
+                    == 4)
             };
             let plan = match (who, step) {
                 (3, 0) => roots,
@@ -61,12 +63,12 @@ fn returning(arrival: u64, follows: bool, [roots, children, parents]: [&'static 
         .produce_rows::<Raise>(|r, id, rows| {
             // Only rank 0's raise reads the step. The edit wakes no other, so
             // the supplier is the pool's last writer.
-            if r.field(id, Member::POSITION)? == 0 {
+            if r.read_field(id, Member::POSITION)? == 0 {
                 rows.put(
                     PlanKey::word("p"),
                     NewPeg {
                         key: text("p"),
-                        length: 2 + r.field(id, Member::BIAS)?,
+                        length: 2 + r.read_field(id, Member::BIAS)?,
                     },
                 )?;
             }
@@ -107,8 +109,8 @@ fn moved_with_parents(
     let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |_| Footprint::Keys(vec![0]))
         .produce_rows::<Layout>(move |r, id, rows| {
-            let step = r.field(id, Member::BIAS)?;
-            let who = r.field(id, Member::POSITION)?;
+            let step = r.read_field(id, Member::BIAS)?;
+            let who = r.read_field(id, Member::POSITION)?;
             let plan = match step {
                 0 if who == origin => roots,
                 1 if who == origin => children,
@@ -154,7 +156,7 @@ fn recursive_ranks_cannot_renew_before_the_pool_closes() {
     let s = home.session(who).unwrap();
     let before = s.pin().unwrap().commit();
     let result = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let frame = d.insert(Frame { revision: 0 })?;
             d.insert(Member {
                 frame,
@@ -187,8 +189,8 @@ fn replacing_a_transferred_split_releases_the_parent_of_another_split() {
     let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
         .produce_rows::<Layout>(|r, id, rows| {
-            let step = r.field(id, Member::BIAS)?;
-            let plan = match (r.field(id, Member::POSITION)?, step) {
+            let step = r.read_field(id, Member::BIAS)?;
+            let plan = match (r.read_field(id, Member::POSITION)?, step) {
                 (0, 0) => "p:5=old q:6=first",
                 (0, 1) => "x:1<p#1 y:2<p#2 q:6=first",
                 (0, 2) => "x:1 y:2 p:3<q#1 r:4<q#2",

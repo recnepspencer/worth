@@ -32,7 +32,7 @@
 //! home.govern(|tx| tx.grant(&Grant::allow(worth_query_host::grant_named(b"ada"), ada, rights, GrantTarget::Scope(ScopeKey::DEFAULT))))?;
 //! home.govern(|tx| tx.grant(&Grant::allow(worth_query_host::grant_named(b"ada@main"), ada, Rights::of(&[Ability::Enter, Ability::Commit]), GrantTarget::Branch(MAIN))))?;
 //! let session = home.session(ada)?;
-//! let (note, _) = session.act::<WriteNote, _>(Run::Fresh, ada, None, |d| d.insert(Note { title: BoundedString::new("hello")? }))?.executed()?;
+//! let (note, _) = session.act(Run::fresh(ada, WriteNote {}), |d, _| d.insert(Note { title: BoundedString::new("hello")? }))?.executed()?;
 //! assert_eq!(session.pin()?.row(note)?.title.as_str(), "hello");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -147,16 +147,17 @@ pub use read::{
 };
 pub use schema::{SettledWork, UndecidedReason};
 pub use session::{
-    reveal_intent, ActionPlan, Approval, CherryPickReview, CommitLogPage, CommitRecord,
-    DerivedConflict, FieldConflict, InspectedCherryPick, InspectedRevert, LandedEdge, LandedRow,
-    LandingOutcome, LifecycleConflict, LiveId, MergeConflict, MergeReview, RefTransaction,
-    Reopened, RevertReview, RevertSide, Session, SessionBranches, SignedMergePlan,
-    SignedMergePreparation, SignedMergeReceipt, SignedMergeStatus, StagedSignedMerge, TagChange,
+    reveal_intent, Approval, CherryPickReview, CommitLogPage, CommitRecord, DerivedConflict,
+    FieldConflict, InspectedCherryPick, InspectedRevert, LandedEdge, LandedRow, LandingOutcome,
+    LifecycleConflict, LiveId, MergeConflict, MergeReview, RefTransaction, Reopened, RevertReview,
+    RevertSide, Session, SessionBranches, SignedMergePlan, SignedMergePreparation,
+    SignedMergeReceipt, SignedMergeStatus, StagedSignedMerge, TagChange,
 };
 
 pub use write::{
-    action_intent, Acted, Asked, Committed, Draft, EditStage, EditView, EffectField,
-    PlatformRecordGrant, PreparedPreview, Run, RunKey, StagedPreview, Supplying, Transition,
+    action_intent, Acted, ActionPlan, Asked, Committed, Draft, EditStage, EditView, EffectField,
+    PlatformRecordGrant, PreparedPreview, Run, RunKey, SignedTotal, StagedPreview, Supplying,
+    Transition,
 };
 
 pub use worth_authz::{

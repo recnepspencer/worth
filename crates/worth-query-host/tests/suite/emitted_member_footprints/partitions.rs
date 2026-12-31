@@ -17,7 +17,7 @@ fn review(standing: bool) -> String {
     let w = setup(&RamDisk::new(), &["a:1=a", ""]);
     let who = w.s.principal();
     let ((hidden, other), _) =
-        w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+        w.s.act(Run::fresh(who, Build {}), |d, _| {
             let frame = d.insert(Frame { revision: 0 })?;
             Ok((frame, d.insert(member(frame, 0, "f:3=f"))?))
         })
@@ -25,14 +25,14 @@ fn review(standing: bool) -> String {
         .unwrap();
     let foreign = w.stud("f");
     let (reader, first) = (w.members[1], w.members[0]);
-    w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+    w.s.act(Run::fresh(who, Build {}), |d, _| {
         d.set(reader, Member::HOST, Some(foreign))?;
         d.set(reader, Member::AFTER, Some(first))
     })
     .and_then(Acted::executed)
     .unwrap();
     if !standing {
-        w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+        w.s.act(Run::fresh(who, Build {}), |d, _| {
             d.set(other, Member::PLAN, text(""))
         })
         .and_then(Acted::executed)
@@ -68,7 +68,7 @@ fn a_reader_naming_a_foreign_stud_still_waits_for_its_own_frame() {
         let w = setup(&RamDisk::new(), &["a:1=a", ""]);
         let who = w.s.principal();
         let (other, _) =
-            w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+            w.s.act(Run::fresh(who, Build {}), |d, _| {
                 let frame = d.insert(Frame { revision: 0 })?;
                 d.insert(member(frame, 0, "f:3=f"))
             })
@@ -77,7 +77,7 @@ fn a_reader_naming_a_foreign_stud_still_waits_for_its_own_frame() {
         let foreign = w.stud("f");
         w.edit(&[(1, Edit::Host(Some(foreign)))]).unwrap();
         if !standing {
-            w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+            w.s.act(Run::fresh(who, Build {}), |d, _| {
                 d.set(other, Member::PLAN, text(""))
             })
             .and_then(Acted::executed)
@@ -98,7 +98,7 @@ fn told(named: bool) -> Vec<String> {
     let w = setup(&RamDisk::new(), &["", ""]);
     let who = w.s.principal();
     let (other, _) =
-        w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+        w.s.act(Run::fresh(who, Build {}), |d, _| {
             let frame = d.insert(Frame { revision: 0 })?;
             d.insert(member(frame, 0, "f:3=f"))
         })
@@ -120,7 +120,7 @@ fn told(named: bool) -> Vec<String> {
         .into_iter()
         .map(|plan| {
             let (_, receipt) =
-                w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+                w.s.act(Run::fresh(who, Build {}), |d, _| {
                     d.set(other, Member::PLAN, text(plan))
                 })
                 .and_then(Acted::executed)
@@ -140,14 +140,14 @@ fn a_foreign_writer_learns_nothing_of_a_reader_naming_its_stud() {
 /// [`told`], where the blind reader's tracer asks its host's name.
 fn told_by_name(named: bool) -> Vec<String> {
     let home = builder(&RamDisk::new()).produce_rows::<Layout>(layout);
-    let home = home.produce::<Trace>(|r, id| match r.field(id, Member::HOST)? {
+    let home = home.produce::<Trace>(|r, id| match r.read_field(id, Member::HOST)? {
         Some(host) => Ok(u64::from(r.name_of::<StudNames>(host.id())?.is_some())),
         None => Ok(2),
     });
     let w = setup_in(home.open().unwrap().0, &["", ""]);
     let who = w.s.principal();
     let (other, _) =
-        w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+        w.s.act(Run::fresh(who, Build {}), |d, _| {
             let frame = d.insert(Frame { revision: 0 })?;
             d.insert(member(frame, 0, "f:3=f"))
         })
@@ -158,7 +158,7 @@ fn told_by_name(named: bool) -> Vec<String> {
     if named {
         w.edit(&[(1, Edit::Host(Some(foreign)))]).unwrap();
         let pin = w.s.pin().unwrap();
-        assert_eq!(pin.produced::<Trace>(w.members[1]).unwrap(), Some(0));
+        assert_eq!(pin.output::<Trace>(w.members[1]).unwrap(), Some(0));
     }
     let deny = Grant::deny(
         worth_query_host::grant_named(b"reader frame"),
@@ -171,7 +171,7 @@ fn told_by_name(named: bool) -> Vec<String> {
         .into_iter()
         .map(|plan| {
             let (_, receipt) =
-                w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+                w.s.act(Run::fresh(who, Build {}), |d, _| {
                     d.set(other, Member::PLAN, text(plan))
                 })
                 .and_then(Acted::executed)
@@ -195,11 +195,11 @@ fn a_foreign_writer_learns_nothing_of_a_tracer_asking_its_studs_name() {
 /// `hidden_edit`.
 fn previewed(hidden_edit: bool) -> String {
     let home = builder(&RamDisk::new()).produce_rows::<Layout>(layout);
-    let home = home.produce::<Trace>(|r, id| Ok(r.field(id, Member::BIAS)?));
+    let home = home.produce::<Trace>(|r, id| Ok(r.read_field(id, Member::BIAS)?));
     let w = setup_in(home.open().unwrap().0, &["a:1=a"]);
     let who = w.s.principal();
     let ((hidden, other), _) =
-        w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+        w.s.act(Run::fresh(who, Build {}), |d, _| {
             let frame = d.insert(Frame { revision: 0 })?;
             Ok((frame, d.insert(member(frame, 0, "h:2=h"))?))
         })
@@ -209,7 +209,7 @@ fn previewed(hidden_edit: bool) -> String {
     let source = branches.create("proposals").unwrap();
     branches.switch(source).unwrap();
     if hidden_edit {
-        w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+        w.s.act(Run::fresh(who, Build {}), |d, _| {
             d.set(other, Member::PLAN, text("h:3=h"))
         })
         .and_then(Acted::executed)
@@ -218,9 +218,11 @@ fn previewed(hidden_edit: bool) -> String {
     w.edit(&[(0, Edit::Bias(5))]).unwrap();
     branches.switch(MAIN).unwrap();
     // Main moves on too, so the merge settles what it lands.
-    (w.s.act::<Build, _>(Run::Fresh, who, None, |d| d.insert(Frame { revision: 1 })))
-        .and_then(Acted::executed)
-        .unwrap();
+    (w.s.act(Run::fresh(who, Build {}), |d, _| {
+        d.insert(Frame { revision: 1 })
+    }))
+    .and_then(Acted::executed)
+    .unwrap();
     let deny = Grant::deny(
         worth_query_host::grant_named(b"hidden frame"),
         who,

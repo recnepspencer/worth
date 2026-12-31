@@ -112,10 +112,10 @@ fn day() -> (Home<Day>, Session<Day>, Arc<ManualClock>) {
 
 fn plan<R>(
     session: &Session<Day>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Day, PlanDay>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Day, PlanDay>) -> Result<R, Error>,
 ) -> R {
     let principal = session.principal();
-    let acted = session.act::<PlanDay, _>(Run::Fresh, principal, None, write);
+    let acted = session.act(Run::fresh(principal, PlanDay {}), |draft, _| write(draft));
     acted.and_then(Acted::executed).unwrap().0
 }
 
@@ -267,7 +267,7 @@ fn expiry_after_a_field_read_leaves_the_same_occurrence_due() {
         .on_schedule::<Recur>(move |w, occurrence| {
             let templates = w.query(Templates { active: true })?;
             for row in templates.rows() {
-                let title = w.field(row.id()?, Template::TITLE)?.unwrap();
+                let title = w.read_field(row.id()?, Template::TITLE)?.unwrap();
                 w.insert(Task {
                     title,
                     period: occurrence.ordinal(),
@@ -323,7 +323,7 @@ fn an_attempt_whose_query_scanned_a_table_runs_again_when_a_commit_adds_to_it() 
     plan(&planner, |w| w.insert(template("one", true)).map(drop));
     let other = home.session(planner.principal()).unwrap();
     let mut first = true;
-    let acted = planner.act::<PlanDay, _>(Run::Fresh, planner.principal(), None, |w| {
+    let acted = planner.act(Run::fresh(planner.principal(), PlanDay {}), |w, _| {
         let seen = w.query(Templates { active: true })?.rows().len();
         if std::mem::take(&mut first) {
             // Another commit lands a template the query would now find.

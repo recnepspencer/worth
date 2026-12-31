@@ -55,7 +55,7 @@ impl IndexSet {
         Ok(((owner, key_bytes(&keys)?), amount))
     }
 
-    fn reduction(
+    fn reduction_index(
         &self,
         schema: &Schema,
         position: usize,
@@ -66,7 +66,7 @@ impl IndexSet {
         };
         slot.index()
     }
-    pub(crate) fn reduced(
+    pub(crate) fn reduction(
         &self,
         schema: &Schema,
         position: usize,
@@ -74,7 +74,7 @@ impl IndexSet {
         key: &[u8],
     ) -> Result<Vec<u8>, Error> {
         schema.record_reduction_read();
-        self.reduction(schema, position)?.read(owner, key)
+        self.reduction_index(schema, position)?.read(owner, key)
     }
     pub(crate) fn group_deadline(
         &self,
@@ -84,7 +84,7 @@ impl IndexSet {
         key: &[u8],
         sample: Option<i64>,
     ) -> Result<Option<i64>, Error> {
-        self.reduction(schema, position)?
+        self.reduction_index(schema, position)?
             .deadline(owner, key, sample)
     }
     pub(crate) fn group_total(
@@ -93,7 +93,7 @@ impl IndexSet {
         position: usize,
         group: &Group,
     ) -> Result<Total, Error> {
-        self.reduction(schema, position)?.total(group)
+        self.reduction_index(schema, position)?.total(group)
     }
     pub(crate) fn group_prefix(
         &self,
@@ -101,7 +101,7 @@ impl IndexSet {
         position: usize,
         changes: Vec<GroupEdit>,
     ) -> Result<impl Fn(&Group) -> Result<Total, Error> + use<>, Error> {
-        let scratch = self.reduction(schema, position)?.staged(changes)?;
+        let scratch = self.reduction_index(schema, position)?.staged(changes)?;
         Ok(move |group: &Group| scratch.total(group))
     }
     pub(crate) fn project_group(

@@ -142,7 +142,7 @@ pub fn catalogued(home: &Home<Shop>) -> (Session<Shop>, EntityRef<CatalogPart>) 
         cost: 12,
     };
     let (part, _) = curator
-        .act::<Curate, _>(Run::Fresh, curator.principal(), None, |w| {
+        .act(Run::fresh(curator.principal(), Curate {}), |w, _| {
             w.in_scope(CATALOG).insert(part())
         })
         .and_then(Acted::executed)
@@ -157,7 +157,9 @@ pub fn planning(home: &Home<Shop>, catalog: &[Ability]) -> (Session<Shop>, Entit
         title: text("rebuild press"),
     };
     let (order, _) = planner
-        .act::<Plan, _>(Run::Fresh, planner.principal(), None, |w| w.insert(order()))
+        .act(Run::fresh(planner.principal(), Plan {}), |w, _| {
+            w.insert(order())
+        })
         .and_then(Acted::executed)
         .unwrap();
     (planner, order)
@@ -175,7 +177,7 @@ where
     Plan: Writes<R>,
 {
     planner
-        .act::<Plan, _>(Run::Fresh, planner.principal(), None, |w| {
+        .act(Run::fresh(planner.principal(), Plan {}), |w, _| {
             w.relate::<R>(order, part)
         })
         .and_then(Acted::executed)
@@ -189,7 +191,7 @@ pub fn approving(home: &Home<Shop>) -> (Session<Shop>, EntityRef<PurchaseOrder>)
     let label = ("approver@po", approver.principal());
     grant(home, label, &[APPROVE_PO], GrantTarget::Scope(FLOOR));
     let (po, _) = approver
-        .act::<Curate, _>(Run::Fresh, approver.principal(), None, |w| {
+        .act(Run::fresh(approver.principal(), Curate {}), |w, _| {
             w.insert(PurchaseOrder { approved: false })
         })
         .and_then(Acted::executed)

@@ -50,7 +50,7 @@ pub(super) fn ship(home: &Home<Post>, number: u64, parcels: u64) -> HostResult<(
     let id = worth_query_host::grant_named(b"clerk@main");
     home.govern(|tx| tx.grant(&Grant::allow(id, clerk, rights, main)))?;
     let session = home.session(clerk)?;
-    let shipped = session.act::<Ship, _>(Run::Fresh, clerk, None, |draft| {
+    let shipped = session.act(Run::fresh(clerk, Ship {}), |draft, _| {
         for operation in number..number + parcels {
             let payload = EffectPayload::Inline(RawBytes::try_new(b"parcel".to_vec())?);
             draft.send_effect(EffectIntent {

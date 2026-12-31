@@ -68,7 +68,7 @@ fn marking_one_of_4096_readings() {
     }
     let editor = home.session(who).unwrap();
     let (ids, _) = editor
-        .act::<Resize, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, Resize {}), |w, _| {
             (0..4097)
                 .map(|size| w.insert(Item { size }))
                 .collect::<Result<Vec<_>, _>>()
@@ -95,7 +95,9 @@ fn marking_one_of_4096_readings() {
     let timed = |id, size| {
         let start = timer.monotonic();
         editor
-            .act::<Resize, _>(Run::Fresh, who, None, |w| w.set(id, Item::SIZE, size))
+            .act(Run::fresh(who, Resize {}), |w, _| {
+                w.set(id, Item::SIZE, size)
+            })
             .and_then(Acted::executed)
             .unwrap();
         timer.monotonic().saturating_duration_since(start)

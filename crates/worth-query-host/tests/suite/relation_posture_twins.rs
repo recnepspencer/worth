@@ -28,7 +28,7 @@ type Hidden = (EntityRef<Folder>, EntityRef<Folder>, EntityRef<Doc>);
 
 fn hidden(editor: &Session<Drive>) -> Hidden {
     editor
-        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
             let here = w.insert(Folder {
                 label: text("here"),
             })?;
@@ -47,7 +47,7 @@ fn hidden(editor: &Session<Drive>) -> Hidden {
 /// Files three more docs, of sizes 1 to 3, in the reader's `folder`.
 fn file_three(editor: &Session<Drive>, folder: EntityRef<Folder>) {
     editor
-        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
             for size in 1..=3 {
                 let doc = w.insert(Doc { size })?;
                 w.relate::<FiledIn>(doc, folder)?;
@@ -60,7 +60,7 @@ fn file_three(editor: &Session<Drive>, folder: EntityRef<Folder>) {
 
 fn resize(editor: &Session<Drive>, doc: EntityRef<Doc>, size: i64) {
     editor
-        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
             w.put(doc, Doc { size })
         })
         .and_then(Acted::executed)

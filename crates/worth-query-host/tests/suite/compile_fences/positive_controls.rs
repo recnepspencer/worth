@@ -234,7 +234,7 @@ fn positive_control_spilled_field_round_trips_across_checkpoint_and_reopen() {
         face_count: 1_420,
     };
     let (body, _) = session
-        .act::<CreateBody, _>(Run::Fresh, engineer, None, |draft| {
+        .act(Run::fresh(engineer, CreateBody {}), |draft, _| {
             draft.insert(SolidBody {
                 name: BoundedString::new("wrap_cut_34")?,
                 solid: wrap_cut.clone(),
@@ -250,7 +250,7 @@ fn positive_control_spilled_field_round_trips_across_checkpoint_and_reopen() {
         face_count: 1_428,
     };
     session
-        .act::<CreateBody, _>(Run::Fresh, engineer, None, |draft| {
+        .act(Run::fresh(engineer, CreateBody {}), |draft, _| {
             draft.set(body, SolidBody::NAME, BoundedString::new("wrap_cut_34b")?)?;
             draft.set(body, SolidBody::SOLID, recut.clone())
         })

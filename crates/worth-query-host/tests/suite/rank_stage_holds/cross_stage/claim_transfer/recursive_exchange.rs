@@ -24,12 +24,12 @@ fn recursive_exchange(
     let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |_| Footprint::Keys(vec![0]))
         .produce_rows::<Layout>(move |r, id, rows| {
-            let step = r.field(id, Member::BIAS)?;
-            let plan = match (r.field(id, Member::POSITION)?, step) {
+            let step = r.read_field(id, Member::BIAS)?;
+            let plan = match (r.read_field(id, Member::POSITION)?, step) {
                 (1, 0) => roots,
                 (1, 1) | (0, 2) => children,
                 (2, 1) if wake == Wake::Raise => {
-                    let frame = r.field(id, Member::FRAME)?;
+                    let frame = r.read_field(id, Member::FRAME)?;
                     if has_peg(r, frame, 4)? {
                         ""
                     } else {
@@ -48,7 +48,7 @@ fn recursive_exchange(
             {
                 rows.link::<Bears>(id.into(), slot.into())?;
             }
-            let beacon = match (r.field(id, Member::POSITION)?, step) {
+            let beacon = match (r.read_field(id, Member::POSITION)?, step) {
                 (1, 0 | 1) if named => "z:9=z",
                 (1, 2) if wake == Wake::Name => "z:9!",
                 _ => "",
@@ -58,8 +58,8 @@ fn recursive_exchange(
         })
         .produce_rows::<Raise>(move |r, id, rows| {
             if wake == Wake::Raise
-                && r.field(id, Member::POSITION)? == 1
-                && r.field(id, Member::BIAS)? == 2
+                && r.read_field(id, Member::POSITION)? == 1
+                && r.read_field(id, Member::BIAS)? == 2
             {
                 rows.put(
                     PlanKey::word("p"),
@@ -78,7 +78,7 @@ fn recursive_exchange(
     let s = home.session(who).unwrap();
     let (_, members) = crew::<3>(&s, who);
     let advance = |step| {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             // With an indirect wake, no edit schedules the supplier at
             // step 2. Only its probe or the name it watches can.
             for (rank, member) in members.into_iter().enumerate() {
@@ -96,7 +96,7 @@ fn recursive_exchange(
         let settled = s.pin().unwrap();
         let beacon = settled.query(Studs).unwrap().rows().last().unwrap().id();
         *watch.lock().unwrap() = settled.name_of(beacon.unwrap().id()).unwrap();
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             d.set(members[2], Member::BIAS, 3)
         })
         .and_then(Acted::executed)

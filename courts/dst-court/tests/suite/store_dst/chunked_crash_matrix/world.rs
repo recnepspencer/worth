@@ -119,10 +119,12 @@ pub fn engineer(home: &Home<Crashes>) -> EntityId {
 /// Runs one edit as the session's principal.
 pub fn edit<T>(
     session: &Session<Crashes>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Crashes, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Crashes, Edit>) -> Result<T, Error>,
 ) -> Result<T, Error> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(done, _)| done)
 }

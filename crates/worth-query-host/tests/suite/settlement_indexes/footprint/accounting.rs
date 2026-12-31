@@ -13,7 +13,7 @@ fn canonical_counts_exclude_wave_verification_and_historical_inspection() -> Res
     let diagnostics = home.diagnostics();
     let initial = diagnostics.settlement_stats::<Pocket>(None)?;
     let ((a, b), receipt) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -37,7 +37,7 @@ fn canonical_counts_exclude_wave_verification_and_historical_inspection() -> Res
     let left = sample(a.id())?;
     let right = sample(b.id())?;
     let (_, edit) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.set(a, Booking::AREA, area(2.))?;
             d.set(b, Booking::AREA, area(8.))
         })?
@@ -64,8 +64,10 @@ fn canonical_counts_exclude_wave_verification_and_historical_inspection() -> Res
     let diagnostics = home.diagnostics();
     let sample = || diagnostics.settlement_stats::<Pocket>(Some(b.id()));
     let before = sample()?;
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(a, Booking::AREA, area(3.)))?
-        .executed()?;
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(a, Booking::AREA, area(3.))
+    })?
+    .executed()?;
     let delta = sample()?.since(before).unwrap();
     assert_eq!(
         (
@@ -109,18 +111,18 @@ fn registered_producer_refuses_outer_pin_and_recovers() -> Result<(), Error> {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
         .produce_rows::<Pocket>(move |reads, id, _| {
-            let track = reads.field(id, Booking::TRACK)?;
+            let track = reads.read_field(id, Booking::TRACK)?;
             if let Some(pin) = outer.get().and_then(Weak::upgrade) {
                 let _ = pin.view(track);
             }
-            Ok(reads.field(id, Booking::POSITION)?)
+            Ok(reads.read_field(id, Booking::POSITION)?)
         })
         .open()?
         .0;
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
     let (track, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -130,7 +132,7 @@ fn registered_producer_refuses_outer_pin_and_recovers() -> Result<(), Error> {
     let pin = Arc::new(s.pin()?);
     assert!(captured.set(Arc::downgrade(&pin)).is_ok());
     let insert = || {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(booking(track, 1, 0, 2, 1.))
         })
         .and_then(Acted::executed)
@@ -150,7 +152,7 @@ fn registered_producer_refuses_outer_pin_and_recovers() -> Result<(), Error> {
     assert_eq!(s.pin()?.commit(), pin.commit());
     drop(pin);
     let (id, _) = insert()?;
-    assert_eq!(s.pin()?.produced::<Pocket>(id)?, Some(1));
+    assert_eq!(s.pin()?.output::<Pocket>(id)?, Some(1));
     Ok(())
 }
 
@@ -161,7 +163,7 @@ fn parallel_ranked_chains_do_not_repeat_disjoint_invalidations() -> Result<(), E
     let home = Home::<Model>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
         .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
         .produce_rows::<Pocket>(move |r, id, rows| {
-            let area = r.field(id, Booking::AREA)?;
+            let area = r.read_field(id, Booking::AREA)?;
             Ok(edits::reserve(r, id, rows, area, &calls)?)
         })
         .open()?
@@ -169,7 +171,7 @@ fn parallel_ranked_chains_do_not_repeat_disjoint_invalidations() -> Result<(), E
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
     let ((a, b, c), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -186,7 +188,7 @@ fn parallel_ranked_chains_do_not_repeat_disjoint_invalidations() -> Result<(), E
     let before = sample(c.id())?;
     let total = stats.settlement_stats::<Pocket>(None)?;
     let (_, receipt) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.set(a, Booking::AREA, area(2.))?;
             d.set(b, Booking::AREA, area(5.))
         })?

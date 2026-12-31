@@ -281,16 +281,22 @@ fn before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundar
         );
         teller.branches().delete("fork").unwrap();
         wall.0.store(130, Ordering::SeqCst);
-        let run = Run::Keyed {
-            key: RunKey::unbounded([9; 32]),
-            request: [11; 32],
-        };
+        let run = Some(RunKey::unbounded([9; 32]).with_request([11; 32]));
         let (_, wrong) = teller
-            .act::<Reserve, _>(run, owner.id(), None, |w| {
-                w.insert(allocation(owner, 7, -60))?;
-                w.insert(allocation(other, 7, 60))?;
-                w.send_effect(intent(60))
-            })
+            .act(
+                {
+                    let request = Run::fresh(owner, Reserve {});
+                    match run {
+                        Some(key) => request.with_request_key(key),
+                        None => request,
+                    }
+                },
+                |w, _| {
+                    w.insert(allocation(owner, 7, -60))?;
+                    w.insert(allocation(other, 7, 60))?;
+                    w.send_effect(intent(60))
+                },
+            )
             .and_then(Acted::executed)
             .unwrap();
         let after = teller.pin().unwrap().commit();

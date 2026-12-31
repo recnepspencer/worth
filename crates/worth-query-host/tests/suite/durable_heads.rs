@@ -36,7 +36,7 @@ fn a_preview_reader_cannot_certify_a_gesture_even_after_cancellation() {
     let gesture = author.begin_gesture().unwrap();
     let branch = gesture.branch();
     let (bolt, _) = gesture
-        .act::<Edit, _>(Run::Fresh, author.principal(), None, |w| {
+        .act(Run::fresh(author.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 7, 1))
         })
         .and_then(Acted::executed)
@@ -95,7 +95,7 @@ fn durable_review_tracks_the_parent_through_adoption_and_fences_the_write() {
         assert!(!editor.branches().is_speculative(branch).unwrap());
         let before = *editor.durable_shown().unwrap().head();
         let (bolt, _) = gesture
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.insert(part("bolt", 4, 1))
             })
             .and_then(Acted::executed)
@@ -279,7 +279,7 @@ fn durable_heads_and_redo_offers_survive_a_fresh_process() {
                 .unwrap();
             let session = home.session(principal(&home, "writer", EDITOR)).unwrap();
             let (_, commit) = session
-                .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+                .act(Run::fresh(session.principal(), Edit {}), |w, _| {
                     w.insert(part("bolt", 0, 1))
                 })
                 .and_then(Acted::executed)
@@ -334,7 +334,7 @@ fn redo_wire_rejects_conflicting_fences_and_unknown_versions() {
     let (_home, session) = editor_home();
     let initial = session.branch_head().unwrap().to_wire().unwrap();
     let (_, receipt) = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 0, 1))
         })
         .and_then(Acted::executed)

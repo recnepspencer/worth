@@ -91,7 +91,7 @@ fn fast_forward_keeps_live_reports_and_stale_floors_until_undo_or_redo() {
     let source = w.planner.branches().create("source").unwrap();
     w.planner.branches().switch(source).unwrap();
     w.planner
-        .act::<Assign, _>(Run::Fresh, w.row.id(), None, |d| {
+        .act(Run::fresh(w.row, Assign {}), |d, _| {
             d.set(w.row, Worker::ALLOCATED, 7)
         })
         .and_then(Acted::executed)

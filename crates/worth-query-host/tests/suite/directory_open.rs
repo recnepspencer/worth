@@ -221,7 +221,7 @@ fn race_to_enroll(path: &Path) {
                 assert_eq!(standing, PrincipalStatus::Active);
                 home.session(owner)
                     .unwrap()
-                    .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {
+                    .act(Run::fresh(owner, DriveEdit {}), |draft, _| {
                         draft.insert(Doc { size })
                     })
                     .unwrap()

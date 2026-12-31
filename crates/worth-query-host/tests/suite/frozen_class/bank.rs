@@ -59,7 +59,7 @@ fn closed_statement_preserves_lines_and_recomputes_at_the_current_rate() {
             let price = reads
                 .linked_field::<Quote, _, _>(id, Rate::PRICE)?
                 .unwrap_or_default();
-            Ok(price * reads.field(id, Statement::UNITS)?)
+            Ok(price * reads.read_field(id, Statement::UNITS)?)
         })
         .open()
         .unwrap()
@@ -67,7 +67,7 @@ fn closed_statement_preserves_lines_and_recomputes_at_the_current_rate() {
     let who = principal(&home, "teller", OWNER);
     let s = home.session(who).unwrap();
     let ((statement, line, rate), _) = s
-        .act::<Post, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, Post {}), |w, _| {
             let statement = w.insert(Statement {
                 state: State::Open,
                 units: 3,
@@ -82,19 +82,21 @@ fn closed_statement_preserves_lines_and_recomputes_at_the_current_rate() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    s.act::<Post, _>(Run::Fresh, who, None, |w| {
+    s.act(Run::fresh(who, Post {}), |w, _| {
         w.set(statement, Statement::STATE, State::Closed)
     })
     .unwrap();
     let closed = s.pin().unwrap();
     frozen(
-        s.act::<Post, _>(Run::Fresh, who, None, |w| w.set(line, Line::AMOUNT, 7)),
+        s.act(Run::fresh(who, Post {}), |w, _| {
+            w.set(line, Line::AMOUNT, 7)
+        }),
         statement.id(),
     );
-    s.act::<Post, _>(Run::Fresh, who, None, |w| w.set(rate, Rate::PRICE, 5))
+    s.act(Run::fresh(who, Post {}), |w, _| w.set(rate, Rate::PRICE, 5))
         .unwrap();
-    assert_eq!(closed.produced::<Converted>(statement).unwrap(), Some(6));
+    assert_eq!(closed.output::<Converted>(statement).unwrap(), Some(6));
     let latest = s.pin().unwrap();
-    assert_eq!(latest.produced::<Converted>(statement).unwrap(), Some(15));
+    assert_eq!(latest.output::<Converted>(statement).unwrap(), Some(15));
     assert_eq!(latest.row(line).unwrap().amount, 3);
 }

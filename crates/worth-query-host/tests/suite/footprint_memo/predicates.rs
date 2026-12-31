@@ -77,8 +77,11 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn edit<T>(s: &Session<Shop>, f: impl FnMut(&mut Draft<'_, Shop, Edit>) -> Result<T, Error>) -> T {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, f)
+fn edit<T>(
+    s: &Session<Shop>,
+    mut f: impl FnMut(&mut Draft<'_, Shop, Edit>) -> Result<T, Error>,
+) -> T {
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0

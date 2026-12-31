@@ -192,7 +192,7 @@ impl Twins {
         let (at, gone) = (gone, gone.map(|shelf| now.shelves[shelf]));
         for (w, plans, gone) in [(&self.many, many, gone), (&self.one, one, None)] {
             let done =
-                w.s.act::<Arrange, _>(Run::Fresh, w.s.principal(), None, |d| {
+                w.s.act(Run::fresh(w.s.principal(), Arrange {}), |d, _| {
                     d.set(w.warehouse, Warehouse::REVISION, self.commits)?;
                     for (shelf, plan) in &plans {
                         d.set(*shelf, Shelf::PARCELS, text(plan))?;

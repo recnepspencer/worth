@@ -74,7 +74,7 @@ impl<P> MemoWriter<P> {
     /// jobs answer from what is saved and save nothing themselves.
     /// Refused as closed once the home is dropped or closing, and refused
     /// for a snapshot of another home.
-    pub fn ask<W: WorthRecipe>(
+    pub fn persist_answer<W: WorthRecipe>(
         &self,
         job: &JobContext<'_, P>,
         question: &W::Question,

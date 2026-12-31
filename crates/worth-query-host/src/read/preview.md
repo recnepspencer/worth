@@ -6,8 +6,8 @@ or [`MergeReview::with_candidate`](crate::MergeReview::with_candidate) for
 the call alone. That head was never published: it reads as a
 [`PinnedSnapshot`] does, yet it is no snapshot of the home. It cannot be
 cloned, kept or returned. It has no lease and cannot be handed to
-[`MemoWriter::ask`](crate::MemoWriter::ask). Once the head
-lands, though, `MemoWriter::ask` saves what the same reading computed here
+[`MemoWriter::persist_answer`](crate::MemoWriter::persist_answer). Once the head
+lands, though, `MemoWriter::persist_answer` saves what the same reading computed here
 instead of computing it again, for each answer whose reads still stand.
 
 Its reads are those of a pinned snapshot:
@@ -34,7 +34,7 @@ fn code(session: &Session<Tags>, tag: EntityRef<Tag>) -> Result<i64, Error> {
     })
 }
 fn persisted(home: &Home<Tags>, job: &JobContext<'_, Tags>, tag: EntityRef<Tag>) -> Result<i64, Error> {
-    let Answer::Answered(value) = home.memo_writer().ask::<Count>(job, &tag)?;
+    let Answer::Answered(value) = home.memo_writer().persist_answer::<Count>(job, &tag)?;
     Ok(value)
 }
 fn leased(session: &Session<Tags>, subject: EntityId) -> Result<Option<LeaseState>, Error> {
@@ -93,7 +93,7 @@ and never persists a reading:
 fn persisted(home: &Home<Tags>, session: &Session<Tags>, tag: EntityRef<Tag>) {
     let _ = session.preview_act::<Mark, _, _>(tag.id(), None, |_| Ok(()), |(), seen| {
         seen.with_job(|job| {
-            home.memo_writer().ask::<Count>(job, &tag)
+            home.memo_writer().persist_answer::<Count>(job, &tag)
         })
     });
 }

@@ -160,7 +160,7 @@ fn assembly(
     let home = open_with(&RamDisk::new(), config, Arc::default());
     let author = home.session(principal(&home, "author", EDITOR)).unwrap();
     let (root, step) = author
-        .act::<Assemble, _>(Run::Fresh, author.principal(), None, |w| {
+        .act(Run::fresh(author.principal(), Assemble {}), |w, _| {
             let container = w.insert(Container { size: 1 })?;
             let root = w.insert(Root { container })?;
             let step = Step {
@@ -180,7 +180,7 @@ fn assembly(
 fn a_settled_page_refused_at_any_step_delivers_the_change_once() {
     let place = |author: &Session<Assembly>, step| {
         author
-            .act::<Assemble, _>(Run::Fresh, author.principal(), None, |w| {
+            .act(Run::fresh(author.principal(), Assemble {}), |w, _| {
                 w.set(step, Step::OFFSET, 5)
             })
             .and_then(Acted::executed)

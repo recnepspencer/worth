@@ -126,8 +126,8 @@ fn an_intake_whose_question_was_answered_meanwhile_never_replaces_the_answer() -
     };
     // One question, sent to a quarantined importer and to a trusted renderer.
     let (staged, _direct) = ana
-        .try_act::<Request, _, Error>(Run::Fresh, quote.id(), None, |d| {
-            let asked = d.ask::<Rendering>(quote)?;
+        .try_act::<_, _, Error>(Run::fresh(quote, Request {}), |d, _| {
+            let asked = d.request_answer::<Rendering>(quote)?;
             Ok((
                 s.w.jobs
                     .dispatch::<Import>(d, &asked, options(s.importer))?,

@@ -8,7 +8,7 @@ fn labels_are_unique_per_owner_and_queryable_after_reopen() {
         let who = principal(&home, "picker", OWNER);
         let s = home.session(who).unwrap();
         let ((a, b, bin, first), _) = s
-            .act::<Pack, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Pack {}), |d, _| {
                 let bin = d.insert(Bin {
                     capacity: 3,
                     private_count: 7,
@@ -21,14 +21,14 @@ fn labels_are_unique_per_owner_and_queryable_after_reopen() {
             .unwrap();
         let head = s.pin().unwrap().commit();
         let duplicate = s
-            .act::<Pack, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Pack {}), |d, _| {
                 d.insert(line(a, bin, "Blue crate"))
             })
             .and_then(Acted::executed)
             .unwrap_err();
         assert!(duplicate.to_string().contains("uniqueness"), "{duplicate}");
         assert_eq!(s.pin().unwrap().commit(), head);
-        s.act::<Pack, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Pack {}), |d, _| {
             d.insert(line(b, bin, "Blue crate"))?;
             d.insert(line(a, bin, "Amber crate"))
         })
@@ -36,15 +36,12 @@ fn labels_are_unique_per_owner_and_queryable_after_reopen() {
         .unwrap();
         // Both a direct label read and a forwarded output are declared.
         for quantity in [0, 1, 2] {
-            s.act::<Pack, _>(Run::Fresh, who, None, |d| {
+            s.act(Run::fresh(who, Pack {}), |d, _| {
                 d.set(first, PickLine::QUANTITY, quantity)
             })
             .and_then(Acted::executed)
             .unwrap();
-            assert_eq!(
-                s.pin().unwrap().produced::<Fits>(first).unwrap(),
-                Some(true)
-            );
+            assert_eq!(s.pin().unwrap().output::<Fits>(first).unwrap(), Some(true));
         }
         (a, b, bin, first)
     };
@@ -54,8 +51,8 @@ fn labels_are_unique_per_owner_and_queryable_after_reopen() {
     let pin = s.pin().unwrap();
     assert_eq!(pin.row(first).unwrap().quantity, 2);
     assert!(pin.edge::<PicksFrom>(first, bin).unwrap());
-    assert_eq!(pin.produced::<Fits>(first).unwrap(), Some(true));
-    assert_eq!(pin.produced::<Display>(first).unwrap(), Some(true));
+    assert_eq!(pin.output::<Fits>(first).unwrap(), Some(true));
+    assert_eq!(pin.output::<Display>(first).unwrap(), Some(true));
     let page = pin.query(Lines).unwrap();
     let titles: Vec<_> = page
         .rows()
@@ -74,23 +71,22 @@ fn labels_are_unique_per_owner_and_queryable_after_reopen() {
     assert_eq!(owners, [a, b].into());
     let stats = || home.diagnostics().settlement_stats::<Fits>(None).unwrap();
     let before = stats();
-    s.act::<Pack, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Pack {}), |d, _| {
         d.set(first, PickLine::TITLE, Label::new("Green crate")?)
     })
     .and_then(Acted::executed)
     .unwrap();
     assert_eq!(stats().since(before).unwrap().settlement.executions, 0);
     assert_eq!(
-        s.pin().unwrap().produced::<Display>(first).unwrap(),
+        s.pin().unwrap().output::<Display>(first).unwrap(),
         Some(false)
     );
-    s.act::<Pack, _>(Run::Fresh, who, None, |d| d.set(bin, Bin::CAPACITY, 1))
-        .and_then(Acted::executed)
-        .unwrap();
-    assert_eq!(
-        s.pin().unwrap().produced::<Fits>(first).unwrap(),
-        Some(false)
-    );
+    s.act(Run::fresh(who, Pack {}), |d, _| {
+        d.set(bin, Bin::CAPACITY, 1)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    assert_eq!(s.pin().unwrap().output::<Fits>(first).unwrap(), Some(false));
 }
 
 #[test]
@@ -101,7 +97,7 @@ fn ten_times_more_unrelated_lists_never_replay_their_producers() {
         let who = principal(&home, "picker", OWNER);
         let s = home.session(who).unwrap();
         let (first, _) = s
-            .act::<Pack, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Pack {}), |d, _| {
                 let bin = d.insert(Bin {
                     capacity: 3,
                     private_count: 0,
@@ -116,16 +112,13 @@ fn ten_times_more_unrelated_lists_never_replay_their_producers() {
             .and_then(Acted::executed)
             .unwrap();
         assert_eq!(calls.swap(0, Ordering::Relaxed), unrelated + 1);
-        s.act::<Pack, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Pack {}), |d, _| {
             d.set(first, PickLine::QUANTITY, 4)
         })
         .and_then(Acted::executed)
         .unwrap();
         assert_eq!(calls.load(Ordering::Relaxed), 1);
-        assert_eq!(
-            s.pin().unwrap().produced::<Fits>(first).unwrap(),
-            Some(false)
-        );
+        assert_eq!(s.pin().unwrap().output::<Fits>(first).unwrap(), Some(false));
     }
 }
 

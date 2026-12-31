@@ -76,7 +76,7 @@ impl Elevated {
             .collect();
         let session = home.session(admin).expect("a session");
         let (items, _) = session
-            .act::<Edit, _>(Run::Fresh, admin, None, |w| {
+            .act(Run::fresh(admin, Edit {}), |w, _| {
                 (costs.iter().enumerate())
                     .map(|(at, cost)| {
                         w.in_scope(OPEN).insert(Item {

@@ -29,7 +29,7 @@ impl EffectDriver for Finishes {
 /// outcome and how many attempts ran.
 fn follow_up(session: &Session<Ops>, id: u64, race: impl FnOnce()) -> (Result<(), Error>, u32) {
     let (mut race, mut runs) = (Some(race), 0);
-    let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+    let acted = session.act(Run::fresh(session.principal(), Edit {}), |w, _| {
         runs += 1;
         w.require_current_effect(id, worth_query_host::MAIN)?;
         if let Some(race) = race.take() {
@@ -56,7 +56,7 @@ fn an_effect_settling_mid_attempt_reruns_and_refuses_the_write() {
     let (home, session, _) = ops(&clock());
     let row = ticket(&session);
     let (_, sent) = session
-        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(1)))
+        .act(Run::fresh(row, Notify {}), |w, _| w.send_effect(intent(1)))
         .and_then(Acted::executed)
         .unwrap();
     let id = sent.effects()[0];

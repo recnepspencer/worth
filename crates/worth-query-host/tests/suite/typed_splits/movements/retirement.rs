@@ -58,13 +58,13 @@ fn adopted_split_retires_at_the_single_parent_commit() {
     let (s, parent, [root, a, b]) = setup(&home);
     let gesture = s.begin_gesture().unwrap();
     gesture
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |w| {
+        .act(Run::fresh(s.principal(), Edit {}), |w, _| {
             w.set(root, Parcel::AREA, 21)
         })
         .and_then(Acted::executed)
         .unwrap();
     gesture
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |w| {
+        .act(Run::fresh(s.principal(), Edit {}), |w, _| {
             w.split_entity::<Names, _>(parent, Role::Side, &[(ordinal(1), a), (ordinal(2), b)])
         })
         .and_then(Acted::executed)
@@ -137,19 +137,28 @@ fn a_keyed_split_retries_when_an_unrelated_commit_moves_the_retirement_clock() {
     let home = open(&RamDisk::new());
     let (s, parent, [_, a, b]) = setup(&home);
     let mut attempts = 0;
-    let run = Run::Keyed {
-        key: worth_query_host::RunKey::unbounded([7; 32]),
-        request: [9; 32],
-    };
-    s.act::<Edit, _>(run, s.principal(), None, |w| {
-        attempts += 1;
-        let children =
-            w.split_entity::<Names, _>(parent, Role::Side, &[(ordinal(1), a), (ordinal(2), b)])?;
-        if attempts == 1 {
-            edit(&s, |other| other.insert(Parcel { area: 50 }))?;
-        }
-        Ok(children)
-    })
+    let run = Some(worth_query_host::RunKey::unbounded([7; 32]).with_request([9; 32]));
+    s.act(
+        {
+            let request = Run::fresh(s.principal(), Edit {});
+            match run {
+                Some(key) => request.with_request_key(key),
+                None => request,
+            }
+        },
+        |w, _| {
+            attempts += 1;
+            let children = w.split_entity::<Names, _>(
+                parent,
+                Role::Side,
+                &[(ordinal(1), a), (ordinal(2), b)],
+            )?;
+            if attempts == 1 {
+                edit(&s, |other| other.insert(Parcel { area: 50 }))?;
+            }
+            Ok(children)
+        },
+    )
     .and_then(Acted::executed)
     .unwrap();
     assert_eq!(attempts, 2);

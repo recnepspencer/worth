@@ -123,7 +123,7 @@ fn a_partial_download_owns_the_last_gc_pin_through_its_final_byte() -> Test {
     // and displace its redo history with an unrelated one-step line.
     owner.undo(&owner.branch_head()?)?;
     owner
-        .act::<Edit, _>(Run::Fresh, w.owner, None, |d| {
+        .act(Run::fresh(w.owner, Edit {}), |d, _| {
             d.insert(Vault {
                 number: 2,
                 file: None,

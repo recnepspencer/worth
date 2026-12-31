@@ -49,12 +49,12 @@ fn refined(peek: &Peek) -> Home<RefinedFraming> {
             if let Some((reader, stud)) = peeked
                 && reader == id
             {
-                total += r.field(stud, Stud::LENGTH)?;
+                total += r.read_field(stud, Stud::LENGTH)?;
             }
             Ok(total)
         })
         .produce::<Trace>(|_, _| Ok(0))
-        .produce::<Offset>(|r, id| Ok(r.field(id, Line::POSITION)?))
+        .produce::<Offset>(|r, id| Ok(r.read_field(id, Line::POSITION)?))
         .produce::<Dimension>(|r, id| Ok(r.output::<Offset>(id)?.unwrap_or_default()))
         .footprint(Line::POSITION, |at| Footprint::Keys(vec![at]))
         .stage_footprint::<Dimension>(1, |at| Footprint::Keys(vec![at]).into())
@@ -94,7 +94,7 @@ fn handed_down<P: Framed>(home: Home<P>, gesture: bool) -> [u64; 2] {
         let who = w.s.principal();
         let g = w.s.begin_gesture().unwrap();
         for (at, plan) in steps {
-            g.act::<Build, _>(Run::Fresh, who, None, |d| {
+            g.act(Run::fresh(who, Build {}), |d, _| {
                 d.set(w.members[at], Member::PLAN, text(plan))
             })
             .and_then(Acted::executed)

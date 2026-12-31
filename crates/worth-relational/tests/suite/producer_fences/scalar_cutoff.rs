@@ -38,7 +38,7 @@ fn calendar(runs: Runs) -> Schema {
     });
     let scalar = DerivedDecl::tracked(SCALAR, move |r, team| {
         r.get(team, RECHECK)?;
-        let result = r.produced(team, ACTIVE)?.unwrap().to_vec();
+        let result = r.output(team, ACTIVE)?.unwrap().to_vec();
         runs.fetch_add(1, Ordering::Relaxed);
         Ok(DerivedOutput::Inline(result))
     });

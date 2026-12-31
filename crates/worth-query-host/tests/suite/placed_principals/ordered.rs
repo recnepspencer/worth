@@ -57,7 +57,9 @@ fn round_trip(destination: ScopeKey, replace: bool) -> Vec<usize> {
         .0;
     let row = || Member { code: 1, rank: 7 };
     let (member, _) = editor
-        .act::<Place, _>(Run::Fresh, writer, None, |w| w.place_principal(id, row()))
+        .act(Run::fresh(writer, Place {}), |w, _| {
+            w.place_principal(id, row())
+        })
         .and_then(Acted::executed)
         .unwrap();
     let observe = || {
@@ -72,7 +74,7 @@ fn round_trip(destination: ScopeKey, replace: bool) -> Vec<usize> {
     let mut counts = vec![observe()];
     for scope in [destination, SCOPE] {
         editor
-            .act::<Place, _>(Run::Fresh, writer, None, |w| {
+            .act(Run::fresh(writer, Place {}), |w, _| {
                 if replace {
                     w.delete(member)?;
                     w.in_scope(scope)

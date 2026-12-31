@@ -3,7 +3,7 @@ use super::{MergeReview, RefTransaction, Session};
 use crate::{
     home::Core,
     read::{PinnedSnapshot, PreviewSnapshot},
-    write::{self, ActionRun, Draft, Run},
+    write::{self, ActionRun, Draft, Repeat},
     ApprovalDigest, ApprovalProposal, ApprovalReadiness, BranchId, CommitId, Error, FreshAuthProof,
     Stamp,
 };
@@ -273,7 +273,7 @@ impl super::SessionCore {
             (decl, plan.subject, plan.candidate.proposal().intent()),
             proof,
             Some(plan.candidate.proposal()),
-            Run::Fresh,
+            Repeat::Fresh,
         )?;
         let preview =
             plan.candidate

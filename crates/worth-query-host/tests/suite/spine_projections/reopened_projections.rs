@@ -132,7 +132,7 @@ fn check_spatial_axes(checkpoint: bool) {
     let who = principal(&home, "editor", EDITOR);
     let editor = home.session(who).unwrap();
     let (row, _) = editor
-        .act::<plane::Edit, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, plane::Edit {}), |w, _| {
             w.insert(plane::Region {
                 area: SpatialBox::new([0.0; 2], [1.0; 2]).unwrap(),
             })
@@ -308,7 +308,7 @@ fn seed_calendar(home: &Home<Calendar>) -> (EntityId, EntityRef<Slot>) {
     let (row, _) = home
         .session(who)
         .unwrap()
-        .act::<EditSlate, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, EditSlate {}), |w, _| {
             w.insert(slot(10, 20, "kept", "data"))
         })
         .and_then(Acted::executed)

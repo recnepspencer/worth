@@ -112,7 +112,7 @@ fn preview(hiding: bool) -> Landed {
     );
     let author = home.session(admin).expect("a session opens");
     let (history, _) = author
-        .act::<Edit, _>(Run::Fresh, admin, None, |w| {
+        .act(Run::fresh(admin, Edit {}), |w, _| {
             let public = w.in_scope(OPEN);
             let edited = public.insert(Item { amount: 1, cost: 1 })?;
             let linked = public.insert(Item { amount: 1, cost: 1 })?;
@@ -135,7 +135,7 @@ fn preview(hiding: bool) -> Landed {
     allow(&home, "reader review", reader, &[Ability::Enter], enter);
     author.branches().switch(review).expect("switches");
     let (debit, _) = author
-        .act::<Edit, _>(Run::Fresh, admin, None, |w| {
+        .act(Run::fresh(admin, Edit {}), |w, _| {
             w.set(edited, Item::AMOUNT, 5)?;
             w.relate::<Linked>(edited, linked)?;
             let debit = w

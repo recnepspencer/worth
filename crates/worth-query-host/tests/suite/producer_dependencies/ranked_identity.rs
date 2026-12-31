@@ -25,7 +25,7 @@ worth_program! {
 
 fn open(project: impl FnOnce(HomeBuilder<Plan>) -> HomeBuilder<Plan>) -> Result<(), Error> {
     let builder = Home::<Plan>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Extent>(|r, id| Ok(r.field(id, Card::POSITION)?))
+        .produce::<Extent>(|r, id| Ok(r.read_field(id, Card::POSITION)?))
         .produce::<Place>(|_, _| Ok(1));
     project(builder).open().map(drop)
 }

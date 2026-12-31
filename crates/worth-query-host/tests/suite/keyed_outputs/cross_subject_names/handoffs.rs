@@ -110,7 +110,7 @@ impl Depot for Waves {
     fn open() -> Home<Self> {
         Home::<Self>::builder(RamMedia::new(&RamDisk::new()), config())
             .produce_rows::<Lift>(|r, id, rows| {
-                let key = r.field(id, Bay::CRATES)?;
+                let key = r.read_field(id, Bay::CRATES)?;
                 if !key.as_str().is_empty() {
                     let slot = rows.put(PlanKey::word("crate"), NewCrate { key })?;
                     rows.link::<Stands>(id.into(), slot.into())?;
@@ -119,10 +119,10 @@ impl Depot for Waves {
             })
             .produce_rows::<Shelve>(|r, id, rows| {
                 let crated = !r.outgoing::<Stands>(id)?.is_empty();
-                let plan = r.field(id, Bay::PARCELS)?;
+                let plan = r.read_field(id, Bay::PARCELS)?;
                 Ok(stow(
                     rows,
-                    r.field(id, Bay::HEIGHT)?,
+                    r.read_field(id, Bay::HEIGHT)?,
                     plan.as_str(),
                     crated,
                 )?)
@@ -140,8 +140,13 @@ impl Depot for Heights {
                 worth_query_decl::Footprint::Keys(vec![rank])
             })
             .produce_rows::<Climb>(|r, id, rows| {
-                let plan = r.field(id, Bay::PARCELS)?;
-                Ok(stow(rows, r.field(id, Bay::HEIGHT)?, plan.as_str(), false)?)
+                let plan = r.read_field(id, Bay::PARCELS)?;
+                Ok(stow(
+                    rows,
+                    r.read_field(id, Bay::HEIGHT)?,
+                    plan.as_str(),
+                    false,
+                )?)
             })
             .open()
             .unwrap()
@@ -177,7 +182,7 @@ impl<P: Depot> Site<P> {
         let who = principal(&home, "keeper", OWNER);
         let s = home.session(who).unwrap();
         let (warehouse, bays) = s
-            .act::<Stock, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Stock {}), |d, _| {
                 let warehouse = d.insert(Warehouse { revision: 0 })?;
                 let mut bay = |height: u64, plan| {
                     d.insert(Bay {
@@ -223,7 +228,7 @@ impl<P: Depot> Site<P> {
     /// Takes every step in one commit.
     fn commit(&self, steps: &[Step]) -> Result<(), Error> {
         self.s
-            .act::<Stock, _>(Run::Fresh, self.s.principal(), None, |d| {
+            .act(Run::fresh(self.s.principal(), Stock {}), |d, _| {
                 steps.iter().try_for_each(|&step| self.write(d, step))
             })
             .and_then(Acted::executed)
@@ -264,7 +269,7 @@ impl<P: Depot> Site<P> {
             let gesture = self.s.begin_gesture().unwrap();
             for &step in steps {
                 gesture
-                    .act::<Stock, _>(Run::Fresh, gesture.principal(), None, |d| {
+                    .act(Run::fresh(gesture.principal(), Stock {}), |d, _| {
                         self.write(d, step)
                     })
                     .and_then(Acted::executed)

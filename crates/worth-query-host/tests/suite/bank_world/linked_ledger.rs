@@ -101,8 +101,8 @@ fn with_workers(disk: &RamDisk, workers: usize) -> Home<Ledger> {
     );
     Home::<Ledger>::builder(RamMedia::new(disk), config().workers(policy))
         .produce_rows::<PostInvoice>(|reads, invoice, rows| {
-            let n = reads.field(invoice, Invoice::NUMBER)?;
-            let cents = reads.field(invoice, Invoice::CENTS)?;
+            let n = reads.read_field(invoice, Invoice::NUMBER)?;
+            let cents = reads.read_field(invoice, Invoice::CENTS)?;
             let closed = reads
                 .linked_field::<InPeriod, _, _>(invoice, Period::CLOSED)?
                 .unwrap_or(false);
@@ -115,8 +115,8 @@ fn with_workers(disk: &RamDisk, workers: usize) -> Home<Ledger> {
             Ok(cents)
         })
         .produce_rows::<PostPayment>(|reads, payment, rows| {
-            let n = reads.field(payment, Payment::NUMBER)?;
-            if reads.field(payment, Payment::ACTIVE)? {
+            let n = reads.read_field(payment, Payment::NUMBER)?;
+            if reads.read_field(payment, Payment::ACTIVE)? {
                 let entry = rows.target::<Entry>(Number(n))?.into();
                 rows.put(Number(n), NewSettlement { entry })?;
             }
@@ -134,7 +134,7 @@ fn linked_ledger_survives_a_subject_transfer_and_refuses_cold_competition() {
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let ((book, first, invoice), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let book = d.insert(Book { year: 2026 })?;
             let invoice = d.insert(Invoice {
                 book,
@@ -152,11 +152,11 @@ fn linked_ledger_survives_a_subject_transfer_and_refuses_cold_competition() {
         .unwrap();
     let pin = s.pin().unwrap();
     let id = pin.query(Entries).unwrap().rows()[0].id().unwrap();
-    let payment = pin.get(id).unwrap().unwrap().payment;
-    let back = pin.get(payment).unwrap().unwrap().entry;
+    let payment = pin.get_row(id).unwrap().unwrap().payment;
+    let back = pin.get_row(payment).unwrap().unwrap().entry;
     assert_eq!(back, id);
     let vertices = [id.id(), payment.id()];
-    let edges = [pin.get(id).unwrap().unwrap().payment.id(), back.id()]
+    let edges = [pin.get_row(id).unwrap().unwrap().payment.id(), back.id()]
         .map(|to| vertices.iter().position(|&v| v == to).unwrap() as u64);
     assert_eq!(edges.as_slice(), numbers(definition(MODEL, "bindVector")));
     assert!(pin.edge::<Settles>(payment, id).unwrap());
@@ -168,7 +168,7 @@ fn linked_ledger_survives_a_subject_transfer_and_refuses_cold_competition() {
     drop(home);
     let home = open(&disk);
     let s = home.session(who).unwrap();
-    let dispute = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    let dispute = s.act(Run::fresh(who, Edit {}), |d, _| {
         d.set(first, Payment::ACTIVE, false)
     });
     assert!(
@@ -177,7 +177,7 @@ fn linked_ledger_survives_a_subject_transfer_and_refuses_cold_competition() {
         dispute.err()
     );
     assert_eq!(s.pin().unwrap().commit(), head);
-    let duplicate = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    let duplicate = s.act(Run::fresh(who, Edit {}), |d, _| {
         d.insert(Payment {
             book,
             number: 1,
@@ -192,19 +192,21 @@ fn linked_ledger_survives_a_subject_transfer_and_refuses_cold_competition() {
         })
     ));
     assert_eq!(s.pin().unwrap().commit(), head);
-    let broken = s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(invoice, Invoice::CENTS, 0));
+    let broken = s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(invoice, Invoice::CENTS, 0)
+    });
     assert!(
         matches!(broken,Err(Error::BrokenReference(b)) if b.subject==invoice.id() && b.field=="verification.posted" && b.breach==ReferenceBreach::Missing)
     );
     assert_eq!(s.pin().unwrap().commit(), head);
-    let missing = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    let missing = s.act(Run::fresh(who, Edit {}), |d, _| {
         d.set(invoice, Invoice::NUMBER, 2)
     });
     assert!(
         matches!(missing,Err(Error::BrokenReference(b)) if b.breach==ReferenceBreach::Missing && b.subject==invoice.id() && b.field=="payment")
     );
     assert_eq!(s.pin().unwrap().commit(), head);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.set(first, Payment::ACTIVE, false)?;
         d.insert(Payment {
             book,
@@ -214,7 +216,7 @@ fn linked_ledger_survives_a_subject_transfer_and_refuses_cold_competition() {
     })
     .unwrap();
     let pin = s.pin().unwrap();
-    assert_eq!(pin.get(id).unwrap().unwrap().payment, payment);
+    assert_eq!(pin.get_row(id).unwrap().unwrap().payment, payment);
     assert!(pin.edge::<SettledBy>(id, payment).unwrap());
     assert!(pin.edge::<Posted>(id, payment).unwrap());
     assert!(pin.edge::<Settles>(payment, id).unwrap());
@@ -226,7 +228,7 @@ fn two_dirty_subjects_have_no_race_winner() {
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let head = s.pin().unwrap().commit();
-    let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    let result = s.act(Run::fresh(who, Edit {}), |d, _| {
         let book = d.insert(Book { year: 2026 })?;
         d.insert(Invoice {
             book,
@@ -263,7 +265,7 @@ fn reference_cohort_trace() {
     );
     for (i, op) in ["start", "missing", "pair"].into_iter().enumerate() {
         if i > 0 {
-            let result = session.act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let result = session.act(Run::fresh(who, Edit {}), |d, _| {
                 let book = d.insert(Book { year: 2026 })?;
                 d.insert(Invoice {
                     book,
@@ -292,8 +294,8 @@ fn reference_cohort_trace() {
         let mut paired = false;
         if let Some(entry) = entries.rows().first() {
             let id = entry.id().unwrap();
-            let payment = pin.get(id).unwrap().unwrap().payment;
-            if let Some(row) = pin.get(payment).unwrap() {
+            let payment = pin.get_row(id).unwrap().unwrap().payment;
+            if let Some(row) = pin.get_row(payment).unwrap() {
                 visible += 1;
                 paired = row.entry == id
                     && pin.edge::<SettledBy>(id, payment).unwrap()
@@ -338,8 +340,8 @@ worth_program! {
 fn named_ledger(mutual: bool) -> Home<NamedLedger> {
     Home::<NamedLedger>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<PostInvoice>(move |reads, invoice, rows| {
-            let origin = reads.field(invoice, Invoice::CENTS)?;
-            let key = reads.field(invoice, Invoice::NUMBER)?;
+            let origin = reads.read_field(invoice, Invoice::CENTS)?;
+            let key = reads.read_field(invoice, Invoice::NUMBER)?;
             let payment = rows.target::<Settlement>(Number(origin))?.into();
             let entry = rows.put(
                 Number(key),
@@ -369,8 +371,8 @@ fn named_ledger(mutual: bool) -> Home<NamedLedger> {
             Ok(key)
         })
         .produce_rows::<PostPayment>(|reads, payment, rows| {
-            let key = reads.field(payment, Payment::NUMBER)?;
-            let origin = if reads.field(payment, Payment::ACTIVE)? {
+            let key = reads.read_field(payment, Payment::NUMBER)?;
+            let origin = if reads.read_field(payment, Payment::ACTIVE)? {
                 1
             } else {
                 3

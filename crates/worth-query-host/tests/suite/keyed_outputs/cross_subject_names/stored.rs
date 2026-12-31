@@ -112,10 +112,10 @@ fn open(disk: &RamDisk, runs: &Arc<AtomicUsize>) -> Home<Inventory> {
     let runs = runs.clone();
     Home::<Inventory>::builder(RamMedia::new(disk), config())
         .produce_rows::<Place>(|r, id, rows| {
-            let plan = r.field(id, Shelf::PARCELS)?;
+            let plan = r.read_field(id, Shelf::PARCELS)?;
             Ok(stow(
                 rows,
-                r.field(id, Shelf::NUMBER)?,
+                r.read_field(id, Shelf::NUMBER)?,
                 plan.as_str(),
                 false,
             )?)
@@ -123,10 +123,10 @@ fn open(disk: &RamDisk, runs: &Arc<AtomicUsize>) -> Home<Inventory> {
         .produce::<Follow>(move |r, id| {
             runs.fetch_add(1, Ordering::Relaxed);
             let all = NameSelection::AllDescendants;
-            let found = if let Some(target) = r.field(id, Ticket::TARGET)? {
+            let found = if let Some(target) = r.read_field(id, Ticket::TARGET)? {
                 r.resolve_stored_name::<ParcelNames>(target.id().to_bytes(), all)
             } else {
-                let shelf = r.field(id, Ticket::SHELF)?.unwrap();
+                let shelf = r.read_field(id, Ticket::SHELF)?.unwrap();
                 r.resolve_stored_name::<ShelfNames>(shelf.id().to_bytes(), all)
             };
             Ok(found.map_or_else(
@@ -186,9 +186,9 @@ fn lookup(
 
 fn act<T>(
     s: &Session<Inventory>,
-    f: impl FnMut(&mut worth_query_host::Draft<'_, Inventory, Stock>) -> Result<T, Error>,
+    mut f: impl FnMut(&mut worth_query_host::Draft<'_, Inventory, Stock>) -> Result<T, Error>,
 ) -> T {
-    s.act::<Stock, _>(Run::Fresh, s.principal(), None, f)
+    s.act(Run::fresh(s.principal(), Stock {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -276,7 +276,7 @@ fn graph_and_names_follow_a_stored_birth_through_split_reunion_and_retirement() 
         }
         let expected = holders(ids);
         assert_eq!(
-            s.pin().unwrap().produced::<Follow>(ticket).unwrap(),
+            s.pin().unwrap().output::<Follow>(ticket).unwrap(),
             Some(expected.clone())
         );
         assert_eq!(lookup(&home, &s, ticket), (expected.clone(), 2));
@@ -288,7 +288,7 @@ fn graph_and_names_follow_a_stored_birth_through_split_reunion_and_retirement() 
         s = home.session(who).unwrap();
         assert_eq!(lookup(&home, &s, ticket), (expected.clone(), 0));
         assert_eq!(
-            s.pin().unwrap().produced::<Follow>(ticket).unwrap(),
+            s.pin().unwrap().output::<Follow>(ticket).unwrap(),
             Some(expected)
         );
         assert_eq!(runs.load(Ordering::Relaxed), 0);
@@ -322,7 +322,7 @@ fn observe_ticket(
     let value = reader
         .pin()
         .unwrap()
-        .produced::<Follow>(ticket)
+        .output::<Follow>(ticket)
         .unwrap()
         .unwrap();
     let cold = lookup(home, reader, ticket);

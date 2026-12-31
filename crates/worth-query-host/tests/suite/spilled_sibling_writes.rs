@@ -65,10 +65,12 @@ fn cold(disk: &RamDisk, home: Home<Parts>) -> Home<Parts> {
 
 fn edit<T>(
     session: &Session<Parts>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Parts, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Parts, Edit>) -> Result<T, Error>,
 ) -> Result<T, Error> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(done, _)| done)
 }

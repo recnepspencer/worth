@@ -52,15 +52,15 @@ pub(super) fn reserve<
     area: SpatialBox<2>,
     calls: &Visits,
 ) -> Result<u64, ProducerStop> {
-    let track = r.field(id, Booking::TRACK)?;
-    let mut label = r.field(id, Booking::END)? as u64;
+    let track = r.read_field(id, Booking::TRACK)?;
+    let mut label = r.read_field(id, Booking::END)? as u64;
     let rank = r.rank()?.unwrap();
     calls.lock().unwrap().push((rank, area.min()[0] as i64));
     for hit in r
         .earlier()
         .probe::<Areas>(track, &IndexProbe::overlapping(area).unwrap())?
     {
-        label += r.field(hit, Span::LABEL)?;
+        label += r.read_field(hit, Span::LABEL)?;
     }
     rows.put(
         Ordinal(0),
@@ -79,7 +79,7 @@ fn staged(disk: &RamDisk, workers: usize, calls: Visits) -> Home<Schedule> {
     let builder = Home::<Schedule>::builder(RamMedia::new(disk), config().workers(policy))
         .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
         .stage_footprint::<Reserve>(1, |b| spatial(b).into())
-        .produce::<ResolveArea>(|r, id| Ok(r.field(id, Booking::AREA)?));
+        .produce::<ResolveArea>(|r, id| Ok(r.read_field(id, Booking::AREA)?));
     builder
         .produce_rows::<Reserve>(move |r, id, rows| {
             let area = r.output::<ResolveArea>(id)?.unwrap();
@@ -105,7 +105,7 @@ pub(super) fn opening(disk: &RamDisk, dag: bool, calls: Visits) -> Home<Model> {
     };
     builder
         .produce_rows::<Pocket>(move |r, id, rows| {
-            let area = r.field(id, Booking::AREA)?;
+            let area = r.read_field(id, Booking::AREA)?;
             Ok(reserve(r, id, rows, area, &calls)?)
         })
         .open()
@@ -156,7 +156,7 @@ where
         + Declares<Entity, Track>
         + Declares<Entity, Booking>
         + Declares<Action, Edit>,
-    W: WorthProducer<Output = u64>,
+    W: worth_query_decl::SettledProducer<Subject = Booking, Output = u64>,
 {
     let disk = RamDisk::new();
     let calls = Visits::default();
@@ -164,7 +164,7 @@ where
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let (items, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -196,7 +196,7 @@ where
     let s = home.session(who).unwrap();
     calls.lock().unwrap().clear();
     let (_, receipt) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| match kind {
+        .act(Run::fresh(who, Edit {}), |d, _| match kind {
             EditKind::Move | EditKind::Shrink => {
                 let x = if matches!(kind, EditKind::Move) {
                     10.
@@ -239,7 +239,7 @@ where
     let pin = s.pin().unwrap();
     let labels = items
         .into_iter()
-        .map(|id| pin.produced::<W>(id).unwrap().unwrap())
+        .map(|id| pin.output::<W>(id).unwrap().unwrap())
         .collect();
     Outcome {
         labels,
@@ -330,7 +330,7 @@ fn delete_between(dag: bool, cold: bool) -> (Vec<u64>, usize) {
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let (items, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -355,7 +355,7 @@ fn delete_between(dag: bool, cold: bool) -> (Vec<u64>, usize) {
     };
     let s = home.session(who).unwrap();
     let (_, receipt) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.delete(items[1])?;
             d.set(items[0], Booking::END, 2)?;
             d.set(items[2], Booking::END, 3)
@@ -365,7 +365,7 @@ fn delete_between(dag: bool, cold: bool) -> (Vec<u64>, usize) {
     let pin = s.pin().unwrap();
     let labels = [items[0], items[2]]
         .into_iter()
-        .map(|id| pin.produced::<Pocket>(id).unwrap().unwrap())
+        .map(|id| pin.output::<Pocket>(id).unwrap().unwrap())
         .collect();
     (labels, receipt.derived().dag_waves)
 }

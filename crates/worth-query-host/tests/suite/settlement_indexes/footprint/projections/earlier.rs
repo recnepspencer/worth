@@ -11,7 +11,7 @@ fn emit(
     rows.put(
         Ordinal(0),
         NewPiece {
-            start: r.field(id, Booking::START)?,
+            start: r.read_field(id, Booking::START)?,
         },
     )?;
     Ok(1)
@@ -26,7 +26,7 @@ where
     let who = principal(home, "writer", EDITOR);
     let session = home.session(who)?;
     let (ids, _) = session
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -66,13 +66,13 @@ macro_rules! earlier_probe {
                 .footprint(Booking::POSITION, |r| Footprint::Keys(vec![r]))
                 .produce_rows::<Place>(emit)
                 .produce::<Count>(|r, id| {
-                    let owner = r.field(id, Booking::TRACK)?;
+                    let owner = r.read_field(id, Booking::TRACK)?;
                     Ok(r.earlier().probe::<$index>(owner, &IndexProbe::succ([Value::Int($after)]))?.len() as u64)
                 })
                 .open()?.0;
             let (s, ids) = seed(&home)?;
             let pin = s.pin()?;
-            assert_eq!(ids.map(|id| pin.produced::<Count>(id).unwrap()), [Some(0), Some(1), Some(2)]);
+            assert_eq!(ids.map(|id| pin.output::<Count>(id).unwrap()), [Some(0), Some(1), Some(2)]);
             Ok(())
         }
     };
@@ -122,7 +122,7 @@ fn earlier_outputs_on_pieces_with_an_unrelated_derived_bound() -> Result<(), Err
     let pin = s.pin()?;
     let mut totals = Vec::new();
     for piece in pin.probe::<Ends>(&IndexProbe::succ([Value::Int(4)]))? {
-        totals.push(pin.produced::<Total>(piece.id()?)?.unwrap());
+        totals.push(pin.output::<Total>(piece.id()?)?.unwrap());
     }
     totals.sort();
     assert_eq!(totals, [vec![1, 0], vec![2, 1], vec![3, 2]]);

@@ -23,9 +23,11 @@ fn kind<T>(result: Result<T, Error>) -> RefusalKind {
 
 fn edit<R>(
     session: &Session<Cad>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Cad, Edit>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Cad, Edit>) -> Result<R, Error>,
 ) -> Result<R, Error> {
-    let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, write);
+    let acted = session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+        write(draft)
+    });
     acted.and_then(Acted::executed).map(|(answer, _)| answer)
 }
 

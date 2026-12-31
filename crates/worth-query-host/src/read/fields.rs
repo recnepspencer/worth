@@ -5,8 +5,8 @@
 use worth_authz::DisclosedField;
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::{
-    disclosed_slot, Declares, Disclosed, Entity, EntityRef, FieldRef, FieldType, FormulaField,
-    WorthEntity, WorthProjection,
+    disclosed_slot, Disclosed, EntityRef, FieldRef, FieldType, FormulaField, WorthEntity,
+    WorthProjection,
 };
 use worth_relational::cluster_of;
 
@@ -16,22 +16,6 @@ use crate::schema::FieldSlot;
 use crate::Error;
 
 impl<P> PinnedSnapshot<P> {
-    /// The value formula field `field` of row `id` evaluates to, as the
-    /// reader is disclosed it: disclosed exactly as the formula's source.
-    /// Absent until the commit writing the formula settles it, and when it
-    /// fails to evaluate.
-    #[inline]
-    pub fn evaluated<E: WorthEntity, T: FieldType, const I: u16>(
-        &self,
-        id: EntityRef<E>,
-        field: FieldRef<E, FormulaField<T>, I>,
-    ) -> Result<Disclosed<T>, Error>
-    where
-        P: Declares<Entity, E>,
-    {
-        self.inner.evaluated::<E, T, I>(id, field)
-    }
-
     /// How many field aspects reads through this snapshot (and its clones)
     /// have disclosed: a projection charges exactly the fields it names.
     #[inline]
@@ -69,7 +53,7 @@ impl crate::read::PinnedCore {
         self.disclosed_cell(id.id(), layout.slot(index)?)
     }
 
-    pub(super) fn evaluated<E: WorthEntity, T: FieldType, const I: u16>(
+    pub(super) fn formula_value<E: WorthEntity, T: FieldType, const I: u16>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, FormulaField<T>, I>,

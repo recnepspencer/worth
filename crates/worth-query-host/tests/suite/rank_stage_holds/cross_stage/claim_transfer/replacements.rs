@@ -18,8 +18,8 @@ fn moved_under_a_reader(roots: &'static str, children: &'static str) {
     let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |_| Footprint::Keys(vec![0]))
         .produce_rows::<Layout>(move |r, id, rows| {
-            let step = r.field(id, Member::BIAS)?;
-            let plan = match (r.field(id, Member::POSITION)?, step) {
+            let step = r.read_field(id, Member::BIAS)?;
+            let plan = match (r.read_field(id, Member::POSITION)?, step) {
                 (1, 0) => roots,
                 (1, 1 | 2) | (0, 3) => children,
                 _ => "",
@@ -28,8 +28,8 @@ fn moved_under_a_reader(roots: &'static str, children: &'static str) {
             Ok(step)
         })
         .produce_rows::<Raise>(move |r, id, rows| {
-            if r.field(id, Member::POSITION)? == 2
-                && r.field(id, Member::BIAS)? == 2
+            if r.read_field(id, Member::POSITION)? == 2
+                && r.read_field(id, Member::BIAS)? == 2
                 && r.exists(*watched.get().unwrap())?
             {
                 rows.put(
@@ -69,9 +69,11 @@ fn moved_under_a_reader(roots: &'static str, children: &'static str) {
         rows.rows()[0].id().unwrap()
     };
     let raised = peg();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.relate::<Tether>(frame, raised))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.relate::<Tether>(frame, raised)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     advance(&s, who, &members[..2], 3);
     assert_eq!(studs(), held);
     assert_eq!(peg(), raised);
@@ -140,8 +142,8 @@ fn replaced_beside(
     let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |_| Footprint::Keys(vec![0]))
         .produce_rows::<Layout>(move |r, id, rows| {
-            let step = r.field(id, Member::BIAS)?;
-            let plan = match (r.field(id, Member::POSITION)?, step) {
+            let step = r.read_field(id, Member::BIAS)?;
+            let plan = match (r.read_field(id, Member::POSITION)?, step) {
                 (0, 0) => history[0],
                 (0, 1) => history[1],
                 (0, 3) => &format!("{moved} {kept}"),

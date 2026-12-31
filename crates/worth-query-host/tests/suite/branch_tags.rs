@@ -7,7 +7,7 @@ use super::fixture::{config, open_on, part, principal, Cad, Edit, EDITOR};
 
 fn commit(session: &Session<Cad>, name: &str) -> CommitId {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), Edit {}), |d, _| {
             d.insert(part(name, 1, 1))
         })
         .and_then(Acted::executed)

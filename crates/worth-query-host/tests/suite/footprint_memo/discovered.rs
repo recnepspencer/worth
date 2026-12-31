@@ -108,7 +108,7 @@ fn held(disk: &RamDisk) -> (Home<Parts>, Interlude) {
     let hold = interlude.clone();
     let home = Home::<Parts>::builder(RamMedia::new(disk), config())
         .recipe::<Total>(move |c, tally| {
-            let value = |id: Id| Ok::<_, Error>(c.get(id)?.map_or(0, |node| node.value));
+            let value = |id: Id| Ok::<_, Error>(c.get_row(id)?.map_or(0, |node| node.value));
             Ok(match tally {
                 Tally::Node(id) => value(*id)?,
                 Tally::Traced {
@@ -120,13 +120,11 @@ fn held(disk: &RamDisk) -> (Home<Parts>, Interlude) {
                     assert!(ids.is_empty() || ids == [*target]);
                     value(*target)? + value(*other)? + 2 * ids.len() as u64
                 }
-                Tally::Keyed(owner) => {
-                    u64::from(c.class_child_keyed::<Child>(*owner, b"x")?.is_some())
-                }
+                Tally::Keyed(owner) => u64::from(c.get_child::<Child>(*owner, b"x")?.is_some()),
                 Tally::Incoming(to) => {
                     let mut total = 0;
                     for id in c.neighbors_in::<Link>(*to, 8)? {
-                        total += c.get(id)?.unwrap().value;
+                        total += c.get_row(id)?.unwrap().value;
                     }
                     total
                 }
@@ -168,7 +166,7 @@ fn held(disk: &RamDisk) -> (Home<Parts>, Interlude) {
             Ok(ids.len() as u64)
         })
         .recipe::<Single>(|c, tally| match tally {
-            Tally::Node(id) => Ok(c.find(*id)?.map_or(0, |node| node.value)),
+            Tally::Node(id) => Ok(c.get_view(*id)?.map_or(0, |node| node.value)),
             Tally::Linked { id, .. } => Ok(c.neighbors::<Link>(*id, 8)?.len() as u64),
             other @ (Tally::Traced { .. }
             | Tally::Keyed(_)
@@ -181,9 +179,9 @@ fn held(disk: &RamDisk) -> (Home<Parts>, Interlude) {
 
 fn edit<T>(
     s: &Session<Parts>,
-    f: impl FnMut(&mut Draft<'_, Parts, Batch>) -> Result<T, Error>,
+    mut f: impl FnMut(&mut Draft<'_, Parts, Batch>) -> Result<T, Error>,
 ) -> T {
-    s.act::<Batch, _>(Run::Fresh, s.principal(), None, f)
+    s.act(Run::fresh(s.principal(), Batch {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0

@@ -4,7 +4,7 @@
 use worth_query_decl::{EntityRef, JobAnswered, WorthAction, WorthAnswer, Writes};
 
 use super::Session;
-use crate::{Acted, Draft, Error, Run};
+use crate::{write::Repeat, Acted, Draft, Error};
 
 impl<P: worth_query_decl::WorthProgram> Session<P> {
     /// Runs `write` as platform action `S` on `row`, on the latest head.
@@ -28,7 +28,7 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
             target,
             claim,
             None,
-            Run::Fresh,
+            Repeat::Fresh,
             &mut write,
             None,
         )

@@ -34,7 +34,7 @@ fn refused(scopes: Option<&[ScopeKey]>) -> Error {
         d.set(third, Part::AGAINST, Some(first.min(second)))
     });
     let session = editor.as_ref().unwrap_or(&world.author);
-    let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, |d| {
+    let acted = session.act(Run::fresh(session.principal(), Edit {}), |d, _| {
         d.set(first, Part::SPOT, Some(first))?;
         d.set(second, Part::SPOT, Some(first))
     });

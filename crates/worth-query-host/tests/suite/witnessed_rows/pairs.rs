@@ -110,9 +110,9 @@ fn ordinary_and_witnessed_fields_have_their_declared_operations() {
         block: EntityRef<Block>,
     ) {
         let _ = ordinary.exists(block);
-        let _ = ordinary.field(block, Block::COST);
-        let _ = pair.field(block, Block::LOAD);
-        let _ = detail.field(block, Block::COST);
+        let _ = ordinary.read_field(block, Block::COST);
+        let _ = pair.read_field(block, Block::LOAD);
+        let _ = detail.read_field(block, Block::COST);
     }
     let _ = lawful;
 }
@@ -233,8 +233,8 @@ fn open(disk: &RamDisk, runs: &Runs, config: HomeConfig) -> Home<Floor> {
                 decided.lock().unwrap().push((left.id(), right.id()));
                 let mut load = 0;
                 for block in [left, right] {
-                    reads.field(block, Block::AREA)?;
-                    let own = reads.field(block, Block::LOAD)?;
+                    reads.read_field(block, Block::AREA)?;
+                    let own = reads.read_field(block, Block::LOAD)?;
                     if own < 0 {
                         return Err(Unloaded::NoLoad.into());
                     }
@@ -246,8 +246,8 @@ fn open(disk: &RamDisk, runs: &Runs, config: HomeConfig) -> Home<Floor> {
             move |reads, left, right, open| {
                 priced.lock().unwrap().push((left.id(), right.id()));
                 let cost = [
-                    reads.field(left, Block::COST)?,
-                    reads.field(right, Block::COST)?,
+                    reads.read_field(left, Block::COST)?,
+                    reads.read_field(right, Block::COST)?,
                 ];
                 if cost.iter().any(|cost| *cost < 0) {
                     return Err(Unpriced::NoPrice.into());
@@ -326,9 +326,11 @@ impl Shop {
 
 fn edit<T>(
     session: &Session<Floor>,
-    write: impl FnMut(&mut Draft<'_, Floor, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Floor, Edit>) -> Result<T, Error>,
 ) -> T {
-    let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, write);
+    let acted = session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+        write(draft)
+    });
     acted.and_then(Acted::executed).unwrap().0
 }
 

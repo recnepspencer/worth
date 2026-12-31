@@ -151,10 +151,12 @@ pub fn planner(home: &Home<Plan>, name: &str, abilities: &[Ability]) -> Session<
 /// Runs `write` as one plan edit on the session's branch.
 pub fn edit<R>(
     session: &Session<Plan>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Plan, PlanEdit>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Plan, PlanEdit>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     session
-        .act::<PlanEdit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), PlanEdit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(answer, _)| answer)
 }

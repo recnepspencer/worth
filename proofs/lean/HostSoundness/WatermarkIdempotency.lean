@@ -61,7 +61,7 @@ Assumptions:
 
 Modeled Rust paths:
   crates/worth-query-host/src/write/keyed.rs: RunKey, run (a keyed
-    `Session::act`, `Run::Keyed`)
+    `Session::act`, `Run::with_request_key`)
   crates/worth-query-host/src/write/preview.rs: prepare_preview (a keyed
     `Session::prepare_preview`)
   crates/worth-query-host/src/home/storage.rs: Home::retire_keyed_runs

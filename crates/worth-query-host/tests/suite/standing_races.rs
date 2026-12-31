@@ -93,7 +93,7 @@ fn guarded(
 ) -> (Result<(), Error>, u32) {
     let (mut race, mut runs) = (Some(race), 0);
     let bot = c.bot.principal();
-    let acted = c.bot.act::<Edit, _>(Run::Fresh, bot, None, |w| {
+    let acted = c.bot.act(Run::fresh(bot, Edit {}), |w, _| {
         runs += 1;
         w.require_grant_stands(bot, LENT, c.leaf.id(), purpose)?;
         if let Some(race) = race.take() {
@@ -213,7 +213,7 @@ fn a_grant_bound_to_a_purpose_stands_for_that_purpose_alone() {
 fn a_principal_deactivated_mid_attempt_reruns_and_refuses_the_write() {
     let c = chain(|g, _| g);
     let (mut runs, bot) = (0, c.bot.principal());
-    let acted = c.bot.act::<Edit, _>(Run::Fresh, bot, None, |w| {
+    let acted = c.bot.act(Run::fresh(bot, Edit {}), |w, _| {
         runs += 1;
         let bob = w.require_principal_key_active(b"bob")?;
         assert_eq!(bob, c.bob);

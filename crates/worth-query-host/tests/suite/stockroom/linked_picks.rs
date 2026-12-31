@@ -128,9 +128,9 @@ worth_program! {
 
 fn edit<T>(
     s: &Session<Picks>,
-    f: impl FnMut(&mut Draft<'_, Picks, Edit>) -> Result<T, Error>,
+    mut f: impl FnMut(&mut Draft<'_, Picks, Edit>) -> Result<T, Error>,
 ) -> T {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, f)
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -191,9 +191,9 @@ fn hidden_linked_pick_owner_returns_undisclosed_on_fold() {
                 CancellationSource::new().token(),
             )
             .unwrap();
-        let read = job.run(|j| pin.folded::<Picked>(j.work(), root));
+        let read = job.run(|j| j.fold::<Picked>(root));
         let writer = home.memo_writer();
-        let saved = job.run(|j| writer.fold_persisted::<Picked>(&pin, j.work(), root));
+        let saved = job.run(|j| writer.persist_fold::<Picked>(j, root));
         let polled = job.run(|j| live.poll(j.work()));
         let polled = polled.map(|(frame, _)| {
             let Frame::Reset(answer) = frame else {
@@ -212,7 +212,7 @@ fn hidden_linked_pick_owner_returns_undisclosed_on_fold() {
     for root in [sealed, bundle] {
         assert_eq!(folds(&reader, root), every(Reduced::Undisclosed));
         // The declared release shows its count, and nothing else, to both.
-        let shown = |s: &Session<Picks>| s.pin().unwrap().released::<Booked>(root).unwrap();
+        let shown = |s: &Session<Picks>| s.pin().unwrap().released_fold::<Booked>(root).unwrap();
         assert!(shown(&owner).is_some());
         assert_eq!(shown(&reader), shown(&owner));
     }

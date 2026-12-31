@@ -303,21 +303,21 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
             Ok(u64::try_from(r.members(&c)?.len()).map_err(|_| RiskRefusal::Overflow)?)
         })
         .produce_rows::<PayLeg>(|r, t, rows| {
-            let key = LotKey(r.field(t, FxSwap::NUMBER)?);
-            let cents = r.field(t, FxSwap::PAY_CENTS)?;
+            let key = LotKey(r.read_field(t, FxSwap::NUMBER)?);
+            let cents = r.read_field(t, FxSwap::PAY_CENTS)?;
             let counter = rows.target::<ReceiveLeg>(key)?.into();
             rows.put(key, NewSwapLeg { cents, counter })?;
             Ok(cents)
         })
         .produce_rows::<Receive>(|r, t, rows| {
-            let key = LotKey(r.field(t, FxSwap::NUMBER)?);
-            let cents = r.field(t, FxSwap::RECEIVE_CENTS)?;
+            let key = LotKey(r.read_field(t, FxSwap::NUMBER)?);
+            let cents = r.read_field(t, FxSwap::RECEIVE_CENTS)?;
             let counter = rows.target::<SwapLeg>(key)?.into();
             rows.put(key, NewReceiveLeg { cents, counter })?;
             Ok(cents)
         })
         .recipe::<Blotter>(|r, t| {
-            r.produced::<crate::TradeSettle, _>(*t)?
+            r.output::<crate::TradeSettle>(*t)?
                 .ok_or(Refused(RiskRefusal::Missing))
         })
         .recipe::<FxBandQuestion>(|r, q| {
@@ -333,7 +333,7 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
                 .field(*q, DealerQuote::CURRENCY)?
                 .present()
                 .ok_or(Refused(RiskRefusal::Missing))?;
-            let nav = amount(r.reduced::<DeskNav>(&GroupRef::new(desk, (desk,)))?)?;
+            let nav = amount(r.reduction::<DeskNav>(&GroupRef::new(desk, (desk,)))?)?;
             // The band consists of all rates yielding the same USD cent.
             // Convert the exact aggregate once, before the memo cutoff.
             desk_mark(nav, base.as_str(), fx).map_err(Refused)
@@ -352,7 +352,7 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
                 .field(*root, Portfolio::ROOT)?
                 .present()
                 .ok_or(Refused(RiskRefusal::Missing))?;
-            let mut total = amount(r.folded::<LookThroughExposure>(node)?)?;
+            let mut total = amount(r.fold::<LookThroughExposure>(node)?)?;
             let quotes = r.neighbors::<Prices>(*root, 4096)?;
             let mut expiry = None;
             for reply in r.ask_each::<DeskMarkToMarketQuestion>(&quotes)? {
@@ -380,81 +380,6 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
     refusal = RiskRefusal
 )]
 pub struct Blotter;
-pub fn preview_trade(
-    s: &Session<FundProgram>,
-    trade: EntityRef<Trade>,
-    value: i64,
-) -> Result<Answer<i64, RiskRefusal>, Error> {
-    s.preview_act::<TradeOrder, _, _>(
-        trade.id(),
-        None,
-        |d| d.set(trade, Trade::VALUE_CENTS, value),
-        |(), preview| preview.with_job(|job| job.ask::<Blotter>(&trade)),
-    )
-}
 
-pub fn stage_trade(
-    s: &Session<FundProgram>,
-    trade: EntityRef<Trade>,
-    value: i64,
-) -> Result<WorkspaceGesture<FundProgram>, Error> {
-    let gesture = s.begin_gesture()?;
-    gesture
-        .act::<TradeOrder, _>(Run::Fresh, trade.id(), None, |d| {
-            d.set(trade, Trade::VALUE_CENTS, value)
-        })?
-        .executed()?;
-    Ok(gesture)
-}
-
-/// One portfolio per screen. Only a result bound to the accepted offer
-/// can leave this object. Poll again after a superseded offer.
-pub struct ReadinessDisplay {
-    display: LiveDisplay<FundProgram>,
-    question: DisplayQuestion<FundReadinessQuestion>,
-    portfolio: EntityRef<Portfolio>,
-}
-impl ReadinessDisplay {
-    pub fn new(s: &Session<FundProgram>, portfolio: EntityRef<Portfolio>) -> Result<Self, Error> {
-        Ok(Self {
-            display: s.live_display()?,
-            question: DisplayQuestion::new(),
-            portfolio,
-        })
-    }
-    pub fn next_wake(&self) -> Result<Option<Timestamp>, Error> {
-        self.display.next_wake()
-    }
-    pub fn poll(&mut self) -> Result<Option<i64>, Error> {
-        match self.display.poll()? {
-            DisplayFrame::Quiet | DisplayFrame::Pending { .. } => {}
-            DisplayFrame::Withdrawn => self.question.withdraw(),
-            DisplayFrame::Offered(offer) => {
-                let mut prepared = None;
-                self.question
-                    .want(offer.shown(), self.portfolio, |ticket, value, _| {
-                        prepared = Some((ticket, value));
-                        Ok(())
-                    })?;
-                if let Some((ticket, value)) = prepared {
-                    self.question.finish(ticket, JobEnd::Answered(value))?;
-                }
-                match self.display.accept(offer)? {
-                    Accepted::Superseded => return Ok(None),
-                    Accepted::Shown => {}
-                    Accepted::Withdrawn => self.question.withdraw(),
-                }
-            }
-        }
-        let Some(shown) = self.display.shown() else {
-            return Ok(None);
-        };
-        Ok(
-            if let Some(JobStanding::Answered(value)) = self.question.standing(shown)? {
-                (shown.as_of() < value.expires_at).then_some(value.cents)
-            } else {
-                None
-            },
-        )
-    }
-}
+mod display;
+pub use display::{preview_trade, stage_trade, ReadinessDisplay};

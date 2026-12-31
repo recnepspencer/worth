@@ -159,7 +159,7 @@ fn book_before_the_evolution(media: impl Media + 'static) -> Test<EntityId> {
     let home = Home::<earlier::Bays>::open(media, config())?.0;
     let session = foreman(&home)?;
     let (bay, _) = session
-        .act::<earlier::Book, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), earlier::Book {}), |w, _| {
             w.insert(earlier::Bay {
                 label: BoundedString::new("bay 4")?,
                 inspection: earlier::Inspection {
@@ -237,7 +237,7 @@ fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one(
     session.branches().switch(review)?;
     let east = BoundedString::new("bay 4 east")?;
     session
-        .act::<current::Book, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), current::Book {}), |w, _| {
             w.set(bay, current::Bay::LABEL, east.clone())
         })
         .and_then(Acted::executed)?;
@@ -249,7 +249,7 @@ fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one(
         ..defaulted(true, 85)
     };
     session
-        .act::<current::Book, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), current::Book {}), |w, _| {
             w.set(bay, current::Bay::INSPECTION, signed.clone())
         })
         .and_then(Acted::executed)?;

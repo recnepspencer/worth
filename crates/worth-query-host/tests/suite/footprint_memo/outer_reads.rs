@@ -132,7 +132,7 @@ fn a_reader_beside_a_running_recipe_still_reads_its_snapshot() {
     });
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+        .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
             d.insert(part("p", 1, 0))
         })
         .unwrap();

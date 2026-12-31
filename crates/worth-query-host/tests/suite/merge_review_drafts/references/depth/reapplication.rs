@@ -23,7 +23,7 @@ fn reapply_posting(replace: bool) {
             .unwrap()
     };
     let active = |value| {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             d.set(receipt, ReceiptRow::ACTIVE, value)
         })
         .unwrap();
@@ -63,7 +63,7 @@ fn reapply_posting(replace: bool) {
         branches.switch(dev).unwrap();
     }
     let (issue, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Issue {
                 book,
                 number: 7,
@@ -86,7 +86,7 @@ fn reapply_posting(replace: bool) {
     check_posting(original);
     if replace {
         // Make the intervening merge legal without a surviving posting.
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(issue))
+        s.act(Run::fresh(who, Edit {}), |d, _| d.delete(issue))
             .unwrap();
     }
     branches.switch(fork).unwrap();

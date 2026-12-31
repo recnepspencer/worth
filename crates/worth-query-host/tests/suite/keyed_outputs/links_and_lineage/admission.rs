@@ -76,9 +76,11 @@ fn deleting_a_subject_with_a_reverse_link_retracts_its_whole_set() {
     let w = setup(&RamDisk::new());
     let id = packages(&w.s)[0];
     let old = w.s.pin().unwrap();
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| d.delete(w.order))
-        .and_then(Acted::executed)
-        .unwrap();
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
+        d.delete(w.order)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     assert!(packages(&w.s).is_empty());
     assert!(old.edge::<Destination>(id, w.order).unwrap());
 }
@@ -90,9 +92,11 @@ fn a_retired_name_disappears_when_its_disclosure_owner_leaves() {
     let name = w.s.pin().unwrap().name_of(id.id()).unwrap().unwrap();
     w.mode(0).unwrap();
     let old = w.s.pin().unwrap();
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| d.delete(w.owner))
-        .and_then(Acted::executed)
-        .unwrap();
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
+        d.delete(w.owner)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     assert!(matches!(
         old.resolve_name(name, NameSelection::Exact).unwrap(),
         ResolvedName::Retired { .. }

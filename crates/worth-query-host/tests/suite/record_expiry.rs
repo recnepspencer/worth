@@ -74,7 +74,7 @@ fn expiring_record_writes_with_expiry_scans_by_prefix_and_reclaims_in_maintenanc
         .checked_add_whole_micros(Duration::from_secs(300))
         .unwrap();
     session
-        .act::<Begin, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), Begin {}), |d, _| {
             for i in 0..8u32 {
                 let challenge = format!("login:{i:02}");
                 d.write_expiring_record(
@@ -210,7 +210,7 @@ fn prefix_scan_hides_records_keyed_by_unreadable_entities_and_never_leaks_cursor
 
     let admin_session = home.session(admin).unwrap();
     let (pub_item, sec_item) = admin_session
-        .act::<Begin, _>(Run::Fresh, admin, None, |d| {
+        .act(Run::fresh(admin, Begin {}), |d, _| {
             d.in_scope(public);
             let p = d.insert(Item {
                 title: text("public"),
@@ -238,7 +238,7 @@ fn prefix_scan_hides_records_keyed_by_unreadable_entities_and_never_leaks_cursor
     // the existence of the hidden `sec_item` note via a trailing cursor).
     let reader_session = home.session(reader).unwrap();
     let (seen, next) = reader_session
-        .act::<Begin, _>(Run::Fresh, reader, None, |d| {
+        .act(Run::fresh(reader, Begin {}), |d, _| {
             let page = d.scan_records::<ItemNote>(b"", None, 1)?;
             let notes: Vec<_> = page
                 .items
@@ -258,7 +258,7 @@ fn prefix_scan_hides_records_keyed_by_unreadable_entities_and_never_leaks_cursor
 
     // Admin sees both records across paginated prefix scan.
     let all = admin_session
-        .act::<Begin, _>(Run::Fresh, admin, None, |d| {
+        .act(Run::fresh(admin, Begin {}), |d, _| {
             let mut out = Vec::new();
             let mut after = None;
             loop {

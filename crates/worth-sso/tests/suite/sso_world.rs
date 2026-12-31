@@ -170,7 +170,7 @@ impl World {
         let kms = KmsScope::new("vault")?;
         let pin = Pin::new(CANARY)?;
         let session = app.session(owner)?;
-        let locker = (session.act::<Edit, _>(Run::Fresh, owner, None, |d| {
+        let locker = (session.act(Run::fresh(owner, Edit {}), |d, _| {
             let locker = d.insert(Locker {
                 number: 1,
                 pin: None,

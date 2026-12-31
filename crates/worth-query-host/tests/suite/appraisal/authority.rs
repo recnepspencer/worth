@@ -35,9 +35,9 @@ fn a_draft_cannot_change_what_it_asked_or_relied_on() {
     let row = ask(&s, lot);
     for ask_again in [true, false] {
         let before = s.pin().unwrap().commit();
-        let result = s.act::<Edit, _>(Run::Fresh, lot.id(), None, |d| {
+        let result = s.act(Run::fresh(lot, Edit {}), |d, _| {
             if ask_again {
-                d.ask::<Appraisal>(lot)?;
+                d.request_answer::<Appraisal>(lot)?;
             } else {
                 assert_eq!(d.rely_on(row)?, 14);
             }

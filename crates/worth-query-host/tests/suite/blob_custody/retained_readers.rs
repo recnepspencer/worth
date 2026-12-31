@@ -17,7 +17,7 @@ fn readers_and_snapshots_outlive_the_last_branch_and_release_its_chunks_on_drop(
     let original = [vec![1; CHUNK], vec![2; CHUNK]].concat();
     let vault = vault_with(&owner, upload(&owner, &original));
     let fork = owner.branches().create("copy").unwrap();
-    attach(&owner, vault, upload(&owner, b"new"), Run::Fresh)
+    attach(&owner, vault, upload(&owner, b"new"), None)
         .and_then(Acted::executed)
         .unwrap();
     let branch = owner.branches().create("work").unwrap();
@@ -26,7 +26,7 @@ fn readers_and_snapshots_outlive_the_last_branch_and_release_its_chunks_on_drop(
     owner.undo(&owner.branch_head().unwrap()).unwrap();
     owner.undo(&owner.branch_head().unwrap()).unwrap();
     owner
-        .act::<Edit, _>(Run::Fresh, who, None, |d| d.insert(empty()))
+        .act(Run::fresh(who, Edit {}), |d, _| d.insert(empty()))
         .unwrap()
         .executed()
         .unwrap();

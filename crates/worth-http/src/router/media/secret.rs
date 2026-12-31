@@ -41,7 +41,9 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     ) -> Result<(), Error>
     where
         P: Declares<Entity, E> + Declares<Action, A>,
-        A: WorthAction<Basis = worth_query_decl::Latest> + WritesField<E, I>,
+        A: WorthAction<Basis = worth_query_decl::Latest>
+            + worth_query_decl::WorthRow
+            + WritesField<E, I>,
         E: WorthEntity + WritableField<I> + 'static,
         S: SecretSlot + 'static,
     {
@@ -116,7 +118,9 @@ impl Authority {
     ) -> Result<Reply, Error>
     where
         P: Declares<Entity, E> + Declares<Action, A>,
-        A: WorthAction<Basis = worth_query_decl::Latest> + WritesField<E, I>,
+        A: WorthAction<Basis = worth_query_decl::Latest>
+            + worth_query_decl::WorthRow
+            + WritesField<E, I>,
         E: WorthEntity + WritableField<I>,
         S: SecretSlot,
     {
@@ -130,9 +134,10 @@ impl Authority {
                 );
                 crate::router::acted_error(
                     session
-                        .act::<A, _>(Run::Fresh, id.id(), None, |d| {
-                            d.seal(id, field, &plain, custody)
-                        })
+                        .act(
+                            Run::fresh(id, A::from_slots(&[]).map_err(|_| Error::Invalid)?),
+                            |d, _| d.seal(id, field, &plain, custody),
+                        )
                         .map_err(|_| Error::Missing)?,
                 )?;
             }
@@ -140,12 +145,15 @@ impl Authority {
                 let version = keys.active_version(kms).map_err(|_| Error::Transport)?;
                 crate::router::acted_error(
                     session
-                        .act::<A, _>(Run::Fresh, id.id(), None, |d| {
-                            // Require disclosure before even a no-op rotation
-                            // can distinguish a populated slot from absence.
-                            d.field(id, field)?;
-                            d.rotate(id, field, custody, version)
-                        })
+                        .act(
+                            Run::fresh(id, A::from_slots(&[]).map_err(|_| Error::Invalid)?),
+                            |d, _| {
+                                // Require disclosure before even a no-op rotation
+                                // can distinguish a populated slot from absence.
+                                d.read_field(id, field)?;
+                                d.rotate(id, field, custody, version)
+                            },
+                        )
                         .map_err(|_| Error::Missing)?,
                 )?;
             }

@@ -130,7 +130,7 @@ impl AdmissionPluginBench for Bench {
         })?;
         let shipped = home
             .session(clerk)?
-            .act::<Ship, _>(Run::Fresh, clerk, None, |draft| {
+            .act(Run::fresh(clerk, Ship {}), |draft, _| {
                 let payload = EffectPayload::Inline(RawBytes::try_new(b"parcel".to_vec())?);
                 draft.send_effect(EffectIntent {
                     destination: 1,
@@ -210,14 +210,14 @@ pub(super) fn ask(
     options: JobOptions,
 ) -> Test<EntityRef<Synced>> {
     let handoff = buyer
-        .act::<Ship, _>(Run::Fresh, buyer.principal(), None, |d| {
+        .act(Run::fresh(buyer.principal(), Ship {}), |d, _| {
             d.in_scope(order_scope()).insert(Handoff { number })
         })?
         .executed()?
         .0;
     let asked = buyer
-        .try_act::<Ship, _, worth_jobs::Error>(Run::Fresh, handoff.id(), None, |d| {
-            let asked = d.ask::<Synced>(handoff)?;
+        .try_act::<_, _, worth_jobs::Error>(Run::fresh(handoff, Ship {}), |d, _| {
+            let asked = d.request_answer::<Synced>(handoff)?;
             jobs.dispatch::<ReviewedSync>(d, &asked, options)?;
             Ok(asked.row())
         })?

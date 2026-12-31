@@ -71,8 +71,10 @@ pub(super) fn proposal_approved_by(app: &Home<App>, reviewer: &[u8]) -> Test {
     let source = author.branches().create("proposal")?;
     author.branches().switch(source)?;
     let principal = author.principal();
-    (author.act::<Edit, _>(Run::Fresh, principal, None, |d| d.insert(Part { size: 5 })))?
-        .executed()?;
+    (author.act(Run::fresh(principal, Edit {}), |d, _| {
+        d.insert(Part { size: 5 })
+    }))?
+    .executed()?;
     let plan = lander.branches().review(source)?;
     reviewer.branches().approve(plan.proposal())?;
     assert_eq!(review(app)?, (true, vec![]), "the reviewer's vote lands it");

@@ -12,7 +12,7 @@ fn an_empty_ordered_probe_retries_only_when_the_racing_write_enters_its_floor() 
         let query = IndexProbe::overlapping_in(2_u64, zone(2, 5).span).unwrap();
         let mut answers = Vec::new();
         let (_, commit) = editor
-            .act::<Edit, _>(Run::Fresh, author, None, |d| {
+            .act(Run::fresh(author, Edit {}), |d, _| {
                 d.edit_ordered(
                     &[()],
                     |v, _| Ok::<_, Error>(v.probe::<FloorZones>(&query)?.len()),

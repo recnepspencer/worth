@@ -132,17 +132,17 @@ fn meet(
             let hidden = reads.with_work(|reads, work| {
                 stop.cancel();
                 assert!(work.checkpoint().is_err());
-                assert!(reads.field(lot, Lot::CRATES).is_err());
+                assert!(reads.read_field(lot, Lot::CRATES).is_err());
                 Ok(())
             });
             assert!(hidden.is_err());
-            assert!(reads.field(lot, Lot::CRATES).is_err());
+            assert!(reads.read_field(lot, Lot::CRATES).is_err());
         }
         Caught::Unasked => stop.cancel(),
         Caught::ChargeThenRead => {
             let _ = reads.with_work(|_, work| Ok(over(work)?));
             stop.cancel();
-            assert!(reads.field(lot, Lot::CRATES).is_err());
+            assert!(reads.read_field(lot, Lot::CRATES).is_err());
         }
         Caught::Scope | Caught::EscapedScope => {
             let ended = reads.with_work(|_, work| {
@@ -179,7 +179,7 @@ fn world(workers: usize) -> World {
     let (home, _) =
         Home::<Freight>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
             .produce::<Weigh>(move |reads, lot| {
-                let crates = reads.field(lot, Lot::CRATES)?;
+                let crates = reads.read_field(lot, Lot::CRATES)?;
                 let armed = told.lock().unwrap().clone();
                 if let Some((caught, stop)) = armed {
                     meet(reads, lot, caught, &stop)?;
@@ -211,7 +211,7 @@ impl World {
         *self.script.lock().unwrap() = caught.map(|caught| (caught, stop.clone()));
         let landed = self
             .session
-            .act::<Move, _>(Run::Fresh, self.session.principal(), None, |draft| {
+            .act(Run::fresh(self.session.principal(), Move {}), |draft, _| {
                 draft.limit_settlement(budget(CEILING, 1 << 20), stop.token());
                 draft.insert(Lot {
                     code,
@@ -269,7 +269,7 @@ fn a_caught_stop_still_stops() {
             // The refused write claimed nothing: the same code is free.
             let lot = world.load(code, None).unwrap();
             let pin = world.session.pin().unwrap();
-            assert_eq!(pin.produced::<Weigh>(lot).unwrap(), Some(15));
+            assert_eq!(pin.output::<Weigh>(lot).unwrap(), Some(15));
         }
     }
 }
@@ -315,7 +315,7 @@ fn a_settlement_helper_can_share_its_producers_work() {
     let (home, _) =
         Home::<Freight>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
             .produce::<Weigh>(move |reads, lot| {
-                let crates = reads.field(lot, Lot::CRATES)?;
+                let crates = reads.read_field(lot, Lot::CRATES)?;
                 // Neither side can consume both ready lots. The wave may
                 // also include other nodes, so both lots can be on helpers.
                 // Only one helper gets to run the heavy calculation.
@@ -349,7 +349,7 @@ fn a_settlement_helper_can_share_its_producers_work() {
             .unwrap();
     let session = home.session(principal(&home, "keeper", EDITOR)).unwrap();
     let (lots, _) = session
-        .act::<Move, _>(Run::Fresh, session.principal(), None, |draft| {
+        .act(Run::fresh(session.principal(), Move {}), |draft, _| {
             [1, 2]
                 .into_iter()
                 .map(|code| {
@@ -365,7 +365,7 @@ fn a_settlement_helper_can_share_its_producers_work() {
         .unwrap();
     let pin = session.pin().unwrap();
     for (lot, weight) in lots.into_iter().zip([3, 6]) {
-        assert_eq!(pin.produced::<Weigh>(lot).unwrap(), Some(weight));
+        assert_eq!(pin.output::<Weigh>(lot).unwrap(), Some(weight));
     }
     let threads = ids.lock().unwrap();
     assert_eq!(peak.load(Ordering::SeqCst), 2, "{threads:?}");

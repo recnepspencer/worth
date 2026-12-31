@@ -45,7 +45,7 @@ fn land(tied: Tied) {
     let branches = s.branches();
     let later = tied == Tied::Later;
     let ((near, far), _) = s
-        .act::<Annotate, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Annotate {}), |d, _| {
             // An unnamed z holds its slot, a named one leaves only its name.
             d.set(last, Member::BIAS, if later { 2 } else { 1 })?;
             let frame = d.insert(Frame { revision: 0 })?;
@@ -69,14 +69,14 @@ fn land(tied: Tied) {
     let draft = branches.create("plans").unwrap();
     branches.switch(draft).unwrap();
     if later {
-        s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Annotate {}), |d, _| {
             d.set(far, Member::PLAN, text("a:12"))
         })
         .and_then(Acted::executed)
         .unwrap();
     }
     let a = stud(&s, "a").unwrap();
-    s.act::<Fasten, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Fasten {}), |d, _| {
         d.set(first, Member::PLAN, text("t:2"))?;
         if tied == Tied::Omitted {
             d.set(near, Member::PLAN, text("a:1|"))?;
@@ -92,7 +92,7 @@ fn land(tied: Tied) {
     assert!(source.edge::<Tie>(a, z).unwrap());
 
     branches.switch(MAIN).unwrap();
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Annotate {}), |d, _| {
         match tied {
             Tied::Retired => d.set(near, Member::PLAN, text(""))?,
             Tied::Omitted => d.set(near, Member::BIAS, 1)?,

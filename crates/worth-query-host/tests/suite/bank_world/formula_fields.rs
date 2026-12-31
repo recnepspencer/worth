@@ -18,7 +18,7 @@ fn fee(
     session
         .pin()
         .unwrap()
-        .evaluated(account, Account::FEE)
+        .formula_value(account, Account::FEE)
         .unwrap()
 }
 

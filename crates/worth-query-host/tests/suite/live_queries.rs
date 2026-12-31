@@ -27,7 +27,7 @@ pub(super) fn clocked() -> (Arc<ManualClock>, Home<Cad>, Session<Cad>) {
 
 pub(super) fn insert(session: &Session<Cad>, name: &str, x: i64) -> EntityRef<Part> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part(name, x, 1))
         })
         .and_then(Acted::executed)
@@ -129,7 +129,7 @@ fn a_closed_live_query_refuses_and_a_closing_home_stops_every_one() {
 fn a_fold_updates_only_the_changed_contribution() {
     let (_clock, _home, editor) = clocked();
     let (ids, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             (0..1024)
                 .map(|i| w.insert(part(&format!("p{i}"), i, 1)))
                 .collect::<Result<Vec<_>, _>>()
@@ -144,7 +144,7 @@ fn a_fold_updates_only_the_changed_contribution() {
     );
     let built = live.stats().fold_work;
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.set(ids[7], Part::X, 5000)
         })
         .and_then(Acted::executed)
@@ -158,7 +158,9 @@ fn a_fold_updates_only_the_changed_contribution() {
         "an edit costs a sliver of the build: {edit} of {built}"
     );
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(ids[0]))
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
+            w.delete(ids[0])
+        })
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(refresh(&mut live).count, 1023);
@@ -263,7 +265,9 @@ fn a_live_page_and_fold_share_one_ceiling_and_retry_without_serving_partial_resu
         );
         assert!(fresh.folded().is_none());
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(extra))
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
+                w.delete(extra)
+            })
             .and_then(Acted::executed)
             .unwrap();
         assert_eq!(page.poll(), Seen::Quiet);
@@ -326,7 +330,7 @@ fn live_sums_clamp_only_after_opposite_values_cancel() {
         let mut exact = 0_i128;
         for value in values {
             let id = editor
-                .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                     w.insert(Part {
                         x: value,
                         ..part("same", 0, 1)
@@ -345,7 +349,7 @@ fn live_sums_clamp_only_after_opposite_values_cancel() {
         assert_eq!(fold(&editor, Part::X).folded().unwrap().sum, i64::MAX);
         for (id, value) in ids {
             editor
-                .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(id))
+                .act(Run::fresh(editor.principal(), Edit {}), |w, _| w.delete(id))
                 .and_then(Acted::executed)
                 .unwrap();
             exact -= i128::from(value);

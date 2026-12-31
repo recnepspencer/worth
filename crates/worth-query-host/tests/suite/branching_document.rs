@@ -101,14 +101,14 @@ fn read_weight(
     id: Step,
     input: u64,
 ) -> Result<u64, worth_query_host::ProducerStop> {
-    let mut weight = r.field(id, Edit::WEIGHT)?;
+    let mut weight = r.read_field(id, Edit::WEIGHT)?;
     let parents = if input == 0 {
         Vec::new()
     } else {
         r.outgoing::<DependsOn>(id)?
     };
     for &parent in &parents {
-        if r.field(parent, Edit::POSITION)? != input {
+        if r.read_field(parent, Edit::POSITION)? != input {
             continue;
         }
         let at = if input == 1 { 21 } else { 5 };
@@ -141,7 +141,7 @@ fn read_weight(
                     Some(span)
                 );
             }
-            weight += r.field(span, Span::WEIGHT)?;
+            weight += r.read_field(span, Span::WEIGHT)?;
         }
     }
     Ok(weight)
@@ -150,10 +150,10 @@ fn read_weight(
 fn open(disk: &RamDisk, calls: Calls) -> Home<Documents> {
     Home::<Documents>::builder(RamMedia::new(disk), config())
         .produce_rows::<Transform>(move |r, id, rows| {
-            let position = r.field(id, Edit::POSITION)?;
+            let position = r.read_field(id, Edit::POSITION)?;
             calls.lock().unwrap().push(position);
-            let input = r.field(id, Edit::INPUT)?;
-            if let Some(parent) = r.field(id, Edit::SELECTED)? {
+            let input = r.read_field(id, Edit::INPUT)?;
+            if let Some(parent) = r.read_field(id, Edit::SELECTED)? {
                 let hits = match input {
                     2 => r.predecessor::<DependsOn, Tags>(
                         parent,
@@ -183,7 +183,7 @@ fn open(disk: &RamDisk, calls: Calls) -> Home<Documents> {
                 return Ok(hits.len() as u64);
             }
             let weight = read_weight(r, id, input)?;
-            let start = r.field(id, Edit::START)?;
+            let start = r.read_field(id, Edit::START)?;
             if start >= 0 {
                 let slot = rows.put(
                     Ordinal(0),
@@ -198,7 +198,7 @@ fn open(disk: &RamDisk, calls: Calls) -> Home<Documents> {
                 rows.name(
                     slot,
                     NamePlan::birth::<Names>(&Ordinal(
-                        i64::try_from(r.field(id, Edit::OCCURRENCE)?).unwrap(),
+                        i64::try_from(r.read_field(id, Edit::OCCURRENCE)?).unwrap(),
                     )),
                 )?;
             }
@@ -209,7 +209,7 @@ fn open(disk: &RamDisk, calls: Calls) -> Home<Documents> {
         .0
 }
 fn seed(s: &Session<Documents>) -> [Step; 5] {
-    s.act::<Change, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Change {}), |d, _| {
         let document = d.insert(Document { edition: 1 })?;
         let mut insert = |position, input, weight, start| {
             d.insert(Edit {
@@ -237,7 +237,7 @@ fn seed(s: &Session<Documents>) -> [Step; 5] {
     .0
 }
 fn result(s: &Session<Documents>, id: Step) -> u64 {
-    s.pin().unwrap().produced::<Transform>(id).unwrap().unwrap()
+    s.pin().unwrap().output::<Transform>(id).unwrap().unwrap()
 }
 #[test]
 fn diamond_reads_only_the_selected_predecessor() {
@@ -253,7 +253,7 @@ fn diamond_reads_only_the_selected_predecessor() {
 }
 
 fn move_span(s: &Session<Documents>, step: Step, start: i64) {
-    s.act::<Change, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Change {}), |d, _| {
         d.set(step, Edit::START, start)
     })
     .and_then(Acted::executed)
@@ -268,13 +268,13 @@ fn empty_ranges_retract_and_recover_without_sibling_work() {
     let s = home.session(who).unwrap();
     let [root, a, b, join, last] = seed(&s);
     let hidden = home.session(entrant(&home, "visitor")).unwrap();
-    assert!(hidden.pin().unwrap().produced::<Transform>(join).is_err());
+    assert!(hidden.pin().unwrap().output::<Transform>(join).is_err());
     let before = s
         .preview_act::<Change, _, _>(
             who,
             None,
             |d| d.set(a, Edit::START, 12),
-            |_, p| p.produced::<Transform>(last),
+            |_, p| p.output::<Transform>(last),
         )
         .unwrap();
     assert_eq!(before, Some(1));
@@ -291,7 +291,9 @@ fn empty_ranges_retract_and_recover_without_sibling_work() {
     move_span(&s, a, 4);
     assert_eq!(result(&s, last), 7);
     let cycle = s
-        .act::<Change, _>(Run::Fresh, who, None, |d| d.relate::<DependsOn>(root, last))
+        .act(Run::fresh(who, Change {}), |d, _| {
+            d.relate::<DependsOn>(root, last)
+        })
         .and_then(Acted::executed);
     assert!(cycle.is_err());
     let walk = s
@@ -365,7 +367,7 @@ fn handover(retire: bool) {
         move_span(&s, a, -1);
         assert_eq!(result(&s, join), 0);
     }
-    s.act::<Change, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Change {}), |d, _| {
         if !retire {
             d.set(a, Edit::START, -1)?;
         }
@@ -380,9 +382,11 @@ fn handover(retire: bool) {
     }
     assert_eq!(s.pin().unwrap().name_of(span()).unwrap(), Some(name));
     assert_eq!(result(&s, join), 0);
-    s.act::<Change, _>(Run::Fresh, who, None, |d| d.set(join, Edit::INPUT, 3))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Change {}), |d, _| {
+        d.set(join, Edit::INPUT, 3)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     assert_eq!(result(&s, join), 6);
     assert_eq!(result(&s, last), 1);
 }

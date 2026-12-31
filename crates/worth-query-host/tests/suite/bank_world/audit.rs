@@ -54,7 +54,7 @@ fn audit_bank_window_preserves_every_durable_move() {
         merge(&teller, side, None);
         let gesture = teller.begin_gesture().unwrap();
         gesture
-            .act::<Teller, _>(Run::Fresh, gesture.principal(), None, |w| {
+            .act(Run::fresh(gesture.principal(), Teller {}), |w, _| {
                 w.add(owner, Account::BALANCE, 2)
             })
             .and_then(Acted::executed)
@@ -100,7 +100,7 @@ fn audit_bank_window_preserves_every_durable_move() {
             })
             .unwrap();
         teller
-            .act::<Reserve, _>(Run::Fresh, owner.id(), None, |w| {
+            .act(Run::fresh(owner, Reserve {}), |w, _| {
                 w.summary("transfer");
                 w.insert(allocation(owner, 7, 60))?;
                 w.send_effect(intent(60))

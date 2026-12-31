@@ -27,7 +27,7 @@ pub fn edit(
     stage: &mut EditStage<'_, Records, Change>,
     row: EntityRef<Row>,
 ) {
-    let _ = view.field(row, Row::TOTAL);
+    let _ = view.read_field(row, Row::TOTAL);
     let _ = stage.set(row, Row::RANK, 1);
     let _ = view.set(row, Row::RANK, 1);
     let _ = stage.set(row, Row::TOTAL, 1);

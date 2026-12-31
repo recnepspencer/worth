@@ -76,13 +76,13 @@ pub(in crate::suite) fn issue_receipt() -> (bool, bool) {
             Ok(1)
         })
         .produce_rows::<Issue>(|r, line, rows| {
-            let source = r.field(line, Line::SOURCE)?;
-            let verified = source == r.field(line, Line::ORDER)?;
+            let source = r.read_field(line, Line::SOURCE)?;
+            let verified = source == r.read_field(line, Line::ORDER)?;
             rows.put(Ordinal(1), NewReceipt { verified })?;
             Ok(u64::from(verified))
         })
         .produce_rows::<Total>(|r, order, rows| {
-            let number = r.field(order, Order::NUMBER)?;
+            let number = r.read_field(order, Order::NUMBER)?;
             rows.put(Number(number), NewSummary { number })?;
             Ok(number)
         })
@@ -92,13 +92,15 @@ pub(in crate::suite) fn issue_receipt() -> (bool, bool) {
     let s = home.session(who).unwrap();
     let head = s.pin().unwrap().commit();
     let (order, _) = s
-        .act::<Place, _>(Run::Fresh, who, None, |d| d.insert(Order { number: 7 }))
+        .act(Run::fresh(who, Place {}), |d, _| {
+            d.insert(Order { number: 7 })
+        })
         .and_then(Acted::executed)
         .unwrap();
     let pin = s.pin().unwrap();
     let line = pin.query(Lines).unwrap().rows()[0].id().unwrap();
-    assert_eq!(pin.produced::<Issue>(line).unwrap(), Some(1));
-    assert_eq!(pin.produced::<Total>(order).unwrap(), Some(7));
+    assert_eq!(pin.output::<Issue>(line).unwrap(), Some(1));
+    assert_eq!(pin.output::<Total>(order).unwrap(), Some(7));
     (
         pin.commit() != head,
         pin.edge::<Source>(line, order).unwrap(),

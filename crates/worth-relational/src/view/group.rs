@@ -130,7 +130,7 @@ impl ReadView {
 
     /// Read the originally pinned snapshot under this head's authority.
     /// A retained historical selection has no forward-line witness.
-    pub fn reduced<S: WorthSummary>(
+    pub fn reduction<S: WorthSummary>(
         &self,
         origin: &Self,
         position: usize,
@@ -203,7 +203,7 @@ impl ReadView {
                     .selected
                     .snapshot
                     .indexes
-                    .reduced(&self.schema, position, owner, &key)?;
+                    .reduction(&self.schema, position, owner, &key)?;
             origin.collect_selected(std::iter::once(owner))?;
             if origin.tracks_deadlines() && self.schema.deadlines().contains_key(&table) {
                 origin.group_deadline(owner, *aspect, &key)?;

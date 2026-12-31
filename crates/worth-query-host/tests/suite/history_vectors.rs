@@ -100,7 +100,7 @@ impl Tree {
         }
         refusal(match op {
             0 => session
-                .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+                .act(Run::fresh(session.principal(), Edit {}), |w, _| {
                     w.undo_group(b as u64)
                         .insert(part(&format!("part {at}"), 0, 0))
                 })

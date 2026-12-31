@@ -6,9 +6,9 @@ use worth_query_host::{Draft, Error, GrantTarget, Session, SnapshotRead, MAIN};
 
 pub(super) fn edit<T>(
     s: &Session<Assembly>,
-    write: impl FnMut(&mut Draft<'_, Assembly, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Assembly, Edit>) -> Result<T, Error>,
 ) -> T {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, write)
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| write(draft))
         .unwrap()
         .executed()
         .unwrap()
@@ -308,11 +308,9 @@ fn preview_and_memo_agree_on_coverage_only_after_publication() {
     let sample = || home.diagnostics().path_settlement::<PlacePaths>().unwrap();
     let initial = sample();
     let (preview, staged) = s
-        .prepare_preview::<Edit, _, _>(
-            Run::Fresh,
-            s.principal(),
-            None,
-            |d| d.set(member, Step::OFFSET, -1),
+        .prepare_preview::<_, _, _>(
+            Run::fresh(s.principal(), Edit {}),
+            |d, _| d.set(member, Step::OFFSET, -1),
             |_, pin| Ok(pin.settled::<ProjectedAreas>(&probe)?.into_parts().1.len()),
         )
         .and_then(PreparedPreview::settled)

@@ -1,15 +1,15 @@
 error[E0308]: mismatched types
- --> tests/suite/ui/reduced_over_another_group.rs:7:37
+ --> tests/suite/ui/reduced_over_another_group.rs:8:39
   |
-7 |     let _ = pin.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Other>::new(owner,(7,)));
-  |                 ------------------- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `&GroupRef<Pockets>`, found `&GroupRef<Other>`
+8 |     let _ = pin.reduction::<ByPocket>(&worth_query_decl::GroupRef::<Other>::new(owner,(7,)));
+  |                 --------------------- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `&GroupRef<Pockets>`, found `&GroupRef<Other>`
   |                 |
   |                 arguments to this method are incorrect
   |
   = note: expected reference `&GroupRef<Pockets>`
              found reference `&GroupRef<Other>`
 note: method defined here
- --> src/read/group.rs
+ --> src/read/surface.rs
   |
-  |     pub fn reduced<R: WorthReduction>(
-  |            ^^^^^^^
+  |     fn reduction<R: WorthReduction>(
+  |        ^^^^^^^^^

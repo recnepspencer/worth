@@ -74,7 +74,7 @@ fn an_entity_deny_withholds_certification_in_both_worlds_even_from_the_owner() {
         let s = home.session(owner).unwrap();
         if exists {
             let (placed, _) = s
-                .act::<Edit, _>(worth_query_host::Run::Fresh, owner, None, |w| {
+                .act(worth_query_host::Run::fresh(owner, Edit {}), |w, _| {
                     w.insert_keyed(b"identical target", part("hidden", 1, 2))
                 })
                 .unwrap()

@@ -24,7 +24,7 @@ fn an_interval_with_one_sensitive_endpoint_requires_sensitive_read_access() {
     let author = principal(&home, "author", EDITOR);
     let writer = home.session(author).unwrap();
     let (row, _) = writer
-        .act::<Change, _>(Run::Fresh, author, None, |d| {
+        .act(Run::fresh(author, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             d.insert_owned(book, entry(3))
         })
@@ -60,7 +60,7 @@ fn hidden_selection_changes_are_indistinguishable_from_unrelated_writes() {
             );
             let writer = home.session(author).unwrap();
             let ((book, private, existing), _) = writer
-                .act::<Change, _>(Run::Fresh, author, None, |d| {
+                .act(Run::fresh(author, Change {}), |d, _| {
                     let book = d.insert(Book { label: 1 })?;
                     let private = d.in_scope(scope).insert(Book { label: 2 })?;
                     let existing = if change == "insert" {
@@ -77,7 +77,7 @@ fn hidden_selection_changes_are_indistinguishable_from_unrelated_writes() {
             let (_, commit) = home
                 .session(reader)
                 .unwrap()
-                .act::<Change, _>(Run::Fresh, reader, None, |d| {
+                .act(Run::fresh(reader, Change {}), |d, _| {
                     d.edit_ordered(
                         &[()],
                         |v, _| {
@@ -101,7 +101,7 @@ fn hidden_selection_changes_are_indistinguishable_from_unrelated_writes() {
                     attempts += 1;
                     if attempts == 1 {
                         writer
-                            .act::<Change, _>(Run::Fresh, author, None, |w| {
+                            .act(Run::fresh(author, Change {}), |w, _| {
                                 match existing {
                                     None => {
                                         w.in_scope(scope).insert_owned(

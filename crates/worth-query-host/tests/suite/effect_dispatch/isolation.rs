@@ -9,7 +9,7 @@ fn hidden_destination_backlog_does_not_change_ordinary_action_results() {
         let other = home.session(enroll(&home, "dispatcher")).unwrap();
         let row = ticket(&session);
         other
-            .act::<Notify, _>(Run::Fresh, row.id(), None, |draft| {
+            .act(Run::fresh(row, Notify {}), |draft, _| {
                 for destination in 1..=hidden {
                     draft.send_effect(EffectIntent {
                         destination,
@@ -21,7 +21,7 @@ fn hidden_destination_backlog_does_not_change_ordinary_action_results() {
             .and_then(Acted::executed)
             .unwrap();
         let (answer, _) = session
-            .act::<Notify, _>(Run::Fresh, row.id(), None, |draft| {
+            .act(Run::fresh(row, Notify {}), |draft, _| {
                 draft.send_effect(EffectIntent {
                     destination: 500,
                     ..intent(500)

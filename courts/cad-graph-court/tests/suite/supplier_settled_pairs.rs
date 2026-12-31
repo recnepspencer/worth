@@ -137,16 +137,16 @@ fn open_cad_pairs(disk: &RamDisk, trace: &PairTrace) -> Home<CadPairProgram> {
         .produce_pairs_with_detail::<CheckFit>(
             move |reads, left, right| {
                 decided.lock().unwrap().push((left.id(), right.id()));
-                let tol = reads.field(left, AnchorPart::TOLERANCE_UM)?;
-                let clr = reads.field(right, PartnerPart::CLEARANCE_UM)?;
+                let tol = reads.read_field(left, AnchorPart::TOLERANCE_UM)?;
+                let clr = reads.read_field(right, PartnerPart::CLEARANCE_UM)?;
                 Ok(Some(FitCheckOpen {
                     margin_um: clr - tol,
                 }))
             },
             move |reads, left, right, open| {
                 priced.lock().unwrap().push((left.id(), right.id()));
-                let rework = reads.field(left, AnchorPart::REWORK_COST)?;
-                let unit = reads.field(right, PartnerPart::UNIT_COST)?;
+                let rework = reads.read_field(left, AnchorPart::REWORK_COST)?;
+                let unit = reads.read_field(right, PartnerPart::UNIT_COST)?;
                 Ok(rework + unit + open.margin_um.abs())
             },
         )
@@ -206,7 +206,7 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
     let (admin_id, admin) = grant_user(&home, "integrator", ADMIN_RIGHTS, &ALL_SUPPLIERS);
 
     let (anchor, partners) = admin
-        .act::<CadPairEdit, _>(Run::Fresh, admin.principal(), None, |d| {
+        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
             let anchor = d.in_scope(SUPPLIER_A).insert(AnchorPart {
                 bounds: cube(0.0, 0.0, 0.0, 10.0),
                 tolerance_um: 50,
@@ -236,7 +236,7 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
     let before = home.diagnostics().pair_stats::<CheckFit>();
     let target = partners[137];
     admin
-        .act::<CadPairEdit, _>(Run::Fresh, admin.principal(), None, |d| {
+        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
             d.set(target, PartnerPart::CLEARANCE_UM, 999)
         })
         .and_then(Acted::executed)
@@ -251,7 +251,7 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
     // Detail-only edit on 1 partner -> 0 decide callbacks, 1 detail callback, 0 sibling reads.
     let before = home.diagnostics().pair_stats::<CheckFit>();
     admin
-        .act::<CadPairEdit, _>(Run::Fresh, admin.principal(), None, |d| {
+        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
             d.set(partners[42], PartnerPart::UNIT_COST, 777)
         })
         .and_then(Acted::executed)
@@ -274,7 +274,7 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
     let before = home.diagnostics().pair_stats::<CheckFit>();
     let target2 = partners[19];
     admin
-        .act::<CadPairEdit, _>(Run::Fresh, admin.principal(), None, |d| {
+        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
             d.set(target2, PartnerPart::CLEARANCE_UM, 888)
         })
         .and_then(Acted::executed)

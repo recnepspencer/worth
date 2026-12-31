@@ -80,7 +80,7 @@ fn previewed(units: u64, sound: bool) -> Result<GateReadiness, Error> {
     let draft = session.branches().create("draft").unwrap();
     session.branches().switch(draft).unwrap();
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), Edit {}), |d, _| {
             d.insert(Sheet { units, sound })
         })
         .and_then(Acted::executed)

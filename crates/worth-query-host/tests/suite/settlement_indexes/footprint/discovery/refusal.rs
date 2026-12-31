@@ -13,7 +13,7 @@ fn execute(plan: Plan, start: i64, calls: Calls) -> Result<u64, Error> {
     let s = home.session(who)?;
     let before = s.pin()?.commit();
     let change = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let doc = d.insert(Track {
                 calendar: 1,
                 support: 1,

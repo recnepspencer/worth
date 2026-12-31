@@ -15,7 +15,7 @@ fn wrong(
     (task, board): (EntityRef<Task>, EntityRef<Board>),
     probe: &IndexProbe,
 ) {
-    let _ = reads.field(task, Task::COST);
+    let _ = reads.read_field(task, Task::COST);
     let _ = reads.exists(task);
     let _ = reads.output::<Cost>(task);
     let _ = reads.probe::<ByCost>(board, probe);

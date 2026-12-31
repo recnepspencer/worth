@@ -218,14 +218,14 @@ fn fill(
     (id, track): (EntityRef<Tile>, EntityRef<Track>),
     rows: &mut RowSet<Fill>,
 ) -> Result<Vec<u64>, ProducerStop> {
-    let (start, end) = (r.field(id, Tile::START)?, r.field(id, Tile::END)?);
+    let (start, end) = (r.read_field(id, Tile::START)?, r.read_field(id, Tile::END)?);
     let half = (end - start) / 2;
     for (key, time) in [(Ordinal(0), start), (Ordinal(1), start + half)] {
         let middle = IndexProbe::Stab(Value::Int(time + half / 2));
         let hits = r.probe::<PieceWindows>(track, &middle)?;
         let mut length = 0;
         for &piece in &hits {
-            length += r.field(piece, Piece::END)? - r.field(piece, Piece::START)?;
+            length += r.read_field(piece, Piece::END)? - r.read_field(piece, Piece::START)?;
         }
         rows.put(
             key,
@@ -236,10 +236,10 @@ fn fill(
             },
         )?;
     }
-    let overlap = IndexProbe::overlapping(r.field(id, Tile::AREA)?).unwrap();
+    let overlap = IndexProbe::overlapping(r.read_field(id, Tile::AREA)?).unwrap();
     let next = IndexProbe::succ([Value::Int(start - 1)]);
     let first = match r.probe_first::<PieceStarts>(track, &next)? {
-        Some(piece) => r.field(piece, Piece::START)?,
+        Some(piece) => r.read_field(piece, Piece::START)?,
         None => 0,
     };
     let overlapping = r.probe::<PieceAreas>(track, &overlap)?.len();
@@ -259,7 +259,7 @@ fn buckets<
     while let Some(bucket) =
         r.probe_first::<BucketTimes>(track, &IndexProbe::succ([Value::Int(after)]))?
     {
-        after = r.field(bucket, Bucket::TIME)?;
+        after = r.read_field(bucket, Bucket::TIME)?;
         all.push(bucket);
     }
     Ok(all)
@@ -273,15 +273,15 @@ fn ranked(disk: &RamDisk, workers: usize, plan: &Plan) -> HomeBuilder<Tiling> {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
         .produce_rows::<Place>(move |r, id, rows| {
-            let track = r.field(id, Booking::TRACK)?;
-            let start = r.field(id, Booking::START)?;
+            let track = r.read_field(id, Booking::TRACK)?;
+            let start = r.read_field(id, Booking::START)?;
             plan.run(Writer::Place, r, (track, start));
             let span = NewSpan {
                 booking: id,
                 start,
-                end: r.field(id, Booking::END)?,
-                label: r.field(id, Booking::POSITION)?,
-                area: r.field(id, Booking::AREA)?,
+                end: r.read_field(id, Booking::END)?,
+                label: r.read_field(id, Booking::POSITION)?,
+                area: r.read_field(id, Booking::AREA)?,
             };
             rows.put(Ordinal(0), span)?;
             Ok(0)
@@ -289,14 +289,14 @@ fn ranked(disk: &RamDisk, workers: usize, plan: &Plan) -> HomeBuilder<Tiling> {
         .produce::<Caps>(|r, id| {
             let mut total = 0;
             for cap in r.outgoing::<Capped>(id)? {
-                total += r.field(cap, Cap::TIME)?;
+                total += r.read_field(cap, Cap::TIME)?;
             }
             Ok(total)
         })
         .produce::<Counted>(|r, id| {
             let mut pieces = 0;
             for bucket in buckets(r, id)? {
-                pieces += r.field(bucket, Bucket::PIECES)?;
+                pieces += r.read_field(bucket, Bucket::PIECES)?;
             }
             Ok(pieces)
         })
@@ -323,7 +323,7 @@ fn arrange<T>(
     s: &Session<Tiling>,
     change: impl Fn(&mut Draft<'_, Tiling, Arrange>) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    s.act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| change(d))
+    s.act(Run::fresh(s.principal(), Arrange {}), |d, _| change(d))
         .and_then(Acted::executed)
         .map(|(value, _)| value)
 }

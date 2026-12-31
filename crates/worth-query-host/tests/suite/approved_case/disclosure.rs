@@ -27,12 +27,12 @@ fn scope_epoch_or_changed_fold_retires_relation_references_but_keeps_field_refer
             assert_eq!(progress.verdict, GateReadiness::Fail);
             assert_eq!(progress.reason, Some(ReadinessReason::AnswerNotCurrent));
             assert_eq!(
-                r.land(Run::Fresh).unwrap_err().kind(),
+                r.land(None).unwrap_err().kind(),
                 worth_query_host::RefusalKind::StalePlan
             );
         } else {
             assert!(progress.met());
-            r.land(Run::Fresh).and_then(Acted::executed).unwrap();
+            r.land(None).and_then(Acted::executed).unwrap();
         }
         assert_eq!(
             r.owner.pin().unwrap().row(r.row).unwrap().released,
@@ -47,14 +47,14 @@ fn a_case_automatically_fences_the_answer_inputs_changed_by_the_approved_action(
     r.approve();
     let r = r.reopen();
     assert!(r.progress(&r.plan).met());
-    let result = r.owner.act_approved(Run::Fresh, &r.plan, None, |d, _| {
+    let result = r.owner.act(Run::approved(&r.plan), |d, _| {
         d.set(r.row, Part::ANALYSIS, 99)?;
         d.set(r.row, Part::RELEASED, true)
     });
     assert!(
         matches!(result, Err(Error::Relational(ref e)) if matches!(**e, worth_relational::Error::AskedThenChanged))
     );
-    r.land(Run::Fresh).and_then(Acted::executed).unwrap();
+    r.land(None).and_then(Acted::executed).unwrap();
 }
 
 #[test]
@@ -78,11 +78,11 @@ fn a_decoded_citation_cannot_reveal_an_answer_hidden_from_the_reviewer() {
         limit: None,
         ..r.input
     };
-    reader.preview_action(r.row.id(), visible).unwrap();
+    reader.plan_action(r.row.id(), visible).unwrap();
     assert!(matches!(
-        reader.preview_action(r.row.id(), r.input),
+        reader.plan_action(r.row.id(), r.input),
         Err(Error::NotFound(_))
     ));
-    assert!(reader.branches().approve(r.plan.proposal()).is_err());
+    assert!(reader.approve(&r.plan).is_err());
     assert!(!r.progress(&r.plan).met());
 }

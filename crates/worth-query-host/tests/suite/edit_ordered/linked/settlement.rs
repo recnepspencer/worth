@@ -9,7 +9,7 @@ fn an_insert_into_an_empty_range_replaces_the_speculative_answer() {
     let editor = home.session(who).unwrap();
     let calls = Mutex::new([0; 4]);
     let (root, _) = editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let book = d.insert(Book { label: 0 })?;
             let root = d.insert_owned(book, entry(90))?;
             d.edit_ordered(
@@ -60,7 +60,7 @@ fn an_inserted_row_is_found_by_the_later_box_interval_and_key_that_missed_it() {
     let calls = Mutex::new([0; 5]);
     let mut found = Vec::new();
     editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let book = d.insert(Book { label: 0 })?;
             d.edit_ordered(
                 &[0_usize, 1, 2, 3, 4],
@@ -99,7 +99,7 @@ fn deleting_a_linked_row_keeps_the_basis_and_rechecks_the_candidate() {
     let who = principal(&home, "writer", EDITOR);
     let editor = home.session(who).unwrap();
     let ((root, leaf), _) = editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             let root = d.insert_owned(book, entry(1))?;
             let leaf = d.insert_owned(book, entry(7))?;
@@ -110,7 +110,7 @@ fn deleting_a_linked_row_keeps_the_basis_and_rechecks_the_candidate() {
         .unwrap();
     let calls = Mutex::new([0; 4]);
     editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             d.edit_ordered(
                 &[0_usize, 1, 2, 3],
                 |view, &item| {
@@ -158,7 +158,7 @@ fn caught_probe_refusal_fences_a_competing_phantom_and_discards_structural_write
     let who = principal(&home, "writer", EDITOR);
     let editor = home.session(who).unwrap();
     let ((book, root, leaf), _) = editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             let root = d.insert_owned(book, entry(0))?;
             let leaf = d.insert_owned(book, entry(1))?;
@@ -169,7 +169,7 @@ fn caught_probe_refusal_fences_a_competing_phantom_and_discards_structural_write
         .unwrap();
     let mut answers = Vec::new();
     let (_, commit) = editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let refused = d.edit_ordered(
                 &[false, true],
                 |view, &probe| {
@@ -197,9 +197,9 @@ fn caught_probe_refusal_fences_a_competing_phantom_and_discards_structural_write
                 Err(e) => return Err(e),
             }
             if answers.len() == 1 {
-                assert_eq!(d.field(leaf, Entry::NUMBER)?, Some(1));
+                assert_eq!(d.read_field(leaf, Entry::NUMBER)?, Some(1));
                 home.session(who)?
-                    .act::<Change, _>(Run::Fresh, who, None, |other| {
+                    .act(Run::fresh(who, Change {}), |other, _| {
                         other.insert_owned(book, entry(70))
                     })?
                     .executed()?;
@@ -221,7 +221,7 @@ fn a_matching_key_in_another_book_neither_appears_nor_invalidates() {
     let ((a, b, id), _) = home
         .session(who)
         .unwrap()
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let a = d.insert(Book { label: 1 })?;
             let b = d.insert(Book { label: 2 })?;
             let id = d.insert_owned(a, entry(5))?;
@@ -235,7 +235,7 @@ fn a_matching_key_in_another_book_neither_appears_nor_invalidates() {
     open(&disk)
         .session(who)
         .unwrap()
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             d.edit_ordered(
                 &[false, true],
                 |v, &read| {
@@ -273,7 +273,7 @@ fn a_move_within_one_grid_cell_invalidates_only_exact_overlap() {
     let region = |x| SpatialBox::new([x, 0.1], [x + 0.1, 0.2]).unwrap();
     home.session(who)
         .unwrap()
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             let mut record = entry(1);
             record.area = region(0.1);
@@ -309,7 +309,7 @@ fn removing_the_omitted_edge_changes_truncation_but_not_the_reverse_range() {
     let who = principal(&home, "writer", EDITOR);
     let editor = home.session(who).unwrap();
     let ((root, first, second), _) = editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             let root = d.insert_owned(book, entry(0))?;
             let a = d.insert_owned(book, entry(1))?;
@@ -323,7 +323,7 @@ fn removing_the_omitted_edge_changes_truncation_but_not_the_reverse_range() {
         .unwrap();
     let calls = Mutex::new([0; 3]);
     editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             d.edit_ordered(
                 &[0_usize, 1, 2],
                 |v, &item| {

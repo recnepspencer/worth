@@ -85,7 +85,7 @@ pub(super) fn team(home: &Home<Office>, label: &str, private: bool) -> Session<O
 }
 
 pub(super) fn insert(s: &Session<Office>, private: bool, amount: i64) -> EntityRef<Ledger> {
-    s.act::<Change, _>(Run::Fresh, s.principal(), None, |w| {
+    s.act(Run::fresh(s.principal(), Change {}), |w, _| {
         w.in_scope(if private { SEALED } else { OPEN })
             .insert(Ledger { amount })
     })
@@ -95,7 +95,7 @@ pub(super) fn insert(s: &Session<Office>, private: bool, amount: i64) -> EntityR
 }
 
 pub(super) fn set(s: &Session<Office>, row: EntityRef<Ledger>, amount: i64) {
-    s.act::<Change, _>(Run::Fresh, s.principal(), None, |w| {
+    s.act(Run::fresh(s.principal(), Change {}), |w, _| {
         w.set(row, Ledger::AMOUNT, amount)
     })
     .and_then(Acted::executed)
@@ -142,13 +142,13 @@ pub(super) fn hidden(b: &Session<Office>, count: usize) -> Vec<EntityRef<Ledger>
     let mut rows = Vec::new();
     for n in 0..count {
         let row = insert(b, true, n as i64);
-        b.act::<Change, _>(Run::Fresh, row.id(), None, |w| {
+        b.act(Run::fresh(row, Change {}), |w, _| {
             w.set(row, Ledger::AMOUNT, 500 + n as i64)
         })
         .and_then(Acted::executed)
         .expect("private edit");
         if n % 3 == 2 {
-            b.act::<Change, _>(Run::Fresh, row.id(), None, |w| w.delete(row))
+            b.act(Run::fresh(row, Change {}), |w, _| w.delete(row))
                 .and_then(Acted::executed)
                 .expect("private delete");
         } else {
@@ -179,7 +179,7 @@ fn durable(home: &Home<Office>, s: &Session<Office>, clock: &ManualClock) -> Vec
         .build()
         .expect("worker");
     let lease = s
-        .act::<Change, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, Change {}), |w, _| {
             w.put_record(Progress { slot: 1, value: 77 })?;
             w.schedule::<Publish>(b"deliver", Temporal::AtOrAfter(Tick::ZERO))?;
             w.acquire_lease(who, who, None, Duration::from_secs(30))
@@ -187,9 +187,11 @@ fn durable(home: &Home<Office>, s: &Session<Office>, clock: &ManualClock) -> Vec
         .and_then(Acted::executed)
         .expect("parent record, schedule and lease")
         .0;
-    s.act::<Publish, _>(Run::Fresh, who, None, |w| w.send(&Message { id: 1 }))
-        .and_then(Acted::executed)
-        .expect("parent send");
+    s.act(Run::fresh(who, Publish {}), |w, _| {
+        w.send(&Message { id: 1 })
+    })
+    .and_then(Acted::executed)
+    .expect("parent send");
     worker.drain_due().expect("fire and send");
     clock
         .advance(Duration::from_secs(1))
@@ -278,7 +280,7 @@ fn run(count: usize, adopt_first: bool, early_worker: bool) -> (Vec<i64>, Vec<(B
     let a = team(&home, "writer", false);
     let b = team(&home, "custodian", true);
     let peer = home.session(a.principal()).expect("live peer");
-    a.act::<Change, _>(Run::Fresh, a.principal(), None, |w| {
+    a.act(Run::fresh(a.principal(), Change {}), |w, _| {
         w.place_principal(a.principal(), Agent { number: 1 })
     })
     .and_then(Acted::executed)
@@ -290,25 +292,25 @@ fn run(count: usize, adopt_first: bool, early_worker: bool) -> (Vec<i64>, Vec<(B
     let gesture = a.begin_gesture().expect("main gesture");
     let child = named.begin_gesture().expect("named gesture");
     let pending = gesture
-        .act::<Change, _>(Run::Fresh, a.principal(), None, |w| {
+        .act(Run::fresh(a.principal(), Change {}), |w, _| {
             w.insert(Ledger { amount: 11 })
         })
         .and_then(Acted::executed)
         .expect("gesture write")
         .0;
     let side = child
-        .act::<Change, _>(Run::Fresh, a.principal(), None, |w| {
+        .act(Run::fresh(a.principal(), Change {}), |w, _| {
             w.insert(Ledger { amount: 22 })
         })
         .and_then(Acted::executed)
         .expect("named gesture write")
         .0;
     assert!(gesture
-        .act::<Publish, _>(Run::Fresh, a.principal(), None, |w| w
+        .act(Run::fresh(a.principal(), Publish {}), |w, _| w
             .send(&Message { id: 3 }))
         .is_err());
     assert!(child
-        .act::<Change, _>(Run::Fresh, a.principal(), None, |w| w
+        .act(Run::fresh(a.principal(), Change {}), |w, _| w
             .put_record(Progress { slot: 1, value: 0 }))
         .is_err());
     let events = early_worker.then(|| durable(&home, &peer, &clock));
@@ -326,7 +328,7 @@ fn run(count: usize, adopt_first: bool, early_worker: bool) -> (Vec<i64>, Vec<(B
     // charging its author for the private rows main gained meanwhile.
     let clash = a.begin_gesture().expect("clashing gesture");
     clash
-        .act::<Change, _>(Run::Fresh, a.principal(), None, |w| {
+        .act(Run::fresh(a.principal(), Change {}), |w, _| {
             w.set(shared, Ledger::AMOUNT, 12)
         })
         .and_then(Acted::executed)
@@ -366,7 +368,7 @@ fn run(count: usize, adopt_first: bool, early_worker: bool) -> (Vec<i64>, Vec<(B
             .expect("intact")
             .amount;
         assert!(value >= 500);
-        let attempt = a.act::<Change, _>(Run::Fresh, a.principal(), None, |w| {
+        let attempt = a.act(Run::fresh(a.principal(), Change {}), |w, _| {
             w.set(row, Ledger::AMOUNT, value)
         });
         assert!(matches!(attempt, Err(Error::NotFound(_))));

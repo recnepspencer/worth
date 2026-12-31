@@ -54,13 +54,13 @@ fn an_authored_interval_settles_before_counting_earlier_tasks_and_their_outputs(
     let home = Home::<Calendar>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce::<Units>(|_, _| Ok(1))
         .produce::<Hits>(|r, id| {
-            let owner = r.field(id, Booking::TRACK)?;
+            let owner = r.read_field(id, Booking::TRACK)?;
             Ok(r.earlier()
                 .probe::<TaskWindows>(owner, &IndexProbe::Stab(Value::Int(5)))?
                 .len() as u64)
         })
         .produce::<TotalUnits>(|r, id| {
-            let owner = r.field(id, Booking::TRACK)?;
+            let owner = r.read_field(id, Booking::TRACK)?;
             let mut units = 0;
             for task in r
                 .earlier()
@@ -75,7 +75,7 @@ fn an_authored_interval_settles_before_counting_earlier_tasks_and_their_outputs(
     let who = principal(&home, "planner", EDITOR);
     let s = home.session(who)?;
     let ((bookings, outside), _) = s
-        .act::<Plan, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Plan {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -104,14 +104,16 @@ fn an_authored_interval_settles_before_counting_earlier_tasks_and_their_outputs(
         let pin = s.pin().unwrap();
         bookings.map(|id| {
             (
-                pin.produced::<Hits>(id).unwrap(),
-                pin.produced::<TotalUnits>(id).unwrap(),
+                pin.output::<Hits>(id).unwrap(),
+                pin.output::<TotalUnits>(id).unwrap(),
             )
         })
     };
     assert_eq!(counts(), [0, 1, 3].map(|n| (Some(n), Some(n))));
-    s.act::<Plan, _>(Run::Fresh, who, None, |d| d.set(outside, Task::START, 1))?
-        .executed()?;
+    s.act(Run::fresh(who, Plan {}), |d, _| {
+        d.set(outside, Task::START, 1)
+    })?
+    .executed()?;
     assert_eq!(counts(), [0, 2, 4].map(|n| (Some(n), Some(n))));
     Ok(())
 }

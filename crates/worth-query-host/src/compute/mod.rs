@@ -110,6 +110,18 @@ impl<P> ManagedComputeJob<P> {
     }
 }
 
+impl<P> PinnedSnapshot<P> {
+    /// Run one job under the home's managed-job ceiling.
+    pub fn with_job<R>(
+        &self,
+        run: impl FnOnce(&JobContext<'_, P>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        let budget = self.inner.pinned()?.core.config.execution.managed_jobs;
+        let job = self.compute_job(budget, CancellationSource::new().token())?;
+        Ok(job.run(|job| run(job))?.0)
+    }
+}
+
 impl<P> PreviewSnapshot<'_, P> {
     /// Runs `job` on this head, for as long as it is lent, within the home's
     /// [`managed_jobs`](crate::ExecutionProfile::managed_jobs). A job over that

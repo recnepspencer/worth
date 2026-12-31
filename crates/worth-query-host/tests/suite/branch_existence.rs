@@ -166,7 +166,7 @@ fn a_session_shut_out_of_its_own_line_learns_nothing_of_a_truncated_one() {
     let set = |y: i64| {
         let name = format!("bolt {y}");
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.insert(part(&name, 0, y))
             })
             .and_then(Acted::executed)

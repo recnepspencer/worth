@@ -170,10 +170,12 @@ pub fn account(label: &str, region: &str, balance: i64) -> Account {
 /// Runs `edit` as one commit of `session`.
 pub fn commit<R>(
     session: &Session<Desk>,
-    edit: impl FnMut(&mut Draft<'_, Desk, Edit>) -> Result<R, worth_query_host::Error>,
+    mut edit: impl FnMut(&mut Draft<'_, Desk, Edit>) -> Result<R, worth_query_host::Error>,
 ) -> R {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, edit)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            edit(draft)
+        })
         .and_then(Acted::executed)
         .unwrap()
         .0

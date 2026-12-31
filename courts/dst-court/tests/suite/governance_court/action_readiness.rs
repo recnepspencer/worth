@@ -50,7 +50,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     let reader = reviewer("reader");
     let other = reviewer("other");
     let (folder, _) = admin
-        .act::<Edit, _>(Run::Fresh, admin.principal(), None, |w| {
+        .act(Run::fresh(admin.principal(), Edit {}), |w, _| {
             w.insert(Folder { label: 0 })
         })
         .and_then(Acted::executed)
@@ -58,7 +58,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     let id = folder.id();
     let input = || Revise { label };
     let plan = reader
-        .preview_action(id, input())
+        .plan_action(id, input())
         .expect("the reader can preview the folder revision");
     let mut transcript = Vec::new();
     let mut observe = || {
@@ -75,8 +75,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     if own {
         assert_eq!(
             reader
-                .branches()
-                .approve(plan.proposal())
+                .approve(&plan)
                 .map(|vote| vote.outcome())
                 .expect("the reader can vote"),
             ApprovalOutcome::Counted
@@ -85,16 +84,14 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     observe();
     if hidden {
         other
-            .branches()
-            .approve(plan.proposal())
+            .approve(&plan)
             .map(|vote| vote.outcome())
             .expect("the other reviewer can approve the revision");
     }
     if own {
         assert_eq!(
             reader
-                .branches()
-                .approve(plan.proposal())
+                .approve(&plan)
                 .map(|vote| vote.outcome())
                 .expect("the reader can vote"),
             ApprovalOutcome::AlreadyCounted
@@ -112,11 +109,10 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     if hidden {
         let changed = || Revise { label: label + 1 };
         let next = other
-            .preview_action(id, changed())
+            .plan_action(id, changed())
             .expect("the other reviewer can preview the changed input");
         other
-            .branches()
-            .approve(next.proposal())
+            .approve(&next)
             .map(|vote| vote.outcome())
             .expect("the changed input replaces the earlier approval");
         let stale = admin
@@ -130,8 +126,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     observe();
     if hidden {
         other
-            .branches()
-            .approve(plan.proposal())
+            .approve(&plan)
             .map(|vote| vote.outcome())
             .expect("the other reviewer can approve the original input again");
     }
@@ -176,17 +171,17 @@ fn a_withheld_subject_change_keeps_the_same_unknown_readiness() {
     );
     let reader = home.session(who).expect("the reader session opens");
     let (item, _) = admin
-        .act::<Edit, _>(Run::Fresh, admin.principal(), None, |w| {
+        .act(Run::fresh(admin.principal(), Edit {}), |w, _| {
             w.insert(Item { amount: 1, cost: 2 })
         })
         .and_then(Acted::executed)
         .expect("the item is committed");
     let input = || Revise { label: 1 };
     let plan = admin
-        .preview_action(item.id(), input())
+        .plan_action(item, input())
         .expect("the administrator can preview the item");
     let observe = || {
-        assert!(reader.preview_action(item.id(), input()).is_err());
+        assert!(reader.plan_action(item, input()).is_err());
         reader
             .approval_readiness(plan.proposal())
             .expect("a withheld cost still permits a readiness request")
@@ -198,12 +193,12 @@ fn a_withheld_subject_change_keeps_the_same_unknown_readiness() {
     assert_eq!(before.verdict, GateReadiness::Unknown);
     assert_eq!(before.reason, Some(ReadinessReason::SubjectUnavailable));
     admin
-        .act::<Edit, _>(Run::Fresh, item.id(), None, |w| w.set(item, Item::COST, 3))
+        .act(Run::fresh(item, Edit {}), |w, _| w.set(item, Item::COST, 3))
         .expect("the cost change commits");
     assert_ne!(
         plan.digest(),
         admin
-            .preview_action(item.id(), input())
+            .plan_action(item, input())
             .expect("the administrator can preview the changed item")
             .digest()
     );

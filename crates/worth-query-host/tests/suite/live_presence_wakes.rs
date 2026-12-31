@@ -96,7 +96,7 @@ type Placed = (EntityRef<Marker>, EntityRef<Pin>, EntityRef<Seal>);
 /// Places a marker with no field set, a pin and a seal in `scope`.
 fn place(editor: &Session<Beacons>, scope: ScopeKey) -> Placed {
     editor
-        .act::<Place, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Place {}), |w, _| {
             let marker = w.in_scope(scope).insert(Marker { note: None })?;
             let pin = w.in_scope(scope).insert(Pin {})?;
             let seal = w.in_scope(scope).insert(Seal { level: 3 })?;
@@ -109,7 +109,7 @@ fn place(editor: &Session<Beacons>, scope: ScopeKey) -> Placed {
 
 fn remove(editor: &Session<Beacons>, (marker, pin, seal): Placed) {
     editor
-        .act::<Place, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Place {}), |w, _| {
             w.delete(marker)?;
             w.delete(pin)?;
             w.delete(seal)
@@ -224,7 +224,7 @@ fn watched_past(switches: bool, nth: u64) -> (Option<bool>, [bool; 2]) {
         watcher.branches().switch(side).unwrap();
     } else {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.put_record(Unit {
                     code: text("mm"),
                     per_metre: 1000,

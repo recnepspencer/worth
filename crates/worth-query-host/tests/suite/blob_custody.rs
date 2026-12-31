@@ -35,7 +35,7 @@ fn upload(session: &Session<Cad>, bytes: &[u8]) -> StagedBlobId {
 
 fn vault_with(session: &Session<Cad>, drawing: StagedBlobId) -> EntityRef<Vault> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |draft| {
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
             let id = draft.insert(empty())?;
             draft.attach_blob(id, Vault::DRAWING, drawing)?;
             Ok(id)
@@ -49,11 +49,18 @@ fn attach(
     session: &Session<Cad>,
     vault: EntityRef<Vault>,
     id: StagedBlobId,
-    run: Run,
+    run: Option<worth_query_host::RunKey>,
 ) -> Result<Acted<()>, Error> {
-    session.act::<Edit, _>(run, vault.id(), None, |draft| {
-        draft.attach_blob(vault, Vault::DRAWING, id)
-    })
+    session.act(
+        {
+            let request = Run::fresh(vault, Edit {});
+            match run {
+                Some(key) => request.with_request_key(key),
+                None => request,
+            }
+        },
+        |draft, _| draft.attach_blob(vault, Vault::DRAWING, id),
+    )
 }
 
 fn bytes(mut reader: worth_query_host::BlobReader) -> Vec<u8> {
@@ -102,14 +109,14 @@ fn foreign_and_absent_tickets_refuse_identically_without_spending_custody() {
     let absent = upload(&owner, b"aborted");
     owner.abort_staged(absent).unwrap();
     let refused = |id| {
-        let error = attach(&other, vault, id, Run::Fresh).unwrap_err();
+        let error = attach(&other, vault, id, None).unwrap_err();
         assert_eq!(error.spec().code, "STORE_LEASE_MISSING");
         (error.to_string(), format!("{error:?}"))
     };
     assert_eq!(refused(private), refused(absent));
     assert!(other.abort_staged(private).is_err());
     assert_eq!(read_all(&owner, vault), b"before");
-    attach(&owner, vault, private, Run::Fresh)
+    attach(&owner, vault, private, None)
         .unwrap()
         .executed()
         .unwrap();
@@ -132,7 +139,7 @@ fn a_refused_or_overwritten_attachment_is_retryable_and_keyed_replay_skips_consu
     let owner = home.session(who).unwrap();
     let vault = vault_with(&owner, upload(&owner, b"initial"));
     let id = upload(&owner, b"replacement");
-    let refused = owner.act::<Edit, _>(Run::Fresh, who, None, |draft| {
+    let refused = owner.act(Run::fresh(who, Edit {}), |draft, _| {
         draft.attach_blob(vault, Vault::DRAWING, id)?;
         draft.insert(empty())?;
         draft.insert(empty())
@@ -141,19 +148,16 @@ fn a_refused_or_overwritten_attachment_is_retryable_and_keyed_replay_skips_consu
         matches!(refused, Err(Error::Invariant { .. })),
         "{refused:?}"
     );
-    let cleared = owner.act::<Edit, _>(Run::Fresh, who, None, |draft| {
+    let cleared = owner.act(Run::fresh(who, Edit {}), |draft, _| {
         draft.attach_blob(vault, Vault::DRAWING, id)?;
         draft.clear(vault, Vault::DRAWING)
     });
     assert!(cleared.is_err());
     assert_eq!(read_all(&owner, vault), b"initial");
     assert_eq!(sweep(&home).objects_removed, 0);
-    let run = Run::Keyed {
-        key: RunKey::unbounded([8; 32]),
-        request: [9; 32],
-    };
+    let run = Some(RunKey::unbounded([8; 32]).with_request([9; 32]));
     attach(&owner, vault, id, run).unwrap().executed().unwrap();
-    assert!(attach(&owner, vault, id, Run::Fresh).is_err());
+    assert!(attach(&owner, vault, id, None).is_err());
     drop((owner, home));
     disk.crash();
     let home = open_on(RamMedia::new(&disk), config());
@@ -174,7 +178,7 @@ fn a_decoded_reference_cannot_authorize_an_insert_or_field_write() {
     let drawing = BlobField::<Drawing>::from_value(&forged).unwrap();
     let subject = session.principal();
     assert!(session
-        .act::<Edit, _>(Run::Fresh, subject, None, |draft| {
+        .act(Run::fresh(subject, Edit {}), |draft, _| {
             draft.insert(Vault {
                 drawing: Some(drawing),
                 ..empty()
@@ -182,7 +186,7 @@ fn a_decoded_reference_cannot_authorize_an_insert_or_field_write() {
         })
         .is_err());
     assert!(session
-        .act::<Edit, _>(Run::Fresh, subject, None, |draft| {
+        .act(Run::fresh(subject, Edit {}), |draft, _| {
             draft.set(vault, Vault::DRAWING, Some(drawing))
         })
         .is_err());
@@ -200,7 +204,7 @@ fn expiry_at_seal_refuses_and_releases_both_parked_chunks_and_finished_objects()
     parked.push(&vec![4; CHUNK]).unwrap();
     let lease = parked.lease();
     drop(parked);
-    let expired = owner.act::<Edit, _>(Run::Fresh, vault.id(), None, |draft| {
+    let expired = owner.act(Run::fresh(vault, Edit {}), |draft, _| {
         draft.attach_blob(vault, Vault::DRAWING, id)?;
         time.advance(Duration::from_secs(86400)).unwrap();
         Ok(())
@@ -264,7 +268,7 @@ fn only_durable_whole_chunks_resume_after_close_and_cold_reopen() {
 fn overwritten_content_and_the_redo_future_remain_reachable_across_sweeps() {
     let (home, owner) = editor_home();
     let vault = vault_with(&owner, upload(&owner, b"old"));
-    attach(&owner, vault, upload(&owner, b"new"), Run::Fresh)
+    attach(&owner, vault, upload(&owner, b"new"), None)
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(sweep(&home).objects_removed, 0);
@@ -307,8 +311,8 @@ fn a_ticket_cannot_cross_homes_even_when_the_owner_and_lease_numbers_match() {
     let foreign = upload(&owner, b"source");
     let local = upload(&other, b"local");
     let vault = vault_with(&other, upload(&other, b"base"));
-    assert!(attach(&other, vault, foreign, Run::Fresh).is_err());
-    attach(&other, vault, local, Run::Fresh)
+    assert!(attach(&other, vault, foreign, None).is_err());
+    attach(&other, vault, local, None)
         .unwrap()
         .executed()
         .unwrap();
@@ -321,9 +325,9 @@ fn a_concurrent_spend_on_another_row_refuses_the_stale_draft() {
     let first = vault_with(&owner, upload(&owner, b"one"));
     let second = vault_with(&owner, upload(&owner, b"two"));
     let id = upload(&owner, b"once");
-    let stale = owner.act::<Edit, _>(Run::Fresh, first.id(), None, |draft| {
+    let stale = owner.act(Run::fresh(first, Edit {}), |draft, _| {
         draft.attach_blob(first, Vault::DRAWING, id)?;
-        attach(&owner, second, id, Run::Fresh)?.executed()?;
+        attach(&owner, second, id, None)?.executed()?;
         Ok(())
     });
     assert!(stale.is_err());

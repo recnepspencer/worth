@@ -26,7 +26,7 @@ fn label(field: FieldId) -> String {
 
 fn add_sensitive_dependent(writer: &Session<Trace>, id: EntityRef<Row>) -> EntityRef<Detail> {
     let (detail, _) = writer
-        .act::<Write, _>(Run::Fresh, writer.principal(), None, |draft| {
+        .act(Run::fresh(writer.principal(), Write {}), |draft, _| {
             draft.insert(Detail {
                 parent: id,
                 hidden: 0,

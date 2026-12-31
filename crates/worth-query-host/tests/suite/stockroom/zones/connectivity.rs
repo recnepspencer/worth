@@ -24,14 +24,14 @@ fn reverting_a_bin_deletion_reconnects_its_unchanged_weak_mount() {
         let pin = s.pin().unwrap();
         let island = pin.component_of::<Island>(x).unwrap().unwrap();
         assert_eq!(pin.component_of::<Island>(y).unwrap(), Some(island));
-        assert_eq!(pin.produced::<Size>(&island).unwrap(), Some(2));
+        assert_eq!(pin.output::<Size>(&island).unwrap(), Some(2));
     };
     check_pair();
     edit(&s, |d| d.delete(x));
     let deleted = s.pin().unwrap();
     assert_eq!(deleted.component_of::<Island>(x).unwrap(), None);
     let alone = deleted.component_of::<Island>(y).unwrap().unwrap();
-    assert_eq!(deleted.produced::<Size>(&alone).unwrap(), Some(1));
+    assert_eq!(deleted.output::<Size>(&alone).unwrap(), Some(1));
     s.branches().revert_commit(deleted.commit()).unwrap();
     check_pair();
 }
@@ -43,7 +43,7 @@ fn a_link_cannot_join_bins_of_another_owner() {
     let b = chain(&s, 1, false)[0];
     let depot = check(&s, &[a]).owner();
     let result = s
-        .act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| {
+        .act(Run::fresh(s.principal(), Arrange {}), |d, _| {
             d.insert(Mount {
                 depot,
                 a: Some(a),
@@ -56,7 +56,7 @@ fn a_link_cannot_join_bins_of_another_owner() {
     let pin = s.pin().unwrap();
     for id in [a, b] {
         let island = pin.component_of::<Island>(id).unwrap().unwrap();
-        assert_eq!(pin.produced::<Size>(&island).unwrap(), Some(1));
+        assert_eq!(pin.output::<Size>(&island).unwrap(), Some(1));
     }
 }
 
@@ -99,7 +99,7 @@ fn component_group_lifecycle() {
             }),
         }
         let head = s.pin().unwrap();
-        assert_eq!(head.produced::<ZoneCover>(&lost).unwrap(), None);
+        assert_eq!(head.output::<ZoneCover>(&lost).unwrap(), None);
         let survivors = match step {
             0 => &ids[..],
             1 => &ids[1..],
@@ -128,7 +128,7 @@ fn component_group_lifecycle() {
                 assert_eq!(head.name_of(live.id()).unwrap(), Some(name));
                 retained += 1;
             } else {
-                assert!(head.get(tag).unwrap().is_none());
+                assert!(head.get_row(tag).unwrap().is_none());
                 assert!(matches!(resolution, ResolvedName::Retired { .. }));
                 retired += 1;
             }
@@ -184,7 +184,7 @@ fn a_restored_checkpoint_preserves_mobile_islands_and_world_mounts() {
         let picker = principal(&home, "picker", OWNER);
         let s = home.session(picker).unwrap();
         let (x, y) = s
-            .act::<Arrange, _>(Run::Fresh, picker, None, |d| {
+            .act(Run::fresh(picker, Arrange {}), |d, _| {
                 let depot = d.insert(Depot { number: 1 })?;
                 let bin = |number| Bin {
                     depot,
@@ -211,7 +211,7 @@ fn a_restored_checkpoint_preserves_mobile_islands_and_world_mounts() {
         let before = s.pin().unwrap();
         let island = before.component_of::<Island>(x).unwrap().unwrap();
         assert_eq!(before.component_of::<Island>(y).unwrap(), Some(island));
-        assert_eq!(before.produced::<Size>(&island).unwrap(), Some(2));
+        assert_eq!(before.output::<Size>(&island).unwrap(), Some(2));
 
         let mut archive = BackupArchive::create(path).unwrap();
         let receipt = home.backup(&mut archive, request).unwrap();
@@ -233,7 +233,7 @@ fn a_restored_checkpoint_preserves_mobile_islands_and_world_mounts() {
         for bin in [x, y] {
             assert_eq!(after.component_of::<Island>(bin).unwrap(), Some(island));
         }
-        assert_eq!(after.produced::<Size>(&island).unwrap(), Some(2));
+        assert_eq!(after.output::<Size>(&island).unwrap(), Some(2));
     });
 }
 
@@ -246,7 +246,7 @@ fn cutting_one_of_a_hundred_zones_visits_exactly_its_fifty_members() {
         .0;
     let s = home.session(principal(&home, "picker", OWNER)).unwrap();
     let ids = s
-        .act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| {
+        .act(Run::fresh(s.principal(), Arrange {}), |d, _| {
             let depot = d.insert(Depot { number: 1 })?;
             let ids = (0..5000)
                 .map(|number| {
@@ -272,7 +272,7 @@ fn cutting_one_of_a_hundred_zones_visits_exactly_its_fifty_members() {
         assert_eq!(stats(Some(id.id())).settlement.component_visits, 0);
     }
     let before = stats(None);
-    s.act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Arrange {}), |d, _| {
         d.unrelate::<TransferLane>(ids[2524], ids[2525])
     })
     .and_then(Acted::executed)

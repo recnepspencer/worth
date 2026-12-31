@@ -44,7 +44,7 @@
 //! assert!(dock.refresh(&session)?, "the first refresh reads the home");
 //! assert!(!dock.refresh(&session)?, "no wake, no read");
 //! let note = Note { title: BoundedString::new("hello")? };
-//! dock.tap().run(&session, "Add note", |s| s.act::<WriteNote, _>(Run::Fresh, ada, None, |w| w.insert(note.clone()))?.executed())?;
+//! dock.tap().run(&session, "Add note", |s| s.act(Run::fresh(ada, WriteNote {}), |w, _| w.insert(note.clone()))?.executed())?;
 //! assert!(dock.refresh(&session)?, "the visible commit woke the dock");
 //! let view = dock.model().view.as_ref().expect("refreshed");
 //! assert_eq!((view.changes.len(), view.transactions.len()), (1, 1));

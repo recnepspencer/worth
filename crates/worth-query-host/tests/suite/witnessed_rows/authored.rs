@@ -46,7 +46,7 @@ fn publish(w: &World, writer: &Session<Yard>, gap: u64) -> Result<EntityRef<Chun
     let ticket = upload.commit()?;
     let [case, supplier, _] = w.parts;
     writer
-        .act::<Edit, _>(Run::Fresh, case.id(), None, |d| {
+        .act(Run::fresh(case, Edit {}), |d, _| {
             let row = d.insert_witnessed(
                 b"field",
                 Chunk { gap, data: None },
@@ -137,11 +137,11 @@ fn writes_require_the_subject_and_reading_each_contributor() {
     let case = w.parts[0].id();
     let act = |subject, id| {
         w.author
-            .act::<Edit, _>(Run::Fresh, subject, None, |d| d.delete::<Chunk>(id))
+            .act(Run::fresh(subject, Edit {}), |d, _| d.delete::<Chunk>(id))
     };
     assert!(w
         .author
-        .act::<Edit, _>(Run::Fresh, case, None, |d| d
+        .act(Run::fresh(case, Edit {}), |d, _| d
             .insert(Chunk { gap: 7, data: None }))
         .is_err());
     let id = publish(&w, &w.author, 7).unwrap();
@@ -238,7 +238,7 @@ fn protected_merge_approval_requires_all_contributors_and_ordinary_changes() {
     main.merge_branch(source, digest, Some(&approval)).unwrap();
     let pin = reviewer.pin().unwrap();
     assert_eq!(bytes(&pin, row).unwrap(), 7u64.to_le_bytes());
-    assert_eq!(pin.get(w.parts[2]).unwrap().unwrap().gap, 21);
+    assert_eq!(pin.get_row(w.parts[2]).unwrap().unwrap().gap, 21);
 }
 
 #[test]

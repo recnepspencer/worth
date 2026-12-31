@@ -128,8 +128,11 @@ fn part() -> Part {
     }
 }
 
-fn edit<T>(s: &Editor, f: impl FnMut(&mut Draft<'_, Inspection, Edit>) -> Result<T, Error>) -> T {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, f)
+fn edit<T>(
+    s: &Editor,
+    mut f: impl FnMut(&mut Draft<'_, Inspection, Edit>) -> Result<T, Error>,
+) -> T {
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -157,7 +160,7 @@ fn open(disk: &RamDisk, time: Arc<ManualClock>) -> Home<Inspection> {
         .recipe::<Links>(|c, _| {
             let nowhere = EntityRef::<Station>::keyed(SCOPE, b"nowhere");
             Ok(u64::from(
-                c.folded::<Joined>(nowhere)? == Reduced::Undisclosed,
+                c.fold::<Joined>(nowhere)? == Reduced::Undisclosed,
             ))
         })
         .open()
@@ -173,8 +176,8 @@ fn world(disk: &RamDisk, time: Arc<ManualClock>) -> (Home<Inspection>, Editor, R
 }
 
 fn ask(s: &Editor, row: Row) -> EntityRef<Measurement> {
-    s.act::<Edit, _>(Run::Fresh, row.id(), None, |d| {
-        Ok(d.ask::<Measurement>(row)?.row())
+    s.act(Run::fresh(row, Edit {}), |d, _| {
+        Ok(d.request_answer::<Measurement>(row)?.row())
     })
     .and_then(Acted::executed)
     .unwrap()
@@ -346,8 +349,8 @@ fn movable(home: &Home<Inspection>, s: &Editor) -> Row {
 }
 
 fn ask_links(s: &Editor, row: Row) -> EntityRef<Connections> {
-    s.act::<Edit, _>(Run::Fresh, row.id(), None, |d| {
-        Ok(d.ask::<Connections>(row)?.row())
+    s.act(Run::fresh(row, Edit {}), |d, _| {
+        Ok(d.request_answer::<Connections>(row)?.row())
     })
     .and_then(Acted::executed)
     .unwrap()

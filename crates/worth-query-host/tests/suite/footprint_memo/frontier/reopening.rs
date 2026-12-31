@@ -54,7 +54,7 @@ fn one_graph_and_one_position_force_comparison_then_branch_eviction() {
     assert_eq!(readings(&home, &first, &ids[..1]), [(0, Memo::Produced)]);
     let change = |n| {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.set(ids[1], Part::X, n)
             })
             .and_then(Acted::executed)

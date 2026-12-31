@@ -40,7 +40,7 @@ fn merged_revisions(unrelated_edits: i64) -> (Review, CommitId, BranchId) {
     let id = r.eco.id();
     r.qa[0].branches().switch(source).unwrap();
     let (other, _) = r.qa[0]
-        .act::<Edit, _>(Run::Fresh, id, None, |w| {
+        .act(Run::fresh(id, Edit {}), |w, _| {
             w.insert(Eco {
                 revision: 0,
                 released: 0,
@@ -50,18 +50,20 @@ fn merged_revisions(unrelated_edits: i64) -> (Review, CommitId, BranchId) {
         .unwrap();
     for revision in 1..=unrelated_edits {
         r.qa[0]
-            .act::<Edit, _>(Run::Fresh, other.id(), None, |w| {
+            .act(Run::fresh(other, Edit {}), |w, _| {
                 w.set(other, Eco::REVISION, revision)
             })
             .unwrap();
     }
     r.qa[2].branches().switch(source).unwrap();
     r.qa[2]
-        .act::<Edit, _>(Run::Fresh, id, None, |w| w.set(r.eco, Eco::REVISION, 8))
+        .act(Run::fresh(id, Edit {}), |w, _| {
+            w.set(r.eco, Eco::REVISION, 8)
+        })
         .unwrap();
     // Diverge the target so the merge has two parents.
     r.author
-        .act::<Edit, _>(Run::Fresh, id, None, |w| {
+        .act(Run::fresh(id, Edit {}), |w, _| {
             w.insert(Eco {
                 revision: 2,
                 released: 0,
@@ -81,13 +83,10 @@ fn unrelated_row_editor_on_replayed_merge() {
     let (r, merged, replay) = merged_revisions(0);
     let id = r.eco.id();
     let check = |branch| {
-        let plan = r.author.preview_action(id, INPUT).unwrap();
+        let plan = r.author.plan_action(id, INPUT).unwrap();
         for qa in &r.qa {
             qa.branches().switch(branch).unwrap();
-            qa.branches()
-                .approve(plan.proposal())
-                .map(|vote| vote.outcome())
-                .unwrap();
+            qa.approve(&plan).map(|vote| vote.outcome()).unwrap();
         }
         let readiness = r
             .author
@@ -129,7 +128,7 @@ fn missing_author_evidence_beyond_the_walk_limit_refuses_the_quorum() {
     r.approve_pair();
     let (other, _) = r
         .author
-        .act::<Edit, _>(Run::Fresh, r.eco.id(), None, |w| {
+        .act(Run::fresh(r.eco, Edit {}), |w, _| {
             w.insert(Eco {
                 revision: 0,
                 released: 0,
@@ -139,7 +138,7 @@ fn missing_author_evidence_beyond_the_walk_limit_refuses_the_quorum() {
         .unwrap();
     let edit = |revision| {
         r.author
-            .act::<Edit, _>(Run::Fresh, other.id(), None, |w| {
+            .act(Run::fresh(other, Edit {}), |w, _| {
                 w.set(other, Eco::REVISION, revision)
             })
             .unwrap();
@@ -161,10 +160,7 @@ fn missing_author_evidence_beyond_the_walk_limit_refuses_the_quorum() {
         .discarded
         .iter()
         .all(|(_, why)| *why == ApprovalDiscard::AuthorsUnknown));
-    assert_eq!(
-        r.release(Run::Fresh).unwrap_err().kind(),
-        RefusalKind::Approval
-    );
+    assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::Approval);
 }
 
 #[test]
@@ -173,13 +169,10 @@ fn a_short_branch_cannot_exceed_the_author_limit_through_a_replayed_merge() {
     r.author.branches().switch(replay).unwrap();
     r.author.branches().cherry_pick(merged).unwrap();
     let id = r.eco.id();
-    let plan = r.author.preview_action(id, INPUT).unwrap();
+    let plan = r.author.plan_action(id, INPUT).unwrap();
     for qa in &r.qa[..2] {
         qa.branches().switch(replay).unwrap();
-        qa.branches()
-            .approve(plan.proposal())
-            .map(|vote| vote.outcome())
-            .unwrap();
+        qa.approve(&plan).map(|vote| vote.outcome()).unwrap();
     }
     let readiness = r
         .author
@@ -230,7 +223,7 @@ fn linking_a_local_author_rejudges_pending_votes_in_both_directions() {
         r.readiness().discarded[0].1,
         ApprovalDiscard::AuthorCannotApprove
     );
-    assert!(r.release(Run::Fresh).is_err());
+    assert!(r.release(None).is_err());
     r.approve(2);
     assert_eq!(r.readiness().verdict, GateReadiness::Pass);
     drop(r);
@@ -254,7 +247,7 @@ fn a_home_can_refuse_partial_author_evidence_after_two_commits() {
     r.approve_pair();
     assert_eq!(r.readiness().verdict, GateReadiness::Pass);
     r.author
-        .act::<Edit, _>(Run::Fresh, r.eco.id(), None, |w| {
+        .act(Run::fresh(r.eco, Edit {}), |w, _| {
             w.insert(Eco {
                 revision: 0,
                 released: 0,
@@ -268,8 +261,5 @@ fn a_home_can_refuse_partial_author_evidence_after_two_commits() {
         readiness.reason,
         Some(worth_query_host::ReadinessReason::HistoryBoundExceeded)
     );
-    assert_eq!(
-        r.release(Run::Fresh).unwrap_err().kind(),
-        RefusalKind::Approval
-    );
+    assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::Approval);
 }

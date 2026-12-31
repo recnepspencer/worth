@@ -62,10 +62,8 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-const KEYED: Run = Run::Keyed {
-    key: RunKey::unbounded([1; 32]),
-    request: [2; 32],
-};
+const KEYED: Option<worth_query_host::RunKey> =
+    Some(RunKey::unbounded([1; 32]).with_request([2; 32]));
 
 fn config(id: HomeId, clock: &Arc<ManualClock>) -> HomeConfig {
     HomeConfig::new(id, clock.clone(), CursorKey::new([7; 32]))
@@ -94,7 +92,7 @@ impl World {
         let planner = home.session(principal(&home, "planner", OWNER)).unwrap();
         let worker = home.session(entrant(&home, "worker")).unwrap();
         let (row, receipt) = planner
-            .act::<Assign, _>(Run::Fresh, planner.principal(), None, |d| {
+            .act(Run::fresh(planner.principal(), Assign {}), |d, _| {
                 d.place_principal(worker.principal(), Worker { allocated: 0 })
             })
             .and_then(Acted::executed)
@@ -118,14 +116,26 @@ impl World {
         self.clock.advance(Duration::from_micros(micros)).unwrap();
     }
 
-    fn assign(&self, run: Run, mut after: impl FnMut()) -> Result<Acted<()>, Error> {
-        self.planner
-            .act::<Assign, _>(run, self.row.id(), None, |draft| {
+    fn assign(
+        &self,
+        run: Option<worth_query_host::RunKey>,
+        mut after: impl FnMut(),
+    ) -> Result<Acted<()>, Error> {
+        self.planner.act(
+            {
+                let request = Run::fresh(self.row, Assign {});
+                match run {
+                    Some(key) => request.with_request_key(key),
+                    None => request,
+                }
+            },
+            |draft, _| {
                 let report = draft.require_fresh::<Health>(self.row.id())?;
                 draft.set(self.row, Worker::ALLOCATED, report.free_millis)?;
                 after();
                 Ok(())
-            })
+            },
+        )
     }
 }
 
@@ -186,7 +196,7 @@ fn repeated_reports_keep_one_slot_and_consume_no_wal_positions() {
     );
     assert_eq!(w.home.media_counters().since(&before).write_bytes, 0);
     assert_eq!(w.planner.pin().unwrap().commit(), head);
-    let (_, receipt) = w.assign(Run::Fresh, || {}).unwrap().executed().unwrap();
+    let (_, receipt) = w.assign(None, || {}).unwrap().executed().unwrap();
     assert_eq!(receipt.lsn(), w.placed + 1);
     assert_eq!(w.planner.pin().unwrap().row(w.row).unwrap().allocated, 5000);
     let extra = w.home.session(entrant(&w.home, "extra")).unwrap();
@@ -227,7 +237,7 @@ fn denied(session: &Session<Cell>, subject: EntityId) {
     assert!(
         matches!(session.observed::<Health>(subject), Err(Error::NotFound(id)) if id == subject)
     );
-    let answer = session.act::<Assign, _>(Run::Fresh, subject, None, |d| {
+    let answer = session.act(Run::fresh(subject, Assign {}), |d, _| {
         d.require_fresh::<Health>(subject)
     });
     assert!(matches!(answer, Err(Error::NotFound(id)) if id == subject));
@@ -274,7 +284,7 @@ fn branch_and_environment_forks_and_rewinds_start_without_reports() {
     w.planner.branches().switch(branch).unwrap();
     assert_eq!(w.read(), ObservedValue::Absent);
     w.planner.branches().switch(MAIN).unwrap();
-    w.assign(Run::Fresh, || {}).unwrap().executed().unwrap();
+    w.assign(None, || {}).unwrap().executed().unwrap();
     assert!(matches!(w.read(), ObservedValue::Fresh { .. }));
     w.planner.undo(&w.planner.branch_head().unwrap()).unwrap();
     assert_eq!(w.read(), ObservedValue::Absent);
@@ -310,7 +320,16 @@ fn recovery_and_keyed_replay_keep_only_the_durable_result() {
         ObservedValue::Absent
     );
     assert_eq!(planner.pin().unwrap().row(row).unwrap().allocated, 25);
-    let replay = planner.act::<Assign, ()>(KEYED, row.id(), None, |_| panic!("replayed body"));
+    let replay = planner.act::<_, ()>(
+        {
+            let request = Run::fresh(row.id(), Assign {});
+            match KEYED {
+                Some(key) => request.with_request_key(key),
+                None => request,
+            }
+        },
+        |_, _| panic!("replayed body"),
+    );
     assert!(matches!(replay, Ok(Acted::Replayed { .. })));
 }
 

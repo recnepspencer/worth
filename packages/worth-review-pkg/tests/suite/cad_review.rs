@@ -96,7 +96,7 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
 
     let main = home.session(designer).unwrap();
     let (a, b, c) = main
-        .act::<Edit, _>(Run::Fresh, main.principal(), None, |w| {
+        .act(Run::fresh(main.principal(), Edit {}), |w, _| {
             Ok((
                 w.insert(part("a", 0, 0))?,
                 w.insert(part("b", 0, 0))?,
@@ -114,7 +114,7 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
     let before = home.media_counters();
     for x in 1..=60 {
         gesture
-            .act::<Edit, _>(Run::Fresh, gesture.principal(), None, |w| {
+            .act(Run::fresh(gesture.principal(), Edit {}), |w, _| {
                 w.set(a, Part::X, x)
             })
             .and_then(Acted::executed)
@@ -133,13 +133,13 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
         (2, 0),
         "adopting the gesture settles in one commit (WAL + ping-pong durable_tail sync, zero atomic replaces)"
     );
-    drag.act::<Edit, _>(Run::Fresh, drag.principal(), None, |w| {
+    drag.act(Run::fresh(drag.principal(), Edit {}), |w, _| {
         w.set(b, Part::Y, 2)?;
         w.set(c, Part::Y, 3)
     })
     .and_then(Acted::executed)
     .unwrap();
-    main.act::<Edit, _>(Run::Fresh, main.principal(), None, |w| {
+    main.act(Run::fresh(main.principal(), Edit {}), |w, _| {
         w.set(a, Part::Y, -1)?;
         w.set(b, Part::Y, -2)?;
         w.set(c, Part::Y, -3)
@@ -215,7 +215,7 @@ fn conflicting_edits() -> (Session<Cad>, Session<Cad>, Session<Cad>, EntityRef<P
     grant(&home, "reviewer", REVIEWING, GrantTarget::Branch(MAIN));
     let main = home.session(designer).unwrap();
     let (a, _) = main
-        .act::<Edit, _>(Run::Fresh, main.principal(), None, |w| {
+        .act(Run::fresh(main.principal(), Edit {}), |w, _| {
             w.insert(part("a", 0, 0))
         })
         .and_then(Acted::executed)
@@ -223,12 +223,16 @@ fn conflicting_edits() -> (Session<Cad>, Session<Cad>, Session<Cad>, EntityRef<P
     let side = home.session(designer).unwrap();
     let review = side.branches().create("review/a").unwrap();
     side.branches().switch(review).unwrap();
-    side.act::<Edit, _>(Run::Fresh, side.principal(), None, |w| w.set(a, Part::X, 1))
-        .and_then(Acted::executed)
-        .unwrap();
-    main.act::<Edit, _>(Run::Fresh, main.principal(), None, |w| w.set(a, Part::X, 2))
-        .and_then(Acted::executed)
-        .unwrap();
+    side.act(Run::fresh(side.principal(), Edit {}), |w, _| {
+        w.set(a, Part::X, 1)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    main.act(Run::fresh(main.principal(), Edit {}), |w, _| {
+        w.set(a, Part::X, 2)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     (home.session(reviewer).unwrap(), main, side, a)
 }
 
@@ -239,9 +243,11 @@ fn a_saved_review_can_be_replaced_after_the_source_moves() {
     candidate.resolve(a.id(), Side::Source).unwrap();
     candidate.save(&main).unwrap();
 
-    side.act::<Edit, _>(Run::Fresh, side.principal(), None, |w| w.set(a, Part::X, 3))
-        .and_then(Acted::executed)
-        .unwrap();
+    side.act(Run::fresh(side.principal(), Edit {}), |w, _| {
+        w.set(a, Part::X, 3)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     let mut fresh = ReviewCandidate::open(&main, &side).unwrap();
     assert_eq!(fresh.conflicts().first().unwrap().resolution, None);
     fresh.resolve(a.id(), Side::Target).unwrap();
@@ -262,9 +268,11 @@ fn a_plan_that_moved_after_its_seal_does_not_land() {
     candidate.resolve(a.id(), Side::Source).unwrap();
     candidate.seal().unwrap();
     candidate.approve(&reviewer).unwrap();
-    side.act::<Edit, _>(Run::Fresh, side.principal(), None, |w| w.set(a, Part::Y, 9))
-        .and_then(Acted::executed)
-        .unwrap();
+    side.act(Run::fresh(side.principal(), Edit {}), |w, _| {
+        w.set(a, Part::Y, 9)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     assert!(
         matches!(candidate.merge(&main), Err(Error::Host(_))),
         "the source moved after the seal"

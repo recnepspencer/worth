@@ -151,7 +151,7 @@ fn timetable(
         .produce::<Early>(move |reads, id| {
             runs_early.lock().unwrap().push(0);
             if matches!(reads.rank()?, Some(0 | u64::MAX)) {
-                let track = reads.field(id, Booking::TRACK)?;
+                let track = reads.read_field(id, Booking::TRACK)?;
                 later_probe(&mut reads.scoped(), track);
             }
             Ok(0)
@@ -159,18 +159,18 @@ fn timetable(
         .produce_rows::<Assign>(move |reads, id, rows| {
             runs_assign.lock().unwrap().push(1);
 
-            let position = reads.field(id, Booking::POSITION)?;
-            let start = reads.field(id, Booking::START)?;
-            if reads.field(id, Booking::MARKER)? {
+            let position = reads.read_field(id, Booking::POSITION)?;
+            let start = reads.read_field(id, Booking::START)?;
+            if reads.read_field(id, Booking::MARKER)? {
                 rows.put(Ordinal(start), NewMarker { time: start })?;
             } else {
                 rows.put(
                     Ordinal(0),
                     NewSpan {
                         start,
-                        end: reads.field(id, Booking::END)?,
+                        end: reads.read_field(id, Booking::END)?,
                         label: position,
-                        area: reads.field(id, Booking::AREA)?,
+                        area: reads.read_field(id, Booking::AREA)?,
                     },
                 )?;
             }
@@ -178,11 +178,11 @@ fn timetable(
         })
         .produce::<Check>(move |reads, id| {
             runs_check.lock().unwrap().push(2);
-            if !reads.field(id, Booking::MARKER)? {
+            if !reads.read_field(id, Booking::MARKER)? {
                 return Ok(0);
             }
-            let track = reads.field(id, Booking::TRACK)?;
-            let query = IndexProbe::overlapping(reads.field(id, Booking::AREA)?).unwrap();
+            let track = reads.read_field(id, Booking::TRACK)?;
+            let query = IndexProbe::overlapping(reads.read_field(id, Booking::AREA)?).unwrap();
             calls.lock().unwrap().push(reads.rank()?.unwrap());
             let hits = reads.probe::<Areas>(track, &query)?;
             Ok(hits.len() as u64)
@@ -194,8 +194,8 @@ fn timetable(
         })
         .produce::<Resolve>(move |reads, id| {
             runs_resolve.lock().unwrap().push(4);
-            let track = reads.field(id, Marker::TRACK)?;
-            let time = reads.field(id, Marker::TIME)?;
+            let track = reads.read_field(id, Marker::TRACK)?;
+            let time = reads.read_field(id, Marker::TIME)?;
             events.lock().unwrap().push(time as u64);
             let mut result = Vec::new();
             for probe in [
@@ -204,12 +204,12 @@ fn timetable(
             ] {
                 let adjacent = reads.probe::<Starts>(track, &probe)?;
                 result.push(match adjacent.first() {
-                    Some(row) => reads.field(*row, Span::LABEL)?,
+                    Some(row) => reads.read_field(*row, Span::LABEL)?,
                     None => 0,
                 });
             }
             for row in reads.probe::<Windows>(track, &IndexProbe::Stab(Value::Int(time)))? {
-                result.push(reads.field(row, Span::LABEL)?);
+                result.push(reads.read_field(row, Span::LABEL)?);
             }
             Ok(result)
         })
@@ -240,9 +240,9 @@ fn marker(track: EntityRef<Track>, position: u64, x: f64) -> Booking {
 fn answer(s: &Session<Timetable>) -> Vec<u64> {
     let pin = s.pin().unwrap();
     let id = pin.query(Markers).unwrap().rows()[0].id().unwrap();
-    let value = pin.produced::<Resolve>(id).unwrap().unwrap();
+    let value = pin.output::<Resolve>(id).unwrap().unwrap();
     assert_eq!(
-        pin.produced::<Total>(id).unwrap(),
+        pin.output::<Total>(id).unwrap(),
         Some(value.iter().skip(2).sum())
     );
     value
@@ -255,7 +255,7 @@ fn journey(workers: usize) -> (Vec<Vec<u64>>, Vec<u8>) {
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let ((track, reader, left, right), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -276,7 +276,7 @@ fn journey(workers: usize) -> (Vec<Vec<u64>>, Vec<u8>) {
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(s.pin().unwrap().produced::<Check>(reader).unwrap(), Some(2));
+    assert_eq!(s.pin().unwrap().output::<Check>(reader).unwrap(), Some(2));
     assert_eq!(*calls.lock().unwrap(), [20]);
     let mut results = vec![answer(&s)];
     assert_eq!(results[0], [7, 30, 3, 7]);
@@ -286,7 +286,7 @@ fn journey(workers: usize) -> (Vec<Vec<u64>>, Vec<u8>) {
     drop(home);
     let home = open(&disk, workers, calls.clone());
     let s = home.session(who).unwrap();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(left))
+    s.act(Run::fresh(who, Edit {}), |d, _| d.delete(left))
         .and_then(Acted::executed)
         .unwrap();
     results.push(answer(&s));
@@ -297,7 +297,7 @@ fn journey(workers: usize) -> (Vec<Vec<u64>>, Vec<u8>) {
     assert_eq!(answer(&s), results[1]);
     let fork = s.branches().create("alternate").unwrap();
     s.branches().switch(fork).unwrap();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.delete(right)?;
         d.insert(booking(track, 1, 9, 10, 0.1))
     })
@@ -333,7 +333,7 @@ fn later_stage_reads_cannot_be_caught_even_on_an_empty_index() {
         let who = principal(&home, "editor", EDITOR);
         let s = home.session(who).unwrap();
         let before = s.pin().unwrap().commit();
-        let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        let result = s.act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,

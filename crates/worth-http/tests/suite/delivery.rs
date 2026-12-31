@@ -45,7 +45,7 @@ fn shared_board_wakes_for_one_disclosed_field_and_transmits_only_its_patch() -> 
     let _pending = r.wait(Some(Duration::ZERO))?;
     w.home
         .session(w.teller)?
-        .act::<Update, _>(Run::Fresh, w.teller, None, |d| {
+        .act(Run::fresh(w.teller, Update {}), |d, _| {
             d.set(w.account, Account::NOTE, 88)?;
             d.set(w.account, Account::TAX, 123)
         })?

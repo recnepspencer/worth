@@ -196,7 +196,7 @@ fn seeded() -> RamDisk {
     let (home, _) = open(&disk);
     let planner = home.session(principal(&home, "planner", OWNER)).unwrap();
     planner
-        .act::<Plan, _>(Run::Fresh, planner.principal(), None, |d| {
+        .act(Run::fresh(planner.principal(), Plan {}), |d, _| {
             for code in 0..SITES {
                 d.insert_keyed(&code.to_le_bytes(), Site { code })?;
             }
@@ -223,7 +223,7 @@ fn reopened(disk: &RamDisk) -> (Home<Depot>, Session<Depot>, Script) {
 
 fn renumber(planner: &Session<Depot>, code: i64) -> Result<CommitId, Error> {
     planner
-        .act::<Plan, _>(Run::Fresh, planner.principal(), None, |d| {
+        .act(Run::fresh(planner.principal(), Plan {}), |d, _| {
             d.set(near(), Site::CODE, code)
         })
         .and_then(Acted::executed)

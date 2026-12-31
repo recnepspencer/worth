@@ -35,7 +35,7 @@ fn opened(time: &Arc<ManualClock>) -> (Home<Ops>, Session<Ops>) {
 
 fn schedule(session: &Session<Ops>) {
     session
-        .act::<File, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), File {}), |w, _| {
             w.schedule::<Notify>(b"page", Temporal::AtOrAfter(Tick::new(2_000_000)))
         })
         .and_then(Acted::executed)
@@ -44,10 +44,12 @@ fn schedule(session: &Session<Ops>) {
 
 fn enqueue(
     session: &Session<Ops>,
-    send: impl FnMut(&mut Draft<'_, Ops, Notify>) -> Result<(), Error>,
+    mut send: impl FnMut(&mut Draft<'_, Ops, Notify>) -> Result<(), Error>,
 ) -> Committed {
     session
-        .act::<Notify, _>(Run::Fresh, session.principal(), None, send)
+        .act(Run::fresh(session.principal(), Notify {}), |draft, _| {
+            send(draft)
+        })
         .and_then(Acted::executed)
         .unwrap()
         .1

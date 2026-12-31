@@ -26,7 +26,7 @@ fn churn(n: usize) -> ([u64; 2], u64) {
     }
     drop(pin);
     editor
-        .act::<Edit, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, Edit {}), |w, _| {
             for i in 0..n {
                 w.insert(Region {
                     name: text(&i.to_string()),
@@ -100,7 +100,7 @@ fn persisted_row_and_table_follow_values_presence_and_disclosure() {
     };
     check(true, 0);
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.set(id, Part::X, 8)
         })
         .and_then(Acted::executed)
@@ -108,7 +108,7 @@ fn persisted_row_and_table_follow_values_presence_and_disclosure() {
     check(true, 8);
     for (scope, seen) in [(EDITED_ELSEWHERE[0], false), (SCOPE, true)] {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.move_scope(id, scope)
             })
             .and_then(Acted::executed)
@@ -116,7 +116,7 @@ fn persisted_row_and_table_follow_values_presence_and_disclosure() {
         check(seen, if seen { 8 } else { 0 });
     }
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(id))
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| w.delete(id))
         .and_then(Acted::executed)
         .unwrap();
     check(false, 0);
@@ -133,7 +133,9 @@ fn a_persisted_table_watch_includes_arrivals_and_departures() {
     let row = parts(&editor, 1)[0];
     assert_eq!(count(), 1);
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(row))
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
+            w.delete(row)
+        })
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(count(), 0);
@@ -152,7 +154,7 @@ fn diff_page_bounds_work_before_the_first_table_projection_mismatch() {
         };
         assert!(read(&editor.pin().unwrap()) < 128);
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 for &id in &ids {
                     w.set(id, Part::X, 999)?;
                 }

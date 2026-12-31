@@ -56,14 +56,14 @@ worth_program! {
 fn open_cases() -> Home<Cases> {
     Home::<Cases>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<Encase>(|r, id, rows| {
-            for (key, origin) in entries(r.field(id, Shelf::PARCELS)?.as_str(), false) {
+            for (key, origin) in entries(r.read_field(id, Shelf::PARCELS)?.as_str(), false) {
                 let slot = rows.put(PlanKey::word(key), NewCase { key: text(key) })?;
                 rows.name(slot, NamePlan::birth::<CaseNames>(&PlanKey::word(origin)))?;
             }
             Ok(0)
         })
         .produce_rows::<Fill>(|r, id, rows| {
-            let key = r.field(id, Case::KEY)?;
+            let key = r.read_field(id, Case::KEY)?;
             let slot = rows.put(PlanKey::word("inside"), NewParcel { shelf: 0, key })?;
             rows.name(
                 slot,
@@ -100,7 +100,7 @@ fn held(
 
 /// Two shelves, of which `full` holds a case.
 fn shelves(s: &Session<Cases>, full: usize) -> (EntityRef<Warehouse>, Vec<EntityRef<Shelf>>) {
-    s.act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Arrange {}), |d, _| {
         let warehouse = d.insert(Warehouse { revision: 0 })?;
         let mut shelves = Vec::new();
         for number in 0..2 {
@@ -130,14 +130,15 @@ fn an_imported_tag_waits_for_its_endpoint_in_a_later_terminal_stage() {
         check_restored_cases(|| {
             Home::<Cases>::builder(RamMedia::new(&RamDisk::new()), config())
                 .produce_rows::<Encase>(|r, id, rows| {
-                    for (key, origin) in entries(r.field(id, Shelf::PARCELS)?.as_str(), false) {
+                    for (key, origin) in entries(r.read_field(id, Shelf::PARCELS)?.as_str(), false)
+                    {
                         let slot = rows.put(PlanKey::word(key), NewCase { key: text(key) })?;
                         rows.name(slot, NamePlan::birth::<CaseNames>(&PlanKey::word(origin)))?;
                     }
                     Ok(0)
                 })
                 .produce_rows::<Fill>(move |r, id, rows| {
-                    let key = r.field(id, Case::KEY)?;
+                    let key = r.read_field(id, Case::KEY)?;
                     let slot = rows.put(PlanKey::word("inside"), NewParcel { shelf: 0, key })?;
                     let plan = if renewable {
                         NamePlan::renewable_birth::<ParcelNames>(&PlanKey::word("inside"))
@@ -168,7 +169,7 @@ fn check_restored_cases(open: impl Fn() -> Home<Cases>) {
             let (warehouse, shelves) = shelves(&s, from);
             let (case, parcel) = ids(&s.pin().unwrap());
             if before {
-                s.act::<Tag, _>(Run::Fresh, s.principal(), None, |d| {
+                s.act(Run::fresh(s.principal(), Tag {}), |d, _| {
                     d.relate::<TagsCase>(warehouse, case)?;
                     d.relate::<TagsParcel>(warehouse, parcel)
                 })
@@ -178,7 +179,7 @@ fn check_restored_cases(open: impl Fn() -> Home<Cases>) {
             let gesture = s.begin_gesture().unwrap();
             for (shelf, plan) in [(from, ""), (to, "there=thing")] {
                 gesture
-                    .act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| {
+                    .act(Run::fresh(s.principal(), Arrange {}), |d, _| {
                         if gone && shelf == from {
                             return d.delete(shelves[shelf]);
                         }
@@ -192,7 +193,7 @@ fn check_restored_cases(open: impl Fn() -> Home<Cases>) {
             assert_eq!((restored, inside), (case, parcel));
             if after {
                 gesture
-                    .act::<Tag, _>(Run::Fresh, s.principal(), None, |d| {
+                    .act(Run::fresh(s.principal(), Tag {}), |d, _| {
                         d.relate::<TagsCase>(warehouse, case)?;
                         d.relate::<TagsParcel>(warehouse, parcel)
                     })
@@ -219,14 +220,17 @@ fn a_preview_shows_the_pin_that_keeps_a_parcel_inside_its_case() {
         let before = held(&s.pin().unwrap(), warehouse);
         let draft = s.branches().create("draft").unwrap();
         s.branches().switch(draft).unwrap();
-        s.act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| match deleted {
-            true => d.delete(shelves[0]),
-            false => d.set(shelves[0], Shelf::PARCELS, text("")),
-        })
+        s.act(
+            Run::fresh(s.principal(), Arrange {}),
+            |d, _| match deleted {
+                true => d.delete(shelves[0]),
+                false => d.set(shelves[0], Shelf::PARCELS, text("")),
+            },
+        )
         .and_then(Acted::executed)
         .unwrap();
         s.branches().switch(MAIN).unwrap();
-        s.act::<Tag, _>(Run::Fresh, s.principal(), None, |d| {
+        s.act(Run::fresh(s.principal(), Tag {}), |d, _| {
             d.relate::<PinsParcel>(warehouse, parcel)
         })
         .and_then(Acted::executed)

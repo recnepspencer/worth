@@ -29,11 +29,13 @@ const TABLE: usize = usize::MAX;
 fn edit<R>(
     session: &Session<Cad>,
     branch: BranchId,
-    write: impl FnMut(&mut Draft<'_, Cad, Edit>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Cad, Edit>) -> Result<R, Error>,
 ) -> R {
     session.branches().switch(branch).unwrap();
     let (answer, _) = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .unwrap();
     session.branches().switch(MAIN).unwrap();
@@ -304,7 +306,7 @@ fn a_candidate_that_refiles_a_row_out_of_reach_answers_from_no_memo() {
         grant(&home, (name, reader.principal()), merge, target);
         editor.branches().switch(source).unwrap();
         editor
-            .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
                 if refiled {
                     w.unrelate::<FiledIn>(doc, first)?;
                     w.relate::<FiledIn>(doc, second)?;

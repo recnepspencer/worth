@@ -136,7 +136,7 @@ impl World {
         }
         let ticket = writer.commit()?;
         session
-            .act::<Draw, _>(Run::Fresh, self.author, None, |d| {
+            .act(Run::fresh(self.author, Draw {}), |d, _| {
                 d.in_scope(SCOPE);
                 let row = d.insert(Sheet {
                     number,

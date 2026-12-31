@@ -119,7 +119,7 @@ pub fn fault(
     let folder = faulty.ids.folders[0];
     let inserted = faulty
         .editor
-        .act::<Edit, _>(Run::Fresh, faulty.editor.principal(), None, |w| {
+        .act(Run::fresh(faulty.editor.principal(), Edit {}), |w, _| {
             let doc = w.insert(Doc { size, cost: 2 })?;
             w.relate::<FiledIn>(doc, folder)?;
             Ok(doc)

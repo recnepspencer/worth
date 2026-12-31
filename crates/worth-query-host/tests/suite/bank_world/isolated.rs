@@ -35,7 +35,7 @@ fn attach(who: &Session<Bank>, id: EntityRef<Account>, bytes: &[u8]) -> u64 {
     let mut writer = who.blob_writer().unwrap();
     writer.push(bytes).unwrap();
     let ticket = writer.commit().unwrap();
-    who.act::<Teller, _>(worth_query_host::Run::Fresh, id.id(), None, |w| {
+    who.act(worth_query_host::Run::fresh(id, Teller {}), |w, _| {
         w.attach_blob(id, Account::COLLATERAL, ticket)
     })
     .and_then(worth_query_host::Acted::executed)

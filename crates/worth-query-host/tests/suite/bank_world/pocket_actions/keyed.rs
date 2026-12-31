@@ -24,24 +24,36 @@ use worth_store::{
 };
 
 fn reserve(session: &Session<Bank>, owner: EntityRef<Account>) -> Acted<i128> {
-    let run = Run::Keyed {
-        key: RunKey::unbounded([7; 32]),
-        request: [60; 32],
-    };
+    let run = Some(RunKey::unbounded([7; 32]).with_request([60; 32]));
     session
-        .act::<Reserve, _>(run, owner.id(), None, |w| {
-            assert_eq!(
-                w.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner, (7,)))?
-                    .1,
-                100
-            );
-            w.insert(allocation(owner, 7, -60))?;
-            w.send_effect(intent(60))?;
-            Ok(
-                w.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner, (7,)))?
-                    .1,
-            )
-        })
+        .act(
+            {
+                let request = Run::fresh(owner, Reserve {});
+                match run {
+                    Some(key) => request.with_request_key(key),
+                    None => request,
+                }
+            },
+            |w, _| {
+                assert_eq!(
+                    w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(
+                        owner,
+                        (7,)
+                    ))?
+                    .sum(),
+                    100
+                );
+                w.insert(allocation(owner, 7, -60))?;
+                w.send_effect(intent(60))?;
+                Ok(
+                    w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(
+                        owner,
+                        (7,),
+                    ))?
+                    .sum(),
+                )
+            },
+        )
         .unwrap()
 }
 

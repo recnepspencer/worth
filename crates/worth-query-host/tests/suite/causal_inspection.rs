@@ -115,7 +115,7 @@ fn config() -> HomeConfig {
 
 fn insert(session: &Session<Trace>) -> EntityRef<Row> {
     session
-        .act::<Write, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Write {}), |w, _| {
             let row = w.insert(Row { x: 4, y: 0, z: 0 })?;
             w.name_entity(row, "trace.names", b"first")?;
             Ok(row)
@@ -132,7 +132,7 @@ const BUDGET: CausalBudget = CausalBudget {
 
 fn add_private_readers(writer: &Session<Trace>, id: EntityRef<Row>) -> EntityRef<Detail> {
     writer
-        .act::<Write, _>(Run::Fresh, writer.principal(), None, |w| {
+        .act(Run::fresh(writer.principal(), Write {}), |w, _| {
             let mut add = || {
                 w.insert(Detail {
                     parent: id,
@@ -334,7 +334,7 @@ fn formulas() -> (Home<Trace>, Session<Trace>, EntityRef<Formulas>) {
         .0;
     let writer = home.session(principal(&home, "writer", EDITOR)).unwrap();
     let (row, _) = writer
-        .act::<Write, _>(Run::Fresh, writer.principal(), None, |w| {
+        .act(Run::fresh(writer.principal(), Write {}), |w, _| {
             w.insert(Formulas {
                 x: 7,
                 a: FormulaField::new("=x + 1"),
@@ -352,7 +352,7 @@ fn formula_admission_reads_cannot_hide_the_transitive_value_chain() {
     let (_home, writer, row) = formulas();
     let pin = writer.pin().unwrap();
     assert_eq!(
-        pin.evaluated(row, Formulas::C).unwrap(),
+        pin.formula_value(row, Formulas::C).unwrap(),
         worth_query_decl::Disclosed::Present(10)
     );
     let [x, a, b, c] = [

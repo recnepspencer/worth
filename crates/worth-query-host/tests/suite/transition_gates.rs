@@ -146,10 +146,13 @@ fn member(home: &Home<Reviews>, name: &str, abilities: &[Ability]) -> Session<Re
 
 fn edit<R>(
     session: &Session<Reviews>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Reviews, ReviewEdit>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Reviews, ReviewEdit>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     session
-        .act::<ReviewEdit, _>(Run::Fresh, session.principal(), None, write)
+        .act(
+            Run::fresh(session.principal(), ReviewEdit {}),
+            |draft, _| write(draft),
+        )
         .and_then(Acted::executed)
         .map(|(answer, _)| answer)
 }

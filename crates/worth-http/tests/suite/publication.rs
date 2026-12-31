@@ -34,7 +34,7 @@ fn a_stalled_delta_remains_authorized_during_hidden_relation_publication() -> Te
     std::thread::scope(|scope| -> Test {
         let commit = scope.spawn(|| {
             teller
-                .act::<Update, _>(Run::Fresh, w.teller, None, |d| {
+                .act(Run::fresh(w.teller, Update {}), |d, _| {
                     d.set(a, Account::BALANCE, 21)?;
                     d.relate::<BackedBy>(a, b)
                 })
@@ -66,7 +66,9 @@ fn paced(hidden: bool, pace: Pace) -> Test<Vec<Vec<u8>>> {
     let (id, first) = sse(&mut r)?;
     if hidden {
         teller
-            .act::<Update, _>(Run::Fresh, w.teller, None, |d| d.relate::<BackedBy>(a, b))?
+            .act(Run::fresh(w.teller, Update {}), |d, _| {
+                d.relate::<BackedBy>(a, b)
+            })?
             .executed()?;
     }
     let quiet = step(&mut r, id, &[])?;

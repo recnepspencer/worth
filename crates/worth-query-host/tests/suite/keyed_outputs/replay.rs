@@ -49,7 +49,7 @@ fn replay_without_a_checkpoint_restores_keys_before_the_next_edit() {
     assert_eq!(lines(&s), &ids[..1]);
     assert_eq!(charges(&s), &fees[..1]);
     change(&s, invoice, Invoice::PRICE, 15).unwrap();
-    assert_eq!(s.pin().unwrap().produced::<Tax>(fees[0]).unwrap(), Some(3));
+    assert_eq!(s.pin().unwrap().output::<Tax>(fees[0]).unwrap(), Some(3));
 }
 
 #[test]
@@ -57,7 +57,7 @@ fn replacing_the_subject_releases_claims_but_never_reuses_its_keys() {
     let (_home, s, invoice) = start(&RamDisk::new());
     let ids = lines(&s);
     let fees = charges(&s);
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         d.delete(invoice)?;
         d.insert(Invoice {
             quantity: 2,

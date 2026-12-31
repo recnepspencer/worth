@@ -105,7 +105,7 @@ worth_program! {
 fn move_task(s: &Session<Planner>, task: EntityRef<Task>, to: EntityRef<Project>) -> Result<(), Error> {
     // A latest action is authorized on the task and both parents, checked
     // against every invariant, committed through the one fence.
-    s.act::<Plan, _>(Run::Fresh, s.principal(), None, |draft| draft.reparent(task, to))?
+    s.act(Run::fresh(s.principal(), Plan {}), |draft, _| draft.reparent(task, to))?
         .executed()?;
 
     // The one read door: a pinned, disclosed snapshot.
@@ -113,7 +113,7 @@ fn move_task(s: &Session<Planner>, task: EntityRef<Task>, to: EntityRef<Project>
     let project: Project = pin.row(to)?;   // all fields open: read whole
     let view = pin.view(task)?;            // TaskView exposes cost as Disclosed<i64>
     if let Disclosed::Present(cost) = view.cost { /* this reader may see it */ }
-    // The sensitive cost field rules out both pin.row(task) and pin.get(task).
+    // The sensitive cost field rules out both pin.row(task) and pin.get_row(task).
 
     // The one live primitive: a query kept current, folded in O(k log N).
     let mut live = s.live(Tasks, Pace::immediate())?.fold(Task::COST);
@@ -156,7 +156,7 @@ both write the application and operate inside it.
   fence and carries a structured `CommitMeta` record (actor, time, summary).
   Sessions read this history, disclosed, through `commit_log` and
   `commit_info`. Derived values can explain themselves with `why_changed`
-  (in `worth-signal` and the relational history view). Keyed runs (`Run::Keyed` with a `RunKey`) commit at most once and replay
+  (in `worth-signal` and the relational history view). Keyed runs (`Run::with_request_key` with a `RunKey`) commit at most once and replay
   their receipt on retry. A twin-world certification kit (`certify` in
   `courts/dst-court`) checks mechanically that nothing a reader may not see
   changes what that reader observes.

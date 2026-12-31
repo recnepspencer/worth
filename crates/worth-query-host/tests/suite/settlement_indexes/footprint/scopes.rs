@@ -68,13 +68,13 @@ fn layout(disk: &RamDisk, calls: Calls, gate: Option<Arc<Gate>>) -> Home<Layout>
         .produce_rows::<Place>(move |r, id, rows| {
             let rank = r.rank()?.unwrap();
             calls.lock().unwrap().push(rank);
-            let code = r.field(id, Booking::START)?;
+            let code = r.read_field(id, Booking::START)?;
             if let Some(gate) = &gate {
                 // Both floors must be in flight at once.
                 gate.rendezvous(2);
             }
-            let track = r.field(id, Booking::TRACK)?;
-            let mut level = r.field(id, Booking::END)?;
+            let track = r.read_field(id, Booking::TRACK)?;
+            let mut level = r.read_field(id, Booking::END)?;
             let (scope, regions) = zone(code);
             let areas: Vec<_> = regions
                 .into_iter()
@@ -84,7 +84,7 @@ fn layout(disk: &RamDisk, calls: Calls, gate: Option<Arc<Gate>>) -> Home<Layout>
                 for &area in &areas {
                     let probe = IndexProbe::overlapping_in(floor, area).unwrap();
                     for hit in r.earlier().probe::<Floors>(track, &probe)? {
-                        level += r.field(hit, Tile::LEVEL)?;
+                        level += r.read_field(hit, Tile::LEVEL)?;
                     }
                 }
             }
@@ -111,7 +111,7 @@ fn settle(codes: &[i64], gate: Option<Arc<Gate>>) -> Result<(Waves, Vec<u64>), E
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
     let (_, receipt) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -154,7 +154,7 @@ fn an_edit_on_one_floor_never_reruns_the_other_after_reopen() -> Result<(), Erro
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
     let (first, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -172,7 +172,9 @@ fn an_edit_on_one_floor_never_reruns_the_other_after_reopen() -> Result<(), Erro
     let home = layout(&disk, calls.clone(), None);
     let s = home.session(who)?;
     let (_, edit) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| d.set(first, Booking::END, 5))?
+        .act(Run::fresh(who, Edit {}), |d, _| {
+            d.set(first, Booking::END, 5)
+        })?
         .executed()?;
     // Rank 3 shares floor 1 and the room; rank 2 on floor 2 stays clean.
     assert_eq!(*calls.lock().unwrap(), [1, 3]);
@@ -188,7 +190,7 @@ fn a_wide_perimeter_coalesces_and_never_wakes_for_its_interior() -> Result<(), E
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
     let ((centre, rim, perimeter), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -201,7 +203,7 @@ fn a_wide_perimeter_coalesces_and_never_wakes_for_its_interior() -> Result<(), E
         })?
         .executed()?;
     // The perimeter reads the rim slot but not the centre.
-    assert_eq!(s.pin()?.produced::<Place>(perimeter)?, Some(2));
+    assert_eq!(s.pin()?.output::<Place>(perimeter)?, Some(2));
     home.checkpoint()?;
     drop(s);
     drop(home);
@@ -211,20 +213,22 @@ fn a_wide_perimeter_coalesces_and_never_wakes_for_its_interior() -> Result<(), E
     let stats = home.diagnostics();
     let executions = || stats.settlement_stats::<Place>(Some(perimeter.id()));
     let before = executions()?;
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(centre, Booking::END, 9))?
-        .executed()?;
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(centre, Booking::END, 9)
+    })?
+    .executed()?;
     assert_eq!(*calls.lock().unwrap(), [1]);
     assert_eq!(
         executions()?.since(before).unwrap().settlement.executions,
         0
     );
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(rim, Booking::END, 9))?
+    s.act(Run::fresh(who, Edit {}), |d, _| d.set(rim, Booking::END, 9))?
         .executed()?;
     assert_eq!(*calls.lock().unwrap(), [1, 2, 3]);
     assert_eq!(
         executions()?.since(before).unwrap().settlement.executions,
         1
     );
-    assert_eq!(s.pin()?.produced::<Place>(perimeter)?, Some(10));
+    assert_eq!(s.pin()?.output::<Place>(perimeter)?, Some(10));
     Ok(())
 }

@@ -52,7 +52,7 @@ fn cones(workers: usize, order: [usize; 4], synchronize: bool) -> (String, usize
         builder = match n {
             0 => builder.produce::<A>(move |r, id| {
                 meet();
-                Ok(r.field(id, Source::SUPPORT)?)
+                Ok(r.read_field(id, Source::SUPPORT)?)
             }),
             1 => builder.produce::<B>(move |r, id| {
                 meet();
@@ -60,7 +60,7 @@ fn cones(workers: usize, order: [usize; 4], synchronize: bool) -> (String, usize
             }),
             2 => builder.produce::<X>(move |r, id| {
                 meet();
-                Ok(r.field(id, Source::CALENDAR)?)
+                Ok(r.read_field(id, Source::CALENDAR)?)
             }),
             _ => builder.produce::<Y>(move |r, id| {
                 meet();
@@ -72,7 +72,7 @@ fn cones(workers: usize, order: [usize; 4], synchronize: bool) -> (String, usize
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let (id, receipt) = s
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             d.insert(Source {
                 calendar: 4,
                 support: 1,
@@ -81,8 +81,8 @@ fn cones(workers: usize, order: [usize; 4], synchronize: bool) -> (String, usize
         .and_then(Acted::executed)
         .unwrap();
     let pin = s.pin().unwrap();
-    assert_eq!(pin.produced::<B>(id).unwrap(), Some(2));
-    assert_eq!(pin.produced::<Y>(id).unwrap(), Some(6));
+    assert_eq!(pin.output::<B>(id).unwrap(), Some(2));
+    assert_eq!(pin.output::<Y>(id).unwrap(), Some(6));
     let report = receipt.derived();
     assert_eq!(report.max_in_flight, workers.min(2));
     assert_eq!(report.settlement_waves, 2);
@@ -128,19 +128,19 @@ fn a_clean_bridge_still_waits() {
     let log = calls.clone();
     let home = Home::<Bridge>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce::<C>(move |r, id| {
-            let x = r.field(id, Source::SUPPORT)?;
+            let x = r.read_field(id, Source::SUPPORT)?;
             log.lock().unwrap().push(x);
             Ok(x + r.output::<B>(id)?.unwrap())
         })
         .produce::<B>(|r, id| Ok(2 * r.output::<A>(id)?.unwrap()))
-        .produce::<A>(|r, id| Ok(r.field(id, Source::SUPPORT)?))
+        .produce::<A>(|r, id| Ok(r.read_field(id, Source::SUPPORT)?))
         .open()
         .unwrap()
         .0;
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let (id, _) = s
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             d.insert(Source {
                 calendar: 1,
                 support: 3,
@@ -149,10 +149,12 @@ fn a_clean_bridge_still_waits() {
         .and_then(Acted::executed)
         .unwrap();
     calls.lock().unwrap().clear();
-    s.act::<Write, _>(Run::Fresh, who, None, |d| d.set(id, Source::SUPPORT, 5))
-        .and_then(Acted::executed)
-        .unwrap();
-    assert_eq!(s.pin().unwrap().produced::<C>(id).unwrap(), Some(15));
+    s.act(Run::fresh(who, Write {}), |d, _| {
+        d.set(id, Source::SUPPORT, 5)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    assert_eq!(s.pin().unwrap().output::<C>(id).unwrap(), Some(15));
     assert_eq!(*calls.lock().unwrap(), [5]);
 }
 
@@ -175,12 +177,12 @@ worth_program! {
 fn ranges(calls: Arc<[AtomicUsize; 3]>) -> (Home<Ranges>, Session<Ranges>) {
     let home = Home::<Ranges>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce::<Count>(move |r, id| {
-            calls[r.field(id, Track::SUPPORT)? as usize].fetch_add(1, SeqCst);
+            calls[r.read_field(id, Track::SUPPORT)? as usize].fetch_add(1, SeqCst);
             Ok(r.probe::<Windows>(id, &IndexProbe::Stab(Value::Int(7)))?
                 .len() as u64)
         })
         .produce_rows::<Hold>(|r, id, rows| {
-            let label = r.field(id, Booking::POSITION)?;
+            let label = r.read_field(id, Booking::POSITION)?;
             rows.put(
                 Ordinal(0),
                 NewSpan {
@@ -222,7 +224,7 @@ fn emitting_cone(workers: usize) -> String {
     let seen = Arc::new(Mutex::new(None));
     let emitted = seen.clone();
     let home = Home::<Parallel>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
-        .produce::<A>(|r, id| Ok(r.field(id, Source::SUPPORT)?))
+        .produce::<A>(|r, id| Ok(r.read_field(id, Source::SUPPORT)?))
         .produce::<B>(move |r, id| {
             if workers == 2 {
                 gate.rendezvous(2);
@@ -247,7 +249,7 @@ fn emitting_cone(workers: usize) -> String {
                 peer.rendezvous(2);
             }
             assert!(emitted.lock().unwrap().replace(id).is_none());
-            Ok(r.field(id, Span::LABEL)?)
+            Ok(r.read_field(id, Span::LABEL)?)
         })
         .open()
         .unwrap()
@@ -255,7 +257,7 @@ fn emitting_cone(workers: usize) -> String {
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let (source, receipt) = s
-        .act::<Both, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Both {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 0,
@@ -272,11 +274,10 @@ fn emitting_cone(workers: usize) -> String {
     let pin = s.pin().unwrap();
     assert_eq!(receipt.derived().max_in_flight, workers.min(2));
     assert_eq!(
-        pin.produced::<Label>(seen.lock().unwrap().unwrap())
-            .unwrap(),
+        pin.output::<Label>(seen.lock().unwrap().unwrap()).unwrap(),
         Some(1)
     );
-    assert_eq!(pin.produced::<C>(source).unwrap(), Some(5));
+    assert_eq!(pin.output::<C>(source).unwrap(), Some(5));
     format!("{:?}", pin.commit())
 }
 

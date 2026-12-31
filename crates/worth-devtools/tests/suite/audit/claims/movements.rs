@@ -136,7 +136,7 @@ fn check_stale(old: &str, path: LandingPath) {
 fn land(actor: &Session<Builds>, path: LandingPath) -> (CommitId, CommitId) {
     let insert = |label: &str| {
         actor
-            .act::<Record, _>(Run::Fresh, actor.principal(), None, |w| {
+            .act(Run::fresh(actor.principal(), Record {}), |w, _| {
                 w.insert(Build {
                     evidence: text(label),
                     status: 1,
@@ -153,7 +153,7 @@ fn land(actor: &Session<Builds>, path: LandingPath) -> (CommitId, CommitId) {
     let source = branches.create("candidate").expect("create");
     branches.switch(source).expect("switch");
     actor
-        .act::<Record, _>(Run::Fresh, actor.principal(), None, |w| {
+        .act(Run::fresh(actor.principal(), Record {}), |w, _| {
             w.set(changed, Build::EVIDENCE, text("replacement"))?;
             w.delete(deleted)
         })

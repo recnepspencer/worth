@@ -33,11 +33,9 @@ fn publishing_a_preview_keeps_the_departing_image_and_runs_nothing() {
     let w = start_with(counted(&RamDisk::new(), calls.clone()), 1);
     let root = current(&w.s)[0].name;
     let (shown, prepared) =
-        w.s.prepare_preview::<Ship, _, _>(
-            Run::Fresh,
-            w.s.principal(),
-            None,
-            |d| d.set(w.order, Order::MODE, 2),
+        w.s.prepare_preview::<_, _, _>(
+            Run::fresh(w.s.principal(), Ship {}),
+            |d, _| d.set(w.order, Order::MODE, 2),
             |_, head| histories(head),
         )
         .and_then(worth_query_host::PreparedPreview::settled)

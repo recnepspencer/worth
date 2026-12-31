@@ -23,7 +23,7 @@ fn both_prefixes_and_the_final_group_share_one_closed_answer() {
     let who = principal(&home, "writer", OWNER);
     let s = home.session(who).unwrap();
     let ((book, first, second, readers), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let book = d.insert(Book {
                 basis: 1,
                 refresh: 0,
@@ -43,10 +43,10 @@ fn both_prefixes_and_the_final_group_share_one_closed_answer() {
     let check = |home: &Home<Ledger>, expected, attempts| {
         let pin = home.session(who).unwrap().pin().unwrap();
         for reader in readers {
-            assert_eq!(pin.produced::<Review>(reader).unwrap(), Some(expected));
+            assert_eq!(pin.output::<Review>(reader).unwrap(), Some(expected));
         }
         assert_eq!(
-            pin.produced::<Publish>(&worth_query_decl::GroupRef::<Bucket>::new(book, (1,)))
+            pin.output::<Publish>(&worth_query_decl::GroupRef::<Bucket>::new(book, (1,)))
                 .unwrap(),
             Some(expected)
         );
@@ -56,12 +56,14 @@ fn both_prefixes_and_the_final_group_share_one_closed_answer() {
         );
     };
     check(&home, 23, 1);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(first, Step::AMOUNT, 4))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(first, Step::AMOUNT, 4)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     check(&home, 27, 2);
     let (third, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Step {
                 book,
                 position: 3,
@@ -71,24 +73,26 @@ fn both_prefixes_and_the_final_group_share_one_closed_answer() {
         .and_then(Acted::executed)
         .unwrap();
     check(&home, 47, 3);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.set(second, Step::AMOUNT, 5)?;
         d.set(third, Step::AMOUNT, 3)
     })
     .and_then(Acted::executed)
     .unwrap();
     check(&home, 45, 4);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(third))
+    s.act(Run::fresh(who, Edit {}), |d, _| d.delete(third))
         .and_then(Acted::executed)
         .unwrap();
     check(&home, 33, 5);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(book, Book::BASIS, 2))
+    s.act(Run::fresh(who, Edit {}), |d, _| d.set(book, Book::BASIS, 2))
         .and_then(Acted::executed)
         .unwrap();
     check(&home, 66, 6);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(book, Book::REFRESH, 1))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(book, Book::REFRESH, 1)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     check(&home, 66, 6);
     drop(s);
     home.checkpoint().unwrap();
@@ -97,9 +101,11 @@ fn both_prefixes_and_the_final_group_share_one_closed_answer() {
     let home = open(&disk);
     let s = home.session(who).unwrap();
     let before = home.diagnostics().settlement_stats::<Review>(None).unwrap();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(book, Book::REFRESH, 2))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(book, Book::REFRESH, 2)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     assert_eq!(
         home.diagnostics()
             .settlement_stats::<Review>(None)
@@ -111,19 +117,21 @@ fn both_prefixes_and_the_final_group_share_one_closed_answer() {
         2
     );
     check(&home, 66, 0);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(book, Book::BASIS, 0))
+    s.act(Run::fresh(who, Edit {}), |d, _| d.set(book, Book::BASIS, 0))
         .and_then(Acted::executed)
         .unwrap();
     check(&home, 0, 1);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(book, Book::REFRESH, 3))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(book, Book::REFRESH, 3)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     check(&home, 0, 1);
     let head = s.pin().unwrap().commit();
     let cancel = worth_query_host::CancellationSource::new();
     cancel.cancel();
     let error = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.limit_settlement(
                 super::super::fixture::budget(1 << 20, 1 << 20),
                 cancel.token(),
@@ -143,7 +151,7 @@ fn both_prefixes_and_the_final_group_share_one_closed_answer() {
     let mut stopped = 0;
     for _ in 1..=2 {
         let err = s
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 d.limit_settlement(
                     super::super::fixture::budget(1 << 20, 1 << 20),
                     worth_query_host::CancellationSource::new().token(),
@@ -195,7 +203,7 @@ fn equal_inputs_are_isolated_by_owner_and_forgotten_on_withdrawal() {
         amount: 8,
     };
     let ((left, right, id), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let mut book = || {
                 d.insert(Book {
                     basis: 2,
@@ -211,7 +219,7 @@ fn equal_inputs_are_isolated_by_owner_and_forgotten_on_withdrawal() {
     let check = |expected, attempts| {
         let pin = s.pin().unwrap();
         let value = |book| {
-            pin.produced::<Publish>(&worth_query_decl::GroupRef::<Bucket>::new(book, (1,)))
+            pin.output::<Publish>(&worth_query_decl::GroupRef::<Bucket>::new(book, (1,)))
                 .unwrap()
         };
         assert_eq!((value(left), value(right)), (expected, Some(16)));
@@ -221,11 +229,11 @@ fn equal_inputs_are_isolated_by_owner_and_forgotten_on_withdrawal() {
         );
     };
     check(Some(16), 2);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(id))
+    s.act(Run::fresh(who, Edit {}), |d, _| d.delete(id))
         .and_then(Acted::executed)
         .unwrap();
     check(None, 2);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.insert(base(left)))
+    s.act(Run::fresh(who, Edit {}), |d, _| d.insert(base(left)))
         .and_then(Acted::executed)
         .unwrap();
     check(Some(16), 3);
@@ -262,7 +270,7 @@ fn each_rank_and_group_pays_once_for_one_execution_under_both_policies() {
         let who = principal(&home, "writer", OWNER);
         let s = home.session(who).unwrap();
         let ((book, readers), _) = s
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 let book = d.insert(Book {
                     basis: 1,
                     refresh: 0,
@@ -283,10 +291,10 @@ fn each_rank_and_group_pays_once_for_one_execution_under_both_policies() {
             .unwrap();
         let pin = s.pin().unwrap();
         for reader in readers {
-            assert_eq!(pin.produced::<Review>(reader).unwrap(), Some(23));
+            assert_eq!(pin.output::<Review>(reader).unwrap(), Some(23));
         }
         assert_eq!(
-            pin.produced::<Publish>(&worth_query_decl::GroupRef::<Bucket>::new(book, (1,)))
+            pin.output::<Publish>(&worth_query_decl::GroupRef::<Bucket>::new(book, (1,)))
                 .unwrap(),
             Some(23)
         );

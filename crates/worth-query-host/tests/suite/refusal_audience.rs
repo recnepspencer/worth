@@ -115,15 +115,15 @@ fn open(disk: &RamDisk) -> Home<Quarry> {
     Home::<Quarry>::builder(RamMedia::new(disk), config())
         .produce_pairs_with_detail::<Bear>(
             |reads, _, wall| {
-                reads.field(wall, Wall::REPORT)?;
-                match reads.field(wall, Wall::CRACKS)? {
+                reads.read_field(wall, Wall::REPORT)?;
+                match reads.read_field(wall, Wall::CRACKS)? {
                     0 => Ok(Some(BearingOpen {
-                        bay: reads.field(wall, Wall::BAY)?,
+                        bay: reads.read_field(wall, Wall::BAY)?,
                     })),
                     cracks => Err(Unborne::Cracked { note: note(cracks) }.into()),
                 }
             },
-            |reads, _, wall, _| match reads.field(wall, Wall::QUOTE)? {
+            |reads, _, wall, _| match reads.read_field(wall, Wall::QUOTE)? {
                 UNQUOTABLE => Err(ProducerStop::from(worth_exec::Error::Cancelled).into()),
                 quote if quote < 0 => {
                     let note = note(quote.unsigned_abs());
@@ -132,7 +132,7 @@ fn open(disk: &RamDisk) -> Home<Quarry> {
                 quote => Ok(quote),
             },
         )
-        .produce::<Survey>(|reads, beam| match reads.field(beam, Beam::KNOTS)? {
+        .produce::<Survey>(|reads, beam| match reads.read_field(beam, Beam::KNOTS)? {
             0 => Ok(0),
             knots => Err(Unsurveyed::Knotted { note: note(knots) }.into()),
         })
@@ -204,10 +204,12 @@ fn site(disk: &RamDisk, wall: Standing) -> Site {
 
 fn build<R>(
     session: &Session<Quarry>,
-    write: impl FnMut(&mut Draft<'_, Quarry, Build>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Quarry, Build>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     session
-        .act::<Build, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Build {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(answer, _)| answer)
 }

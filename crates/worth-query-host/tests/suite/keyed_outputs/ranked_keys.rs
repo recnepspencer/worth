@@ -1,5 +1,4 @@
-//! The rank sets evaluation order. An owner has one label for each number
-//! across all its orders, even when the later rank relinquishes it.
+//! Rank orders evaluation. A label stays unique across all orders of one owner.
 use super::*;
 use crate::suite::fixture::{grant, EDITED_ELSEWHERE, OWNER, SCOPE};
 use std::sync::{Arc, OnceLock};
@@ -107,8 +106,8 @@ fn printing(refuses: bool, watch: Arc<OnceLock<EntityName>>) -> Home<Shop> {
         // Overlapping footprints force distinct rank waves.
         .footprint(Order::POSITION, |_| Footprint::Keys(vec![0]))
         .produce_rows::<Print>(move |r, id, rows| {
-            let position = r.field(id, Order::POSITION)?;
-            let mut number = r.field(id, Order::NUMBER)?;
+            let position = r.read_field(id, Order::POSITION)?;
+            let mut number = r.read_field(id, Order::NUMBER)?;
             if r.linked_field::<Uses, _, _>(id, Policy::COMBINE)?
                 .unwrap_or(false)
             {
@@ -137,7 +136,7 @@ fn printing(refuses: bool, watch: Arc<OnceLock<EntityName>>) -> Home<Shop> {
             Ok(number)
         })
         .produce_rows::<Bind>(|r, id, rows| {
-            let number = r.field(id, Request::NUMBER)?;
+            let number = r.read_field(id, Request::NUMBER)?;
             let label = rows.target::<Label>(Number(number))?.into();
             rows.put(Number(number), NewTag { label })?;
             Ok(number)
@@ -153,7 +152,7 @@ fn ranked_keys_can_move_in_either_direction_in_one_commit() {
     let who = principal(&home, "editor", OWNER);
     let s = home.session(who).unwrap();
     let ((early, late), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let account = d.insert(Account { number: 1 })?;
             d.insert(Request { account, number: 7 })?;
             Ok((
@@ -175,7 +174,7 @@ fn ranked_keys_can_move_in_either_direction_in_one_commit() {
     let tag = opening.query(Tags).unwrap().rows()[0].id().unwrap();
     let original = opening.row(tag).unwrap().label;
     for (from, to, position) in [(late, early, 1), (early, late, 2)] {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             d.set(to, Order::NUMBER, 7)?;
             d.set(from, Order::NUMBER, 0)
         })
@@ -188,7 +187,7 @@ fn ranked_keys_can_move_in_either_direction_in_one_commit() {
         assert_eq!(pin.row(tag).unwrap().label, original);
         assert!(pin.edge::<NamesLabel>(tag, original).unwrap());
         assert_eq!(
-            pin.get(labels.rows()[0].id().unwrap())
+            pin.get_row(labels.rows()[0].id().unwrap())
                 .unwrap()
                 .unwrap()
                 .position,
@@ -207,7 +206,7 @@ fn combine(home: &Home<Shop>, hidden: bool, reverse: bool) -> (Error, EntityId) 
     let ((policy, first), _) = home
         .session(admin)
         .unwrap()
-        .act::<Edit, _>(Run::Fresh, admin, None, |d| {
+        .act(Run::fresh(admin, Edit {}), |d, _| {
             let policy = d.insert(Policy { combine: false })?;
             d.in_scope(if hidden { other } else { SCOPE });
             let account = d.insert(Account { number: 1 })?;
@@ -228,7 +227,7 @@ fn combine(home: &Home<Shop>, hidden: bool, reverse: bool) -> (Error, EntityId) 
     let s = home.session(who).unwrap();
     let head = s.pin().unwrap().commit();
     let err = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.set(policy, Policy::COMBINE, true)
         })
         .err()
@@ -269,7 +268,7 @@ fn ranked_keys_refuse_a_claim_against_an_unchanged_holder() {
     let who = principal(&home, "editor", OWNER);
     let s = home.session(who).unwrap();
     let (early, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let account = d.insert(Account { number: 1 })?;
             d.insert(Order {
                 account,
@@ -285,7 +284,9 @@ fn ranked_keys_refuse_a_claim_against_an_unchanged_holder() {
         .and_then(Acted::executed)
         .unwrap();
     let err = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| d.set(early, Order::NUMBER, 7))
+        .act(Run::fresh(who, Edit {}), |d, _| {
+            d.set(early, Order::NUMBER, 7)
+        })
         .err()
         .unwrap();
     assert!(
@@ -301,14 +302,16 @@ fn a_drafted_name_alone_wakes_a_ranked_holder_under_a_clean_tag() {
     let who = principal(&home, "editor", OWNER);
     let s = home.session(who).unwrap();
     let (account, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| d.insert(Account { number: 1 }))
+        .act(Run::fresh(who, Edit {}), |d, _| {
+            d.insert(Account { number: 1 })
+        })
         .and_then(Acted::executed)
         .unwrap();
     let branches = s.branches();
     let draft = branches.create("retirement").unwrap();
     branches.switch(draft).unwrap();
     let (order, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Order {
                 account,
                 position: 1,
@@ -322,11 +325,11 @@ fn a_drafted_name_alone_wakes_a_ranked_holder_under_a_clean_tag() {
     watch
         .set(pin.name_of(label.id()).unwrap().unwrap())
         .unwrap();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(order))
+    s.act(Run::fresh(who, Edit {}), |d, _| d.delete(order))
         .unwrap();
     branches.switch(MAIN).unwrap();
     let (request, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Order {
                 account,
                 position: 2,
@@ -355,7 +358,7 @@ fn a_kept_holder_cannot_satisfy_a_request_for_its_old_key() {
     let who = principal(&home, "editor", OWNER);
     let s = home.session(who).unwrap();
     let ((order, request), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let account = d.insert(Account { number: 1 })?;
             Ok((
                 d.insert(Order {
@@ -375,14 +378,16 @@ fn a_kept_holder_cannot_satisfy_a_request_for_its_old_key() {
     let holder = before.query(Labels).unwrap().rows()[0].id().unwrap();
     let name = before.name_of(holder.id()).unwrap().unwrap();
     let broken = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| d.set(order, Order::NUMBER, 100))
+        .act(Run::fresh(who, Edit {}), |d, _| {
+            d.set(order, Order::NUMBER, 100)
+        })
         .and_then(Acted::executed);
     assert!(
         matches!(&broken,Err(Error::BrokenReference(b)) if b.subject == request.id() && b.breach==ReferenceBreach::Withdrawn),
         "{broken:?}"
     );
     assert_eq!(s.pin().unwrap().commit(), before.commit());
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.set(request, Request::NUMBER, 100)?;
         d.set(order, Order::NUMBER, 100)
     })

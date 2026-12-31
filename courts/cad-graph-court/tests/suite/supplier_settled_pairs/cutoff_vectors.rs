@@ -39,14 +39,14 @@ fn open(disk: &RamDisk, reads: &Reads) -> Home<CadPairProgram> {
     Home::<CadPairProgram>::builder(RamMedia::new(disk), config)
         .produce_pairs_with_detail::<CheckFit>(
             move |reads, _, right| {
-                let open = reads.field(right, PartnerPart::CLEARANCE_UM)?;
+                let open = reads.read_field(right, PartnerPart::CLEARANCE_UM)?;
                 decided.lock().unwrap().push((right.id(), 1));
                 Ok(Some(FitCheckOpen {
                     margin_um: open.min(100),
                 }))
             },
             move |reads, _, right, open| {
-                let cost = reads.field(right, PartnerPart::UNIT_COST)?;
+                let cost = reads.read_field(right, PartnerPart::UNIT_COST)?;
                 priced.lock().unwrap().push((right.id(), 1));
                 Ok(open.margin_um + cost)
             },
@@ -68,7 +68,7 @@ fn observe(edit: Edit<'_>) -> [[i64; 5]; 2] {
     let home = open(&RamDisk::new(), &reads);
     let (_, admin) = grant_user(&home, "integrator", ADMIN_RIGHTS, &ALL_SUPPLIERS);
     let (anchor, partners) = admin
-        .act::<CadPairEdit, _>(Run::Fresh, admin.principal(), None, |d| {
+        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
             let anchor = d.in_scope(SUPPLIER_A).insert(AnchorPart {
                 bounds: cube(0.0, 0.0, 0.0, 5.0),
                 tolerance_um: 0,
@@ -98,7 +98,7 @@ fn observe(edit: Edit<'_>) -> [[i64; 5]; 2] {
     };
     let before = replayed();
     admin
-        .act::<CadPairEdit, _>(Run::Fresh, admin.principal(), None, |d| {
+        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
             edit(d, partners[0])
         })
         .and_then(Acted::executed)

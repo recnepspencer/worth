@@ -67,8 +67,9 @@ fn previewed(hidden_edit: bool) -> String {
     rig.edit(&drop_peg(hidden_edit)).unwrap();
     branches.switch(MAIN).unwrap();
     // Main moves on too, so the merge settles what it lands.
-    (rig.s
-        .act::<Build, _>(Run::Fresh, who, None, |d| d.insert(Frame { revision: 1 })))
+    (rig.s.act(Run::fresh(who, Build {}), |d, _| {
+        d.insert(Frame { revision: 1 })
+    }))
     .and_then(Acted::executed)
     .unwrap();
     let deny = Grant::deny(

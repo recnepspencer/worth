@@ -15,7 +15,7 @@ Modeled Rust paths and premises (crates/worth-relational/src):
   inheritance therefore needs an owner grant and the child's actual edge on each
   side. The two grant functions are inputs after owner lookup, including branch
   entry.
-* crates/worth-relational/src/view/group.rs::ReadView::reduced has checked head
+* crates/worth-relational/src/view/group.rs::ReadView::reduction has checked head
   origin, same branch, rewind generation, cluster and posture. Only on that forward
   line may we model intervening edge changes as CommitExactness.run. WF and fresh
   stamps are the premises of CommitExactness.summary_exact.

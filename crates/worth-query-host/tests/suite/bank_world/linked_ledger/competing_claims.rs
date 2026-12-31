@@ -16,7 +16,7 @@ fn disclosure_twins_foreign_keys_are_absent() {
         assert_eq!(live.poll(), Seen::Rows(0));
         home.session(admin)
             .unwrap()
-            .act::<Edit, _>(Run::Fresh, admin, None, |d| {
+            .act(Run::fresh(admin, Edit {}), |d, _| {
                 d.in_scope(hidden);
                 let book = d.insert(Book { year: 2026 })?;
                 d.insert(Invoice {
@@ -34,7 +34,7 @@ fn disclosure_twins_foreign_keys_are_absent() {
         assert_eq!(live.poll(), Seen::Quiet);
         let head = s.pin().unwrap().commit();
         let attempt = |count| {
-            s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+            s.act(Run::fresh(who, Edit {}), |d, _| {
                 let book = d.insert(Book { year: 2026 })?;
                 d.insert(Invoice {
                     book,
@@ -98,7 +98,7 @@ fn disclosure_twins_choose_the_visible_failure_in_either_order() {
         let ((period, visible), _) = home
             .session(admin)
             .unwrap()
-            .act::<Edit, _>(Run::Fresh, admin, None, |d| {
+            .act(Run::fresh(admin, Edit {}), |d, _| {
                 let period = d.insert(Period { closed: false })?;
                 let mut visible = None;
                 for &shown in order {
@@ -125,7 +125,7 @@ fn disclosure_twins_choose_the_visible_failure_in_either_order() {
             .unwrap();
         let s = home.session(who).unwrap();
         let head = s.pin().unwrap().commit();
-        let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        let result = s.act(Run::fresh(who, Edit {}), |d, _| {
             d.set(period, Period::CLOSED, true)
         });
         assert_eq!(s.pin().unwrap().commit(), head);
@@ -163,7 +163,7 @@ fn four_subjects_exchange_live_claims_in_seeded_wake_orders() {
         let who = principal(&home, "clerk", OWNER);
         let session = home.session(who).unwrap();
         let (pairs, created) = session
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 let book = d.insert(Book { year: 2026 })?;
                 let mut pairs = Vec::new();
                 for number in 0..4 {
@@ -191,7 +191,7 @@ fn four_subjects_exchange_live_claims_in_seeded_wake_orders() {
             .iter()
             .map(|row| {
                 let id = row.id().unwrap();
-                (id, before.get(id).unwrap().unwrap().payment)
+                (id, before.get_row(id).unwrap().unwrap().payment)
             })
             .collect();
         let mut order = [0usize, 1, 2, 3, 4, 5, 6, 7];
@@ -201,7 +201,7 @@ fn four_subjects_exchange_live_claims_in_seeded_wake_orders() {
             order.swap(end, (random >> 32) as usize % (end + 1));
         }
         let (_, receipt) = session
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 for index in order {
                     let (invoice, payment) = pairs[index / 2];
                     let next = ((index / 2 + 1) % 4) as u64;
@@ -217,10 +217,10 @@ fn four_subjects_exchange_live_claims_in_seeded_wake_orders() {
             .unwrap();
         let pin = session.pin().unwrap();
         for (n, &(entry, payment)) in ids.iter().enumerate() {
-            let row = pin.get(entry).unwrap().unwrap();
+            let row = pin.get_row(entry).unwrap().unwrap();
             assert_eq!(row.cents, 10 + ((n + 3) % 4) as u64);
             assert_eq!(row.payment, payment);
-            assert_eq!(pin.get(payment).unwrap().unwrap().entry, entry);
+            assert_eq!(pin.get_row(payment).unwrap().unwrap().entry, entry);
             assert!(pin.edge::<Posted>(entry, payment).unwrap());
             assert!(pin.edge::<Settles>(payment, entry).unwrap());
         }

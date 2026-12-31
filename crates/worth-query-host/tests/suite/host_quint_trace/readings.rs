@@ -118,7 +118,7 @@ fn reading_elections_saves_and_branch_lifetimes_match_the_model() {
     editor.branches().switch(branch).unwrap();
     let pin = editor.pin().unwrap();
     assert_eq!(
-        crate::suite::one_job::taken(pin.ask::<PartAudit>(&batch).unwrap()),
+        crate::suite::one_job::taken(pin.with_job(|job| job.ask::<PartAudit>(&batch)).unwrap()),
         7
     );
     let stats = home.memo_stats().unwrap();

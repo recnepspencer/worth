@@ -55,16 +55,16 @@ fn monitor(disk: &RamDisk, calls: Calls) -> Home<Monitor> {
         })
         .produce_rows::<Sample>(move |r, id, rows| {
             calls.lock().unwrap().push(r.rank()?.unwrap());
-            let track = r.field(id, Booking::TRACK)?;
-            let mut level = r.field(id, Booking::END)?;
-            let areas: Vec<_> = zones(r.field(id, Booking::START)?)
+            let track = r.read_field(id, Booking::TRACK)?;
+            let mut level = r.read_field(id, Booking::END)?;
+            let areas: Vec<_> = zones(r.read_field(id, Booking::START)?)
                 .into_iter()
                 .map(|(lo, hi)| SpatialBox::new(lo, hi).unwrap())
                 .collect();
             for &area in &areas {
                 let probe = IndexProbe::overlapping(area).unwrap();
                 for hit in r.earlier().probe::<Zones>(track, &probe)? {
-                    level += r.field(hit, Reading::LEVEL)?;
+                    level += r.read_field(hit, Reading::LEVEL)?;
                 }
             }
             for (i, area) in areas.into_iter().enumerate() {
@@ -88,7 +88,7 @@ fn perimeter_skips_the_gap_and_wakes_once_inside_the_second_zone() -> Result<(),
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
     let ((source, subscriber), receipt) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -113,28 +113,34 @@ fn perimeter_skips_the_gap_and_wakes_once_inside_the_second_zone() -> Result<(),
     calls.lock().unwrap().clear();
     let home = monitor(&disk, calls.clone());
     let s = home.session(who)?;
-    let level = || s.pin()?.produced::<Sample>(subscriber);
+    let level = || s.pin()?.output::<Sample>(subscriber);
     assert_eq!(level()?, Some(10));
     assert!(calls.lock().unwrap().is_empty());
     let diagnostics = home.diagnostics();
     let stats = || diagnostics.settlement_stats::<Sample>(Some(subscriber.id()));
     let before = stats()?;
     let (_, edit) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| d.set(source, Booking::END, 6))?
+        .act(Run::fresh(who, Edit {}), |d, _| {
+            d.set(source, Booking::END, 6)
+        })?
         .executed()?;
     assert_eq!(edit.derived().dag_nodes_executed, 1);
     assert_eq!(stats()?.since(before).unwrap().settlement.executions, 0);
     assert_eq!(*calls.lock().unwrap(), [1]);
     assert_eq!(level()?, Some(10));
     calls.lock().unwrap().clear();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(source, Booking::START, 2))?
-        .executed()?;
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(source, Booking::START, 2)
+    })?
+    .executed()?;
     assert_eq!(*calls.lock().unwrap(), [1, 2]);
     assert_eq!(stats()?.since(before).unwrap().settlement.executions, 1);
     assert_eq!(level()?, Some(16));
     calls.lock().unwrap().clear();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(source, Booking::END, 7))?
-        .executed()?;
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(source, Booking::END, 7)
+    })?
+    .executed()?;
     assert_eq!(*calls.lock().unwrap(), [1, 2]);
     assert_eq!(stats()?.since(before).unwrap().settlement.executions, 2);
     assert_eq!(level()?, Some(17));
@@ -144,15 +150,15 @@ fn perimeter_skips_the_gap_and_wakes_once_inside_the_second_zone() -> Result<(),
     calls.lock().unwrap().clear();
     let home = monitor(&disk, calls.clone());
     let s = home.session(who)?;
-    assert_eq!(s.pin()?.produced::<Sample>(subscriber)?, Some(17));
+    assert_eq!(s.pin()?.output::<Sample>(subscriber)?, Some(17));
     assert!(calls.lock().unwrap().is_empty());
     // An isolated reader edit checks its persisted, clean predecessor.
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.set(subscriber, Booking::END, 20)
     })?
     .executed()?;
     assert_eq!(*calls.lock().unwrap(), [2]);
-    assert_eq!(s.pin()?.produced::<Sample>(subscriber)?, Some(27));
+    assert_eq!(s.pin()?.output::<Sample>(subscriber)?, Some(27));
     Ok(())
 }
 
@@ -164,7 +170,7 @@ fn shared_lower_corners_keep_both_arms_of_a_clean_bridge_after_reopen() -> Resul
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
     let ((a, c), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -181,13 +187,13 @@ fn shared_lower_corners_keep_both_arms_of_a_clean_bridge_after_reopen() -> Resul
     let home = monitor(&disk, calls.clone());
     let s = home.session(who)?;
     let (_, receipt) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.set(a, Booking::END, 4)?;
             d.set(c, Booking::END, 5)
         })?
         .executed()?;
     assert_eq!(receipt.derived().dag_waves, 3);
     assert_eq!(*calls.lock().unwrap(), [1, 2, 3]);
-    assert_eq!(s.pin()?.produced::<Sample>(c)?, Some(11));
+    assert_eq!(s.pin()?.output::<Sample>(c)?, Some(11));
     Ok(())
 }

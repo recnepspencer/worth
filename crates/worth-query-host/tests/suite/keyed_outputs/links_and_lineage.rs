@@ -152,8 +152,8 @@ struct Blend {
 fn shipping(disk: &RamDisk) -> Home<Shipping> {
     Home::<Shipping>::builder(RamMedia::new(disk), config())
         .produce_rows::<Pack>(|r, id, rows| {
-            let mode = r.field(id, Order::MODE)?;
-            let price = r.field(id, Order::PRICE)?;
+            let mode = r.read_field(id, Order::MODE)?;
+            let price = r.read_field(id, Order::PRICE)?;
             let row = |part| NewPackage { part, price };
             if (mode == 1 && price != 52) || mode == 7 || price == 51 {
                 let slot = rows.put(PlanKey::word("whole"), row(0))?;
@@ -223,7 +223,7 @@ fn shipping(disk: &RamDisk) -> Home<Shipping> {
                     rows.name(slot, NamePlan::birth::<Names>(&PlanKey::word("collision")))?;
                 }
             } else if mode == 6 {
-                let account = r.field(id, Order::ACCOUNT)?;
+                let account = r.read_field(id, Order::ACCOUNT)?;
                 let slot = rows.put(PlanKey::word("x"), row(1))?;
                 // The reference field is declared, reading the account is not.
                 let _ = rows.link::<BillTo>(slot.into(), account.into());
@@ -231,13 +231,13 @@ fn shipping(disk: &RamDisk) -> Home<Shipping> {
             Ok(mode)
         })
         .produce::<Contents>(|r, id| {
-            let part = r.field(id, Package::PART)?;
+            let part = r.read_field(id, Package::PART)?;
             Ok(vec![u8::from(part > 0); 100_000])
         })
         .produce::<Total>(|r, id| {
             let mut total = 0;
             for item in r.outgoing::<Contains>(id)? {
-                total += r.field(item, Package::PRICE)?;
+                total += r.read_field(item, Package::PRICE)?;
             }
             Ok(total)
         })
@@ -256,9 +256,9 @@ fn splits_and_merges_preserve_typed_lineage_and_pinned_links_after_reopen() {
         let w = setup(&disk);
         let whole = packages(&w.s)[0];
         let old = w.s.pin().unwrap();
-        assert_eq!(old.produced::<Total>(w.order).unwrap(), Some(50));
+        assert_eq!(old.output::<Total>(w.order).unwrap(), Some(50));
         let parent = old.name_of(whole.id()).unwrap().unwrap();
-        w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+        w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
             d.set(w.order, Order::PRICE, 70)
         })
         .and_then(Acted::executed)
@@ -270,7 +270,7 @@ fn splits_and_merges_preserve_typed_lineage_and_pinned_links_after_reopen() {
         w.mode(2).unwrap();
         let parts = packages(&w.s);
         let split = w.s.pin().unwrap();
-        assert_eq!(split.produced::<Total>(w.order).unwrap(), Some(70));
+        assert_eq!(split.output::<Total>(w.order).unwrap(), Some(70));
         assert!(split.edge::<Next>(parts[0], parts[1]).unwrap());
         assert!(split.edge::<Contains>(w.order, parts[0]).unwrap());
         assert!(!split.exists(whole).unwrap());
@@ -307,7 +307,7 @@ fn splits_and_merges_preserve_typed_lineage_and_pinned_links_after_reopen() {
         ResolvedName::Exact(merged.id())
     );
     let name = s.pin().unwrap().name_of(merged.id()).unwrap().unwrap();
-    s.act::<Ship, _>(Run::Fresh, who, None, |d| d.delete(order))
+    s.act(Run::fresh(who, Ship {}), |d, _| d.delete(order))
         .and_then(Acted::executed)
         .unwrap();
     assert!(matches!(
@@ -334,7 +334,7 @@ fn failed_batches_and_strong_links_roll_back_while_weak_links_detach() {
             before.name_of(id.id()).unwrap()
         );
     }
-    s.act::<Ship, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Ship {}), |d, _| {
         assert_eq!(d.row(id)?.price, 50);
         d.relate::<Note>(w.manifest, id)?;
         d.relate::<Reserved>(w.manifest, id)
@@ -344,7 +344,7 @@ fn failed_batches_and_strong_links_roll_back_while_weak_links_detach() {
     let linked = s.pin().unwrap();
     assert!(w.mode(0).is_err());
     assert_eq!(s.pin().unwrap().commit(), linked.commit());
-    s.act::<Ship, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Ship {}), |d, _| {
         d.unrelate::<Reserved>(w.manifest, id)
     })
     .and_then(Acted::executed)

@@ -25,7 +25,7 @@ const CONFIDENTIAL: ScopeKey = ScopeKey::__from_raw_storage(1);
 fn every_right_on_main_reads_and_writes_no_ungranted_row() {
     let (home, editor) = editor_home();
     let (secret, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.in_scope(CONFIDENTIAL).insert(part("secret", 1, 1))
         })
         .and_then(Acted::executed)
@@ -57,7 +57,7 @@ fn every_right_on_main_reads_and_writes_no_ungranted_row() {
         .rows()
         .is_empty());
     let write = holder
-        .act::<Edit, _>(Run::Fresh, holder.principal(), None, |w| {
+        .act(Run::fresh(holder.principal(), Edit {}), |w, _| {
             w.set(secret, Part::X, 9)
         })
         .and_then(Acted::executed);
@@ -69,7 +69,7 @@ fn every_right_on_main_reads_and_writes_no_ungranted_row() {
 fn revoking_the_public_partition_hides_its_rows_but_main_still_reads_empty() {
     let (home, editor) = editor_home();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("public", 1, 1))
         })
         .and_then(Acted::executed)
@@ -108,13 +108,13 @@ fn revoking_the_public_partition_hides_its_rows_but_main_still_reads_empty() {
 fn a_merge_lands_only_rows_its_actor_may_write_on_the_target() {
     let (home, editor) = editor_home();
     let (secret, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.in_scope(CONFIDENTIAL).insert(part("secret", 1, 1))
         })
         .and_then(Acted::executed)
         .unwrap();
     let (public, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("public", 1, 1))
         })
         .and_then(Acted::executed)
@@ -127,7 +127,7 @@ fn a_merge_lands_only_rows_its_actor_may_write_on_the_target() {
         let fork = editor.branches().create(name).unwrap();
         editor.branches().switch(fork).unwrap();
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.set(row, Part::X, x)
             })
             .and_then(Acted::executed)
@@ -153,7 +153,7 @@ fn a_merge_lands_only_rows_its_actor_may_write_on_the_target() {
 fn a_session_reading_for_a_purpose_sees_what_grants_for_it_disclose() {
     let (home, editor) = editor_home();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.in_scope(CONFIDENTIAL).insert(part("ledger", 1, 1))
         })
         .and_then(Acted::executed)
@@ -197,7 +197,7 @@ fn a_session_reading_for_a_purpose_sees_what_grants_for_it_disclose() {
 fn every_read_handle_needs_enter_on_the_branch() {
     let (home, editor) = editor_home();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("public", 1, 1))
         })
         .and_then(Acted::executed)
@@ -228,7 +228,7 @@ fn history_reads_follow_the_sessions_purpose() {
     let (home, editor) = editor_home();
     for name in ["first", "second"] {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.insert(part(name, 1, 1))
             })
             .and_then(Acted::executed)
@@ -284,7 +284,7 @@ fn change_streams_and_live_queries_deliver_what_the_sessions_purpose_discloses()
     let mut page = Held::new(auditing.live(PartsByName, Pace::immediate()).unwrap());
     assert_eq!(page.poll(), Seen::Rows(0));
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.in_scope(CONFIDENTIAL).insert(part("ledger", 1, 1))
         })
         .and_then(Acted::executed)
@@ -305,7 +305,7 @@ fn change_streams_and_live_queries_deliver_what_the_sessions_purpose_discloses()
 fn a_merge_preview_shows_what_the_sessions_purpose_discloses() {
     let (home, editor) = editor_home();
     let ((ledger, journal), _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             let ledger = w.in_scope(CONFIDENTIAL).insert(part("ledger", 1, 1))?;
             Ok((
                 ledger,
@@ -332,7 +332,7 @@ fn a_merge_preview_shows_what_the_sessions_purpose_discloses() {
         let fork = editor.branches().create(name).unwrap();
         editor.branches().switch(fork).unwrap();
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.set(row, Part::X, x)
             })
             .and_then(Acted::executed)
@@ -343,7 +343,7 @@ fn a_merge_preview_shows_what_the_sessions_purpose_discloses() {
     let lands = edit_on_fork("journal edit", journal, 5);
     let conflicts = edit_on_fork("ledger edit", ledger, 7);
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.set(ledger, Part::X, 8)
         })
         .and_then(Acted::executed)

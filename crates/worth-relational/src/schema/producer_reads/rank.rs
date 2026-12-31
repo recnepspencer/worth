@@ -120,7 +120,7 @@ impl DerivedReads<'_, '_> {
             // Probes depend on the declared prerequisite too.
             if let Some((source, _)) = decl.footprint_binding() {
                 let root = self.reader_root()?;
-                self.produced(root, source)?;
+                self.output(root, source)?;
             }
         }
         if decl.keyed() {

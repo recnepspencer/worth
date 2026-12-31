@@ -71,7 +71,7 @@ impl crate::write::EditStageCore<'_> {
         {
             return Err(Error::unsupported(
                 layout.name(),
-                "only Draft::ask and Draft::answer write an answer",
+                "only Draft::request_answer and Draft::answer write an answer",
             ));
         }
         // Whether the writer wrote `field` of the row in this attempt, or

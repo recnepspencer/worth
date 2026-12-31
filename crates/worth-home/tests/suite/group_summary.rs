@@ -58,7 +58,7 @@ pub(super) fn read(
     owner: EntityId,
     bucket: i64,
 ) -> Result<worth_value::Reduced<worth_value::ExactSum<i64>>, Error> {
-    head.reduced(pin, 0, owner, &[Value::Int(bucket)])
+    head.reduction(pin, 0, owner, &[Value::Int(bucket)])
 }
 fn complete(head: &ReadView, pin: &ReadView, owner: EntityId, bucket: i64) -> (u64, i128) {
     let worth_value::Reduced::Complete(sum) = read(head, pin, owner, bucket).unwrap() else {

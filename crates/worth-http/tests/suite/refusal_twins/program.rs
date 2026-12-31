@@ -220,9 +220,11 @@ pub fn note(label: i64, code: i64) -> Note {
 
 pub fn edit<R>(
     session: &Session<Twin>,
-    write: impl FnMut(&mut Draft<'_, Twin, Edit>) -> Result<R, worth_query_host::Error>,
+    mut write: impl FnMut(&mut Draft<'_, Twin, Edit>) -> Result<R, worth_query_host::Error>,
 ) -> Test<R> {
-    let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, write)?;
+    let acted = session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+        write(draft)
+    })?;
     Ok(acted.executed()?.0)
 }
 

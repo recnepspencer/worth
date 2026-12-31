@@ -4,9 +4,15 @@ mod sealed {
     // v2-guard: law-trait
     pub trait Address {}
     // v2-guard: law-trait
-    pub trait Declared<P> {}
-    impl<P, A: super::SubjectAddress> Declared<P> for A where
+    pub trait Declared<P, K> {}
+    impl<P, A: super::SubjectAddress> Declared<P, crate::Entity> for A where
         P: crate::Declares<crate::Entity, <A::Subject as crate::WorthSubject>::Input>
+    {
+    }
+    // Producer callbacks are scoped by Uses/UsesEarlier, independent of the
+    // installing program. The output's associated subject fixes the address.
+    impl<A: super::SubjectAddress, W: crate::SettledProducer<Subject = A::Subject>>
+        Declared<W, crate::Producer> for A
     {
     }
     impl<E: crate::WorthEntity> Address for crate::EntityRef<E> {}
@@ -35,7 +41,7 @@ impl<A: MemberAddress> SubjectAddress for &A {
     }
 }
 
-/// An address admitted by this program's entity declarations.
+/// An address admitted by a program's entity list or a settled producer's subject.
 // v2-guard: law-trait
-pub trait SubjectRef<P>: SubjectAddress + sealed::Declared<P> {}
-impl<P, A: SubjectAddress + sealed::Declared<P>> SubjectRef<P> for A {}
+pub trait SubjectRef<P, K = crate::Entity>: SubjectAddress + sealed::Declared<P, K> {}
+impl<P, K, A: SubjectAddress + sealed::Declared<P, K>> SubjectRef<P, K> for A {}

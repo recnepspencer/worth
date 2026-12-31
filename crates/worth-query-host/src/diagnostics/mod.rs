@@ -118,7 +118,7 @@ impl Diagnostics {
         subject: Option<EntityId>,
     ) -> Result<crate::ProducerStats, Error> {
         self.lowered.check_read()?;
-        let (_, aspect) = self.lowered.produced(name)?;
+        let (_, aspect) = self.lowered.output(name)?;
         let sample = self.schema.settlement_stats(aspect, subject)?;
         Ok(crate::ProducerStats::settled(sample))
     }

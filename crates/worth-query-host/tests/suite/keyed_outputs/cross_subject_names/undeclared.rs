@@ -95,24 +95,24 @@ fn open(probe: &Arc<Probe>) -> Home<Inspected> {
     let (packer, inspector) = (probe.clone(), probe.clone());
     Home::<Inspected>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<Pack>(move |r, id, rows| {
-            let plan = r.field(id, Shelf::CRATES)?;
+            let plan = r.read_field(id, Shelf::CRATES)?;
             for (key, origin) in entries(plan.as_str(), false) {
                 let slot = rows.put(PlanKey::word(key), NewCrate { key: text(key) })?;
                 rows.link::<Holds>(id.into(), slot.clone().into())?;
                 rows.name(slot, NamePlan::birth::<CrateNames>(&PlanKey::word(origin)))?;
             }
-            let number = r.field(id, Shelf::NUMBER)?;
+            let number = r.read_field(id, Shelf::NUMBER)?;
             packer.ask(&mut r.scoped::<ParcelClaims>(), "pack", number);
             Ok(0)
         })
         .produce_rows::<Stow>(move |r, id, rows| {
-            let plan = r.field(id, Shelf::PARCELS)?;
-            let number = r.field(id, Shelf::NUMBER)?;
+            let plan = r.read_field(id, Shelf::PARCELS)?;
+            let number = r.read_field(id, Shelf::NUMBER)?;
             Ok(stow(rows, number, plan.as_str(), false)?)
         })
         .produce::<Inspector>(move |r, id| {
-            let number = r.field(id, Shelf::NUMBER)?;
-            let _ = r.field(id, Shelf::PARCELS)?;
+            let number = r.read_field(id, Shelf::NUMBER)?;
+            let _ = r.read_field(id, Shelf::PARCELS)?;
             inspector.ask(r, "inspector", number);
             Ok(0)
         })
@@ -129,7 +129,7 @@ fn only_a_producer_declaring_parcels_reads_their_names_through_their_own_scheme(
     let s = home.session(who).unwrap();
     let warehouse = warehouse(&s);
     let (shelf, _) = s
-        .act::<Arrange, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Arrange {}), |d, _| {
             d.insert(Shelf {
                 warehouse,
                 number: 0,
@@ -149,7 +149,7 @@ fn only_a_producer_declaring_parcels_reads_their_names_through_their_own_scheme(
         *probe.asked.lock().unwrap() = Some((ask, id, parcel));
         let before = s.pin().unwrap().commit();
         let result = s
-            .act::<Arrange, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Arrange {}), |d, _| {
                 d.set(shelf, Shelf::CRATES, text(&format!("c{turn}=box{turn}")))
             })
             .and_then(Acted::executed);
@@ -163,7 +163,7 @@ fn only_a_producer_declaring_parcels_reads_their_names_through_their_own_scheme(
             .unwrap()
             .starts_with("Err"));
         let read = s
-            .act::<Arrange, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Arrange {}), |d, _| {
                 d.set(shelf, Shelf::PARCELS, text(&format!("p=first q{turn}")))
             })
             .and_then(Acted::executed);
@@ -196,7 +196,7 @@ fn a_retired_parcel_name_refuses_the_packer_and_its_lineage_never_wakes_it() {
     let s = home.session(who).unwrap();
     let warehouse = warehouse(&s);
     let (shelf, _) = s
-        .act::<Arrange, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Arrange {}), |d, _| {
             d.insert(Shelf {
                 warehouse,
                 number: 0,
@@ -207,7 +207,7 @@ fn a_retired_parcel_name_refuses_the_packer_and_its_lineage_never_wakes_it() {
         .and_then(Acted::executed)
         .unwrap();
     let set = |crates: Option<&str>, parcels: &str| {
-        s.act::<Arrange, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Arrange {}), |d, _| {
             if let Some(crates) = crates {
                 d.set(shelf, Shelf::CRATES, text(crates))?;
             }
@@ -231,7 +231,7 @@ fn a_retired_parcel_name_refuses_the_packer_and_its_lineage_never_wakes_it() {
     *probe.asked.lock().unwrap() = Some((Ask::Resolve, id, parcel));
     let before = s.pin().unwrap().commit();
     let attempt = s
-        .act::<Arrange, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Arrange {}), |d, _| {
             d.set(shelf, Shelf::CRATES, text("c=box"))
         })
         .and_then(Acted::executed);

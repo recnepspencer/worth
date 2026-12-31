@@ -74,13 +74,13 @@ fn removing_a_class_member_reruns_only_its_overlapping_group() {
     let who = principal(&home, "writer", EDITOR);
     let writer = home.session(who).unwrap();
     let (near, removed, far, cold) = writer
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let owner = d.insert(Recipe {
                 weight: 1,
                 steps: 2,
             })?;
             let mut block = |key: &[u8], x| {
-                d.insert_class_child_keyed(
+                d.insert_child(
                     owner,
                     key,
                     Block {
@@ -108,7 +108,7 @@ fn removing_a_class_member_reruns_only_its_overlapping_group() {
     assert_eq!(count(&home, cold), (1, 1));
     assert!(pairs.swap(0, Ordering::Relaxed) > 0);
     writer
-        .act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(removed))
+        .act(Run::fresh(who, Edit {}), |d, _| d.delete(removed))
         .unwrap()
         .executed()
         .unwrap();

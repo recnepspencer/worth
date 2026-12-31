@@ -14,7 +14,7 @@ use super::fixture::{editor_home, grant, part, Cad, Edit, Part, SCOPE};
 /// session ends back on main.
 fn part_moved_on_a_fork(editor: &Session<Cad>) -> (BranchId, CommitId, CommitId) {
     let (bolt, made) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 1, 1))
         })
         .and_then(Acted::executed)
@@ -22,7 +22,7 @@ fn part_moved_on_a_fork(editor: &Session<Cad>) -> (BranchId, CommitId, CommitId)
     let feature = editor.branches().create("feature").unwrap();
     editor.branches().switch(feature).unwrap();
     let (_, moved) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.set(bolt, Part::X, 5)
         })
         .and_then(Acted::executed)

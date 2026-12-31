@@ -117,7 +117,7 @@ fn register(subject: u64, reads: &[(u64, u64)]) -> (bool, Option<u64>) {
             let id = id.id();
             let other = EntityId::new(id.table(), id.slot() ^ 1, 0);
             let other = EntityRef::<Panel>::new(other).unwrap();
-            Ok(reads.field(other, Panel::COST)?)
+            Ok(reads.read_field(other, Panel::COST)?)
         });
         let (home, _) = neighbour.open().unwrap();
         let editor = principal(&home, "editor", EDITOR);
@@ -127,7 +127,9 @@ fn register(subject: u64, reads: &[(u64, u64)]) -> (bool, Option<u64>) {
             cost: 1,
         };
         let refused = editor
-            .act::<SheetEdit, _>(Run::Fresh, editor.principal(), None, |w| w.insert(row()))
+            .act(Run::fresh(editor.principal(), SheetEdit {}), |w, _| {
+                w.insert(row())
+            })
             .and_then(Acted::executed);
         assert!(matches!(
             refused,
@@ -151,15 +153,17 @@ fn register(subject: u64, reads: &[(u64, u64)]) -> (bool, Option<u64>) {
         cost: 1200,
     };
     let id = editor
-        .act::<SheetEdit, _>(Run::Fresh, editor.principal(), None, |w| w.insert(row()))
+        .act(Run::fresh(editor.principal(), SheetEdit {}), |w, _| {
+            w.insert(row())
+        })
         .and_then(Acted::executed)
         .unwrap()
         .0;
-    let priced = editor.pin().unwrap().produced::<UnitPrice>(id);
+    let priced = editor.pin().unwrap().output::<UnitPrice>(id);
     assert_eq!(priced.unwrap(), Some(100));
     let viewer = principal(&home, "viewer", VIEWER);
     let withheld = matches!(
-        viewer.pin().unwrap().produced::<UnitPrice>(id),
+        viewer.pin().unwrap().output::<UnitPrice>(id),
         Err(Error::Withheld { .. })
     );
     (true, Some(u64::from(withheld)))
@@ -234,7 +238,7 @@ fn alice_home() -> (Home<Cad>, Session<Cad>, EntityRef<Part>, (u64, u64)) {
         .session(super::fixture::principal(&home, "editor", EDITOR))
         .unwrap();
     let row = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("row59", 5, 9))
         })
         .and_then(Acted::executed)

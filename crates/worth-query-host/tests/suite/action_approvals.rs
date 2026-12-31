@@ -77,10 +77,8 @@ pub struct Override {}
 pub struct Certify {}
 
 const INPUT: ReleaseEco = ReleaseEco { revision: 7 };
-const KEYED: Run = Run::Keyed {
-    key: RunKey::unbounded([5; 32]),
-    request: [3; 32],
-};
+const KEYED: Option<worth_query_host::RunKey> =
+    Some(RunKey::unbounded([5; 32]).with_request([3; 32]));
 
 worth_program! {
     pub struct Qms;
@@ -146,7 +144,7 @@ impl Review {
         };
         let qa = ["one", "two", "three"].map(reviewer);
         let (eco, _) = author
-            .act::<Edit, _>(Run::Fresh, author.principal(), None, |w| {
+            .act(Run::fresh(author.principal(), Edit {}), |w, _| {
                 w.insert(Eco {
                     revision: 7,
                     released: 0,
@@ -154,7 +152,7 @@ impl Review {
             })
             .and_then(Acted::executed)
             .unwrap();
-        let plan = author.preview_action(eco.id(), INPUT).unwrap();
+        let plan = author.plan_action(eco, INPUT).unwrap();
         Self {
             home,
             author,
@@ -166,8 +164,7 @@ impl Review {
 
     fn approve(&self, index: usize) {
         self.qa[index]
-            .branches()
-            .approve(self.plan.proposal())
+            .approve(&self.plan)
             .map(|vote| vote.outcome())
             .unwrap();
     }
@@ -186,10 +183,17 @@ impl Review {
             .1
     }
 
-    fn release(&self, run: Run) -> Result<Acted<()>, Error> {
-        self.author.act_approved(run, &self.plan, None, |w, input| {
-            w.set(self.eco, Eco::RELEASED, input.revision)
-        })
+    fn release(&self, run: Option<worth_query_host::RunKey>) -> Result<Acted<()>, Error> {
+        self.author.act(
+            {
+                let request = Run::approved(&self.plan);
+                match run {
+                    Some(key) => request.with_request_key(key),
+                    None => request,
+                }
+            },
+            |w, input| w.set(self.eco, Eco::RELEASED, input.revision),
+        )
     }
 
     fn revoke(&self) {
@@ -208,14 +212,11 @@ impl Review {
 fn two_distinct_qa_principals_release_the_approved_revision_once() {
     let r = Review::new(&RamDisk::new());
     let id = r.eco.id();
-    let direct = r
-        .author
-        .act::<ReleaseEco, _>(Run::Fresh, id, None, |_| Ok(()));
+    let direct = r.author.act(Run::fresh(id, INPUT), |_, _| Ok(()));
     assert_eq!(direct.unwrap_err().kind(), RefusalKind::Approval);
     assert!(r
         .author
-        .branches()
-        .approve(r.plan.proposal())
+        .approve(&r.plan)
         .map(|vote| vote.outcome())
         .is_err());
     grant(
@@ -226,26 +227,17 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
     );
     assert_eq!(
         r.author
-            .branches()
-            .approve(r.plan.proposal())
+            .approve(&r.plan)
             .map(|vote| vote.outcome())
             .unwrap(),
         ApprovalOutcome::Discarded(ApprovalDiscard::AuthorCannotApprove)
     );
     assert_eq!(
-        r.qa[0]
-            .branches()
-            .approve(r.plan.proposal())
-            .map(|vote| vote.outcome())
-            .unwrap(),
+        r.qa[0].approve(&r.plan).map(|vote| vote.outcome()).unwrap(),
         ApprovalOutcome::Counted
     );
     assert_eq!(
-        r.qa[0]
-            .branches()
-            .approve(r.plan.proposal())
-            .map(|vote| vote.outcome())
-            .unwrap(),
+        r.qa[0].approve(&r.plan).map(|vote| vote.outcome()).unwrap(),
         ApprovalOutcome::AlreadyCounted
     );
     let readiness = r.readiness();
@@ -265,21 +257,25 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
     assert!(matches!(r.release(KEYED).unwrap(), Acted::Replayed { .. }));
     let changed_plan = r
         .author
-        .preview_action(id, ReleaseEco { revision: 8 })
+        .plan_action(id, ReleaseEco { revision: 8 })
         .unwrap();
-    let changed = r
-        .author
-        .act_approved(KEYED, &changed_plan, None, |_, _| Ok(()));
+    let changed = r.author.act(
+        {
+            let request = Run::approved(&changed_plan);
+            match KEYED {
+                Some(key) => request.with_request_key(key),
+                None => request,
+            }
+        },
+        |_, _| Ok(()),
+    );
     assert!(matches!(changed.unwrap(), Acted::Conflict));
     r.author.undo(&r.author.branch_head().unwrap()).unwrap();
     assert_eq!(
-        r.author.preview_action(id, INPUT).unwrap().digest(),
+        r.author.plan_action(id, INPUT).unwrap().digest(),
         r.plan.digest()
     );
-    assert_eq!(
-        r.release(Run::Fresh).unwrap_err().kind(),
-        RefusalKind::Approval
-    );
+    assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::Approval);
 }
 
 #[test]
@@ -289,27 +285,28 @@ fn a_changed_payload_or_stored_field_refuses_before_running_writes() {
     let id = r.eco.id();
     let refused = |plan| {
         r.author
-            .act_approved(Run::Fresh, plan, None, |_, _| -> Result<(), Error> {
+            .act(Run::approved(plan), |_, _| -> Result<(), Error> {
                 panic!("stale input reached the write")
             })
             .unwrap_err()
     };
     let changed = r
         .author
-        .preview_action(id, ReleaseEco { revision: 8 })
+        .plan_action(id, ReleaseEco { revision: 8 })
         .unwrap();
     assert_ne!(changed.digest(), r.plan.digest());
     assert_eq!(refused(&changed).kind(), RefusalKind::Approval);
     r.author
-        .act::<Edit, _>(Run::Fresh, id, None, |w| w.set(r.eco, Eco::REVISION, 8))
+        .act(Run::fresh(id, Edit {}), |w, _| {
+            w.set(r.eco, Eco::REVISION, 8)
+        })
         .unwrap();
     assert_eq!(refused(&r.plan).kind(), RefusalKind::StalePlan);
-    let current = r.author.preview_action(id, INPUT).unwrap();
+    let current = r.author.plan_action(id, INPUT).unwrap();
     assert_ne!(current.digest(), r.plan.digest());
     assert_eq!(
         r.qa[2]
-            .branches()
-            .approve(r.plan.proposal())
+            .approve(&r.plan)
             .map(|vote| vote.outcome())
             .unwrap_err()
             .kind(),

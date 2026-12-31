@@ -17,7 +17,7 @@ use super::fixture::{
 
 fn bolt(session: &Session<Cad>) -> EntityRef<Part> {
     let (bolt, _) = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 1, 1))
         })
         .and_then(Acted::executed)
@@ -44,11 +44,9 @@ fn an_external_effect_never_runs_on_an_unadopted_gesture() {
     let bolt = bolt(&editor);
     let gesture = editor.begin_gesture().unwrap();
     let refused = gesture
-        .act::<Invoice, _>(
-            Run::Fresh,
-            bolt.id(),
-            Some(&proof(1, &editor, bolt)),
-            |_| Ok(()),
+        .act(
+            Run::fresh(bolt, Invoice { part: bolt }).with_proof(&proof(1, &editor, bolt)),
+            |_, _| Ok(()),
         )
         .map(|_| ());
     assert!(
@@ -61,10 +59,40 @@ fn an_external_effect_never_runs_on_an_unadopted_gesture() {
         "{refused:?}"
     );
     gesture
-        .act::<Retag, _>(Run::Fresh, bolt.id(), None, |_| Ok(()))
+        .act(
+            Run::fresh(
+                bolt,
+                Retag {
+                    region: EntityRef::keyed(worth_query_decl::ScopeKey::DEFAULT, b"region"),
+                },
+            ),
+            |_, _| Ok(()),
+        )
         .and_then(Acted::executed)
         .unwrap();
     gesture.cancel().unwrap();
+}
+
+#[test]
+fn a_request_key_binds_the_typed_action_input() {
+    let (_home, editor) = editor_home();
+    let subject = bolt(&editor);
+    let key = worth_query_host::RunKey::unbounded([13; 32]);
+    let run = |name: &[u8]| {
+        let region = EntityRef::keyed(worth_query_decl::ScopeKey::DEFAULT, name);
+        Run::fresh(subject, Retag { region }).with_request_key(key)
+    };
+    let (region, _) = editor
+        .act(run(b"east"), |_, input| Ok(input.region))
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(
+        region,
+        EntityRef::keyed(worth_query_decl::ScopeKey::DEFAULT, b"east")
+    );
+    let retry = |name: &[u8]| editor.act(run(name), |_, _| Err::<(), _>(Error::ReleaseUnavailable));
+    assert!(matches!(retry(b"east"), Ok(Acted::Replayed { .. })));
+    assert!(matches!(retry(b"west"), Ok(Acted::Conflict)));
 }
 
 #[test]
@@ -73,7 +101,7 @@ fn a_protected_action_spends_its_proof_in_its_own_commit() {
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let bolt = bolt(&editor);
     let missing = editor
-        .act::<Invoice, _>(Run::Fresh, bolt.id(), None, |_| Ok(()))
+        .act(Run::fresh(bolt, Invoice { part: bolt }), |_, _| Ok(()))
         .map(|_| ());
     assert!(
         matches!(missing, Err(Error::StepUpRequired(_))),
@@ -82,9 +110,10 @@ fn a_protected_action_spends_its_proof_in_its_own_commit() {
     let once = proof(7, &editor, bolt);
     let invoice = |proof| {
         editor
-            .act::<Invoice, _>(Run::Fresh, bolt.id(), Some(proof), |w| {
-                w.set(bolt, Part::X, 2)
-            })
+            .act(
+                Run::fresh(bolt, Invoice { part: bolt }).with_proof(proof),
+                |w, _| w.set(bolt, Part::X, 2),
+            )
             .and_then(Acted::executed)
             .map(|_| ())
     };
@@ -101,7 +130,7 @@ fn an_action_writes_only_the_rows_it_declares() {
     let (_home, editor) = editor_home();
     let bolt = bolt(&editor);
     let strayed = editor
-        .act::<Stray, _>(Run::Fresh, bolt.id(), None, |w| w.set(bolt, Part::X, 5))
+        .act(Run::fresh(bolt, Stray {}), |w, _| w.set(bolt, Part::X, 5))
         .and_then(Acted::executed)
         .map(|_| ());
     assert!(
@@ -116,7 +145,7 @@ fn an_action_writes_only_the_rows_it_declares() {
     );
     assert_eq!(editor.pin().unwrap().view(bolt).unwrap().x, 1);
     let supplier = editor
-        .act::<Stray, _>(Run::Fresh, bolt.id(), None, |w| {
+        .act(Run::fresh(bolt, Stray {}), |w, _| {
             w.insert_home(Supplier { name: text("acme") })
         })
         .and_then(Acted::executed)
@@ -159,7 +188,7 @@ fn a_branch_named_by_a_branch_rule_is_protected_from_its_creation() {
     let release = editor.branches().create("release/1.0").unwrap();
     editor.branches().switch(release).unwrap();
     let direct = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("late", 1, 1))
         })
         .and_then(Acted::executed)
@@ -171,7 +200,7 @@ fn a_branch_named_by_a_branch_rule_is_protected_from_its_creation() {
     let scratch = editor.branches().create("scratch").unwrap();
     editor.branches().switch(scratch).unwrap();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("free", 1, 1))
         })
         .and_then(Acted::executed)

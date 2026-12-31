@@ -52,7 +52,7 @@ fn oversized_disclosed_row_falls_back_and_shipping_continues() -> Test {
     let session = w.home.session(w.author)?;
     let detail = BoundedString::new("s".repeat(16384))?;
     let (row, _) = session
-        .act::<Print, _>(Run::Fresh, w.author, None, |d| {
+        .act(Run::fresh(w.author, Print {}), |d, _| {
             d.in_scope(SCOPE);
             d.insert(Statement {
                 detail: detail.clone(),

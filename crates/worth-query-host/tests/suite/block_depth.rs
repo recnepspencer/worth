@@ -93,7 +93,7 @@ struct Selection {
 }
 
 fn create(s: &Session<Stock>) -> Selection {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         let part = d.insert(PlanPart { released: false })?;
         let stock = NewBlock {
             slot: 1,
@@ -121,12 +121,12 @@ fn create(s: &Session<Stock>) -> Selection {
 
 impl Selection {
     fn extend(&self, s: &Session<Stock>, by: i64) -> Result<(), Error> {
-        s.act::<Edit, _>(Run::Fresh, self.block.id(), None, |d| {
+        s.act(Run::fresh(self.block, Edit {}), |d, _| {
             d.edit_ordered(
                 &[by],
                 |view, &delta| {
-                    let depth = view.field(self.block, Block::DEPTH)?.unwrap() + delta;
-                    let base = view.field(self.base, Face::Z)?.unwrap();
+                    let depth = view.read_field(self.block, Block::DEPTH)?.unwrap() + delta;
+                    let base = view.read_field(self.base, Face::Z)?.unwrap();
                     Ok((depth, base + depth))
                 },
                 |stage, (depth, z)| {

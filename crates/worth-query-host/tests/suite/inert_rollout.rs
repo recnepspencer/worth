@@ -66,7 +66,7 @@ fn effect_only_preview_and_parent_claim_have_disjoint_custody() {
     .unwrap();
     let send = || {
         session
-            .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(9)))
+            .act(Run::fresh(row, Notify {}), |w, _| w.send_effect(intent(9)))
             .and_then(Acted::executed)
             .unwrap()
             .1

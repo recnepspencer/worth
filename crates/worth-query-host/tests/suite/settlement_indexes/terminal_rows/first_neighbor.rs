@@ -10,10 +10,10 @@ fn election<
     id: EntityRef<Marker>,
     expected: [i64; 2],
 ) -> Result<u64, ProducerStop> {
-    if reads.field(id, Marker::TIME)? != 15 {
+    if reads.read_field(id, Marker::TIME)? != 15 {
         return Ok(0);
     }
-    let track = reads.field(id, Marker::TRACK)?;
+    let track = reads.read_field(id, Marker::TRACK)?;
     let probes = [
         IndexProbe::pred([Value::Int(14)]),
         IndexProbe::succ([Value::Int(17)]),
@@ -24,7 +24,7 @@ fn election<
         assert_eq!(all.len(), 48);
         assert_eq!(first.id(), all[0].id());
         assert_eq!(Some(first.id()), all.iter().map(|row| row.id()).min());
-        assert_eq!(reads.field(first, Marker::TIME)?, time);
+        assert_eq!(reads.read_field(first, Marker::TIME)?, time);
     }
     Ok(1)
 }
@@ -39,7 +39,7 @@ fn ranked_and_terminal_readers_elect_the_minimum_id_at_their_nearest_visible_key
         .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         let track = d.insert(Track {
             calendar: 1,
             support: 1,
@@ -61,8 +61,8 @@ fn ranked_and_terminal_readers_elect_the_minimum_id_at_their_nearest_visible_key
         .unwrap()
         .id()
         .unwrap();
-    assert_eq!(pin.produced::<Label>(reader).unwrap(), Some(1));
-    assert_eq!(pin.produced::<Partition>(reader).unwrap(), Some(1));
+    assert_eq!(pin.output::<Label>(reader).unwrap(), Some(1));
+    assert_eq!(pin.output::<Partition>(reader).unwrap(), Some(1));
 }
 
 /// Only a neighbour probe has a nearest row to elect. The callback catches
@@ -73,7 +73,7 @@ fn only_a_neighbour_probe_elects_a_first_row() {
         let home = builder(&RamDisk::new(), 8)
             .produce::<Label>(|_, _| Ok(0))
             .produce_rows::<Partition>(move |reads, id, _| {
-                let track = reads.field(id, Marker::TRACK)?;
+                let track = reads.read_field(id, Marker::TRACK)?;
                 let first = if stab {
                     let probe = IndexProbe::Stab(Value::Int(12));
                     reads.probe_first::<Windows>(track, &probe).is_err()
@@ -91,7 +91,7 @@ fn only_a_neighbour_probe_elects_a_first_row() {
         let s = home.session(who).unwrap();
         let before = s.pin().unwrap().commit();
         let refused = s
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 let track = d.insert(Track {
                     calendar: 1,
                     support: 1,

@@ -225,7 +225,7 @@ pub(super) fn setup(home: &Home<Vault>) -> Ids {
     }
     let session = home.session(editor).expect("a session opens");
     let (folders, ledger) = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             let mut folders = Vec::new();
             for label in ["first", "second", "third"] {
                 let label = BoundedString::new(label).expect("a label");
@@ -248,7 +248,7 @@ pub(super) fn setup(home: &Home<Vault>) -> Ids {
         missed: MissedTicks::CollapseToOne,
     };
     session
-        .act::<Book, _>(Run::Fresh, ledger.id(), None, |w| {
+        .act(Run::fresh(ledger, Book { ledger }), |w, _| {
             w.schedule::<Book>(b"book", every)
         })
         .and_then(Acted::executed)

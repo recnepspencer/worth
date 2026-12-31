@@ -23,7 +23,7 @@ fn unreferenced_rebirth(on_source: bool, hidden: bool) {
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let ((book, receipt, other), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let book = d.insert(Book { year: 2026 })?;
             Ok((
                 book,
@@ -43,7 +43,7 @@ fn unreferenced_rebirth(on_source: bool, hidden: bool) {
         .switch(if on_source { draft } else { MAIN })
         .unwrap();
     for active in [false, true] {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             d.set(receipt, ReceiptRow::ACTIVE, active)
         })
         .unwrap();
@@ -51,8 +51,10 @@ fn unreferenced_rebirth(on_source: bool, hidden: bool) {
     branches
         .switch(if on_source { MAIN } else { draft })
         .unwrap();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(other, Book::YEAR, 2021))
-        .unwrap();
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(other, Book::YEAR, 2021)
+    })
+    .unwrap();
     branches.switch(MAIN).unwrap();
     let lot = s.pin().unwrap().query(Lots).unwrap().rows()[0]
         .id()
@@ -89,7 +91,7 @@ fn ignoring_an_unused_rebirth_never_certifies_a_later_authored_link() {
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let ((book, receipt), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let book = d.insert(Book { year: 2026 })?;
             Ok((
                 book,
@@ -106,14 +108,16 @@ fn ignoring_an_unused_rebirth_never_certifies_a_later_authored_link() {
     let draft = branches.create("old-lot").unwrap();
     branches.switch(MAIN).unwrap();
     for active in [false, true] {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             d.set(receipt, ReceiptRow::ACTIVE, active)
         })
         .unwrap();
     }
     branches.switch(draft).unwrap();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(book, Book::YEAR, 2027))
-        .unwrap();
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(book, Book::YEAR, 2027)
+    })
+    .unwrap();
     let lot = s.pin().unwrap().query(Lots).unwrap().rows()[0]
         .id()
         .unwrap();
@@ -122,7 +126,7 @@ fn ignoring_an_unused_rebirth_never_certifies_a_later_authored_link() {
     let head = s.pin().unwrap().commit();
     branches.switch(draft).unwrap();
     let (assignment, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Allocation { book, lot })
         })
         .and_then(Acted::executed)

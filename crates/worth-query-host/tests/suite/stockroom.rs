@@ -101,9 +101,9 @@ fn open(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Stockroom> {
     Home::<Stockroom>::builder(RamMedia::new(disk), config())
         .produce::<Fits>(move |reads, line| {
             calls.fetch_add(1, Ordering::Relaxed);
-            let quantity = reads.field(line, PickLine::QUANTITY)?;
+            let quantity = reads.read_field(line, PickLine::QUANTITY)?;
             if quantity == 0 {
-                reads.field(line, PickLine::TITLE)?;
+                reads.read_field(line, PickLine::TITLE)?;
             } else if quantity == 1 {
                 reads.output::<Display>(line)?;
             }
@@ -113,7 +113,7 @@ fn open(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Stockroom> {
         })
         .produce::<Display>(|reads, line| {
             Ok(reads
-                .field(line, PickLine::TITLE)?
+                .read_field(line, PickLine::TITLE)?
                 .as_str()
                 .starts_with("Blue"))
         })
@@ -262,7 +262,7 @@ mod payloads {
             let who = principal(&home, "buyer", OWNER);
             let s = home.session(who).unwrap();
             let (ends, _) = s
-                .act::<wide::OrderFrom, _>(Run::Fresh, who, None, |draft| {
+                .act(Run::fresh(who, wide::OrderFrom {}), |draft, _| {
                     let order = draft.insert(list())?;
                     let vendor = draft.insert(Vendor {
                         name: BoundedString::new("Acme")?,

@@ -95,7 +95,7 @@ fn sheet(home: &Home<Sheet>) -> (Session<Sheet>, Vec<Selection>) {
     let line = s.branches().create("personal").unwrap();
     s.branches().switch(line).unwrap();
     let (faces, _) = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |draft| {
+        .act(Run::fresh(s.principal(), Edit {}), |draft, _| {
             (1..=6_u32)
                 .map(|height| {
                     let face = draft.insert(Face {
@@ -167,7 +167,7 @@ fn display_edit_then_undo(
     let line = s.branch().unwrap();
     let original = s.pin().unwrap().commit();
     let face = faces[0].0;
-    s.act::<Edit, _>(Run::Fresh, face.id(), None, |w| {
+    s.act(Run::fresh(face, Edit {}), |w, _| {
         w.set(face, Face::WIDTH, 17)
     })
     .unwrap()

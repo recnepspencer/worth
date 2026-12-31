@@ -221,10 +221,12 @@ impl Open {
 /// refusal's code.
 pub fn write<R>(
     session: &Session<Gov>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Gov, Edit>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Gov, Edit>) -> Result<R, Error>,
 ) -> Result<R, &'static str> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(made, _)| made)
         .map_err(|refused| refused.spec().code)

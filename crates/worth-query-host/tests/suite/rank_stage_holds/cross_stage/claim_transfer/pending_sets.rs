@@ -12,12 +12,12 @@ fn a_rewritten_request_does_not_keep_the_holders_of_its_first_parent() {
     let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
         .produce_rows::<Layout>(move |r, id, rows| {
-            let step = r.field(id, Member::BIAS)?;
-            let plan = match (r.field(id, Member::POSITION)?, step) {
+            let step = r.read_field(id, Member::BIAS)?;
+            let plan = match (r.read_field(id, Member::POSITION)?, step) {
                 (0, 0) => "q:3=old p:4=new",
                 (0, 1 | 2) => "k:1<q#1 n:2<q#2 p:4=new",
                 (1, 3) => {
-                    let frame = r.field(id, Member::FRAME)?;
+                    let frame = r.read_field(id, Member::FRAME)?;
                     let raised = has_peg(r, frame, 4)?;
                     seen.lock().unwrap().push(raised);
                     if raised {
@@ -34,7 +34,7 @@ fn a_rewritten_request_does_not_keep_the_holders_of_its_first_parent() {
         .produce_rows::<Raise>(move |r, id, rows| {
             // Editing the pegs subscribes this raise to `p`. After that only
             // the layout's own change wakes it.
-            if r.field(id, Member::PEGS)?.as_str() == "watch"
+            if r.read_field(id, Member::PEGS)?.as_str() == "watch"
                 && let Some(&stud) = watched.get()
                 && !r.exists(stud)?
             {
@@ -58,7 +58,7 @@ fn a_rewritten_request_does_not_keep_the_holders_of_its_first_parent() {
     let before = standing(&s);
     watch.set(before[&4].0).unwrap();
     // Subscribe the raise to `p`.
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.set(members[0], Member::PEGS, text("watch"))
     })
     .and_then(Acted::executed)
@@ -96,8 +96,8 @@ fn a_pending_set_keeps_its_transfer_until_the_last_rank_has_run() {
     let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |_| Footprint::Keys(vec![0]))
         .produce_rows::<Layout>(move |r, id, rows| {
-            let step = r.field(id, Member::BIAS)?;
-            let plan = match (r.field(id, Member::POSITION)?, step) {
+            let step = r.read_field(id, Member::BIAS)?;
+            let plan = match (r.read_field(id, Member::POSITION)?, step) {
                 (1, 0) => "q:3=old",
                 (1, 1) => "k:1<q#1 n:2<q#2",
                 (2, 1) => "q:4=new c:5=c d:6=d",

@@ -61,7 +61,7 @@ impl Clock for Interleave {
 }
 
 fn publish(s: &Session<Gov>, amount: i64) {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |w| {
+    s.act(Run::fresh(s.principal(), Edit {}), |w, _| {
         w.insert(Item { amount, cost: 1 })
     })
     .and_then(Acted::executed)

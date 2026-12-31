@@ -115,7 +115,7 @@ fn open(disk: &RamDisk) -> Home<Storage> {
                 .map(|id| (id, false))
                 .chain([(zone.label(), true)])
             {
-                let number = reads.field(member, Bin::NUMBER)?;
+                let number = reads.read_field(member, Bin::NUMBER)?;
                 let tag = rows.put(BinKey(member, sign), NewTag { number, size, sign })?;
                 rows.name(tag, NamePlan::birth::<TagNames>(&BinKey(member, sign)))?;
             }
@@ -133,8 +133,11 @@ fn world(disk: &RamDisk) -> (Home<Storage>, Store) {
     (home, s)
 }
 
-fn edit<T>(s: &Store, f: impl FnMut(&mut Draft<'_, Storage, Arrange>) -> Result<T, Error>) -> T {
-    s.act::<Arrange, _>(Run::Fresh, s.principal(), None, f)
+fn edit<T>(
+    s: &Store,
+    mut f: impl FnMut(&mut Draft<'_, Storage, Arrange>) -> Result<T, Error>,
+) -> T {
+    s.act(Run::fresh(s.principal(), Arrange {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -171,7 +174,7 @@ fn check(s: &Store, bins: &[Id]) -> ComponentRef<Zone> {
         assert_eq!(pin.component_of::<Zone>(id).unwrap(), Some(zone));
     }
     assert_eq!(
-        pin.produced::<ZoneCover>(&zone).unwrap(),
+        pin.output::<ZoneCover>(&zone).unwrap(),
         Some(bins.len() as u64)
     );
     zone
@@ -244,7 +247,7 @@ fn redundant_ring_cut_then_split_rejoin_and_atomic_replacement() {
     assert_eq!(old.component_of::<Zone>(ids[5]).unwrap(), Some(whole));
     edit(&s, |d| d.relate::<TransferLane>(ids[2], ids[3]));
     assert_eq!(stats().since(before).unwrap().settlement.component_joins, 1);
-    assert_eq!(s.pin().unwrap().produced::<ZoneCover>(&lost).unwrap(), None);
+    assert_eq!(s.pin().unwrap().output::<ZoneCover>(&lost).unwrap(), None);
     check(&s, &ids);
     let before = stats();
     edit(&s, |d| {
@@ -329,7 +332,7 @@ fn grounded_and_world_mounts_never_bridge_mobile_covers() {
     let size = |i| {
         s.pin()
             .unwrap()
-            .produced::<Size>(&island(i).unwrap())
+            .output::<Size>(&island(i).unwrap())
             .unwrap()
             .unwrap()
     };

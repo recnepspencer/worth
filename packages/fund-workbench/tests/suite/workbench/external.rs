@@ -1,3 +1,4 @@
+use super::valuation::quote;
 use super::*;
 use std::{
     io::{Read, Write},
@@ -25,7 +26,7 @@ fn scenario(s: &User, m: &Market) -> Result<EntityRef<Scenario>> {
         .as_bytes(),
     )?;
     let ticket = writer.commit()?;
-    Ok(s.act::<Calibrate, _>(Run::Fresh, m.book.id(), None, |d| {
+    Ok(s.act(Run::fresh(m.book, Calibrate {}), |d, _| {
         let id = d.insert(Scenario {
             book: m.book,
             calibration: None,
@@ -234,7 +235,7 @@ fn split_hedged_lot(s: &User, m: &Market) -> Result<EntityRef<Hedge>> {
         .id()?;
     let name = pin.named::<LotNames>(lot)?;
     let (hedge, _) = s
-        .act::<BookHedge, _>(Run::Fresh, m.desk.id(), None, |d| {
+        .act(Run::fresh(m.desk, BookHedge {}), |d, _| {
             d.insert(
                 NewHedge {
                     buyer: m.desk,
@@ -245,7 +246,7 @@ fn split_hedged_lot(s: &User, m: &Market) -> Result<EntityRef<Hedge>> {
             )
         })?
         .executed()?;
-    s.act::<TradeOrder, _>(Run::Fresh, target.id(), None, |d| {
+    s.act(Run::fresh(target, TradeOrder {}), |d, _| {
         d.set(
             target,
             Trade::ALLOCATION,
@@ -292,15 +293,15 @@ fn close_signed_period(
         sign(s, head, key, signoff)?,
         Acted::Replayed { .. }
     ));
-    let plan = s.preview_action(period.id(), CloseAccountingPeriod { signoff })?;
+    let plan = s.plan_action(period, CloseAccountingPeriod { signoff })?;
     assert_eq!(
         plan.deadline(),
         Some(Timestamp::from_unix_micros(9_000_000))
     );
-    first.branches().approve(plan.proposal())?;
+    first.approve(&plan)?;
     let one = close_period(s, &plan).err().ok_or("one vote")?;
     assert_eq!(one.spec().code, "AUTHZ_QUORUM_UNMET");
-    second.branches().approve(plan.proposal())?;
+    second.approve(&plan)?;
     let failure = close_period(s, &plan).err().ok_or("unexpected close")?;
     assert_eq!(failure.spec().gate_reason, Some("broken_reference"));
     assert_eq!(failure.spec().gate_subject, Some(hedge.id()));
@@ -313,14 +314,14 @@ fn close_signed_period(
         .ok_or("missing split lot")?
         .id()?;
     let pick = pin.named::<LotNames>(replacement)?;
-    s.act::<BookHedge, _>(Run::Fresh, hedge.id(), None, |d| {
+    s.act(Run::fresh(hedge, BookHedge {}), |d, _| {
         d.set(hedge, Hedge::TARGET_LOT, pick)
     })?
     .executed()?;
     close_period(s, &plan)?.executed()?;
     assert_eq!(s.pin()?.row(period)?.state, PeriodState::Closed);
     assert!(matches!(
-        s.act::<RenamePeriod, _>(Run::Fresh, period.id(), None, |d| d.set(
+        s.act(Run::fresh(period, RenamePeriod {}), |d, _| d.set(
             period,
             AccountingPeriod::NAME,
             Label::new("amended")?

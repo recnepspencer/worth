@@ -94,8 +94,8 @@ fn against(expected: i64, counted: i64) -> Verdict<i64, CountReason> {
 fn open() -> Home<Stockroom> {
     Home::<Stockroom>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce::<CheckCount>(|reads, room| {
-            let expected = reads.field(room, Room::EXPECTED)?;
-            Ok(match reads.field(room, Room::COUNTED)? {
+            let expected = reads.read_field(room, Room::EXPECTED)?;
+            Ok(match reads.read_field(room, Room::COUNTED)? {
                 _ if expected == 0 => Verdict::NotApplicable,
                 None => Verdict::Undecided(CountReason::NotCounted),
                 Some(counted) if counted < 0 => {
@@ -105,11 +105,11 @@ fn open() -> Home<Stockroom> {
             })
         })
         .produce::<CheckLot>(|reads, lot| {
-            let (_, units) = reads.reduced::<LotUnits>(&lot)?.total().unwrap();
+            let (_, units) = reads.read_reduction::<LotUnits>(&lot)?.total().unwrap();
             Ok(against(FULL_LOT, units.try_into().unwrap()))
         })
         .produce::<CheckCost>(|reads, room| {
-            Ok(Verdict::Proved(reads.field(room, Room::COST_CENTS)?))
+            Ok(Verdict::Proved(reads.read_field(room, Room::COST_CENTS)?))
         })
         .open()
         .unwrap()
@@ -118,10 +118,12 @@ fn open() -> Home<Stockroom> {
 
 fn act<R>(
     session: &Session<Stockroom>,
-    write: impl FnMut(&mut Draft<'_, Stockroom, Count>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Stockroom, Count>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     session
-        .act::<Count, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Count {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(answer, _)| answer)
 }
@@ -188,7 +190,7 @@ fn a_failing_check_saves_the_design_with_its_evidence_and_a_refusal_does_not() {
     let saved = keeper.pin().unwrap();
     assert_eq!(saved.view(bay).unwrap().counted, Some(1));
     assert_eq!(
-        saved.produced::<CheckCount>(bay).unwrap(),
+        saved.output::<CheckCount>(bay).unwrap(),
         Some(Verdict::Refuted(CountReason::Short { by: 4 }))
     );
     let refused = act(&keeper, |d| d.set(bay, Room::COUNTED, Some(-1))).unwrap_err();
@@ -308,10 +310,12 @@ mod managed_outputs {
         let home = Home::<Packing>::builder(RamMedia::new(&RamDisk::new()), config())
             .produce::<Size>(|r, bundle| Ok(r.members(&bundle)?.len() as u64))
             .produce::<CheckLot>(|r, lot| {
-                let (_, units) = r.reduced::<LotUnits>(&lot)?.total().unwrap();
+                let (_, units) = r.read_reduction::<LotUnits>(&lot)?.total().unwrap();
                 Ok(against(FULL_LOT, units.try_into().unwrap()))
             })
-            .produce::<CheckCost>(|r, room| Ok(Verdict::Proved(r.field(room, Room::COST_CENTS)?)))
+            .produce::<CheckCost>(|r, room| {
+                Ok(Verdict::Proved(r.read_field(room, Room::COST_CENTS)?))
+            })
             .produce::<Ready>(|r, bundle| {
                 let size = r.output::<Size>(&bundle)?.unwrap();
                 let lot = worth_query_decl::GroupRef::<ByLot>::new(bundle.owner(), (1,));
@@ -328,9 +332,9 @@ mod managed_outputs {
                 let Some(bundle) = r.component_of::<Bundle>(*member)? else {
                     return Ok((0, (false, false)));
                 };
-                let size = r.produced::<Size, _>(&bundle)?.unwrap();
+                let size = r.output::<Size>(&bundle)?.unwrap();
                 let lot = worth_query_decl::GroupRef::<ByLot>::new(bundle.owner(), (1,));
-                let proved = matches!(r.produced::<CheckLot, _>(&lot)?, Some(Verdict::Proved(_)));
+                let proved = matches!(r.output::<CheckLot>(&lot)?, Some(Verdict::Proved(_)));
                 assert_eq!(proved, r.check::<CheckLot>(&lot)? == CheckVerdict::Pass);
                 Ok((
                     size,
@@ -345,7 +349,7 @@ mod managed_outputs {
         let s = home.session(principal(&home, "packer", OWNER))?;
         let clerk = home.session(principal(&home, "clerk", VIEWER))?;
         let ((a, b), _) = s
-            .act::<Pack, _>(Run::Fresh, s.principal(), None, |d| {
+            .act(Run::fresh(s.principal(), Pack {}), |d, _| {
                 let owner = d.insert(room(1, None))?;
                 let a = d.insert(carton(owner, 2, 10))?;
                 let b = d.insert(carton(owner, 2, 5))?;
@@ -357,7 +361,7 @@ mod managed_outputs {
             let pin = s.pin()?;
             let bundle = pin.component_of::<Bundle>(b)?.unwrap();
             assert_eq!(
-                pin.produced::<Ready>(&bundle)?,
+                pin.output::<Ready>(&bundle)?,
                 Some(if ready { size } else { 0 })
             );
             assert_eq!(pin.once::<Inspect>(b)?, (size, (ready, true)));
@@ -372,12 +376,12 @@ mod managed_outputs {
             })
         ));
         read(2, false)?;
-        s.act::<Pack, _>(Run::Fresh, s.principal(), None, |d| {
+        s.act(Run::fresh(s.principal(), Pack {}), |d, _| {
             d.set(a, Carton::LOT, 1)
         })?
         .executed()?;
         read(2, true)?;
-        s.act::<Pack, _>(Run::Fresh, s.principal(), None, |d| {
+        s.act(Run::fresh(s.principal(), Pack {}), |d, _| {
             d.unrelate::<Tied>(a, b)
         })?
         .executed()?;

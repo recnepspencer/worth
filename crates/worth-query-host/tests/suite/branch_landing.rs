@@ -90,10 +90,12 @@ fn member(home: &Home<Depot>, name: &str, rows: &[Ability], main: &[Ability]) ->
 
 fn restock(
     session: &Session<Depot>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Depot, Restock>) -> Result<(), Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Depot, Restock>) -> Result<(), Error>,
 ) {
     session
-        .act::<Restock, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Restock {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .unwrap();
 }
@@ -105,7 +107,7 @@ fn bin(home: &Home<Depot>, session: &Session<Depot>, name: &str) -> EntityRef<Bi
         stock: Counter::new(0),
     };
     let acted = seeded(home, || {
-        session.act::<Restock, _>(Run::Fresh, session.principal(), None, |w| {
+        session.act(Run::fresh(session.principal(), Restock {}), |w, _| {
             w.insert(Bin {
                 name: fresh.name.clone(),
                 stock: Counter::new(0),

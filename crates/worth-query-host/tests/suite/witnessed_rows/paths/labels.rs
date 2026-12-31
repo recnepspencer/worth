@@ -57,7 +57,7 @@ macro_rules! probe {
             .0;
         let who = principal(&home, "builder", EDITOR);
         let s = home.session(who).unwrap();
-        s.act::<TagStep, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, TagStep {}), |d, _| {
             let container = d.insert(Container { size: 3 })?;
             let root = d.insert(Root { container })?;
             d.insert(Step {

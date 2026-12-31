@@ -119,7 +119,7 @@ impl World {
         let home = Home::<Assembled>::builder(RamMedia::new(&RamDisk::new()), config())
             .produce_paths::<PlacePaths>(move |reads, at| {
                 *paths.lock().unwrap() += 1;
-                let offset = reads.field(at.step, Step::OFFSET)?;
+                let offset = reads.read_field(at.step, Step::OFFSET)?;
                 if offset < 0 {
                     return Err(Unplaced::MissingPose.into());
                 }
@@ -133,13 +133,13 @@ impl World {
             .produce_pairs::<FindNeighbours>(move |reads, left, right| {
                 let ran = pairs.lock().unwrap().insert((left.id(), right.id()));
                 assert!(ran, "a pair ran twice in one commit");
-                let poses = [left, right].map(|end| reads.field(end, PlacedPath::POSE));
+                let poses = [left, right].map(|end| reads.read_field(end, PlacedPath::POSE));
                 let [left, right] = poses;
                 let apart = (left? - right?).abs();
                 Ok(Some(NeighbourOpen { apart }))
             })
             .produce_pairs::<ReviewPaths>(|reads, path, _| {
-                let pose = reads.field(path, PlacedPath::POSE)?;
+                let pose = reads.read_field(path, PlacedPath::POSE)?;
                 Ok(Some(ReviewedOpen { pose }))
             })
             .open()
@@ -167,10 +167,12 @@ impl World {
 
     fn edit<T>(
         &self,
-        write: impl FnMut(&mut Draft<'_, Assembled, Assemble>) -> Result<T, Error>,
+        mut write: impl FnMut(&mut Draft<'_, Assembled, Assemble>) -> Result<T, Error>,
     ) -> T {
         let who = self.author.principal();
-        let acted = self.author.act::<Assemble, _>(Run::Fresh, who, None, write);
+        let acted = self
+            .author
+            .act(Run::fresh(who, Assemble {}), |draft, _| write(draft));
         acted.and_then(Acted::executed).unwrap().0
     }
 

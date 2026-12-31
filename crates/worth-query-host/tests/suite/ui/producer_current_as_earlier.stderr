@@ -1,8 +1,8 @@
 error[E0277]: declare reads_earlier(_::FIELD) on Current for position _
   --> tests/suite/ui/producer_current_as_earlier.rs:17:29
    |
-17 |     let _ = reads.earlier().field(task, Task::COST);
-   |                             ^^^^^ unsatisfied trait bound
+17 |     let _ = reads.earlier().read_field(task, Task::COST);
+   |                             ^^^^^^^^^^ unsatisfied trait bound
    |
 help: the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<_, 8, _>>` is not implemented for `Current`
   --> tests/suite/ui/producer_current_as_earlier.rs:10:1
@@ -17,14 +17,14 @@ help: the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<_, 8, _>>` 
              worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Task, 19>>
    = note: required for `Current` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<_, 8, _>>`
    = note: required for `Current` to implement `ReadsEarlierField<_, _>`
-note: required by a bound in `worth_query_host::produce::dispatch::fields::<impl EarlierReads<'_, C>>::field`
+note: required by a bound in `worth_query_host::produce::dispatch::fields::<impl EarlierReads<'_, C>>::read_field`
   --> src/produce/dispatch/fields.rs
    |
-   |     pub fn field<E: WorthEntity, T: FieldType, const I: u16>(
-   |            ----- required by a bound in this associated function
+   |     pub fn read_field<E: WorthEntity, T: FieldType, const I: u16>(
+   |            ---------- required by a bound in this associated function
 ...
    |         C: d::ReadsEarlierField<E, I>,
-   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::produce::dispatch::fields::<impl EarlierReads<'_, C>>::field`
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::produce::dispatch::fields::<impl EarlierReads<'_, C>>::read_field`
 
 error[E0277]: declare reads_earlier(_::FIELD) on Current for presence
   --> tests/suite/ui/producer_current_as_earlier.rs:18:36

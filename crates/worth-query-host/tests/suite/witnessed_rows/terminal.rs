@@ -139,12 +139,12 @@ fn open(disk: &RamDisk, runs: &Arc<Mutex<Runs>>) -> Home<Tree> {
     Home::<Tree>::builder(RamMedia::new(disk), config())
         .produce_paths::<Place>(move |reads, at| {
             paths.lock().unwrap().paths += 1;
-            let offset = reads.field(at.step, Step::OFFSET)?;
+            let offset = reads.read_field(at.step, Step::OFFSET)?;
             if offset < 0 {
                 return Err(Unplaced::UnknownOffset.into());
             }
             let below = reads
-                .field(at.root, Root::SUBSTITUTE)?
+                .read_field(at.root, Root::SUBSTITUTE)?
                 .map_or(Below::Stop, Below::Substituted);
             Ok(Some(Reached {
                 row: PathOpen { offset },
@@ -154,12 +154,12 @@ fn open(disk: &RamDisk, runs: &Arc<Mutex<Runs>>) -> Home<Tree> {
         .produce_pairs::<Show>(move |reads, _, path| {
             views.lock().unwrap().views += 1;
             Ok(Some(ShownOpen {
-                offset: reads.field(path, Path::OFFSET)?,
+                offset: reads.read_field(path, Path::OFFSET)?,
             }))
         })
         .produce_pairs::<List>(move |reads, path, child| {
-            let offset = reads.field(path, Path::OFFSET)?;
-            let value = reads.field(child, Child::VALUE)?;
+            let offset = reads.read_field(path, Path::OFFSET)?;
+            let value = reads.read_field(child, Child::VALUE)?;
             entries.lock().unwrap().entries.push((offset, value));
             Ok(Some(EntryOpen {
                 value: offset + value,
@@ -183,9 +183,9 @@ fn open(disk: &RamDisk, runs: &Arc<Mutex<Runs>>) -> Home<Tree> {
 
 fn edit<T>(
     s: &Session<Tree>,
-    write: impl FnMut(&mut Draft<'_, Tree, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Tree, Edit>) -> Result<T, Error>,
 ) -> T {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, write)
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| write(draft))
         .unwrap()
         .executed()
         .unwrap()

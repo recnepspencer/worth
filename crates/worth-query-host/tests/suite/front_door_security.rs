@@ -36,7 +36,7 @@ fn world(deleted: bool) -> World {
         .session(principal(&home, "editor", &abilities))
         .unwrap();
     let ((part, vault), _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             let vault = Vault {
                 label: text("v"),
                 pin: None,
@@ -50,7 +50,7 @@ fn world(deleted: bool) -> World {
     let feature = editor.branches().create("feature").unwrap();
     editor.branches().switch(feature).unwrap();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(super::fixture::part("nut", 2, 2))
         })
         .and_then(Acted::executed)
@@ -58,7 +58,7 @@ fn world(deleted: bool) -> World {
     editor.branches().switch(MAIN).unwrap();
     if deleted {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.delete(part)?;
                 w.delete(vault)
             })
@@ -142,7 +142,7 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
         FrontDoorOp::Subscribe => outcome(session.changes()),
         FrontDoorOp::Act => outcome(
             session
-                .act::<Edit, _>(Run::Fresh, part.id(), None, |w| w.set(part, Part::X, 9))
+                .act(Run::fresh(part, Edit {}), |w, _| w.set(part, Part::X, 9))
                 .and_then(Acted::executed),
         ),
         FrontDoorOp::Transition => outcome(home.with_program_transition(
@@ -150,15 +150,13 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
             MAIN,
             |w| w.set(part, Part::X, 9),
         )),
-        FrontDoorOp::KeyedRun => outcome(session.act::<Edit, _>(
-            Run::Keyed {
-                key: RunKey::unbounded([1; 32]),
-                request: [2; 32],
-            },
-            session.principal(),
-            None,
-            |w| w.set(part, Part::X, 9),
-        )),
+        FrontDoorOp::KeyedRun => outcome(
+            session.act(
+                Run::fresh(session.principal(), Edit {})
+                    .with_request_key(RunKey::unbounded([1; 32]).with_request([2; 32])),
+                |w, _| w.set(part, Part::X, 9),
+            ),
+        ),
         FrontDoorOp::HomeRows => {
             outcome(session.record::<Unit>(&[worth_query_decl::Value::text("mm")]))
         }

@@ -28,9 +28,7 @@ fn backup_inspection_and_isolated_restore_preserve_129_released_tags() {
         let pin = session.pin().unwrap();
         for &root in &roots {
             assert_eq!(
-                run(&pin, |w| home
-                    .memo_writer()
-                    .fold_persisted::<Mass>(&pin, w, root)),
+                run(&pin, |w| home.memo_writer().persist_fold::<Mass>(w, root)),
                 Reduced::Complete(Grams(7))
             );
         }
@@ -53,7 +51,7 @@ fn backup_inspection_and_isolated_restore_preserve_129_released_tags() {
         assert_eq!(restored.commit(), report.prefix.main_head);
         let mut tags = 0;
         for root in roots {
-            let word = restored.released::<Policy>(root).unwrap().unwrap();
+            let word = restored.released_fold::<Policy>(root).unwrap().unwrap();
             assert_eq!(
                 worth_query_decl::encode_column(&word)
                     .unwrap()
@@ -64,7 +62,7 @@ fn backup_inspection_and_isolated_restore_preserve_129_released_tags() {
             );
             tags += word.inherited.count_ones();
             assert_eq!(
-                run(&restored, |w| restored.folded::<Mass>(w, root)),
+                run(&restored, |w| w.fold::<Mass>(root)),
                 Reduced::Complete(Grams(7))
             );
         }
@@ -104,7 +102,7 @@ fn hidden_parts_and_lines_leave_the_reader_and_its_work_ledger_alone() {
         let mut shipping = reader.live_fold::<Shipping>(root).unwrap();
         let before = reader.pin().unwrap();
         assert_eq!(
-            run(&before, |w| shipping.poll(w)),
+            run(&before, |w| shipping.poll(w.work())),
             Frame::Reset(Reduced::Complete(Grams(13)))
         );
         edit(&editor, |d| {
@@ -121,11 +119,11 @@ fn hidden_parts_and_lines_leave_the_reader_and_its_work_ledger_alone() {
         let job = pin
             .compute_job(budget(100000, 10000000), stop.token())
             .unwrap();
-        let (answer, ledger) = job.run(|j| pin.folded::<Mass>(j.work(), root)).unwrap();
+        let (answer, ledger) = job.run(|j| j.fold::<Mass>(root)).unwrap();
         assert_eq!(answer, Reduced::Complete(Grams(13)));
         // Two nodes, one line and two evaluations, whatever is hidden.
         assert_eq!(ledger.work_units(), 5);
-        let (withheld, spent) = job.run(|j| pin.folded::<Shipping>(j.work(), root)).unwrap();
+        let (withheld, spent) = job.run(|j| j.fold::<Shipping>(root)).unwrap();
         let hidden = count > 0;
         assert_eq!(
             withheld,
@@ -136,7 +134,7 @@ fn hidden_parts_and_lines_leave_the_reader_and_its_work_ledger_alone() {
             }
         );
         assert_eq!(
-            run(&pin, |w| shipping.poll(w)),
+            run(&pin, |w| shipping.poll(w.work())),
             if hidden {
                 Frame::Delta(Reduced::Undisclosed)
             } else {
@@ -167,7 +165,7 @@ fn withheld_field_absorbs_upward_and_the_owner_still_sees_it() {
     });
     let seen = |s: &Session<Kits>| {
         let pin = s.pin().unwrap();
-        run(&pin, |w| pin.folded::<Flags>(w, root))
+        run(&pin, |w| w.fold::<Flags>(root))
     };
     assert_eq!(
         seen(&editor),
@@ -197,7 +195,7 @@ fn equal_child_answer_stops_the_wave_and_rewired_line_wakes_its_reader() {
     let mut watch = session.live_fold::<Mass>(root).unwrap();
     let mut poll = || {
         let pin = session.pin().unwrap();
-        run(&pin, |w| watch.poll(w))
+        run(&pin, |w| watch.poll(w.work()))
     };
     assert_eq!(poll(), Frame::Reset(Reduced::Complete(Grams(5))));
     let before = home.memo_stats().unwrap().misses;
@@ -222,7 +220,7 @@ fn equal_child_answer_stops_the_wave_and_rewired_line_wakes_its_reader() {
         ))
     );
     assert_eq!(
-        run(&pin, |w| watch.poll(w)),
+        run(&pin, |w| watch.poll(w.work())),
         Frame::Delta(Reduced::Complete(Grams(62)))
     );
 }
@@ -255,7 +253,11 @@ fn merged_branches_refold_to_the_cold_answer_and_refuse_a_joint_cycle() {
         .unwrap();
     assert_eq!(mass(&session, root), Reduced::Complete(Grams(24)));
     assert_eq!(
-        session.pin().unwrap().released::<Policy>(root).unwrap(),
+        session
+            .pin()
+            .unwrap()
+            .released_fold::<Policy>(root)
+            .unwrap(),
         Some(Word {
             own: 0,
             inherited: 5
@@ -272,7 +274,7 @@ fn merged_branches_refold_to_the_cold_answer_and_refuse_a_joint_cycle() {
     session.branches().switch(MAIN).unwrap();
     let head = session.pin().unwrap().commit();
     let cycle = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), Edit {}), |d, _| {
             d.relate_identified(spare, root, Line { quantity: 1 })
         })
         .and_then(Acted::executed);
@@ -289,7 +291,11 @@ fn merged_branches_refold_to_the_cold_answer_and_refuse_a_joint_cycle() {
     );
     assert_eq!(session.pin().unwrap().commit(), head);
     assert_eq!(
-        session.pin().unwrap().released::<Policy>(extra).unwrap(),
+        session
+            .pin()
+            .unwrap()
+            .released_fold::<Policy>(extra)
+            .unwrap(),
         None
     );
 

@@ -109,7 +109,7 @@ pub fn count_parts(
         Count::Cost(id) => x(c.field(*id, Part::COST)?.present().unwrap_or_default()),
         Count::Exists(id) => u64::from(c.exists(*id)?),
         Count::SumX(ids) => ids.iter().try_fold(0, |sum, id| {
-            let seen = c.find(*id)?.map_or(0, |part| x(part.x));
+            let seen = c.get_view(*id)?.map_or(0, |part| x(part.x));
             Ok::<_, worth_query_host::Error>(sum + seen)
         })?,
         Count::Slots(from, to) => {

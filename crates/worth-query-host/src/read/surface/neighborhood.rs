@@ -31,3 +31,23 @@ macro_rules! neighborhood {
     };
 }
 pub(super) use neighborhood;
+
+macro_rules! pairs {
+    ($method:ident, $side:ident, $limit:expr $(, $clearance:ident)?) => {
+        /// Read pairs incident on the selected endpoint, including any coverage gaps.
+        fn $method<W: WorthPairProducer>(
+            &self,
+            end: EndRef<W::$side>,
+            $($clearance: f64,)?
+        ) -> Result<SettledPage<W::Row>, Error>
+        where
+            P: Declares<PairProducer, W>,
+        {
+            let asked = PairsOf::new::<W>(Side::$side, end.to_value()?, $limit)?;
+            self.snapshot()
+                .inner
+                .paired::<W>(&asked, &mut PageRoutes::default())
+        }
+    };
+}
+pub(super) use pairs;

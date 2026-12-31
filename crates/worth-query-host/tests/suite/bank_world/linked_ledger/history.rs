@@ -6,7 +6,7 @@ fn a_branch_dispute_cannot_silently_detach_a_posted_invoice() {
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let ((book, invoice, payment), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let book = d.insert(Book { year: 2026 })?;
             Ok((
                 book,
@@ -27,14 +27,14 @@ fn a_branch_dispute_cannot_silently_detach_a_posted_invoice() {
     let branches = s.branches();
     let dispute = branches.create("dispute").unwrap();
     branches.switch(dispute).unwrap();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.delete(invoice)?;
         d.set(payment, Payment::ACTIVE, false)
     })
     .unwrap();
     branches.switch(worth_query_host::MAIN).unwrap();
     let (posted, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Payment {
                 book,
                 number: 1,
@@ -68,14 +68,16 @@ fn cyclic_settlement_survives_history_moves_and_cold_replay() {
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let (book, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| d.insert(Book { year: 2026 }))
+        .act(Run::fresh(who, Edit {}), |d, _| {
+            d.insert(Book { year: 2026 })
+        })
         .and_then(Acted::executed)
         .unwrap();
     let branches = s.branches();
     let draft = branches.create("post").unwrap();
     let pick = branches.create("pick").unwrap();
     branches.switch(draft).unwrap();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.insert(Invoice {
             book,
             number: 7,

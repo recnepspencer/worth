@@ -6,7 +6,7 @@ fn a_keeper_moves_between_keys_without_moving_its_cyclic_references() {
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let ((invoice, payment), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let book = d.insert(Book { year: 2026 })?;
             let invoice = d.insert(Invoice {
                 book,
@@ -26,7 +26,7 @@ fn a_keeper_moves_between_keys_without_moving_its_cyclic_references() {
     let id = before.query(Entries).unwrap().rows()[0].id().unwrap();
     let name = before.name_of(id.id()).unwrap().unwrap();
     let settlement = before.row(id).unwrap().payment;
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.set(invoice, Invoice::NUMBER, 2)?;
         d.set(payment, Payment::NUMBER, 2)
     })
@@ -37,7 +37,7 @@ fn a_keeper_moves_between_keys_without_moving_its_cyclic_references() {
     assert_eq!(after.name_of(id.id()).unwrap(), Some(name));
     assert_eq!(after.row(settlement).unwrap().entry, id);
     assert!(after.edge::<SettledBy>(id, settlement).unwrap());
-    let stale = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    let stale = s.act(Run::fresh(who, Edit {}), |d, _| {
         d.set(payment, Payment::NUMBER, 1)
     });
     assert!(
@@ -51,7 +51,7 @@ fn rename_and_refill(mutual: bool, allocation: [u64; 2]) -> (bool, Result<(), Er
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let (mut pairs, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let book = d.insert(Book { year: 2026 })?;
             let mut pairs = Vec::new();
             for number in allocation {
@@ -83,7 +83,7 @@ fn rename_and_refill(mutual: bool, allocation: [u64; 2]) -> (bool, Result<(), Er
         .collect();
     assert_eq!(old.len(), 2);
     let moved = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             for &(number, invoice, payment) in &pairs {
                 let target = if number == 1 || mutual { number + 1 } else { 1 };
                 d.set(invoice, Invoice::NUMBER, target)?;

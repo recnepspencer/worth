@@ -143,10 +143,10 @@ pub fn ask(jobs: &JobHost<Desk>,
     artifact: EntityRef<Artifact>,
     options: JobOptions,
 ) -> Result<JobId, Error> {
-    d.ask::<Approval>(artifact)?;
-    let pages = d.ask::<Answer>(artifact)?;
+    d.request_answer::<Approval>(artifact)?;
+    let pages = d.request_answer::<Answer>(artifact)?;
     jobs.dispatch::<Render>(d, &pages, options)?;
-    let count = d.ask::<Count>(artifact)?;
+    let count = d.request_answer::<Count>(artifact)?;
     jobs.dispatch::<Tally>(d, &count, options)
 }
 

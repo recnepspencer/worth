@@ -34,15 +34,20 @@ fn a_deleted_shelf_lands_without_the_links_its_producer_gave_it() {
     ] {
         let (home, _) = Home::<Anchors>::builder(RamMedia::new(&RamDisk::new()), config())
             .produce_rows::<Settle>(|r, id, rows| {
-                let warehouse = r.field(id, Shelf::WAREHOUSE)?;
+                let warehouse = r.read_field(id, Shelf::WAREHOUSE)?;
                 rows.link::<RestsIn>(id.into(), warehouse.into())?;
-                Ok(stow(rows, 0, r.field(id, Shelf::PARCELS)?.as_str(), false)?)
+                Ok(stow(
+                    rows,
+                    0,
+                    r.read_field(id, Shelf::PARCELS)?.as_str(),
+                    false,
+                )?)
             })
             .open()
             .unwrap();
         let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
         let (warehouse, shelf) = s
-            .act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| {
+            .act(Run::fresh(s.principal(), Arrange {}), |d, _| {
                 let warehouse = d.insert(Warehouse { revision: 0 })?;
                 let shelf = d.insert(Shelf {
                     warehouse,
@@ -63,18 +68,22 @@ fn a_deleted_shelf_lands_without_the_links_its_producer_gave_it() {
         if gesture {
             let gesture = s.begin_gesture().unwrap();
             gesture
-                .act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| d.delete(shelf))
+                .act(Run::fresh(s.principal(), Arrange {}), |d, _| {
+                    d.delete(shelf)
+                })
                 .and_then(Acted::executed)
                 .unwrap();
             gesture.adopt().unwrap();
         } else {
             let draft = s.branches().create("draft").unwrap();
             s.branches().switch(draft).unwrap();
-            s.act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| d.delete(shelf))
-                .and_then(Acted::executed)
-                .unwrap();
+            s.act(Run::fresh(s.principal(), Arrange {}), |d, _| {
+                d.delete(shelf)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
             s.branches().switch(MAIN).unwrap();
-            s.act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| {
+            s.act(Run::fresh(s.principal(), Arrange {}), |d, _| {
                 d.set(warehouse, Warehouse::REVISION, 1)
             })
             .and_then(Acted::executed)

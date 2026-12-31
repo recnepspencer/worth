@@ -31,15 +31,15 @@ fn unindexed_spans_follow_downward_reorders_and_value_edits() {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
         .produce_rows::<Split>(|r, id, rows| {
-            let start = r.field(id, Booking::START)?;
+            let start = r.read_field(id, Booking::START)?;
             let label = start as u64;
             let span = rows.put(
                 Ordinal(0),
                 NewSpan {
                     start,
-                    end: r.field(id, Booking::END)?,
+                    end: r.read_field(id, Booking::END)?,
                     label,
-                    area: r.field(id, Booking::AREA)?,
+                    area: r.read_field(id, Booking::AREA)?,
                 },
             )?;
             rows.link::<HasSpan>(id.into(), span.into())?;
@@ -48,7 +48,7 @@ fn unindexed_spans_follow_downward_reorders_and_value_edits() {
         .produce::<Check>(|r, id| {
             let mut total = 0;
             for span in r.outgoing::<HasSpan>(id)? {
-                total += r.field(span, Span::LABEL)?;
+                total += r.read_field(span, Span::LABEL)?;
             }
             Ok(total)
         })
@@ -58,7 +58,7 @@ fn unindexed_spans_follow_downward_reorders_and_value_edits() {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let (id, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -67,15 +67,19 @@ fn unindexed_spans_follow_downward_reorders_and_value_edits() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let checked = || s.pin().unwrap().produced::<Check>(id).unwrap();
+    let checked = || s.pin().unwrap().output::<Check>(id).unwrap();
     assert_eq!(checked(), Some(7));
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(id, Booking::POSITION, 1))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(id, Booking::POSITION, 1)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     assert_eq!(checked(), Some(7));
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(id, Booking::START, 9))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(id, Booking::START, 9)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     assert_eq!(checked(), Some(9));
 }
 
@@ -112,7 +116,7 @@ fn only_earlier_bookings_supply_assignments_through_unindexed_spans() {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
         .produce::<Count>(|r, id| {
-            if r.field(id, Booking::MARKER)? {
+            if r.read_field(id, Booking::MARKER)? {
                 return Ok(r.outgoing::<HasSpan>(id)?.len() as u64);
             }
             let mut count = 0;
@@ -124,15 +128,15 @@ fn only_earlier_bookings_supply_assignments_through_unindexed_spans() {
             Ok(count)
         })
         .produce_rows::<Allocate>(|r, id, rows| {
-            let track = r.field(id, Booking::TRACK)?;
-            let label = r.field(id, Booking::POSITION)?;
+            let track = r.read_field(id, Booking::TRACK)?;
+            let label = r.read_field(id, Booking::POSITION)?;
             let span = rows.put(
                 Ordinal(0),
                 NewSpan {
-                    start: r.field(id, Booking::START)?,
-                    end: r.field(id, Booking::END)?,
+                    start: r.read_field(id, Booking::START)?,
+                    end: r.read_field(id, Booking::END)?,
                     label,
-                    area: r.field(id, Booking::AREA)?,
+                    area: r.read_field(id, Booking::AREA)?,
                 },
             )?;
             rows.link::<HasSpan>(id.into(), span.clone().into())?;
@@ -146,7 +150,7 @@ fn only_earlier_bookings_supply_assignments_through_unindexed_spans() {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let ((first, second), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -158,11 +162,11 @@ fn only_earlier_bookings_supply_assignments_through_unindexed_spans() {
         .and_then(Acted::executed)
         .unwrap();
     let before = s.pin().unwrap();
-    assert_eq!(before.produced::<Count>(first).unwrap(), Some(0));
-    assert_eq!(before.produced::<Count>(second).unwrap(), Some(1));
+    assert_eq!(before.output::<Count>(first).unwrap(), Some(0));
+    assert_eq!(before.output::<Count>(second).unwrap(), Some(1));
 
     // The booking side of HasSpan is not the writer's local span anchor.
-    let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    let result = s.act(Run::fresh(who, Edit {}), |d, _| {
         d.set(second, Booking::MARKER, true)
     });
     assert!(

@@ -319,7 +319,7 @@ impl<C> EarlierReads<'_, C> {
     }
     pub fn output<P: SettledProducer>(
         &mut self,
-        id: impl d::SubjectAddress<Subject = P::Subject>,
+        id: impl d::SubjectRef<P, d::Producer, Subject = P::Subject>,
     ) -> Result<Option<P::Output>, ProducerStop>
     where
         C: d::UsesEarlier<P>,

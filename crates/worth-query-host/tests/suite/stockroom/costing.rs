@@ -34,7 +34,7 @@ fn a_folded_question_matches_the_cold_diamond() {
             .recipe::<KitQuote>(|c, id| Ok(answered(c.ask::<LandedCost>(id)?) * 2))
             .recipe::<LandedCost>(|c, id| Ok(answered(c.ask::<FreightBand>(id)?) + 10))
             .recipe::<FreightBand>(move |c, &id| {
-                let Reduced::Complete(Grams(grams)) = c.folded::<Mass>(id)? else {
+                let Reduced::Complete(Grams(grams)) = c.fold::<Mass>(id)? else {
                     return Err(worth_query_host::Error::NotFound(id.id()).into());
                 };
                 record.lock().unwrap().push(grams);
@@ -48,7 +48,7 @@ fn a_folded_question_matches_the_cold_diamond() {
     let who = principal(&home, "packer", OWNER);
     let s = home.session(who).unwrap();
     let ((root, leaf), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let item = |tare| Item {
                 tare,
                 note: 0,
@@ -99,9 +99,11 @@ fn a_folded_question_matches_the_cold_diamond() {
         (1, 20, [1, 0, 0]),
     ] {
         if prices.len() > 1 {
-            s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(leaf, Item::TARE, tare))
-                .and_then(Acted::executed)
-                .unwrap();
+            s.act(Run::fresh(who, Edit {}), |d, _| {
+                d.set(leaf, Item::TARE, tare)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
         }
         let before = sample();
         assert_eq!(

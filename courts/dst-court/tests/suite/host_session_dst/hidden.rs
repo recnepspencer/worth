@@ -51,7 +51,7 @@ pub fn align_merge(twins: &[World], plan: &Plan) {
 }
 
 fn book(bob: &Session<Vault>, amount: i64) -> Result<worth_query_decl::EntityRef<Ledger>, Error> {
-    bob.act::<Edit, _>(Run::Fresh, bob.principal(), None, |w| {
+    bob.act(Run::fresh(bob.principal(), Edit {}), |w, _| {
         w.insert(Ledger { amount })
     })
     .and_then(Acted::executed)
@@ -110,7 +110,7 @@ impl Hidden {
             Self::Book { amount } => book(bob, amount).map(|_| ()),
             Self::Unbook { amount } => {
                 let line = book(bob, amount)?;
-                (bob.act::<Edit, _>(Run::Fresh, bob.principal(), None, |w| w.delete(line))
+                (bob.act(Run::fresh(bob.principal(), Edit {}), |w, _| w.delete(line))
                     .and_then(Acted::executed))
                 .map(|_| ())
             }
@@ -158,14 +158,10 @@ impl Hidden {
             Self::Keyed { at } => {
                 let mut raw = [0xB0; 32];
                 raw[..8].copy_from_slice(&at.to_be_bytes());
-                (bob.act::<Edit, _>(
-                    Run::Keyed {
-                        key: RunKey::unbounded(raw),
-                        request: raw,
-                    },
-                    bob.principal(),
-                    None,
-                    |w| w.insert(Ledger { amount: 1 }).map(|_| ()),
+                (bob.act(
+                    Run::fresh(bob.principal(), Edit {})
+                        .with_request_key(RunKey::unbounded(raw).with_request(raw)),
+                    |w, _| w.insert(Ledger { amount: 1 }).map(|_| ()),
                 ))
                 .map(|_| ())
             }
@@ -184,7 +180,7 @@ fn edit_costs(
     // across draws and neither can match the original by accident.
     let edit = |world: &World, twin: usize, value| {
         let bob = &world.auditor;
-        bob.act::<Edit, _>(Run::Fresh, bob.principal(), None, |w| {
+        bob.act(Run::fresh(bob.principal(), Edit {}), |w, _| {
             w.set(plan.doc(doc, twin), Doc::COST, value)
         })
         .and_then(Acted::executed)

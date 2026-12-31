@@ -148,7 +148,7 @@ fn lexicon() -> (Home<Lexicon>, Session<Lexicon>, Session<Lexicon>) {
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let rows = TEXTS.iter().zip(RANKS.iter().cycle());
     editor
-        .act::<WriteWords, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), WriteWords {}), |w, _| {
             for (word, rank) in rows.clone() {
                 w.insert(Word {
                     keyed: text(word),
@@ -177,7 +177,9 @@ fn lexicon() -> (Home<Lexicon>, Session<Lexicon>, Session<Lexicon>) {
             w.insert(row).map(drop)
         };
         editor
-            .act::<WriteWords, _>(Run::Fresh, editor.principal(), None, row)
+            .act(Run::fresh(editor.principal(), WriteWords {}), |draft, _| {
+                row(draft)
+            })
             .and_then(Acted::executed)
             .unwrap();
     }
@@ -353,7 +355,7 @@ fn a_prefix_answer_follows_edits_across_its_boundary() {
     let moved = *before.iter().next().unwrap();
     let id = worth_query_decl::EntityRef::<Word>::new(moved).unwrap();
     editor
-        .act::<WriteWords, _>(Run::Fresh, moved, None, |w| {
+        .act(Run::fresh(moved, WriteWords {}), |w, _| {
             w.set(id, Word::KEYED, text("b"))?;
             w.set(id, Word::PLAIN, text("b"))
         })

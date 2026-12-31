@@ -53,7 +53,7 @@ worth_program! {
 fn open(disk: &RamDisk, shuffled: bool) -> Home<Lending> {
     Home::<Lending>::builder(RamMedia::new(disk), config())
         .produce_rows::<Schedule>(move |reads, loan, rows| {
-            let months = reads.field(loan, Loan::MONTHS)?;
+            let months = reads.read_field(loan, Loan::MONTHS)?;
             let mut order: Vec<_> = (0..months).collect();
             if shuffled {
                 order.sort_by_key(|m| m.reverse_bits());
@@ -87,7 +87,7 @@ fn ring(months: u64, shuffled: bool) -> (ApprovalDigest, Vec<EntityRef<Instalmen
     let fork = branches.create("schedule").unwrap();
     branches.switch(fork).unwrap();
     let (loan, _) = session
-        .act::<Issue, _>(Run::Fresh, who, None, |d| d.insert(Loan { months }))
+        .act(Run::fresh(who, Issue {}), |d, _| d.insert(Loan { months }))
         .and_then(Acted::executed)
         .unwrap();
     let pin = session.pin().unwrap();
@@ -101,7 +101,7 @@ fn ring(months: u64, shuffled: bool) -> (ApprovalDigest, Vec<EntityRef<Instalmen
     assert_eq!(ids.len(), usize::try_from(months).unwrap());
     for (i, &id) in ids.iter().enumerate() {
         let next = ids[(i + 1) % ids.len()];
-        let row = pin.get(id).unwrap().unwrap();
+        let row = pin.get_row(id).unwrap().unwrap();
         assert_eq!((row.loan, row.month, row.next), (loan, i as u64, next));
         assert!(pin.edge::<Next>(id, next).unwrap());
         let reverse = pin.neighbors_in::<Next>(next, 2).unwrap();
@@ -128,7 +128,7 @@ fn a_recyclable_loan_cannot_supply_the_life_of_a_target() {
     let session = home.session(who).unwrap();
     let before = session.pin().unwrap().commit();
     let result = session
-        .act::<Issue, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Issue {}), |d, _| {
             d.insert_keyed(b"loan", Loan { months: 1 })
         })
         .and_then(Acted::executed);
@@ -156,7 +156,9 @@ fn unresolved_forward_target_refuses_the_whole_batch() {
     let session = home.session(who).unwrap();
     let before = session.pin().unwrap().commit();
     let error = session
-        .act::<Issue, _>(Run::Fresh, who, None, |d| d.insert(Loan { months: 2 }))
+        .act(Run::fresh(who, Issue {}), |d, _| {
+            d.insert(Loan { months: 2 })
+        })
         .and_then(Acted::executed)
         .err()
         .unwrap();
@@ -218,7 +220,9 @@ fn put_and_target_reject_another_live_loans_key_even_if_caught() {
         let session = home.session(who).unwrap();
         let issue = || {
             session
-                .act::<Issue, _>(Run::Fresh, who, None, |d| d.insert(Loan { months: 1 }))
+                .act(Run::fresh(who, Issue {}), |d, _| {
+                    d.insert(Loan { months: 1 })
+                })
                 .and_then(Acted::executed)
         };
         let (first, _) = issue().unwrap();

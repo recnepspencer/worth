@@ -57,7 +57,7 @@ fn shared(home: &Home<SharedDrive>) -> (EntityId, EntityId, EntityRef<Folder>, E
     );
     let writer = home.session(editor).unwrap();
     let ((folder, doc), _) = writer
-        .act::<Share, _>(Run::Fresh, editor, None, |w| {
+        .act(Run::fresh(editor, Share {}), |w, _| {
             let folder = w.insert(Folder {
                 label: text("part"),
             })?;
@@ -85,7 +85,7 @@ fn shared(home: &Home<SharedDrive>) -> (EntityId, EntityId, EntityRef<Folder>, E
 fn reference(home: &Home<SharedDrive>, editor: EntityId, folder: EntityRef<Folder>, linked: bool) {
     let writer = home.session(editor).unwrap();
     let (hidden, _) = writer
-        .act::<Share, _>(Run::Fresh, editor, None, |w| {
+        .act(Run::fresh(editor, Share {}), |w, _| {
             let hidden = w.in_scope(INTERNAL).insert(Doc { size: 42 })?;
             if linked {
                 w.relate::<References>(hidden, folder)?;
@@ -149,7 +149,7 @@ fn a_persisted_read_survives_a_reference_but_expires_on_unfiling() {
     assert_eq!(read(&home), (7, 0));
     home.session(editor)
         .unwrap()
-        .act::<Share, _>(Run::Fresh, editor, None, |w| {
+        .act(Run::fresh(editor, Share {}), |w, _| {
             w.unrelate::<FiledIn>(doc, folder)
         })
         .and_then(Acted::executed)

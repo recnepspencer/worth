@@ -11,7 +11,7 @@ use worth_query_decl::{
 use worth_query_host::{
     Acted, BackupArchive, BackupRequest, CancellationSource, ConflictKind, CursorKey,
     DirectoryMode, Draft, Error, Frame, GrantTarget, Home, HomeBuilder, HomeConfig, HomeId,
-    PinnedSnapshot, RamDisk, RamMedia, RecoveryLimits, Run, Session, Work, MAIN,
+    PinnedSnapshot, RamDisk, RamMedia, RecoveryLimits, Run, Session, MAIN,
 };
 use worth_value::GraphBreach;
 
@@ -154,20 +154,26 @@ fn item(tare: u64, tags: u32) -> Item {
 fn builder(disk: &RamDisk) -> HomeBuilder<Kits> {
     Home::<Kits>::builder(RamMedia::new(disk), config()).fold::<Policy>()
 }
-fn edit<T>(s: &Session<Kits>, f: impl FnMut(&mut Draft<'_, Kits, Edit>) -> Result<T, Error>) -> T {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, f)
+fn edit<T>(
+    s: &Session<Kits>,
+    mut f: impl FnMut(&mut Draft<'_, Kits, Edit>) -> Result<T, Error>,
+) -> T {
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0
 }
 fn mass(s: &Session<Kits>, root: EntityRef<Item>) -> Reduced<Grams> {
     let pin = s.pin().unwrap();
-    run(&pin, |w| pin.folded::<Mass>(w, root))
+    run(&pin, |w| w.fold::<Mass>(root))
 }
-fn run<T>(pin: &PinnedSnapshot<Kits>, read: impl FnOnce(&Work) -> Result<T, Error>) -> T {
+fn run<T>(
+    pin: &PinnedSnapshot<Kits>,
+    read: impl FnOnce(&worth_query_host::JobContext<'_, Kits>) -> Result<T, Error>,
+) -> T {
     pin.compute_job(budget(100000, 10000000), CancellationSource::new().token())
         .unwrap()
-        .run(|job| read(job.work()))
+        .run(|job| read(job))
         .unwrap()
         .0
 }
@@ -207,7 +213,7 @@ fn deep_diamond_defers_publication_until_all_work_succeeds_and_reuses_cold_answe
             .compute_job(budget(191, 10000000), stop.token())
             .unwrap();
         let error = job
-            .run(|j| writer.fold_persisted::<Mass>(&pin, j.work(), root))
+            .run(|j| writer.persist_fold::<Mass>(j, root))
             .unwrap_err();
         assert_eq!(
             error.interruption(),
@@ -218,7 +224,7 @@ fn deep_diamond_defers_publication_until_all_work_succeeds_and_reuses_cold_answe
         assert_eq!(home.memo_stats().unwrap().resident, 0);
         stop.cancel();
         assert_eq!(
-            job.run(|j| writer.fold_persisted::<Mass>(&pin, j.work(), root))
+            job.run(|j| writer.persist_fold::<Mass>(j, root))
                 .unwrap_err()
                 .interruption(),
             Some(worth_query_host::Stop::Execution(
@@ -228,12 +234,12 @@ fn deep_diamond_defers_publication_until_all_work_succeeds_and_reuses_cold_answe
         assert_eq!(home.memo_stats().unwrap().resident, 0);
         let before = home.memo_stats().unwrap();
         assert_eq!(
-            run(&pin, |w| writer.fold_persisted::<Mass>(&pin, w, root)),
+            run(&pin, |w| writer.persist_fold::<Mass>(w, root)),
             Reduced::Complete(Grams(31))
         );
         assert_eq!(home.memo_stats().unwrap().misses - before.misses, 64);
         assert_eq!(
-            pin.released::<Policy>(root).unwrap(),
+            pin.released_fold::<Policy>(root).unwrap(),
             Some(Word {
                 own: 0,
                 inherited: 4
@@ -258,11 +264,17 @@ fn deep_diamond_defers_publication_until_all_work_succeeds_and_reuses_cold_answe
     refold();
     assert_eq!(home.memo_stats().unwrap().misses, 0);
     assert_eq!(home.memo_stats().unwrap().hits, 64);
-    assert_eq!(pin.released::<Policy>(root).unwrap().unwrap().inherited, 4);
+    assert_eq!(
+        pin.released_fold::<Policy>(root)
+            .unwrap()
+            .unwrap()
+            .inherited,
+        4
+    );
     edit(&session, |d| d.set(leaf, Item::NOTE, 9));
     let next = session.pin().unwrap();
     assert_eq!(
-        run(&next, |w| next.folded::<Mass>(w, root)),
+        run(&next, |w| w.fold::<Mass>(root)),
         Reduced::Complete(Grams(31))
     );
     assert_eq!(home.memo_stats().unwrap().misses, 0);
@@ -303,11 +315,11 @@ fn hidden_targets_only_change_declared_answers_and_public_wakes() {
     let mut shipping = reader.live_fold::<Shipping>(root).unwrap();
     let p = reader.pin().unwrap();
     assert_eq!(
-        run(&p, |w| watch.poll(w)),
+        run(&p, |w| watch.poll(w.work())),
         Frame::Reset(Some(Word::empty()))
     );
     assert_eq!(
-        run(&p, |w| shipping.poll(w)),
+        run(&p, |w| shipping.poll(w.work())),
         Frame::Reset(Reduced::Complete(Grams(7)))
     );
     for count in [1, 2] {
@@ -324,22 +336,22 @@ fn hidden_targets_only_change_declared_answers_and_public_wakes() {
             Ok(last)
         });
         let pin = reader.pin().unwrap();
-        assert_eq!(pin.released::<Policy>(hidden).unwrap(), None);
+        assert_eq!(pin.released_fold::<Policy>(hidden).unwrap(), None);
         assert_eq!(
-            run(&pin, |w| pin.folded::<Mass>(w, root)),
+            run(&pin, |w| w.fold::<Mass>(root)),
             Reduced::Complete(Grams(7))
         );
         assert_eq!(
-            run(&pin, |w| pin.folded::<Shipping>(w, root)),
+            run(&pin, |w| w.fold::<Shipping>(root)),
             Reduced::Undisclosed
         );
         let expected = Word {
             own: 0,
             inherited: 8,
         };
-        assert_eq!(pin.released::<Policy>(root).unwrap(), Some(expected));
+        assert_eq!(pin.released_fold::<Policy>(root).unwrap(), Some(expected));
         assert_eq!(
-            run(&pin, |w| watch.poll(w)),
+            run(&pin, |w| watch.poll(w.work())),
             if count == 1 {
                 Frame::Delta(Some(expected))
             } else {
@@ -347,7 +359,7 @@ fn hidden_targets_only_change_declared_answers_and_public_wakes() {
             }
         );
         assert_eq!(
-            run(&pin, |w| shipping.poll(w)),
+            run(&pin, |w| shipping.poll(w.work())),
             if count == 1 {
                 Frame::Delta(Reduced::Undisclosed)
             } else {

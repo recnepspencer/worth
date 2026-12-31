@@ -38,7 +38,7 @@ fn layout() -> (Home<Layout>, Session<Layout>, EntityRef<Booking>) {
         rows.put(
             Ordinal(0),
             NewPiece {
-                start: r.field(id, Booking::START)?,
+                start: r.read_field(id, Booking::START)?,
             },
         )?;
         Ok(1)
@@ -49,7 +49,7 @@ fn layout() -> (Home<Layout>, Session<Layout>, EntityRef<Booking>) {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let (last, receipt) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,

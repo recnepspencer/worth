@@ -30,7 +30,7 @@ fn unit(per_metre: i64) -> Unit {
 /// Adds one to the unit's rate as a fresh read-modify-write.
 fn bump(session: &Session<Cad>) {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             let now = w.record::<Unit>(&[Value::text("mm")])?.expect("seeded");
             w.put_record(unit(now.per_metre + 1))
         })
@@ -46,15 +46,12 @@ fn rate(session: &Session<Cad>) -> i64 {
 #[test]
 fn a_tracked_record_read_reruns_an_attempt_writing_elsewhere_when_the_record_moves() {
     for run in [
-        Run::Fresh,
-        Run::Keyed {
-            key: worth_query_host::RunKey::unbounded([8; 32]),
-            request: [9; 32],
-        },
+        None,
+        Some(worth_query_host::RunKey::unbounded([8; 32]).with_request([9; 32])),
     ] {
         let (home, editor) = editor_home();
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.put_record(unit(1))
             })
             .and_then(Acted::executed)
@@ -62,25 +59,41 @@ fn a_tracked_record_read_reruns_an_attempt_writing_elsewhere_when_the_record_mov
         let other = home.session(editor.principal()).unwrap();
         let mut seen = Vec::new();
         let (_, committed) = editor
-            .act::<Edit, _>(run, editor.principal(), None, |w| {
-                let now = w.record::<Unit>(&[Value::text("mm")])?.expect("seeded");
-                if seen.is_empty() {
-                    bump(&other);
-                }
-                seen.push(now.per_metre);
-                // A branch row priced from the rate: only the read ties them.
-                w.insert(part("bolt", now.per_metre, 0)).map(drop)
-            })
+            .act(
+                {
+                    let request = Run::fresh(editor.principal(), Edit {});
+                    match run {
+                        Some(key) => request.with_request_key(key),
+                        None => request,
+                    }
+                },
+                |w, _| {
+                    let now = w.record::<Unit>(&[Value::text("mm")])?.expect("seeded");
+                    if seen.is_empty() {
+                        bump(&other);
+                    }
+                    seen.push(now.per_metre);
+                    // A branch row priced from the rate: only the read ties them.
+                    w.insert(part("bolt", now.per_metre, 0)).map(drop)
+                },
+            )
             .and_then(Acted::executed)
             .unwrap();
         assert_eq!(seen, vec![1, 2], "the rerun reads the landed write");
         assert_eq!(committed.attempts(), 2);
         assert_eq!(rate(&editor), 2);
-        if matches!(run, Run::Keyed { .. }) {
+        if run.is_some() {
             let replay = editor
-                .act::<Edit, ()>(run, editor.principal(), None, |_| {
-                    panic!("replay must not enter the callback")
-                })
+                .act::<_, ()>(
+                    {
+                        let request = Run::fresh(editor.principal(), Edit {});
+                        match run {
+                            Some(key) => request.with_request_key(key),
+                            None => request,
+                        }
+                    },
+                    |_, _| panic!("replay must not enter the callback"),
+                )
                 .unwrap();
             assert!(matches!(replay, Acted::Replayed { stamp, .. } if stamp == committed.stamp()));
         }
@@ -91,14 +104,14 @@ fn a_tracked_record_read_reruns_an_attempt_writing_elsewhere_when_the_record_mov
 fn a_record_read_in_an_action_refuses_a_field_the_writer_may_not_read() {
     let (home, editor) = editor_home();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.put_record(unit(1))
         })
         .and_then(Acted::executed)
         .unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let read = viewer
-        .act::<Edit, _>(Run::Fresh, viewer.principal(), None, |w| {
+        .act(Run::fresh(viewer.principal(), Edit {}), |w, _| {
             w.record::<Unit>(&[Value::text("mm")]).map(drop)
         })
         .and_then(Acted::executed);
@@ -113,7 +126,7 @@ fn a_program_nonce_is_spent_once() {
     let (_home, editor) = editor_home();
     let spend = || {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.spend_nonce(SPACE, b"code-1")
             })
             .and_then(Acted::executed)
@@ -136,10 +149,10 @@ fn racing_spends_of_one_nonce_leave_one_winner() {
     let other = home.session(editor.principal()).unwrap();
     let mut spent = Vec::new();
     let (_, committed) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             if spent.is_empty() {
                 let (won, _) = other
-                    .act::<Edit, _>(Run::Fresh, other.principal(), None, |w| {
+                    .act(Run::fresh(other.principal(), Edit {}), |w, _| {
                         w.spend_nonce(SPACE, b"code-1")
                     })
                     .and_then(Acted::executed)
@@ -162,11 +175,11 @@ fn an_attempt_that_checked_a_nonce_reruns_when_it_is_spent_meanwhile() {
     let other = home.session(editor.principal()).unwrap();
     let mut checked = Vec::new();
     let (_, committed) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             let spent = w.is_nonce_spent(SPACE, b"code-1")?;
             if checked.is_empty() {
                 other
-                    .act::<Edit, _>(Run::Fresh, other.principal(), None, |w| {
+                    .act(Run::fresh(other.principal(), Edit {}), |w, _| {
                         w.spend_nonce(SPACE, b"code-1")
                     })
                     .and_then(Acted::executed)
@@ -185,7 +198,7 @@ fn an_attempt_that_checked_a_nonce_reruns_when_it_is_spent_meanwhile() {
 fn a_spent_nonce_outlives_the_undo_of_its_commit() {
     let (_home, editor) = editor_home();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 1, 1))?;
             w.spend_nonce(SPACE, b"code-1")
         })
@@ -194,7 +207,7 @@ fn a_spent_nonce_outlives_the_undo_of_its_commit() {
     editor.undo(&editor.branch_head().unwrap()).unwrap();
     assert!(editor.is_nonce_spent(SPACE, b"code-1").unwrap());
     let again = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.spend_nonce(SPACE, b"code-1")
         })
         .and_then(Acted::executed)
@@ -217,7 +230,7 @@ fn lapsing(
     let home = open_on(RamMedia::new(&RamDisk::new()), config_at(clock.clone()));
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.put_record(unit(1))
         })
         .and_then(Acted::executed)
@@ -239,7 +252,7 @@ fn across_the_lapse<R>(
     mut write: impl FnMut(&mut Draft<'_, Cad, Edit>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     clerk
-        .act::<Edit, _>(Run::Fresh, clerk.principal(), None, |w| {
+        .act(Run::fresh(clerk.principal(), Edit {}), |w, _| {
             let wrote = write(w)?;
             clock.advance(Duration::from_secs(10)).unwrap();
             Ok(wrote)

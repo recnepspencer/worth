@@ -10,7 +10,7 @@ use worth_query_host::{BranchId, MergeReview, Session, MAIN};
 fn diverge(editor: &Session<Checked>, scope: Option<ScopeKey>, retire_root: bool) -> BranchId {
     let who = editor.principal();
     let ((book, marker, linked), _) = editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             let marker = d.insert_owned(book, entry(20))?;
             let linked = if let Some(scope) = scope {
@@ -33,7 +33,7 @@ fn diverge(editor: &Session<Checked>, scope: Option<ScopeKey>, retire_root: bool
     let fork = branches.create("feat").unwrap();
     branches.switch(fork).unwrap();
     editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             if let Some((root, leaf, _)) = linked {
                 d.delete(leaf)?;
                 if retire_root {
@@ -46,7 +46,7 @@ fn diverge(editor: &Session<Checked>, scope: Option<ScopeKey>, retire_root: bool
         .unwrap();
     branches.switch(MAIN).unwrap();
     editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             if let Some((_, _, backup)) = linked {
                 d.set(backup, Entry::AREA, area(99))?;
             }

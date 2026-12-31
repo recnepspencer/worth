@@ -141,7 +141,7 @@ fn insert<const N: usize>(s: &Session<Files<N>>, value: u8) -> (EntityRef<File>,
     writer.flush().unwrap();
     let ticket = writer.commit().unwrap();
     let (id, receipt) = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
             let id = d.insert(File {
                 index: value.into(),
                 payload: None,

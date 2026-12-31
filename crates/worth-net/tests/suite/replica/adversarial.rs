@@ -176,7 +176,7 @@ fn twin(server: &Keys, client: &Keys, hidden: bool) -> Test<Vec<Vec<u8>>> {
     if hidden {
         w.home
             .session(w.author)?
-            .act::<Update, _>(Run::Fresh, w.author, None, |d| {
+            .act(Run::fresh(w.author, Update {}), |d, _| {
                 d.set(w.row, Account::TAX, 12345)
             })?
             .executed()?;

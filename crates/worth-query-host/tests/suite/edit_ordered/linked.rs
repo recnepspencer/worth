@@ -85,7 +85,7 @@ fn adjacency_sees_own_writes_in_both_directions_and_marks_omissions() {
     let actor = principal(&home, "writer", EDITOR);
     let editor = home.session(actor).unwrap();
     editor
-        .act::<Change, _>(Run::Fresh, actor, None, |d| {
+        .act(Run::fresh(actor, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             let root = d.insert_owned(book, entry(0))?;
             let leaf = d.insert_owned(book, entry(1))?;
@@ -135,7 +135,7 @@ fn predicates_use_prefix_membership_and_disclose_only_visible_hits() {
     let hidden = EDITED_ELSEWHERE[0];
     grant(&home, ("other", actor), EDITOR, GrantTarget::Scope(hidden));
     let ((id, book), _) = writer
-        .act::<Change, _>(Run::Fresh, actor, None, |d| {
+        .act(Run::fresh(actor, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             let id = d.insert_owned(book, entry(2))?;
             let other = d.in_scope(hidden).insert(Book { label: 2 })?;
@@ -147,7 +147,7 @@ fn predicates_use_prefix_membership_and_disclose_only_visible_hits() {
     let reader = principal(&home, "reader", &[Ability::Read, Ability::Write]);
     home.session(reader)
         .unwrap()
-        .act::<Change, _>(Run::Fresh, reader, None, |d| {
+        .act(Run::fresh(reader, Change {}), |d, _| {
             let added = d.insert_owned(book, entry(3))?;
             d.set(added, Entry::AREA, area(2))?;
             d.set(id, Entry::END, 9)?;

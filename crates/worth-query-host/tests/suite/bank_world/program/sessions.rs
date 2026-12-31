@@ -84,16 +84,19 @@ pub fn open_account(
 }
 
 /// Runs action `A` once as the session's own principal and commits it.
-pub fn act<A: WorthAction<Basis = worth_query_decl::Latest>, R>(
+pub fn act<A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow, R>(
     session: &Session<Bank>,
-    write: impl FnMut(&mut Draft<'_, Bank, A>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Bank, A>) -> Result<R, Error>,
 ) -> Result<R, Error>
 where
     Bank: Declares<Action, A>,
 {
-    (session.act::<A, _>(Run::Fresh, session.principal(), None, write))
-        .and_then(Acted::executed)
-        .map(|(answer, _)| answer)
+    (session.act(
+        Run::fresh(session.principal(), A::from_slots(&[])?),
+        |draft, _| write(draft),
+    ))
+    .and_then(Acted::executed)
+    .map(|(answer, _)| answer)
 }
 
 /// Writes `theirs` as a teller on a fork of `main` and then `ours` on

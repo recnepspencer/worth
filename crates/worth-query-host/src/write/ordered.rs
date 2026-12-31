@@ -31,9 +31,9 @@ impl<P, A> EditView<'_, P, A> {
         self.inner.work()
     }
 
-    /// As [`Draft::field`], including absence, withholding and derived operands.
+    /// As [`Draft::read_field`], including absence, withholding and derived operands.
     #[inline]
-    pub fn field<E: WorthEntity, T: FieldType, const I: u16>(
+    pub fn read_field<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,

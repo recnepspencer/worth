@@ -22,7 +22,7 @@ fn hand_down(from: usize, gesture: bool) -> Result<u64, Error> {
         let who = w.s.principal();
         let g = w.s.begin_gesture()?;
         for [(at, edit)] in &steps {
-            g.act::<Build, _>(Run::Fresh, who, None, |d| match edit {
+            g.act(Run::fresh(who, Build {}), |d, _| match edit {
                 Edit::Plan(plan) => d.set(w.members[*at], Member::PLAN, text(plan)),
                 Edit::Host(host) => d.set(w.members[*at], Member::HOST, *host),
                 Edit::Bias(_) | Edit::Blind(_) => unreachable!(),

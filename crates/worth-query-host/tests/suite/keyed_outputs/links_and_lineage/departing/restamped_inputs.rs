@@ -8,7 +8,7 @@ use super::*;
 /// one it replaced.
 fn prices(w: &World, v: &impl SnapshotRead<Shipping>) -> Result<(u64, Option<u64>), Error> {
     let standing = v.query(Packages)?.rows()[0].id().unwrap();
-    Ok((v.row(standing)?.price, v.produced::<Pack>(w.order)?))
+    Ok((v.row(standing)?.price, v.output::<Pack>(w.order)?))
 }
 
 #[test]

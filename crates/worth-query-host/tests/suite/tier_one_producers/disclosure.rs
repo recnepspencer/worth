@@ -8,7 +8,7 @@ fn a_produced_output_is_disclosed_like_the_fields_it_reads() {
     let viewer = principal(&home, "viewer", VIEWER);
     let seen = viewer.pin().unwrap();
     assert_eq!(seen.view(id).unwrap().cost, Disclosed::Withheld);
-    let withheld = seen.produced::<UnitPrice>(id).err().unwrap();
+    let withheld = seen.output::<UnitPrice>(id).err().unwrap();
     assert!(
         matches!(
             withheld,
@@ -18,17 +18,19 @@ fn a_produced_output_is_disclosed_like_the_fields_it_reads() {
         ),
         "{withheld}"
     );
-    assert_eq!(seen.produced::<Area>(id).unwrap(), Some(12));
+    assert_eq!(seen.output::<Area>(id).unwrap(), Some(12));
     // A stranger sees neither the row nor its output: hidden is absent.
     let stranger = principal(&home, "stranger", &[]);
-    let hidden = stranger.pin().unwrap().produced::<Area>(id);
+    let hidden = stranger.pin().unwrap().output::<Area>(id);
     let hidden = hidden.err().unwrap();
     let absent = insert(&editor, (1, 1));
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(absent))
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
+            w.delete(absent)
+        })
         .and_then(Acted::executed)
         .unwrap();
-    let missing = editor.pin().unwrap().produced::<Area>(absent);
+    let missing = editor.pin().unwrap().output::<Area>(absent);
     let missing = missing.err().unwrap();
     assert!(matches!(hidden, Error::NotFound(_)) && matches!(missing, Error::NotFound(_)));
     let scrub = |err: &Error, who: EntityId| err.to_string().replace(&who.to_string(), "<id>");
@@ -44,7 +46,7 @@ fn a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read() {
     // would be disclosed with the panel, under the panel's scope alone.
     let media = RamMedia::new(&RamDisk::new());
     let refused = (Home::<Priced>::builder(media, config()))
-        .produce::<ListPrice>(|reads, id| Ok(reads.field(id, Panel::WIDTH)?))
+        .produce::<ListPrice>(|reads, id| Ok(reads.read_field(id, Panel::WIDTH)?))
         .open()
         .err()
         .unwrap();
@@ -64,12 +66,12 @@ fn a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read() {
         let subject = id.id();
         let other = EntityId::new(subject.table(), subject.slot() ^ 1, 0);
         let other = EntityRef::<Panel>::new(other).unwrap();
-        Ok(reads.field(other, Panel::COST)?)
+        Ok(reads.read_field(other, Panel::COST)?)
     });
     let (home, _) = neighbour.open().unwrap();
     let editor = principal(&home, "editor", EDITOR);
     let refused = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(Panel {
                 width: 1,
                 height: 1,

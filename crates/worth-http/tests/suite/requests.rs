@@ -193,22 +193,25 @@ fn signed_pages_return_each_of_250_accounts_once() -> Test {
     let world = open()?;
     let teller = world.home.session(world.teller)?;
     teller
-        .act::<Update, _>(worth_query_host::Run::Fresh, world.teller, None, |d| {
-            let owner = d.insert(Customer { number: 8 })?;
-            for balance in 51..300 {
-                d.insert(Account {
-                    owner,
-                    region: 4,
-                    balance,
-                    note: 9,
-                    tax: 42,
-                    r#type: true,
-                    r#class: None,
-                    file: None,
-                })?;
-            }
-            Ok(())
-        })?
+        .act(
+            worth_query_host::Run::fresh(world.teller, Update {}),
+            |d, _| {
+                let owner = d.insert(Customer { number: 8 })?;
+                for balance in 51..300 {
+                    d.insert(Account {
+                        owner,
+                        region: 4,
+                        balance,
+                        note: 9,
+                        tax: 42,
+                        r#type: true,
+                        r#class: None,
+                        file: None,
+                    })?;
+                }
+                Ok(())
+            },
+        )?
         .executed()?;
     let mut reactor = world.server.reactor()?;
     let mut get = |path: &str| -> Test<String> {

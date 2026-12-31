@@ -28,14 +28,14 @@ fn a_link_holder_relates_and_unrelates_a_part_it_may_not_write() {
     relate::<Uses>(&planner, order, part).unwrap();
     assert!(planner.pin().unwrap().edge::<Uses>(order, part).unwrap());
     planner
-        .act::<Plan, _>(Run::Fresh, planner.principal(), None, |w| {
+        .act(Run::fresh(planner.principal(), Plan {}), |w, _| {
             w.unrelate::<Uses>(order, part)
         })
         .and_then(Acted::executed)
         .unwrap();
     assert!(!planner.pin().unwrap().edge::<Uses>(order, part).unwrap());
     let edit = planner
-        .act::<Curate, _>(Run::Fresh, planner.principal(), None, |w| {
+        .act(Run::fresh(planner.principal(), Curate {}), |w, _| {
             w.set(part, CatalogPart::COST, 1)
         })
         .and_then(Acted::executed);
@@ -62,7 +62,7 @@ fn a_link_without_read_answers_relate_as_for_an_absent_part() {
     let home = home();
     let (curator, part) = catalogued(&home);
     let (gone, _) = curator
-        .act::<Curate, _>(Run::Fresh, curator.principal(), None, |w| {
+        .act(Run::fresh(curator.principal(), Curate {}), |w, _| {
             let gone = w.in_scope(CATALOG).insert(CatalogPart {
                 name: text("retired"),
                 cost: 1,
@@ -72,7 +72,9 @@ fn a_link_without_read_answers_relate_as_for_an_absent_part() {
         .and_then(Acted::executed)
         .unwrap();
     curator
-        .act::<Curate, _>(Run::Fresh, curator.principal(), None, |w| w.delete(gone))
+        .act(Run::fresh(curator.principal(), Curate {}), |w, _| {
+            w.delete(gone)
+        })
         .and_then(Acted::executed)
         .unwrap();
     let (planner, order) = planning(&home, &[LINK]);
@@ -82,7 +84,7 @@ fn a_link_without_read_answers_relate_as_for_an_absent_part() {
     let head = pin.commit();
     for (target, label) in [(part, "hidden"), (gone, "absent")] {
         let unlink = planner
-            .act::<Plan, _>(Run::Fresh, order.id(), None, |w| {
+            .act(Run::fresh(order, Plan {}), |w, _| {
                 w.unrelate::<Uses>(order, target)
             })
             .and_then(Acted::executed)
@@ -111,7 +113,9 @@ fn deleting_a_linked_part_detaches_sources_its_deleter_may_not_see() {
         .steps()
         .is_empty());
     curator
-        .act::<Curate, _>(Run::Fresh, curator.principal(), None, |w| w.delete(part))
+        .act(Run::fresh(curator.principal(), Curate {}), |w, _| {
+            w.delete(part)
+        })
         .and_then(Acted::executed)
         .unwrap();
     let after = planner.pin().unwrap();
@@ -138,7 +142,7 @@ fn an_edge_its_deleter_unrelates_itself_needs_write_on_the_source() {
         .unwrap();
         let head = reviewer.pin().unwrap().commit();
         let refused = reviewer
-            .act::<Curate, _>(Run::Fresh, reviewer.principal(), None, |w| {
+            .act(Run::fresh(reviewer.principal(), Curate {}), |w, _| {
                 match detaching {
                     true => w.unrelate::<Uses>(order, part)?,
                     false => w.unrelate::<Cites>(order, part)?,
@@ -149,7 +153,9 @@ fn an_edge_its_deleter_unrelates_itself_needs_write_on_the_source() {
         assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
         assert_eq!(reviewer.pin().unwrap().commit(), head, "nothing landed");
         let deleted = reviewer
-            .act::<Curate, _>(Run::Fresh, reviewer.principal(), None, |w| w.delete(part))
+            .act(Run::fresh(reviewer.principal(), Curate {}), |w, _| {
+                w.delete(part)
+            })
             .and_then(Acted::executed);
         // Deleting alone detaches the order, or is blocked by its citation.
         assert_eq!(deleted.is_ok(), detaching, "{deleted:?}");
@@ -212,7 +218,7 @@ fn target_ability_applies_to_fast_forward_and_three_way_merge() {
         planner.branches().switch(MAIN).unwrap();
         if diverge {
             planner
-                .act::<Plan, _>(Run::Fresh, order.id(), None, |w| {
+                .act(Run::fresh(order, Plan {}), |w, _| {
                     w.set(order, WorkOrder::TITLE, text("urgent"))
                 })
                 .and_then(Acted::executed)
@@ -234,7 +240,7 @@ fn target_ability_survives_adoption_rewind_and_replay() {
     let (planner, order) = planning(&home, &[Ability::Read, LINK]);
     let gesture = planner.begin_gesture().unwrap();
     gesture
-        .act::<Plan, _>(Run::Fresh, order.id(), None, |w| {
+        .act(Run::fresh(order, Plan {}), |w, _| {
             w.relate::<Uses>(order, part)
         })
         .and_then(Acted::executed)
@@ -269,7 +275,7 @@ fn target_ability_does_not_cover_a_field_merged_with_the_link() {
     relate::<Uses>(&planner, order, part).unwrap();
     curator.branches().switch(branch).unwrap();
     curator
-        .act::<Curate, _>(Run::Fresh, part.id(), None, |w| {
+        .act(Run::fresh(part, Curate {}), |w, _| {
             w.set(part, CatalogPart::COST, 15)
         })
         .and_then(Acted::executed)
@@ -295,7 +301,7 @@ fn target_ability_alone_cannot_adopt_a_link_after_read_is_revoked() {
     );
     let gesture = planner.begin_gesture().unwrap();
     gesture
-        .act::<Plan, _>(Run::Fresh, order.id(), None, |w| {
+        .act(Run::fresh(order, Plan {}), |w, _| {
             w.relate::<Uses>(order, part)
         })
         .and_then(Acted::executed)
@@ -322,13 +328,13 @@ fn adopting_an_unlink_the_parent_also_made_still_needs_the_target_ability() {
         relate::<Uses>(&planner, order, part).unwrap();
         let gesture = planner.begin_gesture().unwrap();
         gesture
-            .act::<Plan, _>(Run::Fresh, order.id(), None, |w| {
+            .act(Run::fresh(order, Plan {}), |w, _| {
                 w.unrelate::<Uses>(order, part)
             })
             .and_then(Acted::executed)
             .unwrap();
         planner
-            .act::<Plan, _>(Run::Fresh, order.id(), None, |w| {
+            .act(Run::fresh(order, Plan {}), |w, _| {
                 w.unrelate::<Uses>(order, part)
             })
             .and_then(Acted::executed)
@@ -359,11 +365,11 @@ fn adopting_a_deletion_the_parent_also_made_needs_no_write_on_detached_sources()
     relate::<Uses>(&planner, order, part).unwrap();
     let gesture = reviewer.begin_gesture().unwrap();
     gesture
-        .act::<Curate, _>(Run::Fresh, part.id(), None, |w| w.delete(part))
+        .act(Run::fresh(part, Curate {}), |w, _| w.delete(part))
         .and_then(Acted::executed)
         .unwrap();
     curator
-        .act::<Curate, _>(Run::Fresh, part.id(), None, |w| w.delete(part))
+        .act(Run::fresh(part, Curate {}), |w, _| w.delete(part))
         .and_then(Acted::executed)
         .unwrap();
     gesture.adopt().unwrap();

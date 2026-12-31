@@ -227,7 +227,9 @@ impl World {
             .0;
         let s = home.session(principal(&home, "owner", OWNER)).unwrap();
         let part = s
-            .act::<Shift, _>(Run::Fresh, s.principal(), None, |d| d.insert(part(7)))
+            .act(Run::fresh(s.principal(), Shift {}), |d, _| {
+                d.insert(part(7))
+            })
             .and_then(Acted::executed)
             .unwrap()
             .0;
@@ -251,7 +253,7 @@ impl World {
     }
 
     fn ask(&self) -> EntityRef<Inspection> {
-        self.act(|d| Ok(d.ask::<Inspection>(self.part)?.row()))
+        self.act(|d| Ok(d.request_answer::<Inspection>(self.part)?.row()))
             .unwrap()
     }
 
@@ -268,9 +270,9 @@ impl World {
 fn act_as<T>(
     s: &Session<Floor>,
     subject: worth_query_decl::EntityId,
-    f: impl FnMut(&mut Draft<'_, Floor, Shift>) -> Result<T, Error>,
+    mut f: impl FnMut(&mut Draft<'_, Floor, Shift>) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    s.act::<Shift, _>(Run::Fresh, subject, None, f)
+    s.act(Run::fresh(subject, Shift {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .map(|(value, _)| value)
 }
@@ -316,7 +318,10 @@ fn a_value_edited_there_and_back_closes_the_question_and_asking_again_opens_anot
 #[test]
 fn a_member_that_came_and_went_closes_a_question_about_membership() {
     let w = World::new();
-    let ask = || w.act(|d| Ok(d.ask::<Fixing>(w.part)?.row())).unwrap();
+    let ask = || {
+        w.act(|d| Ok(d.request_answer::<Fixing>(w.part)?.row()))
+            .unwrap()
+    };
     let (kept, crossed) = (ask(), ask());
     w.act(|d| d.answer(kept, 1)).unwrap();
     let other = w.act(|d| d.insert(part(1))).unwrap();
@@ -330,7 +335,10 @@ fn a_member_that_came_and_went_closes_a_question_about_membership() {
 fn a_part_that_crossed_the_area_and_left_closes_a_question_about_the_area() {
     let w = World::new();
     let other = w.act(|d| d.insert(part(1))).unwrap();
-    let ask = || w.act(|d| Ok(d.ask::<Clearance>(w.part)?.row())).unwrap();
+    let ask = || {
+        w.act(|d| Ok(d.request_answer::<Clearance>(w.part)?.row()))
+            .unwrap()
+    };
     let place = |x| w.act(|d| d.set(other, Part::AREA, area(x))).unwrap();
     let beside = ask();
     place(5.);

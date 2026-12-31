@@ -52,11 +52,11 @@ fn edit_last_of(steps: u64) -> (DerivedReport, u64) {
             Footprint::Keys(vec![plan.id().slot()])
         })
         .produce::<Total>(|r, id| {
-            let before = match r.field(id, Step::AFTER)? {
+            let before = match r.read_field(id, Step::AFTER)? {
                 Some(before) => r.earlier().output::<Total>(before)?.unwrap_or(0),
                 None => 0,
             };
-            Ok(before + r.field(id, Step::SIZE)?)
+            Ok(before + r.read_field(id, Step::SIZE)?)
         })
         .open()
         .unwrap()
@@ -76,7 +76,7 @@ fn edit_last_of(steps: u64) -> (DerivedReport, u64) {
     }
     let s: Session<Steps> = home.session(who).unwrap();
     let last = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let plan = d.insert(Plan { number: 1 })?;
             let mut after = None;
             for position in 0..steps {
@@ -93,7 +93,7 @@ fn edit_last_of(steps: u64) -> (DerivedReport, u64) {
         .unwrap()
         .0;
     let (report, n) = allocations_during(|| {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(last, Step::SIZE, 5))
+        s.act(Run::fresh(who, Edit {}), |d, _| d.set(last, Step::SIZE, 5))
             .and_then(Acted::executed)
             .unwrap()
             .1

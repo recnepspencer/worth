@@ -136,7 +136,7 @@ fn world() -> (Arc<ManualClock>, Home<Orders>, Session<Orders>) {
 }
 
 fn quote(s: &Session<Orders>, price: u64, until: Option<Timestamp>) -> Row {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         d.insert(Quote { price, until })
     })
     .and_then(Acted::executed)
@@ -145,7 +145,7 @@ fn quote(s: &Session<Orders>, price: u64, until: Option<Timestamp>) -> Row {
 }
 
 fn rely(s: &Session<Orders>, row: Row, advance: impl Fn()) -> Result<(), Error> {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         // A part's reliance must still fence writes through the outer draft.
         d.part::<Quotes>().rely_on_valid(row)?;
         advance();
@@ -196,7 +196,7 @@ fn disclosed_meet_wakes_once_then_withdraws_at_the_grant_boundary() {
     assert!(offered(&mut display)
         .shown()
         .pin()
-        .get(early)
+        .get_row(early)
         .unwrap()
         .is_none());
 }
@@ -235,7 +235,7 @@ fn page_binds_only_the_selected_row_even_when_the_deadline_is_unprojected() {
 }
 
 fn insert_note(s: &Session<Orders>) -> EntityRef<Note> {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         d.insert(Note { quantity: 3 })
     })
     .and_then(Acted::executed)
@@ -247,7 +247,7 @@ fn hidden_transcript(end: i64) -> Vec<u64> {
     let (time, home, s) = world();
     let quote = quote(&s, 1, Some(at(end)));
     let term = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
             d.insert(Term {
                 until: Some(at(end)),
             })
@@ -267,7 +267,7 @@ fn hidden_transcript(end: i64) -> Vec<u64> {
             assert!(pin.exists(term).unwrap());
             assert!(matches!(pin.view(term).unwrap().until, Disclosed::Withheld));
         } else {
-            assert!(pin.get(quote).unwrap().is_none());
+            assert!(pin.get_row(quote).unwrap().is_none());
         }
         transcript.push(pin.rows_projected());
         assert_eq!(d.accept(offer).unwrap(), Accepted::Shown);
@@ -336,7 +336,7 @@ fn rollback() -> bool {
     assert_eq!(home.clock().unwrap(), at(1));
     let s = home.session(who).unwrap();
     assert_eq!(s.pin().unwrap().row(row).unwrap().until, Some(at(2)));
-    let refused = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    let refused = s.act(Run::fresh(who, Edit {}), |d, _| {
         d.rely_on_valid(row)?;
         d.set(row, Quote::PRICE, 7)
     });
@@ -345,12 +345,14 @@ fn rollback() -> bool {
         "{refused:?}"
     );
     assert_eq!(s.branch_head().unwrap().head(), head.head());
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(note, Note::QUANTITY, 4))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(note, Note::QUANTITY, 4)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     assert_eq!(s.pin().unwrap().row(note).unwrap().quantity, 4);
     assert_eq!(s.pin().unwrap().row(old).unwrap().until, Some(at(1)));
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.set(old, Quote::UNTIL, Some(at(6)))
     })
     .and_then(Acted::executed)
@@ -359,7 +361,7 @@ fn rollback() -> bool {
     assert!(home.governance().grant_stands(target, grant, None).unwrap());
     home.govern(|tx| tx.revoke(target, grant)).unwrap();
     assert!(!home.governance().grant_stands(target, grant, None).unwrap());
-    let gated = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    let gated = s.act(Run::fresh(who, Edit {}), |d, _| {
         d.insert(Term { until: Some(at(5)) })
     });
     assert!(

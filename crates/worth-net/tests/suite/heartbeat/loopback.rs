@@ -53,7 +53,7 @@ fn loopback_heartbeats_cost_no_wal_and_gate_a_durable_placement() -> Test {
         assert_eq!(w.home.media_counters().since(&before).write_bytes, 0);
         assert_eq!(planner.pin()?.commit(), head);
         let (grant, _) = planner
-            .act::<Place, _>(Run::Fresh, w.worker, None, |d| {
+            .act(Run::fresh(w.worker, Place {}), |d, _| {
                 let Health(free) = d.require_fresh::<Health>(w.worker)?;
                 if free < 1000 {
                     return Err(worth_query_host::Error::ObservationUnavailable);

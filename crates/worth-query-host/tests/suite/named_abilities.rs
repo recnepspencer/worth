@@ -63,7 +63,7 @@ fn books(disk: &RamDisk) -> ([EntityId; 3], (EntityId, EntityId)) {
     let (rows, _) = home
         .session(keeper)
         .unwrap()
-        .act::<before::Keep, _>(Run::Fresh, keeper, None, |w| {
+        .act(Run::fresh(keeper, before::Keep {}), |w, _| {
             let slip = w.insert(before::Slip {
                 amount: 40,
                 note: 7,

@@ -52,8 +52,8 @@ fn dry_run(home: &Home<Sheets>, [base, large]: [EntityRef<Sheet>; 2]) -> Vec<Str
             w.insert(sheet(40_000))
         },
         |wide, snapshot| {
-            assert_eq!(snapshot.produced::<Render>(wide)?, Some(rendering(40_000)));
-            assert_eq!(snapshot.produced::<Render>(base)?, Some(rendering(30_000)));
+            assert_eq!(snapshot.output::<Render>(wide)?, Some(rendering(40_000)));
+            assert_eq!(snapshot.output::<Render>(base)?, Some(rendering(30_000)));
             let drawing = snapshot.open_blob(large, Sheet::DRAWING)?.map(read_out);
             assert_eq!(drawing, Some(vec![9; 30_000]));
             Ok(super::seen(snapshot, base))

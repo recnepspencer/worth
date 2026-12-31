@@ -15,7 +15,7 @@ fn undeclared<E>(_: E) -> ProducerDefect {
 impl<C> ProducerReads<'_, C> {
     /// Read one placed field. The row kind fixes the handle even for a
     /// pair whose ends mix authored entities and witnessed rows.
-    pub fn field<E: JoinEnd, T: FieldType, const I: u16>(
+    pub fn read_field<E: JoinEnd, T: FieldType, const I: u16>(
         &mut self,
         row: E::Ref,
         field: FieldRef<E, T, I>,
@@ -78,7 +78,7 @@ impl<C> ProducerReads<'_, C> {
         })
     }
     /// The settled result, independently of permission to inspect its source.
-    pub fn evaluated<E: WorthEntity, T: FieldType, const I: u16>(
+    pub fn formula_value<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, d::FormulaField<T>, I>,
@@ -167,7 +167,7 @@ impl<C> ProducerReads<'_, C> {
     }
 }
 impl<C> EarlierReads<'_, C> {
-    pub fn field<E: WorthEntity, T: FieldType, const I: u16>(
+    pub fn read_field<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,

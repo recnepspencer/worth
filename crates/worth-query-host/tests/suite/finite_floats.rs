@@ -39,7 +39,7 @@ fn either_zero_parameter_and_the_expression_select_the_same_stored_row() {
         .0;
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let negative = CanonicalF64::from_f64(-0.0).unwrap();
-    s.act::<Record, _>(Run::Fresh, s.principal(), None, |w| {
+    s.act(Run::fresh(s.principal(), Record {}), |w, _| {
         w.insert(Sample {
             reading: CanonicalF64::from_f64(1.0).unwrap(),
         })?;

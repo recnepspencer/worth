@@ -50,7 +50,7 @@ impl World {
         );
         let session = home.session(admin).expect("a session opens");
         let ((sealed, open), _) = session
-            .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            .act(Run::fresh(session.principal(), Edit {}), |w, _| {
                 let sealed = w.in_scope(SEALED).insert(Item { amount: 7, cost: 1 })?;
                 let open = w.in_scope(OPEN).insert(Item { amount: 1, cost: 1 })?;
                 Ok((sealed, open))

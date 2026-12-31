@@ -70,7 +70,7 @@ fn noted(priorities: &[i64]) -> Session<Ties> {
         .0;
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     editor
-        .act::<Jot, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Jot {}), |w, _| {
             for &priority in priorities {
                 w.insert(Note {
                     body: text("gear"),

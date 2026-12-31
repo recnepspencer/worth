@@ -166,8 +166,8 @@ pub fn request_var(
     mode: VarMode,
 ) -> Result<(EntityRef<VarRun>, JobId), worth_jobs::Error> {
     Ok(
-        s.try_act::<RequestVar, _, worth_jobs::Error>(Run::Fresh, scenario.id(), None, |d| {
-            let asked = d.ask::<VarRun>(scenario)?;
+        s.try_act::<_, _, worth_jobs::Error>(Run::fresh(scenario, RequestVar {}), |d, _| {
+            let asked = d.request_answer::<VarRun>(scenario)?;
             let id = match mode {
                 VarMode::Intraday => jobs.dispatch::<ComputeIntradayVarJob>(d, &asked, options)?,
                 VarMode::Staged => jobs.dispatch::<ComputeVarJob>(d, &asked, options)?,
@@ -193,7 +193,7 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
                 .present()
                 .ok_or_else(|| missing.clone())?;
             let exposure = r
-                .produced::<BookExposure, _>(book)?
+                .output::<BookExposure>(book)?
                 .ok_or_else(|| missing.clone())?;
             let source = r
                 .field(*id, Scenario::CALIBRATION)?

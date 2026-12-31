@@ -39,7 +39,7 @@ fn resuming_the_first_effect_leaves_the_elevation_audits_readable() {
     let session = home.session(enroll(&home, "oncall")).unwrap();
     let row = ticket(&session);
     session
-        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(22)))
+        .act(Run::fresh(row, Notify {}), |w, _| w.send_effect(intent(22)))
         .and_then(Acted::executed)
         .unwrap();
     let ledger = &home;

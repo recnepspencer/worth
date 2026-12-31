@@ -93,7 +93,7 @@ fn library() -> Library {
     grant(&home, ("main", editor), EDITOR, GrantTarget::Branch(MAIN));
     let editor = home.session(editor).unwrap();
     let ((shelves, citing, cited), _) = editor
-        .act::<PaperEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), PaperEdit {}), |w, _| {
             let open = w.insert(Shelf { row: 1 })?;
             let closed = w.insert(Shelf { row: 2 })?;
             let citing = w.insert(Paper { pages: 3 })?;
@@ -137,7 +137,7 @@ impl Library {
         branches.switch(source).unwrap();
         let (open, closed) = self.shelves;
         self.editor
-            .act::<PaperEdit, _>(Run::Fresh, self.editor.principal(), None, |w| {
+            .act(Run::fresh(self.editor.principal(), PaperEdit {}), |w, _| {
                 if reshelves {
                     w.unrelate::<Shelved>(self.cited, open)?;
                     w.relate::<Shelved>(self.cited, closed)

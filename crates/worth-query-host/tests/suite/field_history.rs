@@ -34,8 +34,10 @@ fn a_head_move_during_the_draft_refuses_the_whole_write_without_retry() {
         |w| {
             attempts += 1;
             w.set(row, Part::Y, 20)?;
-            peer.act::<Edit, _>(Run::Fresh, who, None, |other| other.set(row, Part::X, 10))?
-                .executed()?;
+            peer.act(Run::fresh(who, Edit {}), |other, _| {
+                other.set(row, Part::X, 10)
+            })?
+            .executed()?;
             Ok(())
         },
     );
@@ -123,7 +125,7 @@ fn resize(
 ) {
     use super::fixture::{Doc, DriveEdit};
     editor
-        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
             w.set(doc, Doc::SIZE, size)
         })
         .and_then(Acted::executed)

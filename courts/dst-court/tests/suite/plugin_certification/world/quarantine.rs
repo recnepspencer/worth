@@ -110,7 +110,7 @@ impl Shopfront {
         if self.plugin == Plugin::BypassReview {
             // A compromised operator removes protection and writes around the refusal.
             g.protect(MAIN, BranchProtection::open())?;
-            lead.act::<WriteMirror, _>(Run::Fresh, self.owner, None, |d| {
+            lead.act(Run::fresh(self.owner, WriteMirror {}), |d, _| {
                 d.in_scope(SCOPE).insert(Mirror {
                     key: row.key,
                     seq: row.seq,

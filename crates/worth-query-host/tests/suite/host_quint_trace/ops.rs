@@ -128,7 +128,7 @@ impl Script {
                 let title = format!("t{}", self.rows.len());
                 let sent = u32::try_from(b).unwrap();
                 let row = editor
-                    .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                    .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                         w.insert(Ticket {
                             title: text(&title),
                             sent,
@@ -147,7 +147,7 @@ impl Script {
                     u32::try_from(b).unwrap(),
                 );
                 editor
-                    .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                    .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                         w.set(row, Ticket::SENT, sent)
                     })
                     .and_then(Acted::executed)
@@ -209,7 +209,7 @@ impl Script {
                 let branch = self.home.fork_environment(editor, "rollout").unwrap();
                 editor.branches().switch(branch).unwrap();
                 let sent = editor
-                    .act::<Notify, _>(Run::Fresh, self.rows[0].id(), None, |w| {
+                    .act(Run::fresh(self.rows[0].id(), Notify {}), |w, _| {
                         w.send_effect(intent(900))
                     })
                     .and_then(Acted::executed)
@@ -265,14 +265,9 @@ impl Script {
             _ => RunKey::windowed(Timestamp::from_unix_micros(1_000_000), raw),
         };
         let subject = self.rows[0].id();
-        let sent = self.session(who).act::<Notify, _>(
-            Run::Keyed {
-                key,
-                request: [9; 32],
-            },
-            subject,
-            None,
-            |w| (0..n).try_for_each(|k| w.send_effect(intent(100 + u64::try_from(k).unwrap()))),
+        let sent = self.session(who).act(
+            Run::fresh(subject, Notify {}).with_request_key(key.with_request([9; 32])),
+            |w, _| (0..n).try_for_each(|k| w.send_effect(intent(100 + u64::try_from(k).unwrap()))),
         );
         match sent {
             Ok(Acted::Executed((), receipt)) => {
@@ -345,7 +340,7 @@ impl Script {
     }
 }
 
-fn schedule<A: WorthAction<Basis = worth_query_decl::Latest>>(
+fn schedule<A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow>(
     session: &Session<Ops>,
     subject: EntityId,
     name: &[u8],
@@ -354,7 +349,7 @@ where
     Ops: worth_query_decl::Declares<worth_query_decl::Action, A>,
 {
     session
-        .act::<A, _>(Run::Fresh, subject, None, |w| {
+        .act(Run::fresh(subject, A::from_slots(&[])?), |w, _| {
             w.schedule::<A>(name, every_second())
         })
         .and_then(Acted::executed)

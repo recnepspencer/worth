@@ -68,7 +68,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
     }
 
     /// An owner may read a complete fold only in its own disclosure class.
-    pub(super) fn reduced<R: worth_query_decl::WorthReduction>(
+    pub(super) fn read_reduction<R: worth_query_decl::WorthReduction>(
         &self,
         at: &worth_query_decl::GroupRef<R::Group>,
     ) -> Result<R::Summary, ProducerStop> {
@@ -79,7 +79,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
             .ok_or(ProducerDefect::Undeclared)?;
         let key = at.key().values().map_err(codec)?;
         let mut reads = self.reads.borrow_mut();
-        reads.reduced(*aspect, at.owner().id(), &key)
+        reads.read_reduction(*aspect, at.owner().id(), &key)
     }
 
     /// The complete membership of the current group, ordered by member id.
@@ -298,7 +298,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
         if earlier {
             reads.require_earlier(id)?;
         }
-        match reads.produced(id, aspect)?.as_deref() {
+        match reads.output(id, aspect)?.as_deref() {
             None => Ok(None),
             Some([value]) => Ok(Some(decode_atomic(value).map_err(codec)?)),
             Some(_) => Err(ProducerDefect::Codec.into()),

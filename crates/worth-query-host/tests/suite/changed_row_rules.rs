@@ -184,10 +184,12 @@ type Draft<'a> = worth_query_host::Draft<'a, Boards, Edit>;
 
 fn edit<R>(
     session: &Writer,
-    write: impl FnMut(&mut Draft<'_>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut Draft<'_>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(value, _)| value)
 }

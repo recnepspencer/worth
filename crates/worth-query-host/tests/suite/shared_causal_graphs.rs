@@ -74,13 +74,13 @@ impl World {
         let home = Home::<Press>::builder(RamMedia::new(&RamDisk::new()), config())
             .produce::<Weigh>(move |r, plate| {
                 weighed.fetch_add(1, Ordering::SeqCst);
-                Ok(r.field(plate, Plate::WIDTH)?.unsigned_abs())
+                Ok(r.read_field(plate, Plate::WIDTH)?.unsigned_abs())
             })
             .open()
             .unwrap()
             .0;
         let owner = home.session(principal(&home, "owner", OWNER)).unwrap();
-        let plates = owner.act::<Edit, _>(Run::Fresh, owner.principal(), None, |w| {
+        let plates = owner.act(Run::fresh(owner.principal(), Edit {}), |w, _| {
             let mut plates = Vec::with_capacity(PLATES);
             for width in 0..PLATES {
                 let plate = w.insert(Plate {
@@ -104,7 +104,9 @@ impl World {
 
     fn widen(&self, plate: EntityRef<Plate>) {
         let edit = |w: &mut worth_query_host::Draft<'_, Press, Edit>| w.set(plate, Plate::WIDTH, 9);
-        let edited = (self.owner).act::<Edit, _>(Run::Fresh, self.owner.principal(), None, edit);
+        let edited = (self.owner).act(Run::fresh(self.owner.principal(), Edit {}), |draft, _| {
+            edit(draft)
+        });
         edited.and_then(Acted::executed).unwrap();
     }
 
@@ -190,7 +192,7 @@ fn a_new_pin_answers_from_its_own_commit() {
     let old = world.impacts(|| before.clone());
     let added = world
         .owner
-        .act::<Edit, _>(Run::Fresh, world.owner.principal(), None, |w| {
+        .act(Run::fresh(world.owner.principal(), Edit {}), |w, _| {
             w.delete(plate)?;
             w.insert(Plate {
                 width: 1,

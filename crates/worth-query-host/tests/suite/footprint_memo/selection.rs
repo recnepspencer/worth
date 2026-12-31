@@ -108,9 +108,9 @@ fn asked(home: &Home<Stockroom>, s: &Session<Stockroom>, wanted: Wanted) -> (u64
 
 fn edit<T>(
     s: &Session<Stockroom>,
-    f: impl FnMut(&mut Draft<'_, Stockroom, Edit>) -> Result<T, Error>,
+    mut f: impl FnMut(&mut Draft<'_, Stockroom, Edit>) -> Result<T, Error>,
 ) -> T {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, f)
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0

@@ -86,7 +86,7 @@ impl Tx {
     /// sees it or no audience writes, and as [`Error::UnknownEntity`]
     /// where the writer does not see it, naming
     /// only the id the writer derived. A child table's rows are placed by
-    /// their owner. Use `insert_class_child_keyed` for owner-relative keys.
+    /// their owner. Use `insert_child` for owner-relative keys.
     pub fn insert_keyed(
         &mut self,
         table: TableId,
@@ -134,7 +134,7 @@ impl Tx {
     }
 
     /// Names an occurrence by the complete owner handle, independent of scope moves.
-    pub fn insert_class_child_keyed(
+    pub fn insert_child(
         &mut self,
         table: TableId,
         owner: EntityId,

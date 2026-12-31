@@ -97,9 +97,11 @@ fn member(
 
 fn file<R>(
     clerk: &Session<Shop>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Shop, File>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Shop, File>) -> Result<R, Error>,
 ) -> Result<R, Error> {
-    let acted = clerk.act::<File, _>(Run::Fresh, clerk.principal(), None, write);
+    let acted = clerk.act(Run::fresh(clerk.principal(), File {}), |draft, _| {
+        write(draft)
+    });
     Ok(acted.and_then(Acted::executed)?.0)
 }
 
@@ -157,7 +159,7 @@ fn a_producer_host_persists_through_a_memo_writer_that_never_holds_the_home() ->
         (3, 0),
         "the reopened home reuses the saved reading"
     );
-    assert_eq!(answered(pin.ask::<Hours>(&ticket)?), 3);
+    assert_eq!(answered(pin.with_job(|job| job.ask::<Hours>(&ticket))?), 3);
     Ok(())
 }
 

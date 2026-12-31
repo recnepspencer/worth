@@ -28,7 +28,7 @@ fn home_keeping(lines: usize) -> (Home<Vault>, Arc<Interleave>) {
 
 fn edit(writer: &Session<Vault>, amount: i64) -> CommitId {
     writer
-        .act::<Edit, _>(Run::Fresh, writer.principal(), None, |w| {
+        .act(Run::fresh(writer.principal(), Edit {}), |w, _| {
             w.insert(Ledger { amount })
         })
         .and_then(Acted::executed)

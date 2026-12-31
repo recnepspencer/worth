@@ -99,8 +99,8 @@ enum Probe {
 
 fn review(probe: Probe) {
     let peers = move |r: &mut ProducerReads<'_, Peers>, id: EntityRef<Proposal>| {
-        let owner = r.field(id, Proposal::DEFINITION)?;
-        let posting = r.field(id, Proposal::POSTING)?;
+        let owner = r.read_field(id, Proposal::DEFINITION)?;
+        let posting = r.read_field(id, Proposal::POSTING)?;
         match probe {
             Probe::Interval => r.probe::<Intervals>(owner, &IndexProbe::Stab(Value::Int(posting))),
             Probe::Ordered => r.probe::<Starts>(
@@ -112,7 +112,7 @@ fn review(probe: Probe) {
             }
             Probe::Tag => r.probe::<Tags>(owner, &IndexProbe::Exact(Value::Int(posting))),
             Probe::Spatial => {
-                let area = r.field(id, Proposal::AREA)?;
+                let area = r.read_field(id, Proposal::AREA)?;
                 r.probe::<Areas>(owner, &IndexProbe::overlapping_in(1u64, area).unwrap())
             }
         }
@@ -124,12 +124,12 @@ fn review(probe: Probe) {
         .footprint(Other::RANK, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce::<Extra>(|r, id| Ok(r.field(id, Other::RANK)?))
+        .produce::<Extra>(|r, id| Ok(r.read_field(id, Other::RANK)?))
         .produce_rows::<Scatter>(|r, id, rows| {
-            let left = r.field(id, Contribution::LEFT)?;
-            let def = r.field(id, Contribution::DEFINITION)?;
+            let left = r.read_field(id, Contribution::LEFT)?;
+            let def = r.read_field(id, Contribution::DEFINITION)?;
             // The right proposal moves from 9 to 7 only when both edits meet.
-            let posting = if left || r.field(def, Definition::ACTIVE)? {
+            let posting = if left || r.read_field(def, Definition::ACTIVE)? {
                 7
             } else {
                 9
@@ -153,7 +153,7 @@ fn review(probe: Probe) {
         })
         .produce::<Shared>(move |r, id| {
             let shared = peers(&mut r.scoped(), id)?.len() > 1;
-            let posting = r.field(id, Proposal::POSTING)?;
+            let posting = r.read_field(id, Proposal::POSTING)?;
             runs.lock().unwrap().push((posting, shared));
             Ok(shared)
         })
@@ -176,7 +176,7 @@ fn review(probe: Probe) {
         .protect(MAIN, BranchProtection::open())
         .unwrap();
     let (definition, _) = actor
-        .act::<Edit, _>(Run::Fresh, actor.principal(), None, |d| {
+        .act(Run::fresh(actor.principal(), Edit {}), |d, _| {
             d.insert(Definition { active: false })
         })
         .and_then(Acted::executed)
@@ -185,7 +185,7 @@ fn review(probe: Probe) {
     for (branch, left) in [(MAIN, true), (source, false)] {
         actor.branches().switch(branch).unwrap();
         actor
-            .act::<Edit, _>(Run::Fresh, definition.id(), None, |d| {
+            .act(Run::fresh(definition, Edit {}), |d, _| {
                 if left {
                     d.put(definition, Definition { active: true })?;
                 }

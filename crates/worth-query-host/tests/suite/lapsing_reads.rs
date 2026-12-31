@@ -69,7 +69,7 @@ fn lapsing_reader() -> Lapsing {
     }
     let author = home.session(author).unwrap();
     let ((nut, hidden, absent), _) = author
-        .act::<Edit, _>(Run::Fresh, author.principal(), None, |w| {
+        .act(Run::fresh(author.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 1, 1))?;
             Ok((
                 w.in_scope(EDITED_ELSEWHERE[0]).insert(part("nut", 1, 2))?,
@@ -81,7 +81,9 @@ fn lapsing_reader() -> Lapsing {
         .and_then(Acted::executed)
         .unwrap();
     author
-        .act::<Edit, _>(Run::Fresh, author.principal(), None, |w| w.delete(absent))
+        .act(Run::fresh(author.principal(), Edit {}), |w, _| {
+            w.delete(absent)
+        })
         .and_then(Acted::executed)
         .unwrap();
     Lapsing {
@@ -99,7 +101,7 @@ fn a_query_answered_under_a_lapsing_grant_reruns_at_seal_under_the_lapsed_one() 
     let Lapsing { clock, reader, .. } = lapsing_reader();
     let mut found = Vec::new();
     let (_, committed) = reader
-        .act::<Edit, _>(Run::Fresh, reader.principal(), None, |w| {
+        .act(Run::fresh(reader.principal(), Edit {}), |w, _| {
             found.push(w.query(PartsAtX { x: 1 })?.rows().len());
             if found.len() == 1 {
                 clock.advance(Duration::from_secs(10)).unwrap();
@@ -122,7 +124,7 @@ fn an_edge_to_a_row_seen_under_a_lapsing_grant_is_refused_at_seal() {
     } = lapsing_reader();
     let mut attempts = 0;
     let refused = reader
-        .act::<Edit, _>(Run::Fresh, reader.principal(), None, |w| {
+        .act(Run::fresh(reader.principal(), Edit {}), |w, _| {
             attempts += 1;
             let mark = w.insert(part("mark", 99, 0))?;
             w.relate::<Attached>(mark, nut)?;
@@ -145,9 +147,9 @@ fn read_while_lapsing(target: fn(&Lapsing) -> EntityRef<Part>) -> (bool, u32) {
     let mut attempts = 0;
     let (seen, _) = world
         .reader
-        .act::<Edit, _>(Run::Fresh, world.reader.principal(), None, |w| {
+        .act(Run::fresh(world.reader.principal(), Edit {}), |w, _| {
             attempts += 1;
-            let seen = w.get(target)?.is_some();
+            let seen = w.get_row(target)?.is_some();
             if attempts == 1 {
                 world.clock.advance(Duration::from_secs(10)).unwrap();
             }

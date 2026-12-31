@@ -65,7 +65,7 @@ struct World {
 
 fn put(session: &Session<Stock>, bay: EntityRef<Bay>, pallets: u64) {
     session
-        .act::<Move, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), Move {}), |d, _| {
             d.set(bay, Bay::PALLETS, pallets)
         })
         .and_then(Acted::executed)
@@ -89,14 +89,14 @@ fn world() -> World {
             });
             match told.refuses.load(Ordering::SeqCst) {
                 true => Err(Uncounted::NobodyCounted.into()),
-                false => Ok(reads.field(bay, Bay::PALLETS)?),
+                false => Ok(reads.read_field(bay, Bay::PALLETS)?),
             }
         })
         .open()
         .unwrap();
     let session = home.session(principal(&home, "keeper", OWNER)).unwrap();
     let ((bay, other), _) = session
-        .act::<Move, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), Move {}), |d, _| {
             Ok((d.insert(Bay { pallets: 1 })?, d.insert(Bay { pallets: 1 })?))
         })
         .and_then(Acted::executed)
@@ -122,7 +122,7 @@ impl World {
     }
 
     fn count(&self) -> Result<Option<u64>, Error> {
-        self.session.pin()?.produced::<Count>(self.bay)
+        self.session.pin()?.output::<Count>(self.bay)
     }
 }
 

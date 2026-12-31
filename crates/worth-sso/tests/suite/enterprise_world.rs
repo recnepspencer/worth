@@ -176,7 +176,7 @@ impl Enterprise {
         step_up.bind(&bank)?;
         let clerk = member(&bank, &subject(1).principal_key(), 1)?;
         let session = bank.session(clerk)?;
-        let account = (session.act::<Update, _>(Run::Fresh, clerk, None, |d| {
+        let account = (session.act(Run::fresh(clerk, Update {}), |d, _| {
             d.in_scope(SCOPE);
             let owner = d.insert(Customer { number: 1 })?;
             d.insert(Account {
@@ -192,7 +192,7 @@ impl Enterprise {
         let keys = Arc::new(LocalKmsProvider::from_master_key([3; 32]));
         let kms = KmsScope::new("bank")?;
         let combination = BoundedString::<64>::new(COMBINATION)?;
-        let safe = (session.act::<Seal, _>(Run::Fresh, clerk, None, |d| {
+        let safe = (session.act(Run::fresh(clerk, Seal {}), |d, _| {
             d.in_scope(SCOPE);
             let safe = d.insert(Safe { combination: None })?;
             d.seal(safe, Safe::COMBINATION, &combination, (&*keys, &kms))?;
@@ -236,7 +236,7 @@ impl Enterprise {
     /// A change every open stream of the board is sent.
     pub fn set_balance(&self, balance: i64) -> Test {
         (self.bank.session(self.clerk)?)
-            .act::<Update, _>(Run::Fresh, self.clerk, None, |d| {
+            .act(Run::fresh(self.clerk, Update {}), |d, _| {
                 d.set(self.account, Account::BALANCE, balance)
             })?
             .executed()?;

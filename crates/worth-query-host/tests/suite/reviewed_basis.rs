@@ -20,11 +20,8 @@ fn key() -> RunKey {
     RunKey::unbounded([17; 32]).with_request([29; 32])
 }
 
-fn keyed() -> Run {
-    Run::Keyed {
-        key: RunKey::unbounded([17; 32]),
-        request: [29; 32],
-    }
+fn keyed() -> Option<worth_query_host::RunKey> {
+    Some(RunKey::unbounded([17; 32]).with_request([29; 32]))
 }
 
 fn replay(session: &Session<Cad>, basis: &ReviewedHead, original: Stamp) {
@@ -75,7 +72,9 @@ fn the_original_wal_stamp_survives_undo_divergence_and_cold_recovery() {
             assert!(!session.pin().unwrap().exists(row).unwrap());
             replay(&session, &basis, original);
             let (divergent, later) = session
-                .act::<Edit, _>(Run::Fresh, who, None, |w| w.insert(part("different", 3, 4)))
+                .act(Run::fresh(who, Edit {}), |w, _| {
+                    w.insert(part("different", 3, 4))
+                })
                 .and_then(Acted::executed)
                 .unwrap();
             assert!(later.stamp() > original);
@@ -105,7 +104,7 @@ fn an_empty_fresh_action_has_no_publication_stamp_but_a_keyed_receipt_does() {
     let (_home, session) = editor_home();
     let basis = *session.durable_shown().unwrap().head();
     let fresh = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |_| Ok(()))
+        .act(Run::fresh(session.principal(), Edit {}), |_, _| Ok(()))
         .and_then(Acted::executed)
         .unwrap()
         .1;
@@ -125,7 +124,9 @@ fn returning_to_the_same_commit_cannot_revive_a_review_or_consume_its_key() {
     let (_home, session) = editor_home();
     let who = session.principal();
     let (row, _) = session
-        .act::<Edit, _>(Run::Fresh, who, None, |w| w.insert(part("review", 1, 2)))
+        .act(Run::fresh(who, Edit {}), |w, _| {
+            w.insert(part("review", 1, 2))
+        })
         .and_then(Acted::executed)
         .unwrap();
     let basis = *session.durable_shown().unwrap().head();
@@ -157,7 +158,9 @@ fn a_move_after_review_refuses_even_a_disjoint_write_without_rebase_or_retry() {
         let who = session.principal();
         let peer = home.session(who).unwrap();
         let (row, _) = session
-            .act::<Edit, _>(Run::Fresh, who, None, |w| w.insert(part("basis", 1, 2)))
+            .act(Run::fresh(who, Edit {}), |w, _| {
+                w.insert(part("basis", 1, 2))
+            })
             .and_then(Acted::executed)
             .unwrap();
         let basis = *session.durable_shown().unwrap().head();
@@ -169,7 +172,7 @@ fn a_move_after_review_refuses_even_a_disjoint_write_without_rebase_or_retry() {
                 peer.undo(&peer.branch_head()?)?;
                 peer.redo(&peer.branch_head()?)?;
             } else {
-                peer.act::<Edit, _>(Run::Fresh, who, None, |p| p.set(row, Part::X, 7))?
+                peer.act(Run::fresh(who, Edit {}), |p, _| p.set(row, Part::X, 7))?
                     .executed()?;
             }
             Ok(())
@@ -339,7 +342,18 @@ fn losing_branch_access_hides_the_receipt_even_without_a_declared_subject_abilit
 fn a_downgraded_editor_cannot_replay_with_only_read_access_to_the_branch() {
     let (home, session) = editor_home();
     let who = session.principal();
-    let apply = || session.act::<Edit, _>(keyed(), who, None, |w| w.insert(part("private", 1, 2)));
+    let apply = || {
+        session.act(
+            {
+                let request = Run::fresh(who, Edit {});
+                match keyed() {
+                    Some(key) => request.with_request_key(key),
+                    None => request,
+                }
+            },
+            |w, _| w.insert(part("private", 1, 2)),
+        )
+    };
     let (row, _) = apply().and_then(Acted::executed).unwrap();
     let target = GrantTarget::Branch(MAIN);
     grant(&home, ("reader", who), VIEWER, target);

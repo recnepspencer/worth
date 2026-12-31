@@ -233,8 +233,8 @@ impl Stage {
                 Footprint::Keys(vec![if together { rank } else { 0 }])
             })
             .produce_rows::<Mount>(move |r, id, rows| {
-                let step = r.field(id, Member::BIAS)?;
-                let who = r.field(id, Member::POSITION)?;
+                let step = r.read_field(id, Member::BIAS)?;
+                let who = r.read_field(id, Member::POSITION)?;
                 for plan in plans(step, who) {
                     lay::<_, AssemblyNames, Stud>(rows, plan, |_, position| NewStud { position })?;
                 }
@@ -246,7 +246,7 @@ impl Stage {
         let who = principal(&home, "rigger", OWNER);
         let session = home.session(who).unwrap();
         let ((frame, members), _) = session
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 let frame = d.insert(Frame { revision: 0 })?;
                 let mut members = Vec::new();
                 for position in 0..3 {
@@ -271,7 +271,7 @@ impl Stage {
 
     fn advance(&self, step: u64) {
         (self.session)
-            .act::<Edit, _>(Run::Fresh, self.who, None, |d| {
+            .act(Run::fresh(self.who, Edit {}), |d, _| {
                 for &id in &self.members {
                     d.set(id, Member::BIAS, step)?;
                 }
@@ -298,7 +298,7 @@ impl Stage {
         self.advance(2);
         let studs = self.standing();
         (self.session)
-            .act::<Brace, _>(Run::Fresh, self.who, None, |d| {
+            .act(Run::fresh(self.who, Brace {}), |d, _| {
                 for &(stud, _) in &studs {
                     d.relate::<Stay>(self.frame, stud)?;
                 }

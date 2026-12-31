@@ -18,7 +18,7 @@ use super::{Confined, MemoWriter, PinnedSnapshot};
 use crate::error::Demanded;
 use crate::home::{Asks, Call, Pinned, Question, Recipe, Recipes};
 use crate::memo::stored::stamp;
-use crate::{schema, Error};
+use crate::{schema, Error, JobContext};
 
 /// A question about one root, answered from the graph below it.
 const ROOT: u8 = 0;
@@ -159,7 +159,7 @@ impl<P, W: WorthProducer> Confined<'_, P, W> {
     /// below `root`. A hidden or absent root is undisclosed, and hidden
     /// lines and targets are treated as the fold's declared mode says. Holds
     /// until the folded value changes.
-    pub fn folded<F: WorthFold<Audience = ReaderFold>>(
+    pub fn fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
     ) -> Result<Reduced<F::Summary>, Demanded<W::Refusal>>
@@ -181,35 +181,33 @@ impl<P, W: WorthProducer> Confined<'_, P, W> {
 
 impl<P> MemoWriter<P> {
     /// Save the entire completed fold through this home's memo writer.
-    pub fn fold_persisted<F: WorthFold<Audience = ReaderFold>>(
+    pub fn persist_fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
-        pin: &PinnedSnapshot<P>,
-        work: &Work,
+        job: &JobContext<'_, P>,
         root: EntityRef<FoldSubject<F>>,
     ) -> Result<Reduced<F::Summary>, Error>
     where
         P: Declares<Fold, F>,
     {
-        self.admit(pin.pinned()?, F::FOLD.producer())?;
-        pin.fold_reader::<F>(work, root.id(), Mode::Persist)
+        self.admit(job.head.pinned()?, F::FOLD.producer())?;
+        job.fold_reader::<F>(root.id(), Mode::Persist)
     }
 }
 
 impl<P> PinnedSnapshot<P> {
     /// Evaluate the visible DAG. A hidden or absent root is undisclosed.
-    pub fn folded<F: WorthFold<Audience = ReaderFold>>(
+    pub fn fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
-        work: &Work,
         root: EntityRef<FoldSubject<F>>,
     ) -> Result<Reduced<F::Summary>, Error>
     where
         P: Declares<Fold, F>,
     {
-        self.fold_reader::<F>(work, root.id(), Mode::Ask)
+        self.with_job(|job| job.fold::<F>(root))
     }
 
     /// Read only the bounded output already settled at this commit.
-    pub fn released<F: WorthFold<Audience = ReleasedFold>>(
+    pub fn released_fold<F: WorthFold<Audience = ReleasedFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
     ) -> Result<Option<F::Summary>, Error>
@@ -229,16 +227,29 @@ impl<P> PinnedSnapshot<P> {
                 .map_err(|_| Error::ReleaseUnavailable)
         })
     }
+}
+
+impl<P, S> JobContext<'_, P, S> {
+    /// Walk this job's disclosed graph under its own budget.
+    pub fn fold<F: WorthFold<Audience = ReaderFold>>(
+        &self,
+        root: EntityRef<FoldSubject<F>>,
+    ) -> Result<Reduced<F::Summary>, Error>
+    where
+        P: Declares<Fold, F>,
+    {
+        self.fold_reader::<F>(root.id(), Mode::Ask)
+    }
 
     /// The operator's own reading of a fold: the graph is walked for every
     /// call, and only its nodes are kept.
     fn fold_reader<F: WorthFold<Audience = ReaderFold>>(
         &self,
-        work: &Work,
         root: EntityId,
         mode: Mode,
     ) -> Result<Reduced<F::Summary>, Error> {
-        let pinned = &self.inner.pinned;
+        let pinned = &self.head.pinned;
+        let work = self.work();
         let answer = settled(pinned, work, mode, |engine, at, left| {
             let view = pinned.view()?;
             let mut complete = true;

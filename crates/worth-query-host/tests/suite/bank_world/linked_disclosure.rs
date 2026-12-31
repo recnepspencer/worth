@@ -73,7 +73,7 @@ fn clinic(undeclared: bool) -> Home<Clinic> {
 }
 
 fn record(s: &Session<Clinic>) -> Result<EntityRef<Visit>, Error> {
-    s.act::<Record, _>(Run::Fresh, s.principal(), None, |draft| {
+    s.act(Run::fresh(s.principal(), Record {}), |draft, _| {
         let patient = draft.insert(Patient { number: 1 })?;
         let diagnosis = draft.insert(Diagnosis { patient, code: 9 })?;
         draft.insert(Visit {
@@ -92,12 +92,12 @@ fn a_sensitive_link_gates_the_output_even_when_only_edge_existence_is_read() {
     let clerk = home.session(principal(&home, "clerk", VIEWER)).unwrap();
     let id = record(&doctor).unwrap();
     assert_eq!(
-        doctor.pin().unwrap().produced::<Diagnosed>(id).unwrap(),
+        doctor.pin().unwrap().output::<Diagnosed>(id).unwrap(),
         Some(true)
     );
     let pin = clerk.pin().unwrap();
-    assert_eq!(pin.produced::<Listed>(id).unwrap(), Some(true));
-    let result = pin.produced::<Diagnosed>(id);
+    assert_eq!(pin.output::<Listed>(id).unwrap(), Some(true));
+    let result = pin.output::<Diagnosed>(id);
     assert!(
         matches!(
             result,

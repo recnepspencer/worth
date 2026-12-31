@@ -26,7 +26,7 @@ fn guarded_home() -> (Home<Cad>, Session<Cad>) {
 
 fn vault(session: &Session<Cad>) -> EntityRef<Vault> {
     let (vault, _) = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(Vault {
                 label: text("v"),
                 pin: None,
@@ -57,7 +57,7 @@ fn secret_reveal_needs_a_fresh_single_use_proof_and_survives_rotation() {
     let vault = vault(&owner);
     let secrets = &owner;
     owner
-        .act::<Edit, _>(Run::Fresh, vault.id(), None, |w| {
+        .act(Run::fresh(vault, Edit {}), |w, _| {
             w.seal(vault, Vault::PIN, &text("1234"), (&keys, &kms()))
         })
         .and_then(Acted::executed)
@@ -85,7 +85,7 @@ fn secret_reveal_needs_a_fresh_single_use_proof_and_survives_rotation() {
     keys.activate_version(KeyVersion::new(2), [8; 32]).unwrap();
     assert!(
         owner
-            .act::<Edit, _>(Run::Fresh, vault.id(), None, |w| w.rotate(
+            .act(Run::fresh(vault, Edit {}), |w, _| w.rotate(
                 vault,
                 Vault::PIN,
                 (&keys, &kms()),
@@ -109,7 +109,7 @@ fn a_proof_is_spent_before_decryption_so_a_failed_reveal_still_consumes_it() {
     let vault = vault(&owner);
     let secrets = &owner;
     owner
-        .act::<Edit, _>(Run::Fresh, vault.id(), None, |w| {
+        .act(Run::fresh(vault, Edit {}), |w, _| {
             w.seal(vault, Vault::PIN, &text("1234"), (&keys, &kms()))
         })
         .and_then(Acted::executed)
@@ -132,7 +132,7 @@ fn a_reader_who_may_not_reveal_cannot_tell_a_sealed_secret_from_none() {
     let keys = LocalKmsProvider::from_master_key([9; 32]);
     let (sealed, empty) = (vault(&owner), vault(&owner));
     owner
-        .act::<Edit, _>(Run::Fresh, sealed.id(), None, |w| {
+        .act(Run::fresh(sealed, Edit {}), |w, _| {
             w.seal(sealed, Vault::PIN, &text("1234"), (&keys, &kms()))
         })
         .and_then(Acted::executed)
@@ -152,7 +152,7 @@ fn a_home_without_a_step_up_policy_refuses_every_reveal() {
     let keys = LocalKmsProvider::from_master_key([9; 32]);
     let vault = vault(&owner);
     owner
-        .act::<Edit, _>(Run::Fresh, vault.id(), None, |w| {
+        .act(Run::fresh(vault, Edit {}), |w, _| {
             w.seal(vault, Vault::PIN, &text("1234"), (&keys, &kms()))
         })
         .and_then(Acted::executed)
@@ -171,7 +171,7 @@ fn a_sealed_value_does_not_displace_a_visible_clear_from_limited_history() {
     let row = vault(&owner);
     let set = |value| {
         owner
-            .act::<Edit, _>(Run::Fresh, row.id(), None, |w| {
+            .act(Run::fresh(row, Edit {}), |w, _| {
                 w.seal(row, Vault::PIN, &text(value), (&keys, &kms()))
             })
             .and_then(Acted::executed)
@@ -179,7 +179,7 @@ fn a_sealed_value_does_not_displace_a_visible_clear_from_limited_history() {
     };
     set("1234");
     owner
-        .act::<Edit, _>(Run::Fresh, row.id(), None, |w| w.clear(row, Vault::PIN))
+        .act(Run::fresh(row, Edit {}), |w, _| w.clear(row, Vault::PIN))
         .and_then(Acted::executed)
         .unwrap();
     let clear = owner.pin().unwrap().commit();
@@ -206,7 +206,7 @@ fn environment_fork_rejects_copied_ciphertext_even_after_authorized_step_up() {
     let keys = LocalKmsProvider::from_master_key([9; 32]);
     let row = vault(&owner);
     owner
-        .act::<Edit, _>(Run::Fresh, row.id(), None, |w| {
+        .act(Run::fresh(row, Edit {}), |w, _| {
             w.seal(row, Vault::PIN, &text("1234"), (&keys, &kms()))
         })
         .and_then(Acted::executed)

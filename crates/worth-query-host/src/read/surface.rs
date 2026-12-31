@@ -2,10 +2,10 @@
 //! from extracting a cloneable pin out of a borrowed preview.
 use worth_id::{EntityId, ScopeKey, Stamp};
 use worth_query_decl::{
-    AllOpen, BlobSlot, CheckVerdict, Declares, Entity, EntityRef, FieldRef, Index, IndexProbe,
-    Naming, Producer, Query, Record, Relation, SplitsWith, WorthAspect, WorthCheck, WorthEntity,
-    WorthIndex, WorthNameDiscriminator, WorthProducer, WorthProjection, WorthQuery, WorthRelation,
-    WorthRow,
+    AllOpen, BlobSlot, CheckVerdict, Declares, Disclosed, Entity, EntityRef, FieldRef,
+    FormulaField, GroupRef, Index, IndexProbe, Naming, Producer, Query, Record, Reduced, Reduction,
+    Relation, SettledProducer, SplitsWith, WorthAspect, WorthCheck, WorthEntity, WorthIndex,
+    WorthNameDiscriminator, WorthProjection, WorthQuery, WorthReduction, WorthRelation, WorthRow,
 };
 use worth_relational::{
     EdgeDirection, EntityLineage, EntityName, NameSelection, PageRoutes, ResolvedName, WalkLimit,
@@ -31,7 +31,7 @@ use worth_query_decl::{EndRef, FieldType, PairProducer, WorthPairProducer, Worth
 // v2-guard: law-trait
 pub trait SnapshotRead<P>: source::Source<P> {
     /// Look up an owner-relative occurrence. Invisible and absent children coincide.
-    fn class_child_keyed<E: worth_query_decl::ClassChild>(
+    fn get_child<E: worth_query_decl::ClassChild>(
         &self,
         owner: EntityRef<E::Owner>,
         key: &[u8],
@@ -111,11 +111,11 @@ pub trait SnapshotRead<P>: source::Source<P> {
     }
 
     /// Read an open row. Hidden and absent rows both return None.
-    fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error>
+    fn get_row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error>
     where
         P: Declares<Entity, E>,
     {
-        self.snapshot().inner.get::<E>(id)
+        self.snapshot().inner.get_row::<E>(id)
     }
 
     /// Read an open row, returning a not-found error if it is absent or hidden.
@@ -132,6 +132,30 @@ pub trait SnapshotRead<P>: source::Source<P> {
         P: Declares<Entity, E>,
     {
         self.snapshot().inner.view::<E>(id)
+    }
+
+    /// Hidden and absent rows both return None.
+    fn get_view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<E::View>, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        self.snapshot().inner.get_view(id)
+    }
+
+    /// An invisible row discloses every field as absent.
+    fn field<E: WorthEntity, T: FieldType, const I: u16>(
+        &self,
+        id: EntityRef<E>,
+        field: FieldRef<E, T, I>,
+    ) -> Result<Disclosed<T>, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        let slot = self.snapshot().inner.disclosed_field(id, field.index())?;
+        Ok(worth_query_decl::disclosed_slot(
+            slot.as_ref(),
+            field.name(),
+        )?)
     }
 
     fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error>
@@ -158,15 +182,41 @@ pub trait SnapshotRead<P>: source::Source<P> {
         self.snapshot().inner.aspect::<R>(entity)
     }
 
-    fn produced<W: WorthProducer>(
+    /// The value formula field `field` of row `id` evaluates to, as the
+    /// reader is disclosed it: disclosed exactly as the formula's source.
+    /// Absent until the commit writing the formula settles it, and when it
+    /// fails to evaluate.
+    fn formula_value<E: WorthEntity, T: FieldType, const I: u16>(
         &self,
-        entity: impl worth_query_decl::SubjectRef<P>,
+        id: EntityRef<E>,
+        field: FieldRef<E, FormulaField<T>, I>,
+    ) -> Result<Disclosed<T>, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        self.snapshot().inner.formula_value::<E, T, I>(id, field)
+    }
+
+    /// Fold a declared group in its total order. Missing field or owner
+    /// rights withhold even the distinction between empty and occupied.
+    fn reduction<R: WorthReduction>(
+        &self,
+        at: &GroupRef<R::Group>,
+    ) -> Result<Reduced<R::Summary>, Error>
+    where
+        P: Declares<Reduction, R>,
+    {
+        self.snapshot().inner.reduction::<R>(at)
+    }
+    fn output<W: SettledProducer>(
+        &self,
+        subject: impl worth_query_decl::SubjectRef<P, Subject = W::Subject>,
     ) -> Result<Option<W::Output>, Error>
     where
         P: Declares<Producer, W>,
     {
-        let (id, group) = entity.subject()?;
-        self.snapshot().inner.produced::<W>(id, group, |_| {})
+        let (id, group) = subject.subject()?;
+        self.snapshot().inner.output::<W>(id, group, |_| {})
     }
 
     fn check<W: WorthCheck>(
@@ -176,8 +226,7 @@ pub trait SnapshotRead<P>: source::Source<P> {
     where
         P: Declares<Producer, W>,
     {
-        let (id, group) = subject.subject()?;
-        super::PinnedCore::verdict::<W>(self.snapshot().inner.produced::<W>(id, group, |_| {}))
+        super::PinnedCore::verdict::<W>(self.output::<W>(subject))
     }
 
     fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
@@ -310,49 +359,9 @@ pub trait SnapshotRead<P>: source::Source<P> {
             .map(QueryPage::into_rows)
     }
 
-    /// Read pairs incident on the left endpoint, including any coverage gaps.
-    fn pairs_of<W: WorthPairProducer>(
-        &self,
-        end: EndRef<W::Left>,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>,
-    {
-        let asked = PairsOf::new::<W>(Side::Left, end.to_value()?, None)?;
-        self.snapshot()
-            .inner
-            .paired::<W>(&asked, &mut PageRoutes::default())
-    }
-
-    /// Read pairs incident on the right endpoint.
-    fn pairs_of_right<W: WorthPairProducer>(
-        &self,
-        end: EndRef<W::Right>,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>,
-    {
-        let asked = PairsOf::new::<W>(Side::Right, end.to_value()?, None)?;
-        self.snapshot()
-            .inner
-            .paired::<W>(&asked, &mut PageRoutes::default())
-    }
-
-    /// Select pairs by left endpoint and clearance.
-    fn pairs_of_within<W: WorthPairProducer>(
-        &self,
-        end: EndRef<W::Left>,
-        clearance: f64,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>,
-    {
-        let end = end.to_value()?;
-        let asked = PairsOf::new::<W>(Side::Left, end, Some(clearance))?;
-        self.snapshot()
-            .inner
-            .paired::<W>(&asked, &mut PageRoutes::default())
-    }
+    neighborhood::pairs!(pairs_of, Left, None);
+    neighborhood::pairs!(pairs_of_right, Right, None);
+    neighborhood::pairs!(pairs_of_within, Left, Some(clearance), clearance);
 
     fn settled_pairs_in<W: WorthPairProducer>(
         &self,

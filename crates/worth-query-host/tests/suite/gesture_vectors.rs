@@ -154,7 +154,7 @@ impl World {
             2 => {
                 let session = self.on(b)?;
                 session
-                    .act::<Edit, _>(Run::Fresh, self.who, None, |w| w.insert(row()))
+                    .act(Run::fresh(self.who, Edit {}), |w, _| w.insert(row()))
                     .and_then(Acted::executed)?;
             }
             3 => self.on(0)?.branches().delete(&name(b))?,
@@ -167,7 +167,7 @@ impl World {
             5 => {
                 let gesture = &self.gestures[&b];
                 gesture
-                    .act::<Edit, _>(Run::Fresh, self.who, None, |w| w.insert(row()))
+                    .act(Run::fresh(self.who, Edit {}), |w, _| w.insert(row()))
                     .and_then(Acted::executed)?;
             }
             6 => drop(self.gestures.remove(&b).unwrap().adopt()?),
@@ -177,7 +177,9 @@ impl World {
                 let sends = intent(u64::try_from(at).unwrap());
                 let (_, committed) = self
                     .on(b)?
-                    .act::<Notify, _>(Run::Fresh, self.who, None, |w| w.send_effect(sends.clone()))
+                    .act(Run::fresh(self.who, Notify {}), |w, _| {
+                        w.send_effect(sends.clone())
+                    })
                     .and_then(Acted::executed)?;
                 self.sent.extend(committed.effects());
             }

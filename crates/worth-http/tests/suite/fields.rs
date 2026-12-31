@@ -180,7 +180,7 @@ fn open_on(media: RamMedia, home: u8, once: bool) -> Test<World> {
     }
     let session = home.session(owner)?;
     let vault = session
-        .act::<Edit, _>(Run::Fresh, owner, None, |d| {
+        .act(Run::fresh(owner, Edit {}), |d, _| {
             d.insert(Vault {
                 number: 1,
                 file: None,

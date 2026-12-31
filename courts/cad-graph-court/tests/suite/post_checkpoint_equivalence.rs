@@ -119,26 +119,26 @@ fn open_equiv(
     );
     Home::<EquivProgram>::builder(RamMedia::new(disk), config)
         .footprint(EquivStep::POSITION, |at| Footprint::Keys(vec![at]))
-        .produce::<StepOrder>(|reads, id| Ok(reads.field(id, EquivStep::POSITION)?))
+        .produce::<StepOrder>(|reads, id| Ok(reads.read_field(id, EquivStep::POSITION)?))
         .produce::<QuadLoad>(move |reads, id| {
             quad_runs.lock().unwrap().push(id.id());
-            let load = reads.field(id, EquivPart::LOAD)?;
+            let load = reads.read_field(id, EquivPart::LOAD)?;
             Ok(load * 4)
         })
         .produce_pairs_with_detail::<CheckClash>(
             move |reads, left, right| {
                 pair_runs.lock().unwrap().push((left.id(), right.id()));
-                let _ = reads.field(left, EquivPart::AREA)?;
-                let _ = reads.field(right, EquivPart::AREA)?;
-                let a = reads.field(left, EquivPart::LOAD)?;
-                let b = reads.field(right, EquivPart::LOAD)?;
+                let _ = reads.read_field(left, EquivPart::AREA)?;
+                let _ = reads.read_field(right, EquivPart::AREA)?;
+                let a = reads.read_field(left, EquivPart::LOAD)?;
+                let b = reads.read_field(right, EquivPart::LOAD)?;
                 Ok(Some(EquivClashOpen {
                     combined_load: a + b,
                 }))
             },
             move |reads, left, right, open| {
-                let a = reads.field(left, EquivPart::COST)?;
-                let b = reads.field(right, EquivPart::COST)?;
+                let a = reads.read_field(left, EquivPart::COST)?;
+                let b = reads.read_field(right, EquivPart::COST)?;
                 Ok(open.combined_load + a + b)
             },
         )
@@ -209,7 +209,7 @@ fn snapshot_state(
     let mut pairs = BTreeMap::new();
     for &id in ids {
         let row = pin.view(id).unwrap();
-        let quad = pin.produced::<QuadLoad>(id).unwrap().unwrap();
+        let quad = pin.output::<QuadLoad>(id).unwrap().unwrap();
         scalars.push((row.doubled, quad));
         for clash in pin.pairs_of::<CheckClash>(id).unwrap().complete().unwrap() {
             let left = present(clash.value(EquivClash::LEFT).unwrap()).id();
@@ -240,7 +240,7 @@ fn warm_and_post_checkpoint_commits_match_across_five_hundred_derived_nodes_regi
     // 250 entities * 2 derived producers (`doubled` + `QuadLoad`) = 500 derived nodes,
     // plus overlapping spatial boxes creating region reads and settled pairs.
     let seed = |sess: &Session<EquivProgram>| -> Vec<EntityRef<EquivPart>> {
-        sess.act::<EquivEdit, _>(Run::Fresh, sess.principal(), None, |d| {
+        sess.act(Run::fresh(sess.principal(), EquivEdit {}), |d, _| {
             let mut ids = Vec::with_capacity(250);
             for i in 0..250usize {
                 let scope = if i % 2 == 0 { SCOPE_A } else { SCOPE_B };
@@ -291,7 +291,7 @@ fn warm_and_post_checkpoint_commits_match_across_five_hundred_derived_nodes_regi
     cold_pair.lock().unwrap().clear();
 
     let mutate = |sess: &Session<EquivProgram>, ids: &[EntityRef<EquivPart>]| {
-        sess.act::<EquivEdit, _>(Run::Fresh, sess.principal(), None, |d| {
+        sess.act(Run::fresh(sess.principal(), EquivEdit {}), |d, _| {
             d.set(ids[0], EquivPart::LOAD, 777)?;
             d.set(ids[30], EquivPart::AREA, box_at(10.0, 0.0, 0.0, 1.0))?;
             d.set(ids[199], EquivPart::LOAD, 999)?;

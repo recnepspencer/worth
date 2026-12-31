@@ -67,16 +67,23 @@ impl crate::read::PinnedCore {
         (pinned.core).release_after(fence, None, || read(&fenced.view))
     }
 
-    pub(super) fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error> {
+    pub(super) fn get_row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error> {
         self.with_row(id, |row| row.map(|row| row.decode()).transpose())
     }
 
     pub(super) fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error> {
-        self.get(id)?.ok_or(Error::NotFound(id.id()))
+        self.get_row(id)?.ok_or(Error::NotFound(id.id()))
     }
 
     pub(crate) fn view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error> {
-        self.with_row(id, |row| row.ok_or(Error::NotFound(id.id()))?.view())
+        self.get_view(id)?.ok_or(Error::NotFound(id.id()))
+    }
+
+    pub(crate) fn get_view<E: WorthEntity>(
+        &self,
+        id: EntityRef<E>,
+    ) -> Result<Option<E::View>, Error> {
+        self.with_row(id, |row| row.map(|r| r.view()).transpose())
     }
 
     pub(crate) fn with_row<E: WorthEntity, T>(
@@ -138,7 +145,7 @@ impl crate::read::PinnedCore {
         })
     }
 
-    pub(super) fn produced<W: WorthProducer>(
+    pub(super) fn output<W: WorthProducer>(
         &self,
         id: EntityId,
         group: Option<(std::any::TypeId, Vec<worth_value::Value>)>,
@@ -154,7 +161,7 @@ impl crate::read::PinnedCore {
                     let table = *pinned.core.lowered.group_table(subject_type).ok_or(
                         Error::unsupported(W::PRODUCER.name(), "unregistered group subject"),
                     )?;
-                    if pinned.core.lowered.produced(W::PRODUCER.name())?.0 != table {
+                    if pinned.core.lowered.output(W::PRODUCER.name())?.0 != table {
                         return Err(Error::unsupported(
                             W::PRODUCER.name(),
                             "different group subject",
@@ -256,7 +263,7 @@ pub(super) fn read_output(
     entity: EntityId,
     name: &'static str,
 ) -> Result<Option<worth_value::Value>, Error> {
-    let (table, aspect) = pinned.core.lowered.produced(name)?;
+    let (table, aspect) = pinned.core.lowered.output(name)?;
     if table != entity.table() {
         return Err(Error::unsupported(
             name,

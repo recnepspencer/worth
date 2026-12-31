@@ -46,7 +46,7 @@ fn preview(hiding: bool) -> (usize, String) {
     );
     let author = home.session(admin).expect("a session opens");
     let ((public, sealed), _) = author
-        .act::<Edit, _>(Run::Fresh, author.principal(), None, |w| {
+        .act(Run::fresh(author.principal(), Edit {}), |w, _| {
             let public = w.in_scope(OPEN).insert(Item { amount: 1, cost: 1 })?;
             let sealed = match hiding {
                 true => Some(w.in_scope(SEALED).insert(Item { amount: 1, cost: 1 })?),
@@ -68,7 +68,7 @@ fn preview(hiding: bool) -> (usize, String) {
     for (branch, amount) in [(MAIN, 2), (review, 3)] {
         author.branches().switch(branch).expect("switches");
         let edit = author
-            .act::<Edit, _>(Run::Fresh, author.principal(), None, |w| {
+            .act(Run::fresh(author.principal(), Edit {}), |w, _| {
                 if branch == MAIN {
                     w.set(public, Item::AMOUNT, amount)?;
                 }

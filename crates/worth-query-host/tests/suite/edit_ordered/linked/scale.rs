@@ -23,7 +23,7 @@ fn changing_a_box_only_rechecks_its_old_and_new_neighbors() {
             let ((book, anchors), _) = home
                 .session(who)
                 .unwrap()
-                .act::<Change, _>(Run::Fresh, who, None, |d| {
+                .act(Run::fresh(who, Change {}), |d, _| {
                     let book = d.insert(Book { label: 1 })?;
                     let mut ids = Vec::new();
                     for i in 0..n {
@@ -64,13 +64,13 @@ fn changing_a_box_only_rechecks_its_old_and_new_neighbors() {
                     let mut units = 0;
                     home.session(who)
                         .unwrap()
-                        .act::<Change, _>(Run::Fresh, who, None, |d| {
+                        .act(Run::fresh(who, Change {}), |d, _| {
                             let mut neighbors = Vec::new();
                             d.edit_ordered(
                                 &[()],
                                 |v, _| {
                                     let before = match current {
-                                        Some(id) => v.field(id, Entry::AREA)?,
+                                        Some(id) => v.read_field(id, Entry::AREA)?,
                                         None => None,
                                     };
                                     let mut affected = Vec::new();
@@ -102,7 +102,7 @@ fn changing_a_box_only_rechecks_its_old_and_new_neighbors() {
                                     let mut nearby = Vec::new();
                                     if item > 0 {
                                         let center = neighbors[item - 1];
-                                        let region = v.field(center, Entry::AREA)?.unwrap();
+                                        let region = v.read_field(center, Entry::AREA)?.unwrap();
                                         for hit in v.probe_owned::<ByArea>(
                                             book,
                                             &IndexProbe::overlapping(region)?,

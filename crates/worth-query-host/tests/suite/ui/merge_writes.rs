@@ -10,7 +10,7 @@ where
         preview.write();
         preview.commit();
         preview.lease();
-        preview.with_job(|job| Ok(home.memo_writer().ask::<W>(job, asked)))
+        preview.with_job(|job| Ok(home.memo_writer().persist_answer::<W>(job, asked)))
     });
 }
 

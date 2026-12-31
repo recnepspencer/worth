@@ -188,13 +188,13 @@ pub fn solvers(builder: HomeBuilder<Parts>) -> HomeBuilder<Parts> {
 pub fn sized(builder: HomeBuilder<Parts>, sweep: usize, cut: usize) -> HomeBuilder<Parts> {
     builder
         .produce::<SweepSolver>(move |reads, id| {
-            let lumens = reads.field(id, SweepFeature::LUMENS)?;
-            let revision = reads.field(id, SweepFeature::REVISION)?;
+            let lumens = reads.read_field(id, SweepFeature::LUMENS)?;
+            let revision = reads.read_field(id, SweepFeature::REVISION)?;
             Ok(payload(sweep, seed(1, lumens, revision), lumens * 6))
         })
         .produce::<WrapCutSolver>(move |reads, id| {
-            let slots = reads.field(id, WrapCutFeature::SLOT_COUNT)?;
-            let revision = reads.field(id, WrapCutFeature::REVISION)?;
+            let slots = reads.read_field(id, WrapCutFeature::SLOT_COUNT)?;
+            let revision = reads.read_field(id, WrapCutFeature::REVISION)?;
             let faces = slots * FACES_PER_SLOT;
             Ok(payload(cut, seed(2, slots, revision), faces))
         })
@@ -280,10 +280,12 @@ pub fn principal(home: &Home<Parts>, name: &str, abilities: &[Ability]) -> Entit
 /// Runs one edit as the session's principal.
 pub fn edit<T>(
     session: &Session<Parts>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Parts, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Parts, Edit>) -> Result<T, Error>,
 ) -> Result<T, Error> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(done, _)| done)
 }

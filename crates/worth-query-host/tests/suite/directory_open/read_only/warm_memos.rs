@@ -59,7 +59,9 @@ worth_program! {
 fn insert(home: &Home<Drive>, owner: EntityId, size: i64) -> EntityRef<Doc> {
     home.session(owner)
         .unwrap()
-        .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| d.insert(Doc { size }))
+        .act(Run::fresh(owner, DriveEdit {}), |d, _| {
+            d.insert(Doc { size })
+        })
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -182,7 +184,9 @@ fn a_read_only_lookup_serves_only_the_revision_and_reader_a_memo_was_computed_fo
         let at = pin.commit();
         drop(pin);
         session
-            .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| d.set(doc, Doc::SIZE, 8))
+            .act(Run::fresh(owner, DriveEdit {}), |d, _| {
+                d.set(doc, Doc::SIZE, 8)
+            })
             .and_then(Acted::executed)
             .unwrap();
         drop(session);

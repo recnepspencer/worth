@@ -88,7 +88,9 @@ fn isolated_can_uses_the_selected_branch_and_conceals_unreachable_targets() {
         let (home, owner) = create(path);
         let writer = home.session(owner).unwrap();
         let (doc, _) = writer
-            .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| d.insert(Doc { size: 1 }))
+            .act(Run::fresh(owner, DriveEdit {}), |d, _| {
+                d.insert(Doc { size: 1 })
+            })
             .and_then(Acted::executed)
             .unwrap();
         let work = writer.branches().create("work").unwrap();

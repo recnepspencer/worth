@@ -297,8 +297,9 @@ impl<P: WebhookProgram, H: WorthWebhook, V> Mount<P, H, V> {
     fn reject(&self, key: InboxKey, reason: RejectReason) -> Result<InboxStatus, Error> {
         let session = self.home.session(self.ingress)?;
         let at = key.key()?;
-        let acted =
-            session.try_act::<AppendWebhook, _, Error>(Run::Fresh, self.ingress, None, |d| {
+        let acted = session.try_act::<_, _, Error>(
+            Run::fresh(self.ingress, AppendWebhook {}),
+            |d, _| {
                 let mut inbox = d
                     .record::<WebhookInbox>(&at)?
                     .ok_or(Error::UnknownWebhook)?;
@@ -307,7 +308,8 @@ impl<P: WebhookProgram, H: WorthWebhook, V> Mount<P, H, V> {
                     d.put_record(inbox.clone())?;
                 }
                 inbox.status()
-            })?;
+            },
+        )?;
         Ok(acted.executed()?.0)
     }
 

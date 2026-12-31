@@ -96,7 +96,9 @@ fn a_long_effect_payload_survives_backup_replay_cold_reopen_driving_and_reclamat
         let session = home.session(enroll(&home, "oncall")).unwrap();
         let row = ticket(&session);
         session
-            .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(long_intent()))
+            .act(Run::fresh(row, Notify {}), |w, _| {
+                w.send_effect(long_intent())
+            })
             .and_then(Acted::executed)
             .unwrap();
         drop(session);
@@ -174,7 +176,9 @@ fn an_archived_range_carries_the_long_payload_an_effect_sends_in_it() {
         let base = storage.start_archive(&mut archive, plan).unwrap();
         storage.activate_archive(&base).unwrap();
         session
-            .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(long_intent()))
+            .act(Run::fresh(row, Notify {}), |w, _| {
+                w.send_effect(long_intent())
+            })
             .and_then(Acted::executed)
             .unwrap();
         let tip = storage

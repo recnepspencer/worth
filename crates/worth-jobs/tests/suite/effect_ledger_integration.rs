@@ -29,7 +29,7 @@ use super::world::{Render, Test, World, LEASE};
 fn emit_notice(w: &WebhookWorld, order: u64) -> WebhookTest {
     let session = w.home.session(w.people.partner)?;
     session
-        .try_act::<Notify, _, Error>(Run::Fresh, w.people.partner, None, |d| {
+        .try_act::<_, _, Error>(Run::fresh(w.people.partner, Notify {}), |d, _| {
             Ok(d.send(&ShipmentNotice { order })?)
         })?
         .executed()?;
@@ -39,7 +39,7 @@ fn emit_notice(w: &WebhookWorld, order: u64) -> WebhookTest {
 fn emit_ack(w: &WebhookWorld, effect: u64, event: [u8; 32]) -> WebhookTest {
     let session = w.home.session(w.people.partner)?;
     session
-        .try_act::<Notify, _, Error>(Run::Fresh, w.people.partner, None, |d| {
+        .try_act::<_, _, Error>(Run::fresh(w.people.partner, Notify {}), |d, _| {
             Ok(d.send(&PartnerAck { effect, event })?)
         })?
         .executed()?;

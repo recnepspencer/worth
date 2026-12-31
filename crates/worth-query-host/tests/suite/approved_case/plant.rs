@@ -175,7 +175,7 @@ pub(super) fn open(disk: &RamDisk, clock: Arc<ManualClock>) -> Home<Plant> {
         })
         .recipe::<Links>(|reads, _| {
             let station = EntityRef::keyed(SCOPE, b"first");
-            Ok(match reads.folded::<Joined>(station)? {
+            Ok(match reads.fold::<Joined>(station)? {
                 Reduced::Complete(_) => 2,
                 Reduced::Undisclosed => 1,
             })
@@ -187,12 +187,14 @@ pub(super) fn open(disk: &RamDisk, clock: Arc<ManualClock>) -> Home<Plant> {
 
 pub(super) fn edit<T>(
     user: &User,
-    write: impl FnMut(&mut Draft<'_, Plant, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Plant, Edit>) -> Result<T, Error>,
 ) -> T {
-    user.act::<Edit, _>(Run::Fresh, user.principal(), None, write)
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    user.act(Run::fresh(user.principal(), Edit {}), |draft, _| {
+        write(draft)
+    })
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
 }
 
 /// Founds the station [`Links`] folds from.
@@ -206,8 +208,8 @@ pub(super) fn found_first(draft: &mut Draft<'_, Plant, Edit>) -> Result<(), Erro
 
 pub(super) fn ask(user: &User, row: Row) -> EntityRef<Finding> {
     let answer = user
-        .act::<Edit, _>(Run::Fresh, row.id(), None, |d| {
-            Ok(d.ask::<Finding>(row)?.row())
+        .act(Run::fresh(row, Edit {}), |d, _| {
+            Ok(d.request_answer::<Finding>(row)?.row())
         })
         .and_then(Acted::executed)
         .unwrap()
@@ -217,14 +219,14 @@ pub(super) fn ask(user: &User, row: Row) -> EntityRef<Finding> {
 }
 
 pub(super) fn supply(user: &User, row: Row, answer: EntityRef<Finding>, value: u64) {
-    user.act::<Edit, _>(Run::Fresh, row.id(), None, |d| d.answer(answer, value))
+    user.act(Run::fresh(row, Edit {}), |d, _| d.answer(answer, value))
         .and_then(Acted::executed)
         .unwrap();
 }
 
 pub(super) fn ask_links(user: &User, row: Row) -> EntityRef<Connections> {
-    user.act::<Edit, _>(Run::Fresh, row.id(), None, |d| {
-        Ok(d.ask::<Connections>(row)?.row())
+    user.act(Run::fresh(row, Edit {}), |d, _| {
+        Ok(d.request_answer::<Connections>(row)?.row())
     })
     .and_then(Acted::executed)
     .unwrap()

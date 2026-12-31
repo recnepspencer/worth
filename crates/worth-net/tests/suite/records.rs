@@ -116,7 +116,7 @@ fn cursor_space_and_oversized_delta_use_exact_signed_frame_limit() -> Test {
     let replace = |previous: Option<bank_program::EntityRef<Statement>>, len| -> Test<_> {
         let detail = BoundedString::new("s".repeat(len))?;
         Ok(session
-            .act::<Print, _>(Run::Fresh, w.author, None, |draft| {
+            .act(Run::fresh(w.author, Print {}), |draft, _| {
                 draft.in_scope(SCOPE);
                 if let Some(row) = previous {
                     draft.delete(row)?;

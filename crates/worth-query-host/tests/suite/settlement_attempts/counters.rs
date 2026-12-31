@@ -183,7 +183,7 @@ fn a_viewer_sees_no_trace_of_counted_previews() {
                 d.set(busy.bay, Bay::VALUE, pallets)?;
                 d.set(busy.bay, Bay::PALLETS, pallets)
             },
-            |(), head| head.produced::<Insured>(busy.bay),
+            |(), head| head.output::<Insured>(busy.bay),
         );
     }
     busy.script.greedy.store(true, Ordering::SeqCst);

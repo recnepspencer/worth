@@ -5,15 +5,17 @@ use worth_query_host::{Frame, LiveSettled, Pace, Session};
 
 fn edit<R>(
     session: &Session<Assembly>,
-    write: impl FnMut(
+    mut write: impl FnMut(
         &mut worth_query_host::Draft<'_, Assembly, Edit>,
     ) -> Result<R, worth_query_host::Error>,
 ) -> R {
-    (session.act::<Edit, _>(Run::Fresh, session.principal(), None, write))
-        .unwrap()
-        .executed()
-        .unwrap()
-        .0
+    (session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+        write(draft)
+    }))
+    .unwrap()
+    .executed()
+    .unwrap()
+    .0
 }
 
 fn polled(live: &mut LiveSettled<PlacedPath>) -> (usize, usize, usize) {

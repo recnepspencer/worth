@@ -32,7 +32,7 @@ fn offline_inspection_binds_release_and_reports_the_durable_cut() {
         let editor = principal(&home, "editor", EDITOR);
         let session = home.session(editor).unwrap();
         session
-            .act::<Edit, _>(Run::Fresh, editor, None, |write| {
+            .act(Run::fresh(editor, Edit {}), |write, _| {
                 write.insert(part("bolt", 1, 1))
             })
             .and_then(Acted::executed)
@@ -120,7 +120,7 @@ fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
     let branch = home.fork_environment(&session, "preview").unwrap();
     session.branches().switch(branch).unwrap();
     let id = session
-        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(9)))
+        .act(Run::fresh(row, Notify {}), |w, _| w.send_effect(intent(9)))
         .and_then(Acted::executed)
         .unwrap()
         .1
@@ -152,7 +152,7 @@ fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
     let next = home.fork_environment(&session, "candidate").unwrap();
     session.branches().switch(next).unwrap();
     let (_, added) = session
-        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(10)))
+        .act(Run::fresh(row, Notify {}), |w, _| w.send_effect(intent(10)))
         .and_then(Acted::executed)
         .unwrap();
     assert!(home.due_effects(8).unwrap().is_empty());

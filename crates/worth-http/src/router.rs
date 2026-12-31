@@ -181,7 +181,10 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     }
 
     /// An unconditional action rejects every If-Match.
-    pub fn action<A: WorthAction<Basis = worth_query_decl::Latest>, C: ActionCodec<A>>(
+    pub fn action<
+        A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow,
+        C: ActionCodec<A>,
+    >(
         &mut self,
         path: &'static str,
         handler: impl Fn(&mut Draft<'_, P, A>, &C::Input) -> Result<C::Output, Error>
@@ -199,7 +202,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     /// joins table and authorization reads to the commit fence. Replays
     /// bypass the closure, preserving the original successful precondition.
     pub fn conditional_action<
-        A: WorthAction<Basis = worth_query_decl::Latest>,
+        A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow,
         C: ActionCodec<A>,
         Q: WorthQuery,
         D: QueryCodec<Q>,
@@ -221,7 +224,10 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         })
     }
 
-    fn mount<A: WorthAction<Basis = worth_query_decl::Latest>, C: ActionCodec<A>>(
+    fn mount<
+        A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow,
+        C: ActionCodec<A>,
+    >(
         &mut self,
         path: &'static str,
         handler: impl Fn(&mut Draft<'_, P, A>, &C::Input) -> Result<C::Output, Error>
@@ -243,8 +249,8 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             }
             let input = C::Input::deserialize(&action.input).map_err(|_| Error::Invalid)?;
             let subject = C::subject(&input, session.principal());
-            let run = action.run(session.principal(), subject, A::ACTION.name())?;
-            let acted = session.try_act::<A, _, Error>(run, subject, None, |draft| {
+            let run = action.run::<A>(session.principal(), subject)?;
+            let acted = session.try_act::<_, _, Error>(run, |draft, _| {
                 if let Some(expected) = &action.expected
                     && expected != &validator(draft, &input)?
                 {
@@ -312,14 +318,14 @@ pub(crate) fn acted_error<T>(outcome: Acted<T>) -> Result<Option<T>, Error> {
 }
 
 impl Action {
-    fn run(
+    fn run<A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow>(
         &self,
         caller: worth_query_decl::EntityId,
         subject: worth_query_decl::EntityId,
-        name: &str,
-    ) -> Result<Run, Error> {
+    ) -> Result<Run<'static, A>, Error> {
+        let run = Run::fresh(subject, A::from_slots(&[]).map_err(|_| Error::Invalid)?);
         let Some(key) = &self.key else {
-            return Ok(Run::Fresh);
+            return Ok(run);
         };
         if key.trim().is_empty() || key.len() > 256 {
             return Err(Error::Invalid);
@@ -330,14 +336,11 @@ impl Action {
             .finish();
         let request = Derivation::new(Domain::HttpRequest)
             .framed(self.path.as_bytes())
-            .framed(name.as_bytes())
+            .framed(A::ACTION.name().as_bytes())
             .fixed(&subject.to_le_bytes())
             .framed(&wire::canonical(&self.input)?)
             .framed(&wire::canonical(&json!(self.expected))?)
             .finish();
-        Ok(Run::Keyed {
-            key: RunKey::unbounded(raw),
-            request,
-        })
+        Ok(run.with_request_key(RunKey::unbounded(raw).with_request(request)))
     }
 }

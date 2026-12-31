@@ -16,7 +16,7 @@ fn poll<Q: WorthQuery, F: Paged>(live: &mut Live<Trace, Q, F>) -> LiveReport {
 
 fn change(writer: &Session<Trace>, id: EntityRef<Row>, value: i64) {
     writer
-        .act::<Write, _>(Run::Fresh, writer.principal(), None, |draft| {
+        .act(Run::fresh(writer.principal(), Write {}), |draft, _| {
             draft.set(id, Row::X, value)
         })
         .and_then(Acted::executed)

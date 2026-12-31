@@ -184,7 +184,7 @@ fn reviewed_by_outsider(hidden: u64, owned: bool) -> ([Option<u64>; 2], Vec<u64>
     let review = outsider.branches().review(work).unwrap();
     let (shown, dimensions) = review
         .with_candidate(|head| {
-            assert!(head.produced::<Shape>(secret.features[1]).is_err());
+            assert!(head.output::<Shape>(secret.features[1]).is_err());
             let dimensions = head.query_all(Dimensions)?;
             let values = dimensions
                 .iter()

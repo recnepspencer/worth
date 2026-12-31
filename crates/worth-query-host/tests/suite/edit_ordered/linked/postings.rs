@@ -70,7 +70,7 @@ fn seeded(disk: &RamDisk) -> (Home<Notes>, worth_query_decl::EntityRef<Memo>) {
     let (id, _) = home
         .session(who)
         .unwrap()
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Memo {
                 body: BoundedString::new("word").unwrap(),
                 tags: BTreeSet::new(),
@@ -119,7 +119,7 @@ fn a_protected_posting_does_not_wake_an_ordered_selection() {
     let calls = AtomicUsize::new(0);
     home.session(who)
         .unwrap()
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.edit_ordered(
                 &[false, true],
                 |v, &read| {

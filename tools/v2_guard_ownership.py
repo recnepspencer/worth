@@ -314,10 +314,36 @@ def relocate_reviewed_writes(counts, root, rev):
     return counts
 
 
+def relocate_action_requests(counts):
+    # The typed builder accepts the key once. HTTP no longer constructs
+    # the keyed variant. Fresh and reviewed requests share one binding.
+    write = "crates/worth-query-host/src/write/"
+    outcome = write + "outcome.rs"
+    keyed = write + "keyed.rs"
+    run = write + "run.rs"
+    for old, new in [
+        ((outcome, "write::outcome::Run", "Run"),
+         (run, "write::run::Run::with_request_key", "RunKey")),
+        ((outcome, "write::outcome::Run", "RunKey"),
+         (outcome, "write::outcome::Repeat", "RunKey")),
+        ((outcome, "write::outcome::Run", "Keyed"),
+         (outcome, "write::outcome::Repeat", "Keyed")),
+        ((keyed, "write::keyed::RunKey::reviewed", "Keyed"),
+         (keyed, "write::keyed::RunKey::bind", "Keyed")),
+        (("crates/worth-http/src/router.rs", "router::Action::run", "Keyed"),
+         (run, "write::run::Run::resolve", "Keyed")),
+    ]:
+        if counts[old]:
+            counts[old] -= 1
+            counts[new] += 1
+    return counts
+
+
 def previous_counts(root, rev):
     if git(root, "ls-tree", rev, "--", BASE):
         counts = inventory(git(root, "show", f"{rev}:{BASE}").decode())
-        return relocate_reviewed_writes(relocate_host_handles(relocate_page_interests(counts)), root, rev)
+        counts = relocate_reviewed_writes(relocate_host_handles(relocate_page_interests(counts)), root, rev)
+        return relocate_action_requests(counts)
     # First landing: count only what was already in the target branch.
     archive = git(root, "archive", rev, "--", "crates/*/src/*.rs", "packages/*/src/*.rs")
     with tarfile.open(fileobj=io.BytesIO(archive)) as tree:

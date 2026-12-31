@@ -14,7 +14,7 @@ const HIDDEN: std::ops::Range<i64> = 1..9;
 fn accounts(w: &World, balances: &[i64]) -> Test<Vec<EntityRef<Account>>> {
     Ok(w.home
         .session(w.author)?
-        .act::<Update, _>(Run::Fresh, w.author, None, |d| {
+        .act(Run::fresh(w.author, Update {}), |d, _| {
             d.in_scope(SCOPE);
             let owner = d.insert(Customer { number: 1 })?;
             balances
@@ -38,7 +38,7 @@ fn hide(w: &World, commits: i64) -> Test {
     for n in 0..commits {
         w.home
             .session(w.author)?
-            .act::<Update, _>(Run::Fresh, w.author, None, |d| {
+            .act(Run::fresh(w.author, Update {}), |d, _| {
                 d.set(w.row, Account::NOTE, 1000 + n)
             })?
             .executed()?;
@@ -66,7 +66,7 @@ fn board(server: &Keys, client: &Keys, hidden: i64) -> Test<Vec<Vec<u8>>> {
     for region in [5, 4, 3] {
         w.home
             .session(w.author)?
-            .act::<Update, _>(Run::Fresh, w.author, None, |d| {
+            .act(Run::fresh(w.author, Update {}), |d, _| {
                 d.set(*first, Account::REGION, region)
             })?
             .executed()?;
@@ -100,7 +100,7 @@ fn statements(server: &Keys, client: &Keys, hidden: i64) -> Test<ProjectionValue
         hide(&w, hidden)?;
         w.home
             .session(w.author)?
-            .act::<Print, _>(Run::Fresh, w.author, None, |d| {
+            .act(Run::fresh(w.author, Print {}), |d, _| {
                 d.in_scope(SCOPE);
                 let detail = BoundedString::new(detail)?;
                 d.insert(Statement { detail })

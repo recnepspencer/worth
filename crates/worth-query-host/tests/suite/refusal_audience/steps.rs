@@ -69,16 +69,18 @@ worth_program! {
 /// holds one item in `scope`, missing with a note this long.
 fn ordered(scope: ScopeKey, missing: u64) -> [Error; 2] {
     let home = Home::<Kit>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_paths::<Pack>(|reads, at| match reads.field(at.step, Item::MISSING)? {
-            0 => Ok(Some(Reached {
-                row: PackedOpen { depth: 1 },
-                below: Below::Declared,
-            })),
-            missing => Err(Unpacked::Missing {
-                note: note(missing),
-            }
-            .into()),
-        })
+        .produce_paths::<Pack>(
+            |reads, at| match reads.read_field(at.step, Item::MISSING)? {
+                0 => Ok(Some(Reached {
+                    row: PackedOpen { depth: 1 },
+                    below: Below::Declared,
+                })),
+                missing => Err(Unpacked::Missing {
+                    note: note(missing),
+                }
+                .into()),
+            },
+        )
         .open()
         .unwrap()
         .0;
@@ -88,7 +90,7 @@ fn ordered(scope: ScopeKey, missing: u64) -> [Error; 2] {
     let clerk = principal(&home, "clerk", CLERK);
     let packer = home.session(packer).unwrap();
     let (within, _) = packer
-        .act::<Fill, _>(Run::Fresh, packer.principal(), None, |d| {
+        .act(Run::fresh(packer.principal(), Fill {}), |d, _| {
             let within = d.in_scope(SCOPE).insert(Crate { size: 1 })?;
             d.in_scope(scope).insert(Item { within, missing })?;
             Ok(within)
@@ -97,7 +99,7 @@ fn ordered(scope: ScopeKey, missing: u64) -> [Error; 2] {
         .unwrap();
     [home.session(clerk).unwrap(), packer].map(|session| {
         session
-            .act::<Fill, _>(Run::Fresh, session.principal(), None, |d| {
+            .act(Run::fresh(session.principal(), Fill {}), |d, _| {
                 d.in_scope(SCOPE).insert(Order { holds: within })
             })
             .map(drop)

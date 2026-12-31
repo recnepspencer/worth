@@ -72,14 +72,18 @@ fn yard(disk: &RamDisk, ran: &Ran) -> Home<Yard> {
     let (counted, painted) = (ran.clone(), ran.clone());
     Home::<Yard>::builder(RamMedia::new(disk), config())
         .produce::<Held>(move |r, id| {
-            let start = r.field(id, Window::START)?;
+            let start = r.read_field(id, Window::START)?;
             counted.lock().unwrap().0.push(start);
-            let site = r.field(id, Window::SITE)?;
+            let site = r.read_field(id, Window::SITE)?;
             let query = IndexProbe::overlapping_in(1_u64, crate_at(start as f64)).unwrap();
             Ok(r.probe::<Crates>(site, &query)?.len() as u64)
         })
         .produce::<Sign>(move |r, id| {
-            painted.lock().unwrap().1.push(r.field(id, Window::START)?);
+            painted
+                .lock()
+                .unwrap()
+                .1
+                .push(r.read_field(id, Window::START)?);
             Ok(r.output::<Held>(id)?.unwrap_or_default() * 2)
         })
         .recipe::<Survey>(|c, height| {
@@ -103,8 +107,11 @@ fn taken(ran: &Ran) -> (Vec<u64>, Vec<u64>) {
     ran
 }
 
-fn act<T>(s: &Session<Yard>, f: impl FnMut(&mut Draft<'_, Yard, Move>) -> Result<T, Error>) -> T {
-    s.act::<Move, _>(Run::Fresh, s.principal(), None, f)
+fn act<T>(
+    s: &Session<Yard>,
+    mut f: impl FnMut(&mut Draft<'_, Yard, Move>) -> Result<T, Error>,
+) -> T {
+    s.act(Run::fresh(s.principal(), Move {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -153,7 +160,7 @@ fn a_box_moved_among_a_thousand_windows_runs_the_one_it_left_and_the_one_it_ente
     // The operator's count holds every other window of that floor.
     assert_eq!(work.settlement.footprint_skips, 998);
     let pin = s.pin().unwrap();
-    let count = |n: usize| pin.produced::<Held>(windows[n]).unwrap();
+    let count = |n: usize| pin.output::<Held>(windows[n]).unwrap();
     assert_eq!(
         [count(12), count(745), count(13)],
         [Some(0), Some(1), Some(0)]
@@ -196,11 +203,9 @@ fn a_dropped_preview_leaves_the_runs_and_outputs_of_a_home_that_never_made_one()
         if previewed {
             // One window reads another range and the crate reaches it.
             let staged = s
-                .prepare_preview::<Move, _, _>(
-                    Run::Fresh,
-                    who,
-                    None,
-                    |d| {
+                .prepare_preview::<_, _, _>(
+                    Run::fresh(who, Move {}),
+                    |d, _| {
                         d.set(windows[3], Window::START, 90)?;
                         d.set(moved, Crate::AREA, crate_at(90.))
                     },
@@ -218,7 +223,7 @@ fn a_dropped_preview_leaves_the_runs_and_outputs_of_a_home_that_never_made_one()
             let pin = s.pin().unwrap();
             let counts: Vec<_> = windows
                 .iter()
-                .map(|id| pin.produced::<Held>(*id).unwrap())
+                .map(|id| pin.output::<Held>(*id).unwrap())
                 .collect();
             seen.push((taken(&ran), stats(&home).since(before).unwrap(), counts));
         }
@@ -291,7 +296,7 @@ fn unseen(low: f64) -> Vec<(usize, u64, u64, ProducerStats, Vec<usize>, String)>
     for to in [low, low + 0.5, 500.] {
         let mut answers = Vec::new();
         let (_, commit) = reader
-            .act::<Move, _>(Run::Fresh, writer, None, |d| {
+            .act(Run::fresh(writer, Move {}), |d, _| {
                 d.edit_ordered(
                     &[()],
                     |v, ()| Ok::<_, Error>(v.probe::<Crates>(&query)?.len()),

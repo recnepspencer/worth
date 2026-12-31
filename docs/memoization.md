@@ -19,7 +19,7 @@ let (home, _) = builder.recipe::<Price>(|c, item| {
     Ok(c.field(*item, Item::CENTS)?.present().ok_or(Error::NotFound(item.id()))?)
 }).open()?;
 let pin = home.session(reader)?.pin()?;
-let price = pin.ask::<Price>(&item)?;
+let price = pin.with_job(|job| job.ask::<Price>(&item))?;
 ```
 
 Register exactly one implementation per declared question. Opening a home
@@ -38,7 +38,7 @@ To save the answer, give the job a writer from the same home.
 ```rust
 let writer = home.memo_writer();
 let job = pin.compute_job(budget, stop)?;
-let (price, ledger) = job.run(|job| writer.ask::<Price>(job, &item))?;
+let (price, ledger) = job.run(|job| writer.persist_answer::<Price>(job, &item))?;
 ```
 
 All three calls validate the same answers. A writer saves a complete set of
@@ -58,7 +58,7 @@ stopped request is published.
 
 Declare `uses(Price)` before calling `c.ask::<Price>(&item)?` or
 `c.ask_each::<Price>(&items)?`. Declare the fold before calling
-`c.folded::<Mass>(root)?`. The confined view records the rows, fields,
+`c.fold::<Mass>(root)?`. The confined view records the rows, fields,
 incident edges, predicate windows and coverage it reads, including empty
 results. Required outputs and stored answers retain their own evidence.
 A published result uses the field declared by `publishes` and the question's
@@ -171,4 +171,4 @@ than one it has not reached. The worker's steps and yours may overlap.
 
 Retirement changes no authored row, commit or branch. A reading whose entry
 is gone runs again, on a pin or isolated home opened before the retirement
-too, and `MemoWriter::ask` saves it again.
+too, and `MemoWriter::persist_answer` saves it again.

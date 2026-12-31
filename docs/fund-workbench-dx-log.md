@@ -2,7 +2,7 @@
 
 ## Phase 2 working observations
 
-- The ownership scan flagged `Session::act_reviewed`, `RunKey` and `Run::Keyed` in a downstream package. The control in `tools/v2_guard_ownership_cases.py` reproduced four errors. The focused command is `python3 -B tools/v2_guard_selftest.py --ownership`.
+- The ownership scan flagged `Session::act_reviewed`, `RunKey` and `Run::with_request_key` in a downstream package. The control in `tools/v2_guard_ownership_cases.py` reproduced four errors. The focused command is `python3 -B tools/v2_guard_selftest.py --ownership`.
 - Repeating `structural` on Desk raises a macro error. Children inherit the root profile. The verdict payload and its refusal also need structural admission, discovered only at Home open.
 - A nested Trade and PositionLot under Desk under Fund compiled but Home opening reported “emitted rows require exclusive producer ownership”. The emission check compares the writer's outermost class to the immediate emitted owner. DeskAccount gives each directory entry its own address space. The link from that account to the directory entry cannot declare target_ability because the target is a class child.
 - A single emitted SwapLeg table cannot have two producers. Separate pay and receive tables let each writer target the other atomically. NamedRef takes the naming scheme, and renewable_birth implements restoration after retirement.

@@ -87,7 +87,7 @@ pub(super) fn race_clock() -> Arc<RaceClock> {
 
 fn edit(session: &Session<Cad>, y: i64) {
     let (bolt, _) = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 0, y))
         })
         .and_then(Acted::executed)

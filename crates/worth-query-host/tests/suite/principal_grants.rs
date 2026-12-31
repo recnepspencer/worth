@@ -39,7 +39,9 @@ fn placed() -> (Home<Cad>, EntityId, EntityRef<Part>, GrantTarget) {
     let bo = principal(&home, "bo", VIEWER);
     let session = home.session(ada).unwrap();
     let (row, _) = session
-        .act::<Edit, _>(Run::Fresh, ada, None, |w| w.insert(part("bolt", 1, 1)))
+        .act(Run::fresh(ada, Edit {}), |w, _| {
+            w.insert(part("bolt", 1, 1))
+        })
         .and_then(Acted::executed)
         .unwrap();
     grant(

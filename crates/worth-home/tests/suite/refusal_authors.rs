@@ -107,7 +107,7 @@ fn label(
         }
         Label::Reads | Label::Swallows => {
             for output in [QUOTE, MARGIN] {
-                let read = reads.produced(casting, output);
+                let read = reads.output(casting, output);
                 if label == Label::Swallows && read.is_err() {
                     return own();
                 }

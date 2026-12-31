@@ -49,7 +49,7 @@ fn an_answer_over_a_three_level_path_names_every_step_that_led_to_it() {
     let outsider = principal(&home, "outsider", EDITOR);
     let session = home.session(who).unwrap();
     let ((summary, root, steps), _) = session
-        .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+        .act(Run::fresh(who, Edit {}), |draft, _| {
             let summary = draft.insert(Container { size: 0 })?;
             let mut container = draft.insert(Container { size: 1 })?;
             let root = draft.insert(Root { container })?;

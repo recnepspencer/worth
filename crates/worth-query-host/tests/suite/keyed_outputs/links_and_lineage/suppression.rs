@@ -6,7 +6,7 @@ fn denying_the_account_hides_existence_links_counts_names_blobs_and_deltas() {
     let who = principal(&w.home, "viewer", VIEWER);
     let viewer = w.home.session(who).unwrap();
     let id = packages(&viewer)[0];
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
         d.relate::<Note>(w.manifest, id)
     })
     .and_then(Acted::executed)
@@ -15,7 +15,7 @@ fn denying_the_account_hides_existence_links_counts_names_blobs_and_deltas() {
     assert!(shown.edge::<Note>(w.manifest, id).unwrap());
     let name = shown.name_of(id.id()).unwrap().unwrap();
     assert_eq!(
-        shown.produced::<Contents>(id).unwrap().unwrap().len(),
+        shown.output::<Contents>(id).unwrap().unwrap().len(),
         100_000
     );
     w.home
@@ -41,13 +41,13 @@ fn denying_the_account_hides_existence_links_counts_names_blobs_and_deltas() {
             .count(),
         0
     );
-    assert!(hidden.get(id).unwrap().is_none());
+    assert!(hidden.get_row(id).unwrap().is_none());
     assert!(packages(&viewer).is_empty());
     assert!(!hidden.edge::<Contains>(w.order, id).unwrap());
     assert!(hidden.name_of(id.id()).unwrap().is_none());
     assert!(hidden.resolve_name(name, NameSelection::Exact).is_err());
     assert!(
-        matches!(hidden.produced::<Contents>(id),Err(Error::NotFound(missing)) if missing==id.id())
+        matches!(hidden.output::<Contents>(id),Err(Error::NotFound(missing)) if missing==id.id())
     );
     w.mode(2).unwrap();
     let now = viewer.pin().unwrap();
@@ -66,7 +66,7 @@ fn recursive_origin_survives_suppression_but_a_replaced_order_has_a_new_life() {
     w.mode(1).unwrap();
     assert_eq!(packages(&w.s), [first]);
     assert_eq!(w.s.pin().unwrap().name_of(first.id()).unwrap(), Some(name));
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
         d.delete(w.order)?;
         d.insert(Order {
             account: w.owner,

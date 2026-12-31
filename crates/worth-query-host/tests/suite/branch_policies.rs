@@ -136,7 +136,7 @@ fn stock(session: &Session<Shop>, name: &str, price: i64) -> Result<EntityRef<It
         price,
         labels: BTreeSet::from([text("alpha")]),
     };
-    let acted = session.act::<Stock, _>(Run::Fresh, session.principal(), None, |w| {
+    let acted = session.act(Run::fresh(session.principal(), Stock {}), |w, _| {
         w.insert(item.clone_item())
     });
     acted.and_then(Acted::executed).map(|(item, _)| item)
@@ -154,7 +154,7 @@ impl Item {
 
 fn reprice(session: &Session<Shop>, item: EntityRef<Item>, price: i64) {
     session
-        .act::<Stock, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Stock {}), |w, _| {
             w.set(item, Item::PRICE, price)
         })
         .and_then(Acted::executed)
@@ -301,7 +301,7 @@ fn a_label_added_beside_the_first_triggers_the_label_rule() {
     let labels = BTreeSet::from([text("alpha"), text("zeta")]);
     let source = feature(&alice, |alice| {
         alice
-            .act::<Stock, _>(Run::Fresh, alice.principal(), None, |w| {
+            .act(Run::fresh(alice.principal(), Stock {}), |w, _| {
                 w.set(bolt, Item::LABELS, labels.clone())
             })
             .and_then(Acted::executed)

@@ -11,7 +11,7 @@ fn measure(size: u64) -> u64 {
         let owner = principal(&home, "owner", OWNER);
         let session = home.session(owner).unwrap();
         session
-            .act::<Edit, _>(Run::Fresh, owner, None, |draft| {
+            .act(Run::fresh(owner, Edit {}), |draft, _| {
                 for i in 0..size {
                     draft.insert(part(&format!("w{i}"), 1, 1))?;
                 }
@@ -163,7 +163,7 @@ fn retirement(size: u64) -> [u64; 3] {
         .unwrap();
         let send = |count| {
             session
-                .act::<Notify, _>(Run::Fresh, row.id(), None, |w| {
+                .act(Run::fresh(row, Notify {}), |w, _| {
                     for i in 0..count {
                         w.send_effect(intent(i))?;
                     }
@@ -178,9 +178,10 @@ fn retirement(size: u64) -> [u64; 3] {
         let cancel = allocated(|| gesture.cancel().unwrap());
         let gesture = session.begin_gesture().unwrap();
         gesture
-            .act::<super::super::effects_and_schedules::Edit, _>(Run::Fresh, row.id(), None, |w| {
-                w.set(row, super::super::effects_and_schedules::Ticket::SENT, 1)
-            })
+            .act(
+                Run::fresh(row, super::super::effects_and_schedules::Edit {}),
+                |w, _| w.set(row, super::super::effects_and_schedules::Ticket::SENT, 1),
+            )
             .and_then(Acted::executed)
             .unwrap();
         let adopt = allocated(|| {

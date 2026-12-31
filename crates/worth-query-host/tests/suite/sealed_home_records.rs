@@ -104,7 +104,7 @@ fn key() -> [Value; 1] {
 fn store(keeper: &Session<Vaults>, combination: u32) {
     let combination = sealed(combination);
     keeper
-        .act::<Store, _>(Run::Fresh, keeper.principal(), None, |w| {
+        .act(Run::fresh(keeper.principal(), Store {}), |w, _| {
             w.put_record(Locker {
                 name: BoundedString::new("front")?,
                 combination: combination.clone(),
@@ -162,7 +162,7 @@ fn an_action_reads_a_sealed_home_record_only_when_its_actor_may_reveal_it() {
     let clerk = member(&home, "clerk", CLERK);
     store(&keeper, 4711);
     let read = |who: &Session<Vaults>| {
-        who.act::<Store, _>(Run::Fresh, who.principal(), None, |w| {
+        who.act(Run::fresh(who.principal(), Store {}), |w, _| {
             w.record::<Locker>(&key())
         })
         .and_then(Acted::executed)
@@ -181,7 +181,7 @@ fn an_action_reads_a_sealed_home_record_only_when_its_actor_may_reveal_it() {
     assert_eq!(read(&keeper).unwrap(), Some(4711));
     let next = sealed(1234);
     keeper
-        .act::<Store, _>(Run::Fresh, keeper.principal(), None, |w| {
+        .act(Run::fresh(keeper.principal(), Store {}), |w, _| {
             let mut stored = w.record::<Locker>(&key())?.expect("stored");
             stored.combination = next.clone();
             w.put_record(stored)
@@ -203,7 +203,7 @@ fn a_sealed_home_record_outlives_undo_reopen_and_restore() {
         let keeper = member(&home, "keeper", KEEPER);
         let combination = sealed(4711);
         let (note, _) = keeper
-            .act::<Store, _>(Run::Fresh, keeper.principal(), None, |w| {
+            .act(Run::fresh(keeper.principal(), Store {}), |w, _| {
                 w.put_record(Locker {
                     name: BoundedString::new("front")?,
                     combination: combination.clone(),

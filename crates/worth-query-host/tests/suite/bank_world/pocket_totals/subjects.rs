@@ -12,7 +12,7 @@ fn action_approval_on_a_measured_child_binds_its_source_fields() {
     let row = add(&author, owner, 100);
     let reviewer = member(&home, "reviewer", TELLER);
     let request = Reprice { cents: 70 };
-    let plan = author.preview_action(row.id(), request).unwrap();
+    let plan = author.plan_action(row, request).unwrap();
     assert_eq!(
         reviewer
             .branches()
@@ -32,7 +32,7 @@ fn action_approval_on_a_measured_child_binds_its_source_fields() {
         GateReadiness::Pass
     );
     author
-        .act_approved(Run::Fresh, &plan, None, |w, input| {
+        .act(Run::approved(&plan), |w, input| {
             w.set(row, Allocation::USD_CENTS, input.cents)
         })
         .and_then(Acted::executed)
@@ -57,13 +57,11 @@ fn action_approval_hides_measured_children_exactly_like_absent_ones() {
     let hidden = add(&author, owner, 10);
     let absent = add(&author, owner, 20);
     let request = Reprice { cents: 7 };
-    let plans = [hidden, absent].map(|r| author.preview_action(r.id(), request).unwrap());
+    let plans = [hidden, absent].map(|r| author.plan_action(r, request).unwrap());
     act::<Teller, _>(&author, |w| w.delete(absent)).unwrap();
     for plan in plans {
         let id = plan.subject();
-        assert!(
-            matches!(reader.preview_action(id, request), Err(Error::NotFound(row)) if row == id)
-        );
+        assert!(matches!(reader.plan_action(id, request), Err(Error::NotFound(row)) if row == id));
         assert!(
             matches!(reader.branches().approve(plan.proposal()).map(|vote|vote.outcome()), Err(Error::NotFound(row)) if row == id)
         );

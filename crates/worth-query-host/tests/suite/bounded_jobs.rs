@@ -135,7 +135,7 @@ fn the_held_pin_survives_a_later_commit() {
     let (_home, session) = editor_home();
     let shown = session.pin().unwrap();
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part("later", 1, 2))
         })
         .unwrap();

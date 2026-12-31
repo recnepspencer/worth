@@ -136,7 +136,7 @@ fn placing(disk: &RamDisk, config: HomeConfig, count: Arc<AtomicUsize>) -> HomeB
 fn with_paths(builder: HomeBuilder<Assembly>, count: Arc<AtomicUsize>) -> HomeBuilder<Assembly> {
     builder.produce_paths::<PlacePaths>(move |reads, at| {
         count.fetch_add(1, Ordering::Relaxed);
-        let offset = reads.field(at.step, Step::OFFSET)?;
+        let offset = reads.read_field(at.step, Step::OFFSET)?;
         if offset < 0 {
             return Err(Unplaced::MissingPose.into());
         }
@@ -150,7 +150,7 @@ fn with_paths(builder: HomeBuilder<Assembly>, count: Arc<AtomicUsize>) -> HomeBu
             .probe::<Overrides>(at.root, &IndexProbe::Exact(Value::Entity(at.step.id())))?
             .first()
         {
-            let Some(substitute) = reads.field(change, Override::SUBSTITUTE)? else {
+            let Some(substitute) = reads.read_field(change, Override::SUBSTITUTE)? else {
                 return Ok(None);
             };
             Below::Substituted(substitute)
@@ -175,7 +175,7 @@ fn gaps_survive_an_empty_probe_and_cold_reopen() {
     let who = principal(&home, "builder", EDITOR);
     let session = home.session(who).unwrap();
     let (root, _) = session
-        .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+        .act(Run::fresh(who, Edit {}), |draft, _| {
             let mut container = draft.insert(Container { size: 0 })?;
             let root = draft.insert(Root { container })?;
             for offset in [2, -1, 3, 4, 5] {
@@ -247,7 +247,7 @@ fn adding_a_required_path_to_an_existing_home_preserves_every_file() {
         let who = principal(&home, "editor", EDITOR);
         home.session(who)
             .unwrap()
-            .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+            .act(Run::fresh(who, Edit {}), |draft, _| {
                 let container = draft.insert(Container { size: 2 })?;
                 draft.insert(Root { container })
             })
@@ -274,7 +274,7 @@ fn cycle_and_depth_limit_are_local_gaps() {
     let session = home.session(who).unwrap();
     for (length, reason) in [(2, UndecidedReason::Cycle), (65, UndecidedReason::TooDeep)] {
         let (root, _) = session
-            .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+            .act(Run::fresh(who, Edit {}), |draft, _| {
                 let start = draft.insert(Container { size: 1 })?;
                 let root = draft.insert(Root { container: start })?;
                 let mut container = start;
@@ -316,7 +316,7 @@ fn live_empty_window_wakes_when_only_coverage_changes() {
     let who = principal(&home, "editor", EDITOR);
     let session = home.session(who).unwrap();
     let ((root, step), _) = session
-        .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+        .act(Run::fresh(who, Edit {}), |draft, _| {
             let container = draft.insert(Container { size: 1 })?;
             Ok((
                 draft.insert(Root { container })?,
@@ -346,7 +346,7 @@ fn live_empty_window_wakes_when_only_coverage_changes() {
         })
         .unwrap();
     session
-        .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+        .act(Run::fresh(who, Edit {}), |draft, _| {
             draft.set(step, Step::OFFSET, -1)
         })
         .unwrap()

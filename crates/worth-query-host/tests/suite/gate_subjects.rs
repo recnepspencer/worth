@@ -100,7 +100,7 @@ fn world(count: usize) -> (Home<Parts>, Session<Parts>) {
         seeded(&home, || {
             home.session(admin)
                 .unwrap()
-                .act::<Edit, _>(Run::Fresh, admin, None, |d| {
+                .act(Run::fresh(admin, Edit {}), |d, _| {
                     let keys = (0_u32..1000)
                         .map(u32::to_le_bytes)
                         .filter(|key| EntityRef::<Part>::keyed(hidden(), key) < visible())
@@ -127,7 +127,7 @@ fn world(count: usize) -> (Home<Parts>, Session<Parts>) {
 
 fn attempt(session: &Session<Parts>, state: i64) -> Result<(), Error> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), Edit {}), |d, _| {
             d.insert_keyed(b"visible", Part { state })
         })?
         .executed()
@@ -215,7 +215,7 @@ fn both_merge_paths_select_the_same_disclosed_subject() {
         if diverge {
             seeded(&home, || {
                 session
-                    .act::<Edit, _>(Run::Fresh, session.principal(), None, |d| {
+                    .act(Run::fresh(session.principal(), Edit {}), |d, _| {
                         d.insert_keyed(b"other", Part { state: 0 })
                     })
                     .unwrap()
@@ -275,7 +275,7 @@ fn rewinds_select_only_a_disclosed_failure_at_the_destination() {
         seeded(&home, || {
             attempt(&session, state).unwrap();
             session
-                .act::<Edit, _>(Run::Fresh, session.principal(), None, |d| {
+                .act(Run::fresh(session.principal(), Edit {}), |d, _| {
                     d.insert_keyed(b"other", Part { state: 0 })
                 })
                 .unwrap()
@@ -296,7 +296,7 @@ fn rewinds_select_only_a_disclosed_failure_at_the_destination() {
     attempt(&session, 0).unwrap();
     seeded(&home, || {
         session
-            .act::<Edit, _>(Run::Fresh, session.principal(), None, |d| {
+            .act(Run::fresh(session.principal(), Edit {}), |d, _| {
                 d.set(visible(), Part::STATE, 1)
             })
             .unwrap()

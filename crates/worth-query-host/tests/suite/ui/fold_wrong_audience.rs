@@ -4,7 +4,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, FoldLaw, RebacPolicy, WorthBinaryValue,
     WorthFold, WorthSchema, WorthSummary,
 };
-use worth_query_host::{PinnedSnapshot, Work};
+use worth_query_host::PinnedSnapshot;
 
 #[derive(WorthSchema)]
 #[worth(entity = "stock.item")]
@@ -61,11 +61,11 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn read(pin: &PinnedSnapshot<Stock>, work: &Work, item: EntityRef<Item>) {
-    let _ = pin.folded::<Mass>(work, item);
-    let _ = pin.released::<Shipping>(item);
-    let _ = pin.released::<Mass>(item);
-    let _ = pin.folded::<Shipping>(work, item);
+fn read(pin: &PinnedSnapshot<Stock>, item: EntityRef<Item>) {
+    let _ = pin.fold::<Mass>(item);
+    let _ = pin.released_fold::<Shipping>(item);
+    let _ = pin.released_fold::<Mass>(item);
+    let _ = pin.fold::<Shipping>(item);
 }
 
 fn main() {}
