@@ -31,7 +31,7 @@ worth_program! {
     name: "fence.store",
 
 
-    
+
     declare: [Part, Bin, Edit, Attached, StoredIn],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

@@ -19,10 +19,13 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         attrs.finish(KEYS)?;
         return crate::opaque::emit(input, opaque);
     }
-    // A question shares its codec attributes with WorthBinaryValue.
+    // Question, effect, and shared derives share codec attributes with WorthBinaryValue.
     if let Some(subject) = attrs.take("subject")? {
         subject.path()?;
     }
+    let _ = attrs.take("destination")?;
+    let _ = attrs.take("operation")?;
+    let _ = attrs.take("output")?;
     let part = if matches!(&input.data, Data::Enum(data) if data.variants.iter().all(|v| matches!(v.fields,Fields::Unit)))
     {
         let ident = &input.ident;

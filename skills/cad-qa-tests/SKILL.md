@@ -131,8 +131,8 @@ until it ships. Never simulate the missing guarantee in a fixture.
 4. **Identity.** Check selections across `NamePlan` operations (`birth`,
    `split`, `merge`, `retire`). A replacement must never inherit a retired
    identity via first-free `{slug}-{n}` reuse. Reject `Debug` string keys.
-5. **Lookup and traversal.** Exercise managed indexes (`WorthManagedIndex`,
-   `WorthMultikeyIndex`, `SpatialBox<3>`) and `Walk` with unrelated objects
+5. **Lookup and traversal.** Exercise managed indexes (`WorthIndex` / inline
+   `#[worth(index(...))]`, `SpatialBox<3>`) and `Walk` with unrelated objects
    present. Check matches and work. Reject linear `partition::<T>` lookups
    and hardcoded `65536` scans.
 6. **Typed storage.** Reopen typed `#[derive(WorthBinaryValue)]` results

@@ -1,4 +1,4 @@
-use worth_query_decl::lowering::ReductionLeaf;
+use worth_query_decl::ReductionLeaf;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ProgramDecl, RebacPolicy, WorthBinaryValue,
     WorthEntity, WorthGroup, WorthReduction, WorthSummary,

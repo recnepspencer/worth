@@ -38,7 +38,7 @@ worth_program! {
     pub struct Shop;
     name: "fence.shop",
 
-    
+
     declare: [Listed, Shelf, Bin, Stock, List],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

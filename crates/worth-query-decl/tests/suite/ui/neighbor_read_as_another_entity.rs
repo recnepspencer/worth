@@ -24,7 +24,7 @@ impl ::worth_query_decl::__macro::WorthDeclaration for Mistyped { type Kind = ::
 impl WorthInvariant for Mistyped {
     const NAME: &'static str = "plan.mistyped";
     type Entity = Task;
-    const FOLLOWS: &'static [Follow<Task>] = &[worth_query_decl::lowering::FollowPath::targets::<PartOf>().follow()];
+    const FOLLOWS: &'static [Follow<Task>] = &[worth_query_decl::FollowPath::targets::<PartOf>().follow()];
 
     fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
         Scope::row(changed.entity())
@@ -32,7 +32,7 @@ impl WorthInvariant for Mistyped {
 
     fn check(_: &Scope<Task>, tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
         for task in tasks.iter() {
-            for milestone in task.reached(worth_query_decl::lowering::FollowPath::targets::<PartOf>())?.iter() {
+            for milestone in task.reached(worth_query_decl::FollowPath::targets::<PartOf>())?.iter() {
                 milestone.get(Task::DONE)?;
             }
         }

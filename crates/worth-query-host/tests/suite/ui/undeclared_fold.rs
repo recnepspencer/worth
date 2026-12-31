@@ -31,8 +31,8 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Frame;
-    name: "frame",     
-    
+    name: "frame",
+
     declare: [Part, Edit, Weight, Loose, Holds],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

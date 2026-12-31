@@ -32,7 +32,7 @@ worth_program! {
     pub struct Board;
     name: "fence.board",
 
-    
+
     declare: [Posted, Note],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

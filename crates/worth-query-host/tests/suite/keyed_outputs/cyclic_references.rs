@@ -2,7 +2,8 @@
 use crate::suite::fixture::{config, principal, Held, Seen, OWNER};
 use crate::suite::stockroom::on_hand::Latest;
 use std::sync::{Arc, Condvar, Mutex};
-use worth_query_decl::lowering::{ReductionLeaf, WorthProducer};
+use worth_query_decl::lowering::WorthProducer;
+use worth_query_decl::ReductionLeaf;
 use worth_query_decl::{
     lowering::ReductionDecl, worth_program, BranchAuthorization, EntityId, EntityRef,
     ProducerRefusal, ProgramDecl, RebacPolicy, WorthAction, WorthEntity, WorthGroup, WorthKey,

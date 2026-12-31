@@ -32,7 +32,7 @@ worth_program! {
     name: "cells",
 
 
-    
+
     declare: [Installed, private::Concealed, Body],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

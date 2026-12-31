@@ -6,9 +6,10 @@
 use super::no_lookups;
 use worth_id::BranchId;
 use worth_query_decl::lowering::{
-    BranchGateDecl, BranchPolicyDecl, Follow, FollowPath, Prior, Row, TableId, Value, WorthEntity,
-    WorthGate, WorthProducer, WorthRelation,
+    BranchGateDecl, BranchPolicyDecl, Follow, Prior, Row, TableId, Value, WorthEntity, WorthGate,
+    WorthProducer, WorthRelation,
 };
+use worth_query_decl::FollowPath;
 use worth_query_decl::{
     lowering::ProducerDecl, lowering::ProgramParts, lowering::StoredRow, EntityId, Landing,
     ProgramDecl, RefMove, Scope, ScopeKey, ScopeRows, Violation, WorthEntity, WorthProducer,

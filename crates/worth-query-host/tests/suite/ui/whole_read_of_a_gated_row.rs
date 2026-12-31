@@ -39,7 +39,7 @@ worth_program! {
     pub struct Shop;
     name: "whole.shop",
 
-    
+
     declare: [Open, Priced, Audited, Vault, Audit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

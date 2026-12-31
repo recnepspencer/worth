@@ -9,8 +9,8 @@ warning: unused import: `WorthEntity`
 error[E0308]: mismatched types
   --> tests/suite/ui/follow_from_another_entity.rs:27:53
    |
-27 |     const FOLLOWS: &'static [Follow<Milestone>] = &[worth_query_decl::lowering::FollowPath::targets::<PartOf>().follow()];
-   |                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Follow<Milestone>`, found `Follow<Task>`
+27 |     const FOLLOWS: &'static [Follow<Milestone>] = &[worth_query_decl::FollowPath::targets::<PartOf>().follow()];
+   |                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Follow<Milestone>`, found `Follow<Task>`
    |
    = note: expected struct `Follow<Milestone>`
               found struct `Follow<Task>`

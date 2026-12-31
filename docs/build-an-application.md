@@ -42,10 +42,10 @@ named by another part's `uses:`.
 
 ```rust
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, ChangedKey, Counter, Disclosed, EntityRef,
-    Follow, RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthInvariant,
-    NoRefusal, WorthBinaryValue, WorthEntity, WorthProducer, WorthProgram, WorthQuery,
-    WorthQuestion, WorthRecipe, WorthRelation,
+    worth_program, BoundedString, BranchAuthorization, Counter, EntityRef, FollowPath, RebacPolicy,
+    ScopeRows, Violation, WorthAction, WorthBinaryValue, WorthBoundInvariant, WorthBranch,
+    WorthEntity, WorthProducer, WorthProgram, WorthQuery, WorthQuestion, WorthRecipe,
+    WorthRelation,
 };
 
 #[derive(WorthEntity)]
@@ -68,8 +68,8 @@ pub struct Task {
 
 - **Entities and their names.** `#[worth(name = "..")]` declares an entity
   table. Its persisted name determines its `TableId`, so renaming the Rust
-  type is safe. With `worth_query_decl::WorthRow` in scope, `Project::ROW_NAME`
-  is `"pm.project"`. Use `Project::NAME` to refer to the `name` field.
+  type is safe. Use `Project::NAME` to refer to the `name` field (platform
+  tooling reads `Project::ROW_NAME` via `worth_query_decl::lowering::WorthRow`).
 - **Ownership.** `owned_by = Project, key = number` makes `Task` owned. Its
   key is unique under its parent, deleting the parent deletes it, and it
   moves with `draft.reparent`. An ownership cycle between entity types does
@@ -140,7 +140,7 @@ The declarations below all come from the crate test suites.
 | `WorthQuery` | a disclosed, keyset-paged query | `#[worth(name = "x.q", from = E, ability = Read, order_by(f), select(f, g), limit = 50)]`, or `public` |
 | `WorthQuery` parameter | a field compared with a value given at each run | `#[worth(on = f, cmp = "==")]`; also `in` for a collection of values, `!=`, `<`, `<=`, `>`, `>=` and, on text, `starts_with`. An ordered index on `f` serves a bound on either side, a pair of bounds, or a prefix |
 | `WorthIndex` | ordered, interval, spatial, per-element, postings and BM25 indexes (or inline `#[worth(index(...))]` on entity fields) | `ordered(x)`, `interval(start, end)`, `spatial(area)`, `spatial(floor; area)`, `each(tags)`, `bm25(notes)` |
-| `WorthRecipe` / `#[worth_query_host::recipe]` | a demand calculation (memoizes declared `reads(..)` by default; opt out with `memo = none`) | `#[worth_query_host::recipe(name = "x.quote", reads(E::VALUE))]` |
+| `WorthRecipe` / `#[worth_query_host::recipe]` | a demand calculation (applies a field-only memo ceiling over declared `reads(..)`/`includes(..)` by default; pass `memo = none` to remove the field ceiling when reading whole rows, names, or settled rows — the recipe stays memoized) | `#[worth_query_host::recipe(name = "x.quote", reads(E::VALUE))]` |
 | `WorthApprovalCase` / `#[worth_query_host::approval_case]` | evidence named by an action's `approves`, receiving typed `EntityRef<Subject>` | `#[worth_query_host::approval_case(name = "x.release", reads(E::VALUE))]` |
 | `WorthProducer` / `#[worth_query_host::producer]` | commit settlement (fn-attached pure producers auto-install on `Home::open()`) | `#[worth_query_host::producer(name = "x.count", reads(E::VALUE))]` |
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
@@ -348,7 +348,7 @@ pub struct CheckCount;
 Ok(Verdict::Refuted(CountReason::Short { by }))
 
 let verdict: CheckVerdict = session.pin()?.check::<CheckCount>(room)?;
-let lot = session.pin()?.check::<CheckLot>(&worth_query_decl::GroupRef::<ByLot>::new(room, (7,)))?;
+let lot = session.pin()?.check::<CheckLot>(&worth_query_host::GroupRef::<ByLot>::new(room, (7,)))?;
 ```
 
 `Verdict::Refuted` and `Verdict::Undecided` save the design beside their
@@ -461,34 +461,29 @@ its immediate owner fails even with a single producer.
 
 ```rust
 /// The tasks of one project cost at most 1_000 in total.
-pub struct ProjectBudget;
-
-impl WorthInvariant for ProjectBudget {
-    const NAME: &'static str = "pm.project_budget";
-    type Entity = Task;
-
-    fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
-        Scope::children_of(changed.parent())
+#[worth_query_decl::invariant(
+    name = "pm.project_budget",
+    on = Task,
+    scope = children_of_parent,
+    as = ProjectBudget,
+)]
+pub fn project_budget(rows: ScopeRows<'_, Task>) -> Result<(), Violation> {
+    let mut total = 0;
+    for row in rows.iter() {
+        total += row.get(Task::COST)?;
     }
-
-    fn check(_: &Scope<Task>, rows: ScopeRows<'_, Task>) -> Result<(), Violation> {
-        let mut total = 0;
-        for row in rows.iter() {
-            total += row.get(Task::COST)?;
-        }
-        match total <= 1_000 {
-            true => Ok(()),
-            false => Err(Violation::new(format!("tasks cost {total} in total"))),
-        }
+    match total <= 1_000 {
+        true => Ok(()),
+        false => Err(Violation::new(format!("tasks cost {total} in total"))),
     }
 }
 
 #[derive(WorthAction)]
 #[worth(name = "pm.plan", writes(Project, Task, BlockedBy))]
-pub struct Plan {}
+pub struct Plan;
 
 #[derive(WorthQuery)]
-#[worth(name = "pm.tasks", from = Task, ability = ReadSensitive, order_by(number))]
+#[worth(name = "pm.tasks", from = Task, ability = ReadSensitive, order_by(number), select(number))]
 pub struct Tasks;
 
 #[derive(Clone, WorthBinaryValue, WorthQuestion)]
@@ -606,7 +601,7 @@ worth_program! {
     pub struct ComposedCadApp;
     name: "cad.app",
     parts: [ModelPart, AssemblyPart],
-    actions: [Edit],
+    declare: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -644,17 +639,20 @@ and program-wide names and nonce spaces in the app.
   writes, merges, cherry-picks, reverts and gesture adoption.
 - A move or merge that breaks the rule is refused as a whole, with
   `Error::Invariant`.
-- A rule may read along relations. `FOLLOWS` lists each relation it
-  reads, and `check` reads a row's neighbours one hop away through
-  `row.reached(worth_query_decl::FollowPath::targets::<R>())` (rows of `R::To`, for `R::From = Entity`) or
-  `row.reached(worth_query_decl::FollowPath::sources::<R>())` (rows of `R::From`, for `R::To = Entity`).
+- A rule may read along relations. Declare `follows(...)` on `#[invariant]`,
+  `#[gate]`, or `#[derive(WorthBoundInvariant)]` using `R` (forward),
+  `sources(R)` (reverse), `path(R1, sources(R2))` (multi-hop), or
+  `path = PATH` (a `const FollowPath`). Inside the check, read a row's
+  neighbours through `row.reached(FollowPath::targets::<R>())` (rows of `R::To`,
+  for `R::From = Entity`) or `row.reached(FollowPath::sources::<R>())` (rows of
+  `R::From`, for `R::To = Entity`).
   Following a relation the wrong way, or reading a neighbour as another
   entity, does not compile; reading a relation the rule does not list is
   refused at run time.
 - A rule may read along a path of up to four relations (`MAX_FOLLOW_HOPS`).
   Build it with `FollowPath::targets::<R>()` or `sources::<R>()`, extend it
   with `.then_targets::<S>()` or `.then_sources::<S>()`, each hop leaving
-  the entity the last one reached, list `PATH.follow()` in `FOLLOWS`, and
+  the entity the last one reached, list `follows(path = PATH)` on the rule, and
   read the rows at its end with `row.reached(PATH)?`. A hop that does not
   join does not compile; a longer path is refused when the program
   assembles. A path entering more than `worth_query_host::MAX_FOLLOW_NODES` (256) rows
@@ -680,26 +678,21 @@ and program-wide names and nonce spaces in the app.
 pub struct BlockedBy;
 
 /// No done task waits on a task that is not done.
-pub struct TaskIntegrity;
-
-impl WorthInvariant for TaskIntegrity {
-    const NAME: &'static str = "pm.task_integrity";
-    type Entity = Task;
-    const FOLLOWS: &'static [Follow<Task>] = &[worth_query_decl::FollowPath::targets::<BlockedBy>().follow()];
-
-    fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
-        Scope::row(changed.entity())
-    }
-
-    fn check(_: &Scope<Task>, tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
-        for task in tasks.iter() {
-            let blockers = task.reached(worth_query_decl::FollowPath::targets::<BlockedBy>())?;
-            if task.get(Task::DONE)? && blockers.any(|b| Ok(!b.get(Task::DONE)?))? {
-                return Err(Violation::new("a done task has an open blocker"));
-            }
+#[worth_query_decl::invariant(
+    name = "pm.task_integrity",
+    on = Task,
+    scope = own_row,
+    follows(BlockedBy),
+    as = TaskIntegrity,
+)]
+pub fn task_integrity(tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
+    for task in tasks.iter() {
+        let blockers = task.reached(FollowPath::targets::<BlockedBy>())?;
+        if task.get(Task::DONE)? && blockers.any(|b| Ok(!b.get(Task::DONE)?))? {
+            return Err(Violation::new("a done task has an open blocker"));
         }
-        Ok(())
     }
+    Ok(())
 }
 ```
 
@@ -725,21 +718,10 @@ budget, a plant's allowed materials) declares everything except its check.
 the rule as usual, and each home binds its own closure when it opens:
 
 ```rust
+#[derive(WorthBoundInvariant)]
+#[worth(name = "pm.project_cap", on = Task, scope = children_of_parent)]
 pub struct ProjectCap;
-
-impl WorthBoundInvariant for ProjectCap {
-    const NAME: &'static str = "pm.project_cap";
-    type Entity = Task;
-
-    fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
-        Scope::children_of(changed.parent())
-    }
-}
-
-impl WorthRule for ProjectCap {
-    const RULE: RuleDecl = RuleDecl::bound_invariant::<ProjectCap>();
-}
-// A changed-row rule uses `RuleDecl::bound_changes::<R>()` instead.
+// A host-bound changed-row rule uses `#[derive(WorthBoundRule)]` instead.
 
 let cap = Arc::new(tenant.task_cap);
 let (home, _) = Home::<Planner>::builder(media, config)
@@ -906,8 +888,8 @@ places it with `draft.place_principal(ada, Employee { .. })`, relates it
 placement, which removes only that branch's row and edges. Placing one
 already placed where the writer cannot see it refuses as `NotFound`,
 exactly as an unregistered one does. A path rule
-following such edges (`Hop::out(SubmittedBy::RELATION.kind())`, then
-`Hop::back(Manages::RELATION.kind())`) decides on each branch by that
+following such edges (`Hop::out::<SubmittedBy>()`, then
+`Hop::back::<Manages>()`) decides on each branch by that
 branch's edges alone, and an edge added or removed wakes the live reads it
 moves. A home refuses to open on a path rule whose hop predicate compares
 a field that is not open to every reader, whatever table the hop reaches.
@@ -1675,7 +1657,8 @@ postings/set indexes accept `MyIndex::exact(k)`, `any(ks)`, `all(ks)`, and
 `range(lo, hi)`; intervals accept the point `T` directly (or `MyIndex::stab(t)`);
 spatial indexes accept `SpatialBox<D>` directly (or `(partition, area)` /
 `MyIndex::overlapping_in(partition, area)`); ordered indexes accept
-`MyIndex::exact(k)`, `pred(k)`, `succ(k)`, and `range(lo, hi)` — all checked
+`MyIndex::exact(k)`, `pred(k)`, and `succ(k)` (with `.inclusive()`,
+`.bounded_below(...)`, and `.bounded_above(...)`) — all checked
 at compile time with zero raw `Value` or runtime type mismatches.
 
 For an index declared with `ordered(group, position, sequence)`, pass the
@@ -1866,7 +1849,7 @@ open authored field on the ranked root. For a stored `SpatialBox<3>` the
 binding can be as small as this.
 
 ```rust,ignore
-use worth_query_decl::Footprint;
+use worth_query_host::Footprint;
 
 let builder = builder.footprint(Feature::BOUNDS, |bounds| {
     Footprint::SpatialBox3D { scope: None, min: bounds.min(), max: bounds.max() }
@@ -2031,15 +2014,11 @@ sees the final membership. If both need the same calculation, give it
 one nominal input and declare `shares(Closed)` on each writer.
 
 ```rust,ignore
-#[derive(WorthBinaryValue)]
-#[worth(name = "ledger.closed")]
+#[derive(WorthBinaryValue, WorthShared)]
+#[worth(name = "ledger.closed", output = Option<u64>, version = 1)]
 pub struct Closed {
     basis: u64,
     entries: Vec<(u64, u64)>,
-}
-impl WorthShared for Closed {
-    type Output = Option<u64>;
-    const VERSION: u16 = 1;
 }
 
 let builder = builder.shared_eval::<Closed>(|input, work| {
@@ -2100,7 +2079,7 @@ let builder = builder.produce::<Units>(|reads, wave| {
     Ok(units)
 });
 
-let units = pin.output::<Units>(&worth_query_decl::GroupRef::<Wave>::new(order, (carrier, cutoff)))?;
+let units = pin.output::<Units>(&worth_query_host::GroupRef::<Wave>::new(order, (carrier, cutoff)))?;
 ```
 
 Declare `Units` among the program's producers and register it with the
@@ -2724,7 +2703,7 @@ Names that collide after normalization also fail. These checks run before
 any output is written.
 
 Commit `.worth-client-manifest.json` alongside generated files. It records
-a domain-separated SHA-256 digest from `worth_query_decl::Derivation` for each file.
+a domain-separated SHA-256 digest from `worth_query_host::Derivation` for each file.
 Verification compares actual bytes and reports missing, changed and retired paths.
 Sync preserves unchanged mtimes, replaces each changed file by a sibling
 rename, removes only retired manifest entries and publishes the manifest
@@ -3630,7 +3609,7 @@ pub struct ByPocket;
 fn balance(session: &Session<Bank>, account: EntityRef<Account>)
     -> Result<Reduced<ExactSum<Cents>>, worth_query_host::Error>
 {
-    session.pin()?.reduction::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account, (7,)))
+    session.pin()?.reduction::<ByPocket>(&worth_query_host::GroupRef::<Pockets>::new(account, (7,)))
 }
 ```
 
@@ -3656,8 +3635,7 @@ reduction over one i64 bucket and one i64 amount, with no order fields.
 
 ```rust
 // Inside worth_program!
-reductions: [ByPocket],
-rules: [CreditFloor, nonnegative(ByPocket, "bank.pocket_floor")],
+declare: [ByPocket, CreditFloor, nonnegative(ByPocket, "bank.pocket_floor")],
 ```
 
 A teller can replace a hold without first looking up the balance.
@@ -3712,11 +3690,11 @@ fn withdraw(
     key: RunKey, request: [u8; 32],
 ) -> Result<Acted<i128>, Withdrawal> {
     teller.try_act::<_, _, Withdrawal>(Run::fresh(account, Teller {}).with_request_key(key.with_request(request)), |w, _| {
-            if w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account, (7,)))?.sum() < 60 {
+            if w.staged_total::<ByPocket>(&worth_query_host::GroupRef::<Pockets>::new(account, (7,)))?.sum() < 60 {
                 return Err(Withdrawal::InsufficientFunds);
             }
             w.insert(Allocation { account, pocket: 7, usd_cents: -60 })?;
-            Ok(w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account, (7,)))?.sum())
+            Ok(w.staged_total::<ByPocket>(&worth_query_host::GroupRef::<Pockets>::new(account, (7,)))?.sum())
         },
     )
 }
@@ -4152,8 +4130,8 @@ authentication evidence to that issuer.
 
 ```rust
 use std::num::NonZeroU8;
-use worth_query_decl::{BranchProtection, RefOrigin, RuleId};
-use worth_query_host::{BranchId, BranchIntent, ExtraClauses, GrantTarget};
+use worth_query_decl::{BranchProtection, RuleId};
+use worth_query_host::{BranchId, BranchIntent, ExtraClauses, GrantTarget, RefOrigin};
 
 let mut extra = ExtraClauses::default().group(RuleId::new(73), team, NonZeroU8::MIN, true);
 extra.require_fresh_auth = true;
@@ -4426,30 +4404,28 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   const STATE: FollowPath<Occurrence, SolidState> =
       FollowPath::targets::<Instantiates>().then_sources::<StateOf>();
 
-  impl WorthGate for ReleasedAreReady {
-      const NAME: &'static str = "fleet.released_are_ready";
-      const REASONS: &'static [&'static str] = &["unready"];
-      type Entity = Occurrence;
-      const FOLLOWS: &'static [Follow<Occurrence>] = &[STATE.follow()];
-
-      fn prepare_scope(_: &Landing) -> Scope<Occurrence> { Scope::changed() }
-
-      fn check(
-          _: &Landing,
-          _: &Scope<Occurrence>,
-          rows: ScopeRows<'_, Occurrence>,
-      ) -> Result<(), Violation> {
-          for row in rows.iter().filter(|row| row.exists()) {
-              let mut ready = !row.get(Occurrence::RELEASED)?;
-              for state in row.projected(STATE)?.iter() {
-                  ready |= state.get(SolidState::READY)?;
-              }
-              if !ready {
-                  return Err(Violation::with_subject("unready", row.id()));
-              }
+  #[worth_query_decl::gate(
+      name = "fleet.released_are_ready",
+      on = Occurrence,
+      scope = changed,
+      reasons("unready"),
+      follows(path = STATE),
+      as = ReleasedAreReady,
+  )]
+  pub fn released_are_ready(
+      _landing: &Landing,
+      rows: ScopeRows<'_, Occurrence>,
+  ) -> Result<(), Violation> {
+      for row in rows.iter().filter(|row| row.exists()) {
+          let mut ready = !row.get(Occurrence::RELEASED)?;
+          for state in row.projected(STATE)?.iter() {
+              ready |= state.get(SolidState::READY)?;
           }
-          Ok(())
+          if !ready {
+              return Err(Violation::with_subject("unready", row.id()));
+          }
       }
+      Ok(())
   }
   ```
 - **Public gate reasons.** In a `WorthGate` implementation declare
@@ -4800,17 +4776,12 @@ Include a business identifier in the payload. Identical payloads at the
 same destination and operation share a provider key within a Home.
 
 ```rust
-use worth_query_decl::WorthBinaryValue;
-use worth_query_decl::WorthEffect;
+use worth_query_decl::{WorthBinaryValue, WorthEffect};
 
-#[derive(WorthBinaryValue)]
-#[worth(name = "orders.dispatch")]
+#[derive(WorthBinaryValue, WorthEffect)]
+#[worth(name = "orders.dispatch", destination = 7, operation = 1)]
 struct DispatchPo { order: u64 }
-impl WorthEffect for DispatchPo {
-    const DESTINATION: u64 = 7;
-    const OPERATION: u64 = 1;
-}
-// worth_program! { pub struct Orders; … effects: [DispatchPo], … }
+// worth_program! { pub struct Orders; … declare: [DispatchPo, …], … }
 
 let worker = home.worker()
     .on_effect::<DispatchPo>(|send, po| provider_send(send, po))

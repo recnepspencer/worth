@@ -17,7 +17,7 @@ worth_program! {
     pub struct Bank;
     name: "fence.bank",
 
-    
+
     declare: [Account, Teller],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

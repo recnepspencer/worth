@@ -47,6 +47,7 @@ mod binary;
 mod branch;
 mod class;
 mod codec;
+mod effect;
 mod entry;
 mod evolution;
 mod field_index;
@@ -264,6 +265,26 @@ pub fn worth_observed_channel(input: TokenStream) -> TokenStream {
 #[proc_macro_derive(WorthBoundRule, attributes(worth))]
 pub fn worth_bound_rule(input: TokenStream) -> TokenStream {
     declared_of(input, "Rule", "RuleDecl", rules::derive_bound_rule)
+}
+
+#[proc_macro_derive(WorthBoundInvariant, attributes(worth))]
+pub fn worth_bound_invariant(input: TokenStream) -> TokenStream {
+    declared_of(input, "Rule", "RuleDecl", effect::derive_bound_invariant)
+}
+
+#[proc_macro_derive(WorthEffect, attributes(worth))]
+pub fn worth_effect(input: TokenStream) -> TokenStream {
+    declared_of(input, "Effect", "EffectDecl", effect::derive_effect)
+}
+
+#[proc_macro_derive(WorthShared, attributes(worth))]
+pub fn worth_shared(input: TokenStream) -> TokenStream {
+    entry::declared(
+        input,
+        quote!(Binding),
+        quote!(::worth_query_decl::__macro::ProgramEntry::None),
+        effect::derive_shared,
+    )
 }
 
 #[proc_macro_derive(WorthPolicy, attributes(worth))]

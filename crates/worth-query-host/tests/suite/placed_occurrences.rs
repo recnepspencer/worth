@@ -10,9 +10,9 @@ mod settled_summaries;
 
 use crate::suite::fixture::Ordinal;
 use worth_query_decl::lowering::{
-    BranchGateDecl, BranchPolicyDecl, Follow, FollowPath, WorthBranchPolicy, WorthGate,
-    WorthProducer,
+    BranchGateDecl, BranchPolicyDecl, Follow, WorthBranchPolicy, WorthGate, WorthProducer,
 };
+use worth_query_decl::FollowPath;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, Landing, ProducerRefusal, RebacPolicy, RefMove,
     Scope, ScopeKey, ScopeRows, SpatialBox, Violation, WorthAction, WorthBranch, WorthEntity,

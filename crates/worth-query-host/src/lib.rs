@@ -122,9 +122,10 @@ pub use worth_query_decl::__macro::{
 pub use worth_query_decl::lowering::{
     decode_admitted, encode_column, AnswerRef, ChangedKey, CheckVerdict, ComponentRef,
     DecodeBudget, Delta, Derivation, Direction, Disclosed, EdgeDirection, FoldLaw, Follow,
-    FollowPath, Footprint, GroupRef, LinkChange, LinkDelta, NoRefusal, OrderedProbe, Reduced,
-    RefOrigin, RelationId, Row, RuleChanges, SetProbe, ValueError, Watch,
+    Footprint, GroupRef, LinkChange, LinkDelta, NoRefusal, OrderedProbe, Reduced, RefOrigin,
+    RelationId, Row, RuleChanges, SetProbe, ValueError, Watch,
 };
+pub use worth_query_decl::FollowPath;
 pub use worth_relational::{
     job_access, job_admission, job_disclosure, job_identity, JobDecision, DEFAULT_RACE_RETRY_LIMIT,
 };

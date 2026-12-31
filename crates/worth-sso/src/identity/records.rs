@@ -3,7 +3,6 @@
 //! counter step) are program nonces, which a restore re-applies even when
 //! it rewinds the records.
 use std::collections::{BTreeMap, BTreeSet};
-use worth_query_decl::lowering::WorthEffect;
 use worth_query_decl::{
     lowering::SecretEnvelope, BoundedString, InlineBytes, Timestamp, WorthBinaryValue, WorthEntity,
     WorthQuery, WorthRecord,
@@ -297,25 +296,15 @@ pub(crate) struct RevocationEntry {
 
 /// Durable reconciliation effect enqueued on principal activation / SCIM
 /// reactivation so bound App Homes converge via idempotent `catch_up`.
-#[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(name = "worth.sso.reconcile_standing")]
+#[derive(Clone, Debug, WorthBinaryValue, worth_query_decl::WorthEffect)]
+#[worth(
+    name = "worth.sso.reconcile_standing",
+    destination = 0x5753_534f_5354_4e44,
+    operation = 1
+)]
 pub(crate) struct ReconcileStanding {
     pub principal: worth_value::RawBytes,
     pub revision: u64,
-}
-
-impl WorthEffect for ReconcileStanding {
-    const DESTINATION: u64 = 0x5753_534f_5354_4e44;
-    const OPERATION: u64 = 1;
-}
-
-impl worth_query_decl::__macro::WorthDeclaration for ReconcileStanding {
-    type Kind = worth_query_decl::lowering::Effect;
-    type Binding = worth_query_decl::__macro::ManualBound;
-    const ENTRY: worth_query_decl::__macro::ProgramEntry =
-        worth_query_decl::__macro::ProgramEntry::Effect(
-            worth_query_decl::lowering::EffectDecl::of::<Self>(),
-        );
 }
 
 /// One page of the latest signed revocation delta, replaced on each publish.

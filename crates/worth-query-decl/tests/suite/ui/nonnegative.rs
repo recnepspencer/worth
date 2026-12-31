@@ -31,7 +31,7 @@ worth_program! {
 
 
 
-    
+
     declare: [nonnegative(Ordered, "bank.ordered_floor"), nonnegative(ByPocket, "bank.missing"), Ordered, Account, Allocation],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

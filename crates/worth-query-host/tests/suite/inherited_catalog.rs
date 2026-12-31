@@ -1,6 +1,7 @@
 //! A scan and separate point reads must agree even when two suppliers
 //! share a region and only one path denies access to sensitive fields.
-use worth_query_decl::lowering::{ChangedKey, Disclosed, Follow, FollowPath, WorthInvariant};
+use worth_query_decl::lowering::{ChangedKey, Disclosed, Follow, WorthInvariant};
+use worth_query_decl::FollowPath;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Rights, Scope, ScopeRows,
     Violation, WorthAction, WorthEntity, WorthQuery,

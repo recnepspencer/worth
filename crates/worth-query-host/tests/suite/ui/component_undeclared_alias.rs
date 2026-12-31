@@ -18,7 +18,7 @@ worth_program! {
     pub struct Store;
     name: "fence.store",
 
-    
+
     declare: [Part],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

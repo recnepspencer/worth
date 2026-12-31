@@ -33,7 +33,7 @@ worth_program! {
     name: "fence.bank",
 
 
-    
+
     declare: [Customer, Account, Teller, Guarantees, Owns],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

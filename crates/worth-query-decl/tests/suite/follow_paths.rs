@@ -6,9 +6,10 @@
 //! scope cannot read the prior image available to changed-row checks.
 
 use worth_query_decl::lowering::{
-    ChangedKey, Follow, FollowPath, Prior, Row, RuleDecl, Value, WorthEntity, WorthInvariant,
-    WorthRelation, WorthRow,
+    ChangedKey, Follow, Prior, Row, RuleDecl, Value, WorthEntity, WorthInvariant, WorthRelation,
+    WorthRow,
 };
+use worth_query_decl::FollowPath;
 use worth_query_decl::{
     lowering::ChangedRow, lowering::FieldDecl, lowering::ProgramParts, lowering::RelationDecl,
     lowering::StoredRow, EntityId, Error, ProgramDecl, Scope, ScopeKey, ScopeRows, Violation,
@@ -123,7 +124,7 @@ along!(
 along!(
     6,
     "plan.first_hop_only",
-    [worth_query_decl::lowering::FollowPath::targets::<PartOf>().follow()]
+    [worth_query_decl::FollowPath::targets::<PartOf>().follow()]
 );
 
 /// Reads how a task stood before the movement.

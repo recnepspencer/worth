@@ -55,7 +55,7 @@ worth_program! {
     name: "stock.world",
 
 
-    
+
     declare: [Item, Mass, Shipping, Line],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

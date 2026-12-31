@@ -30,8 +30,8 @@ pub struct Release {}
 
 worth_program! {
     pub struct Plant;
-    name: "plant",  
-    
+    name: "plant",
+
     declare: [Part, Release],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

@@ -5,31 +5,17 @@ use std::sync::{
     mpsc, Arc,
 };
 use std::time::Duration;
-use worth_query_decl::lowering::WorthEffect;
-use worth_query_decl::WorthBinaryValue;
+use worth_query_decl::{WorthBinaryValue, WorthEffect};
 use worth_query_host::{
     Acted, Committed, CursorKey, Dispatch, Draft, DriverOutcome, EffectDriver, EffectIntent,
     EffectState, Error, Home, HomeConfig, ManualClock, Probe, RamDisk, RamMedia, ReconcileOutcome,
     Run, Session, Temporal, Tick, MAIN,
 };
 
-#[derive(WorthBinaryValue)]
-#[worth(name = "ops.notice")]
+#[derive(WorthBinaryValue, WorthEffect)]
+#[worth(name = "ops.notice", destination = 7, operation = 11)]
 pub struct Notice {
     ticket: u64,
-}
-
-impl ::worth_query_decl::__macro::WorthDeclaration for Notice {
-    type Kind = ::worth_query_decl::lowering::Effect;
-    type Binding = ::worth_query_decl::__macro::ManualBound;
-    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
-        ::worth_query_decl::__macro::ProgramEntry::Effect(
-            ::worth_query_decl::lowering::EffectDecl::of::<Self>(),
-        );
-}
-impl WorthEffect for Notice {
-    const DESTINATION: u64 = 7;
-    const OPERATION: u64 = 11;
 }
 mod clock_bounds;
 mod isolation;

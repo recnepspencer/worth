@@ -67,7 +67,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         quote! {
             impl ::worth_query_decl::lowering::FoldLaw for #ty {
                 fn node(n: #node_ty) -> Self::Summary {
-                    <Self::Summary as ::worth_query_decl::lowering::ReductionLeaf<_>>::leaf(n.#single)
+                    <Self::Summary as ::worth_query_decl::ReductionLeaf<_>>::leaf(n.#single)
                 }
             }
         }

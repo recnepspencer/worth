@@ -3,8 +3,8 @@ use super::{aspect_id, EntityLayout, IndexPlan, LoweredIndex};
 use crate::Error;
 use std::{collections::BTreeMap, marker::PhantomData};
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_decl::lowering::{ReductionLeaf, WorthReduction};
-use worth_query_decl::{lowering::ReductionDecl, lowering::ReductionRegistry, ProgramDecl};
+use worth_query_decl::lowering::{ReductionDecl, ReductionRegistry, WorthReduction};
+use worth_query_decl::{ProgramDecl, ReductionLeaf};
 use worth_relational::{ReductionPlan, ReductionSource, SchemaBuilder};
 
 struct Source<R>(PhantomData<R>);

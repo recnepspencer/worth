@@ -1,12 +1,12 @@
-//! Approval cases and `Session::plan_action` reject an `EntityRef` of the
-//! wrong subject entity at compile time.
+//! `HomeBuilder::approval_case` rejects a callback expecting an `EntityRef`
+//! of the wrong subject entity at compile time.
 
 use std::num::NonZeroU8;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy, WorthAction,
     WorthApprovalCase, WorthEntity,
 };
-use worth_query_host::{HomeBuilder, Session};
+use worth_query_host::{Confined, HomeBuilder};
 
 #[derive(WorthEntity)]
 #[worth(name = "ap.book")]
@@ -47,15 +47,12 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn wrong_subject(
-    builder: HomeBuilder<Ap>,
-    session: &Session<Ap>,
-    other: EntityRef<Other>,
-) {
-    let _ = session.plan_action(other, Close);
-    let _ = builder.approval_case::<Close>(|reads, _subject: EntityRef<Other>, _| {
-        Ok(reads.case(CaseRow { value: 1 }))
-    });
+fn wrong_case_subject(builder: HomeBuilder<Ap>) {
+    let _ = builder.approval_case::<Close>(
+        |reads: &Confined<'_, Ap, CloseCase>, _subject: EntityRef<Other>, _action: &Close| {
+            Ok(reads.case(CaseRow { value: 1 }))
+        },
+    );
 }
 
 fn main() {}

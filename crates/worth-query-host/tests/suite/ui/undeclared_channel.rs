@@ -16,8 +16,8 @@ struct Schedule {}
 
 worth_program! {
     struct Cell;
-    name: "cell.program",  
-    
+    name: "cell.program",
+
     declare: [Job, Schedule],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

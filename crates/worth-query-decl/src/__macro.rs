@@ -11,12 +11,12 @@ pub use crate::program::declaration::{
     collect_abilities, collect_actions, collect_branches, collect_effects, collect_entities,
     collect_folds, collect_indexes, collect_naming, collect_observed, collect_pair_producers,
     collect_path_producers, collect_policies, collect_producers, collect_queries, collect_reaches,
-    collect_records, collect_reductions, collect_relations, collect_rules, collect_settled,
-    collect_topological_ranks, count_abilities, count_actions, count_branches, count_effects,
-    count_entities, count_folds, count_indexes, count_naming, count_observed, count_pair_producers,
-    count_path_producers, count_policies, count_producers, count_queries, count_reaches,
-    count_records, count_reductions, count_relations, count_rules, count_settled,
-    count_topological_ranks,
+    collect_read_fields, collect_records, collect_reductions, collect_relations, collect_rules,
+    collect_settled, collect_topological_ranks, count_abilities, count_actions, count_branches,
+    count_effects, count_entities, count_folds, count_indexes, count_naming, count_observed,
+    count_pair_producers, count_path_producers, count_policies, count_producers, count_queries,
+    count_reaches, count_read_fields, count_records, count_reductions, count_relations,
+    count_rules, count_settled, count_topological_ranks,
 };
 pub use crate::program::{
     __Used, __UsedQuestion, AbilitySet, Binding, Branch, CaseBinding, HostBound, InlineIndexOf,

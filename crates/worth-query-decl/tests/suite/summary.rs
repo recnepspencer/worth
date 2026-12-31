@@ -1,6 +1,5 @@
-use worth_query_decl::lowering::{
-    FoldDisclosure, FoldLaw, FoldMode, FoldTypes, Reduced, ReductionLeaf,
-};
+use worth_query_decl::lowering::{FoldDisclosure, FoldLaw, FoldMode, FoldTypes, Reduced};
+use worth_query_decl::ReductionLeaf;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, Error, ExactSum, ProgramDecl, RebacPolicy,
     WorthBinaryValue, WorthEntity, WorthFold, WorthReduction, WorthRelation, WorthSummary,

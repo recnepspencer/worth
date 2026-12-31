@@ -143,37 +143,37 @@ macro_rules! following {
 following!(
     1,
     "plan.into_home",
-    [worth_query_decl::lowering::FollowPath::targets::<BilledTo>().follow()]
+    [worth_query_decl::FollowPath::targets::<BilledTo>().follow()]
 );
 following!(
     2,
     "plan.twice",
     [
-        worth_query_decl::lowering::FollowPath::targets::<BlockedBy>().follow(),
-        worth_query_decl::lowering::FollowPath::targets::<BlockedBy>().follow()
+        worth_query_decl::FollowPath::targets::<BlockedBy>().follow(),
+        worth_query_decl::FollowPath::targets::<BlockedBy>().follow()
     ]
 );
 following!(
     3,
     "plan.forged_rule",
-    [worth_query_decl::lowering::FollowPath::targets::<Forged>().follow()]
+    [worth_query_decl::FollowPath::targets::<Forged>().follow()]
 );
 following!(
     5,
     "plan.misplaced_rule",
-    [worth_query_decl::lowering::FollowPath::targets::<Misplaced>().follow()]
+    [worth_query_decl::FollowPath::targets::<Misplaced>().follow()]
 );
 following!(
     6,
     "plan.renamed_rule",
-    [worth_query_decl::lowering::FollowPath::targets::<CountsToward>().follow()]
+    [worth_query_decl::FollowPath::targets::<CountsToward>().follow()]
 );
 following!(
     4,
     "plan.both_ways",
     [
-        worth_query_decl::lowering::FollowPath::targets::<BlockedBy>().follow(),
-        worth_query_decl::lowering::FollowPath::sources::<BlockedBy>().follow()
+        worth_query_decl::FollowPath::targets::<BlockedBy>().follow(),
+        worth_query_decl::FollowPath::sources::<BlockedBy>().follow()
     ]
 );
 

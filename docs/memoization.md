@@ -2,7 +2,7 @@
 
 ## Installed questions
 
-Derive `WorthRecipe` and list it in `recipes:`. Declare its typed question,
+Derive `WorthRecipe` (or attach `#[worth_query_host::recipe]`) and list it in `declare:`. Declare its typed question,
 output, direct reads and child recipes. A custom question derives
 `WorthQuestion` and `WorthBinaryValue`. It includes every variable input in its binary
 encoding (at most 4,096 bytes). With `#[worth(subject = item)]`, `about()` returns the id

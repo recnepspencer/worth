@@ -1,5 +1,4 @@
 use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthEntity};
-use worth_query_decl::lowering::{WorthAction, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthEntity};
 use worth_query_host::{Draft, EntityName};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
@@ -41,8 +40,8 @@ pub struct Move {}
 
 worth_program! {
     pub struct Lots;
-    name: "lot.plan",   
-    
+    name: "lot.plan",
+
     declare: [Parcel, Owner, Edit, Move, Names],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

@@ -2,8 +2,9 @@
 use super::fixture::{clock, issuer, principal, seeded, HOME, OWNER};
 use std::{num::NonZeroU8, sync::Arc, time::Duration};
 use worth_query_decl::lowering::{
-    ApprovalRule, ApprovalTrigger, AuthChallengePolicy, BranchPolicyDecl, RuleId, WorthBranchPolicy,
+    ApprovalRule, ApprovalTrigger, AuthChallengePolicy, BranchPolicyDecl, WorthBranchPolicy,
 };
+use worth_query_decl::RuleId;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, BranchProtection, EntityId, EntityRef, QuorumExpr,
     RebacPolicy, WorthAction, WorthBranch, WorthEntity,

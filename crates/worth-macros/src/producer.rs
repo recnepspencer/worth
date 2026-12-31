@@ -266,12 +266,13 @@ pub(crate) fn derive(input: DeriveInput, mode: Mode) -> Result<TokenStream> {
     set.parse(&mut attrs)?;
     if let Some(memo_call) = explicit_memo {
         decl.extend(memo_call);
-    } else if matches!(mode, Mode::Recipe) && !memo_is_none && !set.fields_is_empty() {
-        decl.extend(
-            quote!(.memo(::worth_query_decl::lowering::MemoFootprint::new(
-                <Self as ::worth_query_decl::lowering::WorthReadSet>::FIELDS
-            ))),
-        );
+    } else if matches!(mode, Mode::Recipe)
+        && !memo_is_none
+        && (!set.fields_is_empty() || !set.includes_is_empty())
+    {
+        decl.extend(quote!(.memo_if_nonempty(
+            <Self as ::worth_query_decl::lowering::WorthReadSet>::FIELDS
+        )));
     }
     if question.is_some() && attrs.has("emits") {
         return Err(Error::new(

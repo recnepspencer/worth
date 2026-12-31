@@ -9,8 +9,8 @@ warning: unused import: `WorthEntity`
 error[E0308]: mismatched types
   --> tests/suite/ui/relation_read_against_its_direction.rs:36:26
    |
-36 |             task.reached(worth_query_decl::lowering::FollowPath::sources::<PartOf>())?;
-   |                  ------- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `FollowPath<Task, _>`, found `FollowPath<Milestone, Task>`
+36 |             task.reached(worth_query_decl::FollowPath::sources::<PartOf>())?;
+   |                  ------- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `FollowPath<Task, _>`, found `FollowPath<Milestone, Task>`
    |                  |
    |                  arguments to this method are incorrect
    |

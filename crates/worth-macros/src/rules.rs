@@ -162,12 +162,12 @@ pub(crate) fn attr_rule(
     })
 }
 
-fn scope_expr(entry: &Entry, for_gate: bool) -> Result<TokenStream> {
+pub(crate) fn scope_expr(entry: &Entry, for_gate: bool) -> Result<TokenStream> {
     let word = entry.word()?;
     match (word.as_str(), for_gate) {
         ("table", _) => Ok(quote!(::worth_query_decl::Scope::table())),
         ("changed", _) => Ok(quote!(::worth_query_decl::Scope::changed())),
-        ("own_row", false) => Ok(quote!(::worth_query_decl::Scope::rows([changed.id()]))),
+        ("own_row", false) => Ok(quote!(::worth_query_decl::Scope::row(changed.entity()))),
         ("children_of_parent", false) => Ok(quote!(::worth_query_decl::Scope::children_of(
             changed.parent()
         ))),
@@ -180,6 +180,77 @@ fn scope_expr(entry: &Entry, for_gate: bool) -> Result<TokenStream> {
             }
         }
     }
+}
+
+fn parse_follow_hop(entry: &Entry, first: bool) -> Result<TokenStream> {
+    if matches!(&entry.value, Value::Flag) {
+        let rel = &entry.path;
+        return Ok(if first {
+            quote!(::worth_query_decl::FollowPath::targets::<#rel>())
+        } else {
+            quote!(.then_targets::<#rel>())
+        });
+    }
+    if matches!(&entry.value, Value::List(_)) && entry.key() == "targets" {
+        let rels = entry.names()?;
+        let [rel] = rels.as_slice() else {
+            return Err(Error::new(entry.span(), "write `targets(Relation)`"));
+        };
+        return Ok(if first {
+            quote!(::worth_query_decl::FollowPath::targets::<#rel>())
+        } else {
+            quote!(.then_targets::<#rel>())
+        });
+    }
+    if matches!(&entry.value, Value::List(_)) && entry.key() == "sources" {
+        let rels = entry.names()?;
+        let [rel] = rels.as_slice() else {
+            return Err(Error::new(entry.span(), "write `sources(Relation)`"));
+        };
+        return Ok(if first {
+            quote!(::worth_query_decl::FollowPath::sources::<#rel>())
+        } else {
+            quote!(.then_sources::<#rel>())
+        });
+    }
+    Err(Error::new(
+        entry.span(),
+        "write `Relation`, `targets(Relation)`, or `sources(Relation)`",
+    ))
+}
+
+pub(crate) fn parse_follows(entry: Option<Entry>) -> Result<TokenStream> {
+    let Some(entry) = entry else {
+        return Ok(quote!(&[]));
+    };
+    let items =
+        entry.list("follows(Relation, sources(Rel), path(Rel1, sources(Rel2)), path = CONST)")?;
+    let mut exprs = Vec::with_capacity(items.len());
+    for item in items {
+        if let Value::Path(path) = &item.value
+            && item.key() == "path"
+        {
+            exprs.push(quote!(#path.follow()));
+        } else if let Value::List(hops) = &item.value
+            && (item.key() == "path" || item.key() == "chain")
+        {
+            if hops.is_empty() {
+                return Err(Error::new(
+                    item.span(),
+                    "write one or more hops inside `path(...)`",
+                ));
+            }
+            let mut chain = TokenStream::new();
+            for (i, hop) in hops.iter().enumerate() {
+                chain.extend(parse_follow_hop(hop, i == 0)?);
+            }
+            exprs.push(quote!(#chain.follow()));
+        } else {
+            let single = parse_follow_hop(item, true)?;
+            exprs.push(quote!(#single.follow()));
+        }
+    }
+    Ok(quote!(&[#(#exprs),*]))
 }
 
 /// `#[worth_query_decl::invariant(name = "...", on = Entity, scope = table | changed | ...)]`
@@ -197,13 +268,7 @@ pub(crate) fn attr_invariant(
         Some(entry) => scope_expr(&entry, false)?,
         None => quote!(::worth_query_decl::Scope::table()),
     };
-    let follows = match attrs.take("follows")? {
-        Some(entry) => {
-            let paths = entry.names()?;
-            quote!(&[#(::worth_query_decl::lowering::FollowPath::targets::<#paths>().into()),*])
-        }
-        None => quote!(&[]),
-    };
+    let follows = parse_follows(attrs.take("follows")?)?;
     let ty = struct_ident(&mut attrs, fn_ident)?;
     attrs.finish("name, on, scope, follows(..), as")?;
     let call = match func.sig.inputs.len() {
@@ -262,13 +327,7 @@ pub(crate) fn attr_gate(
         None => quote!(::worth_query_decl::Scope::changed()),
     };
     let reasons = parse_string_list(attrs.take("reasons")?)?;
-    let follows = match attrs.take("follows")? {
-        Some(entry) => {
-            let paths = entry.names()?;
-            quote!(&[#(::worth_query_decl::lowering::FollowPath::targets::<#paths>().into()),*])
-        }
-        None => quote!(&[]),
-    };
+    let follows = parse_follows(attrs.take("follows")?)?;
     let ty = struct_ident(&mut attrs, fn_ident)?;
     attrs.finish("name, on, scope, reasons(..), follows(..), as")?;
     let call = match func.sig.inputs.len() {

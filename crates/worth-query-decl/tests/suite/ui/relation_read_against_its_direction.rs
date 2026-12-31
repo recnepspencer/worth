@@ -25,7 +25,7 @@ impl ::worth_query_decl::__macro::WorthDeclaration for Upstream { type Kind = ::
 impl WorthInvariant for Upstream {
     const NAME: &'static str = "plan.upstream";
     type Entity = Task;
-    const FOLLOWS: &'static [Follow<Task>] = &[worth_query_decl::lowering::FollowPath::targets::<PartOf>().follow()];
+    const FOLLOWS: &'static [Follow<Task>] = &[worth_query_decl::FollowPath::targets::<PartOf>().follow()];
 
     fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
         Scope::row(changed.entity())
@@ -33,7 +33,7 @@ impl WorthInvariant for Upstream {
 
     fn check(_: &Scope<Task>, tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
         for task in tasks.iter() {
-            task.reached(worth_query_decl::lowering::FollowPath::sources::<PartOf>())?;
+            task.reached(worth_query_decl::FollowPath::sources::<PartOf>())?;
         }
         Ok(())
     }

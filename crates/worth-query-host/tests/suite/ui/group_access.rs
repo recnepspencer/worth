@@ -42,7 +42,7 @@ worth_program! {
     name: "bank",
 
 
-    
+
     declare: [Ordinary, Account, Other, Allocation],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

@@ -30,8 +30,8 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Picks;
-    name: "pick",  
-    
+    name: "pick",
+
     declare: [Model, Datum, Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

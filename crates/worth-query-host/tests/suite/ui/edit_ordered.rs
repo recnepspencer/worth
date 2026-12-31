@@ -17,7 +17,7 @@ worth_program! {
     pub struct Records;
     name: "edit.records",
 
-    
+
     declare: [Row, Change],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

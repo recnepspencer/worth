@@ -24,8 +24,8 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Bank;
-    name: "bank",   
-    
+    name: "bank",
+
     declare: [Lot, Appraisal, Edit, Price],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

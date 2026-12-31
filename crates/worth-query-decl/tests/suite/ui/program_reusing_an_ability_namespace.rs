@@ -17,7 +17,7 @@ worth_program! {
     pub struct Acme;
     name: "acme.app",
 
-    
+
     declare: [Publishing, Payroll],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

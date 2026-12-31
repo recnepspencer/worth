@@ -29,7 +29,7 @@ worth_program! {
     version: 1,
 
 
-    
+
     declare: [Artifact, Answer, Page, Count, Approval, Ask, Attach, JobRun, JobDispatch<Render>, JobDispatch<Tally>, Brief],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

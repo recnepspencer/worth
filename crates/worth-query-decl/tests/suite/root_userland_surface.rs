@@ -1,12 +1,15 @@
 //! Every public root authoring contract works from `worth_query_decl` root
-//! imports alone: zero `lowering::` imports and zero raw `Value`, `ValueKind`,
-//! `FieldShape`, `EntityDecl`, `IndexProbe`, or `validate_summary`.
+//! imports alone: zero `lowering::` or `__macro` imports and zero raw `Value`,
+//! `ValueKind`, `FieldShape`, `EntityDecl`, `IndexProbe`, or `validate_summary`.
 
+use std::num::NonZeroU8;
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, Error, ExactSum, Hop,
-    Landing, PathRule, ProgramDecl, RebacPolicy, Rights, ScopeRows, SpatialBox, Violation,
-    WorthAction, WorthBoundRule, WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthPolicy,
-    WorthQuery, WorthReduction,
+    worth_program, Ability, ApprovalClause, BoundedString, BranchAuthorization, EntityRef, Error,
+    ExactSum, ExpressionProfile, FollowPath, Hop, Landing, PathRule, ProgramDecl, QuorumExpr,
+    RebacPolicy, ReductionLeaf, Rights, RuleId, ScopeRows, SpatialBox, Violation, WorthAction,
+    WorthApprovalCase, WorthBinaryValue, WorthBoundInvariant, WorthBoundRule, WorthBranch,
+    WorthEffect, WorthEntity, WorthExtractor, WorthIndex, WorthPolicy, WorthProducer, WorthQuery,
+    WorthReduction, WorthRelation, WorthShared, WorthSummary,
 };
 
 #[derive(WorthEntity)]
@@ -25,6 +28,8 @@ pub struct Doc {
 pub struct Review {
     #[worth(fk(name = "userland.covers", on_delete = block, handle = Covers))]
     pub doc: EntityRef<Doc>,
+    #[worth(public_projection)]
+    pub approved: bool,
 }
 
 #[derive(WorthEntity)]
@@ -33,6 +38,16 @@ pub struct Note {
     pub doc: EntityRef<Doc>,
     pub score: i64,
 }
+
+#[derive(WorthEntity)]
+#[worth(name = "userland.tag")]
+pub struct Tag {
+    pub label: BoundedString<32>,
+}
+
+#[derive(WorthRelation)]
+#[worth(name = "userland.tagged", from = Doc, to = Tag)]
+pub struct Tagged;
 
 #[derive(WorthIndex)]
 #[worth(name = "userland.doc_by_score", on = Doc, ordered(score))]
@@ -55,35 +70,150 @@ impl WorthExtractor for LowerWords {
 #[worth(name = "userland.doc_terms", on = Doc, postings(title), extract = LowerWords)]
 pub struct DocTerms;
 
+#[derive(Clone, Debug, WorthBinaryValue, WorthEffect)]
+#[worth(name = "userland.audit_ping", destination = 7, operation = 1)]
+pub struct AuditPing {
+    pub ticket: u64,
+}
+
+#[derive(Clone, Debug, WorthBinaryValue, WorthShared)]
+#[worth(name = "userland.shared_score", output = Option<u64>, version = 1)]
+pub struct SharedScore {
+    pub scores: Vec<u64>,
+}
+
+#[derive(WorthProducer)]
+#[worth(
+    name = "userland.doc_rating",
+    subject = Doc,
+    output = u64,
+    shares(SharedScore),
+    reads(Doc::SCORE)
+)]
+pub struct DocRating;
+
 #[derive(WorthBoundRule)]
 #[worth(name = "userland.review_reads_doc", watch(Review), reads(Doc))]
 pub struct ReviewReadRule;
 
-#[worth_query_decl::invariant(name = "userland.nonneg_score", on = Doc, scope = changed)]
+const REVIEW_TO_TAG: FollowPath<Review, Tag> =
+    FollowPath::targets::<Covers>().then_targets::<Tagged>();
+
+#[derive(WorthBoundInvariant)]
+#[worth(
+    name = "userland.bound_doc_cap",
+    on = Doc,
+    scope = table,
+    follows(sources(Covers))
+)]
+pub struct BoundDocCap;
+
+#[worth_query_decl::invariant(
+    name = "userland.nonneg_score",
+    on = Doc,
+    scope = changed,
+    follows(sources(Covers), path(sources(Covers), targets(Covers)))
+)]
 pub fn nonneg_score(rows: ScopeRows<'_, Doc>) -> Result<(), Violation> {
+    let incoming = FollowPath::sources::<Covers>();
+    let roundtrip = FollowPath::sources::<Covers>().then_targets::<Covers>();
     for row in rows.iter() {
         if row.exists() && row.get(Doc::SCORE)? < 0 {
             return Err(Violation::new("score must be non-negative"));
         }
+        let _ = row.reached(incoming)?;
+        let _ = row.reached(roundtrip)?;
     }
     Ok(())
+}
+
+#[worth_query_decl::invariant(
+    name = "userland.review_tags",
+    on = Review,
+    scope = own_row,
+    follows(path = REVIEW_TO_TAG)
+)]
+pub fn review_tags(rows: ScopeRows<'_, Review>) -> Result<(), Violation> {
+    for row in rows.iter() {
+        let _ = row.reached(REVIEW_TO_TAG)?;
+    }
+    Ok(())
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "userland.max_note")]
+pub struct MaxNote {
+    pub present: bool,
+    pub best: i64,
+}
+
+impl WorthSummary for MaxNote {
+    const MAX_WIRE_BYTES: usize = 16;
+
+    fn empty() -> Self {
+        Self {
+            present: false,
+            best: i64::MIN,
+        }
+    }
+
+    fn combine(&self, other: &Self) -> Self {
+        match (self.present, other.present) {
+            (false, _) => other.clone(),
+            (_, false) => self.clone(),
+            (true, true) => Self {
+                present: true,
+                best: self.best.max(other.best),
+            },
+        }
+    }
+
+    fn samples() -> Vec<Self> {
+        vec![
+            Self::empty(),
+            Self {
+                present: true,
+                best: -5,
+            },
+            Self {
+                present: true,
+                best: 12,
+            },
+        ]
+    }
+}
+
+impl ReductionLeaf<i64> for MaxNote {
+    fn leaf(value: i64) -> Self {
+        Self {
+            present: true,
+            best: value,
+        }
+    }
 }
 
 #[derive(WorthReduction)]
 #[worth(name = "userland.total_note_score", on = Note, by = owner, leaf(SCORE), summary = ExactSum<i64>)]
 pub struct TotalNoteScore;
 
+#[derive(WorthReduction)]
+#[worth(name = "userland.max_note_score", on = Note, by = owner, leaf(SCORE), summary = MaxNote)]
+pub struct MaxNoteScore;
+
 #[worth_query_decl::gate(
     name = "userland.release_gate",
     on = Doc,
     scope = changed,
-    reasons("not_ready")
+    reasons("not_ready"),
+    follows(sources(Covers))
 )]
 pub fn release_gate(_landing: &Landing, rows: ScopeRows<'_, Doc>) -> Result<(), Violation> {
+    let reviews = FollowPath::sources::<Covers>();
     for row in rows.iter() {
         if row.exists() && !row.get(Doc::READY)? {
             return Err(Violation::new("doc is not ready").with_reason("not_ready"));
         }
+        let _ = row.projected(reviews)?;
     }
     Ok(())
 }
@@ -96,22 +226,56 @@ pub struct ReleasePolicy;
 #[worth(name = "main", policy = ReleasePolicy)]
 pub struct MainBranch;
 
+const DUAL_QUORUM: QuorumExpr = QuorumExpr::AllDistinct(&[
+    ApprovalClause::ability(NonZeroU8::MIN, Ability::Approve, true),
+    ApprovalClause::ability(NonZeroU8::MIN, Ability::Write, true),
+]);
+
+#[derive(WorthEntity)]
+#[worth(name = "userland.write_doc_case_row")]
+pub struct WriteDocCaseRow {
+    pub score: i64,
+}
+
+#[derive(WorthApprovalCase)]
+#[worth(
+    name = "userland.write_doc_case",
+    subject = Doc,
+    reads(Doc::SCORE),
+    output = WriteDocCaseRow
+)]
+pub struct WriteDocCase;
+
 #[derive(WorthAction)]
-#[worth(name = "userland.write_doc", writes(Doc, Review, Note))]
+#[worth(
+    name = "userland.write_doc",
+    writes(Doc, Review, Note, Tag),
+    quorum = DUAL_QUORUM,
+    approves = WriteDocCase
+)]
 pub struct WriteDoc;
 
+const ENGINEERING: ExpressionProfile = ExpressionProfile::engineering();
+
 #[derive(WorthQuery)]
-#[worth(name = "userland.ready_docs", from = Doc, public, filter = "score >= 0")]
+#[worth(
+    name = "userland.ready_docs",
+    from = Doc,
+    public,
+    filter = "score >= 0",
+    filter_profile = ENGINEERING
+)]
 pub struct ReadyDocs;
 
 worth_program! {
     pub struct UserlandApp;
     name: "userland.app",
     declare: [
-        Doc, Review, Note,
-        DocByScore, DocTerms, TotalNoteScore,
+        Doc, Review, Note, Tag, Tagged, WriteDocCaseRow,
+        DocByScore, DocTerms, TotalNoteScore, MaxNoteScore,
+        AuditPing, SharedScore, DocRating,
         ReadyDocs, WriteDoc,
-        ReviewReadRule, NonnegScore,
+        ReviewReadRule, BoundDocCap, NonnegScore, ReviewTags,
         MainBranch, ReleasePolicy,
     ],
     authorization: BranchAuthorization::all_from(
@@ -126,10 +290,11 @@ worth_program! {
 
 #[test]
 fn root_authoring_contracts_compile_and_validate_without_lowering_imports() {
-    // ProgramDecl::of automatically validates MaxScore's summary laws.
+    // ProgramDecl::of automatically validates both ExactSum and MaxNote summary laws.
     let program = ProgramDecl::of::<UserlandApp>().expect("root-only program assembles");
     assert!(program.entity("userland.doc").is_some());
     assert!(program.query_filter("userland.ready_docs").is_some());
+    assert_eq!(RuleId::new(73), RuleId::new(73));
 
     let tokens = LowerWords::extract(b"Hello WORTH").expect("typed extractor runs");
     assert_eq!(

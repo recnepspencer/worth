@@ -1,7 +1,8 @@
 //! A warehouse's reorder signal stays public to clerks. Cost never does.
 use crate::suite::fixture::{budget, config, entrant, principal, OWNER, VIEWER};
 use crate::suite::one_job::{runs, AskOnce};
-use worth_query_decl::lowering::{encode_column, Reduced, ReductionLeaf};
+use worth_query_decl::lowering::{encode_column, Reduced};
+use worth_query_decl::ReductionLeaf;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ExactSum, RebacPolicy, WorthAction,
     WorthBinaryValue, WorthEntity, WorthGroup, WorthProducer, WorthReduction, WorthSummary,

@@ -240,3 +240,45 @@ pub const fn collect_topological_ranks<const N: usize>(
     assert!(dst.is_empty());
     Some(out)
 }
+
+/// Counts direct plus included field reads for a `WorthReadSet`.
+pub const fn count_read_fields(
+    direct: &[crate::row::FieldId],
+    mut included: &[&[crate::row::FieldId]],
+) -> usize {
+    let mut n = direct.len();
+    while let [slice, rest @ ..] = included {
+        n += slice.len();
+        included = rest;
+    }
+    n
+}
+
+/// Flattens direct plus included field reads for a `WorthReadSet`.
+pub const fn collect_read_fields<const N: usize>(
+    mut direct: &[crate::row::FieldId],
+    mut included: &[&[crate::row::FieldId]],
+) -> [crate::row::FieldId; N] {
+    let mut out = [crate::row::FieldId::new("", 0); N];
+    let mut dst = out.as_mut_slice();
+    while let [field, rest @ ..] = direct {
+        if let [slot, tail @ ..] = dst {
+            *slot = *field;
+            dst = tail;
+        }
+        direct = rest;
+    }
+    while let [slice, rest @ ..] = included {
+        let mut s = *slice;
+        while let [field, stail @ ..] = s {
+            if let [slot, tail @ ..] = dst {
+                *slot = *field;
+                dst = tail;
+            }
+            s = stail;
+        }
+        included = rest;
+    }
+    assert!(dst.is_empty());
+    out
+}

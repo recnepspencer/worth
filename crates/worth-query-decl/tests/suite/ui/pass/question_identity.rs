@@ -19,8 +19,8 @@ fn authorize<A, B>() -> BranchAuthorization {
 
 worth_program! {
     struct Desk;
-    name: "desk", 
-    
+    name: "desk",
+
     declare: [Book],
     authorization: authorize::<i64, bool>(),
 }

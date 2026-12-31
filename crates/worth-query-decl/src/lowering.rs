@@ -35,11 +35,10 @@ pub use crate::group::{
 pub use crate::handles::{Approves, RelationId};
 pub use crate::invariant::{
     BranchGateDecl, BranchPolicyDecl, ChangedKey, ChangedRow, CheckReads, Delta, EdgeDirection,
-    Follow, FollowDecl, FollowHop, FollowPath, GateReads, InvariantScope, LinkChange, LinkDelta,
-    LoweredGate, PolicyGate, Prior, Projected, ProjectedRow, Row, RowsAreReadInCheck, RuleBinding,
-    RuleChanges, RuleCheck, RuleDecl, RuleInput, StoredRow, Watch, WorthBoundChangeRule,
-    WorthBoundInvariant, WorthBranchPolicy, WorthGate, WorthInvariant, WorthReferenceGate,
-    WorthRule, MAX_FOLLOW_HOPS,
+    Follow, FollowDecl, FollowHop, GateReads, InvariantScope, LinkChange, LinkDelta, LoweredGate,
+    PolicyGate, Prior, Projected, ProjectedRow, Row, RowsAreReadInCheck, RuleBinding, RuleChanges,
+    RuleCheck, RuleDecl, RuleInput, StoredRow, Watch, WorthBoundChangeRule, WorthBoundInvariant,
+    WorthBranchPolicy, WorthGate, WorthInvariant, WorthReferenceGate, WorthRule, MAX_FOLLOW_HOPS,
 };
 pub use crate::key::{KeyPart, WorthKey};
 pub use crate::names::name_digest;
@@ -67,7 +66,7 @@ pub use crate::program::{
     WitnessFields, WitnessedProducer, WorthCheck, WorthDeclaration, WorthPairProducer, WorthPart,
     WorthPathProducer, WorthReadSet, WorthSettledRow,
 };
-pub use crate::reduction::{ReductionLeaf, ReductionRegistry, WorthReduction};
+pub use crate::reduction::{ReductionRegistry, WorthReduction};
 pub use crate::refusal::{NoRefusal, ProducerRefusal};
 pub use crate::row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, OnBroken, RowSlots, Seal, Sealed,
@@ -77,9 +76,8 @@ pub use crate::verdict::CheckVerdict;
 pub use worth_authz::{
     AbilityId, AuthChallengePolicy, BranchPolicyId, Bypass, Comparison, DisclosedField,
     FieldPolicy, GateId, PublicationEdit, PublicationEdits, RefOrigin, RelationKind, RowFilter,
-    RowOrder, RuleId, SortDirection,
+    RowOrder, SortDirection,
 };
-pub use worth_expr::ExpressionProfile;
 pub use worth_id::{BranchMergePair, CommitSeq, Derivation, TableId};
 pub use worth_value::{
     decode_admitted, decode_evolved, decode_key, encode_column, encode_key, summary_wire_bound,

@@ -83,14 +83,15 @@ pub mod __macro;
 /// Platform lowering, descriptors, and trait plumbing. Applications author declarations at the root.
 pub mod lowering;
 
-// --- Declaration & rule macros (37) ---
+// --- Declaration & rule macros (40) ---
 pub use worth_macros::{
     gate, invariant, rule, worth_part, worth_program, ProducerRefusal, WorthAbilities, WorthAction,
-    WorthApprovalCase, WorthBinaryValue, WorthBoundRule, WorthBranch, WorthComponents, WorthEntity,
-    WorthFold, WorthGroup, WorthIndex, WorthKey, WorthNameDiscriminator, WorthNameRole,
-    WorthNamingScheme, WorthObservedChannel, WorthPairProducer, WorthPathProducer, WorthPolicy,
-    WorthProducer, WorthProjection, WorthQuery, WorthQuestion, WorthReach, WorthReads, WorthRecipe,
-    WorthRecord, WorthReduction, WorthReferenceGate, WorthRelation, WorthSettledRow,
+    WorthApprovalCase, WorthBinaryValue, WorthBoundInvariant, WorthBoundRule, WorthBranch,
+    WorthComponents, WorthEffect, WorthEntity, WorthFold, WorthGroup, WorthIndex, WorthKey,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthObservedChannel,
+    WorthPairProducer, WorthPathProducer, WorthPolicy, WorthProducer, WorthProjection, WorthQuery,
+    WorthQuestion, WorthReach, WorthReads, WorthRecipe, WorthRecord, WorthReduction,
+    WorthReferenceGate, WorthRelation, WorthSettledRow, WorthShared,
 };
 
 // --- Field & value types (16) ---
@@ -106,15 +107,19 @@ pub use decl::NamedRef;
 pub use handles::{EntityRef, Principal};
 pub use worth_id::EntityId;
 
-// --- Authorization & program (12) ---
+// --- Authorization & program (14) ---
 pub use authz::{BranchAuthorization, Hop, PathRule, RebacPolicy};
 pub use program::{ProgramDecl, WorthProgram};
-pub use worth_authz::{Ability, BranchProtection, PurposeId, QuorumExpr, Rights};
+pub use worth_authz::{
+    Ability, ApprovalClause, BranchProtection, PurposeId, QuorumExpr, Rights, RuleId,
+};
 pub use worth_id::ScopeKey;
 
-// --- Outcomes, rules, traits & error (10; 9 unique names + WorthBinaryValue trait) ---
+// --- Outcomes, rules, traits & error (13; 12 unique names + WorthBinaryValue trait) ---
 pub use decl::WorthExtractor;
 pub use error::Error;
-pub use invariant::{Landing, RefMove, Scope, ScopeRows, Violation};
+pub use invariant::{FollowPath, Landing, RefMove, Scope, ScopeRows, Violation};
+pub use reduction::ReductionLeaf;
 pub use verdict::Verdict;
+pub use worth_expr::ExpressionProfile;
 pub use worth_value::{WorthBinaryValue, WorthSummary};

@@ -7,7 +7,7 @@ worth_program! {
     pub struct Other;
     name: "other",
 
-    
+
     declare: [Account, Customer, Allocation, Inspect],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

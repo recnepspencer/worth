@@ -1,21 +1,21 @@
 warning: unused import: `WorthEntity`
- --> tests/suite/ui/follow_path_hop_from_another_entity.rs:2:46
+ --> tests/suite/ui/follow_path_hop_from_another_entity.rs:3:34
   |
-2 | use worth_query_decl::lowering::{FollowPath, WorthEntity};
-  |                                              ^^^^^^^^^^^
+3 | use worth_query_decl::lowering::{WorthEntity};
+  |                                  ^^^^^^^^^^^
   |
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
 error[E0271]: type mismatch resolving `<BlockedBy as WorthRelation>::From == Milestone`
-  --> tests/suite/ui/follow_path_hop_from_another_entity.rs:26:52
+  --> tests/suite/ui/follow_path_hop_from_another_entity.rs:27:52
    |
-26 |     FollowPath::targets::<PartOf>().then_targets::<BlockedBy>();
+27 |     FollowPath::targets::<PartOf>().then_targets::<BlockedBy>();
    |                                                    ^^^^^^^^^ type mismatch resolving `<BlockedBy as WorthRelation>::From == Milestone`
    |
 note: expected this to be `Milestone`
-  --> tests/suite/ui/follow_path_hop_from_another_entity.rs:21:42
+  --> tests/suite/ui/follow_path_hop_from_another_entity.rs:22:42
    |
-21 | #[worth(name = "plan.blocked_by", from = Task, to = Task)]
+22 | #[worth(name = "plan.blocked_by", from = Task, to = Task)]
    |                                          ^^^^
 note: required by a bound in `FollowPath::<E, N>::then_targets`
   --> src/invariant/follow.rs

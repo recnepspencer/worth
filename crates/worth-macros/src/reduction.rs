@@ -156,7 +156,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                     });
                 };
                 ::core::result::Result::Ok(
-                    <Self::Summary as ::worth_query_decl::lowering::ReductionLeaf<Self::Input>>::leaf((#(#values),*))
+                    <Self::Summary as ::worth_query_decl::ReductionLeaf<Self::Input>>::leaf((#(#values),*))
                 )
             }
         }

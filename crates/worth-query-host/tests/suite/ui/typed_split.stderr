@@ -1,23 +1,15 @@
-warning: unused imports: `WorthAction`, `WorthEntity`, `WorthNameDiscriminator`, `WorthNameRole`, and `WorthNamingScheme`
- --> tests/suite/ui/typed_split.rs:2:34
-  |
-2 | use worth_query_decl::lowering::{WorthAction, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthEntity};
-  |                                  ^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^
-  |
-  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
-
 error[E0277]: action `Move` does not declare that it writes `Parcel`
-  --> tests/suite/ui/typed_split.rs:51:15
+  --> tests/suite/ui/typed_split.rs:50:15
    |
-51 |     let _ = w.split_entity::<Names, Side>(name, Role::Part, &[]);
+50 |     let _ = w.split_entity::<Names, Side>(name, Role::Part, &[]);
    |               ^^^^^^^^^^^^ this write is outside the action's declaration
    |
    = note: add `Parcel` to the action's `#[worth(writes(..))]`, or run the write as an action that declares it
 help: the trait `Writes<Parcel>` is not implemented for `Move`
       but trait `Writes<Owner>` is implemented for it
-  --> tests/suite/ui/typed_split.rs:38:10
+  --> tests/suite/ui/typed_split.rs:37:10
    |
-38 | #[derive(WorthAction)]
+37 | #[derive(WorthAction)]
    |          ^^^^^^^^^^^
    = help: for that trait implementation, expected `Owner`, found `Parcel`
 note: required by a bound in `worth_query_host::write::naming::<impl Draft<'_, P, A>>::split_entity`
@@ -31,18 +23,18 @@ note: required by a bound in `worth_query_host::write::naming::<impl Draft<'_, P
    = note: this error originates in the derive macro `WorthAction` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `Names: SplitsWith<Wrong>` is not satisfied
-  --> tests/suite/ui/typed_split.rs:55:30
+  --> tests/suite/ui/typed_split.rs:54:30
    |
-55 |     let _ = w.split_entity::<Names, Wrong>(name, Role::Part, &[]);
+54 |     let _ = w.split_entity::<Names, Wrong>(name, Role::Part, &[]);
    |               ------------   ^^^^^ unsatisfied trait bound
    |               |
    |               required by a bound introduced by this call
    |
 help: the trait `SplitsWith<Wrong>` is not implemented for `Names`
       but trait `SplitsWith<Side>` is implemented for it
-  --> tests/suite/ui/typed_split.rs:26:10
+  --> tests/suite/ui/typed_split.rs:25:10
    |
-26 | #[derive(WorthNamingScheme)]
+25 | #[derive(WorthNamingScheme)]
    |          ^^^^^^^^^^^^^^^^^
    = help: for that trait implementation, expected `Side`, found `Wrong`
 note: required by a bound in `worth_query_host::write::naming::<impl Draft<'_, P, A>>::split_entity`
@@ -56,15 +48,15 @@ note: required by a bound in `worth_query_host::write::naming::<impl Draft<'_, P
    = note: this error originates in the derive macro `WorthNamingScheme` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `Lots` does not declare `Unlisted` as `worth_query_decl::lowering::Naming`
-  --> tests/suite/ui/typed_split.rs:56:15
+  --> tests/suite/ui/typed_split.rs:55:15
    |
-56 |     let _ = w.split_entity::<Unlisted, Side>(name, Role::Part, &[]);
+55 |     let _ = w.split_entity::<Unlisted, Side>(name, Role::Part, &[]);
    |               ^^^^^^^^^^^^ not declared as `worth_query_decl::lowering::Naming` by this scope
    |
 help: the trait `worth_query_decl::__macro::ListedIn<Lots, worth_query_decl::lowering::Naming>` is not implemented for `Unlisted`
-  --> tests/suite/ui/typed_split.rs:32:1
+  --> tests/suite/ui/typed_split.rs:31:1
    |
-32 | pub struct Unlisted;
+31 | pub struct Unlisted;
    | ^^^^^^^^^^^^^^^^^^^
    = note: list `Unlisted` as `worth_query_decl::lowering::Naming` directly or include its part
    = help: the following other types implement trait `worth_query_decl::__macro::ListedIn<P, K>`:
@@ -85,9 +77,9 @@ note: required by a bound in `worth_query_host::write::naming::<impl Draft<'_, P
    |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::naming::<impl Draft<'_, P, A>>::split_entity`
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/typed_split.rs:57:79
+  --> tests/suite/ui/typed_split.rs:56:79
    |
-57 |     let _ = w.split_entity::<Names, Side>(name, Role::Part, &[(Side { n: 1 }, row)]);
+56 |     let _ = w.split_entity::<Names, Side>(name, Role::Part, &[(Side { n: 1 }, row)]);
    |                                                                               ^^^ expected `EntityRef<Parcel>`, found `EntityRef<Owner>`
    |
    = note: expected struct `EntityRef<Parcel>`

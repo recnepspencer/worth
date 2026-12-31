@@ -18,7 +18,7 @@ worth_program! {
     name: "fence.auth",
 
 
-    
+
     declare: [Begin, Ceremony],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

@@ -16,7 +16,7 @@ worth_program! {
     pub struct Records;
     name: "escape.records",
 
-    
+
     declare: [Row, Change],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

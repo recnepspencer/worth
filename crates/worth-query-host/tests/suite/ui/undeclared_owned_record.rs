@@ -24,7 +24,7 @@ worth_program! {
     name: "fence.depot",
 
 
-    
+
     declare: [Parcel, Weigh, Custody],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

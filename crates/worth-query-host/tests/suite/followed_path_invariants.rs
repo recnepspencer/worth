@@ -5,7 +5,8 @@
 //! archives freely; and two branches that each keep the rule refuse to
 //! merge into a world that breaks it, landing nothing.
 
-use worth_query_decl::lowering::{ChangedKey, Follow, FollowPath, Row, WorthInvariant};
+use worth_query_decl::lowering::{ChangedKey, Follow, Row, WorthInvariant};
+use worth_query_decl::FollowPath;
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeRows,
     Violation, WorthAction, WorthEntity,

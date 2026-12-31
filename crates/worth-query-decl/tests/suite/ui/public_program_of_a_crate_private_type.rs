@@ -12,7 +12,7 @@ worth_program! {
     pub struct Cells;
     name: "cells",
 
-    
+
     declare: [Body],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

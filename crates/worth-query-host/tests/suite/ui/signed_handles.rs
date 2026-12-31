@@ -17,7 +17,7 @@ pub struct Extra {}
 worth_program! {
     pub struct Program;
     name:"sign",
-    
+
     declare: [Entry,Other, Sign],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }

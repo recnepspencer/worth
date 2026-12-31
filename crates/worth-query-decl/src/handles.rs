@@ -288,7 +288,6 @@ impl FieldType for Principal {
     }
 }
 
-/// Generates the zero-sized handle types, which name a declaration by type.
 /// The producer selected by an entity action's `approves` declaration.
 // v2-guard: law-trait
 pub trait Approves:

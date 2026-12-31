@@ -27,6 +27,7 @@ pub(crate) struct Permissions {
     pub(crate) settled: bool,
     witnessed: bool,
     fields: Vec<TokenStream>,
+    includes: Vec<syn::Path>,
     presence: std::collections::BTreeSet<String>,
     earlier_presence: std::collections::BTreeSet<String>,
     slots: Vec<TokenStream>,
@@ -37,6 +38,9 @@ pub(crate) struct Permissions {
 impl Permissions {
     pub(crate) fn fields_is_empty(&self) -> bool {
         self.fields.is_empty()
+    }
+    pub(crate) fn includes_is_empty(&self) -> bool {
+        self.includes.is_empty()
     }
     pub(crate) fn push(&mut self, slot: TokenStream, read: TokenStream) {
         self.slots
@@ -55,15 +59,30 @@ impl Permissions {
             .collect::<TokenStream>();
         let table = program::table(self.slots, ident.span())?;
         let fields = self.fields;
+        let includes = self.includes;
         let reads = self.reads;
         let checks = self.checks;
+        let fields_const = if includes.is_empty() {
+            quote!(&[#(#fields),*])
+        } else {
+            quote!({
+                const __DIRECT: &'static [::worth_query_decl::lowering::FieldId] = &[#(#fields),*];
+                const __INC: &'static [&'static [::worth_query_decl::lowering::FieldId]] = &[
+                    #(<#includes as ::worth_query_decl::lowering::WorthReadSet>::FIELDS),*
+                ];
+                const __N: usize = ::worth_query_decl::__macro::count_read_fields(__DIRECT, __INC);
+                const __ALL: [::worth_query_decl::lowering::FieldId; __N] =
+                    ::worth_query_decl::__macro::collect_read_fields::<__N>(__DIRECT, __INC);
+                &__ALL
+            })
+        };
         Ok(quote! {
             const _: () = { let _ = <#ident as ::worth_query_decl::lowering::WorthReadSet>::READS; };
             #checks
             #positions
             impl ::worth_query_decl::lowering::WorthReadSet for #ident {
                 type Permissions = #table;
-                const FIELDS: &'static [::worth_query_decl::lowering::FieldId] = &[#(#fields),*];
+                const FIELDS: &'static [::worth_query_decl::lowering::FieldId] = #fields_const;
                 const READS: &'static [::worth_query_decl::lowering::Read] = &[#(#reads),*];
             }
         })
@@ -202,7 +221,10 @@ impl Permissions {
                     14 => quote!(Reaches(&<#t as #l::WorthReach>::REACH)),
                     21 => quote!(Reduces(&#l::ReductionDecl::of::<#t>())),
                     22 => quote!(Folds(<#t as #l::WorthFold>::FOLD.name())),
-                    _ => quote!(Includes(<#t as #l::WorthReadSet>::READS)),
+                    _ => {
+                        self.includes.push(t.clone());
+                        quote!(Includes(<#t as #l::WorthReadSet>::READS))
+                    }
                 };
                 self.push(quote!(#t,#kind), quote!(#l::Read::#read));
             }
