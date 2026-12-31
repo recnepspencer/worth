@@ -10,7 +10,8 @@ use std::{
     time::Duration,
 };
 use worth_query_decl::{EntityId, PurposeId, Timestamp, WorthProgram};
-use worth_query_host::{DeliveryCursor, Home, Session};
+use worth_query_host::{Home, Session};
+use worth_signal::DeliveryCursor;
 
 pub struct WorthHttpServer<P> {
     pub(crate) home: Home<P>,

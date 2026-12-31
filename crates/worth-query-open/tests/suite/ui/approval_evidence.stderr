@@ -1,0 +1,23 @@
+error[E0616]: field `proposal` of struct `ActionPlan` is private
+ --> tests/suite/ui/approval_evidence.rs:5:10
+  |
+5 |     plan.proposal = other.proposal;
+  |          ^^^^^^^^ private field
+
+error[E0616]: field `proposal` of struct `ActionPlan` is private
+ --> tests/suite/ui/approval_evidence.rs:5:27
+  |
+5 |     plan.proposal = other.proposal;
+  |                           ^^^^^^^^ private field
+
+error[E0616]: field `0` of struct `AnswerRef` is private
+ --> tests/suite/ui/approval_evidence.rs:9:15
+  |
+9 |     reference.0 = row;
+  |               ^ private field
+
+error[E0616]: field `row` of struct `CaseOutput` is private
+  --> tests/suite/ui/approval_evidence.rs:13:12
+   |
+13 |     output.row = row;
+   |            ^^^ private field

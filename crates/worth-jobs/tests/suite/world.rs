@@ -16,10 +16,14 @@ use worth_query_decl::{
     WorthBinaryValue, WorthEntity, WorthQuery, WorthRecipe,
 };
 use worth_query_host::{
-    AnswerRejection, ChargedBytes, Confined, CursorKey, Grant, GrantTarget, Home, HomeBuilder,
-    HomeConfig, HomeId, HomeWorker, KmsScope, LocalKmsProvider, ManualClock, RamDisk, RamMedia,
-    Run, Session, SnapshotRead, Standing, MAIN,
+    ChargedBytes, Confined, Grant, GrantTarget, Home, HomeId, KmsScope, Run, Session, SnapshotRead,
+    Standing, MAIN,
 };
+use worth_query_open::{
+    AnswerRejection, CursorKey, HomeBuilder, HomeConfig, LocalKmsProvider, ManualClock, RamDisk,
+    RamMedia,
+};
+use worth_query_ops::HomeWorker;
 use worth_sso::HybridSigningKey;
 use worth_value::{MasterKey, SecretBinding, SecretEnvelope};
 
@@ -138,7 +142,7 @@ impl Briefing {
         let quote = *quote;
         let number = r.field(quote, Quote::NUMBER)?.present();
         Ok(Brief {
-            quote: number.ok_or(worth_query_host::Error::NotFound(quote.id()))?,
+            quote: number.ok_or_else(|| worth_query_host::Error::not_found_entity(quote.id()))?,
             files: files(r, quote)?,
         })
     }
@@ -283,14 +287,14 @@ where
 {
     let (rendered, scanned, solved) = (hold.clone(), hold.clone(), hold.clone());
     builder
-        .approval_case::<Print>(|reads, _, input| {
+        .bind_case::<Print>(|reads, _, input| {
             Ok(reads.case(PrintCase {
                 rendering: reads.answer_ref(input.rendering)?,
             }))
         })
-        .recipe::<Briefing>(Briefing::evaluate)
-        .recipe::<Grid>(Grid::evaluate)
-        .admit_answer::<Rendering>(move |brief, pages, parts, work| {
+        .bind_recipe::<Briefing>(Briefing::evaluate)
+        .bind_recipe::<Grid>(Grid::evaluate)
+        .bind_answer_check::<Rendering>(move |brief, pages, parts, work| {
             rendered.pass();
             assert!(parts.is_empty());
             // Even a check that swallows its stop cannot publish.
@@ -301,11 +305,11 @@ where
             }
             Ok(())
         })
-        .admit_answer::<Scan>(move |_, _, _, _| {
+        .bind_answer_check::<Scan>(move |_, _, _, _| {
             scanned.pass();
             Ok(())
         })
-        .admit_answer::<Field>(move |_, active, parts, work| {
+        .bind_answer_check::<Field>(move |_, active, parts, work| {
             solved.pass();
             tiled(*active, parts, work)
         })

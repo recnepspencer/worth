@@ -5,7 +5,8 @@ use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use worth_http::WorthHttpRouter;
 use worth_jobs::{Error, JobHost, JobInput, LeasedJob, WorthJob};
 use worth_query_decl::{encode_column, WorthBinaryValue};
-use worth_query_host::{HomeWorker, RawBytes};
+use worth_query_host::RawBytes;
+use worth_query_ops::{HomeWorker, HomeWorkerBuilder};
 
 #[derive(WorthBinaryValue)]
 #[worth(name = "fund.assignment")]
@@ -49,7 +50,9 @@ pub fn serve_var(
     let (tx, rx) = sync_channel(16);
     let direct = tx.clone();
     let worker = jobs
-        .serve::<ComputeIntradayVarJob>(jobs.home().worker(), move |job| deliver(&direct, job))?;
+        .serve::<ComputeIntradayVarJob>(HomeWorkerBuilder::new(jobs.home()), move |job| {
+            deliver(&direct, job)
+        })?;
     let worker = jobs
         .serve::<ComputeVarJob>(worker, move |job| deliver(&tx, job))?
         .build()?;

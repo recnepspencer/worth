@@ -7,9 +7,8 @@ use worth_jobs::{
     AdmissionMode, FamilyLimits, JobId, JobLimits, JobOptions, StagingPolicy, WorthJob,
 };
 use worth_query_decl::*;
-use worth_query_host::{
-    AnswerRejection, ChargedBytes, Demanded::Refused, Error, HomeBuilder, Run, Session,
-};
+use worth_query_host::{ChargedBytes, Demanded::Refused, Error, Run, Session, SnapshotRead};
+use worth_query_open::{AnswerRejection, HomeBuilder};
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
 #[worth(name = "fund.calibration")]
@@ -185,7 +184,7 @@ pub enum VarMode {
 
 pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProgram> {
     builder
-        .recipe::<VarQuestion>(|r, id| {
+        .bind_recipe::<VarQuestion>(|r, id| {
             let missing = Refused(RiskRefusal::Missing);
             let book = r
                 .field(*id, Scenario::BOOK)?
@@ -200,11 +199,11 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
                 .flatten()
                 .ok_or_else(|| missing.clone())?;
             let model = r
-                .open_blob(*id, Scenario::CALIBRATION, 256, |reader| {
+                .decode_blob(*id, Scenario::CALIBRATION, 256, |reader| {
                     let mut bytes = Vec::new();
                     reader
                         .read_to_end(&mut bytes)
-                        .map_err(|_| Error::NotFound(id.id()))?;
+                        .map_err(|_| Error::not_found_entity(id.id()))?;
                     Ok(decode_admitted(&bytes, DecodeBudget::STORED)?)
                 })?
                 .ok_or_else(|| missing.clone())?;
@@ -229,7 +228,7 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
             q.input().map_err(|_| Refused(RiskRefusal::Invalid))?;
             Ok(q)
         })
-        .admit_answer::<VarRun>(|q, summary, parts, work| {
+        .bind_answer_check::<VarRun>(|q, summary, parts, work| {
             let invalid = || AnswerRejection::refused(RiskRefusal::Invalid);
             let input = q.input().map_err(|_| invalid())?;
             let mut slices = Vec::new();

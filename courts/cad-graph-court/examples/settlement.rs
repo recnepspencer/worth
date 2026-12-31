@@ -10,10 +10,12 @@ use worth_query_decl::{
     Timestamp, WorthAction, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
-    Acted, CancellationSource, CursorKey, ExecutionBudget, ExecutionRequestPolicy, Grant,
-    GrantTarget, Home, HomeConfig, HomeId, ManualClock, PreparedPreview, RamDisk, RamMedia, Run,
-    SnapshotRead, MAIN,
+    Acted, ExecutionBudget, Grant, GrantTarget, HomeId, PreparedPreview, Run, SnapshotRead, MAIN,
 };
+use worth_query_open::{
+    CursorKey, ExecutionRequestPolicy, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia,
+};
+use worth_query_ops::{CancellationSource, OpsHome, OpsPreviewExt, PinnedSnapshotOpsExt};
 use worth_value::{Clock, SystemClock};
 
 #[derive(WorthEntity)]
@@ -65,12 +67,12 @@ fn main() {
             .workers(ExecutionRequestPolicy::Automatic(4.try_into().unwrap()));
         let count = calls.clone();
         let probes = sizes.clone();
-        Home::<Assembly>::builder(RamMedia::new(&disk), config)
-            .recipe::<Size>(move |r, seed| {
+        HomeBuilder::<Assembly>::new(RamMedia::new(&disk), config)
+            .bind_recipe::<Size>(move |r, seed| {
                 probes.fetch_add(1, Ordering::Relaxed);
                 Ok(r.view(*seed)?.width)
             })
-            .produce::<Mesh>(move |r, id| {
+            .bind_producer::<Mesh>(move |r, id| {
                 count.fetch_add(1, Ordering::Relaxed);
                 let n = r.read_field(id, Part::NUMBER)?;
                 let size = r.read_field(id, Part::WIDTH)?
@@ -121,9 +123,15 @@ fn main() {
         .unwrap();
     let budget = ExecutionBudget::bounded(NonZeroU64::MAX, NonZeroU64::MAX);
     let (initial, _) = session
+        .pin()
+        .unwrap()
         .compute_job(budget, CancellationSource::new().token())
         .unwrap()
-        .run(|job| home.memo_writer().persist_answer::<Size>(job, &seed))
+        .run(|job| {
+            OpsHome::new(&home)
+                .memo_writer()
+                .persist_answer::<Size>(job, &seed)
+        })
         .unwrap();
     assert_eq!(initial, Answer::Answered(17));
     assert_eq!(sizes.load(Ordering::Relaxed), 1);

@@ -1,5 +1,5 @@
 //! Implementation details named by declaration expansions.
-pub use crate::decl::__Emission;
+pub use crate::decl::{__Emission, __EmptyAction};
 pub use crate::field::{
     __DerivedFallback, __DerivedFieldMarker, __DerivedKind, __DerivedLayout, __DerivedProbe,
     __DerivedSlot, __DerivedValue,

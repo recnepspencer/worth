@@ -1,7 +1,8 @@
 use super::{counted_dock, disclosed, insert_in, owner, ram_home, row_view, task, Desk, PUBLIC};
 use std::sync::{atomic::Ordering, Arc, Mutex};
 use worth_query_decl::{Ability, Rights, Timestamp};
-use worth_query_host::{CursorKey, Grant, GrantTarget, Home, HomeConfig, ManualClock, MAIN};
+use worth_query_host::{Grant, GrantTarget, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, ManualClock};
 use worth_store::{
     AchievedDurability, Error, Media, MediaCounterObserver, RamDisk, RamMedia, SyncStrength,
     WriterLease,
@@ -17,7 +18,9 @@ fn a_catalog_grant_expires_while_the_selected_branch_stays_readable() -> Test {
         clock.clone(),
         CursorKey::new([7; 32]),
     );
-    let home = Home::<Desk>::open(RamMedia::new(&RamDisk::new()), config)?.0;
+    let home = worth_query_open::HomeBuilder::<Desk>::new(RamMedia::new(&RamDisk::new()), config)
+        .open()?
+        .0;
     let editor = owner(&home);
     let branch = editor.branches().create("temporary review")?;
     let who = home.govern(|tx| tx.set_principal(b"viewer", true))?.0;
@@ -199,7 +202,7 @@ fn a_catalog_change_during_refresh_clears_disclosure_but_keeps_waking() -> Test 
     dock.invalidate();
     assert!(
         matches!(dock.refresh(&editor), Err(worth_devtools::Error::Host(error))
-        if matches!(*error, worth_query_host::Error::SnapshotStale { .. }))
+        if error.code() == "HOST_SNAPSHOT_STALE")
     );
     assert!(dock.model().view.is_none());
     assert!(dock.model().health.is_none());

@@ -13,8 +13,10 @@ use worth_query_decl::{
     WorthAction, WorthBinaryValue, WorthEntity, WorthInvariant, WorthManagedIndex,
 };
 use worth_query_host::{
-    Acted, Error, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
-    LocalKmsProvider, ManualClock, Media, RamDisk, RamMedia, Run, Session, MAIN,
+    Acted, Error, Grant, GrantTarget, Home, HomeId, KmsScope, Run, Session, MAIN,
+};
+use worth_query_open::{
+    FsMedia, HomeConfig, LocalKmsProvider, ManualClock, Media, RamDisk, RamMedia,
 };
 
 #[derive(Clone, WorthEntity)]
@@ -96,13 +98,14 @@ pub fn config() -> HomeConfig {
     HomeConfig::new(
         HOME,
         Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000))),
-        worth_query_host::CursorKey::new([7; 32]),
+        worth_query_open::CursorKey::new([7; 32]),
     )
-    .birth_key(worth_query_host::BirthKey::new([19; 32]).expect("paired key"))
+    .birth_key(worth_query_open::BirthKey::new([19; 32]).expect("paired key"))
 }
 
 pub fn open_on(media: impl Media + 'static) -> Home<Desk> {
-    Home::<Desk>::open(media, config())
+    worth_query_open::HomeBuilder::<Desk>::new(media, config())
+        .open()
         .expect("the desk home opens")
         .0
 }
@@ -295,12 +298,12 @@ pub fn closed_directory_home(dir: &TempDir) -> u64 {
     let session = owner(&home);
     insert_in(&session, PUBLIC, "first", task("first", 1));
     insert_in(&session, PUBLIC, "second", task("second", 2));
-    let mut upload = session.blob_writer().expect("an upload");
+    let mut upload = session.upload_blob().expect("an upload");
     let bytes: Vec<u8> = (0..100_000u32)
         .map(|at| u8::try_from(at % 251).expect("a byte"))
         .collect();
     upload.push(&bytes).expect("pushes");
-    let length = upload.len();
+    let length = u64::try_from(bytes.len()).expect("length");
     let staged = upload.commit().expect("commits the upload");
     session
         .act(Run::fresh(session.principal(), Edit {}), |w, _| {

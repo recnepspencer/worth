@@ -7,9 +7,11 @@ use crate::{
 use worth_query_decl::*;
 use worth_query_host::Demanded::{self, Refused};
 use worth_query_host::{
-    Accepted, DisplayFrame, DisplayProducer, DisplayQuestion, Error, HomeBuilder, JobEnd,
-    JobStanding, LiveDisplay, Run, Session, WorkspaceGesture,
+    Accepted, DisplayFrame, DisplayProducer, DisplayQuestion, Error, JobEnd, JobStanding,
+    LiveDisplay, Run, Session, SnapshotRead, WorkspaceGesture,
 };
+use worth_query_open::HomeBuilder;
+use worth_query_ops::OpsPreviewExt;
 
 #[derive(worth_query_decl::WorthRelation)]
 #[worth(name = "fund.owns", from = Desk, to = Desk, acyclic)]
@@ -296,28 +298,28 @@ fn desk_mark(hundredths: i128, base: &str, micros: i64) -> Result<i64, RiskRefus
 
 pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProgram> {
     builder
-        .produce::<Counterparties>(|r, c| {
+        .bind_producer::<Counterparties>(|r, c| {
             Ok(u64::try_from(r.members(&c)?.len()).map_err(|_| RiskRefusal::Overflow)?)
         })
-        .produce_rows::<PayLeg>(|r, t, rows| {
+        .bind_row_producer::<PayLeg>(|r, t, rows| {
             let key = LotKey(r.read_field(t, FxSwap::NUMBER)?);
             let cents = r.read_field(t, FxSwap::PAY_CENTS)?;
             let counter = rows.target::<ReceiveLeg>(key)?.into();
             rows.put(key, NewSwapLeg { cents, counter })?;
             Ok(cents)
         })
-        .produce_rows::<Receive>(|r, t, rows| {
+        .bind_row_producer::<Receive>(|r, t, rows| {
             let key = LotKey(r.read_field(t, FxSwap::NUMBER)?);
             let cents = r.read_field(t, FxSwap::RECEIVE_CENTS)?;
             let counter = rows.target::<SwapLeg>(key)?.into();
             rows.put(key, NewReceiveLeg { cents, counter })?;
             Ok(cents)
         })
-        .recipe::<Blotter>(|r, t| {
+        .bind_recipe::<Blotter>(|r, t| {
             r.output::<crate::TradeSettle>(*t)?
                 .ok_or(Refused(RiskRefusal::Missing))
         })
-        .recipe::<FxBandQuestion>(|r, q| {
+        .bind_recipe::<FxBandQuestion>(|r, q| {
             let fx = r
                 .field(*q, DealerQuote::FX_MICROS)?
                 .present()
@@ -335,7 +337,7 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
             // Convert the exact aggregate once, before the memo cutoff.
             desk_mark(nav, base.as_str(), fx).map_err(Refused)
         })
-        .recipe::<DeskMarkToMarketQuestion>(|r, q| {
+        .bind_recipe::<DeskMarkToMarketQuestion>(|r, q| {
             Ok(MarkedNav {
                 cents: accepted(r.ask::<FxBandQuestion>(q)?)?,
                 expires_at: r
@@ -344,13 +346,13 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
                     .ok_or(Refused(RiskRefusal::Missing))?,
             })
         })
-        .recipe::<FundReadinessQuestion>(|r, root| {
+        .bind_recipe::<FundReadinessQuestion>(|r, root| {
             let node = r
                 .field(*root, Portfolio::ROOT)?
                 .present()
                 .ok_or(Refused(RiskRefusal::Missing))?;
             let mut total = amount(r.fold::<LookThroughExposure>(node)?)?;
-            let quotes = r.neighbors::<Prices>(*root, 4096)?;
+            let quotes = r.neighbor_ids::<Prices>(*root, 4096)?;
             let mut expiry = None;
             for reply in r.ask_each::<DeskMarkToMarketQuestion>(&quotes)? {
                 let mark = accepted(reply)?;

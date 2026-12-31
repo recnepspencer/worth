@@ -19,6 +19,7 @@ use aws_lc_rs::{
 };
 use worth_query_decl::{InlineBytes, Timestamp};
 use worth_query_host::Draft;
+use worth_query_ops::OpsDraftAdvancedExt;
 
 /// What a ceremony's challenge was drawn for.
 pub(crate) const REGISTER: u8 = 0;

@@ -7,6 +7,7 @@ use worth_devtools::{Error as Unchecked, QuarantineObservation};
 use worth_jobs::{Error, JobAuthority, PluginAdmission, PluginHost, PluginManifest, WorthJob};
 use worth_query_decl::{Ability, BranchProtection, Rights};
 use worth_query_host::{Grant, GrantTarget, Run, MAIN};
+use worth_query_ops::OpsSessionExt;
 
 impl Shopfront {
     fn staged_lease(&self) -> Result<worth_jobs::SignedJobLease, Unchecked> {
@@ -31,7 +32,7 @@ impl Shopfront {
         let mut worker = PluginHost::serve_jobs::<_, ReviewedSync>(
             &self.jobs,
             &self.id,
-            self.home.worker(),
+            worth_query_ops::HomeWorkerBuilder::new(&self.home),
             move |j| tx.send(j.lease).map_err(|_| Error::InvalidConfig),
         )
         .map_err(unchecked)?
@@ -43,7 +44,7 @@ impl Shopfront {
     }
 
     pub(super) fn review_staged_sync(&self) -> Result<QuarantineObservation, Unchecked> {
-        let g = self.home.governance();
+        let g = worth_query_ops::OpsHome::new(&self.home).governance();
         let reviewer = self
             .home
             .govern(|tx| tx.set_principal(b"reviewer", true))?
@@ -124,7 +125,7 @@ impl Shopfront {
         if quorum_refused && !refusal_moved_main {
             let reviewer = self.home.session(reviewer)?;
             let review = intakes.preview_land(&reviewer, intake).map_err(unchecked)?;
-            let approval = reviewer.branches().approve(review.proposal())?;
+            let approval = reviewer.branches().approve(review.proposal()?)?;
             intakes
                 .land(
                     REVIEW,

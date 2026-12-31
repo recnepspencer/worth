@@ -12,9 +12,8 @@ use std::{
     time::Duration,
 };
 use worth_http::{Worker, WorthProgram};
-use worth_query_host::{
-    EffectDriver, Error as HostError, HomeTask, HomeWork, IssuedWork, RefusalKind,
-};
+use worth_query_host::{Error as HostError, RefusalKind};
+use worth_query_ops::{EffectDriver, HomeTask, HomeWork, IssuedWork, OpsHome};
 
 type Reporter = Arc<dyn Fn(&HostError) + Send + Sync>;
 
@@ -47,7 +46,7 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
             wake: server.core.waker().clone(),
         };
         let wake = shutdown.wake.clone();
-        let graph = server.home().home_work(move || drop(wake.wake()))?;
+        let graph = OpsHome::new(server.home()).home_work(move || drop(wake.wake()))?;
         Ok(Self {
             server,
             shutdown,

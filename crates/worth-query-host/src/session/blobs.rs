@@ -1,7 +1,5 @@
 //! Principal-bound staging and reads through disclosed blob fields.
 
-use worth_authz::DisclosedOptional;
-use worth_home::BlobUpload;
 use worth_query_decl::{
     lowering::BlobSlot, Declares, Entity, EntityRef, FieldRef, WorthEntity, WorthRow,
 };
@@ -10,55 +8,66 @@ use worth_store::{BlobId, BlobReader};
 use worth_value::Value;
 
 use super::Session;
-use crate::Error;
+use crate::{Error, SnapshotRead};
 
-impl<P: worth_query_decl::WorthProgram> crate::Home<P> {
-    /// Trusted driver read. The ledger supplies both the source slot and
-    /// the pinned object. The current field never substitutes its new bytes.
-    #[inline]
-    pub fn open_effect_input(
-        &self,
-        effect: u64,
-        index: usize,
-        agent: worth_query_decl::EntityId,
-        purpose: worth_query_decl::PurposeId,
-    ) -> Result<BlobReader, Error> {
-        self.core.open_effect_input(effect, index, agent, purpose)
+/// A principal-bound resumable blob upload.
+pub struct BlobUpload(worth_home::BlobUpload);
+
+impl BlobUpload {
+    /// Durable bytes already committed to the upload stream.
+    pub fn durable_len(&self) -> u64 {
+        self.0.durable_len()
     }
-}
 
-impl crate::home::Core {
-    fn open_effect_input(
-        self: &std::sync::Arc<Self>,
-        effect: u64,
-        index: usize,
-        agent: worth_query_decl::EntityId,
-        purpose: worth_query_decl::PurposeId,
-    ) -> Result<BlobReader, Error> {
-        self.require_open()?;
-        let record = self.rel.effect(effect)?;
-        let input = record.retained_input(index).ok_or(Error::LeaseChanged)?;
-        let mut session = self.session(agent)?;
-        session.set_purpose(Some(purpose));
-        let snapshot = crate::read::PinnedCore::head(self, record.origin(), session.reader())?;
-        let pinned = snapshot.pinned()?;
-        let (entity, aspect) = input.source();
-        pinned.read(|view| {
-            let (_, fields) = view.fields(entity, &[aspect])?.ok_or(Error::LeaseChanged)?;
-            // Current disclosure grants access. The ledger supplies the bytes.
-            let [DisclosedOptional::Present(_) | DisclosedOptional::Absent] = fields.as_slice()
-            else {
-                return Err(Error::LeaseChanged);
-            };
-            let blob = input.blob();
-            let reader = pinned
-                .blobs()
-                .reader(BlobId::from_bytes(blob.chunk_root()))?;
-            if reader.content_digest() != blob.content_digest() || reader.len() != blob.length() {
-                return Err(crate::home::corrupt("effect input"));
-            }
-            Ok(reader)
-        })
+    /// The custody ticket identifying this upload.
+    pub fn lease(&self) -> StagedBlobId {
+        self.0.lease()
+    }
+
+    /// Append bytes to the upload stream.
+    pub fn push(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        Ok(self.0.push(bytes)?)
+    }
+
+    /// Flush buffered bytes durably without completing the upload.
+    pub fn flush(&mut self) -> Result<(), Error> {
+        Ok(self.0.flush()?)
+    }
+
+    /// Verify staged chunks ahead of committing.
+    pub fn prepare_commit(&mut self) -> Result<bool, Error> {
+        Ok(self.0.prepare_commit()?)
+    }
+
+    /// Finalize the upload into a staged custody ticket ready for attachment.
+    pub fn commit(self) -> Result<StagedBlobId, Error> {
+        Ok(self.0.commit()?)
+    }
+
+    /// Abort an in-progress upload and release its custody.
+    pub fn abort(self) -> Result<(), Error> {
+        Ok(self.0.abort()?)
+    }
+
+    /// Durable bytes available for resume of staged upload `id`.
+    pub fn offset<P>(session: &Session<P>, id: StagedBlobId) -> Result<u64, Error> {
+        let core = &session.inner.core;
+        core.require_open()?;
+        Ok(core.rel.upload_offset(session.principal(), id)?)
+    }
+
+    /// Continue from the durable prefix of staged upload `id`.
+    pub fn resume<P>(session: &Session<P>, id: StagedBlobId) -> Result<Self, Error> {
+        let core = &session.inner.core;
+        session.admit_staging()?;
+        Ok(Self(core.rel.resume_upload(session.principal(), id)?))
+    }
+
+    /// Release either an unfinished upload or a finished, unattached one.
+    pub fn abort_staged<P>(session: &Session<P>, id: StagedBlobId) -> Result<(), Error> {
+        let core = &session.inner.core;
+        session.admit_staging()?;
+        Ok(core.rel.abort_upload(session.principal(), id)?)
     }
 }
 
@@ -73,32 +82,10 @@ impl<P> Session<P> {
     }
 
     /// Starts an upload held by this session's principal for one day.
-    pub fn blob_writer(&self) -> Result<BlobUpload, Error> {
+    pub fn upload_blob(&self) -> Result<BlobUpload, Error> {
         let core = &self.inner.core;
         self.admit_staging()?;
-        Ok(core.rel.begin_upload(self.principal())?)
-    }
-
-    /// Durable bytes available for resume. An attached writer must detach
-    /// before this offset can be used to start another request.
-    pub fn upload_offset(&self, id: StagedBlobId) -> Result<u64, Error> {
-        let core = &self.inner.core;
-        core.require_open()?;
-        Ok(core.rel.upload_offset(self.principal(), id)?)
-    }
-
-    /// Continues from the durable prefix after a drop or restart.
-    pub fn resume_upload(&self, id: StagedBlobId) -> Result<BlobUpload, Error> {
-        let core = &self.inner.core;
-        self.admit_staging()?;
-        Ok(core.rel.resume_upload(self.principal(), id)?)
-    }
-
-    /// Releases either an unfinished upload or a finished, unattached one.
-    pub fn abort_staged(&self, id: StagedBlobId) -> Result<(), Error> {
-        let core = &self.inner.core;
-        self.admit_staging()?;
-        Ok(core.rel.abort_upload(self.principal(), id)?)
+        Ok(BlobUpload(core.rel.begin_upload(self.principal())?))
     }
 
     /// Opens the attachment at a fresh session head. For a row selected
@@ -124,14 +111,16 @@ impl crate::read::PinnedCore {
         let pinned = self.pinned()?;
         pinned.core.require_open()?;
         self.with_row(id, |row| {
-            let row = row.ok_or(Error::NotFound(id.id()))?;
+            let row = row.ok_or(Error::not_found_entity(id.id()))?;
             let Some(value) = row.field(field) else {
                 return Ok(None);
             };
             let worth_query_decl::lowering::DisclosedField::Value(value) = value else {
-                return Err(Error::Withheld {
-                    field: field.name(),
-                });
+                return Err(worth_query_runtime::error_from_inner(
+                    worth_query_runtime::ErrorInner::Withheld {
+                        field: field.name(),
+                    },
+                ));
             };
             let Value::Blob(blob) = value else {
                 return Err(crate::home::corrupt("blob field"));
@@ -141,4 +130,3 @@ impl crate::read::PinnedCore {
         })
     }
 }
-use crate::SnapshotRead;

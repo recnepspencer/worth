@@ -5,10 +5,8 @@ use worth_query_decl::{
     Landing, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp, Violation, WorthAction,
     WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
 };
-use worth_query_host::{
-    CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia,
-    Run, SnapshotRead, MAIN,
-};
+use worth_query_host::{Error, Grant, GrantTarget, Home, HomeId, Run, SnapshotRead, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
 #[worth(name = "catalog.part")]
@@ -60,7 +58,11 @@ worth_program! {
 fn open(disk: &RamDisk) -> Result<Home<Catalog>, Error> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
     let config = HomeConfig::new(HomeId::from_bytes([8; 16]), clock, CursorKey::new([4; 32]));
-    Ok(Home::<Catalog>::open(RamMedia::new(disk), config)?.0)
+    Ok(
+        worth_query_open::HomeBuilder::<Catalog>::new(RamMedia::new(disk), config)
+            .open()?
+            .0,
+    )
 }
 
 #[test]

@@ -1,5 +1,6 @@
 use super::*;
-use worth_query_host::{AuditEvent, Session, SnapshotRead};
+use worth_query_host::{Session, SnapshotRead};
+use worth_query_ops::AuditEvent;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LandingPath {
@@ -33,19 +34,25 @@ fn moved_history(
     path: LandingPath,
 ) -> (worth_devtools::VerifiedHistory, impl Fn() -> GateEvidence) {
     let dir = TempDir::new(label);
-    let home = Home::<Builds>::open(RamMedia::new(&RamDisk::new()), config())
-        .expect("home")
-        .0;
+    let home =
+        worth_query_open::HomeBuilder::<Builds>::new(RamMedia::new(&RamDisk::new()), config())
+            .open()
+            .expect("home")
+            .0;
     let actor = owner(&home);
     let mut dst = BackupArchive::create(&dir.0).expect("archive");
     let storage = &home;
     let mut policy = plan();
     policy.max_frames_per_range = 16;
-    let base = storage.start_archive(&mut dst, policy).expect("base");
-    storage.activate_archive(&base).expect("activation");
+    let base = worth_query_ops::OpsHome::new(storage)
+        .start_archive(&mut dst, policy)
+        .expect("base");
+    worth_query_ops::OpsHome::new(storage)
+        .activate_archive(&base)
+        .expect("activation");
     grant_merge(&home, &actor);
     let (ancestor, head) = land(&actor, path);
-    let tip = storage
+    let tip = worth_query_ops::OpsHome::new(storage)
         .archive_step(&mut dst, 16)
         .expect("archive")
         .acknowledged
@@ -164,6 +171,7 @@ fn land(actor: &Session<Builds>, path: LandingPath) -> (CommitId, CommitId) {
     let undone = (path != LandingPath::Forward).then(|| {
         let row = insert("undone");
         actor
+            .history()
             .undo(&actor.branch_head().expect("main head before undo"))
             .expect("undo");
         assert_eq!(actor.pin().expect("main").commit(), ancestor);
@@ -172,7 +180,11 @@ fn land(actor: &Session<Builds>, path: LandingPath) -> (CommitId, CommitId) {
     if path == LandingPath::UndoMerge {
         insert("diverge");
     }
-    let digest = branches.review(source).expect("preview").digest();
+    let digest = branches
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .expect("preview")
+        .digest()
+        .expect("digest");
     branches
         .merge_branch(source, Some(digest), None)
         .expect("land");

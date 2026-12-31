@@ -1,6 +1,9 @@
 //! Measurements from the caller's own live poll, without retaining its data.
 
-use worth_query_host::{Frame, GroupDelta, GroupFrame, LiveStats, PageFrame, QueryPlan, RowDelta};
+use std::collections::BTreeMap;
+
+use worth_query_host::{Aggregate, Frame, GroupDelta, QueryPage, RowDelta};
+use worth_query_ops::{LiveStats, OpsQueryPageExt, QueryPlan};
 
 /// What the poll delivered. A reset replaces the view; it is not a set of enters.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -55,7 +58,7 @@ impl LiveReport {
     pub fn from_frame<E>(
         before: LiveStats,
         after: LiveStats,
-        frame: &PageFrame<E>,
+        frame: &Frame<QueryPage<E>, Vec<RowDelta<E>>>,
     ) -> Option<Self> {
         let delivery = match frame {
             Frame::Reset(page) => LiveFrame::PageReset {
@@ -73,7 +76,7 @@ impl LiveReport {
     pub fn from_groups<K>(
         before: LiveStats,
         after: LiveStats,
-        frame: &GroupFrame<K>,
+        frame: &Frame<BTreeMap<K, Aggregate>, Vec<GroupDelta<K>>>,
     ) -> Option<Self> {
         let delivery = match frame {
             Frame::Reset(groups) => LiveFrame::GroupReset {

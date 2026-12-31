@@ -7,7 +7,9 @@ use super::{
     KeyCustody,
 };
 use crate::{codec::verify_with, Error, RefreshTokenSecret, TokenClaims, TokenPolicy};
-use worth_query_host::{GovernanceTx, IsolatedHome, PrincipalStatus};
+use worth_query_host::{GovernanceTx, Precondition, PrincipalStatus};
+use worth_query_open::IsolatedHome;
+use worth_query_ops::OpsGovernanceTxExt;
 
 /// Trusted authentication against the selected identity snapshot. Open a
 /// fresh directory snapshot for each command to see later revocations.
@@ -67,7 +69,7 @@ impl IsolatedIdentityHome {
                 audience,
                 now,
                 |g, space, grant| Ok(!g.nonce_spent(space, grant)?),
-                |g, key| Ok(g.require_principal_active(g.principal_id(key))?),
+                |g, key| Ok(g.require(Precondition::PrincipalActive(g.principal_id(key)))?),
             )? {
                 Refresh::Current(family) => Ok(family_claims(&family, family.refresh_expires_at)),
                 Refresh::Reused(_) => Err(Error::CredentialRefused),

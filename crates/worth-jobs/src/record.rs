@@ -2,8 +2,10 @@
 //! branch undo, checkout or fork), written by dispatch, service attempts and admission.
 use std::time::Duration;
 
+use worth_id::Domain;
 use worth_query_decl::{Derivation, EntityId, InlineBytes, PurposeId, ScopeKey, Timestamp};
-use worth_query_host::{BranchId, CommitId, Domain, EffectQuestion, GrantTarget};
+use worth_query_host::{BranchId, GrantTarget};
+use worth_query_ops::EffectQuestion;
 
 use crate::{Error, JobAuthority, WorthJob};
 
@@ -205,14 +207,14 @@ impl RunState for JobRun {
     /// Refuses unless `attempt` holds the job's live, unfenced lease.
     fn require_live(&self, attempt: &Attempt) -> Result<(), Error> {
         self.validate_state()?;
-        if worth_query_host::job_admission(
+        if worth_query_ops::job_admission(
             false,
             true,
             true,
             true,
             !self.cancelling() && !self.is_ended(),
             true,
-        ) == worth_query_host::JobDecision::JobEnded
+        ) == worth_query_ops::JobDecision::JobEnded
         {
             return Err(Error::JobEnded);
         }
@@ -321,44 +323,12 @@ impl RunState for JobRun {
         }
     }
 
-    /// Where intake `branch` stands. A code no build writes, or a landing
-    /// without its commit, is corrupt, never still waiting.
     fn disposition(&self, branch: BranchId) -> Result<IntakeDisposition, Error> {
-        let landed = (self.merge_commit.as_ref()).and_then(|b| b.as_bytes().try_into().ok());
-        match (self.intake_disposition, landed) {
-            (INTAKE_WAITING, _) => Ok(IntakeDisposition::Waiting),
-            (INTAKE_LANDED, Some(commit)) => Ok(IntakeDisposition::Landed {
-                intake_id: branch,
-                merge_commit: CommitId::from_bytes(commit),
-            }),
-            (INTAKE_REJECTED, _) => Ok(IntakeDisposition::Rejected { intake_id: branch }),
-            _ => Err(Error::Corrupt),
-        }
+        state::disposition_inner(self, branch)
     }
 
-    /// Records the terminal disposition of a staged job's intake while
-    /// retaining `intake` for idempotent worker retries.
     fn settle_intake(&mut self, disposition: IntakeDisposition) -> Result<(), Error> {
-        match disposition {
-            IntakeDisposition::Waiting => {
-                self.intake_disposition = INTAKE_WAITING;
-                self.merge_commit = None;
-            }
-            IntakeDisposition::Landed {
-                intake_id,
-                merge_commit,
-            } => {
-                self.intake = Some(intake_id.get());
-                self.intake_disposition = INTAKE_LANDED;
-                self.merge_commit = Some(InlineBytes::new(merge_commit.to_bytes())?);
-            }
-            IntakeDisposition::Rejected { intake_id } => {
-                self.intake = Some(intake_id.get());
-                self.intake_disposition = INTAKE_REJECTED;
-                self.merge_commit = None;
-            }
-        }
-        Ok(())
+        state::settle_intake_inner(self, disposition)
     }
 
     fn refuse(&mut self) {
@@ -382,63 +352,12 @@ impl RunState for JobRun {
     }
 
     fn status(&self) -> Result<JobStatus, Error> {
-        Ok(match self.state {
-            PENDING => JobStatus::Pending,
-            CANCELLING => JobStatus::Cancelling {
-                attempt: self.attempt,
-            },
-            CANCELLED => JobStatus::Cancelled {
-                attempt: self.attempt,
-            },
-            RUNNING => JobStatus::Running {
-                progress: crate::JobProgress {
-                    basis_points: self.progress,
-                },
-                attempt: self.attempt,
-            },
-            COMPLETED => match self.intake() {
-                Some(branch) => match self.disposition(branch)? {
-                    IntakeDisposition::Waiting => JobStatus::Quarantined {
-                        attempt: self.attempt,
-                        branch,
-                    },
-                    disposition @ (IntakeDisposition::Landed { .. }
-                    | IntakeDisposition::Rejected { .. }) => JobStatus::IntakeSettled {
-                        attempt: self.attempt,
-                        disposition,
-                    },
-                },
-                None => JobStatus::Completed {
-                    attempt: self.attempt,
-                },
-            },
-            REFUSED if self.refusal.is_some() => JobStatus::AnswerRefused {
-                attempt: self.attempt,
-            },
-            REFUSED => JobStatus::RefusedAuthority {
-                attempt: self.attempt,
-            },
-            _ => return Err(Error::Corrupt),
-        })
+        state::status_inner(self, self.intake())
     }
 }
 
-/// What issuing an attempt came to.
-pub(crate) enum Issued {
-    Lease(Timestamp),
-    Ended,
-}
-
-/// What a probe of an issued attempt found.
-pub(crate) enum Probed {
-    /// The job ended: its result landed or was refused.
-    Ended,
-    /// The attempt still holds an unexpired lease.
-    Live(Timestamp),
-    /// No lease through the probed generation can land any more.
-    Closed,
-}
-
+mod state;
 mod target;
+pub(crate) use state::{Issued, Probed};
 use target::entity;
 pub(crate) use target::{decode_target, encode_target};

@@ -14,11 +14,10 @@ use std::collections::BTreeSet;
 
 use worth_authz::{Ability, FieldAccess, GrantTarget, RowShape};
 use worth_home::{RecordKey, RecordPage};
-use worth_id::{Derivation, Domain, EntityId};
+use worth_id::EntityId;
 use worth_query_decl::{
     lowering::AdmitsReader, lowering::Expiring, lowering::Permanent, lowering::PlatformRecord,
-    lowering::RowScope, Declares, Entity, EntityRef, Record, WorthAspect, WorthEntity, WorthRecord,
-    Writes,
+    lowering::RowScope, Declares, EntityRef, Record, WorthAspect, WorthRecord, Writes,
 };
 use worth_value::{Timestamp, Value};
 
@@ -26,58 +25,7 @@ use super::Draft;
 use crate::Error;
 use worth_query_settle::HomeLayout;
 
-/// Home-owner authority for one installed platform ledger. An independently
-/// opened copy with the same durable ID cannot reuse the original grant.
-pub struct PlatformRecordGrant<P> {
-    issuer: std::sync::Weak<crate::home::Core>,
-    home: worth_id::HomeId,
-    table: worth_id::TableId,
-    program: std::marker::PhantomData<fn(P) -> P>,
-}
-
-impl<P> crate::Home<P> {
-    /// Register the platform service with the authority of this open home.
-    pub fn platform_record_grant<R: PlatformRecord>(&self) -> Result<PlatformRecordGrant<P>, Error>
-    where
-        P: Declares<Record, R>,
-    {
-        let layout = self.core.lowered.home(R::ROW_NAME)?;
-        if !layout.platform() || layout.table() != R::RECORD.table() {
-            return Err(Error::AccessDenied {
-                record: R::ROW_NAME,
-            });
-        }
-        Ok(PlatformRecordGrant {
-            issuer: std::sync::Arc::downgrade(&self.core),
-            home: self.core.rel.home_id(),
-            table: layout.table(),
-            program: std::marker::PhantomData,
-        })
-    }
-}
-
-impl<P> PlatformRecordGrant<P> {
-    pub(crate) fn require<R: PlatformRecord>(
-        &self,
-        core: &std::sync::Arc<crate::home::Core>,
-    ) -> Result<(), Error> {
-        let layout = core.lowered.home(R::ROW_NAME)?;
-        if crate::kernel::admit_platform_record_write(
-            layout.platform(),
-            u128::from_le_bytes(self.home.to_bytes()),
-            u128::from_le_bytes(core.rel.home_id().to_bytes()),
-            self.table.get(),
-            layout.table().get(),
-        ) && self.issuer.ptr_eq(&std::sync::Arc::downgrade(core))
-        {
-            Ok(())
-        } else {
-            Err(Error::AccessDenied {
-                record: R::ROW_NAME,
-            })
-        }
-    }
-}
+use worth_query_runtime::PlatformRecordGrant;
 
 mod operations;
 
@@ -163,10 +111,12 @@ impl crate::write::DraftCore<'_> {
         crate::home::scan_keyed_filtered(
             self.tx,
             &home,
-            prefix,
-            after,
-            limit,
-            at,
+            crate::home::KeyedScan {
+                prefix,
+                after,
+                limit,
+                now: at,
+            },
             |tx, key_vals| {
                 for value in key_vals {
                     if let Value::Entity(entity) = value
@@ -210,9 +160,11 @@ impl crate::write::DraftCore<'_> {
         for (at, field) in home.fields().iter().enumerate() {
             let access = disclosure.field_access(at);
             if !matches!(access, FieldAccess::Observed | FieldAccess::Revealable) {
-                return Err(Error::Withheld {
-                    field: field.name(),
-                });
+                return Err(worth_query_runtime::error_from_inner(
+                    worth_query_runtime::ErrorInner::Withheld {
+                        field: field.name(),
+                    },
+                ));
             }
         }
         Ok(())
@@ -256,9 +208,12 @@ impl crate::write::DraftCore<'_> {
         crate::home::write_keyed(self.tx, home, key, fields)
     }
 
-    pub(super) fn insert_home<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error> {
+    pub(super) fn insert_home<E: worth_query_decl::WorthEntity>(
+        &mut self,
+        row: E,
+    ) -> Result<worth_query_decl::EntityRef<E>, Error> {
         let home = self.home(E::ROW_NAME)?;
-        let slot = Derivation::new(Domain::HomeEntity)
+        let slot = worth_id::Derivation::new(worth_id::Domain::HomeEntity)
             .fixed(&self.tx.base_head().to_bytes())
             .fixed(&self.view.audience().principal().to_le_bytes())
             .fixed(&self.core.now()?.unix_micros().to_le_bytes())
@@ -272,24 +227,31 @@ impl crate::write::DraftCore<'_> {
             ));
         }
         self.tx.put_record(id, home.encode(row.into_slots()?)?)?;
-        Ok(EntityRef::new(id)?)
+        Ok(worth_query_decl::EntityRef::new(id)?)
     }
 
-    pub(super) fn put_home<E: WorthEntity>(
+    pub(super) fn put_home<E: worth_query_decl::WorthEntity>(
         &mut self,
-        id: EntityRef<E>,
+        id: worth_query_decl::EntityRef<E>,
         row: E,
     ) -> Result<(), Error> {
         let home = self.home(E::ROW_NAME)?;
-        self.tx.record(id.id())?.ok_or(Error::NotFound(id.id()))?;
+        self.tx
+            .record(id.id())?
+            .ok_or(Error::not_found_entity(id.id()))?;
         Ok(self
             .tx
             .put_record(id.id(), home.encode(row.into_slots()?)?)?)
     }
 
-    pub(super) fn delete_home<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error> {
+    pub(super) fn delete_home<E: worth_query_decl::WorthEntity>(
+        &mut self,
+        id: worth_query_decl::EntityRef<E>,
+    ) -> Result<(), Error> {
         self.home(E::ROW_NAME)?;
-        self.tx.record(id.id())?.ok_or(Error::NotFound(id.id()))?;
+        self.tx
+            .record(id.id())?
+            .ok_or(Error::not_found_entity(id.id()))?;
         Ok(self.tx.delete_record(id.id())?)
     }
 
@@ -298,7 +260,9 @@ impl crate::write::DraftCore<'_> {
     fn home(&mut self, name: &'static str) -> Result<HomeLayout, Error> {
         let home = self.core.lowered.home(name)?.clone();
         if home.platform() {
-            return Err(Error::AccessDenied { record: name });
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::AccessDenied { record: name },
+            ));
         }
         if home.scope() != RowScope::Home {
             return Err(Error::unsupported(
@@ -328,7 +292,9 @@ impl crate::write::DraftCore<'_> {
             ));
         }
         if self.core.speculative(self.view.branch())? {
-            return Err(Error::SpeculativeEffect { action: name });
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::SpeculativeEffect { action: name },
+            ));
         }
         let branch = self.view.branch();
         if !keyed || self.core.rel.branch(branch)?.execution != worth_relational::Execution::Feature

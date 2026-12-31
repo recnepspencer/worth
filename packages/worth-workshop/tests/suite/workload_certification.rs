@@ -18,10 +18,9 @@ use worth_jobs::{
     PluginHost, SignedJobLease,
 };
 use worth_query_decl::{Ability, BoundedString, EntityId, Rights, ScopeKey};
-use worth_query_host::{
-    BranchId, Grant, GrantTarget, Home, HomeId, HomeWorker, RamDisk, RamMedia, SnapshotRead,
-    Standing, MAIN,
-};
+use worth_query_host::{BranchId, Grant, GrantTarget, Home, HomeId, SnapshotRead, Standing, MAIN};
+use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::HomeWorker;
 use worth_workshop::{order_scope, ErpAck, PRICE_INTAKES, SYNC_LEASE};
 
 use super::certification::{
@@ -67,7 +66,12 @@ impl Site {
         let deliver = move |job: LeasedJob<ReviewedSync>| {
             sent.send(job.lease).map_err(|_| Error::InvalidConfig)
         };
-        let worker = PluginHost::serve_jobs(&jobs, plugin.plugin_id(), home.worker(), deliver)?;
+        let worker = PluginHost::serve_jobs(
+            &jobs,
+            plugin.plugin_id(),
+            worth_query_ops::HomeWorkerBuilder::new(&home),
+            deliver,
+        )?;
         Ok(Self {
             worker: worker.build()?,
             home,
@@ -91,9 +95,12 @@ impl Site {
             for row in pin.query(Parcels)?.rows() {
                 labels.push(row.decode()?.label.to_string());
             }
-            for sync in pin.query_all(Syncs)? {
-                if let Some(Standing::Current(found)) = pin.standing(sync.id()?)? {
-                    labels.push(found.value().erp_order.to_string());
+            for sync in pin
+                .query_with(Syncs, worth_query_host::QueryOptions::All)?
+                .into_rows()
+            {
+                if let Some(Standing::Current { value: found, .. }) = pin.standing(sync.id()?)? {
+                    labels.push(found.erp_order.to_string());
                 }
             }
             found.push((branch, labels));
@@ -244,9 +251,7 @@ impl Certified {
 
     fn enter_fork(&mut self) -> Test {
         let media = RamMedia::new(&RamDisk::new());
-        let (fork, _) = self
-            .site
-            .home
+        let (fork, _) = worth_query_ops::OpsHome::new(&self.site.home)
             .environment_fork(media, config(FORK, &self.w.clock))?;
         let fork = Site::open(&self.w, &self.plugin, fork)?;
         self.production = Some(std::mem::replace(&mut self.site, fork));
@@ -272,13 +277,16 @@ fn write(home: &Home<Relay>, who: EntityId, scope: ScopeKey, label: String) -> T
     let key = worth_query_decl::Derivation::application("relay.test.write")
         .framed(label.as_str().as_bytes())
         .finish();
+    use worth_query_ops::OpsSessionExt;
     session
-        .try_act_reviewed::<Receive, _, Error>(
-            session.durable_shown()?.head(),
-            worth_query_host::RunKey::unbounded(key).with_request(key),
-            who,
-            None,
-            |d| {
+        .try_act::<_, _, Error>(
+            worth_query_host::Run::reviewed(
+                session.durable_shown()?.head(),
+                worth_query_host::RunKey::unbounded(key).with_request(key),
+                who,
+                Receive {},
+            ),
+            |d, _| {
                 d.in_scope(scope).insert(Parcel {
                     label: label.clone(),
                 })?;

@@ -1,0 +1,33 @@
+error: lifetime may not live long enough
+ --> tests/suite/ui/revert_handles.rs:6:53
+  |
+6 |     let _ = r.inspect_revert_sides(|_, selected, _| Ok(selected));
+  |                                        --------   - ^^^^^^^^^^^^ returning this value requires that `'1` must outlive `'2`
+  |                                        |          |
+  |                                        |          return type of closure is Result<&'2 PreviewSnapshot<'_, P>, worth_query_host::Error>
+  |                                        has type `&'1 PreviewSnapshot<'_, P>`
+
+error: lifetime may not live long enough
+ --> tests/suite/ui/revert_handles.rs:6:53
+  |
+6 |     let _ = r.inspect_revert_sides(|_, selected, _| Ok(selected));
+  |                                        --------   - ^^^^^^^^^^^^ returning this value requires that `'3` must outlive `'4`
+  |                                        |          |
+  |                                        |          return type of closure is Result<&PreviewSnapshot<'4, P>, worth_query_host::Error>
+  |                                        has type `&PreviewSnapshot<'3, P>`
+
+error[E0382]: use of moved value: `shown`
+  --> tests/suite/ui/revert_handles.rs:10:13
+   |
+ 8 | fn twice<P: WorthProgram>(shown: ConflictReview<P>) {
+   |                           ----- move occurs because `shown` has type `ConflictReview<P>`, which does not implement the `Copy` trait
+ 9 |     let _ = shown.commit(None, None);
+   |                   ------------------ `shown` moved due to this method call
+10 |     let _ = shown.commit(None, None);
+   |             ^^^^^ value used here after move
+   |
+note: `worth_query_host::ConflictReview::<P>::commit` takes ownership of the receiver `self`, which moves `shown`
+  --> $WORKSPACE/crates/worth-query-host/src/session/review.rs
+   |
+   |         self,
+   |         ^^^^

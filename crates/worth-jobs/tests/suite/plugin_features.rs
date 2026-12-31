@@ -3,6 +3,7 @@ use super::plugin_world::{key, spec, SyncOrder, Test, World, ERP, SHIPPING};
 use worth_jobs::{Error, JobAuthority, PluginHost, PluginManifest};
 use worth_query_decl::{Ability, Rights};
 use worth_query_host::{Grant, GrantTarget, MAIN};
+use worth_query_ops::{OpsGovernanceTxExt, OpsSessionBranchesExt};
 
 #[test]
 fn existing_features_keep_only_the_replacements_manifest_rights() -> Test {
@@ -24,7 +25,7 @@ fn existing_features_keep_only_the_replacements_manifest_rights() -> Test {
         ))
     })?;
     let owner = w.home.session(w.owner)?;
-    let feature = w.home.fork_feature(&owner, "design")?;
+    let feature = worth_query_ops::OpsHome::new(&w.home).fork_feature(&owner, "design")?;
     let inert = owner
         .branches()
         .create_withholding("quarantine", Rights::of(&[Ability::Commit]))?;

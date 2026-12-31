@@ -30,7 +30,7 @@ pub(in crate::read::answers) fn valid(
         return Ok(true);
     }
     let core = &pinned.core;
-    let page = core.config.engine.memo_policy().diff_page_size();
+    let page = core.engine_config().memo_policy().diff_page_size();
     let views = [old, disclosure.view.as_ref()];
     for (selector, operands) in predicates {
         let unchanged = match selector {

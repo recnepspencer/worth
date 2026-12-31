@@ -2,13 +2,12 @@
 
 use worth_devtools::{DevToolsDock, LiveFrame, LiveReport, LiveWork, TransactionTapConfig};
 use worth_query_decl::{EntityRef, WorthQuery};
-use worth_query_host::{
-    Acted, Frame, Live, LiveStats, Pace, Paged, QueryPlan, Run, Session, TickSpan,
-};
+use worth_query_host::{Acted, Frame, Live, Pace, Run, Session, TickSpan};
+use worth_query_ops::{LiveStats, OpsLiveExt, OpsLiveGroupExt, QueryPlan};
 
 use super::inspection::{insert, trace, AtX, Row, Rows, Trace, Write};
 
-fn poll<Q: WorthQuery, F: Paged>(live: &mut Live<Trace, Q, F>) -> LiveReport {
+fn poll<Q: WorthQuery>(live: &mut Live<Trace, Q>) -> LiveReport {
     let before = live.stats();
     let frame = live.poll().expect("page poll");
     LiveReport::from_frame(before, live.stats(), &frame).expect("monotone counters")
@@ -111,7 +110,7 @@ fn off_page_fold_change_delivers_a_delta_without_inventing_rows() {
     let mut page = writer
         .live(Rows, Pace::immediate())
         .expect("page")
-        .fold(Row::X);
+        .with_fold(Row::X);
     poll(&mut page);
     let prior = page.folded().expect("initial fold");
     change(&writer, last, 4);
@@ -173,8 +172,7 @@ fn grouped_frames_count_buckets_not_rows_and_distinguish_removes() {
     let mut groups = writer
         .live(Rows, Pace::immediate())
         .expect("page")
-        .group_by(Row::X)
-        .fold(Row::Y);
+        .grouped(Row::X, Row::Y);
     let mut sample = || {
         let before = groups.stats();
         let frame = groups.poll().expect("group poll");
@@ -238,13 +236,22 @@ fn repeated_render_neither_polls_nor_reads_storage_nor_alters_the_dock() {
     insert(&writer, 2);
     let model = dock.model().to_json();
     let stats = live.stats();
-    let holders = home.census().expect("census").live_subscriptions;
-    let media = home.media_counters();
+    let holders = worth_query_ops::OpsHome::new(&home)
+        .census()
+        .expect("census")
+        .live_subscriptions;
+    let media = worth_query_ops::OpsHome::new(&home).media_counters();
     let html = DevToolsDock::<Trace>::render_live(&report);
     assert_eq!(html, DevToolsDock::<Trace>::render_live(&report));
-    assert_eq!(media, home.media_counters());
+    assert_eq!(media, worth_query_ops::OpsHome::new(&home).media_counters());
     assert_eq!(stats, live.stats());
-    assert_eq!(holders, home.census().expect("census").live_subscriptions);
+    assert_eq!(
+        holders,
+        worth_query_ops::OpsHome::new(&home)
+            .census()
+            .expect("census")
+            .live_subscriptions
+    );
     assert_eq!(model, dock.model().to_json());
     assert!(matches!(
         poll(&mut live).frame,

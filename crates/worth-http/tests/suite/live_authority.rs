@@ -63,7 +63,11 @@ fn any_grant_edit_ends_a_live_stream_on_its_next_step() -> Test {
         assert_eq!(ended(&mut r, id)?, (false, Vec::new()), "{name}");
         edit(&w)?;
         assert_eq!(ended(&mut r, id)?, (true, REVOKED.to_vec()), "{name}");
-        assert_eq!(w.home.census()?.total(), 0, "{name}");
+        assert_eq!(
+            worth_query_ops::OpsHome::new(&w.home).census()?.total(),
+            0,
+            "{name}"
+        );
     }
     Ok(())
 }
@@ -86,6 +90,6 @@ fn an_untouched_grant_window_ends_the_stream_exactly_at_its_expiry() -> Test {
     w.clock.advance(Duration::from_micros(1))?;
     assert_eq!(r.next_timeout()?, Some(Duration::ZERO));
     assert_eq!(ended(&mut r, id)?, (true, REVOKED.to_vec()));
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     Ok(())
 }

@@ -16,7 +16,7 @@ use std::{
     time::Duration,
 };
 use worth_query_decl::{Timestamp, WorthProgram};
-use worth_query_host::DeliveryCursor;
+use worth_signal::DeliveryCursor;
 
 const SCRATCH: usize = 16384;
 

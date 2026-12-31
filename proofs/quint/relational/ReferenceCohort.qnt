@@ -8,8 +8,8 @@
 // storage are environment inputs. No merge, lineage or WAL faults modeled.
 // ITF trace reference_cohort.itf.json
 // Rust witnesses:
-//   crates/worth-query-host/tests/suite/bank_world/linked_ledger.rs::reference_cohort_trace
-//   crates/worth-query-host/tests/suite/keyed_outputs/cyclic_references.rs::rim_closes_before_inspection
+//   crates/worth-query-open/tests/suite/bank_world/linked_ledger.rs::reference_cohort_trace
+//   crates/worth-query-open/tests/suite/keyed_outputs/cyclic_references.rs::rim_closes_before_inspection
 module ReferenceCohort {
   const defect: str
   type St = { left: int, right: int, bound: bool, stopped: bool,

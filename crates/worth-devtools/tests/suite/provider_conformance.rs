@@ -12,15 +12,23 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, WorthAction,
     WorthEntity,
 };
-use worth_query_host::{
-    Acted, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig, RamMedia, RawBytes,
-    Run, MAIN,
-};
+use worth_query_host::{Acted, Grant, GrantTarget, Home, Run, MAIN};
+use worth_query_open::{HomeConfig, RamMedia};
 
 #[derive(WorthEntity)]
 #[worth(name = "post.parcel")]
 pub struct Parcel {
     pub label: BoundedString<16>,
+}
+
+#[derive(worth_query_decl::WorthBinaryValue)]
+#[worth(name = "post.parcel_notice")]
+pub struct ParcelNotice {
+    pub number: u64,
+}
+impl worth_query_decl::WorthEffect for ParcelNotice {
+    const DESTINATION: u64 = 1;
+    const OPERATION: u64 = 1;
 }
 
 #[derive(WorthAction)]
@@ -33,13 +41,16 @@ worth_program! {
     version: 1,
     entities: [Parcel],
     actions: [Ship],
+    effects: [ParcelNotice],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 pub(super) type HostResult<T> = Result<T, worth_query_host::Error>;
 
 pub(super) fn open(media: RamMedia, config: HomeConfig) -> HostResult<Home<Post>> {
-    Ok(Home::<Post>::open(media, config)?.0)
+    Ok(worth_query_open::HomeBuilder::<Post>::new(media, config)
+        .open()?
+        .0)
 }
 
 /// Ships `parcels` parcels in one commit, the first numbered `number`.
@@ -52,13 +63,7 @@ pub(super) fn ship(home: &Home<Post>, number: u64, parcels: u64) -> HostResult<(
     let session = home.session(clerk)?;
     let shipped = session.act(Run::fresh(clerk, Ship {}), |draft, _| {
         for operation in number..number + parcels {
-            let payload = EffectPayload::Inline(RawBytes::try_new(b"parcel".to_vec())?);
-            draft.send_effect(EffectIntent {
-                destination: 1,
-                operation,
-                payload,
-                max_sends: None,
-            })?;
+            draft.send(&ParcelNotice { number: operation })?;
         }
         Ok(())
     });

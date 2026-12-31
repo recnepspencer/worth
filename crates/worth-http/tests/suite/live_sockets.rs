@@ -14,10 +14,8 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Rights, Timestamp,
     WorthAction, WorthEntity, WorthQuery,
 };
-use worth_query_host::{
-    CursorKey, Draft, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, Pace, RamDisk,
-    RamMedia, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Draft, Grant, GrantTarget, HomeId, Pace, Run, Session, SnapshotRead, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
 #[worth(name = "shelf.book")]
@@ -76,7 +74,9 @@ fn shelf(count: i64) -> Test<World> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(100)));
     let key = CursorKey::new([3; 32]);
     let config = HomeConfig::new(HomeId::from_bytes([9; 16]), clock, key);
-    let home = Home::<Shelf>::open(RamMedia::new(&RamDisk::new()), config)?.0;
+    let home = worth_query_open::HomeBuilder::<Shelf>::new(RamMedia::new(&RamDisk::new()), config)
+        .open()?
+        .0;
     let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
     let teller = home.govern(|tx| tx.set_principal(b"teller", true))?.0;
     let branch = Rights::of(&[Ability::Enter, Ability::Commit]);

@@ -34,7 +34,7 @@ impl Brief {
         let quote = *quote;
         let number = reads.field(quote, Quote::NUMBER)?.present();
         number
-            .ok_or(worth_query_host::Error::NotFound(quote.id()))
+            .ok_or_else(|| worth_query_host::Error::not_found_entity(quote.id()))
             .map_err(Into::into)
     }
 }
@@ -107,11 +107,11 @@ impl WorthJob for Staged {
 
 /// The desk's home on `disk`, not yet open, with the checks of its answers.
 pub fn desk(media: RamMedia, config: HomeConfig) -> HomeBuilder<Desk> {
-    Home::builder(media, config)
-        .recipe::<Brief>(Brief::evaluate)
-        .recipe::<Grid>(Grid::evaluate)
-        .admit_answer::<Rendering>(|_, _, _, _| Ok(()))
-        .admit_answer::<Mesh>(|asked, count, _, _| solved(*asked, *count))
+    worth_query_open::HomeBuilder::new(media, config)
+        .bind_recipe::<Brief>(Brief::evaluate)
+        .bind_recipe::<Grid>(Grid::evaluate)
+        .bind_answer_check::<Rendering>(|_, _, _, _| Ok(()))
+        .bind_answer_check::<Mesh>(|asked, count, _, _| solved(*asked, *count))
 }
 
 /// Where a job stands, as the oracle saw it go.

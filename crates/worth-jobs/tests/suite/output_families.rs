@@ -13,10 +13,9 @@ use worth_query_decl::{
     BlobField, EntityRef, EvidenceRef, FamilyAnswer, InlineBytes, PartLayout, ProducerRefusal,
     PurposeId, WorthBinaryValue, WorthEntity, WorthQuery, WorthRecipe,
 };
-use worth_query_host::{
-    AnswerRejection, Confined, ReclaimLimits, Run, Session, SnapshotRead, Standing, UploadedParts,
-    Work,
-};
+use worth_query_host::{Confined, Run, Session, SnapshotRead, Standing, Work};
+use worth_query_open::{AnswerRejection, UploadedParts};
+use worth_query_ops::ReclaimLimits;
 
 pub(super) type Body = InlineBytes<4194304>;
 
@@ -56,7 +55,7 @@ impl Grid {
     {
         let quote = *quote;
         let wanted = r.field(quote, Quote::WANTED)?.present();
-        let wanted = wanted.ok_or(worth_query_host::Error::NotFound(quote.id()))?;
+        let wanted = wanted.ok_or_else(|| worth_query_host::Error::not_found_entity(quote.id()))?;
         Ok(Cells {
             files: files(r, quote)?,
             keys: wanted.tiles,
@@ -182,9 +181,12 @@ fn lease(s: &Staging, keys: &[u64]) -> Test<SignedJobLease> {
 pub(super) fn solved(session: &Session<Desk>) -> Test<Vec<EntityRef<Field>>> {
     let pin = session.pin()?;
     let mut fields = Vec::new();
-    for row in pin.query_all(Fields)? {
+    for row in pin
+        .query_with(Fields, worth_query_host::QueryOptions::All)?
+        .rows()
+    {
         let row = row.id()?;
-        if matches!(pin.standing(row)?, Some(Standing::Current(_))) {
+        if matches!(pin.standing(row)?, Some(Standing::Current { .. })) {
             fields.push(row);
         }
     }

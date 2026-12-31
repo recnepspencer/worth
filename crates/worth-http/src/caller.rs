@@ -45,7 +45,10 @@ impl AuthenticatedCaller {
         if self.principal_key.len() > 256 || !self.is_unexpired(now) {
             return Err(Error::Unauthorized);
         }
-        let (id, status) = home.governance().find_principal(&self.principal_key)?;
+        let (id, status) = home.govern_read(|g| {
+            let id = g.principal_id(&self.principal_key);
+            Ok::<_, worth_query_host::Error>((id, g.principal_status(id)?))
+        })?;
         if status != PrincipalStatus::Active {
             return Err(Error::Unauthorized);
         }

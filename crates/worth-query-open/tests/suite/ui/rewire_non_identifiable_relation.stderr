@@ -1,0 +1,25 @@
+error[E0277]: relation `Owns` is not identifiable: its edges have no id to rewire or edit
+  --> tests/suite/ui/rewire_non_identifiable_relation.rs:59:18
+   |
+59 |     draft.rewire(id, from, to)
+   |           ------ ^^ this relation's edges are keyed by their endpoints alone
+   |           |
+   |           required by a bound introduced by this call
+   |
+help: the trait `IdentifiableRelation` is not implemented for `Owns`
+  --> tests/suite/ui/rewire_non_identifiable_relation.rs:28:1
+   |
+28 | pub struct Owns;
+   | ^^^^^^^^^^^^^^^
+   = note: add `identifiable` to the `#[worth(name = ..., from = ..., to = ...)]` attribute to mint a RelationId for each edge
+help: the trait `IdentifiableRelation` is implemented for `Guarantees`
+  --> tests/suite/ui/rewire_non_identifiable_relation.rs:20:10
+   |
+20 | #[derive(worth_query_decl::WorthRelation)]
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `rewire`
+  --> $WORKSPACE/crates/worth-query-ops/src/ext/draft_ops.rs
+   |
+   |     fn rewire<R: IdentifiableRelation>(
+   |                  ^^^^^^^^^^^^^^^^^^^^ required by this bound in `OpsDraftAdvancedExt::rewire`
+   = note: this error originates in the derive macro `worth_query_decl::WorthRelation` (in Nightly builds, run with -Z macro-backtrace for more info)

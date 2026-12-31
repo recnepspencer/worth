@@ -16,28 +16,13 @@ pub enum DisplayFrame<P> {
     Offered(Offer<P>),
 }
 
-/// The incremental part of an offer, always relative to the accepted pin.
-pub struct DisplayStep<P> {
-    from: PinnedSnapshot<P>,
-    rows: Vec<RowChange>,
-    edges: Vec<EdgeChange>,
-}
-
-impl<P> DisplayStep<P> {
-    pub fn from(&self) -> &PinnedSnapshot<P> {
-        &self.from
-    }
-    pub fn rows(&self) -> &[RowChange] {
-        &self.rows
-    }
-    pub fn edges(&self) -> &[EdgeChange] {
-        &self.edges
-    }
-}
-
 pub enum DisplayChange<P> {
     Reset,
-    Step(DisplayStep<P>),
+    Step {
+        from: PinnedSnapshot<P>,
+        rows: Vec<RowChange>,
+        edges: Vec<EdgeChange>,
+    },
 }
 
 /// Read all siblings before consuming this offer. Dropping it acknowledges nothing.
@@ -124,7 +109,14 @@ impl<P> LiveDisplay<P> {
         let held = self.accepted.is_some() || self.offered.is_some();
         let wake = match self.changes.cursor.poll() {
             Ok(wake) => wake,
-            Err(Error::Authz(_) | Error::ReleaseUnavailable) if held => {
+            Err(ref e)
+                if held
+                    && matches!(
+                        worth_query_runtime::error_inner(e),
+                        worth_query_runtime::ErrorInner::Authz(_)
+                            | worth_query_runtime::ErrorInner::ReleaseUnavailable
+                    ) =>
+            {
                 self.withdraw();
                 return Ok(true);
             }
@@ -168,11 +160,11 @@ impl<P> LiveDisplay<P> {
             None => Arc::new(self.sample(now)?),
         };
         let change = match self.shown() {
-            Some(old) if !self.reset => DisplayChange::Step(DisplayStep {
+            Some(old) if !self.reset => DisplayChange::Step {
                 from: old.pin().clone(),
-                rows: PinnedSnapshot::diff_from(shown.pin(), old.pin())?,
-                edges: PinnedSnapshot::edge_diff_from(shown.pin(), old.pin())?,
-            }),
+                rows: shown.pin().inner.row_changes(&old.pin().inner)?,
+                edges: shown.pin().inner.edge_changes(&old.pin().inner)?,
+            },
             _ => DisplayChange::Reset,
         };
         self.offered = Some(shown.clone());
@@ -198,7 +190,12 @@ impl<P> LiveDisplay<P> {
         // commit remains queued for the next poll, even after delivered().
         match pinned.release_offer(deadline) {
             Ok(()) => {}
-            Err(Error::ReleaseUnavailable) => {
+            Err(ref e)
+                if matches!(
+                    worth_query_runtime::error_inner(e),
+                    worth_query_runtime::ErrorInner::ReleaseUnavailable
+                ) =>
+            {
                 if self.withdrawn()? {
                     return Ok(Accepted::Withdrawn);
                 }
@@ -216,4 +213,3 @@ impl<P> LiveDisplay<P> {
         Ok(Accepted::Shown)
     }
 }
-use crate::SnapshotRead;

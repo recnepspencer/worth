@@ -7,7 +7,9 @@
 //! landed whole or not at all, and an acknowledged one always landed.
 
 use worth_query_decl::EntityId;
-use worth_query_host::{Acted, DisclosureFingerprint, Run, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Run, SnapshotRead, MAIN};
+use worth_query_ops::DisclosureFingerprint;
+use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::ops::Answer;
@@ -47,9 +49,21 @@ fn durable(world: &World, (plan, twin): (&Plan, usize)) -> Durable {
         .collect();
     let ledger = &world.home;
     let effects = (plan.effects.iter())
-        .map(|ids| format!("{:?}", ledger.effect(ids[twin]).map(|e| e.state())))
+        .map(|ids| {
+            format!(
+                "{:?}",
+                worth_query_ops::OpsHome::new(ledger)
+                    .effect(ids[twin])
+                    .map(|e| e.state())
+            )
+        })
         .collect();
-    let protection = format!("{:?}", world.home.governance().protection(MAIN));
+    let protection = format!(
+        "{:?}",
+        worth_query_ops::OpsHome::new(&world.home)
+            .governance()
+            .protection(MAIN)
+    );
     Durable {
         postures,
         pages,
@@ -95,7 +109,9 @@ pub fn fault(
     (after, size): (bool, i64),
 ) -> (World, Answer) {
     let (world, _) = crash(world, (plan, twin));
-    let opening = world.home.media_counters().file_syncs();
+    let opening = worth_query_ops::OpsHome::new(&world.home)
+        .media_counters()
+        .file_syncs();
     let editor_docs = |world: &World| {
         world
             .editor

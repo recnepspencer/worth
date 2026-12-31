@@ -12,9 +12,9 @@ use worth_query_decl::{
     WorthProgram,
 };
 use worth_query_host::{
-    Acted, ChangeKind, CursorKey, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, Media, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
+    Acted, ChangeKind, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN,
 };
+use worth_query_open::{CursorKey, FsMedia, HomeConfig, ManualClock, Media, RamDisk, RamMedia};
 
 use super::desk_world::Test;
 
@@ -156,7 +156,9 @@ fn foreman<P: WorthProgram>(home: &Home<P>) -> Test<Session<P>> {
 
 /// Books one bay under the version-2 build and forks `review` from it.
 fn book_before_the_evolution(media: impl Media + 'static) -> Test<EntityId> {
-    let home = Home::<earlier::Bays>::open(media, config())?.0;
+    let home = worth_query_open::HomeBuilder::<earlier::Bays>::new(media, config())
+        .open()?
+        .0;
     let session = foreman(&home)?;
     let (bay, _) = session
         .act(Run::fresh(session.principal(), earlier::Book {}), |w, _| {
@@ -171,7 +173,7 @@ fn book_before_the_evolution(media: impl Media + 'static) -> Test<EntityId> {
         })
         .and_then(Acted::executed)?;
     session.branches().create("review")?;
-    home.checkpoint()?;
+    worth_query_ops::OpsHome::new(&home).checkpoint()?;
     drop(session);
     home.close()?;
     Ok(bay.id())
@@ -187,7 +189,9 @@ fn defaulted(passed: bool, torque: u16) -> current::Inspection {
 
 /// Whether the version-3 build reads the bay back with the declared default.
 fn reads_back_in_child(path: std::ffi::OsString, bay: &str) -> Test<bool> {
-    let home = Home::<current::Bays>::open(FsMedia::open(path)?, config())?.0;
+    let home = worth_query_open::HomeBuilder::<current::Bays>::new(FsMedia::open(path)?, config())
+        .open()?
+        .0;
     let pinned = foreman(&home)?.pin()?;
     let id = u128::from_str_radix(bay, 16)?.to_le_bytes();
     let view = pinned.view(EntityRef::<current::Bay>::new(EntityId::from_le_bytes(id))?)?;
@@ -228,7 +232,9 @@ fn rows_of_the_earlier_build_read_back_with_defaults_after_a_cold_reopen_in_a_fr
 fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one() -> Test {
     let disk = RamDisk::new();
     let bay = book_before_the_evolution(RamMedia::new(&disk))?;
-    let home = Home::<current::Bays>::open(RamMedia::new(&disk), config())?.0;
+    let home = worth_query_open::HomeBuilder::<current::Bays>::new(RamMedia::new(&disk), config())
+        .open()?
+        .0;
     let session = foreman(&home)?;
     let bay = EntityRef::<current::Bay>::new(bay)?;
     let review = session.branches().lookup("review")?;
@@ -253,6 +259,8 @@ fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one(
             w.set(bay, current::Bay::INSPECTION, signed.clone())
         })
         .and_then(Acted::executed)?;
+    use worth_query_host::ReviewTarget;
+    use worth_query_ops::OpsReadExt;
     let main = session.pin()?;
     let changed = reviewed.diff_from(&main)?;
     // Review changed the label and still holds the version-2 inspection;
@@ -262,8 +270,8 @@ fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one(
     };
     assert_eq!(change.entity, bay.id());
     assert!(matches!(&change.kind, ChangeKind::Updated { fields } if fields.len() == 2));
-    let preview = session.branches().review(review)?;
-    assert!(preview.conflicts().is_empty() && preview.field_conflicts().is_empty());
+    let preview = session.branches().review(ReviewTarget::Merge(review))?;
+    assert!(preview.conflicts().is_empty());
     session.branches().merge_branch(review, None, None)?;
     let merged = session.pin()?.view(bay)?;
     assert_eq!(merged.label.as_str(), "bay 4 east");
@@ -281,13 +289,20 @@ fn an_earlier_inspection_is_compared_by_value_never_by_its_stored_bytes() -> Tes
     let bay = book_before_the_evolution(FsMedia::open(&dir)?)?;
     // The stored bytes are version 2's, so a query by value would miss the
     // bay: the program declaring it does not open.
-    let refused = match Home::<by_inspection::Bays>::open(FsMedia::open(&dir)?, config()) {
+    let refused = match worth_query_open::HomeBuilder::<by_inspection::Bays>::new(
+        FsMedia::open(&dir)?,
+        config(),
+    )
+    .open()
+    {
         Ok(_) => return Err("a query comparing an evolving field opened".into()),
         Err(error) => error.to_string(),
     };
     assert!(refused.contains("evolving type"), "{refused}");
     // Read cold and compared as values, the earlier inspection is found.
-    let home = Home::<current::Bays>::open(FsMedia::open(&dir)?, config())?.0;
+    let home = worth_query_open::HomeBuilder::<current::Bays>::new(FsMedia::open(&dir)?, config())
+        .open()?
+        .0;
     let view = foreman(&home)?
         .pin()?
         .view(EntityRef::<current::Bay>::new(bay)?)?;

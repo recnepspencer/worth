@@ -2,6 +2,7 @@
 //! status events, and ledger rows in a vault no plugin is granted.
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_host::SnapshotRead;
 
 use worth_jobs::{
     AdmissionMode, AppendWebhook, ExternalCursor, ExternalVersion, GrantSpec, JobDispatch, JobRun,
@@ -12,10 +13,8 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, EntityRef, EvidenceRef, PurposeId,
     RebacPolicy, Rights, ScopeKey, WorthAction, WorthBinaryValue, WorthEntity, WorthQuery,
 };
-use worth_query_host::{
-    Confined, CursorKey, GrantTarget, HomeConfig, HomeId, KmsScope, LocalKmsProvider, ManualClock,
-    MAIN,
-};
+use worth_query_host::{Confined, GrantTarget, HomeId, KmsScope, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, LocalKmsProvider, ManualClock};
 use worth_sso::HybridSigningKey;
 use worth_value::{MasterKey, SecretBinding};
 
@@ -59,7 +58,7 @@ impl Due {
         let item = *item;
         let known = reads.field(item, Item::KNOWN)?.present();
         known
-            .ok_or(worth_query_host::Error::NotFound(item.id()))
+            .ok_or_else(|| worth_query_host::Error::not_found_entity(item.id()))
             .map_err(Into::into)
     }
 }

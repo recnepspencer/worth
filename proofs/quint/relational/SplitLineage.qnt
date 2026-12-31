@@ -59,7 +59,7 @@
 // these scenarios. The Rust replay checks the final identities and refusals.
 // ITF trace split_lineage.itf.json
 // Rust witnesses:
-//   crates/worth-query-host/tests/suite/keyed_outputs/cross_subject_names/quint_traces.rs::split_lineage_matches_committed_lives
+//   crates/worth-query-open/tests/suite/keyed_outputs/cross_subject_names/quint_traces.rs::split_lineage_matches_committed_lives
 module SplitLineage {
   const defect: str
   // Each slot holds 0 (absent), 1 (first life) or 2 (second life).

@@ -14,7 +14,7 @@ impl Quarantine {
         let desk = Staging::new()?;
         desk.require_approval()?;
         let leases = desk.imported::<Extract>(&[1, 2])?;
-        let g = desk.w.home.governance();
+        let g = worth_query_ops::OpsHome::new(&desk.w.home).governance();
         g.protect(MAIN, g.protection(MAIN)?.forbid_direct_writes())?;
         Ok(Self {
             desk,

@@ -39,7 +39,9 @@ fn a_revocation_wakes_a_parked_replica_and_ends_it() -> Test {
     let r = open_replica(&w, &RamDisk::new(), &site)?;
     let mut link = Link::new(&w, &server, &client, &r)?;
     settle(&mut link, &r)?;
-    w.home.governance().deactivate_principal(w.reader)?;
+    worth_query_ops::OpsHome::new(&w.home)
+        .governance()
+        .deactivate_principal(w.reader)?;
     assert!(link.s.wait(Some(Duration::ZERO))?);
     let progress = link.s.step(link.id, &[], Some(&mut link.response))?;
     assert!(progress.closed);

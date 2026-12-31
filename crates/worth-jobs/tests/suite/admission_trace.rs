@@ -13,7 +13,8 @@ use worth_jobs::{
     SignedJobLease, WebhookMount,
 };
 use worth_query_decl::InlineBytes;
-use worth_query_host::{Approval, BranchId, HomeWorker, MAIN};
+use worth_query_host::{Approval, BranchId, MAIN};
+use worth_query_ops::HomeWorker;
 
 use super::output_families::{solved, Field, Solve};
 use super::staging_world::{Extract, Staging, QUORATE};
@@ -253,7 +254,9 @@ impl Bench {
             }
             Call::Deactivate => {
                 let w = self.w()?;
-                w.home.governance().deactivate_principal(w.people.bot)?;
+                worth_query_ops::OpsHome::new(&w.home)
+                    .governance()
+                    .deactivate_principal(w.people.bot)?;
                 ("deactivate", 0, "ok")
             }
             Call::Crash => {
@@ -311,7 +314,7 @@ impl Bench {
             Call::Undo => {
                 let shop = &self.inbox.shop;
                 let billing = shop.home.session(shop.people.billing)?;
-                billing.undo(&billing.branch_head()?)?;
+                billing.history().undo(&billing.branch_head()?)?;
                 ("undo", 0, "ok")
             }
             Call::Staged(call) => self.quarantine.call(call)?,
@@ -322,8 +325,13 @@ impl Bench {
         let w = self.w()?;
         // The worker may have already reclaimed the orphan during a drain.
         let storage = &w.home;
-        storage.reclaim_within_budget(worth_query_host::ReclaimLimits::UNBOUNDED)?;
-        let chunks = usize::try_from(storage.scrub_step(8)?.chunks_checked)?;
+        worth_query_ops::OpsHome::new(storage)
+            .reclaim_within_budget(worth_query_ops::ReclaimLimits::UNBOUNDED)?;
+        let chunks = usize::try_from(
+            worth_query_ops::OpsHome::new(storage)
+                .scrub_step(8)?
+                .chunks_checked,
+        )?;
         let ticket = match chunks.checked_sub(self.kept) {
             Some(0) => 0,
             Some(1) => self.ticket,

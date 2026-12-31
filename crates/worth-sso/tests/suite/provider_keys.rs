@@ -176,11 +176,14 @@ fn a_fetch_whose_transport_panics_fails_alone_and_the_next_sign_in_fetches() -> 
 
 #[test]
 fn federation_cookie_tracks_the_transaction_window_in_whole_seconds() -> Test {
-    use worth_query_host::{CursorKey, Home, HomeConfig, ManualClock, RamDisk, RamMedia, TickSpan};
+    use worth_query_host::TickSpan;
+    use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
     use worth_sso::{Identity, SsoConfig, SsoLifetimePolicy};
     let clock = std::sync::Arc::new(ManualClock::new(NOW));
     let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([3; 32]));
-    let (identity, _) = Home::<Identity>::open(RamMedia::new(&RamDisk::new()), config)?;
+    let (identity, _) =
+        worth_query_open::HomeBuilder::<Identity>::new(RamMedia::new(&RamDisk::new()), config)
+            .open()?;
     let policy = SsoLifetimePolicy {
         transaction: TickSpan::from_millis(1500).ok_or("window")?,
         ..Default::default()

@@ -6,7 +6,10 @@ use worth_jobs::{
     Error, HybridWebhookVerifier, OutboundSigner, OutboundWebhooks, WebhookAdmission,
     WebhookConfig, WorthWebhookIngress,
 };
-use worth_query_host::{DriverOutcome, EffectDisposition, EffectState, Home, HomeId, RamMedia};
+use worth_query_host::HomeId;
+use worth_query_open::RamMedia;
+use worth_query_ops::EffectState;
+use worth_query_ops::{DriverOutcome, EffectDisposition};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::{emit_ack, emit_notice, signing_key};
@@ -28,20 +31,27 @@ fn reply_reconcile_recovers_confirmation_when_reopened_with_smaller_body_budget(
             WebhookAdmission::new(|_, _| Ok(())),
         )?;
         let (tx, rx) = std::sync::mpsc::channel();
-        let worker = notices.serve::<ShipmentNotice>(a.home.worker(), move |signed| {
-            tx.send(signed).map_err(|_| Error::InvalidConfig)?;
-            Ok(DriverOutcome::Uncertain)
-        });
+        let worker = notices.serve::<ShipmentNotice>(
+            worth_query_ops::HomeWorkerBuilder::new(&a.home),
+            move |signed| {
+                tx.send(signed).map_err(|_| Error::InvalidConfig)?;
+                Ok(DriverOutcome::Uncertain)
+            },
+        );
         let mut a_worker = replies.serve(worker).build()?;
         emit_notice(&a, 808)?;
         a_worker.drain_due()?;
         let notice = rx.try_recv()?;
         for _ in 0..64 {
-            if a.home.effect(notice.effect)?.disposition() == EffectDisposition::ProbeExhausted {
+            if worth_query_ops::OpsHome::new(&a.home)
+                .effect(notice.effect)?
+                .disposition()
+                == EffectDisposition::ProbeExhausted
+            {
                 break;
             }
             let now = a.home.clock()?;
-            let due = a.home.next_effect_due()?;
+            let due = worth_query_ops::OpsHome::new(&a.home).next_effect_due()?;
             let step = due
                 .and_then(|at| at.unix_micros().checked_sub(now.unix_micros()))
                 .and_then(|us| u64::try_from(us).ok())
@@ -51,7 +61,9 @@ fn reply_reconcile_recovers_confirmation_when_reopened_with_smaller_body_budget(
             a_worker.drain_due()?;
         }
         assert_eq!(
-            a.home.effect(notice.effect)?.disposition(),
+            worth_query_ops::OpsHome::new(&a.home)
+                .effect(notice.effect)?
+                .disposition(),
             EffectDisposition::ProbeExhausted
         );
 
@@ -66,10 +78,13 @@ fn reply_reconcile_recovers_confirmation_when_reopened_with_smaller_body_budget(
         }
         let acks = OutboundWebhooks::new(&b.ingress, OutboundSigner::new(key_b));
         let (b_tx, b_rx) = std::sync::mpsc::channel();
-        let b_worker = acks.serve::<PartnerAck>(b.home.worker(), move |signed| {
-            b_tx.send(signed).map_err(|_| Error::InvalidConfig)?;
-            Ok(DriverOutcome::Accepted)
-        });
+        let b_worker = acks.serve::<PartnerAck>(
+            worth_query_ops::HomeWorkerBuilder::new(&b.home),
+            move |signed| {
+                b_tx.send(signed).map_err(|_| Error::InvalidConfig)?;
+                Ok(DriverOutcome::Accepted)
+            },
+        );
         emit_ack(&b, notice.effect, notice.event)?;
         b_worker.build()?.drain_due()?;
         let reply = b_rx.try_recv()?;
@@ -82,7 +97,8 @@ fn reply_reconcile_recovers_confirmation_when_reopened_with_smaller_body_budget(
 
         let plan = FaultPlan::crash_at(MediaOp::Sync, sync_cut, FaultEffect::CrashBefore);
         let media = RamMedia::with_faults(&disk, plan);
-        if let Ok((home, _)) = Home::<Shop>::open(media, config(home_id, &clock))
+        if let Ok((home, _)) =
+            worth_query_open::HomeBuilder::<Shop>::new(media, config(home_id, &clock)).open()
             && let Ok(ingress) = WorthWebhookIngress::open(home.clone())
             && let Ok(replies) = ingress.mount::<Partner, _>(
                 WebhookConfig::new(
@@ -91,7 +107,9 @@ fn reply_reconcile_recovers_confirmation_when_reopened_with_smaller_body_budget(
                 ),
                 WebhookAdmission::new(|_, _| Ok(())),
             )
-            && let Ok(mut worker) = replies.serve(home.worker()).build()
+            && let Ok(mut worker) = replies
+                .serve(worth_query_ops::HomeWorkerBuilder::new(&home))
+                .build()
         {
             drop(worker.drain_due());
             drop((worker, replies, ingress, home));
@@ -100,7 +118,11 @@ fn reply_reconcile_recovers_confirmation_when_reopened_with_smaller_body_budget(
 
         // Reopen cleanly with a smaller body budget than the admitted reply
         // body: recovery must use persisted correlation rather than re-decoding.
-        let (home, _) = Home::<Shop>::open(RamMedia::new(&disk), config(home_id, &clock))?;
+        let (home, _) = worth_query_open::HomeBuilder::<Shop>::new(
+            RamMedia::new(&disk),
+            config(home_id, &clock),
+        )
+        .open()?;
         let ingress = WorthWebhookIngress::open(home.clone())?;
         let mut tighter = WebhookConfig::new(
             HybridWebhookVerifier::new(partner_verifying),
@@ -112,19 +134,28 @@ fn reply_reconcile_recovers_confirmation_when_reopened_with_smaller_body_budget(
             replies.status(inbox_key)?,
             worth_jobs::InboxStatus::Admitted { .. }
         );
-        let outbound_still_parked = home.effect(notice.effect)?.state() == EffectState::Uncertain;
+        let outbound_still_parked = worth_query_ops::OpsHome::new(&home)
+            .effect(notice.effect)?
+            .state()
+            == EffectState::Uncertain;
         if inbox_admitted && outbound_still_parked {
             hit_stranded_window = true;
-            let mut worker = replies.serve(home.worker()).build()?;
+            let mut worker = replies
+                .serve(worth_query_ops::HomeWorkerBuilder::new(&home))
+                .build()?;
             for _ in 0..8 {
                 worker.drain_due()?;
-                if home.effect(notice.effect)?.state() == EffectState::Completed {
+                if worth_query_ops::OpsHome::new(&home)
+                    .effect(notice.effect)?
+                    .state()
+                    == EffectState::Completed
+                {
                     break;
                 }
                 clock.advance(Duration::from_secs(5))?;
             }
             assert_eq!(
-                home.effect(notice.effect)?.state(),
+                worth_query_ops::OpsHome::new(&home).effect(notice.effect)?.state(),
                 EffectState::Completed,
                 "reconcile must confirm parked effect from persisted correlation even under a smaller body budget"
             );

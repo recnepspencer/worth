@@ -9,9 +9,9 @@ use crate::{write::Repeat, Acted, Draft, Error};
 impl<P: worth_query_decl::WorthProgram> Session<P> {
     /// Runs `write` as platform action `S` on `row`, on the latest head.
     #[doc(hidden)]
-    pub fn try_supply<A, S, R, E>(
+    pub(crate) fn try_supply_inner<A, S, R, E>(
         &self,
-        grant: &crate::PlatformRecordGrant<P>,
+        grant: &worth_query_runtime::PlatformRecordGrant<P>,
         row: EntityRef<A>,
         mut write: impl FnMut(&mut Draft<'_, P, S>) -> Result<R, E>,
     ) -> Result<Acted<R>, E>

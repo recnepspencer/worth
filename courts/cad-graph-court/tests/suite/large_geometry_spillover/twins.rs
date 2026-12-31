@@ -12,8 +12,10 @@ use std::sync::Arc;
 
 use worth_query_decl::{EntityId, EntityRef, InlineBytes};
 use worth_query_host::{
-    BranchId, Frame, Home, LiveStats, Pace, PageFrame, RamDisk, RamMedia, SnapshotRead, MAIN,
+    BranchId, Frame, Home, Pace, QueryPage, ReviewTarget, RowDelta, SnapshotRead, MAIN,
 };
+use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::{LiveStats, OpsConflictReviewExt, OpsLiveExt};
 
 use super::program::{
     corrupt_blobs, edit, open, principal, text, Parts, Quote, Quotes, ENGINEER, READER, WRAP_CUT,
@@ -56,16 +58,18 @@ fn twin(len: usize) -> (Observed, u64, bool) {
     branches.switch(MAIN).unwrap();
     edit(&session, |d| d.set(quote, Quote::COST, cost(0xC2, len))).unwrap();
     drop(session);
-    home.checkpoint().unwrap();
+    worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     home.close().unwrap();
     drop(home);
     let corrupted = corrupt_blobs(&disk);
     assert_eq!(corrupted > 0, len > 1 << 14, "{corrupted} chunks corrupted");
 
     let home = open(RamMedia::new(&disk));
-    let before = home.media_counters();
+    let before = worth_query_ops::OpsHome::new(&home).media_counters();
     let observed = refused(&home, (engineer, reader), quote, fork);
-    let moved = home.media_counters().since(&before);
+    let moved = worth_query_ops::OpsHome::new(&home)
+        .media_counters()
+        .since(&before);
     let pin = home.session(engineer).unwrap().pin().unwrap();
     let owner = pin.view(quote).map(|seen| seen.cost.present().is_some());
     let observed = Observed {
@@ -97,6 +101,7 @@ fn refused(
     ];
     // Revisions name their commits, whose ids hash what the reader is
     // refused; everything else of them is compared.
+    use worth_query_ops::PinnedSnapshotOpsExt;
     let revisions = pin.why_changed(quote, Quote::COST, 8);
     answers.push(format!(
         "{:?}",
@@ -106,15 +111,15 @@ fn refused(
                 .collect::<Vec<_>>()
         })
     ));
-    let review = session.branches().review(fork).unwrap();
+    let review = session
+        .branches()
+        .review(ReviewTarget::Merge(fork))
+        .unwrap();
     answers.push(format!(
-        "{:?} {:?} {} {} {:?} {:?} {:?}",
+        "{:?} {} {} {:?}",
         review.conflicts(),
-        review.field_conflicts(),
         review.fast_forward(),
         review.up_to_date(),
-        review.landed(),
-        review.landed_values(),
         review.readiness(),
     ));
     drop(pin);
@@ -126,7 +131,7 @@ fn refused(
         count.fetch_add(1, Ordering::SeqCst);
     })
     .unwrap();
-    let frame = |frame: PageFrame<Quote>| match frame {
+    let frame = |frame: Frame<QueryPage<Quote>, Vec<RowDelta<Quote>>>| match frame {
         Frame::Reset(page) => format!("reset {:?}", page.rows()),
         Frame::Delta(deltas) => format!("delta {deltas:?}"),
         Frame::Pending { until } => format!("pending {until:?}"),

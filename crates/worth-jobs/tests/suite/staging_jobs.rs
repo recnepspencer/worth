@@ -139,9 +139,10 @@ fn an_intake_whose_question_was_answered_meanwhile_never_replaces_the_answer() -
         .0;
     let (imports, imported) = std::sync::mpsc::channel();
     let (renders, rendered) = std::sync::mpsc::channel();
-    let worker = s.w.jobs.serve::<Import>(s.w.home.worker(), move |leased| {
-        imports.send(leased.lease).map_err(|_| Error::InvalidConfig)
-    })?;
+    let worker = s.w.jobs.serve::<Import>(
+        worth_query_ops::HomeWorkerBuilder::new(&s.w.home),
+        move |leased| imports.send(leased.lease).map_err(|_| Error::InvalidConfig),
+    )?;
     let worker = s.w.jobs.serve::<Render>(worker, move |leased| {
         renders.send(leased.lease).map_err(|_| Error::InvalidConfig)
     })?;

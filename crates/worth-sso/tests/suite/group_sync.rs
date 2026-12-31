@@ -26,7 +26,7 @@ fn tellers(subs: &[&str]) -> Test<(Enterprise, String)> {
         w.scim("POST", "/scim/v2/Groups", &token, group)?.status,
         201
     );
-    let g = w.identity.governance();
+    let g = worth_query_ops::OpsHome::new(&w.identity).governance();
     let group = g.find_principal(TELLERS)?.0;
     let rights = Rights::of(&[Ability::Enter, Ability::Read]);
     for (label, target) in [
@@ -48,7 +48,7 @@ fn tellers(subs: &[&str]) -> Test<(Enterprise, String)> {
 /// Whether `sub` holds what `tellers` was granted: it reads the watermark,
 /// or is refused for want of a grant.
 fn holds(w: &Enterprise, sub: &str) -> Test<bool> {
-    let g = w.identity.governance();
+    let g = worth_query_ops::OpsHome::new(&w.identity).governance();
     let who = g
         .find_principal(format!("idp:okta:sub:{sub}").as_bytes())?
         .0;
@@ -57,7 +57,7 @@ fn holds(w: &Enterprise, sub: &str) -> Test<bool> {
         .and_then(|pin| pin.query(RevocationWatermark { page: 0 }));
     match read {
         Ok(page) => Ok(page.rows().len() == 1),
-        Err(worth_query_host::Error::Authz(_)) => Ok(false),
+        Err(e) if e.kind() == worth_query_host::RefusalKind::Authz => Ok(false),
         Err(e) => Err(e.into()),
     }
 }

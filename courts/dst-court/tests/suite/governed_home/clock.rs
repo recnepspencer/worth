@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::time::Duration;
 
 use worth_query_decl::Timestamp;
-use worth_query_host::Clock;
+use worth_query_open::Clock;
 use worth_value::MonotonicInstant;
 
 pub struct SetClock {

@@ -18,7 +18,7 @@ The additional guarantees admitted_answer_holds and landed_intake_answer_holds
 compose the transport predicate with all observations since the asking write.
 Each observation is one commit since the ask and says it crossed nothing the
 question read, under both audiences: Draft::open_question and
-Core::effect_fence (crates/worth-query-host/src/write/answer/evidence.rs) walk the
+effect_fence (crates/worth-query-host/src/write/answer/evidence.rs) walk the
 answer line for it (crates/worth-relational/src/readings/answer_line.rs), and
 undo takes the newest off that line. EffectFence::check
 (crates/worth-relational/src/readings/effect_line.rs) supplies the candidate and

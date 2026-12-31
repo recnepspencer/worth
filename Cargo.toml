@@ -16,7 +16,10 @@ members = [
     "crates/worth-relational",
     "crates/worth-home",
     "crates/worth-query-settle",
+    "crates/worth-query-runtime",
     "crates/worth-query-host",
+    "crates/worth-query-open",
+    "crates/worth-query-ops",
     "crates/worth-http",
     "crates/worth-net",
     "crates/worth-sso",
@@ -55,7 +58,10 @@ worth-schema = { path = "crates/worth-schema" }
 worth-relational = { path = "crates/worth-relational" }
 worth-home = { path = "crates/worth-home" }
 worth-query-settle = { path = "crates/worth-query-settle" }
+worth-query-runtime = { path = "crates/worth-query-runtime" }
 worth-query-host = { path = "crates/worth-query-host" }
+worth-query-open = { path = "crates/worth-query-open" }
+worth-query-ops = { path = "crates/worth-query-ops" }
 worth-http = { path = "crates/worth-http", default-features = false }
 worth-net = { path = "crates/worth-net" }
 worth-sso = { path = "crates/worth-sso" }

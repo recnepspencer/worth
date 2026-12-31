@@ -2,8 +2,8 @@ use crate::{binary::bounded, Error};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE, Engine as _};
 use bytes::Bytes;
 use serde_json::Value;
+use worth_id::Domain;
 use worth_query_decl::Derivation;
-use worth_query_host::Domain;
 
 pub type WorthFrame = crate::BinaryFrame<Value>;
 pub type WorthBin = crate::BinaryCodec<Value>;

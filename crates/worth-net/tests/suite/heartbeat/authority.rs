@@ -1,5 +1,6 @@
 use super::*;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsSessionExt;
 
 #[test]
 fn authority_or_signed_deadline_loss_rejects_a_buffered_report() -> Test {
@@ -9,7 +10,7 @@ fn authority_or_signed_deadline_loss_rejects_a_buffered_report() -> Test {
         let mut stream = w.open(&mut s)?;
         stream.submit(&mut s, 1, 2, ReportStatus::Accepted)?;
         let delayed = stream.request(2, 20)?;
-        let g = w.home.governance();
+        let g = worth_query_ops::OpsHome::new(&w.home).governance();
         match change {
             "entry" => w
                 .home
@@ -65,7 +66,7 @@ fn denied_enrollment_does_not_distinguish_absence_occupancy_or_capacity() -> Tes
     denied(&mut s)?;
     assert!(matches!(
         w.home.session(w.planner)?.report(1, Health(3)),
-        Err(worth_query_host::Error::ObservationCapacity)
+        Err(ref e) if e.code() == "HOST_OBSERVATION_CAPACITY"
     ));
     w.clock.advance(Duration::from_secs(1))?;
     denied(&mut s)
@@ -80,7 +81,7 @@ fn deregistration_releases_exclusive_ownership_without_resetting_the_floor() -> 
     stream.submit(&mut server, 12, 3, ReportStatus::Accepted)?;
     assert!(matches!(
         local.report(13, Health(9)),
-        Err(worth_query_host::Error::InvalidReport)
+        Err(ref e) if e.code() == "HOST_INVALID_REPORT"
     ));
     assert_eq!(local.report(1, Load(20))?, ReportStatus::Accepted);
     stream.c.unsubscribe()?;
@@ -175,7 +176,7 @@ fn hidden_edges_do_not_revoke_an_enter_only_reporter() -> Test {
     for row in [a, b] {
         assert!(matches!(
             worker.pin()?.row(row),
-            Err(worth_query_host::Error::NotFound(_))
+            Err(ref e) if e.not_found().is_some()
         ));
     }
     let mut reply = Vec::new();
@@ -187,7 +188,7 @@ fn hidden_edges_do_not_revoke_an_enter_only_reporter() -> Test {
     );
     assert!(matches!(
         worker.report(2, Health(3)),
-        Err(worth_query_host::Error::InvalidReport)
+        Err(ref e) if e.code() == "HOST_INVALID_REPORT"
     ));
     let delayed = stream.request(2, 10)?;
     w.home.govern(|tx| {
@@ -215,7 +216,7 @@ fn enrollment_reserves_one_slot_until_release_or_registration_loss() -> Test {
     full(&w, &mut other)?;
     assert!(matches!(
         w.home.session(w.planner)?.report(1, Health(1)),
-        Err(worth_query_host::Error::ObservationCapacity)
+        Err(ref e) if e.code() == "HOST_OBSERVATION_CAPACITY"
     ));
     let replacement = w.open(&mut s)?;
     s.disconnect(old.id);
@@ -226,7 +227,9 @@ fn enrollment_reserves_one_slot_until_release_or_registration_loss() -> Test {
     other.disconnect(planner.id);
     w.clock.advance(Duration::from_secs(1))?;
     full(&w, &mut s)?;
-    w.home.governance().deactivate_principal(w.planner)?;
+    worth_query_ops::OpsHome::new(&w.home)
+        .governance()
+        .deactivate_principal(w.planner)?;
     w.open(&mut s)?.submit(&mut s, 1, 3, ReportStatus::Accepted)
 }
 
@@ -238,7 +241,7 @@ fn an_unused_reservation_cannot_outlive_its_authority() -> Test {
         let mut other = w.server(b"planner")?;
         let mut old = w.open(&mut s)?;
         let delayed = old.request(1, 7)?;
-        let g = w.home.governance();
+        let g = worth_query_ops::OpsHome::new(&w.home).governance();
         match change {
             "entry" => w
                 .home
@@ -328,7 +331,7 @@ fn reissued_entry_fences_host_delivery_and_report_admission_independently() -> T
     assert!(!old.is_current()?);
     assert!(matches!(
         old.report(1, Health(7).encode_report()?),
-        Err(worth_query_host::Error::InvalidReport)
+        Err(ref e) if e.code() == "HOST_INVALID_REPORT"
     ));
     assert_eq!(w.read()?, ObservedValue::Absent);
     assert_eq!(worker.report(1, Health(8))?, ReportStatus::Accepted);
@@ -355,7 +358,7 @@ fn delegated_group_entry_tracks_membership_and_parent_but_ignores_row_grants() -
                 .delegated_from(parent.id()),
         )
     })?;
-    w.home.govern(|tx| tx.add_member(w.worker, group))?;
+    w.home.govern(|tx| tx.set_member(w.worker, group, true))?;
     w.home
         .govern(|tx| tx.revoke(branch, worth_query_host::grant_named(b"worker")))?;
     let worker = w.home.session(w.worker)?;
@@ -370,8 +373,8 @@ fn delegated_group_entry_tracks_membership_and_parent_but_ignores_row_grants() -
         ))
     })?;
     assert!(old.is_current()?);
-    w.home.govern(|tx| tx.remove_member(w.worker, group))?;
-    w.home.govern(|tx| tx.add_member(w.worker, group))?;
+    w.home.govern(|tx| tx.set_member(w.worker, group, false))?;
+    w.home.govern(|tx| tx.set_member(w.worker, group, true))?;
     assert!(!old.is_current()?);
     let current = worker.enroll_reporter::<Health>(until)?;
     w.home.govern(|tx| tx.revoke(branch, parent.id()))?;

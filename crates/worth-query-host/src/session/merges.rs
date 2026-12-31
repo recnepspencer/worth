@@ -1,24 +1,51 @@
 //! Principal-bound merges and direct replays. A disclosed merge projection
 //! may omit disputes. Actual publication always checks the full decision.
 
-use super::{approval::Approval, branches::SessionBranches, MergeReview};
-use crate::{diagnostics::TransactionKind, home::Core, Error};
+use super::{approval::Approval, branches::SessionBranches, ConflictReview, ReviewTarget};
+use crate::{home::ApprovalReadiness, home::Core, Error};
 use worth_authz::{Ability, BranchOperation, GrantTarget};
-use worth_home::{ApprovalReadiness, Divergence, MergeOptions, Receipt, ReplayActor, ReplayAs};
+use worth_home::TransactionKind;
+use worth_home::{Divergence, MergeOptions, Receipt, ReplayActor, ReplayAs};
 use worth_id::{BranchId, BranchMergePair, CommitId, EntityId};
 use worth_merge::ApprovalDigest;
 use worth_query_decl::WorthProgram;
 use worth_relational::{Reader, Resolutions};
 
 impl<P: WorthProgram> SessionBranches<'_, P> {
-    /// Review a source on the session's branch as its principal.
-    pub fn review(&self, source: BranchId) -> Result<MergeReview<P>, Error> {
-        self.ref_transaction()?.review(source)
+    /// Review a branch merge, commit revert, or cherry-pick as this session's
+    /// principal, returning a unified [`ConflictReview`].
+    pub fn review(&self, target: ReviewTarget) -> Result<ConflictReview<P>, Error> {
+        match target {
+            ReviewTarget::Merge(source) => self.ref_transaction()?.review(source),
+            ReviewTarget::Revert(commit) => {
+                let branch = self.session.branch()?;
+                super::review::revert_review(
+                    &self.session.inner.core,
+                    self.session.inner.standing(),
+                    branch,
+                    self.session.reader(),
+                    commit,
+                )
+            }
+            ReviewTarget::CherryPick(commit) => {
+                let branch = self.session.branch()?;
+                self.require(branch, Ability::Commit)?;
+                let source = self.session.inner.source_of(branch, commit, true)?;
+                super::review::cherry_pick_review(
+                    &self.session.inner.core,
+                    self.session.inner.standing(),
+                    branch,
+                    self.session.reader(),
+                    source,
+                    commit,
+                )
+            }
+        }
     }
     /// Judge another lander against this review's choices and the disclosed authors.
-    pub fn readiness_for(
+    pub(crate) fn readiness_for_inner(
         &self,
-        review: &MergeReview<P>,
+        review: &ConflictReview<P>,
         lander: EntityId,
     ) -> Result<ApprovalReadiness, Error> {
         Ok(self.ref_transaction()?.evaluate(review, lander)?.readiness)
@@ -34,10 +61,27 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
     }
     /// Replace your draft on these exact heads and continue with the
     /// returned review. The saved handles include every answered round.
+    #[inline]
     pub fn save_merge_review_choices(
         &self,
-        review: &MergeReview<P>,
-    ) -> Result<MergeReview<P>, Error> {
+        review: &ConflictReview<P>,
+    ) -> Result<ConflictReview<P>, Error> {
+        self.save_merge_review_choices_inner(review)
+    }
+
+    /// Resume only at the saved heads and under today's disclosure.
+    #[inline]
+    pub fn resume_merge_review(
+        &self,
+        source: BranchId,
+    ) -> Result<Option<ConflictReview<P>>, Error> {
+        self.resume_merge_review_inner(source)
+    }
+
+    pub(crate) fn save_merge_review_choices_inner(
+        &self,
+        review: &ConflictReview<P>,
+    ) -> Result<ConflictReview<P>, Error> {
         let refs = self.ref_transaction()?;
         let reader = self.session.reader();
         let plan = refs.evaluate(review, reader.principal())?;
@@ -53,16 +97,21 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
             ([into, from], plan.digest()),
             &self.core().review_work(),
         )?;
-        super::review::review(
+        let state = super::review::merge_review(
             &self.session.inner.core,
             reader,
+            self.intent.clone(),
             &plan.choices,
             Default::default(),
             reviewed,
-        )
+        )?;
+        Ok(super::review::wrap_merge(state))
     }
     /// Resume only at the saved heads and under today's disclosure.
-    pub fn resume_merge_review(&self, source: BranchId) -> Result<Option<MergeReview<P>>, Error> {
+    pub(crate) fn resume_merge_review_inner(
+        &self,
+        source: BranchId,
+    ) -> Result<Option<ConflictReview<P>>, Error> {
         saved_review(
             &self.session.inner.core,
             self.session.reader(),
@@ -72,7 +121,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
         )
     }
     /// Forget your own choices even after access to the source has lapsed.
-    pub fn discard_merge_review(&self, source: BranchId) -> Result<(), Error> {
+    pub(crate) fn discard_merge_review_inner(&self, source: BranchId) -> Result<(), Error> {
         self.core().require_open()?;
         let target = self.session.branch()?;
         self.core()
@@ -108,7 +157,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
     }
     /// Reapplies a merge in this branch's history, including its redo tip.
     #[inline]
-    pub fn reapply_undone_merge(&self, commit: CommitId) -> Result<Receipt, Error> {
+    pub(crate) fn reapply_undone_merge_inner(&self, commit: CommitId) -> Result<Receipt, Error> {
         self.session.inner.replay(TransactionKind::Merge, commit)
     }
 }
@@ -216,7 +265,7 @@ pub(super) fn land(
     let approver = match approval {
         None => None,
         Some(approval)
-            if matches!(approval.subject, crate::ApprovalSubject::BranchSource {target:t,source:s,..} if t==target && s==source)
+            if matches!(approval.subject, worth_authz::ApprovalSubject::BranchSource {target:t,source:s,..} if t==target && s==source)
                 && expected == Some(approval.digest) =>
         {
             Some(approval.approver)
@@ -266,7 +315,7 @@ pub(super) fn require_review(
     core.require(source, reader, Ability::Enter)
 }
 
-pub(super) fn divergence(
+pub(crate) fn divergence(
     core: &Core,
     reader: Reader,
     branch: BranchId,
@@ -283,13 +332,13 @@ pub(super) fn divergence(
     })
 }
 
-pub(super) fn saved_review<P: WorthProgram>(
+pub(crate) fn saved_review<P: WorthProgram>(
     core: &std::sync::Arc<Core>,
     reader: Reader,
     target: BranchId,
     source: BranchId,
     intent: &crate::BranchIntent,
-) -> Result<Option<MergeReview<P>>, Error> {
+) -> Result<Option<ConflictReview<P>>, Error> {
     require_review(core, reader, target, source)?;
     let pair = BranchMergePair { target, source };
     let work = core.review_work();
@@ -298,12 +347,14 @@ pub(super) fn saved_review<P: WorthProgram>(
     else {
         return Ok(None);
     };
-    super::review::review(
+    super::review::merge_review(
         core,
         reader,
+        intent.clone(),
         &choices,
         Default::default(),
         (landing, readiness),
     )
+    .map(super::review::wrap_merge)
     .map(Some)
 }

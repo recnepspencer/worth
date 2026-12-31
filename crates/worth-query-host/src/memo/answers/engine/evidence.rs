@@ -58,7 +58,14 @@ pub(in crate::read::answers) fn given(
             };
             let request = match engine.request(&(*recipe, question.clone())) {
                 Ok(request) => request,
-                Err(Error::Undeclared { .. }) => return Ok((None, None)),
+                Err(ref e)
+                    if matches!(
+                        worth_query_runtime::error_inner(e),
+                        worth_query_runtime::ErrorInner::Undeclared { .. }
+                    ) =>
+                {
+                    return Ok((None, None))
+                }
                 Err(error) => return Err(error.into()),
             };
             let (settled, lead) = match engine.settle(at, request, None, left) {
@@ -71,7 +78,7 @@ pub(in crate::read::answers) fn given(
             engine.deliver(lead, &settled);
             if !settled.covered {
                 // Nothing would tell when it stops holding.
-                return Err(Error::ObservationUnavailable.into());
+                return Err(Error::observation_unavailable().into());
             }
             if settled.digest != *answer_digest {
                 return Ok((None, None));

@@ -10,7 +10,7 @@ when starting or carrying a claim. Mutants drop the ticket or the question. The 
 jobVector in ShownSnapshot exercises supersession and completion.
 Unmodeled Rust paths: allocation, worker scheduling, timeouts, cancellation timing.
 Rust witnesses:
-  crates/worth-query-host/tests/suite/display_question.rs::edit_while_screening
+  crates/worth-query-open/tests/suite/display_question.rs::edit_while_screening
 -/
 namespace DisplayQuestion
 

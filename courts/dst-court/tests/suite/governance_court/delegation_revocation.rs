@@ -13,9 +13,8 @@ use std::time::Duration;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::{Ability, BranchProtection, EntityId, Rights, Timestamp};
-use worth_query_host::{
-    Acted, Approval, Error, Grant, GrantTarget, Home, RamDisk, Run, Session, MAIN,
-};
+use worth_query_host::{Acted, Approval, Grant, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_open::RamDisk;
 
 use super::super::governed_home::{
     self, administer, administrator, allow, enter, Edit, Gov, Item, SetClock, OPEN, START,
@@ -73,12 +72,12 @@ fn propose(seed: u64, trace: &mut Trace) {
     trace.op(0, format!("a chain {depth} deep, {lapse:?}"));
     let mut proposal = Proposal::create(depth);
     let plan = (proposal.on(proposal.merger).branches())
-        .review(proposal.feature)
+        .review(worth_query_host::ReviewTarget::Merge(proposal.feature))
         .expect("previews");
-    let digest = plan.digest();
+    let digest = plan.digest().expect("merge digest");
     let approver = proposal.chain.last().expect("a chain").0;
     let approval = (proposal.on(approver).branches())
-        .approve(plan.proposal())
+        .approve(plan.proposal().expect("merge proposal"))
         .expect("the chain's end approves");
     proposal.lapse(lapse);
     let merger = proposal.on(proposal.merger);
@@ -91,9 +90,10 @@ fn propose(seed: u64, trace: &mut Trace) {
         merged.as_ref().map(drop).map_err(|error| error.spec().code)
     ));
     let replanned = (merger.branches())
-        .review(proposal.feature)
+        .review(worth_query_host::ReviewTarget::Merge(proposal.feature))
         .expect("previews")
-        .digest();
+        .digest()
+        .expect("replanned digest");
     match lapse {
         Lapse::Standing => {
             merged.expect("a standing proposal lands");
@@ -106,7 +106,10 @@ fn propose(seed: u64, trace: &mut Trace) {
             assert_ne!(replanned, digest, "the moved target changed the plan");
         }
         Lapse::Revoked { .. } | Lapse::Expired { .. } => {
-            assert!(matches!(merged, Err(Error::Authz(_))), "{merged:?}");
+            assert!(
+                matches!(merged, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
+                "{merged:?}"
+            );
             assert_eq!(
                 merger.pin().expect("pins").commit(),
                 head,
@@ -116,7 +119,10 @@ fn propose(seed: u64, trace: &mut Trace) {
                 replanned, digest,
                 "the plan is unchanged: the approval was refused"
             );
-            let reapproved = proposal.on(approver).branches().approve(plan.proposal());
+            let reapproved = proposal
+                .on(approver)
+                .branches()
+                .approve(plan.proposal().expect("merge proposal"));
             assert!(reapproved.is_err(), "the lapsed chain's end approves again");
             standing_approval_lands(&proposal, &merger, &plan);
         }
@@ -127,9 +133,9 @@ fn propose(seed: u64, trace: &mut Trace) {
 fn standing_approval_lands(
     proposal: &Proposal,
     merger: &Session<Gov>,
-    plan: &worth_query_host::MergeReview<Gov>,
+    plan: &worth_query_host::ConflictReview<Gov>,
 ) {
-    let digest = plan.digest();
+    let digest = plan.digest().expect("merge digest");
     let backup = governed_home::register(proposal.home(), "backup");
     enter(proposal.home(), backup, MAIN);
     enter(proposal.home(), backup, proposal.feature);
@@ -142,7 +148,7 @@ fn standing_approval_lands(
         GrantTarget::Branch(MAIN),
     );
     let approval: Approval = (proposal.on(backup).branches())
-        .approve(plan.proposal())
+        .approve(plan.proposal().expect("merge proposal"))
         .expect("a standing approver approves");
     (merger.branches())
         .merge_branch(proposal.feature, Some(digest), Some(&approval))
@@ -165,7 +171,8 @@ impl Proposal {
         let home = governed_home::open(&disk, &clock);
         let admin = administrator(&home, MAIN);
         let protection = BranchProtection::open().require_distinct_approver();
-        home.governance()
+        worth_query_ops::OpsHome::new(&home)
+            .governance()
             .protect(MAIN, protection)
             .expect("protects main");
         let feature = (home.session(admin).expect("a session").branches())

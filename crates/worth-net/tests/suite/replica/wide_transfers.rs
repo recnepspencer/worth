@@ -8,9 +8,9 @@ use worth_query_decl::{
     worth_program, Ability, BlobField, BranchAuthorization, EntityId, RebacPolicy, Rights,
     ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{
-    CommitId, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
-    RamMedia, ReadReplica, ReplicaSite, Run, MAIN,
+use worth_query_host::{CommitId, Grant, GrantTarget, Home, HomeId, Run, MAIN};
+use worth_query_open::{
+    CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia, ReadReplica, ReplicaSite,
 };
 
 const HOME: HomeId = HomeId::from_bytes([1; 16]);
@@ -83,7 +83,9 @@ struct World {
 }
 impl World {
     fn new(server: &Keys, client: &Keys) -> Test<Self> {
-        let (home, _) = Home::<Sheets>::open(RamMedia::new(&RamDisk::new()), config())?;
+        let (home, _) =
+            worth_query_open::HomeBuilder::<Sheets>::new(RamMedia::new(&RamDisk::new()), config())
+                .open()?;
         let author = home.govern(|tx| tx.set_principal(b"author", true))?.0;
         let peer = home.govern(|tx| tx.set_principal(b"peer", true))?.0;
         let ability = Operations::Replicate.ability();
@@ -130,7 +132,7 @@ impl World {
     /// Commits one sheet whose drawing holds `bytes`, in a single commit.
     fn draw(&self, number: u64, bytes: &[u8]) -> Test<CommitId> {
         let session = self.home.session(self.author)?;
-        let mut writer = session.blob_writer()?;
+        let mut writer = session.upload_blob()?;
         for chunk in bytes.chunks(MIB) {
             writer.push(chunk)?;
         }
@@ -215,7 +217,7 @@ fn wide_base_and_extension_resume_across_a_dropped_connection() -> Test {
     let (server, client) = (Keys::new()?, Keys::new()?);
     let w = World::new(&server, &client)?;
     let head = w.draw(1, &noise(WIDE, 1))?;
-    let r = Home::<Sheets>::builder(RamMedia::new(&RamDisk::new()), config())
+    let r = worth_query_open::HomeBuilder::<Sheets>::new(RamMedia::new(&RamDisk::new()), config())
         .open_replica(w.site.clone())?;
     // Frames one whole base needs; a resumed transfer sends fewer.
     let whole = WIDE / MAX_FRAME_BYTES;

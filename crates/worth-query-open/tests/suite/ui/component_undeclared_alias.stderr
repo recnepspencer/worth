@@ -1,0 +1,33 @@
+error[E0277]: `Store` does not declare `Alias` as `worth_query_decl::Entity`
+  --> tests/suite/ui/component_undeclared_alias.rs:26:43
+   |
+26 |     let _ = pin.component::<Alias>(alias, &[], 1, 0);
+   |                 ---------                 ^^^ not declared as `worth_query_decl::Entity` by this scope
+   |                 |
+   |                 required by a bound introduced by this call
+   |
+help: the trait `worth_query_decl::__macro::ListedIn<Store, worth_query_decl::Entity>` is not implemented for `Alias`
+  --> tests/suite/ui/component_undeclared_alias.rs:13:1
+   |
+13 | pub struct Alias {
+   | ^^^^^^^^^^^^^^^^
+   = note: list `Alias` as `worth_query_decl::Entity` directly or include its part
+help: the trait `worth_query_decl::__macro::ListedIn<Store, worth_query_decl::Entity>` is implemented for `Part`
+  --> tests/suite/ui/component_undeclared_alias.rs:17:1
+   |
+17 | / worth_program! {
+18 | |     pub struct Store;
+19 | |     name: "fence.store",
+20 | |     entities: [Part],
+   | |___________________^
+   = note: required for `Store` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::Entity, Alias>`
+   = note: required for `Store` to implement `Declares<worth_query_decl::Entity, Alias>`
+note: required by a bound in `worth_query_ops::PinnedSnapshotOpsExt::component`
+  --> $WORKSPACE/crates/worth-query-ops/src/ext/read_ops.rs
+   |
+   |     fn component<E: WorthEntity>(
+   |        --------- required by a bound in this associated function
+...
+   |         P: Declares<Entity, E>;
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `PinnedSnapshotOpsExt::component`
+   = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)

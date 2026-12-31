@@ -161,7 +161,9 @@ fn profile(distinct: bool, multi: bool, budget: i64) -> Test {
     });
     result?;
     assert_eq!(
-        w.home.census()?.live_subscriptions,
+        worth_query_ops::OpsHome::new(&w.home)
+            .census()?
+            .live_subscriptions,
         1 + u64::try_from(principals.len())?
     );
     let n = i64::from(N);

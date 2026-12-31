@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_host::SnapshotRead;
+use worth_query_ops::{OpsReadExt, PairQuery};
 
 #[test]
 fn four_supplier_cad_assembly_isolates_pair_settlement_and_disclosure_across_checkpoint() {
@@ -67,7 +67,9 @@ fn four_supplier_cad_assembly_isolates_pair_settlement_and_disclosure_across_che
     let (cold_users, (cold_anchor, cold_parts)) = setup(&cold_home);
     assert_eq!((warm_anchor, warm_parts), (cold_anchor, cold_parts));
 
-    cold_home.checkpoint().unwrap();
+    worth_query_ops::OpsHome::new(&cold_home)
+        .checkpoint()
+        .unwrap();
     cold_home.close().unwrap();
     drop(cold_home);
     let cold_home = open_cad_pairs(&cold_disk, &cold_trace);
@@ -75,8 +77,12 @@ fn four_supplier_cad_assembly_isolates_pair_settlement_and_disclosure_across_che
     warm_trace.take();
     cold_trace.take();
 
-    let warm_before = warm_home.diagnostics().pair_stats::<CheckFit>();
-    let cold_before = cold_home.diagnostics().pair_stats::<CheckFit>();
+    let warm_before = worth_query_ops::OpsHome::new(&warm_home)
+        .diagnostics()
+        .pair_stats::<CheckFit>();
+    let cold_before = worth_query_ops::OpsHome::new(&cold_home)
+        .diagnostics()
+        .pair_stats::<CheckFit>();
     for (home, int_id, parts) in [
         (&warm_home, warm_users[3], warm_parts),
         (&cold_home, cold_users[3], cold_parts),
@@ -89,8 +95,12 @@ fn four_supplier_cad_assembly_isolates_pair_settlement_and_disclosure_across_che
         .unwrap();
     }
 
-    let warm_after = warm_home.diagnostics().pair_stats::<CheckFit>();
-    let cold_after = cold_home.diagnostics().pair_stats::<CheckFit>();
+    let warm_after = worth_query_ops::OpsHome::new(&warm_home)
+        .diagnostics()
+        .pair_stats::<CheckFit>();
+    let cold_after = worth_query_ops::OpsHome::new(&cold_home)
+        .diagnostics()
+        .pair_stats::<CheckFit>();
     assert_eq!(
         warm_trace.take().0,
         vec![(warm_anchor.id(), warm_parts[2].id())]
@@ -115,12 +125,12 @@ fn four_supplier_cad_assembly_isolates_pair_settlement_and_disclosure_across_che
             let view = |who: EntityId| {
                 let pin = home.session(who).unwrap().pin().unwrap();
                 let mut rows: Vec<_> = pin
-                    .pairs_of::<CheckFit>(anchor)
+                    .pairs::<CheckFit>(PairQuery::Left(anchor))
                     .unwrap()
                     .complete()
                     .unwrap()
                     .into_iter()
-                    .map(|row| {
+                    .map(|(_, row)| {
                         (
                             present(row.value(FitCheck::RIGHT).unwrap()).id(),
                             present(row.value(FitCheck::MARGIN_UM).unwrap()),

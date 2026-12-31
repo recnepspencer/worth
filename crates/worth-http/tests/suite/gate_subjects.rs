@@ -1,6 +1,6 @@
 //! Compare whole HTTP answers, including status, headers and encoded id.
 use super::bank::{
-    open, request, step, Auth, Bank, Customer, Json, Test, Update, HIDDEN, MAIN_SCOPE,
+    open, request, step, Auth, Bank, Customer, Deposit, Json, Test, Update, HIDDEN, MAIN_SCOPE,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use worth_http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
@@ -47,7 +47,7 @@ fn visible() -> EntityRef<Customer> {
 
 fn reply(count: usize, number: i64) -> Test<Vec<u8>> {
     let world = open()?;
-    let g = world.home.governance();
+    let g = worth_query_ops::OpsHome::new(&world.home).governance();
     let policy = g.protection(MAIN)?;
     g.protect(MAIN, BranchProtection::open())?;
     let keys: Vec<_> = (0_u32..1000)
@@ -71,9 +71,14 @@ fn reply(count: usize, number: i64) -> Test<Vec<u8>> {
     }
     g.protect(MAIN, policy)?;
     let mut routes = WorthHttpRouter::<Bank>::new();
-    routes.action::<Update, Json>("/number", |d, &number| {
-        d.insert_keyed(b"visible", Customer { number })?;
-        Ok(number)
+    routes.action::<Deposit, Json>("/number", |d, input| {
+        d.insert_keyed(
+            b"visible",
+            Customer {
+                number: input.amount,
+            },
+        )?;
+        Ok(input.amount)
     })?;
     let server = WorthHttpServer::new(world.home.clone(), routes, Auth, HttpLimits::default())?;
     let mut reactor = server.reactor()?;

@@ -1,6 +1,12 @@
 {
-  "imports": ["SettleBoundary", "ChildCutoff", "FieldSelection", "DynamicReads", "PostureSoundness", "CacheRefinement", "Tier1Exposure", "WatermarkIdempotency", "HistoryInterleaving", "GestureAndWorkIsolation", "RefusalNonInterference", "Governance", "AuditProjection", "ReplayAuthority", "ClassOwnerProjection", "WitnessProjection", "ReadingFrontier", "ReadingDisclosure"],
+  "imports": ["OpenAndOpsBoundary", "SettleBoundary", "ChildCutoff", "FieldSelection", "DynamicReads", "PostureSoundness", "CacheRefinement", "Tier1Exposure", "WatermarkIdempotency", "HistoryInterleaving", "GestureAndWorkIsolation", "RefusalNonInterference", "Governance", "AuditProjection", "ReplayAuthority", "ClassOwnerProjection", "WitnessProjection", "ReadingFrontier", "ReadingDisclosure"],
   "theorems": [
+    {"name": "OpenAndOpsBoundary.prefixVector", "type": "open OpenAndOpsBoundary in [accepts true true (.child false true), accepts true true (.child true false), accepts true true (.child true true)].map Bool.toNat = prefixObservations"},
+    {"name": "OpenAndOpsBoundary.onlyAdmitted", "type": "open OpenAndOpsBoundary in ∀ c b s, accepts c b s = true → c = true ∧ b = true ∧ (s = .primary ∨ s = .child true true)"},
+    {"name": "OpenAndOpsBoundary.exclusive", "type": "open OpenAndOpsBoundary in ∀ s fixed a b, (take s fixed a).2 = true → s = none ∧ fixed = false ∧ take (take s fixed a).1 false b = (some a, false)"},
+    {"name": "OpenAndOpsBoundary.preciseDrop", "type": "open OpenAndOpsBoundary in ∀ a b, release (some a) b = (if a = b then none else some a)"},
+    {"name": "OpenAndOpsBoundary.durableDispatch", "type": "open OpenAndOpsBoundary in ∀ d g r, dispatch (claim .pending d g) r = true ↔ d = true ∧ g = r"},
+    {"name": "OpenAndOpsBoundary.boundaryVector", "type": "open OpenAndOpsBoundary in let first := take none false 1; let second := take first.1 false 2; [accepts true false .primary, accepts true true .primary, first.2, second.2, (take (release second.1 1) false 2).2, dispatch .pending 1, dispatch (claim .pending true 1) 1, dispatch .completed 1].map Bool.toNat = observations"},
     {"name": "SettleBoundary.preserves_admission", "type": "open SettleBoundary in ∀ c e g p s i, finish c e g p s = some i → c = true ∧ e = true ∧ i.policy = g p ∧ i.scope = s"},
     {"name": "SettleBoundary.no_escape", "type": "open SettleBoundary in ∀ c e g p s i, finish c e g p s = some i → ∀ h caught, observe i s h true caught = (false, false)"},
     {"name": "SettleBoundary.captured_reads", "type": "open SettleBoundary in [(observe ⟨7,3⟩ 3 false false false).1, (observe ⟨7,3⟩ 3 false true true).2, (observe ⟨7,3⟩ 3 true true true).2, (observe ⟨7,3⟩ 3 true false false).1] = readVector"},

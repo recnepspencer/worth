@@ -1,5 +1,5 @@
 use super::*;
-
+use worth_query_host::{Resolution, ReviewTarget};
 fn stale<T>(answer: Result<T, Error>) {
     assert!(matches!(answer, Err(ref e) if e.kind() == RefusalKind::Stale));
 }
@@ -14,32 +14,36 @@ fn only_the_issuing_review_actor_and_exact_heads_can_use_choices() -> Test {
     let source = b.create("supplier")?;
     quantity(&actor, source, 1, 7)?;
     quantity(&actor, MAIN, 1, 4)?;
-    let review = b.review(source)?;
-    let mut res = review.clone();
-    let [field] = review.field_conflicts() else {
+    let review = b.review(ReviewTarget::Merge(source))?;
+    let mut res = review.clone_merge()?;
+    let [field] = review.conflicts() else {
         return Err("one conflict".into());
     };
-    stale(res.choose_edge(review.conflicts().first().ok_or("missing")?, Side::Target));
-    res.choose(field, Side::Source)?;
-    let digest = res.clone().refresh()?.0.digest();
-    let mut other = b.review(source)?;
-    stale(other.choose(field, Side::Target));
+    res.resolve(field, Side::Source)?;
+    let mut refreshed = res.clone_merge()?;
+    refreshed.refresh()?;
+    let digest = refreshed.digest()?;
+    let mut other = b.review(ReviewTarget::Merge(source))?;
+    stale(other.resolve(field, Side::Target));
     let foreign = peer.branches();
     stale(foreign.save_merge_review_choices(&res));
-    stale(foreign.ref_transaction()?.land(res.clone(), None));
+    stale(foreign.ref_transaction()?.land(res.clone_merge()?, None));
     let tagged = b
         .ref_transaction()?
         .tag(1, None, worth_query_decl::RefOrigin::LandedCommit);
-    stale(tagged.land(res.clone(), None));
+    stale(tagged.land(res.clone_merge()?, None));
     let saved = b.save_merge_review_choices(&res)?;
     stale(saved.chosen(field));
     let resumed = b.resume_merge_review(source)?.ok_or("missing draft")?;
     for current in [&saved, &resumed] {
-        let [question] = current.field_conflicts() else {
+        let [question] = current.conflicts() else {
             return Err("one saved question".into());
         };
-        assert_eq!(current.chosen(question)?, Some(Side::Source));
-        assert_eq!(current.digest(), digest);
+        assert_eq!(
+            current.chosen(question)?,
+            Some(Resolution::Side(Side::Source))
+        );
+        assert_eq!(current.digest()?, digest);
     }
     assert!(foreign.resume_merge_review(source)?.is_none());
     let changed = actor.branches().governed(
@@ -54,7 +58,7 @@ fn only_the_issuing_review_actor_and_exact_heads_can_use_choices() -> Test {
     stale(res.with_candidate(|_| Ok(())));
     stale(b.save_merge_review_choices(&res));
     stale(b.resume_merge_review(source));
-    stale(b.ref_transaction()?.land(res.clone(), None));
+    stale(b.ref_transaction()?.land(res.clone_merge()?, None));
     Ok(())
 }
 
@@ -65,7 +69,7 @@ fn revocation_during_inspection_withholds_the_answer() -> Test {
     draft(&actor)?;
     let source = actor.branches().create("supplier")?;
     quantity(&actor, source, 1, 7)?;
-    let review = actor.branches().review(source)?;
+    let review = actor.branches().review(ReviewTarget::Merge(source))?;
     let result = review.with_candidate(|p| {
         let line = p.row(line_ref(1, 1))?;
         home.govern(|tx| {
@@ -78,7 +82,7 @@ fn revocation_during_inspection_withholds_the_answer() -> Test {
         })?;
         Ok(line.quantity)
     });
-    assert!(matches!(result, Err(Error::ReleaseUnavailable)));
+    assert!(matches!(result, Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE"));
     Ok(())
 }
 
@@ -105,11 +109,11 @@ fn price_review_with_moving_target() -> Test {
         };
         price(proposal, 12)?;
         price(target, 14)?;
-        let mut review = branches.review(proposal)?;
-        let conflicts = review.field_conflicts().to_vec();
+        let mut review = branches.review(ReviewTarget::Merge(proposal))?;
+        let conflicts = review.conflicts().to_vec();
         assert_eq!(conflicts.len(), 2);
         for conflict in conflicts {
-            review.choose(&conflict, Side::Target)?;
+            review.resolve(&conflict, Side::Target)?;
         }
         assert_eq!(
             review.with_candidate(|p| Ok(p.row(line)?.unit_price_cents))?,
@@ -120,18 +124,18 @@ fn price_review_with_moving_target() -> Test {
         let LandingOutcome::NotReady {
             review: mut next,
             reopened,
-        } = branches.land(review, None)?
+        } = review.commit(None, None)?
         else {
             return Err("a stale review moved the target".into());
         };
         assert_eq!(reviewer.pin()?.commit(), moved);
-        assert_eq!(reopened.fields.len(), 2);
-        for conflict in reopened.fields {
+        assert_eq!(reopened.len(), 2);
+        for conflict in reopened {
             assert_eq!(next.chosen(&conflict)?, None);
-            next.choose(&conflict, Side::Source)?;
+            next.resolve(&conflict, Side::Source)?;
         }
         assert!(matches!(
-            branches.land(next, None)?,
+            next.commit(None, None)?,
             LandingOutcome::Landed { .. }
         ));
         let row = reviewer.pin()?.row(line)?;

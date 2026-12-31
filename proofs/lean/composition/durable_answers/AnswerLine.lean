@@ -22,7 +22,7 @@ Assumptions:
   A checked place names this exact prefix and disclosure. Home::answer_standing
   in crates/worth-home/src/memo.rs samples the authority clock at the end.
 Rust witnesses:
-  crates/worth-query-host/tests/suite/answer_line/history_evidence.rs::persisted_lines_match_the_lean_vector.
+  crates/worth-query-open/tests/suite/answer_line/history_evidence.rs::persisted_lines_match_the_lean_vector.
 Unmodeled Rust paths: page decoding, recovery, authority and recipe validation,
 work refusal, memo storage and acquisition of the earliest disclosed deadline.
 -/

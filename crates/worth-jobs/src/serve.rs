@@ -10,7 +10,9 @@ use crate::record::RunState;
 use std::sync::Arc;
 
 use worth_query_decl::{Declares, Effect, EntityId, QuestionOf};
-use worth_query_host::{Dispatch, DriverOutcome, HomeWorkerBuilder, Probe, ReconcileOutcome};
+use worth_query_ops::{
+    Dispatch, DriverOutcome, HomeWorkerBuilder, OpsHome, Probe, ReconcileOutcome,
+};
 
 use crate::host::Inner;
 use crate::lease::LeaseTerms;
@@ -92,7 +94,7 @@ fn dispatch<P: JobProgram, J: WorthJob>(
     let generation = send.attempt().generation();
     let effect = send.pin().effect();
     let job = message.job();
-    let record = inner.home.effect(effect)?;
+    let record = OpsHome::new(&inner.home).effect(effect)?;
     let inputs = record.intent().payload.inputs();
     if !inner
         .run(job)?
@@ -117,7 +119,7 @@ fn dispatch<P: JobProgram, J: WorthJob>(
     let agent = inner.run(job)?.authority()?.agent();
     let lease = LeaseTerms {
         home: inner.home.home_id(),
-        epoch: inner.home.recovery_epoch(),
+        epoch: OpsHome::new(&inner.home).recovery_epoch(),
         origin: send.origin(),
         effect,
         generation,

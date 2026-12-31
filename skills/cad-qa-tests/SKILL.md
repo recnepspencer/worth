@@ -122,7 +122,7 @@ until it ships. Never simulate the missing guarantee in a fixture.
    dependency and verify the changed geometry and reuse of independent
    results. Reject process-local caches and read-path `Author` commits.
 2. **Incremental edits and branches.** Check the affected objects for
-   `diff_from`, `edit_delta` and `MergeReview::landed()`, including removals
+   `diff_from`, `edit_delta` and `ConflictReview::with_candidate`, including removals
    and unresolved conflicts. Reject whole-workspace `partition::<T>` rebuilds.
 3. **Derived updates.** Exercise derived producers in coarse `Stage::Dag`
    transactions. Verify dependent geometry updates together and refusal

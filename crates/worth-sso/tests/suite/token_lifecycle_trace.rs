@@ -7,7 +7,7 @@
 //! `WORTH_BLESS_TRACES=1` to rewrite it after an intended change.
 use super::{fixture::*, restore::*};
 use std::{sync::Arc, time::Duration};
-use worth_query_host::{LaterAuthority, ManualClock};
+use worth_query_open::{LaterAuthority, ManualClock};
 use worth_sso::*;
 
 const TRACE: &str = include_str!("../../../../proofs/quint/sso/token_lifecycle.itf.json");

@@ -6,9 +6,11 @@
 
 use dst_court::Rng;
 use worth_query_decl::Timestamp;
-use worth_query_host::{
-    Acted, Clock, Dispatch, Draft, DriverOutcome, EffectDriver, EffectIntent, EffectState, Error,
-    Inbound, PreparedPreview, Probe, ReconcileOutcome, Run, RunKey,
+use worth_query_host::{Acted, Draft, Error, PreparedPreview, Run, RunKey};
+use worth_query_open::Clock;
+use worth_query_ops::EffectState;
+use worth_query_ops::{
+    Dispatch, DriverOutcome, EffectDriver, EffectIntent, Inbound, Probe, ReconcileOutcome,
 };
 
 use super::ops::Answer;
@@ -113,7 +115,9 @@ pub fn run(world: &World, plan: &Plan, run: &KeyRun) -> Answer {
         .is_some_and(|issued| plan.watermark.is_some_and(|mark| issued < mark));
     let retry = matches!(run, KeyRun::Retry(_));
     match (outcome, retired, retry) {
-        (Err(Error::IdempotencyUnknown { .. }), true, _) => Answer::Refused("HOST_IDEMPOTENCY_UNKNOWN"),
+        (Err(ref e), true, _) if e.code() == "HOST_IDEMPOTENCY_UNKNOWN" => {
+            Answer::Refused("HOST_IDEMPOTENCY_UNKNOWN")
+        }
         (Ok(Acted::Replayed { .. }), false, true) => Answer::Note("replayed".into()),
         (Ok(Acted::Executed(doc, _)), false, false) => Answer::Doc(doc),
         (other, retired, retry) => panic!(
@@ -153,8 +157,12 @@ impl EffectDriver for Provider {
 pub fn drive(world: &World, (plan, twin): (&Plan, usize), effect: usize, choice: u8) -> Answer {
     let ledger = &world.home;
     if choice < 2 {
-        let due = ledger.due_effects(1).expect("due");
-        let report = ledger.drive_effects(&Provider(choice), 1).expect("drive");
+        let due = worth_query_ops::OpsHome::new(ledger)
+            .due_effects(1)
+            .expect("due");
+        let report = worth_query_ops::OpsHome::new(ledger)
+            .drive_effects(&Provider(choice), 1)
+            .expect("drive");
         if report.dispatched == 1 {
             return Answer::Effect(due[0].id());
         }
@@ -168,15 +176,23 @@ pub fn drive(world: &World, (plan, twin): (&Plan, usize), effect: usize, choice:
         3 => ReconcileOutcome::ProvenNotExecuted,
         _ => ReconcileOutcome::StillUncertain,
     };
-    let before = ledger.effect(id).expect("an effect").state();
-    let key = ledger
+    let before = worth_query_ops::OpsHome::new(ledger)
+        .effect(id)
+        .expect("an effect")
+        .state();
+    let key = worth_query_ops::OpsHome::new(ledger)
         .effect(id)
         .expect("intent")
         .intent()
         .key(super::program::HOME);
-    let pin = ledger.effect_pin(id, &key).expect("pin");
-    let answered = ledger.report_effect(pin, report);
-    let after = ledger.effect(id).expect("an effect").state();
+    let pin = worth_query_ops::OpsHome::new(ledger)
+        .effect_pin(id, &key)
+        .expect("pin");
+    let answered = worth_query_ops::OpsHome::new(ledger).report_effect(pin, report);
+    let after = worth_query_ops::OpsHome::new(ledger)
+        .effect(id)
+        .expect("an effect")
+        .state();
     if report == ReconcileOutcome::StillUncertain && before != EffectState::Pending {
         assert_ne!(
             after,

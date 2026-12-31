@@ -14,7 +14,7 @@ use bytes::Bytes;
 use http::{HeaderMap, HeaderName, HeaderValue};
 use worth_query_decl::WorthEffect;
 use worth_query_decl::{Declares, Derivation, Effect};
-use worth_query_host::{
+use worth_query_ops::{
     Dispatch, DriverOutcome, HomeWorkerBuilder, IdempotencyKey, ReconcileOutcome,
 };
 use worth_sso::HybridSigningKey;

@@ -5,6 +5,8 @@ use super::hidden::Hidden;
 use super::program::Docs;
 use super::{ops, run, simulate, Answer, Op, Plan, Tally, Trace, World};
 use worth_query_host::SnapshotRead;
+use worth_query_ops::OpsConflictReviewExt;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 #[test]
 fn merge_after_revert_preserves_twin_observations() {
@@ -251,14 +253,21 @@ fn merging_a_reverted_edge_adopts_its_epoch_only_on_fast_forward() {
     edit_hidden(&mut twins, &plan, Hidden::Unbook { amount: 16 });
     assert_docs(&twins, 0, 0);
     for (twin, world) in twins.iter_mut().enumerate() {
+        use worth_query_ops::OpsReadExt;
+        let before_review = world.editor.pin().expect("before");
         let review = world
             .editor
             .branches()
-            .review(plan.feature(twin).expect("forked"))
+            .review(worth_query_host::ReviewTarget::Merge(
+                plan.feature(twin).expect("forked"),
+            ))
             .expect("preview");
         let fast_forward = twin == 0;
         assert_eq!(review.fast_forward(), fast_forward);
-        assert_eq!(review.landed_edges(), Some(&[][..]));
+        assert!(review
+            .with_candidate(|p| p.edge_diff_from(&before_review))
+            .expect("edges")
+            .is_empty());
         let posture = |world: &World| {
             world
                 .alice

@@ -7,7 +7,7 @@ policy as its clippy.toml and `disallowed_methods = "deny"`, three times:
   lawful    calls neighbouring, allowed methods, and
             names a scope -> clippy passes
   aliased   each policy path, called through a `use .. as` rename
-            (`use worth_query_host::ScopeKey as Sk; Sk::__from_raw_storage(1)`)
+            (`use worth_query_decl::ScopeKey as Sk; Sk::__from_raw_storage(1)`)
                                                      -> fails once per policy path
   every     each policy path, called through the facade re-exports
                                                      -> fails once per policy path
@@ -42,7 +42,9 @@ edition = "2024"
 publish = false
 
 [dependencies]
+worth-query-decl = {{ path = "{REPO / 'crates/worth-query-decl'}" }}
 worth-query-host = {{ path = "{REPO / 'crates/worth-query-host'}" }}
+worth-query-ops = {{ path = "{REPO / 'crates/worth-query-ops'}" }}
 
 [lints.clippy]
 disallowed_methods = "deny"
@@ -51,11 +53,13 @@ disallowed_methods = "deny"
 """
 
 LAWFUL = """use std::num::NonZeroU64;
-use worth_query_host::{CancellationSource, ExecutionBudget, ScopeKey};
+use worth_query_decl::{EntityId, ScopeKey};
+use worth_query_host::ExecutionBudget;
+use worth_query_ops::CancellationSource;
 
 pub fn orders() -> ScopeKey { ScopeKey::named("orders") }
 
-pub fn lawful(rows: &[worth_query_host::EntityId]) -> (Option<u64>, bool, usize) {
+pub fn lawful(rows: &[EntityId]) -> (Option<u64>, bool, usize) {
     let budget = ExecutionBudget::bounded(NonZeroU64::MIN, NonZeroU64::MIN).work_units();
     let token = CancellationSource::new().token();
     let worker = std::thread::current();
@@ -65,7 +69,7 @@ pub fn lawful(rows: &[worth_query_host::EntityId]) -> (Option<u64>, bool, usize)
 
 # One call per policy path, in policy order, each under a rename.
 ALIASED = """use std::thread::{spawn as sp, Builder as Spawner};
-use worth_query_host::ScopeKey as Sk;
+use worth_query_decl::ScopeKey as Sk;
 
 pub fn aliased() {
     let _ = Sk::__from_raw_storage(1);
@@ -75,7 +79,7 @@ pub fn aliased() {
 """
 
 # One call per policy path, in policy order, through the facade where it re-exports.
-EVERY = """use worth_query_host::ScopeKey;
+EVERY = """use worth_query_decl::ScopeKey;
 
 pub const SCOPE: ScopeKey = ScopeKey::__from_raw_storage(1);
 

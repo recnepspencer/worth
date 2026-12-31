@@ -8,9 +8,9 @@ use worth_relational::{ReadsToCompare, RecordedRead, Standing};
 use super::publish::{Children, Finding};
 use super::{Descent, Ended, Engine, Frame, Left, Settled, Step};
 use crate::home::Question;
-use crate::kernel::{child_cutoff, Cut};
-use crate::memo::Cached;
 use crate::Error;
+use worth_query_runtime::Cached;
+use worth_query_runtime::{child_cutoff, Cut};
 
 /// A kept answer whose own reads stand, and how far what it was given has
 /// been settled.
@@ -137,7 +137,7 @@ impl Engine<'_> {
                 (Cut::Run, _) => return Ok(None),
                 (Cut::Rebuild, _) => break,
                 (Cut::Abort | Cut::Settle | Cut::Release, _) => {
-                    return Err(stop.map_or(Error::ReleaseUnavailable.into(), Ended::from));
+                    return Err(stop.map_or(Error::release_unavailable().into(), Ended::from));
                 }
             }
         }

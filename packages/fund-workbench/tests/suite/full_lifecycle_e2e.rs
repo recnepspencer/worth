@@ -6,7 +6,10 @@ use fund_workbench::*;
 use worth_jobs::ReadPin;
 use worth_query_decl::{Answer, EntityRef, GroupRef, Label, NameStanding, Reduced};
 use worth_query_host::{
-    CancellationSource, Error, Home, LandingOutcome, PinnedSnapshot, Run, SnapshotRead, Standing,
+    Home, LandingOutcome, PinnedSnapshot, ReviewTarget, Run, SnapshotRead, Standing,
+};
+use worth_query_ops::{
+    CancellationSource, OpsHome, OpsReadExt, OpsReadinessExt, PinnedSnapshotOpsExt,
 };
 
 fn consolidate(s: &User, m: &Market, t: EntityRef<Trade>) -> Result {
@@ -64,27 +67,32 @@ fn what_if(h: &Home<FundProgram>, s: &User, t: EntityRef<Trade>) -> Result {
     let gesture = stage_trade(&desk, t, 4200)?;
     let ask = |pin: PinnedSnapshot<FundProgram>| -> Result<u64> {
         let count = || {
-            h.diagnostics()
+            OpsHome::new(h)
+                .diagnostics()
                 .question_stats::<Blotter>(&pin, None)
                 .map(|x| x.settlement.executions)
         };
         let before = count()?;
         let answer = pin
             .compute_job(budget(), CancellationSource::new().token())?
-            .run(|j| h.memo_writer().persist_answer::<Blotter>(j, &t))?
+            .run(|j| {
+                OpsHome::new(h)
+                    .memo_writer()
+                    .persist_answer::<Blotter>(j, &t)
+            })?
             .0;
         assert_eq!(answer, Answer::Answered(4200));
         Ok(count()? - before)
     };
     assert_eq!(ask(gesture.pin()?)?, 1);
     assert_eq!(desk.pin()?.row(t)?.value_cents, 5000);
-    gesture.adopt()?;
+    gesture.adopt(None)?;
     assert_eq!(ask(desk.pin()?)?, 0);
     assert_eq!(s.pin()?.row(t)?.value_cents, 5000);
-    let review = s.branches().review(fork)?;
+    let review = s.branches().review(ReviewTarget::Merge(fork))?;
     assert_eq!(review.with_candidate(|p| Ok(p.view(t)?.value_cents))?, 4200);
     assert!(matches!(
-        s.branches().land(review, None)?,
+        review.commit(None, None)?,
         LandingOutcome::Landed { .. }
     ));
     assert_eq!(s.pin()?.row(t)?.value_cents, 4200);
@@ -128,21 +136,20 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
         ));
     }
     let pin = risk.pin()?;
-    let Some(Standing::Current(current)) = pin.standing(run)? else {
+    let Some(Standing::Current { value: current, .. }) = pin.standing(run)? else {
         return Err("missing VaR".into());
     };
-    super::value_at_risk::reference_losses(4000, 10_000, current.value())?;
-    let before = home.blob_reads();
+    super::value_at_risk::reference_losses(4000, 10_000, &current)?;
+    let before = OpsHome::new(&home).blob_reads();
     let part = pin.part::<VarScenarioSliceRow>(run, (10, 299))?;
-    assert_eq!(home.blob_reads() - before, 1);
+    assert_eq!(OpsHome::new(&home).blob_reads() - before, 1);
     assert_eq!(
         (part.path_count, part.question, part.quantile_bucket),
-        (34, current.value().question, 299)
+        (34, current.question, 299)
     );
     assert_eq!(part.computed_digest(), part.digest);
     assert_eq!(
         current
-            .value()
             .sensitivities
             .iter()
             .map(|f| f.delta_cents)
@@ -179,7 +186,8 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
         .pin()?
         .reduction::<DeskNav>(&GroupRef::new(m.buyer, (m.buyer,)))?;
     assert!(matches!(january,Reduced::Complete(sum) if sum.total()==Some((500,5000))));
-    let approvals = desk.approval_readiness(plan.proposal())?;
+    let readiness = desk.branches().approval_readiness(plan.proposal())?;
+    let approvals = readiness.details();
     let [(_, votes)] = approvals.approvals.as_slice() else {
         return Err("no quorum".into());
     };
@@ -195,7 +203,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
             PeriodNote::TEXT,
             Label::new("changed")?
         )),
-        Err(Error::Frozen { .. })
+        Err(ref err) if err.code() == "REL_FROZEN"
     ));
     assert_eq!(desk.pin()?.row(note)?.text.as_str(), "reconciled");
     what_if(&home, &desk, t)

@@ -30,7 +30,7 @@ pub(super) fn selector(
         Some(QueryBound::Keys { field, ranges }) => {
             let around;
             let ranges = match ranges.as_slice() {
-                [(low, _), .., (_, high)] if ranges.len() > core.config.query.routed_points => {
+                [(low, _), .., (_, high)] if ranges.len() > core.query_policy().routed_points => {
                     around = [(low.clone(), high.clone())];
                     &around[..]
                 }

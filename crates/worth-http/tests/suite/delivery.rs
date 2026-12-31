@@ -23,7 +23,12 @@ fn shared_board_wakes_for_one_disclosed_field_and_transmits_only_its_patch() -> 
         region,
         &request("GET", "/regions", "Accept: text/event-stream\r\n", ""),
     )?;
-    assert_eq!(w.home.census()?.live_subscriptions, 1);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&w.home)
+            .census()?
+            .live_subscriptions,
+        1
+    );
     let first = WorthBin::decode(payload(&initial)?)?;
     assert_eq!(first, event(&reset)?);
     let WorthFrame::Reset { page, cursor } = first else {
@@ -78,9 +83,14 @@ fn shared_board_wakes_for_one_disclosed_field_and_transmits_only_its_patch() -> 
     for id in [socket, events, resumed] {
         r.disconnect(id);
     }
-    assert_eq!(w.home.census()?.live_subscriptions, 1);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&w.home)
+            .census()?
+            .live_subscriptions,
+        1
+    );
     r.disconnect(region);
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     Ok(())
 }
 
@@ -138,7 +148,7 @@ fn revoked_authority_discards_stalled_frames_even_during_debounce() -> Test {
             Pace::immediate()
         };
         let w = world(HttpLimits::default(), pace, || {})?;
-        let g = w.home.governance();
+        let g = worth_query_ops::OpsHome::new(&w.home).governance();
         let scope = GrantTarget::Scope(MAIN_SCOPE);
         if scenario == "expiry" {
             w.home.govern(|tx| {
@@ -202,7 +212,7 @@ fn revoked_authority_discards_stalled_frames_even_during_debounce() -> Test {
         out.clear();
         assert!(r.step(socket, &[], &mut out)?.closed);
         assert_eq!(out, [0x82, 2, 1, 9, 0x88, 2, 0x0f, 0xa3]);
-        assert_eq!(w.home.census()?.total(), 0);
+        assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     }
     Ok(())
 }
@@ -232,7 +242,7 @@ fn five_hundred_stalled_mutations_collapse_to_one_current_reset_then_time_out() 
     assert!(r.step(id, &[], &mut Stalled)?.wants_write);
     w.clock.advance(limits.write_timeout)?;
     assert!(r.step(id, &[], &mut Stalled)?.closed);
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     Ok(())
 }
 
@@ -253,6 +263,11 @@ fn disconnect_policy_drops_the_slow_waiter_without_blocking_its_twin() -> Test {
         assert!(!step(&mut r, fast, &[])?.is_empty());
     }
     assert_eq!(step(&mut r, slow, &[])?, [0x88, 2, 3, 245]);
-    assert_eq!(w.home.census()?.live_subscriptions, 1);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&w.home)
+            .census()?
+            .live_subscriptions,
+        1
+    );
     Ok(())
 }

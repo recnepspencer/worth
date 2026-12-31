@@ -19,7 +19,7 @@ node contributions and ordered lines. The stale-child and dropped-line
 mutants exercise these seams. The diamond and its edits are replayed below.
 The host replays the same vector cold, reopened and edited.
 Rust witnesses:
-  crates/worth-query-host/tests/suite/stockroom/kits.rs::deep_diamond_defers_publication_until_all_work_succeeds_and_reuses_cold_answers
+  crates/worth-query-open/tests/suite/stockroom/kits.rs::deep_diamond_defers_publication_until_all_work_succeeds_and_reuses_cold_answers
   crates/worth-relational/tests/suite/relation_fold.rs::diamond_counts_paths_but_evaluates_each_node_once
   crates/worth-relational/tests/suite/relation_fold.rs::seeded_dag_edits_match_cold_explosion_in_every_mode
 Unmodeled. Discovery, encoding, access decisions (ReducedDisclosure), host

@@ -4,6 +4,7 @@
 //! revocation, a suspension, a racing result or a racing intake reruns
 //! them, and nothing leaks onto `MAIN` or leaves an intake behind.
 use std::cell::Cell;
+use worth_query_ops::OpsSessionExt;
 
 use worth_jobs::{Error, JobAdmission, JobStatus, WorthJob};
 use worth_query_decl::{
@@ -52,7 +53,8 @@ fn an_agent_holding_a_right_on_main_is_refused_before_anything_forks() -> Test {
     // A group's right reaches its members just the same.
     let mergers = s.w.home.govern(|tx| tx.set_principal(b"mergers", true))?.0;
     s.grant_main(mergers, "mergers@main", &[Ability::Merge])?;
-    s.w.home.govern(|tx| tx.add_member(s.importer, mergers))?;
+    s.w.home
+        .govern(|tx| tx.set_member(s.importer, mergers, true))?;
     let refused = s.complete::<Import>(&lease, 1);
     assert!(
         matches!(refused, Err(Error::StagingOverPrivileged)),
@@ -64,7 +66,7 @@ fn an_agent_holding_a_right_on_main_is_refused_before_anything_forks() -> Test {
         JobStatus::Running { .. }
     ));
     s.w.home
-        .govern(|tx| tx.remove_member(s.importer, mergers))?;
+        .govern(|tx| tx.set_member(s.importer, mergers, false))?;
     assert!(s.complete::<Import>(&lease, 1)?.intake.is_some());
     Ok(())
 }
@@ -80,7 +82,7 @@ fn a_quorum_policy_needs_a_main_that_demands_a_distinct_approver() -> Test {
     ));
     s.require_approval()?;
     let lease = s.imported::<Extract>(&[1])?.remove(0);
-    s.w.home
+    worth_query_ops::OpsHome::new(&s.w.home)
         .governance()
         .protect(MAIN, BranchProtection::open())?;
     let refused = s.complete::<Extract>(&lease, 1);
@@ -101,7 +103,12 @@ fn a_protected_target_only_receives_the_recorded_result_by_reviewed_merge() -> T
     s.session(s.w.people.ana)?
         .branches()
         .protect(MAIN, closed)?;
-    drop(s.w.jobs.serve::<Extract>(s.w.home.worker(), |_| Ok(()))?);
+    drop(
+        s.w.jobs
+            .serve::<Extract>(worth_query_ops::HomeWorkerBuilder::new(&s.w.home), |_| {
+                Ok(())
+            })?,
+    );
     let before = s.session(s.lead)?.durable_branch_head()?;
     let intake = s.complete::<Extract>(&lease, 4)?.intake.ok_or("staged")?;
     assert_eq!(s.pages_on(intake)?, [4]);
@@ -164,7 +171,7 @@ fn a_grantor_suspended_mid_commit_refuses_the_job_and_retires_its_intake() -> Te
     let s = Staging::new()?;
     let authority = s.quarantined_bot()?;
     let lease = s.leases::<Import>(&[1], authority)?.remove(0);
-    let g = s.w.home.governance();
+    let g = worth_query_ops::OpsHome::new(&s.w.home).governance();
     let answer = racing::<Import>(
         &s,
         &lease,
@@ -180,7 +187,7 @@ fn a_grantor_suspended_mid_commit_refuses_the_job_and_retires_its_intake() -> Te
 fn an_agent_deactivated_mid_commit_refuses_the_job_and_retires_its_intake() -> Test {
     let s = Staging::new()?;
     let lease = s.imported::<Import>(&[1])?.remove(0);
-    let g = s.w.home.governance();
+    let g = worth_query_ops::OpsHome::new(&s.w.home).governance();
     let answer = racing::<Import>(&s, &lease, 1, || Ok(g.deactivate_principal(s.importer)?))?;
     assert!(matches!(answer, Err(Error::JobEnded)), "{answer:?}");
     assert_eq!(s.open(BULK)?, []);
@@ -219,7 +226,7 @@ fn protection_dropped_mid_commit_never_lets_a_quorate_intake_land_unapproved() -
         .imported::<Extract>(&[1, 2])?
         .try_into()
         .map_err(|_| "two")?;
-    let g = s.w.home.governance();
+    let g = worth_query_ops::OpsHome::new(&s.w.home).governance();
     let answer = racing::<Extract>(&s, &first, 1, || {
         Ok(g.protect(MAIN, BranchProtection::open())?)
     })?;
@@ -289,7 +296,9 @@ fn a_conflicting_result_stays_ended_after_the_importer_loses_access() -> Test {
     let lease = s.imported::<Import>(&[1])?.remove(0);
     let receipt = s.complete::<Import>(&lease, 1)?;
     let intake = receipt.intake.ok_or("missing intake")?;
-    s.w.home.governance().deactivate_principal(s.importer)?;
+    worth_query_ops::OpsHome::new(&s.w.home)
+        .governance()
+        .deactivate_principal(s.importer)?;
     assert!(matches!(
         s.complete::<Import>(&lease, 2),
         Err(Error::JobEnded)
@@ -384,12 +393,14 @@ fn quarantine_requires_an_unconditional_approval_on_the_origin() -> Test {
     let s = Staging::new()?;
     let lease = s.imported::<Extract>(&[1])?.remove(0);
     let protect = |policy: BranchPolicyDecl| {
-        s.w.home.governance().protect(
-            MAIN,
-            BranchProtection::open()
-                .forbid_direct_writes()
-                .governed_by(policy.id()),
-        )
+        worth_query_ops::OpsHome::new(&s.w.home)
+            .governance()
+            .protect(
+                MAIN,
+                BranchProtection::open()
+                    .forbid_direct_writes()
+                    .governed_by(policy.id()),
+            )
     };
     for policy in [Conditional::POLICY, OptionalVote::POLICY] {
         protect(policy)?;

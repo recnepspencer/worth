@@ -3,6 +3,7 @@
 use super::*;
 use worth_query_decl::{Ability, Rights};
 use worth_query_host::Grant;
+use worth_query_ops::OpsSessionExt;
 
 #[test]
 fn a_feature_lease_only_writes_its_dispatch_branch_even_after_reissue() {
@@ -21,7 +22,9 @@ fn a_feature_lease_only_writes_its_dispatch_branch_even_after_reissue() {
         .map(|_| ())
         .expect("fork rights");
         let clerk = home.session(w.people.clerk).expect("clerk");
-        let feature = home.fork_feature(&clerk, "feature").expect("branch");
+        let feature = worth_query_ops::OpsHome::new(&home)
+            .fork_feature(&clerk, "feature")
+            .expect("branch");
         let before = clerk.durable_branch_head().expect("head");
         w.request_on(Kind::Workload, feature);
         pump(&mut w, 1);
@@ -35,7 +38,10 @@ fn a_feature_lease_only_writes_its_dispatch_branch_even_after_reissue() {
             .expect("lease");
         assert_eq!(token.origin(), feature);
         assert_eq!(
-            home.effect(token.effect()).expect("dispatch").origin(),
+            worth_query_ops::OpsHome::new(&home)
+                .effect(token.effect())
+                .expect("dispatch")
+                .origin(),
             feature
         );
         let pages = 1 + rng.below(50) as u32;
@@ -54,7 +60,7 @@ fn protected_main_moves_only_after_distinct_review_of_the_intake() {
         w.request(Kind::Staged);
         pump(&mut w, rng.below(5_000_000) as i64);
         let home = w.live().home.clone();
-        let g = home.governance();
+        let g = worth_query_ops::OpsHome::new(&home).governance();
         g.protect(
             MAIN,
             g.protection(MAIN).expect("policy").forbid_direct_writes(),

@@ -12,7 +12,8 @@ use std::sync::Arc;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::{Ability, EntityRef};
-use worth_query_host::{Acted, Error, GrantTarget, Home, RamDisk, Run, SnapshotRead, MAIN};
+use worth_query_host::{Acted, GrantTarget, Home, Run, SnapshotRead, MAIN};
+use worth_query_open::RamDisk;
 
 use super::super::governed_home::{
     self, administer, administrator, allow, enter, Edit, FiledIn, Folder, Gov, Item, SetClock,
@@ -143,7 +144,10 @@ fn file(seed: u64, trace: &mut Trace) {
         );
         return;
     }
-    assert!(matches!(merged, Err(Error::Authz(_))), "{merged:?}");
+    assert!(
+        matches!(merged, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
+        "{merged:?}"
+    );
     assert_eq!(
         merger.pin().expect("pins").commit(),
         head,

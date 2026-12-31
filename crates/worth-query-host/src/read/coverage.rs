@@ -4,38 +4,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_query_decl::lowering::WitnessedProducer;
 use worth_relational::{PageRoutes, ReadView, WatchFootprint};
 use worth_value::{decode_admitted, DecodeBudget, Value};
 
 use crate::Error;
 use worth_query_settle::{End, Lowered, Settling, UndecidedReason};
 
-#[derive(Debug, Clone, Eq, PartialEq)]
-// v2-guard: plain-data
-pub struct Gap {
-    pub producer: &'static str,
-    pub key: Vec<u8>,
-    pub reason: UndecidedReason,
-}
-
-impl Gap {
-    /// The evidence `W` left this row undecided with. A gap of another
-    /// producer, or one the platform found, holds none.
-    pub fn refusal<W: WitnessedProducer>(&self) -> Result<Option<W::Refusal>, Error> {
-        match &self.reason {
-            UndecidedReason::Refused(refusal) if self.producer == W::NAME => {
-                Ok(Some(refusal.decode()?))
-            }
-            UndecidedReason::Refused(_)
-            | UndecidedReason::Ancestor
-            | UndecidedReason::Input
-            | UndecidedReason::Cycle
-            | UndecidedReason::TooDeep
-            | UndecidedReason::MissingTerminal => Ok(None),
-        }
-    }
-}
+pub(crate) use worth_query_runtime::Gap;
 
 pub(super) fn corrupt() -> Error {
     worth_relational::Error::Corrupt("settled status").into()

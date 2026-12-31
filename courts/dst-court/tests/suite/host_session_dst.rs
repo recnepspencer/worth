@@ -34,7 +34,7 @@ mod world;
 use std::cell::RefCell;
 
 use dst_court::{Matrix, Rng, Trace};
-use worth_query_host::Clock;
+use worth_query_open::Clock;
 
 use super::matrix_run::run_matrix;
 use coverage::Tally;

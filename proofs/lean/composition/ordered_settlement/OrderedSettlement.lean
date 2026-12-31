@@ -9,7 +9,7 @@ The reader in crates/worth-query-settle/src/produce/dispatch.rs lowers
 direct and included operations once, then checks each attempted operation.
 The trace includes failed calls even if the callback catches their errors.
 An ordered probe also observes its source. The test
-crates/worth-query-host/tests/suite/declared_reads.rs::a_lying_marker_is_refused_and_latched
+crates/worth-query-open/tests/suite/declared_reads.rs::a_lying_marker_is_refused_and_latched
 checks the operation tags, refusal, unchanged head and a lawful included
 observation.
 
@@ -20,7 +20,7 @@ of direct fields, included fields and upstream outputs at convergence.
 The rank abstraction distinguishes open, gated and secret. Distinct gates
 are checked by stricter in crates/worth-authz/src/kernel/policy_fold.rs,
 outside this rank abstraction. The releaseVector reader in
-crates/worth-query-host/tests/suite/bank_world/holds.rs::release_vector_distinguishes_selected_siblings_sets_and_row_existence
+crates/worth-query-open/tests/suite/bank_world/holds.rs::release_vector_distinguishes_selected_siblings_sets_and_row_existence
 exercises selection beside a secret, set inclusion and secret refusal.
 Mutants drop the included inputs, admit secrets or release gated emissions.
 
@@ -55,8 +55,8 @@ edge. The route's linear indices enumerate levels within ranks. The external
 component height is supplied by the condensation order.
 Rust witnesses:
 crates/worth-relational/tests/suite/producer_fences/settlement_plan.rs::two_readers_share_the_closed_operand_at_each_cut
-crates/worth-query-host/tests/suite/settlement_indexes/settlement_plan/emitted_links.rs::the_last_deletion_empties_the_range
-crates/worth-query-host/tests/suite/settlement_indexes/settlement_plan.rs::a_clean_bridge_still_waits
+crates/worth-query-open/tests/suite/settlement_indexes/settlement_plan/emitted_links.rs::the_last_deletion_empties_the_range
+crates/worth-query-open/tests/suite/settlement_indexes/settlement_plan.rs::a_clean_bridge_still_waits
 crates/worth-relational/tests/suite/producer_fences/scalar_cutoff.rs::condition_vector_survives_checkpoint_with_both_output_read_paths.
 
 Unmodeled Rust paths: scheduling before the producer runs, page corruption,

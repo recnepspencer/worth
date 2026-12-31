@@ -47,7 +47,7 @@ impl<P, A> EditStage<'_, P, A> {
     /// inserting one key with equal fields merge it as one row, and with
     /// different fields conflict field by field. A row the key already
     /// names refuses (a breach of uniqueness where the writer sees it,
-    /// [`Error::NotFound`] where it does not), and a writer refused the
+    /// `RefusalKind::NotFound` where it does not), and a writer refused the
     /// scope is refused before the key is looked up. Rows disclosed with
     /// an owner are created under it, never by a key.
     #[inline]
@@ -93,7 +93,7 @@ impl<P, A> EditStage<'_, P, A> {
 
     /// Adds the `R` edge `from` → `to`. Refused for an identifiable
     /// relation, whose edges are written through their rows
-    /// ([`super::Draft::relate_identified`]).
+    /// (`OpsDraftAdvancedExt::relate_identified`).
     #[inline]
     pub fn relate<R: UnboundRelation>(
         &mut self,
@@ -109,7 +109,7 @@ impl<P, A> EditStage<'_, P, A> {
 
     /// Removes the `R` edge `from` → `to`. Refused for an identifiable
     /// relation, whose edges leave with their rows
-    /// ([`super::Draft::unrelate_identified`]).
+    /// (`OpsDraftAdvancedExt::unrelate_identified`).
     #[inline]
     pub fn unrelate<R: UnboundRelation>(
         &mut self,

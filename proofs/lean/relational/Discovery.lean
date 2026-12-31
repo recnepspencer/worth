@@ -14,12 +14,12 @@ Modeled Rust paths in crates/worth-relational/src:
   A concurrent edit is represented by its serialized effect. Compatible
   reopen reads the saved output without running a producer.
 * reachable and vector use the interval trace in
-  crates/worth-query-host/tests/suite/settlement_indexes/footprint/discovery.rs.
+  crates/worth-query-open/tests/suite/settlement_indexes/footprint/discovery.rs.
 Unmodeled: physical index traversal, persistence codecs, authorization,
 worker scheduling and other causes of commit refusal.
 
 Rust witnesses:
-  crates/worth-query-host/tests/suite/settlement_indexes/footprint/discovery.rs::discovered_footprint_settlement_equals_fresh
+  crates/worth-query-open/tests/suite/settlement_indexes/footprint/discovery.rs::discovered_footprint_settlement_equals_fresh
 -/
 namespace Discovery
 abbrev Edge := Nat × Nat

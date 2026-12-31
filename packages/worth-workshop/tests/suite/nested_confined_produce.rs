@@ -8,9 +8,10 @@ use worth_query_decl::{
     Timestamp, WorthAction, WorthEntity, WorthProducer, WorthProjection, WorthRelation,
 };
 use worth_query_host::{
-    Acted, CursorKey, Draft, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock,
-    OpenReport, RamDisk, RamMedia, Run, Session, MAIN,
+    Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN,
 };
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, OpenReport, RamDisk, RamMedia};
+use worth_query_ops::OpsReadExt;
 
 mod candidate_reads;
 
@@ -76,10 +77,10 @@ fn weigh(
     Ok(match question {
         Inspection::Total(owner) => ask(Inspection::Members(owner))?,
         Inspection::Members(owner) => {
-            let ids = c.neighbors_in::<Member>(owner, 10)?;
+            let ids = c.neighbor_ids_in::<Member>(owner, 10)?;
             let batch = c.neighbors_in_many::<Member, Mass>(&[owner], 10)?;
             assert_eq!(batch.for_source(owner), ids);
-            assert!(c.neighbors::<Member>(owner, 10)?.is_empty());
+            assert!(c.neighbor_ids::<Member>(owner, 10)?.is_empty());
             ids.iter()
                 .filter_map(|&id| batch.target(id))
                 .map(|row| row.weight)
@@ -89,13 +90,17 @@ fn weigh(
             let batch = c.neighbors_in_many::<Member, Position>(&[owner], 10)?;
             batch.target(part).map_or(0, |row| row.transform)
         }
-        Inspection::Placement(id) => c.output::<Placed>(id)?.ok_or(Error::NotFound(id.id()))?,
+        Inspection::Placement(id) => c
+            .output::<Placed>(id)?
+            .ok_or_else(|| Error::not_found_entity(id.id()))?,
         Inspection::Mass(id) => c
             .field(id, Occurrence::WEIGHT)?
             .present()
-            .ok_or(Error::NotFound(id.id()))?,
+            .ok_or_else(|| Error::not_found_entity(id.id()))?,
         Inspection::Count(owner) => ask(Inspection::Occupied(owner))?,
-        Inspection::Occupied(owner) => u64::from(!c.neighbors_in::<Member>(owner, 1)?.is_empty()),
+        Inspection::Occupied(owner) => {
+            u64::from(!c.neighbor_ids_in::<Member>(owner, 1)?.is_empty())
+        }
         Inspection::Assembly(owner) => {
             ask(Inspection::Placement(owner))? + ask(Inspection::Components(owner))?
         }
@@ -103,7 +108,10 @@ fn weigh(
             let batch = c.neighbors_in_many::<Member, Mass>(&[owner], 10)?;
             let mut total = 0;
             for &id in batch.for_source(owner) {
-                total += batch.target(id).ok_or(Error::NotFound(id.id()))?.weight;
+                total += batch
+                    .target(id)
+                    .ok_or_else(|| Error::not_found_entity(id.id()))?
+                    .weight;
                 total += ask(Inspection::Placement(id))?;
             }
             total
@@ -135,10 +143,12 @@ fn open(disk: &RamDisk) -> Test<Home<Assembly>> {
 fn open_with_report(disk: &RamDisk) -> Test<(Home<Assembly>, OpenReport)> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
     let config = HomeConfig::new(HomeId::from_bytes([3; 16]), clock, CursorKey::new([5; 32]));
-    Ok(Home::<Assembly>::builder(RamMedia::new(disk), config)
-        .recipe::<Weight>(weigh)
-        .produce::<Placed>(|r, id| Ok(2 * r.read_field(id, Occurrence::TRANSFORM)?))
-        .open()?)
+    Ok(
+        worth_query_open::HomeBuilder::<Assembly>::new(RamMedia::new(disk), config)
+            .bind_recipe::<Weight>(weigh)
+            .bind_producer::<Placed>(|r, id| Ok(2 * r.read_field(id, Occurrence::TRANSFORM)?))
+            .open()?,
+    )
 }
 
 fn editor(home: &Home<Assembly>) -> Test<Session<Assembly>> {
@@ -196,14 +206,17 @@ fn nested_totals_follow_only_membership_and_declared_fields() -> Test {
     assert_eq!(read()?, 0);
     edit(&s, |w| w.relate::<Member>(a, owner))?;
     assert_eq!(read()?, 4);
-    let misses = home.memo_stats()?.misses;
+    let misses = worth_query_ops::OpsHome::new(&home).memo_stats()?.misses;
     edit(&s, |w| w.set(a, Occurrence::TRANSFORM, 5))?;
     assert_eq!(read()?, 4);
     // Check the child directly too, so a parent hit cannot mask a miss.
     assert_eq!(s.pin()?.once::<Weight>(Inspection::Members(owner))?, 4);
-    assert_eq!(home.memo_stats()?.misses, misses);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&home).memo_stats()?.misses,
+        misses
+    );
     let denied = s.pin()?.once::<Weight>(Inspection::Transform(owner, a));
-    assert!(matches!(denied, Err(Error::OutsideFootprint { .. })));
+    assert!(matches!(denied, Err(ref e) if e.code() == "HOST_OUTSIDE_FOOTPRINT"));
     edit(&s, |w| w.set(a, Occurrence::WEIGHT, 6))?;
     assert_eq!(read()?, 6);
     edit(&s, |w| {
@@ -240,7 +253,7 @@ fn a_settled_output_moves_a_field_scoped_reading_across_reopen() -> Test {
     let home = open(&disk)?;
     let s = home.session(who)?;
     assert_eq!(position(&home, &s, id)?, 14);
-    assert_eq!(home.memo_stats()?.misses, 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&home).memo_stats()?.misses, 0);
     edit(&s, |w| w.set(id, Occurrence::TRANSFORM, 10))?;
     assert_eq!(position(&home, &s, id)?, 20);
     Ok(())
@@ -263,7 +276,7 @@ fn a_durable_parent_rechecks_an_empty_child_range() -> Test {
     let home = open(&disk)?;
     let s = home.session(who)?;
     assert_eq!(count(&home, &s)?, 0);
-    assert_eq!(home.memo_stats()?.misses, 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&home).memo_stats()?.misses, 0);
     edit(&s, |w| w.relate::<Member>(child, owner))?;
     assert_eq!(count(&home, &s)?, 1);
     Ok(())

@@ -8,7 +8,7 @@ use worth_relational::EdgeDirection;
 impl<P, W> Confined<'_, P, W> {
     /// Outgoing neighbor identities only, without reading any row fields.
     #[inline]
-    pub fn neighbors<R: WorthRelation>(
+    pub fn neighbor_ids<R: WorthRelation>(
         &self,
         from: EntityRef<R::From>,
         rows: usize,
@@ -22,7 +22,7 @@ impl<P, W> Confined<'_, P, W> {
 
     /// Incoming neighbor identities only, in entity order.
     #[inline]
-    pub fn neighbors_in<R: WorthRelation>(
+    pub fn neighbor_ids_in<R: WorthRelation>(
         &self,
         to: EntityRef<R::To>,
         rows: usize,
@@ -33,50 +33,6 @@ impl<P, W> Confined<'_, P, W> {
         self.inner
             .neighbor_ids::<R, _>(to.id(), EdgeDirection::In, rows)
     }
-
-    #[inline]
-    pub fn neighbors_many<R, M>(
-        &self,
-        sources: &[EntityRef<R::From>],
-        rows: usize,
-    ) -> Result<NeighborBatch<R::From, M>, Error>
-    where
-        R: WorthRelation,
-        M: WorthProjection<Of = R::To>,
-        P: Declares<Relation, R>,
-    {
-        self.inner
-            .batch::<R, _, M>(sources, EdgeDirection::Out, rows)
-    }
-
-    #[inline]
-    pub fn neighbors_in_many<R, M>(
-        &self,
-        sources: &[EntityRef<R::To>],
-        rows: usize,
-    ) -> Result<NeighborBatch<R::To, M>, Error>
-    where
-        R: WorthRelation,
-        M: WorthProjection<Of = R::From>,
-        P: Declares<Relation, R>,
-    {
-        self.inner
-            .batch::<R, _, M>(sources, EdgeDirection::In, rows)
-    }
-
-    /// Follow declared inputs and record each probe, including empty tails.
-    #[must_use = "an incomplete traversal cannot establish absence"]
-    #[inline]
-    pub fn reaches<R: worth_query_decl::WorthReach>(
-        &self,
-        from: EntityRef<R::Over>,
-        to: EntityRef<R::Over>,
-    ) -> Result<bool, Error>
-    where
-        P: Declares<worth_query_decl::Reach, R>,
-    {
-        self.inner.reaches::<R>(from, to)
-    }
 }
 
 impl super::ConfinedCore<'_> {
@@ -85,6 +41,41 @@ impl super::ConfinedCore<'_> {
         self.admit_source(R::ROW_NAME, true)?;
         self.admit_source(R::From::ROW_NAME, true)?;
         self.admit_source(R::To::ROW_NAME, true)
+    }
+
+    pub(crate) fn adjacent<R: WorthRelation, E: WorthEntity>(
+        &self,
+        owner: EntityId,
+        direction: EdgeDirection,
+        rows: usize,
+    ) -> Result<crate::read::Walk<E>, Error> {
+        self.call.read(|| {
+            self.admit_relation::<R>()?;
+            self.admit(E::ROW_NAME)?;
+            let pinned = self.snapshot.pinned()?;
+            let kind = pinned.core.lowered.relation(R::ROW_NAME)?;
+            self.call.evidence.borrow_mut().observe(
+                pinned,
+                worth_relational::RecordedRead::Neighbours {
+                    relation: kind,
+                    owner,
+                    incoming: direction == EdgeDirection::In,
+                    limit: rows,
+                },
+            );
+            let walked = pinned.read(|view| {
+                let walked = view.adjacent((kind, direction), owner, rows)?;
+                let layout = pinned.core.lowered.layout(E::ENTITY.table())?;
+                let ids: Vec<_> = walked.steps().iter().map(|&(_, id)| id).collect();
+                for &id in &ids {
+                    self.observe_row(id, worth_relational::FieldSelection::Whole);
+                    self.record_row(id);
+                }
+                let entities = crate::query::entities(view, layout, &ids)?;
+                crate::read::Walk::from_rows(walked, entities)
+            })?;
+            Ok(walked)
+        })
     }
 
     fn neighbor_ids<R: WorthRelation, E: WorthEntity>(
@@ -117,7 +108,7 @@ impl super::ConfinedCore<'_> {
         })
     }
 
-    fn batch<R: WorthRelation, S: WorthEntity, M: WorthProjection>(
+    pub(crate) fn batch<R: WorthRelation, S: WorthEntity, M: WorthProjection>(
         &self,
         sources: &[EntityRef<S>],
         direction: EdgeDirection,
@@ -143,7 +134,7 @@ impl super::ConfinedCore<'_> {
         })
     }
 
-    fn reaches<R: worth_query_decl::WorthReach>(
+    pub(crate) fn reaches<R: worth_query_decl::WorthReach>(
         &self,
         from: EntityRef<R::Over>,
         to: EntityRef<R::Over>,

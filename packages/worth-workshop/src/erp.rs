@@ -12,7 +12,8 @@ use worth_jobs::{
 use worth_query_decl::{
     EntityRef, EvidenceRef, ProducerRefusal, PurposeId, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{AnswerRejection, Confined, Draft};
+use worth_query_host::{Confined, Draft, SnapshotRead};
+use worth_query_open::AnswerRejection;
 
 use crate::program::{
     line_ref, order_ref, PoLine, PurchaseOrder, ShipmentUpdate, SupplierPrice, Workshop,
@@ -71,7 +72,7 @@ impl ErpHandoff {
     {
         let order = *order;
         let number = reads.field(order, PurchaseOrder::NUMBER)?.present();
-        let number = number.ok_or(worth_query_host::Error::NotFound(order.id()))?;
+        let number = number.ok_or(worth_query_host::Error::not_found_entity(order.id()))?;
         Ok(PoRef { number })
     }
 }

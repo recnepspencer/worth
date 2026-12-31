@@ -1,7 +1,10 @@
 //! Compare disclosed lineage and causal observations across the twins.
 
 use worth_query_decl::{Declares, Entity, FieldRef, Query, WorthQuery};
-use worth_query_host::{CausalBudget, DisclosedEntity, PinnedSnapshot, SnapshotRead};
+use worth_query_host::{DisclosedEntity, PinnedSnapshot, SnapshotRead};
+use worth_query_ops::CausalBudget;
+use worth_query_ops::OpsReadExt;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 use super::{e, Lens};
 

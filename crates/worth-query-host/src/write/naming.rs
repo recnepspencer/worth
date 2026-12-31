@@ -10,10 +10,8 @@ use super::Draft;
 use crate::Error;
 
 impl<P, A> Draft<'_, P, A> {
-    /// Gives row `id` a persistent name of declared scheme `scheme`, born
-    /// from `occurrence` (the stable bytes that identify how it arose).
     #[inline]
-    pub fn name_entity<E: WorthEntity>(
+    pub(crate) fn name_entity_inner<E: WorthEntity>(
         &mut self,
         id: EntityRef<E>,
         scheme: &'static str,
@@ -26,9 +24,8 @@ impl<P, A> Draft<'_, P, A> {
         self.inner.name_entity::<E>(id, scheme, occurrence)
     }
 
-    /// Mint a scheme-checked handle, including a name born in this draft.
     #[inline]
-    pub fn named<S: worth_query_decl::WorthNamingScheme<Target: WorthEntity>>(
+    pub(crate) fn named_inner<S: worth_query_decl::WorthNamingScheme<Target: WorthEntity>>(
         &mut self,
         row: EntityRef<S::Target>,
     ) -> Result<worth_query_decl::NamedRef<S>, Error>
@@ -38,9 +35,8 @@ impl<P, A> Draft<'_, P, A> {
         self.inner.named::<S>(row)
     }
 
-    /// A tracked, owner-scoped release prerequisite, checked again after settlement.
     #[inline]
-    pub fn require_unbroken<G: worth_query_decl::WorthReferenceGate, O: WorthEntity>(
+    pub(crate) fn require_unbroken_inner<G: worth_query_decl::WorthReferenceGate, O: WorthEntity>(
         &mut self,
         owner: EntityRef<O>,
     ) -> Result<(), Error>
@@ -50,10 +46,8 @@ impl<P, A> Draft<'_, P, A> {
         self.inner.require_unbroken::<G, O>(owner)
     }
 
-    /// Retires a live parent and mints one name per distinct discriminator,
-    /// in caller order. Each holder must be live, writable and unnamed.
     #[inline]
-    pub fn split_entity<S, D>(
+    pub(crate) fn split_entity_inner<S, D>(
         &mut self,
         parent: EntityName,
         role: S::Role,
@@ -73,7 +67,10 @@ impl<P, A> Draft<'_, P, A> {
 impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
     /// Applies a naming batch to schemes without typed split rules.
     #[inline]
-    pub fn rename(&mut self, batch: &NamingBatch<OfEntity>) -> Result<Vec<Vec<EntityName>>, Error> {
+    pub(crate) fn rename_inner(
+        &mut self,
+        batch: &NamingBatch<OfEntity>,
+    ) -> Result<Vec<Vec<EntityName>>, Error> {
         self.inner.rename(batch)
     }
 }

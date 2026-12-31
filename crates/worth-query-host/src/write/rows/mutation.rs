@@ -1,6 +1,6 @@
 use super::{
-    Counter, EffectField, EntityId, EntityLayout, EntityRef, Error, FieldRef, FieldType, Placement,
-    ScopeKey, Value, WorthEntity, WorthOwned, WorthPrincipal, WritableField, Written,
+    Counter, EffectField, EntityId, EntityLayout, EntityRef, Error, FieldRef, Placement, ScopeKey,
+    Value, WorthEntity, WorthOwned, WorthPrincipal, WritableField, Written,
 };
 
 impl crate::write::DraftCore<'_> {
@@ -9,10 +9,12 @@ impl crate::write::DraftCore<'_> {
         field: EffectField,
         agent: EntityId,
         purpose: worth_query_decl::PurposeId,
-    ) -> Result<crate::EffectInput, Error> {
-        let layout = self.core.lowered.layout(field.entity.table())?;
-        let aspect = layout.aspect_of(field.index)?;
-        Ok(self.tx.effect_input(field.entity, aspect, agent, purpose)?)
+    ) -> Result<worth_relational::EffectInput, Error> {
+        let layout = self.core.lowered.layout(field.entity().table())?;
+        let aspect = layout.aspect_of(field.index())?;
+        Ok(self
+            .tx
+            .effect_input(field.entity(), aspect, agent, purpose)?)
     }
 
     pub(in crate::write) fn insert_witnessed<E: WorthEntity>(
@@ -72,7 +74,7 @@ impl crate::write::DraftCore<'_> {
             || !tx.principal_registered(principal)?
             || (tx.exists(principal)? && !tx.field_reader()?.visible(principal)?)
         {
-            return Err(Error::NotFound(principal));
+            return Err(Error::not_found_entity(principal));
         }
         let placement = Placement::Principal(principal);
         self.field_stage().place(row, placement)
@@ -101,12 +103,12 @@ impl crate::write::DraftCore<'_> {
     ) -> Result<(), Error> {
         let old = self.field_stage().parent_of(layout, id)?;
         let (Some(owner), Some(old)) = (layout.owner(), old) else {
-            return Err(Error::NotFound(id));
+            return Err(Error::not_found_entity(id));
         };
         // A parent the writer may not see answers as the row being absent,
         // never naming the parent.
         match self.visible(old) {
-            Err(Error::NotFound(_)) => return Err(Error::NotFound(id)),
+            Err(ref e) if e.not_found().is_some() => return Err(Error::not_found_entity(id)),
             seen => seen?,
         }
         if old == parent {
@@ -170,16 +172,6 @@ impl crate::write::DraftCore<'_> {
             Written::attachment(layout, field.index(), staged)?,
         )?;
         Ok(blob)
-    }
-
-    pub(in crate::write) fn clear<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
-        &mut self,
-        id: EntityRef<E>,
-        field: FieldRef<E, Option<T>, I>,
-    ) -> Result<(), Error> {
-        let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        self.field_stage()
-            .set_slot(layout, (id.id(), field.index()), None)
     }
 
     pub(in crate::write) fn add<E: WorthEntity + WritableField<I>, const I: u16>(

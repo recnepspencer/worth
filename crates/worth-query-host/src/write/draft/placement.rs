@@ -103,7 +103,7 @@ impl crate::write::EditStageCore<'_> {
                     && field.linked_relation().is_some()
                     && !disclosed(tx, index)?
                 {
-                    return Err(Error::NotFound(source));
+                    return Err(Error::not_found_entity(source));
                 }
             }
         }

@@ -21,29 +21,27 @@ use crate::Error;
 use worth_query_settle::HomeLayout;
 
 impl<P> Session<P> {
-    /// The keyed record of `R` under `key`, as the session observes it.
-    /// [`Error::AccessDenied`] for an [owned](RecordAccess::Owned) record,
-    /// before anything is read: only an action declaring it reads one.
     #[inline]
-    pub fn record<R: WorthRecord>(&self, key: &[Value]) -> Result<Option<DisclosedEntity<R>>, Error>
+    pub(crate) fn record_inner<R: WorthRecord>(
+        &self,
+        key: &[Value],
+    ) -> Result<Option<DisclosedEntity<R>>, Error>
     where
         P: Declares<Record, R>,
     {
         self.inner.record::<R>(key)
     }
 
-    /// Whether `digest` is spent in nonce space `space`, as of the home's
-    /// latest commit; an action spends one with
-    /// [`Draft::spend_nonce`](crate::Draft::spend_nonce).
     #[inline]
-    pub fn is_nonce_spent(&self, space: &str, digest: &[u8]) -> Result<bool, Error> {
+    pub(crate) fn is_nonce_spent_inner(&self, space: &str, digest: &[u8]) -> Result<bool, Error> {
         self.inner.is_nonce_spent(space, digest)
     }
 
-    /// Home entity `id` as the session observes it; [`Error::NotFound`]
-    /// when it does not exist.
     #[inline]
-    pub fn home_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<DisclosedEntity<E>, Error>
+    pub(crate) fn home_row_inner<E: WorthEntity>(
+        &self,
+        id: EntityRef<E>,
+    ) -> Result<DisclosedEntity<E>, Error>
     where
         P: Declares<Entity, E>,
     {
@@ -54,9 +52,11 @@ impl<P> Session<P> {
 impl crate::session::SessionCore {
     fn record<R: WorthRecord>(&self, key: &[Value]) -> Result<Option<DisclosedEntity<R>>, Error> {
         if R::RECORD.access() == RecordAccess::Owned {
-            return Err(Error::AccessDenied {
-                record: R::ROW_NAME,
-            });
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::AccessDenied {
+                    record: R::ROW_NAME,
+                },
+            ));
         }
         let home = self.core.lowered.home(R::ROW_NAME)?;
         let bytes = home.key_bytes(key)?;
@@ -89,7 +89,8 @@ impl crate::session::SessionCore {
         let opened = self.admit_home()?;
         let fence = ReleaseFence::Views(&[&opened.view]);
         self.core.release_after(fence, None, || {
-            let row = (opened.view.home_record(id.id())?).ok_or(Error::NotFound(id.id()))?;
+            let row =
+                (opened.view.home_record(id.id())?).ok_or(Error::not_found_entity(id.id()))?;
             Ok(DisclosedEntity::new(
                 id.id(),
                 disclose_home(&opened, home, &row)?,
@@ -127,7 +128,7 @@ fn require_keys(opened: &Fenced, key: &[Value]) -> Result<(), Error> {
         | Value::Stamp(_) => None,
     }) {
         if !opened.view.exists(entity)? {
-            return Err(Error::NotFound(entity));
+            return Err(Error::not_found_entity(entity));
         }
     }
     Ok(())
@@ -147,35 +148,4 @@ fn disclose_home(opened: &Fenced, home: &HomeLayout, row: &[Value]) -> Result<Sl
     slots
         .map(|(at, (policy, slot))| Ok(disclosure.optional_field(at, policy, slot.as_ref())?))
         .collect()
-}
-
-impl<P, const WRITE: bool> crate::GovernanceTx<'_, P, WRITE> {
-    /// Check the viewer on this governance snapshot, including its exact
-    /// open Home and the purpose under which it requests disclosure.
-    pub fn viewer_can_read(
-        &mut self,
-        viewer: &crate::Session<P>,
-        branch: crate::BranchId,
-    ) -> Result<bool, Error> {
-        if !std::sync::Arc::ptr_eq(self.core, &viewer.inner.core) {
-            return Ok(false);
-        }
-        let actor = viewer.reader().on(branch, self.now()?);
-        for right in [
-            worth_query_decl::Ability::Enter,
-            worth_query_decl::Ability::Read,
-        ] {
-            if let Err(error) = self.tx.require_branch_access(actor, branch, right) {
-                let error = Error::from(error);
-                if matches!(
-                    error.kind(),
-                    crate::RefusalKind::Authz | crate::RefusalKind::NotFound
-                ) {
-                    return Ok(false);
-                }
-                return Err(error);
-            }
-        }
-        Ok(true)
-    }
 }

@@ -4,8 +4,9 @@ use super::{
 use crate::suite::fixture::{cli, TempDir};
 use std::fs;
 use worth_devtools::{EvidenceCoverage, GateEvidence, TrustedAuditPolicy};
+use worth_id::Domain;
 use worth_query_decl::Derivation;
-use worth_query_host::{CommitId, Domain};
+use worth_query_host::CommitId;
 
 fn rejected(bytes: &[u8]) {
     let result = AuditVerifier::new(pins(), RecoveryLimits::default())

@@ -4,78 +4,27 @@
 use worth_authz::DisclosedField;
 use worth_id::{EntityId, Stamp};
 use worth_query_decl::{
-    lowering::decode_atomic, lowering::AllOpen, lowering::SplitsWith, CheckVerdict, Declares,
-    Entity, EntityRef, IndexProbe, Query, WorthAspect, WorthCheck, WorthEntity, WorthIndex,
+    lowering::decode_atomic, lowering::AllOpen, lowering::SplitsWith, CheckVerdict, EntityRef,
+    IndexProbe, PersistentNameId, WorthAspect, WorthCheck, WorthEntity, WorthIndex,
     WorthNameDiscriminator, WorthNameRole, WorthProducer, WorthQuery,
 };
 use worth_relational::{EntityName, NameSelection, ResolvedName};
 
-use super::PinnedSnapshot;
 use crate::disclose::{self, disclose_rows, record_slots, DisclosedEntity};
-use crate::query::{self, Cursor, QueryCall, QueryPage, Ranked, Window};
-use crate::{Error, LeaseState, Stop};
+use crate::query::{self, QueryCall, QueryPage, Ranked, Window};
+use crate::{Error, Interruption};
 
-impl<P> PinnedSnapshot<P> {
-    /// The current Home lease of a subject visible at MAIN's head.
-    /// The reader must still be able to enter both the pinned branch
-    /// and MAIN. A branch pin never rewinds Home state.
-    #[inline]
-    pub fn lease(&self, subject: EntityId) -> Result<Option<LeaseState>, Error> {
-        self.inner.read_across_main(|view| Ok(view.lease(subject)?))
-    }
-
-    /// Resolve a mobile member's component in the selected, disclosed head.
-    pub fn component_of<C: worth_query_decl::WorthComponents>(
-        &self,
-        member: EntityRef<C::Member>,
-    ) -> Result<Option<worth_query_decl::ComponentRef<C>>, Error>
-    where
-        P: Declares<Entity, C::Member>,
-    {
-        self.inner.component_of::<C>(member)
-    }
-
-    /// A smaller page in the declared order, capped at the query's page size.
-    #[inline]
-    pub fn query_limited<Q: WorthQuery>(
-        &self,
-        query: Q,
-        after: Option<&Cursor>,
-        limit: std::num::NonZeroUsize,
-    ) -> Result<QueryPage<Q::From>, Error>
-    where
-        P: Declares<Query, Q>,
-    {
-        self.inner.run_query(
-            query,
-            after.map_or(Window::First, Window::After),
-            Some(limit),
-        )
-    }
-}
 impl crate::read::PinnedCore {
-    fn read_across_main<T>(
-        &self,
-        read: impl FnOnce(&worth_relational::ReadView) -> Result<T, Error>,
-    ) -> Result<T, Error> {
-        let pinned = self.pinned()?;
-        let fenced = pinned
-            .core
-            .open_view(self.branch(), pinned.reader, Some(self.commit()))?;
-        let fence = worth_home::ReleaseFence::Across(&fenced.view, crate::MAIN);
-        (pinned.core).release_after(fence, None, || read(&fenced.view))
-    }
-
     pub(super) fn get_row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error> {
         self.with_row(id, |row| row.map(|row| row.decode()).transpose())
     }
 
     pub(super) fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error> {
-        self.get_row(id)?.ok_or(Error::NotFound(id.id()))
+        self.get_row(id)?.ok_or(Error::not_found_entity(id.id()))
     }
 
     pub(crate) fn view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error> {
-        self.get_view(id)?.ok_or(Error::NotFound(id.id()))
+        self.get_view(id)?.ok_or(Error::not_found_entity(id.id()))
     }
 
     pub(crate) fn get_view<E: WorthEntity>(
@@ -101,7 +50,7 @@ impl crate::read::PinnedCore {
         })
     }
 
-    pub(super) fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error> {
+    pub(crate) fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error> {
         self.pinned()?.read(|view| Ok(view.exists(id.id())?))
     }
 
@@ -116,7 +65,7 @@ impl crate::read::PinnedCore {
         let pinned = self.pinned()?;
         pinned.read(|view| {
             if !view.exists(entity.id())? {
-                return Err(Error::NotFound(entity.id()));
+                return Err(Error::not_found_entity(entity.id()));
             }
             let aspect = pinned.core.lowered.aspect(R::ROW_NAME)?;
             Ok(view
@@ -134,7 +83,9 @@ impl crate::read::PinnedCore {
             .core
             .lowered
             .group_table(&std::any::TypeId::of::<C>())
-            .ok_or(Error::Undeclared { name: C::NAME })?;
+            .ok_or(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::Undeclared { name: C::NAME },
+            ))?;
         pinned.read(|view| {
             view.component_of(table, member.id())?
                 .map(|(owner, label)| {
@@ -155,7 +106,7 @@ impl crate::read::PinnedCore {
             let subject =
                 if let Some((subject_type, key)) = &group {
                     if !view.exists(id)? {
-                        return Err(Error::NotFound(id));
+                        return Err(Error::not_found_entity(id));
                     }
                     let table = *pinned.core.lowered.group_table(subject_type).ok_or(
                         Error::unsupported(W::PRODUCER.name(), "unregistered group subject"),
@@ -185,8 +136,19 @@ impl crate::read::PinnedCore {
     ) -> Result<CheckVerdict, Error> {
         match result {
             Ok(verdict) => Ok(CheckVerdict::from_disclosed(verdict.as_ref())),
-            Err(Error::Withheld { .. }) => Ok(CheckVerdict::NotRun),
-            Err(error) if matches!(error.interruption(), Some(Stop::Execution(_))) => {
+            Err(ref error) if error.withheld_field().is_some() => Ok(CheckVerdict::NotRun),
+            Err(error)
+                if matches!(
+                    error.interruption(),
+                    Some(
+                        Interruption::Cancelled
+                            | Interruption::TimedOut
+                            | Interruption::BudgetExceeded
+                            | Interruption::NestedBudgetExceeded
+                            | Interruption::WorkerPanicked
+                    )
+                ) =>
+            {
                 Ok(CheckVerdict::Stopped)
             }
             Err(error) => Err(error),
@@ -224,18 +186,20 @@ impl crate::read::PinnedCore {
         self.pinned()?.read(|view| Ok(view.name_of(entity)?))
     }
 
-    pub(super) fn resolve_name(
+    pub(crate) fn resolve_stored_name(
         &self,
-        name: EntityName,
+        name: PersistentNameId,
         selection: NameSelection<'_>,
     ) -> Result<ResolvedName<EntityId>, Error> {
-        self.pinned()?
-            .read(|view| Ok(view.resolve(name, selection)?))
+        self.pinned()?.read(|view| {
+            let verified: EntityName = view.verify_name(name.to_bytes())?;
+            Ok(view.resolve(verified, selection)?)
+        })
     }
 
-    pub(super) fn resolve_side<S, D>(
+    pub(crate) fn resolve_stored_side<S, D>(
         &self,
-        name: EntityName,
+        name: PersistentNameId,
         role: S::Role,
         side: &D,
     ) -> Result<ResolvedName<EntityId>, Error>
@@ -248,10 +212,10 @@ impl crate::read::PinnedCore {
         let scheme = lowered.typed_scheme::<S>()?;
         let label: worth_relational::SplitLabel =
             lowered.schema().split_label(scheme, role.tag(), side)?;
-        self.resolve_name(name, NameSelection::TypedSide(&label))
+        self.resolve_stored_name(name, NameSelection::TypedSide(&label))
     }
 
-    pub(super) fn verify_name(&self, bytes: [u8; 32]) -> Result<EntityName, Error> {
+    pub(crate) fn verify_name(&self, bytes: [u8; 32]) -> Result<EntityName, Error> {
         self.pinned()?.read(|view| Ok(view.verify_name(bytes)?))
     }
 }
@@ -270,14 +234,16 @@ pub(super) fn read_output(
         ));
     }
     if !view.exists(entity)? {
-        return Err(Error::NotFound(entity));
+        return Err(Error::not_found_entity(entity));
     }
     let Some(row) = view.get(entity, aspect)? else {
         return Ok(None);
     };
     match row.field(0) {
         Some(DisclosedField::Value(value)) => Ok(Some(value.clone())),
-        Some(_) => Err(Error::Withheld { field: name }),
+        Some(_) => Err(worth_query_runtime::error_from_inner(
+            worth_query_runtime::ErrorInner::Withheld { field: name },
+        )),
         None => Ok(None),
     }
 }

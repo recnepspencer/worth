@@ -3,8 +3,11 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 use worth_query_decl::{Ability, EntityRef, Label, Rights, ScopeKey, SpatialBox, Timestamp};
 use worth_query_host::{
-    BirthKey, CursorKey, ExecutionBudget, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, MemoBudget, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
+    ExecutionBudget, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN,
+};
+use worth_query_open::{
+    BirthKey, CursorKey, FsMedia, HomeBuilder, HomeConfig, ManualClock, MemoBudget, RamDisk,
+    RamMedia,
 };
 pub(super) type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub(super) type User = Session<FundProgram>;
@@ -162,7 +165,7 @@ impl Disk {
         // Paired worlds model the same Home with different private histories.
         .birth_key(BirthKey::new([19; 32]).ok_or("zero simulation birth key")?)
         .memo_budget(memos);
-        Ok(install(Home::builder(
+        Ok(install(HomeBuilder::new(
             FsMedia::open(self.path.join("home"))?,
             config,
         ))
@@ -224,6 +227,7 @@ pub(super) fn hedge(s: &User, m: &Market, number: u64) -> Result<EntityRef<Hedge
 }
 
 pub(super) fn lot_name(s: &User, number: u64) -> Result<worth_query_decl::NamedRef<LotNames>> {
+    use worth_query_ops::PinnedSnapshotOpsExt;
     let pin = s.pin()?;
     for row in pin.query(Positions)?.rows() {
         let lot = row.id()?;
@@ -274,7 +278,7 @@ pub(super) fn reviewed(
     let run = shown.pin().row(period)?.run;
     assert!(matches!(
         shown.pin().standing(run)?,
-        Some(Standing::Current(_))
+        Some(Standing::Current { .. })
     ));
     let key = RunKey::unbounded([key; 32]);
     sign(s, shown.head(), key, signoff)?.executed()?;
@@ -380,7 +384,7 @@ pub(super) fn netting(s: &User, m: &Market) -> Result {
 pub(super) fn open_at(disk: &RamDisk, clock: Arc<ManualClock>) -> Result<Home<FundProgram>> {
     let config = HomeConfig::new(HomeId::from_bytes([1; 16]), clock, CursorKey::new([7; 32]));
     Ok(
-        install(Home::<FundProgram>::builder(RamMedia::new(disk), config))
+        install(HomeBuilder::<FundProgram>::new(RamMedia::new(disk), config))
             .open()?
             .0,
     )

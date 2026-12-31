@@ -16,11 +16,11 @@ use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes, Value}
 use super::confined::{ConfinedCore, Footprint};
 use super::engine::{self, Mode};
 use super::Confined;
-use crate::error::Demanded;
 use crate::home::{Asks, Call, Pinned, Question, Recipe};
-use crate::memo::stored::stamp;
 use crate::read::{JobContext, PinnedCore};
 use crate::Error;
+use worth_query_runtime::stored_stamp as stamp;
+use worth_query_runtime::Demanded;
 
 type Reply<W> = Answer<<W as WorthProducer>::Output, <W as WorthProducer>::Refusal>;
 
@@ -31,7 +31,9 @@ const DECLINED: u8 = 1;
 pub(super) fn encoded<W: WorthRecipe>(question: &W::Question) -> Result<Question, Error> {
     let bytes = encode_column(question)?.into_vec();
     if bytes.len() > RecipeStamp::MAX_QUESTION_BYTES {
-        return Err(Error::QuestionTooLarge);
+        return Err(worth_query_runtime::error_from_inner(
+            worth_query_runtime::ErrorInner::QuestionTooLarge,
+        ));
     }
     Ok((stamp(W::PRODUCER), RawBytes::try_new(bytes)?))
 }

@@ -1,0 +1,32 @@
+error[E0277]: `Picks` does not declare `Other` as `Reach`
+ --> tests/suite/ui/reach_undeclared.rs:5:25
+  |
+5 |     let _ = p.reaches::<Other>(a, b);
+  |                         ^^^^^ not declared as `Reach` by this scope
+  |
+help: the trait `worth_query_decl::__macro::ListedIn<Picks, Reach>` is not implemented for `Other`
+ --> tests/suite/ui/../compile_fences/reach.rs
+  |
+  | pub struct Other;
+  | ^^^^^^^^^^^^^^^^
+  = note: list `Other` as `Reach` directly or include its part
+help: the trait `worth_query_decl::__macro::ListedIn<Picks, Reach>` is implemented for `Path`
+ --> tests/suite/ui/../compile_fences/reach.rs
+  |
+  | / worth_program! {
+  | |     pub struct Picks;
+  | |     name:"pick.world", entities:[Task,Order], relations:[Member,Before],producers:[Slot],
+  | |     topological_ranks:[TopologicalRank::new(Task::RANK,&Member::RELATION,&[Before::RELATION])],
+  | |     reaches:[Path], authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+  | |_________________^
+  = note: required for `Picks` to implement `worth_query_decl::program::listed::sealed::Holds<Reach, Other>`
+  = note: required for `Picks` to implement `Declares<Reach, Other>`
+note: required by a bound in `worth_query_ops::OpsReadExt::reaches`
+ --> $WORKSPACE/crates/worth-query-ops/src/ext/read_ops_ext.rs
+  |
+  |     fn reaches<R: WorthReach>(
+  |        ------- required by a bound in this associated function
+...
+  |         P: Declares<Reach, R>;
+  |            ^^^^^^^^^^^^^^^^^^ required by this bound in `OpsReadExt::reaches`
+  = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -12,7 +12,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_query_decl::{Ability, EntityId, EntityRef, ScopeKey};
-use worth_query_host::{BranchId, GrantTarget, Home, RamDisk, Session, MAIN};
+use worth_query_host::{BranchId, GrantTarget, Home, Session, MAIN};
+use worth_query_open::RamDisk;
 
 use super::super::governed_home::{
     self, administer, administrator, allow, deny, enter, Gov, Item, SetClock, OPEN, READONLY,

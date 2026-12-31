@@ -21,7 +21,9 @@ use worth_query_host::{
 
 use crate::{Error, StagingPolicy};
 
-use worth_query_host::DEFAULT_RACE_RETRY_LIMIT;
+use worth_query_ops::{
+    OpsGovernanceTxExt, OpsSessionBranchesExt, OpsSessionExt, DEFAULT_RACE_RETRY_LIMIT,
+};
 
 /// The principal that forks and deletes intakes.
 const STEWARD: &[u8] = b"worth.jobs.intake.steward";
@@ -209,7 +211,9 @@ impl<P: WorthProgram> Intakes<P> {
         steward.branches().switch(origin)?;
         let branch = match steward.branches().lookup(&name) {
             Ok(branch) => branch,
-            Err(HomeError::BranchName { exists: false }) => self.fork(&steward, policy, &name)?,
+            Err(error) if error.code() == "HOST_BRANCH_NAME_UNKNOWN" => {
+                self.fork(&steward, policy, &name)?
+            }
             Err(error) => return Err(error.into()),
         };
         let (grant, deletes) = self.grant_ids(&name);
@@ -258,7 +262,9 @@ impl<P: WorthProgram> Intakes<P> {
             return Err(Error::StagingFull);
         }
         match steward.branches().create_withholding(name, UNCOPIED) {
-            Err(HomeError::BranchName { exists: true }) => Ok(steward.branches().lookup(name)?),
+            Err(error) if error.code() == "HOST_BRANCH_NAME_TAKEN" => {
+                Ok(steward.branches().lookup(name)?)
+            }
             forked => Ok(forked?),
         }
     }
@@ -295,7 +301,8 @@ impl<P: WorthProgram> Intakes<P> {
         match revoked {
             Ok((false, _)) => Ok(()),
             Ok((true, _)) => match self.session()?.branches().delete(name) {
-                Ok(()) | Err(HomeError::BranchName { exists: false }) => Ok(()),
+                Ok(()) => Ok(()),
+                Err(error) if error.code() == "HOST_BRANCH_NAME_UNKNOWN" => Ok(()),
                 Err(error) => Err(error.into()),
             },
             Err(error) => self.unless_gone(name, error),
@@ -306,7 +313,7 @@ impl<P: WorthProgram> Intakes<P> {
     /// then done.
     fn unless_gone(&self, name: &str, error: Error) -> Result<(), Error> {
         match self.session()?.branches().lookup(name) {
-            Err(HomeError::BranchName { exists: false }) => Ok(()),
+            Err(error) if error.code() == "HOST_BRANCH_NAME_UNKNOWN" => Ok(()),
             _ => Err(error),
         }
     }
@@ -345,9 +352,7 @@ impl<P: WorthProgram> Intakes<P> {
                 }
             }
         }
-        Err(Error::Home(HomeError::Contended {
-            attempts: DEFAULT_RACE_RETRY_LIMIT,
-        }))
+        Err(Error::Home(HomeError::contended(DEFAULT_RACE_RETRY_LIMIT)))
     }
 
     /// Closes intake `name` to its agent once its record names it, so

@@ -166,7 +166,7 @@ fn a_check_out_of_budget_leaves_the_attempt_to_try_again() -> Test {
 
 /// A clock that answers a number of readings and then fails once.
 struct Faltering {
-    time: worth_query_host::ManualClock,
+    time: worth_query_open::ManualClock,
     /// Readings left before the failure; none fails while negative.
     left: std::sync::atomic::AtomicI64,
 }
@@ -195,17 +195,17 @@ fn a_home_that_cannot_look_never_tells_the_worker_its_job_ended() -> Test {
     for landed in [false, true] {
         for reading in 0.. {
             let clock = Arc::new(Faltering {
-                time: worth_query_host::ManualClock::new(worth_value::Timestamp::from_unix_micros(
+                time: worth_query_open::ManualClock::new(worth_value::Timestamp::from_unix_micros(
                     1_000_000,
                 )),
                 left: (-1).into(),
             });
             let given = clock.clone();
             let w = World::with(worth_store::FaultPlan::none(), move |_| {
-                worth_query_host::HomeConfig::new(
+                worth_query_open::HomeConfig::new(
                     HOME,
                     given,
-                    worth_query_host::CursorKey::new([7; 32]),
+                    worth_query_open::CursorKey::new([7; 32]),
                 )
             })?;
             w.request(4, w.workload())?;

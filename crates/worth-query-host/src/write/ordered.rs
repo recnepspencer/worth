@@ -130,8 +130,7 @@ impl<'a> crate::write::EditStageCore<'a> {
 // Ordinary actions have a home worker policy and no caller budget or token.
 fn action_work(core: &Core) -> Work {
     core.lowered.confinement().track_work(
-        core.config
-            .engine
+        core.engine_config()
             .worker_pool()
             .issue_root_work(unbounded_budget(), uncancellable_token()),
     )

@@ -23,7 +23,10 @@ fn rewind(seed: u64, trace: &mut Trace) {
     let elevated = Elevated::create(&mut rng);
     let admin = elevated.home.session(elevated.admin).expect("a session");
     admin.branches().switch(MAIN).expect("switches");
-    admin.bookmark("before").expect("bookmarks");
+    admin
+        .history()
+        .bookmark(worth_query_host::BookmarkOp::Create("before"))
+        .expect("bookmarks");
     let elevation = elevated.elevate();
     let audit = elevation
         .receipt
@@ -44,6 +47,7 @@ fn rewind(seed: u64, trace: &mut Trace) {
     }
     for _ in 0..later {
         admin
+            .history()
             .undo(&admin.branch_head().expect("observe history head"))
             .expect("an ordinary commit after the audit undoes");
     }
@@ -53,6 +57,7 @@ fn rewind(seed: u64, trace: &mut Trace) {
         "undoing the ordinary commits leaves the audit at the head"
     );
     let undone = admin
+        .history()
         .undo(&admin.branch_head().expect("observe history head"))
         .map(drop);
     let reverted = admin.branches().revert_commit(audit).map(drop);
@@ -68,7 +73,8 @@ fn rewind(seed: u64, trace: &mut Trace) {
         assert_eq!(head(&admin), audit, "a refused {rewind} moved the head");
     }
     admin
-        .goto_bookmark("before")
+        .history()
+        .bookmark(worth_query_host::BookmarkOp::Goto("before"))
         .expect("returns to the bookmark");
     assert_ne!(
         admin.branch().expect("a branch"),
@@ -82,8 +88,7 @@ fn rewind(seed: u64, trace: &mut Trace) {
         audit,
         "returning to a bookmark leaves main at the audit"
     );
-    let audits = elevated
-        .home
+    let audits = worth_query_ops::OpsHome::new(&elevated.home)
         .governance()
         .break_glass_audits()
         .expect("audits");
@@ -102,12 +107,8 @@ fn head(session: &Session<Gov>) -> CommitId {
 /// Whether `refused` is the effect ledger refusing to rewind a delivered
 /// audit.
 fn rewinds_past_audit(refused: &Result<(), Error>) -> bool {
-    match refused {
-        Err(Error::Relational(inner)) => matches!(
-            **inner,
-            worth_relational::Error::EffectAlreadySent { .. }
-                | worth_relational::Error::ExternalEffectCannotRewind { .. }
-        ),
-        _ => false,
-    }
+    matches!(
+        refused,
+        Err(e) if matches!(e.code(), "REL_EFFECT_ALREADY_SENT" | "REL_EFFECT_CANNOT_REWIND")
+    )
 }

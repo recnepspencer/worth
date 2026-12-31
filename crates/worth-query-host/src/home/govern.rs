@@ -12,28 +12,16 @@ use std::marker::PhantomData;
 use std::num::NonZeroU8;
 use std::sync::Arc;
 
-use worth_authz::{Ability, BranchProtection, Grant, GrantTarget, PrincipalStatus, PurposeId};
-use worth_home::{CommitOutcome, HomeRecords, RecordKey, RecordPage};
+use worth_authz::{Ability, BranchProtection, Grant, GrantTarget, PrincipalStatus};
+use worth_home::CommitOutcome;
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::{lowering::Expiring, lowering::Permanent, Declares, Record, WorthRecord};
+use worth_query_decl::{lowering::Permanent, Declares, Record, WorthRecord};
 use worth_relational::{Tx, DEFAULT_RACE_RETRY_LIMIT};
 use worth_value::{Timestamp, Value};
 
-use super::{read_keyed, scan_keyed, write_expiring_keyed, write_keyed, Core, Home};
+use super::{durable_layout, read_keyed, write_keyed, Core, Home};
 use crate::Error;
 use worth_query_settle::HomeLayout;
-
-/// A branch whose protection is not open, as governance answers for it
-/// whoever may enter it: its name, if it has one, its enforced protection
-/// and its approval group thresholds in group order.
-// v2-guard: plain-data
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ProtectedBranch {
-    pub branch: BranchId,
-    pub name: Option<String>,
-    pub protection: BranchProtection,
-    pub approval_groups: Vec<(EntityId, NonZeroU8)>,
-}
 
 /// One attempt on the home's owner authority. [`Home::govern_read`]
 /// exposes only the read methods. Enumerations read the opening root,
@@ -73,7 +61,7 @@ impl<P: worth_query_decl::WorthProgram> Home<P> {
     /// Runs `write` as one governance transaction on the home's owner
     /// authority: all of it lands or none does. Reads join its read set,
     /// so a commit that moves one runs `write` again on the new rows;
-    /// [`Error::Contended`] after repeated losses.
+    /// contended after repeated losses (`RefusalKind::Contended`).
     /// Returns the answer and its durable publication receipt.
     #[inline]
     pub fn govern<R, E: From<Error>>(
@@ -105,59 +93,51 @@ pub(super) fn transact<P, R, E: From<Error>>(
         }
         return Ok((answer, outcome.into_result().map_err(Error::from)?));
     }
-    Err(Error::Contended {
-        attempts: DEFAULT_RACE_RETRY_LIMIT,
-    }
-    .into())
+    Err(
+        worth_query_runtime::error_from_inner(worth_query_runtime::ErrorInner::Contended {
+            attempts: DEFAULT_RACE_RETRY_LIMIT,
+        })
+        .into(),
+    )
 }
 
 impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
-    /// Require the question answer row `row` asked, complete for both its
-    /// audiences, through governance publication.
-    pub fn require_effect_question(
-        &mut self,
-        question: crate::EffectQuestion,
-        row: EntityId,
-    ) -> Result<(), Error> {
-        let fence = self.core.effect_fence(self.tx, question, row)?;
-        self.tx.require_effect_fence(fence);
-        Ok(())
-    }
-
-    /// Identity of the home whose governance records this attempt reads.
-    pub fn home_id(&self) -> worth_id::HomeId {
-        self.core.rel.home_id()
-    }
-
-    /// Fence an external worker's right to read its live dispatch on the
-    /// original line, including branch deletion and rewind.
-    /// Returns the claim generation tracked through this commit.
-    pub fn require_current_effect(
-        &mut self,
-        effect: u64,
-        origin: BranchId,
-        agent: EntityId,
-        purpose: PurposeId,
-    ) -> Result<u64, Error> {
-        Ok(self
-            .tx
-            .require_effect_access(effect, origin, agent, Some(purpose), self.now()?)?)
-    }
-
     /// The home's clock, read afresh; rely on it only through
-    /// [`Self::require_before`].
+    /// [`Self::require`] (`Precondition::Before`).
     pub fn now(&self) -> Result<Timestamp, Error> {
         self.core.now()
     }
 
-    /// Refuses with [`Error::LeaseChanged`] once `deadline` has passed, now
-    /// and again when the commit seals.
-    pub fn require_before(&mut self, deadline: Timestamp) -> Result<(), Error> {
-        if deadline.is_expired_at(self.now()?) {
-            return Err(Error::LeaseChanged);
+    /// Enforce a governance precondition (`Before`, `PrincipalActive`, or
+    /// `GrantStands`), fenced to commit publication.
+    pub fn require(&mut self, check: super::Precondition) -> Result<(), Error> {
+        match check {
+            super::Precondition::Before(deadline) => {
+                if deadline.is_expired_at(self.now()?) {
+                    return Err(Error::lease_changed());
+                }
+                self.tx.require_before(deadline);
+                Ok(())
+            }
+            super::Precondition::PrincipalActive(principal) => {
+                Ok(self.tx.require_principal_active(principal)?)
+            }
+            super::Precondition::GrantStands {
+                subject,
+                target,
+                grant,
+                purpose,
+            } => {
+                let now = self.now()?;
+                Ok(self
+                    .tx
+                    .require_grant_stands((target, grant), subject, now, purpose)?)
+            }
+            crate::Precondition::Stamp { .. } => Err(Error::unsupported(
+                "governance",
+                "stamp preconditions belong to branch Draft or RefTransaction",
+            )),
         }
-        self.tx.require_before(deadline);
-        Ok(())
     }
 
     /// The principal `key` names; the same key always names the same one.
@@ -171,34 +151,9 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
         Ok(self.tx.principal_status(principal)?)
     }
 
-    /// Refuses unless `principal` is active, as [`Self::principal_status`]
-    /// reads it.
-    pub fn require_principal_active(&mut self, principal: EntityId) -> Result<(), Error> {
-        Ok(self.tx.require_principal_active(principal)?)
-    }
-
-    /// Whether the branch is a feature fork, fenced against deletion.
-    pub fn is_feature(&mut self, branch: BranchId) -> Result<bool, Error> {
-        Ok(self.tx.is_feature(branch)?)
-    }
-
     /// The branch's enforced protection.
     pub fn protection(&mut self, branch: BranchId) -> Result<BranchProtection, Error> {
         Ok(self.tx.protection(branch)?)
-    }
-
-    /// Refuses unless grant `grant` on `target`, held by `subject`, stands for `purpose`.
-    pub fn require_grant_stands(
-        &mut self,
-        subject: EntityId,
-        target: GrantTarget,
-        grant: EntityId,
-        purpose: Option<PurposeId>,
-    ) -> Result<(), Error> {
-        let now = self.now()?;
-        Ok(self
-            .tx
-            .require_grant_stands((target, grant), subject, now, purpose)?)
     }
 
     /// Refuses unless `principal` holds `ability` on `branch`, fenced to the next grant boundary.
@@ -222,21 +177,6 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
         Ok(self.tx.approval_groups(branch)?)
     }
 
-    /// Every branch whose protection is not open, in branch order, for `steward`.
-    pub fn protected_branches(&mut self, steward: EntityId) -> Result<Vec<ProtectedBranch>, Error> {
-        self.require_branch_right(steward, worth_relational::MAIN, Ability::Protect)?;
-        let mut answer = Vec::new();
-        for held in self.tx.protected_branches()? {
-            answer.push(ProtectedBranch {
-                branch: held.branch,
-                name: HomeRecords::name_in(self.tx, held.branch)?,
-                protection: held.protection,
-                approval_groups: held.approval_groups,
-            });
-        }
-        Ok(answer)
-    }
-
     /// Durable keyed record `R` under `key`, as this attempt leaves it.
     pub fn record<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>
     where
@@ -250,30 +190,8 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
             .transpose()?)
     }
 
-    /// Scans up to `limit` live keyed records of `R` whose encoded key starts
-    /// with `prefix`, strictly after `after`, joining this governance read set.
-    pub fn scan_records<R: WorthRecord>(
-        &mut self,
-        prefix: &[u8],
-        after: Option<&RecordKey>,
-        limit: usize,
-    ) -> Result<RecordPage<R>, Error>
-    where
-        P: Declares<Record, R>,
-    {
-        let home = self.durable(R::ROW_NAME)?;
-        let now = self.now()?;
-        scan_keyed(self.tx, &home, prefix, after, limit, now)
-    }
-
-    /// Whether `digest` is spent in nonce space `space`, as this attempt
-    /// leaves it.
-    pub fn nonce_spent(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
-        Ok(self.tx.program_nonce_spent(space, digest)?)
-    }
-
     pub(super) fn durable(&self, name: &'static str) -> Result<HomeLayout, Error> {
-        Ok(super::records::durable(self.core, name)?.clone())
+        Ok(durable_layout(self.core, name)?.clone())
     }
 }
 
@@ -285,12 +203,18 @@ impl<P: worth_query_decl::WorthProgram> GovernanceTx<'_, P> {
         Ok(principal)
     }
 
-    pub fn add_member(&mut self, member: EntityId, group: EntityId) -> Result<(), Error> {
-        Ok(self.tx.add_member(member, group)?)
-    }
-
-    pub fn remove_member(&mut self, member: EntityId, group: EntityId) -> Result<(), Error> {
-        Ok(self.tx.remove_member(member, group)?)
+    /// Adds (`member_of = true`) or removes (`member_of = false`) `member` in `group`.
+    pub fn set_member(
+        &mut self,
+        member: EntityId,
+        group: EntityId,
+        member_of: bool,
+    ) -> Result<(), Error> {
+        if member_of {
+            Ok(self.tx.add_member(member, group)?)
+        } else {
+            Ok(self.tx.remove_member(member, group)?)
+        }
     }
 
     pub fn grant(&mut self, grant: &Grant) -> Result<(), Error> {
@@ -301,33 +225,15 @@ impl<P: worth_query_decl::WorthProgram> GovernanceTx<'_, P> {
         Ok(self.tx.revoke(target, grant)?)
     }
 
-    /// Permanently attest that two registered principals share authorship.
-    /// This changes author separation only. No grants or standing transfer.
-    pub fn link_principals(&mut self, a: EntityId, b: EntityId) -> Result<(), Error> {
-        Ok(self.tx.link_principals(a, b)?)
-    }
-
-    /// Requires `threshold` approvers from `group` for a `BranchGroups`
-    /// quorum on `branch`, replacing only that group's threshold: every
-    /// other group stays, and a racing change to the branch's groups runs
-    /// this attempt again on its result.
-    pub fn add_approval_group(
+    /// Sets (`Some(threshold)`) or removes (`None`) `group`'s approval threshold
+    /// on `branch`, keeping every other group's threshold intact.
+    pub fn set_approval_group(
         &mut self,
         branch: BranchId,
         group: EntityId,
-        threshold: NonZeroU8,
+        threshold: Option<NonZeroU8>,
     ) -> Result<(), Error> {
-        Ok(self.tx.set_approval_group(branch, group, Some(threshold))?)
-    }
-
-    /// Drops `group` from `branch`'s approval groups, keeping the rest; a
-    /// branch left with none leaves its group quorum unmet.
-    pub fn remove_approval_group(
-        &mut self,
-        branch: BranchId,
-        group: EntityId,
-    ) -> Result<(), Error> {
-        Ok(self.tx.set_approval_group(branch, group, None)?)
+        Ok(self.tx.set_approval_group(branch, group, threshold)?)
     }
 
     /// Writes permanent durable keyed record `record`, replacing the one under its key.
@@ -340,20 +246,6 @@ impl<P: worth_query_decl::WorthProgram> GovernanceTx<'_, P> {
         write_keyed(self.tx, &home, &key, Some(row))
     }
 
-    /// Writes declared expiring keyed record `record` expiring at `expires_at`.
-    pub fn write_expiring_record<R: WorthRecord<Expiry = Expiring>>(
-        &mut self,
-        record: R,
-        expires_at: Timestamp,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Record, R>,
-    {
-        let home = self.durable(R::ROW_NAME)?;
-        let (key, row) = home.keyed(record.into_slots()?)?;
-        write_expiring_keyed(self.tx, &home, &key, row, expires_at)
-    }
-
     /// Deletes the durable keyed record of `R` under `key`.
     pub fn delete_record<R: WorthRecord>(&mut self, key: &[Value]) -> Result<(), Error>
     where
@@ -361,10 +253,5 @@ impl<P: worth_query_decl::WorthProgram> GovernanceTx<'_, P> {
     {
         let home = self.durable(R::ROW_NAME)?;
         write_keyed(self.tx, &home, key, None)
-    }
-
-    /// Spends `digest` in nonce space `space`; `false` when already spent.
-    pub fn spend_nonce(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
-        Ok(self.tx.spend_program_nonce(space, digest)?)
     }
 }

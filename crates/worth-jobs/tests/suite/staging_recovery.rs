@@ -5,6 +5,7 @@
 //! attempt or dead-letters the job, and an intake recorded but not yet
 //! sealed is sealed as the ledger finds its job ended.
 use std::time::Duration;
+use worth_query_ops::OpsGovernanceTxExt;
 
 use worth_jobs::{JobAuthority, JobStatus};
 use worth_query_decl::{Ability, Rights};

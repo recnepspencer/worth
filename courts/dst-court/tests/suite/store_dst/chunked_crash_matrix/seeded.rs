@@ -16,10 +16,9 @@ use std::path::PathBuf;
 
 use dst_court::{Rng, Trace};
 use worth_query_decl::{Ability, EntityId, EntityRef, Rights};
-use worth_query_host::{
-    BackupArchive, CommitId, Grant, GrantTarget, Home, RamDisk, RamMedia, RangeReceipt,
-    ReadReplica, ReplicaSite, MAIN,
-};
+use worth_query_host::{CommitId, Grant, GrantTarget, Home, MAIN};
+use worth_query_open::{RamDisk, RamMedia, ReadReplica, ReplicaSite};
+use worth_query_ops::{BackupArchive, RangeReceipt};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::world::{
@@ -115,7 +114,7 @@ impl World {
         }
         std::fs::create_dir_all(&dir).expect("the scratch dir is created");
         let mut archive = BackupArchive::create(&dir).expect("the archive is created");
-        let storage = &home;
+        let storage = worth_query_ops::OpsHome::new(&home);
         let base = storage
             .start_archive(&mut archive, plan())
             .expect("the archive starts");
@@ -262,7 +261,11 @@ impl World {
         };
         trace.note(format_args!("cut by {plan:?}"));
         let before = self.disk.crashes();
-        let opened = Home::<Crashes>::open(RamMedia::with_faults(&self.disk, plan), config());
+        let opened = worth_query_open::HomeBuilder::<Crashes>::new(
+            RamMedia::with_faults(&self.disk, plan),
+            config(),
+        )
+        .open();
         let fired = |world: &Self| world.disk.crashes() > before;
         let home = match opened {
             Ok((home, _)) => home,

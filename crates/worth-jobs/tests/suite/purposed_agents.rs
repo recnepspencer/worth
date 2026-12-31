@@ -4,10 +4,11 @@
 //! purpose. Bound to another purpose its reads open nothing.
 //! No session reads the job's record, whatever it holds.
 use std::time::Duration;
+use worth_query_ops::OpsSessionExt;
 
 use worth_jobs::{Error, JobRun, JobStatus, LeasedJob};
 use worth_query_decl::{Ability, PurposeId, Rights, Value};
-use worth_query_host::{Error as HomeError, Grant, GrantTarget, MAIN};
+use worth_query_host::{Grant, GrantTarget, MAIN};
 
 use super::world::{Render, Test, World, RENDER_PURPOSE, SCOPE};
 
@@ -143,7 +144,7 @@ fn a_right_lost_mid_draft_refuses_the_job_and_a_withdrawn_dispatch_ends_it() -> 
     assert_eq!(status, JobStatus::RefusedAuthority { attempt: 1 });
     let (withdrawn, status) = race(&|w| {
         w.advance(Duration::from_secs(1))?;
-        w.home.drive_effects(&super::epochs::Confirms, 1)?;
+        worth_query_ops::OpsHome::new(&w.home).drive_effects(&super::epochs::Confirms, 1)?;
         Ok(())
     })?;
     assert!(matches!(withdrawn, Err(Error::JobEnded)), "{withdrawn:?}");
@@ -167,9 +168,7 @@ fn a_jobs_record_opens_to_no_session_whatever_its_branch_rights() -> Test {
         assert!(
             matches!(
                 refused,
-                Err(HomeError::AccessDenied {
-                    record: "worth.jobs.run"
-                })
+                Err(ref err) if err.code() == "HOST_ACCESS_DENIED"
             ),
             "{refused:?}"
         );

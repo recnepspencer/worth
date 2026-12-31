@@ -11,9 +11,8 @@ use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, Weak};
 use worth_query_decl::{EntityId, PurposeId, Timestamp};
-use worth_query_host::{
-    BranchId, DeliveryCursor, LiveStreamController, Session, SharedWindow, Wakes,
-};
+use worth_query_host::{BranchId, LiveStreamController, Session};
+use worth_signal::{DeliveryCursor, SharedWindow, Wakes};
 
 /// Publications that carry no value. A listener acts once, then hears
 /// nothing more until its cursor catches up.
@@ -120,7 +119,7 @@ impl Slot {
     fn continuous(&self) -> bool {
         self.state.lock().is_ok_and(|held| {
             held.as_ref()
-                .is_some_and(|state| matches!(state.source.posture(), Ok(Some(_))))
+                .is_some_and(|state| matches!(state.source.is_continuous(), Ok(true)))
         })
     }
 }

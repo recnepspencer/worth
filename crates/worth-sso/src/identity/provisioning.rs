@@ -19,7 +19,8 @@ use crate::{
 };
 use std::collections::BTreeSet;
 use worth_query_decl::BoundedString;
-use worth_query_host::{PrincipalStatus, StandingBindings};
+use worth_query_host::PrincipalStatus;
+use worth_query_ops::{OpsGovernanceTxExt, StandingBindings};
 
 /// Serialize SCIM writes with binding. Apply vetoes before committing a
 /// suspension, lift them only after committing activation. Repeated writes
@@ -304,13 +305,13 @@ impl IdentityHome {
                 }
                 let group_id = g.principal_id(&group);
                 for member in after.difference(&before) {
-                    g.add_member(g.principal_id(member.as_bytes()), group_id)?;
+                    g.set_member(g.principal_id(member.as_bytes()), group_id, true)?;
                 }
                 for member in before.difference(&after) {
                     let claimed = g.read::<FederatedUser>(&key(member.as_bytes())?)?;
                     let claims = |u: &FederatedUser| u.claimed.iter().any(|c| c.as_str() == name);
                     if !claimed.as_ref().is_some_and(claims) {
-                        g.remove_member(g.principal_id(member.as_bytes()), group_id)?;
+                        g.set_member(g.principal_id(member.as_bytes()), group_id, false)?;
                     }
                 }
                 match edits {

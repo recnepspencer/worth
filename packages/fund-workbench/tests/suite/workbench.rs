@@ -3,7 +3,11 @@ use fund_workbench::*;
 
 use std::sync::Arc;
 use worth_query_decl::{Answer, CheckVerdict, Label, Reduced, SpatialBox, Timestamp};
-use worth_query_host::{CancellationSource, Error, Home, ManualClock, RamDisk, Run, SnapshotRead};
+use worth_query_host::{Home, Run, SnapshotRead};
+use worth_query_open::{ManualClock, RamDisk};
+use worth_query_ops::{
+    CancellationSource, OpsDraftAdvancedExt, OpsHome, OpsReadExt, PinnedSnapshotOpsExt,
+};
 
 fn open(disk: &RamDisk) -> Result<Home<FundProgram>> {
     open_at(
@@ -80,8 +84,8 @@ fn hedge_requires_a_choice_after_split_and_consolidation() -> Result {
         second: 9,
         first_cents: 2000,
     })?;
-    stage_trade(&s, t, 5100)?.adopt()?;
-    stage_trade(&s, t, 5000)?.adopt()?;
+    stage_trade(&s, t, 5100)?.adopt(None)?;
+    stage_trade(&s, t, 5000)?.adopt(None)?;
     let split = s.pin()?;
     assert_eq!(split.query(Positions)?.rows().len(), 2);
     assert_eq!(
@@ -94,8 +98,8 @@ fn hedge_requires_a_choice_after_split_and_consolidation() -> Result {
         first: 8,
         second: 9,
     })?;
-    stage_trade(&s, t, 5100)?.adopt()?;
-    stage_trade(&s, t, 5000)?.adopt()?;
+    stage_trade(&s, t, 5100)?.adopt(None)?;
+    stage_trade(&s, t, 5000)?.adopt(None)?;
     let merged = s.pin()?;
     assert_eq!(merged.query(Positions)?.rows().len(), 1);
     assert_eq!(
@@ -120,19 +124,16 @@ fn ranked_reach_and_margin_cutoff() -> Result {
     precede(&s, b, c)?.executed()?;
     assert!(matches!(
         precede(&s, c, a),
-        Err(Error::Invariant {
-            rule: "fund.precedes",
-            ..
-        })
+        Err(ref err) if err.invariant().map(|v| v.rule()) == Some("fund.precedes")
     ));
     assert!(rebook(&s, a, m.buyer).is_err());
     let p = s.pin()?;
     assert!(p.reaches::<SettlementDep>(a, c)?);
     assert!(matches!(
         p.reaches::<ShortProbe>(a, c),
-        Err(Error::ReachIncomplete { .. })
+        Err(ref err) if err.code() == "REL_REACH_INCOMPLETE"
     ));
-    let stats = h.diagnostics();
+    let stats = OpsHome::new(&h).diagnostics();
     let runs = || {
         stats
             .settlement_stats::<TradeSettle>(None)
@@ -167,7 +168,11 @@ fn ranked_reach_and_margin_cutoff() -> Result {
             .executions;
         let answer = pin
             .compute_job(budget(), CancellationSource::new().token())?
-            .run(|job| h.memo_writer().persist_answer::<Blotter>(job, &a))?
+            .run(|job| {
+                OpsHome::new(&h)
+                    .memo_writer()
+                    .persist_answer::<Blotter>(job, &a)
+            })?
             .0;
         assert_eq!(answer, Answer::Answered(1100));
         Ok(stats
@@ -177,10 +182,10 @@ fn ranked_reach_and_margin_cutoff() -> Result {
             - before)
     };
     assert_eq!(read(gesture.pin()?)?, 1);
-    gesture.adopt()?;
+    gesture.adopt(None)?;
     assert_eq!(read(s.pin()?)?, 0);
     assert_eq!(notices()?, calls);
-    stage_trade(&s, a, 5500)?.adopt()?;
+    stage_trade(&s, a, 5500)?.adopt(None)?;
     let breached = s.pin()?;
     assert_eq!(
         breached.check::<RiskLimitCheck>(m.book)?,
@@ -249,7 +254,8 @@ fn diamond_and_equal_fx_bands_cut_off_after_reopen() -> Result {
     })?
     .executed()?;
     let fold = |s: &User| {
-        s.compute_job(budget(), CancellationSource::new().token())?
+        s.pin()?
+            .compute_job(budget(), CancellationSource::new().token())?
             .run(|job| job.fold::<LookThroughExposure>(root))
             .map(|x| x.0)
     };
@@ -260,7 +266,7 @@ fn diamond_and_equal_fx_bands_cut_off_after_reopen() -> Result {
     ));
     let ask = |h: &Home<FundProgram>, s: &User| -> Result<[u64; 3]> {
         let pin = s.pin()?;
-        let d = h.diagnostics();
+        let d = OpsHome::new(h).diagnostics();
         let stats = || -> Result<[u64; 3]> {
             Ok([
                 d.question_stats::<FxBandQuestion>(&pin, None)?
@@ -278,7 +284,8 @@ fn diamond_and_equal_fx_bands_cut_off_after_reopen() -> Result {
         let answer = pin
             .compute_job(budget(), CancellationSource::new().token())?
             .run(|job| {
-                h.memo_writer()
+                OpsHome::new(h)
+                    .memo_writer()
                     .persist_answer::<FundReadinessQuestion>(job, &portfolio)
             })?
             .0;
@@ -404,16 +411,18 @@ fn desk_marks_preserve_every_rate_digit_until_the_final_cent() -> Result {
         ("EUR", 5, 500_000),
         ("EUR", -7, 500_000),
     ] {
-        stage_trade(&s, trade, nav)?.adopt()?;
+        stage_trade(&s, trade, nav)?.adopt(None)?;
         s.act(Run::fresh(q.id(), Allocate {}), |d, _| {
             d.set(q, DealerQuote::CURRENCY, Label::new(currency)?)?;
             d.set(q, DealerQuote::FX_MICROS, micros)
         })?
         .executed()?;
         let answer = s
+            .pin()?
             .compute_job(budget(), CancellationSource::new().token())?
             .run(|job| {
-                home.memo_writer()
+                OpsHome::new(&home)
+                    .memo_writer()
                     .persist_answer::<DeskMarkToMarketQuestion>(job, &q)
             })?
             .0;
@@ -438,9 +447,11 @@ fn a_yen_desk_converts_the_net_without_rounding_individual_lots() -> Result {
     })?
     .executed()?;
     let mark = || -> Result<_> {
-        Ok(s.compute_job(budget(), CancellationSource::new().token())?
+        Ok(s.pin()?
+            .compute_job(budget(), CancellationSource::new().token())?
             .run(|job| {
-                home.memo_writer()
+                OpsHome::new(&home)
+                    .memo_writer()
                     .persist_answer::<DeskMarkToMarketQuestion>(job, &q)
             })?
             .0)

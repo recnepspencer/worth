@@ -22,7 +22,7 @@ For every reachable interleaving:
 Assumptions:
   B1 A branch is speculative exactly when it is memory-only or is itself a
      gesture. Enforced for effects by `speculative` in
-     crates/worth-query-host/src/home/mod.rs, which asks
+     crates/worth-query-runtime/src/core/mod.rs, which asks
      `BranchRef::is_gesture` (crates/worth-relational/src/git/branch_ref.rs)
      and is asked before an action that sends effects
      (crates/worth-query-host/src/write/action.rs) and before a durable home
@@ -52,10 +52,10 @@ Assumptions:
      (`fire_listed` in crates/worth-home/src/schedules.rs). Killed by the
      mutants that end the tick there and that drop the firings before it.
   B8 A handler's panic is caught and is a recoverable error (the handler
-     installed in crates/worth-query-host/src/schedule.rs; `turn` in
-     crates/worth-query-host/src/home/worker.rs). Killed by the mutant that
+     installed in crates/worth-query-runtime/src/core/schedules.rs; `turn` in
+     crates/worth-query-ops/src/worker.rs). Killed by the mutant that
      treats a panic as fatal.
-  B9 `HomeWork::complete` in crates/worth-query-host/src/home/work/turn.rs
+  B9 `HomeWork::complete` in crates/worth-query-ops/src/work/turn.rs
      finishes the attempt, which samples the clock and fixes the retry,
      before `report_failure`; a fatal error goes to `report_failure` alone.
      `plan` in the same file keeps this order for a failed sample:
@@ -74,11 +74,11 @@ Modeled Rust paths: crates/worth-home/src/git.rs (`begin_gesture`,
   `cancel_gesture`), crates/worth-home/src/replay.rs (`adopt_gesture`, its
   effect on the two branches), crates/worth-relational/src/commit/stage.rs
   (fork, delete, adopt and incarnation deltas),
-  crates/worth-query-host/src/home/mod.rs (`speculative`),
+  crates/worth-query-runtime/src/core/mod.rs (`speculative`),
   crates/worth-relational/src/leases.rs (the posture and main checks of
   `lease_for_change`), crates/worth-home/src/schedules.rs (`fire_listed`),
-  crates/worth-query-host/src/home/work/turn.rs (`complete`, `finish`),
-  crates/worth-query-host/src/home/work.rs (`report_failure`).
+  crates/worth-query-ops/src/work/turn.rs (`complete`, `finish`),
+  crates/worth-query-ops/src/work.rs (`report_failure`).
 
 Unmodeled Rust paths: lease authority past the main check, branch liveness
   (`require_live`), adoption conflicts and authorization (see
@@ -86,16 +86,16 @@ Unmodeled Rust paths: lease authority past the main check, branch liveness
   dispatch, what a crash leaves of a memory-only branch that is no gesture
   (kept here), and a clock or graph failure inside `finish`. The worker model
   has one lane and no planning event: `plan` in
-  crates/worth-query-host/src/home/work.rs has the order of `complete` but
+  crates/worth-query-ops/src/work.rs has the order of `complete` but
   holds its retry for the whole worker, not for a lane, so
   `complete_anchors_before_notify` covers it by that reading alone.
 
 Conformance: `gestureVector` and `workVector` list operations with the state
   each must leave. crates/worth-home/tests/suite/gesture_vectors.rs replays
   every gesture row on a live home, refused dispatches by posture alone.
-  crates/worth-query-host/tests/suite/gesture_vectors.rs replays dispatch
+  crates/worth-query-open/tests/suite/gesture_vectors.rs replays dispatch
   beside gestures through sessions, where the host refuses it, and
-  crates/worth-query-host/tests/suite/worker_vectors.rs replays `workVector`
+  crates/worth-query-open/tests/suite/worker_vectors.rs replays `workVector`
   through `HomeWork`. Two of its columns are partly the test's own reading:
   once the worker has stopped its `retry` answers zero without asking the
   home, and its `marks` counts each report it observes but infers the anchor
@@ -104,8 +104,8 @@ Conformance: `gestureVector` and `workVector` list operations with the state
 
 Rust witnesses:
   crates/worth-home/tests/suite/gesture_vectors.rs::every_step_settles_and_sweeps_gestures_as_the_lean_model_does
-  crates/worth-query-host/tests/suite/gesture_vectors.rs::every_dispatch_beside_a_gesture_is_decided_as_the_lean_model_decides_it
-  crates/worth-query-host/tests/suite/worker_vectors.rs::every_tick_leaves_the_worker_the_lean_model_computes
+  crates/worth-query-open/tests/suite/gesture_vectors.rs::every_dispatch_beside_a_gesture_is_decided_as_the_lean_model_decides_it
+  crates/worth-query-open/tests/suite/worker_vectors.rs::every_tick_leaves_the_worker_the_lean_model_computes
 -/
 
 /-!

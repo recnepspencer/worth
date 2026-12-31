@@ -11,11 +11,14 @@ of the `item: EntityRef<Item>` field. Without that attribute it returns `None`.
 a subject grants no authority to read it.
 
 ```rust
+use worth_query_host::SnapshotRead;
+use worth_query_ops::PinnedSnapshotOpsExt;
+
 #[derive(WorthRecipe)]
 #[worth(name = "shop.price", question = EntityRef<Item>, output = u64, reads(Item::CENTS))]
 pub struct Price;
 
-let (home, _) = builder.recipe::<Price>(|c, item| {
+let (home, _) = builder.bind_recipe::<Price>(|c, item| {
     Ok(c.field(*item, Item::CENTS)?.present().ok_or(Error::NotFound(item.id()))?)
 }).open()?;
 let pin = home.session(reader)?.pin()?;
@@ -36,7 +39,9 @@ cancellation token, call `job.ask::<Price>(&item)?` inside a compute job.
 To save the answer, give the job a writer from the same home.
 
 ```rust
-let writer = home.memo_writer();
+use worth_query_ops::{OpsHome, PinnedSnapshotOpsExt};
+
+let writer = OpsHome::new(&home).memo_writer();
 let job = pin.compute_job(budget, stop)?;
 let (price, ledger) = job.run(|job| writer.persist_answer::<Price>(job, &item))?;
 ```
@@ -88,11 +93,13 @@ would return the same value. A draft's reliance is checked again at seal.
 ## Landing what a preview computed
 
 ```rust
-let review = branches.review(work)?;
+use worth_query_ops::OpsPreviewExt;
+
+let review = branches.review(ReviewTarget::Merge(work))?;
 let shown = review.with_candidate(|head| {
     head.with_job(|job| job.ask::<Price>(&item))
 })?;
-branches.land(review, None)?;
+review.commit(None, None)?;
 ```
 
 Preview jobs use the settled candidate and cannot use a memo writer. The
@@ -105,7 +112,7 @@ Reclaiming pages or reopening before landing can cost this reuse.
 ## Measuring work
 
 From the operator's home, sample
-`home.diagnostics().question_stats::<Price>(&pin, Some(&item))?` before and
+`OpsHome::new(&home).diagnostics().question_stats::<Price>(&pin, Some(&item))?` before and
 after a request. Use `None` for all questions under that disclosure posture
 and relation epoch. Counting starts at the first sample. Use
 `after.since(before)` to reject unrelated selections or resets. Inspect
@@ -157,7 +164,7 @@ The blob of a retired output is reclaimed by the same turn once nothing else
 holds it. To retire entries yourself, call
 
 ```rust
-let step = home
+let step = OpsHome::new(&home)
     .retire_memos_within_budget(MemoSweepLimits::new(1024, 4096))?;
 ```
 

@@ -1,7 +1,7 @@
 //! A self-contained HTML rendering of the dock model, for a web view or a
 //! saved snapshot. Every text it shows is escaped.
 
-use worth_query_host::{DerivedCauseTree, ImpactReport, LiveId, QueryPlan};
+use worth_query_ops::{DerivedCauseTree, ImpactReport, LiveId, QueryPlan};
 
 use super::model::{change_kind, outcome_text, DockModel};
 use super::DevToolsDock;

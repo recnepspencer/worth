@@ -4,9 +4,10 @@ use aws_lc_rs::signature::{UnparsedPublicKey, ED25519};
 use std::collections::BTreeMap;
 use std::io::Read;
 use worth_query_decl::Value;
-use worth_query_host::{
-    AuditEvent, AuditPublication, AuditSigner, BranchId, CommitId, InstalledRelease, PrefixReport,
-    RecordedAccount, RecoveryLimits, SignedAnchor,
+use worth_query_host::{BranchId, CommitId};
+use worth_query_ops::{
+    AuditEvent, AuditPublication, AuditSigner, InstalledRelease, PrefixReport, RecordedAccount,
+    RecoveryLimits, SignedAnchor,
 };
 use worth_store::{AuditPackage, VerifiedChain};
 
@@ -171,7 +172,7 @@ impl AuditVerifier {
         if chain.base().receipt().cut.through != expected.base_lsn {
             return Err(Error::Audit("unexpected start", 0));
         }
-        let publications = worth_query_host::audit_publications(&chain)
+        let publications = worth_query_ops::audit_publications(&chain)
             .map_err(|_| Error::Audit("invalid WAL evidence", 0))?;
         let mut summary = AuditSummary {
             expected,
@@ -275,7 +276,7 @@ impl VerifiedHistory {
     }
     pub fn replay<P>(&mut self, release: &InstalledRelease<P>) -> Result<(), Error> {
         self.summary.replay = None;
-        self.summary.replay = Some(worth_query_host::inspect_audit(
+        self.summary.replay = Some(worth_query_ops::inspect_audit(
             &self.chain,
             self.summary.last_lsn(),
             release,

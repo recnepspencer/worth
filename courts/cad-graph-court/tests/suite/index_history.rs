@@ -11,9 +11,10 @@ use worth_query_decl::{
     WorthBinaryValue, WorthEntity, WorthIndex, WorthManagedIndex, WorthProgram,
 };
 use worth_query_host::{
-    Acted, CommitId, CursorKey, DirectoryMode, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    PinnedSnapshot, Run, Session, SnapshotRead, MAIN,
+    Acted, CommitId, Grant, GrantTarget, Home, HomeId, PinnedSnapshot, Run, Session, SnapshotRead,
+    MAIN,
 };
+use worth_query_open::{CursorKey, DirectoryMode, HomeConfig};
 
 #[derive(WorthBinaryValue)]
 #[worth(name = "probe.data")]
@@ -128,13 +129,15 @@ fn open<const N: usize>(path: &Path, mode: DirectoryMode) -> Home<Files<N>> {
         clock(),
         CursorKey::new([9; 32]),
     );
-    let (home, report) = Home::directory(path, mode, config).open().unwrap();
+    let (home, report) = worth_query_open::HomeBuilder::directory(path, mode, config)
+        .open()
+        .unwrap();
     assert!(!report.from_checkpoint);
     home
 }
 
 fn insert<const N: usize>(s: &Session<Files<N>>, value: u8) -> (EntityRef<File>, CommitId) {
-    let mut writer = s.blob_writer().unwrap();
+    let mut writer = s.upload_blob().unwrap();
     writer.push(&[value]).unwrap();
     writer.flush().unwrap();
     let ticket = writer.commit().unwrap();
@@ -171,7 +174,9 @@ fn transitions<const N: usize>(s: &Session<Files<N>>, rows: &[(EntityRef<File>, 
     let pin = s.pin().unwrap();
     for (i, &(id, commit)) in rows.iter().enumerate() {
         check(&pin, id, i as u8);
-        let old = s.pin_at(commit).unwrap();
+        let old = s
+            .pin_at(worth_query_host::PinTarget::Commit(commit))
+            .unwrap();
         check(&old, id, i as u8);
         let later = IndexProbe::succ([Value::UInt(i as u64)]);
         assert!(old.probe::<ByIndex>(&later).unwrap().is_empty());
@@ -179,12 +184,12 @@ fn transitions<const N: usize>(s: &Session<Files<N>>, rows: &[(EntityRef<File>, 
             assert!(!old.exists(next).unwrap());
         }
     }
-    s.undo(&s.branch_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     let undone = s.pin().unwrap();
     assert!(!undone.exists(rows[39].0).unwrap());
     check(&undone, rows[38].0, 38);
     check(&pin, rows[39].0, 39);
-    s.redo(&s.branch_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     check(&s.pin().unwrap(), rows[39].0, 39);
 
     let branches = s.branches();
@@ -193,7 +198,7 @@ fn transitions<const N: usize>(s: &Session<Files<N>>, rows: &[(EntityRef<File>, 
     let (a, _) = insert(s, 40);
     branches.switch(MAIN).unwrap();
     let (b, _) = insert(s, 41);
-    let sibling = s.pin_branch(fork).unwrap();
+    let sibling = s.pin_at(worth_query_host::PinTarget::Branch(fork)).unwrap();
     check(&sibling, a, 40);
     assert!(!sibling.exists(b).unwrap());
     assert!(!s.pin().unwrap().exists(a).unwrap());

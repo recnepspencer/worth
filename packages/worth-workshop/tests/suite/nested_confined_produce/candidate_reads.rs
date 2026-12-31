@@ -10,9 +10,11 @@ use worth_query_decl::{
     Ability, EntityRef, Rights, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
 };
 use worth_query_host::{
-    Error, Grant, GrantTarget, Home, NameSelection, RamDisk, ResolvedName, Session, SnapshotRead,
-    MAIN,
+    Error, Grant, GrantTarget, Home, NameSelection, ResolvedName, ReviewTarget, Session,
+    SnapshotRead, MAIN,
 };
+use worth_query_open::RamDisk;
+use worth_query_ops::{OpsConflictReviewExt, OpsDraftAdvancedExt, OpsHome, OpsReadExt};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
 #[worth(name = "assembly.roles")]
@@ -70,7 +72,7 @@ fn candidate_resolves_new_renamed_and_deleted_holders_without_moving_main() -> T
         Ok((child, names, new))
     })?;
     b.switch(MAIN)?;
-    let review = b.review(source)?;
+    let review = b.review(ReviewTarget::Merge(source))?;
     let first = *names.first().ok_or("missing child name")?;
     review.with_candidate(|p| {
         assert_eq!(p.name_of(root.id())?, Some(new));
@@ -125,11 +127,11 @@ fn a_hidden_candidate_name_and_producer_subject_answer_like_an_absent_one() -> T
         Ok((row, w.name_entity(row, "assembly.names", b"private")?.0))
     })?;
     b.switch(MAIN)?;
-    let visible = b.review(private)?;
+    let visible = b.review(ReviewTarget::Merge(private))?;
     assert_eq!(visible.with_candidate(|p| p.name_of(row.id()))?, Some(name));
     withdraw(&home, &s, row)?;
     let observe = |source| {
-        let review = b.review(source)?;
+        let review = b.review(ReviewTarget::Merge(source))?;
         review.with_candidate(|p| {
             assert_eq!(p.name_of(row.id())?, None);
             assert!(p.lineage_of(row)?.is_none());
@@ -138,7 +140,7 @@ fn a_hidden_candidate_name_and_producer_subject_answer_like_an_absent_one() -> T
             let resolve = p.resolve_name(name, NameSelection::Exact).map_err(refusal);
             assert!(verify.is_err() && resolve.is_err());
             let output = p.once::<Weight>(Inspection::Placement(row));
-            assert!(matches!(output, Err(Error::NotFound(_))));
+            assert!(matches!(output, Err(ref e) if e.not_found().is_some()));
             Ok((verify, resolve, output.map_err(refusal)))
         })
     };
@@ -170,24 +172,35 @@ fn nested_candidate_reads_match_landing_and_leave_no_writes_even_at_crash() -> T
     b.switch(MAIN)?;
     edit(&s, |w| w.set(owner, Occurrence::TRANSFORM, 5))?;
     let reading = Inspection::Assembly(owner);
-    assert_eq!(home.memo_writer().save::<Weight>(&s.pin()?, reading)?, 20);
-    home.checkpoint()?;
+    assert_eq!(
+        OpsHome::new(&home)
+            .memo_writer()
+            .save::<Weight>(&s.pin()?, reading)?,
+        20
+    );
+    worth_query_ops::OpsHome::new(&home).checkpoint()?;
     let before = b.list("")?;
     let head = s.pin()?.commit();
-    let memo = home.memo_stats()?;
-    let writes = home.media_counters().writes;
-    let review = b.review(source)?;
+    let memo = worth_query_ops::OpsHome::new(&home).memo_stats()?;
+    let writes = worth_query_ops::OpsHome::new(&home).media_counters().writes;
+    let review = b.review(ReviewTarget::Merge(source))?;
     assert!(!review.fast_forward());
     let candidate = review.with_candidate(|p| {
         let value = p.once::<Weight>(reading)?;
         assert_eq!(value, 10 + 8 + 14 + 7 + 6);
-        assert_eq!(home.memo_stats()?, memo);
+        assert_eq!(worth_query_ops::OpsHome::new(&home).memo_stats()?, memo);
         assert_eq!(b.list("")?, before);
-        assert_eq!(home.media_counters().writes, writes);
+        assert_eq!(
+            worth_query_ops::OpsHome::new(&home).media_counters().writes,
+            writes
+        );
         disk.crash();
         Ok(value)
     })?;
-    assert_eq!(home.media_counters().writes, writes);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&home).media_counters().writes,
+        writes
+    );
     drop((s, home));
     let (home, report) = open_with_report(&disk)?;
     assert!(report.from_checkpoint);
@@ -196,7 +209,7 @@ fn nested_candidate_reads_match_landing_and_leave_no_writes_even_at_crash() -> T
     assert_eq!(s.pin()?.commit(), head);
     assert_eq!(s.branches().list("")?, before);
     assert_eq!(home.save::<Weight>(&s.pin()?, reading)?, 20);
-    assert_eq!(home.memo_stats()?.misses, 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&home).memo_stats()?.misses, 0);
     s.branches().merge_branch(source, None, None)?;
     assert_eq!(home.save::<Weight>(&s.pin()?, reading)?, candidate);
     Ok(())
@@ -217,7 +230,8 @@ fn a_candidate_reuses_a_nested_assembly_until_the_merge_reaches_a_member() -> Te
     let source = b.create("assembly")?;
     let reading = Inspection::Assembly(owner);
     let sample = || {
-        home.diagnostics()
+        worth_query_ops::OpsHome::new(&home)
+            .diagnostics()
             .question_stats::<Weight>(&s.pin()?, Some(&reading))
     };
     let before = sample()?;
@@ -227,7 +241,7 @@ fn a_candidate_reuses_a_nested_assembly_until_the_merge_reaches_a_member() -> Te
         b.switch(source)?;
         edit(&s, |w| w.set(change.0, Occurrence::WEIGHT, change.1))?;
         b.switch(MAIN)?;
-        let review = b.review(source)?;
+        let review = b.review(ReviewTarget::Merge(source))?;
         let before = sample()?;
         let seen = review.with_candidate(|p| p.once::<Weight>(reading))?;
         Ok((seen, sample()?.since(before)?.settlement.preview_executions))
@@ -251,7 +265,7 @@ fn withdrawal_before_release_withholds_candidate_name_and_nested_output() -> Tes
         Ok((row, w.name_entity(row, "assembly.names", b"part")?.0))
     })?;
     b.switch(MAIN)?;
-    let review = b.review(source)?;
+    let review = b.review(ReviewTarget::Merge(source))?;
     let answer = review.with_candidate(|p| {
         let found = p.name_of(row.id())?;
         let value = p.once::<Weight>(Inspection::Assembly(row))?;
@@ -259,6 +273,6 @@ fn withdrawal_before_release_withholds_candidate_name_and_nested_output() -> Tes
         withdraw(&home, &s, row)?;
         Ok((found, value))
     });
-    assert!(matches!(answer, Err(Error::ReleaseUnavailable)));
+    assert!(matches!(answer, Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE"));
     Ok(())
 }

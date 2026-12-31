@@ -1,5 +1,5 @@
 // Assumptions & Code-Path Map: Replay of
-// crates/worth-query-host/tests/suite/host_quint_trace/delivery.rs. One initially
+// crates/worth-query-open/tests/suite/host_quint_trace/delivery.rs. One initially
 // visible account, rank one, advanced by one per publish. Synchronous returns
 // include notify and finish, except for the blocked data callback spanning revoke.
 // Rust observes entries, not wake requests. The delivery fence is sticky even
@@ -8,7 +8,7 @@
 //
 // ITF trace delivery.itf.json
 // Rust witnesses:
-//   crates/worth-query-host/tests/suite/host_quint_trace/delivery.rs::overflow_rearms_and_revocation_during_delivery_owes_one_more_pass
+//   crates/worth-query-open/tests/suite/host_quint_trace/delivery.rs::overflow_rearms_and_revocation_during_delivery_owes_one_more_pass
 module WatchDeliveryTrace {
   import WatchDelivery(DRAIN_TAIL = true, SERIALIZE = true, INTERRUPT = true) as D from "./HostSessionLifecycle"
 

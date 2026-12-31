@@ -1,34 +1,30 @@
 use super::*;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use worth_query_decl::EntityRef;
-use worth_query_host::{Grouped, Live, Pace, MAIN};
+use worth_query_host::{Live, LiveGroup, Pace, MAIN};
 
 impl GroupCodec<Board> for Page {
     type Key = EntityRef<Customer>;
     const KEY: JsonGroupKey<Self::Key> = JsonGroupKey::scalar();
-    fn group<P>(live: Live<P, Board>) -> Live<P, Board, Grouped<Self::Key>> {
-        live.group_by(Account::OWNER).fold(Account::BALANCE)
+    fn group<P>(live: Live<P, Board>) -> LiveGroup<P, Board, Self::Key> {
+        live.grouped(Account::OWNER, Account::BALANCE)
     }
 }
 
 // A boolean-only action exercises noUnusedLocals without an integer import.
-#[derive(Deserialize, Serialize)]
+#[derive(Serialize)]
 struct Change {
     enabled: bool,
 }
 
-impl ActionCodec<Update> for Change {
-    type Input = Self;
+impl ActionCodec<ChangeAction> for Change {
     type Output = Self;
-    const JSON: Option<JsonAction<Update, Self>> = Some(JsonAction::of());
+    const JSON: Option<JsonAction<ChangeAction, Self>> = Some(JsonAction::of());
 }
 
-impl DescribableActionCodec<Update> for Change {
-    fn input() -> JsonRecord<Self> {
-        JsonRecord::<Self>::default().boolean("enabled", |value| &value.enabled)
-    }
+impl DescribableActionCodec<ChangeAction> for Change {
     fn output() -> JsonRecord<Self> {
-        Self::input()
+        JsonRecord::<Self>::default().boolean("enabled", |value| &value.enabled)
     }
 }
 
@@ -46,7 +42,7 @@ pub(super) fn bank(
         Account::FILE,
         [4; 32],
     )?;
-    routes.action::<Update, Change>("/change", move |draft, change| {
+    routes.action::<ChangeAction, Change>("/change", move |draft, change| {
         draft.set(account, Account::CLASS, change.enabled.then_some(true))?;
         draft.set(account, Account::BALANCE, i64::MAX - 1)?;
         Ok(Change {
@@ -183,14 +179,14 @@ fn opaque_resolvers_and_custom_keys_refuse_before_sync_and_wide_keys_require_pyt
 impl GroupCodec<Flags> for Page {
     type Key = i64;
     const KEY: JsonGroupKey<i64> = JsonGroupKey::custom(|k| Ok(json!(k.to_string())));
-    fn group<P>(live: Live<P, Flags>) -> Live<P, Flags, Grouped<i64>> {
-        live.group_by(Account::REGION).fold(Account::BALANCE)
+    fn group<P>(live: Live<P, Flags>) -> LiveGroup<P, Flags, i64> {
+        live.grouped(Account::REGION, Account::BALANCE)
     }
 }
 impl GroupCodec<Owners> for Page {
     type Key = i64;
     const KEY: JsonGroupKey<i64> = JsonGroupKey::scalar();
-    fn group<P>(live: Live<P, Owners>) -> Live<P, Owners, Grouped<i64>> {
-        live.group_by(Account::REGION).fold(Account::BALANCE)
+    fn group<P>(live: Live<P, Owners>) -> LiveGroup<P, Owners, i64> {
+        live.grouped(Account::REGION, Account::BALANCE)
     }
 }

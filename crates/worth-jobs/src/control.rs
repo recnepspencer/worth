@@ -7,7 +7,8 @@ use crate::{
     SignedJobLease,
 };
 use worth_query_decl::{Ability, EntityId, Timestamp};
-use worth_query_host::{EffectStanding, GovernanceTx, RefusalKind};
+use worth_query_host::{GovernanceTx, RefusalKind};
+use worth_query_ops::{EffectStanding, OpsGovernanceTxExt};
 
 /// A cancellation never extends the worker's time to stop.
 #[derive(Debug)]
@@ -107,7 +108,7 @@ impl<P: JobProgram> JobHost<P> {
     ) -> Result<R, Error> {
         let attempt = self.0.attempt(token)?;
         let changed = self.0.settle_in(token.job(), |d, run, now| {
-            d.require_before(token.expires_at())?;
+            d.require(worth_query_host::Precondition::Before(token.expires_at()))?;
             run.require_attempt(&attempt)?;
             let authority = run.authority()?;
             if run.origin() != token.origin()
@@ -126,7 +127,12 @@ impl<P: JobProgram> JobHost<P> {
                 token.purpose(),
             )?)?;
             if let JobAuthority::Delegated { grant, target, .. } = authority {
-                d.require_grant_stands(token.agent(), target, grant, Some(token.purpose()))?;
+                d.require(worth_query_host::Precondition::GrantStands {
+                    subject: token.agent(),
+                    target,
+                    grant,
+                    purpose: Some(token.purpose()),
+                })?;
             }
             change(run, now)
         });

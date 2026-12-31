@@ -1,6 +1,7 @@
 //! Demand an installed, infallible question at the held revision.
 use worth_query_decl::{Answer, Declares, NoRefusal, Producer, WorthRecipe};
 use worth_query_host::{Error, PinnedSnapshot};
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 pub(super) fn ask<P, W: WorthRecipe<Refusal = NoRefusal>>(
     pin: &PinnedSnapshot<P>,

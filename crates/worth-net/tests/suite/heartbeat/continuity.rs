@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::OpsSessionExt;
 
 fn deny(w: &World) -> Grant {
     Grant::deny(
@@ -94,7 +95,7 @@ fn a_fork_keeps_its_entry_window_after_main_revokes_the_deny() -> Test {
     let deny = window(&w);
     w.home.govern(|tx| tx.grant(&deny))?;
     let planner = w.home.session(w.planner)?;
-    let fork = w.home.fork_environment(&planner, "preview")?;
+    let fork = worth_query_ops::OpsHome::new(&w.home).fork_environment(&planner, "preview")?;
     w.home.govern(|tx| tx.revoke(deny.target(), deny.id()))?;
     let mut main = w.server(b"worker")?;
     let mut preview = w.on_branch(b"worker", fork)?;
@@ -124,7 +125,7 @@ fn entry_loss_is_permanent_whether_or_not_the_deny_was_observed() -> Test {
         assert!(!stream.is_current()?);
         assert!(matches!(
             stream.report(1, Health(7).encode_report()?),
-            Err(worth_query_host::Error::InvalidReport)
+            Err(ref e) if e.code() == "HOST_INVALID_REPORT"
         ));
         assert_eq!(worker.report(1, Health(8))?, ReportStatus::Accepted);
     }
@@ -144,13 +145,13 @@ fn unrelated_membership_never_releases_or_revokes_the_active_owner() -> Test {
     for (seq, remove) in [(1, false), (2, true)] {
         let frame = stream.request(seq, 7)?;
         if remove {
-            w.home.govern(|tx| tx.remove_member(w.worker, group))?;
+            w.home.govern(|tx| tx.set_member(w.worker, group, false))?;
         } else {
-            w.home.govern(|tx| tx.add_member(w.worker, group))?;
+            w.home.govern(|tx| tx.set_member(w.worker, group, true))?;
         }
         assert!(matches!(
             worker.report(99, Health(8)),
-            Err(worth_query_host::Error::InvalidReport)
+            Err(ref e) if e.code() == "HOST_INVALID_REPORT"
         ));
         let mut reply = Vec::new();
         server.step(stream.id, &frame, Some(&mut reply))?;

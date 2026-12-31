@@ -7,7 +7,7 @@ impl<P, W> Confined<'_, P, W> {
     /// the decoder never receives an attachment larger than max_bytes. A
     /// storage failure while it reads refuses the call, whatever it returns.
     #[inline]
-    pub fn open_blob<E: WorthEntity, F: BlobSlot, const I: u16, T>(
+    pub fn decode_blob<E: WorthEntity, F: BlobSlot, const I: u16, T>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, F, I>,
@@ -60,9 +60,11 @@ struct Attachment {
 impl Attachment {
     fn within(reader: worth_store::BlobReader, max_bytes: u64) -> Result<Self, Error> {
         if reader.len() > max_bytes {
-            return Err(Error::Exec(worth_exec::Error::WorkCeilingReached {
-                ceiling: max_bytes,
-            }));
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::Exec(worth_exec::Error::WorkCeilingReached {
+                    ceiling: max_bytes,
+                }),
+            ));
         }
         Ok(Self {
             reader,

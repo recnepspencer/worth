@@ -1,5 +1,5 @@
-//! Preconditions inside an action on a row stamp or field
-//! value, judged only once the writer is known to observe them.
+//! Preconditions inside an action on a row stamp, deadline, principal, grant,
+//! or field value, judged only once the writer is known to observe them.
 
 use worth_authz::DisclosedOptional;
 use worth_id::{EntityId, Stamp};
@@ -7,41 +7,39 @@ use worth_query_decl::{Declares, Entity, EntityRef, FieldRef, FieldType, WorthEn
 use worth_value::TypeFingerprint;
 
 use super::Draft;
+use crate::home::Precondition;
 use crate::Error;
 
 impl<P, A> Draft<'_, P, A> {
-    /// Commits only if row `id`'s newest stamp is still `stamp`. The row
-    /// must be visible: a precondition on a row the writer may not see
-    /// refuses exactly as one on an absent row ([`Error::NotFound`]).
+    /// Enforce a stamp, deadline, principal, or grant standing precondition
+    /// through this attempt's read set and commit fence.
     #[inline]
-    pub fn expect_stamp<E: WorthEntity>(
-        &mut self,
-        id: EntityRef<E>,
-        stamp: Option<Stamp>,
-    ) -> Result<&mut Self, Error>
-    where
-        P: Declares<Entity, E>,
-    {
-        self.inner.expect_stamp_of(id.id(), stamp)?;
+    pub fn require(&mut self, check: Precondition) -> Result<&mut Self, Error> {
+        match check {
+            Precondition::Stamp { entity, stamp } => self.inner.expect_stamp_of(entity, stamp)?,
+            Precondition::Before(deadline) => self.inner.require_before(deadline)?,
+            Precondition::PrincipalActive(principal) => {
+                self.inner.require_principal_active(principal)?
+            }
+            Precondition::GrantStands {
+                subject,
+                target,
+                grant,
+                purpose,
+            } => self
+                .inner
+                .require_grant_stands(subject, target, grant, purpose)?,
+        }
         Ok(self)
     }
 
-    /// Commits only if `field` of row `id` still holds `expected` (`None`:
-    /// absent or cleared), the whole field: an additive set's every
-    /// member. The field must be disclosed to the writer in full, so a
-    /// precondition can never confirm a guess at a withheld value
-    /// ([`Error::Withheld`]). A field holding an evolving type does not
-    /// build: a value stored in an earlier layout never equals the bytes of
-    /// the value it reads back as. Nor does a row type that only shares the
-    /// entity's name reach it: `field` must name the registered field's own
-    /// type ([`Error::Unsupported`]).
     #[inline]
-    pub fn expect_field<E: WorthEntity, T: FieldType, const I: u16>(
+    pub(crate) fn expect_field_inner<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
         expected: Option<T>,
-    ) -> Result<&mut Self, Error>
+    ) -> Result<(), Error>
     where
         P: Declares<Entity, E>,
     {
@@ -56,8 +54,7 @@ impl<P, A> Draft<'_, P, A> {
             None => None,
         };
         self.inner
-            .expect_cell(id.id(), (field.index(), T::IDENTITY), expected)?;
-        Ok(self)
+            .expect_cell(id.id(), (field.index(), T::IDENTITY), expected)
     }
 }
 
@@ -88,7 +85,9 @@ impl crate::write::DraftCore<'_> {
         ) {
             // `field_cell` above found the field, so its name is always found.
             let name = layout.fields().get(field).map_or("", |decl| decl.name());
-            return Err(Error::Withheld { field: name });
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::Withheld { field: name },
+            ));
         }
         let slot = layout.slot(field)?;
         // The cell the field is stored as; nothing is the empty cell.

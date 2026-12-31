@@ -7,6 +7,7 @@ use crate::{Error, TokenClaims};
 use std::fmt;
 use worth_query_decl::{EntityId, Timestamp};
 use worth_query_host::{Home, PrincipalStatus};
+use worth_query_ops::OpsHome;
 
 /// Whether a session family still admits its tokens, read from the
 /// identity home's committed state on every ask.
@@ -33,7 +34,7 @@ impl RevocationView {
 
     pub(crate) fn admits(&self, login: Login<'_>, now: Timestamp) -> Result<bool, Error> {
         login.stands(&mut self.home.session(self.service)?, now, |_, key| {
-            let (_, status) = self.home.governance().find_principal(key)?;
+            let (_, status) = OpsHome::new(&self.home).governance().find_principal(key)?;
             Ok(status == PrincipalStatus::Active)
         })
     }

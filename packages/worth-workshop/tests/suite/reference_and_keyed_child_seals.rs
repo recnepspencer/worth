@@ -1,6 +1,7 @@
 //! Purchase order links remain consistent after a refused edit and replay.
 use worth_query_decl::{Direction, ProgramDecl, Watch};
-use worth_query_host::{RamDisk, Run, SnapshotRead};
+use worth_query_host::{Run, SnapshotRead};
+use worth_query_open::RamDisk;
 use worth_workshop::{line_ref, order_ref, DraftOrder, LineOf, PoLine, PurchaseOrder, Workshop};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -31,6 +32,7 @@ fn purchase_lines_cannot_move_one_side_of_the_link() -> Test {
     disk.crash();
     let (home, report) = super::merge_candidates::open(&disk)?;
     assert!(report.replayed > 0);
+    use worth_query_ops::OpsReadExt;
     let pin = super::merge_candidates::buyer(&home, "auditor")?.pin()?;
     assert!(pin.edge::<LineOf>(line, po)?);
     assert_eq!(pin.row(line)?.po, po);

@@ -7,9 +7,10 @@ use std::{num::NonZeroUsize, time::Duration};
 use worth_jobs::{Error as JobError, JobStatus, ReadPin};
 use worth_query_decl::{Answer, EntityRef, Label, SpatialBox, Timestamp};
 use worth_query_host::{
-    Accepted, CancellationSource, DisplayFrame, DisplayQuestion, Home, JobEnd, MemoBudget, Run,
-    SnapshotRead, Standing,
+    Accepted, DisplayFrame, DisplayQuestion, Home, JobEnd, Run, SnapshotRead, Standing,
 };
+use worth_query_open::MemoBudget;
+use worth_query_ops::{CancellationSource, OpsHome, PinnedSnapshotOpsExt};
 
 pub(super) fn evict(
     h: &Home<FundProgram>,
@@ -17,17 +18,19 @@ pub(super) fn evict(
     model: EntityRef<Scenario>,
     trade: EntityRef<Trade>,
 ) -> Result {
-    let job = s.compute_job(budget(), CancellationSource::new().token())?;
+    let job = s
+        .pin()?
+        .compute_job(budget(), CancellationSource::new().token())?;
     assert!(matches!(
         job.run(|j| j.ask::<VarQuestion>(&model))?.0,
         Answer::Answered(_)
     ));
-    let before = h.memo_stats()?.evictions;
+    let before = OpsHome::new(h).memo_stats()?.evictions;
     assert!(matches!(
         job.run(|j| j.ask::<Blotter>(&trade))?.0,
         Answer::Answered(_)
     ));
-    assert!(h.memo_stats()?.evictions > before);
+    assert!(OpsHome::new(h).memo_stats()?.evictions > before);
     Ok(())
 }
 
@@ -52,7 +55,7 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
         let (prior, _, frame) = c.dispatch(&desk, &agent, model)?;
         c.complete(frame)?;
         let pin = desk.pin()?;
-        let Some(Standing::Current(value)) = pin.standing(prior)? else {
+        let Some(Standing::Current { value, .. }) = pin.standing(prior)? else {
             return Err("no baseline answer".into());
         };
         let edit = || {
@@ -64,11 +67,11 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
         edit()?;
         assert!(matches!(
             desk.pin()?.standing(prior)?,
-            Some(Standing::Retired(_))
+            Some(Standing::Retired { .. })
         ));
-        desk.undo(&desk.branch_head()?)?;
+        desk.history().undo(&desk.branch_head()?)?;
         assert!(
-            matches!(desk.pin()?.standing(prior)?,Some(Standing::Current(v)) if v.value()==value.value())
+            matches!(desk.pin()?.standing(prior)?,Some(Standing::Current { value: v, .. }) if v == value)
         );
         let (pending, _, frame) = c.dispatch(&desk, &agent, model)?;
         stale_completion(&c, frame, || {
@@ -102,7 +105,7 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
                     );
                     assert!(matches!(
                         desk.pin()?.standing(pending)?,
-                        Some(Standing::Retired(_))
+                        Some(Standing::Retired { .. })
                     ));
                     change(SpatialBox::new([5., 98.], [20., 102.])?)?;
                 }
@@ -121,16 +124,16 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
             }
             evict(&h, &desk, model, t)?;
             assert!(
-                matches!(desk.pin()?.standing(prior)?,Some(Standing::Retired(v)) if v.historical()==Some(value.value()))
+                matches!(desk.pin()?.standing(prior)?,Some(Standing::Retired { historical }) if historical.as_ref() == Some(&value))
             );
             assert!(
-                matches!(desk.pin()?.standing(pending)?,Some(Standing::Retired(v)) if v.historical().is_none())
+                matches!(desk.pin()?.standing(pending)?,Some(Standing::Retired { historical }) if historical.is_none())
             );
             Ok(())
         })?;
         assert!(matches!(
             desk.pin()?.standing(pending)?,
-            Some(Standing::Retired(_))
+            Some(Standing::Retired { .. })
         ));
     }
     Ok(())
@@ -140,7 +143,7 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
 fn crash_after_upload_fences_the_old_worker_and_reuses_settlement_on_cold_open() -> Result {
     let disk = Disk::new("recovery")?;
     let h = disk.open(Default::default())?;
-    let epoch = h.recovery_epoch();
+    let epoch = OpsHome::new(&h).recovery_epoch();
     let desk = user(&h, "desk", true)?;
     let agent = user(&h, "agent", true)?;
     let who = desk.principal();
@@ -157,7 +160,7 @@ fn crash_after_upload_fences_the_old_worker_and_reuses_settlement_on_cold_open()
         ));
         drop((desk, agent, c, h));
         let h = disk.open(Default::default())?;
-        assert!(h.recovery_epoch() > epoch);
+        assert!(OpsHome::new(&h).recovery_epoch() > epoch);
         let next = Custody::open(&h, &mut key)?;
         let result = next
             .jobs
@@ -209,7 +212,7 @@ fn crash_after_upload_fences_the_old_worker_and_reuses_settlement_on_cold_open()
             bucket_gross_cents: 3200
         })
     );
-    let d = cold.diagnostics();
+    let d = OpsHome::new(&cold).diagnostics();
     assert_eq!(
         [
             d.settlement_stats::<TradeSettle>(None)?
@@ -251,7 +254,7 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
     let ask = || -> Result<[u64; 3]> {
         let p = s.pin()?;
         let stats = || -> Result<_> {
-            let d = h.diagnostics();
+            let d = OpsHome::new(&h).diagnostics();
             Ok([
                 d.question_stats::<FxBandQuestion>(&p, None)?
                     .settlement
@@ -268,7 +271,8 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
         let value = p
             .compute_job(budget(), CancellationSource::new().token())?
             .run(|j| {
-                h.memo_writer()
+                OpsHome::new(&h)
+                    .memo_writer()
                     .persist_answer::<FundReadinessQuestion>(j, &portfolio)
             })?
             .0;

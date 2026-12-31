@@ -318,7 +318,7 @@ fn a_grant_reaching_the_ingress_through_a_group_mounts_nothing() -> Test {
     let w = World::new()?;
     let ops = w.home.govern(|tx| tx.set_principal(b"ops", true))?.0;
     w.home
-        .govern(|tx| tx.add_member(w.ingress.principal(), ops))?;
+        .govern(|tx| tx.set_member(w.ingress.principal(), ops, true))?;
     // Membership alone widens nothing.
     assert!(!over_privileged(&w)?);
     let rows = Rights::of(&[Ability::Read, Ability::Write]);

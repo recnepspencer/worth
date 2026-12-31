@@ -83,6 +83,10 @@ jobs:
         # pairs for every rule, and one live plant per real rule. Each live
         # plant rescans only the files it changed.
         run: python3 -B tools/choke_audit/selftest.py
+      - name: Host boundary and 4-edge surface unit tests
+        run: |
+          python3 -B tools/v2_guard_boundaries_test.py
+          python3 -B tools/query_host_surface_test.py
       - name: Guard rules catch planted violations
         # One process per core, each running the guard in process over its
         # own scratch copy and rescanning only the files a plant changed.

@@ -1,9 +1,7 @@
-//! The zero-write preview door, [`Session::preview_act`], and the staged
-//! one whose settlement is published as inspected.
+//! The zero-write preview door, [`Session::preview`], and the staged
+//! publication helper exposed through `worth-query-ops`.
 
-use worth_authz::FreshAuthProof;
-use worth_id::EntityId;
-use worth_query_decl::{Action, Declares, WorthAction};
+use worth_query_decl::{Action, Declares, WorthAction, WorthRow};
 
 use super::Session;
 use crate::read::PreviewSnapshot;
@@ -11,53 +9,34 @@ use crate::write::{Acted, Draft, PreparedPreview, Run, StagedPreview};
 use crate::Error;
 
 impl<P> Session<P> {
-    /// Runs declared action `A` on `subject` on the session's branch as
-    /// [`Session::act`] would run one fresh attempt — admitted, drafted by
-    /// `write`, every derived output settled and every law, constraint and
-    /// bound rule judged — but never commits it: `inspect` reads the
-    /// settled head, with what `write` answered, and then it is dropped.
-    /// Nothing reaches the home: no WAL record, no LSN, no branch, no
-    /// stored blob; long fields live in memory only while `inspect` runs.
-    /// A refusal is the typed one the commit would have met. `inspect`
-    /// sees the head as the actor would observe it once committed, through
-    /// a [`PreviewSnapshot`] lent for the call alone. What it answers, a
-    /// refusal included, is handed over only while the actor's authority
-    /// still covers every row and edge it was disclosed, as the settled head
-    /// would stand on the home's head now ([`Error::ReleaseUnavailable`]
-    /// otherwise).
-    ///
-    /// Ask nested recipes on the lent job, for example
-    /// `seen.with_job(|job| job.ask::<Shipment>(&parcel))`. Here `Shipment`
-    /// asks `FreightBand` for a `folded::<Mass>` result and `Stock` for
-    /// `reduced::<OnHand>`. Both see the settled draft and contribute to
-    /// the same release check. Under a memo field ceiling, declare
-    /// `reductions(OnHand)` on `Stock`. The complete example is in the host suite
-    /// under `stockroom/costing.rs`.
+    /// Runs declared action `A` on the session's branch without committing:
+    /// drafts, settles every derived output and law, lends `inspect` a
+    /// [`PreviewSnapshot`], and drops the candidate.
     #[inline]
-    pub fn preview_act<A: WorthAction<Basis = worth_query_decl::Latest>, W, R>(
+    pub fn preview<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow, W, R>(
         &self,
-        subject: EntityId,
-        proof: Option<&FreshAuthProof>,
-        write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<W, Error>,
+        run: Run<'_, A>,
+        write: impl FnOnce(&mut Draft<'_, P, A>, &A) -> Result<W, Error>,
         inspect: impl FnOnce(W, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
     ) -> Result<R, Error>
     where
         P: Declares<Action, A>,
     {
-        let target = (self.branch()?, self.inner.actor);
-        crate::write::preview(&self.inner.core, target, (subject, proof), write, inspect)
+        let branch = self.branch()?;
+        let request = run.resolve(branch)?;
+        let target = (branch, self.inner.actor);
+        crate::write::preview(
+            &self.inner.core,
+            target,
+            (request.subject, request.proof),
+            |draft| write(draft, &request.input),
+            inspect,
+        )
     }
 
-    /// Drafts, settles once, and inspects action `A` as [`Self::preview_act`]
-    /// does, keeping the settlement for [Self::publish_preview].
-    /// A retry through [Session::act] shares the same receipt.
-    ///
-    /// A key is decided before anything is drafted. One already committed is
-    /// [`PreparedPreview::Answered`] with its original receipt wherever the
-    /// head stands now, and `write` never runs. An unused one stays claimed
-    /// while the staged preview lives, so any other run of it in this home
-    /// meets [`Acted::InFlight`]; a refusal, or dropping the preview, frees
-    /// it unused.
+    /// Stages `run` for inspection before publication. Consume the returned
+    /// [`StagedPreview`] with [`Self::publish_preview`] to publish without
+    /// re-running settlement if neither head, authority, nor policy has moved.
     #[inline]
     pub fn prepare_preview<
         A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow,
@@ -82,10 +61,7 @@ impl<P> Session<P> {
         )
     }
 
-    /// Publishes an already-settled [`StagedPreview`] directly without
-    /// re-running settlement if `(head, authority, policy)` has not moved,
-    /// a keyed run's receipt in the same commit. Returns a typed refusal if
-    /// anything moved, leaving the home untouched and the key unused.
+    /// Publishes an inspected [`StagedPreview`] without re-running settlement.
     #[inline]
     pub fn publish_preview<W>(&self, staged: StagedPreview<P, W>) -> Result<Acted<W>, Error> {
         crate::write::publish_preview(&self.inner.core, self.inner.actor, staged)

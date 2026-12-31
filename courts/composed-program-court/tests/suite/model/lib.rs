@@ -5,9 +5,8 @@ use worth_query_decl::{
     worth_part, ChangedKey, EntityRef, IndexProbe, ProducerRefusal, Scope, ScopeRows, Value,
     Violation, WorthEntity, WorthInvariant, WorthManagedIndex, WorthProducer,
 };
-use worth_query_host::{
-    Error, PartBuilder, PinnedSnapshot, ProducerReads, SnapshotRead, Unproduced,
-};
+use worth_query_host::{Error, PinnedSnapshot, SnapshotRead};
+use worth_query_open::{PartBuilder, ProducerReads, Unproduced};
 
 #[derive(WorthEntity)]
 #[worth(name = "cad.body")]
@@ -70,7 +69,7 @@ pub fn diameter(
 }
 
 pub fn install_model(builder: PartBuilder<ModelPart>) -> PartBuilder<ModelPart> {
-    builder.produce::<Diameter>(diameter)
+    builder.bind_producer::<Diameter>(diameter)
 }
 
 pub struct ModelRead {

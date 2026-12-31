@@ -7,7 +7,8 @@ use worth_http::{
     AuthenticatedCaller, Declares, Observed, Query, SlabReactor, WorthProgram, WorthQuery,
 };
 use worth_query_decl::{EntityId, Timestamp, WorthObservedChannel};
-use worth_query_host::{BranchId, Home, ReportConnection, Session};
+use worth_query_host::{BranchId, Home, Session};
+use worth_query_ops::{OpsHome, OpsSessionExt, ReplicaSite, ReportConnection};
 
 type Enroll<P> = fn(&Session<P>, Timestamp) -> Result<ReportConnection, worth_query_host::Error>;
 type Mapper = dyn Fn(&[u8]) -> Option<AuthenticatedCaller> + Send + Sync;
@@ -25,7 +26,7 @@ struct Service<P> {
     signer: Ed25519KeyPair,
     routes: Routes<P>,
     channels: BTreeMap<&'static str, (BranchId, Enroll<P>)>,
-    site: Option<worth_query_host::ReplicaSite>,
+    site: Option<ReplicaSite>,
     capacity: usize,
     policy: NetPolicy,
     draining: bool,
@@ -119,11 +120,11 @@ impl<P: WorthProgram> WorthNetServer<P> {
         self.service.stands = Box::new(stands);
     }
     /// Bind a dedicated replication purpose to this Home and deployment.
-    pub fn serve_replica(&mut self, site: worth_query_host::ReplicaSite) -> Result<(), Error> {
+    pub fn serve_replica(&mut self, site: ReplicaSite) -> Result<(), Error> {
         if self.service.site.is_some() {
             return Err(Error::Configuration);
         }
-        self.home().replica_source(site.clone())?;
+        OpsHome::new(self.home()).replica_source(site.clone())?;
         self.service.site = Some(site);
         Ok(())
     }

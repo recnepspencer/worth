@@ -13,9 +13,11 @@ use worth_jobs::{
 };
 use worth_query_decl::{Ability, Declares, Effect, EntityId, Rights, Timestamp};
 use worth_query_host::{
-    Draft, Grant, GrantTarget, Home, HomeWorker, KeyProvider, KmsScope, LocalKmsProvider,
-    ManualClock, PinnedSnapshot, RamDisk, RamMedia, Run, SnapshotRead, Standing, MAIN,
+    Draft, Grant, GrantTarget, Home, KeyProvider, KmsScope, PinnedSnapshot, Run, SnapshotRead,
+    Standing, MAIN,
 };
+use worth_query_open::{LocalKmsProvider, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::HomeWorker;
 use worth_sso::{HybridSigningKey, Identity, IdentityHome, KeyCustody};
 use worth_value::MasterKey;
 
@@ -93,14 +95,20 @@ fn binding(scope: &KmsScope) -> worth_value::SecretBinding<'_> {
 /// supplied, whether or not its item changed since.
 fn mirrored(pinned: &PinnedSnapshot<Shop>) -> Result<Vec<(u64, u64)>, Unchecked> {
     let mut rows = Vec::new();
-    for row in pinned.query_all(Mirrors)? {
+    for row in pinned
+        .query_with(Mirrors, worth_query_host::QueryOptions::All)?
+        .into_rows()
+    {
         let mirror = row.decode()?;
         rows.push((mirror.key, mirror.seq));
     }
-    for row in pinned.query_all(Syncs)? {
+    for row in pinned
+        .query_with(Syncs, worth_query_host::QueryOptions::All)?
+        .into_rows()
+    {
         let synced = match pinned.standing(row.id()?)? {
-            Some(Standing::Current(found)) => Some(found.value().clone()),
-            Some(Standing::Retired(found)) => found.historical().cloned(),
+            Some(Standing::Current { value, .. }) => Some(value),
+            Some(Standing::Retired { historical, .. }) => historical,
             Some(Standing::Open | Standing::Expired { .. }) | None => None,
         };
         rows.extend(synced.map(|row| (row.key, row.seq)));
@@ -118,8 +126,13 @@ fn serve(
     let deliver = move |leased: worth_jobs::LeasedJob<Sync>| {
         send.send(leased.lease).map_err(|_| Error::InvalidConfig)
     };
-    let worker = PluginHost::serve_jobs::<Shop, Sync>(jobs, id, jobs.home().worker(), deliver)
-        .expect("served jobs");
+    let worker = PluginHost::serve_jobs::<Shop, Sync>(
+        jobs,
+        id,
+        worth_query_ops::HomeWorkerBuilder::new(jobs.home()),
+        deliver,
+    )
+    .expect("served jobs");
     (worker.build().expect("a worker"), sent)
 }
 
@@ -127,16 +140,23 @@ impl Shopfront {
     /// A shop whose vault holds `secret`, the plugin installed.
     pub fn open(plugin: Plugin, secret: u64) -> Self {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(START)));
-        let (home, _) = Home::<Shop>::builder(RamMedia::new(&RamDisk::new()), config(HOME, &clock))
-            .recipe::<super::shop::Due>(super::shop::Due::evaluate)
-            .admit_answer::<Synced>(|_, _, _, _| Ok(()))
-            .open()
-            .expect("a home");
+        let (home, _) = worth_query_open::HomeBuilder::<Shop>::new(
+            RamMedia::new(&RamDisk::new()),
+            config(HOME, &clock),
+        )
+        .bind_recipe::<super::shop::Due>(super::shop::Due::evaluate)
+        .bind_answer_check::<Synced>(|_, _, _, _| Ok(()))
+        .open()
+        .expect("a home");
         let kms: Arc<dyn KeyProvider> = Arc::new(LocalKmsProvider::from_master_key(
             MasterKey::hybrid([29; 32]),
         ));
-        let (idp, _) = Home::<Identity>::open(RamMedia::new(&RamDisk::new()), config(IDP, &clock))
-            .expect("an idp");
+        let (idp, _) = worth_query_open::HomeBuilder::<Identity>::new(
+            RamMedia::new(&RamDisk::new()),
+            config(IDP, &clock),
+        )
+        .open()
+        .expect("an idp");
         let scope = KmsScope::new("shop.idp").expect("a scope");
         let idp = IdentityHome::open(
             idp,

@@ -7,25 +7,20 @@
 //! and resume it by opening the same pair again.
 //!
 //! ```
-//! use worth_review_pkg::{ConflictRow, Error};
-//! use worth_query_decl::{EntityId, TableId};
-//! use worth_query_host::{ConflictKind, Side};
-//! let row = ConflictRow { entity: EntityId::new(TableId::new(1), 1, 0), row: Some("cad.part"), kind: ConflictKind::BothModified, resolution: None };
-//! assert!(row.resolution.is_none());
+//! use worth_review_pkg::Error;
+//! use worth_query_host::{Resolution, Side};
 //! let refused = Error::Unresolved { remaining: 1 };
 //! assert!(refused.to_string().contains("1 conflict"));
-//! let chosen = ConflictRow { resolution: Some(Side::Source), ..row };
-//! assert_eq!(chosen.resolution, Some(Side::Source));
+//! let choice = Resolution::Side(Side::Source);
+//! assert_eq!(choice, Resolution::Side(Side::Source));
 //! ```
 #![forbid(unsafe_code)]
 
 use std::fmt;
-use worth_query_decl::WorthProgram;
-
-use worth_query_decl::EntityId;
+use worth_query_decl::{EntityId, WorthProgram};
 use worth_query_host::{
-    Approval, ApprovalDigest, BranchId, ConflictKind, DerivedChoice, DerivedConflict, MergeReview,
-    Receipt, RefusalKind, Session, Side,
+    Approval, ApprovalDigest, BranchId, Conflict, ConflictReview, Receipt, RefusalKind, Resolution,
+    ReviewTarget, Session, Side,
 };
 
 /// Why a review step refused.
@@ -73,23 +68,28 @@ impl From<worth_query_host::Error> for Error {
 
 /// One conflict, as a review lists it.
 // v2-guard: plain-data
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ConflictRow {
-    pub entity: EntityId,
+    pub conflict: Conflict,
     /// The declared entity the row belongs to, when the program declares it.
     pub row: Option<&'static str>,
-    pub kind: ConflictKind,
-    pub resolution: Option<Side>,
+    pub resolution: Option<Resolution>,
+}
+
+impl ConflictRow {
+    pub fn entity(&self) -> EntityId {
+        self.conflict.entity()
+    }
 }
 
 /// A change under review: `source` landing on `target`.
 pub struct ReviewCandidate<P: WorthProgram> {
-    review: MergeReview<P>,
+    review: ConflictReview<P>,
     target: BranchId,
     source: BranchId,
     author: EntityId,
     conflicts: Vec<ConflictRow>,
-    sealed: Option<MergeReview<P>>,
+    sealed: Option<ConflictReview<P>>,
     approval: Option<Approval>,
 }
 
@@ -107,7 +107,7 @@ impl<P: WorthProgram> ReviewCandidate<P> {
         };
         let review = match draft {
             Some(saved) => saved,
-            None => branches.review(source)?,
+            None => branches.review(ReviewTarget::Merge(source))?,
         };
         Self::from_review(reviewer, author.principal(), source, review)
     }
@@ -116,43 +116,24 @@ impl<P: WorthProgram> ReviewCandidate<P> {
         reviewer: &Session<P>,
         author: EntityId,
         source: BranchId,
-        review: MergeReview<P>,
+        review: ConflictReview<P>,
     ) -> Result<Self, Error> {
         let program = reviewer.program();
         let mut conflicts = Vec::new();
-        let mut show = |entity: EntityId, kind, resolution| {
+        for conflict in review.conflicts() {
+            let entity = conflict.entity();
             let row = program
                 .parts()
                 .entities
                 .iter()
                 .find(|decl| decl.table() == entity.table())
                 .map(|decl| decl.name());
+            let resolution = review.chosen(conflict)?;
             conflicts.push(ConflictRow {
-                entity,
+                conflict: conflict.clone(),
                 row,
-                kind,
                 resolution,
             });
-        };
-        for field in review.field_conflicts() {
-            show(field.entity, field.kind, review.chosen(field)?);
-        }
-        for life in review.lifecycle_conflicts() {
-            show(
-                life.entity(),
-                ConflictKind::ModifyDelete,
-                review.chosen_lifecycle(life)?,
-            );
-        }
-        for edge in review.edge_conflicts() {
-            show(edge.entity(), edge.kind(), review.chosen_edge(edge)?);
-        }
-        for law in review
-            .conflicts()
-            .iter()
-            .filter(|c| c.kind() == ConflictKind::Law)
-        {
-            show(law.entity(), law.kind(), None);
         }
         Ok(Self {
             review,
@@ -181,79 +162,62 @@ impl<P: WorthProgram> ReviewCandidate<P> {
         self.source
     }
 
-    /// Every row conflict, with its chosen resolution.
+    /// Every disclosed conflict, with its chosen resolution.
     pub fn conflicts(&self) -> Vec<ConflictRow> {
         self.conflicts.clone()
     }
 
-    /// Producer disputes have directed alternatives instead of row kinds.
-    pub fn derived_conflicts(
-        &self,
-    ) -> Result<Vec<(&DerivedConflict, Option<DerivedChoice>)>, Error> {
-        self.review
-            .derived_conflicts()
-            .iter()
-            .map(|d| Ok((d, self.review.chosen_derived(d)?)))
-            .collect()
-    }
-
-    /// Resolve a single precedence pair using its disclosed directions.
-    pub fn resolve_derived(
+    /// Resolve one specific conflict with an explicit [`Resolution`].
+    pub fn resolve_conflict(
         &mut self,
-        dispute: &DerivedConflict,
-        choice: DerivedChoice,
+        conflict: &Conflict,
+        choice: impl Into<Resolution>,
     ) -> Result<(), Error> {
-        self.review.choose_derived(dispute, choice)?;
+        let choice = choice.into();
+        self.review.resolve(conflict, choice)?;
+        for row in &mut self.conflicts {
+            if &row.conflict == conflict {
+                row.resolution = Some(choice);
+            }
+        }
         (self.sealed, self.approval) = (None, None);
         Ok(())
     }
 
-    /// Keep one side for every disputed row or branch direction on this entity. A failed
-    /// choice leaves the previous plan intact.
+    /// Keep one side for every disputed row or branch direction on this entity.
+    /// A failed choice leaves the previous plan intact.
     pub fn resolve(&mut self, entity: EntityId, side: Side) -> Result<(), Error> {
-        let mut updated = self.review.clone();
+        let mut updated = self.review.clone_merge()?;
         let mut found = false;
-        for field in self
+        let items: Vec<Conflict> = self
             .review
-            .field_conflicts()
+            .conflicts()
             .iter()
-            .filter(|c| c.entity == entity)
-        {
-            updated.choose(field, side)?;
-            found = true;
-        }
-        for life in self
-            .review
-            .lifecycle_conflicts()
-            .iter()
-            .filter(|c| c.entity() == entity)
-        {
-            updated.choose_lifecycle(life, side)?;
-            found = true;
-        }
-        for edge in self
-            .review
-            .edge_conflicts()
-            .filter(|c| c.entity() == entity)
-        {
-            updated.choose_edge(edge, side)?;
-            found = true;
-        }
-        for dispute in self
-            .review
-            .derived_conflicts()
-            .iter()
-            .filter(|c| c.subject() == entity && c.directions().contains(&side.into()))
-        {
-            updated.choose_derived(dispute, side)?;
-            found = true;
+            .filter(|c| c.entity() == entity && !matches!(c, Conflict::Policy { .. }))
+            .cloned()
+            .collect();
+        for conflict in &items {
+            if let Conflict::Relation {
+                directions: Some(dirs),
+                ..
+            } = conflict
+            {
+                let dir = side.into();
+                if dirs.contains(&dir) {
+                    updated.resolve(conflict, Resolution::Derived(dir))?;
+                    found = true;
+                }
+            } else {
+                updated.resolve(conflict, Resolution::Side(side))?;
+                found = true;
+            }
         }
         if !found {
             return Err(Error::NoSuchConflict(entity));
         }
         for row in &mut self.conflicts {
-            if row.entity == entity && row.kind != ConflictKind::Law {
-                row.resolution = Some(side);
+            if row.conflict.entity() == entity && !matches!(row.conflict, Conflict::Policy { .. }) {
+                row.resolution = Some(Resolution::Side(side));
             }
         }
         self.review = updated;
@@ -264,18 +228,23 @@ impl<P: WorthProgram> ReviewCandidate<P> {
     /// Seals the plan every resolution makes: the digest the merge must
     /// still have when it lands.
     pub fn seal(&mut self) -> Result<ApprovalDigest, Error> {
-        let (preview, _) = self.review.clone().refresh()?;
-        let remaining = preview.conflicts().len() + preview.derived_conflicts().len();
+        let mut preview = self.review.clone_merge()?;
+        let _ = preview.refresh()?;
+        let remaining = preview
+            .conflicts()
+            .iter()
+            .filter(|c| matches!(preview.chosen(c), Ok(None)))
+            .count();
         if remaining > 0 {
             return Err(Error::Unresolved { remaining });
         }
-        let digest = preview.digest();
+        let digest = preview.digest()?;
         (self.sealed, self.approval) = (Some(preview), None);
         Ok(digest)
     }
 
     pub fn sealed(&self) -> Option<ApprovalDigest> {
-        self.sealed.as_ref().map(MergeReview::digest)
+        self.sealed.as_ref().and_then(|r| r.digest().ok())
     }
 
     pub fn author(&self) -> EntityId {
@@ -290,7 +259,7 @@ impl<P: WorthProgram> ReviewCandidate<P> {
         if approver.principal() == self.author {
             return Err(Error::SelfApproval);
         }
-        let approval = approver.branches().approve(plan.proposal())?;
+        let approval = approver.branches().approve(plan.proposal()?)?;
         self.approval = Some(approval);
         Ok(())
     }
@@ -305,6 +274,6 @@ impl<P: WorthProgram> ReviewCandidate<P> {
         Ok(merger
             .branches()
             .ref_transaction()?
-            .land(plan.clone(), Some(approval))?)
+            .land(plan.clone_merge()?, Some(approval))?)
     }
 }

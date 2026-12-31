@@ -1,12 +1,13 @@
 use super::*;
+use worth_query_ops::OpsConflictReviewExt;
 
 /// Runs `op` (anything but a crash) in `world`.
 pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer {
-    let governance = world.home.governance();
+    let governance = worth_query_ops::OpsHome::new(&world.home).governance();
     let (ids, editor) = (world.ids, &world.editor);
     let folder = |index: usize| ids.folders[index];
     let read = Rights::of(&[worth_query_decl::Ability::Read]);
-    let now = |world: &World| worth_query_host::Clock::wall(&*world.clock).expect("a wall clock");
+    let now = |world: &World| worth_query_open::Clock::wall(&*world.clock).expect("a wall clock");
     match *op {
         Op::Insert {
             folder: at,
@@ -85,13 +86,13 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
         Op::Join => done(
             world
                 .home
-                .govern(|tx| tx.add_member(ids.alice, ids.group))
+                .govern(|tx| tx.set_member(ids.alice, ids.group, true))
                 .map(|_| ()),
         ),
         Op::Leave => done(
             world
                 .home
-                .govern(|tx| tx.remove_member(ids.alice, ids.group))
+                .govern(|tx| tx.set_member(ids.alice, ids.group, false))
                 .map(|_| ()),
         ),
         Op::GroupGrant { folder: at, lapse } => {
@@ -161,11 +162,12 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
             None => Answer::Note("no feature".into()),
             Some(feature) => {
                 let branches = editor.branches();
-                let merged = (branches.review(feature)).and_then(|review| {
-                    let idle = review.up_to_date();
-                    let digest = Some(review.digest());
-                    (branches.merge_branch(feature, digest, None)).map(|_| idle)
-                });
+                let merged = (branches.review(worth_query_host::ReviewTarget::Merge(feature)))
+                    .and_then(|review| {
+                        let idle = review.up_to_date();
+                        let digest = Some(review.digest()?);
+                        (branches.merge_branch(feature, digest, None)).map(|_| idle)
+                    });
                 // A merge with nothing to merge lands no change.
                 answer(merged, |idle| match idle {
                     true => Answer::Note("up to date".into()),
@@ -182,10 +184,11 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
                 // Undo moves one group at a time. Each private edit is a
                 // separate action, including both writes of an Unbook.
                 for _ in 0..private {
-                    feature.undo(&feature.branch_head()?)?;
+                    feature.history().undo(&feature.branch_head()?)?;
                 }
                 assert_eq!(feature.pin()?.commit(), target);
                 feature
+                    .history()
                     .undo(&feature.branch_head().expect("observe history head"))
                     .map(|_| ())
             })),
@@ -199,21 +202,22 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
         }
         Op::Keyed(ref run) => keyed::run(world, plan, run),
         Op::Retire { secs } => answer(
-            world.home.retire_keyed_runs(Duration::from_secs(secs)),
+            worth_query_ops::OpsHome::new(&world.home).retire_keyed_runs(Duration::from_secs(secs)),
             |n| Answer::Note(format!("retired {n}")),
         ),
         Op::Notify { doc, size } => {
             let id = plan.doc(doc, twin);
             let notified = editor.act(Run::fresh(id, Notify { doc: id }), |w, _| {
-                w.send_effect(intent(plan.ops))?;
+                w.send(&notice(plan.ops))?;
                 w.set(id, Doc::SIZE, size)
             });
             done(notified.and_then(Acted::executed))
         }
         Op::Drive { effect, choice } => keyed::drive(world, (plan, twin), effect, choice),
-        Op::Tick => answer(world.home.tick_schedules(MAIN), |fired| {
-            Answer::Note(format!("fired {}", fired.len()))
-        }),
+        Op::Tick => answer(
+            worth_query_ops::OpsHome::new(&world.home).tick_schedules(MAIN),
+            |fired| Answer::Note(format!("fired {}", fired.len())),
+        ),
         Op::Crash | Op::Fault { .. } => unreachable!("a crash runs on both twins at once"),
     }
 }

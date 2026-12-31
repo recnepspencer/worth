@@ -54,9 +54,7 @@ where
             .intake(policy, self.integration, worth_query_host::MAIN, name)?;
         let reads = self.reads(key, event)?;
         let landed = match self.stage(&reads, event, digest, &intake) {
-            Ok(IntakeWrite::Busy) => {
-                return Err(worth_query_host::Error::Contended { attempts: 1 }.into())
-            }
+            Ok(IntakeWrite::Busy) => return Err(worth_query_host::Error::contended(1).into()),
             Ok(IntakeWrite::Settled) => self.record(&reads, reply, &intake),
             Err(error) => Err(error),
         };
@@ -107,7 +105,12 @@ where
                 digest,
                 |d| {
                     if let Opened::Owed(_) = opened(d, reads)? {
-                        d.require_grant_stands(intake.agent, on, intake.grant, Some(H::PURPOSE))?;
+                        d.require(worth_query_host::Precondition::GrantStands {
+                            subject: intake.agent,
+                            target: on,
+                            grant: intake.grant,
+                            purpose: Some(H::PURPOSE),
+                        })?;
                         (self.admit)(d, event)?;
                     }
                     Ok(())
@@ -130,8 +133,15 @@ where
             Run::fresh(self.ingress, AppendWebhook {}),
             |d, _| match opened(d, reads)? {
                 Opened::Owed(inbox) => {
-                    d.require_principal_active(self.integration)?;
-                    d.require_grant_stands(intake.agent, on, intake.grant, Some(H::PURPOSE))?;
+                    d.require(worth_query_host::Precondition::PrincipalActive(
+                        self.integration,
+                    ))?;
+                    d.require(worth_query_host::Precondition::GrantStands {
+                        subject: intake.agent,
+                        target: on,
+                        grant: intake.grant,
+                        purpose: Some(H::PURPOSE),
+                    })?;
                     book(d, inbox, (reads, reply), Some(intake.branch))
                 }
                 Opened::Stale(inbox, seen) => supersede(d, inbox, seen),

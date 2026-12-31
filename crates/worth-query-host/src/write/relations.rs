@@ -22,10 +22,8 @@ type Ends<R> = (
 );
 
 impl<P, A> Draft<'_, P, A> {
-    /// Adds the `R` edge `from` → `to` carrying `payload`, and mints its id.
-    /// Refused at commit when another edge of `R` joins `from` to `to`.
     #[inline]
-    pub fn relate_identified<R: IdentifiableRelation>(
+    pub(crate) fn relate_identified_inner<R: IdentifiableRelation>(
         &mut self,
         from: EntityRef<R::From>,
         to: EntityRef<R::To>,
@@ -38,11 +36,8 @@ impl<P, A> Draft<'_, P, A> {
         self.inner.relate_identified::<R>(from, to, payload)
     }
 
-    /// Moves edge `id` to `from` → `to`, judged at commit by the relation's
-    /// graph laws and the writer's rights on both new endpoints; the
-    /// payload stays.
     #[inline]
-    pub fn rewire<R: IdentifiableRelation>(
+    pub(crate) fn rewire_inner<R: IdentifiableRelation>(
         &mut self,
         id: RelationId<R>,
         from: EntityRef<R::From>,
@@ -55,9 +50,12 @@ impl<P, A> Draft<'_, P, A> {
         self.inner.rewire::<R>(id, from, to)
     }
 
-    /// Sets payload field `field` of edge `id`.
     #[inline]
-    pub fn set_payload<R: IdentifiableRelation + WritableField<I>, T: FieldType, const I: u16>(
+    pub(crate) fn set_payload_inner<
+        R: IdentifiableRelation + WritableField<I>,
+        T: FieldType,
+        const I: u16,
+    >(
         &mut self,
         id: RelationId<R>,
         field: FieldRef<R, T, I>,
@@ -70,24 +68,8 @@ impl<P, A> Draft<'_, P, A> {
         self.inner.set_payload::<R, T, I>(id, field, value)
     }
 
-    /// Clears optional payload field `field` of edge `id`: an explicit
-    /// clear, which a merge keeps apart from a field never written.
     #[inline]
-    pub fn clear_payload<R: IdentifiableRelation + WritableField<I>, T: FieldType, const I: u16>(
-        &mut self,
-        id: RelationId<R>,
-        field: FieldRef<R, Option<T>, I>,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Relation, R>,
-        A: WritesField<R, I>,
-    {
-        self.inner.clear_payload::<R, T, I>(id, field)
-    }
-
-    /// Removes edge `id`: its row, and with it its edge.
-    #[inline]
-    pub fn unrelate_identified<R: IdentifiableRelation>(
+    pub(crate) fn unrelate_identified_inner<R: IdentifiableRelation>(
         &mut self,
         id: RelationId<R>,
     ) -> Result<(), Error>
@@ -98,11 +80,8 @@ impl<P, A> Draft<'_, P, A> {
         self.inner.unrelate_identified::<R>(id)
     }
 
-    /// Edge `id` as this attempt leaves it: its endpoints and payload, or
-    /// `None` when absent or invisible; refused when a payload field it
-    /// holds is withheld from the writer.
     #[inline]
-    pub fn edge<R: IdentifiableRelation>(
+    pub(crate) fn edge_inner<R: IdentifiableRelation>(
         &mut self,
         id: RelationId<R>,
     ) -> Result<Option<(EntityRef<R::From>, EntityRef<R::To>, R)>, Error>
@@ -157,20 +136,6 @@ impl crate::write::DraftCore<'_> {
             .set_slot(layout, (id.id(), field.index()), value.write_slot()?)
     }
 
-    pub(super) fn clear_payload<
-        R: IdentifiableRelation + WritableField<I>,
-        T: FieldType,
-        const I: u16,
-    >(
-        &mut self,
-        id: RelationId<R>,
-        field: FieldRef<R, Option<T>, I>,
-    ) -> Result<(), Error> {
-        let layout = self.core.lowered.layout(R::RELATION.table())?;
-        self.field_stage()
-            .set_slot(layout, (id.id(), field.index()), None)
-    }
-
     pub(super) fn unrelate_identified<R: IdentifiableRelation>(
         &mut self,
         id: RelationId<R>,
@@ -204,7 +169,9 @@ impl crate::write::DraftCore<'_> {
         let (from, to) = self.stored_ends::<R>(id.id())?;
         for end in [from.id(), to.id()] {
             match self.visible(end) {
-                Err(Error::NotFound(_)) => return Err(Error::NotFound(id.id())),
+                Err(ref e) if e.not_found().is_some() => {
+                    return Err(Error::not_found_entity(id.id()))
+                }
                 seen => seen?,
             }
         }
@@ -216,7 +183,7 @@ impl crate::write::DraftCore<'_> {
         let aspect = self.endpoints_aspect::<R>()?;
         match self.tx.get(edge, aspect)?.as_deref() {
             Some([from, to]) => Ok((EntityRef::from_value(from)?, EntityRef::from_value(to)?)),
-            _ => Err(Error::NotFound(edge)),
+            _ => Err(Error::not_found_entity(edge)),
         }
     }
 

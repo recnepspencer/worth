@@ -202,7 +202,9 @@ fn coalesced_keepalives_yield_to_other_peers_and_shutdown() -> Test {
         WorthFrame::UpToDate { .. }
     ));
     assert_eq!(c.sequence(), Some(2));
-    w.home.governance().deactivate_principal(w.reader)?;
+    worth_query_ops::OpsHome::new(&w.home)
+        .governance()
+        .deactivate_principal(w.reader)?;
     assert_eq!(read(&mut revoked, d.server(), other)?, WorthFrame::Revoked);
     d.shutdown().request()?;
     assert!(!d.pump()?);

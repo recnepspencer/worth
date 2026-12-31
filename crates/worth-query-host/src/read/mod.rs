@@ -9,7 +9,6 @@ mod coverage;
 mod fields;
 mod graph;
 mod group;
-mod history;
 mod job;
 // The answer evaluator borrows private read state. Keep its code with the
 // memo store and its authority inside the read module.
@@ -17,15 +16,16 @@ mod job;
 mod answers;
 mod pairs;
 mod picks;
-pub use picks::{BrokenPick, Picked};
+pub(crate) use picks::Picked;
 mod preview;
 mod settled;
-pub use coverage::Gap;
+pub(crate) use coverage::Gap;
+pub(crate) use pairs::PairsOf;
 pub(crate) use settled::Partition;
-pub use settled::{Incomplete, SettledPage, SettledView};
+pub(crate) use settled::SettledPage;
 mod changes;
 mod shown;
-pub(crate) use changes::{changes_between, landed_changes};
+pub(crate) use changes::changes_between;
 pub use changes::{ChangeKind, EdgeChange, RowChange};
 mod surface;
 pub use shown::{ReviewedHead, Shown};
@@ -35,16 +35,18 @@ use std::sync::Arc;
 
 use worth_id::{BranchId, CommitId, EntityId};
 
-pub(crate) use answers::installed;
-pub(crate) use answers::{column_of, inspect_answer, Asking};
-pub use answers::{
-    CaseOutput, Confined, CurrentAnswer, DisplayProducer, DisplayQuestion, JobEnd, JobStanding,
-    JobTicket, MemoWriter, RetiredAnswer, Standing,
+pub(crate) use answers::{
+    capture_gesture, install_families, installed, question_stats, register_part_folds,
 };
-pub use graph::{NeighborBatch, Walk, WalkRelation};
-pub use job::JobContext;
+pub(crate) use answers::{column_of, inspect_answer, Asking, MemoWriter};
+pub use answers::{
+    Confined, DisplayProducer, DisplayQuestion, JobEnd, JobStanding, JobTicket, Standing,
+};
+pub(crate) use graph::NeighborBatch;
+pub use graph::Walk;
+pub(crate) use job::JobContext;
 pub use preview::PreviewSnapshot;
-pub use surface::SnapshotRead;
+pub use surface::{QueryOptions, SnapshotRead};
 
 use worth_authz::PurposeId;
 use worth_home::{CommitPreview, ReleaseFence};
@@ -67,7 +69,7 @@ pub struct PinnedSnapshot<P> {
 }
 
 #[derive(Clone)]
-pub(crate) struct PinnedCore {
+pub struct PinnedCore {
     pinned: Arc<Pinned>,
 }
 
@@ -209,37 +211,12 @@ impl<P> PinnedSnapshot<P> {
         self.inner.purpose()
     }
 
-    /// Whether current governance guarantees Read on every row of this
-    /// branch and ReadSensitive on every sensitive field, without probing
-    /// any domain data. Even a deny on an absent entity prevents certification.
-    /// This neither authorizes secret reveal nor grants custom capabilities.
-    /// As for other historical reads, a revocation reaches an existing pin.
-    #[inline]
-    pub fn has_unrestricted_read_disclosure(&self) -> Result<bool, Error> {
+    pub(crate) fn has_unrestricted_read_disclosure_inner(&self) -> Result<bool, Error> {
         self.inner.has_unrestricted_read_disclosure()
     }
 
-    /// The principal's disclosure posture on this snapshot's branch now:
-    /// what decides what it may see, never the data it reads. Unrelated
-    /// commits leave it byte-identical; a grant, a revocation or a window
-    /// opening or lapsing moves it at once. Under a policy that inherits
-    /// or withholds through relation edges, the edges decide too, so it
-    /// names the commit that last moved one on the branch: moving an edge
-    /// rotates it, and an ordinary data commit does not.
-    /// Two principals with the same authority share it only when they are
-    /// the same principal on the same branch. Caches keyed by it (with
-    /// what they read) never leak across audiences or across a revocation.
-    #[inline]
-    pub fn disclosure_fingerprint(&self) -> Result<DisclosureFingerprint, Error> {
+    pub(crate) fn disclosure_fingerprint_inner(&self) -> Result<DisclosureFingerprint, Error> {
         self.inner.disclosure_fingerprint()
-    }
-
-    /// How many rows reads through this snapshot disclosed to its
-    /// principal so far: rows it may not see never count, so the count
-    /// tells nothing about them.
-    #[inline]
-    pub fn rows_projected(&self) -> u64 {
-        self.inner.rows_projected()
     }
 }
 
@@ -293,6 +270,11 @@ impl crate::read::PinnedCore {
         Self {
             pinned: Arc::new(Pinned::in_attempt(core.clone(), disclosed, reader)),
         }
+    }
+
+    pub(crate) fn pinned_arc(&self) -> Result<&Arc<Pinned>, Error> {
+        self.pinned.check_read()?;
+        Ok(&self.pinned)
     }
 
     pub(crate) fn pinned(&self) -> Result<&Pinned, Error> {
@@ -365,7 +347,7 @@ impl crate::read::PinnedCore {
         self.pinned()?.posture()
     }
 
-    pub(super) fn rows_projected(&self) -> u64 {
+    pub(crate) fn rows_projected(&self) -> u64 {
         self.pinned.rows_disclosed()
     }
 }

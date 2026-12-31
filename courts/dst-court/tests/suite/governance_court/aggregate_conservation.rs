@@ -6,9 +6,8 @@
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::{EntityId, EntityRef};
-use worth_query_host::{
-    Acted, BranchId, CommitId, Error, Home, RamDisk, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, BranchId, CommitId, Error, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_open::RamDisk;
 
 use super::super::governed_home::{
     self, administer, administrator, Account, Debit, Edit, Gov, SetClock, CEILING, START,
@@ -160,7 +159,12 @@ fn total(
 
 fn over_ceiling(refused: Result<(), Error>) {
     match refused {
-        Err(Error::Invariant { rule, .. }) => assert_eq!(rule, "gov.debit_ceiling"),
+        Err(ref e) if e.invariant().is_some() => {
+            assert_eq!(
+                e.invariant().expect("invariant").rule(),
+                "gov.debit_ceiling"
+            )
+        }
         other => panic!("expected the debit ceiling to refuse, got {other:?}"),
     }
 }

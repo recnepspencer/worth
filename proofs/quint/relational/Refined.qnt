@@ -5,9 +5,9 @@
 // ranks of the prerequisite stage (Premature), then crates/worth-relational/src/derived/wave/dag.rs
 // FootprintIndex::plan checks both closed images (MissedEdge, DropRetired).
 // Op 8 edits only labels. Op 9 runs the independent cold emitted-index
-// fixture in crates/worth-query-host/tests/suite/settlement_indexes/footprint/edits.rs
+// fixture in crates/worth-query-open/tests/suite/settlement_indexes/footprint/edits.rs
 // vacated. Its old writer would contaminate the later probe until publication.
-// Ops 10..12 run crates/worth-query-host/tests/suite/settlement_indexes/footprint/stock.rs.
+// Ops 10..12 run crates/worth-query-open/tests/suite/settlement_indexes/footprint/stock.rs.
 // crates/worth-relational/src/commit/settle/dag/prefix.rs Publication::select_prefix
 // holds back dependent ranks (SkipStock). Publication::ranked_wave projects the siblings
 // from its later-stage scalar and emitted posting. The first two kernels
@@ -21,7 +21,7 @@
 // StaleOpen). Witnesses exercise each edit, recovery and refusal.
 // Op 13 includes a clean middle root blocked by stock in the authored
 // graph (SkipCleanRank). Its unknown new image delays a dirty successor.
-// crates/worth-query-host/tests/suite/settlement_indexes/footprint/stock/cascade.rs
+// crates/worth-query-open/tests/suite/settlement_indexes/footprint/stock/cascade.rs
 // supplies the measured edit. The Rust courts also cover repeated wakes,
 // adjacency ranges and projection replacement, outside this finite model.
 // Environment: one partition, two observed reader ranks, one history cell.
@@ -33,10 +33,10 @@
 //
 // ITF trace refined.itf.json
 // Rust witnesses:
-//   crates/worth-query-host/tests/suite/settlement_indexes/footprint/edits.rs::moving_into_a_vacated_box_sees_the_retracted_index
-//   crates/worth-query-host/tests/suite/settlement_indexes/footprint/stock.rs::eight_dependent_features_share_a_wave_after_the_stock_has_published
-//   crates/worth-query-host/tests/suite/settlement_indexes/footprint/stock/cascade.rs::a_clean_blocked_placement_holds_back_a_dirty_later_rank
-//   crates/worth-query-host/tests/suite/settlement_indexes/footprint/refinement/conformance.rs::rotated_envelopes_and_refusals_follow_the_selected_revision
+//   crates/worth-query-open/tests/suite/settlement_indexes/footprint/edits.rs::moving_into_a_vacated_box_sees_the_retracted_index
+//   crates/worth-query-open/tests/suite/settlement_indexes/footprint/stock.rs::eight_dependent_features_share_a_wave_after_the_stock_has_published
+//   crates/worth-query-open/tests/suite/settlement_indexes/footprint/stock/cascade.rs::a_clean_blocked_placement_holds_back_a_dirty_later_rank
+//   crates/worth-query-open/tests/suite/settlement_indexes/footprint/refinement/conformance.rs::rotated_envelopes_and_refusals_follow_the_selected_revision
 module Refined {
   const defect: str
   type St = { op: int, wide: bool, turn: bool, prevSize: bool, prevTurn: bool,

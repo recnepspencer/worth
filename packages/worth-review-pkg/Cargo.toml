@@ -14,5 +14,8 @@ test = false
 worth-query-decl.workspace = true
 worth-query-host.workspace = true
 
+[dev-dependencies]
+worth-query-open.workspace = true
+
 [lints]
 workspace = true

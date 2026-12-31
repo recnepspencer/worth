@@ -26,6 +26,7 @@ pub use crate::key::KeyPart;
 pub use crate::names::name_digest;
 pub use crate::naming::{NamingSchemeDecl, SplitRule};
 pub use crate::observed::ObservedChannelDecl;
+pub use crate::parts::Unpacked;
 pub use crate::pending::{EmittedEntity, KeyReach, OwnerKeyed, SubjectKeyed, UnboundRelation};
 pub use crate::program::{
     Behind, Departures, DetailOf, DetailPayload, DetailRefusalOf, Disputes, EarlierPresence,

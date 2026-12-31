@@ -13,6 +13,8 @@ test = false
 [dependencies]
 worth-query-decl.workspace = true
 worth-query-host.workspace = true
+worth-query-open.workspace = true
+worth-query-ops.workspace = true
 worth-http = { workspace = true, features = ["http"] }
 worth-sso.workspace = true
 worth-jobs.workspace = true

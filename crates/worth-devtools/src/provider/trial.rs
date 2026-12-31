@@ -5,9 +5,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use worth_query_decl::Timestamp;
-use worth_query_host::{
-    CursorKey, Home, HomeConfig, HomeId, HomeWorker, IdempotencyKey, ManualClock, RamDisk, RamMedia,
-};
+use worth_query_host::{Home, HomeId};
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::{HomeWorker, HomeWorkerBuilder, IdempotencyKey};
 
 use super::observer::{Answer, Observer};
 use super::{ProviderBench, ProviderCheck, ProviderFault, ProviderReport};
@@ -79,8 +79,7 @@ where
         let home = (bench.open)(RamMedia::new(&bench.disk), config)?;
         let trouble = Arc::new(Mutex::new(None));
         let first = trouble.clone();
-        let worker = home
-            .worker()
+        let worker = HomeWorkerBuilder::new(&home)
             .fallback(bench.observer)
             .on_error(move |error| {
                 let mut first = first.lock().unwrap_or_else(PoisonError::into_inner);

@@ -11,8 +11,8 @@ help: the trait `ListedIn<program::Foreign, Query>` is not implemented for `prog
   |
   | / worth_program! {
   | |     pub struct Store;
-  | |     name: "store", entities: [Item], actions: [Order], queries: [Stock],
-  | |______________________________________________________________________^
+  | |     name: "store", entities: [Item], actions: [Order, NamedOrder], queries: [Stock],
+  | |__________________________________________________________________________________^
   = help: for that trait implementation, expected `Store`, found `program::Foreign`
   = note: required for `program::Foreign` to implement `worth_query_decl::program::listed::sealed::Holds<Query, program::Stock>`
   = note: required for `program::Foreign` to implement `Declares<Query, program::Stock>`
@@ -39,7 +39,7 @@ help: the trait `ListedIn<program::Foreign, Action>` is not implemented for `pro
   |
   | / worth_program! {
   | |     pub struct Store;
-  | |     name: "store", entities: [Item], actions: [Order], queries: [Stock],
+  | |     name: "store", entities: [Item], actions: [Order, NamedOrder], queries: [Stock],
   | |____________________________________________________^
   = help: for that trait implementation, expected `Store`, found `program::Foreign`
   = note: required for `program::Foreign` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::Action, program::Order>`

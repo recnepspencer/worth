@@ -2,7 +2,10 @@
 
 use worth_devtools::DevToolsDock;
 use worth_query_decl::{lowering::FieldId, EntityId, EntityRef, PurposeId};
-use worth_query_host::{Acted, CausalBudget, Error, GrantTarget, Pace, Run, Session, MAIN};
+use worth_query_host::{Acted, Error, GrantTarget, Pace, Run, Session, MAIN};
+use worth_query_ops::{
+    CausalBudget, OpsLiveExt, OpsLiveGroupExt, OpsSessionExt, PinnedSnapshotOpsExt,
+};
 
 use super::fixture::{contractor, PUBLIC};
 use super::inspection::{insert, trace, Detail, Row, Rows, Trace, Write};
@@ -119,7 +122,7 @@ fn hidden_dependents_and_absent_twins_give_identical_escaped_panels_at_each_budg
 
 #[test]
 fn the_renderer_escapes_invariant_text_even_outside_the_declaration_alphabet() {
-    let forward = worth_query_host::ImpactReport::<()> {
+    let forward = worth_query_ops::ImpactReport::<()> {
         derived: Vec::new(),
         invariants: vec!["trace.<increasing>&\"'"],
         truncated: false,
@@ -184,7 +187,7 @@ fn colliding_local_ids_never_join_sessions_and_purpose_or_refold_replaces_the_re
     assert_eq!(panel(&reader, id).expect("new purpose"), empty);
     let reader = reader.with_purpose(None);
     assert_eq!(panel(&reader, id).expect("original purpose"), original);
-    let groups = mine.group_by(Row::Y).fold(Row::Z);
+    let groups = mine.grouped(Row::Y, Row::Z);
     assert_eq!(reader.live_impact(Row::Y).expect("refolded"), [groups.id()]);
     assert_eq!(panel(&reader, id).expect("no x watch"), empty);
     assert_eq!(panel(&other, id).expect("other still open"), original);

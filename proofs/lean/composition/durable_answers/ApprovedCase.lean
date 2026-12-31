@@ -23,7 +23,7 @@ Assumptions:
   The case_vector theorem witnesses each seam, including the second answer
   retiring through an intermediate change, and is replayed in Rust.
 Rust witnesses:
-  crates/worth-query-host/tests/suite/approved_case.rs::persisted_approval_matches_the_lean_vector.
+  crates/worth-query-open/tests/suite/approved_case.rs::persisted_approval_matches_the_lean_vector.
 Unmodeled Rust paths:
   Codecs and hashing, policy eligibility, disclosure, nonce persistence,
   clocks, vote replacement and recovery of the underlying history.

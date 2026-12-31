@@ -1,0 +1,137 @@
+//! Every refusal the front door raises itself and marks safe is told to any
+//! caller, so each is ruled on in the refusal model by the facts its check
+//! reads. A refusal wrapped from another crate is ruled on with that crate.
+
+use std::collections::BTreeSet;
+
+use worth_query_runtime::{
+    error_from_inner, error_into_inner, AnswerRefusal, CursorRefusal, EmissionOwner, Error,
+    ErrorInner, IdempotencyUnknownReason,
+};
+use worth_relational::{Error as Spine, MAIN};
+
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "runtime.test.reason")]
+struct TestReason(bool);
+impl std::fmt::Display for TestReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("r")
+    }
+}
+impl worth_query_decl::ProducerRefusal for TestReason {}
+
+const SUBJECT: worth_query_decl::EntityId =
+    worth_query_decl::EntityId::new(worth_id::TableId::new(1), 2, 0);
+
+const RULINGS: &str =
+    include_str!("../../../../proofs/lean/HostSoundness/RefusalNonInterference.lean");
+
+/// The codes of this crate that the refusal model rules safe to tell.
+fn adjudicated() -> BTreeSet<&'static str> {
+    let table = RULINGS.split_once("def adjudicated ").unwrap().1;
+    let table = table.split_once(")]").unwrap().0;
+    let codes = table.split('"').skip(1).step_by(2);
+    codes.filter(|code| code.starts_with("HOST_")).collect()
+}
+
+/// One sample of every variant, from the arms of an exhaustive match, so a
+/// new variant does not compile here until it has a sample. The `unsampled`
+/// carry a recovery point, which only a real archive mints; restoring a home
+/// raises both before any principal can call it. A producer's refusal comes
+/// only from the commit it stopped.
+macro_rules! every_variant {
+    (unsampled: $unsampled:pat, $($pattern:pat => $sample:expr,)*) => {
+        fn every_variant() -> Vec<Error> {
+            let samples = vec![$($sample),*];
+            for sample in &samples {
+                match sample {
+                    $($pattern => (),)*
+                    $unsampled => (),
+                }
+            }
+            samples.into_iter().map(error_from_inner).collect()
+        }
+    };
+}
+
+every_variant! {
+    unsampled: ErrorInner::SpeculativeCut { .. }
+        | ErrorInner::RevokedLater(_)
+        | ErrorInner::ProducerRefused(_),
+    ErrorInner::ReachIncomplete { .. } => ErrorInner::ReachIncomplete { reach: "order", limit: worth_relational::TraversalLimit::Rows },
+    ErrorInner::UnlawfulSummary { .. } => ErrorInner::UnlawfulSummary { reduction: "stock", law: "identity" },
+    ErrorInner::Declaration(_) => ErrorInner::Declaration(Box::new(worth_query_decl::Error::InvalidName { name: String::new() })),
+    ErrorInner::Relational(_) => ErrorInner::Relational(Box::new(Spine::NameTaken)),
+    ErrorInner::Store(_) => ErrorInner::Store(Box::new(worth_store::Error::WriterLocked)),
+    ErrorInner::SpeculativeBranches => ErrorInner::SpeculativeBranches,
+    ErrorInner::Authz(_) => ErrorInner::Authz(Box::new(worth_authz::Error::ZeroLimit)),
+    ErrorInner::Exec(_) => ErrorInner::Exec(worth_exec::Error::Cancelled),
+    ErrorInner::DemandStopped(_) => ErrorInner::DemandStopped(worth_exec::ExecutionStop::Cancelled),
+    ErrorInner::Unsupported { .. } => ErrorInner::Unsupported { item: "i", why: "w" },
+    ErrorInner::Undeclared { .. } => ErrorInner::Undeclared { name: "n" },
+    ErrorInner::NotFound(_) => ErrorInner::NotFound(SUBJECT),
+    ErrorInner::Frozen { .. } => ErrorInner::Frozen { owner: SUBJECT },
+    ErrorInner::Cursor(_) => ErrorInner::Cursor(CursorRefusal::Forged),
+    ErrorInner::Invariant(_) => error_into_inner(Error::invariant_violation("r", "m")),
+    ErrorInner::HeadMoved { .. } => ErrorInner::HeadMoved { branch: MAIN },
+    ErrorInner::LeaseChanged => ErrorInner::LeaseChanged,
+    ErrorInner::ForeignView => ErrorInner::ForeignView,
+    ErrorInner::Contended { .. } => ErrorInner::Contended { attempts: 3 },
+    ErrorInner::ReleaseUnavailable => ErrorInner::ReleaseUnavailable,
+    ErrorInner::NotExecuted { .. } => ErrorInner::NotExecuted { outcome: "replayed" },
+    ErrorInner::UnknownBookmark => ErrorInner::UnknownBookmark,
+    ErrorInner::BranchName { exists: true } => ErrorInner::BranchName { exists: true },
+    ErrorInner::BranchName { exists: false } => ErrorInner::BranchName { exists: false },
+    ErrorInner::StepUpRequired(_) => ErrorInner::StepUpRequired(SUBJECT),
+    ErrorInner::Withheld { .. } => ErrorInner::Withheld { field: "f" },
+    ErrorInner::SpeculativeBranch { .. } => ErrorInner::SpeculativeBranch { branch: MAIN },
+    ErrorInner::SpeculativeEffect { .. } => ErrorInner::SpeculativeEffect { action: "a" },
+    ErrorInner::UndeclaredWrite { .. } => ErrorInner::UndeclaredWrite { action: "a", wrote: "w" },
+    ErrorInner::SnapshotStale { .. } => ErrorInner::SnapshotStale { commit: worth_id::CommitId::from_bytes([4; 32]) },
+    ErrorInner::ProducerUnregistered { .. } => ErrorInner::ProducerUnregistered { producer: "p" },
+    ErrorInner::CyclicProducerDependency => ErrorInner::CyclicProducerDependency,
+    ErrorInner::QuestionTooLarge => ErrorInner::QuestionTooLarge,
+    ErrorInner::RecipeBinding { .. } => ErrorInner::RecipeBinding { recipe: "r" },
+    ErrorInner::QuestionDeclined { .. } => ErrorInner::QuestionDeclined { recipe: "r" },
+    ErrorInner::EmissionOwner(_) => ErrorInner::EmissionOwner(Box::new(EmissionOwner { producer: "p", table: "t", root: "r", required: "o" })),
+    ErrorInner::Schema { .. } => ErrorInner::Schema { producer: "p", root: "r" },
+    ErrorInner::BrokenReference(_) => ErrorInner::BrokenReference(worth_relational::BrokenReference { row: "r", field: "f", subject: SUBJECT, breach: worth_relational::ReferenceBreach::Missing }),
+    ErrorInner::ContestedKey { .. } => ErrorInner::ContestedKey { row: "r", subject: SUBJECT },
+    ErrorInner::ProducerOrder { .. } => ErrorInner::ProducerOrder { problem: worth_relational::OrderProblem::Cycle, path: Box::new([]) },
+    ErrorInner::ProducerDefect { .. } => ErrorInner::ProducerDefect { producer: "p", subject: SUBJECT, defect: worth_relational::ProducerDefect::Codec },
+    ErrorInner::DerivedField { .. } => ErrorInner::DerivedField { row: "r", field: "f", cause: worth_query_decl::lowering::FormulaCause::Overflow },
+    ErrorInner::IdempotencyUnknown { .. } => ErrorInner::IdempotencyUnknown { reason: IdempotencyUnknownReason::RetentionExpired },
+    ErrorInner::Formula(_) => error_into_inner(Error::from(worth_query_settle::SettleError::Formula {
+        entity: "e",
+        field: "f",
+        span: None,
+        reason: "r".into(),
+    })),
+    ErrorInner::OutsideFootprint { .. } => ErrorInner::OutsideFootprint { reading: "r", row: "w", reduction: None },
+    ErrorInner::UndeclaredEffect => ErrorInner::UndeclaredEffect,
+    ErrorInner::ObservationUnavailable => ErrorInner::ObservationUnavailable,
+    ErrorInner::InvalidReport => ErrorInner::InvalidReport,
+    ErrorInner::ObservationCapacity => ErrorInner::ObservationCapacity,
+    ErrorInner::ScheduleFailures(_) => ErrorInner::ScheduleFailures(Vec::new()),
+    ErrorInner::LiveClosed => ErrorInner::LiveClosed,
+    ErrorInner::NoMergeContribution => ErrorInner::NoMergeContribution,
+    ErrorInner::AccessDenied { .. } => ErrorInner::AccessDenied { record: "r" },
+    ErrorInner::UnconfinedRead => ErrorInner::UnconfinedRead,
+    ErrorInner::AnswerClosed(_) => ErrorInner::AnswerClosed(SUBJECT),
+    ErrorInner::AnswerRefused(_) => ErrorInner::AnswerRefused(Box::new(
+        AnswerRefusal::new("a", &TestReason(true)).unwrap(),
+    )),
+    ErrorInner::EffectHandler { .. } => ErrorInner::EffectHandler { reason: "r".into() },
+}
+
+#[test]
+fn every_safe_code_of_the_front_door_is_ruled_on() {
+    let samples = every_variant();
+    let safe: BTreeSet<&str> = samples
+        .iter()
+        .map(Error::spec)
+        .filter(|spec| spec.s8_oracle_safe && spec.code.starts_with("HOST_"))
+        .map(|spec| spec.code)
+        .collect();
+    assert_eq!(safe, adjudicated());
+}

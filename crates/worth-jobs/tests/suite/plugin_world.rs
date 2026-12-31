@@ -17,10 +17,11 @@ use worth_query_decl::{
     Ability, Declares, Effect, EntityId, EntityRef, PurposeId, Rights, Timestamp,
 };
 use worth_query_host::{
-    CursorKey, Draft, Grant, GrantTarget, Home, HomeConfig, HomeId, HomeWorker, KeyProvider,
-    KmsScope, LocalKmsProvider, ManualClock, RamDisk, RamMedia, Run, Session, SnapshotRead,
+    Draft, Grant, GrantTarget, Home, HomeId, KeyProvider, KmsScope, Run, Session, SnapshotRead,
     Standing, MAIN,
 };
+use worth_query_open::{CursorKey, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::HomeWorker;
 use worth_sso::{HybridSigningKey, Identity, IdentityHome, KeyCustody};
 use worth_store::FaultPlan;
 use worth_value::{Clock, MasterKey, SecretBinding};
@@ -133,7 +134,11 @@ impl World {
     pub fn with_idp(plan: FaultPlan) -> Test<Self> {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(START)));
         let media = RamMedia::new(&RamDisk::new());
-        let (home, _) = checked(Home::<Mart>::builder(media, config(HOME, &clock))).open()?;
+        let (home, _) = checked(worth_query_open::HomeBuilder::<Mart>::new(
+            media,
+            config(HOME, &clock),
+        ))
+        .open()?;
         let kms = Arc::new(LocalKmsProvider::from_master_key(MasterKey::hybrid(
             [17; 32],
         )));
@@ -242,7 +247,7 @@ fn open_idp(
     kms: &Arc<LocalKmsProvider>,
 ) -> Test<IdentityHome> {
     let config = HomeConfig::new(IDP, clock, CursorKey::new([5; 32]));
-    let (home, _) = Home::<Identity>::open(media, config)?;
+    let (home, _) = worth_query_open::HomeBuilder::<Identity>::new(media, config).open()?;
     let provider: Arc<dyn KeyProvider> = kms.clone();
     let custody = KeyCustody {
         provider,

@@ -1,10 +1,10 @@
 use super::{
     asking, column_of, corrupt, decode_evolved, encode_column, engine, inspect, Answer,
-    CurrentAnswer, Declares, DecodeBudget, Entity, EntityRef, Error, FamilyAnswer, FamilyPart,
-    Observation, PinnedSnapshot, Producer, RawBytes, RetiredAnswer, Standing, StandingVerdict,
-    Work, WorthAnswer,
+    CurrentStanding, Declares, DecodeBudget, Entity, EntityRef, Error, FamilyAnswer, Observation,
+    PinnedSnapshot, Producer, RawBytes, Standing, StandingVerdict, Work, WorthAnswer,
 };
-use worth_query_decl::{PartKey, WorthProducer};
+use worth_id::CommitId;
+use worth_query_decl::WorthProducer;
 
 impl<P> PinnedSnapshot<P> {
     /// Runs the declared question and everything it asks, on this pin alone.
@@ -30,7 +30,11 @@ impl<P> PinnedSnapshot<P> {
         let cached = settled.cached;
         let output = match asking::decoded::<A::Question>(&cached.value)? {
             Answer::Answered(output) => output,
-            Answer::Declined(_) => return Err(Error::QuestionDeclined { recipe }),
+            Answer::Declined(_) => {
+                return Err(worth_query_runtime::error_from_inner(
+                    worth_query_runtime::ErrorInner::QuestionDeclined { recipe },
+                ))
+            }
         };
         let question = if A::ENTITY.awaits_answer() {
             let column = encode_column(&output)?;
@@ -53,22 +57,18 @@ impl<P> PinnedSnapshot<P> {
     /// Read a declared answer. Unknown, undisclosed and foreign lines
     /// all yield `None`. The question itself never runs again. An answer it
     /// was given is settled again where the branch may have moved it.
-    pub fn standing<A: WorthAnswer>(
-        &self,
-        row: EntityRef<A>,
-    ) -> Result<Option<Standing<'_, A>>, Error>
+    pub fn standing<A: WorthAnswer>(&self, row: EntityRef<A>) -> Result<Option<Standing<A>>, Error>
     where
         P: Declares<Entity, A> + Declares<Producer, A::Question>,
     {
-        self.standing_with(row, &self.pinned()?.core.review_work())
+        self.standing_with_work(row, &self.pinned()?.core.review_work())
     }
 
-    /// As [Self::standing], charging traversal to the supplied compute job.
-    pub fn standing_with<A: WorthAnswer>(
+    pub(crate) fn standing_with_work<A: WorthAnswer>(
         &self,
         row: EntityRef<A>,
         work: &Work,
-    ) -> Result<Option<Standing<'_, A>>, Error>
+    ) -> Result<Option<Standing<A>>, Error>
     where
         P: Declares<Entity, A> + Declares<Producer, A::Question>,
     {
@@ -77,34 +77,56 @@ impl<P> PinnedSnapshot<P> {
             let Some(found) = inspect(pinned, view, row.id(), work)? else {
                 return Ok(None);
             };
-            let value = (found.asking.value.as_ref())
+            let value = worth_query_runtime::asking_value(&found.asking)
                 .map(|value| decode_evolved::<A::Value>(value.as_bytes(), DecodeBudget::STORED))
                 .transpose()?;
-            let pin = std::marker::PhantomData;
             Ok(match (found.verdict, value) {
                 (StandingVerdict::ForeignLine, _) => None,
                 (StandingVerdict::Expired, _) => Some(Standing::Expired {
                     at: found.line.deadline().ok_or_else(corrupt)?,
                 }),
-                (StandingVerdict::Retired, value) => {
-                    Some(Standing::Retired(RetiredAnswer { value, pin }))
-                }
+                (StandingVerdict::Retired, historical) => Some(Standing::Retired { historical }),
                 (StandingVerdict::Current, None) => Some(Standing::Open),
-                (StandingVerdict::Current, Some(value)) => Some(Standing::Current(CurrentAnswer {
+                (StandingVerdict::Current, Some(value)) => Some(Standing::Current {
                     value,
-                    line: Box::new(found.line),
-                    reads: found.reads,
-                    pin,
-                })),
+                    asked_on: CommitId::from_bytes(found.line.evidence_stamp()),
+                }),
             })
+        })
+    }
+
+    pub(crate) fn standing_detail<A: WorthAnswer>(
+        &self,
+        row: EntityRef<A>,
+    ) -> Result<Option<CurrentStanding<A>>, Error>
+    where
+        P: Declares<Entity, A> + Declares<Producer, A::Question>,
+    {
+        let pinned = self.pinned()?;
+        let work = pinned.core.review_work();
+        pinned.read(|view| {
+            let Some(found) = inspect(pinned, view, row.id(), &work)? else {
+                return Ok(None);
+            };
+            if found.verdict != StandingVerdict::Current {
+                return Ok(None);
+            }
+            let Some(raw) = worth_query_runtime::asking_value(&found.asking) else {
+                return Ok(None);
+            };
+            let value = decode_evolved::<A::Value>(raw.as_bytes(), DecodeBudget::STORED)?;
+            Ok(Some(CurrentStanding {
+                value,
+                line: Box::new(found.line),
+                reads: found.reads,
+            }))
         })
     }
 
     /// Whether the answer owning a family stands, and the directory its
     /// value came with. `None` for a row this reader may not see whole, or
     /// one still waiting for its value.
-    #[doc(hidden)]
-    pub fn answer_family<A: FamilyAnswer>(
+    pub(crate) fn answer_family_inner<A: FamilyAnswer>(
         &self,
         row: EntityRef<A>,
     ) -> Result<Option<(bool, RawBytes)>, Error>
@@ -115,25 +137,14 @@ impl<P> PinnedSnapshot<P> {
         pinned.read(|view| {
             let found = inspect(pinned, view, row.id(), &pinned.core.review_work())?;
             Ok(found
-                .filter(|found| found.asking.value.is_some())
+                .filter(|found| worth_query_runtime::asking_value(&found.asking).is_some())
                 .map(|found| {
                     let current = found.verdict == StandingVerdict::Current;
-                    (current, found.asking.family)
+                    (
+                        current,
+                        worth_query_runtime::asking_into_family(found.asking),
+                    )
                 }))
         })
-    }
-
-    /// The row of the part of `owner` at `key`, whether or not it exists.
-    pub fn part_ref<C: FamilyPart>(
-        &self,
-        owner: EntityRef<C::Owner>,
-        key: C::Key,
-    ) -> Result<EntityRef<C>, Error>
-    where
-        P: Declares<Entity, C>,
-    {
-        let key = key.coordinate().to_le_bytes();
-        let id = worth_relational::part_row(C::ENTITY.table(), owner.id(), &key);
-        Ok(EntityRef::new(id)?)
     }
 }

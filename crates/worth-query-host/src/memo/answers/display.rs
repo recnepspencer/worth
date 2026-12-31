@@ -3,8 +3,7 @@
 use super::dependencies::{self, Compared};
 use super::engine::{self, Mode, Settled};
 use super::{asking, disclosure, MemoDisclosure, Pinned};
-use crate::memo::Cached;
-use crate::{DisclosureFingerprint, Error, Shown};
+use crate::{home::DisclosureFingerprint, Error, Shown};
 use std::{
     collections::BTreeSet,
     marker::PhantomData,
@@ -15,6 +14,7 @@ use worth_id::{CommitId, EntityId};
 use worth_query_decl::{
     Answer, Declares, Entity, EntityRef, Producer, Timestamp, WorthEntity, WorthRecipe,
 };
+use worth_query_runtime::Cached;
 use worth_signal::{
     Completion, GraphValue, Obligation, ObligationPool, ObligationTicket, Serving, Tick,
 };
@@ -109,7 +109,7 @@ impl<Q: DisplayProducer> DisplayQuestion<Q> {
         super::persisted::reusable(Q::PRODUCER)?;
         // Read through the offer itself, which then answers for the row.
         if !pinned.origin().exists(subject.id())? {
-            return Err(Error::NotFound(subject.id()));
+            return Err(Error::not_found_entity(subject.id()));
         }
         let work = pinned.core.admission_work();
         let question = asking::encoded::<Q>(&subject)?;
@@ -118,9 +118,11 @@ impl<Q: DisplayProducer> DisplayQuestion<Q> {
         let input = match asking::decoded::<Q>(&cached.value)? {
             Answer::Answered(input) => input,
             Answer::Declined(_) => {
-                return Err(Error::QuestionDeclined {
-                    recipe: Q::PRODUCER.name(),
-                });
+                return Err(worth_query_runtime::error_from_inner(
+                    worth_query_runtime::ErrorInner::QuestionDeclined {
+                        recipe: Q::PRODUCER.name(),
+                    },
+                ));
             }
         };
         let until = deadline(shown, &cached.deadline_sources)?;
@@ -171,10 +173,17 @@ impl<Q: DisplayProducer> DisplayQuestion<Q> {
         let held = DisclosureFingerprint::from(pinned.origin().posture()?) == q.posture;
         let released = match release(pinned, q.until) {
             Ok(()) => true,
-            Err(Error::ReleaseUnavailable) => false,
+            Err(ref e)
+                if matches!(
+                    worth_query_runtime::error_inner(e),
+                    worth_query_runtime::ErrorInner::ReleaseUnavailable
+                ) =>
+            {
+                false
+            }
             Err(error) => return Err(error),
         };
-        if !crate::kernel::can_serve(same, held, released) {
+        if !worth_query_runtime::can_serve(same, held, released) {
             return Ok(None);
         }
         let Some(claim) = &q.claim else {
@@ -205,7 +214,7 @@ impl Question {
         disclosure: &MemoDisclosure,
     ) -> Result<bool, Error> {
         let pinned = shown.pin().pinned()?;
-        if !crate::kernel::same_question(
+        if !worth_query_runtime::same_question(
             subject == self.subject,
             self.core.ptr_eq(&Arc::downgrade(&pinned.core)),
             self.posture == disclosure.posture,
@@ -231,7 +240,7 @@ impl Question {
         };
         let until = deadline(shown, &input.deadline_sources)?;
         let shown_still = pinned.origin().exists(subject)?;
-        if !crate::kernel::can_carry(unchanged && shown_still, until == self.until) {
+        if !worth_query_runtime::can_carry(unchanged && shown_still, until == self.until) {
             return Ok(false);
         }
         bind(pinned, &input)?;
@@ -247,7 +256,7 @@ impl Question {
 fn covered(settled: Settled) -> Result<Arc<Cached>, Error> {
     match settled.covered {
         true => Ok(settled.cached),
-        false => Err(Error::ObservationUnavailable),
+        false => Err(Error::observation_unavailable()),
     }
 }
 
@@ -268,9 +277,9 @@ fn deadline<P>(
 // would keep the caller from `accept`, which alone renews the display.
 fn bind(pinned: &Pinned, input: &Cached) -> Result<(), Error> {
     let origin = pinned.origin();
-    let read = disclosure::witnesses(&input.witnesses).ok_or(Error::ReleaseUnavailable)?;
+    let read = disclosure::witnesses(&input.witnesses).ok_or(Error::release_unavailable())?;
     if !origin.rely_on_witnesses(read)? {
-        return Err(Error::ReleaseUnavailable);
+        return Err(Error::release_unavailable());
     }
     origin.collect_deadlines(&input.deadline_sources)?;
     release(pinned, None)

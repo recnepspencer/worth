@@ -8,10 +8,9 @@ use bank_program::{Bank, Operations};
 use std::time::Duration;
 use worth_net::ConnectionId;
 use worth_query_decl::Rights;
-use worth_query_host::{
-    CursorKey, Grant, Home, HomeConfig, HomeId, RamDisk, RamMedia, ReadReplica, ReplicaSite,
-    SnapshotRead,
-};
+use worth_query_host::{Grant, HomeId, SnapshotRead};
+use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia, ReadReplica, ReplicaSite};
+use worth_query_ops::OpsSessionExt;
 
 const HOME: HomeId = HomeId::from_bytes([1; 16]);
 
@@ -25,8 +24,7 @@ fn site(w: &World, server: &Keys, client: &Keys) -> Test<ReplicaSite> {
         [5; 32],
         (&server.cert, &client.cert),
     )?;
-    assert!(w
-        .home
+    assert!(worth_query_ops::OpsHome::new(&w.home)
         .replica_source(site.clone())?
         .authorize(w.reader)
         .is_err());
@@ -44,7 +42,10 @@ fn config(w: &World) -> HomeConfig {
     HomeConfig::new(HOME, w.clock.clone(), CursorKey::new([2; 32]))
 }
 fn open_replica(w: &World, disk: &RamDisk, site: &ReplicaSite) -> Test<ReadReplica<Bank>> {
-    Ok(Home::<Bank>::builder(RamMedia::new(disk), config(w)).open_replica(site.clone())?)
+    Ok(
+        worth_query_open::HomeBuilder::<Bank>::new(RamMedia::new(disk), config(w))
+            .open_replica(site.clone())?,
+    )
 }
 struct Link {
     s: Server,
@@ -95,7 +96,7 @@ impl Link {
         let clerk = w.home.session(w.author)?;
         let local = clerk.pin()?.view(w.row)?;
         let before = self.c.replica_executions();
-        let source = w.home.replica_source(site.clone())?;
+        let source = worth_query_ops::OpsHome::new(&w.home).replica_source(site.clone())?;
         let released = source.released_rows();
         std::thread::scope(|scope| -> Test {
             let task = scope.spawn(|| clerk.replicated_row(w.row));
@@ -109,7 +110,9 @@ impl Link {
             let answer = self.request()?;
             assert_eq!(self.c.replica_executions(), before + 1);
             if revoke {
-                w.home.governance().deactivate_principal(w.author)?;
+                worth_query_ops::OpsHome::new(&w.home)
+                    .governance()
+                    .deactivate_principal(w.author)?;
             }
             self.send(&answer)?;
             let result = task.join().map_err(|_| "read panicked")?;
@@ -155,7 +158,7 @@ fn replicated_row_executes_remotely_and_rechecks_standing() -> Test {
     let mut link = Link::new(&w, &server, &client, &r)?;
     link.sync(&r)?;
     link.read(&w, &site, false)?;
-    let source = w.home.replica_source(site.clone())?;
+    let source = worth_query_ops::OpsHome::new(&w.home).replica_source(site.clone())?;
     let sample = |op: &str, link: &Link| {
         format!(
             r#"    {{ "op": "{op}", "executed": {}, "released": {} }}"#,
@@ -186,7 +189,7 @@ fn replicated_row_executes_remotely_and_rechecks_standing() -> Test {
 fn replica_durable_before_apply_survives_crash_without_writer_open() -> Test {
     let w = World::new()?;
     let site = site(&w, &Keys::new()?, &Keys::new()?)?;
-    let source = w.home.replica_source(site.clone())?;
+    let source = worth_query_ops::OpsHome::new(&w.home).replica_source(site.clone())?;
     let disk = RamDisk::new();
     let r = open_replica(&w, &disk, &site)?;
     let (cut, base) = source.next(w.reader, &[])?.ok_or("missing base")?;
@@ -218,9 +221,11 @@ fn replica_durable_before_apply_survives_crash_without_writer_open() -> Test {
     let first = sample("receive", &r)?;
     drop(r);
     disk.crash();
-    assert!(Home::<Bank>::builder(RamMedia::new(&disk), config(&w))
-        .open()
-        .is_err());
+    assert!(
+        worth_query_open::HomeBuilder::<Bank>::new(RamMedia::new(&disk), config(&w))
+            .open()
+            .is_err()
+    );
     let r = open_replica(&w, &disk, &site)?;
     assert_eq!(r.status()?.incarnation, old.incarnation);
     assert_eq!(r.status()?.applied, Some(point));

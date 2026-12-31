@@ -4,15 +4,14 @@
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, Ability, BlobField, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
-    ChangedKey, Counter, EntityRef, Landing, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows,
-    Timestamp, Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
-    WorthInvariant, WorthNameRole, WorthNamingScheme,
+    worth_program, Ability, BlobField, BoundedString, BranchAuthorization, BranchGateDecl,
+    BranchPolicyDecl, ChangedKey, Counter, EntityRef, Landing, RebacPolicy, Rights, Scope,
+    ScopeKey, ScopeRows, Timestamp, Violation, WorthAction, WorthBranch, WorthBranchPolicy,
+    WorthEntity, WorthGate, WorthInvariant, WorthNameRole, WorthNamingScheme,
 };
-use worth_query_host::{
-    CursorKey, Draft, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia,
-    ReviewedHead, Run, Session, MAIN,
-};
+use worth_query_host::{Draft, Grant, GrantTarget, Home, HomeId, ReviewedHead, Run, Session, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionExt};
 
 pub use super::super::bank::Test;
 
@@ -145,6 +144,18 @@ pub struct Main;
 pub struct Edit {}
 
 #[derive(WorthAction)]
+#[worth(name = "twin.edit_op", writes(Note, Ties))]
+pub struct EditOp {
+    pub what: BoundedString<64>,
+}
+
+#[derive(WorthAction)]
+#[worth(name = "twin.about", writes(Note, Ties))]
+pub struct AboutOp {
+    pub target: EntityRef<Note>,
+}
+
+#[derive(WorthAction)]
 #[worth(name = "twin.review", writes(Note), basis = reviewed)]
 pub struct Review {}
 
@@ -154,7 +165,7 @@ worth_program! {
     entities: [Note],
     relations: [Ties],
     rules: [NoAlarm],
-    actions: [Edit, Review],
+    actions: [Edit, EditOp, AboutOp, Review],
     branches: [Main], policies: [Guarded],
     naming: [Names],
     authorization: BranchAuthorization::all_from(RebacPolicy::new())
@@ -235,7 +246,9 @@ pub fn world(sealed: Sealed) -> Test<World> {
     let home = HomeId::from_bytes([8; 16]);
     let config = HomeConfig::new(home, clock, CursorKey::new([4; 32]))
         .birth_key(crate::suite::paired_key()?);
-    let (home, _) = Home::<Twin>::open(RamMedia::new(&RamDisk::new()), config)?;
+    let (home, _) =
+        worth_query_open::HomeBuilder::<Twin>::new(RamMedia::new(&RamDisk::new()), config)
+            .open()?;
     let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
     let teller = home.govern(|tx| tx.set_principal(b"teller", true))?.0;
     let all = [Ability::Read, Ability::Write, Ability::ReadSensitive];

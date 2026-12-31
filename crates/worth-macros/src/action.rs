@@ -88,7 +88,20 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         posture.extend(quote!(.bypassable_by(#bypass)));
     }
     attrs.finish(KEYS)?;
+    let is_empty = fields.is_empty();
     let row = emit_row(ident, &name, version, &mut fields, false)?;
+    let empty_impl = if is_empty {
+        quote! {
+            impl ::worth_query_decl::__macro::__EmptyAction for #ident {}
+            impl ::worth_query_decl::WorthEmptyAction for #ident {
+                fn empty() -> Self {
+                    Self {}
+                }
+            }
+        }
+    } else {
+        TokenStream::new()
+    };
     let (targets, write_impls) = written(ident, &writes)?;
     let read_impls = read(ident, &reads, &writes)?;
     let writes = composed_writes(&targets, &sources);
@@ -106,6 +119,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             .writes(#writes)
             #posture;
         }
+        #empty_impl
         #write_impls
         #read_impls
     })

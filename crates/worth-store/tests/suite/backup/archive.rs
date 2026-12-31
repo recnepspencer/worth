@@ -359,7 +359,7 @@ fn archive_reservation_publishes_only_once_while_held() {
 #[test]
 fn audit_requires_a_known_base_tag_before_the_first_object() {
     let mut bank =
-        include_bytes!("../../../../worth-query-host/tests/suite/bank_world/audit.bin").to_vec();
+        include_bytes!("../../../../worth-query-open/tests/suite/bank_world/audit.bin").to_vec();
     let read = |mut bytes: &[u8]| worth_store::AuditPackage::read(&mut bytes, Default::default());
     assert!(read(&bank).is_ok());
     // WRTEXAM1 header and object count are followed by the base tag.

@@ -11,7 +11,8 @@ use super::{
     standing_batches::{open as open_on, CutOff},
     standing_catch_up::{assert_review, bind, open, proposal_approved_by, INACTIVE},
 };
-use worth_query_host::{Home, PrincipalStatus, RamDisk};
+use worth_query_host::{Home, PrincipalStatus};
+use worth_query_open::RamDisk;
 
 #[test]
 fn registering_a_deactivated_subject_lifts_its_suspension_in_a_bound_application_at_once() -> Test {
@@ -21,7 +22,14 @@ fn registering_a_deactivated_subject_lifts_its_suspension_in_a_bound_application
     let key = subject(1).principal_key();
     idp.idp.register_subject(subject(1))?;
     proposal_approved_by(&app, &key)?;
-    let status = || Test::Ok(app.governance().find_principal(&key)?.1);
+    let status = || {
+        Test::Ok(
+            worth_query_ops::OpsHome::new(&app)
+                .governance()
+                .find_principal(&key)?
+                .1,
+        )
+    };
 
     idp.idp.deactivate_subject(subject(1))?;
     assert_eq!(status()?, PrincipalStatus::Suspended);
@@ -46,7 +54,14 @@ fn a_reregistration_missed_while_closed_is_learned_when_bound() -> Test {
 
     idp.idp.register_subject(subject(1))?;
     let app = open(&disk, &idp.clock)?;
-    let status = || Test::Ok(app.governance().find_principal(&key)?.1);
+    let status = || {
+        Test::Ok(
+            worth_query_ops::OpsHome::new(&app)
+                .governance()
+                .find_principal(&key)?
+                .1,
+        )
+    };
     assert_eq!(status()?, PrincipalStatus::Suspended, "not yet told");
     let _verifier = bind(&idp.idp, &app)?;
     assert_eq!(status()?, PrincipalStatus::Active);
@@ -63,8 +78,14 @@ fn a_local_suspension_outlasts_the_identity_homes_reactivation_live_and_on_a_bin
     let key = subject(1).principal_key();
     idp.idp.register_subject(subject(1))?;
     let member = app.govern(|tx| tx.set_principal(&key, true))?.0;
-    app.governance().deactivate_principal(member)?;
-    let status = |app: &Home<App>| app.governance().principal_status(member);
+    worth_query_ops::OpsHome::new(&app)
+        .governance()
+        .deactivate_principal(member)?;
+    let status = |app: &Home<App>| {
+        worth_query_ops::OpsHome::new(app)
+            .governance()
+            .principal_status(member)
+    };
 
     idp.idp.deactivate_subject(subject(1))?;
     idp.idp.register_subject(subject(1))?;
@@ -90,7 +111,11 @@ fn a_suspension_left_by_a_deactivation_failing_at_another_application_is_lifted_
     let member = first.govern(|tx| tx.set_principal(&key, true))?.0;
     second.govern(|tx| tx.set_principal(&key, true))?;
     let verifiers = (bind(&idp.idp, &first)?, bind(&idp.idp, &second)?);
-    let status = |app: &Home<App>| app.governance().principal_status(member);
+    let status = |app: &Home<App>| {
+        worth_query_ops::OpsHome::new(app)
+            .governance()
+            .principal_status(member)
+    };
 
     cut_off.cut_after(0);
     assert!(idp.idp.deactivate_subject(subject(1)).is_err());
@@ -99,7 +124,10 @@ fn a_suspension_left_by_a_deactivation_failing_at_another_application_is_lifted_
         PrincipalStatus::Suspended,
         "its veto landed"
     );
-    let unknown = idp.home.governance().find_principal(&key)?.1;
+    let unknown = worth_query_ops::OpsHome::new(&idp.home)
+        .governance()
+        .find_principal(&key)?
+        .1;
     assert_eq!(
         unknown,
         PrincipalStatus::Unknown,

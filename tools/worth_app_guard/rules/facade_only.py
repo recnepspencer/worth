@@ -28,8 +28,8 @@ def crate(package: str) -> str:
 
 
 def refused(dep: Dependency) -> bool:
-    # Settlement and proc-macros are platform implementations even in a combined checkout.
-    if dep.package in ("worth-query-settle", "worth-macros"):
+    # Settlement, internal runtime and proc-macros are platform implementations even in a combined checkout.
+    if dep.package in ("worth-query-settle", "worth-query-runtime", "worth-macros"):
         return True
     return dep.package.startswith("worth-") and dep.package not in USERLAND_FACADE and not dep.local
 

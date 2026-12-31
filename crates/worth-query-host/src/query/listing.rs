@@ -78,7 +78,7 @@ impl Matcher<'_> {
             return Ok(None);
         };
         let aspects = self.aspects()?;
-        let growth_limit = self.core.config.query.batch_growth_limit.get();
+        let growth_limit = self.core.query_policy().batch_growth_limit.get();
         let wanted = paging.limit().saturating_add(1);
         let mut found: Vec<Positioned> = Vec::new();
         let mut scan = OrderedScan {

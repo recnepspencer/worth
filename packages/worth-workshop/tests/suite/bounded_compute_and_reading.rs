@@ -7,17 +7,18 @@ use crate::suite::one_job::AskOnce;
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use worth_query_host::Stop;
+use worth_query_host::Interruption;
 
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Rights,
     ScopeKey, Timestamp, WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ChargedBytes, CursorKey, Error, ExecutionBudget, ExecutionStop, Grant, GrantTarget,
-    Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Run, Session, SnapshotRead, Work,
-    MAIN,
+    Acted, ChargedBytes, Error, ExecutionBudget, ExecutionStop, Grant, GrantTarget, HomeId,
+    QueryOptions, Run, Session, SnapshotRead, Work, MAIN,
 };
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
 
 use super::desk_world::Test;
 
@@ -70,26 +71,27 @@ fn budget(units: u64, bytes: u64) -> Test<ExecutionBudget> {
 fn packer(max_job: ExecutionBudget, runs: Arc<AtomicU64>) -> Test<Session<Bench>> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
     let config = HomeConfig::new(HomeId::from_bytes([9; 16]), clock, CursorKey::new([9; 32]))
-        .execution(worth_query_host::ExecutionProfile {
+        .execution(worth_query_open::ExecutionProfile {
             managed_jobs: max_job,
             ..Default::default()
         });
-    let (home, _) = Home::<Bench>::builder(RamMedia::new(&RamDisk::new()), config)
-        .recipe::<Weight>(move |reads, selection| {
-            runs.fetch_add(1, Ordering::Relaxed);
-            let named = selection.named;
-            if selection.all {
-                for row in reads.query_all(Packed)? {
-                    if row.id()? == named {
-                        return Ok(row.view()?.weight);
+    let (home, _) =
+        worth_query_open::HomeBuilder::<Bench>::new(RamMedia::new(&RamDisk::new()), config)
+            .bind_recipe::<Weight>(move |reads, selection| {
+                runs.fetch_add(1, Ordering::Relaxed);
+                let named = selection.named;
+                if selection.all {
+                    for row in reads.query_with(Packed, QueryOptions::All)?.into_rows() {
+                        if row.id()? == named {
+                            return Ok(row.view()?.weight);
+                        }
                     }
+                    Err(Error::not_found_entity(named.id()).into())
+                } else {
+                    Ok(reads.view(named)?.weight)
                 }
-                Err(Error::NotFound(named.id()).into())
-            } else {
-                Ok(reads.view(named)?.weight)
-            }
-        })
-        .open()?;
+            })
+            .open()?;
     let packer = home.govern(|tx| tx.set_principal(b"packer", true))?.0;
     let data = Rights::of(&[Ability::Read, Ability::Write]);
     let branch = Rights::of(&[Ability::Enter, Ability::Commit]);
@@ -131,8 +133,12 @@ fn pack(session: &Session<Bench>, weights: &[u64]) -> Test<Vec<EntityRef<Crate>>
 /// The run's refusal, if it refused.
 fn stop<R>(run: Result<R, Error>) -> Option<ExecutionStop> {
     match run.err()?.interruption()? {
-        Stop::Execution(stop) => Some(stop),
-        Stop::Storage => None,
+        Interruption::Cancelled => Some(ExecutionStop::Cancelled),
+        Interruption::TimedOut => Some(ExecutionStop::TimedOut),
+        Interruption::BudgetExceeded => Some(ExecutionStop::BudgetExceeded),
+        Interruption::NestedBudgetExceeded => Some(ExecutionStop::NestedBudgetExceeded),
+        Interruption::WorkerPanicked => Some(ExecutionStop::WorkerPanicked),
+        Interruption::Storage => None,
     }
 }
 
@@ -141,9 +147,9 @@ fn a_desk_tally_spends_within_the_operator_ceiling_and_cannot_hide_an_overrun() 
     let runs = Arc::new(AtomicU64::new(0));
     let session = packer(budget(10, 4_096)?, runs.clone())?;
     let crates = pack(&session, &[4, 4, 4])?;
-    let job = session.compute_job(
+    let job = session.pin()?.compute_job(
         budget(1_000_000, 1 << 20)?,
-        worth_query_host::CancellationSource::new().token(),
+        CancellationSource::new().token(),
     )?;
     let tally = |swallow: bool| {
         job.run(|ctx| {
@@ -172,10 +178,9 @@ fn a_desk_tally_spends_within_the_operator_ceiling_and_cannot_hide_an_overrun() 
     );
     assert_eq!(stop(tally(false)), Some(ExecutionStop::BudgetExceeded));
     assert_eq!(stop(tally(true)), Some(ExecutionStop::BudgetExceeded));
-    let light = session.compute_job(
-        budget(8, 4_096)?,
-        worth_query_host::CancellationSource::new().token(),
-    )?;
+    let light = session
+        .pin()?
+        .compute_job(budget(8, 4_096)?, CancellationSource::new().token())?;
     let (sum, ledger) = light.run(|ctx| {
         let pin = ctx.snapshot();
         let weights =

@@ -24,7 +24,7 @@ Assumptions:
      (crates/worth-relational/src/view/causal.rs).
   A3 Environment: the two worlds' visible candidates are the same list. That
      graph reachability never depends on a withheld value is not proved here;
-     crates/worth-query-host/tests/suite/causal_inspection.rs compares twin
+     crates/worth-query-open/tests/suite/causal_inspection.rs compares twin
      worlds.
   Reachability: `cause_vector` evaluates budgets 0, 1, 2 and 5 over ten
   withheld and two visible candidates; that suite replays `causeVector`
@@ -39,7 +39,7 @@ Unmodeled Rust paths: the edge and depth limits, settling a private fork of
   names, and producer checks.
 
 Rust witnesses:
-  crates/worth-query-host/tests/suite/causal_inspection.rs::hidden_fanout_cannot_consume_a_visible_budget_or_change_truncation
+  crates/worth-query-open/tests/suite/causal_inspection.rs::hidden_fanout_cannot_consume_a_visible_budget_or_change_truncation
 -/
 namespace SignalEquiv
 

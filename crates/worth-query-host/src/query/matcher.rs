@@ -155,7 +155,9 @@ pub(crate) fn footprint(
 /// The access the program planned for `decl`, bound to `params`.
 fn access(core: &Core, decl: &QueryDecl, params: &[QueryParam]) -> Result<QueryAccess, Error> {
     let plan =
-        (core.program.query_access(decl.name())).ok_or(Error::Undeclared { name: decl.name() })?;
+        (core.program.query_access(decl.name())).ok_or(worth_query_runtime::error_from_inner(
+            worth_query_runtime::ErrorInner::Undeclared { name: decl.name() },
+        ))?;
     Ok(plan.bind(params))
 }
 

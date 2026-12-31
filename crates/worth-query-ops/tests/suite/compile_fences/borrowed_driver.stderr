@@ -1,0 +1,12 @@
+error[E0521]: borrowed data escapes outside of function
+ --> tests/suite/compile_fences/borrowed_driver.rs:6:13
+  |
+5 | fn escape<P: WorthProgram>(home: &Home<P>, provider: &dyn EffectDriver) {
+  |                                            --------  - let's call the lifetime of this reference `'1`
+  |                                            |
+  |                                            `provider` is a reference that is only valid in the function body
+6 |     let _ = HomeWorkerBuilder::new(home).fallback(provider).spawn();
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |             |
+  |             `provider` escapes the function body here
+  |             argument requires that `'1` must outlive `'static`

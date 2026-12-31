@@ -1,0 +1,82 @@
+//! Build a program on a directory or in-memory store. Bind its declared
+//! implementations before opening. A successful open returns a running
+//! [home](worth_query_host::Home) and an [open report](OpenReport).
+//!
+//! ```
+//! use std::sync::Arc;
+//! use worth_query_decl::{
+//!     worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, ScopeKey,
+//!     Timestamp, WorthAction, WorthEntity,
+//! };
+//! use worth_query_host::{grant_named, Grant, GrantTarget, HomeId, Run, SnapshotRead, MAIN};
+//! use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
+//! #[derive(WorthEntity)]
+//! #[worth(name = "notes.note")]
+//! pub struct Note {
+//!     pub title: BoundedString<64>,
+//! }
+//! #[derive(WorthAction)]
+//! #[worth(name = "notes.write", writes(Note))]
+//! pub struct WriteNote {}
+//! worth_program! {
+//!     pub struct Notes;
+//!     name: "notes",
+//!     entities: [Note],
+//!     actions: [WriteNote],
+//!     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+//! }
+//! let config = HomeConfig::new(
+//!     HomeId::from_bytes([7; 16]),
+//!     Arc::new(ManualClock::new(Timestamp::from_unix_micros(1))),
+//!     CursorKey::new([7; 32]),
+//! );
+//! let (home, _) = HomeBuilder::<Notes>::new(RamMedia::new(&RamDisk::new()), config).open()?;
+//! let ada = home.govern(|tx| tx.set_principal(b"ada", true))?.0;
+//! let rights = Rights::of(&[Ability::Read, Ability::Write]);
+//! home.govern(|tx| tx.grant(&Grant::allow(grant_named(b"ada"), ada, rights, GrantTarget::Scope(ScopeKey::DEFAULT))))?;
+//! home.govern(|tx| tx.grant(&Grant::allow(grant_named(b"ada@main"), ada, Rights::of(&[Ability::Enter, Ability::Commit]), GrantTarget::Branch(MAIN))))?;
+//! let session = home.session(ada)?;
+//! let (note, _) = session
+//!     .act(Run::fresh(ada, WriteNote {}), |d, _| {
+//!         d.insert(Note { title: BoundedString::new("hello")? })
+//!     })?
+//!     .executed()?;
+//! assert_eq!(session.pin()?.row(note)?.title.as_str(), "hello");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+#![forbid(unsafe_code)]
+
+mod builder;
+mod ext;
+mod isolated;
+
+pub use builder::{HomeBuilder, PairDetail, PartBuilder, RecoveryOptions};
+pub use ext::OpenErrorExt;
+pub use isolated::{IsolatedHome, RestoreReport};
+pub use worth_authz::{AuthenticatedEvent, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator};
+pub use worth_exec::ExecutionRequestPolicy;
+pub use worth_home::{
+    CheckpointReport, DeliveryPolicy, LaterAuthority, LaterRevocations, MaintenancePolicy,
+    MemoBudget, OpenReport, PrefixReport, RetainedEffects, SchedulePolicy,
+};
+pub use worth_query_host::Error;
+pub use worth_query_runtime::{
+    AnswerRejection, CaseOutput, CommitLogPage, CommitRecord, CursorKey, ExecutionProfile,
+    HomeConfig, InstalledRelease, QueryPolicy, ReadReplica, ReplicaRoutingPolicy, ReplicaSite,
+    UploadedParts, VerifiedBase, VerifiedPrefix,
+};
+pub use worth_query_settle::{
+    Below, Departing, EarlierReads, NamePlan, PathStep, ProducerReads, ProducerStop, Reached,
+    RowSet, Unproduced,
+};
+pub use worth_relational::{
+    EffectRetry, MergePosture, RelationalLimits, RolloutPosture, SplitPosture, MAX_FOLLOW_NODES,
+};
+pub use worth_store::{
+    BatchingPolicy, BirthKey, DirectoryMode, FsMedia, Media, RamDisk, RamMedia, RecoveryLimits,
+    RecoveryPoint, ReplicaConfig, SharedCachePool, StorageCache, StoragePolicy, StoreSource,
+    TailFence,
+};
+pub use worth_value::{
+    Clock, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock, SystemClock,
+};

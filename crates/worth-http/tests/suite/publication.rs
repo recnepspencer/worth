@@ -2,6 +2,7 @@ use super::bank::*;
 use std::{sync::mpsc, time::Duration};
 use worth_http::*;
 use worth_query_host::{GrantTarget, Pace, Run, TickSpan};
+use worth_query_ops::{OpsSessionExt, PinnedSnapshotOpsExt};
 
 #[test]
 fn a_stalled_delta_remains_authorized_during_hidden_relation_publication() -> Test {

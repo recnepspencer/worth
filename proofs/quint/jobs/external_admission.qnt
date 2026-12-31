@@ -1,7 +1,7 @@
 // Assumptions & Code-Path Map
 // BoundAnswers projects the interval from issue through publication. An edit
 // is a commit since the ask that crossed something the question read, which
-// Core::effect_fence and Draft::open_question
+// effect_fence and Draft::open_question
 // (crates/worth-query-host/src/write/answer.rs) find by walking the answer
 // line (crates/worth-relational/src/readings/answer_line.rs), and undo
 // takes the newest such commit off that line again. Evict forgets the
@@ -71,7 +71,7 @@
 // - NoDelegationCheck: an admission requires the job's authority to stand
 //   at the home clock, and ends the job refused when it does not.
 //   `opened` and `Inner::admitted` in crates/worth-jobs/src/admit.rs;
-//   `Draft::require_grant_stands` in
+//   `Draft::require` (Precondition::GrantStands) in
 //   crates/worth-query-host/src/write/standing.rs and
 //   `Tx::require_grant_stands` in
 //   crates/worth-relational/src/commit/tx_standing.rs, which decide it by
@@ -96,8 +96,8 @@
 // its own commit, so a fence or reissue racing an admission moves what the
 // admission read. The model checks an admission's expiry, record, claim
 // and authority atomically with it, as the admission commit decides each
-// until it seals: its lease unexpired (`Draft::require_before` in
-// crates/worth-query-host/src/write/leases.rs;
+// until it seals: its lease unexpired (`Draft::require` with Precondition::Before in
+// crates/worth-query-host/src/home/preconditions.rs;
 // crates/worth-jobs/tests/suite/epochs.rs,
 // a_lease_expiring_before_its_admission_seals_lands_nothing and
 // a_fence_landing_while_an_admission_is_drafted_refuses_that_admission),
@@ -109,7 +109,7 @@
 // crates/worth-jobs/tests/suite/epochs.rs,
 // a_dispatch_settled_while_its_admission_is_drafted_lands_nothing), and a
 // named delegation standing through tracked authority reads and its
-// window (`Draft::require_grant_stands`;
+// window (`Draft::require` with Precondition::GrantStands;
 // crates/worth-jobs/tests/suite/authority.rs, the
 // ..._while_its_admission_is_drafted_lands_nothing tests).
 // Every reopen and every restore begins a later recovery epoch
@@ -517,7 +517,7 @@ module RewindableDedupe {
 //   (`Intakes::intake` in crates/worth-jobs/src/staging.rs).
 // - NoForkHeadFence: the intake commit runs only at the intake's fork head,
 //   read before the intake is found unmoved, so a retry after a crash never
-//   writes it again (`Intakes::at_fork_head`; `Session::try_act_reviewed`).
+//   writes it again (`Intakes::at_fork_head`; `Session::try_act` with `Run::reviewed`).
 // - UnrecordedLand: `Intakes::land` refuses an intake its record does not
 //   name.
 // Environment: the intake commit and the record commit each decide the

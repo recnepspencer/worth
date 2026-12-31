@@ -29,6 +29,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use std::collections::BTreeSet;
 use worth_query_decl::{BoundedString, EntityId};
 use worth_query_host::{GovernanceTx, PrincipalStatus};
+use worth_query_ops::{OpsDraftAdvancedExt, OpsGovernanceWriteExt, OpsHome};
 
 /// A provider this home accepts sign-ins from.
 // v2-guard: plain-data
@@ -176,9 +177,7 @@ impl IdentityHome {
         &self,
         subject: &FederatedSubject,
     ) -> Result<(EntityId, PrincipalStatus), Error> {
-        Ok(self
-            .0
-            .home
+        Ok(OpsHome::new(&self.0.home)
             .governance()
             .find_principal(&subject.principal_key())?)
     }
@@ -196,7 +195,8 @@ impl IdentityHome {
         if self.federated_principal(subject)?.1 == PrincipalStatus::Unknown {
             return Err(Error::NotProvisioned);
         }
-        let g = app.governance();
+        let ops = OpsHome::new(app);
+        let g = ops.governance();
         let (federated, _) = g.find_principal(&subject.principal_key())?;
         Ok(app
             .govern(|tx| tx.link_principals(local, federated))
@@ -205,7 +205,10 @@ impl IdentityHome {
 
     /// The standing of the principal `principal_key` names.
     pub(crate) fn standing_of(&self, principal_key: &[u8]) -> Result<PrincipalStatus, Error> {
-        Ok(self.0.home.governance().find_principal(principal_key)?.1)
+        Ok(OpsHome::new(&self.0.home)
+            .governance()
+            .find_principal(principal_key)?
+            .1)
     }
 
     /// Whether the principal `principal_key` names is active.
@@ -243,7 +246,7 @@ impl IdentityHome {
                     .unwrap_or_default();
                 for name in claimed.difference(&before) {
                     let group = g.principal_id(&group_key(&provider.id, name.as_str()));
-                    g.add_member(principal, group)?;
+                    g.set_member(principal, group, true)?;
                 }
                 for name in before.difference(claimed) {
                     leave_unless_provisioned(g, &provider.id, name.as_str(), &principal_key)?;
@@ -276,5 +279,5 @@ pub(super) fn leave_unless_provisioned(
         return Ok(());
     }
     let (member, group) = (g.principal_id(member), g.principal_id(&group));
-    Ok(g.remove_member(member, group)?)
+    Ok(g.set_member(member, group, false)?)
 }

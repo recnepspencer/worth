@@ -6,63 +6,25 @@ use crate::{
     DisclosedEntity, Error,
 };
 use worth_id::EntityId;
-use worth_query_decl::{
-    Disclosed, FieldRef, FieldType, IndexProbe, SettledRef, WorthIndex, WorthSettledRow,
-};
+use worth_query_decl::{IndexProbe, SettledRef, WorthIndex, WorthSettledRow};
 use worth_query_settle::{EntityLayout, Lowered, Predicate, Settling};
 use worth_relational::{ReadView, WatchFootprint};
 use worth_value::Value;
 
-pub struct SettledView<R: WorthSettledRow> {
-    id: SettledRef<R>,
-    pub(crate) row: DisclosedEntity<R>,
-}
-impl<R: WorthSettledRow> SettledView<R> {
-    pub fn id(&self) -> SettledRef<R> {
-        self.id
-    }
-    pub fn decode(&self) -> Result<R, Error> {
-        self.row.decode()
-    }
-    pub fn value<T: FieldType, const I: u16>(
-        &self,
-        field: FieldRef<R, T, I>,
-    ) -> Result<Disclosed<T>, Error> {
-        self.row.value(field)
-    }
-}
 /// Disclosed hits together with every visible gap in the requested partition.
 /// Even an empty spatial result can have gaps.
 #[must_use]
-pub struct SettledPage<R: WorthSettledRow> {
-    pub(crate) rows: Vec<SettledView<R>>,
-    pub(crate) gaps: Vec<Gap>,
+pub(crate) struct SettledPage<R: WorthSettledRow> {
+    pub rows: Vec<(SettledRef<R>, DisclosedEntity<R>)>,
+    pub gaps: Vec<Gap>,
 }
-pub struct Incomplete<R: WorthSettledRow>(SettledPage<R>);
-impl<R: WorthSettledRow> std::fmt::Debug for Incomplete<R> {
+
+impl<R: WorthSettledRow> std::fmt::Debug for SettledPage<R> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("Incomplete").field(&self.0.gaps).finish()
-    }
-}
-impl<R: WorthSettledRow> Incomplete<R> {
-    pub fn gaps(&self) -> &[Gap] {
-        &self.0.gaps
-    }
-    pub fn into_parts(self) -> (Vec<SettledView<R>>, Vec<Gap>) {
-        self.0.into_parts()
-    }
-}
-impl<R: WorthSettledRow> SettledPage<R> {
-    /// Only a complete partition can certify that the hits are exhaustive.
-    pub fn complete(self) -> Result<Vec<SettledView<R>>, Incomplete<R>> {
-        if self.gaps.is_empty() {
-            Ok(self.rows)
-        } else {
-            Err(Incomplete(self))
-        }
-    }
-    pub fn into_parts(self) -> (Vec<SettledView<R>>, Vec<Gap>) {
-        (self.rows, self.gaps)
+        f.debug_struct("SettledPage")
+            .field("rows", &self.rows.len())
+            .field("gaps", &self.gaps)
+            .finish()
     }
 }
 
@@ -77,10 +39,10 @@ impl<R: WorthSettledRow> SettledPage<R> {
         let named = *by.sides().first().ok_or_else(corrupt)?;
         let rows = rows.into_iter().map(|(id, slots)| {
             let disclosed = view.get(id, named)?.ok_or_else(corrupt)?;
-            Ok::<_, Error>(SettledView {
-                id: SettledRef::disclosed(&disclosed)?,
-                row: DisclosedEntity::new(id, slots),
-            })
+            Ok::<_, Error>((
+                SettledRef::disclosed(&disclosed)?,
+                DisclosedEntity::new(id, slots),
+            ))
         });
         Ok(Self {
             rows: rows.collect::<Result<_, _>>()?,
@@ -131,7 +93,9 @@ impl<'l> Partition<'l> {
     ) -> Result<Self, Error> {
         let index = lowered.index(name)?;
         let (by, side, key) =
-            partitioned(lowered, name, probe)?.ok_or(Error::Undeclared { name })?;
+            partitioned(lowered, name, probe)?.ok_or(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::Undeclared { name },
+            ))?;
         Ok(Self {
             lowered,
             layout: lowered.layout(index.table())?,
@@ -195,7 +159,7 @@ impl<'l> Partition<'l> {
 }
 
 impl crate::read::PinnedCore {
-    pub(super) fn settled<I: WorthIndex<On: WorthSettledRow>>(
+    pub(crate) fn settled<I: WorthIndex<On: WorthSettledRow>>(
         &self,
         probe: &IndexProbe,
     ) -> Result<SettledPage<I::On>, Error> {

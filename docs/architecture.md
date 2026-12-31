@@ -552,7 +552,7 @@ attempt or speculative sibling cannot invalidate that demand.
 A merge preview, review or readiness spends the bounded root its host issued
 (`ExecutionProfile::merge_reviews`), its trial settlement included. A durable
 seal, a reconcile and a gate at the writer keep their own root. No caller
-cancels it, except an action that called `Draft::limit_settlement`, and then
+cancels it, except an action that called `OpsDraftAdvancedExt::limit_settlement`, and then
 only until the WAL admits its cut.
 
 ## 3. The fail-closed front door
@@ -674,20 +674,20 @@ metadata, and caches that can be dropped (memos and live controllers).
 
 ```rust
 session.act(Run::fresh(subject, Edit {}).with_request_key(key).with_proof(proof), |draft, input| { ... })?
-session.act_reviewed::<ApplyBatch, _>(shown.head(), key, subject, proof, |draft| { ... })?
+session.act(Run::reviewed(shown.head(), key, subject, ApplyBatch {}).with_proof(proof), |draft, input| { ... })?
 ```
 
 - **Action basis.** The derive sets `WorthAction::Basis` to `Latest` by
   default. Declaring `basis = reviewed` sets it to `Reviewed`. These sealed
-  types select the method at compile time. Both methods enter the same
-  admission and publication path.
+  types select `Run::fresh` versus `Run::reviewed` at compile time. Both
+  enter the same `Session::act` admission and publication path.
 - **Declared actions only.** `A: WorthAction`, and the program must declare
   it as an action (`P: Declares<Action, A>`; a type listed in another
   `worth_program!` list declares another kind). Each row write (`insert`, `insert_owned`,
-  `reparent`, `move_scope`, `put`, `set`, `clear`, `add`, `delete`, `relate`, `unrelate`) is
+  `reparent`, `move_scope`, `put`, `set`, `add`, `delete`, `relate`, `unrelate`) is
   bounded by `A: Writes<E>`. `#[worth(writes(..))]` generates exactly those
   impls, so an undeclared write does not compile.
-- **Staged group reads.** `Draft::staged_total::<R>(&at)` uses the
+- **Staged group reads.** `OpsDraftAdvancedExt::staged_total::<R>(&at)` uses the
   pin's group address for signed reductions and returns a `SignedTotal` with `count()` and `sum()`.
   It requires no write permission on the member type.
   `Draft::query` still reads the starting head. For a total,
@@ -782,7 +782,7 @@ session.act_reviewed::<ApplyBatch, _>(shown.head(), key, subject, proof, |draft|
   deny corrupt. Dropping even one deny right could otherwise grant access.
 - **Placed principals.** A program's one principal entity
   (`#[worth(name = "..", principal)]`) is the table principals are
-  minted in: `Draft::place_principal` places a registered principal on a
+  minted in: `OpsDraftAdvancedExt::place_principal` places a registered principal on a
   branch under that id, so relations and path rules reach it; one already
   placed where the writer cannot see it refuses as absent, exactly as one
   never registered does. The home keeps its standing, never rewound; the
@@ -833,15 +833,15 @@ session.act_reviewed::<ApplyBatch, _>(shown.head(), key, subject, proof, |draft|
   separating clause cannot count approvals from a partial history.
 - **Step-up authentication.** `fresh_auth(..)` actions spend a single-use
   `FreshAuthProof` in their own commit.
-- **Program nonces.** `Draft::spend_nonce(space, digest)` spends a
+- **Program nonces.** `OpsDraftAdvancedExt::spend_nonce(space, digest)` spends a
   program's single-use digest in `SpentNonces` aspect two, keyed by
   `program_nonce_key(space, digest)`. It returns false when
-  the digest is already spent. `Draft::is_nonce_spent` and
+  the digest is already spent. `OpsDraftAdvancedExt::is_nonce_spent` and
   `Draft::record::<R>` read through the attempt's read set, so a commit
   that spends the digest or changes the record meanwhile reruns the
   attempt. Undo, checkout and fork leave a spent digest spent. A restore
   re-spends digests spent after the point through `LaterRevocations`.
-  `Session::is_nonce_spent` and `IsolatedHome::inspect_nonce_spent` read
+  `OpsSessionExt::is_nonce_spent` and `IsolatedHome::inspect_nonce_spent` read
   the same row; `IsolatedHome::inspect_record` reads a keyed record of a
   restored or isolated home.
 - **One code path.** The guard (rule F) requires every authenticated
@@ -906,8 +906,8 @@ addresses intact.
 ### One read door: `Session::pin`
 
 - `session.pin()?` returns a `PinnedSnapshot`: one commit, disclosed to one
-  principal, immutable and shareable. `pin_at(commit)` reads history,
-  and `pin.diff_from(&earlier)` compares two pins, under the authority that
+  principal, immutable and shareable. `pin_at(PinTarget::Commit(commit))` reads history,
+  and `pin.diff_from(&earlier)` (via `worth_query_ops::OpsReadExt`) compares two pins, under the authority that
   holds today.
 - `pin.reduction::<R>(&at)` and `Confined::reduction::<R>(&at)` read one
   co-disclosed group. Each registered reduction has a typed tree ordered
@@ -934,7 +934,7 @@ addresses intact.
   both endpoints and any identified edge row. With equal disclosure
   filters and unchanged placements, only structurally changed forward
   edges need checking.
-- `pin.why_changed(id, field, limit)` follows first parents from the pinned
+- `pin.why_changed(id, field, limit)` (via `worth_query_ops::PinnedSnapshotOpsExt`) follows first parents from the pinned
   commit. The view filters writes by their disclosed effects. Branch read
   authority gates commit metadata and branch `ReadSensitive` gates the actor.
 - Answer evidence uses the same paged parent cursor. The asking action
@@ -977,7 +977,7 @@ visible row contributes only the requested aspects in request order.
 An ordered query uses a leading key bound and requires every declared
 index key to be open. The view projects the union of index candidates
 once. The matcher checks all predicates on disclosed values before
-ordering and paging. `QueryPage::plan()` reports `Scan` when no index
+ordering and paging. `OpsQueryPageExt::plan()` reports `Scan` when no index
 can narrow the read. A declaration with `require_index` must have a
 usable path even when all optional parameters are absent.
 
@@ -985,7 +985,7 @@ usable path even when all optional parameters are absent.
 once per distinct visible ID in entity order.
 `neighbors_many` and `neighbors_in_many` reuse one-hop adjacency and
 count visible source-target pairs in canonical order. A shared target
-is projected once per batch. `PinnedSnapshot::rows_projected()` counts
+is projected once per batch. `PinnedSnapshotOpsExt::rows_projected()` (in `worth-query-ops`) counts
 only rows disclosed to the reader. Physical work on hidden candidates
 remains private to the engine.
 
@@ -1064,7 +1064,7 @@ Inspection never publishes a revision or wakes subscribers.
 
 ### Tags, persisted readings and the trusted home
 
-- `SessionBranches::tag` opens a fenced branch view. A slot is local to one
+- `OpsSessionBranchesExt::tag` opens a fenced branch view. A slot is local to one
   branch, and only a target reachable through that branch's history is
   visible. `change_tag` compares that same visible value under the writer
   fence. The spine checks entry for the reader, direct-write authority for
@@ -1093,7 +1093,7 @@ Inspection never publishes a revision or wakes subscribers.
   Cancellation discards the offers. A missing
   row, changed input or failed cache write costs a miss and leaves the
   adoption receipt unchanged.
-- `Home::fork_environment` names a durable preview of the captured session
+- `OpsHome::fork_environment` names a durable preview of the captured session
   branch. Its branch reference shares a commit and two grant roots, the
   original basis and a flat overlay of edits and tombstones. Each right
   remembers the newest fork that excluded it. A later fork can narrow
@@ -1129,12 +1129,12 @@ Inspection never publishes a revision or wakes subscribers.
   spine enumerates visible ids before this accounting. A budget refusal
   leaves the last delivered frame intact and the next poll rebuilds.
 - `Pace` is `immediate`, `debounce` or `throttle`, all on the home's clock.
-- `.fold(field)` keeps a `count`/`sum`/`min`/`max` `Aggregate` of an integer
+- `.with_fold(field)` keeps a `count`/`sum`/`min`/`max` `Aggregate` of an integer
   or counter field current. An ordered map holds the rows in page order.
   Each bucket keeps a count, an exact `i128` sum and an ordered multiset of
   integer values for the extrema. Only the published sum clamps to `i64`.
   Each changed row costs `O(log N)` to update.
-  `.group_by(key).fold(field)` keeps one per disclosed key value instead:
+  `.grouped(key, field)` keeps one per disclosed key value instead:
   a changed row touches at most its old and new bucket, and a frame tells
   `GroupDelta::Upsert`/`Remove` for the buckets whose fold changed. It
   reads only the query's filter and parameter fields, the key and the
@@ -1182,11 +1182,11 @@ Inspection never publishes a revision or wakes subscribers.
   wake may finish after close. It cannot advance a replacement subscriber.
   Restoring a grant leaves earlier queued output invalid. A lagged poll
   drains the retained tail before unlocking so the next edit can wake it.
-- `session.live_impact(field)` returns session-local `LiveId` values in
+- `session.live_impact(field)` (via `worth_query_ops::OpsSessionExt`) returns session-local `LiveId` values in
   opening order. Weak references follow the current footprint through
   a fold or grouping and expire on close or drop. A separate session
   has its own list, even for the same principal.
-- `session.changes()` is the exact change stream. `on_dirty(cb)` wakes a host
+- `session.changes()` (via `worth_query_ops::OpsSessionExt`) is the exact change stream. `on_dirty(cb)` wakes a host
   without polling.
 - Live handles follow their session. An undo, a redo or a switch of branch
   arrives as a `Delta` of what differs between the commit last delivered
@@ -1224,8 +1224,8 @@ schema, whose existing open-field rule covers placed principals too: a
 path rule whose hop predicate compares a field not open to every reader,
 on any table its hop reaches, refuses.
 
-Compile-fail fences in `crates/worth-query-decl/tests/suite/ui` and
-`crates/worth-query-host/tests/suite/ui` refuse even earlier, at compile
+Compile-fail fences in `crates/worth-query-decl/tests/suite/ui`,
+`crates/worth-query-open/tests/suite/ui` and `crates/worth-query-ops/tests/suite` refuse even earlier, at compile
 time. They cover raw floats, raw byte vectors, unbounded text, forged
 `FieldRef`s, undeclared writes, ownership cycles, settled producers without
 `subject`, programs without `authorization`, and whole reads of gated
@@ -1685,7 +1685,7 @@ order, committed holders and links with real host edits.
   at opening and again under the writer lock. A mismatch publishes nothing.
   `Shown::review_token` authenticates the durable history position and
   reader binding with the home's cursor key under a distinct domain.
-  `Session::decode_reviewed_head` checks branch access, the tag, home,
+  `OpsSessionExt::decode_reviewed_head` checks branch access, the tag, home,
   branch, principal and purpose. It permits an older revision so a retry
   can reach the keyed receipt. A history position alone carries no review.
 - Stamps follow a Lamport merge clock: a merge commit's clock is one past
@@ -1765,13 +1765,13 @@ the row. A pair of settled rows is witnessed by the witnesses of both.
   pair. It has no probe, so it cannot report a third row.
 - **Join regions belong to settlement.** A commit that crosses the region of
   another makes that one settle again on the newer head. The action does not
-  run again and `Committed::attempts()` does not move, unless something the
+  run again and `OpsCommittedExt::attempts()` does not move, unless something the
   action itself read has changed. No lane is held while it settles, so other
   commits to the branch go on; each that crosses it makes it settle once more.
   Two suppliers placing overlapping parts at
   once both land, and the pair exists. A prepared preview never rebases, so
   any commit since refuses its publication, whether or not it came near.
-- **A receipt counts the writer's own outputs.** `Committed::derived()` leaves
+- **A receipt counts the writer's own outputs.** `OpsCommittedExt::derived()` leaves
   out the work of settling path and pair rows and the keys of their indexes,
   which would tell of rows the
   writer may not see. `Diagnostics::path_stats` and `pair_stats` keep the
@@ -1799,7 +1799,7 @@ only what that reader may see.
 
 ### Placement of a disclosed row
 
-`Session::replicated_row` admits one reader on the source through
+`OpsSessionExt::replicated_row` (in `worth-query-ops`) admits one reader on the source through
 `Core::open_view`. Placement requires the whole durable prefix to be shown,
 the admitted root to still be current and a matching authenticated receipt.
 One expiring grant binds that point, the reader and purpose, branch, row,
@@ -2000,7 +2000,7 @@ prefix scans, packs them into bounded signed `RevocationDelta` pages (each well
 within `worth-net`'s 16 KiB frame cap, eliminating the single-row 12 KiB
 `WindowFull` cliff), and writes all pages for the epoch into
 `RevocationWatermark`. Periodic publishing is driven by a declared
-`Draft::schedule` heartbeat every `PUBLISH_INTERVAL` (10 s) plus a
+`OpsDraftExt::schedule` heartbeat (the `worth-query-ops` extension trait on `Draft`) every `PUBLISH_INTERVAL` (10 s) plus a
 commit-triggered schedule on revocation or key retirement, serviced by
 `IdentityHome::worker()`. `net_server` serves each page over `worth-net` via
 `watermark_stream()` (page 0) and `watermark_page_stream(page)`: a PQ-mTLS peer

@@ -21,7 +21,7 @@
 //
 // ITF trace footprint_dag.itf.json
 // Rust witnesses:
-//   crates/worth-query-host/tests/suite/settlement_indexes/footprint.rs::recorded_frontier_matches_the_verified_serial_result
+//   crates/worth-query-open/tests/suite/settlement_indexes/footprint.rs::recorded_frontier_matches_the_verified_serial_result
 module FootprintDag {
   const defect: str
   type St = { pc: int, overlap: bool, named: bool, hit: bool, edge: bool,

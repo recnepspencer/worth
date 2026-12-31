@@ -6,7 +6,8 @@
 
 use worth_net::WorthNetClient;
 use worth_query_decl::{__macro::Listing, Entity, Query, Timestamp, WorthProgram};
-use worth_query_host::{Home, HomeConfig, KeyProvider, RamDisk, RamMedia};
+use worth_query_host::KeyProvider;
+use worth_query_open::{HomeConfig, RamDisk, RamMedia};
 use worth_sso::{
     watermark_stream, Error, HybridSigningKey, HybridVerifyingKey, Identity, IdentityHome,
     InteropAlg, IssuedSession, KeyCustody, KeyId, RefreshTokenDigest, RefreshTokenSecret,
@@ -91,7 +92,9 @@ fn the_identity_program_lists_only_its_public_watermark_and_query() {
     }
 
     fn open(config: HomeConfig, custody: KeyCustody) -> Result<IdentityHome, Error> {
-        let (home, _) = Home::<Identity>::open(RamMedia::new(&RamDisk::new()), config)?;
+        let (home, _) =
+            worth_query_open::HomeBuilder::<Identity>::new(RamMedia::new(&RamDisk::new()), config)
+                .open()?;
         IdentityHome::open(home, custody)
     }
 

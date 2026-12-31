@@ -27,7 +27,7 @@ impl SessionCore {
             .purpose = purpose;
     }
 
-    pub(super) fn require_branch(&self, branch: BranchId, ability: Ability) -> Result<(), Error> {
+    pub(crate) fn require_branch(&self, branch: BranchId, ability: Ability) -> Result<(), Error> {
         self.core.require_open()?;
         self.core.require(branch, self.reader(), ability)
     }
@@ -69,7 +69,7 @@ impl SessionCore {
             .cursor()
     }
 
-    pub(super) fn follows(&self, moves: &worth_signal::DeliveryCursor<BranchId>) -> bool {
+    pub(crate) fn follows(&self, moves: &worth_signal::DeliveryCursor<BranchId>) -> bool {
         self.moves.get().is_some_and(|window| window.owns(moves))
     }
 
@@ -87,7 +87,9 @@ impl SessionCore {
         if let Some(expected) = from
             && standing.branch() != expected
         {
-            return Err(Error::HeadMoved { branch: expected });
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::HeadMoved { branch: expected },
+            ));
         }
         if standing.branch() == branch {
             return Ok(());

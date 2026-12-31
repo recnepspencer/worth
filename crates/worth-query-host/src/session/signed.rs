@@ -1,96 +1,33 @@
 //! Review and vote on one immutable candidate. Only preparation takes the key.
-use super::{MergeReview, RefTransaction, Session};
+use super::{ConflictReview, RefTransaction, Session};
+use crate::home::ApprovalReadiness;
 use crate::{
-    home::Core,
     read::{PinnedSnapshot, PreviewSnapshot},
     write::{self, ActionRun, Draft, Repeat},
-    ApprovalDigest, ApprovalProposal, ApprovalReadiness, BranchId, CommitId, Error, FreshAuthProof,
-    Stamp,
+    ApprovalDigest, Error, FreshAuthProof,
 };
-use std::{
-    marker::PhantomData,
-    sync::{Arc, Weak},
-};
+use std::sync::Arc;
 use worth_home::{CommitPreview, SignedLookup};
 use worth_query_decl::{Ability, Action, Declares, EntityId, WorthAction, WorthProgram, WorthRow};
-use worth_relational::{Error::MergePlanChanged, Reader};
-use worth_value::{encode_column, Value};
-
-#[must_use]
-pub struct SignedMergePlan<
-    P: WorthProgram,
-    A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow,
-> {
-    inner: SignedCandidate,
-    types: PhantomData<fn(P, A) -> (P, A)>,
-}
-
-struct SignedCandidate {
-    core: Weak<Core>,
-    publisher: Reader,
-    candidate: worth_home::SignedPlan,
-    slots: Vec<Option<Value>>,
-    subject: EntityId,
-    ticket: [u8; 32],
-}
-
-impl<P: WorthProgram, A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>
-    SignedMergePlan<P, A>
-{
-    pub fn proposal(&self) -> &ApprovalProposal {
-        self.inner.candidate.proposal()
-    }
-    pub fn digest(&self) -> ApprovalDigest {
-        self.proposal().digest()
-    }
-    pub fn ticket(&self) -> [u8; 32] {
-        self.inner.ticket
-    }
-}
-
-#[must_use]
-pub struct StagedSignedMerge<P: WorthProgram> {
-    preview: Box<CommitPreview>,
-    digest: ApprovalDigest,
-    ticket: [u8; 32],
-    program: PhantomData<fn(P) -> P>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-// v2-guard: plain-data
-pub struct SignedMergeReceipt {
-    pub target: BranchId,
-    pub commit: CommitId,
-    pub stamp: Stamp,
-    pub digest: ApprovalDigest,
-}
-
-#[derive(Debug)]
-pub enum SignedMergeStatus {
-    Unused,
-    InFlight,
-    Published(SignedMergeReceipt),
-    Conflict,
-    Withheld,
-    Indeterminate(Error),
-}
-
-pub enum SignedMergePreparation<P: WorthProgram, R> {
-    Staged(StagedSignedMerge<P>, R),
-    Answered(SignedMergeStatus),
-}
+use worth_query_runtime::{
+    SignedMergeReceipt, SignedMergeStatus, SignedPlanState, StagedSignedState,
+};
+use worth_relational::Error::MergePlanChanged;
+use worth_value::encode_column;
 
 impl<P: WorthProgram> RefTransaction<'_, P> {
     /// Bind the last exact-head review, edits, unbounded ticket and typed
     /// action. The closure runs once and must do no out-of-band work.
-    pub fn plan_signed_merge<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
+    pub(crate) fn plan_signed_merge_inner<
+        A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow,
+    >(
         self,
-        reviewed: &MergeReview<P>,
+        reviewed: &ConflictReview<P>,
         ticket: [u8; 32],
         subject: EntityId,
         input: A,
         draft: impl FnOnce(&mut Draft<'_, P, A>, &A) -> Result<(), Error>,
-    ) -> Result<SignedMergePlan<P, A>, Error>
+    ) -> Result<SignedPlanState, Error>
     where
         P: Declares<Action, A>,
     {
@@ -106,10 +43,10 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
             ));
         }
         let session = self.door.session;
-        let source = reviewed.source()?;
-        if !Arc::ptr_eq(&reviewed.core()?, &session.inner.core)
+        let state = reviewed.merge_state()?;
+        let source = state.source()?;
+        if !Arc::ptr_eq(&state.core()?, &session.inner.core)
             || !reviewed.conflicts().is_empty()
-            || !reviewed.derived_conflicts().is_empty()
             || session.branch()? != self.target
         {
             return Err(MergePlanChanged.into());
@@ -118,14 +55,16 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
         self.door.require(source, Ability::Enter)?;
         self.enter()?;
         let work = session.inner.core.review_work();
-        self.validate(reviewed, &work)?;
-        if reviewed.up_to_date() {
-            return Err(Error::NoMergeContribution);
+        self.validate(state, &work)?;
+        if state.up_to_date {
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::NoMergeContribution,
+            ));
         }
         let slots = input.into_slots()?;
         let action = session.bind_action(decl, subject, encode_column(&slots)?.as_bytes())?;
         let plan = self.refs.plan_signed(
-            reviewed.proposal(),
+            state.binding.proposal.inner(),
             &self.door.intent,
             action,
             ticket,
@@ -133,7 +72,7 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
             |tx, view| -> Result<(), Error> {
                 if let Some(right) = decl.required_ability() {
                     if !tx.permits(right, subject)? {
-                        return Err(Error::ReleaseUnavailable);
+                        return Err(Error::release_unavailable());
                     }
                     tx.require(right, subject);
                 }
@@ -146,72 +85,73 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
                 Ok(())
             },
         )?;
-        Ok(SignedMergePlan {
-            inner: SignedCandidate {
-                core: Arc::downgrade(&session.inner.core),
-                publisher: session.reader(),
-                candidate: plan,
-                slots,
-                subject,
-                ticket,
-            },
-            types: PhantomData,
+        Ok(SignedPlanState {
+            core: Arc::downgrade(&session.inner.core),
+            publisher: session.reader(),
+            candidate: plan,
+            slots,
+            subject,
+            ticket,
         })
     }
 }
 
 impl<P: WorthProgram> Session<P> {
     #[inline]
-    pub fn inspect_signed_merge<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow, R>(
+    pub(crate) fn inspect_signed_merge_inner<
+        A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow,
+        R,
+    >(
         &self,
-        plan: &SignedMergePlan<P, A>,
+        plan: &SignedPlanState,
         inspect: impl FnOnce(&A, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
     ) -> Result<(ApprovalReadiness, R), Error>
     where
         P: Declares<Action, A>,
     {
-        let (ready, preview) = self.inner.inspect_signed(&plan.inner)?;
+        let (ready, preview) = self.inner.inspect_signed(plan)?;
         PinnedSnapshot::inspect_preview(&self.inner.core, &preview, self.reader(), |v| {
-            Ok((ready, inspect(&A::from_slots(&plan.inner.slots)?, v)?))
+            Ok((ready, inspect(&A::from_slots(&plan.slots)?, v)?))
         })
     }
     #[inline]
-    pub fn prepare_signed_merge<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow, R>(
+    pub(crate) fn prepare_signed_merge_inner<
+        A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow,
+        R,
+    >(
         &self,
-        plan: &SignedMergePlan<P, A>,
+        plan: &SignedPlanState,
         proof: Option<&FreshAuthProof>,
         inspect: impl FnOnce(&PreviewSnapshot<'_, P>) -> Result<R, Error>,
-    ) -> Result<SignedMergePreparation<P, R>, Error>
+    ) -> Result<Result<(StagedSignedState, R), SignedMergeStatus>, Error>
     where
         P: Declares<Action, A>,
     {
-        let preview = match self.inner.prepare_signed(&plan.inner, A::ACTION, proof)? {
+        let preview = match self.inner.prepare_signed(plan, A::ACTION, proof)? {
             Ok(p) => p,
-            Err(status) => return Ok(SignedMergePreparation::Answered(status)),
+            Err(status) => return Ok(Err(status)),
         };
         let answer =
             PinnedSnapshot::inspect_preview(&self.inner.core, &preview, self.reader(), inspect)?;
-        Ok(SignedMergePreparation::Staged(
-            StagedSignedMerge {
+        Ok(Ok((
+            StagedSignedState {
                 preview: Box::new(preview),
-                digest: plan.digest(),
-                ticket: plan.ticket(),
-                program: PhantomData,
+                digest: plan.candidate.proposal().digest(),
+                ticket: plan.ticket,
             },
             answer,
-        ))
+        )))
     }
-    /// Consume the exact staged settlement. Reconcile lost answers by ticket.
     #[inline]
-    pub fn publish_signed_merge(
+    pub(crate) fn publish_signed_merge_inner(
         &self,
-        staged: StagedSignedMerge<P>,
+        staged: StagedSignedState,
     ) -> Result<SignedMergeStatus, Error> {
         self.inner
             .publish_signed(*staged.preview, staged.ticket, staged.digest)
     }
     #[inline]
-    pub fn signed_merge_status(
+    pub(crate) fn signed_merge_status_inner(
         &self,
         ticket: [u8; 32],
         expected: ApprovalDigest,
@@ -227,7 +167,7 @@ impl<P: WorthProgram> Session<P> {
 impl super::SessionCore {
     fn inspect_signed(
         &self,
-        plan: &SignedCandidate,
+        plan: &SignedPlanState,
     ) -> Result<(ApprovalReadiness, CommitPreview), Error> {
         if !plan.core.ptr_eq(&Arc::downgrade(&self.core))
             || self.branch()? != plan.candidate.proposal().subject().target()
@@ -241,7 +181,7 @@ impl super::SessionCore {
 
     fn prepare_signed(
         &self,
-        plan: &SignedCandidate,
+        plan: &SignedPlanState,
         decl: worth_query_decl::lowering::ActionDecl,
         proof: Option<&FreshAuthProof>,
     ) -> Result<Result<CommitPreview, SignedMergeStatus>, Error> {
@@ -265,7 +205,9 @@ impl super::SessionCore {
         if decl.fresh_auth_policy().is_some()
             && !proof.is_some_and(|p| p.covers(worth_authz::GrantTarget::Entity(plan.subject)))
         {
-            return Err(Error::StepUpRequired(plan.subject));
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::StepUpRequired(plan.subject),
+            ));
         }
         let run = ActionRun::admit(
             &self.core,

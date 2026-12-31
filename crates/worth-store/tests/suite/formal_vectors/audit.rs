@@ -3,7 +3,7 @@ use super::lean_vector;
 #[test]
 fn audit_links_bind_optional_metadata_and_framed_original_bytes() {
     let model = include_str!("../../../../../proofs/lean/store/AuditSequence.lean");
-    let bank = include_bytes!("../../../../worth-query-host/tests/suite/bank_world/audit.bin");
+    let bank = include_bytes!("../../../../worth-query-open/tests/suite/bank_world/audit.bin");
     let package =
         worth_store::AuditPackage::read(&mut bank.as_slice(), Default::default()).unwrap();
     let chain = package.into_chain().unwrap();

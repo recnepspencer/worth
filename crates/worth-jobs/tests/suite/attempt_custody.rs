@@ -6,8 +6,9 @@ use super::worker_control::{pack_of, Export, SMALLEST};
 use super::world::{Quote, Test, SCOPE};
 use worth_jobs::{Error, JobStatus, Parts, ReadPin, SignedJobLease};
 use worth_query_decl::InlineBytes;
-use worth_query_host::ReclaimLimits;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReclaimLimits;
 
 /// One leased export asking for the tile `1` alone.
 fn one_tile(s: &Staging) -> Test<SignedJobLease> {
@@ -25,7 +26,7 @@ fn tile(byte: u8) -> Test<Vec<u8>> {
 
 fn swept(s: &Staging) -> Test<u64> {
     let storage = &s.w.home;
-    Ok(storage
+    Ok(worth_query_ops::OpsHome::new(storage)
         .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?
         .chunks_removed)
 }
@@ -109,7 +110,12 @@ fn count_and_byte_budgets_refuse_before_allocating_another_chunk() -> Test {
         assert!(matches!(over, Err(Error::BodyTooLarge)), "{over:?}");
         jobs.cancel(s.w.people.ana, token.job())?;
         assert!(swept(&s)? >= u64::try_from(count)?);
-        assert_eq!(s.w.home.scrub_step(1)?.chunks_checked, 0);
+        assert_eq!(
+            worth_query_ops::OpsHome::new(&s.w.home)
+                .scrub_step(1)?
+                .chunks_checked,
+            0
+        );
     }
     Ok(())
 }
@@ -138,8 +144,13 @@ fn racing_uploads_cannot_both_spend_the_last_byte() -> Test {
     ));
     jobs.cancel(s.w.people.ana, token.job())?;
     let storage = &s.w.home;
-    storage.reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
-    assert_eq!(storage.scrub_step(1)?.chunks_checked, 0);
+    worth_query_ops::OpsHome::new(storage).reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
+    assert_eq!(
+        worth_query_ops::OpsHome::new(storage)
+            .scrub_step(1)?
+            .chunks_checked,
+        0
+    );
     Ok(())
 }
 

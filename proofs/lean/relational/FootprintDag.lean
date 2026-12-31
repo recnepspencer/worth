@@ -39,7 +39,7 @@ Modeled Rust paths and assumptions.
   resolution and projection code are outside this model.
 * crates/worth-relational/src/schema/stages.rs bind rejects leftover
   vertices (cycle mutant). The vector runs through the public host in
-  crates/worth-query-host/tests/suite/settlement_indexes/footprint.rs.
+  crates/worth-query-open/tests/suite/settlement_indexes/footprint.rs.
 * crates/worth-relational/src/derived/wave/dag/honesty.rs
   DerivedState::discover_footprints checks writer ownership across stages.
   FootprintIndex::plan and Dag::take_wave retain reachable clean vertices.
@@ -52,7 +52,7 @@ internals, recovery, policy, naming conflicts and execution budgets.
 Rust witnesses:
   crates/worth-relational/tests/suite/producer_fences/ranked_waves/footprint.rs::admission_matches_the_verified_contracts
   crates/worth-value/tests/suite/footprint.rs::lean_box_vectors_match_point_and_batch_coverage
-  crates/worth-query-host/tests/suite/settlement_indexes/footprint.rs::recorded_frontier_matches_the_verified_serial_result
+  crates/worth-query-open/tests/suite/settlement_indexes/footprint.rs::recorded_frontier_matches_the_verified_serial_result
 -/
 namespace FootprintDag
 

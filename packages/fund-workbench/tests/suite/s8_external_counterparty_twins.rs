@@ -10,9 +10,10 @@ use worth_query_decl::{
     Timestamp,
 };
 use worth_query_host::{
-    Accepted, CancellationSource, DisplayChange, DisplayFrame, Grant, GrantTarget, LiveDisplay,
-    Run, SnapshotRead, Standing,
+    Accepted, DisplayChange, DisplayFrame, Grant, GrantTarget, LiveDisplay, QueryOptions, Run,
+    SnapshotRead, Standing,
 };
+use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
 
 /// Compare WORTH encodings and the actual ledger returned to the caller.
 /// Include a disclosed position so an empty result cannot pass as privacy.
@@ -33,7 +34,7 @@ pub(super) fn observations(s: &User, m: &Market, leaf: EntityRef<Desk>) -> Resul
     ] {
         bytes.extend(n.to_le_bytes());
     }
-    let visible = pin.query_all(Positions)?;
+    let visible = pin.query_with(Positions, QueryOptions::All)?.into_rows();
     assert_eq!(visible.len(), 1);
     for row in visible {
         let id = row.id()?;
@@ -53,8 +54,8 @@ fn sample(
     let mut offered = false;
     match screen.poll()? {
         DisplayFrame::Offered(offer) => {
-            if let DisplayChange::Step(step) = offer.change() {
-                assert!(step.rows().is_empty() && step.edges().is_empty());
+            if let DisplayChange::Step { rows, edges, .. } = offer.change() {
+                assert!(rows.is_empty() && edges.is_empty());
             }
             let view = offer.shown().pin().view(q)?;
             out.extend(encode_column(&(view.fx_micros, view.expires_at))?.as_bytes());
@@ -129,7 +130,7 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
     )?;
     c.complete(frame)?;
     assert!(
-        matches!(desk.pin()?.standing(run)?,Some(Standing::Current(v)) if v.value().sensitivities.first().is_some_and(|f|f.delta_cents==amount))
+        matches!(desk.pin()?.standing(run)?,Some(Standing::Current { value: v, .. }) if v.sensitivities.first().is_some_and(|f|f.delta_cents==amount))
     );
     let internal_pin = desk.pin()?;
     assert_eq!(
@@ -147,7 +148,7 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
         c.complete(frame)?;
         assert!(matches!(
             desk.pin()?.standing(extra)?,
-            Some(Standing::Current(_))
+            Some(Standing::Current { .. })
         ));
     }
     let mut transcripts = Vec::new();
@@ -176,8 +177,8 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
         // between upload and completion using a public agency correction.
         let (_, _, frame) = c.dispatch(&desk, &viewer, public_model)?;
         let body = stale_completion(&c, frame, || {
-            stage_trade(&desk, public, 151)?.adopt()?;
-            stage_trade(&desk, public, 150)?.adopt()?;
+            stage_trade(&desk, public, 151)?.adopt(None)?;
+            stage_trade(&desk, public, 150)?.adopt(None)?;
             Ok(())
         })?;
         out.extend(body);
@@ -249,7 +250,7 @@ fn public_birth(name: &str, alpha: i64, fee: u32) -> Result<(EntityId, [EntityId
         assert_eq!(p.view(leaf)?.alpha_cents, Disclosed::Withheld);
         assert_eq!(p.view(partner)?.management_fee_bps, Disclosed::Withheld);
         assert_eq!(p.row(trade)?.value_cents, 150);
-        let positions = p.query_all(Positions)?;
+        let positions = p.query_with(Positions, QueryOptions::All)?.into_rows();
         let [row] = positions.as_slice() else {
             return Err("expected one agency position".into());
         };

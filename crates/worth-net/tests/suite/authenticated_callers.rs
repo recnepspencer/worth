@@ -116,7 +116,7 @@ fn a_streams_lease_ends_with_its_credential() -> Test {
     w.clock.advance(Duration::from_secs(1))?;
     assert_eq!(read(&mut c, &mut s, id)?, WorthFrame::Revoked);
     assert!(open(&mut s, &server, &client, None).is_err());
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     Ok(())
 }
 
@@ -137,6 +137,6 @@ fn ending_a_login_revokes_its_stream_and_admits_it_no_more() -> Test {
     stands.store(false, Ordering::SeqCst);
     assert_eq!(read(&mut c, &mut s, id)?, WorthFrame::Revoked);
     assert!(open(&mut s, &server, &client, None).is_err());
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     Ok(())
 }

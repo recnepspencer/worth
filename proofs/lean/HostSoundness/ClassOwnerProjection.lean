@@ -51,17 +51,17 @@ Unmodeled Rust paths:
 
 Conformance:
   - `ownerCases` and `owner_vector` are replayed by
-    crates/worth-query-host/tests/suite/bank_world/owner_vectors.rs: each case
+    crates/worth-query-open/tests/suite/bank_world/owner_vectors.rs: each case
     is realized on a bank home (a north reader; hidden rows in the south),
     and production's `RowChange` owners must match.
   - `withheld_owner_vector` is replayed by
-    crates/worth-query-host/tests/suite/inherited_catalog/withheld_owner.rs:
+    crates/worth-query-open/tests/suite/inherited_catalog/withheld_owner.rs:
     a lot is deleted while its entry comes to inherit a denial, and the
     lot's `RowChange` owners must match.
 
 Rust witnesses:
-  crates/worth-query-host/tests/suite/bank_world/owner_vectors.rs::production_owners_match_the_lean_owner_vector
-  crates/worth-query-host/tests/suite/inherited_catalog/withheld_owner.rs::a_deleted_lot_whose_entry_inherited_a_denial_names_no_owner
+  crates/worth-query-open/tests/suite/bank_world/owner_vectors.rs::production_owners_match_the_lean_owner_vector
+  crates/worth-query-open/tests/suite/inherited_catalog/withheld_owner.rs::a_deleted_lot_whose_entry_inherited_a_denial_names_no_owner
 -/
 
 namespace ClassOwnerProjection

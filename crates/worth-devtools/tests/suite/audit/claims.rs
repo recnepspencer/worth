@@ -9,10 +9,9 @@ use worth_query_decl::{
     InvariantScope, Landing, RebacPolicy, Rights, Value, WorthAbilities, WorthAction, WorthBranch,
     WorthBranchPolicy, WorthEntity,
 };
-use worth_query_host::{
-    Acted, AuditInterval, BackupArchive, CommitId, Grant, GrantTarget, Home, RamDisk, RamMedia,
-    RecordedAccount, RecoveryLimits, Run, SignedAnchor, MAIN,
-};
+use worth_query_host::{Acted, CommitId, Grant, GrantTarget, Home, Run, MAIN};
+use worth_query_open::{RamDisk, RamMedia, RecoveryLimits};
+use worth_query_ops::{AuditInterval, BackupArchive, RecordedAccount, SignedAnchor};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(name = "build.abilities")]
@@ -50,15 +49,21 @@ worth_program! {
 #[test]
 fn audit_preserves_real_gate_bypass_and_scoped_ci_write() {
     let dir = TempDir::new("claims");
-    let home = Home::<Builds>::open(RamMedia::new(&RamDisk::new()), config())
-        .expect("home")
-        .0;
+    let home =
+        worth_query_open::HomeBuilder::<Builds>::new(RamMedia::new(&RamDisk::new()), config())
+            .open()
+            .expect("home")
+            .0;
     let actor = owner(&home);
     grant_merge(&home, &actor);
     let mut dst = BackupArchive::create(&dir.0).expect("archive");
     let storage = &home;
-    let base = storage.start_archive(&mut dst, plan()).expect("base");
-    storage.activate_archive(&base).expect("activation");
+    let base = worth_query_ops::OpsHome::new(storage)
+        .start_archive(&mut dst, plan())
+        .expect("base");
+    worth_query_ops::OpsHome::new(storage)
+        .activate_archive(&base)
+        .expect("activation");
     let commit = || actor.pin().expect("pin").commit();
     let write = |note: &str, status| {
         actor
@@ -86,12 +91,16 @@ fn audit_preserves_real_gate_bypass_and_scoped_ci_write() {
         hex(ancestor)
     );
     write(&note, 1);
-    let digest = branches.review(source).expect("preview").digest();
+    let digest = branches
+        .review(worth_query_host::ReviewTarget::Merge(source))
+        .expect("preview")
+        .digest()
+        .expect("digest");
     branches
         .merge_branch(source, Some(digest), None)
         .expect("land");
     write("waived", -1);
-    let tip = storage
+    let tip = worth_query_ops::OpsHome::new(storage)
         .archive_step(&mut dst, 8)
         .expect("archive")
         .acknowledged
@@ -183,7 +192,7 @@ fn grant_merge(home: &Home<Builds>, actor: &worth_query_host::Session<Builds>) {
 }
 
 fn verify(
-    coverage: &worth_query_host::Coverage<'_>,
+    coverage: &worth_query_ops::Coverage<'_>,
     expected: ExpectedInterval,
     key: [u8; 32],
     [first, last]: [[u8; 64]; 2],

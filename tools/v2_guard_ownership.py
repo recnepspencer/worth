@@ -38,7 +38,7 @@ effect_pin set_effect_driver observe_watch
 """.split())
 # Unqualified names like Worker cannot be banned across all crates.
 LOCAL = {
-    "worth-query-host/src/home/mod.rs": {"Listeners"},
+    "worth-query-runtime/src/core/mod.rs": {"Listeners"},
     "worth-net/src/daemon.rs": {"Deadlines", "retry", "Worker"},
     "worth-net/src/server/peer/replica.rs": {"poll", "ping_outstanding"},
     "worth-http/src/live.rs": {"Signal", "State", "Peer"},
@@ -47,16 +47,16 @@ LOCAL = {
     "worth-query-host/src/live/controller.rs": {"retry"},
     "worth-query-host/src/live/delta.rs": {"retry"},
     "worth-query-host/src/live/grouped.rs": {"retry"},
-    "worth-query-host/src/home/replica/read.rs": {"Pending", "Lane", "Route"},
-    "worth-query-host/src/home/due.rs": {"Listeners"},
-    "worth-query-host/src/home/observed.rs": {"Slot", "Entry", "BranchSlots", "Channel", "Channels"},
+    "worth-query-runtime/src/core/replica/read.rs": {"Pending", "Lane", "Route"},
+    "worth-query-runtime/src/core/due.rs": {"Listeners"},
+    "worth-query-runtime/src/core/observed.rs": {"Slot", "Entry", "BranchSlots", "Channel", "Channels"},
     "worth-query-host/src/write/outcome.rs": {"Run", "Committed"},
     "worth-query-host/src/write/act.rs": {"landed"},
     "worth-home/src/schedules.rs": {"next_wake", "frontier"},
     "worth-home/src/reconcile.rs": {"Watchers"},
     "worth-home/src/posture.rs": {"Watchers"},
     "worth-query-host/src/live/pacer.rs": {"Schedule"},
-    "worth-query-host/src/memo/store.rs": {"Flight", "Leader"},
+    "worth-query-runtime/src/memo/store.rs": {"Flight", "Leader"},
     "worth-home/src/keyed.rs": {"Claim"},
     "worth-home/src/live.rs": {"Listener", "Watch"},
 }
@@ -102,7 +102,10 @@ def each_entry(u):
     operations = {"drive_effects", "tick_schedules"}
     # Coverage::publications is the public facade for the private verified
     # chain. Allow one delegation here; all other audit callers stay frozen.
-    coverage_audit = u.rel == "crates/worth-query-host/src/home/backup.rs"
+    coverage_audit = u.rel == "crates/worth-query-runtime/src/core/backup.rs"
+    # error_backup_indeterminate is the single opaque-Error accessor for
+    # OpsErrorExt::backup_indeterminate. All other callers stay frozen.
+    backup_indeterminate_facade = u.rel == "crates/worth-query-runtime/src/error/detail.rs"
     watched = FROZEN | LOCAL.get(u.rel.removeprefix("crates/"), set())
     # The public action API delegates idempotency to the host. Keep the
     # host's own references and the subscription variant inventoried.
@@ -111,7 +114,7 @@ def each_entry(u):
     )
     if consumer:
         watched -= {"act_reviewed", "RunKey"}
-    if u.crate in {"worth-query-host", "worth-query-settle", "worth-net"}:
+    if u.crate in {"worth-query-runtime", "worth-query-host", "worth-query-open", "worth-query-ops", "worth-query-settle", "worth-net"}:
         watched |= {"take_request"}
     if u.crate in {"worth-relational", "worth-home"}:
         watched |= {"InFlight", "Interest", "WatchState"}
@@ -129,13 +132,20 @@ def each_entry(u):
         if kind != "id" or not u.src.live(i):
             continue
         qual = items.get(line, "reference")
-        if (u.rel == "crates/worth-query-host/src/home/work.rs"
-                and qual == "home::work::HomeWork::advance" and name in operations):
+        if (u.rel == "crates/worth-query-ops/src/work.rs"
+                and qual == "work::HomeWork::advance" and name in operations):
             operations.remove(name)
             continue
-        if (coverage_audit and qual == "home::backup::Coverage::publications"
+        if (coverage_audit and qual == "core::backup::Coverage::publications"
                 and name == "audit_publications"):
             coverage_audit = False
+            continue
+        if (backup_indeterminate_facade
+                and qual == "error::detail::error_backup_indeterminate"
+                and name == "BackupIndeterminate"):
+            backup_indeterminate_facade = False
+            continue
+        if u.rel == "crates/worth-query-runtime/src/lib.rs" and qual == "reference":
             continue
         prev = tokens[i - 1][1] if i else None
         owner = tokens[i - 2][1] if i >= 2 and prev == "::" else None
@@ -339,11 +349,166 @@ def relocate_action_requests(counts):
     return counts
 
 
+def relocate_query_role_split(counts):
+    # One-for-one relocation of existing query-host ownership entries across
+    # the internal `worth-query-runtime` core and the `open`/`ops` facades.
+    host = "crates/worth-query-host/src/"
+    runtime = "crates/worth-query-runtime/src/"
+    ops = "crates/worth-query-ops/src/"
+    runtime_files = {
+        "config/mod.rs": ("config/mod.rs", lambda o: o),
+        "error/convert.rs": ("error/convert.rs", lambda o: o),
+        "home/backup.rs": ("core/backup.rs", lambda o: o.replace("home::", "core::")),
+        "home/mod.rs": ("core/mod.rs", lambda o: o.replace("home::", "core::")),
+        "home/observed.rs": ("core/observed.rs", lambda o: o.replace("home::", "core::")),
+        "home/observed/connection.rs": (
+            "core/observed/connection.rs",
+            lambda o: o.replace("home::", "core::").replace("::enroll_reporter", "::open_reporter"),
+        ),
+        "home/replica/mod.rs": ("core/replica/mod.rs", lambda o: o.replace("home::", "core::")),
+        "home/replica/read.rs": ("core/replica/read.rs", lambda o: o.replace("home::", "core::")),
+        "kernel/mod.rs": ("kernel/mod.rs", lambda o: o),
+        "kernel/pacer_kernel.rs": ("kernel/pacer_kernel.rs", lambda o: o),
+        "memo/mod.rs": ("memo/mod.rs", lambda o: o),
+        "memo/store.rs": ("memo/store.rs", lambda o: o),
+    }
+    ops_files = {
+        "effects.rs": (
+            "ops_home/effects.rs",
+            lambda o: o.replace("effects::Home::", "ops_home::effects::OpsHome::"),
+        ),
+        "home/governance.rs": (
+            "governance.rs",
+            lambda o: o.replace("home::governance::", "governance::"),
+        ),
+        "home/storage.rs": (
+            "ops_home/storage.rs",
+            lambda o: o.replace("home::storage::Home::", "ops_home::storage::OpsHome::"),
+        ),
+        "reconcile.rs": (
+            "ops_home/reconcile.rs",
+            lambda o: o.replace("reconcile::Home::", "ops_home::reconcile::OpsHome::"),
+        ),
+    }
+    ops_lib_names = {
+        "ArchiveState", "ArchiveStatus", "EffectPosture", "EffectState",
+        "LeaseState", "RangeReceipt", "ReconciliationStatus", "ReplicaConnection",
+        "ReportConnection", "SchedulePosture", "audit_publications", "inspect_audit",
+    }
+    moved = Counter()
+    for (file, owner, name), count in counts.items():
+        if not file.startswith(host):
+            moved[file, owner, name] += count
+            continue
+        rel = file.removeprefix(host)
+        if rel in runtime_files:
+            nf, fn = runtime_files[rel]
+            if rel == "home/mod.rs" and owner == "reference" and name in {"ReportStatus", "ReportConnection"}:
+                moved[ops + "lib.rs", "reference", name] += count
+            else:
+                moved[runtime + nf, fn(owner), name] += count
+        elif rel in ops_files:
+            nf, fn = ops_files[rel]
+            if rel == "effects.rs" and owner == "reference" and name == "EffectRecord":
+                moved[ops + "lib.rs", "reference", name] += count
+            else:
+                moved[ops + nf, fn(owner), name] += count
+        elif rel == "write/leases.rs" and owner.startswith("write::leases::Home::"):
+            moved[ops + "ops_home/mod.rs", owner.replace("write::leases::Home::", "ops_home::OpsHome::"), name] += count
+        elif rel == "schedule.rs":
+            if owner == "schedule::ScheduleRegistry::tick" and name == "fire_due":
+                moved[runtime + "core/schedules.rs", "core::schedules::run_schedules", name] += count
+            else:
+                moved[ops + "ops_home/schedule.rs", owner.replace("schedule::Home::", "ops_home::schedule::OpsHome::"), name] += count
+        elif rel == "lib.rs" and owner == "reference" and name == "EffectRetry":
+            moved["crates/worth-query-open/src/lib.rs", "reference", name] += count
+        elif rel == "lib.rs" and owner == "reference" and name in ops_lib_names:
+            moved[ops + "lib.rs", "reference", name] += count
+        elif rel == "session/branches.rs" and owner == "reference" and name == "EffectPosture":
+            moved[ops + "ext/read_ops.rs", "ext::read_ops::OpsSessionExt::branch_effect_posture", name] += count
+        elif rel == "session/branches.rs" and owner == "session::branches::SessionBranches::effect_posture":
+            moved[ops + "ext/read_ops.rs", "ext::read_ops::Session::branch_effect_posture", name] += count
+        elif rel == "session/observed.rs" and owner == "reference" and name == "ReportConnection":
+            moved[ops + "ext/read_ops.rs", "ext::read_ops::OpsSessionExt::enroll_reporter", name] += count
+        elif rel == "session/observed.rs" and owner == "session::observed::Session::enroll_reporter":
+            if name == "ReportConnection":
+                moved[ops + "ext/read_ops.rs", "ext::read_ops::Session::enroll_reporter", name] += count
+            else:
+                moved[ops + "ext/read_ops.rs", "ext::read_ops::OpsSessionExt::enroll_reporter", name] += 1
+                moved[ops + "ext/read_ops.rs", "ext::read_ops::Session::enroll_reporter", name] += count - 1
+        else:
+            moved[file, owner, name] += count
+    return moved
+
+
+def relocate_host_surface_collapse(counts):
+    # One-for-one relocation of existing host/ops/http ownership entries during
+    # Phase 6 host userland surface collapse. Every move accounts for at most
+    # the original entry; retired entries (`Session::act_reviewed` -> `Run::reviewed`,
+    # host `ReportStatus`) are dropped so the total inventory strictly shrinks.
+    host = "crates/worth-query-host/src/"
+    ops = "crates/worth-query-ops/src/"
+    http = "crates/worth-http/src/"
+    moves = [
+        ((http + "source.rs", "source::LiveSource::new", "on_dirty"),
+         (http + "source.rs", "source::LiveSource::attach", "on_dirty")),
+        ((http + "source.rs", "source::LiveSource::new", "next_posture_boundary"),
+         (http + "source.rs", "source::LiveSource::attach", "next_posture_boundary")),
+        ((host + "live/cursor.rs", "live::cursor::LiveDelivery::posture", "continuous_posture"),
+         (host + "live/cursor.rs", "live::cursor::LiveDelivery::posture_inner", "continuous_posture")),
+        ((host + "live/changes.rs", "live::changes::Changes::on_dirty", "on_dirty"),
+         (ops + "live.rs", "live::Changes::on_dirty", "on_dirty")),
+        ((host + "live/changes.rs", "live::changes::Changes::next_posture_boundary", "next_posture_boundary"),
+         (ops + "live.rs", "live::Changes::next_posture_boundary", "next_posture_boundary")),
+        ((host + "session/mod.rs", "session::Session::act_reviewed", "RunKey"),
+         (host + "write/run.rs", "write::run::Run", "RunKey")),
+        ((host + "session/mod.rs", "session::Session::try_act_reviewed", "RunKey"),
+         (host + "write/run.rs", "write::run::Run::reviewed", "RunKey")),
+        ((host + "read/access.rs", "reference", "LeaseState"),
+         (ops + "ext/read_ops.rs", "ext::read_ops::PinnedSnapshotOpsExt::lease", "LeaseState")),
+        ((host + "read/access.rs", "read::access::PinnedSnapshot::lease", "LeaseState"),
+         (ops + "ext/read_ops.rs", "ext::read_ops::PinnedSnapshot::lease", "LeaseState")),
+        ((host + "lib.rs", "reference", "ObservedValue"),
+         (ops + "lib.rs", "reference", "ObservedValue")),
+        ((host + "session/observed.rs", "reference", "ObservedValue"),
+         (ops + "ext/session_ops.rs", "ext::session_ops::OpsSessionExt::observed", "ObservedValue")),
+        ((host + "session/observed.rs", "session::observed::Session::observed", "ObservedValue"),
+         (ops + "ext/session_ops_impl.rs", "ext::session_ops_impl::Session::observed", "ObservedValue")),
+        ((host + "session/observed.rs", "reference", "ReportStatus"),
+         (ops + "ext/session_ops.rs", "ext::session_ops::OpsSessionExt::report", "ReportStatus")),
+        ((host + "session/observed.rs", "session::observed::Session::report", "ReportStatus"),
+         (ops + "ext/session_ops_impl.rs", "ext::session_ops_impl::Session::report", "ReportStatus")),
+        ((host + "session/observed.rs", "session::observed::Session::report", "report"),
+         (ops + "ext/session_ops_impl.rs", "ext::session_ops_impl::Session::report", "report")),
+        ((ops + "ext/read_ops.rs", "ext::read_ops::OpsSessionExt::branch_effect_posture", "EffectPosture"),
+         (ops + "ext/session_ops.rs", "ext::session_ops::OpsSessionExt::branch_effect_posture", "EffectPosture")),
+        ((ops + "ext/read_ops.rs", "ext::read_ops::OpsSessionExt::enroll_reporter", "ReportConnection"),
+         (ops + "ext/session_ops.rs", "ext::session_ops::OpsSessionExt::enroll_reporter", "ReportConnection")),
+        ((ops + "ext/read_ops.rs", "ext::read_ops::OpsSessionExt::enroll_reporter", "enroll_reporter"),
+         (ops + "ext/session_ops.rs", "ext::session_ops::OpsSessionExt::enroll_reporter", "enroll_reporter")),
+        ((ops + "ext/read_ops.rs", "ext::read_ops::Session::branch_effect_posture", "EffectPosture"),
+         (ops + "ext/session_ops_impl.rs", "ext::session_ops_impl::Session::branch_effect_posture", "EffectPosture")),
+        ((ops + "ext/read_ops.rs", "ext::read_ops::Session::branch_effect_posture", "EffectPosture"),
+         (ops + "ext/session_ops_impl.rs", "ext::session_ops_impl::Session::branch_effect_posture", "EffectPosture")),
+        ((ops + "ext/read_ops.rs", "ext::read_ops::Session::branch_effect_posture", "effect_posture"),
+         (ops + "ext/session_ops_impl.rs", "ext::session_ops_impl::Session::branch_effect_posture", "effect_posture")),
+        ((ops + "ext/read_ops.rs", "ext::read_ops::Session::enroll_reporter", "ReportConnection"),
+         (ops + "ext/session_ops_impl.rs", "ext::session_ops_impl::Session::enroll_reporter", "ReportConnection")),
+        ((ops + "ext/read_ops.rs", "ext::read_ops::Session::enroll_reporter", "enroll_reporter"),
+         (ops + "ext/session_ops_impl.rs", "ext::session_ops_impl::Session::enroll_reporter", "enroll_reporter")),
+    ]
+    for old, new in moves:
+        if counts[old]:
+            counts[old] -= 1
+            counts[new] += 1
+    return counts
+
+
 def previous_counts(root, rev):
     if git(root, "ls-tree", rev, "--", BASE):
         counts = inventory(git(root, "show", f"{rev}:{BASE}").decode())
         counts = relocate_reviewed_writes(relocate_host_handles(relocate_page_interests(counts)), root, rev)
-        return relocate_action_requests(counts)
+        return relocate_host_surface_collapse(relocate_query_role_split(relocate_action_requests(counts)))
     # First landing: count only what was already in the target branch.
     archive = git(root, "archive", rev, "--", "crates/*/src/*.rs", "packages/*/src/*.rs")
     with tarfile.open(fileobj=io.BytesIO(archive)) as tree:

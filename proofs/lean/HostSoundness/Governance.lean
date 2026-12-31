@@ -94,7 +94,7 @@ Unmodeled Rust paths:
     again when the publication sample differs from the one at seal or
     preview. Only bypasses already recorded at seal can stand. See
     crates/worth-home/tests/suite/group_publication/time.rs and
-    crates/worth-query-host/tests/suite/gate_expiry.rs for clock advances
+    crates/worth-query-open/tests/suite/gate_expiry.rs for clock advances
     between decisions, including a queued write and a staged preview.
   - A tag or a bookmark moves no branch head; the rights it takes are
     crates/worth-home/src/tags.rs's.
@@ -107,12 +107,12 @@ against the merge its approval would have admitted.
 
 Rust witnesses:
   crates/worth-home/tests/suite/group_publication/time.rs::a_system_commit_waiting_after_seal_must_pass_its_gate_at_the_writers_instant
-  crates/worth-query-host/tests/suite/gate_expiry.rs::a_preview_sealed_before_expiry_cannot_publish_at_the_deadline_or_consume_its_key
+  crates/worth-query-open/tests/suite/gate_expiry.rs::a_preview_sealed_before_expiry_cannot_publish_at_the_deadline_or_consume_its_key
   crates/worth-home/tests/suite/governance_vectors.rs::every_route_answers_to_an_approval_rule_as_the_lean_model_says
   crates/worth-home/tests/suite/governance_vectors.rs::every_route_answers_to_a_gate_as_the_lean_model_says
   crates/worth-home/tests/suite/governance_vectors/transitions.rs::a_transition_answers_to_its_own_right_and_the_gates_as_the_lean_model_says
   courts/dst-court/tests/suite/approval_revocation.rs::a_quorum_counts_only_approvals_standing_when_it_lands
-  crates/worth-query-host/tests/suite/approved_publication/signed_merge.rs::two_teams_release_once
+  crates/worth-query-open/tests/suite/approved_publication/signed_merge.rs::two_teams_release_once
 -/
 
 namespace Governance
