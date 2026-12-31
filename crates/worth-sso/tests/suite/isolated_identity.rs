@@ -40,7 +40,7 @@ fn files(root: &Path) -> Test<BTreeMap<PathBuf, (u64, SystemTime, Vec<u8>)>> {
     for entry in fs::read_dir(root)? {
         let entry = entry?;
         let path = entry.path();
-        let meta = entry.metadata()?;
+        let meta = fs::metadata(&path)?;
         let hash = if meta.is_dir() {
             result.extend(files(&path)?);
             vec![]

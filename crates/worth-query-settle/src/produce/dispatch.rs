@@ -246,7 +246,8 @@ impl<C> ProducerReads<'_, C> {
     /// Neither the work nor the reads outlive the call:
     /// ```compile_fail
     /// # use worth_query_decl::WorthReadSet;
-    /// # use worth_query_host::{ProducerReads, ProducerStop, Work};
+    /// # use worth_query_settle::{ProducerReads, ProducerStop};
+    /// # use worth_exec::Work;
     /// fn kept<'a, C: WorthReadSet>(reads: &'a mut ProducerReads<'_, C>) -> Result<&'a Work, ProducerStop> {
     ///     reads.with_work(|_, work| Ok(work))
     /// }
