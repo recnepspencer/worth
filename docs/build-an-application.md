@@ -556,7 +556,7 @@ worth_part! {
 }
 
 pub fn install_model(builder: PartBuilder<ModelPart>) -> PartBuilder<ModelPart> {
-    builder.produce::<Diameter>(diameter)
+    builder.bind_producer::<Diameter>(diameter)
 }
 ```
 
@@ -585,7 +585,7 @@ worth_part! {
 }
 
 pub fn install_assembly(builder: PartBuilder<AssemblyPart>) -> PartBuilder<AssemblyPart> {
-    builder.produce::<Clearance>(clearance)
+    builder.bind_producer::<Clearance>(clearance)
 }
 
 pub struct AssemblyRead {
@@ -654,7 +654,7 @@ and program-wide names and nonce spaces in the app.
 - `check` judges those rows. The spine runs it on every head movement:
   writes, merges, cherry-picks, reverts and gesture adoption.
 - A move or merge that breaks the rule is refused as a whole, with
-  `Error::Invariant`.
+  `HOST_INVARIANT` (`err.invariant()`).
 - A rule may read along relations. `FOLLOWS` lists each relation it
   reads, and `check` reads a row's neighbours one hop away through
   `row.reached(worth_query_decl::FollowPath::targets::<R>())` (rows of `R::To`, for `R::From = Entity`) or
@@ -668,7 +668,7 @@ and program-wide names and nonce spaces in the app.
   the entity the last one reached, list `PATH.follow()` in `FOLLOWS`, and
   read the rows at its end with `row.reached(PATH)?`. A hop that does not
   join does not compile; a longer path is refused when the program
-  assembles. A path entering more than `worth_query_host::MAX_FOLLOW_NODES` (256) rows
+  assembles. A path entering more than `worth_query_open::MAX_FOLLOW_NODES` (256) rows
   refuses the commit with `FollowBudget`; it is never cut short.
 - The spine decides such a row again when the row changes, when an edge on
   any hop of its path is added or removed, and when a row it reaches
@@ -682,7 +682,7 @@ and program-wide names and nonce spaces in the app.
   typed write past that depth or those items is refused with
   `OverBudget` as it is encoded, so it never reaches the head; bytes laid
   out past the budget some other way refuse the commit with
-  `Error::Invariant`. Decode your own stored bytes the same way, with a
+  `HOST_INVARIANT` (`err.invariant()`). Decode your own stored bytes the same way, with a
   tighter `DecodeBudget::new(bytes, depth, items)` where you can.
 
 ```rust
@@ -763,18 +763,18 @@ let (home, _) = HomeBuilder::<Planner>::new(media, config)
 ```
 
 `bind_invariant` and `bind_changes` compile only for a bound rule of the
-right kind that the program lists in its `rules`. A refusal is `Error::Invariant`, the
+right kind that the program lists in its `rules`. A refusal is `HOST_INVARIANT` (`err.invariant()`), the
 same as for a declared rule, and rows are checked against the declaration
 before the closure sees them. Every door lowers the program the same way:
 `open`, `open_replica`, `restore_isolated`, `restore_through`,
 `open_isolated` and `installed_release`. Each refuses with
-`Error::Declaration` before touching the media if a declared bound rule has
+`HOST_DECLARATION` (`err.code() == "HOST_DECLARATION"`) before touching the media if a declared bound rule has
 no closure, if a rule is bound twice, or if a closure was made for any type
 but the one whose declaration the program lists (even a same-named twin
 over the same rows). Every rule, bound or declared, must name its entity,
 and each entity it follows into, exactly as the program declares it: the
 same table with fields in another order or under other names refuses with
-`Error::Declaration`. A refusal's message reaches the writer as written:
+`HOST_DECLARATION`. A refusal's message reaches the writer as written:
 name the rule's condition, never a neighbour's field values. Two homes of one program in one process keep separate closures.
 A reopened home decides each new commit, three-way merge, cherry-pick and
 revert by the closures it binds now. A fast-forward, undo and redo land
@@ -822,7 +822,7 @@ Deactivating a worker frees its capacity, and reactivation starts empty.
 Place the worker's principal on the branch and grant readers `Read` on
 that row. Use `session.observed::<Health>(worker)?` for status and
 `draft.require_fresh::<Health>(worker)?` for a decision. Publication refuses
-a changed or expired input with `Error::ObservationUnavailable`. Only the
+a changed or expired input with `HOST_OBSERVATION_UNAVAILABLE` (`err.code() == "HOST_OBSERVATION_UNAVAILABLE"`). Only the
 action's durable result survives recovery. Reopening, forking and rewinding
 start with no reports on the new or rewound branch. Fast-forward merges
 preserve the target branch's reports and sequence floors.
@@ -942,7 +942,7 @@ deadline or `draft.release_lease` to retire the grant. Use a positive TTL in
 whole microseconds. A branch undo leaves the Home lease intact. After commit,
 check the current holder, generation, term and release flag and compare
 `home.clock()?` with `expires_at` before use. Equality means expired.
-`home.next_lease_expiry()?` supplies the next wake for the Home owner.
+`OpsHome::new(&home).next_lease_expiry()?` supplies the next wake for the Home owner.
 
 **Self-service governance.** `Session` changes grants and
 memberships on the session principal's own authority, each change one
@@ -966,7 +966,7 @@ confer it:
   group's row as `MAIN` holds it. A principal, or any row of the principal
   entity, is never such a group: its members would hold its every grant.
 
-Every refusal is `Error::Authz` naming a missing `Protect` on the target
+Every refusal has `err.kind() == RefusalKind::Authz` naming a missing `Protect` on the target
 the call named, whether what it named exists or not, so a refused caller
 learns nothing about grants or groups it may not see.
 
@@ -987,9 +987,9 @@ learns nothing about grants or groups it may not see.
 - The `OpenReport` says whether this open `created` the home: the media held
   neither a checkpoint nor a journal.
 - Both run the same engine above the `Media` seam.
-- `Home::builder(media, config)` additionally registers producer
-  functions (`.produce::<W>(..)`), schedule handlers
-  (`.on_schedule::<A>(..)`) and host-bound rule closures
+- `HomeBuilder::new(media, config)` additionally registers producer
+  functions (`.bind_producer::<W>(..)`), schedule handlers
+  (`.bind_schedule::<A>(..)`) and host-bound rule closures
   (`.bind_invariant::<I>(..)`, `.bind_changes::<R>(..)`) before `.open()`.
 
 For separate **New** and **Open** commands, pass the path directly to
@@ -998,20 +998,22 @@ up that same principal on reopen.
 
 ```rust
 use worth_query_decl::{Ability, Rights, ScopeKey};
-use worth_query_host::{DirectoryMode, GrantTarget, Home, PrincipalStatus, MAIN};
+use worth_query_host::{GrantTarget, PrincipalStatus, MAIN};
+use worth_query_open::{DirectoryMode, HomeBuilder};
+use worth_query_ops::OpsHome;
 
 let grants = [
     (GrantTarget::Scope(ScopeKey::DEFAULT), Rights::of(&[Ability::Read, Ability::Write])),
     (GrantTarget::Branch(MAIN), Rights::of(&[Ability::Enter, Ability::Commit, Ability::Fork])),
 ];
-let (drive, _) = Home::<Drive>::directory(&path, DirectoryMode::CreateOnly, config.clone())
+let (drive, _) = HomeBuilder::<Drive>::directory(&path, DirectoryMode::CreateOnly, config.clone())
     .initial_owner(b"owner", grants)
     .open()?;
-let (owner, _) = drive.governance().find_principal(b"owner")?;
+let (owner, _) = OpsHome::new(&drive).governance().find_principal(b"owner")?;
 drop(drive);
 
-let (drive, _) = Home::<Drive>::directory(&path, DirectoryMode::ExistingOnly, config).open()?;
-let (found, status) = drive.governance().find_principal(b"owner")?;
+let (drive, _) = HomeBuilder::<Drive>::directory(&path, DirectoryMode::ExistingOnly, config).open()?;
+let (found, status) = OpsHome::new(&drive).governance().find_principal(b"owner")?;
 assert_eq!((found, status), (owner, PrincipalStatus::Active));
 ```
 
@@ -1027,7 +1029,7 @@ all its artifacts. A successful reopen runs normal recovery and advances
 the epoch.
 
 For inspection alongside a writer, use
-`Home::<Drive>::directory(&path, DirectoryMode::ExistingOnly, config).open_read_only()?.inspect(owner)?`.
+`HomeBuilder::<Drive>::directory(&path, DirectoryMode::ExistingOnly, config).open_read_only()?.inspect(owner)?`.
 Register producers and rules on the builder before calling `open_read_only()`.
 The returned `IsolatedHome` exposes governed snapshots without sessions,
 actions, checkpointing or a memo writer. It creates and writes no file.
@@ -1076,7 +1078,7 @@ None of these calls requires MAIN access when reading named branches.
   `&BranchIntent::default()` for an ordinary review. A different intent or
   a changed head returns `MergePlanChanged`, even for a source-pinned review.
 
-These reads and `inspect_branch` return `Error::ReleaseUnavailable` for
+These reads and `inspect_branch` return `HOST_RELEASE_UNAVAILABLE` (`err.code() == "HOST_RELEASE_UNAVAILABLE"`) for
 inaccessible and nonexistent branches alike, including a hidden branch
 deleted after the snapshot opened.
 
@@ -1290,7 +1292,7 @@ revision changes the request and can lead to `Acted::Conflict`. A matching
 receipt replays even after the original write moved the head. WORTH checks
 current permissions again before releasing the receipt. An altered token,
 a different reader or purpose, or a token from another branch or Home
-returns `Error::ForeignView`. An action requiring a single-use step-up
+returns `REL_FOREIGN_VIEW` (`err.code() == "REL_FOREIGN_VIEW"`). An action requiring a single-use step-up
 needs a fresh proof on retry if the original was spent.
 
 **Pre-execution approvals.** Declare the quorum and the case producer on
@@ -1423,7 +1425,7 @@ asking for or spending step-up authentication. Issue the proof for
 even after undo.
 
 If you lose a committed reply, retry with the same plan, key and request.
-A spent proof returns `Error::StepUpRequired` even if the write changed
+A spent proof returns `HOST_STEP_UP_REQUIRED` (`err.step_up_subject()`) even if the write changed
 the case. Supply a fresh proof for the same intent to receive
 `Acted::Replayed` with the original stamp. The write runs only once.
 
@@ -1471,7 +1473,7 @@ quorum cannot authorize publication of a branch.
   (for `Counter`), `delete`;
 - `draft.row(id)?` requires the full row and `draft.get_row(id)?` returns an
   optional full row. Both see the attempt's own writes. A withheld field
-  refuses either read with `Error::Withheld`. Use `draft.read_field(id, field)?`
+  refuses either read with `HOST_WITHHELD` (`err.withheld_field()`). Use `draft.read_field(id, field)?`
   to read just one field.
 - relations: `relate`, `unrelate`; for an identifiable relation, whose
   edges follow their rows (`relate` and `unrelate` refuse it),
@@ -1512,7 +1514,7 @@ branch. Readers and later writers reach it with
 `Write` on the scope itself, checked before the key is: a right reaching
 rows only through a relation or path rule does not admit a keyed insert.
 A key already taken refuses with the uniqueness law and never overwrites;
-a key taken out of the writer's sight refuses with `Error::NotFound` for
+a key taken out of the writer's sight refuses with `RefusalKind::NotFound` (`err.not_found()`) for
 that id. Two writers racing for a key land one row. Two branches that
 insert a key alike merge into one row carrying both branches' children
 and relations. Plain fields they set unalike, and counters they open at
@@ -1654,7 +1656,7 @@ let frame = page.poll()?;
 
 The matching `spatial(floor; area)` index serves the first page. For
 `spatial(area)`, omit `within` and the floor parameter. Opening a program
-without the matching index returns `Error::Declaration` naming the query.
+without the matching index returns `HOST_DECLARATION` (`err.code() == "HOST_DECLARATION"`) naming the query.
 The floor equality fixes a partition. Without an equality the window can
 still filter rows across partitions. Apply deltas on movement inside,
 into and out of the window. Replace the whole page on a reset.
@@ -2114,7 +2116,7 @@ pub struct Wave;
 #[worth(name = "stock.units", subject = Wave, reads(PickLine::UNITS), output = u64)]
 pub struct Units;
 
-let builder = builder.produce::<Units>(|reads, wave| {
+let builder = builder.bind_producer::<Units>(|reads, wave| {
     let mut units = 0;
     for line in reads.members(&wave)? {
         units += reads.read_field(line, PickLine::UNITS)?;
@@ -2163,7 +2165,7 @@ pub struct Zone;
 #[worth(name = "stock.cover", subject = Zone, output = u64)]
 pub struct ZoneCover;
 
-let builder = builder.produce::<ZoneCover>(|reads, zone| {
+let builder = builder.bind_producer::<ZoneCover>(|reads, zone| {
     Ok(reads.members(&zone)?.len() as u64)
 });
 if let Some(zone) = pin.component_of::<Zone>(bin)? {
@@ -2264,8 +2266,8 @@ piece and every withdrawal, including a change to an empty range.
 
 ```rust,ignore
 builder
-    .produce_rows::<Cut>(cut)
-    .produce_rows::<Fill>(|reads, tile, rows| {
+    .bind_row_producer::<Cut>(cut)
+    .bind_row_producer::<Fill>(|reads, tile, rows| {
         let track = reads.read_field(tile, Tile::TRACK)?;
         let time = reads.read_field(tile, Tile::START)?;
         let at = IndexProbe::Stab(Value::Int(time));
@@ -2347,7 +2349,7 @@ let acted = match prepared {
 either answers a retry at both. The key is decided before the draft runs, so
 a retry replays its receipt even when the head has moved or the draft would
 now be refused. `publish_preview` never rebases: if the head, authority or
-policy moved it refuses, usually with `Error::HeadMoved`, and the key stays
+policy moved it refuses, usually with `REL_HEAD_MOVED` (`err.head_moved_branch()`), and the key stays
 unused, so prepare again under the same key. While a keyed preview is staged,
 other runs of its key in the home answer `InFlight`. Dropping it frees the
 key. Without a request key, `prepared.settled()?` gives the pair directly.
@@ -2403,7 +2405,7 @@ policy and cannot be combined with this declaration.
 - In an action, call `draft.rely_on_valid(quote)?` for the row you use.
   The draft checks disclosure and time. Publication checks the earliest
   relied deadline again, including after a prepared preview. Expiry
-  returns `Error::LeaseChanged`. A clock below the durable floor withholds
+  returns `REL_LEASE_CHANGED` (`err.code() == "REL_LEASE_CHANGED"`). A clock below the durable floor withholds
   timed publication until the wall clock catches up.
 - For an unconditional prerequisite, put `BranchGateDecl::current::<Term>()`
   in the branch policy's gates. It probes the candidate's ordered deadline
@@ -2997,7 +2999,7 @@ snapshot for each command. Pass the stored refresh secret and the expected
 audience from application configuration.
 
 ```rust
-let snapshot = Home::<Identity>::directory(identity_path, DirectoryMode::ExistingOnly, config).open_read_only()?;
+let snapshot = HomeBuilder::<Identity>::directory(identity_path, DirectoryMode::ExistingOnly, config).open_read_only()?;
 let reader = IsolatedIdentityHome::new(snapshot);
 let secret = RefreshTokenSecret::from_wire(&stored_refresh)?;
 let claims = reader.authenticate_refresh(&secret, audience)?;
@@ -3042,7 +3044,7 @@ issuer. Bind the application home once it is open:
 let step_up = sso.step_up_authenticator();
 let issuer = Arc::new(FreshAuthIssuer::new(step_up.clone()));
 let policy = AuthChallengePolicy::new(max_age).trusting(&issuer).single_use();
-let (app, _) = Home::<Vault>::open(media, config.fresh_auth(policy))?;
+let (app, _) = HomeBuilder::<Vault>::new(media, config.fresh_auth(policy)).open()?;
 step_up.bind(&app)?;
 ```
 
@@ -3165,7 +3167,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   time. A reader without `ReadSensitive` gets `Disclosed::Withheld` for
   `cost`, which reveals nothing about whether a value is present.
 - **Hidden rows.** Missing and hidden rows both yield `None` from `get_row` and `get_view`,
-  `Error::NotFound` from `row` and `view`, and `false` from `exists`. Queries,
+  `RefusalKind::NotFound` (`err.not_found()`) from `row` and `view`, and `false` from `exists`. Queries,
   walks and pages omit them.
 - **Query plans.** `page.plan()` reports `QueryPlan::Ordered { index }`
   when the index supplied the candidates and `QueryPlan::Scan` for a
@@ -3398,7 +3400,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   cherry-pick, revert or reapplied merge.
 - **Snapshot differences.** `let changes = pin.diff_from(&earlier)?` works
   across branches. A different home, principal or purpose returns
-  `Error::ForeignView`. For `ChangeKind::Updated { fields }`, check
+  `REL_FOREIGN_VIEW` (`err.code() == "REL_FOREIGN_VIEW"`). For `ChangeKind::Updated { fields }`, check
   `fields.contains(&Task::COST.id())`. Fields are distinct and ordered by
   declaration. A rewire alone has an empty payload field list.
   Use `let edges = pin.edge_diff_from(&earlier)?` alongside the row diff
@@ -3505,7 +3507,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   The writer needs `Write` on the subject. The value lands only while the
   question still stands on the head the commit reaches. An edit that was made
   and restored in later commits closes the question with
-  `Error::AnswerClosed`. Ask again for a new row.
+  `HOST_ANSWER_CLOSED` (`err.code() == "HOST_ANSWER_CLOSED"`). Ask again for a new row.
   `admit_answer` is the one check a supplied value passes, whether a person
   or a job supplies it. It sees the question's output, the value and the
   uploads in custody, never a row or a clock. Return
@@ -3530,18 +3532,18 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 - **Durable review.** `let shown = session.durable_shown()?` samples
   `shown.pin()` and `shown.head()` together. Both this call and
   `session.durable_branch_head()?` refuse memory-only forks and gestures
-  with `Error::SpeculativeBranch`. After adoption, select the parent to
+  with `HOST_SPECULATIVE_BRANCH` (`err.code() == "HOST_SPECULATIVE_BRANCH"`). After adoption, select the parent to
   review the landed change. A history position alone cannot authorize a write.
 - **Reviewed actions.** Pass `shown.head()` to `act_reviewed`. A new request
   against a different Home or branch, or a head that moved through publication
-  (even away and back), returns `Error::HeadMoved` without rebasing, publishing
+  (even away and back), returns `REL_HEAD_MOVED` (`err.head_moved_branch()`) without rebasing, publishing
   or consuming the key. Review the changed head before resubmitting.
 - **Retiring a draft branch.** Capture `session.branch()?`,
   `session.expected_sharing()?` and `session.branch_head()?` while standing
   on it, and refresh the head after your own commits. Switch away and call
   `branches().delete_expected(branch, &head, &sharing)?`. It deletes only
   that branch, never another that took its name. It refuses with
-  `Error::HeadMoved` when someone committed, and `REL_SHARING_MOVED` when a
+  `REL_HEAD_MOVED` (`err.head_moved_branch()`) when someone committed, and `REL_SHARING_MOVED` when a
   grant on the branch was made or revoked. `branches().delete(name)?` deletes
   whatever holds the name now.
 - **Keyed retries.** Reviewed keys are scoped to the branch, principal and
@@ -3617,7 +3619,7 @@ about hidden ones. A stop returns its error and stores nothing. A hidden or
 absent root is `Undisclosed`. `home.memo_writer().persist_fold::<F>(job, root)` also saves
 each node's answer for reuse after the home is closed and opened again.
 
-Register a released fold with `HomeBuilder::fold::<F>()` and read it with
+Register a released fold with `HomeBuilder::bind_released_fold::<F>()` and read it with
 `pin.released_fold::<F>(root)`. It returns `None` for a row the reader may not see. Its failures
 name no row, since the cause may be hidden.
 
@@ -3709,7 +3711,7 @@ fn replace_hold(teller: &Session<Bank>, hold: EntityRef<Allocation>, cents: i64)
 
 With 100 cents and a zero hold, setting the hold to −100 succeeds.
 Setting it to −101 leaves the head unchanged and returns
-`Error::Invariant { rule: "bank.pocket_floor", .. }` with the message
+`HOST_INVARIANT` (`err.invariant()` with `rule() == "bank.pocket_floor"`) with the message
 “the group total would be negative”. The teller needs write permission
 and read access to the affected accounts, including the one a move leaves.
 A write-only caller cannot use the response to test a guessed balance.
@@ -3798,14 +3800,14 @@ let site = ReplicaSite::new(deployment, member, generation, ability, key,
                             (source_der, destination_der))?;
 home.govern(|tx| tx.grant(&Grant::allow(worth_query_host::grant_named(b"replicate-east"), peer,
                       Rights::of(&[ability]), site.target(home_id))))?;
-let source = home.replica_source(site.clone())?;
+let source = OpsHome::new(&home).replica_source(site.clone())?;
 source.authorize(peer)?;
 ```
 
 The transport operator maps the destination certificate to that active peer,
 who also needs `Enter` on `MAIN`. Register `server.serve_replica(site.clone())?`.
 On the destination use the same Home ID with a separate empty directory,
-`DirectoryMode::CreateOnly` and `Home::<Bank>::directory(path, mode, config)
+`DirectoryMode::CreateOnly` and `HomeBuilder::<Bank>::directory(path, mode, config)
 .open_replica(site)?`. Reopen with `ExistingOnly`. Call
 `client.follow(&replica)?` on a fresh mutually authenticated connection and
 drive the usual Net steps. Keep all schedule and effect handlers at the source.
@@ -4069,7 +4071,7 @@ settled rows that touch its box and for any change to the rows behind a gap.
 
 **Totals are readings.** Do not settle a count or a sum over such rows. A
 total over every owner would tell each reader how much is hidden from them.
-Compute it with `pin.produce` from the rows the reader sees: two readers may
+Compute it with `pin.ask` or `pin.fold` from the rows the reader sees: two readers may
 get different totals, and both are right.
 
 **What a released projection reveals.** `Recipe::WEIGHT` above reaches everyone
@@ -4228,7 +4230,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
 
 - **Forks.** `branches().fork(name, DurabilityPolicy::MemoryOnly,
   ForkGrantCeiling::..)` makes a speculative fork. Effectful actions are
-  refused there (`Error::SpeculativeEffect`), so exploring cannot reach the
+  refused there (`HOST_SPECULATIVE_EFFECT`), so exploring cannot reach the
   outside world. A clean `Home::close` discards every memory-only branch whose
   protection does not forbid deleting it, with its name and any history line
   or bookmark it is, so each name is free again; a protected one is kept.
@@ -4246,7 +4248,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   must also declare `forbid_direct_writes` or the program is refused. That
   closes direct commits, cherry-picks, reverts, reapplied merges, gesture
   adoption, undo and redo. Protecting a branch under such a policy without
-  it is refused with `Error::ApprovalsBypassed`, and a branch recorded open
+  it is refused with `REL_APPROVALS_BYPASSED` (`err.code() == "REL_APPROVALS_BYPASSED"`), and a branch recorded open
   before the policy asked for approvals is treated as closed.
   Re-read after `REL_TAG_MOVED`.
 - **Divergence.** `branches().divergence(other)` returns the merge bases and
@@ -4393,7 +4395,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   to run queries and producers on the candidate. Drop `shown` to cancel.
   If the check passes, call `session.branches().land_cherry_pick(shown)?`.
   The writer checks both references and their protection. Any target
-  movement, even a change to another row, returns `Error::HeadMoved`.
+  movement, even a change to another row, returns `REL_HEAD_MOVED` (`err.head_moved_branch()`).
   Start a fresh review and repeat the check. Calling `cherry_pick(selected)`
   would compute an independent candidate.
   The pick is a direct write. On an approval-protected target, inspect
@@ -4507,7 +4509,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
 
 ### Run a job on a feature branch
 
-The Home owner calls `home.fork_feature(&session, "design")?` and
+The Home owner calls `OpsHome::new(&home).fork_feature(&session, "design")?` and
 `session.branches().switch(branch)?` before the action that asks and dispatches.
 The source must permit the fork and already support dispatch. Give this
 authority only to a branch trusted with external effects and shared keyed
@@ -4581,7 +4583,7 @@ authority, even after the worker lease expires.
 
 A local worker finishes with `jobs.complete::<Render>(token, &pages)?`. If the
 check refuses the value, nothing lands, the worker receives
-`Error::AnswerRefused` and the job ends. The requester reads the typed
+`HOST_ANSWER_REFUSED` (`err.answer_refusal::<Render>()`) and the job ends. The requester reads the typed
 reason with `jobs.refusal::<Render>(&viewer, job)?`.
 
 The worker receives `LeasedJob::blobs` in the order they occur in the
@@ -4690,7 +4692,7 @@ as HTTP 503. Inspect the origin policy on the host and keep worker errors coarse
 `JobHost::serve` pushes the signed assignment to your delivery callback.
 Queue it promptly. The worker posts to `/jobs/input` for each input,
 renews at `/jobs/heartbeat`, posts packs to `/jobs/blob`, then sends the
-encoded result to `/jobs/complete`. Use `worth_query_host::InlineBytes`
+encoded result to `/jobs/complete`. Use `worth_query_host::RawBytes`
 for the owned wire buffer and `worth_query_decl::InlineBytes<N>` for a
 bounded field in the schema.
 
@@ -4918,7 +4920,7 @@ survive restart.
   none executed. An empty lookup or lost answer means `StillUncertain`.
   The next turn can only ask again. For callbacks, save `send.pin()` or
   `probe.pin()` before I/O, authenticate the reply and call
-  `home.report_effect(pin, outcome)?`. A pin obtained by looking up
+  `OpsHome::new(&home).report_effect(pin, outcome)?`. A pin obtained by looking up
   an id and key with `effect_pin` can only confirm completion. A negative
   covering an older, already closed generation is redundant. Deleting
   the origin branch stops sends and renewals while preserving questions
@@ -5032,7 +5034,7 @@ survive restart.
   returns all landed receipts, or the first failure if nothing fired.
   Pass `ScheduleTick { branch, on_error: Some(&mut callback) }` to collect
   every failed schedule ID and cause separately. Workers report each through
-  `on_error` as `Error::ScheduleFailures` and retry the lane after 250 ms.
+  `on_error` as `HOST_SCHEDULE_FAILURES` (`OpsErrorExt::schedule_failures(&err)`) and retry the lane after 250 ms.
   A handler panic follows the same path. A fatal Home error ends the turn.
 
 ### Host a binary projection
@@ -5080,11 +5082,11 @@ let trusted_id = receipt.id.to_bytes();
 
 Save all 64 bytes of `trusted_id` outside the backup. The attempt locates
 the descriptor; its digest authenticates it against that external record.
-When a backup fails with `err.code() == "STORE_BACKUP_INDETERMINATE"`, a
-visible descriptor may not survive a crash. Retain the exact ID from your
-external record (or confirm the copy with `archive.confirm_completion(id, limits)`)
-which rechecks the entire copy and durably reinstalls the same descriptor under
-one lock. Repeat with the same ID if still indeterminate. If absent or
+When a backup fails with `OpsErrorExt::backup_indeterminate(&err)` returning `Some(id)`, a
+visible descriptor may not survive a crash. Retain that exact `id` and pass it
+to `archive.confirm_completion(id, limits)`, which rechecks the entire copy and
+durably reinstalls the same descriptor under one lock. Repeat with the same ID
+if still indeterminate. If absent or
 conflicting, investigate and use a fresh attempt for a new copy. Never use
 `discover(attempt)` as the source of an expected digest.
 
@@ -5141,7 +5143,7 @@ content. Leave room for the largest transaction and 4 KiB of maintenance.
 Recovery and close can take held bytes above the cap. Keep free disk space
 for them and drain the backlog before resuming ordinary writes.
 Stop writes for a final drain and call
-`storage.end_archive(archive_id, ArchiveEnd::Drain)`. A deliberate break
+`ops.end_archive(archive_id, ArchiveEnd::Drain)`. A deliberate break
 releases the hold with a recorded gap. Never infer coverage from poll time.
 
 ```rust
@@ -5197,8 +5199,8 @@ For a checkpoint, use the verified base while the archive is open.
 
 ```rust
 let verified = archive.verify(BackupId::from_bytes(trusted_id), limits)?;
-let (child, report) = Home::<Bank>::directory(&child_path, DirectoryMode::CreateOnly, child_config.clone())
-    .recovery_source(source_home, deployment)
+let (child, report) = HomeBuilder::<Bank>::directory(&child_path, DirectoryMode::CreateOnly, child_config.clone())
+    .recovery_source(RecoveryOptions::new(source_home, deployment))
     .restore_isolated(verified)?;
 let head = child.inspect(principal)?.commit();
 assert_eq!(head, report.prefix.main_head);
@@ -5229,7 +5231,7 @@ the builder, then select the point again.
   if it is delegated. A denial widens to what either version withholds, and
   one lifted since stays. New allows are not added. When a withdrawal cannot
   be made on those terms, `inapplicable` is above zero and the restore
-  still answers `Error::RevokedLater`. For example, someone may have joined
+  still answers `HOST_REVOKED_LATER` (`OpsErrorExt::revoked_later(&err)`). For example, someone may have joined
   one group that is both denied one thing and allowed another.
 - `.later_authority(LaterAuthority::Acknowledge(report))` gives the access
   back, for example to reproduce what a suspended principal could see. It

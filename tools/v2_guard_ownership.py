@@ -103,6 +103,9 @@ def each_entry(u):
     # Coverage::publications is the public facade for the private verified
     # chain. Allow one delegation here; all other audit callers stay frozen.
     coverage_audit = u.rel == "crates/worth-query-runtime/src/core/backup.rs"
+    # error_backup_indeterminate is the single opaque-Error accessor for
+    # OpsErrorExt::backup_indeterminate. All other callers stay frozen.
+    backup_indeterminate_facade = u.rel == "crates/worth-query-runtime/src/error/detail.rs"
     watched = FROZEN | LOCAL.get(u.rel.removeprefix("crates/"), set())
     # The public action API delegates idempotency to the host. Keep the
     # host's own references and the subscription variant inventoried.
@@ -136,6 +139,11 @@ def each_entry(u):
         if (coverage_audit and qual == "core::backup::Coverage::publications"
                 and name == "audit_publications"):
             coverage_audit = False
+            continue
+        if (backup_indeterminate_facade
+                and qual == "error::detail::error_backup_indeterminate"
+                and name == "BackupIndeterminate"):
+            backup_indeterminate_facade = False
             continue
         if u.rel == "crates/worth-query-runtime/src/lib.rs" and qual == "reference":
             continue

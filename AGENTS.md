@@ -68,13 +68,13 @@ and `tools/v2_guard_boundaries.py` pin every edge:
 15 worth-query-settle ← id, value, exec, authz, relational, decl
 16 worth-query-runtime ← id, value, decl, settle, relational, home, signal, store, exec, authz, merge (internal, allowlisted)
 17 worth-query-host   ← id, value, decl, settle, runtime, relational, home, signal, store, exec, authz, merge
-18 worth-query-open   ← id, value, decl, settle, runtime, host, relational, home, signal, store, exec, authz
+18 worth-query-open   ← id, value, decl, settle, runtime, host, relational, home, store, exec, authz
 19 worth-query-ops    ← id, value, decl, settle, runtime, host, relational, home, signal, store, exec, authz
 20 worth-http         ← id, signal, decl, host
 21 worth-net          ← decl, http, host, ops
-22 worth-devtools     ← decl, host, open, ops, store
-23 worth-sso          ← value, decl, host, open, ops, http, net
-24 worth-jobs         ← value, decl, host, open, ops, http, sso
+22 worth-devtools     ← signal, decl, host, open, ops, store
+23 worth-sso          ← id, signal, value, decl, host, open, ops, http, net
+24 worth-jobs         ← id, value, decl, host, open, ops, http, sso
 ```
 
 - `packages/*` are userland and may import only `worth-query-decl`,

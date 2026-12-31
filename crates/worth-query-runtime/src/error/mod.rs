@@ -20,9 +20,9 @@ use worth_query_decl::{WorthAnswer, WorthProducer};
 
 pub use demanded::Demanded;
 pub use detail::{
-    error_closed_effect, error_foreign_home, error_from_answer_refusal, error_from_inner,
-    error_inner, error_into_inner, error_is_store_outside_coverage, error_revoked_later,
-    error_schedule_failures, error_speculative_cut, fatal_schedule_cause,
+    error_backup_indeterminate, error_closed_effect, error_foreign_home, error_from_answer_refusal,
+    error_from_inner, error_inner, error_into_inner, error_is_store_outside_coverage,
+    error_revoked_later, error_schedule_failures, error_speculative_cut, fatal_schedule_cause,
 };
 pub use inner::ErrorInner;
 pub use types::{

@@ -61,6 +61,16 @@ pub fn error_schedule_failures(error: &Error) -> Option<&[(EntityId, Error)]> {
     Some(failures)
 }
 
+pub fn error_backup_indeterminate(error: &Error) -> Option<worth_store::BackupId> {
+    let ErrorInner::Store(inner) = error.inner() else {
+        return None;
+    };
+    if let worth_store::Error::BackupIndeterminate { id } = inner.as_ref() {
+        return Some(*id);
+    }
+    None
+}
+
 pub fn error_speculative_cut(
     error: &Error,
 ) -> Option<(&worth_store::RecoveryPoint, Option<BranchId>)> {
