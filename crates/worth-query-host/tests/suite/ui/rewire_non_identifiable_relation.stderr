@@ -11,7 +11,7 @@ help: the trait `IdentifiableRelation` is not implemented for `Owns`
    |
 27 | pub struct Owns;
    | ^^^^^^^^^^^^^^^
-   = note: declare `#[worth(relation = .., identifiable)]` to mint a RelationId for each edge
+   = note: add `identifiable` to the `#[worth(name = ..., from = ..., to = ...)]` attribute to mint a RelationId for each edge
 help: the trait `IdentifiableRelation` is implemented for `Guarantees`
   --> tests/suite/ui/rewire_non_identifiable_relation.rs:19:10
    |
