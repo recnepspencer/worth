@@ -39,7 +39,7 @@ fn incompatible_wal_payload_precedes_wal_blob_and_lease_repair() {
 #[test]
 fn reopen_for_owner() {
     super::super::fixture::directory::reopen(
-        "suite::directory_open::reopen_for_owner",
+        "suite::directory_open::reopening::reopen_for_owner",
         |path| {
             for (dir, size) in [(path.to_owned(), 31), (path.with_file_name("twin"), 97)] {
                 let (home, _) = sized(Home::<Drive>::directory(dir, CreateOnly, config(HOME)))
