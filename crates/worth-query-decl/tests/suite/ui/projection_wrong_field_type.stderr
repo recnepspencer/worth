@@ -1,10 +1,18 @@
+warning: unused imports: `WorthEntity` and `WorthProjection`
+ --> tests/suite/ui/projection_wrong_field_type.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthProjection, WorthEntity};
+  |                                  ^^^^^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0308]: mismatched types
-  --> tests/suite/ui/projection_wrong_field_type.rs:17:14
+  --> tests/suite/ui/projection_wrong_field_type.rs:18:14
    |
-17 |   #[worth(of = Account)]
+18 |   #[worth(of = Account)]
    |  ______________^
-18 | | pub struct Limited {
-19 | |     pub limit: u32,
+19 | | pub struct Limited {
+20 | |     pub limit: u32,
    | |             ^  --- expected because of the type of the constant
    | |_____________|
    |               expected `FieldRef<Account, u32, 1>`, found `FieldRef<Account, i64, 1>`

@@ -1,9 +1,11 @@
 //! A question, its subject and the type of a supplied answer are one declaration.
+use crate::decl::WorthEntity;
+use crate::decl::WorthProducer;
+use crate::decl::WorthRecipe;
 use crate::field::{__DerivedFieldMarker, FieldShape, FieldType};
+use crate::refusal::ProducerRefusal;
 use crate::Error;
-use crate::{
-    EntityRef, ProducerRefusal, WorthBinaryValue, WorthEntity, WorthProducer, WorthRecipe,
-};
+use crate::{EntityRef, WorthBinaryValue};
 use std::marker::PhantomData;
 use worth_value::{TypeFingerprint, Value};
 
@@ -90,13 +92,13 @@ mod sealed {
 /// installed recipe asked about the one subject row.
 ///
 /// ```
-/// use worth_query_decl::{EntityRef, EvidenceRef, WorthAnswer, WorthProducer, WorthEntity};
+/// use worth_query_decl::lowering::WorthAnswer;
+/// use worth_query_decl::{EntityRef, EvidenceRef, WorthEntity, WorthRecipe};
 /// #[derive(WorthEntity)]
 /// #[worth(name = "bank.property")]
 /// pub struct Property { pub size: u64 }
-/// #[derive(worth_query_decl::WorthRecipe)]
-/// #[worth(name = "bank.price", reads(Property::SIZE),
-///         memo(Property::SIZE), question = EntityRef<Property>, output = u64)]
+/// #[derive(WorthRecipe)]
+/// #[worth(name = "bank.price", reads(Property::SIZE), question = EntityRef<Property>, output = u64)]
 /// pub struct Price;
 /// #[derive(WorthEntity)]
 /// #[worth(name = "bank.appraisal", answers = Price)]

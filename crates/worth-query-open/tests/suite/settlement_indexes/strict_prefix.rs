@@ -1,7 +1,7 @@
 //! One stage allots every booking. Each allotment resolves the spans that
 //! the same stage already published for strictly lower positions.
 use super::*;
-use worth_query_decl::NoRefusal;
+use worth_query_decl::lowering::NoRefusal;
 use worth_query_host::SnapshotRead;
 use worth_query_open::{ProducerReads, ProducerStop, RowSet, Unproduced};
 
@@ -12,10 +12,10 @@ pub struct Allot;
 worth_program! {
     pub struct Allotment;
     name:"allotment",
-    entities:[Track,Booking,Span],
-    indexes:[Windows,Starts,Areas],
-    actions:[Edit],
-    producers:[Allot],
+
+
+
+    declare: [Windows,Starts,Areas, Track,Booking,Span, Allot, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -25,18 +25,18 @@ fn neighbors(
     track: EntityRef<Track>,
     (start, area): (i64, SpatialBox<2>),
 ) -> Result<Vec<u64>, ProducerStop> {
-    let covering = r.probe::<Windows>(track, &IndexProbe::Stab(Value::Int(start)))?;
-    let overlap = IndexProbe::overlapping(area).unwrap();
+    let covering = r.probe::<Windows>(track, start)?;
+    let overlap = area;
     let mut result = vec![
         covering.len() as u64,
-        r.probe::<Areas>(track, &overlap)?.len() as u64,
+        r.probe::<Areas>(track, overlap)?.len() as u64,
     ];
     for probe in [
-        IndexProbe::pred([Value::Int(start), Value::UInt(0)]),
-        IndexProbe::succ([Value::Int(start), Value::UInt(u64::MAX)]),
+        worth_query_ops::OrderedProbe::pred((start, 0)),
+        worth_query_ops::OrderedProbe::succ((start, u64::MAX)),
     ] {
-        let first = r.probe_first::<Starts>(track, &probe)?;
-        let all = r.probe::<Starts>(track, &probe)?;
+        let first = r.probe_first::<Starts>(track, probe.clone())?;
+        let all = r.probe::<Starts>(track, probe)?;
         assert_eq!(first.map(|id| id.id()), all.first().map(|id| id.id()));
         result.push(match first {
             Some(span) => r.read_field(span, Span::START)? as u64,
@@ -318,10 +318,10 @@ pub struct RevisedAllot;
 worth_program! {
     pub struct RevisedAllotment;
     name:"allotment",
-    entities:[Track,Booking,Span],
-    indexes:[Windows,Starts,Areas],
-    actions:[Edit],
-    producers:[RevisedAllot],
+
+
+
+    declare: [Windows,Starts,Areas, Track,Booking,Span, RevisedAllot, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -336,9 +336,7 @@ fn settled_spans_and_spatial_postings_reopen_only_for_the_installed_producer_ver
     let settled = |s: &Session<Allotment>| {
         assert_eq!(answer(s, late), [1, 1, 10, 0]);
         let pin = s.pin().unwrap();
-        let hits = pin
-            .probe::<Areas>(&IndexProbe::overlapping(area(0.1)).unwrap())
-            .unwrap();
+        let hits = pin.probe::<Areas>(area(0.1)).unwrap();
         assert_eq!(hits.len(), 2);
         hits.iter().map(|hit| hit.id().unwrap()).collect::<Vec<_>>()
     };

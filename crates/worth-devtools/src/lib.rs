@@ -31,7 +31,7 @@
 //! #[derive(WorthAction)]
 //! #[worth(name = "notes.write", writes(Note))]
 //! pub struct WriteNote {}
-//! worth_program! { pub struct Notes; name: "notes", entities: [Note], actions: [WriteNote], authorization: BranchAuthorization::all_from(RebacPolicy::new()) }
+//! worth_program! { pub struct Notes; name: "notes", declare: [Note, WriteNote], authorization: BranchAuthorization::all_from(RebacPolicy::new()) }
 //! # let config = HomeConfig::new(HomeId::from_bytes([7; 16]), Arc::new(ManualClock::new(Timestamp::from_unix_micros(1))), CursorKey::new([7; 32]));
 //! # let (home, _) = HomeBuilder::<Notes>::new(RamMedia::new(&RamDisk::new()), config).open()?;
 //! # let rights = Rights::of(&[Ability::Read, Ability::Write]);
@@ -58,6 +58,7 @@ pub use audit::{
     AuditSummary, AuditVerifier, EvidenceCoverage, ExpectedInterval, GateEvidence,
     TrustedAuditPolicy, VerifiedHistory,
 };
+pub use worth_query_host::Value;
 mod catalog;
 mod dock;
 mod error;

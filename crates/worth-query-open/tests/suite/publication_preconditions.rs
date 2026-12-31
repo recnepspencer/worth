@@ -5,7 +5,8 @@
 use std::thread;
 use worth_query_ops::OpsSessionBranchesExt;
 
-use worth_query_decl::{Ability, BranchProtection, EntityRef, RefOrigin, ScopeKey};
+use worth_query_decl::lowering::RefOrigin;
+use worth_query_decl::{Ability, BranchProtection, EntityRef, ScopeKey};
 use worth_query_host::{
     Acted, BranchId, Draft, Error, GrantTarget, Home, Receipt, RefTransaction, Run, Session,
     SnapshotRead, Stamp, MAIN,

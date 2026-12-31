@@ -4,7 +4,8 @@
 //! Any number of unrelated commits while it sleeps leaves a later move as
 //! sparse as it is.
 
-use worth_query_decl::{Declares, EntityRef, Query, WorthQuery};
+use worth_query_decl::lowering::{Declares, Query, WorthQuery};
+use worth_query_decl::EntityRef;
 use worth_query_host::{Draft, Error, Frame, GroupDelta, Pace};
 use worth_query_ops::OpsLiveGroupExt;
 

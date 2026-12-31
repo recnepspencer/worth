@@ -1,7 +1,11 @@
+use worth_query_decl::lowering::{
+    decode_admitted, encode_column, CheckVerdict, DecodeBudget, NoRefusal, ProducerRefusal,
+    SettledProducer, ValueError, WorthCheck, WorthProducer,
+};
+use worth_query_decl::Detailed;
 use worth_query_decl::{
-    decode_admitted, encode_column, lowering::FormulaCause, lowering::StoredField, CheckVerdict,
-    DecodeBudget, Detailed, NoRefusal, ProducerRefusal, SettledProducer, ValueError, Verdict,
-    WorthBinaryValue, WorthCheck, WorthEntity, WorthProducer,
+    lowering::FormulaCause, lowering::StoredField, ProducerRefusal, Verdict, WorthBinaryValue,
+    WorthEntity, WorthProducer,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
@@ -195,6 +199,7 @@ fn a_check_stores_its_verdict_and_refuses_with_its_reason() {
 /// cannot smuggle a reference or opaque bytes into a structural row.
 #[test]
 fn a_verdict_is_classified_by_its_proof_and_its_reason() {
+    use worth_query_decl::lowering::WorthEntity;
     use worth_query_decl::{
         lowering::FieldDecl, lowering::ProgramParts, lowering::References, EntityRef, ProgramDecl,
         WorthEntity,

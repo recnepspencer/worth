@@ -1,8 +1,8 @@
 //! Typed addresses for ordinary and managed producer subjects.
-use crate::{
-    decl::ClassChild, decl::ComponentJoin, decl::GroupDecl, EntityId, EntityRef, Error, FieldType,
-    WorthEntity, WorthSubject,
-};
+use crate::decl::WorthEntity;
+use crate::decl::WorthSubject;
+use crate::field::FieldType;
+use crate::{decl::ClassChild, decl::ComponentJoin, decl::GroupDecl, EntityId, EntityRef, Error};
 use std::any::TypeId;
 use std::cmp::Ordering;
 use worth_value::Value;
@@ -30,13 +30,73 @@ pub trait WorthGroup: Sized + WorthSubject<Ref = GroupRef<Self>, Input = Self::R
 // v2-guard: law-trait
 pub trait GroupField<const F: u16> {
     type Value;
+    /// Non-optional indexed key type (`T` for both `T` and `Option<T>`).
+    type Key;
 }
 
-/// Canonical field tuple for a managed group.
+/// Canonical field scalar or tuple for a managed group.
 // v2-guard: law-trait
 pub trait GroupKey: Clone + Ord + Send + Sync + 'static {
     fn values(&self) -> Result<Vec<Value>, Error>;
     fn from_values(values: &[Value]) -> Result<Self, Error>;
+}
+
+impl<T: FieldType + Clone + Ord + Send + Sync + 'static> GroupKey for T {
+    fn values(&self) -> Result<Vec<Value>, Error> {
+        Ok(vec![self.clone().to_value()?])
+    }
+    fn from_values(values: &[Value]) -> Result<Self, Error> {
+        let [value] = values else {
+            return Err(Error::invalid("group", "wrong number of group fields"));
+        };
+        T::from_value(value)
+    }
+}
+
+/// Group key shapes that identify an entire disclosure-owner group.
+// v2-guard: law-trait
+pub trait OwnerGroupKey<O: WorthEntity>: GroupKey {
+    fn from_owner(owner: EntityRef<O>) -> Self;
+}
+
+impl<O: WorthEntity> OwnerGroupKey<O> for EntityRef<O> {
+    fn from_owner(owner: EntityRef<O>) -> Self {
+        owner
+    }
+}
+
+impl<O: WorthEntity> OwnerGroupKey<O> for (EntityRef<O>,) {
+    fn from_owner(owner: EntityRef<O>) -> Self {
+        (owner,)
+    }
+}
+
+/// Anything that addresses a group of reduction `G`: `&GroupRef<G>`,
+/// `GroupRef<G>`, or `EntityRef<G::Owner>` directly for owner-keyed groups.
+// v2-guard: law-trait
+pub trait ReductionKey<G: WorthGroup> {
+    fn into_group_ref(self) -> GroupRef<G>;
+}
+
+impl<G: WorthGroup> ReductionKey<G> for &GroupRef<G> {
+    fn into_group_ref(self) -> GroupRef<G> {
+        self.clone()
+    }
+}
+
+impl<G: WorthGroup> ReductionKey<G> for GroupRef<G> {
+    fn into_group_ref(self) -> GroupRef<G> {
+        self
+    }
+}
+
+impl<G: WorthGroup> ReductionKey<G> for EntityRef<G::Owner>
+where
+    G::Key: OwnerGroupKey<G::Owner>,
+{
+    fn into_group_ref(self) -> GroupRef<G> {
+        GroupRef::new(self, G::Key::from_owner(self))
+    }
 }
 
 macro_rules! group_key {
@@ -105,8 +165,8 @@ mod sealed {
     impl<C: super::WorthComponents> Members for super::ComponentRef<C> {}
     // v2-guard: law-trait
     pub trait End<M> {}
-    impl<M: crate::WorthEntity> End<M> for crate::EntityRef<M> {}
-    impl<M: crate::WorthEntity> End<M> for Option<crate::EntityRef<M>> {}
+    impl<M: crate::decl::WorthEntity> End<M> for crate::EntityRef<M> {}
+    impl<M: crate::decl::WorthEntity> End<M> for Option<crate::EntityRef<M>> {}
 }
 
 /// A weak, owner-local partition over the mobile rows of one child table.
@@ -213,7 +273,8 @@ impl<M: WorthEntity> ComponentEnd<M> for Option<EntityRef<M>> {}
 
 impl ComponentJoin {
     #[doc(hidden)]
-    pub const fn relation<M: ClassChild, R: crate::WorthRelation<From = M, To = M>>() -> Self {
+    pub const fn relation<M: ClassChild, R: crate::decl::WorthRelation<From = M, To = M>>() -> Self
+    {
         let relation = R::RELATION;
         assert!(
             !relation.is_identifiable(),
@@ -238,8 +299,8 @@ impl ComponentJoin {
         A: ComponentEnd<M>,
         B: ComponentEnd<M>,
     >(
-        from: crate::FieldRef<L, A>,
-        to: crate::FieldRef<L, B>,
+        from: crate::row::FieldRef<L, A>,
+        to: crate::row::FieldRef<L, B>,
         participates: Option<u16>,
     ) -> Self {
         assert!(

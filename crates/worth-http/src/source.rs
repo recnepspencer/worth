@@ -1,7 +1,8 @@
 //! A typed live handle with an unbroken delivery fence around evaluation.
 use crate::Error;
 use std::sync::Arc;
-use worth_query_decl::{FieldType, Timestamp, WorthQuery};
+use worth_query_decl::lowering::{FieldType, WorthQuery};
+use worth_query_decl::Timestamp;
 use worth_query_host::{Live, LiveDelivery, LiveGroup, LiveStreamController};
 
 type Evaluation<T> = Result<(T, Option<Timestamp>), Error>;

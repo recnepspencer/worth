@@ -29,7 +29,7 @@ fn long_effect() -> LongEffect {
 }
 
 fn long_intent() -> EffectIntent {
-    let encoded = worth_query_decl::encode_column(&long_effect()).unwrap();
+    let encoded = worth_query_decl::lowering::encode_column(&long_effect()).unwrap();
     EffectIntent {
         destination: 7,
         operation: 1,

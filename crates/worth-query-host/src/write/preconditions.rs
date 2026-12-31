@@ -3,7 +3,8 @@
 
 use worth_authz::DisclosedOptional;
 use worth_id::{EntityId, Stamp};
-use worth_query_decl::{Declares, Entity, EntityRef, FieldRef, FieldType, WorthEntity};
+use worth_query_decl::lowering::{Declares, Entity, FieldRef, FieldType, WorthEntity};
+use worth_query_decl::EntityRef;
 use worth_value::TypeFingerprint;
 
 use super::Draft;

@@ -16,7 +16,7 @@ mod unknown;
 use std::fmt;
 
 use worth_id::{BranchId, CommitId, EntityId, RefusalKind};
-use worth_query_decl::{WorthAnswer, WorthProducer};
+use worth_query_decl::lowering::{WorthAnswer, WorthProducer};
 
 pub use demanded::Demanded;
 pub use detail::{

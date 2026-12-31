@@ -51,7 +51,7 @@ pub enum First {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "ledger.sum", question = First, output = u64, reads(Wall::A, Door::A, Roof::A))]
+#[worth(name = "ledger.sum", question = First, output = u64, reads(Wall::A, Door::A, Roof::A), memo = none)]
 pub struct Sum;
 
 #[derive(WorthAction)]
@@ -61,9 +61,9 @@ pub struct Edit {}
 worth_program! {
     pub struct Ledger;
     name: "ledger",
-    entities: [Wall, Door, Roof],
-    actions: [Edit],
-    recipes: [Sum],
+
+
+    declare: [Wall, Door, Roof, Edit, Sum],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

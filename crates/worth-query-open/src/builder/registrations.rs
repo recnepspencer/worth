@@ -1,8 +1,11 @@
 use worth_home::Occurrence;
-use worth_query_decl::{
-    lowering::EndRef, lowering::OpenOf, Action, Approves, Declares, Entity, PairProducer, Producer,
-    Settled, WorthAction, WorthApprovalCase, WorthPairProducer, WorthSettledRow, WorthSubject,
+use worth_query_decl::lowering::{
+    Action, Approves, Declares, EndRef, Entity, Fold, Latest, NoDetail, OpenOf, PairProducer,
+    PathProducer, Producer, QuestionOf, RefusalOf, ReleasedFold, RowWriter, Scalar, Settled,
+    SettledProducer, WorthAction, WorthAnswer, WorthApprovalCase, WorthFold, WorthPairProducer,
+    WorthPathProducer, WorthRecipe, WorthSettledRow, WorthShared, WorthSubject,
 };
+use worth_query_decl::EntityRef;
 use worth_query_host::{Confined, Demanded, Draft, Error, Home, Work};
 use worth_query_runtime::{
     AnswerRejection, CaseCallback, CaseOutput, RuntimeCaseBuilder, RuntimeHome,
@@ -18,7 +21,7 @@ impl<P: 'static, A: Approves, F> CaseCallback<P, A, Home<P>> for CaseFn<F>
 where
     F: for<'r> Fn(
             &Confined<'r, P, A::Case>,
-            worth_id::EntityId,
+            EntityRef<<A::Case as WorthApprovalCase>::Subject>,
             &A,
         ) -> Result<CaseOutput<'r, <A::Case as WorthApprovalCase>::Output>, Error>
         + Send
@@ -28,10 +31,10 @@ where
     fn call<'r>(
         &self,
         reads: &<Home<P> as RuntimeCaseBuilder<P, A>>::Confined<'r>,
-        id: worth_id::EntityId,
+        subject: EntityRef<<A::Case as WorthApprovalCase>::Subject>,
         input: &A,
     ) -> Result<CaseOutput<'r, <A::Case as WorthApprovalCase>::Output>, Error> {
-        (self.0)(reads, id, input)
+        (self.0)(reads, subject, input)
     }
 }
 
@@ -57,12 +60,8 @@ registrations! {
             + 'static,
     ) -> Self
     where
-        W: worth_query_decl::WorthPathProducer<
-            Row: worth_query_decl::WorthSettledRow<Detail = worth_query_decl::NoDetail>,
-        >,
-        P: Declares<worth_query_decl::PathProducer, W>
-            + Declares<worth_query_decl::Settled, W::Row>
-            + Declares<Entity, W::Step>,
+        W: WorthPathProducer<Row: WorthSettledRow<Detail = NoDetail>>,
+        P: Declares<PathProducer, W> + Declares<Settled, W::Row> + Declares<Entity, W::Step>,
     {
         self.bindings().settlement.paths::<W>(decide);
         self
@@ -100,13 +99,9 @@ registrations! {
 
     /// Install a declared release for commit-time settlement on every subject.
     #[must_use]
-    pub fn bind_released_fold<
-        F: worth_query_decl::WorthFold<Audience = worth_query_decl::lowering::ReleasedFold>,
-    >(
-        mut self,
-    ) -> Self
+    pub fn bind_released_fold<F: WorthFold<Audience = ReleasedFold>>(mut self) -> Self
     where
-        P: Declares<worth_query_decl::Fold, F>,
+        P: Declares<Fold, F>,
     {
         self.bindings().settlement.fold::<F>();
         self
@@ -127,7 +122,7 @@ registrations! {
             + 'static,
     ) -> Self
     where
-        W: worth_query_decl::SettledProducer<Door = worth_query_decl::lowering::Scalar>,
+        W: SettledProducer<Door = Scalar>,
         P: Declares<Producer, W> + Declares<Entity, <W::Subject as WorthSubject>::Input>,
     {
         self.bindings().settlement.register::<W>(produce);
@@ -138,7 +133,7 @@ registrations! {
     /// receives only its canonical input and the invoking settlement's work.
     /// Return deterministic refusals in `Q::Output`. A stop never supplies a value.
     #[must_use]
-    pub fn bind_shared<Q: worth_query_decl::WorthShared>(
+    pub fn bind_shared<Q: WorthShared>(
         mut self,
         evaluate: fn(&Q, &Work) -> Result<Q::Output, ProducerStop>,
     ) -> Self {
@@ -161,7 +156,7 @@ registrations! {
             + 'static,
     ) -> Self
     where
-        W: worth_query_decl::SettledProducer<Door = worth_query_decl::lowering::RowWriter>,
+        W: SettledProducer<Door = RowWriter>,
         P: Declares<Producer, W> + Declares<Entity, <W::Subject as WorthSubject>::Input>,
     {
         self.bindings().settlement.register_rows::<W>(produce);
@@ -198,13 +193,13 @@ registrations! {
     /// pub struct Sell {}
     /// worth_program! {
     ///     pub struct Shop;
-    ///     name: "shop", entities: [Item], actions: [Sell],
+    ///     name: "shop", declare: [Item, Sell],
     ///     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     /// }
     /// fn install(builder: HomeBuilder<Shop>) -> HomeBuilder<Shop> {
-    ///     builder.bind_case::<Sell>(|reads, id, _| {
-    ///         let price = reads.field(EntityRef::new(id)?, Item::PRICE)?
-    ///             .present().ok_or_else(|| Error::not_found_entity(id))?;
+    ///     builder.bind_case::<Sell>(|reads, item, _| {
+    ///         let price = reads.field(item, Item::PRICE)?
+    ///             .present().ok_or_else(|| Error::not_found_entity(item.id()))?;
     ///         Ok(reads.case(Quote { price }))
     ///     })
     /// }
@@ -214,7 +209,7 @@ registrations! {
         mut self,
         produce: impl for<'read> Fn(
                 &Confined<'read, P, A::Case>,
-                worth_id::EntityId,
+                EntityRef<<A::Case as WorthApprovalCase>::Subject>,
                 &A,
             ) -> Result<
                 CaseOutput<'read, <A::Case as WorthApprovalCase>::Output>,
@@ -253,17 +248,17 @@ registrations! {
     pub fn bind_answer_check<A>(
         mut self,
         check: impl Fn(
-                &worth_query_decl::QuestionOf<A>,
+                &QuestionOf<A>,
                 &A::Value,
                 &UploadedParts<'_, A>,
                 &Work,
-            ) -> Result<(), AnswerRejection<worth_query_decl::lowering::RefusalOf<A>>>
+            ) -> Result<(), AnswerRejection<RefusalOf<A>>>
             + Send
             + Sync
             + 'static,
     ) -> Self
     where
-        A: worth_query_decl::WorthAnswer,
+        A: WorthAnswer,
         P: Declares<Entity, A>,
     {
         self.bindings().installed.answers.register::<A>(check);
@@ -281,7 +276,7 @@ registrations! {
         handler: impl Fn(&mut Draft<'_, P, A>, &Occurrence) -> Result<(), Error> + Send + Sync + 'static,
     ) -> Self
     where
-        A: WorthAction<Basis = worth_query_decl::Latest>,
+        A: WorthAction<Basis = Latest>,
         P: Declares<Action, A> + 'static,
     {
         self.bindings().schedules.register::<Home<P>, P, A>(handler);
@@ -294,7 +289,7 @@ registrations! {
     /// when the meaning of its answer changes. Opening refuses a declared
     /// question without an implementation, or with two.
     #[must_use]
-    pub fn bind_recipe<W: worth_query_decl::WorthRecipe>(
+    pub fn bind_recipe<W: WorthRecipe>(
         mut self,
         answer: impl Fn(&Confined<'_, P, W>, &W::Question) -> Result<W::Output, Demanded<W::Refusal>>
             + Send

@@ -5,9 +5,9 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use worth_query_host::MeterReading;
+use worth_query_ops::{MeterReading, Usage};
 
-use worth_query_host::{ChargedBytes, Confined, Demanded, Error, Home, Session, Usage};
+use worth_query_host::{ChargedBytes, Confined, Demanded, Error, Home, Session};
 use worth_query_open::{MemoBudget, RamDisk};
 
 use super::budgets::charged;

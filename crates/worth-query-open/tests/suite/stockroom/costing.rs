@@ -2,7 +2,8 @@
 use super::kits::{Edit, Grams, Item, Line, Mass};
 use crate::suite::fixture::{config, principal, OWNER};
 use crate::suite::one_job::{answered, SaveOnce};
-use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, Reduced};
+use worth_query_decl::lowering::Reduced;
+use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy};
 use worth_query_host::SnapshotRead;
 use worth_query_host::{Acted, Run};
 use worth_query_open::{RamDisk, RamMedia};
@@ -20,8 +21,10 @@ pub struct KitQuote;
 
 worth_program! {
     pub struct Costing;
-    name:"kits.costing",entities:[Item],relations:[Line],actions:[Edit],folds:[Mass],
-    recipes: [KitQuote, LandedCost, FreightBand],
+    name:"kits.costing",
+
+
+    declare: [Item, Edit, Mass, KitQuote, LandedCost, FreightBand, Line],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -151,16 +154,17 @@ pub struct Parcel {
     item: EntityRef<Item>,
     owner: EntityRef<Warehouse>,
 }
-impl worth_query_decl::WorthQuestion for Parcel {}
+impl worth_query_decl::lowering::WorthQuestion for Parcel {}
 #[derive(WorthRecipe)]
 #[worth(name ="cost.shipment", question=Parcel,uses(FreightBand,Stock),output=u64)]
 pub struct Shipment;
 
 worth_program! {
     pub struct Shipping;
-    name:"kits.shipments", entities:[Item,Warehouse,Movement], relations:[Line],
-    actions:[Edit,Post], abilities:[StockRights], folds:[Mass], reductions:[OnHand],
-    recipes:[Shipment,FreightBand,Stock,Limited],
+    name:"kits.shipments",
+
+
+    declare: [Item,Warehouse,Movement, StockRights, Edit,Post, OnHand, Mass, Shipment,FreightBand,Stock,Limited, Line],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -175,15 +179,19 @@ fn a_preview_job_combines_a_nested_fold_with_the_drafted_reduction() -> Result<(
                 Ok(grams / 50)
             })
             .bind_recipe::<Stock>(|c, &id| {
-                let Reduced::Complete(total) =
-                    c.reduction::<OnHand>(&worth_query_decl::GroupRef::<ByBin>::new(id, (7,)))?
+                let Reduced::Complete(total) = c.reduction::<OnHand>(
+                    &worth_query_decl::lowering::GroupRef::<ByBin>::new(id, (7,)),
+                )?
                 else {
                     return Err(worth_query_host::Error::not_found_entity(id.id()).into());
                 };
                 Ok(total.total().unwrap().1.try_into().unwrap())
             })
             .bind_recipe::<Limited>(|c, &id| {
-                c.reduction::<OnHand>(&worth_query_decl::GroupRef::<ByBin>::new(id, (7,)))?;
+                c.reduction::<OnHand>(&worth_query_decl::lowering::GroupRef::<ByBin>::new(
+                    id,
+                    (7,),
+                ))?;
                 Ok(0)
             })
             .bind_recipe::<Shipment>(|c, Parcel { item, owner }| {

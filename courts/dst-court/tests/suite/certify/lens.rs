@@ -19,7 +19,8 @@ mod field_history;
 use std::collections::BTreeMap;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
-use worth_query_decl::{Declares, Entity, FieldRef, Query, Timestamp, WorthQuery};
+use worth_query_decl::lowering::{Declares, Entity, FieldRef, Query, WorthQuery};
+use worth_query_decl::Timestamp;
 use worth_query_host::{
     Aggregate, DisclosedEntity, Error, Live, Pace, Session, SnapshotRead, TickSpan,
 };

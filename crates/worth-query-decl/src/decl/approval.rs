@@ -3,8 +3,11 @@
 use worth_authz::{AbilityId, Bypass, QuorumExpr, RuleId};
 use worth_id::ScopeKey;
 
+use crate::decl::EntityDecl;
+use crate::decl::WorthEntity;
+use crate::field::FieldType;
 use crate::names::name_digest;
-use crate::{decl::EntityDecl, FieldRef, FieldType, WorthEntity};
+use crate::row::FieldRef;
 
 /// When an approval rule applies.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

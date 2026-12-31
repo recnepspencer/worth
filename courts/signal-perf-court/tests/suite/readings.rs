@@ -19,12 +19,14 @@ pub struct Item {
 #[worth(name = "meter.resize", writes(Item))]
 pub struct Resize {}
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="meter.measure", question=worth_query_decl::EntityRef<Item>, output=i64, reads(Item::SIZE))]
+#[worth(name="meter.measure", question=worth_query_decl::EntityRef<Item>, output=i64, reads(Item::SIZE), memo = none)]
 pub struct Measure;
 worth_program! {
  pub struct Meter;
- name:"meter",entities:[Item],actions:[Resize],recipes: [Measure],
- authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+ name:"meter",
+
+    declare: [Item, Resize, Measure],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 #[test]

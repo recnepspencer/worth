@@ -12,7 +12,7 @@ use worth_home::ReplicaStatus;
 use worth_id::HomeId;
 use worth_relational::MAIN;
 use worth_store::ReplicaPoint;
-pub type ReplicaRow = Option<Vec<Option<Option<worth_query_decl::Value>>>>;
+pub type ReplicaRow = Option<Vec<Option<Option<worth_value::Value>>>>;
 use std::{marker::PhantomData, sync::Arc};
 use worth_home::Replica;
 use worth_id::{derive, Domain};

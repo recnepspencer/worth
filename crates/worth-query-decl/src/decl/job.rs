@@ -1,5 +1,6 @@
 //! The one platform-owned record schema. Job transitions live in worth-jobs.
-use crate::{InlineBytes, Timestamp, WorthRecord};
+use crate::{InlineBytes, Timestamp};
+use worth_macros::WorthRecord;
 
 /// One job, as the home keeps it. List it among the program's records.
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]

@@ -10,7 +10,8 @@ use crate::{
 };
 use std::collections::BTreeMap;
 use worth_id::EntityId;
-use worth_query_decl::{Declares, Index, IndexProbe, SettledRef, WorthIndex, WorthSettledRow};
+use worth_query_decl::lowering::RawIndexProbe;
+use worth_query_decl::lowering::{Declares, Index, SettledRef, WorthIndex, WorthSettledRow};
 
 /// Replace the coverage list and apply the changed rows by identity.
 // v2-guard: plain-data
@@ -42,7 +43,7 @@ impl<P> Session<P> {
     #[inline]
     pub(crate) fn live_settled_inner<I: WorthIndex<On: WorthSettledRow>>(
         &self,
-        probe: IndexProbe,
+        probe: RawIndexProbe,
         pace: Pace,
     ) -> Result<LiveSettled<I::On>, Error>
     where
@@ -55,7 +56,7 @@ impl<P> Session<P> {
 impl crate::session::SessionCore {
     fn live_settled<I: WorthIndex<On: WorthSettledRow>>(
         &self,
-        probe: IndexProbe,
+        probe: RawIndexProbe,
         pace: Pace,
     ) -> Result<LiveSettled<I::On>, Error> {
         self.core.require_open()?;

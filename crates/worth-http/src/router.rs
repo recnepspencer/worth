@@ -22,7 +22,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 use worth_id::Domain;
-use worth_query_decl::{Declares, Derivation, WorthAction, WorthProgram, WorthQuery};
+use worth_query_decl::lowering::{Declares, Derivation, WorthAction, WorthQuery};
+use worth_query_decl::WorthProgram;
 use worth_query_host::{Acted, Draft, Pace, Run, RunKey, Session, SnapshotRead};
 
 type Read<P> = dyn Fn(&Session<P>, PageRequest) -> Result<(Value, String), Error> + Send + Sync;
@@ -49,7 +50,7 @@ pub(crate) struct Query<P> {
 impl<P: WorthProgram> Query<P> {
     fn page<Q: WorthQuery, C: QueryCodec<Q>>(pace: Pace) -> Self
     where
-        P: Declares<worth_query_decl::Query, Q>,
+        P: Declares<worth_query_decl::lowering::Query, Q>,
     {
         let projection = codec::projection::<Q, C>();
         let read = |session: &Session<P>, request: PageRequest| {
@@ -134,7 +135,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         path: &'static str,
     ) -> Result<(), Error>
     where
-        P: Declares<worth_query_decl::Query, Q>,
+        P: Declares<worth_query_decl::lowering::Query, Q>,
     {
         self.paced_query::<Q, C>(path, Pace::immediate())
     }
@@ -145,7 +146,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         pace: Pace,
     ) -> Result<(), Error>
     where
-        P: Declares<worth_query_decl::Query, Q>,
+        P: Declares<worth_query_decl::lowering::Query, Q>,
     {
         self.insert(
             path,
@@ -160,7 +161,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         pace: Pace,
     ) -> Result<(), Error>
     where
-        P: Declares<worth_query_decl::Query, Q>,
+        P: Declares<worth_query_decl::lowering::Query, Q>,
     {
         let subscribe: Box<Subscribe<P>> = Box::new(move |controller, params, dirty| {
             let live = C::group(controller.live(codec::decode::<Q, C>(params)?, pace)?);
@@ -183,7 +184,8 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
 
     /// An unconditional action rejects every If-Match.
     pub fn action<
-        A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow,
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+            + worth_query_decl::lowering::WorthRow,
         C: ActionCodec<A>,
     >(
         &mut self,
@@ -191,7 +193,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         handler: impl Fn(&mut Draft<'_, P, A>, &A) -> Result<C::Output, Error> + Send + Sync + 'static,
     ) -> Result<(), Error>
     where
-        P: Declares<worth_query_decl::Action, A>,
+        P: Declares<worth_query_decl::lowering::Action, A>,
     {
         self.mount::<A, C>(path, handler, |_, _| Err(Error::Precondition))
     }
@@ -200,7 +202,8 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     /// joins table and authorization reads to the commit fence. Replays
     /// bypass the closure, preserving the original successful precondition.
     pub fn conditional_action<
-        A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow,
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+            + worth_query_decl::lowering::WorthRow,
         C: ActionCodec<A>,
         Q: WorthQuery,
         D: QueryCodec<Q>,
@@ -211,7 +214,8 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         handler: impl Fn(&mut Draft<'_, P, A>, &A) -> Result<C::Output, Error> + Send + Sync + 'static,
     ) -> Result<(), Error>
     where
-        P: Declares<worth_query_decl::Action, A> + Declares<worth_query_decl::Query, Q>,
+        P: Declares<worth_query_decl::lowering::Action, A>
+            + Declares<worth_query_decl::lowering::Query, Q>,
     {
         self.mount::<A, C>(path, handler, move |draft, input| {
             let page = draft.query(query(input))?;
@@ -220,7 +224,8 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     }
 
     fn mount<
-        A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow,
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+            + worth_query_decl::lowering::WorthRow,
         C: ActionCodec<A>,
     >(
         &mut self,
@@ -229,7 +234,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         validator: impl Fn(&mut Draft<'_, P, A>, &A) -> Result<String, Error> + Send + Sync + 'static,
     ) -> Result<(), Error>
     where
-        P: Declares<worth_query_decl::Action, A>,
+        P: Declares<worth_query_decl::lowering::Action, A>,
     {
         let shape = ActionShape::of::<A, C>()?;
         let write: Box<Write<P>> = Box::new(move |session, action, shape| {
@@ -307,7 +312,10 @@ pub(crate) fn acted_error<T>(outcome: Acted<T>) -> Result<Option<T>, Error> {
 }
 
 impl Action {
-    fn run<A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow>(
+    fn run<
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+            + worth_query_decl::lowering::WorthRow,
+    >(
         &self,
         caller: worth_query_decl::EntityId,
         subject: worth_query_decl::EntityId,

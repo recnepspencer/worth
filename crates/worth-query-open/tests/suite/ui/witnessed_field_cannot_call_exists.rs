@@ -1,4 +1,5 @@
 use worth_query_decl::*;
+use worth_query_decl::lowering::*;
 use worth_query_open::ProducerReads;
 
 #[derive(WorthEntity)]
@@ -8,7 +9,7 @@ pub struct Block {
     pub cost: i64,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "floor.areas", on = Block, spatial(area))]
 pub struct Areas;
 
@@ -52,7 +53,7 @@ pub struct Step {
 #[worth(name = "floor.inner", from = Step, to = Block, max_out = 1)]
 pub struct Inner {}
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "floor.steps", on = Step, ordered(parent))]
 pub struct Steps;
 

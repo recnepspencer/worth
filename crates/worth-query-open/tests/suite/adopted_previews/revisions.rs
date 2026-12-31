@@ -4,7 +4,10 @@
 use super::*;
 
 /// What runs for the total under `P`, once `Mill` landed and adopted it.
-fn after_reopening_as<P: Floor>() -> Vec<usize> {
+fn after_reopening_as<P: Floor>() -> Vec<usize>
+where
+    P::Parts: worth_query_open::InstallParts<P>,
+{
     let w = World::new();
     let (total, _) = merged(&w);
     assert_eq!(w.read(), (total, vec![]));

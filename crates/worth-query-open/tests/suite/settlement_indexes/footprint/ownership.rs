@@ -32,11 +32,11 @@ pub struct Spans;
 worth_program! {
     pub struct Links;
     name:"links.program",
-    entities:[Track,Booking,Span,Marker],
-    relations:[Located,Targets,Predecessor],
-    actions:[Edit],
-    queries:[Spans],
-    producers:[Build,Count,Prefix],
+
+
+
+
+    declare: [Track,Booking,Span,Marker, Build,Count,Prefix, Edit, Spans, Located,Targets,Predecessor],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -1,0 +1,5 @@
+error: a topological rank requires `along`
+ --> tests/suite/ui/invalid_field_rank.rs:6:13
+  |
+6 |     #[worth(rank(group = Membership))]
+  |             ^^^^

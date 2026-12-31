@@ -2,7 +2,8 @@
 //! at the revision shown before checking divergence from the fork.
 
 use crate::Error;
-use worth_query_decl::{Action, Declares, Latest, Reviewed, WorthAction, WorthEmptyAction};
+use worth_query_decl::lowering::{Action, Declares, Latest, Reviewed, WorthAction};
+use worth_query_decl::WorthEmptyAction;
 use worth_query_host::{Acted, Draft, ReviewedHead, Run, Session};
 
 /// Dispatch the configured admission mode through the action's declared

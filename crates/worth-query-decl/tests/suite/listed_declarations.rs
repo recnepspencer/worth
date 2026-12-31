@@ -3,12 +3,15 @@
 //! home opens on it.
 
 use std::sync::Arc;
+use worth_query_decl::lowering::{
+    ChangedKey, Declares, Effect, Entity, Producer, Rule, WorthEntity, WorthInvariant,
+    WorthProducer,
+};
 use worth_query_decl::{
     __macro::Listing, __macro::Member, lowering::Behind, lowering::EffectDecl, lowering::FaceOf,
     lowering::ProducerDecl, lowering::ProgramParts, lowering::ProgramScope, worth_program,
-    BranchAuthorization, ChangedKey, Declares, Effect, Entity, EntityRef, Error, Producer,
-    ProgramDecl, RebacPolicy, Rule, Scope, ScopeRows, Violation, WorthBinaryValue, WorthEntity,
-    WorthInvariant, WorthProducer, WorthProgram, WorthRecord,
+    BranchAuthorization, EntityRef, Error, ProgramDecl, RebacPolicy, Scope, ScopeRows, Violation,
+    WorthBinaryValue, WorthEntity, WorthProgram, WorthRecord,
 };
 
 #[derive(WorthEntity)]
@@ -20,6 +23,12 @@ pub struct Body {
 macro_rules! rules {
     ($($vis:vis $rule:ident on $entity:ident as $name:literal;)*) => {$(
         $vis struct $rule;
+        impl ::worth_query_decl::__macro::WorthDeclaration for $rule {
+            type Kind = ::worth_query_decl::lowering::Rule;
+            type Binding = ::worth_query_decl::__macro::ManualBound;
+            const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+                ::worth_query_decl::__macro::ProgramEntry::Rule(::worth_query_decl::lowering::RuleDecl::of::<Self>());
+        }
         impl WorthInvariant for $rule {
             const NAME: &'static str = $name;
             type Entity = $entity;
@@ -53,6 +62,12 @@ mod private {
 use private::{Draft, Drafted};
 
 pub struct Exported;
+impl ::worth_query_decl::__macro::WorthDeclaration for Exported {
+    type Kind = ::worth_query_decl::lowering::Effect;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Effect(EffectDecl::of::<Self>());
+}
 
 /// The same persisted row as [`Body`], under another type.
 #[derive(WorthEntity)]
@@ -66,15 +81,23 @@ pub struct Shadow {
 macro_rules! producers {
     ($($producer:ident of $output:ty, declared of $declared:ty;)*) => {$(
         pub struct $producer;
-        impl worth_query_decl::WorthRecipe for $producer {
+        impl ::worth_query_decl::__macro::WorthDeclaration for $producer {
+            type Kind = ::worth_query_decl::lowering::Producer;
+            type Binding = ::worth_query_decl::__macro::ManualBound;
+            const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+                ::worth_query_decl::__macro::ProgramEntry::Producer(
+                    <Self as ::worth_query_decl::lowering::WorthProducer>::PRODUCER,
+                );
+        }
+        impl worth_query_decl::lowering::WorthRecipe for $producer {
             type Question = EntityRef<Body>;
         }
         impl WorthProducer for $producer {
-            type Refusal = worth_query_decl::NoRefusal;
+            type Refusal = worth_query_decl::lowering::NoRefusal;
             type Output = $output;
             const PRODUCER: ProducerDecl =
                 ProducerDecl::new::<$declared>("cell.area", 1)
-                    .question::<EntityRef<Body>>().reads(&[worth_query_decl::Read::Field(Body::VOLUME.id())]);
+                    .question::<EntityRef<Body>>().reads(&[worth_query_decl::lowering::Read::Field(Body::VOLUME.id())]);
         }
     )*};
 }
@@ -88,10 +111,10 @@ producers! {
 worth_program! {
     pub struct Cells;
     name: "cells",
-    entities: [Body, Draft],
-    recipes: [Area],
-    rules: [Closed, Drafted],
-    effects: [Exported],
+
+
+
+    declare: [Body, Draft, Closed, Drafted, Exported, Area],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -109,22 +132,23 @@ mod kept {
         pub(crate) struct Whole;
         name: "cells",
         version: 3,
-        entities: [Body],
-        records: [Tally],
-        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+
+
+    declare: [Body, Tally],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 }
 
 worth_program! {
     pub struct Face;
     face_of: kept::Whole,
-    entities: [Body],
+    declare: [Body],
 }
 
 worth_program! {
     pub struct Overstated;
     face_of: kept::Whole,
-    entities: [Body, Draft],
+    declare: [Body, Draft],
 }
 
 macro_rules! hand_written {
@@ -151,9 +175,10 @@ macro_rules! producing {
         worth_program! {
             struct $program;
             name: "cells",
-            entities: [Body],
-            recipes: [$producer],
-            authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+
+
+    declare: [Body, $producer],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
         }
     )*};
 }
@@ -172,7 +197,7 @@ const BODY: ProgramParts = ProgramParts::new().entities(&[Body::ENTITY]);
 hand_written! {
     Empty: ProgramParts::new(), <Cells as ProgramScope>::Declared;
     RuleLeftOut: BODY, Listings<Listing<Entity, Body>, Listing<Rule, Closed>>;
-    RuleReplaced: BODY.rules(&[worth_query_decl::RuleDecl::of::<Unchecked>()]),
+    RuleReplaced: BODY.rules(&[worth_query_decl::lowering::RuleDecl::of::<Unchecked>()]),
         Listings<Listing<Entity, Body>, Listing<Rule, Closed>>;
     EffectLeftOut: BODY, Listings<Listing<Entity, Body>, Listing<Effect, Exported>>;
     EffectReplaced: BODY.effects(&[EffectDecl::of::<Closed>()]),

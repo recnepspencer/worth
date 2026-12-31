@@ -5,10 +5,8 @@ use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use worth_query_decl::{
-    lowering::RefusalOf, FamilyAnswer, FamilyPart, PartKey, ProgramDecl, WorthAnswer,
-    WorthBinaryValue,
-};
+use worth_query_decl::lowering::{FamilyAnswer, FamilyPart, PartKey, WorthAnswer};
+use worth_query_decl::{lowering::RefusalOf, ProgramDecl, WorthBinaryValue};
 use worth_store::{BlobId, BlobStore};
 use worth_value::{decode_admitted, BlobRef, DecodeBudget};
 
@@ -117,7 +115,7 @@ impl AnswerChecks {
     pub fn register<A: WorthAnswer>(
         &mut self,
         check: impl Fn(
-                &worth_query_decl::QuestionOf<A>,
+                &worth_query_decl::lowering::QuestionOf<A>,
                 &A::Value,
                 &UploadedParts<'_, A>,
                 &Work,
@@ -219,7 +217,7 @@ impl<A: WorthAnswer> Supplying<A> {
         self.asking.question.as_bytes()
     }
 
-    pub fn decode_question(&self) -> Result<worth_query_decl::QuestionOf<A>, Error> {
+    pub fn decode_question(&self) -> Result<worth_query_decl::lowering::QuestionOf<A>, Error> {
         Ok(decode_admitted(self.question(), DecodeBudget::STORED)?)
     }
 }

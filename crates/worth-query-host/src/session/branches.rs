@@ -63,6 +63,8 @@ impl<'s, P> SessionBranches<'s, P> {
         }
     }
     /// Apply to the next preview, merge, or ref transaction on this handle.
+    /// For staged conflict reviews, [`Self::review`] carries `intent` into the
+    /// review while `proof` is passed at [`ConflictReview::commit`](crate::ConflictReview::commit).
     #[must_use]
     pub fn governed(
         mut self,

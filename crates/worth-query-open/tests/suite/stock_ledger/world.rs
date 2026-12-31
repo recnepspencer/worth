@@ -90,8 +90,10 @@ pub struct Postings;
 pub struct Lots;
 worth_program! {
     pub struct Ledger;
-    name:"stock.home", entities:[Book,ReceiptRow,Issue,Lot,Posting,Allocation], relations:[Debit,Reserved,Assigned],naming:[LotNames],
-    producers:[Receive,Post], actions:[Edit],queries:[Postings,Lots],
+    name:"stock.home",
+
+
+    declare: [Book,ReceiptRow,Issue,Lot,Posting,Allocation, Receive,Post, Edit, LotNames, Postings,Lots, Debit,Reserved,Assigned],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 pub fn open(disk: &RamDisk, config: HomeConfig, calls: &Arc<AtomicUsize>) -> Home<Ledger> {

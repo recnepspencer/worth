@@ -12,11 +12,12 @@ mod suite {
         clearance, install_assembly, AssemblyPart, AssemblyRead, Clearance, Quote, Seat,
     };
     use cad_model::{diameter, install_model, Body, ByRadius, Diameter, ModelPart, PositiveRadius};
+    use worth_query_decl::lowering::Disclosed;
+    use worth_query_decl::lowering::{Action, Declares};
     use worth_query_decl::{
-        worth_program, Action, BranchAuthorization, Declares, EntityRef, RebacPolicy, Value,
-        WorthAction, WorthProgram,
+        worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProgram,
     };
-    use worth_query_decl::{Ability, Disclosed, IndexProbe, Rights, ScopeKey, Timestamp};
+    use worth_query_decl::{Ability, Rights, ScopeKey, Timestamp};
     use worth_query_host::{
         Draft, Error, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN,
     };
@@ -33,19 +34,20 @@ mod suite {
         pub struct ComposedCadApp;
         name: "cad.app",
         parts: [ModelPart, AssemblyPart],
-        actions: [Edit],
-        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+
+
+    declare: [Edit],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 
     worth_program! {
         pub struct FlatCadApp;
         name: "cad.app",
-        entities: [Body, Seat],
-        indexes: [ByRadius],
-        rules: [PositiveRadius],
-        producers: [Diameter, Clearance], recipes: [Quote],
-        actions: [Edit],
-        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+
+
+
+    declare: [PositiveRadius, ByRadius, Body, Seat, Diameter, Clearance, Edit, Quote],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 
     fn config() -> HomeConfig {
@@ -212,11 +214,7 @@ mod suite {
             assert_eq!(outputs, (Some(diameter), Some(clearance)));
             let hits = model.by_radius(radius)?;
             let reference = flat
-                .probe::<ByRadius>(&IndexProbe::Successor {
-                    key: vec![Value::Int(radius)],
-                    inclusive: true,
-                    upper: Some(vec![Value::Int(radius)]),
-                })?
+                .probe::<ByRadius>(worth_query_ops::OrderedProbe::Exact(radius))?
                 .iter()
                 .map(|row| row.id())
                 .collect::<Result<Vec<_>, _>>()?;

@@ -1,6 +1,7 @@
 //! Compare the same probes and keyed rows against strict serial execution.
 use super::*;
-use worth_query_decl::{lowering::Emits, Action, Declares, Entity, Producer, WorthProgram};
+use worth_query_decl::lowering::{Action, Declares, Entity, Producer};
+use worth_query_decl::{lowering::Emits, WorthProgram};
 use worth_query_host::SnapshotRead;
 use worth_query_open::{ProducerReads, ProducerStop, RowSet};
 use worth_query_ops::OpsCommittedExt;
@@ -18,10 +19,10 @@ pub struct Reserve;
 worth_program! {
     pub struct Schedule;
     name:"schedule.spans",
-    entities:[Track,Booking,Span],
-    indexes:[Areas],
-    actions:[Edit],
-    producers:[ResolveArea,Reserve],
+
+
+
+    declare: [Areas, Track,Booking,Span, ResolveArea,Reserve, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -58,10 +59,7 @@ pub(super) fn reserve<
     let mut label = r.read_field(id, Booking::END)? as u64;
     let rank = r.rank()?.unwrap();
     calls.lock().unwrap().push((rank, area.min()[0] as i64));
-    for hit in r
-        .earlier()
-        .probe::<Areas>(track, &IndexProbe::overlapping(area).unwrap())?
-    {
+    for hit in r.earlier().probe::<Areas>(track, area)? {
         label += r.read_field(hit, Span::LABEL)?;
     }
     rows.put(
@@ -162,7 +160,7 @@ where
         + Declares<Entity, Track>
         + Declares<Entity, Booking>
         + Declares<Action, Edit>,
-    W: worth_query_decl::SettledProducer<Subject = Booking, Output = u64>,
+    W: worth_query_decl::lowering::SettledProducer<Subject = Booking, Output = u64>,
 {
     let disk = RamDisk::new();
     let calls = Visits::default();

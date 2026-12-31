@@ -19,7 +19,7 @@ pub struct Block {
     pub area: SpatialBox<3>,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "layout.areas", on = Block, spatial(area))]
 pub struct Areas;
 
@@ -36,7 +36,7 @@ pub struct Overlap {
 pub struct Find;
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "layout.count", question = EntityRef<Block>, output = u64, reads(Overlap::LEFT))]
+#[worth(name = "layout.count", question = EntityRef<Block>, output = u64, reads(Overlap::LEFT), memo = none)]
 pub struct Count;
 
 #[derive(WorthAction)]
@@ -45,8 +45,10 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Layout;
-    name: "layout.program", entities: [Recipe, Block], indexes: [Areas],
-    settled: [Overlap], pair_producers: [Find], recipes: [Count], actions: [Edit],
+    name: "layout.program",
+
+
+    declare: [Find, Areas, Recipe, Block, Overlap, Edit, Count],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

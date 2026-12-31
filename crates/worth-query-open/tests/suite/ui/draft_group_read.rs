@@ -1,6 +1,6 @@
+use worth_query_decl::lowering::WorthAction;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
-    WorthManagedIndex,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthIndex,
 };
 use worth_query_host::{Draft, Error};
 
@@ -32,13 +32,20 @@ pub struct Pockets;
 #[worth(name="bank.by_pocket", group=Pockets,leaf(Allocation::AMOUNT),summary=worth_query_decl::ExactSum<i64>)]
 pub struct ByPocket;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "bank.credit", on = Account, ordered(credit_limit))]
 pub struct ByCreditLimit;
 
 pub struct Inspect;
+impl worth_query_decl::__macro::WorthDeclaration for Inspect {
+    type Kind = worth_query_decl::lowering::Action;
+    type Binding = worth_query_decl::__macro::ManualBound;
+    const ENTRY: worth_query_decl::__macro::ProgramEntry =
+        worth_query_decl::__macro::ProgramEntry::Action(<Self as WorthAction>::ACTION);
+}
 impl WorthAction for Inspect {
-    type Basis = worth_query_decl::Latest;
+    type Basis = worth_query_decl::lowering::Latest;
+    type Subject = worth_query_decl::EntityId;
     const ACTION: worth_query_decl::lowering::ActionDecl =
         worth_query_decl::lowering::ActionDecl::new("bank.inspect", 1);
 }
@@ -46,10 +53,10 @@ impl WorthAction for Inspect {
 worth_program! {
     pub struct Bank;
     name: "bank",
-    entities: [Account, Customer, Allocation],
-    indexes: [ByCreditLimit],
-    reductions: [ByPocket],
-    actions: [Inspect],
+
+
+
+    declare: [ByCreditLimit, Account, Customer, Allocation, Inspect, ByPocket],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -58,7 +65,10 @@ pub fn inspect(
     owner: EntityRef<Account>,
 ) -> Result<worth_query_ops::SignedTotal, Error> {
     use worth_query_ops::OpsDraftAdvancedExt;
-    draft.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner, (7,)))
+    draft.staged_total::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(
+        owner,
+        (7,),
+    ))
 }
 
 fn main() {}

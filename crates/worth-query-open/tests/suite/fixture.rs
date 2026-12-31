@@ -4,12 +4,13 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
 
+use worth_query_decl::lowering::{ChangedKey, InvariantScope, WorthInvariant, Writes};
+use worth_query_decl::AuthChallengePolicy;
 use worth_query_decl::{
-    lowering::Reads, lowering::WritesField, worth_program, AuthChallengePolicy, BlobField,
-    BoundedString, BranchAuthorization, ChangedKey, Counter, EntityRef, InvariantScope,
-    ProducerRefusal, RebacPolicy, Scope, ScopeKey, ScopeRows, SecretField, SpatialBox, Timestamp,
-    Violation, WorthAction, WorthBinaryValue, WorthBranch, WorthEntity, WorthInvariant,
-    WorthManagedIndex, WorthMultikeyIndex, WorthQuery, WorthRecord, WorthRelation, Writes,
+    lowering::Reads, lowering::WritesField, worth_program, BlobField, BoundedString,
+    BranchAuthorization, Counter, EntityRef, ProducerRefusal, RebacPolicy, Scope, ScopeKey,
+    ScopeRows, SecretField, SpatialBox, Timestamp, Violation, WorthAction, WorthBinaryValue,
+    WorthBranch, WorthEntity, WorthIndex, WorthQuery, WorthRecord, WorthRelation,
 };
 use worth_query_host::{GrantTarget, Home, HomeId, Session};
 use worth_query_open::{
@@ -101,11 +102,11 @@ pub struct Region {
     pub tags: BTreeSet<BoundedString<16>>,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "cad.regions_by_area", on = Region, spatial(area))]
 pub struct RegionsByArea;
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "cad.regions_by_tag", on = Region, each(tags))]
 pub struct RegionsByTag;
 
@@ -179,17 +180,25 @@ pub struct Costly {
     pub at_least: i64,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "cad.parts_by_x", on = Part, ordered(x))]
 pub struct ByX;
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "cad.part_notes", on = Part, bm25(notes))]
 pub struct PartNotes;
 
 /// The holes of one part are at most 100 deep in total.
 pub struct DrillBudget;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for DrillBudget {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for DrillBudget {
     const NAME: &'static str = "cad.drill_budget";
     type Entity = Hole;
@@ -214,6 +223,14 @@ impl WorthInvariant for DrillBudget {
 /// partition check reads lies in that partition.
 pub struct TwoVaultsPerScope;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for TwoVaultsPerScope {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for TwoVaultsPerScope {
     const NAME: &'static str = "cad.two_vaults_per_scope";
     type Entity = Vault;
@@ -240,6 +257,14 @@ impl WorthInvariant for TwoVaultsPerScope {
 /// At most three vaults in the whole table.
 pub struct VaultCeiling;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for VaultCeiling {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for VaultCeiling {
     const NAME: &'static str = "cad.vault_ceiling";
     type Entity = Vault;
@@ -317,15 +342,11 @@ worth_program! {
     pub struct Cad;
     name: "cad.core",
     version: 1,
-    entities: [Part, Hole, Vault, Region, Mount, Supplier, Order],
-    records: [Drafted, Released, Unit],
-    relations: [Attached, Holds],
-    queries: [PartsAtX, PartsByName, Costly],
-    indexes: [ByX, PartNotes, RegionsByArea, RegionsByTag],
-    rules: [DrillBudget, TwoVaultsPerScope, VaultCeiling],
-    actions: [Edit, ApplyBatch, Retag, Stray, Invoice],
-    recipes: [PartCount, PartAudit, Screening],
-    branches: [Release],
+
+
+
+
+    declare: [DrillBudget, TwoVaultsPerScope, VaultCeiling, Release, ByX, PartNotes, RegionsByArea, RegionsByTag, Part, Hole, Vault, Region, Mount, Supplier, Order, Edit, ApplyBatch, Retag, Stray, Invoice, Drafted, Released, Unit, PartsAtX, PartsByName, Costly, PartCount, PartAudit, Screening, Attached, Holds],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

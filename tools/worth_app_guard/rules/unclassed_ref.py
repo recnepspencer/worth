@@ -45,7 +45,7 @@ def check(app: App):
                 if not parts or not any(entity_ref.finditer(s, r"\s*<", at + parts.start(3), offset)):
                     continue
                 attrs, name, ty = parts.groups()
-                if re.search(r"\b(?:link|weak_ref)\s*=", attrs):
+                if re.search(r"\b(?:link|weak_ref)\s*=|\bfk\s*\(", attrs):
                     continue
                 # WorthSchema supplies the posture for the bare answer
                 # subject and the one direct reference to a part's answer.

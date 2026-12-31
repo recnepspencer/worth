@@ -1,7 +1,7 @@
 //! Zero-cost nominal handles to declarations: an entity reference, an index
 //! or a relation is typed by the declaration it names, so handles of
 //! different tables, indexes or relations never mix. Field handles live with
-//! the row shapes they address ([`crate::FieldRef`]).
+//! the row shapes they address ([`crate::row::FieldRef`]).
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -14,10 +14,11 @@ use worth_value::{
     ValueKind, WorthBinaryValue,
 };
 
+use crate::decl::WorthEntity;
+use crate::decl::WorthQuestion;
+use crate::decl::WorthRelation;
 use crate::field::{__DerivedFieldMarker, kind_mismatch, FieldShape, FieldType};
-use crate::{
-    decl::IdentifiableRelation, Error, WorthEntity, WorthIndex, WorthQuestion, WorthRelation,
-};
+use crate::{decl::IdentifiableRelation, Error};
 
 /// A reference to one row of entity `E`. It is exactly an [`EntityId`] at
 /// run time, and it is admitted only for ids of `E`'s table.
@@ -204,10 +205,12 @@ impl<E> __DerivedFieldMarker for EntityRef<E> {
     const CONTENT: crate::field::__DerivedLayout =
         crate::field::__DerivedLayout::new(worth_value::References::Entities);
 }
+impl<E: WorthEntity> crate::probe::KeyDomain for EntityRef<E> {}
 impl<E: WorthEntity> FieldType for EntityRef<E> {
     const REFERENCE_TARGET: Option<std::any::TypeId> = Some(std::any::TypeId::of::<E>());
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Entity)
         .keyed()
+        .key_domain()
         .referencing(E::ROW_NAME);
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 
@@ -225,7 +228,7 @@ impl<E: WorthEntity> FieldType for EntityRef<E> {
 
 /// A principal's id held in a field: who submitted, reviewed or owns a
 /// row, as the row's own data, disclosed by the field's policy like any
-/// other. A [`WorthGate`](crate::WorthGate) compares it with the
+/// other. A [`WorthGate`](crate::invariant::WorthGate) compares it with the
 /// [`Landing::actor`](crate::Landing::actor) moving the ref, so a rule
 /// such as "an approver is not the submitter" never reads a commit log.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -271,8 +274,9 @@ impl __DerivedFieldMarker for Principal {
     const CONTENT: crate::field::__DerivedLayout =
         crate::field::__DerivedLayout::new(worth_value::References::None);
 }
+impl crate::probe::KeyDomain for Principal {}
 impl FieldType for Principal {
-    const SHAPE: FieldShape = FieldShape::stored(ValueKind::Entity).keyed();
+    const SHAPE: FieldShape = FieldShape::stored(ValueKind::Entity).keyed().key_domain();
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 
     fn to_value(self) -> Result<Value, Error> {
@@ -287,58 +291,25 @@ impl FieldType for Principal {
     }
 }
 
-/// Generates the zero-sized handle types, which name a declaration by type.
-macro_rules! zero_sized_handle {
-    ($($(#[$doc:meta])* $name:ident<$param:ident: $bound:ident> => $const:ident;)*) => {$(
-        $(#[$doc])*
-        pub struct $name<$param>(PhantomData<fn() -> $param>);
-
-        impl<$param: $bound> $name<$param> {
-            pub const fn new() -> Self {
-                Self(PhantomData)
-            }
-
-            pub const fn name(self) -> &'static str {
-                $param::$const.name()
-            }
-        }
-
-        impl<$param: $bound> Default for $name<$param> {
-            fn default() -> Self {
-                Self::new()
-            }
-        }
-
-        impl<$param> Clone for $name<$param> {
-            fn clone(&self) -> Self {
-                *self
-            }
-        }
-
-        impl<$param> Copy for $name<$param> {}
-
-        impl<$param: $bound> fmt::Debug for $name<$param> {
-            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                write!(f, "{}({})", stringify!($name), self.name())
-            }
-        }
-    )*};
-}
-
-zero_sized_handle! {
-    /// The declared index `I`.
-    IndexRef<I: WorthIndex> => INDEX;
-    /// The declared relation `R`.
-    RelationRef<R: WorthRelation> => RELATION;
+/// The producer selected by an entity action's `approves` declaration.
+// v2-guard: law-trait
+pub trait Approves:
+    crate::decl::WorthAction<
+        Basis = crate::decl::Latest,
+        Subject = EntityRef<<Self::Case as crate::decl::WorthApprovalCase>::Subject>,
+    > + crate::row::WorthRow
+{
+    type Case: crate::decl::WorthApprovalCase;
 }
 
 impl crate::row::FieldDecl {
     #[doc(hidden)]
     pub const fn within<T: crate::decl::NameField, Link: FieldType>(index: usize) -> usize
     where
-        <T::Scheme as crate::WorthNamingScheme>::Target: crate::decl::ClassChild,
+        <T::Scheme as crate::decl::WorthNamingScheme>::Target: crate::decl::ClassChild,
     {
-        type Owner<S> = <<S as crate::WorthNamingScheme>::Target as crate::decl::ClassChild>::Owner;
+        type Owner<S> =
+            <<S as crate::decl::WorthNamingScheme>::Target as crate::decl::ClassChild>::Owner;
         assert!(
             Link::IDENTITY.identity_tag()
                 == crate::EntityRef::<Owner<T::Scheme>>::IDENTITY.identity_tag(),

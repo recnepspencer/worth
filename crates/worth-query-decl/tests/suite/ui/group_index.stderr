@@ -1,7 +1,15 @@
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/group_index.rs:2:46
+  |
+2 | use worth_query_decl::lowering::{WorthGroup, WorthEntity};
+  |                                              ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0080]: evaluation panicked: a group key must be non-optional
-  --> tests/suite/ui/group_index.rs:24:10
+  --> tests/suite/ui/group_index.rs:25:10
    |
-24 | #[derive(WorthGroup)]
+25 | #[derive(WorthGroup)]
    |          ^^^^^^^^^^ evaluation of `_::{constant#0}` failed inside this call
    |
 note: inside `FieldRef::<Allocation, Option<i64>, 2>::group_position`
@@ -15,10 +23,10 @@ note: inside `FieldRef::<Allocation, Option<i64>, 2>::group_position`
    |             ----------------------------------------------------------------- in this macro invocation
 
 error[E0080]: evaluation panicked: a group key must be non-optional
-  --> tests/suite/ui/group_index.rs:24:10
+  --> tests/suite/ui/group_index.rs:25:10
    |
-24 | #[derive(WorthGroup)]
-   |          ^^^^^^^^^^ evaluation of `<Pockets as worth_query_decl::WorthGroup>::Key::{constant#0}` failed inside this call
+25 | #[derive(WorthGroup)]
+   |          ^^^^^^^^^^ evaluation of `<Pockets as worth_query_decl::lowering::WorthGroup>::Key::{constant#0}` failed inside this call
    |
 note: inside `FieldRef::<Allocation, Option<i64>, 2>::group_position`
   --> $RUST/core/src/panic.rs
@@ -31,9 +39,9 @@ note: inside `FieldRef::<Allocation, Option<i64>, 2>::group_position`
    |             ----------------------------------------------------------------- in this macro invocation
 
 error[E0277]: the trait bound `ExactSum<i64>: ReductionLeaf<u64>` is not satisfied
-  --> tests/suite/ui/group_index.rs:29:75
+  --> tests/suite/ui/group_index.rs:30:75
    |
-29 | #[worth(name="bank.amount",group=Pockets,leaf(Allocation::AMOUNT),summary=worth_query_decl::ExactSum<i64>)]
+30 | #[worth(name="bank.amount",group=Pockets,leaf(Allocation::AMOUNT),summary=worth_query_decl::ExactSum<i64>)]
    |                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `ReductionLeaf<u64>` is not implemented for `ExactSum<i64>`
    |
 help: the trait `ReductionLeaf<u64>` is not implemented for `ExactSum<i64>`
@@ -43,16 +51,16 @@ help: the trait `ReductionLeaf<u64>` is not implemented for `ExactSum<i64>`
    | impl<U: WorthBinaryValue + 'static> ReductionLeaf<i64> for ExactSum<U> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: for that trait implementation, expected `i64`, found `u64`
-note: required by a bound in `worth_query_decl::WorthReduction::Summary`
+note: required by a bound in `worth_query_decl::lowering::WorthReduction::Summary`
   --> src/reduction.rs
    |
    |     type Summary: ReductionLeaf<Self::Input>;
    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `WorthReduction::Summary`
 
 error[E0277]: the trait bound `ExactSum<i64>: ReductionLeaf<u64>` is not satisfied
-  --> tests/suite/ui/group_index.rs:28:10
+  --> tests/suite/ui/group_index.rs:29:10
    |
-28 | #[derive(worth_query_decl::WorthReduction)]
+29 | #[derive(worth_query_decl::WorthReduction)]
    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `ReductionLeaf<u64>` is not implemented for `ExactSum<i64>`
    |
 help: the trait `ReductionLeaf<u64>` is not implemented for `ExactSum<i64>`
@@ -64,11 +72,17 @@ help: the trait `ReductionLeaf<u64>` is not implemented for `ExactSum<i64>`
    = help: for that trait implementation, expected `i64`, found `u64`
    = note: this error originates in the derive macro `worth_query_decl::WorthReduction` (in Nightly builds, run with -Z macro-backtrace for more info)
 
+warning: unused import: `WorthGroup`
+ --> tests/suite/ui/group_index.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthGroup, WorthEntity};
+  |                                  ^^^^^^^^^^
+
 error[E0080]: evaluation panicked: a group key must be non-optional
-  --> tests/suite/ui/group_index.rs:24:10
+  --> tests/suite/ui/group_index.rs:25:10
    |
-24 | #[derive(WorthGroup)]
-   |          ^^^^^^^^^^ evaluation of `<Pockets as worth_query_decl::WorthSubject>::GROUP` failed inside this call
+25 | #[derive(WorthGroup)]
+   |          ^^^^^^^^^^ evaluation of `<Pockets as worth_query_decl::lowering::WorthSubject>::GROUP` failed inside this call
    |
 note: inside `FieldRef::<Allocation, Option<i64>, 2>::group_position`
   --> $RUST/core/src/panic.rs
@@ -81,9 +95,9 @@ note: inside `FieldRef::<Allocation, Option<i64>, 2>::group_position`
    |             ----------------------------------------------------------------- in this macro invocation
 
 note: erroneous constant encountered
-  --> tests/suite/ui/group_index.rs:24:10
+  --> tests/suite/ui/group_index.rs:25:10
    |
-24 | #[derive(WorthGroup)]
+25 | #[derive(WorthGroup)]
    |          ^^^^^^^^^^
    |
    = note: this note originates in the derive macro `WorthGroup` (in Nightly builds, run with -Z macro-backtrace for more info)

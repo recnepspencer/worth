@@ -1,6 +1,7 @@
 //! Each program has one earlier reader so a refusal identifies its supplier.
 use super::*;
-use worth_query_decl::{Action, Declares, Entity, NoRefusal, WorthProgram};
+use worth_query_decl::lowering::{Action, Declares, Entity, NoRefusal};
+use worth_query_decl::WorthProgram;
 use worth_query_host::SnapshotRead;
 use worth_query_open::{ProducerReads, RowSet, Unproduced};
 
@@ -42,7 +43,7 @@ where
     Ok((session, ids))
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name="formula.starts",on=Piece,ordered(start))]
 pub struct PieceStarts;
 
@@ -57,18 +58,17 @@ macro_rules! earlier_probe {
             worth_program! {
                 struct $program;
                 name:"formula.earlier_layout",
-                entities:[Booking, Track, Piece],
-                indexes:[$index],
-                producers:[Place, Count],
-                actions:[Edit],
-                authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+
+
+    declare: [$index, Booking, Track, Piece, Place, Count, Edit],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
             }
             let home = worth_query_open::HomeBuilder::<$program>::new(RamMedia::new(&RamDisk::new()), config())
                 .bind_footprint(Booking::POSITION, 1, |r| Footprint::Keys(vec![r]))
                 .bind_row_producer::<Place>(emit)
                 .bind_producer::<Count>(|r, id| {
                     let owner = r.read_field(id, Booking::TRACK)?;
-                    Ok(r.earlier().probe::<$index>(owner, &IndexProbe::succ([Value::Int($after)]))?.len() as u64)
+                    Ok(r.earlier().probe::<$index>(owner, worth_query_ops::OrderedProbe::succ($after))?.len() as u64)
                 })
                 .open()?.0;
             let (s, ids) = seed(&home)?;
@@ -97,10 +97,9 @@ pub struct Total;
 worth_program! {
     pub struct ByOutput;
     name:"formula.by_output",
-    entities:[Booking, Track, Piece],
-    indexes:[Ends],
-    producers:[Place, Unit, Total],
-    actions:[Edit],
+
+
+    declare: [Ends, Booking, Track, Piece, Place, Unit, Total, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -123,7 +122,7 @@ fn earlier_outputs_on_pieces_with_an_unrelated_derived_bound() -> Result<(), Err
     let (s, _) = seed(&home)?;
     let pin = s.pin()?;
     let mut totals = Vec::new();
-    for piece in pin.probe::<Ends>(&IndexProbe::succ([Value::Int(4)]))? {
+    for piece in pin.probe::<Ends>(worth_query_ops::OrderedProbe::succ(4))? {
         totals.push(pin.output::<Total>(piece.id()?)?.unwrap());
     }
     totals.sort();

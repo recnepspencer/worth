@@ -8,7 +8,8 @@
 use std::collections::BTreeMap;
 
 use worth_id::EntityId;
-use worth_query_decl::{Declares, Entity, EntityRef, WorthEntity, WorthProjection, WorthRelation};
+use worth_query_decl::lowering::{Declares, Entity, WorthEntity, WorthProjection, WorthRelation};
+use worth_query_decl::EntityRef;
 use worth_relational::{EdgeDirection, ReadView, WalkLimit, Walked};
 
 use super::PinnedSnapshot;
@@ -190,7 +191,7 @@ impl crate::read::PinnedCore {
         })
     }
 
-    pub(crate) fn reaches<R: worth_query_decl::WorthReach>(
+    pub(crate) fn reaches<R: worth_query_decl::lowering::WorthReach>(
         &self,
         from: EntityRef<R::Over>,
         to: EntityRef<R::Over>,

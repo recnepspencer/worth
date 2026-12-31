@@ -1,4 +1,5 @@
-use worth_query_decl::{Declares, Entity, EntityRef, WorthEntity};
+use worth_query_decl::{EntityRef, WorthEntity};
+use worth_query_decl::lowering::{Declares, Entity, WorthEntity};
 use worth_query_host::{Error, PinnedSnapshot};
 use worth_query_ops::{FieldRevision, PinnedSnapshotOpsExt};
 

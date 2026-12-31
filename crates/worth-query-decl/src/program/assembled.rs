@@ -3,9 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use worth_authz::{
-    BranchAuthorization, BranchProtection, FieldPolicy, Rights, RowFilter, RowShape,
-};
+use worth_authz::{BranchProtection, FieldPolicy, Rights, RowFilter, RowShape};
 use worth_value::SchemaDescriptor;
 
 use super::assemble::{check_rows, Catalog};
@@ -104,6 +102,7 @@ impl ProgramDecl {
         check_classes(&catalog)?;
         super::assemble::check_topological_ranks(&catalog)?;
         super::references::check(&catalog)?;
+        super::outputs::check(&catalog)?;
         super::cohorts::check(&catalog)?;
         let mut expressions = Expressions::default();
         check_formulas(&catalog, &mut expressions)?;
@@ -186,10 +185,10 @@ impl ProgramDecl {
     }
 
     /// Requires one exact link watch per relation in this direction.
-    pub fn require_relation_coverage<E: crate::WorthEntity>(
+    pub fn require_relation_coverage<E: crate::decl::WorthEntity>(
         &self,
         direction: Direction,
-        watches: impl AsRef<[crate::Watch]>,
+        watches: impl AsRef<[crate::invariant::Watch]>,
     ) -> Result<(), Error> {
         self.check_coverage(&E::ENTITY, direction, watches.as_ref())
     }
@@ -198,7 +197,7 @@ impl ProgramDecl {
         &self,
         entity: &EntityDecl,
         direction: Direction,
-        watches: &[crate::Watch],
+        watches: &[crate::invariant::Watch],
     ) -> Result<(), Error> {
         let check = |e: &EntityDecl| {
             if self.entity(e.name()) == Some(e) {
@@ -339,13 +338,16 @@ impl ProgramDecl {
     /// `authorization` with the program's domain abilities declared and
     /// every relation's conflict-of-interest rule, so abilities and rules
     /// declared on the schema are decided like the policy's own.
-    pub fn governed(&self, authorization: &BranchAuthorization) -> BranchAuthorization {
+    pub fn governed(
+        &self,
+        authorization: &crate::authz::BranchAuthorization,
+    ) -> worth_authz::BranchAuthorization {
         let declared = authorization
             .policy()
             .clone()
             .with_abilities(self.abilities);
         let policy =
             (self.relations.iter()).fold(declared, |policy, relation| relation.govern(policy));
-        BranchAuthorization::all_from(policy)
+        worth_authz::BranchAuthorization::all_from(policy)
     }
 }

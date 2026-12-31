@@ -2,11 +2,12 @@
 use super::super::fixture::{clock, principal, EDITOR, HOME};
 use std::collections::BTreeSet;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, IndexProbe, RebacPolicy, SpatialBox, Value, WorthAction,
-    WorthEntity, WorthManagedIndex, WorthMultikeyIndex,
+    worth_program, BranchAuthorization, RebacPolicy, SpatialBox, WorthAction, WorthEntity,
+    WorthIndex,
 };
 use worth_query_host::{Acted, Error, Home, Run};
 use worth_query_open::{CursorKey, ExecutionRequestPolicy, HomeConfig, RamDisk, RamMedia};
+use worth_query_ops::SetProbe;
 
 #[derive(WorthEntity)]
 #[worth(name = "records.book")]
@@ -49,23 +50,23 @@ fn area(at: i32) -> SpatialBox<2> {
     SpatialBox::new([f64::from(at), 0.0], [f64::from(at) + 0.4, 1.0]).unwrap()
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "records.area", on = Entry, spatial(area))]
 pub struct ByArea;
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "records.tags", on = Entry, each(tags))]
 pub struct ByTag;
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "records.span", on = Entry, interval(number,end))]
 pub struct BySpan;
 
 worth_program! {
     pub struct Records;
     name: "records",
-    entities: [Book,Entry],
-    relations: [Link],
-    indexes: [ByArea,ByTag,BySpan],
-    actions: [Change],
+
+
+
+    declare: [ByArea,ByTag,BySpan, Book,Entry, Change, Link],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -129,8 +130,8 @@ fn adjacency_sees_own_writes_in_both_directions_and_marks_omissions() {
 #[test]
 fn predicates_use_prefix_membership_and_disclose_only_visible_hits() {
     use super::super::fixture::{grant, EDITED_ELSEWHERE};
+    use worth_query_decl::lowering::Disclosed;
     use worth_query_decl::Ability;
-    use worth_query_decl::Disclosed;
     use worth_query_host::GrantTarget;
     let home = open(&RamDisk::new());
     let actor = principal(&home, "writer", EDITOR);
@@ -157,7 +158,7 @@ fn predicates_use_prefix_membership_and_disclose_only_visible_hits() {
             d.edit_ordered(
                 &[()],
                 |v, _| {
-                    let hits = v.probe::<ByArea>(&IndexProbe::overlapping(area(2))?)?;
+                    let hits = v.probe::<ByArea>(area(2))?;
                     assert_eq!(hits.len(), 2);
                     assert_eq!(
                         hits.iter()
@@ -166,32 +167,11 @@ fn predicates_use_prefix_membership_and_disclose_only_visible_hits() {
                             .value(Entry::NOTE)?,
                         Disclosed::Withheld
                     );
-                    assert_eq!(
-                        v.probe::<BySpan>(&IndexProbe::Stab(Value::Int(8)))?[0].id()?,
-                        id
-                    );
-                    assert_eq!(
-                        v.probe::<ByTag>(&IndexProbe::Exact(Value::Int(3)))?[0].id()?,
-                        added
-                    );
-                    assert_eq!(
-                        v.probe::<ByTag>(&IndexProbe::All(vec![Value::Int(2), Value::Int(12)]))?
-                            .len(),
-                        1
-                    );
-                    assert_eq!(
-                        v.probe::<ByTag>(&IndexProbe::Any(vec![Value::Int(13), Value::Int(12)]))?
-                            .len(),
-                        2
-                    );
-                    assert_eq!(
-                        v.probe::<ByTag>(&IndexProbe::Range(Value::Int(2), Value::Int(3)))?
-                            .len(),
-                        2
-                    );
-                    assert!(matches!(
-                        v.probe::<ByArea>(&IndexProbe::Exact(Value::Int(0))),
-                        Err(ref e) if e.code() == "HOST_UNSUPPORTED"));
+                    assert_eq!(v.probe::<BySpan>(8)?[0].id()?, id);
+                    assert_eq!(v.probe::<ByTag>(SetProbe::Exact(3))?[0].id()?, added);
+                    assert_eq!(v.probe::<ByTag>(SetProbe::All(vec![2, 12]))?.len(), 1);
+                    assert_eq!(v.probe::<ByTag>(SetProbe::Any(vec![13, 12]))?.len(), 2);
+                    assert_eq!(v.probe::<ByTag>(SetProbe::Range(2, 3))?.len(), 2);
                     Ok::<_, Error>(())
                 },
                 |_, ()| Ok(()),
@@ -203,7 +183,6 @@ fn predicates_use_prefix_membership_and_disclose_only_visible_hits() {
 
 mod invariants;
 mod neighbors;
-mod operands;
 mod postings;
 mod rule;
 mod scale;

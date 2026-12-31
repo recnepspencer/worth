@@ -4,9 +4,8 @@ use super::bank::{
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use worth_http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
-use worth_query_decl::{
-    BranchProtection, EntityRef, Landing, Scope, ScopeRows, Violation, WorthGate,
-};
+use worth_query_decl::lowering::WorthGate;
+use worth_query_decl::{BranchProtection, EntityRef, Landing, Scope, ScopeRows, Violation};
 use worth_query_host::{Run, SnapshotRead, MAIN};
 
 pub struct Number<const EARLY: bool>;

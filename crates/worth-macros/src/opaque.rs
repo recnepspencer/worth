@@ -45,7 +45,7 @@ pub(crate) fn emit(input: DeriveInput, mut attrs: Attrs) -> Result<TokenStream> 
         decode: quote!(::core::result::Result::Ok(Self(input.read_opaque(#max_bytes)?))),
         historical: TokenStream::new(),
     };
-    Ok(impls(input, codec, false))
+    Ok(impls(input, codec, false, true))
 }
 
 /// Refuses anything but a non-generic `struct Name(Vec<u8>);`.

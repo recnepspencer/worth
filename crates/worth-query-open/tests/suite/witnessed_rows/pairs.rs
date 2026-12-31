@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
+use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 use worth_query_host::{
     Acted, Confined, Draft, Error, GrantTarget, Home, PinnedSnapshot, Run, Session, MAIN,
@@ -60,7 +61,7 @@ pub struct Recipe {
 #[worth(name = "floor.made_by", from = Block, to = Recipe, max_out = 1, cross_context)]
 pub struct MadeBy {}
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "floor.areas", on = Block, spatial(area))]
 pub struct Areas;
 
@@ -157,7 +158,7 @@ impl Finding {
 
 /// Ten for each pair found, and one for each gap.
 #[derive(WorthRecipe)]
-#[worth(name = "floor.found",  question = Finding, output = u64, reads(Near::LEFT))]
+#[worth(name = "floor.found",  question = Finding, output = u64, reads(Near::LEFT), memo = none)]
 pub struct Found;
 
 #[derive(WorthAction)]
@@ -166,8 +167,10 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Floor;
-    name: "floor.program", entities: [Block, Recipe], relations: [MadeBy], indexes: [Areas],
-    settled: [Near], pair_producers: [FindNear], recipes: [Found], actions: [Edit],
+    name: "floor.program",
+
+
+    declare: [FindNear, Areas, Block, Recipe, Near, Edit, Found, MadeBy],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -199,13 +202,10 @@ fn found(c: &Confined<'_, Floor, Found>, asked: &Finding) -> Result<u64, Error> 
                 clearance,
             })?
         }
-        (None, clearance) => {
-            let probe = IndexProbe::overlapping(asked.within)?;
-            c.pairs::<FindNear>(worth_query_ops::PairQuery::Window {
-                probe: &probe,
-                clearance: clearance.unwrap_or(PAD),
-            })?
-        }
+        (None, clearance) => c.pairs::<FindNear>(worth_query_ops::PairQuery::Window {
+            probe: asked.within,
+            clearance: clearance.unwrap_or(PAD),
+        })?,
     };
     let (rows, gaps) = page.into_parts();
     Ok(rows.len() as u64 * 10 + gaps.len() as u64)

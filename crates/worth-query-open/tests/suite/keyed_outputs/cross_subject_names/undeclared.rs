@@ -85,12 +85,11 @@ pub struct Inspector;
 worth_program! {
     pub struct Inspected;
     name: "storage.inspected",
-    entities: [Warehouse, Shelf, Parcel, Crate],
-    relations: [Holds],
-    actions: [Arrange],
-    producers: [Stow, Pack, Inspector],
-    queries: [Parcels],
-    naming: [ParcelNames, SealedNames, CrateNames],
+
+
+
+
+    declare: [Warehouse, Shelf, Parcel, Crate, Stow, Pack, Inspector, Arrange, ParcelNames, SealedNames, CrateNames, Parcels, Holds],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

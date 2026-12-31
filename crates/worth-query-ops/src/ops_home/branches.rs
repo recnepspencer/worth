@@ -5,10 +5,10 @@ use std::sync::Arc;
 use worth_authz::Ability;
 use worth_home::{DeleteNote, ForkNote, ForkPlan, ForkProtection, OpenReport, Receipt};
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::{
-    lowering::Permanent, lowering::Reads, lowering::WritesField, Declares, Record, WorthProgram,
-    WorthRecord, Writes,
+use worth_query_decl::lowering::{
+    Declares, Permanent, Reads, Record, WorthRecord, Writes, WritesField,
 };
+use worth_query_decl::WorthProgram;
 use worth_query_host::{Draft, Error, Home, Session};
 use worth_query_runtime::{
     error_from_inner, governance_record_write, Core, ErrorInner, HomeConfig, RuntimeHome,
@@ -16,7 +16,6 @@ use worth_query_runtime::{
 };
 use worth_relational::{DurabilityPolicy, ForkGrantCeiling};
 use worth_store::Media;
-use worth_value::Value;
 
 use super::OpsHome;
 
@@ -124,7 +123,7 @@ impl<P: WorthProgram> OpsHome<'_, P> {
         &self,
         session: &Session<P>,
         branch: BranchId,
-        key: &[Value],
+        key: &R::Key,
         update: impl Fn(Option<R>) -> Result<Option<R>, Error> + Send + Sync + 'static,
     ) -> Result<Receipt, Error>
     where
@@ -136,7 +135,8 @@ impl<P: WorthProgram> OpsHome<'_, P> {
         }
         session.runtime_require_branch(branch, Ability::Delete)?;
         let layout = core.lowered.home(R::ROW_NAME)?.clone();
-        let hook = governance_record_write(layout, key, move |cur, _| update(cur))?;
+        let encoded = R::encode_record_key(key)?;
+        let hook = governance_record_write(layout, &encoded, move |cur, _| update(cur))?;
         Ok(core.rel.delete_branch_with_writes(
             branch,
             Some(session.principal()),

@@ -96,7 +96,7 @@ fn connector_and_job_admission_authenticate_with_public_webhook_signer() -> Test
         seq: 1,
         status: SHIPMENT_CONFIRMED,
     };
-    let body = worth_query_decl::encode_column(&event)?.into_vec();
+    let body = worth_query_ops::encode_column(&event)?.into_vec();
     let headers = worth_jobs::sign_webhook_request(
         w.sync.connector.key(),
         "evt-public-signer",

@@ -11,7 +11,7 @@ fn entity(pin: &PinnedSnapshot<Bins>, carton: EntityRef<Carton>) {
 
 /// Another grouping of the same cartons makes other lots.
 fn group(pin: &PinnedSnapshot<Bins>, bin: EntityRef<Bin>) {
-    let _ = pin.check::<CheckLot>(&worth_query_decl::GroupRef::<OtherLots>::new(bin, (7,)));
+    let _ = pin.check::<CheckLot>(&worth_query_decl::lowering::GroupRef::<OtherLots>::new(bin, (7,)));
 }
 
 /// An output that is not a verdict concludes nothing.

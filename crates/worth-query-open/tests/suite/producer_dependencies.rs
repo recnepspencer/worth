@@ -51,10 +51,10 @@ pub struct Edit {}
 worth_program! {
     pub struct Mail;
     name: "mail.program",
-    entities: [Mailbox, Message],
-    relations: [Link],
-    actions: [Edit],
-    producers: [Body, Total, References], recipes: [Probe],
+
+
+
+    declare: [Mailbox, Message, Body, Total, References, Edit, Probe, Link],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -217,5 +217,5 @@ fn a_new_row_disclosed_with_its_scope_leaves_other_readings_cached() {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "mail.probe", question = EntityRef<Message>, output = u64, reads(Message::SIZE))]
+#[worth(name = "mail.probe", question = EntityRef<Message>, output = u64, reads(Message::SIZE), memo = none)]
 pub struct Probe;

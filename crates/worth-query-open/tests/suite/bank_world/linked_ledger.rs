@@ -84,8 +84,10 @@ pub struct Edit {}
 pub struct Entries;
 worth_program! {
     pub struct Ledger;
-    name:"ledger.home",entities:[Book,Invoice,Payment,Entry,Settlement,Period],relations:[SettledBy,Settles,InPeriod,Posted],
-    producers:[PostInvoice,PostPayment],actions:[Edit],queries:[Entries],
+    name:"ledger.home",
+
+
+    declare: [Book,Invoice,Payment,Entry,Settlement,Period, PostInvoice,PostPayment, Edit, Entries, SettledBy,Settles,InPeriod,Posted],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 fn open(disk: &RamDisk) -> Home<Ledger> {
@@ -321,9 +323,11 @@ pub struct Names;
 
 worth_program! {
     pub struct NamedLedger;
-    name:"ledger.named",entities:[Book,Invoice,Payment,Entry,Settlement,Period],
-    relations:[SettledBy,Settles,InPeriod,Posted],producers:[PostInvoice,PostPayment],
-    actions:[Edit],queries:[Entries],naming:[Names],
+    name:"ledger.named",
+
+
+
+    declare: [Book,Invoice,Payment,Entry,Settlement,Period, PostInvoice,PostPayment, Edit, Names, Entries, SettledBy,Settles,InPeriod,Posted],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

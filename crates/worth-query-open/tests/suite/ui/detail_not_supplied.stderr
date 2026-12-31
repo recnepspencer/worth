@@ -1,7 +1,7 @@
 error[E0277]: the trait bound `i64: PairDetail<W>` is not satisfied
-  --> tests/suite/ui/detail_not_supplied.rs:12:13
+  --> tests/suite/ui/detail_not_supplied.rs:11:13
    |
-12 |     builder.bind_pair_producer::<W>(
+11 |     builder.bind_pair_producer::<W>(
    |             ^^^^^^^^^^^^^^^^^^ the trait `PairDetail<W>` is not implemented for `i64`
    |
 help: the following other types implement trait `PairDetail<W>`

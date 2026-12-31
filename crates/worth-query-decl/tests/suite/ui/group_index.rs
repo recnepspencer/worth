@@ -1,4 +1,5 @@
 use worth_query_decl::{EntityRef, WorthGroup, WorthEntity};
+use worth_query_decl::lowering::{WorthGroup, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "bank.account")]

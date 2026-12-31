@@ -1,4 +1,4 @@
-use worth_query_decl::WorthAnswer;
+use worth_query_decl::lowering::WorthAnswer;
 use worth_query_host::CaseOutput;
 use worth_query_ops::{HomeConfig, Supplying};
 

@@ -1,7 +1,8 @@
 //! Entity names, roles and split discriminators.
+use crate::field::FieldType;
 use crate::naming::{NamingSchemeDecl, WorthNameRole};
 use crate::row::{FieldDecl, Posture, WorthRow};
-use crate::{field::__DerivedFieldMarker, field::FieldShape, Error, FieldType};
+use crate::{field::__DerivedFieldMarker, field::FieldShape, Error};
 use worth_value::{PersistentNameId, TypeFingerprint, Value};
 
 /// A naming scheme over rows of [`WorthNamingScheme::Target`]; derive it
@@ -24,8 +25,8 @@ pub trait SplitsWith<D>: WorthNamingScheme {}
 /// The referencing entity must own a disclosure class or belong to one.
 ///
 /// ```
-/// use worth_query_decl::{EntityRef, NamedRef, NameStanding, PersistentNameId, WorthNameRole,
-///     WorthNamingScheme, WorthEntity};
+/// use worth_query_decl::{EntityRef, NameStanding, NamedRef, WorthEntity, WorthNameRole,
+///     WorthNamingScheme};
 /// #[derive(WorthEntity)]
 /// #[worth(name = "drawing.model")]
 /// pub struct Model { pub revision: u64 }
@@ -81,6 +82,25 @@ impl<S: WorthNamingScheme> PartialEq for NamedRef<S> {
     }
 }
 impl<S: WorthNamingScheme> Eq for NamedRef<S> {}
+impl<S: WorthNamingScheme> PartialOrd for NamedRef<S> {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl<S: WorthNamingScheme> Ord for NamedRef<S> {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.id.cmp(&other.id)
+    }
+}
+impl<S: WorthNamingScheme> worth_value::OrderedKey for NamedRef<S> {
+    fn encode_key(&self, out: &mut worth_value::KeyWriter) {
+        out.write(&self.id);
+    }
+    fn decode_key(input: &mut worth_value::KeyReader<'_>) -> Result<Self, worth_value::Error> {
+        input.read().map(Self::decoded)
+    }
+}
+impl<S: WorthNamingScheme> crate::probe::KeyDomain for NamedRef<S> {}
 impl<S: WorthNamingScheme> std::fmt::Debug for NamedRef<S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_tuple(S::SCHEME.name()).field(&self.id).finish()
@@ -93,7 +113,7 @@ impl<S: WorthNamingScheme> __DerivedFieldMarker for NamedRef<S> {
         crate::field::__DerivedLayout::new(worth_value::References::Names);
 }
 impl<S: WorthNamingScheme> FieldType for NamedRef<S> {
-    const SHAPE: FieldShape = PersistentNameId::SHAPE;
+    const SHAPE: FieldShape = PersistentNameId::SHAPE.key_domain().holding(Self::IDENTITY);
     const IDENTITY: TypeFingerprint = TypeFingerprint::__derived_new("worth.named_ref", 1)
         .__derived_field(
             S::SCHEME.name(),

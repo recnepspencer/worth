@@ -1,41 +1,49 @@
+warning: unused imports: `WorthEntity` and `WorthIndex`
+ --> tests/suite/ui/group_access.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthIndex, WorthEntity};
+  |                                  ^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0277]: the trait bound `Ordinary: WorthReduction` is not satisfied
-  --> tests/suite/ui/group_access.rs:48:17
+  --> tests/suite/ui/group_access.rs:51:17
    |
-48 |     let _ = pin.reduction::<Ordinary>(&worth_query_decl::GroupRef::<Pockets>::new(owner,(7,)));
+51 |     let _ = pin.reduction::<Ordinary>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(owner,(7,)));
    |                 ^^^^^^^^^ unsatisfied trait bound
    |
 help: the trait `WorthReduction` is not implemented for `Ordinary`
-  --> tests/suite/ui/group_access.rs:37:1
+  --> tests/suite/ui/group_access.rs:38:1
    |
-37 | pub struct Ordinary;
+38 | pub struct Ordinary;
    | ^^^^^^^^^^^^^^^^^^^
 help: the trait `WorthReduction` is implemented for `ByPocket`
-  --> tests/suite/ui/group_access.rs:28:10
+  --> tests/suite/ui/group_access.rs:29:10
    |
-28 | #[derive(worth_query_decl::WorthReduction)]
+29 | #[derive(worth_query_decl::WorthReduction)]
    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: this error originates in the derive macro `worth_query_decl::WorthReduction` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `Bank` does not declare `Ordinary` as `Reduction`
-  --> tests/suite/ui/group_access.rs:48:29
+error[E0277]: `Bank` does not declare `Ordinary` as `worth_query_decl::lowering::Reduction`
+  --> tests/suite/ui/group_access.rs:51:29
    |
-48 |     let _ = pin.reduction::<Ordinary>(&worth_query_decl::GroupRef::<Pockets>::new(owner,(7,)));
-   |                             ^^^^^^^^ not declared as `Reduction` by this scope
+51 |     let _ = pin.reduction::<Ordinary>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(owner,(7,)));
+   |                             ^^^^^^^^ not declared as `worth_query_decl::lowering::Reduction` by this scope
    |
-   = note: list `Ordinary` as `Reduction` directly or include its part
-help: the trait `ListedIn<Bank, Reduction>` is not implemented for `Ordinary`
-      but trait `ListedIn<Bank, worth_query_decl::Index>` is implemented for it
-  --> tests/suite/ui/group_access.rs:39:1
+   = note: list `Ordinary` as `worth_query_decl::lowering::Reduction` directly or include its part
+help: the trait `ListedIn<Bank, worth_query_decl::lowering::Reduction>` is not implemented for `Ordinary`
+      but trait `ListedIn<Bank, worth_query_decl::lowering::Index>` is implemented for it
+  --> tests/suite/ui/group_access.rs:40:1
    |
-39 | / worth_program! {
-40 | |     pub struct Bank;
-41 | |     name: "bank",
-42 | |     entities: [Account, Other, Allocation],
-43 | |     indexes: [Ordinary],
+40 | / worth_program! {
+41 | |     pub struct Bank;
+42 | |     name: "bank",
+...  |
+46 | |     declare: [Ordinary, Account, Other, Allocation],
    | |______________________^
-   = help: for that trait implementation, expected `worth_query_decl::Index`, found `Reduction`
-   = note: required for `Bank` to implement `worth_query_decl::program::listed::sealed::Holds<Reduction, Ordinary>`
-   = note: required for `Bank` to implement `Declares<Reduction, Ordinary>`
+   = help: for that trait implementation, expected `worth_query_decl::lowering::Index`, found `worth_query_decl::lowering::Reduction`
+   = note: required for `Bank` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Reduction, Ordinary>`
+   = note: required for `Bank` to implement `Declares<worth_query_decl::lowering::Reduction, Ordinary>`
 note: required by a bound in `reduction`
   --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
    |
@@ -46,33 +54,33 @@ note: required by a bound in `reduction`
    |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::reduction`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `Bank` does not declare `ByPocket` as `Reduction`
-  --> tests/suite/ui/group_access.rs:49:29
+error[E0277]: `Bank` does not declare `ByPocket` as `worth_query_decl::lowering::Reduction`
+  --> tests/suite/ui/group_access.rs:52:29
    |
-49 |     let _ = pin.reduction::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner,(7,)));
-   |                             ^^^^^^^^ not declared as `Reduction` by this scope
+52 |     let _ = pin.reduction::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(owner,(7,)));
+   |                             ^^^^^^^^ not declared as `worth_query_decl::lowering::Reduction` by this scope
    |
-help: the trait `worth_query_decl::__macro::ListedIn<Bank, Reduction>` is not implemented for `ByPocket`
-  --> tests/suite/ui/group_access.rs:30:1
+help: the trait `worth_query_decl::__macro::ListedIn<Bank, worth_query_decl::lowering::Reduction>` is not implemented for `ByPocket`
+  --> tests/suite/ui/group_access.rs:31:1
    |
-30 | pub struct ByPocket;
+31 | pub struct ByPocket;
    | ^^^^^^^^^^^^^^^^^^^
-   = note: list `ByPocket` as `Reduction` directly or include its part
+   = note: list `ByPocket` as `worth_query_decl::lowering::Reduction` directly or include its part
 help: the following other types implement trait `worth_query_decl::__macro::ListedIn<P, K>`
-  --> tests/suite/ui/group_access.rs:39:1
+  --> tests/suite/ui/group_access.rs:40:1
    |
-39 | //// worth_program! {
-40 | ||||     pub struct Bank;
-41 | ||||     name: "bank",
-42 | ||||     entities: [Account, Other, Allocation],
-   | ||||______________________^______^___________^ `Allocation` implements `worth_query_decl::__macro::ListedIn<Bank, worth_query_decl::Entity>`
-   | || |______________________|______|
-   | ||________________________|      `Other` implements `worth_query_decl::__macro::ListedIn<Bank, worth_query_decl::Entity>`
-   | |                         `Account` implements `worth_query_decl::__macro::ListedIn<Bank, worth_query_decl::Entity>`
-43 | |        indexes: [Ordinary],
-   | |_________________________^ `Ordinary` implements `worth_query_decl::__macro::ListedIn<Bank, worth_query_decl::Index>`
-   = note: required for `Bank` to implement `worth_query_decl::program::listed::sealed::Holds<Reduction, ByPocket>`
-   = note: required for `Bank` to implement `Declares<Reduction, ByPocket>`
+40 | //// worth_program! {
+41 | ||||     pub struct Bank;
+42 | ||||     name: "bank",
+...  ||||
+46 | ||||     declare: [Ordinary, Account, Other, Allocation],
+   | ||||______________________^________^______^___________^ `Allocation` implements `worth_query_decl::__macro::ListedIn<Bank, <Allocation as WorthDeclaration>::Kind>`
+   | | ||______________________|________|______|
+   | |_|_______________________|________|      `Other` implements `worth_query_decl::__macro::ListedIn<Bank, <Other as WorthDeclaration>::Kind>`
+   |   |_______________________|        `Account` implements `worth_query_decl::__macro::ListedIn<Bank, <Account as WorthDeclaration>::Kind>`
+   |                           `Ordinary` implements `worth_query_decl::__macro::ListedIn<Bank, <Ordinary as WorthDeclaration>::Kind>`
+   = note: required for `Bank` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Reduction, ByPocket>`
+   = note: required for `Bank` to implement `Declares<worth_query_decl::lowering::Reduction, ByPocket>`
 note: required by a bound in `reduction`
   --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
    |

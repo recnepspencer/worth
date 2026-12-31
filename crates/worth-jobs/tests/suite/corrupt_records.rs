@@ -10,9 +10,10 @@ use worth_jobs::{
     AppendWebhook, ExternalCursor, InboxDelivery, JobAuthority, JobDispatch, JobHost, JobOptions,
     PluginHost, PluginId, PluginManifest, WebhookInbox, WebhookReply,
 };
+use worth_query_decl::lowering::Derivation;
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, Derivation, InlineBytes, RebacPolicy, Rights,
-    Timestamp, Value, WorthRecord,
+    worth_program, Ability, BranchAuthorization, InlineBytes, RebacPolicy, Rights, Timestamp,
+    WorthRecord,
 };
 use worth_query_host::{Grant, GrantTarget, Home, Run, MAIN};
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
@@ -97,15 +98,11 @@ worth_program! {
     pub(super) struct TamperDesk;
     name: "desk",
     version: 1,
-    entities: [Quote, Rendering, Scan, Artifact, Restricted, Worker, Field, Tile],
-    records: [RawJobRun],
-    queries: [Renderings, Fields, Tiles],
-    actions: [Request, Edit, Print],
-    recipes: [Briefing, Grid],
-    effects: [
-        JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>, JobDispatch<Proof>,
-        JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>,
-    ],
+
+
+
+    declare: [Quote, Rendering, Scan, Artifact, Restricted, Worker, Field, Tile, Request, Edit, Print, RawJobRun, Renderings, Fields, Tiles, JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>, JobDispatch<Proof>,
+        JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>, Briefing, Grid],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -113,12 +110,10 @@ worth_program! {
     struct TamperMart;
     name: "mart",
     version: 1,
-    entities: [Order, Vault, Due, Filing],
-    records: [RawJobRun, RawPluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
-    queries: [Orders, Filings],
-    actions: [MartRequest, Synced, Status, AppendWebhook],
-    recipes: [Ticketing],
-    effects: [JobDispatch<SyncOrder>, JobDispatch<ShipOrder>, InboxDelivery<ErpEvents>],
+
+
+
+    declare: [Order, Vault, Due, Filing, MartRequest, Synced, Status, AppendWebhook, RawJobRun, RawPluginRecord, WebhookInbox, ExternalCursor, WebhookReply, Orders, Filings, JobDispatch<SyncOrder>, JobDispatch<ShipOrder>, InboxDelivery<ErpEvents>, Ticketing],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -135,16 +130,14 @@ pub(super) fn tamper_desk(
 
 fn tamper_job<
     P: worth_query_decl::WorthProgram
-        + worth_query_decl::Declares<worth_query_decl::Record, RawJobRun>,
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Record, RawJobRun>,
 >(
     stored: HomeBuilder<P>,
     job: worth_jobs::JobId,
     change: impl Fn(&mut RawJobRun),
 ) -> Test {
     let (tamper, _) = stored.open()?;
-    let key = [Value::Bytes(worth_value::RawBytes::try_new(
-        job.to_bytes().to_vec(),
-    )?)];
+    let key = InlineBytes::<32>::new(job.to_bytes())?;
     tamper.govern(|g| {
         let mut raw = g
             .record::<RawJobRun>(&key)?
@@ -217,10 +210,7 @@ fn unknown_plugin_status_byte_is_refused_never_decoded_as_suspended() -> Test {
         .fixed(b"worth.jobs.plugin_id\0")
         .fixed(b"erp")
         .finish();
-    let key = [
-        Value::Bytes(worth_value::RawBytes::try_new(digest.to_vec())?),
-        Value::UInt(0),
-    ];
+    let key = (InlineBytes::<32>::new(digest)?, 0_u64);
     tamper.govern(|g| {
         let mut raw = g
             .record::<RawPluginRecord>(&key)?

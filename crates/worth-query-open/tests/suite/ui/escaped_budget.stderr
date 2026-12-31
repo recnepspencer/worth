@@ -1,5 +1,13 @@
+warning: unused imports: `WorthAction` and `WorthEntity`
+ --> tests/suite/ui/escaped_budget.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthAction, WorthEntity};
+  |                                  ^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0599]: no method named `budget` found for reference `&Work` in the current scope
-  --> tests/suite/ui/escaped_budget.rs:35:60
+  --> tests/suite/ui/escaped_budget.rs:37:60
    |
-35 |         |view, _| Ok::<ExecutionBudget, Error>(view.work().budget()),
+37 |         |view, _| Ok::<ExecutionBudget, Error>(view.work().budget()),
    |                                                            ^^^^^^ private field, not a method

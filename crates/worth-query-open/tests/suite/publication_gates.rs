@@ -7,10 +7,13 @@ use worth_query_ops::OpsReadinessExt;
 use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionBranchesExt};
 mod references;
 
+use worth_query_decl::lowering::{
+    BranchGateDecl, BranchPolicyDecl, RefOrigin, WorthBranchPolicy, WorthGate,
+};
+use worth_query_decl::PublicationEdit;
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
-    BranchProtection, EntityRef, Landing, PublicationEdit, RebacPolicy, RefMove, RefOrigin, Scope,
-    ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
+    worth_program, Ability, BranchAuthorization, BranchProtection, EntityRef, Landing, RebacPolicy,
+    RefMove, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthEntity,
 };
 use worth_query_host::{
     Acted, BranchId, CommitId, Error, Home, RefTransaction, Run, Session, MAIN,
@@ -119,6 +122,14 @@ const WHOLE: BranchGateDecl = BranchGateDecl::of::<WholeRelease>();
 
 pub struct Shipping;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Shipping {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Shipping {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("ship.shipping", &[WHOLE], &[]);
 }
@@ -133,8 +144,10 @@ pub struct Released;
 
 worth_program! {
     pub struct Ship;
-    name: "ship", entities: [Item], actions: [ShipEdit, Authorize],
-    branches: [Main, Released], policies: [Shipping],
+    name: "ship",
+
+
+    declare: [Shipping, Main, Released, Item, ShipEdit, Authorize],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

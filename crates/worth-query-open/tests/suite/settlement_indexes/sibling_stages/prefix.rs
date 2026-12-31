@@ -11,10 +11,9 @@ pub struct ReadPrefix;
 worth_program! {
     pub struct Ordered;
     name:"ordered.schedule",
-    entities:[Track,Booking,Inspection,Span],
-    actions:[Edit],
-    producers:[Split,Prefix,ReadPrefix],
-    queries:[Checks],
+
+
+    declare: [Track,Booking,Inspection,Span, Split,Prefix,ReadPrefix, Edit, Checks],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -23,7 +22,7 @@ fn emitted_siblings_share_positions_but_equal_authored_root_ranks_are_rejected()
     let home =
         worth_query_open::HomeBuilder::<Ordered>::new(RamMedia::new(&RamDisk::new()), config())
             .bind_footprint(Booking::POSITION, 1, |rank| {
-                worth_query_decl::Footprint::Keys(vec![rank])
+                worth_query_decl::lowering::Footprint::Keys(vec![rank])
             })
             .bind_row_producer::<Split>(split)
             .bind_producer::<Prefix>(|r, _| Ok(r.earlier().subjects()?.len() as u64))

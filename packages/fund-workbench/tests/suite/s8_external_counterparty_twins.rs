@@ -5,21 +5,19 @@ use super::{
 use fund_workbench::*;
 use std::time::Duration;
 use worth_jobs::Error as JobError;
-use worth_query_decl::{
-    encode_column, Ability, Disclosed, EntityId, EntityRef, GroupRef, Reduced, Rights, SpatialBox,
-    Timestamp,
-};
+use worth_query_decl::{Ability, EntityId, EntityRef, Rights, SpatialBox, Timestamp};
 use worth_query_host::{
     Accepted, DisplayChange, DisplayFrame, Grant, GrantTarget, LiveDisplay, QueryOptions, Run,
     SnapshotRead, Standing,
 };
+use worth_query_ops::{encode_column, Disclosed, Reduced};
 use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
 
 /// Compare WORTH encodings and the actual ledger returned to the caller.
 /// Include a disclosed position so an empty result cannot pass as privacy.
 pub(super) fn observations(s: &User, m: &Market, leaf: EntityRef<Desk>) -> Result<Vec<u8>> {
     let pin = s.pin()?;
-    let nav = pin.reduction::<DeskNav>(&GroupRef::new(m.desk, (m.desk,)))?;
+    let nav = pin.reduction::<DeskNav>(m.desk)?;
     assert!(matches!(nav, Reduced::Undisclosed));
     let (fold, work) = pin
         .compute_job(budget(), CancellationSource::new().token())?
@@ -81,7 +79,7 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
     let leaf = desk.pin()?.row(m.desk)?.desk;
     let public = order(&desk, m.buyer, 1, 150)?;
     let (book, _) = desk
-        .act(Run::fresh(m.buyer.id(), OpenFund {}), |d, _| {
+        .act(Run::fresh(m.buyer.id(), OpenFund), |d, _| {
             d.insert(Book {
                 desk: m.buyer,
                 limit_cents: 5000,
@@ -98,7 +96,7 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
     let public_model = scenario(&desk, &agency, 1000, 10)?;
     // Establish every public identity before the private histories diverge.
     let (partner, _) = desk
-        .act(Run::fresh(m.fund.id(), OpenFund {}), |d, _| {
+        .act(Run::fresh(m.fund.id(), OpenFund), |d, _| {
             d.set(leaf, Desk::ALPHA_CENTS, if alternate { -9500 } else { 350 })?;
             d.insert(LimitedPartner {
                 fund: m.fund,
@@ -109,7 +107,7 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
     let amount = if alternate { 8600 } else { -400 };
     let private = order(&desk, m.desk, 5, amount)?;
     let hidden = quote(&desk, &m)?;
-    desk.act(Run::fresh(hidden.id(), Allocate {}), |d, _| {
+    desk.act(Run::fresh(hidden.id(), Allocate), |d, _| {
         d.set(
             hidden,
             DealerQuote::SPREAD,
@@ -194,7 +192,7 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
     }
     // A broad branch notice may trigger a new offer. No private delta
     // or earlier private deadline may accompany it.
-    desk.act(Run::fresh(hidden.id(), Allocate {}), |d, _| {
+    desk.act(Run::fresh(hidden.id(), Allocate), |d, _| {
         d.set(
             hidden,
             DealerQuote::SPREAD,
@@ -236,7 +234,7 @@ fn public_birth(name: &str, alpha: i64, fee: u32) -> Result<(EntityId, [EntityId
     let m = market(&desk)?;
     let leaf = desk.pin()?.row(m.desk)?.desk;
     let (partner, _) = desk
-        .act(Run::fresh(m.fund.id(), OpenFund {}), |d, _| {
+        .act(Run::fresh(m.fund.id(), OpenFund), |d, _| {
             d.set(leaf, Desk::ALPHA_CENTS, alpha)?;
             d.insert(LimitedPartner {
                 fund: m.fund,

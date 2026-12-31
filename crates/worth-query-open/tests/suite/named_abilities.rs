@@ -7,7 +7,8 @@ mod ledger;
 mod wide;
 
 use ledger::{after, before, Payroll};
-use worth_query_decl::{Ability, Disclosed, EntityId, EntityRef, Rights, WorthProgram};
+use worth_query_decl::lowering::Disclosed;
+use worth_query_decl::{Ability, EntityId, EntityRef, Rights, WorthProgram};
 use worth_query_host::{Acted, Grant, GrantTarget, Home, HomeId, Run, SnapshotRead};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia, RecoveryLimits};
 use worth_query_ops::{BackupArchive, BackupRequest};
@@ -19,7 +20,10 @@ fn config(home: HomeId) -> HomeConfig {
     HomeConfig::new(home, clock(), CursorKey::new([5; 32]))
 }
 
-fn open<P: WorthProgram>(disk: &RamDisk) -> Home<P> {
+fn open<P: WorthProgram>(disk: &RamDisk) -> Home<P>
+where
+    P::Parts: worth_query_open::InstallParts<P>,
+{
     worth_query_open::HomeBuilder::<P>::new(RamMedia::new(disk), config(HOME))
         .open()
         .unwrap()

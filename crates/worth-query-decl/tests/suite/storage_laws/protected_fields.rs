@@ -13,13 +13,13 @@ fn assembly_refuses_indexes_on_records_and_dependencies_without_automatic_stages
     refused_as(&INDEXED, "store.by_rank", "record");
     const FIRST: ProducerDecl = ProducerDecl::new::<u32>("store.first", 1)
         .subject::<Label>()
-        .reads(&[worth_query_decl::Read::Field(Label::NOTE.id())]);
+        .reads(&[worth_query_decl::lowering::Read::Field(Label::NOTE.id())]);
     #[derive(worth_query_decl::WorthProducer)]
     #[worth(name = "store.missing", subject = Label, output = u32, reads(Label::NOTE))]
     struct Missing;
     const LATER: ProducerDecl = ProducerDecl::new::<u32>("store.later", 1)
         .subject::<Label>()
-        .reads(&[worth_query_decl::Read::Uses(
+        .reads(&[worth_query_decl::lowering::Read::Uses(
             worth_query_decl::lowering::ProducerRef::of::<Missing>(),
             "store.label",
         )]);
@@ -44,7 +44,8 @@ fn a_display_label_cannot_form_part_of_a_record_address() {
 
 #[test]
 fn a_hand_built_label_reader_cannot_target_an_emitted_key() {
-    use worth_query_decl::{EntityRef, WorthKey, WorthRelation};
+    use worth_query_decl::lowering::WorthRelation;
+    use worth_query_decl::{EntityRef, WorthKey};
 
     #[derive(WorthEntity)]
     #[worth(name = "store.list")]
@@ -81,7 +82,8 @@ fn a_hand_built_label_reader_cannot_target_an_emitted_key() {
 
 #[test]
 fn a_settled_read_of_a_label_must_declare_it_at_assembly() {
-    use worth_query_decl::{Label, Read};
+    use worth_query_decl::lowering::Read;
+    use worth_query_decl::Label;
     #[derive(WorthEntity)]
     #[worth(name = "store.sign")]
     pub struct Sign {

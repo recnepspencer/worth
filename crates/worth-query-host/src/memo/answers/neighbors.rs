@@ -1,9 +1,10 @@
 use super::{Confined, Error};
 use crate::read::NeighborBatch;
 use worth_id::EntityId;
-use worth_query_decl::{
-    Declares, EntityRef, Relation, WorthEntity, WorthProjection, WorthRelation, WorthRow,
+use worth_query_decl::lowering::{
+    Declares, Relation, WorthEntity, WorthProjection, WorthRelation, WorthRow,
 };
+use worth_query_decl::EntityRef;
 use worth_relational::EdgeDirection;
 impl<P, W> Confined<'_, P, W> {
     /// Outgoing neighbor identities only, without reading any row fields.
@@ -134,7 +135,7 @@ impl super::ConfinedCore<'_> {
         })
     }
 
-    pub(crate) fn reaches<R: worth_query_decl::WorthReach>(
+    pub(crate) fn reaches<R: worth_query_decl::lowering::WorthReach>(
         &self,
         from: EntityRef<R::Over>,
         to: EntityRef<R::Over>,

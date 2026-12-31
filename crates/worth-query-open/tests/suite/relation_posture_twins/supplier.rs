@@ -8,7 +8,6 @@ use worth_query_ops::OpsReadExt;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, ScopeKey, WorthAction,
-    WorthRelation,
 };
 use worth_query_host::{Acted, GrantTarget, Home, Pace, Run, SnapshotRead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
@@ -29,13 +28,12 @@ pub struct Share {}
 worth_program! {
     pub struct SharedDrive;
     name: "drive.shared",
-    entities: [Folder, Doc],
-    relations: [FiledIn, References],
-    queries: [Docs],
-    actions: [Share],
-    recipes: [SeenSize],
+
+
+
+    declare: [Folder, Doc, Share, Docs, SeenSize, FiledIn, References],
     authorization: BranchAuthorization::all_from(
-        RebacPolicy::new().inherit_through(FiledIn::RELATION.kind())
+        RebacPolicy::new().inherit_through::<FiledIn>()
     ),
 }
 

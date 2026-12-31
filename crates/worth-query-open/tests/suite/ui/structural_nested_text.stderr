@@ -1,3 +1,23 @@
+error[E0080]: evaluation panicked: unbounded `String`, `Arc<str>`, or raw `Vec<u8>` cannot be stored in a `WorthBinaryValue`
+ --> tests/suite/ui/structural_nested_text.rs:3:10
+  |
+3 | #[derive(WorthBinaryValue)]
+  |          ^^^^^^^^^^^^^^^^ evaluation of `<Note as worth_query_decl::WorthBinaryValue>::MIN_WIRE_BYTES` failed here
+
+note: erroneous constant encountered
+ --> tests/suite/ui/structural_nested_text.rs:3:10
+  |
+3 | #[derive(WorthBinaryValue)]
+  |          ^^^^^^^^^^^^^^^^
+  |
+  = note: this note originates in the derive macro `WorthBinaryValue` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0080]: evaluation panicked: unbounded `String`, `Arc<str>`, or raw `Vec<u8>` cannot be stored in a `WorthBinaryValue`; use `BoundedString<N>`, `Label<N>`, `#[derive(WorthScalar)]`, `InlineBytes<N>`, or `BlobField<T>`
+ --> tests/suite/ui/structural_nested_text.rs:6:15
+  |
+6 |     pub text: Option<Text>,
+  |               ^^^^^^ evaluation of `_` failed here
+
 error[E0277]: `Option<String>` cannot be nested in a structural value
  --> tests/suite/ui/structural_nested_text.rs:6:15
   |

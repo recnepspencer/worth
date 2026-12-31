@@ -4,7 +4,9 @@
 //! by the fields it names, never against what they held, and a formula
 //! that fails on a withheld value lands alike and settles absent.
 
-use worth_query_decl::{Ability, Disclosed, EntityRef, FormulaField};
+use worth_query_decl::lowering::Disclosed;
+use worth_query_decl::FormulaField;
+use worth_query_decl::{Ability, EntityRef};
 use worth_query_host::{Home, Session};
 
 /// A home, its teller and scribe, and the assessment the teller wrote.

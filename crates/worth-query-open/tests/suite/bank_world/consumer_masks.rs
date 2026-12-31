@@ -4,9 +4,9 @@
 //! draft reads its own writes back, refusing a field its writer may not
 //! observe.
 
+use worth_query_decl::lowering::{WorthAction, Writes};
 use worth_query_decl::{
-    lowering::ActionWrite, lowering::Reads, lowering::WritesField, Ability, Counter, WorthAction,
-    Writes,
+    lowering::ActionWrite, lowering::Reads, lowering::WritesField, Ability, Counter,
 };
 use worth_query_host::Error;
 use worth_query_host::SnapshotRead;

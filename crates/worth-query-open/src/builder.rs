@@ -11,12 +11,13 @@ macro_rules! registrations {
         impl<P: worth_query_decl::WorthProgram> $crate::builder::HomeBuilder<P> {
             $($method)*
         }
-        impl<P: worth_query_decl::WorthPart> $crate::builder::PartBuilder<'_, P> {
+        impl<P: worth_query_decl::lowering::WorthPart> $crate::builder::PartBuilder<'_, P> {
             $($method)*
         }
     };
 }
 
+mod auto_install;
 mod footprint;
 mod pair;
 mod recovery;
@@ -40,6 +41,7 @@ use worth_query_settle::SettlementBindings;
 use worth_relational::InitialOwner;
 use worth_store::{DirectoryMode, Media, StoreSource};
 
+pub use auto_install::{AutoInstall, InstallEntries, InstallParts};
 pub use pair::PairDetail;
 
 #[derive(Default)]
@@ -89,8 +91,11 @@ pub struct HomeBuilder<P> {
 
 impl<P: WorthProgram> HomeBuilder<P> {
     /// No media is opened while collecting implementations.
-    pub fn new(source: impl Into<StoreSource>, config: HomeConfig) -> Self {
-        Self {
+    pub fn new(source: impl Into<StoreSource>, config: HomeConfig) -> Self
+    where
+        P::Parts: InstallParts<P>,
+    {
+        let builder = Self {
             source: source.into(),
             config,
             bindings: Bindings::default(),
@@ -99,16 +104,23 @@ impl<P: WorthProgram> HomeBuilder<P> {
             later: LaterAuthority::default(),
             program: PhantomData,
         }
-        .register_derived()
+        .register_derived();
+        P::Parts::install_parts(builder)
     }
 
     /// Convenience constructor for an already-boxed or concrete `Media`.
-    pub fn media(media: impl Media + 'static, config: HomeConfig) -> Self {
+    pub fn media(media: impl Media + 'static, config: HomeConfig) -> Self
+    where
+        P::Parts: InstallParts<P>,
+    {
         Self::new(StoreSource::Shared(Arc::new(media)), config)
     }
 
     /// Convenience constructor for a directory with an explicit `DirectoryMode`.
-    pub fn directory(path: impl Into<PathBuf>, mode: DirectoryMode, config: HomeConfig) -> Self {
+    pub fn directory(path: impl Into<PathBuf>, mode: DirectoryMode, config: HomeConfig) -> Self
+    where
+        P::Parts: InstallParts<P>,
+    {
         Self::new(StoreSource::Directory(path.into(), mode), config)
     }
 
@@ -220,12 +232,12 @@ registrations! {
     /// Register a domain's implementations without requiring it to name
     /// this program. The callback borrows only this home's registries.
     #[must_use]
-    pub fn bind_part<M: worth_query_decl::WorthPart>(
+    pub fn bind_part<M: worth_query_decl::lowering::WorthPart>(
         mut self,
         install: impl FnOnce(PartBuilder<'_, M>) -> PartBuilder<'_, M>,
     ) -> Self
     where
-        P: worth_query_decl::Contains<M>,
+        P: worth_query_decl::lowering::Contains<M>,
     {
         install(
             PartBuilder {

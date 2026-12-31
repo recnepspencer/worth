@@ -1,14 +1,15 @@
 //! What a recipe without an answer ended with, and what its caller may do
 //! about it. A stop ends every recipe around it, whoever handles it.
 use worth_exec::ExecutionStop;
-use worth_query_decl::NoRefusal;
+use worth_query_decl::lowering::NoRefusal;
 
 use super::{Error, ErrorInner};
 
 /// Why a recipe did not answer.
 #[derive(Clone, Debug)]
-pub enum Demanded<R> {
-    /// The recipe declines its question, in the refusal it declares.
+pub enum Demanded<R = NoRefusal> {
+    /// The recipe declines its question, in the refusal it declares. Every
+    /// run on this snapshot repeats it.
     Refused(R),
     /// The request met its budget or was cancelled, or a callback panicked.
     Stopped(ExecutionStop),

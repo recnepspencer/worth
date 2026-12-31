@@ -55,7 +55,7 @@ fn told(twin: bool, bits: usize, known: Option<EntityId>) -> Told {
     let settled = live.poll();
     let pin = world.pin();
     let probe = anywhere(&world);
-    let page = || pin.settled::<ClashAreas>(&probe).unwrap();
+    let page = || pin.settled::<ClashAreas>(probe).unwrap();
     let gap = page().complete().unwrap().into_iter();
     let gap = gap.map(|row| format!("{:?}", row.1.value(Clash::GAP)));
     let gap = gap.collect();

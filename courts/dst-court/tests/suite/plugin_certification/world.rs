@@ -11,7 +11,8 @@ use worth_jobs::{
     PluginId, PluginManifest, SignedJobLease, WebhookAdmission, WebhookConfig, WebhookMount,
     WorthJob, WorthWebhookIngress,
 };
-use worth_query_decl::{Ability, Declares, Effect, EntityId, Rights, Timestamp};
+use worth_query_decl::lowering::{Declares, Effect};
+use worth_query_decl::{Ability, EntityId, Rights, Timestamp};
 use worth_query_host::{
     Draft, Grant, GrantTarget, Home, KeyProvider, KmsScope, PinnedSnapshot, Run, SnapshotRead,
     Standing, MAIN,

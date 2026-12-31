@@ -2,7 +2,8 @@
 use std::sync::atomic::Ordering;
 use worth_query_ops::{OpsDraftAdvancedExt, OpsLiveExt};
 
-use worth_query_decl::{Disclosed, ScopeKey};
+use worth_query_decl::lowering::Disclosed;
+use worth_query_decl::ScopeKey;
 use worth_query_host::{DisclosedEntity, GrantTarget, Pace, SnapshotRead};
 
 use super::super::fixture::{grant, Seen, EDITOR, SCOPE, VIEWER};

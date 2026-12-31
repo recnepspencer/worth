@@ -3,12 +3,12 @@
 use worth_authz::{FreshAuthProof, Grant, GrantTarget};
 use worth_home::BranchIntent;
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_query_decl::{
-    lowering::{FoldSubject, ReaderFold, ReleasedFold},
-    Action, Declares, Entity, EntityRef, FieldRef, FieldType, Fold, Index, IndexProbe, Observed,
-    Record, Reduced, WorthAction, WorthAnswer, WorthEntity, WorthFold, WorthIndex,
-    WorthObservedChannel, WorthProgram, WorthRecord, WorthRow, WorthSettledRow, Writes,
+use worth_query_decl::lowering::{
+    Action, Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, Latest, Observed,
+    ReaderFold, Record, Reduced, ReleasedFold, WorthAction, WorthAnswer, WorthEntity, WorthFold,
+    WorthIndex, WorthObservedChannel, WorthRecord, WorthRow, WorthSettledRow, Writes,
 };
+use worth_query_decl::{EntityRef, WorthProgram};
 use worth_query_host::{
     Acted, ActionPlan, ApprovalDigest, ApprovalReadiness, DisclosedEntity, Draft, Error, Pace,
     PreviewSnapshot, ReviewedHead, Shown,
@@ -17,7 +17,7 @@ use worth_query_runtime::{
     CommitLogPage, CommitRecord, LiveId, PlatformRecordGrant, SignedMergeStatus,
 };
 use worth_relational::{BranchHead, ExpectedSharingToken};
-use worth_value::{Timestamp, Value};
+use worth_value::Timestamp;
 
 use crate::{
     Changes, LiveFold, LiveSettled, SignedMergePlan, SignedMergePreparation, StagedSignedMerge,
@@ -66,7 +66,7 @@ pub trait OpsSessionExt<P> {
     where
         P: WorthProgram;
 
-    fn record<R: WorthRecord>(&self, key: &[Value]) -> Result<Option<DisclosedEntity<R>>, Error>
+    fn record<R: WorthRecord>(&self, key: &R::Key) -> Result<Option<DisclosedEntity<R>>, Error>
     where
         P: Declares<Record, R>;
     fn is_nonce_spent(&self, space: &str, digest: &[u8]) -> Result<bool, Error>;
@@ -95,10 +95,10 @@ pub trait OpsSessionExt<P> {
     fn expected_sharing(&self) -> Result<ExpectedSharingToken, Error>;
     fn has_unrestricted_read_disclosure(&self) -> Result<bool, Error>;
 
-    fn plan_branch_action<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
+    fn plan_branch_action<A: WorthAction<Basis = Latest> + WorthRow>(
         &self,
         source: BranchId,
-        subject: EntityId,
+        subject: impl Into<A::Subject>,
         input: A,
         intent: &BranchIntent,
     ) -> Result<ActionPlan<A>, Error>
@@ -123,13 +123,13 @@ pub trait OpsSessionExt<P> {
 
     fn live_settled<I: WorthIndex<On: WorthSettledRow>>(
         &self,
-        probe: IndexProbe,
+        probe: impl Into<I::Probe>,
         pace: Pace,
     ) -> Result<LiveSettled<I::On>, Error>
     where
         P: Declares<Index, I>;
 
-    fn inspect_signed_merge<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow, R>(
+    fn inspect_signed_merge<A: WorthAction<Basis = Latest> + WorthRow, R>(
         &self,
         plan: &SignedMergePlan<P, A>,
         inspect: impl FnOnce(&A, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
@@ -137,7 +137,7 @@ pub trait OpsSessionExt<P> {
     where
         P: WorthProgram + Declares<Action, A>;
 
-    fn prepare_signed_merge<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow, R>(
+    fn prepare_signed_merge<A: WorthAction<Basis = Latest> + WorthRow, R>(
         &self,
         plan: &SignedMergePlan<P, A>,
         proof: Option<&FreshAuthProof>,

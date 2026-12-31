@@ -1,7 +1,7 @@
 //! Plugin inspection and route binding. Lifecycle changes live in lifecycle.rs.
 use std::num::NonZeroU8;
 
-use worth_query_decl::{Declares, Effect};
+use worth_query_decl::lowering::{Declares, Effect};
 use worth_query_host::{GovernanceTx, Home, Precondition};
 use worth_query_open::IsolatedHome;
 use worth_query_ops::{HomeWorkerBuilder, OpsGovernanceTxExt};

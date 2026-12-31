@@ -5,8 +5,9 @@
 //! whole of what it may land.
 use http::HeaderMap;
 use worth_jobs::{sign_webhook_request, InstalledPlugin, JobCompletion, SignedJobLease};
-use worth_query_decl::{encode_column, Timestamp, WorthBinaryValue};
+use worth_query_decl::{Timestamp, WorthBinaryValue};
 use worth_query_host::RawBytes;
+use worth_query_ops::encode_column;
 use worth_sso::HybridSigningKey;
 
 use crate::erp::{requires_buyer_review, ErpAck, PriceEvent};

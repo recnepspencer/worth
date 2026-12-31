@@ -1,4 +1,5 @@
-use worth_query_decl::{BoundedString, FieldRef, WorthAction, WorthEntity, lowering::WritesField};
+use worth_query_decl::{BoundedString, WorthAction, WorthEntity, lowering::WritesField};
+use worth_query_decl::lowering::{FieldRef, WorthAction, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "fence.account")]

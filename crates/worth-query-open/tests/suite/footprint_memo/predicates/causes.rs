@@ -12,7 +12,7 @@ pub struct Noting {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "shop.noted", question = Noting, publishes = Note::NUMBER, output = u64, reads(Solid::AREA, Solid::HEIGHT))]
+#[worth(name = "shop.noted", question = Noting, publishes = Note::NUMBER, output = u64, reads(Solid::AREA, Solid::HEIGHT), memo = none)]
 pub struct Noted;
 
 pub(super) fn noted(r: &Confined<'_, Shop, Noted>, asked: &Noting) -> Result<u64, Error> {

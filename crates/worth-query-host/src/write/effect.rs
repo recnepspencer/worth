@@ -4,7 +4,7 @@
 //! principal that defined it.
 
 use worth_id::EntityId;
-use worth_query_decl::{Action, Declares, Effect, WorthAction, WorthEffect};
+use worth_query_decl::lowering::{Action, Declares, Effect, Latest, WorthAction, WorthEffect};
 use worth_query_runtime::{action_id, schedulable, schedule_id};
 use worth_relational::{EffectInput, EffectIntent, EffectPayload, ScheduleSpec};
 use worth_signal::Temporal;
@@ -21,7 +21,7 @@ impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
     /// Redefining a name replaces its schedule. Refused for an action that
     /// requires an ability or a step-up.
     #[inline]
-    pub(crate) fn schedule_inner<S: WorthAction<Basis = worth_query_decl::Latest>>(
+    pub(crate) fn schedule_inner<S: WorthAction<Basis = Latest>>(
         &mut self,
         name: &[u8],
         temporal: Temporal,

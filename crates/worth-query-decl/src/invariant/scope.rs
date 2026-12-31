@@ -4,8 +4,11 @@ use std::marker::PhantomData;
 
 use worth_id::ScopeKey;
 
+use crate::decl::WorthEntity;
+use crate::decl::WorthOwned;
 use crate::field::FieldType;
-use crate::{EntityRef, Error, FieldRef, WorthEntity, WorthOwned};
+use crate::row::FieldRef;
+use crate::{EntityRef, Error};
 
 pub use worth_value::{ChangedRow, InvariantScope};
 /// A typed rule scope over rows of `E`.

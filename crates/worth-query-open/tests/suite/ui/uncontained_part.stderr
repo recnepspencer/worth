@@ -25,11 +25,11 @@ help: `App` implements trait `worth_query_decl::__macro::PartAt<M>`
 note: required by a bound in `worth_query_host::Home::<P>::part`
  --> $WORKSPACE/crates/worth-query-host/src/home/mod.rs
   |
-  |     pub fn part<M: worth_query_decl::WorthPart>(&self) -> Home<M>
+  |     pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> Home<M>
   |            ---- required by a bound in this associated function
   |     where
-  |         P: worth_query_decl::Contains<M>,
-  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
+  |         P: worth_query_decl::lowering::Contains<M>,
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
   = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `Model` does not contain `Assembly`
@@ -41,7 +41,7 @@ error[E0277]: `Model` does not contain `Assembly`
 help: the trait `worth_query_decl::__macro::PartAt<Assembly>` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | worth_part! { pub struct Model;
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: add `Assembly` to `parts:` in worth_program! or `uses:` in worth_part!
 help: the trait `worth_query_decl::__macro::PartAt<Assembly>` is implemented for `App`
@@ -55,11 +55,11 @@ help: the trait `worth_query_decl::__macro::PartAt<Assembly>` is implemented for
 note: required by a bound in `worth_query_host::Home::<P>::part`
   --> $WORKSPACE/crates/worth-query-host/src/home/mod.rs
    |
-   |     pub fn part<M: worth_query_decl::WorthPart>(&self) -> Home<M>
+   |     pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> Home<M>
    |            ---- required by a bound in this associated function
    |     where
-   |         P: worth_query_decl::Contains<M>,
-   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
+   |         P: worth_query_decl::lowering::Contains<M>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
    = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<(((Member<Model>,),),) as Lookup<Place<0, 0, 0>>>::Entry == Member<Assembly>`
@@ -75,11 +75,11 @@ error[E0271]: type mismatch resolving `<(((Member<Model>,),),) as Lookup<Place<0
 note: required by a bound in `worth_query_host::Home::<P>::part`
   --> $WORKSPACE/crates/worth-query-host/src/home/mod.rs
    |
-   |     pub fn part<M: worth_query_decl::WorthPart>(&self) -> Home<M>
+   |     pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> Home<M>
    |            ---- required by a bound in this associated function
    |     where
-   |         P: worth_query_decl::Contains<M>,
-   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
+   |         P: worth_query_decl::lowering::Contains<M>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
 
 error[E0277]: the trait bound `App: WorthPart` is not satisfied
   --> tests/suite/ui/uncontained_part.rs:11:41
@@ -103,15 +103,16 @@ help: the following other types implement trait `WorthPart`
    |
   ::: tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | worth_part! { pub struct Model;
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Model`
+...
    | worth_part! { pub struct Assembly; uses: [Model] }
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Assembly`
 note: required by a bound in `worth_query_host::Home::<P>::part`
   --> $WORKSPACE/crates/worth-query-host/src/home/mod.rs
    |
-   |     pub fn part<M: worth_query_decl::WorthPart>(&self) -> Home<M>
-   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
+   |     pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> Home<M>
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
    = note: this error originates in the macro `worth_program` which comes from the expansion of the macro `worth_part` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `Model` does not contain `App`
@@ -123,7 +124,7 @@ error[E0277]: `Model` does not contain `App`
 help: the trait `worth_query_decl::__macro::PartAt<App>` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | worth_part! { pub struct Model;
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: add `App` to `parts:` in worth_program! or `uses:` in worth_part!
 help: the following other types implement trait `worth_query_decl::__macro::PartAt<M>`
@@ -143,11 +144,11 @@ help: the following other types implement trait `worth_query_decl::__macro::Part
 note: required by a bound in `worth_query_host::Home::<P>::part`
   --> $WORKSPACE/crates/worth-query-host/src/home/mod.rs
    |
-   |     pub fn part<M: worth_query_decl::WorthPart>(&self) -> Home<M>
+   |     pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> Home<M>
    |            ---- required by a bound in this associated function
    |     where
-   |         P: worth_query_decl::Contains<M>,
-   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
+   |         P: worth_query_decl::lowering::Contains<M>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
    = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<(((Member<Model>,),),) as Lookup<Place<0, 0, 0>>>::Entry == Member<App>`
@@ -163,11 +164,11 @@ error[E0271]: type mismatch resolving `<(((Member<Model>,),),) as Lookup<Place<0
 note: required by a bound in `worth_query_host::Home::<P>::part`
   --> $WORKSPACE/crates/worth-query-host/src/home/mod.rs
    |
-   |     pub fn part<M: worth_query_decl::WorthPart>(&self) -> Home<M>
+   |     pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> Home<M>
    |            ---- required by a bound in this associated function
    |     where
-   |         P: worth_query_decl::Contains<M>,
-   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
+   |         P: worth_query_decl::lowering::Contains<M>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
 
 error[E0308]: mismatched types
   --> tests/suite/ui/uncontained_part.rs:19:5

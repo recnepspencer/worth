@@ -4,7 +4,8 @@
 //! reads its account's rate through the field naming the account, to the
 //! cent, so an edit moving it by less than half a cent stops at the field.
 
-use worth_query_decl::{Ability, EntityRef, Rights, WorthAction};
+use worth_query_decl::lowering::WorthAction;
+use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::{
     Committed, DerivedReport, Draft, Error, Grant, GrantTarget, Run, Session, SnapshotRead,
 };
@@ -18,17 +19,18 @@ use super::program::{
 };
 
 /// Runs `A` once and answers what its commit's settlement did.
-fn settled<A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow>(
+fn settled<
+    A: WorthAction<Basis = worth_query_decl::lowering::Latest> + worth_query_decl::WorthEmptyAction,
+>(
     session: &Session<Bank>,
     mut write: impl FnMut(&mut Draft<'_, Bank, A>) -> Result<(), Error>,
 ) -> DerivedReport
 where
-    Bank: worth_query_decl::Declares<worth_query_decl::Action, A>,
+    Bank: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
 {
-    let acted = session.act(
-        Run::fresh(session.principal(), A::from_slots(&[]).unwrap()),
-        |draft, _| write(draft),
-    );
+    let acted = session.act(Run::fresh(session.principal(), A::empty()), |draft, _| {
+        write(draft)
+    });
     let (_, committed): ((), Committed) = acted.and_then(|a| a.executed()).unwrap();
     committed.derived()
 }

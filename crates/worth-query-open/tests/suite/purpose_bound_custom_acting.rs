@@ -73,9 +73,10 @@ pub struct AuthorizeMerge {}
 worth_program! {
     pub struct Vault;
     name: "vault",
-    entities: [Order],
-    actions: [EditOrder, ApproveOrder, CertifyOrder, AuthorizeMerge],
-    abilities: [VaultAbility],
+
+
+
+    declare: [Order, VaultAbility, EditOrder, ApproveOrder, CertifyOrder, AuthorizeMerge],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

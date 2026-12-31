@@ -64,7 +64,7 @@ fn two_principals_never_answer_from_each_others_children() {
     let (parents, runs, withheld) = observe(&home, &viewer, &board, true);
     assert_eq!((parents, runs), (1, [1; 10]));
     assert_ne!(withheld, full);
-    let boxes = |s: &Session<Assembly>| s.pin().unwrap().probe::<Areas>(&region()).unwrap().len();
+    let boxes = |s: &Session<Assembly>| s.pin().unwrap().probe::<Areas>(region()).unwrap().len();
     assert_eq!((boxes(&editor), boxes(&viewer)), (1, 0));
     assert_eq!(observe(&home, &editor, &board, true), (0, [0; 10], full));
     assert_eq!(

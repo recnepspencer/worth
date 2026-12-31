@@ -229,7 +229,7 @@ fn protected_merge_approval_requires_all_contributors_and_ordinary_changes() {
             .with_candidate(|p| p.diff_from(&before_pin))
             .unwrap()
             .into_iter()
-            .filter(|r| r.row == <Chunk as worth_query_decl::WorthRow>::ROW_NAME)
+            .filter(|r| r.row == <Chunk as worth_query_decl::lowering::WorthRow>::ROW_NAME)
             .count();
         assert_eq!(landed_chunks == 0, scope != OWNERS[2]);
         assert!(matches!(
@@ -248,7 +248,7 @@ fn protected_merge_approval_requires_all_contributors_and_ordinary_changes() {
         .with_candidate(|p| p.diff_from(&before_pin))
         .unwrap()
         .into_iter()
-        .filter(|r| r.row == <Chunk as worth_query_decl::WorthRow>::ROW_NAME)
+        .filter(|r| r.row == <Chunk as worth_query_decl::lowering::WorthRow>::ROW_NAME)
         .count();
     assert_eq!(landed_chunks, 1);
     let digest = Some(review.digest().unwrap());
@@ -321,7 +321,7 @@ pub struct Output {
     pub part: worth_query_decl::EntityRef<Part>,
 }
 
-#[derive(WorthProducer)]
+#[derive(worth_query_decl::WorthProducer)]
 #[worth(name = "yard.emit", subject = Part, output = u64, emits(Output))]
 pub struct Emit;
 
@@ -332,9 +332,10 @@ pub struct Overwrite {}
 worth_program! {
     pub struct Overlap;
     name: "yard.overlap",
-    entities: [Part, Output],
-    actions: [Overwrite],
-    producers: [Emit],
+
+
+
+    declare: [Part, Output, Emit, Overwrite],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_decl::{encode_column, Seal};
+use worth_query_decl::lowering::{encode_column, Seal};
 use worth_query_host::{reveal_intent, KeyVersion, SnapshotRead};
 
 const CANARY: &str = "never-in-a-page-PIN-7302";

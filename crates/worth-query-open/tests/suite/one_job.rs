@@ -3,7 +3,8 @@
 mod question_job;
 
 pub use question_job::{answered, on_pin, AskOnce, SaveOnce};
-use worth_query_decl::{Answer, Declares, Producer, WorthRecipe};
+use worth_query_decl::lowering::{Declares, Producer, WorthRecipe};
+use worth_query_decl::Answer;
 use worth_query_host::{Home, PinnedSnapshot};
 
 /// `ask`'s answer, and how often `W` ran for whoever holds `pin` meanwhile.

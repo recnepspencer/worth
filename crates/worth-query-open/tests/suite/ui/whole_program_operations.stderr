@@ -7,7 +7,7 @@ error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
 help: the trait `WorthProgram` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | worth_part! { pub struct Model;
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 help: the trait `WorthProgram` is implemented for `App`
   --> tests/suite/ui/parts/mod.rs
@@ -33,7 +33,7 @@ error[E0599]: the method `behind` exists for struct `worth_query_host::Home<Mode
    |
   ::: tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | worth_part! { pub struct Model;
    | ------------------------------ doesn't satisfy `Model: WorthProgram`
    |
    = note: the following trait bounds were not satisfied:
@@ -53,7 +53,7 @@ error[E0599]: the method `begin_gesture` exists for struct `Session<Model>`, but
    |
   ::: tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | worth_part! { pub struct Model;
    | ------------------------------ doesn't satisfy `Model: WorthProgram`
    |
    = note: the following trait bounds were not satisfied:
@@ -73,7 +73,7 @@ error[E0599]: the method `cherry_pick` exists for struct `SessionBranches<'_, Mo
    |
   ::: tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | worth_part! { pub struct Model;
    | ------------------------------ doesn't satisfy `Model: WorthProgram`
    |
    = note: the following trait bounds were not satisfied:
@@ -93,7 +93,7 @@ error[E0599]: the method `revert_commit` exists for struct `SessionBranches<'_, 
    |
   ::: tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | worth_part! { pub struct Model;
    | ------------------------------ doesn't satisfy `Model: WorthProgram`
    |
    = note: the following trait bounds were not satisfied:
@@ -114,7 +114,7 @@ error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
 help: the trait `WorthProgram` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | worth_part! { pub struct Model;
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 help: the trait `WorthProgram` is implemented for `App`
   --> tests/suite/ui/parts/mod.rs
@@ -140,7 +140,7 @@ error[E0599]: the method `approve` exists for struct `SessionBranches<'_, Model>
    |
   ::: tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | worth_part! { pub struct Model;
    | ------------------------------ doesn't satisfy `Model: WorthProgram`
    |
    = note: the following trait bounds were not satisfied:
@@ -161,7 +161,7 @@ error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
 help: the trait `WorthProgram` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | worth_part! { pub struct Model;
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 help: the trait `WorthProgram` is implemented for `App`
   --> tests/suite/ui/parts/mod.rs
@@ -188,7 +188,7 @@ error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
 help: the trait `WorthProgram` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | worth_part! { pub struct Model;
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 help: the trait `WorthProgram` is implemented for `App`
   --> tests/suite/ui/parts/mod.rs
@@ -214,7 +214,7 @@ error[E0599]: the method `bookmarks` exists for struct `SessionHistory<'_, Model
    |
   ::: tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | worth_part! { pub struct Model;
    | ------------------------------ doesn't satisfy `Model: WorthProgram`
    |
    = note: the following trait bounds were not satisfied:

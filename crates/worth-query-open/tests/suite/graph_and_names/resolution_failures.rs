@@ -6,7 +6,8 @@ use worth_authz::{FieldPolicy, RebacPolicy};
 use worth_exec::{issue_root_work, CancellationSource, ExecutionRequestPolicy, ExecutionStop};
 use worth_home::{ForkNote, Home, HomeConfig};
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_decl::{ScopeKey, Value};
+use worth_query_decl::lowering::Value;
+use worth_query_decl::ScopeKey;
 use worth_query_host::{ChargedBytes, MAIN};
 use worth_query_open::RamDisk;
 use worth_relational::{

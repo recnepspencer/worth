@@ -8,7 +8,8 @@
 //! `MAIN`. Its canonical bytes are what a publisher signs, under ML-DSA-65
 //! and Ed25519 together, and what the home keeps.
 use worth_id::Domain;
-use worth_query_decl::{Ability, Derivation, PurposeId, Rights};
+use worth_query_decl::lowering::Derivation;
+use worth_query_decl::{Ability, PurposeId, Rights};
 use worth_query_host::{GrantTarget, MAIN};
 use worth_query_ops::plugin_forbidden_rights;
 use worth_sso::{HybridSigningKey, HybridVerifyingKey};

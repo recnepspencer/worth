@@ -1,11 +1,11 @@
 //! The static declarations a program lists.
 
+use crate::invariant::BranchPolicyDecl;
 use crate::{
     decl::AbilitySetDecl, decl::ActionDecl, decl::BranchRuleDecl, decl::EffectDecl,
     decl::EntityDecl, decl::IndexDecl, decl::ProducerDecl, decl::QueryDecl, decl::RecordDecl,
     decl::RelationDecl, invariant::RuleDecl, naming::NamingSchemeDecl,
     observed::ObservedChannelDecl, program::PairDecl, program::PathDecl, program::SettledDecl,
-    BranchPolicyDecl,
 };
 
 /// Everything a program declares, as `worth_program!` lists it. A consumer
@@ -21,7 +21,7 @@ pub struct ProgramParts {
     pub records: &'static [RecordDecl],
     pub folds: &'static [crate::fold::FoldDecl],
     pub reaches: &'static [crate::decl::ReachDecl],
-    pub topological_ranks: &'static [crate::TopologicalRank],
+    pub topological_ranks: &'static [crate::decl::TopologicalRank],
     pub relations: &'static [RelationDecl],
     pub actions: &'static [ActionDecl],
     pub queries: &'static [QueryDecl],
@@ -69,7 +69,7 @@ impl ProgramParts {
         records: RecordDecl,
         folds: crate::fold::FoldDecl,
         reaches: crate::decl::ReachDecl,
-        topological_ranks: crate::TopologicalRank,
+        topological_ranks: crate::decl::TopologicalRank,
         relations: RelationDecl,
         actions: ActionDecl,
         queries: QueryDecl,

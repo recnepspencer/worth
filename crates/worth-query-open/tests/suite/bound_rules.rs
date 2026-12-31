@@ -10,11 +10,13 @@ mod transitions;
 
 use std::sync::Arc;
 
+use worth_query_decl::lowering::{
+    Action, ChangedKey, Declares, Entity, RuleChanges, RuleDecl, Watch, WorthBoundChangeRule,
+    WorthBoundInvariant, WorthInvariant, WorthRule,
+};
 use worth_query_decl::{
-    worth_program, Action, BranchAuthorization, ChangedKey, Declares, Entity, EntityRef,
-    RebacPolicy, RuleChanges, RuleDecl, Scope, ScopeRows, Violation, Watch, WorthAction,
-    WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthInvariant, WorthProgram,
-    WorthRule,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeRows, Violation,
+    WorthAction, WorthEntity, WorthProgram,
 };
 use worth_query_host::{Acted, CommitId, Draft, Error, Home, Run, Session};
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, RamDisk, RamMedia};
@@ -52,6 +54,14 @@ impl WorthBoundChangeRule for Kinds {
     const WATCH: &'static [Watch] = &[Watch::rows::<Item>()];
 }
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Kinds {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthRule for Kinds {
     const RULE: RuleDecl = RuleDecl::bound_changes::<Kinds>();
 }
@@ -68,6 +78,14 @@ impl WorthBoundInvariant for Load {
     }
 }
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Load {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthRule for Load {
     const RULE: RuleDecl = RuleDecl::bound_invariant::<Load>();
 }
@@ -76,9 +94,9 @@ worth_program! {
     pub struct Lots;
     name: "lot.program",
     version: 1,
-    entities: [Lot, Item],
-    rules: [Kinds, Load],
-    actions: [Stock],
+
+
+    declare: [Kinds, Load, Lot, Item, Stock],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -263,6 +281,14 @@ fn two_homes_of_one_program_each_decide_by_their_own_closures() {
 /// The declared twins of [`Kinds`] and [`Load`], deciding by [`STRICT`].
 pub struct DeclaredKinds;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for DeclaredKinds {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthRule for DeclaredKinds {
     const RULE: RuleDecl = RuleDecl::changes(KINDS, &[Watch::rows::<Item>()], &[], |changes| {
         stocked(&STRICT, changes)
@@ -271,6 +297,14 @@ impl WorthRule for DeclaredKinds {
 
 pub struct DeclaredLoad;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for DeclaredLoad {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for DeclaredLoad {
     const NAME: &'static str = LOAD;
     type Entity = Item;
@@ -288,9 +322,9 @@ worth_program! {
     pub struct DeclaredLots;
     name: "lot.program",
     version: 1,
-    entities: [Lot, Item],
-    rules: [DeclaredKinds, DeclaredLoad],
-    actions: [Stock],
+
+
+    declare: [DeclaredKinds, DeclaredLoad, Lot, Item, Stock],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

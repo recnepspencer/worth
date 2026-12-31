@@ -85,17 +85,19 @@ pub fn open_account(
 }
 
 /// Runs action `A` once as the session's own principal and commits it.
-pub fn act<A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow, R>(
+pub fn act<
+    A: WorthAction<Basis = worth_query_decl::lowering::Latest> + worth_query_decl::WorthEmptyAction,
+    R,
+>(
     session: &Session<Bank>,
     mut write: impl FnMut(&mut Draft<'_, Bank, A>) -> Result<R, Error>,
 ) -> Result<R, Error>
 where
     Bank: Declares<Action, A>,
 {
-    (session.act(
-        Run::fresh(session.principal(), A::from_slots(&[])?),
-        |draft, _| write(draft),
-    ))
+    (session.act(Run::fresh(session.principal(), A::empty()), |draft, _| {
+        write(draft)
+    }))
     .and_then(Acted::executed)
     .map(|(answer, _)| answer)
 }

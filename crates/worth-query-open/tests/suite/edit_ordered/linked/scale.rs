@@ -77,10 +77,7 @@ fn changing_a_box_only_rechecks_its_old_and_new_neighbors() {
                                     };
                                     let mut affected = Vec::new();
                                     for region in before.into_iter().chain(next) {
-                                        for hit in v.probe_owned::<ByArea>(
-                                            book,
-                                            &IndexProbe::overlapping(region)?,
-                                        )? {
+                                        for hit in v.probe_owned::<ByArea>(book, region)? {
                                             let id = hit.id()?;
                                             if Some(id) != current && !affected.contains(&id) {
                                                 affected.push(id);
@@ -105,10 +102,7 @@ fn changing_a_box_only_rechecks_its_old_and_new_neighbors() {
                                     if item > 0 {
                                         let center = neighbors[item - 1];
                                         let region = v.read_field(center, Entry::AREA)?.unwrap();
-                                        for hit in v.probe_owned::<ByArea>(
-                                            book,
-                                            &IndexProbe::overlapping(region)?,
-                                        )? {
+                                        for hit in v.probe_owned::<ByArea>(book, region)? {
                                             if hit.id()? != center {
                                                 nearby.push((hit.id()?, hit.view()?.active));
                                             }

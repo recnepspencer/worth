@@ -1,5 +1,13 @@
 error: WorthProducer requires `subject`
-  --> tests/suite/ui/producer_without_subject.rs:11:12
+  --> tests/suite/ui/producer_without_subject.rs:12:12
    |
-11 | pub struct OrderCount;
+12 | pub struct OrderCount;
    |            ^^^^^^^^^^
+
+warning: unused imports: `WorthEntity` and `WorthProducer`
+ --> tests/suite/ui/producer_without_subject.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthProducer, WorthEntity};
+  |                                  ^^^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

@@ -4,7 +4,7 @@
 use std::sync::atomic::Ordering;
 use worth_query_ops::{OpsLiveExt, OpsSessionExt};
 
-use worth_query_decl::Disclosed;
+use worth_query_decl::lowering::Disclosed;
 use worth_query_host::{Frame, Pace, RowDelta};
 use worth_query_ops::LiveStats;
 

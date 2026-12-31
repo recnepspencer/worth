@@ -1,7 +1,15 @@
+warning: unused imports: `WorthEntity` and `WorthProjection`
+ --> tests/suite/ui/projection_of_another_row.rs:2:52
+  |
+2 | use worth_query_decl::lowering::{Declares, Entity, WorthProjection, WorthEntity};
+  |                                                    ^^^^^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0308]: mismatched types
-  --> tests/suite/ui/projection_of_another_row.rs:18:23
+  --> tests/suite/ui/projection_of_another_row.rs:19:23
    |
-18 |     r.project::<Code>(order)
+19 |     r.project::<Code>(order)
    |       --------------- ^^^^^ expected `EntityRef<Item>`, found `EntityRef<Order>`
    |       |
    |       arguments to this method are incorrect

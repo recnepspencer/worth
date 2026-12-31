@@ -11,7 +11,7 @@ pub struct Reading {
     pub level: i64,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name="monitor.areas",on=Reading,spatial(area))]
 pub struct Zones;
 
@@ -22,10 +22,10 @@ pub struct Sample;
 worth_program! {
     pub struct Monitor;
     name:"monitor",
-    entities:[Track,Booking,Reading],
-    indexes:[Zones],
-    actions:[Edit],
-    producers:[Sample],
+
+
+
+    declare: [Zones, Track,Booking,Reading, Sample, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -63,8 +63,8 @@ fn monitor(disk: &RamDisk, calls: Calls) -> Home<Monitor> {
                 .map(|(lo, hi)| SpatialBox::new(lo, hi).unwrap())
                 .collect();
             for &area in &areas {
-                let probe = IndexProbe::overlapping(area).unwrap();
-                for hit in r.earlier().probe::<Zones>(track, &probe)? {
+                let probe = area;
+                for hit in r.earlier().probe::<Zones>(track, probe)? {
                     level += r.read_field(hit, Reading::LEVEL)?;
                 }
             }

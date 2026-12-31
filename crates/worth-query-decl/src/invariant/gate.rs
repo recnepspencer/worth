@@ -1,7 +1,7 @@
 //! A [`WorthGate`] checks branch movements except audit-only emergency elevation.
 //! Its [`Landing`] supplies the mover, the movement, trusted time and
 //! accompanying ref edits. [`Scope::changed`] selects affected rows,
-//! including deletions, with their [prior values](crate::Row::before).
+//! including deletions, with their [prior values](crate::invariant::Row::before).
 
 use super::{
     attempt::Attempt,
@@ -10,7 +10,9 @@ use super::{
     rule::Violation,
     scope::{InvariantScope, Scope},
 };
-use crate::{decl::EntityDecl, filter::ExpressionFilter, AbilityId, Error, Principal, WorthEntity};
+use crate::decl::WorthEntity;
+use crate::{decl::EntityDecl, filter::ExpressionFilter, Error, Principal};
+use worth_authz::AbilityId;
 use worth_id::{BranchId, CommitId};
 
 pub use worth_value::RefMove;
@@ -38,7 +40,7 @@ pub struct Landing {
 
 impl Landing {
     /// Only an admitted merge can supply a subject for this declaration.
-    pub fn approved_action<A: crate::WorthAction>(&self) -> Option<worth_id::EntityId> {
+    pub fn approved_action<A: crate::decl::WorthAction>(&self) -> Option<worth_id::EntityId> {
         self.edits
             .signed()
             .filter(|a| a.name == A::ACTION.name() && a.version == A::ACTION.version())
@@ -73,6 +75,12 @@ pub trait WorthReferenceGate: 'static {
     const NAME: &'static str;
 }
 
+/// Any gate (row gate or reference gate) that can be listed in `#[derive(WorthPolicy)]`.
+// v2-guard: law-trait
+pub trait PolicyGate: 'static {
+    const GATE: BranchGateDecl;
+}
+
 /// A branch quality gate over rows of [`WorthGate::Entity`].
 // v2-guard: law-trait
 pub trait WorthGate: 'static {
@@ -90,7 +98,7 @@ pub trait WorthGate: 'static {
 
     /// The paths [`check`](WorthGate::check) reads into other rows, owned by anyone: from each
     /// row it decides, the `public_projection` fields of the rows a path reaches
-    /// ([`Row::projected`](crate::Row::projected)). Each link of a path belongs to the row the
+    /// ([`Row::projected`](crate::invariant::Row::projected)). Each link of a path belongs to the row the
     /// gate decides or to the one it projects. A movement that changes a projected row, or a
     /// link to it, puts the rows that reach it in [`Scope::changed`].
     const FOLLOWS: &'static [Follow<Self::Entity>] = &[];
@@ -300,7 +308,7 @@ impl LoweredGate {
                 let lookup = reads
                     .lookups
                     .ok_or_else(|| Violation::new("missing deadline index"))?;
-                let expired = crate::IndexProbe::Successor {
+                let expired = crate::probe::RawIndexProbe::Successor {
                     key: vec![worth_value::Value::Timestamp(crate::Timestamp::MIN)],
                     inclusive: true,
                     upper: Some(vec![worth_value::Value::Timestamp(landing.now)]),

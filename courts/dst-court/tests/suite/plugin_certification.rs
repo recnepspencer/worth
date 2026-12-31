@@ -31,24 +31,17 @@ pub struct Parcel {
 #[worth(name = "relay.ship", writes(Parcel), effect = external)]
 pub struct Ship {}
 
-#[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(name = "relay.parcel_send")]
+#[derive(Clone, Debug, WorthBinaryValue, WorthEffect)]
+#[worth(name = "relay.parcel_send", destination = 1, operation = 1)]
 pub struct ParcelSend {
     pub number: u64,
-}
-
-impl WorthEffect for ParcelSend {
-    const DESTINATION: u64 = 1;
-    const OPERATION: u64 = 1;
 }
 
 worth_program! {
     pub struct Relay;
     name: "relay",
     version: 1,
-    entities: [Parcel],
-    actions: [Ship],
-    effects: [ParcelSend],
+    declare: [Parcel, Ship, ParcelSend],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

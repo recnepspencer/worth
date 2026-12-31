@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_query_decl::{BlobField, SecretField, WorthBinaryValue, WorthEntity};
+use worth_query_decl::lowering::{WorthEntity};
 
 // An alias hides the raw type from the derive's syntax, so the composite's
 // own `FieldType` bound must refuse it.

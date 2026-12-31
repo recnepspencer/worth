@@ -11,7 +11,7 @@ use std::sync::Arc;
 use worth_authz::{Ability, BranchOperation};
 use worth_home::{Receipt, ReplayActor};
 use worth_id::BranchId;
-use worth_query_decl::{Action, Declares, WorthAction};
+use worth_query_decl::lowering::{Action, Declares, WorthAction};
 use worth_relational::Reader;
 
 use crate::home::Core;
@@ -86,7 +86,11 @@ impl<P> WorkspaceGesture<P> {
     /// Runs declared action `A` on the gesture as
     /// [`Session::act`] does on the session's branch: committed in memory,
     /// never synced.
-    pub fn act<A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow, R>(
+    pub fn act<
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+            + worth_query_decl::lowering::WorthRow,
+        R,
+    >(
         &self,
         run: Run<'_, A>,
         mut write: impl FnMut(&mut Draft<'_, P, A>, &A) -> Result<R, Error>,

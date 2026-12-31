@@ -1,8 +1,8 @@
 error[E0080]: evaluation panicked: persistent names require a top-level NamedRef<S> with on_broken and standing
- --> tests/suite/ui/name_in_blob.rs:7:15
+ --> tests/suite/ui/name_in_blob.rs:8:15
   |
-7 |     pub pick: BlobField<PersistentNameId>,
-  |               ^^^^^^^^^ evaluation of `<Datum as worth_query_decl::WorthRow>::FIELDS` failed inside this call
+8 |     pub pick: BlobField<PersistentNameId>,
+  |               ^^^^^^^^^ evaluation of `<Datum as worth_query_decl::lowering::WorthRow>::FIELDS` failed inside this call
   |
 note: inside `FieldDecl::check_name`
  --> $RUST/core/src/panic.rs
@@ -19,9 +19,9 @@ note: inside `FieldDecl::check_name`
   | |_________- in this macro invocation
 
 note: erroneous constant encountered
- --> tests/suite/ui/name_in_blob.rs:3:10
+ --> tests/suite/ui/name_in_blob.rs:4:10
   |
-3 | #[derive(WorthEntity)]
+4 | #[derive(WorthEntity)]
   |          ^^^^^^^^^^^
   |
   = note: this note originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)

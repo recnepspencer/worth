@@ -120,7 +120,7 @@ fn a_box_crossing_the_exact_edge_inside_one_bin_retries_the_waiting_commit() {
             .act(Run::fresh(author, Edit {}), |d, _| {
                 d.edit_ordered(
                     &[()],
-                    |v, ()| Ok::<_, Error>(v.probe::<Rooms>(&probe(1))?.len() as u64),
+                    |v, ()| Ok::<_, Error>(v.probe::<Rooms>(probe(1))?.len() as u64),
                     |_, count| {
                         answers.push(count);
                         Ok(())

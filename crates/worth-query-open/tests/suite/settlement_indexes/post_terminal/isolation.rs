@@ -1,6 +1,6 @@
 //! A staged writer learns nothing from a partition it may not see.
 use super::*;
-use worth_query_decl::NoRefusal;
+use worth_query_decl::lowering::NoRefusal;
 
 /// What a tile learns when its writer also probes another owner.
 fn foreign_view(populated: bool, existing: bool) -> (Vec<u64>, usize) {
@@ -14,11 +14,11 @@ fn foreign_view(populated: bool, existing: bool) -> (Vec<u64>, usize) {
         let result = fill(r, (id, track), rows)?;
         let hidden = *tiles.foreign.get().unwrap();
         if at == 0 && hidden != track {
-            let all = r.probe::<PieceWindows>(hidden, &IndexProbe::Stab(Value::Int(10)))?;
-            let next = IndexProbe::succ([Value::Int(0)]);
-            let first = r.probe_first::<PieceStarts>(hidden, &next)?;
-            let area = IndexProbe::overlapping(area(0.1)).unwrap();
-            let near = r.probe::<PieceAreas>(hidden, &area)?;
+            let all = r.probe::<PieceWindows>(hidden, 10)?;
+            let next = worth_query_ops::OrderedProbe::succ(0);
+            let first = r.probe_first::<PieceStarts>(hidden, next)?;
+            let area = area(0.1);
+            let near = r.probe::<PieceAreas>(hidden, area)?;
             let found = [all.len(), usize::from(first.is_some()), near.len()];
             log.lock().unwrap().extend(found.map(|n| n as u64));
         }

@@ -2,7 +2,8 @@
 use super::*;
 use crate::suite::fixture::{grant, EDITED_ELSEWHERE, OWNER, SCOPE};
 use std::sync::{Arc, OnceLock};
-use worth_query_decl::{EntityId, Footprint, WorthKey, WorthNameRole, WorthNamingScheme};
+use worth_query_decl::lowering::Footprint;
+use worth_query_decl::{EntityId, WorthKey, WorthNameRole, WorthNamingScheme};
 use worth_query_host::{EntityName, GrantTarget, NameSelection, ResolvedName, SnapshotRead};
 use worth_query_open::NamePlan;
 use worth_query_ops::OpsReadExt;
@@ -87,8 +88,10 @@ pub struct Edit {}
 pub struct Labels;
 worth_program! {
     pub struct Shop;
-    name:"labels.shop",entities:[Account,Order,Label,Policy,Request,Tag],relations:[Uses,NamesLabel],
-    producers:[Print,Bind],actions:[Edit],queries:[Labels,Tags],naming:[LabelNames],
+    name:"labels.shop",
+
+
+    declare: [Account,Order,Label,Policy,Request,Tag, Print,Bind, Edit, LabelNames, Labels,Tags, Uses,NamesLabel],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 fn shop() -> Home<Shop> {

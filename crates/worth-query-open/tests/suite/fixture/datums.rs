@@ -1,11 +1,13 @@
 //! The release branch requires every datum to resolve. Work branches
 //! deliberately allow broken picks.
 use super::{config, principal, OWNER};
+use worth_query_decl::lowering::{
+    BranchGateDecl, BranchPolicyDecl, Contains, Declares, Producer, WorthBranchPolicy,
+};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, Contains, Declares,
-    EntityRef, NameStanding, NamedRef, Producer, RebacPolicy, WorthAction, WorthBranch,
-    WorthBranchPolicy, WorthEntity, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
-    WorthProgram,
+    worth_program, BranchAuthorization, EntityRef, NameStanding, NamedRef, RebacPolicy,
+    WorthAction, WorthBranch, WorthEntity, WorthNameDiscriminator, WorthNameRole,
+    WorthNamingScheme, WorthProgram,
 };
 use worth_query_host::{
     Acted, BranchId, Draft, EntityName, Error, Home, Run, Session, SnapshotRead,
@@ -107,6 +109,14 @@ pub struct Study {
 pub struct StudyReferences;
 
 pub struct StudyRelease;
+impl ::worth_query_decl::__macro::WorthDeclaration for StudyRelease {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for StudyRelease {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
         "pick.studies",
@@ -116,7 +126,7 @@ impl WorthBranchPolicy for StudyRelease {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "pick.inspect", question = EntityRef<Usage>, output = u64, reads(Usage::{ASSEMBLY, PART, TARGET, STATE}, Face::MODEL, Model::REVISION), names(Faces))]
+#[worth(name = "pick.inspect", question = EntityRef<Usage>, output = u64, reads(Usage::{ASSEMBLY, PART, TARGET, STATE}, Face::MODEL, Model::REVISION), names(Faces), memo = none)]
 pub struct Inspect;
 
 #[derive(WorthAction)]
@@ -131,6 +141,14 @@ pub struct Edit {}
 pub struct Resolve;
 
 pub struct Release;
+impl ::worth_query_decl::__macro::WorthDeclaration for Release {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Release {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
         "pick.release",
@@ -145,14 +163,15 @@ pub struct Main;
 
 worth_query_decl::worth_part! {
     pub struct Geometry;
-    entities: [Model, Face, Datum, Anchor, Usage], relations: [Uses],
-    recipes: [Inspect], queries: [Usages], naming: [Faces, Edges],
+    declare: [Model, Face, Datum, Anchor, Usage, Faces, Edges, Usages, Inspect, Uses],
 }
 
 worth_program! {
     pub struct Picks;
-    name: "pick", parts: [Geometry], entities: [Study], relations: [StudiesPart],
-    actions: [Edit], branches: [Main], policies: [Release, StudyRelease],
+    name: "pick", parts: [Geometry],
+
+
+    declare: [Release, StudyRelease, Main, Study, Edit, StudiesPart],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

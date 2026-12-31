@@ -33,7 +33,8 @@ pub(crate) use relation_fold::LiveFold;
 mod settled;
 pub(crate) use settled::LiveSettled;
 
-use worth_query_decl::{Counter, FieldType};
+use worth_query_decl::lowering::FieldType;
+use worth_query_decl::Counter;
 use worth_signal::{Temporal, Tick, TickSpan};
 
 pub(crate) use changes::Changes;

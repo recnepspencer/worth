@@ -3,7 +3,7 @@ use super::{
     Doc, Drive, DriveEdit, EntityId, Error, ExistingOnly, GrantTarget, IsolatedHome, Run, HOME,
 };
 use crate::suite::fixture::{OWNER, SCOPE};
-use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, Value, WorthRecord};
+use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthRecord};
 use worth_query_host::{BranchId, BranchIntent, KeyProvider, PrincipalStatus, Side, MAIN};
 use worth_query_open::LocalKmsProvider;
 #[derive(WorthRecord)]
@@ -17,8 +17,9 @@ worth_program! {
     pub struct Workspace;
     name: "workspace.core",
     version: 1,
-    entities: [Doc],
-    records: [Creator],
+
+
+    declare: [Doc, Creator],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -55,7 +56,7 @@ fn trusted_reader_discovers_the_creator_without_the_creation_key() {
         .unwrap();
         let discover = |snapshot: &IsolatedHome<Workspace>| {
             let row = snapshot
-                .govern_read(|g| g.record::<Creator>(&[Value::Int(1)]))
+                .govern_read(|g| g.record::<Creator>(&1))
                 .unwrap()
                 .unwrap();
             let found = EntityId::from_le_bytes(row.principal.as_bytes().try_into().unwrap());
@@ -89,7 +90,7 @@ fn trusted_reader_discovers_the_creator_without_the_creation_key() {
                     });
                 });
                 assert_eq!(g.principal_status(later)?, PrincipalStatus::Unknown);
-                let creator = g.record::<Creator>(&[Value::Int(1)])?.unwrap();
+                let creator = g.record::<Creator>(&1)?.unwrap();
                 assert_eq!(creator.principal.as_bytes(), owner.to_le_bytes());
                 Ok::<_, Error>(())
             })

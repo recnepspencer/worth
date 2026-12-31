@@ -5,7 +5,7 @@ use crate::suite::one_job::{answered, AskOnce, SaveOnce};
 use std::sync::Arc;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Rights, ScopeKey,
-    Timestamp, WorthAction, WorthEntity, WorthProducer, WorthProjection, WorthRelation,
+    Timestamp, WorthAction, WorthEntity, WorthProducer, WorthProjection,
 };
 use worth_query_host::{
     Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN,
@@ -72,7 +72,7 @@ pub enum Inspection {
 fn weigh(
     c: &worth_query_host::Confined<'_, Assembly, Weight>,
     &question: &Inspection,
-) -> Result<u64, worth_query_host::Demanded<worth_query_decl::NoRefusal>> {
+) -> Result<u64, worth_query_host::Demanded> {
     let ask = |q| c.ask::<Weight>(&q).map(answered);
     Ok(match question {
         Inspection::Total(owner) => ask(Inspection::Members(owner))?,
@@ -125,14 +125,10 @@ pub struct Placed;
 
 worth_program! {
     pub struct Assembly;
-    name:"assembly",
-    entities:[Occurrence],
-    relations:[Member],
-    actions:[Edit],
-    producers: [Placed], recipes: [Weight],
-    naming:[candidate_reads::Names],
-    authorization:BranchAuthorization::all_from(
-        RebacPolicy::new().inherit_through(Member::RELATION.kind())
+    name: "assembly",
+    declare: [Occurrence, Member, Edit, Placed, Weight, candidate_reads::Names],
+    authorization: BranchAuthorization::all_from(
+        RebacPolicy::new().inherit_through::<Member>()
     ),
 }
 

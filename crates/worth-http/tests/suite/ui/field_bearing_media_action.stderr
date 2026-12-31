@@ -23,6 +23,6 @@ note: required by a bound in `worth_http::router::media::upload::<impl WorthHttp
    |     pub fn blob<A, E, F, const I: u16>(
    |            ---- required by a bound in this associated function
 ...
-   |         A: WorthAction<Basis = worth_query_decl::Latest> + WorthEmptyAction + WritesField<E, I>,
-   |                                                            ^^^^^^^^^^^^^^^^ required by this bound in `worth_http::router::media::upload::<impl WorthHttpRouter<P>>::blob`
+   |             + WorthEmptyAction
+   |               ^^^^^^^^^^^^^^^^ required by this bound in `worth_http::router::media::upload::<impl WorthHttpRouter<P>>::blob`
    = note: this error originates in the derive macro `WorthAction` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -1,4 +1,5 @@
-use worth_query_decl::{Declares, Entity, EntityRef, WorthProjection, WorthEntity};
+use worth_query_decl::{EntityRef, WorthProjection, WorthEntity};
+use worth_query_decl::lowering::{Declares, Entity, WorthProjection, WorthEntity};
 use worth_query_host::{Confined, Error};
 use worth_query_ops::OpsReadExt;
 

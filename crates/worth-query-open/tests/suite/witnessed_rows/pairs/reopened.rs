@@ -46,8 +46,10 @@ mod undeclared {
     use super::*;
     worth_program! {
         pub struct Bare;
-        name: "floor.program", entities: [Block, Recipe], relations: [MadeBy], indexes: [Areas],
-        actions: [Edit], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+        name: "floor.program",
+
+    declare: [Areas, Block, Recipe, Edit, MadeBy],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 }
 
@@ -67,9 +69,11 @@ mod wider {
     pub struct FindNear;
     worth_program! {
         pub struct Wider;
-        name: "floor.program", entities: [Block, Recipe], relations: [MadeBy], indexes: [Areas],
-        settled: [Near], pair_producers: [FindNear], actions: [Edit],
-        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+        name: "floor.program",
+
+
+    declare: [FindNear, Areas, Block, Recipe, Near, Edit, MadeBy],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 }
 

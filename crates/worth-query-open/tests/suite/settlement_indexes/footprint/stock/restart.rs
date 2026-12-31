@@ -11,7 +11,7 @@ pub struct Chip {
     pub track: EntityRef<Track>,
     pub area: SpatialBox<2>,
 }
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name="shop.chips",on=Chip,spatial(area))]
 pub struct Chips;
 
@@ -28,10 +28,10 @@ pub struct Finish;
 worth_program! {
     pub struct Parts;
     name:"shop.parts_restart",
-    entities:[Track,Booking,Span,Chip],
-    indexes:[Areas,Chips],
-    actions:[Edit],
-    producers:[Finish,Shape,Plan],
+
+
+
+    declare: [Areas,Chips, Track,Booking,Span,Chip, Finish,Shape,Plan, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -78,9 +78,7 @@ fn parts(disk: &RamDisk, workers: usize, version: u64, log: Calls) -> Home<Parts
                     Ok(70)
                 }
                 X => {
-                    let hits = r
-                        .earlier()
-                        .probe::<Areas>(track, &IndexProbe::overlapping(area(30.)).unwrap())?;
+                    let hits = r.earlier().probe::<Areas>(track, area(30.))?;
                     Ok(if hits.is_empty() { 10 } else { 50 })
                 }
                 _ => Ok(r.read_field(id, Booking::START)?),
@@ -95,10 +93,7 @@ fn parts(disk: &RamDisk, workers: usize, version: u64, log: Calls) -> Home<Parts
                     rows.put(Ordinal(0), NewChip { area: area(10.) })?;
                     Ok(1)
                 }
-                V => Ok(r
-                    .earlier()
-                    .probe::<Chips>(track, &IndexProbe::overlapping(area(10.)).unwrap())?
-                    .len() as u64),
+                V => Ok(r.earlier().probe::<Chips>(track, area(10.))?.len() as u64),
                 _ => Ok(x as u64),
             }
         })

@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use worth_authz::DisclosedField;
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::{Disclosed, FieldRef, FieldType, WorthQuery, WorthRow};
+use worth_query_decl::lowering::{Disclosed, FieldRef, FieldType, WorthQuery, WorthRow};
 use worth_relational::Reader;
 
 use super::page::{advance, Held, State, Ties};

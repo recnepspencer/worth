@@ -5,9 +5,9 @@
 //! enclosing value keeps its fingerprint as the nested type evolves and its
 //! later fields never move.
 
+use worth_query_decl::lowering::{decode_admitted, encode_column, DecodeBudget, ValueError};
 use worth_query_decl::{
-    decode_admitted, encode_column, lowering::decode_evolved, lowering::ColumnWriter,
-    lowering::TypeFingerprint, DecodeBudget, ValueError, WorthBinaryValue,
+    lowering::decode_evolved, lowering::ColumnWriter, lowering::TypeFingerprint, WorthBinaryValue,
 };
 
 pub(crate) mod v1 {

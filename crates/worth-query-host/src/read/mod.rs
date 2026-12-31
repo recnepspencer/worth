@@ -39,9 +39,7 @@ pub(crate) use answers::{
     capture_gesture, install_families, installed, question_stats, register_part_folds,
 };
 pub(crate) use answers::{column_of, inspect_answer, Asking, MemoWriter};
-pub use answers::{
-    Confined, DisplayProducer, DisplayQuestion, JobEnd, JobStanding, JobTicket, Standing,
-};
+pub use answers::{Confined, DisplayQuestion, JobEnd, JobStanding, JobTicket, Standing};
 pub(crate) use graph::NeighborBatch;
 pub use graph::Walk;
 pub(crate) use job::JobContext;
@@ -86,9 +84,9 @@ impl<P> Clone for PinnedSnapshot<P> {
 impl<P> PinnedSnapshot<P> {
     /// Read the same commit under the same disclosure and job fences.
     #[inline]
-    pub fn program_part<M: worth_query_decl::WorthPart>(&self) -> PinnedSnapshot<M>
+    pub fn program_part<M: worth_query_decl::lowering::WorthPart>(&self) -> PinnedSnapshot<M>
     where
-        P: worth_query_decl::Contains<M>,
+        P: worth_query_decl::lowering::Contains<M>,
     {
         PinnedSnapshot::from_inner(self.inner.clone())
     }

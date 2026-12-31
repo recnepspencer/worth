@@ -1,4 +1,5 @@
-use worth_query_decl::{PersistentNameId, WorthEntity};
+use worth_query_decl::{WorthEntity};
+use worth_query_decl::lowering::{PersistentNameId, WorthEntity};
 
 type Saved = PersistentNameId;
 

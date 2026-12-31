@@ -10,13 +10,14 @@ mod storage;
 use std::sync::Arc;
 
 use worth_home::HomeRecords;
-use worth_query_decl::{Declares, Record, WorthProgram, WorthRecord};
+use worth_query_decl::lowering::{Declares, Record, WorthRecord};
+use worth_query_decl::WorthProgram;
 use worth_query_host::{Error, Home, Session};
 use worth_query_runtime::{
     Core, InspectionRevision, PlatformRecordGrant, RecordWatchPoller, ReplicaSite, ReplicaSource,
     RuntimeHome, RuntimeSession, ScheduleRegistry, StandingBinding, StandingBindings,
 };
-use worth_value::{Timestamp, Value};
+use worth_value::Timestamp;
 
 pub use branches::Transition;
 pub(crate) use storage::maintain_core;
@@ -152,7 +153,7 @@ impl<'a, P> OpsHome<'a, P> {
     pub fn watch_record<R: WorthRecord>(
         &self,
         watcher: &Session<P>,
-        key: &[Value],
+        key: &R::Key,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<RecordWatch, Error>
     where

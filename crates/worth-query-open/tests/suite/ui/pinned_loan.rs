@@ -1,5 +1,5 @@
-use worth_query_host::{CancellationToken, Error, ExecutionBudget, Loan, MeterReading, PinnedSnapshot, WorkLedger};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_host::{CancellationToken, Error, ExecutionBudget, PinnedSnapshot, WorkLedger};
+use worth_query_ops::{Loan, MeterReading, PinnedSnapshotOpsExt};
 
 fn solve<P>(
     shown: &PinnedSnapshot<P>,

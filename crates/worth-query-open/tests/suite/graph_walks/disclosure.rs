@@ -5,7 +5,8 @@
 //! a walk or a neighbour read returns withholds what the reader may not
 //! see, as `PinnedSnapshot::view` does.
 
-use worth_query_decl::{Disclosed, EdgeDirection, EntityRef};
+use worth_query_decl::lowering::{Disclosed, EdgeDirection};
+use worth_query_decl::EntityRef;
 use worth_query_host::{Session, SnapshotRead};
 use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};

@@ -1,4 +1,5 @@
 //! A declaration-only consumer with a domain result and shadowed prelude.
+use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 
 type Result<T> = std::result::Result<T, ()>;
@@ -44,7 +45,7 @@ pub struct Total;
 #[worth(name = "local.position", version = 1, life = owner)]
 pub struct Position(u64);
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "local.by_bin", on = Line, ordered(bin))]
 pub struct ByBin;
 
@@ -175,7 +176,7 @@ pub struct Cost {
 }
 
 use super::settled_paths::{Inner, Members, PlacedPath, Root, Step};
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "local.areas", on = PlacedPath, spatial(root; area))]
 pub struct Areas;
 #[derive(WorthPathProducer)]

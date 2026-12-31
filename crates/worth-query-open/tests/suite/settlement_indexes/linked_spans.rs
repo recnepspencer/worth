@@ -17,10 +17,11 @@ pub struct Check;
 worth_program! {
     pub struct Linked;
     name:"timetable.linked",
-    entities:[Track,Booking,Span],
-    relations:[HasSpan],
-    actions:[Edit],
-    producers:[Split,Check],
+
+
+
+
+    declare: [Track,Booking,Span, Split,Check, Edit, HasSpan],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -29,7 +30,7 @@ fn unindexed_spans_follow_downward_reorders_and_value_edits() {
     let home =
         worth_query_open::HomeBuilder::<Linked>::new(RamMedia::new(&RamDisk::new()), config())
             .bind_footprint(Booking::POSITION, 1, |rank| {
-                worth_query_decl::Footprint::Keys(vec![rank])
+                worth_query_decl::lowering::Footprint::Keys(vec![rank])
             })
             .bind_row_producer::<Split>(|r, id, rows| {
                 let start = r.read_field(id, Booking::START)?;
@@ -103,10 +104,11 @@ pub struct LatestSpan;
 worth_program! {
     pub struct Allocations;
     name:"timetable.allocations",
-    entities:[Track,Booking,Span],
-    relations:[HasSpan,AssignedTo],
-    actions:[Edit],
-    producers:[Count,Allocate,LatestSpan],
+
+
+
+
+    declare: [Track,Booking,Span, Count,Allocate,LatestSpan, Edit, HasSpan,AssignedTo],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -115,7 +117,7 @@ fn only_earlier_bookings_supply_assignments_through_unindexed_spans() {
     let home =
         worth_query_open::HomeBuilder::<Allocations>::new(RamMedia::new(&RamDisk::new()), config())
             .bind_footprint(Booking::POSITION, 1, |rank| {
-                worth_query_decl::Footprint::Keys(vec![rank])
+                worth_query_decl::lowering::Footprint::Keys(vec![rank])
             })
             .bind_producer::<Count>(|r, id| {
                 if r.read_field(id, Booking::MARKER)? {

@@ -13,16 +13,17 @@ mod session_ops;
 mod session_ops_impl;
 
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::{
-    lowering::PlatformRecord, Declares, Entity, EntityRef, FamilyAnswer, FamilyPart, FieldType,
-    PurposeId, Record, WorthAnswer, WorthEffect, WorthProgram, Writes,
+use worth_query_decl::lowering::{
+    Action, Declares, Effect, Entity, FamilyAnswer, FamilyPart, FieldType, Latest, PlatformRecord,
+    Record, WorthAction, WorthAnswer, WorthEffect, Writes,
 };
+use worth_query_decl::{EntityRef, PurposeId, WorthProgram};
 use worth_query_host::{Asked, Draft, Error};
 use worth_query_runtime::{EffectField, PlatformRecordGrant, RuntimeDraft, Supplying};
 use worth_relational::{
     EffectInput, EffectQuestion, EntityName, NamingBatch, OfEntity, StagedBlobId,
 };
-use worth_value::{RawBytes, Value};
+use worth_value::RawBytes;
 
 pub use branches_ops::OpsSessionBranchesExt;
 pub use draft_ops::OpsDraftAdvancedExt;
@@ -47,7 +48,7 @@ pub trait OpsDraftExt<P, A> {
     fn platform_record<R: PlatformRecord>(
         &mut self,
         grant: &PlatformRecordGrant<P>,
-        key: &[Value],
+        key: &R::Key,
     ) -> Result<Option<R>, Error>
     where
         P: Declares<Record, R>;
@@ -146,7 +147,7 @@ pub trait OpsDraftExt<P, A> {
         inputs: Vec<EffectInput>,
     ) -> Result<(), Error>
     where
-        P: Declares<worth_query_decl::Effect, E>;
+        P: Declares<Effect, E>;
 
     fn asked_inputs<An: WorthAnswer>(
         &mut self,
@@ -155,13 +156,13 @@ pub trait OpsDraftExt<P, A> {
         purpose: PurposeId,
     ) -> Result<Vec<EffectInput>, Error>;
 
-    fn schedule<S: worth_query_decl::WorthAction<Basis = worth_query_decl::Latest>>(
+    fn schedule<S: WorthAction<Basis = Latest>>(
         &mut self,
         name: &[u8],
         temporal: worth_signal::Temporal,
     ) -> Result<EntityId, Error>
     where
-        P: WorthProgram + Declares<worth_query_decl::Action, S>;
+        P: WorthProgram + Declares<Action, S>;
 
     fn unschedule(&mut self, name: &[u8]) -> Result<(), Error>
     where
@@ -183,7 +184,7 @@ impl<P, A> OpsDraftExt<P, A> for Draft<'_, P, A> {
     fn platform_record<R: PlatformRecord>(
         &mut self,
         grant: &PlatformRecordGrant<P>,
-        key: &[Value],
+        key: &R::Key,
     ) -> Result<Option<R>, Error>
     where
         P: Declares<Record, R>,
@@ -318,7 +319,7 @@ impl<P, A> OpsDraftExt<P, A> for Draft<'_, P, A> {
         inputs: Vec<EffectInput>,
     ) -> Result<(), Error>
     where
-        P: Declares<worth_query_decl::Effect, E>,
+        P: Declares<Effect, E>,
     {
         self.runtime_send_with_inputs(message, max_sends, inputs)
     }
@@ -332,13 +333,13 @@ impl<P, A> OpsDraftExt<P, A> for Draft<'_, P, A> {
         self.runtime_asked_inputs(asked, agent, purpose)
     }
 
-    fn schedule<S: worth_query_decl::WorthAction<Basis = worth_query_decl::Latest>>(
+    fn schedule<S: WorthAction<Basis = Latest>>(
         &mut self,
         name: &[u8],
         temporal: worth_signal::Temporal,
     ) -> Result<EntityId, Error>
     where
-        P: WorthProgram + Declares<worth_query_decl::Action, S>,
+        P: WorthProgram + Declares<Action, S>,
     {
         self.runtime_schedule::<S>(name, temporal)
     }

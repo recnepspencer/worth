@@ -48,7 +48,7 @@ pub use worth_authz::{
     plugin_forbidden_rights, AuthenticatedEvent, BranchOperation, FreshAuthRequest,
     FreshAuthenticator, PrincipalStatus, ProtectionRule, MAX_DELEGATION_DEPTH,
 };
-pub use worth_exec::CancellationSource;
+pub use worth_exec::{CancellationSource, Loan, Reading as MeterReading, Usage};
 pub use worth_home::{
     tick_of, timestamp_of, try_tick_of, AuditEffect, AuditEvent, AuditPublication, AuditWrite,
     BreakGlassAudit, BreakGlassReason, BreakGlassRequest, Dispatch, DriveReport, EffectDriver,
@@ -58,6 +58,11 @@ pub use worth_home::{
     WorkDue, WorkLaneMask, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use worth_id::RecoveryEpoch;
+pub use worth_query_decl::lowering::{
+    decode_admitted, encode_column, AnswerRef, CheckVerdict, ComponentRef, DecodeBudget,
+    Derivation, Direction, Disclosed, EdgeDirection, FoldLaw, GroupRef, NoRefusal, OrderedProbe,
+    Reduced, RefOrigin, RelationId, Sealed, SetProbe, SettledRef, ValueError, Watch,
+};
 pub use worth_query_host::Error;
 pub use worth_query_runtime::{
     audit_publications, inspect_audit, BackupArchive, BrokenPick, CommitLogPage, CommitRecord,

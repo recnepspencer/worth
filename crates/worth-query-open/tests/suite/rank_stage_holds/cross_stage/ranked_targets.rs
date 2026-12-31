@@ -29,11 +29,9 @@ pub struct Edit {}
 worth_program! {
     pub struct Scouted;
     name:"assembly.scouted",
-    entities:[Frame,Member,Stud,Tag],
-    indexes:[Sizes],
-    actions:[Edit],
-    producers:[Scout,ScoutedLayout],
-    queries:[Studs,Tags],
+
+
+    declare: [Sizes, Frame,Member,Stud,Tag, Scout,ScoutedLayout, Edit, Studs,Tags],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -85,7 +83,7 @@ pub(super) fn scout_tag(length: u64) -> Observation {
                     r.read_field(id, Member::BIAS)? != 0
                 } else {
                     let frame = r.read_field(id, Member::FRAME)?;
-                    r.probe::<Sizes>(frame, &at_length(4))?.is_empty()
+                    r.probe::<Sizes>(frame, at_length(4))?.is_empty()
                 };
                 if claims {
                     rows.put(PlanKey::word("s"), NewStud { position })?;
@@ -188,11 +186,10 @@ pub struct Mark {}
 worth_program! {
     pub struct Annotated;
     name:"assembly.annotated",
-    entities:[Frame,Member,Stud,Note],
-    relations:[About,Bookmark],
-    actions:[Mark],
-    producers:[Layout,Annotate],
-    queries:[Notes,Studs],
+
+
+
+    declare: [Frame,Member,Stud,Note, Layout,Annotate, Mark, Notes,Studs, About,Bookmark],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

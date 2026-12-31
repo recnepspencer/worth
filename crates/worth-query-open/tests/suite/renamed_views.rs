@@ -2,9 +2,9 @@
 //! application type may hold the default `<Entity>View` name beside it,
 //! and the renamed view discloses exactly what the default one would.
 
+use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, Disclosed, RebacPolicy, WorthAction,
-    WorthEntity,
+    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity,
 };
 use worth_query_host::{Acted, Run, SnapshotRead};
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
@@ -31,8 +31,9 @@ pub struct WriteNote {}
 worth_program! {
     pub struct Shelf;
     name: "shelf.core",
-    entities: [Note],
-    actions: [WriteNote],
+
+
+    declare: [Note, WriteNote],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -3,14 +3,17 @@
 
 use super::follow::FollowPath;
 use super::rows::{Row, ScopeRows};
+use crate::decl::WorthEntity;
+use crate::field::FieldType;
 use crate::row::declared_field;
-use crate::{EntityRef, Error, FieldRef, FieldType, WorthEntity};
+use crate::row::FieldRef;
+use crate::{EntityRef, Error};
 
 impl<'a, E: WorthEntity> Row<'a, E> {
     /// The rows this row reaches at the end of `path`, in id order and each
     /// once, whoever owns them. Refused unless the gate lists
     /// [`path.follow()`](FollowPath::follow) in
-    /// [`WorthGate::FOLLOWS`](crate::WorthGate::FOLLOWS).
+    /// [`WorthGate::FOLLOWS`](crate::invariant::WorthGate::FOLLOWS).
     pub fn projected<N: WorthEntity>(
         &self,
         path: FollowPath<E, N>,
@@ -42,7 +45,8 @@ impl<'a, N: WorthEntity> Projected<'a, N> {
 /// field of a row the gate does not own does not compile:
 ///
 /// ```compile_fail
-/// use worth_query_decl::{Error, ProjectedRow, WorthEntity};
+/// use worth_query_decl::lowering::ProjectedRow;
+/// use worth_query_decl::{Error, WorthEntity};
 ///
 /// #[derive(WorthEntity)]
 /// #[worth(name = "docs.solid")]
@@ -61,7 +65,8 @@ impl<'a, N: WorthEntity> Projected<'a, N> {
 /// The released field does:
 ///
 /// ```
-/// use worth_query_decl::{Error, ProjectedRow, WorthEntity};
+/// use worth_query_decl::lowering::ProjectedRow;
+/// use worth_query_decl::{Error, WorthEntity};
 ///
 /// #[derive(WorthEntity)]
 /// #[worth(name = "docs.solid")]

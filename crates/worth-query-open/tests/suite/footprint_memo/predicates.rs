@@ -3,10 +3,10 @@
 use crate::suite::fixture::{config, grant, packed, principal, TurnedDown, EDITOR, SCOPE, VIEWER};
 use crate::suite::lean_vectors::{definition, items, numbers, vector};
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
+use worth_query_decl::lowering::{NoRefusal, WorthProducer};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, IndexProbe, NoRefusal, RebacPolicy, ScopeKey,
-    SpatialBox, WorthAction, WorthEntity, WorthManagedIndex, WorthMultikeyIndex, WorthProducer,
-    WorthQuery,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, SpatialBox, WorthAction,
+    WorthEntity, WorthIndex, WorthQuery,
 };
 use worth_query_host::{
     Acted, Confined, Demanded, Draft, Error, GrantTarget, Home, PinnedSnapshot, RawBytes, Run,
@@ -36,11 +36,11 @@ pub struct Note {
     number: u64,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "shop.area", on = Solid, spatial(area))]
 pub struct Areas;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "shop.height", on = Solid, ordered(height))]
 pub struct Heights;
 
@@ -52,12 +52,12 @@ pub struct Low {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "shop.measure", question = shop::Measuring, output = u64, reads(Solid::AREA, Solid::HEIGHT), uses(Measure))]
+#[worth(name = "shop.measure", question = shop::Measuring, output = u64, reads(Solid::AREA, Solid::HEIGHT), uses(Measure), memo = none)]
 pub struct Measure;
 
 /// A measure that may be declined.
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "shop.appraise", question = shop::Appraising, output = u64, refusal = TurnedDown, reads(Solid::AREA), uses(Measure, Appraise))]
+#[worth(name = "shop.appraise", question = shop::Appraising, output = u64, refusal = TurnedDown, reads(Solid::AREA), uses(Measure, Appraise), memo = none)]
 pub struct Appraise;
 
 #[derive(worth_query_decl::WorthRecipe)]
@@ -71,11 +71,10 @@ pub struct Edit {}
 worth_program! {
     pub struct Shop;
     name: "shop",
-    entities: [Solid, Note],
-    indexes: [Areas, Heights],
-    queries: [Low],
-    recipes: [Measure, Appraise, OnlyHeight, causes::Noted],
-    actions: [Edit],
+
+
+
+    declare: [Areas, Heights, Solid, Note, Edit, Low, Measure, Appraise, OnlyHeight, causes::Noted],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -231,7 +230,7 @@ fn invisible_writes_change_neither_answers_nor_reuse_and_revocation_refences_a_p
 
 #[test]
 fn an_unpartitioned_spatial_memo_reopens_from_the_single_value_wire_format() {
-    use worth_query_decl::encode_column;
+    use worth_query_decl::lowering::encode_column;
 
     let disk = RamDisk::new();
     let home = open(&disk);
@@ -244,7 +243,9 @@ fn an_unpartitioned_spatial_memo_reopens_from_the_single_value_wire_format() {
     assert_eq!(ask(&home, &editor), (1, 0));
     // Include the stored byte-string length. Searching for the area alone
     // would also match a new pair representation containing the same area.
-    let IndexProbe::Overlaps(area) = shop::region() else {
+    let worth_query_decl::lowering::RawIndexProbe::Overlaps(area) =
+        worth_query_decl::lowering::RawIndexProbe::overlapping(shop::region()).unwrap()
+    else {
         unreachable!()
     };
     let single = encode_column(&area).unwrap().into_vec();

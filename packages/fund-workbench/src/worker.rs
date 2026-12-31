@@ -4,9 +4,9 @@ use crate::{ComputeIntradayVarJob, ComputeVarJob, FundProgram, Mandate, VarRun};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use worth_http::WorthHttpRouter;
 use worth_jobs::{Error, JobHost, JobInput, LeasedJob, WorthJob};
-use worth_query_decl::{encode_column, WorthBinaryValue};
+use worth_query_decl::WorthBinaryValue;
 use worth_query_host::RawBytes;
-use worth_query_ops::{HomeWorker, HomeWorkerBuilder};
+use worth_query_ops::{encode_column, HomeWorker, HomeWorkerBuilder};
 
 #[derive(WorthBinaryValue)]
 #[worth(name = "fund.assignment")]

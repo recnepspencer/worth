@@ -5,9 +5,12 @@
 
 use std::num::NonZeroU8;
 
+use worth_query_decl::lowering::{
+    ApprovalRule, ApprovalTrigger, BranchPolicyDecl, WorthBranchPolicy, WorthEntity,
+};
 use worth_query_decl::{
-    worth_program, Ability, ApprovalRule, ApprovalTrigger, BranchAuthorization, BranchPolicyDecl,
-    QuorumExpr, RebacPolicy, WorthBranch, WorthBranchPolicy, WorthEntity, WorthProgram,
+    worth_program, Ability, BranchAuthorization, QuorumExpr, RebacPolicy, WorthBranch, WorthEntity,
+    WorthProgram,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 
@@ -35,6 +38,14 @@ const ONE: QuorumExpr = QuorumExpr::AtLeast {
 macro_rules! program {
     ($program:ident, $policy:ident, $main:ident, $trigger:expr) => {
         pub struct $policy;
+        impl worth_query_decl::__macro::WorthDeclaration for $policy {
+            type Kind = worth_query_decl::lowering::Policy;
+            type Binding = worth_query_decl::__macro::ManualBound;
+            const ENTRY: worth_query_decl::__macro::ProgramEntry =
+                worth_query_decl::__macro::ProgramEntry::Policy(
+                    <Self as WorthBranchPolicy>::POLICY,
+                );
+        }
         impl WorthBranchPolicy for $policy {
             const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
                 "ledger.release",
@@ -46,10 +57,12 @@ macro_rules! program {
         #[worth(name = "main", policy = $policy, forbid_direct_writes)]
         pub struct $main;
         worth_program! {
-            pub struct $program;
-            name: "ledger", entities: [Sheet], branches: [$main], policies: [$policy],
-            authorization: BranchAuthorization::all_from(RebacPolicy::new()),
-        }
+                pub struct $program;
+                name: "ledger",
+
+        declare: [$policy, $main, Sheet],
+        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+            }
     };
 }
 
@@ -79,7 +92,10 @@ program!(
 );
 
 /// Why the home refused to open, if it did.
-fn refusal<P: WorthProgram>() -> Option<String> {
+fn refusal<P: WorthProgram>() -> Option<String>
+where
+    P::Parts: worth_query_open::InstallParts<P>,
+{
     let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
     worth_query_open::HomeBuilder::<P>::new(RamMedia::new(&RamDisk::new()), config)
         .open()

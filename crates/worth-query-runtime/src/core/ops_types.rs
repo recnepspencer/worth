@@ -8,10 +8,11 @@ use std::num::NonZeroU8;
 use worth_authz::BranchProtection;
 use worth_id::{BranchId, CommitId, EntityId, Stamp};
 use worth_merge::ApprovalDigest;
-use worth_query_decl::{
-    lowering::EndRef, lowering::WitnessedProducer, Declares, EntityRef, IndexProbe, NameStanding,
-    Relation, WorthEntity, WorthPairProducer, WorthProjection, WorthRelation,
+use worth_query_decl::lowering::{
+    Declares, EndRef, Relation, WitnessedProducer, WorthEntity, WorthIndex, WorthPairProducer,
+    WorthProjection, WorthRelation,
 };
+use worth_query_decl::{EntityRef, NameStanding};
 use worth_query_settle::UndecidedReason;
 
 use crate::Error;
@@ -231,7 +232,7 @@ impl Gap {
 }
 
 /// Selection for settled pair reads.
-pub enum PairQuery<'a, W: WorthPairProducer> {
+pub enum PairQuery<W: WorthPairProducer> {
     Left(EndRef<W::Left>),
     Right(EndRef<W::Right>),
     Within {
@@ -239,7 +240,7 @@ pub enum PairQuery<'a, W: WorthPairProducer> {
         clearance: f64,
     },
     Window {
-        probe: &'a IndexProbe,
+        probe: <W::LeftIndex as WorthIndex>::Probe,
         clearance: f64,
     },
 }

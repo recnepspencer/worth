@@ -14,7 +14,7 @@ pub struct Piece {
     #[worth(derived = "start + 2")]
     pub end: i64,
 }
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name="formula.windows",on=Piece,ordered(end))]
 pub struct Ends;
 #[derive(WorthProducer)]
@@ -23,10 +23,9 @@ pub struct Place;
 worth_program! {
     pub struct Layout;
     name:"formula.layout",
-    entities:[Booking,Track,Piece],
-    indexes:[Ends],
-    producers:[Place],
-    actions:[Edit],
+
+
+    declare: [Ends, Booking,Track,Piece, Place, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -71,7 +70,7 @@ fn an_emitted_rows_index_tracks_its_computed_upper_bound() {
     assert_eq!(
         s.pin()
             .unwrap()
-            .probe::<Ends>(&IndexProbe::succ([Value::Int(4)]))
+            .probe::<Ends>(worth_query_ops::OrderedProbe::succ(4))
             .unwrap()
             .len(),
         1
@@ -83,7 +82,7 @@ fn causal_computed_end_depends_on_emitted_start_at_the_next_depth() {
     let (_home, s, last) = layout();
     let pin = s.pin().unwrap();
     let piece = pin
-        .probe::<Ends>(&IndexProbe::succ([Value::Int(7)]))
+        .probe::<Ends>(worth_query_ops::OrderedProbe::succ(7))
         .unwrap()[0]
         .id()
         .unwrap();

@@ -279,15 +279,13 @@ fn another_result_landing_while_an_admission_is_drafted_ends_that_admission() ->
 fn ledger_grants_are_bound_to_the_issuing_home() -> Test {
     use super::world::{config, Desk};
     use worth_jobs::JobRun;
-    use worth_query_decl::Value;
+    use worth_query_decl::InlineBytes;
     use worth_query_host::HomeId;
     use worth_query_open::{RamDisk, RamMedia};
 
     let source = World::new()?;
     let job = source.request(1, source.workload())?;
-    let key = [Value::Bytes(worth_value::RawBytes::try_new(
-        job.to_bytes().to_vec(),
-    )?)];
+    let key = InlineBytes::<32>::new(job.to_bytes())?;
     let row = source
         .home
         .govern_read(|g| g.record::<JobRun>(&key))?

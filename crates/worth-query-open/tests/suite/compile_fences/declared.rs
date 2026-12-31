@@ -1,11 +1,11 @@
+use worth_query_decl::FormulaField;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, FormulaField, IndexProbe, RebacPolicy,
-    WorthAction, WorthEntity, WorthKey, WorthManagedIndex, WorthNameRole, WorthNamingScheme,
-    WorthProducer, WorthReach, WorthReads,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
+    WorthIndex, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer, WorthReach, WorthReads,
 };
-use worth_query_host::SnapshotRead;
-use worth_query_host::{EntityName, NameSelection};
+use worth_query_host::{EntityName, NameSelection, SnapshotRead};
 use worth_query_open::{HomeBuilder, ProducerReads, ProducerStop};
+pub use worth_query_ops::OrderedProbe;
 
 #[derive(WorthEntity)]
 #[worth(name = "tasks.board")]
@@ -38,7 +38,7 @@ pub struct Item {
 #[worth(name="tasks.next",from=Task,to=Task,max_out=1)]
 pub struct Next;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name="tasks.by_cost",on=Task,ordered(cost))]
 pub struct ByCost;
 
@@ -93,7 +93,9 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Jobs;
-    name:"tasks.jobs",entities:[Board,Task,Item],actions:[Edit],producers: [Cost, Lines], recipes: [Price, Bill],
+    name:"tasks.jobs",
+
+    declare: [Board,Task,Item, Cost, Lines, Edit, Price, Bill],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -102,7 +104,7 @@ worth_program! {
 pub fn lawful(
     reads: &mut ProducerReads<'_, Claims>,
     (task, board): (EntityRef<Task>, EntityRef<Board>),
-    probe: &IndexProbe,
+    probe: OrderedProbe<i64>,
     name: EntityName,
 ) -> Result<(), ProducerStop> {
     reads.exists(task)?;
@@ -111,8 +113,8 @@ pub fn lawful(
     reads.outgoing::<Next>(task)?;
     reads.incoming::<Next>(task)?;
     reads.output::<Cost>(task)?;
-    reads.probe::<ByCost>(board, probe)?;
-    reads.probe_first::<ByCost>(board, probe)?;
+    reads.probe::<ByCost>(board, probe.clone())?;
+    reads.probe_first::<ByCost>(board, probe.clone())?;
     reads.name_of::<Names>(task.id())?;
     reads.resolve_name::<Names>(name, NameSelection::Exact)?;
     reads.linked_field::<Next, _, _>(task, Task::COST)?;
@@ -121,7 +123,7 @@ pub fn lawful(
     reads.earlier().exists(task)?;
     reads.earlier().read_field(task, Task::COST)?;
     reads.earlier().output::<Cost>(task)?;
-    reads.earlier().probe::<ByCost>(board, probe)?;
+    reads.earlier().probe::<ByCost>(board, probe.clone())?;
     for row in reads.departing::<Item>()? {
         row.field(Item::COST)?;
     }

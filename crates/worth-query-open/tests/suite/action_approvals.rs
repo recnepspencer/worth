@@ -61,12 +61,22 @@ pub struct Revision {
 }
 
 #[derive(worth_query_decl::WorthApprovalCase)]
-#[worth(name = "qms.revision", subject = Eco, output = Revision, reads(Eco::REVISION, Restricted::REVISION))]
+#[worth(name = "qms.revision", subject = Eco, output = Revision, reads(Eco::REVISION))]
 pub struct RevisionOf;
+
+#[derive(worth_query_decl::WorthApprovalCase)]
+#[worth(name = "qms.restricted_revision", subject = Restricted, output = Revision, reads(Restricted::REVISION))]
+pub struct RestrictedRevisionOf;
 
 #[derive(WorthAction, Clone, Copy)]
 #[worth(name = "qms.release", version = 2, writes(Eco), quorum = TWO, approves = RevisionOf)]
 pub struct ReleaseEco {
+    pub revision: i64,
+}
+
+#[derive(WorthAction, Clone, Copy)]
+#[worth(name = "qms.release_restricted", writes(Restricted), quorum = TWO, approves = RestrictedRevisionOf)]
+pub struct ReleaseRestricted {
     pub revision: i64,
 }
 
@@ -85,7 +95,9 @@ const KEYED: Option<worth_query_host::RunKey> =
 
 worth_program! {
     pub struct Qms;
-    name: "qms", entities: [Eco, Restricted], actions: [Edit, ReleaseEco, Override, Certify], abilities: [Role],
+    name: "qms",
+
+    declare: [Eco, Restricted, Role, Edit, ReleaseEco, ReleaseRestricted, Override, Certify],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -101,6 +113,13 @@ fn configured(disk: &RamDisk, config: HomeConfig) -> Home<Qms> {
     )
     .bind_case::<Certify>(|reads, id, _| revision(reads, id))
     .bind_case::<ReleaseEco>(|reads, id, _| revision(reads, id))
+    .bind_case::<ReleaseRestricted>(|reads, id, _| {
+        let revision = reads
+            .field(id, Restricted::REVISION)?
+            .present()
+            .ok_or_else(|| worth_query_host::Error::not_found_entity(id.id()))?;
+        Ok(reads.case(Revision { revision }))
+    })
     .bind_case::<Override>(|reads, id, _| revision(reads, id))
     .open()
     .unwrap()
@@ -109,16 +128,12 @@ fn configured(disk: &RamDisk, config: HomeConfig) -> Home<Qms> {
 
 fn revision<'read>(
     reads: &worth_query_host::Confined<'read, Qms, RevisionOf>,
-    id: worth_query_decl::EntityId,
+    eco: EntityRef<Eco>,
 ) -> Result<worth_query_host::CaseOutput<'read, Revision>, Error> {
-    let value = if let Ok(eco) = EntityRef::<Eco>::new(id) {
-        reads.field(eco, Eco::REVISION)?
-    } else {
-        reads.field(EntityRef::<Restricted>::new(id)?, Restricted::REVISION)?
-    };
-    let revision = value
+    let revision = reads
+        .field(eco, Eco::REVISION)?
         .present()
-        .ok_or_else(|| worth_query_host::Error::not_found_entity(id))?;
+        .ok_or_else(|| worth_query_host::Error::not_found_entity(eco.id()))?;
     Ok(reads.case(Revision { revision }))
 }
 
@@ -275,7 +290,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
     assert!(matches!(r.release(KEYED).unwrap(), Acted::Replayed { .. }));
     let changed_plan = r
         .author
-        .plan_action(id, ReleaseEco { revision: 8 })
+        .plan_action(r.eco, ReleaseEco { revision: 8 })
         .unwrap();
     let changed = r.author.act(
         {
@@ -293,7 +308,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
         .undo(&r.author.branch_head().unwrap())
         .unwrap();
     assert_eq!(
-        r.author.plan_action(id, INPUT).unwrap().digest(),
+        r.author.plan_action(r.eco, INPUT).unwrap().digest(),
         r.plan.digest()
     );
     assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::Approval);
@@ -313,7 +328,7 @@ fn a_changed_payload_or_stored_field_refuses_before_running_writes() {
     };
     let changed = r
         .author
-        .plan_action(id, ReleaseEco { revision: 8 })
+        .plan_action(r.eco, ReleaseEco { revision: 8 })
         .unwrap();
     assert_ne!(changed.digest(), r.plan.digest());
     assert_eq!(refused(&changed).kind(), RefusalKind::Approval);
@@ -323,7 +338,7 @@ fn a_changed_payload_or_stored_field_refuses_before_running_writes() {
         })
         .unwrap();
     assert_eq!(refused(&r.plan).kind(), RefusalKind::StalePlan);
-    let current = r.author.plan_action(id, INPUT).unwrap();
+    let current = r.author.plan_action(r.eco, INPUT).unwrap();
     assert_ne!(current.digest(), r.plan.digest());
     assert_eq!(
         r.qa[2]

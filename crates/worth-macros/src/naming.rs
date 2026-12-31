@@ -46,7 +46,7 @@ pub(crate) fn role(input: DeriveInput) -> Result<TokenStream> {
                 match self { #(Self::#variants => #tags,)* }
             }
         }
-        impl ::worth_query_decl::WorthNameRole for #ident {
+        impl ::worth_query_decl::lowering::WorthNameRole for #ident {
             const NAMESPACE: &'static str = #namespace;
             const ROLES: &'static [(u16, &'static str)] = &[#(#roles),*];
             fn tag(self) -> u16 {
@@ -85,7 +85,7 @@ pub(crate) fn discriminator(input: DeriveInput) -> Result<TokenStream> {
     attrs.finish("role, name, version")?;
     Ok(quote! {
         #codec
-        impl ::worth_query_decl::WorthNameDiscriminator for #ident {
+        impl ::worth_query_decl::lowering::WorthNameDiscriminator for #ident {
             type Role = #role;
         }
     })

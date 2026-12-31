@@ -3,9 +3,10 @@
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::io::Read;
 use std::path::Path;
+use worth_query_decl::lowering::encode_column;
 use worth_query_decl::{
-    encode_column, worth_program, BlobField, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
-    WorthAction, WorthBinaryValue, WorthEntity, WorthNameRole, WorthNamingScheme,
+    worth_program, BlobField, BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthAction,
+    WorthBinaryValue, WorthEntity, WorthNameRole, WorthNamingScheme,
 };
 use worth_query_host::{
     BranchHead, BranchId, CommitId, EntityName, Error, HistoryStep, Home, NameSelection,
@@ -66,8 +67,10 @@ pub struct Outline;
 
 worth_program! {
     pub struct Sheet;
-    name: "sheet.display", entities: [Face], actions: [Edit], naming: [Names],
-    recipes: [Outline], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    name: "sheet.display",
+
+    declare: [Face, Edit, Names, Outline],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 type Selection = (EntityRef<Face>, EntityName);

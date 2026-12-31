@@ -2,9 +2,10 @@
 //! each is granted, denied, disclosed and revoked by its own identity,
 //! and a reopen keeps every one.
 
+use worth_query_decl::lowering::{Disclosed, WorthAbilities};
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, Disclosed, EntityId, EntityRef, RebacPolicy,
-    Rights, WorthAbilities, WorthAction, WorthEntity,
+    worth_program, Ability, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Rights,
+    WorthAbilities, WorthAction, WorthEntity,
 };
 use worth_query_host::{Acted, Grant, GrantTarget, Home, Run, SnapshotRead};
 use worth_query_open::RamDisk;
@@ -103,9 +104,10 @@ pub struct File {}
 worth_program! {
     pub struct Archive;
     name: "wide",
-    entities: [Dossier],
-    actions: [File],
-    abilities: [Wide],
+
+
+
+    declare: [Dossier, Wide, File],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

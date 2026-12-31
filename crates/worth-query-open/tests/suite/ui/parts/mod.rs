@@ -15,7 +15,9 @@ pub struct Edit {}
 #[worth(name = "model.apply", writes(Body), basis = reviewed)]
 pub struct Apply {}
 
-worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+worth_part! { pub struct Model;
+    declare: [Body, Edit, Apply],
+}
 worth_part! { pub struct Assembly; uses: [Model] }
 
 worth_program! {

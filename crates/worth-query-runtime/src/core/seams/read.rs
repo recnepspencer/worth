@@ -5,13 +5,14 @@ use std::sync::Arc;
 
 use worth_exec::Work;
 use worth_id::{EntityId, ScopeKey};
-use worth_query_decl::{
-    lowering::{ClassChild, FoldSubject, NameField, ReaderFold, ReleasedFold, SplitsWith},
-    Answer, Declares, Entity, EntityRef, FamilyAnswer, FieldRef, Fold, Index, IndexProbe, NamedRef,
-    Naming, PairProducer, Producer, Reach, Reduced, Relation, WorthAnswer, WorthEntity, WorthFold,
-    WorthIndex, WorthNameDiscriminator, WorthNamingScheme, WorthPairProducer, WorthProjection,
-    WorthReach, WorthRecipe, WorthReferenceGate, WorthRelation, WorthSettledRow,
+use worth_query_decl::lowering::{
+    ClassChild, Declares, Entity, FamilyAnswer, FieldRef, Fold, FoldSubject, Index, NameField,
+    Naming, PairProducer, Producer, RawIndexProbe, Reach, ReaderFold, Reduced, Relation,
+    ReleasedFold, SplitsWith, WorthAnswer, WorthEntity, WorthFold, WorthIndex,
+    WorthNameDiscriminator, WorthNamingScheme, WorthPairProducer, WorthProjection, WorthReach,
+    WorthRecipe, WorthReferenceGate, WorthRelation, WorthSettledRow,
 };
+use worth_query_decl::{Answer, EntityRef, NamedRef};
 use worth_relational::{
     ClassOwner, EdgeDirection, EntityLineage, EntityName, NameSelection, ResolvedName, WalkLimit,
 };
@@ -146,14 +147,14 @@ pub trait RuntimeReadOps<P> {
 
     fn runtime_pairs<W: WorthPairProducer>(
         &self,
-        query: PairQuery<'_, W>,
+        query: PairQuery<W>,
     ) -> Result<RawSettledPage<W::Row, Self::Disclosed<W::Row>>, Error>
     where
         P: Declares<PairProducer, W>;
 
     fn runtime_settled<I: WorthIndex<On: WorthSettledRow>>(
         &self,
-        probe: &IndexProbe,
+        probe: &RawIndexProbe,
     ) -> Result<RawSettledPage<I::On, Self::Disclosed<I::On>>, Error>
     where
         P: Declares<Index, I>;

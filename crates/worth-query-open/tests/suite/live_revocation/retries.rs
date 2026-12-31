@@ -150,7 +150,8 @@ fn hidden_commits_beside_a_poll_refused_at_any_step_are_told_as_none() {
 #[test]
 fn display_withdraws_before_gesture_deferral_and_at_each_read_boundary() {
     use super::super::live_frames::{install, offered};
-    use worth_query_decl::{Ability, Disclosed};
+    use worth_query_decl::lowering::Disclosed;
+    use worth_query_decl::Ability;
     use worth_query_host::{Accepted, DisplayFrame, MAIN};
     for boundary in 0..3 {
         let (_clock, home, editor, reader) = reading();

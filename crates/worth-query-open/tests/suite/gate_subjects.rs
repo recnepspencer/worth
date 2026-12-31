@@ -3,10 +3,10 @@ use worth_query_ops::OpsGovernanceTxExt;
 mod swallowed_stops;
 
 use super::fixture::{config, grant, principal, seeded, OWNER};
+use worth_query_decl::lowering::{BranchGateDecl, BranchPolicyDecl, WorthBranchPolicy, WorthGate};
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef,
-    Landing, PurposeId, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Violation, WorthAction,
-    WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
+    worth_program, Ability, BranchAuthorization, EntityRef, Landing, PurposeId, RebacPolicy,
+    Rights, Scope, ScopeKey, ScopeRows, Violation, WorthAction, WorthBranch, WorthEntity,
 };
 use worth_query_host::{Error, Grant, GrantTarget, Home, Run, Session, SnapshotRead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
@@ -58,6 +58,14 @@ impl<const EARLY: bool> WorthGate for Check<EARLY> {
 
 pub struct Ready;
 const READY: BranchGateDecl = BranchGateDecl::of::<Check<false>>();
+impl ::worth_query_decl::__macro::WorthDeclaration for Ready {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Ready {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
         "parts.policy",
@@ -72,8 +80,10 @@ pub struct Main;
 
 worth_program! {
     pub struct Parts;
-    name: "parts", entities: [Part], actions: [Edit],
-    branches: [Main], policies: [Ready],
+    name: "parts",
+
+
+    declare: [Ready, Main, Part, Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

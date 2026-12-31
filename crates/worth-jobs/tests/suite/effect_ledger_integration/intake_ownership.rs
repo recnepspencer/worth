@@ -44,7 +44,7 @@ impl Reading {
         entry: &EntityRef<Entry>,
     ) -> Result<
         Payload,
-        worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>,
+        worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
     > {
         let entry = *entry;
         let tag = r.field(entry, Entry::TAG)?.present();
@@ -117,11 +117,10 @@ worth_program! {
     struct Mixed;
     name: "mixed.ownership",
     version: 1,
-    entities: [Entry, Verdict],
-    records: [JobRun, WebhookInbox, ExternalCursor, WebhookReply],
-    actions: [File, RequestJob, AdmitHook, AppendWebhook],
-    recipes: [Reading],
-    effects: [JobDispatch<StagedJob>, InboxDelivery<StagedHook>],
+
+
+
+    declare: [Entry, Verdict, File, RequestJob, AdmitHook, AppendWebhook, JobRun, WebhookInbox, ExternalCursor, WebhookReply, JobDispatch<StagedJob>, InboxDelivery<StagedHook>, Reading],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

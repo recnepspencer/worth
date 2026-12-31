@@ -4,8 +4,9 @@
 //! at all, a home missing a required implementation never opens, and a
 //! produced output is disclosed like the fields it reads.
 
+use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, Disclosed, EntityId, EntityRef,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef,
     Error as DeclError, ProducerRefusal, ProgramDecl, RebacPolicy, SecretField, WorthAction,
     WorthBinaryValue, WorthEntity, WorthProducer,
 };
@@ -74,9 +75,9 @@ worth_program! {
     pub struct Sheet;
     name: "sheet.core",
     version: 1,
-    entities: [Panel],
-    actions: [Edit],
-    producers: [Area, Perimeter, UnitPrice], recipes: [Measure],
+
+
+    declare: [Panel, Area, Perimeter, UnitPrice, Edit, Measure],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -97,8 +98,9 @@ worth_program! {
     pub struct Priced;
     name: "sheet.priced",
     version: 1,
-    entities: [Panel, RateCard],
-    producers: [ListPrice],
+
+
+    declare: [Panel, RateCard, ListPrice],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -123,8 +125,9 @@ worth_program! {
     pub struct Lockers;
     name: "sheet.lockers",
     version: 1,
-    entities: [Locker],
-    producers: [Locked],
+
+
+    declare: [Locker, Locked],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

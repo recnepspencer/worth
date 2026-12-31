@@ -46,8 +46,8 @@ fn merge_preview_joins_coincident_paths_from_opposite_branches() {
     review
         .with_candidate(|pin| {
             let point = SpatialBox::new([10.; 3], [10.; 3]).unwrap();
-            let probe = IndexProbe::overlapping_in(root, point).unwrap();
-            let paths = pin.settled::<ProjectedAreas>(&probe)?.complete().unwrap();
+            let probe = (root, point);
+            let paths = pin.settled::<ProjectedAreas>(probe)?.complete().unwrap();
             assert_eq!(paths.len(), 2);
             for end in [survivor, deleted, distant] {
                 assert!(pin
@@ -95,8 +95,8 @@ fn merge_preview_joins_coincident_paths_from_opposite_branches() {
     review
         .with_candidate(|pin| {
             let point = SpatialBox::new([10.; 3], [10.; 3]).unwrap();
-            let probe = IndexProbe::overlapping_in(root, point).unwrap();
-            let paths = pin.settled::<ProjectedAreas>(&probe)?.complete().unwrap();
+            let probe = (root, point);
+            let paths = pin.settled::<ProjectedAreas>(probe)?.complete().unwrap();
             assert_eq!(paths.iter().map(|row| row.0).collect::<Vec<_>>(), [target]);
             for end in [source, target] {
                 assert!(pin

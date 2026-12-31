@@ -1,7 +1,11 @@
-use worth_query_host::{DisplayProducer, DisplayQuestion, JobEnd, JobTicket, Shown};
+use worth_query_decl::lowering::WorthRecipe;
+use worth_query_decl::WorthProgram;
+use worth_query_host::{DisplayQuestion, JobEnd, JobTicket, Shown};
 
-fn bypass<Q: DisplayProducer, Other: DisplayProducer>(
-    q: &mut DisplayQuestion<Q>, shown: &Shown<Q::Program>, ticket: JobTicket<Other>,
+fn bypass<P: WorthProgram, Q: WorthRecipe, Other: WorthRecipe>(
+    q: &mut DisplayQuestion<P, Q>,
+    shown: &Shown<P>,
+    ticket: JobTicket<P, Other>,
 ) {
     let _ = q.finish(ticket, JobEnd::Failed);
     let _ = q.want(shown, "key", |_, _, _| Ok(()));

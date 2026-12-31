@@ -2,21 +2,21 @@ use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use worth_query_host::SnapshotRead;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "records.position", on = Entry, ordered(active, end, number))]
 pub struct Position;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "records.note", on = Entry, ordered(note))]
 pub struct ByNote;
 
 worth_program! {
     pub struct Ledger;
     name: "ledger",
-    entities: [Book,Entry],
-    relations: [Link],
-    indexes: [Position,ByNote,ByTag],
-    actions: [Change],
+
+
+
+    declare: [Position,ByNote,ByTag, Book,Entry, Change, Link],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -27,12 +27,8 @@ fn ledger(disk: &RamDisk) -> Home<Ledger> {
         .0
 }
 
-fn key(parameter: i64, discriminator: i64) -> Vec<Value> {
-    vec![
-        Value::Bool(true),
-        Value::Int(parameter),
-        Value::Int(discriminator),
-    ]
+fn key(parameter: i64, discriminator: i64) -> (bool, i64, i64) {
+    (true, parameter, discriminator)
 }
 
 fn event(number: i64, end: i64) -> Entry {
@@ -67,7 +63,7 @@ fn predecessor_and_successor_choose_the_full_key_and_all_visible_ties_after_reop
     let editor = home.session(who).unwrap();
     let pin = editor.pin().unwrap();
     let ids = |probe| {
-        pin.probe::<Position>(&probe)
+        pin.probe::<Position>(probe)
             .unwrap()
             .into_iter()
             .map(|r| r.id().unwrap())
@@ -75,50 +71,30 @@ fn predecessor_and_successor_choose_the_full_key_and_all_visible_ties_after_reop
     };
     let mut ties = vec![a, b];
     ties.sort_by_key(|id| id.id());
-    assert_eq!(ids(IndexProbe::pred(key(6, 2))), ties);
-    assert_eq!(ids(IndexProbe::succ(key(6, 0))), ties);
-    assert_eq!(ids(IndexProbe::succ(key(6, 2))), [after]);
+    assert_eq!(ids(worth_query_ops::OrderedProbe::pred(key(6, 2))), ties);
+    assert_eq!(ids(worth_query_ops::OrderedProbe::succ(key(6, 0))), ties);
+    assert_eq!(ids(worth_query_ops::OrderedProbe::succ(key(6, 2))), [after]);
     assert_eq!(
-        ids(IndexProbe::Predecessor {
-            key: key(6, 2),
-            inclusive: true,
-            lower: None
-        }),
+        ids(worth_query_ops::OrderedProbe::pred(key(6, 2)).inclusive()),
         [same]
     );
     assert_eq!(
-        ids(IndexProbe::Successor {
-            key: key(6, 2),
-            inclusive: true,
-            upper: None
-        }),
+        ids(worth_query_ops::OrderedProbe::succ(key(6, 2)).inclusive()),
         [same]
     );
-    assert!(ids(IndexProbe::Successor {
-        key: key(6, 2),
-        inclusive: false,
-        upper: Some(key(6, 3))
-    })
-    .is_empty());
-    for invalid in [
-        IndexProbe::pred([Value::Int(6)]),
-        IndexProbe::succ([Value::Bool(true), Value::UInt(6), Value::Int(3)]),
-        IndexProbe::Predecessor {
-            key: key(6, 2),
-            inclusive: true,
-            lower: Some(vec![Value::text("6")]),
-        },
-    ] {
-        assert!(matches!(
-            pin.probe::<Position>(&invalid),
-            Err(ref e) if e.code() == "HOST_UNSUPPORTED"));
-    }
+    assert!(
+        ids(worth_query_decl::lowering::OrderedProbe::succ(key(6, 2)).bounded_above(key(6, 3)))
+            .is_empty()
+    );
     editor
         .act(Run::fresh(who, Change {}), |d, _| {
             d.edit_ordered(
                 &[()],
                 |v, _| {
-                    let hits = v.probe_owned::<Position>(book, &IndexProbe::pred(key(6, 2)))?;
+                    let hits = v.probe_owned::<Position>(
+                        book,
+                        worth_query_ops::OrderedProbe::pred(key(6, 2)),
+                    )?;
                     hits.into_iter()
                         .map(|row| row.id())
                         .collect::<Result<Vec<_>, Error>>()
@@ -168,17 +144,9 @@ fn predecessor_and_successor_retry_only_for_changes_in_the_adjacent_gap() {
             let editor = home.session(who).unwrap();
             let calls = AtomicUsize::new(0);
             let query = if sign < 0 {
-                IndexProbe::Predecessor {
-                    key: key(0, 0),
-                    lower: Some(key(-8, 0)),
-                    inclusive: false,
-                }
+                worth_query_ops::OrderedProbe::pred(key(0, 0)).bounded_below(key(-8, 0))
             } else {
-                IndexProbe::Successor {
-                    key: key(0, 0),
-                    upper: Some(key(8, 9)),
-                    inclusive: false,
-                }
+                worth_query_ops::OrderedProbe::succ(key(0, 0)).bounded_above(key(8, 9))
             };
             editor
                 .act(Run::fresh(who, Change {}), |d, _| {
@@ -200,9 +168,9 @@ fn predecessor_and_successor_retry_only_for_changes_in_the_adjacent_gap() {
                             }
                             calls.fetch_add(1, Ordering::Relaxed);
                             let rows = if matches!(change, AddTie | RemoveTie) {
-                                v.probe::<Position>(&query)?
+                                v.probe::<Position>(query.clone())?
                             } else {
-                                v.probe_owned::<Position>(book, &query)?
+                                v.probe_owned::<Position>(book, query.clone())?
                             };
                             Ok(Some(
                                 rows.iter()

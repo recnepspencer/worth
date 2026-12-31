@@ -7,12 +7,14 @@ use crate::suite::one_job::{taken, AskOnce, SaveOnce};
 use std::num::NonZeroU8;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use worth_query_decl::lowering::{
+    ApprovalRule, ApprovalTrigger, BranchPolicyDecl, Declares, Entity, NoRefusal, Producer, Query,
+    WorthBranchPolicy, WorthProducer, WorthQuestion, WorthRecipe,
+};
 use worth_query_decl::{
-    lowering::FieldId, lowering::Uses, worth_program, Ability, Answer, ApprovalRule,
-    ApprovalTrigger, BranchAuthorization, BranchPolicyDecl, Declares, Entity, EntityId, EntityRef,
-    NoRefusal, Producer, Query, QuorumExpr, RebacPolicy, WorthAction, WorthBinaryValue,
-    WorthBranch, WorthBranchPolicy, WorthEntity, WorthProducer, WorthProgram, WorthQuery,
-    WorthQuestion, WorthRecipe,
+    lowering::FieldId, lowering::Uses, worth_program, Ability, Answer, BranchAuthorization,
+    EntityId, EntityRef, QuorumExpr, RebacPolicy, WorthAction, WorthBinaryValue, WorthBranch,
+    WorthEntity, WorthProgram, WorthQuery,
 };
 use worth_query_host::{
     Acted, BranchId, Confined, Demanded, Error, Home, PinnedSnapshot, PreparedPreview,
@@ -149,6 +151,14 @@ pub struct Apart;
 
 pub struct Reviewed;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Reviewed {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Reviewed {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
         "mill.reviewed",
@@ -170,7 +180,11 @@ impl WorthBranchPolicy for Reviewed {
 pub struct ReviewedMain;
 
 /// A program of the mill, with the recipes it declares.
-trait Floor: WorthProgram + Declares<worth_query_decl::Action, Cut> + Declares<Entity, Blank> {
+trait Floor:
+    WorthProgram + Declares<worth_query_decl::lowering::Action, Cut> + Declares<Entity, Blank>
+where
+    Self::Parts: worth_query_open::InstallParts<Self>,
+{
     fn installed(home: HomeBuilder<Self>, ran: &Ran) -> HomeBuilder<Self>;
     /// The total `pin` shows, saved with all it asks.
     fn saved(home: &Home<Self>, pin: &PinnedSnapshot<Self>, ids: &[Id]) -> i64;
@@ -181,9 +195,7 @@ macro_rules! mill {
         worth_program! {
             pub struct $program;
             name: "mill.floor", version: $version,
-            entities: [Blank, Chip], actions: [Cut], queries: [Sided],
-            recipes: [Area, Total, Appraise, Passes, Plain, Apart],
-            $(branches: [$branch], policies: [$policy],)?
+            declare: [$($policy, $branch,)? Blank, Chip, Cut, Sided, Area, Total, Appraise, Passes, Plain, Apart],
             authorization: BranchAuthorization::all_from(RebacPolicy::new()),
         }
 
@@ -241,8 +253,9 @@ where
 worth_program! {
     pub struct RevisedMill;
     name: "mill.floor", version: 1,
-    entities: [Blank, Chip], actions: [Cut], queries: [Sided],
-    recipes: [RevisedArea, RevisedTotal],
+
+
+    declare: [Blank, Chip, Cut, Sided, RevisedArea, RevisedTotal],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -267,7 +280,10 @@ type Id = EntityRef<Blank>;
 const TOTAL: usize = usize::MAX;
 const NONE: [usize; 0] = [];
 
-fn open<P: Floor>(disk: &RamDisk, config: HomeConfig, ran: &Ran) -> Home<P> {
+fn open<P: Floor>(disk: &RamDisk, config: HomeConfig, ran: &Ran) -> Home<P>
+where
+    P::Parts: worth_query_open::InstallParts<P>,
+{
     let home = worth_query_open::HomeBuilder::new(RamMedia::new(disk), config);
     P::installed(home, ran).open().unwrap().0
 }
@@ -281,7 +297,7 @@ fn session<P: WorthProgram>(home: &Home<P>, name: &str) -> Session<P> {
     .unwrap()
 }
 
-fn cut<P: Declares<worth_query_decl::Action, Cut>, T>(
+fn cut<P: Declares<worth_query_decl::lowering::Action, Cut>, T>(
     session: &Session<P>,
     branch: BranchId,
     mut write: impl FnMut(&mut worth_query_host::Draft<'_, P, Cut>) -> Result<T, Error>,
@@ -299,7 +315,7 @@ fn cut<P: Declares<worth_query_decl::Action, Cut>, T>(
 /// Blanks of side 1, 2 and 3.
 fn blanks<P>(session: &Session<P>) -> Vec<Id>
 where
-    P: Declares<worth_query_decl::Action, Cut> + Declares<Entity, Blank>,
+    P: Declares<worth_query_decl::lowering::Action, Cut> + Declares<Entity, Blank>,
 {
     cut(session, MAIN, |d| {
         (1..=3)

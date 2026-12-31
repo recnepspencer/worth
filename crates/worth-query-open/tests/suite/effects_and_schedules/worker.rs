@@ -5,8 +5,7 @@ use std::sync::{
     mpsc, Arc,
 };
 use std::time::Duration;
-use worth_query_decl::WorthBinaryValue;
-use worth_query_decl::WorthEffect;
+use worth_query_decl::{WorthBinaryValue, WorthEffect};
 use worth_query_host::{Acted, Committed, Draft, Error, Home, Run, Session, Tick, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::EffectState;
@@ -15,15 +14,10 @@ use worth_query_ops::{
     Dispatch, DriverOutcome, EffectDriver, EffectIntent, Probe, ReconcileOutcome, Temporal,
 };
 
-#[derive(WorthBinaryValue)]
-#[worth(name = "ops.notice")]
+#[derive(WorthBinaryValue, WorthEffect)]
+#[worth(name = "ops.notice", destination = 7, operation = 11)]
 pub struct Notice {
     ticket: u64,
-}
-
-impl WorthEffect for Notice {
-    const DESTINATION: u64 = 7;
-    const OPERATION: u64 = 11;
 }
 mod clock_bounds;
 mod isolation;
@@ -366,7 +360,7 @@ fn a_probe_only_route_never_delegates_inline_sends_to_fallback() {
 
 #[test]
 fn a_blob_on_a_typed_route_uses_the_raw_driver() {
-    use worth_query_decl::BlobRef;
+    use worth_query_decl::lowering::BlobRef;
     use worth_query_ops::EffectPayload;
     let time = clock();
     let disk = RamDisk::new();

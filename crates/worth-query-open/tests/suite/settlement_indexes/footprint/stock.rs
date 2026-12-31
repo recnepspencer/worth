@@ -27,10 +27,10 @@ pub struct Machine;
 worth_program! {
     pub struct Shop;
     name:"shop.parts",
-    entities:[Track,Booking,Span],
-    indexes:[Areas],
-    actions:[Edit],
-    producers:[Machine,Place],
+
+
+
+    declare: [Areas, Track,Booking,Span, Machine,Place, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -80,8 +80,8 @@ fn open_shop(disk: &RamDisk, workers: usize, mixed: bool, log: Arc<TrackWork>) -
             let stock = *r.earlier().subjects()?.first().ok_or(Unplaced::NoStock)?;
             let frame = r.earlier().output::<Machine>(stock)?.unwrap();
             let track = r.read_field(id, Booking::TRACK)?;
-            let probe = IndexProbe::overlapping(area(-19.)).unwrap();
-            let hits = r.earlier().probe::<Areas>(track, &probe)?;
+            let probe = area(-19.);
+            let hits = r.earlier().probe::<Areas>(track, probe)?;
             assert_eq!(hits.len(), 1);
             assert_eq!(
                 r.earlier().read_field(hits[0], Span::LABEL)?,
@@ -127,10 +127,7 @@ fn open_shop(disk: &RamDisk, workers: usize, mixed: bool, log: Arc<TrackWork>) -
                     log.counts.gate.rendezvous(2);
                 }
                 let mut result = rank;
-                for hit in r
-                    .earlier()
-                    .probe::<Areas>(track, &IndexProbe::overlapping(b).unwrap())?
-                {
+                for hit in r.earlier().probe::<Areas>(track, b)? {
                     result += r.read_field(hit, Span::LABEL)?;
                 }
                 log.running.fetch_sub(1, SeqCst);

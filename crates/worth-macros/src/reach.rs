@@ -28,10 +28,10 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         ));
     }
     Ok(quote! {
-        impl ::worth_query_decl::WorthReach for #ident {
+        impl ::worth_query_decl::lowering::WorthReach for #ident {
             type Over = #over;
             const REACH: ::worth_query_decl::lowering::ReachDecl = {
-                const fn edge<R: ::worth_query_decl::WorthRelation<From = #over, To = #over>>() -> ::worth_query_decl::lowering::RelationDecl {
+                const fn edge<R: ::worth_query_decl::lowering::WorthRelation<From = #over, To = #over>>() -> ::worth_query_decl::lowering::RelationDecl {
                     R::RELATION
                 }
                 ::worth_query_decl::lowering::ReachDecl::new::<Self>(#name, &[#(edge::<#along>()),*], #depth, #rows, #edges)

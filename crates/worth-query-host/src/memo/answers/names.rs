@@ -3,10 +3,11 @@
 use super::Error;
 use crate::read::Picked;
 use worth_id::EntityId;
-use worth_query_decl::{
-    lowering::NameField, lowering::SplitsWith, EntityRef, FieldRef, WorthEntity,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthRow,
+use worth_query_decl::lowering::{
+    FieldRef, NameField, SplitsWith, WorthEntity, WorthNameDiscriminator, WorthNameRole,
+    WorthNamingScheme, WorthRow,
 };
+use worth_query_decl::EntityRef;
 use worth_relational::RecordedRead;
 use worth_relational::{EntityName, NameSelection, ResolvedName};
 

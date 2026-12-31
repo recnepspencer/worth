@@ -4,7 +4,8 @@
 //! sensitive fields, and nothing to a principal who may not read the
 //! branch.
 
-use worth_query_decl::{lowering::DisclosedField, Value};
+use worth_query_decl::lowering::DisclosedField;
+use worth_query_decl::lowering::Value;
 use worth_query_host::{Acted, CommitId, Run, Session, SnapshotRead, MAIN};
 use worth_query_ops::TransactionKind;
 use worth_query_ops::{OpsCommittedExt, OpsSessionExt};

@@ -1,13 +1,14 @@
 //! Two independent claims over a base. Both later ranks inspect the strict
 //! prefix. Only the final writer sees the closed group of published claims.
 use super::fixture::{config, principal, Ordinal, OWNER};
+use worth_query_decl::lowering::{Footprint, WorthShared};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, Footprint, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthEntity, WorthGroup, WorthProducer, WorthShared,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
+    WorthEntity, WorthGroup, WorthProducer,
 };
-use worth_query_host::MeterReading;
 use worth_query_host::{Acted, ChargedBytes, Home, Run, SnapshotRead, Work};
 use worth_query_open::{ProducerStop, RamDisk, RamMedia};
+use worth_query_ops::MeterReading;
 use worth_query_ops::OpsDraftAdvancedExt;
 
 #[derive(WorthEntity)]
@@ -83,7 +84,9 @@ pub struct Publish;
 pub struct Edit {}
 worth_program! {
     pub struct Ledger;
-    name:"balance.ledger", entities:[Book,Step,Entry], actions:[Edit], producers:[Claim, Review, Publish],
+    name:"balance.ledger",
+
+    declare: [Book,Step,Entry, Claim, Review, Publish, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -160,14 +163,16 @@ fn open(disk: &RamDisk) -> Home<Ledger> {
 pub struct Feedback;
 worth_program! {
     pub struct Loop;
-    name:"balance.loop", entities:[Book,Step,Entry], actions:[Edit], producers:[Claim,Feedback,Publish],
+    name:"balance.loop",
+
+    declare: [Book,Step,Entry, Claim,Feedback,Publish, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 use super::fixture::budget;
-use worth_query_host::Usage;
 use worth_query_open::ExecutionRequestPolicy;
 use worth_query_ops::CancellationSource;
+use worth_query_ops::Usage;
 
 #[derive(WorthProducer)]
 #[worth(name="balance.price", subject=Step, output=u64, shares(Closed),
@@ -176,7 +181,9 @@ pub struct Price;
 
 worth_program! {
     pub struct Pricing;
-    name:"balance.pricing", entities:[Book,Step], actions:[Edit], producers:[Price],
+    name:"balance.pricing",
+
+    declare: [Book,Step, Price, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -381,7 +388,9 @@ fn assert_reopened_hit(calculate: Calculation, new_position: u64) {
     }
 }
 
-fn read_total<C: worth_query_decl::SettledProducer + worth_query_decl::lowering::Shares<Closed>>(
+fn read_total<
+    C: worth_query_decl::lowering::SettledProducer + worth_query_decl::lowering::Shares<Closed>,
+>(
     r: &mut worth_query_open::ProducerReads<'_, C>,
     input: Closed,
     check_cost: bool,

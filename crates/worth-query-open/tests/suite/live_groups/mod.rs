@@ -17,10 +17,10 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use worth_query_decl::lowering::{Disclosed, FieldRef, FieldType, WorthQuery};
 use worth_query_decl::{
     lowering::WritableField, worth_program, Ability, BoundedString, BranchAuthorization, Counter,
-    Disclosed, EntityRef, FieldRef, FieldType, RebacPolicy, ScopeKey, WorthAction, WorthEntity,
-    WorthQuery,
+    EntityRef, RebacPolicy, ScopeKey, WorthAction, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
     Acted, Aggregate, Draft, Frame, GroupDelta, Home, Run, Session, SnapshotRead,
@@ -105,9 +105,10 @@ worth_program! {
     pub struct Desk;
     name: "desk.core",
     version: 1,
-    entities: [Account, Customer, Order, Line],
-    queries: [Labels, OpenLabels, OpenAccounts, FirstAccounts, Orders, Lines],
-    actions: [Edit],
+
+
+
+    declare: [Account, Customer, Order, Line, Edit, Labels, OpenLabels, OpenAccounts, FirstAccounts, Orders, Lines],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

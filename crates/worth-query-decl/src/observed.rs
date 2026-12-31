@@ -3,7 +3,9 @@ use worth_value::{
     decode_admitted, encode_column, DecodeBudget, TypeFingerprint, WorthBinaryValue,
 };
 
-use crate::{Error, MAX_COLUMN_BYTES};
+use crate::Error;
+
+const MAX_COLUMN_BYTES: usize = worth_value::RawBytes::MAXIMUM_LENGTH;
 
 /// One latest report per subject on a branch. Equal sequences compare the
 /// complete canonical bytes, independent of Rust type names or equality.

@@ -3,7 +3,8 @@
 //! reads, so a relabel leaves both reports valid.
 
 use crate::suite::one_job::{AskOnce, SaveOnce};
-use worth_query_decl::{EntityRef, NoRefusal, WorthRecipe};
+use worth_query_decl::lowering::{NoRefusal, WorthRecipe};
+use worth_query_decl::EntityRef;
 use worth_query_host::PinnedSnapshot;
 
 use super::super::fixture::text;
@@ -18,7 +19,7 @@ fn report<W: WorthRecipe<Question = EntityRef<Account>, Output = i64, Refusal = 
     accounts: &[EntityRef<Account>],
 ) -> Vec<i64>
 where
-    Bank: worth_query_decl::Declares<worth_query_decl::Producer, W>,
+    Bank: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Producer, W>,
 {
     (accounts.iter())
         .map(|account| pinned.once::<W>(*account).unwrap())

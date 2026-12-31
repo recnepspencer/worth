@@ -1,9 +1,10 @@
 //! Observations of real typed fields, both sides of a disclosure boundary.
 
+use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
+use worth_query_decl::FormulaField;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, EntityRef, FormulaField, RebacPolicy, Scope,
-    ScopeRows, Violation, WorthAction, WorthEntity, WorthInvariant, WorthNameRole,
-    WorthNamingScheme, WorthQuery,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeRows, Violation,
+    WorthAction, WorthEntity, WorthNameRole, WorthNamingScheme, WorthQuery,
 };
 use worth_query_host::{Acted, Home, Pace, Run, Session, SnapshotRead};
 use worth_query_open::{CursorKey, FsMedia, HomeConfig, RamDisk, RamMedia};
@@ -44,6 +45,14 @@ pub struct Formulas {
 
 pub struct HasSource;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for HasSource {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for HasSource {
     const NAME: &'static str = "trace.has_source";
     type Entity = Formulas;
@@ -83,6 +92,14 @@ pub struct Names;
 
 pub struct Increasing;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Increasing {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for Increasing {
     const NAME: &'static str = "trace.increasing";
     type Entity = Row;
@@ -104,11 +121,10 @@ impl WorthInvariant for Increasing {
 worth_program! {
     pub struct Trace;
     name: "trace.program",
-    entities: [Row, Detail, Formulas],
-    queries: [Rows],
-    rules: [Increasing, HasSource],
-    actions: [Write],
-    naming: [Names],
+
+
+
+    declare: [Increasing, HasSource, Row, Detail, Formulas, Write, Names, Rows],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -363,7 +379,7 @@ fn formula_admission_reads_cannot_hide_the_transitive_value_chain() {
     let pin = writer.pin().unwrap();
     assert_eq!(
         pin.formula_value(row, Formulas::C).unwrap(),
-        worth_query_decl::Disclosed::Present(10)
+        worth_query_decl::lowering::Disclosed::Present(10)
     );
     let [x, a, b, c] = [
         Formulas::X.id(),

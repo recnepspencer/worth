@@ -19,10 +19,10 @@ mod reports;
 mod scoped_memos;
 mod terminal;
 
+use worth_query_decl::lowering::{SettledRef, WorthSettledRow};
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, EntityId, EntityRef, IndexProbe, RebacPolicy,
-    ScopeKey, SettledRef, SpatialBox, WorthAction, WorthEntity, WorthManagedIndex,
-    WorthMultikeyIndex, WorthPairProducer, WorthProducer, WorthSettledRow,
+    worth_program, Ability, BranchAuthorization, EntityId, EntityRef, RebacPolicy, ScopeKey,
+    SpatialBox, WorthAction, WorthEntity, WorthIndex, WorthPairProducer, WorthSettledRow,
 };
 use worth_query_host::{
     Acted, BranchId, Draft, Error, Frame, GrantTarget, Home, Pace, PinnedSnapshot, Run, Session,
@@ -55,11 +55,11 @@ pub struct Part {
     pub against: Option<EntityRef<Part>>,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "yard.spots", on = Part, ordered(spot))]
 pub struct Spots;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "yard.held", on = Part, ordered(against))]
 pub struct HeldParts;
 
@@ -71,7 +71,7 @@ pub struct Contact {
     pub gap: u64,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "yard.contacts", on = Contact, ordered(left))]
 pub struct Contacts;
 
@@ -84,7 +84,7 @@ pub struct Clash {
     pub area: SpatialBox<1>,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "yard.clash_areas", on = Clash, spatial(part; area))]
 pub struct ClashAreas;
 
@@ -101,16 +101,16 @@ pub struct Meet;
 
 /// How many clashes the reader sees.
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "yard.clash_count", question = reports::ClashesOf, publishes = Part::GAP, output = u64, reads(Clash::CONTACT))]
+#[worth(name = "yard.clash_count", question = reports::ClashesOf, publishes = Part::GAP, output = u64, reads(Clash::CONTACT), memo = none)]
 pub struct ClashCount;
 
 /// How wide a clash is, roughly.
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "yard.report", question = reports::Band, output = u64, reads(Clash::CONTACT, Clash::GAP), uses(Report))]
+#[worth(name = "yard.report", question = reports::Band, output = u64, reads(Clash::CONTACT, Clash::GAP), uses(Report), memo = none)]
 pub struct Report;
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "yard.part_gap", question = EntityRef<Part>, output = u64, reads(Part::GAP))]
+#[worth(name = "yard.part_gap", question = EntityRef<Part>, output = u64, reads(Part::GAP), memo = none)]
 pub struct PartGap;
 
 #[derive(WorthAction)]
@@ -120,13 +120,9 @@ pub struct Edit {}
 worth_program! {
     pub struct Yard;
     name: "yard.core",
-    entities: [Part, Chunk],
-    indexes: [Spots, HeldParts, Contacts, ClashAreas],
-    settled: [Contact, Clash],
-    pair_producers: [Touch, Meet],
-    actions: [Edit, Sign],
-    queries: [Chunks],
-    recipes: [ClashCount, Report, PartGap],
+
+
+    declare: [Touch, Meet, Spots, HeldParts, Contacts, ClashAreas, Part, Chunk, Contact, Clash, Edit, Sign, Chunks, ClashCount, Report, PartGap],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -286,8 +282,8 @@ fn everywhere() -> SpatialBox<1> {
 }
 
 /// Every clash the third part of `world` could be in.
-fn anywhere(world: &World) -> IndexProbe {
-    IndexProbe::overlapping_in(world.parts[2], everywhere()).unwrap()
+fn anywhere(world: &World) -> (EntityRef<Part>, SpatialBox<1>) {
+    (world.parts[2], everywhere())
 }
 
 fn shown(page: SettledPage<Clash>) -> Vec<(EntityId, u64)> {

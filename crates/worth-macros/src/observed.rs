@@ -36,7 +36,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let codec = crate::binary::emit_named(input, name.clone(), 1, false)?;
     Ok(quote! {
         #codec
-        impl ::worth_query_decl::WorthObservedChannel for #ident {
+        impl ::worth_query_decl::lowering::WorthObservedChannel for #ident {
             const NAME: &'static str = #name;
             const MAX_ENTRIES: usize = #entries;
             const MAX_BYTES: usize = #bytes;

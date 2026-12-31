@@ -5,14 +5,13 @@ use worth_authz::{FreshAuthProof, Grant, GrantTarget, Rights};
 use worth_home::BranchIntent;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::ApprovalDigest;
-use worth_query_decl::{
-    lowering::{FoldSubject, ReaderFold, ReleasedFold},
-    Action, Declares, Entity, EntityRef, FieldRef, FieldType, Fold, Index, IndexProbe, Record,
-    Reduced, WorthAction, WorthEntity, WorthFold, WorthIndex, WorthProgram, WorthRecord, WorthRow,
-    WorthSettledRow,
+use worth_query_decl::lowering::{
+    Action, Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, Latest, RawIndexProbe,
+    ReaderFold, Record, Reduced, ReleasedFold, WorthAction, WorthEntity, WorthFold, WorthIndex,
+    WorthRecord, WorthRow, WorthSettledRow,
 };
+use worth_query_decl::{EntityRef, WorthProgram};
 use worth_relational::{BranchHead, DerivedReport, ExpectedSharingToken, Sharing};
-use worth_value::Value;
 
 use super::drivers::{
     ChangesDriver, LiveFoldDriver, LiveSettledDriver, SignedPlanState, StagedSignedState,
@@ -61,7 +60,7 @@ pub trait RuntimeSessionOps<P> {
     type ReviewedHead;
     type Disclosed<E>;
     type Preview<'a>;
-    type ActionPlan<A>;
+    type ActionPlan<A: WorthAction>;
     type Pace;
     type ChangesFrame;
     type FoldFrame<T>;
@@ -85,7 +84,7 @@ pub trait RuntimeSessionOps<P> {
 
     fn runtime_record<R: WorthRecord>(
         &self,
-        key: &[Value],
+        key: &R::Key,
     ) -> Result<Option<Self::Disclosed<R>>, Error>
     where
         P: Declares<Record, R>;
@@ -104,10 +103,10 @@ pub trait RuntimeSessionOps<P> {
     fn runtime_expected_sharing(&self) -> Result<ExpectedSharingToken, Error>;
     fn runtime_has_unrestricted_read_disclosure(&self) -> Result<bool, Error>;
 
-    fn runtime_plan_branch_action<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
+    fn runtime_plan_branch_action<A: WorthAction<Basis = Latest> + WorthRow>(
         &self,
         source: BranchId,
-        subject: EntityId,
+        subject: A::Subject,
         input: A,
         intent: &BranchIntent,
     ) -> Result<Self::ActionPlan<A>, Error>
@@ -132,16 +131,13 @@ pub trait RuntimeSessionOps<P> {
 
     fn runtime_live_settled<I: WorthIndex<On: WorthSettledRow>>(
         &self,
-        probe: IndexProbe,
+        probe: RawIndexProbe,
         pace: Self::Pace,
     ) -> Result<LiveSettledDriver<I::On, Self::Disclosed<I::On>, Self::ChangesFrame>, Error>
     where
         P: Declares<Index, I>;
 
-    fn runtime_inspect_signed_merge<
-        A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow,
-        R,
-    >(
+    fn runtime_inspect_signed_merge<A: WorthAction<Basis = Latest> + WorthRow, R>(
         &self,
         plan: &SignedPlanState,
         inspect: impl FnOnce(&A, &Self::Preview<'_>) -> Result<R, Error>,
@@ -149,10 +145,7 @@ pub trait RuntimeSessionOps<P> {
     where
         P: WorthProgram + Declares<Action, A>;
 
-    fn runtime_prepare_signed_merge<
-        A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow,
-        R,
-    >(
+    fn runtime_prepare_signed_merge<A: WorthAction<Basis = Latest> + WorthRow, R>(
         &self,
         plan: &SignedPlanState,
         proof: Option<&FreshAuthProof>,
@@ -246,7 +239,7 @@ pub trait RuntimeRefTxOps<P: WorthProgram>: Sized {
 
     fn runtime_target_in(&self, home: &Self::Home) -> Option<BranchId>;
     fn runtime_set_sharing(self, branch: BranchId, sharing: Sharing) -> Self;
-    fn runtime_plan_signed_merge<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
+    fn runtime_plan_signed_merge<A: WorthAction<Basis = Latest> + WorthRow>(
         self,
         reviewed: &Self::Review,
         ticket: [u8; 32],

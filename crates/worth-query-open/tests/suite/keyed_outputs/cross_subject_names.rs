@@ -33,6 +33,7 @@ use crate::suite::fixture::PlanKey;
 use confined::Locate;
 use world::*;
 use worth_id::EntityId;
+use worth_query_decl::lowering::WorthNamingScheme;
 use worth_query_decl::{
     lowering::Emits, BoundedString, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
 };
@@ -127,11 +128,11 @@ pub struct Arrange {}
 worth_program! {
     pub struct Storage;
     name: "storage.core",
-    entities: [Warehouse, Shelf, Parcel, Crate],
-    relations: [Holds],
-    actions: [Arrange],
-    producers: [Stow, Pack], recipes: [Locate],
-    queries: [Parcels],
-    naming: [ParcelNames, SealedNames, CrateNames],
+
+
+
+
+
+    declare: [Warehouse, Shelf, Parcel, Crate, Stow, Pack, Arrange, ParcelNames, SealedNames, CrateNames, Parcels, Locate, Holds],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

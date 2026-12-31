@@ -1,7 +1,7 @@
-use worth_query_decl::{Declares, Index, WorthIndex, WorthSettledRow, IndexProbe};
+use worth_query_decl::lowering::{Declares, Index, WorthIndex, WorthSettledRow};
 use worth_query_host::PinnedSnapshot;
 
-fn without_coverage<P, I>(pin: &PinnedSnapshot<P>, probe: &IndexProbe)
+fn without_coverage<P, I>(pin: &PinnedSnapshot<P>, probe: I::Probe)
 where
     P: Declares<Index, I>,
     I: WorthIndex<On: WorthSettledRow>,

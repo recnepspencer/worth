@@ -1,7 +1,5 @@
-use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, EvidenceRef, FieldRef, RebacPolicy, WorthAction,
-    WorthEntity,
-};
+use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, EvidenceRef, RebacPolicy, WorthAction, WorthEntity};
+use worth_query_decl::lowering::{FieldRef, WorthAction, WorthEntity};
 use worth_query_host::{Draft, Error, Standing};
 
 #[derive(WorthEntity)]
@@ -26,7 +24,9 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Bank;
-    name: "bank", entities: [Lot, Appraisal], actions: [Edit], recipes: [Price],
+    name: "bank",
+
+    declare: [Lot, Appraisal, Edit, Price],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

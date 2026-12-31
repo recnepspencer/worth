@@ -21,7 +21,7 @@ pub struct OtherBlock {
     pub height: u64,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "stack.areas", on = Block, spatial(area))]
 pub struct Areas;
 
@@ -44,8 +44,10 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Stack;
-    name: "stack.program", entities: [Block], indexes: [Areas],
-    settled: [Touch], pair_producers: [Find], actions: [Edit],
+    name: "stack.program",
+
+
+    declare: [Find, Areas, Block, Touch, Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

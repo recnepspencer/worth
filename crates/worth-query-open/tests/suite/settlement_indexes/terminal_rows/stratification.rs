@@ -38,11 +38,11 @@ fn seed(terminal: bool, read: Read) -> (Session<Calendar>, EntityRef<Track>, Ent
                     let _caught = r.output::<Partition>(retained.get().unwrap().1);
                 }
                 Read::Index => {
-                    let _caught = r.probe::<Times>(track, &IndexProbe::succ([Value::Int(-5)]));
+                    let _caught = r.probe::<Times>(track, worth_query_ops::OrderedProbe::succ(-5));
                 }
                 Read::FirstNeighbor => {
                     let _caught =
-                        r.probe_first::<Times>(track, &IndexProbe::succ([Value::Int(-5)]));
+                        r.probe_first::<Times>(track, worth_query_ops::OrderedProbe::succ(-5));
                 }
                 Read::Link => {
                     let _caught = r.outgoing::<Gap>(id);

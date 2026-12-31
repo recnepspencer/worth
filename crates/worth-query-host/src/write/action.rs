@@ -12,7 +12,8 @@ use worth_authz::{
 };
 use worth_home::ReleaseFence;
 use worth_id::{derive, BranchId, Domain, EntityId};
-use worth_query_decl::{lowering::ActionDecl, lowering::ActionWrite, EffectPosture, WorthAction};
+use worth_query_decl::lowering::WorthAction;
+use worth_query_decl::{lowering::ActionDecl, lowering::ActionWrite};
 use worth_relational::{ReadView, Reader, StepUp, Tx};
 use worth_value::Timestamp;
 
@@ -277,7 +278,7 @@ impl<'a> ActionRun<'a> {
 
 /// Whether action `decl` may send external effects.
 pub(crate) fn sends_effects(decl: &ActionDecl) -> bool {
-    decl.effect() == EffectPosture::ExternalEffect
+    decl.is_external()
 }
 
 /// Backstop for handwritten `Writes` and `WritesField` implementations. A whole row covers every

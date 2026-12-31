@@ -13,9 +13,10 @@ use std::collections::BTreeMap;
 use worth_authz::FieldPolicy;
 use worth_id::{SchemaAspectId, TableId};
 
+use worth_query_decl::lowering::{EntityDecl, WorthEntity, WorthRow};
 use worth_query_decl::{
     lowering::FieldDecl, lowering::FieldId, lowering::Formula, lowering::ManualCondition,
-    lowering::MergeLaw, lowering::SetMembers, EntityDecl, WorthEntity, WorthRow,
+    lowering::MergeLaw, lowering::SetMembers,
 };
 use worth_relational::{AspectDecl, ManualField, ManualSides, SchemaBuilder, UniqueDecl};
 use worth_value::{TypeFingerprint, ValueKind};

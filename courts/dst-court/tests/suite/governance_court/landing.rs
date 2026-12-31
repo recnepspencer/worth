@@ -155,7 +155,7 @@ fn preview(hiding: bool) -> Landed {
             let edited_after = p.field(edited, Item::AMOUNT)?.present();
             let cost_withheld = matches!(
                 p.field(edited, Item::COST)?,
-                worth_query_decl::Disclosed::Withheld
+                worth_query_decl::lowering::Disclosed::Withheld
             );
             Ok((rows, edges, edited_after, cost_withheld))
         })

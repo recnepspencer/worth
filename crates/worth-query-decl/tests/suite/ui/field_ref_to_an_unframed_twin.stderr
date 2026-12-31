@@ -1,7 +1,15 @@
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/field_ref_to_an_unframed_twin.rs:2:44
+  |
+2 | use worth_query_decl::lowering::{FieldRef, WorthEntity};
+  |                                            ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0080]: evaluation panicked: FieldRef value type differs from the declared field type; use the generated field constant (e.g. `Account::BALANCE`)
-  --> tests/suite/ui/field_ref_to_an_unframed_twin.rs:27:38
+  --> tests/suite/ui/field_ref_to_an_unframed_twin.rs:28:38
    |
-27 | const TWIN: FieldRef<Sensor, Twin> = FieldRef::new(0);
+28 | const TWIN: FieldRef<Sensor, Twin> = FieldRef::new(0);
    |                                      ^^^^^^^^^^^^^^^^ evaluation of `TWIN` failed inside this call
    |
 note: inside `FieldRef::<Sensor, Twin, u16::MAX>::new`

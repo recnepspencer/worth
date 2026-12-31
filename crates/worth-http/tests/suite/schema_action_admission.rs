@@ -56,8 +56,7 @@ struct Seed {}
 worth_program! {
     struct Notes;
     name: "schema_http",
-    entities: [Note],
-    actions: [Seed, UpdateNote],
+    declare: [Note, Seed, UpdateNote],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

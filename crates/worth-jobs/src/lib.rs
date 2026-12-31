@@ -23,7 +23,7 @@
 //! worth_program! {
 //!     pub struct Desk;
 //!     name: "desk",
-//!     records: [JobRun],
+//!     declare: [JobRun],
 //!     authorization: BranchAuthorization::all_from(RebacPolicy::new())
 //! }
 //! # let home_id = HomeId::from_bytes([1; 16]);
@@ -117,3 +117,4 @@ pub use wire::{
     DEFAULT_REPLAY_WINDOW, MAX_WEBHOOK_BODY,
 };
 pub use worth_query_decl::lowering::JobAnswered;
+pub use worth_query_decl::lowering::{FamilyAnswer, PartLayout};

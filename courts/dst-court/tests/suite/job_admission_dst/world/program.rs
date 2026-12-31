@@ -29,8 +29,10 @@ impl Brief {
     fn evaluate(
         reads: &Confined<'_, Desk, Self>,
         quote: &EntityRef<Quote>,
-    ) -> Result<u64, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
-    {
+    ) -> Result<
+        u64,
+        worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
+    > {
         let quote = *quote;
         let number = reads.field(quote, Quote::NUMBER)?.present();
         number
@@ -67,12 +69,10 @@ worth_program! {
     pub struct Desk;
     name: "desk",
     version: 1,
-    entities: [Quote, Rendering, Model, Mesh, Block],
-    records: [JobRun],
-    queries: [Renderings, Meshes, Blocks],
-    actions: [Request, Edit],
-    recipes: [Brief, Grid],
-    effects: [JobDispatch<Render>, JobDispatch<Staged>, JobDispatch<Solve>],
+
+
+
+    declare: [Quote, Rendering, Model, Mesh, Block, Request, Edit, JobRun, Renderings, Meshes, Blocks, JobDispatch<Render>, JobDispatch<Staged>, JobDispatch<Solve>, Brief, Grid],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

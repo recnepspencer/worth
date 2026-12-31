@@ -1,7 +1,7 @@
 error[E0277]: declare probes(declared::ByCost) on Prefix
   --> tests/suite/ui/producer_undeclared_probe.rs:14:19
    |
-14 |     let _ = reads.probe::<ByCost>(board, probe);
+14 |     let _ = reads.probe::<ByCost>(board, probe.clone());
    |                   ^^^^^ unsatisfied trait bound
    |
 help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>` is not implemented for `Prefix`

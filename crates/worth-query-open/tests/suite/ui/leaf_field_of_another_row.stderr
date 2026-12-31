@@ -1,10 +1,24 @@
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/leaf_field_of_another_row.rs:4:34
+  |
+4 | use worth_query_decl::lowering::{WorthEntity, WorthReduction};
+  |                                  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0308]: mismatched types
-  --> tests/suite/ui/leaf_field_of_another_row.rs:15:48
+  --> tests/suite/ui/leaf_field_of_another_row.rs:16:48
    |
-14 | #[derive(WorthReduction)]
+15 | #[derive(WorthReduction)]
    |          -------------- expected because of the type of the constant
-15 | #[worth(name="bank.foreign",group=Pockets,leaf(Transfer::AMOUNT),summary=ExactSum<i64>)]
+16 | #[worth(name="bank.foreign",group=Pockets,leaf(Transfer::AMOUNT),summary=ExactSum<i64>)]
    |                                                ^^^^^^^^^^^^^^^^ expected `FieldRef<Allocation, i64, 2>`, found `FieldRef<Transfer, i64, 2>`
    |
    = note: expected struct `FieldRef<Allocation, i64, 2>`
               found struct `FieldRef<Transfer, i64, 2>`
+
+warning: unused import: `WorthReduction`
+ --> tests/suite/ui/leaf_field_of_another_row.rs:4:47
+  |
+4 | use worth_query_decl::lowering::{WorthEntity, WorthReduction};
+  |                                               ^^^^^^^^^^^^^^

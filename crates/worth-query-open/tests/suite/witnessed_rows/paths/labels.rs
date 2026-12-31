@@ -1,6 +1,6 @@
 //! Index membership observes a label without ever fetching its field.
 use super::*;
-use worth_query_decl::{lowering::WitnessedProducer, Value};
+use worth_query_decl::lowering::WitnessedProducer;
 use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]
@@ -10,8 +10,20 @@ pub struct Tag {
     pub title: Label<16>,
 }
 
-#[derive(WorthManagedIndex)]
-#[worth(name = "assembly.titles", on = Tag, ordered(title))]
+pub struct ExactLabel;
+
+impl worth_query_decl::WorthExtractor for ExactLabel {
+    type Key = worth_query_decl::BoundedString<16>;
+    const NAME: &'static str = "assembly.exact_label";
+
+    fn extract(content: &[u8]) -> Result<Vec<Self::Key>, worth_query_decl::Error> {
+        let text = String::from_utf8_lossy(content);
+        Ok(vec![worth_query_decl::BoundedString::new(text.as_ref())?])
+    }
+}
+
+#[derive(WorthIndex)]
+#[worth(name = "assembly.titles", on = Tag, postings(title), extract = ExactLabel)]
 pub struct Titles;
 
 #[derive(WorthAction)]
@@ -33,16 +45,17 @@ macro_rules! probe {
     ($producer:ident) => {{
         worth_program! {
             pub struct Tagged;
-            name: "assembly.tagged", entities: [Container, Root, Step, Tag], relations: [Inner],
-            indexes: [Members, Titles, ProjectedAreas], settled: [PlacedPath],
-            path_producers: [$producer], actions: [TagStep],
-            authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+            name: "assembly.tagged",
+
+
+    declare: [Members, Titles, ProjectedAreas, Container, Root, Step, Tag, PlacedPath, TagStep, $producer, Inner],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
         }
         let home =
             worth_query_open::HomeBuilder::<Tagged>::new(RamMedia::new(&RamDisk::new()), config())
                 .bind_path_producer::<$producer>(|reads, at| {
                     let matched =
-                        reads.probe::<Titles>(at.root, &IndexProbe::Exact(Value::text("Blue")))?;
+                        reads.probe::<Titles>(at.root, worth_query_decl::lowering::SetProbe::Exact(worth_query_decl::BoundedString::new("Blue").unwrap()))?;
                     if matched.is_empty() {
                         return Ok(None);
                     }
@@ -75,9 +88,9 @@ macro_rules! probe {
         })
         .and_then(worth_query_host::Acted::executed)
         .map(|(root, _)| {
-            let query = IndexProbe::overlapping_in(root, area(7)).unwrap();
+            let query = (root, area(7));
             let pin = s.pin().unwrap();
-            pin.settled::<ProjectedAreas>(&query).unwrap().into_parts()
+            pin.settled::<ProjectedAreas>(query).unwrap().into_parts()
         })
     }};
 }

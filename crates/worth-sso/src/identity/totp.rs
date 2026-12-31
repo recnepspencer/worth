@@ -14,7 +14,8 @@ use aws_lc_rs::{
     constant_time::verify_slices_are_equal,
     hmac::{self, HMAC_SHA1_FOR_LEGACY_USE_ONLY, HMAC_SHA256},
 };
-use worth_query_decl::{EntityId, TableId};
+use worth_query_decl::lowering::TableId;
+use worth_query_decl::EntityId;
 use worth_query_ops::OpsDraftAdvancedExt;
 use worth_value::{reveal_secret, seal_secret, SecretBinding, SecretInput};
 use zeroize::Zeroizing;

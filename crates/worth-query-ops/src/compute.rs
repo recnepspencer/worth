@@ -7,11 +7,11 @@ use std::sync::{Arc, Weak};
 use worth_exec::{
     CancellationSource, CancellationToken, ChargedBytes, ExecutionBudget, Work, WorkLedger,
 };
-use worth_query_decl::{
-    lowering::{FoldSubject, ReaderFold},
-    Answer, Declares, Entity, EntityRef, Fold, Producer, Reduced, WorthAnswer, WorthFold,
-    WorthRecipe,
+use worth_query_decl::lowering::{
+    Contains, Declares, Entity, Fold, FoldSubject, Producer, ReaderFold, Reduced, WorthAnswer,
+    WorthFold, WorthPart, WorthRecipe,
 };
+use worth_query_decl::{Answer, EntityRef};
 use worth_query_host::{Error, PinnedSnapshot, PreviewSnapshot};
 use worth_query_runtime::{Core, RuntimeComputeOps};
 
@@ -179,9 +179,9 @@ impl<P> MemoWriter<P> {
     }
 
     #[inline]
-    pub fn part<M: worth_query_decl::WorthPart>(&self) -> MemoWriter<M>
+    pub fn part<M: WorthPart>(&self) -> MemoWriter<M>
     where
-        P: worth_query_decl::Contains<M>,
+        P: Contains<M>,
     {
         MemoWriter {
             core: self.core.clone(),

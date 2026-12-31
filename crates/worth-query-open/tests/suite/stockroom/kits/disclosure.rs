@@ -61,7 +61,7 @@ fn backup_inspection_and_isolated_restore_preserve_129_released_tags() {
         for root in roots {
             let word = restored.released_fold::<Policy>(root).unwrap().unwrap();
             assert_eq!(
-                worth_query_decl::encode_column(&word)
+                worth_query_decl::lowering::encode_column(&word)
                     .unwrap()
                     .as_bytes()
                     .len()

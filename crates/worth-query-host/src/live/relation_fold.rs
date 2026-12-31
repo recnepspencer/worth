@@ -2,9 +2,10 @@
 //! A failed computation leaves the movement owed for a later poll.
 use super::{Changes, Frame};
 use crate::{Error, PinnedSnapshot, Session, Work};
+use worth_query_decl::lowering::{Declares, Fold, Reduced, WorthFold};
 use worth_query_decl::{
     lowering::FoldMode, lowering::FoldSubject, lowering::ReaderFold, lowering::ReleasedFold,
-    Declares, EntityRef, Fold, Reduced, WorthFold,
+    EntityRef,
 };
 
 type Evaluate<T> = dyn Fn(&Changes, &Work) -> Result<T, Error> + Send + Sync;

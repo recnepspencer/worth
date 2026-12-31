@@ -22,7 +22,7 @@ worth-query-host = { git = "https://github.com/recnepspencer/worth" }
 macro. `worth-query-host` holds the running home: `Home`, `Session`, reads,
 writes, live views, branches, effects. Both re-export the identity, value and
 authorization types you need, so you never import a core crate directly.
-For application digests, both facades export `Derivation::application(label)`.
+For application digests, use `worth_query_ops::Derivation::application(label)`.
 `packages/worth-review-pkg` is a complete feature built under this rule.
 
 An application that meets the outside world adds the public edge facades,
@@ -34,7 +34,7 @@ desk built this way; section 11 walks through it.
 
 ## 2. Declare the schema
 
-Import the derives and their traits from the root of `worth_query_decl`.
+Import the derives, field types, and declaration handles from the root of `worth_query_decl`.
 Use a flat `name = "domain.item"` for each persisted declaration.
 List each type once in `worth_program!` or its owning `worth_part!`.
 Include every part the program needs in `parts:`, including dependencies
@@ -42,10 +42,10 @@ named by another part's `uses:`.
 
 ```rust
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, ChangedKey, Counter, Disclosed, EntityRef,
-    Follow, RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthInvariant,
-    NoRefusal, WorthBinaryValue, WorthEntity, WorthProducer, WorthProgram, WorthQuery,
-    WorthQuestion, WorthRecipe, WorthRelation,
+    worth_program, BoundedString, BranchAuthorization, Counter, EntityRef, FollowPath, RebacPolicy,
+    ScopeRows, Violation, WorthAction, WorthBinaryValue, WorthBoundInvariant, WorthBranch,
+    WorthEntity, WorthProducer, WorthProgram, WorthQuery, WorthQuestion, WorthRecipe,
+    WorthRelation,
 };
 
 #[derive(WorthEntity)]
@@ -68,17 +68,46 @@ pub struct Task {
 
 - **Entities and their names.** `#[worth(name = "..")]` declares an entity
   table. Its persisted name determines its `TableId`, so renaming the Rust
-  type is safe. With `worth_query_decl::WorthRow` in scope, `Project::ROW_NAME`
-  is `"pm.project"`. Use `Project::NAME` to refer to the `name` field.
+  type is safe. Use `Project::NAME` to refer to the `name` field (platform
+  tooling reads `Project::ROW_NAME` via `worth_query_decl::lowering::WorthRow`).
 - **Ownership.** `owned_by = Project, key = number` makes `Task` owned. Its
   key is unique under its parent, deleting the parent deletes it, and it
   moves with `draft.reparent`. An ownership cycle between entity types does
   not compile.
 - **Bounded field types.** Fields use bounded, canonical types:
-  `BoundedString<N>`, integers, `Counter`, `Decimal`, `CivilDate`,
+  `Label<N>` for human-readable prose, `#[derive(WorthScalar)]` for
+  validated domain strings or byte tokens over `BoundedString<N>` /
+  `InlineBytes<N>`, integers, `Counter`, `Decimal`, `CivilDate`,
   `Timestamp`, `CanonicalF64`, `EntityRef<E>`, `BlobField<T>`,
-  `SpatialBox<D>`, `BTreeSet<..>` and `Option<..>`. Raw `f64`, `String` and
-  `Vec<u8>` fields are refused at compile time.
+  `SpatialBox<D>`, `BTreeSet<..>` and `Option<..>`. Raw `f64`, `String`,
+  `Arc<str>` and `Vec<u8>` fields are refused at compile time (including
+  behind type aliases). `WorthScalar` keeps its inner field private,
+  generates a validated fallible `new(...)` constructor and read-only
+  `as_str()` / `as_bytes()` accessor, runs `check` on both construction
+  and wire/slot decode, carries a distinct type fingerprint per wrapper,
+  and implements `KeyDomain` so it can key ordered indexes:
+
+  ```rust,ignore
+  fn sku_rule(s: &str) -> bool {
+      !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+  }
+
+  #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
+  #[worth(name = "workshop.sku", max = 32, check = sku_rule)]
+  pub struct Sku(BoundedString<32>);
+  ```
+
+  Raw `BoundedString<N>`, `InlineBytes<N>`, and `Label<N>` do not
+  implement `KeyDomain` and are rejected as ordered, interval, or
+  spatial-partition index keys; wrap domain keys in `WorthScalar` instead.
+  Do not derive both `WorthEntity` and `WorthBinaryValue` on the same
+  struct (compile error `E0119`).
+- **Derived outputs vs. explicit snapshots.** Authored `WorthEntity`
+  fields and `WorthAction` inputs cannot store a registered
+  `WorthProducer` or `WorthRecipe`'s `#[derive(WorthBinaryValue)]`
+  output struct unless the field declares `#[worth(snapshot = "reason")]`
+  with a non-empty reason (answer rows, packed parts, emitted rows,
+  primitives, platform types, and enums are exempt).
 - **Merge laws.** Every field is stored as its own aspect, so edits of
   different fields of one row on two branches both land. `Counter` fields
   merge by summing concurrent increments (`MergeLaw::DeltaSum`). A field may
@@ -100,7 +129,7 @@ pub struct Task {
 | `SecretField<T>` / `Option<SecretField<T>>` | `Sealed<T>` | sealed in an envelope; revealed only through key custody (`session.reveal`) |
 
 Domain abilities are a plain fieldless `#[derive(WorthAbilities)]` enum
-listed in the program's `abilities: [..]`:
+listed in the program's `declare: [..]`:
 
 ```rust,ignore
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
@@ -139,13 +168,13 @@ The declarations below all come from the crate test suites.
 | `WorthEntity` / `WorthRecord` scope | home rows (never rewind) or volatile rows (process lifetime) | `scope = home`, `scope = volatile` |
 | `WorthQuery` | a disclosed, keyset-paged query | `#[worth(name = "x.q", from = E, ability = Read, order_by(f), select(f, g), limit = 50)]`, or `public` |
 | `WorthQuery` parameter | a field compared with a value given at each run | `#[worth(on = f, cmp = "==")]`; also `in` for a collection of values, `!=`, `<`, `<=`, `>`, `>=` and, on text, `starts_with`. An ordered index on `f` serves a bound on either side, a pair of bounds, or a prefix |
-| `WorthManagedIndex` / `WorthMultikeyIndex` | ordered, spatial, per-element and BM25 indexes | `ordered(x)`, `spatial(area)`, `spatial(floor; area)`, `each(tags)`, `bm25(notes)` |
-| `WorthRecipe` | a demand calculation listed in `recipes:` | `#[worth(name = "x.quote", question = EntityRef<E>, output = u64, reads(E::VALUE))]` |
-| `WorthApprovalCase` | evidence named by an action's `approves` | `#[worth(name = "x.release", subject = E, output = ReleaseCase, reads(E::VALUE))]` |
-| `WorthProducer` | commit settlement listed in `producers:` | `#[worth(name = "x.count", subject = E, output = u64, reads(E::VALUE))]` |
+| `WorthIndex` | ordered, interval, spatial, per-element, postings and BM25 indexes (or inline `#[worth(index(...))]` on entity fields) | `ordered(x)`, `interval(start, end)`, `spatial(area)`, `spatial(floor; area)`, `each(tags)`, `bm25(notes)` |
+| `WorthRecipe` / `#[worth_query_host::recipe]` | a demand calculation (applies a field-only memo ceiling over declared `reads(..)`/`includes(..)` by default; pass `memo = none` to remove the field ceiling when reading whole rows, names, or settled rows — the recipe stays memoized) | `#[worth_query_host::recipe(name = "x.quote", reads(E::VALUE))]` |
+| `WorthApprovalCase` / `#[worth_query_host::approval_case]` | evidence named by an action's `approves`, receiving typed `EntityRef<Subject>` | `#[worth_query_host::approval_case(name = "x.release", reads(E::VALUE))]` |
+| `WorthProducer` / `#[worth_query_host::producer]` | commit settlement (fn-attached pure producers auto-install on `HomeBuilder::open()`) | `#[worth_query_host::producer(name = "x.count", reads(E::VALUE))]` |
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
-| `WorthFold` | a summary folded up an acyclic relation | `#[worth(name = "x.mass", along = Line, node(Item::GRAMS), summary = Grams)]` |
-| `WorthInvariant` | a scoped rule the spine enforces | see below |
+| `WorthFold` | a summary folded up an acyclic relation (single-field folds auto-generate `FoldLaw`) | `#[worth(name = "x.mass", along = Line, node(Item::GRAMS), summary = ExactSum<i64>)]` |
+| `#[worth_query_decl::invariant]` / `#[rule]` / `#[gate]` / `WorthPolicy` / `WorthBoundRule` | declarative invariants, changed-row rules, branch gates and policies | `#[worth_query_decl::invariant(name = "x.pos", on = Item, scope = changed)]` |
 | `WorthAbilities` | domain abilities | `#[worth(name = "x.abilities")]` on a plain fieldless enum |
 | `WorthRelation` linking relation | linking, unlinking and merging a link need `Write` on the source and `Read` plus the named ability on the target | `#[worth(name = "x.uses", from = Order, to = Part, on_delete = detach, target_ability = Shop::Link)]`; any built-in or `WorthAbilities` ability. Not with `symmetric`, `on_delete = cascade`, an owning or `identifiable` relation, a co-disclosure class at either end, or a policy inheriting through it |
 | `WorthRelation` (identifiable relation) | an edge with a `RelationId`, rewired and edited in place | `#[worth(name = "x.guarantees", from = C, to = A, identifiable)]` on a struct with payload fields |
@@ -351,7 +380,7 @@ pub struct CheckCount;
 Ok(Verdict::Refuted(CountReason::Short { by }))
 
 let verdict: CheckVerdict = session.pin()?.check::<CheckCount>(room)?;
-let lot = session.pin()?.check::<CheckLot>(&worth_query_decl::GroupRef::<ByLot>::new(room, (7,)))?;
+let lot = session.pin()?.check::<CheckLot>(&worth_query_ops::GroupRef::<ByLot>::new(room, (7,)))?;
 ```
 
 `Verdict::Refuted` and `Verdict::Undecided` save the design beside their
@@ -387,7 +416,7 @@ let id = draft.insert(line)?;
 ```
 
 `build()` returns `Result<Line, worth_query_decl::Error>`. The generated
-input uses `FieldType::derived_placeholder()` for each derived slot.
+input uses `worth_query_decl::lowering::FieldType::derived_placeholder()` for each derived slot.
 By default it decodes zero or `false` through the field type and propagates
 any refusal. A custom type can supply its own placeholder. No `Default`
 implementation is required. Read the row after commit to see
@@ -464,34 +493,29 @@ its immediate owner fails even with a single producer.
 
 ```rust
 /// The tasks of one project cost at most 1_000 in total.
-pub struct ProjectBudget;
-
-impl WorthInvariant for ProjectBudget {
-    const NAME: &'static str = "pm.project_budget";
-    type Entity = Task;
-
-    fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
-        Scope::children_of(changed.parent())
+#[worth_query_decl::invariant(
+    name = "pm.project_budget",
+    on = Task,
+    scope = children_of_parent,
+    as = ProjectBudget,
+)]
+pub fn project_budget(rows: ScopeRows<'_, Task>) -> Result<(), Violation> {
+    let mut total = 0;
+    for row in rows.iter() {
+        total += row.get(Task::COST)?;
     }
-
-    fn check(_: &Scope<Task>, rows: ScopeRows<'_, Task>) -> Result<(), Violation> {
-        let mut total = 0;
-        for row in rows.iter() {
-            total += row.get(Task::COST)?;
-        }
-        match total <= 1_000 {
-            true => Ok(()),
-            false => Err(Violation::new(format!("tasks cost {total} in total"))),
-        }
+    match total <= 1_000 {
+        true => Ok(()),
+        false => Err(Violation::new(format!("tasks cost {total} in total"))),
     }
 }
 
 #[derive(WorthAction)]
 #[worth(name = "pm.plan", writes(Project, Task, BlockedBy))]
-pub struct Plan {}
+pub struct Plan;
 
 #[derive(WorthQuery)]
-#[worth(name = "pm.tasks", from = Task, ability = ReadSensitive, order_by(number))]
+#[worth(name = "pm.tasks", from = Task, ability = ReadSensitive, order_by(number), select(number))]
 pub struct Tasks;
 
 #[derive(Clone, WorthBinaryValue, WorthQuestion)]
@@ -514,20 +538,16 @@ worth_program! {
     pub struct Planner;
     name: "pm.planner",
     version: 1,
-    entities: [Project, Task],
-    relations: [BlockedBy],
-    rules: [ProjectBudget, TaskIntegrity],
-    actions: [Plan],
-    queries: [Tasks],
-    recipes: [TaskCount],
-    branches: [Release],
+    declare: [
+        Project, Task, BlockedBy, ProjectBudget, TaskIntegrity, Plan, Tasks, TaskCount, Release,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 fn count_tasks(
     reads: &worth_query_host::Confined<'_, Planner, TaskCount>,
     selection: &TaskSelection,
-) -> Result<u64, worth_query_host::Demanded<NoRefusal>> {
+) -> Result<u64, worth_query_host::Demanded> {
     match selection {
         TaskSelection::AllVisible => Ok(reads.query_with(Tasks, worth_query_host::QueryOptions::All)?.rows().len() as u64),
     }
@@ -550,10 +570,7 @@ diameter from radius. Declare the index once. It needs no runtime binding.
 ```rust
 worth_part! {
     pub struct ModelPart;
-    entities: [Body],
-    indexes: [ByRadius],
-    rules: [PositiveRadius],
-    producers: [Diameter],
+    declare: [Body, ByRadius, PositiveRadius, Diameter],
 }
 
 pub fn install_model(builder: PartBuilder<ModelPart>) -> PartBuilder<ModelPart> {
@@ -581,8 +598,7 @@ pub struct Clearance;
 worth_part! {
     pub struct AssemblyPart;
     uses: [ModelPart],
-    entities: [Seat],
-    producers: [Clearance], recipes: [Quote],
+    declare: [Seat, Clearance, Quote],
 }
 
 pub fn install_assembly(builder: PartBuilder<AssemblyPart>) -> PartBuilder<AssemblyPart> {
@@ -618,7 +634,7 @@ worth_program! {
     pub struct ComposedCadApp;
     name: "cad.app",
     parts: [ModelPart, AssemblyPart],
-    actions: [Edit],
+    declare: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -649,24 +665,29 @@ and program-wide names and nonce spaces in the app.
 
 **Invariants.**
 
-- `prepare_scope` names the rows the rule reads: `Scope::row`,
-  `Scope::children_of`, `Scope::partition` or `Scope::table`. It cannot
-  read rows itself; the compiler refuses that.
-- `check` judges those rows. The spine runs it on every head movement:
-  writes, merges, cherry-picks, reverts and gesture adoption.
+- `scope = ...` chooses the rows the rule reads (`own_row`,
+  `children_of_parent`, `changed`, `table`, or a scope selector function
+  returning `Scope::row`, `Scope::children_of`, `Scope::partition`, or
+  `Scope::table`). Scope selection sees only keys and cannot read rows; the
+  compiler refuses that.
+- The annotated check function judges those rows. The spine runs it on every
+  head movement: writes, merges, cherry-picks, reverts and gesture adoption.
 - A move or merge that breaks the rule is refused as a whole, with
   `HOST_INVARIANT` (`err.invariant()`).
-- A rule may read along relations. `FOLLOWS` lists each relation it
-  reads, and `check` reads a row's neighbours one hop away through
-  `row.reached(worth_query_decl::FollowPath::targets::<R>())` (rows of `R::To`, for `R::From = Entity`) or
-  `row.reached(worth_query_decl::FollowPath::sources::<R>())` (rows of `R::From`, for `R::To = Entity`).
+- A rule may read along relations. Declare `follows(...)` on `#[invariant]`,
+  `#[gate]`, or `#[derive(WorthBoundInvariant)]` using `R` (forward),
+  `sources(R)` (reverse), `path(R1, sources(R2))` (multi-hop), or
+  `path = PATH` (a `const FollowPath`). Inside the check, read a row's
+  neighbours through `row.reached(FollowPath::targets::<R>())` (rows of `R::To`,
+  for `R::From = Entity`) or `row.reached(FollowPath::sources::<R>())` (rows of
+  `R::From`, for `R::To = Entity`).
   Following a relation the wrong way, or reading a neighbour as another
   entity, does not compile; reading a relation the rule does not list is
   refused at run time.
 - A rule may read along a path of up to four relations (`MAX_FOLLOW_HOPS`).
   Build it with `FollowPath::targets::<R>()` or `sources::<R>()`, extend it
   with `.then_targets::<S>()` or `.then_sources::<S>()`, each hop leaving
-  the entity the last one reached, list `PATH.follow()` in `FOLLOWS`, and
+  the entity the last one reached, list `follows(path = PATH)` on the rule, and
   read the rows at its end with `row.reached(PATH)?`. A hop that does not
   join does not compile; a longer path is refused when the program
   assembles. A path entering more than `worth_query_open::MAX_FOLLOW_NODES` (256) rows
@@ -692,26 +713,21 @@ and program-wide names and nonce spaces in the app.
 pub struct BlockedBy;
 
 /// No done task waits on a task that is not done.
-pub struct TaskIntegrity;
-
-impl WorthInvariant for TaskIntegrity {
-    const NAME: &'static str = "pm.task_integrity";
-    type Entity = Task;
-    const FOLLOWS: &'static [Follow<Task>] = &[worth_query_decl::FollowPath::targets::<BlockedBy>().follow()];
-
-    fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
-        Scope::row(changed.entity())
-    }
-
-    fn check(_: &Scope<Task>, tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
-        for task in tasks.iter() {
-            let blockers = task.reached(worth_query_decl::FollowPath::targets::<BlockedBy>())?;
-            if task.get(Task::DONE)? && blockers.any(|b| Ok(!b.get(Task::DONE)?))? {
-                return Err(Violation::new("a done task has an open blocker"));
-            }
+#[worth_query_decl::invariant(
+    name = "pm.task_integrity",
+    on = Task,
+    scope = own_row,
+    follows(BlockedBy),
+    as = TaskIntegrity,
+)]
+pub fn task_integrity(tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
+    for task in tasks.iter() {
+        let blockers = task.reached(FollowPath::targets::<BlockedBy>())?;
+        if task.get(Task::DONE)? && blockers.any(|b| Ok(!b.get(Task::DONE)?))? {
+            return Err(Violation::new("a done task has an open blocker"));
         }
-        Ok(())
     }
+    Ok(())
 }
 ```
 
@@ -724,34 +740,23 @@ it.
 const TO_PROJECT: FollowPath<Task, Project> =
     FollowPath::targets::<PartOf>().then_targets::<InProject>();
 
-// In a rule over tasks:
-//     const FOLLOWS: &'static [Follow<Task>] = &[TO_PROJECT.follow()];
+// In a rule over tasks (`#[worth_query_decl::invariant(..., follows(path = TO_PROJECT))]`):
 //     task.reached(TO_PROJECT)?.any(|p| p.get(Project::ARCHIVED))?
 ```
 
 **Host-bound rules.** A rule that depends on a home's configuration (a tenant's
 budget, a plant's allowed materials) declares everything except its check.
-`WorthBoundInvariant` declares `NAME`, `Entity`, `FOLLOWS` and
-`prepare_scope` like `WorthInvariant`. `WorthBoundChangeRule` declares the
-`NAME`, `WATCH` and `READS` of a `RuleDecl::changes` rule. The program lists
-the rule as usual, and each home binds its own closure when it opens:
+`#[derive(WorthBoundInvariant)]` declares `name`, `on`, `scope`, and optional
+`follows(..)` just like `#[worth_query_decl::invariant]`.
+`#[derive(WorthBoundRule)]` declares `name`, `watch(..)`, and optional
+`reads(..)` just like `#[worth_query_decl::rule]`. The program lists the rule
+in `declare: [..]`, and each home binds its own closure when it opens:
 
 ```rust
+#[derive(WorthBoundInvariant)]
+#[worth(name = "pm.project_cap", on = Task, scope = children_of_parent)]
 pub struct ProjectCap;
-
-impl WorthBoundInvariant for ProjectCap {
-    const NAME: &'static str = "pm.project_cap";
-    type Entity = Task;
-
-    fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
-        Scope::children_of(changed.parent())
-    }
-}
-
-impl WorthRule for ProjectCap {
-    const RULE: RuleDecl = RuleDecl::bound_invariant::<ProjectCap>();
-}
-// A changed-row rule uses `RuleDecl::bound_changes::<R>()` instead.
+// A host-bound changed-row rule uses `#[derive(WorthBoundRule)]` instead.
 
 let cap = Arc::new(tenant.task_cap);
 let (home, _) = HomeBuilder::<Planner>::new(media, config)
@@ -764,7 +769,7 @@ let (home, _) = HomeBuilder::<Planner>::new(media, config)
 ```
 
 `bind_invariant` and `bind_changes` compile only for a bound rule of the
-right kind that the program lists in its `rules`. A refusal is `HOST_INVARIANT` (`err.invariant()`), the
+right kind that the program lists in `declare: [..]`. A refusal is `HOST_INVARIANT` (`err.invariant()`), the
 same as for a declared rule, and rows are checked against the declaration
 before the closure sees them. Every door lowers the program the same way:
 `open`, `open_replica`, `restore_isolated`, `restore_through`,
@@ -813,7 +818,7 @@ rule declares, not the closure or function that decides it.
 
 **Volatile observations.** Derive `WorthObservedChannel` on a binary payload,
 add `#[worth(name = "cell.health", max_entries = 16384, max_bytes = 64,
-stale_after_micros = 15000000)]`, and list the type in `observed: [Health]`
+stale_after_micros = 15000000)]`, and list `Health` in `declare: [..]`
 in `worth_program!`. The byte limit includes the eight-byte column tag.
 A worker with branch entry calls `session.report(sequence, health)?` (via `worth_query_ops::OpsSessionExt`) for
 itself. Start at a positive sequence and increase it for each new report.
@@ -829,7 +834,7 @@ action's durable result survives recovery. Reopening, forking and rewinding
 start with no reports on the new or rewound branch. Fast-forward merges
 preserve the target branch's reports and sequence floors.
 
-**Authorization.** `RebacPolicy::new().inherit_through(Rel::RELATION.kind())`
+**Authorization.** `RebacPolicy::new().inherit_through::<Rel>()`
 makes grants flow along a relation. For example, a grant on a folder covers
 the documents filed in it.
 
@@ -848,13 +853,13 @@ publish a face of it that lists what others may use:
 worth_program! {
     pub(crate) struct Whole;
     name: "acme.store",
-    entities: [Notice], records: [Secret], actions: [Record],
+    declare: [Notice, Secret, Record],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 worth_program! {
     pub struct Store;
     face_of: Whole,
-    entities: [Notice],
+    declare: [Notice],
 }
 ```
 
@@ -928,8 +933,8 @@ places it with `draft.place_principal(ada, Employee { .. })` (via `worth_query_o
 placement, which removes only that branch's row and edges. Placing one
 already placed where the writer cannot see it refuses as `NotFound`,
 exactly as an unregistered one does. A path rule
-following such edges (`Hop::out(SubmittedBy::RELATION.kind())`, then
-`Hop::back(Manages::RELATION.kind())`) decides on each branch by that
+following such edges (`Hop::out::<SubmittedBy>()`, then
+`Hop::back::<Manages>()`) decides on each branch by that
 branch's edges alone, and an edge added or removed wakes the live reads it
 moves. A home refuses to open on a path rule whose hop predicate compares
 a field that is not open to every reader, whatever table the hop reaches.
@@ -940,7 +945,7 @@ its head. A holder may be unplaced, but a holder placed on `MAIN` must be
 visible to the caller acquiring the lease. With write access to the subject,
 call `draft.acquire_lease(subject, holder, prior, ttl)` alongside assignment
 writes. Use `None` only for the first grant. After release or expiry, pass
-`Some(generation)` from `session.pin()?.lease(subject)?`. The holder with read access
+`Some(generation)` from `session.pin()?.lease(subject)?` (via `worth_query_ops::PinnedSnapshotOpsExt`). The holder with read access
 or a controller with write access can call `draft.renew_lease` to extend the
 deadline or `draft.release_lease` to retire the grant. Use a positive TTL in
 whole microseconds. A branch undo leaves the Home lease intact. After commit,
@@ -1213,7 +1218,7 @@ and cannot satisfy a quorum. A class move over budget returns
 **Branch and data rights are separate.** A branch grant never stands in for
 rights on rows, and a row grant never lets a principal into a branch. To act
 on a branch, a principal needs both. Deny grants (`Grant::deny`) always win
-over allow grants. Groups are managed with `add_member` and `remove_member`.
+over allow grants. Groups are managed with `add_member` and `remove_member` (via `worth_query_ops::OpsSessionExt`).
 
 ## 5. Write through `Session::act` (latest and reviewed runs)
 
@@ -1477,7 +1482,7 @@ and checks standing again at seal. A retired or undisclosed answer
 cannot authorize the action, even when the input returns to its old value.
 `plan.deadline()` includes the earliest case or answer validity limit.
 Use `branch_quorum = TEAM` for an action reviewed against a branch
-contribution through `plan_branch_action` or a signed merge. A case
+contribution through `plan_branch_action` (via `worth_query_ops::OpsSessionExt`) or a signed merge. A case
 quorum cannot authorize publication of a branch.
 
 **`Draft` methods.**
@@ -1582,15 +1587,14 @@ draft.edit_ordered(
 )?;
 ```
 
-**Keep a worker with its screen.** Implement `DisplayProducer` on a registered
-`WorthRecipe` with `question = EntityRef<E>`. Set `Program` and `Subject` to the screen's program and
-entity type. Implement `read` using its `Confined` reader and typed subject.
-Its `Output` must contain every input the worker needs. Set `Answer` to the
-type the worker returns. Keep one `DisplayQuestion` for each independent
-question on the screen.
+**Keep a worker with its screen.** Any registered `WorthRecipe` (or
+`#[worth_query_host::recipe]`) with `question = EntityRef<E>` works directly
+with `DisplayQuestion<Program, Recipe, Answer>` (where `Answer` defaults to
+`Recipe::Output`). Keep one `DisplayQuestion` for each independent question on
+the screen.
 
 ```rust
-let mut question = DisplayQuestion::<ScreenCost>::new();
+let mut question = DisplayQuestion::<Planner, ScreenCost, Cost>::new();
 // On every offer, before accepting it
 question.want(offer.shown(), task, |ticket, input, stop| {
     workers.start(ticket, input, stop)
@@ -1647,13 +1651,14 @@ action's declared writes. Attachments and effects stay outside the batch.
 
 When coordinates repeat across floors, declare
 `#[worth(name = "map.rooms", on = Room, spatial(floor; area))]` on a
-`WorthMultikeyIndex`. For a `u64` floor and a `SpatialBox<3>` region, use
-`pin.probe::<Rooms>(&IndexProbe::overlapping_in(2_u64, region)?)?`.
+`WorthIndex` (or inline `#[worth(index(spatial, partition = floor, name = "map.rooms", handle = Rooms))]`
+on `Room::area`). For a `u64` floor and a `SpatialBox<3>` region, use
+`pin.probe::<Rooms>(Rooms::overlapping_in(2_u64, region))?`.
 The partition field must support equality and WORTH's ordered key encoding.
 The box can have one, two or three axes. Both fields must be present and
 disclosed to match. Boxes touching at the boundary match.
 
-Register a query in the program's `queries` list to follow one window.
+Register the query in the program's `declare: [..]` list to follow one window.
 
 ```rust
 #[derive(WorthQuery)]
@@ -1691,10 +1696,7 @@ another ordered edit in the same action.
 let mut affected = Vec::new();
 draft.edit_ordered(
     &[old_area, new_area],
-    |view, area| {
-        let query = IndexProbe::overlapping(*area)?;
-        view.probe_owned::<ByArea>(book, &query)
-    },
+    |view, area| view.probe_owned::<ByArea>(book, *area),
     |_, hits| {
         for hit in hits {
             let id = hit.id()?;
@@ -1708,19 +1710,22 @@ draft.edit_ordered(
 ```
 
 Use `probe` for the whole index, or `probe_owned` for one parent.
-Postings support `Exact`, `Any`, `All` and inclusive `Range`. Intervals use
-`Stab`. A box query refines grid candidates against the stored bounds.
-An incompatible probe refuses, even on an empty index. Supply the declared
-type of each key, including both bounds. Results contain disclosed entities.
+Each `WorthIndex` generates its own typed `Probe` and constructors:
+postings/set indexes accept `MyIndex::exact(k)`, `any(ks)`, `all(ks)`, and
+`range(lo, hi)`; intervals accept the point `T` directly (or `MyIndex::stab(t)`);
+spatial indexes accept `SpatialBox<D>` directly (or `(partition, area)` /
+`MyIndex::overlapping_in(partition, area)`); ordered indexes accept
+`MyIndex::exact(k)`, `pred(k)`, and `succ(k)` (with `.inclusive()`,
+`.bounded_below(...)`, and `.bounded_above(...)`) — all checked
+at compile time with zero raw `Value` or runtime type mismatches.
 
-For an index declared with `ordered(group, position, sequence)`, pass every
-component in declaration order. For example, with three `i64` fields,
-`IndexProbe::pred([Value::Int(1), Value::Int(20), Value::Int(0)])` finds
-the greatest visible key strictly below that tuple. `IndexProbe::succ`
-searches strictly above it. To stay within group 1, use
-`IndexProbe::Successor { key, inclusive: false, upper: Some(vec![Value::Int(1), Value::Int(i64::MAX), Value::Int(i64::MAX)]) }`.
-`Predecessor` takes a corresponding `lower` endpoint. Endpoints are inclusive.
-Set `inclusive: true` to admit the query key itself. All visible ties at
+For an index declared with `ordered(group, position, sequence)`, pass the
+typed tuple `(i64, i64, i64)` directly. For example,
+`MyIndex::pred((1, 20, 0))` finds the greatest visible key strictly below
+that tuple; `MyIndex::succ((1, 20, 0))` searches strictly above it. To stay
+within group 1, chain `.bounded_above((1, i64::MAX, i64::MAX))` (or
+`.bounded_below(...)` on `pred`, and `.inclusive()` to admit the query key
+itself). All visible ties at
 the nearest key return in entity order. An edit tracks through that key,
 or through the endpoint when empty. A change beyond it leaves the read valid.
 Use `neighbors::<Link>(id, limit)` for outgoing edges or `neighbors_in`
@@ -1745,11 +1750,11 @@ the callback can use the following reads.
 ```rust,ignore
 let track = reads.read_field(id, Marker::TRACK)?;
 let time = reads.read_field(id, Marker::TIME)?;
-let left = IndexProbe::pred([Value::Int(time), Value::UInt(0)]);
-let right = IndexProbe::succ([Value::Int(time), Value::UInt(u64::MAX)]);
-let before = reads.probe::<Starts>(track, &left)?;
-let after = reads.probe::<Starts>(track, &right)?;
-let covering = reads.probe::<Windows>(track, &IndexProbe::Stab(Value::Int(time)))?;
+let left = Starts::pred((time, 0_u64));
+let right = Starts::succ((time, u64::MAX));
+let before = reads.probe::<Starts>(track, left)?;
+let after = reads.probe::<Starts>(track, right)?;
+let covering = reads.probe::<Windows>(track, time)?;
 ```
 
 Each accepted stage updates private indexes before later callbacks run.
@@ -1781,8 +1786,7 @@ to edit, a ranked producer with `reads(Edit::POSITION, Span::START)`,
 directly to the producer read.
 
 ```rust
-let at = IndexProbe::Stab(Value::Int(5));
-let spans = reads.predecessor::<DependsOn, Windows>(input, &at)?;
+let spans = reads.predecessor::<DependsOn, Windows>(input, 5_i64)?;
 let holder = reads.predecessor_named::<DependsOn, Span>(input, name)?;
 ```
 
@@ -1799,16 +1803,17 @@ ordered keys. Empty answers track the same predicate. The name lookup
 tracks the exact live holder. Use `resolve_name` for lineage traversal.
 
 **Maintaining a causal order.** When a ranked producer's authored
-`u64` position follows precedence edges, list one rule for its root
-table in `worth_program!`. Import `TopologicalRank` and `WorthRelation`
-from `worth_query_decl`.
+`u64` position follows precedence edges, annotate the rank field directly
+with `#[worth(rank(group = Member, along(Before, Precedes)))]`:
 
 ```rust,ignore
-relations: [Member, Before, Precedes],
-topological_ranks: [
-    TopologicalRank::new(Task::POSITION, &Member::RELATION,
-        &[Before::RELATION, Precedes::RELATION]),
-],
+#[derive(WorthEntity)]
+#[worth(name = "pm.task", disclosed_with = Project)]
+pub struct Task {
+    pub project: EntityRef<Project>,
+    #[worth(rank(group = Member, along(Before, Precedes)))]
+    pub position: u64,
+}
 ```
 
 Link each participating task through `Member` to its disclosure owner.
@@ -1840,10 +1845,8 @@ budget. For example, a stockroom can follow both kinds of precedence.
         along(AuthoredBefore, AisleBefore), rows = 4096, edges = 16384)]
 pub struct PickOrder;
 
-// In worth_program!
-topological_ranks: [TopologicalRank::new(PickTask::RANK, &Member::RELATION,
-    &[AuthoredBefore::RELATION, AisleBefore::RELATION])],
-reaches: [PickOrder],
+// `PickTask::rank` carries `#[worth(rank(group = Member, along(AuthoredBefore, AisleBefore)))]`
+// and `worth_program!` lists `declare: [..., PickTask, PickOrder, ...]`.
 ```
 
 Opening the program checks that every relation belongs to one rank rule
@@ -1905,7 +1908,7 @@ open authored field on the ranked root. For a stored `SpatialBox<3>` the
 binding can be as small as this.
 
 ```rust,ignore
-use worth_query_decl::Footprint;
+use worth_query_host::Footprint;
 
 let builder = builder.bind_footprint(Feature::BOUNDS, 1, |bounds| {
     Footprint::SpatialBox3D { scope: None, min: bounds.min(), max: bounds.max() }
@@ -2070,15 +2073,11 @@ sees the final membership. If both need the same calculation, give it
 one nominal input and declare `shares(Closed)` on each writer.
 
 ```rust,ignore
-#[derive(WorthBinaryValue)]
-#[worth(name = "ledger.closed")]
+#[derive(WorthBinaryValue, WorthShared)]
+#[worth(name = "ledger.closed", output = Option<u64>, version = 1)]
 pub struct Closed {
     basis: u64,
     entries: Vec<(u64, u64)>,
-}
-impl WorthShared for Closed {
-    type Output = Option<u64>;
-    const VERSION: u16 = 1;
 }
 
 let builder = builder.bind_shared::<Closed>(|input, work| {
@@ -2139,7 +2138,7 @@ let builder = builder.bind_producer::<Units>(|reads, wave| {
     Ok(units)
 });
 
-let units = pin.output::<Units>(&worth_query_decl::GroupRef::<Wave>::new(order, (carrier, cutoff)))?;
+let units = pin.output::<Units>(&worth_query_ops::GroupRef::<Wave>::new(order, (carrier, cutoff)))?;
 ```
 
 Declare `Units` among the program's producers and register it with the
@@ -2285,8 +2284,7 @@ builder
     .bind_row_producer::<Fill>(|reads, tile, rows| {
         let track = reads.read_field(tile, Tile::TRACK)?;
         let time = reads.read_field(tile, Tile::START)?;
-        let at = IndexProbe::Stab(Value::Int(time));
-        let pieces = reads.probe::<PieceWindows>(track, &at)?;
+        let pieces = reads.probe::<PieceWindows>(track, time)?;
         rows.put(BucketNumber(0), NewBucket { time, pieces: pieces.len() as u64 })?;
         Ok(1)
     })
@@ -2296,10 +2294,10 @@ A changed piece wakes only the tiles whose probes or row reads it touches.
 Changing the declared dependencies changes the program binding checked at
 reopen. Reordering the producer registrations preserves that binding.
 
-An invariant can return `Scope::changed()` from `prepare_scope` to inspect
-the affected subjects together, including deletions and subjects reached
-through `FOLLOWS`. In `check`, use `row.before()?` for the old region and
-check `row.exists()` before reading the new one. For example, to reject
+An invariant with `scope = changed` inspects the affected subjects together,
+including deletions and subjects reached through `follows(..)`. In the check
+function, use `row.before()?` for the old region and check `row.exists()`
+before reading the new one. For example, to reject
 overlap with any other surviving entry in either region, use
 
 ```rust
@@ -2307,8 +2305,7 @@ for row in rows.iter() {
     let old = row.before()?.map(|r| r.get(Entry::AREA)).transpose()?;
     let new = row.exists().then(|| row.get(Entry::AREA)).transpose()?;
     for area in old.into_iter().chain(new) {
-        let query = IndexProbe::overlapping(area)?;
-        if rows.probe::<ByArea>(&query)?.iter().any(|(id, _)| *id != row.id()) {
+        if rows.probe::<ByArea>(area)?.iter().any(|(id, _)| *id != row.id()) {
             return Err(Violation::new("occupied region"));
         }
     }
@@ -2323,11 +2320,11 @@ authority. Hidden rows are omitted. A whole record with withheld fields
 cannot be decoded and refuses the check. Use `sources_before` and
 `targets_before` for a changed row's original endpoints.
 
-A trusted `WorthGate` with `Scope::changed()` can enforce a rule on a
+A trusted `#[worth_query_decl::gate(..., scope = changed)]` can enforce a rule on a
 governed branch. Iterate `rows.iter()` and use `row.before()?` even when
 `row.exists()` is false. Call `rows.sources_before::<Link>(row.id())?`
 or `targets_before` to recover prior endpoints. A metered
-`rows.probe::<ByArea>(&query)?` or `rows.probe_owned::<ByArea>(book, &query)?`
+`rows.probe::<ByArea>(query)?` or `rows.probe_owned::<ByArea>(book, query)?`
 returns pairs of typed IDs and surviving candidate records. A deleted
 record never counts as its own replacement. Other scopes refuse these
 lookups. Gate rows are trusted inputs. Keep reasons safe for every reader.
@@ -2393,9 +2390,8 @@ row, beside its code and HTTP status, set where the refusal is owned. Branch on
 matching the error's text. For operator-only refusals (`backup_indeterminate()`,
 `speculative_cut()`, `revoked_later()`, `schedule_failures()`, `closed_effect()`,
 `foreign_home()`), import `worth_query_ops::OpsErrorExt`. For a `Gate`
-refusal, compare `error.gate().map(|g| g.gate())` with
-`Some(BranchGateDecl::of::<MyGate>().id())`.
-Use `error.spec().gate_reason` for a declared public rule tag. A
+refusal, check `error.spec().gate_reason` for a declared public rule tag and
+`error.gate()` for its `GateId`. A
 row withheld from the reader and a row that never existed are both `NotFound`.
 
 ### Declare an exclusive deadline
@@ -2422,17 +2418,19 @@ policy and cannot be combined with this declaration.
   relied deadline again, including after a prepared preview. Expiry
   returns `REL_LEASE_CHANGED` (`err.code() == "REL_LEASE_CHANGED"`). A clock below the durable floor withholds
   timed publication until the wall clock catches up.
-- For an unconditional prerequisite, put `BranchGateDecl::current::<Term>()`
-  in the branch policy's gates. It probes the candidate's ordered deadline
-  index on every movement, including changes to other tables. Renewing or
-  removing the expired row can make the candidate eligible again.
+- For an unconditional prerequisite, declare a `#[worth_query_decl::gate]`
+  with `scope = table` checking `Term`'s deadline against `landing.now` and
+  include it in the branch policy's `gates(..)` so every movement checks all
+  standing deadlines (including untouched expired rows, which the default
+  `scope = changed` would skip). Renewing or removing the expired row can
+  make the candidate eligible again.
 - When any one alternative suffices, select one row and rely on that row
   alone. A blanket current gate would require every alternative to stand.
 
 ### Persistent entity names and typed splits
 
 A branch entity can have a persistent name. List its scheme in the program's
-`naming` list. Each split role declares one discriminator type and accepts
+`declare: [..]` list. Each split role declares one discriminator type and accepts
 many values of that type. For example, a program with a `Parcel` entity can
 declare a numbered side.
 
@@ -2471,7 +2469,7 @@ complete `encode_column` result, including its wire tag, must fit in 4096
 bytes. The returned names follow the input order. Reordering the pairs
 preserves the identity of each side.
 
-**Storing a pick.** Register the scheme in `naming`. A branch entity in a
+**Storing a pick.** List the scheme in `declare: [..]`. A branch entity in a
 disclosure class can store a pick on another member of its class. Give
 each field its own standing and a policy for loss of the exact holder.
 
@@ -2495,11 +2493,11 @@ let target = draft.named::<Names>(parcel)?;
 let datum = draft.insert(NewDatum { plan, target }.build()?)?;
 ```
 
-Put `BranchGateDecl::reference::<ReleaseReferences>()` in the release
-policy's gate list. Assembly requires at least one reference gate for
-`ask`. All registered entities contribute, including entities imported
-from other crates. Every reference gate checks `ask`. A field declared
-with `on_broken = block(StudyReferences)` blocks only that declared gate.
+List `ReleaseReferences` in the release policy's `#[worth(gates(ReleaseReferences))]`.
+Assembly requires at least one reference gate for `ask`. All registered entities
+contribute, including entities imported from other crates. Every reference gate
+checks `ask`. A field declared with `on_broken = block(StudyReferences)` blocks
+only that declared gate.
 
 With `worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt, PinnedSnapshotOpsExt}`
 in scope, use `pin.picked(datum, Datum::TARGET)?` to distinguish `Holder`, `Choose`,
@@ -2543,6 +2541,16 @@ disclosed candidates appear in the answer. A duplicate occurrence reports
 name it, and over HTTP every `DuplicateBirth` is withheld. An operation on a
 withheld name returns `UnknownName`. Moving between disclosure scopes does not change
 the identity minted from a scheme and occurrence.
+
+**Dense-ordinal job boundary.** Persistent `NamedRef<S>` values and
+`EntityId` handles never leave the home as strings or raw byte arrays
+when dispatching work to an external physics engine or compute job.
+Instead, build a deterministic dense-ordinal table (`0..n` `u32` indices)
+inside the recipe or dispatch transaction that maps each `NamedRef<S>` or
+`EntityRef<E>` in canonical order to a `u32` ordinal, send only the dense
+ordinals and typed payload values to the external job, and map result
+ordinals back through that table when admitting the job's answer inside
+the home.
 
 Undo, redo, merge and replay check the affected holders even when only
 names changed. A merge preview identifies a disputed split by its parent's
@@ -2780,7 +2788,7 @@ Names that collide after normalization also fail. These checks run before
 any output is written.
 
 Commit `.worth-client-manifest.json` alongside generated files. It records
-a domain-separated SHA-256 digest from `worth_query_decl::Derivation` for each file.
+a domain-separated SHA-256 digest from `worth_query_ops::Derivation` for each file.
 Verification compares actual bytes and reports missing, changed and retired paths.
 Sync preserves unchanged mtimes, replaces each changed file by a sibling
 rename, removes only retired manifest entries and publishes the manifest
@@ -3192,7 +3200,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   when the index supplied the candidates and `QueryPlan::Scan` for a
   scan, including a scan over a sensitive key. To require an index, put
   `#[worth(index(ordered))]` on `Task::number` in the schema, add the
-  following query to the program's `queries` list, and pass a set of
+  following query to the program's `declare: [..]` list, and pass a set of
   task numbers in one call.
 
   ```rust
@@ -3290,7 +3298,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   and recomputes only the edited face on redo.
 
   Both calls encode the entire typed output as one atomic column.
-  The stored codec limits column bytes to `MAX_COLUMN_BYTES`, nesting to
+  The stored codec limits column bytes to `worth_query_decl::lowering::MAX_COLUMN_BYTES`, nesting to
   64 and variable-length collections to 1,048,576 items in total. The
   **entire encoded Home delta**, including the memo binding and commit
   ID, must fit the 16 MiB WAL payload limit for persistence.
@@ -3472,7 +3480,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   records the question on the action's parent and writes the result, basis
   stamp and observed inputs together. Each new asking commit gives you
   a new row even if the price repeats. Spatial probes through
-  `r.probe_ids::<Areas>(&IndexProbe::overlapping(window)?)?` record the
+  `r.probe_ids::<Areas>(window)?` record the
   area even when it contains no rows.
 
   Keep the row reference. After reopening, `pin.standing(row)?` checks the
@@ -3586,8 +3594,9 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 
 Use `worth_query_decl::WorthSummary` for a total, associative fold in key
 order. Provide an identity and 3 to 16 samples that cover extremes and ties.
-`validate_summary::<S>()` checks both identities, every sample triple and
-the declared payload bound of at most 1,024 bytes. `ExactSum<Unit>::of(i64)`
+`ProgramDecl::of::<P>()` validates every reduction and fold summary automatically
+(checking both identities, every sample triple, and the declared payload bound of
+at most 1,024 bytes, with a compile-time wire-bound assertion). `ExactSum<Unit>::of(i64)`
 counts members and accumulates in `i128`. Give each unit a distinct
 `WorthBinaryValue` fingerprint so stored sums cannot change units. Its `total()` returns `None` only
 when the count exceeds `u64::MAX`. In a `Reduced<S>` fold, an undisclosed
@@ -3595,10 +3604,9 @@ operand withholds the entire answer.
 
 ### Fold a value along an acyclic relation
 
-Derive `WorthFold` on a unit struct and implement `FoldLaw` for it. The
-derive names the relation, the node and line fields the law may read, and
-the summary. It generates one input struct for the node and one for the
-line. List the fold under `folds` in `worth_program!`.
+Derive `WorthFold` on a unit struct; single-field folds with no edge input
+auto-generate `FoldLaw` (use `custom_law` to write a custom `FoldLaw` impl).
+List the fold in `worth_program!` `declare: [...]`.
 
 ```rust,ignore
 #[derive(WorthFold)]
@@ -3659,8 +3667,8 @@ show budgets, merge, backup and reopen.
 
 ### Read an account's pocket in cents
 
-Declare the co-disclosed child in `entities` and the reduction in
-`reductions`. Keys and ordering fields must be open. Leaves can include
+Declare both the co-disclosed child and the reduction in `declare: [..]`.
+Keys and ordering fields must be open. Leaves can include
 protected local scalar fields. When a reader lacks the owner or any
 required field, the reduction withholds the entire answer before checking
 for members. A required producer can emit the child using `bind_row_producer`
@@ -3692,7 +3700,7 @@ pub struct ByPocket;
 fn balance(session: &Session<Bank>, account: EntityRef<Account>)
     -> Result<Reduced<ExactSum<Cents>>, worth_query_host::Error>
 {
-    session.pin()?.reduction::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account, (7,)))
+    session.pin()?.reduction::<ByPocket>(&worth_query_ops::GroupRef::<Pockets>::new(account, (7,)))
 }
 ```
 
@@ -3713,13 +3721,12 @@ Never substitute today's balance for an unavailable historical one.
 
 ### Keep every pocket nonnegative
 
-Add the floor to the program’s existing rules list. Use an open signed
+Add the floor to the program's `declare: [..]` list. Use an open signed
 reduction over one i64 bucket and one i64 amount, with no order fields.
 
 ```rust
 // Inside worth_program!
-reductions: [ByPocket],
-rules: [CreditFloor, nonnegative(ByPocket, "bank.pocket_floor")],
+declare: [ByPocket, CreditFloor, nonnegative(ByPocket, "bank.pocket_floor")],
 ```
 
 A teller can replace a hold without first looking up the balance.
@@ -3775,11 +3782,11 @@ fn withdraw(
     key: RunKey, request: [u8; 32],
 ) -> Result<Acted<i128>, Withdrawal> {
     teller.try_act::<_, _, Withdrawal>(Run::fresh(account, Teller {}).with_request_key(key.with_request(request)), |w, _| {
-            if w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account, (7,)))?.sum() < 60 {
+            if w.staged_total::<ByPocket>(&worth_query_ops::GroupRef::<Pockets>::new(account, (7,)))?.sum() < 60 {
                 return Err(Withdrawal::InsufficientFunds);
             }
             w.insert(Allocation { account, pocket: 7, usd_cents: -60 })?;
-            Ok(w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account, (7,)))?.sum())
+            Ok(w.staged_total::<ByPocket>(&worth_query_ops::GroupRef::<Pockets>::new(account, (7,)))?.sum())
         },
     )
 }
@@ -3978,7 +3985,7 @@ a settled row and let WORTH find the pairs. This continues a program with
 `Recipe`, whose `weight` is `#[worth(public_projection)]`:
 
 ```rust
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "floor.areas", on = Part, spatial(area))]
 pub struct Areas;
 
@@ -4011,8 +4018,7 @@ pub struct NearDetail;
 pub struct FindNear;
 ```
 
-List them in `worth_program!` under `settled: [Near]` and
-`pair_producers: [FindNear]`, then give the home both callbacks:
+List them in `worth_program!` `declare: [..., Near, FindNear, ...]`, then give the home both callbacks:
 
 ```rust
 let (home, _) = HomeBuilder::<Floor>::new(media, config)
@@ -4087,8 +4093,8 @@ rows only when there is no gap. `PairQuery::Right(end)` starts from the right en
 a join of two kinds. `PairQuery::Within { end, clearance }` narrows to a clearance no larger than
 the pad, and refuses a larger one, because pairs further apart were never
 settled. For a spatial self-join, use
-`pin.pairs::<FindNear>(PairQuery::Window { probe: &probe, clearance })?`. Make `probe` with
-`IndexProbe::overlapping(area)` or `IndexProbe::overlapping_in(root, area)`.
+`pin.pairs::<FindNear>(PairQuery::Window { probe: area, clearance })?` (or
+`probe: (root, area)` for a partitioned spatial index).
 Both ends must be in the selection. The page contains each decided pair once
 and reports gaps, including upstream gaps in the partition. A confined read
 tracks the selection even when no pairs match.
@@ -4173,7 +4179,8 @@ The session must hold fork and commit rights on the target and
 `Protect` on the source, in addition to the ordinary merge rights.
 
 ```rust
-use worth_query_decl::{BranchProtection, RefOrigin};
+use worth_query_decl::BranchProtection;
+use worth_query_host::RefOrigin;
 
 let cutover = session.branches().ref_transaction()?
     .pin("release/v1", RefOrigin::LandedCommit)
@@ -4217,8 +4224,8 @@ authentication evidence to that issuer.
 
 ```rust
 use std::num::NonZeroU8;
-use worth_query_decl::{BranchProtection, RefOrigin, RuleId};
-use worth_query_host::{BranchId, BranchIntent, ExtraClauses, GrantTarget};
+use worth_query_decl::{BranchProtection, RuleId};
+use worth_query_host::{BranchId, BranchIntent, ExtraClauses, GrantTarget, RefOrigin};
 
 let mut extra = ExtraClauses::default().group(RuleId::new(73), team, NonZeroU8::MIN, true);
 extra.require_fresh_auth = true;
@@ -4374,7 +4381,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   Both branches require `Enter` and `Read`, and the target also requires
   `Merge` or `Approve`. Changed heads return `MergePlanChanged`. Missing
   and withheld drafts both return `None`. Start a new review in either case. Use
-  `branches.discard_merge_review(source)?` to delete your own draft.
+  `branches.discard_merge_review(source)?` (via `worth_query_ops::OpsSessionBranchesExt`) to delete your own draft.
   Landing clears all reviewers' drafts for that branch pair atomically.
 - **Carry choices after repair.** Use
   `let reopened = review.refresh()?;` to rebuild on the
@@ -4447,13 +4454,14 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   cannot identify the request. Never retry an uncertain submission automatically.
 - **Other moves.** `cherry_pick(commit)` and `revert_commit(commit)` run
   through the same fence and the same invariants.
-- **Gates.** A policy's `WorthGate`s decide movements of the branch's
+- **Gates.** A policy's `#[worth_query_decl::gate]` checks decide movements of the branch's
   ref, undo and redo included. The audit-only commit for break-glass
   elevation is exempt. A responder can still obtain a temporary bypass
   when a gate refuses. The repair itself runs the gates and records any
-  bypass it uses. `prepare_scope(&landing)` may return
-  `Scope::changed()`: only the rows the movement changes, each readable as
-  it stood before with `row.before()?` (`None` for a row it creates).
+  bypass it uses. A gate with `scope = changed` (or a custom scope selector
+  taking `&Landing` and returning `Scope::changed()`) sees only the rows the
+  movement changes, each readable as it stood before with `row.before()?`
+  (`None` for a row it creates).
   A row the movement deletes is there too: `row.exists()` is `false`, and
   `row.get` refuses it, so a gate that never asks refuses deletions. Over
   `Scope::partition(p)`, a row brought into `p` from another partition
@@ -4476,7 +4484,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   With an OS clock, expect this second check on most publications. A
   table-scoped gate scans the table again while the writer holds the lock.
 - **Gates across owners.** To judge a row by rows other owners hold, list
-  paths in the gate's `FOLLOWS`, as a rule does, and read
+  paths in the gate's `follows(..)`, as an invariant does, and read
   `row.projected(PATH)?`. Each reached row shows its id and its
   `#[worth(public_projection)]` fields; reading any other does not compile.
   The gated row or the reached row holds every link of the path. With `Scope::changed()` a movement that changes a
@@ -4493,34 +4501,32 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   const STATE: FollowPath<Occurrence, SolidState> =
       FollowPath::targets::<Instantiates>().then_sources::<StateOf>();
 
-  impl WorthGate for ReleasedAreReady {
-      const NAME: &'static str = "fleet.released_are_ready";
-      const REASONS: &'static [&'static str] = &["unready"];
-      type Entity = Occurrence;
-      const FOLLOWS: &'static [Follow<Occurrence>] = &[STATE.follow()];
-
-      fn prepare_scope(_: &Landing) -> Scope<Occurrence> { Scope::changed() }
-
-      fn check(
-          _: &Landing,
-          _: &Scope<Occurrence>,
-          rows: ScopeRows<'_, Occurrence>,
-      ) -> Result<(), Violation> {
-          for row in rows.iter().filter(|row| row.exists()) {
-              let mut ready = !row.get(Occurrence::RELEASED)?;
-              for state in row.projected(STATE)?.iter() {
-                  ready |= state.get(SolidState::READY)?;
-              }
-              if !ready {
-                  return Err(Violation::with_subject("unready", row.id()));
-              }
+  #[worth_query_decl::gate(
+      name = "fleet.released_are_ready",
+      on = Occurrence,
+      scope = changed,
+      reasons("unready"),
+      follows(path = STATE),
+      as = ReleasedAreReady,
+  )]
+  pub fn released_are_ready(
+      _landing: &Landing,
+      rows: ScopeRows<'_, Occurrence>,
+  ) -> Result<(), Violation> {
+      for row in rows.iter().filter(|row| row.exists()) {
+          let mut ready = !row.get(Occurrence::RELEASED)?;
+          for state in row.projected(STATE)?.iter() {
+              ready |= state.get(SolidState::READY)?;
           }
-          Ok(())
+          if !ready {
+              return Err(Violation::with_subject("unready", row.id()));
+          }
       }
+      Ok(())
   }
   ```
-- **Public gate reasons.** In a `WorthGate` implementation declare
-  `const REASONS: &'static [&'static str] = &["reopen", "delete"];`.
+- **Public gate reasons.** On `#[worth_query_decl::gate(...)]`, declare
+  `reasons("reopen", "delete")`.
   A check can return
   `Err(Violation::new("approved document").with_reason("reopen"))`.
   To identify a failing part, declare `"incomplete"` and return
@@ -4860,25 +4866,20 @@ jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
 
 ## 9. Effects and schedules
 
-For a local process, declare a typed message, list it in the program's
-`effects`, and send it from an `effect = external` action with
-`draft.send(&DispatchPo { order: 42 })?`.
+For a local process, declare a typed message with `#[derive(WorthEffect)]`,
+list it in the program's `declare: [..]`, and send it from an
+`effect = external` action with `draft.send(&DispatchPo { order: 42 })?`.
 Include a business identifier in the payload. Identical payloads at the
 same destination and operation share a provider key within a Home.
 
 ```rust
-use worth_query_decl::WorthBinaryValue;
-use worth_query_decl::WorthEffect;
+use worth_query_decl::{WorthBinaryValue, WorthEffect};
 use worth_query_ops::HomeWorkerBuilder;
 
-#[derive(WorthBinaryValue)]
-#[worth(name = "orders.dispatch")]
+#[derive(WorthBinaryValue, WorthEffect)]
+#[worth(name = "orders.dispatch", destination = 7, operation = 1)]
 struct DispatchPo { order: u64 }
-impl WorthEffect for DispatchPo {
-    const DESTINATION: u64 = 7;
-    const OPERATION: u64 = 1;
-}
-// worth_program! { pub struct Orders; … effects: [DispatchPo], … }
+// worth_program! { pub struct Orders; … declare: [DispatchPo, …], … }
 
 let worker = HomeWorkerBuilder::new(&home)
     .on_effect::<DispatchPo>(|send, po| provider_send(send, po))

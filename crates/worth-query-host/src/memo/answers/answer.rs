@@ -7,9 +7,8 @@ use crate::{Error, Work};
 use std::sync::Arc;
 use worth_authz::Rights;
 use worth_id::{CommitId, EntityId, ScopeKey};
-use worth_query_decl::{
-    Answer, Declares, Entity, EntityRef, FamilyAnswer, Producer, WorthAnswer, WorthBinaryValue,
-};
+use worth_query_decl::lowering::{Declares, Entity, FamilyAnswer, Producer, WorthAnswer};
+use worth_query_decl::{Answer, EntityRef, WorthBinaryValue};
 use worth_query_settle::answer_aspect;
 use worth_relational::StandingVerdict;
 use worth_relational::{AnswerLine, MemoWitness, ReadView, RecordedReads};

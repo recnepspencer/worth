@@ -46,10 +46,9 @@ pub struct Ranked;
 worth_program! {
     pub struct Orders;
     name: "ordered.core",
-    entities: [Customer, Order, Line, Charge],
-    actions: [Place],
-    producers: [Ranked, Bill, Tax],
-    queries: [Charges],
+
+
+    declare: [Customer, Order, Line, Charge, Ranked, Bill, Tax, Place, Charges],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -62,7 +61,7 @@ fn authored_reorders_reach_multiple_levels_of_constant_rows() {
     let (home, _) =
         worth_query_open::HomeBuilder::<Orders>::new(RamMedia::new(&RamDisk::new()), config())
             .bind_footprint(Order::POSITION, 1, |rank| {
-                worth_query_decl::Footprint::Keys(vec![rank])
+                worth_query_decl::lowering::Footprint::Keys(vec![rank])
             })
             .bind_row_producer::<Ranked>(|_, _, rows| {
                 rows.put(

@@ -71,7 +71,7 @@ impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
         );
         if let Some(field) = declared_field::<R>(F) {
             assert!(
-                !settled || !matches!(field.shape().policy(), crate::FieldPolicy::Secret),
+                !settled || !matches!(field.shape().policy(), worth_authz::FieldPolicy::Secret),
                 "a secret field cannot feed a settled producer"
             );
             assert!(

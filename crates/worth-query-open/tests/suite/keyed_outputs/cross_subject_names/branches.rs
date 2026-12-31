@@ -1,7 +1,7 @@
 //! A merge carries a lineage whose inputs and outputs sit on several
 //! shelves, and its preview settles the same one.
 use super::*;
-use worth_query_decl::WorthRow;
+use worth_query_decl::lowering::WorthRow;
 use worth_query_host::{BranchId, Side as Keep};
 use worth_query_ops::ClassOwner;
 use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};

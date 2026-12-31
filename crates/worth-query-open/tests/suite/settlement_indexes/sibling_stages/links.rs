@@ -17,11 +17,10 @@ pub struct Allocate;
 worth_program! {
     pub struct Assignments;
     name:"schedule.assignments",
-    entities:[Track,Booking,Inspection,Span],
-    relations:[AssignedTo],
-    actions:[Edit],
-    producers:[Split,Count,Allocate],
-    queries:[Checks],
+
+
+
+    declare: [Track,Booking,Inspection,Span, Split,Count,Allocate, Edit, Checks, AssignedTo],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -30,7 +29,7 @@ fn earlier_inspections_supply_assignments_from_a_later_stage() {
     let home =
         worth_query_open::HomeBuilder::<Assignments>::new(RamMedia::new(&RamDisk::new()), config())
             .bind_footprint(Booking::POSITION, 1, |rank| {
-                worth_query_decl::Footprint::Keys(vec![rank])
+                worth_query_decl::lowering::Footprint::Keys(vec![rank])
             })
             .bind_row_producer::<Split>(split)
             .bind_producer::<Count>(|r, _| {
@@ -85,7 +84,7 @@ fn refused_assignment(dependency: Dependency) {
     let home =
         worth_query_open::HomeBuilder::<Assignments>::new(RamMedia::new(&RamDisk::new()), config())
             .bind_footprint(Booking::POSITION, 1, |rank| {
-                worth_query_decl::Footprint::Keys(vec![rank])
+                worth_query_decl::lowering::Footprint::Keys(vec![rank])
             })
             .bind_row_producer::<Split>(split)
             .bind_producer::<Count>(move |r, id| {

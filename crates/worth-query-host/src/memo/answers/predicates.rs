@@ -2,10 +2,11 @@
 //! Recheck changed projections on both sides, never replay the index or page.
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
-use worth_query_decl::{
-    lowering::QueryParam, Declares, EntityRef, Index, IndexProbe, WorthEntity, WorthIndex,
-    WorthPairProducer, WorthQuery, WorthRow,
+use worth_query_decl::lowering::{
+    Declares, Index, QueryParam, RawIndexProbe, WorthEntity, WorthIndex, WorthPairProducer,
+    WorthQuery, WorthRow,
 };
+use worth_query_decl::EntityRef;
 use worth_relational::{FieldSelection, ReadView, RecordedRead as Read, WatchFootprint};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
 
@@ -30,19 +31,20 @@ impl<P, W> Confined<'_, P, W> {
     #[inline]
     pub fn probe_ids<I: WorthIndex<On: WorthEntity>>(
         &self,
-        probe: &IndexProbe,
+        probe: impl Into<I::Probe>,
     ) -> Result<Vec<EntityRef<I::On>>, Error>
     where
         P: Declares<Index, I>,
     {
-        self.inner.probe_ids::<I>(probe)
+        let raw = I::lower_probe(probe.into())?;
+        self.inner.probe_ids::<I>(&raw)
     }
 }
 
 impl super::ConfinedCore<'_> {
-    pub(crate) fn settled<I: WorthIndex<On: worth_query_decl::WorthSettledRow>>(
+    pub(crate) fn settled<I: WorthIndex<On: worth_query_decl::lowering::WorthSettledRow>>(
         &self,
-        probe: &IndexProbe,
+        probe: &RawIndexProbe,
     ) -> Result<SettledPage<I::On>, Error> {
         self.call.read(|| {
             self.admit(I::INDEX.on())?;
@@ -71,10 +73,13 @@ impl super::ConfinedCore<'_> {
 
     pub(crate) fn pairs<W: WorthPairProducer>(
         &self,
-        query: PairQuery<'_, W>,
+        query: PairQuery<W>,
     ) -> Result<SettledPage<W::Row>, Error> {
         match query {
-            PairQuery::Window { probe, clearance } => self.settled_pairs_in::<W>(probe, clearance),
+            PairQuery::Window { probe, clearance } => {
+                let raw = <W::LeftIndex as WorthIndex>::lower_probe(probe)?;
+                self.settled_pairs_in::<W>(&raw, clearance)
+            }
             other @ (PairQuery::Left(_) | PairQuery::Right(_) | PairQuery::Within { .. }) => {
                 self.paired::<W>(PairsOf::from_query::<W>(other))
             }
@@ -83,7 +88,7 @@ impl super::ConfinedCore<'_> {
 
     fn settled_pairs_in<W: WorthPairProducer>(
         &self,
-        probe: &IndexProbe,
+        probe: &RawIndexProbe,
         clearance: f64,
     ) -> Result<SettledPage<W::Row>, Error> {
         self.call.read(|| {
@@ -133,7 +138,7 @@ impl super::ConfinedCore<'_> {
         })
     }
 
-    fn track_settled<R: worth_query_decl::WorthSettledRow>(
+    fn track_settled<R: worth_query_decl::lowering::WorthSettledRow>(
         &self,
         answer: &Result<SettledPage<R>, Error>,
         read: Read,
@@ -191,7 +196,7 @@ impl super::ConfinedCore<'_> {
 
     pub(in crate::read) fn probe<I: WorthIndex>(
         &self,
-        probe: &IndexProbe,
+        probe: &RawIndexProbe,
     ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
     where
         I::On: WorthEntity,
@@ -218,7 +223,7 @@ impl super::ConfinedCore<'_> {
 
     fn probe_ids<I: WorthIndex<On: WorthEntity>>(
         &self,
-        probe: &IndexProbe,
+        probe: &RawIndexProbe,
     ) -> Result<Vec<EntityRef<I::On>>, Error> {
         self.call.read(|| {
             let name = I::INDEX.name();

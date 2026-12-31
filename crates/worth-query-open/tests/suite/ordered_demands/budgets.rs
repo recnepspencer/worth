@@ -18,7 +18,7 @@ pub(super) fn metered(work: &Work, units: u64) -> Result<u64, Error> {
 }
 
 /// Charges `units` in the request of the recipe `c` answers for.
-pub(super) fn charged<W: worth_query_decl::WorthProducer>(
+pub(super) fn charged<W: worth_query_decl::lowering::WorthProducer>(
     c: &Confined<'_, Assembly, W>,
     units: u64,
 ) -> Result<u64, Demanded<W::Refusal>> {

@@ -32,9 +32,10 @@ pub struct Y;
 worth_program! {
     pub struct Cones;
     name:"plan.cones",
-    entities:[Source],
-    actions:[Write],
-    producers:[Y,B,X,A],
+
+
+
+    declare: [Source, Y,B,X,A, Write],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -118,9 +119,10 @@ fn registration_order_changes_nothing() {
 worth_program! {
     pub struct Bridge;
     name:"plan.bridge",
-    entities:[Source],
-    actions:[Write],
-    producers:[C,B,A],
+
+
+
+    declare: [Source, C,B,A, Write],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -170,10 +172,10 @@ pub struct Count;
 worth_program! {
     pub struct Ranges;
     name:"plan.ranges",
-    entities:[Track,Booking,Span],
-    indexes:[Windows],
-    actions:[Edit],
-    producers:[Count,Hold],
+
+
+
+    declare: [Windows, Track,Booking,Span, Count,Hold, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -182,8 +184,7 @@ fn ranges(calls: Arc<[AtomicUsize; 3]>) -> (Home<Ranges>, Session<Ranges>) {
         worth_query_open::HomeBuilder::<Ranges>::new(RamMedia::new(&RamDisk::new()), config())
             .bind_producer::<Count>(move |r, id| {
                 calls[r.read_field(id, Track::SUPPORT)? as usize].fetch_add(1, SeqCst);
-                Ok(r.probe::<Windows>(id, &IndexProbe::Stab(Value::Int(7)))?
-                    .len() as u64)
+                Ok(r.probe::<Windows>(id, 7)?.len() as u64)
             })
             .bind_row_producer::<Hold>(|r, id, rows| {
                 let label = r.read_field(id, Booking::POSITION)?;
@@ -214,9 +215,10 @@ pub struct Both {}
 worth_program! {
     pub struct Parallel;
     name:"plan.parallel",
-    entities:[Track,Booking,Span,Source],
-    actions:[Both],
-    producers:[Label,Hold,C,B,A],
+
+
+
+    declare: [Track,Booking,Span,Source, Label,Hold,C,B,A, Both],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -308,10 +310,11 @@ pub struct Undeclared;
 worth_program! {
     pub struct Links;
     name:"plan.links",
-    entities:[Track,Booking],
-    relations:[Assignment],
-    actions:[Edit],
-    producers:[Assigned,Undeclared,Place],
+
+
+
+
+    declare: [Track,Booking, Assigned,Undeclared,Place, Edit, Assignment],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

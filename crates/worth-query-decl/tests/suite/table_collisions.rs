@@ -4,9 +4,10 @@
 //! which two of them derive one id, before any host lowers it, so their
 //! rows are never read as each other's.
 
+use worth_query_decl::lowering::{WorthEntity, WorthRow};
 use worth_query_decl::{
     lowering::ProgramParts, lowering::RecordDecl, lowering::RelationDecl, lowering::RowScope,
-    BoundedString, Error, ProgramDecl, WorthEntity, WorthRow,
+    BoundedString, Error, ProgramDecl, WorthEntity,
 };
 
 /// Its table collides with the identified relation `graph.edge_149635`'s:

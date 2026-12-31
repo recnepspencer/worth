@@ -8,6 +8,7 @@ mod selection;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
+use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 use worth_query_host::{
     Acted, Draft, Error, GrantTarget, Home, PinnedSnapshot, Run, Session, MAIN,
@@ -30,11 +31,11 @@ pub struct Review {
     pub root: EntityRef<Root>,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "assembly.reviews", on = Review, ordered(root))]
 pub struct Reviews;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "assembly.placed", on = PlacedPath, ordered(root))]
 pub struct Placed;
 
@@ -85,11 +86,12 @@ pub struct Assemble {}
 
 worth_program! {
     pub struct Assembled;
-    name: "assembly.neighbours", entities: [Container, Root, Step, Override, Review],
-    relations: [Inner, Supply],
-    indexes: [Members, Overrides, ProjectedAreas, Placed, Reviews],
-    settled: [PlacedPath, Neighbour, Reviewed], path_producers: [PlacePaths],
-    pair_producers: [FindNeighbours, ReviewPaths], actions: [Assemble],
+    name: "assembly.neighbours",
+
+
+
+
+    declare: [FindNeighbours, ReviewPaths, Members, Overrides, ProjectedAreas, Placed, Reviews, Container, Root, Step, Override, Review, PlacedPath, Neighbour, Reviewed, Assemble, PlacePaths, Inner, Supply],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -191,8 +193,8 @@ impl World {
     /// The path row standing at `pose`, by identity.
     fn at(&self, root: EntityRef<Root>, pose: i64) -> Vec<SettledRef<PlacedPath>> {
         let point = SpatialBox::new([pose as f64; 3], [pose as f64; 3]).unwrap();
-        let probe = IndexProbe::overlapping_in(root, point).unwrap();
-        let page = self.author.pin().unwrap().settled::<ProjectedAreas>(&probe);
+        let probe = (root, point);
+        let page = self.author.pin().unwrap().settled::<ProjectedAreas>(probe);
         let (rows, _) = page.unwrap().into_parts();
         rows.iter().map(|row| row.0).collect()
     }

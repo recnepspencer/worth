@@ -5,9 +5,11 @@
 //! archives freely; and two branches that each keep the rule refuse to
 //! merge into a world that breaks it, landing nothing.
 
+use worth_query_decl::lowering::{ChangedKey, Follow, Row, WorthInvariant};
+use worth_query_decl::FollowPath;
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, ChangedKey, EntityRef, Follow, FollowPath,
-    RebacPolicy, Row, Scope, ScopeRows, Violation, WorthAction, WorthEntity, WorthInvariant,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeRows,
+    Violation, WorthAction, WorthEntity,
 };
 use worth_query_host::{Acted, Error, GrantTarget, Run, Session, MAIN};
 
@@ -49,6 +51,14 @@ const ARCHIVED: &str = "a done task's project is archived";
 /// No done task reaches an archived project along `TO_PROJECT`.
 pub struct LiveProjects;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for LiveProjects {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for LiveProjects {
     const NAME: &'static str = RULE;
     type Entity = Task;
@@ -79,10 +89,10 @@ pub struct WorkEdit {}
 worth_program! {
     pub struct Work;
     name: "work",
-    entities: [Task, Milestone, Project],
-    relations: [PartOf, InProject],
-    rules: [LiveProjects],
-    actions: [WorkEdit],
+
+
+
+    declare: [LiveProjects, Task, Milestone, Project, WorkEdit, PartOf, InProject],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

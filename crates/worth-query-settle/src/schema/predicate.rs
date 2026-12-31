@@ -3,7 +3,7 @@ use super::spatial::Window;
 use super::{bounds, grid, IndexPlan};
 use crate::Error;
 use worth_id::SchemaAspectId;
-use worth_query_decl::IndexProbe;
+use worth_query_decl::lowering::RawIndexProbe;
 use worth_relational::{IndexQuery, Selector};
 use worth_value::Value;
 /// One physical lookup, followed for a spatial index by exact refinement.
@@ -20,7 +20,7 @@ impl Predicate {
     pub(super) fn new(
         index: &'static str,
         plan: IndexPlan,
-        probe: &IndexProbe,
+        probe: &RawIndexProbe,
     ) -> Result<Self, Error> {
         let unsupported = || {
             Error::unsupported(
@@ -31,20 +31,22 @@ impl Predicate {
 
         let mut window = None;
         let (aspect, query) = match (plan, probe) {
-            (IndexPlan::Postings { aspect, key }, IndexProbe::Exact(k)) if key.accepts_key(k) => {
+            (IndexPlan::Postings { aspect, key }, RawIndexProbe::Exact(k))
+                if key.accepts_key(k) =>
+            {
                 (aspect, IndexQuery::Exact(k.clone()))
             }
-            (IndexPlan::Postings { aspect, key }, IndexProbe::All(k))
+            (IndexPlan::Postings { aspect, key }, RawIndexProbe::All(k))
                 if k.iter().all(|v| key.accepts_key(v)) =>
             {
                 (aspect, IndexQuery::All(k.clone()))
             }
-            (IndexPlan::Postings { aspect, key }, IndexProbe::Any(k))
+            (IndexPlan::Postings { aspect, key }, RawIndexProbe::Any(k))
                 if k.iter().all(|v| key.accepts_key(v)) =>
             {
                 (aspect, IndexQuery::Any(k.clone()))
             }
-            (IndexPlan::Postings { aspect, key }, IndexProbe::Range(a, b))
+            (IndexPlan::Postings { aspect, key }, RawIndexProbe::Range(a, b))
                 if key.accepts_key(a) && key.accepts_key(b) =>
             {
                 (aspect, IndexQuery::Range(a.clone(), b.clone()))
@@ -56,12 +58,12 @@ impl Predicate {
                     fields,
                     ..
                 },
-                IndexProbe::Predecessor {
+                RawIndexProbe::Predecessor {
                     key,
                     lower: end,
                     inclusive,
                 }
-                | IndexProbe::Successor {
+                | RawIndexProbe::Successor {
                     key,
                     upper: end,
                     inclusive,
@@ -85,12 +87,12 @@ impl Predicate {
                     IndexQuery::Neighbor {
                         key: encode(key)?,
                         end: end.as_deref().map(encode).transpose()?,
-                        predecessor: matches!(probe, IndexProbe::Predecessor { .. }),
+                        predecessor: matches!(probe, RawIndexProbe::Predecessor { .. }),
                         inclusive: *inclusive,
                     },
                 )
             }
-            (IndexPlan::Interval { aspect, key }, IndexProbe::Stab(p)) if key.accepts_key(p) => {
+            (IndexPlan::Interval { aspect, key }, RawIndexProbe::Stab(p)) if key.accepts_key(p) => {
                 (aspect, IndexQuery::Stab(p.clone()))
             }
             (
@@ -103,8 +105,8 @@ impl Predicate {
                 probe,
             ) => {
                 let (area, key) = match (partition, probe) {
-                    (None, IndexProbe::Overlaps(area)) => (area, Vec::new()),
-                    (Some((_, shape)), IndexProbe::OverlapsIn(key, area))
+                    (None, RawIndexProbe::Overlaps(area)) => (area, Vec::new()),
+                    (Some((_, shape)), RawIndexProbe::OverlapsIn(key, area))
                         if shape.accepts_key(key) =>
                     {
                         (area, key.ordered_key().ok_or_else(unsupported)?)

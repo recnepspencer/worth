@@ -15,10 +15,11 @@ use std::collections::BTreeSet;
 use worth_authz::{Ability, FieldAccess, GrantTarget, RowShape};
 use worth_home::{RecordKey, RecordPage};
 use worth_id::EntityId;
-use worth_query_decl::{
-    lowering::AdmitsReader, lowering::Expiring, lowering::Permanent, lowering::PlatformRecord,
-    lowering::RowScope, Declares, EntityRef, Record, WorthAspect, WorthRecord, Writes,
+use worth_query_decl::lowering::{
+    AdmitsReader, Declares, Expiring, Permanent, PlatformRecord, Record, RowScope, WorthAspect,
+    WorthRecord, Writes,
 };
+use worth_query_decl::EntityRef;
 use worth_value::{Timestamp, Value};
 
 use super::Draft;
@@ -208,7 +209,7 @@ impl crate::write::DraftCore<'_> {
         crate::home::write_keyed(self.tx, home, key, fields)
     }
 
-    pub(super) fn insert_home<E: worth_query_decl::WorthEntity>(
+    pub(super) fn insert_home<E: worth_query_decl::lowering::WorthEntity>(
         &mut self,
         row: E,
     ) -> Result<worth_query_decl::EntityRef<E>, Error> {
@@ -230,7 +231,7 @@ impl crate::write::DraftCore<'_> {
         Ok(worth_query_decl::EntityRef::new(id)?)
     }
 
-    pub(super) fn put_home<E: worth_query_decl::WorthEntity>(
+    pub(super) fn put_home<E: worth_query_decl::lowering::WorthEntity>(
         &mut self,
         id: worth_query_decl::EntityRef<E>,
         row: E,
@@ -244,7 +245,7 @@ impl crate::write::DraftCore<'_> {
             .put_record(id.id(), home.encode(row.into_slots()?)?)?)
     }
 
-    pub(super) fn delete_home<E: worth_query_decl::WorthEntity>(
+    pub(super) fn delete_home<E: worth_query_decl::lowering::WorthEntity>(
         &mut self,
         id: worth_query_decl::EntityRef<E>,
     ) -> Result<(), Error> {

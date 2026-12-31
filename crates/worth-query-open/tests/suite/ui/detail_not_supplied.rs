@@ -1,6 +1,5 @@
-use worth_query_decl::{
-    Declares, lowering::OpenOf, PairProducer, Settled, WorthPairProducer, WorthProgram, WorthSettledRow,
-};
+use worth_query_decl::{lowering::OpenOf, WorthProgram};
+use worth_query_decl::lowering::{Declares, PairProducer, Settled, WorthPairProducer, WorthSettledRow};
 use worth_query_open::{HomeBuilder, Unproduced};
 
 /// The row has a restricted payload that nothing here computes.

@@ -1,4 +1,5 @@
 use worth_query_decl::{WorthProducer, WorthEntity};
+use worth_query_decl::lowering::{WorthProducer, WorthEntity};
 
 
 #[derive(WorthEntity)]

@@ -11,7 +11,8 @@ use worth_exec::{
 };
 use worth_home::{ForkNote, Home, HomeConfig, MergePreview};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
-use worth_query_decl::{ScopeKey, Value};
+use worth_query_decl::lowering::Value;
+use worth_query_decl::ScopeKey;
 use worth_query_host::MAIN;
 use worth_query_open::{RamDisk, RamMedia};
 use worth_relational::{

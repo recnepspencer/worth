@@ -5,10 +5,13 @@
 //! handed are admitted against what it follows.
 
 use super::no_lookups;
+use worth_query_decl::lowering::{
+    ChangedKey, EdgeDirection, Follow, RuleDecl, Value, WorthEntity, WorthInvariant, WorthRelation,
+    WorthRow,
+};
 use worth_query_decl::{
     lowering::ChangedRow, lowering::FieldDecl, lowering::RelationDecl, lowering::StoredRow,
-    BoundedString, ChangedKey, EdgeDirection, EntityId, Error, Follow, RuleDecl, Scope, ScopeKey,
-    ScopeRows, Value, Violation, WorthEntity, WorthInvariant, WorthRelation, WorthRow,
+    BoundedString, EntityId, Error, Scope, ScopeKey, ScopeRows, Violation, WorthEntity,
 };
 
 #[derive(WorthEntity)]
@@ -37,6 +40,14 @@ pub struct PartOf;
 /// No done task has a blocker that is not done.
 pub struct TaskIntegrity;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for TaskIntegrity {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for TaskIntegrity {
     const NAME: &'static str = "plan.task_integrity";
     type Entity = Task;
@@ -62,6 +73,14 @@ impl WorthInvariant for TaskIntegrity {
 /// tasks back along `PartOf`, then (refused) their blockers.
 pub struct MilestoneReached;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for MilestoneReached {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for MilestoneReached {
     const NAME: &'static str = "plan.milestone_reached";
     type Entity = Milestone;
@@ -92,6 +111,14 @@ impl WorthInvariant for MilestoneReached {
 /// Reads its blockers' blocked-by sources without following them.
 pub struct ReadsUnfollowed;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for ReadsUnfollowed {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for ReadsUnfollowed {
     const NAME: &'static str = "plan.reads_unfollowed";
     type Entity = Task;
@@ -139,6 +166,14 @@ impl WorthRelation for SpoofedBlockedBy {
 /// Follows `BlockedBy`, then reads its neighbours through the spoof.
 pub struct ReadsSpoofed;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for ReadsSpoofed {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for ReadsSpoofed {
     const NAME: &'static str = "plan.reads_spoofed";
     type Entity = Task;
@@ -261,7 +296,7 @@ fn rows_are_admitted_against_the_relations_the_rule_follows() {
             matches!(
                 outcome,
                 Err(Error::Value(
-                    worth_query_decl::ValueError::SchemaMismatch { .. }
+                    worth_query_decl::lowering::ValueError::SchemaMismatch { .. }
                 ))
             ),
             "{outcome:?}"

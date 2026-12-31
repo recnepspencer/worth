@@ -1,6 +1,7 @@
 //! Invalid output declarations and links cannot reach publication.
 use super::super::super::fixture::Supplier;
 use super::*;
+use worth_query_decl::lowering::WorthEntity;
 use worth_query_decl::{ProgramDecl, WorthEntity, WorthProgram};
 use worth_query_host::SnapshotRead;
 use worth_query_ops::OpsReadExt;

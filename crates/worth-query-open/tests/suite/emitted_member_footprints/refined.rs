@@ -30,11 +30,10 @@ pub struct Dimension;
 worth_program! {
     pub struct RefinedFraming;
     name: "framing.refined",
-    entities: [Frame, Member, Stud, Sheet, Line],
-    actions: [Build],
-    producers: [Layout, Trace, Offset, Dimension],
-    queries: [Studs],
-    naming: [StudNames],
+
+
+
+    declare: [Frame, Member, Stud, Sheet, Line, Layout, Trace, Offset, Dimension, Build, StudNames, Studs],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

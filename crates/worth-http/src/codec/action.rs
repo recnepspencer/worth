@@ -2,7 +2,8 @@ use super::{ActionCodec, Json, Scalar, WorthAction, WorthRow};
 use crate::{entity_id::decode_id, Error};
 use std::marker::PhantomData;
 use std::sync::Arc;
-use worth_query_decl::{CanonicalF64, Decimal, Timestamp, Value, ValueKind};
+use worth_query_decl::lowering::{Value, ValueKind};
+use worth_query_decl::{CanonicalF64, Decimal, Timestamp};
 
 /// Required scalar fields of the codec's serde record. Selectors check field
 /// types at compile time; no sample values or runtime reflection are needed.

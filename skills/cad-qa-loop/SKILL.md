@@ -146,13 +146,13 @@ kernel feature until public WORTH ships it.
    write-path propagators and one-item serial commit loops.
 4. **Identity.** Trace `NamePlan` through `birth`, `split`, `merge` and
    `retire`. Reject first-free `{slug}-{n}` reuse and `Debug` string keys.
-5. **Lookup and traversal.** Require managed indexes (`WorthManagedIndex`,
-   `WorthMultikeyIndex`, `SpatialBox<3>`) and `Walk` for graph traversal.
+5. **Lookup and traversal.** Require managed indexes (`WorthIndex` / inline
+   `#[worth(index(...))]`, `SpatialBox<3>`) and `Walk` for graph traversal.
    Reject linear `partition::<T>` lookups and hardcoded `65536` scans.
 6. **Typed storage.** Require `#[derive(WorthBinaryValue)]` and platform
    spillover for values above 16 KiB. Reject `StoredPayload`, `rmp_serde`
    and `serde_json` blobs in durable rows or producer outputs.
-7. **Authority and disclosure.** Enforce `WorthGate` and `WorthInvariant`
+7. **Authority and disclosure.** Enforce `#[gate]` and `#[invariant]`
    at the commit door. Check strict S8 disclosure at **external / supplier /
    cross-org boundaries and secret reveals** (plus cross-session telemetry
    isolation) and canonical lock order across callbacks — without forcing

@@ -9,10 +9,11 @@
 
 use worth_authz::{Ability, DisclosedOptional, GrantTarget};
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_query_decl::{
-    lowering::FormulaRead, Declares, Entity, EntityRef, FieldRef, FieldType, GroupKey, GroupRef,
-    Query, Reduction, WorthEntity, WorthQuery, WorthReduction,
+use worth_query_decl::lowering::{
+    Declares, Entity, FieldRef, FieldType, GroupKey, Query, Reduction, WorthEntity, WorthQuery,
+    WorthReduction,
 };
+use worth_query_decl::{lowering::FormulaRead, EntityRef};
 use worth_relational::{FieldReader, Reader};
 use worth_value::Value;
 
@@ -62,11 +63,12 @@ impl<P, A> Draft<'_, P, A> {
     #[inline]
     pub(crate) fn staged_total_inner<R: WorthReduction>(
         &mut self,
-        at: &GroupRef<R::Group>,
+        at: impl worth_query_decl::lowering::ReductionKey<R::Group>,
     ) -> Result<SignedTotal, Error>
     where
         P: Declares<Reduction, R>,
     {
+        let at = at.into_group_ref();
         let owner = at.owner().id();
         if !self.inner.log.fields.created.contains(&owner) {
             self.inner.view.exists(owner)?;

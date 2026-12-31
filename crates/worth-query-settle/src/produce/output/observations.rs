@@ -1,6 +1,7 @@
 //! Select the suppliers and rank reach of each tracked dependency.
 use super::{aspect_id, reads, Error, ProgramDecl, SettlementBindings, TableId};
-use worth_query_decl::{lowering::ClassifiedInputs, lowering::ProducerDecl, Read};
+use worth_query_decl::lowering::Read;
+use worth_query_decl::{lowering::ClassifiedInputs, lowering::ProducerDecl};
 use worth_relational::{EdgeDirection, Observed, Reach};
 
 pub(super) struct ProducerDependencies {

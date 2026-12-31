@@ -1,4 +1,5 @@
 use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity};
+use worth_query_decl::lowering::{WorthEntity};
 use worth_query_host::PinnedSnapshot;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
@@ -17,7 +18,9 @@ pub struct Alias {
 worth_program! {
     pub struct Store;
     name: "fence.store",
-    entities: [Part],
+
+
+    declare: [Part],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

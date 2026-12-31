@@ -60,27 +60,24 @@ pub struct ReviewEdit {}
 #[worth(name = "ops.file", writes(Ticket))]
 pub struct File {}
 
-#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
-#[worth(name = "ops.effect")]
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue, worth_query_decl::WorthEffect)]
+#[worth(name = "ops.effect", destination = 7, operation = 12)]
 pub struct OpsEffect {
     pub operation: u64,
     pub body: worth_query_host::RawBytes,
 }
 
-impl worth_query_decl::WorthEffect for OpsEffect {
-    const DESTINATION: u64 = 7;
-    const OPERATION: u64 = 12;
-}
-
 impl OpsEffect {
     pub fn to_intent(&self) -> EffectIntent {
         let bytes = worth_query_host::RawBytes::try_new(
-            worth_query_decl::encode_column(self).unwrap().into_vec(),
+            worth_query_decl::lowering::encode_column(self)
+                .unwrap()
+                .into_vec(),
         )
         .unwrap();
         EffectIntent {
-            destination: <Self as worth_query_decl::WorthEffect>::DESTINATION,
-            operation: <Self as worth_query_decl::WorthEffect>::OPERATION,
+            destination: <Self as worth_query_decl::lowering::WorthEffect>::DESTINATION,
+            operation: <Self as worth_query_decl::lowering::WorthEffect>::OPERATION,
             payload: EffectPayload::Inline(bytes),
             max_sends: None,
         }
@@ -90,36 +87,35 @@ impl OpsEffect {
     }
 }
 
-#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
-#[worth(name = "ops.long_effect")]
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue, worth_query_decl::WorthEffect)]
+#[worth(name = "ops.long_effect", destination = 7, operation = 1)]
 pub struct LongEffect {
     pub body: worth_query_host::RawBytes,
 }
 
-impl worth_query_decl::WorthEffect for LongEffect {
-    const DESTINATION: u64 = 7;
-    const OPERATION: u64 = 1;
-}
-
-#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
-#[worth(name = "ops.backlog_effect")]
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue, worth_query_decl::WorthEffect)]
+#[worth(name = "ops.backlog_effect", destination = 500, operation = 500)]
 pub struct BacklogEffect {
     pub slot: u64,
-}
-
-impl worth_query_decl::WorthEffect for BacklogEffect {
-    const DESTINATION: u64 = 500;
-    const OPERATION: u64 = 500;
 }
 
 worth_program! {
     pub struct Ops;
     name: "ops.core",
     version: 1,
-    entities: [Ticket],
-    queries: [AllTickets],
-    actions: [Edit, Notify, ReviewNotify, ReviewEdit, File],
-    effects: [worker::Notice, OpsEffect, LongEffect, BacklogEffect],
+    declare: [
+        Ticket,
+        Edit,
+        Notify,
+        ReviewNotify,
+        ReviewEdit,
+        File,
+        AllTickets,
+        worker::Notice,
+        OpsEffect,
+        LongEffect,
+        BacklogEffect,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -129,10 +125,10 @@ pub(super) fn intent(operation: u64) -> OpsEffect {
 }
 
 pub(super) fn expected_intent(operation: u64) -> EffectIntent {
-    let bytes = worth_query_decl::encode_column(&intent(operation)).unwrap();
+    let bytes = worth_query_decl::lowering::encode_column(&intent(operation)).unwrap();
     EffectIntent {
-        destination: <OpsEffect as worth_query_decl::WorthEffect>::DESTINATION,
-        operation: <OpsEffect as worth_query_decl::WorthEffect>::OPERATION,
+        destination: <OpsEffect as worth_query_decl::lowering::WorthEffect>::DESTINATION,
+        operation: <OpsEffect as worth_query_decl::lowering::WorthEffect>::OPERATION,
         payload: EffectPayload::Inline(
             worth_query_host::RawBytes::try_new(bytes.into_vec()).unwrap(),
         ),

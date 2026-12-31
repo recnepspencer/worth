@@ -5,7 +5,7 @@
 //! engine error payloads to userland callers.
 
 use worth_id::{BranchId, EntityId, HomeId};
-use worth_query_decl::ProducerRefusal;
+use worth_query_decl::lowering::ProducerRefusal;
 
 use super::{AnswerRefusal, Error, ErrorInner};
 

@@ -2,10 +2,12 @@
 use crate::suite::fixture::{config, principal, Held, Seen, OWNER};
 use crate::suite::stockroom::on_hand::Latest;
 use std::sync::{Arc, Condvar, Mutex};
+use worth_query_decl::lowering::WorthProducer;
+use worth_query_decl::ReductionLeaf;
 use worth_query_decl::{
     lowering::ReductionDecl, worth_program, BranchAuthorization, EntityId, EntityRef,
-    ProducerRefusal, ProgramDecl, RebacPolicy, ReductionLeaf, WorthAction, WorthEntity, WorthGroup,
-    WorthKey, WorthProducer, WorthProgram, WorthQuery, WorthReduction,
+    ProducerRefusal, ProgramDecl, RebacPolicy, WorthAction, WorthEntity, WorthGroup, WorthKey,
+    WorthProducer, WorthProgram, WorthQuery, WorthReduction,
 };
 use worth_query_host::{Acted, Pace, Run, SnapshotRead};
 use worth_query_open::{ExecutionRequestPolicy, RamDisk, RamMedia};
@@ -82,8 +84,10 @@ pub struct Make {}
 pub struct All;
 worth_program! {
     pub struct Rim;
-    name:"rim.world",entities:[Definition,CellEdge,BoundaryUse],relations:[First,UseEdge,Radial,Next],
-    producers:[Edges,Uses,Inspect],actions:[Make],queries:[All],
+    name:"rim.world",
+
+
+    declare: [Definition,CellEdge,BoundaryUse, Edges,Uses,Inspect, Make, All, First,UseEdge,Radial,Next],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -244,14 +248,18 @@ fn identity_cycle_accepts_only_identity_edges() {
     use crate::suite::lean_vectors::{definition, items};
     let accepted = ProgramDecl::assemble("rim.world", 1, &parts).is_ok();
     const INVALID: &[worth_query_decl::lowering::ProducerDecl] = &[
-        Edges::PRODUCER.reads(&[worth_query_decl::Read::Field(BoundaryUse::NUMBER.id())]),
+        Edges::PRODUCER.reads(&[worth_query_decl::lowering::Read::Field(
+            BoundaryUse::NUMBER.id(),
+        )]),
         Uses::PRODUCER,
         Inspect::PRODUCER,
     ];
     parts.producers = INVALID;
     let cycle = ProgramDecl::assemble("rim.world", 1, &parts);
     const ONE_WAY: &[worth_query_decl::lowering::ProducerDecl] = &[
-        Edges::PRODUCER.reads(&[worth_query_decl::Read::Field(BoundaryUse::NUMBER.id())]),
+        Edges::PRODUCER.reads(&[worth_query_decl::lowering::Read::Field(
+            BoundaryUse::NUMBER.id(),
+        )]),
         Uses::PRODUCER.targets(&[]),
         Inspect::PRODUCER,
     ];
@@ -279,7 +287,7 @@ fn identity_cycle_accepts_only_identity_edges() {
 #[test]
 fn a_cohort_cannot_contain_a_scalar_dependency() {
     const ORDERED: &[worth_query_decl::lowering::ProducerDecl] = &[
-        Edges::PRODUCER.reads(&[worth_query_decl::Read::Uses(
+        Edges::PRODUCER.reads(&[worth_query_decl::lowering::Read::Uses(
             worth_query_decl::lowering::ProducerRef::of::<Uses>(),
             "rim.definition",
         )]),
@@ -317,7 +325,7 @@ fn a_cohort_cannot_fold_the_rows_of_a_peer() {
     const LARGEST: ReductionDecl = ReductionDecl::of::<Largest>();
     const FOLDED: &[ReductionDecl] = &[LARGEST];
     const FOLDING: &[worth_query_decl::lowering::ProducerDecl] = &[
-        Edges::PRODUCER.reads(&[worth_query_decl::Read::Reduces(&LARGEST)]),
+        Edges::PRODUCER.reads(&[worth_query_decl::lowering::Read::Reduces(&LARGEST)]),
         Uses::PRODUCER,
         Inspect::PRODUCER,
     ];

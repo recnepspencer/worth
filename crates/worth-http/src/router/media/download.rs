@@ -4,7 +4,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE, Engine as _};
 use http::{HeaderMap, StatusCode};
 use std::io::{Read, Seek, SeekFrom};
 use worth_id::Domain;
-use worth_query_decl::Derivation;
+use worth_query_decl::lowering::Derivation;
 use worth_query_host::BlobReader;
 
 /// Called only after the session has disclosed the field and pinned its

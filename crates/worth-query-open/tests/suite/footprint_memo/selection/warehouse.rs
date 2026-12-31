@@ -1,5 +1,6 @@
 use super::*;
-use worth_query_decl::{WorthQuestion, WorthRecipe, WorthRelation};
+use worth_query_decl::lowering::WorthQuestion;
+use worth_query_decl::{WorthRecipe, WorthRelation};
 use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]
@@ -18,7 +19,7 @@ pub struct Bin {
 #[worth(name = "stock.located", from = Item, to = Bin, max_out = 1)]
 pub struct Located;
 
-#[derive(WorthMultikeyIndex)]
+#[derive(worth_query_decl::WorthIndex)]
 #[worth(name = "stock.areas", on = Bin, spatial(area))]
 pub struct Areas;
 
@@ -54,16 +55,16 @@ impl WorthQuestion for Audited {}
 #[worth(name ="stock.price",  question=Priced, output=u64, memo(Bin::PRICE,Bin::AREA), reads(Bin::{PRICE, AREA}))]
 pub struct Price;
 
-#[derive(WorthProducer)]
+#[derive(worth_query_decl::WorthProducer)]
 #[worth(name ="stock.qty", subject = Item, output=u64, linked(Located,Bin::QUANTITY), reads(Item::{SKU, TARE_GRAMS}))]
 pub struct Qty;
 
-#[derive(WorthProducer)]
+#[derive(worth_query_decl::WorthProducer)]
 #[worth(name ="stock.inventory", subject = Item, output=u64, linked(Located,Bin::COUNT), reads(Item::{SKU, TARE_GRAMS}))]
 pub struct Inventory;
 
 #[derive(WorthRecipe)]
-#[worth(name ="stock.audit",  question=Audited, output=u64, reads(Item::{SKU, TARE_GRAMS}))]
+#[worth(name ="stock.audit",  question=Audited, output=u64, reads(Item::{SKU, TARE_GRAMS}), memo = none)]
 pub struct Audit;
 
 #[derive(WorthAction)]
@@ -72,8 +73,10 @@ pub struct Update {}
 
 worth_program! {
     pub struct Warehouse;
-    name:"warehouse",entities:[Item,Bin],relations:[Located],indexes:[Areas],
-    actions:[Update],producers:[Qty,Inventory],recipes:[Price,Audit],
+    name:"warehouse",
+
+
+    declare: [Areas, Item,Bin, Qty,Inventory, Update, Price,Audit, Located],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -94,7 +97,7 @@ fn audited(disk: &RamDisk, item_first: bool) -> Home<Warehouse> {
         })
         .bind_recipe::<Price>(|r, priced| {
             let amount = |id| Ok::<_, Error>(r.field(id, Bin::PRICE)?.present().unwrap_or(0));
-            let hits = || Ok::<_, Error>(r.probe_ids::<Areas>(&region())?.len() as u64);
+            let hits = || Ok::<_, Error>(r.probe_ids::<Areas>(region())?.len() as u64);
             Ok(match *priced {
                 Priced::Region => hits()?,
                 Priced::Trace(id) => amount(id)? + 100 * hits()?,
@@ -141,8 +144,8 @@ fn update<T>(
 fn area(x: f64) -> SpatialBox<2> {
     SpatialBox::new([x; 2], [x; 2]).unwrap()
 }
-fn region() -> IndexProbe {
-    IndexProbe::overlapping(SpatialBox::new([0.; 2], [1.; 2]).unwrap()).unwrap()
+fn region() -> SpatialBox<2> {
+    SpatialBox::new([0.; 2], [1.; 2]).unwrap()
 }
 fn bin(price: u64) -> Bin {
     Bin {

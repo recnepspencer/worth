@@ -8,7 +8,8 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use worth_query_decl::{BoundedString, EntityId, TableId, Timestamp, WorthBinaryValue};
+use worth_query_decl::lowering::TableId;
+use worth_query_decl::{BoundedString, EntityId, Timestamp, WorthBinaryValue};
 use worth_query_host::{Home, HomeId, KmsScope};
 use worth_query_open::{CursorKey, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia};
 use worth_sso::*;

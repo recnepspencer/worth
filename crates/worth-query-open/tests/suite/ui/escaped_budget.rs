@@ -1,4 +1,5 @@
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity};
+use worth_query_decl::lowering::{WorthAction, WorthEntity};
 use worth_query_host::{Draft, Error, ExecutionBudget, PinnedSnapshot};
 use worth_query_open::HomeConfig;
 use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
@@ -16,8 +17,9 @@ pub struct Change {}
 worth_program! {
     pub struct Records;
     name: "escape.records",
-    entities: [Row],
-    actions: [Change],
+
+
+    declare: [Row, Change],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -15,8 +15,11 @@ fn emitted_members_exchange_keys_then_withdraw_and_reenter() {
     let loads = || {
         let pin = s.pin().unwrap();
         [1, 2].map(|n| {
-            pin.output::<Count>(&worth_query_decl::GroupRef::<Loads>::new(order, (n,)))
-                .unwrap()
+            pin.output::<Count>(&worth_query_decl::lowering::GroupRef::<Loads>::new(
+                order,
+                (n,),
+            ))
+            .unwrap()
         })
     };
     let stats = || {
@@ -48,7 +51,10 @@ fn emitted_members_exchange_keys_then_withdraw_and_reenter() {
     assert_eq!(
         s.pin()
             .unwrap()
-            .output::<InZone>(&worth_query_decl::GroupRef::<ByZone>::new(order, (first,)))
+            .output::<InZone>(&worth_query_decl::lowering::GroupRef::<ByZone>::new(
+                order,
+                (first,)
+            ))
             .unwrap(),
         None
     );
@@ -95,13 +101,19 @@ fn branch_landing_and_reopen_bind_emitted_links_to_local_groups() {
         assert_eq!(zone(&s, 1), Some(local));
         let pin = s.pin().unwrap();
         assert_eq!(
-            pin.output::<InZone>(&worth_query_decl::GroupRef::<ByZone>::new(order, (local,)))
-                .unwrap(),
+            pin.output::<InZone>(&worth_query_decl::lowering::GroupRef::<ByZone>::new(
+                order,
+                (local,)
+            ))
+            .unwrap(),
             Some(2)
         );
         assert_eq!(
-            pin.output::<InZone>(&worth_query_decl::GroupRef::<ByZone>::new(order, (remote,)))
-                .unwrap(),
+            pin.output::<InZone>(&worth_query_decl::lowering::GroupRef::<ByZone>::new(
+                order,
+                (remote,)
+            ))
+            .unwrap(),
             None
         );
         (order, line_id, local)
@@ -110,7 +122,7 @@ fn branch_landing_and_reopen_bind_emitted_links_to_local_groups() {
     assert_eq!(
         s.pin()
             .unwrap()
-            .output::<InZone>(&worth_query_decl::GroupRef::<ByZone>::new(
+            .output::<InZone>(&worth_query_decl::lowering::GroupRef::<ByZone>::new(
                 order,
                 (zone_id,)
             ))
@@ -122,7 +134,7 @@ fn branch_landing_and_reopen_bind_emitted_links_to_local_groups() {
     assert_eq!(
         s.pin()
             .unwrap()
-            .output::<InZone>(&worth_query_decl::GroupRef::<ByZone>::new(
+            .output::<InZone>(&worth_query_decl::lowering::GroupRef::<ByZone>::new(
                 order,
                 (zone_id,)
             ))
@@ -182,7 +194,10 @@ fn cross_group_targets_see_only_their_own_departing_image() {
     assert_eq!(
         s.pin()
             .unwrap()
-            .output::<Publish>(&worth_query_decl::GroupRef::<Loads>::new(order, (2,)))
+            .output::<Publish>(&worth_query_decl::lowering::GroupRef::<Loads>::new(
+                order,
+                (2,)
+            ))
             .unwrap(),
         None
     );

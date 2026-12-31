@@ -5,9 +5,11 @@
 
 use std::num::NonZeroU8;
 
+use worth_query_decl::lowering::{
+    ApprovalRule, ApprovalTrigger, BranchGateDecl, BranchPolicyDecl, InvariantScope, WorthEntity,
+};
 use worth_query_decl::{
-    lowering::ProgramParts, Ability, ApprovalRule, ApprovalTrigger, BranchGateDecl,
-    BranchPolicyDecl, InvariantScope, Landing, ProgramDecl, QuorumExpr, WorthEntity,
+    lowering::ProgramParts, Ability, Landing, ProgramDecl, QuorumExpr, WorthEntity,
 };
 
 #[derive(WorthEntity)]

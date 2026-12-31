@@ -71,7 +71,9 @@ impl RunKey {
         self
     }
 
-    pub(crate) fn reviewed<A: worth_query_decl::WorthAction>(self) -> Result<super::Repeat, Error> {
+    pub(crate) fn reviewed<A: worth_query_decl::lowering::WorthAction>(
+        self,
+    ) -> Result<super::Repeat, Error> {
         let payload = match &self.request {
             Some(bytes) => bytes.as_slice(),
             None if A::ACTION.field_decls().is_empty() => &[],

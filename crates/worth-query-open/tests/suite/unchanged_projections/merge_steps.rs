@@ -3,7 +3,7 @@
 //! while the heads, the choices and the reader stay the same.
 use super::super::fixture::grant;
 use super::*;
-use worth_query_decl::WorthRow;
+use worth_query_decl::lowering::WorthRow;
 use worth_query_host::{ApprovalDigest, ConflictReview, GrantTarget, LandingOutcome, Side};
 use worth_query_ops::OpsReadExt;
 

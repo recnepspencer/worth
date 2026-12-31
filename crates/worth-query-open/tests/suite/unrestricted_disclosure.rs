@@ -5,7 +5,7 @@ use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::{
     Ability::{Enter, Read, ReadSensitive, Write},
-    Disclosed, EntityRef, PurposeId, Rights, ScopeKey, Timestamp,
+    EntityRef, PurposeId, Rights, ScopeKey, Timestamp,
 };
 use worth_query_host::{
     Grant,
@@ -13,6 +13,7 @@ use worth_query_host::{
     SnapshotRead, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::Disclosed;
 
 use super::fixture::{
     clock, config, config_at, edit, grant, open_on, part, plan_home, planner, principal, task,

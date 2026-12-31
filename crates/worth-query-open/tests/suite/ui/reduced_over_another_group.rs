@@ -5,6 +5,6 @@ use worth_query_host::SnapshotRead;
 #[worth(name="bank.by_amount",groups(Allocation by (Allocation::AMOUNT)))]
 struct Other;
 fn wrong(pin:&worth_query_host::PinnedSnapshot<Bank>,owner:worth_query_decl::EntityRef<Account>){
-    let _ = pin.reduction::<ByPocket>(&worth_query_decl::GroupRef::<Other>::new(owner,(7,)));
+    let _ = pin.reduction::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Other>::new(owner,(7,)));
 }
 fn main() {}

@@ -1,7 +1,15 @@
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/follow_from_another_entity.rs:2:70
+  |
+2 | use worth_query_decl::lowering::{ChangedKey, Follow, WorthInvariant, WorthEntity};
+  |                                                                      ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0308]: mismatched types
-  --> tests/suite/ui/follow_from_another_entity.rs:25:53
+  --> tests/suite/ui/follow_from_another_entity.rs:27:53
    |
-25 |     const FOLLOWS: &'static [Follow<Milestone>] = &[worth_query_decl::FollowPath::targets::<PartOf>().follow()];
+27 |     const FOLLOWS: &'static [Follow<Milestone>] = &[worth_query_decl::FollowPath::targets::<PartOf>().follow()];
    |                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Follow<Milestone>`, found `Follow<Task>`
    |
    = note: expected struct `Follow<Milestone>`

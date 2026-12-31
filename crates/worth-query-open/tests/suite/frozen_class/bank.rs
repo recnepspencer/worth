@@ -45,10 +45,11 @@ pub struct Post {}
 worth_program! {
     pub struct Bank;
     name: "bank",
-    entities: [Statement, Line, Rate],
-    relations: [Quote],
-    actions: [Post],
-    producers: [Converted],
+
+
+
+
+    declare: [Statement, Line, Rate, Converted, Post, Quote],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

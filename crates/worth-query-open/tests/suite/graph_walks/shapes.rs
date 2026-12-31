@@ -4,7 +4,8 @@
 //! bounds cut it exactly where they say, telling when the row bound left
 //! a row out.
 
-use worth_query_decl::{EdgeDirection, EntityId, EntityRef};
+use worth_query_decl::lowering::EdgeDirection;
+use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::Walk;
 use worth_query_host::{PinnedSnapshot, SnapshotRead};
 use worth_query_ops::PinnedSnapshotOpsExt;

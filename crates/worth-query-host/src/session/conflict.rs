@@ -3,9 +3,8 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
-use worth_query_decl::{
-    lowering::FieldId, EntityRef, FieldRef, FieldType, WorthEntity, WorthRelation,
-};
+use worth_query_decl::lowering::{FieldId, FieldRef, FieldType, WorthEntity, WorthRelation};
+use worth_query_decl::EntityRef;
 use worth_query_settle::EntityLayout;
 use worth_relational::{
     ConflictKind, DerivedChoice, DerivedDispute, MergeConflict as RawConflict, RowKey, Side,

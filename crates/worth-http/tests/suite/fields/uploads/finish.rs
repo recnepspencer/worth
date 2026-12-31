@@ -2,7 +2,7 @@ use super::*;
 use crate::suite::{bank::Stalled, transport};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::time::Duration;
-use worth_query_decl::{decode_admitted, DecodeBudget};
+use worth_query_decl::lowering::{decode_admitted, DecodeBudget};
 use worth_query_host::StagedBlobId;
 
 fn staged(token: &str) -> Test<StagedBlobId> {

@@ -1,4 +1,5 @@
 use worth_query_decl::*;
+use worth_query_decl::lowering::*;
 
 #[derive(WorthEntity)]
 #[worth(name = "desk.book")]
@@ -18,9 +19,10 @@ fn authorize<A, B>() -> BranchAuthorization {
 
 worth_program! {
     struct Desk;
-    name: "desk", entities: [Book],
+    name: "desk",
+
+    declare: [Book],
     authorization: authorize::<i64, bool>(),
-    topological_ranks: [],
 }
 
 fn main() {

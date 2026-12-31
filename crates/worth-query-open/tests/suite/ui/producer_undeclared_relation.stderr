@@ -40,7 +40,7 @@ help: the trait `ReadAt<ReadSlot<declared::Chain, 14>>` is not implemented for `
 note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::reaches`
   --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/reads.rs
    |
-   |     pub fn reaches<R: d::WorthReach>(
+   |     pub fn reaches<R: d::lowering::WorthReach>(
    |            ------- required by a bound in this associated function
 ...
    |         C: d::lowering::Reaches<R>,

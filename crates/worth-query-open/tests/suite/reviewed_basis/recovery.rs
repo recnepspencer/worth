@@ -156,7 +156,7 @@ fn a_reviewed_publication_survives_checkpoint_inspection_and_isolated_restore() 
         directory_open::in_directory,
         fixture::{entrant, VIEWER},
     };
-    use worth_query_decl::Disclosed;
+    use worth_query_decl::lowering::Disclosed;
     use worth_query_open::{DirectoryMode, RecoveryLimits};
     use worth_query_ops::{BackupArchive, BackupRequest};
     in_directory("reviewed-publication", |path| {

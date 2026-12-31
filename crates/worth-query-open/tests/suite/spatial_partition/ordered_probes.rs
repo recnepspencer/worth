@@ -10,13 +10,13 @@ fn an_empty_ordered_probe_retries_only_when_the_racing_write_enters_its_floor() 
         let (building, moving) = edit(&editor, |d| {
             Ok((d.insert(Building { address: 17 })?, d.insert(zone(3, 5))?))
         });
-        let query = IndexProbe::overlapping_in(2_u64, zone(2, 5).span).unwrap();
+        let query = (2_u64, zone(2, 5).span);
         let mut answers = Vec::new();
         let (_, commit) = editor
             .act(Run::fresh(author, Edit {}), |d, _| {
                 d.edit_ordered(
                     &[()],
-                    |v, _| Ok::<_, Error>(v.probe::<FloorZones>(&query)?.len()),
+                    |v, _| Ok::<_, Error>(v.probe::<FloorZones>(query)?.len()),
                     |_, count| {
                         answers.push(count);
                         Ok(())

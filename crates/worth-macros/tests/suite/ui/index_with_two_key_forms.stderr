@@ -1,4 +1,4 @@
-error: declare exactly one key form: `ordered(field, ...)` or `interval(start, end)`
+error: declare exactly one key form: `ordered(field, ...)`, `interval(start, end)`, `spatial(field)`, `spatial(partition; field)`, `bm25(field, ...)`, `each(field)` or `postings(field)`
  --> tests/suite/ui/index_with_two_key_forms.rs:2:64
   |
 2 | #[worth(name = "acme.by_window", on = Booking, ordered(start), interval(start, end))]

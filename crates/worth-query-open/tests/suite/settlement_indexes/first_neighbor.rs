@@ -2,7 +2,7 @@
 use super::*;
 use worth_query_host::SnapshotRead;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name="booking.starts",on=Booking,ordered(start))]
 pub struct ByStart;
 #[derive(WorthProducer)]
@@ -12,10 +12,10 @@ pub struct Elect;
 worth_program! {
     pub struct Schedule;
     name:"booking",
-    entities:[Track,Booking],
-    indexes:[ByStart],
-    actions:[Edit],
-    producers:[Elect],
+
+
+
+    declare: [ByStart, Track,Booking, Elect, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -31,19 +31,11 @@ fn election(predecessor: bool, workers: usize, tracks: u64) -> Vec<u8> {
         )
         .bind_producer::<Elect>(move |reads, track| {
             let probe = if predecessor {
-                IndexProbe::Predecessor {
-                    key: vec![Value::Int(20)],
-                    inclusive: false,
-                    lower: Some(vec![Value::Int(10)]),
-                }
+                worth_query_decl::lowering::OrderedProbe::pred(20).bounded_below(10)
             } else {
-                IndexProbe::Successor {
-                    key: vec![Value::Int(0)],
-                    inclusive: false,
-                    upper: Some(vec![Value::Int(10)]),
-                }
+                worth_query_decl::lowering::OrderedProbe::succ(0).bounded_above(10)
             };
-            let hit = reads.probe_first::<ByStart>(track, &probe)?;
+            let hit = reads.probe_first::<ByStart>(track, probe)?;
             let winner = hit.map_or(0, |row| row.id().slot());
             calls.lock().unwrap().push(winner);
             Ok(winner)

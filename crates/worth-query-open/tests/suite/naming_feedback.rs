@@ -4,7 +4,7 @@ use super::fixture::{config, principal, OWNER};
 use crate::suite::fixture::Ordinal;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
-    WorthManagedIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
+    WorthIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
 };
 use worth_query_host::{Acted, Run, SnapshotRead};
 use worth_query_open::{NamePlan, RamDisk, RamMedia};
@@ -28,7 +28,7 @@ pub struct RightPeg {
 }
 
 /// Every change in height also updates a managed index.
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "seesaw.heights", on = LeftPeg, ordered(height))]
 pub struct Heights;
 
@@ -77,12 +77,10 @@ pub struct Tilt {}
 worth_program! {
     pub struct Seesaw;
     name: "seesaw.core",
-    entities: [Board, LeftPeg, RightPeg],
-    indexes: [Heights],
-    actions: [Tilt],
-    producers: [Lift, Follow],
-    queries: [Lefts, Rights],
-    naming: [LeftNames, RightNames],
+
+
+
+    declare: [Heights, Board, LeftPeg, RightPeg, Lift, Follow, Tilt, LeftNames, RightNames, Lefts, Rights],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -117,12 +115,10 @@ pub struct Raise;
 worth_program! {
     pub struct Stand;
     name: "seesaw.stand",
-    entities: [Board, LeftPeg],
-    indexes: [Heights],
-    actions: [Tilt],
-    producers: [Raise, Height],
-    queries: [Lefts],
-    naming: [LeftNames],
+
+
+
+    declare: [Heights, Board, LeftPeg, Raise, Height, Tilt, LeftNames, Lefts],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

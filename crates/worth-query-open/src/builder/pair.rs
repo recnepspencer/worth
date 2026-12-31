@@ -1,10 +1,11 @@
 //! Unified pair-producer detail binding: `()` for `NoDetail`, or a boxed
 //! closure for a `Detailed<T, R>` payload.
 
-use worth_query_decl::{
-    lowering::DetailOf, lowering::DetailRefusalOf, lowering::EndRef, lowering::OpenOf, Detailed,
-    NoDetail, ProducerRefusal, WorthPairProducer, WorthSettledRow,
+use worth_query_decl::lowering::{
+    DetailOf, DetailRefusalOf, EndRef, NoDetail, OpenOf, ProducerRefusal, WorthPairProducer,
+    WorthSettledRow,
 };
+use worth_query_decl::Detailed;
 use worth_query_settle::{ProducerReads, SettlementBindings, Unproduced};
 use worth_value::WorthBinaryValue;
 

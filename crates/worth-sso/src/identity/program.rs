@@ -41,28 +41,28 @@ use super::records::{
         Watermark
     )
 )]
-pub(crate) struct Record {}
+pub(crate) struct Record;
 
 /// Scheduled action publishing the identity home's signed revocation watermark.
 #[derive(WorthAction)]
 #[worth(name = "worth.sso.publish_watermark", writes(Counter, Watermark))]
-pub(crate) struct PublishWatermark {}
+pub(crate) struct PublishWatermark;
 
 // Everything the identity home keeps.
 worth_program! {
     pub(crate) struct IdentityStore;
     name: "worth.sso.identity",
-    entities: [Watermark],
-    records: [
+    declare: [
+        Watermark,
         Family, RefreshGrant, CodeGrant, SigningKey, KeyRing,
         Counter, Passkey, Ceremony, RecoveryGrant, TotpSeed,
         AuthTx, OidcCode, CookieGrant, Workload, WorkloadCert,
         RevocationEntry, Federation, FederatedTx, FederatedUser,
         FederatedName, FederatedGroup, StandingEntry,
+        Record, PublishWatermark,
+        ReconcileStanding,
+        RevocationWatermark, AllWatermarks,
     ],
-    actions: [Record, PublishWatermark],
-    effects: [ReconcileStanding],
-    queries: [RevocationWatermark, AllWatermarks],
     authorization: BranchAuthorization::all_from(RebacPolicy::new())
 }
 
@@ -70,6 +70,5 @@ worth_program! {
 worth_program! {
     pub struct Identity;
     face_of: IdentityStore,
-    entities: [Watermark],
-    queries: [RevocationWatermark],
+    declare: [Watermark, RevocationWatermark],
 }

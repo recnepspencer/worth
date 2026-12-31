@@ -3,11 +3,13 @@
 
 use std::sync::Arc;
 
+use worth_query_decl::lowering::{
+    BranchGateDecl, BranchPolicyDecl, ChangedKey, WorthBranchPolicy, WorthGate, WorthInvariant,
+};
 use worth_query_decl::{
-    worth_program, Ability, BlobField, BoundedString, BranchAuthorization, BranchGateDecl,
-    BranchPolicyDecl, ChangedKey, Counter, EntityRef, Landing, RebacPolicy, Rights, Scope,
-    ScopeKey, ScopeRows, Timestamp, Violation, WorthAction, WorthBranch, WorthBranchPolicy,
-    WorthEntity, WorthGate, WorthInvariant, WorthNameRole, WorthNamingScheme,
+    worth_program, Ability, BlobField, BoundedString, BranchAuthorization, Counter, EntityRef,
+    Landing, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp, Violation, WorthAction,
+    WorthBranch, WorthEntity, WorthNameRole, WorthNamingScheme,
 };
 use worth_query_host::{Draft, Grant, GrantTarget, Home, HomeId, ReviewedHead, Run, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
@@ -65,6 +67,14 @@ fn contested(rows: &ScopeRows<'_, Note>, by: i64) -> Result<bool, Violation> {
 /// A declared rule over the whole table, hidden rows included.
 pub struct NoAlarm;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for NoAlarm {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for NoAlarm {
     const NAME: &'static str = "twin.no_alarm";
     type Entity = Note;
@@ -124,6 +134,14 @@ impl WorthGate for Capped {
 
 pub struct Guarded;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Guarded {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Guarded {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
         "twin.guarded",
@@ -162,12 +180,7 @@ pub struct Review {}
 worth_program! {
     pub struct Twin;
     name: "twin",
-    entities: [Note],
-    relations: [Ties],
-    rules: [NoAlarm],
-    actions: [Edit, EditOp, AboutOp, Review],
-    branches: [Main], policies: [Guarded],
-    naming: [Names],
+    declare: [NoAlarm, Guarded, Main, Note, Edit, EditOp, AboutOp, Review, Names, Ties],
     authorization: BranchAuthorization::all_from(RebacPolicy::new())
 }
 

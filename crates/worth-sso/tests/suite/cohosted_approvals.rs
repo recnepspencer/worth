@@ -6,10 +6,12 @@ use super::{
     scim::{hex, patch, user},
 };
 use std::{num::NonZeroU8, sync::Arc};
+use worth_query_decl::lowering::{
+    ApprovalRule, ApprovalTrigger, BranchPolicyDecl, WorthBranchPolicy,
+};
 use worth_query_decl::{
-    worth_program, Ability, ApprovalRule, ApprovalTrigger, BranchAuthorization, BranchPolicyDecl,
-    QuorumExpr, RebacPolicy, Rights, ScopeKey, WorthAction, WorthBranch, WorthBranchPolicy,
-    WorthEntity,
+    worth_program, Ability, BranchAuthorization, QuorumExpr, RebacPolicy, Rights, ScopeKey,
+    WorthAction, WorthBranch, WorthEntity,
 };
 use worth_query_host::{
     ApprovalDiscard, Grant, GrantTarget, Home, HomeId, PrincipalStatus, Run, Session, MAIN,
@@ -37,6 +39,14 @@ const TEAMS: QuorumExpr = QuorumExpr::BranchGroups {
 pub struct Release {}
 
 pub struct Review;
+impl ::worth_query_decl::__macro::WorthDeclaration for Review {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Review {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
         "review.policy",
@@ -55,7 +65,9 @@ pub struct Main;
 
 worth_program! {
     pub struct App;
-    name: "review", entities: [Part], actions: [Edit, Release], branches: [Main], policies: [Review],
+    name: "review",
+
+    declare: [Review, Main, Part, Edit, Release],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -21,14 +21,10 @@ pub struct Parcel {
     pub label: BoundedString<16>,
 }
 
-#[derive(worth_query_decl::WorthBinaryValue)]
-#[worth(name = "post.parcel_notice")]
+#[derive(worth_query_decl::WorthBinaryValue, worth_query_decl::WorthEffect)]
+#[worth(name = "post.parcel_notice", destination = 1, operation = 1)]
 pub struct ParcelNotice {
     pub number: u64,
-}
-impl worth_query_decl::WorthEffect for ParcelNotice {
-    const DESTINATION: u64 = 1;
-    const OPERATION: u64 = 1;
 }
 
 #[derive(WorthAction)]
@@ -39,9 +35,7 @@ worth_program! {
     pub struct Post;
     name: "post",
     version: 1,
-    entities: [Parcel],
-    actions: [Ship],
-    effects: [ParcelNotice],
+    declare: [Parcel, Ship, ParcelNotice],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

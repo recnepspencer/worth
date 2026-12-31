@@ -11,27 +11,18 @@ use std::{
 };
 use worth_exec::{CancellationToken, ExecutionStop};
 use worth_id::{CommitId, EntityId};
-use worth_query_decl::{
-    Answer, Declares, Entity, EntityRef, Producer, Timestamp, WorthEntity, WorthRecipe,
+use worth_query_decl::lowering::{
+    Declares, Entity, Producer, WorthEntity, WorthProducer, WorthRecipe,
 };
+use worth_query_decl::{Answer, EntityRef, Timestamp};
 use worth_query_runtime::Cached;
-use worth_signal::{
-    Completion, GraphValue, Obligation, ObligationPool, ObligationTicket, Serving, Tick,
-};
+use worth_signal::{Completion, Obligation, ObligationPool, ObligationTicket, Serving, Tick};
 
-/// A question whose answer supplies all inputs to a screen worker. Its
-/// recipe reads through [`Confined`](crate::Confined), including predicate
-/// windows that currently have no matches. The worker computes `Answer`
-/// solely from the prepared output.
-// v2-guard: law-trait
-pub trait DisplayProducer: WorthRecipe<Question = EntityRef<Self::Subject>> + Sized {
-    type Program: Declares<Producer, Self> + Declares<Entity, Self::Subject>;
-    type Subject: WorthEntity;
-    type Answer: GraphValue;
-}
-
-/// The single-use completion right for one launch of this producer.
-pub struct JobTicket<Q: DisplayProducer>(ObligationTicket, PhantomData<fn(Q) -> Q>);
+/// The single-use completion right for one launch of a display question.
+pub struct JobTicket<P, Q: WorthProducer, A = <Q as WorthProducer>::Output>(
+    ObligationTicket,
+    PhantomData<fn(P, Q) -> A>,
+);
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum JobEnd<V> {
@@ -65,16 +56,22 @@ struct Question {
 /// One typed question on an exact shown offer. Call [`Self::want`] on
 /// each offer before accepting it, and [`Self::withdraw`] on withdrawal.
 /// A reply can be read only on the offer to which it was last bound.
-pub struct DisplayQuestion<Q: DisplayProducer> {
-    pool: ObligationPool<JobEnd<Q::Answer>>,
+pub struct DisplayQuestion<
+    P,
+    Q: WorthProducer,
+    A: Clone + PartialEq + Send + Sync = <Q as WorthProducer>::Output,
+> {
+    pool: ObligationPool<JobEnd<A>>,
     current: Option<Question>,
+    _marker: PhantomData<fn(P, Q)>,
 }
 
-impl<Q: DisplayProducer> Default for DisplayQuestion<Q> {
+impl<P, Q: WorthProducer, A: Clone + PartialEq + Send + Sync> Default for DisplayQuestion<P, Q, A> {
     fn default() -> Self {
         Self {
             pool: ObligationPool::new(None),
             current: None,
+            _marker: PhantomData,
         }
     }
 }
@@ -82,7 +79,13 @@ impl<Q: DisplayProducer> Default for DisplayQuestion<Q> {
 // The pool has no timer. Authority and deadlines use the Home clock.
 const UNTIMED: Tick = Tick::new(0);
 
-impl<Q: DisplayProducer> DisplayQuestion<Q> {
+impl<P, S, Q, A> DisplayQuestion<P, Q, A>
+where
+    S: WorthEntity,
+    Q: WorthRecipe<Question = EntityRef<S>> + Sized,
+    P: Declares<Producer, Q> + Declares<Entity, S>,
+    A: Clone + PartialEq + Send + Sync,
+{
     pub fn new() -> Self {
         Self::default()
     }
@@ -91,9 +94,9 @@ impl<Q: DisplayProducer> DisplayQuestion<Q> {
     /// observations. A failed read withdraws the old question.
     pub fn want(
         &mut self,
-        shown: &Shown<Q::Program>,
-        subject: EntityRef<Q::Subject>,
-        start: impl FnOnce(JobTicket<Q>, Q::Output, CancellationToken) -> Result<(), Error>,
+        shown: &Shown<P>,
+        subject: EntityRef<S>,
+        start: impl FnOnce(JobTicket<P, Q, A>, Q::Output, CancellationToken) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let old = self.current.take();
         let pinned = shown.pin().pinned()?;
@@ -152,7 +155,7 @@ impl<Q: DisplayProducer> DisplayQuestion<Q> {
         self.current = None;
     }
 
-    pub fn finish(&mut self, ticket: JobTicket<Q>, end: JobEnd<Q::Answer>) -> Result<(), Error> {
+    pub fn finish(&mut self, ticket: JobTicket<P, Q, A>, end: JobEnd<A>) -> Result<(), Error> {
         Ok(self
             .pool
             .complete(UNTIMED, ticket.0, Completion::Succeeded(end))
@@ -161,10 +164,7 @@ impl<Q: DisplayProducer> DisplayQuestion<Q> {
 
     /// A different offer, lost authority or an expired deadline cannot
     /// release the worker's result, even before the next display poll.
-    pub fn standing(
-        &self,
-        shown: &Shown<Q::Program>,
-    ) -> Result<Option<JobStanding<'_, Q::Answer>>, Error> {
+    pub fn standing(&self, shown: &Shown<P>) -> Result<Option<JobStanding<'_, A>>, Error> {
         let Some(q) = &self.current else {
             return Ok(None);
         };

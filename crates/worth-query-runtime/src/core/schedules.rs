@@ -86,7 +86,7 @@ impl ScheduleRegistry {
         handler: impl Fn(&mut H::Draft<'_>, &Occurrence) -> Result<(), Error> + Send + Sync + 'static,
     ) where
         H: super::RuntimeScheduleWrite<P, A>,
-        A: worth_query_decl::WorthAction<Basis = worth_query_decl::Latest>,
+        A: worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
     {
         let decl = A::ACTION;
         let run: Handler = Arc::new(move |core, tx, occurrence| {

@@ -59,7 +59,7 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
             return Err("no baseline answer".into());
         };
         let edit = || {
-            desk.act(Run::fresh(t.id(), TradeOrder {}), |d, _| {
+            desk.act(Run::fresh(t.id(), TradeOrder), |d, _| {
                 d.set(t, Trade::VALUE_CENTS, 1100)
             })?
             .executed()
@@ -90,7 +90,7 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
                 }
                 Correction::Spatial => {
                     let change = |area| {
-                        desk.act(Run::fresh(t.id(), TradeOrder {}), |d, _| {
+                        desk.act(Run::fresh(t.id(), TradeOrder), |d, _| {
                             d.set(t, Trade::RISK_BUCKET, area)
                         })?
                         .executed()
@@ -287,7 +287,7 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
         Ok([a - x, b - y, c - z])
     };
     assert_eq!(ask()?, [1, 1, 1]);
-    s.act(Run::fresh(q.id(), Allocate {}), |d, _| {
+    s.act(Run::fresh(q.id(), Allocate), |d, _| {
         d.set(q, DealerQuote::FX_MICROS, 1_200_001)
     })?
     .executed()?;
@@ -298,14 +298,14 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
     let period = begin_period(&s, run, q, Label::new("December")?)?;
     let approve = |key| -> Result<_> {
         let signoff = reviewed(&risk, period, 5000, key)?;
-        let plan = s.plan_action(period.id(), CloseAccountingPeriod { signoff })?;
+        let plan = s.plan_action(period, CloseAccountingPeriod { signoff })?;
         a.branches().approve(plan.proposal())?;
         b.branches().approve(plan.proposal())?;
         Ok(plan)
     };
     let plan = approve(21)?;
     let mut display = risk.live_display()?;
-    let mut question = DisplayQuestion::<FundReadinessQuestion>::new();
+    let mut question = DisplayQuestion::<FundProgram, FundReadinessQuestion>::new();
     let DisplayFrame::Offered(first) = display.poll()? else {
         return Err("no display".into());
     };
@@ -334,7 +334,7 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
     let refusal = close_period(&s, &plan).err().ok_or("expired close")?;
     assert_eq!(refusal.spec().code, "REL_STALE_PLAN", "{refusal:?}");
     assert_eq!(s.pin()?.row(period)?.state, PeriodState::Open);
-    s.act(Run::fresh(q.id(), Allocate {}), |d, _| {
+    s.act(Run::fresh(q.id(), Allocate), |d, _| {
         d.set(
             q,
             DealerQuote::EXPIRES_AT,
@@ -345,5 +345,58 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
     assert!(close_period(&s, &plan).is_err());
     close_period(&s, &approve(22)?)?.executed()?;
     assert_eq!(s.pin()?.row(period)?.state, PeriodState::Closed);
+    Ok(())
+}
+
+#[test]
+fn breaking_risk_limit_check_after_signoff_refuses_close_period_deterministically() -> Result {
+    let disk = Disk::new("close_limit_breach")?;
+    let h = disk.open(Default::default())?;
+    let s = user(&h, "desk", true)?;
+    let risk = user(&h, "risk", true)?;
+    let a = user(&h, "officer-a", true)?;
+    let b = user(&h, "officer-b", true)?;
+    let m = market(&s)?;
+    order(&s, m.desk, 1, 2_000)?;
+    let q = quote(&s, &m)?;
+    let mut c = Custody::open(&h, &mut None)?;
+    let (run, _, frame) = c.dispatch(&s, &user(&h, "agent", true)?, scenario(&s, &m, 1000, 10)?)?;
+    c.complete(frame)?;
+    let period = begin_period(&s, run, q, Label::new("January")?)?;
+    let signoff = reviewed(&risk, period, 2_000, 31)?;
+    let plan = s.plan_action(period, CloseAccountingPeriod { signoff })?;
+    a.branches().approve(plan.proposal())?;
+    b.branches().approve(plan.proposal())?;
+
+    // Breach RiskLimitCheck by lowering Book::LIMIT_CENTS below 2_000 (which
+    // VarQuestion, BookExposure, and CloseCaseOf do not read) so p.run stays
+    // Standing::Current and the approval plan stays valid.
+    s.act(Run::fresh(m.book.id(), OpenFund), |d, _| {
+        d.set(m.book, Book::LIMIT_CENTS, 1_000)
+    })?
+    .executed()?;
+    let pin = s.pin()?;
+    assert_eq!(
+        pin.check::<RiskLimitCheck>(m.book)?,
+        worth_query_ops::CheckVerdict::Fail
+    );
+    assert!(matches!(pin.standing(run)?, Some(Standing::Current { .. })));
+    assert!(matches!(
+        pin.standing(signoff)?,
+        Some(Standing::Retired { .. })
+    ));
+
+    // `close_period` relies purely on `rely_on(input.signoff)` (no outer `pin`)
+    // and deterministically refuses with `NotFound(signoff.id())` once
+    // `RiskLimitCheck` fails while `p.run` is still current.
+    let err = close_period(&s, &plan)
+        .err()
+        .ok_or("close_period must refuse retired signoff")?;
+    assert_eq!(
+        err.not_found(),
+        Some(signoff.id()),
+        "expected NotFound(signoff.id()), got {err:?}"
+    );
+    assert_eq!(s.pin()?.row(period)?.state, PeriodState::Open);
     Ok(())
 }

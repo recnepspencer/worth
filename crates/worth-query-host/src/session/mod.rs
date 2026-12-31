@@ -31,7 +31,7 @@ use std::{
 use worth_authz::{Ability, GrantTarget, PurposeId};
 use worth_home::SessionHold;
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_query_decl::{Action, Declares, WorthAction};
+use worth_query_decl::lowering::{Action, Declares, WorthAction};
 use worth_relational::{BranchHead, ExpectedSharingToken, Reader, MAIN};
 
 pub use approval::Approval;
@@ -123,9 +123,9 @@ impl<P> Session<P> {
     /// Start with the same principal, purpose and branch. Subsequent switches
     /// and purpose changes stay local to each handle.
     #[inline]
-    pub fn part<M: worth_query_decl::WorthPart>(&self) -> Session<M>
+    pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> Session<M>
     where
-        P: worth_query_decl::Contains<M>,
+        P: worth_query_decl::lowering::Contains<M>,
     {
         Session {
             inner: self.inner.part(),
@@ -200,7 +200,7 @@ impl<P> Session<P> {
     /// Each attempt borrows the same typed input. A matching keyed replay
     /// returns its receipt without invoking the callback.
     #[inline]
-    pub fn act<A: WorthAction + worth_query_decl::WorthRow, R>(
+    pub fn act<A: WorthAction + worth_query_decl::lowering::WorthRow, R>(
         &self,
         run: Run<'_, A>,
         write: impl FnMut(&mut Draft<'_, P, A>, &A) -> Result<R, Error>,
@@ -213,7 +213,7 @@ impl<P> Session<P> {
 
     /// Run an action whose callback may refuse with an application error.
     #[inline]
-    pub fn try_act<A: WorthAction + worth_query_decl::WorthRow, R, E: From<Error>>(
+    pub fn try_act<A: WorthAction + worth_query_decl::lowering::WorthRow, R, E: From<Error>>(
         &self,
         run: Run<'_, A>,
         mut write: impl FnMut(&mut Draft<'_, P, A>, &A) -> Result<R, E>,

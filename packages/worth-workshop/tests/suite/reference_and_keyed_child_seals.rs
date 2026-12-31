@@ -1,7 +1,8 @@
 //! Purchase order links remain consistent after a refused edit and replay.
-use worth_query_decl::{Direction, ProgramDecl, Watch};
+use worth_query_decl::ProgramDecl;
 use worth_query_host::{Run, SnapshotRead};
 use worth_query_open::RamDisk;
+use worth_query_ops::{Direction, Watch};
 use worth_workshop::{line_ref, order_ref, DraftOrder, LineOf, PoLine, PurchaseOrder, Workshop};
 
 type Test = Result<(), Box<dyn std::error::Error>>;

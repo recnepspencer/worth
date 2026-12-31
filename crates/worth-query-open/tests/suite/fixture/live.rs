@@ -4,7 +4,7 @@
 
 use std::ops::{Deref, DerefMut};
 
-use worth_query_decl::WorthQuery;
+use worth_query_decl::lowering::WorthQuery;
 use worth_query_host::{DisclosedEntity, Error, Frame, Live, RowDelta};
 
 /// What one poll showed.

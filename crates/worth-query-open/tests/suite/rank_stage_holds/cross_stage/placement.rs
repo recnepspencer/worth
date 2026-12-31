@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) trait LayoutChoice:
-    worth_query_decl::SettledProducer<
+    worth_query_decl::lowering::SettledProducer<
         Subject = Member,
         Door = worth_query_decl::lowering::RowWriter,
         Output = u64,
@@ -63,7 +63,7 @@ impl LayoutChoice for ScoutedLayout {
         r: &mut ProducerReads<'_, Self>,
         frame: EntityRef<Frame>,
     ) -> Result<Option<u64>, ProducerStop> {
-        let larger = !r.probe::<Sizes>(frame, &at_length(2))?.is_empty();
+        let larger = !r.probe::<Sizes>(frame, at_length(2))?.is_empty();
         Ok(Some(if larger { 2 } else { 1 }))
     }
 }
@@ -73,7 +73,7 @@ where
         + worth_query_decl::lowering::ReadsField<Member, { Member::POSITION.position() }>
         + worth_query_decl::lowering::ReadsField<Member, { Member::FRAME.position() }>
         + worth_query_decl::lowering::ReadsField<Member, { Member::PLAN.position() }>,
-    W: worth_query_decl::SettledProducer<
+    W: worth_query_decl::lowering::SettledProducer<
             Subject = Member,
             Door = worth_query_decl::lowering::RowWriter,
             Output = u64,

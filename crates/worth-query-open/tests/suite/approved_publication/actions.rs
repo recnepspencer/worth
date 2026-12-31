@@ -1,5 +1,4 @@
 use super::*;
-use worth_query_decl::RefOrigin::BranchHead;
 use worth_query_host::SnapshotRead;
 use worth_query_ops::GateReadiness;
 use worth_query_ops::OpsReadinessExt;
@@ -123,7 +122,7 @@ fn installed_step_up_applies_to_fast_forward_and_stationary_publication() {
             .governed(Default::default(), auth)
             .ref_transaction()
             .unwrap()
-            .tag(3, None, BranchHead)
+            .tag(3, None, worth_query_ops::RefOrigin::BranchHead)
     };
     let (plan, ready) = refs(None).preview_publication().unwrap();
     assert!(ready.details().require_fresh_auth);
@@ -144,7 +143,11 @@ fn installed_step_up_applies_to_fast_forward_and_stationary_publication() {
 fn installed_rules_and_direct_write_protection_also_hold_without_a_merge() {
     let r = Release::new();
     let b = r.actor.branches().governed(r.intent.clone(), None);
-    let pin = || b.ref_transaction().unwrap().pin("published", BranchHead);
+    let pin = || {
+        b.ref_transaction()
+            .unwrap()
+            .pin("published", worth_query_ops::RefOrigin::BranchHead)
+    };
     let (plan, ready) = pin().preview_publication().unwrap();
     assert_eq!(ready.details().approvals.len(), 2);
     r.second.branches().approve(&plan).unwrap();
@@ -153,14 +156,18 @@ fn installed_rules_and_direct_write_protection_also_hold_without_a_merge() {
     let publish = || {
         door.ref_transaction()
             .unwrap()
-            .pin("published", BranchHead)
+            .pin("published", worth_query_ops::RefOrigin::BranchHead)
             .publish(Some(plan.digest()))
     };
     assert!(publish().is_err());
     r.reviewer.branches().approve(&plan).unwrap();
     publish().unwrap();
     assert!(door.lookup("published").is_ok());
-    let tag = || door.ref_transaction().unwrap().tag(1, None, BranchHead);
+    let tag = || {
+        door.ref_transaction()
+            .unwrap()
+            .tag(1, None, worth_query_ops::RefOrigin::BranchHead)
+    };
     let (plan, _) = tag().preview_publication().unwrap();
     for s in [&r.reviewer, &r.second] {
         s.branches().approve(&plan).unwrap();

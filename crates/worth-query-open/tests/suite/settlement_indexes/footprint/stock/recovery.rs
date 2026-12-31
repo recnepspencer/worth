@@ -8,12 +8,7 @@ fn check(s: &Session<Shop>, ids: &[Id]) {
     let pin = s.pin().unwrap();
     let stock = pin.row(ids[0]).unwrap();
     let all = SpatialBox::new([-30., -1.], [140., 140.]).unwrap();
-    assert_eq!(
-        pin.probe::<Areas>(&IndexProbe::overlapping(all).unwrap())
-            .unwrap()
-            .len(),
-        ids.len()
-    );
+    assert_eq!(pin.probe::<Areas>(all).unwrap().len(), ids.len());
     let offsets = if stock.start == 4 {
         [0., 4., 36., 48., 60., 72., 84., 96., 108.]
     } else {
@@ -38,9 +33,7 @@ fn check(s: &Session<Shop>, ids: &[Id]) {
         };
         assert_eq!(pin.output::<Place>(id).unwrap(), Some(b));
         assert_eq!(pin.output::<Machine>(id).unwrap(), Some(label));
-        let hits = pin
-            .probe::<Areas>(&IndexProbe::overlapping(b).unwrap())
-            .unwrap();
+        let hits = pin.probe::<Areas>(b).unwrap();
         assert_eq!(hits.len(), 1);
         let span = hits[0].decode().unwrap();
         assert_eq!((span.label, span.area), (label, b));

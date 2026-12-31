@@ -3,8 +3,8 @@
 use super::super::fixture::grant;
 use super::super::merge_review_rights::{desks, feature, file, Ticket};
 use super::*;
+use worth_query_decl::lowering::WorthRow;
 use worth_query_decl::ScopeKey;
-use worth_query_decl::WorthRow;
 use worth_query_ops::GateReadiness;
 use worth_query_ops::{OpsConflictReviewExt, OpsReadExt, OpsReadinessExt};
 

@@ -1,4 +1,5 @@
 use worth_query_decl::{NamedRef, WorthEntity};
+use worth_query_decl::lowering::{WorthEntity};
 #[derive(Clone, Copy, Eq, PartialEq, worth_query_decl::WorthNameRole)]
 #[worth(name = "plan.roles")]
 pub enum Role { Main = 1 }

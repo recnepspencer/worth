@@ -8,7 +8,8 @@ use std::fmt::Debug;
 use std::path::Path;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
-use worth_query_decl::{BoundedString, EntityRef, FormulaField};
+use worth_query_decl::FormulaField;
+use worth_query_decl::{BoundedString, EntityRef};
 use worth_query_host::{Error, Home, PinnedSnapshot, Session};
 use worth_query_open::DirectoryMode;
 use worth_query_ops::{CausalBudget, DerivedCauseTree};

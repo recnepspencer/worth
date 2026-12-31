@@ -6,7 +6,6 @@
 //! again under the writer lock, though it acts as the home itself.
 
 use worth_authz::Error as Refusal;
-use worth_query_decl::Value;
 use worth_query_host::{Error, PrincipalStatus};
 use worth_query_ops::OpsSessionExt;
 use worth_query_ops::{OpsGovernanceTxExt, OpsGovernanceWriteExt};
@@ -15,7 +14,10 @@ use super::fixture::Unit;
 use super::standing_races::{chain, landed, lapsing, refusal, unit, LENT, TTL};
 
 fn rate(c: &super::standing_races::Chain) -> i64 {
-    let read = c.bot.record::<Unit>(&[Value::text("mm")]).unwrap();
+    let read = c
+        .bot
+        .record::<Unit>(&worth_query_decl::BoundedString::new("mm").unwrap())
+        .unwrap();
     read.unwrap().decode().unwrap().per_metre
 }
 
@@ -109,7 +111,9 @@ fn a_record_read_mid_attempt_reruns_on_the_record_that_landed() {
     let mut seen = Vec::new();
     c.home
         .govern(|g| {
-            let now = g.record::<Unit>(&[Value::text("mm")])?.expect("seeded");
+            let now = g
+                .record::<Unit>(&worth_query_decl::BoundedString::new("mm").unwrap())?
+                .expect("seeded");
             if seen.is_empty() {
                 c.home
                     .govern(|g| g.put_record(unit(2)))
@@ -124,7 +128,7 @@ fn a_record_read_mid_attempt_reruns_on_the_record_that_landed() {
     assert_eq!(seen, [1, 2], "no update is lost");
     assert_eq!(rate(&c), 3);
     c.home
-        .govern(|g| g.delete_record::<Unit>(&[Value::text("mm")]))
+        .govern(|g| g.delete_record::<Unit>(&worth_query_decl::BoundedString::new("mm").unwrap()))
         .map(|(answer, _)| answer)
         .unwrap();
     assert!(!landed(&c.bot));

@@ -1,7 +1,7 @@
 //! The zero-write preview door, [`Session::preview`], and the staged
 //! publication helper exposed through `worth-query-ops`.
 
-use worth_query_decl::{Action, Declares, WorthAction, WorthRow};
+use worth_query_decl::lowering::{Action, Declares, Latest, WorthAction, WorthRow};
 
 use super::Session;
 use crate::read::PreviewSnapshot;
@@ -13,7 +13,7 @@ impl<P> Session<P> {
     /// drafts, settles every derived output and law, lends `inspect` a
     /// [`PreviewSnapshot`], and drops the candidate.
     #[inline]
-    pub fn preview<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow, W, R>(
+    pub fn preview<A: WorthAction<Basis = Latest> + WorthRow, W, R>(
         &self,
         run: Run<'_, A>,
         write: impl FnOnce(&mut Draft<'_, P, A>, &A) -> Result<W, Error>,
@@ -39,7 +39,8 @@ impl<P> Session<P> {
     /// re-running settlement if neither head, authority, nor policy has moved.
     #[inline]
     pub fn prepare_preview<
-        A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow,
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+            + worth_query_decl::lowering::WorthRow,
         W,
         R,
     >(

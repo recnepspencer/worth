@@ -14,9 +14,11 @@ mod suite {
     /// Adversarial descriptor. The capability positions are real, but its
     /// executable declaration deliberately omits the entire set.
     pub struct Unlisted<S>(std::marker::PhantomData<S>);
-    impl<S: worth_query_decl::WorthReadSet> worth_query_decl::WorthReadSet for Unlisted<S> {
+    impl<S: worth_query_decl::lowering::WorthReadSet> worth_query_decl::lowering::WorthReadSet
+        for Unlisted<S>
+    {
         type Permissions = S::Permissions;
-        const READS: &'static [worth_query_decl::Read] = &[];
+        const READS: &'static [worth_query_decl::lowering::Read] = &[];
     }
     impl<S: worth_query_decl::__macro::ReadAt<Op>, Op> worth_query_decl::__macro::ReadAt<Op>
         for Unlisted<S>

@@ -2,13 +2,13 @@
 //! `PreviewSnapshot`, and `Confined`.
 
 use worth_id::{EntityId, ScopeKey};
-use worth_query_decl::{
-    lowering::{ClassChild, NameField, SplitsWith},
-    Declares, Entity, EntityRef, FieldRef, Index, IndexProbe, Naming, PairProducer, Reach,
-    Relation, WorthEntity, WorthIndex, WorthNameDiscriminator, WorthNamingScheme,
-    WorthPairProducer, WorthProjection, WorthReach, WorthReferenceGate, WorthRelation,
-    WorthSettledRow,
+use worth_query_decl::lowering::{
+    ClassChild, Declares, Entity, FieldRef, Index, NameField, Naming, PairProducer, RawIndexProbe,
+    Reach, Relation, SplitsWith, WorthEntity, WorthIndex, WorthNameDiscriminator,
+    WorthNamingScheme, WorthPairProducer, WorthProjection, WorthReach, WorthReferenceGate,
+    WorthRelation, WorthSettledRow,
 };
+use worth_query_decl::EntityRef;
 use worth_query_runtime::{
     BrokenPick, Error, NeighborBatch, PairQuery, Picked, RawSettledPage, RuntimeReadOps,
 };
@@ -194,7 +194,7 @@ macro_rules! impl_pin_read_ops {
             }
             fn runtime_pairs<W: WorthPairProducer>(
                 &self,
-                query: PairQuery<'_, W>,
+                query: PairQuery<W>,
             ) -> Result<RawSettledPage<W::Row, Self::Disclosed<W::Row>>, Error>
             where
                 P: Declares<PairProducer, W>,
@@ -205,7 +205,7 @@ macro_rules! impl_pin_read_ops {
             }
             fn runtime_settled<I: WorthIndex<On: WorthSettledRow>>(
                 &self,
-                probe: &IndexProbe,
+                probe: &RawIndexProbe,
             ) -> Result<RawSettledPage<I::On, Self::Disclosed<I::On>>, Error>
             where
                 P: Declares<Index, I>,

@@ -1,6 +1,6 @@
 //! A hidden account and manifest cannot change what a reviewer sees.
 use super::*;
-use worth_query_decl::WorthRow;
+use worth_query_decl::lowering::WorthRow;
 use worth_query_host::{BranchId, EdgeChange, RowChange, SnapshotRead};
 use worth_query_ops::OpsReadExt;
 

@@ -1,4 +1,5 @@
 use worth_query_decl::{WorthQuery, WorthEntity};
+use worth_query_decl::lowering::{WorthQuery, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "map.room")]

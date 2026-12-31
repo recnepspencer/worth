@@ -4,10 +4,8 @@
 //! the decode budget. None of them is ever read as an earlier layout.
 
 use proptest::prelude::*;
-use worth_query_decl::{
-    decode_admitted, encode_column, lowering::decode_evolved, DecodeBudget, ValueError,
-    WorthBinaryValue,
-};
+use worth_query_decl::lowering::{decode_admitted, encode_column, DecodeBudget, ValueError};
+use worth_query_decl::{lowering::decode_evolved, WorthBinaryValue};
 
 use super::evolved_layouts::{calibrated, reading, station_v2, v2, v3};
 

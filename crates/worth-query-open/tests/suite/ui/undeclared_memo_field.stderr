@@ -1,5 +1,13 @@
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/undeclared_memo_field.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthEntity};
+  |                                  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0080]: evaluation panicked: memo field is missing from reads(...)
-  --> tests/suite/ui/undeclared_memo_field.rs:11:10
+  --> tests/suite/ui/undeclared_memo_field.rs:12:10
    |
-11 | #[derive(worth_query_decl::WorthRecipe)]
+12 | #[derive(worth_query_decl::WorthRecipe)]
    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `_` failed here

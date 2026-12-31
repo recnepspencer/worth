@@ -1,8 +1,9 @@
 //! Handwritten declarations pass through the same shape and class checks,
 //! and a floor's group owner is the program's own declaration of it.
+use worth_query_decl::lowering::{RuleDecl, WorthEntity};
 use worth_query_decl::{
-    lowering::ProgramParts, lowering::ReductionDecl, Counter, EntityRef, ProgramDecl, RuleDecl,
-    WorthEntity, WorthGroup, WorthReduction,
+    lowering::ProgramParts, lowering::ReductionDecl, Counter, EntityRef, ProgramDecl, WorthEntity,
+    WorthGroup, WorthReduction,
 };
 
 #[derive(WorthEntity)]
@@ -87,9 +88,10 @@ fn floor_cannot_disclose_the_sign_of_a_private_sum() {
 
 mod membership {
     use super::*;
+    use worth_query_decl::lowering::{Value, WorthAbilities, WorthProducer, WorthSubject};
     use worth_query_decl::{
         lowering::ComponentDecl, lowering::ComponentJoin, lowering::GroupDecl, EntityId, Error,
-        SecretField, Value, WorthAbilities, WorthProducer, WorthSubject,
+        SecretField, WorthAbilities, WorthProducer,
     };
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]

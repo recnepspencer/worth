@@ -1,4 +1,5 @@
 use worth_query_decl::{BoundedString, WorthQuery, WorthEntity};
+use worth_query_decl::lowering::{WorthQuery, WorthEntity};
 use worth_query_host::{Live, LiveGroup};
 
 #[derive(WorthEntity)]

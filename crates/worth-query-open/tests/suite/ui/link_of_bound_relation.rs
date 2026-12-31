@@ -6,7 +6,7 @@ use addresses::*;
 #[worth(name="address.bad", subject = Book, output=u64, emits(Page,Next))]
 pub struct Bad;
 
-fn wrong(rows:&mut worth_query_open::RowSet<Bad>, page:worth_query_decl::Slot<Page>) {
+fn wrong(rows:&mut worth_query_open::RowSet<Bad>, page:worth_query_decl::lowering::Slot<Page>) {
     let _=rows.link::<Next>(page.clone().into(),page.into());
 }
 

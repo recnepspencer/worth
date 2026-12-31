@@ -6,10 +6,10 @@ use super::run_matrix;
 use dst_court::{Matrix, Rng};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
-use worth_query_decl::WorthEffect;
+use worth_query_decl::lowering::WorthEffect;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, Rights, Timestamp, Value,
-    WorthAction, WorthBinaryValue, WorthEntity, WorthRecord,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, Rights, Timestamp, WorthAction,
+    WorthBinaryValue, WorthEntity, WorthRecord,
 };
 use worth_query_host::{
     Acted, BranchId, Error, Grant, GrantTarget, Home, Run, Session, Side, SnapshotRead, Tick, MAIN,
@@ -46,10 +46,9 @@ worth_program! {
     pub struct Office;
     name: "dst.office",
     version: 1,
-    entities: [Ledger, Agent],
-    records: [Progress],
-    actions: [Change, Publish],
-    effects: [Message],
+
+
+    declare: [Ledger, Agent, Change, Publish, Progress, Message],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -59,6 +58,14 @@ pub struct Message {
     id: u64,
 }
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Message {
+    type Kind = ::worth_query_decl::lowering::Effect;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Effect(
+            ::worth_query_decl::lowering::EffectDecl::of::<Self>(),
+        );
+}
 impl WorthEffect for Message {
     const DESTINATION: u64 = 44;
     const OPERATION: u64 = 2;
@@ -207,7 +214,7 @@ fn durable(home: &Home<Office>, s: &Session<Office>, clock: &ManualClock) -> Vec
         Some(lease)
     );
     let row = s
-        .record::<Progress>(&[Value::Int(1)])
+        .record::<Progress>(&1)
         .expect("progress")
         .expect("written");
     assert_eq!(row.decode().expect("read").value, 77);

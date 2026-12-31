@@ -8,10 +8,10 @@ use super::live_frames::{offered, vector};
 use crate::suite::one_job::{on_pin, runs, taken, AskOnce, SaveOnce};
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_decl::lowering::{BranchGateDecl, BranchPolicyDecl, Disclosed, WorthBranchPolicy};
 use worth_query_decl::{
-    worth_part, worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
-    Disclosed, EntityRef, RebacPolicy, Timestamp, WorthAction, WorthBinaryValue, WorthBranch,
-    WorthBranchPolicy, WorthEntity, WorthQuery,
+    worth_part, worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Timestamp,
+    WorthAction, WorthBinaryValue, WorthBranch, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
     Accepted, Acted, DisplayFrame, Error, Grant, GrantTarget, Home, PreparedPreview, Run, Session,
@@ -65,7 +65,7 @@ pub struct Cheapest {}
 pub struct Price;
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "orders.quantity", question = EntityRef<Note>, output = u64, reads(Note::QUANTITY))]
+#[worth(name = "orders.quantity", question = EntityRef<Note>, output = u64, reads(Note::QUANTITY), memo = none)]
 pub struct Quantity;
 
 /// What to add up, asking for each of them.
@@ -85,6 +85,14 @@ pub struct Total;
 const REFERENCES: BranchGateDecl = BranchGateDecl::reference::<Resolve>();
 const CURRENT: BranchGateDecl = BranchGateDecl::current::<Term>();
 pub struct Terms;
+impl ::worth_query_decl::__macro::WorthDeclaration for Terms {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Terms {
     const POLICY: BranchPolicyDecl =
         BranchPolicyDecl::new("orders.policy", &[REFERENCES, CURRENT], &[]);
@@ -96,13 +104,15 @@ pub struct Main;
 
 worth_part! {
     pub struct Quotes;
-    entities: [Quote],
+    declare: [Quote],
 }
 
 worth_program! {
     pub struct Orders;
-    name: "orders", parts: [Quotes, Geometry], entities: [Term, Waiver, Note], actions: [Edit], recipes: [Price, Quantity, Total], queries: [Cheapest],
-    branches: [Main], policies: [Terms],
+    name: "orders", parts: [Quotes, Geometry],
+
+
+    declare: [Terms, Main, Term, Waiver, Note, Edit, Cheapest, Price, Quantity, Total],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -419,12 +429,6 @@ fn rollback() -> bool {
     );
     rely(&s, row, || {}).unwrap();
     refused.is_ok()
-}
-
-impl worth_query_host::DisplayProducer for Price {
-    type Program = Orders;
-    type Subject = Quote;
-    type Answer = u64;
 }
 
 mod deadlines;

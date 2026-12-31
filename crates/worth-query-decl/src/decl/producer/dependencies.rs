@@ -1,5 +1,29 @@
 use super::*;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+// v2-guard: plain-data
+pub struct SharedDecl {
+    pub input: TypeFingerprint,
+    pub output: TypeFingerprint,
+    pub version: u16,
+    implementation: TypeId,
+}
+
+impl SharedDecl {
+    pub const fn of<Q: WorthShared>() -> Self {
+        assert!(
+            Q::VERSION != 0,
+            "a shared evaluation needs a positive version"
+        );
+        Self {
+            input: Q::FINGERPRINT,
+            output: Q::Output::FINGERPRINT,
+            version: Q::VERSION,
+            implementation: TypeId::of::<Q>(),
+        }
+    }
+}
+
 impl ProducerDecl {
     /// Classify observations by row name and whether their supplier needs
     /// a derived value. Names use the row writer directly. An earlier
@@ -143,6 +167,10 @@ impl ProducerDecl {
 
     pub const fn output(&self) -> TypeFingerprint {
         self.output
+    }
+
+    pub const fn is_derived_struct_output(&self) -> bool {
+        self.derived_struct_output
     }
 
     /// Whether the output declared is `T` itself, not a type of its

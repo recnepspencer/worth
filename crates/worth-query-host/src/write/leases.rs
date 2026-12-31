@@ -4,10 +4,8 @@
 use std::time::Duration;
 
 use worth_id::EntityId;
-use worth_query_decl::{
-    lowering::ProgramScope, Declares, Entity, EntityDecl, EntityRef, WorthAction, WorthEntity,
-    WorthProgram,
-};
+use worth_query_decl::lowering::{Declares, Entity, EntityDecl, WorthAction, WorthEntity};
+use worth_query_decl::{lowering::ProgramScope, EntityRef, WorthProgram};
 
 use super::Draft;
 use crate::{Error, LeaseGrant};

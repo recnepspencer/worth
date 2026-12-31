@@ -2,7 +2,8 @@
 
 use std::marker::PhantomData;
 
-use worth_query_decl::{WorthAction, WorthProgram, WorthRow};
+use worth_query_decl::lowering::{Latest, WorthAction, WorthRow};
+use worth_query_decl::WorthProgram;
 use worth_query_host::{ApprovalDigest, ApprovalProposal, Session};
 use worth_query_runtime::{
     RuntimeSessionOps, SignedMergeStatus, SignedPlanState, StagedSignedState,
@@ -10,18 +11,13 @@ use worth_query_runtime::{
 
 /// An immutable joint merge + action candidate awaiting reviewer votes.
 #[must_use]
-pub struct SignedMergePlan<
-    P: WorthProgram,
-    A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow,
-> {
+pub struct SignedMergePlan<P: WorthProgram, A: WorthAction<Basis = Latest> + WorthRow> {
     pub(crate) state: SignedPlanState,
     proposal: ApprovalProposal,
     types: PhantomData<fn(P, A) -> (P, A)>,
 }
 
-impl<P: WorthProgram, A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>
-    SignedMergePlan<P, A>
-{
+impl<P: WorthProgram, A: WorthAction<Basis = Latest> + WorthRow> SignedMergePlan<P, A> {
     pub(crate) fn from_state(state: SignedPlanState) -> Self {
         let proposal = <Session<P> as RuntimeSessionOps<P>>::runtime_wrap_proposal(
             state.candidate.proposal().clone(),

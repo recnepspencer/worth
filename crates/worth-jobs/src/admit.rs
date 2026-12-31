@@ -17,7 +17,8 @@ pub(crate) use support::{answer, Fence};
 use support::{denies_entry, output_digest, Gate};
 
 use crate::record::{RunControl, RunState};
-use worth_query_decl::{Declares, Effect, Entity, EntityRef, PurposeId, WorthAction, Writes};
+use worth_query_decl::lowering::{Declares, Effect, Entity, WorthAction, Writes};
+use worth_query_decl::{EntityRef, PurposeId};
 use worth_query_host::{BranchId, Draft, Stamp};
 use worth_query_ops::{
     EffectPayload, OpsDraftExt, OpsGovernanceTxExt, OpsHome, OpsSessionExt, PlatformRecordGrant,

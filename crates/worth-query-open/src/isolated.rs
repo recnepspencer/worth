@@ -5,9 +5,8 @@ use std::sync::Arc;
 use worth_authz::{Ability, GrantTarget};
 use worth_home::{BranchIntent, Divergence, PrefixReport};
 use worth_id::{BranchId, CommitId, EntityId, HomeId};
-use worth_query_decl::{
-    Declares, Entity, EntityRef, Record, WorthEntity, WorthProgram, WorthRecord,
-};
+use worth_query_decl::lowering::{Declares, Entity, Record, WorthEntity, WorthRecord};
+use worth_query_decl::{EntityRef, WorthProgram};
 use worth_query_host::{
     ConflictReview, DisclosedEntity, Error, GovernanceTx, Home, PinnedSnapshot, MAIN,
 };
@@ -17,7 +16,6 @@ use worth_query_runtime::{
 };
 use worth_relational::Reader;
 use worth_store::RecoveryPoint;
-use worth_value::Value;
 
 /// Source facts at the selected point and the newly published destination.
 // v2-guard: plain-data
@@ -270,7 +268,7 @@ impl<P> IsolatedHome<P> {
     pub fn inspect_record<R: WorthRecord>(
         &self,
         principal: EntityId,
-        key: &[Value],
+        key: &R::Key,
     ) -> Result<Option<DisclosedEntity<R>>, Error>
     where
         P: Declares<Record, R>,

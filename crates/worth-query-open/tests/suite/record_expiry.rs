@@ -8,9 +8,10 @@ use std::time::Duration;
 use worth_query_ops::OpsDraftAdvancedExt;
 use worth_query_ops::OpsSessionExt;
 
+use worth_query_decl::lowering::WorthRecord;
 use worth_query_decl::{
     lowering::RecordExpiry, worth_program, Ability, BoundedString, BranchAuthorization, Principal,
-    RebacPolicy, Rights, ScopeKey, Timestamp, Value, WorthAction, WorthEntity, WorthRecord,
+    RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthEntity, WorthRecord,
 };
 use worth_query_host::{Acted, Grant, GrantTarget, Run, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
@@ -46,9 +47,10 @@ worth_program! {
     pub struct Auth;
     name: "auth.expiry",
     version: 1,
-    entities: [Item],
-    records: [Ceremony, ItemNote],
-    actions: [Begin],
+
+
+
+    declare: [Item, Begin, Ceremony, ItemNote],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -120,11 +122,11 @@ fn expiring_record_writes_with_expiry_scans_by_prefix_and_reclaims_in_maintenanc
     // Maintenance sweeps them in bounded batches while leaving `later` intact.
     clock.advance(Duration::from_secs(60)).unwrap();
     assert!(session
-        .record::<Ceremony>(&[Value::text("login:00")])
+        .record::<Ceremony>(&worth_query_decl::BoundedString::new("login:00").unwrap())
         .unwrap()
         .is_none());
     assert!(session
-        .record::<Ceremony>(&[Value::text("login:05")])
+        .record::<Ceremony>(&worth_query_decl::BoundedString::new("login:05").unwrap())
         .unwrap()
         .is_some());
 

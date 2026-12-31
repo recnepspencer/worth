@@ -80,9 +80,10 @@ pub struct Cut;
 worth_program! {
     pub struct Setup;
     name:"shop.setup",
-    entities:[Track,Booking,Reader],
-    actions:[Add],
-    producers:[Cut,Locate,Envelope,Datum],
+
+
+
+    declare: [Track,Booking,Reader, Cut,Locate,Envelope,Datum, Add],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

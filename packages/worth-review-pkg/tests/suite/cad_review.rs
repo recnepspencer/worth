@@ -33,8 +33,9 @@ pub struct Edit {}
 worth_program! {
     pub struct Cad;
     name: "cad.review",
-    entities: [Part],
-    actions: [Edit],
+
+
+    declare: [Part, Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

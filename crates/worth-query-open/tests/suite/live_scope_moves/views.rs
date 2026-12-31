@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use worth_query_ops::OpsSessionExt;
 
-use worth_query_decl::{Declares, Query, WorthQuery};
+use worth_query_decl::lowering::{Declares, Query, WorthQuery};
 use worth_query_host::{
     Aggregate, ChangeKind, Error, Frame, GroupDelta, Live, LiveStreamController, Pace, Session,
 };

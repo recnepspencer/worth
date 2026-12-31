@@ -42,9 +42,9 @@ edition = "2024"
 publish = false
 
 [dependencies]
-worth-query-decl = {{ path = "{REPO / 'crates/worth-query-decl'}" }}
-worth-query-host = {{ path = "{REPO / 'crates/worth-query-host'}" }}
-worth-query-ops = {{ path = "{REPO / 'crates/worth-query-ops'}" }}
+worth-query-decl = {{ path = "{(REPO / 'crates/worth-query-decl').as_posix()}" }}
+worth-query-host = {{ path = "{(REPO / 'crates/worth-query-host').as_posix()}" }}
+worth-query-ops = {{ path = "{(REPO / 'crates/worth-query-ops').as_posix()}" }}
 
 [lints.clippy]
 disallowed_methods = "deny"
@@ -69,21 +69,33 @@ pub fn lawful(rows: &[EntityId]) -> (Option<u64>, bool, usize) {
 
 # One call per policy path, in policy order, each under a rename.
 ALIASED = """use std::thread::{spawn as sp, Builder as Spawner};
-use worth_query_decl::ScopeKey as Sk;
+use worth_query_decl::lowering::{PersistentNameId as NameId, TableId as Tbl};
+use worth_query_decl::{EntityId as Eid, ScopeKey as Sk};
 
 pub fn aliased() {
     let _ = Sk::__from_raw_storage(1);
+    let e = Eid::new(Tbl::new(1), 2, 3);
+    let bytes = e.to_le_bytes();
+    let _ = Eid::from_le_bytes(bytes);
+    let n = NameId::from_bytes([0; 32]);
+    let _ = n.to_bytes();
     let _ = sp(|| ()).join();
     let _ = Spawner::new().spawn(|| ()).map(std::thread::JoinHandle::join);
 }
 """
 
 # One call per policy path, in policy order, through the facade where it re-exports.
-EVERY = """use worth_query_decl::ScopeKey;
+EVERY = """use worth_query_decl::lowering::{PersistentNameId, TableId};
+use worth_query_decl::{EntityId, ScopeKey};
 
 pub const SCOPE: ScopeKey = ScopeKey::__from_raw_storage(1);
 
 pub fn every() {
+    let e = EntityId::new(TableId::new(1), 2, 3);
+    let bytes = e.to_le_bytes();
+    let _ = EntityId::from_le_bytes(bytes);
+    let n = PersistentNameId::from_bytes([0; 32]);
+    let _ = n.to_bytes();
     let _ = std::thread::spawn(|| ()).join();
     let _ = std::thread::Builder::new().spawn(|| ()).map(std::thread::JoinHandle::join);
 }

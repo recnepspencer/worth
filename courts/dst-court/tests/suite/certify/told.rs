@@ -4,7 +4,7 @@
 //! row leaving by its position), and a query's pages walked by cursor to
 //! the last.
 
-use worth_query_decl::{Declares, Query, WorthQuery};
+use worth_query_decl::lowering::{Declares, Query, WorthQuery};
 use worth_query_host::{
     DisclosedEntity, Frame, PinnedSnapshot, QueryOptions, QueryPage, RowDelta, SnapshotRead,
 };

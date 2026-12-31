@@ -1,5 +1,13 @@
 error: a check stores its `Verdict<P, R>` and refuses with R: remove `output`
-  --> tests/suite/ui/check_answering_bool.rs:17:87
+  --> tests/suite/ui/check_answering_bool.rs:18:87
    |
-17 | #[worth(name = "bank.hold", subject = Account, check(pass = i64, fail = HoldRefusal), output = bool)]
+18 | #[worth(name = "bank.hold", subject = Account, check(pass = i64, fail = HoldRefusal), output = bool)]
    |                                                                                       ^^^^^^
+
+warning: unused imports: `ProducerRefusal`, `WorthEntity`, and `WorthProducer`
+ --> tests/suite/ui/check_answering_bool.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{ProducerRefusal, WorthProducer, WorthEntity};
+  |                                  ^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

@@ -3,9 +3,10 @@
 //! order the ranking happened to visit them in. A zero limit is refused
 //! with or without a tie-break.
 
+use worth_query_decl::lowering::{WorthIndex, WorthRow};
 use worth_query_decl::{
     lowering::IndexDecl, lowering::IndexKind, lowering::RankOrder, worth_program, BoundedString,
-    BranchAuthorization, RebacPolicy, WorthAction, WorthEntity, WorthIndex, WorthRow,
+    BranchAuthorization, RebacPolicy, WorthAction, WorthEntity,
 };
 use worth_query_host::{Acted, Run, Session, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
@@ -22,8 +23,16 @@ pub struct Note {
 /// BM25 over `body`; equal scores by `priority`, ascending.
 pub struct ByRelevanceThenPriority;
 
+impl worth_query_decl::__macro::WorthDeclaration for ByRelevanceThenPriority {
+    type Kind = worth_query_decl::lowering::Index;
+    type Binding = worth_query_decl::__macro::ManualBound;
+    const ENTRY: worth_query_decl::__macro::ProgramEntry =
+        worth_query_decl::__macro::ProgramEntry::Index(<Self as WorthIndex>::INDEX);
+}
+
 impl WorthIndex for ByRelevanceThenPriority {
     type On = Note;
+    type Probe = worth_query_decl::lowering::NoProbe;
     const INDEX: IndexDecl = IndexDecl::new(
         "tie.by_relevance_then_priority",
         <Note as WorthRow>::ROW_NAME,
@@ -33,13 +42,26 @@ impl WorthIndex for ByRelevanceThenPriority {
             rank: RankOrder::RelevanceThen { field: 1 },
         },
     );
+    fn lower_probe(
+        probe: Self::Probe,
+    ) -> Result<worth_query_decl::lowering::RawIndexProbe, worth_query_decl::Error> {
+        match probe {}
+    }
 }
 
 /// BM25 over `body`, by relevance alone.
 pub struct ByRelevance;
 
+impl worth_query_decl::__macro::WorthDeclaration for ByRelevance {
+    type Kind = worth_query_decl::lowering::Index;
+    type Binding = worth_query_decl::__macro::ManualBound;
+    const ENTRY: worth_query_decl::__macro::ProgramEntry =
+        worth_query_decl::__macro::ProgramEntry::Index(<Self as WorthIndex>::INDEX);
+}
+
 impl WorthIndex for ByRelevance {
     type On = Note;
+    type Probe = worth_query_decl::lowering::NoProbe;
     const INDEX: IndexDecl = IndexDecl::new(
         "tie.by_relevance",
         <Note as WorthRow>::ROW_NAME,
@@ -49,6 +71,11 @@ impl WorthIndex for ByRelevance {
             rank: RankOrder::Relevance,
         },
     );
+    fn lower_probe(
+        probe: Self::Probe,
+    ) -> Result<worth_query_decl::lowering::RawIndexProbe, worth_query_decl::Error> {
+        match probe {}
+    }
 }
 
 #[derive(WorthAction)]
@@ -58,9 +85,9 @@ pub struct Jot {}
 worth_program! {
     pub struct Ties;
     name: "tie.core",
-    entities: [Note],
-    indexes: [ByRelevanceThenPriority, ByRelevance],
-    actions: [Jot],
+
+
+    declare: [ByRelevanceThenPriority, ByRelevance, Note, Jot],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

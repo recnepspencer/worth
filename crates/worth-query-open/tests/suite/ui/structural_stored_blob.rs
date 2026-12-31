@@ -1,4 +1,5 @@
 use worth_query_decl::{BlobField, WorthBinaryValue, WorthEntity};
+use worth_query_decl::lowering::{WorthEntity};
 trait Storage { type Column; }
 #[derive(WorthBinaryValue)]
 #[worth(name = "stock.note")]

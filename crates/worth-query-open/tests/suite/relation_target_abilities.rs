@@ -7,7 +7,7 @@
 //! A home refuses to open on a policy inheriting grants through such a
 //! relation, which would hand the target's audience rights on the source.
 
-use worth_query_decl::{worth_program, Ability, BranchAuthorization, RebacPolicy, WorthRelation};
+use worth_query_decl::{worth_program, Ability, BranchAuthorization, RebacPolicy};
 use worth_query_host::{Acted, GrantTarget, Run, SnapshotRead, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::OpsReadExt;
@@ -184,12 +184,13 @@ fn an_edge_its_deleter_unrelates_itself_needs_write_on_the_source() {
 worth_program! {
     pub struct InheritingShop;
     name: "shop.inheriting",
-    entities: [WorkOrder, CatalogPart, PurchaseOrder],
-    relations: [Uses, Cites],
-    actions: [Plan, Curate, ApprovePo],
-    abilities: [ShopAbility],
+
+
+
+
+    declare: [WorkOrder, CatalogPart, PurchaseOrder, ShopAbility, Plan, Curate, ApprovePo, Uses, Cites],
     authorization: BranchAuthorization::all_from(
-        RebacPolicy::new().inherit_through(Uses::RELATION.kind()),
+        RebacPolicy::new().inherit_through::<Uses>(),
     ),
 }
 

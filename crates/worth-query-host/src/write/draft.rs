@@ -18,7 +18,7 @@ use worth_query_settle::{check_written, AspectWrite, EntityLayout, RowState, Wri
 
 /// One attempt of action `A`'s writes on program `P`'s rows. It writes
 /// only what `A` declares: each write method is bounded by
-/// [`Writes`](worth_query_decl::Writes), so an undeclared write does not
+/// [`Writes`](worth_query_decl::lowering::Writes), so an undeclared write does not
 /// compile.
 pub struct Draft<'a, P, A> {
     pub(crate) inner: DraftCore<'a>,
@@ -63,15 +63,17 @@ impl<'a, P, A> Draft<'a, P, A> {
 
     /// Reborrow the same transaction and write log with the original action's rights.
     #[inline]
-    pub fn part<M: worth_query_decl::WorthPart>(&mut self) -> Draft<'_, M, A>
+    pub fn part<M: worth_query_decl::lowering::WorthPart>(&mut self) -> Draft<'_, M, A>
     where
-        P: worth_query_decl::Contains<M>,
+        P: worth_query_decl::lowering::Contains<M>,
     {
         self.reborrow()
     }
 
     #[inline]
-    pub(crate) fn subaction_inner<B: worth_query_decl::WorthAction>(&mut self) -> Draft<'_, P, B>
+    pub(crate) fn subaction_inner<B: worth_query_decl::lowering::WorthAction>(
+        &mut self,
+    ) -> Draft<'_, P, B>
     where
         A: worth_query_decl::lowering::Composes<B>,
     {

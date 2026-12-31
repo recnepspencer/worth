@@ -15,9 +15,9 @@ use std::sync::Arc;
 use worth_authz::{Ability, BranchProtection, Grant, GrantTarget, PrincipalStatus};
 use worth_home::CommitOutcome;
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::{lowering::Permanent, Declares, Record, WorthRecord};
+use worth_query_decl::lowering::{Declares, Permanent, Record, WorthRecord};
 use worth_relational::{Tx, DEFAULT_RACE_RETRY_LIMIT};
-use worth_value::{Timestamp, Value};
+use worth_value::Timestamp;
 
 use super::{durable_layout, read_keyed, write_keyed, Core, Home};
 use crate::Error;
@@ -178,13 +178,14 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
     }
 
     /// Durable keyed record `R` under `key`, as this attempt leaves it.
-    pub fn record<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>
+    pub fn record<R: WorthRecord>(&mut self, key: &R::Key) -> Result<Option<R>, Error>
     where
         P: Declares<Record, R>,
     {
+        let encoded = R::encode_record_key(key)?;
         let home = self.durable(R::ROW_NAME)?;
         let now = self.now()?;
-        let row = read_keyed(self.tx, &home, key, now)?;
+        let row = read_keyed(self.tx, &home, &encoded, now)?;
         Ok(row
             .map(|row| R::from_slots(&home.decode(&row)))
             .transpose()?)
@@ -247,11 +248,12 @@ impl<P: worth_query_decl::WorthProgram> GovernanceTx<'_, P> {
     }
 
     /// Deletes the durable keyed record of `R` under `key`.
-    pub fn delete_record<R: WorthRecord>(&mut self, key: &[Value]) -> Result<(), Error>
+    pub fn delete_record<R: WorthRecord>(&mut self, key: &R::Key) -> Result<(), Error>
     where
         P: Declares<Record, R>,
     {
+        let encoded = R::encode_record_key(key)?;
         let home = self.durable(R::ROW_NAME)?;
-        write_keyed(self.tx, &home, key, None)
+        write_keyed(self.tx, &home, &encoded, None)
     }
 }

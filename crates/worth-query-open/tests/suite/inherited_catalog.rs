@@ -1,9 +1,10 @@
 //! A scan and separate point reads must agree even when two suppliers
 //! share a region and only one path denies access to sensitive fields.
+use worth_query_decl::lowering::{ChangedKey, Disclosed, Follow, WorthInvariant};
+use worth_query_decl::FollowPath;
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, ChangedKey, Disclosed, EntityRef, Follow,
-    FollowPath, RebacPolicy, Rights, Scope, ScopeRows, Violation, WorthAction, WorthEntity,
-    WorthInvariant, WorthQuery, WorthRelation,
+    worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Rights, Scope, ScopeRows,
+    Violation, WorthAction, WorthEntity, WorthQuery,
 };
 use worth_query_host::{Acted, Grant, GrantTarget, Run, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
@@ -54,6 +55,14 @@ const SUPPLIERS: FollowPath<Order, Entry> =
     FollowPath::targets::<Orders>().then_targets::<Parent>();
 pub struct Active;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Active {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for Active {
     const NAME: &'static str = "catalog.active";
     type Entity = Order;
@@ -86,12 +95,12 @@ pub struct Edit {}
 worth_program! {
     pub struct Catalog;
     name: "catalog",
-    entities: [Entry, Order, Lot],
-    relations: [Parent, Orders],
-    queries: [Entries],
-    rules: [Active],
-    actions: [Edit],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through(Parent::RELATION.kind())),
+
+
+
+
+    declare: [Active, Entry, Order, Lot, Edit, Entries, Parent, Orders],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through::<Parent>()),
 }
 
 fn observed(hidden_cost: i64) -> Vec<(i64, Disclosed<i64>)> {

@@ -30,7 +30,7 @@ fn sibling_patch_decoders_always_borrow_distinct_values() {
 fn sibling_patch_iterators_own_their_text_and_additive_set_bytes() {
     use super::{with_entry_patches, Entry, Intervening::*};
     use std::sync::Arc;
-    use worth_query_decl::Value;
+    use worth_query_decl::lowering::Value;
     use worth_query_host::FieldPatch;
 
     fn payloads(patch: &FieldPatch<Entry>) -> (&Arc<str>, &[u8]) {
@@ -199,7 +199,7 @@ fn overlapping_destinations_follow_the_proved_callback_order() {
 #[test]
 fn sibling_patch_references_cannot_reveal_an_intervening_hidden_edit() {
     use super::TopAccounts;
-    use worth_query_decl::Disclosed;
+    use worth_query_decl::lowering::Disclosed;
     use worth_query_decl::{Ability, Rights};
     use worth_query_host::{Frame, Grant, GrantTarget, RowDelta};
 
@@ -288,7 +288,7 @@ fn sibling_patch_references_cannot_reveal_an_intervening_hidden_edit() {
 #[test]
 fn sibling_patches_are_private_and_a_lagged_reader_diffs_its_own_page() {
     use super::TopAccounts;
-    use worth_query_decl::Disclosed;
+    use worth_query_decl::lowering::Disclosed;
     use worth_query_host::{Frame, RowDelta};
 
     let World { editor, viewer, .. } = world();

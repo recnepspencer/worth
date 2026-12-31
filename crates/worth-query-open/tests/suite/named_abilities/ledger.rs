@@ -46,10 +46,11 @@ pub mod before {
     worth_program! {
         pub struct Books;
         name: "ledger",
-        entities: [Slip, Payslip],
-        actions: [Keep],
-        abilities: [Ledger, Payroll],
-        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+
+
+
+    declare: [Slip, Payslip, Ledger, Payroll, Keep],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 }
 
@@ -89,9 +90,10 @@ pub mod after {
     worth_program! {
         pub struct Books;
         name: "ledger",
-        entities: [Slip, Payslip],
-        actions: [Keep],
-        abilities: [Payroll, Ledger],
-        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+
+
+
+    declare: [Slip, Payslip, Payroll, Ledger, Keep],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 }

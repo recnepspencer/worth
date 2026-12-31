@@ -1,7 +1,7 @@
 #[path = "../compile_fences/declared.rs"]
 mod declared;
 use declared::*;
-use worth_query_decl::{EntityRef, WorthProducer, IndexProbe};
+use worth_query_decl::{EntityRef, WorthProducer};
 use worth_query_open::ProducerReads;
 
 #[derive(WorthProducer)]
@@ -13,7 +13,7 @@ pub struct Running;
 fn wrong(
     reads: &mut ProducerReads<'_, Running>,
     (task, board): (EntityRef<Task>, EntityRef<Board>),
-    probe: &IndexProbe,
+    probe: OrderedProbe<i64>,
 ) {
     let _ = reads.read_field(task, Task::COST);
     let _ = reads.exists(task);

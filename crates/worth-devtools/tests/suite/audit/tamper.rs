@@ -5,7 +5,7 @@ use crate::suite::fixture::{cli, TempDir};
 use std::fs;
 use worth_devtools::{EvidenceCoverage, GateEvidence, TrustedAuditPolicy};
 use worth_id::Domain;
-use worth_query_decl::Derivation;
+use worth_query_decl::lowering::Derivation;
 use worth_query_host::CommitId;
 
 fn rejected(bytes: &[u8]) {

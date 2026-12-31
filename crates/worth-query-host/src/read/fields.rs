@@ -4,10 +4,9 @@
 
 use worth_authz::DisclosedField;
 use worth_id::{EntityId, ScopeKey};
-use worth_query_decl::{
-    lowering::disclosed_slot, Disclosed, EntityRef, FieldRef, FieldType, FormulaField, WorthEntity,
-    WorthProjection,
-};
+use worth_query_decl::lowering::{Disclosed, FieldRef, FieldType, WorthEntity, WorthProjection};
+use worth_query_decl::FormulaField;
+use worth_query_decl::{lowering::disclosed_slot, EntityRef};
 use worth_relational::cluster_of;
 
 use super::PinnedSnapshot;

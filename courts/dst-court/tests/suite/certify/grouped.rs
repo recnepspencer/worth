@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use worth_query_decl::{Declares, FieldRef, Query, WorthQuery};
+use worth_query_decl::lowering::{Declares, FieldRef, Query, WorthQuery};
 use worth_query_host::{Aggregate, Frame, GroupDelta, LiveGroup, Pace, Session};
 use worth_query_ops::{LiveStats, OpsLiveGroupExt};
 

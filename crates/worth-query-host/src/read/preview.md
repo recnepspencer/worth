@@ -15,7 +15,7 @@ Its reads are those of a pinned snapshot via [`SnapshotRead`](crate::SnapshotRea
 # #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
 # #[derive(WorthAction)] #[worth(name = "tag.mark", writes(Tag))] pub struct Mark {}
 # worth_program! {
-#     pub struct Tags; name: "tag.program", entities: [Tag], actions: [Mark],
+#     pub struct Tags; name: "tag.program", declare: [Tag, Mark],
 #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 # }
 fn code(session: &Session<Tags>, tag: EntityRef<Tag>) -> Result<Option<i64>, Error> {
@@ -33,7 +33,7 @@ But it never outlives `inspect`:
 # #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
 # #[derive(WorthAction)] #[worth(name = "tag.mark", writes(Tag))] pub struct Mark {}
 # worth_program! {
-#     pub struct Tags; name: "tag.program", entities: [Tag], actions: [Mark],
+#     pub struct Tags; name: "tag.program", declare: [Tag, Mark],
 #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 # }
 fn kept(session: &Session<Tags>, tag: EntityRef<Tag>) {
@@ -49,7 +49,7 @@ is never cloned out of it:
 # #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
 # #[derive(WorthAction)] #[worth(name = "tag.mark", writes(Tag))] pub struct Mark {}
 # worth_program! {
-#     pub struct Tags; name: "tag.program", entities: [Tag], actions: [Mark],
+#     pub struct Tags; name: "tag.program", declare: [Tag, Mark],
 #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 # }
 fn cloned(session: &Session<Tags>, tag: EntityRef<Tag>) {
@@ -67,7 +67,7 @@ and exposes no write or commit doors:
 # #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
 # #[derive(WorthAction)] #[worth(name = "tag.mark", writes(Tag))] pub struct Mark {}
 # worth_program! {
-#     pub struct Tags; name: "tag.program", entities: [Tag], actions: [Mark],
+#     pub struct Tags; name: "tag.program", declare: [Tag, Mark],
 #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 # }
 fn mutated(session: &Session<Tags>, tag: EntityRef<Tag>) {

@@ -2,7 +2,8 @@
 use crate::home::Fenced;
 use crate::{Error, PinnedSnapshot, PreviewSnapshot};
 use std::sync::Arc;
-use worth_query_decl::{Declares, Entity, EntityRef, WorthEntity};
+use worth_query_decl::lowering::{Declares, Entity, WorthEntity};
+use worth_query_decl::EntityRef;
 use worth_relational::{BranchHead, Reader, HEAD_WIRE_BYTES};
 use worth_value::Timestamp;
 

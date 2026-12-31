@@ -8,7 +8,8 @@ use std::sync::Arc;
 use bytes::Bytes;
 use http::{Method, Response, StatusCode};
 use worth_http::WorthHttpRouter;
-use worth_query_decl::{Declares, Effect, Entity, FamilyAnswer, WorthBinaryValue, WorthProgram};
+use worth_query_decl::lowering::{Declares, Effect, Entity, FamilyAnswer};
+use worth_query_decl::{WorthBinaryValue, WorthProgram};
 use worth_query_host::CancellationToken;
 use worth_value::{decode_admitted, DecodeBudget, RawBytes};
 

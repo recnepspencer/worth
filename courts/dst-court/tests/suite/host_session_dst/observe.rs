@@ -19,7 +19,8 @@ use std::collections::BTreeMap;
 use worth_query_ops::OpsSessionExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
-use worth_query_decl::{Disclosed, EntityId, EntityRef};
+use worth_query_decl::lowering::Disclosed;
+use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::{ChangeKind, DisclosedEntity, Error, Frame, RowChange, SnapshotRead};
 use worth_query_ops::DisclosureFingerprint;
 

@@ -18,7 +18,7 @@ impl std::fmt::Display for TestReason {
         f.write_str("r")
     }
 }
-impl worth_query_decl::ProducerRefusal for TestReason {}
+impl worth_query_decl::lowering::ProducerRefusal for TestReason {}
 
 const SUBJECT: worth_query_decl::EntityId =
     worth_query_decl::EntityId::new(worth_id::TableId::new(1), 2, 0);

@@ -1,10 +1,10 @@
 use super::bank::{caller, Test};
 use std::sync::Arc;
 use worth_http::*;
+use worth_query_decl::AuthChallengePolicy;
 use worth_query_decl::{
-    worth_program, Ability, AuthChallengePolicy, BlobField, BoundedString, BranchAuthorization,
-    EntityId, EntityRef, RebacPolicy, Rights, ScopeKey, SecretField, Timestamp, WorthAction,
-    WorthEntity, WorthQuery,
+    worth_program, Ability, BlobField, BoundedString, BranchAuthorization, EntityId, EntityRef,
+    RebacPolicy, Rights, ScopeKey, SecretField, Timestamp, WorthAction, WorthEntity, WorthQuery,
 };
 use worth_query_host::{BranchId, Grant, GrantTarget, Home, HomeId, KmsScope, Run, MAIN};
 use worth_query_open::{
@@ -41,10 +41,10 @@ struct List;
 worth_program! {
     struct Files;
     name: "files",
-    entities: [Vault],
-    relations: [],
-    actions: [Edit],
-    queries: [List],
+
+
+
+    declare: [Vault, Edit, List],
     authorization: BranchAuthorization::all_from(RebacPolicy::new())
 }
 

@@ -6,9 +6,8 @@ use worth_query_host::SnapshotRead;
 
 use super::fixture::{clock, config_at, grant, principal, OWNER, SCOPE, VIEWER};
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, EntityRef, EvidenceRef, IndexProbe,
-    ProducerRefusal, RebacPolicy, SpatialBox, Timestamp, WorthAction, WorthEntity,
-    WorthMultikeyIndex, WorthQuery,
+    worth_program, Ability, BranchAuthorization, EntityRef, EvidenceRef, ProducerRefusal,
+    RebacPolicy, SpatialBox, Timestamp, WorthAction, WorthEntity, WorthIndex, WorthQuery,
 };
 use worth_query_host::{
     Acted, ChargedBytes, Confined, Draft, Error, GrantTarget, Home, Run, Session, Standing, Work,
@@ -26,7 +25,7 @@ pub struct Part {
     until: Timestamp,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "floor.areas", on = Part, spatial(area))]
 pub struct Areas;
 
@@ -111,8 +110,10 @@ pub struct Shift {}
 
 worth_program! {
     pub struct Floor;
-    name: "floor", entities: [Part, Inspection, Clearance, Fixing, Nominal],
-    queries: [Parts], indexes: [Areas], actions: [Shift], recipes: [Size, Inspect, Crowd, Inventory],
+    name: "floor",
+
+
+    declare: [Areas, Part, Inspection, Clearance, Fixing, Nominal, Shift, Parts, Size, Inspect, Crowd, Inventory],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -122,8 +123,10 @@ impl Size {
     fn evaluate(
         r: &Confined<'_, Floor, Self>,
         part: &EntityRef<Part>,
-    ) -> Result<u64, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
-    {
+    ) -> Result<
+        u64,
+        worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
+    > {
         let part = *part;
         r.field(part, Part::SIZE)?
             .present()
@@ -136,10 +139,12 @@ impl Crowd {
     fn evaluate(
         r: &Confined<'_, Floor, Self>,
         _: &EntityRef<Part>,
-    ) -> Result<u64, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
-    {
+    ) -> Result<
+        u64,
+        worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
+    > {
         let window = SpatialBox::new([0.; 2], [2.; 2])?;
-        let near = r.probe_ids::<Areas>(&IndexProbe::overlapping(window)?)?;
+        let near = r.probe_ids::<Areas>(window)?;
         Ok(near.len() as u64)
     }
 }
@@ -148,8 +153,10 @@ impl Inventory {
     fn evaluate(
         r: &Confined<'_, Floor, Self>,
         _: &EntityRef<Part>,
-    ) -> Result<u64, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
-    {
+    ) -> Result<
+        u64,
+        worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
+    > {
         Ok(r.query_with(Parts, worth_query_host::QueryOptions::All)?
             .into_rows()
             .len() as u64)

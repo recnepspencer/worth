@@ -19,10 +19,10 @@ pub struct Summarize;
 worth_program! {
     pub struct Document;
     name:"document.intervals",
-    entities:[Track,Booking,Span],
-    indexes:[Windows],
-    actions:[Edit],
-    producers:[Summarize],
+
+
+
+    declare: [Windows, Track,Booking,Span, Summarize, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -68,10 +68,7 @@ fn open_document(
             if rank == 3 {
                 value += u64::from(r.read_field(id, Booking::MARKER)?);
                 for at in [10, 20] {
-                    for hit in r
-                        .earlier()
-                        .probe::<Windows>(track, &IndexProbe::Stab(Value::Int(at)))?
-                    {
+                    for hit in r.earlier().probe::<Windows>(track, at)? {
                         value += r.read_field(hit, Span::LABEL)?;
                     }
                 }
@@ -289,8 +286,8 @@ fn an_empty_probe_cannot_turn_a_caught_forward_read_into_a_retry() -> Result<(),
                 let track = r.read_field(id, Booking::TRACK)?;
                 let rank = r.rank()?.unwrap();
                 if rank == 2 {
-                    let probe = IndexProbe::Stab(Value::Int(10));
-                    if r.earlier().probe::<Windows>(track, &probe)?.is_empty() {
+                    let probe = 10;
+                    if r.earlier().probe::<Windows>(track, probe)?.is_empty() {
                         // Publishing rank one would hide this forbidden read on a retry.
                         let _ = r.read_field(*input.get().unwrap(), Booking::START);
                     }

@@ -1,15 +1,17 @@
 use super::Error;
-use worth_query_decl::{
-    lowering::disclosed_slot, Disclosed, EntityRef, FieldRef, FieldType, SettledProducer,
-    SubjectRef, WorthComponents, WorthEntity, WorthRow, WorthSubject,
+use worth_query_decl::lowering::{
+    disclosed_slot, ComponentRef, Disclosed, EntityDecl, FieldRef, FieldType, GroupRef,
+    SettledProducer, SubjectRef, WorthComponents, WorthEntity, WorthReduction, WorthRow,
+    WorthSubject,
 };
+use worth_query_decl::EntityRef;
 
 impl super::confined::ConfinedCore<'_> {
     /// Resolve the disclosed component, including dependencies on a miss.
     pub(in crate::read) fn component_of<C: WorthComponents>(
         &self,
         member: EntityRef<C::Member>,
-    ) -> Result<Option<worth_query_decl::ComponentRef<C>>, Error> {
+    ) -> Result<Option<ComponentRef<C>>, Error> {
         let inner = self;
         inner.call.read(|| {
             inner.observe_fields(member.id(), &[])?;
@@ -88,7 +90,7 @@ impl super::ConfinedCore<'_> {
         let pin = self.snapshot.pinned()?;
         let Some(group) = S::GROUP else { return Ok(()) };
         let observe = |read| self.call.evidence.borrow_mut().observe(pin, read);
-        let table = |row: worth_query_decl::EntityDecl, fields: &[u16]| -> Result<(), Error> {
+        let table = |row: EntityDecl, fields: &[u16]| -> Result<(), Error> {
             let via = row
                 .disclosure_owner()
                 .ok_or(worth_query_runtime::error_from_inner(
@@ -131,9 +133,9 @@ impl super::ConfinedCore<'_> {
         table(S::Input::ENTITY, &fields)
     }
 
-    pub(in crate::read) fn reduction<R: worth_query_decl::WorthReduction>(
+    pub(in crate::read) fn reduction<R: WorthReduction>(
         &self,
-        at: &worth_query_decl::GroupRef<R::Group>,
+        at: &GroupRef<R::Group>,
     ) -> Result<worth_value::Reduced<R::Summary>, Error> {
         use worth_relational::{FieldSelection, RecordedRead};
         self.call.read(|| {

@@ -1,8 +1,16 @@
+warning: unused imports: `WorthEntity` and `WorthProducer`
+ --> tests/suite/ui/producer_non_formula.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthEntity, WorthProducer};
+  |                                  ^^^^^^^^^^^  ^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0080]: evaluation panicked: evaluates requires a FormulaField
-  --> tests/suite/ui/producer_non_formula.rs:10:10
+  --> tests/suite/ui/producer_non_formula.rs:11:10
    |
-10 | #[derive(WorthProducer)]
-   |          ^^^^^^^^^^^^^ evaluation of `<Balance as worth_query_decl::WorthReadSet>::READS` failed inside this call
+11 | #[derive(WorthProducer)]
+   |          ^^^^^^^^^^^^^ evaluation of `<Balance as worth_query_decl::lowering::WorthReadSet>::READS` failed inside this call
    |
 note: inside `FieldRef::<Account, u64, 0>::__producer_id`
   --> $RUST/core/src/panic.rs
@@ -18,9 +26,9 @@ note: inside `FieldRef::<Account, u64, 0>::__producer_id`
    | |_____________- in this macro invocation
 
 note: erroneous constant encountered
-  --> tests/suite/ui/producer_non_formula.rs:10:10
+  --> tests/suite/ui/producer_non_formula.rs:11:10
    |
-10 | #[derive(WorthProducer)]
+11 | #[derive(WorthProducer)]
    |          ^^^^^^^^^^^^^
    |
    = note: this note originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)

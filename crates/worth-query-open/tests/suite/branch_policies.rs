@@ -13,11 +13,14 @@ use std::num::NonZeroU8;
 use worth_query_ops::OpsReadinessExt;
 use worth_query_ops::OpsSessionExt;
 
+use worth_query_decl::lowering::{
+    ApprovalRule, ApprovalTrigger, BranchGateDecl, BranchPolicyDecl, InvariantScope, Value,
+    WorthBranchPolicy,
+};
 use worth_query_decl::{
-    lowering::DisclosedField, worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString,
-    BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityId, EntityRef, InvariantScope,
-    Landing, QuorumExpr, RebacPolicy, ScopeKey, Value, WorthAbilities, WorthAction, WorthBranch,
-    WorthBranchPolicy, WorthEntity,
+    lowering::DisclosedField, worth_program, Ability, BoundedString, BranchAuthorization, EntityId,
+    EntityRef, Landing, QuorumExpr, RebacPolicy, ScopeKey, WorthAbilities, WorthAction,
+    WorthBranch, WorthEntity,
 };
 use worth_query_host::{
     Acted, BranchId, Error, GrantTarget, Home, LandingOutcome, RefusalKind, Run, Session, Side,
@@ -78,6 +81,14 @@ const LABELLED: ApprovalRule = ApprovalRule::new(
 
 pub struct Release;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Release {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Release {
     const POLICY: BranchPolicyDecl =
         BranchPolicyDecl::new("shop.release", &[PRICED], &[REVIEWED, LABELLED]);
@@ -91,6 +102,14 @@ pub struct Main;
 /// may stay open to direct writes.
 pub struct Pricing;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Pricing {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Pricing {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("shop.pricing", &[PRICED], &[]);
 }
@@ -101,8 +120,10 @@ pub struct Draft;
 
 worth_program! {
     pub struct Shop;
-    name: "shop", entities: [Item], actions: [Stock], abilities: [ShopAbility],
-    branches: [Main, Draft], policies: [Release, Pricing],
+    name: "shop",
+
+
+    declare: [Release, Pricing, Main, Draft, Item, ShopAbility, Stock],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -48,17 +48,17 @@ pub struct Packed;
 
 /// The weight a reader sees.
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bench.weight", question = Selection, output = u64, reads(Crate::LABEL))]
+#[worth(name = "bench.weight", question = Selection, output = u64, reads(Crate::LABEL), memo = none)]
 pub struct Weight;
 
 worth_program! {
     pub struct Bench;
     name: "bench",
     version: 1,
-    entities: [Crate],
-    actions: [Pack],
-    queries: [Packed],
-    recipes: [Weight],
+
+
+
+    declare: [Packed, Crate, Weight, Pack],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

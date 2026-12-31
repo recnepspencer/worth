@@ -19,7 +19,7 @@ use std::sync::{
     Condvar,
 };
 use std::time::Duration;
-use worth_query_decl::Footprint;
+use worth_query_decl::lowering::Footprint;
 use worth_query_host::DerivedReport;
 use worth_query_host::SnapshotRead;
 
@@ -30,10 +30,10 @@ pub struct Pocket;
 worth_program! {
     pub struct Model;
     name:"shape.model",
-    entities:[Track,Booking,Span],
-    indexes:[Areas],
-    actions:[Edit],
-    producers:[Pocket],
+
+
+
+    declare: [Areas, Track,Booking,Span, Pocket, Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -100,8 +100,8 @@ fn model(disk: &RamDisk, workers: usize, mode: Mode, counts: Arc<Counts>) -> Hom
             }
             let mut answer = rank;
             if rank == 7 {
-                let probe = IndexProbe::overlapping(area).unwrap();
-                for hit in r.earlier().probe::<Areas>(track, &probe)? {
+                let probe = area;
+                for hit in r.earlier().probe::<Areas>(track, probe)? {
                     answer += r.read_field(hit, Span::LABEL)?;
                 }
             }

@@ -10,9 +10,9 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
-use worth_query_decl::{
-    worth_program, BranchAuthorization, FormulaField, IndexProbe, RebacPolicy, Value, WorthProducer,
-};
+use worth_query_decl::lowering::WorthProducer;
+use worth_query_decl::FormulaField;
+use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthProducer};
 use worth_query_host::{Acted, Run, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_relational::ProducerDefect;
@@ -25,7 +25,9 @@ pub struct Audit;
 
 worth_program! {
     pub struct Journal;
-    name:"tasks.journal",entities:[Board,Task],relations:[Next],actions:[Edit],producers:[Audit],
+    name:"tasks.journal",
+
+    declare: [Board,Task, Audit, Edit, Next],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -43,7 +45,7 @@ fn a_lying_marker_is_refused_and_latched() {
             worth_query_open::HomeBuilder::<Journal>::new(RamMedia::new(&disk), config())
                 .bind_producer::<Audit>(move |r, id| {
                     let board = r.read_field(id, Task::BOARD)?;
-                    let probe = IndexProbe::succ([Value::Int(0)]);
+                    let probe = worth_query_decl::lowering::OrderedProbe::succ(0);
                     let mut check = r.scoped::<Missing>();
                     let refused = match kind {
                         0 => check.read_field(id, Task::COST).is_err(),
@@ -51,14 +53,14 @@ fn a_lying_marker_is_refused_and_latched() {
                         2 => check.outgoing::<Next>(id).is_err(),
                         3 | 16 => check.incoming::<Next>(id).is_err(),
                         4 => check.output::<Cost>(id).is_err(),
-                        5 | 15 => check.probe::<ByCost>(board, &probe).is_err(),
+                        5 | 15 => check.probe::<ByCost>(board, probe).is_err(),
                         6 => check.name_of::<Names>(id.id()).is_err(),
                         7 => check.linked_field::<Next, _, _>(id, Task::COST).is_err(),
                         8 => check.earlier().read_field(id, Task::COST).is_err(),
                         9 => check.earlier().output::<Cost>(id).is_err(),
-                        10 => check.earlier().probe::<ByCost>(board, &probe).is_err(),
+                        10 => check.earlier().probe::<ByCost>(board, probe).is_err(),
                         11 => check.departing::<Item>().is_err(),
-                        12 => check.predecessor::<Next, ByCost>(id, &probe).is_err(),
+                        12 => check.predecessor::<Next, ByCost>(id, probe).is_err(),
                         13 => check.dispute_precedence::<Next>(id, id).is_err(),
                         14 => check.reaches::<Chain>(id, id).is_err(),
                         17 => false,

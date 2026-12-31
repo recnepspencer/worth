@@ -7,11 +7,12 @@ that owner; a second implementation is a review blocker. Paths are under
 
 In the 20-package core, `worth-schema` owns declarations and their laws.
 `worth-relational` binds them to tracked reads, extractors and commit checks.
-Import declaration vocabulary, including `EntityId`, `ScopeKey`, `Value`,
-`Timestamp` and `IndexProbe`, from `worth-query-decl`. Use its `InlineBytes<N>`
+Import declaration vocabulary, including `EntityId`, `ScopeKey`, `Timestamp`,
+and typed field/probe declarations, from `worth-query-decl`. Use its `InlineBytes<N>`
 for a field with a declared bound. The runtime facade `worth-query-host`
-provides Home, sessions, drafts and the dynamically sized codec buffer
-`RawBytes` from `worth-value`.
+provides Home, sessions, drafts, typed probe helpers (`OrderedProbe`, `SetProbe`),
+fn-attached pure host attributes (`#[producer]`, `#[recipe]`, `#[approval_case]`,
+`#[admit]`), and the dynamically sized codec buffer `RawBytes` from `worth-value`.
 
 ## 1. Graph traversals and edge scans
 
@@ -79,10 +80,40 @@ inside a derived value also counts as a reference.
   slot, a blocking bound link or a registered name and standing pair.
   The binary codec alone grants no storage authority. A byte scalar is
   admissible, a byte array is opaque.
-- `Label<N>` bounds display text in UTF-8 bytes and supports ordering,
-  search and uniqueness. The ordered index encoding grants no authority
-  to address a child or supply a `WorthKey` part. Producers declare their
+- `Label<N>` is the sole human-prose field type; it bounds display text
+  in UTF-8 bytes and supports BM25 search, postings extractors, and
+  uniqueness, while being excluded from `KeyDomain` (cannot key ordered,
+  interval, or spatial-partition indexes) and granting no authority to
+  address a child or supply a `WorthKey` part. Producers declare their
   display reads with `labels(Row::TITLE)` and cannot address emitted rows.
+- `#[derive(WorthScalar)]` (`worth-macros/src/scalar.rs`) wraps
+  `BoundedString<N>` or `InlineBytes<N>` in a private-field newtype with
+  `name`, optional `max`, and optional `check`. It generates a fallible
+  `new(...)` constructor and read-only `as_str()` / `as_bytes()` accessor,
+  runs `check` on both construction and wire/slot decode, assigns a
+  distinct `TypeFingerprint`, and implements `KeyDomain`.
+- `KeyDomain` (`worth-query-decl/src/probe.rs`, `decl/index.rs`) bounds
+  `IndexKey`, interval probes, and spatial-partition keys to integers,
+  dates, timestamps, fieldless enums, `EntityRef<T>`, `NamedRef<S>`,
+  `Principal`, `SettledRef<R>`, and `WorthScalar` types while excluding
+  raw `BoundedString<N>`, `InlineBytes<N>`, and `Label<N>` (preserving
+  `.keyed()` on `InlineBytes<N>` for extractors).
+- `worth-query-decl/src/program/outputs.rs` refuses any authored
+  `WorthEntity` field or `WorthAction` input that stores a registered
+  `WorthProducer` or `WorthRecipe`'s `#[derive(WorthBinaryValue)]`
+  output struct (including inside `Option` or collections) unless marked
+  `#[worth(snapshot = "reason")]` with a non-empty reason; answer rows,
+  packed parts, emitted rows, primitives, platform types, and enums are
+  exempt. Deriving both `WorthEntity` and `WorthBinaryValue` on one
+  struct fails at compile time via `__SingleWorthRole`, and `Arc<str>`
+  or type-aliased `String` / `Vec<u8>` fields are rejected semantically
+  via `__DerivedFieldMarker::ADMITTED_BINARY`.
+- **Dense-ordinal job boundary.** External compute/physics jobs never
+  receive `NamedRef<S>` or `EntityId` as strings or raw byte arrays
+  (`tools/clippy-worth-app.toml` seals `EntityId::{new, from_le_bytes,
+  to_le_bytes}` and `PersistentNameId::{to_bytes, from_bytes}`). Map
+  typed handles to dense `0..n` `u32` ordinals at dispatch and translate
+  back on admission inside the home.
 
 Call `program.require_relation_coverage::<PurchaseOrder>(Direction::Incoming,
 [Watch::links::<LineOf>()])?` after assembly. The list must cover the exact
@@ -249,7 +280,7 @@ to retained outputs.
 | Aspect rows | `worth-relational/src/view/query.rs::ReadView::aspect_rows` | The rows of one aspect, scanning only its table. |
 | Closed extents | `worth-id/src/extent.rs::closed_extents_meet` | Each low endpoint must be at or below the opposite high endpoint on every axis. Faces, edges, corners and zero-width intervals count. Grid boxes compare integer coordinates after conversion to a common scale. Footprints compare ordered bits after signed-zero normalization, including the scope axis. |
 | Exact probe membership | `worth-schema/src/predicate.rs::IndexQuery::{overlaps, stabs}` | Region reads, ordered edit impacts and disclosed box predicates use the full tagged partition key and exact corners. A stab compares a point with both inclusive ordered endpoints. Subtree covers and publication fences may admit extra candidates, so a same-cell miss can retry a write without becoming an exact hit. |
-| Spatial index | `worth-query-settle/src/schema/predicate.rs::Predicate` and `worth-relational/src/indexes/partitions.rs::IndexSet::answer` | `spatial(area)` uses one coordinate space. For `spatial(floor; area)`, `IndexProbe::overlapping_in(floor, area)` selects a grid by the complete equality key within the requested owner scope. Refine grid candidates against the exact closed box. Both fields must be disclosed. |
+| Spatial index | `worth-query-settle/src/schema/predicate.rs::Predicate` and `worth-relational/src/indexes/partitions.rs::IndexSet::answer` | `spatial(area)` uses one coordinate space (`SpatialBox<D>` directly as probe). For `spatial(floor; area)`, `MyIndex::overlapping_in(floor, area)` (or `(floor, area)`) selects a grid by the complete equality key within the requested owner scope. Refine grid candidates against the exact closed box. Both fields must be disclosed. |
 | Spatial pruning | `worth-ptree/src/spatial/coordinates.rs::Aabb::quantize` and `SpatialIndex::query_with_stats` | Use the same closed cover for postings and probes. Finite binary64 magnitude bits, negated below zero, give ordered ranks with one zero. Each bin covers 2,048 consecutive ranks, including subnormals. The Morton key groups boxes by scale and position. Only disjoint subtree bounds or disjoint bin ranges can reject a box. Count nodes, leaf entries tested and raw candidates separately. Only candidates proceed to disclosure and exact refinement. |
 | Spatial probe diagnostics | `OpsHome::new(&home).diagnostics().settlement_stats::<W>(subject)` | Sample before the edit and call `.since(before)` on the next sample. For each accepted producer evaluation, `probe_candidates` counts the IDs returned by the selected grid before rank, predecessor and exact checks. `probe_hits` counts the rows that pass all three. Both sum across probes. Use `Some(id)` for a subject or `None` for the declaration. Fence rechecks, discarded proposals and pinned reads contribute nothing. `executions` counts callbacks completed for a commit. `preview_executions` counts those completed for a preview, a merge under review, a gesture's frame or a rehearsal, and `attempts` splits both by scope with their declined, stopped, discarded, retried, equal and replayed counts. Each open Home keeps counters of its own, and so does each environment fork of it. `since` refuses samples of two homes, two subjects or two sides of a reset. |
 | Spatial checkpoint roots | `worth-relational/src/indexes/wire.rs::SlotWire`, `indexes/spatial.rs::GridIndex` | The owner directory maps an aspect and owner to a slot. Tag 7 in a slot links a directory of grids keyed by equality bytes. A grid holds one encoding, integer boxes as authored or the bins of binary64 boxes. A box or probe in the other encoding is refused with `worth_ptree::Error::MixedEncoding`, never answered empty. A checkpoint of another manifest fingerprint does not open. Live destinations are process-local and register anew after reopen. |
@@ -535,8 +566,8 @@ previously published bytes on retry.
 | Reviewed actions | `worth-query-host/src/session/mod.rs::Session::act` | `Run::reviewed(shown.head(), ..)` binds a reader and branch position from one authorized view. After admission `Tx::decide_key` resolves a matching or conflicting receipt first. A new request requires the reviewed position at opening and again at publication under the writer lock. |
 | Conditional branch deletion | `worth-query-ops/src/ext/branches_ops.rs::OpsSessionBranchesExt::delete_expected` | Deletes a named branch by ID only while its head token and its `ExpectedSharingToken` (`OpsSessionExt::expected_sharing`, the range stamp of the grants on the branch itself) still match. `worth-relational/src/view/branch_condition.rs::require_branch_unmoved` decides both inside `worth-home/src/noted.rs::Home::delete_branch_expected`, on the root the deletion publishes onto. Deletion by name runs the same reducer without the condition. A grant moves no head, so sharing is its own token and survives the branch's own commits. A protection change moves the generation in the head token. Changes to who belongs to a granted group are not the branch's sharing. Branch IDs are never reused, so a branch that took the name is never reached. |
 | Declared deadlines | `worth-query-decl/src/decl/entity.rs::EntityDecl`, `worth-relational/src/view/fields.rs::ReadView`, `worth-home/src/clock.rs::AuthorityClock` | A branch entity's `valid_until` field feeds the ordered index and the disclosed offer. The verified `deadline_meet` keeps the earliest applicable instant. The writer binds its sample to the WAL record and recovery restores the floor. A wall reading below that floor cannot authorize timed publication. Reads, untimed edits, quote renewals and grant revocations remain available at the clamped time. A current gate without a standing deadline imposes no clock boundary. |
-| Action deadlines | `worth-query-host/src/home/preconditions.rs::Precondition` | `Draft::now` reads the home's clock inside the attempt. `Draft::require(Precondition::Before(deadline))` refuses with `Error::LeaseChanged` once a deadline has passed, then folds it into `Tx::require_before`, the lease deadline `Home::commit_with` and `Session::preview` judge again under the writer lane or preview fence. The earliest deadline wins. A retry opens a fresh transaction, so it reads the clock and arms the deadline again. |
-| Action replies | `worth-query-host/src/write/outcome.rs::Acted` | `Acted::Withheld` means the caller cannot receive the outcome. The edit may already have committed. `executed()` returns `Error::ReleaseUnavailable`. Never retry a fresh action on this signal. |
+| Action deadlines | `worth-query-host/src/home/preconditions.rs::Precondition` | `Draft::now` reads the home's clock inside the attempt. `Draft::require(Precondition::Before(deadline))` refuses with `HOST_LEASE_CHANGED` (`ErrorKind::StalePlan`) once a deadline has passed, then folds it into `Tx::require_before`, the lease deadline `Home::commit_with` and `Session::preview` judge again under the writer lane or preview fence. The earliest deadline wins. A retry opens a fresh transaction, so it reads the clock and arms the deadline again. |
+| Action replies | `worth-query-host/src/write/outcome.rs::Acted` | `Acted::Withheld` means the caller cannot receive the outcome. The edit may already have committed. `executed()` returns `Error::release_unavailable()` (`HOST_RELEASE_UNAVAILABLE`). Never retry a fresh action on this signal. |
 | Action publication stamp | `worth-query-host/src/write/act.rs::Committed` | The writer's durably reserved recovery epoch and the relational receipt's WAL position identify the same publication as the keyed row stamp read by `Home::run_with_key`. |
 | Inspected publication | `worth-query-host/src/write/preview.rs::prepare_preview` | `Home::preview_commit`, or `Home::run_with_key` for a `KeyedRun::staged` run, settles once. `CommitPreview::publish` lands that settlement under `FenceCheck::Preview`. A keyed run's receipt is sealed with it. `CommitPreview` holds the key from decision to publication, so no other run of the key can land in between. A `SignedMergePlan` retains the unspent merge and action. Preparation settles under both policies. Dropping the stage frees the claim. Publication consumes the prepared settlement under the same fence. |
 | Keyed receipts | `worth-relational/src/rows/codec/keyed.rs::KeyedReceiptRow` | Ordinary actions and signed merges contend for the same branch and key. Signed receipts never retire. Splice binds the pending row to the unique attributed merge commit and its stamp, even without effects. |
@@ -614,14 +645,14 @@ previously published bytes on retry.
 | Public face of a program | `worth-query-decl/src/program/face.rs::FaceOf`, `worth-query-host/src/home/face.rs::Home::behind` | `face_of: Whole` in `worth_program!` publishes a crate-private program as another type with the same name, version, parts and authorization, listing only the types others may use. Only the face's own crate can say what it fronts. `behind` hands that crate the same open home, or isolated snapshot, as the private program once `ProgramDecl::installs` finds everything it declares there. `worth_sso::Identity` is such a face, so no other crate can name the identity home's records or the action writing them. |
 
 **Head tokens and S8.** `Session::branch_head` and
-`durable_branch_head` answer the branch head token (home, branch, head
+`OpsSessionExt::durable_branch_head` answer the branch head token (home, branch, head
 commit, movement generation, speculative flag) to any principal holding
 `Enter` on the branch, and refuse one that does not.
-`durable_branch_head` (like `durable_shown`) also refuses a memory-only
-fork or gesture with `Error::SpeculativeBranch`, even to a holder of `Enter`. The token is branch
+`OpsSessionExt::durable_branch_head` (like `OpsSessionExt::durable_shown`) also refuses a memory-only
+fork or gesture with `HOST_SPECULATIVE_BRANCH` (`OpsErrorExt::speculative_cut()`), even to a holder of `Enter`. The token is branch
 metadata outside the row and field disclosure S8 governs: a commit moves it
 even when every row it wrote is one the reader may not see, and
-a new `Session::act(Run::reviewed(..), ..)` request then refuses with `Error::HeadMoved`. What the reader is
+a new `Session::act(Run::reviewed(..), ..)` request then refuses with `HOST_HEAD_MOVED` (`Error::head_moved_branch()`). What the reader is
 disclosed (rows, counts, order, pages, folds) does not move
 (`head_token_disclosure` in `worth-query-host`). A reader that must not learn
 that others commit on a branch must not hold `Enter` on it: give such work a
@@ -665,7 +696,7 @@ the one an absent branch gives, whatever the tokens say.
 | Typed HTTP clients | `worth-http/src/router.rs::WorthHttpRouter::client_contract`, `client/mod.rs::ClientContract::plan` | Capture page and group projections, opt-in `DescribableActionCodec` records and fixed blob mounts before erasure. Validate every mount and target precision before emitting TypeScript, Python or OpenAPI 3.1. POST clients distinguish execution, replay, server problems and local decode failures. |
 | Live client bindings | `worth-http/src/codec.rs::JsonGroupKey`, `client/live.ts`, `client/live.py` | Reuse selected page fields for resets and sparse patches. Encode and describe a group key from its declared scalar. Decode JSON text frames on `/ws` with exact aggregate integers. OpenAPI exposes `x-worth-live`. |
 | Blob client bindings | `worth-http/src/router/media/upload.rs::BlobTarget`, `client/media.ts`, `client/media.py` | Generate raw byte upload, resume and conditional range download helpers for fixed destinations. The server retains row identity, signing key, custody and disclosure checks. |
-| Generated file ownership | `worth-http/src/client/directory.rs::ClientBundle` | Compare actual bytes and the manifest's domain-separated SHA-256 digests from `worth_query_decl::Derivation`. Verify read-only or atomically replace changed files and prune retired generated paths. |
+| Generated file ownership | `worth-http/src/client/directory.rs::ClientBundle` | Compare actual bytes and the manifest's domain-separated SHA-256 digests from `worth_query_ops::Derivation`. Verify read-only or atomically replace changed files and prune retired generated paths. |
 | Development contract feed | `worth-http/src/router/dev_feed.rs::WorthHttpRouter::mount_dev_client_feed` | Explicit per-target opt-in freezes application mounts. Authenticated GETs at two fixed paths per target serve a contract digest, plain SHA-256 file hashes and only listed in-memory bytes. No feed by default. |
 | Post-quantum TLS | `worth-http/src/tls.rs::post_quantum_provider` | Pin X25519MLKEM768 and AES-256-GCM for TLS 1.3. `TlsConfig::post_quantum_only` serves HTTP with it and refuses every other client. `worth-net` uses the same provider on both ends. |
 | Token signing key | `worth-sso/src/keys/signing.rs::HybridSigningKey`, `keys/seeds.rs::Seeds` | Hold one ML-DSA-65 seed and one Ed25519 seed, drawn from `KeyProvider::fill_random`. They leave memory only as a `SecretEnvelope` sealed by `MasterKey` under the `worth.sso.signing` scope. The key id is `Domain::SsoSigningKey` over both public keys. |

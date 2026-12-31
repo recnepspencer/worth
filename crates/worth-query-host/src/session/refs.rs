@@ -3,10 +3,10 @@ use super::{review::MergeState, Approval, ConflictReview, SessionBranches};
 use crate::{home::ApprovalReadiness, ApprovalDigest, BranchId, CommitId, Error, Receipt, Stamp};
 use worth_exec::Work;
 use worth_id::BranchMergePair;
-use worth_query_decl::{
-    lowering::Permanent, Ability, BranchProtection, Declares, Entity, EntityRef, Record, RefOrigin,
-    WorthEntity, WorthRecord,
+use worth_query_decl::lowering::{
+    Declares, Entity, Permanent, Record, RefOrigin, WorthEntity, WorthRecord,
 };
+use worth_query_decl::{Ability, BranchProtection, EntityRef};
 use worth_relational::Sharing;
 
 /// A session-bound ref publication. Only publication can move the target,
@@ -93,7 +93,7 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
     pub fn with_governance_record<R: WorthRecord<Expiry = Permanent>>(
         mut self,
         home: &crate::Home<P>,
-        key: &[worth_query_decl::Value],
+        key: &R::Key,
         update: impl Fn(Option<R>, CommitId) -> Result<Option<R>, Error> + Send + Sync + 'static,
     ) -> Result<Self, Error>
     where
@@ -105,7 +105,8 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
             ));
         }
         let layout = home.core.lowered.home(R::ROW_NAME)?.clone();
-        let hook = worth_query_runtime::governance_record_write(layout, key, update)?;
+        let encoded = R::encode_record_key(key)?;
+        let hook = worth_query_runtime::governance_record_write(layout, &encoded, update)?;
         self.refs = self.refs.with_commit_write(hook);
         Ok(self)
     }

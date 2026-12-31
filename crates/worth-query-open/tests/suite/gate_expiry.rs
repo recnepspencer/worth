@@ -4,10 +4,10 @@ use std::time::Duration;
 use worth_query_ops::OpsReadinessExt;
 
 use super::fixture::{clock, config_at, principal, OWNER};
+use worth_query_decl::lowering::{BranchGateDecl, BranchPolicyDecl, WorthBranchPolicy, WorthGate};
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef,
-    Landing, RebacPolicy, RefMove, Scope, ScopeRows, Timestamp, Violation, WorthAction,
-    WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
+    worth_program, Ability, BranchAuthorization, EntityRef, Landing, RebacPolicy, RefMove, Scope,
+    ScopeRows, Timestamp, Violation, WorthAction, WorthBranch, WorthEntity,
 };
 use worth_query_host::{Acted, Error, PreparedPreview, Run, RunKey, Session, SnapshotRead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
@@ -58,6 +58,14 @@ impl WorthGate for Current {
 
 const CURRENT: BranchGateDecl = BranchGateDecl::of::<Current>();
 pub struct Release;
+impl ::worth_query_decl::__macro::WorthDeclaration for Release {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Release {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("release.policy", &[CURRENT], &[]);
 }
@@ -68,8 +76,10 @@ pub struct Main;
 
 worth_program! {
     pub struct Releases;
-    name: "release", entities: [Waiver], actions: [Edit],
-    branches: [Main], policies: [Release],
+    name: "release",
+
+
+    declare: [Release, Main, Waiver, Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

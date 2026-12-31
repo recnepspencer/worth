@@ -19,8 +19,9 @@ fn current(
     owner: EntityRef<Account>,
     k: i64,
 ) -> Result<(u64, i128), Error> {
-    let answer =
-        w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner, (k,)))?;
+    let answer = w.staged_total::<ByPocket>(
+        &worth_query_decl::lowering::GroupRef::<Pockets>::new(owner, (k,)),
+    )?;
     Ok((answer.count(), answer.sum()))
 }
 
@@ -35,8 +36,11 @@ fn new_owner_and_each_edited_prefix_have_their_own_exact_pair() {
         w.set(row, Allocation::USD_CENTS, 100)?;
         assert_eq!(current(w, owner, 7)?, (1, 100));
         assert_eq!(
-            w.staged_total::<ByMemo>(&worth_query_decl::GroupRef::<Memos>::new(owner, (0,)))?
-                .sum(),
+            w.staged_total::<ByMemo>(&worth_query_decl::lowering::GroupRef::<Memos>::new(
+                owner,
+                (0,)
+            ))?
+            .sum(),
             100
         );
         for (from, to) in [(7, 8), (8, 7)] {
@@ -142,10 +146,9 @@ fn empty_probe_detects_zero_but_ignores_an_adjacent_bucket() {
         let (_, receipt) = teller
             .act(Run::fresh(owner, Relabel {}), |w, _| {
                 counts.push(
-                    w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(
-                        owner,
-                        (7,),
-                    ))?
+                    w.staged_total::<ByPocket>(
+                        &worth_query_decl::lowering::GroupRef::<Pockets>::new(owner, (7,)),
+                    )?
                     .count(),
                 );
                 if counts.len() == 1 {
@@ -227,7 +230,7 @@ fn disclosure_twins_refuse_hidden_and_absent_equally_and_revocation_fences_a_dec
     act::<Relabel, _>(&reader, |w| {
         for id in [gone, hidden] {
             assert!(
-                matches!(w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(id,(7,))), Err(ref __e) if __e.not_found() == Some(id.id()))
+                matches!(w.staged_total::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(id,(7,))), Err(ref __e) if __e.not_found() == Some(id.id()))
             );
         }
         Ok(())

@@ -159,8 +159,9 @@ pub(super) fn check_rows(catalog: &Catalog<'_>) -> Result<(), Error> {
         }
         if let Some((at, index)) = entity.deadline() {
             let timestamp = entity.field_decls().get(usize::from(at)).is_some_and(|f| {
-                f.identity() == <crate::Timestamp as crate::FieldType>::IDENTITY
-                    || f.identity() == <Option<crate::Timestamp> as crate::FieldType>::IDENTITY
+                f.identity() == <crate::Timestamp as crate::field::FieldType>::IDENTITY
+                    || f.identity()
+                        == <Option<crate::Timestamp> as crate::field::FieldType>::IDENTITY
             });
             let ordered = entity.index_decls().iter().any(|i| {
                 i.name() == index
@@ -264,7 +265,7 @@ pub(super) fn check_topological_ranks(catalog: &Catalog<'_>) -> Result<(), Error
             return Err(Error::invalid(name, "only one topological rank per table"));
         }
         if !entity.field_decls().get(field.index()).is_some_and(|f| {
-            f.identity() == <u64 as crate::FieldType>::IDENTITY && !f.is_computed()
+            f.identity() == <u64 as crate::field::FieldType>::IDENTITY && !f.is_computed()
         }) || !parts
             .producers
             .iter()

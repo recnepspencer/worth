@@ -9,9 +9,8 @@
 use worth_authz::{Ability, RowShape};
 use worth_home::ReleaseFence;
 use worth_id::EntityId;
-use worth_query_decl::{
-    lowering::RecordAccess, Declares, Entity, EntityRef, Record, WorthEntity, WorthRecord,
-};
+use worth_query_decl::lowering::{Declares, Entity, Record, WorthEntity, WorthRecord};
+use worth_query_decl::{lowering::RecordAccess, EntityRef};
 use worth_value::Value;
 
 use super::Session;
@@ -24,12 +23,13 @@ impl<P> Session<P> {
     #[inline]
     pub(crate) fn record_inner<R: WorthRecord>(
         &self,
-        key: &[Value],
+        key: &R::Key,
     ) -> Result<Option<DisclosedEntity<R>>, Error>
     where
         P: Declares<Record, R>,
     {
-        self.inner.record::<R>(key)
+        let encoded = R::encode_record_key(key)?;
+        self.inner.record::<R>(&encoded)
     }
 
     #[inline]

@@ -76,9 +76,9 @@ fn a_decoded_citation_cannot_reveal_an_answer_hidden_from_the_reviewer() {
         limit: None,
         ..r.input
     };
-    reader.plan_action(r.row.id(), visible).unwrap();
+    reader.plan_action(r.row, visible).unwrap();
     assert!(matches!(
-        reader.plan_action(r.row.id(), r.input),
+        reader.plan_action(r.row, r.input),
         Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound));
     assert!(reader.branches().approve(r.plan.proposal()).is_err());
     assert!(!r.progress(&r.plan).met());

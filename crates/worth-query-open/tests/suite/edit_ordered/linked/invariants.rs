@@ -2,10 +2,10 @@
 use super::super::super::fixture::{grant, EDITED_ELSEWHERE};
 use super::*;
 use std::sync::{Arc, Mutex};
-use worth_query_decl::{
-    ChangedKey, Follow, RuleDecl, Scope, ScopeRows, Violation, WorthBoundInvariant, WorthInvariant,
-    WorthRule,
+use worth_query_decl::lowering::{
+    ChangedKey, Follow, RuleDecl, WorthBoundInvariant, WorthInvariant, WorthRule,
 };
+use worth_query_decl::{Scope, ScopeRows, Violation};
 use worth_query_host::GrantTarget;
 use worth_query_host::SnapshotRead;
 use worth_query_ops::OpsCommittedExt;
@@ -14,6 +14,14 @@ mod merges;
 
 /// A linked entry can only be retired if another entry covers its old box.
 pub struct Coverage;
+impl ::worth_query_decl::__macro::WorthDeclaration for Coverage {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for Coverage {
     const NAME: &'static str = "records.retirement";
     type Entity = Entry;
@@ -27,8 +35,8 @@ impl WorthInvariant for Coverage {
                 .before()?
                 .ok_or_else(|| Violation::new("missing prior"))?;
             if !rows.sources_before::<Link>(row.id())?.is_empty() {
-                let old = IndexProbe::overlapping(prior.get(Entry::AREA)?)?;
-                let hits = rows.probe::<ByArea>(&old)?;
+                let old = prior.get(Entry::AREA)?;
+                let hits = rows.probe::<ByArea>(old)?;
                 if hits.is_empty() || hits.iter().any(|(id, _)| *id == row.id()) {
                     return Err(Violation::new("missing replacement"));
                 }
@@ -48,14 +56,24 @@ impl WorthBoundInvariant for Inspect {
         Scope::changed()
     }
 }
+impl ::worth_query_decl::__macro::WorthDeclaration for Inspect {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthRule for Inspect {
     const RULE: RuleDecl = RuleDecl::bound_invariant::<Inspect>();
 }
 
 worth_program! {
     pub struct Checked;
-    name: "checked", entities: [Book,Entry], relations: [Link],
-    indexes: [ByArea,ByTag,BySpan], rules: [Coverage,Inspect], actions: [Change],
+    name: "checked",
+
+
+    declare: [Coverage,Inspect, ByArea,ByTag,BySpan, Book,Entry, Change, Link],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -109,25 +127,22 @@ fn deletion_only_checks_require_a_surviving_replacement_and_recover_prior_links(
             .find(|row| row.exists() && row.get(Entry::NUMBER) == Ok(5))
             .unwrap();
         assert!(added.before()?.is_none());
-        let region = IndexProbe::overlapping(area(7))?;
-        let hits = rows.probe_owned::<ByArea>(book, &region)?;
+        let region = area(7);
+        let hits = rows.probe_owned::<ByArea>(book, region)?;
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].0, added.id());
         assert_eq!(hits[0].1.end, 20);
         assert_eq!(
-            rows.probe::<ByTag>(&IndexProbe::Exact(Value::Int(7)))?
+            rows.probe::<ByTag>(worth_query_ops::SetProbe::Exact(7))?
                 .len(),
             0
         );
         assert_eq!(
-            rows.probe::<ByTag>(&IndexProbe::Range(Value::Int(4), Value::Int(8)))?
+            rows.probe::<ByTag>(worth_query_ops::SetProbe::Range(4, 8))?
                 .len(),
             1
         );
-        assert_eq!(
-            rows.probe::<BySpan>(&IndexProbe::Stab(Value::Int(19)))?[0].0,
-            added.id()
-        );
+        assert_eq!(rows.probe::<BySpan>(19)?[0].0, added.id());
         log.lock().unwrap().push(rows.lookup_work()?);
         Ok(())
     });
@@ -154,7 +169,9 @@ fn deletion_only_checks_require_a_surviving_replacement_and_recover_prior_links(
 fn swallowing_an_unsupported_predicate_cannot_authorize_the_attempt() {
     let home = checked(&RamDisk::new(), |rows| {
         assert!(matches!(
-            rows.probe::<ByArea>(&IndexProbe::Exact(Value::Int(4))),
+            rows.probe::<super::neighbors::Position>(worth_query_ops::OrderedProbe::pred((
+                true, 4, 0
+            ))),
             Err(worth_query_decl::Error::InvalidDeclaration { .. })
         ));
         Ok(())
@@ -190,8 +207,8 @@ fn twins(race: bool) {
         let log = Arc::clone(&seen);
         let home = checked(&RamDisk::new(), move |rows| {
             for row in rows.iter().filter(|r| r.get(Entry::END) == Ok(40)) {
-                let q = IndexProbe::overlapping(area(7))?;
-                let hits = rows.probe::<ByArea>(&q)?;
+                let q = area(7);
+                let hits = rows.probe::<ByArea>(q)?;
                 let prior = rows.targets_before::<Link>(row.id())?;
                 let reached = row.reached(worth_query_decl::FollowPath::targets::<Link>())?;
                 log.lock().unwrap().push((
@@ -242,11 +259,10 @@ fn twins(race: bool) {
                 d.edit_ordered(
                     &[()],
                     |v, _| {
-                        let q = IndexProbe::overlapping(area(7))?;
-                        let hits = v.probe::<ByArea>(&q)?;
+                        let q = area(7);
+                        let hits = v.probe::<ByArea>(q)?;
                         let walk = v.neighbors::<Link>(id, 0)?;
-                        let refused =
-                            matches!(v.probe::<BySpan>(&q), Err(ref e) if e.code() == "HOST_UNSUPPORTED");
+                        let refused = v.probe::<BySpan>(7)?.is_empty();
                         Ok::<_, Error>((
                             hits.len(),
                             walk.truncated(),
@@ -273,7 +289,7 @@ fn twins(race: bool) {
             .and_then(Acted::executed)
             .unwrap();
         assert_eq!(receipt.attempts(), 1);
-        assert_eq!(observed, [(0, false, true, 2)]);
+        assert_eq!(observed, [(0, false, true, 3)]);
         assert_eq!(*seen.lock().unwrap(), [(0, 0, 0, 2)]);
     }
 }
@@ -292,7 +308,7 @@ fn an_invariant_visits_only_the_changed_record_and_exact_old_and_new_hits() {
                     };
                     let mut neighbors = Vec::new();
                     for region in [before.get(Entry::AREA)?, row.get(Entry::AREA)?] {
-                        for (id, hit) in rows.probe::<ByArea>(&IndexProbe::overlapping(region)?)? {
+                        for (id, hit) in rows.probe::<ByArea>(region)? {
                             if id != row.id() {
                                 neighbors.push(hit.number);
                             }
@@ -346,7 +362,7 @@ fn a_phantom_between_open_and_seal_retries_the_invariant_on_the_winning_head() {
     let log = Arc::clone(&answers);
     let home = checked(&RamDisk::new(), move |rows| {
         if rows.iter().any(|r| r.get(Entry::END) == Ok(40)) {
-            let hits = rows.probe::<ByArea>(&IndexProbe::overlapping(area(7))?)?;
+            let hits = rows.probe::<ByArea>(area(7))?;
             log.lock().unwrap().push((hits.len(), rows.lookup_work()?));
             if !hits.is_empty() {
                 return Err(Violation::new("occupied"));

@@ -1,5 +1,6 @@
 use std::sync::Arc;
-use worth_query_decl::{lowering::FieldId, lowering::IndexDecl, lowering::LinkedInput, Read};
+use worth_query_decl::lowering::Read;
+use worth_query_decl::{lowering::FieldId, lowering::IndexDecl, lowering::LinkedInput};
 
 type Name = &'static str;
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]

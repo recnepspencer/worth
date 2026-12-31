@@ -2,7 +2,7 @@
 
 ## Installed questions
 
-Derive `WorthRecipe` and list it in `recipes:`. Declare its typed question,
+Derive `WorthRecipe` (or attach `#[worth_query_host::recipe]`) and list it in `declare:`. Declare its typed question,
 output, direct reads and child recipes. A custom question derives
 `WorthQuestion` and `WorthBinaryValue`. It includes every variable input in its binary
 encoding (at most 4,096 bytes). With `#[worth(subject = item)]`, `about()` returns the id
@@ -19,14 +19,14 @@ use worth_query_ops::PinnedSnapshotOpsExt;
 pub struct Price;
 
 let (home, _) = builder.bind_recipe::<Price>(|c, item| {
-    Ok(c.field(*item, Item::CENTS)?.present().ok_or(Error::NotFound(item.id()))?)
+    Ok(c.field(*item, Item::CENTS)?.present().ok_or_else(|| Error::not_found_entity(item.id()))?)
 }).open()?;
 let pin = home.session(reader)?.pin()?;
 let price = pin.with_job(|job| job.ask::<Price>(&item))?;
 ```
 
 Register exactly one implementation per declared question. Opening a home
-with a missing or duplicate implementation returns `Error::RecipeBinding`.
+with a missing or duplicate implementation returns `HOST_RECIPE_BINDING`.
 Bump the producer version when the implementation, inputs or meaning changes.
 The recipe must derive its answer from the question and the reads through
 `Confined`. A clock, mutable capture or another snapshot would make reuse

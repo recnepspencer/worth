@@ -29,10 +29,12 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
+use worth_query_decl::lowering::{
+    ChangedKey, RuleChanges, RuleDecl, Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthRule,
+};
 use worth_query_decl::{
-    worth_program, BlobField, BranchAuthorization, ChangedKey, RebacPolicy, RuleChanges, RuleDecl,
-    Scope, ScopeRows, Violation, Watch, WorthAction, WorthBoundChangeRule, WorthBoundInvariant,
-    WorthEntity, WorthProducer, WorthRule,
+    worth_program, BlobField, BranchAuthorization, RebacPolicy, Scope, ScopeRows, Violation,
+    WorthAction, WorthEntity, WorthProducer,
 };
 use worth_query_host::{Acted, Draft, Error, Home, PreviewSnapshot, Run, Session, StagedBlobId};
 use worth_query_open::{CursorKey, DirectoryMode, HomeBuilder, HomeConfig, RamDisk, RamMedia};
@@ -76,6 +78,14 @@ impl WorthBoundChangeRule for Kinds {
     const WATCH: &'static [Watch] = &[Watch::rows::<Sheet>()];
 }
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Kinds {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthRule for Kinds {
     const RULE: RuleDecl = RuleDecl::bound_changes::<Kinds>();
 }
@@ -92,6 +102,14 @@ impl WorthBoundInvariant for Budget {
     }
 }
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Budget {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthRule for Budget {
     const RULE: RuleDecl = RuleDecl::bound_invariant::<Budget>();
 }
@@ -100,10 +118,10 @@ worth_program! {
     pub struct Sheets;
     name: "sheet.program",
     version: 1,
-    entities: [Sheet],
-    rules: [Kinds, Budget],
-    actions: [Draw],
-    producers: [Render],
+
+
+
+    declare: [Kinds, Budget, Sheet, Render, Draw],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

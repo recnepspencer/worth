@@ -15,11 +15,11 @@ use std::sync::Arc;
 use worth_authz::Ability;
 use worth_home::Occurrence;
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_query_decl::{
-    lowering::ActionDecl, lowering::FieldId, lowering::ProducerDecl, Approves, Declares, Entity,
-    EntityRef, FieldRef, FieldType, Producer, Record, WorthEntity, WorthProgram, WorthRecipe,
-    WorthRecord,
+use worth_query_decl::lowering::{
+    Action, ActionDecl, Approves, Declares, Entity, FieldId, FieldRef, FieldType, Latest, Producer,
+    ProducerDecl, Record, WorthAction, WorthEntity, WorthRecipe, WorthRecord,
 };
+use worth_query_decl::{EntityRef, WorthProgram};
 use worth_query_runtime::{
     CaseCallback, CaseProducer, CommitLogPage, Core, Demanded, FamilyInspector, Fenced, Pinned,
     ProducerStats, Recipe, Recipes, RecordWatchPoller, RuntimeCaseBuilder, RuntimeGovernanceTx,
@@ -29,7 +29,6 @@ use worth_query_runtime::{
 use worth_relational::{
     CausalBudget, DerivedCauseTree, EffectQuestion, ImpactReport, Reader, Tx, WatchFootprint,
 };
-use worth_value::Value;
 
 use crate::home::{GovernanceTx, Home};
 use crate::read::{Confined, PinnedSnapshot};
@@ -138,13 +137,10 @@ impl<P: 'static, A: Approves> RuntimeCaseBuilder<P, A> for Home<P> {
                 posture: view.posture()?.into(),
                 view: view.with_deadlines(None),
             };
-            PinnedSnapshot::<P>::side(core, fenced, view.audience().into()).evaluate_case(
-                decl,
-                action,
-                slots,
-                seal,
-                |reads, id| produce.call(reads, id, &input),
-            )
+            PinnedSnapshot::<P>::side(core, fenced, view.audience().into())
+                .evaluate_case::<A::Case>(decl, action, slots, seal, |reads, subject| {
+                    produce.call(reads, subject, &input)
+                })
         })
     }
 }
@@ -209,7 +205,7 @@ impl<P> RuntimeSession<P> for Session<P> {
     fn runtime_watch_record<R: WorthRecord>(
         &self,
         core: &Arc<Core>,
-        key: &[Value],
+        key: &R::Key,
         wake: Box<dyn Fn() + Send + Sync>,
     ) -> Result<RecordWatchPoller, Error>
     where
@@ -222,7 +218,8 @@ impl<P> RuntimeSession<P> for Session<P> {
             ));
         }
         let mut cursor = self.inner.changes()?.cursor;
-        let record = worth_query_runtime::record_of(core, R::ROW_NAME, key)?;
+        let encoded = R::encode_record_key(key)?;
+        let record = worth_query_runtime::record_of(core, R::ROW_NAME, &encoded)?;
         let footprint = WatchFootprint::new().home_record(record);
         cursor.narrow(footprint)?;
         cursor.rouse(wake)?;
@@ -318,14 +315,14 @@ impl<P, const WRITE: bool> RuntimeGovernanceTx<P, WRITE> for GovernanceTx<'_, P,
         Ok(())
     }
 
-    fn runtime_schedule_as<S: worth_query_decl::WorthAction<Basis = worth_query_decl::Latest>>(
+    fn runtime_schedule_as<S: WorthAction<Basis = Latest>>(
         &mut self,
         actor: EntityId,
         name: &[u8],
         temporal: worth_signal::Temporal,
     ) -> Result<EntityId, Error>
     where
-        P: WorthProgram + Declares<worth_query_decl::Action, S>,
+        P: WorthProgram + Declares<Action, S>,
     {
         worth_query_runtime::schedulable(&S::ACTION)?;
         let schedule = worth_query_runtime::schedule_id(name);

@@ -1,5 +1,13 @@
 error: expected on_broken = ask | block(Gate) | clear, standing = field requires `standing`
- --> tests/suite/ui/named_without_standing.rs:6:5
+ --> tests/suite/ui/named_without_standing.rs:7:5
   |
-6 |     #[worth(on_broken = ask)]
+7 |     #[worth(on_broken = ask)]
   |     ^
+
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/named_without_standing.rs:2:52
+  |
+2 | use worth_query_decl::lowering::{PersistentNameId, WorthEntity};
+  |                                                    ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

@@ -10,9 +10,10 @@ use worth_jobs::{
     AdmissionMode, Error, FamilyLimits, JobAuthority, JobHost, JobLeaseToken, JobLimits,
     JobOptions, JobStatus, Parts, ReadPin, WorthJob,
 };
+use worth_query_decl::lowering::{FamilyAnswer, PartLayout};
 use worth_query_decl::{
-    BlobField, EntityRef, EvidenceRef, FamilyAnswer, PartLayout, ProducerRefusal, PurposeId,
-    Timestamp, WorthEntity, WorthQuery, WorthRecipe,
+    BlobField, EntityRef, EvidenceRef, ProducerRefusal, PurposeId, Timestamp, WorthEntity,
+    WorthQuery, WorthRecipe,
 };
 use worth_query_host::{Confined, HomeId, PinnedSnapshot, Run, SnapshotRead, Standing};
 use worth_query_open::{
@@ -46,8 +47,10 @@ impl Grid {
     pub(crate) fn evaluate(
         reads: &Confined<'_, Desk, Self>,
         model: &EntityRef<Model>,
-    ) -> Result<u32, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
-    {
+    ) -> Result<
+        u32,
+        worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
+    > {
         let model = *model;
         let count = reads.field(model, Model::COUNT)?.present();
         count

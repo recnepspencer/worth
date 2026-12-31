@@ -3,22 +3,22 @@ use crate::suite::one_job::{runs, AskOnce};
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="s8hist.visible", question=EntityRef<Node>, output=u64, reads(Node::LABEL))]
+#[worth(name="s8hist.visible", question=EntityRef<Node>, output=u64, reads(Node::LABEL), memo = none)]
 pub struct Visible;
 
 worth_program! {
     pub struct Paths;
     name: "s8hist.paths",
-    entities: [Node],
-    relations: [Parent, Conflict],
-    actions: [Mutate],
-    recipes: [Visible],
+
+
+
+    declare: [Node, Mutate, Visible, Parent, Conflict],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new()
             .path(PathRule::allow(Rights::of(&[Ability::Read]))
-                .hop(Hop::out(Parent::RELATION.kind()))
-                .hop(Hop::out(Parent::RELATION.kind())))
-            .deny_on_relation(Conflict::RELATION.kind(), Rights::of(&[Ability::Read]))
+                .hop(Hop::out::<Parent>())
+                .hop(Hop::out::<Parent>()))
+            .deny_on_relation::<Conflict>(Rights::of(&[Ability::Read]))
     ),
 }
 

@@ -2,10 +2,8 @@
 //! the trait itself, not at another entry's place, not at that of a rule
 //! no other crate can name.
 
-use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, Declares, Entity, __macro::ListedIn, __macro::Place, RebacPolicy,
-    Rule, Scope, ScopeRows, Violation, WorthInvariant, WorthEntity,
-};
+use worth_query_decl::{worth_program, BranchAuthorization, __macro::ListedIn, __macro::Place, RebacPolicy, Scope, ScopeRows, Violation, WorthEntity};
+use worth_query_decl::lowering::{ChangedKey, Declares, Entity, Rule, WorthInvariant, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "cell.body")]
@@ -32,8 +30,10 @@ mod private {
 worth_program! {
     pub struct Cells;
     name: "cells",
-    entities: [Body],
-    rules: [Installed, private::Concealed],
+
+
+
+    declare: [Installed, private::Concealed, Body],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

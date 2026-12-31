@@ -1,10 +1,8 @@
 //! `Note` is listed only among the actions. It also implements
 //! `WorthEntity` by hand, standing in for `Posted`, but a listing as an
 //! action declares no entity, so no entity operation accepts it.
-use worth_query_decl::{
-    worth_program, BranchAuthorization, lowering::DisclosedField, EntityDecl, EntityRef, Error, lowering::Openness,
-    RebacPolicy, WorthAction, WorthEntity,
-};
+use worth_query_decl::{worth_program, BranchAuthorization, lowering::DisclosedField, EntityRef, Error, lowering::Openness, RebacPolicy, WorthAction, WorthEntity};
+use worth_query_decl::lowering::{EntityDecl, WorthAction, WorthEntity};
 use worth_query_host::PinnedSnapshot;
 
 #[derive(WorthEntity)]
@@ -33,8 +31,9 @@ impl WorthEntity for Note {
 worth_program! {
     pub struct Board;
     name: "fence.board",
-    entities: [Posted],
-    actions: [Note],
+
+
+    declare: [Posted, Note],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

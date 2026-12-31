@@ -1,13 +1,13 @@
 error[E0277]: the trait bound `Empty: worth_query_decl::program::listed::sealed::Has<Model>` is not satisfied
- --> tests/suite/ui/part_claimed_by_hand.rs:6:26
+ --> tests/suite/ui/part_claimed_by_hand.rs:7:26
   |
-6 | impl Contains<Model> for Empty {}
+7 | impl Contains<Model> for Empty {}
   |                          ^^^^^ unsatisfied trait bound
   |
 help: the trait `worth_query_decl::__macro::PartAt<Model>` is not implemented for `Empty`
- --> tests/suite/ui/part_claimed_by_hand.rs:4:1
+ --> tests/suite/ui/part_claimed_by_hand.rs:5:1
   |
-4 | worth_part! { pub struct Empty; }
+5 | worth_part! { pub struct Empty; }
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   = note: required for `Empty` to implement `worth_query_decl::program::listed::sealed::Has<Model>`
 note: required by a bound in `Contains`
@@ -21,9 +21,9 @@ note: required by a bound in `Contains`
   = note: this error originates in the macro `worth_part` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<(((Member<Empty>,),),) as Lookup<Place<0, 0, 0>>>::Entry == Member<Model>`
- --> tests/suite/ui/part_claimed_by_hand.rs:6:26
+ --> tests/suite/ui/part_claimed_by_hand.rs:7:26
   |
-6 | impl Contains<Model> for Empty {}
+7 | impl Contains<Model> for Empty {}
   |                          ^^^^^ expected `Member<Model>`, found `Member<Empty>`
   |
   = note: expected struct `Member<Model>`

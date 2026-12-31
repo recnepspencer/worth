@@ -1,4 +1,5 @@
 use worth_query_decl::*;
+use worth_query_decl::lowering::*;
 
 type Handle = EntityId;
 

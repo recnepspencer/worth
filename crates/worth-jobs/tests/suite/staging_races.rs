@@ -7,10 +7,10 @@ use std::cell::Cell;
 use worth_query_ops::OpsSessionExt;
 
 use worth_jobs::{Error, JobAdmission, JobStatus, WorthJob};
-use worth_query_decl::{
-    Ability, ApprovalRule, ApprovalTrigger, BranchPolicyDecl, BranchProtection, Declares, Effect,
-    QuorumExpr, WorthBranchPolicy,
+use worth_query_decl::lowering::{
+    ApprovalRule, ApprovalTrigger, BranchPolicyDecl, Declares, Effect, WorthBranchPolicy,
 };
+use worth_query_decl::{Ability, BranchProtection, QuorumExpr};
 use worth_query_host::{GrantTarget, MAIN};
 
 use super::staging_world::{request, Extract, Import, Staging, BULK, QUORATE};
@@ -350,6 +350,14 @@ const VOTE: QuorumExpr = QuorumExpr::AtLeast {
 };
 
 pub struct Conditional;
+impl ::worth_query_decl::__macro::WorthDeclaration for Conditional {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Conditional {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
         "desk.conditional",
@@ -363,6 +371,14 @@ impl WorthBranchPolicy for Conditional {
 }
 
 pub struct OptionalVote;
+impl ::worth_query_decl::__macro::WorthDeclaration for OptionalVote {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for OptionalVote {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
         "desk.optional",
@@ -376,6 +392,14 @@ impl WorthBranchPolicy for OptionalVote {
 }
 
 pub struct Reviewed;
+impl ::worth_query_decl::__macro::WorthDeclaration for Reviewed {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Reviewed {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
         "desk.reviewed",

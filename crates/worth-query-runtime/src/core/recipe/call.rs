@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use worth_exec::{ExecutionStop, Work};
 use worth_id::RefusalKind;
-use worth_query_decl::NoRefusal;
+use worth_query_decl::lowering::NoRefusal;
 use worth_value::Value;
 
 use super::{Evidence, Question};

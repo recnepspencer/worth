@@ -50,10 +50,9 @@ pub struct Lay {}
 worth_program! {
     pub struct Planing;
     name: "planing.core",
-    entities: [Bench, Plank, Shaving],
-    actions: [Lay],
-    producers: [Measure, Plane],
-    naming: [Shavings],
+
+
+    declare: [Bench, Plank, Shaving, Measure, Plane, Lay, Shavings],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

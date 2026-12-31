@@ -1,7 +1,5 @@
-use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, ExactSum, FoldLaw, RebacPolicy, WorthAction,
-    WorthFold, WorthEntity,
-};
+use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, ExactSum, RebacPolicy, WorthAction, WorthFold, WorthEntity};
+use worth_query_decl::lowering::{FoldLaw, WorthAction, WorthFold, WorthEntity};
 use worth_query_host::Confined;
 
 #[derive(WorthEntity)]
@@ -33,7 +31,9 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Frame;
-    name: "frame", entities: [Part], relations: [Holds], folds: [Weight], actions: [Edit], recipes: [Loose],
+    name: "frame",
+
+    declare: [Part, Edit, Weight, Loose, Holds],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

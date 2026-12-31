@@ -7,7 +7,9 @@ use std::marker::PhantomData;
 use worth_id::TableId;
 
 use super::rows::{Row, ScopeRows};
-use crate::{decl::EntityDecl, Error, WorthEntity, WorthRelation};
+use crate::decl::WorthEntity;
+use crate::decl::WorthRelation;
+use crate::{decl::EntityDecl, Error};
 
 pub use worth_value::{EdgeDirection, MAX_FOLLOW_HOPS};
 /// One hop of a followed path as a program lists it: the relation's
@@ -135,8 +137,8 @@ impl FollowDecl {
 /// per declared relation. Each hop joins the entity the path stands on to
 /// the next, so a hop from the wrong entity does not compile; assembly
 /// refuses a path past [`MAX_FOLLOW_HOPS`] hops. List it in
-/// [`WorthInvariant::FOLLOWS`](crate::WorthInvariant::FOLLOWS) or
-/// [`WorthGate::FOLLOWS`](crate::WorthGate::FOLLOWS) as
+/// [`WorthInvariant::FOLLOWS`](crate::invariant::WorthInvariant::FOLLOWS) or
+/// [`WorthGate::FOLLOWS`](crate::invariant::WorthGate::FOLLOWS) as
 /// [`FollowPath::follow`]; an invariant reads it with [`Row::reached`], a
 /// gate with [`Row::projected`].
 pub struct FollowPath<E, N> {
@@ -204,7 +206,7 @@ impl<E, N> fmt::Debug for FollowPath<E, N> {
 }
 
 /// A path an invariant over rows of `E` reads along, listed in
-/// [`WorthInvariant::FOLLOWS`](crate::WorthInvariant::FOLLOWS).
+/// [`WorthInvariant::FOLLOWS`](crate::invariant::WorthInvariant::FOLLOWS).
 ///
 /// [`FollowPath::targets`] admits only a relation whose `From` is `E`, and
 /// [`FollowPath::sources`] only one whose `To` is `E`, so a rule cannot follow

@@ -1,15 +1,14 @@
 use super::*;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(
-    name = "fund.blotter",
-    question = EntityRef<Trade>,
-    output = i64,
-    reads(Trade::VALUE_CENTS),
-    memo(Trade::VALUE_CENTS),
-    refusal = RiskRefusal
-)]
-pub struct Blotter;
+#[worth_query_host::recipe(name = "fund.blotter", reads(Trade::VALUE_CENTS))]
+pub fn blotter(
+    r: &Confined<'_, FundProgram, Blotter>,
+    t: &EntityRef<Trade>,
+) -> Result<i64, Demanded<RiskRefusal>> {
+    r.output::<crate::TradeSettle>(*t)?
+        .ok_or(Refused(RiskRefusal::Missing))
+}
+
 pub fn preview_trade(
     s: &Session<FundProgram>,
     trade: EntityRef<Trade>,
@@ -29,7 +28,7 @@ pub fn stage_trade(
 ) -> Result<WorkspaceGesture<FundProgram>, Error> {
     let gesture = s.begin_gesture()?;
     gesture
-        .act(Run::fresh(trade, TradeOrder {}), |d, _| {
+        .act(Run::fresh(trade, TradeOrder), |d, _| {
             d.set(trade, Trade::VALUE_CENTS, value)
         })?
         .executed()?;
@@ -40,7 +39,7 @@ pub fn stage_trade(
 /// can leave this object. Poll again after a superseded offer.
 pub struct ReadinessDisplay {
     display: LiveDisplay<FundProgram>,
-    question: DisplayQuestion<FundReadinessQuestion>,
+    question: DisplayQuestion<FundProgram, FundReadinessQuestion>,
     portfolio: EntityRef<Portfolio>,
 }
 impl ReadinessDisplay {

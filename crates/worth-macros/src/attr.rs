@@ -177,6 +177,30 @@ impl Attrs {
         self.span
     }
 
+    pub(crate) fn into_tokens(self) -> proc_macro2::TokenStream {
+        use quote::quote;
+        fn render(entry: &Entry) -> proc_macro2::TokenStream {
+            let path = &entry.path;
+            match &entry.value {
+                Value::Flag => quote!(#path),
+                Value::Str(s) => quote!(#path = #s),
+                Value::Int(i) => quote!(#path = #i),
+                Value::Float(f) => quote!(#path = #f),
+                Value::Path(p) => quote!(#path = #p),
+                Value::Call(p) => quote!(#path = #p()),
+                Value::Paths(ps) => quote!(#path = [#(#ps),*]),
+                Value::Partitioned(a, b) => quote!(#path(#a; #b)),
+                Value::GlobalBarrier(s) => quote!(#path = global(#s)),
+                Value::List(items) => {
+                    let rendered: Vec<_> = items.iter().map(render).collect();
+                    quote!(#path(#(#rendered),*))
+                }
+            }
+        }
+        let parts: Vec<_> = self.entries.iter().map(render).collect();
+        quote!(#(#parts),*)
+    }
+
     /// Removes and returns the single entry `key`, refusing a repeat.
     pub(crate) fn take(&mut self, key: &str) -> Result<Option<Entry>> {
         let mut taken = self.take_all(key).into_iter();

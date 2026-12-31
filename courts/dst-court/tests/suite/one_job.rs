@@ -1,5 +1,6 @@
 //! Demand an installed, infallible question at the held revision.
-use worth_query_decl::{Answer, Declares, NoRefusal, Producer, WorthRecipe};
+use worth_query_decl::lowering::{Declares, NoRefusal, Producer, WorthRecipe};
+use worth_query_decl::Answer;
 use worth_query_host::{Error, PinnedSnapshot};
 use worth_query_ops::PinnedSnapshotOpsExt;
 

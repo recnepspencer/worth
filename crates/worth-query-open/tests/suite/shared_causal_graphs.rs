@@ -47,9 +47,10 @@ pub struct Edit {}
 worth_program! {
     pub struct Press;
     name: "press.core",
-    entities: [Plate, Hole],
-    actions: [Edit],
-    producers: [Weigh],
+
+
+
+    declare: [Plate, Hole, Weigh, Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

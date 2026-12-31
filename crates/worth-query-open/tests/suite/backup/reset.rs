@@ -20,8 +20,9 @@ pub struct Item {
 worth_program! {
     pub struct Catalog;
     name: "reset",
-    entities: [Item],
-    abilities: [Operations],
+
+
+    declare: [Item, Operations],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

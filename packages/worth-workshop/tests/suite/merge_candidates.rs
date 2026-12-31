@@ -1,7 +1,7 @@
 //! Inspect a Workshop order before landing, including its settled line total.
 
 use std::sync::Arc;
-use worth_query_decl::{Ability, BoundedString, Principal, Rights, Timestamp};
+use worth_query_decl::{Ability, Label, Principal, Rights, Timestamp};
 use worth_query_host::{
     Acted, BranchId, Error, Grant, GrantTarget, Home, HomeId, RefusalKind, Run, Session, Side,
     SnapshotRead, MAIN,
@@ -12,7 +12,7 @@ use worth_query_open::{
 };
 use worth_workshop::{
     line_key, line_ref, line_scope, order_key, order_ref, order_scope, workshop_home, AcceptPrice,
-    DraftOrder, PoLine, PoLines, PurchaseOrder, Workshop,
+    DraftOrder, PoLine, PoLines, PurchaseOrder, Sku, Workshop,
 };
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -73,12 +73,12 @@ pub(super) fn draft(actor: &Session<Workshop>) -> Test {
                 PurchaseOrder {
                     number: 1,
                     buyer: Principal::new(who),
-                    supplier: BoundedString::new("Acme")?,
+                    supplier: Label::new("Acme")?,
                     erp_status: 0,
                     shipment: 0,
                     shipment_seq: 0,
                     budget_cents: 500,
-                    internal_note: BoundedString::new("stock")?,
+                    internal_note: Label::new("stock")?,
                 },
             )?;
             d.in_scope(line_scope());
@@ -89,7 +89,7 @@ pub(super) fn draft(actor: &Session<Workshop>) -> Test {
                         po,
                         number: 1,
                         line,
-                        sku: BoundedString::new("washer")?,
+                        sku: Sku::new("washer")?,
                         quantity: 1,
                         unit_price_cents: 10,
                         approved_unit_price_cents: 10,

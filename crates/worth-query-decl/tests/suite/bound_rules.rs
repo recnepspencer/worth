@@ -3,11 +3,14 @@
 //! made for. Its refusals read exactly as a declared rule's do.
 
 use super::no_lookups;
+use worth_query_decl::lowering::{
+    ChangedKey, InvariantScope, RuleDecl, Value, Watch, WorthBoundChangeRule, WorthBoundInvariant,
+    WorthEntity, WorthInvariant, WorthRule,
+};
 use worth_query_decl::{
     lowering::ChangedRow, lowering::CheckReads, lowering::RuleBinding, lowering::StoredRow,
-    worth_program, BranchAuthorization, ChangedKey, EntityId, Error, InvariantScope, ProgramDecl,
-    RebacPolicy, RuleDecl, Scope, ScopeKey, ScopeRows, Value, Violation, Watch,
-    WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthInvariant, WorthRule,
+    worth_program, BranchAuthorization, EntityId, Error, ProgramDecl, RebacPolicy, Scope, ScopeKey,
+    ScopeRows, Violation, WorthEntity,
 };
 
 #[derive(WorthEntity)]
@@ -52,6 +55,14 @@ impl WorthBoundInvariant for BoundLoad {
     }
 }
 
+impl ::worth_query_decl::__macro::WorthDeclaration for BoundLoad {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthRule for BoundLoad {
     const RULE: RuleDecl = RuleDecl::bound_invariant::<BoundLoad>();
 }
@@ -59,6 +70,14 @@ impl WorthRule for BoundLoad {
 /// The same rule with its limit of 10 declared.
 pub struct DeclaredLoad;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for DeclaredLoad {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for DeclaredLoad {
     const NAME: &'static str = "dock.load";
     type Entity = Slot;
@@ -97,6 +116,14 @@ impl WorthBoundInvariant for TwinLoad {
     }
 }
 
+impl ::worth_query_decl::__macro::WorthDeclaration for TwinLoad {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthRule for TwinLoad {
     const RULE: RuleDecl = RuleDecl::bound_invariant::<BoundLoad>();
 }
@@ -113,12 +140,28 @@ impl WorthBoundInvariant for SwappedLoad {
     }
 }
 
+impl ::worth_query_decl::__macro::WorthDeclaration for SwappedLoad {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthRule for SwappedLoad {
     const RULE: RuleDecl = RuleDecl::bound_invariant::<SwappedLoad>();
 }
 
 pub struct SwappedFloor;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for SwappedFloor {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for SwappedFloor {
     const NAME: &'static str = "dock.swapped_floor";
     type Entity = SwappedSlot;
@@ -139,6 +182,14 @@ impl WorthBoundChangeRule for BoundSlots {
     const WATCH: &'static [Watch] = &[Watch::rows::<Slot>()];
 }
 
+impl ::worth_query_decl::__macro::WorthDeclaration for BoundSlots {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthRule for BoundSlots {
     const RULE: RuleDecl = RuleDecl::bound_changes::<BoundSlots>();
 }
@@ -151,6 +202,14 @@ impl WorthBoundChangeRule for BoundLoose {
     const WATCH: &'static [Watch] = &[Watch::rows::<Loose>()];
 }
 
+impl ::worth_query_decl::__macro::WorthDeclaration for BoundLoose {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthRule for BoundLoose {
     const RULE: RuleDecl = RuleDecl::bound_changes::<BoundLoose>();
 }
@@ -158,32 +217,40 @@ impl WorthRule for BoundLoose {
 worth_program! {
     pub struct Docks;
     name: "dock.program",
-    entities: [Bay, Slot],
-    rules: [BoundLoad, BoundSlots],
+
+
+
+    declare: [BoundLoad, BoundSlots, Bay, Slot],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 worth_program! {
     pub struct Strays;
     name: "dock.strays",
-    entities: [Bay, Slot],
-    rules: [BoundLoose],
+
+
+
+    declare: [BoundLoose, Bay, Slot],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 worth_program! {
     pub struct SwappedBound;
     name: "dock.swapped_bound",
-    entities: [Bay, Slot],
-    rules: [SwappedLoad],
+
+
+
+    declare: [SwappedLoad, Bay, Slot],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 worth_program! {
     pub struct SwappedDeclared;
     name: "dock.swapped_declared",
-    entities: [Bay, Slot],
-    rules: [SwappedFloor],
+
+
+
+    declare: [SwappedFloor, Bay, Slot],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

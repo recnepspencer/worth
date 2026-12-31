@@ -1,25 +1,25 @@
 error[E0599]: no method named `write` found for reference `&PreviewSnapshot<'_, P>` in the current scope
-  --> tests/suite/ui/merge_writes.rs:11:17
+  --> tests/suite/ui/merge_writes.rs:12:17
    |
-11 |         preview.write();
+12 |         preview.write();
    |                 ^^^^^ method not found in `&PreviewSnapshot<'_, P>`
 
 error[E0599]: no method named `commit` found for reference `&PreviewSnapshot<'_, P>` in the current scope
-  --> tests/suite/ui/merge_writes.rs:12:17
+  --> tests/suite/ui/merge_writes.rs:13:17
    |
-12 |         preview.commit();
+13 |         preview.commit();
    |                 ^^^^^^ method not found in `&PreviewSnapshot<'_, P>`
 
 error[E0599]: no method named `lease` found for reference `&PreviewSnapshot<'_, P>` in the current scope
-  --> tests/suite/ui/merge_writes.rs:13:17
+  --> tests/suite/ui/merge_writes.rs:14:17
    |
-13 |         preview.lease();
+14 |         preview.lease();
    |                 ^^^^^ method not found in `&PreviewSnapshot<'_, P>`
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/merge_writes.rs:15:69
+  --> tests/suite/ui/merge_writes.rs:16:69
    |
-15 |             Ok(OpsHome::new(home).memo_writer().persist_answer::<W>(job, asked))
+16 |             Ok(OpsHome::new(home).memo_writer().persist_answer::<W>(job, asked))
    |                                                 ------------------- ^^^ expected `&JobContext<'_, P>`, found `&JobContext<'_, P, _>`
    |                                                 |
    |                                                 arguments to this method are incorrect

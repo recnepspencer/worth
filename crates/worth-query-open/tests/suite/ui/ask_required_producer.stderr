@@ -9,7 +9,7 @@ help: the trait `WorthRecipe` is not implemented for `declared::Cost`
    |
    | pub struct Cost;
    | ^^^^^^^^^^^^^^^
-   = note: move settled WorthProducer declarations to producers:; list only recipes in recipes:
+   = note: declare a WorthRecipe with `question = ...` (or `#[worth_query_host::recipe]`) and list it in `declare: [...]`
 help: the following other types implement trait `WorthRecipe`
   --> tests/suite/ui/../compile_fences/declared.rs
    |
@@ -31,7 +31,7 @@ help: the trait `WorthRecipe` is not implemented for `declared::Cost`
    |
    | pub struct Cost;
    | ^^^^^^^^^^^^^^^
-   = note: move settled WorthProducer declarations to producers:; list only recipes in recipes:
+   = note: declare a WorthRecipe with `question = ...` (or `#[worth_query_host::recipe]`) and list it in `declare: [...]`
 help: the following other types implement trait `WorthRecipe`
   --> tests/suite/ui/../compile_fences/declared.rs
    |

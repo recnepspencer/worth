@@ -1,5 +1,6 @@
 use super::fixture::*;
-use worth_query_decl::{EntityId, TableId};
+use worth_query_decl::lowering::TableId;
+use worth_query_decl::EntityId;
 use worth_query_host::{HomeId, KmsScope};
 use worth_query_open::LocalKmsProvider;
 use worth_sso::*;

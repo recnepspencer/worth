@@ -1,11 +1,11 @@
 use worth_id::{EntityId, ScopeKey};
-use worth_query_decl::{
-    lowering::{ClassChild, NameField, SplitsWith},
-    Declares, Entity, EntityRef, FieldRef, Index, IndexProbe, Naming, PairProducer, Reach,
-    Relation, WorthEntity, WorthIndex, WorthNameDiscriminator, WorthNamingScheme,
-    WorthPairProducer, WorthProjection, WorthReach, WorthReferenceGate, WorthRelation,
-    WorthSettledRow,
+use worth_query_decl::lowering::{
+    ClassChild, Declares, Entity, FieldRef, Index, NameField, Naming, PairProducer, RawIndexProbe,
+    Reach, Relation, SplitsWith, WorthEntity, WorthIndex, WorthNameDiscriminator,
+    WorthNamingScheme, WorthPairProducer, WorthProjection, WorthReach, WorthReferenceGate,
+    WorthRelation, WorthSettledRow,
 };
+use worth_query_decl::EntityRef;
 use worth_query_runtime::{
     BrokenPick, Error, NeighborBatch, PairQuery, Picked, RawSettledPage, RuntimeReadOps,
 };
@@ -168,7 +168,7 @@ impl<P, W> RuntimeReadOps<P> for Confined<'_, P, W> {
     }
     fn runtime_pairs<WP: WorthPairProducer>(
         &self,
-        query: PairQuery<'_, WP>,
+        query: PairQuery<WP>,
     ) -> Result<RawSettledPage<WP::Row, Self::Disclosed<WP::Row>>, Error>
     where
         P: Declares<PairProducer, WP>,
@@ -178,7 +178,7 @@ impl<P, W> RuntimeReadOps<P> for Confined<'_, P, W> {
     }
     fn runtime_settled<I: WorthIndex<On: WorthSettledRow>>(
         &self,
-        probe: &IndexProbe,
+        probe: &RawIndexProbe,
     ) -> Result<RawSettledPage<I::On, Self::Disclosed<I::On>>, Error>
     where
         P: Declares<Index, I>,

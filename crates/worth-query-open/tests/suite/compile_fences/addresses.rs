@@ -47,9 +47,10 @@ pub struct Edit {}
 worth_program! {
     pub struct Books;
     name:"address.books",
-    entities:[Book,Page,Note],
-    relations:[Next,Related],
-    actions:[Edit],
-    producers:[Publish],
+
+
+
+
+    declare: [Book,Page,Note, Publish, Edit, Next,Related],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

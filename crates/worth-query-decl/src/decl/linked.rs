@@ -1,9 +1,11 @@
 //! A producer's cross-class inputs: a public projection of the one row its
 //! subject reaches along declared single links.
 
+use crate::decl::WorthRelation;
+use crate::field::FieldType;
+use crate::row::FieldRef;
 use crate::{
     decl::ClassChild, decl::EntityDecl, decl::ProducerDecl, decl::RelationDecl, row::FieldId,
-    FieldRef, FieldType, WorthRelation,
 };
 
 /// One declared cross-class input: a public projection of the row the

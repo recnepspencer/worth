@@ -2,10 +2,12 @@
 use super::PinnedSnapshot;
 use crate::Error;
 use worth_authz::DisclosedOptional;
-use worth_query_decl::{
-    lowering::NameField, lowering::OnBroken, BranchGateDecl, Declares, Entity, EntityRef, FieldRef,
-    FieldType, NameStanding, NamedRef, Naming, WorthEntity, WorthNamingScheme, WorthReferenceGate,
+
+use worth_query_decl::lowering::{
+    BranchGateDecl, Declares, Entity, FieldRef, FieldType, NameField, Naming, OnBroken,
+    WorthEntity, WorthNamingScheme, WorthReferenceGate,
 };
+use worth_query_decl::{EntityRef, NameStanding, NamedRef};
 use worth_relational::{NameSelection, ResolvedName};
 use worth_value::Value;
 

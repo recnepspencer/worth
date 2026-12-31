@@ -1,4 +1,5 @@
 use worth_query_decl::{WorthGroup, WorthEntity, EntityRef};
+use worth_query_decl::lowering::{WorthGroup, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "stock.depot")]

@@ -35,9 +35,10 @@ worth_program! {
     pub struct PreviewCad;
     name: "cad.preview.program",
     version: 1,
-    entities: [PreviewPart],
-    actions: [PreviewEdit],
-    producers: [PreviewMesh],
+
+
+
+    declare: [PreviewPart, PreviewMesh, PreviewEdit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

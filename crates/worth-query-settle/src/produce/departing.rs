@@ -4,7 +4,8 @@ use super::{
     Evaluation, ProducerStop,
 };
 use crate::schema::EntityLayout;
-use worth_query_decl::{lowering::EmittedEntity, EntityRef, FieldRef, FieldType, WorthKey};
+use worth_query_decl::lowering::{FieldRef, FieldType, WorthKey};
+use worth_query_decl::{lowering::EmittedEntity, EntityRef};
 use worth_relational::{DepartingRow, EntityLineage, ProducerDefect};
 use worth_value::Value;
 

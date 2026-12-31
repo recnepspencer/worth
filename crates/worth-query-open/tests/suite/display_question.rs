@@ -1,5 +1,5 @@
 //! Work follows one disclosed field and a predicate that starts empty.
-use super::fixture::{editor_home, entrant, Part, Screening};
+use super::fixture::{editor_home, entrant, Cad, Part, Screening};
 use super::live_frames::{edit, install, offered, vector};
 use super::live_queries::insert;
 use worth_query_host::{Accepted, DisplayQuestion, ExecutionStop, JobEnd, JobStanding};
@@ -14,10 +14,10 @@ fn edit_while_screening() {
     let row = insert(&s, "subject", 1);
     let mut d = s.live_display().unwrap();
     install(&mut d);
-    let mut q = DisplayQuestion::<Screening>::new();
+    let mut q = DisplayQuestion::<Cad, Screening, i64>::new();
     let mut launches = Vec::new();
     let mut trace = Vec::new();
-    let mut ask = |q: &mut DisplayQuestion<Screening>, shown: &_| {
+    let mut ask = |q: &mut DisplayQuestion<Cad, Screening, i64>, shown: &_| {
         q.want(shown, row, |ticket, input, stop| {
             launches.push((ticket, input, stop));
             Ok(())
@@ -73,7 +73,7 @@ fn launch_failure_leaves_nothing_running() {
     let (_home, s) = editor_home();
     let row = insert(&s, "subject", 1);
     let shown = s.durable_shown().unwrap();
-    let mut q = DisplayQuestion::<Screening>::new();
+    let mut q = DisplayQuestion::<Cad, Screening, i64>::new();
     let mut failed = None;
     assert!(q
         .want(&shown, row, |ticket, _, stop| {
@@ -114,7 +114,7 @@ fn a_supplier_cannot_reuse_the_editors_question_or_distinguish_a_hidden_subject(
     let row = insert(&s, "subject", 1);
     let shown = s.durable_shown().unwrap();
     let hidden = supplier.durable_shown().unwrap();
-    let mut q = DisplayQuestion::<Screening>::new();
+    let mut q = DisplayQuestion::<Cad, Screening, i64>::new();
     let mut worker = None;
     q.want(&shown, row, |ticket, _, stop| {
         worker = Some((ticket, stop));
@@ -140,7 +140,7 @@ fn a_late_reply_cannot_land_after_subject_reuse() {
     let a = insert(&s, "A", 1);
     let b = insert(&s, "B", 2);
     let shown = s.durable_shown().unwrap();
-    let mut jobs = DisplayQuestion::<Screening>::new();
+    let mut jobs = DisplayQuestion::<Cad, Screening, i64>::new();
     let mut tickets = Vec::new();
     let mut states = Vec::new();
     let mut key = 0;
@@ -205,7 +205,7 @@ fn a_reply_needs_its_own_offer_and_current_authority() {
     let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
     let mut d = reader.live_display().unwrap();
     let offer = offered(&mut d);
-    let mut q = DisplayQuestion::<Screening>::new();
+    let mut q = DisplayQuestion::<Cad, Screening, i64>::new();
     let mut launched = None;
     q.want(offer.shown(), row, |ticket, _, stop| {
         launched = Some((ticket, stop));

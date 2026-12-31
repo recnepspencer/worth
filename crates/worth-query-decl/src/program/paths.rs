@@ -2,8 +2,8 @@
 use super::assemble::Catalog;
 use crate::{
     decl::IndexKind, decl::RowScope, program::SettledKey, row::FieldDecl, row::FieldId, Error,
-    FieldPolicy,
 };
+use worth_authz::FieldPolicy;
 use worth_value::GraphLaw;
 
 pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {

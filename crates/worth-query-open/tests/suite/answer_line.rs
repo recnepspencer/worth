@@ -3,10 +3,10 @@
 use super::fixture::{budget, clock, config_at, grant, principal, EDITED_ELSEWHERE, OWNER, SCOPE};
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_decl::lowering::{Declares, Entity, FoldLaw, Producer, Reduced, WorthAnswer};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Entity, EntityRef, EvidenceRef, ExactSum,
-    FoldLaw, IndexProbe, Producer, RebacPolicy, Reduced, SpatialBox, Timestamp, WorthAction,
-    WorthAnswer, WorthEntity, WorthFold, WorthMultikeyIndex,
+    worth_program, BranchAuthorization, EntityRef, EvidenceRef, ExactSum, RebacPolicy, SpatialBox,
+    Timestamp, WorthAction, WorthEntity, WorthFold, WorthIndex,
 };
 use worth_query_host::{
     Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead, Standing, MAIN,
@@ -27,7 +27,7 @@ pub struct Part {
     until: Timestamp,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "inspection.nearby", on = Part, spatial(area))]
 pub struct Nearby;
 
@@ -88,7 +88,7 @@ pub struct Station {
 pub struct Link;
 
 #[derive(WorthFold)]
-#[worth(name = "inspection.joined", along = Link, node(Station::NUMBER), summary = ExactSum<u8>)]
+#[worth(name = "inspection.joined", along = Link, node(Station::NUMBER), summary = ExactSum<u8>, custom_law)]
 pub struct Joined;
 impl FoldLaw for Joined {
     fn node(_: JoinedNode) -> ExactSum<u8> {
@@ -110,7 +110,9 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Inspection;
-    name: "inspection", entities: [Part, Station, Measurement, Connections, Batch, BatchMeasurement], relations: [Link], indexes: [Nearby], folds: [Joined], actions: [Edit], recipes: [Measure, Links, BatchLength],
+    name: "inspection",
+
+    declare: [Nearby, Part, Station, Measurement, Connections, Batch, BatchMeasurement, Edit, Joined, Measure, Links, BatchLength, Link],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -145,8 +147,8 @@ fn open(disk: &RamDisk, time: Arc<ManualClock>) -> Home<Inspection> {
         .bind_recipe::<Measure>(|c, asked| {
             {
                 assert!(!c.exists(Row::keyed(SCOPE, b"missing"))?);
-                let beside = IndexProbe::overlapping(area(0.)).map_err(Error::from)?;
-                assert!(c.probe_ids::<Nearby>(&beside)?.is_empty());
+                let beside = area(0.);
+                assert!(c.probe_ids::<Nearby>(beside)?.is_empty());
             }
             Ok(c.field(*asked, Part::LENGTH)?.present().unwrap())
         })

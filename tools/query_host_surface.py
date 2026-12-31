@@ -47,14 +47,17 @@ FOREIGN_METHOD_EXEMPTIONS: dict[str, set[str]] = {
     "worth_authz::facts::grant::Grant::from_parts": {"worth_authz::facts::grant::GrantParts"},
     "worth_authz::reauth::proof::FreshAuthProof::issued_by": {"worth_authz::reauth::issuer::FreshAuthIssuer"},
     "worth_exec::cancellation::CancellationToken::stopped": {"worth_exec::error::Error"},
-    "worth_exec::work::Reading::of_meter": {"worth_exec::error::Error"},
     "worth_exec::work::Work::charge": {"worth_exec::error::Error"},
     "worth_exec::work::Work::charge_recorded": {"worth_exec::error::Error", "worth_exec::work::replay::MeasuredCost"},
     "worth_exec::work::Work::check_stop": {"worth_exec::error::Error"},
     "worth_exec::work::Work::checkpoint": {"worth_exec::error::Error"},
     "worth_exec::work::Work::exceeded": {"worth_exec::error::Error"},
     "worth_exec::work::Work::first_stop": {"worth_exec::error::Error"},
-    "worth_exec::work::Work::lend": {"worth_exec::error::Error"},
+    "worth_exec::work::Work::lend": {
+        "worth_exec::error::Error",
+        "worth_exec::work::Loan",
+        "worth_exec::work::Reading",
+    },
     "worth_exec::work::Work::map_ordered": {"worth_exec::error::Error"},
     "worth_exec::work::Work::map_ordered_checked": {"worth_exec::error::Error"},
     "worth_exec::work::Work::measure": {"worth_exec::error::Error", "worth_exec::work::replay::MeasuredCost"},
@@ -170,7 +173,7 @@ class Surface:
             item = self.item(key)
             if item["visibility"] != "public":
                 continue
-            if include_lowering and item.get("name") == "lowering" and "module" in item["inner"]:
+            if include_lowering and item.get("name") in ("lowering", "__macro") and "module" in item["inner"]:
                 self._collect_exports(key, include_lowering=False)
                 continue
             use = item["inner"].get("use", item)

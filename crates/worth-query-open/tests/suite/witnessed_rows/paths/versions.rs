@@ -27,7 +27,7 @@ macro_rules! installation {
                 pub root: EntityRef<Configured>,
                 pub area: SpatialBox<3>,
             }
-            #[derive(WorthMultikeyIndex)]
+            #[derive(WorthIndex)]
             #[worth(name = "assembly.positions", on = Position, spatial(root; area))]
             pub struct Positions;
 
@@ -39,10 +39,12 @@ macro_rules! installation {
 
             worth_program! {
                 pub struct Program;
-                name: "assembly.configured_program", entities: [Container, Configured, Step],
-                relations: [Inner], indexes: [Members, Positions], settled: [Position],
-                path_producers: [Positioning], actions:[Configure],
-                authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+                name: "assembly.configured_program",
+
+
+
+    declare: [Members, Positions, Container, Configured, Step, Position, Configure, Positioning, Inner],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
             }
             pub fn install(disk: &RamDisk, runs: Arc<AtomicUsize>) -> Result<Home<Program>, Error> {
                 worth_query_open::HomeBuilder::<Program>::new(RamMedia::new(disk), config())
@@ -100,7 +102,7 @@ fn position(
     let hits = s
         .pin()
         .unwrap()
-        .settled::<original::Positions>(&IndexProbe::overlapping_in(root, area(expected)).unwrap())
+        .settled::<original::Positions>((root, area(expected)))
         .unwrap()
         .complete()
         .unwrap();

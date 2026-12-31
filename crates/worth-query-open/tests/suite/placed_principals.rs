@@ -4,7 +4,8 @@
 //! branch alone. The principal's standing is the home's and never rewinds:
 //! deleting or undoing its row takes only the placement and its edges.
 
-use worth_query_decl::{Ability, EntityRef, WorthEntity};
+use worth_query_decl::lowering::WorthEntity;
+use worth_query_decl::{Ability, EntityRef};
 use worth_query_host::{
     GrantTarget, Pace, PrincipalStatus, RefusalKind, Session, SnapshotRead, MAIN,
 };

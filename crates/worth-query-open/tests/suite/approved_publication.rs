@@ -1,11 +1,14 @@
 //! A release of two independently authored records under two teams.
 use super::fixture::{clock, issuer, principal, seeded, HOME, OWNER};
 use std::{num::NonZeroU8, sync::Arc, time::Duration};
-use worth_query_decl::RefOrigin::LandedCommit;
+use worth_query_decl::lowering::{
+    ApprovalRule, ApprovalTrigger, BranchPolicyDecl, WorthBranchPolicy,
+};
+use worth_query_decl::AuthChallengePolicy;
+use worth_query_decl::RuleId;
 use worth_query_decl::{
-    worth_program, Ability, ApprovalRule, ApprovalTrigger, AuthChallengePolicy,
-    BranchAuthorization, BranchPolicyDecl, BranchProtection, EntityId, EntityRef, QuorumExpr,
-    RebacPolicy, RuleId, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity,
+    worth_program, Ability, BranchAuthorization, BranchProtection, EntityId, EntityRef, QuorumExpr,
+    RebacPolicy, WorthAction, WorthBranch, WorthEntity,
 };
 use worth_query_host::{
     Acted, ApprovalDigest, ApprovalDiscard, ApprovalProposal, BranchId, BranchIntent, Error,
@@ -14,6 +17,7 @@ use worth_query_host::{
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::OpsReadinessExt;
+use worth_query_ops::RefOrigin::LandedCommit;
 use worth_query_ops::{OpsGovernanceWriteExt, OpsSessionBranchesExt};
 
 #[derive(WorthEntity)]
@@ -39,6 +43,14 @@ const TEAM: QuorumExpr = QuorumExpr::BranchGroups {
     distinct_from_authors: true,
 };
 pub struct Review;
+impl ::worth_query_decl::__macro::WorthDeclaration for Review {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Review {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
         "release.policy",
@@ -51,6 +63,14 @@ impl WorthBranchPolicy for Review {
     );
 }
 pub struct Secure;
+impl ::worth_query_decl::__macro::WorthDeclaration for Secure {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Secure {
     const POLICY: BranchPolicyDecl =
         BranchPolicyDecl::new("release.secure", &[], &[]).require_fresh_auth();
@@ -63,7 +83,9 @@ pub struct Main;
 pub struct Protected;
 worth_program! {
     pub struct Program;
-    name:"release",entities:[Entry],relations:[Cites],actions:[Edit,Sign],branches:[Main,Protected],policies:[Review,Secure],
+    name:"release",
+
+    declare: [Review,Secure, Main,Protected, Entry, Edit,Sign, Cites],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

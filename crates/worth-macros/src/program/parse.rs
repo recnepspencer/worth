@@ -1,17 +1,19 @@
+//! Parser for flat `worth_program! { declare: [...] }` and `worth_part! { declare: [...] }`.
 //! Rust expressions and types retain their original spans.
-use super::{Kind, LISTS, UNLISTED};
+
+use super::Kind;
 use proc_macro2::Span;
 use quote::quote;
 use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::{bracketed, Error, Expr, Ident, LitInt, LitStr, Result, Token, Type, Visibility};
 
-pub(super) enum Rule {
-    Rows(Type),
+pub(super) enum DeclItem {
+    Type(Type),
     Floor(Type, LitStr),
 }
 
-impl Parse for Rule {
+impl Parse for DeclItem {
     fn parse(input: ParseStream<'_>) -> Result<Self> {
         if input.peek(Ident)
             && input.peek2(syn::token::Paren)
@@ -24,23 +26,23 @@ impl Parse for Rule {
             args.parse::<Token![,]>()?;
             let name = args.parse()?;
             if !args.is_empty() {
-                return Err(args.error("expected nonnegative(Index, \"rule.name\")"));
+                return Err(args.error("expected nonnegative(Reduction, \"rule.name\")"));
             }
             Ok(Self::Floor(index, name))
         } else {
-            input.parse().map(Self::Rows)
+            input.parse().map(Self::Type)
         }
     }
 }
 
 pub(super) struct Program {
-    pub(super) rules: Vec<Rule>,
-    pub(super) topological_ranks: Punctuated<Expr, Token![,]>,
     pub(super) vis: Visibility,
     pub(super) ident: Ident,
     pub(super) name: Option<LitStr>,
     pub(super) version: Option<LitInt>,
-    pub(super) lists: Vec<(Ident, Vec<Type>)>,
+    pub(super) imports: Vec<Type>,
+    pub(super) declared: Vec<Type>,
+    pub(super) floors: Vec<(Type, LitStr)>,
     pub(super) authorization: Option<Expr>,
     /// The program this one is the public face of.
     pub(super) face_of: Option<Type>,
@@ -55,32 +57,30 @@ impl Program {
         let ident = input.parse()?;
         input.parse::<Token![;]>()?;
         let mut program = Self {
-            rules: Vec::new(),
-            topological_ranks: Punctuated::new(),
             vis,
             ident,
             name: None,
             version: None,
-            lists: Vec::new(),
+            imports: Vec::new(),
+            declared: Vec::new(),
+            floors: Vec::new(),
             authorization: None,
             face_of: None,
             span,
         };
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen_declare = false;
+        let mut seen_imports = false;
+        let mut seen_types = std::collections::BTreeSet::new();
         while !input.is_empty() {
             let key: Ident = input.parse()?;
             input.parse::<Token![:]>()?;
             let repeated = || Error::new(key.span(), format!("`{key}` is given twice"));
             let name = key.to_string();
-            let list =
-                LISTS.contains(&name.as_str()) || name == "recipes" || name == kind.imports();
-            if kind == Kind::Part && !list {
+            let import_key = kind.imports();
+            if kind == Kind::Part && name != "declare" && name != import_key {
                 return Err(Error::new(
                     key.span(),
-                    format!(
-                        "unknown key `{key}`; worth_part! accepts uses, recipes, {}",
-                        LISTS.join(", ")
-                    ),
+                    format!("unknown key `{key}`; worth_part! accepts `uses: [...]` and `declare: [...]`"),
                 ));
             }
             match name.as_str() {
@@ -91,46 +91,59 @@ impl Program {
                 }
                 "face_of" if program.face_of.is_none() => program.face_of = Some(input.parse()?),
                 "name" | "version" | "authorization" | "face_of" => return Err(repeated()),
-                _ if list => {
-                    if program.lists.iter().any(|(seen, _)| *seen == key) {
+                k if k == import_key => {
+                    if seen_imports {
                         return Err(repeated());
                     }
+                    seen_imports = true;
                     let content;
                     bracketed!(content in input);
-                    let types: Vec<Type> = if key == "topological_ranks" {
-                        program.topological_ranks = Punctuated::parse_terminated(&content)?;
-                        Vec::new()
-                    } else if key == "rules" {
-                        program.rules = Punctuated::<Rule, Token![,]>::parse_terminated(&content)?
-                            .into_iter()
-                            .collect();
-                        program
-                            .rules
-                            .iter()
-                            .filter_map(|rule| match rule {
-                                Rule::Rows(ty) => Some(ty.clone()),
-                                Rule::Floor(..) => None,
-                            })
-                            .collect()
-                    } else {
+                    let types: Vec<Type> =
                         Punctuated::<Type, Token![,]>::parse_terminated(&content)?
                             .into_iter()
-                            .collect()
-                    };
+                            .collect();
+                    let mut seen_parts = std::collections::BTreeSet::new();
                     for ty in &types {
-                        if !seen.insert(quote!(#ty).to_string()) {
+                        if !seen_parts.insert(quote!(#ty).to_string()) {
                             return Err(Error::new_spanned(
                                 ty,
-                                format!("duplicate declaration in {key}: remove this second entry"),
+                                format!("duplicate entry in {key}: remove this second entry"),
                             ));
                         }
                     }
-                    program.lists.push((key, types));
+                    program.imports = types;
+                }
+                "declare" => {
+                    if seen_declare {
+                        return Err(repeated());
+                    }
+                    seen_declare = true;
+                    let content;
+                    bracketed!(content in input);
+                    let items = Punctuated::<DeclItem, Token![,]>::parse_terminated(&content)?;
+                    for item in items {
+                        match item {
+                            DeclItem::Type(ty) => {
+                                if !seen_types.insert(quote!(#ty).to_string()) {
+                                    return Err(Error::new_spanned(
+                                        ty,
+                                        "duplicate declaration in declare: remove this second entry",
+                                    ));
+                                }
+                                program.declared.push(ty);
+                            }
+                            DeclItem::Floor(index, rule_name) => {
+                                program.floors.push((index, rule_name));
+                            }
+                        }
+                    }
                 }
                 _ => {
                     return Err(Error::new(
                         key.span(),
-                        format!("unknown key `{key}`; worth_program! accepts name, version, face_of, parts, recipes, {}, authorization", LISTS.join(", ")),
+                        format!(
+                            "unknown key `{key}`; worth_program! accepts `name`, `version`, `face_of`, `parts`, `declare`, `authorization` (put all declared types in `declare: [...]`)"
+                        ),
                     ));
                 }
             }
@@ -141,22 +154,18 @@ impl Program {
         program.check_face()?;
         Ok(program)
     }
-}
 
-impl Program {
     /// A face repeats nothing the program behind it states for both.
     fn check_face(&self) -> Result<()> {
-        let floor = |rule: &Rule| matches!(rule, Rule::Floor(..));
         let states_more = self.name.is_some()
             || self.version.is_some()
             || self.authorization.is_some()
-            || self.rules.iter().any(floor)
-            || self.lists.iter().any(|(key, _)| key == "parts")
-            || (self.lists.iter()).any(|(key, _)| UNLISTED.iter().any(|list| key == list));
+            || !self.floors.is_empty()
+            || !self.imports.is_empty();
         match &self.face_of {
             Some(whole) if states_more => Err(Error::new_spanned(
                 whole,
-                "a `face_of` program only lists types the program behind it declares; that program states everything else",
+                "a `face_of` program only lists types in `declare: [...]` that the program behind it declares; that program states everything else",
             )),
             _ => Ok(()),
         }

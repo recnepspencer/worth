@@ -3,7 +3,7 @@ use super::sibling_stages::{NewSegment, Segment, Segments, Times};
 use super::*;
 use worth_query_host::SnapshotRead;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name="calendar.times",on=Marker,ordered(time))]
 pub struct Moments;
 
@@ -39,12 +39,10 @@ pub struct Coverage;
 worth_program! {
     pub struct Calendar;
     name:"calendar",
-    entities:[Track,Booking,Span,Marker,Segment],
-    relations:[Gap,Source],
-    indexes:[Windows,Moments,Times],
-    actions:[Edit],
-    producers:[Boundaries,Label,Partition,Coverage],
-    queries:[Markers,Segments],
+
+
+
+    declare: [Windows,Moments,Times, Track,Booking,Span,Marker,Segment, Boundaries,Label,Partition,Coverage, Edit, Markers,Segments, Gap,Source],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -52,7 +50,7 @@ fn builder(disk: &RamDisk, workers: usize) -> worth_query_open::HomeBuilder<Cale
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
     worth_query_open::HomeBuilder::<Calendar>::new(RamMedia::new(disk), config().workers(policy))
         .bind_footprint(Booking::POSITION, 1, |rank| {
-            worth_query_decl::Footprint::Keys(vec![rank])
+            worth_query_decl::lowering::Footprint::Keys(vec![rank])
         })
         .bind_row_producer::<Boundaries>(|r, id, rows| {
             let start = r.read_field(id, Booking::START)?;
@@ -90,13 +88,13 @@ fn calendar(disk: &RamDisk, workers: usize, calls: Calls) -> Home<Calendar> {
             let track = r.read_field(id, Marker::TRACK)?;
             let start = r.read_field(id, Marker::TIME)?;
             calls.lock().unwrap().push(start as u64);
-            let next = r.probe::<Moments>(track, &IndexProbe::succ([Value::Int(start)]))?;
+            let next = r.probe::<Moments>(track, worth_query_ops::OrderedProbe::succ(start))?;
             let Some(&next) = next.first() else {
                 return Ok(0);
             };
             let end = r.read_field(next, Marker::TIME)?;
             let interior = start + (end - start) / 2;
-            let hits = r.probe::<Windows>(track, &IndexProbe::Stab(Value::Int(interior)))?;
+            let hits = r.probe::<Windows>(track, interior)?;
             if !hits.is_empty() {
                 let slot = rows.put(Ordinal(0), NewSegment { start, end })?;
                 rows.link::<Gap>(id.into(), slot.into())?;
@@ -254,7 +252,7 @@ fn terminal_writers_can_follow_later_ranked_links_and_outputs() {
         .bind_row_producer::<Partition>(|r, id, rows| {
             let track = r.read_field(id, Marker::TRACK)?;
             let start = r.read_field(id, Marker::TIME)?;
-            let next = r.probe::<Moments>(track, &IndexProbe::succ([Value::Int(start)]))?;
+            let next = r.probe::<Moments>(track, worth_query_ops::OrderedProbe::succ(start))?;
             if let Some(&next) = next.first() {
                 let label = r.output::<Label>(next)?.unwrap();
                 let span = r.outgoing::<Source>(next)?.pop().unwrap();

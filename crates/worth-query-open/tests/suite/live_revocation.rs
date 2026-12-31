@@ -14,7 +14,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use worth_query_ops::{OpsLiveExt, OpsSessionExt};
 
-use worth_query_decl::{Declares, Query, Rights, WorthQuery};
+use worth_query_decl::lowering::{Declares, Query, WorthQuery};
+use worth_query_decl::Rights;
 use worth_query_host::{
     Acted, Frame, Grant, GrantTarget, Home, Pace, RowDelta, Run, Session, SnapshotRead,
 };

@@ -6,10 +6,11 @@ use std::sync::Arc;
 
 use worth_exec::{ChargedBytes, Work};
 use worth_id::EntityId;
+use worth_query_decl::lowering::{Declares, Fold, WorthFold, WorthProducer};
 use worth_query_decl::{
     lowering::decode_atomic, lowering::encode_atomic, lowering::FoldMode, lowering::FoldRegistry,
     lowering::FoldSubject, lowering::ReaderFold, lowering::ReadsFold, lowering::ReleasedFold,
-    Declares, EntityRef, Fold, WorthFold, WorthProducer,
+    EntityRef,
 };
 use worth_relational::{FieldSelection, FoldEvidence, RecordedRead, RelationFold};
 use worth_value::{RawBytes, Reduced, Value};

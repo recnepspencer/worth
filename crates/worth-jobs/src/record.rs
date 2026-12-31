@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use worth_id::Domain;
-use worth_query_decl::{Derivation, EntityId, InlineBytes, PurposeId, ScopeKey, Timestamp};
+use worth_query_decl::lowering::Derivation;
+use worth_query_decl::{EntityId, InlineBytes, PurposeId, ScopeKey, Timestamp};
 use worth_query_host::{BranchId, GrantTarget};
 use worth_query_ops::EffectQuestion;
 
@@ -27,7 +28,7 @@ mod status;
 pub(crate) mod uploads;
 pub use status::{IntakeDisposition, JobId, JobStatus};
 
-pub use worth_query_decl::JobRun;
+pub use worth_query_decl::lowering::JobRun;
 
 /// What one live attempt is checked against.
 pub(crate) struct Attempt {

@@ -68,10 +68,10 @@ fn action_approval_hides_measured_children_exactly_like_absent_ones() {
     for plan in plans {
         let id = plan.subject();
         assert!(
-            matches!(reader.plan_action(id, request), Err(ref __e) if __e.not_found() == Some(id))
+            matches!(reader.plan_action(id, request), Err(ref __e) if __e.not_found() == Some(id.id()))
         );
         assert!(
-            matches!(reader.branches().approve(plan.proposal()).map(|vote|vote.outcome()), Err(ref __e) if __e.not_found() == Some(id))
+            matches!(reader.branches().approve(plan.proposal()).map(|vote|vote.outcome()), Err(ref __e) if __e.not_found() == Some(id.id()))
         );
         let result = reader
             .branches()

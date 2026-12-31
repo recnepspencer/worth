@@ -1,7 +1,15 @@
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/field_ref_to_another_instantiation.rs:2:44
+  |
+2 | use worth_query_decl::lowering::{FieldRef, WorthEntity};
+  |                                            ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0080]: evaluation panicked: FieldRef value type differs from the declared field type; use the generated field constant (e.g. `Account::BALANCE`)
-  --> tests/suite/ui/field_ref_to_another_instantiation.rs:18:52
+  --> tests/suite/ui/field_ref_to_another_instantiation.rs:19:52
    |
-18 | const WRONG: FieldRef<Panel, Option<Gauge<u32>>> = FieldRef::new(0);
+19 | const WRONG: FieldRef<Panel, Option<Gauge<u32>>> = FieldRef::new(0);
    |                                                    ^^^^^^^^^^^^^^^^ evaluation of `WRONG` failed inside this call
    |
 note: inside `FieldRef::<Panel, Option<Gauge<u32>>, u16::MAX>::new`

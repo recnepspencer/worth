@@ -18,11 +18,11 @@ use worth_value::MergeLaw;
 use super::assemble::Catalog;
 use super::follows::check_gate;
 use super::governance::require_declared;
+use crate::decl::ApprovalRule;
+use crate::decl::ApprovalTrigger;
+use crate::invariant::BranchPolicyDecl;
 use crate::names::check_name;
-use crate::{
-    decl::EntityDecl, decl::ManualCondition, row::FieldDecl, ApprovalRule, ApprovalTrigger,
-    BranchPolicyDecl, Error,
-};
+use crate::{decl::EntityDecl, decl::ManualCondition, row::FieldDecl, Error};
 
 /// Checks every policy, every branch rule's policy and every manual field.
 pub(super) fn check_policies(

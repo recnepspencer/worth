@@ -1,11 +1,9 @@
 //! A failed row placement must leave the same shipping connection usable.
 //! Lost checkpoint history, in contrast, requires a fresh base.
 use super::*;
-use bank_program::{BoundedString, Print, Statement};
+use bank_program::{Print, Statement};
 use worth_query_host::Run;
-use worth_query_ops::OpsSessionExt;
-use worth_query_ops::ReclaimLimits;
-use worth_query_ops::ReseedReason;
+use worth_query_ops::{OpsSessionExt, ReclaimLimits, ReseedReason};
 
 fn decline(
     w: &World,
@@ -53,7 +51,8 @@ fn oversized_disclosed_row_falls_back_and_shipping_continues() -> Test {
     let (server, client) = (Keys::new()?, Keys::new()?);
     let site = site(&w, &server, &client)?;
     let session = w.home.session(w.author)?;
-    let detail = BoundedString::new("s".repeat(16384))?;
+    let text = "s".repeat(16384);
+    let detail = worth_query_decl::Label::new(&text)?;
     let (row, _) = session
         .act(Run::fresh(w.author, Print {}), |d, _| {
             d.in_scope(SCOPE);

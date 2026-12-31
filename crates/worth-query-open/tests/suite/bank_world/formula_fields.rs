@@ -4,7 +4,8 @@
 //! over the account refuses the write, naming where, and leaves the
 //! branch as it was.
 
-use worth_query_decl::{Disclosed, EntityRef};
+use worth_query_decl::lowering::Disclosed;
+use worth_query_decl::EntityRef;
 use worth_query_host::{Home, Session, SnapshotRead, MAIN};
 use worth_query_ops::PinnedSnapshotOpsExt;
 

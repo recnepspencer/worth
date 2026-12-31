@@ -7,6 +7,7 @@ use worth_query_ops::OpsReadExt;
 use worth_relational::ProducerDefect;
 mod steps;
 
+use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session};
 use worth_query_open::{ProducerStop, RamDisk, RamMedia};
@@ -40,11 +41,11 @@ pub struct Wall {
 /// A quote whose price stops on work of its own.
 const UNQUOTABLE: i64 = i64::MIN;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "quarry.beams", on = Beam, ordered(bay))]
 pub struct Beams;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "quarry.walls", on = Wall, ordered(bay))]
 pub struct Walls;
 
@@ -103,8 +104,10 @@ pub struct Build {}
 
 worth_program! {
     pub struct Quarry;
-    name: "quarry.program", entities: [Beam, Wall], indexes: [Beams, Walls],
-    settled: [Bearing], pair_producers: [Bear], producers: [Survey], actions: [Build],
+    name: "quarry.program",
+
+
+    declare: [Bear, Beams, Walls, Beam, Wall, Bearing, Survey, Build],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

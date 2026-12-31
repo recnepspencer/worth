@@ -9,9 +9,10 @@ use std::collections::BTreeSet;
 use worth_query_ops::OpsQueryPageExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
+use worth_query_decl::lowering::WorthQuery;
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, RebacPolicy, WorthAction,
-    WorthEntity, WorthQuery,
+    WorthEntity, WorthQuery, WorthScalar,
 };
 use worth_query_host::{Acted, Home, QueryPage, Run, Session, SnapshotRead};
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
@@ -19,33 +20,41 @@ use worth_query_ops::QueryPlan;
 
 use super::fixture::{clock, principal, text, EDITOR, HOME, VIEWER};
 
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
+#[worth(name = "lex.token", max = 16)]
+pub struct LexToken(BoundedString<16>);
+
+fn token(value: &str) -> LexToken {
+    LexToken::new(value).unwrap()
+}
+
 /// Every value twice: in an indexed field and in an unindexed copy.
 #[derive(WorthEntity)]
 #[worth(name = "lex.word")]
 pub struct Word {
-    pub keyed: BoundedString<16>,
+    pub keyed: LexToken,
     pub plain: BoundedString<16>,
     pub rank: i64,
     pub score: i64,
     #[worth(sensitive)]
-    pub hidden: BoundedString<16>,
+    pub hidden: LexToken,
     #[worth(sensitive)]
     pub hidden_rank: i64,
 }
 
-#[derive(worth_query_decl::WorthManagedIndex)]
+#[derive(worth_query_decl::WorthIndex)]
 #[worth(name = "lex.by_keyed", on = Word, ordered(keyed))]
 pub struct ByKeyed;
 
-#[derive(worth_query_decl::WorthManagedIndex)]
+#[derive(worth_query_decl::WorthIndex)]
 #[worth(name = "lex.by_rank", on = Word, ordered(rank))]
 pub struct ByRank;
 
-#[derive(worth_query_decl::WorthManagedIndex)]
+#[derive(worth_query_decl::WorthIndex)]
 #[worth(name = "lex.by_hidden", on = Word, ordered(hidden))]
 pub struct ByHidden;
 
-#[derive(worth_query_decl::WorthManagedIndex)]
+#[derive(worth_query_decl::WorthIndex)]
 #[worth(name = "lex.by_hidden_rank", on = Word, ordered(hidden_rank))]
 pub struct ByHiddenRank;
 
@@ -67,7 +76,7 @@ word_query!(
     "lex.keyed_prefix",
     keyed,
     "starts_with",
-    BoundedString<16>
+    LexToken
 );
 word_query!(
     PlainPrefix,
@@ -81,7 +90,7 @@ word_query!(
     "lex.hidden_prefix",
     hidden,
     "starts_with",
-    BoundedString<16>
+    LexToken
 );
 word_query!(RankAbove, "lex.rank_above", rank, ">", i64);
 word_query!(RankFrom, "lex.rank_from", rank, ">=", i64);
@@ -103,13 +112,11 @@ pub struct WriteWords {}
 worth_program! {
     pub struct Lexicon;
     name: "lex.core",
-    entities: [Word],
-    queries: [
-        KeyedPrefix, PlainPrefix, HiddenPrefix, RankAbove, RankFrom, RankBelow, RankTo,
-        ScoreAbove, ScoreFrom, ScoreBelow, ScoreTo, HiddenFrom, Ranks,
-    ],
-    indexes: [ByKeyed, ByRank, ByHidden, ByHiddenRank],
-    actions: [WriteWords],
+
+
+
+    declare: [ByKeyed, ByRank, ByHidden, ByHiddenRank, Word, WriteWords, KeyedPrefix, PlainPrefix, HiddenPrefix, RankAbove, RankFrom, RankBelow, RankTo,
+        ScoreAbove, ScoreFrom, ScoreBelow, ScoreTo, HiddenFrom, Ranks],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -156,11 +163,11 @@ fn lexicon() -> (Home<Lexicon>, Session<Lexicon>, Session<Lexicon>) {
         .act(Run::fresh(editor.principal(), WriteWords {}), |w, _| {
             for (word, rank) in rows.clone() {
                 w.insert(Word {
-                    keyed: text(word),
+                    keyed: token(word),
                     plain: text(word),
                     rank: *rank,
                     score: *rank,
-                    hidden: text(word),
+                    hidden: token(word),
                     hidden_rank: *rank,
                 })?;
             }
@@ -171,12 +178,13 @@ fn lexicon() -> (Home<Lexicon>, Session<Lexicon>, Session<Lexicon>) {
     for rank in RANKS {
         let row = |w: &mut worth_query_host::Draft<'_, Lexicon, WriteWords>| {
             let word = text("rank");
+            let tok = token("rank");
             let row = Word {
-                keyed: word.clone(),
-                plain: word.clone(),
+                keyed: tok.clone(),
+                plain: word,
                 rank: *rank,
                 score: *rank,
-                hidden: word,
+                hidden: tok,
                 hidden_rank: *rank,
             };
             w.insert(row).map(drop)
@@ -228,9 +236,18 @@ fn a_prefix_runs_on_the_index_and_answers_exactly_what_a_scan_answers() {
         "\u{10FFFF}\u{10FFFF}",
     ];
     for prefix in TEXTS.iter().chain(&extra) {
-        let operand = || text(prefix);
-        let (indexed, plan) = found(&pin.query(KeyedPrefix { operand: operand() }).unwrap());
-        let (scanned, scan) = found(&pin.query(PlainPrefix { operand: operand() }).unwrap());
+        let (indexed, plan) = found(
+            &pin.query(KeyedPrefix {
+                operand: token(prefix),
+            })
+            .unwrap(),
+        );
+        let (scanned, scan) = found(
+            &pin.query(PlainPrefix {
+                operand: text(prefix),
+            })
+            .unwrap(),
+        );
         assert_eq!(
             plan,
             QueryPlan::Ordered {
@@ -243,11 +260,15 @@ fn a_prefix_runs_on_the_index_and_answers_exactly_what_a_scan_answers() {
         assert_eq!(indexed, oracle, "prefix {prefix:?}");
     }
     let everything = rows_where(&editor, |_| true);
-    let (all, _) = found(&pin.query(KeyedPrefix { operand: text("") }).unwrap());
+    let (all, _) = found(&pin.query(KeyedPrefix { operand: token("") }).unwrap());
     assert_eq!(all, everything, "the empty prefix begins every text");
     // The index reads the prefix's rows alone, not every text after it.
     let pin = editor.pin().unwrap();
-    let page = pin.query(KeyedPrefix { operand: text("a") }).unwrap();
+    let page = pin
+        .query(KeyedPrefix {
+            operand: token("a"),
+        })
+        .unwrap();
     let matching = rows_where(&editor, |stored| stored.starts_with('a')).len();
     assert_eq!(page.rows().len(), matching);
     assert_eq!(pin.rows_projected(), u64::try_from(matching).unwrap());
@@ -310,7 +331,7 @@ fn withheld_values_are_never_matched_through_an_index() {
         &editor
             .pin()
             .unwrap()
-            .query(HiddenPrefix { operand: text("") })
+            .query(HiddenPrefix { operand: token("") })
             .unwrap(),
     );
     assert_eq!(plan, QueryPlan::Scan);
@@ -332,7 +353,7 @@ fn withheld_values_are_never_matched_through_an_index() {
     for prefix in TEXTS {
         let page = pin
             .query(HiddenPrefix {
-                operand: text(prefix),
+                operand: token(prefix),
             })
             .unwrap();
         assert_eq!(page.plan(), QueryPlan::Scan);
@@ -361,7 +382,7 @@ fn a_prefix_answer_follows_edits_across_its_boundary() {
     let id = worth_query_decl::EntityRef::<Word>::new(moved).unwrap();
     editor
         .act(Run::fresh(moved, WriteWords {}), |w, _| {
-            w.set(id, Word::KEYED, text("b"))?;
+            w.set(id, Word::KEYED, token("b"))?;
             w.set(id, Word::PLAIN, text("b"))
         })
         .and_then(Acted::executed)
@@ -370,7 +391,7 @@ fn a_prefix_answer_follows_edits_across_its_boundary() {
     for prefix in ["a", "ab", "b"] {
         let (indexed, _) = found(
             &pin.query(KeyedPrefix {
-                operand: text(prefix),
+                operand: token(prefix),
             })
             .unwrap(),
         );
@@ -383,4 +404,84 @@ fn a_prefix_answer_follows_edits_across_its_boundary() {
         assert_eq!(indexed, scanned, "prefix {prefix:?}");
         assert_eq!(indexed.contains(&moved), prefix == "b");
     }
+}
+
+#[test]
+fn repr_u8_fieldless_enum_index_orders_exact_pred_and_succ_by_tag() {
+    #[derive(
+        Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthBinaryValue,
+    )]
+    #[worth(name = "lex.priority")]
+    #[repr(u8)]
+    enum Priority {
+        Low = 1,
+        Mid = 2,
+        High = 200,
+    }
+
+    #[derive(WorthEntity)]
+    #[worth(name = "lex.ticket")]
+    struct Ticket {
+        priority: Priority,
+    }
+
+    #[derive(worth_query_decl::WorthIndex)]
+    #[worth(name = "lex.ticket_by_priority", on = Ticket, ordered(priority))]
+    struct TicketByPriority;
+
+    #[derive(WorthAction)]
+    #[worth(name = "lex.write_ticket", writes(Ticket))]
+    struct WriteTicket;
+
+    worth_program! {
+        struct TicketProgram;
+        name: "lex.tickets",
+        declare: [Ticket, TicketByPriority, WriteTicket],
+        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    }
+
+    let (home, _) = worth_query_open::HomeBuilder::<TicketProgram>::new(
+        RamMedia::new(&RamDisk::new()),
+        HomeConfig::new(HOME, clock(), worth_query_open::CursorKey::new([2; 32])),
+    )
+    .open()
+    .unwrap();
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let (low_id, mid_id, high_id) = editor
+        .act(Run::fresh(editor.principal(), WriteTicket), |w, _| {
+            let high = w.insert(Ticket {
+                priority: Priority::High,
+            })?;
+            let low = w.insert(Ticket {
+                priority: Priority::Low,
+            })?;
+            let mid = w.insert(Ticket {
+                priority: Priority::Mid,
+            })?;
+            Ok((low.id(), mid.id(), high.id()))
+        })
+        .and_then(Acted::executed)
+        .unwrap()
+        .0;
+
+    let pin = editor.pin().unwrap();
+    let ids = |probe| -> Vec<EntityId> {
+        pin.probe::<TicketByPriority>(probe)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.entity())
+            .collect()
+    };
+
+    assert_eq!(ids(TicketByPriority::exact(Priority::Low)), vec![low_id]);
+    assert_eq!(ids(TicketByPriority::exact(Priority::Mid)), vec![mid_id]);
+    assert_eq!(ids(TicketByPriority::exact(Priority::High)), vec![high_id]);
+
+    assert_eq!(ids(TicketByPriority::pred(Priority::Low)), vec![]);
+    assert_eq!(ids(TicketByPriority::pred(Priority::Mid)), vec![low_id]);
+    assert_eq!(ids(TicketByPriority::pred(Priority::High)), vec![mid_id]);
+
+    assert_eq!(ids(TicketByPriority::succ(Priority::Low)), vec![mid_id]);
+    assert_eq!(ids(TicketByPriority::succ(Priority::Mid)), vec![high_id]);
+    assert_eq!(ids(TicketByPriority::succ(Priority::High)), vec![]);
 }

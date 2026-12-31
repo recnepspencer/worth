@@ -3,9 +3,11 @@
 //! program declares them. Every other builder refuses with the rule it
 //! names, before it touches the media.
 
+use worth_query_decl::lowering::{
+    ChangedKey, RuleDecl, Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthRule,
+};
 use worth_query_decl::{
-    lowering::RuleBinding, worth_program, BranchAuthorization, ChangedKey, RebacPolicy, RuleDecl,
-    Scope, Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthRule,
+    lowering::RuleBinding, worth_program, BranchAuthorization, RebacPolicy, Scope, WorthEntity,
 };
 use worth_query_open::DirectoryMode::{CreateOnly, ExistingOnly};
 use worth_query_open::{RamDisk, RamMedia};
@@ -68,6 +70,14 @@ impl WorthBoundChangeRule for Renamed {
     const WATCH: &'static [Watch] = &[Watch::rows::<Item>()];
 }
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Renamed {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthRule for Renamed {
     const RULE: RuleDecl = RuleDecl::bound_changes::<Kinds>();
 }
@@ -80,6 +90,14 @@ impl WorthBoundChangeRule for Changeling {
     const WATCH: &'static [Watch] = &[Watch::rows::<Item>()];
 }
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Changeling {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthRule for Changeling {
     const RULE: RuleDecl = RuleDecl::bound_invariant::<Load>();
 }
@@ -88,9 +106,9 @@ worth_program! {
     pub struct Renaming;
     name: "lot.program",
     version: 1,
-    entities: [Lot, Item],
-    rules: [Renamed],
-    actions: [Stock],
+
+
+    declare: [Renamed, Lot, Item, Stock],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -98,9 +116,9 @@ worth_program! {
     pub struct Changelings;
     name: "lot.program",
     version: 1,
-    entities: [Lot, Item],
-    rules: [Changeling],
-    actions: [Stock],
+
+
+    declare: [Changeling, Lot, Item, Stock],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -131,6 +149,14 @@ impl WorthBoundInvariant for TwinLoad {
     }
 }
 
+impl ::worth_query_decl::__macro::WorthDeclaration for TwinLoad {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthRule for TwinLoad {
     const RULE: RuleDecl = RuleDecl::bound_invariant::<Load>();
 }
@@ -139,9 +165,9 @@ worth_program! {
     pub struct Twins;
     name: "lot.program",
     version: 1,
-    entities: [Lot, Item],
-    rules: [Kinds, TwinLoad],
-    actions: [Stock],
+
+
+    declare: [Kinds, TwinLoad, Lot, Item, Stock],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -181,6 +207,14 @@ impl WorthBoundInvariant for SwappedLoad {
     }
 }
 
+impl ::worth_query_decl::__macro::WorthDeclaration for SwappedLoad {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthRule for SwappedLoad {
     const RULE: RuleDecl = RuleDecl::bound_invariant::<SwappedLoad>();
 }
@@ -189,9 +223,9 @@ worth_program! {
     pub struct Swapped;
     name: "lot.program",
     version: 1,
-    entities: [Lot, Item],
-    rules: [SwappedLoad],
-    actions: [Stock],
+
+
+    declare: [SwappedLoad, Lot, Item, Stock],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -5,11 +5,11 @@ use std::sync::Arc;
 
 use worth_exec::Work;
 use worth_id::EntityId;
-use worth_query_decl::{
-    lowering::{FoldSubject, ReaderFold, ReleasedFold},
-    Answer, Declares, Entity, EntityRef, FamilyAnswer, Fold, NamedRef, Naming, Producer, Reduced,
-    WorthAnswer, WorthEntity, WorthFold, WorthNamingScheme, WorthRecipe, WorthRow,
+use worth_query_decl::lowering::{
+    Declares, Entity, FamilyAnswer, Fold, FoldSubject, Naming, Producer, ReaderFold, Reduced,
+    ReleasedFold, WorthAnswer, WorthEntity, WorthFold, WorthNamingScheme, WorthRecipe, WorthRow,
 };
+use worth_query_decl::{Answer, EntityRef, NamedRef};
 use worth_query_runtime::{Core, DisclosureFingerprint, Error, RuntimeComputeOps, WalkRelation};
 use worth_relational::ClassOwner;
 

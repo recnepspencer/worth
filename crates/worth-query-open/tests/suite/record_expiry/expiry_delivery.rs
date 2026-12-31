@@ -64,7 +64,7 @@ fn governance_record_write_rejects_mismatched_encoded_key() {
     let res = worth_query_ops::OpsHome::new(&home).delete_branch_with_record::<ItemNote>(
         &session,
         branch,
-        &[Value::Entity(item_a.id())],
+        &item_a,
         move |_| {
             Ok(Some(ItemNote {
                 item: item_b,

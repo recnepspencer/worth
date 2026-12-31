@@ -4,11 +4,14 @@
 //! past the link: no symmetric edge, no cascade, no owning edge, no
 //! identified edge and no co-disclosure class at either end.
 
+use worth_query_decl::lowering::{
+    EntityDecl, WorthAbilities, WorthAction, WorthEntity, WorthRelation,
+};
 use worth_query_decl::{
     lowering::ActionDecl, lowering::ActionWrite, lowering::DeleteRule, lowering::GraphLaw,
     lowering::ProgramParts, lowering::RelationDecl, worth_program, Ability, BoundedString,
-    BranchAuthorization, EntityDecl, EntityRef, Error, ProgramDecl, RebacPolicy, WorthAbilities,
-    WorthAction, WorthEntity, WorthRelation,
+    BranchAuthorization, EntityRef, Error, ProgramDecl, RebacPolicy, WorthAbilities, WorthAction,
+    WorthEntity,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
@@ -56,10 +59,11 @@ pub struct Review {}
 worth_program! {
     pub struct Shop;
     name: "shop.floor",
-    entities: [WorkOrder, CatalogPart],
-    relations: [Uses, Reads],
-    actions: [ApprovePo, Review],
-    abilities: [ShopAbility],
+
+
+
+
+    declare: [WorkOrder, CatalogPart, ShopAbility, ApprovePo, Review, Uses, Reads],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

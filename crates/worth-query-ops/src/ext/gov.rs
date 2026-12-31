@@ -3,10 +3,11 @@
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_home::{HomeRecords, RecordKey, RecordPage};
 use worth_id::{BranchId, EntityId, HomeId, RefusalKind};
-use worth_query_decl::{
-    lowering::Expiring, Action, Declares, PurposeId, Record, WorthAction, WorthEffect,
-    WorthProgram, WorthRecord, WorthRow,
+use worth_query_decl::lowering::{
+    Action, Declares, Effect, Expiring, Latest, Record, WorthAction, WorthEffect, WorthRecord,
+    WorthRow,
 };
+use worth_query_decl::{PurposeId, WorthProgram};
 use worth_query_host::{ConflictReview, Draft, Error, GovernanceTx, Home, RefTransaction, Session};
 use worth_query_runtime::{
     corrupt, durable_layout, program_space, scan_keyed, write_expiring_keyed, ProtectedBranch,
@@ -15,7 +16,7 @@ use worth_query_runtime::{
 use worth_relational::{
     EffectIntent, EffectPayload, EffectQuestion, EffectStanding, Sharing, StagedBlobId,
 };
-use worth_value::{RawBytes, Timestamp, Value};
+use worth_value::{RawBytes, Timestamp};
 
 use crate::SignedMergePlan;
 
@@ -57,7 +58,7 @@ pub trait OpsGovernanceTxExt<P, const WRITE: bool> {
 
     fn record_effect_id<R: WorthRecord>(
         &mut self,
-        key: &[Value],
+        key: &R::Key,
         ordinal: u64,
     ) -> Result<u64, Error>
     where
@@ -75,7 +76,7 @@ pub trait OpsGovernanceTxExt<P, const WRITE: bool> {
 
     fn viewer_can_read(&mut self, viewer: &Session<P>, branch: BranchId) -> Result<bool, Error>;
 
-    fn schedule_as<S: WorthAction<Basis = worth_query_decl::Latest>>(
+    fn schedule_as<S: WorthAction<Basis = Latest>>(
         &mut self,
         actor: EntityId,
         name: &[u8],
@@ -86,7 +87,7 @@ pub trait OpsGovernanceTxExt<P, const WRITE: bool> {
 
     fn send_effect<E: WorthEffect>(&mut self, message: &E) -> Result<(), Error>
     where
-        P: WorthProgram + Declares<worth_query_decl::Effect, E>;
+        P: WorthProgram + Declares<Effect, E>;
 }
 
 /// Write-only operator extensions on [`GovernanceTx<'_, P, true>`].
@@ -192,18 +193,15 @@ impl<P, const WRITE: bool> OpsGovernanceTxExt<P, WRITE> for GovernanceTx<'_, P, 
         Ok(tx.require_effect_access(effect, origin, agent, Some(purpose), now)?)
     }
 
-    fn record_effect_id<R: WorthRecord>(
-        &mut self,
-        key: &[Value],
-        ordinal: u64,
-    ) -> Result<u64, Error>
+    fn record_effect_id<R: WorthRecord>(&mut self, key: &R::Key, ordinal: u64) -> Result<u64, Error>
     where
         P: Declares<Record, R>,
     {
         let (tx, core) = self.runtime_parts();
         let home = durable_layout(core, R::ROW_NAME)?;
         let ordinal = u16::try_from(ordinal).map_err(|_| corrupt("effect ordinal"))?;
-        Ok(tx.keyed_record_effect_id(&program_space(home), &home.key_bytes(key)?, ordinal)?)
+        let encoded = R::encode_record_key(key)?;
+        Ok(tx.keyed_record_effect_id(&program_space(home), &home.key_bytes(&encoded)?, ordinal)?)
     }
 
     fn origin_effect(&mut self, effect: u64, origin: BranchId) -> Result<EffectStanding, Error> {
@@ -246,7 +244,7 @@ impl<P, const WRITE: bool> OpsGovernanceTxExt<P, WRITE> for GovernanceTx<'_, P, 
         Ok(true)
     }
 
-    fn schedule_as<S: WorthAction<Basis = worth_query_decl::Latest>>(
+    fn schedule_as<S: WorthAction<Basis = Latest>>(
         &mut self,
         actor: EntityId,
         name: &[u8],
@@ -260,7 +258,7 @@ impl<P, const WRITE: bool> OpsGovernanceTxExt<P, WRITE> for GovernanceTx<'_, P, 
 
     fn send_effect<E: WorthEffect>(&mut self, message: &E) -> Result<(), Error>
     where
-        P: WorthProgram + Declares<worth_query_decl::Effect, E>,
+        P: WorthProgram + Declares<Effect, E>,
     {
         let bytes = RawBytes::try_new(worth_value::encode_column(message)?.into_vec())?;
         let (tx, _) = self.runtime_parts();
@@ -312,7 +310,7 @@ pub trait OpsRefTransactionExt<P: WorthProgram>: Sized {
     fn target_in(&self, home: &Home<P>) -> Option<BranchId>;
     fn set_sharing(self, branch: BranchId, sharing: Sharing) -> Self;
 
-    fn plan_signed_merge<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
+    fn plan_signed_merge<A: WorthAction<Basis = Latest> + WorthRow>(
         self,
         reviewed: &ConflictReview<P>,
         ticket: [u8; 32],
@@ -342,7 +340,7 @@ impl<P: WorthProgram> OpsRefTransactionExt<P> for RefTransaction<'_, P> {
         self.runtime_set_sharing(branch, sharing)
     }
 
-    fn plan_signed_merge<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
+    fn plan_signed_merge<A: WorthAction<Basis = Latest> + WorthRow>(
         self,
         reviewed: &ConflictReview<P>,
         ticket: [u8; 32],

@@ -5,9 +5,10 @@
 //! bytes are rotten, and is answered exactly as for a short source. Only a
 //! written formula naming it reads it, and only for a writer who may.
 
+use worth_query_decl::FormulaField;
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, FormulaField,
-    RebacPolicy, WorthAction, WorthEntity,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
+    WorthAction, WorthEntity,
 };
 use worth_query_host::{Acted, Error, Home, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
@@ -40,8 +41,9 @@ worth_program! {
     pub struct Quotes;
     name: "cold_formula.quotes",
     version: 1,
-    entities: [Quote],
-    actions: [Edit],
+
+
+    declare: [Quote, Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

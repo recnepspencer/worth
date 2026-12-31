@@ -124,9 +124,7 @@ fn permuted_declarations_reopen_the_same_directory_and_read_both_indexes() {
         assert_eq!(layout_digest(path, &home, 2), original);
         assert_eq!(report.epoch, created.epoch + 1);
         let pin = home.session(who).unwrap().pin().unwrap();
-        let spans = pin
-            .probe::<Spans>(&IndexProbe::Stab(worth_query_decl::Value::Int(15)))
-            .unwrap();
+        let spans = pin.probe::<Spans>(15).unwrap();
         let texts = pin.search::<Texts>(&["kept"], 10).unwrap();
         assert_eq!(
             spans.iter().map(|hit| hit.entity()).collect::<Vec<_>>(),

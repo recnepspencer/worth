@@ -12,9 +12,8 @@ use std::marker::PhantomData;
 use std::sync::{Arc, Weak};
 
 use worth_id::{CommitId, Derivation, Domain, EntityId, SchemaAspectId, SystemTable};
-use worth_query_decl::{
-    lowering::ProducerDecl, Answer, Declares, Producer, ProgramDecl, WorthRecipe,
-};
+use worth_query_decl::lowering::{Declares, Producer, WorthRecipe};
+use worth_query_decl::{lowering::ProducerDecl, Answer, ProgramDecl};
 
 use super::dependencies::{self, Compared};
 use super::engine::Mode;

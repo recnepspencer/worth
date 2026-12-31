@@ -46,13 +46,11 @@ pub struct AssemblyNames;
 worth_program! {
     pub struct Assembly;
     name:"assembly.frame",
-    entities:[Frame,Member,Stud,Peg],
-    relations:[Tether,Bears],
-    indexes:[Lengths],
-    actions:[Edit],
-    producers:[Layout,Raise],
-    queries:[Studs,Pegs],
-    naming:[AssemblyNames],
+
+
+
+
+    declare: [Lengths, Frame,Member,Stud,Peg, Layout,Raise, Edit, AssemblyNames, Studs,Pegs, Tether,Bears],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

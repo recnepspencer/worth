@@ -79,16 +79,16 @@ pub enum Role {
 #[worth(name ="tiling.names",entity=Cap,role=Role)]
 pub struct Names;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name ="tiling.piece_windows",on=Piece,interval(start,end))]
 pub struct PieceWindows;
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name ="tiling.piece_starts",on=Piece,ordered(start))]
 pub struct PieceStarts;
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name ="tiling.piece_areas",on=Piece,spatial(area))]
 pub struct PieceAreas;
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name ="tiling.bucket_times",on=Bucket,ordered(time))]
 pub struct BucketTimes;
 
@@ -143,13 +143,11 @@ pub struct Buckets;
 worth_program! {
     pub struct Tiling;
     name:"tiling",
-    entities:[Track,Booking,Span,Tile,Piece,Cap,Bucket,Summary],
-    relations:[Capped],
-    indexes:[PieceWindows,PieceStarts,PieceAreas,BucketTimes],
-    actions:[Arrange],
-    producers:[Place,Cut,Seal,Fill,Roll,Caps,Counted],
-    queries:[Pieces,AllCaps,Buckets],
-    naming:[Names],
+
+
+
+
+    declare: [PieceWindows,PieceStarts,PieceAreas,BucketTimes, Track,Booking,Span,Tile,Piece,Cap,Bucket,Summary, Place,Cut,Seal,Fill,Roll,Caps,Counted, Arrange, Names, Pieces,AllCaps,Buckets, Capped],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -220,8 +218,8 @@ fn fill(
     let (start, end) = (r.read_field(id, Tile::START)?, r.read_field(id, Tile::END)?);
     let half = (end - start) / 2;
     for (key, time) in [(Ordinal(0), start), (Ordinal(1), start + half)] {
-        let middle = IndexProbe::Stab(Value::Int(time + half / 2));
-        let hits = r.probe::<PieceWindows>(track, &middle)?;
+        let middle = time + half / 2;
+        let hits = r.probe::<PieceWindows>(track, middle)?;
         let mut length = 0;
         for &piece in &hits {
             length += r.read_field(piece, Piece::END)? - r.read_field(piece, Piece::START)?;
@@ -235,13 +233,13 @@ fn fill(
             },
         )?;
     }
-    let overlap = IndexProbe::overlapping(r.read_field(id, Tile::AREA)?).unwrap();
-    let next = IndexProbe::succ([Value::Int(start - 1)]);
-    let first = match r.probe_first::<PieceStarts>(track, &next)? {
+    let overlap = r.read_field(id, Tile::AREA)?;
+    let next = worth_query_ops::OrderedProbe::succ(start - 1);
+    let first = match r.probe_first::<PieceStarts>(track, next)? {
         Some(piece) => r.read_field(piece, Piece::START)?,
         None => 0,
     };
-    let overlapping = r.probe::<PieceAreas>(track, &overlap)?.len();
+    let overlapping = r.probe::<PieceAreas>(track, overlap)?.len();
     Ok(vec![overlapping as u64, first as u64])
 }
 
@@ -256,7 +254,7 @@ fn buckets<
     let mut after = i64::MIN;
     // One bucket per time, so each strict successor is the next bucket.
     while let Some(bucket) =
-        r.probe_first::<BucketTimes>(track, &IndexProbe::succ([Value::Int(after)]))?
+        r.probe_first::<BucketTimes>(track, worth_query_ops::OrderedProbe::succ(after))?
     {
         after = r.read_field(bucket, Bucket::TIME)?;
         all.push(bucket);
@@ -269,7 +267,7 @@ fn ranked(disk: &RamDisk, workers: usize, plan: &Plan) -> HomeBuilder<Tiling> {
     let plan = plan.clone();
     worth_query_open::HomeBuilder::<Tiling>::new(RamMedia::new(disk), config().workers(policy))
         .bind_footprint(Booking::POSITION, 1, |rank| {
-            worth_query_decl::Footprint::Keys(vec![rank])
+            worth_query_decl::lowering::Footprint::Keys(vec![rank])
         })
         .bind_row_producer::<Place>(move |r, id, rows| {
             let track = r.read_field(id, Booking::TRACK)?;

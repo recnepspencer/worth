@@ -326,7 +326,7 @@ impl Core {
 
 impl Core {
     /// Locate a declared reduction's `(slot, aspect)` on this home's lowered schema.
-    pub fn reduction_slot<R: worth_query_decl::WorthReduction>(
+    pub fn reduction_slot<R: worth_query_decl::lowering::WorthReduction>(
         &self,
     ) -> Result<(usize, worth_id::SchemaAspectId), Error> {
         let name = R::NAME;

@@ -12,7 +12,8 @@ use std::sync::{Arc, Mutex};
 
 use worth_authz::{Ability, GrantTarget};
 use worth_id::{BranchId, Stamp};
-use worth_query_decl::{lowering::ObservedChannelDecl, WorthObservedChannel};
+use worth_query_decl::lowering::ObservedChannelDecl;
+use worth_query_decl::lowering::WorthObservedChannel;
 use worth_relational::{ObservationRevision, Reader, Tx};
 use worth_value::Timestamp;
 

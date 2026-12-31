@@ -8,7 +8,7 @@ use worth_exec::Work;
 use worth_home::{CommitPreview, SignedPlan};
 use worth_id::EntityId;
 use worth_merge::ApprovalDigest;
-use worth_query_decl::{SettledRef, WorthSettledRow};
+use worth_query_decl::lowering::{SettledRef, WorthSettledRow};
 use worth_relational::Reader;
 use worth_signal::Tick;
 use worth_value::{Timestamp, Value};

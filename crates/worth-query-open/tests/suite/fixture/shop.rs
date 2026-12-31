@@ -2,10 +2,10 @@
 //! may not write (`target_ability`), and whose purchase orders are
 //! approved only by holders of a domain ability (`requires`).
 
+use worth_query_decl::lowering::{Declares, Relation, Writes};
 use worth_query_decl::{
     lowering::UnboundRelation, worth_program, Ability, BoundedString, BranchAuthorization,
-    Declares, EntityRef, RebacPolicy, Relation, ScopeKey, WorthAbilities, WorthAction, WorthEntity,
-    Writes,
+    EntityRef, RebacPolicy, ScopeKey, WorthAbilities, WorthAction, WorthEntity,
 };
 use worth_query_host::{Acted, Error, GrantTarget, Home, Run, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
@@ -83,10 +83,11 @@ pub struct ReviewPo {}
 worth_program! {
     pub struct Shop;
     name: "shop.floor",
-    entities: [WorkOrder, CatalogPart, PurchaseOrder],
-    relations: [Uses, Cites],
-    actions: [Plan, Curate, ApprovePo, ReviewPo],
-    abilities: [ShopAbility],
+
+
+
+
+    declare: [WorkOrder, CatalogPart, PurchaseOrder, ShopAbility, Plan, Curate, ApprovePo, ReviewPo, Uses, Cites],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

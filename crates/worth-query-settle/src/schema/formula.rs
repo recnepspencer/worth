@@ -14,9 +14,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_id::{EntityId, TableId};
+use worth_query_decl::lowering::EntityDecl;
 use worth_query_decl::{
     lowering::admit_written, lowering::Formula, lowering::FormulaCause, lowering::FormulaRead,
-    lowering::RowScope, EntityDecl, ProgramDecl,
+    lowering::RowScope, ProgramDecl,
 };
 use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, ProducerDefect, ProducerLabel,

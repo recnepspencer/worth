@@ -1,5 +1,19 @@
 use crate::{decl::EntityDecl, Error};
 use std::any::TypeId;
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ReductionLaw {
+    pub(crate) id: TypeId,
+    pub(crate) check: fn() -> Result<(), Error>,
+}
+
+impl PartialEq for ReductionLaw {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for ReductionLaw {}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // v2-guard: plain-data
 pub struct ReductionDecl {
@@ -13,7 +27,7 @@ pub struct ReductionDecl {
     pub leaf: &'static [u16],
     pub fingerprint: u64,
     pub signed: bool,
-    pub(crate) kind: TypeId,
+    pub(crate) law: ReductionLaw,
 }
 
 impl ReductionDecl {
@@ -59,6 +73,15 @@ impl ReductionDecl {
                 return Err(invalid());
             }
         }
-        Ok(())
+        (self.law.check)().map_err(|error| {
+            if let Error::UnlawfulSummary { law, .. } = error {
+                Error::UnlawfulSummary {
+                    reduction: self.name,
+                    law,
+                }
+            } else {
+                error
+            }
+        })
     }
 }

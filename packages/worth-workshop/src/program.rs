@@ -9,11 +9,11 @@ use worth_jobs::{
     WebhookReply,
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, Principal, PurposeId,
-    RebacPolicy, ScopeKey, WorthAction, WorthEntity, WorthQuery,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, Label, Principal, PurposeId,
+    RebacPolicy, ScopeKey, WorthAction, WorthEntity, WorthQuery, WorthScalar,
 };
 
-use crate::erp::{ErpHandoff, ErpPrices, ErpShipments, ErpSync, SyncPurchaseOrderToErp};
+use crate::erp::{AdmitAck, ErpHandoff, ErpPrices, ErpShipments, ErpSync, SyncPurchaseOrderToErp};
 use crate::gate::{Main, PriceReview};
 
 /// The scope every order is keyed in.
@@ -44,6 +44,18 @@ pub const SHIPMENT_CONFIRMED: u64 = 1;
 pub const SHIPMENT_SHIPPED: u64 = 2;
 pub const SHIPMENT_DELIVERED: u64 = 3;
 
+fn sku_rule(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Validated part SKU stored on purchase-order lines.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
+#[worth(name = "workshop.sku", max = 32, check = sku_rule)]
+pub struct Sku(BoundedString<32>);
+
 /// A purchase order. Its budget and internal note are sensitive: neither
 /// plugin, nor anyone without `ReadSensitive` on the orders, reads them.
 #[derive(WorthEntity)]
@@ -51,14 +63,14 @@ pub const SHIPMENT_DELIVERED: u64 = 3;
 pub struct PurchaseOrder {
     pub number: u64,
     pub buyer: Principal,
-    pub supplier: BoundedString<64>,
+    pub supplier: Label<64>,
     pub erp_status: u64,
     pub shipment: u64,
     pub shipment_seq: u64,
     #[worth(sensitive)]
     pub budget_cents: i64,
     #[worth(sensitive)]
-    pub internal_note: BoundedString<128>,
+    pub internal_note: Label<128>,
 }
 
 /// One line of an order. `approved_unit_price_cents` is the price its
@@ -67,21 +79,17 @@ pub struct PurchaseOrder {
 #[derive(WorthEntity)]
 #[worth(name = "workshop.po_line")]
 pub struct PoLine {
-    #[worth(link = LineOf)]
+    #[worth(fk(name = "workshop.line_of", cross_context, handle = LineOf))]
     pub po: EntityRef<PurchaseOrder>,
     pub number: u64,
     pub line: u64,
-    pub sku: BoundedString<32>,
+    pub sku: Sku,
     pub quantity: i64,
     pub unit_price_cents: i64,
     pub approved_unit_price_cents: i64,
     #[worth(derived = "quantity * unit_price_cents")]
     pub line_total_cents: i64,
 }
-
-#[derive(worth_query_decl::WorthRelation)]
-#[worth(name = "workshop.line_of", from = PoLine, to = PurchaseOrder, max_out = 1, cross_context)]
-pub struct LineOf;
 
 #[derive(WorthQuery)]
 #[worth(name = "workshop.purchase_orders", from = PurchaseOrder, ability = Read, order_by(number))]
@@ -165,18 +173,14 @@ worth_program! {
     pub struct Workshop;
     name: "workshop",
     version: 1,
-    entities: [PurchaseOrder, PoLine, ErpSync],
-    relations: [LineOf],
-    records: [JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
-    queries: [PurchaseOrders, PoLines, ErpSyncs],
-    actions: [
+    declare: [
+        PurchaseOrder, PoLine, ErpSync,
+        JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply,
+        PurchaseOrders, PoLines, ErpSyncs,
         DraftOrder, SubmitOrder, ShipmentUpdate, SupplierPrice, AcceptPrice, RevisePrice,
-        AppendWebhook
-    ],
-    recipes: [ErpHandoff],
-    branches: [Main],
-    policies: [PriceReview],
-    effects: [
+        AppendWebhook,
+        ErpHandoff, AdmitAck,
+        Main, PriceReview,
         JobDispatch<SyncPurchaseOrderToErp>,
         InboxDelivery<ErpShipments>, InboxDelivery<ErpPrices>,
     ],

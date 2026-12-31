@@ -3,9 +3,10 @@
 use super::fixture::{config, principal, EDITOR};
 use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
+use worth_query_decl::lowering::WorthProducer;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, SpatialBox, Value,
-    WorthAction, WorthEntity, WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
+    WorthEntity, WorthIndex, WorthProducer, WorthQuery,
 };
 use worth_query_host::{Acted, Error, Home, Run, Session, SnapshotRead, MAIN};
 use worth_query_open::{ExecutionRequestPolicy, RamDisk, RamMedia};
@@ -45,13 +46,13 @@ pub struct Marker {
     pub time: i64,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name="timetable.windows",on=Span,interval(start,end))]
 pub struct Windows;
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name="timetable.starts",on=Span,ordered(start,label))]
 pub struct Starts;
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name="timetable.areas",on=Span,spatial(area))]
 pub struct Areas;
 #[derive(WorthProducer)]
@@ -83,11 +84,9 @@ pub struct Markers;
 worth_program! {
     pub struct Timetable;
     name:"timetable",
-    entities:[Track,Booking,Span,Marker],
-    indexes:[Windows,Starts,Areas],
-    actions:[Edit],
-    producers:[Early,Assign,Check,Resolve,Total],
-    queries:[Markers],
+
+
+    declare: [Windows,Starts,Areas, Track,Booking,Span,Marker, Early,Assign,Check,Resolve,Total, Edit, Markers],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -128,12 +127,10 @@ fn timetable(
     let later_probe = move |reads: &mut worth_query_open::ProducerReads<'_, Attempt>, track| {
         let start = 0;
         if first {
-            let _caught = reads.probe_first::<Starts>(
-                track,
-                &IndexProbe::pred([Value::Int(start), Value::UInt(0)]),
-            );
+            let _caught =
+                reads.probe_first::<Starts>(track, worth_query_ops::OrderedProbe::pred((start, 0)));
         } else {
-            let _caught = reads.probe::<Windows>(track, &IndexProbe::Stab(Value::Int(start)));
+            let _caught = reads.probe::<Windows>(track, start);
         }
     };
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
@@ -144,7 +141,7 @@ fn timetable(
     let runs_resolve = runs;
     worth_query_open::HomeBuilder::<Timetable>::new(RamMedia::new(disk), config().workers(policy))
         .bind_footprint(Booking::POSITION, 1, |rank| {
-            worth_query_decl::Footprint::Keys(vec![rank])
+            worth_query_decl::lowering::Footprint::Keys(vec![rank])
         })
         .bind_producer::<Early>(move |reads, id| {
             runs_early.lock().unwrap().push(0);
@@ -180,9 +177,9 @@ fn timetable(
                 return Ok(0);
             }
             let track = reads.read_field(id, Booking::TRACK)?;
-            let query = IndexProbe::overlapping(reads.read_field(id, Booking::AREA)?).unwrap();
+            let query = reads.read_field(id, Booking::AREA)?;
             calls.lock().unwrap().push(reads.rank()?.unwrap());
-            let hits = reads.probe::<Areas>(track, &query)?;
+            let hits = reads.probe::<Areas>(track, query)?;
             Ok(hits.len() as u64)
         })
         .bind_producer::<Total>(move |reads, id| {
@@ -197,16 +194,16 @@ fn timetable(
             events.lock().unwrap().push(time as u64);
             let mut result = Vec::new();
             for probe in [
-                IndexProbe::pred([Value::Int(time), Value::UInt(0)]),
-                IndexProbe::succ([Value::Int(time), Value::UInt(u64::MAX)]),
+                worth_query_ops::OrderedProbe::pred((time, 0)),
+                worth_query_ops::OrderedProbe::succ((time, u64::MAX)),
             ] {
-                let adjacent = reads.probe::<Starts>(track, &probe)?;
+                let adjacent = reads.probe::<Starts>(track, probe)?;
                 result.push(match adjacent.first() {
                     Some(row) => reads.read_field(*row, Span::LABEL)?,
                     None => 0,
                 });
             }
-            for row in reads.probe::<Windows>(track, &IndexProbe::Stab(Value::Int(time)))? {
+            for row in reads.probe::<Windows>(track, time)? {
                 result.push(reads.read_field(row, Span::LABEL)?);
             }
             Ok(result)

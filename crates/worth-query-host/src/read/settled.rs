@@ -6,7 +6,7 @@ use crate::{
     DisclosedEntity, Error,
 };
 use worth_id::EntityId;
-use worth_query_decl::{IndexProbe, SettledRef, WorthIndex, WorthSettledRow};
+use worth_query_decl::lowering::{RawIndexProbe, SettledRef, WorthIndex, WorthSettledRow};
 use worth_query_settle::{EntityLayout, Lowered, Predicate, Settling};
 use worth_relational::{ReadView, WatchFootprint};
 use worth_value::Value;
@@ -56,7 +56,7 @@ impl<R: WorthSettledRow> SettledPage<R> {
 pub(super) fn partitioned<'l>(
     lowered: &'l Lowered,
     name: &'static str,
-    probe: &IndexProbe,
+    probe: &RawIndexProbe,
 ) -> Result<Option<(&'l Settling, usize, EntityId)>, Error> {
     let index = lowered.index(name)?;
     let Some(by) = lowered.settling(index.table()) else {
@@ -64,7 +64,7 @@ pub(super) fn partitioned<'l>(
     };
     let refused =
         || Error::unsupported(name, "coverage is partitioned by a key of the settled row");
-    let (Some((_, _, partition, _)), IndexProbe::OverlapsIn(Value::Entity(key), _)) =
+    let (Some((_, _, partition, _)), RawIndexProbe::OverlapsIn(Value::Entity(key), _)) =
         (index.spatial(), probe)
     else {
         return Err(refused());
@@ -89,7 +89,7 @@ impl<'l> Partition<'l> {
     pub(crate) fn of(
         lowered: &'l Lowered,
         name: &'static str,
-        probe: &IndexProbe,
+        probe: &RawIndexProbe,
     ) -> Result<Self, Error> {
         let index = lowered.index(name)?;
         let (by, side, key) =
@@ -161,7 +161,7 @@ impl<'l> Partition<'l> {
 impl crate::read::PinnedCore {
     pub(crate) fn settled<I: WorthIndex<On: WorthSettledRow>>(
         &self,
-        probe: &IndexProbe,
+        probe: &RawIndexProbe,
     ) -> Result<SettledPage<I::On>, Error> {
         let pin = self.pinned()?;
         let partition = Partition::of(&pin.core.lowered, I::INDEX.name(), probe)?;

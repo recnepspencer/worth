@@ -4,7 +4,10 @@ use std::sync::{Arc, Mutex, Weak};
 
 use worth_home::{LiveDispatch, TransactionEvent};
 use worth_id::EntityId;
-use worth_query_decl::{Declares, Producer, WorthRecipe};
+use worth_query_decl::lowering::{
+    Declares, Producer, WorthPairProducer, WorthPathProducer, WorthProducer, WorthRecipe,
+    WorthShared,
+};
 use worth_query_host::{Error, PinnedSnapshot};
 use worth_query_runtime::{Core, MemoStore, ProducerStats, ReadingStats, RuntimeSnapshot};
 use worth_query_settle::{Lowered, SettledWork};
@@ -55,8 +58,8 @@ impl Diagnostics {
     }
 
     /// Shared evaluations attempted and stopped in this home, including
-    /// speculative work.
-    pub fn shared_attempts<Q: worth_query_decl::WorthShared>(&self) -> Result<(u64, u64), Error> {
+    /// speculative work. A completed flight or persisted hit costs no attempt.
+    pub fn shared_attempts<Q: WorthShared>(&self) -> Result<(u64, u64), Error> {
         self.lowered.confinement().check()?;
         Ok(self.schema.shared_attempts(Q::FINGERPRINT.namespace()))
     }
@@ -81,8 +84,10 @@ impl Diagnostics {
         self.dispatch.snapshot()
     }
 
-    /// Operator-only settlement counters for `W` or one subject in this open home.
-    pub fn settlement_stats<W: worth_query_decl::WorthProducer>(
+    /// Operator-only settlement counters for `W` or one subject in this open
+    /// home. An environment fork counts apart. Counting starts on first
+    /// sample. Spatial attribution visits disjoint regions.
+    pub fn settlement_stats<W: WorthProducer>(
         &self,
         subject: Option<EntityId>,
     ) -> Result<ProducerStats, Error> {
@@ -103,14 +108,14 @@ impl Diagnostics {
     }
 
     /// Settlement attempts for a path, including preview and replay work.
-    pub fn path_settlement<W: worth_query_decl::WorthPathProducer>(
+    pub fn path_settlement<W: worth_query_decl::lowering::WorthPathProducer>(
         &self,
     ) -> Result<ProducerStats, Error> {
         self.settled(W::NAME, None)
     }
 
     /// Settlement attempts for a pair producer across all child keys.
-    pub fn pair_settlement<W: worth_query_decl::WorthPairProducer>(
+    pub fn pair_settlement<W: worth_query_decl::lowering::WorthPairProducer>(
         &self,
     ) -> Result<ProducerStats, Error> {
         self.settled(W::NAME, None)
@@ -138,12 +143,12 @@ impl Diagnostics {
 
     /// Cumulative operator work since this home was opened, in it and in
     /// its environment forks.
-    pub fn path_stats<W: worth_query_decl::WorthPathProducer>(&self) -> SettledWork {
+    pub fn path_stats<W: WorthPathProducer>(&self) -> SettledWork {
         self.lowered.settled_work(W::NAME)
     }
 
     /// The same for a join. A pair that stopped meeting runs no callback.
-    pub fn pair_stats<W: worth_query_decl::WorthPairProducer>(&self) -> SettledWork {
+    pub fn pair_stats<W: WorthPairProducer>(&self) -> SettledWork {
         self.lowered.settled_work(W::NAME)
     }
 }

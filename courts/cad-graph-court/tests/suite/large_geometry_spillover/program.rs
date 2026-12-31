@@ -10,7 +10,8 @@ use std::sync::Arc;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
     RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthBinaryValue,
-    WorthEntity, WorthManagedIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
+    WorthEntity, WorthIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
+    WorthScalar,
 };
 use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, HomeId, Run, Session, MAIN};
 use worth_query_open::{
@@ -42,10 +43,14 @@ pub struct SweepFeature {
     pub revision: u32,
 }
 
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
+#[worth(name = "cad.feature_name", max = 64)]
+pub struct FeatureName(BoundedString<64>);
+
 #[derive(Clone, Debug, PartialEq, WorthEntity)]
 #[worth(name = "cad.wrap_cut_feature")]
 pub struct WrapCutFeature {
-    pub name: BoundedString<64>,
+    pub name: FeatureName,
     pub slot_count: u32,
     pub revision: u32,
 }
@@ -84,7 +89,7 @@ pub struct PartSheet {
     pub sheet: InlineBytes<{ 16 << 10 }>,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "cad.cuts_by_name", on = WrapCutFeature, ordered(name))]
 pub struct CutsByName;
 
@@ -128,13 +133,12 @@ worth_program! {
     pub struct Parts;
     name: "cad.parts",
     version: 1,
-    entities: [SweepFeature, WrapCutFeature, PartNote, Quote, AssemblyPart, PartSheet],
-    indexes: [CutsByName],
-    queries: [Quotes],
-    actions: [Edit],
-    naming: [CutNames],
-    producers: [SweepSolver, WrapCutSolver],
-    abilities: [Operations],
+
+
+
+
+
+    declare: [CutsByName, SweepFeature, WrapCutFeature, PartNote, Quote, AssemblyPart, PartSheet, Operations, SweepSolver, WrapCutSolver, Edit, CutNames, Quotes],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -302,7 +306,7 @@ pub fn text<const N: usize>(value: &str) -> BoundedString<N> {
 /// A wrap cut named `name` of `slots` slots at revision 0.
 pub fn wrap_cut(name: &str, slots: u32) -> WrapCutFeature {
     WrapCutFeature {
-        name: text(name),
+        name: FeatureName::new(name).unwrap(),
         slot_count: slots,
         revision: 0,
     }

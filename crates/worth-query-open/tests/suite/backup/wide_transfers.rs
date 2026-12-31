@@ -36,9 +36,10 @@ pub struct Draw {}
 worth_program! {
     pub struct Sheets;
     name: "sheets",
-    entities: [Sheet],
-    actions: [Draw],
-    abilities: [Operations],
+
+
+
+    declare: [Sheet, Operations, Draw],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

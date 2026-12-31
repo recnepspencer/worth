@@ -18,7 +18,7 @@ mod dependencies;
 mod disclosure;
 use disclosure::MemoDisclosure;
 mod display;
-pub use display::{DisplayProducer, DisplayQuestion, JobEnd, JobStanding, JobTicket};
+pub use display::{DisplayQuestion, JobEnd, JobStanding, JobTicket};
 mod engine;
 mod fields;
 mod fold;

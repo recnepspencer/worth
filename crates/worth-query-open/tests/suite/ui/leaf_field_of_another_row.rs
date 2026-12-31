@@ -1,6 +1,7 @@
 mod draft_group_read;
 use draft_group_read::{Pockets, Account};
 use worth_query_decl::{EntityRef, WorthEntity, WorthReduction, ExactSum};
+use worth_query_decl::lowering::{WorthEntity, WorthReduction};
 
 #[derive(WorthEntity)]
 #[worth(name="bank.transfer", disclosed_with=Account)]

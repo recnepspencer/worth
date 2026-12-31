@@ -4,19 +4,18 @@ use worth_authz::{FreshAuthProof, Grant, GrantTarget, Rights};
 use worth_home::BranchIntent;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::ApprovalDigest;
-use worth_query_decl::{
-    lowering::{FoldSubject, ReaderFold, ReleasedFold},
-    Action, Declares, Entity, EntityRef, FieldRef, FieldType, Fold, Index, IndexProbe, Record,
-    Reduced, WorthAction, WorthEntity, WorthFold, WorthIndex, WorthProgram, WorthRecord, WorthRow,
-    WorthSettledRow,
+use worth_query_decl::lowering::{
+    Action, Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, Latest, RawIndexProbe,
+    ReaderFold, Record, Reduced, ReleasedFold, WorthAction, WorthEntity, WorthFold, WorthIndex,
+    WorthRecord, WorthRow, WorthSettledRow,
 };
+use worth_query_decl::{EntityRef, WorthProgram};
 use worth_query_runtime::{
     ChangesDriver, LiveFoldDriver, LiveId, LiveSettledDriver, RuntimeBranchesOps,
     RuntimeConflictReviewOps, RuntimeReadiness, RuntimeRefTxOps, RuntimeSessionOps,
     SignedMergeStatus, SignedPlanState, StagedSignedState, TagChange,
 };
 use worth_relational::{BranchHead, ExpectedSharingToken, Sharing};
-use worth_value::Value;
 
 use super::ops_live::{changes_driver, fold_driver, settled_driver};
 use crate::disclose::DisclosedEntity;
@@ -32,7 +31,7 @@ impl<P> RuntimeSessionOps<P> for Session<P> {
     type ReviewedHead = ReviewedHead;
     type Disclosed<E> = DisclosedEntity<E>;
     type Preview<'a> = PreviewSnapshot<'a, P>;
-    type ActionPlan<A> = ActionPlan<A>;
+    type ActionPlan<A: WorthAction> = ActionPlan<A>;
     type Pace = Pace;
     type ChangesFrame = Frame<u64, Vec<RowChange>>;
     type FoldFrame<T> = Frame<T, T>;
@@ -69,7 +68,7 @@ impl<P> RuntimeSessionOps<P> for Session<P> {
     }
     fn runtime_record<R: WorthRecord>(
         &self,
-        key: &[Value],
+        key: &R::Key,
     ) -> Result<Option<Self::Disclosed<R>>, Error>
     where
         P: Declares<Record, R>,
@@ -106,10 +105,10 @@ impl<P> RuntimeSessionOps<P> for Session<P> {
     fn runtime_has_unrestricted_read_disclosure(&self) -> Result<bool, Error> {
         self.has_unrestricted_read_disclosure_inner()
     }
-    fn runtime_plan_branch_action<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
+    fn runtime_plan_branch_action<A: WorthAction<Basis = Latest> + WorthRow>(
         &self,
         source: BranchId,
-        subject: EntityId,
+        subject: A::Subject,
         input: A,
         intent: &BranchIntent,
     ) -> Result<Self::ActionPlan<A>, Error>
@@ -145,7 +144,7 @@ impl<P> RuntimeSessionOps<P> for Session<P> {
 
     fn runtime_live_settled<I: WorthIndex<On: WorthSettledRow>>(
         &self,
-        probe: IndexProbe,
+        probe: RawIndexProbe,
         pace: Self::Pace,
     ) -> Result<LiveSettledDriver<I::On, Self::Disclosed<I::On>, Self::ChangesFrame>, Error>
     where
@@ -154,10 +153,7 @@ impl<P> RuntimeSessionOps<P> for Session<P> {
         Ok(settled_driver(self.live_settled_inner::<I>(probe, pace)?))
     }
 
-    fn runtime_inspect_signed_merge<
-        A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow,
-        R,
-    >(
+    fn runtime_inspect_signed_merge<A: WorthAction<Basis = Latest> + WorthRow, R>(
         &self,
         plan: &SignedPlanState,
         inspect: impl FnOnce(&A, &Self::Preview<'_>) -> Result<R, Error>,
@@ -168,10 +164,7 @@ impl<P> RuntimeSessionOps<P> for Session<P> {
         self.inspect_signed_merge_inner(plan, inspect)
     }
 
-    fn runtime_prepare_signed_merge<
-        A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow,
-        R,
-    >(
+    fn runtime_prepare_signed_merge<A: WorthAction<Basis = Latest> + WorthRow, R>(
         &self,
         plan: &SignedPlanState,
         proof: Option<&FreshAuthProof>,
@@ -319,7 +312,7 @@ impl<P: WorthProgram> RuntimeRefTxOps<P> for RefTransaction<'_, P> {
     fn runtime_set_sharing(self, branch: BranchId, sharing: Sharing) -> Self {
         self.set_sharing_inner(branch, sharing)
     }
-    fn runtime_plan_signed_merge<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
+    fn runtime_plan_signed_merge<A: WorthAction<Basis = Latest> + WorthRow>(
         self,
         reviewed: &Self::Review,
         ticket: [u8; 32],

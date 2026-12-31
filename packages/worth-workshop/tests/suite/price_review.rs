@@ -6,14 +6,13 @@
 //! price on `MAIN` around the step-up: not a bare revision, and not the
 //! sync plugin, which writes no line at all.
 use worth_jobs::{InboxStatus, PluginHost};
-use worth_query_decl::BoundedString;
 use worth_query_host::{
     Acted, BranchId, FreshAuthProof, RefusalKind, ReviewedHead, Run, RunKey, Session,
 };
 use worth_query_ops::HomeWorker;
 use worth_workshop::{
     line_key, line_ref, line_scope, order_ref, order_scope, AcceptPrice, DraftOrder, Error, PoLine,
-    PriceEvent, RevisePrice, SupplierPrice, Workshop,
+    PriceEvent, RevisePrice, Sku, SupplierPrice, Workshop,
 };
 
 use super::desk_world::{Test, World, BOLTS, BOLT_PRICE, ORDER};
@@ -266,7 +265,7 @@ fn the_sync_plugins_own_session_writes_no_line_on_main() -> Test {
         revised.map(drop)
     );
     let total = w.order(ORDER)?.total_cents;
-    let sku = BoundedString::new("ROGUE")?;
+    let sku = Sku::new("ROGUE")?;
     let rogue = || PoLine {
         po: order_ref(ORDER),
         number: ORDER,

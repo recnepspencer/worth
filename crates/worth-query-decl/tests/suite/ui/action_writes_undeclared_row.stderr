@@ -1,20 +1,28 @@
+warning: unused imports: `WorthAction` and `WorthEntity`
+ --> tests/suite/ui/action_writes_undeclared_row.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthAction, WorthEntity, Writes};
+  |                                  ^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0277]: action `Stock` does not declare that it writes `Shelf`
-  --> tests/suite/ui/action_writes_undeclared_row.rs:24:14
+  --> tests/suite/ui/action_writes_undeclared_row.rs:25:14
    |
-24 |     writes::<Stock, Shelf>();
+25 |     writes::<Stock, Shelf>();
    |              ^^^^^ this write is outside the action's declaration
    |
    = note: add `Shelf` to the action's `#[worth(writes(..))]`, or run the write as an action that declares it
 help: the trait `Writes<Shelf>` is not implemented for `Stock`
       but trait `Writes<Listed>` is implemented for it
-  --> tests/suite/ui/action_writes_undeclared_row.rs:15:10
+  --> tests/suite/ui/action_writes_undeclared_row.rs:16:10
    |
-15 | #[derive(WorthAction)]
+16 | #[derive(WorthAction)]
    |          ^^^^^^^^^^^
    = help: for that trait implementation, expected `Listed`, found `Shelf`
 note: required by a bound in `writes`
-  --> tests/suite/ui/action_writes_undeclared_row.rs:20:14
+  --> tests/suite/ui/action_writes_undeclared_row.rs:21:14
    |
-20 | fn writes<A: Writes<E>, E>() {}
+21 | fn writes<A: Writes<E>, E>() {}
    |              ^^^^^^^^^ required by this bound in `writes`
    = note: this error originates in the derive macro `WorthAction` (in Nightly builds, run with -Z macro-backtrace for more info)

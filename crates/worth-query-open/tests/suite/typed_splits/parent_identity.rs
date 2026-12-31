@@ -98,7 +98,8 @@ fn hidden_and_missing_parents_and_holders_refuse_alike() {
 fn stored_standing_matches_cold_resolution_across_history_and_both_merge_directions() {
     use super::super::fixture::datums::{self, Model, Picks};
     use super::super::lean_vectors::{definition, numbers};
-    use worth_query_decl::{FieldType, NameStanding, Value};
+    use worth_query_decl::lowering::{FieldType, Value};
+    use worth_query_decl::NameStanding;
     let lean = include_str!("../../../../../proofs/lean/relational/PersistentNaming.lean");
     let expected: Vec<_> = numbers(definition(lean, "standingHistoryVector"))
         .into_iter()

@@ -8,7 +8,7 @@ use crate::{
     ValueOf, WorthJob,
 };
 use std::marker::PhantomData;
-use worth_query_decl::{Declares, Effect, Entity, FamilyAnswer, FamilyPart, PartKey};
+use worth_query_decl::lowering::{Declares, Effect, Entity, FamilyAnswer, FamilyPart, PartKey};
 use worth_query_host::Draft;
 use worth_query_ops::{OpsDraftExt, PlatformRecordGrant, Supplying};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes};
@@ -20,10 +20,8 @@ type Payload<A> = <<A as FamilyAnswer>::Part as FamilyPart>::Payload;
 ///
 /// ```
 /// use worth_jobs::Parts;
-/// use worth_query_decl::{
-///     BlobField, EntityRef, Error, EvidenceRef, FamilyAnswer, PartLayout, WorthProducer,
-///     WorthEntity,
-/// };
+/// use worth_query_decl::lowering::{FamilyAnswer, PartLayout};
+/// use worth_query_decl::{BlobField, EntityRef, Error, EvidenceRef, WorthEntity};
 ///
 /// #[derive(WorthEntity)]
 /// #[worth(name = "mesh.model")]

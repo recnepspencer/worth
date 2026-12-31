@@ -119,12 +119,12 @@ pub(super) fn watched(disk: &RamDisk, config: HomeConfig) -> (Home<Shop>, Watch)
     (home, watch)
 }
 
-pub(super) fn region() -> IndexProbe {
-    IndexProbe::overlapping(SpatialBox::new([0.; 3], [1., 1., 0.4]).unwrap()).unwrap()
+pub(super) fn region() -> SpatialBox<3> {
+    SpatialBox::new([0.; 3], [1., 1., 0.4]).unwrap()
 }
 
 pub(super) fn probe<W: WorthProducer>(r: &Confined<'_, Shop, W>) -> Result<u64, Error> {
-    let rows = r.probe::<Areas>(&region())?;
+    let rows = r.probe::<Areas>(region())?;
     Ok(rows
         .iter()
         .map(|row| row.value(Solid::HEIGHT).unwrap().present().unwrap() as u64)
@@ -169,9 +169,11 @@ fn measure(
         Look::Probe => probe(r)?,
         Look::Pages => pages(r)?,
         Look::PagesAfterInvalid => {
-            let flat = SpatialBox::new([0.; 2], [1.; 2]).unwrap();
-            let refused = r.probe::<Areas>(&IndexProbe::overlapping(flat)?);
-            assert!(matches!(refused, Err(ref e) if e.code() == "HOST_UNSUPPORTED"));
+            let missing = EntityRef::<Solid>::keyed(ScopeKey::DEFAULT, b"absent");
+            let refused = r.view(missing);
+            assert!(
+                matches!(refused, Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound)
+            );
             pages(r)?
         }
         Look::Turned => {
@@ -212,7 +214,7 @@ fn measure(
             for at in 0..*boxes {
                 let x = f64::from(at);
                 let area = SpatialBox::new([x, 0., 0.], [x, 1., 1.]).unwrap();
-                hits += r.probe::<Areas>(&IndexProbe::overlapping(area)?)?.len() as u64;
+                hits += r.probe::<Areas>(area)?.len() as u64;
             }
             assert_eq!(watch.read_units(), before + 1, "one read of the index");
             hits

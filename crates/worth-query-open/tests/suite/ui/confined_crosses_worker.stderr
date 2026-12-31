@@ -1,18 +1,18 @@
-error[E0277]: `RefCell<Option<Demanded<NoRefusal>>>` cannot be shared between threads safely
-  --> tests/suite/ui/confined_crosses_worker.rs:10:37
+error[E0277]: `RefCell<Option<Demanded>>` cannot be shared between threads safely
+  --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |
-10 |       let _ = work.map_ordered(tasks, |_, task| {
+11 |       let _ = work.map_ordered(tasks, |_, task| {
    |                    -----------        ^--------
    |                    |                  |
-   |  __________________|__________________within this `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:10:37: 10:46}`
+   |  __________________|__________________within this `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:11:37: 11:46}`
    | |                  |
    | |                  required by a bound introduced by this call
-11 | |         c.field(*task, Task::COST)?;
-12 | |         Ok::<_, Demanded<NoRefusal>>(())
-13 | |     });
-   | |_____^ `RefCell<Option<Demanded<NoRefusal>>>` cannot be shared between threads safely
+12 | |         c.field(*task, Task::COST)?;
+13 | |         Ok::<_, Demanded<NoRefusal>>(())
+14 | |     });
+   | |_____^ `RefCell<Option<Demanded>>` cannot be shared between threads safely
    |
-   = help: within `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:10:37: 10:46}`, the trait `Sync` is not implemented for `RefCell<Option<Demanded<NoRefusal>>>`
+   = help: within `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:11:37: 11:46}`, the trait `Sync` is not implemented for `RefCell<Option<Demanded>>`
    = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock` instead
 note: required because it appears within the type `worth_query_runtime::core::recipe::call::Call<'_>`
   --> $WORKSPACE/crates/worth-query-runtime/src/core/recipe/call.rs
@@ -32,9 +32,9 @@ note: required because it appears within the type `Confined<'_, declared::Jobs, 
    |            ^^^^^^^^
    = note: required because it appears within the type `&Confined<'_, declared::Jobs, declared::Bill>`
 note: required because it's used within this closure
-  --> tests/suite/ui/confined_crosses_worker.rs:10:37
+  --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |
-10 |     let _ = work.map_ordered(tasks, |_, task| {
+11 |     let _ = work.map_ordered(tasks, |_, task| {
    |                                     ^^^^^^^^^
 note: required by a bound in `worth_exec::ordered::<impl Work>::map_ordered`
   --> $WORKSPACE/crates/worth-exec/src/ordered.rs
@@ -46,20 +46,20 @@ note: required by a bound in `worth_exec::ordered::<impl Work>::map_ordered`
    |                                            ^^^^ required by this bound in `worth_exec::ordered::<impl Work>::map_ordered`
 
 error[E0277]: `Cell<bool>` cannot be shared between threads safely
-  --> tests/suite/ui/confined_crosses_worker.rs:10:37
+  --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |
-10 |       let _ = work.map_ordered(tasks, |_, task| {
+11 |       let _ = work.map_ordered(tasks, |_, task| {
    |                    -----------        ^--------
    |                    |                  |
-   |  __________________|__________________within this `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:10:37: 10:46}`
+   |  __________________|__________________within this `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:11:37: 11:46}`
    | |                  |
    | |                  required by a bound introduced by this call
-11 | |         c.field(*task, Task::COST)?;
-12 | |         Ok::<_, Demanded<NoRefusal>>(())
-13 | |     });
+12 | |         c.field(*task, Task::COST)?;
+13 | |         Ok::<_, Demanded<NoRefusal>>(())
+14 | |     });
    | |_____^ `Cell<bool>` cannot be shared between threads safely
    |
-   = help: within `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:10:37: 10:46}`, the trait `Sync` is not implemented for `Cell<bool>`
+   = help: within `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:11:37: 11:46}`, the trait `Sync` is not implemented for `Cell<bool>`
    = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock` or `std::sync::atomic::AtomicBool` instead
 note: required because it appears within the type `worth_query_runtime::core::recipe::call::Call<'_>`
   --> $WORKSPACE/crates/worth-query-runtime/src/core/recipe/call.rs
@@ -79,9 +79,9 @@ note: required because it appears within the type `Confined<'_, declared::Jobs, 
    |            ^^^^^^^^
    = note: required because it appears within the type `&Confined<'_, declared::Jobs, declared::Bill>`
 note: required because it's used within this closure
-  --> tests/suite/ui/confined_crosses_worker.rs:10:37
+  --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |
-10 |     let _ = work.map_ordered(tasks, |_, task| {
+11 |     let _ = work.map_ordered(tasks, |_, task| {
    |                                     ^^^^^^^^^
 note: required by a bound in `worth_exec::ordered::<impl Work>::map_ordered`
   --> $WORKSPACE/crates/worth-exec/src/ordered.rs
@@ -93,20 +93,20 @@ note: required by a bound in `worth_exec::ordered::<impl Work>::map_ordered`
    |                                            ^^^^ required by this bound in `worth_exec::ordered::<impl Work>::map_ordered`
 
 error[E0277]: `RefCell<worth_query_runtime::core::recipe::evidence::Evidence>` cannot be shared between threads safely
-  --> tests/suite/ui/confined_crosses_worker.rs:10:37
+  --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |
-10 |       let _ = work.map_ordered(tasks, |_, task| {
+11 |       let _ = work.map_ordered(tasks, |_, task| {
    |                    -----------        ^--------
    |                    |                  |
-   |  __________________|__________________within this `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:10:37: 10:46}`
+   |  __________________|__________________within this `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:11:37: 11:46}`
    | |                  |
    | |                  required by a bound introduced by this call
-11 | |         c.field(*task, Task::COST)?;
-12 | |         Ok::<_, Demanded<NoRefusal>>(())
-13 | |     });
+12 | |         c.field(*task, Task::COST)?;
+13 | |         Ok::<_, Demanded<NoRefusal>>(())
+14 | |     });
    | |_____^ `RefCell<worth_query_runtime::core::recipe::evidence::Evidence>` cannot be shared between threads safely
    |
-   = help: within `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:10:37: 10:46}`, the trait `Sync` is not implemented for `RefCell<worth_query_runtime::core::recipe::evidence::Evidence>`
+   = help: within `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:11:37: 11:46}`, the trait `Sync` is not implemented for `RefCell<worth_query_runtime::core::recipe::evidence::Evidence>`
    = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock` instead
    = note: required because it appears within the type `&RefCell<worth_query_runtime::core::recipe::evidence::Evidence>`
 note: required because it appears within the type `worth_query_runtime::core::recipe::call::Call<'_>`
@@ -127,9 +127,9 @@ note: required because it appears within the type `Confined<'_, declared::Jobs, 
    |            ^^^^^^^^
    = note: required because it appears within the type `&Confined<'_, declared::Jobs, declared::Bill>`
 note: required because it's used within this closure
-  --> tests/suite/ui/confined_crosses_worker.rs:10:37
+  --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |
-10 |     let _ = work.map_ordered(tasks, |_, task| {
+11 |     let _ = work.map_ordered(tasks, |_, task| {
    |                                     ^^^^^^^^^
 note: required by a bound in `worth_exec::ordered::<impl Work>::map_ordered`
   --> $WORKSPACE/crates/worth-exec/src/ordered.rs
@@ -140,22 +140,22 @@ note: required by a bound in `worth_exec::ordered::<impl Work>::map_ordered`
    |         F: Fn(&Work, &T) -> Result<R, E> + Sync,
    |                                            ^^^^ required by this bound in `worth_exec::ordered::<impl Work>::map_ordered`
 
-error[E0277]: `dyn for<'a> Fn(worth_query_runtime::core::recipe::call::Asks<'a>) -> Result<Vec<Arc<worth_query_decl::Value>>, Demanded<NoRefusal>>` cannot be shared between threads safely
-  --> tests/suite/ui/confined_crosses_worker.rs:10:37
+error[E0277]: `dyn for<'a> Fn(worth_query_runtime::core::recipe::call::Asks<'a>) -> Result<Vec<Arc<worth_query_host::Value>>, Demanded>` cannot be shared between threads safely
+  --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |
-10 |       let _ = work.map_ordered(tasks, |_, task| {
+11 |       let _ = work.map_ordered(tasks, |_, task| {
    |                    -----------        ^--------
    |                    |                  |
-   |  __________________|__________________within this `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:10:37: 10:46}`
+   |  __________________|__________________within this `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:11:37: 11:46}`
    | |                  |
    | |                  required by a bound introduced by this call
-11 | |         c.field(*task, Task::COST)?;
-12 | |         Ok::<_, Demanded<NoRefusal>>(())
-13 | |     });
-   | |_____^ `dyn for<'a> Fn(worth_query_runtime::core::recipe::call::Asks<'a>) -> Result<Vec<Arc<worth_query_decl::Value>>, Demanded<NoRefusal>>` cannot be shared between threads safely
+12 | |         c.field(*task, Task::COST)?;
+13 | |         Ok::<_, Demanded<NoRefusal>>(())
+14 | |     });
+   | |_____^ `dyn for<'a> Fn(worth_query_runtime::core::recipe::call::Asks<'a>) -> Result<Vec<Arc<worth_query_host::Value>>, Demanded>` cannot be shared between threads safely
    |
-   = help: within `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:10:37: 10:46}`, the trait `Sync` is not implemented for `dyn for<'a> Fn(worth_query_runtime::core::recipe::call::Asks<'a>) -> Result<Vec<Arc<worth_query_decl::Value>>, Demanded<NoRefusal>>`
-   = note: required because it appears within the type `&dyn for<'a> Fn(worth_query_runtime::core::recipe::call::Asks<'a>) -> Result<Vec<Arc<worth_query_decl::Value>>, Demanded<NoRefusal>>`
+   = help: within `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:11:37: 11:46}`, the trait `Sync` is not implemented for `dyn for<'a> Fn(worth_query_runtime::core::recipe::call::Asks<'a>) -> Result<Vec<Arc<worth_query_host::Value>>, Demanded>`
+   = note: required because it appears within the type `&dyn for<'a> Fn(worth_query_runtime::core::recipe::call::Asks<'a>) -> Result<Vec<Arc<worth_query_host::Value>>, Demanded>`
 note: required because it appears within the type `worth_query_runtime::core::recipe::call::Call<'_>`
   --> $WORKSPACE/crates/worth-query-runtime/src/core/recipe/call.rs
    |
@@ -174,9 +174,9 @@ note: required because it appears within the type `Confined<'_, declared::Jobs, 
    |            ^^^^^^^^
    = note: required because it appears within the type `&Confined<'_, declared::Jobs, declared::Bill>`
 note: required because it's used within this closure
-  --> tests/suite/ui/confined_crosses_worker.rs:10:37
+  --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |
-10 |     let _ = work.map_ordered(tasks, |_, task| {
+11 |     let _ = work.map_ordered(tasks, |_, task| {
    |                                     ^^^^^^^^^
 note: required by a bound in `worth_exec::ordered::<impl Work>::map_ordered`
   --> $WORKSPACE/crates/worth-exec/src/ordered.rs
@@ -188,27 +188,27 @@ note: required by a bound in `worth_exec::ordered::<impl Work>::map_ordered`
    |                                            ^^^^ required by this bound in `worth_exec::ordered::<impl Work>::map_ordered`
 help: use parentheses to call this trait object
    |
-10 ~     let _ = work.map_ordered(tasks, (|_, task| {
-11 |         c.field(*task, Task::COST)?;
-12 |         Ok::<_, Demanded<NoRefusal>>(())
-13 ~     })(/* worth_query_runtime::core::recipe::call::Asks<'_> */));
+11 ~     let _ = work.map_ordered(tasks, (|_, task| {
+12 |         c.field(*task, Task::COST)?;
+13 |         Ok::<_, Demanded<NoRefusal>>(())
+14 ~     })(/* worth_query_runtime::core::recipe::call::Asks<'_> */));
    |
 
 error[E0277]: `Cell<WorkLedger>` cannot be shared between threads safely
-  --> tests/suite/ui/confined_crosses_worker.rs:10:37
+  --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |
-10 |       let _ = work.map_ordered(tasks, |_, task| {
+11 |       let _ = work.map_ordered(tasks, |_, task| {
    |                    -----------        ^--------
    |                    |                  |
-   |  __________________|__________________within this `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:10:37: 10:46}`
+   |  __________________|__________________within this `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:11:37: 11:46}`
    | |                  |
    | |                  required by a bound introduced by this call
-11 | |         c.field(*task, Task::COST)?;
-12 | |         Ok::<_, Demanded<NoRefusal>>(())
-13 | |     });
+12 | |         c.field(*task, Task::COST)?;
+13 | |         Ok::<_, Demanded<NoRefusal>>(())
+14 | |     });
    | |_____^ `Cell<WorkLedger>` cannot be shared between threads safely
    |
-   = help: within `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:10:37: 10:46}`, the trait `Sync` is not implemented for `Cell<WorkLedger>`
+   = help: within `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:11:37: 11:46}`, the trait `Sync` is not implemented for `Cell<WorkLedger>`
    = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock`
 note: required because it appears within the type `Work`
   --> $WORKSPACE/crates/worth-exec/src/work.rs
@@ -234,9 +234,9 @@ note: required because it appears within the type `Confined<'_, declared::Jobs, 
    |            ^^^^^^^^
    = note: required because it appears within the type `&Confined<'_, declared::Jobs, declared::Bill>`
 note: required because it's used within this closure
-  --> tests/suite/ui/confined_crosses_worker.rs:10:37
+  --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |
-10 |     let _ = work.map_ordered(tasks, |_, task| {
+11 |     let _ = work.map_ordered(tasks, |_, task| {
    |                                     ^^^^^^^^^
 note: required by a bound in `worth_exec::ordered::<impl Work>::map_ordered`
   --> $WORKSPACE/crates/worth-exec/src/ordered.rs
@@ -248,20 +248,20 @@ note: required by a bound in `worth_exec::ordered::<impl Work>::map_ordered`
    |                                            ^^^^ required by this bound in `worth_exec::ordered::<impl Work>::map_ordered`
 
 error[E0277]: `Cell<Option<worth_exec::error::Error>>` cannot be shared between threads safely
-  --> tests/suite/ui/confined_crosses_worker.rs:10:37
+  --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |
-10 |       let _ = work.map_ordered(tasks, |_, task| {
+11 |       let _ = work.map_ordered(tasks, |_, task| {
    |                    -----------        ^--------
    |                    |                  |
-   |  __________________|__________________within this `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:10:37: 10:46}`
+   |  __________________|__________________within this `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:11:37: 11:46}`
    | |                  |
    | |                  required by a bound introduced by this call
-11 | |         c.field(*task, Task::COST)?;
-12 | |         Ok::<_, Demanded<NoRefusal>>(())
-13 | |     });
+12 | |         c.field(*task, Task::COST)?;
+13 | |         Ok::<_, Demanded<NoRefusal>>(())
+14 | |     });
    | |_____^ `Cell<Option<worth_exec::error::Error>>` cannot be shared between threads safely
    |
-   = help: within `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:10:37: 10:46}`, the trait `Sync` is not implemented for `Cell<Option<worth_exec::error::Error>>`
+   = help: within `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:11:37: 11:46}`, the trait `Sync` is not implemented for `Cell<Option<worth_exec::error::Error>>`
    = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock`
 note: required because it appears within the type `Work`
   --> $WORKSPACE/crates/worth-exec/src/work.rs
@@ -287,9 +287,9 @@ note: required because it appears within the type `Confined<'_, declared::Jobs, 
    |            ^^^^^^^^
    = note: required because it appears within the type `&Confined<'_, declared::Jobs, declared::Bill>`
 note: required because it's used within this closure
-  --> tests/suite/ui/confined_crosses_worker.rs:10:37
+  --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |
-10 |     let _ = work.map_ordered(tasks, |_, task| {
+11 |     let _ = work.map_ordered(tasks, |_, task| {
    |                                     ^^^^^^^^^
 note: required by a bound in `worth_exec::ordered::<impl Work>::map_ordered`
   --> $WORKSPACE/crates/worth-exec/src/ordered.rs
@@ -301,20 +301,20 @@ note: required by a bound in `worth_exec::ordered::<impl Work>::map_ordered`
    |                                            ^^^^ required by this bound in `worth_exec::ordered::<impl Work>::map_ordered`
 
 error[E0277]: `RefCell<Option<worth_exec::work::replay::Tree>>` cannot be shared between threads safely
-  --> tests/suite/ui/confined_crosses_worker.rs:10:37
+  --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |
-10 |       let _ = work.map_ordered(tasks, |_, task| {
+11 |       let _ = work.map_ordered(tasks, |_, task| {
    |                    -----------        ^--------
    |                    |                  |
-   |  __________________|__________________within this `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:10:37: 10:46}`
+   |  __________________|__________________within this `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:11:37: 11:46}`
    | |                  |
    | |                  required by a bound introduced by this call
-11 | |         c.field(*task, Task::COST)?;
-12 | |         Ok::<_, Demanded<NoRefusal>>(())
-13 | |     });
+12 | |         c.field(*task, Task::COST)?;
+13 | |         Ok::<_, Demanded<NoRefusal>>(())
+14 | |     });
    | |_____^ `RefCell<Option<worth_exec::work::replay::Tree>>` cannot be shared between threads safely
    |
-   = help: within `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:10:37: 10:46}`, the trait `Sync` is not implemented for `RefCell<Option<worth_exec::work::replay::Tree>>`
+   = help: within `{closure@$DIR/tests/suite/ui/confined_crosses_worker.rs:11:37: 11:46}`, the trait `Sync` is not implemented for `RefCell<Option<worth_exec::work::replay::Tree>>`
    = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock` instead
 note: required because it appears within the type `worth_exec::work::replay::Recorder`
   --> $WORKSPACE/crates/worth-exec/src/work/replay.rs
@@ -345,9 +345,9 @@ note: required because it appears within the type `Confined<'_, declared::Jobs, 
    |            ^^^^^^^^
    = note: required because it appears within the type `&Confined<'_, declared::Jobs, declared::Bill>`
 note: required because it's used within this closure
-  --> tests/suite/ui/confined_crosses_worker.rs:10:37
+  --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |
-10 |     let _ = work.map_ordered(tasks, |_, task| {
+11 |     let _ = work.map_ordered(tasks, |_, task| {
    |                                     ^^^^^^^^^
 note: required by a bound in `worth_exec::ordered::<impl Work>::map_ordered`
   --> $WORKSPACE/crates/worth-exec/src/ordered.rs

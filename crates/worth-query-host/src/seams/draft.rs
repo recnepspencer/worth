@@ -1,10 +1,11 @@
 //! Core draft, ref-transaction, and job-supply runtime trait implementations.
 
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::{
-    lowering::PlatformRecord, Declares, Entity, EntityRef, FamilyAnswer, FamilyPart, FieldType,
-    PurposeId, Record, WorthAction, WorthAnswer, WorthEffect, WorthProgram, Writes,
+use worth_query_decl::lowering::{
+    Action, Declares, Effect, Entity, FamilyAnswer, FamilyPart, FieldType, Latest, PlatformRecord,
+    Record, WorthAction, WorthAnswer, WorthEffect, Writes,
 };
+use worth_query_decl::{EntityRef, PurposeId, WorthProgram};
 use worth_query_runtime::{
     EffectField, PlatformRecordGrant, RuntimeDraft, RuntimeRefTransaction, RuntimeSessionSupply,
     Supplying,
@@ -12,7 +13,7 @@ use worth_query_runtime::{
 use worth_relational::{
     EffectInput, EffectQuestion, EntityName, NamingBatch, OfEntity, StagedBlobId,
 };
-use worth_value::{RawBytes, Value};
+use worth_value::RawBytes;
 
 use crate::session::Session;
 use crate::write::{Acted, Draft};
@@ -35,7 +36,7 @@ impl<P, A> RuntimeDraft<P, A> for Draft<'_, P, A> {
     fn runtime_platform_record<R: PlatformRecord>(
         &mut self,
         grant: &PlatformRecordGrant<P>,
-        key: &[Value],
+        key: &R::Key,
     ) -> Result<Option<R>, Error>
     where
         P: Declares<Record, R>,
@@ -177,7 +178,7 @@ impl<P, A> RuntimeDraft<P, A> for Draft<'_, P, A> {
         inputs: Vec<EffectInput>,
     ) -> Result<(), Error>
     where
-        P: Declares<worth_query_decl::Effect, E>,
+        P: Declares<Effect, E>,
     {
         self.send_with_inputs_inner(message, max_sends, inputs)
     }
@@ -191,13 +192,13 @@ impl<P, A> RuntimeDraft<P, A> for Draft<'_, P, A> {
         self.asked_inputs_inner(asked, agent, purpose)
     }
 
-    fn runtime_schedule<S: WorthAction<Basis = worth_query_decl::Latest>>(
+    fn runtime_schedule<S: WorthAction<Basis = Latest>>(
         &mut self,
         name: &[u8],
         temporal: worth_signal::Temporal,
     ) -> Result<EntityId, Error>
     where
-        P: WorthProgram + Declares<worth_query_decl::Action, S>,
+        P: WorthProgram + Declares<Action, S>,
     {
         self.schedule_inner::<S>(name, temporal)
     }

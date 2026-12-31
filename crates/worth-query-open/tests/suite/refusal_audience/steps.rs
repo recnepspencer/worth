@@ -29,7 +29,7 @@ pub struct Item {
 #[worth(name = "kit.inner", from = Item, to = Crate, max_out = 1, cross_context)]
 pub struct Inner {}
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "kit.items", on = Item, ordered(within))]
 pub struct Items;
 
@@ -60,8 +60,10 @@ pub struct Fill {}
 
 worth_program! {
     pub struct Kit;
-    name: "kit.program", entities: [Crate, Order, Item], relations: [Inner], indexes: [Items],
-    settled: [Packed], path_producers: [Pack], actions: [Fill],
+    name: "kit.program",
+
+
+    declare: [Items, Crate, Order, Item, Packed, Fill, Pack, Inner],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

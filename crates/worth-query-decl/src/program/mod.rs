@@ -15,6 +15,7 @@ mod assembled;
 mod bounds;
 mod classes;
 mod cohorts;
+pub(crate) mod declaration;
 mod detail;
 mod face;
 mod follows;
@@ -22,6 +23,7 @@ mod formulas;
 mod governance;
 mod kind;
 mod listed;
+mod outputs;
 mod pair;
 mod pairs;
 mod parts;
@@ -39,16 +41,20 @@ mod whole_rows;
 
 pub use access::{IndexListing, ListedOrder, QueryAccess, QueryBound, QuerySource, ValueRange};
 pub use assembled::{Direction, ProgramDecl};
+pub use declaration::{CaseBinding, HostBound, ManualBound, ProgramEntry, WorthDeclaration};
 pub use face::{Behind, FaceOf};
 pub use kind::{
-    Action, Effect, Entity, Fold, Index, Naming, Observed, PairProducer, PathProducer, Producer,
-    Query, Reach, Record, Reduction, Relation, Rule, Settled,
+    AbilitySet, Action, Binding, Branch, Effect, Entity, Fold, Index, Naming, Observed,
+    PairProducer, PathProducer, Policy, Producer, Query, Reach, Record, Reduction, Relation, Rule,
+    Settled,
 };
-pub use listed::{Contains, Declares, ListedIn, Listing, Member, PartAt, Place};
+pub use listed::{
+    Contains, Declares, InlineIndexOf, InlineRelationOf, ListedIn, Listing, Member, PartAt, Place,
+};
 pub use parts::ProgramParts;
 pub use plan::QueryAccessPlan;
 
-use worth_authz::BranchAuthorization;
+use crate::authz::BranchAuthorization;
 
 /// A scope has one role. Even a hand-written scope cannot implement both
 /// traits and acquire whole-program operations through a part handle.

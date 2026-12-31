@@ -1,5 +1,6 @@
 use worth_id::Domain;
-use worth_query_decl::{Derivation, EntityRef};
+use worth_query_decl::lowering::Derivation;
+use worth_query_decl::EntityRef;
 use worth_query_host::{BranchId, RefusalKind, Stamp};
 
 use crate::record::Attempt;

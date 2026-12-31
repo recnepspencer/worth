@@ -8,9 +8,10 @@ use worth_jobs::{
     JobDispatch, JobRun, OutOfOrderPolicy, PluginRecord, WebhookInbox, WebhookReply, WorthJob,
     WorthWebhook,
 };
+use worth_query_decl::lowering::{Declares, Entity};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Entity, EntityRef, EvidenceRef, PurposeId,
-    RebacPolicy, ScopeKey, WorthAction, WorthBinaryValue, WorthEntity, WorthProgram, WorthQuery,
+    worth_program, BranchAuthorization, EntityRef, EvidenceRef, PurposeId, RebacPolicy, ScopeKey,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthProgram, WorthQuery,
 };
 use worth_query_host::{Confined, Draft, HomeId};
 use worth_query_open::HomeBuilder;
@@ -59,10 +60,10 @@ impl Ticketing {
         due: &EntityRef<Due>,
     ) -> Result<
         OrderRef,
-        worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>,
+        worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
     >
     where
-        P: worth_query_decl::Declares<worth_query_decl::Entity, Due>,
+        P: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Due>,
     {
         let due = *due;
         let order = r.field(due, Due::ORDER)?.present();
@@ -91,7 +92,7 @@ pub fn checked<
     P: WorthProgram
         + Declares<Entity, Filing>
         + Declares<Entity, Due>
-        + Declares<worth_query_decl::Producer, Ticketing>,
+        + Declares<worth_query_decl::lowering::Producer, Ticketing>,
 >(
     builder: HomeBuilder<P>,
 ) -> HomeBuilder<P> {
@@ -133,12 +134,10 @@ worth_program! {
     pub struct Mart;
     name: "mart",
     version: 1,
-    entities: [Order, Vault, Due, Filing],
-    records: [JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
-    queries: [Orders, Filings],
-    actions: [Request, Synced, Status, AppendWebhook],
-    recipes: [Ticketing],
-    effects: [JobDispatch<SyncOrder>, JobDispatch<ShipOrder>, InboxDelivery<ErpEvents>],
+
+
+
+    declare: [Order, Vault, Due, Filing, Request, Synced, Status, AppendWebhook, JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply, Orders, Filings, JobDispatch<SyncOrder>, JobDispatch<ShipOrder>, InboxDelivery<ErpEvents>, Ticketing],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

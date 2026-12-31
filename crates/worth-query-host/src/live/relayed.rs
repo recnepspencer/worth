@@ -5,7 +5,8 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use worth_home::Subscription;
-use worth_query_decl::{lowering::QueryParam, WorthQuery};
+use worth_query_decl::lowering::QueryParam;
+use worth_query_decl::lowering::WorthQuery;
 use worth_signal::DirtySignal;
 
 use super::admitted::Admitted;

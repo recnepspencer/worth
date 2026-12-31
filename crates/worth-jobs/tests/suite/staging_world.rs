@@ -8,7 +8,8 @@ use worth_jobs::{
     AdmissionMode, Error, JobAdmission, JobAuthority, JobDispatch, JobId, JobOptions,
     SignedJobLease, StagingPolicy, WorthJob,
 };
-use worth_query_decl::{Ability, BranchProtection, Declares, Effect, EntityId, PurposeId, Rights};
+use worth_query_decl::lowering::{Declares, Effect};
+use worth_query_decl::{Ability, BranchProtection, EntityId, PurposeId, Rights};
 use worth_query_host::{Approval, BranchId, Grant, GrantTarget, Session, MAIN};
 use worth_query_ops::HomeWorker;
 use worth_store::FaultPlan;

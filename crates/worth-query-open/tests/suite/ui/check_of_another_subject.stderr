@@ -12,14 +12,14 @@ note: required by a bound in `worth_query_host::SnapshotRead::check`
   |     fn check<W: WorthCheck>(
   |        ----- required by a bound in this associated function
   |         &self,
-  |         subject: impl worth_query_decl::SubjectRef<P, Subject = W::Subject>,
-  |                                                       ^^^^^^^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::check`
+  |         subject: impl SubjectRef<P, Subject = W::Subject>,
+  |                                     ^^^^^^^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::check`
 
 error[E0271]: type mismatch resolving `<&GroupRef<OtherLots> as SubjectAddress>::Subject == Lots`
   --> tests/suite/ui/check_of_another_subject.rs:14:35
    |
-14 |     let _ = pin.check::<CheckLot>(&worth_query_decl::GroupRef::<OtherLots>::new(bin, (7,)));
-   |                 -----             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Lots`, found `OtherLots`
+14 |     let _ = pin.check::<CheckLot>(&worth_query_decl::lowering::GroupRef::<OtherLots>::new(bin, (7,)));
+   |                 -----             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Lots`, found `OtherLots`
    |                 |
    |                 required by a bound introduced by this call
    |
@@ -29,8 +29,8 @@ note: required by a bound in `worth_query_host::SnapshotRead::check`
    |     fn check<W: WorthCheck>(
    |        ----- required by a bound in this associated function
    |         &self,
-   |         subject: impl worth_query_decl::SubjectRef<P, Subject = W::Subject>,
-   |                                                       ^^^^^^^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::check`
+   |         subject: impl SubjectRef<P, Subject = W::Subject>,
+   |                                     ^^^^^^^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::check`
 
 error[E0277]: the trait bound `checks::Weight: WorthCheck` is not satisfied
   --> tests/suite/ui/check_of_another_subject.rs:19:25

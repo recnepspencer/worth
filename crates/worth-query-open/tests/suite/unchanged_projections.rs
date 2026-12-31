@@ -70,10 +70,9 @@ pub struct Dimensions;
 worth_program! {
     pub struct Drives;
     name: "drive.core",
-    entities: [Machine, Settings, Feature, Dimension],
-    actions: [Edit],
-    producers: [Project, Shape, Annotate],
-    queries: [Dimensions],
+
+
+    declare: [Machine, Settings, Feature, Dimension, Project, Shape, Annotate, Edit, Dimensions],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -98,7 +97,7 @@ fn open(disk: &RamDisk, workers: usize, ran: &Ran) -> Home<Drives> {
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
     worth_query_open::HomeBuilder::<Drives>::new(RamMedia::new(disk), config().workers(policy))
         .bind_footprint(Feature::POSITION, 1, |rank| {
-            worth_query_decl::Footprint::Keys(vec![rank])
+            worth_query_decl::lowering::Footprint::Keys(vec![rank])
         })
         .bind_row_producer::<Project>(move |r, id, rows| {
             let settings = r.read_field(id, Feature::SETTINGS)?;

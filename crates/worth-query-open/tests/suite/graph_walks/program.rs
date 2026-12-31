@@ -69,7 +69,7 @@ pub enum Around {
 }
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "graph.degree", question = Around, output = u64, reads(Node::LABEL, Tag::NAME), outgoing(Link))]
+#[worth(name = "graph.degree", question = Around, output = u64, reads(Node::LABEL, Tag::NAME), outgoing(Link), memo = none)]
 pub struct Degree;
 
 /// The nodes linked with one node either way, published as another's label.
@@ -93,10 +93,10 @@ pub struct LabelLength;
 worth_program! {
     pub struct Graph;
     name: "graph.core",
-    entities: [Node, Tag],
-    relations: [Link, Tagged, Bridge],
-    actions: [EditGraph],
-    recipes: [Degree, Neighbours, LabelLength],
+
+
+
+    declare: [Node, Tag, EditGraph, Degree, Neighbours, LabelLength, Link, Tagged, Bridge],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

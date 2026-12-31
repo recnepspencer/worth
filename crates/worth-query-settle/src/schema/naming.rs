@@ -36,7 +36,8 @@ pub(super) fn lower_standings(
     schemes: &super::Schemes,
     mut builder: worth_relational::SchemaBuilder,
 ) -> Result<worth_relational::SchemaBuilder, Error> {
-    use worth_query_decl::{FieldType, NameStanding};
+    use worth_query_decl::lowering::FieldType;
+    use worth_query_decl::NameStanding;
     use worth_relational::{
         DerivedDecl, DerivedOutput, Observed, ProducerDefect, ProducerLabel, Reach, ResolvedName,
     };

@@ -13,13 +13,12 @@ use std::sync::Arc;
 
 use worth_home::Occurrence;
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_query_decl::{
-    lowering::ActionDecl, lowering::FieldId, lowering::ProducerDecl, Approves, Declares, Entity,
-    EntityRef, FieldRef, FieldType, Record, WorthApprovalCase, WorthEntity, WorthProgram,
-    WorthRecipe, WorthRecord,
+use worth_query_decl::lowering::{
+    Action, ActionDecl, Approves, Declares, Entity, FieldId, FieldRef, FieldType, Latest, Producer,
+    ProducerDecl, Record, WorthAction, WorthApprovalCase, WorthEntity, WorthRecipe, WorthRecord,
 };
+use worth_query_decl::{EntityRef, WorthProgram};
 use worth_relational::{CausalBudget, DerivedCauseTree, EffectQuestion, ImpactReport, Reader, Tx};
-use worth_value::Value;
 
 use super::{CaseProducer, Core, Pinned, Recipe, Recipes, ScheduleRegistry};
 use crate::memo::ProducerStats;
@@ -169,7 +168,7 @@ pub trait CaseCallback<P, A: Approves, B: RuntimeCaseBuilder<P, A>>: Send + Sync
     fn call<'r>(
         &self,
         reads: &B::Confined<'r>,
-        id: EntityId,
+        subject: EntityRef<<A::Case as WorthApprovalCase>::Subject>,
         input: &A,
     ) -> Result<CaseOutput<'r, <A::Case as WorthApprovalCase>::Output>, Error>;
 }
@@ -223,7 +222,7 @@ pub trait RuntimeSession<P> {
     fn runtime_watch_record<R: WorthRecord>(
         &self,
         core: &Arc<Core>,
-        key: &[Value],
+        key: &R::Key,
         wake: Box<dyn Fn() + Send + Sync>,
     ) -> Result<RecordWatchPoller, Error>
     where
@@ -268,7 +267,7 @@ pub trait RuntimeSnapshot<P> {
         question: Option<&W::Question>,
     ) -> Result<ProducerStats, Error>
     where
-        P: Declares<worth_query_decl::Producer, W>;
+        P: Declares<Producer, W>;
 
     fn runtime_aspects_read(&self) -> Result<u64, Error>;
     fn runtime_rows_projected(&self) -> u64;
@@ -285,12 +284,12 @@ pub trait RuntimeGovernanceTx<P, const WRITE: bool> {
         row: EntityId,
     ) -> Result<(), Error>;
 
-    fn runtime_schedule_as<S: worth_query_decl::WorthAction<Basis = worth_query_decl::Latest>>(
+    fn runtime_schedule_as<S: WorthAction<Basis = Latest>>(
         &mut self,
         actor: EntityId,
         name: &[u8],
         temporal: worth_signal::Temporal,
     ) -> Result<EntityId, Error>
     where
-        P: WorthProgram + Declares<worth_query_decl::Action, S>;
+        P: WorthProgram + Declares<Action, S>;
 }

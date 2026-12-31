@@ -11,7 +11,7 @@ use worth_authz::{Ability, AuthChallengePolicy, FreshAuthIssuer};
 use worth_exec::{ExecutionBudget, ExecutionRequestPolicy};
 use worth_home::{DeliveryPolicy, MaintenancePolicy, SchedulePolicy};
 use worth_id::HomeId;
-use worth_query_decl::WorthAction;
+use worth_query_decl::lowering::WorthAction;
 use worth_relational::RolloutPosture;
 use worth_signal::TickSpan;
 use worth_store::StoragePolicy;

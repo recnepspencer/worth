@@ -4,7 +4,7 @@
 use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 mod resolution_failures;
 
-use worth_query_decl::EdgeDirection;
+use worth_query_decl::lowering::EdgeDirection;
 use worth_query_host::{Acted, NameSelection, ResolvedName, Run, SnapshotRead};
 use worth_query_ops::WalkLimit;
 

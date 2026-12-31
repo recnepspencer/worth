@@ -16,7 +16,7 @@ use worth_jobs::{
     HmacVerifier, InboxDelivery, OutOfOrderPolicy, SealedSecret, WebhookAdmission, WebhookConfig,
     WebhookInbox, WebhookMount, WebhookReply, WebhookVerifier, WorthWebhook, WorthWebhookIngress,
 };
-use worth_query_decl::WorthEffect;
+use worth_query_decl::lowering::WorthEffect;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, PurposeId, RebacPolicy, Rights,
     ScopeKey, Timestamp, WorthAction, WorthBinaryValue, WorthEntity, WorthQuery,
@@ -91,15 +91,11 @@ worth_program! {
     pub struct Shop;
     name: "shop",
     version: 1,
-    entities: [Payment],
-    records: [WebhookInbox, ExternalCursor, WebhookReply],
-    queries: [Payments],
-    actions: [RecordPayment, StageRecordPayment, Notify, Acknowledge, StageAcknowledge, AppendWebhook],
-    effects: [
-        ShipmentNotice, PartnerAck,
+
+
+    declare: [Payment, RecordPayment, StageRecordPayment, Notify, Acknowledge, StageAcknowledge, AppendWebhook, WebhookInbox, ExternalCursor, WebhookReply, Payments, ShipmentNotice, PartnerAck,
         InboxDelivery<Billing>, InboxDelivery<Partner>, InboxDelivery<Mirror>,
-        InboxDelivery<Notices>, InboxDelivery<Staged>, InboxDelivery<StagedReplies>,
-    ],
+        InboxDelivery<Notices>, InboxDelivery<Staged>, InboxDelivery<StagedReplies>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -138,6 +134,14 @@ pub struct ShipmentNotice {
     pub order: u64,
 }
 
+impl ::worth_query_decl::__macro::WorthDeclaration for ShipmentNotice {
+    type Kind = ::worth_query_decl::lowering::Effect;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Effect(
+            ::worth_query_decl::lowering::EffectDecl::of::<Self>(),
+        );
+}
 impl WorthEffect for ShipmentNotice {
     const DESTINATION: u64 = 0x5348_0001;
     const OPERATION: u64 = 1;
@@ -179,7 +183,7 @@ impl WorthWebhook for Partner {
 }
 
 /// The billing admission: one payment row in the shop's scope.
-pub fn record<A: worth_query_decl::Writes<Payment>>(
+pub fn record<A: worth_query_decl::lowering::Writes<Payment>>(
     d: &mut Draft<'_, Shop, A>,
     event: &InvoicePaid,
 ) -> Result<(), Error> {

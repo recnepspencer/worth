@@ -133,7 +133,7 @@ fn check_class(catalog: &Catalog<'_>, entity: &EntityDecl) -> Result<(), Error> 
 impl crate::ProgramDecl {
     /// Print the declared tables and directed relations affected by the
     /// root's freeze, including the incoming links that remain writable.
-    pub fn frozen_members<E: crate::WorthEntity>(&self) -> Result<String, Error> {
+    pub fn frozen_members<E: crate::decl::WorthEntity>(&self) -> Result<String, Error> {
         let root = &E::ENTITY;
         if self.entity(root.name()) != Some(root) || root.frozen_when()?.is_none() {
             return Err(Error::invalid(

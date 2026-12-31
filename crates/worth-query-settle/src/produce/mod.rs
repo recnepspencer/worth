@@ -31,10 +31,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_query_decl::{
-    lowering::ProducerDecl, EntityDecl, EntityRef, ProgramDecl, SettledProducer, WorthEntity,
-    WorthSubject,
-};
+use worth_query_decl::lowering::{EntityDecl, SettledProducer, WorthEntity, WorthSubject};
+use worth_query_decl::{lowering::ProducerDecl, EntityRef, ProgramDecl};
 use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, ProducerDefect, ProducerLabel, Refusal,
 };

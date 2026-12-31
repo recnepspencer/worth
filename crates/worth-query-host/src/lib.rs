@@ -26,8 +26,7 @@
 //! worth_program! {
 //!     pub struct Notes;
 //!     name: "notes.program",
-//!     entities: [Note],
-//!     actions: [WriteNote],
+//!     declare: [Note, WriteNote],
 //!     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 //! }
 //! fn create_and_read(session: &Session<Notes>) -> Result<EntityRef<Note>, Error> {
@@ -65,14 +64,18 @@ pub use live::{
 };
 pub use query::{Cursor, QueryPage, Ranked};
 pub use read::{
-    ChangeKind, Confined, DisplayProducer, DisplayQuestion, EdgeChange, JobEnd, JobStanding,
-    JobTicket, PinnedSnapshot, PreviewSnapshot, QueryOptions, ReviewedHead, RowChange, Shown,
-    SnapshotRead, Standing, Walk,
+    ChangeKind, Confined, DisplayQuestion, EdgeChange, JobEnd, JobStanding, JobTicket,
+    PinnedSnapshot, PreviewSnapshot, QueryOptions, ReviewedHead, RowChange, Shown, SnapshotRead,
+    Standing, Walk,
 };
 pub use session::{
     reveal_intent, Approval, BlobUpload, Conflict, ConflictReview, ConflictSeal, HistoryOperation,
     LandingOutcome, PinTarget, RefTransaction, Resolution, ReviewTarget, Session, SessionBranches,
     SessionHistory,
+};
+pub use worth_query_decl::__macro::{
+    host_admit as admit, host_approval_case as approval_case, host_producer as producer,
+    host_recipe as recipe,
 };
 pub use write::{
     action_intent, Acted, ActionPlan, Asked, Committed, Draft, EditStage, EditView,
@@ -85,10 +88,9 @@ pub use worth_authz::{
     ApprovalDiscard, FreshAuthProof, Grant, GrantTarget, IntentDigest, PrincipalStatus,
 };
 pub use worth_exec::{
-    CancellationToken, ChargedBytes, ExecutionBudget, ExecutionStop, Loan, Reading as MeterReading,
-    Usage, Work, WorkLedger,
+    CancellationToken, ChargedBytes, ExecutionBudget, ExecutionStop, Work, WorkLedger,
 };
-pub use worth_home::{try_tick_of, BranchIntent, CommitNotice, Divergence, ExtraClauses, Receipt};
+pub use worth_home::{BranchIntent, CommitNotice, Divergence, ExtraClauses, Receipt};
 pub use worth_id::{BranchId, CommitId, ErrorSpec as RefusalSpec, HomeId, RefusalKind, Stamp};
 pub use worth_merge::ApprovalDigest;
 pub use worth_query_runtime::{
@@ -103,4 +105,6 @@ pub use worth_relational::{
 };
 pub use worth_signal::{Tick, TickSpan};
 pub use worth_store::BlobReader;
-pub use worth_value::{KeyProvider, KeyVersion, KmsScope, RawBytes, RevealedSecret};
+pub use worth_value::{
+    BlobRef, KeyProvider, KeyVersion, KmsScope, RawBytes, RevealedSecret, Value,
+};

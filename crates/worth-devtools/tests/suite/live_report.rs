@@ -1,7 +1,8 @@
 //! Reports summarize one real poll without driving the query themselves.
 
 use worth_devtools::{DevToolsDock, LiveFrame, LiveReport, LiveWork, TransactionTapConfig};
-use worth_query_decl::{EntityRef, WorthQuery};
+use worth_query_decl::lowering::WorthQuery;
+use worth_query_decl::EntityRef;
 use worth_query_host::{Acted, Frame, Live, Pace, Run, Session, TickSpan};
 use worth_query_ops::{LiveStats, OpsLiveExt, OpsLiveGroupExt, QueryPlan};
 

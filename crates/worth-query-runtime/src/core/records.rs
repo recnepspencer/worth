@@ -3,7 +3,8 @@
 //! scanned in key order through `KeyedRecords`.
 
 use worth_home::{keyed_record_write, PublicationWrite, RecordKey, RecordPage};
-use worth_query_decl::{lowering::Permanent, lowering::RowScope, WorthRecord};
+use worth_query_decl::lowering::WorthRecord;
+use worth_query_decl::{lowering::Permanent, lowering::RowScope};
 use worth_relational::{keyed_record_key, RowKey, Tx};
 use worth_value::{Timestamp, Value};
 
@@ -208,7 +209,7 @@ impl<P> PlatformRecordGrant<P> {
         core: &std::sync::Arc<Core>,
     ) -> Result<Self, Error>
     where
-        P: worth_query_decl::Declares<worth_query_decl::Record, R>,
+        P: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Record, R>,
     {
         let layout = core.lowered.home(R::ROW_NAME)?;
         if !layout.platform() || layout.table() != R::RECORD.table() {

@@ -5,10 +5,10 @@ mod reuse;
 use super::fixture::{
     answered, clock, config_at, grant, principal, EDITED_ELSEWHERE, HOME, OWNER, SCOPE, VIEWER,
 };
+use worth_query_decl::lowering::{FoldLaw, Reduced};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, EvidenceRef, ExactSum, FoldLaw, IndexProbe,
-    RebacPolicy, Reduced, SpatialBox, Timestamp, WorthAction, WorthEntity, WorthFold,
-    WorthMultikeyIndex, WorthQuery,
+    worth_program, BranchAuthorization, EntityRef, EvidenceRef, ExactSum, RebacPolicy, SpatialBox,
+    Timestamp, WorthAction, WorthEntity, WorthFold, WorthIndex, WorthQuery,
 };
 use worth_query_host::{
     Acted, Confined, Draft, Error, GrantTarget, Home, HomeId, PinnedSnapshot, Run, Session,
@@ -36,7 +36,7 @@ pub struct Office {
     number: u64,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "bank.areas", on = Property, spatial(area))]
 pub struct Areas;
 
@@ -46,7 +46,7 @@ pub struct Neighbor;
 
 /// A property and all those reached from it.
 #[derive(WorthFold)]
-#[worth(name = "bank.adjoining", along = Neighbor, node(Property::NOTE), summary = ExactSum<u8>)]
+#[worth(name = "bank.adjoining", along = Neighbor, node(Property::NOTE), summary = ExactSum<u8>, custom_law)]
 pub struct Adjoining;
 impl FoldLaw for Adjoining {
     fn node(_: AdjoiningNode) -> ExactSum<u8> {
@@ -150,9 +150,11 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Bank;
-    name: "bank", entities: [Property, Appraisal, Nearby, Survey, Office, Filing, Search, Offer],
-    relations: [Neighbor], indexes: [Areas], folds: [Adjoining], actions: [Edit], queries: [Filings],
-    recipes: [Price, Count, District, Filed, Estimate, Quote],
+    name: "bank",
+
+
+
+    declare: [Areas, Property, Appraisal, Nearby, Survey, Office, Filing, Search, Offer, Edit, Filings, Adjoining, Price, Count, District, Filed, Estimate, Quote, Neighbor],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -176,8 +178,7 @@ fn installed(bank: HomeBuilder<Bank>) -> HomeBuilder<Bank> {
     bank.bind_recipe::<Price>(|c, lot| Ok(price(c, *lot)?))
         .bind_recipe::<Count>(|c, _| {
             let window = SpatialBox::new([0.; 2], [2.; 2]).map_err(Error::from)?;
-            let window = IndexProbe::overlapping(window).map_err(Error::from)?;
-            Ok(c.probe_ids::<Areas>(&window)?.is_empty().then_some(0))
+            Ok(c.probe_ids::<Areas>(window)?.is_empty().then_some(0))
         })
         .bind_recipe::<District>(|c, lot| {
             let adjoining = c.fold::<Adjoining>(*lot)?;

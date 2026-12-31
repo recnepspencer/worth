@@ -13,7 +13,6 @@ use worth_query_host::SnapshotRead;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Rights,
     ScopeKey, SecretField, WorthAction, WorthBranch, WorthEntity, WorthProducer, WorthQuery,
-    WorthRelation,
 };
 use worth_query_host::HomeId;
 use worth_query_open::{HomeBuilder, HomeConfig, ManualClock};
@@ -89,32 +88,35 @@ pub struct Edit {}
 #[worth(prefix = "release/", forbid_branch_from, forbid_delete)]
 pub struct Release;
 
-#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
-#[worth(name = "dst.vault_notice")]
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue, worth_query_decl::WorthEffect)]
+#[worth(name = "dst.vault_notice", destination = 9, operation = 1)]
 pub struct VaultNotice {
     pub operation: u64,
-}
-
-impl worth_query_decl::WorthEffect for VaultNotice {
-    const DESTINATION: u64 = 9;
-    const OPERATION: u64 = 1;
 }
 
 worth_program! {
     pub struct Vault;
     name: "dst.vault",
     version: 1,
-    entities: [Folder, Doc, Ledger],
-    relations: [FiledIn, Flagged],
-    queries: [Docs],
-    actions: [Edit, Notify, Book],
-    effects: [VaultNotice],
-    producers: [Weight], recipes: [Seen],
-    branches: [Release],
+    declare: [
+        Release,
+        Folder,
+        Doc,
+        Ledger,
+        Weight,
+        Edit,
+        Notify,
+        Book,
+        VaultNotice,
+        Docs,
+        Seen,
+        FiledIn,
+        Flagged,
+    ],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new()
-            .inherit_through(FiledIn::RELATION.kind())
-            .deny_on_relation(Flagged::RELATION.kind(), Rights::of(&[Ability::Write]))
+            .inherit_through::<FiledIn>()
+            .deny_on_relation::<Flagged>(Rights::of(&[Ability::Write]))
     ),
 }
 

@@ -1,4 +1,5 @@
 use worth_query_decl::{BoundedString, WorthEntity};
+use worth_query_decl::lowering::{WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "fence.order")]

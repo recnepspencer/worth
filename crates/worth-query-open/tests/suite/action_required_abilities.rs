@@ -211,9 +211,10 @@ pub struct Certify {}
 worth_query_decl::worth_program! {
     pub struct Certification;
     name: "shop.certification",
-    entities: [PurchaseOrder],
-    actions: [Certify, CreateOrder],
-    abilities: [ShopAbility],
+
+
+
+    declare: [PurchaseOrder, ShopAbility, Certify, CreateOrder],
     authorization: worth_query_decl::BranchAuthorization::all_from(worth_query_decl::RebacPolicy::new()),
 }
 

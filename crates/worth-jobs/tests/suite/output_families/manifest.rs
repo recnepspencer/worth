@@ -5,7 +5,7 @@ use super::{
 };
 use crate::suite::formal_vectors::lean_vector;
 use worth_id::Domain;
-use worth_query_decl::Derivation;
+use worth_query_decl::lowering::Derivation;
 use worth_query_host::SnapshotRead;
 use worth_query_ops::PinnedSnapshotOpsExt;
 

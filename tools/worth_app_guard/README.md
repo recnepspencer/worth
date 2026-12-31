@@ -59,6 +59,9 @@ positive and two negative cases per rule.
 | `manual-codec` | error | a hand-written `impl` of `WorthBinaryValue` or `FieldType`, renamed or qualified (its `FINGERPRINT` could delegate another type's); bounds by either trait and reading a derived fingerprint stay free |
 | `macro-private` | error | any identifier beginning `__private`, `__derived` or `__Derived` (`TypeFingerprint::__derived_new`, `__DerivedFieldMarker`) anywhere in app source, `#[cfg(test)]` items included |
 | `clippy-policy` | error | with `clippy_toml` declared: a declared file Clippy never discovers (it must be `clippy.toml` or `.clippy.toml` beside the root's workspace `Cargo.toml`), a package that discovers no config under the root, a config under the root that lacks a policy path, or a workspace or package that does not deny `clippy::disallowed_methods` |
+| `raw-entity-string` | error | a direct `BoundedString<N>` (or `Option<BoundedString<N>>`) field on a `#[derive(WorthEntity)]` struct; use `Label<N>` for human prose or `#[derive(WorthScalar)]` for validated domain strings |
+| `draft-in-fn` | advisory | `Draft` appearing inside any `Fn`, `FnMut`, or `FnOnce` type |
+| `act-outer-pin` | advisory | an outer `pin` identifier referenced inside a `.act(` / `.try_act(` / `.act_reviewed(` closure |
 
 The names `ScopeKey`, `ExecutionBudget`, `CancellationToken`,
 `Arc`, `Weak`, `Home`, `PinnedSnapshot`, `Session`, `EntityRef`,

@@ -7,7 +7,7 @@ use crate::{Error, Session};
 use std::sync::{Arc, Mutex, Weak};
 use worth_home::Subscription;
 use worth_id::BranchId;
-use worth_query_decl::{Declares, Query, WorthQuery};
+use worth_query_decl::lowering::{Declares, Query, WorthQuery};
 use worth_relational::Reader;
 
 pub struct LiveStreamController<P> {

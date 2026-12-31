@@ -55,8 +55,7 @@ impl Handing {
     fn evaluate(
         reads: &Confined<'_, Relay, Self>,
         handoff: &EntityRef<Handoff>,
-    ) -> Result<PoRef, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
-    {
+    ) -> Result<PoRef, worth_query_host::Demanded> {
         let handoff = *handoff;
         let number = reads.field(handoff, Handoff::NUMBER)?.present();
         let number = number.ok_or(worth_query_host::Error::not_found_entity(handoff.id()))?;
@@ -83,27 +82,30 @@ pub struct Syncs;
 #[worth(name = "relay.ship", writes(Handoff, Synced, JobRun), effect = external)]
 pub struct Ship {}
 
-#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
-#[worth(name = "relay.parcel_send")]
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue, worth_query_decl::WorthEffect)]
+#[worth(name = "relay.parcel_send", destination = 1, operation = 1)]
 pub struct ParcelSend {
     pub number: u64,
-}
-
-impl worth_query_decl::WorthEffect for ParcelSend {
-    const DESTINATION: u64 = 1;
-    const OPERATION: u64 = 1;
 }
 
 worth_program! {
     pub struct Relay;
     name: "relay",
     version: 1,
-    entities: [Parcel, Handoff, Synced],
-    records: [JobRun, PluginRecord],
-    queries: [Parcels, Syncs],
-    actions: [Ship, Receive],
-    recipes: [Handing],
-    effects: [JobDispatch<ReviewedSync>, ParcelSend],
+    declare: [
+        Parcels,
+        Syncs,
+        JobRun,
+        PluginRecord,
+        JobDispatch<ReviewedSync>,
+        ParcelSend,
+        Parcel,
+        Handoff,
+        Synced,
+        Handing,
+        Ship,
+        Receive,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

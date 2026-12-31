@@ -1,6 +1,6 @@
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, TopologicalRank, WorthEntity,
-    WorthProducer, WorthReach, WorthRelation,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthProducer,
+    WorthReach,
 };
 use worth_query_host::{Error, PinnedSnapshot};
 use worth_query_ops::OpsReadExt;
@@ -13,6 +13,7 @@ pub struct Order {
 #[worth(name="pick.task", disclosed_with=Order)]
 pub struct Task {
     pub order: EntityRef<Order>,
+    #[worth(rank(group = Member, along(Before)))]
     pub rank: u64,
 }
 #[derive(worth_query_decl::WorthRelation)]
@@ -32,9 +33,9 @@ pub struct Path;
 pub struct Other;
 worth_program! {
     pub struct Picks;
-    name:"pick.world", entities:[Task,Order], relations:[Member,Before],producers:[Slot],
-    topological_ranks:[TopologicalRank::new(Task::RANK,&Member::RELATION,&[Before::RELATION])],
-    reaches:[Path], authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+    name:"pick.world",
+    declare: [Path, Task,Order, Slot, Member,Before],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 pub fn lawful(
     p: &PinnedSnapshot<Picks>,

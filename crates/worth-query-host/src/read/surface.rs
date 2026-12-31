@@ -4,13 +4,14 @@
 use std::num::NonZeroUsize;
 
 use worth_id::{EntityId, Stamp};
-use worth_query_decl::{
-    lowering::{AllOpen, BlobSlot, SplitsWith},
-    CheckVerdict, ComponentRef, Declares, Disclosed, Entity, EntityRef, FieldRef, FieldType,
-    FormulaField, GroupRef, Index, IndexProbe, Naming, Producer, Query, Record, Reduced, Reduction,
-    Relation, SettledProducer, WorthAspect, WorthCheck, WorthComponents, WorthEntity, WorthIndex,
-    WorthNameDiscriminator, WorthQuery, WorthReduction, WorthRelation, WorthRow,
+use worth_query_decl::lowering::{
+    disclosed_slot, AllOpen, BlobSlot, CheckVerdict, ComponentRef, Declares, Disclosed, Entity,
+    FieldRef, FieldType, Index, Naming, Producer, Query, Record, Reduced, Reduction, ReductionKey,
+    Relation, SettledProducer, SplitsWith, SubjectRef, WorthAspect, WorthCheck, WorthComponents,
+    WorthEntity, WorthIndex, WorthNameDiscriminator, WorthQuery, WorthReduction, WorthRelation,
+    WorthRow,
 };
+use worth_query_decl::{EntityRef, FormulaField};
 use worth_relational::{EdgeDirection, EntityName, NameSelection, ResolvedName};
 use worth_store::BlobReader;
 
@@ -136,15 +137,11 @@ pub trait SnapshotRead<P>: source::Source<P> {
         match self.door() {
             source::Door::Pin(pin) => {
                 let slot = pin.disclosed_field(id, field.index())?;
-                Ok(worth_query_decl::lowering::disclosed_slot(
-                    slot.as_ref(),
-                    field.name(),
-                )?)
+                Ok(disclosed_slot(slot.as_ref(), field.name())?)
             }
             source::Door::Confined(c) => c.field::<E, T, I>(id, field),
         }
     }
-
     fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error>
     where
         P: Declares<Entity, E>,
@@ -154,7 +151,6 @@ pub trait SnapshotRead<P>: source::Source<P> {
             source::Door::Confined(c) => c.exists::<E>(id),
         }
     }
-
     fn stamp<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<Stamp>, Error>
     where
         P: Declares<Entity, E>,
@@ -164,7 +160,6 @@ pub trait SnapshotRead<P>: source::Source<P> {
             source::Door::Confined(c) => Err(c.outside(E::ROW_NAME)),
         }
     }
-
     fn aspect<R: WorthAspect>(
         &self,
         entity: EntityRef<R::Of>,
@@ -177,7 +172,6 @@ pub trait SnapshotRead<P>: source::Source<P> {
             source::Door::Confined(c) => Err(c.outside(R::ROW_NAME)),
         }
     }
-
     /// Resolve a mobile member's disclosed component.
     fn component_of<C: WorthComponents>(
         &self,
@@ -206,24 +200,25 @@ pub trait SnapshotRead<P>: source::Source<P> {
             source::Door::Confined(c) => Err(c.outside(E::ROW_NAME)),
         }
     }
-
-    /// Fold a declared group in its total order.
+    /// Fold a declared group in its total order. Missing field or owner
+    /// rights withhold even the distinction between empty and occupied.
     fn reduction<R: WorthReduction>(
         &self,
-        at: &GroupRef<R::Group>,
+        at: impl ReductionKey<R::Group>,
     ) -> Result<Reduced<R::Summary>, Error>
     where
         P: Declares<Reduction, R>,
     {
+        let group = at.into_group_ref();
         match self.door() {
-            source::Door::Pin(pin) => pin.reduction::<R>(at),
-            source::Door::Confined(c) => c.reduction::<R>(at),
+            source::Door::Pin(pin) => pin.reduction::<R>(&group),
+            source::Door::Confined(c) => c.reduction::<R>(&group),
         }
     }
 
     fn output<W: SettledProducer>(
         &self,
-        subject: impl worth_query_decl::SubjectRef<P, Subject = W::Subject>,
+        subject: impl SubjectRef<P, Subject = W::Subject>,
     ) -> Result<Option<W::Output>, Error>
     where
         P: Declares<Producer, W>,
@@ -236,10 +231,9 @@ pub trait SnapshotRead<P>: source::Source<P> {
             source::Door::Confined(c) => c.output::<P, W>(subject),
         }
     }
-
     fn check<W: WorthCheck>(
         &self,
-        subject: impl worth_query_decl::SubjectRef<P, Subject = W::Subject>,
+        subject: impl SubjectRef<P, Subject = W::Subject>,
     ) -> Result<CheckVerdict, Error>
     where
         P: Declares<Producer, W>,
@@ -294,14 +288,15 @@ pub trait SnapshotRead<P>: source::Source<P> {
 
     fn probe<I: WorthIndex<On: WorthEntity>>(
         &self,
-        probe: &IndexProbe,
+        probe: impl Into<I::Probe>,
     ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
     where
         P: Declares<Index, I>,
     {
+        let raw = I::lower_probe(probe.into())?;
         match self.door() {
-            source::Door::Pin(pin) => pin.probe::<I>(probe),
-            source::Door::Confined(c) => c.probe::<I>(probe),
+            source::Door::Pin(pin) => pin.probe::<I>(&raw),
+            source::Door::Confined(c) => c.probe::<I>(&raw),
         }
     }
 

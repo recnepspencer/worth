@@ -3,7 +3,7 @@
 //! pages a branch's history newest first and shows nothing to a principal
 //! who may not read the branch.
 
-use worth_query_decl::WorthRow;
+use worth_query_decl::lowering::WorthRow;
 use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::{
     OpsCommittedExt, OpsConflictReviewExt, OpsReadExt, OpsSessionBranchesExt, OpsSessionExt,

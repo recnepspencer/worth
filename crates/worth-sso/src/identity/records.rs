@@ -3,10 +3,9 @@
 //! counter step) are program nonces, which a restore re-applies even when
 //! it rewinds the records.
 use std::collections::{BTreeMap, BTreeSet};
-use worth_query_decl::WorthEffect;
 use worth_query_decl::{
-    lowering::SecretEnvelope, BoundedString, InlineBytes, Timestamp, Value, WorthBinaryValue,
-    WorthEntity, WorthQuery, WorthRecord,
+    lowering::SecretEnvelope, BoundedString, InlineBytes, Timestamp, WorthBinaryValue, WorthEntity,
+    WorthQuery, WorthRecord,
 };
 use worth_query_host::Error;
 
@@ -297,16 +296,15 @@ pub(crate) struct RevocationEntry {
 
 /// Durable reconciliation effect enqueued on principal activation / SCIM
 /// reactivation so bound App Homes converge via idempotent `catch_up`.
-#[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(name = "worth.sso.reconcile_standing")]
+#[derive(Clone, Debug, WorthBinaryValue, worth_query_decl::WorthEffect)]
+#[worth(
+    name = "worth.sso.reconcile_standing",
+    destination = 0x5753_534f_5354_4e44,
+    operation = 1
+)]
 pub(crate) struct ReconcileStanding {
     pub principal: worth_value::RawBytes,
     pub revision: u64,
-}
-
-impl WorthEffect for ReconcileStanding {
-    const DESTINATION: u64 = 0x5753_534f_5354_4e44;
-    const OPERATION: u64 = 1;
 }
 
 /// One page of the latest signed revocation delta, replaced on each publish.
@@ -343,11 +341,11 @@ pub struct RevocationWatermark {
 #[worth(name = "worth.sso.all_watermarks", from = Watermark, ability = Read, order_by(epoch = desc), select(epoch))]
 pub(crate) struct AllWatermarks;
 
-/// The key of a record keyed by one byte string.
-pub(crate) fn key(bytes: &[u8]) -> Result<[Value; 1], Error> {
-    Ok([Value::Bytes(worth_value::RawBytes::try_new(bytes)?)])
+/// Typed inline-bytes key for records keyed by `InlineBytes<N>`.
+pub(crate) fn key<const N: usize>(raw: &[u8]) -> Result<InlineBytes<N>, Error> {
+    Ok(InlineBytes::new(raw)?)
 }
 
-pub(crate) fn bytes<const N: usize>(bytes: &[u8]) -> Result<InlineBytes<N>, Error> {
-    Ok(InlineBytes::new(bytes)?)
+pub(crate) fn bytes<const N: usize>(raw: &[u8]) -> Result<InlineBytes<N>, Error> {
+    Ok(InlineBytes::new(raw)?)
 }

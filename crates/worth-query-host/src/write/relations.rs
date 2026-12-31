@@ -6,9 +6,11 @@
 //! merge apart, while two concurrent rewires of one edge conflict.
 
 use worth_id::{EntityId, SchemaAspectId};
+use worth_query_decl::lowering::{
+    Declares, FieldRef, FieldType, Relation, RelationId, WorthRelation, Writes,
+};
 use worth_query_decl::{
-    lowering::IdentifiableRelation, lowering::WritableField, lowering::WritesField, Declares,
-    EntityRef, FieldRef, FieldType, Relation, RelationId, WorthRelation, Writes,
+    lowering::IdentifiableRelation, lowering::WritableField, lowering::WritesField, EntityRef,
 };
 use worth_value::Value;
 

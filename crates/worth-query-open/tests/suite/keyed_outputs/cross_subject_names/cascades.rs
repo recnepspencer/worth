@@ -40,12 +40,11 @@ pub struct Press;
 worth_program! {
     pub struct Boxes;
     name: "storage.boxes",
-    entities: [Warehouse, Shelf, Parcel, Crate, Box, Seal],
-    relations: [Holds, SealedBy],
-    actions: [Arrange],
-    producers: [Stack, Unpack, Pack, Press],
-    queries: [Parcels],
-    naming: [ParcelNames],
+
+
+
+
+    declare: [Warehouse, Shelf, Parcel, Crate, Box, Seal, Stack, Unpack, Pack, Press, Arrange, ParcelNames, Parcels, Holds, SealedBy],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

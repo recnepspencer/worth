@@ -5,7 +5,7 @@ use std::fmt;
 use worth_authz::GateId;
 use worth_exec::ExecutionStop;
 use worth_id::EntityId;
-use worth_query_decl::{lowering::RefusalOf, ProducerRefusal, WorthAnswer, WorthProducer};
+use worth_query_decl::lowering::{ProducerRefusal, RefusalOf, WorthAnswer, WorthProducer};
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
 
 use super::Error;

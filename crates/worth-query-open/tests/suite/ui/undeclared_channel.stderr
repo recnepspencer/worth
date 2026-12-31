@@ -1,28 +1,38 @@
-error[E0277]: `Cell` does not declare `Health` as `Observed`
-  --> tests/suite/ui/undeclared_channel.rs:26:41
+warning: unused imports: `WorthAction`, `WorthEntity`, and `WorthObservedChannel`
+ --> tests/suite/ui/undeclared_channel.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthAction, WorthObservedChannel, WorthEntity};
+  |                                  ^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0277]: `Cell` does not declare `Health` as `worth_query_decl::lowering::Observed`
+  --> tests/suite/ui/undeclared_channel.rs:27:41
    |
-26 |     let _ = session.report::<Health>(1, Health(true));
-   |                     ------              ^^^^^^^^^^^^ not declared as `Observed` by this scope
+27 |     let _ = session.report::<Health>(1, Health(true));
+   |                     ------              ^^^^^^^^^^^^ not declared as `worth_query_decl::lowering::Observed` by this scope
    |                     |
    |                     required by a bound introduced by this call
    |
-help: the trait `worth_query_decl::__macro::ListedIn<Cell, Observed>` is not implemented for `Health`
-  --> tests/suite/ui/undeclared_channel.rs:9:1
+help: the trait `worth_query_decl::__macro::ListedIn<Cell, worth_query_decl::lowering::Observed>` is not implemented for `Health`
+  --> tests/suite/ui/undeclared_channel.rs:8:1
    |
- 9 | struct Health(bool);
+ 8 | struct Health(bool);
    | ^^^^^^^^^^^^^
-   = note: list `Health` as `Observed` directly or include its part
+   = note: list `Health` as `worth_query_decl::lowering::Observed` directly or include its part
 help: the following other types implement trait `worth_query_decl::__macro::ListedIn<P, K>`
-  --> tests/suite/ui/undeclared_channel.rs:19:1
+  --> tests/suite/ui/undeclared_channel.rs:18:1
    |
-19 | // worth_program! {
-20 | ||     struct Cell;
-21 | ||     name: "cell.program", entities: [Job], actions: [Schedule],
-   | ||________________________________________^____________________^ `Schedule` implements `worth_query_decl::__macro::ListedIn<Cell, worth_query_decl::Action>`
-   | |_________________________________________|
-   |                                           `Job` implements `worth_query_decl::__macro::ListedIn<Cell, worth_query_decl::Entity>`
-   = note: required for `Cell` to implement `worth_query_decl::program::listed::sealed::Holds<Observed, Health>`
-   = note: required for `Cell` to implement `Declares<Observed, Health>`
+18 | // worth_program! {
+19 | ||     struct Cell;
+20 | ||     name: "cell.program",
+21 | ||
+22 | ||     declare: [Job, Schedule],
+   | ||_________________^_________^ `Schedule` implements `worth_query_decl::__macro::ListedIn<Cell, <Schedule as WorthDeclaration>::Kind>`
+   | |__________________|
+   |                    `Job` implements `worth_query_decl::__macro::ListedIn<Cell, <Job as WorthDeclaration>::Kind>`
+   = note: required for `Cell` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Observed, Health>`
+   = note: required for `Cell` to implement `Declares<worth_query_decl::lowering::Observed, Health>`
 note: required by a bound in `worth_query_ops::OpsSessionExt::report`
   --> $WORKSPACE/crates/worth-query-ops/src/ext/session_ops.rs
    |
@@ -33,29 +43,31 @@ note: required by a bound in `worth_query_ops::OpsSessionExt::report`
    |                           ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `OpsSessionExt::report`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `Cell` does not declare `Health` as `Observed`
-  --> tests/suite/ui/undeclared_channel.rs:27:32
+error[E0277]: `Cell` does not declare `Health` as `worth_query_decl::lowering::Observed`
+  --> tests/suite/ui/undeclared_channel.rs:28:32
    |
-27 |     let _ = session.observed::<Health>(session.principal());
-   |                                ^^^^^^ not declared as `Observed` by this scope
+28 |     let _ = session.observed::<Health>(session.principal());
+   |                                ^^^^^^ not declared as `worth_query_decl::lowering::Observed` by this scope
    |
-help: the trait `worth_query_decl::__macro::ListedIn<Cell, Observed>` is not implemented for `Health`
-  --> tests/suite/ui/undeclared_channel.rs:9:1
+help: the trait `worth_query_decl::__macro::ListedIn<Cell, worth_query_decl::lowering::Observed>` is not implemented for `Health`
+  --> tests/suite/ui/undeclared_channel.rs:8:1
    |
- 9 | struct Health(bool);
+ 8 | struct Health(bool);
    | ^^^^^^^^^^^^^
-   = note: list `Health` as `Observed` directly or include its part
+   = note: list `Health` as `worth_query_decl::lowering::Observed` directly or include its part
 help: the following other types implement trait `worth_query_decl::__macro::ListedIn<P, K>`
-  --> tests/suite/ui/undeclared_channel.rs:19:1
+  --> tests/suite/ui/undeclared_channel.rs:18:1
    |
-19 | // worth_program! {
-20 | ||     struct Cell;
-21 | ||     name: "cell.program", entities: [Job], actions: [Schedule],
-   | ||________________________________________^____________________^ `Schedule` implements `worth_query_decl::__macro::ListedIn<Cell, worth_query_decl::Action>`
-   | |_________________________________________|
-   |                                           `Job` implements `worth_query_decl::__macro::ListedIn<Cell, worth_query_decl::Entity>`
-   = note: required for `Cell` to implement `worth_query_decl::program::listed::sealed::Holds<Observed, Health>`
-   = note: required for `Cell` to implement `Declares<Observed, Health>`
+18 | // worth_program! {
+19 | ||     struct Cell;
+20 | ||     name: "cell.program",
+21 | ||
+22 | ||     declare: [Job, Schedule],
+   | ||_________________^_________^ `Schedule` implements `worth_query_decl::__macro::ListedIn<Cell, <Schedule as WorthDeclaration>::Kind>`
+   | |__________________|
+   |                    `Job` implements `worth_query_decl::__macro::ListedIn<Cell, <Job as WorthDeclaration>::Kind>`
+   = note: required for `Cell` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Observed, Health>`
+   = note: required for `Cell` to implement `Declares<worth_query_decl::lowering::Observed, Health>`
 note: required by a bound in `observed`
   --> $WORKSPACE/crates/worth-query-ops/src/ext/session_ops.rs
    |
@@ -66,29 +78,31 @@ note: required by a bound in `observed`
    |                           ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `OpsSessionExt::observed`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `Cell` does not declare `Health` as `Observed`
-  --> tests/suite/ui/undeclared_channel.rs:28:35
+error[E0277]: `Cell` does not declare `Health` as `worth_query_decl::lowering::Observed`
+  --> tests/suite/ui/undeclared_channel.rs:29:35
    |
-28 |     let _ = draft.require_fresh::<Health>(session.principal());
-   |                                   ^^^^^^ not declared as `Observed` by this scope
+29 |     let _ = draft.require_fresh::<Health>(session.principal());
+   |                                   ^^^^^^ not declared as `worth_query_decl::lowering::Observed` by this scope
    |
-help: the trait `worth_query_decl::__macro::ListedIn<Cell, Observed>` is not implemented for `Health`
-  --> tests/suite/ui/undeclared_channel.rs:9:1
+help: the trait `worth_query_decl::__macro::ListedIn<Cell, worth_query_decl::lowering::Observed>` is not implemented for `Health`
+  --> tests/suite/ui/undeclared_channel.rs:8:1
    |
- 9 | struct Health(bool);
+ 8 | struct Health(bool);
    | ^^^^^^^^^^^^^
-   = note: list `Health` as `Observed` directly or include its part
+   = note: list `Health` as `worth_query_decl::lowering::Observed` directly or include its part
 help: the following other types implement trait `worth_query_decl::__macro::ListedIn<P, K>`
-  --> tests/suite/ui/undeclared_channel.rs:19:1
+  --> tests/suite/ui/undeclared_channel.rs:18:1
    |
-19 | // worth_program! {
-20 | ||     struct Cell;
-21 | ||     name: "cell.program", entities: [Job], actions: [Schedule],
-   | ||________________________________________^____________________^ `Schedule` implements `worth_query_decl::__macro::ListedIn<Cell, worth_query_decl::Action>`
-   | |_________________________________________|
-   |                                           `Job` implements `worth_query_decl::__macro::ListedIn<Cell, worth_query_decl::Entity>`
-   = note: required for `Cell` to implement `worth_query_decl::program::listed::sealed::Holds<Observed, Health>`
-   = note: required for `Cell` to implement `Declares<Observed, Health>`
+18 | // worth_program! {
+19 | ||     struct Cell;
+20 | ||     name: "cell.program",
+21 | ||
+22 | ||     declare: [Job, Schedule],
+   | ||_________________^_________^ `Schedule` implements `worth_query_decl::__macro::ListedIn<Cell, <Schedule as WorthDeclaration>::Kind>`
+   | |__________________|
+   |                    `Job` implements `worth_query_decl::__macro::ListedIn<Cell, <Job as WorthDeclaration>::Kind>`
+   = note: required for `Cell` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Observed, Health>`
+   = note: required for `Cell` to implement `Declares<worth_query_decl::lowering::Observed, Health>`
 note: required by a bound in `require_fresh`
   --> $WORKSPACE/crates/worth-query-ops/src/ext/draft_ops.rs
    |

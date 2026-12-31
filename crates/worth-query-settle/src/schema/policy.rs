@@ -12,10 +12,10 @@ use std::sync::Arc;
 
 use worth_authz::Bypass;
 use worth_id::TableId;
-use worth_query_decl::{
-    lowering::LoweredGate, ApprovalRule, ApprovalTrigger, BranchGateDecl,
-    BranchPolicyDecl as DeclaredPolicy, EntityDecl, Landing, Principal,
+use worth_query_decl::lowering::{
+    ApprovalRule, ApprovalTrigger, BranchGateDecl, BranchPolicyDecl as DeclaredPolicy, EntityDecl,
 };
+use worth_query_decl::{lowering::LoweredGate, Landing, Principal};
 use worth_relational::{
     ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, GateRefusal,
     InvariantRefusal, InvariantScope, OwnerEdge, ScopedRow,
@@ -213,8 +213,8 @@ pub(super) fn lower_approval(
 impl super::Lowered {
     pub fn approval(
         &self,
-        rule: &worth_query_decl::ApprovalRule,
-        entities: &[worth_query_decl::EntityDecl],
+        rule: &worth_query_decl::lowering::ApprovalRule,
+        entities: &[worth_query_decl::lowering::EntityDecl],
     ) -> Result<worth_relational::ApprovalDecl, Error> {
         lower_approval(rule, entities, &self.layouts)
     }

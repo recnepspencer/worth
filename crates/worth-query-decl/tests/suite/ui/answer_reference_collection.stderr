@@ -1,7 +1,21 @@
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/pass/answer_reference.rs
+  |
+  | use worth_query_decl::lowering::{AnswerRef, WorthEntity};
+  |                                             ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/answer_reference_collection.rs:5:45
+  |
+5 | use worth_query_decl::lowering::{AnswerRef, WorthEntity};
+  |                                             ^^^^^^^^^^^
+
 error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisfied
-  --> tests/suite/ui/answer_reference_collection.rs:10:15
+  --> tests/suite/ui/answer_reference_collection.rs:11:15
    |
-10 |     pub pair: [AnswerRef<Price>; 2],
+11 |     pub pair: [AnswerRef<Price>; 2],
    |               ^^^^^^^^^^^^^^^^^^^^^ the trait `WorthBinaryValue` is not implemented for `AnswerRef<Price>`
    |
    = help: the following other types implement trait `WorthBinaryValue`:
@@ -17,51 +31,51 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
    = note: required for `[AnswerRef<Price>; 2]` to implement `FieldType`
 
 error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisfied
- --> tests/suite/ui/answer_reference_collection.rs:9:17
-  |
-9 |     pub quotes: BoundedVec<AnswerRef<Price>, 4>,
-  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `WorthBinaryValue` is not implemented for `AnswerRef<Price>`
-  |
-  = help: the following other types implement trait `WorthBinaryValue`:
-            ()
-            (A, B)
-            Arc<str>
-            BTreeMap<K, V>
-            BTreeSet<T>
-            BlobField<T>
-            BlobRef
-            BoundedString<N>
-          and $N others
-  = note: required for `BoundedVec<AnswerRef<Price>, 4>` to implement `FieldType`
-
-error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisfied
- --> tests/suite/ui/answer_reference_collection.rs:9:17
-  |
-9 |     pub quotes: BoundedVec<AnswerRef<Price>, 4>,
-  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `WorthBinaryValue` is not implemented for `AnswerRef<Price>`
-  |
-  = help: the following other types implement trait `WorthBinaryValue`:
-            ()
-            (A, B)
-            Arc<str>
-            BTreeMap<K, V>
-            BTreeSet<T>
-            BlobField<T>
-            BlobRef
-            BoundedString<N>
-          and $N others
-  = note: required for `BoundedVec<AnswerRef<Price>, 4>` to implement `FieldType`
-  = note: required for `BoundedVec<AnswerRef<Price>, 4>` to implement `StoredField`
-note: required by a bound in `FieldDecl::of`
- --> src/row/mod.rs
-  |
-  |     pub const fn of<T: crate::field::StoredField>(name: &'static str) -> Self {
-  |                        ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
-
-error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisfied
-  --> tests/suite/ui/answer_reference_collection.rs:10:15
+  --> tests/suite/ui/answer_reference_collection.rs:10:17
    |
-10 |     pub pair: [AnswerRef<Price>; 2],
+10 |     pub quotes: BoundedVec<AnswerRef<Price>, 4>,
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `WorthBinaryValue` is not implemented for `AnswerRef<Price>`
+   |
+   = help: the following other types implement trait `WorthBinaryValue`:
+             ()
+             (A, B)
+             Arc<str>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BlobField<T>
+             BlobRef
+             BoundedString<N>
+           and $N others
+   = note: required for `BoundedVec<AnswerRef<Price>, 4>` to implement `FieldType`
+
+error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisfied
+  --> tests/suite/ui/answer_reference_collection.rs:10:17
+   |
+10 |     pub quotes: BoundedVec<AnswerRef<Price>, 4>,
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `WorthBinaryValue` is not implemented for `AnswerRef<Price>`
+   |
+   = help: the following other types implement trait `WorthBinaryValue`:
+             ()
+             (A, B)
+             Arc<str>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BlobField<T>
+             BlobRef
+             BoundedString<N>
+           and $N others
+   = note: required for `BoundedVec<AnswerRef<Price>, 4>` to implement `FieldType`
+   = note: required for `BoundedVec<AnswerRef<Price>, 4>` to implement `StoredField`
+note: required by a bound in `FieldDecl::of`
+  --> src/row/mod.rs
+   |
+   |     pub const fn of<T: crate::field::StoredField>(name: &'static str) -> Self {
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
+
+error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisfied
+  --> tests/suite/ui/answer_reference_collection.rs:11:15
+   |
+11 |     pub pair: [AnswerRef<Price>; 2],
    |               ^^^^^^^^^^^^^^^^^^^^^ the trait `WorthBinaryValue` is not implemented for `AnswerRef<Price>`
    |
    = help: the following other types implement trait `WorthBinaryValue`:
@@ -83,9 +97,9 @@ note: required by a bound in `FieldDecl::of`
    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
 
 error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisfied
- --> tests/suite/ui/answer_reference_collection.rs:6:10
+ --> tests/suite/ui/answer_reference_collection.rs:7:10
   |
-6 | #[derive(WorthEntity)]
+7 | #[derive(WorthEntity)]
   |          ^^^^^^^^^^^ the trait `WorthBinaryValue` is not implemented for `AnswerRef<Price>`
   |
   = help: the following other types implement trait `WorthBinaryValue`:
@@ -102,9 +116,9 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisfied
- --> tests/suite/ui/answer_reference_collection.rs:6:10
+ --> tests/suite/ui/answer_reference_collection.rs:7:10
   |
-6 | #[derive(WorthEntity)]
+7 | #[derive(WorthEntity)]
   |          ^^^^^^^^^^^ the trait `WorthBinaryValue` is not implemented for `AnswerRef<Price>`
   |
   = help: the following other types implement trait `WorthBinaryValue`:
@@ -119,16 +133,16 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
           and $N others
   = note: required for `BoundedVec<AnswerRef<Price>, 4>` to implement `FieldType`
 note: required by a bound in `RowSlots::<'a>::field`
- --> src/row/mod.rs
+ --> src/row/slots.rs
   |
   |     pub fn field<T: FieldType>(&self, index: usize) -> Result<T, Error> {
   |                     ^^^^^^^^^ required by this bound in `RowSlots::<'a>::field`
   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisfied
- --> tests/suite/ui/answer_reference_collection.rs:6:10
+ --> tests/suite/ui/answer_reference_collection.rs:7:10
   |
-6 | #[derive(WorthEntity)]
+7 | #[derive(WorthEntity)]
   |          ^^^^^^^^^^^ the trait `WorthBinaryValue` is not implemented for `AnswerRef<Price>`
   |
   = help: the following other types implement trait `WorthBinaryValue`:
@@ -153,9 +167,9 @@ note: required by a bound in `FieldRef::<R, T, F>::new`
   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisfied
- --> tests/suite/ui/answer_reference_collection.rs:6:10
+ --> tests/suite/ui/answer_reference_collection.rs:7:10
   |
-6 | #[derive(WorthEntity)]
+7 | #[derive(WorthEntity)]
   |          ^^^^^^^^^^^ the trait `WorthBinaryValue` is not implemented for `AnswerRef<Price>`
   |
   = help: the following other types implement trait `WorthBinaryValue`:

@@ -28,21 +28,21 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         )
     });
     Ok(quote! {
-        #(const _: ::worth_query_decl::FieldRef<#row, <#row as ::worth_query_decl::lowering::GroupField<{#fields.group_position()}>>::Value, {#fields.position()}> = #fields;)*
-        impl ::worth_query_decl::WorthGroup for #ty {
+        #(const _: ::worth_query_decl::lowering::FieldRef<#row, <#row as ::worth_query_decl::lowering::GroupField<{#fields.group_position()}>>::Value, {#fields.position()}> = #fields;)*
+        impl ::worth_query_decl::lowering::WorthGroup for #ty {
             type Row = #row;
             type Owner = #owner;
             type Key = (#(#field_types,)*);
             const NAME: &'static str = #name;
         }
-        impl ::worth_query_decl::WorthSubject for #ty {
+        impl ::worth_query_decl::lowering::WorthSubject for #ty {
             type Input = #row;
-            type Ref = ::worth_query_decl::GroupRef<Self>;
+            type Ref = ::worth_query_decl::lowering::GroupRef<Self>;
             const GROUP: ::core::option::Option<::worth_query_decl::lowering::GroupDecl> = ::core::option::Option::Some(::worth_query_decl::lowering::GroupDecl {
-                name: #name, owner: <#owner as ::worth_query_decl::WorthEntity>::ENTITY, fields: &[#(#fields.group_position()),*], components: ::core::option::Option::None
+                name: #name, owner: <#owner as ::worth_query_decl::lowering::WorthEntity>::ENTITY, fields: &[#(#fields.group_position()),*], components: ::core::option::Option::None
             });
-            fn bind(owner: ::worth_query_decl::EntityId, key: &[::worth_query_decl::Value]) -> ::core::result::Result<Self::Ref, ::worth_query_decl::Error> {
-                ::core::result::Result::Ok(::worth_query_decl::GroupRef::new(::worth_query_decl::EntityRef::new(owner)?, ::worth_query_decl::GroupKey::from_values(key)?))
+            fn bind(owner: ::worth_query_decl::EntityId, key: &[::worth_query_decl::lowering::Value]) -> ::core::result::Result<Self::Ref, ::worth_query_decl::Error> {
+                ::core::result::Result::Ok(::worth_query_decl::lowering::GroupRef::new(::worth_query_decl::EntityRef::new(owner)?, ::worth_query_decl::lowering::GroupKey::from_values(key)?))
             }
         }
     })
@@ -52,7 +52,7 @@ fn flag(row: &syn::Path, field: Option<&syn::Path>) -> TokenStream {
     match field {
         None => quote!(::core::option::Option::None),
         Some(field) => quote!({
-            let field: ::worth_query_decl::FieldRef<#row, bool> = #field.unplaced();
+            let field: ::worth_query_decl::lowering::FieldRef<#row, bool> = #field.unplaced();
             ::core::option::Option::Some(field.position())
         }),
     }
@@ -99,24 +99,24 @@ pub(crate) fn components(input: DeriveInput) -> Result<TokenStream> {
     let ty = input.ident;
     let owner = quote!(<#row as ::worth_query_decl::lowering::ClassChild>::Owner);
     Ok(quote! {
-        impl ::worth_query_decl::WorthComponents for #ty {
+        impl ::worth_query_decl::lowering::WorthComponents for #ty {
             type Member = #row;
             type Owner = #owner;
             const NAME: &'static str = #name;
         }
-        impl ::worth_query_decl::WorthSubject for #ty {
+        impl ::worth_query_decl::lowering::WorthSubject for #ty {
             type Input = #row;
-            type Ref = ::worth_query_decl::ComponentRef<Self>;
+            type Ref = ::worth_query_decl::lowering::ComponentRef<Self>;
             const GROUP: ::core::option::Option<::worth_query_decl::lowering::GroupDecl> = ::core::option::Option::Some(::worth_query_decl::lowering::GroupDecl {
-                name: #name, owner: <#owner as ::worth_query_decl::WorthEntity>::ENTITY, fields: &[],
+                name: #name, owner: <#owner as ::worth_query_decl::lowering::WorthEntity>::ENTITY, fields: &[],
                 components: ::core::option::Option::Some(::worth_query_decl::lowering::ComponentDecl {
                     prescribed: #prescribed, joins: &[#(#joins),*],
                 }),
             });
-            fn bind(owner: ::worth_query_decl::EntityId, key: &[::worth_query_decl::Value]) -> ::core::result::Result<Self::Ref, ::worth_query_decl::Error> {
-                ::worth_query_decl::ComponentRef::bind(owner, key)
+            fn bind(owner: ::worth_query_decl::EntityId, key: &[::worth_query_decl::lowering::Value]) -> ::core::result::Result<Self::Ref, ::worth_query_decl::Error> {
+                ::worth_query_decl::lowering::ComponentRef::bind(owner, key)
             }
         }
-        const _: ::core::option::Option<::worth_query_decl::lowering::GroupDecl> = <#ty as ::worth_query_decl::WorthSubject>::GROUP;
+        const _: ::core::option::Option<::worth_query_decl::lowering::GroupDecl> = <#ty as ::worth_query_decl::lowering::WorthSubject>::GROUP;
     })
 }

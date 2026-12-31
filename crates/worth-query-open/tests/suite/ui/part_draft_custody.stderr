@@ -7,7 +7,7 @@ error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
 help: the trait `WorthProgram` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | worth_part! { pub struct Model;
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 help: the trait `WorthProgram` is implemented for `App`
   --> tests/suite/ui/parts/mod.rs
@@ -34,7 +34,7 @@ error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
 help: the trait `WorthProgram` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | worth_part! { pub struct Model;
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 help: the trait `WorthProgram` is implemented for `App`
   --> tests/suite/ui/parts/mod.rs
@@ -61,7 +61,7 @@ error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
 help: the trait `WorthProgram` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | worth_part! { pub struct Model;
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 help: the trait `WorthProgram` is implemented for `App`
   --> tests/suite/ui/parts/mod.rs
@@ -88,7 +88,7 @@ error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
 help: the trait `WorthProgram` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | worth_part! { pub struct Model;
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 help: the trait `WorthProgram` is implemented for `App`
   --> tests/suite/ui/parts/mod.rs
@@ -99,10 +99,10 @@ help: the trait `WorthProgram` is implemented for `App`
 note: required by a bound in `schedule`
   --> $WORKSPACE/crates/worth-query-ops/src/ext/mod.rs
    |
-   |     fn schedule<S: worth_query_decl::WorthAction<Basis = worth_query_decl::Latest>>(
+   |     fn schedule<S: WorthAction<Basis = Latest>>(
    |        -------- required by a bound in this associated function
 ...
-   |         P: WorthProgram + Declares<worth_query_decl::Action, S>;
+   |         P: WorthProgram + Declares<Action, S>;
    |            ^^^^^^^^^^^^ required by this bound in `OpsDraftExt::schedule`
    = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
@@ -115,7 +115,7 @@ error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
 help: the trait `WorthProgram` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | worth_part! { pub struct Model;
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 help: the trait `WorthProgram` is implemented for `App`
   --> tests/suite/ui/parts/mod.rs
@@ -141,7 +141,7 @@ error[E0599]: the method `release_lease` exists for struct `Draft<'_, Model, Edi
    |
   ::: tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | worth_part! { pub struct Model;
    | ------------------------------ doesn't satisfy `Model: WorthProgram`
    |
    = note: the following trait bounds were not satisfied:

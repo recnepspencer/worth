@@ -226,7 +226,7 @@ fn a_refused_bucket_key_keeps_the_last_delivered_groups_until_recovery() {
                     worth_query_runtime::error_inner(err),
                     worth_query_runtime::ErrorInner::Declaration(inner) if matches!(
                         **inner,
-                        worth_query_decl::Error::Value(worth_query_decl::ValueError::OutOfRange {
+                        worth_query_decl::Error::Value(worth_query_decl::lowering::ValueError::OutOfRange {
                             what: "i8"
                         })
                     )

@@ -1,0 +1,129 @@
+error[E0277]: the trait bound `SetProbe<i64>: From<SetProbe<u64>>` is not satisfied
+  --> tests/suite/ui/typed_probe_wrong_key.rs:44:32
+   |
+44 |     let _ = pin.probe::<ByTag>(SetProbe::Exact(3u64));
+   |                 -----          ^^^^^^^^^^^^^^^^^^^^^ the trait `From<SetProbe<u64>>` is not implemented for `SetProbe<i64>`
+   |                 |
+   |                 required by a bound introduced by this call
+   |
+help: the trait `From<SetProbe<u64>>` is not implemented for `SetProbe<i64>`
+      but trait `From<i64>` is implemented for it
+  --> $WORKSPACE/crates/worth-query-decl/src/probe.rs
+   |
+   | impl<T> From<T> for SetProbe<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `i64`, found `SetProbe<u64>`
+   = note: required for `SetProbe<u64>` to implement `Into<SetProbe<i64>>`
+note: required by a bound in `probe`
+  --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
+   |
+   |     fn probe<I: WorthIndex<On: WorthEntity>>(
+   |        ----- required by a bound in this associated function
+   |         &self,
+   |         probe: impl Into<I::Probe>,
+   |                     ^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::probe`
+
+error[E0277]: the trait bound `SetProbe<i64>: From<SetProbe<String>>` is not satisfied
+  --> tests/suite/ui/typed_probe_wrong_key.rs:45:32
+   |
+45 |     let _ = pin.probe::<ByTag>(SetProbe::Exact(String::from("3")));
+   |                 -----          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `From<SetProbe<String>>` is not implemented for `SetProbe<i64>`
+   |                 |
+   |                 required by a bound introduced by this call
+   |
+help: the trait `From<SetProbe<String>>` is not implemented for `SetProbe<i64>`
+      but trait `From<i64>` is implemented for it
+  --> $WORKSPACE/crates/worth-query-decl/src/probe.rs
+   |
+   | impl<T> From<T> for SetProbe<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `i64`, found `SetProbe<String>`
+   = note: required for `SetProbe<String>` to implement `Into<SetProbe<i64>>`
+note: required by a bound in `probe`
+  --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
+   |
+   |     fn probe<I: WorthIndex<On: WorthEntity>>(
+   |        ----- required by a bound in this associated function
+   |         &self,
+   |         probe: impl Into<I::Probe>,
+   |                     ^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::probe`
+
+error[E0277]: the trait bound `i64: From<u64>` is not satisfied
+  --> tests/suite/ui/typed_probe_wrong_key.rs:46:33
+   |
+46 |     let _ = pin.probe::<BySpan>(3u64);
+   |                 -----           ^^^^ the trait `From<u64>` is not implemented for `i64`
+   |                 |
+   |                 required by a bound introduced by this call
+   |
+   = help: `i64` implements trait `From<T>`:
+             From<bool>
+             From<i16>
+             From<i32>
+             From<i8>
+             From<u16>
+             From<u32>
+             From<u8>
+   = note: required for `u64` to implement `Into<i64>`
+note: required by a bound in `probe`
+  --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
+   |
+   |     fn probe<I: WorthIndex<On: WorthEntity>>(
+   |        ----- required by a bound in this associated function
+   |         &self,
+   |         probe: impl Into<I::Probe>,
+   |                     ^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::probe`
+
+error[E0277]: the trait bound `SpatialBox<2>: From<SpatialBox<3>>` is not satisfied
+  --> tests/suite/ui/typed_probe_wrong_key.rs:48:33
+   |
+48 |     let _ = pin.probe::<ByArea>(box3);
+   |                 -----           ^^^^ the trait `From<SpatialBox<3>>` is not implemented for `SpatialBox<2>`
+   |                 |
+   |                 required by a bound introduced by this call
+   |
+   = note: required for `SpatialBox<3>` to implement `Into<SpatialBox<2>>`
+note: required by a bound in `probe`
+  --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
+   |
+   |     fn probe<I: WorthIndex<On: WorthEntity>>(
+   |        ----- required by a bound in this associated function
+   |         &self,
+   |         probe: impl Into<I::Probe>,
+   |                     ^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::probe`
+
+error[E0277]: the trait bound `SpatialBox<2>: From<SetProbe<i64>>` is not satisfied
+  --> tests/suite/ui/typed_probe_wrong_key.rs:49:33
+   |
+49 |     let _ = pin.probe::<ByArea>(SetProbe::Exact(0i64));
+   |                 -----           ^^^^^^^^^^^^^^^^^^^^^ the trait `From<SetProbe<i64>>` is not implemented for `SpatialBox<2>`
+   |                 |
+   |                 required by a bound introduced by this call
+   |
+   = note: required for `SetProbe<i64>` to implement `Into<SpatialBox<2>>`
+note: required by a bound in `probe`
+  --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
+   |
+   |     fn probe<I: WorthIndex<On: WorthEntity>>(
+   |        ----- required by a bound in this associated function
+   |         &self,
+   |         probe: impl Into<I::Probe>,
+   |                     ^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::probe`
+
+error[E0277]: the trait bound `OrderedProbe<i64>: From<OrderedProbe<u64>>` is not satisfied
+  --> tests/suite/ui/typed_probe_wrong_key.rs:50:35
+   |
+50 |     let _ = pin.probe::<ByNumber>(OrderedProbe::Exact(3u64));
+   |                 -----             ^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `From<OrderedProbe<u64>>` is not implemented for `OrderedProbe<i64>`
+   |                 |
+   |                 required by a bound introduced by this call
+   |
+   = note: required for `OrderedProbe<u64>` to implement `Into<OrderedProbe<i64>>`
+note: required by a bound in `probe`
+  --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
+   |
+   |     fn probe<I: WorthIndex<On: WorthEntity>>(
+   |        ----- required by a bound in this associated function
+   |         &self,
+   |         probe: impl Into<I::Probe>,
+   |                     ^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::probe`

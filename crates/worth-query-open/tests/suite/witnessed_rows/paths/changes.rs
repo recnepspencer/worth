@@ -16,10 +16,10 @@ pub(super) fn edit<T>(
         .0
 }
 fn poses(s: &Session<Assembly>, root: EntityRef<Root>, pose: i64) -> Vec<(EntityId, i64)> {
-    let probe = IndexProbe::overlapping_in(root, area(pose)).unwrap();
+    let probe = (root, area(pose));
     s.pin()
         .unwrap()
-        .settled::<ProjectedAreas>(&probe)
+        .settled::<ProjectedAreas>(probe)
         .unwrap()
         .complete()
         .unwrap()
@@ -226,10 +226,7 @@ fn private_supplier_edits_are_quiet_and_the_released_extent_moves_the_path() {
     let before = poses(&reader, root, 7);
     assert_eq!(before.len(), 1);
     let mut live = reader
-        .live_settled::<ProjectedAreas>(
-            IndexProbe::overlapping_in(root, area(7)).unwrap(),
-            Pace::immediate(),
-        )
+        .live_settled::<ProjectedAreas>((root, area(7)), Pace::immediate())
         .unwrap();
     assert!(matches!(live.poll().unwrap(), Frame::Reset(_)));
     let wakes = Arc::new(AtomicUsize::new(0));
@@ -278,11 +275,11 @@ fn every_lean_coverage_case_is_disclosed_even_without_hits() {
             }
             Ok(root)
         });
-        let probe = IndexProbe::overlapping_in(root, area(42)).unwrap();
+        let probe = (root, area(42));
         let (hits, coverage) = s
             .pin()
             .unwrap()
-            .settled::<ProjectedAreas>(&probe)
+            .settled::<ProjectedAreas>(probe)
             .unwrap()
             .into_parts();
         assert_eq!(hits.len(), usize::try_from(hit).unwrap());
@@ -305,7 +302,7 @@ fn preview_and_memo_agree_on_coverage_only_after_publication() {
         let container = d.insert(Container { size: 1 })?;
         Ok((d.insert(Root { container })?, d.insert(step(container, 1))?))
     });
-    let probe = IndexProbe::overlapping_in(root, area(42)).unwrap();
+    let probe = (root, area(42));
     let missing = || {
         let asked = super::tiles::Unresolved::of(root);
         s.pin()
@@ -328,7 +325,7 @@ fn preview_and_memo_agree_on_coverage_only_after_publication() {
         .prepare_preview::<_, _, _>(
             Run::fresh(s.principal(), Edit {}),
             |d, _| d.set(member, Step::OFFSET, -1),
-            |_, pin| Ok(pin.settled::<ProjectedAreas>(&probe)?.into_parts().1.len()),
+            |_, pin| Ok(pin.settled::<ProjectedAreas>(probe)?.into_parts().1.len()),
         )
         .and_then(PreparedPreview::settled)
         .unwrap();

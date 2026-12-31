@@ -27,12 +27,15 @@ pub struct NamedOrder {
 
 worth_program! {
     pub struct Store;
-    name: "store", entities: [Item], actions: [Order, NamedOrder], queries: [Stock],
+    name: "store",
+    declare: [Item, Order, NamedOrder, Stock],
     authorization: BranchAuthorization::all_from(RebacPolicy::new())
 }
 worth_program! {
     pub struct Foreign;
-    name: "foreign", entities: [Item], actions: [], queries: [],
+    name: "foreign",
+
+    declare: [Item],
     authorization: BranchAuthorization::all_from(RebacPolicy::new())
 }
 

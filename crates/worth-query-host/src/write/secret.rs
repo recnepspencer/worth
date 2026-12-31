@@ -4,9 +4,9 @@
 //! to the host.
 
 use worth_authz::FieldPolicy;
+use worth_query_decl::lowering::{Declares, Entity, FieldRef, WorthEntity};
 use worth_query_decl::{
-    lowering::SecretSlot, lowering::WritableField, lowering::WritesField, Declares, Entity,
-    EntityRef, FieldRef, WorthEntity,
+    lowering::SecretSlot, lowering::WritableField, lowering::WritesField, EntityRef,
 };
 use worth_value::{
     rotate_secret, seal_secret, KeyProvider, KeyVersion, KmsScope, SecretBinding, SecretInput,

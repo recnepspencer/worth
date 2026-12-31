@@ -4,11 +4,11 @@ use std::{
     sync::Arc,
 };
 use worth_http::*;
+use worth_query_decl::lowering::{BranchGateDecl, BranchPolicyDecl, WorthBranchPolicy, WorthGate};
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityId,
-    EntityRef, Landing, PurposeId, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp,
-    Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate, WorthQuery,
-    WorthRelation,
+    worth_program, Ability, BranchAuthorization, EntityId, EntityRef, Landing, PurposeId,
+    RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp, Violation, WorthAction,
+    WorthBranch, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
     Grant, GrantTarget, Home, HomeId, Live, LiveGroup, Pace, Run, Session, MAIN,
@@ -111,6 +111,14 @@ impl WorthGate for BalanceLimit {
 }
 
 pub struct BankPolicy;
+impl ::worth_query_decl::__macro::WorthDeclaration for BankPolicy {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for BankPolicy {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
         "bank.policy",
@@ -130,12 +138,22 @@ pub struct Main;
 worth_program! {
     pub struct Bank;
     name: "bank",
-    entities: [Customer, Account],
-    relations: [BackedBy],
-    actions: [Update, Deposit, SetFlagAction, WideAction, ChangeAction],
-    queries: [Board, Owners, Flags],
-    branches: [Main], policies: [BankPolicy],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through(BackedBy::RELATION.kind()))
+    declare: [
+        BankPolicy,
+        Main,
+        Customer,
+        Account,
+        Update,
+        Deposit,
+        SetFlagAction,
+        WideAction,
+        ChangeAction,
+        Board,
+        Owners,
+        Flags,
+        BackedBy,
+    ],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through::<BackedBy>())
 }
 
 pub struct Json;

@@ -1,4 +1,5 @@
-use worth_query_decl::{BoundedString, WorthAction, WorthEntity, Writes};
+use worth_query_decl::{BoundedString, WorthAction, WorthEntity};
+use worth_query_decl::lowering::{WorthAction, WorthEntity, Writes};
 
 #[derive(WorthEntity)]
 #[worth(name = "fence.listed")]

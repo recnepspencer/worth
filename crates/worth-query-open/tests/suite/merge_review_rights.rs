@@ -9,10 +9,12 @@ use std::num::NonZeroU8;
 use worth_query_ops::OpsReadinessExt;
 use worth_query_ops::{OpsConflictReviewExt, OpsSessionBranchesExt};
 
+use worth_query_decl::lowering::{
+    ApprovalRule, ApprovalTrigger, BranchPolicyDecl, WorthBranchPolicy,
+};
 use worth_query_decl::{
-    worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
-    BranchPolicyDecl, EntityRef, QuorumExpr, RebacPolicy, ScopeKey, WorthAction, WorthBranch,
-    WorthBranchPolicy, WorthEntity,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy,
+    ScopeKey, WorthAction, WorthBranch, WorthEntity,
 };
 use worth_query_host::{
     Acted, ApprovalDigest, ApprovalDiscard, BranchId, GrantTarget, Home, LandingOutcome,
@@ -44,6 +46,14 @@ const REVIEWED: ApprovalRule = ApprovalRule::new(
 
 pub struct Triage;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Triage {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Triage {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("desk.triage", &[], &[REVIEWED]);
 }
@@ -54,7 +64,9 @@ pub struct Main;
 
 worth_program! {
     pub struct Desk;
-    name: "desk", entities: [Ticket], actions: [File], branches: [Main], policies: [Triage],
+    name: "desk",
+
+    declare: [Triage, Main, Ticket, File],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -154,7 +166,7 @@ fn an_approver_without_merge_previews_the_plan_it_approves() {
     desks.alice.branches().switch(source).unwrap();
     file(&desks.alice, PRIVATE, "salary review");
     desks.alice.branches().switch(MAIN).unwrap();
-    use worth_query_decl::WorthRow;
+    use worth_query_decl::lowering::WorthRow;
     use worth_query_ops::OpsReadExt;
     let alice_before = desks.alice.pin().unwrap();
     let bob_before = desks.bob.pin().unwrap();
@@ -284,7 +296,7 @@ fn readiness_for_another_lander_discards_that_landers_own_approval() {
 fn a_landing_answers_its_receipt_with_the_plan_it_landed() {
     let desks = desks();
     let source = feature(&desks.alice, "feature", &["printer jam", "toner low"]);
-    use worth_query_decl::WorthRow;
+    use worth_query_decl::lowering::WorthRow;
     use worth_query_ops::OpsReadExt;
     let before_pin = desks.alice.pin().unwrap();
     let plan = desks

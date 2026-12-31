@@ -1,4 +1,5 @@
-use worth_query_decl::{EntityRef, PersistentNameId, WorthKey};
+use worth_query_decl::{EntityRef, WorthKey};
+use worth_query_decl::lowering::{PersistentNameId, WorthKey};
 
 #[derive(Clone, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
 #[worth(name = "pick.bad", version = 1)]

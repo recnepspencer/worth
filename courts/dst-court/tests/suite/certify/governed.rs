@@ -21,7 +21,8 @@ use std::cell::RefCell;
 use std::time::Duration;
 
 use dst_court::{Matrix, Rng};
-use worth_query_decl::{Disclosed, EntityRef};
+use worth_query_decl::lowering::Disclosed;
+use worth_query_decl::EntityRef;
 use worth_query_host::{Home, Session, SnapshotRead};
 
 use super::super::governed_home::{

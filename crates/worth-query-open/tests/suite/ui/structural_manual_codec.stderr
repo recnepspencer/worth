@@ -1,17 +1,17 @@
 error[E0277]: `Manual` cannot be nested in a structural value
-  --> tests/suite/ui/structural_manual_codec.rs:12:19
+  --> tests/suite/ui/structural_manual_codec.rs:13:19
    |
-12 |     pub quantity: Manual,
+13 |     pub quantity: Manual,
    |                   ^^^^^^ unsatisfied trait bound
    |
 help: the trait `worth_query_decl::__macro::__DerivedValue` is not implemented for `Manual`
-  --> tests/suite/ui/structural_manual_codec.rs:2:1
+  --> tests/suite/ui/structural_manual_codec.rs:3:1
    |
- 2 | pub struct Manual(u32);
+ 3 | pub struct Manual(u32);
    | ^^^^^^^^^^^^^^^^^
 note: required by a bound in `_::{closure#0}::check`
-  --> tests/suite/ui/structural_manual_codec.rs:9:10
+  --> tests/suite/ui/structural_manual_codec.rs:10:10
    |
- 9 | #[derive(WorthBinaryValue)]
+10 | #[derive(WorthBinaryValue)]
    |          ^^^^^^^^^^^^^^^^ required by this bound in `check`
    = note: this error originates in the derive macro `WorthBinaryValue` (in Nightly builds, run with -Z macro-backtrace for more info)

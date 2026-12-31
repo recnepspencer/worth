@@ -4,7 +4,8 @@
 //! version. Whether a secret is set is itself withheld from a reader who
 //! may not reveal it.
 
-use worth_query_decl::{Ability, EntityRef, Seal};
+use worth_query_decl::lowering::Seal;
+use worth_query_decl::{Ability, EntityRef};
 use worth_query_host::{
     reveal_intent, Acted, FreshAuthProof, GrantTarget, Home, KeyVersion, KmsScope, Run, Session,
     SnapshotRead,

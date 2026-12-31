@@ -1,10 +1,11 @@
 //! A warehouse's reorder signal stays public to clerks. Cost never does.
 use crate::suite::fixture::{budget, config, entrant, principal, OWNER, VIEWER};
 use crate::suite::one_job::{runs, AskOnce};
+use worth_query_decl::lowering::{encode_column, Reduced};
+use worth_query_decl::ReductionLeaf;
 use worth_query_decl::{
-    encode_column, worth_program, BranchAuthorization, EntityRef, ExactSum, RebacPolicy, Reduced,
-    ReductionLeaf, WorthAction, WorthBinaryValue, WorthEntity, WorthGroup, WorthProducer,
-    WorthReduction, WorthSummary,
+    worth_program, BranchAuthorization, EntityRef, ExactSum, RebacPolicy, WorthAction,
+    WorthBinaryValue, WorthEntity, WorthGroup, WorthProducer, WorthReduction, WorthSummary,
 };
 use worth_query_host::{Error, Home, Run, Session, SnapshotRead, MAIN};
 use worth_query_open::{ExecutionRequestPolicy, RamDisk, RamMedia};
@@ -124,12 +125,6 @@ pub struct OrderNeeded;
 #[worth(name="stock.badge",question=EntityRef<Warehouse>,uses(BelowReorder),output=bool)]
 pub struct ReorderBadge;
 
-impl worth_query_host::DisplayProducer for ReorderBadge {
-    type Program = Inventory;
-    type Subject = Warehouse;
-    type Answer = bool;
-}
-
 #[derive(WorthEntity)]
 #[worth(name = "stock.decision", answers = ReorderBadge)]
 pub struct Decision {
@@ -157,16 +152,16 @@ pub struct Post {}
 
 worth_query_decl::worth_part! {
     pub struct Totals;
-    reductions:[OnHand,StockValue,Last,ReceiptCost,Adjustments,Reserved,ByReceipt],
+    declare: [OnHand,StockValue,Last,ReceiptCost,Adjustments,Reserved,ByReceipt],
 }
 worth_program! {
     pub struct Inventory;
     name:"stock.inventory",
-    entities:[Warehouse,Movement,Decision,Reservation],
-    actions:[Post],
+
     parts:[Totals],
-    abilities:[StockRights],
-    producers: [BelowReorder, OrderNeeded, Expensive], recipes: [ReorderBadge, CostReading],
+
+
+    declare: [Warehouse,Movement,Decision,Reservation, StockRights, BelowReorder, OrderNeeded, Expensive, Post, ReorderBadge, CostReading],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -181,20 +176,26 @@ fn open(disk: &RamDisk, workers: usize) -> Result<Home<Inventory>, Error> {
         ),
     )
     .bind_producer::<BelowReorder>(|reads, owner| {
-        let total = reads
-            .read_reduction::<OnHand>(&worth_query_decl::GroupRef::<ByBin>::new(owner, (7,)))?;
+        let total = reads.read_reduction::<OnHand>(
+            &worth_query_decl::lowering::GroupRef::<ByBin>::new(owner, (7,)),
+        )?;
         Ok(total.total().unwrap().1 < i128::from(reads.read_field(owner, Warehouse::REORDER)?))
     })
     .bind_producer::<OrderNeeded>(|reads, owner| Ok(reads.output::<BelowReorder>(owner)?.unwrap()))
     .bind_producer::<Expensive>(|reads, owner| {
         let latest = reads.read_reduction::<ReceiptCost>(
-            &worth_query_decl::GroupRef::<ByBin>::new(owner, (7,)),
+            &worth_query_decl::lowering::GroupRef::<ByBin>::new(owner, (7,)),
         )?;
         Ok(latest.0.is_some_and(|price| price > 40))
     })
     .bind_recipe::<ReorderBadge>(|c, owner| Ok(c.output::<BelowReorder>(*owner)?.unwrap()))
     .bind_recipe::<CostReading>(|c, owner| {
-        Ok(c.reduction::<StockValue>(&worth_query_decl::GroupRef::<ByBin>::new(*owner, (7,)))?)
+        Ok(
+            c.reduction::<StockValue>(&worth_query_decl::lowering::GroupRef::<ByBin>::new(
+                *owner,
+                (7,),
+            ))?,
+        )
     })
     .open()?
     .0)
@@ -239,7 +240,7 @@ fn moves_deletes_and_tied_posts_are_deterministic_after_merge_and_reopen() -> Re
             let home = open(&disk, workers)?;
             let (s, owner) = setup(&home)?;
             let who = s.principal();
-            let at = worth_query_decl::GroupRef::<ByBin>::new(owner, (7,));
+            let at = worth_query_decl::lowering::GroupRef::<ByBin>::new(owner, (7,));
             let moved = insert(&s, owner, 90, i64::MIN)?;
             let deleted = insert(&s, owner, 91, i64::MAX)?;
             assert_eq!(
@@ -256,8 +257,9 @@ fn moves_deletes_and_tied_posts_are_deterministic_after_merge_and_reopen() -> Re
                 Reduced::Complete(ExactSum::empty())
             );
             assert_eq!(
-                s.pin()?
-                    .reduction::<OnHand>(&worth_query_decl::GroupRef::<ByBin>::new(owner, (8,)))?,
+                s.pin()?.reduction::<OnHand>(
+                    &worth_query_decl::lowering::GroupRef::<ByBin>::new(owner, (8,))
+                )?,
                 Reduced::Complete(ExactSum::of(i64::MIN))
             );
             let branches = s.branches();
@@ -332,9 +334,9 @@ pub struct Unlawful;
 worth_program! {
     pub struct Invalid;
     name:"stock.invalid",
-    abilities:[StockRights],
-    entities:[Warehouse,Movement],
-    reductions:[Unlawful],
+
+
+    declare: [Warehouse,Movement, StockRights, Unlawful],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

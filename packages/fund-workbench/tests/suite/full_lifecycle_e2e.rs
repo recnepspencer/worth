@@ -4,10 +4,11 @@ use super::{
 };
 use fund_workbench::*;
 use worth_jobs::ReadPin;
-use worth_query_decl::{Answer, EntityRef, GroupRef, Label, NameStanding, Reduced};
+use worth_query_decl::{Answer, EntityRef, Label, NameStanding};
 use worth_query_host::{
     Home, LandingOutcome, PinnedSnapshot, ReviewTarget, Run, SnapshotRead, Standing,
 };
+use worth_query_ops::Reduced;
 use worth_query_ops::{
     CancellationSource, OpsHome, OpsReadExt, OpsReadinessExt, PinnedSnapshotOpsExt,
 };
@@ -38,7 +39,7 @@ fn consolidate(s: &User, m: &Market, t: EntityRef<Trade>) -> Result {
     )?;
     check(NameStanding::Choose, 2)?;
     let child = lot_name(s, 8)?;
-    s.act(Run::fresh(pick.id(), BookHedge {}), |d, _| {
+    s.act(Run::fresh(pick.id(), BookHedge), |d, _| {
         d.set(pick, Hedge::TARGET_LOT, child)
     })?
     .executed()?;
@@ -129,9 +130,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
             Err(worth_jobs::Error::UnknownJob)
         ));
         assert!(matches!(
-            actor
-                .pin()?
-                .reduction::<DeskNav>(&GroupRef::new(m.desk, (m.desk,)))?,
+            actor.pin()?.reduction::<DeskNav>(m.desk)?,
             Reduced::Undisclosed
         ));
     }
@@ -158,7 +157,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
     );
     let period = begin_period(&desk, run, q, Label::new("December")?)?;
     let (note, _) = desk
-        .act(Run::fresh(period.id(), AnnotatePeriod {}), |d, _| {
+        .act(Run::fresh(period.id(), AnnotatePeriod), |d, _| {
             d.insert(PeriodNote {
                 period,
                 text: Label::new("reconciled")?,
@@ -166,7 +165,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
         })?
         .executed()?;
     let signoff = reviewed(&risk, period, 4000, 17)?;
-    let plan = desk.plan_action(period.id(), CloseAccountingPeriod { signoff })?;
+    let plan = desk.plan_action(period, CloseAccountingPeriod { signoff })?;
     a.branches().approve(plan.proposal())?;
     assert_eq!(
         close_period(&desk, &plan)
@@ -182,9 +181,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
     for n in 1..=500 {
         dated_order(&desk, m.buyer, 100 + n, 10, "January fill")?;
     }
-    let january = desk
-        .pin()?
-        .reduction::<DeskNav>(&GroupRef::new(m.buyer, (m.buyer,)))?;
+    let january = desk.pin()?.reduction::<DeskNav>(m.buyer)?;
     assert!(matches!(january,Reduced::Complete(sum) if sum.total()==Some((500,5000))));
     let readiness = desk.branches().approval_readiness(plan.proposal())?;
     let approvals = readiness.details();
@@ -198,7 +195,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
     close_period(&desk, &plan)?.executed()?;
     assert_eq!(desk.pin()?.row(period)?.state, PeriodState::Closed);
     assert!(matches!(
-        desk.act(Run::fresh(note.id(), AnnotatePeriod {}), |d, _| d.set(
+        desk.act(Run::fresh(note.id(), AnnotatePeriod), |d, _| d.set(
             note,
             PeriodNote::TEXT,
             Label::new("changed")?

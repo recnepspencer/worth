@@ -3,20 +3,20 @@ use super::*;
 use worth_query_open::ProducerStop;
 
 fn pieces(r: &mut ProducerReads<'_, AttemptReads>, track: EntityRef<Track>) {
-    let _caught = r.probe::<PieceWindows>(track, &IndexProbe::Stab(Value::Int(10)));
+    let _caught = r.probe::<PieceWindows>(track, 10);
 }
 fn first_piece(r: &mut ProducerReads<'_, AttemptReads>, track: EntityRef<Track>) {
-    let _caught = r.probe_first::<PieceStarts>(track, &IndexProbe::succ([Value::Int(0)]));
+    let _caught = r.probe_first::<PieceStarts>(track, worth_query_ops::OrderedProbe::succ(0));
 }
 fn near_pieces(r: &mut ProducerReads<'_, AttemptReads>, track: EntityRef<Track>) {
-    let area = IndexProbe::overlapping(area(0.1)).unwrap();
-    let _caught = r.probe::<PieceAreas>(track, &area);
+    let area = area(0.1);
+    let _caught = r.probe::<PieceAreas>(track, area);
 }
 fn first_bucket(r: &mut ProducerReads<'_, AttemptReads>, track: EntityRef<Track>) {
-    let _caught = r.probe_first::<BucketTimes>(track, &IndexProbe::succ([Value::Int(0)]));
+    let _caught = r.probe_first::<BucketTimes>(track, worth_query_ops::OrderedProbe::succ(0));
 }
 fn all_buckets(r: &mut ProducerReads<'_, AttemptReads>, track: EntityRef<Track>) {
-    let _caught = r.probe::<BucketTimes>(track, &IndexProbe::succ([Value::Int(0)]));
+    let _caught = r.probe::<BucketTimes>(track, worth_query_ops::OrderedProbe::succ(0));
 }
 
 /// The first change that runs `writer` must refuse and publish nothing,
@@ -77,8 +77,8 @@ fn walk_caps(
     track: EntityRef<Track>,
 ) -> Result<Vec<i64>, ProducerStop> {
     let mut times = Vec::new();
-    let next = IndexProbe::succ([Value::Int(0)]);
-    if let Some(piece) = r.probe_first::<PieceStarts>(track, &next)? {
+    let next = worth_query_ops::OrderedProbe::succ(0);
+    if let Some(piece) = r.probe_first::<PieceStarts>(track, next)? {
         for cap in r.outgoing::<Capped>(piece)? {
             assert_eq!(r.incoming::<Capped>(cap)?, [piece]);
             times.push(r.read_field(cap, Cap::TIME)?);
@@ -121,9 +121,10 @@ pub struct Reshape {}
 worth_program! {
     pub struct Loop;
     name:"loop",
-    entities:[Track,Booking,Piece,Cap],
-    actions:[Reshape],
-    producers:[Forward,Back],
+
+
+
+    declare: [Track,Booking,Piece,Cap, Forward,Back, Reshape],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

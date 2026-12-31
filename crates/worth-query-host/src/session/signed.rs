@@ -8,7 +8,8 @@ use crate::{
 };
 use std::sync::Arc;
 use worth_home::{CommitPreview, SignedLookup};
-use worth_query_decl::{Ability, Action, Declares, EntityId, WorthAction, WorthProgram, WorthRow};
+use worth_query_decl::lowering::{Action, Declares, Latest, WorthAction, WorthRow};
+use worth_query_decl::{Ability, EntityId, WorthProgram};
 use worth_query_runtime::{
     SignedMergeReceipt, SignedMergeStatus, SignedPlanState, StagedSignedState,
 };
@@ -18,9 +19,7 @@ use worth_value::encode_column;
 impl<P: WorthProgram> RefTransaction<'_, P> {
     /// Bind the last exact-head review, edits, unbounded ticket and typed
     /// action. The closure runs once and must do no out-of-band work.
-    pub(crate) fn plan_signed_merge_inner<
-        A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow,
-    >(
+    pub(crate) fn plan_signed_merge_inner<A: WorthAction<Basis = Latest> + WorthRow>(
         self,
         reviewed: &ConflictReview<P>,
         ticket: [u8; 32],
@@ -98,10 +97,7 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
 
 impl<P: WorthProgram> Session<P> {
     #[inline]
-    pub(crate) fn inspect_signed_merge_inner<
-        A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow,
-        R,
-    >(
+    pub(crate) fn inspect_signed_merge_inner<A: WorthAction<Basis = Latest> + WorthRow, R>(
         &self,
         plan: &SignedPlanState,
         inspect: impl FnOnce(&A, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
@@ -115,10 +111,7 @@ impl<P: WorthProgram> Session<P> {
         })
     }
     #[inline]
-    pub(crate) fn prepare_signed_merge_inner<
-        A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow,
-        R,
-    >(
+    pub(crate) fn prepare_signed_merge_inner<A: WorthAction<Basis = Latest> + WorthRow, R>(
         &self,
         plan: &SignedPlanState,
         proof: Option<&FreshAuthProof>,

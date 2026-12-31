@@ -3,7 +3,8 @@
 //! delivery's for its inbox key, so a retry finds the same intake and no
 //! other attempt, result or delivery ever does.
 use crate::record::{RunControl, RunState};
-use worth_query_decl::{Declares, Record, WorthProgram};
+use worth_query_decl::lowering::{Declares, Record};
+use worth_query_decl::WorthProgram;
 use worth_query_host::{BranchId, GovernanceTx, Home, RefTransaction, Session};
 use worth_query_ops::{OpsHome, OpsRefTransactionExt};
 

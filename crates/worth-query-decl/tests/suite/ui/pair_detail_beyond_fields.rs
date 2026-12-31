@@ -1,4 +1,5 @@
 use worth_query_decl::*;
+use worth_query_decl::lowering::*;
 
 #[derive(WorthEntity)]
 #[worth(name = "floor.part")]
@@ -8,7 +9,7 @@ pub struct Part {
     pub cost: i64,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "floor.zones", on = Part, ordered(zone))]
 pub struct Zones;
 

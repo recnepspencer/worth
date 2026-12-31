@@ -1,4 +1,5 @@
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthProgram, WorthEntity, EntityId};
+use worth_query_decl::lowering::{WorthAction, WorthEntity};
 use worth_query_host::{ActionPlan, ApprovalDigest, ConflictReview, RefTransaction, Session, StagedPreview};
 use worth_query_ops::{OpsRefTransactionExt, OpsSessionExt, SignedMergePlan, StagedSignedMerge};
 
@@ -16,7 +17,9 @@ pub struct Sign {}
 pub struct Extra {}
 worth_program! {
     pub struct Program;
-    name:"sign",entities:[Entry,Other],actions:[Sign],
+    name:"sign",
+
+    declare: [Entry,Other, Sign],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 fn undeclared(r: RefTransaction<'_,Program>, m:&ConflictReview<Program>, id:EntityId) {

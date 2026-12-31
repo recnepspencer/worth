@@ -2,13 +2,13 @@
 //! and [`Confined`].
 
 use worth_id::{EntityId, ScopeKey};
-use worth_query_decl::{
-    lowering::{ClassChild, NameField, SplitsWith},
-    Declares, Entity, EntityRef, FieldRef, Index, IndexProbe, Naming, PairProducer, Reach,
-    Relation, WorthEntity, WorthIndex, WorthNameDiscriminator, WorthNamingScheme,
+use worth_query_decl::lowering::{
+    ClassChild, Declares, Entity, FieldRef, Index, NameField, Naming, PairProducer, Reach,
+    Relation, SplitsWith, WorthEntity, WorthIndex, WorthNameDiscriminator, WorthNamingScheme,
     WorthPairProducer, WorthProjection, WorthReach, WorthReferenceGate, WorthRelation,
     WorthSettledRow,
 };
+use worth_query_decl::EntityRef;
 use worth_query_host::{
     Confined, DisclosedEntity, EdgeChange, Error, PinnedSnapshot, PreviewSnapshot, RowChange, Walk,
 };
@@ -136,14 +136,14 @@ pub trait OpsReadExt<P> {
 
     fn pairs<W: WorthPairProducer>(
         &self,
-        query: PairQuery<'_, W>,
+        query: PairQuery<W>,
     ) -> Result<SettledPage<W::Row>, Error>
     where
         P: Declares<PairProducer, W>;
 
     fn settled<I: WorthIndex<On: WorthSettledRow>>(
         &self,
-        probe: &IndexProbe,
+        probe: impl Into<I::Probe>,
     ) -> Result<SettledPage<I::On>, Error>
     where
         P: Declares<Index, I>;
@@ -316,7 +316,7 @@ macro_rules! impl_ops_read {
 
                 fn pairs<W: WorthPairProducer>(
                     &self,
-                    query: PairQuery<'_, W>,
+                    query: PairQuery<W>,
                 ) -> Result<SettledPage<W::Row>, Error>
                 where
                     P: Declares<PairProducer, W>,
@@ -327,12 +327,13 @@ macro_rules! impl_ops_read {
 
                 fn settled<I: WorthIndex<On: WorthSettledRow>>(
                     &self,
-                    probe: &IndexProbe,
+                    probe: impl Into<I::Probe>,
                 ) -> Result<SettledPage<I::On>, Error>
                 where
                     P: Declares<Index, I>,
                 {
-                    let (rows, gaps) = self.runtime_settled::<I>(probe)?;
+                    let raw = I::lower_probe(probe.into())?;
+                    let (rows, gaps) = self.runtime_settled::<I>(&raw)?;
                     Ok(SettledPage { rows, gaps })
                 }
 

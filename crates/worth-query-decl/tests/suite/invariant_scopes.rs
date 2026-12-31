@@ -2,10 +2,12 @@
 //! malformed keys or rows are refused before a rule sees them.
 
 use super::no_lookups;
+use worth_query_decl::lowering::{
+    ChangedKey, InvariantScope, RuleDecl, Value, ValueError, WorthEntity, WorthInvariant,
+};
 use worth_query_decl::{
-    lowering::ChangedRow, lowering::StoredRow, BoundedString, ChangedKey, EntityId, EntityRef,
-    Error, InvariantScope, RuleDecl, Scope, ScopeKey, ScopeRows, Value, ValueError, Violation,
-    WorthEntity, WorthInvariant,
+    lowering::ChangedRow, lowering::StoredRow, BoundedString, EntityId, EntityRef, Error, Scope,
+    ScopeKey, ScopeRows, Violation, WorthEntity,
 };
 
 #[derive(WorthEntity)]
@@ -24,6 +26,14 @@ pub struct Slot {
 /// The slots of one bay carry at most 10 units together.
 pub struct BayLoad;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for BayLoad {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for BayLoad {
     const NAME: &'static str = "yard.bay_load";
     type Entity = Slot;
@@ -49,6 +59,14 @@ impl WorthInvariant for BayLoad {
 /// Bay codes are distinct within a partition.
 pub struct DistinctCodes;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for DistinctCodes {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for DistinctCodes {
     const NAME: &'static str = "yard.distinct_codes";
     type Entity = Bay;

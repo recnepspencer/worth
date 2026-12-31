@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_home::{Dispatch, EffectDriver, Occurrence, Probe};
-use worth_query_decl::{Action, Declares, Effect, WorthAction, WorthEffect, WorthProgram};
+use worth_query_decl::lowering::{Action, Declares, Effect, Latest, WorthAction, WorthEffect};
+use worth_query_decl::WorthProgram;
 use worth_query_host::{Draft, Error, Home};
 use worth_query_runtime::ScheduleRegistry;
 use worth_relational::{DriverOutcome, EffectIntent, EffectPayload, ReconcileOutcome};
@@ -163,7 +164,7 @@ impl<'a, P: WorthProgram> HomeWorkerBuilder<'a, P> {
     }
 
     /// Register a scheduled action through the same admission as `HomeBuilder`.
-    pub fn on_schedule<A: WorthAction<Basis = worth_query_decl::Latest>>(
+    pub fn on_schedule<A: WorthAction<Basis = Latest>>(
         mut self,
         handler: impl Fn(&mut Draft<'_, P, A>, &Occurrence) -> Result<(), Error> + Send + Sync + 'static,
     ) -> Self

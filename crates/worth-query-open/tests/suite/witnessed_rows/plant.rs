@@ -9,6 +9,7 @@ use std::sync::{
     Arc,
 };
 
+use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 use worth_query_host::{
     Acted, ChargedBytes, Draft, Error, Grant, GrantTarget, Home, PinnedSnapshot, Run, Session, MAIN,
@@ -50,7 +51,7 @@ pub struct Member {
 #[worth(name = "plant.shape", from = Member, to = Definition, max_out = 1, cross_context)]
 pub struct Shape {}
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "plant.members", on = Member, ordered(within))]
 pub struct Members;
 
@@ -65,11 +66,11 @@ pub struct PlacedPath {
     pub area: SpatialBox<3>,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "plant.placed_areas", on = PlacedPath, spatial(product; area))]
 pub struct PlacedAreas;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "plant.placed_in", on = PlacedPath, ordered(product))]
 pub struct PlacedIn;
 
@@ -98,7 +99,7 @@ pub struct NearPair {
     pub area: SpatialBox<3>,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "plant.near_areas", on = NearPair, spatial(left; area))]
 pub struct NearAreas;
 
@@ -117,7 +118,7 @@ pub struct View {
     pub product: EntityRef<Product>,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "plant.views", on = View, ordered(product))]
 pub struct Views;
 
@@ -133,7 +134,7 @@ pub struct ProjectedArea {
     pub area: SpatialBox<2>,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "plant.tiles", on = ProjectedArea, spatial(view; area))]
 pub struct Tiles;
 
@@ -150,10 +151,11 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Plant;
-    name: "plant.program", entities: [Definition, Product, Member, View], relations: [Shape],
-    indexes: [Members, PlacedAreas, PlacedIn, NearAreas, Views, Tiles],
-    settled: [PlacedPath, NearPair, ProjectedArea], path_producers: [Place],
-    pair_producers: [FindNear, Project], actions: [Edit],
+    name: "plant.program",
+
+
+
+    declare: [FindNear, Project, Members, PlacedAreas, PlacedIn, NearAreas, Views, Tiles, Definition, Product, Member, View, PlacedPath, NearPair, ProjectedArea, Edit, Place, Shape],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

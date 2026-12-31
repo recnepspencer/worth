@@ -11,11 +11,14 @@ use worth_query_host::SnapshotRead;
 use worth_query_ops::{OpsSessionBranchesExt, PinnedSnapshotOpsExt};
 
 use worth_id::HomeId;
+use worth_query_decl::lowering::{
+    Declares, FieldRef, NoRefusal, PairProducer, Settled, WorthPairProducer,
+};
+use worth_query_decl::Detailed;
 use worth_query_decl::{
-    lowering::OpenOf, worth_program, Ability, BoundedString, BranchAuthorization, Declares,
-    Detailed, EntityId, EntityRef, FieldRef, InlineBytes, NoRefusal, PairProducer, RebacPolicy,
-    Rights, ScopeKey, Settled, Timestamp, Violation, WorthAction, WorthBinaryValue, WorthEntity,
-    WorthPairProducer, WorthProgram, WorthSettledRow,
+    lowering::OpenOf, worth_program, Ability, BoundedString, BranchAuthorization, EntityId,
+    EntityRef, InlineBytes, RebacPolicy, Rights, ScopeKey, Timestamp, Violation, WorthAction,
+    WorthBinaryValue, WorthEntity, WorthProgram,
 };
 use worth_query_host::{
     ChargedBytes, Committed, Draft, Error, ExecutionBudget, Grant, GrantTarget, Home, Receipt, Run,
@@ -196,9 +199,10 @@ fn positive_control_spilled_field_round_trips_across_checkpoint_and_reopen() {
         pub struct Solids;
         name: "cad.solids",
         version: 1,
-        entities: [SolidBody],
-        actions: [CreateBody],
-        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+
+
+    declare: [SolidBody, CreateBody],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 
     let config = || {
@@ -303,9 +307,10 @@ mod move_scope_door {
     worth_program! {
         pub struct Records;
         name: "scope.records",
-        entities: [Row],
-        actions: [Change],
-        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+
+
+    declare: [Row, Change],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 
     pub fn relocate(draft: &mut Draft<'_, Records, Change>, row: EntityRef<Row>) {

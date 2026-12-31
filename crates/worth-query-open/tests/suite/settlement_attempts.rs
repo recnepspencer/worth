@@ -59,7 +59,9 @@ pub struct Move {}
 worth_program! {
     pub struct Depot;
     name: "depot.program",
-    entities: [Bay], queries: [Bays], actions: [Move], producers: [Busy, Insured],
+
+
+    declare: [Bay, Busy, Insured, Move, Bays],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

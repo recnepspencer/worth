@@ -1,7 +1,15 @@
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/field_patch_wrong_entity.rs:2:45
+  |
+2 | use worth_query_decl::lowering::{Disclosed, WorthEntity};
+  |                                             ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0308]: mismatched types
-  --> tests/suite/ui/field_patch_wrong_entity.rs:24:15
+  --> tests/suite/ui/field_patch_wrong_entity.rs:25:15
    |
-24 |     patch.get(Customer::NAME)
+25 |     patch.get(Customer::NAME)
    |           --- ^^^^^^^^^^^^^^ expected `FieldRef<Account, BoundedString<32>, _>`, found `FieldRef<Customer, BoundedString<32>, 0>`
    |           |
    |           arguments to this method are incorrect

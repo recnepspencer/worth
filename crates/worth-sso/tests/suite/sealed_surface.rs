@@ -5,7 +5,8 @@
 //! the exact public surface directly against the external `worth_sso` crate.
 
 use worth_net::WorthNetClient;
-use worth_query_decl::{__macro::Listing, Entity, Query, Timestamp, WorthProgram};
+use worth_query_decl::lowering::{Entity, Query};
+use worth_query_decl::{__macro::Listing, Timestamp, WorthProgram};
 use worth_query_host::KeyProvider;
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
 use worth_sso::{

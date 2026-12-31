@@ -4,10 +4,10 @@
 //! it, so sealed and unset look alike, and as its envelope to one who may.
 //! An action that reads it must be able to reveal it.
 
+use worth_query_decl::lowering::TableId;
 use worth_query_decl::{
     lowering::DisclosedField, lowering::SecretEnvelope, worth_program, Ability, BoundedString,
-    BranchAuthorization, EntityId, RebacPolicy, TableId, Value, WorthAction, WorthEntity,
-    WorthRecord,
+    BranchAuthorization, EntityId, RebacPolicy, WorthAction, WorthEntity, WorthRecord,
 };
 use worth_query_host::{Acted, Home, HomeId, KmsScope, Run, Session, SnapshotRead};
 use worth_query_open::{
@@ -42,9 +42,10 @@ worth_program! {
     pub struct Vaults;
     name: "vault.core",
     version: 1,
-    entities: [Note],
-    records: [Locker],
-    actions: [Store],
+
+
+
+    declare: [Note, Store, Locker],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -101,8 +102,8 @@ fn opened(envelope: &SecretEnvelope) -> u32 {
     custody(|kms, at| *reveal_secret::<u32>(kms, at, envelope).unwrap().expose())
 }
 
-fn key() -> [Value; 1] {
-    [Value::text("front")]
+fn key() -> BoundedString<8> {
+    BoundedString::new("front").unwrap()
 }
 
 fn store(keeper: &Session<Vaults>, combination: u32) {

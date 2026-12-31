@@ -7,11 +7,12 @@
 use std::collections::BTreeSet;
 use worth_query_host::SnapshotRead;
 
+use worth_query_decl::lowering::{Action, ChangedKey, Declares, WorthAction, WorthInvariant};
+use worth_query_decl::FormulaField;
 use worth_query_decl::{
-    worth_program, Ability, Action, BoundedString, BranchAuthorization, ChangedKey, Counter,
-    Decimal, Declares, EntityId, EntityRef, FormulaField, RebacPolicy, Scope, ScopeKey, ScopeRows,
-    SecretField, Violation, WorthAction, WorthBinaryValue, WorthEntity, WorthInvariant,
-    WorthManagedIndex, WorthProjection, WorthQuery,
+    worth_program, Ability, BoundedString, BranchAuthorization, Counter, Decimal, EntityId,
+    EntityRef, RebacPolicy, Scope, ScopeKey, ScopeRows, SecretField, Violation, WorthAction,
+    WorthBinaryValue, WorthEntity, WorthIndex, WorthProjection, WorthQuery,
 };
 use worth_query_host::{
     Acted, BranchId, ConflictReview, Draft, Error, GrantTarget, Home, Run, Session, MAIN,
@@ -144,11 +145,11 @@ pub struct Guarantees {
     pub cap: i64,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "bank.by_credit_limit", on = Account, ordered(credit_limit))]
 pub struct ByCreditLimit;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "bank.credit_alias", on = Account, ordered(credit_limit))]
 pub struct CreditAlias;
 
@@ -163,6 +164,14 @@ pub struct ByMemo;
 /// No account's credit limit is negative; a refusal names the field.
 pub struct CreditFloor;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for CreditFloor {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for CreditFloor {
     const NAME: &'static str = "bank.credit_floor";
     type Entity = Account;
@@ -243,11 +252,11 @@ pub fn pricing<P>(builder: worth_query_open::HomeBuilder<P>) -> worth_query_open
 where
     P: worth_query_decl::WorthProgram
         + Declares<Action, Reprice>
-        + Declares<worth_query_decl::Entity, Allocation>
-        + Declares<worth_query_decl::Entity, Account>
-        + Declares<worth_query_decl::Producer, Headroom>
-        + Declares<worth_query_decl::Producer, HeadroomAnyField>
-        + Declares<worth_query_decl::Producer, Overreach>,
+        + Declares<worth_query_decl::lowering::Entity, Allocation>
+        + Declares<worth_query_decl::lowering::Entity, Account>
+        + Declares<worth_query_decl::lowering::Producer, Headroom>
+        + Declares<worth_query_decl::lowering::Producer, HeadroomAnyField>
+        + Declares<worth_query_decl::lowering::Producer, Overreach>,
 {
     let builder = builder
         .bind_recipe::<Headroom>(headroom)
@@ -261,9 +270,9 @@ where
         });
     builder.bind_case::<Reprice>(|reads, id, _| {
         let cents = reads
-            .field(EntityRef::new(id)?, Allocation::USD_CENTS)?
+            .field(id, Allocation::USD_CENTS)?
             .present()
-            .ok_or_else(|| worth_query_host::Error::not_found_entity(id))?;
+            .ok_or_else(|| worth_query_host::Error::not_found_entity(id.id()))?;
         Ok(reads.case(Price { cents }))
     })
 }
@@ -297,10 +306,10 @@ pub struct Headroom;
 pub struct HeadroomAnyField;
 
 /// An account's headroom as its reader is disclosed it, one field at a time.
-fn headroom<P: Declares<worth_query_decl::Entity, Account>, W>(
+fn headroom<P: Declares<worth_query_decl::lowering::Entity, Account>, W>(
     reads: &worth_query_host::Confined<'_, P, W>,
     account: &EntityRef<Account>,
-) -> Result<i64, worth_query_host::Demanded<worth_query_decl::NoRefusal>> {
+) -> Result<i64, worth_query_host::Demanded<worth_query_decl::lowering::NoRefusal>> {
     let limit = reads.field(*account, Account::CREDIT_LIMIT)?.present();
     let balance = reads.field(*account, Account::BALANCE)?.present();
     Ok(limit.unwrap_or(0) - balance.map_or(0, |balance| balance.total()))
@@ -320,30 +329,42 @@ pub enum Beyond {
 #[worth(name = "bank.overreach", question = Beyond, output = i64, memo(Account::BALANCE, Account::CREDIT_LIMIT), reads(Account::{BALANCE, CREDIT_LIMIT}))]
 pub struct Overreach;
 
-#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
-#[worth(name = "bank.notice")]
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue, worth_query_decl::WorthEffect)]
+#[worth(name = "bank.notice", destination = 7, operation = 60)]
 pub struct BankNotice {
     pub operation: u64,
-}
-
-impl worth_query_decl::WorthEffect for BankNotice {
-    const DESTINATION: u64 = 7;
-    const OPERATION: u64 = 60;
 }
 
 worth_program! {
     pub struct Bank;
     name: "bank",
     version: 1,
-    entities: [Customer, ClearingHub, Account, SubAccount, Allocation, Regulator, Assessment],
-    relations: [Guarantees],
-    indexes: [ByCreditLimit, CreditAlias],
-    reductions: [ByPocket, ByMemo],
-    queries: [Dashboard, Accounts],
-    rules: [CreditFloor],
-    actions: [Teller, Relabel, Draw, Reprice, Reserve],
-    recipes: [Headroom, HeadroomAnyField, Overreach],
-    effects: [BankNotice],
+    declare: [
+        CreditFloor,
+        ByCreditLimit,
+        CreditAlias,
+        Customer,
+        ClearingHub,
+        Account,
+        SubAccount,
+        Allocation,
+        Regulator,
+        Assessment,
+        Teller,
+        Relabel,
+        Draw,
+        Reprice,
+        Reserve,
+        ByPocket,
+        ByMemo,
+        Dashboard,
+        Accounts,
+        Headroom,
+        HeadroomAnyField,
+        Overreach,
+        Guarantees,
+        BankNotice,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

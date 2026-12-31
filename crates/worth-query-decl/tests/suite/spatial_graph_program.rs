@@ -2,12 +2,14 @@
 //! that closes every node into a cycle, a symmetric adjacency, interval
 //! spans, counters, import labels and a per-region capacity rule.
 
+use worth_query_decl::lowering::{
+    ChangedKey, RowOrder, SortDirection, WorthEntity, WorthIndex, WorthInvariant, WorthQuery,
+    WorthRelation, WorthRow,
+};
 use worth_query_decl::{
     lowering::DeleteRule, lowering::GraphLaw, lowering::IndexKind, lowering::MergeLaw,
-    worth_program, BranchAuthorization, CanonicalF64, ChangedKey, Counter, ProgramDecl,
-    RebacPolicy, RowOrder, Scope, ScopeRows, SortDirection, SpatialBox, Violation, WorthEntity,
-    WorthIndex, WorthInvariant, WorthManagedIndex, WorthMultikeyIndex, WorthQuery, WorthRelation,
-    WorthRow,
+    worth_program, BranchAuthorization, CanonicalF64, Counter, ProgramDecl, RebacPolicy, Scope,
+    ScopeRows, SpatialBox, Violation, WorthEntity, WorthIndex, WorthQuery,
 };
 
 #[derive(WorthEntity)]
@@ -44,11 +46,11 @@ pub struct Span {
     pub end: i64,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "graph.node_grid", on = Node, spatial(position))]
 pub struct NodeGrid;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "graph.spans", on = Span, interval(start, end))]
 pub struct Spans;
 
@@ -62,6 +64,14 @@ pub struct WideSpans {
 /// A region holds at most four nodes.
 pub struct RegionCapacity;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for RegionCapacity {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for RegionCapacity {
     const NAME: &'static str = "graph.region_capacity";
     type Entity = Node;
@@ -84,11 +94,12 @@ impl WorthInvariant for RegionCapacity {
 worth_program! {
     pub struct SpatialGraph;
     name: "graph.core",
-    entities: [Region, Node, Span],
-    relations: [Next, Adjacent],
-    queries: [WideSpans],
-    indexes: [NodeGrid, Spans],
-    rules: [RegionCapacity],
+
+
+
+
+
+    declare: [RegionCapacity, NodeGrid, Spans, Region, Node, Span, WideSpans, Next, Adjacent],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -2,10 +2,10 @@
 //! is made, and the answers of the questions it declares.
 
 use worth_exec::Work;
-use worth_query_decl::{
-    lowering::AllOpen, lowering::ClassChild, lowering::FieldId, lowering::ReductionDecl, EntityRef,
-    WorthEntity, WorthProjection, WorthRow,
+use worth_query_decl::lowering::{
+    AllOpen, ClassChild, FieldId, ReductionDecl, WorthEntity, WorthProjection, WorthRow,
 };
+use worth_query_decl::EntityRef;
 use worth_relational::FieldSelection;
 
 use super::super::PinnedCore;
@@ -62,9 +62,9 @@ impl<'a, P, W> Confined<'a, P, W> {
 
     /// The same reads, for a domain crate that names only its own part.
     #[inline]
-    pub fn part<M: worth_query_decl::WorthPart>(&self) -> Confined<'a, M, W>
+    pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> Confined<'a, M, W>
     where
-        P: worth_query_decl::Contains<M>,
+        P: worth_query_decl::lowering::Contains<M>,
     {
         Confined::new(self.inner)
     }

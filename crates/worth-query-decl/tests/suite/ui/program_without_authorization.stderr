@@ -1,5 +1,13 @@
-error: worth_program! needs `authorization: <BranchAuthorization>`, e.g. `authorization: BranchAuthorization::all_from(RebacPolicy::new())`: every program states how reads, writes and merges of its branches are authorized
-  --> tests/suite/ui/program_without_authorization.rs:10:5
+error: worth_program! needs `authorization: BranchAuthorization::all_from(...)`: a program declares its authorization explicitly
+  --> tests/suite/ui/program_without_authorization.rs:11:5
    |
-10 |     pub struct Shop;
+11 |     pub struct Shop;
    |     ^^^
+
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/program_without_authorization.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthEntity};
+  |                                  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

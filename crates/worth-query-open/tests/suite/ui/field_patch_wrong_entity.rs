@@ -1,4 +1,5 @@
-use worth_query_decl::{BoundedString, Disclosed, WorthEntity};
+use worth_query_decl::{BoundedString, WorthEntity};
+use worth_query_decl::lowering::{Disclosed, WorthEntity};
 use worth_query_host::{Error, FieldPatch};
 
 #[derive(WorthEntity)]

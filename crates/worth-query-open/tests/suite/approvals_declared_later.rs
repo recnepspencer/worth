@@ -3,9 +3,12 @@
 //! direct writes. Every door then treats the branch as closed: a session
 //! is refused wherever `can` says it may not commit.
 
+use worth_query_decl::lowering::{
+    ApprovalRule, ApprovalTrigger, BranchPolicyDecl, WorthBranchPolicy,
+};
 use worth_query_decl::{
-    worth_program, Ability, ApprovalRule, ApprovalTrigger, BranchAuthorization, BranchPolicyDecl,
-    EntityId, QuorumExpr, RebacPolicy, WorthBranch, WorthBranchPolicy, WorthProgram,
+    worth_program, Ability, BranchAuthorization, EntityId, QuorumExpr, RebacPolicy, WorthBranch,
+    WorthProgram,
 };
 use worth_query_host::{Error, GrantTarget, Home, RefusalKind, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
@@ -24,12 +27,28 @@ const REVIEWED: ApprovalRule = ApprovalRule::new(
 
 pub struct Ungated;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Ungated {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Ungated {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("drafts.main", &[], &[]);
 }
 
 pub struct Approved;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Approved {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Approved {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("drafts.main", &[], &[REVIEWED]);
 }
@@ -44,19 +63,26 @@ pub struct ClosedMain;
 
 worth_program! {
     pub struct Before;
-    name: "drafts", entities: [Doc],
-    branches: [OpenMain], policies: [Ungated],
+    name: "drafts",
+
+
+    declare: [Ungated, OpenMain, Doc],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 worth_program! {
     pub struct After;
-    name: "drafts", entities: [Doc],
-    branches: [ClosedMain], policies: [Approved],
+    name: "drafts",
+
+
+    declare: [Approved, ClosedMain, Doc],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn opened<P: WorthProgram>(disk: &RamDisk) -> Home<P> {
+fn opened<P: WorthProgram>(disk: &RamDisk) -> Home<P>
+where
+    P::Parts: worth_query_open::InstallParts<P>,
+{
     let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
     worth_query_open::HomeBuilder::new(RamMedia::new(disk), config)
         .open()

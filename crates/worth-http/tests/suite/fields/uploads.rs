@@ -1,6 +1,6 @@
 use super::*;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE, Engine as _};
-use worth_query_decl::BlobRef;
+use worth_query_decl::lowering::BlobRef;
 
 mod finish;
 

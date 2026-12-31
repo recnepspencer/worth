@@ -1,6 +1,5 @@
-use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthRecord,
-};
+use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthRecord};
+use worth_query_decl::lowering::{WorthAction, WorthRecord};
 use worth_query_host::Draft;
 
 #[derive(WorthRecord)]
@@ -17,8 +16,10 @@ pub struct Begin {}
 worth_program! {
     pub struct Auth;
     name: "fence.auth",
-    records: [Ceremony],
-    actions: [Begin],
+
+
+
+    declare: [Begin, Ceremony],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -9,9 +9,10 @@ use std::time::Duration;
 use worth_query_ops::OpsCommittedExt;
 use worth_query_ops::OpsDraftExt;
 
+use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, ChangedKey, RebacPolicy, Scope, ScopeRows,
-    Violation, WorthAction, WorthEntity, WorthInvariant, WorthQuery,
+    worth_program, BoundedString, BranchAuthorization, RebacPolicy, Scope, ScopeRows, Violation,
+    WorthAction, WorthEntity, WorthQuery,
 };
 use worth_query_host::{Acted, Error, Home, Run, Session, SnapshotRead, TickSpan, MAIN};
 use worth_query_open::{HomeConfig, ManualClock, RamDisk, RamMedia};
@@ -57,6 +58,14 @@ pub struct Recur {}
 /// At most four tasks in all.
 pub struct TaskCeiling;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for TaskCeiling {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for TaskCeiling {
     const NAME: &'static str = "day.task_ceiling";
     type Entity = Task;
@@ -77,10 +86,10 @@ impl WorthInvariant for TaskCeiling {
 worth_program! {
     pub struct Day;
     name: "day.core",
-    entities: [Template, Task],
-    queries: [Templates, Tasks],
-    rules: [TaskCeiling],
-    actions: [PlanDay, Recur],
+
+
+
+    declare: [TaskCeiling, Template, Task, PlanDay, Recur, Templates, Tasks],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

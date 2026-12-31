@@ -13,14 +13,10 @@ worth_program! {
     pub struct Bank;
     name: "bank",
     version: 2,
-    entities: [Customer, ClearingHub, Account, SubAccount, Allocation, Regulator, Assessment],
-    relations: [Guarantees],
-    indexes: [ByCreditLimit, CreditAlias],
-    reductions: [ByPocket, ByMemo],
-    queries: [Dashboard, Accounts],
-    rules: [CreditFloor, nonnegative(ByPocket, "bank.pocket_floor")],
-    actions: [Teller, Relabel, Draw, Reprice, Reserve],
-    recipes: [Headroom, HeadroomAnyField, Overreach],
+
+
+
+    declare: [CreditFloor, nonnegative(ByPocket, "bank.pocket_floor"), ByCreditLimit, CreditAlias, Customer, ClearingHub, Account, SubAccount, Allocation, Regulator, Assessment, Teller, Relabel, Draw, Reprice, Reserve, ByPocket, ByMemo, Dashboard, Accounts, Headroom, HeadroomAnyField, Overreach, Guarantees],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -121,8 +117,8 @@ fn floor<T>(answer: Result<T, Error>) {
     }
 }
 
-fn sum(result: worth_query_decl::Reduced<worth_query_decl::ExactSum<i64>>) -> i128 {
-    let worth_query_decl::Reduced::Complete(s) = result else {
+fn sum(result: worth_query_decl::lowering::Reduced<worth_query_decl::ExactSum<i64>>) -> i128 {
+    let worth_query_decl::lowering::Reduced::Complete(s) = result else {
         panic!("missing pocket")
     };
     s.total().unwrap().1
@@ -131,7 +127,10 @@ fn total(teller: &Session<Bank>, p: &Pocket) -> i128 {
     sum(teller
         .pin()
         .unwrap()
-        .reduction::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(p.owner, (7,)))
+        .reduction::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(
+            p.owner,
+            (7,),
+        ))
         .unwrap())
 }
 
@@ -362,7 +361,10 @@ fn cold_reopen_preserves_only_the_lawful_keyed_hold() {
         let owner = pin.row(hold).unwrap().account;
         assert_eq!(
             sum(pin
-                .reduction::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner, (7,)))
+                .reduction::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(
+                    owner,
+                    (7,)
+                ))
                 .unwrap()),
             40
         );

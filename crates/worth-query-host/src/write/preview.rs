@@ -12,7 +12,7 @@ use std::sync::Arc;
 use worth_authz::FreshAuthProof;
 use worth_home::CommitPreview;
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::WorthAction;
+use worth_query_decl::lowering::WorthAction;
 use worth_relational::{ReadView, Reader};
 use worth_value::Timestamp;
 

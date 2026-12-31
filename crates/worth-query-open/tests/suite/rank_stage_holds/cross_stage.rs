@@ -8,9 +8,8 @@ mod ranked_targets;
 use super::*;
 use crate::suite::fixture::{principal, OWNER};
 use std::sync::OnceLock;
-use worth_query_decl::{
-    Action, IndexProbe, NoRefusal, Producer, Relation, Value, WorthManagedIndex, WorthProgram,
-};
+use worth_query_decl::lowering::{Action, NoRefusal, Producer, Relation};
+use worth_query_decl::{WorthIndex, WorthProgram};
 use worth_query_host::{Acted, Run, SnapshotRead};
 use worth_query_open::{HomeBuilder, ProducerStop};
 
@@ -27,7 +26,7 @@ pub struct Anchor;
 #[worth(name = "rigging.tie", from = Stud, to = Stud, on_delete = detach, cross_context)]
 pub struct Tie;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "rigging.lengths", on = Peg, ordered(length))]
 pub struct Lengths;
 
@@ -60,30 +59,26 @@ pub struct Lift;
 worth_program! {
     pub struct Authored;
     name: "rigging.authored",
-    entities: [Frame, Member, Stud, Peg],
-    relations: [Note, Anchor, Tie],
-    indexes: [Lengths],
-    actions: [Annotate, Fasten, Sign],
-    producers: [Layout, Raise],
-    queries: [Studs, Pegs],
-    naming: [StudNames, PegNames],
+
+
+
+
+    declare: [Lengths, Frame, Member, Stud, Peg, Layout, Raise, Annotate, Fasten, Sign, StudNames, PegNames, Studs, Pegs, Note, Anchor, Tie],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 worth_program! {
     pub struct Refined;
     name: "rigging.refined",
-    entities: [Frame, Member, Stud, Peg],
-    relations: [Note, Anchor],
-    indexes: [Lengths],
-    actions: [Annotate],
-    producers: [Layout, Lift],
-    queries: [Studs, Pegs],
-    naming: [StudNames, PegNames],
+
+
+
+
+    declare: [Lengths, Frame, Member, Stud, Peg, Layout, Lift, Annotate, StudNames, PegNames, Studs, Pegs, Note, Anchor],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "rigging.sizes", on = Tag, ordered(length))]
 pub struct Sizes;
 
@@ -106,26 +101,22 @@ pub struct LateLift;
 worth_program! {
     pub struct Scouted;
     name: "rigging.scouted",
-    entities: [Frame, Member, Stud, Peg, Tag],
-    relations: [Note, Anchor],
-    indexes: [Lengths, Sizes],
-    actions: [Annotate],
-    producers: [Scout, ScoutedLayout, LateRaise],
-    queries: [Studs, Pegs],
-    naming: [StudNames, PegNames, TagNames],
+
+
+
+
+    declare: [Lengths, Sizes, Frame, Member, Stud, Peg, Tag, Scout, ScoutedLayout, LateRaise, Annotate, StudNames, PegNames, TagNames, Studs, Pegs, Note, Anchor],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 worth_program! {
     pub struct ScoutedRefined;
     name: "rigging.scouted_refined",
-    entities: [Frame, Member, Stud, Peg, Tag],
-    relations: [Note, Anchor],
-    indexes: [Lengths, Sizes],
-    actions: [Annotate],
-    producers: [Scout, ScoutedLayout, LateLift],
-    queries: [Studs, Pegs],
-    naming: [StudNames, PegNames, TagNames],
+
+
+
+
+    declare: [Lengths, Sizes, Frame, Member, Stud, Peg, Tag, Scout, ScoutedLayout, LateLift, Annotate, StudNames, PegNames, TagNames, Studs, Pegs, Note, Anchor],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -217,12 +208,8 @@ fn scout(
     Ok(u64::from(at == 0 || has_peg(r, frame, at)?))
 }
 
-fn at_length(at: u64) -> IndexProbe {
-    IndexProbe::Predecessor {
-        key: vec![Value::UInt(at)],
-        lower: Some(vec![Value::UInt(at)]),
-        inclusive: true,
-    }
+fn at_length(at: u64) -> worth_query_ops::OrderedProbe<u64> {
+    worth_query_ops::OrderedProbe::Exact(at)
 }
 
 fn has_peg<
@@ -234,7 +221,7 @@ fn has_peg<
 ) -> Result<bool, ProducerStop> {
     Ok(!r
         .earlier()
-        .probe::<Lengths>(frame, &at_length(at))?
+        .probe::<Lengths>(frame, at_length(at))?
         .is_empty())
 }
 

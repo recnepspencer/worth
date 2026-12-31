@@ -21,8 +21,7 @@
 //! worth_program! {
 //!     pub struct Notes;
 //!     name: "notes",
-//!     entities: [Note],
-//!     actions: [WriteNote],
+//!     declare: [Note, WriteNote],
 //!     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 //! }
 //! let config = HomeConfig::new(
@@ -50,7 +49,10 @@ mod builder;
 mod ext;
 mod isolated;
 
-pub use builder::{HomeBuilder, PairDetail, PartBuilder, RecoveryOptions};
+pub use builder::{
+    AutoInstall, HomeBuilder, InstallEntries, InstallParts, PairDetail, PartBuilder,
+    RecoveryOptions,
+};
 pub use ext::OpenErrorExt;
 pub use isolated::{IsolatedHome, RestoreReport};
 pub use worth_authz::{AuthenticatedEvent, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator};
@@ -58,6 +60,9 @@ pub use worth_exec::ExecutionRequestPolicy;
 pub use worth_home::{
     CheckpointReport, DeliveryPolicy, LaterAuthority, LaterRevocations, MaintenancePolicy,
     MemoBudget, OpenReport, PrefixReport, RetainedEffects, SchedulePolicy,
+};
+pub use worth_query_decl::lowering::{
+    ChangedKey, Delta, Follow, LinkChange, LinkDelta, Row, RuleChanges, Watch,
 };
 pub use worth_query_host::Error;
 pub use worth_query_runtime::{
@@ -78,5 +83,5 @@ pub use worth_store::{
     TailFence,
 };
 pub use worth_value::{
-    Clock, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock, SystemClock,
+    Clock, Footprint, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock, SystemClock,
 };

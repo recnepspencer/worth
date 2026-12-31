@@ -1,7 +1,8 @@
 //! Translate declared lookups and prior images for a single rule decision.
 use super::{rule::stored, EntityLayout};
 use std::collections::BTreeMap;
-use worth_query_decl::{lowering::StoredRow, Prior};
+use worth_query_decl::lowering::Prior;
+use worth_query_decl::lowering::StoredRow;
 use worth_relational::{RowBefore, ScopedRow};
 
 pub(super) struct Lookups {
@@ -33,33 +34,34 @@ impl Lookups {
             }));
         };
         let invalid_probe = std::cell::Cell::new(false);
-        let probe = |name: &'static str, owner, query: &worth_query_decl::IndexProbe| {
-            let invalid = || {
-                invalid_probe.set(true);
-                unsupported(name)
-            };
-            let index = self
-                .indexes
-                .get(name)
-                .filter(|i| i.table == layout.table)
-                .ok_or_else(invalid)?;
-            let predicate =
-                super::Predicate::new(name, index.plan, query).map_err(|_| invalid())?;
-            let found = (read.probe)(predicate.aspect, owner, predicate.query.clone())
-                .ok_or_else(interrupted)?;
-            let mut hits = Vec::new();
-            for row in found {
-                let hit = stored(layout, &row).map_err(|_| invalid())?;
-                if predicate
-                    .window
-                    .as_ref()
-                    .is_none_or(|window| window.admits(|i| hit.values().get(i)?.as_ref()))
-                {
-                    hits.push(hit);
+        let probe =
+            |name: &'static str, owner, query: &worth_query_decl::lowering::RawIndexProbe| {
+                let invalid = || {
+                    invalid_probe.set(true);
+                    unsupported(name)
+                };
+                let index = self
+                    .indexes
+                    .get(name)
+                    .filter(|i| i.table == layout.table)
+                    .ok_or_else(invalid)?;
+                let predicate =
+                    super::Predicate::new(name, index.plan, query).map_err(|_| invalid())?;
+                let found = (read.probe)(predicate.aspect, owner, predicate.query.clone())
+                    .ok_or_else(interrupted)?;
+                let mut hits = Vec::new();
+                for row in found {
+                    let hit = stored(layout, &row).map_err(|_| invalid())?;
+                    if predicate
+                        .window
+                        .as_ref()
+                        .is_none_or(|window| window.admits(|i| hit.values().get(i)?.as_ref()))
+                    {
+                        hits.push(hit);
+                    }
                 }
-            }
-            Ok(hits)
-        };
+                Ok(hits)
+            };
         let before = |name: &'static str, id, direction| {
             let kind = self.kinds.get(name).ok_or_else(|| {
                 invalid_probe.set(true);

@@ -1,10 +1,10 @@
 //! A picker asks which tasks can precede its own cut.
 use crate::suite::fixture::{config, grant, principal, OWNER, VIEWER};
 use crate::suite::one_job::{runs, SaveOnce};
+use worth_query_decl::lowering::{Footprint, TopologicalRank, WorthRelation};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, Footprint, RebacPolicy, ScopeKey,
-    TopologicalRank, WorthAction, WorthBinaryValue, WorthEntity, WorthProducer, WorthReach,
-    WorthRelation,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, WorthAction,
+    WorthBinaryValue, WorthEntity, WorthProducer, WorthReach,
 };
 use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead};
 use worth_query_open::{HomeBuilder, RamDisk, RamMedia};
@@ -22,6 +22,7 @@ pub struct Wave {
 #[worth(name="stock.task",disclosed_with=Wave)]
 pub struct PickTask {
     pub wave: EntityRef<Wave>,
+    #[worth(rank(group = Member, along(AuthoredBefore, AisleBefore)))]
     pub rank: u64,
     #[worth(weak_ref = "the original task may have been cancelled")]
     pub start: Option<EntityRef<PickTask>>,
@@ -80,15 +81,13 @@ pub struct Ready;
 pub struct Precedes(Task, Task);
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="stock.order_answer", question=Precedes, output=bool, reads(PickTask::START), outgoing(AuthoredBefore, AisleBefore), reaches(PickOrder))]
+#[worth(name="stock.order_answer", question=Precedes, output=bool, reads(PickTask::START), outgoing(AuthoredBefore, AisleBefore), reaches(PickOrder), memo = none)]
 pub struct Answer;
 
 worth_program! {
     pub struct Stockroom;
-    name:"stock.world", entities:[Wave,PickTask], relations:[Member,AuthoredBefore,AisleBefore],
-    topological_ranks:[TopologicalRank::new(PickTask::RANK,&Member::RELATION,&[AuthoredBefore::RELATION,AisleBefore::RELATION])],
-    reaches:[PickOrder,Short,Exact,Shallow,One,Authored],
-    producers: [Ready], recipes: [Answer], actions:[Edit],
+    name:"stock.world",
+    declare: [PickOrder,Short,Exact,Shallow,One,Authored, Wave,PickTask, Ready, Edit, Answer, Member,AuthoredBefore,AisleBefore],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 type Task = EntityRef<PickTask>;

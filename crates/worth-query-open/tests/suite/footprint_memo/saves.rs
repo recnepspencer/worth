@@ -66,18 +66,20 @@ pub struct Baling {
 /// Long enough that its output spills, so a slot that holds one is read
 /// from the media.
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "loom.cloth", question = Weft, output = RawBytes, reads(Thread::SIZE), uses(Cloth))]
+#[worth(name = "loom.cloth", question = Weft, output = RawBytes, reads(Thread::SIZE), uses(Cloth), memo = none)]
 pub struct Cloth;
 
 /// The first cloth of a bale, or its label where there are more. It may
 /// decline.
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "loom.bale", question = Baling, output = RawBytes, refusal = TurnedDown, reads(Thread::SIZE), uses(Cloth))]
+#[worth(name = "loom.bale", question = Baling, output = RawBytes, refusal = TurnedDown, reads(Thread::SIZE), uses(Cloth), memo = none)]
 pub struct Bale;
 
 worth_program! {
     pub struct Loom;
-    name: "loom.floor", entities: [Thread], actions: [Spin], recipes: [Cloth, Bale],
+    name: "loom.floor",
+
+    declare: [Thread, Spin, Cloth, Bale],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -7,7 +7,7 @@ use worth_query_host::MAIN;
 fn main() -> Result<(), Error> {
     let mut routes = WorthHttpRouter::<Store>::new();
     let item = EntityRef::<Item>::new(worth_query_decl::EntityId::new(
-        worth_query_decl::TableId::new(1),
+        worth_query_decl::lowering::TableId::new(1),
         1,
         0,
     ))

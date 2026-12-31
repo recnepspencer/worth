@@ -3,12 +3,15 @@
 //! producers, a conflict-of-interest relation, and
 //! branch protection by name and prefix.
 
+use worth_query_decl::lowering::{
+    WorthAbilities, WorthAction, WorthBranch, WorthEntity, WorthProducer, WorthRelation,
+};
+use worth_query_decl::AuthChallengePolicy;
 use worth_query_decl::{
     lowering::BranchPattern, lowering::ProgramParts, lowering::RelationDecl,
-    lowering::Reproducibility, worth_program, Ability, AuthChallengePolicy, BoundedString,
-    BranchAuthorization, BranchProtection, EffectPosture, EntityRef, Error, ProgramDecl,
-    RebacPolicy, Timestamp, WorthAbilities, WorthAction, WorthBranch, WorthEntity, WorthProducer,
-    WorthProgram, WorthRelation,
+    lowering::Reproducibility, worth_program, Ability, BoundedString, BranchAuthorization,
+    BranchProtection, EntityRef, Error, ProgramDecl, RebacPolicy, Timestamp, WorthAbilities,
+    WorthAction, WorthBranch, WorthEntity, WorthProgram,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
@@ -87,21 +90,23 @@ pub struct SharedControl;
 
 worth_program! {
     pub struct Review;
-    name: "review.board", entities: [Person, Paper], relations: [Authored],
-    actions: [PayHonorarium, Retitle], recipes: [ExchangeRate, Sample, Count],
-    abilities: [ReviewAbility], branches: [Main, Control, SharedControl],
+    name: "review.board",
+
+
+
+    declare: [Main, Control, SharedControl, Person, Paper, ReviewAbility, PayHonorarium, Retitle, ExchangeRate, Sample, Count, Authored],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 #[test]
 fn governance_actions_declare_effect_posture_and_step_up() {
     let pay = PayHonorarium::ACTION;
-    assert_eq!(pay.effect(), EffectPosture::ExternalEffect);
+    assert!(pay.is_external());
     assert_eq!(
         pay.fresh_auth_policy(),
         Some(AuthChallengePolicy::new(300_000_000).single_use())
     );
-    assert_eq!(Retitle::ACTION.effect(), EffectPosture::Pure);
+    assert!(!Retitle::ACTION.is_external());
     assert_eq!(Retitle::ACTION.fresh_auth_policy(), None);
 }
 

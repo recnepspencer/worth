@@ -1,3 +1,11 @@
+warning: unused imports: `WorthAction` and `WorthEntity`
+ --> tests/suite/ui/approval_case_output.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthAction, WorthEntity};
+  |                                  ^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0308]: mismatched types
   --> tests/suite/ui/approval_case_output.rs:41:70
    |

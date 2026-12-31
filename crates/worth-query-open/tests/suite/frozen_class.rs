@@ -106,10 +106,10 @@ pub struct Edit {}
 worth_program! {
     pub struct Catalog;
     name: "catalog",
-    entities: [Item, Section, Note, Analysis, Finish, Look],
-    naming: [Sections, Notes],
-    relations: [Cites, Uses, Rating],
-    actions: [Edit],
+
+
+
+    declare: [Item, Section, Note, Analysis, Finish, Look, Edit, Sections, Notes, Cites, Uses, Rating],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

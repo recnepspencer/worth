@@ -77,7 +77,7 @@ impl RelationDecl {
         }
     }
 
-    /// Mints a [`crate::RelationId`] per edge: each edge is a row of its
+    /// Mints a [`crate::handles::RelationId`] per edge: each edge is a row of its
     /// own, holding its two endpoints in one aspect and each payload field
     /// in its own, so a rewire and a payload edit merge apart while two
     /// concurrent rewires conflict. The edge follows its row.
@@ -165,7 +165,7 @@ impl RelationDecl {
         self.fields
     }
 
-    /// Whether each edge is a row of its own with a [`crate::RelationId`].
+    /// Whether each edge is a row of its own with a [`crate::handles::RelationId`].
     pub const fn is_identifiable(&self) -> bool {
         self.identified
     }
@@ -283,7 +283,7 @@ pub trait WorthRelation: WorthRow {
 }
 
 /// A relation whose every edge is a row of its own with a
-/// [`crate::RelationId`]: rewired in place, its payload edited field by
+/// [`crate::handles::RelationId`]: rewired in place, its payload edited field by
 /// field.
 #[diagnostic::on_unimplemented(
     message = "relation `{Self}` is not identifiable: its edges have no id to rewire or edit",
@@ -295,7 +295,7 @@ pub trait IdentifiableRelation: WorthRelation {}
 
 /// A ranked table whose order is maintained within each owner. Each
 /// directed edge in any of the listed relations runs from earlier to later.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TopologicalRank {
     field: crate::row::FieldId,
     owner: &'static RelationDecl,
@@ -305,7 +305,7 @@ pub struct TopologicalRank {
 impl TopologicalRank {
     /// The owner relation runs from the ranked row to its disclosure owner.
     pub const fn new<T: WorthEntity, const F: u16>(
-        field: crate::FieldRef<T, u64, F>,
+        field: crate::row::FieldRef<T, u64, F>,
         owner: &'static RelationDecl,
         edges: &'static [RelationDecl],
     ) -> Self {

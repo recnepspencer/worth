@@ -1,3 +1,11 @@
+warning: unused imports: `WorthAction` and `WorthEntity`
+ --> tests/suite/ui/edit_ordered.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthAction, WorthEntity};
+  |                                  ^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0599]: no method named `set` found for mutable reference `&mut EditView<'_, Records, Change>` in the current scope
   --> tests/suite/ui/edit_ordered.rs:32:18
    |
@@ -29,9 +37,9 @@ error[E0277]: action `Change` does not declare that it writes `_`
    |                   required by a bound introduced by this call
    |
 help: the trait `Writes<_>` is not implemented for `Change`
-  --> tests/suite/ui/edit_ordered.rs:15:1
+  --> tests/suite/ui/edit_ordered.rs:14:1
    |
-15 | pub struct Change {}
+14 | pub struct Change {}
    | ^^^^^^^^^^^^^^^^^
    = note: add `_` to the action's `#[worth(writes(..))]`, or run the write as an action that declares it
 note: required by a bound in `worth_query_host::write::edges::<impl EditStage<'_, P, A>>::insert`

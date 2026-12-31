@@ -8,10 +8,10 @@ use worth_query_ops::TraversalLimit;
 
 use super::pick_order::Wave;
 use crate::suite::fixture::{config, principal, OWNER};
+use worth_query_decl::lowering::{CheckVerdict, Footprint};
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, CheckVerdict, EntityRef, Footprint,
-    ProducerRefusal, RebacPolicy, TopologicalRank, Verdict, WorthAction, WorthEntity,
-    WorthProducer, WorthReach, WorthRelation,
+    worth_program, Ability, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, Verdict,
+    WorthAction, WorthEntity, WorthProducer, WorthReach,
 };
 use worth_query_host::{Acted, Draft, Error, Run, Session, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
@@ -20,6 +20,7 @@ use worth_query_open::{RamDisk, RamMedia};
 #[worth(name = "stock.pick", disclosed_with = Wave)]
 pub struct Pick {
     pub wave: EntityRef<Wave>,
+    #[worth(rank(group = InWave, along(Before)))]
     pub rank: u64,
     #[worth(weak_ref = "the first pick may have been cancelled")]
     pub first: Option<EntityRef<Pick>>,
@@ -61,9 +62,8 @@ pub struct Reorder {}
 
 worth_program! {
     pub struct Picking;
-    name: "stock.picking", entities: [Wave, Pick], relations: [InWave, Before],
-    topological_ranks: [TopologicalRank::new(Pick::RANK, &InWave::RELATION, &[Before::RELATION])],
-    reaches: [Next], producers: [CheckOrder], actions: [Reorder],
+    name: "stock.picking",
+    declare: [Next, Wave, Pick, CheckOrder, Reorder, InWave, Before],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -1,10 +1,9 @@
 //! Binding the closures that decide a program's host-bound rules for one
 //! home, so each home of a program may carry its own runtime configuration.
-
-use worth_query_decl::{
-    lowering::RuleBinding, Declares, Rule, RuleChanges, Scope, ScopeRows, Violation,
-    WorthBoundChangeRule, WorthBoundInvariant,
+use worth_query_decl::lowering::{
+    Declares, Rule, RuleBinding, RuleChanges, WorthBoundChangeRule, WorthBoundInvariant,
 };
+use worth_query_decl::{Scope, ScopeRows, Violation};
 
 registrations! {
     #[doc = include_str!("bind_changes.md")]

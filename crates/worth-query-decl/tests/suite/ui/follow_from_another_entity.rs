@@ -1,4 +1,5 @@
-use worth_query_decl::{ChangedKey, Follow, Scope, ScopeRows, Violation, WorthInvariant, WorthEntity};
+use worth_query_decl::{Scope, ScopeRows, Violation, WorthEntity};
+use worth_query_decl::lowering::{ChangedKey, Follow, WorthInvariant, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "plan.task")]
@@ -19,6 +20,7 @@ pub struct PartOf;
 /// Follows `PartOf` out of milestones, which it never leaves.
 pub struct Backwards;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Backwards { type Kind = ::worth_query_decl::lowering::Rule; type Binding = ::worth_query_decl::__macro::ManualBound; const ENTRY: ::worth_query_decl::__macro::ProgramEntry = ::worth_query_decl::__macro::ProgramEntry::Rule(::worth_query_decl::lowering::RuleDecl::of::<Self>()); }
 impl WorthInvariant for Backwards {
     const NAME: &'static str = "plan.backwards";
     type Entity = Milestone;

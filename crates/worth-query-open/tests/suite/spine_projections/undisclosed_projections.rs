@@ -83,7 +83,7 @@ fn a_merge_preview_lists_the_landed_fields_and_no_derived_output() {
                 .unwrap()
         },
     );
-    use worth_query_decl::WorthRow;
+    use worth_query_decl::lowering::WorthRow;
     use worth_query_ops::OpsReadExt;
     let before = world.merger.pin().unwrap();
     let review = (world.merger.branches())

@@ -112,7 +112,7 @@ fn registered_producer_refuses_outer_pin_and_recovers() -> Result<(), Error> {
     let home =
         worth_query_open::HomeBuilder::<Model>::new(RamMedia::new(&RamDisk::new()), config())
             .bind_footprint(Booking::POSITION, 1, |rank| {
-                worth_query_decl::Footprint::Keys(vec![rank])
+                worth_query_decl::lowering::Footprint::Keys(vec![rank])
             })
             .bind_row_producer::<Pocket>(move |reads, id, _| {
                 let track = reads.read_field(id, Booking::TRACK)?;

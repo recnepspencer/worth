@@ -9,7 +9,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use worth_query_ops::OpsDraftExt;
 
-use worth_query_decl::{Ability, EntityId, EntityRef, Rights, Timestamp, WorthAction};
+use worth_query_decl::lowering::WorthAction;
+use worth_query_decl::{Ability, EntityId, EntityRef, Rights, Timestamp};
 use worth_query_host::{
     Acted, BranchId, Error, Grant, GrantTarget, Home, Run, RunKey, Session, TickSpan, MAIN,
 };
@@ -364,16 +365,18 @@ impl Script {
     }
 }
 
-fn schedule<A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow>(
+fn schedule<
+    A: WorthAction<Basis = worth_query_decl::lowering::Latest> + worth_query_decl::WorthEmptyAction,
+>(
     session: &Session<Ops>,
     subject: EntityId,
     name: &[u8],
 ) -> Result<(), Error>
 where
-    Ops: worth_query_decl::Declares<worth_query_decl::Action, A>,
+    Ops: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
 {
     session
-        .act(Run::fresh(subject, A::from_slots(&[])?), |w, _| {
+        .act(Run::fresh(subject, A::empty()), |w, _| {
             w.schedule::<A>(name, every_second())
         })
         .and_then(Acted::executed)

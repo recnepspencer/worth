@@ -37,22 +37,18 @@ fn reserve(session: &Session<Bank>, owner: EntityRef<Account>) -> Acted<i128> {
             },
             |w, _| {
                 assert_eq!(
-                    w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(
-                        owner,
-                        (7,)
-                    ))?
+                    w.staged_total::<ByPocket>(
+                        &worth_query_decl::lowering::GroupRef::<Pockets>::new(owner, (7,))
+                    )?
                     .sum(),
                     100
                 );
                 w.insert(allocation(owner, 7, -60))?;
                 w.send(&crate::suite::bank_world::program::BankNotice { operation: 60 })?;
-                Ok(
-                    w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(
-                        owner,
-                        (7,),
-                    ))?
-                    .sum(),
-                )
+                Ok(w.staged_total::<ByPocket>(
+                    &worth_query_decl::lowering::GroupRef::<Pockets>::new(owner, (7,)),
+                )?
+                .sum())
             },
         )
         .unwrap()

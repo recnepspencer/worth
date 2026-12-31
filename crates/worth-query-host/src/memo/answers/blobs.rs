@@ -1,6 +1,7 @@
 //! An attachment is decoded inside the recipe that reads it.
 use super::{Confined, Error};
-use worth_query_decl::{lowering::BlobSlot, Declares, Entity, EntityRef, FieldRef, WorthEntity};
+use worth_query_decl::lowering::{Declares, Entity, FieldRef, WorthEntity};
+use worth_query_decl::{lowering::BlobSlot, EntityRef};
 
 impl<P, W> Confined<'_, P, W> {
     /// Decode only within this recipe. No owned reader escapes, and
