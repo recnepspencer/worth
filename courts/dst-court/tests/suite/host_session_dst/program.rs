@@ -57,7 +57,7 @@ pub struct Weight;
 
 /// A doc's size as its reader sees it, memoized.
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "dst.seen", question=worth_query_decl::EntityRef<Doc>, output = i64, reads(Doc::{COST, SIZE}))]
+#[worth(name = "dst.seen", question=worth_query_decl::EntityRef<Doc>, output = i64, reads(Doc::{COST, SIZE}), memo = none)]
 pub struct Seen;
 
 #[derive(WorthQuery)]

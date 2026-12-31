@@ -155,7 +155,8 @@ fn live_and_pinned_parts_survive_segment_compaction_backup_and_archive_replay() 
     for byte in 1..=5 {
         let mut writer = session.upload_blob()?;
         writer.push(&vec![byte; 48 << 10])?;
-        writer.abort()?;
+        let ticket = writer.commit()?;
+        worth_query_host::BlobUpload::abort_staged(&session, ticket)?;
     }
     worth_query_ops::OpsHome::new(home).checkpoint()?;
     let report =

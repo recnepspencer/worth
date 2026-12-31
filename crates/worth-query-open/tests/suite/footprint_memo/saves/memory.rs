@@ -4,6 +4,7 @@
 
 use super::*;
 use worth_query_open::MemoBudget;
+use worth_query_ops::OpsHome;
 
 const CHILDREN: u8 = 32;
 const EACH: usize = 4 << 20;
@@ -47,10 +48,13 @@ fn children_already_saved_are_not_held_while_their_parent_is_saved() {
     // Forget the peak so far.
     std::fs::write("/proc/self/clear_refs", "5").unwrap();
     let before = memory("VmRSS");
-    let writes = home.media_counters().writes;
+    let writes = OpsHome::new(&home).media_counters().writes;
     let (_, ran) = persist_weft(&home, &pin, bolt.clone());
     assert!(!ran, "it was in memory");
-    assert!(home.media_counters().writes > writes, "it was saved now");
+    assert!(
+        OpsHome::new(&home).media_counters().writes > writes,
+        "it was saved now"
+    );
     let held = memory("VmHWM").saturating_sub(before);
     let all = usize::from(CHILDREN) * EACH;
     assert!(held < all / 2, "{held} of {all} bytes at once");

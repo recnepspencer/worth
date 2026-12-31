@@ -42,6 +42,7 @@ pub struct Mirror {
 #[derive(WorthEntity)]
 #[worth(name = "shop.item")]
 pub struct Item {
+    #[worth(snapshot = "last known upstream row state queued for sync")]
     pub known: Row,
 }
 
