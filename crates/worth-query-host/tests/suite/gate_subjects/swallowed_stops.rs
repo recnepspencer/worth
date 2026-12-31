@@ -3,18 +3,17 @@
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, Landing, RebacPolicy,
-    Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthGate,
-    WorthSchema,
+    Scope, ScopeKey, ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy,
+    WorthEntity, WorthGate,
 };
 use worth_query_host::{
-    Acted, Error, ExecutionStop, GateReadiness, Home, RamDisk, RamMedia, Run, ScopeKey, Session,
-    Stop, MAIN,
+    Acted, Error, ExecutionStop, GateReadiness, Home, RamDisk, RamMedia, Run, Session, Stop, MAIN,
 };
 
 use crate::suite::fixture::{budget, config, principal, OWNER};
 
-#[derive(WorthSchema)]
-#[worth(entity = "press.sheet")]
+#[derive(WorthEntity)]
+#[worth(name = "press.sheet")]
 pub struct Sheet {
     /// What the gate charges before it decides.
     pub units: u64,
@@ -22,7 +21,7 @@ pub struct Sheet {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "press.edit", writes(Sheet))]
+#[worth(name = "press.edit", writes(Sheet))]
 pub struct Edit {}
 
 struct Sound;
@@ -53,7 +52,7 @@ impl WorthBranchPolicy for Guarded {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Guarded)]
+#[worth(name = "main", policy = Guarded)]
 pub struct Main;
 
 worth_program! {
@@ -81,7 +80,7 @@ fn previewed(units: u64, sound: bool) -> Result<GateReadiness, Error> {
     let draft = session.branches().create("draft").unwrap();
     session.branches().switch(draft).unwrap();
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), Edit {}), |d, _| {
             d.insert(Sheet { units, sound })
         })
         .and_then(Acted::executed)

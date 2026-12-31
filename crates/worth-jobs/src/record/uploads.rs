@@ -1,4 +1,5 @@
 //! Attempt custody, resolved in the admitting transaction.
+use super::{RunControl, RunState};
 use crate::uploads::JobBlobs;
 use crate::{kernel, Error, JobRun};
 use worth_query_decl::InlineBytes;
@@ -24,12 +25,18 @@ pub(crate) struct Charge {
     pub logical: u64,
 }
 
-impl JobRun {
-    pub(crate) fn reserve_upload(
+pub(crate) trait RunUploads: Sized {
+    fn reserve_upload(&mut self, limits: crate::JobLimits, charge: Charge) -> Result<(), Error>;
+    fn refund_upload(&mut self, generation: u64, charge: Charge) -> Result<(), Error>;
+    fn release_uploads<P: worth_query_decl::WorthProgram>(
         &mut self,
-        limits: crate::JobLimits,
-        charge: Charge,
-    ) -> Result<(), Error> {
+        d: &mut GovernanceTx<'_, P>,
+    ) -> Result<(), Error>;
+    fn clear_uploads(&mut self) -> Result<(), Error>;
+}
+
+impl RunUploads for JobRun {
+    fn reserve_upload(&mut self, limits: crate::JobLimits, charge: Charge) -> Result<(), Error> {
         if self.cancelling() {
             return Err(Error::JobEnded);
         }
@@ -51,7 +58,7 @@ impl JobRun {
         Ok(())
     }
 
-    pub(crate) fn refund_upload(&mut self, generation: u64, charge: Charge) -> Result<(), Error> {
+    fn refund_upload(&mut self, generation: u64, charge: Charge) -> Result<(), Error> {
         if self.state == super::RUNNING && self.attempt == generation && self.fenced < generation {
             self.staged_parts = self
                 .staged_parts
@@ -73,7 +80,7 @@ impl JobRun {
         Ok(())
     }
 
-    pub(crate) fn release_uploads<P: worth_query_decl::WorthProgram>(
+    fn release_uploads<P: worth_query_decl::WorthProgram>(
         &mut self,
         d: &mut GovernanceTx<'_, P>,
     ) -> Result<(), Error> {
@@ -86,7 +93,7 @@ impl JobRun {
         self.clear_uploads()
     }
 
-    pub(super) fn clear_uploads(&mut self) -> Result<(), Error> {
+    fn clear_uploads(&mut self) -> Result<(), Error> {
         self.uploads = InlineBytes::new([])?;
         self.staged_count = 0;
         self.staged_payload = 0;

@@ -4,11 +4,11 @@ error[E0277]: the trait bound `<W as WorthPairProducer>::Right: WorthEntity` is 
 10 |     let _ = reads.probe::<W::RightIndex>(from, probe);
    |                           ^^^^^^^^^^^^^ the trait `WorthEntity` is not implemented for `<W as WorthPairProducer>::Right`
    |
-note: required by a bound in `ProducerReads::<'_, C>::probe`
-  --> src/produce/dispatch.rs
+note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe`
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/reads.rs
    |
    |     pub fn probe<I: WorthIndex<On: WorthEntity>>(
-   |                                    ^^^^^^^^^^^ required by this bound in `ProducerReads::<'_, C>::probe`
+   |                                    ^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe`
 help: consider further restricting the associated type
    |
  9 | ) where <W as WorthPairProducer>::Right: WorthEntity {
@@ -18,22 +18,23 @@ error[E0277]: declare probes(<W as WorthPairProducer>::RightIndex) on W
   --> tests/suite/ui/probe_inside_pair.rs:10:19
    |
 10 |     let _ = reads.probe::<W::RightIndex>(from, probe);
-   |                   ^^^^^ the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<<W as WorthPairProducer>::RightIndex, 5>>` is not implemented for `W`
+   |                   ^^^^^ unsatisfied trait bound
    |
-   = note: required for `W` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<<W as WorthPairProducer>::RightIndex, 5>>`
-   = note: required for `W` to implement `worth_query_decl::Probes<<W as WorthPairProducer>::RightIndex>`
-note: required by a bound in `ProducerReads::<'_, C>::probe`
-  --> src/produce/dispatch.rs
+   = help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<<W as WorthPairProducer>::RightIndex, 5>>` is not implemented for `W`
+   = note: required for `W` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<<W as WorthPairProducer>::RightIndex, 5>>`
+   = note: required for `W` to implement `worth_query_decl::lowering::Probes<<W as WorthPairProducer>::RightIndex>`
+note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe`
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/reads.rs
    |
    |     pub fn probe<I: WorthIndex<On: WorthEntity>>(
    |            ----- required by a bound in this associated function
 ...
-   |         C: d::Probes<I>,
-   |            ^^^^^^^^^^^^ required by this bound in `ProducerReads::<'_, C>::probe`
+   |         C: d::lowering::Probes<I>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe`
 help: consider further restricting type parameter `W` with trait `ReadAt`
    |
- 5 | fn looks_around<W: WorthPairProducer + worth_query_decl::ReadAt<worth_query_decl::ReadSlot<<W as worth_query_decl::WorthPairProducer>::RightIndex, 5>>, R: WorthRelation>(
-   |                                      +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 5 | fn looks_around<W: WorthPairProducer + worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<<W as worth_query_decl::WorthPairProducer>::RightIndex, 5>>, R: WorthRelation>(
+   |                                      +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
 error[E0277]: the trait bound `<W as WorthReadSet>::Permissions: worth_query_decl::program::listed::sealed::Nth<_>` is not satisfied
   --> tests/suite/ui/probe_inside_pair.rs:10:19
@@ -51,38 +52,38 @@ error[E0277]: the trait bound `<W as WorthReadSet>::Permissions: worth_query_dec
              `(A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P)` implements `worth_query_decl::program::listed::sealed::Nth<12>`
              `(A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P)` implements `worth_query_decl::program::listed::sealed::Nth<13>`
            and $N others
-   = note: required for `<W as WorthReadSet>::Permissions` to implement `worth_query_decl::program::listed::sealed::Lookup<worth_query_decl::Place<_, _, _>>`
-   = note: required for `W` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<<W as WorthPairProducer>::RightIndex, 5>>`
-   = note: required for `W` to implement `worth_query_decl::Probes<<W as WorthPairProducer>::RightIndex>`
-note: required by a bound in `ProducerReads::<'_, C>::probe`
-  --> src/produce/dispatch.rs
+   = note: required for `<W as WorthReadSet>::Permissions` to implement `worth_query_decl::program::listed::sealed::Lookup<worth_query_decl::__macro::Place<_, _, _>>`
+   = note: required for `W` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<<W as WorthPairProducer>::RightIndex, 5>>`
+   = note: required for `W` to implement `worth_query_decl::lowering::Probes<<W as WorthPairProducer>::RightIndex>`
+note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe`
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/reads.rs
    |
    |     pub fn probe<I: WorthIndex<On: WorthEntity>>(
    |            ----- required by a bound in this associated function
 ...
-   |         C: d::Probes<I>,
-   |            ^^^^^^^^^^^^ required by this bound in `ProducerReads::<'_, C>::probe`
+   |         C: d::lowering::Probes<I>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe`
 
 error[E0277]: declare outgoing(R) on W
   --> tests/suite/ui/probe_inside_pair.rs:11:19
    |
 11 |     let _ = reads.outgoing::<R>(from);
-   |                   ^^^^^^^^ the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<R, 2>>` is not implemented for `W`
+   |                   ^^^^^^^^ the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<R, 2>>` is not implemented for `W`
    |
-   = note: required for `W` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<R, 2>>`
+   = note: required for `W` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<R, 2>>`
    = note: required for `W` to implement `ReadsOutgoing<R>`
-note: required by a bound in `ProducerReads::<'_, C>::outgoing`
-  --> src/produce/dispatch.rs
+note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::outgoing`
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/reads.rs
    |
    |     pub fn outgoing<R: WorthRelation>(
    |            -------- required by a bound in this associated function
 ...
-   |         C: d::ReadsOutgoing<R>,
-   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `ProducerReads::<'_, C>::outgoing`
+   |         C: d::lowering::ReadsOutgoing<R>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::outgoing`
 help: consider further restricting type parameter `W` with trait `ReadAt`
    |
- 5 | fn looks_around<W: WorthPairProducer + worth_query_decl::ReadAt<worth_query_decl::ReadSlot<R, 2>>, R: WorthRelation>(
-   |                                      ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 5 | fn looks_around<W: WorthPairProducer + worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<R, 2>>, R: WorthRelation>(
+   |                                      ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
 error[E0277]: the trait bound `<W as WorthReadSet>::Permissions: worth_query_decl::program::listed::sealed::Nth<_>` is not satisfied
   --> tests/suite/ui/probe_inside_pair.rs:11:19
@@ -100,17 +101,17 @@ error[E0277]: the trait bound `<W as WorthReadSet>::Permissions: worth_query_dec
              `(A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P)` implements `worth_query_decl::program::listed::sealed::Nth<12>`
              `(A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P)` implements `worth_query_decl::program::listed::sealed::Nth<13>`
            and $N others
-   = note: required for `<W as WorthReadSet>::Permissions` to implement `worth_query_decl::program::listed::sealed::Lookup<worth_query_decl::Place<_, _, _>>`
-   = note: required for `W` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<R, 2>>`
+   = note: required for `<W as WorthReadSet>::Permissions` to implement `worth_query_decl::program::listed::sealed::Lookup<worth_query_decl::__macro::Place<_, _, _>>`
+   = note: required for `W` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<R, 2>>`
    = note: required for `W` to implement `ReadsOutgoing<R>`
-note: required by a bound in `ProducerReads::<'_, C>::outgoing`
-  --> src/produce/dispatch.rs
+note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::outgoing`
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/reads.rs
    |
    |     pub fn outgoing<R: WorthRelation>(
    |            -------- required by a bound in this associated function
 ...
-   |         C: d::ReadsOutgoing<R>,
-   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `ProducerReads::<'_, C>::outgoing`
+   |         C: d::lowering::ReadsOutgoing<R>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::outgoing`
 
 error[E0277]: the trait bound `<W as WorthPairProducer>::Right: WorthEntity` is not satisfied
   --> tests/suite/ui/probe_inside_pair.rs:19:27
@@ -118,11 +119,11 @@ error[E0277]: the trait bound `<W as WorthPairProducer>::Right: WorthEntity` is 
 19 |     let _ = reads.probe::<W::RightIndex>(owner, probe);
    |                           ^^^^^^^^^^^^^ the trait `WorthEntity` is not implemented for `<W as WorthPairProducer>::Right`
    |
-note: required by a bound in `ProducerReads::<'_, C>::probe`
-  --> src/produce/dispatch.rs
+note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe`
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/reads.rs
    |
    |     pub fn probe<I: WorthIndex<On: WorthEntity>>(
-   |                                    ^^^^^^^^^^^ required by this bound in `ProducerReads::<'_, C>::probe`
+   |                                    ^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe`
 help: consider further restricting the associated type
    |
 18 | ) where <W as WorthPairProducer>::Right: WorthEntity {
@@ -134,21 +135,21 @@ error[E0277]: declare probes(<W as WorthPairProducer>::RightIndex) on <W as Wort
 19 |     let _ = reads.probe::<W::RightIndex>(owner, probe);
    |                   ^^^^^ unsatisfied trait bound
    |
-   = help: the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<<W as WorthPairProducer>::RightIndex, 5>>` is not implemented for `<W as WorthPairProducer>::Detail`
-   = note: required for `<W as WorthPairProducer>::Detail` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<<W as WorthPairProducer>::RightIndex, 5>>`
-   = note: required for `<W as WorthPairProducer>::Detail` to implement `worth_query_decl::Probes<<W as WorthPairProducer>::RightIndex>`
-note: required by a bound in `ProducerReads::<'_, C>::probe`
-  --> src/produce/dispatch.rs
+   = help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<<W as WorthPairProducer>::RightIndex, 5>>` is not implemented for `<W as WorthPairProducer>::Detail`
+   = note: required for `<W as WorthPairProducer>::Detail` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<<W as WorthPairProducer>::RightIndex, 5>>`
+   = note: required for `<W as WorthPairProducer>::Detail` to implement `worth_query_decl::lowering::Probes<<W as WorthPairProducer>::RightIndex>`
+note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe`
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/reads.rs
    |
    |     pub fn probe<I: WorthIndex<On: WorthEntity>>(
    |            ----- required by a bound in this associated function
 ...
-   |         C: d::Probes<I>,
-   |            ^^^^^^^^^^^^ required by this bound in `ProducerReads::<'_, C>::probe`
+   |         C: d::lowering::Probes<I>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe`
 help: consider further restricting the associated type
    |
-18 | ) where <W as WorthPairProducer>::Detail: worth_query_decl::ReadAt<worth_query_decl::ReadSlot<<W as WorthPairProducer>::RightIndex, 5>> {
-   |   +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+18 | ) where <W as WorthPairProducer>::Detail: worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<<W as WorthPairProducer>::RightIndex, 5>> {
+   |   +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
 error[E0277]: the trait bound `<<W as WorthPairProducer>::Detail as WorthReadSet>::Permissions: worth_query_decl::program::listed::sealed::Nth<_>` is not satisfied
   --> tests/suite/ui/probe_inside_pair.rs:19:19
@@ -167,14 +168,14 @@ error[E0277]: the trait bound `<<W as WorthPairProducer>::Detail as WorthReadSet
              `(A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P)` implements `worth_query_decl::program::listed::sealed::Nth<12>`
              `(A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P)` implements `worth_query_decl::program::listed::sealed::Nth<13>`
            and $N others
-   = note: required for `<<W as WorthPairProducer>::Detail as WorthReadSet>::Permissions` to implement `worth_query_decl::program::listed::sealed::Lookup<worth_query_decl::Place<_, _, _>>`
-   = note: required for `<W as WorthPairProducer>::Detail` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<<W as WorthPairProducer>::RightIndex, 5>>`
-   = note: required for `<W as WorthPairProducer>::Detail` to implement `worth_query_decl::Probes<<W as WorthPairProducer>::RightIndex>`
-note: required by a bound in `ProducerReads::<'_, C>::probe`
-  --> src/produce/dispatch.rs
+   = note: required for `<<W as WorthPairProducer>::Detail as WorthReadSet>::Permissions` to implement `worth_query_decl::program::listed::sealed::Lookup<worth_query_decl::__macro::Place<_, _, _>>`
+   = note: required for `<W as WorthPairProducer>::Detail` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<<W as WorthPairProducer>::RightIndex, 5>>`
+   = note: required for `<W as WorthPairProducer>::Detail` to implement `worth_query_decl::lowering::Probes<<W as WorthPairProducer>::RightIndex>`
+note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe`
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/reads.rs
    |
    |     pub fn probe<I: WorthIndex<On: WorthEntity>>(
    |            ----- required by a bound in this associated function
 ...
-   |         C: d::Probes<I>,
-   |            ^^^^^^^^^^^^ required by this bound in `ProducerReads::<'_, C>::probe`
+   |         C: d::lowering::Probes<I>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe`

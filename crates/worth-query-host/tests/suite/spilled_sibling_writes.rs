@@ -4,11 +4,11 @@
 //! bytes; clearing it or putting new bytes in its place still lands.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy,
-    WorthAction, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
+    RebacPolicy, WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    Ability, Acted, EntityId, Error, Home, MediaCounterSnapshot, RamDisk, RamMedia, Run, Session,
+    Acted, Error, Home, MediaCounterSnapshot, RamDisk, RamMedia, Run, Session, SnapshotRead,
 };
 
 use super::fixture::{config, principal, OWNER, VIEWER};
@@ -21,8 +21,8 @@ const SKETCH: usize = 64 << 10;
 /// sketch, let alone a solid.
 const ROWS_ALONE: u64 = 32 << 10;
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "sibling.part")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "sibling.part")]
 pub struct Part {
     pub name: BoundedString<128>,
     pub shell: InlineBytes<{ 32 << 20 }>,
@@ -32,7 +32,7 @@ pub struct Part {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "sibling.edit", writes(Part))]
+#[worth(name = "sibling.edit", writes(Part))]
 pub struct Edit {}
 
 worth_program! {
@@ -48,7 +48,10 @@ worth_program! {
 const CLERK: &[Ability] = &[Ability::Read, Ability::Write];
 
 fn open(disk: &RamDisk) -> Home<Parts> {
-    let config = config().with_max_commit_bytes(64 << 20);
+    let config = config().storage(worth_query_host::StoragePolicy {
+        max_commit_bytes: 64 << 20,
+        ..Default::default()
+    });
     Home::<Parts>::open(RamMedia::new(disk), config).unwrap().0
 }
 
@@ -62,10 +65,12 @@ fn cold(disk: &RamDisk, home: Home<Parts>) -> Home<Parts> {
 
 fn edit<T>(
     session: &Session<Parts>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Parts, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Parts, Edit>) -> Result<T, Error>,
 ) -> Result<T, Error> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(done, _)| done)
 }

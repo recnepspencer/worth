@@ -4,25 +4,25 @@ use super::desk_world::Test;
 use crate::suite::one_job::{answered, AskOnce, SaveOnce};
 use std::sync::Arc;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
-    WorthProjection, WorthRelation, WorthSchema,
+    worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Rights, ScopeKey,
+    Timestamp, WorthAction, WorthEntity, WorthProducer, WorthProjection, WorthRelation,
 };
 use worth_query_host::{
-    Ability, Acted, CursorKey, Draft, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, OpenReport, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp, MAIN,
+    Acted, CursorKey, Draft, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock,
+    OpenReport, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 mod candidate_reads;
 
-#[derive(WorthSchema)]
-#[worth(entity = "assembly.occurrence")]
+#[derive(WorthEntity)]
+#[worth(name = "assembly.occurrence")]
 pub struct Occurrence {
     pub weight: u64,
     pub transform: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="assembly.member",from=Occurrence,to=Occurrence)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="assembly.member",from=Occurrence,to=Occurrence)]
 pub struct Member;
 
 #[derive(WorthProjection)]
@@ -38,16 +38,23 @@ struct Position {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "assembly.edit", writes(Occurrence, Member))]
+#[worth(name = "assembly.edit", writes(Occurrence, Member))]
 pub struct Edit {}
 
-#[derive(WorthProducer)]
-#[worth(producer="assembly.weight", question=Inspection, uses(Weight, Placed), evaluation=fresh, output=u64, memo(Occurrence::WEIGHT), reads(Occurrence::WEIGHT), outgoing(Member))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name="assembly.weight", question=Inspection, uses(Weight, Placed), output=u64, memo(Occurrence::WEIGHT), reads(Occurrence::WEIGHT), outgoing(Member))]
 pub struct Weight;
 
 type Part = EntityRef<Occurrence>;
-#[derive(Clone, Copy, Debug, PartialEq, worth_query_decl::WorthBinaryValue)]
-#[worth(namespace = "assembly.inspection")]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    worth_query_decl::WorthBinaryValue,
+    worth_query_decl::WorthQuestion,
+)]
+#[worth(name = "assembly.inspection")]
 #[repr(u8)]
 pub enum Inspection {
     Total(Part) = 1,
@@ -60,7 +67,6 @@ pub enum Inspection {
     Mass(Part) = 8,
     Transform(Part, Part) = 9,
 }
-impl worth_query_decl::WorthQuestion for Inspection {}
 
 fn weigh(
     c: &worth_query_host::Confined<'_, Assembly, Weight>,
@@ -83,9 +89,7 @@ fn weigh(
             let batch = c.neighbors_in_many::<Member, Position>(&[owner], 10)?;
             batch.target(part).map_or(0, |row| row.transform)
         }
-        Inspection::Placement(id) => c
-            .produced::<Placed, _>(id)?
-            .ok_or(Error::NotFound(id.id()))?,
+        Inspection::Placement(id) => c.output::<Placed>(id)?.ok_or(Error::NotFound(id.id()))?,
         Inspection::Mass(id) => c
             .field(id, Occurrence::WEIGHT)?
             .present()
@@ -108,7 +112,7 @@ fn weigh(
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.position", subject = Occurrence, output=u64, reads(Occurrence::TRANSFORM))]
+#[worth(name="assembly.position", subject = Occurrence, output=u64, reads(Occurrence::TRANSFORM))]
 pub struct Placed;
 
 worth_program! {
@@ -117,7 +121,7 @@ worth_program! {
     entities:[Occurrence],
     relations:[Member],
     actions:[Edit],
-    producers:[Weight,Placed],
+    producers: [Placed], recipes: [Weight],
     naming:[candidate_reads::Names],
     authorization:BranchAuthorization::all_from(
         RebacPolicy::new().inherit_through(Member::RELATION.kind())
@@ -133,13 +137,12 @@ fn open_with_report(disk: &RamDisk) -> Test<(Home<Assembly>, OpenReport)> {
     let config = HomeConfig::new(HomeId::from_bytes([3; 16]), clock, CursorKey::new([5; 32]));
     Ok(Home::<Assembly>::builder(RamMedia::new(disk), config)
         .recipe::<Weight>(weigh)
-        .produce::<Placed>(|r, id| Ok(2 * r.field(id, Occurrence::TRANSFORM)?))
+        .produce::<Placed>(|r, id| Ok(2 * r.read_field(id, Occurrence::TRANSFORM)?))
         .open()?)
 }
 
 fn editor(home: &Home<Assembly>) -> Test<Session<Assembly>> {
-    let g = home.governance();
-    let who = g.register_principal(b"builder")?;
+    let who = home.govern(|tx| tx.set_principal(b"builder", true))?.0;
     for (label, target, abilities) in [
         (
             "edit",
@@ -152,23 +155,27 @@ fn editor(home: &Home<Assembly>) -> Test<Session<Assembly>> {
             [Ability::Enter, Ability::Commit],
         ),
     ] {
-        g.grant(&Grant::allow(
-            g.grant_id(label.as_bytes()),
-            who,
-            Rights::of(&abilities),
-            target,
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(label.as_bytes()),
+                who,
+                Rights::of(&abilities),
+                target,
+            ))
+        })?;
     }
     Ok(home.session(who)?)
 }
 
 fn edit<T>(
     s: &Session<Assembly>,
-    f: impl FnMut(&mut Draft<'_, Assembly, Edit>) -> Result<T, Error>,
+    mut f: impl FnMut(&mut Draft<'_, Assembly, Edit>) -> Result<T, Error>,
 ) -> Test<T> {
-    Ok(s.act::<Edit, _>(Run::Fresh, s.principal(), None, f)
-        .and_then(Acted::executed)?
-        .0)
+    Ok(
+        s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
+            .and_then(Acted::executed)?
+            .0,
+    )
 }
 
 fn item(weight: u64) -> Occurrence {

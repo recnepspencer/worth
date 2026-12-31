@@ -10,18 +10,18 @@ mod paging;
 mod views;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthManagedIndex,
-    WorthQuery, WorthSchema,
+    worth_program, Ability, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Rights,
+    ScopeKey, WorthAction, WorthEntity, WorthManagedIndex, WorthQuery,
 };
 use worth_query_host::{
-    Ability, Acted, Cursor, DisclosedEntity, Draft, EntityId, Error, Grant, GrantTarget, Home,
-    QueryPage, RamDisk, RamMedia, Rights, Run, ScopeKey, Session,
+    Acted, Cursor, DisclosedEntity, Draft, Error, Grant, GrantTarget, Home, QueryPage, RamDisk,
+    RamMedia, Run, Session, SnapshotRead,
 };
 
 use super::fixture::{config, grant, principal, OWNER, SCOPE, VIEWER};
 
-#[derive(WorthSchema)]
-#[worth(entity = "moves.item")]
+#[derive(WorthEntity)]
+#[worth(name = "moves.item")]
 pub struct Item {
     pub code: i64,
     pub rank: i64,
@@ -30,41 +30,41 @@ pub struct Item {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "moves.edit", writes(Item))]
+#[worth(name = "moves.edit", writes(Item))]
 pub struct Edit {}
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "moves.codes", on = Item, ordered(code))]
+#[worth(name = "moves.codes", on = Item, ordered(code))]
 pub struct Codes;
 
 /// Every row of one code through the ordered index, by entity alone.
 #[derive(WorthQuery)]
-#[worth(query = "moves.of_code", from = Item, public, select(code, rank, risk))]
+#[worth(name = "moves.of_code", from = Item, public, select(code, rank, risk))]
 pub struct OfCode {
     pub code: i64,
 }
 
 /// The first three of one code through the ordered index.
 #[derive(WorthQuery)]
-#[worth(query = "moves.first_of_code", from = Item, public, order_by(rank),
+#[worth(name = "moves.first_of_code", from = Item, public, order_by(rank),
         select(code, rank, risk), limit = 3)]
 pub struct FirstOfCode {
     pub code: i64,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "moves.lowest", from = Item, public, order_by(rank),
+#[worth(name = "moves.lowest", from = Item, public, order_by(rank),
         select(code, rank, risk), limit = 3)]
 pub struct Lowest;
 
 #[derive(WorthQuery)]
-#[worth(query = "moves.highest", from = Item, public, order_by(rank = desc),
+#[worth(name = "moves.highest", from = Item, public, order_by(rank = desc),
         select(code, rank, risk), limit = 3)]
 pub struct Highest;
 
 /// Ordered by a field only some scopes disclose, so withheld keys tie too.
 #[derive(WorthQuery)]
-#[worth(query = "moves.riskiest", from = Item, public, order_by(risk),
+#[worth(name = "moves.riskiest", from = Item, public, order_by(risk),
         select(code, rank, risk), limit = 3)]
 pub struct ByRisk;
 
@@ -118,14 +118,13 @@ pub fn world() -> World {
     let cleared = &[Ability::ReadSensitive];
     let at = GrantTarget::Scope(CLEARED);
     grant(&home, ("cleared", reader), cleared, at);
-    let governance = home.governance();
     let deny = Grant::deny(
-        governance.grant_id(b"denied"),
+        worth_query_host::grant_named(b"denied"),
         reader,
         Rights::of(&[Ability::Read]),
         GrantTarget::Scope(DENIED),
     );
-    governance.grant(&deny).unwrap();
+    home.govern(|tx| tx.grant(&deny)).unwrap();
     World {
         editor: home.session(editor).unwrap(),
         reader: home.session(reader).unwrap(),
@@ -136,10 +135,12 @@ pub fn world() -> World {
 impl World {
     pub fn edit<R>(
         &self,
-        edit: impl FnMut(&mut Draft<'_, Moves, Edit>) -> Result<R, Error>,
+        mut edit: impl FnMut(&mut Draft<'_, Moves, Edit>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         (self.editor)
-            .act::<Edit, _>(Run::Fresh, self.editor.principal(), None, edit)
+            .act(Run::fresh(self.editor.principal(), Edit {}), |draft, _| {
+                edit(draft)
+            })
             .and_then(Acted::executed)
             .map(|(value, _)| value)
     }

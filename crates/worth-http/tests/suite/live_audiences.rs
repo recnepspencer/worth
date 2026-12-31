@@ -4,7 +4,8 @@
 use super::bank::*;
 use serde_json::{json, Value};
 use worth_http::{ConnectionId, Reactor, WorthFrame};
-use worth_query_host::{Ability, Grant, GrantTarget, Rights, Run};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{Grant, GrantTarget, Run};
 
 /// What an event stream was told by `bytes`.
 fn event(bytes: &[u8]) -> Test<WorthFrame> {
@@ -36,10 +37,19 @@ fn stream(r: &mut Reactor<'_, Bank>, auditing: bool) -> Test<(ConnectionId, Vec<
 fn a_stream_is_never_shared_with_the_same_principals_other_purpose() -> Test {
     for auditing_first in [true, false] {
         let w = open()?;
-        let g = w.home.governance();
         let read = Rights::of(&[Ability::Read]);
         let hidden = GrantTarget::Scope(HIDDEN);
-        g.grant(&Grant::allow(g.grant_id(b"audit"), w.clerk, read, hidden).for_purpose(AUDIT))?;
+        w.home.govern(|tx| {
+            tx.grant(
+                &Grant::allow(
+                    worth_query_host::grant_named(b"audit"),
+                    w.clerk,
+                    read,
+                    hidden,
+                )
+                .for_purpose(AUDIT),
+            )
+        })?;
         let teller = w.home.session(w.teller)?;
         let concealed = create(&teller, HIDDEN, 99)?;
         let mut r = w.server.reactor()?;
@@ -58,7 +68,7 @@ fn a_stream_is_never_shared_with_the_same_principals_other_purpose() -> Test {
         );
         // Nor does either ride the other's later frames.
         teller
-            .act::<Update, _>(Run::Fresh, w.teller, None, |d| {
+            .act(Run::fresh(w.teller, Update {}), |d, _| {
                 d.set(concealed, Account::BALANCE, 98)
             })?
             .executed()?;

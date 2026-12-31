@@ -15,6 +15,7 @@ members = [
     "crates/worth-schema",
     "crates/worth-relational",
     "crates/worth-home",
+    "crates/worth-query-settle",
     "crates/worth-query-host",
     "crates/worth-http",
     "crates/worth-net",
@@ -53,6 +54,7 @@ worth-query-decl = { path = "crates/worth-query-decl" }
 worth-schema = { path = "crates/worth-schema" }
 worth-relational = { path = "crates/worth-relational" }
 worth-home = { path = "crates/worth-home" }
+worth-query-settle = { path = "crates/worth-query-settle" }
 worth-query-host = { path = "crates/worth-query-host" }
 worth-http = { path = "crates/worth-http", default-features = false }
 worth-net = { path = "crates/worth-net" }
@@ -67,7 +69,7 @@ lz4_flex = { version = "0.13", default-features = false, features = ["std", "saf
 zeroize = "1.8"
 proc-macro2 = { version = "1.0.107", default-features = false, features = ["proc-macro"] }
 quote = { version = "1.0.47", default-features = false, features = ["proc-macro"] }
-syn = { version = "3.0.10", default-features = false, features = ["derive", "parsing", "printing", "proc-macro", "clone-impls"] }
+syn = { version = "3.0.10", default-features = false, features = ["derive", "parsing", "printing", "proc-macro", "clone-impls", "full"] }
 trybuild = "1.0.125"
 proptest = { version = "1", default-features = false, features = ["std", "bit-set"] }
 

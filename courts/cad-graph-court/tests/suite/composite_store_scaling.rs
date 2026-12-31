@@ -11,34 +11,35 @@ use std::sync::Arc;
 use cad_graph_court::allocations_during;
 use index_stats::page_index_stats;
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy,
-    WorthAction, WorthBinaryValue, WorthManagedIndex, WorthProducer, WorthQuery, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
+    RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthBinaryValue, WorthEntity,
+    WorthManagedIndex, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
-    Ability, Acted, CursorKey, DirectoryMode, EntityId, Error, Grant, GrantTarget, Home,
-    HomeConfig, HomeId, ManualClock, Rights, Run, ScopeKey, Session, Timestamp, MAIN,
+    Acted, CursorKey, DirectoryMode, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
+    ManualClock, Run, Session, SnapshotRead, MAIN,
 };
 
 const HOME: HomeId = HomeId::from_bytes([0x5C; 16]);
 const ROOTS: usize = 25;
 const PARTS_PER_ROOT: usize = 120;
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "comp.plugin")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "comp.plugin")]
 pub struct Plugin {
     pub name: BoundedString<64>,
     pub version: BoundedString<32>,
 }
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "comp.root")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "comp.root")]
 pub struct AssemblyRoot {
     pub slug: BoundedString<64>,
     pub revision: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "comp.part", disclosed_with = AssemblyRoot)]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "comp.part", disclosed_with = AssemblyRoot)]
 pub struct CompositePart {
     pub root: EntityRef<AssemblyRoot>,
     pub name: BoundedString<64>,
@@ -46,35 +47,35 @@ pub struct CompositePart {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "comp.metrics")]
+#[worth(name = "comp.metrics")]
 pub struct PartMetrics {
     pub checksum: u64,
     pub summary: BoundedString<128>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "comp.mates", from = CompositePart, to = CompositePart)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "comp.mates", from = CompositePart, to = CompositePart)]
 pub struct Mates;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "comp.plugins_by_name", on = Plugin, ordered(name))]
+#[worth(name = "comp.plugins_by_name", on = Plugin, ordered(name))]
 pub struct PluginsByName;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "comp.parts_by_name", on = CompositePart, ordered(name))]
+#[worth(name = "comp.parts_by_name", on = CompositePart, ordered(name))]
 pub struct PartsByName;
 
 #[derive(WorthQuery)]
-#[worth(query = "comp.list_plugins", from = Plugin, public, order_by(name))]
+#[worth(name = "comp.list_plugins", from = Plugin, public, order_by(name))]
 pub struct ListPlugins;
 
 #[derive(WorthProducer)]
-#[worth(producer = "comp.part_metrics", subject = CompositePart, output = PartMetrics, reads(CompositePart::{GEOM, NAME}, AssemblyRoot::SLUG))]
+#[worth(name = "comp.part_metrics", subject = CompositePart, output = PartMetrics, reads(CompositePart::{GEOM, NAME}, AssemblyRoot::SLUG))]
 pub struct PartMetricsProducer;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "comp.place",
+    name = "comp.place",
     writes(Plugin, AssemblyRoot, CompositePart, Mates)
 )]
 pub struct Place {}
@@ -94,14 +95,19 @@ worth_program! {
 
 fn config() -> HomeConfig {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
-    HomeConfig::new(HOME, clock, CursorKey::new([0x5D; 32])).with_max_commit_bytes(64 << 20)
+    HomeConfig::new(HOME, clock, CursorKey::new([0x5D; 32])).storage(
+        worth_query_host::StoragePolicy {
+            max_commit_bytes: 64 << 20,
+            ..Default::default()
+        },
+    )
 }
 
 fn open_dir(dir: &Path, mode: DirectoryMode) -> Home<CompositeProgram> {
     Home::<CompositeProgram>::directory(dir, mode, config())
         .produce::<PartMetricsProducer>(|reads, id| {
-            let name = reads.field(id, CompositePart::NAME)?;
-            let geom = reads.field(id, CompositePart::GEOM)?;
+            let name = reads.read_field(id, CompositePart::NAME)?;
+            let geom = reads.read_field(id, CompositePart::GEOM)?;
             let sum = geom
                 .as_bytes()
                 .iter()
@@ -120,8 +126,10 @@ fn open_dir(dir: &Path, mode: DirectoryMode) -> Home<CompositeProgram> {
 
 fn setup_principal(home: &Home<CompositeProgram>) -> EntityId {
     use Ability::{Commit, Delete, Enter, Fork, Merge, Read, ReadSensitive, Write};
-    let gov = home.governance();
-    let who = gov.register_principal(b"engineer").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"engineer", true))
+        .unwrap()
+        .0;
     let rights = Rights::of(&[
         Read,
         ReadSensitive,
@@ -136,18 +144,21 @@ fn setup_principal(home: &Home<CompositeProgram>) -> EntityId {
         ("eng-scope", GrantTarget::Scope(ScopeKey::DEFAULT)),
         ("eng-main", GrantTarget::Branch(MAIN)),
     ] {
-        let id = gov.grant_id(label.as_bytes());
-        gov.grant(&Grant::allow(id, who, rights, target)).unwrap();
+        let id = worth_query_host::grant_named(label.as_bytes());
+        home.govern(|tx| tx.grant(&Grant::allow(id, who, rights, target)))
+            .unwrap();
     }
     who
 }
 
 fn act<T>(
     session: &Session<CompositeProgram>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, CompositeProgram, Place>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, CompositeProgram, Place>) -> Result<T, Error>,
 ) -> T {
     session
-        .act::<Place, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Place {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .unwrap()
         .0

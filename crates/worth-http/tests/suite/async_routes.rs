@@ -10,7 +10,8 @@ use std::{
     time::Duration,
 };
 use worth_http::*;
-use worth_query_host::{CancellationToken, ExecutionStop, Timestamp};
+use worth_query_decl::Timestamp;
+use worth_query_host::{CancellationToken, ExecutionStop};
 mod unbounded;
 
 /// Only a defect waits this long.

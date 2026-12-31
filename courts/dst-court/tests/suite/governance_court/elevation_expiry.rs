@@ -11,10 +11,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dst_court::{Matrix, Rng, Trace};
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, EntityId, EntityRef, Rights};
 use worth_query_host::{
-    Ability, Acted, BreakGlassReason, BreakGlassRequest, DisclosedEntity, EntityId, Error, Folded,
-    Frame, GrantTarget, Home, Live, Pace, PinnedSnapshot, RamDisk, Rights, Run, Session, MAIN,
+    Acted, BreakGlassReason, BreakGlassRequest, DisclosedEntity, Error, Folded, Frame, GrantTarget,
+    Home, Live, Pace, PinnedSnapshot, RamDisk, Run, Session, SnapshotRead, MAIN,
 };
 
 use super::super::governed_home::{
@@ -76,7 +76,7 @@ impl Elevated {
             .collect();
         let session = home.session(admin).expect("a session");
         let (items, _) = session
-            .act::<Edit, _>(Run::Fresh, admin, None, |w| {
+            .act(Run::fresh(admin, Edit {}), |w, _| {
                 (costs.iter().enumerate())
                     .map(|(at, cost)| {
                         w.in_scope(OPEN).insert(Item {

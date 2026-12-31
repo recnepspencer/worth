@@ -1,7 +1,7 @@
-use worth_query_decl::{BoundedString, WorthProjection, WorthSchema};
+use worth_query_decl::{BoundedString, WorthProjection, WorthEntity};
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.account")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.account")]
 pub struct Account {
     pub label: BoundedString<8>,
     pub limit: i64,

@@ -5,9 +5,10 @@ use super::super::fixture::{
     Invoice, EDITOR, HOME,
 };
 use crate::suite::fixture::cad;
+use worth_query_decl::PurposeId;
 use worth_query_host::{
-    Acted, CursorKey, Error, FsMedia, Home, HomeConfig, HomeId, PurposeId, RamDisk, RamMedia,
-    RunKey,
+    Acted, CursorKey, Error, FsMedia, Home, HomeConfig, HomeId, RamDisk, RamMedia, RunKey,
+    SnapshotRead,
 };
 
 #[test]
@@ -139,9 +140,8 @@ fn a_reviewed_publication_survives_checkpoint_inspection_and_isolated_restore() 
         directory_open::in_directory,
         fixture::{entrant, VIEWER},
     };
-    use worth_query_host::{
-        BackupArchive, BackupRequest, DirectoryMode, Disclosed, RecoveryLimits,
-    };
+    use worth_query_decl::Disclosed;
+    use worth_query_host::{BackupArchive, BackupRequest, DirectoryMode, RecoveryLimits};
     in_directory("reviewed-publication", |path| {
         let (home, editor) = editor_home();
         let viewer = principal(&home, "viewer", VIEWER);
@@ -162,7 +162,7 @@ fn a_reviewed_publication_survives_checkpoint_inspection_and_isolated_restore() 
             limits: RecoveryLimits::default(),
         };
         let mut archive = BackupArchive::create(path).unwrap();
-        let receipt = home.storage().backup(&mut archive, request).unwrap();
+        let receipt = home.backup(&mut archive, request).unwrap();
         assert_eq!(receipt.cut.main, head);
         let review = editor.decode_reviewed_head(&token).unwrap();
         assert!(matches!(

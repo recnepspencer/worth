@@ -6,23 +6,23 @@ use std::sync::{mpsc, Arc};
 use super::plugin_world::key;
 use super::world::{config, Test, HOME, LEASE, SCOPE};
 use worth_jobs::{
-    dispatch, AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobLeaseToken,
-    JobOptions, JobRun, JobStatus, WorthJob,
+    AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobLeaseToken, JobOptions,
+    JobRun, JobStatus, WorthJob,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Effect, Entity, EntityRef, EvidenceRef, Producer,
-    RebacPolicy, SpatialBox, WorthAction, WorthAnswer, WorthMultikeyIndex, WorthProducer,
-    WorthSchema,
+    worth_program, Ability, BranchAuthorization, Declares, Effect, Entity, EntityRef, EvidenceRef,
+    IndexProbe, Producer, PurposeId, RebacPolicy, Rights, SpatialBox, Timestamp, WorthAction,
+    WorthAnswer, WorthEntity, WorthMultikeyIndex,
 };
 use worth_query_host::{
-    Ability, Confined, Draft, Grant, GrantTarget, Home, IndexProbe, ManualClock, PurposeId,
-    RamDisk, RamMedia, Rights, Run, Session, Standing, Timestamp, MAIN,
+    Confined, Draft, Grant, GrantTarget, Home, ManualClock, RamDisk, RamMedia, Run, Session,
+    Standing, MAIN,
 };
 
 type Host<T> = Result<T, worth_query_host::Error>;
 
-#[derive(WorthSchema)]
-#[worth(entity = "yard.pallet")]
+#[derive(WorthEntity)]
+#[worth(name = "yard.pallet")]
 pub struct Pallet {
     pub weight: u64,
     pub note: u64,
@@ -30,30 +30,30 @@ pub struct Pallet {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "yard.areas", on = Pallet, spatial(area))]
+#[worth(name = "yard.areas", on = Pallet, spatial(area))]
 pub struct Areas;
 
-#[derive(WorthSchema)]
-#[worth(relation = "yard.stacked", from = Pallet, to = Pallet)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "yard.stacked", from = Pallet, to = Pallet)]
 pub struct Stacked;
 
 /// What a pallet weighs.
-#[derive(WorthProducer)]
-#[worth(producer = "yard.scale", evaluation = fresh, question = EntityRef<Pallet>, output = u64, reads(Pallet::WEIGHT), memo(Pallet::WEIGHT))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "yard.scale", question = EntityRef<Pallet>, output = u64, reads(Pallet::WEIGHT), memo(Pallet::WEIGHT))]
 pub struct Scale;
 
-#[derive(WorthProducer)]
-#[worth(producer = "yard.weight", uses(Scale), question = EntityRef<Pallet>, evaluation = fresh, output = u64, reads(Pallet::WEIGHT), memo(Pallet::WEIGHT))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "yard.weight", uses(Scale), question = EntityRef<Pallet>, output = u64, reads(Pallet::WEIGHT), memo(Pallet::WEIGHT))]
 pub struct Weight;
 
 /// How many pallets are stacked on it.
-#[derive(WorthProducer)]
-#[worth(producer = "yard.load", question = EntityRef<Pallet>, evaluation = fresh, output = u64, reads(Pallet::WEIGHT), incoming(Stacked), memo(Pallet::WEIGHT))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "yard.load", question = EntityRef<Pallet>, output = u64, reads(Pallet::WEIGHT), incoming(Stacked), memo(Pallet::WEIGHT))]
 pub struct Load;
 
 /// How many pallets stand at the gate.
-#[derive(WorthProducer)]
-#[worth(producer = "yard.gate", question = EntityRef<Pallet>, evaluation = fresh, output = u64, reads(Pallet::AREA), probes(Areas), memo(Pallet::AREA))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "yard.gate", question = EntityRef<Pallet>, output = u64, reads(Pallet::AREA), probes(Areas), memo(Pallet::AREA))]
 pub struct Gate;
 
 impl Scale {
@@ -94,8 +94,8 @@ impl Gate {
 /// One question of a pallet, the answer that carries it and its job.
 macro_rules! asked {
     ($($job:ident $answer:ident $question:ident $name:literal $operation:literal)*) => {$(
-        #[derive(WorthSchema)]
-        #[worth(entity = $name, answers = $question)]
+        #[derive(WorthEntity)]
+        #[worth(name = $name, answers = $question)]
         pub struct $answer {
             pub pallet: EntityRef<Pallet>,
             #[worth(evidence)]
@@ -124,7 +124,7 @@ asked! {
 
 #[derive(WorthAction)]
 #[worth(
-    action = "yard.shift",
+    name = "yard.shift",
     writes(Pallet, Stacked, Weighed, Inspected, Cleared, JobRun),
     effect = external
 )]
@@ -139,7 +139,7 @@ worth_program! {
     indexes: [Areas],
     records: [JobRun],
     actions: [Shift],
-    producers: [Scale, Weight, Load, Gate],
+    recipes: [Scale, Weight, Load, Gate],
     effects: [JobDispatch<Weigh>, JobDispatch<Inspect>, JobDispatch<Clear>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -152,7 +152,7 @@ struct World {
     home: Home<Yard>,
     jobs: JobHost<Yard>,
     foreman: Session<Yard>,
-    robot: worth_query_host::PrincipalId,
+    robot: worth_query_decl::EntityId,
     pallet: EntityRef<Pallet>,
     other: EntityRef<Pallet>,
 }
@@ -173,7 +173,6 @@ impl World {
             .admit_answer::<Inspected>(|_, _, _, _| Ok(()))
             .admit_answer::<Cleared>(|_, _, _, _| Ok(()))
             .open()?;
-        let g = home.governance();
         let rows = [Ability::Read, Ability::Write];
         let branch = [
             Ability::Enter,
@@ -183,13 +182,13 @@ impl World {
         ];
         let mut people = Vec::new();
         for name in ["foreman", "robot"] {
-            let who = g.register_principal(name.as_bytes())?;
+            let who = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
             for (label, rights, target) in [
                 ("rows", &rows[..], GrantTarget::Scope(SCOPE)),
                 ("main", &branch[..], GrantTarget::Branch(MAIN)),
             ] {
-                let id = g.grant_id(format!("{name}@{label}").as_bytes());
-                g.grant(&Grant::allow(id, who, Rights::of(rights), target))?;
+                let id = worth_query_host::grant_named(format!("{name}@{label}").as_bytes());
+                home.govern(|tx| tx.grant(&Grant::allow(id, who, Rights::of(rights), target)))?;
             }
             people.push(who);
         }
@@ -198,7 +197,7 @@ impl World {
         };
         let foreman = home.session(foreman)?;
         let (pallet, other) = foreman
-            .act::<Shift, _>(Run::Fresh, foreman.principal(), None, |d| {
+            .act(Run::fresh(foreman.principal(), Shift {}), |d, _| {
                 let mut stand = |x| {
                     d.in_scope(SCOPE).insert(Pallet {
                         weight: 7,
@@ -221,8 +220,8 @@ impl World {
         })
     }
 
-    fn edit(&self, f: impl FnMut(&mut Draft<'_, Yard, Shift>) -> Host<()>) -> Test {
-        let acted = (self.foreman).act::<Shift, _>(Run::Fresh, self.pallet.id(), None, f)?;
+    fn edit(&self, mut f: impl FnMut(&mut Draft<'_, Yard, Shift>) -> Host<()>) -> Test {
+        let acted = (self.foreman).act(Run::fresh(self.pallet, Shift {}), |draft, _| f(draft))?;
         acted.executed()?;
         Ok(())
     }
@@ -244,9 +243,9 @@ impl World {
         };
         let (row, job): (_, JobId) = self
             .foreman
-            .try_act::<Shift, _, Error>(Run::Fresh, self.pallet.id(), None, |d| {
-                let asked = d.ask::<J::Answer>(self.pallet)?;
-                Ok((asked.row(), dispatch::<J>(d, &asked, options)?))
+            .try_act::<_, _, Error>(Run::fresh(self.pallet, Shift {}), |d, _| {
+                let asked = d.request_answer::<J::Answer>(self.pallet)?;
+                Ok((asked.row(), self.jobs.dispatch::<J>(d, &asked, options)?))
             })?
             .executed()?
             .0;

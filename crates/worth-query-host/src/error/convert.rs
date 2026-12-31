@@ -206,3 +206,47 @@ impl<T> From<std::sync::PoisonError<T>> for Error {
         worth_relational::Error::Poisoned.into()
     }
 }
+
+impl From<worth_query_settle::SettleError> for Error {
+    fn from(error: worth_query_settle::SettleError) -> Self {
+        use worth_query_settle::SettleError;
+        match error {
+            SettleError::Declaration(error) => Self::from(*error),
+            SettleError::Relational(error) => Self::from(*error),
+            SettleError::Unsupported { item, why } => Self::Unsupported { item, why },
+            SettleError::Undeclared { name } => Self::Undeclared { name },
+            SettleError::UnlawfulSummary { reduction, law } => {
+                Self::UnlawfulSummary { reduction, law }
+            }
+            SettleError::Schema { producer, root } => Self::Schema { producer, root },
+            SettleError::EmissionOwner {
+                producer,
+                table,
+                root,
+                required,
+            } => Self::EmissionOwner(Box::new(crate::EmissionOwner {
+                producer,
+                table,
+                root,
+                required,
+            })),
+            SettleError::ReleaseUnavailable => Self::ReleaseUnavailable,
+            SettleError::UnconfinedRead => Self::UnconfinedRead,
+            SettleError::RecipeBinding { recipe } => Self::RecipeBinding { recipe },
+            SettleError::ProducerUnregistered { producer } => {
+                Self::ProducerUnregistered { producer }
+            }
+            SettleError::Formula {
+                entity,
+                field,
+                span,
+                reason,
+            } => Self::Formula {
+                entity,
+                field,
+                span,
+                reason,
+            },
+        }
+    }
+}

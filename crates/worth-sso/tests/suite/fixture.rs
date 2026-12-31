@@ -8,10 +8,9 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use worth_query_decl::{BoundedString, WorthBinaryValue};
+use worth_query_decl::{BoundedString, EntityId, TableId, Timestamp, WorthBinaryValue};
 use worth_query_host::{
-    CursorKey, EntityId, Home, HomeConfig, HomeId, KmsScope, LocalKmsProvider, ManualClock,
-    RamDisk, RamMedia, TableId, Timestamp,
+    CursorKey, Home, HomeConfig, HomeId, KmsScope, LocalKmsProvider, ManualClock, RamDisk, RamMedia,
 };
 use worth_sso::*;
 use worth_value::{
@@ -211,7 +210,7 @@ impl Idp {
 
 /// The header a token carries, declared here from the documented layout.
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.token_header")]
+#[worth(name = "worth.sso.token_header")]
 struct Header {
     alg: BoundedString<32>,
     kid: [u8; 32],

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
 
 use super::{ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue};
-use crate::{Error, InlineBytes};
+use crate::{Error, RawBytes};
 
 /// The most items a fixed-size array may hold: its length is a `u16` tag.
 const MAXIMUM_ARRAY_ITEMS: usize = 0xFFFF;
@@ -77,8 +77,8 @@ impl<T: WorthBinaryValue, const N: usize> WorthBinaryValue for [T; N] {
             panic!("WorthBinaryValue array width overflows usize");
         };
         assert!(
-            width <= InlineBytes::MAXIMUM_LENGTH,
-            "WorthBinaryValue array exceeds InlineBytes::MAXIMUM_LENGTH"
+            width <= RawBytes::MAXIMUM_LENGTH,
+            "WorthBinaryValue array exceeds RawBytes::MAXIMUM_LENGTH"
         );
         assert!(
             N <= MAXIMUM_ARRAY_ITEMS,

@@ -1,7 +1,7 @@
 //! Step-up: a user-verified passkey assertion over the challenge binding
 //! principal, intent, coverage and a drawn nonce becomes the one
 //! `FreshAuthProof` a sealed PIN's reveal accepts, over HTTP and through
-//! `SessionSecrets`, and never a second time.
+//! `Session::reveal`, and never a second time.
 use super::{fixture::*, passkey_device::*, sso_world::*};
 use std::{
     sync::{mpsc, Arc},
@@ -95,7 +95,7 @@ fn the_issued_proof_reveals_through_session_secrets_once() -> Test {
         .prove(&w.issuer, w.owner, intent, [target])
         .ok_or("a proof")?;
     let session = w.app.session(w.owner)?;
-    let secrets = session.secrets();
+    let secrets = &session;
     let revealed = secrets.reveal(w.locker, Locker::PIN, &proof, &*w.keys, &w.kms)?;
     assert_eq!(revealed.expose().as_str(), CANARY);
     assert!(secrets
@@ -174,7 +174,6 @@ fn a_lapsed_nonce_a_stale_proof_or_a_suspended_subject_reveals_nothing() -> Test
     assert!(lapsed.prove(&w.issuer, w.owner, intent, [target]).is_none());
     let session = w.app.session(w.owner)?;
     assert!(session
-        .secrets()
         .reveal(w.locker, Locker::PIN, &stale, &*w.keys, &w.kms)
         .is_err());
     let suspended = answer(&mut device, nonce(&w, &cookie)?, &intent, &[target])?;

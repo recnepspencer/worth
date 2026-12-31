@@ -1,69 +1,37 @@
 //! A typed action input and the case or branch contribution its reviewers saw.
 
 use super::Session;
-use crate::{
-    write::{self, Acted, Draft, Run},
-    Error,
-};
-use std::marker::PhantomData;
-use worth_authz::{Ability, ApprovalSubject, FreshAuthProof};
+use crate::ActionPlan;
+use crate::Error;
+use worth_authz::{Ability, ApprovalSubject};
 use worth_home::ApprovalProposal;
 use worth_id::BranchMergePair;
 use worth_id::EntityId;
 use worth_merge::ApprovalDigest;
-use worth_query_decl::{Action, ActionDecl, Approves, Declares, WorthAction, WorthRow};
+use worth_query_decl::{lowering::ActionDecl, Action, Approves, Declares, WorthAction, WorthRow};
 use worth_relational::{ActionPlan as BoundAction, ApprovalOutcome};
-use worth_value::{encode_column, Value};
-
-/// A previewed action. Keep the canonical slots private so even a non-Clone
-/// input can be reviewed repeatedly and executed exactly as previewed.
-pub struct ActionPlan<A> {
-    subject: EntityId,
-    slots: Vec<Option<Value>>,
-    bound: BoundAction,
-    proposal: ApprovalProposal,
-    action: PhantomData<fn() -> A>,
-}
-
-impl<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow> ActionPlan<A> {
-    pub fn subject(&self) -> EntityId {
-        self.subject
-    }
-    pub fn proposal(&self) -> &ApprovalProposal {
-        &self.proposal
-    }
-    pub fn input(&self) -> Result<A, Error> {
-        Ok(A::from_slots(&self.slots)?)
-    }
-    /// Earliest deadline of the case and all embedded references.
-    pub fn deadline(&self) -> Option<crate::Timestamp> {
-        self.proposal.case_deadline()
-    }
-    pub fn digest(&self) -> ApprovalDigest {
-        self.proposal.digest()
-    }
-}
+use worth_value::encode_column;
 
 impl<P: worth_query_decl::WorthProgram> Session<P> {
     /// Bind the typed input to the subject on the current branch.
     #[inline]
-    pub fn preview_action<A: Approves>(
+    pub fn plan_action<A: Approves>(
         &self,
-        subject: EntityId,
+        subject: impl Into<EntityId>,
         input: A,
     ) -> Result<ActionPlan<A>, Error>
     where
         P: Declares<Action, A>,
     {
-        self.inner.preview_action::<A>(subject, input)
+        self.inner.plan_action::<A>(subject.into(), input)
     }
     /// Review a declared action against the whole source contribution.
     /// The row is the anchor for the action's declared ability, if any.
     #[inline]
-    pub fn preview_branch_action<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
+    pub fn plan_branch_action<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
         &self,
         source: crate::BranchId,
-        subject: EntityId,
+        subject: impl Into<EntityId>,
         input: A,
         intent: &crate::BranchIntent,
     ) -> Result<ActionPlan<A>, Error>
@@ -71,7 +39,7 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
         P: Declares<Action, A>,
     {
         self.inner
-            .preview_branch_action::<A>(source, subject, input, intent)
+            .plan_branch_action::<A>(source, subject.into(), input, intent)
     }
     #[inline]
     pub(super) fn bind_action(
@@ -90,37 +58,20 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
     ) -> Result<crate::ApprovalReadiness, Error> {
         self.inner.approval_readiness(proposal)
     }
-    /// Each attempt checks the approved plan before invoking the closure.
-    /// A keyed replay returns its receipt.
-    #[inline]
-    pub fn act_approved<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow, R>(
+    /// Cast a vote on the typed plan against the current authority.
+    pub fn approve<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
         &self,
-        run: Run,
         plan: &ActionPlan<A>,
-        proof: Option<&FreshAuthProof>,
-        mut write: impl FnMut(&mut Draft<'_, P, A>, &A) -> Result<R, Error>,
-    ) -> Result<Acted<R>, Error>
+    ) -> Result<Approval, Error>
     where
         P: Declares<Action, A>,
     {
-        let input = plan.input()?;
-        if self.branch()? != plan.proposal.subject().target() {
-            return Err(worth_relational::Error::StalePlan.into());
-        }
-        write::act(
-            &self.inner.core,
-            (self.branch()?, self.reader()),
-            (plan.subject, proof, None),
-            Some((&plan.proposal, plan.bound)),
-            run,
-            &mut |draft| write(draft, &input),
-            None,
-        )
+        self.inner.approve(plan.proposal())
     }
 }
 
 impl crate::session::SessionCore {
-    fn preview_action<A: Approves>(
+    fn plan_action<A: Approves>(
         &self,
         subject: EntityId,
         input: A,
@@ -140,16 +91,10 @@ impl crate::session::SessionCore {
                     let case = self.core.evaluate_case(&view, bound, &slots, None)?;
                     Ok::<_, Error>(ApprovalProposal::action(case))
                 })?;
-        Ok(ActionPlan {
-            subject,
-            slots,
-            bound,
-            proposal,
-            action: PhantomData,
-        })
+        Ok(ActionPlan::new(subject, slots, bound, proposal))
     }
 
-    fn preview_branch_action<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
+    fn plan_branch_action<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
         &self,
         source: crate::BranchId,
         subject: EntityId,
@@ -175,13 +120,7 @@ impl crate::session::SessionCore {
             intent,
             &self.core.review_work(),
         )?;
-        Ok(ActionPlan {
-            subject,
-            slots,
-            bound,
-            proposal,
-            action: PhantomData,
-        })
+        Ok(ActionPlan::new(subject, slots, bound, proposal))
     }
 
     pub(super) fn approval_readiness(
@@ -266,10 +205,15 @@ pub struct Approval {
     pub(super) subject: ApprovalSubject,
     pub(super) digest: ApprovalDigest,
     pub(super) approver: EntityId,
-    pub outcome: ApprovalOutcome,
+    outcome: ApprovalOutcome,
 }
 
 impl Approval {
+    /// The result recorded when the principal voted.
+    pub fn outcome(&self) -> ApprovalOutcome {
+        self.outcome
+    }
+
     pub fn digest(&self) -> ApprovalDigest {
         self.digest
     }

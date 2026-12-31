@@ -1,11 +1,11 @@
-use worth_query_decl::{SpatialBox, WorthProducer, WorthSchema};
+use worth_query_decl::{SpatialBox, WorthEntity};
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.lot")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.lot")]
 pub struct Lot { pub area: SpatialBox<4> }
 
-#[derive(WorthProducer)]
-#[worth(producer = "bank.price", evaluation = fresh, output = u64, reads(Lot::AREA), memo(Lot::AREA))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "bank.price", question = worth_query_decl::EntityRef<Lot>, output = u64, reads(Lot::AREA), memo(Lot::AREA))]
 pub struct Price;
 
 fn main() {}

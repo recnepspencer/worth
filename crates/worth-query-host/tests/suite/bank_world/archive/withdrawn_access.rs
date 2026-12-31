@@ -3,9 +3,9 @@
 
 use std::path::PathBuf;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::{
-    Error, HomeBuilder, IsolatedHome, LaterAuthority, PrefixReport, PrincipalId, RestoreReport,
+    Error, HomeBuilder, IsolatedHome, LaterAuthority, PrefixReport, RestoreReport, SnapshotRead,
     VerifiedPrefix,
 };
 
@@ -16,7 +16,7 @@ use super::super::program::{Account, Bank};
 pub(super) fn stays_withdrawn_unless_acknowledged<'a>(
     (base, report): (impl Fn() -> VerifiedPrefix<'a>, PrefixReport),
     child: impl Fn(&str) -> (HomeBuilder<Bank>, PathBuf),
-    (clerk, account): (PrincipalId, EntityRef<Account>),
+    (clerk, account): (EntityId, EntityRef<Account>),
 ) -> (IsolatedHome<Bank>, RestoreReport) {
     let later = report.later_revocations;
     assert_eq!((later.grants, later.principals), (1, 0));

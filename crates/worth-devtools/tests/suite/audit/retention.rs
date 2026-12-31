@@ -2,9 +2,10 @@ use super::{plan, A};
 use crate::suite::fixture::{owner, task, Desk, Edit, TempDir};
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_decl::{Ability, Rights, Timestamp};
 use worth_query_host::{
-    Ability, Acted, BackupArchive, CursorKey, Grant, GrantTarget, Home, HomeConfig, ManualClock,
-    RamDisk, RamMedia, RecoveryLimits, Rights, Run, RunKey, Timestamp, MAIN,
+    Acted, BackupArchive, CursorKey, Grant, GrantTarget, Home, HomeConfig, ManualClock, RamDisk,
+    RamMedia, RecoveryLimits, Run, RunKey, MAIN,
 };
 
 #[test]
@@ -22,16 +23,16 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
         .0;
     let editor = owner(&home);
     let mut dst = BackupArchive::create(&dir.0).expect("archive");
-    let storage = home.storage();
+    let storage = &home;
     let mut policy = plan();
     policy.max_frames_per_range = 256;
     let base = storage.start_archive(&mut dst, policy).expect("start");
     storage.activate_archive(&base).expect("active");
-    let mut upload = editor.blobs().writer().expect("writer");
+    let mut upload = editor.blob_writer().expect("writer");
     upload.push(&[0xa5; 1024]).expect("payload");
     let staged = upload.commit().expect("staged");
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             use crate::suite::fixture::{text, Attachment};
             let id = w.insert(Attachment {
                 name: text("audit blob"),
@@ -42,24 +43,32 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
         .and_then(Acted::executed)
         .expect("attach");
     let side = editor.branches().create("unreachable").expect("side");
-    let gov = home.governance();
-    gov.grant(&Grant::allow(
-        gov.grant_id(b"delete"),
-        editor.principal(),
-        Rights::of(&[Ability::Delete]),
-        GrantTarget::Branch(side),
-    ))
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"delete"),
+            editor.principal(),
+            Rights::of(&[Ability::Delete]),
+            GrantTarget::Branch(side),
+        ))
+    })
+    .map(|_| ())
     .expect("delete");
     editor.branches().switch(side).expect("side");
-    let run = Run::Keyed {
-        key: RunKey::windowed(home.clock().expect("clock"), [6; 32]),
-        request: [7; 32],
-    };
+    let run = Some(RunKey::windowed(home.clock().expect("clock"), [6; 32]).with_request([7; 32]));
     let insert = |run| {
-        editor.act::<Edit, _>(run, editor.principal(), None, |w| {
-            w.summary("deleted side");
-            w.insert(task("item", 1))
-        })
+        editor.act(
+            {
+                let request = Run::fresh(editor.principal(), Edit {});
+                match run {
+                    Some(key) => request.with_request_key(key),
+                    None => request,
+                }
+            },
+            |w, _| {
+                w.summary("deleted side");
+                w.insert(task("item", 1))
+            },
+        )
     };
     insert(run).and_then(Acted::executed).expect("keyed");
     clock.advance(Duration::from_secs(60)).expect("advance");
@@ -74,19 +83,20 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
         Err(worth_query_host::Error::IdempotencyUnknown { .. })
     ));
     for _ in 0..1025 {
-        insert(Run::Fresh)
-            .and_then(Acted::executed)
-            .expect("commit");
+        insert(None).and_then(Acted::executed).expect("commit");
     }
     editor.branches().switch(MAIN).expect("main");
     editor.branches().delete("unreachable").expect("deleted");
     for i in 0..257u64 {
-        gov.grant(&Grant::allow(
-            gov.grant_id(&i.to_le_bytes()),
-            editor.principal(),
-            Rights::of(&[Ability::Read]),
-            GrantTarget::Branch(MAIN),
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(&i.to_le_bytes()),
+                editor.principal(),
+                Rights::of(&[Ability::Read]),
+                GrantTarget::Branch(MAIN),
+            ))
+        })
+        .map(|_| ())
         .expect("grant");
     }
     let mut tip = storage

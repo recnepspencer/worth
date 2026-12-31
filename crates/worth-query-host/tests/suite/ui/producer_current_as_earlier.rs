@@ -1,12 +1,12 @@
 #[path = "../compile_fences/declared.rs"]
 mod declared;
 use declared::*;
-use worth_query_decl::{EntityRef, WorthProducer};
-use worth_query_host::{IndexProbe, ProducerReads};
+use worth_query_decl::{EntityRef, WorthProducer, IndexProbe};
+use worth_query_host::ProducerReads;
 
 #[derive(WorthProducer)]
-#[worth(producer = "tasks.settled", subject = Task, rank = Task::POSITION, owner = Task::BOARD,
-    reads(Task::COST), uses(Cost), probes(ByCost))]
+#[worth(name = "tasks.settled", subject = Task, rank = Task::POSITION, owner = Task::BOARD,
+    reads(Task::COST), uses(Cost), probes(ByCost), output = u64)]
 pub struct Current;
 
 fn wrong(
@@ -14,7 +14,7 @@ fn wrong(
     (task, board): (EntityRef<Task>, EntityRef<Board>),
     probe: &IndexProbe,
 ) {
-    let _ = reads.earlier().field(task, Task::COST);
+    let _ = reads.earlier().read_field(task, Task::COST);
     let _ = reads.earlier().exists(task);
     let _ = reads.earlier().output::<Cost>(task);
     let _ = reads.earlier().probe::<ByCost>(board, probe);

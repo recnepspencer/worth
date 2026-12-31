@@ -2,6 +2,7 @@
 //! order of the authored dependency and the spatial dependency.
 use super::*;
 use std::sync::OnceLock;
+use worth_query_host::SnapshotRead;
 
 fn edit(workers: usize, first: u64) -> ([i64; 3], usize) {
     let parent = Arc::<OnceLock<Id>>::default();
@@ -23,7 +24,7 @@ fn edit(workers: usize, first: u64) -> ([i64; 3], usize) {
         .stage_footprint::<Machine>(1, |b| Footprint::Keys(vec![b.min()[0] as u64]).into())
         .produce::<Place>(move |r, id| {
             let rank = r.rank()?.unwrap();
-            let mut x = r.field(id, Booking::END)?;
+            let mut x = r.read_field(id, Booking::END)?;
             if rank == dependent {
                 x += r
                     .earlier()
@@ -39,13 +40,13 @@ fn edit(workers: usize, first: u64) -> ([i64; 3], usize) {
             if rank == 0 {
                 return Ok(b.min()[0] as u64 - 20);
             }
-            let track = r.field(id, Booking::TRACK)?;
+            let track = r.read_field(id, Booking::TRACK)?;
             let mut label = rank;
             for hit in r
                 .earlier()
                 .probe::<Areas>(track, &IndexProbe::overlapping(b).unwrap())?
             {
-                label += r.field(hit, Span::LABEL)?;
+                label += r.read_field(hit, Span::LABEL)?;
             }
             rows.put(
                 Ordinal(0),
@@ -64,7 +65,7 @@ fn edit(workers: usize, first: u64) -> ([i64; 3], usize) {
     let who = principal(&home, "designer", EDITOR);
     let s = home.session(who).unwrap();
     let ((track, a), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -77,7 +78,7 @@ fn edit(workers: usize, first: u64) -> ([i64; 3], usize) {
         parent.set(a).unwrap();
     }
     let (b, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(booking(
                 track,
                 first + 1,
@@ -92,14 +93,14 @@ fn edit(workers: usize, first: u64) -> ([i64; 3], usize) {
         parent.set(b).unwrap();
     }
     let (c, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(booking(track, first + 2, 0, 16, 0.))
         })
         .and_then(Acted::executed)
         .unwrap();
     calls.lock().unwrap().clear();
     let (_, receipt) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.set(a, Booking::END, 2)?;
             d.set(c, Booking::END, if first == 0 { 2 } else { 10 })
         })
@@ -116,8 +117,8 @@ fn edit(workers: usize, first: u64) -> ([i64; 3], usize) {
         assert_eq!(calls.iter().filter(|&&r| r == 3).count(), 2);
     }
     let pin = s.pin().unwrap();
-    let x = |id| pin.produced::<Place>(id).unwrap().unwrap().min()[0] as i64;
-    let result = |id| pin.produced::<Machine>(id).unwrap().unwrap() as i64;
+    let x = |id| pin.output::<Place>(id).unwrap().unwrap().min()[0] as i64;
+    let result = |id| pin.output::<Machine>(id).unwrap().unwrap() as i64;
     if first == 1 {
         assert_eq!(result(b), 3);
     }
@@ -144,22 +145,22 @@ fn a_new_boss_intersection_restarts_the_hole_that_depends_on_the_cut() {
 
 // A different disclosure class opts the program into refined ordering.
 // This must not cut the single-stage booking partition into prefixes.
-#[derive(WorthSchema)]
-#[worth(entity = "shop.sheet")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.sheet")]
 pub struct Sheet {
     pub number: u64,
 }
-#[derive(WorthSchema)]
-#[worth(entity="shop.line",disclosed_with=Sheet)]
+#[derive(WorthEntity)]
+#[worth(name="shop.line",disclosed_with=Sheet)]
 pub struct Line {
     pub sheet: EntityRef<Sheet>,
     pub position: u64,
 }
 #[derive(WorthProducer)]
-#[worth(producer="shop.offset", subject = Line, output=u64, rank=Line::POSITION, owner=Line::SHEET, reads(Line::POSITION))]
+#[worth(name="shop.offset", subject = Line, output=u64, rank=Line::POSITION, owner=Line::SHEET, reads(Line::POSITION))]
 pub struct Offset;
 #[derive(WorthProducer)]
-#[worth(producer="shop.dimension", subject = Line, output=u64, rank=Line::POSITION, owner=Line::SHEET, footprint=Offset, reads(Line::POSITION), uses(Offset))]
+#[worth(name="shop.dimension", subject = Line, output=u64, rank=Line::POSITION, owner=Line::SHEET, footprint=Offset, reads(Line::POSITION), uses(Offset))]
 pub struct Dimension;
 
 worth_program! {
@@ -181,7 +182,7 @@ fn two_independent_authored_chains_advance_together_at_each_depth() {
         let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
         let home =
             Home::<Workshop>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
-                .produce::<Offset>(|r, id| Ok(r.field(id, Line::POSITION)?))
+                .produce::<Offset>(|r, id| Ok(r.read_field(id, Line::POSITION)?))
                 .produce::<Dimension>(|r, id| Ok(r.output::<Offset>(id)?.unwrap()))
                 .footprint(Line::POSITION, |at| Footprint::Keys(vec![at]))
                 .stage_footprint::<Dimension>(1, |at| Footprint::Keys(vec![at]).into())
@@ -203,7 +204,7 @@ fn two_independent_authored_chains_advance_together_at_each_depth() {
         let who = principal(&home, "designer", EDITOR);
         let s = home.session(who).unwrap();
         let (_, receipt) = s
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 let track = d.insert(Track {
                     calendar: 1,
                     support: 1,

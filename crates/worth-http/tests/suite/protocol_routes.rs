@@ -7,7 +7,8 @@ use std::{
     time::Duration,
 };
 use worth_http::*;
-use worth_query_host::{Pace, Timestamp, MAIN};
+use worth_query_decl::Timestamp;
+use worth_query_host::{Pace, MAIN};
 
 const CAP: usize = 16;
 

@@ -10,15 +10,15 @@ use worth_authz::{Ability, RowShape};
 use worth_home::ReleaseFence;
 use worth_id::EntityId;
 use worth_query_decl::{
-    Declares, Entity, EntityRef, Record, RecordAccess, WorthEntity, WorthRecord,
+    lowering::RecordAccess, Declares, Entity, EntityRef, Record, WorthEntity, WorthRecord,
 };
 use worth_value::Value;
 
 use super::Session;
 use crate::disclose::{DisclosedEntity, Slots};
 use crate::home::{program_space, Fenced};
-use crate::schema::HomeLayout;
 use crate::Error;
+use worth_query_settle::HomeLayout;
 
 impl<P> Session<P> {
     /// The keyed record of `R` under `key`, as the session observes it.
@@ -70,7 +70,7 @@ impl crate::session::SessionCore {
             };
             let slots = disclose_home(&opened, home, &row)?;
             Ok(Some(DisclosedEntity::new(
-                EntityId::new(home.table, 0, 0),
+                EntityId::new(home.table(), 0, 0),
                 slots,
             )))
         })
@@ -141,7 +141,7 @@ fn require_keys(opened: &Fenced, key: &[Value]) -> Result<(), Error> {
 /// session that may not reveal it, so sealed and unset look alike, and
 /// discloses as its envelope to one that may; never as plaintext.
 fn disclose_home(opened: &Fenced, home: &HomeLayout, row: &[Value]) -> Result<Slots, Error> {
-    let policies = home.fields.iter().map(|field| field.shape().policy());
+    let policies = home.fields().iter().map(|field| field.shape().policy());
     let disclosure = opened.branch_disclosure(&RowShape::new(policies.clone()))?;
     let slots = policies.zip(home.decode(row)).enumerate();
     slots
@@ -161,7 +161,10 @@ impl<P, const WRITE: bool> crate::GovernanceTx<'_, P, WRITE> {
             return Ok(false);
         }
         let actor = viewer.reader().on(branch, self.now()?);
-        for right in [crate::Ability::Enter, crate::Ability::Read] {
+        for right in [
+            worth_query_decl::Ability::Enter,
+            worth_query_decl::Ability::Read,
+        ] {
             if let Err(error) = self.tx.require_branch_access(actor, branch, right) {
                 let error = Error::from(error);
                 if matches!(

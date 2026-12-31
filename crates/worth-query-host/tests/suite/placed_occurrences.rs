@@ -11,13 +11,12 @@ mod settled_summaries;
 use crate::suite::fixture::Ordinal;
 use worth_query_decl::{
     worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Follow,
-    FollowPath, Landing, ProducerRefusal, RebacPolicy, RefMove, Scope, ScopeRows, SpatialBox,
-    Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthManagedIndex,
-    WorthMultikeyIndex, WorthProducer, WorthSchema,
+    FollowPath, IndexProbe, Landing, ProducerRefusal, RebacPolicy, RefMove, Scope, ScopeKey,
+    ScopeRows, SpatialBox, Value, Violation, WorthAction, WorthBranch, WorthBranchPolicy,
+    WorthEntity, WorthGate, WorthManagedIndex, WorthMultikeyIndex, WorthProducer,
 };
 use worth_query_host::{
-    Acted, Error, GrantTarget, Home, IndexProbe, RamDisk, RamMedia, Run, ScopeKey, Session, Value,
-    MAIN,
+    Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 use super::fixture::{config, grant, EDITED_ELSEWHERE, OWNER, SCOPE};
@@ -25,16 +24,16 @@ use super::fixture::{config, grant, EDITED_ELSEWHERE, OWNER, SCOPE};
 /// Where the library keeps its definitions; designs live in [`SCOPE`].
 const LIBRARY: ScopeKey = EDITED_ELSEWHERE[0];
 
-#[derive(WorthSchema)]
-#[worth(entity = "fleet.definition")]
+#[derive(WorthEntity)]
+#[worth(name = "fleet.definition")]
 pub struct Definition {
     /// None is unsolved; 1 is solved but not yet ready; 0 cannot be.
     pub size: Option<u64>,
     pub recipe: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "fleet.solid_state", disclosed_with=Definition, via=definition, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "fleet.solid_state", disclosed_with=Definition, via=definition, local_key=Ordinal)]
 pub struct SolidState {
     #[worth(public_projection)]
     pub bounds: SpatialBox<3>,
@@ -45,18 +44,18 @@ pub struct SolidState {
     pub definition: worth_query_decl::EntityRef<Definition>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "fleet.state_of", from = SolidState, to = Definition, max_out = 1, max_in = 1)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "fleet.state_of", from = SolidState, to = Definition, max_out = 1, max_in = 1)]
 pub struct StateOf;
 
-#[derive(WorthSchema)]
-#[worth(entity = "fleet.assembly")]
+#[derive(WorthEntity)]
+#[worth(name = "fleet.assembly")]
 pub struct Assembly {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "fleet.occurrence", disclosed_with = Assembly)]
+#[derive(WorthEntity)]
+#[worth(name = "fleet.occurrence", disclosed_with = Assembly)]
 pub struct Occurrence {
     pub assembly: EntityRef<Assembly>,
     pub number: u64,
@@ -64,12 +63,12 @@ pub struct Occurrence {
     pub released: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "fleet.instantiates", from = Occurrence, to = Definition, max_out = 1, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "fleet.instantiates", from = Occurrence, to = Definition, max_out = 1, cross_context)]
 pub struct Instantiates;
 
-#[derive(WorthSchema)]
-#[worth(entity = "fleet.placed", disclosed_with = Assembly, via=assembly, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "fleet.placed", disclosed_with = Assembly, via=assembly, local_key=Ordinal)]
 pub struct Placed {
     pub assembly: EntityRef<Assembly>,
     pub number: u64,
@@ -78,54 +77,54 @@ pub struct Placed {
     pub bounds: SpatialBox<3>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "fleet.placement_of", from = Placed, to = Occurrence, max_out = 1, max_in = 1)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "fleet.placement_of", from = Placed, to = Occurrence, max_out = 1, max_in = 1)]
 pub struct PlacementOf;
 
 /// A drawing of one occurrence, in any design, stating its readiness.
-#[derive(WorthSchema)]
-#[worth(entity = "fleet.sheet")]
+#[derive(WorthEntity)]
+#[worth(name = "fleet.sheet")]
 pub struct Sheet {
     pub ready: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "fleet.stamp", disclosed_with=Sheet, via=sheet, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "fleet.stamp", disclosed_with=Sheet, via=sheet, local_key=Ordinal)]
 pub struct Stamp {
     pub ready: u64,
 
     pub sheet: worth_query_decl::EntityRef<Sheet>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "fleet.shows", from = Sheet, to = Occurrence, max_out = 1, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "fleet.shows", from = Sheet, to = Occurrence, max_out = 1, cross_context)]
 pub struct Shows;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "fleet.volumes", on = Placed, spatial(bounds))]
+#[worth(name = "fleet.volumes", on = Placed, spatial(bounds))]
 pub struct Volumes;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "fleet.readiness", on = Placed, ordered(ready))]
+#[worth(name = "fleet.readiness", on = Placed, ordered(ready))]
 pub struct Readiness;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "fleet.unsolved")]
+#[worth(name = "fleet.unsolved")]
 pub enum Unsolved {
     #[worth(say = "no solid of size 0")]
     Empty,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "fleet.solve", refusal = Unsolved, subject = Definition, output = bool, emits(SolidState, StateOf), reads(Definition::{RECIPE, SIZE}))]
+#[worth(name = "fleet.solve", refusal = Unsolved, subject = Definition, output = bool, emits(SolidState, StateOf), reads(Definition::{RECIPE, SIZE}))]
 pub struct Solve;
 
 #[derive(WorthProducer)]
-#[worth(producer = "fleet.place", subject = Occurrence, output = bool, linked(Instantiates, StateOf, SolidState::BOUNDS), linked(Instantiates, StateOf, SolidState::READY), emits(Placed, PlacementOf), reads(Occurrence::{NUMBER, X}))]
+#[worth(name = "fleet.place", subject = Occurrence, output = bool, linked(Instantiates, StateOf, SolidState::BOUNDS), linked(Instantiates, StateOf, SolidState::READY), emits(Placed, PlacementOf), reads(Occurrence::{NUMBER, X}))]
 pub struct Place;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "fleet.undrawn")]
+#[worth(name = "fleet.undrawn")]
 pub enum Undrawn {
     #[worth(say = "the sheet is out of date")]
     OutOfDate,
@@ -134,12 +133,12 @@ pub enum Undrawn {
 /// Stamps a sheet stating what the placement it shows holds, which itself
 /// follows a solid state.
 #[derive(WorthProducer)]
-#[worth(producer = "fleet.draw", refusal = Undrawn, subject = Sheet, output = bool, linked(Shows, PlacementOf, Placed::READY), emits(Stamp), reads(Sheet::READY))]
+#[worth(name = "fleet.draw", refusal = Undrawn, subject = Sheet, output = bool, linked(Shows, PlacementOf, Placed::READY), emits(Stamp), reads(Sheet::READY))]
 pub struct Draw;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "fleet.edit",
+    name = "fleet.edit",
     writes(Definition, Assembly, Occurrence, Instantiates, Sheet, Shows)
 )]
 pub struct Edit {}
@@ -191,7 +190,7 @@ impl WorthBranchPolicy for Governed {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Governed)]
+#[worth(name = "main", policy = Governed)]
 pub struct Main;
 
 worth_program! {
@@ -215,8 +214,8 @@ fn cube(x: f64, size: f64) -> SpatialBox<3> {
 fn open(disk: &RamDisk) -> Home<Fleet> {
     Home::<Fleet>::builder(RamMedia::new(disk), config())
         .produce_rows::<Solve>(|reads, id, rows| {
-            let recipe = reads.field(id, Definition::RECIPE)?;
-            let Some(size) = reads.field(id, Definition::SIZE)? else {
+            let recipe = reads.read_field(id, Definition::RECIPE)?;
+            let Some(size) = reads.read_field(id, Definition::SIZE)? else {
                 return Ok(false);
             };
             if size == 0 {
@@ -241,11 +240,11 @@ fn open(disk: &RamDisk) -> Home<Fleet> {
             let Some((bounds, ready)) = bounds.zip(ready) else {
                 return Ok(false);
             };
-            let x = reads.field(id, Occurrence::X)? as f64;
+            let x = reads.read_field(id, Occurrence::X)? as f64;
             let placed = rows.put(
                 Ordinal(0),
                 NewPlaced {
-                    number: reads.field(id, Occurrence::NUMBER)?,
+                    number: reads.read_field(id, Occurrence::NUMBER)?,
                     ready: u64::from(ready),
                     bounds: cube(x, bounds.max()[0]),
                 },
@@ -255,7 +254,7 @@ fn open(disk: &RamDisk) -> Home<Fleet> {
         })
         .produce_rows::<Draw>(|reads, id, rows| {
             let ready = reads.linked_through::<Shows, PlacementOf, _, _>(id, Placed::READY)?;
-            let stated = reads.field(id, Sheet::READY)?;
+            let stated = reads.read_field(id, Sheet::READY)?;
             if ready != Some(stated) {
                 return Err(Undrawn::OutOfDate.into());
             }
@@ -270,9 +269,9 @@ fn open(disk: &RamDisk) -> Home<Fleet> {
 /// A session holding `abilities` on main and on each of `scopes`.
 fn member(home: &Home<Fleet>, name: &str, scopes: &[ScopeKey]) -> Session<Fleet> {
     let who = home
-        .governance()
-        .register_principal(name.as_bytes())
-        .unwrap();
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     grant(home, (name, who), OWNER, GrantTarget::Branch(MAIN));
     for (at, scope) in scopes.iter().enumerate() {
         let label = format!("{name}/{at}");
@@ -288,10 +287,12 @@ fn engineer(home: &Home<Fleet>) -> Session<Fleet> {
 
 fn edit<R>(
     session: &Session<Fleet>,
-    write: impl FnMut(&mut Writer<'_>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut Writer<'_>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(answer, _)| answer)
 }

@@ -11,101 +11,101 @@ use std::sync::{
     Condvar,
 };
 use std::time::Duration;
-use worth_query_host::{Acted, ProducerStop, Run};
+use worth_query_host::{Acted, ProducerStop, Run, SnapshotRead};
 
-#[derive(WorthSchema)]
-#[worth(entity = "cut.contribution", disclosed_with = Frame)]
+#[derive(WorthEntity)]
+#[worth(name = "cut.contribution", disclosed_with = Frame)]
 pub struct Contribution {
     pub frame: EntityRef<Frame>,
     pub position: u64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "cut.build", writes(Frame, Contribution))]
+#[worth(name = "cut.build", writes(Frame, Contribution))]
 pub struct Cut {}
 
-#[derive(WorthSchema)]
-#[worth(entity = "cut.feature_row", disclosed_with = Frame, via=frame, local_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name = "cut.feature_row", disclosed_with = Frame, via=frame, local_key=PlanKey)]
 pub struct FeatureRow {
     pub frame: EntityRef<Frame>,
     pub position: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "cut.discovery", disclosed_with = Frame, via=frame, local_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name = "cut.discovery", disclosed_with = Frame, via=frame, local_key=PlanKey)]
 pub struct Discovery {
     pub frame: EntityRef<Frame>,
     pub position: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "cut.part", disclosed_with = Frame, via=frame, local_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name = "cut.part", disclosed_with = Frame, via=frame, local_key=PlanKey)]
 pub struct Part {
     pub frame: EntityRef<Frame>,
     pub position: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "cut.result_row", disclosed_with = Frame, via=frame, local_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name = "cut.result_row", disclosed_with = Frame, via=frame, local_key=PlanKey)]
 pub struct ResultRow {
     pub frame: EntityRef<Frame>,
     pub position: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "cut.part_of", from = Contribution, to = Part)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "cut.part_of", from = Contribution, to = Part)]
 pub struct PartOf;
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "cut.parts", entity = Part, role = Role)]
+#[worth(name = "cut.parts", entity = Part, role = Role)]
 pub struct Parts;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.feature", subject = Contribution, output = u64, emits(FeatureRow), rank = Contribution::POSITION, owner = Contribution::FRAME, uses_earlier(Discover), reads(Contribution::POSITION))]
+#[worth(name = "cut.feature", subject = Contribution, output = u64, emits(FeatureRow), rank = Contribution::POSITION, owner = Contribution::FRAME, uses_earlier(Discover), reads(Contribution::POSITION))]
 pub struct Feature;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.discover", subject = Contribution, output = u64, emits(Discovery), rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Feature), reads(Contribution::POSITION))]
+#[worth(name = "cut.discover", subject = Contribution, output = u64, emits(Discovery), rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Feature), reads(Contribution::POSITION))]
 pub struct Discover;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.influence", subject = Contribution, output = u64, rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Discover), reads(Contribution::POSITION))]
+#[worth(name = "cut.influence", subject = Contribution, output = u64, rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Discover), reads(Contribution::POSITION))]
 pub struct Influence;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.instance", subject = Contribution, output = u64, emits(Part, PartOf), rank = Contribution::POSITION, owner = Contribution::FRAME, footprint = Influence, reads(Contribution::POSITION), uses(Influence))]
+#[worth(name = "cut.instance", subject = Contribution, output = u64, emits(Part, PartOf), rank = Contribution::POSITION, owner = Contribution::FRAME, footprint = Influence, reads(Contribution::POSITION), uses(Influence))]
 pub struct Instance;
 
 #[derive(WorthProducer)]
-#[worth(names(Parts), producer = "cut.evaluate_member", subject = Part, output = u64, emits(ResultRow), rank = Contribution::POSITION, owner = Contribution::FRAME, reads(Part::POSITION))]
+#[worth(names(Parts), name = "cut.evaluate_member", subject = Part, output = u64, emits(ResultRow), rank = Contribution::POSITION, owner = Contribution::FRAME, reads(Part::POSITION))]
 pub struct EvaluateMember;
 
 #[derive(WorthProducer)]
-#[worth(names(Parts), producer = "cut.member_summary", subject = Contribution, output = u64, rank = Contribution::POSITION, owner = Contribution::FRAME, uses(EvaluateMember), reads(Part::POSITION), outgoing(PartOf))]
+#[worth(names(Parts), name = "cut.member_summary", subject = Contribution, output = u64, rank = Contribution::POSITION, owner = Contribution::FRAME, uses(EvaluateMember), reads(Part::POSITION), outgoing(PartOf))]
 pub struct MemberSummary;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.project_member_boundary", subject = Contribution, output = u64, rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Instance), reads(Contribution::POSITION))]
+#[worth(name = "cut.project_member_boundary", subject = Contribution, output = u64, rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Instance), reads(Contribution::POSITION))]
 pub struct ProjectMemberBoundary;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.named_support", subject = Contribution, output = u64, rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Instance), reads(Contribution::POSITION))]
+#[worth(name = "cut.named_support", subject = Contribution, output = u64, rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Instance), reads(Contribution::POSITION))]
 pub struct NamedSupport;
 
 #[derive(WorthProducer)]
-#[worth(names(Parts), producer = "cut.project_boundary", subject = Contribution, output = u64, rank = Contribution::POSITION, owner = Contribution::FRAME, uses(MemberSummary), reads(Part::POSITION), outgoing(PartOf))]
+#[worth(names(Parts), name = "cut.project_boundary", subject = Contribution, output = u64, rank = Contribution::POSITION, owner = Contribution::FRAME, uses(MemberSummary), reads(Part::POSITION), outgoing(PartOf))]
 pub struct ProjectBoundary;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.partition", subject = Frame, output = u64, emits(Stud))]
+#[worth(name = "cut.partition", subject = Frame, output = u64, emits(Stud))]
 pub struct Partition;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.publish", subject = Frame, output = u64, emits(Peg))]
+#[worth(name = "cut.publish", subject = Frame, output = u64, emits(Peg))]
 pub struct Publish;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.name_cell", subject = Frame, output = u64, emits(Tag))]
+#[worth(name = "cut.name_cell", subject = Frame, output = u64, emits(Tag))]
 pub struct NameCell;
 
 worth_program! {
@@ -150,8 +150,8 @@ impl Overlap {
 }
 
 fn checked<
-    C: worth_query_decl::ReadsNames<Parts>
-        + worth_query_decl::ReadsField<Part, { Part::POSITION.position() }>,
+    C: worth_query_decl::lowering::ReadsNames<Parts>
+        + worth_query_decl::lowering::ReadsField<Part, { Part::POSITION.position() }>,
 >(
     r: &mut ProducerReads<'_, C>,
     part: EntityRef<Part>,
@@ -162,7 +162,7 @@ fn checked<
         named,
         "a part is read with its name settled"
     );
-    r.field(part, Part::POSITION)
+    r.read_field(part, Part::POSITION)
 }
 
 fn machining(named: bool, probe: Arc<Overlap>) -> Home<Machining> {
@@ -178,7 +178,7 @@ fn machining(named: bool, probe: Arc<Overlap>) -> Home<Machining> {
         .footprint(Contribution::POSITION, extent)
         .stage_footprint::<Instance>(1, move |position| extent(position).into())
         .produce_rows::<Feature>(|r, id, rows| {
-            let position = r.field(id, Contribution::POSITION)?;
+            let position = r.read_field(id, Contribution::POSITION)?;
             if position != 0 {
                 let stock = r.earlier().subjects()?[0];
                 assert_eq!(r.earlier().output::<Discover>(stock)?, Some(0));
@@ -267,7 +267,7 @@ fn separated_cuts(named: bool) {
     let who = principal(&home, "machinist", OWNER);
     let s = home.session(who).unwrap();
     let (ids, receipt) = s
-        .act::<Cut, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Cut {}), |d, _| {
             let frame = d.insert(Frame { revision: 0 })?;
             let mut ids = Vec::new();
             for position in 0..=8 {
@@ -283,7 +283,7 @@ fn separated_cuts(named: bool) {
     assert_eq!((report.dag_waves, report.dag_nodes_executed), (15, 72));
     let pin = s.pin().unwrap();
     for (rank, id) in (0..).zip(ids) {
-        assert_eq!(pin.produced::<ProjectBoundary>(id).unwrap(), Some(2 * rank));
+        assert_eq!(pin.output::<ProjectBoundary>(id).unwrap(), Some(2 * rank));
     }
 }
 

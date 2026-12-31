@@ -104,7 +104,7 @@ fn encoded_read_units_are_bounded_before_union() {
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "press.by_size", from = Plate, public, select(size))]
+#[worth(name = "press.by_size", from = Plate, public, select(size))]
 pub struct BySize {
     #[worth(on = size, cmp = "in")]
     pub sizes: Vec<i64>,
@@ -114,7 +114,7 @@ worth_program! {
     pub struct RenamedPress;
     name: "press.floor", version: 1,
     entities: [Plate], actions: [Cut], queries: [BySize],
-    producers: [Render, Weigh, Quote],
+    recipes: [Render, Weigh, Quote],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

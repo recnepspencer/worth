@@ -7,7 +7,7 @@ fn move_rule(w: &World, branch: BranchId, rule: RuleId, position: i64) {
     let branches = w.actor.branches();
     branches.switch(branch).unwrap();
     w.actor
-        .act::<Edit, _>(Run::Fresh, rule.id(), None, |d| {
+        .act(Run::fresh(rule, Edit {}), |d, _| {
             d.set(rule, Rule::POSITION, position)
         })
         .and_then(Acted::executed)
@@ -26,7 +26,7 @@ fn converge(w: &World) -> (BranchId, [RuleId; 2]) {
         assert_eq!(pin.view(a).unwrap().position, x);
         assert_eq!(pin.view(b).unwrap().position, y);
         assert_ne!(
-            pin.produced::<EffectivePolicy>(w.reports).unwrap(),
+            pin.output::<EffectivePolicy>(w.reports).unwrap(),
             Some(Ambiguous)
         );
     }
@@ -107,7 +107,7 @@ fn shared_rules_offer_the_same_canonical_edges_in_either_merge_order_and_land_as
             .steps()
             .is_empty());
         assert_eq!(
-            pin.produced::<EffectivePolicy>(reports).unwrap(),
+            pin.output::<EffectivePolicy>(reports).unwrap(),
             Some(if winner == a { Allow } else { Deny })
         );
     }

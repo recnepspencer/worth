@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_host::SnapshotRead;
 use worth_value::Footprint;
 
 fn extent(floor: u64, min: [f64; 3], max: [f64; 3]) -> worth_value::FootprintBounds {

@@ -7,13 +7,12 @@
 use std::num::NonZeroU8;
 
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, QuorumExpr, RebacPolicy, WorthAbilities,
-    WorthAction, WorthSchema,
+    worth_program, Ability, BranchAuthorization, EntityId, PurposeId, QuorumExpr, RebacPolicy,
+    Rights, ScopeKey, WorthAbilities, WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    action_intent, Acted, CursorKey, EntityId, Error, Grant, GrantTarget, Home, HomeConfig,
-    PurposeId, RamDisk, RamMedia, Rights, Run, RunKey, ScopeKey, Session, Side,
-    SignedMergePreparation, SignedMergeStatus, MAIN,
+    action_intent, Acted, CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, RamDisk,
+    RamMedia, Run, RunKey, Session, Side, SignedMergePreparation, SignedMergeStatus, MAIN,
 };
 
 use super::fixture::{clock, grant, issuer, principal, EDITOR, HOME, OWNER};
@@ -22,14 +21,14 @@ const PURPOSE: PurposeId = PurposeId::new(71);
 const FLOOR: ScopeKey = ScopeKey::DEFAULT;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "vault.abilities")]
+#[worth(name = "vault.abilities")]
 pub enum VaultAbility {
     Approve,
     Resolve,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "vault.order")]
+#[derive(WorthEntity)]
+#[worth(name = "vault.order")]
 pub struct Order {
     #[worth(manual_when = "theirs < ours", resolved_by = VaultAbility::Resolve)]
     pub price: i64,
@@ -37,16 +36,16 @@ pub struct Order {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "vault.edit", writes(Order))]
+#[worth(name = "vault.edit", writes(Order))]
 pub struct EditOrder {}
 
 #[derive(WorthAction)]
-#[worth(action = "vault.approve", writes(Order), requires = VaultAbility::Approve)]
+#[worth(name = "vault.approve", writes(Order), requires = VaultAbility::Approve)]
 pub struct ApproveOrder {}
 
 #[derive(WorthAction)]
 #[worth(
-    action = "vault.certify",
+    name = "vault.certify",
     writes(Order),
     requires = VaultAbility::Approve,
     fresh_auth(max_age_secs = 60, single_use)
@@ -61,7 +60,7 @@ const ONE_APPROVAL: QuorumExpr = QuorumExpr::AtLeast {
 
 #[derive(WorthAction)]
 #[worth(
-    action = "vault.authorize_merge",
+    name = "vault.authorize_merge",
     writes(Order),
     requires = VaultAbility::Approve,
     branch_quorum = ONE_APPROVAL
@@ -86,16 +85,15 @@ fn open_vault() -> Home<Vault> {
 }
 
 fn grant_for_purpose(home: &Home<Vault>, label: &str, who: EntityId, ability: Ability) {
-    let gov = home.governance();
-    let id = gov.grant_id(label.as_bytes());
+    let id = worth_query_host::grant_named(label.as_bytes());
     let grant = Grant::allow(id, who, Rights::of(&[ability]), GrantTarget::Scope(FLOOR))
         .for_purpose(PURPOSE);
-    gov.grant(&grant).unwrap();
+    home.govern(|tx| tx.grant(&grant)).unwrap();
 }
 
 fn seed_order(session: &Session<Vault>, price: i64) -> worth_query_decl::EntityRef<Order> {
     session
-        .act::<EditOrder, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), EditOrder {}), |w, _| {
             w.insert(Order {
                 price,
                 approved: false,
@@ -110,40 +108,53 @@ fn seed_order(session: &Session<Vault>, price: i64) -> worth_query_decl::EntityR
 fn purpose_bound_custom_grant_cannot_replay_keyed_action_or_enter_fresh_action() {
     let home = open_vault();
     let who = principal(&home, "actor", EDITOR);
-    let unbound_id = home.governance().grant_id(b"unbound-approve");
-    home.governance()
-        .grant(&Grant::allow(
+    let unbound_id = worth_query_host::grant_named(b"unbound-approve");
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
             unbound_id,
             who,
             Rights::of(&[VaultAbility::Approve.ability()]),
             GrantTarget::Scope(FLOOR),
         ))
-        .unwrap();
+    })
+    .unwrap();
     let session = home.session(who).unwrap();
     let order = seed_order(&session, 10);
 
-    let keyed = || Run::Keyed {
-        key: RunKey::unbounded([5; 32]),
-        request: [6; 32],
-    };
+    let keyed = || Some(RunKey::unbounded([5; 32]).with_request([6; 32]));
     assert!(matches!(
         session
-            .act::<ApproveOrder, _>(keyed(), order.id(), None, |w| {
-                w.set(order, Order::APPROVED, true)
-            })
+            .act(
+                {
+                    let request = Run::fresh(order, ApproveOrder {});
+                    match keyed() {
+                        Some(key) => request.with_request_key(key),
+                        None => request,
+                    }
+                },
+                |w, _| { w.set(order, Order::APPROVED, true) }
+            )
             .unwrap(),
         Acted::Executed(..)
     ));
     assert!(matches!(
         session
-            .act::<ApproveOrder, _>(keyed(), order.id(), None, |_| Ok(()))
+            .act(
+                {
+                    let request = Run::fresh(order, ApproveOrder {});
+                    match keyed() {
+                        Some(key) => request.with_request_key(key),
+                        None => request,
+                    }
+                },
+                |_, _| Ok(())
+            )
             .unwrap(),
         Acted::Replayed { .. }
     ));
 
     // Revoke unbound Approve and grant it only for PURPOSE.
-    home.governance()
-        .revoke(GrantTarget::Scope(FLOOR), unbound_id)
+    home.govern(|tx| tx.revoke(GrantTarget::Scope(FLOOR), unbound_id))
         .unwrap();
     grant_for_purpose(
         &home,
@@ -160,14 +171,23 @@ fn purpose_bound_custom_grant_cannot_replay_keyed_action_or_enter_fresh_action()
         )
         .unwrap());
 
-    let replayed = scoped.act::<ApproveOrder, _>(keyed(), order.id(), None, |_| Ok(()));
+    let replayed = scoped.act(
+        {
+            let request = Run::fresh(order, ApproveOrder {});
+            match keyed() {
+                Some(key) => request.with_request_key(key),
+                None => request,
+            }
+        },
+        |_, _| Ok(()),
+    );
     assert!(
         matches!(replayed, Err(Error::Authz(_))),
         "purpose-bound custom grant must not replay keyed receipt: {replayed:?}"
     );
 
     let mut entered = false;
-    let fresh = scoped.act::<ApproveOrder, _>(Run::Fresh, order.id(), None, |_| {
+    let fresh = scoped.act(Run::fresh(order, ApproveOrder {}), |_, _| {
         entered = true;
         Ok(())
     });
@@ -203,10 +223,13 @@ fn purpose_bound_custom_grant_cannot_pass_action_step_up() {
         .unwrap();
     let scoped = home.session(who).unwrap().with_purpose(Some(PURPOSE));
     let mut entered = false;
-    let refused = scoped.act::<CertifyOrder, _>(Run::Fresh, order.id(), Some(&proof), |_| {
-        entered = true;
-        Ok(())
-    });
+    let refused = scoped.act(
+        Run::fresh(order, CertifyOrder {}).with_proof(&proof),
+        |_, _| {
+            entered = true;
+            Ok(())
+        },
+    );
     assert!(
         matches!(
             refused,
@@ -228,7 +251,9 @@ fn purpose_bound_custom_grant_cannot_record_escalated_manual_conflict_choice() {
     let feature = session.branches().create("price-cut").unwrap();
     session.branches().switch(feature).unwrap();
     session
-        .act::<EditOrder, _>(Run::Fresh, who, None, |w| w.set(order, Order::PRICE, 6))
+        .act(Run::fresh(who, EditOrder {}), |w, _| {
+            w.set(order, Order::PRICE, 6)
+        })
         .and_then(Acted::executed)
         .unwrap();
     session.branches().switch(MAIN).unwrap();
@@ -257,15 +282,16 @@ fn purpose_bound_custom_grant_cannot_record_escalated_manual_conflict_choice() {
 fn purpose_bound_custom_grant_cannot_read_signed_merge_published_status() {
     let home = open_vault();
     let publisher = principal(&home, "publisher", OWNER);
-    let unbound_id = home.governance().grant_id(b"unbound-merge-approve");
-    home.governance()
-        .grant(&Grant::allow(
+    let unbound_id = worth_query_host::grant_named(b"unbound-merge-approve");
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
             unbound_id,
             publisher,
             Rights::of(&[VaultAbility::Approve.ability()]),
             GrantTarget::Scope(FLOOR),
         ))
-        .unwrap();
+    })
+    .unwrap();
     let reviewer = principal(&home, "reviewer", &[OWNER, &[Ability::Approve]].concat());
 
     let pub_session = home.session(publisher).unwrap();
@@ -279,7 +305,7 @@ fn purpose_bound_custom_grant_cannot_read_signed_merge_published_status() {
     );
     pub_session.branches().switch(source).unwrap();
     pub_session
-        .act::<EditOrder, _>(Run::Fresh, publisher, None, |w| {
+        .act(Run::fresh(publisher, EditOrder {}), |w, _| {
             w.set(order, Order::PRICE, 12)
         })
         .and_then(Acted::executed)
@@ -311,8 +337,7 @@ fn purpose_bound_custom_grant_cannot_read_signed_merge_published_status() {
     ));
 
     // Revoke unbound Approve and grant it only for PURPOSE.
-    home.governance()
-        .revoke(GrantTarget::Scope(FLOOR), unbound_id)
+    home.govern(|tx| tx.revoke(GrantTarget::Scope(FLOOR), unbound_id))
         .unwrap();
     grant_for_purpose(
         &home,

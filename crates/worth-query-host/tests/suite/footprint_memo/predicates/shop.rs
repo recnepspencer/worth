@@ -1,15 +1,15 @@
 //! What the suite asks of the shop's solids, and the recipes that answer.
 use std::sync::{Arc, OnceLock};
 
-use worth_query_decl::{Answer, WorthBinaryValue, WorthQuestion};
-use worth_query_host::{Cursor, Diagnostics, HomeConfig, InlineBytes};
+use worth_query_decl::{Answer, WorthBinaryValue};
+use worth_query_host::{Cursor, Diagnostics, HomeConfig, RawBytes};
 
 use super::*;
 use crate::suite::fixture::{answered, unpacked, Interlude};
 
 /// The number a measure wants.
 #[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "shop.look")]
+#[worth(name = "shop.look")]
 #[repr(u8)]
 pub enum Look {
     /// The heights of the solids in the region, added up.
@@ -22,7 +22,7 @@ pub enum Look {
     /// held between them.
     Turned = 4,
     /// The first low height after a cursor, under this ceiling.
-    After(InlineBytes, i64) = 5,
+    After(RawBytes, i64) = 5,
     /// The heights up to nine as digits, all at once.
     Digits = 6,
     /// How many of these show their height.
@@ -37,18 +37,16 @@ pub enum Look {
     Strict(EntityRef<Solid>) = 11,
     Constant(u64) = 12,
     /// The answer to this packed measuring.
-    Through(InlineBytes) = 13,
+    Through(RawBytes) = 13,
 }
 
 /// The tag tells equal questions apart.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "shop.measuring")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "shop.measuring")]
 pub struct Measuring {
     pub look: Look,
     pub tag: u8,
 }
-
-impl WorthQuestion for Measuring {}
 
 impl Look {
     pub(super) fn tagged(self, tag: u8) -> Measuring {
@@ -63,25 +61,23 @@ impl From<Look> for Measuring {
 }
 
 /// How an appraisal goes.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "shop.appraising")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "shop.appraising")]
 #[repr(u8)]
 pub enum Appraising {
     /// These packed measurings, added up.
-    Sum(Vec<InlineBytes>, u8) = 1,
+    Sum(Vec<RawBytes>, u8) = 1,
     /// One more than this packed appraisal. It is held once it was given it.
-    Under(InlineBytes) = 2,
+    Under(RawBytes) = 2,
     /// Declined for this reason after so many packed measurings.
-    Declined(u32, Vec<InlineBytes>) = 3,
+    Declined(u32, Vec<RawBytes>) = 3,
     /// Declined where this solid is not shown, and one where it is.
     Shown(EntityRef<Solid>) = 4,
     /// Declined once this solid was found and the recipe was held.
     Found(EntityRef<Solid>) = 5,
     /// Declined where this packed measuring ends in any refusal.
-    Unless(InlineBytes) = 6,
+    Unless(RawBytes) = 6,
 }
-
-impl WorthQuestion for Appraising {}
 
 /// Installed into a home for the test that opens it.
 #[derive(Clone, Default)]
@@ -117,7 +113,7 @@ pub(super) fn watched(disk: &RamDisk, config: HomeConfig) -> (Home<Shop>, Watch)
     (home, watch)
 }
 
-fn region() -> IndexProbe {
+pub(super) fn region() -> IndexProbe {
     IndexProbe::overlapping(SpatialBox::new([0.; 3], [1., 1., 0.4]).unwrap()).unwrap()
 }
 
@@ -222,8 +218,8 @@ fn appraise(
     hold: &Interlude,
 ) -> Result<u64, Demanded<TurnedDown>> {
     let declined = |code| Demanded::Refused(TurnedDown::Because { code });
-    let measured = |asked: &InlineBytes| Ok(answered(r.ask::<Measure>(&unpacked(asked))?));
-    let sum = |asked: &[InlineBytes]| {
+    let measured = |asked: &RawBytes| Ok(answered(r.ask::<Measure>(&unpacked(asked))?));
+    let sum = |asked: &[RawBytes]| {
         (asked.iter()).try_fold(0, |sum, asked| Ok::<_, Demanded<_>>(sum + measured(asked)?))
     };
     match asked {

@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_host::SnapshotRead;
 pub(super) struct World {
     pub(super) home: Home<Shipping>,
     pub(super) s: Session<Shipping>,
@@ -21,7 +22,7 @@ pub(super) fn start_with(home: Home<Shipping>, mode: u64) -> World {
     let who = principal(&home, "packer", OWNER);
     let s = home.session(who).unwrap();
     let ((owner, order, manifest), _) = s
-        .act::<Ship, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Ship {}), |d, _| {
             let owner = d.insert(Account { code: 1 })?;
             let order = d.insert(Order {
                 account: owner,
@@ -59,7 +60,7 @@ pub(super) fn packages(s: &Session<Shipping>) -> Vec<EntityRef<Package>> {
 impl World {
     pub(super) fn mode(&self, mode: u64) -> Result<(), Error> {
         self.s
-            .act::<Ship, _>(Run::Fresh, self.s.principal(), None, |d| {
+            .act(Run::fresh(self.s.principal(), Ship {}), |d, _| {
                 d.set(self.order, Order::MODE, mode)
             })
             .and_then(Acted::executed)

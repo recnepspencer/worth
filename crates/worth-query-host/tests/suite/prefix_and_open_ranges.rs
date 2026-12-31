@@ -8,18 +8,18 @@
 use std::collections::BTreeSet;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthQuery,
-    WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityId, RebacPolicy, WorthAction,
+    WorthEntity, WorthQuery,
 };
 use worth_query_host::{
-    Acted, EntityId, Home, HomeConfig, QueryPage, QueryPlan, RamDisk, RamMedia, Run, Session,
+    Acted, Home, HomeConfig, QueryPage, QueryPlan, RamDisk, RamMedia, Run, Session, SnapshotRead,
 };
 
 use super::fixture::{clock, principal, text, EDITOR, HOME, VIEWER};
 
 /// Every value twice: in an indexed field and in an unindexed copy.
-#[derive(WorthSchema)]
-#[worth(entity = "lex.word")]
+#[derive(WorthEntity)]
+#[worth(name = "lex.word")]
 pub struct Word {
     pub keyed: BoundedString<16>,
     pub plain: BoundedString<16>,
@@ -32,19 +32,19 @@ pub struct Word {
 }
 
 #[derive(worth_query_decl::WorthManagedIndex)]
-#[worth(index = "lex.by_keyed", on = Word, ordered(keyed))]
+#[worth(name = "lex.by_keyed", on = Word, ordered(keyed))]
 pub struct ByKeyed;
 
 #[derive(worth_query_decl::WorthManagedIndex)]
-#[worth(index = "lex.by_rank", on = Word, ordered(rank))]
+#[worth(name = "lex.by_rank", on = Word, ordered(rank))]
 pub struct ByRank;
 
 #[derive(worth_query_decl::WorthManagedIndex)]
-#[worth(index = "lex.by_hidden", on = Word, ordered(hidden))]
+#[worth(name = "lex.by_hidden", on = Word, ordered(hidden))]
 pub struct ByHidden;
 
 #[derive(worth_query_decl::WorthManagedIndex)]
-#[worth(index = "lex.by_hidden_rank", on = Word, ordered(hidden_rank))]
+#[worth(name = "lex.by_hidden_rank", on = Word, ordered(hidden_rank))]
 pub struct ByHiddenRank;
 
 /// Declares a query of `Word` with one parameter of type `$ty` comparing
@@ -52,7 +52,7 @@ pub struct ByHiddenRank;
 macro_rules! word_query {
     ($ident:ident, $name:literal, $on:ident, $cmp:literal, $ty:ty) => {
         #[derive(WorthQuery)]
-        #[worth(query = $name, from = Word, ability = Read, limit = 500)]
+        #[worth(name = $name, from = Word, ability = Read, limit = 500)]
         pub struct $ident {
             #[worth(on = $on, cmp = $cmp)]
             pub operand: $ty,
@@ -95,7 +95,7 @@ mod membership;
 use membership::Ranks;
 
 #[derive(WorthAction)]
-#[worth(action = "lex.write", writes(Word))]
+#[worth(name = "lex.write", writes(Word))]
 pub struct WriteWords {}
 
 worth_program! {
@@ -148,7 +148,7 @@ fn lexicon() -> (Home<Lexicon>, Session<Lexicon>, Session<Lexicon>) {
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let rows = TEXTS.iter().zip(RANKS.iter().cycle());
     editor
-        .act::<WriteWords, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), WriteWords {}), |w, _| {
             for (word, rank) in rows.clone() {
                 w.insert(Word {
                     keyed: text(word),
@@ -177,7 +177,9 @@ fn lexicon() -> (Home<Lexicon>, Session<Lexicon>, Session<Lexicon>) {
             w.insert(row).map(drop)
         };
         editor
-            .act::<WriteWords, _>(Run::Fresh, editor.principal(), None, row)
+            .act(Run::fresh(editor.principal(), WriteWords {}), |draft, _| {
+                row(draft)
+            })
             .and_then(Acted::executed)
             .unwrap();
     }
@@ -353,7 +355,7 @@ fn a_prefix_answer_follows_edits_across_its_boundary() {
     let moved = *before.iter().next().unwrap();
     let id = worth_query_decl::EntityRef::<Word>::new(moved).unwrap();
     editor
-        .act::<WriteWords, _>(Run::Fresh, moved, None, |w| {
+        .act(Run::fresh(moved, WriteWords {}), |w, _| {
             w.set(id, Word::KEYED, text("b"))?;
             w.set(id, Word::PLAIN, text("b"))
         })

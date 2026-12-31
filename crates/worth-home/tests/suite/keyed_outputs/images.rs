@@ -17,7 +17,7 @@ fn images() -> Home {
         if !switched {
             fields.push((EXTRA, vec![Value::UInt(7)]));
         }
-        reads.emit(LINE, InlineBytes::default(), fields)?;
+        reads.emit(LINE, RawBytes::default(), fields)?;
         Ok(DerivedOutput::Absent)
     })
     .emits(LINE);
@@ -59,7 +59,7 @@ fn exclusive_lines(broken: bool) -> (Home, worth_id::BranchId) {
             if reads.get(order, FLAG)?.as_deref() == Some(&[Value::UInt(1)]) {
                 fields.push((OTHER, vec![Value::UInt(2)]));
             }
-            reads.emit(LINE, InlineBytes::default(), fields)?;
+            reads.emit(LINE, RawBytes::default(), fields)?;
         }
         Ok(DerivedOutput::Absent)
     })
@@ -149,7 +149,7 @@ fn an_earlier_hidden_breach_cannot_mask_a_visible_breach() {
             if reads.get(order, FLAG)?.is_some() {
                 fields.push((second, vec![Value::UInt(2)]));
             }
-            reads.emit(table, InlineBytes::default(), fields)?;
+            reads.emit(table, RawBytes::default(), fields)?;
         }
         Ok(DerivedOutput::Absent)
     })

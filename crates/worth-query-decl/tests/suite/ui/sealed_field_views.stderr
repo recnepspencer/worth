@@ -28,7 +28,7 @@ note: required by a bound in `worth_query_decl::WorthEntity::View`
 error[E0277]: `SecretEnvelope` has no row view
   --> tests/suite/ui/sealed_field_views.rs:14:10
    |
-14 | #[derive(WorthSchema)]
+14 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ not viewable
    |
    = help: within `SafeView`, the trait `Shown<true>` is not implemented for `SecretEnvelope`
@@ -48,7 +48,7 @@ note: required because it appears within the type `SafeView`
    |            ^^^^
 note: required by an implicit `Sized` bound in `Result`
   --> $RUST/core/src/result.rs
-   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `SecretEnvelope` has no row view
   --> tests/suite/ui/sealed_field_views.rs:17:14
@@ -76,7 +76,7 @@ error[E0080]: evaluation panicked: a secret field is sealed already; remove `sen
 error[E0277]: `?` couldn't convert the error: `SecretEnvelope: Shown<true>` is not satisfied
   --> tests/suite/ui/sealed_field_views.rs:14:20
    |
-14 | #[derive(WorthSchema)]
+14 | #[derive(WorthEntity)]
    |          ----------^
    |          |         |
    |          |         not viewable
@@ -97,12 +97,12 @@ note: required because it appears within the type `SafeView`
    |
 16 | pub struct Safe {
    |            ^^^^
-   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `SecretEnvelope` has no row view
   --> tests/suite/ui/sealed_field_views.rs:14:10
    |
-14 | #[derive(WorthSchema)]
+14 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ not viewable
    |
    = help: the trait `Shown<true>` is not implemented for `SecretEnvelope`
@@ -115,4 +115,4 @@ help: the following other types implement trait `Shown<SECRET>`
 ...
    | impl<T: FieldType + WorthBinaryValue> Shown<true> for Option<SecretField<T>> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Option<SecretField<T>>`
-   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)

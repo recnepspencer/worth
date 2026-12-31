@@ -12,9 +12,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dst_court::{Matrix, Rng, Trace};
+use worth_query_decl::{Ability, BranchProtection, EntityId, Rights, Timestamp};
 use worth_query_host::{
-    Ability, Acted, Approval, BranchProtection, EntityId, Error, Grant, GrantTarget, Home, RamDisk,
-    Rights, Run, Session, Timestamp, MAIN,
+    Acted, Approval, Error, Grant, GrantTarget, Home, RamDisk, Run, Session, MAIN,
 };
 
 use super::super::governed_home::{
@@ -175,7 +175,7 @@ impl Proposal {
         let author = home.session(admin).expect("a session");
         author.branches().switch(feature).expect("switches");
         author
-            .act::<Edit, _>(Run::Fresh, author.principal(), None, |w| {
+            .act(Run::fresh(author.principal(), Edit {}), |w, _| {
                 w.in_scope(OPEN).insert(Item { amount: 5, cost: 5 })
             })
             .and_then(Acted::executed)
@@ -205,7 +205,6 @@ impl Proposal {
 
     /// The delegation chain: each link attenuates its parent exactly.
     fn delegate(&mut self, depth: usize) {
-        let governance = self.home().governance();
         let lapses = Timestamp::from_unix_micros(START + 5_000_000);
         let approve = Rights::of(&[Ability::Approve]);
         let (mut parent, mut chain) = (None, Vec::new());
@@ -214,7 +213,7 @@ impl Proposal {
             enter(self.home(), who, MAIN);
             enter(self.home(), who, self.feature);
             reads_the_feature(self.home(), who, &format!("delegate {level} reads"));
-            let id = governance.grant_id(format!("approve {level}").as_bytes());
+            let id = worth_query_host::grant_named(format!("approve {level}").as_bytes());
             let mut grant =
                 Grant::allow(id, who, approve, GrantTarget::Branch(MAIN)).expiring_at(lapses);
             if level < depth {
@@ -223,7 +222,10 @@ impl Proposal {
             if let Some(parent) = parent {
                 grant = grant.delegated_from(parent);
             }
-            governance.grant(&grant).expect("delegates");
+            self.home()
+                .govern(|tx| tx.grant(&grant))
+                .map(|_| ())
+                .expect("delegates");
             chain.push((who, id));
             parent = Some(id);
         }
@@ -243,8 +245,9 @@ impl Proposal {
             Lapse::Standing => {}
             Lapse::Revoked { level } => {
                 let (_, grant) = self.chain[level];
-                (self.home().governance())
-                    .revoke(GrantTarget::Branch(MAIN), grant)
+                self.home()
+                    .govern(|tx| tx.revoke(GrantTarget::Branch(MAIN), grant))
+                    .map(|_| ())
                     .expect("revokes");
             }
             Lapse::Expired { crash } => {
@@ -262,7 +265,7 @@ impl Proposal {
             Lapse::Moved => {
                 let main = self.on(self.admin);
                 main.branches().switch(MAIN).expect("switches");
-                main.act::<Edit, _>(Run::Fresh, main.principal(), None, |w| {
+                main.act(Run::fresh(main.principal(), Edit {}), |w, _| {
                     w.in_scope(OPEN).insert(Item { amount: 6, cost: 6 })
                 })
                 .and_then(Acted::executed)

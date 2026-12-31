@@ -18,7 +18,8 @@ use super::access::{IndexListing, ListedOrder, Narrowing, QueryAccess, QueryBoun
 use super::bounds::{on_field, FieldRanges, Ranges};
 use crate::filter::ExpressionFilter;
 use crate::{
-    CompareOp, EntityDecl, Error, FieldDecl, IndexDecl, IndexKind, ParamOp, QueryDecl, QueryParam,
+    decl::EntityDecl, decl::IndexDecl, decl::IndexKind, decl::ParamOp, decl::QueryDecl,
+    decl::QueryParam, row::FieldDecl, Comparison, Error,
 };
 
 /// One ordered tree: the leading field of an index alone, or its whole key.
@@ -33,7 +34,7 @@ struct Tree {
 #[derive(Clone, Debug)]
 pub struct QueryAccessPlan {
     params: Vec<(usize, ParamOp)>,
-    constants: Vec<(usize, CompareOp, Value)>,
+    constants: Vec<(usize, Comparison, Value)>,
     order: Vec<(usize, SortDirection)>,
     /// The fields that may bound rows: open, and stored as one value.
     bounding: Vec<bool>,
@@ -106,7 +107,7 @@ impl QueryAccessPlan {
     /// The one choice for a call with `params`, in declaration order. An
     /// omitted parameter bounds nothing.
     pub fn bind(&self, params: &[QueryParam]) -> QueryAccess {
-        let mut keyed: BTreeMap<usize, Vec<(CompareOp, QueryParam)>> = BTreeMap::new();
+        let mut keyed: BTreeMap<usize, Vec<(Comparison, QueryParam)>> = BTreeMap::new();
         let mut windows = Vec::new();
         for (&(field, op), value) in self.params.iter().zip(params) {
             match (op, value) {
@@ -115,7 +116,7 @@ impl QueryAccessPlan {
                     keyed.entry(field).or_default().push((op, value.clone()));
                 }
                 (ParamOp::Member, value) => {
-                    let member = (CompareOp::Eq, value.clone());
+                    let member = (Comparison::Eq, value.clone());
                     keyed.entry(field).or_default().push(member);
                 }
                 (ParamOp::Overlaps { partition }, QueryParam::Scalar(Some(window))) => {
@@ -284,7 +285,7 @@ impl QueryAccessPlan {
                 let param = self.held.get(*key) == Some(&true)
                     && self.params.iter().any(|(field, op)| {
                         let bounds = match op {
-                            ParamOp::Compare(op) => *op != CompareOp::Ne,
+                            ParamOp::Compare(op) => *op != Comparison::Ne,
                             ParamOp::Member => true,
                             ParamOp::Overlaps { .. } => false,
                         };
@@ -301,11 +302,11 @@ impl QueryAccessPlan {
                 // The index answers within one partition, so every call must
                 // leave exactly one: a membership may name several.
                 && partition.is_none_or(|key| {
-                    let fixed = |(field, op, value): &(usize, CompareOp, Value)| {
-                        *field == key && *op == CompareOp::Eq && value.kind().is_ordered()
+                    let fixed = |(field, op, value): &(usize, Comparison, Value)| {
+                        *field == key && *op == Comparison::Eq && value.kind().is_ordered()
                     };
                     self.constants.iter().any(fixed)
-                        || held(&key) && declared(key, ParamOp::Compare(CompareOp::Eq))
+                        || held(&key) && declared(key, ParamOp::Compare(Comparison::Eq))
                 })
         })
     }

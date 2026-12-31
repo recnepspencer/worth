@@ -3,7 +3,7 @@ use worth_query_decl::{
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "summary.sample", version = 1)]
+#[worth(name = "summary.sample", version = 1)]
 struct Sample<const N: usize, const WIDTH: usize, const OP: u8>(Option<u8>);
 
 impl<const N: usize, const WIDTH: usize, const OP: u8> WorthSummary for Sample<N, WIDTH, OP> {
@@ -52,7 +52,9 @@ fn admission_checks_both_identities_triples_and_bounds() {
 
 #[test]
 fn reader_fold_passes_an_unweighted_child_through_unchanged() {
-    use worth_query_decl::{FoldDisclosure, FoldLaw, FoldMode, FoldTypes};
+    use worth_query_decl::{
+        lowering::FoldDisclosure, lowering::FoldMode, lowering::FoldTypes, FoldLaw,
+    };
     struct Inventory;
     impl FoldTypes for Inventory {
         type Node = i64;

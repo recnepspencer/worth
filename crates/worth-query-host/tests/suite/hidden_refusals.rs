@@ -3,17 +3,17 @@
 //! which output refused, why, or what else had failed beside it.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthAction,
-    WorthProducer, WorthSchema,
+    worth_program, Ability, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy,
+    WorthAction, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
-    Ability, Acted, CancellationSource, Error, Home, RamDisk, RamMedia, Run, Session,
+    Acted, CancellationSource, Error, Home, RamDisk, RamMedia, Run, Session, SnapshotRead,
 };
 
 use super::fixture::{budget, config, principal, OWNER};
 
-#[derive(WorthSchema)]
-#[worth(entity = "mill.casting")]
+#[derive(WorthEntity)]
+#[worth(name = "mill.casting")]
 pub struct Casting {
     pub size: i64,
     #[worth(sensitive)]
@@ -21,7 +21,7 @@ pub struct Casting {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "mill.unquoted")]
+#[worth(name = "mill.unquoted")]
 pub enum Unquoted {
     #[worth(say = "nothing of size 0 is worth {cost}")]
     Loss { cost: i64 },
@@ -30,7 +30,7 @@ pub enum Unquoted {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "mill.unlabelled")]
+#[worth(name = "mill.unlabelled")]
 pub enum Unlabelled {
     #[worth(say = "no quote")]
     NoQuote,
@@ -38,7 +38,7 @@ pub enum Unlabelled {
 
 #[derive(WorthProducer)]
 #[worth(
-    producer = "mill.quote", subject = Casting, output = i64, refusal = Unquoted,
+    name = "mill.quote", subject = Casting, output = i64, refusal = Unquoted,
     reads(Casting::{SIZE, COST})
 )]
 pub struct Quote;
@@ -46,12 +46,12 @@ pub struct Quote;
 /// Prints the quote, and speaks for itself when there is none.
 #[derive(WorthProducer)]
 #[worth(
-    producer = "mill.label", subject = Casting, output = i64, refusal = Unlabelled, uses(Quote)
+    name = "mill.label", subject = Casting, output = i64, refusal = Unlabelled, uses(Quote)
 )]
 pub struct Label;
 
 #[derive(WorthAction)]
-#[worth(action = "mill.cast", writes(Casting))]
+#[worth(name = "mill.cast", writes(Casting))]
 pub struct Cast {}
 
 worth_program! {
@@ -72,8 +72,8 @@ struct World {
 fn world(cost: i64) -> World {
     let home = Home::<Mill>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce::<Quote>(|reads, casting| {
-            let cost = reads.field(casting, Casting::COST)?;
-            match reads.field(casting, Casting::SIZE)? {
+            let cost = reads.read_field(casting, Casting::COST)?;
+            match reads.read_field(casting, Casting::SIZE)? {
                 0 if cost > LIMIT => Err(Unquoted::TooDear { limit: LIMIT }.into()),
                 0 => Err(Unquoted::Loss { cost }.into()),
                 size => Ok(size * cost),
@@ -100,10 +100,12 @@ fn world(cost: i64) -> World {
 
 fn resize<R>(
     session: &Session<Mill>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Mill, Cast>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Mill, Cast>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     session
-        .act::<Cast, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Cast {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(answer, _)| answer)
 }
@@ -125,7 +127,7 @@ impl World {
             |d| d.set(self.casting, Casting::SIZE, 0),
             |(), preview| {
                 use worth_query_host::SnapshotRead;
-                let quote = preview.produced::<Quote>(self.casting);
+                let quote = preview.output::<Quote>(self.casting);
                 Ok(format!("{quote:?}"))
             },
         );
@@ -136,8 +138,8 @@ impl World {
             .run(|ctx| {
                 let pin = ctx.snapshot();
                 let size = pin.view(self.casting)?.size;
-                let quote = pin.produced::<Quote>(self.casting);
-                let label = pin.produced::<Label>(self.casting);
+                let quote = pin.output::<Quote>(self.casting);
+                let label = pin.output::<Label>(self.casting);
                 Ok(format!("{size} {quote:?} {label:?}"))
             });
         format!(

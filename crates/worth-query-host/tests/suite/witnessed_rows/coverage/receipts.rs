@@ -2,6 +2,7 @@
 //! its fields, are no more told to a writer who may not see it than the row is.
 use super::*;
 use worth_query_host::DerivedReport;
+use worth_query_host::SnapshotRead;
 
 /// What the writer is told of changing one inspector and adding another, and
 /// how many assignments the author then finds in the hidden review.
@@ -37,7 +38,7 @@ fn inspected(within_reach: bool, cold: bool) -> ((u8, DerivedReport), usize) {
     let own = GrantTarget::Scope(OWNERS[0]);
     grant(&home, ("writer in own", who), OWNER, own);
     let writer = home.session(who).unwrap();
-    let acted = writer.act::<Approve, _>(Run::Fresh, who, None, |d| {
+    let acted = writer.act(Run::fresh(who, Approve {}), |d, _| {
         d.set(inspector, Inspector::GRADE, 2)?;
         d.in_scope(OWNERS[0]).insert(Inspector { root, grade: 3 })
     });

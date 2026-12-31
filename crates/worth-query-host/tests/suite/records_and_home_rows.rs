@@ -3,9 +3,8 @@
 //! home entity are shared by every branch and never rewind; and a branch
 //! row keeps the home entity it names alive.
 
-use worth_query_host::{
-    Ability, Acted, DisclosedField, Error, Grant, GrantTarget, PurposeId, Rights, Run, Value, MAIN,
-};
+use worth_query_decl::{lowering::DisclosedField, Ability, PurposeId, Rights, Value};
+use worth_query_host::{Acted, Error, Grant, GrantTarget, Run, SnapshotRead, MAIN};
 
 use super::fixture::{
     editor_home, entrant, part, principal, text, Drafted, Edit, Order, Released, Supplier, Unit,
@@ -16,7 +15,7 @@ use super::fixture::{
 fn an_aspect_record_is_exclusive_with_its_group_and_disclosed_like_its_row() {
     let (home, editor) = editor_home();
     let (bolt, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             let bolt = w.insert(part("bolt", 1, 1))?;
             w.attach(bolt, Drafted { by: text("ada") })?;
             Ok(bolt)
@@ -31,7 +30,7 @@ fn an_aspect_record_is_exclusive_with_its_group_and_disclosed_like_its_row() {
         .unwrap();
     assert_eq!(drafted.decode().unwrap().by, text::<16>("ada"));
     let both = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.attach(bolt, Released { lot: 9 })
         })
         .and_then(Acted::executed);
@@ -40,7 +39,7 @@ fn an_aspect_record_is_exclusive_with_its_group_and_disclosed_like_its_row() {
         "drafted and released are one_of the stage group"
     );
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.detach::<Drafted>(bolt)?;
             w.attach(bolt, Released { lot: 9 })
         })
@@ -77,7 +76,7 @@ fn a_keyed_home_record_is_shared_by_every_branch_and_never_rewinds() {
         supplier: Some(text("acme")),
     };
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.put_record(unit(1000))
         })
         .and_then(Acted::executed)
@@ -85,11 +84,11 @@ fn a_keyed_home_record_is_shared_by_every_branch_and_never_rewinds() {
     let side = editor.branches().create("side").unwrap();
     editor.branches().switch(side).unwrap();
     assert!(editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| w
             .put_record(unit(1001)))
         .is_err());
     let live = home.session(editor.principal()).unwrap();
-    live.act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+    live.act(Run::fresh(editor.principal(), Edit {}), |w, _| {
         w.put_record(unit(1001))
     })
     .and_then(Acted::executed)
@@ -116,13 +115,13 @@ fn a_keyed_home_record_is_shared_by_every_branch_and_never_rewinds() {
     let seen = viewer.record::<Unit>(&key).unwrap().unwrap();
     assert_eq!(seen.field(Unit::SUPPLIER), Some(&DisclosedField::Withheld));
     let written = viewer
-        .act::<Edit, _>(Run::Fresh, viewer.principal(), None, |w| {
+        .act(Run::fresh(viewer.principal(), Edit {}), |w, _| {
             w.put_record(unit(1))
         })
         .and_then(Acted::executed);
     assert!(matches!(written, Err(Error::Authz(_))), "{written:?}");
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.delete_record::<Unit>(&key)
         })
         .and_then(Acted::executed)
@@ -134,7 +133,7 @@ fn a_keyed_home_record_is_shared_by_every_branch_and_never_rewinds() {
 fn a_home_entity_lives_while_a_branch_row_references_it() {
     let (_home, editor) = editor_home();
     let ((acme, order), _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             let acme = w.insert_home(Supplier { name: text("acme") })?;
             Ok((acme, w.insert(Order { supplier: acme })?))
         })
@@ -145,17 +144,19 @@ fn a_home_entity_lives_while_a_branch_row_references_it() {
         text::<32>("acme")
     );
     let early = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.delete_home(acme)
         })
         .and_then(Acted::executed);
     assert!(early.is_err(), "an order still names the supplier");
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(order))
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
+            w.delete(order)
+        })
         .and_then(Acted::executed)
         .unwrap();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.delete_home(acme)
         })
         .and_then(Acted::executed)
@@ -164,7 +165,7 @@ fn a_home_entity_lives_while_a_branch_row_references_it() {
     assert!(matches!(gone, Err(Error::NotFound(_))), "{gone:?}");
     let gesture = editor.begin_gesture().unwrap();
     let speculative = gesture
-        .act::<Edit, _>(Run::Fresh, gesture.principal(), None, |w| {
+        .act(Run::fresh(gesture.principal(), Edit {}), |w, _| {
             w.insert_home(Supplier {
                 name: text("draft"),
             })
@@ -182,7 +183,7 @@ fn a_home_entity_lives_while_a_branch_row_references_it() {
 fn a_home_record_is_read_only_by_a_principal_that_may_enter_the_branch() {
     let (home, editor) = editor_home();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.put_record(Unit {
                 code: text("mm"),
                 per_metre: 1000,
@@ -192,12 +193,13 @@ fn a_home_record_is_read_only_by_a_principal_that_may_enter_the_branch() {
         .and_then(Acted::executed)
         .unwrap();
     // Read on main without entering it reads no record.
-    let governance = home.governance();
-    let outsider = governance.register_principal(b"outsider").unwrap();
-    let id = governance.grant_id(b"outsider@main");
+    let outsider = home
+        .govern(|tx| tx.set_principal(b"outsider", true))
+        .unwrap()
+        .0;
+    let id = worth_query_host::grant_named(b"outsider@main");
     let read = Rights::of(&[Ability::Read]);
-    governance
-        .grant(&Grant::allow(id, outsider, read, GrantTarget::Branch(MAIN)))
+    home.govern(|tx| tx.grant(&Grant::allow(id, outsider, read, GrantTarget::Branch(MAIN))))
         .unwrap();
     let key = [Value::text("mm")];
     let refused = home
@@ -217,14 +219,13 @@ fn a_write_allowed_only_for_a_purpose_puts_no_home_record() {
     let (home, editor) = editor_home();
     let audit = PurposeId::new(4);
     let clerk = entrant(&home, "clerk");
-    let governance = home.governance();
-    let id = governance.grant_id(b"clerk writes for audit");
+    let id = worth_query_host::grant_named(b"clerk writes for audit");
     let write = Rights::of(&[Ability::Write]);
     let bound = Grant::allow(id, clerk, write, GrantTarget::Branch(MAIN)).for_purpose(audit);
-    governance.grant(&bound).unwrap();
+    home.govern(|tx| tx.grant(&bound)).unwrap();
     let auditing = home.session(clerk).unwrap().with_purpose(Some(audit));
     let refused = auditing
-        .act::<Edit, _>(Run::Fresh, auditing.principal(), None, |w| {
+        .act(Run::fresh(auditing.principal(), Edit {}), |w, _| {
             w.put_record(Unit {
                 code: text("mm"),
                 per_metre: 1000,

@@ -8,10 +8,9 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, Disclosed, EntityRef, Rights, Timestamp};
 use worth_query_host::{
-    Ability, Acted, Disclosed, Error, Grant, GrantTarget, Home, ManualClock, Rights, Run, Session,
-    Timestamp,
+    Acted, Error, Grant, GrantTarget, Home, ManualClock, Run, Session, SnapshotRead,
 };
 
 use super::fixture::{
@@ -23,7 +22,7 @@ use super::fixture::{
 fn analyst_world(parts: usize) -> (Home<Cad>, Session<Cad>, Session<Cad>, Vec<EntityRef<Part>>) {
     let (home, editor) = editor_home();
     let (ids, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             (0..parts)
                 .map(|i| w.insert(part(&format!("p{i}"), i as i64, 1)))
                 .collect::<Result<Vec<_>, _>>()
@@ -47,9 +46,8 @@ fn revoke(home: &Home<Cad>, label: &str) {
 }
 
 fn revoke_on(home: &Home<Cad>, label: &str, target: GrantTarget) {
-    let governance = home.governance();
-    let id = governance.grant_id(label.as_bytes());
-    governance.revoke(target, id).unwrap();
+    let id = worth_query_host::grant_named(label.as_bytes());
+    home.govern(|tx| tx.revoke(target, id)).unwrap();
 }
 
 #[test]
@@ -80,13 +78,15 @@ fn a_snapshot_pinned_before_a_revocation_withholds_every_revoked_sensitive_field
 fn a_snapshot_pinned_before_a_revocation_answers_a_revoked_row_exactly_as_an_absent_one() {
     let (home, editor, analyst, ids) = analyst_world(1);
     let (ghost, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("ghost", 9, 9))
         })
         .and_then(Acted::executed)
         .unwrap();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(ghost))
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
+            w.delete(ghost)
+        })
         .and_then(Acted::executed)
         .unwrap();
     let pinned = analyst.pin().unwrap();
@@ -117,7 +117,7 @@ fn unrelated_commits_leave_the_disclosure_fingerprint_byte_identical() {
     let before = pinned.disclosure_fingerprint().unwrap();
     for i in 0..5 {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.insert(part(&format!("late{i}"), i, i))
             })
             .and_then(Acted::executed)
@@ -175,17 +175,17 @@ fn a_lapsing_grant_window_moves_the_fingerprint_and_reaches_a_pinned_snapshot() 
     );
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let (bolt, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 1, 1))
         })
         .and_then(Acted::executed)
         .unwrap();
-    let temp = home.governance().register_principal(b"temp").unwrap();
+    let temp = home.govern(|tx| tx.set_principal(b"temp", true)).unwrap().0;
     let lapse = Timestamp::from_unix_micros(11_000_000);
-    let id = home.governance().grant_id(b"temp");
+    let id = worth_query_host::grant_named(b"temp");
     let rights = Rights::of(&[Ability::Read]);
     let window = Grant::allow(id, temp, rights, GrantTarget::Scope(SCOPE)).expiring_at(lapse);
-    home.governance().grant(&window).unwrap();
+    home.govern(|tx| tx.grant(&window)).unwrap();
     grant(
         &home,
         ("temp@main", temp),
@@ -223,7 +223,7 @@ fn revoking_enter_closes_snapshots_and_change_streams_already_open() {
         GrantTarget::Branch(worth_query_host::MAIN),
     );
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("late", 1, 1))
         })
         .and_then(Acted::executed)
@@ -257,14 +257,17 @@ fn revoking_enter_refuses_a_poll_with_nothing_new_to_deliver() {
 fn revoking_enter_refuses_a_poll_of_a_stream_that_lagged() {
     let home = open_on(
         worth_query_host::RamMedia::new(&worth_query_host::RamDisk::new()),
-        super::fixture::config().live_capacity(NonZeroUsize::MIN),
+        super::fixture::config().delivery(worth_query_host::DeliveryPolicy {
+            live_capacity: NonZeroUsize::MIN,
+            ..Default::default()
+        }),
     );
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let analyst = home.session(principal(&home, "analyst", VIEWER)).unwrap();
     let mut stream = analyst.changes().unwrap();
     for name in ["bolt", "nut"] {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.insert(part(name, 1, 1))
             })
             .and_then(Acted::executed)

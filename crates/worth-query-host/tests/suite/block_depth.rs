@@ -5,17 +5,18 @@ use std::io::Read;
 use std::path::Path;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, EntityRef, RebacPolicy, Scope, ScopeRows,
-    Violation, WorthAction, WorthInvariant, WorthNameRole, WorthNamingScheme, WorthSchema,
+    worth_program, BranchAuthorization, ChangedKey, EntityId, EntityRef, RebacPolicy, Scope,
+    ScopeRows, Violation, WorthAction, WorthEntity, WorthInvariant, WorthNameRole,
+    WorthNamingScheme,
 };
 use worth_query_host::{
-    Acted, EntityId, Error, FsMedia, Home, NameSelection, ResolvedName, Run, Session, MAIN,
+    Acted, Error, FsMedia, Home, NameSelection, ResolvedName, Run, Session, SnapshotRead, MAIN,
 };
 
 use super::fixture::{config, directory, principal, refused_by, PlanPart, EDITOR};
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.block", owned_by = PlanPart, key = slot)]
+#[derive(WorthEntity)]
+#[worth(name = "stock.block", owned_by = PlanPart, key = slot)]
 pub struct Block {
     pub slot: u16,
     pub width: i64,
@@ -25,22 +26,22 @@ pub struct Block {
     pub volume: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.face", owned_by = Block, key = top)]
+#[derive(WorthEntity)]
+#[worth(name = "stock.face", owned_by = Block, key = top)]
 pub struct Face {
     pub top: bool,
     pub z: i64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "stock.roles")]
+#[worth(name = "stock.roles")]
 #[repr(u16)]
 pub enum Role {
     Top = 1,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "stock.faces", entity = Face, role = Role)]
+#[worth(name = "stock.faces", entity = Face, role = Role)]
 pub struct Faces;
 
 pub struct OrderedCaps;
@@ -71,7 +72,7 @@ impl WorthInvariant for OrderedCaps {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "stock.edit", writes(PlanPart, Block, Face))]
+#[worth(name = "stock.edit", writes(PlanPart, Block, Face))]
 pub struct Edit {}
 
 worth_program! {
@@ -92,7 +93,7 @@ struct Selection {
 }
 
 fn create(s: &Session<Stock>) -> Selection {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         let part = d.insert(PlanPart { released: false })?;
         let stock = NewBlock {
             slot: 1,
@@ -120,12 +121,12 @@ fn create(s: &Session<Stock>) -> Selection {
 
 impl Selection {
     fn extend(&self, s: &Session<Stock>, by: i64) -> Result<(), Error> {
-        s.act::<Edit, _>(Run::Fresh, self.block.id(), None, |d| {
+        s.act(Run::fresh(self.block, Edit {}), |d, _| {
             d.edit_ordered(
                 &[by],
                 |view, &delta| {
-                    let depth = view.field(self.block, Block::DEPTH)?.unwrap() + delta;
-                    let base = view.field(self.base, Face::Z)?.unwrap();
+                    let depth = view.read_field(self.block, Block::DEPTH)?.unwrap() + delta;
+                    let base = view.read_field(self.base, Face::Z)?.unwrap();
                     Ok((depth, base + depth))
                 },
                 |stage, (depth, z)| {
@@ -175,18 +176,16 @@ fn reopen(path: &Path, input: &mut dyn Read) {
     let s = home.session(editor).unwrap();
     selection.check(&s, 10, 8_000);
     assert_eq!(
-        s.history()
-            .redo_choices(&s.branch_head().unwrap())
+        s.redo_choices(&s.branch_head().unwrap())
             .unwrap()
             .iter()
             .map(|offer| offer.line())
             .collect::<Vec<_>>(),
         [MAIN]
     );
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     selection.check(&s, 15, 12_000);
     assert!(s
-        .history()
         .redo_choices(&s.branch_head().unwrap())
         .unwrap()
         .is_empty());
@@ -211,11 +210,10 @@ fn prepare(path: &Path) -> Vec<u8> {
     );
     assert_eq!(s.pin().unwrap().commit(), before);
     selection.check(&s, 15, 12_000);
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     selection.check(&s, 10, 8_000);
     assert_eq!(
-        s.history()
-            .redo_choices(&s.branch_head().unwrap())
+        s.redo_choices(&s.branch_head().unwrap())
             .unwrap()
             .iter()
             .map(|offer| offer.line())

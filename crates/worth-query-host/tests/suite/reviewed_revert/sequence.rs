@@ -21,7 +21,9 @@ fn run(open: impl Fn() -> Home<Cad>) {
     let s = home.session(who).unwrap();
     let other = home.session(second).unwrap();
     let row = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| d.insert(part("plate", 2, 0)))
+        .act(Run::fresh(who, Edit {}), |d, _| {
+            d.insert(part("plate", 2, 0))
+        })
         .and_then(Acted::executed)
         .unwrap()
         .0;
@@ -97,9 +99,9 @@ fn run(open: impl Fn() -> Home<Cad>) {
     assert!(b.land_revert(old).is_err());
     check!("stale");
     let shown = stage(&s, selected, row);
-    let g = home.governance();
     let scope = GrantTarget::Scope(SCOPE);
-    g.revoke(scope, g.grant_id(b"maker")).unwrap();
+    home.govern(|tx| tx.revoke(scope, worth_query_host::grant_named(b"maker")))
+        .unwrap();
     assert!(b.land_revert(shown).is_err());
     check!("revoked");
     grant(&home, ("restored", who), OWNER, scope);
@@ -136,7 +138,7 @@ fn seed_909_checks_each_prefix_across_restart() {
 
 fn image() -> (
     RamDisk,
-    worth_query_host::EntityId,
+    worth_query_decl::EntityId,
     EntityRef<Part>,
     CommitId,
     CommitId,
@@ -215,7 +217,7 @@ fn reverting_a_field_edit_after_a_move_restores_the_whole_part_to_its_original_s
         GrantTarget::Scope(other),
     );
     let selected = write(&s, row, Some(3), None);
-    s.act::<Edit, _>(Run::Fresh, row.id(), None, |d| d.move_scope(row, other))
+    s.act(Run::fresh(row, Edit {}), |d, _| d.move_scope(row, other))
         .and_then(Acted::executed)
         .unwrap();
     let moved = s.pin().unwrap();

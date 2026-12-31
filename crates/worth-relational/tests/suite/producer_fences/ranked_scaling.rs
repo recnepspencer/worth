@@ -215,7 +215,7 @@ fn ranked_emitter_boundaries_visit_only_the_closing_cut() {
         let owner = SchemaAspectId::new(52);
         let (field, posting) = DerivedDecl::rank_index(MEMBER, RANK, FieldPolicy::Open);
         let writer = DerivedDecl::tracked(WINNER, move |r, id| {
-            let key = worth_value::InlineBytes::default();
+            let key = worth_value::RawBytes::default();
             let team = r.follow(id, OWNER, 0)?.unwrap();
             r.emit(
                 emitted,
@@ -230,7 +230,7 @@ fn ranked_emitter_boundaries_visit_only_the_closing_cut() {
                 emitted,
                 key,
                 51,
-                worth_value::InlineBytes::try_new(value.to_le_bytes()).unwrap(),
+                worth_value::RawBytes::try_new(value.to_le_bytes()).unwrap(),
             )?;
             Ok(DerivedOutput::Inline(score.to_vec()))
         })

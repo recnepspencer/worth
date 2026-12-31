@@ -5,10 +5,10 @@
 
 use worth_query_decl::{
     worth_program, Ability, ApprovalRule, ApprovalTrigger, BranchAuthorization, BranchPolicyDecl,
-    QuorumExpr, RebacPolicy, WorthBranch, WorthBranchPolicy, WorthProgram,
+    EntityId, QuorumExpr, RebacPolicy, WorthBranch, WorthBranchPolicy, WorthProgram,
 };
 use worth_query_host::{
-    CursorKey, EntityId, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, RefusalKind, MAIN,
+    CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, RefusalKind, MAIN,
 };
 
 use super::fixture::{clock, principal, Doc, HOME, OWNER};
@@ -36,11 +36,11 @@ impl WorthBranchPolicy for Approved {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Ungated)]
+#[worth(name = "main", policy = Ungated)]
 pub struct OpenMain;
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Approved, forbid_direct_writes)]
+#[worth(name = "main", policy = Approved, forbid_direct_writes)]
 pub struct ClosedMain;
 
 worth_program! {
@@ -76,7 +76,7 @@ fn may_commit<P: WorthProgram>(home: &Home<P>, owner: EntityId) -> bool {
         }
     };
     decided(session.begin_gesture().and_then(|g| g.cancel()).err());
-    let undo = session.history();
+    let undo = &session;
     decided(undo.bookmark("new").err());
     decided(undo.goto_bookmark("kept").err());
     session.branches().switch(MAIN).unwrap();
@@ -99,11 +99,7 @@ fn every_door_onto_a_branch_closes_once_its_policy_asks_for_approvals() {
         let disk = RamDisk::new();
         let home = opened::<Before>(&disk);
         let owner = principal(&home, "owner", OWNER);
-        home.session(owner)
-            .unwrap()
-            .history()
-            .bookmark("kept")
-            .unwrap();
+        home.session(owner).unwrap().bookmark("kept").unwrap();
         drop(home);
         // Reopened as declared, then with the approval rule declared since.
         let may = match later {

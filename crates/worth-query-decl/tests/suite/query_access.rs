@@ -4,13 +4,14 @@
 use std::ops::Bound::{Excluded, Included};
 
 use worth_query_decl::{
-    BoundedString, CompareOp, IndexDecl, IndexKind, IndexListing, OrderDecl, ParamDecl,
-    ProgramDecl, ProgramParts, QueryAccess, QueryBound, QueryDecl, QueryParam, QuerySource,
-    SortDirection, Value, WorthEntity, WorthSchema,
+    lowering::IndexDecl, lowering::IndexKind, lowering::IndexListing, lowering::OrderDecl,
+    lowering::ParamDecl, lowering::ProgramParts, lowering::QueryAccess, lowering::QueryBound,
+    lowering::QueryDecl, lowering::QueryParam, lowering::QuerySource, BoundedString, Comparison,
+    ProgramDecl, SortDirection, Value, WorthEntity,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "access.row")]
+#[derive(WorthEntity)]
+#[worth(name = "access.row")]
 struct Row {
     status: i64,
     name: BoundedString<16>,
@@ -22,7 +23,7 @@ struct Row {
 
 const QUERY: QueryDecl = QueryDecl::new("access.query", "access.row").public();
 const OPEN: QueryDecl = QUERY.filter("status == 1");
-const NAMED: ParamDecl = ParamDecl::new("name", Row::NAME, CompareOp::StartsWith);
+const NAMED: ParamDecl = ParamDecl::new("name", Row::NAME, Comparison::StartsWith);
 
 const fn ordered(name: &'static str, fields: &'static [u16]) -> IndexDecl {
     IndexDecl::new(name, "access.row", IndexKind::Ordered { fields })
@@ -122,7 +123,7 @@ fn alternatives_are_listed_once_each_in_index_order() {
 #[test]
 fn an_index_may_serve_the_order_without_narrowing_a_call() {
     const QUERIES: &[QueryDecl] = &[QUERY
-        .params(&[ParamDecl::new("status", Row::STATUS, CompareOp::Eq)])
+        .params(&[ParamDecl::new("status", Row::STATUS, Comparison::Eq)])
         .order(&[
             OrderDecl::new(Row::RANK, SortDirection::Descending),
             OrderDecl::new(Row::NAME, SortDirection::Ascending),

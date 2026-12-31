@@ -4,29 +4,27 @@ use super::super::super::{
     fixture::{config_at, grant, principal, text, Folder, EDITOR, VIEWER},
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction,
-    WorthMultikeyIndex, WorthRelation, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, ScopeKey,
+    WorthAction, WorthEntity, WorthMultikeyIndex, WorthRelation,
 };
-use worth_query_host::{
-    Ability, Acted, Grant, GrantTarget, Home, RamDisk, RamMedia, Rights, Run, ScopeKey,
-};
+use worth_query_host::{Acted, Grant, GrantTarget, Home, RamDisk, RamMedia, Run, SnapshotRead};
 
-#[derive(WorthSchema)]
-#[worth(entity = "search.doc")]
+#[derive(WorthEntity)]
+#[worth(name = "search.doc")]
 pub struct Doc {
     pub body: BoundedString<32>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "search.filed", from = Doc, to = Folder, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "search.filed", from = Doc, to = Folder, cross_context)]
 pub struct Filed;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "search.body", on = Doc, bm25(body))]
+#[worth(name = "search.body", on = Doc, bm25(body))]
 pub struct Body;
 
 #[derive(WorthAction)]
-#[worth(action = "search.edit", writes(Doc, Folder, Filed))]
+#[worth(name = "search.edit", writes(Doc, Folder, Filed))]
 pub struct Edit {}
 
 worth_program! {
@@ -57,7 +55,7 @@ fn a_newly_hidden_match_outside_the_limit_cannot_influence_the_returned_score() 
         GrantTarget::Scope(elsewhere),
     );
     let ((a, b, folder), _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             let a = w.insert(Doc { body: text("gear") })?;
             let b = w.insert(Doc {
                 body: text("gear shaft bolt"),
@@ -70,13 +68,14 @@ fn a_newly_hidden_match_outside_the_limit_cannot_influence_the_returned_score() 
         })
         .and_then(Acted::executed)
         .unwrap();
-    let gov = home.governance();
-    gov.grant(&Grant::deny(
-        gov.grant_id(b"deny folder"),
-        reader.principal(),
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Entity(folder.id()),
-    ))
+    home.govern(|tx| {
+        tx.grant(&Grant::deny(
+            worth_query_host::grant_named(b"deny folder"),
+            reader.principal(),
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Entity(folder.id()),
+        ))
+    })
     .unwrap();
     let pin = reader.pin().unwrap();
     let score = || {
@@ -89,7 +88,7 @@ fn a_newly_hidden_match_outside_the_limit_cannot_influence_the_returned_score() 
     let both = score();
     clock.arm(1, move || {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.relate::<Filed>(b, folder)
             })
             .and_then(Acted::executed)

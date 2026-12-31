@@ -3,13 +3,13 @@
 //! scanned in key order through `KeyedRecords`.
 
 use worth_home::{keyed_record_write, PublicationWrite, RecordKey, RecordPage};
-use worth_query_decl::{Permanent, RowScope, WorthRecord};
+use worth_query_decl::{lowering::Permanent, lowering::RowScope, WorthRecord};
 use worth_relational::{keyed_record_key, RowKey, Tx};
 use worth_value::{Timestamp, Value};
 
 use super::Core;
-use crate::schema::HomeLayout;
 use crate::Error;
+use worth_query_settle::HomeLayout;
 
 /// A record that does not decode.
 pub(crate) fn corrupt(what: &'static str) -> Error {
@@ -18,13 +18,13 @@ pub(crate) fn corrupt(what: &'static str) -> Error {
 
 /// The space program keyed records of `home` live in.
 pub(crate) fn program_space(home: &HomeLayout) -> String {
-    format!("worth.record.{}", home.name)
+    format!("worth.record.{}", home.name())
 }
 
 /// The layout of record `name`, refused when its rows are volatile.
 pub(super) fn durable<'c>(core: &'c Core, name: &'static str) -> Result<&'c HomeLayout, Error> {
     let home = core.lowered.home(name)?;
-    if home.scope != RowScope::Home {
+    if home.scope() != RowScope::Home {
         return Err(Error::unsupported(name, "a volatile row is never governed"));
     }
     Ok(home)
@@ -159,7 +159,7 @@ pub(crate) fn governance_record_write<R: WorthRecord<Expiry = Permanent>>(
             let (actual_key, fields) = record
                 .into_slots()
                 .map_err(Error::from)
-                .and_then(|slots| home.keyed(slots))
+                .and_then(|slots| home.keyed(slots).map_err(Error::from))
                 .and_then(|(key, fields)| Ok((home.key_bytes(&key)?, fields)))
                 .map_err(|_| worth_relational::Error::Corrupt("governance record encode"))?;
             if actual_key != expected_key {
@@ -205,7 +205,7 @@ impl<P: worth_query_decl::WorthProgram> super::GovernanceTx<'_, P> {
     /// Already spent or collected tickets have no custody to release.
     pub fn release_finished_upload(
         &mut self,
-        owner: crate::PrincipalId,
+        owner: worth_query_decl::EntityId,
         id: crate::StagedBlobId,
     ) -> Result<(), Error> {
         Ok(self.tx.release_finished_upload(owner, id)?)

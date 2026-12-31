@@ -5,31 +5,17 @@
 
 use worth_authz::FieldPolicy;
 use worth_query_decl::{
-    Declares, Entity, EntityRef, FieldRef, FieldType, WorthEntity, WritableField, WritesField,
+    lowering::SecretSlot, lowering::WritableField, lowering::WritesField, Declares, Entity,
+    EntityRef, FieldRef, WorthEntity,
 };
 use worth_value::{
-    rotate_secret, seal_secret, KeyProvider, KeyVersion, KmsScope, SecretBinding, SecretField,
-    SecretInput, Value, WorthBinaryValue,
+    rotate_secret, seal_secret, KeyProvider, KeyVersion, KmsScope, SecretBinding, SecretInput,
+    Value,
 };
-use zeroize::Zeroize;
 
 use super::Draft;
 use crate::home::Core;
 use crate::Error;
-
-/// A declared secret field type and the plaintext it seals.
-// v2-guard: law-trait
-pub trait SecretSlot: FieldType {
-    type Plain: WorthBinaryValue + Zeroize;
-}
-
-impl<T: FieldType + WorthBinaryValue + Zeroize> SecretSlot for SecretField<T> {
-    type Plain = T;
-}
-
-impl<T: FieldType + WorthBinaryValue + Zeroize> SecretSlot for Option<SecretField<T>> {
-    type Plain = T;
-}
 
 /// The binding secret `field` of `id` is sealed under in `core`'s home;
 /// refused unless the field is declared secret.

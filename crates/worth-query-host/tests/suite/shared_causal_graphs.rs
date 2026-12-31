@@ -7,19 +7,18 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
-    WorthSchema,
+    worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
+    WorthProducer,
 };
 use worth_query_host::{
-    Ability, Acted, CausalBudget, GrantTarget, Home, PinnedSnapshot, RamDisk, RamMedia, Run,
-    Session,
+    Acted, CausalBudget, GrantTarget, Home, PinnedSnapshot, RamDisk, RamMedia, Run, Session,
 };
 
 use super::fixture::{config, grant, principal, OWNER, SCOPE, VIEWER};
 
 /// A plate whose folded width is open and whose price is sensitive.
-#[derive(WorthSchema)]
-#[worth(entity = "press.plate")]
+#[derive(WorthEntity)]
+#[worth(name = "press.plate")]
 pub struct Plate {
     pub width: i64,
     #[worth(derived = "width + 2")]
@@ -30,18 +29,18 @@ pub struct Plate {
 
 /// Disclosed through its plate, so relation edges decide what is read and
 /// every read of a pin collects its own evidence.
-#[derive(WorthSchema)]
-#[worth(entity = "press.hole", disclosed_with = Plate)]
+#[derive(WorthEntity)]
+#[worth(name = "press.hole", disclosed_with = Plate)]
 pub struct Hole {
     pub plate: EntityRef<Plate>,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "press.weigh", subject = Plate, output = u64, reads(Plate::WIDTH))]
+#[worth(name = "press.weigh", subject = Plate, output = u64, reads(Plate::WIDTH))]
 pub struct Weigh;
 
 #[derive(WorthAction)]
-#[worth(action = "press.edit", writes(Plate, Hole))]
+#[worth(name = "press.edit", writes(Plate, Hole))]
 pub struct Edit {}
 
 worth_program! {
@@ -59,7 +58,10 @@ const BUDGET: CausalBudget = CausalBudget {
     max_nodes: 8,
 };
 
-type Cells = Vec<(worth_query_host::EntityId, worth_query_decl::FieldId)>;
+type Cells = Vec<(
+    worth_query_decl::EntityId,
+    worth_query_decl::lowering::FieldId,
+)>;
 
 struct World {
     home: Home<Press>,
@@ -75,13 +77,13 @@ impl World {
         let home = Home::<Press>::builder(RamMedia::new(&RamDisk::new()), config())
             .produce::<Weigh>(move |r, plate| {
                 weighed.fetch_add(1, Ordering::SeqCst);
-                Ok(r.field(plate, Plate::WIDTH)?.unsigned_abs())
+                Ok(r.read_field(plate, Plate::WIDTH)?.unsigned_abs())
             })
             .open()
             .unwrap()
             .0;
         let owner = home.session(principal(&home, "owner", OWNER)).unwrap();
-        let plates = owner.act::<Edit, _>(Run::Fresh, owner.principal(), None, |w| {
+        let plates = owner.act(Run::fresh(owner.principal(), Edit {}), |w, _| {
             let mut plates = Vec::with_capacity(PLATES);
             for width in 0..PLATES {
                 let plate = w.insert(Plate {
@@ -105,7 +107,9 @@ impl World {
 
     fn widen(&self, plate: EntityRef<Plate>) {
         let edit = |w: &mut worth_query_host::Draft<'_, Press, Edit>| w.set(plate, Plate::WIDTH, 9);
-        let edited = (self.owner).act::<Edit, _>(Run::Fresh, self.owner.principal(), None, edit);
+        let edited = (self.owner).act(Run::fresh(self.owner.principal(), Edit {}), |draft, _| {
+            edit(draft)
+        });
         edited.and_then(Acted::executed).unwrap();
     }
 
@@ -177,9 +181,8 @@ fn a_revocation_reaches_a_pin_whose_graph_is_already_open() {
     };
     assert_eq!((price(&audit), price(&view)), (true, false));
 
-    let governance = world.home.governance();
-    let id = governance.grant_id(label.as_bytes());
-    governance.revoke(target, id).unwrap();
+    let id = worth_query_host::grant_named(label.as_bytes());
+    world.home.govern(|tx| tx.revoke(target, id)).unwrap();
     assert_eq!(world.impacts(|| audit.clone()), open);
     assert_eq!((price(&audit), price(&view)), (false, false));
 }
@@ -192,7 +195,7 @@ fn a_new_pin_answers_from_its_own_commit() {
     let old = world.impacts(|| before.clone());
     let added = world
         .owner
-        .act::<Edit, _>(Run::Fresh, world.owner.principal(), None, |w| {
+        .act(Run::fresh(world.owner.principal(), Edit {}), |w, _| {
             w.delete(plate)?;
             w.insert(Plate {
                 width: 1,

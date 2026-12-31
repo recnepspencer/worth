@@ -12,9 +12,10 @@ use std::collections::VecDeque;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
 
+use worth_query_decl::{EntityId, Timestamp};
 use worth_query_host::{
-    BranchId, CommitId, EntityId, Error as HostError, Home, MediaCounterSnapshot, Session,
-    Timestamp, TransactionEvent, TransactionFeed, TransactionKind,
+    BranchId, CommitId, Error as HostError, Home, MediaCounterSnapshot, Session, TransactionEvent,
+    TransactionFeed, TransactionKind,
 };
 
 use crate::error::Error;
@@ -195,7 +196,7 @@ impl<P> TransactionTap<P> {
     /// Taps every transaction `home` publishes from now on.
     pub fn open(home: &Home<P>, config: TransactionTapConfig) -> Result<Self, Error>
     where
-        P: worth_query_host::WorthProgram,
+        P: worth_query_decl::WorthProgram,
     {
         let feed = home.diagnostics().subscribe_transactions()?;
         let state = TapState {

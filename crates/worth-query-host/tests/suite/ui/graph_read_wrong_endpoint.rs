@@ -1,31 +1,28 @@
-use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthSchema,
-};
-use worth_query_host::{Error, PinnedSnapshot, Walk, EdgeDirection, WalkLimit};
+use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity, EdgeDirection};
+use worth_query_host::{Error, PinnedSnapshot, Walk, WalkLimit};
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.part")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.part")]
 pub struct Part {
     pub name: BoundedString<8>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.bin")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.bin")]
 pub struct Bin {
     pub name: BoundedString<8>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "fence.attached", from = Part, to = Part)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "fence.attached", from = Part, to = Part)]
 pub struct Attached;
 
-#[derive(WorthSchema)]
-#[worth(relation = "fence.stored_in", from = Part, to = Bin)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "fence.stored_in", from = Part, to = Bin)]
 pub struct StoredIn;
 
 #[derive(WorthAction)]
-#[worth(action = "fence.edit", writes(Part, Bin, Attached, StoredIn))]
+#[worth(name = "fence.edit", writes(Part, Bin, Attached, StoredIn))]
 pub struct Edit {}
 
 worth_program! {
@@ -93,3 +90,5 @@ fn wrong_batch(pin: &PinnedSnapshot<Store>, part: EntityRef<Part>, bin: EntityRe
     let _ = pin.neighbors_many::<StoredIn, PartName>(&[part], 8);
     let _ = pin.neighbors_many::<StoredIn, BinName>(&[bin], 8);
 }
+
+use worth_query_host::SnapshotRead;

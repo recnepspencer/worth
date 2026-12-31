@@ -299,7 +299,7 @@ STANDING_PLANTS = {
                "impl IdentityHome { fn bypass(&self, k: &[u8]) { let _ = self.0.home.governance().find_principal(k); } }"),
 }
 STANDING_SPELLINGS = [
-    (STANDING, f"{IDENTITY}/codes.rs", "fn bypass(g: &Governance, p: PrincipalId) { let _ = g.principal_status(p); }"),
+    (STANDING, f"{IDENTITY}/codes.rs", "fn bypass(g: &Governance, p: EntityId) { let _ = g.principal_status(p); }"),
     (STANDING, f"{IDENTITY}/workloads.rs", "fn bypass(g: &Governance) { let _ = Governance::grant_stands(g, a, b); }"),
     (STANDING, "crates/worth-sso/src/http/scim/mod.rs",
      "fn bypass(g: &Governance, k: &[&[u8]]) { let _ = k.iter().map(|k| g.find_principal(k)); }"),

@@ -10,13 +10,13 @@ use crate::schema::{Emissions, EmittedEndpoint};
 use crate::{BrokenReference, Error, ReferenceBreach, Schema};
 use std::collections::BTreeSet;
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 pub(crate) struct Occupant {
     pub(crate) id: EntityId,
     pub(crate) at: DirectoryRow,
     pub(crate) owner: EntityId,
-    pub(crate) key: Option<InlineBytes>,
+    pub(crate) key: Option<RawBytes>,
 }
 
 impl Occupant {
@@ -80,7 +80,7 @@ pub(super) fn emitted_address(
     rows: &mut Draft,
     id: EntityId,
     output: SchemaAspectId,
-) -> Result<(EntityId, InlineBytes), Error> {
+) -> Result<(EntityId, RawBytes), Error> {
     let slot = anchor_slot(schema, rows, id, output)?;
     let cell = rows
         .get(&slot)?

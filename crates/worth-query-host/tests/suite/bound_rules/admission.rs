@@ -4,8 +4,8 @@
 //! names, before it touches the media.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, RebacPolicy, RuleBinding, RuleDecl, Scope,
-    Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthRule, WorthSchema,
+    lowering::RuleBinding, worth_program, BranchAuthorization, ChangedKey, RebacPolicy, RuleDecl,
+    Scope, Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthRule,
 };
 use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
 use worth_query_host::{Error, Home, RamDisk, RamMedia};
@@ -155,8 +155,8 @@ fn a_closure_made_for_a_same_named_twin_never_decides_the_rule() {
 
 /// `lot.item` with its kind and weight in each other's slots: the same
 /// name, owner, key, table and slot types, laid out otherwise.
-#[derive(WorthSchema)]
-#[worth(entity = "lot.item", owned_by = Lot, key = slot)]
+#[derive(WorthEntity)]
+#[worth(name = "lot.item", owned_by = Lot, key = slot)]
 pub struct SwappedItem {
     pub slot: u16,
     pub weight: i64,
@@ -213,4 +213,27 @@ fn a_rule_over_rows_laid_out_otherwise_refuses_before_the_media() {
         }
         assert!(image(path).is_empty(), "nothing was created");
     });
+}
+
+#[test]
+fn governed_release_requires_exact_bindings() {
+    let defaults = worth_query_host::DeliveryPolicy::default();
+    let invalid = config().delivery(worth_query_host::DeliveryPolicy {
+        live_retry_initial: defaults.live_retry_cap,
+        live_retry_cap: defaults.live_retry_initial,
+        ..defaults
+    });
+    let builder = |config| Home::<Lots>::builder(RamMedia::new(&RamDisk::new()), config);
+    let admitted = [
+        builder(config()).installed_release([1; 32]).is_ok(),
+        bound(builder(config()), STRICT)
+            .installed_release([1; 32])
+            .is_ok(),
+        bound(builder(invalid), STRICT)
+            .installed_release([1; 32])
+            .is_ok(),
+    ];
+    let lean = include_str!("../../../../../proofs/lean/HostSoundness/SettleBoundary.lean");
+    let vector = format!("def releaseVector : List Bool := {admitted:?}");
+    assert!(lean.lines().any(|line| line == vector), "{vector}");
 }

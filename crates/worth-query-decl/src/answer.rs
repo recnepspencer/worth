@@ -23,33 +23,10 @@ pub struct Computed(std::convert::Infallible);
 /// `#[worth(answer = person)]`.
 pub struct Person(std::convert::Infallible);
 
-/// Supplier of an answer declared with `#[worth(answer = job)]`. A live
-/// permit is scoped to the program whose job record authorized the write.
-/// The default parameter identifies the supplier on a schema alone.
-pub struct JobAnswered<P = ()>(PhantomData<fn(P) -> P>);
-
-impl<P> JobAnswered<P> {
-    /// A program can install only one record under the job ledger's name.
-    /// Its private write permit also gates supply and retirement of its answers.
-    #[doc(hidden)]
-    pub fn from_ledger<R: crate::PlatformRecord>(_: &R::Permit) -> Result<Self, crate::Error>
-    where
-        P: crate::Declares<crate::Record, R>,
-    {
-        if R::RECORD.name() != "worth.jobs.run" {
-            return Err(crate::Error::invalid(
-                R::RECORD.name(),
-                "expected the job ledger",
-            ));
-        }
-        Ok(Self(PhantomData))
-    }
-}
+/// Marks an answer supplied by a job. Authority comes from the open home.
+pub enum JobAnswered {}
 
 /// An external job supplies the value for `#[worth(answer = job)]`.
-/// Assembly rejects duplicate `worth.jobs.run` records. In a program `P`
-/// installing `worth_jobs::JobRun`, constructing `JobAnswered<P>` therefore
-/// requires the job ledger's private write permit.
 pub struct ByJob<K>(PhantomData<K>, std::convert::Infallible);
 
 /// What the question of answer `A` tells whoever answers it.
@@ -109,20 +86,20 @@ mod sealed {
 }
 
 /// An independent witnessed branch entity declared with
-/// `#[worth(entity = "...", answers = Question)]`. The question is the
+/// `#[worth(name = "...", answers = Question)]`. The question is the
 /// installed recipe asked about the one subject row.
 ///
 /// ```
-/// use worth_query_decl::{EntityRef, EvidenceRef, WorthAnswer, WorthProducer, WorthSchema};
-/// #[derive(WorthSchema)]
-/// #[worth(entity = "bank.property")]
+/// use worth_query_decl::{EntityRef, EvidenceRef, WorthAnswer, WorthProducer, WorthEntity};
+/// #[derive(WorthEntity)]
+/// #[worth(name = "bank.property")]
 /// pub struct Property { pub size: u64 }
-/// #[derive(WorthProducer)]
-/// #[worth(producer = "bank.price", evaluation = fresh, reads(Property::SIZE),
+/// #[derive(worth_query_decl::WorthRecipe)]
+/// #[worth(name = "bank.price", reads(Property::SIZE),
 ///         memo(Property::SIZE), question = EntityRef<Property>, output = u64)]
 /// pub struct Price;
-/// #[derive(WorthSchema)]
-/// #[worth(entity = "bank.appraisal", answers = Price)]
+/// #[derive(WorthEntity)]
+/// #[worth(name = "bank.appraisal", answers = Price)]
 /// pub struct Appraisal {
 ///     pub property: EntityRef<Property>,
 ///     #[worth(evidence)] pub asked: EvidenceRef<Price>,
@@ -177,8 +154,8 @@ impl<A: WorthAnswer> Clone for AnswerRef<A> {
 }
 
 impl<A: WorthAnswer> __DerivedFieldMarker for AnswerRef<A> {
-    type Storage = crate::__DerivedSlot;
-    const CONTENT: crate::__DerivedLayout = EntityRef::<A>::CONTENT;
+    type Storage = crate::field::__DerivedSlot;
+    const CONTENT: crate::field::__DerivedLayout = EntityRef::<A>::CONTENT;
 }
 
 impl<A: WorthAnswer> FieldType for AnswerRef<A> {

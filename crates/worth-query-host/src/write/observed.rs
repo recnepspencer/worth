@@ -4,16 +4,14 @@ use worth_query_decl::{Declares, Observed, WorthAction, WorthObservedChannel, Wo
 use worth_relational::Reader;
 
 use super::Draft;
-use crate::{Error, ObservedValue, PrincipalId};
+use crate::{Error, ObservedValue};
+use worth_query_decl::EntityId;
 
 impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
     /// Require the current report to remain unchanged and unexpired through
     /// publication. Neither the report nor the dependency is replayed.
     #[inline]
-    pub fn require_fresh<C: WorthObservedChannel>(
-        &mut self,
-        subject: PrincipalId,
-    ) -> Result<C, Error>
+    pub fn require_fresh<C: WorthObservedChannel>(&mut self, subject: EntityId) -> Result<C, Error>
     where
         P: Declares<Observed, C>,
     {
@@ -24,7 +22,7 @@ impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
 impl crate::write::DraftCore<'_> {
     pub(super) fn require_fresh<C: WorthObservedChannel>(
         &mut self,
-        subject: PrincipalId,
+        subject: EntityId,
     ) -> Result<C, Error> {
         if !self.tx.allows_on_branch(Ability::Enter)? || !self.tx.permits(Ability::Read, subject)? {
             return Err(Error::NotFound(subject));

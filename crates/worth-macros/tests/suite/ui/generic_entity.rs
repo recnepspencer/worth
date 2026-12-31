@@ -1,5 +1,5 @@
-#[derive(worth_macros::WorthSchema)]
-#[worth(entity = "acme.slot")]
+#[derive(worth_macros::WorthEntity)]
+#[worth(name = "acme.slot")]
 pub struct Slot<T> {
     pub value: T,
 }

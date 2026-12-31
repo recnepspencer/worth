@@ -15,10 +15,10 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use dst_court::{Rng, Trace};
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, EntityId, EntityRef, Rights};
 use worth_query_host::{
-    Ability, BackupArchive, CommitId, EntityId, Grant, GrantTarget, Home, RamDisk, RamMedia,
-    RangeReceipt, ReadReplica, ReplicaSite, Rights, MAIN,
+    BackupArchive, CommitId, Grant, GrantTarget, Home, RamDisk, RamMedia, RangeReceipt,
+    ReadReplica, ReplicaSite, MAIN,
 };
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
@@ -89,8 +89,10 @@ impl World {
         let disk = RamDisk::new();
         let home = open(RamMedia::new(&disk));
         let who = engineer(&home);
-        let governance = home.governance();
-        let peer = governance.register_principal(b"peer").expect("a principal");
+        let peer = home
+            .govern(|tx| tx.set_principal(b"peer", true))
+            .map(|(answer, _)| answer)
+            .expect("a principal");
         let ability = Operations::Replicate.ability();
         let site = ReplicaSite::new([3; 32], [4; 32], 1, ability, [5; 32], (b"source", b"peer"))
             .expect("the replica site is well formed");
@@ -102,9 +104,9 @@ impl World {
             ),
             ("peer@replica", Rights::of(&[ability]), site.target(HOME)),
         ] {
-            let id = governance.grant_id(label.as_bytes());
-            governance
-                .grant(&Grant::allow(id, peer, rights, target))
+            let id = worth_query_host::grant_named(label.as_bytes());
+            home.govern(|tx| tx.grant(&Grant::allow(id, peer, rights, target)))
+                .map(|_| ())
                 .expect("the grant");
         }
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("chunked-home-{seed:x}"));
@@ -113,7 +115,7 @@ impl World {
         }
         std::fs::create_dir_all(&dir).expect("the scratch dir is created");
         let mut archive = BackupArchive::create(&dir).expect("the archive is created");
-        let storage = home.storage();
+        let storage = &home;
         let base = storage
             .start_archive(&mut archive, plan())
             .expect("the archive starts");

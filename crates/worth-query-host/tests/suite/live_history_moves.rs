@@ -8,14 +8,14 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, ChangeKind, EntityId, Frame, Pace, RowChange, Run, Session};
+use worth_query_decl::{EntityId, EntityRef};
+use worth_query_host::{Acted, ChangeKind, Frame, Pace, RowChange, Run, Session};
 
 use super::fixture::{editor_home, part, Cad, Edit, Part, PartsByName};
 
 fn insert(session: &Session<Cad>, name: &str, x: i64) -> EntityRef<Part> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part(name, x, 1))
         })
         .and_then(Acted::executed)
@@ -25,7 +25,7 @@ fn insert(session: &Session<Cad>, name: &str, x: i64) -> EntityRef<Part> {
 
 fn set_x(session: &Session<Cad>, row: EntityRef<Part>, x: i64) {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.set(row, Part::X, x)
         })
         .and_then(Acted::executed)
@@ -85,15 +85,9 @@ fn a_change_stream_delivers_undo_redo_and_a_branch_switch_as_deltas() {
 
     set_x(&editor, a, 5);
     assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), moved_x())]);
-    editor
-        .history()
-        .undo(&editor.branch_head().unwrap())
-        .unwrap();
+    editor.undo(&editor.branch_head().unwrap()).unwrap();
     assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), moved_x())]);
-    editor
-        .history()
-        .redo(&editor.branch_head().unwrap())
-        .unwrap();
+    editor.redo(&editor.branch_head().unwrap()).unwrap();
     assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), moved_x())]);
     assert_eq!(stream.poll().unwrap(), Frame::Quiet);
 
@@ -138,16 +132,10 @@ fn a_live_page_delivers_undo_redo_and_a_branch_switch_as_deltas() {
 
     let a = insert(&editor, "a", 7);
     assert_eq!(rows(live.poll().unwrap()), [('-', d.id()), ('+', a.id())]);
-    editor
-        .history()
-        .undo(&editor.branch_head().unwrap())
-        .unwrap();
+    editor.undo(&editor.branch_head().unwrap()).unwrap();
     assert_eq!(rows(live.poll().unwrap()), [('-', a.id()), ('+', d.id())]);
     assert_eq!(live.folded().unwrap().sum, 2, "the undo moved the fold");
-    editor
-        .history()
-        .redo(&editor.branch_head().unwrap())
-        .unwrap();
+    editor.redo(&editor.branch_head().unwrap()).unwrap();
     assert_eq!(rows(live.poll().unwrap()), [('-', d.id()), ('+', a.id())]);
     assert_eq!(live.folded().unwrap().sum, 9);
 
@@ -173,10 +161,8 @@ fn undo_redo_offers_a_new_generation_even_at_the_same_commit() {
     insert(&s, "a", 1);
     let mut d = s.live_display().unwrap();
     install(&mut d);
-    s.history()
-        .undo(d.shown().unwrap().head().position())
-        .unwrap();
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.undo(d.shown().unwrap().head().position()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     let offer = offered(&mut d);
     let old = d.shown().unwrap();
     assert_eq!(offer.shown().pin().commit(), old.pin().commit());
@@ -194,7 +180,8 @@ fn undo_redo_offers_a_new_generation_even_at_the_same_commit() {
 #[test]
 fn a_display_follows_the_new_purpose_after_withdrawing_the_old_reader() {
     use super::live_frames::{install, offered};
-    use worth_query_host::{DisplayFrame, PurposeId};
+    use worth_query_decl::PurposeId;
+    use worth_query_host::DisplayFrame;
     let (_home, session) = editor_home();
     let mut display = session.live_display().unwrap();
     install(&mut display);

@@ -8,8 +8,8 @@
 
 use std::cell::Cell;
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, Acted, Run};
+use worth_query_decl::{Ability, EntityRef};
+use worth_query_host::{Acted, Run, SnapshotRead};
 
 use super::fixture::{
     edit, plan_home, planner, refused_by, task, Affects, BlockedBy, ChangeOrder, Mentions, Note,
@@ -113,7 +113,7 @@ fn a_reopen_racing_its_dependent_marked_done_runs_again_and_is_refused() {
     let (first, second, a, b) = blocked((false, true));
     let fired = Cell::new(false);
     let reopened = first
-        .act::<PlanEdit, _>(Run::Fresh, first.principal(), None, |w| {
+        .act(Run::fresh(first.principal(), PlanEdit {}), |w, _| {
             once(&fired, || {
                 edit(&second, |w| w.set(a, Task::DONE, true)).unwrap();
             });
@@ -137,7 +137,7 @@ fn a_reopen_racing_a_new_dependent_edge_runs_again_and_is_refused() {
     let second = home.session(editor.principal()).unwrap();
     let fired = Cell::new(false);
     let reopened = editor
-        .act::<PlanEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), PlanEdit {}), |w, _| {
             once(&fired, || {
                 edit(&second, |w| w.relate::<BlockedBy>(a, b)).unwrap();
             });

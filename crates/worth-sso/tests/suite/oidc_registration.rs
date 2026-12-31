@@ -3,7 +3,7 @@
 //! registrations a provider refuses to open with.
 use super::{fixture::*, oidc_client::*, sso_world::*};
 use std::time::Duration;
-use worth_query_host::PurposeId;
+use worth_query_decl::PurposeId;
 use worth_sso::{Error, OidcClient, SsoConfig, TokenPolicy};
 
 const NOTES: PurposeId = PurposeId::new(7);

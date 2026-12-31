@@ -9,48 +9,48 @@ use std::time::Duration;
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, ChangedKey, RebacPolicy, Scope, ScopeRows,
-    Violation, WorthAction, WorthInvariant, WorthQuery, WorthSchema,
+    Violation, WorthAction, WorthEntity, WorthInvariant, WorthQuery,
 };
 use worth_query_host::{
     Acted, Error, Home, HomeConfig, ManualClock, MissedTicks, RamDisk, RamMedia, Run, Session,
-    Temporal, TickSpan, MAIN,
+    SnapshotRead, Temporal, TickSpan, MAIN,
 };
 
 use super::fixture::{clock, grant, principal, text, EDITED_ELSEWHERE, EDITOR, HOME};
 
 /// A recurring task, stored as data.
-#[derive(WorthSchema)]
-#[worth(entity = "day.template")]
+#[derive(WorthEntity)]
+#[worth(name = "day.template")]
 pub struct Template {
     pub title: BoundedString<32>,
     pub active: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "day.task")]
+#[derive(WorthEntity)]
+#[worth(name = "day.task")]
 pub struct Task {
     pub title: BoundedString<32>,
     pub period: u64,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "day.templates", from = Template, ability = Read)]
+#[worth(name = "day.templates", from = Template, ability = Read)]
 pub struct Templates {
     pub active: bool,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "day.tasks", from = Task, ability = Read, order_by(period, title))]
+#[worth(name = "day.tasks", from = Task, ability = Read, order_by(period, title))]
 pub struct Tasks;
 
 /// Keeps the templates and defines the recurrence.
 #[derive(WorthAction)]
-#[worth(action = "day.plan", writes(Template, Task))]
+#[worth(name = "day.plan", writes(Template, Task))]
 pub struct PlanDay {}
 
 /// What the recurrence does each period: copy every active template.
 #[derive(WorthAction)]
-#[worth(action = "day.recur", writes(Task))]
+#[worth(name = "day.recur", writes(Task))]
 pub struct Recur {}
 
 /// At most four tasks in all.
@@ -112,10 +112,10 @@ fn day() -> (Home<Day>, Session<Day>, Arc<ManualClock>) {
 
 fn plan<R>(
     session: &Session<Day>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Day, PlanDay>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Day, PlanDay>) -> Result<R, Error>,
 ) -> R {
     let principal = session.principal();
-    let acted = session.act::<PlanDay, _>(Run::Fresh, principal, None, write);
+    let acted = session.act(Run::fresh(principal, PlanDay {}), |draft, _| write(draft));
     acted.and_then(Acted::executed).unwrap().0
 }
 
@@ -253,7 +253,8 @@ fn a_firing_an_invariant_refuses_lands_nothing_and_fires_again() {
 
 #[test]
 fn expiry_after_a_field_read_leaves_the_same_occurrence_due() {
-    use worth_query_host::{Grant, GrantTarget, Rights, Timestamp};
+    use worth_query_decl::{Rights, Timestamp};
+    use worth_query_host::{Grant, GrantTarget};
     use worth_relational::ConflictReason;
     let clock = clock();
     let during = clock.clone();
@@ -266,7 +267,7 @@ fn expiry_after_a_field_read_leaves_the_same_occurrence_due() {
         .on_schedule::<Recur>(move |w, occurrence| {
             let templates = w.query(Templates { active: true })?;
             for row in templates.rows() {
-                let title = w.field(row.id()?, Template::TITLE)?.unwrap();
+                let title = w.read_field(row.id()?, Template::TITLE)?.unwrap();
                 w.insert(Task {
                     title,
                     period: occurrence.ordinal(),
@@ -289,15 +290,14 @@ fn expiry_after_a_field_read_leaves_the_same_occurrence_due() {
     plan(&home.session(author).unwrap(), |w| {
         w.in_scope(scope).insert(template("expires", true))
     });
-    let governance = home.governance();
     let temporary = Grant::allow(
-        governance.grant_id(b"temporary"),
+        worth_query_host::grant_named(b"temporary"),
         definer,
         Rights::of(super::fixture::VIEWER),
         GrantTarget::Scope(scope),
     )
     .expiring_at(Timestamp::from_unix_micros(2_500_000));
-    governance.grant(&temporary).unwrap();
+    home.govern(|tx| tx.grant(&temporary)).unwrap();
     let planner = home.session(definer).unwrap();
     recur_every_second(&home, &planner);
     clock.advance(Duration::from_secs(1)).unwrap();
@@ -323,7 +323,7 @@ fn an_attempt_whose_query_scanned_a_table_runs_again_when_a_commit_adds_to_it() 
     plan(&planner, |w| w.insert(template("one", true)).map(drop));
     let other = home.session(planner.principal()).unwrap();
     let mut first = true;
-    let acted = planner.act::<PlanDay, _>(Run::Fresh, planner.principal(), None, |w| {
+    let acted = planner.act(Run::fresh(planner.principal(), PlanDay {}), |w, _| {
         let seen = w.query(Templates { active: true })?.rows().len();
         if std::mem::take(&mut first) {
             // Another commit lands a template the query would now find.

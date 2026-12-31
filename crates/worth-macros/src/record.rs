@@ -9,12 +9,12 @@ use crate::field_index;
 use crate::fields::{emit_row, named_fields, position};
 use crate::schema::row_scope;
 
-const KEYS: &str = "record, version, aspect_of, scope, key(..), access, expiring, ttl_secs";
+const KEYS: &str = "name, version, aspect_of, scope, key(..), access, expiring, ttl_secs";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
     let mut fields = named_fields(&input, "record")?;
-    let name = attrs.name("record", "acme.account.frozen")?;
+    let name = attrs.name("acme.account.frozen")?;
     let version = attrs.version()?;
     let ident = &input.ident;
     let indexes = field_index::take(&name, &mut fields, false)?.builder();
@@ -68,17 +68,17 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     Ok(quote! {
         #row
         impl ::worth_query_decl::WorthRecord for #ident {
-            const RECORD: ::worth_query_decl::RecordDecl = {
+            const RECORD: ::worth_query_decl::lowering::RecordDecl = {
                 const NAME: &str = <#ident as ::worth_query_decl::WorthRow>::ROW_NAME;
                 const VERSION: u16 = <#ident as ::worth_query_decl::WorthRow>::VERSION;
-                ::worth_query_decl::RecordDecl::#placement
+                ::worth_query_decl::lowering::RecordDecl::#placement
                     .fields(<#ident as ::worth_query_decl::WorthRow>::FIELDS)
                     #narrowed
                     #expiry_call
                     #indexes
             };
-            type Access = ::worth_query_decl::#access;
-            type Expiry = ::worth_query_decl::#expiry_ty;
+            type Access = ::worth_query_decl::lowering::#access;
+            type Expiry = ::worth_query_decl::lowering::#expiry_ty;
         }
         #aspect
     })

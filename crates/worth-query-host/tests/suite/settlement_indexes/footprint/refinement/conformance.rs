@@ -83,7 +83,7 @@ fn rotated_envelopes_and_refusals_follow_the_selected_revision() {
         if !active {
             // After retraction only the new disjoint images persist.
             let (_, edit) = s
-                .act::<Edit, _>(Run::Fresh, who, None, |d| {
+                .act(Run::fresh(who, Edit {}), |d, _| {
                     d.set(ids[1], Booking::AREA, area(1.))?;
                     d.set(ids[2], Booking::AREA, area(2.))
                 })
@@ -97,10 +97,10 @@ fn rotated_envelopes_and_refusals_follow_the_selected_revision() {
             counts.layers.store(0, SeqCst);
         }
     }
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(observe(&s, &ids), [0, 3, 2]);
     trace.record(3, observe(&s, &ids), 0, false);
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(observe(&s, &ids), [8, 9, 3]);
     trace.record(4, observe(&s, &ids), 0, false);
     drop(s);
@@ -114,7 +114,7 @@ fn rotated_envelopes_and_refusals_follow_the_selected_revision() {
     }
     let home = layout(&disk, 8, 2, Arc::default(), 2);
     let s = home.session(who).unwrap();
-    let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    let result = s.act(Run::fresh(who, Edit {}), |d, _| {
         d.set(ids[0], Booking::MARKER, false)?;
         d.set(ids[0], Booking::START, 1)
     });

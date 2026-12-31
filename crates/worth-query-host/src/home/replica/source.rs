@@ -1,9 +1,10 @@
 //! One export cursor per open, independent of read capacity. Disconnect
 //! drops placement. Eviction, reset and reopen also lose the evidence
 //! for extending a history.
-use super::{read::Route, PrincipalId, ReplicaBinding, ReplicaPoint, ReplicaSource};
+use super::{read::Route, ReplicaBinding, ReplicaPoint, ReplicaSource};
 use crate::Error;
 use std::sync::{Arc, Weak};
+use worth_query_decl::EntityId;
 use worth_store::{ExportCursor, ReplicaResume};
 
 #[derive(Default)]
@@ -85,13 +86,13 @@ impl Routes {
 type Packet = Option<(ReplicaPoint, Vec<u8>)>;
 
 impl<P> ReplicaSource<'_, P> {
-    pub fn next(&self, principal: PrincipalId, resume: &[u8]) -> Result<Packet, Error> {
+    pub fn next(&self, principal: EntityId, resume: &[u8]) -> Result<Packet, Error> {
         self.offer(principal, resume, None)
     }
 
     pub(super) fn offer(
         &self,
-        principal: PrincipalId,
+        principal: EntityId,
         resume: &[u8],
         via: Option<&Arc<Route>>,
     ) -> Result<Packet, Error> {

@@ -1,9 +1,10 @@
 //! A named, ordered fold over the members of one disclosure class.
 use crate::{
-    ClassChild, Error, ExactSum, ReductionDecl, Value, WorthBinaryValue, WorthEntity, WorthGroup,
-    WorthSubject, WorthSummary,
+    decl::ClassChild, decl::ReductionDecl, Error, ExactSum, WorthBinaryValue, WorthEntity,
+    WorthGroup, WorthSubject, WorthSummary,
 };
 use std::any::TypeId;
+use worth_value::Value;
 
 /// Construct a single contribution from a local field or tuple of fields.
 // v2-guard: law-trait
@@ -43,7 +44,7 @@ pub trait ReductionRegistry {
 
 impl ReductionDecl {
     pub const fn of<R: WorthReduction>() -> Self {
-        let _ = crate::summary_wire_bound::<R::Summary>();
+        let _ = worth_value::summary_wire_bound::<R::Summary>();
         Self {
             name: R::NAME,
             group: R::Group::NAME,

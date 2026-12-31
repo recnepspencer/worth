@@ -7,9 +7,10 @@
 
 use std::time::Duration;
 
+use worth_query_decl::{Rights, Timestamp};
 use worth_query_host::{
     Acted, CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, MissedTicks, RamDisk, RamMedia,
-    Rights, Run, RunKey, Temporal, TickSpan, Timestamp,
+    Run, RunKey, SnapshotRead, Temporal, TickSpan,
 };
 
 use super::fixture::shop::{
@@ -42,27 +43,30 @@ fn a_revoked_approver_replays_no_keyed_receipt() {
 
 #[test]
 fn a_revocation_landing_mid_attempt_refuses_the_approval_with_nothing_written() {
-    for run in [
-        Run::Fresh,
-        Run::Keyed {
-            key: RunKey::unbounded([3; 32]),
-            request: [4; 32],
-        },
-    ] {
+    for run in [None, Some(RunKey::unbounded([3; 32]).with_request([4; 32]))] {
         let home = home();
         let (approver, po) = approving(&home);
         let mut attempts = 0;
-        let refused = approver.act::<ApprovePo, _>(run, po.id(), None, |w| {
-            attempts += 1;
-            if attempts == 1 {
-                // The action has been admitted and its transaction is open.
-                // Join the competing publisher before letting this attempt seal.
-                std::thread::scope(|scope| {
-                    scope.spawn(|| revoke_approval(&home));
-                });
-            }
-            w.set(po, PurchaseOrder::APPROVED, true)
-        });
+        let refused = approver.act(
+            {
+                let request = Run::fresh(po, ApprovePo {});
+                match run {
+                    Some(key) => request.with_request_key(key),
+                    None => request,
+                }
+            },
+            |w, _| {
+                attempts += 1;
+                if attempts == 1 {
+                    // The action has been admitted and its transaction is open.
+                    // Join the competing publisher before letting this attempt seal.
+                    std::thread::scope(|scope| {
+                        scope.spawn(|| revoke_approval(&home));
+                    });
+                }
+                w.set(po, PurchaseOrder::APPROVED, true)
+            },
+        );
         // The approver's authority moved under the attempt: its refusal is
         // withheld like any answer it decided.
         assert!(
@@ -83,19 +87,19 @@ fn an_approval_whose_grant_lapses_before_the_commit_seals_is_refused_with_nothin
     let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([7; 32]));
     let (home, _) = Home::<Shop>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
     let approver = member(&home, "approver", (WRITE, &[]));
-    let governance = home.governance();
-    let id = governance.grant_id(b"approver until lapse");
+    let id = worth_query_host::grant_named(b"approver until lapse");
     let lapses = Timestamp::from_unix_micros(5_000_000);
     let rights = Rights::of(&[APPROVE_PO]);
     let window = Grant::allow(id, approver.principal(), rights, GrantTarget::Scope(FLOOR));
-    governance.grant(&window.expiring_at(lapses)).unwrap();
+    home.govern(|tx| tx.grant(&window.expiring_at(lapses)))
+        .unwrap();
     let (po, _) = approver
-        .act::<Curate, _>(Run::Fresh, approver.principal(), None, |w| {
+        .act(Run::fresh(approver.principal(), Curate {}), |w, _| {
             w.insert(PurchaseOrder { approved: false })
         })
         .and_then(Acted::executed)
         .unwrap();
-    let refused = approver.act::<ApprovePo, _>(Run::Fresh, po.id(), None, |w| {
+    let refused = approver.act(Run::fresh(po, ApprovePo {}), |w, _| {
         clock.advance(Duration::from_secs(10)).unwrap();
         w.set(po, PurchaseOrder::APPROVED, true)
     });
@@ -110,14 +114,14 @@ fn a_subject_the_approver_may_not_see_refuses_as_an_absent_one() {
     let (approver, po) = approving(&home);
     let (curator, _) = catalogued(&home);
     let (hidden, _) = curator
-        .act::<Curate, _>(Run::Fresh, curator.principal(), None, |w| {
+        .act(Run::fresh(curator.principal(), Curate {}), |w, _| {
             w.in_scope(CATALOG)
                 .insert(PurchaseOrder { approved: false })
         })
         .and_then(Acted::executed)
         .unwrap();
     let (absent, _) = approver
-        .act::<Curate, _>(Run::Fresh, approver.principal(), None, |w| {
+        .act(Run::fresh(approver.principal(), Curate {}), |w, _| {
             let absent = w.insert(PurchaseOrder { approved: false })?;
             w.delete(absent)?;
             Ok(absent)
@@ -126,7 +130,7 @@ fn a_subject_the_approver_may_not_see_refuses_as_an_absent_one() {
         .unwrap();
     let approve = |subject: worth_query_decl::EntityRef<PurchaseOrder>| {
         let refused = approver
-            .act::<ApprovePo, _>(Run::Fresh, subject.id(), None, |w| {
+            .act(Run::fresh(subject, ApprovePo {}), |w, _| {
                 w.set(po, PurchaseOrder::APPROVED, true)
             })
             .and_then(Acted::executed)
@@ -171,7 +175,7 @@ fn no_schedule_may_fire_an_action_that_requires_an_ability() {
         .unwrap();
     let (approver, po) = approving(&home);
     let refused = approver
-        .act::<Curate, _>(Run::Fresh, po.id(), None, |w| {
+        .act(Run::fresh(po, Curate {}), |w, _| {
             w.schedule::<ApprovePo>(b"approve", every_second())
         })
         .and_then(Acted::executed);
@@ -186,7 +190,7 @@ fn no_schedule_may_fire_an_action_that_requires_an_ability() {
         "{refused:?}"
     );
     approver
-        .act::<Curate, _>(Run::Fresh, po.id(), None, |w| {
+        .act(Run::fresh(po, Curate {}), |w, _| {
             w.schedule::<Curate>(b"curate", every_second())
         })
         .and_then(Acted::executed)
@@ -194,7 +198,7 @@ fn no_schedule_may_fire_an_action_that_requires_an_ability() {
 }
 
 #[derive(worth_query_decl::WorthAction)]
-#[worth(action = "shop.certify", writes(PurchaseOrder), requires = ShopAbility::ApprovePo,
+#[worth(name = "shop.certify", writes(PurchaseOrder), requires = ShopAbility::ApprovePo,
     fresh_auth(max_age_secs = 60, single_use))]
 pub struct Certify {}
 
@@ -208,7 +212,7 @@ worth_query_decl::worth_program! {
 }
 
 #[derive(worth_query_decl::WorthAction)]
-#[worth(action = "shop.create", writes(PurchaseOrder))]
+#[worth(name = "shop.create", writes(PurchaseOrder))]
 pub struct CreateOrder {}
 
 #[test]
@@ -221,7 +225,7 @@ fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
     let who = principal(&home, "certifier", &[EDITOR, &[APPROVE_PO]].concat());
     let session = home.session(who).unwrap();
     let (po, _) = session
-        .act::<CreateOrder, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, CreateOrder {}), |w, _| {
             w.insert(PurchaseOrder { approved: false })
         })
         .and_then(Acted::executed)
@@ -244,12 +248,12 @@ fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
         )
         .unwrap();
     let gesture = session.begin_gesture().unwrap();
-    let result = gesture.act::<Certify, _>(Run::Fresh, po.id(), Some(&proof), |_| Ok(()));
+    let result = gesture.act(Run::fresh(po, Certify {}).with_proof(&proof), |_, _| Ok(()));
     assert!(matches!(result, Err(Error::Relational(e))
         if matches!(*e, worth_relational::Error::EffectPosture { branch } if branch == gesture.branch())));
     gesture.cancel().unwrap();
     let certify = || {
-        session.act::<Certify, _>(Run::Fresh, po.id(), Some(&proof), |w| {
+        session.act(Run::fresh(po, Certify {}).with_proof(&proof), |w, _| {
             w.set(po, PurchaseOrder::APPROVED, true)
         })
     };
@@ -267,13 +271,14 @@ fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
 #[test]
 fn action_requires_step_up_checks_the_declared_ability_without_write() {
     use super::fixture::{issuer, principal, EDITOR};
-    use worth_query_host::{action_intent, Ability};
+    use worth_query_decl::Ability;
+    use worth_query_host::action_intent;
     let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
         .action_issuer::<Certify, _>(issuer());
     let (home, _) = Home::<Certification>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
     let writer = home.session(principal(&home, "writer", EDITOR)).unwrap();
     let (po, _) = writer
-        .act::<CreateOrder, _>(Run::Fresh, writer.principal(), None, |w| {
+        .act(Run::fresh(writer.principal(), CreateOrder {}), |w, _| {
             w.insert(PurchaseOrder { approved: false })
         })
         .and_then(Acted::executed)
@@ -290,7 +295,18 @@ fn action_requires_step_up_checks_the_declared_ability_without_write() {
     let proof = issuer()
         .issue(&7, who, intent, [GrantTarget::Entity(po.id())])
         .unwrap();
-    let certify = |proof| certifier.act::<Certify, _>(Run::Fresh, po.id(), proof, |_| Ok(()));
+    let certify = |proof| {
+        certifier.act(
+            {
+                let request = Run::fresh(po, Certify {});
+                match proof {
+                    Some(proof) => request.with_proof(proof),
+                    None => request,
+                }
+            },
+            |_, _| Ok(()),
+        )
+    };
     assert!(matches!(certify(None), Err(Error::StepUpRequired(_))));
     certify(Some(&proof)).and_then(Acted::executed).unwrap();
     assert!(matches!(

@@ -4,8 +4,10 @@ use super::bank::{
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use worth_http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
-use worth_query_decl::{EntityRef, Landing, Scope, ScopeRows, Violation, WorthGate};
-use worth_query_host::{BranchProtection, Run, MAIN};
+use worth_query_decl::{
+    BranchProtection, EntityRef, Landing, Scope, ScopeRows, Violation, WorthGate,
+};
+use worth_query_host::{Run, SnapshotRead, MAIN};
 
 pub struct Number<const EARLY: bool>;
 
@@ -58,7 +60,7 @@ fn reply(count: usize, number: i64) -> Test<Vec<u8>> {
         world
             .home
             .session(world.teller)?
-            .act::<Update, _>(Run::Fresh, world.teller, None, |d| {
+            .act(Run::fresh(world.teller, Update {}), |d, _| {
                 for key in &keys {
                     d.in_scope(HIDDEN)
                         .insert_keyed(key, Customer { number: -11 })?;

@@ -1,17 +1,17 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use worth_query_decl::{BoundedString, FieldShape, FieldType, WorthExtractor};
-use worth_query_host::Ability;
+use worth_query_decl::{Ability, BoundedString, FieldShape, FieldType, WorthExtractor};
+use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity = "notes.memo")]
+#[derive(WorthEntity)]
+#[worth(name = "notes.memo")]
 pub struct Memo {
     pub body: BoundedString<32>,
     #[worth(sensitive)]
     pub tags: BTreeSet<i64>,
 }
 #[derive(WorthAction)]
-#[worth(action = "notes.edit", writes(Memo))]
+#[worth(name = "notes.edit", writes(Memo))]
 pub struct Edit {}
 
 pub struct Word;
@@ -42,13 +42,13 @@ type Count = Length<2>;
 type Unversioned = Length<1>;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index="notes.tags", on=Memo, each(tags))]
+#[worth(name="notes.tags", on=Memo, each(tags))]
 pub struct Tags;
 
 macro_rules! program {
     ($program:ident,$index:ident,$extract:ident) => {
         #[derive(WorthMultikeyIndex)]
-        #[worth(index="notes.body", on=Memo, postings(body), extract=$extract)]
+        #[worth(name="notes.body", on=Memo, postings(body), extract=$extract)]
         pub struct $index;
         worth_program! {
             pub struct $program;
@@ -70,7 +70,7 @@ fn seeded(disk: &RamDisk) -> (Home<Notes>, worth_query_decl::EntityRef<Memo>) {
     let (id, _) = home
         .session(who)
         .unwrap()
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Memo {
                 body: BoundedString::new("word").unwrap(),
                 tags: BTreeSet::new(),
@@ -119,7 +119,7 @@ fn a_protected_posting_does_not_wake_an_ordered_selection() {
     let calls = AtomicUsize::new(0);
     home.session(who)
         .unwrap()
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.edit_ordered(
                 &[false, true],
                 |v, &read| {

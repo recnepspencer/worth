@@ -4,7 +4,7 @@ error[E0277]: `Cells` does not declare `Claimed` as `Rule`
 40 | impl Declares<Rule, Claimed> for Cells {}
    |                                  ^^^^^ not declared as `Rule` by this scope
    |
-help: the trait `worth_query_decl::ListedIn<Cells, Rule>` is not implemented for `Claimed`
+help: the trait `worth_query_decl::__macro::ListedIn<Cells, Rule>` is not implemented for `Claimed`
   --> tests/suite/ui/declaration_claimed_by_hand.rs:16:9
    |
 16 |         pub struct $rule;
@@ -13,7 +13,7 @@ help: the trait `worth_query_decl::ListedIn<Cells, Rule>` is not implemented for
 25 | rules!(Claimed Misplaced Unchecked Installed);
    | --------------------------------------------- in this macro invocation
    = note: list `Claimed` as `Rule` directly or include its part
-help: the following other types implement trait `worth_query_decl::ListedIn<P, K>`
+help: the following other types implement trait `worth_query_decl::__macro::ListedIn<P, K>`
   --> tests/suite/ui/declaration_claimed_by_hand.rs:32:1
    |
 32 | // worth_program! {

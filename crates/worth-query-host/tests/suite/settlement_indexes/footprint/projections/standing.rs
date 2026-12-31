@@ -5,9 +5,10 @@ use crate::suite::fixture::{
     OWNER,
 };
 use worth_query_decl::{NameStanding, NamedRef};
+use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity="drawing.request", disclosed_with=Model)]
+#[derive(WorthEntity)]
+#[worth(name="drawing.request", disclosed_with=Model)]
 pub struct Request {
     pub model: EntityRef<Model>,
     pub position: u64,
@@ -16,8 +17,8 @@ pub struct Request {
     pub state: NameStanding,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="drawing.pick", disclosed_with=Model, via=model, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="drawing.pick", disclosed_with=Model, via=model, local_key=Ordinal)]
 pub struct Pick {
     pub model: EntityRef<Model>,
     pub position: u64,
@@ -27,21 +28,21 @@ pub struct Pick {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "drawing.plan", writes(Model, Face, Request))]
+#[worth(name = "drawing.plan", writes(Model, Face, Request))]
 pub struct Plan {}
 
 #[derive(WorthProducer)]
-#[worth(producer="drawing.pick_face", subject=Request, emits(Pick),
+#[worth(name="drawing.pick_face", subject=Request, emits(Pick),
     rank=Request::POSITION, owner=Request::MODEL, reads(Request::{POSITION,TARGET}))]
 pub struct PickFace;
 
 #[derive(WorthProducer)]
-#[worth(producer="drawing.prior", subject=Pick, output=Vec<u64>,
+#[worth(name="drawing.prior", subject=Pick, output=Vec<u64>,
     rank=Request::POSITION, owner=Request::MODEL, reads_earlier(Pick::STATE))]
 pub struct Prior;
 
 #[derive(WorthQuery)]
-#[worth(query="drawing.picks", from=Pick, public, order_by(position))]
+#[worth(name="drawing.picks", from=Pick, public, order_by(position))]
 pub struct Picks;
 
 worth_program! {
@@ -64,8 +65,8 @@ fn earlier_emitted_standings_follow_the_named_faces_retirement() -> Result<(), E
             rows.put(
                 Ordinal(0),
                 NewPick {
-                    position: r.field(id, Request::POSITION)?,
-                    target: r.field(id, Request::TARGET)?,
+                    position: r.read_field(id, Request::POSITION)?,
+                    target: r.read_field(id, Request::TARGET)?,
                 },
             )?;
             Ok(())
@@ -74,7 +75,7 @@ fn earlier_emitted_standings_follow_the_named_faces_retirement() -> Result<(), E
             let mut live = 0;
             let mut retired = 0;
             for pick in r.earlier().subjects()? {
-                match r.earlier().field(pick, Pick::STATE)? {
+                match r.earlier().read_field(pick, Pick::STATE)? {
                     NameStanding::Live => live += 1,
                     NameStanding::Retired => retired += 1,
                     NameStanding::Choose | NameStanding::Unresolved => {}
@@ -87,7 +88,7 @@ fn earlier_emitted_standings_follow_the_named_faces_retirement() -> Result<(), E
     let who = principal(&home, "designer", OWNER);
     let s = home.session(who)?;
     let (first, _) = s
-        .act::<Plan, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Plan {}), |d, _| {
             let model = d.insert(Model { revision: 1 })?;
             let first = d.insert(Face { model, area: 10 })?;
             let second = d.insert(Face { model, area: 20 })?;
@@ -113,11 +114,11 @@ fn earlier_emitted_standings_follow_the_named_faces_retirement() -> Result<(), E
             .unwrap()
             .rows()
             .iter()
-            .map(|row| pin.produced::<Prior>(row.id().unwrap()).unwrap().unwrap())
+            .map(|row| pin.output::<Prior>(row.id().unwrap()).unwrap().unwrap())
             .collect::<Vec<_>>()
     };
     assert_eq!(counts(), [vec![0, 0], vec![1, 0], vec![2, 0]]);
-    s.act::<Plan, _>(Run::Fresh, who, None, |d| d.delete(first))?
+    s.act(Run::fresh(who, Plan {}), |d, _| d.delete(first))?
         .executed()?;
     assert_eq!(counts(), [vec![0, 0], vec![0, 1], vec![1, 1]]);
     Ok(())

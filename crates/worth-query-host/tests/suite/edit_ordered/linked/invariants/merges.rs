@@ -1,7 +1,8 @@
 //! A disclosed three-way preview must judge the same visible retirements as landing.
 use super::super::super::super::fixture::{OWNER, SCOPE};
 use super::*;
-use worth_query_host::{BranchId, MergeReview, ScopeKey, Session, MAIN};
+use worth_query_decl::ScopeKey;
+use worth_query_host::{BranchId, MergeReview, Session, MAIN};
 
 /// The fork removes a linked leaf while its backup covers the old region.
 /// Main moves the backup away while the leaf still stands. Both branches
@@ -9,7 +10,7 @@ use worth_query_host::{BranchId, MergeReview, ScopeKey, Session, MAIN};
 fn diverge(editor: &Session<Checked>, scope: Option<ScopeKey>, retire_root: bool) -> BranchId {
     let who = editor.principal();
     let ((book, marker, linked), _) = editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             let marker = d.insert_owned(book, entry(20))?;
             let linked = if let Some(scope) = scope {
@@ -32,7 +33,7 @@ fn diverge(editor: &Session<Checked>, scope: Option<ScopeKey>, retire_root: bool
     let fork = branches.create("feat").unwrap();
     branches.switch(fork).unwrap();
     editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             if let Some((root, leaf, _)) = linked {
                 d.delete(leaf)?;
                 if retire_root {
@@ -45,7 +46,7 @@ fn diverge(editor: &Session<Checked>, scope: Option<ScopeKey>, retire_root: bool
         .unwrap();
     branches.switch(MAIN).unwrap();
     editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             if let Some((_, _, backup)) = linked {
                 d.set(backup, Entry::AREA, area(99))?;
             }

@@ -4,7 +4,7 @@ use super::{Core, Recipes};
 use crate::Error;
 use std::{collections::BTreeMap, sync::Arc};
 use worth_id::EntityId;
-use worth_query_decl::{ActionDecl, ProgramDecl};
+use worth_query_decl::{lowering::ActionDecl, ProgramDecl};
 use worth_relational::{ActionPlan, CaseReview, ReadView};
 use worth_value::{encode_column, Value};
 

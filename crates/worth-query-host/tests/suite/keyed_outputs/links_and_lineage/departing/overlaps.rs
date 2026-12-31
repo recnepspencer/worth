@@ -10,7 +10,10 @@ use super::*;
 fn shipments(peeks: bool) -> World {
     let home = Home::<Shipping>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<Pack>(move |r, id, rows| {
-            let (mode, price) = (r.field(id, Order::MODE)?, r.field(id, Order::PRICE)?);
+            let (mode, price) = (
+                r.read_field(id, Order::MODE)?,
+                r.read_field(id, Order::PRICE)?,
+            );
             let prior = r.departing::<Package>()?;
             for p in prior.iter().filter(|p| {
                 *p.key()
@@ -86,8 +89,8 @@ fn shipments(peeks: bool) -> World {
             }
             Ok(mode)
         })
-        .produce::<Contents>(|r, id| Ok(r.field(id, Package::PART)?.to_be_bytes().to_vec()))
-        .produce::<Total>(|r, id| Ok(r.field(id, Order::MODE)?))
+        .produce::<Contents>(|r, id| Ok(r.read_field(id, Package::PART)?.to_be_bytes().to_vec()))
+        .produce::<Total>(|r, id| Ok(r.read_field(id, Order::MODE)?))
         .open()
         .unwrap()
         .0;
@@ -141,7 +144,7 @@ fn a_reunion_lands_beside_another_shipment_only_the_target_split() {
 
 fn note_and_reserve(w: &World, id: EntityRef<Package>) {
     w.reserve(id);
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
         d.relate::<Note>(w.manifest, id)
     })
     .and_then(Acted::executed)

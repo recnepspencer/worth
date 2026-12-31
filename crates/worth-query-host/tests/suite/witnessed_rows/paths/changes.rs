@@ -1,13 +1,14 @@
 use super::*;
 use crate::suite::fixture::{grant, OWNER};
 use crate::suite::one_job::AskOnce;
-use worth_query_host::{Ability, Draft, Error, GrantTarget, Session, MAIN};
+use worth_query_decl::Ability;
+use worth_query_host::{Draft, Error, GrantTarget, Session, SnapshotRead, MAIN};
 
 pub(super) fn edit<T>(
     s: &Session<Assembly>,
-    write: impl FnMut(&mut Draft<'_, Assembly, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Assembly, Edit>) -> Result<T, Error>,
 ) -> T {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, write)
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| write(draft))
         .unwrap()
         .executed()
         .unwrap()
@@ -307,18 +308,16 @@ fn preview_and_memo_agree_on_coverage_only_after_publication() {
     let sample = || home.diagnostics().path_settlement::<PlacePaths>().unwrap();
     let initial = sample();
     let (preview, staged) = s
-        .prepare_preview::<Edit, _, _>(
-            Run::Fresh,
-            s.principal(),
-            None,
-            |d| d.set(member, Step::OFFSET, -1),
+        .prepare_preview::<_, _, _>(
+            Run::fresh(s.principal(), Edit {}),
+            |d, _| d.set(member, Step::OFFSET, -1),
             |_, pin| Ok(pin.settled::<ProjectedAreas>(&probe)?.into_parts().1.len()),
         )
         .and_then(PreparedPreview::settled)
         .unwrap();
     let work = sample().since(initial).unwrap();
-    assert_eq!(work.attempts.commit_preview.executions, 1);
-    assert_eq!(work.attempts.canonical.executions, 0);
+    assert_eq!(work.settlement.attempts.commit_preview.executions, 1);
+    assert_eq!(work.settlement.attempts.canonical.executions, 0);
     assert_eq!(preview, 1);
     assert_eq!(missing(), 0);
     assert_eq!(home.diagnostics().reading_stats().compared, before.compared);

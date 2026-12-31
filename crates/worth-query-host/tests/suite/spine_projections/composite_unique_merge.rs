@@ -3,6 +3,7 @@
 //! key, and a merge that would give two rows one key is refused.
 
 use super::{edit, fork, insert, is_unique_refusal, merge, on, slate, slot, ConflictKind, Slot};
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn two_branches_completing_one_optional_key_merge_into_a_claimed_key() {

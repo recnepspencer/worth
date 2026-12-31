@@ -36,9 +36,11 @@ fn become_head(world: &World, placed: &[u64], stands: u64, revoked: u64) {
     if revoked != 0 {
         let scope = partition(revoked);
         let label = format!("reader in {}", scope.get());
-        let governance = world.home.governance();
-        let id = governance.grant_id(label.as_bytes());
-        governance.revoke(GrantTarget::Scope(scope), id).unwrap();
+        let id = worth_query_host::grant_named(label.as_bytes());
+        world
+            .home
+            .govern(|tx| tx.revoke(GrantTarget::Scope(scope), id))
+            .unwrap();
     }
 }
 

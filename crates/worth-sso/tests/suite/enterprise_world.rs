@@ -14,10 +14,10 @@ use std::{sync::Arc, time::Duration};
 use worth_http::{
     DescribableCodec, HttpLimits, JsonPage, QueryCodec, WorthHttpRouter, WorthHttpServer,
 };
+use worth_query_decl::{Ability, AuthChallengePolicy, EntityId, PurposeId, Rights, ScopeKey};
 use worth_query_host::{
-    Ability, AuthChallengePolicy, CursorKey, FreshAuthIssuer, Grant, GrantTarget, Home, HomeConfig,
-    HomeId, KmsScope, LocalKmsProvider, ManualClock, Pace, PrincipalId, PurposeId, RamDisk,
-    RamMedia, Rights, Run, ScopeKey, MAIN,
+    CursorKey, FreshAuthIssuer, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
+    LocalKmsProvider, ManualClock, Pace, RamDisk, RamMedia, Run, MAIN,
 };
 use worth_sso::*;
 
@@ -70,16 +70,15 @@ pub struct Enterprise {
     pub entra: Arc<Provider>,
     pub safe: EntityRef<Safe>,
     account: EntityRef<Account>,
-    clerk: PrincipalId,
+    clerk: EntityId,
     /// Each SCIM client's key, by workload name.
     pub scim: Vec<(&'static str, HybridSigningKey)>,
 }
 
 /// Registers the principal `key` in the bank home, able to read and
 /// write its rows and reveal its secrets; `n` names its grants.
-pub fn member(home: &Home<Bank>, key: &[u8], n: u8) -> Test<PrincipalId> {
-    let g = home.governance();
-    let who = g.register_principal(key)?;
+pub fn member(home: &Home<Bank>, key: &[u8], n: u8) -> Test<EntityId> {
+    let who = home.govern(|tx| tx.set_principal(key, true))?.0;
     let rights = [
         Ability::Enter,
         Ability::Read,
@@ -92,8 +91,8 @@ pub fn member(home: &Home<Bank>, key: &[u8], n: u8) -> Test<PrincipalId> {
         ("branch", GrantTarget::Branch(MAIN)),
         ("scope", GrantTarget::Scope(SCOPE)),
     ] {
-        let id = g.grant_id(format!("{n}.{label}").as_bytes());
-        g.grant(&Grant::allow(id, who, Rights::of(&rights), target))?;
+        let id = worth_query_host::grant_named(format!("{n}.{label}").as_bytes());
+        home.govern(|tx| tx.grant(&Grant::allow(id, who, Rights::of(&rights), target)))?;
     }
     Ok(who)
 }
@@ -177,7 +176,7 @@ impl Enterprise {
         step_up.bind(&bank)?;
         let clerk = member(&bank, &subject(1).principal_key(), 1)?;
         let session = bank.session(clerk)?;
-        let account = (session.act::<Update, _>(Run::Fresh, clerk, None, |d| {
+        let account = (session.act(Run::fresh(clerk, Update {}), |d, _| {
             d.in_scope(SCOPE);
             let owner = d.insert(Customer { number: 1 })?;
             d.insert(Account {
@@ -193,7 +192,7 @@ impl Enterprise {
         let keys = Arc::new(LocalKmsProvider::from_master_key([3; 32]));
         let kms = KmsScope::new("bank")?;
         let combination = BoundedString::<64>::new(COMBINATION)?;
-        let safe = (session.act::<Seal, _>(Run::Fresh, clerk, None, |d| {
+        let safe = (session.act(Run::fresh(clerk, Seal {}), |d, _| {
             d.in_scope(SCOPE);
             let safe = d.insert(Safe { combination: None })?;
             d.seal(safe, Safe::COMBINATION, &combination, (&*keys, &kms))?;
@@ -237,7 +236,7 @@ impl Enterprise {
     /// A change every open stream of the board is sent.
     pub fn set_balance(&self, balance: i64) -> Test {
         (self.bank.session(self.clerk)?)
-            .act::<Update, _>(Run::Fresh, self.clerk, None, |d| {
+            .act(Run::fresh(self.clerk, Update {}), |d, _| {
                 d.set(self.account, Account::BALANCE, balance)
             })?
             .executed()?;
@@ -252,7 +251,7 @@ impl Enterprise {
         }
     }
 
-    pub fn now(&self) -> Test<worth_query_host::Timestamp> {
+    pub fn now(&self) -> Test<worth_query_decl::Timestamp> {
         Ok(self.bank.clock()?)
     }
 
@@ -329,7 +328,7 @@ impl Enterprise {
             .find(|(n, _)| *n == name)
             .ok_or("no such client")?;
         let exp =
-            worth_query_host::Timestamp::from_unix_micros(self.now()?.unix_micros() + 60_000_000);
+            worth_query_decl::Timestamp::from_unix_micros(self.now()?.unix_micros() + 60_000_000);
         let endpoint = format!("{ORIGIN}/oauth/token");
         let assertion = key.1.client_assertion(name, &endpoint, [jti; 16], exp)?;
         Ok(self

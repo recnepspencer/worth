@@ -4,9 +4,9 @@
 //! `Undisclosed`, as `ClassOwnerProjection.lean`'s `withheld_owner_vector`
 //! proves, and never the withheld entry.
 
+use worth_query_decl::{Ability, EntityId, Rights};
 use worth_query_host::{
-    Ability, Acted, ChangeKind, ClassOwner, EntityId, Grant, GrantTarget, Home, RamDisk, RamMedia,
-    Rights, Run,
+    Acted, ChangeKind, ClassOwner, Grant, GrantTarget, Home, RamDisk, RamMedia, Run, SnapshotRead,
 };
 
 use super::{Catalog, Edit, Entry, Lot, Parent};
@@ -49,7 +49,7 @@ fn a_deleted_lot_whose_entry_inherited_a_denial_names_no_owner() {
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let who = editor.principal();
     let ((owner, supplier, lot), _) = editor
-        .act::<Edit, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, Edit {}), |w, _| {
             let owner = w.insert(entry(0))?;
             let supplier = w.insert(entry(1))?;
             let lot = w.insert(Lot {
@@ -62,13 +62,14 @@ fn a_deleted_lot_whose_entry_inherited_a_denial_names_no_owner() {
         .and_then(Acted::executed)
         .unwrap();
     let reader = principal(&home, "viewer", VIEWER);
-    let gov = home.governance();
-    gov.grant(&Grant::deny(
-        gov.grant_id(b"supplier"),
-        reader,
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Entity(supplier.id()),
-    ))
+    home.govern(|tx| {
+        tx.grant(&Grant::deny(
+            worth_query_host::grant_named(b"supplier"),
+            reader,
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Entity(supplier.id()),
+        ))
+    })
     .unwrap();
     let reader = home.session(reader).unwrap();
     let before = reader.pin().unwrap();
@@ -78,7 +79,7 @@ fn a_deleted_lot_whose_entry_inherited_a_denial_names_no_owner() {
     );
 
     editor
-        .act::<Edit, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, Edit {}), |w, _| {
             w.delete(lot)?;
             w.relate::<Parent>(owner, supplier)
         })

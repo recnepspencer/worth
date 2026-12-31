@@ -3,27 +3,22 @@
 use super::*;
 use crate::suite::one_job::SaveOnce;
 use std::collections::BTreeSet;
-use worth_query_host::{Ability, CausalBudget, EntityId, Grant, GrantTarget, Rights, ScopeKey};
+use worth_query_decl::{Ability, EntityId, Rights, ScopeKey};
+use worth_query_host::{CausalBudget, Grant, GrantTarget};
 
 const HIDDEN: ScopeKey = ScopeKey::__from_raw_storage(0x7001);
 
 /// The paths of `root` at one place, counted for a container that shows them.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "assembly.placed_at")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(subject = shown_on, name = "assembly.placed_at")]
 pub struct PlacedAt {
     root: EntityRef<Root>,
     at: i64,
     shown_on: EntityRef<Container>,
 }
 
-impl WorthQuestion for PlacedAt {
-    fn about(&self) -> Option<EntityId> {
-        Some(self.shown_on.id())
-    }
-}
-
-#[derive(WorthProducer)]
-#[worth(producer = "assembly.placed", evaluation = fresh, question = PlacedAt, publishes = Container::SIZE, output = u64, reads(PlacedPath::ROOT))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "assembly.placed", question = PlacedAt, publishes = Container::SIZE, output = u64, reads(PlacedPath::ROOT))]
 pub struct Placed;
 
 pub(super) fn counting(home: HomeBuilder<Assembly>) -> HomeBuilder<Assembly> {
@@ -38,11 +33,9 @@ pub(super) fn counting(home: HomeBuilder<Assembly>) -> HomeBuilder<Assembly> {
 fn an_answer_over_a_three_level_path_names_every_step_that_led_to_it() {
     let home = open(&RamDisk::new(), Arc::default());
     let who = principal(&home, "builder", EDITOR);
-    let governance = home.governance();
     let grant = |name: &[u8], to, rights: &[Ability], target| {
-        let id = governance.grant_id(name);
-        governance
-            .grant(&Grant::allow(id, to, Rights::of(rights), target))
+        let id = worth_query_host::grant_named(name);
+        home.govern(|tx| tx.grant(&Grant::allow(id, to, Rights::of(rights), target)))
             .unwrap();
     };
     let edits = [Ability::Read, Ability::ReadSensitive, Ability::Write];
@@ -50,7 +43,7 @@ fn an_answer_over_a_three_level_path_names_every_step_that_led_to_it() {
     let outsider = principal(&home, "outsider", EDITOR);
     let session = home.session(who).unwrap();
     let ((summary, root, steps), _) = session
-        .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+        .act(Run::fresh(who, Edit {}), |draft, _| {
             let summary = draft.insert(Container { size: 0 })?;
             let mut container = draft.insert(Container { size: 1 })?;
             let root = draft.insert(Root { container })?;

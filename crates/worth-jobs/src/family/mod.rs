@@ -1,7 +1,7 @@
 //! One directory on the answer and one independently attached blob per part.
 use crate::{kernel, Error, PartIdentity};
-use worth_query_decl::WorthBinaryValue;
-use worth_query_host::{Derivation, Domain};
+use worth_query_decl::{Derivation, WorthBinaryValue};
+use worth_query_host::Domain;
 
 mod pack;
 pub use pack::pack_v1;
@@ -10,7 +10,7 @@ pub(crate) use pack::{content, encode_pack, Pack};
 /// The canonical directory on an answer. Pack ordering and ticket ids
 /// never enter its commitment.
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.family_manifest")]
+#[worth(name = "worth.jobs.family_manifest")]
 pub struct FamilyManifest {
     entries: Vec<PartIdentity>,
     digest: [u8; 32],

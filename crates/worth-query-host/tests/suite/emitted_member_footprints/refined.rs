@@ -5,25 +5,25 @@ use super::*;
 use std::sync::{Arc, Mutex};
 use worth_query_host::MAIN;
 
-#[derive(WorthSchema)]
-#[worth(entity = "framing.sheet")]
+#[derive(WorthEntity)]
+#[worth(name = "framing.sheet")]
 pub struct Sheet {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "framing.line", disclosed_with = Sheet)]
+#[derive(WorthEntity)]
+#[worth(name = "framing.line", disclosed_with = Sheet)]
 pub struct Line {
     pub sheet: EntityRef<Sheet>,
     pub position: u64,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "framing.offset", subject = Line, output = u64, rank = Line::POSITION, owner = Line::SHEET, reads(Line::POSITION))]
+#[worth(name = "framing.offset", subject = Line, output = u64, rank = Line::POSITION, owner = Line::SHEET, reads(Line::POSITION))]
 pub struct Offset;
 
 #[derive(WorthProducer)]
-#[worth(producer = "framing.dimension", subject = Line, output = u64, rank = Line::POSITION, owner = Line::SHEET, footprint = Offset, reads(Line::POSITION), uses(Offset))]
+#[worth(name = "framing.dimension", subject = Line, output = u64, rank = Line::POSITION, owner = Line::SHEET, footprint = Offset, reads(Line::POSITION), uses(Offset))]
 pub struct Dimension;
 
 worth_program! {
@@ -49,12 +49,12 @@ fn refined(peek: &Peek) -> Home<RefinedFraming> {
             if let Some((reader, stud)) = peeked
                 && reader == id
             {
-                total += r.field(stud, Stud::LENGTH)?;
+                total += r.read_field(stud, Stud::LENGTH)?;
             }
             Ok(total)
         })
         .produce::<Trace>(|_, _| Ok(0))
-        .produce::<Offset>(|r, id| Ok(r.field(id, Line::POSITION)?))
+        .produce::<Offset>(|r, id| Ok(r.read_field(id, Line::POSITION)?))
         .produce::<Dimension>(|r, id| Ok(r.output::<Offset>(id)?.unwrap_or_default()))
         .footprint(Line::POSITION, |at| Footprint::Keys(vec![at]))
         .stage_footprint::<Dimension>(1, |at| Footprint::Keys(vec![at]).into())
@@ -94,7 +94,7 @@ fn handed_down<P: Framed>(home: Home<P>, gesture: bool) -> [u64; 2] {
         let who = w.s.principal();
         let g = w.s.begin_gesture().unwrap();
         for (at, plan) in steps {
-            g.act::<Build, _>(Run::Fresh, who, None, |d| {
+            g.act(Run::fresh(who, Build {}), |d, _| {
                 d.set(w.members[at], Member::PLAN, text(plan))
             })
             .and_then(Acted::executed)

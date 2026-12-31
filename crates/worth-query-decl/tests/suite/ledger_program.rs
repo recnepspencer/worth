@@ -3,23 +3,23 @@
 //! owned postings balanced by an invariant, exact balances and BM25 search.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, CivilDate, Decimal, EntityRef, Evaluation,
-    FieldPolicy, IndexKind, ProgramDecl, RebacPolicy, RecordPlacement, RowScope, Scope, ScopeRows,
-    Timestamp, ValueKind, Violation, WorthAction, WorthBinaryValue, WorthEntity, WorthIndex,
-    WorthInvariant, WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthRecord,
-    WorthSchema,
+    lowering::IndexKind, lowering::RecordPlacement, lowering::RowScope, worth_program,
+    BoundedString, BranchAuthorization, CivilDate, Decimal, EntityRef, FieldPolicy, ProgramDecl,
+    RebacPolicy, Scope, ScopeRows, Timestamp, ValueKind, Violation, WorthAction, WorthBinaryValue,
+    WorthEntity, WorthIndex, WorthInvariant, WorthManagedIndex, WorthMultikeyIndex, WorthProducer,
+    WorthQuery, WorthRecord,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "ledger.customer", scope = home)]
+#[derive(WorthEntity)]
+#[worth(name = "ledger.customer", scope = home)]
 pub struct Customer {
     pub legal_name: BoundedString<128>,
     #[worth(sensitive)]
     pub tax_id: BoundedString<32>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "ledger.account", unique(customer, code), unique_global(iban), one_of(state = [Open, Frozen]))]
+#[derive(WorthEntity)]
+#[worth(name = "ledger.account", unique(customer, code), unique_global(iban), one_of(state = [Open, Frozen]))]
 pub struct Account {
     #[worth(weak_ref = "original account holder")]
     pub customer: EntityRef<Customer>,
@@ -31,34 +31,34 @@ pub struct Account {
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "ledger.account.open", aspect_of = Account)]
+#[worth(name = "ledger.account.open", aspect_of = Account)]
 pub struct Open {
     pub since: Timestamp,
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "ledger.account.frozen", aspect_of = Account)]
+#[worth(name = "ledger.account.frozen", aspect_of = Account)]
 pub struct Frozen {
     pub reason: BoundedString<256>,
     pub until: Option<CivilDate>,
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "ledger.rate", key(currency))]
+#[worth(name = "ledger.rate", key(currency))]
 pub struct Rate {
     pub currency: BoundedString<3>,
     pub per_mille: Decimal,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "ledger.transfer")]
+#[derive(WorthEntity)]
+#[worth(name = "ledger.transfer")]
 pub struct Transfer {
     pub booked: Timestamp,
     pub memo: BoundedString<140>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "ledger.posting", owned_by = Transfer, key = line)]
+#[derive(WorthEntity)]
+#[worth(name = "ledger.posting", owned_by = Transfer, key = line)]
 pub struct Posting {
     pub line: u16,
     #[worth(weak_ref = "posting retains the booked account")]
@@ -67,7 +67,7 @@ pub struct Posting {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "ledger.book", writes(Transfer, Posting, Account))]
+#[worth(name = "ledger.book", writes(Transfer, Posting, Account))]
 pub struct Book {
     pub from: EntityRef<Account>,
     pub to: EntityRef<Account>,
@@ -76,35 +76,35 @@ pub struct Book {
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "ledger.accounts_of", from = Account, ability = Read, order_by(code), limit = 100)]
+#[worth(name = "ledger.accounts_of", from = Account, ability = Read, order_by(code), limit = 100)]
 pub struct AccountsOf {
     pub customer: EntityRef<Customer>,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "ledger.solvent_since", from = Account, ability = ReadSensitive, filter = "balance >= decimal(\"0\")", order_by(opened = desc))]
+#[worth(name = "ledger.solvent_since", from = Account, ability = ReadSensitive, filter = "balance >= decimal(\"0\")", order_by(opened = desc))]
 pub struct SolventSince {
     #[worth(on = opened, cmp = ">=")]
     pub since: CivilDate,
 }
 
 #[derive(Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "ledger.totals")]
+#[worth(name = "ledger.totals")]
 pub struct Totals {
     pub accounts: u64,
     pub sum: Decimal,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "ledger.totals", evaluation = fresh, output = Totals, memo(Account::BALANCE), reads(Account::BALANCE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "ledger.totals", question = worth_query_decl::EntityRef<Account>, output = Totals, memo(Account::BALANCE), reads(Account::BALANCE))]
 pub struct DailyTotals;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "ledger.accounts_by_opened", on = Account, ordered(opened, code))]
+#[worth(name = "ledger.accounts_by_opened", on = Account, ordered(opened, code))]
 pub struct ByOpened;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "ledger.transfer_search", on = Transfer, bm25(memo))]
+#[worth(name = "ledger.transfer_search", on = Transfer, bm25(memo))]
 pub struct TransferSearch;
 
 /// The postings of one transfer sum to zero.
@@ -144,7 +144,7 @@ worth_program! {
     records: [Open, Frozen, Rate],
     actions: [Book],
     queries: [AccountsOf, SolventSince],
-    producers: [DailyTotals],
+    recipes: [DailyTotals],
     indexes: [ByOpened, TransferSearch],
     rules: [Balanced],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -221,16 +221,18 @@ fn ledger_declarations_carry_scope_uniqueness_ownership_and_disclosure() {
 #[test]
 fn ledger_uses_name_their_inputs_evaluation_and_keys() {
     let totals = DailyTotals::PRODUCER;
-    assert_eq!(totals.evaluation(), Evaluation::Fresh);
     assert_eq!(totals.output(), Totals::FINGERPRINT);
     let memo = totals.memo_footprint().expect("memoized");
     assert_eq!(memo.fields(), [Account::BALANCE.id()]);
-    assert_eq!(DailyTotals::NAME, "ledger.totals");
+    assert_eq!(DailyTotals::PRODUCER.name(), "ledger.totals");
     assert!(matches!(
         ByOpened::INDEX.kind(),
         IndexKind::Ordered { fields: [4, 1] }
     ));
-    assert!(TransferSearch::INDEX.kind().is_multikey());
+    assert!(matches!(
+        TransferSearch::INDEX.kind(),
+        worth_query_decl::lowering::IndexKind::Bm25 { .. }
+    ));
     let params = SolventSince::QUERY.param_decls();
     assert_eq!(
         (params[0].name(), params[0].field()),
@@ -239,16 +241,16 @@ fn ledger_uses_name_their_inputs_evaluation_and_keys() {
     assert_eq!(
         Book::ACTION.written(),
         ["ledger.transfer", "ledger.posting", "ledger.account"]
-            .map(worth_query_decl::ActionWrite::Row)
+            .map(worth_query_decl::lowering::ActionWrite::Row)
     );
 }
 
 #[derive(WorthAction)]
-#[worth(action = "ledger.correct", writes(Account::BALANCE))]
+#[worth(name = "ledger.correct", writes(Account::BALANCE))]
 pub struct Correct {}
 
 #[derive(WorthAction)]
-#[worth(action = "ledger.reconcile", writes(Transfer), writes_from(Correct))]
+#[worth(name = "ledger.reconcile", writes(Transfer), writes_from(Correct))]
 pub struct Reconcile {}
 
 worth_program! {
@@ -261,7 +263,7 @@ worth_program! {
 
 #[test]
 fn composition_preserves_field_scope_and_validates_inherited_rows() {
-    use worth_query_decl::ActionWrite;
+    use worth_query_decl::lowering::ActionWrite;
     assert_eq!(
         Reconcile::ACTION.written(),
         [

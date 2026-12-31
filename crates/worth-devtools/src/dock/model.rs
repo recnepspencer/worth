@@ -2,9 +2,10 @@
 //! (egui, HTML, a terminal), split into what the inspecting session
 //! disclosed and the home's operational health, which holds counts only.
 
+use worth_query_decl::{EntityId, Timestamp};
 use worth_query_host::{
-    BranchId, CacheStats, ChangeKind, CommitId, EntityId, HolderCensus, MediaCounterSnapshot,
-    RowChange, StorageBudgetEnvelope, Timestamp, TransactionKind,
+    BranchId, CacheStats, ChangeKind, CommitId, HolderCensus, MediaCounterSnapshot, RowChange,
+    StorageBudgetEnvelope, TransactionKind,
 };
 
 use crate::field::{FieldCell, RowView};

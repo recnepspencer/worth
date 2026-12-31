@@ -1,8 +1,21 @@
 error[E0277]: the trait bound `(): Ninth` is not satisfied
-  --> tests/suite/ui/internal_action_projected.rs:27:23
+  --> tests/suite/ui/internal_action_projected.rs:26:46
    |
-27 |     session.try_act::<Internal, (), Error>(Run::Fresh, session.principal(), None, |_| Ok(()))?;
-   |                       ^^^^^^^^ the trait `Ninth` is not implemented for `()`
+26 | fn write(session: &Session<Identity>, input: Internal) -> Result<(), Error> {
+   |                                              ^^^^^^^^ the trait `Ninth` is not implemented for `()`
+   |
+help: the trait `Ninth` is implemented for `(A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P)`
+  --> tests/suite/ui/internal_action_projected.rs:16:1
+   |
+16 | / impl<A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P> Ninth
+17 | |     for (A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P) { type Is = I; }
+   | |________________________________________________________^
+
+error[E0277]: the trait bound `(): Ninth` is not satisfied
+  --> tests/suite/ui/internal_action_projected.rs:32:13
+   |
+32 |     let _ = write;
+   |             ^^^^^ the trait `Ninth` is not implemented for `()`
    |
 help: the trait `Ninth` is implemented for `(A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P)`
   --> tests/suite/ui/internal_action_projected.rs:16:1

@@ -1,0 +1,139 @@
+use super::{
+    asking, column_of, corrupt, decode_evolved, encode_column, engine, inspect, Answer,
+    CurrentAnswer, Declares, DecodeBudget, Entity, EntityRef, Error, FamilyAnswer, FamilyPart,
+    Observation, PinnedSnapshot, Producer, RawBytes, RetiredAnswer, Standing, StandingVerdict,
+    Work, WorthAnswer,
+};
+use worth_query_decl::{PartKey, WorthProducer};
+
+impl<P> PinnedSnapshot<P> {
+    /// Runs the declared question and everything it asks, on this pin alone.
+    /// A kept answer never stands in for an observation the branch records.
+    pub(crate) fn observe_question<A: WorthAnswer>(
+        &self,
+        subject: EntityRef<A::Subject>,
+    ) -> Result<Observation, Error>
+    where
+        P: Declares<Entity, A::Subject> + Declares<Producer, A::Question>,
+    {
+        let pinned = &self.inner.pinned;
+        let recipe = A::Question::PRODUCER.name();
+        let question = asking::encoded::<A::Question>(&subject)?;
+        let work = pinned.core.review_work();
+        let (settled, below) = engine::observed(pinned, &work, &question)?;
+        if !settled.covered {
+            return Err(Error::unsupported(
+                recipe,
+                "a complete recorded reading is required",
+            ));
+        }
+        let cached = settled.cached;
+        let output = match asking::decoded::<A::Question>(&cached.value)? {
+            Answer::Answered(output) => output,
+            Answer::Declined(_) => return Err(Error::QuestionDeclined { recipe }),
+        };
+        let question = if A::ENTITY.awaits_answer() {
+            let column = encode_column(&output)?;
+            let blobs = column.blobs().to_vec();
+            (RawBytes::try_new(column.into_vec())?, blobs)
+        } else {
+            (RawBytes::from_array(&[]), Vec::new())
+        };
+        let value = A::supplied(output).map(|value| column_of(&value));
+        Ok(Observation {
+            reads: cached.reads.clone(),
+            below,
+            deadlines: cached.deadline_sources.clone(),
+            witnesses: cached.witnesses.clone(),
+            question,
+            value: value.transpose()?,
+        })
+    }
+
+    /// Read a declared answer. Unknown, undisclosed and foreign lines
+    /// all yield `None`. The question itself never runs again. An answer it
+    /// was given is settled again where the branch may have moved it.
+    pub fn standing<A: WorthAnswer>(
+        &self,
+        row: EntityRef<A>,
+    ) -> Result<Option<Standing<'_, A>>, Error>
+    where
+        P: Declares<Entity, A> + Declares<Producer, A::Question>,
+    {
+        self.standing_with(row, &self.pinned()?.core.review_work())
+    }
+
+    /// As [Self::standing], charging traversal to the supplied compute job.
+    pub fn standing_with<A: WorthAnswer>(
+        &self,
+        row: EntityRef<A>,
+        work: &Work,
+    ) -> Result<Option<Standing<'_, A>>, Error>
+    where
+        P: Declares<Entity, A> + Declares<Producer, A::Question>,
+    {
+        let pinned = self.pinned()?;
+        pinned.read(|view| {
+            let Some(found) = inspect(pinned, view, row.id(), work)? else {
+                return Ok(None);
+            };
+            let value = (found.asking.value.as_ref())
+                .map(|value| decode_evolved::<A::Value>(value.as_bytes(), DecodeBudget::STORED))
+                .transpose()?;
+            let pin = std::marker::PhantomData;
+            Ok(match (found.verdict, value) {
+                (StandingVerdict::ForeignLine, _) => None,
+                (StandingVerdict::Expired, _) => Some(Standing::Expired {
+                    at: found.line.deadline().ok_or_else(corrupt)?,
+                }),
+                (StandingVerdict::Retired, value) => {
+                    Some(Standing::Retired(RetiredAnswer { value, pin }))
+                }
+                (StandingVerdict::Current, None) => Some(Standing::Open),
+                (StandingVerdict::Current, Some(value)) => Some(Standing::Current(CurrentAnswer {
+                    value,
+                    line: Box::new(found.line),
+                    reads: found.reads,
+                    pin,
+                })),
+            })
+        })
+    }
+
+    /// Whether the answer owning a family stands, and the directory its
+    /// value came with. `None` for a row this reader may not see whole, or
+    /// one still waiting for its value.
+    #[doc(hidden)]
+    pub fn answer_family<A: FamilyAnswer>(
+        &self,
+        row: EntityRef<A>,
+    ) -> Result<Option<(bool, RawBytes)>, Error>
+    where
+        P: Declares<Entity, A>,
+    {
+        let pinned = self.pinned()?;
+        pinned.read(|view| {
+            let found = inspect(pinned, view, row.id(), &pinned.core.review_work())?;
+            Ok(found
+                .filter(|found| found.asking.value.is_some())
+                .map(|found| {
+                    let current = found.verdict == StandingVerdict::Current;
+                    (current, found.asking.family)
+                }))
+        })
+    }
+
+    /// The row of the part of `owner` at `key`, whether or not it exists.
+    pub fn part_ref<C: FamilyPart>(
+        &self,
+        owner: EntityRef<C::Owner>,
+        key: C::Key,
+    ) -> Result<EntityRef<C>, Error>
+    where
+        P: Declares<Entity, C>,
+    {
+        let key = key.coordinate().to_le_bytes();
+        let id = worth_relational::part_row(C::ENTITY.table(), owner.id(), &key);
+        Ok(EntityRef::new(id)?)
+    }
+}

@@ -1,7 +1,7 @@
 use worth_query_decl::{WorthBinaryValue, WorthSummary};
 
 #[derive(Clone, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "stock.latest", version = 1)]
+#[worth(name = "stock.latest", version = 1)]
 struct Latest(Option<u64>);
 
 impl WorthSummary for Latest {

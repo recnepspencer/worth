@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_host::SnapshotRead;
 
 const LEAN_MODEL: &str =
     include_str!("../../../../../proofs/lean/RelationalSignal/PostCheckpointEquivalence.lean");
@@ -50,7 +51,7 @@ fn seed(session: &Session<EquivProgram>) -> Parts {
         (SCOPE_B, 200.0, 10),
         (SCOPE_B, 200.0, 20),
     ];
-    let inserted = session.act::<EquivEdit, _>(Run::Fresh, session.principal(), None, |d| {
+    let inserted = session.act(Run::fresh(session.principal(), EquivEdit {}), |d, _| {
         let insert = |(scope, at, load)| d.in_scope(scope).insert(part(at, load));
         placed
             .into_iter()
@@ -69,7 +70,7 @@ fn seed(session: &Session<EquivProgram>) -> Parts {
 /// `sampleDelta`: one row edit, and one crossing of the region the second
 /// row's reader had probed. No field that reader read of its own changes.
 fn commit(session: &Session<EquivProgram>, parts: &Parts) {
-    let edited = session.act::<EquivEdit, _>(Run::Fresh, session.principal(), None, |d| {
+    let edited = session.act(Run::fresh(session.principal(), EquivEdit {}), |d, _| {
         d.set(parts.edited, EquivPart::LOAD, 5)?;
         let away = box_at(FAR + 50.0, 0.0, 0.0, 1.0);
         d.set(parts.leaving, EquivPart::AREA, away)?;
@@ -101,7 +102,7 @@ fn shown(session: &Session<EquivProgram>, parts: &Parts) -> Vec<u64> {
 
 fn scans(home: &Home<EquivProgram>) -> u64 {
     let stats = home.diagnostics().settlement_stats::<QuadLoad>(None);
-    stats.unwrap().footprint_directory_scans
+    stats.unwrap().settlement.footprint_directory_scans
 }
 
 #[test]

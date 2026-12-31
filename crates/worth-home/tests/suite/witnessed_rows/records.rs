@@ -154,7 +154,7 @@ fn a_settled_witness_stands_for_the_authored_rows_behind_it() {
     let notice = DerivedDecl::tracked(TOLD, |reads, pair| {
         let gap = reads.get(pair, GAP)?.map(|gap| gap.to_vec());
         let fields = vec![(TEXT, gap.unwrap_or_default())];
-        reads.emit_witnessed(NOTICE, InlineBytes::default(), fields, BTreeSet::new())?;
+        reads.emit_witnessed(NOTICE, RawBytes::default(), fields, BTreeSet::new())?;
         Ok(DerivedOutput::Absent)
     });
     let schema = parts(false)
@@ -196,7 +196,7 @@ fn a_path_waits_for_a_computed_field_before_publishing_its_row() {
         };
         reads.emit_witnessed(
             PAIR,
-            InlineBytes::default(),
+            RawBytes::default(),
             vec![(GAP, vec![value])],
             BTreeSet::new(),
         )?;

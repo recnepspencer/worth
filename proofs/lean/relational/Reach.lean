@@ -15,7 +15,7 @@ Strict rank growth is supplied by crates/worth-relational/src/commit/topological
 rank_excludes_only_settled_branches_and_target_stops_before_next_relation.
 Unmodeled: authority issuance, page layout and draft disclosure fences.
 Rust witnesses:
-  crates/worth-query-host/tests/suite/stockroom/pick_order.rs::reach_vector_agrees_with_both_models
+  crates/worth-query-host/tests/suite/stockroom/pick_order/reach.rs::reach_vector_agrees_with_both_models
 -/
 import Std
 namespace Reach

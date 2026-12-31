@@ -1,13 +1,13 @@
 //! Descriptors and tickets for a single attempt, shared by admission and storage.
 use crate::Error;
-use worth_query_decl::WorthBinaryValue;
-use worth_query_host::{Derivation, Domain, StagedBlobId};
+use worth_query_decl::{Derivation, WorthBinaryValue};
+use worth_query_host::{Domain, StagedBlobId};
 use worth_value::encode_column;
 
 /// Immutable metadata retained even when an attachment is released.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.part_identity")]
+#[worth(name = "worth.jobs.part_identity")]
 pub struct PartIdentity {
     pub key: u64,
     pub digest: [u8; 32],
@@ -15,14 +15,14 @@ pub struct PartIdentity {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.blob")]
+#[worth(name = "worth.jobs.blob")]
 pub struct JobBlob {
     handle: [u8; 32],
 }
 
 /// One staged pack: an independently held ticket per directory entry.
 #[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.upload")]
+#[worth(name = "worth.jobs.upload")]
 pub(crate) struct Upload {
     pub tickets: Vec<StagedBlobId>,
     pub parts: Vec<PartIdentity>,

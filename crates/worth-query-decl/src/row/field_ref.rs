@@ -187,24 +187,3 @@ const fn widen_index(index: u16) -> usize {
     (*first, *second) = (low, high);
     usize::from_le_bytes(bytes)
 }
-
-mod sealed {
-    // v2-guard: law-trait
-    pub trait Handle<R> {}
-    impl<R, T, const I: u16> Handle<R> for super::FieldRef<R, T, I> {}
-}
-
-/// A field handle of one row, retaining its value type across positions.
-// v2-guard: law-trait
-pub trait RowField<R>: sealed::Handle<R> {
-    type Value: FieldType;
-    fn field_id(self) -> FieldId;
-}
-
-impl<R: WorthRow, T: FieldType, const I: u16> RowField<R> for FieldRef<R, T, I> {
-    type Value = T;
-
-    fn field_id(self) -> FieldId {
-        self.id()
-    }
-}

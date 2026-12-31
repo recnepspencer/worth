@@ -2,21 +2,21 @@
 use super::relation_rules::{BlockedBy, Milestone, PartOf, Task};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_query_decl::{
-    Direction, EntityId, EntityRef, FieldDecl, NameStanding, NamedRef, PersistentNameId,
-    ProgramDecl, ProgramParts, References, Watch, WorthBinaryValue, WorthBranchPolicy, WorthEntity,
-    WorthNamingScheme, WorthRelation, WorthSchema,
+    lowering::FieldDecl, lowering::ProgramParts, lowering::References, Direction, EntityId,
+    EntityRef, NameStanding, NamedRef, PersistentNameId, ProgramDecl, Watch, WorthBinaryValue,
+    WorthBranchPolicy, WorthEntity, WorthNamingScheme, WorthRelation,
 };
 
-#[derive(WorthSchema)]
-#[worth(relation = "plan.part_of", from = Task, to = Milestone, max_out = 1)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.part_of", from = Task, to = Milestone, max_out = 1)]
 pub struct OtherDeclaration;
 
-#[derive(WorthSchema)]
-#[worth(relation = "plan.retired", from = Task, to = Milestone)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.retired", from = Task, to = Milestone)]
 pub struct Retired;
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.task")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.task")]
 pub struct OtherTask {
     pub revision: u64,
 }
@@ -63,7 +63,7 @@ fn coverage_counts_a_self_relation_in_each_direction_and_requires_exact_watches(
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "plan.selection")]
+#[worth(name = "plan.selection")]
 #[repr(u8)]
 pub enum Selection {
     Empty = 1,
@@ -71,23 +71,23 @@ pub enum Selection {
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "plan.archive")]
+#[worth(name = "plan.archive")]
 pub struct Archive {
     pub raw: Option<EntityId>,
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "plan.snapshot")]
+#[worth(name = "plan.snapshot")]
 pub struct Snapshot {
     pub selected: Option<[Selection; 2]>,
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(opaque(namespace = "plan.import", layout = 1, max_bytes = 16))]
+#[worth(name = "plan.import", opaque(layout = 1, max_bytes = 16))]
 pub struct Import(pub Vec<u8>);
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.note", disclosed_with = Task)]
+#[derive(WorthEntity)]
+#[worth(name = "plan.note", disclosed_with = Task)]
 pub struct Note {
     pub task: EntityRef<Task>,
     pub secondary: Option<EntityRef<Milestone>>,
@@ -108,7 +108,7 @@ fn unclassified_references_survive_nested_codecs_and_an_unrelated_class_owner() 
         References::Entities
     );
     #[derive(WorthBinaryValue)]
-    #[worth(namespace = "plan.tuples")]
+    #[worth(name = "plan.tuples")]
     struct Tuples(Vec<Option<(bool, u64)>>);
     assert_eq!(
         FieldDecl::of::<Tuples>("tuples").references(),
@@ -132,8 +132,8 @@ fn unclassified_references_survive_nested_codecs_and_an_unrelated_class_owner() 
     admit(const { &[Task::ENTITY.fields(&[HISTORY, BYTES])] }).unwrap();
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.card")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.card")]
 pub struct Card {
     #[worth(link = Current)]
     pub current: EntityRef<Task>,
@@ -141,16 +141,16 @@ pub struct Card {
     pub previous: Option<EntityRef<Task>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "plan.current", from = Card, to = Task, max_out = 1)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.current", from = Card, to = Task, max_out = 1)]
 pub struct Current;
 
-#[derive(WorthSchema)]
-#[worth(relation = "plan.previous", from = Card, to = Task, max_out = 1, on_delete = cascade)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.previous", from = Card, to = Task, max_out = 1, on_delete = cascade)]
 pub struct Previous;
 
-#[derive(WorthSchema)]
-#[worth(relation = "plan.current", from = Card, to = Task, max_out = 1)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.current", from = Card, to = Task, max_out = 1)]
 pub struct Twin;
 
 #[test]
@@ -168,34 +168,34 @@ fn parallel_links_require_both_registered_relations_and_the_exact_endpoints() {
     assert!(ProgramDecl::assemble("plan", 1, &wrong).is_err());
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.queue")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.queue")]
 pub struct Queue {
     #[worth(link = Many)]
     pub item: EntityRef<Task>,
 }
-#[derive(WorthSchema)]
-#[worth(relation = "plan.many", from = Queue, to = Task)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.many", from = Queue, to = Task)]
 pub struct Many;
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.review")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.review")]
 pub struct Review {
     #[worth(link = Detached)]
     pub item: Option<EntityRef<Task>>,
 }
-#[derive(WorthSchema)]
-#[worth(relation = "plan.detached", from = Review, to = Task, max_out = 1, on_delete = detach)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.detached", from = Review, to = Task, max_out = 1, on_delete = detach)]
 pub struct Detached;
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.assignment")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.assignment")]
 pub struct Assignment {
     #[worth(link = Reversed)]
     pub item: EntityRef<Task>,
 }
-#[derive(WorthSchema)]
-#[worth(relation = "plan.reversed", from = Task, to = Assignment, max_out = 1)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.reversed", from = Task, to = Assignment, max_out = 1)]
 pub struct Reversed;
 
 #[test]
@@ -215,15 +215,15 @@ fn a_scalar_link_requires_the_forward_single_target_and_a_compatible_delete_rule
 }
 
 #[derive(Clone, Copy, Eq, PartialEq, worth_query_decl::WorthNameRole)]
-#[worth(namespace = "plan.roles")]
+#[worth(name = "plan.roles")]
 pub enum Role {
     Main = 1,
 }
 #[derive(worth_query_decl::WorthNamingScheme)]
-#[worth(scheme = "plan.names", entity = Drawing, role = Role)]
+#[worth(name = "plan.names", entity = Drawing, role = Role)]
 pub struct Names;
 #[derive(worth_query_decl::WorthReferenceGate)]
-#[worth(gate = "plan.references")]
+#[worth(name = "plan.references")]
 pub struct ReferencesGate;
 pub struct Release;
 impl worth_query_decl::WorthBranchPolicy for Release {
@@ -233,16 +233,16 @@ impl worth_query_decl::WorthBranchPolicy for Release {
         &[],
     );
 }
-#[derive(WorthSchema)]
-#[worth(entity = "plan.drawing")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.drawing")]
 pub struct Drawing {
     #[worth(on_broken = ask, standing = state)]
     pub pick: NamedRef<Names>,
     pub state: NameStanding,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.datum", disclosed_with = Drawing)]
+#[derive(WorthEntity)]
+#[worth(name = "plan.datum", disclosed_with = Drawing)]
 pub struct Datum {
     pub drawing: EntityRef<Drawing>,
     #[worth(on_broken = ask, standing = state)]
@@ -276,8 +276,11 @@ fn a_disclosure_class_owner_and_member_can_both_store_checked_names() {
 #[test]
 fn a_name_needs_a_disclosure_safe_standing_even_with_a_historical_reason() {
     const NAME: FieldDecl = FieldDecl::of::<NamedRef<Names>>("pick");
-    const CHECKED: FieldDecl =
-        NAME.named::<NamedRef<Names>, NameStanding>(1, worth_query_decl::OnBroken::Ask, None);
+    const CHECKED: FieldDecl = NAME.named::<NamedRef<Names>, NameStanding>(
+        1,
+        worth_query_decl::lowering::OnBroken::Ask,
+        None,
+    );
     const ORPHAN: FieldDecl = FieldDecl::of::<NameStanding>("state");
     const STATE: FieldDecl = ORPHAN.standing_for(0);
     const PRIVATE: FieldDecl = CHECKED.sensitive();
@@ -308,7 +311,9 @@ fn a_name_needs_a_disclosure_safe_standing_even_with_a_historical_reason() {
 
 #[test]
 fn a_manual_codec_borrowing_a_scalar_fingerprint_is_still_unknown() {
-    use worth_query_decl::{ColumnReader, ColumnWriter, TypeFingerprint, ValueError};
+    use worth_query_decl::{
+        lowering::ColumnReader, lowering::ColumnWriter, lowering::TypeFingerprint, ValueError,
+    };
 
     struct Manual(u32);
     impl WorthBinaryValue for Manual {
@@ -323,11 +328,11 @@ fn a_manual_codec_borrowing_a_scalar_fingerprint_is_still_unknown() {
     }
 
     #[derive(WorthBinaryValue)]
-    #[worth(namespace = "plan.known")]
+    #[worth(name = "plan.known")]
     struct Known(EntityId, Option<PersistentNameId>);
 
     #[derive(WorthBinaryValue)]
-    #[worth(namespace = "plan.untrusted")]
+    #[worth(name = "plan.untrusted")]
     struct Untrusted(Known, Option<Manual>);
 
     const MIXED: FieldDecl = FieldDecl::of::<Known>("mixed").weak_ref("archived");

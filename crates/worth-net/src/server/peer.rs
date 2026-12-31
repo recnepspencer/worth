@@ -12,7 +12,7 @@ use reports::Reporter;
 use rustls::ServerConfig;
 use std::{io::Write, sync::Arc};
 use worth_http::WorthProgram;
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 
 pub(crate) struct Peer {
     tls: Channel,

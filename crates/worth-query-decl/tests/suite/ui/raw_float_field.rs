@@ -1,7 +1,7 @@
-use worth_query_decl::WorthSchema;
+use worth_query_decl::WorthEntity;
 
-#[derive(WorthSchema)]
-#[worth(entity = "acme.reading")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.reading")]
 pub struct Reading {
     pub celsius: f64,
 }

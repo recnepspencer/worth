@@ -18,14 +18,13 @@ mod scoped_memos;
 mod terminal;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, SettledRef, SpatialBox,
-    WorthAction, WorthManagedIndex, WorthMultikeyIndex, WorthPairProducer, WorthProducer,
-    WorthSchema, WorthSettledRow,
+    worth_program, Ability, BranchAuthorization, EntityId, EntityRef, IndexProbe, RebacPolicy,
+    ScopeKey, SettledRef, SpatialBox, WorthAction, WorthEntity, WorthManagedIndex,
+    WorthMultikeyIndex, WorthPairProducer, WorthProducer, WorthSettledRow,
 };
 use worth_query_host::{
-    Ability, Acted, BranchId, DisclosureFingerprint, Draft, EntityId, Error, Frame, GrantTarget,
-    Home, LiveSettled, Pace, PinnedSnapshot, RamDisk, RamMedia, Run, ScopeKey, Session,
-    SettledPage, MAIN,
+    Acted, BranchId, DisclosureFingerprint, Draft, Error, Frame, GrantTarget, Home, LiveSettled,
+    Pace, PinnedSnapshot, RamDisk, RamMedia, Run, Session, SettledPage, SnapshotRead, MAIN,
 };
 
 use super::fixture::{config, entrant, grant, Seen};
@@ -42,8 +41,8 @@ const fn scope(raw: u64) -> ScopeKey {
 
 /// Parts naming one spot touch there. A part held against the first of two
 /// touching parts clashes with both.
-#[derive(WorthSchema)]
-#[worth(entity = "yard.part")]
+#[derive(WorthEntity)]
+#[worth(name = "yard.part")]
 pub struct Part {
     pub gap: u64,
     #[worth(weak_ref = "a contact leaves with either part")]
@@ -53,15 +52,15 @@ pub struct Part {
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "yard.spots", on = Part, ordered(spot))]
+#[worth(name = "yard.spots", on = Part, ordered(spot))]
 pub struct Spots;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "yard.held", on = Part, ordered(against))]
+#[worth(name = "yard.held", on = Part, ordered(against))]
 pub struct HeldParts;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "yard.contact", key(left, right), witnessed_by(left, right))]
+#[worth(name = "yard.contact", key(left, right), witnessed_by(left, right))]
 pub struct Contact {
     pub left: EntityRef<Part>,
     pub right: EntityRef<Part>,
@@ -69,15 +68,11 @@ pub struct Contact {
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "yard.contacts", on = Contact, ordered(left))]
+#[worth(name = "yard.contacts", on = Contact, ordered(left))]
 pub struct Contacts;
 
 #[derive(WorthSettledRow)]
-#[worth(
-    settled = "yard.clash",
-    key(contact, part),
-    witnessed_by(contact, part)
-)]
+#[worth(name = "yard.clash", key(contact, part), witnessed_by(contact, part))]
 pub struct Clash {
     pub contact: SettledRef<Contact>,
     pub part: EntityRef<Part>,
@@ -86,36 +81,36 @@ pub struct Clash {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "yard.clash_areas", on = Clash, spatial(part; area))]
+#[worth(name = "yard.clash_areas", on = Clash, spatial(part; area))]
 pub struct ClashAreas;
 
 #[derive(WorthPairProducer)]
-#[worth(pairs = "yard.touch", left = Spots, right = Spots, row = Contact, reads(Part::GAP))]
+#[worth(name = "yard.touch", left = Spots, right = Spots, row = Contact, reads(Part::GAP))]
 pub struct Touch;
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "yard.meet", left = Contacts, right = HeldParts, row = Clash,
+    name = "yard.meet", left = Contacts, right = HeldParts, row = Clash,
     reads(Contact::GAP, Part::GAP)
 )]
 pub struct Meet;
 
 /// How many clashes the reader sees.
-#[derive(WorthProducer)]
-#[worth(producer = "yard.clash_count", evaluation = fresh, question = reports::ClashesOf, publishes = Part::GAP, output = u64, reads(Clash::CONTACT))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "yard.clash_count", question = reports::ClashesOf, publishes = Part::GAP, output = u64, reads(Clash::CONTACT))]
 pub struct ClashCount;
 
 /// How wide a clash is, roughly.
-#[derive(WorthProducer)]
-#[worth(producer = "yard.report", evaluation = fresh, question = reports::Band, output = u64, reads(Clash::CONTACT, Clash::GAP), uses(Report))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "yard.report", question = reports::Band, output = u64, reads(Clash::CONTACT, Clash::GAP), uses(Report))]
 pub struct Report;
 
-#[derive(WorthProducer)]
-#[worth(producer = "yard.part_gap", evaluation = fresh, question = EntityRef<Part>, output = u64, reads(Part::GAP))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "yard.part_gap", question = EntityRef<Part>, output = u64, reads(Part::GAP))]
 pub struct PartGap;
 
 #[derive(WorthAction)]
-#[worth(action = "yard.edit", writes(Part, Chunk))]
+#[worth(name = "yard.edit", writes(Part, Chunk))]
 pub struct Edit {}
 
 worth_program! {
@@ -127,7 +122,7 @@ worth_program! {
     pair_producers: [Touch, Meet],
     actions: [Edit, Sign],
     queries: [Chunks],
-    producers: [ClashCount, Report, PartGap],
+    recipes: [ClashCount, Report, PartGap],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -143,13 +138,13 @@ fn open(disk: &RamDisk, twin: bool) -> Home<Yard> {
 fn settling(disk: &RamDisk, twin: bool) -> worth_query_host::HomeBuilder<Yard> {
     Home::<Yard>::builder(RamMedia::new(disk), config())
         .produce_pairs::<Touch>(|reads, left, right| {
-            let gap = reads.field(left, Part::GAP)?;
-            let gap = gap.max(reads.field(right, Part::GAP)?);
+            let gap = reads.read_field(left, Part::GAP)?;
+            let gap = gap.max(reads.read_field(right, Part::GAP)?);
             Ok(Some(ContactOpen { gap }))
         })
         .produce_pairs::<Meet>(move |reads, contact, part| {
-            let gap = reads.field(contact, Contact::GAP)?;
-            let gap = gap.max(reads.field(part, Part::GAP)?);
+            let gap = reads.read_field(contact, Contact::GAP)?;
+            let gap = gap.max(reads.read_field(part, Part::GAP)?);
             let area = everywhere();
             Ok((!twin).then_some(ClashOpen { gap, area }))
         })
@@ -222,9 +217,11 @@ fn world(twin: bool, readable: &[ScopeKey]) -> World {
 
 fn edit<R>(
     session: &Session<Yard>,
-    write: impl FnMut(&mut Draft<'_, Yard, Edit>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Yard, Edit>) -> Result<R, Error>,
 ) -> R {
-    let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, write);
+    let acted = session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+        write(draft)
+    });
     acted.and_then(Acted::executed).unwrap().0
 }
 
@@ -321,5 +318,5 @@ const APPROVAL: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtL
 };
 
 #[derive(WorthAction)]
-#[worth(action = "yard.sign", writes(Part, Chunk), branch_quorum=APPROVAL)]
+#[worth(name = "yard.sign", writes(Part, Chunk), branch_quorum=APPROVAL)]
 pub struct Sign {}

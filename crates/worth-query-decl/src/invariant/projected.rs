@@ -42,10 +42,10 @@ impl<'a, N: WorthEntity> Projected<'a, N> {
 /// field of a row the gate does not own does not compile:
 ///
 /// ```compile_fail
-/// use worth_query_decl::{Error, ProjectedRow, WorthSchema};
+/// use worth_query_decl::{Error, ProjectedRow, WorthEntity};
 ///
-/// #[derive(WorthSchema)]
-/// #[worth(entity = "docs.solid")]
+/// #[derive(WorthEntity)]
+/// #[worth(name = "docs.solid")]
 /// struct Solid {
 ///     #[worth(public_projection)]
 ///     ready: bool,
@@ -61,10 +61,10 @@ impl<'a, N: WorthEntity> Projected<'a, N> {
 /// The released field does:
 ///
 /// ```
-/// use worth_query_decl::{Error, ProjectedRow, WorthSchema};
+/// use worth_query_decl::{Error, ProjectedRow, WorthEntity};
 ///
-/// #[derive(WorthSchema)]
-/// #[worth(entity = "docs.solid")]
+/// #[derive(WorthEntity)]
+/// #[worth(name = "docs.solid")]
 /// struct Solid {
 ///     #[worth(public_projection)]
 ///     ready: bool,

@@ -8,13 +8,13 @@
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, Ability, Action, BoundedString, BranchAuthorization, Declares, EntityRef, Hop,
-    PathRule, PurposeId, RebacPolicy, Rights, WorthAction, WorthProgram, WorthQuery, WorthRelation,
-    WorthSchema,
+    worth_program, Ability, Action, BoundedString, BranchAuthorization, Declares, EntityId,
+    EntityRef, Hop, PathRule, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction,
+    WorthEntity, WorthProgram, WorthQuery, WorthRelation,
 };
 use worth_query_host::{
-    Acted, CursorKey, EntityId, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock,
-    RamDisk, RamMedia, Run, ScopeKey, Session, Timestamp, MAIN,
+    Acted, CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
+    RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 const HOME: HomeId = HomeId::from_bytes([0x88; 16]);
@@ -26,26 +26,26 @@ fn private_scope() -> ScopeKey {
 }
 const SUPPLIER_PURPOSE: PurposeId = PurposeId::new(42);
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "s8reg.node")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "s8reg.node")]
 pub struct Node {
     pub label: BoundedString<64>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "s8reg.parent", from = Node, to = Node)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "s8reg.parent", from = Node, to = Node)]
 pub struct Parent;
 
-#[derive(WorthSchema)]
-#[worth(relation = "s8reg.conflict", from = Node, to = Node)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "s8reg.conflict", from = Node, to = Node)]
 pub struct Conflict;
 
 #[derive(WorthQuery)]
-#[worth(query = "s8reg.all_nodes", from = Node, public, order_by(label))]
+#[worth(name = "s8reg.all_nodes", from = Node, public, order_by(label))]
 pub struct AllNodes;
 
 #[derive(WorthAction)]
-#[worth(action = "s8reg.mutate", writes(Node, Parent, Conflict))]
+#[worth(name = "s8reg.mutate", writes(Node, Parent, Conflict))]
 pub struct Mutate {}
 
 worth_program! {
@@ -91,9 +91,14 @@ fn config() -> HomeConfig {
 }
 
 fn setup_roles<P: WorthProgram>(home: &Home<P>) -> (EntityId, EntityId) {
-    let gov = home.governance();
-    let admin = gov.register_principal(b"admin").unwrap();
-    let supplier = gov.register_principal(b"supplier").unwrap();
+    let admin = home
+        .govern(|tx| tx.set_principal(b"admin", true))
+        .unwrap()
+        .0;
+    let supplier = home
+        .govern(|tx| tx.set_principal(b"supplier", true))
+        .unwrap()
+        .0;
     let all = Rights::of(&[
         Ability::Read,
         Ability::ReadSensitive,
@@ -107,27 +112,33 @@ fn setup_roles<P: WorthProgram>(home: &Home<P>) -> (EntityId, EntityId) {
         ("admin-pub", GrantTarget::Scope(public_scope())),
         ("admin-priv", GrantTarget::Scope(private_scope())),
     ] {
-        gov.grant(&Grant::allow(
-            gov.grant_id(tag.as_bytes()),
-            admin,
-            all,
-            target,
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(tag.as_bytes()),
+                admin,
+                all,
+                target,
+            ))
+        })
         .unwrap();
     }
-    gov.grant(&Grant::allow(
-        gov.grant_id(b"sup-main"),
-        supplier,
-        Rights::of(&[Ability::Enter]),
-        GrantTarget::Branch(MAIN),
-    ))
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"sup-main"),
+            supplier,
+            Rights::of(&[Ability::Enter]),
+            GrantTarget::Branch(MAIN),
+        ))
+    })
     .unwrap();
-    gov.grant(&Grant::allow(
-        gov.grant_id(b"sup-pub"),
-        supplier,
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Scope(public_scope()),
-    ))
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"sup-pub"),
+            supplier,
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Scope(public_scope()),
+        ))
+    })
     .unwrap();
     (admin, supplier)
 }
@@ -141,7 +152,7 @@ where
     P: WorthProgram + Declares<Action, Mutate>,
 {
     session
-        .act::<Mutate, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), Mutate {}), |d, _| {
             d.in_scope(scope);
             write(d)
         })

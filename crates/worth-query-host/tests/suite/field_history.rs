@@ -1,9 +1,10 @@
 //! Conditional writes and the disclosed first-parent history they leave.
 
 use crate::suite::fixture::cad;
+use worth_query_decl::PurposeId;
 use worth_query_host::{
-    Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, HomeId, PurposeId, RamDisk, RamMedia,
-    Run, RunKey, MAIN,
+    Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, HomeId, RamDisk, RamMedia, Run, RunKey,
+    SnapshotRead, MAIN,
 };
 
 use super::fixture::{
@@ -33,8 +34,10 @@ fn a_head_move_during_the_draft_refuses_the_whole_write_without_retry() {
         |w| {
             attempts += 1;
             w.set(row, Part::Y, 20)?;
-            peer.act::<Edit, _>(Run::Fresh, who, None, |other| other.set(row, Part::X, 10))?
-                .executed()?;
+            peer.act(Run::fresh(who, Edit {}), |other, _| {
+                other.set(row, Part::X, 10)
+            })?
+            .executed()?;
             Ok(())
         },
     );
@@ -99,7 +102,10 @@ fn snapshot_diff_requires_one_home_principal_and_purpose() {
         .open()
         .unwrap()
         .0;
-    let who = foreign.governance().register_principal(b"editor").unwrap();
+    let who = foreign
+        .govern(|tx| tx.set_principal(b"editor", true))
+        .unwrap()
+        .0;
     grant(&foreign, ("branch", who), EDITOR, GrantTarget::Branch(MAIN));
     let elsewhere = foreign.session(who).unwrap();
     for session in [other, audit, elsewhere] {
@@ -119,7 +125,7 @@ fn resize(
 ) {
     use super::fixture::{Doc, DriveEdit};
     editor
-        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
             w.set(doc, Doc::SIZE, size)
         })
         .and_then(Acted::executed)

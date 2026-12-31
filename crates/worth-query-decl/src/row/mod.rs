@@ -11,7 +11,7 @@ mod field_ref;
 mod view;
 
 pub(crate) use field_ref::declared_field;
-pub use field_ref::{FieldId, FieldRef, RowField};
+pub use field_ref::{FieldId, FieldRef};
 pub use view::{disclosed_slot, Disclosed, Seal, Sealed, Shown, ViewSlots};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -20,8 +20,8 @@ pub(crate) enum Posture {
     Weak(&'static str),
     Named(
         usize,
-        &'static crate::NamingSchemeDecl,
-        crate::OnBroken,
+        &'static crate::naming::NamingSchemeDecl,
+        crate::row::OnBroken,
         Option<usize>,
     ),
     Standing(usize),
@@ -33,7 +33,7 @@ pub(crate) enum Posture {
 pub struct FieldDecl {
     name: &'static str,
     shape: FieldShape,
-    content: crate::__DerivedLayout,
+    content: crate::field::__DerivedLayout,
     pub(crate) structural: bool,
     pub(crate) target_type: Option<std::any::TypeId>,
     pub(crate) posture: Posture,
@@ -48,12 +48,12 @@ pub struct FieldDecl {
 
 impl FieldDecl {
     /// The field `name` of Rust type `T`.
-    pub const fn of<T: crate::StoredField>(name: &'static str) -> Self {
+    pub const fn of<T: crate::field::StoredField>(name: &'static str) -> Self {
         Self {
             name,
             shape: T::SHAPE,
             content: T::CONTENT,
-            structural: <T::Storage as crate::__DerivedKind>::STRUCTURAL,
+            structural: <T::Storage as crate::field::__DerivedKind>::STRUCTURAL,
             target_type: T::REFERENCE_TARGET,
             posture: Posture::Inferred,
             public_projection: false,
@@ -71,7 +71,7 @@ impl FieldDecl {
         self.answer_ref
     }
 
-    pub const fn references(&self) -> crate::References {
+    pub const fn references(&self) -> worth_value::References {
         self.content.references
     }
 
@@ -123,7 +123,7 @@ impl FieldDecl {
     }
 
     /// The scheme to verify for a typed name.
-    pub const fn name_scheme(&self) -> Option<&'static crate::NamingSchemeDecl> {
+    pub const fn name_scheme(&self) -> Option<&'static crate::naming::NamingSchemeDecl> {
         if let Posture::Named(_, scheme, ..) = self.posture {
             Some(scheme)
         } else {
@@ -131,7 +131,7 @@ impl FieldDecl {
         }
     }
 
-    pub const fn pick(&self) -> Option<(usize, crate::OnBroken, Option<usize>)> {
+    pub const fn pick(&self) -> Option<(usize, crate::row::OnBroken, Option<usize>)> {
         if let Posture::Named(slot, _, policy, within) = self.posture {
             Some((slot, policy, within))
         } else {
@@ -177,7 +177,7 @@ impl FieldDecl {
     /// A field the commit computes from `expression` over the row's other
     /// fields (and, for a row disclosed with an owner, the owner's fields
     /// through the field naming it): never written, settled in the commit
-    /// that changes what it reads. See [`crate::Formula`].
+    /// that changes what it reads. See [`crate::lowering::Formula`].
     pub const fn derived(self, expression: &'static str) -> Self {
         Self {
             derived: Some(expression),

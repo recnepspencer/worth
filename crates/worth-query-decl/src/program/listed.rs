@@ -15,9 +15,9 @@ use super::kind::{
 };
 use super::{ProgramDecl, ProgramParts, ProgramScope, WorthProgram};
 use crate::{
-    EffectDecl, Error, ObservedChannelDecl, WorthAction, WorthEntity, WorthFold, WorthIndex,
-    WorthNamingScheme, WorthObservedChannel, WorthPairProducer, WorthPathProducer, WorthProducer,
-    WorthQuery, WorthReach, WorthRecord, WorthRelation, WorthRule, WorthSettledRow,
+    decl::EffectDecl, observed::ObservedChannelDecl, Error, WorthAction, WorthEntity, WorthFold,
+    WorthIndex, WorthNamingScheme, WorthObservedChannel, WorthPairProducer, WorthPathProducer,
+    WorthProducer, WorthQuery, WorthReach, WorthRecord, WorthRelation, WorthRule, WorthSettledRow,
 };
 
 /// The program `Self` declares `D` as a `K`: [`Entity`], [`Record`],
@@ -30,8 +30,8 @@ use crate::{
 ///
 /// ```
 /// # use worth_query_decl::*;
-/// # #[derive(WorthSchema)]
-/// # #[worth(entity = "cell.body")]
+/// # #[derive(WorthEntity)]
+/// # #[worth(name = "cell.body")]
 /// # pub struct Body { pub volume: i64 }
 /// # pub struct Closed;
 /// # impl WorthInvariant for Closed {
@@ -53,8 +53,8 @@ use crate::{
 ///
 /// ```compile_fail,E0277
 /// # use worth_query_decl::*;
-/// # #[derive(WorthSchema)]
-/// # #[worth(entity = "cell.body")]
+/// # #[derive(WorthEntity)]
+/// # #[worth(name = "cell.body")]
 /// # pub struct Body { pub volume: i64 }
 /// # pub struct Closed;
 /// # impl WorthInvariant for Closed {
@@ -115,7 +115,7 @@ pub struct Member<M>(PhantomData<M>);
 #[doc(hidden)]
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not contain `{M}`",
-    note = "list `{M}` in the program's parts or the part's uses"
+    note = "add `{M}` to `parts:` in worth_program! or `uses:` in worth_part!"
 )]
 // v2-guard: law-trait
 pub trait PartAt<M> {
@@ -130,7 +130,7 @@ impl<M: ProgramScope> PartAt<M> for M {
 /// while a program must include every dependency explicitly.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not contain `{M}`",
-    note = "list `{M}` in the program's parts or the part's uses"
+    note = "add `{M}` to `parts:` in worth_program! or `uses:` in worth_part!"
 )]
 // v2-guard: law-trait
 pub trait Contains<M>: ProgramScope + sealed::Has<M> {}
@@ -305,13 +305,13 @@ impl<D: WorthRule> Entries for Listing<Rule, D> {
 impl<D: WorthProducer> Entries for Listing<Producer, D> {
     fn installed(parts: &ProgramParts, seen: &mut Seen) -> Result<(), Error> {
         let decl = D::PRODUCER;
-        if D::NAME != decl.name() || !decl.hands_over::<D::Output>() {
+        if !decl.hands_over::<D::Output>() {
             return Err(Error::invalid(
-                D::NAME,
-                "the producer's name or output is not its declaration's",
+                decl.name(),
+                "the producer's output is not its declaration's",
             ));
         }
-        require::<Producer>(parts.producers.contains(&decl), D::NAME, seen)
+        require::<Producer>(parts.producers.contains(&decl), decl.name(), seen)
     }
 }
 
@@ -343,7 +343,9 @@ impl ProgramDecl {
 impl<R: crate::WorthReduction> Entries for Listing<crate::Reduction, R> {
     fn installed(parts: &ProgramParts, seen: &mut Seen) -> Result<(), Error> {
         require::<crate::Reduction>(
-            parts.reductions.contains(&crate::ReductionDecl::of::<R>()),
+            parts
+                .reductions
+                .contains(&crate::decl::ReductionDecl::of::<R>()),
             R::NAME,
             seen,
         )

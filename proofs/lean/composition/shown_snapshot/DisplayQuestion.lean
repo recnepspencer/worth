@@ -1,7 +1,7 @@
 /- Assumptions & Code-Path Map
 System guarantee: current_key. Only a successful reply for the current
 question, view and launch can be served.
-Modeled Rust paths: crates/worth-query-host/src/read/memo/display.rs
+Modeled Rust paths: crates/worth-query-host/src/memo/answers/display.rs
 DisplayQuestion::want replaces the claim, finish addresses the original claim and
 standing reads the current one. Phase 4 models scheduling in Quint under latest_answer_matches_current_key. Here an
 attempt number denotes the pool's unique ticket, including retries at one key.

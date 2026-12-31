@@ -16,13 +16,15 @@
 //! once the ledger closes its attempt or ends the job; the recorded one
 //! each such retirement seals again, so a crash after the record cannot
 //! leave its agent a grant there.
+use crate::record::uploads::RunUploads;
+use crate::record::{RunControl, RunState};
 use worth_query_decl::{Declares, Entity, WorthAction, Writes};
 use worth_query_host::{Draft, GrantTarget, Stamp, Supplying};
 
 use crate::admit::{opened, Fence};
 use crate::host::Inner;
 use crate::intake_records::{hex, job_attempt, job_intake};
-use crate::record::answer_permit;
+
 use crate::staging::Intake;
 use crate::uploads::JobBlobs;
 use crate::{
@@ -131,17 +133,16 @@ impl<P: JobProgram> Inner<P> {
         session.branches().switch(intake.branch)?;
         let on = GrantTarget::Branch(intake.branch);
         let purpose = Some(token.purpose());
-        let acted =
-            session.try_supply::<J::Answer, S, _, Error>(&answer_permit()?, fence.row, |d| {
-                if self.intakes.has_landed(intake)? {
-                    return Ok(());
-                }
-                if let Some(run) = opened(d, fence)? {
-                    d.require_grant_stands(intake.agent, on, intake.grant, purpose)?;
-                    fence.supply(d, &run, write)?;
-                }
-                Ok(())
-            })?;
+        let acted = session.try_supply::<J::Answer, S, _, Error>(&self.grant, fence.row, |d| {
+            if self.intakes.has_landed(intake)? {
+                return Ok(());
+            }
+            if let Some(run) = opened(d, fence, &self.grant)? {
+                d.require_grant_stands(intake.agent, on, intake.grant, purpose)?;
+                fence.supply(d, &run, &self.grant, write)?;
+            }
+            Ok(())
+        })?;
         acted.executed()?;
         Ok(())
     }
@@ -184,7 +185,7 @@ impl<P: JobProgram> Inner<P> {
         fence: &Fence<'_, J>,
         intake: &Intake,
     ) -> Result<Option<Stamp>, Error> {
-        let (fresh, receipt) = self.home.govern_with_receipt(|d| {
+        let (fresh, receipt) = self.home.govern(|d| {
             let Some(mut run) = Self::pending(d, fence, intake)? else {
                 return Ok::<_, Error>(false);
             };

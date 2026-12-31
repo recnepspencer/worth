@@ -2,15 +2,15 @@
 //! can change their lineage without changing a single byte of that row.
 use super::*;
 
-#[derive(WorthSchema)]
-#[worth(entity = "demo.input")]
+#[derive(WorthEntity)]
+#[worth(name = "demo.input")]
 pub struct Input {
     pub split: bool,
     pub left: u64,
     pub right: u64,
 }
-#[derive(WorthSchema)]
-#[worth(entity = "demo.piece", disclosed_with=Input, via=input, local_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name = "demo.piece", disclosed_with=Input, via=input, local_key=PlanKey)]
 pub struct Piece {
     pub number: u64,
 
@@ -18,32 +18,32 @@ pub struct Piece {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "demo.roles")]
+#[worth(name = "demo.roles")]
 #[repr(u16)]
 pub enum Role {
     Member = 1,
 }
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, WorthNameDiscriminator)]
-#[worth(namespace="demo.side", role=Role)]
+#[worth(name="demo.side", role=Role)]
 pub struct Side {
     index: u64,
 }
 #[derive(WorthNamingScheme)]
-#[worth(scheme="demo.names", entity=Piece, role=Role, split(Member=Side))]
+#[worth(name="demo.names", entity=Piece, role=Role, split(Member=Side))]
 pub struct Names;
 
-#[derive(WorthSchema)]
-#[worth(relation="demo.held",from=Input,to=Piece,on_delete=detach)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="demo.held",from=Input,to=Piece,on_delete=detach)]
 pub struct Held;
-#[derive(WorthSchema)]
-#[worth(relation="demo.required",from=Input,to=Piece)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="demo.required",from=Input,to=Piece)]
 pub struct Required;
 #[derive(WorthQuery)]
-#[worth(query="demo.pieces",from=Piece,public,order_by(number))]
+#[worth(name="demo.pieces",from=Piece,public,order_by(number))]
 pub struct Pieces;
 
-#[derive(WorthSchema)]
-#[worth(entity = "demo.posting", disclosed_with=Input, via=input, local_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name = "demo.posting", disclosed_with=Input, via=input, local_key=PlanKey)]
 pub struct Posting {
     pub split: bool,
     pub value: u64,
@@ -51,13 +51,13 @@ pub struct Posting {
     pub input: worth_query_decl::EntityRef<Input>,
 }
 #[derive(WorthProducer)]
-#[worth(producer="demo.post", subject = Input, output=bool, emits(Posting), reads(Input::{LEFT, RIGHT, SPLIT}))]
+#[worth(name="demo.post", subject = Input, output=bool, emits(Posting), reads(Input::{LEFT, RIGHT, SPLIT}))]
 pub struct Post;
 #[derive(WorthProducer)]
-#[worth(producer="demo.partition", subject = Posting, output=bool, departing(Piece::NUMBER), emits(Piece), reads(Posting::{SPLIT, VALUE}))]
+#[worth(name="demo.partition", subject = Posting, output=bool, departing(Piece::NUMBER), emits(Piece), reads(Posting::{SPLIT, VALUE}))]
 pub struct Partition;
 #[derive(WorthAction)]
-#[worth(action = "demo.edit", writes(Input, Held, Required))]
+#[worth(name = "demo.edit", writes(Input, Held, Required))]
 pub struct Edit {}
 
 worth_program! {
@@ -72,9 +72,9 @@ fn open(disk: &RamDisk, priced: bool, calls: Arc<AtomicUsize>) -> Home<Demo> {
     Home::<Demo>::builder(RamMedia::new(disk), config())
         .produce_rows::<Post>(move |r, id, rows| {
             posts.fetch_add(1, Ordering::Relaxed);
-            let split = r.field(id, Input::SPLIT)?;
+            let split = r.read_field(id, Input::SPLIT)?;
             let value = if priced {
-                r.field(id, Input::LEFT)? + r.field(id, Input::RIGHT)?
+                r.read_field(id, Input::LEFT)? + r.read_field(id, Input::RIGHT)?
             } else {
                 30
             };
@@ -83,8 +83,8 @@ fn open(disk: &RamDisk, priced: bool, calls: Arc<AtomicUsize>) -> Home<Demo> {
         })
         .produce_rows::<Partition>(move |r, id, rows| {
             calls.fetch_add(1, Ordering::Relaxed);
-            let split = r.field(id, Posting::SPLIT)?;
-            let value = r.field(id, Posting::VALUE)?;
+            let split = r.read_field(id, Posting::SPLIT)?;
+            let value = r.read_field(id, Posting::VALUE)?;
             let old = r.departing::<Piece>()?;
             match (split, old.as_slice()) {
                 (false, []) => {
@@ -183,7 +183,7 @@ fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
     let owner = principal(&home, "owner", OWNER);
     let session = home.session(owner).unwrap();
     let (input, _) = session
-        .act::<Edit, _>(Run::Fresh, owner, None, |d| {
+        .act(Run::fresh(owner, Edit {}), |d, _| {
             d.insert(Input {
                 split: false,
                 left: 0,
@@ -194,7 +194,7 @@ fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
         .unwrap();
     let set = |split| {
         session
-            .act::<Edit, _>(Run::Fresh, owner, None, |d| {
+            .act(Run::fresh(owner, Edit {}), |d, _| {
                 d.set(input, Input::SPLIT, split)
             })
             .and_then(Acted::executed)
@@ -226,7 +226,7 @@ fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
     };
     let source = (!matches!(history, Reunion::Target)).then(reunite);
     session
-        .act::<Edit, _>(Run::Fresh, owner, None, |d| {
+        .act(Run::fresh(owner, Edit {}), |d, _| {
             d.set(input, Input::LEFT, 10)?;
             if let Some(joined) = &source {
                 if links.0 {
@@ -259,7 +259,9 @@ fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
         vec![source.unwrap_or_else(reunite)]
     };
     session
-        .act::<Edit, _>(Run::Fresh, owner, None, |d| d.set(input, Input::RIGHT, 20))
+        .act(Run::fresh(owner, Edit {}), |d, _| {
+            d.set(input, Input::RIGHT, 20)
+        })
         .and_then(Acted::executed)
         .unwrap();
 

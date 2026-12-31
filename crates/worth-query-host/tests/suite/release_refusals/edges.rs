@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, Acted, GrantTarget, Home, Pace, Run, Session, MAIN};
+use worth_query_decl::{Ability, EntityRef};
+use worth_query_host::{Acted, GrantTarget, Home, Pace, Run, Session, MAIN};
 
 use super::super::bookmark_races::{race_clock, RaceClock};
 use super::super::fixture::{config_at, grant, Doc, Docs, Drive, DriveEdit, Folder, Held};
@@ -41,7 +41,7 @@ fn a_merge_review_unfiled_at_release_is_withheld() {
         let feature = editor.branches().create("feature").unwrap();
         editor.branches().switch(feature).unwrap();
         editor
-            .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
                 w.set(*doc, Doc::SIZE, 9)
             })
             .and_then(Acted::executed)

@@ -6,20 +6,21 @@ mod reads;
 mod recovery;
 mod restart;
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::ProducerRefusal)]
-#[worth(namespace = "stock.unplaced")]
+#[worth(name = "stock.unplaced")]
 pub enum Unplaced {
     #[worth(say = "nothing earlier holds the stock")]
     NoStock,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.place", refusal = Unplaced, subject = Booking, output=SpatialBox<2>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, MARKER, START, TRACK}), reads_earlier(Span::LABEL), probes_earlier(Areas), uses_earlier(Machine))]
+#[worth(name="shop.place", refusal = Unplaced, subject = Booking, output=SpatialBox<2>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, MARKER, START, TRACK}), reads_earlier(Span::LABEL), probes_earlier(Areas), uses_earlier(Machine))]
 pub struct Place;
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.machine", subject = Booking, output=u64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Place, reads(Booking::{END, TRACK}, Span::LABEL), probes_earlier(Areas), uses(Place))]
+#[worth(name="shop.machine", subject = Booking, output=u64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Place, reads(Booking::{END, TRACK}, Span::LABEL), probes_earlier(Areas), uses(Place))]
 pub struct Machine;
 
 worth_program! {
@@ -66,9 +67,9 @@ fn open_shop(disk: &RamDisk, workers: usize, mixed: bool, log: Arc<TrackWork>) -
             .into()
         })
         .produce::<Place>(|r, id| {
-            let local = r.field(id, Booking::START)?;
+            let local = r.read_field(id, Booking::START)?;
             if r.rank()? == Some(0) {
-                let height = if r.field(id, Booking::MARKER)? {
+                let height = if r.read_field(id, Booking::MARKER)? {
                     2.
                 } else {
                     1.
@@ -77,12 +78,12 @@ fn open_shop(disk: &RamDisk, workers: usize, mixed: bool, log: Arc<TrackWork>) -
             }
             let stock = *r.earlier().subjects()?.first().ok_or(Unplaced::NoStock)?;
             let frame = r.earlier().output::<Machine>(stock)?.unwrap();
-            let track = r.field(id, Booking::TRACK)?;
+            let track = r.read_field(id, Booking::TRACK)?;
             let probe = IndexProbe::overlapping(area(-19.)).unwrap();
             let hits = r.earlier().probe::<Areas>(track, &probe)?;
             assert_eq!(hits.len(), 1);
             assert_eq!(
-                r.earlier().field(hits[0], Span::LABEL)?,
+                r.earlier().read_field(hits[0], Span::LABEL)?,
                 frame,
                 "posting and dimension"
             );
@@ -112,7 +113,7 @@ fn open_shop(disk: &RamDisk, workers: usize, mixed: bool, log: Arc<TrackWork>) -
             })
         })
         .produce_rows::<Machine>(move |r, id, rows| {
-            let track = r.field(id, Booking::TRACK)?;
+            let track = r.read_field(id, Booking::TRACK)?;
             let rank = r.rank()?.unwrap();
             let b = r.output::<Place>(id)?.unwrap();
             log.counts.calls.lock().unwrap().push(rank);
@@ -129,12 +130,12 @@ fn open_shop(disk: &RamDisk, workers: usize, mixed: bool, log: Arc<TrackWork>) -
                     .earlier()
                     .probe::<Areas>(track, &IndexProbe::overlapping(b).unwrap())?
                 {
-                    result += r.field(hit, Span::LABEL)?;
+                    result += r.read_field(hit, Span::LABEL)?;
                 }
                 log.running.fetch_sub(1, SeqCst);
                 result
             };
-            label += r.field(id, Booking::END)? as u64;
+            label += r.read_field(id, Booking::END)? as u64;
             rows.put(
                 Ordinal(0),
                 NewSpan {
@@ -155,7 +156,7 @@ fn start(home: &Home<Shop>) -> (Session<Shop>, Vec<Id>, DerivedReport) {
     let who = principal(home, "designer", EDITOR);
     let s = home.session(who).unwrap();
     let (ids, receipt) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -173,11 +174,11 @@ fn start(home: &Home<Shop>) -> (Session<Shop>, Vec<Id>, DerivedReport) {
 
 fn observe(s: &Session<Shop>, ids: &[Id]) -> [i64; 3] {
     let pin = s.pin().unwrap();
-    let x = |i: usize| pin.produced::<Place>(ids[i]).unwrap().unwrap().min()[0] as i64;
+    let x = |i: usize| pin.output::<Place>(ids[i]).unwrap().unwrap().min()[0] as i64;
     [
         x(1),
         x(2),
-        pin.produced::<Machine>(ids[2]).unwrap().unwrap() as i64,
+        pin.output::<Machine>(ids[2]).unwrap().unwrap() as i64,
     ]
 }
 
@@ -200,7 +201,7 @@ pub(super) fn run(workers: usize, mixed: bool) -> (Snapshots, Vec<u8>) {
     assert!(log.peak.load(SeqCst) >= workers.min(2));
     if !mixed {
         let (_, receipt) = s
-            .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+            .act(Run::fresh(s.principal(), Edit {}), |d, _| {
                 d.set(ids[0], Booking::START, 10)
             })
             .and_then(Acted::executed)

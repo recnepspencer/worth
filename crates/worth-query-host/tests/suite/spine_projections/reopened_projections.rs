@@ -3,12 +3,12 @@
 
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, EntityRef, Member, ProgramParts, ProgramScope,
-    RebacPolicy, WorthManagedIndex, WorthMultikeyIndex, WorthProgram,
+    __macro::Member, lowering::ProgramParts, lowering::ProgramScope, worth_program,
+    BranchAuthorization, Declares, EntityId, EntityRef, IndexProbe, RebacPolicy, WorthManagedIndex,
+    WorthMultikeyIndex, WorthProgram,
 };
 use worth_query_host::{
-    Acted, CursorKey, EntityId, Error, Home, HomeBuilder, HomeConfig, IndexProbe, RamDisk,
-    RamMedia, Run,
+    Acted, CursorKey, Error, Home, HomeBuilder, HomeConfig, RamDisk, RamMedia, Run, SnapshotRead,
 };
 
 use super::{
@@ -28,42 +28,14 @@ fn assert_incompatible(refusal: Option<Error>) {
     );
 }
 
-#[test]
-fn a_key_left_incomplete_across_a_checkpoint_is_claimed_once_completed() {
-    let disk = RamDisk::new();
-    let (home, session) = slate_on(&disk, "before");
-    let row = insert(
-        &session,
-        Slot {
-            a: Some(1),
-            ..slot(0, 1, "row", "kept")
-        },
-    );
-    drop(session);
-    home.checkpoint().unwrap();
-    home.close().unwrap();
-    drop(home);
-    let (_home, session) = slate_on(&disk, "after");
-    edit(&session, |w| w.set(row, Slot::B, Some(2))).unwrap();
-    let refused = edit(&session, |w| {
-        w.insert(Slot {
-            a: Some(1),
-            b: Some(2),
-            ..slot(2, 3, "twin", "row")
-        })
-    })
-    .unwrap_err();
-    assert!(is_unique_refusal(&refused), "{refused}");
-}
-
 // Same names, tables, positions, synthetic outputs and field offsets.
 // Only the order of the fields feeding one projection changes.
 #[derive(WorthManagedIndex)]
-#[worth(index = "slate.spans", on = Slot, interval(end, start))]
+#[worth(name = "slate.spans", on = Slot, interval(end, start))]
 pub struct ReversedSpans;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "slate.texts", on = Slot, bm25(body, title))]
+#[worth(name = "slate.texts", on = Slot, bm25(body, title))]
 pub struct ReversedTexts;
 
 worth_program! {
@@ -114,16 +86,6 @@ fn check_projection_sources(checkpoint: bool) {
     assert!(stabbed(&session, 15).is_empty());
 }
 
-#[test]
-fn wal_only_reopen_binds_ordered_projection_sources() {
-    check_projection_sources(false);
-}
-
-#[test]
-fn checkpoint_with_tail_binds_ordered_projection_sources() {
-    check_projection_sources(true);
-}
-
 // Changing only D keeps both the Bytes field aspect and the positional
 // six-corner projection at the same IDs.
 macro_rules! regions {
@@ -131,21 +93,21 @@ macro_rules! regions {
         mod $module {
             use worth_query_decl::{
                 worth_program, BranchAuthorization, RebacPolicy, SpatialBox, WorthAction,
-                WorthMultikeyIndex, WorthSchema,
+                WorthEntity, WorthMultikeyIndex,
             };
 
-            #[derive(WorthSchema)]
-            #[worth(entity = "map.region")]
+            #[derive(WorthEntity)]
+            #[worth(name = "map.region")]
             pub struct Region {
                 pub area: SpatialBox<$axes>,
             }
 
             #[derive(WorthMultikeyIndex)]
-            #[worth(index = "map.area", on = Region, spatial(area))]
+            #[worth(name = "map.area", on = Region, spatial(area))]
             pub struct Area;
 
             #[derive(WorthAction)]
-            #[worth(action = "map.edit", writes(Region))]
+            #[worth(name = "map.edit", writes(Region))]
             pub struct Edit {}
 
             worth_program! {
@@ -171,7 +133,7 @@ fn check_spatial_axes(checkpoint: bool) {
     let who = principal(&home, "editor", EDITOR);
     let editor = home.session(who).unwrap();
     let (row, _) = editor
-        .act::<plane::Edit, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, plane::Edit {}), |w, _| {
             w.insert(plane::Region {
                 area: SpatialBox::new([0.0; 2], [1.0; 2]).unwrap(),
             })
@@ -200,16 +162,6 @@ fn check_spatial_axes(checkpoint: bool) {
     check_hit(&home);
 }
 
-#[test]
-fn wal_only_reopen_binds_spatial_axes() {
-    check_spatial_axes(false);
-}
-
-#[test]
-fn checkpoint_reopen_binds_spatial_axes() {
-    check_spatial_axes(true);
-}
-
 // Keep even the nonempty index and producer layouts identical.
 struct Foreign;
 struct Upgrade;
@@ -217,7 +169,7 @@ struct Upgrade;
 impl ProgramScope for Foreign {
     const OWN: ProgramParts = Slate::PARTS;
     type Declared = <Slate as ProgramScope>::Declared;
-    type Kind = worth_query_decl::ScopeKind<true>;
+    type Kind = worth_query_decl::__macro::ScopeKind<true>;
     type Parts = (((Member<Self>,),),);
 }
 
@@ -233,7 +185,7 @@ impl WorthProgram for Foreign {
 impl ProgramScope for Upgrade {
     const OWN: ProgramParts = Slate::PARTS;
     type Declared = <Slate as ProgramScope>::Declared;
-    type Kind = worth_query_decl::ScopeKind<true>;
+    type Kind = worth_query_decl::__macro::ScopeKind<true>;
     type Parts = (((Member<Self>,),),);
 }
 
@@ -318,61 +270,16 @@ fn check_program_name(checkpoint: bool, tail: bool) {
     });
 }
 
-#[test]
-fn wal_binds_program_name_before_epoch_reservation() {
-    check_program_name(false, false);
-}
-
-#[test]
-fn checkpoint_binds_program_name_before_repair() {
-    check_program_name(true, false);
-}
-
-#[test]
-fn checkpoint_with_tail_binds_program_name_before_repair() {
-    check_program_name(true, true);
-}
-
-#[test]
-fn a_fork_keeps_the_program_name_but_allows_a_compatible_program_version() {
-    use worth_query_host::HomeId;
-
-    let (home, session) = super::slate();
-    let row = insert(&session, slot(10, 20, "kept", "data"));
-    let disk = RamDisk::new();
-    let fork_config = || {
-        HomeConfig::new(
-            HomeId::from_bytes([43; 16]),
-            clock(),
-            CursorKey::new([7; 32]),
-        )
-    };
-    let media = || RamMedia::new(&disk);
-    drop(home.environment_fork(media(), fork_config()).unwrap());
-    assert_foreign(
-        Home::<Foreign>::open(media(), fork_config())
-            .err()
-            .expect("foreign fork"),
-    );
-    let (upgraded, report) = Home::<Upgrade>::open(media(), fork_config()).unwrap();
-    assert!(report.from_checkpoint);
-    upgraded.checkpoint().unwrap();
-    drop(upgraded);
-    let (original, _) = Home::<Slate>::open(media(), fork_config()).unwrap();
-    let reader = original.session(session.principal()).unwrap();
-    assert_eq!(stabbed(&reader, 15), [row.id()]);
-}
-
-#[derive(worth_query_decl::WorthSchema)]
-#[worth(relation = "slate.next", from = Slot, to = Slot)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "slate.next", from = Slot, to = Slot)]
 pub struct Next;
 
-#[derive(worth_query_decl::WorthSchema)]
-#[worth(relation = "slate.award", from = Slot, to = Badge)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "slate.award", from = Slot, to = Badge)]
 pub struct Award;
 
-#[derive(worth_query_decl::WorthProducer)]
-#[worth(producer = "slate.schedule", evaluation = fresh, question = EntityRef<Slot>, output = bool, reads(Slot::START, Badge::HOLDER), outgoing(Next, Award))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "slate.schedule", question = EntityRef<Slot>, output = bool, reads(Slot::START, Badge::HOLDER), outgoing(Next, Award))]
 pub struct Schedule;
 
 worth_program! {
@@ -380,7 +287,7 @@ worth_program! {
     name: "slate.core",
     entities: [Slot, Badge],
     relations: [Next, Award],
-    producers: [Schedule],
+    recipes: [Schedule],
     indexes: [Spans, Texts],
     actions: [EditSlate],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -391,7 +298,7 @@ worth_program! {
     name: "slate.core",
     entities: [Badge, Slot],
     relations: [Award, Next],
-    producers: [Schedule],
+    recipes: [Schedule],
     indexes: [Texts, Spans],
     actions: [EditSlate],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -402,48 +309,12 @@ fn seed_calendar(home: &Home<Calendar>) -> (EntityId, EntityRef<Slot>) {
     let (row, _) = home
         .session(who)
         .unwrap()
-        .act::<EditSlate, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, EditSlate {}), |w, _| {
             w.insert(slot(10, 20, "kept", "data"))
         })
         .and_then(Acted::executed)
         .unwrap();
     (who, row)
-}
-
-#[test]
-fn permuted_declarations_reopen_the_same_directory_and_read_both_indexes() {
-    use super::super::directory_open::{in_directory, layout_digest};
-    use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
-    in_directory("permuted-declarations", |path| {
-        let created = Home::<Calendar>::directory(path, CreateOnly, config());
-        let (home, created) = scheduled(created).open().unwrap();
-        let (who, row) = seed_calendar(&home);
-        home.checkpoint().unwrap();
-        let original = layout_digest(path, home.storage(), 1);
-        drop(home);
-
-        let reordered = Home::<Reordered>::directory(path, ExistingOnly, config());
-        let (home, report) = scheduled(reordered).open().unwrap();
-        assert!(report.from_checkpoint && !report.created);
-        assert_eq!(layout_digest(path, home.storage(), 2), original);
-        assert_eq!(report.epoch, created.epoch + 1);
-        let pin = home.session(who).unwrap().pin().unwrap();
-        let spans = pin
-            .probe::<Spans>(&IndexProbe::Stab(worth_query_host::Value::Int(15)))
-            .unwrap();
-        let texts = pin.search::<Texts>(&["kept"], 10).unwrap();
-        assert_eq!(
-            spans.iter().map(|hit| hit.entity()).collect::<Vec<_>>(),
-            [row.id()]
-        );
-        assert_eq!(
-            texts
-                .iter()
-                .map(|hit| hit.row().entity())
-                .collect::<Vec<_>>(),
-            [row.id()]
-        );
-    });
 }
 
 fn scheduled<P>(home: HomeBuilder<P>) -> HomeBuilder<P>
@@ -458,28 +329,8 @@ where
     })
 }
 
-#[test]
-fn reordering_relations_preserves_a_durable_answer_that_reads_them() {
-    let disk = RamDisk::new();
-    let home = scheduled(Home::<Calendar>::builder(RamMedia::new(&disk), config()))
-        .open()
-        .unwrap()
-        .0;
-    let (who, row) = seed_calendar(&home);
-    let pin = home.session(who).unwrap().pin().unwrap();
-    assert!(home.save::<Schedule>(&pin, row).unwrap());
-    drop((pin, home));
-    let home = scheduled(Home::<Reordered>::builder(RamMedia::new(&disk), config()))
-        .open()
-        .unwrap()
-        .0;
-    let pin = home.session(who).unwrap().pin().unwrap();
-    let ask = || pin.once::<Schedule>(row).unwrap();
-    assert_eq!(runs::<_, Schedule, _>(&home, &pin, ask), (true, 0));
-}
-
 #[derive(WorthManagedIndex)]
-#[worth(index = "slate.ranges", on = Slot, interval(start, end))]
+#[worth(name = "slate.ranges", on = Slot, interval(start, end))]
 pub struct Ranges;
 
 worth_program! {
@@ -491,45 +342,24 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-#[test]
-fn renaming_an_index_in_place_refuses_directory_reopen() {
-    use super::super::directory_open::{image, in_directory};
-    use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
-
-    in_directory("renamed-index", |path| {
-        drop(
-            Home::<Slate>::directory(path, CreateOnly, config())
-                .open()
-                .unwrap(),
-        );
-        let before = image(path);
-        assert_incompatible(
-            Home::<RenamedSpan>::directory(path, ExistingOnly, config())
-                .open()
-                .err(),
-        );
-        assert!(before == image(path));
-    });
-}
-
 // Both widths use a UInt aspect. A second name on the same field also
 // leaves the physical tree unchanged.
-#[derive(worth_query_decl::WorthSchema)]
-#[worth(entity = "meter.reading")]
+#[derive(worth_query_decl::WorthEntity)]
+#[worth(name = "meter.reading")]
 pub struct Wide {
     #[worth(index(ordered))]
     pub count: u64,
 }
 
-#[derive(worth_query_decl::WorthSchema)]
-#[worth(entity = "meter.reading")]
+#[derive(worth_query_decl::WorthEntity)]
+#[worth(name = "meter.reading")]
 pub struct Narrow {
     #[worth(index(ordered))]
     pub count: u32,
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "meter.by_count", on = Wide, ordered(count))]
+#[worth(name = "meter.by_count", on = Wide, ordered(count))]
 pub struct ByCount;
 
 worth_program! {
@@ -550,12 +380,4 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-#[test]
-fn unchanged_physical_slots_still_bind_key_types_and_shared_index_names() {
-    let disk = RamDisk::new();
-    let media = || RamMedia::new(&disk);
-    drop(Home::<Readings>::open(media(), config()).unwrap());
-    assert_incompatible(Home::<NarrowReadings>::open(media(), config()).err());
-    assert_incompatible(Home::<ExtraIndex>::open(media(), config()).err());
-    drop(Home::<Readings>::open(media(), config()).unwrap());
-}
+mod persisted_keys;

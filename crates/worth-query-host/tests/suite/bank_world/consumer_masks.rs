@@ -4,8 +4,12 @@
 //! draft reads its own writes back, refusing a field its writer may not
 //! observe.
 
-use worth_query_decl::{ActionWrite, Counter, Reads, WorthAction, Writes, WritesField};
-use worth_query_host::{Ability, Error};
+use worth_query_decl::{
+    lowering::ActionWrite, lowering::Reads, lowering::WritesField, Ability, Counter, WorthAction,
+    Writes,
+};
+use worth_query_host::Error;
+use worth_query_host::SnapshotRead;
 
 use super::super::fixture::text;
 use super::program::{
@@ -146,11 +150,11 @@ fn a_draft_reads_its_own_writes_for_a_read_modify_write() {
     let north = open_account(&teller, NORTH, open_hub(&teller), "north").account;
     let seen = act::<Teller, _>(&teller, |w| {
         w.add(north, Account::BALANCE, 25)?;
-        let balance = w.field(north, Account::BALANCE)?.unwrap();
+        let balance = w.read_field(north, Account::BALANCE)?.unwrap();
         let account = w.row(north)?;
         let label = format!("{} ({})", account.label.as_str(), balance.total());
         w.set(north, Account::LABEL, text(&label))?;
-        w.field(north, Account::LABEL)
+        w.read_field(north, Account::LABEL)
     })
     .unwrap();
     assert_eq!(seen, Some(text("north (125)")));
@@ -166,9 +170,9 @@ fn a_draft_refuses_a_field_its_writer_may_not_observe() {
     let teller = member(&home, "teller", TELLER);
     let north = open_account(&teller, NORTH, open_hub(&teller), "north").account;
     let writer = member(&home, "writer", &[Ability::Read, Ability::Write]);
-    let label = act::<Teller, _>(&writer, |w| w.field(north, Account::LABEL)).unwrap();
+    let label = act::<Teller, _>(&writer, |w| w.read_field(north, Account::LABEL)).unwrap();
     assert_eq!(label, Some(text("north")));
-    let tax_id = act::<Teller, _>(&writer, |w| w.field(north, Account::TAX_ID));
+    let tax_id = act::<Teller, _>(&writer, |w| w.read_field(north, Account::TAX_ID));
     assert!(
         matches!(tax_id, Err(Error::Withheld { field: "tax_id" })),
         "{tax_id:?}"

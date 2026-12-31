@@ -92,7 +92,7 @@ impl fmt::Display for Error {
                 f,
                 "layout version {version} is admitted but has no decoder; implement decode_layout for it"
             ),
-            Self::InvalidUtf8 => f.write_str("text is not valid UTF-8; use InlineBytes for arbitrary bytes"),
+            Self::InvalidUtf8 => f.write_str("text is not valid UTF-8; use RawBytes for arbitrary bytes"),
             Self::AllocationFailed => f.write_str("the allocator refused a bounded reservation; free memory and retry"),
             Self::OutOfRange { what } => write!(f, "{what} is outside its representable range"),
             Self::InvalidText { what } => write!(f, "text is not a valid {what}"),

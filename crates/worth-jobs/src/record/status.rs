@@ -1,13 +1,13 @@
 //! Where a job and any staged intake stand, and the identity of its asking row.
-use worth_query_decl::WorthBinaryValue;
-use worth_query_host::{BranchId, CommitId, Derivation, Domain, EntityId, Value};
+use worth_query_decl::{Derivation, EntityId, Value, WorthBinaryValue};
+use worth_query_host::{BranchId, CommitId, Domain};
 
 use crate::{Error, WorthJob};
 
 /// A job's identity binds the origin, its kind and the answer row it was
 /// asked through, so asking again is always another job.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.job_id")]
+#[worth(name = "worth.jobs.job_id")]
 pub struct JobId([u8; 32]);
 
 impl JobId {
@@ -42,7 +42,7 @@ impl JobId {
 
     /// The key of the job's record.
     pub(crate) fn key(self) -> Result<[Value; 1], Error> {
-        Ok([Value::Bytes(worth_value::InlineBytes::try_new(
+        Ok([Value::Bytes(worth_value::RawBytes::try_new(
             self.0.to_vec(),
         )?)])
     }

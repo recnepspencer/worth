@@ -12,7 +12,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     if !named_fields(&input, "pair producer")?.is_empty() {
         return Err(Error::new(ident.span(), "a pair producer is a unit struct"));
     }
-    let name = attrs.name("pairs", "assembly.near")?;
+    let name = attrs.name("assembly.near")?;
     let version = attrs
         .take("version")?
         .map_or(Ok(1u32), |entry| entry.int())?;
@@ -33,14 +33,14 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         .transpose()?
         .map_or_else(|| quote!(()), |set| quote!(#set));
     let refusal = crate::producer::refusal(&mut attrs)?;
-    let mut access = crate::reads::Permissions::default();
+    let mut access = crate::reads::Permissions::witnessed();
     for field in &reads {
         access.field(field, 0);
     }
     let linked = access.linked_fields(&mut attrs)?;
     let grants = access.emit(ident)?;
     attrs.finish(
-        "pairs, version, left = Index, right = Index, row, refusal, pad, reads(..), labels(..), detail = ReadSet, linked(..)",
+        "name, version, left = Index, right = Index, row, refusal, pad, reads(..), labels(..), detail = ReadSet, linked(..)",
     )?;
     Ok(quote! {
         #grants
@@ -49,18 +49,18 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 == <#detail as ::worth_query_decl::WorthReadSet>::FIELDS.len(),
             "a pair's detail set declares reads(Row::FIELD) alone"
         );
-        impl ::worth_query_decl::WitnessedProducer for #ident {
+        impl ::worth_query_decl::lowering::WitnessedProducer for #ident {
             const NAME: &'static str = #name;
             type Refusal = #refusal;
         }
         impl ::worth_query_decl::WorthPairProducer for #ident {
-            const PAIRS: ::worth_query_decl::PairDecl = ::worth_query_decl::PairDecl::new::<Self>()
+            const PAIRS: ::worth_query_decl::lowering::PairDecl = ::worth_query_decl::lowering::PairDecl::new::<Self>()
                 .with_version(#version) #pad
                 .reads(&[#(#reads.id()),*])
                 .labels(&[#(#labels.id()),*])
                 .detail_reads(<#detail as ::worth_query_decl::WorthReadSet>::FIELDS)
                 .linked(&[#(#linked),*]);
-            type Detail = #detail;
+            type Detail = ::worth_query_decl::lowering::WitnessFields<#detail>;
             type Left = <#left as ::worth_query_decl::WorthIndex>::On;
             type Right = <#right as ::worth_query_decl::WorthIndex>::On;
             type LeftIndex = #left;

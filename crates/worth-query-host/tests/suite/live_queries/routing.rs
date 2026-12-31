@@ -1,12 +1,12 @@
 use super::super::fixture::{config, principal, text, EDITOR};
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, RebacPolicy, SpatialBox, WorthAction,
-    WorthMultikeyIndex, WorthQuery, WorthSchema,
+    WorthEntity, WorthMultikeyIndex, WorthQuery,
 };
 use worth_query_host::{Acted, Frame, Home, Pace, RamDisk, RamMedia, Run, Session};
 
-#[derive(WorthSchema)]
-#[worth(entity = "town.site")]
+#[derive(WorthEntity)]
+#[worth(name = "town.site")]
 pub struct Site {
     #[worth(merge = "additive_set")]
     tags: std::collections::BTreeSet<i64>,
@@ -15,15 +15,15 @@ pub struct Site {
     area: SpatialBox<3>,
 }
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "town.sites", on = Site, spatial(area))]
+#[worth(name = "town.sites", on = Site, spatial(area))]
 pub struct Sites;
 #[derive(WorthQuery)]
-#[worth(query = "town.named", from = Site, public)]
+#[worth(name = "town.named", from = Site, public)]
 pub struct Named {
     name: BoundedString<32>,
 }
 #[derive(WorthQuery)]
-#[worth(query = "town.between", from = Site, public)]
+#[worth(name = "town.between", from = Site, public)]
 pub struct Between {
     #[worth(on = height, cmp = ">=")]
     low: i64,
@@ -31,24 +31,24 @@ pub struct Between {
     high: i64,
 }
 #[derive(WorthQuery)]
-#[worth(query = "town.inside", from = Site, public, require_index)]
+#[worth(name = "town.inside", from = Site, public, require_index)]
 pub struct Inside {
     #[worth(overlaps)]
     area: SpatialBox<3>,
 }
 #[derive(WorthQuery)]
-#[worth(query = "town.heights", from = Site, public)]
+#[worth(name = "town.heights", from = Site, public)]
 pub struct Heights {
     #[worth(on = height, cmp = "in")]
     heights: Vec<i64>,
 }
 #[derive(WorthQuery)]
-#[worth(query = "town.tagged", from = Site, public)]
+#[worth(name = "town.tagged", from = Site, public)]
 pub struct Tagged {
     tags: std::collections::BTreeSet<i64>,
 }
 #[derive(WorthAction)]
-#[worth(action = "town.edit", writes(Site))]
+#[worth(name = "town.edit", writes(Site))]
 pub struct Edit {}
 worth_program! {
     pub struct Town;
@@ -72,7 +72,7 @@ fn area(i: i32) -> SpatialBox<3> {
 }
 fn insert(editor: &Session<Town>) -> worth_query_decl::EntityRef<Site> {
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+        .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
             d.insert(Site {
                 tags: [7, 8].into(),
                 name: text("501"),
@@ -151,7 +151,8 @@ fn hidden_world(
         atomic::{AtomicU64, Ordering},
         Arc,
     };
-    use worth_query_host::{GrantTarget, ScopeKey};
+    use worth_query_decl::ScopeKey;
+    use worth_query_host::GrantTarget;
     let (home, editor) = town();
     let scope = ScopeKey::__from_raw_storage(5);
     grant(
@@ -175,7 +176,7 @@ fn hidden_world(
     assert_eq!(page.poll(), Seen::Rows(0));
     let before = home.diagnostics().live_dispatch();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+        .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
             d.in_scope(scope).insert(Site {
                 tags: [7, 8].into(),
                 name: text("hidden"),
@@ -219,7 +220,7 @@ fn changing_a_displayed_column_delivers_a_delta_inside_the_same_window() {
         .unwrap();
     assert!(matches!(page.poll().unwrap(),Frame::Reset(rows) if rows.rows().len()==1));
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+        .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
             d.set(row, Site::HEIGHT, 502)
         })
         .and_then(Acted::executed)
@@ -247,7 +248,7 @@ fn membership_keeps_sixty_four_disjoint_points_then_uses_one_inclusive_envelope(
     for height in [440, 566] {
         let before = home.diagnostics().live_dispatch();
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+            .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
                 d.set(row, Site::HEIGHT, height)
             })
             .and_then(Acted::executed)

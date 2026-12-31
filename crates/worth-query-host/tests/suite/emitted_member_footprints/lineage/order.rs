@@ -47,7 +47,7 @@ fn a_name_resolves_only_after_the_rank_of_its_holder() {
 
 /// Moves member `at` to `position`.
 fn move_to(w: &World, at: usize, position: u64) -> Result<Committed, Error> {
-    w.s.act::<Build, _>(Run::Fresh, w.s.principal(), None, |d| {
+    w.s.act(Run::fresh(w.s.principal(), Build {}), |d, _| {
         d.set(w.members[at], Member::POSITION, position)
     })
     .and_then(Acted::executed)

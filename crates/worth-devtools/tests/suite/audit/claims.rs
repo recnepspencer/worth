@@ -5,29 +5,29 @@ use worth_devtools::{
     AuditVerifier, EvidenceCoverage, ExpectedInterval, GateEvidence, TrustedAuditPolicy,
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
-    InvariantScope, Landing, RebacPolicy, WorthAbilities, WorthAction, WorthBranch,
-    WorthBranchPolicy, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
+    InvariantScope, Landing, RebacPolicy, Rights, Value, WorthAbilities, WorthAction, WorthBranch,
+    WorthBranchPolicy, WorthEntity,
 };
 use worth_query_host::{
-    Ability, Acted, AuditInterval, BackupArchive, CommitId, Grant, GrantTarget, Home, RamDisk,
-    RamMedia, RecordedAccount, RecoveryLimits, Rights, Run, SignedAnchor, Value, MAIN,
+    Acted, AuditInterval, BackupArchive, CommitId, Grant, GrantTarget, Home, RamDisk, RamMedia,
+    RecordedAccount, RecoveryLimits, Run, SignedAnchor, MAIN,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "build.abilities")]
+#[worth(name = "build.abilities")]
 pub enum BuildAbility {
     Override,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "build.result")]
+#[derive(WorthEntity)]
+#[worth(name = "build.result")]
 pub struct Build {
     pub evidence: BoundedString<192>,
     pub status: i64,
 }
 #[derive(WorthAction)]
-#[worth(action = "build.record", writes(Build))]
+#[worth(name = "build.record", writes(Build))]
 pub struct Record {}
 fn whole(_: &Landing) -> InvariantScope {
     InvariantScope::Table
@@ -40,7 +40,7 @@ impl WorthBranchPolicy for Policy {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("build.policy", &[CHECK], &[]);
 }
 #[derive(WorthBranch)]
-#[worth(branch="main",policy=Policy)]
+#[worth(name="main",policy=Policy)]
 pub struct Main;
 worth_program! {
  pub struct Builds; name:"build",entities:[Build],actions:[Record],abilities:[BuildAbility],
@@ -56,13 +56,13 @@ fn audit_preserves_real_gate_bypass_and_scoped_ci_write() {
     let actor = owner(&home);
     grant_merge(&home, &actor);
     let mut dst = BackupArchive::create(&dir.0).expect("archive");
-    let storage = home.storage();
+    let storage = &home;
     let base = storage.start_archive(&mut dst, plan()).expect("base");
     storage.activate_archive(&base).expect("activation");
     let commit = || actor.pin().expect("pin").commit();
     let write = |note: &str, status| {
         actor
-            .act::<Record, _>(Run::Fresh, actor.principal(), None, |w| {
+            .act(Run::fresh(actor.principal(), Record {}), |w, _| {
                 w.insert(Build {
                     evidence: text(note),
                     status,
@@ -165,17 +165,19 @@ fn audit_preserves_real_gate_bypass_and_scoped_ci_write() {
 }
 
 fn grant_merge(home: &Home<Builds>, actor: &worth_query_host::Session<Builds>) {
-    let gov = home.governance();
     for (label, target) in [
         (b"branch", GrantTarget::Branch(MAIN)),
         (b"public", GrantTarget::Scope(crate::suite::fixture::PUBLIC)),
     ] {
-        gov.grant(&Grant::allow(
-            gov.grant_id(label),
-            actor.principal(),
-            Rights::of(&[Ability::Merge, BuildAbility::Override.ability()]),
-            target,
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(label),
+                actor.principal(),
+                Rights::of(&[Ability::Merge, BuildAbility::Override.ability()]),
+                target,
+            ))
+        })
+        .map(|_| ())
         .expect("authority");
     }
 }

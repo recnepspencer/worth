@@ -56,7 +56,7 @@ fn an_admitted_blob_reads_back_after_a_cold_reopen_and_outlives_a_reclaim() {
     let node = home.act(MAIN, |tx| Ok(name(tx, "kept"))).unwrap().0;
     let mut tx = home.begin(MAIN, None).unwrap();
     let row = tx.get(node, LENGTH).unwrap().unwrap();
-    let kept = worth_value::InlineBytes::try_new(derived("kept")).unwrap();
+    let kept = worth_value::RawBytes::try_new(derived("kept")).unwrap();
     assert_eq!(row[0], worth_value::Value::Bytes(kept));
     let id = blob_of("kept");
     drop(tx);

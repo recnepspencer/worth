@@ -4,7 +4,7 @@ use super::*;
 use reused_answers::Runs;
 use std::sync::atomic::Ordering;
 use worth_relational::{settle_unsealed, Outgoing, PageCodec};
-use worth_value::{encode_column, InlineBytes};
+use worth_value::{encode_column, RawBytes};
 
 const PICK: SchemaAspectId = SchemaAspectId::new(51);
 const LEFT: SchemaAspectId = SchemaAspectId::new(52);
@@ -30,7 +30,7 @@ fn calendar(runs: Runs) -> Schema {
             let score = r.get(team, LABEL)?.unwrap().to_vec();
             r.emit(
                 MEMBER,
-                InlineBytes::default(),
+                RawBytes::default(),
                 vec![(OWNER, vec![Value::Entity(team)]), (SCORE, score)],
             )?;
         }
@@ -38,7 +38,7 @@ fn calendar(runs: Runs) -> Schema {
     });
     let scalar = DerivedDecl::tracked(SCALAR, move |r, team| {
         r.get(team, RECHECK)?;
-        let result = r.produced(team, ACTIVE)?.unwrap().to_vec();
+        let result = r.output(team, ACTIVE)?.unwrap().to_vec();
         runs.fetch_add(1, Ordering::Relaxed);
         Ok(DerivedOutput::Inline(result))
     });

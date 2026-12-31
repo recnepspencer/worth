@@ -6,7 +6,7 @@ use super::*;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use worth_relational::{aspect_key, cell};
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 const ECHO: SchemaAspectId = SchemaAspectId::new(63);
 const SEEN: SchemaAspectId = SchemaAspectId::new(64);
@@ -58,7 +58,7 @@ fn echoed(ranked: bool, echoes: &Echoes) -> Schema {
             (LABEL_OWNER, vec![Value::Entity(team)]),
             (LABEL_AT, at.clone()),
         ];
-        reads.emit(LABEL, InlineBytes::default(), fields)?;
+        reads.emit(LABEL, RawBytes::default(), fields)?;
         Ok(DerivedOutput::Inline(at))
     });
     let echo = DerivedDecl::tracked(ECHO, move |reads, id| {

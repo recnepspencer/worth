@@ -13,7 +13,8 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
-use worth_query_host::{EntityLineage, RevertSide, ScopeKey, SnapshotRead};
+use worth_query_decl::ScopeKey;
+use worth_query_host::{EntityLineage, RevertSide, SnapshotRead};
 
 type History = EntityLineage<EntityRef<Package>>;
 
@@ -26,8 +27,8 @@ fn counted(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Shipping> {
     Home::<Shipping>::builder(RamMedia::new(disk), config())
         .produce_rows::<Pack>(move |r, id, rows| {
             calls.fetch_add(1, Ordering::Relaxed);
-            let count = r.field(id, Order::MODE)?;
-            let price = r.field(id, Order::PRICE)?;
+            let count = r.read_field(id, Order::MODE)?;
+            let price = r.read_field(id, Order::PRICE)?;
             let prior = r.departing::<Package>()?;
             if count == 99 {
                 // Even catching an own-output refusal must fail settlement.
@@ -90,11 +91,11 @@ fn counted(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Shipping> {
         })
         .produce::<Contents>(move |r, id| {
             contents.fetch_add(1, Ordering::Relaxed);
-            Ok(r.field(id, Package::PART)?.to_be_bytes().to_vec())
+            Ok(r.read_field(id, Package::PART)?.to_be_bytes().to_vec())
         })
         .produce::<Total>(move |r, id| {
             total.fetch_add(1, Ordering::Relaxed);
-            Ok(r.field(id, Order::MODE)?)
+            Ok(r.read_field(id, Order::MODE)?)
         })
         .open()
         .unwrap()
@@ -146,27 +147,34 @@ fn a_reunion_survives_cold_edits_and_parents_the_next_split() {
         home.diagnostics()
             .settlement_stats::<Pack>(None)
             .unwrap()
+            .settlement
             .executions
     };
     assert_eq!(calls.load(Ordering::Relaxed), 0);
     let baseline = stats();
-    s.act::<Ship, _>(Run::Fresh, who, None, |d| d.set(order, Order::PRICE, 81))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Ship {}), |d, _| {
+        d.set(order, Order::PRICE, 81)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     assert_eq!(current(&s), joined);
-    assert_eq!(s.pin().unwrap().produced::<Pack>(order).unwrap(), Some(50));
-    s.act::<Ship, _>(Run::Fresh, who, None, |d| d.set(order, Order::MODE, 2))
-        .and_then(Acted::executed)
-        .unwrap();
+    assert_eq!(s.pin().unwrap().output::<Pack>(order).unwrap(), Some(50));
+    s.act(Run::fresh(who, Ship {}), |d, _| {
+        d.set(order, Order::MODE, 2)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     assert_eq!(stats() - baseline, 2);
     let parts = current(&s);
     assert_eq!(parts.len(), 2);
     assert!(parts.iter().all(|p| p.parents == [joined[0].name]));
-    assert_eq!(s.pin().unwrap().produced::<Pack>(order).unwrap(), Some(81));
+    assert_eq!(s.pin().unwrap().output::<Pack>(order).unwrap(), Some(81));
     for mode in [0, 1] {
-        s.act::<Ship, _>(Run::Fresh, who, None, |d| d.set(order, Order::MODE, mode))
-            .and_then(Acted::executed)
-            .unwrap();
+        s.act(Run::fresh(who, Ship {}), |d, _| {
+            d.set(order, Order::MODE, mode)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
     }
     let fresh = current(&s);
     assert_eq!(fresh.len(), 1);
@@ -259,7 +267,7 @@ fn a_withheld_split_does_not_change_visible_occurrences_or_errors() {
         );
         let s = w.home.session(other).unwrap();
         let (hidden, _) = s
-            .act::<Ship, _>(Run::Fresh, other, None, |d| {
+            .act(Run::fresh(other, Ship {}), |d, _| {
                 d.in_scope(private);
                 let account = d.insert(Account { code: 42 })?;
                 d.insert(Order {
@@ -271,9 +279,11 @@ fn a_withheld_split_does_not_change_visible_occurrences_or_errors() {
             .and_then(Acted::executed)
             .unwrap();
         if split {
-            s.act::<Ship, _>(Run::Fresh, other, None, |d| d.set(hidden, Order::MODE, 2))
-                .and_then(Acted::executed)
-                .unwrap();
+            s.act(Run::fresh(other, Ship {}), |d, _| {
+                d.set(hidden, Order::MODE, 2)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
         }
         assert!(current(&w.s).is_empty());
         let stats = || {
@@ -281,16 +291,14 @@ fn a_withheld_split_does_not_change_visible_occurrences_or_errors() {
                 .diagnostics()
                 .settlement_stats::<Pack>(Some(hidden.id()))
                 .unwrap()
+                .settlement
                 .executions
         };
         let before = stats();
         let refused = w.mode(2).unwrap_err().to_string();
         w.mode(1).unwrap();
         let root = current(&w.s)[0].name;
-        assert_eq!(
-            w.s.pin().unwrap().produced::<Pack>(w.order).unwrap(),
-            Some(0)
-        );
+        assert_eq!(w.s.pin().unwrap().output::<Pack>(w.order).unwrap(), Some(0));
         w.mode(2).unwrap();
         w.mode(0).unwrap();
         w.mode(1).unwrap();
@@ -311,7 +319,7 @@ fn sibling_slots_are_private_and_a_departing_id_cannot_read_current_output() {
     let w = start_with(terminal(&RamDisk::new()), 1);
     let before = current(&w.s);
     let (other, _) =
-        w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+        w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
             d.insert(Order {
                 account: w.owner,
                 mode: 0,
@@ -320,12 +328,13 @@ fn sibling_slots_are_private_and_a_departing_id_cannot_read_current_output() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(w.s.pin().unwrap().produced::<Pack>(other).unwrap(), Some(0));
+    assert_eq!(w.s.pin().unwrap().output::<Pack>(other).unwrap(), Some(0));
     let stats = || {
         w.home
             .diagnostics()
             .settlement_stats::<Pack>(Some(other.id()))
             .unwrap()
+            .settlement
             .executions
     };
     let baseline = stats();
@@ -335,75 +344,4 @@ fn sibling_slots_are_private_and_a_departing_id_cannot_read_current_output() {
     assert_eq!(current(&w.s), before);
 }
 
-#[test]
-fn a_merge_carries_consumed_births_before_a_new_root() {
-    let w = start_with(terminal(&RamDisk::new()), 0);
-    let source = w.fork();
-    w.mode(1).unwrap();
-    let consumed = current(&w.s)[0].name;
-    w.mode(2).unwrap();
-    w.mode(0).unwrap();
-    w.mode(1).unwrap();
-    let expected = current(&w.s);
-    let b = w.s.branches();
-    b.switch(MAIN).unwrap();
-    w.price(72);
-    let review = b.review(source).unwrap();
-    let shown = review.with_candidate(|view| histories(view)).unwrap();
-    assert_eq!(shown, expected);
-    b.ref_transaction().unwrap().land(review, None).unwrap();
-    assert_eq!(current(&w.s), expected);
-    assert!(matches!(
-        w.s.pin()
-            .unwrap()
-            .resolve_name(consumed, NameSelection::Exact)
-            .unwrap(),
-        ResolvedName::Retired { .. }
-    ));
-}
-
-#[test]
-fn publishing_a_preview_keeps_the_departing_image_and_runs_nothing() {
-    let calls = Arc::new(AtomicUsize::new(0));
-    let w = start_with(counted(&RamDisk::new(), calls.clone()), 1);
-    let root = current(&w.s)[0].name;
-    let (shown, prepared) =
-        w.s.prepare_preview::<Ship, _, _>(
-            Run::Fresh,
-            w.s.principal(),
-            None,
-            |d| d.set(w.order, Order::MODE, 2),
-            |_, head| histories(head),
-        )
-        .and_then(worth_query_host::PreparedPreview::settled)
-        .unwrap();
-    assert_eq!(shown.len(), 2);
-    assert!(shown.iter().all(|p| p.parents == [root]));
-    let before = calls.load(Ordering::Relaxed);
-    w.s.publish_preview(prepared).unwrap();
-    assert_eq!(current(&w.s), shown);
-    assert_eq!(calls.load(Ordering::Relaxed), before);
-}
-
-#[test]
-fn a_renewable_root_preserves_only_the_unconsumed_holder() {
-    use crate::suite::lean_vectors::{definition, numbers};
-    let w = start_with(terminal(&RamDisk::new()), 1);
-    let original = current(&w.s)[0].entity;
-    let mut ids = vec![original];
-    w.price(72);
-    ids.push(current(&w.s)[0].entity);
-    for steps in [&[0, 1][..], &[2, 0, 1][..]] {
-        for &step in steps {
-            w.mode(step).unwrap();
-        }
-        ids.push(current(&w.s)[0].entity);
-    }
-    let model =
-        include_str!("../../../../../../proofs/lean/composition/reference_cohort/CohortNames.lean");
-    let trace = ids
-        .into_iter()
-        .map(|id| u64::from(id != original))
-        .collect::<Vec<_>>();
-    assert_eq!(trace, numbers(definition(model, "lineageVector")));
-}
+mod carried_names;

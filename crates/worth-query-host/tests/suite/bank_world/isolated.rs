@@ -18,10 +18,10 @@ use std::{
     },
     time::Duration,
 };
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Disclosed, EntityRef};
 use worth_query_host::{
-    BackupArchive, CursorKey, DirectoryMode, Disclosed, Error, Frame, Home, HomeConfig, HomeId,
-    KmsScope, LocalKmsProvider, MissedTicks, RamDisk, RamMedia, Session, TagChange, Temporal,
+    BackupArchive, CursorKey, DirectoryMode, Error, Frame, Home, HomeConfig, HomeId, KmsScope,
+    LocalKmsProvider, MissedTicks, RamDisk, RamMedia, Session, SnapshotRead, TagChange, Temporal,
     TickSpan, MAIN,
 };
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
@@ -32,10 +32,10 @@ fn config() -> HomeConfig {
 }
 
 fn attach(who: &Session<Bank>, id: EntityRef<Account>, bytes: &[u8]) -> u64 {
-    let mut writer = who.blobs().writer().unwrap();
+    let mut writer = who.blob_writer().unwrap();
     writer.push(bytes).unwrap();
     let ticket = writer.commit().unwrap();
-    who.act::<Teller, _>(worth_query_host::Run::Fresh, id.id(), None, |w| {
+    who.act(worth_query_host::Run::fresh(id, Teller {}), |w, _| {
         w.attach_blob(id, Account::COLLATERAL, ticket)
     })
     .and_then(worth_query_host::Acted::executed)
@@ -94,19 +94,19 @@ fn checkpoint_drill_restores_governed_history_and_stays_inert_after_cold_open() 
         })
         .unwrap();
         act::<Reserve, _>(&teller, |w| w.send_effect(intent(19))).unwrap();
-        assert_eq!(source.effects().due_effects(5).unwrap().len(), 1);
+        assert_eq!(source.due_effects(5).unwrap().len(), 1);
         assert!(source.next_wake(MAIN).unwrap().is_some());
         let head = teller.pin().unwrap().commit();
         let who = teller.principal();
         let reader = clerk.principal();
-        let mut parked = teller.blobs().writer().unwrap();
+        let mut parked = teller.blob_writer().unwrap();
         parked.push(b"unfinished upload").unwrap();
         parked.flush().unwrap();
         drop(parked);
-        let mut detached = teller.blobs().writer().unwrap();
+        let mut detached = teller.blob_writer().unwrap();
         detached.push(b"unattached upload").unwrap();
         let _ticket = detached.commit().unwrap();
-        let receipt = source.storage().backup(&mut archive, request).unwrap();
+        let receipt = source.backup(&mut archive, request).unwrap();
         drop((teller, clerk, source, archive));
         let archive = BackupArchive::open(path).unwrap();
         let verified = archive.verify(receipt.id, request.limits).unwrap();
@@ -222,7 +222,7 @@ fn isolated_seed_refuses_wrong_inputs_and_interrupted_checkpoints() {
         let source = home();
         let who = member(&source, "reader", TELLER).principal();
         let request = plan().request;
-        let receipt = source.storage().backup(&mut archive, request).unwrap();
+        let receipt = source.backup(&mut archive, request).unwrap();
         let verified = || archive.verify(receipt.id, request.limits).unwrap();
         for (parent, deployment) in [
             (HOME, [0; 32]),
@@ -304,7 +304,7 @@ fn isolated_backup_and_restore_are_quiet_for_hidden_edit_twins() {
             let feed = source.diagnostics().subscribe_transactions().unwrap();
             let mut archive = BackupArchive::create(path).unwrap();
             let request = plan().request;
-            let receipt = source.storage().backup(&mut archive, request).unwrap();
+            let receipt = source.backup(&mut archive, request).unwrap();
             let (child, _) = super::program::pricing(Home::<Bank>::builder(
                 RamMedia::new(&RamDisk::new()),
                 config(),
@@ -335,7 +335,7 @@ fn speculative_archive_point_is_inspectable_but_never_advanced_by_restore() {
         let mut archive = BackupArchive::create(path).unwrap();
         let source = home();
         let teller = member(&source, "teller", TELLER);
-        let storage = source.storage();
+        let storage = &source;
         let plan = plan();
         let base = storage.start_archive(&mut archive, plan).unwrap();
         storage.activate_archive(&base).unwrap();

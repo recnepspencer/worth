@@ -5,44 +5,44 @@
 //! the rule that does.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, ChangedKey, Follow, RebacPolicy, Scope,
-    ScopeRows, Violation, WorthAction, WorthInvariant, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, ChangedKey, EntityId, Follow,
+    RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthEntity, WorthInvariant,
 };
-use worth_query_host::{Ability, Acted, EntityId, Error, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_host::{Acted, Error, GrantTarget, Home, Run, Session, MAIN};
 
 use super::{config, grant, text, SCOPE};
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.task")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.task")]
 pub struct Task {
     pub title: BoundedString<32>,
     pub done: bool,
 }
 
 /// A task waits on the tasks it is blocked by.
-#[derive(WorthSchema)]
-#[worth(relation = "plan.blocked_by", from = Task, to = Task)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.blocked_by", from = Task, to = Task)]
 pub struct BlockedBy;
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.note")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.note")]
 pub struct Note {
     pub text: BoundedString<32>,
 }
 
 /// A note mentions tasks; no rule reads along it.
-#[derive(WorthSchema)]
-#[worth(relation = "plan.mentions", from = Note, to = Task)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.mentions", from = Note, to = Task)]
 pub struct Mentions;
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.part")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.part")]
 pub struct Part {
     pub released: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.change_order")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.change_order")]
 pub struct ChangeOrder {
     pub open: bool,
     #[worth(sensitive)]
@@ -50,8 +50,8 @@ pub struct ChangeOrder {
 }
 
 /// A change order affects the parts it would change.
-#[derive(WorthSchema)]
-#[worth(relation = "plan.affects", from = ChangeOrder, to = Part)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.affects", from = ChangeOrder, to = Part)]
 pub struct Affects;
 
 /// No done task has a blocker that is not done.
@@ -60,7 +60,8 @@ pub struct TaskIntegrity;
 impl WorthInvariant for TaskIntegrity {
     const NAME: &'static str = "plan.task_integrity";
     type Entity = Task;
-    const FOLLOWS: &'static [Follow<Task>] = &[Follow::targets::<BlockedBy>()];
+    const FOLLOWS: &'static [Follow<Task>] =
+        &[worth_query_decl::FollowPath::targets::<BlockedBy>().follow()];
 
     fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
         Scope::row(changed.entity())
@@ -68,7 +69,7 @@ impl WorthInvariant for TaskIntegrity {
 
     fn check(_: &Scope<Task>, tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
         for task in tasks.iter() {
-            let blockers = task.targets::<BlockedBy>()?;
+            let blockers = task.reached(worth_query_decl::FollowPath::targets::<BlockedBy>())?;
             if task.get(Task::DONE)? && blockers.any(|b| Ok(!b.get(Task::DONE)?))? {
                 return Err(Violation::new("a done task has an open blocker"));
             }
@@ -85,7 +86,8 @@ pub const GATED: &str = "a released part is affected by an open risky change ord
 impl WorthInvariant for ReleaseGate {
     const NAME: &'static str = "plan.release_gate";
     type Entity = Part;
-    const FOLLOWS: &'static [Follow<Part>] = &[Follow::sources::<Affects>()];
+    const FOLLOWS: &'static [Follow<Part>] =
+        &[worth_query_decl::FollowPath::sources::<Affects>().follow()];
 
     fn prepare_scope(changed: ChangedKey<'_, Part>) -> Scope<Part> {
         Scope::row(changed.entity())
@@ -93,7 +95,7 @@ impl WorthInvariant for ReleaseGate {
 
     fn check(_: &Scope<Part>, parts: ScopeRows<'_, Part>) -> Result<(), Violation> {
         for part in parts.iter() {
-            let orders = part.sources::<Affects>()?;
+            let orders = part.reached(worth_query_decl::FollowPath::sources::<Affects>())?;
             let risky = |o: worth_query_decl::Row<'_, ChangeOrder>| {
                 Ok(o.get(ChangeOrder::OPEN)? && o.get(ChangeOrder::RISK)? >= 5)
             };
@@ -107,7 +109,7 @@ impl WorthInvariant for ReleaseGate {
 
 #[derive(WorthAction)]
 #[worth(
-    action = "plan.edit",
+    name = "plan.edit",
     writes(Task, BlockedBy, Note, Mentions, Part, ChangeOrder, Affects)
 )]
 pub struct PlanEdit {}
@@ -133,9 +135,9 @@ pub fn plan_home() -> Home<Plan> {
 /// and on `MAIN`.
 pub fn planner(home: &Home<Plan>, name: &str, abilities: &[Ability]) -> Session<Plan> {
     let who: EntityId = home
-        .governance()
-        .register_principal(name.as_bytes())
-        .unwrap();
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     grant(home, (name, who), abilities, GrantTarget::Scope(SCOPE));
     grant(
         home,
@@ -149,10 +151,12 @@ pub fn planner(home: &Home<Plan>, name: &str, abilities: &[Ability]) -> Session<
 /// Runs `write` as one plan edit on the session's branch.
 pub fn edit<R>(
     session: &Session<Plan>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Plan, PlanEdit>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Plan, PlanEdit>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     session
-        .act::<PlanEdit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), PlanEdit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(answer, _)| answer)
 }

@@ -7,39 +7,39 @@ use crate::schema::ProducerDefect;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::{
-    ColumnReader, ColumnWriter, Error, InlineBytes, TypeFingerprint, Value, WorthBinaryValue,
+    ColumnReader, ColumnWriter, Error, RawBytes, TypeFingerprint, Value, WorthBinaryValue,
 };
 
-pub(crate) type Local = (u32, InlineBytes);
+pub(crate) type Local = (u32, RawBytes);
 
 /// A live id or an exact local key in the relation's endpoint table.
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum EmittedEndpoint {
-    Local(InlineBytes),
+    Local(RawBytes),
     Live(EntityId),
-    Keyed(InlineBytes),
+    Keyed(RawBytes),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Occurrence {
-    Authored(InlineBytes),
-    Renewable(InlineBytes),
+    Authored(RawBytes),
+    Renewable(RawBytes),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum PlannedName<B = (u32, Occurrence)> {
     Birth(B),
-    Split(InlineBytes, worth_schema::SplitKey),
-    Merge(BTreeSet<InlineBytes>),
+    Split(RawBytes, worth_schema::SplitKey),
+    Merge(BTreeSet<RawBytes>),
     /// The key whose name stays, then the keys it absorbs.
-    MergeKeeping(InlineBytes, BTreeSet<InlineBytes>),
+    MergeKeeping(RawBytes, BTreeSet<RawBytes>),
     Retire,
 }
 
 #[derive(Default)]
 pub(super) struct Building {
     pub(super) shared: BTreeMap<super::shared::Key, super::shared::Answer>,
-    pub(super) children: BTreeMap<InlineBytes, InlineBytes>,
+    pub(super) children: BTreeMap<RawBytes, RawBytes>,
     pub(super) rows: BTreeMap<Local, super::Fields>,
     links: BTreeSet<super::emitted::Link>,
     bound: BTreeMap<(Local, u32), EmittedEndpoint>,
@@ -164,7 +164,7 @@ impl DerivedReads<'_, '_> {
     pub fn emit(
         &mut self,
         table: TableId,
-        key: InlineBytes,
+        key: RawBytes,
         fields: Vec<(SchemaAspectId, Vec<Value>)>,
     ) -> Result<(), ProducerStop> {
         self.stage(table, key, fields, None)
@@ -178,7 +178,7 @@ impl DerivedReads<'_, '_> {
     pub fn emit_witnessed(
         &mut self,
         table: TableId,
-        key: InlineBytes,
+        key: RawBytes,
         fields: Vec<(SchemaAspectId, Vec<Value>)>,
         mut witnesses: BTreeSet<EntityId>,
     ) -> Result<(), ProducerStop> {
@@ -196,7 +196,7 @@ impl DerivedReads<'_, '_> {
     fn stage(
         &mut self,
         table: TableId,
-        key: InlineBytes,
+        key: RawBytes,
         fields: Vec<(SchemaAspectId, Vec<Value>)>,
         witnesses: Option<StoredCell>,
     ) -> Result<(), ProducerStop> {
@@ -311,7 +311,7 @@ impl DerivedReads<'_, '_> {
     fn plan(
         &mut self,
         table: TableId,
-        key: InlineBytes,
+        key: RawBytes,
         plan: PlannedName,
     ) -> Result<(), ProducerStop> {
         let row = (table.get(), key);
@@ -329,9 +329,9 @@ impl DerivedReads<'_, '_> {
     pub fn emit_birth(
         &mut self,
         table: TableId,
-        key: InlineBytes,
+        key: RawBytes,
         scheme: u32,
-        occurrence: InlineBytes,
+        occurrence: RawBytes,
     ) -> Result<(), ProducerStop> {
         self.plan(
             table,
@@ -344,9 +344,9 @@ impl DerivedReads<'_, '_> {
     pub fn emit_renewable_birth(
         &mut self,
         table: TableId,
-        key: InlineBytes,
+        key: RawBytes,
         scheme: u32,
-        occurrence: InlineBytes,
+        occurrence: RawBytes,
     ) -> Result<(), ProducerStop> {
         // A renewal needs the whole pool's final lineage. Nonrecursive
         // ranked groups close together, just like unranked writers.
@@ -369,8 +369,8 @@ impl DerivedReads<'_, '_> {
     pub fn emit_split<D: WorthBinaryValue + Eq>(
         &mut self,
         table: TableId,
-        key: InlineBytes,
-        parent: InlineBytes,
+        key: RawBytes,
+        parent: RawBytes,
         rule: (u32, u16),
         side: &D,
     ) -> Result<(), ProducerStop> {
@@ -381,19 +381,15 @@ impl DerivedReads<'_, '_> {
         self.plan(table, key, PlannedName::Split(parent, label.into_key()))
     }
 
-    pub fn emit_retirement(
-        &mut self,
-        table: TableId,
-        key: InlineBytes,
-    ) -> Result<(), ProducerStop> {
+    pub fn emit_retirement(&mut self, table: TableId, key: RawBytes) -> Result<(), ProducerStop> {
         self.plan(table, key, PlannedName::Retire)
     }
 
     pub fn emit_merge(
         &mut self,
         table: TableId,
-        key: InlineBytes,
-        parents: BTreeSet<InlineBytes>,
+        key: RawBytes,
+        parents: BTreeSet<RawBytes>,
     ) -> Result<(), ProducerStop> {
         self.plan(table, key, PlannedName::Merge(parents))
     }
@@ -401,9 +397,9 @@ impl DerivedReads<'_, '_> {
     pub fn emit_merge_keeping(
         &mut self,
         table: TableId,
-        key: InlineBytes,
-        keeper: InlineBytes,
-        absorbed: BTreeSet<InlineBytes>,
+        key: RawBytes,
+        keeper: RawBytes,
+        absorbed: BTreeSet<RawBytes>,
     ) -> Result<(), ProducerStop> {
         self.plan(table, key, PlannedName::MergeKeeping(keeper, absorbed))
     }

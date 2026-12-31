@@ -6,10 +6,8 @@
 //! judged as the preview would leave them on the home's head, so a commit
 //! landing meanwhile withholds nothing it did not take away.
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Ability, Acted, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_decl::{Ability, EntityRef};
+use worth_query_host::{Acted, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN};
 
 use super::super::fixture::{grant, Doc, Drive, DriveEdit, FiledIn, Folder, SCOPE};
 use super::super::posture_isolation::{drive, refile};
@@ -22,7 +20,10 @@ const FIRST: &str = "filer reads the first folder";
 /// is filed in the first folder, where the drive's doc is filed.
 fn filing() -> (Home<Drive>, Session<Drive>, Session<Drive>, Filed) {
     let (home, editor, _, filed) = drive();
-    let who = home.governance().register_principal(b"filer").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"filer", true))
+        .unwrap()
+        .0;
     grant(
         &home,
         ("filer rows", who),
@@ -72,7 +73,7 @@ fn inspected(
 /// Commits a new size for `doc`, moving the home's head and no edge.
 fn resize(editor: &Session<Drive>, doc: EntityRef<Doc>) {
     editor
-        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
             w.set(doc, Doc::SIZE, 8)
         })
         .and_then(Acted::executed)
@@ -98,11 +99,9 @@ fn revoking_what_inspect_read_withholds_its_answer_and_its_refusal() {
     for refuses in [false, true] {
         let (home, _, filer, (first, _, doc)) = filing();
         kept(inspected(&filer, doc, refuses, || {}), refuses);
-        let governance = home.governance();
         let revoked = inspected(&filer, doc, refuses, || {
-            let id = governance.grant_id(FIRST.as_bytes());
-            governance
-                .revoke(GrantTarget::Entity(first.id()), id)
+            let id = worth_query_host::grant_named(FIRST.as_bytes());
+            home.govern(|tx| tx.revoke(GrantTarget::Entity(first.id()), id))
                 .unwrap();
         });
         withheld(revoked);

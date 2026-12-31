@@ -7,35 +7,34 @@ use std::sync::Arc;
 
 use worth_query_decl::*;
 use worth_query_host::{
-    Ability, Acted, CursorKey, DerivedReport, Error, ExecutionRequestPolicy, Grant, GrantTarget,
-    Home, HomeConfig, HomeId, IndexProbe, ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey,
-    Session, Timestamp, MAIN,
+    Acted, CursorKey, DerivedReport, Error, ExecutionRequestPolicy, Grant, GrantTarget, Home,
+    HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "plate.part")]
+#[derive(WorthEntity)]
+#[worth(name = "plate.part")]
 pub struct Part {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plate.feature", disclosed_with = Part)]
+#[derive(WorthEntity)]
+#[worth(name = "plate.feature", disclosed_with = Part)]
 pub struct Feature {
     pub part: EntityRef<Part>,
     pub position: u64,
     pub area: SpatialBox<2>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plate.cavity", disclosed_with = Part, via=part, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "plate.cavity", disclosed_with = Part, via=part, local_key=Ordinal)]
 pub struct Cavity {
     pub part: EntityRef<Part>,
     pub area: SpatialBox<2>,
     pub label: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plate.strip", disclosed_with = Part, via=part, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "plate.strip", disclosed_with = Part, via=part, local_key=Ordinal)]
 pub struct Strip {
     pub part: EntityRef<Part>,
     pub area: SpatialBox<2>,
@@ -43,37 +42,37 @@ pub struct Strip {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "plate.cavities", on = Cavity, spatial(area))]
+#[worth(name = "plate.cavities", on = Cavity, spatial(area))]
 pub struct Cavities;
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "plate.strips", on = Strip, spatial(area))]
+#[worth(name = "plate.strips", on = Strip, spatial(area))]
 pub struct Strips;
 
 #[derive(WorthProducer)]
-#[worth(producer = "plate.place", subject = Feature, output = SpatialBox<2>, rank = Feature::POSITION, owner = Feature::PART, reads(Feature::{AREA, PART}), reads_earlier(Cavity::LABEL), probes_earlier(Cavities))]
+#[worth(name = "plate.place", subject = Feature, output = SpatialBox<2>, rank = Feature::POSITION, owner = Feature::PART, reads(Feature::{AREA, PART}), reads_earlier(Cavity::LABEL), probes_earlier(Cavities))]
 pub struct Place;
 #[derive(WorthProducer)]
-#[worth(producer = "plate.machine", subject = Feature, output = u64, emits(Cavity), rank = Feature::POSITION, owner = Feature::PART, footprint = Place, reads(Feature::PART, Cavity::LABEL), probes_earlier(Cavities), uses(Place))]
+#[worth(name = "plate.machine", subject = Feature, output = u64, emits(Cavity), rank = Feature::POSITION, owner = Feature::PART, footprint = Place, reads(Feature::PART, Cavity::LABEL), probes_earlier(Cavities), uses(Place))]
 pub struct Machine;
 #[derive(WorthProducer)]
-#[worth(producer = "plate.trim", subject = Cavity, output = u64, emits(Strip), reads(Cavity::{AREA, LABEL}))]
+#[worth(name = "plate.trim", subject = Cavity, output = u64, emits(Strip), reads(Cavity::{AREA, LABEL}))]
 pub struct Trim;
 #[derive(WorthProducer)]
-#[worth(producer = "plate.grade", subject = Strip, output = u64, reads(Strip::LABEL))]
+#[worth(name = "plate.grade", subject = Strip, output = u64, reads(Strip::LABEL))]
 pub struct Grade;
 #[derive(WorthProducer)]
-#[worth(producer = "plate.finish", subject = Strip, output = u64, reads(Strip::{AREA, LABEL, PART}), probes(Strips), uses(Grade))]
+#[worth(name = "plate.finish", subject = Strip, output = u64, reads(Strip::{AREA, LABEL, PART}), probes(Strips), uses(Grade))]
 pub struct Finish;
 
 #[derive(WorthProducer)]
-#[worth(producer = "plate.tally", subject = Part, output = u64, reads(Cavity::{AREA, LABEL}), probes(Cavities), uses(Trim))]
+#[worth(name = "plate.tally", subject = Part, output = u64, reads(Cavity::{AREA, LABEL}), probes(Cavities), uses(Trim))]
 pub struct Tally;
 #[derive(WorthProducer)]
-#[worth(producer = "plate.ledger", subject = Part, output = u64, reads(Strip::{AREA, LABEL, PART}), probes(Strips), uses(Finish))]
+#[worth(name = "plate.ledger", subject = Part, output = u64, reads(Strip::{AREA, LABEL, PART}), probes(Strips), uses(Finish))]
 pub struct Ledger;
 
 #[derive(WorthAction)]
-#[worth(action = "plate.edit", writes(Part, Feature))]
+#[worth(name = "plate.edit", writes(Part, Feature))]
 pub struct Edit {}
 
 worth_program! {
@@ -126,32 +125,32 @@ fn open(workers: usize) -> Home<Plate> {
             .into()
         })
         .produce::<Place>(|r, id| {
-            let own = r.field(id, Feature::AREA)?;
+            let own = r.read_field(id, Feature::AREA)?;
             if r.rank()? != Some(0) {
-                let part = r.field(id, Feature::PART)?;
+                let part = r.read_field(id, Feature::PART)?;
                 let probe = IndexProbe::overlapping(own).unwrap();
                 for hit in r.earlier().probe::<Cavities>(part, &probe)? {
-                    r.earlier().field(hit, Cavity::LABEL)?;
+                    r.earlier().read_field(hit, Cavity::LABEL)?;
                 }
             }
             Ok(own)
         })
         .produce_rows::<Machine>(|r, id, rows| {
-            let part = r.field(id, Feature::PART)?;
+            let part = r.read_field(id, Feature::PART)?;
             let area = r.output::<Place>(id)?.unwrap();
             let mut label = r.rank()?.unwrap();
             for hit in r
                 .earlier()
                 .probe::<Cavities>(part, &IndexProbe::overlapping(area).unwrap())?
             {
-                label += r.field(hit, Cavity::LABEL)?;
+                label += r.read_field(hit, Cavity::LABEL)?;
             }
             rows.put(Ordinal(0), NewCavity { area, label })?;
             Ok(label)
         })
         .produce_rows::<Trim>(|r, id, rows| {
-            let area = r.field(id, Cavity::AREA)?;
-            let label = r.field(id, Cavity::LABEL)?;
+            let area = r.read_field(id, Cavity::AREA)?;
+            let label = r.read_field(id, Cavity::LABEL)?;
             if label != 0 {
                 for at in 0..STRIPS {
                     let y = area.min()[1] + at as f64 * 0.5;
@@ -165,15 +164,15 @@ fn open(workers: usize) -> Home<Plate> {
             }
             Ok(label)
         })
-        .produce::<Grade>(|r, id| Ok(r.field(id, Strip::LABEL)? + 1))
+        .produce::<Grade>(|r, id| Ok(r.read_field(id, Strip::LABEL)? + 1))
         .produce::<Finish>(|r, id| {
-            let part = r.field(id, Strip::PART)?;
-            let area = r.field(id, Strip::AREA)?;
+            let part = r.read_field(id, Strip::PART)?;
+            let area = r.read_field(id, Strip::AREA)?;
             let [x, y] = area.min();
             let [u, v] = area.max();
             let near = SpatialBox::new([x - REACH, y - REACH], [u + REACH, v + REACH]).unwrap();
             let hits = r.probe::<Strips>(part, &IndexProbe::overlapping(near).unwrap())?;
-            let mut sum = hits.len() as u64 + r.field(id, Strip::LABEL)?;
+            let mut sum = hits.len() as u64 + r.read_field(id, Strip::LABEL)?;
             for hit in hits {
                 sum += r.output::<Grade>(hit)?.unwrap_or(0);
             }
@@ -199,11 +198,18 @@ fn open(workers: usize) -> Home<Plate> {
 }
 
 fn designer(home: &Home<Plate>) -> Session<Plate> {
-    let gov = home.governance();
-    let who = gov.register_principal(b"designer").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"designer", true))
+        .unwrap()
+        .0;
     let on = |rights: &[Ability], name: &[u8], target| {
-        let grant = Grant::allow(gov.grant_id(name), who, Rights::of(rights), target);
-        gov.grant(&grant).unwrap();
+        let grant = Grant::allow(
+            worth_query_host::grant_named(name),
+            who,
+            Rights::of(rights),
+            target,
+        );
+        home.govern(|tx| tx.grant(&grant)).unwrap();
     };
     use Ability::{Commit, Enter, Read, Write};
     on(
@@ -222,7 +228,7 @@ fn designer(home: &Home<Plate>) -> Session<Plate> {
 type Hole = EntityRef<Feature>;
 
 fn drill(s: &Session<Plate>, part: EntityRef<Part>, holes: &[(u64, SpatialBox<2>)]) -> Vec<Hole> {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         let insert = |&(at, area)| {
             d.insert(Feature {
                 part,
@@ -238,7 +244,7 @@ fn drill(s: &Session<Plate>, part: EntityRef<Part>, holes: &[(u64, SpatialBox<2>
 }
 
 fn stock(s: &Session<Plate>) -> EntityRef<Part> {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         let part = d.insert(Part { number: 1 })?;
         let area = SpatialBox::new([-10., -10.], [810., 410.]).unwrap();
         d.insert(Feature {
@@ -254,7 +260,7 @@ fn stock(s: &Session<Plate>) -> EntityRef<Part> {
 }
 
 fn relocate(s: &Session<Plate>, hole: Hole, to: SpatialBox<2>) -> DerivedReport {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         d.set(hole, Feature::AREA, to)
     })
     .and_then(Acted::executed)
@@ -267,10 +273,10 @@ fn relocate(s: &Session<Plate>, hole: Hole, to: SpatialBox<2>) -> DerivedReport 
 fn outcome(s: &Session<Plate>, part: EntityRef<Part>, holes: &[Hole]) -> (Vec<u64>, Vec<u64>) {
     let pin = s.pin().unwrap();
     let totals = [
-        pin.produced::<Tally>(part).unwrap(),
-        pin.produced::<Ledger>(part).unwrap(),
+        pin.output::<Tally>(part).unwrap(),
+        pin.output::<Ledger>(part).unwrap(),
     ];
-    let cut = |hole: &Hole| pin.produced::<Machine>(*hole).unwrap().unwrap();
+    let cut = |hole: &Hole| pin.output::<Machine>(*hole).unwrap().unwrap();
     (
         totals.map(Option::unwrap).to_vec(),
         holes.iter().map(cut).collect(),
@@ -329,7 +335,7 @@ fn an_unchanged_total_is_cut_off_though_later_stages_reach_more_of_the_plate() {
             .unwrap()
     };
     let before = tally();
-    let total = || s.pin().unwrap().produced::<Tally>(part).unwrap().unwrap();
+    let total = || s.pin().unwrap().output::<Tally>(part).unwrap().unwrap();
     assert_eq!(total(), 210); // The twenty labels are 1 through 20.
 
     // Moving the cavity changes the strips but preserves Trim's label.
@@ -338,6 +344,7 @@ fn an_unchanged_total_is_cut_off_though_later_stages_reach_more_of_the_plate() {
         diagnostics
             .settlement_stats::<Ledger>(Some(part.id()))
             .unwrap()
+            .settlement
             .executions
     };
     let prior = ledger();
@@ -345,24 +352,30 @@ fn an_unchanged_total_is_cut_off_though_later_stages_reach_more_of_the_plate() {
     assert!(report.settlement_waves > 2, "{report:?}");
     assert_eq!(report.verified, 1, "{report:?}");
     assert_eq!(report.cut_off, 0, "{report:?}");
-    assert_eq!(tally().executions, before.executions);
+    assert_eq!(tally().settlement.executions, before.settlement.executions);
     assert_eq!(ledger(), prior + 1);
     assert_eq!(total(), 210);
 
     // Swapping two labels changes both scalar inputs but preserves their sum.
     // This time Tally must execute and cut off its equal answer exactly once.
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         d.set(holes[0], Feature::POSITION, 2)?;
         d.set(holes[1], Feature::POSITION, 1)
     })
     .and_then(Acted::executed)
     .unwrap();
     let after = tally();
-    assert_eq!(after.executions, before.executions + 1);
-    assert_eq!(after.early_cutoffs, before.early_cutoffs + 1);
+    assert_eq!(
+        after.settlement.executions,
+        before.settlement.executions + 1
+    );
+    assert_eq!(
+        after.settlement.early_cutoffs,
+        before.settlement.early_cutoffs + 1
+    );
     assert_eq!(total(), 210);
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
-#[worth(key="fixture.ordinal",version=1,life=owner)]
+#[worth(name="fixture.ordinal",version=1,life=owner)]
 pub struct Ordinal(pub i64);

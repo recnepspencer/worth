@@ -1,18 +1,18 @@
 //! Reset an authenticated route while it is reading an original WAL frame.
 use crate::suite::fixture::{clock, entrant, grant, ParkedReads, HOME};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAbilities, WorthSchema,
+    worth_program, BranchAuthorization, RebacPolicy, WorthAbilities, WorthEntity,
 };
 use worth_query_host::{CursorKey, Home, HomeConfig, RamDisk, RamMedia, ReplicaSite};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "reset.operations")]
+#[worth(name = "reset.operations")]
 pub enum Operations {
     Replicate,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "reset.item")]
+#[derive(WorthEntity)]
+#[worth(name = "reset.item")]
 pub struct Item {
     pub number: u64,
 }
@@ -63,7 +63,7 @@ fn empty_resume_supersedes_an_offer_during_wal_io() {
     let prior = old.resume().unwrap();
     let route = source.connect(principal, [6; 32], || {}).unwrap();
     route.acknowledge(&source, &prior, None).unwrap();
-    home.governance().register_principal(b"new").unwrap();
+    home.govern(|tx| tx.set_principal(b"new", true)).unwrap();
     let fresh = std::thread::scope(|scope| {
         let sending = scope.spawn(|| route.next(&source, &prior));
         parked.arrived();

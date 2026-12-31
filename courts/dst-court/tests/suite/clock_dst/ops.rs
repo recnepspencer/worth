@@ -7,9 +7,9 @@ use std::fmt::{self, Display};
 use std::time::Duration;
 
 use dst_court::Rng;
+use worth_query_decl::{Ability, Rights, Timestamp};
 use worth_query_host::{
-    Ability, Acted, BreakGlassReason, BreakGlassRequest, Error, GrantTarget, Rights, Run,
-    Timestamp, MAIN,
+    Acted, BreakGlassReason, BreakGlassRequest, Error, GrantTarget, Run, SnapshotRead, MAIN,
 };
 
 use super::super::governed_home::{allow_until, Edit, Item, OPEN, SEALED};
@@ -135,7 +135,7 @@ pub fn apply(world: &mut World, op: Op, step: usize) -> Result<Applied, Error> {
             // A distinct amount every time, so the write is never elided.
             let (open, amount) = (world.open, 100 + i64::try_from(step).expect("fits"));
             session
-                .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+                .act(Run::fresh(session.principal(), Edit {}), |w, _| {
                     w.set(open, Item::AMOUNT, amount)
                 })?
                 .executed()?;
@@ -178,7 +178,7 @@ fn delayed(world: &World, late: bool, step: usize) -> Result<Applied, Error> {
     let behind = u64::try_from(before - clock.now_micros()).unwrap_or(0);
     let head = session.branch_head().expect("read the head before writing");
     let written = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             if late {
                 clock.forward(Duration::from_micros(behind + 2 * SECOND));
             }

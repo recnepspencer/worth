@@ -2,7 +2,7 @@
 use crate::Error;
 use std::collections::BTreeSet;
 use worth_id::{EntityId, SchemaAspectId};
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 /// The canonical representation bound for a reading and its durable metadata.
 pub const MAX_READING_UNITS: usize = 1 << 16;
@@ -42,7 +42,7 @@ pub(crate) fn pack(inputs: &BTreeSet<MemoInput>, row: &mut Vec<Value>) -> Result
     let chunks = bytes.chunks(21 * 750);
     row.push(Value::UInt(worth_id::usize_to_u64(chunks.len())));
     for chunk in chunks {
-        row.push(Value::Bytes(InlineBytes::try_new(chunk.to_vec())?));
+        row.push(Value::Bytes(RawBytes::try_new(chunk.to_vec())?));
     }
     Ok(())
 }

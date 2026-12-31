@@ -22,7 +22,7 @@ use worth_relational::{
     ConflictReason, DriverOutcome, DurabilityPolicy, EffectIntent, EffectPayload, EffectState,
     Error, ReconcileOutcome, Tx, MAIN,
 };
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 use super::fixture::{home, label, labelled, LABEL};
 
@@ -309,7 +309,7 @@ fn workspace_undo_matches_the_quint_trace() {
                             tx.enqueue_effect(EffectIntent {
                                 destination: 1,
                                 operation: ordinal,
-                                payload: EffectPayload::Inline(InlineBytes::from_array(&[1])),
+                                payload: EffectPayload::Inline(RawBytes::from_array(&[1])),
                                 max_sends: None,
                             });
                         }

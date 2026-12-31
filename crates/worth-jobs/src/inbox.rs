@@ -4,8 +4,10 @@
 //! checkout or fork rewinds: an undo on `MAIN` after a delivery landed
 //! takes back its rows, never its inbox entry, so a sender's retry is
 //! answered from the entry and the delivery never lands twice.
-use worth_query_decl::{BoundedString, InlineBytes, WorthAction, WorthRecord};
-use worth_query_host::{BranchId, Derivation, Timestamp, Value};
+use worth_query_decl::{
+    BoundedString, Derivation, InlineBytes, Timestamp, Value, WorthAction, WorthRecord,
+};
+use worth_query_host::BranchId;
 
 use crate::wire::{EventId, ProviderId, MAX_WEBHOOK_BODY};
 use crate::Error;
@@ -21,7 +23,7 @@ const REPLY_BYTES: usize = 40;
 /// One delivery, as the inbox keeps it. List it among the program's
 /// records.
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-#[worth(record = "worth.jobs.webhook_inbox", key(inbox), access = "owned")]
+#[worth(name = "worth.jobs.webhook_inbox", key(inbox), access = "owned")]
 pub struct WebhookInbox {
     inbox: InlineBytes<32>,
     provider: BoundedString<64>,
@@ -59,7 +61,7 @@ pub struct Correlation {
 /// The highest sequence admitted for one external subject of one
 /// provider. List it among the program's records.
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-#[worth(record = "worth.jobs.external_cursor", key(cursor), access = "owned")]
+#[worth(name = "worth.jobs.external_cursor", key(cursor), access = "owned")]
 pub struct ExternalCursor {
     cursor: InlineBytes<32>,
     last_seq: u64,
@@ -71,7 +73,7 @@ pub struct ExternalCursor {
 /// among the program's records, and among the writes of every provider's
 /// admit action.
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-#[worth(record = "worth.jobs.webhook_reply", key(event), access = "owned")]
+#[worth(name = "worth.jobs.webhook_reply", key(event), access = "owned")]
 pub struct WebhookReply {
     event: InlineBytes<32>,
     inbox: InlineBytes<32>,
@@ -83,7 +85,7 @@ pub struct WebhookReply {
 /// the inbox, its cursors and replies.
 #[derive(WorthAction)]
 #[worth(
-    action = "worth.jobs.webhook_append",
+    name = "worth.jobs.webhook_append",
     writes(WebhookInbox, ExternalCursor, WebhookReply),
     effect = external
 )]
@@ -172,7 +174,7 @@ impl InboxKey {
     }
 
     pub(crate) fn key(self) -> Result<[Value; 1], Error> {
-        Ok([Value::Bytes(worth_value::InlineBytes::try_new(
+        Ok([Value::Bytes(worth_value::RawBytes::try_new(
             self.0.to_vec(),
         )?)])
     }
@@ -187,7 +189,7 @@ pub(crate) fn cursor_key(
         .framed(provider.as_str().as_bytes())
         .framed(subject)
         .finish();
-    let key = [Value::Bytes(worth_value::InlineBytes::try_new(
+    let key = [Value::Bytes(worth_value::RawBytes::try_new(
         digest.to_vec(),
     )?)];
     Ok((digest, key))
@@ -307,7 +309,7 @@ impl WebhookReply {
     }
 
     pub(crate) fn key(event: [u8; 32]) -> Result<[Value; 1], Error> {
-        Ok([Value::Bytes(worth_value::InlineBytes::try_new(
+        Ok([Value::Bytes(worth_value::RawBytes::try_new(
             event.to_vec(),
         )?)])
     }

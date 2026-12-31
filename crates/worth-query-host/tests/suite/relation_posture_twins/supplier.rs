@@ -6,11 +6,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthRelation,
-    WorthSchema,
+    worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, ScopeKey, WorthAction,
+    WorthRelation,
 };
 use worth_query_host::{
-    Acted, EntityId, GrantTarget, Home, Pace, RamDisk, RamMedia, Run, ScopeKey, MAIN,
+    Acted, GrantTarget, Home, Pace, RamDisk, RamMedia, Run, SnapshotRead, MAIN,
 };
 
 use super::super::fixture::{
@@ -18,12 +18,12 @@ use super::super::fixture::{
     EDITOR, VIEWER,
 };
 
-#[derive(WorthSchema)]
-#[worth(relation = "drive.references", from = Doc, to = Folder, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "drive.references", from = Doc, to = Folder, cross_context)]
 pub struct References;
 
 #[derive(WorthAction)]
-#[worth(action = "drive.share", writes(Doc, Folder, FiledIn, References))]
+#[worth(name = "drive.share", writes(Doc, Folder, FiledIn, References))]
 pub struct Share {}
 
 worth_program! {
@@ -33,7 +33,7 @@ worth_program! {
     relations: [FiledIn, References],
     queries: [Docs],
     actions: [Share],
-    producers: [SeenSize],
+    recipes: [SeenSize],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new().inherit_through(FiledIn::RELATION.kind())
     ),
@@ -57,7 +57,7 @@ fn shared(home: &Home<SharedDrive>) -> (EntityId, EntityId, EntityRef<Folder>, E
     );
     let writer = home.session(editor).unwrap();
     let ((folder, doc), _) = writer
-        .act::<Share, _>(Run::Fresh, editor, None, |w| {
+        .act(Run::fresh(editor, Share {}), |w, _| {
             let folder = w.insert(Folder {
                 label: text("part"),
             })?;
@@ -67,7 +67,10 @@ fn shared(home: &Home<SharedDrive>) -> (EntityId, EntityId, EntityRef<Folder>, E
         })
         .and_then(Acted::executed)
         .unwrap();
-    let supplier = home.governance().register_principal(b"supplier").unwrap();
+    let supplier = home
+        .govern(|tx| tx.set_principal(b"supplier", true))
+        .unwrap()
+        .0;
     grant(home, ("enter", supplier), VIEWER, GrantTarget::Branch(MAIN));
     grant(
         home,
@@ -82,7 +85,7 @@ fn shared(home: &Home<SharedDrive>) -> (EntityId, EntityId, EntityRef<Folder>, E
 fn reference(home: &Home<SharedDrive>, editor: EntityId, folder: EntityRef<Folder>, linked: bool) {
     let writer = home.session(editor).unwrap();
     let (hidden, _) = writer
-        .act::<Share, _>(Run::Fresh, editor, None, |w| {
+        .act(Run::fresh(editor, Share {}), |w, _| {
             let hidden = w.in_scope(INTERNAL).insert(Doc { size: 42 })?;
             if linked {
                 w.relate::<References>(hidden, folder)?;
@@ -146,7 +149,7 @@ fn a_persisted_read_survives_a_reference_but_expires_on_unfiling() {
     assert_eq!(read(&home), (7, 0));
     home.session(editor)
         .unwrap()
-        .act::<Share, _>(Run::Fresh, editor, None, |w| {
+        .act(Run::fresh(editor, Share {}), |w, _| {
             w.unrelate::<FiledIn>(doc, folder)
         })
         .and_then(Acted::executed)

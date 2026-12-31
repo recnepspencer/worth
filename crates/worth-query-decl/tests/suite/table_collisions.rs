@@ -5,22 +5,22 @@
 //! rows are never read as each other's.
 
 use worth_query_decl::{
-    BoundedString, Error, ProgramDecl, ProgramParts, RecordDecl, RelationDecl, RowScope,
-    WorthEntity, WorthRow, WorthSchema,
+    lowering::ProgramParts, lowering::RecordDecl, lowering::RelationDecl, lowering::RowScope,
+    BoundedString, Error, ProgramDecl, WorthEntity, WorthRow,
 };
 
 /// Its table collides with the identified relation `graph.edge_149635`'s:
 /// both names derive table word `0xd12e66c3`.
-#[derive(WorthSchema)]
-#[worth(entity = "graph.edge_5502")]
+#[derive(WorthEntity)]
+#[worth(name = "graph.edge_5502")]
 pub struct Vertex {
     pub label: BoundedString<16>,
 }
 
 /// Its table collides with the keyed record `review.note_24808`'s: the
 /// entity table and the record table both derive `0xdd157410`.
-#[derive(WorthSchema)]
-#[worth(entity = "review.part_80431")]
+#[derive(WorthEntity)]
+#[worth(name = "review.part_80431")]
 pub struct Part {
     pub label: BoundedString<16>,
 }

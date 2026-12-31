@@ -7,8 +7,8 @@
 
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
-    Declares, EntityRef, FieldRef, FieldType, IdentifiableRelation, Relation, RelationId,
-    WorthRelation, WritableField, Writes, WritesField,
+    lowering::IdentifiableRelation, lowering::WritableField, lowering::WritesField, Declares,
+    EntityRef, FieldRef, FieldType, Relation, RelationId, WorthRelation, Writes,
 };
 use worth_value::Value;
 
@@ -235,7 +235,7 @@ impl crate::write::DraftCore<'_> {
 
     fn endpoints_aspect<R: IdentifiableRelation>(&self) -> Result<SchemaAspectId, Error> {
         let layout = self.core.lowered.layout(R::RELATION.table())?;
-        layout.endpoints.ok_or(Error::unsupported(
+        layout.endpoints().ok_or(Error::unsupported(
             R::RELATION.name(),
             "the relation is not identifiable",
         ))

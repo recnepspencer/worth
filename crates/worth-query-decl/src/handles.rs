@@ -15,7 +15,9 @@ use worth_value::{
 };
 
 use crate::field::{__DerivedFieldMarker, kind_mismatch, FieldShape, FieldType};
-use crate::{Error, IdentifiableRelation, WorthEntity, WorthIndex, WorthQuestion, WorthRelation};
+use crate::{
+    decl::IdentifiableRelation, Error, WorthEntity, WorthIndex, WorthQuestion, WorthRelation,
+};
 
 /// A reference to one row of entity `E`. It is exactly an [`EntityId`] at
 /// run time, and it is admitted only for ids of `E`'s table.
@@ -66,6 +68,12 @@ impl<E: WorthEntity> EntityRef<E> {
 impl<E> EntityRef<E> {
     pub const fn id(self) -> EntityId {
         self.id
+    }
+}
+
+impl<E> From<EntityRef<E>> for EntityId {
+    fn from(entity: EntityRef<E>) -> Self {
+        entity.id()
     }
 }
 
@@ -192,9 +200,9 @@ impl<E: WorthEntity> OrderedKey for EntityRef<E> {
 }
 
 impl<E> __DerivedFieldMarker for EntityRef<E> {
-    type Storage = crate::__DerivedSlot;
-    const CONTENT: crate::__DerivedLayout =
-        crate::__DerivedLayout::new(crate::References::Entities);
+    type Storage = crate::field::__DerivedSlot;
+    const CONTENT: crate::field::__DerivedLayout =
+        crate::field::__DerivedLayout::new(worth_value::References::Entities);
 }
 impl<E: WorthEntity> FieldType for EntityRef<E> {
     const REFERENCE_TARGET: Option<std::any::TypeId> = Some(std::any::TypeId::of::<E>());
@@ -259,8 +267,9 @@ impl OrderedKey for Principal {
 }
 
 impl __DerivedFieldMarker for Principal {
-    type Storage = crate::Ordinary;
-    const CONTENT: crate::__DerivedLayout = crate::__DerivedLayout::new(crate::References::None);
+    type Storage = crate::field::Ordinary;
+    const CONTENT: crate::field::__DerivedLayout =
+        crate::field::__DerivedLayout::new(worth_value::References::None);
 }
 impl FieldType for Principal {
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Entity).keyed();
@@ -323,13 +332,13 @@ zero_sized_handle! {
     RelationRef<R: WorthRelation> => RELATION;
 }
 
-impl crate::FieldDecl {
+impl crate::row::FieldDecl {
     #[doc(hidden)]
-    pub const fn within<T: crate::NameField, Link: FieldType>(index: usize) -> usize
+    pub const fn within<T: crate::decl::NameField, Link: FieldType>(index: usize) -> usize
     where
-        <T::Scheme as crate::WorthNamingScheme>::Target: crate::ClassChild,
+        <T::Scheme as crate::WorthNamingScheme>::Target: crate::decl::ClassChild,
     {
-        type Owner<S> = <<S as crate::WorthNamingScheme>::Target as crate::ClassChild>::Owner;
+        type Owner<S> = <<S as crate::WorthNamingScheme>::Target as crate::decl::ClassChild>::Owner;
         assert!(
             Link::IDENTITY.identity_tag()
                 == crate::EntityRef::<Owner<T::Scheme>>::IDENTITY.identity_tag(),

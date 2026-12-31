@@ -1,6 +1,7 @@
 //! Placed members of one assembly that stand close settle a row, joined on
 //! rows that are settled themselves. A member with no pose can be in no
 //! pair, so each page tells of it beside its hits.
+use worth_query_decl::lowering::WitnessedProducer;
 mod preview;
 mod selection;
 use std::collections::BTreeSet;
@@ -8,8 +9,8 @@ use std::sync::{Arc, Mutex};
 
 use worth_query_decl::*;
 use worth_query_host::{
-    Ability, Acted, Below, Draft, EntityId, Error, Gap, GrantTarget, Home, PinnedSnapshot, RamDisk,
-    RamMedia, Reached, Run, ScopeKey, Session, SettledPage, UndecidedReason, MAIN,
+    Acted, Below, Draft, Error, Gap, GrantTarget, Home, PinnedSnapshot, RamDisk, RamMedia, Reached,
+    Run, Session, SettledPage, SnapshotRead, UndecidedReason, MAIN,
 };
 
 use super::paths::{
@@ -20,24 +21,24 @@ use super::{APART, DENIED, OWNERS};
 use crate::suite::fixture::{config, entrant, grant, OWNER};
 
 /// Someone waiting on everything placed under one root.
-#[derive(WorthSchema)]
-#[worth(entity = "assembly.review")]
+#[derive(WorthEntity)]
+#[worth(name = "assembly.review")]
 pub struct Review {
     #[worth(weak_ref = "reviewed assembly")]
     pub root: EntityRef<Root>,
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "assembly.reviews", on = Review, ordered(root))]
+#[worth(name = "assembly.reviews", on = Review, ordered(root))]
 pub struct Reviews;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "assembly.placed", on = PlacedPath, ordered(root))]
+#[worth(name = "assembly.placed", on = PlacedPath, ordered(root))]
 pub struct Placed;
 
 #[derive(WorthSettledRow)]
 #[worth(
-    settled = "assembly.neighbour",
+    name = "assembly.neighbour",
     key(left, right),
     witnessed_by(left, right)
 )]
@@ -49,14 +50,14 @@ pub struct Neighbour {
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "assembly.find_neighbours", left = ProjectedAreas, right = ProjectedAreas,
+    name = "assembly.find_neighbours", left = ProjectedAreas, right = ProjectedAreas,
     row = Neighbour, pad = 1.0, reads(PlacedPath::POSE)
 )]
 pub struct FindNeighbours;
 
 #[derive(WorthSettledRow)]
 #[worth(
-    settled = "assembly.reviewed",
+    name = "assembly.reviewed",
     key(path, review),
     witnessed_by(path, review)
 )]
@@ -68,14 +69,14 @@ pub struct Reviewed {
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "assembly.review_paths", left = Placed, right = Reviews, row = Reviewed,
+    name = "assembly.review_paths", left = Placed, right = Reviews, row = Reviewed,
     reads(PlacedPath::POSE)
 )]
 pub struct ReviewPaths;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "assembly.assemble",
+    name = "assembly.assemble",
     writes(Container, Root, Step, Inner, Review)
 )]
 pub struct Assemble {}
@@ -119,7 +120,7 @@ impl World {
         let home = Home::<Assembled>::builder(RamMedia::new(&RamDisk::new()), config())
             .produce_paths::<PlacePaths>(move |reads, at| {
                 *paths.lock().unwrap() += 1;
-                let offset = reads.field(at.step, Step::OFFSET)?;
+                let offset = reads.read_field(at.step, Step::OFFSET)?;
                 if offset < 0 {
                     return Err(Unplaced::MissingPose.into());
                 }
@@ -133,13 +134,13 @@ impl World {
             .produce_pairs::<FindNeighbours>(move |reads, left, right| {
                 let ran = pairs.lock().unwrap().insert((left.id(), right.id()));
                 assert!(ran, "a pair ran twice in one commit");
-                let poses = [left, right].map(|end| reads.field(end, PlacedPath::POSE));
+                let poses = [left, right].map(|end| reads.read_field(end, PlacedPath::POSE));
                 let [left, right] = poses;
                 let apart = (left? - right?).abs();
                 Ok(Some(NeighbourOpen { apart }))
             })
             .produce_pairs::<ReviewPaths>(|reads, path, _| {
-                let pose = reads.field(path, PlacedPath::POSE)?;
+                let pose = reads.read_field(path, PlacedPath::POSE)?;
                 Ok(Some(ReviewedOpen { pose }))
             })
             .open()
@@ -167,10 +168,12 @@ impl World {
 
     fn edit<T>(
         &self,
-        write: impl FnMut(&mut Draft<'_, Assembled, Assemble>) -> Result<T, Error>,
+        mut write: impl FnMut(&mut Draft<'_, Assembled, Assemble>) -> Result<T, Error>,
     ) -> T {
         let who = self.author.principal();
-        let acted = self.author.act::<Assemble, _>(Run::Fresh, who, None, write);
+        let acted = self
+            .author
+            .act(Run::fresh(who, Assemble {}), |draft, _| write(draft));
         acted.and_then(Acted::executed).unwrap().0
     }
 

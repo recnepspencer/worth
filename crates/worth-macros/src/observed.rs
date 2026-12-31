@@ -28,11 +28,11 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         ));
     }
     let mut attrs = Attrs::parse(&input.attrs, ident.span())?;
-    let name = attrs.name("observed", "cell.health")?;
+    let name = attrs.name("cell.health")?;
     let entries = proc_macro2::Literal::u64_unsuffixed(positive(&mut attrs, "max_entries")?);
     let bytes = proc_macro2::Literal::u64_unsuffixed(positive(&mut attrs, "max_bytes")?);
     let stale = positive(&mut attrs, "stale_after_micros")?;
-    attrs.finish("observed, max_entries, max_bytes, stale_after_micros")?;
+    attrs.finish("name, max_entries, max_bytes, stale_after_micros")?;
     let codec = crate::binary::emit_named(input, name.clone(), 1, false)?;
     Ok(quote! {
         #codec

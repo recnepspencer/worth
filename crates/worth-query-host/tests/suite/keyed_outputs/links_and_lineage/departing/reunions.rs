@@ -17,7 +17,7 @@ fn edges(
 }
 
 fn note(w: &World, id: EntityRef<Package>) {
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
         d.relate::<Note>(w.manifest, id)
     })
     .and_then(Acted::executed)
@@ -25,7 +25,7 @@ fn note(w: &World, id: EntityRef<Package>) {
 }
 
 fn revise(w: &World, revision: u64) {
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
         d.set(w.manifest, Manifest::REVISION, revision)
     })
     .and_then(Acted::executed)
@@ -103,7 +103,7 @@ fn adopting_a_gesture_keeps_the_piece_it_reunited() {
     let gesture = w.s.begin_gesture().unwrap();
     let act = |mode| {
         gesture
-            .act::<Ship, _>(Run::Fresh, gesture.principal(), None, |d| {
+            .act(Run::fresh(gesture.principal(), Ship {}), |d, _| {
                 d.set(w.order, Order::MODE, mode)
             })
             .and_then(Acted::executed)
@@ -114,7 +114,7 @@ fn adopting_a_gesture_keeps_the_piece_it_reunited() {
     let joined = histories(&gesture.pin().unwrap()).unwrap();
     assert_eq!(joined[0].parents.len(), 2);
     gesture
-        .act::<Ship, _>(Run::Fresh, gesture.principal(), None, |d| {
+        .act(Run::fresh(gesture.principal(), Ship {}), |d, _| {
             d.relate::<Reserved>(w.manifest, joined[0].entity)
         })
         .and_then(Acted::executed)
@@ -218,9 +218,11 @@ fn a_landed_reunion_reopens_cold_and_its_reviewed_revert_keeps_the_piece() {
         .edge::<Note>(manifest, joined.entity)
         .unwrap());
     assert_eq!(calls.load(Ordering::Relaxed), 0);
-    s.act::<Ship, _>(Run::Fresh, who, None, |d| d.set(order, Order::PRICE, 81))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Ship {}), |d, _| {
+        d.set(order, Order::PRICE, 81)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     let b = s.branches();
     let review = b.review_revert(s.pin().unwrap().commit()).unwrap();
     let (shown, candidate) = review
@@ -250,7 +252,7 @@ fn a_withheld_reunion_in_the_same_merge_is_not_observable() {
         );
         let s = w.home.session(other).unwrap();
         let (hidden, _) = s
-            .act::<Ship, _>(Run::Fresh, other, None, |d| {
+            .act(Run::fresh(other, Ship {}), |d, _| {
                 d.in_scope(private);
                 let account = d.insert(Account { code: 42 })?;
                 d.insert(Order {
@@ -264,7 +266,7 @@ fn a_withheld_reunion_in_the_same_merge_is_not_observable() {
         let source = w.fork();
         s.branches().switch(source).unwrap();
         for mode in if reunites { [2, 1] } else { [1, 1] } {
-            s.act::<Ship, _>(Run::Fresh, other, None, |d| {
+            s.act(Run::fresh(other, Ship {}), |d, _| {
                 d.set(hidden, Order::MODE, mode)
             })
             .and_then(Acted::executed)

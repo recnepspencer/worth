@@ -7,22 +7,20 @@ use std::sync::{Mutex, PoisonError};
 use worth_exec::{ChargedBytes, MeasuredCost, Usage, Work};
 use worth_id::EntityId;
 use worth_signal::{Joined, OnceFlightTable, OnceFlightTicket};
-use worth_value::{
-    ColumnReader, ColumnWriter, Error, InlineBytes, TypeFingerprint, WorthBinaryValue,
-};
+use worth_value::{ColumnReader, ColumnWriter, Error, RawBytes, TypeFingerprint, WorthBinaryValue};
 
-pub(crate) type Key = (EntityId, InlineBytes);
+pub(crate) type Key = (EntityId, RawBytes);
 type Prior<'a> = dyn Fn(u32, EntityId) -> Result<Option<Emissions>, crate::Error> + Sync + 'a;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Answer {
-    value: InlineBytes,
+    value: RawBytes,
     cost: MeasuredCost,
 }
 
 impl WorthBinaryValue for Answer {
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.shared_answer", 2);
-    const MIN_WIRE_BYTES: usize = InlineBytes::MIN_WIRE_BYTES + 40;
+    const MIN_WIRE_BYTES: usize = RawBytes::MIN_WIRE_BYTES + 40;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         let spent = self.cost.spent();
@@ -125,9 +123,9 @@ impl DerivedReads<'_, '_> {
     pub fn shared(
         &mut self,
         name: &'static str,
-        input: InlineBytes,
-        evaluate: impl FnOnce(&Work) -> Result<InlineBytes, ProducerStop>,
-    ) -> Result<InlineBytes, ProducerStop> {
+        input: RawBytes,
+        evaluate: impl FnOnce(&Work) -> Result<RawBytes, ProducerStop>,
+    ) -> Result<RawBytes, ProducerStop> {
         self.enter_work()?;
         let key = (self.subject_scope()?, input);
         let mut lead = None;

@@ -8,7 +8,7 @@ use worth_id::{Derivation, Domain};
 use super::cipher_suite::TAG_BYTES;
 use super::{CipherSuite, KeyVersion, KmsScope};
 use crate::codec::{ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue};
-use crate::{Error, InlineBytes};
+use crate::{Error, RawBytes};
 
 const SALT_BYTES: usize = 32;
 
@@ -59,17 +59,17 @@ impl SecretSummary {
 pub struct SecretEnvelope {
     summary: SecretSummary,
     suite: CipherSuite,
-    wrapped_key: InlineBytes,
-    nonce: InlineBytes,
-    ciphertext: InlineBytes,
+    wrapped_key: RawBytes,
+    nonce: RawBytes,
+    ciphertext: RawBytes,
 }
 
 /// An envelope's sealed parts, framing not yet checked.
 pub(crate) struct Sealed {
     pub(crate) suite: CipherSuite,
-    pub(crate) wrapped_key: InlineBytes,
-    pub(crate) nonce: InlineBytes,
-    pub(crate) ciphertext: InlineBytes,
+    pub(crate) wrapped_key: RawBytes,
+    pub(crate) nonce: RawBytes,
+    pub(crate) ciphertext: RawBytes,
 }
 
 impl SecretEnvelope {
@@ -151,9 +151,9 @@ impl WorthBinaryValue for SecretEnvelope {
         .__derived_field("version", u32::FINGERPRINT)
         .__derived_field("scope", String::FINGERPRINT)
         .__derived_field("suite", u8::FINGERPRINT)
-        .__derived_field("wrapped_key", InlineBytes::FINGERPRINT)
-        .__derived_field("nonce", InlineBytes::FINGERPRINT)
-        .__derived_field("ciphertext", InlineBytes::FINGERPRINT);
+        .__derived_field("wrapped_key", RawBytes::FINGERPRINT)
+        .__derived_field("nonce", RawBytes::FINGERPRINT)
+        .__derived_field("ciphertext", RawBytes::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 32 + 4 + 4 + 1 + 4 + 4 + 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {

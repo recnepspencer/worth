@@ -3,12 +3,13 @@
 //! saturation and timeout all take the same local re-open path.
 use super::{Core, Digest, ReadReplica, ReplicaPoint, ReplicaSite, ReplicaSource};
 use crate::home::ReplicaRow;
-use crate::{home::Fenced, EntityId, Error};
+use crate::{home::Fenced, Error};
 use std::sync::{
     mpsc::{sync_channel, SyncSender},
     Arc, Mutex, Weak,
 };
 use worth_home::{ReplicaGrant, WorkLaneMask};
+use worth_query_decl::EntityId;
 use worth_signal::DeliveryCursor;
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
 struct Pending {
@@ -287,8 +288,7 @@ impl<P> ReadReplica<P> {
             .fields(&layout.field_aspects())?
             .map(|(_, fields)| {
                 layout
-                    .slots
-                    .iter()
+                    .field_slots()
                     .zip(fields)
                     .map(|(slot, field)| {
                         Ok::<_, Error>(slot.disclosed(field)?.map(|f| f.value().cloned()))

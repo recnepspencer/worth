@@ -11,7 +11,7 @@ use worth_home::CommitOutcome;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, Error, Schema, MAIN};
 use worth_store::RamDisk;
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 use super::fixture::{clock, open, principal, text, SCOPE};
 
@@ -30,7 +30,7 @@ fn counted_schema(calls: Arc<AtomicUsize>) -> Schema {
         // > 16 KiB so the derived output spills into the preview overlay blob store.
         let bytes = vec![seed; 24 << 10];
         Ok(DerivedOutput::Inline(vec![Value::Bytes(
-            InlineBytes::try_new(bytes).unwrap(),
+            RawBytes::try_new(bytes).unwrap(),
         )]))
     });
     Schema::builder()
@@ -75,7 +75,7 @@ fn commit_preview_publish_settles_once_and_survives_crash_reopen() {
     assert_eq!(home.media_counters().writes, before.writes);
     assert_eq!(home.media_counters().full_syncs, before.full_syncs);
 
-    let expected = Value::Bytes(InlineBytes::try_new(vec![7; 24 << 10]).unwrap());
+    let expected = Value::Bytes(RawBytes::try_new(vec![7; 24 << 10]).unwrap());
     let preview_view = preview.view(reader).unwrap();
     assert_eq!(
         preview_view
@@ -325,7 +325,7 @@ fn preview_and_recovery_admit_many_individually_bounded_emissions() {
             for key in 0..8 {
                 reads.emit(
                     CHILD,
-                    InlineBytes::try_new(vec![key]).unwrap(),
+                    worth_value::RawBytes::try_new(vec![key]).unwrap(),
                     vec![(DATA, vec![Value::Bool(key == 7); WIDTH])],
                 )?;
             }

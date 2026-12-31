@@ -4,7 +4,7 @@ use aes_gcm::Aes256Gcm;
 use chacha20poly1305::aead::{AeadInPlace, KeyInit};
 use chacha20poly1305::{Tag, XChaCha20Poly1305};
 
-use crate::{Error, InlineBytes};
+use crate::{Error, RawBytes};
 
 /// The width of every suite's authentication tag.
 pub(super) const TAG_BYTES: usize = 16;
@@ -61,7 +61,7 @@ impl CipherSuite {
     ) -> Result<[u8; TAG_BYTES], Error> {
         let too_large = Error::TooLarge {
             length: buffer.len(),
-            maximum: InlineBytes::MAXIMUM_LENGTH,
+            maximum: RawBytes::MAXIMUM_LENGTH,
         };
         let tag = match self {
             Self::XChaCha20Poly1305 => XChaCha20Poly1305::new(key.into())

@@ -1,24 +1,21 @@
-use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthRecord,
-    WorthSchema,
-};
-use worth_query_host::{Draft, Value};
+use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthRecord, WorthEntity, Value};
+use worth_query_host::Draft;
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.parcel")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.parcel")]
 pub struct Parcel {
     pub weight: u32,
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "fence.custody", key(code), access = "owned")]
+#[worth(name = "fence.custody", key(code), access = "owned")]
 pub struct Custody {
     pub code: BoundedString<8>,
     pub holder: u64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "fence.weigh", writes(Parcel))]
+#[worth(name = "fence.weigh", writes(Parcel))]
 pub struct Weigh {}
 
 worth_program! {

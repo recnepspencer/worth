@@ -1,35 +1,35 @@
 error[E0271]: type mismatch resolving `<Mass as WorthFold>::Audience == ReleasedFold`
-  --> tests/suite/ui/fold_wrong_audience.rs:67:28
+  --> tests/suite/ui/fold_wrong_audience.rs:67:33
    |
-67 |     let _ = pin.released::<Mass>(item);
-   |                            ^^^^ type mismatch resolving `<Mass as WorthFold>::Audience == ReleasedFold`
+67 |     let _ = pin.released_fold::<Mass>(item);
+   |                                 ^^^^ type mismatch resolving `<Mass as WorthFold>::Audience == ReleasedFold`
    |
 note: expected this to be `ReleasedFold`
   --> tests/suite/ui/fold_wrong_audience.rs:37:10
    |
 37 | #[derive(WorthFold)]
    |          ^^^^^^^^^
-note: required by a bound in `worth_query_host::read::memo::fold::<impl PinnedSnapshot<P>>::released`
-  --> src/read/memo/fold.rs
+note: required by a bound in `worth_query_host::read::answers::fold::<impl PinnedSnapshot<P>>::released_fold`
+  --> src/read/../memo/answers/fold.rs
    |
-   |     pub fn released<F: WorthFold<Audience = ReleasedFold>>(
-   |                                  ^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::read::memo::fold::<impl PinnedSnapshot<P>>::released`
+   |     pub fn released_fold<F: WorthFold<Audience = ReleasedFold>>(
+   |                                       ^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::read::answers::fold::<impl PinnedSnapshot<P>>::released_fold`
    = note: this error originates in the derive macro `WorthFold` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Shipping as WorthFold>::Audience == ReaderFold`
-  --> tests/suite/ui/fold_wrong_audience.rs:68:26
+  --> tests/suite/ui/fold_wrong_audience.rs:68:24
    |
-68 |     let _ = pin.folded::<Shipping>(work, item);
-   |                          ^^^^^^^^ type mismatch resolving `<Shipping as WorthFold>::Audience == ReaderFold`
+68 |     let _ = pin.fold::<Shipping>(item);
+   |                        ^^^^^^^^ type mismatch resolving `<Shipping as WorthFold>::Audience == ReaderFold`
    |
 note: expected this to be `ReaderFold`
   --> tests/suite/ui/fold_wrong_audience.rs:46:10
    |
 46 | #[derive(WorthFold)]
    |          ^^^^^^^^^
-note: required by a bound in `worth_query_host::read::memo::fold::<impl PinnedSnapshot<P>>::folded`
-  --> src/read/memo/fold.rs
+note: required by a bound in `worth_query_host::read::answers::fold::<impl PinnedSnapshot<P>>::fold`
+  --> src/read/../memo/answers/fold.rs
    |
-   |     pub fn folded<F: WorthFold<Audience = ReaderFold>>(
-   |                                ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::read::memo::fold::<impl PinnedSnapshot<P>>::folded`
+   |     pub fn fold<F: WorthFold<Audience = ReaderFold>>(
+   |                              ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::read::answers::fold::<impl PinnedSnapshot<P>>::fold`
    = note: this error originates in the derive macro `WorthFold` (in Nightly builds, run with -Z macro-backtrace for more info)

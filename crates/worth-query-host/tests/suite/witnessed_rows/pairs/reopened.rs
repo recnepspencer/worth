@@ -60,7 +60,7 @@ mod wider {
 
     #[derive(WorthPairProducer)]
     #[worth(
-        pairs = "floor.find_near", left = Areas, right = Areas, row = Near, pad = 0.75,
+        name = "floor.find_near", left = Areas, right = Areas, row = Near, pad = 0.75,
         reads(Block::LOAD, Block::AREA), detail = FindNearDetail,
         linked(MadeBy, Recipe::WEIGHT)
     )]

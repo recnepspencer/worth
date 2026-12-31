@@ -1,13 +1,14 @@
 use super::super::super::linked_spans::HasSpan;
 use super::*;
 use std::sync::OnceLock;
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.place", subject = Booking, output=SpatialBox<2>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{MARKER, TRACK}), reads_earlier(Span::LABEL), incoming(HasSpan), outgoing(HasSpan), probes_earlier(Areas))]
+#[worth(name="shop.place", subject = Booking, output=SpatialBox<2>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{MARKER, TRACK}), reads_earlier(Span::LABEL), incoming(HasSpan), outgoing(HasSpan), probes_earlier(Areas))]
 pub struct Place;
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.link", subject = Booking, output=u64, emits(Span,HasSpan), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Place, reads(Booking::{END, MARKER, START}, Span::TRACK))]
+#[worth(name="shop.link", subject = Booking, output=u64, emits(Span,HasSpan), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Place, reads(Booking::{END, MARKER, START}, Span::TRACK))]
 pub struct Link;
 
 worth_program! {
@@ -72,7 +73,7 @@ fn read_clean(mode: Read, covered: bool) -> Result<(), Error> {
     let who = principal(&home, "designer", EDITOR);
     let s = home.session(who)?;
     let ((track, stock), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -83,7 +84,7 @@ fn read_clean(mode: Read, covered: bool) -> Result<(), Error> {
     let pin = s.pin()?;
     let span = pin.probe::<Areas>(&IndexProbe::overlapping(area(1.)).unwrap())?[0].id()?;
     ids.set((stock, span)).unwrap();
-    let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    let result = s.act(Run::fresh(who, Edit {}), |d, _| {
         d.insert(booking(track, 1, 0, 1, 0.))
     });
     result?.executed()?;
@@ -107,7 +108,7 @@ fn a_new_uncovered_hit_restarts_placement() {
         // v2-guard: global-footprint isolate root discovery with full downstream coverage
         .stage_footprint::<Machine>(1, |_| Footprint::All.into())
         .produce::<super::Place>(|r, id| {
-            let track = r.field(id, Booking::TRACK)?;
+            let track = r.read_field(id, Booking::TRACK)?;
             let hits = r
                 .earlier()
                 .probe::<Areas>(track, &IndexProbe::overlapping(area(10.)).unwrap())?;
@@ -133,7 +134,7 @@ fn a_new_uncovered_hit_restarts_placement() {
     let who = principal(&home, "designer", EDITOR);
     let s = home.session(who).unwrap();
     let before = s.pin().unwrap().commit();
-    let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    let result = s.act(Run::fresh(who, Edit {}), |d, _| {
         let track = d.insert(Track {
             calendar: 1,
             support: 1,
@@ -144,10 +145,7 @@ fn a_new_uncovered_hit_restarts_placement() {
     let (reader, _) = result.unwrap().executed().unwrap();
     let pin = s.pin().unwrap();
     assert_ne!(pin.commit(), before);
-    assert_eq!(
-        pin.produced::<super::Place>(reader).unwrap(),
-        Some(area(1.))
-    );
+    assert_eq!(pin.output::<super::Place>(reader).unwrap(), Some(area(1.)));
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -169,20 +167,20 @@ fn foreign_read(case: Foreign, present: bool) -> Result<(SpatialBox<2>, u64), St
         .stage_footprint::<Link>(1, |_| Footprint::All.into())
         .produce::<Place>(move |r, id| {
             let seen =
-                r.field(id, Booking::MARKER)? && r.earlier().exists(*input.get().unwrap())?;
+                r.read_field(id, Booking::MARKER)? && r.earlier().exists(*input.get().unwrap())?;
             Ok(area(if seen { 2. } else { 1. }))
         })
         .produce_rows::<Link>(move |r, id, rows| {
-            if r.field(id, Booking::MARKER)? {
+            if r.read_field(id, Booking::MARKER)? {
                 return Ok(1 + u64::from(r.exists(*linked.get().unwrap())?));
             }
-            if r.field(id, Booking::END)? == 1 {
+            if r.read_field(id, Booking::END)? == 1 {
                 rows.put(
                     Ordinal(0),
                     NewSpan {
                         start: 0,
                         end: 1,
-                        label: r.field(id, Booking::START)? as u64,
+                        label: r.read_field(id, Booking::START)? as u64,
                         area: area(7.),
                     },
                 )?;
@@ -196,7 +194,7 @@ fn foreign_read(case: Foreign, present: bool) -> Result<(SpatialBox<2>, u64), St
     let s = home.session(who).unwrap();
     let rank = if case == Foreign::Higher { 5 } else { 0 };
     let ((visible, foreign), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let visible = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -217,14 +215,14 @@ fn foreign_read(case: Foreign, present: bool) -> Result<(SpatialBox<2>, u64), St
     };
     span.set(spans(&s)[0]).unwrap();
     // The present twin rewrites its span; the absent twin retracts it.
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| match present {
+    s.act(Run::fresh(who, Edit {}), |d, _| match present {
         true => d.set(foreign, Booking::START, 3),
         false => d.set(foreign, Booking::END, 3),
     })
     .and_then(Acted::executed)
     .unwrap();
     let before = s.pin().unwrap().commit();
-    let read = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    let read = s.act(Run::fresh(who, Edit {}), |d, _| {
         if case == Foreign::SameWave {
             // The present span is retracted by a lower rank in the same
             // stage wave as the marker's second read.
@@ -242,8 +240,8 @@ fn foreign_read(case: Foreign, present: bool) -> Result<(SpatialBox<2>, u64), St
     assert_eq!(spans(&s), Vec::from_iter(expected), "{case:?} {present}");
     let pin = s.pin().unwrap();
     Ok((
-        pin.produced::<Place>(reader).unwrap().unwrap(),
-        pin.produced::<Link>(reader).unwrap().unwrap(),
+        pin.output::<Place>(reader).unwrap().unwrap(),
+        pin.output::<Link>(reader).unwrap().unwrap(),
     ))
 }
 

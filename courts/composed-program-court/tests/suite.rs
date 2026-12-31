@@ -16,14 +16,14 @@ mod suite {
         worth_program, Action, BranchAuthorization, Declares, EntityRef, RebacPolicy, Value,
         WorthAction, WorthProgram,
     };
+    use worth_query_decl::{Ability, Disclosed, IndexProbe, Rights, ScopeKey, Timestamp};
     use worth_query_host::{
-        Ability, CursorKey, Disclosed, Draft, Error, Grant, GrantTarget, Home, HomeBuilder,
-        HomeConfig, HomeId, IndexProbe, ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey,
-        Session, Timestamp, MAIN,
+        CursorKey, Draft, Error, Grant, GrantTarget, Home, HomeBuilder, HomeConfig, HomeId,
+        ManualClock, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
     };
 
     #[derive(WorthAction)]
-    #[worth(action = "cad.edit", writes(Body, Seat))]
+    #[worth(name = "cad.edit", writes(Body, Seat))]
     pub struct Edit {}
 
     worth_program! {
@@ -40,7 +40,7 @@ mod suite {
         entities: [Body, Seat],
         indexes: [ByRadius],
         rules: [PositiveRadius],
-        producers: [Diameter, Clearance, Quote],
+        producers: [Diameter, Clearance], recipes: [Quote],
         actions: [Edit],
         authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
@@ -133,24 +133,25 @@ mod suite {
         name: &str,
         abilities: &[Ability],
     ) -> Result<Session<P>, Error> {
-        let governance = home.governance();
-        let actor = governance.register_principal(name.as_bytes())?;
+        let actor = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
         for (label, target) in [
             ("rows", GrantTarget::Scope(ScopeKey::DEFAULT)),
             ("main", GrantTarget::Branch(MAIN)),
         ] {
-            let id = governance.grant_id(format!("{name}-{label}").as_bytes());
-            governance.grant(&Grant::allow(id, actor, Rights::of(abilities), target))?;
+            let id = worth_query_host::grant_named(format!("{name}-{label}").as_bytes());
+            home.govern(|tx| tx.grant(&Grant::allow(id, actor, Rights::of(abilities), target)))?;
         }
         home.session(actor)
     }
 
     fn edit<P: WorthProgram + Declares<Action, Edit>, T>(
         session: &Session<P>,
-        write: impl FnMut(&mut Draft<'_, P, Edit>) -> Result<T, Error>,
+        mut write: impl FnMut(&mut Draft<'_, P, Edit>) -> Result<T, Error>,
     ) -> Result<T, Error> {
         Ok(session
-            .act::<Edit, _>(Run::Fresh, session.principal(), None, write)?
+            .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+                write(draft)
+            })?
             .executed()?
             .0)
     }
@@ -201,8 +202,8 @@ mod suite {
             assert_eq!(
                 outputs,
                 (
-                    flat.produced::<Diameter>(self.body)?,
-                    flat.produced::<Clearance>(self.seat)?
+                    flat.output::<Diameter>(self.body)?,
+                    flat.output::<Clearance>(self.seat)?
                 )
             );
             assert_eq!(outputs, (Some(diameter), Some(clearance)));
@@ -227,8 +228,14 @@ mod suite {
         fn executions<P: WorthProgram>(home: &Home<P>) -> Result<(u64, u64), Error> {
             let stats = home.diagnostics();
             Ok((
-                stats.settlement_stats::<Diameter>(None)?.executions,
-                stats.settlement_stats::<Clearance>(None)?.executions,
+                stats
+                    .settlement_stats::<Diameter>(None)?
+                    .settlement
+                    .executions,
+                stats
+                    .settlement_stats::<Clearance>(None)?
+                    .settlement
+                    .executions,
             ))
         }
 

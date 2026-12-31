@@ -1,13 +1,13 @@
 //! Two individually valid branches move distinct entries to one position.
 use super::super::{config, entry, principal, Account, Entry, Link, Write};
 use crate::suite::fixture::{grant, OWNER};
-use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthProducer};
+use worth_query_decl::{worth_program, Ability, BranchAuthorization, RebacPolicy, WorthProducer};
 use worth_query_host::{
-    Ability, Acted, Error, GrantTarget, Home, MergeReview, RamDisk, RamMedia, Run, MAIN,
+    Acted, Error, GrantTarget, Home, MergeReview, RamDisk, RamMedia, Run, MAIN,
 };
 
 #[derive(WorthProducer)]
-#[worth(producer = "ledger.priority", subject = Entry, output = u64, rank = Entry::AMOUNT, owner = Entry::ACCOUNT)]
+#[worth(name = "ledger.priority", subject = Entry, output = u64, rank = Entry::AMOUNT, owner = Entry::ACCOUNT)]
 pub struct Priority;
 
 worth_program! {
@@ -32,7 +32,7 @@ fn preview(can_read_owner: bool, tie: bool) -> MergeReview<ByAmount> {
     let who = principal(&home, "writer", OWNER);
     let writer = home.session(who).unwrap();
     let ((left, right), _) = writer
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             let account = d.insert(Account { number: 1 })?;
             Ok((
                 d.insert(entry(account, 1, 1))?,
@@ -45,12 +45,14 @@ fn preview(can_read_owner: bool, tie: bool) -> MergeReview<ByAmount> {
     let source = branches.create("proposed").unwrap();
     branches.switch(source).unwrap();
     writer
-        .act::<Write, _>(Run::Fresh, who, None, |d| d.set(left, Entry::AMOUNT, 3))
+        .act(Run::fresh(who, Write {}), |d, _| {
+            d.set(left, Entry::AMOUNT, 3)
+        })
         .and_then(Acted::executed)
         .unwrap();
     branches.switch(MAIN).unwrap();
     writer
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             d.set(right, Entry::AMOUNT, if tie { 3 } else { 4 })
         })
         .and_then(Acted::executed)
@@ -59,7 +61,10 @@ fn preview(can_read_owner: bool, tie: bool) -> MergeReview<ByAmount> {
     let reader = if can_read_owner {
         principal(&home, "viewer", &rights)
     } else {
-        let reader = home.governance().register_principal(b"viewer").unwrap();
+        let reader = home
+            .govern(|tx| tx.set_principal(b"viewer", true))
+            .unwrap()
+            .0;
         grant(
             &home,
             ("viewer@main", reader),

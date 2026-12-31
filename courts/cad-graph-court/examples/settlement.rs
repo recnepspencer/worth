@@ -6,18 +6,18 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, Answer, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
-    WorthSchema,
+    worth_program, Ability, Answer, BranchAuthorization, EntityRef, RebacPolicy, Rights, ScopeKey,
+    Timestamp, WorthAction, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
-    Ability, Acted, CancellationSource, CursorKey, ExecutionBudget, ExecutionRequestPolicy, Grant,
-    GrantTarget, Home, HomeConfig, HomeId, ManualClock, PreparedPreview, RamDisk, RamMedia, Rights,
-    Run, ScopeKey, Timestamp, MAIN,
+    Acted, CancellationSource, CursorKey, ExecutionBudget, ExecutionRequestPolicy, Grant,
+    GrantTarget, Home, HomeConfig, HomeId, ManualClock, PreparedPreview, RamDisk, RamMedia, Run,
+    SnapshotRead, MAIN,
 };
 use worth_value::{Clock, SystemClock};
 
-#[derive(WorthSchema)]
-#[worth(entity = "assembly.part")]
+#[derive(WorthEntity)]
+#[worth(name = "assembly.part")]
 pub struct Part {
     pub number: u64,
     pub width: u64,
@@ -26,22 +26,22 @@ pub struct Part {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "assembly.mesh", subject = Part, output = Vec<u8>,
+#[worth(name = "assembly.mesh", subject = Part, output = Vec<u8>,
     reads(Part::NUMBER, Part::WIDTH, Part::HEIGHT, Part::DEPTH))]
 pub struct Mesh;
 
-#[derive(WorthProducer)]
-#[worth(producer = "assembly.size", evaluation = fresh, question = EntityRef<Part>, output = u64, reads(Part::WIDTH))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "assembly.size", question = EntityRef<Part>, output = u64, reads(Part::WIDTH))]
 pub struct Size;
 
 #[derive(WorthAction)]
-#[worth(action = "assembly.add", writes(Part))]
+#[worth(name = "assembly.add", writes(Part))]
 pub struct Add {}
 
 worth_program! {
     pub struct Assembly;
     name: "assembly.program",
-    entities: [Part], actions: [Add], producers: [Mesh, Size],
+    entities: [Part], actions: [Add], producers: [Mesh], recipes: [Size],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -72,10 +72,10 @@ fn main() {
             })
             .produce::<Mesh>(move |r, id| {
                 count.fetch_add(1, Ordering::Relaxed);
-                let n = r.field(id, Part::NUMBER)?;
-                let size = r.field(id, Part::WIDTH)?
-                    * r.field(id, Part::HEIGHT)?
-                    * r.field(id, Part::DEPTH)?;
+                let n = r.read_field(id, Part::NUMBER)?;
+                let size = r.read_field(id, Part::WIDTH)?
+                    * r.read_field(id, Part::HEIGHT)?
+                    * r.read_field(id, Part::DEPTH)?;
                 // A mix of inline answers and distinct spilled blobs.
                 let mut bytes = (size + n).to_le_bytes().to_vec();
                 if n.is_multiple_of(10) {
@@ -88,8 +88,10 @@ fn main() {
             .0
     };
     let home = open();
-    let governance = home.governance();
-    let who = governance.register_principal(b"builder").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"builder", true))
+        .unwrap()
+        .0;
     for (label, target, rights) in [
         (
             "branch",
@@ -102,25 +104,26 @@ fn main() {
             Rights::of(&[Ability::Read, Ability::Write]),
         ),
     ] {
-        governance
-            .grant(&Grant::allow(
-                governance.grant_id(label.as_bytes()),
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(label.as_bytes()),
                 who,
                 rights,
                 target,
             ))
-            .unwrap();
+        })
+        .unwrap();
     }
     let session = home.session(who).unwrap();
     let (seed, _) = session
-        .act::<Add, _>(Run::Fresh, who, None, |d| d.insert(part(0)))
+        .act(Run::fresh(who, Add {}), |d, _| d.insert(part(0)))
         .and_then(Acted::executed)
         .unwrap();
     let budget = ExecutionBudget::bounded(NonZeroU64::MAX, NonZeroU64::MAX);
     let (initial, _) = session
         .compute_job(budget, CancellationSource::new().token())
         .unwrap()
-        .run(|job| home.memo_writer().ask::<Size>(job, &seed))
+        .run(|job| home.memo_writer().persist_answer::<Size>(job, &seed))
         .unwrap();
     assert_eq!(initial, Answer::Answered(17));
     assert_eq!(sizes.load(Ordering::Relaxed), 1);
@@ -132,11 +135,9 @@ fn main() {
     for batch in 0..3 {
         let start = timer.monotonic();
         let ((settled, inspected), staged) = session
-            .prepare_preview::<Add, _, _>(
-                Run::Fresh,
-                who,
-                None,
-                |draft| {
+            .prepare_preview::<_, _, _>(
+                Run::fresh(who, Add {}),
+                |draft, _| {
                     (1..=ROWS)
                         .map(|i| draft.insert(part(batch * ROWS + i)))
                         .collect::<Result<Vec<_>, _>>()
@@ -182,7 +183,7 @@ fn main() {
     let pin = recovered.session(who).unwrap().pin().unwrap();
     assert_eq!(pin.commit(), head);
     for (n, id) in (1u64..).zip(parts) {
-        let bytes = pin.produced::<Mesh>(id).unwrap().unwrap();
+        let bytes = pin.output::<Mesh>(id).unwrap().unwrap();
         assert_eq!(bytes[..8], (n + 17 * 23 * 11).to_le_bytes());
         assert_eq!(bytes.len(), if n.is_multiple_of(10) { 20 << 10 } else { 8 });
     }

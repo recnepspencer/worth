@@ -1,7 +1,7 @@
-use worth_query_decl::WorthSchema;
+use worth_query_decl::WorthEntity;
 type Byte = u8;
-#[derive(WorthSchema)]
-#[worth(entity = "stock.list", structural)]
+#[derive(WorthEntity)]
+#[worth(name = "stock.list", structural)]
 pub struct List {
     pub code: [Byte; 32],
 }

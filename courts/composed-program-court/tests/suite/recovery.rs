@@ -4,10 +4,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use worth_query_host::{
     BackupArchive, BackupReceipt, BackupRequest,
     DirectoryMode::{CreateOnly, ExistingOnly},
-    HomeStorage, ProducerReads, RecoveryLimits,
+    ProducerReads, RecoveryLimits,
 };
 
-fn backup(storage: HomeStorage<'_>, path: &Path) -> Result<BackupReceipt, Error> {
+fn backup(
+    storage: &worth_query_host::Home<impl worth_query_decl::WorthProgram>,
+    path: &Path,
+) -> Result<BackupReceipt, Error> {
     let mut archive = BackupArchive::create(path)?;
     storage.backup(
         &mut archive,
@@ -20,8 +23,8 @@ fn backup(storage: HomeStorage<'_>, path: &Path) -> Result<BackupReceipt, Error>
 }
 
 fn compare_backups(homes: &Homes, dir: &Path) -> Result<[u8; 32], Error> {
-    let composed = backup(homes.composed.storage(), &dir.join("composed"))?;
-    let flat = backup(homes.flat.storage(), &dir.join("flat"))?;
+    let composed = backup(&homes.composed, &dir.join("composed"))?;
+    let flat = backup(&homes.flat, &dir.join("flat"))?;
     assert_eq!(composed.cut.declarations, flat.cut.declarations);
     assert_eq!(composed.id, flat.id);
     Ok(composed.cut.declarations)

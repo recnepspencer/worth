@@ -1,19 +1,19 @@
-use worth_query_decl::{WorthRecord, WorthSchema};
+use worth_query_decl::{WorthRecord, WorthEntity};
 
-#[derive(WorthSchema)]
-#[worth(entity = "acme.door", one_of(state = [Open, Audit]))]
+#[derive(WorthEntity)]
+#[worth(name = "acme.door", one_of(state = [Open, Audit]))]
 pub struct Door {
     pub number: u32,
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "acme.open", aspect_of = Door)]
+#[worth(name = "acme.open", aspect_of = Door)]
 pub struct Open {
     pub since: u32,
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "acme.audit", key(number))]
+#[worth(name = "acme.audit", key(number))]
 pub struct Audit {
     pub number: u32,
 }

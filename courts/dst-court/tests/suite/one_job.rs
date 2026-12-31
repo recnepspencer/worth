@@ -9,6 +9,6 @@ pub(super) fn ask<P, W: WorthRecipe<Refusal = NoRefusal>>(
 where
     P: Declares<Producer, W>,
 {
-    let Answer::Answered(value) = pin.ask::<W>(question)?;
+    let Answer::Answered(value) = pin.with_job(|job| job.ask::<W>(question))?;
     Ok(value)
 }

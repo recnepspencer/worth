@@ -199,10 +199,12 @@ fn manual(attrs: &mut Attrs, field_ty: &syn::Type) -> Result<TokenStream> {
     if let Some(entry) = attrs.take("merge")? {
         let (law, span) = (entry.str()?, entry.span());
         calls.extend(match law.as_str() {
-            "lww" => quote!(.merged(::worth_query_decl::MergeLaw::LastWriterWins)),
-            "prefer_richer" => quote!(.merged(::worth_query_decl::MergeLaw::PreferRicher)),
+            "lww" => quote!(.merged(::worth_query_decl::lowering::MergeLaw::LastWriterWins)),
+            "prefer_richer" => {
+                quote!(.merged(::worth_query_decl::lowering::MergeLaw::PreferRicher))
+            }
             "additive_set" => quote_spanned! {field_ty.span()=>
-                .additive_set(::worth_query_decl::SetMembers::of::<#field_ty>())
+                .additive_set(::worth_query_decl::lowering::SetMembers::of::<#field_ty>())
             },
             _ => {
                 return Err(Error::new(
@@ -302,20 +304,22 @@ pub(crate) fn emit_row(
         };
         field.gated = disclosure.is_some();
         decls.push(quote_spanned! {field_ty.span()=>
-            ::worth_query_decl::FieldDecl::of::<#field_ty>(#field_name) #disclosure #merging .check_name()
+            ::worth_query_decl::lowering::FieldDecl::of::<#field_ty>(#field_name) #disclosure #merging .check_name()
         });
         let (vis, handle) = (&field.vis, constant(&field.ident));
         let declared = declared_index(index, field.ident.span())?;
         let ident = &field.ident;
         reads.push(quote!(#ident: slots.field(#index)?));
-        writable.push(quote!(impl ::worth_query_decl::GroupField<#declared> for #ty { type Value = #field_ty; }));
+        writable.push(quote!(impl ::worth_query_decl::lowering::GroupField<#declared> for #ty { type Value = #field_ty; }));
         handles.push(quote! {
             #vis const #handle: ::worth_query_decl::FieldRef<#ty, #field_ty, #declared> =
                 ::worth_query_decl::FieldRef::new(#declared);
         });
         // A derived field is the commit's to compute: no write names it.
         if !settled && !field.packed && derived.is_none() && field.standing_for.is_none() {
-            writable.push(quote!(impl ::worth_query_decl::WritableField<#declared> for #ty {}));
+            writable.push(
+                quote!(impl ::worth_query_decl::lowering::WritableField<#declared> for #ty {}),
+            );
         }
     }
     let idents: Vec<_> = fields.iter().map(|field| &field.ident).collect();
@@ -333,12 +337,12 @@ pub(crate) fn emit_row(
             type Kind = #kind;
             const ROW_NAME: &'static str = #name;
             const VERSION: u16 = #version;
-            const FIELDS: &'static [::worth_query_decl::FieldDecl] = &[#(#decls),*];
+            const FIELDS: &'static [::worth_query_decl::lowering::FieldDecl] = &[#(#decls),*];
             fn into_slots(self) -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::Value>>, ::worth_query_decl::Error> {
                 ::core::result::Result::Ok(::std::vec![#(::worth_query_decl::FieldType::write_slot(self.#idents)?),*])
             }
             fn from_slots(slots: &[::core::option::Option<::worth_query_decl::Value>]) -> ::core::result::Result<Self, ::worth_query_decl::Error> {
-                let slots = ::worth_query_decl::RowSlots::admit::<Self>(slots)?;
+                let slots = ::worth_query_decl::lowering::RowSlots::admit::<Self>(slots)?;
                 ::core::result::Result::Ok(Self { #(#reads),* })
             }
         }

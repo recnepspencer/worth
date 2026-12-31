@@ -8,8 +8,8 @@ mod lifecycle;
 
 use std::sync::Barrier;
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Draft, Error, Run, ScopeKey, Session};
+use worth_query_decl::{EntityRef, ScopeKey};
+use worth_query_host::{Acted, Draft, Error, Run, Session, SnapshotRead};
 use worth_relational::Error as Rel;
 use worth_value::GraphBreach;
 
@@ -21,11 +21,13 @@ use super::fixture::{
 /// Runs `write` as one committed edit of `session`'s principal.
 pub(super) fn edit<R>(
     session: &Session<Cad>,
-    write: impl FnMut(&mut Draft<'_, Cad, Edit>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Cad, Edit>) -> Result<R, Error>,
 ) -> Result<R, Error> {
-    (session.act::<Edit, _>(Run::Fresh, session.principal(), None, write))
-        .and_then(Acted::executed)
-        .map(|(answer, _)| answer)
+    (session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+        write(draft)
+    }))
+    .and_then(Acted::executed)
+    .map(|(answer, _)| answer)
 }
 
 /// `write` refused because the key it inserts names `entity` already, a

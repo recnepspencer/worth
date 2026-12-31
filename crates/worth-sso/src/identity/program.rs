@@ -14,7 +14,7 @@ use super::records::{
 /// Writes the identity home's records. Only this crate runs it.
 #[derive(WorthAction)]
 #[worth(
-    action = "worth.sso.record",
+    name = "worth.sso.record",
     writes(
         Family,
         RefreshGrant,
@@ -45,7 +45,7 @@ pub(crate) struct Record {}
 
 /// Scheduled action publishing the identity home's signed revocation watermark.
 #[derive(WorthAction)]
-#[worth(action = "worth.sso.publish_watermark", writes(Counter, Watermark))]
+#[worth(name = "worth.sso.publish_watermark", writes(Counter, Watermark))]
 pub(crate) struct PublishWatermark {}
 
 // Everything the identity home keeps.

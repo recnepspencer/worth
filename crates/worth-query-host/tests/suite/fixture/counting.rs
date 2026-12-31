@@ -2,19 +2,17 @@
 //! answers it. A suite that must watch or hold a run installs its own
 //! closure around [`count_parts`].
 use worth_query_decl::{
-    decode_admitted, encode_column, DecodeBudget, EntityRef, NoRefusal, WorthBinaryValue,
-    WorthProducer, WorthQuestion,
+    decode_admitted, encode_column, DecodeBudget, EntityId, EntityRef, NoRefusal, WorthBinaryValue,
 };
 use worth_query_host::{
-    Confined, Demanded, DisplayProducer, EntityId, Home, HomeBuilder, HomeConfig, InlineBytes,
-    Media,
+    Confined, Demanded, DisplayProducer, Home, HomeBuilder, HomeConfig, Media, RawBytes,
 };
 
 use super::{Cad, Costly, Part, PartsAtX, PartsByName, TurnedDown};
 
 /// The number a question wants.
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "cad.count")]
+#[worth(name = "cad.count")]
 #[repr(u8)]
 pub enum Count {
     /// Parts on the first page by name.
@@ -40,28 +38,26 @@ pub enum Count {
     /// This number, read from nothing.
     Constant(u64) = 10,
     /// The answers to all of these together, each [`packed`].
-    Sum(Vec<InlineBytes>) = 11,
+    Sum(Vec<RawBytes>) = 11,
     /// The same through a chain of this many questions, which ends at `X`.
     Below(EntityRef<Part>, u32) = 12,
 }
 
 /// `tag` tells apart questions that want the same number.
-#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "cad.counting")]
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "cad.counting")]
 pub struct Counting {
     pub count: Count,
     pub tag: u32,
 }
 
-impl WorthQuestion for Counting {}
-
 /// A question as one operand of another. A type that holds itself has no
 /// layout to fingerprint.
-pub fn packed(question: &impl WorthBinaryValue) -> InlineBytes {
-    InlineBytes::try_new(encode_column(question).unwrap().into_vec()).unwrap()
+pub fn packed(question: &impl WorthBinaryValue) -> RawBytes {
+    RawBytes::try_new(encode_column(question).unwrap().into_vec()).unwrap()
 }
 
-pub fn unpacked<T: WorthBinaryValue>(question: &InlineBytes) -> T {
+pub fn unpacked<T: WorthBinaryValue>(question: &RawBytes) -> T {
     decode_admitted(question.as_bytes(), DecodeBudget::STORED).unwrap()
 }
 
@@ -82,13 +78,13 @@ impl From<Count> for Counting {
 }
 
 /// How many parts the reader sees, one way or another.
-#[derive(WorthProducer)]
-#[worth(producer = "cad.part_count", evaluation = fresh, question = Counting, output = u64, reads(Part::NAME), uses(PartCount))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "cad.part_count", question = Counting, output = u64, reads(Part::NAME), uses(PartCount))]
 pub struct PartCount;
 
 /// The same count, asked for by a recipe that may decline.
-#[derive(WorthProducer)]
-#[worth(producer = "cad.part_audit", evaluation = fresh, question = Counting, output = u64, refusal = TurnedDown, reads(Part::NAME), uses(PartCount))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "cad.part_audit", question = Counting, output = u64, refusal = TurnedDown, reads(Part::NAME), uses(PartCount))]
 pub struct PartAudit;
 
 pub fn count_parts(
@@ -110,7 +106,7 @@ pub fn count_parts(
         Count::Cost(id) => x(c.field(*id, Part::COST)?.present().unwrap_or_default()),
         Count::Exists(id) => u64::from(c.exists(*id)?),
         Count::SumX(ids) => ids.iter().try_fold(0, |sum, id| {
-            let seen = c.find(*id)?.map_or(0, |part| x(part.x));
+            let seen = c.get_view(*id)?.map_or(0, |part| x(part.x));
             Ok::<_, worth_query_host::Error>(sum + seen)
         })?,
         Count::Slots(from, to) => {
@@ -182,8 +178,8 @@ pub fn counting_home(
 }
 
 /// What a screen shows of one part, beside the parts still pending.
-#[derive(WorthProducer)]
-#[worth(producer = "cad.screening", evaluation = fresh, question = EntityRef<Part>, output = u64, reads(Part::NAME))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "cad.screening", question = EntityRef<Part>, output = u64, reads(Part::NAME))]
 pub struct Screening;
 
 impl DisplayProducer for Screening {

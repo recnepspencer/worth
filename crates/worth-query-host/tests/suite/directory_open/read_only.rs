@@ -14,11 +14,10 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs;
 use std::sync::Barrier;
-use worth_query_host::{
-    Ability, Acted, Error, GrantTarget, IsolatedHome, PinnedSnapshot, PrincipalId,
-};
+use worth_query_decl::{Ability, EntityId};
+use worth_query_host::{Acted, Error, GrantTarget, IsolatedHome, PinnedSnapshot, SnapshotRead};
 
-fn create(path: &Path) -> (Home<Drive>, PrincipalId) {
+fn create(path: &Path) -> (Home<Drive>, EntityId) {
     let (home, _) = sized(Home::<Drive>::directory(path, CreateOnly, config(HOME)))
         .initial_owner(b"owner", initial_owner::grants())
         .open()
@@ -69,11 +68,14 @@ fn readers_share_a_live_directory_without_writes_or_extra_authority() {
         assert!(!path.exists());
         let (home, owner) = create(path);
         let guest = entrant(&home, "guest");
-        let stranger = home.governance().register_principal(b"stranger").unwrap();
+        let stranger = home
+            .govern(|tx| tx.set_principal(b"stranger", true))
+            .unwrap()
+            .0;
         let (doc, _) = home
             .session(owner)
             .unwrap()
-            .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {
+            .act(Run::fresh(owner, DriveEdit {}), |draft, _| {
                 draft.insert(Doc { size: 41 })
             })
             .and_then(Acted::executed)
@@ -131,7 +133,10 @@ fn hidden_branch_names_and_their_deletion_are_indistinguishable_from_absence() {
         let writer = home.session(owner).unwrap();
         let visible = writer.branches().create("work/public").unwrap();
         let governance = home.governance();
-        let guest = governance.register_principal(b"guest").unwrap();
+        let guest = home
+            .govern(|tx| tx.set_principal(b"guest", true))
+            .unwrap()
+            .0;
         grant(
             &home,
             ("public", guest),
@@ -209,7 +214,7 @@ fn a_concurrent_open_observes_both_edits_of_each_commit_together() {
         let (home, owner) = create(path);
         let session = home.session(owner).unwrap();
         let ([left, right], _) = session
-            .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| {
+            .act(Run::fresh(owner, DriveEdit {}), |d, _| {
                 Ok([d.insert(Doc { size: 0 })?, d.insert(Doc { size: 0 })?])
             })
             .and_then(Acted::executed)
@@ -233,7 +238,7 @@ fn a_concurrent_open_observes_both_edits_of_each_commit_together() {
                 scope.spawn(read);
                 start.wait();
                 session
-                    .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| {
+                    .act(Run::fresh(owner, DriveEdit {}), |d, _| {
                         d.set(left, Doc::SIZE, n)?;
                         d.set(right, Doc::SIZE, -n)
                     })
@@ -252,7 +257,7 @@ fn a_held_pin_reads_its_cold_rows_after_checkpoints_replace_them() {
         let (home, owner) = create(path);
         let session = home.session(owner).unwrap();
         let (docs, _) = session
-            .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| {
+            .act(Run::fresh(owner, DriveEdit {}), |d, _| {
                 let docs = (0..300).map(|_| d.insert(Doc { size: 41 }));
                 docs.collect::<Result<Vec<_>, _>>()
             })
@@ -276,7 +281,7 @@ fn a_held_pin_reads_its_cold_rows_after_checkpoints_replace_them() {
         let held = reader(path).inspect(owner).unwrap();
         for size in 42..52 {
             session
-                .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| {
+                .act(Run::fresh(owner, DriveEdit {}), |d, _| {
                     docs.iter().try_for_each(|doc| d.set(*doc, Doc::SIZE, size))
                 })
                 .and_then(Acted::executed)
@@ -303,7 +308,9 @@ fn cold_inspection_ignores_unpublished_and_torn_frames_without_repair() {
         let tail = fs::read(path.join("durable_tail")).ok();
         home.session(owner)
             .unwrap()
-            .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| d.insert(Doc { size: 99 }))
+            .act(Run::fresh(owner, DriveEdit {}), |d, _| {
+                d.insert(Doc { size: 99 })
+            })
             .and_then(Acted::executed)
             .unwrap();
         drop(home);

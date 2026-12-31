@@ -1,9 +1,9 @@
-use worth_query_decl::{Label, WorthSchema};
-#[derive(WorthSchema)]
-#[worth(entity = "stock.list", structural)]
+use worth_query_decl::{Label, WorthEntity};
+#[derive(WorthEntity)]
+#[worth(name = "stock.list", structural)]
 pub struct List { pub title: Label<32> }
-#[derive(worth_query_decl::WorthProducer)]
-#[worth(producer = "stock.read", evaluation = fresh, output = u64, labels(List::TITLE), targets(List), reads(List::TITLE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "stock.read", question = worth_query_decl::EntityRef<List>, output = u64, labels(List::TITLE), targets(List), reads(List::TITLE))]
 pub struct Read;
 
 fn main() {}

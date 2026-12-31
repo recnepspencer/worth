@@ -11,7 +11,7 @@ use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, Schema, MAIN, SPILL_THRESHOLD_BYTES,
 };
 use worth_store::{BlobId, RamDisk, ReclaimLimits};
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 const COMMITTED: &str = include_str!("../../../../../proofs/quint/store/column_spill_gc.itf.json");
 const READER: u64 = 1;
@@ -32,7 +32,7 @@ fn schema() -> Schema {
         .derived(DerivedDecl::new(LENGTH, &[LABEL], |_, inputs| {
             let output = match inputs[0].and_then(|fields| fields.first()) {
                 Some(Value::Text(name)) if &**name == SETTLES => {
-                    Value::Bytes(InlineBytes::try_new(long(b's')).unwrap())
+                    Value::Bytes(RawBytes::try_new(long(b's')).unwrap())
                 }
                 Some(Value::Text(name)) => Value::Int(i64::try_from(name.len()).unwrap()),
                 _ => Value::Int(0),
@@ -141,7 +141,7 @@ fn a_long_field_and_a_long_settled_output_are_kept_until_nothing_reads_them() {
     record(&home, &known, "read", 1);
     assert_eq!(
         read(of_output, settled, LENGTH),
-        Some(Value::Bytes(InlineBytes::try_new(long(b's')).unwrap()))
+        Some(Value::Bytes(RawBytes::try_new(long(b's')).unwrap()))
     );
     record(&home, &known, "read", 2);
     drop(views);

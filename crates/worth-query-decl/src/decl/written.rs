@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::formula::{Formula, FormulaRefusal};
 use super::EntityDecl;
-use crate::FieldDecl;
+use crate::row::FieldDecl;
 
 /// Admits the formula written to formula field `field` of a row whose
 /// formula fields hold the sources `source_of` gives: refused when it does

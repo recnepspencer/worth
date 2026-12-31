@@ -16,10 +16,10 @@ use std::{
     sync::{Arc, OnceLock},
 };
 use worth_http::StepUpChallenge;
-use worth_query_decl::{WorthBinaryValue, WorthProgram};
+use worth_query_decl::{EntityId, WorthBinaryValue, WorthProgram};
 use worth_query_host::{
-    AuthenticatedEvent, EntityId, FreshAuthIssuer, FreshAuthProof, FreshAuthRequest,
-    FreshAuthenticator, GrantTarget, Home, IntentDigest, StandingBinding,
+    AuthenticatedEvent, FreshAuthIssuer, FreshAuthProof, FreshAuthRequest, FreshAuthenticator,
+    GrantTarget, Home, IntentDigest, StandingBinding,
 };
 use worth_value::{decode_admitted, DecodeBudget};
 
@@ -48,7 +48,7 @@ pub fn step_up_challenge(
 /// A passkey's answer to one step-up challenge. It is spent by
 /// [`prove`](Self::prove), so it never yields a second proof.
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.step_up_assertion")]
+#[worth(name = "worth.sso.step_up_assertion")]
 pub struct StepUpAssertion {
     nonce: [u8; 32],
     assertion: PasskeyAssertion,

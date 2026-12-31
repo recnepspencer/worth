@@ -4,10 +4,10 @@
 
 use std::thread;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, BranchProtection, EntityRef, RefOrigin, ScopeKey};
 use worth_query_host::{
-    Ability, Acted, BranchId, BranchProtection, Draft, Error, GrantTarget, Home, RamDisk, RamMedia,
-    Receipt, RefOrigin, RefTransaction, Run, ScopeKey, Session, Stamp, MAIN,
+    Acted, BranchId, Draft, Error, GrantTarget, Home, RamDisk, RamMedia, Receipt, RefTransaction,
+    Run, Session, SnapshotRead, Stamp, MAIN,
 };
 use RefOrigin::{BranchHead, LandedCommit};
 
@@ -42,10 +42,12 @@ fn publisher(home: &Home<Cad>) -> Session<Cad> {
 
 fn edit<R>(
     session: &Session<Cad>,
-    write: impl FnMut(&mut Draft<'_, Cad, Edit>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Cad, Edit>) -> Result<R, Error>,
 ) -> R {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .unwrap()
         .0

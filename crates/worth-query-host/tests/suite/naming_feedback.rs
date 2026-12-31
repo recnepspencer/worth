@@ -3,74 +3,74 @@
 use super::fixture::{config, principal, OWNER};
 use crate::suite::fixture::Ordinal;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthManagedIndex,
-    WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
+    WorthManagedIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
 };
-use worth_query_host::{Acted, Error, Home, NamePlan, RamDisk, RamMedia, Run};
-#[derive(WorthSchema)]
-#[worth(entity = "seesaw.board")]
+use worth_query_host::{Acted, Error, Home, NamePlan, RamDisk, RamMedia, Run, SnapshotRead};
+#[derive(WorthEntity)]
+#[worth(name = "seesaw.board")]
 pub struct Board {
     pub tilted: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "seesaw.left_peg", disclosed_with = Board, via=board, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "seesaw.left_peg", disclosed_with = Board, via=board, local_key=Ordinal)]
 pub struct LeftPeg {
     pub board: EntityRef<Board>,
     pub height: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "seesaw.right_peg", disclosed_with = Board, via=board, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "seesaw.right_peg", disclosed_with = Board, via=board, local_key=Ordinal)]
 pub struct RightPeg {
     pub board: EntityRef<Board>,
 }
 
 /// Every change in height also updates a managed index.
 #[derive(WorthManagedIndex)]
-#[worth(index = "seesaw.heights", on = LeftPeg, ordered(height))]
+#[worth(name = "seesaw.heights", on = LeftPeg, ordered(height))]
 pub struct Heights;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "seesaw.roles")]
+#[worth(name = "seesaw.roles")]
 #[repr(u16)]
 pub enum Role {
     Side = 1,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "seesaw.left_names", entity = LeftPeg, role = Role)]
+#[worth(name = "seesaw.left_names", entity = LeftPeg, role = Role)]
 pub struct LeftNames;
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "seesaw.right_names", entity = RightPeg, role = Role)]
+#[worth(name = "seesaw.right_names", entity = RightPeg, role = Role)]
 pub struct RightNames;
 
 #[derive(WorthQuery)]
-#[worth(query = "seesaw.lefts", from = LeftPeg, public, order_by(board))]
+#[worth(name = "seesaw.lefts", from = LeftPeg, public, order_by(board))]
 pub struct Lefts;
 
 #[derive(WorthQuery)]
-#[worth(query = "seesaw.rights", from = RightPeg, public, order_by(board))]
+#[worth(name = "seesaw.rights", from = RightPeg, public, order_by(board))]
 pub struct Rights;
 
 /// Reads the right peg to decide whether the left peg stands.
 #[derive(WorthProducer)]
-#[worth(producer = "seesaw.lift", subject = Board, output = u64, emits(LeftPeg), reads(Board::TILTED, RightPeg::BOARD))]
+#[worth(name = "seesaw.lift", subject = Board, output = u64, emits(LeftPeg), reads(Board::TILTED, RightPeg::BOARD))]
 pub struct Lift;
 
 /// Reads the left peg to decide whether the right peg stands.
 #[derive(WorthProducer)]
-#[worth(producer = "seesaw.follow", subject = Board, output = u64, emits(RightPeg), reads(Board::TILTED, LeftPeg::BOARD))]
+#[worth(name = "seesaw.follow", subject = Board, output = u64, emits(RightPeg), reads(Board::TILTED, LeftPeg::BOARD))]
 pub struct Follow;
 
 /// The height the left peg stands at, from the board alone.
 #[derive(WorthProducer)]
-#[worth(producer = "seesaw.height", subject = Board, output = u64, reads(Board::TILTED))]
+#[worth(name = "seesaw.height", subject = Board, output = u64, reads(Board::TILTED))]
 pub struct Height;
 
 #[derive(WorthAction)]
-#[worth(action = "seesaw.tilt", writes(Board))]
+#[worth(name = "seesaw.tilt", writes(Board))]
 pub struct Tilt {}
 
 worth_program! {
@@ -109,7 +109,7 @@ fn names_that_wake_each_other_forever_refuse_the_commit_at_once() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "seesaw.raise", subject = Board, output = u64, uses(Height), emits(LeftPeg), reads(Board::TILTED))]
+#[worth(name = "seesaw.raise", subject = Board, output = u64, uses(Height), emits(LeftPeg), reads(Board::TILTED))]
 pub struct Raise;
 
 worth_program! {
@@ -133,23 +133,27 @@ fn a_writer_held_for_its_names_still_reads_the_scalar_it_waits_on() {
             rows.name(peg, NamePlan::birth::<LeftNames>(&Ordinal(0)))?;
             Ok(height)
         })
-        .produce::<Height>(|r, board| Ok(2 + u64::from(r.field(board, Board::TILTED)?)))
+        .produce::<Height>(|r, board| Ok(2 + u64::from(r.read_field(board, Board::TILTED)?)))
         .open()
         .unwrap()
         .0;
     let who = principal(&home, "player", OWNER);
     let s = home.session(who).unwrap();
     let (board, _) = s
-        .act::<Tilt, _>(Run::Fresh, who, None, |d| d.insert(Board { tilted: false }))
+        .act(Run::fresh(who, Tilt {}), |d, _| {
+            d.insert(Board { tilted: false })
+        })
         .and_then(Acted::executed)
         .unwrap();
     let pin = s.pin().unwrap();
     let peg = pin.query(Lefts).unwrap().rows()[0].id().unwrap();
     let name = pin.name_of(peg.id()).unwrap().unwrap();
     assert_eq!(pin.row(peg).unwrap().height, 2);
-    s.act::<Tilt, _>(Run::Fresh, who, None, |d| d.set(board, Board::TILTED, true))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Tilt {}), |d, _| {
+        d.set(board, Board::TILTED, true)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     let raised = s.pin().unwrap();
     assert_eq!(raised.row(peg).unwrap().height, 3);
     assert_eq!(raised.name_of(peg.id()).unwrap(), Some(name));

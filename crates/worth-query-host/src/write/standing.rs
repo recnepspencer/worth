@@ -6,19 +6,19 @@ use worth_authz::{GrantTarget, PurposeId};
 use worth_id::{BranchId, EntityId};
 
 use super::Draft;
-use crate::{Error, PrincipalId};
+use crate::Error;
 
 impl<P, A> Draft<'_, P, A> {
     /// Refuses unless `principal` is active as committed when the attempt
     /// began ([`worth_authz::Error::PrincipalInactive`]).
     #[inline]
-    pub fn require_principal_active(&mut self, principal: PrincipalId) -> Result<(), Error> {
+    pub fn require_principal_active(&mut self, principal: EntityId) -> Result<(), Error> {
         self.inner.require_principal_active(principal)
     }
 
     /// The principal `key` names, refused unless it is active.
     #[inline]
-    pub fn require_principal_key_active(&mut self, key: &[u8]) -> Result<PrincipalId, Error> {
+    pub fn require_principal_key_active(&mut self, key: &[u8]) -> Result<EntityId, Error> {
         self.inner.require_principal_key_active(key)
     }
 
@@ -27,7 +27,7 @@ impl<P, A> Draft<'_, P, A> {
     #[inline]
     pub fn require_grant_stands(
         &mut self,
-        subject: PrincipalId,
+        subject: EntityId,
         target: GrantTarget,
         grant: EntityId,
         purpose: Option<PurposeId>,
@@ -38,7 +38,7 @@ impl<P, A> Draft<'_, P, A> {
 
     /// The authenticated principal on whose authority this attempt runs.
     #[inline]
-    pub fn principal(&self) -> PrincipalId {
+    pub fn principal(&self) -> EntityId {
         self.inner.principal()
     }
 }
@@ -84,22 +84,19 @@ impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
 }
 
 impl crate::write::DraftCore<'_> {
-    pub(super) fn require_principal_active(&mut self, principal: PrincipalId) -> Result<(), Error> {
+    pub(super) fn require_principal_active(&mut self, principal: EntityId) -> Result<(), Error> {
         Ok(self.tx.require_principal_active(principal)?)
     }
 
-    pub(super) fn require_principal_key_active(
-        &mut self,
-        key: &[u8],
-    ) -> Result<PrincipalId, Error> {
-        let principal = self.core.lowered.schema.principal_named(key);
+    pub(super) fn require_principal_key_active(&mut self, key: &[u8]) -> Result<EntityId, Error> {
+        let principal = self.core.lowered.schema().principal_named(key);
         self.require_principal_active(principal)?;
         Ok(principal)
     }
 
     pub(super) fn require_grant_stands(
         &mut self,
-        subject: PrincipalId,
+        subject: EntityId,
         target: GrantTarget,
         grant: EntityId,
         purpose: Option<PurposeId>,
@@ -110,7 +107,7 @@ impl crate::write::DraftCore<'_> {
             .require_grant_stands((target, grant), subject, now, purpose)?)
     }
 
-    pub(super) fn principal(&self) -> PrincipalId {
+    pub(super) fn principal(&self) -> EntityId {
         self.view.audience().principal()
     }
 

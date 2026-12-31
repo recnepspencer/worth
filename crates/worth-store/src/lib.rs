@@ -85,8 +85,8 @@ pub use cluster::{
     PreVote, PreVoteRequest, QuorumCommitted, ReadIndex, RequestVote, Vote,
 };
 pub use config::{
-    ReplicaConfig, StoreConfig, DEFAULT_MAX_COMMIT_BYTES, DEFAULT_REPLICA_CHECKPOINT_EVERY_RECORDS,
-    MAX_PROTOCOL_COMMIT_BYTES, REPLICA_PART_BYTES,
+    ReplicaConfig, StorageCache, StoragePolicy, StoreConfig, DEFAULT_MAX_COMMIT_BYTES,
+    DEFAULT_REPLICA_CHECKPOINT_EVERY_RECORDS, MAX_PROTOCOL_COMMIT_BYTES, REPLICA_PART_BYTES,
 };
 pub use crc32c::crc32c;
 pub use durability::{

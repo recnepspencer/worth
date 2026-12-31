@@ -2,13 +2,15 @@
 #![forbid(unsafe_code)]
 
 use worth_query_decl::{
-    worth_part, ChangedKey, EntityRef, ProducerRefusal, Scope, ScopeRows, Value, Violation,
-    WorthInvariant, WorthManagedIndex, WorthProducer, WorthSchema,
+    worth_part, ChangedKey, EntityRef, IndexProbe, ProducerRefusal, Scope, ScopeRows, Value,
+    Violation, WorthEntity, WorthInvariant, WorthManagedIndex, WorthProducer,
 };
-use worth_query_host::{Error, IndexProbe, PartBuilder, PinnedSnapshot, ProducerReads, Unproduced};
+use worth_query_host::{
+    Error, PartBuilder, PinnedSnapshot, ProducerReads, SnapshotRead, Unproduced,
+};
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad.body")]
+#[derive(WorthEntity)]
+#[worth(name = "cad.body")]
 pub struct Body {
     pub radius: i64,
     #[worth(sensitive)]
@@ -16,7 +18,7 @@ pub struct Body {
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "cad.by_radius", on = Body, ordered(radius))]
+#[worth(name = "cad.by_radius", on = Body, ordered(radius))]
 pub struct ByRadius;
 
 pub struct PositiveRadius;
@@ -40,14 +42,14 @@ impl WorthInvariant for PositiveRadius {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "cad.diameter_refusal")]
+#[worth(name = "cad.diameter_refusal")]
 pub enum DiameterRefusal {
     #[worth(say = "a radius of {radius} has no diameter")]
     Overflow { radius: i64 },
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.diameter", refusal = DiameterRefusal, subject = Body, output = i64, reads(Body::RADIUS))]
+#[worth(name = "cad.diameter", refusal = DiameterRefusal, subject = Body, output = i64, reads(Body::RADIUS))]
 pub struct Diameter;
 
 worth_part! {
@@ -62,7 +64,7 @@ pub fn diameter(
     reads: &mut ProducerReads<'_, Diameter>,
     body: EntityRef<Body>,
 ) -> Result<i64, Unproduced<DiameterRefusal>> {
-    let radius = reads.field(body, Body::RADIUS)?;
+    let radius = reads.read_field(body, Body::RADIUS)?;
     let diameter = radius.checked_mul(2);
     Ok(diameter.ok_or(DiameterRefusal::Overflow { radius })?)
 }
@@ -85,7 +87,7 @@ impl ModelRead {
     }
 
     pub fn diameter(&self, id: EntityRef<Body>) -> Result<Option<i64>, Error> {
-        self.at.produced::<Diameter>(id)
+        self.at.output::<Diameter>(id)
     }
 
     pub fn by_radius(&self, radius: i64) -> Result<Vec<EntityRef<Body>>, Error> {

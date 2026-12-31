@@ -1,7 +1,7 @@
 use super::*;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use worth_query_host::{PinnedSnapshot, ProducerStop, WorkspaceGesture};
+use worth_query_host::{PinnedSnapshot, ProducerStop, SnapshotRead, WorkspaceGesture};
 
 /// How often each shelf's parcel producer ran.
 pub(super) type Runs = Arc<Mutex<BTreeMap<EntityId, u64>>>;
@@ -82,7 +82,7 @@ pub(super) fn open_storage(disk: &RamDisk) -> (Home<Storage>, Runs) {
     let home = Home::<Storage>::builder(RamMedia::new(disk), config())
         .recipe::<Locate>(|r, asked| Ok(confined::locate(r, asked)?))
         .produce_rows::<Pack>(|r, id, rows| {
-            let plan = r.field(id, Shelf::CRATES)?;
+            let plan = r.read_field(id, Shelf::CRATES)?;
             for (key, origin) in entries(plan.as_str(), false) {
                 let slot = rows.put(PlanKey::word(key), NewCrate { key: text(key) })?;
                 rows.link::<Holds>(id.into(), slot.clone().into())?;
@@ -99,10 +99,10 @@ pub(super) fn open_storage(disk: &RamDisk) -> (Home<Storage>, Runs) {
         .produce_rows::<Stow>(move |r, id, rows| {
             *counts.lock().unwrap().entry(id.id()).or_default() += 1;
             let crated = r.outgoing::<Holds>(id)?.into_iter().next().is_some();
-            let plan = r.field(id, Shelf::PARCELS)?;
+            let plan = r.read_field(id, Shelf::PARCELS)?;
             Ok(stow(
                 rows,
-                r.field(id, Shelf::NUMBER)?,
+                r.read_field(id, Shelf::NUMBER)?,
                 plan.as_str(),
                 crated,
             )?)
@@ -139,7 +139,7 @@ pub(super) fn warehouse<
 >(
     s: &Session<P>,
 ) -> EntityRef<Warehouse> {
-    s.act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Arrange {}), |d, _| {
         d.insert(Warehouse { revision: 0 })
     })
     .and_then(Acted::executed)
@@ -151,7 +151,7 @@ impl World {
     pub(super) fn shelf(&self, warehouse: EntityRef<Warehouse>, plan: &str) -> EntityRef<Shelf> {
         let number = self.shelves.len() as u64;
         self.s
-            .act::<Arrange, _>(Run::Fresh, self.s.principal(), None, |d| {
+            .act(Run::fresh(self.s.principal(), Arrange {}), |d, _| {
                 d.insert(Shelf {
                     warehouse,
                     number,
@@ -171,7 +171,7 @@ impl World {
         plans: &[(usize, &str)],
     ) -> Result<Committed, Error> {
         self.s
-            .act::<Arrange, _>(Run::Fresh, self.s.principal(), None, |d| {
+            .act(Run::fresh(self.s.principal(), Arrange {}), |d, _| {
                 for &(shelf, plan) in plans {
                     d.set(self.shelves[shelf], Shelf::PARCELS, text(plan))?;
                 }
@@ -192,7 +192,7 @@ impl World {
         plans: &[(usize, &str)],
     ) -> Result<(), Error> {
         gesture
-            .act::<Arrange, _>(Run::Fresh, gesture.principal(), None, |d| {
+            .act(Run::fresh(gesture.principal(), Arrange {}), |d, _| {
                 for &(shelf, plan) in plans {
                     d.set(self.shelves[shelf], Shelf::PARCELS, text(plan))?;
                 }

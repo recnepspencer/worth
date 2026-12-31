@@ -19,8 +19,7 @@ use deadlines::ConnDeadlines;
 use mode::{Mode, Via};
 use outbound::Outbound;
 use std::sync::Arc;
-use worth_query_decl::WorthProgram;
-use worth_query_host::Timestamp;
+use worth_query_decl::{Timestamp, WorthProgram};
 
 /// What the connections of one reactor have in common.
 pub(crate) struct Shared {

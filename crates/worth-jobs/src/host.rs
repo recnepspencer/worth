@@ -1,12 +1,13 @@
 //! Home-owned job records, lease signing and worker settlement.
+use crate::record::uploads::RunUploads;
 use crate::record::{Attempt, Issued};
+use crate::record::{RunControl, RunState};
 use crate::{Error, Intakes, JobId, JobLeaseToken, JobRun, JobStatus, SignedJobLease, WorthJob};
 use std::sync::Arc;
-use worth_query_decl::{Declares, EntityRef, Record, RefusalOf, WorthProgram};
-use worth_query_host::{
-    BranchId, EffectStanding, GovernanceTx, Home, PrincipalId, PurposeId, RecordWatch, Session,
-    Timestamp,
+use worth_query_decl::{
+    lowering::RefusalOf, Declares, EntityId, EntityRef, PurposeId, Record, Timestamp, WorthProgram,
 };
+use worth_query_host::{BranchId, EffectStanding, GovernanceTx, Home, RecordWatch, Session};
 use worth_sso::HybridSigningKey;
 
 /// A program that keeps jobs.
@@ -20,6 +21,7 @@ pub struct JobHost<P>(pub(crate) Arc<Inner<P>>);
 
 pub(crate) struct Inner<P> {
     pub home: Home<P>,
+    pub grant: worth_query_host::PlatformRecordGrant<P>,
     pub signer: HybridSigningKey,
     pub intakes: Intakes<P>,
 }
@@ -40,6 +42,7 @@ impl<P: JobProgram> JobHost<P> {
             crate::intake_records::reject_job::<P>,
         )?;
         Ok(Self(Arc::new(Inner {
+            grant: home.platform_record_grant::<JobRun>()?,
             home,
             signer,
             intakes,
@@ -167,7 +170,7 @@ impl<P: JobProgram> JobHost<P> {
 fn visible<P: JobProgram>(
     g: &mut GovernanceTx<'_, P, false>,
     viewer: &Session<P>,
-    key: &[worth_query_host::Value],
+    key: &[worth_query_decl::Value],
 ) -> Result<JobRun, Error> {
     let run = g.record::<JobRun>(key)?;
     let requester = match &run {
@@ -236,7 +239,7 @@ impl<P: JobProgram> Inner<P> {
         job: JobId,
         (generation, effect): (u64, u64),
         (origin, purpose): (BranchId, PurposeId),
-        serves: Option<PrincipalId>,
+        serves: Option<EntityId>,
     ) -> Result<Issued, Error> {
         let issued = self.settle_in(job, |d, run, now| {
             if !run.is_ended() {
@@ -274,28 +277,30 @@ impl<P: JobProgram> Inner<P> {
         mut change: impl FnMut(&mut GovernanceTx<'_, P>, &mut JobRun, Timestamp) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let key = job.key()?;
-        self.home.govern(|d| {
-            let before = d.record::<JobRun>(&key)?.ok_or(Error::UnknownJob)?;
-            before.validate_state()?;
-            let mut run = before.clone();
-            let now = d.now()?;
-            let answer = change(d, &mut run, now)?;
-            if run.is_ended() && !before.is_ended() {
-                let id = if before.effect() == 0 {
-                    d.record_effect_id::<JobRun>(&key, before.ordinal())?
-                } else {
-                    before.effect()
-                };
-                d.release_effect_inputs(id)?;
-            }
-            if run.releases_uploads(&before) {
-                run.release_uploads(d)?;
-            }
-            if run != before {
-                d.put_record(run)?;
-            }
-            Ok(answer)
-        })
+        self.home
+            .govern(|d| {
+                let before = d.record::<JobRun>(&key)?.ok_or(Error::UnknownJob)?;
+                before.validate_state()?;
+                let mut run = before.clone();
+                let now = d.now()?;
+                let answer = change(d, &mut run, now)?;
+                if run.is_ended() && !before.is_ended() {
+                    let id = if before.effect() == 0 {
+                        d.record_effect_id::<JobRun>(&key, before.ordinal())?
+                    } else {
+                        before.effect()
+                    };
+                    d.release_effect_inputs(id)?;
+                }
+                if run.releases_uploads(&before) {
+                    run.release_uploads(d)?;
+                }
+                if run != before {
+                    d.put_record(run)?;
+                }
+                Ok(answer)
+            })
+            .map(|(answer, _)| answer)
     }
 
     /// Ends job `job` refused, if `attempt` still holds its live lease:

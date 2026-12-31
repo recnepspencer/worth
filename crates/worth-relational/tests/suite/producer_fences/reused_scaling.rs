@@ -5,7 +5,7 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use worth_relational::{settle_unsealed, Rehearsal};
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 pub(super) type Runs = Arc<AtomicUsize>;
 pub(super) const LABEL: TableId = TableId::new(61);
@@ -161,7 +161,7 @@ pub(super) fn labelled(runs: &Runs) -> Schema {
             (LABEL_OWNER, vec![Value::Entity(team)]),
             (LABEL_AT, at.clone()),
         ];
-        reads.emit(LABEL, InlineBytes::default(), fields)?;
+        reads.emit(LABEL, RawBytes::default(), fields)?;
         let before = departing.first().map(|row| row.fields[0][0].clone());
         Ok(DerivedOutput::Inline(vec![
             before.unwrap_or_else(|| at.into_iter().next().unwrap())

@@ -21,13 +21,6 @@ pub enum EffectPosture {
     ExternalEffect,
 }
 
-impl EffectPosture {
-    /// Whether an action of this posture may run on a speculative ref.
-    pub const fn admits_speculative(self) -> bool {
-        matches!(self, Self::Pure)
-    }
-}
-
 /// One entry in an action's write set. Only a whole row grants structural
 /// operations such as insertion, replacement and deletion.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -133,7 +126,7 @@ impl ActionDecl {
     }
 
     /// Require a fresh evaluation of this case for each attempt.
-    pub const fn quorum<C: ApprovalCase>(self, quorum: QuorumExpr) -> Self {
+    pub const fn quorum<C: WorthApprovalCase>(self, quorum: QuorumExpr) -> Self {
         assert!(!C::READS.is_empty(), "an approval case declares its reads");
         Self {
             case: Some(CaseDecl {
@@ -146,12 +139,11 @@ impl ActionDecl {
         }
     }
 
-    pub fn approval_case(&self) -> Option<(std::any::TypeId, crate::ProducerDecl)> {
+    pub fn approval_case(&self) -> Option<(std::any::TypeId, crate::decl::ProducerDecl)> {
         let case = self.case?;
-        let producer = crate::ProducerDecl::new::<Vec<Option<worth_value::Value>>>(
+        let producer = crate::decl::ProducerDecl::new::<Vec<Option<worth_value::Value>>>(
             case.name,
             case.version,
-            crate::Evaluation::Fresh,
         )
         .reads(case.reads)
         .require_fresh_occurrence();
@@ -230,7 +222,8 @@ pub trait WorthAction: 'static {
 /// A required, read-bound producer of a case row. Its canonical slots
 /// and issued answer references travel together through the host.
 // v2-guard: law-trait
-pub trait ApprovalCase: 'static {
+pub trait WorthApprovalCase: 'static {
+    type Subject: crate::WorthEntity;
     type Output: crate::WorthEntity;
     const NAME: &'static str;
     const VERSION: u16;
@@ -240,7 +233,7 @@ pub trait ApprovalCase: 'static {
 /// The producer selected by an entity action's `approves` declaration.
 // v2-guard: law-trait
 pub trait Approves: WorthAction<Basis = Latest> + crate::WorthRow {
-    type Case: ApprovalCase;
+    type Case: WorthApprovalCase;
 }
 
 /// This action includes the entire declared write set of A.
@@ -249,7 +242,7 @@ pub trait Composes<A: WorthAction>: WorthAction {}
 
 /// The action may read the rows of `T`: every type its
 /// `writes(..)` or `reads(..)` names. A draft reads an
-/// [owned](crate::RecordAccess::Owned) record only as such an action.
+/// [owned](crate::decl::RecordAccess::Owned) record only as such an action.
 #[diagnostic::on_unimplemented(
     message = "action `{Self}` does not declare that it reads `{T}`, an owned record",
     label = "only an action declaring this record reads it",
@@ -284,7 +277,7 @@ pub trait WritesField<E: ?Sized, const F: u16>: 'static {}
 
 /// Field `F` of a row is written by writes: every declared field but a
 /// derived one (`#[worth(derived = "...")]`), which the commit computes.
-/// `#[derive(WorthSchema)]` implements it per writable field, so a
+/// `#[derive(WorthEntity)]` implements it per writable field, so a
 /// `Draft::set` of a derived field does not compile.
 #[diagnostic::on_unimplemented(
     message = "field {F} of `{Self}` is derived: the commit computes it, and no write sets it",

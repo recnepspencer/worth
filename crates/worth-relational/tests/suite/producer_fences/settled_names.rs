@@ -4,7 +4,7 @@ use super::*;
 use std::sync::Mutex;
 use worth_id::EntityId;
 use worth_relational::{EntityName, NamingScheme};
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 const LABEL: TableId = TableId::new(51);
 const MADE: SchemaAspectId = SchemaAspectId::new(51);
@@ -22,12 +22,12 @@ fn labels(staged: bool, seen: &Seen) -> Schema {
     let make = DerivedDecl::tracked(MADE, |reads, id| {
         let score = reads.get(id, SCORE)?.unwrap().to_vec();
         if score != [Value::Int(0)] {
-            let key = InlineBytes::default();
+            let key = RawBytes::default();
             let team = reads.follow(id, OWNER, 0)?.unwrap();
             let fields = vec![(LABEL_OWNER, vec![Value::Entity(team)])];
             reads.emit(LABEL, key.clone(), fields)?;
             if score == [Value::Int(1)] {
-                let birth = InlineBytes::try_new(*b"first").unwrap();
+                let birth = RawBytes::try_new(*b"first").unwrap();
                 reads.emit_birth(LABEL, key, NAMES, birth)?;
             } else {
                 reads.emit_retirement(LABEL, key)?;

@@ -31,23 +31,24 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use worth_id::EntityId;
 use worth_query_decl::{
-    worth_program, AllOpen, BoundedString, BranchAuthorization, Declares, Emits, Entity, EntityRef,
-    Footprint, Query, RebacPolicy, SplitsWith, WorthAction, WorthEntity, WorthNameDiscriminator,
-    WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery, WorthSchema,
+    lowering::AllOpen, lowering::Emits, lowering::SplitsWith, worth_program, BoundedString,
+    BranchAuthorization, Declares, Entity, EntityRef, Footprint, Query, RebacPolicy, WorthAction,
+    WorthEntity, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer,
+    WorthQuery,
 };
 use worth_query_host::{
     EntityName, ExecutionRequestPolicy, Home, NamePlan, NameSelection, ProducerReads, ProducerStop,
     RamDisk, RamMedia, ResolvedName, RowSet, Unproduced,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "rigging.frame")]
+#[derive(WorthEntity)]
+#[worth(name = "rigging.frame")]
 pub struct Frame {
     pub revision: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "rigging.member", disclosed_with = Frame)]
+#[derive(WorthEntity)]
+#[worth(name = "rigging.member", disclosed_with = Frame)]
 pub struct Member {
     pub frame: EntityRef<Frame>,
     pub position: u64,
@@ -61,24 +62,24 @@ pub struct Member {
     pub bias: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "rigging.stud", disclosed_with = Frame, via=frame, local_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name = "rigging.stud", disclosed_with = Frame, via=frame, local_key=PlanKey)]
 pub struct Stud {
     pub frame: EntityRef<Frame>,
     pub key: BoundedString<16>,
     pub length: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "rigging.peg", disclosed_with = Frame, via=frame, local_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name = "rigging.peg", disclosed_with = Frame, via=frame, local_key=PlanKey)]
 pub struct Peg {
     pub frame: EntityRef<Frame>,
     pub key: BoundedString<16>,
     pub length: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "rigging.tag", disclosed_with = Frame, via=frame, local_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name = "rigging.tag", disclosed_with = Frame, via=frame, local_key=PlanKey)]
 pub struct Tag {
     pub frame: EntityRef<Frame>,
     pub key: BoundedString<16>,
@@ -86,62 +87,62 @@ pub struct Tag {
 }
 
 /// An authored brace forbids the peg it rests on to leave from under it.
-#[derive(WorthSchema)]
-#[worth(relation = "rigging.brace", from = Peg, to = Peg, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "rigging.brace", from = Peg, to = Peg, cross_context)]
 pub struct Brace;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "rigging.roles")]
+#[worth(name = "rigging.roles")]
 #[repr(u16)]
 pub enum Role {
     Side = 1,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, WorthNameDiscriminator)]
-#[worth(namespace = "rigging.side", role = Role)]
+#[worth(name = "rigging.side", role = Role)]
 pub struct Side {
     pub index: u64,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "rigging.stud_names", entity = Stud, role = Role, split(Side = Side))]
+#[worth(name = "rigging.stud_names", entity = Stud, role = Role, split(Side = Side))]
 pub struct StudNames;
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "rigging.peg_names", entity = Peg, role = Role, split(Side = Side))]
+#[worth(name = "rigging.peg_names", entity = Peg, role = Role, split(Side = Side))]
 pub struct PegNames;
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "rigging.tag_names", entity = Tag, role = Role, split(Side = Side))]
+#[worth(name = "rigging.tag_names", entity = Tag, role = Role, split(Side = Side))]
 pub struct TagNames;
 
 #[derive(WorthQuery)]
-#[worth(query = "rigging.studs", from = Stud, public, order_by(length))]
+#[worth(name = "rigging.studs", from = Stud, public, order_by(length))]
 pub struct Studs;
 
 #[derive(WorthQuery)]
-#[worth(query = "rigging.pegs", from = Peg, public, order_by(length))]
+#[worth(name = "rigging.pegs", from = Peg, public, order_by(length))]
 pub struct Pegs;
 
 #[derive(WorthQuery)]
-#[worth(query = "rigging.tags", from = Tag, public, order_by(length))]
+#[worth(name = "rigging.tags", from = Tag, public, order_by(length))]
 pub struct Tags;
 
 #[derive(WorthProducer)]
-#[worth(names(PegNames), producer = "rigging.layout", subject = Member, output = u64, emits(Stud), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{AFTER, BIAS, FRAME, HOST, PLAN, POSITION}, Stud::{KEY, LENGTH}), reads_earlier(Peg::LENGTH), uses_earlier(Raise))]
+#[worth(names(PegNames), name = "rigging.layout", subject = Member, output = u64, emits(Stud), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{AFTER, BIAS, FRAME, HOST, PLAN, POSITION}, Stud::{KEY, LENGTH}), reads_earlier(Peg::LENGTH), uses_earlier(Raise))]
 pub struct Layout;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.raise", subject = Member, output = u64, emits(Peg), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, PEGS, POSITION}, Stud::LENGTH, Peg::LENGTH), names(StudNames,PegNames))]
+#[worth(name = "rigging.raise", subject = Member, output = u64, emits(Peg), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, PEGS, POSITION}, Stud::LENGTH, Peg::LENGTH), names(StudNames,PegNames))]
 pub struct Raise;
 
 /// Unranked: its subjects are emitted studs.
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.mark", subject = Stud, output = u64, emits(Tag), reads(Stud::{KEY, LENGTH}, Tag::FRAME))]
+#[worth(name = "rigging.mark", subject = Stud, output = u64, emits(Tag), reads(Stud::{KEY, LENGTH}, Tag::FRAME))]
 pub struct Mark;
 
 #[derive(WorthAction)]
-#[worth(action = "rigging.build", writes(Frame, Member, Brace))]
+#[worth(name = "rigging.build", writes(Frame, Member, Brace))]
 pub struct Build {}
 
 worth_program! {
@@ -166,10 +167,10 @@ fn lay<W, S, E>(
     rows: &mut RowSet<W>,
     plan: &str,
     row: impl Fn(&str, u64) -> worth_query_decl::New<E>,
-) -> Result<Vec<worth_query_host::Slot<E>>, ProducerStop>
+) -> Result<Vec<worth_query_decl::Slot<E>>, ProducerStop>
 where
     W: WorthProducer + Emits<E>,
-    E: worth_query_decl::EmittedEntity<Key = PlanKey>,
+    E: worth_query_decl::lowering::EmittedEntity<Key = PlanKey>,
     S: SplitsWith<Side, Target = E, Role = Role>,
 {
     let mut slots = Vec::new();
@@ -235,7 +236,7 @@ struct Shared {
     marks: Arc<Mutex<Marks>>,
 }
 
-fn retired<S: worth_query_decl::WorthNamingScheme, C: worth_query_decl::ReadsNames<S>>(
+fn retired<S: worth_query_decl::WorthNamingScheme, C: worth_query_decl::lowering::ReadsNames<S>>(
     r: &mut ProducerReads<'_, C>,
     name: EntityName,
 ) -> Result<bool, ProducerStop> {
@@ -251,8 +252,8 @@ fn open(shared: &Shared) -> Home<Rigging> {
             Footprint::Keys(Vec::new()).referencing(host.map(|peg| peg.id()))
         })
         .produce_rows::<Layout>(move |r, id, rows| {
-            let position = r.field(id, Member::POSITION)?;
-            let plan = r.field(id, Member::PLAN)?;
+            let position = r.read_field(id, Member::POSITION)?;
+            let plan = r.read_field(id, Member::PLAN)?;
             lay::<_, StudNames, _>(rows, plan.as_str(), |key, length| NewStud {
                 key: text(key),
                 length,
@@ -262,22 +263,22 @@ fn open(shared: &Shared) -> Home<Rigging> {
                 .map(|name| retired::<PegNames, _>(r, name))
                 .transpose()?;
             layout.seen.lock().unwrap().push(("layout", position, seen));
-            let mut total = r.field(id, Member::BIAS)?;
-            if let Some(after) = r.field(id, Member::AFTER)? {
+            let mut total = r.read_field(id, Member::BIAS)?;
+            if let Some(after) = r.read_field(id, Member::AFTER)? {
                 total += r.earlier().output::<Raise>(after)?.unwrap_or_default();
             }
-            if let Some(host) = r.field(id, Member::HOST)?
+            if let Some(host) = r.read_field(id, Member::HOST)?
                 && r.earlier().exists(host)?
             {
-                total += r.earlier().field(host, Peg::LENGTH)?;
+                total += r.earlier().read_field(host, Peg::LENGTH)?;
             }
             Ok(total)
         })
         .produce_rows::<Raise>(move |r, id, rows| {
-            let position = r.field(id, Member::POSITION)?;
+            let position = r.read_field(id, Member::POSITION)?;
             let stud = raise.watch.lock().unwrap().stud.filter(|_| position == 0);
             if let Some(stud) = stud {
-                r.field(stud, Stud::LENGTH)?;
+                r.read_field(stud, Stud::LENGTH)?;
             }
             let watch = (position == 1).then(|| {
                 let watch = raise.watch.lock().unwrap();
@@ -290,7 +291,7 @@ fn open(shared: &Shared) -> Home<Rigging> {
                 None => None,
             };
             raise.seen.lock().unwrap().push(("raise", position, seen));
-            let pegs = r.field(id, Member::PEGS)?;
+            let pegs = r.read_field(id, Member::PEGS)?;
             let divided = match split {
                 Some(name) => matches!(
                     r.resolve_name::<StudNames>(name, NameSelection::AllDescendants),
@@ -303,16 +304,16 @@ fn open(shared: &Shared) -> Home<Rigging> {
                 key: text(key),
                 length,
             })?;
-            Ok(r.field(id, Member::BIAS)?)
+            Ok(r.read_field(id, Member::BIAS)?)
         })
         .produce_rows::<Mark>(move |r, id, rows| {
-            let key = r.field(id, Stud::KEY)?;
+            let key = r.read_field(id, Stud::KEY)?;
             let plan = mark.marks.lock().unwrap().get(key.as_str()).cloned();
             lay::<_, TagNames, _>(rows, &plan.unwrap_or_default(), |key, length| NewTag {
                 key: text(key),
                 length,
             })?;
-            Ok(r.field(id, Stud::LENGTH)?)
+            Ok(r.read_field(id, Stud::LENGTH)?)
         })
         .open()
         .unwrap()

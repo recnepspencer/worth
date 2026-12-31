@@ -9,8 +9,8 @@ const HOLD: u64 = 80;
 fn holding() -> World {
     let home = Home::<Shipping>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<Pack>(|r, id, rows| {
-            let mode = r.field(id, Order::MODE)?;
-            let price = r.field(id, Order::PRICE)?;
+            let mode = r.read_field(id, Order::MODE)?;
+            let price = r.read_field(id, Order::PRICE)?;
             let package = |part| NewPackage { part, price };
             let prior = r.departing::<Package>()?;
             let whole = mode != 0 && (mode == 1 || price >= HOLD);
@@ -51,8 +51,8 @@ fn holding() -> World {
             }
             Ok(mode)
         })
-        .produce::<Contents>(|r, id| Ok(r.field(id, Package::PART)?.to_be_bytes().to_vec()))
-        .produce::<Total>(|r, id| Ok(r.field(id, Order::MODE)?))
+        .produce::<Contents>(|r, id| Ok(r.read_field(id, Package::PART)?.to_be_bytes().to_vec()))
+        .produce::<Total>(|r, id| Ok(r.read_field(id, Order::MODE)?))
         .open()
         .unwrap()
         .0;
@@ -108,7 +108,7 @@ fn a_partial_reunion_lands_beside_the_part_it_left_alone() {
     w.mode(12).unwrap();
     let expected = current(&w.s);
     assert_eq!(expected.len(), 2);
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
         d.relate::<Reserved>(w.manifest, expected[0].entity)?;
         d.relate::<Note>(w.manifest, expected[1].entity)
     })

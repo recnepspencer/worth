@@ -4,24 +4,24 @@
 //! point without the source ever packing either object twice.
 use crate::suite::fixture::{clock, entrant, grant, principal, Drawing, EDITOR, HOME};
 use worth_query_decl::{
-    worth_program, BlobField, BranchAuthorization, EntityRef, RebacPolicy, WorthAbilities,
-    WorthAction, WorthSchema,
+    worth_program, BlobField, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
+    WorthAbilities, WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    Acted, CursorKey, EntityId, Home, HomeConfig, Media, RamDisk, RamMedia, ReadReplica,
-    ReplicaConfig, ReplicaPoint, ReplicaSite, Run,
+    Acted, CursorKey, Home, HomeConfig, Media, RamDisk, RamMedia, ReadReplica, ReplicaConfig,
+    ReplicaPoint, ReplicaSite, Run,
 };
 
 pub const MIB: usize = 1 << 20;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "sheets.operations")]
+#[worth(name = "sheets.operations")]
 pub enum Operations {
     Replicate,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "sheets.sheet")]
+#[derive(WorthEntity)]
+#[worth(name = "sheets.sheet")]
 pub struct Sheet {
     pub number: u64,
     #[worth(sensitive)]
@@ -29,7 +29,7 @@ pub struct Sheet {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "sheets.draw", writes(Sheet))]
+#[worth(name = "sheets.draw", writes(Sheet))]
 pub struct Draw {}
 
 worth_program! {
@@ -57,13 +57,13 @@ pub fn noise(len: usize, seed: u64) -> Vec<u8> {
 /// Commits one sheet whose drawing holds `bytes`, in a single commit.
 pub fn draw(home: &Home<Sheets>, who: EntityId, number: u64, bytes: &[u8]) -> EntityRef<Sheet> {
     let session = home.session(who).unwrap();
-    let mut writer = session.blobs().writer().unwrap();
+    let mut writer = session.blob_writer().unwrap();
     for chunk in bytes.chunks(MIB) {
         writer.push(chunk).unwrap();
     }
     let ticket = writer.commit().unwrap();
     session
-        .act::<Draw, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, Draw {}), |w, _| {
             let row = w.insert(Sheet {
                 number,
                 drawing: None,
@@ -113,11 +113,12 @@ fn a_base_and_an_extension_past_one_packet_reach_a_follower_in_parts() {
 
     let r = follower();
     let (cut, first) = next(&r);
-    let limited = config().replica(
-        ReplicaConfig::new()
+    let limited = config().storage(worth_query_host::StoragePolicy {
+        replica: ReplicaConfig::new()
             .with_recovery_limits(32_768, 32 << 20, 1 << 30)
             .unwrap(),
-    );
+        ..Default::default()
+    });
     let receiver = Home::<Sheets>::builder(RamMedia::new(&RamDisk::new()), limited.clone())
         .open_replica(site.clone())
         .unwrap();
@@ -219,7 +220,10 @@ fn read_replica_automatically_checkpoints_and_retires_wal_on_configured_cadence(
     draw(&home, editor, 1, b"seed-drawing");
     let source = home.replica_source(site.clone()).unwrap();
     let disk = RamDisk::new();
-    let replica_cfg = config().replica(ReplicaConfig::new().checkpoint_every_records(6));
+    let replica_cfg = config().storage(worth_query_host::StoragePolicy {
+        replica: ReplicaConfig::new().checkpoint_every_records(6),
+        ..Default::default()
+    });
     let open_follower = || {
         Home::<Sheets>::builder(RamMedia::new(&disk), replica_cfg.clone())
             .open_replica(site.clone())

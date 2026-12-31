@@ -34,21 +34,28 @@ desk built this way; section 11 walks through it.
 
 ## 2. Declare the schema
 
+Import the derives and their traits from the root of `worth_query_decl`.
+Use a flat `name = "domain.item"` for each persisted declaration.
+List each type once in `worth_program!` or its owning `worth_part!`.
+Include every part the program needs in `parts:`, including dependencies
+named by another part's `uses:`.
+
 ```rust
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, ChangedKey, Counter, Disclosed, EntityRef,
     Follow, RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthInvariant,
-    NoRefusal, WorthBinaryValue, WorthProducer, WorthProgram, WorthQuery, WorthQuestion, WorthSchema,
+    NoRefusal, WorthBinaryValue, WorthEntity, WorthProducer, WorthProgram, WorthQuery,
+    WorthQuestion, WorthRecipe, WorthRelation,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "pm.project")]
+#[derive(WorthEntity)]
+#[worth(name = "pm.project")]
 pub struct Project {
     pub name: BoundedString<64>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "pm.task", owned_by = Project, key = number)]
+#[derive(WorthEntity)]
+#[worth(name = "pm.task", owned_by = Project, key = number)]
 pub struct Task {
     pub number: u32,
     pub title: BoundedString<128>,
@@ -59,7 +66,7 @@ pub struct Task {
 }
 ```
 
-- **Entities and their names.** `#[worth(entity = "..")]` declares an entity
+- **Entities and their names.** `#[worth(name = "..")]` declares an entity
   table. Its persisted name determines its `TableId`, so renaming the Rust
   type is safe. With `worth_query_decl::WorthRow` in scope, `Project::ROW_NAME`
   is `"pm.project"`. Use `Project::NAME` to refer to the `name` field.
@@ -90,14 +97,14 @@ pub struct Task {
 | plain field | `T` | anyone who may read the row |
 | `#[worth(sensitive)]` | `Disclosed<T>` | holders of `Ability::ReadSensitive` |
 | `#[worth(capability = MyAbility::Variant)]` | `Disclosed<T>` | holders of that domain ability on the row; `ReadSensitive` alone does not reveal it |
-| `SecretField<T>` / `Option<SecretField<T>>` | `Sealed<T>` | sealed in an envelope; revealed only through key custody (`session.secrets().reveal`) |
+| `SecretField<T>` / `Option<SecretField<T>>` | `Sealed<T>` | sealed in an envelope; revealed only through key custody (`session.reveal`) |
 
 Domain abilities are a plain fieldless `#[derive(WorthAbilities)]` enum
 listed in the program's `abilities: [..]`:
 
 ```rust,ignore
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "acme.abilities")]
+#[worth(name = "acme.abilities")]
 pub enum AcmeAbility {
     Publish,
     SeeSalary,
@@ -116,7 +123,7 @@ same namespace. A program holds up to 256 domain abilities. Abilities from
 several enums, or from several crates, compose without colliding: an
 identity collision is refused when the program is assembled.
 
-`#[worth(entity = "pm.task", view = "TaskRow")]` names the view `TaskRow`
+`#[worth(name = "pm.task", view = "TaskRow")]` names the view `TaskRow`
 instead, leaving `TaskView` free for a type of your own. The name must be a
 Rust type name other than the entity's; two views of one name in one
 module do not compile.
@@ -127,26 +134,28 @@ The declarations below all come from the crate test suites.
 
 | Derive / trait | Declares | Example attribute |
 |---|---|---|
-| `WorthSchema` (relation) | a typed edge with graph laws | `#[worth(relation = "x.attached", from = A, to = A, acyclic, no_self_edge)]` |
-| `WorthRecord` | an aspect of an entity, or a keyed global record | `#[worth(record = "x.released", aspect_of = Part)]`, `#[worth(record = "x.unit", key(code))]`; add `access = "owned"` to a keyed record only an action naming it in `reads(..)` or `writes(..)` may read |
-| `WorthSchema` / `WorthRecord` scope | home rows (never rewind) or volatile rows (process lifetime) | `scope = home`, `scope = volatile` |
-| `WorthQuery` | a disclosed, keyset-paged query | `#[worth(query = "x.q", from = E, ability = Read, order_by(f), select(f, g), limit = 50)]`, or `public` |
+| `WorthRelation` (relation) | a typed edge with graph laws | `#[worth(name = "x.attached", from = A, to = A, acyclic, no_self_edge)]` |
+| `WorthRecord` | an aspect of an entity, or a keyed global record | `#[worth(name = "x.released", aspect_of = Part)]`, `#[worth(name = "x.unit", key(code))]`; add `access = "owned"` to a keyed record only an action naming it in `reads(..)` or `writes(..)` may read |
+| `WorthEntity` / `WorthRecord` scope | home rows (never rewind) or volatile rows (process lifetime) | `scope = home`, `scope = volatile` |
+| `WorthQuery` | a disclosed, keyset-paged query | `#[worth(name = "x.q", from = E, ability = Read, order_by(f), select(f, g), limit = 50)]`, or `public` |
 | `WorthQuery` parameter | a field compared with a value given at each run | `#[worth(on = f, cmp = "==")]`; also `in` for a collection of values, `!=`, `<`, `<=`, `>`, `>=` and, on text, `starts_with`. An ordered index on `f` serves a bound on either side, a pair of bounds, or a prefix |
 | `WorthManagedIndex` / `WorthMultikeyIndex` | ordered, spatial, per-element and BM25 indexes | `ordered(x)`, `spatial(area)`, `spatial(floor; area)`, `each(tags)`, `bm25(notes)` |
-| `WorthProducer` | a derived value | `#[worth(producer = "x.count", subject = E, output = u64, reads(E::VALUE))]` |
+| `WorthRecipe` | a demand calculation listed in `recipes:` | `#[worth(name = "x.quote", question = EntityRef<E>, output = u64, reads(E::VALUE))]` |
+| `WorthApprovalCase` | evidence named by an action's `approves` | `#[worth(name = "x.release", subject = E, output = ReleaseCase, reads(E::VALUE))]` |
+| `WorthProducer` | commit settlement listed in `producers:` | `#[worth(name = "x.count", subject = E, output = u64, reads(E::VALUE))]` |
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
-| `WorthFold` | a summary folded up an acyclic relation | `#[worth(fold = "x.mass", along = Line, node(Item::GRAMS), summary = Grams)]` |
+| `WorthFold` | a summary folded up an acyclic relation | `#[worth(name = "x.mass", along = Line, node(Item::GRAMS), summary = Grams)]` |
 | `WorthInvariant` | a scoped rule the spine enforces | see below |
-| `WorthAbilities` | domain abilities | `#[worth(abilities = "x.abilities")]` on a plain fieldless enum |
-| `WorthSchema` linking relation | linking, unlinking and merging a link need `Write` on the source and `Read` plus the named ability on the target | `#[worth(relation = "x.uses", from = Order, to = Part, on_delete = detach, target_ability = Shop::Link)]`; any built-in or `WorthAbilities` ability. Not with `symmetric`, `on_delete = cascade`, an owning or `identifiable` relation, a co-disclosure class at either end, or a policy inheriting through it |
-| `WorthSchema` (identifiable relation) | an edge with a `RelationId`, rewired and edited in place | `#[worth(relation = "x.guarantees", from = C, to = A, identifiable)]` on a struct with payload fields |
-| `WorthSchema` partition isolation | entity references stay in the row's own disclosure scope | `partition_isolated` on the entity; `#[worth(cross_partition)]` on a field that may leave it |
+| `WorthAbilities` | domain abilities | `#[worth(name = "x.abilities")]` on a plain fieldless enum |
+| `WorthRelation` linking relation | linking, unlinking and merging a link need `Write` on the source and `Read` plus the named ability on the target | `#[worth(name = "x.uses", from = Order, to = Part, on_delete = detach, target_ability = Shop::Link)]`; any built-in or `WorthAbilities` ability. Not with `symmetric`, `on_delete = cascade`, an owning or `identifiable` relation, a co-disclosure class at either end, or a policy inheriting through it |
+| `WorthRelation` (identifiable relation) | an edge with a `RelationId`, rewired and edited in place | `#[worth(name = "x.guarantees", from = C, to = A, identifiable)]` on a struct with payload fields |
+| `WorthEntity` partition isolation | entity references stay in the row's own disclosure scope | `partition_isolated` on the entity; `#[worth(cross_partition)]` on a field that may leave it |
 | `WorthProjection` | a typed subset of one entity's fields, read by their aspects alone | `#[worth(of = Account)]`; each field names the entity's field and must have its type |
-| `WorthSchema` principal entity | the program's principals are rows of this table: `register_principal` mints each principal's id in it, and `Draft::place_principal(principal, row)` places a registered principal on a branch under that id, so relations and path rules reach the principal itself (`Draft::insert` of it refuses) | `#[worth(entity = "x.employee", principal)]`; at most one per program, a branch row neither owned nor in a co-disclosure class |
-| `WorthSchema` frozen class | A branch root names an open authored enum field. Commit the state change separately when entering or leaving the frozen state. | `#[worth(entity = "catalog.item", frozen_when(STATE = ItemState::Released))]` with `WorthBinaryValue` on the enum. Inspect `ProgramDecl::of::<Catalog>()?.frozen_members::<Item>()?` for all descendants, outgoing relations and writable incoming links. |
-| `WorthSchema` co-disclosure | rows seen by exactly those who see their owner row, placed in its cluster; no grant names them and their owner never changes | `#[worth(entity = "x.sub_account", disclosed_with = Account)]` with one `EntityRef<Account>` field (or `via = field`) |
+| `WorthEntity` principal entity | the program's principals are rows of this table: `GovernanceTx::set_principal` mints each principal's id in it, and `Draft::place_principal(principal, row)` places a registered principal on a branch under that id, so relations and path rules reach the principal itself (`Draft::insert` of it refuses) | `#[worth(name = "x.employee", principal)]`; at most one per program, a branch row neither owned nor in a co-disclosure class |
+| `WorthEntity` frozen class | A branch root names an open authored enum field. Commit the state change separately when entering or leaving the frozen state. | `#[worth(name = "catalog.item", frozen_when(STATE = ItemState::Released))]` with `WorthBinaryValue` on the enum. Inspect `ProgramDecl::of::<Catalog>()?.frozen_members::<Item>()?` for all descendants, outgoing relations and writable incoming links. |
+| `WorthEntity` co-disclosure | rows seen by exactly those who see their owner row, placed in its cluster; no grant names them and their owner never changes | `#[worth(name = "x.sub_account", disclosed_with = Account)]` with one `EntityRef<Account>` field (or `via = field`) |
 | derived field | a field the commit computes from the row's fields and its owner's (`parent.rate`), never written | `#[worth(derived = "quantize(principal * parent.rate, 2, Rounding::NearestEven)")]` |
-| `FormulaField<T>` | a user-authored formula stored as text, evaluated in the commit | `pub fee: FormulaField<Decimal>`; write with `draft.set_formula`, read with `pin.evaluated` |
+| `FormulaField<T>` | a user-authored formula stored as text, evaluated in the commit | `pub fee: FormulaField<Decimal>`; write with `draft.set(id, field, FormulaField::new(source))`, read with `pin.formula_value` |
 
 **Derived and formula fields.** A derived field's expression and a
 formula's source read required scalar fields of the row by name and, for
@@ -174,7 +183,7 @@ that target, such as a summary emitted for it, declare
 For one named child of the linked owner, declare
 `linked_keyed(Source, Parameter::EXPRESSION)` and call
 `reads.linked_keyed::<Source, _, _, _>(subject, name.as_bytes(), Parameter::EXPRESSION)?`.
-Use the same bytes as `draft.insert_class_child_keyed(workspace, key, row)?`.
+Use the same bytes as `draft.insert_child(workspace, key, row)?`.
 The workspace is the subject's sole `Source` target and the parameter's
 `disclosed_with` owner. A missing link, a workspace outside the subject's
 scope or an absent key returns `None`. Follow references by repeating the
@@ -183,9 +192,11 @@ Review the release before exposing a
 `public_projection`. The [reference rules](primitives.md#stored-references-and-linked-inputs)
 also describe `link`, `weak_ref` and exhaustive relation coverage.
 
-A producer with `subject = E` settles during the commit and always uses
-fresh evaluation. Omit the subject for demand evaluation. Omit `output`
-for a unit result. List the fields that feed the output, for example
+Derive `WorthProducer` with `subject = E` for commit settlement.
+Derive `WorthRecipe` with `question = Q` for demand evaluation.
+Declare the scalar `output` explicitly. A row producer with `emits(...)`
+defaults to a unit result. A check supplies its verdict type through
+`check(pass = P, fail = R)`. List the fields that feed the output, for example
 `reads(Account::{AVAILABLE_CREDIT, CREDIT_LIMIT})`. An unrelated secret field
 on the same row stays outside the disclosure calculation. A secret input
 refuses assembly, and a row writer requires open inputs. Assembly follows
@@ -202,14 +213,14 @@ is a compile error that says which one to add.
 
 | Declaration | Read |
 |---|---|
-| `reads(E::FIELD)` | `reads.field(id, E::FIELD)`, `reads.exists(id)` |
-| `evaluates(E::RULE)` | `reads.evaluated(id, E::RULE)` |
+| `reads(E::FIELD)` | `reads.read_field(id, E::FIELD)` in all callbacks. Only ordinary producers may also call `reads.exists(id)`. Path, pair and pair-detail callbacks read fields of witnesses selected by the host. |
+| `evaluates(E::RULE)` | `reads.formula_value(id, E::RULE)` |
 | `outgoing(R)`, `incoming(R)` | `reads.outgoing::<R>(id)`, `reads.incoming::<R>(id)` |
 | `uses(P)` | `reads.output::<P>(id)` |
 | `probes(I)` | `reads.probe::<I>(owner, &probe)`, `reads.probe_first::<I>(..)` |
 | `names(S)` | `reads.name_of::<S>(id)`, `reads.resolve_name::<S>(..)`, `reads.resolve_side::<S, _>(..)` |
 | `linked(..)`, `linked_keyed(..)` | `reads.linked_field::<R, _, _>(..)`, `linked_through`, `linked_keyed` |
-| `reads_earlier`, `uses_earlier`, `probes_earlier` | `reads.earlier().field(..)`, `.output::<P>(..)`, `.probe::<I>(..)` |
+| `reads_earlier`, `uses_earlier`, `probes_earlier` | `reads.earlier().read_field(..)`, `.output::<P>(..)`, `.probe::<I>(..)` |
 | `departing(E::FIELD)` | `reads.departing::<E>()`, then `row.field(E::FIELD)` |
 | `predecessor(R)` | with `reads(E::FIELD)`, `reads.predecessor_named::<R, E>(..)`; with `probes(I)`, `reads.predecessor::<R, I>(..)` |
 | `disputes(R)`, `reaches(Q)` | `reads.dispute_precedence::<R>(a, b)`, `reads.reaches::<Q>(a, b)` |
@@ -219,14 +230,14 @@ is a compile error that says which one to add.
 For a group or component output, pass its address by reference to
 `reads.output::<P>(&address)` or `reads.earlier().output::<P>(&address)`.
 A recipe can resolve `reads.component_of::<Bundle>(member)?` and pass
-the disclosed address to `reads.produced::<P, _>(&address)` or
+the disclosed address to `reads.output::<P>(&address)` or
 `reads.check::<P>(&address)`. The recipe tracks membership changes even
 when no output exists yet. Declare `uses(P)` for the output.
 
 A recipe can combine `memo(E::FIELD)` with `reductions(R)`. The reduction
 tracks its own key, order and leaf columns. The field list still limits
-direct reads. For an open, unordered signed sum, `draft.reduced::<R>(&group)`
-includes staged edits and accepts the group's full one- to four-column key.
+direct reads. For an open, unordered signed sum, `draft.staged_total::<R>(&group)`
+returns a `SignedTotal` with `count()` and `sum()` after staged edits. It accepts the group's full one- to four-column key.
 
 A helper takes a named set, so it compiles once and cannot read more when
 its caller declares more. The caller includes the set and lends its reads.
@@ -240,7 +251,7 @@ fn in_good_standing(
     reads: &mut ProducerReads<'_, Standing>,
     account: EntityRef<Account>,
 ) -> Result<bool, ProducerStop> {
-    Ok(reads.field(account, Account::AVAILABLE_CREDIT)? >= 0)
+    Ok(reads.read_field(account, Account::AVAILABLE_CREDIT)? >= 0)
 }
 
 // In a producer that declares `includes(Standing)`.
@@ -260,7 +271,7 @@ let total = reads.with_work(|reads, work| {
     let mut total = 0;
     for line in reads.outgoing::<Lines>(order)?.iter() {
         work.charge(1, ChargedBytes::ZERO)?;
-        total += reads.field(*line, Line::AMOUNT)?;
+        total += reads.read_field(*line, Line::AMOUNT)?;
     }
     Ok(total)
 })?;
@@ -283,7 +294,7 @@ as blobs. Both producer and snapshot reads return the declared output type.
 Declare a domain refusal with `refusal = HoldRefusal` on `WorthProducer`.
 Omitting it sets `WorthProducer::Refusal` to the uninhabited `NoRefusal`.
 Derive `Clone, Debug, ProducerRefusal` on the refusal enum, give it a
-`#[worth(namespace = "bank.hold")]`, and give each variant a message such
+`#[worth(name = "bank.hold")]`, and give each variant a message such
 as `#[worth(say = "the hold exceeds the limit by {cents} cents")]` on
 `AboveLimit { cents: u64 }`. The codec stores bounded, reference-free
 evidence. Messages are for display. Implicit tags are zero-based in
@@ -302,7 +313,7 @@ absent or hidden.
 The caller matches on the error:
 
 ```rust,ignore
-match session.act::<PlaceHold, _>(Run::Fresh, account.id(), None, place) {
+match session.act(Run::fresh(account, PlaceHold {}), |draft, _| place(draft)) {
     Err(Error::ProducerRefused(refused)) => match refused.of::<Hold>() {
         Some(reason) => show(reason?),            // HoldRefusal, not text
         None => show_other(refused.producer(), refused.subject()),
@@ -328,7 +339,7 @@ Declare a check with `check(pass = P, fail = R)` in place of `output` and
 ```rust,ignore
 #[derive(WorthProducer)]
 #[worth(
-    producer = "stock.check_count", subject = Room,
+    name = "stock.check_count", subject = Room,
     check(pass = i64, fail = CountReason), reads(Room::{EXPECTED, COUNTED})
 )]
 pub struct CheckCount;
@@ -337,11 +348,11 @@ pub struct CheckCount;
 Ok(Verdict::Refuted(CountReason::Short { by }))
 
 let verdict: CheckVerdict = session.pin()?.check::<CheckCount>(room)?;
-let lot = session.pin()?.check::<CheckLot>(&ByLot::of(room, (7,)))?;
+let lot = session.pin()?.check::<CheckLot>(&worth_query_decl::GroupRef::<ByLot>::new(room, (7,)))?;
 ```
 
 `Verdict::Refuted` and `Verdict::Undecided` save the design beside their
-evidence, which `pin.produced::<CheckCount>(room)?` returns. Return
+evidence, which `pin.output::<CheckCount>(room)?` returns. Return
 `Err(reason.into())` only to refuse the commit. `pin.check` takes the check's
 own entity, group or component subject. Other subjects fail to compile. A verdict
 the reader may not see is `NotRun`. Combine several with
@@ -354,13 +365,13 @@ reuses settled outputs, emitted rows and index postings without running the
 producer. Opening with a different version fails with the schema error
 `incompatible index or derived declarations`.
 
-For an entity with derived fields, `WorthSchema` generates a `New<Entity>`
+For an entity with derived fields, `WorthEntity` generates a `New<Entity>`
 input with just the authored fields, including any formula sources. For
 example, insert a line without writing an amount.
 
 ```rust
-#[derive(WorthSchema)]
-#[worth(entity = "orders.line")]
+#[derive(WorthEntity)]
+#[worth(name = "orders.line")]
 pub struct Line {
     pub quantity: i64,
     pub unit_price_cents: i64,
@@ -380,7 +391,7 @@ implementation is required. Read the row after commit to see
 `amount_cents` equal to 75. Existing `Line` literals still work.
 
 If your application already defines `NewOrder`, declare
-`#[worth(entity = "orders.order", new = "OrderInit")]` on `Order` to
+`#[worth(name = "orders.order", new = "OrderInit")]` on `Order` to
 name its generated input `OrderInit`. The `new` attribute applies only to
 entities with derived fields.
 
@@ -390,15 +401,15 @@ Declare `structural` once. A child inherits the profile through
 `disclosed_with`, even if another crate declares the child.
 
 ```rust
-#[derive(WorthSchema)]
-#[worth(entity = "stock.pick_list", structural)]
+#[derive(WorthEntity)]
+#[worth(name = "stock.pick_list", structural)]
 pub struct PickList {
     pub title: Label<80>,
     pub due: Timestamp,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.pick_line", disclosed_with = PickList, via = list,
+#[derive(WorthEntity)]
+#[worth(name = "stock.pick_line", disclosed_with = PickList, via = list,
         unique(list, title))]
 pub struct PickLine {
     pub list: EntityRef<PickList>,
@@ -422,7 +433,7 @@ A linked producer can read only a field released by its owner with
 targets or emit an `emitted_key` row.
 
 For nested data, derive `WorthBinaryValue` with
-`#[worth(namespace = "stock.weights", structural)]`. Use bounded
+`#[worth(name = "stock.weights", structural)]`. Use bounded
 collections such as `BoundedVec<Option<[CanonicalF64; 2]>, 3>`.
 Decoding checks the bound before allocation and charges the shared
 depth and item budgets. Use finite `CanonicalF64` inside records.
@@ -473,23 +484,22 @@ impl WorthInvariant for ProjectBudget {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "pm.plan", writes(Project, Task, BlockedBy))]
+#[worth(name = "pm.plan", writes(Project, Task, BlockedBy))]
 pub struct Plan {}
 
 #[derive(WorthQuery)]
-#[worth(query = "pm.tasks", from = Task, ability = ReadSensitive, order_by(number))]
+#[worth(name = "pm.tasks", from = Task, ability = ReadSensitive, order_by(number))]
 pub struct Tasks;
 
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "pm.task_selection")]
+#[derive(Clone, WorthBinaryValue, WorthQuestion)]
+#[worth(name = "pm.task_selection")]
 #[repr(u8)]
 pub enum TaskSelection {
     AllVisible = 1,
 }
-impl WorthQuestion for TaskSelection {}
 
-#[derive(WorthProducer)]
-#[worth(producer = "pm.task_count", evaluation = fresh, question = TaskSelection,
+#[derive(WorthRecipe)]
+#[worth(name = "pm.task_count", question = TaskSelection,
         output = u64, reads(Task::NUMBER))]
 pub struct TaskCount;
 
@@ -506,7 +516,7 @@ worth_program! {
     rules: [ProjectBudget, TaskIntegrity],
     actions: [Plan],
     queries: [Tasks],
-    producers: [TaskCount],
+    recipes: [TaskCount],
     branches: [Release],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -522,7 +532,7 @@ fn count_tasks(
 ```
 
 Install `count_tasks` once on each builder that opens `Planner`. A reader
-can then call `pin.ask::<TaskCount>(&TaskSelection::AllVisible)?`.
+can then call `pin.with_job(|job| job.ask::<TaskCount>(&TaskSelection::AllVisible))?`.
 
 **Programs across crates.** Give each domain a part, an installer and a
 small read handle. In the [three-crate example](../courts/composed-program-court/tests/suite.rs),
@@ -560,7 +570,7 @@ through the pin.
 
 ```rust
 #[derive(WorthProducer)]
-#[worth(producer = "cad.clearance", subject = Seat, output = i64,
+#[worth(name = "cad.clearance", subject = Seat, output = i64,
         reads(Seat::{BODY, BORE}), uses(Diameter))]
 pub struct Clearance;
 
@@ -568,7 +578,7 @@ worth_part! {
     pub struct AssemblyPart;
     uses: [ModelPart],
     entities: [Seat],
-    producers: [Clearance, Quote],
+    producers: [Clearance], recipes: [Quote],
 }
 
 pub fn install_assembly(builder: PartBuilder<AssemblyPart>) -> PartBuilder<AssemblyPart> {
@@ -589,7 +599,7 @@ impl AssemblyRead {
     }
 
     pub fn clearance(&self, seat: EntityRef<Seat>) -> Result<Option<i64>, Error> {
-        self.at.produced::<Clearance>(seat)
+        self.at.output::<Clearance>(seat)
     }
 }
 ```
@@ -644,8 +654,8 @@ and program-wide names and nonce spaces in the app.
   `Error::Invariant`.
 - A rule may read along relations. `FOLLOWS` lists each relation it
   reads, and `check` reads a row's neighbours one hop away through
-  `row.targets::<R>()` (rows of `R::To`, for `R::From = Entity`) or
-  `row.sources::<R>()` (rows of `R::From`, for `R::To = Entity`).
+  `row.reached(worth_query_decl::FollowPath::targets::<R>())` (rows of `R::To`, for `R::From = Entity`) or
+  `row.reached(worth_query_decl::FollowPath::sources::<R>())` (rows of `R::From`, for `R::To = Entity`).
   Following a relation the wrong way, or reading a neighbour as another
   entity, does not compile; reading a relation the rule does not list is
   refused at run time.
@@ -673,8 +683,8 @@ and program-wide names and nonce spaces in the app.
   tighter `DecodeBudget::new(bytes, depth, items)` where you can.
 
 ```rust
-#[derive(WorthSchema)]
-#[worth(relation = "pm.blocked_by", from = Task, to = Task)]
+#[derive(WorthRelation)]
+#[worth(name = "pm.blocked_by", from = Task, to = Task)]
 pub struct BlockedBy;
 
 /// No done task waits on a task that is not done.
@@ -683,7 +693,7 @@ pub struct TaskIntegrity;
 impl WorthInvariant for TaskIntegrity {
     const NAME: &'static str = "pm.task_integrity";
     type Entity = Task;
-    const FOLLOWS: &'static [Follow<Task>] = &[Follow::targets::<BlockedBy>()];
+    const FOLLOWS: &'static [Follow<Task>] = &[worth_query_decl::FollowPath::targets::<BlockedBy>().follow()];
 
     fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
         Scope::row(changed.entity())
@@ -691,7 +701,7 @@ impl WorthInvariant for TaskIntegrity {
 
     fn check(_: &Scope<Task>, tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
         for task in tasks.iter() {
-            let blockers = task.targets::<BlockedBy>()?;
+            let blockers = task.reached(worth_query_decl::FollowPath::targets::<BlockedBy>())?;
             if task.get(Task::DONE)? && blockers.any(|b| Ok(!b.get(Task::DONE)?))? {
                 return Err(Violation::new("a done task has an open blocker"));
             }
@@ -797,7 +807,7 @@ rule declares, not the closure or function that decides it.
   No schedule may fire it.
 
 **Volatile observations.** Derive `WorthObservedChannel` on a binary payload,
-add `#[worth(observed = "cell.health", max_entries = 16384, max_bytes = 64,
+add `#[worth(name = "cell.health", max_entries = 16384, max_bytes = 64,
 stale_after_micros = 15000000)]`, and list the type in `observed: [Health]`
 in `worth_program!`. The byte limit includes the eight-byte column tag.
 A worker with branch entry calls `session.report(sequence, health)?` for
@@ -852,10 +862,8 @@ other crate can name `Whole` or say that `Store` fronts another program.
 
 ```rust
 use std::sync::Arc;
-use worth_query_host::{
-    Ability, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
-    RamMedia, Rights, ScopeKey, Timestamp, MAIN,
-};
+use worth_query_decl::{Ability, Rights, ScopeKey, Timestamp};
+use worth_query_host::{grant_named, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, SnapshotRead, MAIN};
 
 let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
 let config = HomeConfig::new(HomeId::from_bytes([7; 16]), clock, CursorKey::new([7; 32]));
@@ -863,22 +871,21 @@ let (home, _report) = Home::<Planner>::builder(RamMedia::new(&RamDisk::new()), c
     .recipe::<TaskCount>(count_tasks)
     .open()?;
 
-let governance = home.governance();
-let ada = governance.register_principal(b"ada")?;
+let (ada, _) = home.govern(|tx| tx.set_principal(b"ada", true))?;
 // Rights on rows: granted on a disclosure scope (or a single entity).
 let data = Rights::of(&[Ability::Read, Ability::ReadSensitive, Ability::Write]);
-governance.grant(&Grant::allow(governance.grant_id(b"ada"), ada, data,
-    GrantTarget::Scope(ScopeKey::DEFAULT)))?;
+home.govern(|tx| tx.grant(&Grant::allow(grant_named(b"ada"), ada, data,
+    GrantTarget::Scope(ScopeKey::DEFAULT))))?;
 // Rights on the branch: the data abilities again, plus lifecycle rights.
 let branch = Rights::of(&[Ability::Read, Ability::ReadSensitive, Ability::Write,
     Ability::Enter, Ability::Commit, Ability::Fork, Ability::Merge]);
-governance.grant(&Grant::allow(governance.grant_id(b"ada@main"), ada, branch,
-    GrantTarget::Branch(MAIN)))?;
+home.govern(|tx| tx.grant(&Grant::allow(grant_named(b"ada@main"), ada, branch,
+    GrantTarget::Branch(MAIN))))?;
 
 let session = home.session(ada)?;
 ```
 
-`governance.find_principal(b"ada")` returns the principal a key names and
+`home.governance().find_principal(b"ada")` returns the principal a key names and
 its `PrincipalStatus` (`Active`, `Suspended` or `Unknown`) without
 registering or reactivating it. Only the home's owner can enumerate grants.
 Use `home.govern_read` to inspect several facts on one snapshot, without a
@@ -927,7 +934,7 @@ check the current holder, generation, term and release flag and compare
 `home.clock()?` with `expires_at` before use. Equality means expired.
 `home.next_lease_expiry()?` supplies the next wake for the Home owner.
 
-**Self-service governance.** `session.governance()` changes grants and
+**Self-service governance.** `Session` changes grants and
 memberships on the session principal's own authority, each change one
 home transaction requiring a session on `MAIN`, judged as it
 begins and again as it commits. Grants and memberships reach every branch,
@@ -980,7 +987,8 @@ the builder. A drive application can enroll its owner on creation and look
 up that same principal on reopen.
 
 ```rust
-use worth_query_host::{Ability, DirectoryMode, GrantTarget, Home, PrincipalStatus, Rights, ScopeKey, MAIN};
+use worth_query_decl::{Ability, Rights, ScopeKey};
+use worth_query_host::{DirectoryMode, GrantTarget, Home, PrincipalStatus, MAIN};
 
 let grants = [
     (GrantTarget::Scope(ScopeKey::DEFAULT), Rights::of(&[Ability::Read, Ability::Write])),
@@ -1009,8 +1017,8 @@ all its artifacts. A successful reopen runs normal recovery and advances
 the epoch.
 
 For inspection alongside a writer, use
-`Home::<Drive>::open_read_only(&path, config)?.inspect(owner)?`. With registered
-producers or rules, call `open_read_only()` on the `ExistingOnly` builder.
+`Home::<Drive>::directory(&path, DirectoryMode::ExistingOnly, config).open_read_only()?.inspect(owner)?`.
+Register producers and rules on the builder before calling `open_read_only()`.
 The returned `IsolatedHome` exposes governed snapshots without sessions,
 actions, checkpointing or a memo writer. It creates and writes no file.
 Use `snapshot.can(principal, branch, ability, target)?` to check a permission
@@ -1132,8 +1140,10 @@ qualified migration. Standalone opens refuse cluster voter media. Preserve
 the original voter media and identity together. A backup cannot replace
 lost vote state.
 
-**Configuration.** `HomeConfig::desktop_default` and `server_default` choose
-production clocks and budgets. Both presets and `HomeConfig::new` use the
+**Configuration.** Start with `HomeConfig::new(identity, clock, cursor_key)`.
+Supply a clock explicitly. The desktop execution profile leaves queries and
+live evaluations at the caller's allowance. The server profile caps each at
+the default job budget. Both use the
 parallelism available to the process, falling back to one worker if the host
 cannot report it. Override the policy with `.workers(ExecutionRequestPolicy::Automatic(n))`
 or use `.workers(ExecutionRequestPolicy::Serial)` for single-threaded replay.
@@ -1147,13 +1157,19 @@ and Home work retries. `HomeConfig::maintenance` takes a `MaintenancePolicy`
 for cadence, continuation delay, sweep limits and wall-clock upload custody.
 `HomeConfig::replica_routing` takes a `ReplicaRoutingPolicy` for concurrent
 row requests, grant lifetime and response wait. Configure replication
-checkpoint cadence separately with `HomeConfig::replica`.
+checkpoint cadence separately with `StoragePolicy::replica`.
 
-Use `HomeConfig::from_store(storage, clock, cursor)` to carry a complete
-`StoreConfig` into a home, including segment sizes, blob batching,
-compaction and staging leases. The last call to `storage_budget` or
-`cache_pool` selects the budget for both pages and WAL. Use
-`StoreConfig::with_batching` with `BatchingPolicy::with_admission` for
+```rust
+let config = HomeConfig::new(identity, clock, cursor_key)
+    .execution(ExecutionProfile { managed_jobs: budget, ..ExecutionProfile::server() })
+    .storage(StoragePolicy { cache: StorageCache::Shared(pool), ..StoragePolicy::default() })
+    .delivery(DeliveryPolicy::server());
+```
+
+`StoragePolicy` sets segment sizes, blob batching, compaction and staging
+leases. Select `StorageCache::Private(envelope)` for a private budget or
+`StorageCache::Shared(pool)` to share a pool and its envelope across homes.
+Set `batching` with `BatchingPolicy::with_admission` for
 publication and `with_cohort` for WAL group commit. To replicate a large
 checkpoint, set `ReplicaConfig::with_recovery_limits` on both peers.
 The arguments bound inventory entries, physical bytes and logical bytes.
@@ -1189,7 +1205,7 @@ over allow grants. Groups are managed with `add_member` and `remove_member`.
 use worth_query_host::Run;
 
 let ((alpha, beta, task), _committed) = session
-    .act::<Plan, _>(Run::Fresh, ada, None, |draft| {
+    .act(Run::fresh(ada, Plan {}), |draft, _| {
         let alpha = draft.insert(Project { name: BoundedString::new("alpha")? })?;
         let beta = draft.insert(Project { name: BoundedString::new("beta")? })?;
         let task = draft.insert_owned(alpha, Task {
@@ -1205,20 +1221,21 @@ let ((alpha, beta, task), _committed) = session
 
 // Move the task under another project: authorized on the task and both
 // parents, checked against `ProjectBudget` under `beta`, in one commit.
-session.act::<Plan, _>(Run::Fresh, ada, None, |draft| draft.reparent(task, beta))?
+session.act(Run::fresh(ada, Plan {}), |draft, _| draft.reparent(task, beta))?
     .executed()?;
 ```
 
-**Arguments.** `act::<A, _>(run, subject, proof, write)` takes:
+**Action input and retries.** `session.act(Run::fresh(subject, input), write)`
+passes the draft and a shared reference to the typed input to `write`. The
+subject can be an entity reference or an entity ID. Each attempt needs
+`Enter` and `Commit`. Attach a step-up proof with `.with_proof(&proof)`.
 
-- `run`: `Run::Fresh` commits on every call. `Run::Keyed { key: RunKey,
-  request }` commits at most once for that key on the branch. Every attempt
-  needs `Enter` and `Commit` on the branch. A retry with the same principal,
-  action, subject and request digest returns `Acted::Replayed` with the original
-  receipt. Changing any of them returns `Acted::Conflict`. Build keys with
-  `RunKey::uuid_v7`, `RunKey::windowed` or `RunKey::unbounded`.
-- `subject`: the entity the action is about.
-- `proof`: the `FreshAuthProof` that `fresh_auth` actions require.
+A fresh call commits anew. Attach `.with_request_key(key)` to a fresh or
+approved run to commit at most once per branch key. Build the key with
+`RunKey::uuid_v7`, `RunKey::windowed` or `RunKey::unbounded`. Bind any
+additional callback inputs with `key.with_request(digest)`. A matching
+retry returns `Acted::Replayed` with the original receipt. A different
+principal, action, subject or request returns `Acted::Conflict`.
 
 **Write what the reader reviewed.** Actions default to `basis = latest`.
 For an edit that requires the exact revision a reader saw, declare
@@ -1226,7 +1243,7 @@ For an edit that requires the exact revision a reader saw, declare
 
 ```rust
 #[derive(WorthAction)]
-#[worth(action = "planner.approve_cost", writes(Task), basis = reviewed)]
+#[worth(name = "planner.approve_cost", writes(Task), basis = reviewed)]
 pub struct ApproveCost {}
 
 let shown = session.durable_shown()?;
@@ -1280,20 +1297,19 @@ const TWO: QuorumExpr = QuorumExpr::AtLeast {
     distinct_from_authors: true,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "qms.release_basis")]
+#[derive(WorthEntity)]
+#[worth(name = "qms.release_basis")]
 pub struct ReleaseBasis {
     pub revision: i64,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "qms.release_case", version = 1, evaluation = fresh,
-        required, reads(Eco::REVISION), case = ReleaseBasis)]
+#[derive(WorthApprovalCase)]
+#[worth(name = "qms.release_case", version = 1, reads(Eco::REVISION), subject = Eco, output = ReleaseBasis)]
 pub struct ReleaseCaseOf;
 
 #[derive(WorthAction, Clone, Copy)]
-#[worth(action(name = "qms.release", version = 2, writes(Eco),
-               quorum = TWO, approves = ReleaseCaseOf))]
+#[worth(name = "qms.release", version = 2, writes(Eco),
+               quorum = TWO, approves = ReleaseCaseOf)]
 pub struct ReleaseEco {
     pub revision: i64,
 }
@@ -1308,9 +1324,9 @@ let (home, _) = Home::<Qms>::builder(media, config)
 
 let session = home.session(author)?;
 let input = ReleaseEco { revision: 7 };
-let plan: ActionPlan<ReleaseEco> = session.preview_action(eco.id(), input)?;
+let plan: ActionPlan<ReleaseEco> = session.plan_action(eco, input)?;
 for reviewer in [&qa_one, &qa_two] {
-    match reviewer.branches().approve(plan.proposal())?.outcome {
+    match reviewer.approve(&plan)?.outcome() {
         ApprovalOutcome::Recorded => unreachable!("branch vote"),
         ApprovalOutcome::Counted => show_counted(),
         ApprovalOutcome::AlreadyCounted => show_duplicate(),
@@ -1319,7 +1335,7 @@ for reviewer in [&qa_one, &qa_two] {
 }
 let readiness = session.approval_readiness(plan.proposal())?;
 if readiness.approvals.iter().all(|(_, progress)| progress.met()) {
-    session.act_approved(Run::Fresh, &plan, None, |draft, approved| {
+    session.act(Run::approved(&plan), |draft, approved| {
         draft.set(eco, Eco::RELEASED, approved.revision)
     })?.executed()?;
 }
@@ -1349,10 +1365,10 @@ const RELEASE: QuorumExpr = QuorumExpr::AllDistinct(&[
 const TEAMS: QuorumExpr = QuorumExpr::BranchGroups { distinct_signers: true, distinct_from_authors: true };
 
 let one = NonZeroU8::MIN;
-governance.add_approval_group(MAIN, quality, one)?;   // no groups: unmet
-governance.add_approval_group(MAIN, structural, one)?;
+home.govern(|tx| tx.add_approval_group(MAIN, quality, one))?;   // no groups: unmet
+home.govern(|tx| tx.add_approval_group(MAIN, structural, one))?;
 assert_eq!(home.govern_read(|g| g.approval_groups(MAIN))?.len(), 2);
-governance.remove_approval_group(MAIN, structural)?;
+home.govern(|tx| tx.remove_approval_group(MAIN, structural))?;
 ```
 
 Each edit reads the installed groups in its own commit and changes only the
@@ -1380,7 +1396,7 @@ whatever the steward may enter. It refuses a steward without `Protect` on
 the branches its reader may enter, so it is no governance summary.
 
 One person can author under an old identity and vote under a new one.
-`governance.link_principals(old, new)` records that both identities are
+`home.govern(|tx| tx.link_principals(old, new))` records that both identities are
 the same author. Links are transitive and permanent. They only affect author
 separation, and no grants or standing move. Once linked, a vote by any
 linked identity on a subject that another linked identity authored returns
@@ -1411,12 +1427,12 @@ When accounts are visible, an unmet author-separation rule can report
 `Fail` with `HistoryBoundExceeded` or `AuthorsUnknown`. Execution checks
 the complete quorum and current rights again. To allow an audited bypass,
 add `bypassable_by = Role::Override` to the declaration. Every execution
-of a quorum action goes through `act_approved`.
+of a quorum action goes through `session.act(Run::approved(&plan), ...)`.
 
 **Approving a typed case.** The action declares its case producer directly.
 Register its implementation with `approval_case::<ReleaseEco>` at every
-open. The producer needs `required`, `evaluation = fresh`, a nonempty
-`reads(...)` declaration and a `case` row derived with `WorthSchema`.
+open. Derive `WorthApprovalCase` with an explicit `subject`, an `output`
+row derived with `WorthEntity` and a nonempty `reads(...)` declaration.
 Use the callback's confined reader to read and return the projection.
 The host evaluates it anew for each preview, vote, readiness check and
 execution attempt. A change to the action, input, subject, producer name
@@ -1436,22 +1452,22 @@ and checks standing again at seal. A retired or undisclosed answer
 cannot authorize the action, even when the input returns to its old value.
 `plan.deadline()` includes the earliest case or answer validity limit.
 Use `branch_quorum = TEAM` for an action reviewed against a branch
-contribution through `preview_branch_action` or a signed merge. A case
+contribution through `plan_branch_action` or a signed merge. A case
 quorum cannot authorize publication of a branch.
 
 **`Draft` methods.**
 
-- rows: `insert`, `insert_keyed`, `insert_class_child_keyed`, `insert_owned`, `reparent`, `move_scope`, `put`, `set`, `clear`, `add`
+- rows: `insert`, `insert_keyed`, `insert_child`, `insert_owned`, `reparent`, `move_scope`, `put`, `set`, `clear`, `add`
   (for `Counter`), `delete`;
-- `draft.row(id)?` requires the full row and `draft.get(id)?` returns an
+- `draft.row(id)?` requires the full row and `draft.get_row(id)?` returns an
   optional full row. Both see the attempt's own writes. A withheld field
-  refuses either read with `Error::Withheld`. Use `draft.field(id, field)?`
+  refuses either read with `Error::Withheld`. Use `draft.read_field(id, field)?`
   to read just one field.
 - relations: `relate`, `unrelate`; for an identifiable relation, whose
   edges follow their rows (`relate` and `unrelate` refuse it),
   `relate_identified` (returns its `RelationId`), `rewire`, `set_payload`,
   `clear_payload`, `unrelate_identified` and `edge`;
-- aspects and records: `attach`, `detach`, `put_record` (permanent records), `write_expiring_record` (records declared `#[worth(record = "..", expiring)]`), `scan_records`, `scan_records_at`, `delete_record`;
+- aspects and records: `attach`, `detach`, `put_record` (permanent records), `write_expiring_record` (records declared `#[worth(name = "..", expiring)]`), `scan_records`, `scan_records_at`, `delete_record`;
 - home rows: `insert_home`, `put_home`, `delete_home`;
 - preconditions: `expect_stamp`, `expect_field` (the whole field: every
   member of a set);
@@ -1460,7 +1476,7 @@ quorum cannot authorize publication of a branch.
 - commit metadata: `summary(..)`, `in_scope(..)`.
 
 **Rows shared by several owners.** Declare a branch entity with
-`#[worth(entity = "design.chunk", witnessed)]` and include it in the action's
+`#[worth(name = "design.chunk", witnessed)]` and include it in the action's
 `writes`. Run the action on the case row. For a chunk with an optional blob,
 publish the fields and attachment in that action.
 
@@ -1506,7 +1522,7 @@ three families are disjoint. Within a family, distinct inputs can collide
 in the 62-bit hash. Account for that risk when designing access boundaries.
 
 **Keyed children.** For a row disclosed with an owner, use
-`draft.insert_class_child_keyed(owner, b"param/w", row)?`. Its reference
+`draft.insert_child(owner, b"param/w", row)?`. Its reference
 field must point to that owner. The owner ID takes the place of a scope in
 the key, so a scope move preserves the handle and a replacement owner gets
 distinct children.
@@ -1533,7 +1549,7 @@ account, including a label assigned earlier in the same batch.
 draft.edit_ordered(
     &copies,
     |view, &(from, to)| {
-        let label = view.field(from, Account::LABEL)?.ok_or(Error::NotFound(from.id()))?;
+        let label = view.read_field(from, Account::LABEL)?.ok_or(Error::NotFound(from.id()))?;
         Ok((to, label))
     },
     |stage, (to, label)| stage.set(to, Account::LABEL, label),
@@ -1541,7 +1557,7 @@ draft.edit_ordered(
 ```
 
 **Keep a worker with its screen.** Implement `DisplayProducer` on a registered
-fresh `WorthProducer`. Set `Program` and `Subject` to the screen's program and
+`WorthRecipe` with `question = EntityRef<E>`. Set `Program` and `Subject` to the screen's program and
 entity type. Implement `read` using its `Confined` reader and typed subject.
 Its `Output` must contain every input the worker needs. Set `Answer` to the
 type the worker returns. Keep one `DisplayQuestion` for each independent
@@ -1573,7 +1589,7 @@ withdrawal, or before explicitly retrying a failed launch.
 For bounded work on a held pin, use `shown.pin().compute_job(budget, stop)?`.
 Use `session.compute_job(budget, stop)?` for the current head.
 Run `job.run(|ctx| ..)`, mapping with `ctx.work().map_ordered(..)`. The home
-narrows the budget to `HomeConfig::max_job_budget`, and a run that passed
+narrows the budget to `ExecutionProfile::managed_jobs`, and a run that passed
 its budget or was cancelled refuses even if the callback carried on.
 Set `ExecutionProfile::merge_reviews` to bound each merge preview, review
 and readiness check.
@@ -1603,7 +1619,7 @@ external effects. Only the serial stage can write. It supports `set`,
 action's declared writes. Attachments and effects stay outside the batch.
 
 When coordinates repeat across floors, declare
-`#[worth(index = "map.rooms", on = Room, spatial(floor; area))]` on a
+`#[worth(name = "map.rooms", on = Room, spatial(floor; area))]` on a
 `WorthMultikeyIndex`. For a `u64` floor and a `SpatialBox<3>` region, use
 `pin.probe::<Rooms>(&IndexProbe::overlapping_in(2_u64, region)?)?`.
 The partition field must support equality and WORTH's ordered key encoding.
@@ -1614,7 +1630,7 @@ Register a query in the program's `queries` list to follow one window.
 
 ```rust
 #[derive(WorthQuery)]
-#[worth(query = "map.rooms_in_view", from = Room, public)]
+#[worth(name = "map.rooms_in_view", from = Room, public)]
 pub struct RoomsInView {
     #[worth(on = Room::FLOOR, cmp = Eq)]
     pub floor: u64,
@@ -1700,8 +1716,8 @@ scanning the track. For `ordered(start, label)` and `interval(start, end)`
 the callback can use the following reads.
 
 ```rust,ignore
-let track = reads.field(id, Marker::TRACK)?;
-let time = reads.field(id, Marker::TIME)?;
+let track = reads.read_field(id, Marker::TRACK)?;
+let time = reads.read_field(id, Marker::TIME)?;
 let left = IndexProbe::pred([Value::Int(time), Value::UInt(0)]);
 let right = IndexProbe::succ([Value::Int(time), Value::UInt(u64::MAX)]);
 let before = reads.probe::<Starts>(track, &left)?;
@@ -1793,7 +1809,7 @@ budget. For example, a stockroom can follow both kinds of precedence.
 
 ```rust,ignore
 #[derive(WorthReach)]
-#[worth(reach = "stock.pick_order", over = PickTask,
+#[worth(name = "stock.pick_order", over = PickTask,
         along(AuthoredBefore, AisleBefore), rows = 4096, edges = 16384)]
 pub struct PickOrder;
 
@@ -1830,7 +1846,7 @@ spatial index on the emitted rows, including its own rank.
 
 ```rust,ignore
 #[derive(WorthProducer)]
-#[worth(producer = "drawing.mesh", subject = Booking, output = u64,
+#[worth(name = "drawing.mesh", subject = Booking, output = u64,
         reads(Booking::{AREA, TRACK}), probes(Areas),
         rank = Booking::POSITION, owner = Booking::TRACK)]
 pub struct Mesh;
@@ -1917,7 +1933,7 @@ offset, then return the resolved coordinate as an `i64`.
 
 ```rust,ignore
 #[derive(WorthProducer)]
-#[worth(producer = "schedule.occupy", subject = Booking, output = u64,
+#[worth(name = "schedule.occupy", subject = Booking, output = u64,
         uses(ResolveOffset), reads(Booking::AREA), rank = Booking::POSITION,
         owner = Booking::TRACK, footprint = ResolveOffset)]
 pub struct Occupy;
@@ -2027,7 +2043,7 @@ one nominal input and declare `shares(Closed)` on each writer.
 
 ```rust,ignore
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "ledger.closed")]
+#[worth(name = "ledger.closed")]
 pub struct Closed {
     basis: u64,
     entries: Vec<(u64, u64)>,
@@ -2080,22 +2096,22 @@ with at least one line. Name the group as the producer's `subject`.
 
 ```rust,ignore
 #[derive(WorthGroup)]
-#[worth(group = "stock.pick_wave", groups(PickLine by (PickLine::CARRIER, PickLine::CUTOFF)))]
+#[worth(name = "stock.pick_wave", groups(PickLine by (PickLine::CARRIER, PickLine::CUTOFF)))]
 pub struct Wave;
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.units", subject = Wave, reads(PickLine::UNITS), output = u64)]
+#[worth(name = "stock.units", subject = Wave, reads(PickLine::UNITS), output = u64)]
 pub struct Units;
 
 let builder = builder.produce::<Units>(|reads, wave| {
     let mut units = 0;
     for line in reads.members(&wave)? {
-        units += reads.field(line, PickLine::UNITS)?;
+        units += reads.read_field(line, PickLine::UNITS)?;
     }
     Ok(units)
 });
 
-let units = pin.produced::<Units>(&Wave::of(order, (carrier, cutoff)))?;
+let units = pin.output::<Units>(&worth_query_decl::GroupRef::<Wave>::new(order, (carrier, cutoff)))?;
 ```
 
 Declare `Units` among the program's producers and register it with the
@@ -2129,18 +2145,18 @@ partition, regardless of its authored direction.
 
 ```rust,ignore
 #[derive(WorthComponents)]
-#[worth(components = "stock.zone", of = Bin, joined_by(TransferLane))]
+#[worth(name = "stock.zone", of = Bin, joined_by(TransferLane))]
 pub struct Zone;
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.cover", subject = Zone, output = u64)]
+#[worth(name = "stock.cover", subject = Zone, output = u64)]
 pub struct ZoneCover;
 
 let builder = builder.produce::<ZoneCover>(|reads, zone| {
     Ok(reads.members(&zone)?.len() as u64)
 });
 if let Some(zone) = pin.component_of::<Zone>(bin)? {
-    let cover = pin.produced::<ZoneCover>(&zone)?;
+    let cover = pin.output::<ZoneCover>(&zone)?;
 }
 ```
 
@@ -2157,7 +2173,7 @@ both endpoints and the participation flag must all be open. For example,
 
 ```rust,ignore
 #[derive(WorthComponents)]
-#[worth(components = "stock.island", of = Bin, prescribed = Bin::GROUNDED,
+#[worth(name = "stock.island", of = Bin, prescribed = Bin::GROUNDED,
         joined_by(TransferLane, Mount(Mount::A, Mount::B, Mount::ACTIVE)))]
 pub struct Island;
 ```
@@ -2177,11 +2193,11 @@ ordinal private to a tile, a bucket lives with its disclosure owner.
 
 ```rust,ignore
 #[derive(Clone, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
-#[worth(key = "plan.bucket_number", version = 1, life = owner)]
+#[worth(name = "plan.bucket_number", version = 1, life = owner)]
 pub struct BucketNumber(pub u64);
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.bucket", disclosed_with = Track, via = track, local_key = BucketNumber)]
+#[derive(WorthEntity)]
+#[worth(name = "plan.bucket", disclosed_with = Track, via = track, local_key = BucketNumber)]
 pub struct Bucket {
     pub track: EntityRef<Track>,
     pub time: i64,
@@ -2239,8 +2255,8 @@ piece and every withdrawal, including a change to an empty range.
 builder
     .produce_rows::<Cut>(cut)
     .produce_rows::<Fill>(|reads, tile, rows| {
-        let track = reads.field(tile, Tile::TRACK)?;
-        let time = reads.field(tile, Tile::START)?;
+        let track = reads.read_field(tile, Tile::TRACK)?;
+        let time = reads.read_field(tile, Tile::START)?;
         let at = IndexProbe::Stab(Value::Int(time));
         let pieces = reads.probe::<PieceWindows>(track, &at)?;
         rows.put(BucketNumber(0), NewBucket { time, pieces: pieces.len() as u64 })?;
@@ -2303,10 +2319,9 @@ edit's derived outputs first without settling them twice, prepare it and
 publish that same settlement:
 
 ```rust
-let prepared = session.prepare_preview::<EditPart, _, _>(
-    run, part.id(), None,
-    |draft| draft.set(part, Part::DEPTH, depth),
-    |_, head| head.produced::<Mesh>(part),
+let prepared = session.prepare_preview(
+    Run::fresh(part, EditPart {}).with_request_key(key), |draft, _| draft.set(part, Part::DEPTH, depth),
+    |_, head| head.output::<Mesh>(part),
 )?;
 let acted = match prepared {
     PreparedPreview::Settled(mesh, staged) => {
@@ -2324,7 +2339,7 @@ now be refused. `publish_preview` never rebases: if the head, authority or
 policy moved it refuses, usually with `Error::HeadMoved`, and the key stays
 unused, so prepare again under the same key. While a keyed preview is staged,
 other runs of its key in the home answer `InFlight`. Dropping it frees the
-key. With `Run::Fresh`, `prepared.settled()?` gives the pair directly.
+key. Without a request key, `prepared.settled()?` gives the pair directly.
 
 **Outcomes.** Besides `Executed` and `Replayed`, `Acted` reports keyed-run
 `InFlight` and `Conflict`. It reports `Indeterminate` when a commit reached
@@ -2350,8 +2365,8 @@ Declare one `#[worth(valid_until)]` field on a branch entity. Its type is
 `Timestamp` or `Option<Timestamp>`. An absent optional value has no deadline.
 
 ```rust
-#[derive(WorthSchema)]
-#[worth(entity = "orders.quote")]
+#[derive(WorthEntity)]
+#[worth(name = "orders.quote")]
 pub struct Quote {
     pub price: u64,
     #[worth(valid_until)]
@@ -2384,16 +2399,16 @@ declare a numbered side.
 
 ```rust
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "lot.roles")]
+#[worth(name = "lot.roles")]
 #[repr(u16)]
 pub enum Role { Side = 7 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthNameDiscriminator)]
-#[worth(namespace = "lot.ordinal", role = Role)]
+#[worth(name = "lot.ordinal", role = Role)]
 pub struct Ordinal { pub index: u128 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "lot.names", entity = Parcel, role = Role, split(Side = Ordinal))]
+#[worth(name = "lot.names", entity = Parcel, role = Role, split(Side = Ordinal))]
 pub struct Names;
 ```
 
@@ -2420,8 +2435,8 @@ disclosure class can store a pick on another member of its class. Give
 each field its own standing and a policy for loss of the exact holder.
 
 ```rust
-#[derive(WorthSchema)]
-#[worth(entity = "lot.datum", disclosed_with = Plan)]
+#[derive(WorthEntity)]
+#[worth(name = "lot.datum", disclosed_with = Plan)]
 pub struct Datum {
     pub plan: EntityRef<Plan>,
     #[worth(on_broken = ask, standing = state)]
@@ -2430,7 +2445,7 @@ pub struct Datum {
 }
 
 #[derive(WorthReferenceGate)]
-#[worth(gate = "release.references")]
+#[worth(name = "release.references")]
 pub struct ReleaseReferences;
 
 let target = draft.named::<Names>(parcel)?;
@@ -2592,12 +2607,12 @@ it with `drawing: None` and attach in the same action, or attach to an
 existing row. Give the action write access to that field.
 
 ```rust
-let mut upload = session.blobs().writer()?;
+let mut upload = session.blob_writer()?;
 upload.push(bytes)?;
 upload.flush()?;
 let durable = upload.durable_len();
 let staged = upload.commit()?;
-let outcome = session.act::<Edit, _>(run, vault.id(), None, |draft| {
+let outcome = session.act(Run::fresh(vault, Edit {}).with_request_key(key), |draft, _| {
     draft.attach_blob(vault, Vault::DRAWING, staged)
 })?;
 ```
@@ -2605,12 +2620,12 @@ let outcome = session.act::<Edit, _>(run, vault.id(), None, |draft| {
 For a resumable transfer, save `upload.lease()` with `encode_column`
 before dropping the writer. Acknowledge only `durable_len()` after a
 successful flush. Inspect a parked upload with
-`session.blobs().upload_offset(id)?`. Resume with
-`session.blobs().resume(id)?` and send from the returned writer's durable
+`session.upload_offset(id)?`. Resume with
+`session.resume_upload(id)?` and send from the returned writer's durable
 offset, including any short tail. The offset may have advanced since the
 inspection.
 Completion leaves the ticket available to its principal until attachment,
-`session.blobs().abort_staged(id)?` or expiry. Retry a keyed action with
+`session.abort_staged(id)?` or expiry. Retry a keyed action with
 the same key and request digest.
 
 A named branch or preview can stage and attach its principal's uploads.
@@ -2619,11 +2634,11 @@ the edit is undone. The branch still cannot dispatch external effects.
 
 If you selected the row with `pin.view(vault)?`, use
 `pin.open_blob(vault, Vault::DRAWING)?` to read that revision even after
-another edit. For the current head, use `session.blobs().open(vault, Vault::DRAWING)?`.
+another edit. For the current head, use `session.open_blob(vault, Vault::DRAWING)?`.
 Both check disclosure at open time. An empty slot returns `None`. A reader
 keeps its bytes available after the pin drops, so drop it when done.
 For maintenance, pass only the deletion limits to
-`home.storage().reclaim_within_budget(limits)?`. Durable memo entries have
+`home.reclaim_within_budget(limits)?`. Durable memo entries have
 [their own retirement](memoization.md#retiring-durable-entries), which
 releases the blobs of their outputs. A running worker does both.
 
@@ -2722,7 +2737,7 @@ Names that collide after normalization also fail. These checks run before
 any output is written.
 
 Commit `.worth-client-manifest.json` alongside generated files. It records
-a domain-separated SHA-256 digest from `worth_query_host::Derivation` for each file.
+a domain-separated SHA-256 digest from `worth_query_decl::Derivation` for each file.
 Verification compares actual bytes and reports missing, changed and retired paths.
 Sync preserves unchanged mtimes, replaces each changed file by a sibling
 rename, removes only retired manifest entries and publishes the manifest
@@ -2960,7 +2975,7 @@ snapshot for each command. Pass the stored refresh secret and the expected
 audience from application configuration.
 
 ```rust
-let snapshot = Home::<Identity>::open_read_only(identity_path, config)?;
+let snapshot = Home::<Identity>::directory(identity_path, DirectoryMode::ExistingOnly, config).open_read_only()?;
 let reader = IsolatedIdentityHome::new(snapshot);
 let secret = RefreshTokenSecret::from_wire(&stored_refresh)?;
 let claims = reader.authenticate_refresh(&secret, audience)?;
@@ -3120,14 +3135,14 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 ```
 
 - **Full rows.** As on a draft, `pin.row(id)?` requires the row and
-  `pin.get(id)?` returns an `Option`. Both snapshot methods require `AllOpen`.
-  For example, `let project: Option<Project> = pin.get(beta)?;` handles a
+  `pin.get_row(id)?` returns an `Option`. Both snapshot methods require `AllOpen`.
+  For example, `let project: Option<Project> = pin.get_row(beta)?;` handles a
   project that may have been deleted.
 - **Disclosed views.** Use `pin.view(task)?` for the generated `TaskView`.
   The sensitive `cost` field prevents a whole-row snapshot read at compile
   time. A reader without `ReadSensitive` gets `Disclosed::Withheld` for
   `cost`, which reveals nothing about whether a value is present.
-- **Hidden rows.** Missing and hidden rows both yield `None` from `get`,
+- **Hidden rows.** Missing and hidden rows both yield `None` from `get_row` and `get_view`,
   `Error::NotFound` from `row` and `view`, and `false` from `exists`. Queries,
   walks and pages omit them.
 - **Query plans.** `page.plan()` reports `QueryPlan::Ordered { index }`
@@ -3139,7 +3154,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 
   ```rust
   #[derive(WorthQuery)]
-  #[worth(query(name = "pm.by_number", from = Task, public, require_index))]
+  #[worth(name = "pm.by_number", from = Task, public, require_index)]
   pub struct ByNumber {
       #[worth(on = number, cmp = "in")]
       pub numbers: Vec<u32>,
@@ -3148,7 +3163,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   let page = pin.query(ByNumber { numbers: vec![3, 7, 11] })?;
   ```
 
-  The flag also fits the flat `#[worth(query = "..", from = Task, public,
+  The flag also fits the flat `#[worth(name = "..", from = Task, public,
   require_index)]` form. Assembly returns `Error::QueryRequiresIndex`
   unless an ordered index has open keys and a required equality,
   membership, range or text prefix parameter on its first key, or a
@@ -3174,10 +3189,11 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   field with a constant in `filter`, as in `filter = "status == 1"`, narrows
   the same way a parameter does.
 - **Filter budgets.** Query filters use `worth_query_decl::ExpressionProfile::interactive()`
-  by default. For a hand-built declaration, define
+  by default. To raise the budget on a query, define
   `const BATCH: ExpressionProfile = ExpressionProfile::engineering();` and
-  apply `.filter_profile(&BATCH)` to the `QueryDecl`. Parsing, admission and
-  each evaluation on disclosed fields use that same profile.
+  derive `#[derive(WorthQuery)]` with `filter_profile = BATCH` (or
+  `filter_profile = ExpressionProfile::engineering()`). Parsing, admission
+  and each evaluation on disclosed fields use that same profile.
 - **Shared reads.** Import `worth_query_host::SnapshotRead` for preview
   methods. A function taking `&impl SnapshotRead<MyProgram>` can read a
   pin or a settled preview. Use `query_all(query)?` for all disclosed
@@ -3190,10 +3206,11 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   cursor and cause a skip or repeat. Each page still checks current access.
   If a cursor is refused with `HOST_CURSOR`, restart from the first page.
 - **Installed questions.** Declare `question = EntityRef<Item>` for a single
-  subject or implement `WorthQuestion` for a binary value containing all
-  operands. Register each implementation once with `builder.recipe::<W>(...)`.
-  Use `pin.ask::<W>(&question)?` or `job.ask::<W>(&question)?`. To persist
-  the answer use `home.memo_writer().ask::<W>(job, &question)?`.
+  subject or derive `WorthQuestion` and `WorthBinaryValue` on a type containing all
+  operands. Add `#[worth(subject = item)]` to identify the subject through
+  the `item: EntityRef<Item>` field. Otherwise `about()` returns `None`. Register each implementation once with `builder.recipe::<W>(...)`.
+  Use `pin.with_job(|job| job.ask::<W>(&question))?` or `job.ask::<W>(&question)?`. To persist
+  the answer use `home.memo_writer().persist_answer::<W>(job, &question)?`.
   Inside the recipe, use `confined.field`, `project`, queries and probes for
   declared inputs. For a child declared by `uses(Child)`, call
   `confined.ask::<Child>(&key)?` or `confined.ask_each::<Child>(&keys)?`.
@@ -3238,7 +3255,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   in the result only encodes its reference. `Draft::attach_blob` on a
   branch row is an authored edit and can clear redo. Use
   `pin.open_blob(face, Face::RASTER)?` to open the attachment selected by
-  the frame under current read authority. `session.blobs().open` takes
+  the frame under current read authority. `session.open_blob` takes
   a fresh pin. An open reader keeps its object.
 - **Inspect a field.** Pass a `CausalBudget { max_depth, max_nodes }` to
   `pin.why_derived(row, field, budget)` for the visible inputs of a
@@ -3374,18 +3391,18 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   origin and any merge decision. The actor requires branch `ReadSensitive`.
   Without branch `Read` the history is empty.
 - **Durable answers.** Declare a reusable fresh producer and name it in
-  the answer entity's `answers` attribute. This form of `WorthSchema`
+  the answer entity's `answers` attribute. This form of `WorthEntity`
   implements `WorthAnswer`. The subject must be a branch entity in the
   producer's `reads` list.
 
   ```rust
-  #[derive(WorthProducer)]
-  #[worth(producer = "bank.price", evaluation = fresh, question = EntityRef<Property>, output = u64,
+  #[derive(WorthRecipe)]
+  #[worth(name = "bank.price", question = EntityRef<Property>, output = u64,
           reads(Property::SIZE), memo(Property::SIZE))]
   pub struct Price;
 
-  #[derive(WorthSchema)]
-  #[worth(entity = "bank.appraisal", answers = Price)]
+  #[derive(WorthEntity)]
+  #[worth(name = "bank.appraisal", answers = Price)]
   pub struct Appraisal {
       pub property: EntityRef<Property>,
       #[worth(evidence)] pub asked: EvidenceRef<Price>,
@@ -3403,7 +3420,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 
   Register both entities and the producer in the program. Declare
   `writes(Appraisal)` on the action and run it with a writable branch
-  subject. Within the action, `let row = draft.ask::<Appraisal>(lot)?.row();`
+  subject. Within the action, `let row = draft.request_answer::<Appraisal>(lot)?.row();`
   records the question on the action's parent and writes the result, basis
   stamp and observed inputs together. Each new asking commit gives you
   a new row even if the price repeats. Spatial probes through
@@ -3431,13 +3448,13 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   as `Standing::Open` until somebody supplies the value:
 
   ```rust
-  #[derive(WorthProducer)]
-  #[worth(producer = "floor.inspect", evaluation = fresh, question = EntityRef<Part>,
+  #[derive(WorthRecipe)]
+  #[worth(name = "floor.inspect", question = EntityRef<Part>,
           output = u64, refusal = Refused, reads(Part::SIZE), memo(Part::SIZE))]
   pub struct Inspect;
 
-  #[derive(WorthSchema)]
-  #[worth(entity = "floor.inspection", answers = Inspect)]
+  #[derive(WorthEntity)]
+  #[worth(name = "floor.inspection", answers = Inspect)]
   pub struct Inspection {
       pub part: EntityRef<Part>,
       #[worth(evidence)] pub asked: EvidenceRef<Inspect>,
@@ -3474,7 +3491,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   to reject the value. Charge the `Work` it is lent and use `?`, so a budget
   or cancellation stops the check and leaves the question open. Opening
   a home refuses a supplied answer with no check, or with two.
-- **Answer history.** Run `draft.ask::<Finding>(part)?` in an action
+- **Answer history.** Run `draft.request_answer::<Finding>(part)?` in an action
   on that same part. The asker needs write authority there. Undo and
   redo restore the original history. A fresh ask after undo creates a
   distinct row, even when all inputs match. Keep its typed row reference
@@ -3536,7 +3553,7 @@ line. List the fold under `folds` in `worth_program!`.
 
 ```rust,ignore
 #[derive(WorthFold)]
-#[worth(fold = "stock.kit_mass", along = KitLine, node(Item::TARE_GRAMS),
+#[worth(name = "stock.kit_mass", along = KitLine, node(Item::TARE_GRAMS),
         edge(KitLine::QUANTITY), summary = Grams,
         withheld_targets = "a shipping weight that omits a part is wrong")]
 pub struct KitMass;
@@ -3545,7 +3562,7 @@ impl FoldLaw for KitMass {
     fn edge(line: KitMassEdge, part: &Grams) -> Grams { part.times(line.quantity) }
 }
 
-let weight = pin.folded::<KitMass>(ctx.work(), kit)?;
+let weight = ctx.fold::<KitMass>(kit)?;
 ```
 
 `node(row)` is the local contribution. `edge(line, child)` is the effect of
@@ -3572,14 +3589,14 @@ The declaration chooses one disclosure mode.
 | `withheld_targets = "reason"` | A hidden part or line also makes the answer `Undisclosed`. The reader learns that something is hidden, never how much. |
 | `releases = "reason"` | Protected inputs contribute to a summary of at most eight payload bytes, settled inside each commit. Everyone who may see the row may read that summary. |
 
-Read the first two with `folded`, under the caller's rights and `&Work`
-budget. Only visible nodes and lines are charged, so spending tells nothing
+Read the first two with `job.fold::<F>(root)` under the caller's rights and
+job budget. A pin can run the same operation with `pin.fold::<F>(root)`. Only visible nodes and lines are charged, so spending tells nothing
 about hidden ones. A stop returns its error and stores nothing. A hidden or
-absent root is `Undisclosed`. `Home::memo_writer().fold_persisted` also saves
+absent root is `Undisclosed`. `home.memo_writer().persist_fold::<F>(job, root)` also saves
 each node's answer for reuse after the home is closed and opened again.
 
 Register a released fold with `HomeBuilder::fold::<F>()` and read it with
-`released`. It returns `None` for a row the reader may not see. Its failures
+`pin.released_fold::<F>(root)`. It returns `None` for a row the reader may not see. Its failures
 name no row, since the cause may be hidden.
 
 `Session::live_fold` and `live_released` follow one root. Each `poll` returns
@@ -3602,8 +3619,8 @@ with the same disclosure owner and an emission key. Replacements and
 retractions update the same tree.
 
 ```rust
-#[derive(WorthSchema)]
-#[worth(entity = "bank.allocation", disclosed_with = Account)]
+#[derive(WorthEntity)]
+#[worth(name = "bank.allocation", disclosed_with = Account)]
 pub struct Allocation {
     pub account: EntityRef<Account>,
     pub pocket: i64,
@@ -3611,22 +3628,22 @@ pub struct Allocation {
 }
 
 #[derive(WorthGroup)]
-#[worth(group = "bank.pockets", groups(Allocation by (Allocation::POCKET)))]
+#[worth(name = "bank.pockets", groups(Allocation by (Allocation::POCKET)))]
 pub struct Pockets;
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "bank.usd_cent")]
+#[worth(name = "bank.usd_cent")]
 pub struct Cents(pub i64);
 
 #[derive(WorthReduction)]
-#[worth(reduction = "bank.by_pocket", group = Pockets,
+#[worth(name = "bank.by_pocket", group = Pockets,
         leaf(Allocation::USD_CENTS), summary = ExactSum<Cents>)]
 pub struct ByPocket;
 
 fn balance(session: &Session<Bank>, account: EntityRef<Account>)
     -> Result<Reduced<ExactSum<Cents>>, worth_query_host::Error>
 {
-    session.pin()?.reduced::<ByPocket>(&Pockets::of(account, (7,)))
+    session.pin()?.reduction::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account, (7,)))
 }
 ```
 
@@ -3637,7 +3654,7 @@ A zero-cent allocation counts as a member. A complete empty pocket has
 immutable member id. A custom summary implements `ReductionLeaf<T>` for
 one field or the corresponding tuple for several fields. Declare
 `reductions(ByPocket)` on a required producer to use
-`reads.reduced::<ByPocket>(&at)?` and inherit the leaf disclosure policy.
+`reads.read_reduction::<ByPocket>(&at)?` and inherit the leaf disclosure policy.
 
 A pin acquired at the head retains its original cents across a price or
 pocket edit. Membership changes, a rewind (even undo followed by redo),
@@ -3662,7 +3679,7 @@ A teller can replace a hold without first looking up the balance.
 fn replace_hold(teller: &Session<Bank>, hold: EntityRef<Allocation>, cents: i64)
     -> Result<worth_query_host::Acted<()>, worth_query_host::Error>
 {
-    teller.act::<Teller, _>(worth_query_host::Run::Fresh, hold.id(), None, |w| {
+    teller.act(worth_query_host::Run::fresh(hold, Teller {}), |w, _| {
         w.set(hold, Allocation::USD_CENTS, cents)
     })
 }
@@ -3707,13 +3724,12 @@ fn withdraw(
     teller: &Session<Bank>, account: EntityRef<Account>,
     key: RunKey, request: [u8; 32],
 ) -> Result<Acted<i128>, Withdrawal> {
-    teller.try_act::<Teller, _, Withdrawal>(
-        Run::Keyed { key, request }, account.id(), None, |w| {
-            if w.reduced::<ByPocket>(&Pockets::of(account, (7,)))?.1 < 60 {
+    teller.try_act::<_, _, Withdrawal>(Run::fresh(account, Teller {}).with_request_key(key.with_request(request)), |w, _| {
+            if w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account, (7,)))?.sum() < 60 {
                 return Err(Withdrawal::InsufficientFunds);
             }
             w.insert(Allocation { account, pocket: 7, usd_cents: -60 })?;
-            Ok(w.reduced::<ByPocket>(&Pockets::of(account, (7,)))?.1)
+            Ok(w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account, (7,)))?.sum())
         },
     )
 }
@@ -3758,9 +3774,8 @@ digest and installed program must agree at both sites.
 let ability = Operations::Replicate.ability();
 let site = ReplicaSite::new(deployment, member, generation, ability, key,
                             (source_der, destination_der))?;
-let g = home.governance();
-g.grant(&Grant::allow(g.grant_id(b"replicate-east"), peer,
-                      Rights::of(&[ability]), site.target(home_id)))?;
+home.govern(|tx| tx.grant(&Grant::allow(worth_query_host::grant_named(b"replicate-east"), peer,
+                      Rights::of(&[ability]), site.target(home_id))))?;
 let source = home.replica_source(site.clone())?;
 source.authorize(peer)?;
 ```
@@ -3792,7 +3807,7 @@ match live.poll()? {
 }
 ```
 
-- **Evaluation limits.** Set `HomeConfig::execution_budget` to bound live
+- **Evaluation limits.** Set `ExecutionProfile::live_evaluations` to bound live
   projection and reduction work per evaluation. The default is unlimited.
   When `poll()` refuses and `error.interruption()` is
   `Some(Stop::Execution(ExecutionStop::BudgetExceeded))`, the last
@@ -3896,7 +3911,7 @@ match live.poll()? {
   That poll resumes at the head and rearms `on_dirty` for the next
   observable edit. No extra poll is needed to drain older items.
 - **History moves.** Live pages, folds and change streams follow the
-  session. After `history().undo(&seen)`, `history().redo(&seen)` or `branches().switch(b)`, the
+  session. After `session.undo(&seen)`, `session.redo(&seen)` or `branches().switch(b)`, the
   next poll delivers a `Delta` of what differs, not a `Reset`. A switch to
   a branch where other authority decides what the principal sees (a deny
   on one of the branches, an elevation on one of them, or any switch under
@@ -3914,11 +3929,11 @@ a settled row and let WORTH find the pairs. This continues a program with
 
 ```rust
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "floor.areas", on = Part, spatial(area))]
+#[worth(name = "floor.areas", on = Part, spatial(area))]
 pub struct Areas;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "floor.near", key(left, right), witnessed_by(left, right))]
+#[worth(name = "floor.near", key(left, right), witnessed_by(left, right))]
 pub struct Near {
     pub left: EntityRef<Part>,
     pub right: EntityRef<Part>,
@@ -3928,7 +3943,7 @@ pub struct Near {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, ProducerRefusal)]
-#[worth(namespace = "floor.unpriced")]
+#[worth(name = "floor.unpriced")]
 pub enum Unpriced {
     #[worth(say = "a part has no cost")]
     NoCost,
@@ -3940,7 +3955,7 @@ pub struct NearDetail;
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "floor.find_near", left = Areas, right = Areas, row = Near, pad = 0.5,
+    name = "floor.find_near", left = Areas, right = Areas, row = Near, pad = 0.5,
     reads(Part::LOAD), detail = NearDetail, linked(MadeBy, Recipe::WEIGHT)
 )]
 pub struct FindNear;
@@ -3956,12 +3971,12 @@ let (home, _) = Home::<Floor>::builder(media, config)
             let mut load = 0;
             for part in [left, right] {
                 let weight = reads.linked_field::<MadeBy, _, _>(part, Recipe::WEIGHT)?;
-                load += reads.field(part, Part::LOAD)? + weight.unwrap_or(0);
+                load += reads.read_field(part, Part::LOAD)? + weight.unwrap_or(0);
             }
             Ok(Some(NearOpen { load }))
         },
         |reads, left, right, open| {
-            Ok((reads.field(left, Part::COST)? + reads.field(right, Part::COST)?) * open.load)
+            Ok((reads.read_field(left, Part::COST)? + reads.read_field(right, Part::COST)?) * open.load)
         },
     )
     .open()?;
@@ -4091,7 +4106,7 @@ branch rights at runtime.
 let main = session.branch()?;
 let explore = session.branches().create("explore/agent-1")?;   // O(1), inherits grants
 session.branches().switch(explore)?;
-session.act::<Plan, _>(Run::Fresh, ada, None, |d| d.set(task, Task::COST, 400))?.executed()?;
+session.act(Run::fresh(ada, Plan {}), |d, _| d.set(task, Task::COST, 400))?.executed()?;
 
 session.branches().switch(main)?;
 let review = session.branches().review(explore)?;
@@ -4107,7 +4122,7 @@ The session must hold fork and commit rights on the target and
 `Protect` on the source, in addition to the ordinary merge rights.
 
 ```rust
-use worth_query_host::{BranchProtection, RefOrigin};
+use worth_query_decl::{BranchProtection, RefOrigin};
 
 let cutover = session.branches().ref_transaction()?
     .pin("release/v1", RefOrigin::LandedCommit)
@@ -4151,7 +4166,8 @@ authentication evidence to that issuer.
 
 ```rust
 use std::num::NonZeroU8;
-use worth_query_host::{BranchId, BranchIntent, BranchProtection, ExtraClauses, GrantTarget, RefOrigin, RuleId};
+use worth_query_decl::{BranchProtection, RefOrigin, RuleId};
+use worth_query_host::{BranchId, BranchIntent, ExtraClauses, GrantTarget};
 
 let mut extra = ExtraClauses::default().group(RuleId::new(73), team, NonZeroU8::MIN, true);
 extra.require_fresh_auth = true;
@@ -4183,8 +4199,8 @@ changed contribution or revoked grant can invalidate a previously ready
 release. The default `ExactHeads` also invalidates on every target advance.
 Use `preview_publication` and `publish(Some(proposal.digest()))` for a reviewed
 publication at the current head. For a typed branch action, call
-`session.preview_branch_action(explore, anchor.id(), input, &intent)` and
-`act_approved`. The anchor selects the declared ability. Author separation
+`session.plan_branch_action(explore, anchor, input, &intent)` and
+`session.act(Run::approved(&plan), ...)`. The anchor selects the declared ability. Author separation
 covers the entire source contribution, including replay origins. A branch
 vote returns `Recorded` and each rule assesses it at the current fence.
 
@@ -4222,8 +4238,8 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   Dropping the gesture discards it. Only adoption can be durable.
 - **Undo and history.** Take `let shown = session.durable_shown()?`
   and show `shown.pin().commit_log(None, limit)?`. Pass
-  `let seen = shown.head().position()` to `session.history().undo(seen)?`
-  or `session.history().redo(seen)?`.
+  `let seen = shown.head().position()` to `session.undo(seen)?`
+  or `session.redo(seen)?`.
   For a choice, pass the chosen `RedoOffer` to `redo_to(&offer)`. A
   `Selected` step publishes nothing. A `Moved` step has landed even if
   `selected` is false. Keep its head or the write's `Committed::head()`
@@ -4501,8 +4517,8 @@ the value `#[worth(answer = job)]`. The producer's output is everything the
 worker is told, including any `BlobField` it holds:
 
 ```rust,ignore
-#[derive(WorthSchema)]
-#[worth(entity = "desk.rendering", answers = Brief)]
+#[derive(WorthEntity)]
+#[worth(name = "desk.rendering", answers = Brief)]
 pub struct Rendering {
     pub quote: EntityRef<Quote>,
     #[worth(evidence)] pub asked: EvidenceRef<Brief>,
@@ -4517,13 +4533,16 @@ impl WorthJob for Render {
     type Answer = Rendering;
 }
 
+let jobs = JobHost::open(home.clone(), lease_key)?;
 // In an `effect = external` action that writes Rendering:
-let asked = draft.ask::<Rendering>(quote)?;
-let job = worth_jobs::dispatch::<Render>(draft, &asked, options)?;
+let asked = draft.request_answer::<Rendering>(quote)?;
+let job = jobs.dispatch::<Render>(draft, &asked, options)?;
 ```
 
 List `JobRun` among the program's records and `JobDispatch<Render>` among
-its effects. Declare `question = EntityRef<Quote>` on `Brief` and register
+its effects. Opening the job host binds its platform record grant to that open
+Home and the installed `JobRun` table. Dispatch through this job host in
+actions on the same Home. Declare `question = EntityRef<Quote>` on `Brief` and register
 both `recipe::<Brief>` and `admit_answer::<Rendering>` on the builder. No admission
 action is declared. `Draft::answer` does not compile for a job's answer,
 and no job can answer for a person.
@@ -4592,19 +4611,19 @@ One pack takes one upload slot. Count the encoded column, including its
 type framing, against the logical limit.
 
 Declare `question = EntityRef<Model>` on `Grid` and register its recipe.
-Declare the answer and its typed parts with `WorthSchema`.
+Declare the answer and its typed parts with `WorthEntity`.
 
 ```rust,ignore
-#[derive(WorthSchema)]
-#[worth(entity = "solver.field", answers = Grid)]
+#[derive(WorthEntity)]
+#[worth(name = "solver.field", answers = Grid)]
 pub struct Field {
     pub model: EntityRef<Model>,
     #[worth(evidence)] pub asked: EvidenceRef<Grid>,
     #[worth(answer = job)] pub active: Option<bool>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "solver.tile", part_of = Field, key(step, region))]
+#[derive(WorthEntity)]
+#[worth(name = "solver.tile", part_of = Field, key(step, region))]
 pub struct Tile {
     pub owner: EntityRef<Field>,
     pub step: u32,
@@ -4660,7 +4679,7 @@ Call `require_family(&pin, owner)?` before relying on the entire result.
 `pin.manifest(owner)?` lists every coordinate, digest and length without
 opening a payload. The parts stand and retire with their answer. Those of
 a retired answer stay readable through `historical_part::<Tile>`. An
-action that writes `Tile` can call `release_parts(draft, owner, &keys)?` in sorted key order to clear them.
+action that writes `Tile` can call `release_parts(&jobs, draft, owner, &keys)?` in sorted key order to clear them.
 The directory retains their identities. Earlier pins and retained history
 continue to hold the corresponding bytes.
 
@@ -4782,7 +4801,7 @@ jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
   own. Its review shows them, so read the review before approving.
 - **Replies & outbound signing.** A quarantined or direct webhook reply
   immediately confirms the outbound effect it answers via
-  `HomeEffectLedger::confirm_effect` right after its admission commit (leaving
+  `Home::confirm_effect` right after its admission commit (leaving
   probes for crash recovery). Connectors sign hybrid webhook requests with the
   public `worth_jobs::sign_webhook_request` helper.
 
@@ -4796,10 +4815,10 @@ same destination and operation share a provider key within a Home.
 
 ```rust
 use worth_query_decl::WorthBinaryValue;
-use worth_query_host::WorthEffect;
+use worth_query_decl::WorthEffect;
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "orders.dispatch")]
+#[worth(name = "orders.dispatch")]
 struct DispatchPo { order: u64 }
 impl WorthEffect for DispatchPo {
     const DESTINATION: u64 = 7;
@@ -4847,7 +4866,7 @@ durable ledger below for provider operations that must survive restart.
   The effect becomes a pending row of the home effect ledger in the same
   commit, and is dispatched only once that commit is durable.
 - **Driving delivery.** Implement `EffectDriver` and call
-  `home.effects().drive_effects(&driver, 8)?` from a trusted worker. Eight
+  `home.drive_effects(&driver, 8)?` from a trusted worker. Eight
   is the total turn budget across sends and probes. Use `next_due()?`
   and the Home's due-work notification to wake the worker. Register the
   driver with `WorthNetDaemon::set_effect_driver` when serving over Net.
@@ -4874,7 +4893,7 @@ durable ledger below for provider operations that must survive restart.
   none executed. An empty lookup or lost answer means `StillUncertain`.
   The next turn can only ask again. For callbacks, save `send.pin()` or
   `probe.pin()` before I/O, authenticate the reply and call
-  `home.effects().report(pin, outcome)?`. A pin obtained by looking up
+  `home.report_effect(pin, outcome)?`. A pin obtained by looking up
   an id and key with `effect_pin` can only confirm completion. A negative
   covering an older, already closed generation is redundant. Deleting
   the origin branch stops sends and renewals while preserving questions
@@ -4913,7 +4932,7 @@ durable ledger below for provider operations that must survive restart.
   fresh question budget. An exhausted known-unsent operation needs a new
   authorized business decision.
 - **Emergency hold and forks.** Call
-  `home.effects().set_effect_posture(EffectPosture::Inert)?` to stop new
+  `home.set_effect_posture(EffectPosture::Inert)?` to stop new
   releases, renewals and probes. A hold cannot recall an earlier send.
   Restore up to 256 selected destinations with `Scoped`. With `Live`,
   the driver rotates through bounded pages across all destinations.
@@ -4945,13 +4964,13 @@ durable ledger below for provider operations that must survive restart.
 
   ```rust
   assert_eq!(preview.schedule_posture()?, SchedulePosture::Paused);
-  assert_eq!(preview.effects().effect_posture()?, EffectPosture::Inert);
+  assert_eq!(preview.effect_posture()?, EffectPosture::Inert);
   preview.set_schedule_posture(SchedulePosture::Running)?;
   let fired = preview.tick_schedules(MAIN)?;
   preview.set_schedule_posture(SchedulePosture::Paused)?;
   for firing in fired {
       for &id in firing.receipt.effects() {
-          let held = preview.effects().effect(id)?;
+          let held = preview.effect(id)?;
           println!("held {id} for destination {}", held.intent().destination);
       }
   }
@@ -5029,7 +5048,7 @@ let release = builder.installed_release(deployment)?;
 let (home, _) = builder.open()?;
 let mut archive = BackupArchive::create(destination)?;
 let request = BackupRequest { attempt, deployment, limits };
-let receipt = home.storage().backup(&mut archive, request)?;
+let receipt = home.backup(&mut archive, request)?;
 let trusted_id = receipt.id.to_bytes();
 ```
 
@@ -5065,14 +5084,13 @@ durable custody record. Use a fresh 32-byte archive ID and attempt for each
 enrollment. Schedule bounded calls with one borrower per destination.
 
 ```rust
-let storage = home.storage();
 let plan = ArchivePlan {
     archive_id, request, hold_bytes_cap: 1 << 30, max_frames_per_range: 256,
 };
-let base = storage.start_archive(&mut archive, plan)?;
+let base = home.start_archive(&mut archive, plan)?;
 custody.save_base(base.id.to_bytes())?;
-storage.activate_archive(&base)?;
-let status = storage.archive_step(&mut archive, 128)?;
+home.activate_archive(&base)?;
+let status = home.archive_step(&mut archive, 128)?;
 if let Some(tip) = status.acknowledged {
     custody.save_tip(tip.to_bytes())?;
 }
@@ -5218,7 +5236,7 @@ child.close()?;
 ```
 
 `IsolatedHome` offers governed pins and `inspect_home_row`. Use
-`PinnedSnapshot::open_blob` on the selecting pin. Drop readers and pins
+`SnapshotRead::open_blob` on the selecting pin. Drop readers and pins
 before closing. Ordinary live open refuses the child, including after a
 restart. After an interrupted seed, try `open_isolated` on the existing
 destination. If publication never completed, restore to fresh media.
@@ -5357,8 +5375,8 @@ order, and the ERP supplies its answer. Whatever rows a plugin's grants
 open, a sync job can write that acknowledgement and nothing else:
 
 ```rust
-#[derive(WorthSchema)]
-#[worth(entity = "workshop.erp_sync", answers = ErpHandoff)]
+#[derive(WorthEntity)]
+#[worth(name = "workshop.erp_sync", answers = ErpHandoff)]
 pub struct ErpSync {
     pub po: EntityRef<PurchaseOrder>,
     #[worth(evidence)]
@@ -5391,8 +5409,8 @@ order's status inside the draft that writes it, then asks for the sync
 and dispatches it there too. No pre-flight read can race it:
 
 ```rust
-buyer.try_act::<SubmitOrder, _, Error>(Run::Fresh, order.id(), None, |d| {
-    match d.field(order, PurchaseOrder::ERP_STATUS) {
+buyer.try_act::<_, _, Error>(Run::fresh(order, SubmitOrder {}), |d, _| {
+    match d.read_field(order, PurchaseOrder::ERP_STATUS) {
         Ok(Some(ERP_DRAFT)) => {}
         Ok(Some(_)) => return Err(worth_jobs::Error::JobExists.into()),
         Ok(None) => return Err(Error::UnknownOrder(number)),
@@ -5400,14 +5418,14 @@ buyer.try_act::<SubmitOrder, _, Error>(Run::Fresh, order.id(), None, |d| {
         Err(e) => return Err(e.into()),
     }
     d.set(order, PurchaseOrder::ERP_STATUS, ERP_SUBMITTED)?;
-    let sync = d.ask::<ErpSync>(order)?;
-    Ok(dispatch::<SyncPurchaseOrderToErp>(d, &sync, options)?)
+    let sync = d.request_answer::<ErpSync>(order)?;
+    Ok(jobs.dispatch::<SyncPurchaseOrderToErp>(d, &sync, options)?)
 })?
 ```
 
 `options.authority` is `JobAuthority::Delegated`. The buyer delegates its
 order rights to the plugin's principal for the plugin's purpose through
-`session.governance().grant(..)`. The write-back is decided on that
+`session.grant(..)`. The write-back is decided on that
 delegation as it stands when the result lands: a buyer deactivated
 mid-job, or a revoked delegation, refuses it with `403`.
 
@@ -5454,7 +5472,7 @@ with a `std::num::NonZeroU8` page size and an empty catalog. One read-only
 snapshot yields each current installation once, including installing and
 suspended plugins. The page size counts audit records too. The host skips
 them and continues scanning. Use the catalog only after the call succeeds.
-While a writer holds the directory, use `Home::open_read_only` and call
+While a writer holds the directory, use `HomeBuilder::open_read_only` and call
 `PluginHost::visit_isolated_installations(&snapshot, page_size, |p| catalog.push(p))?`.
 The same rules apply. Reopen the snapshot to see later changes. Only the
 writable home can open a session to act as an active plugin.

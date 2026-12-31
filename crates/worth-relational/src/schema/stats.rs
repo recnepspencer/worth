@@ -46,6 +46,28 @@ pub struct SettlementCounts {
     pub attempts: Attempts,
 }
 
+impl SettlementCounts {
+    /// Componentwise difference, refused if any count went backwards.
+    pub fn checked_sub(self, before: Self) -> Option<Self> {
+        Some(Self {
+            executions: self.executions.checked_sub(before.executions)?,
+            preview_executions: (self.preview_executions).checked_sub(before.preview_executions)?,
+            group_key_visits: self.group_key_visits.checked_sub(before.group_key_visits)?,
+            component_joins: self.component_joins.checked_sub(before.component_joins)?,
+            component_splits: self.component_splits.checked_sub(before.component_splits)?,
+            component_visits: self.component_visits.checked_sub(before.component_visits)?,
+            early_cutoffs: self.early_cutoffs.checked_sub(before.early_cutoffs)?,
+            footprint_skips: self.footprint_skips.checked_sub(before.footprint_skips)?,
+            probe_candidates: self.probe_candidates.checked_sub(before.probe_candidates)?,
+            probe_hits: self.probe_hits.checked_sub(before.probe_hits)?,
+            footprint_directory_scans: self
+                .footprint_directory_scans
+                .checked_sub(before.footprint_directory_scans)?,
+            attempts: self.attempts.since(before.attempts)?,
+        })
+    }
+}
+
 type Selection = (u32, Option<EntityId>);
 #[derive(Default)]
 pub(super) struct Counters {

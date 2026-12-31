@@ -9,30 +9,30 @@ use std::time::Duration;
 
 use worth_query_decl::{
     worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
-    BranchPolicyDecl, Counter, EntityRef, QuorumExpr, RebacPolicy, WorthAction, WorthBranch,
-    WorthBranchPolicy, WorthQuery, WorthSchema,
+    BranchPolicyDecl, Counter, EntityRef, QuorumExpr, RebacPolicy, Rights, ScopeKey, WorthAction,
+    WorthBranch, WorthBranchPolicy, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
     Acted, BranchId, BreakGlassReason, BreakGlassRequest, CursorKey, Error, GrantTarget, Home,
-    HomeConfig, LandingOutcome, ManualClock, Pace, RamDisk, RamMedia, Rights, Run, ScopeKey,
-    Session, MAIN,
+    HomeConfig, LandingOutcome, ManualClock, Pace, RamDisk, RamMedia, Run, Session, SnapshotRead,
+    MAIN,
 };
 
 use super::fixture::{clock, grant, seeded, text, Held, Seen, HOME};
 
-#[derive(WorthSchema)]
-#[worth(entity = "depot.bin")]
+#[derive(WorthEntity)]
+#[worth(name = "depot.bin")]
 pub struct Bin {
     pub name: BoundedString<32>,
     pub stock: Counter,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "depot.restock", writes(Bin))]
+#[worth(name = "depot.restock", writes(Bin))]
 pub struct Restock {}
 
 #[derive(WorthQuery)]
-#[worth(query = "depot.bins", from = Bin, public, order_by(name))]
+#[worth(name = "depot.bins", from = Bin, public, order_by(name))]
 pub struct Bins;
 
 const COUNTED: ApprovalRule = ApprovalRule::new(
@@ -52,7 +52,7 @@ impl WorthBranchPolicy for Stocktake {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Stocktake, forbid_direct_writes)]
+#[worth(name = "main", policy = Stocktake, forbid_direct_writes)]
 pub struct Main;
 
 worth_program! {
@@ -79,9 +79,9 @@ fn home() -> (Home<Depot>, std::sync::Arc<ManualClock>) {
 /// branch, and opens its session.
 fn member(home: &Home<Depot>, name: &str, rows: &[Ability], main: &[Ability]) -> Session<Depot> {
     let who = home
-        .governance()
-        .register_principal(name.as_bytes())
-        .unwrap();
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     grant(home, (name, who), rows, ROWS);
     let on_main = format!("{name}@main");
     grant(home, (&on_main, who), main, GrantTarget::Branch(MAIN));
@@ -90,10 +90,12 @@ fn member(home: &Home<Depot>, name: &str, rows: &[Ability], main: &[Ability]) ->
 
 fn restock(
     session: &Session<Depot>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Depot, Restock>) -> Result<(), Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Depot, Restock>) -> Result<(), Error>,
 ) {
     session
-        .act::<Restock, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Restock {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .unwrap();
 }
@@ -105,7 +107,7 @@ fn bin(home: &Home<Depot>, session: &Session<Depot>, name: &str) -> EntityRef<Bi
         stock: Counter::new(0),
     };
     let acted = seeded(home, || {
-        session.act::<Restock, _>(Run::Fresh, session.principal(), None, |w| {
+        session.act(Run::fresh(session.principal(), Restock {}), |w, _| {
             w.insert(Bin {
                 name: fresh.name.clone(),
                 stock: Counter::new(0),

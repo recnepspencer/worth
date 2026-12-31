@@ -134,7 +134,7 @@ pub fn write(world: &mut World, op: Op) -> Option<&'static str> {
             };
             let session = world.on(who, branch(world, at));
             let inserted = session
-                .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+                .act(Run::fresh(session.principal(), Edit {}), |w, _| {
                     w.in_scope(scope).insert(Item { amount, cost: 0 })
                 })
                 .and_then(Acted::executed);
@@ -151,7 +151,7 @@ pub fn write(world: &mut World, op: Op) -> Option<&'static str> {
             let session = world.on(who, branch(world, at));
             let id = item(index);
             session
-                .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+                .act(Run::fresh(session.principal(), Edit {}), |w, _| {
                     w.set(id, Item::AMOUNT, amount)
                 })
                 .and_then(Acted::executed)
@@ -164,7 +164,9 @@ pub fn write(world: &mut World, op: Op) -> Option<&'static str> {
             let session = world.on(world.admin, branch(world, at));
             let id = item(index);
             session
-                .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| w.delete(id))
+                .act(Run::fresh(session.principal(), Edit {}), |w, _| {
+                    w.delete(id)
+                })
                 .and_then(Acted::executed)
                 .map(drop)
         }
@@ -177,10 +179,13 @@ pub fn write(world: &mut World, op: Op) -> Option<&'static str> {
             let session = world.on(world.admin, branch(world, at));
             let (from, to) = (item(from), item(to));
             session
-                .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| match unlink {
-                    true => w.unrelate::<Linked>(from, to),
-                    false => w.relate::<Linked>(from, to),
-                })
+                .act(
+                    Run::fresh(session.principal(), Edit {}),
+                    |w, _| match unlink {
+                        true => w.unrelate::<Linked>(from, to),
+                        false => w.relate::<Linked>(from, to),
+                    },
+                )
                 .and_then(Acted::executed)
                 .map(drop)
         }

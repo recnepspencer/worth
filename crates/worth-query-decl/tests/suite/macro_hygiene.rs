@@ -10,46 +10,46 @@ struct None;
 struct Ok;
 struct Err;
 
-#[derive(WorthSchema)]
-#[worth(entity = "local.shop")]
+#[derive(WorthEntity)]
+#[worth(name = "local.shop")]
 pub struct Shop {
     pub number: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "local.line", disclosed_with = Shop)]
+#[derive(WorthEntity)]
+#[worth(name = "local.line", disclosed_with = Shop)]
 pub struct Line {
     pub shop: EntityRef<Shop>,
     pub bin: i64,
     pub units: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "local.next", from = Line, to = Line, same_partition)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "local.next", from = Line, to = Line, same_partition)]
 pub struct Next;
 
 #[derive(WorthComponents)]
-#[worth(components = "local.chain", of = Line, joined_by(Next))]
+#[worth(name = "local.chain", of = Line, joined_by(Next))]
 pub struct Chain;
 
 #[derive(WorthGroup)]
-#[worth(group = "local.bins", groups(Line by (Line::BIN)))]
+#[worth(name = "local.bins", groups(Line by (Line::BIN)))]
 pub struct Bins;
 
 #[derive(WorthReduction)]
-#[worth(reduction = "local.total", group = Bins, leaf(Line::UNITS), summary = ExactSum<i64>)]
+#[worth(name = "local.total", group = Bins, leaf(Line::UNITS), summary = ExactSum<i64>)]
 pub struct Total;
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, WorthKey)]
-#[worth(key = "local.position", version = 1, life = owner)]
+#[worth(name = "local.position", version = 1, life = owner)]
 pub struct Position(u64);
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "local.by_bin", on = Line, ordered(bin))]
+#[worth(name = "local.by_bin", on = Line, ordered(bin))]
 pub struct ByBin;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "local.pair", key(left, right), witnessed_by(left, right))]
+#[worth(name = "local.pair", key(left, right), witnessed_by(left, right))]
 pub struct Pair {
     pub left: EntityRef<Line>,
     pub right: EntityRef<Line>,
@@ -57,15 +57,15 @@ pub struct Pair {
 }
 
 #[derive(WorthPairProducer)]
-#[worth(pairs = "local.pairs", left = ByBin, right = ByBin, row = Pair)]
+#[worth(name = "local.pairs", left = ByBin, right = ByBin, row = Pair)]
 pub struct Pairs;
 
-#[derive(WorthProducer)]
-#[worth(producer = "local.quote", question = EntityRef<Shop>, evaluation = fresh, reads(Shop::NUMBER), output = u64)]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "local.quote", question = EntityRef<Shop>, reads(Shop::NUMBER), output = u64)]
 pub struct Quote;
 
-#[derive(WorthSchema)]
-#[worth(entity = "local.answer", answers = Quote)]
+#[derive(WorthEntity)]
+#[worth(name = "local.answer", answers = Quote)]
 pub struct Quoted {
     pub shop: EntityRef<Shop>,
     #[worth(evidence)]
@@ -74,8 +74,8 @@ pub struct Quoted {
     pub amount: std::option::Option<u64>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "local.page", part_of = Quoted, key(page))]
+#[derive(WorthEntity)]
+#[worth(name = "local.page", part_of = Quoted, key(page))]
 pub struct Page {
     pub owner: EntityRef<Quoted>,
     pub page: u32,
@@ -106,34 +106,12 @@ fn job_family_and_managed_rows_need_only_declarations() {
     assert_eq!(Total::NAME, "local.total");
 }
 
-#[derive(WorthRecord)]
-#[worth(record = "local.ledger", key(number), access = "owned")]
-pub struct Ledger {
-    pub number: u64,
-}
-impl PlatformRecord for Ledger {
-    type Permit = ();
-}
-worth_program! {
-    pub struct Desk;
-    name: "local.desk", records: [Ledger],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
-}
-
-#[test]
-fn another_platform_record_cannot_supply_a_job_answer() {
-    assert!(matches!(
-        JobAnswered::<Desk>::from_ledger::<Ledger>(&()),
-        std::result::Result::Err(Error::InvalidDeclaration { .. })
-    ));
-}
-
 #[derive(WorthReads)]
 #[worth(reads(Shop::NUMBER))]
 pub struct Numbers;
 
 #[derive(WorthAction)]
-#[worth(action = "local.add", writes(Shop))]
+#[worth(name = "local.add", writes(Shop))]
 pub struct Add {}
 
 #[derive(WorthProjection)]
@@ -143,16 +121,16 @@ pub struct Number {
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "local.shops", from = Shop, ability = Read, order_by(number))]
+#[worth(name = "local.shops", from = Shop, ability = Read, order_by(number))]
 pub struct Shops {}
 
 #[derive(WorthReach)]
-#[worth(reach = "local.history", over = Line, along(Next), rows = 32, edges = 32)]
+#[worth(name = "local.history", over = Line, along(Next), rows = 32, edges = 32)]
 pub struct History;
 
 #[derive(WorthObservedChannel)]
 #[worth(
-    observed = "local.health",
+    name = "local.health",
     max_entries = 16,
     max_bytes = 64,
     stale_after_micros = 1000
@@ -162,52 +140,52 @@ pub struct Health {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "local.abilities")]
+#[worth(name = "local.abilities")]
 pub enum ShopAbility {
     Audit,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "local.roles")]
+#[worth(name = "local.roles")]
 #[repr(u16)]
 pub enum Role {
     Side = 1,
 }
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthNameDiscriminator)]
-#[worth(namespace = "local.slot", role = Role)]
+#[worth(name = "local.slot", role = Role)]
 pub struct Slot {
     pub bin: u16,
 }
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "local.names", entity = Line, role = Role)]
+#[worth(name = "local.names", entity = Line, role = Role)]
 pub struct Names;
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", forbid_direct_writes)]
+#[worth(name = "main", forbid_direct_writes)]
 pub struct Main;
 
 #[derive(WorthReferenceGate)]
-#[worth(gate = "local.references")]
+#[worth(name = "local.references")]
 pub struct References;
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "local.cost")]
+#[worth(name = "local.cost")]
 pub struct Cost {
     pub cents: u64,
 }
 
 use super::settled_paths::{Inner, Members, PlacedPath, Root, Step};
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "local.areas", on = PlacedPath, spatial(root; area))]
+#[worth(name = "local.areas", on = PlacedPath, spatial(root; area))]
 pub struct Areas;
 #[derive(WorthPathProducer)]
-#[worth(paths = "local.place", root = Root, start = Root::CONTAINER,
+#[worth(name = "local.place", root = Root, start = Root::CONTAINER,
     inward = Inner, steps = Members, row = PlacedPath, max_depth = 64, reads(Step::OFFSET))]
 pub struct Place;
 
 use super::fold_inputs::{Item, Line as KitLine};
 #[derive(WorthFold)]
-#[worth(fold = "local.mass", along = KitLine, node(Item::GRAMS), edge(KitLine::QUANTITY), summary = ExactSum<u8>)]
+#[worth(name = "local.mass", along = KitLine, node(Item::GRAMS), edge(KitLine::QUANTITY), summary = ExactSum<u8>)]
 pub struct Mass;
 impl FoldLaw for Mass {
     fn node(item: MassNode) -> ExactSum<u8> {

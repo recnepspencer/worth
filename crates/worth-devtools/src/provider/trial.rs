@@ -4,9 +4,9 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use worth_query_decl::Timestamp;
 use worth_query_host::{
-    CursorKey, Home, HomeConfig, HomeId, HomeWorker, IdempotencyKey, ManualClock, RamDisk,
-    RamMedia, Timestamp,
+    CursorKey, Home, HomeConfig, HomeId, HomeWorker, IdempotencyKey, ManualClock, RamDisk, RamMedia,
 };
 
 use super::observer::{Answer, Observer};
@@ -69,7 +69,7 @@ pub(super) struct Trial<'a, P, B, O, S> {
 
 impl<'a, P, B, O, S> Trial<'a, P, B, O, S>
 where
-    P: worth_query_host::WorthProgram,
+    P: worth_query_decl::WorthProgram,
     B: ProviderBench,
     O: Fn(RamMedia, HomeConfig) -> HostResult<Home<P>>,
     S: Fn(&Home<P>, u64) -> HostResult<()>,

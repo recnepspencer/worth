@@ -6,12 +6,10 @@
 //! written formula naming it reads it, and only for a writer who may.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, FormulaField, RebacPolicy,
-    WorthAction, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, FormulaField,
+    RebacPolicy, WorthAction, WorthEntity,
 };
-use worth_query_host::{
-    Ability, Acted, EntityId, Error, Home, MediaCounterSnapshot, RamDisk, RamMedia, Run, Session,
-};
+use worth_query_host::{Acted, Error, Home, MediaCounterSnapshot, RamDisk, RamMedia, Run, Session};
 
 use super::fixture::{config, principal, OWNER};
 
@@ -21,8 +19,8 @@ pub(super) const BLANKS: usize = 16 << 10;
 /// More than any read of rows alone moves, and less than one long source.
 pub(super) const ROWS_ALONE: u64 = 12 << 10;
 
-#[derive(Clone, Debug, WorthSchema)]
-#[worth(entity = "cold_formula.quote")]
+#[derive(Clone, Debug, WorthEntity)]
+#[worth(name = "cold_formula.quote")]
 pub struct Quote {
     pub name: BoundedString<128>,
     pub base: i64,
@@ -33,7 +31,7 @@ pub struct Quote {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "cold_formula.edit", writes(Quote))]
+#[worth(name = "cold_formula.edit", writes(Quote))]
 pub struct Edit {}
 
 worth_program! {
@@ -56,10 +54,12 @@ fn open(disk: &RamDisk) -> Home<Quotes> {
 
 pub(super) fn edit<T>(
     session: &Session<Quotes>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Quotes, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Quotes, Edit>) -> Result<T, Error>,
 ) -> Result<T, Error> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(done, _)| done)
 }
@@ -118,7 +118,13 @@ fn sibling_writes(blanks: usize) -> (String, u64, u64) {
             d.set(row, Quote::NAME, BoundedString::new("bracket b")?)
         });
         let based = edit(&session, |d| d.set(row, Quote::BASE, 41));
-        let totalled = edit(&session, |d| d.set_formula(row, Quote::TOTAL, "=base * 2"));
+        let totalled = edit(&session, |d| {
+            d.set(
+                row,
+                Quote::TOTAL,
+                worth_query_decl::FormulaField::new("=base * 2"),
+            )
+        });
         format!("{named:?} {based:?} {totalled:?}")
     };
     let (answers, reads) = moved(&home, || format!("{} | {}", attempt(owner), attempt(clerk)));
@@ -162,7 +168,11 @@ fn a_written_formula_naming_a_cold_source_reads_it_only_for_a_writer_who_may() {
         let home = open(&disk);
         let session = home.session(owner).unwrap();
         let closed = edit(&session, |d| {
-            d.set_formula(row, Quote::TOTAL, "=margin + 1")
+            d.set(
+                row,
+                Quote::TOTAL,
+                worth_query_decl::FormulaField::new("=margin + 1"),
+            )
         });
         format!("{closed:?}")
     };
@@ -178,7 +188,11 @@ fn a_written_formula_naming_a_cold_source_reads_it_only_for_a_writer_who_may() {
         let session = home.session(clerk).unwrap();
         let (named, reads) = moved(&home, || {
             edit(&session, |d| {
-                d.set_formula(row, Quote::TOTAL, "=margin + 1")
+                d.set(
+                    row,
+                    Quote::TOTAL,
+                    worth_query_decl::FormulaField::new("=margin + 1"),
+                )
             })
         });
         (format!("{named:?}"), reads.read_bytes)

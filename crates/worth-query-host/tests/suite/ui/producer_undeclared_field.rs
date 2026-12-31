@@ -8,9 +8,9 @@ use worth_query_host::ProducerReads;
 /// undeclared, and so are its presence through another row, its formula
 /// result and its released projection.
 fn wrong(reads: &mut ProducerReads<'_, Cost>, task: EntityRef<Task>, board: EntityRef<Board>) {
-    let _ = reads.field(task, Task::POSITION);
+    let _ = reads.read_field(task, Task::POSITION);
     let _ = reads.exists(board);
-    let _ = reads.evaluated(task, Task::RULE);
+    let _ = reads.formula_value(task, Task::RULE);
     let _ = reads.linked_field::<Next, _, _>(task, Task::COST);
 }
 

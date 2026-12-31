@@ -7,10 +7,13 @@
 
 use std::sync::Arc;
 
-use worth_query_decl::{BoundedString, EntityRef, WorthBinaryValue, WorthProgram};
+use worth_query_decl::{
+    Ability, BoundedString, EntityId, EntityRef, Rights, ScopeKey, Timestamp, WorthBinaryValue,
+    WorthProgram,
+};
 use worth_query_host::{
-    Ability, Acted, ChangeKind, CursorKey, EntityId, FsMedia, Grant, GrantTarget, Home, HomeConfig,
-    HomeId, ManualClock, Media, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp, MAIN,
+    Acted, ChangeKind, CursorKey, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId,
+    ManualClock, Media, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 use super::desk_world::Test;
@@ -22,26 +25,26 @@ const INVITE: &[u8] = b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n";
 
 /// A calendar invite exactly as the remote calendar sent it.
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(opaque(namespace = "workshop.ics", layout = 1, max_bytes = 4096))]
+#[worth(name = "workshop.ics", opaque(layout = 1, max_bytes = 4096))]
 pub struct RawIcsPayload(pub Vec<u8>);
 
 /// The desk as the version-2 build declared it.
 mod earlier {
     use worth_query_decl::{
         worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction,
-        WorthBinaryValue, WorthSchema,
+        WorthBinaryValue, WorthEntity,
     };
 
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-    #[worth(namespace = "workshop.inspection", version = 2)]
+    #[worth(name = "workshop.inspection", version = 2)]
     pub struct Inspection {
         pub passed: bool,
         #[worth(since = 2)]
         pub torque: u16,
     }
 
-    #[derive(WorthSchema)]
-    #[worth(entity = "workshop.bay")]
+    #[derive(WorthEntity)]
+    #[worth(name = "workshop.bay")]
     pub struct Bay {
         pub label: BoundedString<16>,
         pub inspection: Inspection,
@@ -50,7 +53,7 @@ mod earlier {
     }
 
     #[derive(WorthAction)]
-    #[worth(action = "workshop.book", writes(Bay))]
+    #[worth(name = "workshop.book", writes(Bay))]
     pub struct Book {}
 
     worth_program! {
@@ -65,11 +68,11 @@ mod earlier {
 mod current {
     use worth_query_decl::{
         worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction,
-        WorthBinaryValue, WorthSchema,
+        WorthBinaryValue, WorthEntity,
     };
 
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-    #[worth(namespace = "workshop.inspection", version = 3)]
+    #[worth(name = "workshop.inspection", version = 3)]
     pub struct Inspection {
         pub passed: bool,
         #[worth(since = 2)]
@@ -78,8 +81,8 @@ mod current {
         pub inspector: u32,
     }
 
-    #[derive(WorthSchema)]
-    #[worth(entity = "workshop.bay")]
+    #[derive(WorthEntity)]
+    #[worth(name = "workshop.bay")]
     pub struct Bay {
         pub label: BoundedString<16>,
         pub inspection: Inspection,
@@ -88,7 +91,7 @@ mod current {
     }
 
     #[derive(WorthAction)]
-    #[worth(action = "workshop.book", writes(Bay))]
+    #[worth(name = "workshop.book", writes(Bay))]
     pub struct Book {}
 
     worth_program! {
@@ -106,7 +109,7 @@ mod by_inspection {
     use super::current::{Bay, Book, Inspection};
 
     #[derive(WorthQuery)]
-    #[worth(query = "workshop.bays_inspected", from = Bay, ability = Read)]
+    #[worth(name = "workshop.bays_inspected", from = Bay, ability = Read)]
     pub struct BaysInspected {
         pub inspection: Inspection,
     }
@@ -127,8 +130,7 @@ fn config() -> HomeConfig {
 /// The foreman's session: the same key and grant labels name the same
 /// principal and grants again on every reopen.
 fn foreman<P: WorthProgram>(home: &Home<P>) -> Test<Session<P>> {
-    let governance = home.governance();
-    let who = governance.register_principal(b"foreman")?;
+    let who = home.govern(|tx| tx.set_principal(b"foreman", true))?.0;
     let rows = [Ability::Read, Ability::Write];
     let branch = [
         Ability::Read,
@@ -146,8 +148,8 @@ fn foreman<P: WorthProgram>(home: &Home<P>) -> Test<Session<P>> {
         ),
         ("main", Rights::of(&branch), GrantTarget::Branch(MAIN)),
     ] {
-        let id = governance.grant_id(label.as_bytes());
-        governance.grant(&Grant::allow(id, who, rights, target))?;
+        let id = worth_query_host::grant_named(label.as_bytes());
+        home.govern(|tx| tx.grant(&Grant::allow(id, who, rights, target)))?;
     }
     Ok(home.session(who)?)
 }
@@ -157,7 +159,7 @@ fn book_before_the_evolution(media: impl Media + 'static) -> Test<EntityId> {
     let home = Home::<earlier::Bays>::open(media, config())?.0;
     let session = foreman(&home)?;
     let (bay, _) = session
-        .act::<earlier::Book, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), earlier::Book {}), |w, _| {
             w.insert(earlier::Bay {
                 label: BoundedString::new("bay 4")?,
                 inspection: earlier::Inspection {
@@ -235,7 +237,7 @@ fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one(
     session.branches().switch(review)?;
     let east = BoundedString::new("bay 4 east")?;
     session
-        .act::<current::Book, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), current::Book {}), |w, _| {
             w.set(bay, current::Bay::LABEL, east.clone())
         })
         .and_then(Acted::executed)?;
@@ -247,7 +249,7 @@ fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one(
         ..defaulted(true, 85)
     };
     session
-        .act::<current::Book, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), current::Book {}), |w, _| {
             w.set(bay, current::Bay::INSPECTION, signed.clone())
         })
         .and_then(Acted::executed)?;

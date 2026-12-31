@@ -1,7 +1,7 @@
 //! Group directory admission after planning, including encoded key overhead.
 use super::*;
 use worth_relational::{GroupInputs, SPILL_THRESHOLD_BYTES};
-use worth_value::{encode_column, InlineBytes};
+use worth_value::{encode_column, RawBytes};
 
 fn grouped() -> Race {
     let group = GroupInputs {
@@ -21,7 +21,7 @@ fn grouped() -> Race {
 #[test]
 fn the_complete_group_key_must_fit_inline() {
     let db = grouped();
-    let bytes = |n| Value::Bytes(InlineBytes::try_new(vec![0; n]).unwrap());
+    let bytes = |n| Value::Bytes(RawBytes::try_new(vec![0; n]).unwrap());
     let overhead = encode_column(&vec![bytes(0)]).unwrap().as_bytes().len();
     for width in [SPILL_THRESHOLD_BYTES - 1, SPILL_THRESHOLD_BYTES] {
         let mut tx = db.begin(&db.genesis, 1);

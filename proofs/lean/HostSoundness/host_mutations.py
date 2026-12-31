@@ -15,6 +15,13 @@ F = "FieldSelection.lean"
 D = "DynamicReads.lean"
 N = "WitnessProjection.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("second host scope", "SettleBoundary.lean", "registered == some i.scope", "registered == some (i.scope + 1)"),
+    ("unregistered helper", "SettleBoundary.lean", "worker := caller", "worker : Option Nat := none"),
+    ("swallowed refusal", "SettleBoundary.lean", "answered && !refused", "answered"),
+    ("skip host checks", "SettleBoundary.lean", "checked && exact", "exact"),
+    ("skip binding admission", "SettleBoundary.lean", "checked && exact", "checked"),
+    ("replace governed policy", "SettleBoundary.lean", "some ⟨govern base, scope⟩", "some ⟨base, scope⟩"),
+    ("replace installed scope", "SettleBoundary.lean", "some ⟨govern base, scope⟩", "some ⟨govern base, scope + 1⟩"),
     ('only newest variant', 'ReadingDisclosure.lean', 'variants.any (fun old => old == new)\n', '(variants.take 1).any (fun old => old == new)\n'),
     ('omit posture', 'ReadingDisclosure.lean', 'posture == now', 'true'),
     ('run on overflow', 'ReadingDisclosure.lean', 'old == new', 'old == new && crossed <= 64'),

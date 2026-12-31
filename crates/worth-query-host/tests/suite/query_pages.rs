@@ -2,7 +2,9 @@
 //! cursors, refuse forged, tampered and foreign cursors, and disclose
 //! every page afresh.
 
-use worth_query_host::{Acted, Cursor, CursorRefusal, Error, GrantTarget, QueryPlan, Run};
+use worth_query_host::{
+    Acted, Cursor, CursorRefusal, Error, GrantTarget, QueryPlan, Run, SnapshotRead,
+};
 
 use super::fixture::{
     editor_home, entrant, grant, part, Costly, Edit, PartsAtX, PartsByName, SCOPE, VIEWER,
@@ -22,7 +24,7 @@ where
 fn equality_parameter_on_an_indexed_field_runs_on_the_index() {
     let (_home, session) = editor_home();
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             for (name, x, y) in [("a", 1, 3), ("b", 1, 1), ("c", 2, 2), ("d", 1, 2)] {
                 w.insert(part(name, x, y))?;
             }
@@ -79,7 +81,7 @@ fn equality_parameter_on_an_indexed_field_runs_on_the_index() {
 fn forged_tampered_and_foreign_cursors_are_refused() {
     let (_home, session) = editor_home();
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             for name in ["a", "b", "c"] {
                 w.insert(part(name, 1, 1))?;
             }
@@ -132,7 +134,7 @@ fn forged_tampered_and_foreign_cursors_are_refused() {
 fn revocation_between_pages_applies_to_the_next_page() {
     let (home, editor) = editor_home();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             for name in ["a", "b", "c", "d"] {
                 w.insert(part(name, 1, 1))?;
             }
@@ -147,8 +149,15 @@ fn revocation_between_pages_applies_to_the_next_page() {
     let viewer = home.session(who).unwrap();
     let first = viewer.pin().unwrap().query(PartsByName).unwrap();
     assert_eq!(first.rows().len(), 2);
-    let governance = home.governance();
-    (governance.revoke(GrantTarget::Scope(SCOPE), governance.grant_id(b"viewer"))).unwrap();
+    (home
+        .govern(|tx| {
+            tx.revoke(
+                GrantTarget::Scope(SCOPE),
+                worth_query_host::grant_named(b"viewer"),
+            )
+        })
+        .map(|_| ()))
+    .unwrap();
     let second = viewer
         .pin()
         .unwrap()
@@ -165,7 +174,7 @@ fn revocation_between_pages_applies_to_the_next_page() {
 fn bm25_search_ranks_only_rows_the_reader_may_see() {
     let (home, editor) = editor_home();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             let mut gear = part("gear", 1, 1);
             gear.notes = super::fixture::text("gear gear tooth");
             w.insert(gear)?;
@@ -209,7 +218,7 @@ fn bm25_search_ranks_only_rows_the_reader_may_see() {
 fn a_scan_and_a_ranked_search_each_project_three_matches_once() {
     let (_home, editor) = editor_home();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             for name in ["a", "b", "c"] {
                 w.insert(part(name, 1, 1))?;
             }

@@ -3,14 +3,15 @@
 //! and the renamed view discloses exactly what the default one would.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, Disclosed, RebacPolicy, WorthAction,
+    WorthEntity,
 };
-use worth_query_host::{Acted, Disclosed, Home, HomeConfig, RamDisk, RamMedia, Run};
+use worth_query_host::{Acted, Home, HomeConfig, RamDisk, RamMedia, Run, SnapshotRead};
 
 use super::fixture::{clock, principal, text, EDITOR, HOME, VIEWER};
 
-#[derive(WorthSchema)]
-#[worth(entity = "shelf.note", view = "NoteRow")]
+#[derive(WorthEntity)]
+#[worth(name = "shelf.note", view = "NoteRow")]
 pub struct Note {
     pub title: BoundedString<16>,
     #[worth(sensitive)]
@@ -23,7 +24,7 @@ pub struct NoteView {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "shelf.write", writes(Note))]
+#[worth(name = "shelf.write", writes(Note))]
 pub struct WriteNote {}
 
 worth_program! {
@@ -41,7 +42,7 @@ fn a_renamed_view_reads_beside_an_application_type_of_the_default_name() {
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let (note, _) = editor
-        .act::<WriteNote, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), WriteNote {}), |w, _| {
             w.insert(Note {
                 title: text("margins"),
                 pages: 12,

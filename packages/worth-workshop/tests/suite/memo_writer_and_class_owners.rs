@@ -7,43 +7,42 @@ use crate::suite::one_job::{answered, SaveOnce};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthProducer, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Rights,
+    ScopeKey, Timestamp, WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    Ability, Acted, ChangeKind, ClassOwner, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, MemoWriter, PinnedSnapshot, RamDisk, RamMedia, Rights, Run, ScopeKey, Session,
-    Timestamp, MAIN,
+    Acted, ChangeKind, ClassOwner, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
+    ManualClock, MemoWriter, PinnedSnapshot, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.desk")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.desk")]
 pub struct Desk {
     pub name: BoundedString<16>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.ticket", disclosed_with = Desk)]
+#[derive(WorthEntity)]
+#[worth(name = "shop.ticket", disclosed_with = Desk)]
 pub struct Ticket {
     pub desk: EntityRef<Desk>,
     pub hours: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.label")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.label")]
 pub struct Label {
     pub text: BoundedString<16>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "shop.file", writes(Desk, Ticket, Label))]
+#[worth(name = "shop.file", writes(Desk, Ticket, Label))]
 pub struct File {}
 
 /// The hours of the tickets the reader sees.
-#[derive(WorthProducer)]
-#[worth(producer = "shop.hours", evaluation = fresh, question = EntityRef<Ticket>, output = i64, reads(Ticket::DESK))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "shop.hours", question = EntityRef<Ticket>, output = i64, reads(Ticket::DESK))]
 pub struct Hours;
 
 worth_program! {
@@ -52,7 +51,7 @@ worth_program! {
     version: 1,
     entities: [Desk, Ticket, Label],
     actions: [File],
-    producers: [Hours],
+    recipes: [Hours],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -73,11 +72,11 @@ fn member(
     abilities: &[Ability],
     scopes: &[ScopeKey],
 ) -> Result<Session<Shop>, Error> {
-    let governance = home.governance();
-    let who = governance.register_principal(name.as_bytes())?;
+    let who = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
     let grant = |label: String, rights: Rights, target| {
-        let id = governance.grant_id(label.as_bytes());
-        governance.grant(&Grant::allow(id, who, rights, target))
+        let id = worth_query_host::grant_named(label.as_bytes());
+        home.govern(|tx| tx.grant(&Grant::allow(id, who, rights, target)))
+            .map(|_| ())
     };
     for scope in scopes {
         grant(
@@ -98,9 +97,11 @@ fn member(
 
 fn file<R>(
     clerk: &Session<Shop>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Shop, File>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Shop, File>) -> Result<R, Error>,
 ) -> Result<R, Error> {
-    let acted = clerk.act::<File, _>(Run::Fresh, clerk.principal(), None, write);
+    let acted = clerk.act(Run::fresh(clerk.principal(), File {}), |draft, _| {
+        write(draft)
+    });
     Ok(acted.and_then(Acted::executed)?.0)
 }
 
@@ -152,13 +153,13 @@ fn a_producer_host_persists_through_a_memo_writer_that_never_holds_the_home() ->
     };
     let before = sample()?;
     let warm = hours(&home.memo_writer(), &pin, ticket)?;
-    let ran = sample()?.since(before)?.executions;
+    let ran = sample()?.since(before)?.settlement.executions;
     assert_eq!(
         (warm, ran),
         (3, 0),
         "the reopened home reuses the saved reading"
     );
-    assert_eq!(answered(pin.ask::<Hours>(&ticket)?), 3);
+    assert_eq!(answered(pin.with_job(|job| job.ask::<Hours>(&ticket))?), 3);
     Ok(())
 }
 

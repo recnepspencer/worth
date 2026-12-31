@@ -1,7 +1,7 @@
 use worth_query_decl::*;
 
-#[derive(WorthSchema)]
-#[worth(entity = "floor.part")]
+#[derive(WorthEntity)]
+#[worth(name = "floor.part")]
 pub struct Part {
     pub zone: i64,
     #[worth(sensitive)]
@@ -9,11 +9,11 @@ pub struct Part {
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "floor.zones", on = Part, ordered(zone))]
+#[worth(name = "floor.zones", on = Part, ordered(zone))]
 pub struct Zones;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "floor.near", key(left, right), witnessed_by(left, right))]
+#[worth(name = "floor.near", key(left, right), witnessed_by(left, right))]
 pub struct Near {
     pub left: EntityRef<Part>,
     pub right: EntityRef<Part>,
@@ -27,7 +27,7 @@ pub struct Near {
 pub struct Pricing;
 
 #[derive(WorthPairProducer)]
-#[worth(pairs = "floor.find", left = Zones, right = Zones, row = Near, detail = Pricing)]
+#[worth(name = "floor.find", left = Zones, right = Zones, row = Near, detail = Pricing)]
 pub struct Find;
 
 fn main() {}

@@ -1,51 +1,51 @@
-//! A program names at most one principal entity, `#[worth(entity = "..",
+//! A program names at most one principal entity, `#[worth(name = "..",
 //! principal)]`: the table its home mints principals in. Assembly admits
 //! it only as a branch row placed on its own, so a principal's row is
 //! placed under exactly the id the home registered it as.
 
 use worth_query_decl::{
-    BoundedString, EntityRef, Error, ProgramDecl, ProgramParts, WorthEntity, WorthPrincipal,
-    WorthSchema,
+    lowering::ProgramParts, BoundedString, EntityRef, Error, ProgramDecl, WorthEntity,
+    WorthPrincipal,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "staff.person", principal)]
+#[derive(WorthEntity)]
+#[worth(name = "staff.person", principal)]
 pub struct Person {
     pub name: BoundedString<16>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "staff.robot", principal)]
+#[derive(WorthEntity)]
+#[worth(name = "staff.robot", principal)]
 pub struct Robot {
     pub serial: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "staff.desk")]
+#[derive(WorthEntity)]
+#[worth(name = "staff.desk")]
 pub struct Desk {
     pub floor: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "staff.seat", principal, owned_by = Desk)]
+#[derive(WorthEntity)]
+#[worth(name = "staff.seat", principal, owned_by = Desk)]
 pub struct Seat {
     pub row: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "staff.login", principal, scope = home)]
+#[derive(WorthEntity)]
+#[worth(name = "staff.login", principal, scope = home)]
 pub struct Login {
     pub handle: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "staff.badge", principal, disclosed_with = Desk, via = desk)]
+#[derive(WorthEntity)]
+#[worth(name = "staff.badge", principal, disclosed_with = Desk, via = desk)]
 pub struct Badge {
     pub desk: EntityRef<Desk>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "staff.locker", disclosed_with = Person, via = owner)]
+#[derive(WorthEntity)]
+#[worth(name = "staff.locker", disclosed_with = Person, via = owner)]
 pub struct Locker {
     pub owner: EntityRef<Person>,
 }

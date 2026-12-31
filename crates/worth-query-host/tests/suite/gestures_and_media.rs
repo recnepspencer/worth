@@ -2,7 +2,7 @@
 //! once, as its author's own write; cancelling it leaves the parent untouched.
 
 use crate::suite::fixture::cad;
-use worth_query_host::{Acted, Error, GrantTarget, Run};
+use worth_query_host::{Acted, Error, GrantTarget, Run, SnapshotRead};
 
 use super::fixture::{editor_home, grant, part, principal, Edit, Part, EDITOR, SCOPE, VIEWER};
 
@@ -15,20 +15,22 @@ fn adopting_a_value_the_parent_already_holds_still_needs_its_write_right() {
         let (home, session) = editor_home();
         let write = |w: &mut worth_query_host::Draft<'_, _, Edit>| w.insert(part("bolt", 0, 0));
         let (bolt, _) = session
-            .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+            .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+                write(draft)
+            })
             .and_then(Acted::executed)
             .unwrap();
         let author = principal(&home, "author", EDITOR);
         let author = home.session(author).unwrap();
         let gesture = author.begin_gesture().unwrap();
         gesture
-            .act::<Edit, _>(Run::Fresh, gesture.principal(), None, |w| {
+            .act(Run::fresh(gesture.principal(), Edit {}), |w, _| {
                 w.set(bolt, Part::X, 5)
             })
             .and_then(Acted::executed)
             .unwrap();
         session
-            .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            .act(Run::fresh(session.principal(), Edit {}), |w, _| {
                 w.set(bolt, Part::X, 5)
             })
             .and_then(Acted::executed)
@@ -59,7 +61,7 @@ fn gesture_cancelled_during_unrelated_unwind_keeps_the_home_writable() {
     assert!(failed.is_err());
     assert_eq!(home.census().unwrap().workspace_gestures, 0);
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 0, 0))
         })
         .and_then(Acted::executed)
@@ -72,7 +74,7 @@ fn gesture_cancelled_during_unrelated_unwind_keeps_the_home_writable() {
 fn sixty_drag_commits_sync_nothing_and_adoption_syncs_once() {
     let (home, session) = editor_home();
     let (bolt, _) = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 0, 0))
         })
         .and_then(Acted::executed)
@@ -81,7 +83,7 @@ fn sixty_drag_commits_sync_nothing_and_adoption_syncs_once() {
     let before = home.media_counters();
     for x in 1..=60 {
         gesture
-            .act::<Edit, _>(Run::Fresh, gesture.principal(), None, |w| {
+            .act(Run::fresh(gesture.principal(), Edit {}), |w, _| {
                 w.set(bolt, Part::X, x)
             })
             .and_then(Acted::executed)
@@ -119,7 +121,9 @@ fn memory_only_drag_preserves_the_directory_and_recovers_as_one_undo_step() {
         let who = principal(&home, "editor", EDITOR);
         let session = home.session(who).unwrap();
         let (bolt, _) = session
-            .act::<Edit, _>(Run::Fresh, who, None, |w| w.insert(part("bolt", 0, 0)))
+            .act(Run::fresh(who, Edit {}), |w, _| {
+                w.insert(part("bolt", 0, 0))
+            })
             .and_then(Acted::executed)
             .unwrap();
         let directory = path.parent().unwrap();
@@ -128,7 +132,7 @@ fn memory_only_drag_preserves_the_directory_and_recovers_as_one_undo_step() {
         let gesture = session.begin_gesture().unwrap();
         for x in [3, 6, 9] {
             gesture
-                .act::<Edit, _>(Run::Fresh, who, None, |w| w.set(bolt, Part::X, x))
+                .act(Run::fresh(who, Edit {}), |w, _| w.set(bolt, Part::X, x))
                 .and_then(Acted::executed)
                 .unwrap();
             assert_eq!(image(directory), files);
@@ -157,10 +161,7 @@ fn memory_only_drag_preserves_the_directory_and_recovers_as_one_undo_step() {
         let adopted = log.records().first().unwrap();
         assert_eq!(Some(adopted.commit()), receipt.commit());
         assert_eq!(adopted.summary(), "Move bolt");
-        session
-            .history()
-            .undo(&session.branch_head().unwrap())
-            .unwrap();
+        session.undo(&session.branch_head().unwrap()).unwrap();
         assert_eq!(session.pin().unwrap().view(bolt).unwrap().x, 0);
     });
 }
@@ -169,14 +170,14 @@ fn memory_only_drag_preserves_the_directory_and_recovers_as_one_undo_step() {
 fn cancelled_and_dropped_gestures_leave_the_parent_untouched() {
     let (home, session) = editor_home();
     let (bolt, _) = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 0, 0))
         })
         .and_then(Acted::executed)
         .unwrap();
     let gesture = session.begin_gesture().unwrap();
     gesture
-        .act::<Edit, _>(Run::Fresh, gesture.principal(), None, |w| {
+        .act(Run::fresh(gesture.principal(), Edit {}), |w, _| {
             w.set(bolt, Part::X, 5)
         })
         .and_then(Acted::executed)
@@ -185,7 +186,7 @@ fn cancelled_and_dropped_gestures_leave_the_parent_untouched() {
     {
         let dropped = session.begin_gesture().unwrap();
         dropped
-            .act::<Edit, _>(Run::Fresh, dropped.principal(), None, |w| {
+            .act(Run::fresh(dropped.principal(), Edit {}), |w, _| {
                 w.set(bolt, Part::X, 6)
             })
             .and_then(Acted::executed)

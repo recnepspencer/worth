@@ -5,8 +5,8 @@ use crate::{framing, Error};
 use bytes::Bytes;
 use http::{request::Parts, Method, Response};
 use std::{collections::BTreeMap, sync::Arc};
-use worth_query_decl::WorthProgram;
-use worth_query_host::{CancellationToken, Timestamp};
+use worth_query_decl::{Timestamp, WorthProgram};
+use worth_query_host::CancellationToken;
 
 type InlineHandler =
     dyn Fn(&Parts, Bytes, Timestamp) -> Result<Response<Bytes>, Error> + Send + Sync;

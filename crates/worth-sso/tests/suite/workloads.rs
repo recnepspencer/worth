@@ -5,7 +5,8 @@
 use super::{fixture::*, oidc_client::member, passkey_device::ORIGIN, sso_world::*};
 use http::{header::AUTHORIZATION, HeaderMap, HeaderValue};
 use std::time::Duration;
-use worth_query_host::{PrincipalStatus, PurposeId, Timestamp};
+use worth_query_decl::{PurposeId, Timestamp};
+use worth_query_host::PrincipalStatus;
 use worth_sso::*;
 
 pub const WORKER: &str = "indexer";

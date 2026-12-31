@@ -1,6 +1,7 @@
 use super::super::{APART, DENIED};
 use super::*;
 use crate::suite::one_job::{runs, AskOnce};
+use worth_query_host::SnapshotRead;
 
 /// What `reader` is shown of `view`, and how often that ran.
 fn report(home: &Home<Tree>, reader: &Session<Tree>, view: EntityRef<View>) -> (Vec<i64>, u64) {

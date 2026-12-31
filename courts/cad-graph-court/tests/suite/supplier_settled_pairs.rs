@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 
 use worth_query_decl::*;
 use worth_query_host::{
-    Ability, Acted, CursorKey, Disclosed, EntityId, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp, MAIN,
+    Acted, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia,
+    Run, Session, MAIN,
 };
 
 const SUPPLIER_A: ScopeKey = ScopeKey::__from_raw_storage(0x5001);
@@ -31,8 +31,8 @@ const ADMIN_RIGHTS: &[Ability] = &[
     Ability::Delete,
 ];
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad_pairs.anchor")]
+#[derive(WorthEntity)]
+#[worth(name = "cad_pairs.anchor")]
 pub struct AnchorPart {
     pub bounds: SpatialBox<3>,
     pub tolerance_um: i64,
@@ -40,8 +40,8 @@ pub struct AnchorPart {
     pub rework_cost: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad_pairs.partner")]
+#[derive(WorthEntity)]
+#[worth(name = "cad_pairs.partner")]
 pub struct PartnerPart {
     pub bounds: SpatialBox<3>,
     pub clearance_um: i64,
@@ -50,15 +50,15 @@ pub struct PartnerPart {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "cad_pairs.anchor_boxes", on = AnchorPart, spatial(bounds))]
+#[worth(name = "cad_pairs.anchor_boxes", on = AnchorPart, spatial(bounds))]
 pub struct AnchorBoxes;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "cad_pairs.partner_boxes", on = PartnerPart, spatial(bounds))]
+#[worth(name = "cad_pairs.partner_boxes", on = PartnerPart, spatial(bounds))]
 pub struct PartnerBoxes;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "cad_pairs.fit", key(left, right), witnessed_by(left, right))]
+#[worth(name = "cad_pairs.fit", key(left, right), witnessed_by(left, right))]
 pub struct FitCheck {
     pub left: EntityRef<AnchorPart>,
     pub right: EntityRef<PartnerPart>,
@@ -73,7 +73,7 @@ pub struct CheckFitDetail;
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "cad_pairs.check_fit",
+    name = "cad_pairs.check_fit",
     left = AnchorBoxes,
     right = PartnerBoxes,
     row = FitCheck,
@@ -84,7 +84,7 @@ pub struct CheckFitDetail;
 pub struct CheckFit;
 
 #[derive(WorthAction)]
-#[worth(action = "cad_pairs.edit", writes(AnchorPart, PartnerPart))]
+#[worth(name = "cad_pairs.edit", writes(AnchorPart, PartnerPart))]
 pub struct CadPairEdit {}
 
 worth_program! {
@@ -138,16 +138,16 @@ fn open_cad_pairs(disk: &RamDisk, trace: &PairTrace) -> Home<CadPairProgram> {
         .produce_pairs_with_detail::<CheckFit>(
             move |reads, left, right| {
                 decided.lock().unwrap().push((left.id(), right.id()));
-                let tol = reads.field(left, AnchorPart::TOLERANCE_UM)?;
-                let clr = reads.field(right, PartnerPart::CLEARANCE_UM)?;
+                let tol = reads.read_field(left, AnchorPart::TOLERANCE_UM)?;
+                let clr = reads.read_field(right, PartnerPart::CLEARANCE_UM)?;
                 Ok(Some(FitCheckOpen {
                     margin_um: clr - tol,
                 }))
             },
             move |reads, left, right, open| {
                 priced.lock().unwrap().push((left.id(), right.id()));
-                let rework = reads.field(left, AnchorPart::REWORK_COST)?;
-                let unit = reads.field(right, PartnerPart::UNIT_COST)?;
+                let rework = reads.read_field(left, AnchorPart::REWORK_COST)?;
+                let unit = reads.read_field(right, PartnerPart::UNIT_COST)?;
                 Ok(rework + unit + open.margin_um.abs())
             },
         )
@@ -162,8 +162,10 @@ fn grant_user(
     abilities: &[Ability],
     scopes: &[ScopeKey],
 ) -> (EntityId, Session<CadPairProgram>) {
-    let gov = home.governance();
-    let who = gov.register_principal(name.as_bytes()).unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     let mut branch_rights = abilities.to_vec();
     branch_rights.push(Ability::Enter);
     if abilities.contains(&Ability::Read) {
@@ -172,22 +174,26 @@ fn grant_user(
     if abilities.contains(&Ability::Write) {
         branch_rights.push(Ability::Commit);
     }
-    let bid = gov.grant_id(format!("{name}@main").as_bytes());
-    gov.grant(&Grant::allow(
-        bid,
-        who,
-        Rights::of(&branch_rights),
-        GrantTarget::Branch(MAIN),
-    ))
+    let bid = worth_query_host::grant_named(format!("{name}@main").as_bytes());
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            bid,
+            who,
+            Rights::of(&branch_rights),
+            GrantTarget::Branch(MAIN),
+        ))
+    })
     .unwrap();
     for (idx, &scope) in scopes.iter().enumerate() {
-        let sid = gov.grant_id(format!("{name}@scope{idx}").as_bytes());
-        gov.grant(&Grant::allow(
-            sid,
-            who,
-            Rights::of(abilities),
-            GrantTarget::Scope(scope),
-        ))
+        let sid = worth_query_host::grant_named(format!("{name}@scope{idx}").as_bytes());
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                sid,
+                who,
+                Rights::of(abilities),
+                GrantTarget::Scope(scope),
+            ))
+        })
         .unwrap();
     }
     (who, home.session(who).unwrap())
@@ -201,7 +207,7 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
     let (admin_id, admin) = grant_user(&home, "integrator", ADMIN_RIGHTS, &ALL_SUPPLIERS);
 
     let (anchor, partners) = admin
-        .act::<CadPairEdit, _>(Run::Fresh, admin.principal(), None, |d| {
+        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
             let anchor = d.in_scope(SUPPLIER_A).insert(AnchorPart {
                 bounds: cube(0.0, 0.0, 0.0, 10.0),
                 tolerance_um: 50,
@@ -231,7 +237,7 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
     let before = home.diagnostics().pair_stats::<CheckFit>();
     let target = partners[137];
     admin
-        .act::<CadPairEdit, _>(Run::Fresh, admin.principal(), None, |d| {
+        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
             d.set(target, PartnerPart::CLEARANCE_UM, 999)
         })
         .and_then(Acted::executed)
@@ -246,7 +252,7 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
     // Detail-only edit on 1 partner -> 0 decide callbacks, 1 detail callback, 0 sibling reads.
     let before = home.diagnostics().pair_stats::<CheckFit>();
     admin
-        .act::<CadPairEdit, _>(Run::Fresh, admin.principal(), None, |d| {
+        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
             d.set(partners[42], PartnerPart::UNIT_COST, 777)
         })
         .and_then(Acted::executed)
@@ -269,7 +275,7 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
     let before = home.diagnostics().pair_stats::<CheckFit>();
     let target2 = partners[19];
     admin
-        .act::<CadPairEdit, _>(Run::Fresh, admin.principal(), None, |d| {
+        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
             d.set(target2, PartnerPart::CLEARANCE_UM, 888)
         })
         .and_then(Acted::executed)

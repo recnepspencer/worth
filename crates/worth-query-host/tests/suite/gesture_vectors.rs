@@ -8,10 +8,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use worth_query_decl::{Ability, EntityId};
 use worth_query_host::{
-    Ability, Acted, BranchId, CommitId, CursorKey, DurabilityPolicy, EntityId, Error,
-    ForkGrantCeiling, Grant, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run, Session,
-    WorkspaceGesture, MAIN,
+    Acted, BranchId, CommitId, CursorKey, DurabilityPolicy, Error, ForkGrantCeiling, Grant,
+    GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run, Session, WorkspaceGesture, MAIN,
 };
 use worth_relational::Error as Refused;
 
@@ -52,15 +52,16 @@ fn home(disk: &RamDisk) -> Home<Ops> {
 /// Registers the principal that takes every step, owning `main` and its
 /// rows.
 fn owner(home: &Home<Ops>) -> EntityId {
-    let governance = home.governance();
-    let who = governance.register_principal(b"owner").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"owner", true))
+        .unwrap()
+        .0;
     for (label, target) in [
         ("rows", GrantTarget::Scope(SCOPE)),
         ("main", GrantTarget::Branch(MAIN)),
     ] {
-        let id = governance.grant_id(label.as_bytes());
-        governance
-            .grant(&Grant::allow(id, who, rights_on(target, OWNER), target))
+        let id = worth_query_host::grant_named(label.as_bytes());
+        home.govern(|tx| tx.grant(&Grant::allow(id, who, rights_on(target, OWNER), target)))
             .unwrap();
     }
     who
@@ -153,7 +154,7 @@ impl World {
             2 => {
                 let session = self.on(b)?;
                 session
-                    .act::<Edit, _>(Run::Fresh, self.who, None, |w| w.insert(row()))
+                    .act(Run::fresh(self.who, Edit {}), |w, _| w.insert(row()))
                     .and_then(Acted::executed)?;
             }
             3 => self.on(0)?.branches().delete(&name(b))?,
@@ -166,7 +167,7 @@ impl World {
             5 => {
                 let gesture = &self.gestures[&b];
                 gesture
-                    .act::<Edit, _>(Run::Fresh, self.who, None, |w| w.insert(row()))
+                    .act(Run::fresh(self.who, Edit {}), |w, _| w.insert(row()))
                     .and_then(Acted::executed)?;
             }
             6 => drop(self.gestures.remove(&b).unwrap().adopt()?),
@@ -176,7 +177,9 @@ impl World {
                 let sends = intent(u64::try_from(at).unwrap());
                 let (_, committed) = self
                     .on(b)?
-                    .act::<Notify, _>(Run::Fresh, self.who, None, |w| w.send_effect(sends.clone()))
+                    .act(Run::fresh(self.who, Notify {}), |w, _| {
+                        w.send_effect(sends.clone())
+                    })
                     .and_then(Acted::executed)?;
                 self.sent.extend(committed.effects());
             }
@@ -227,7 +230,7 @@ fn every_dispatch_beside_a_gesture_is_decided_as_the_lean_model_decides_it() {
         let (home, _) = world.open.as_ref().unwrap();
         assert_eq!(world.sent.len(), sent, "row {at}: {row:?}");
         for &effect in &world.sent {
-            home.effects().effect(effect).unwrap();
+            home.effect(effect).unwrap();
         }
         assert!(world.stands_at(head), "row {at}: {row:?}");
     }

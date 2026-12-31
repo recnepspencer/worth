@@ -2,18 +2,18 @@
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, ChangedKey, EntityRef, FormulaField, RebacPolicy, Scope,
-    ScopeRows, Violation, WorthAction, WorthInvariant, WorthNameRole, WorthNamingScheme,
-    WorthQuery, WorthSchema,
+    ScopeRows, Violation, WorthAction, WorthEntity, WorthInvariant, WorthNameRole,
+    WorthNamingScheme, WorthQuery,
 };
 use worth_query_host::{
     Acted, CausalBudget, CursorKey, FsMedia, Home, HomeConfig, Pace, RamDisk, RamMedia, Run,
-    Session,
+    Session, SnapshotRead,
 };
 
 use super::fixture::{clock, entrant, principal, EDITOR, HOME, VIEWER};
 
-#[derive(WorthSchema)]
-#[worth(entity = "trace.row")]
+#[derive(WorthEntity)]
+#[worth(name = "trace.row")]
 pub struct Row {
     pub x: i64,
     #[worth(derived = "x + 1")]
@@ -22,16 +22,16 @@ pub struct Row {
     pub z: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "trace.detail", disclosed_with = Row)]
+#[derive(WorthEntity)]
+#[worth(name = "trace.detail", disclosed_with = Row)]
 pub struct Detail {
     pub parent: EntityRef<Row>,
     #[worth(sensitive, derived = "parent.x + 1")]
     pub hidden: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "trace.formulas")]
+#[derive(WorthEntity)]
+#[worth(name = "trace.formulas")]
 pub struct Formulas {
     pub x: i64,
     pub a: FormulaField<i64>,
@@ -60,22 +60,22 @@ impl WorthInvariant for HasSource {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "trace.write", writes(Row, Detail, Formulas))]
+#[worth(name = "trace.write", writes(Row, Detail, Formulas))]
 pub struct Write {}
 
 #[derive(WorthQuery)]
-#[worth(query = "trace.rows", from = Row, public, order_by(x))]
+#[worth(name = "trace.rows", from = Row, public, order_by(x))]
 pub struct Rows;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "trace.roles")]
+#[worth(name = "trace.roles")]
 #[repr(u16)]
 pub enum Role {
     Main = 1,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "trace.names", entity = Row, role = Role)]
+#[worth(name = "trace.names", entity = Row, role = Role)]
 pub struct Names;
 
 pub struct Increasing;
@@ -115,7 +115,7 @@ fn config() -> HomeConfig {
 
 fn insert(session: &Session<Trace>) -> EntityRef<Row> {
     session
-        .act::<Write, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Write {}), |w, _| {
             let row = w.insert(Row { x: 4, y: 0, z: 0 })?;
             w.name_entity(row, "trace.names", b"first")?;
             Ok(row)
@@ -132,7 +132,7 @@ const BUDGET: CausalBudget = CausalBudget {
 
 fn add_private_readers(writer: &Session<Trace>, id: EntityRef<Row>) -> EntityRef<Detail> {
     writer
-        .act::<Write, _>(Run::Fresh, writer.principal(), None, |w| {
+        .act(Run::fresh(writer.principal(), Write {}), |w, _| {
             let mut add = || {
                 w.insert(Detail {
                     parent: id,
@@ -334,7 +334,7 @@ fn formulas() -> (Home<Trace>, Session<Trace>, EntityRef<Formulas>) {
         .0;
     let writer = home.session(principal(&home, "writer", EDITOR)).unwrap();
     let (row, _) = writer
-        .act::<Write, _>(Run::Fresh, writer.principal(), None, |w| {
+        .act(Run::fresh(writer.principal(), Write {}), |w, _| {
             w.insert(Formulas {
                 x: 7,
                 a: FormulaField::new("=x + 1"),
@@ -352,7 +352,7 @@ fn formula_admission_reads_cannot_hide_the_transitive_value_chain() {
     let (_home, writer, row) = formulas();
     let pin = writer.pin().unwrap();
     assert_eq!(
-        pin.evaluated(row, Formulas::C).unwrap(),
+        pin.formula_value(row, Formulas::C).unwrap(),
         worth_query_decl::Disclosed::Present(10)
     );
     let [x, a, b, c] = [

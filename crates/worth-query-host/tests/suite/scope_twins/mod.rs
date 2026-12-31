@@ -11,19 +11,19 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthManagedIndex, WorthMultikeyIndex, WorthProjection, WorthQuery, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
+    WorthAction, WorthEntity, WorthManagedIndex, WorthMultikeyIndex, WorthProjection, WorthQuery,
 };
 use worth_query_host::{
-    Acted, Draft, Error, GrantTarget, Home, Pace, QueryPlan, RamDisk, RamMedia, Run, ScopeKey,
-    Session, Side, MAIN,
+    Acted, Draft, Error, GrantTarget, Home, Pace, QueryPlan, RamDisk, RamMedia, Run, Session, Side,
+    SnapshotRead, MAIN,
 };
 
 use self::reads::{rows, told};
 use super::fixture::{config, grant, principal, text, Held, OWNER, SCOPE, VIEWER};
 
-#[derive(WorthSchema)]
-#[worth(entity = "twin.item")]
+#[derive(WorthEntity)]
+#[worth(name = "twin.item")]
 pub struct Item {
     pub code: i64,
     pub rank: i64,
@@ -33,8 +33,8 @@ pub struct Item {
     pub risk: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "twin.links", from = Item, to = Item, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "twin.links", from = Item, to = Item, cross_context)]
 pub struct Links;
 
 #[derive(WorthProjection)]
@@ -44,33 +44,33 @@ pub struct Ranked {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "twin.edit", writes(Item, Links))]
+#[worth(name = "twin.edit", writes(Item, Links))]
 pub struct Edit {}
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "twin.codes", on = Item, ordered(code))]
+#[worth(name = "twin.codes", on = Item, ordered(code))]
 pub struct Codes;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "twin.text", on = Item, bm25(body))]
+#[worth(name = "twin.text", on = Item, bm25(body))]
 pub struct Text;
 
 #[derive(WorthQuery)]
-#[worth(query = "twin.in_codes", from = Item, public, order_by(rank = desc, weight), limit = 3)]
+#[worth(name = "twin.in_codes", from = Item, public, order_by(rank = desc, weight), limit = 3)]
 pub struct InCodes {
     #[worth(on = code, cmp = "in")]
     pub codes: Vec<i64>,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "twin.from_code", from = Item, public, order_by(weight = desc), limit = 2)]
+#[worth(name = "twin.from_code", from = Item, public, order_by(weight = desc), limit = 2)]
 pub struct FromCode {
     #[worth(on = code, cmp = ">=")]
     pub least: i64,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "twin.everything", from = Item, public, order_by(risk = desc, rank), limit = 3)]
+#[worth(name = "twin.everything", from = Item, public, order_by(risk = desc, rank), limit = 3)]
 pub struct Everything;
 
 worth_program! {
@@ -117,9 +117,9 @@ impl Rng {
 
 fn act<R>(
     who: &Session<Twin>,
-    edit: impl FnMut(&mut Draft<'_, Twin, Edit>) -> Result<R, Error>,
+    mut edit: impl FnMut(&mut Draft<'_, Twin, Edit>) -> Result<R, Error>,
 ) -> Result<R, Error> {
-    (who.act::<Edit, _>(Run::Fresh, who.principal(), None, edit))
+    (who.act(Run::fresh(who.principal(), Edit {}), |draft, _| edit(draft)))
         .and_then(Acted::executed)
         .map(|(value, _)| value)
 }

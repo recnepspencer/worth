@@ -18,10 +18,8 @@ mod transcript;
 use std::sync::Arc;
 
 use dst_court::{Matrix, Rng, Trace};
-use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Ability, Acted, BranchId, Draft, EntityId, GrantTarget, Home, RamDisk, Run, Session, MAIN,
-};
+use worth_query_decl::{Ability, EntityId, EntityRef};
+use worth_query_host::{Acted, BranchId, Draft, GrantTarget, Home, RamDisk, Run, Session, MAIN};
 
 use super::super::governed_home::{
     self, administer, administrator, allow, Edit, FiledIn, Folder, Gov, Item, SetClock, LIFECYCLE,
@@ -188,7 +186,7 @@ impl Twin {
                 let hidden = if hiding { hidden } else { 0 };
                 let session = self.on(branch);
                 let ((item, sealed), _) = session
-                    .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+                    .act(Run::fresh(session.principal(), Edit {}), |w, _| {
                         let item = w.in_scope(OPEN).insert(Item { amount, cost: 1 })?;
                         let sealed = (0..hidden)
                             .map(|n| {
@@ -240,7 +238,7 @@ impl Twin {
                 };
                 let session = self.on(branch);
                 let (moved, _) = session
-                    .act::<Edit, _>(Run::Fresh, item.id(), None, |w| {
+                    .act(Run::fresh(item, Edit {}), |w, _| {
                         w.set(item, Item::AMOUNT, amount)?;
                         match hiding {
                             true => hidden(w),

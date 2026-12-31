@@ -11,6 +11,7 @@ publish = false
 test = false
 
 [dependencies]
+worth-query-settle.workspace = true
 worth-id.workspace = true
 worth-value.workspace = true
 worth-query-decl.workspace = true

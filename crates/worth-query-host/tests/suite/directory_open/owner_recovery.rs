@@ -5,8 +5,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthBranch};
-use worth_query_host::{Clock, ManualClock, Timestamp};
+use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, Timestamp, WorthBranch};
+use worth_query_host::{Clock, ManualClock};
 use worth_value::MonotonicInstant;
 
 use super::super::fixture::{FiledIn, Folder};
@@ -17,7 +17,7 @@ use super::{
 };
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", forbid_delete)]
+#[worth(name = "main", forbid_delete)]
 pub struct Main;
 
 worth_program! {
@@ -99,7 +99,7 @@ fn recovered(path: &Path) {
     check_grants(&home, owner);
     home.session(owner)
         .unwrap()
-        .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {
+        .act(Run::fresh(owner, DriveEdit {}), |draft, _| {
             draft.insert(Doc { size: 9 })
         })
         .unwrap()
@@ -110,6 +110,7 @@ fn recovered(path: &Path) {
         let id = tx.list_grants(scope)?[0].id();
         tx.revoke(scope, id)
     })
+    .map(|(answer, _)| answer)
     .unwrap();
     states.push(observe("revoke", Some(&home)));
     home.checkpoint().unwrap();
@@ -194,9 +195,9 @@ fn interruptions_inside_open_preserve_only_complete_enrollment() {
 
 #[test]
 fn protected_main_opens_read_only_and_survives_isolated_restore_and_reopen() {
+    use worth_query_decl::Ability;
     use worth_query_host::{
-        Ability, ArchivePlan, BackupArchive, BackupRequest, GrantTarget, HomeId, RecoveryLimits,
-        MAIN,
+        ArchivePlan, BackupArchive, BackupRequest, GrantTarget, HomeId, RecoveryLimits, MAIN,
     };
     in_directory("protected-recovery", |path| {
         let (home, _) = Home::<ProtectedDrive>::directory(path, CreateOnly, config(HOME))
@@ -204,7 +205,15 @@ fn protected_main_opens_read_only_and_survives_isolated_restore_and_reopen() {
             .open()
             .unwrap();
         let before = image(path);
-        drop(Home::<ProtectedDrive>::open_read_only(path, config(HOME)).unwrap());
+        drop(
+            Home::<ProtectedDrive>::directory(
+                path,
+                worth_query_host::DirectoryMode::ExistingOnly,
+                config(HOME),
+            )
+            .open_read_only()
+            .unwrap(),
+        );
         assert_eq!(before, image(path));
         let request = BackupRequest {
             attempt: [2; 32],
@@ -212,7 +221,7 @@ fn protected_main_opens_read_only_and_survives_isolated_restore_and_reopen() {
             limits: RecoveryLimits::default(),
         };
         let mut archive = BackupArchive::create(path.with_extension("backup")).unwrap();
-        let storage = home.storage();
+        let storage = &home;
         let plan = ArchivePlan {
             archive_id: [12; 32],
             request,
@@ -221,7 +230,7 @@ fn protected_main_opens_read_only_and_survives_isolated_restore_and_reopen() {
         };
         let base = storage.start_archive(&mut archive, plan).unwrap();
         storage.activate_archive(&base).unwrap();
-        home.governance().register_principal(b"later").unwrap();
+        home.govern(|tx| tx.set_principal(b"later", true)).unwrap();
         let tip = storage
             .archive_step(&mut archive, 4)
             .unwrap()

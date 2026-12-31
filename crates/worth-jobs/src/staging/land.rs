@@ -56,7 +56,7 @@ impl<P: WorthProgram> Intakes<P> {
         let target = publication
             .target_in(&self.home)
             .ok_or(Error::UnknownIntake)?;
-        if self.home.govern(|g| recorded(g, policy, &name, branch))? != Some(target) {
+        if self.home.govern(|g| recorded(g, policy, &name, branch))?.0 != Some(target) {
             return Err(Error::UnknownIntake);
         }
         let distinct = approval.is_some_and(|a| a.approver() != lander.principal());

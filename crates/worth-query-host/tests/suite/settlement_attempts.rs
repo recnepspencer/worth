@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthAction,
-    WorthProducer, WorthQuery, WorthSchema,
+    WorthEntity, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, AttemptStats, Attempts, BranchId, CancellationSource, ChargedBytes, CursorKey,
@@ -18,8 +18,8 @@ use worth_query_host::{
 
 use super::fixture::{budget, clock, config, principal, OWNER, VIEWER};
 
-#[derive(WorthSchema)]
-#[worth(entity = "depot.bay")]
+#[derive(WorthEntity)]
+#[worth(name = "depot.bay")]
 pub struct Bay {
     pub pallets: u64,
     #[worth(sensitive)]
@@ -27,7 +27,7 @@ pub struct Bay {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "depot.unloadable")]
+#[worth(name = "depot.unloadable")]
 pub enum Unloadable {
     #[worth(say = "nobody loads thirteen")]
     Thirteen,
@@ -35,20 +35,20 @@ pub enum Unloadable {
 
 /// Whether a bay is over half full: seldom changes when its pallets do.
 #[derive(WorthProducer)]
-#[worth(producer = "depot.busy", subject = Bay, output = bool, refusal = Unloadable, reads(Bay::PALLETS))]
+#[worth(name = "depot.busy", subject = Bay, output = bool, refusal = Unloadable, reads(Bay::PALLETS))]
 pub struct Busy;
 
 /// Reads a field that only an editor may see.
 #[derive(WorthProducer)]
-#[worth(producer = "depot.insured", subject = Bay, output = u64, reads(Bay::VALUE))]
+#[worth(name = "depot.insured", subject = Bay, output = u64, reads(Bay::VALUE))]
 pub struct Insured;
 
 #[derive(WorthQuery)]
-#[worth(query = "depot.bays", from = Bay, public, order_by(pallets))]
+#[worth(name = "depot.bays", from = Bay, public, order_by(pallets))]
 pub struct Bays;
 
 #[derive(WorthAction)]
-#[worth(action = "depot.move", writes(Bay))]
+#[worth(name = "depot.move", writes(Bay))]
 pub struct Move {}
 
 worth_program! {
@@ -84,7 +84,7 @@ fn open(disk: &RamDisk, script: &Script) -> Home<Depot> {
     Home::<Depot>::builder(RamMedia::new(disk), config())
         .produce::<Busy>(move |reads, bay| {
             told.runs.fetch_add(1, Ordering::SeqCst);
-            let pallets = reads.field(bay, Bay::PALLETS)?;
+            let pallets = reads.read_field(bay, Bay::PALLETS)?;
             if told.greedy.load(Ordering::SeqCst) {
                 reads.with_work(|_, work| Ok(work.charge(1 << 40, ChargedBytes::ZERO)?))?;
             }
@@ -97,7 +97,7 @@ fn open(disk: &RamDisk, script: &Script) -> Home<Depot> {
                 pallets => Ok(pallets > 50),
             }
         })
-        .produce::<Insured>(|reads, bay| Ok(reads.field(bay, Bay::VALUE)? * 2))
+        .produce::<Insured>(|reads, bay| Ok(reads.read_field(bay, Bay::VALUE)? * 2))
         .open()
         .unwrap()
         .0
@@ -133,10 +133,12 @@ type Draft<'a> = worth_query_host::Draft<'a, Depot, Move>;
 
 fn act<T>(
     session: &Session<Depot>,
-    write: impl FnMut(&mut Draft<'_>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut Draft<'_>) -> Result<T, Error>,
 ) -> Result<(T, worth_query_host::Committed), Error> {
     session
-        .act::<Move, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Move {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
 }
 
@@ -179,7 +181,13 @@ impl World {
 
 /// `(executions, preview_executions)` and what each scope counted.
 fn told(delta: ProducerStats) -> ((u64, u64), Attempts) {
-    ((delta.executions, delta.preview_executions), delta.attempts)
+    (
+        (
+            delta.settlement.executions,
+            delta.settlement.preview_executions,
+        ),
+        delta.settlement.attempts,
+    )
 }
 
 fn ran(executions: u64) -> AttemptStats {
@@ -208,14 +216,14 @@ fn a_reviewed_merge_counts_a_preview_and_its_landing_only_a_replay() {
     assert_eq!(runs, 1);
     drop(review);
     let head = world.session.pin().unwrap();
-    assert_eq!(head.produced::<Busy>(world.bay).unwrap(), Some(false));
+    assert_eq!(head.output::<Busy>(world.bay).unwrap(), Some(false));
 
     let (_, delta, runs) = world.counted(|| branches.merge_branch(feature, None, None).unwrap());
     let ((executions, previews), attempts) = told(delta);
     assert_eq!((executions, previews, runs), (0, 0, 0));
     assert_eq!(attempts.canonical.replays, 1, "{attempts:?}");
     let head = world.session.pin().unwrap();
-    assert_eq!(head.produced::<Busy>(world.bay).unwrap(), Some(true));
+    assert_eq!(head.output::<Busy>(world.bay).unwrap(), Some(true));
 
     let (_, delta, runs) = world.counted(|| world.put(world.bay, 70).unwrap());
     let direct = AttemptStats {
@@ -227,7 +235,7 @@ fn a_reviewed_merge_counts_a_preview_and_its_landing_only_a_replay() {
         ..Attempts::default()
     };
     assert_eq!((told(delta), runs), (((1, 0), canonical), 1));
-    assert_eq!(delta.early_cutoffs, 1);
+    assert_eq!(delta.settlement.early_cutoffs, 1);
 }
 
 #[test]
@@ -236,12 +244,10 @@ fn a_prepared_commit_counts_a_preview_and_publishing_it_nothing() {
     let session = &world.session;
     let (staged, delta, runs) = world.counted(|| {
         session
-            .prepare_preview::<Move, _, _>(
-                Run::Fresh,
-                session.principal(),
-                None,
-                |d| d.set(world.bay, Bay::PALLETS, 60),
-                |(), head| head.produced::<Busy>(world.bay),
+            .prepare_preview::<_, _, _>(
+                Run::fresh(session.principal(), Move {}),
+                |d, _| d.set(world.bay, Bay::PALLETS, 60),
+                |(), head| head.output::<Busy>(world.bay),
             )
             .and_then(PreparedPreview::settled)
             .unwrap()
@@ -264,7 +270,7 @@ fn a_prepared_commit_counts_a_preview_and_publishing_it_nothing() {
     });
     assert_eq!((told(delta).0, runs), ((0, 0), 0));
     let head = session.pin().unwrap();
-    assert_eq!(head.produced::<Busy>(world.bay).unwrap(), Some(true));
+    assert_eq!(head.output::<Busy>(world.bay).unwrap(), Some(true));
 }
 
 #[test]
@@ -275,7 +281,7 @@ fn a_gestures_frames_count_apart_and_its_adoption_runs_nothing() {
     for pallets in [55, 60] {
         let (_, delta, runs) = world.counted(|| {
             gesture
-                .act::<Move, _>(Run::Fresh, who, None, |d| {
+                .act(Run::fresh(who, Move {}), |d, _| {
                     d.set(world.bay, Bay::PALLETS, pallets)
                 })
                 .and_then(Acted::executed)
@@ -289,82 +295,6 @@ fn a_gestures_frames_count_apart_and_its_adoption_runs_nothing() {
     let ((executions, previews), attempts) = told(delta);
     assert_eq!((executions, previews, runs), (0, 0, 0));
     assert_eq!(attempts.canonical.replays, 1, "{attempts:?}");
-}
-
-#[test]
-fn refused_and_stopped_attempts_say_how_each_callback_ended() {
-    let world = world();
-    let (refused, delta, _) = world.counted(|| world.put(world.bay, CURSED));
-    assert!(refused.unwrap_err().interruption().is_none());
-    assert_eq!(
-        delta.attempts.canonical,
-        AttemptStats {
-            declined: 1,
-            discarded: 1,
-            ..ran(1)
-        }
-    );
-    world.script.greedy.store(true, Ordering::SeqCst);
-    let (stopped, delta, _) = world.counted(|| {
-        act(&world.session, |d| {
-            d.limit_settlement(budget(1 << 20, 1), CancellationSource::new().token());
-            d.set(world.bay, Bay::PALLETS, 60)
-        })
-        .map(drop)
-    });
-    assert!(stopped.unwrap_err().interruption().is_some());
-    assert_eq!(
-        (told(delta).0, delta.attempts.canonical),
-        (
-            (0, 0),
-            AttemptStats {
-                stopped: 1,
-                ..AttemptStats::default()
-            }
-        )
-    );
-}
-
-#[test]
-fn samples_of_different_counters_never_subtract() {
-    let disk = RamDisk::new();
-    let script = Script::default();
-    let world = world();
-    let before = world.sample();
-    world.put(world.bay, 60).unwrap();
-    let after = world.sample();
-    assert_eq!(after.since(before).unwrap().executions, 1);
-    assert!(
-        before.since(after).is_err(),
-        "the later sample is not earlier"
-    );
-
-    let diagnostics = world.home.diagnostics();
-    let all = diagnostics.settlement_stats::<Busy>(None).unwrap();
-    let insured = diagnostics.settlement_stats::<Insured>(None).unwrap();
-    assert!(all.since(before).is_err(), "another selection");
-    assert!(insured.since(all).is_err(), "another producer");
-
-    world.home.reset_producer_stats().unwrap();
-    let fresh = world.sample();
-    assert!(fresh.since(before).is_err(), "counters were reset");
-    assert!(after.since(fresh).is_err(), "counters were reset");
-    assert_eq!(world.sample().since(fresh).unwrap(), Default::default());
-
-    // The same directory opened twice, and another home, count apart even
-    // when every count agrees.
-    let one = open(&disk, &script);
-    let sample = |home: &Home<Depot>| {
-        let diagnostics = home.diagnostics();
-        diagnostics.settlement_stats::<Busy>(None).unwrap()
-    };
-    let first = sample(&one);
-    drop(one);
-    let again = sample(&open(&disk, &script));
-    let elsewhere = sample(&open(&RamDisk::new(), &script));
-    assert_eq!((first, first), (again, elsewhere));
-    assert!(again.since(first).is_err(), "another open of one directory");
-    assert!(elsewhere.since(again).is_err(), "another home");
 }
 
 /// A trial copy of the world's home, and its own session as the same writer.
@@ -388,84 +318,6 @@ fn sampled(home: &Home<Depot>, bay: EntityRef<Bay>) -> ProducerStats {
         .unwrap()
 }
 
-#[test]
-fn a_home_and_its_environment_fork_count_only_their_own_commits() {
-    let world = world();
-    let home = world.sample();
-    let (fork, session) = forked(&world);
-    let trial = sampled(&fork, world.bay);
-
-    act(&session, |d| d.set(world.bay, Bay::PALLETS, 60)).unwrap();
-    let ran_in_fork = sampled(&fork, world.bay).since(trial).unwrap();
-    assert_eq!(told(ran_in_fork).0, (1, 0));
-    let unmoved = world.sample().since(home).unwrap();
-    assert_eq!(unmoved, ProducerStats::default(), "the trial's commit");
-
-    let trial = sampled(&fork, world.bay);
-    world.put(world.bay, 70).unwrap();
-    assert_eq!(told(world.sample().since(home).unwrap()).0, (1, 0));
-    let unmoved = sampled(&fork, world.bay).since(trial).unwrap();
-    assert_eq!(unmoved, ProducerStats::default(), "the home's commit");
-}
-
-#[test]
-fn resetting_a_home_or_its_environment_fork_leaves_the_other_counting() {
-    let world = world();
-    let home = world.sample();
-    let (fork, session) = forked(&world);
-    let trial = sampled(&fork, world.bay);
-
-    fork.reset_producer_stats().unwrap();
-    world.put(world.bay, 60).unwrap();
-    assert_eq!(world.sample().since(home).unwrap().executions, 1);
-    assert!(sampled(&fork, world.bay).since(trial).is_err());
-
-    let trial = sampled(&fork, world.bay);
-    world.home.reset_producer_stats().unwrap();
-    act(&session, |d| d.set(world.bay, Bay::PALLETS, 60)).unwrap();
-    let counted = sampled(&fork, world.bay).since(trial).unwrap();
-    assert_eq!(counted.executions, 1);
-    assert!(world.sample().since(home).is_err());
-}
-
-#[test]
-fn samples_of_a_home_and_its_environment_fork_never_subtract() {
-    let world = world();
-    let home = world.sample();
-    let (fork, _) = forked(&world);
-    let trial = sampled(&fork, world.bay);
-    assert_eq!(trial, home, "nothing counted yet in either");
-    assert!(trial.since(home).is_err());
-    assert!(home.since(trial).is_err());
-}
-
-/// A callback that got hold of the operator's counters is refused them, and
-/// refused itself even if it carries on.
-#[test]
-fn a_producer_cannot_read_the_counters() {
-    let world = world();
-    assert!(world.script.leaked.set(world.home.diagnostics()).is_ok());
-    let refused = world.put(world.bay, 60).unwrap_err();
-    let leaks = std::mem::take(&mut *world.script.leaks.lock().unwrap());
-    assert!(!leaks.is_empty());
-    for leak in leaks {
-        assert!(leak.contains("UnconfinedRead"), "{leak}");
-    }
-    assert!(
-        matches!(
-            refused,
-            Error::ProducerDefect {
-                producer: "depot.busy",
-                defect: ProducerDefect::Undeclared,
-                ..
-            }
-        ),
-        "{refused:?}"
-    );
-    let head = world.session.pin().unwrap();
-    assert_eq!(head.view(world.bay).unwrap().pallets, 1);
-}
-
 /// Everything a viewer of main can observe.
 fn transcript(world: &World, viewer: &Session<Depot>) -> String {
     let pin = viewer.pin().unwrap();
@@ -474,8 +326,8 @@ fn transcript(world: &World, viewer: &Session<Depot>) -> String {
         .map(|row| {
             let bay = row.id().unwrap();
             let view = pin.view(bay).unwrap();
-            let insured = pin.produced::<Insured>(bay);
-            (view.pallets, view.value, pin.produced::<Busy>(bay), insured)
+            let insured = pin.output::<Insured>(bay);
+            (view.pallets, view.value, pin.output::<Busy>(bay), insured)
         })
         .collect();
     let hidden = pin.view(world.bay).map(|view| view.value);
@@ -486,58 +338,4 @@ fn transcript(world: &World, viewer: &Session<Depot>) -> String {
     format!("{shown:?} {hidden:?} {job:?}")
 }
 
-/// Twin homes differ only in what an operator counts and what others
-/// previewed, dragged or had stopped. A viewer sees one and the same thing.
-#[test]
-fn a_viewer_sees_no_trace_of_counted_previews() {
-    let twins = [world(), world()];
-    let viewers = twins.each_ref().map(|world| {
-        let viewer = principal(&world.home, "viewer", VIEWER);
-        world.home.session(viewer).unwrap()
-    });
-    let feeds = viewers.each_ref().map(|viewer| {
-        let mut feed = viewer.changes().unwrap();
-        let _opening = feed.poll().unwrap();
-        feed
-    });
-    let busy = &twins[0];
-    busy.sample();
-    busy.home
-        .diagnostics()
-        .settlement_stats::<Insured>(None)
-        .unwrap();
-    let who = busy.session.principal();
-    for pallets in [60, 70, CURSED] {
-        let _refused = busy.session.preview_act::<Move, _, _>(
-            who,
-            None,
-            |d| {
-                d.set(busy.bay, Bay::VALUE, pallets)?;
-                d.set(busy.bay, Bay::PALLETS, pallets)
-            },
-            |(), head| head.produced::<Insured>(busy.bay),
-        );
-    }
-    busy.script.greedy.store(true, Ordering::SeqCst);
-    let stopped = busy.session.preview_act::<Move, _, _>(
-        who,
-        None,
-        |d| {
-            d.limit_settlement(budget(1 << 20, 1), CancellationSource::new().token());
-            d.set(busy.bay, Bay::PALLETS, 80)
-        },
-        |(), _| Ok(()),
-    );
-    assert!(stopped.unwrap_err().interruption().is_some());
-    busy.script.greedy.store(false, Ordering::SeqCst);
-    assert!(busy.sample().preview_executions >= 3);
-
-    let seen = |at: usize| transcript(&twins[at], &viewers[at]);
-    assert_eq!(seen(0), seen(1));
-    let polled = feeds.map(|mut feed| format!("{:?}", feed.poll().unwrap()));
-    assert_eq!(polled[0], polled[1]);
-    for world in &twins {
-        world.put(world.other, 90).unwrap();
-    }
-    assert_eq!(seen(0), seen(1));
-}
+mod counters;

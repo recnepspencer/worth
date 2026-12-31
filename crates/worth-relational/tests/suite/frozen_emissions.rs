@@ -79,13 +79,13 @@ fn point_dependencies_pay_for_one_row_key() {
 #[test]
 fn keyed_requests_distinguish_local_keys_and_reject_malformed_wire_tags() {
     use worth_relational::EmittedEndpoint;
-    use worth_value::{InlineBytes, WorthBinaryValue};
+    use worth_value::{RawBytes, WorthBinaryValue};
     let fp = EmittedEndpoint::FINGERPRINT;
     assert_eq!(
         (fp.namespace(), fp.version()),
         ("worth.emitted_endpoint", 2)
     );
-    let key = InlineBytes::try_new(*b"key").unwrap();
+    let key = RawBytes::try_new(*b"key").unwrap();
     let target = EmittedEndpoint::Keyed(key.clone());
     let local = EmittedEndpoint::Local(key);
     let bytes = encode_column(&target).unwrap();
@@ -110,10 +110,10 @@ fn keyed_requests_distinguish_local_keys_and_reject_malformed_wire_tags() {
 fn keyed_edge_suffix_is_versioned_complete_and_strictly_ordered() {
     use worth_id::{EntityId, SchemaAspectId, TableId};
     use worth_relational::{cell, validate_emission, RowKey, SystemCluster};
-    use worth_value::{InlineBytes, Value};
+    use worth_value::{RawBytes, Value};
     let id = EntityId::new(TableId::new(8), 1, 1);
     let key = RowKey::system(SystemCluster::Emissions, id, SchemaAspectId::new(20)).with_item(id);
-    let bytes = |n| Value::Bytes(InlineBytes::from_array(&[n]));
+    let bytes = |n| Value::Bytes(RawBytes::from_array(&[n]));
     let row = |v, a, b| {
         vec![
             bytes(7),

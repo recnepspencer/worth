@@ -1,14 +1,14 @@
-use worth_query_decl::{WorthSchema, WorthProducer, SecretField};
+use worth_query_decl::{WorthEntity, WorthProducer, SecretField};
 
-#[derive(WorthSchema)]
-#[worth(entity = "ledger.account")]
+#[derive(WorthEntity)]
+#[worth(name = "ledger.account")]
 pub struct Account {
     credit: u64,
     pin: SecretField<u64>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "ledger.other")]
+#[derive(WorthEntity)]
+#[worth(name = "ledger.other")]
 pub struct Other { amount: u64 }
 
 impl Account {
@@ -16,7 +16,7 @@ impl Account {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "ledger.balance", subject = Account, reads(Account::OTHER))]
+#[worth(name = "ledger.balance", subject = Account, reads(Account::OTHER), output = u64)]
 pub struct Balance;
 
 fn main() {}

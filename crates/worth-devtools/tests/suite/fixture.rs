@@ -8,18 +8,17 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use worth_devtools::TransactionTap;
 use worth_query_decl::{
-    worth_program, BlobField, BoundedString, BranchAuthorization, ChangedKey, EntityRef,
-    RebacPolicy, Scope, ScopeRows, SecretField, Violation, WorthAction, WorthBinaryValue,
-    WorthInvariant, WorthManagedIndex, WorthSchema,
+    worth_program, Ability, BlobField, BoundedString, BranchAuthorization, ChangedKey, EntityId,
+    EntityRef, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, SecretField, Timestamp, Violation,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthInvariant, WorthManagedIndex,
 };
 use worth_query_host::{
-    Ability, Acted, EntityId, Error, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    KmsScope, LocalKmsProvider, ManualClock, Media, RamDisk, RamMedia, Rights, Run, ScopeKey,
-    Session, Timestamp, MAIN,
+    Acted, Error, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
+    LocalKmsProvider, ManualClock, Media, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
-#[derive(Clone, WorthSchema)]
-#[worth(entity = "desk.task")]
+#[derive(Clone, WorthEntity)]
+#[worth(name = "desk.task")]
 pub struct Task {
     pub title: BoundedString<64>,
     pub notes: Option<BoundedString<64>>,
@@ -30,24 +29,24 @@ pub struct Task {
 
 /// What an attachment's bytes decode as.
 #[derive(Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "desk.sketch")]
+#[worth(name = "desk.sketch")]
 pub struct Sketch {
     pub strokes: u32,
 }
 
-#[derive(Clone, WorthSchema)]
-#[worth(entity = "desk.attachment")]
+#[derive(Clone, WorthEntity)]
+#[worth(name = "desk.attachment")]
 pub struct Attachment {
     pub name: BoundedString<32>,
     pub file: Option<BlobField<Sketch>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "desk.blocks", from = Task, to = Task, acyclic, no_self_edge)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "desk.blocks", from = Task, to = Task, acyclic, no_self_edge)]
 pub struct Blocks;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "desk.tasks_by_title", on = Task, ordered(title))]
+#[worth(name = "desk.tasks_by_title", on = Task, ordered(title))]
 pub struct TasksByTitle;
 
 /// Every task has a title.
@@ -73,7 +72,7 @@ impl WorthInvariant for TitledTasks {
 
 /// Edits any row of the desk.
 #[derive(WorthAction)]
-#[worth(action = "desk.edit", writes(Task, Attachment, Blocks))]
+#[worth(name = "desk.edit", writes(Task, Attachment, Blocks))]
 pub struct Edit {}
 
 worth_program! {
@@ -118,11 +117,10 @@ fn grant<P: worth_query_decl::WorthProgram>(
     abilities: &[Ability],
     target: GrantTarget,
 ) {
-    let governance = home.governance();
-    let id = governance.grant_id(label.as_bytes());
+    let id = worth_query_host::grant_named(label.as_bytes());
     let rights = Rights::of(abilities);
-    governance
-        .grant(&Grant::allow(id, who, rights, target))
+    home.govern(|tx| tx.grant(&Grant::allow(id, who, rights, target)))
+        .map(|_| ())
         .expect("grants");
 }
 
@@ -130,8 +128,8 @@ fn grant<P: worth_query_decl::WorthProgram>(
 /// right to enter it, read its history, commit to it and fork it.
 pub fn owner<P: worth_query_decl::WorthProgram>(home: &Home<P>) -> Session<P> {
     let who = home
-        .governance()
-        .register_principal(b"owner")
+        .govern(|tx| tx.set_principal(b"owner", true))
+        .map(|(answer, _)| answer)
         .expect("registers");
     let all = [
         Ability::Read,
@@ -169,8 +167,8 @@ pub fn owner<P: worth_query_decl::WorthProgram>(home: &Home<P>) -> Session<P> {
 /// the main branch, nothing else.
 pub fn contractor<P: worth_query_decl::WorthProgram>(home: &Home<P>) -> Session<P> {
     let who = home
-        .governance()
-        .register_principal(b"contractor")
+        .govern(|tx| tx.set_principal(b"contractor", true))
+        .map(|(answer, _)| answer)
         .expect("registers");
     grant(
         home,
@@ -207,7 +205,7 @@ pub fn insert_in(
     summary: &str,
     row: Task,
 ) -> EntityRef<Task> {
-    let inserted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+    let inserted = session.act(Run::fresh(session.principal(), Edit {}), |w, _| {
         w.summary(summary);
         w.in_scope(scope).insert(row.clone())
     });
@@ -226,7 +224,7 @@ pub fn tapped_insert(
 ) -> Result<(), Error> {
     let row = task(title, 1);
     tap.run(session, title, |s| {
-        s.act::<Edit, _>(Run::Fresh, s.principal(), None, |w| {
+        s.act(Run::fresh(s.principal(), Edit {}), |w, _| {
             w.summary(title);
             w.insert(row.clone())
         })
@@ -240,7 +238,7 @@ pub fn seal_pin(session: &Session<Desk>, task: EntityRef<Task>) {
     let keys = LocalKmsProvider::from_master_key([9; 32]);
     let scope = KmsScope::new("desk.task").expect("a kms scope");
     session
-        .act::<Edit, _>(Run::Fresh, task.id(), None, |w| {
+        .act(Run::fresh(task, Edit {}), |w, _| {
             w.seal(task, Task::PIN, &text(PIN), (&keys, &scope))
         })
         .and_then(Acted::executed)
@@ -297,7 +295,7 @@ pub fn closed_directory_home(dir: &TempDir) -> u64 {
     let session = owner(&home);
     insert_in(&session, PUBLIC, "first", task("first", 1));
     insert_in(&session, PUBLIC, "second", task("second", 2));
-    let mut upload = session.blobs().writer().expect("an upload");
+    let mut upload = session.blob_writer().expect("an upload");
     let bytes: Vec<u8> = (0..100_000u32)
         .map(|at| u8::try_from(at % 251).expect("a byte"))
         .collect();
@@ -305,7 +303,7 @@ pub fn closed_directory_home(dir: &TempDir) -> u64 {
     let length = upload.len();
     let staged = upload.commit().expect("commits the upload");
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             let id = w.insert(Attachment {
                 name: text("sketch"),
                 file: None,

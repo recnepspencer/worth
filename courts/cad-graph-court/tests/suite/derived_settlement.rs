@@ -98,7 +98,7 @@ fn open_wide(directory: &Path, calls: &Arc<AtomicUsize>) -> Result<Home, Error> 
     Home::open(
         FsMedia::open(directory).unwrap(),
         wide_schema(calls.clone()),
-        config(&clock()),
+        config(&clock()).birth_key(super::paired_key()),
     )
     .map(|(home, _)| home)
 }
@@ -129,13 +129,18 @@ fn a_page_failing_its_check_during_derived_settlement_refuses_the_commit_and_kee
         home.act(MAIN, reader).unwrap();
         let (pair, _) = home
             .act(MAIN, |tx| {
-                let entity = wide(tx, 1)?;
+                let mut rows: Vec<EntityId> = (0..FILLERS + 2)
+                    .map(|_| wide(tx, 1))
+                    .collect::<Result<_, _>>()?;
+                rows.sort();
+                let (entity, rest) = rows.split_first().ok_or(Error::Corrupt("missing entity"))?;
+                let (source, fillers) =
+                    rest.split_last().ok_or(Error::Corrupt("missing source"))?;
+                let (entity, source) = (*entity, *source);
                 tx.put(entity, WRITTEN, int(1))?;
-                for _ in 0..FILLERS {
-                    let filler = wide(tx, 1)?;
+                for &filler in fillers {
                     tx.put(filler, WRITTEN, int(0))?;
                 }
-                let source = wide(tx, 1)?;
                 tx.put(source, READ, int(10))?;
                 tx.put(entity, LINK, vec![Value::Entity(source)])?;
                 Ok((entity, source))

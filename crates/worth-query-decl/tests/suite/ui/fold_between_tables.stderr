@@ -1,14 +1,14 @@
 error[E0271]: type mismatch resolving `<Line as WorthRelation>::To == Item`
   --> tests/suite/ui/fold_between_tables.rs:16:42
    |
-16 | #[worth(fold = "stock.kit_mass", along = Line, node(Item::GRAMS), edge(Line::QUANTITY), summary = ExactSum<u8>)]
+16 | #[worth(name = "stock.kit_mass", along = Line, node(Item::GRAMS), edge(Line::QUANTITY), summary = ExactSum<u8>)]
    |                                          ^^^^ type mismatch resolving `<Line as WorthRelation>::To == Item`
    |
 note: expected this to be `Item`
-  --> tests/suite/ui/fold_between_tables.rs:12:56
+  --> tests/suite/ui/fold_between_tables.rs:12:52
    |
-12 | #[worth(relation = "stock.kit_line", from = Item, to = Crate, acyclic, identifiable)]
-   |                                                        ^^^^^
+12 | #[worth(name = "stock.kit_line", from = Item, to = Crate, acyclic, identifiable)]
+   |                                                    ^^^^^
 note: required by a bound in `worth_query_decl::WorthFold::Along`
   --> src/fold.rs
    |
@@ -18,8 +18,8 @@ note: required by a bound in `worth_query_decl::WorthFold::Along`
 error[E0080]: evaluation panicked: acyclic and symmetric laws require the same entity at both ends
   --> tests/suite/ui/fold_between_tables.rs:11:10
    |
-11 | #[derive(WorthSchema)]
-   |          ^^^^^^^^^^^ evaluation of `<Line as worth_query_decl::WorthRelation>::RELATION` failed inside this call
+11 | #[derive(worth_query_decl::WorthRelation)]
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `<Line as worth_query_decl::WorthRelation>::RELATION` failed inside this call
    |
 note: inside `RelationDecl::laws`
   --> $RUST/core/src/panic.rs

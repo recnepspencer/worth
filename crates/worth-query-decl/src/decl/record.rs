@@ -1,13 +1,12 @@
 //! Records: aspects attached to an entity, and keyed global
 //! records that have no generational identity.
 
-use worth_authz::RowShape;
 use worth_value::SchemaDescriptor;
 
 use super::action::Reads;
 use super::entity::{RowScope, WorthEntity};
 use super::index::IndexDecl;
-use crate::row::{lower, row_shape, FieldDecl, WorthRow};
+use crate::row::{lower, FieldDecl, WorthRow};
 use crate::Error;
 
 /// Where a record's rows live.
@@ -147,17 +146,6 @@ impl RecordDecl {
         self.expiry
     }
 
-    pub const fn is_expiring(&self) -> bool {
-        matches!(self.expiry, RecordExpiry::Expiring { .. })
-    }
-
-    pub const fn default_ttl_secs(&self) -> Option<u64> {
-        match self.expiry {
-            RecordExpiry::Permanent => None,
-            RecordExpiry::Expiring { default_ttl_secs } => default_ttl_secs,
-        }
-    }
-
     pub const fn fields(self, fields: &'static [FieldDecl]) -> Self {
         Self { fields, ..self }
     }
@@ -197,10 +185,6 @@ impl RecordDecl {
     pub fn schema(&self) -> Result<SchemaDescriptor, Error> {
         lower(self.name, self.version, self.fields)
     }
-
-    pub fn row_shape(&self) -> RowShape {
-        row_shape(self.fields)
-    }
 }
 
 /// A record type.
@@ -213,18 +197,24 @@ pub trait WorthRecord: WorthRow {
     type Expiry;
 }
 
-/// A keyed record a platform crate keeps about an application's own action,
-/// such as the state of a job the action dispatched. The action declares
-/// nothing of it: only the holder of the permit reads or writes it.
-// v2-guard: law-trait
-pub trait PlatformRecord: WorthRecord<Expiry = Permanent> {
-    type Permit;
+mod platform {
+    // v2-guard: law-trait
+    pub trait Eligible {}
+    impl Eligible for crate::JobRun {}
 }
+
+/// Only the platform's permanent, owned ledger can receive a host grant.
+// v2-guard: law-trait
+pub trait PlatformRecord:
+    WorthRecord<Expiry = Permanent, Access = Owned> + platform::Eligible
+{
+}
+impl PlatformRecord for crate::JobRun {}
 
 /// A record that is an aspect of [`WorthAspect::Of`].
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not an aspect of this entity",
-    note = "declare it with #[derive(WorthRecord)] #[worth(record = \"...\", aspect_of = TheEntity)]"
+    note = "declare it with #[derive(WorthRecord)] #[worth(name = \"...\", aspect_of = TheEntity)]"
 )]
 // v2-guard: law-trait
 pub trait WorthAspect: WorthRecord {

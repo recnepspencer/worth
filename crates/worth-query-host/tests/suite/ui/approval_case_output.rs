@@ -1,23 +1,23 @@
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, QuorumExpr, RebacPolicy, WorthAction,
-    WorthProducer, WorthSchema,
+    WorthEntity,
 };
 use worth_query_host::{CaseOutput, Confined, HomeBuilder};
 
-#[derive(WorthSchema)]
-#[worth(entity = "plant.part")]
+#[derive(WorthEntity)]
+#[worth(name = "plant.part")]
 pub struct Part {
     quantity: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plant.other")]
+#[derive(WorthEntity)]
+#[worth(name = "plant.other")]
 pub struct Other {
     quantity: u64,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "plant.inspect", evaluation = fresh, required, reads(Part::QUANTITY), case = Part)]
+#[derive(worth_query_decl::WorthApprovalCase)]
+#[worth(name = "plant.inspect", reads(Part::QUANTITY), subject = Part, output = Part)]
 pub struct Inspect;
 
 const ONE: QuorumExpr = QuorumExpr::AtLeast {
@@ -27,7 +27,7 @@ const ONE: QuorumExpr = QuorumExpr::AtLeast {
 };
 
 #[derive(WorthAction)]
-#[worth(action = "plant.release", writes(Part), quorum = ONE, approves = Inspect)]
+#[worth(name = "plant.release", writes(Part), quorum = ONE, approves = Inspect)]
 pub struct Release {}
 
 worth_program! {

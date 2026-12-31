@@ -5,7 +5,8 @@ use super::{
     attach, bytes, config, editor_home, empty, open_on, principal, read_all, sweep, upload,
     vault_with, Acted, Cad, Edit, EntityRef, Error, Run, Vault, EDITOR, VIEWER,
 };
-use worth_query_host::{Ability, FsMedia, GrantTarget, PinnedSnapshot};
+use worth_query_decl::Ability;
+use worth_query_host::{FsMedia, GrantTarget, PinnedSnapshot, SnapshotRead};
 
 fn drawing(pin: &PinnedSnapshot<Cad>, vault: EntityRef<Vault>) -> Vec<u8> {
     bytes(pin.open_blob(vault, Vault::DRAWING).unwrap().unwrap())
@@ -21,7 +22,7 @@ fn pins_select_distinct_attachments_without_moving_the_head_or_losing_redo() {
         let ticket = upload(&owner, content);
         let preview = owner.begin_gesture().unwrap();
         preview
-            .act::<Edit, _>(Run::Fresh, vault.id(), None, |draft| {
+            .act(Run::fresh(vault, Edit {}), |draft, _| {
                 draft.attach_blob(vault, Vault::DRAWING, ticket)
             })
             .and_then(Acted::executed)
@@ -33,14 +34,14 @@ fn pins_select_distinct_attachments_without_moving_the_head_or_losing_redo() {
         } else {
             preview.cancel().unwrap();
             assert_eq!(owner.pin().unwrap().commit(), a.commit());
-            assert!(attach(&owner, vault, ticket, Run::Fresh).is_err());
+            assert!(attach(&owner, vault, ticket, None).is_err());
         }
     }
     let b = owner.pin().unwrap();
     assert_ne!(selected, b.view(vault).unwrap().drawing);
     assert_eq!(read_all(&owner, vault), b"B");
     let reader = a.open_blob(vault, Vault::DRAWING).unwrap().unwrap();
-    attach(&owner, vault, upload(&owner, b"C"), Run::Fresh)
+    attach(&owner, vault, upload(&owner, b"C"), None)
         .and_then(Acted::executed)
         .unwrap();
     let c = owner.pin().unwrap();
@@ -51,12 +52,11 @@ fn pins_select_distinct_attachments_without_moving_the_head_or_losing_redo() {
     assert_eq!(read_all(&owner, vault), b"C");
     assert_eq!(owner.branch_head().unwrap(), head);
 
-    owner.history().undo(&owner.branch_head().unwrap()).unwrap();
+    owner.undo(&owner.branch_head().unwrap()).unwrap();
     let undone = owner.branch_head().unwrap();
     assert_eq!(undone.head(), b.commit());
     assert_eq!(
         owner
-            .history()
             .redo_choices(&undone)
             .unwrap()
             .iter()
@@ -70,7 +70,6 @@ fn pins_select_distinct_attachments_without_moving_the_head_or_losing_redo() {
     assert_eq!(owner.branch_head().unwrap(), undone);
     assert_eq!(
         owner
-            .history()
             .redo_choices(&undone)
             .unwrap()
             .iter()
@@ -78,7 +77,7 @@ fn pins_select_distinct_attachments_without_moving_the_head_or_losing_redo() {
             .collect::<Vec<_>>(),
         [b.branch()]
     );
-    owner.history().redo(&owner.branch_head().unwrap()).unwrap();
+    owner.redo(&owner.branch_head().unwrap()).unwrap();
     assert_eq!(owner.pin().unwrap().commit(), c.commit());
     assert_eq!(drawing(&b, vault), b"B");
     assert_eq!(read_all(&owner, vault), b"C");
@@ -114,16 +113,13 @@ fn a_revocation_between_selection_and_open_withholds_the_field_then_hides_the_ro
     let vault = vault_with(&editor, upload(&editor, b"private"));
     let pin = viewer.pin().unwrap();
     assert_eq!(drawing(&pin, vault), b"private");
-    let governance = home.governance();
-    governance
-        .revoke(target, governance.grant_id(b"drawing"))
+    home.govern(|tx| tx.revoke(target, worth_query_host::grant_named(b"drawing")))
         .unwrap();
     assert!(matches!(
         pin.open_blob(vault, Vault::DRAWING),
         Err(Error::Withheld { field: "drawing" })
     ));
-    governance
-        .revoke(target, governance.grant_id(b"viewer"))
+    home.govern(|tx| tx.revoke(target, worth_query_host::grant_named(b"viewer")))
         .unwrap();
     assert!(matches!(
         pin.open_blob(vault, Vault::DRAWING),
@@ -135,11 +131,13 @@ fn a_revocation_between_selection_and_open_withholds_the_field_then_hides_the_ro
 fn an_empty_slot_stays_empty_after_attachment() {
     let (_home, editor) = editor_home();
     let (vault, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.insert(empty()))
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
+            w.insert(empty())
+        })
         .and_then(Acted::executed)
         .unwrap();
     let before = editor.pin().unwrap();
-    attach(&editor, vault, upload(&editor, b"first"), Run::Fresh)
+    attach(&editor, vault, upload(&editor, b"first"), None)
         .and_then(Acted::executed)
         .unwrap();
     assert!(before.open_blob(vault, Vault::DRAWING).unwrap().is_none());
@@ -168,7 +166,7 @@ fn a_fresh_directory_process_can_select_an_earlier_attachment() {
         let home = open_on(FsMedia::open(&dir).unwrap(), config());
         let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
         let vault = vault_with(&editor, upload(&editor, b"before"));
-        attach(&editor, vault, upload(&editor, b"after"), Run::Fresh)
+        attach(&editor, vault, upload(&editor, b"after"), None)
             .and_then(Acted::executed)
             .unwrap();
         assert_eq!(sweep(&home).objects_removed, 0);

@@ -1,10 +1,12 @@
 use super::fixtures::*;
 use fund_workbench::*;
 use std::{num::NonZeroU64, sync::Arc};
-use worth_query_decl::{EntityRef, Label, SecretEnvelope};
+use worth_query_decl::{
+    Ability, BranchProtection, EntityId, EntityRef, Label, Rights, ScopeKey, Timestamp,
+};
 use worth_query_host::{
-    Ability, CursorKey, EntityId, Error, ExecutionBudget, Grant, GrantTarget, Home, HomeConfig,
-    HomeId, ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Timestamp, MAIN,
+    CursorKey, Error, ExecutionBudget, ExecutionProfile, Grant, GrantTarget, Home, HomeConfig,
+    HomeId, ManualClock, RamDisk, RamMedia, Run, SnapshotRead, MAIN,
 };
 
 use std::{
@@ -18,7 +20,8 @@ use worth_jobs::{JobAuthority, JobHost, JobOptions, JobStatus, ReadPin};
 use worth_query_decl::encode_column;
 use worth_query_host::{KmsScope, LocalKmsProvider, Standing};
 use worth_sso::{
-    FederatedRevocationCache, HybridSigningKey, MasterKey, SecretBinding, SsoAuthenticator,
+    FederatedRevocationCache, HybridSigningKey, MasterKey, SecretBinding, SecretEnvelope,
+    SsoAuthenticator,
 };
 
 pub(super) fn scenario(
@@ -27,7 +30,7 @@ pub(super) fn scenario(
     paths: u32,
     buckets: u32,
 ) -> Result<EntityRef<Scenario>> {
-    let mut writer = s.blobs().writer()?;
+    let mut writer = s.blob_writer()?;
     writer.push(
         encode_column(&Calibration {
             equity_bps: 2000,
@@ -38,7 +41,7 @@ pub(super) fn scenario(
         .as_bytes(),
     )?;
     let ticket = writer.commit()?;
-    Ok(s.act::<Calibrate, _>(Run::Fresh, m.book.id(), None, |d| {
+    Ok(s.act(Run::fresh(m.book.id(), Calibrate {}), |d, _| {
         let id = d.insert(Scenario {
             book: m.book,
             calibration: None,
@@ -200,7 +203,7 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
         timeout: Duration::from_secs(60),
         max_attempts: 3,
     };
-    let (row, id) = request_var(&s, scenario, options(agent), VarMode::Intraday)?;
+    let (row, id) = request_var(&jobs, &s, scenario, options(agent), VarMode::Intraday)?;
     worker.drain_due()?;
     let result = external(&server, frames.try_recv()?)?;
     assert!(
@@ -216,9 +219,8 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
         (slice.horizon_days, slice.quantile_bucket, slice.path_count),
         (10, 299, 17)
     );
-    let g = h.governance();
     close_signed_period(&s, &reviewer, &user(&h, "second", true)?, &m, row)?;
-    let staged = g.register_principal(b"staged")?;
+    let staged = h.govern(|tx| tx.set_principal(b"staged", true))?.0;
     for (key, target, rights) in [
         (
             b"origin".as_slice(),
@@ -231,18 +233,18 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
             [Ability::Read, Ability::Write],
         ),
     ] {
-        g.grant(&Grant::allow(
-            g.grant_id(key),
-            staged,
-            Rights::of(&rights),
-            target,
-        ))?;
+        h.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(key),
+                staged,
+                Rights::of(&rights),
+                target,
+            ))
+        })?;
     }
-    let (second, id) = request_var(&s, scenario, options(staged), VarMode::Staged)?;
-    g.protect(
-        MAIN,
-        worth_query_host::BranchProtection::open().require_distinct_approver(),
-    )?;
+    let (second, id) = request_var(&jobs, &s, scenario, options(staged), VarMode::Staged)?;
+    h.governance()
+        .protect(MAIN, BranchProtection::open().require_distinct_approver())?;
     worker.drain_due()?;
     // Lose the first delivery. Custody must reissue on its own clock.
     drop(frames.try_recv()?);
@@ -295,7 +297,7 @@ fn split_hedged_lot(s: &User, m: &Market) -> Result<EntityRef<Hedge>> {
         .id()?;
     let name = pin.named::<LotNames>(lot)?;
     let (hedge, _) = s
-        .act::<BookHedge, _>(Run::Fresh, m.desk.id(), None, |d| {
+        .act(Run::fresh(m.desk.id(), BookHedge {}), |d, _| {
             d.insert(
                 NewHedge {
                     buyer: m.desk,
@@ -306,7 +308,7 @@ fn split_hedged_lot(s: &User, m: &Market) -> Result<EntityRef<Hedge>> {
             )
         })?
         .executed()?;
-    s.act::<TradeOrder, _>(Run::Fresh, target.id(), None, |d| {
+    s.act(Run::fresh(target.id(), TradeOrder {}), |d, _| {
         d.set(
             target,
             Trade::ALLOCATION,
@@ -328,7 +330,7 @@ fn close_signed_period(
     m: &Market,
     run: EntityRef<VarRun>,
 ) -> Result {
-    use worth_query_host::{Accepted, Acted, DisplayFrame, RunKey};
+    use worth_query_host::{Accepted, Acted, DisplayFrame, RunKey, SnapshotRead};
     let quote = quote(s, m)?;
     let period = begin_period(s, run, quote, Label::new("December")?)?;
     let hedge = split_hedged_lot(s, m)?;
@@ -353,7 +355,7 @@ fn close_signed_period(
         sign(s, head, key, signoff)?,
         Acted::Replayed { .. }
     ));
-    let plan = s.preview_action(period.id(), CloseAccountingPeriod { signoff })?;
+    let plan = s.plan_action(period.id(), CloseAccountingPeriod { signoff })?;
     assert_eq!(
         plan.deadline(),
         Some(Timestamp::from_unix_micros(9_000_000))
@@ -374,14 +376,14 @@ fn close_signed_period(
         .ok_or("missing split lot")?
         .id()?;
     let pick = pin.named::<LotNames>(replacement)?;
-    s.act::<BookHedge, _>(Run::Fresh, hedge.id(), None, |d| {
+    s.act(Run::fresh(hedge.id(), BookHedge {}), |d, _| {
         d.set(hedge, Hedge::TARGET_LOT, pick)
     })?
     .executed()?;
     close_period(s, &plan)?.executed()?;
     assert_eq!(s.pin()?.row(period)?.state, PeriodState::Closed);
     assert!(matches!(
-        s.act::<RenamePeriod, _>(Run::Fresh, period.id(), None, |d| d.set(
+        s.act(Run::fresh(period.id(), RenamePeriod {}), |d, _| d.set(
             period,
             AccountingPeriod::NAME,
             Label::new("amended")?
@@ -400,10 +402,13 @@ fn admission_stops_before_publishing_an_over_budget_family() -> Result {
         Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000))),
         CursorKey::new([8; 32]),
     )
-    .max_job_budget(ExecutionBudget::bounded(
-        NonZeroU64::new(550).ok_or("budget")?,
-        NonZeroU64::new(16 << 20).ok_or("bytes")?,
-    ));
+    .execution(ExecutionProfile {
+        managed_jobs: ExecutionBudget::bounded(
+            NonZeroU64::new(550).ok_or("budget")?,
+            NonZeroU64::new(16 << 20).ok_or("bytes")?,
+        ),
+        ..Default::default()
+    });
     let (h, _) = install(Home::<FundProgram>::builder(
         RamMedia::new(&RamDisk::new()),
         config,
@@ -459,6 +464,7 @@ impl Custody {
         scenario: EntityRef<Scenario>,
     ) -> Result<(EntityRef<VarRun>, worth_jobs::JobId, Vec<u8>)> {
         let (row, id) = request_var(
+            &self.jobs,
             s,
             scenario,
             JobOptions {

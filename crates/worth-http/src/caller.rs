@@ -2,7 +2,8 @@
 //! authenticator's bearer token and a network peer's certificate answer the
 //! same caller, judged by the same rules.
 use crate::Error;
-use worth_query_host::{Home, PrincipalId, PrincipalStatus, PurposeId, Timestamp};
+use worth_query_decl::{EntityId, PurposeId, Timestamp};
+use worth_query_host::{Home, PrincipalStatus};
 
 /// What one verified credential stands for, decided in a single step.
 // v2-guard: plain-data
@@ -40,7 +41,7 @@ impl AuthenticatedCaller {
         &self,
         home: &Home<P>,
         now: Timestamp,
-    ) -> Result<PrincipalId, Error> {
+    ) -> Result<EntityId, Error> {
         if self.principal_key.len() > 256 || !self.is_unexpired(now) {
             return Err(Error::Unauthorized);
         }

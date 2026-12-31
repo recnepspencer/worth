@@ -8,7 +8,8 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc, Barrier,
 };
-use worth_query_host::{Ability, Demanded, Error, Home, MemoBudget, RamDisk, RamMedia, MAIN};
+use worth_query_decl::Ability;
+use worth_query_host::{Demanded, Error, Home, MemoBudget, RamDisk, RamMedia, MAIN};
 
 #[test]
 fn reading_elections_saves_and_branch_lifetimes_match_the_model() {
@@ -117,7 +118,7 @@ fn reading_elections_saves_and_branch_lifetimes_match_the_model() {
     editor.branches().switch(branch).unwrap();
     let pin = editor.pin().unwrap();
     assert_eq!(
-        crate::suite::one_job::taken(pin.ask::<PartAudit>(&batch).unwrap()),
+        crate::suite::one_job::taken(pin.with_job(|job| job.ask::<PartAudit>(&batch)).unwrap()),
         7
     );
     let stats = home.memo_stats().unwrap();

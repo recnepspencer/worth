@@ -3,17 +3,17 @@
 use super::fixture::{config, principal, text, OWNER};
 use std::num::NonZeroU8;
 use worth_query_decl::{
-    worth_program, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
-    BranchPolicyDecl, EntityRef, QuorumExpr, RebacPolicy, WorthAction, WorthBinaryValue,
-    WorthBranch, WorthBranchPolicy, WorthProducer, WorthSchema,
+    worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
+    BranchPolicyDecl, BranchProtection, EntityRef, QuorumExpr, RebacPolicy, WorthAction,
+    WorthBinaryValue, WorthBranch, WorthBranchPolicy, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
-    Ability, Acted, BranchId, BranchProtection, DerivedChoice, Error, Home, MergeReview, RamDisk,
-    RamMedia, RefusalKind, Run, Session, Side, SnapshotRead, MAIN,
+    Acted, BranchId, DerivedChoice, Error, Home, MergeReview, RamDisk, RamMedia, RefusalKind, Run,
+    Session, Side, SnapshotRead, MAIN,
 };
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthBinaryValue)]
-#[worth(namespace = "policy.action")]
+#[worth(name = "policy.action")]
 #[repr(u8)]
 pub enum Action {
     Allow = 1,
@@ -27,14 +27,14 @@ mod contributions;
 mod publication;
 mod shared;
 
-#[derive(WorthSchema)]
-#[worth(entity = "policy.key")]
+#[derive(WorthEntity)]
+#[worth(name = "policy.key")]
 pub struct Key {
     pub name: BoundedString<32768>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "policy.rule", disclosed_with = Key)]
+#[derive(WorthEntity)]
+#[worth(name = "policy.rule", disclosed_with = Key)]
 pub struct Rule {
     pub key: EntityRef<Key>,
     pub position: i64,
@@ -42,20 +42,20 @@ pub struct Rule {
     pub action: Action,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "policy.applies", from = Rule, to = Key)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "policy.applies", from = Rule, to = Key)]
 pub struct Applies;
 
-#[derive(WorthSchema)]
-#[worth(relation = "policy.precedes", from = Rule, to = Rule, acyclic)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "policy.precedes", from = Rule, to = Rule, acyclic)]
 pub struct Precedes;
 
 #[derive(WorthAction)]
-#[worth(action = "policy.edit", writes(Key, Rule, Applies))]
+#[worth(name = "policy.edit", writes(Key, Rule, Applies))]
 pub struct Edit {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "policy.effective", subject = Key, output = Action, reads(Key::NAME, Rule::{ACTION, POSITION}), incoming(Applies, Precedes), disputes(Precedes))]
+#[worth(name = "policy.effective", subject = Key, output = Action, reads(Key::NAME, Rule::{ACTION, POSITION}), incoming(Applies, Precedes), disputes(Precedes))]
 pub struct EffectivePolicy;
 
 pub struct Approval;
@@ -76,7 +76,7 @@ impl WorthBranchPolicy for Approval {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Approval, forbid_direct_writes)]
+#[worth(name = "main", policy = Approval, forbid_direct_writes)]
 pub struct Main;
 
 worth_program! {
@@ -89,15 +89,15 @@ worth_program! {
 fn open(disk: &RamDisk) -> Home<Policies> {
     Home::<Policies>::builder(RamMedia::new(disk), config())
         .produce::<EffectivePolicy>(|reads, key| {
-            reads.field(key, Key::NAME)?;
+            reads.read_field(key, Key::NAME)?;
             let mut maximal = Vec::new();
             let mut answer = None;
             for rule in reads.incoming::<Applies>(key)? {
                 if !reads.incoming::<Precedes>(rule)?.is_empty() {
                     continue;
                 }
-                let action = reads.field(rule, Rule::ACTION)?;
-                let position = reads.field(rule, Rule::POSITION)?;
+                let action = reads.read_field(rule, Rule::ACTION)?;
+                let position = reads.read_field(rule, Rule::POSITION)?;
                 for &(other, previous, at) in &maximal {
                     if action != previous && position.abs_diff(at) <= 1 {
                         reads.dispute_precedence::<Precedes>(rule, other)?;
@@ -137,8 +137,8 @@ fn insert_at(
 ) -> RuleId {
     actor.branches().switch(branch).unwrap();
     let rule = actor
-        .act::<Edit, _>(Run::Fresh, key.id(), None, |d| {
-            let rule = d.insert_class_child_keyed(
+        .act(Run::fresh(key, Edit {}), |d, _| {
+            let rule = d.insert_child(
                 key,
                 id,
                 Rule {
@@ -183,7 +183,7 @@ impl World {
             .protect(MAIN, BranchProtection::open())
             .unwrap();
         let ((reports, billing), _) = actor
-            .act::<Edit, _>(Run::Fresh, actor.principal(), None, |d| {
+            .act(Run::fresh(actor.principal(), Edit {}), |d, _| {
                 Ok((
                     d.insert(Key {
                         name: text("reports"),
@@ -243,7 +243,7 @@ fn unresolved_policy_blocks_landing_but_both_directions_preview_independently() 
     assert!(review.lifecycle_conflicts().is_empty());
     assert_eq!(
         review
-            .with_candidate(|p| p.produced::<EffectivePolicy>(w.reports))
+            .with_candidate(|p| p.output::<EffectivePolicy>(w.reports))
             .unwrap(),
         Some(Ambiguous)
     );
@@ -267,7 +267,7 @@ fn unresolved_policy_blocks_landing_but_both_directions_preview_independently() 
         assert_eq!(dispute.alternative::<Precedes>(side), Some((winner, loser)));
         assert_eq!(
             choices
-                .with_candidate(|p| p.produced::<EffectivePolicy>(w.reports))
+                .with_candidate(|p| p.output::<EffectivePolicy>(w.reports))
                 .unwrap(),
             Some(action)
         );
@@ -275,7 +275,7 @@ fn unresolved_policy_blocks_landing_but_both_directions_preview_independently() 
         assert!(chosen.derived_conflicts().is_empty());
         assert_eq!(
             chosen
-                .with_candidate(|p| p.produced::<EffectivePolicy>(w.reports))
+                .with_candidate(|p| p.output::<EffectivePolicy>(w.reports))
                 .unwrap(),
             Some(action)
         );
@@ -293,7 +293,7 @@ fn unresolved_policy_blocks_landing_but_both_directions_preview_independently() 
         w.actor
             .pin()
             .unwrap()
-            .produced::<EffectivePolicy>(w.reports)
+            .output::<EffectivePolicy>(w.reports)
             .unwrap(),
         Some(Allow)
     );
@@ -301,7 +301,7 @@ fn unresolved_policy_blocks_landing_but_both_directions_preview_independently() 
         w.actor
             .pin_branch(w.source)
             .unwrap()
-            .produced::<EffectivePolicy>(w.reports)
+            .output::<EffectivePolicy>(w.reports)
             .unwrap(),
         Some(Deny)
     );
@@ -326,9 +326,9 @@ fn agreeing_or_disjoint_rules_land_without_any_decision() {
             .unwrap();
         let pin = w.actor.pin().unwrap();
         assert_eq!(
-            pin.produced::<EffectivePolicy>(w.reports).unwrap(),
+            pin.output::<EffectivePolicy>(w.reports).unwrap(),
             Some(Allow)
         );
-        assert_eq!(pin.produced::<EffectivePolicy>(key).unwrap(), Some(action));
+        assert_eq!(pin.output::<EffectivePolicy>(key).unwrap(), Some(action));
     }
 }

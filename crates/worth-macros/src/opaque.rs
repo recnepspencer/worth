@@ -1,4 +1,4 @@
-//! `#[worth(opaque(namespace = "..", layout = N, max_bytes = M))]`: a
+//! `#[worth(name = "..", opaque(layout = N, max_bytes = M))]`: a
 //! namespaced byte payload held by a newtype over `Vec<u8>`, bounded to
 //! `max_bytes` on both sides of the codec.
 
@@ -11,10 +11,10 @@ use crate::attr::Attrs;
 use crate::codec::{impls, Codec};
 use crate::fields::is_raw_bytes;
 
-const KEYS: &str = "namespace = \"acme.payload\", layout = <version>, max_bytes = <bytes>";
+const KEYS: &str = "layout = <version>, max_bytes = <bytes>";
 
 pub(crate) fn emit(input: DeriveInput, mut attrs: Attrs) -> Result<TokenStream> {
-    let namespace = attrs.name("namespace", "acme.payload")?;
+    let namespace = attrs.name("acme.payload")?;
     let layout: u16 = match attrs.take("layout")? {
         Some(entry) => entry.int()?,
         None => return Err(Error::new(attrs.span(), format!("write `opaque({KEYS})`"))),
@@ -35,10 +35,10 @@ pub(crate) fn emit(input: DeriveInput, mut attrs: Attrs) -> Result<TokenStream> 
     let codec = Codec {
         fingerprint: quote! {{
             ::core::assert!(
-                #max_bytes <= ::worth_query_decl::ColumnWriter::MAX_OPAQUE_BYTES,
+                #max_bytes <= ::worth_query_decl::lowering::ColumnWriter::MAX_OPAQUE_BYTES,
                 "an opaque payload's max_bytes leaves no room in a column for its wire tag and length; store large payloads in a BlobField"
             );
-            ::worth_query_decl::TypeFingerprint::__derived_new(#namespace, #layout).__derived_opaque(#max_bytes)
+            ::worth_query_decl::lowering::TypeFingerprint::__derived_new(#namespace, #layout).__derived_opaque(#max_bytes)
         }},
         min_wire_bytes: quote!(4),
         encode: quote!(out.write_opaque(&self.0, #max_bytes)?;),

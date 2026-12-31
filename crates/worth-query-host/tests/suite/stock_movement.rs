@@ -2,43 +2,44 @@
 mod settlement;
 use super::fixture::{config, grant, principal, EDITOR, OWNER};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthSchema,
+    worth_program, Ability, BranchAuthorization, Disclosed, EntityRef, RebacPolicy, WorthAction,
+    WorthEntity,
 };
 use worth_query_host::{
-    Ability, Acted, Disclosed, Error, GrantTarget, Home, LandingOutcome, RamDisk, RamMedia, Run,
-    Session, Side, MAIN,
+    Acted, Error, GrantTarget, Home, LandingOutcome, RamDisk, RamMedia, Run, Session, Side,
+    SnapshotRead, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.bin")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.bin")]
 pub struct Bin {
     pub aisle: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.movement")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.movement")]
 pub struct Movement {
     #[worth(link=Destination)]
     pub bin: Option<EntityRef<Bin>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="stock.destination",from=Movement,to=Bin,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="stock.destination",from=Movement,to=Bin,max_out=1,on_delete=block)]
 pub struct Destination;
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.private_movement")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.private_movement")]
 pub struct PrivateMovement {
     #[worth(link = PrivateDestination, sensitive)]
     pub bin: Option<EntityRef<Bin>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="stock.private_destination",from=PrivateMovement,to=Bin,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="stock.private_destination",from=PrivateMovement,to=Bin,max_out=1,on_delete=block)]
 pub struct PrivateDestination;
 
 #[derive(WorthAction)]
-#[worth(action = "stock.move", writes(Movement, PrivateMovement, Bin))]
+#[worth(name = "stock.move", writes(Movement, PrivateMovement, Bin))]
 pub struct Move {}
 
 worth_program! {
@@ -81,7 +82,7 @@ fn destination_changes_once() -> Test {
     let who = principal(&home, "manager", OWNER);
     let s = home.session(who)?;
     let ((item, bins), _) = s
-        .act::<Move, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Move {}), |d, _| {
             let bins = [
                 d.insert(Bin { aisle: 1 })?,
                 d.insert(Bin { aisle: 2 })?,
@@ -91,7 +92,7 @@ fn destination_changes_once() -> Test {
         })?
         .executed()?;
     let change = |target| {
-        s.act::<Move, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Move {}), |d, _| {
             d.set(item, Movement::BIN, target)
         })
         .and_then(Acted::executed)
@@ -118,7 +119,7 @@ fn destination_changes_once() -> Test {
     ));
     check(&s, item, bins, Some(bins[1]))?;
 
-    let clerk = home.governance().register_principal(b"clerk")?;
+    let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
     grant(&home, ("counter", clerk), EDITOR, GrantTarget::Branch(MAIN));
     grant(
         &home,
@@ -127,11 +128,11 @@ fn destination_changes_once() -> Test {
         GrantTarget::Entity(item.id()),
     );
     let limited = home.session(clerk)?;
-    assert!(limited.pin()?.get(item)?.is_some());
-    assert!(limited.pin()?.get(bins[1])?.is_none());
+    assert!(limited.pin()?.get_row(item)?.is_some());
+    assert!(limited.pin()?.get_row(bins[1])?.is_none());
     let before = s.pin()?.commit();
     assert!(limited
-        .act::<Move, _>(Run::Fresh, clerk, None, |d| d.set(
+        .act(Run::fresh(clerk, Move {}), |d, _| d.set(
             item,
             Movement::BIN,
             None
@@ -151,7 +152,7 @@ fn withheld_destination_gives_the_same_refusal_as_a_withheld_empty_field() -> Te
         let who = principal(&home, "manager", OWNER);
         let s = home.session(who)?;
         let ((item, bin), _) = s
-            .act::<Move, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Move {}), |d, _| {
                 let bin = d.insert(Bin { aisle: 1 })?;
                 Ok((
                     d.insert(PrivateMovement {
@@ -161,7 +162,7 @@ fn withheld_destination_gives_the_same_refusal_as_a_withheld_empty_field() -> Te
                 ))
             })?
             .executed()?;
-        let clerk = home.governance().register_principal(b"clerk")?;
+        let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
         let access = &[Ability::Read, Ability::Write];
         grant(&home, ("branch", clerk), access, GrantTarget::Branch(MAIN));
         grant(
@@ -172,10 +173,10 @@ fn withheld_destination_gives_the_same_refusal_as_a_withheld_empty_field() -> Te
         );
         let limited = home.session(clerk)?;
         assert_eq!(limited.pin()?.view(item)?.bin, Disclosed::Withheld);
-        assert!(limited.pin()?.get(bin)?.is_none());
+        assert!(limited.pin()?.get_row(bin)?.is_none());
         let before = s.pin()?.commit();
         let error = limited
-            .act::<Move, _>(Run::Fresh, clerk, None, |d| {
+            .act(Run::fresh(clerk, Move {}), |d, _| {
                 d.set(item, PrivateMovement::BIN, None)
             })
             .and_then(Acted::executed)
@@ -207,7 +208,7 @@ impl Stock {
         let who = principal(&home, "manager", OWNER);
         let s = home.session(who)?;
         let (bins, _) = s
-            .act::<Move, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Move {}), |d, _| {
                 Ok([
                     d.insert(Bin { aisle: 1 })?,
                     d.insert(Bin { aisle: 2 })?,
@@ -216,7 +217,7 @@ impl Stock {
             })?
             .executed()?;
         let (item, _) = s
-            .act::<Move, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Move {}), |d, _| {
                 d.insert(Movement {
                     bin: linked.then_some(bins[0]),
                 })
@@ -227,7 +228,7 @@ impl Stock {
 
     fn unrelated(&self) -> Test {
         self.s
-            .act::<Move, _>(Run::Fresh, self.s.principal(), None, |d| {
+            .act(Run::fresh(self.s.principal(), Move {}), |d, _| {
                 d.set(self.bins[2], Bin::AISLE, 99)
             })?
             .executed()?;
@@ -239,7 +240,7 @@ impl Stock {
         let fork = branches.create("remove")?;
         branches.switch(fork)?;
         self.s
-            .act::<Move, _>(Run::Fresh, self.s.principal(), None, |d| {
+            .act(Run::fresh(self.s.principal(), Move {}), |d, _| {
                 d.delete(self.item)
             })?
             .executed()?;
@@ -252,7 +253,7 @@ impl Stock {
 
     fn gone(&self) -> Test {
         let pin = self.s.pin()?;
-        assert!(pin.get(self.item)?.is_none());
+        assert!(pin.get_row(self.item)?.is_none());
         for bin in self.bins {
             assert!(!pin.edge::<Destination>(self.item, bin)?);
             assert!(pin.neighbors_in::<Destination>(bin, 2)?.steps().is_empty());
@@ -281,7 +282,7 @@ fn adopting_a_gesture_that_deletes_a_linked_source_removes_its_incidence() -> Te
     let stock = Stock::new(true)?;
     let gesture = stock.s.begin_gesture()?;
     gesture
-        .act::<Move, _>(Run::Fresh, gesture.principal(), None, |d| {
+        .act(Run::fresh(gesture.principal(), Move {}), |d, _| {
             d.delete(stock.item)
         })?
         .executed()?;
@@ -298,7 +299,7 @@ fn clearing_a_link_and_deleting_its_target_land_together() -> Test {
     branches.switch(fork)?;
     stock
         .s
-        .act::<Move, _>(Run::Fresh, stock.s.principal(), None, |d| {
+        .act(Run::fresh(stock.s.principal(), Move {}), |d, _| {
             d.set(stock.item, Movement::BIN, None)?;
             d.delete(stock.bins[0])
         })?
@@ -307,7 +308,7 @@ fn clearing_a_link_and_deleting_its_target_land_together() -> Test {
     stock.unrelated()?;
     branches.merge_branch(fork, None, None)?;
     let pin = stock.s.pin()?;
-    assert!(pin.get(stock.bins[0])?.is_none());
+    assert!(pin.get_row(stock.bins[0])?.is_none());
     assert_eq!(pin.row(stock.item)?.bin, None);
     assert!(pin
         .neighbors::<Destination>(stock.item, 2)?
@@ -325,7 +326,7 @@ fn a_concurrent_target_delete_is_reviewed_once_on_the_source_field() -> Test {
             let fork = branches.create("diverge")?;
             for (branch, side) in [(fork, Side::Source), (MAIN, Side::Target)] {
                 branches.switch(branch)?;
-                s.act::<Move, _>(Run::Fresh, s.principal(), None, |d| {
+                s.act(Run::fresh(s.principal(), Move {}), |d, _| {
                     if linking == side {
                         d.set(item, Movement::BIN, Some(bins[0]))
                     } else {
@@ -351,7 +352,7 @@ fn a_concurrent_target_delete_is_reviewed_once_on_the_source_field() -> Test {
                 assert_eq!(s.pin()?.row(bins[0])?.aisle, 1);
             } else {
                 let pin = s.pin()?;
-                assert!(pin.get(bins[0])?.is_none());
+                assert!(pin.get_row(bins[0])?.is_none());
                 assert_eq!(pin.row(item)?.bin, None);
                 assert!(pin.neighbors::<Destination>(item, 2)?.steps().is_empty());
             }
@@ -360,54 +361,4 @@ fn a_concurrent_target_delete_is_reviewed_once_on_the_source_field() -> Test {
     Ok(())
 }
 
-#[test]
-fn edit_vector_matches_source_field_and_both_directions_through_deletion() -> Test {
-    use super::lean_vectors::{definition, numbers};
-    let lean = include_str!("../../../../proofs/lean/relational/ReferenceAdmission.lean");
-    let stock = Stock::new(false)?;
-    let [a, b, _] = stock.bins;
-    let mut observed = Vec::new();
-    for op in numbers(definition(lean, "editScript")) {
-        if op == 3 {
-            stock.merge_delete()?;
-        } else {
-            let next = match op {
-                0 => None,
-                1 => Some(a),
-                2 => Some(b),
-                _ => return Err("unknown edit".into()),
-            };
-            stock
-                .s
-                .act::<Move, _>(Run::Fresh, stock.s.principal(), None, |d| {
-                    d.set(stock.item, Movement::BIN, next)
-                })?
-                .executed()?;
-        }
-        let pin = stock.s.pin()?;
-        let row = pin.get(stock.item)?;
-        let mut field = 0;
-        let mut forward = 0;
-        let mut reverse = 0;
-        for (bit, bin) in [(1, a), (2, b)] {
-            if row
-                .as_ref()
-                .is_some_and(|movement| movement.bin == Some(bin))
-            {
-                field = bit;
-            }
-            if pin.edge::<Destination>(stock.item, bin)? {
-                forward |= bit;
-            }
-            let incoming = pin.neighbors_in::<Destination>(bin, 2)?;
-            if !incoming.steps().is_empty() {
-                assert_eq!(incoming.steps().len(), 1);
-                assert_eq!(incoming.steps()[0].1.id()?, stock.item);
-                reverse |= bit;
-            }
-        }
-        observed.extend([u64::from(row.is_some()), field, forward, reverse]);
-    }
-    assert_eq!(observed, numbers(definition(lean, "editVector")));
-    Ok(())
-}
+mod admission;

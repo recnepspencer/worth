@@ -2,7 +2,7 @@ use super::*;
 
 fn deny(w: &World) -> Grant {
     Grant::deny(
-        w.home.governance().grant_id(b"pause"),
+        worth_query_host::grant_named(b"pause"),
         w.worker,
         Rights::of(&[Ability::Enter]),
         GrantTarget::Branch(MAIN),
@@ -16,10 +16,9 @@ fn window(w: &World) -> Grant {
 }
 
 fn pause(w: &World) -> Test {
-    let g = w.home.governance();
     let grant = deny(w);
-    g.grant(&grant)?;
-    g.revoke(grant.target(), grant.id())?;
+    w.home.govern(|tx| tx.grant(&grant))?;
+    w.home.govern(|tx| tx.revoke(grant.target(), grant.id()))?;
     Ok(())
 }
 
@@ -67,19 +66,19 @@ fn a_removed_deny_frees_the_reservation_before_the_old_peer_steps() -> Test {
 fn crossing_both_ends_of_a_deny_window_interrupts_entry() -> Test {
     for installed_before in [true, false] {
         let w = World::new()?;
-        let g = w.home.governance();
         if installed_before {
-            g.grant(&window(&w))?;
+            w.home.govern(|tx| tx.grant(&window(&w)))?;
         }
         let mut server = w.server(b"worker")?;
         let mut old = w.open(&mut server)?;
         let frame = old.request(1, 7)?;
         if !installed_before {
-            g.grant(&window(&w))?;
+            w.home.govern(|tx| tx.grant(&window(&w)))?;
         }
         w.clock.advance(Duration::from_micros(200))?;
         if installed_before {
-            g.revoke(GrantTarget::Branch(MAIN), window(&w).id())?;
+            w.home
+                .govern(|tx| tx.revoke(GrantTarget::Branch(MAIN), window(&w).id()))?;
         }
         old.revoked(&mut server, &frame)?;
         assert_eq!(w.read()?, ObservedValue::Absent);
@@ -92,12 +91,11 @@ fn crossing_both_ends_of_a_deny_window_interrupts_entry() -> Test {
 #[test]
 fn a_fork_keeps_its_entry_window_after_main_revokes_the_deny() -> Test {
     let w = World::new()?;
-    let g = w.home.governance();
     let deny = window(&w);
-    g.grant(&deny)?;
+    w.home.govern(|tx| tx.grant(&deny))?;
     let planner = w.home.session(w.planner)?;
     let fork = w.home.fork_environment(&planner, "preview")?;
-    g.revoke(deny.target(), deny.id())?;
+    w.home.govern(|tx| tx.revoke(deny.target(), deny.id()))?;
     let mut main = w.server(b"worker")?;
     let mut preview = w.on_branch(b"worker", fork)?;
     let mut live = w.open(&mut main)?;
@@ -117,12 +115,12 @@ fn entry_loss_is_permanent_whether_or_not_the_deny_was_observed() -> Test {
         let w = World::new()?;
         let worker = w.home.session(w.worker)?;
         let stream = worker.enroll_reporter::<Health>(Timestamp::from_unix_micros(1_000))?;
-        let g = w.home.governance();
-        g.grant(&deny(&w))?;
+        w.home.govern(|tx| tx.grant(&deny(&w)))?;
         if check {
             assert!(!stream.is_current()?);
         }
-        g.revoke(GrantTarget::Branch(MAIN), deny(&w).id())?;
+        w.home
+            .govern(|tx| tx.revoke(GrantTarget::Branch(MAIN), deny(&w).id()))?;
         assert!(!stream.is_current()?);
         assert!(matches!(
             stream.report(1, Health(7).encode_report()?),
@@ -136,17 +134,19 @@ fn entry_loss_is_permanent_whether_or_not_the_deny_was_observed() -> Test {
 #[test]
 fn unrelated_membership_never_releases_or_revokes_the_active_owner() -> Test {
     let w = World::new()?;
-    let g = w.home.governance();
-    let group = g.register_principal(b"empty-group")?;
+    let group = w
+        .home
+        .govern(|tx| tx.set_principal(b"empty-group", true))?
+        .0;
     let worker = w.home.session(w.worker)?;
     let mut server = w.server(b"worker")?;
     let mut stream = w.open(&mut server)?;
     for (seq, remove) in [(1, false), (2, true)] {
         let frame = stream.request(seq, 7)?;
         if remove {
-            g.remove_member(w.worker, group)?;
+            w.home.govern(|tx| tx.remove_member(w.worker, group))?;
         } else {
-            g.add_member(w.worker, group)?;
+            w.home.govern(|tx| tx.add_member(w.worker, group))?;
         }
         assert!(matches!(
             worker.report(99, Health(8)),

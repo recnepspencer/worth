@@ -1,7 +1,8 @@
 //! Children on other workers stay their reader's own: they disclose what
 //! the reader may see, share nothing across principals, and are fenced by
 //! the same release as the parent.
-use worth_query_host::{Error, GrantTarget, Home, RamDisk, ScopeKey, Session};
+use worth_query_decl::ScopeKey;
+use worth_query_host::{Error, GrantTarget, Home, RamDisk, Session, SnapshotRead};
 
 use super::program::{
     boarded, brought, built, edit, measured, observe, region, report, request, solid, workers,
@@ -95,9 +96,13 @@ fn a_right_revoked_during_a_batch_releases_none_of_it() {
     let withdrawn = interlude.during(
         || request(&reader, |ctx| report(ctx, &fan)),
         || {
-            let g = home.governance();
-            g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"reader"))
-                .unwrap();
+            home.govern(|tx| {
+                tx.revoke(
+                    GrantTarget::Scope(SCOPE),
+                    worth_query_host::grant_named(b"reader"),
+                )
+            })
+            .unwrap();
         },
     );
     assert!(

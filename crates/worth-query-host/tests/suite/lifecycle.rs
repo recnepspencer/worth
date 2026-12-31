@@ -2,8 +2,9 @@
 //! their ability; compute jobs meter and cancel; keyed runs commit
 //! once; commit diffs name the rows that changed.
 
+use worth_query_decl::{Ability, Rights};
 use worth_query_host::{
-    Ability, Acted, ChangeKind, Error, Grant, GrantTarget, Rights, Run, RunKey, Stop, MAIN,
+    Acted, ChangeKind, Error, Grant, GrantTarget, Run, RunKey, SnapshotRead, Stop, MAIN,
 };
 
 use super::fixture::{config, editor_home, part, principal, ram_home, Edit, Part, EDITOR, SCOPE};
@@ -41,14 +42,13 @@ fn program_transition_demands_the_declared_ability() {
         refused.is_err(),
         "an editor without the transition ability may not migrate"
     );
-    let governance = home.governance();
     let admin = Grant::allow(
-        governance.grant_id(b"migrator"),
+        worth_query_host::grant_named(b"migrator"),
         editor,
         Rights::of(&[Ability::Approve]),
         GrantTarget::Branch(MAIN),
     );
-    governance.grant(&admin).unwrap();
+    home.govern(|tx| tx.grant(&admin)).unwrap();
     let (migrated, receipt) = home
         .with_program_transition(editor, MAIN, |w| w.insert(part("migrated", 1, 1)))
         .unwrap();
@@ -66,40 +66,28 @@ fn program_transition_demands_the_declared_ability() {
 fn keyed_run_commits_once_and_replays_the_retry() {
     let (_home, session) = editor_home();
     let first = session
-        .act::<Edit, _>(
-            Run::Keyed {
-                key: RunKey::unbounded([1; 32]),
-                request: [2; 32],
-            },
-            session.principal(),
-            None,
-            |w| w.insert(part("bolt", 1, 1)),
+        .act(
+            Run::fresh(session.principal(), Edit {})
+                .with_request_key(RunKey::unbounded([1; 32]).with_request([2; 32])),
+            |w, _| w.insert(part("bolt", 1, 1)),
         )
         .unwrap();
     let Acted::Executed(bolt, _) = first else {
         panic!("the first run executes")
     };
     let retry = session
-        .act::<Edit, _>(
-            Run::Keyed {
-                key: RunKey::unbounded([1; 32]),
-                request: [2; 32],
-            },
-            session.principal(),
-            None,
-            |w| w.insert(part("bolt", 1, 1)),
+        .act(
+            Run::fresh(session.principal(), Edit {})
+                .with_request_key(RunKey::unbounded([1; 32]).with_request([2; 32])),
+            |w, _| w.insert(part("bolt", 1, 1)),
         )
         .unwrap();
     assert!(matches!(retry, Acted::Replayed { .. }));
     let reused = session
-        .act::<Edit, _>(
-            Run::Keyed {
-                key: RunKey::unbounded([1; 32]),
-                request: [3; 32],
-            },
-            session.principal(),
-            None,
-            |w| w.insert(part("other", 1, 1)),
+        .act(
+            Run::fresh(session.principal(), Edit {})
+                .with_request_key(RunKey::unbounded([1; 32]).with_request([3; 32])),
+            |w, _| w.insert(part("other", 1, 1)),
         )
         .unwrap();
     assert!(matches!(reused, Acted::Conflict));
@@ -110,7 +98,7 @@ fn keyed_run_commits_once_and_replays_the_retry() {
 fn a_commit_diff_names_inserted_updated_and_removed_rows() {
     let (_home, session) = editor_home();
     let (keep, gone) = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             Ok((w.insert(part("keep", 1, 1))?, w.insert(part("gone", 2, 2))?))
         })
         .and_then(Acted::executed)
@@ -118,7 +106,7 @@ fn a_commit_diff_names_inserted_updated_and_removed_rows() {
         .0;
     let from = session.pin().unwrap().commit();
     let added = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.set(keep, Part::X, 5)?;
             w.delete(gone)?;
             w.insert(part("new", 3, 3))
@@ -157,15 +145,12 @@ fn transaction_feed_reports_batches_and_undo() {
     let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let feed = home.diagnostics().subscribe_transactions().unwrap();
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 1, 1))
         })
         .and_then(Acted::executed)
         .unwrap();
-    session
-        .history()
-        .undo(&session.branch_head().unwrap())
-        .unwrap();
+    session.undo(&session.branch_head().unwrap()).unwrap();
     let kinds: Vec<_> = feed
         .poll()
         .unwrap()

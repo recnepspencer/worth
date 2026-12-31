@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use worth_id::Stamp;
 use worth_signal::{EvaluationMode, NodeId, SettledNode, SettledParts, SettledShape};
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 use super::recorded::Read;
 use super::state::{DerivedState, Target};
@@ -21,7 +21,7 @@ pub(crate) struct DerivedParts {
     pub(super) revision: Stamp,
     pub(super) nodes: Vec<(Target, Option<Settled>)>,
     /// Unsettled child specs carried across in-memory graph extensions.
-    pub(super) child_specs: BTreeMap<Target, (InlineBytes, InlineBytes)>,
+    pub(super) child_specs: BTreeMap<Target, (RawBytes, RawBytes)>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -41,7 +41,7 @@ pub struct Settlement {
     pub(super) observed: Stamp,
     pub(super) reads: Vec<Read>,
     /// Dynamic child `(key, payload)` for keyed child targets; `None` for roots.
-    pub(super) child: Option<(InlineBytes, InlineBytes)>,
+    pub(super) child: Option<(RawBytes, RawBytes)>,
 }
 
 /// A materialized target whose inputs could not be checked on reopen.

@@ -17,33 +17,33 @@ pub const INTAKE: StagingPolicy = StagingPolicy {
     require_quorum: false,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "till.payment")]
+#[derive(WorthEntity)]
+#[worth(name = "till.payment")]
 pub struct Payment {
     pub invoice: u64,
     pub seq: u64,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "till.payments", from = Payment, ability = Read, order_by(seq))]
+#[worth(name = "till.payments", from = Payment, ability = Read, order_by(seq))]
 pub struct Payments;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "till.record_payment",
+    name = "till.record_payment",
     writes(Payment, WebhookInbox, ExternalCursor, WebhookReply)
 )]
 pub struct RecordPayment {}
 
 #[derive(WorthAction)]
 #[worth(
-    action = "till.record_payment_staged", basis = reviewed,
+    name = "till.record_payment_staged", basis = reviewed,
     writes(Payment, WebhookInbox, ExternalCursor, WebhookReply)
 )]
 pub struct StageRecordPayment {}
 
 #[derive(WorthAction)]
-#[worth(action = "till.notify", writes(Payment), effect = external)]
+#[worth(name = "till.notify", writes(Payment), effect = external)]
 pub struct Notify {}
 
 worth_program! {
@@ -59,7 +59,7 @@ worth_program! {
 }
 
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "till.invoice_paid")]
+#[worth(name = "till.invoice_paid")]
 pub struct InvoicePaid {
     pub invoice: u64,
     pub seq: u64,
@@ -108,7 +108,7 @@ pub const LEDGER_SECRET: &[u8] = b"whsec-ledger-0123456789abcdef";
 
 /// A notice the home sends out signed; an environment fork never does.
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "till.receipt_notice")]
+#[worth(name = "till.receipt_notice")]
 pub struct Notice {
     pub order: u64,
 }

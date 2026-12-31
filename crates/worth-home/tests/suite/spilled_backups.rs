@@ -14,7 +14,7 @@ use worth_relational::{
 use worth_store::{
     BackupArchive, BackupRequest, DirectoryMode, RamDisk, RamMedia, RecoveryLimits, StoreSource,
 };
-use worth_value::{InlineBytes, ManualClock, Value};
+use worth_value::{ManualClock, RawBytes, Value};
 
 use super::fixture::{clock, open, LABEL, LENGTH as SETTLED, NODE, SCOPE};
 
@@ -58,7 +58,7 @@ fn values(home: &Home, node: EntityId) -> [Option<Vec<Value>>; 2] {
 fn a_cold_home_backup_inspects_without_its_blobs_and_restores_its_long_values_whole() {
     let (disk, time) = (RamDisk::new(), clock());
     let home = open(&disk, schema(), &time);
-    let body = Value::Bytes(InlineBytes::try_new(long(b'q')).unwrap());
+    let body = Value::Bytes(RawBytes::try_new(long(b'q')).unwrap());
     let label = vec![Value::text("solid"), body];
     let node = home
         .act(MAIN, |tx| {

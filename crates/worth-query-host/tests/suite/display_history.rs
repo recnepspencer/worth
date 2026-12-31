@@ -4,19 +4,19 @@ use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::io::Read;
 use std::path::Path;
 use worth_query_decl::{
-    encode_column, worth_program, BlobField, BranchAuthorization, EntityRef, RebacPolicy,
-    WorthAction, WorthBinaryValue, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuestion,
-    WorthSchema,
+    encode_column, worth_program, BlobField, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthNameRole, WorthNamingScheme,
 };
 use worth_query_host::{
-    BranchHead, BranchId, CommitId, EntityId, EntityName, Error, FsMedia, HistoryStep, Home, Media,
+    BranchHead, BranchId, CommitId, EntityName, Error, FsMedia, HistoryStep, Home, Media,
     NameSelection, OpenReport, PinnedSnapshot, RamDisk, RamMedia, ResolvedName, Run, Session,
+    SnapshotRead,
 };
 
 use super::fixture::{config, directory, principal, OWNER};
 
-#[derive(WorthSchema)]
-#[worth(entity = "sheet.face")]
+#[derive(WorthEntity)]
+#[worth(name = "sheet.face")]
 pub struct Face {
     pub width: u32,
     pub height: u32,
@@ -24,51 +24,49 @@ pub struct Face {
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "sheet.raster")]
+#[worth(name = "sheet.raster")]
 pub struct Raster {
     pixels: Vec<u32>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "sheet.roles")]
+#[worth(name = "sheet.roles")]
 #[repr(u16)]
 pub enum Role {
     Panel = 1,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "sheet.names", entity = Face, role = Role)]
+#[worth(name = "sheet.names", entity = Face, role = Role)]
 pub struct Names;
 
 #[derive(WorthAction)]
-#[worth(action = "sheet.edit", writes(Face))]
+#[worth(name = "sheet.edit", writes(Face))]
 pub struct Edit {}
 
 #[derive(Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "sheet.bounds")]
+#[worth(name = "sheet.bounds")]
 pub struct Bounds {
     right: u32,
     top: u32,
 }
 
 /// A face, drawn so many times as large.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "sheet.scaled")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "sheet.scaled")]
 pub struct Scaled {
     face: EntityRef<Face>,
     by: u32,
 }
 
-impl WorthQuestion for Scaled {}
-
-#[derive(WorthProducer)]
-#[worth(producer = "sheet.outline", evaluation = fresh, question = Scaled, output = Bounds, memo(Face::WIDTH, Face::HEIGHT), reads(Face::{WIDTH, HEIGHT}))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "sheet.outline", question = Scaled, output = Bounds, memo(Face::WIDTH, Face::HEIGHT), reads(Face::{WIDTH, HEIGHT}))]
 pub struct Outline;
 
 worth_program! {
     pub struct Sheet;
     name: "sheet.display", entities: [Face], actions: [Edit], naming: [Names],
-    producers: [Outline], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    recipes: [Outline], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 type Selection = (EntityRef<Face>, EntityName);
@@ -94,7 +92,7 @@ fn sheet(home: &Home<Sheet>) -> (Session<Sheet>, Vec<Selection>) {
     let line = s.branches().create("personal").unwrap();
     s.branches().switch(line).unwrap();
     let (faces, _) = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |draft| {
+        .act(Run::fresh(s.principal(), Edit {}), |draft, _| {
             (1..=6_u32)
                 .map(|height| {
                     let face = draft.insert(Face {
@@ -149,8 +147,7 @@ fn display(
 fn check_history(s: &Session<Sheet>, expected: BranchHead, redo: &[BranchId]) {
     assert_eq!(s.branch_head().unwrap(), expected);
     assert_eq!(
-        s.history()
-            .redo_choices(&expected)
+        s.redo_choices(&expected)
             .unwrap()
             .iter()
             .map(|offer| offer.line())
@@ -167,7 +164,7 @@ fn display_edit_then_undo(
     let line = s.branch().unwrap();
     let original = s.pin().unwrap().commit();
     let face = faces[0].0;
-    s.act::<Edit, _>(Run::Fresh, face.id(), None, |w| {
+    s.act(Run::fresh(face, Edit {}), |w, _| {
         w.set(face, Face::WIDTH, 17)
     })
     .unwrap()
@@ -178,7 +175,7 @@ fn display_edit_then_undo(
     let head = after_edit.head();
     assert_ne!(head, original);
     assert_eq!(edited.commit(), head);
-    assert!(s.history().redo_choices(&after_edit).unwrap().is_empty());
+    assert!(s.redo_choices(&after_edit).unwrap().is_empty());
     assert_eq!(
         display(home, &edited, &faces, 17, scale),
         [0, 1, 2, 3, 4, 5]
@@ -187,7 +184,7 @@ fn display_edit_then_undo(
     assert!(display(home, &edited, &faces, 17, scale).is_empty());
     check_history(&s, after_edit, &[]);
     assert_eq!(
-        s.history().undo(&s.branch_head().unwrap()).unwrap(),
+        s.undo(&s.branch_head().unwrap()).unwrap(),
         HistoryStep::Moved {
             line,
             selected: true,
@@ -215,8 +212,7 @@ fn display_misses_leave_the_authored_undo_and_redo_intact_across_reopen() {
     let original = pending.commit();
     let after_undo = s.branch_head().unwrap();
     assert_eq!(
-        s.history()
-            .redo_choices(&after_undo)
+        s.redo_choices(&after_undo)
             .unwrap()
             .iter()
             .map(|offer| offer.line())
@@ -242,7 +238,7 @@ fn display_misses_leave_the_authored_undo_and_redo_intact_across_reopen() {
     assert_eq!(home.memo_stats().unwrap().resident, 0);
     assert!(display(&home, &pin, &faces, 10, 2).is_empty());
     assert_eq!(
-        s.history().redo(&s.branch_head().unwrap()).unwrap(),
+        s.redo(&s.branch_head().unwrap()).unwrap(),
         HistoryStep::Moved {
             line,
             head: s.branch_head().unwrap(),
@@ -267,8 +263,7 @@ fn first_display_after_undo(path: &Path) -> Vec<u8> {
     let after_undo = s.branch_head().unwrap();
     assert_eq!(after_undo.head(), pending.commit());
     assert_eq!(
-        s.history()
-            .redo_choices(&after_undo)
+        s.redo_choices(&after_undo)
             .unwrap()
             .iter()
             .map(|offer| offer.line())
@@ -315,8 +310,7 @@ fn cold_display_and_redo(path: &Path, input: &mut dyn Read) {
     let pending = s.branch_head().unwrap();
     assert_eq!(pending.head(), original);
     assert_eq!(
-        s.history()
-            .redo_choices(&pending)
+        s.redo_choices(&pending)
             .unwrap()
             .iter()
             .map(|offer| offer.line())
@@ -328,7 +322,7 @@ fn cold_display_and_redo(path: &Path, input: &mut dyn Read) {
     check_history(&s, pending, &[line]);
 
     assert_eq!(
-        s.history().redo(&s.branch_head().unwrap()).unwrap(),
+        s.redo(&s.branch_head().unwrap()).unwrap(),
         HistoryStep::Moved {
             line,
             head: s.branch_head().unwrap(),
@@ -340,7 +334,7 @@ fn cold_display_and_redo(path: &Path, input: &mut dyn Read) {
     assert_eq!((redone.branch(), redone.commit()), (line, head));
     let after_redo = s.branch_head().unwrap();
     assert_eq!(after_redo.head(), head);
-    assert!(s.history().redo_choices(&after_redo).unwrap().is_empty());
+    assert!(s.redo_choices(&after_redo).unwrap().is_empty());
     assert_eq!(display(&home, &redone, &faces, 17, 2), [0]);
     check_history(&s, after_redo, &[]);
     assert!(display(&home, &redone, &faces, 17, 2).is_empty());
@@ -358,80 +352,4 @@ fn first_display_after_undo_is_reused_in_a_fresh_process_before_redo() {
     );
 }
 
-#[test]
-fn attaching_a_raster_is_an_edit_and_session_open_selects_the_current_field() {
-    let home = open(&RamDisk::new());
-    let (s, faces) = sheet(&home);
-    let personal = s.branch().unwrap();
-    let upload = s.blobs().writer().unwrap();
-    let lease = upload.lease();
-    drop(upload);
-    let resumed = s.blobs().resume(lease).unwrap();
-    let staged = resumed.commit().unwrap();
-    s.blobs().abort_staged(staged).unwrap();
-    s.branches().switch(worth_query_host::MAIN).unwrap();
-    let digest = s.branches().review(personal).unwrap().digest();
-    s.branches()
-        .merge_branch(personal, Some(digest), None)
-        .unwrap();
-    let face = faces[0].0;
-    let attach = |pixel| {
-        let bytes = encode_column(&Raster {
-            pixels: vec![pixel; 32_768],
-        })
-        .unwrap()
-        .into_vec();
-        let mut writer = s.blobs().writer().unwrap();
-        writer.push(&bytes).unwrap();
-        let ticket = writer.commit().unwrap();
-        s.act::<Edit, _>(Run::Fresh, face.id(), None, |w| {
-            w.attach_blob(face, Face::RASTER, ticket)
-        })
-        .unwrap()
-        .executed()
-        .unwrap();
-        bytes
-    };
-    let first = attach(1);
-    let held = s.pin().unwrap();
-    let mut reader = s.blobs().open(face, Face::RASTER).unwrap().unwrap();
-    let second = attach(2);
-    let current = s.pin().unwrap();
-    assert_ne!(held.commit(), current.commit());
-    assert_ne!(
-        held.row(face).unwrap().raster,
-        current.row(face).unwrap().raster
-    );
-    let mut bytes = Vec::new();
-    reader.read_to_end(&mut bytes).unwrap();
-    assert_eq!(bytes, first);
-    bytes.clear();
-    s.blobs()
-        .open(face, Face::RASTER)
-        .unwrap()
-        .unwrap()
-        .read_to_end(&mut bytes)
-        .unwrap();
-    assert_eq!(bytes, second);
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
-    assert_eq!(s.pin().unwrap().commit(), held.commit());
-    assert_eq!(
-        s.history()
-            .redo_choices(&s.branch_head().unwrap())
-            .unwrap()
-            .iter()
-            .map(|offer| offer.line())
-            .collect::<Vec<_>>(),
-        [held.branch()]
-    );
-    attach(3);
-    assert_ne!(s.pin().unwrap().commit(), held.commit());
-    assert_eq!(
-        s.history()
-            .redo(&s.branch_head().unwrap())
-            .unwrap_err()
-            .spec()
-            .code,
-        "REL_NOTHING_TO_REDO"
-    );
-}
+mod attachments;

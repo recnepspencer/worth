@@ -1,7 +1,8 @@
 //! A valid WAL frame can fail during apply or leave the recovered root without MAIN.
 use super::super::fixture::{grant, principal, EDITOR, HOME};
 use super::{fs, in_directory, only_file, open, refused, CreateOnly, ExistingOnly, FsMedia, Path};
-use worth_query_host::{Ability, BranchId, GrantTarget, MAIN};
+use worth_query_decl::Ability;
+use worth_query_host::{BranchId, GrantTarget, MAIN};
 use worth_store::{Durability, Store, StoreConfig};
 
 fn deleted_feature(path: &Path, checkpoint: bool) -> (Store, BranchId, Vec<u8>) {

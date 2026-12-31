@@ -52,7 +52,7 @@ impl<P> AskOnce<P> for PinnedSnapshot<P> {
     where
         P: Declares<Producer, W>,
     {
-        self.ask::<W>(question)
+        self.with_job(|job| job.ask::<W>(question))
     }
 }
 
@@ -100,7 +100,7 @@ impl<P> SaveOnce<P> for MemoWriter<P> {
     where
         P: Declares<Producer, W>,
     {
-        on_pin(pin, |job| self.ask::<W>(job, question))
+        on_pin(pin, |job| self.persist_answer::<W>(job, question))
     }
 }
 

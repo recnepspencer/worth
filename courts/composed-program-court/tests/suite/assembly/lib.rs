@@ -2,21 +2,23 @@
 #![forbid(unsafe_code)]
 
 use cad_model::{Body, Diameter, ModelPart, ModelRead};
-use worth_query_decl::{worth_part, EntityRef, ProducerRefusal, WorthProducer, WorthSchema};
+use worth_query_decl::{
+    worth_part, Disclosed, EntityRef, ProducerRefusal, WorthEntity, WorthProducer,
+};
 use worth_query_host::{
-    CancellationSource, Disclosed, Error, ExecutionBudget, PartBuilder, PinnedSnapshot,
-    ProducerReads, Unproduced,
+    CancellationSource, Error, ExecutionBudget, PartBuilder, PinnedSnapshot, ProducerReads,
+    SnapshotRead, Unproduced,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad.seat", disclosed_with = Body)]
+#[derive(WorthEntity)]
+#[worth(name = "cad.seat", disclosed_with = Body)]
 pub struct Seat {
     pub body: EntityRef<Body>,
     pub bore: i64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "cad.clearance_refusal")]
+#[worth(name = "cad.clearance_refusal")]
 pub enum ClearanceRefusal {
     #[worth(say = "the body has no diameter")]
     MissingDiameter,
@@ -25,29 +27,29 @@ pub enum ClearanceRefusal {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.clearance", refusal = ClearanceRefusal, subject = Seat, output = i64, uses(Diameter), reads(Seat::{BODY, BORE}))]
+#[worth(name = "cad.clearance", refusal = ClearanceRefusal, subject = Seat, output = i64, uses(Diameter), reads(Seat::{BODY, BORE}))]
 pub struct Clearance;
 
-#[derive(WorthProducer)]
-#[worth(producer = "cad.quote", evaluation = fresh, question = EntityRef<Body>, output = Vec<u8>, reads(Body::COST))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "cad.quote", question = EntityRef<Body>, output = Vec<u8>, reads(Body::COST))]
 pub struct Quote;
 
 worth_part! {
     pub struct AssemblyPart;
     uses: [ModelPart],
     entities: [Seat],
-    producers: [Clearance, Quote],
+    producers: [Clearance], recipes: [Quote],
 }
 
 pub fn clearance(
     reads: &mut ProducerReads<'_, Clearance>,
     seat: EntityRef<Seat>,
 ) -> Result<i64, Unproduced<ClearanceRefusal>> {
-    let body = reads.field(seat, Seat::BODY)?;
+    let body = reads.read_field(seat, Seat::BODY)?;
     let diameter = reads
         .output::<Diameter>(body)?
         .ok_or(ClearanceRefusal::MissingDiameter)?;
-    let bore = reads.field(seat, Seat::BORE)?;
+    let bore = reads.read_field(seat, Seat::BORE)?;
     let clearance = bore.checked_sub(diameter);
     Ok(clearance.ok_or(ClearanceRefusal::Overflow { bore, diameter })?)
 }
@@ -82,7 +84,7 @@ impl AssemblyRead {
     }
 
     pub fn clearance(&self, id: EntityRef<Seat>) -> Result<Option<i64>, Error> {
-        self.at.produced::<Clearance>(id)
+        self.at.output::<Clearance>(id)
     }
 
     pub fn quote(&self, id: EntityRef<Body>) -> Result<Vec<u8>, Error> {

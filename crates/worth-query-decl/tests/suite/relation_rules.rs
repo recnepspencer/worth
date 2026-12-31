@@ -6,32 +6,32 @@
 
 use super::no_lookups;
 use worth_query_decl::{
-    BoundedString, ChangedKey, ChangedRow, EdgeDirection, EntityId, Error, FieldDecl, Follow,
-    RelationDecl, RuleDecl, Scope, ScopeKey, ScopeRows, StoredRow, Value, Violation, WorthEntity,
-    WorthInvariant, WorthRelation, WorthRow, WorthSchema,
+    lowering::ChangedRow, lowering::FieldDecl, lowering::RelationDecl, lowering::StoredRow,
+    BoundedString, ChangedKey, EdgeDirection, EntityId, Error, Follow, RuleDecl, Scope, ScopeKey,
+    ScopeRows, Value, Violation, WorthEntity, WorthInvariant, WorthRelation, WorthRow,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.task")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.task")]
 pub struct Task {
     pub title: BoundedString<32>,
     pub done: bool,
 }
 
 /// A task waits on the tasks it is blocked by.
-#[derive(WorthSchema)]
-#[worth(relation = "plan.blocked_by", from = Task, to = Task)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.blocked_by", from = Task, to = Task)]
 pub struct BlockedBy;
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.milestone")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.milestone")]
 pub struct Milestone {
     pub reached: bool,
 }
 
 /// A task counts toward the milestones it is part of.
-#[derive(WorthSchema)]
-#[worth(relation = "plan.part_of", from = Task, to = Milestone)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.part_of", from = Task, to = Milestone)]
 pub struct PartOf;
 
 /// No done task has a blocker that is not done.
@@ -40,7 +40,8 @@ pub struct TaskIntegrity;
 impl WorthInvariant for TaskIntegrity {
     const NAME: &'static str = "plan.task_integrity";
     type Entity = Task;
-    const FOLLOWS: &'static [Follow<Task>] = &[Follow::targets::<BlockedBy>()];
+    const FOLLOWS: &'static [Follow<Task>] =
+        &[worth_query_decl::FollowPath::targets::<BlockedBy>().follow()];
 
     fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
         Scope::row(changed.entity())
@@ -48,7 +49,7 @@ impl WorthInvariant for TaskIntegrity {
 
     fn check(_: &Scope<Task>, tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
         for task in tasks.iter() {
-            let blockers = task.targets::<BlockedBy>()?;
+            let blockers = task.reached(worth_query_decl::FollowPath::targets::<BlockedBy>())?;
             if task.get(Task::DONE)? && blockers.any(|b| Ok(!b.get(Task::DONE)?))? {
                 return Err(Violation::new("a done task has an open blocker"));
             }
@@ -64,7 +65,8 @@ pub struct MilestoneReached;
 impl WorthInvariant for MilestoneReached {
     const NAME: &'static str = "plan.milestone_reached";
     type Entity = Milestone;
-    const FOLLOWS: &'static [Follow<Milestone>] = &[Follow::sources::<PartOf>()];
+    const FOLLOWS: &'static [Follow<Milestone>] =
+        &[worth_query_decl::FollowPath::sources::<PartOf>().follow()];
 
     fn prepare_scope(changed: ChangedKey<'_, Milestone>) -> Scope<Milestone> {
         Scope::row(changed.entity())
@@ -75,12 +77,12 @@ impl WorthInvariant for MilestoneReached {
             .iter()
             .filter(|m| matches!(m.get(Milestone::REACHED), Ok(true)))
         {
-            let tasks = milestone.sources::<PartOf>()?;
+            let tasks = milestone.reached(worth_query_decl::FollowPath::sources::<PartOf>())?;
             if tasks.len() < 2 || tasks.any(|t| Ok(!t.get(Task::DONE)?))? {
                 return Err(Violation::new("a reached milestone has an open task"));
             }
             for task in tasks.iter() {
-                task.targets::<BlockedBy>()?;
+                task.reached(worth_query_decl::FollowPath::targets::<BlockedBy>())?;
             }
         }
         Ok(())
@@ -93,7 +95,8 @@ pub struct ReadsUnfollowed;
 impl WorthInvariant for ReadsUnfollowed {
     const NAME: &'static str = "plan.reads_unfollowed";
     type Entity = Task;
-    const FOLLOWS: &'static [Follow<Task>] = &[Follow::targets::<BlockedBy>()];
+    const FOLLOWS: &'static [Follow<Task>] =
+        &[worth_query_decl::FollowPath::targets::<BlockedBy>().follow()];
 
     fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
         Scope::row(changed.entity())
@@ -101,7 +104,7 @@ impl WorthInvariant for ReadsUnfollowed {
 
     fn check(_: &Scope<Task>, tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
         for task in tasks.iter() {
-            task.sources::<BlockedBy>()?;
+            task.reached(worth_query_decl::FollowPath::sources::<BlockedBy>())?;
         }
         Ok(())
     }
@@ -139,7 +142,8 @@ pub struct ReadsSpoofed;
 impl WorthInvariant for ReadsSpoofed {
     const NAME: &'static str = "plan.reads_spoofed";
     type Entity = Task;
-    const FOLLOWS: &'static [Follow<Task>] = &[Follow::targets::<BlockedBy>()];
+    const FOLLOWS: &'static [Follow<Task>] =
+        &[worth_query_decl::FollowPath::targets::<BlockedBy>().follow()];
 
     fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
         Scope::row(changed.entity())
@@ -147,7 +151,7 @@ impl WorthInvariant for ReadsSpoofed {
 
     fn check(_: &Scope<Task>, tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
         for task in tasks.iter() {
-            task.targets::<SpoofedBlockedBy>()?;
+            task.reached(worth_query_decl::FollowPath::targets::<SpoofedBlockedBy>())?;
         }
         Ok(())
     }

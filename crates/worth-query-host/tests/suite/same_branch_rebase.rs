@@ -8,7 +8,7 @@
 use std::cell::Cell;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Error, Run, Session};
+use worth_query_host::{Acted, Error, Run, Session, SnapshotRead};
 
 use super::fixture::{editor_home, part, Cad, Edit, Hole, Part};
 
@@ -17,7 +17,7 @@ fn two_writers() -> (Session<Cad>, Session<Cad>, EntityRef<Part>, EntityRef<Part
     let (home, first) = editor_home();
     let second = home.session(first.principal()).unwrap();
     let ((left, right), _) = first
-        .act::<Edit, _>(Run::Fresh, first.principal(), None, |w| {
+        .act(Run::fresh(first.principal(), Edit {}), |w, _| {
             Ok((
                 w.insert(part("left", 0, 0))?,
                 w.insert(part("right", 0, 0))?,
@@ -40,10 +40,10 @@ fn disjoint_writes_racing_for_one_head_both_land_on_the_first_attempt() {
     let (first, second, left, right) = two_writers();
     let fired = Cell::new(false);
     let (_, committed) = first
-        .act::<Edit, _>(Run::Fresh, first.principal(), None, |w| {
+        .act(Run::fresh(first.principal(), Edit {}), |w, _| {
             once(&fired, || {
                 second
-                    .act::<Edit, _>(Run::Fresh, second.principal(), None, |w| {
+                    .act(Run::fresh(second.principal(), Edit {}), |w, _| {
                         w.set(right, Part::X, 7)
                     })
                     .and_then(Acted::executed)
@@ -67,10 +67,10 @@ fn a_write_racing_another_on_the_same_row_runs_again_on_the_new_head() {
     let (first, second, left, _) = two_writers();
     let fired = Cell::new(false);
     let (_, committed) = first
-        .act::<Edit, _>(Run::Fresh, first.principal(), None, |w| {
+        .act(Run::fresh(first.principal(), Edit {}), |w, _| {
             once(&fired, || {
                 second
-                    .act::<Edit, _>(Run::Fresh, second.principal(), None, |w| {
+                    .act(Run::fresh(second.principal(), Edit {}), |w, _| {
                         w.set(left, Part::X, 7)
                     })
                     .and_then(Acted::executed)
@@ -90,10 +90,10 @@ fn two_writes_that_break_a_scoped_invariant_together_refuse_the_second() {
     let (first, second, plate, _) = two_writers();
     let fired = Cell::new(false);
     let drilled = first
-        .act::<Edit, _>(Run::Fresh, first.principal(), None, |w| {
+        .act(Run::fresh(first.principal(), Edit {}), |w, _| {
             once(&fired, || {
                 second
-                    .act::<Edit, _>(Run::Fresh, second.principal(), None, |w| {
+                    .act(Run::fresh(second.principal(), Edit {}), |w, _| {
                         w.insert_owned(plate, Hole { slot: 1, depth: 60 })
                     })
                     .and_then(Acted::executed)
@@ -116,10 +116,12 @@ fn a_write_to_a_row_deleted_meanwhile_refuses_as_absent() {
     let (first, second, left, _) = two_writers();
     let fired = Cell::new(false);
     let refused = first
-        .act::<Edit, _>(Run::Fresh, first.principal(), None, |w| {
+        .act(Run::fresh(first.principal(), Edit {}), |w, _| {
             once(&fired, || {
                 second
-                    .act::<Edit, _>(Run::Fresh, second.principal(), None, |w| w.delete(left))
+                    .act(Run::fresh(second.principal(), Edit {}), |w, _| {
+                        w.delete(left)
+                    })
                     .and_then(Acted::executed)
                     .unwrap();
             });

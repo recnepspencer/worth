@@ -18,7 +18,7 @@ use crate::{
 use std::collections::BTreeSet;
 use worth_authz::{Grant, GrantTarget};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
-use worth_value::{InlineBytes, Timestamp, Value};
+use worth_value::{RawBytes, Timestamp, Value};
 
 pub fn record_id(space: &str, key: &[u8]) -> EntityId {
     use worth_id::{derive, Domain, SystemTable};
@@ -238,7 +238,7 @@ impl Tx {
         after: Option<RowKey>,
         limit: usize,
         now: Option<Timestamp>,
-    ) -> Result<(Vec<(RowKey, InlineBytes, Vec<Value>)>, Option<RowKey>), Error> {
+    ) -> Result<(Vec<(RowKey, RawBytes, Vec<Value>)>, Option<RowKey>), Error> {
         self.home
             .scan_keyed_records(space, prefix, after, limit, now)
     }

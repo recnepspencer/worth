@@ -3,7 +3,7 @@
 use super::*;
 use std::collections::BTreeSet;
 use worth_relational::{CausalBudget, DerivedReads, ReadView, Unproduced};
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 const FIT: TableId = TableId::new(81);
 /// The parts a part settles one row each with, itself apart.
@@ -31,7 +31,7 @@ fn fits_with(
             if *partner == Value::Entity(part) {
                 continue;
             }
-            let key = InlineBytes::try_new([at as u8]).unwrap();
+            let key = RawBytes::try_new([at as u8]).unwrap();
             reads.spawn_child(key.clone(), key)?;
         }
         Ok(DerivedOutput::Absent)
@@ -42,7 +42,7 @@ fn fits_with(
             panic!("a partner is an entity")
         };
         let weight = reads.get(partner, SCORE)?.unwrap().to_vec();
-        let key = InlineBytes::try_new(partner.slot().to_le_bytes()).unwrap();
+        let key = RawBytes::try_new(partner.slot().to_le_bytes()).unwrap();
         reads.emit_witnessed(FIT, key, vec![(LOAD, weight)], BTreeSet::from([partner]))?;
         Ok(DerivedOutput::Absent)
     });
@@ -134,7 +134,7 @@ fn a_producer_with_keyed_children_refuses_a_row_its_root_emits() {
     for swallowed in [false, true] {
         let db = Race::new(fits_with(move |reads, _| {
             let load = vec![(LOAD, vec![Value::Int(1)])];
-            let key = InlineBytes::default();
+            let key = RawBytes::default();
             let emitted = reads.emit_witnessed(FIT, key, load, BTreeSet::new());
             if swallowed {
                 return Ok(());

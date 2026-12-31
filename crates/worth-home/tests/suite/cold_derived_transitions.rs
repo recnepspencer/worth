@@ -15,7 +15,7 @@ use worth_relational::{
     RelationDecl, Resolutions, Schema, MAIN,
 };
 use worth_store::RamDisk;
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 use super::fixture::unbounded_work;
 use super::{
@@ -177,7 +177,7 @@ fn retracting_an_emitting_parent_on_a_cold_head_preserves_early_cutoff() {
             DerivedDecl::tracked(EMIT_OUT, |r, _| {
                 r.emit(
                     EMITTED,
-                    InlineBytes::default(),
+                    RawBytes::default(),
                     vec![(CHILD_VAL, vec![Value::Int(1)])],
                 )?;
                 Ok(DerivedOutput::Inline(vec![Value::Int(1)]))

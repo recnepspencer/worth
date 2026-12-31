@@ -1,5 +1,6 @@
 use super::*;
 use worth_query_decl::Footprint;
+use worth_query_host::SnapshotRead;
 
 fn carry(named: bool) -> Result<(usize, u64), Error> {
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
@@ -8,8 +9,8 @@ fn carry(named: bool) -> Result<(usize, u64), Error> {
             Footprint::Keys(Vec::new()).referencing(source.filter(|_| named).map(|e| e.id()))
         })
         .produce::<Posted>(|r, id| {
-            let mut amount = r.field(id, Entry::AMOUNT)?;
-            if let Some(source) = r.field(id, Entry::CARRY)? {
+            let mut amount = r.read_field(id, Entry::AMOUNT)?;
+            if let Some(source) = r.read_field(id, Entry::CARRY)? {
                 // The tracked wait survives even a callback swallowing the error.
                 if let Ok(Some(prior)) = r.earlier().output::<Posted>(source) {
                     amount += prior;
@@ -23,7 +24,7 @@ fn carry(named: bool) -> Result<(usize, u64), Error> {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who)?;
     let (last, receipt) = s
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             let account = d.insert(Account { number: 1 })?;
             let first = d.insert(entry(account, 1, 20))?;
             let last = d.insert(entry(account, 2, 30))?;
@@ -33,7 +34,7 @@ fn carry(named: bool) -> Result<(usize, u64), Error> {
         .executed()?;
     Ok((
         receipt.derived().dag_waves,
-        s.pin()?.produced::<Posted>(last)?.unwrap(),
+        s.pin()?.output::<Posted>(last)?.unwrap(),
     ))
 }
 
@@ -49,9 +50,9 @@ fn later_layer_retries_a_read_of_an_already_materialized_sibling_output() {
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
     let home = Home::<Ledger>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
         .footprint(Entry::POSITION, |r| Footprint::Keys(vec![r]))
-        .produce::<Posted>(|r, id| Ok(r.field(id, Entry::AMOUNT)?))
+        .produce::<Posted>(|r, id| Ok(r.read_field(id, Entry::AMOUNT)?))
         .produce::<Statement>(|r, id| {
-            let source = r.field(id, Entry::CARRY)?.unwrap_or(id);
+            let source = r.read_field(id, Entry::CARRY)?.unwrap_or(id);
             Ok(vec![r.output::<Posted>(source)?.unwrap()])
         })
         .open()
@@ -59,7 +60,7 @@ fn later_layer_retries_a_read_of_an_already_materialized_sibling_output() {
         .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let result = s.act::<Write, _>(Run::Fresh, who, None, |d| {
+    let result = s.act(Run::fresh(who, Write {}), |d, _| {
         let account = d.insert(Account { number: 1 })?;
         let first = d.insert(entry(account, 1, 20))?;
         let last = d.insert(entry(account, 2, 30))?;
@@ -69,7 +70,7 @@ fn later_layer_retries_a_read_of_an_already_materialized_sibling_output() {
     let (id, receipt) = result.unwrap().executed().unwrap();
     assert_eq!(receipt.derived().dag_waves, 2);
     assert_eq!(
-        s.pin().unwrap().produced::<Statement>(id).unwrap(),
+        s.pin().unwrap().output::<Statement>(id).unwrap(),
         Some(vec![20])
     );
 }
@@ -84,7 +85,7 @@ fn undoing_the_only_bridge_releases_disjoint_endpoints_together() {
         low: r as i64,
         high: r as i64 + 1,
     })
-    .produce::<Posted>(|r, id| Ok(r.field(id, Entry::AMOUNT)?))
+    .produce::<Posted>(|r, id| Ok(r.read_field(id, Entry::AMOUNT)?))
     .produce::<Statement>(|_, _| Ok(Vec::new()))
     .open()
     .unwrap()
@@ -92,7 +93,7 @@ fn undoing_the_only_bridge_releases_disjoint_endpoints_together() {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let ((account, left, right), _) = s
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             let account = d.insert(Account { number: 1 })?;
             Ok((
                 account,
@@ -102,12 +103,14 @@ fn undoing_the_only_bridge_releases_disjoint_endpoints_together() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    s.act::<Write, _>(Run::Fresh, who, None, |d| d.insert(entry(account, 2, 5)))
-        .and_then(Acted::executed)
-        .unwrap();
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.act(Run::fresh(who, Write {}), |d, _| {
+        d.insert(entry(account, 2, 5))
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     let (_, receipt) = s
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             d.set(left, Entry::AMOUNT, 4)?;
             d.set(right, Entry::AMOUNT, 8)
         })
@@ -140,8 +143,8 @@ fn chain(disk: &RamDisk, version: Option<u64>) -> Home<Ledger> {
     };
     builder
         .produce::<Posted>(|r, id| {
-            let mut amount = r.field(id, Entry::AMOUNT)?;
-            if let Some(prior) = r.field(id, Entry::CARRY)? {
+            let mut amount = r.read_field(id, Entry::AMOUNT)?;
+            if let Some(prior) = r.read_field(id, Entry::CARRY)? {
                 amount += r.earlier().output::<Posted>(prior)?.unwrap();
             }
             Ok(amount)
@@ -158,7 +161,9 @@ fn upgraded_chain(before: Option<u64>, after: Option<u64>) -> Vec<u64> {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let (account, _) = s
-        .act::<Write, _>(Run::Fresh, who, None, |d| d.insert(Account { number: 1 }))
+        .act(Run::fresh(who, Write {}), |d, _| {
+            d.insert(Account { number: 1 })
+        })
         .and_then(Acted::executed)
         .unwrap();
     let mut items = Vec::new();
@@ -166,7 +171,7 @@ fn upgraded_chain(before: Option<u64>, after: Option<u64>) -> Vec<u64> {
     // persisted middle posting would no longer reach either endpoint.
     for position in 1..=3 {
         let (id, _) = s
-            .act::<Write, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Write {}), |d, _| {
                 let mut row = entry(account, position, position);
                 row.carry = items.last().copied();
                 d.insert(row)
@@ -181,7 +186,7 @@ fn upgraded_chain(before: Option<u64>, after: Option<u64>) -> Vec<u64> {
     let home = chain(&disk, after);
     let s = home.session(who).unwrap();
     let (_, receipt) = s
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             d.set(items[0], Entry::AMOUNT, 10)?;
             d.set(items[2], Entry::AMOUNT, 30)
         })
@@ -193,7 +198,7 @@ fn upgraded_chain(before: Option<u64>, after: Option<u64>) -> Vec<u64> {
     let pin = s.pin().unwrap();
     items
         .into_iter()
-        .map(|id| pin.produced::<Posted>(id).unwrap().unwrap())
+        .map(|id| pin.output::<Posted>(id).unwrap().unwrap())
         .collect()
 }
 
@@ -223,15 +228,15 @@ fn route(hinted: bool) -> Vec<u8> {
         builder.footprint(Entry::POSITION, |_| Footprint::All)
     };
     let home = builder
-        .produce::<Posted>(|r, id| Ok(r.field(id, Entry::AMOUNT)?))
+        .produce::<Posted>(|r, id| Ok(r.read_field(id, Entry::AMOUNT)?))
         .produce::<Statement>(move |r, id| {
             log.lock().unwrap().push(r.rank()?.unwrap());
             let mut path = vec![r.output::<Posted>(id)?.unwrap()];
-            let mut next = r.field(id, Entry::CARRY)?;
+            let mut next = r.read_field(id, Entry::CARRY)?;
             while let Some(hop) = next {
                 let previous = r.earlier().output::<Statement>(hop)?.unwrap();
                 path.push(previous[0]);
-                next = r.field(hop, Entry::CARRY)?;
+                next = r.read_field(hop, Entry::CARRY)?;
             }
             Ok(path)
         })
@@ -241,7 +246,7 @@ fn route(hinted: bool) -> Vec<u8> {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let ((first, last), _) = s
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             let account = d.insert(Account { number: 1 })?;
             let first = d.insert(entry(account, 1, 1))?;
             let mut last = first;
@@ -255,13 +260,7 @@ fn route(hinted: bool) -> Vec<u8> {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let read = || {
-        s.pin()
-            .unwrap()
-            .produced::<Statement>(last)
-            .unwrap()
-            .unwrap()
-    };
+    let read = || s.pin().unwrap().output::<Statement>(last).unwrap().unwrap();
     let mut path = read();
     assert_eq!(path, [6, 5, 4, 2, 1]);
     let attempts = std::mem::take(&mut *calls.lock().unwrap());
@@ -270,9 +269,11 @@ fn route(hinted: bool) -> Vec<u8> {
             assert!(attempts.iter().filter(|&&rank| rank == hop).count() > 1);
         }
     }
-    s.act::<Write, _>(Run::Fresh, who, None, |d| d.set(first, Entry::AMOUNT, 17))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Write {}), |d, _| {
+        d.set(first, Entry::AMOUNT, 17)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     let mut visited = calls.lock().unwrap().clone();
     visited.sort_unstable();
     visited.dedup();

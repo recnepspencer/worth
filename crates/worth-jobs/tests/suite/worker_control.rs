@@ -13,13 +13,13 @@ use worth_jobs::{
     JobOptions, JobProgress, JobStatus, Parts, ReadPin, SignedJobLease, WorthJob, COMPLETE_PATH,
     HEARTBEAT_PATH, MAX_COMPLETION_BODY_BYTES, UPLOAD_PATH,
 };
-use worth_query_decl::{BlobField, EntityRef, EvidenceRef, WorthSchema};
-use worth_query_host::{InlineBytes, PurposeId, ReclaimLimits};
+use worth_query_decl::{BlobField, EntityRef, EvidenceRef, PurposeId, WorthEntity};
+use worth_query_host::{RawBytes, ReclaimLimits};
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
 
 /// A file a quote names.
-#[derive(WorthSchema)]
-#[worth(entity = "desk.artifact")]
+#[derive(WorthEntity)]
+#[worth(name = "desk.artifact")]
 pub struct Artifact {
     pub data: Option<BlobField<Sheet>>,
 }
@@ -48,14 +48,14 @@ impl WorthJob for Export {
 }
 
 /// A scan of a quote, returned whole in the completion.
-#[derive(WorthSchema)]
-#[worth(entity = "desk.scan", answers = Briefing)]
+#[derive(WorthEntity)]
+#[worth(name = "desk.scan", answers = Briefing)]
 pub struct Scan {
     pub quote: EntityRef<Quote>,
     #[worth(evidence)]
     pub asked: EvidenceRef<Briefing>,
     #[worth(answer = job)]
-    pub image: Option<InlineBytes>,
+    pub image: Option<RawBytes>,
 }
 
 /// A pack of one part at `key` that takes `bytes` on the wire.
@@ -125,8 +125,8 @@ fn remote_parts_spend_only_their_attempts_ticket_and_survive_reopen() -> Test {
     assert_eq!(post(&server, UPLOAD_PATH, &body)?.0, 413);
     let completion = |lease: &SignedJobLease| -> Test<Vec<u8>> {
         Ok(encode_column(&JobCompletion {
-            lease: InlineBytes::try_new(lease.as_bytes().to_vec())?,
-            output: InlineBytes::try_new(Parts::<Field>::new(vec![blob]).encode(&true)?)?,
+            lease: RawBytes::try_new(lease.as_bytes().to_vec())?,
+            output: RawBytes::try_new(Parts::<Field>::new(vec![blob]).encode(&true)?)?,
         })?
         .into_vec())
     };
@@ -134,8 +134,8 @@ fn remote_parts_spend_only_their_attempts_ticket_and_survive_reopen() -> Test {
     // A valid lease with an oversized descriptor is refused before
     // interpreting it, even though the envelope fits.
     let oversized = encode_column(&JobCompletion {
-        lease: InlineBytes::try_new(one.as_bytes())?,
-        output: InlineBytes::try_new(vec![0; 129])?,
+        lease: RawBytes::try_new(one.as_bytes())?,
+        output: RawBytes::try_new(vec![0; 129])?,
     })?;
     assert_eq!(post(&server, COMPLETE_PATH, oversized.as_bytes())?.0, 413);
     assert_eq!(
@@ -149,7 +149,7 @@ fn remote_parts_spend_only_their_attempts_ticket_and_survive_reopen() -> Test {
     );
     w.advance(Duration::from_secs(10))?;
     let heartbeat = JobHeartbeat::Progress {
-        lease: InlineBytes::try_new(one.as_bytes().to_vec())?,
+        lease: RawBytes::try_new(one.as_bytes().to_vec())?,
         progress: Some(JobProgress { basis_points: 2500 }),
     };
     let (status, renewed) = post(
@@ -160,7 +160,7 @@ fn remote_parts_spend_only_their_attempts_ticket_and_survive_reopen() -> Test {
     assert_eq!(status, 200);
     let renewed = SignedJobLease::from_bytes(&renewed);
     let regressing = JobHeartbeat::Progress {
-        lease: InlineBytes::try_new(renewed.as_bytes().to_vec())?,
+        lease: RawBytes::try_new(renewed.as_bytes().to_vec())?,
         progress: Some(JobProgress { basis_points: 2499 }),
     };
     assert_eq!(
@@ -179,11 +179,11 @@ fn remote_parts_spend_only_their_attempts_ticket_and_survive_reopen() -> Test {
     w.jobs.cancel(w.people.ana, other)?;
     for poll in [
         JobHeartbeat::Progress {
-            lease: InlineBytes::try_new(two.as_bytes().to_vec())?,
+            lease: RawBytes::try_new(two.as_bytes().to_vec())?,
             progress: None,
         },
         JobHeartbeat::CancelAck {
-            lease: InlineBytes::try_new(two.as_bytes().to_vec())?,
+            lease: RawBytes::try_new(two.as_bytes().to_vec())?,
         },
     ] {
         assert_eq!(
@@ -301,7 +301,6 @@ fn only_requester_cancels_and_ack_or_expiry_closes_without_reissue() -> Test {
     );
     assert_eq!(
         w.home
-            .storage()
             .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?
             .chunks_removed,
         2
@@ -394,7 +393,6 @@ fn runtime_cap_expiry_releases_orphans_and_progress_resets_on_reissue() -> Test 
     );
     assert_eq!(
         s.w.home
-            .storage()
             .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?
             .chunks_removed,
         1
@@ -418,10 +416,12 @@ fn revoked_delegation_and_inactive_workload_block_both_worker_doors() -> Test {
         w.jobs.upload::<Export>(&token, &pack)?;
         let g = w.home.governance();
         if delegated {
-            g.revoke(
-                worth_query_host::GrantTarget::Scope(SCOPE),
-                g.grant_id(b"bot<-ana"),
-            )?;
+            w.home.govern(|tx| {
+                tx.revoke(
+                    worth_query_host::GrantTarget::Scope(SCOPE),
+                    worth_query_host::grant_named(b"bot<-ana"),
+                )
+            })?;
         } else {
             g.deactivate_principal(w.people.robot)?;
         }
@@ -457,8 +457,8 @@ fn the_same_maximum_output_lands_locally_and_over_http() -> Test {
     let mut router = WorthHttpRouter::new();
     w.jobs.completions().kind::<Archive>()?.mount(&mut router)?;
     let largest = encode_column(&JobCompletion {
-        lease: InlineBytes::try_new(vec![0; 8192])?,
-        output: InlineBytes::try_new(vec![0; 1 << 20])?,
+        lease: RawBytes::try_new(vec![0; 8192])?,
+        output: RawBytes::try_new(vec![0; 1 << 20])?,
     })?;
     assert_eq!(largest.as_bytes().len(), MAX_COMPLETION_BODY_BYTES);
     assert_eq!(router.required_body_bytes(), MAX_COMPLETION_BODY_BYTES);
@@ -467,16 +467,14 @@ fn the_same_maximum_output_lands_locally_and_over_http() -> Test {
         ..Default::default()
     };
     let server = WorthHttpServer::new(w.home.clone(), router, Nobody, limits)?;
-    let overhead = encode_column(&InlineBytes::from_array(&[]))?
-        .as_bytes()
-        .len();
+    let overhead = encode_column(&RawBytes::from_array(&[]))?.as_bytes().len();
     for extra in [1, 0] {
-        let output = InlineBytes::try_new(vec![7; (1 << 20) + extra - overhead])?;
+        let output = RawBytes::try_new(vec![7; (1 << 20) + extra - overhead])?;
         let encoded = encode_column(&output)?.into_vec();
         assert_eq!(encoded.len(), (1 << 20) + extra);
         let body = encode_column(&JobCompletion {
-            lease: InlineBytes::try_new(remote.as_bytes())?,
-            output: InlineBytes::try_new(encoded)?,
+            lease: RawBytes::try_new(remote.as_bytes())?,
+            output: RawBytes::try_new(encoded)?,
         })?;
         assert!(body.as_bytes().len() > 1 << 20);
         let result = w.jobs.complete::<Archive>(w.jobs.verify(local)?, &output);

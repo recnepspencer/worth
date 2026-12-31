@@ -1,7 +1,7 @@
 use super::*;
 
 fn endpoints(s: &Session<Layout>, ids: &[Id], x: f64) -> DerivedReport {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         d.set(ids[1], Booking::AREA, area(x))?;
         d.set(ids[3], Booking::AREA, area(x))
     })
@@ -22,10 +22,10 @@ fn only_the_selected_head_supplies_a_clean_intermediate_after_recovery() {
         home.checkpoint().unwrap();
         change(&s, ids[0], false, true).unwrap();
         if moves > 0 {
-            s.history().undo(&s.branch_head().unwrap()).unwrap();
+            s.undo(&s.branch_head().unwrap()).unwrap();
         }
         if moves > 1 {
-            s.history().redo(&s.branch_head().unwrap()).unwrap();
+            s.redo(&s.branch_head().unwrap()).unwrap();
         }
         drop(s);
         drop(home);
@@ -78,7 +78,7 @@ fn a_disjoint_declaration_discovers_a_clean_same_stage_predecessor() {
         drop(home);
         let home = layout(&disk, workers, 2, Arc::default(), 2);
         let s = home.session(who).unwrap();
-        let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        let result = s.act(Run::fresh(who, Edit {}), |d, _| {
             d.set(ids[2], Booking::AREA, area(14.))
         });
         result.unwrap().executed().unwrap();
@@ -111,9 +111,9 @@ fn mixed_origin_edits_survive_history_moves_and_recovery() {
                 home.checkpoint().unwrap();
             }
             if step == 4 {
-                s.history().undo(&s.branch_head().unwrap()).unwrap();
+                s.undo(&s.branch_head().unwrap()).unwrap();
                 assert_eq!(observe(&s, &ids), previous, "undo seed {seed_bits}");
-                s.history().redo(&s.branch_head().unwrap()).unwrap();
+                s.redo(&s.branch_head().unwrap()).unwrap();
                 assert_eq!(observe(&s, &ids), expected, "redo seed {seed_bits}");
             }
         }

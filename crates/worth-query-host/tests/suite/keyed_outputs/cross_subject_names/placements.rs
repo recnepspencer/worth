@@ -2,7 +2,8 @@
 //! went, like the parcels that remain.
 use super::*;
 use crate::suite::fixture::{grant, EDITED_ELSEWHERE, SCOPE};
-use worth_query_host::{Grant, GrantTarget, Rights};
+use worth_query_decl::Rights;
+use worth_query_host::{Grant, GrantTarget};
 
 #[test]
 fn names_that_end_during_a_move_follow_the_warehouse() {
@@ -11,7 +12,7 @@ fn names_that_end_during_a_move_follow_the_warehouse() {
     let there = EDITED_ELSEWHERE[0];
     let who = w.s.principal();
     grant(&w.home, ("move", who), OWNER, GrantTarget::Scope(there));
-    w.s.act::<Arrange, _>(Run::Fresh, who, None, |d| {
+    w.s.act(Run::fresh(who, Arrange {}), |d, _| {
         d.move_scope(w.warehouse, there)?;
         for (shelf, plan) in [(0, ""), (1, "a<w#1"), (2, "b<w#2")] {
             d.set(w.shelves[shelf], Shelf::PARCELS, text(plan))?;
@@ -21,10 +22,14 @@ fn names_that_end_during_a_move_follow_the_warehouse() {
     .and_then(Acted::executed)
     .unwrap();
 
-    let gov = w.home.governance();
     let old = GrantTarget::Scope(SCOPE);
-    let deny = Grant::deny(gov.grant_id(b"left"), who, Rights::of(VIEWER), old);
-    gov.grant(&deny).unwrap();
+    let deny = Grant::deny(
+        worth_query_host::grant_named(b"left"),
+        who,
+        Rights::of(VIEWER),
+        old,
+    );
+    w.home.govern(|tx| tx.grant(&deny)).unwrap();
     assert_eq!(w.now(whole), ["1/a", "2/b"]);
     assert!(w.now(gone).is_empty());
 }

@@ -62,7 +62,7 @@ fn an_emitted_spatial_projection_can_wait_for_the_childs_derived_position() {
         let [Value::Int(x)] = *score else { panic!() };
         reads.emit(
             ITEM,
-            InlineBytes::default(),
+            RawBytes::default(),
             vec![
                 (PARENT, vec![Value::Entity(owner)]),
                 (SPAN, vec![Value::Int(x), Value::Int(x + 1)]),

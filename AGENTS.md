@@ -45,7 +45,7 @@ never describe a focused pass as a full gate pass.
 
 ## The crate DAG
 
-The workspace has one Cargo DAG of 20 core packages including four edges. `tools/v2_guard.py`
+The workspace has one Cargo DAG of 21 core packages including five edge crates. `tools/v2_guard.py`
 pins every edge:
 
 ```text
@@ -63,17 +63,19 @@ pins every edge:
 12 worth-home        ← id, value, ptree, exec, merge, signal, store, authz, relational
 13 worth-macros      ← id                      (the only proc-macro crate)
 14 worth-query-decl  ← id, value, expr, authz, macros
-15 worth-query-host  ← id, value, decl, relational, home, signal, store, exec, authz, merge
-16 worth-http        ← decl, host
-17 worth-net         ← http, host
-18 worth-devtools    ← host, store
-19 worth-sso         ← value, decl, host, http, net
-20 worth-jobs        ← value, decl, host, http, sso
+15 worth-query-settle ← id, value, exec, authz, relational, decl
+16 worth-query-host  ← id, value, decl, settle, relational, home, signal, store, exec, authz, merge
+17 worth-http        ← decl, host
+18 worth-net         ← decl, http, host
+19 worth-devtools    ← decl, host, store
+20 worth-sso         ← value, decl, host, http, net
+21 worth-jobs        ← value, decl, host, http, sso
 ```
 
 - `packages/*` are userland and may import only `worth-query-decl`,
-  `worth-query-host`, `worth-macros`, `worth-http`, `worth-net`, `worth-sso`,
-  `worth-jobs` and `worth-devtools` from WORTH.
+  `worth-query-host`, `worth-http`, `worth-net`, `worth-sso`,
+  `worth-jobs` and `worth-devtools` from WORTH. Import derives from the root of
+  `worth_query_decl`. Its `lowering` and `__macro` modules are platform-only.
 - `courts/*` are tier-2 test crates. No core package may depend on one.
 - `worth-net` uses the binary transport in `worth-http` with its HTTP feature disabled.
 - The guard prints each package's current size and blast radius.
@@ -92,10 +94,10 @@ can actually see the dependency in its manifest.
 | Tests outside `src/` | No `#[test]` and no `cfg(test)` in `src/`. Tier-1 tests live in `tests/suite.rs` and `tests/suite/`. Test modules and functions are named for a behaviour, never `_r2`, `fix_468`, `misc` or `smoke`. |
 | No test doors | No `*_for_test`, `*_for_tests` or `*_for_testing` items anywhere in non-test code. |
 | No erasure | No `dyn Any` and no `std::any::Any` erasure. `dyn Trait` is allowed only for the sanctioned seams (`Media`, `NodeStore`, `Index`, `Producer`, `FactReader`, `ReadView`, `EffectDriver`, `KeyProvider`, `Clock`, `FreshAuthenticator`, `HttpAuthenticator`) and std's `Fn*`, `Error`, `Display`, `Debug`, `Read`, `Write` and `Iterator`. |
-| Codecs | No `serde`, `Serialize` or `Deserialize` in packages 1–15. Only `worth-http` may use `serde_json` in production. |
+| Codecs | No `serde`, `Serialize` or `Deserialize` in packages 1–16. Only `worth-http` may use `serde_json` in production. |
 | Transport | The engine stays free of `mio`, `httparse`, `rustls` and `aws-lc-rs`. All platform packages exclude Tokio, Hyper, h2, web frameworks and the ring provider, including transitive dependencies. |
 | Determinism | No hash collections in any package. OS time (`SystemTime::now`, `Instant::now`, `thread::sleep`) appears only in the OS clock adapter, and OS randomness only in `LocalKmsProvider`. No global mutable state: no `static mut`, no lock or cell statics, no `lazy_static!`. |
-| Curated public surface | No `pub mod` and no glob `pub use`. Each crate root re-exports a deliberate list. Every `pub trait` is a sanctioned seam or is marked `// v2-guard: law-trait`. Every relational re-export has a Home or host caller or a recorded reason. Home exports are checked against the host. |
+| Curated public surface | Only the declaration root may expose `pub mod lowering` and hidden `pub mod __macro`. No glob `pub use`. Each crate root re-exports a deliberate list. Every `pub trait` is a sanctioned seam or is marked `// v2-guard: law-trait`. Every relational re-export has a Home or host caller or a recorded reason. Home exports are checked against the host. |
 | Small signatures | A `pub fn` takes at most **6** generic parameters and at most **6** positional arguments. |
 | One error per crate | Each core library has one public `Error` enum. `worth-home` re-exports the relational error. |
 | Safety | Every crate root has `#![forbid(unsafe_code)]`. The one exemption is the store's OS synchronization file. |

@@ -6,28 +6,28 @@
 mod references;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Landing,
-    PublicationEdit, RebacPolicy, RefMove, RefOrigin, Scope, ScopeRows, Violation, WorthAction,
-    WorthBranch, WorthBranchPolicy, WorthGate, WorthSchema,
+    worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
+    BranchProtection, EntityRef, Landing, PublicationEdit, RebacPolicy, RefMove, RefOrigin, Scope,
+    ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
 };
 use worth_query_host::{
-    Ability, Acted, BranchId, BranchProtection, CommitId, Error, GateReadiness, Home, RamDisk,
-    RamMedia, RefTransaction, Run, Session, MAIN,
+    Acted, BranchId, CommitId, Error, GateReadiness, Home, RamDisk, RamMedia, RefTransaction, Run,
+    Session, MAIN,
 };
 use PublicationEdit::{Pin, Share, Tag};
 use RefOrigin::{BranchHead, LandedCommit};
 
 use super::fixture::{config, principal, OWNER, SCOPE};
 
-#[derive(WorthSchema)]
-#[worth(entity = "ship.item")]
+#[derive(WorthEntity)]
+#[worth(name = "ship.item")]
 pub struct Item {
     pub amount: i64,
     pub package: Option<worth_query_decl::BlobField<i64>>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "ship.edit", writes(Item))]
+#[worth(name = "ship.edit", writes(Item))]
 pub struct ShipEdit {}
 
 const ONE: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
@@ -36,7 +36,7 @@ const ONE: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast 
     distinct_from_authors: true,
 };
 #[derive(WorthAction)]
-#[worth(action = "ship.authorize", writes(Item), branch_quorum=ONE)]
+#[worth(name = "ship.authorize", writes(Item), branch_quorum=ONE)]
 pub struct Authorize {}
 mod signed_subject;
 
@@ -66,7 +66,7 @@ impl WorthGate for WholeRelease {
         for row in rows.iter() {
             if row.get(Item::AMOUNT)? == 6
                 && (landing.approved_action::<Authorize>() != Some(row.id().id())
-                    || landing.now >= worth_query_host::Timestamp::from_unix_micros(1_000_010)
+                    || landing.now >= worth_query_decl::Timestamp::from_unix_micros(1_000_010)
                     || landing.actor.is_none()
                     || landing.movement != RefMove::Merge
                     || landing.approval_digest().is_none()
@@ -121,7 +121,7 @@ impl WorthBranchPolicy for Shipping {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Shipping)]
+#[worth(name = "main", policy = Shipping)]
 pub struct Main;
 
 #[derive(WorthBranch)]
@@ -141,7 +141,7 @@ fn frozen() -> BranchProtection {
 
 fn set(session: &Session<Ship>, item: EntityRef<Item>, amount: i64) -> CommitId {
     session
-        .act::<ShipEdit, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), ShipEdit {}), |d, _| {
             d.set(item, Item::AMOUNT, amount)
         })
         .and_then(Acted::executed)
@@ -170,7 +170,7 @@ fn world_on(home: Home<Ship>, diverged: bool) -> World {
     let who = principal(&home, "releaser", &[OWNER, &[Ability::Protect]].concat());
     let session = home.session(who).unwrap();
     let ([item, other], _) = session
-        .act::<ShipEdit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, ShipEdit {}), |d, _| {
             Ok([
                 d.insert(Item {
                     amount: 1,
@@ -292,14 +292,8 @@ fn a_movement_publishing_no_ref_shows_the_gate_no_edit() {
     let w = world(true);
     let commit = set(&w.session, w.item, 3);
     w.session.branches().revert_commit(commit).unwrap();
-    w.session
-        .history()
-        .undo(&w.session.branch_head().unwrap())
-        .unwrap();
-    w.session
-        .history()
-        .redo(&w.session.branch_head().unwrap())
-        .unwrap();
+    w.session.undo(&w.session.branch_head().unwrap()).unwrap();
+    w.session.redo(&w.session.branch_head().unwrap()).unwrap();
     w.session.branches().switch(w.source).unwrap();
     let picked = w.session.pin().unwrap().commit();
     w.session.branches().switch(MAIN).unwrap();

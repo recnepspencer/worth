@@ -4,17 +4,17 @@ use std::time::Duration;
 
 use super::fixture::{clock, config_at, principal, OWNER};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Landing,
-    RebacPolicy, RefMove, Scope, ScopeRows, Timestamp, Violation, WorthAction, WorthBranch,
-    WorthBranchPolicy, WorthGate, WorthSchema,
+    worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef,
+    Landing, RebacPolicy, RefMove, Scope, ScopeRows, Timestamp, Violation, WorthAction,
+    WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
 };
 use worth_query_host::{
-    Ability, Acted, Error, GateReadiness, Home, PreparedPreview, RamDisk, RamMedia, Run, RunKey,
-    Session, SnapshotRead, MAIN,
+    Acted, Error, GateReadiness, Home, PreparedPreview, RamDisk, RamMedia, Run, RunKey, Session,
+    SnapshotRead, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "release.waiver")]
+#[derive(WorthEntity)]
+#[worth(name = "release.waiver")]
 pub struct Waiver {
     #[worth(sensitive)]
     pub expires: Timestamp,
@@ -22,7 +22,7 @@ pub struct Waiver {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "release.edit", writes(Waiver))]
+#[worth(name = "release.edit", writes(Waiver))]
 pub struct Edit {}
 
 struct Current;
@@ -63,7 +63,7 @@ impl WorthBranchPolicy for Release {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Release)]
+#[worth(name = "main", policy = Release)]
 pub struct Main;
 
 worth_program! {
@@ -78,7 +78,7 @@ type Row = EntityRef<Waiver>;
 
 fn insert(session: &Session<Releases>, expires: Timestamp) -> Row {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |draft| {
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
             draft.insert(Waiver {
                 expires,
                 revision: 0,
@@ -89,10 +89,21 @@ fn insert(session: &Session<Releases>, expires: Timestamp) -> Row {
         .0
 }
 
-fn revise(session: &Session<Releases>, row: Row, run: Run) -> Result<Acted<()>, Error> {
-    session.act::<Edit, _>(run, session.principal(), None, |d| {
-        d.set(row, Waiver::REVISION, 1)
-    })
+fn revise(
+    session: &Session<Releases>,
+    row: Row,
+    run: Option<worth_query_host::RunKey>,
+) -> Result<Acted<()>, Error> {
+    session.act(
+        {
+            let request = Run::fresh(session.principal(), Edit {});
+            match run {
+                Some(key) => request.with_request_key(key),
+                None => request,
+            }
+        },
+        |d, _| d.set(row, Waiver::REVISION, 1),
+    )
 }
 
 fn expired(error: Error, reason: &str, row: Row) {
@@ -101,11 +112,8 @@ fn expired(error: Error, reason: &str, row: Row) {
     assert_eq!(error.spec().gate_subject, Some(row.id()));
 }
 
-fn keyed() -> Run {
-    Run::Keyed {
-        key: RunKey::unbounded([7; 32]),
-        request: [9; 32],
-    }
+fn keyed() -> Option<worth_query_host::RunKey> {
+    Some(RunKey::unbounded([7; 32]).with_request([9; 32]))
 }
 
 #[test]
@@ -119,11 +127,15 @@ fn a_preview_sealed_before_expiry_cannot_publish_at_the_deadline_or_consume_its_
     let waiver = insert(&session, END);
     let before = session.branch_head().unwrap();
     let ((), staged) = session
-        .prepare_preview::<Edit, _, _>(
-            keyed(),
-            who,
-            None,
-            |draft| draft.set(waiver, Waiver::REVISION, 1),
+        .prepare_preview::<_, _, _>(
+            {
+                let request = Run::fresh(who, Edit {});
+                match keyed() {
+                    Some(key) => request.with_request_key(key),
+                    None => request,
+                }
+            },
+            |draft, _| draft.set(waiver, Waiver::REVISION, 1),
             |(), snap| {
                 assert_eq!(snap.view(waiver)?.revision, 1);
                 Ok(())
@@ -182,23 +194,14 @@ fn every_ref_movement_checks_even_an_unchanged_waiver_at_publication() {
             let branches = session.branches();
             let source = branches.create("topic").unwrap();
             branches.switch(source).unwrap();
-            revise(&session, other, Run::Fresh)
-                .unwrap()
-                .executed()
-                .unwrap();
+            revise(&session, other, None).unwrap().executed().unwrap();
             let pick = session.pin().unwrap().commit();
             branches.switch(MAIN).unwrap();
             if matches!(route, Merge | Revert | Undo | Redo) {
-                revise(&session, waiver, Run::Fresh)
-                    .unwrap()
-                    .executed()
-                    .unwrap();
+                revise(&session, waiver, None).unwrap().executed().unwrap();
             }
             if matches!(route, Redo) {
-                session
-                    .history()
-                    .undo(&session.branch_head().unwrap())
-                    .unwrap();
+                session.undo(&session.branch_head().unwrap()).unwrap();
             }
             let before = session.branch_head().unwrap();
             if late {
@@ -206,7 +209,7 @@ fn every_ref_movement_checks_even_an_unchanged_waiver_at_publication() {
                 assert!(home.clock().unwrap() > END);
             }
             let result = match route {
-                Commit => revise(&session, other, Run::Fresh)
+                Commit => revise(&session, other, None)
                     .and_then(Acted::executed)
                     .map(drop),
                 Pick => branches.cherry_pick(pick).map(drop),
@@ -221,8 +224,8 @@ fn every_ref_movement_checks_even_an_unchanged_waiver_at_publication() {
                     branches.merge_branch(source, None, None).map(drop)
                 }
                 Revert => branches.revert_commit(before.head()).map(drop),
-                Undo => session.history().undo(&before).map(drop),
-                Redo => session.history().redo(&before).map(drop),
+                Undo => session.undo(&before).map(drop),
+                Redo => session.redo(&before).map(drop),
             };
             let after = session.branch_head().unwrap();
             if late {
@@ -248,11 +251,9 @@ fn an_expired_sensitive_deadline_cannot_identify_its_waiver_to_a_writer() {
     let writer = home.session(who).unwrap();
     let before = writer.branch_head().unwrap();
     let ((), staged) = writer
-        .prepare_preview::<Edit, _, _>(
-            Run::Fresh,
-            who,
-            None,
-            |d| d.set(waiver, Waiver::REVISION, 1),
+        .prepare_preview::<_, _, _>(
+            Run::fresh(who, Edit {}),
+            |d, _| d.set(waiver, Waiver::REVISION, 1),
             |(), _| Ok(()),
         )
         .and_then(PreparedPreview::settled)
@@ -269,11 +270,7 @@ fn an_expired_sensitive_deadline_cannot_identify_its_waiver_to_a_writer() {
     assert_eq!(hidden.spec().gate_reason, None);
     assert_eq!(hidden.spec().gate_subject, None);
     assert_eq!(writer.branch_head().unwrap(), before);
-    expired(
-        revise(&admin, waiver, Run::Fresh).unwrap_err(),
-        "commit",
-        waiver,
-    );
+    expired(revise(&admin, waiver, None).unwrap_err(), "commit", waiver);
 }
 
 #[test]
@@ -294,7 +291,7 @@ fn cold_replay_keeps_the_accepted_receipt_and_the_durable_expiry_floor() {
     time.advance(Duration::from_micros(2)).unwrap();
     let floor = home.clock().unwrap();
     // A durable home write carries the clock forward without moving main.
-    home.governance().register_principal(b"later").unwrap();
+    home.govern(|tx| tx.set_principal(b"later", true)).unwrap();
     drop((session, home));
     disk.crash();
     let home = Home::<Releases>::open(RamMedia::new(&disk), config_at(clock()))
@@ -305,10 +302,7 @@ fn cold_replay_keeps_the_accepted_receipt_and_the_durable_expiry_floor() {
     assert!(matches!(revise(&session, waiver, keyed()).unwrap(),
         Acted::Replayed { stamp, .. } if stamp == landed.stamp()));
     expired(
-        session
-            .history()
-            .undo(&session.branch_head().unwrap())
-            .unwrap_err(),
+        session.undo(&session.branch_head().unwrap()).unwrap_err(),
         "rewind",
         waiver,
     );
@@ -324,10 +318,7 @@ fn inspected_revert_observes_trusted_time_again_at_submission() {
         .0;
     let session = home.session(principal(&home, "editor", OWNER)).unwrap();
     let waiver = insert(&session, END);
-    revise(&session, waiver, Run::Fresh)
-        .unwrap()
-        .executed()
-        .unwrap();
+    revise(&session, waiver, None).unwrap().executed().unwrap();
     let before = session.branch_head().unwrap();
     let b = session.branches();
     let (shown, x) = b
@@ -353,7 +344,7 @@ fn an_inspected_pick_rechecks_the_commit_gate_at_the_deadline() {
     let b = session.branches();
     let work = b.create("work").unwrap();
     b.switch(work).unwrap();
-    let selected = revise(&session, waiver, Run::Fresh)
+    let selected = revise(&session, waiver, None)
         .unwrap()
         .executed()
         .unwrap()

@@ -1,6 +1,6 @@
 //! When one connection needs a turn although nothing arrived.
 use std::time::Duration;
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 
 #[derive(Clone, Copy)]
 pub(super) struct ConnDeadlines {

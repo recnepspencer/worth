@@ -18,10 +18,9 @@ use crate::{
 };
 use std::time::Duration;
 use worth_net::{ProjectionStream, WorthNetServer};
-use worth_query_decl::{InlineBytes, Writes};
+use worth_query_decl::{InlineBytes, ScopeKey, Timestamp, Writes};
 use worth_query_host::{
-    Draft, DriverOutcome, HomeWorker, MissedTicks, ReconcileOutcome, RecordKey, ScopeKey, Temporal,
-    TickSpan, Timestamp,
+    Draft, DriverOutcome, HomeWorker, MissedTicks, ReconcileOutcome, RecordKey, Temporal, TickSpan,
 };
 
 /// Every publish, heartbeats included, adds one; a restore re-applies the

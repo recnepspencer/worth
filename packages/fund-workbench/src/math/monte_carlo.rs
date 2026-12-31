@@ -57,7 +57,7 @@ pub(super) struct NetExposure {
 
 /// What one factor did to the portfolio's risk.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
-#[worth(namespace = "fund.factorsensitivity")]
+#[worth(name = "fund.factorsensitivity")]
 pub struct FactorSensitivity {
     /// The factor's row in the covariance matrix.
     pub factor: u32,
@@ -81,7 +81,7 @@ pub struct FactorSensitivity {
 /// shortfall is never below zero: a portfolio that gains even in its tail
 /// has none at risk.
 #[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
-#[worth(namespace = "fund.varsummary")]
+#[worth(name = "fund.varsummary")]
 pub struct VarSummary {
     /// The digest of the question this answers.
     pub question: u64,

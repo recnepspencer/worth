@@ -5,26 +5,26 @@ use std::{
 };
 use worth_http::*;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Landing,
-    RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy,
-    WorthGate, WorthQuery, WorthRelation, WorthSchema,
+    worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityId,
+    EntityRef, Landing, PurposeId, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp,
+    Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate, WorthQuery,
+    WorthRelation,
 };
 use worth_query_host::{
-    Ability, CursorKey, Grant, GrantTarget, Grouped, Home, HomeConfig, HomeId, Live, ManualClock,
-    Pace, PrincipalId, PurposeId, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp,
-    MAIN,
+    CursorKey, Grant, GrantTarget, Grouped, Home, HomeConfig, HomeId, Live, ManualClock, Pace,
+    RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 pub type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.customer")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.customer")]
 pub struct Customer {
     pub number: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.account")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.account")]
 pub struct Account {
     #[worth(weak_ref = "customer of record when the account was opened")]
     pub owner: EntityRef<Customer>,
@@ -39,24 +39,24 @@ pub struct Account {
     pub file: Option<worth_query_decl::BlobField<i64>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "bank.backed_by", from = Account, to = Account)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "bank.backed_by", from = Account, to = Account)]
 pub struct BackedBy;
 
 #[derive(WorthAction)]
-#[worth(action = "bank.update", writes(Customer, Account, BackedBy))]
+#[worth(name = "bank.update", writes(Customer, Account, BackedBy))]
 pub struct Update {}
 
 #[derive(Default, WorthQuery)]
-#[worth(query="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
+#[worth(name="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
 pub struct Board;
 
 #[derive(Default, WorthQuery)]
-#[worth(query="bank.owners",from=Account,public,order_by(region),select(owner),limit=20)]
+#[worth(name="bank.owners",from=Account,public,order_by(region),select(owner),limit=20)]
 pub struct Owners;
 
 #[derive(Default, WorthQuery)]
-#[worth(query="bank.flags",from=Account,public,order_by(region),select(r#type,r#class),limit=20)]
+#[worth(name="bank.flags",from=Account,public,order_by(region),select(r#type,r#class),limit=20)]
 pub struct Flags;
 
 pub struct BalanceLimit;
@@ -98,7 +98,7 @@ impl WorthBranchPolicy for BankPolicy {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = BankPolicy)]
+#[worth(name = "main", policy = BankPolicy)]
 pub struct Main;
 
 worth_program! {
@@ -171,8 +171,8 @@ pub struct World {
     pub server: WorthHttpServer<Bank>,
     pub home: Home<Bank>,
     pub clock: Arc<ManualClock>,
-    pub clerk: PrincipalId,
-    pub teller: PrincipalId,
+    pub clerk: EntityId,
+    pub teller: EntityId,
     pub account: EntityRef<Account>,
 }
 
@@ -193,37 +193,42 @@ pub fn world(
     )
     .birth_key(crate::suite::paired_key()?);
     let (home, _) = Home::<Bank>::open(RamMedia::new(&RamDisk::new()), config)?;
-    let g = home.governance();
-    let clerk = g.register_principal(b"clerk")?;
-    let teller = g.register_principal(b"teller")?;
+    let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
+    let teller = home.govern(|tx| tx.set_principal(b"teller", true))?.0;
     for (who, branch, scope) in [(clerk, b"enter", b"scope"), (teller, b"other", b"staff")] {
         let mut rights = vec![Ability::Enter, Ability::Commit];
         if who == teller {
             rights.push(Ability::Fork);
         }
-        g.grant(&Grant::allow(
-            g.grant_id(branch),
-            who,
-            Rights::of(&rights),
-            GrantTarget::Branch(MAIN),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(branch),
+                who,
+                Rights::of(&rights),
+                GrantTarget::Branch(MAIN),
+            ))
+        })?;
         let mut rights = vec![Ability::Read, Ability::Write];
         if who == teller {
             rights.push(Ability::ReadSensitive);
         }
-        g.grant(&Grant::allow(
-            g.grant_id(scope),
-            who,
-            Rights::of(&rights),
-            GrantTarget::Scope(MAIN_SCOPE),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(scope),
+                who,
+                Rights::of(&rights),
+                GrantTarget::Scope(MAIN_SCOPE),
+            ))
+        })?;
     }
-    g.grant(&Grant::allow(
-        g.grant_id(b"hidden"),
-        teller,
-        Rights::of(&[Ability::Read, Ability::Write, Ability::ReadSensitive]),
-        GrantTarget::Scope(HIDDEN),
-    ))?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"hidden"),
+            teller,
+            Rights::of(&[Ability::Read, Ability::Write, Ability::ReadSensitive]),
+            GrantTarget::Scope(HIDDEN),
+        ))
+    })?;
     let account = create(&home.session(teller)?, MAIN_SCOPE, 50)?;
     let mut routes = WorthHttpRouter::<Bank>::new();
     routes.paced_query::<Board, Json>("/board", pace)?;
@@ -233,7 +238,10 @@ pub fn world(
         |_| Board,
         move |d, n| {
             before();
-            let balance = d.field(account, Account::BALANCE)?.ok_or(Error::Missing)? + n;
+            let balance = d
+                .read_field(account, Account::BALANCE)?
+                .ok_or(Error::Missing)?
+                + n;
             d.set(account, Account::BALANCE, balance)?;
             Ok(balance)
         },
@@ -242,7 +250,7 @@ pub fn world(
         Err(worth_query_host::Error::DerivedField {
             row: "hidden",
             field: "hidden",
-            cause: worth_query_decl::FormulaCause::Overflow,
+            cause: worth_query_decl::lowering::FormulaCause::Overflow,
         }
         .into())
     })?;
@@ -259,7 +267,7 @@ pub fn world(
 
 pub fn create(session: &Session<Bank>, scope: ScopeKey, balance: i64) -> Test<EntityRef<Account>> {
     Ok(session
-        .act::<Update, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), Update {}), |d, _| {
             d.in_scope(scope);
             let owner = d.insert(Customer { number: 7 })?;
             d.insert(Account {
@@ -281,7 +289,7 @@ impl World {
     pub fn balance(&self, n: i64) -> Test {
         self.home
             .session(self.teller)?
-            .act::<Update, _>(Run::Fresh, self.teller, None, |d| {
+            .act(Run::fresh(self.teller, Update {}), |d, _| {
                 d.set(self.account, Account::BALANCE, n)
             })?
             .executed()?;

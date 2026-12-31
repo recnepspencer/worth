@@ -6,7 +6,7 @@ use proptest::prelude::*;
 use worth_id::{CommitSeq, EntityId, RecoveryEpoch, Stamp, TableId};
 use worth_value::{
     decode_admitted, encode_column, BigInt, BlobRef, CanonicalF64, CivilDate, Decimal,
-    DecodeBudget, InlineBytes, PersistentNameId, Timestamp, Value, WorthBinaryValue,
+    DecodeBudget, PersistentNameId, RawBytes, Timestamp, Value, WorthBinaryValue,
 };
 
 fn value() -> impl Strategy<Value = Value> {
@@ -23,7 +23,7 @@ fn value() -> impl Strategy<Value = Value> {
         any::<i128>().prop_map(|value| Value::big_int(BigInt::from_i128(value))),
         ".{0,12}".prop_map(Value::text),
         prop::collection::vec(any::<u8>(), 0..24)
-            .prop_map(|bytes| Value::Bytes(InlineBytes::try_new(bytes).unwrap())),
+            .prop_map(|bytes| Value::Bytes(RawBytes::try_new(bytes).unwrap())),
         (-1_000_000i32..1_000_000)
             .prop_map(|days| Value::Date(CivilDate::from_days_since_unix_epoch(days))),
         any::<i64>().prop_map(|micros| Value::Timestamp(Timestamp::from_unix_micros(micros))),

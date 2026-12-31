@@ -18,13 +18,16 @@ mod suite {
         type Permissions = S::Permissions;
         const READS: &'static [worth_query_decl::Read] = &[];
     }
-    impl<S: worth_query_decl::ReadAt<Op>, Op> worth_query_decl::ReadAt<Op> for Unlisted<S> {
+    impl<S: worth_query_decl::__macro::ReadAt<Op>, Op> worth_query_decl::__macro::ReadAt<Op>
+        for Unlisted<S>
+    {
         type At = S::At;
     }
 
     mod finite_floats;
     mod fixture;
     mod inert_rollout;
+    mod linked_projection_seals;
     mod one_job;
 
     mod action_approvals;

@@ -10,7 +10,7 @@ use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
 
 use worth_query_host::{
-    Error, ExecutionRequestPolicy, Home, PinnedSnapshot, RamDisk, RamMedia, Run,
+    Error, ExecutionRequestPolicy, Home, PinnedSnapshot, RamDisk, RamMedia, Run, SnapshotRead,
 };
 
 use crate::suite::fixture::{
@@ -132,7 +132,7 @@ fn a_reader_beside_a_running_recipe_still_reads_its_snapshot() {
     });
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+        .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
             d.insert(part("p", 1, 0))
         })
         .unwrap();
@@ -166,4 +166,29 @@ fn sibling_questions_on_one_pin_run_once_each_and_at_once() {
     };
     let (answers, ran) = runs::<Cad, PartCount, _>(&home, &pin, ask);
     assert_eq!((answers.unwrap().0, ran), (vec![0, 1], 2));
+}
+
+#[test]
+fn handled_snapshot_reads_match_the_settlement_boundary() {
+    let (home, pin, captured) = capturing();
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let stop = worth_query_host::CancellationSource::new().token();
+    let job = editor.compute_job(budget(1_000, 1 << 20), stop).unwrap();
+    *captured.lock().unwrap() = Some(pin.clone());
+    let before = count(&pin).is_ok();
+    let caller = pin.once::<PartCount>(Count::All);
+    assert!(matches!(caller, Err(Error::UnconfinedRead)), "{caller:?}");
+    let (helper, _) = job
+        .run(|ctx| {
+            let result = ctx.ask::<PartCount>(&Count::Costly.into());
+            let answered = result.is_ok();
+            unconfined(result);
+            on_a_helper(ctx.work(), &pin, false)?;
+            Ok::<_, Error>(answered)
+        })
+        .unwrap();
+    let observed = [before, caller.is_ok(), helper, count(&pin).is_ok()];
+    let lean = include_str!("../../../../../proofs/lean/HostSoundness/SettleBoundary.lean");
+    let vector = format!("def readVector : List Bool := {observed:?}");
+    assert!(lean.lines().any(|line| line == vector), "{vector}");
 }

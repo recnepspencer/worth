@@ -2,11 +2,14 @@
 //! row's existence, and a failure to compute it is disclosed under the same
 //! policy as its value.
 
-use crate::field::{__DerivedFieldMarker, decode_atomic, encode_atomic};
+use crate::field::{__DerivedFieldMarker, encode_atomic};
 use crate::{
-    ColumnReader, ColumnWriter, Error, FieldShape, FieldType, NoRefusal, ProducerRefusal,
-    TypeFingerprint, Value, ValueError, WorthBinaryValue,
+    field::FieldShape, Error, FieldType, NoRefusal, ProducerRefusal, ValueError, WorthBinaryValue,
 };
+use worth_value::ColumnReader;
+use worth_value::ColumnWriter;
+use worth_value::TypeFingerprint;
+use worth_value::Value;
 
 /// What a settled row's `detail` callback computes, read out of the field
 /// the row declares.
@@ -80,8 +83,8 @@ impl<T: WorthBinaryValue, R: WorthBinaryValue> WorthBinaryValue for Detailed<T, 
 }
 
 impl<T: __DerivedFieldMarker, R: __DerivedFieldMarker> __DerivedFieldMarker for Detailed<T, R> {
-    type Storage = crate::Ordinary;
-    const CONTENT: crate::__DerivedLayout = T::CONTENT.combine(R::CONTENT);
+    type Storage = crate::field::Ordinary;
+    const CONTENT: crate::field::__DerivedLayout = T::CONTENT.combine(R::CONTENT);
 }
 impl<T, R> FieldType for Detailed<T, R>
 where
@@ -89,12 +92,5 @@ where
     R: WorthBinaryValue + __DerivedFieldMarker,
 {
     const SHAPE: FieldShape = FieldShape::atomic();
-    const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
-
-    fn to_value(self) -> Result<Value, Error> {
-        encode_atomic(&self)
-    }
-    fn from_value(value: &Value) -> Result<Self, Error> {
-        decode_atomic(value)
-    }
+    crate::field::atomic_codec!();
 }

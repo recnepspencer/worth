@@ -2,9 +2,10 @@
 //! length at its parents' cursors and publishes an indexed span. A terminal
 //! projection publishes a marker for each span after the ranks settle.
 use super::*;
+use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity="document.revision",disclosed_with=Track)]
+#[derive(WorthEntity)]
+#[worth(name="document.revision",disclosed_with=Track)]
 pub struct Revision {
     pub document: EntityRef<Track>,
     pub rank: u64,
@@ -17,16 +18,16 @@ pub struct Revision {
     pub scoped: bool,
 }
 #[derive(WorthAction)]
-#[worth(action = "document.edit", writes(Track, Revision))]
+#[worth(name = "document.edit", writes(Track, Revision))]
 pub struct Revise {}
 #[derive(WorthProducer)]
-#[worth(producer="document.transform", subject = Revision, output=u64, rank=Revision::RANK, owner=Revision::DOCUMENT, reads(Revision::{CURSOR, DOCUMENT, MERGE, PARENT, SCOPED}), reads_earlier(Span::LABEL), probes_earlier(Windows))]
+#[worth(name="document.transform", subject = Revision, output=u64, rank=Revision::RANK, owner=Revision::DOCUMENT, reads(Revision::{CURSOR, DOCUMENT, MERGE, PARENT, SCOPED}), reads_earlier(Span::LABEL), probes_earlier(Windows))]
 pub struct Transform;
 #[derive(WorthProducer)]
-#[worth(producer="document.project", subject = Revision, output=u64, emits(Span), rank=Revision::RANK, owner=Revision::DOCUMENT, uses(Transform), reads(Revision::START))]
+#[worth(name="document.project", subject = Revision, output=u64, emits(Span), rank=Revision::RANK, owner=Revision::DOCUMENT, uses(Transform), reads(Revision::START))]
 pub struct Project;
 #[derive(WorthProducer)]
-#[worth(producer="document.annotate", subject = Span, output=i64, emits(Marker), reads(Span::{LABEL, START}))]
+#[worth(name="document.annotate", subject = Span, output=i64, emits(Marker), reads(Span::{LABEL, START}))]
 pub struct Annotate;
 worth_program! {
     pub struct Revisions;
@@ -48,23 +49,23 @@ fn revisions(calls: Calls, annotations: Arc<Mutex<Vec<i64>>>) -> Home<Revisions>
             let rank = r.rank()?.unwrap();
             calls.lock().unwrap().push(rank);
             let mut value = rank;
-            let doc = r.field(id, Revision::DOCUMENT)?;
+            let doc = r.read_field(id, Revision::DOCUMENT)?;
             for parent in [
-                r.field(id, Revision::PARENT)?,
-                r.field(id, Revision::MERGE)?,
+                r.read_field(id, Revision::PARENT)?,
+                r.read_field(id, Revision::MERGE)?,
             ]
             .into_iter()
             .flatten()
             {
-                let cursor = r.field(parent, Revision::CURSOR)?;
+                let cursor = r.read_field(parent, Revision::CURSOR)?;
                 let probe = IndexProbe::Stab(Value::Int(cursor));
-                let spans = if r.field(id, Revision::SCOPED)? {
+                let spans = if r.read_field(id, Revision::SCOPED)? {
                     r.earlier().probe::<Windows>(parent, &probe)?
                 } else {
                     r.earlier().probe::<Windows>(doc, &probe)?
                 };
                 for span in spans {
-                    value += r.earlier().field(span, Span::LABEL)?;
+                    value += r.earlier().read_field(span, Span::LABEL)?;
                 }
             }
             Ok(value)
@@ -72,7 +73,7 @@ fn revisions(calls: Calls, annotations: Arc<Mutex<Vec<i64>>>) -> Home<Revisions>
         .produce_rows::<Project>(move |r, id, rows| {
             projected.lock().unwrap().push(r.rank()?.unwrap());
             let label = r.output::<Transform>(id)?.expect("a transformed revision");
-            let start = r.field(id, Revision::START)?;
+            let start = r.read_field(id, Revision::START)?;
             rows.put(
                 Ordinal(0),
                 NewSpan {
@@ -85,9 +86,9 @@ fn revisions(calls: Calls, annotations: Arc<Mutex<Vec<i64>>>) -> Home<Revisions>
             Ok(label)
         })
         .produce_rows::<Annotate>(move |r, id, rows| {
-            let start = r.field(id, Span::START)?;
+            let start = r.read_field(id, Span::START)?;
             annotations.lock().unwrap().push(start);
-            let time = r.field(id, Span::LABEL)? as i64;
+            let time = r.read_field(id, Span::LABEL)? as i64;
             rows.put(Ordinal(0), NewMarker { time })?;
             Ok(time)
         })
@@ -117,7 +118,7 @@ fn a_moved_span_wakes_the_diamond_but_not_the_sibling() -> Result<(), Error> {
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
     let ((base, left, join, sibling), _) = s
-        .act::<Revise, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Revise {}), |d, _| {
             let doc = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -150,8 +151,10 @@ fn a_moved_span_wakes_the_diamond_but_not_the_sibling() -> Result<(), Error> {
     assert_eq!(observe()?, [1, 2, 3, 5, 9]);
     calls.lock().unwrap().clear();
     annotations.lock().unwrap().clear();
-    s.act::<Revise, _>(Run::Fresh, who, None, |d| d.set(base, Revision::START, 10))?
-        .executed()?;
+    s.act(Run::fresh(who, Revise {}), |d, _| {
+        d.set(base, Revision::START, 10)
+    })?
+    .executed()?;
     assert_eq!(observe()?, [1, 3, 4, 5, 11]);
     assert!(!calls.lock().unwrap().contains(&5));
     let mut starts = std::mem::take(&mut *annotations.lock().unwrap());
@@ -159,7 +162,7 @@ fn a_moved_span_wakes_the_diamond_but_not_the_sibling() -> Result<(), Error> {
     starts.dedup();
     assert_eq!(starts, [10, 20, 30, 40]);
     let before = s.pin()?.commit();
-    let back = s.act::<Revise, _>(Run::Fresh, who, None, |d| {
+    let back = s.act(Run::fresh(who, Revise {}), |d, _| {
         d.set(base, Revision::PARENT, Some(join))
     });
     assert!(matches!(
@@ -173,14 +176,14 @@ fn a_moved_span_wakes_the_diamond_but_not_the_sibling() -> Result<(), Error> {
 
     // The sibling now asks for the base alone. Moving left into the same
     // interval exposes the distinction between earlier and predecessor.
-    s.act::<Revise, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Revise {}), |d, _| {
         d.set(sibling, Revision::PARENT, Some(base))?;
         d.set(left, Revision::START, 10)
     })?
     .executed()?;
-    assert_eq!(s.pin()?.produced::<Transform>(sibling)?, Some(5 + 1 + 3));
+    assert_eq!(s.pin()?.output::<Transform>(sibling)?, Some(5 + 1 + 3));
     let before = s.pin()?.commit();
-    let scoped = s.act::<Revise, _>(Run::Fresh, who, None, |d| {
+    let scoped = s.act(Run::fresh(who, Revise {}), |d, _| {
         d.set(sibling, Revision::SCOPED, true)
     });
     assert!(

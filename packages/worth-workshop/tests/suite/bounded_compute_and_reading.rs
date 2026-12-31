@@ -10,43 +10,44 @@ use std::sync::Arc;
 use worth_query_host::Stop;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthProducer, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Rights,
+    ScopeKey, Timestamp, WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    Ability, Acted, ChargedBytes, CursorKey, Error, ExecutionBudget, ExecutionStop, Grant,
-    GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey,
-    Session, Timestamp, Work, MAIN,
+    Acted, ChargedBytes, CursorKey, Error, ExecutionBudget, ExecutionStop, Grant, GrantTarget,
+    Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Run, Session, SnapshotRead, Work,
+    MAIN,
 };
 
 use super::desk_world::Test;
 
-#[derive(WorthSchema)]
-#[worth(entity = "bench.crate")]
+#[derive(WorthEntity)]
+#[worth(name = "bench.crate")]
 pub struct Crate {
     pub label: BoundedString<16>,
     pub weight: u64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "bench.pack", writes(Crate))]
+#[worth(name = "bench.pack", writes(Crate))]
 pub struct Pack {}
 
-#[derive(Clone, Debug, PartialEq, worth_query_decl::WorthBinaryValue)]
-#[worth(namespace = "bench.selection")]
+#[derive(
+    Clone, Debug, PartialEq, worth_query_decl::WorthBinaryValue, worth_query_decl::WorthQuestion,
+)]
+#[worth(name = "bench.selection")]
 pub struct Selection {
     named: EntityRef<Crate>,
     all: bool,
 }
-impl worth_query_decl::WorthQuestion for Selection {}
 
 #[derive(worth_query_decl::WorthQuery)]
-#[worth(query = "bench.all", from = Crate, public, order_by(label))]
+#[worth(name = "bench.all", from = Crate, public, order_by(label))]
 pub struct Packed;
 
 /// The weight a reader sees.
-#[derive(WorthProducer)]
-#[worth(producer = "bench.weight", evaluation = fresh, question = Selection, output = u64, reads(Crate::LABEL))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "bench.weight", question = Selection, output = u64, reads(Crate::LABEL))]
 pub struct Weight;
 
 worth_program! {
@@ -56,7 +57,7 @@ worth_program! {
     entities: [Crate],
     actions: [Pack],
     queries: [Packed],
-    producers: [Weight],
+    recipes: [Weight],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -69,7 +70,10 @@ fn budget(units: u64, bytes: u64) -> Test<ExecutionBudget> {
 fn packer(max_job: ExecutionBudget, runs: Arc<AtomicU64>) -> Test<Session<Bench>> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
     let config = HomeConfig::new(HomeId::from_bytes([9; 16]), clock, CursorKey::new([9; 32]))
-        .max_job_budget(max_job);
+        .execution(worth_query_host::ExecutionProfile {
+            managed_jobs: max_job,
+            ..Default::default()
+        });
     let (home, _) = Home::<Bench>::builder(RamMedia::new(&RamDisk::new()), config)
         .recipe::<Weight>(move |reads, selection| {
             runs.fetch_add(1, Ordering::Relaxed);
@@ -86,24 +90,32 @@ fn packer(max_job: ExecutionBudget, runs: Arc<AtomicU64>) -> Test<Session<Bench>
             }
         })
         .open()?;
-    let g = home.governance();
-    let packer = g.register_principal(b"packer")?;
+    let packer = home.govern(|tx| tx.set_principal(b"packer", true))?.0;
     let data = Rights::of(&[Ability::Read, Ability::Write]);
     let branch = Rights::of(&[Ability::Enter, Ability::Commit]);
     let scope = GrantTarget::Scope(ScopeKey::DEFAULT);
-    g.grant(&Grant::allow(g.grant_id(b"packer"), packer, data, scope))?;
-    g.grant(&Grant::allow(
-        g.grant_id(b"packer@main"),
-        packer,
-        branch,
-        GrantTarget::Branch(MAIN),
-    ))?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"packer"),
+            packer,
+            data,
+            scope,
+        ))
+    })?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"packer@main"),
+            packer,
+            branch,
+            GrantTarget::Branch(MAIN),
+        ))
+    })?;
     Ok(home.session(packer)?)
 }
 
 /// Packs crates of `weights`, returning the first two.
 fn pack(session: &Session<Bench>, weights: &[u64]) -> Test<Vec<EntityRef<Crate>>> {
-    let packed = session.act::<Pack, _>(Run::Fresh, session.principal(), None, |w| {
+    let packed = session.act(Run::fresh(session.principal(), Pack {}), |w, _| {
         let crate_of = |weight| -> Result<Crate, Error> {
             let label = BoundedString::new("crate")?;
             Ok(Crate { label, weight })
@@ -197,7 +209,7 @@ fn a_row_reading_survives_an_edit_a_whole_table_reading_does_not() -> Test {
     assert_eq!(both()?, 2, "both readings ran once");
     assert_eq!(both()?, 0, "both were reused");
     session
-        .act::<Pack, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Pack {}), |w, _| {
             w.set(other, Crate::WEIGHT, 7)
         })
         .and_then(Acted::executed)?;

@@ -1,9 +1,10 @@
 use super::*;
 use std::collections::BTreeSet;
 use worth_query_host::Error;
+use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity = "assembly.configured")]
+#[derive(WorthEntity)]
+#[worth(name = "assembly.configured")]
 pub struct Configured {
     #[worth(weak_ref = "expansion root")]
     pub container: EntityRef<Container>,
@@ -12,7 +13,7 @@ pub struct Configured {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "assembly.configure", writes(Container, Configured, Step))]
+#[worth(name = "assembly.configure", writes(Container, Configured, Step))]
 pub struct Configure {}
 
 // Keep the stored names and all inputs identical across the three programs.
@@ -21,17 +22,17 @@ macro_rules! installation {
         mod $module {
             use super::*;
             #[derive(WorthSettledRow)]
-            #[worth(settled = "assembly.position", version = $row, key(root), witnessed_by(path))]
+            #[worth(name = "assembly.position", version = $row, key(root), witnessed_by(path))]
             pub struct Position {
                 pub root: EntityRef<Configured>,
                 pub area: SpatialBox<3>,
             }
             #[derive(WorthMultikeyIndex)]
-            #[worth(index = "assembly.positions", on = Position, spatial(root; area))]
+            #[worth(name = "assembly.positions", on = Position, spatial(root; area))]
             pub struct Positions;
 
             #[derive(WorthPathProducer)]
-            #[worth(paths = "assembly.positioning", version = $producer, root = Configured,
+            #[worth(name = "assembly.positioning", version = $producer, root = Configured,
                                 start = Configured::CONTAINER, inward = Inner, steps = Members,
                                 row = Position, max_depth = 64, reads(Configured::OFFSETS))]
             pub struct Positioning;
@@ -47,7 +48,7 @@ macro_rules! installation {
                 Home::<Program>::builder(RamMedia::new(disk), config())
                     .produce_paths::<Positioning>(move |reads, at| {
                         runs.fetch_add(1, Ordering::Relaxed);
-                        let offsets = reads.field(at.root, Configured::OFFSETS)?;
+                        let offsets = reads.read_field(at.root, Configured::OFFSETS)?;
                         Ok(Some(Reached {
                             row: PositionOpen {
                                 area: area(offsets.iter().sum()),
@@ -71,7 +72,7 @@ fn seed(disk: &RamDisk) -> (Home<original::Program>, EntityRef<Configured>) {
     let root = home
         .session(who)
         .unwrap()
-        .act::<Configure, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Configure {}), |d, _| {
             let container = d.insert(Container { size: 1 })?;
             d.insert(Step {
                 container,
@@ -121,7 +122,7 @@ fn path_fields_rebuild_empty_and_multi_member_additive_sets() {
         (vec![2, 9], 11),
         (vec![], 0),
     ] {
-        s.act::<Configure, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Configure {}), |d, _| {
             d.set(root, Configured::OFFSETS, members.iter().copied().collect())
         })
         .unwrap()

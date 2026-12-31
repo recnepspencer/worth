@@ -1,17 +1,17 @@
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
 };
 use worth_query_host::{EditStage, EditView};
 
-#[derive(WorthSchema)]
-#[worth(entity = "edit.row")]
+#[derive(WorthEntity)]
+#[worth(name = "edit.row")]
 pub struct Row {
     pub rank: i64,
     pub total: i64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "edit.change", writes(Row::RANK))]
+#[worth(name = "edit.change", writes(Row::RANK))]
 pub struct Change {}
 
 worth_program! {
@@ -27,7 +27,7 @@ pub fn edit(
     stage: &mut EditStage<'_, Records, Change>,
     row: EntityRef<Row>,
 ) {
-    let _ = view.field(row, Row::TOTAL);
+    let _ = view.read_field(row, Row::TOTAL);
     let _ = stage.set(row, Row::RANK, 1);
     let _ = view.set(row, Row::RANK, 1);
     let _ = stage.set(row, Row::TOTAL, 1);

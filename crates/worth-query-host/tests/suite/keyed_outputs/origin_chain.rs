@@ -4,14 +4,15 @@ use super::*;
 use crate::suite::fixture::OWNER;
 use std::collections::BTreeSet;
 use worth_query_decl::{BoundedVec, WorthGroup, WorthKey};
+use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity = "route.book")]
+#[derive(WorthEntity)]
+#[worth(name = "route.book")]
 pub struct Book {
     pub number: u64,
 }
-#[derive(WorthSchema)]
-#[worth(entity="route.generator",disclosed_with=Book)]
+#[derive(WorthEntity)]
+#[worth(name="route.generator",disclosed_with=Book)]
 pub struct Generator {
     pub book: EntityRef<Book>,
     pub path: u64,
@@ -20,28 +21,28 @@ pub struct Generator {
     pub substitute: Option<EntityRef<Generator>>,
 }
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
-#[worth(key = "route.hop", version = 1)]
+#[worth(name = "route.hop", version = 1)]
 pub struct Hop(EntityRef<Generator>, u32);
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
-#[worth(key = "route.chain", version = 1)]
+#[worth(name = "route.chain", version = 1)]
 pub struct Chain(Hop, BoundedVec<Hop, 2>, Option<Hop>);
-#[derive(WorthSchema)]
-#[worth(entity="route.item",disclosed_with=Book,via=book,emitted_key=Chain)]
+#[derive(WorthEntity)]
+#[worth(name="route.item",disclosed_with=Book,via=book,emitted_key=Chain)]
 pub struct Item {
     pub book: EntityRef<Book>,
     pub number: u64,
 }
 #[derive(WorthGroup)]
-#[worth(group="route.path",groups(Generator by (Generator::PATH)))]
+#[worth(name="route.path",groups(Generator by (Generator::PATH)))]
 pub struct Path;
 #[derive(WorthProducer)]
-#[worth(producer="route.build",subject=Path,output=u64,emits(Item),reads(Generator::{SLOT,SUBSTITUTE}))]
+#[worth(name="route.build",subject=Path,output=u64,emits(Item),reads(Generator::{SLOT,SUBSTITUTE}))]
 pub struct Build;
 #[derive(WorthAction)]
-#[worth(action = "route.edit", writes(Book, Generator))]
+#[worth(name = "route.edit", writes(Book, Generator))]
 pub struct Edit {}
 #[derive(WorthQuery)]
-#[worth(query="route.items",from=Item,public,order_by(number))]
+#[worth(name="route.items",from=Item,public,order_by(number))]
 pub struct Items;
 worth_program! {
     pub struct Routes;
@@ -63,8 +64,8 @@ fn every_hop_controls_disclosure_retirement_and_recreation() {
         .produce_rows::<Build>(|r, g, rows| {
             let mut hops = Vec::new();
             for id in r.members(&g)? {
-                let slot = r.field(id, Generator::SLOT)?;
-                let origin = r.field(id, Generator::SUBSTITUTE)?.unwrap_or(id);
+                let slot = r.read_field(id, Generator::SLOT)?;
+                let origin = r.read_field(id, Generator::SUBSTITUTE)?.unwrap_or(id);
                 hops.push(Hop(origin, slot));
             }
             hops.sort_by_key(|h| h.1);
@@ -84,7 +85,7 @@ fn every_hop_controls_disclosure_retirement_and_recreation() {
     let who = principal(&home, "writer", OWNER);
     let s = home.session(who).unwrap();
     let ((book, mut ids, foreign), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let book = d.insert(Book { number: 1 })?;
             let other = d.insert(Book { number: 2 })?;
             let foreign = d.insert(generator(other, 0))?;
@@ -110,7 +111,7 @@ fn every_hop_controls_disclosure_retirement_and_recreation() {
         assert_eq!(old.len(), 1);
         assert!(seen.insert(old[0]));
         let refused = s
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 d.set(*id, Generator::SUBSTITUTE, Some(foreign))
             })
             .and_then(Acted::executed);
@@ -125,22 +126,22 @@ fn every_hop_controls_disclosure_retirement_and_recreation() {
             "{refused:?}"
         );
         assert_eq!(before, s.pin().unwrap().commit());
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(*id))
+        s.act(Run::fresh(who, Edit {}), |d, _| d.delete(*id))
             .and_then(Acted::executed)
             .unwrap();
         assert!(items().is_empty());
         let retired = *id;
         *id = s
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 d.insert(generator(book, i as u32 + 1))
             })
             .and_then(Acted::executed)
             .unwrap()
             .0;
         assert_ne!(*id, retired);
-        assert!(s.pin().unwrap().get(old[0]).unwrap().is_none());
+        assert!(s.pin().unwrap().get_row(old[0]).unwrap().is_none());
         let stale = s
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 d.set(*id, Generator::SUBSTITUTE, Some(retired))
             })
             .and_then(Acted::executed);

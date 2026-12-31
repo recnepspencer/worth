@@ -14,14 +14,14 @@ pub const MOST_JOBS: usize = 6;
 pub const RETRY_CAP: i64 = 60_000_000;
 
 /// What a rendering is asked about. Its worker is told the number alone.
-#[derive(WorthSchema)]
-#[worth(entity = "desk.quote")]
+#[derive(WorthEntity)]
+#[worth(name = "desk.quote")]
 pub struct Quote {
     pub number: u64,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "desk.brief", question = EntityRef<Quote>, evaluation = fresh, reads(Quote::NUMBER), memo(Quote::NUMBER),
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "desk.brief", question = EntityRef<Quote>, reads(Quote::NUMBER), memo(Quote::NUMBER),
         output = u64)]
 pub struct Brief;
 
@@ -39,8 +39,8 @@ impl Brief {
     }
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "desk.rendering", answers = Brief)]
+#[derive(WorthEntity)]
+#[worth(name = "desk.rendering", answers = Brief)]
 pub struct Rendering {
     pub quote: EntityRef<Quote>,
     #[worth(evidence)]
@@ -50,17 +50,17 @@ pub struct Rendering {
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "desk.renderings", from = Rendering, ability = Read, order_by(quote))]
+#[worth(name = "desk.renderings", from = Rendering, ability = Read, order_by(quote))]
 pub struct Renderings;
 
 /// Asks for a job's answer and dispatches it in the same commit.
 #[derive(WorthAction)]
-#[worth(action = "desk.request", writes(Rendering, Mesh, JobRun), effect = external)]
+#[worth(name = "desk.request", writes(Rendering, Mesh, JobRun), effect = external)]
 pub struct Request {}
 
 /// Edits what the desk asks about.
 #[derive(WorthAction)]
-#[worth(action = "desk.edit", writes(Quote, Model))]
+#[worth(name = "desk.edit", writes(Quote, Model))]
 pub struct Edit {}
 
 worth_program! {
@@ -71,7 +71,7 @@ worth_program! {
     records: [JobRun],
     queries: [Renderings, Meshes, Blocks],
     actions: [Request, Edit],
-    producers: [Brief, Grid],
+    recipes: [Brief, Grid],
     effects: [JobDispatch<Render>, JobDispatch<Staged>, JobDispatch<Solve>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

@@ -84,7 +84,7 @@ fn committed_while_settling_again(apart: f64) -> usize {
     let mut runs = 0;
     let (block, attempts) = thread::scope(|threads| {
         let writing = threads.spawn(|| {
-            let acted = writer.act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let acted = writer.act(Run::fresh(who, Edit {}), |d, _| {
                 runs += 1;
                 if let Some(pause) = pause.take() {
                     // Crossed before it settles, so it must settle again.

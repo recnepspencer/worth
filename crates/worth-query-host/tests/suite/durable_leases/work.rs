@@ -30,7 +30,7 @@ fn scheduled_home(time: Arc<dyn Clock>) -> Home<Ops> {
     let who = enroll(&home, "author");
     home.session(who)
         .unwrap()
-        .act::<File, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, File {}), |w, _| {
             w.schedule::<File>(b"ready", Temporal::AtOrAfter(Tick::ZERO))
         })
         .unwrap()

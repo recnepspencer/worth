@@ -14,37 +14,37 @@ use super::fixture::{config, principal, OWNER};
 use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthNameRole,
-    WorthNamingScheme, WorthProducer, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
+    WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, EntityName, Error, Home, NameInput, NamePlan, NameSelection, NamingBatch, ProducerReads,
-    ProducerStop, RamDisk, RamMedia, ResolvedName, Run,
+    ProducerStop, RamDisk, RamMedia, ResolvedName, Run, SnapshotRead,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "relay.line")]
+#[derive(WorthEntity)]
+#[worth(name = "relay.line")]
 pub struct Line {
     pub dropped: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "relay.runner", disclosed_with = Line)]
+#[derive(WorthEntity)]
+#[worth(name = "relay.runner", disclosed_with = Line)]
 pub struct Runner {
     pub line: EntityRef<Line>,
     pub leg: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "relay.baton", disclosed_with = Line, via=line, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "relay.baton", disclosed_with = Line, via=line, local_key=Ordinal)]
 pub struct Baton {
     pub line: EntityRef<Line>,
     pub leg: u64,
 }
 
 /// Raised for every runner a stage before any baton is carried.
-#[derive(WorthSchema)]
-#[worth(entity = "relay.flag", disclosed_with = Line, via=line, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "relay.flag", disclosed_with = Line, via=line, local_key=Ordinal)]
 pub struct Flag {
     pub line: EntityRef<Line>,
     pub leg: u64,
@@ -52,37 +52,37 @@ pub struct Flag {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "relay.roles")]
+#[worth(name = "relay.roles")]
 #[repr(u16)]
 pub enum Role {
     Side = 1,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "relay.batons", entity = Baton, role = Role)]
+#[worth(name = "relay.batons", entity = Baton, role = Role)]
 pub struct BatonNames;
 
 #[derive(WorthQuery)]
-#[worth(query = "relay.all_batons", from = Baton, public, order_by(leg))]
+#[worth(name = "relay.all_batons", from = Baton, public, order_by(leg))]
 pub struct Batons;
 
 #[derive(WorthQuery)]
-#[worth(query = "relay.all_flags", from = Flag, public, order_by(leg))]
+#[worth(name = "relay.all_flags", from = Flag, public, order_by(leg))]
 pub struct Flags;
 
 /// Writes the runner's flag from the line, or from the previous runner's
 /// name in a relay through the flags, naming nothing.
 #[derive(WorthProducer)]
-#[worth(names(BatonNames), producer = "relay.signal", subject = Runner, output = u64, emits(Flag), rank = Runner::LEG, owner = Runner::LINE, reads(Line::DROPPED, Runner::{LEG, LINE}), reads_earlier(Baton::LINE))]
+#[worth(names(BatonNames), name = "relay.signal", subject = Runner, output = u64, emits(Flag), rank = Runner::LEG, owner = Runner::LINE, reads(Line::DROPPED, Runner::{LEG, LINE}), reads_earlier(Baton::LINE))]
 pub struct Signal;
 
 /// Carries the leg's baton, named while the previous leg's name lives.
 #[derive(WorthProducer)]
-#[worth(names(BatonNames), producer = "relay.carry", subject = Runner, output = u64, emits(Baton), rank = Runner::LEG, owner = Runner::LINE, reads(Line::DROPPED, Runner::{LEG, LINE}, Baton::LINE, Flag::RAISED))]
+#[worth(names(BatonNames), name = "relay.carry", subject = Runner, output = u64, emits(Baton), rank = Runner::LEG, owner = Runner::LINE, reads(Line::DROPPED, Runner::{LEG, LINE}, Baton::LINE, Flag::RAISED))]
 pub struct Carry;
 
 #[derive(WorthAction)]
-#[worth(action = "relay.drop", writes(Line, Runner))]
+#[worth(name = "relay.drop", writes(Line, Runner))]
 pub struct Drop {}
 
 worth_program! {
@@ -114,7 +114,7 @@ fn leg_of(names: &Names, leg: u64) -> (Option<EntityName>, Option<EntityRef<Flag
 }
 
 fn retired(
-    r: &mut ProducerReads<'_, impl worth_query_decl::ReadsNames<BatonNames>>,
+    r: &mut ProducerReads<'_, impl worth_query_decl::lowering::ReadsNames<BatonNames>>,
     name: EntityName,
 ) -> Result<bool, ProducerStop> {
     let resolved = r.resolve_name::<BatonNames>(name, NameSelection::Exact)?;
@@ -130,26 +130,26 @@ fn open(names: &Names) -> Home<Relay> {
         })
         .produce_rows::<Signal>(move |r, runner, rows| {
             let (line, leg) = (
-                r.field(runner, Runner::LINE)?,
-                r.field(runner, Runner::LEG)?,
+                r.read_field(runner, Runner::LINE)?,
+                r.read_field(runner, Runner::LEG)?,
             );
             let raised = match leg_of(&signals, leg) {
                 (Some(previous), Some(_)) => retired(r, previous)?,
-                _ => r.field(line, Line::DROPPED)?,
+                _ => r.read_field(line, Line::DROPPED)?,
             };
             rows.put(Ordinal(0), NewFlag { leg, raised })?;
             Ok(u64::from(raised))
         })
         .produce_rows::<Carry>(move |r, runner, rows| {
             let (line, leg) = (
-                r.field(runner, Runner::LINE)?,
-                r.field(runner, Runner::LEG)?,
+                r.read_field(runner, Runner::LINE)?,
+                r.read_field(runner, Runner::LEG)?,
             );
             let relayed = match leg_of(&names, leg) {
-                (_, Some(flag)) => r.field(flag, Flag::RAISED)?,
+                (_, Some(flag)) => r.read_field(flag, Flag::RAISED)?,
                 // Every runner reads the drop, so the drop marks them all.
                 (previous, None) => {
-                    let dropped = r.field(line, Line::DROPPED)?;
+                    let dropped = r.read_field(line, Line::DROPPED)?;
                     match previous {
                         Some(name) => retired(r, name)?,
                         None => dropped,
@@ -178,7 +178,7 @@ fn relay(legs: u64, flagged: bool) -> u64 {
     let who = principal(&home, "coach", OWNER);
     let s = home.session(who).unwrap();
     let (line, _) = s
-        .act::<Drop, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Drop {}), |d, _| {
             let line = d.insert(Line { dropped: false })?;
             for leg in 0..legs {
                 d.insert(Runner { line, leg })?;
@@ -206,7 +206,9 @@ fn relay(legs: u64, flagged: bool) -> u64 {
     drop(relayed);
 
     let (_, receipt) = s
-        .act::<Drop, _>(Run::Fresh, who, None, |d| d.set(line, Line::DROPPED, true))
+        .act(Run::fresh(who, Drop {}), |d, _| {
+            d.set(line, Line::DROPPED, true)
+        })
         .and_then(Acted::executed)
         .unwrap_or_else(|e| panic!("a relay down {legs} legs settles: {e:?}"));
     let pin = s.pin().unwrap();
@@ -248,7 +250,7 @@ fn an_authored_batch_cannot_retire_a_producers_baton() {
     let home = open(&Names::default());
     let who = principal(&home, "coach", OWNER);
     let s = home.session(who).unwrap();
-    s.act::<Drop, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Drop {}), |d, _| {
         let line = d.insert(Line { dropped: false })?;
         d.insert(Runner { line, leg: 0 })
     })
@@ -259,7 +261,7 @@ fn an_authored_batch_cannot_retire_a_producers_baton() {
     let name = pin.name_of(baton.id()).unwrap().unwrap();
     let mut batch = NamingBatch::new();
     batch.retire(NameInput::Existing(name));
-    let result = s.act::<Drop, _>(Run::Fresh, who, None, |d| d.rename(&batch));
+    let result = s.act(Run::fresh(who, Drop {}), |d, _| d.rename(&batch));
     assert!(matches!(result, Err(Error::Relational(inner))
         if matches!(*inner, worth_relational::Error::UnknownName(id) if id == name.id())));
     assert_eq!(s.pin().unwrap().commit(), pin.commit());

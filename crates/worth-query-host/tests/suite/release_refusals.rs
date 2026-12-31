@@ -9,9 +9,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_id::EntityId;
-use worth_query_host::{
-    Ability, Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, Value, MAIN,
-};
+use worth_query_decl::{Ability, Value};
+use worth_query_host::{Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, MAIN};
 
 use super::bookmark_races::{race_clock, RaceClock};
 use super::fixture::{
@@ -65,9 +64,8 @@ fn revoke_editor(home: &Home<Cad>) -> Box<dyn FnOnce() + Send> {
 fn revoke(home: &Home<Cad>, label: &str, target: GrantTarget) -> Box<dyn FnOnce() + Send> {
     let (home, label) = (home.clone(), label.to_owned());
     Box::new(move || {
-        let governance = home.governance();
-        let id = governance.grant_id(label.as_bytes());
-        governance.revoke(target, id).unwrap();
+        let id = worth_query_host::grant_named(label.as_bytes());
+        home.govern(|tx| tx.revoke(target, id)).unwrap();
     })
 }
 
@@ -83,17 +81,21 @@ fn an_action_refusing_after_its_authority_is_revoked_is_withheld() {
     let (home, editor) = super::fixture::editor_home();
     let actor = home.session(principal(&home, "actor", EDITOR)).unwrap();
     let (bolt, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 0, 0))
         })
         .and_then(Acted::executed)
         .unwrap();
-    let governance = home.governance();
     let refused = actor
-        .act::<Edit, _>(Run::Fresh, actor.principal(), None, |w| {
+        .act(Run::fresh(actor.principal(), Edit {}), |w, _| {
             // A refusal shaped by a row the actor is about to lose.
             let seen = w.row(bolt)?;
-            governance.revoke(GrantTarget::Scope(SCOPE), governance.grant_id(b"actor"))?;
+            home.govern(|tx| {
+                tx.revoke(
+                    GrantTarget::Scope(SCOPE),
+                    worth_query_host::grant_named(b"actor"),
+                )
+            })?;
             Err::<(), _>(Error::NotFound(if seen.y == 0 {
                 bolt.id()
             } else {
@@ -108,7 +110,7 @@ fn an_action_refusing_after_its_authority_is_revoked_is_withheld() {
 fn a_zero_write_action_is_judged_on_the_row_it_read() {
     let (home, editor) = super::fixture::editor_home();
     let (bolt, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 0, 1))
         })
         .and_then(Acted::executed)
@@ -116,11 +118,11 @@ fn a_zero_write_action_is_judged_on_the_row_it_read() {
     let other = home.session(editor.principal()).unwrap();
     let attempts = AtomicUsize::new(0);
     let (seen, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             let y = w.row(bolt)?.y;
             if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
                 other
-                    .act::<Edit, _>(Run::Fresh, other.principal(), None, |o| {
+                    .act(Run::fresh(other.principal(), Edit {}), |o, _| {
                         o.set(bolt, Part::Y, 2)
                     })
                     .and_then(Acted::executed)?;
@@ -166,13 +168,13 @@ fn a_home_row_refusal_revoked_at_release_is_withheld() {
         let (home, editor) = editor_on(clock, EDITOR);
         let editor = home.session(editor).unwrap();
         let (acme, _) = editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.insert_home(Supplier { name: text("acme") })
             })
             .and_then(Acted::executed)
             .unwrap();
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.delete_home(acme)
             })
             .and_then(Acted::executed)
@@ -195,7 +197,7 @@ fn a_home_record_revoked_at_release_is_withheld() {
         let (home, editor) = editor_on(clock, EDITOR);
         let editor = home.session(editor).unwrap();
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.put_record(Unit {
                     code: text("mm"),
                     per_metre: 1000,
@@ -239,14 +241,14 @@ fn a_field_merge_revoked_at_release_is_decided_again_under_the_new_authority() {
         let (home, merger) = editor_on(clock, &rights);
         let merger = home.session(merger).unwrap();
         let (bolt, _) = merger
-            .act::<Edit, _>(Run::Fresh, merger.principal(), None, |w| {
+            .act(Run::fresh(merger.principal(), Edit {}), |w, _| {
                 w.insert(part("bolt", 0, 0))
             })
             .and_then(Acted::executed)
             .unwrap();
         let set = |x, y| {
             merger
-                .act::<Edit, _>(Run::Fresh, merger.principal(), None, |w| {
+                .act(Run::fresh(merger.principal(), Edit {}), |w, _| {
                     w.set(bolt, Part::X, x)?;
                     w.set(bolt, Part::Y, y)
                 })

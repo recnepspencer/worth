@@ -1,6 +1,6 @@
 //! One publisher for direct and staged families. Resolve the whole custody
 //! set in the admitting transaction, using only the question's layout.
-use crate::record::answer_permit;
+
 use crate::supply::SupplyFamily;
 use crate::uploads::{JobBlob, JobBlobs};
 use crate::{
@@ -10,7 +10,7 @@ use crate::{
 use std::marker::PhantomData;
 use worth_query_decl::{Declares, Effect, Entity, FamilyAnswer, FamilyPart, PartKey};
 use worth_query_host::{Draft, Supplying};
-use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes};
 
 type Key<A> = <<A as FamilyAnswer>::Part as FamilyPart>::Key;
 type Payload<A> = <<A as FamilyAnswer>::Part as FamilyPart>::Payload;
@@ -21,24 +21,24 @@ type Payload<A> = <<A as FamilyAnswer>::Part as FamilyPart>::Payload;
 /// use worth_jobs::Parts;
 /// use worth_query_decl::{
 ///     BlobField, EntityRef, Error, EvidenceRef, FamilyAnswer, PartLayout, WorthProducer,
-///     WorthSchema,
+///     WorthEntity,
 /// };
 ///
-/// #[derive(WorthSchema)]
-/// #[worth(entity = "mesh.model")]
+/// #[derive(WorthEntity)]
+/// #[worth(name = "mesh.model")]
 /// pub struct Model {
 ///     pub steps: u64,
 /// }
 ///
 /// /// What the solver is told, and so all its blocks can depend on.
-/// #[derive(WorthProducer)]
-/// #[worth(producer = "mesh.solve", evaluation = fresh, question = EntityRef<Model>,
+/// #[derive(worth_query_decl::WorthRecipe)]
+/// #[worth(name = "mesh.solve", question = EntityRef<Model>,
 ///         reads(Model::STEPS),
 ///         memo(Model::STEPS), output = u64)]
 /// pub struct Solve;
 ///
-/// #[derive(WorthSchema)]
-/// #[worth(entity = "mesh.run", answers = Solve)]
+/// #[derive(WorthEntity)]
+/// #[worth(name = "mesh.run", answers = Solve)]
 /// pub struct Run {
 ///     pub model: EntityRef<Model>,
 ///     #[worth(evidence)]
@@ -47,8 +47,8 @@ type Payload<A> = <<A as FamilyAnswer>::Part as FamilyPart>::Payload;
 ///     pub residual: Option<u64>,
 /// }
 ///
-/// #[derive(WorthSchema)]
-/// #[worth(entity = "mesh.block", part_of = Run, key(step, region))]
+/// #[derive(WorthEntity)]
+/// #[worth(name = "mesh.block", part_of = Run, key(step, region))]
 /// pub struct Block {
 ///     pub run: EntityRef<Run>,
 ///     pub step: u32,
@@ -94,7 +94,7 @@ impl<A: FamilyAnswer> Parts<A> {
     /// The output bytes of a remote `JobCompletion`. The replay digest
     /// covers both the typed value and the complete handle list.
     pub fn encode(self, value: &A::Value) -> Result<Vec<u8>, Error> {
-        let value = InlineBytes::try_new(encode_column(value)?.into_vec())?;
+        let value = RawBytes::try_new(encode_column(value)?.into_vec())?;
         Ok(encode_column(&(value, self.handles))?.into_vec())
     }
 }
@@ -126,11 +126,11 @@ impl<P: JobProgram> JobHost<P> {
             + Declares<Entity, J::Answer>
             + Declares<Entity, <J::Answer as FamilyAnswer>::Part>,
     {
-        let (value, handles): (InlineBytes, Vec<JobBlob>) =
+        let (value, handles): (RawBytes, Vec<JobBlob>) =
             decode_admitted(encoded, DecodeBudget::STORED)?;
         let value = decode_admitted(value.as_bytes(), DecodeBudget::STORED)?;
         self.admit_result::<J, SupplyFamily<J>>(token, encoded, true, |draft, open, custody| {
-            custody.publish_family::<J, P>(draft, open, &handles, &value)
+            custody.publish_family::<J, P>(draft, open, &handles, &value, &self.0.grant)
         })
     }
 }
@@ -169,13 +169,13 @@ impl JobBlobs {
         mut open: Supplying<J::Answer>,
         handles: &[JobBlob],
         value: &ValueOf<J>,
+        permit: &worth_query_host::PlatformRecordGrant<P>,
     ) -> Result<(), Error>
     where
         P: crate::JobProgram
             + Declares<Entity, J::Answer>
             + Declares<Entity, <J::Answer as FamilyAnswer>::Part>,
     {
-        let permit = answer_permit()?;
         let pairs = self.spend(handles)?;
         let layout = <J::Answer as FamilyAnswer>::layout(&open.decode_question()?)?;
         let expected = layout
@@ -187,15 +187,15 @@ impl JobBlobs {
         let (mut attached, mut exact) = (0, true);
         for ((part, ticket), at) in pairs.into_iter().zip(layout) {
             let row = draft
-                .supply_part::<<J::Answer as FamilyAnswer>::Part>(&permit, &mut open, at, ticket)?;
+                .supply_part::<<J::Answer as FamilyAnswer>::Part>(permit, &mut open, at, ticket)?;
             exact &= matches_part(&row, owner, &part);
             attached += 1;
         }
         if !kernel::visible(expected.len(), attached, exact) {
             return Err(Error::PartsMismatch);
         }
-        let directory = InlineBytes::try_new(encode_column(&manifest)?.into_vec())?;
-        Ok(draft.supply_answer(&permit, open, value, directory)?)
+        let directory = RawBytes::try_new(encode_column(&manifest)?.into_vec())?;
+        Ok(draft.supply_answer(permit, open, value, directory)?)
     }
 }
 

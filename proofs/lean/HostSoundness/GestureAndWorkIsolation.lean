@@ -55,7 +55,7 @@ Assumptions:
      installed in crates/worth-query-host/src/schedule.rs; `turn` in
      crates/worth-query-host/src/home/worker.rs). Killed by the mutant that
      treats a panic as fatal.
-  B9 `HomeWork::complete` in crates/worth-query-host/src/home/work.rs
+  B9 `HomeWork::complete` in crates/worth-query-host/src/home/work/turn.rs
      finishes the attempt, which samples the clock and fixes the retry,
      before `report_failure`; a fatal error goes to `report_failure` alone.
      `plan` in the same file keeps this order for a failed sample:
@@ -77,8 +77,8 @@ Modeled Rust paths: crates/worth-home/src/git.rs (`begin_gesture`,
   crates/worth-query-host/src/home/mod.rs (`speculative`),
   crates/worth-relational/src/leases.rs (the posture and main checks of
   `lease_for_change`), crates/worth-home/src/schedules.rs (`fire_listed`),
-  crates/worth-query-host/src/home/work.rs (`complete`, `finish`,
-  `report_failure`).
+  crates/worth-query-host/src/home/work/turn.rs (`complete`, `finish`),
+  crates/worth-query-host/src/home/work.rs (`report_failure`).
 
 Unmodeled Rust paths: lease authority past the main check, branch liveness
   (`require_live`), adoption conflicts and authorization (see

@@ -11,10 +11,10 @@ help: the trait `ReadAt<ReadSlot<addresses::Page, 17>>` is not implemented for `
  6 | #[derive(WorthProducer)]
    |          ^^^^^^^^^^^^^
    = help: for that trait implementation, expected `addresses::Note`, found `addresses::Page`
-   = note: required for `OnlyNotes` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<addresses::Page, 17>>`
+   = note: required for `OnlyNotes` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<addresses::Page, 17>>`
    = note: required for `OnlyNotes` to implement `Targets<addresses::Page>`
 note: required by a bound in `RowSet::<'a, W>::target`
-  --> src/produce/rows.rs
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/rows.rs
    |
    |     pub fn target<T: EmittedEntity<Reach = OwnerKeyed>>(
    |            ------ required by a bound in this associated function

@@ -21,10 +21,10 @@ use http::request::Parts;
 use std::time::Duration;
 use worth_http::append_query_param;
 use worth_query_decl::BoundedString;
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
-fn inline(bytes: &[u8]) -> Result<InlineBytes, Error> {
-    Ok(InlineBytes::try_new(bytes.to_vec())?)
+fn inline(bytes: &[u8]) -> Result<RawBytes, Error> {
+    Ok(RawBytes::try_new(bytes.to_vec())?)
 }
 
 fn bounded<const N: usize>(text: &str) -> Result<BoundedString<N>, Error> {

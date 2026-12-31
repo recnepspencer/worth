@@ -13,8 +13,8 @@ use std::sync::Arc;
 use worth_query_decl::{
     worth_program, Action, BranchAuthorization, ChangedKey, Declares, Entity, EntityRef,
     RebacPolicy, RuleChanges, RuleDecl, Scope, ScopeRows, Violation, Watch, WorthAction,
-    WorthBoundChangeRule, WorthBoundInvariant, WorthInvariant, WorthProgram, WorthRule,
-    WorthSchema,
+    WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthInvariant, WorthProgram,
+    WorthRule,
 };
 use worth_query_host::{
     Acted, CommitId, CursorKey, Draft, Error, Home, HomeBuilder, HomeConfig, RamDisk, RamMedia,
@@ -23,14 +23,14 @@ use worth_query_host::{
 
 use super::fixture::{clock, principal, refused_by, HOME, OWNER};
 
-#[derive(WorthSchema)]
-#[worth(entity = "lot.lot")]
+#[derive(WorthEntity)]
+#[worth(name = "lot.lot")]
 pub struct Lot {
     pub code: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "lot.item", owned_by = Lot, key = slot)]
+#[derive(WorthEntity)]
+#[worth(name = "lot.item", owned_by = Lot, key = slot)]
 pub struct Item {
     pub slot: u16,
     pub kind: i64,
@@ -38,7 +38,7 @@ pub struct Item {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "lot.stock", writes(Lot, Item))]
+#[worth(name = "lot.stock", writes(Lot, Item))]
 pub struct Stock {}
 
 pub const KINDS: &str = "lot.kinds";
@@ -163,10 +163,12 @@ fn opened(disk: &RamDisk, limits: Limits) -> Result<Home<Lots>, Error> {
 /// Runs `write` as one stocking commit on the session's branch.
 pub fn stock<P: WorthProgram + Declares<Action, Stock>, T>(
     session: &Session<P>,
-    write: impl FnMut(&mut Draft<'_, P, Stock>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut Draft<'_, P, Stock>) -> Result<T, Error>,
 ) -> Result<(T, CommitId), Error> {
     session
-        .act::<Stock, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Stock {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(value, committed)| (value, committed.commit().unwrap()))
 }

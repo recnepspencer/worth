@@ -1,14 +1,14 @@
 //! Sessions: one principal's `'static` handle on one home. A session reads its branch head with
 //! the principal's explicit authority (DX-040), writes through declared actions, and reaches
 //! branches, blobs, secrets, live changes, history, gestures and its own delegated governance
-//! through borrowed sub-handles. It never hands out the home: the root governance plane and
+//! directly. It never hands out the home: the root governance plane and
 //! closing stay with the home's owner.
 
 mod approval;
 mod attributed;
 mod blobs;
 mod branches;
-mod changes;
+
 mod cherry_pick;
 mod durability;
 mod governance;
@@ -46,24 +46,23 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::{Action, Declares, Latest, Reviewed, WorthAction};
 use worth_relational::{BranchHead, ExpectedSharingToken, Reader, MAIN};
 
-pub use approval::{ActionPlan, Approval};
+pub use approval::Approval;
 pub use attributed::{FieldConflict, LandedEdge, LandedRow};
-pub use blobs::SessionBlobs;
+
 pub use branches::SessionBranches;
-pub(crate) use changes::changes_between;
-pub use changes::{ChangeKind, EdgeChange, RowChange};
+
 pub use cherry_pick::{CherryPickReview, InspectedCherryPick};
-pub use governance::DelegatedGovernance;
+
 pub use landing::LandingOutcome;
 pub use log::{CommitLogPage, CommitRecord};
 pub use refs::RefTransaction;
 pub use resolutions::{DerivedConflict, LifecycleConflict, MergeConflict};
 pub use revert::{InspectedRevert, RevertReview, RevertSide};
 pub use review::{MergeReview, Reopened};
-pub use secrets::{reveal_intent, SessionSecrets};
+pub use secrets::reveal_intent;
 pub(crate) use shared::{changed_fields, PageRows, Point, SharedPage, Transition};
 pub use tags::TagChange;
-pub use undo::SessionUndo;
+
 pub use watches::LiveId;
 pub(crate) use watches::Watches;
 
@@ -232,45 +231,42 @@ impl<P> Session<P> {
     fn settle_from(&self, target: Standing, from: Option<BranchId>) -> Result<(), Error> {
         self.inner.settle_from(target, from)
     }
-    /// Runs latest action `A` on `subject` on the session's branch,
-    /// writing through `write` only what `A` declares. `A` is admitted first: refused on a
-    /// speculative branch when it sends an external effect, and with the fresh `proof` it
-    /// demands (issued for [`action_intent`](crate::action_intent)) spent in its own commit.
-    /// `run` says whether the call commits anew ([`Run::Fresh`]) or at most once per idempotency
-    /// key ([`Run::Keyed`]); a commit another landed before reruns `write` on the new head only
-    /// when that commit moved a row `write` read. For actions declared with
-    /// `basis = reviewed`, use [`Self::act_reviewed`].
+    /// Run a latest action. Each attempt borrows the same typed input.
+    /// A matching keyed replay returns its receipt without invoking the callback.
+    /// Reviewed-head actions use [Self::act_reviewed].
     #[inline]
-    pub fn act<A: WorthAction<Basis = Latest>, R>(
+    pub fn act<A: WorthAction<Basis = Latest> + worth_query_decl::WorthRow, R>(
         &self,
-        run: Run,
-        subject: EntityId,
-        proof: Option<&FreshAuthProof>,
-        write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
+        run: Run<'_, A>,
+        write: impl FnMut(&mut Draft<'_, P, A>, &A) -> Result<R, Error>,
     ) -> Result<Acted<R>, Error>
     where
         P: Declares<Action, A>,
     {
-        self.try_act(run, subject, proof, write)
+        self.try_act(run, write)
     }
-    /// [`Session::act`] whose writes may refuse with the application's own error `E`: a refusal
-    /// `write` raises lands nothing, rolling the draft back, and comes back as raised; a refusal
-    /// of the front door comes back through `E`'s `From<Error>`. Name `E` where the call is
-    /// made, `session.try_act::<A, _, AppError>(..)`.
+
+    /// Run an action whose callback may refuse with an application error.
     #[inline]
-    pub fn try_act<A: WorthAction<Basis = Latest>, R, E: From<Error>>(
+    pub fn try_act<A: WorthAction<Basis = Latest> + worth_query_decl::WorthRow, R, E: From<Error>>(
         &self,
-        run: Run,
-        subject: EntityId,
-        proof: Option<&FreshAuthProof>,
-        mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
+        run: Run<'_, A>,
+        mut write: impl FnMut(&mut Draft<'_, P, A>, &A) -> Result<R, E>,
     ) -> Result<Acted<R>, E>
     where
         P: Declares<Action, A>,
     {
-        let target = (self.branch()?, self.inner.actor);
-        let claim = (subject, proof, None);
-        crate::write::act(&self.inner.core, target, claim, None, run, &mut write, None)
+        let branch = self.branch()?;
+        let request = run.resolve(branch)?;
+        crate::write::act(
+            &self.inner.core,
+            (branch, self.inner.actor),
+            (request.subject, request.proof, None),
+            request.approved,
+            request.repeat,
+            &mut |draft| write(draft, &request.input),
+            None,
+        )
     }
     /// The current position for history and conditional deletion, including previews.
     #[inline]
@@ -295,8 +291,8 @@ impl<P> Session<P> {
     /// ```
     /// # use worth_query_decl::*;
     /// # use worth_query_host::{Acted, Error, ReviewedHead, RunKey, Session};
-    /// # #[derive(WorthSchema)] #[worth(entity="fund.signoff")] pub struct Signoff { pub approved: bool }
-    /// # #[derive(WorthAction)] #[worth(action="fund.record", basis=reviewed, writes(Signoff))]
+    /// # #[derive(WorthEntity)] #[worth(name="fund.signoff")] pub struct Signoff { pub approved: bool }
+    /// # #[derive(WorthAction)] #[worth(name="fund.record", basis=reviewed, writes(Signoff))]
     /// # pub struct Record { pub signoff: EntityRef<Signoff> }
     /// # worth_program! {
     /// #    pub struct Fund; name:"fund.program",entities:[Signoff],actions:[Record],
@@ -390,151 +386,6 @@ impl<P> Session<P> {
     pub fn branches(&self) -> SessionBranches<'_, P> {
         SessionBranches::new(self)
     }
-    #[inline]
-    pub fn blobs(&self) -> SessionBlobs<'_, P> {
-        SessionBlobs::new(self)
-    }
-    /// The history tree: undo, redo, line checkout and bookmarks.
-    #[inline]
-    pub fn history(&self) -> SessionUndo<'_, P>
-    where
-        P: worth_query_decl::WorthProgram,
-    {
-        SessionUndo::new(self)
-    }
-    #[inline]
-    pub fn secrets(&self) -> SessionSecrets<'_, P> {
-        SessionSecrets::new(self)
-    }
-    /// The grants and memberships the principal changes on its own authority: delegating what it
-    /// holds, revoking what it protects or delegated, and managing the groups it protects.
-    #[inline]
-    pub fn governance(&self) -> DelegatedGovernance<'_, P>
-    where
-        P: worth_query_decl::WorthProgram,
-    {
-        DelegatedGovernance::new(self)
-    }
 }
 
-impl SessionCore {
-    fn part(&self) -> Self {
-        let standing = self
-            .standing
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        Self {
-            core: self.core.clone(),
-            hold: self.hold.clone(),
-            actor: self.actor,
-            standing: Arc::new(Mutex::new(standing.duplicate())),
-            moves: std::sync::OnceLock::new(),
-            watches: Arc::default(),
-        }
-    }
-
-    fn set_purpose(&mut self, purpose: Option<PurposeId>) {
-        self.actor = self.actor.for_purpose(purpose);
-        self.standing
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .purpose = purpose;
-    }
-
-    pub(super) fn require_branch(&self, branch: BranchId, ability: Ability) -> Result<(), Error> {
-        self.core.require_open()?;
-        self.core.require(branch, self.reader(), ability)
-    }
-    fn pin(&self) -> Result<crate::read::PinnedCore, Error> {
-        crate::read::PinnedCore::head(&self.core, self.branch()?, self.reader())
-    }
-
-    pub(crate) fn principal(&self) -> EntityId {
-        self.actor.principal()
-    }
-
-    pub(crate) fn purpose(&self) -> Option<PurposeId> {
-        self.actor.purpose()
-    }
-
-    pub(crate) fn reader(&self) -> Reader {
-        self.actor
-    }
-
-    fn program(&self) -> &worth_query_decl::ProgramDecl {
-        &self.core.program
-    }
-
-    pub(crate) fn branch(&self) -> Result<BranchId, Error> {
-        Ok(self.standing.lock()?.branch())
-    }
-
-    pub(crate) fn readable(&self, branch: BranchId) -> Result<bool, Error> {
-        Ok(self.core.try_open_view(branch, self.actor, None)?.is_some())
-    }
-
-    pub(crate) fn standing(&self) -> Weak<Mutex<Standing>> {
-        Arc::downgrade(&self.standing)
-    }
-
-    fn branch_moves(&self) -> worth_signal::DeliveryCursor<BranchId> {
-        self.moves
-            .get_or_init(|| worth_signal::SharedWindow::new(std::num::NonZeroUsize::MIN))
-            .cursor()
-    }
-
-    fn follows(&self, moves: &worth_signal::DeliveryCursor<BranchId>) -> bool {
-        self.moves.get().is_some_and(|window| window.owns(moves))
-    }
-
-    pub(crate) fn settle(&self, target: Standing) -> Result<(), Error> {
-        self.settle_from(target, None)
-    }
-
-    fn settle_from(&self, target: Standing, from: Option<BranchId>) -> Result<(), Error> {
-        let branch = target.branch();
-        let mut standing = self.standing.lock()?;
-        if let Some(expected) = from
-            && standing.branch() != expected
-        {
-            return Err(Error::HeadMoved { branch: expected });
-        }
-        if standing.branch() == branch {
-            return Ok(());
-        }
-        *standing = target;
-        standing.purpose = self.purpose();
-        let wakes = self.moves.get().map(|window| window.publish(branch));
-        drop(standing);
-        if let Some(wakes) = wakes {
-            wakes.notify();
-        }
-        Ok(())
-    }
-
-    fn head_token(&self) -> Result<BranchHead, Error> {
-        self.core.require_open()?;
-        let head = self.core.open_view(self.branch()?, self.reader(), None)?;
-        let (token, _) = self
-            .core
-            .release_through(&head.view, || head.view.branch_head())?;
-        Ok(token)
-    }
-
-    fn expected_sharing(&self) -> Result<ExpectedSharingToken, Error> {
-        self.core.require_open()?;
-        let head = self.core.open_view(self.branch()?, self.reader(), None)?;
-        self.core
-            .release_through(&head.view, || head.view.branch_sharing())
-    }
-
-    fn has_unrestricted_read_disclosure(&self) -> Result<bool, Error> {
-        self.core.require_open()?;
-        crate::read::PinnedCore::unrestricted_read(&self.core, self.branch()?, self.reader())
-    }
-
-    fn can(&self, ability: Ability, target: GrantTarget) -> Result<bool, Error> {
-        self.core
-            .may(self.reader(), || self.branch(), ability, target)
-    }
-}
+mod standing;

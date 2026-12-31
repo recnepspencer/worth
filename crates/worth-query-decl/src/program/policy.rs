@@ -20,7 +20,8 @@ use super::follows::check_gate;
 use super::governance::require_declared;
 use crate::names::check_name;
 use crate::{
-    ApprovalRule, ApprovalTrigger, BranchPolicyDecl, EntityDecl, Error, FieldDecl, ManualCondition,
+    decl::EntityDecl, decl::ManualCondition, row::FieldDecl, ApprovalRule, ApprovalTrigger,
+    BranchPolicyDecl, Error,
 };
 
 /// Checks every policy, every branch rule's policy and every manual field.
@@ -37,7 +38,7 @@ pub(super) fn check_policies(
             check_approval(catalog, declared, &rule)?;
             if let Some((_, producer)) = action.approval_case() {
                 check_name(producer.name())?;
-                for row in producer.read_set() {
+                for row in producer.inputs().rows {
                     catalog.row(producer.name(), row)?;
                 }
             }
@@ -140,7 +141,7 @@ fn check_policy(
             for entity in catalog.parts.entities {
                 for (index, field) in entity.field_decls().iter().enumerate() {
                     if let Some((_, policy, _)) = field.pick()
-                        && !matches!(policy, crate::OnBroken::Block(other) if other != gate.name())
+                        && !matches!(policy, crate::row::OnBroken::Block(other) if other != gate.name())
                     {
                         fields.push((entity.table(), index));
                     }

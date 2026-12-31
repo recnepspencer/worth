@@ -41,7 +41,7 @@ fn a_memo_writer_and_its_home_share_one_persisted_answer() {
     assert_eq!(warm.unwrap(), 0);
     assert_eq!(home.save::<PartCount>(&pin, Count::Page).unwrap(), 0);
     let stats = sample().since(start).unwrap();
-    assert_eq!((stats.executions, stats.memo_hits), (1, 2));
+    assert_eq!((stats.settlement.executions, stats.memo_hits), (1, 2));
 }
 
 #[test]

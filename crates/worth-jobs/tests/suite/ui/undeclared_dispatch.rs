@@ -4,8 +4,9 @@
 mod valid;
 
 use valid::{Ask, Count, Desk, Pages, Tally};
-use worth_jobs::{dispatch, AdmissionMode, JobHost, JobLeaseToken, JobOptions, WorthJob};
-use worth_query_host::{Asked, Draft, PurposeId};
+use worth_jobs::{AdmissionMode, JobHost, JobLeaseToken, JobOptions, WorthJob};
+use worth_query_decl::PurposeId;
+use worth_query_host::{Asked, Draft};
 
 struct Stray;
 
@@ -17,8 +18,8 @@ impl WorthJob for Stray {
     type Answer = Count;
 }
 
-fn stray(d: &mut Draft<'_, Desk, Ask>, asked: &Asked<Count>, options: JobOptions) {
-    let _ = dispatch::<Stray>(d, asked, options);
+fn stray(jobs: &JobHost<Desk>,d: &mut Draft<'_, Desk, Ask>, asked: &Asked<Count>, options: JobOptions) {
+    let _ = jobs.dispatch::<Stray>(d, asked, options);
 }
 
 fn swapped(jobs: &JobHost<Desk>, token: JobLeaseToken) {

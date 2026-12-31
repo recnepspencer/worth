@@ -22,8 +22,11 @@ const BUDGET: CausalBudget = CausalBudget {
 };
 
 type Pin = PinnedSnapshot<Quotes>;
-type Cells = Vec<(worth_query_host::EntityId, worth_query_decl::FieldId)>;
-type Tree = DerivedCauseTree<worth_query_decl::FieldId>;
+type Cells = Vec<(
+    worth_query_decl::EntityId,
+    worth_query_decl::lowering::FieldId,
+)>;
+type Tree = DerivedCauseTree<worth_query_decl::lowering::FieldId>;
 
 fn affected(pin: &Pin, row: EntityRef<Quote>) -> Result<Cells, Error> {
     Ok(pin.impact(row, Quote::BASE, BUDGET)?.derived)
@@ -59,7 +62,7 @@ fn world(path: &Path) -> World {
     let clerk = principal(
         &home,
         "clerk",
-        &[CLERK, &[worth_query_host::Ability::Merge]].concat(),
+        &[CLERK, &[worth_query_decl::Ability::Merge]].concat(),
     );
     let session = home.session(owner).unwrap();
     let quote = Quote {

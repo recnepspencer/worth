@@ -26,8 +26,7 @@ use bytes::Bytes;
 use http::{request::Parts, Method, Response, StatusCode};
 use std::sync::Arc;
 use worth_http::{matches_media_type, WorthHttpRouter};
-use worth_query_decl::WorthProgram;
-use worth_query_host::PurposeId;
+use worth_query_decl::{PurposeId, WorthProgram};
 
 /// The audience of the tokens a SCIM client presents.
 pub const SCIM_AUDIENCE: &str = "worth.sso.scim";

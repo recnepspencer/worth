@@ -8,7 +8,9 @@ mod order;
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
-use worth_query_host::{EntityName, NameSelection, ProducerReads, ProducerStop, ResolvedName};
+use worth_query_host::{
+    EntityName, NameSelection, ProducerReads, ProducerStop, ResolvedName, SnapshotRead,
+};
 
 #[derive(Clone, Copy)]
 enum Selection {
@@ -35,15 +37,15 @@ fn digest(resolved: impl IntoIterator<Item = ResolvedName<EntityId>>) -> u64 {
 
 impl Tracer {
     fn trace<
-        C: worth_query_decl::ReadsNames<StudNames>
-            + worth_query_decl::ReadsField<Member, { Member::BIAS.position() }>,
+        C: worth_query_decl::lowering::ReadsNames<StudNames>
+            + worth_query_decl::lowering::ReadsField<Member, { Member::BIAS.position() }>,
     >(
         &self,
         r: &mut ProducerReads<'_, C>,
         id: EntityRef<Member>,
     ) -> Result<u64, ProducerStop> {
         // The bias is read only so that editing it runs the tracer.
-        r.field(id, Member::BIAS)?;
+        r.read_field(id, Member::BIAS)?;
         let plan = self.plan.lock().unwrap().clone();
         let Some((_, names, selection)) = plan.filter(|(tracer, ..)| *tracer == id.id()) else {
             return Ok(0);
@@ -115,7 +117,7 @@ fn traced_in_layout(tracer: &Arc<Tracer>) -> Home<Framing> {
 
 fn traced_output(w: &World, at: usize) -> u64 {
     let pin = w.s.pin().unwrap();
-    pin.produced::<Trace>(w.members[at]).unwrap().unwrap()
+    pin.output::<Trace>(w.members[at]).unwrap().unwrap()
 }
 
 /// Lays out `plan` on member 0 and checks the tracer at member 2 ran
@@ -208,7 +210,7 @@ fn a_name_held_in_another_frame_reads_like_one_never_born() {
             let w = setup_in(home, &["a:5=s", "", ""]);
             let who = w.s.principal();
             let (other, _) =
-                w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+                w.s.act(Run::fresh(who, Build {}), |d, _| {
                     let frame = d.insert(Frame { revision: 0 })?;
                     d.insert(member(frame, 0, "f:3=f"))
                 })
@@ -218,7 +220,7 @@ fn a_name_held_in_another_frame_reads_like_one_never_born() {
             let before = format!("{:?}", w.edit(&[(2, Edit::Bias(1))]).unwrap_err());
             let runs = tracer.runs();
             // The other frame's lineage moves without running the tracer.
-            w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+            w.s.act(Run::fresh(who, Build {}), |d, _| {
                 d.set(other, Member::PLAN, text(hidden))
             })
             .and_then(Acted::executed)
@@ -254,7 +256,7 @@ fn a_tracer_in_the_publishing_stage_ends_on_the_settled_names() {
         assert_eq!(split.derived().dag_waves, 3);
         assert_eq!(tracer.runs() - runs, if declared { 2 } else { 3 });
         let pin = w.s.pin().unwrap();
-        let output = pin.produced::<Layout>(w.members[1]).unwrap().unwrap();
+        let output = pin.output::<Layout>(w.members[1]).unwrap().unwrap();
         assert_ne!(tracer.pinned(&w), before);
         assert_eq!(output, 2 + tracer.pinned(&w));
     }
@@ -266,7 +268,7 @@ fn measured(tracer: &Arc<Tracer>) -> Home<Framing> {
     let tracer = tracer.clone();
     let home = builder(&RamDisk::new()).produce_rows::<Layout>(layout);
     home.produce::<Trace>(move |r, id| {
-        r.field(id, Member::BIAS)?;
+        r.read_field(id, Member::BIAS)?;
         let plan = tracer.plan.lock().unwrap().clone();
         let Some((_, names, _)) = plan.filter(|(at, ..)| *at == id.id()) else {
             return Ok(0);
@@ -280,7 +282,7 @@ fn measured(tracer: &Arc<Tracer>) -> Home<Framing> {
             };
             for stud in held {
                 let stud = EntityRef::<Stud>::new(stud).unwrap();
-                total += r.field(stud, Stud::LENGTH)?;
+                total += r.read_field(stud, Stud::LENGTH)?;
             }
         }
         Ok(total)

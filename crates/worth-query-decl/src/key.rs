@@ -1,22 +1,22 @@
 //! Canonical emission addresses. The outer frame names the key, each
 //! inner frame contains exactly one admitted column, including its type.
-use crate::{EntityId, EntityRef, Error, KeyDecl, TableId, WorthBinaryValue, WorthEntity};
-use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes};
+use crate::{decl::KeyDecl, EntityId, EntityRef, Error, TableId, WorthBinaryValue, WorthEntity};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes};
 
 // v2-guard: law-trait
 pub trait WorthKey: KeyPart + Clone + Ord + 'static {
     const KEY: KeyDecl;
 
-    fn encode_key(&self) -> Result<InlineBytes, Error> {
+    fn encode_key(&self) -> Result<RawBytes, Error> {
         let bytes = encode_column(self)?;
         // The key header replaces the outer column tag.
         let body = bytes
             .as_bytes()
             .get(8..)
             .ok_or_else(|| Error::invalid(Self::KEY.name, "missing key header"))?;
-        Ok(InlineBytes::try_new(body)?)
+        Ok(RawBytes::try_new(body)?)
     }
-    fn decode_key(bytes: &InlineBytes) -> Result<Self, Error> {
+    fn decode_key(bytes: &RawBytes) -> Result<Self, Error> {
         let mut column = Self::FINGERPRINT.wire_tag().to_le_bytes().to_vec();
         column.extend_from_slice(bytes.as_bytes());
         Ok(decode_admitted(&column, DecodeBudget::STORED)?)
@@ -56,7 +56,7 @@ macro_rules! scalar {
 }
 scalar!(bool, u8, u16, u32, u64, u128, i8, i16, i32, i64, i128);
 
-impl<E: WorthEntity<Origin = crate::Authored>> __KeyRecord for EntityRef<E> {
+impl<E: WorthEntity<Origin = crate::decl::Authored>> __KeyRecord for EntityRef<E> {
     const HAS_ORIGIN: bool = true;
     fn origins(&self, visit: &mut impl FnMut(TableId, EntityId)) {
         visit(E::ENTITY.table(), self.id());

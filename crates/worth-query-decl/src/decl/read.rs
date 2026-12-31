@@ -1,7 +1,37 @@
 //! Typed inputs lowered from a producer or named read set.
 use crate::{
-    FieldId, IndexDecl, LinkedInput, NamingSchemeDecl, ReachDecl, ReductionDecl, RelationDecl,
+    decl::IndexDecl, decl::LinkedInput, decl::ReachDecl, decl::ReductionDecl, decl::RelationDecl,
+    naming::NamingSchemeDecl, row::FieldId,
 };
+
+/// Resolve the name only when lowering the manifest. Ranked outputs can
+/// refer to one another, so reading their declarations during const
+/// evaluation would create a cycle.
+#[derive(Clone, Copy)]
+pub struct ProducerRef(fn() -> &'static str);
+
+impl ProducerRef {
+    pub const fn of<W: crate::WorthProducer>() -> Self {
+        Self(|| W::PRODUCER.name())
+    }
+
+    pub fn name(self) -> &'static str {
+        (self.0)()
+    }
+}
+
+impl std::fmt::Debug for ProducerRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.name().fmt(f)
+    }
+}
+
+impl PartialEq for ProducerRef {
+    fn eq(&self, other: &Self) -> bool {
+        self.name() == other.name()
+    }
+}
+impl Eq for ProducerRef {}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Read {
@@ -9,16 +39,16 @@ pub enum Read {
     Evaluates(FieldId),
     Outgoing(&'static RelationDecl),
     Incoming(&'static RelationDecl),
-    Uses(&'static str, &'static str),
+    Uses(ProducerRef, &'static str),
     /// An installed question another recipe may ask.
-    Asks(&'static str),
+    Asks(ProducerRef),
     /// A relation fold read as its whole summary.
     Folds(&'static str),
     Probes(&'static IndexDecl),
     Names(&'static NamingSchemeDecl),
     Linked(&'static LinkedInput),
     Earlier(FieldId),
-    UsesEarlier(&'static str, &'static str),
+    UsesEarlier(ProducerRef, &'static str),
     ProbesEarlier(&'static IndexDecl),
     Departing(FieldId),
     Predecessor(&'static RelationDecl),

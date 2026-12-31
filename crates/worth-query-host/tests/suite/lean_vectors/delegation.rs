@@ -6,6 +6,7 @@ use super::super::fixture::principal;
 use super::{config, entrant, open_on, part, Cad, Edit, Part, EDITOR, SCOPE, VIEWER};
 use super::{definition, items, numbers, statement, vector, POSTURE};
 use super::{Acted, EntityId, EntityRef, Grant, GrantTarget, Home, RamDisk, RamMedia, Rights, Run};
+use worth_query_host::SnapshotRead;
 
 /// The `(id, scope)` `delegatedHome` installs holding `name` under.
 fn placed(name: &str) -> (u64, u64) {
@@ -36,19 +37,18 @@ fn delegated_home(
     bob: (u64, u64),
 ) -> (Home<Cad>, EntityRef<Part>, [EntityId; 2], Grant) {
     let home = open_on(RamMedia::new(&RamDisk::new()), config());
-    let governance = home.governance();
     let viewer = |(subject, grant): (u64, u64)| {
         let who = entrant(&home, &format!("subject {subject}"));
-        let id = governance.grant_id(format!("grant {grant}").as_bytes());
+        let id = worth_query_host::grant_named(format!("grant {grant}").as_bytes());
         Grant::allow(id, who, Rights::of(VIEWER), GrantTarget::Scope(SCOPE))
     };
     let lent = viewer(alice).delegable();
-    governance.grant(&lent).unwrap();
+    home.govern(|tx| tx.grant(&lent)).unwrap();
     let held = viewer(bob).delegated_from(lent.id());
-    governance.grant(&held).unwrap();
+    home.govern(|tx| tx.grant(&held)).unwrap();
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let row = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("row59", 5, 9))
         })
         .and_then(Acted::executed)

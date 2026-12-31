@@ -1,7 +1,8 @@
 //! A merged invoice can require rows that neither head holds.
 
 use super::*;
-use worth_query_host::{Ability, BranchId, ConflictKind};
+use worth_query_decl::Ability;
+use worth_query_host::{BranchId, ConflictKind};
 
 fn divergent() -> (Session<Billing>, EntityRef<Invoice>, BranchId) {
     let (home, _, invoice) = start(&RamDisk::new());
@@ -18,7 +19,7 @@ fn divergent() -> (Session<Billing>, EntityRef<Invoice>, BranchId) {
 #[test]
 fn a_new_line_colliding_with_a_target_claim_blocks_preview_and_merge() {
     let (s, _, fork) = divergent();
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         d.insert(Invoice {
             quantity: 1,
             offset: 0,

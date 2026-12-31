@@ -2,22 +2,22 @@
 
 use super::fixture::{config, entrant, grant, principal, text, EDITOR, SCOPE, VIEWER};
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthSchema,
+    lowering::DisclosedField, worth_program, Ability, BoundedString, BranchAuthorization, EntityId,
+    EntityRef, RebacPolicy, ScopeKey, Value, WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    Ability, Acted, ChangeKind, DisclosedField, EntityId, Error, GrantTarget, Home, MergeReview,
-    RamDisk, RamMedia, Run, ScopeKey, Session, Value, MAIN,
+    Acted, ChangeKind, Error, GrantTarget, Home, MergeReview, RamDisk, RamMedia, Run, Session,
+    SnapshotRead, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "daymark.task")]
+#[derive(WorthEntity)]
+#[worth(name = "daymark.task")]
 pub struct Task {
     pub title: BoundedString<32>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "daymark.move_task", writes(Task))]
+#[worth(name = "daymark.move_task", writes(Task))]
 pub struct MoveTask {}
 
 worth_program! {
@@ -32,7 +32,7 @@ const DEST: ScopeKey = ScopeKey::__from_raw_storage(9);
 
 fn relocate(session: &Session<Daymark>, row: EntityRef<Task>) -> Result<(), Error> {
     session
-        .act::<MoveTask, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), MoveTask {}), |w, _| {
             w.move_scope(row, DEST)
         })
         .and_then(Acted::executed)
@@ -61,7 +61,7 @@ fn moving_a_task_requires_both_write_grants_and_never_distinguishes_hidden_from_
     );
     let destination = home.session(reader).unwrap();
     let (row, _) = editor
-        .act::<MoveTask, _>(Run::Fresh, writer, None, |w| {
+        .act(Run::fresh(writer, MoveTask {}), |w, _| {
             w.insert(Task {
                 title: text("inventory"),
             })
@@ -75,7 +75,7 @@ fn moving_a_task_requires_both_write_grants_and_never_distinguishes_hidden_from_
         assert!(pin.partition::<Task>(DEST).unwrap().is_empty());
     }
     let hidden = home.session(entrant(&home, "hidden")).unwrap();
-    let absent = EntityRef::new(worth_query_host::EntityId::new(row.id().table(), 77, 0)).unwrap();
+    let absent = EntityRef::new(worth_query_decl::EntityId::new(row.id().table(), 77, 0)).unwrap();
     for id in [row, absent] {
         assert!(matches!(relocate(&hidden, id), Err(Error::NotFound(key)) if key == id.id()));
     }
@@ -119,7 +119,7 @@ fn review_world(dest: ScopeKey) -> (Home<Daymark>, Session<Daymark>, [EntityId; 
 
 fn insert_task(editor: &Session<Daymark>, title: &str) -> EntityRef<Task> {
     editor
-        .act::<MoveTask, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), MoveTask {}), |w, _| {
             w.insert(Task { title: text(title) })
         })
         .and_then(Acted::executed)
@@ -142,7 +142,7 @@ fn preview_move(
     }
     editor.branches().switch(source).unwrap();
     editor
-        .act::<MoveTask, _>(Run::Fresh, writer, None, |w| {
+        .act(Run::fresh(writer, MoveTask {}), |w, _| {
             if rewrite {
                 w.set(task, Task::TITLE, text("published"))?;
             }
@@ -226,7 +226,7 @@ fn a_source_field_hidden_on_its_branch_stays_hidden_when_the_target_moved() {
     let task = insert_task(&editor, "initial");
     let source = editor.branches().create("edit").unwrap();
     editor
-        .act::<MoveTask, _>(Run::Fresh, task.id(), None, |w| {
+        .act(Run::fresh(task, MoveTask {}), |w, _| {
             w.move_scope(task, SAME_CLUSTER)
         })
         .unwrap()
@@ -234,7 +234,7 @@ fn a_source_field_hidden_on_its_branch_stays_hidden_when_the_target_moved() {
         .unwrap();
     editor.branches().switch(source).unwrap();
     editor
-        .act::<MoveTask, _>(Run::Fresh, task.id(), None, |w| {
+        .act(Run::fresh(task, MoveTask {}), |w, _| {
             w.set(task, Task::TITLE, text("revised"))
         })
         .unwrap()

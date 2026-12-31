@@ -3,12 +3,12 @@
 use part_assembly::{Assembly, Clearance, Fits, Positive, Seat};
 use part_model::{Body, ByVolume, Model};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Contains, Declares, Entity, Error, Index, Producer,
-    ProgramDecl, ProgramScope, RebacPolicy, Relation, Rule, WorthProgram, WorthSchema,
+    lowering::ProgramScope, worth_program, BranchAuthorization, Contains, Declares, Entity, Error,
+    Index, Producer, ProgramDecl, RebacPolicy, Relation, Rule, WorthEntity, WorthProgram,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad.project")]
+#[derive(WorthEntity)]
+#[worth(name = "cad.project")]
 pub struct Project {
     pub revision: u32,
 }
@@ -26,7 +26,7 @@ worth_program! {
     name: "cad.app",
     entities: [Body, Seat, Project],
     relations: [Fits],
-    producers: [Clearance],
+    recipes: [Clearance],
     indexes: [ByVolume],
     rules: [Positive],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),

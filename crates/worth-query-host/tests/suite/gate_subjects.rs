@@ -3,23 +3,22 @@ mod swallowed_stops;
 
 use super::fixture::{config, grant, principal, seeded, OWNER};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Landing,
-    RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy,
-    WorthGate, WorthSchema,
+    worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef,
+    Landing, PurposeId, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Violation, WorthAction,
+    WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
 };
 use worth_query_host::{
-    Ability, Error, Grant, GrantTarget, Home, PurposeId, RamDisk, RamMedia, Rights, Run, ScopeKey,
-    Session, MAIN,
+    Error, Grant, GrantTarget, Home, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "parts.part")]
+#[derive(WorthEntity)]
+#[worth(name = "parts.part")]
 pub struct Part {
     pub state: i64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "parts.edit", writes(Part))]
+#[worth(name = "parts.edit", writes(Part))]
 pub struct Edit {}
 
 struct Check<const EARLY: bool>;
@@ -68,7 +67,7 @@ impl WorthBranchPolicy for Ready {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Ready)]
+#[worth(name = "main", policy = Ready)]
 pub struct Main;
 
 worth_program! {
@@ -101,7 +100,7 @@ fn world(count: usize) -> (Home<Parts>, Session<Parts>) {
         seeded(&home, || {
             home.session(admin)
                 .unwrap()
-                .act::<Edit, _>(Run::Fresh, admin, None, |d| {
+                .act(Run::fresh(admin, Edit {}), |d, _| {
                     let keys = (0_u32..1000)
                         .map(u32::to_le_bytes)
                         .filter(|key| EntityRef::<Part>::keyed(hidden(), key) < visible())
@@ -128,7 +127,7 @@ fn world(count: usize) -> (Home<Parts>, Session<Parts>) {
 
 fn attempt(session: &Session<Parts>, state: i64) -> Result<(), Error> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), Edit {}), |d, _| {
             d.insert_keyed(b"visible", Part { state })
         })?
         .executed()
@@ -182,16 +181,17 @@ fn hidden_only_is_the_uniform_read_denial() {
 fn purpose_grant_changes_only_what_the_mover_can_learn() {
     let (home, session) = world(1);
     let audit = PurposeId::new(7);
-    let g = home.governance();
-    g.grant(
-        &Grant::allow(
-            g.grant_id(b"audit"),
-            session.principal(),
-            Rights::of(&[Ability::Read]),
-            GrantTarget::Scope(hidden()),
+    home.govern(|tx| {
+        tx.grant(
+            &Grant::allow(
+                worth_query_host::grant_named(b"audit"),
+                session.principal(),
+                Rights::of(&[Ability::Read]),
+                GrantTarget::Scope(hidden()),
+            )
+            .for_purpose(audit),
         )
-        .for_purpose(audit),
-    )
+    })
     .unwrap();
     assert_eq!(bytes(attempt(&session, 0).unwrap_err()), denied());
     let reader = session.with_purpose(Some(audit));
@@ -215,7 +215,7 @@ fn both_merge_paths_select_the_same_disclosed_subject() {
         if diverge {
             seeded(&home, || {
                 session
-                    .act::<Edit, _>(Run::Fresh, session.principal(), None, |d| {
+                    .act(Run::fresh(session.principal(), Edit {}), |d, _| {
                         d.insert_keyed(b"other", Part { state: 0 })
                     })
                     .unwrap()
@@ -275,17 +275,14 @@ fn rewinds_select_only_a_disclosed_failure_at_the_destination() {
         seeded(&home, || {
             attempt(&session, state).unwrap();
             session
-                .act::<Edit, _>(Run::Fresh, session.principal(), None, |d| {
+                .act(Run::fresh(session.principal(), Edit {}), |d, _| {
                     d.insert_keyed(b"other", Part { state: 0 })
                 })
                 .unwrap()
                 .executed()
                 .unwrap();
         });
-        let error = session
-            .history()
-            .undo(&session.branch_head().unwrap())
-            .unwrap_err();
+        let error = session.undo(&session.branch_head().unwrap()).unwrap_err();
         if state == 0 {
             assert_eq!(bytes(error), denied());
         } else {
@@ -299,21 +296,15 @@ fn rewinds_select_only_a_disclosed_failure_at_the_destination() {
     attempt(&session, 0).unwrap();
     seeded(&home, || {
         session
-            .act::<Edit, _>(Run::Fresh, session.principal(), None, |d| {
+            .act(Run::fresh(session.principal(), Edit {}), |d, _| {
                 d.set(visible(), Part::STATE, 1)
             })
             .unwrap()
             .executed()
             .unwrap();
     });
-    session
-        .history()
-        .undo(&session.branch_head().unwrap())
-        .unwrap();
-    let error = session
-        .history()
-        .redo(&session.branch_head().unwrap())
-        .unwrap_err();
+    session.undo(&session.branch_head().unwrap()).unwrap();
+    let error = session.redo(&session.branch_head().unwrap()).unwrap_err();
     assert_eq!(error.spec().gate_subject, Some(visible().id()), "{error:?}");
     assert_eq!(error.spec().gate_reason, Some("incomplete"));
 }
@@ -333,9 +324,13 @@ fn revocation_before_release_withholds_the_gate_witness() {
         |(home, _)| {
             let home = home.clone();
             Box::new(move || {
-                let g = home.governance();
-                g.revoke(GrantTarget::Scope(ScopeKey::DEFAULT), g.grant_id(b"viewer"))
-                    .unwrap();
+                home.govern(|tx| {
+                    tx.revoke(
+                        GrantTarget::Scope(ScopeKey::DEFAULT),
+                        worth_query_host::grant_named(b"viewer"),
+                    )
+                })
+                .unwrap();
             })
         },
         |(_, viewer)| attempt(viewer, 1),

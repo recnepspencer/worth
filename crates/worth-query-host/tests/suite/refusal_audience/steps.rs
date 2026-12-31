@@ -3,21 +3,21 @@
 use super::*;
 use worth_query_host::{Below, Reached};
 
-#[derive(WorthSchema)]
-#[worth(entity = "kit.crate")]
+#[derive(WorthEntity)]
+#[worth(name = "kit.crate")]
 pub struct Crate {
     pub size: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "kit.order")]
+#[derive(WorthEntity)]
+#[worth(name = "kit.order")]
 pub struct Order {
     #[worth(weak_ref = "what is ordered")]
     pub holds: EntityRef<Crate>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "kit.item")]
+#[derive(WorthEntity)]
+#[worth(name = "kit.item")]
 pub struct Item {
     #[worth(weak_ref = "membership")]
     pub within: EntityRef<Crate>,
@@ -25,23 +25,23 @@ pub struct Item {
     pub missing: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "kit.inner", from = Item, to = Crate, max_out = 1, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "kit.inner", from = Item, to = Crate, max_out = 1, cross_context)]
 pub struct Inner {}
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "kit.items", on = Item, ordered(within))]
+#[worth(name = "kit.items", on = Item, ordered(within))]
 pub struct Items;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "kit.unpacked")]
+#[worth(name = "kit.unpacked")]
 pub enum Unpacked {
     #[worth(say = "the item is missing: {note}")]
     Missing { note: Note },
 }
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "kit.packed", key(order), witnessed_by(path))]
+#[worth(name = "kit.packed", key(order), witnessed_by(path))]
 pub struct Packed {
     pub order: EntityRef<Order>,
     pub depth: u64,
@@ -49,13 +49,13 @@ pub struct Packed {
 
 #[derive(WorthPathProducer)]
 #[worth(
-    paths = "kit.pack", refusal = Unpacked, root = Order, start = Order::HOLDS,
+    name = "kit.pack", refusal = Unpacked, root = Order, start = Order::HOLDS,
     inward = Inner, steps = Items, row = Packed, max_depth = 8, reads(Item::MISSING)
 )]
 pub struct Pack;
 
 #[derive(WorthAction)]
-#[worth(action = "kit.fill", writes(Crate, Order, Item, Inner))]
+#[worth(name = "kit.fill", writes(Crate, Order, Item, Inner))]
 pub struct Fill {}
 
 worth_program! {
@@ -69,16 +69,18 @@ worth_program! {
 /// holds one item in `scope`, missing with a note this long.
 fn ordered(scope: ScopeKey, missing: u64) -> [Error; 2] {
     let home = Home::<Kit>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_paths::<Pack>(|reads, at| match reads.field(at.step, Item::MISSING)? {
-            0 => Ok(Some(Reached {
-                row: PackedOpen { depth: 1 },
-                below: Below::Declared,
-            })),
-            missing => Err(Unpacked::Missing {
-                note: note(missing),
-            }
-            .into()),
-        })
+        .produce_paths::<Pack>(
+            |reads, at| match reads.read_field(at.step, Item::MISSING)? {
+                0 => Ok(Some(Reached {
+                    row: PackedOpen { depth: 1 },
+                    below: Below::Declared,
+                })),
+                missing => Err(Unpacked::Missing {
+                    note: note(missing),
+                }
+                .into()),
+            },
+        )
         .open()
         .unwrap()
         .0;
@@ -88,7 +90,7 @@ fn ordered(scope: ScopeKey, missing: u64) -> [Error; 2] {
     let clerk = principal(&home, "clerk", CLERK);
     let packer = home.session(packer).unwrap();
     let (within, _) = packer
-        .act::<Fill, _>(Run::Fresh, packer.principal(), None, |d| {
+        .act(Run::fresh(packer.principal(), Fill {}), |d, _| {
             let within = d.in_scope(SCOPE).insert(Crate { size: 1 })?;
             d.in_scope(scope).insert(Item { within, missing })?;
             Ok(within)
@@ -97,7 +99,7 @@ fn ordered(scope: ScopeKey, missing: u64) -> [Error; 2] {
         .unwrap();
     [home.session(clerk).unwrap(), packer].map(|session| {
         session
-            .act::<Fill, _>(Run::Fresh, session.principal(), None, |d| {
+            .act(Run::fresh(session.principal(), Fill {}), |d, _| {
                 d.in_scope(SCOPE).insert(Order { holds: within })
             })
             .map(drop)

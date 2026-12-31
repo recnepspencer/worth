@@ -11,11 +11,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthQuery, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
+    WorthAction, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
-    Acted, Frame, GrantTarget, Home, Pace, RamDisk, RamMedia, Run, ScopeKey, Session,
+    Acted, Frame, GrantTarget, Home, Pace, RamDisk, RamMedia, Run, Session, SnapshotRead,
 };
 
 use worth_value::Value;
@@ -26,39 +26,39 @@ use super::fixture::{
 };
 
 /// A marker whose one field is optional and open.
-#[derive(WorthSchema)]
-#[worth(entity = "beacon.marker")]
+#[derive(WorthEntity)]
+#[worth(name = "beacon.marker")]
 pub struct Marker {
     pub note: Option<BoundedString<16>>,
 }
 
 /// A pin: an entity declaring no field, only its presence.
-#[derive(WorthSchema)]
-#[worth(entity = "beacon.pin")]
+#[derive(WorthEntity)]
+#[worth(name = "beacon.pin")]
 pub struct Pin {}
 
 /// A seal whose one field a reader without `ReadSensitive` never sees.
-#[derive(WorthSchema)]
-#[worth(entity = "beacon.seal")]
+#[derive(WorthEntity)]
+#[worth(name = "beacon.seal")]
 pub struct Seal {
     #[worth(sensitive)]
     pub level: i64,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "beacon.markers", from = Marker, public)]
+#[worth(name = "beacon.markers", from = Marker, public)]
 pub struct Markers;
 
 #[derive(WorthQuery)]
-#[worth(query = "beacon.pins", from = Pin, public)]
+#[worth(name = "beacon.pins", from = Pin, public)]
 pub struct Pins;
 
 #[derive(WorthQuery)]
-#[worth(query = "beacon.seals", from = Seal, public)]
+#[worth(name = "beacon.seals", from = Seal, public)]
 pub struct Seals;
 
 #[derive(WorthAction)]
-#[worth(action = "beacon.place", writes(Marker, Pin, Seal))]
+#[worth(name = "beacon.place", writes(Marker, Pin, Seal))]
 pub struct Place {}
 
 worth_program! {
@@ -96,7 +96,7 @@ type Placed = (EntityRef<Marker>, EntityRef<Pin>, EntityRef<Seal>);
 /// Places a marker with no field set, a pin and a seal in `scope`.
 fn place(editor: &Session<Beacons>, scope: ScopeKey) -> Placed {
     editor
-        .act::<Place, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Place {}), |w, _| {
             let marker = w.in_scope(scope).insert(Marker { note: None })?;
             let pin = w.in_scope(scope).insert(Pin {})?;
             let seal = w.in_scope(scope).insert(Seal { level: 3 })?;
@@ -109,7 +109,7 @@ fn place(editor: &Session<Beacons>, scope: ScopeKey) -> Placed {
 
 fn remove(editor: &Session<Beacons>, (marker, pin, seal): Placed) {
     editor
-        .act::<Place, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Place {}), |w, _| {
             w.delete(marker)?;
             w.delete(pin)?;
             w.delete(seal)
@@ -224,7 +224,7 @@ fn watched_past(switches: bool, nth: u64) -> (Option<bool>, [bool; 2]) {
         watcher.branches().switch(side).unwrap();
     } else {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.put_record(Unit {
                     code: text("mm"),
                     per_metre: 1000,

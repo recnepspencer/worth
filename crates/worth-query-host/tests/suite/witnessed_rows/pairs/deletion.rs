@@ -10,23 +10,19 @@ use std::sync::{
 use worth_query_decl::*;
 use worth_query_host::{Home, RamDisk, RamMedia, Run};
 
-#[derive(WorthSchema)]
-#[worth(entity = "layout.block", disclosed_with = Recipe)]
+#[derive(WorthEntity)]
+#[worth(name = "layout.block", disclosed_with = Recipe)]
 pub struct Block {
     pub owner: EntityRef<Recipe>,
     pub area: SpatialBox<3>,
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "layout.areas", on = Block, spatial(area))]
+#[worth(name = "layout.areas", on = Block, spatial(area))]
 pub struct Areas;
 
 #[derive(WorthSettledRow)]
-#[worth(
-    settled = "layout.overlap",
-    key(left, right),
-    witnessed_by(left, right)
-)]
+#[worth(name = "layout.overlap", key(left, right), witnessed_by(left, right))]
 pub struct Overlap {
     pub left: EntityRef<Block>,
     pub right: EntityRef<Block>,
@@ -34,21 +30,21 @@ pub struct Overlap {
 }
 
 #[derive(WorthPairProducer)]
-#[worth(pairs = "layout.find", left = Areas, right = Areas, row = Overlap, pad = 0.0, reads(Block::AREA))]
+#[worth(name = "layout.find", left = Areas, right = Areas, row = Overlap, pad = 0.0, reads(Block::AREA))]
 pub struct Find;
 
-#[derive(WorthProducer)]
-#[worth(producer = "layout.count", evaluation = fresh, question = EntityRef<Block>, output = u64, reads(Overlap::LEFT))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "layout.count", question = EntityRef<Block>, output = u64, reads(Overlap::LEFT))]
 pub struct Count;
 
 #[derive(WorthAction)]
-#[worth(action = "layout.edit", writes(Recipe, Block))]
+#[worth(name = "layout.edit", writes(Recipe, Block))]
 pub struct Edit {}
 
 worth_program! {
     pub struct Layout;
     name: "layout.program", entities: [Recipe, Block], indexes: [Areas],
-    settled: [Overlap], pair_producers: [Find], producers: [Count], actions: [Edit],
+    settled: [Overlap], pair_producers: [Find], recipes: [Count], actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -74,13 +70,13 @@ fn removing_a_class_member_reruns_only_its_overlapping_group() {
     let who = principal(&home, "writer", EDITOR);
     let writer = home.session(who).unwrap();
     let (near, removed, far, cold) = writer
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let owner = d.insert(Recipe {
                 weight: 1,
                 steps: 2,
             })?;
             let mut block = |key: &[u8], x| {
-                d.insert_class_child_keyed(
+                d.insert_child(
                     owner,
                     key,
                     Block {
@@ -108,7 +104,7 @@ fn removing_a_class_member_reruns_only_its_overlapping_group() {
     assert_eq!(count(&home, cold), (1, 1));
     assert!(pairs.swap(0, Ordering::Relaxed) > 0);
     writer
-        .act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(removed))
+        .act(Run::fresh(who, Edit {}), |d, _| d.delete(removed))
         .unwrap()
         .executed()
         .unwrap();

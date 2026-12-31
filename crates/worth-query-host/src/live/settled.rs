@@ -3,12 +3,12 @@
 //! only those changed since the last one, unless too many did.
 use super::{admitted::changed, demand::Demand, Changes, Frame, Pace};
 use crate::{
-    disclose::Slots, home::again, home::Mark, read::Partition, Error, Gap, IndexProbe, Session,
-    SettledPage, SettledView,
+    disclose::Slots, home::again, home::Mark, read::Partition, Error, Gap, Session, SettledPage,
+    SettledView,
 };
 use std::collections::BTreeMap;
 use worth_id::EntityId;
-use worth_query_decl::{Declares, Index, SettledRef, WorthIndex, WorthSettledRow};
+use worth_query_decl::{Declares, Index, IndexProbe, SettledRef, WorthIndex, WorthSettledRow};
 
 /// Replace the coverage list and apply the changed rows by identity.
 // v2-guard: plain-data

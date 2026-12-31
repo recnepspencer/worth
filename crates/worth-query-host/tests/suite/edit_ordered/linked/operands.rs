@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_host::SnapshotRead;
 
 fn invalid_keys() -> [IndexProbe; 5] {
     [
@@ -39,7 +40,7 @@ fn mistyped_probe_discards_an_ordered_write() {
     let who = principal(&home, "writer", EDITOR);
     let editor = home.session(who).unwrap();
     let (id, _) = editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             d.insert_owned(book, entry(3))
         })
@@ -51,7 +52,7 @@ fn mistyped_probe_discards_an_ordered_write() {
             Err(Error::Unsupported { .. })
         ));
         let outcome = editor
-            .act::<Change, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Change {}), |d, _| {
                 d.edit_ordered(
                     &[false, true],
                     |view, &read| {

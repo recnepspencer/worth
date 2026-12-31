@@ -1,10 +1,11 @@
 //! Pending rows contain typed addresses, never placeholder entity ids.
 use crate::{
-    __Emission, ClassChild, Emitted, EntityId, EntityRef, Error, FieldRef, FieldType, Openness,
-    Value, WorthEntity, WorthKey, WorthRelation, WorthRow,
+    decl::__Emission, decl::ClassChild, decl::Emitted, decl::Openness, EntityId, EntityRef, Error,
+    FieldRef, FieldType, WorthEntity, WorthKey, WorthRelation, WorthRow,
 };
 use std::{marker::PhantomData, sync::Arc};
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
+use worth_value::Value;
 
 pub enum OwnerKeyed {}
 pub enum SubjectKeyed {}
@@ -38,7 +39,7 @@ pub type New<E> = <E as EmittedEntity>::New;
 // A relation's source already lists every bound field. Resolve the marker
 // at compile time even when the two derives live in separate modules.
 #[doc(hidden)]
-pub const fn __unbound(mut fields: &[crate::FieldDecl], name: &str) -> bool {
+pub const fn __unbound(mut fields: &[crate::row::FieldDecl], name: &str) -> bool {
     while let [field, rest @ ..] = fields {
         if let Some(link) = field.linked_relation()
             && same_name(link.as_bytes(), name.as_bytes())
@@ -76,7 +77,7 @@ impl<E: EmittedEntity> Slot<E> {
         &self.key
     }
     #[doc(hidden)]
-    pub fn __address(self, batch: &Arc<()>) -> Option<InlineBytes> {
+    pub fn __address(self, batch: &Arc<()>) -> Option<RawBytes> {
         Arc::ptr_eq(batch, &self.address.batch).then_some(self.address.key)
     }
 }
@@ -89,13 +90,13 @@ impl<E: EmittedEntity> Clone for Slot<E> {
     }
 }
 pub struct Target<E: EmittedEntity> {
-    key: InlineBytes,
+    key: RawBytes,
     batch: Arc<()>,
     entity: PhantomData<fn() -> E>,
 }
 impl<E: EmittedEntity> Target<E> {
     #[doc(hidden)]
-    pub fn __new(key: InlineBytes, batch: Arc<()>) -> Self {
+    pub fn __new(key: RawBytes, batch: Arc<()>) -> Self {
         Self {
             key,
             batch,
@@ -262,12 +263,12 @@ impl<E: EmittedEntity> RowSink<E> {
 /// A callback may pass an address on, but cannot extract the batch token.
 #[doc(hidden)]
 pub struct LocalAddress {
-    key: InlineBytes,
+    key: RawBytes,
     batch: Arc<()>,
     table: crate::TableId,
 }
 impl LocalAddress {
-    pub fn __address(&self, batch: &Arc<()>) -> Option<(crate::TableId, InlineBytes)> {
+    pub fn __address(&self, batch: &Arc<()>) -> Option<(crate::TableId, RawBytes)> {
         Arc::ptr_eq(batch, &self.batch).then(|| (self.table, self.key.clone()))
     }
 }

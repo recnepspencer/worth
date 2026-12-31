@@ -4,8 +4,8 @@
 //! writes it unseen is told the key's row is not found, as a row never
 //! inserted would be told nowhere else.
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, Acted, Error, GrantTarget, Run, MAIN};
+use worth_query_decl::{Ability, EntityRef};
+use worth_query_host::{Acted, Error, GrantTarget, Run, SnapshotRead, MAIN};
 
 use super::super::fixture::{editor_home, grant, part, principal, Part, EDITED_ELSEWHERE, EDITOR};
 use super::super::fixture::{Doc, DriveEdit, FiledIn, SCOPE};
@@ -83,7 +83,10 @@ fn a_writer_reaching_a_scope_only_through_a_folder_is_refused_alike_whether_its_
     // scope itself: a hidden doc filed in the folder must not admit it.
     let refusal = |taken: bool| {
         let (home, editor, _, (folder, _, _)) = drive();
-        let outsider = home.governance().register_principal(b"outsider").unwrap();
+        let outsider = home
+            .govern(|tx| tx.set_principal(b"outsider", true))
+            .unwrap()
+            .0;
         let on_folder = GrantTarget::Entity(folder.id());
         grant(
             &home,
@@ -99,7 +102,7 @@ fn a_writer_reaching_a_scope_only_through_a_folder_is_refused_alike_whether_its_
         );
         let file = |session: &worth_query_host::Session<_>, size| {
             session
-                .act::<DriveEdit, _>(Run::Fresh, session.principal(), None, |w| {
+                .act(Run::fresh(session.principal(), DriveEdit {}), |w, _| {
                     let doc = w.insert_keyed(b"secret", Doc { size })?;
                     w.relate::<FiledIn>(doc, folder)?;
                     Ok(doc)

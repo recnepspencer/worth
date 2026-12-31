@@ -1,10 +1,14 @@
 //! One installed, typed fold per declaration. Only the two audience markers
 //! below may select a read door.
 use crate::{
-    row::FieldDecl, EntityDecl, Error, Evaluation, FoldDisclosure, FoldMode, GraphLaw,
-    ProducerDecl, Reduced, RelationDecl, Value, WorthEntity, WorthRelation,
+    decl::EntityDecl, decl::ProducerDecl, decl::RelationDecl, row::FieldDecl, Error, Reduced,
+    WorthEntity, WorthRelation,
 };
 use std::any::TypeId;
+use worth_value::FoldDisclosure;
+use worth_value::FoldMode;
+use worth_value::GraphLaw;
+use worth_value::Value;
 
 pub enum ReaderFold {}
 pub enum ReleasedFold {}
@@ -102,7 +106,7 @@ impl FoldDecl {
             released == <F::Audience as sealed::Audience>::RELEASED,
             "fold disclosure mode mismatch"
         );
-        let bound = crate::summary_wire_bound::<F::Summary>();
+        let bound = worth_value::summary_wire_bound::<F::Summary>();
         assert!(
             !released || bound <= 8,
             "released fold summary must fit in 8 wire bytes"
@@ -110,9 +114,9 @@ impl FoldDecl {
         Self {
             law: Law {
                 id: TypeId::of::<F>(),
-                check: crate::validate_summary::<F::Summary>,
+                check: crate::summary::validate_summary::<F::Summary>,
             },
-            producer: ProducerDecl::new::<Reduced<F::Summary>>(name, version, Evaluation::Fresh),
+            producer: ProducerDecl::new::<Reduced<F::Summary>>(name, version),
             along,
             mode: F::MODE,
             node,

@@ -3,10 +3,10 @@
 use super::super::fixture::budget;
 use super::*;
 use crate::suite::one_job::AskOnce;
-use worth_query_host::{CancellationSource, ExecutionProfile, MemoBudget};
+use worth_query_host::{CancellationSource, ExecutionProfile, MemoBudget, SnapshotRead};
 
 const EDITS: u64 = 32;
-const HIDDEN: worth_query_host::ScopeKey = EDITED_ELSEWHERE[0];
+const HIDDEN: worth_query_decl::ScopeKey = EDITED_ELSEWHERE[0];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Seen {
@@ -99,7 +99,7 @@ fn relying_on_an_answer_reuses_what_reading_it_checked() {
         assert_eq!(d.rely_on(read_back)?, 14);
         d.set(lot, Property::NOTE, 0)
     });
-    let refused = s.act::<Edit, _>(Run::Fresh, lot.id(), None, |d| d.rely_on(unread));
+    let refused = s.act(Run::fresh(lot, Edit {}), |d, _| d.rely_on(unread));
     assert_eq!(
         refused.err().and_then(|error| error.interruption()),
         Some(worth_query_host::Stop::Execution(
@@ -124,11 +124,11 @@ fn one_readers_prefix_serves_no_other_reader_and_no_other_authority() {
     let more = ("more", peer.principal());
     grant(&home, more, OWNER, GrantTarget::Scope(HIDDEN));
     assert_eq!(read(&peer, row), cold);
-    let governance = home.governance();
     for name in ["peer", "more"] {
         let scope = if name == "peer" { SCOPE } else { HIDDEN };
-        let id = governance.grant_id(name.as_bytes());
-        governance.revoke(GrantTarget::Scope(scope), id).unwrap();
+        let id = worth_query_host::grant_named(name.as_bytes());
+        home.govern(|tx| tx.revoke(GrantTarget::Scope(scope), id))
+            .unwrap();
     }
     assert_eq!(read(&peer, row), (Seen::Absent, 0));
     assert_eq!(read(&s, row).1, 1);
@@ -148,7 +148,7 @@ fn hidden_again(reads: &[usize]) -> Vec<Seen> {
         d.insert_witnessed(b"filing", Filing { number: 1 }, &[office.id()])
     });
     edit(&clerk, lot, |d| d.move_scope(office, HIDDEN));
-    let row = edit(&s, lot, |d| Ok(d.ask::<Search>(lot)?.row()));
+    let row = edit(&s, lot, |d| Ok(d.request_answer::<Search>(lot)?.row()));
     let mut seen = Vec::new();
     for step in 0..4 {
         match step {
@@ -187,7 +187,7 @@ fn a_warm_nested_reading_still_binds_the_rights_it_needed() {
     let before = home.memo_stats().unwrap().hits;
     price(&pin);
     assert!(home.memo_stats().unwrap().hits > before);
-    let row = edit(&s, lot, |d| Ok(d.ask::<Offer>(lot)?.row()));
+    let row = edit(&s, lot, |d| Ok(d.request_answer::<Offer>(lot)?.row()));
     assert!(matches!(
         s.pin().unwrap().standing(row).unwrap(),
         Some(Standing::Current(quote)) if *quote.value() == 14
@@ -202,9 +202,9 @@ fn a_grandchild_that_changed_back_retires_the_original_offer_after_recovery() {
     let disk = RamDisk::new();
     let (home, s, lot) = world(&disk);
     let who = s.principal();
-    let row = edit(&s, lot, |d| Ok(d.ask::<Offer>(lot)?.row()));
+    let row = edit(&s, lot, |d| Ok(d.request_answer::<Offer>(lot)?.row()));
     let before = s.pin().unwrap().commit();
-    let result = s.act::<Edit, _>(Run::Fresh, lot.id(), None, |d| {
+    let result = s.act(Run::fresh(lot, Edit {}), |d, _| {
         assert_eq!(d.rely_on(row)?, 14);
         d.set(lot, Property::SIZE, 9)
     });
@@ -234,7 +234,7 @@ fn a_merged_offer_keeps_the_history_of_its_grandchild_on_the_source() {
         let branches = s.branches();
         let source = branches.create("source").unwrap();
         branches.switch(source).unwrap();
-        let row = edit(&s, lot, |d| Ok(d.ask::<Offer>(lot)?.row()));
+        let row = edit(&s, lot, |d| Ok(d.request_answer::<Offer>(lot)?.row()));
         if changes_back {
             for size in [8, 7] {
                 edit(&s, lot, |d| d.set(lot, Property::SIZE, size));

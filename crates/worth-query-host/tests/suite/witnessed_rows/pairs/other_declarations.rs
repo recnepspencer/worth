@@ -5,15 +5,15 @@ use crate::suite::fixture::{config, principal, EDITOR};
 use worth_query_decl::*;
 use worth_query_host::{Error, Home, RamDisk, RamMedia, Run};
 
-#[derive(WorthSchema)]
-#[worth(entity = "stack.block")]
+#[derive(WorthEntity)]
+#[worth(name = "stack.block")]
 pub struct Block {
     pub area: SpatialBox<3>,
     pub load: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "stack.block")]
+#[derive(WorthEntity)]
+#[worth(name = "stack.block")]
 pub struct OtherBlock {
     pub area: SpatialBox<3>,
     pub load: u64,
@@ -21,11 +21,11 @@ pub struct OtherBlock {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "stack.areas", on = Block, spatial(area))]
+#[worth(name = "stack.areas", on = Block, spatial(area))]
 pub struct Areas;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "stack.touch", key(left, right), witnessed_by(left, right))]
+#[worth(name = "stack.touch", key(left, right), witnessed_by(left, right))]
 pub struct Touch {
     pub left: EntityRef<Block>,
     pub right: EntityRef<Block>,
@@ -33,12 +33,12 @@ pub struct Touch {
 }
 
 #[derive(WorthPairProducer)]
-#[worth(pairs = "stack.find", left = Areas, right = Areas, row = Touch, pad = 0.0,
+#[worth(name = "stack.find", left = Areas, right = Areas, row = Touch, pad = 0.0,
     reads(Block::LOAD, OtherBlock::LOAD))]
 pub struct Find;
 
 #[derive(WorthAction)]
-#[worth(action = "stack.edit", writes(Block))]
+#[worth(name = "stack.edit", writes(Block))]
 pub struct Edit {}
 
 worth_program! {
@@ -55,11 +55,11 @@ fn a_caught_read_through_another_declaration_settles_no_pair() {
             .produce_pairs::<Find>(move |reads, left, _| {
                 let load = if other {
                     let left = EntityRef::<OtherBlock>::new(left.id()).unwrap();
-                    let read = reads.field(left, OtherBlock::LOAD);
+                    let read = reads.read_field(left, OtherBlock::LOAD);
                     assert!(read.is_err());
                     read.unwrap_or(0)
                 } else {
-                    reads.field(left, Block::LOAD)?
+                    reads.read_field(left, Block::LOAD)?
                 };
                 Ok(Some(TouchOpen { load }))
             })
@@ -69,7 +69,7 @@ fn a_caught_read_through_another_declaration_settles_no_pair() {
         let who = principal(&home, "stacker", EDITOR);
         let session = home.session(who).unwrap();
         let before = session.pin().unwrap().commit();
-        let result = session.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        let result = session.act(Run::fresh(who, Edit {}), |d, _| {
             for x in [0.0, 0.5] {
                 d.insert(Block {
                     area: cube([x, 0.0, 0.0], 1.0),

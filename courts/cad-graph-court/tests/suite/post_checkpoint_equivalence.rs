@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use worth_query_decl::*;
 use worth_query_host::{
-    Ability, Acted, CursorKey, Disclosed, EntityId, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp, MAIN,
+    Acted, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia,
+    Run, Session, SnapshotRead, MAIN,
 };
 
 mod lean_vector;
@@ -23,8 +23,8 @@ const OWNER: &[Ability] = &[
     Ability::Delete,
 ];
 
-#[derive(WorthSchema)]
-#[worth(entity = "equiv.part")]
+#[derive(WorthEntity)]
+#[worth(name = "equiv.part")]
 pub struct EquivPart {
     pub area: SpatialBox<3>,
     pub load: i64,
@@ -35,15 +35,15 @@ pub struct EquivPart {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "equiv.quad", subject = EquivPart, output = i64, reads(EquivPart::LOAD))]
+#[worth(name = "equiv.quad", subject = EquivPart, output = i64, reads(EquivPart::LOAD))]
 pub struct QuadLoad;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "equiv.areas", on = EquivPart, spatial(area))]
+#[worth(name = "equiv.areas", on = EquivPart, spatial(area))]
 pub struct EquivAreas;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "equiv.clash", key(left, right), witnessed_by(left, right))]
+#[worth(name = "equiv.clash", key(left, right), witnessed_by(left, right))]
 pub struct EquivClash {
     pub left: EntityRef<EquivPart>,
     pub right: EntityRef<EquivPart>,
@@ -58,7 +58,7 @@ pub struct CheckClashDetail;
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "equiv.check_clash",
+    name = "equiv.check_clash",
     left = EquivAreas,
     right = EquivAreas,
     row = EquivClash,
@@ -68,27 +68,27 @@ pub struct CheckClashDetail;
 )]
 pub struct CheckClash;
 
-#[derive(WorthSchema)]
-#[worth(entity = "equiv.route")]
+#[derive(WorthEntity)]
+#[worth(name = "equiv.route")]
 pub struct EquivRoute {
     pub label: u64,
 }
 
 /// A ranked step of a route. No test here inserts one, so the footprint its
 /// producer declares is bound while it holds no layer.
-#[derive(WorthSchema)]
-#[worth(entity = "equiv.step", disclosed_with = EquivRoute)]
+#[derive(WorthEntity)]
+#[worth(name = "equiv.step", disclosed_with = EquivRoute)]
 pub struct EquivStep {
     pub route: EntityRef<EquivRoute>,
     pub position: u64,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "equiv.order", subject = EquivStep, output = u64, rank = EquivStep::POSITION, owner = EquivStep::ROUTE, reads(EquivStep::POSITION))]
+#[worth(name = "equiv.order", subject = EquivStep, output = u64, rank = EquivStep::POSITION, owner = EquivStep::ROUTE, reads(EquivStep::POSITION))]
 pub struct StepOrder;
 
 #[derive(WorthAction)]
-#[worth(action = "equiv.edit", writes(EquivPart))]
+#[worth(name = "equiv.edit", writes(EquivPart))]
 pub struct EquivEdit {}
 
 worth_program! {
@@ -120,26 +120,26 @@ fn open_equiv(
     .birth_key(super::paired_key());
     Home::<EquivProgram>::builder(RamMedia::new(disk), config)
         .footprint(EquivStep::POSITION, |at| Footprint::Keys(vec![at]))
-        .produce::<StepOrder>(|reads, id| Ok(reads.field(id, EquivStep::POSITION)?))
+        .produce::<StepOrder>(|reads, id| Ok(reads.read_field(id, EquivStep::POSITION)?))
         .produce::<QuadLoad>(move |reads, id| {
             quad_runs.lock().unwrap().push(id.id());
-            let load = reads.field(id, EquivPart::LOAD)?;
+            let load = reads.read_field(id, EquivPart::LOAD)?;
             Ok(load * 4)
         })
         .produce_pairs_with_detail::<CheckClash>(
             move |reads, left, right| {
                 pair_runs.lock().unwrap().push((left.id(), right.id()));
-                let _ = reads.field(left, EquivPart::AREA)?;
-                let _ = reads.field(right, EquivPart::AREA)?;
-                let a = reads.field(left, EquivPart::LOAD)?;
-                let b = reads.field(right, EquivPart::LOAD)?;
+                let _ = reads.read_field(left, EquivPart::AREA)?;
+                let _ = reads.read_field(right, EquivPart::AREA)?;
+                let a = reads.read_field(left, EquivPart::LOAD)?;
+                let b = reads.read_field(right, EquivPart::LOAD)?;
                 Ok(Some(EquivClashOpen {
                     combined_load: a + b,
                 }))
             },
             move |reads, left, right, open| {
-                let a = reads.field(left, EquivPart::COST)?;
-                let b = reads.field(right, EquivPart::COST)?;
+                let a = reads.read_field(left, EquivPart::COST)?;
+                let b = reads.read_field(right, EquivPart::COST)?;
                 Ok(open.combined_load + a + b)
             },
         )
@@ -154,8 +154,10 @@ fn grant_user(
     abilities: &[Ability],
     scopes: &[ScopeKey],
 ) -> (EntityId, Session<EquivProgram>) {
-    let gov = home.governance();
-    let who = gov.register_principal(label.as_bytes()).unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(label.as_bytes(), true))
+        .unwrap()
+        .0;
     let mut branch_rights = abilities.to_vec();
     branch_rights.push(Ability::Enter);
     if abilities.contains(&Ability::Read) {
@@ -164,22 +166,26 @@ fn grant_user(
     if abilities.contains(&Ability::Write) {
         branch_rights.push(Ability::Commit);
     }
-    let bid = gov.grant_id(format!("{label}@main").as_bytes());
-    gov.grant(&Grant::allow(
-        bid,
-        who,
-        Rights::of(&branch_rights),
-        GrantTarget::Branch(MAIN),
-    ))
+    let bid = worth_query_host::grant_named(format!("{label}@main").as_bytes());
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            bid,
+            who,
+            Rights::of(&branch_rights),
+            GrantTarget::Branch(MAIN),
+        ))
+    })
     .unwrap();
     for (idx, &scope) in scopes.iter().enumerate() {
-        let sid = gov.grant_id(format!("{label}@scope{idx}").as_bytes());
-        gov.grant(&Grant::allow(
-            sid,
-            who,
-            Rights::of(abilities),
-            GrantTarget::Scope(scope),
-        ))
+        let sid = worth_query_host::grant_named(format!("{label}@scope{idx}").as_bytes());
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                sid,
+                who,
+                Rights::of(abilities),
+                GrantTarget::Scope(scope),
+            ))
+        })
         .unwrap();
     }
     (who, home.session(who).unwrap())
@@ -204,7 +210,7 @@ fn snapshot_state(
     let mut pairs = BTreeMap::new();
     for &id in ids {
         let row = pin.view(id).unwrap();
-        let quad = pin.produced::<QuadLoad>(id).unwrap().unwrap();
+        let quad = pin.output::<QuadLoad>(id).unwrap().unwrap();
         scalars.push((row.doubled, quad));
         for clash in pin.pairs_of::<CheckClash>(id).unwrap().complete().unwrap() {
             let left = present(clash.value(EquivClash::LEFT).unwrap()).id();
@@ -235,7 +241,7 @@ fn warm_and_post_checkpoint_commits_match_across_five_hundred_derived_nodes_regi
     // 250 entities * 2 derived producers (`doubled` + `QuadLoad`) = 500 derived nodes,
     // plus overlapping spatial boxes creating region reads and settled pairs.
     let seed = |sess: &Session<EquivProgram>| -> Vec<EntityRef<EquivPart>> {
-        sess.act::<EquivEdit, _>(Run::Fresh, sess.principal(), None, |d| {
+        sess.act(Run::fresh(sess.principal(), EquivEdit {}), |d, _| {
             let mut ids = Vec::with_capacity(250);
             for i in 0..250usize {
                 let scope = if i % 2 == 0 { SCOPE_A } else { SCOPE_B };
@@ -286,7 +292,7 @@ fn warm_and_post_checkpoint_commits_match_across_five_hundred_derived_nodes_regi
     cold_pair.lock().unwrap().clear();
 
     let mutate = |sess: &Session<EquivProgram>, ids: &[EntityRef<EquivPart>]| {
-        sess.act::<EquivEdit, _>(Run::Fresh, sess.principal(), None, |d| {
+        sess.act(Run::fresh(sess.principal(), EquivEdit {}), |d, _| {
             d.set(ids[0], EquivPart::LOAD, 777)?;
             d.set(ids[30], EquivPart::AREA, box_at(10.0, 0.0, 0.0, 1.0))?;
             d.set(ids[199], EquivPart::LOAD, 999)?;
@@ -341,11 +347,13 @@ fn warm_and_post_checkpoint_commits_match_across_five_hundred_derived_nodes_regi
         .settlement_stats::<QuadLoad>(None)
         .unwrap();
     assert_eq!(
-        warm_after.footprint_directory_scans - warm_before.footprint_directory_scans,
+        warm_after.settlement.footprint_directory_scans
+            - warm_before.settlement.footprint_directory_scans,
         0
     );
     assert_eq!(
-        cold_after.footprint_directory_scans - cold_before.footprint_directory_scans,
+        cold_after.settlement.footprint_directory_scans
+            - cold_before.settlement.footprint_directory_scans,
         0
     );
 }

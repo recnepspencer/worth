@@ -4,12 +4,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_query_decl::WitnessedProducer;
+use worth_query_decl::lowering::WitnessedProducer;
 use worth_relational::{PageRoutes, ReadView, WatchFootprint};
 use worth_value::{decode_admitted, DecodeBudget, Value};
 
-use crate::schema::{End, Lowered, Settling, UndecidedReason};
 use crate::Error;
+use worth_query_settle::{End, Lowered, Settling, UndecidedReason};
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 // v2-guard: plain-data
@@ -51,7 +51,7 @@ fn undecided(view: &ReadView, by: &Settling, row: EntityId) -> Result<Option<Gap
         return Err(corrupt());
     };
     Ok(Some(Gap {
-        producer: by.producer,
+        producer: by.producer(),
         key: key.as_bytes().to_vec(),
         reason: decode_admitted(reason.as_bytes(), DecodeBudget::STORED).map_err(|_| corrupt())?,
     }))
@@ -144,18 +144,18 @@ impl Search<'_> {
         let value = Value::Entity(key);
         for row in self.view.ordered(by.gap(side), 0, value.clone()..=value)? {
             if self.names(by, row, asked)? {
-                self.follow(by.table, row)?;
+                self.follow(by.table(), row)?;
             }
         }
         for (&side, &key) in &asked.sides {
-            if let Some(own) = by.ends.get(side) {
-                self.follow(own.table, key)?;
+            if let Some(own) = by.ends().get(side) {
+                self.follow(own.table(), key)?;
             }
         }
         // With one end known, the other may be any row it meets.
-        let mut unknown = (0..by.ends.len()).filter(|side| !asked.sides.contains_key(side));
-        let other = unknown.next().and_then(|side| by.ends.get(side));
-        if let (Some(own), Some(other)) = (by.ends.get(side), other) {
+        let mut unknown = (0..by.ends().len()).filter(|side| !asked.sides.contains_key(side));
+        let other = unknown.next().and_then(|side| by.ends().get(side));
+        if let (Some(own), Some(other)) = (by.ends().get(side), other) {
             self.partners(own, key, other)?;
         }
         Ok(())
@@ -164,7 +164,7 @@ impl Search<'_> {
     /// Whether `row` stands where every side asked for says.
     fn names(&mut self, by: &Settling, row: EntityId, asked: &Asked) -> Result<bool, Error> {
         for (&side, &key) in &asked.sides {
-            let field = *by.sides.get(side).ok_or_else(corrupt)?;
+            let field = *by.sides().get(side).ok_or_else(corrupt)?;
             if self.entity(row, field)? != Some(key) {
                 return Ok(false);
             }
@@ -177,7 +177,7 @@ impl Search<'_> {
     /// it is undecided.
     fn partners(&mut self, own: &End, key: EntityId, other: &End) -> Result<(), Error> {
         let mut sides = BTreeMap::new();
-        for (&(field, _), &(_, side)) in own.keys.iter().zip(&other.keys) {
+        for (&(field, _), &(_, side)) in own.keys().iter().zip(other.keys()) {
             let (Some(side), Some(shared)) = (side, self.entity(key, field)?) else {
                 return Ok(());
             };
@@ -187,7 +187,7 @@ impl Search<'_> {
             }
         }
         if !sides.is_empty() {
-            let table = other.table;
+            let table = other.table();
             self.asked.push(Asked { table, sides });
         }
         Ok(())
@@ -208,11 +208,11 @@ impl Search<'_> {
             let Some(gap) = undecided(self.view, by, row)? else {
                 continue;
             };
-            for (&side, end) in by.sides.iter().zip(&by.ends) {
-                rows.extend(self.entity(row, side)?.map(|input| (end.table, input)));
+            for (&side, end) in by.sides().iter().zip(by.ends()) {
+                rows.extend(self.entity(row, side)?.map(|input| (end.table(), input)));
             }
             if gap.reason == UndecidedReason::Ancestor
-                && let Some(&root) = by.sides.first()
+                && let Some(&root) = by.sides().first()
                 && let Some(root) = self.entity(row, root)?
             {
                 let below = self.below.entry((table, root)).or_default();
@@ -255,11 +255,11 @@ pub(super) fn watched(
             continue;
         };
         watch = watch.with(table, by.status());
-        for end in &by.ends {
-            for &(key, _) in &end.keys {
-                watch = watch.with(end.table, key);
+        for end in by.ends() {
+            for &(key, _) in end.keys() {
+                watch = watch.with(end.table(), key);
             }
-            tables.push(end.table);
+            tables.push(end.table());
         }
     }
     watch

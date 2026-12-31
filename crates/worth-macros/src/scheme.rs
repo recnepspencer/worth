@@ -9,7 +9,7 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::{named_fields, persisted};
 
-const KEYS: &str = "scheme, version, entity, role, split(..)";
+const KEYS: &str = "name, version, entity, role, split(..)";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -19,7 +19,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             "a naming scheme is a unit struct; its names belong to the rows it names",
         ));
     }
-    let name = attrs.name("scheme", "acme.parts")?;
+    let name = attrs.name("acme.parts")?;
     let version = attrs.version()?;
     let target = attrs
         .take("entity")?
@@ -35,7 +35,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             )),
         };
     let mut decl = quote! {
-        ::worth_query_decl::NamingSchemeDecl::new::<#role>(#name, #version, <#target as ::worth_query_decl::WorthRow>::ROW_NAME)
+        ::worth_query_decl::lowering::NamingSchemeDecl::new::<#role>(#name, #version, <#target as ::worth_query_decl::WorthRow>::ROW_NAME)
     };
     let mut checks = Vec::new();
     let mut associations = Vec::new();
@@ -60,14 +60,14 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             }
             let discriminator = rule.path()?;
             splits.push(quote! {
-                ::worth_query_decl::SplitRule::new(
+                ::worth_query_decl::lowering::SplitRule::new(
                     <#role>::#variant.role_tag(),
                     <#discriminator as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT,
                 )
             });
             if types.insert(quote!(#discriminator).to_string()) {
                 associations.push(
-                    quote!(impl ::worth_query_decl::SplitsWith<#discriminator> for #ident {}),
+                    quote!(impl ::worth_query_decl::lowering::SplitsWith<#discriminator> for #ident {}),
                 );
                 checks.push(quote!(splits::<#discriminator>();));
             }
@@ -87,7 +87,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         impl ::worth_query_decl::WorthNamingScheme for #ident {
             type Target = #target;
             type Role = #role;
-            const SCHEME: ::worth_query_decl::NamingSchemeDecl = #decl;
+            const SCHEME: ::worth_query_decl::lowering::NamingSchemeDecl = #decl;
         }
         #checks
         #(#associations)*
@@ -103,8 +103,8 @@ pub(crate) fn gate(input: DeriveInput) -> Result<TokenStream> {
             "a reference gate is a unit struct",
         ));
     }
-    let name = attrs.name("gate", "release.references")?;
-    attrs.finish("gate")?;
+    let name = attrs.name("release.references")?;
+    attrs.finish("name")?;
     Ok(quote! {
         impl ::worth_query_decl::WorthReferenceGate for #ident {
             const NAME: &'static str = #name;

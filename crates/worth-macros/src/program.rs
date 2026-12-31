@@ -1,10 +1,9 @@
 //! Program and part declarations share the same lists and membership proof.
 
-use proc_macro2::{Span, TokenStream, TokenTree};
+use proc_macro2::{Span, TokenStream};
 use quote::quote;
-use syn::parse::{Parse, ParseStream, Parser};
-use syn::punctuated::Punctuated;
-use syn::{bracketed, Error, Ident, LitInt, LitStr, Result, Token, Type, Visibility};
+use syn::parse::{ParseStream, Parser};
+use syn::{Error, Ident, Result, Type};
 
 const LISTS: [&str; 21] = [
     "settled",
@@ -34,7 +33,7 @@ const LISTS: [&str; 21] = [
 const UNLISTED: [&str; 4] = ["abilities", "branches", "policies", "topological_ranks"];
 
 /// How many entries each level of the type-level list holds, as
-/// `worth_query_decl::Place` counts them.
+/// `worth_query_decl::__macro::Place` counts them.
 const WIDTH: usize = 16;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -52,165 +51,8 @@ impl Kind {
     }
 }
 
-enum Rule {
-    Rows(Type),
-    Floor(Type, LitStr),
-}
-
-impl Parse for Rule {
-    fn parse(input: ParseStream<'_>) -> Result<Self> {
-        if input.peek(Ident)
-            && input.peek2(syn::token::Paren)
-            && input.fork().parse::<Ident>()? == "nonnegative"
-        {
-            input.parse::<Ident>()?;
-            let args;
-            syn::parenthesized!(args in input);
-            let index = args.parse()?;
-            args.parse::<Token![,]>()?;
-            let name = args.parse()?;
-            if !args.is_empty() {
-                return Err(args.error("expected nonnegative(Index, \"rule.name\")"));
-            }
-            Ok(Self::Floor(index, name))
-        } else {
-            input.parse().map(Self::Rows)
-        }
-    }
-}
-
-struct Program {
-    rules: Vec<Rule>,
-    topological_ranks: TokenStream,
-    vis: Visibility,
-    ident: Ident,
-    name: Option<LitStr>,
-    version: Option<LitInt>,
-    lists: Vec<(Ident, Vec<Type>)>,
-    authorization: Option<TokenStream>,
-    /// The program this one is the public face of.
-    face_of: Option<Type>,
-    span: Span,
-}
-
-impl Program {
-    fn parse(input: ParseStream<'_>, kind: Kind) -> Result<Self> {
-        let span = input.span();
-        let vis = input.parse()?;
-        input.parse::<Token![struct]>()?;
-        let ident = input.parse()?;
-        input.parse::<Token![;]>()?;
-        let mut program = Self {
-            rules: Vec::new(),
-            topological_ranks: TokenStream::new(),
-            vis,
-            ident,
-            name: None,
-            version: None,
-            lists: Vec::new(),
-            authorization: None,
-            face_of: None,
-            span,
-        };
-        while !input.is_empty() {
-            let key: Ident = input.parse()?;
-            input.parse::<Token![:]>()?;
-            let repeated = || Error::new(key.span(), format!("`{key}` is given twice"));
-            let name = key.to_string();
-            let list = LISTS.contains(&name.as_str()) || name == kind.imports();
-            if kind == Kind::Part && !list {
-                return Err(Error::new(
-                    key.span(),
-                    format!(
-                        "unknown key `{key}`; worth_part! accepts uses, {}",
-                        LISTS.join(", ")
-                    ),
-                ));
-            }
-            match name.as_str() {
-                "name" if program.name.is_none() => program.name = Some(input.parse()?),
-                "version" if program.version.is_none() => program.version = Some(input.parse()?),
-                "authorization" if program.authorization.is_none() => {
-                    program.authorization = Some(expression(input)?)
-                }
-                "face_of" if program.face_of.is_none() => program.face_of = Some(input.parse()?),
-                "name" | "version" | "authorization" | "face_of" => return Err(repeated()),
-                _ if list => {
-                    if program.lists.iter().any(|(seen, _)| *seen == key) {
-                        return Err(repeated());
-                    }
-                    let content;
-                    bracketed!(content in input);
-                    let types = if key == "topological_ranks" {
-                        program.topological_ranks = content.parse()?;
-                        Vec::new()
-                    } else if key == "rules" {
-                        program.rules = Punctuated::<Rule, Token![,]>::parse_terminated(&content)?
-                            .into_iter()
-                            .collect();
-                        program
-                            .rules
-                            .iter()
-                            .filter_map(|rule| match rule {
-                                Rule::Rows(ty) => Some(ty.clone()),
-                                Rule::Floor(..) => None,
-                            })
-                            .collect()
-                    } else {
-                        Punctuated::<Type, Token![,]>::parse_terminated(&content)?
-                            .into_iter()
-                            .collect()
-                    };
-                    program.lists.push((key, types));
-                }
-                _ => {
-                    return Err(Error::new(
-                        key.span(),
-                        format!("unknown key `{key}`; worth_program! accepts name, version, face_of, parts, {}, authorization", LISTS.join(", ")),
-                    ));
-                }
-            }
-            if !input.is_empty() {
-                input.parse::<Token![,]>()?;
-            }
-        }
-        program.check_face()?;
-        Ok(program)
-    }
-}
-
-impl Program {
-    /// A face repeats nothing the program behind it states for both.
-    fn check_face(&self) -> Result<()> {
-        let floor = |rule: &Rule| matches!(rule, Rule::Floor(..));
-        let states_more = self.name.is_some()
-            || self.version.is_some()
-            || self.authorization.is_some()
-            || self.rules.iter().any(floor)
-            || self.lists.iter().any(|(key, _)| key == "parts")
-            || (self.lists.iter()).any(|(key, _)| UNLISTED.iter().any(|list| key == list));
-        match &self.face_of {
-            Some(whole) if states_more => Err(Error::new_spanned(
-                whole,
-                "a `face_of` program only lists types the program behind it declares; that program states everything else",
-            )),
-            _ => Ok(()),
-        }
-    }
-}
-
-/// The tokens up to the next top-level comma: the authorization expression.
-fn expression(input: ParseStream<'_>) -> Result<TokenStream> {
-    let mut tokens = TokenStream::new();
-    while !input.is_empty() && !input.peek(Token![,]) {
-        tokens.extend([input.parse::<TokenTree>()?]);
-    }
-    if tokens.is_empty() {
-        return Err(input.error("`authorization:` needs an expression"));
-    }
-    Ok(tokens)
-}
-
+mod parse;
+use parse::{Program, Rule};
 /// `types` in tuples of [`WIDTH`], at least one, the last filled with `()`.
 fn sixteens(mut types: Vec<TokenStream>) -> Vec<TokenStream> {
     types.resize(types.len().max(1).next_multiple_of(WIDTH), quote!(()));
@@ -220,7 +62,7 @@ fn sixteens(mut types: Vec<TokenStream>) -> Vec<TokenStream> {
 /// The same bounded lookup locates declarations and scopes.
 pub(crate) fn position(at: usize) -> TokenStream {
     let (block, row, entry) = (at / WIDTH / WIDTH, at / WIDTH % WIDTH, at % WIDTH);
-    quote!(::worth_query_decl::Place<#block, #row, #entry>)
+    quote!(::worth_query_decl::__macro::Place<#block, #row, #entry>)
 }
 
 pub(crate) fn table(mut entries: Vec<TokenStream>, span: Span) -> Result<TokenStream> {
@@ -251,7 +93,7 @@ fn declarations(
     let declarations = declared.iter().enumerate().map(|(at, (marker, ty))| {
         let place = position(at);
         quote! {
-            impl #params ::worth_query_decl::ListedIn<#target, ::worth_query_decl::#marker> for #ty {
+            impl #params ::worth_query_decl::__macro::ListedIn<#target, ::worth_query_decl::#marker> for #ty {
                 type Part = #scope;
                 type At = #place;
             }
@@ -259,7 +101,7 @@ fn declarations(
     });
     let entries = declared
         .iter()
-        .map(|(marker, ty)| quote!(::worth_query_decl::Listing<::worth_query_decl::#marker, #ty>));
+        .map(|(marker, ty)| quote!(::worth_query_decl::__macro::Listing<::worth_query_decl::#marker, #ty>));
     Ok((quote!(#(#declarations)*), table(entries.collect(), span)?))
 }
 
@@ -267,16 +109,16 @@ fn members(scope: &Ident, imports: &[Type], span: Span) -> Result<(TokenStream, 
     let members = imports.iter().enumerate().map(|(at, part)| {
         let place = position(at + 1);
         quote! {
-            impl ::worth_query_decl::PartAt<#part> for #scope {
+            impl ::worth_query_decl::__macro::PartAt<#part> for #scope {
                 type At = #place;
             }
         }
     });
-    let members_list: Vec<_> = std::iter::once(quote!(::worth_query_decl::Member<#scope>))
+    let members_list: Vec<_> = std::iter::once(quote!(::worth_query_decl::__macro::Member<#scope>))
         .chain(
             imports
                 .iter()
-                .map(|part| quote!(::worth_query_decl::Member<#part>)),
+                .map(|part| quote!(::worth_query_decl::__macro::Member<#part>)),
         )
         .collect();
     // Flat programs and parts with one dependency need no padding.
@@ -305,9 +147,9 @@ fn flatten(parts: &[Type]) -> TokenStream {
         let field = Ident::new(name, Span::call_site());
         quote! {
             #field: {
-                const N: usize = OWN.#field.len() #(+ <#parts as ::worth_query_decl::ProgramScope>::OWN.#field.len())*;
-                match &const { ::worth_query_decl::ProgramParts::concat::<_, N>(&[
-                    #(<#parts as ::worth_query_decl::ProgramScope>::OWN.#field,)* OWN.#field,
+                const N: usize = OWN.#field.len() #(+ <#parts as ::worth_query_decl::lowering::ProgramScope>::OWN.#field.len())*;
+                match &const { ::worth_query_decl::lowering::ProgramParts::concat::<_, N>(&[
+                    #(<#parts as ::worth_query_decl::lowering::ProgramScope>::OWN.#field,)* OWN.#field,
                 ]) } {
                     ::core::option::Option::Some(items) => items,
                     ::core::option::Option::None => &[],
@@ -315,7 +157,7 @@ fn flatten(parts: &[Type]) -> TokenStream {
             }
         }
     });
-    quote!(::worth_query_decl::ProgramParts { #(#fields),* })
+    quote!(::worth_query_decl::lowering::ProgramParts { #(#fields),* })
 }
 
 pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<TokenStream> {
@@ -350,6 +192,7 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
     let actions = list("actions");
     let queries = list("queries");
     let producers = list("producers");
+    let recipes = list("recipes");
     let reductions = list("reductions");
     let indexes = list("indexes");
     let rules = list("rules");
@@ -373,6 +216,7 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
         ("Action", actions),
         ("Query", queries),
         ("Producer", producers),
+        ("Producer", recipes),
         ("Index", indexes),
         ("Reduction", reductions),
         ("Rule", rules),
@@ -388,25 +232,55 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
     .collect();
     let (places, listed) = declarations(&ident, kind, &declared, span)?;
     let (locations, parts) = members(&ident, imports, span)?;
+    let placements = lists.iter().flat_map(|(key, types)| {
+        let expected = syn::LitByteStr::new(key.to_string().as_bytes(), key.span());
+        types.iter().map(move |ty| {
+            use syn::spanned::Spanned;
+            let at = ty.span().resolved_at(Span::call_site());
+            let check = quote::quote_spanned! {at=>
+                ::core::assert!(::core::matches!(list.as_bytes(), #expected), "{}", hint);
+            };
+            quote! {
+                const _: () = {
+                    use ::worth_query_decl::__macro::Unmarked as _;
+                    if let ::core::option::Option::Some((list, hint)) =
+                        ::worth_query_decl::__macro::Placement::<#ty>::HINT
+                    {
+                        #check
+                    }
+                };
+            }
+        })
+    });
+    let locations = quote! {
+        #locations
+        #(#placements)*
+        const _: () = {
+            const fn producer<T: ::worth_query_decl::SettledProducer>() {}
+            const fn recipe<T: ::worth_query_decl::WorthRecipe>() {}
+            #(producer::<#producers>();)*
+            #(recipe::<#recipes>();)*
+        };
+    };
     if let Some(behind) = face_of {
         let whole = quote!(<#behind as ::worth_query_decl::WorthProgram>);
         return Ok(quote! {
             #places
             #locations
             #vis struct #ident;
-            impl ::worth_query_decl::ProgramScope for #ident {
-                type Kind = ::worth_query_decl::ScopeKind<true>;
-                const OWN: ::worth_query_decl::ProgramParts = #whole::PARTS;
-                fn register_reductions<V: ::worth_query_decl::ReductionRegistry>(registry:&mut V) {
-                    <#behind as ::worth_query_decl::ProgramScope>::register_reductions(registry);
+            impl ::worth_query_decl::lowering::ProgramScope for #ident {
+                type Kind = ::worth_query_decl::__macro::ScopeKind<true>;
+                const OWN: ::worth_query_decl::lowering::ProgramParts = #whole::PARTS;
+                fn register_reductions<V: ::worth_query_decl::lowering::ReductionRegistry>(registry:&mut V) {
+                    <#behind as ::worth_query_decl::lowering::ProgramScope>::register_reductions(registry);
                 }
-                fn register_folds<V: ::worth_query_decl::FoldRegistry>(registry:&mut V) {
-                    <#behind as ::worth_query_decl::ProgramScope>::register_folds(registry);
+                fn register_folds<V: ::worth_query_decl::lowering::FoldRegistry>(registry:&mut V) {
+                    <#behind as ::worth_query_decl::lowering::ProgramScope>::register_folds(registry);
                 }
                 type Declared = #listed;
                 type Parts = #parts;
             }
-            impl ::worth_query_decl::FaceOf<::worth_query_decl::Behind<#behind>> for #ident {}
+            impl ::worth_query_decl::lowering::FaceOf<::worth_query_decl::lowering::Behind<#behind>> for #ident {}
             impl ::worth_query_decl::WorthProgram for #ident {
                 const NAME: &'static str = #whole::NAME;
                 const VERSION: u16 = #whole::VERSION;
@@ -430,18 +304,18 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
         #places
         #locations
         #vis struct #ident;
-        impl ::worth_query_decl::ProgramScope for #ident {
-            type Kind = ::worth_query_decl::ScopeKind<#whole>;
-            fn register_reductions<V: ::worth_query_decl::ReductionRegistry>(registry:&mut V) {
-                #(<#included as ::worth_query_decl::ProgramScope>::register_reductions(registry);)*
+        impl ::worth_query_decl::lowering::ProgramScope for #ident {
+            type Kind = ::worth_query_decl::__macro::ScopeKind<#whole>;
+            fn register_reductions<V: ::worth_query_decl::lowering::ReductionRegistry>(registry:&mut V) {
+                #(<#included as ::worth_query_decl::lowering::ProgramScope>::register_reductions(registry);)*
                 #(registry.register::<#reductions>();)*
             }
-            fn register_folds<V: ::worth_query_decl::FoldRegistry>(registry:&mut V) {
-                #(<#included as ::worth_query_decl::ProgramScope>::register_folds(registry);)*
+            fn register_folds<V: ::worth_query_decl::lowering::FoldRegistry>(registry:&mut V) {
+                #(<#included as ::worth_query_decl::lowering::ProgramScope>::register_folds(registry);)*
                 #(registry.register::<#folds>();)*
             }
-            const OWN: ::worth_query_decl::ProgramParts = ::worth_query_decl::ProgramParts::new()
-                .reductions(&[#(::worth_query_decl::ReductionDecl::of::<#reductions>()),*])
+            const OWN: ::worth_query_decl::lowering::ProgramParts = ::worth_query_decl::lowering::ProgramParts::new()
+                .reductions(&[#(::worth_query_decl::lowering::ReductionDecl::of::<#reductions>()),*])
                 .settled(&[#(<#settled as ::worth_query_decl::WorthSettledRow>::SETTLED),*])
                 .path_producers(&[#(<#path_producers as ::worth_query_decl::WorthPathProducer>::PATHS),*])
                 .pair_producers(&[#(<#pair_producers as ::worth_query_decl::WorthPairProducer>::PAIRS),*])
@@ -453,15 +327,15 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
                 .relations(&[#(<#relations as ::worth_query_decl::WorthRelation>::RELATION),*])
                 .actions(&[#(<#actions as ::worth_query_decl::WorthAction>::ACTION),*])
                 .queries(&[#(<#queries as ::worth_query_decl::WorthQuery>::QUERY),*])
-                .producers(&[#(<#producers as ::worth_query_decl::WorthProducer>::PRODUCER),*])
+                .producers(&[#(<#producers as ::worth_query_decl::WorthProducer>::PRODUCER,)* #(<#recipes as ::worth_query_decl::WorthProducer>::PRODUCER,)*])
                 .indexes(&[#(<#indexes as ::worth_query_decl::WorthIndex>::INDEX),*])
                 .rules(&[#(#entries),*])
                 .abilities(&[#(<#abilities as ::worth_query_decl::WorthAbilities>::ABILITIES),*])
                 .branches(&[#(<#branches as ::worth_query_decl::WorthBranch>::RULE),*])
                 .policies(&[#(<#policies as ::worth_query_decl::WorthBranchPolicy>::POLICY),*])
-                .observed(&[#(::worth_query_decl::ObservedChannelDecl::of::<#observed>()),*])
+                .observed(&[#(::worth_query_decl::lowering::ObservedChannelDecl::of::<#observed>()),*])
                 .naming(&[#(<#naming as ::worth_query_decl::WorthNamingScheme>::SCHEME),*])
-                .effects(&[#(::worth_query_decl::EffectDecl::of::<#effects>()),*]);
+                .effects(&[#(::worth_query_decl::lowering::EffectDecl::of::<#effects>()),*]);
             type Declared = #listed;
             type Parts = #parts;
         }
@@ -485,14 +359,14 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
     let flat = flatten(imports);
     Ok(quote! {
         #scope
-        const _: () = ::worth_query_decl::AbilitySetDecl::check_program(
+        const _: () = ::worth_query_decl::lowering::AbilitySetDecl::check_program(
             <#ident as ::worth_query_decl::WorthProgram>::PARTS.abilities,
         );
         impl ::worth_query_decl::WorthProgram for #ident {
             const NAME: &'static str = #name;
             const VERSION: u16 = #version;
-            const PARTS: ::worth_query_decl::ProgramParts = {
-                const OWN: ::worth_query_decl::ProgramParts = <#ident as ::worth_query_decl::ProgramScope>::OWN;
+            const PARTS: ::worth_query_decl::lowering::ProgramParts = {
+                const OWN: ::worth_query_decl::lowering::ProgramParts = <#ident as ::worth_query_decl::lowering::ProgramScope>::OWN;
                 #flat
             };
             fn authorization() -> ::worth_query_decl::BranchAuthorization {

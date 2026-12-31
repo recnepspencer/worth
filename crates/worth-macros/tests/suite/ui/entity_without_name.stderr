@@ -1,0 +1,5 @@
+error: add #[worth(name = "acme.account")]: the name is persisted, so it is explicit and survives Rust renames
+ --> tests/suite/ui/entity_without_name.rs:3:12
+  |
+3 | pub struct Order {
+  |            ^^^^^

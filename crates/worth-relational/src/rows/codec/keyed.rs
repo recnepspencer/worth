@@ -10,7 +10,7 @@ use crate::Error;
 use std::borrow::Cow;
 use worth_authz::SignedAction;
 use worth_id::{CommitId, EntityId};
-use worth_value::{InlineBytes, Timestamp, Value};
+use worth_value::{RawBytes, Timestamp, Value};
 
 /// A keyed run's receipt: who ran it, the digest it is bound to, when the caller first issued
 /// it, and the ledger ids of the effects its own commit enqueued — recorded as that commit is
@@ -30,19 +30,19 @@ impl KeyedReceiptRow {
     pub(crate) fn cell(self) -> StoredCell {
         let mut fields = vec![
             Value::Entity(self.principal),
-            Value::Bytes(InlineBytes::from_array(&self.bound)),
+            Value::Bytes(RawBytes::from_array(&self.bound)),
             Value::Timestamp(self.issued),
         ];
         if let Some((action, commit)) = self.signed {
             fields.extend([
                 Value::UInt(if commit.is_some() { 1 } else { 2 }),
-                Value::Bytes(InlineBytes::from_array(&action.digest)),
+                Value::Bytes(RawBytes::from_array(&action.digest)),
                 Value::Entity(action.subject),
                 Value::text(action.name),
                 Value::UInt(action.version.into()),
             ]);
             if let Some(id) = commit {
-                fields.push(Value::Bytes(InlineBytes::from_array(&id.to_bytes())));
+                fields.push(Value::Bytes(RawBytes::from_array(&id.to_bytes())));
             }
         } else {
             fields.push(Value::UInt(0));

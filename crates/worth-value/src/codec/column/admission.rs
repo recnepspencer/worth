@@ -4,7 +4,7 @@
 use std::marker::PhantomData;
 
 use super::{ColumnReader, ColumnWriter, DecodeBudget, WorthBinaryValue};
-use crate::{BlobRef, Error, InlineBytes};
+use crate::{BlobRef, Error, RawBytes};
 
 /// Column bytes known to hold a `T`. There is no conversion to or from
 /// [`super::KeyBytes`]: column and ordered-key encodings never mix.
@@ -107,7 +107,7 @@ pub fn encode_column<T: WorthBinaryValue>(value: &T) -> Result<ColumnBytes<T>, E
     out.put(&T::FINGERPRINT.wire_tag().to_le_bytes());
     // The column's own tag names the layout, so the top level is unframed.
     out.nested(value, false)?;
-    InlineBytes::admit_length(out.bytes.len())?;
+    RawBytes::admit_length(out.bytes.len())?;
     Ok(ColumnBytes {
         bytes: out.bytes,
         items: out.items,

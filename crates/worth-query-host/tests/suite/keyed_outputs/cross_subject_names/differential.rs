@@ -3,6 +3,7 @@
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_query_host::HistoryStep;
+use worth_query_host::SnapshotRead;
 
 const SHELVES: usize = 4;
 
@@ -191,7 +192,7 @@ impl Twins {
         let (at, gone) = (gone, gone.map(|shelf| now.shelves[shelf]));
         for (w, plans, gone) in [(&self.many, many, gone), (&self.one, one, None)] {
             let done =
-                w.s.act::<Arrange, _>(Run::Fresh, w.s.principal(), None, |d| {
+                w.s.act(Run::fresh(w.s.principal(), Arrange {}), |d, _| {
                     d.set(w.warehouse, Warehouse::REVISION, self.commits)?;
                     for (shelf, plan) in &plans {
                         d.set(*shelf, Shelf::PARCELS, text(plan))?;
@@ -260,7 +261,7 @@ impl Twins {
         match self.dice.roll(12) {
             0 | 1 if self.at > 0 => {
                 for w in [&self.many, &self.one] {
-                    w.s.history().undo(&w.s.branch_head().unwrap()).unwrap();
+                    w.s.undo(&w.s.branch_head().unwrap()).unwrap();
                 }
                 self.step_to(self.at - 1);
             }
@@ -268,13 +269,9 @@ impl Twins {
                 for w in [&self.many, &self.one] {
                     // The head may also start an older, abandoned line.
                     let line = w.s.branch().unwrap();
-                    let offers =
-                        w.s.history()
-                            .redo_choices(&w.s.branch_head().unwrap())
-                            .unwrap();
+                    let offers = w.s.redo_choices(&w.s.branch_head().unwrap()).unwrap();
                     let step =
-                        w.s.history()
-                            .redo_to(offers.iter().find(|o| o.line() == line).unwrap());
+                        w.s.redo_to(offers.iter().find(|o| o.line() == line).unwrap());
                     assert!(
                         matches!(step, Ok(HistoryStep::Moved { selected: true, .. })),
                         "{step:?}"

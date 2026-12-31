@@ -1,18 +1,18 @@
 error[E0308]: mismatched types
- --> tests/suite/ui/producer_helper_exceeds_set.rs:9:23
+ --> tests/suite/ui/producer_helper_exceeds_set.rs:9:28
   |
-9 |     reads.field(task, Task::COST)
-  |           -----       ^^^^^^^^^^ expected `1`, found `2`
+9 |     reads.read_field(task, Task::COST)
+  |           ----------       ^^^^^^^^^^ expected `1`, found `2`
   |           |
   |           arguments to this method are incorrect
   |
   = note: expected struct `FieldRef<Task, i64, 1>`
              found struct `FieldRef<Task, i64, 2>`
 note: method defined here
- --> src/produce/dispatch/fields.rs
+ --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/fields.rs
   |
-  |     pub fn field<E: JoinEnd, T: FieldType, const I: u16>(
-  |            ^^^^^
+  |     pub fn read_field<E: JoinEnd, T: FieldType, const I: u16>(
+  |            ^^^^^^^^^^
 
 error[E0277]: declare includes(_) on declared::Cost
   --> tests/suite/ui/producer_helper_exceeds_set.rs:19:32
@@ -20,29 +20,29 @@ error[E0277]: declare includes(_) on declared::Cost
 19 |     let _ = position(&mut cost.scoped(), task);
    |                                ^^^^^^ unsatisfied trait bound
    |
-help: the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<_, 15>>` is not implemented for `declared::Cost`
+help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<_, 15>>` is not implemented for `declared::Cost`
   --> tests/suite/ui/../compile_fences/declared.rs
    |
    | pub struct Cost;
    | ^^^^^^^^^^^^^^^
-help: `declared::Cost` implements trait `worth_query_decl::ReadAt<Slot>`
+help: `declared::Cost` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
   --> tests/suite/ui/../compile_fences/declared.rs
    |
    | #[derive(WorthProducer)]
    |          ^^^^^^^^^^^^^
    |          |
-   |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Task, 0, 2>>`
-   |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Task, 19>>`
-   = note: required for `declared::Cost` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<_, 15>>`
-   = note: required for `declared::Cost` to implement `worth_query_decl::Includes<_>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, 2>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
+   = note: required for `declared::Cost` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<_, 15>>`
+   = note: required for `declared::Cost` to implement `worth_query_decl::lowering::Includes<_>`
 note: required by a bound in `ProducerReads::<'_, C>::scoped`
-  --> src/produce/dispatch.rs
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch.rs
    |
    |     pub fn scoped<S: WorthReadSet>(&mut self) -> ProducerReads<'_, S>
    |            ------ required by a bound in this associated function
    |     where
-   |         C: d::Includes<S>,
-   |            ^^^^^^^^^^^^^^ required by this bound in `ProducerReads::<'_, C>::scoped`
+   |         C: d::lowering::Includes<S>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ProducerReads::<'_, C>::scoped`
    = note: this error originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0308]: mismatched types

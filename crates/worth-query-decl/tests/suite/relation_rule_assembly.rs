@@ -5,23 +5,24 @@
 //! twice.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, DisclosedField, EntityDecl, Error, FieldDecl,
-    Follow, GraphLaw, Openness, ProgramDecl, ProgramParts, RebacPolicy, RelationDecl, RowScope,
-    RuleDecl, Scope, ScopeRows, TableId, Value, Violation, Watch, WorthEntity, WorthInvariant,
-    WorthRelation, WorthRow, WorthRule, WorthSchema,
+    lowering::DisclosedField, lowering::FieldDecl, lowering::GraphLaw, lowering::Openness,
+    lowering::ProgramParts, lowering::RelationDecl, lowering::RowScope, worth_program,
+    BranchAuthorization, ChangedKey, EntityDecl, Error, Follow, ProgramDecl, RebacPolicy, RuleDecl,
+    Scope, ScopeRows, TableId, Value, Violation, Watch, WorthEntity, WorthInvariant, WorthRelation,
+    WorthRow, WorthRule,
 };
 
 use super::relation_rules::{BlockedBy, Milestone, PartOf, Task, TaskIntegrity};
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.ledger", scope = home)]
+#[derive(WorthEntity)]
+#[worth(name = "plan.ledger", scope = home)]
 pub struct Ledger {
     pub entries: u32,
 }
 
 /// A task is billed to a ledger every branch shares.
-#[derive(WorthSchema)]
-#[worth(relation = "plan.billed_to", from = Task, to = Ledger, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.billed_to", from = Task, to = Ledger, cross_context)]
 pub struct BilledTo;
 
 /// A relation whose declaration names other endpoints than its types.
@@ -68,8 +69,8 @@ impl WorthRow for MisplacedTask {
 }
 
 impl WorthEntity for MisplacedTask {
-    type Profile = worth_query_decl::Ordinary;
-    type Origin = worth_query_decl::Authored;
+    type Profile = worth_query_decl::lowering::Ordinary;
+    type Origin = worth_query_decl::lowering::Authored;
     const ENTITY: EntityDecl =
         EntityDecl::new("plan.task", TableId::new(9_999), 1, RowScope::Branch);
     type View = ();
@@ -81,15 +82,15 @@ impl WorthEntity for MisplacedTask {
 }
 
 /// `plan.milestone` in its own table but with its field named otherwise.
-#[derive(WorthSchema)]
-#[worth(entity = "plan.milestone")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.milestone")]
 pub struct RenamedMilestone {
     pub achieved: bool,
 }
 
 /// Tasks counting toward milestones laid out as `RenamedMilestone`.
-#[derive(WorthSchema)]
-#[worth(relation = "plan.counts_toward", from = Task, to = RenamedMilestone)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.counts_toward", from = Task, to = RenamedMilestone)]
 pub struct CountsToward;
 
 /// Tasks pointing at the misplaced task table.
@@ -137,24 +138,40 @@ macro_rules! following {
     };
 }
 
-following!(1, "plan.into_home", [Follow::targets::<BilledTo>()]);
+following!(
+    1,
+    "plan.into_home",
+    [worth_query_decl::FollowPath::targets::<BilledTo>().follow()]
+);
 following!(
     2,
     "plan.twice",
     [
-        Follow::targets::<BlockedBy>(),
-        Follow::targets::<BlockedBy>()
+        worth_query_decl::FollowPath::targets::<BlockedBy>().follow(),
+        worth_query_decl::FollowPath::targets::<BlockedBy>().follow()
     ]
 );
-following!(3, "plan.forged_rule", [Follow::targets::<Forged>()]);
-following!(5, "plan.misplaced_rule", [Follow::targets::<Misplaced>()]);
-following!(6, "plan.renamed_rule", [Follow::targets::<CountsToward>()]);
+following!(
+    3,
+    "plan.forged_rule",
+    [worth_query_decl::FollowPath::targets::<Forged>().follow()]
+);
+following!(
+    5,
+    "plan.misplaced_rule",
+    [worth_query_decl::FollowPath::targets::<Misplaced>().follow()]
+);
+following!(
+    6,
+    "plan.renamed_rule",
+    [worth_query_decl::FollowPath::targets::<CountsToward>().follow()]
+);
 following!(
     4,
     "plan.both_ways",
     [
-        Follow::targets::<BlockedBy>(),
-        Follow::sources::<BlockedBy>()
+        worth_query_decl::FollowPath::targets::<BlockedBy>().follow(),
+        worth_query_decl::FollowPath::sources::<BlockedBy>().follow()
     ]
 );
 

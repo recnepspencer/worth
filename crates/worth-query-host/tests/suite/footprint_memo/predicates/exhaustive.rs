@@ -147,9 +147,13 @@ fn translated_disclosure_denial_and_revoked_release_outrank_domain_refusals() {
     let revoked = watch.hold.during(
         || home.persist::<Appraise>(&pin, &Appraising::Found(visible)),
         || {
-            let g = home.governance();
-            g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"reader"))
-                .unwrap();
+            home.govern(|tx| {
+                tx.revoke(
+                    GrantTarget::Scope(SCOPE),
+                    worth_query_host::grant_named(b"reader"),
+                )
+            })
+            .unwrap();
         },
     );
     assert!(

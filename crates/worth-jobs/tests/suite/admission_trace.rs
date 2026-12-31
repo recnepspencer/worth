@@ -187,7 +187,7 @@ impl Bench {
             timeout: LEASE,
             max_attempts: 3,
         };
-        Ok(Solve::ask(&ana, quoted(&ana, quote)?, options)?.1)
+        Ok(Solve::ask(&w.jobs, &ana, quoted(&ana, quote)?, options)?.1)
     }
 
     fn landed(&self, branch: BranchId) -> Test<usize> {
@@ -311,7 +311,7 @@ impl Bench {
             Call::Undo => {
                 let shop = &self.inbox.shop;
                 let billing = shop.home.session(shop.people.billing)?;
-                billing.history().undo(&billing.branch_head()?)?;
+                billing.undo(&billing.branch_head()?)?;
                 ("undo", 0, "ok")
             }
             Call::Staged(call) => self.quarantine.call(call)?,
@@ -321,7 +321,7 @@ impl Bench {
     fn observe(&mut self, op: &str, slot: usize, done: &str) -> Test {
         let w = self.w()?;
         // The worker may have already reclaimed the orphan during a drain.
-        let storage = w.home.storage();
+        let storage = &w.home;
         storage.reclaim_within_budget(worth_query_host::ReclaimLimits::UNBOUNDED)?;
         let chunks = usize::try_from(storage.scrub_step(8)?.chunks_checked)?;
         let ticket = match chunks.checked_sub(self.kept) {

@@ -8,7 +8,7 @@ impl Release {
     }
     fn born(&self, writer: &Session<Program>) -> [EntityRef<Entry>; 2] {
         writer
-            .act::<Edit, _>(Run::Fresh, writer.principal(), None, |d| {
+            .act(Run::fresh(writer.principal(), Edit {}), |d, _| {
                 Ok([
                     d.insert(Entry { amount: 10 })?,
                     d.insert(Entry { amount: 20 })?,

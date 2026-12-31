@@ -1,7 +1,7 @@
 error[E0080]: evaluation panicked: the question must declare its subject in reads(...)
   --> tests/suite/ui/answer_subject.rs:15:10
    |
-15 | #[derive(WorthSchema)]
+15 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ evaluation of `<Appraisal as worth_query_decl::WorthEntity>::ENTITY` failed inside this call
    |
 note: inside `EntityDecl::__answers::<Price, Lot>`
@@ -20,15 +20,15 @@ note: inside `EntityDecl::__answers::<Price, Lot>`
 note: erroneous constant encountered
   --> tests/suite/ui/answer_subject.rs:15:10
    |
-15 | #[derive(WorthSchema)]
+15 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^
    |
-   = note: this note originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this note originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0080]: evaluation panicked: answers require a reusable fresh producer
   --> tests/suite/ui/answer_subject.rs:27:10
    |
-27 | #[derive(WorthSchema)]
+27 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ evaluation of `<Unsealed as worth_query_decl::WorthEntity>::ENTITY` failed inside this call
    |
 note: inside `EntityDecl::__answers::<Live, Lot>`
@@ -39,8 +39,7 @@ note: inside `EntityDecl::__answers::<Live, Lot>`
   ::: $WORKSPACE/crates/worth-query-decl/src/decl/entity.rs
    |
    | /         assert!(
-   | |             matches!(question.evaluation(), crate::Evaluation::Fresh)
-   | |                 && !question.requires_fresh_occurrence(),
+   | |             !question.requires_fresh_occurrence(),
    | |             "answers require a reusable fresh producer"
    | |         );
    | |_________- in this macro invocation
@@ -48,20 +47,20 @@ note: inside `EntityDecl::__answers::<Live, Lot>`
 note: erroneous constant encountered
   --> tests/suite/ui/answer_subject.rs:27:10
    |
-27 | #[derive(WorthSchema)]
+27 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^
    |
-   = note: this note originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this note originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0308]: mismatched types
   --> tests/suite/ui/answer_subject.rs:35:10
    |
-35 | #[derive(WorthSchema)]
+35 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ expected `PhantomData<EvidenceRef<Price>>`, found `PhantomData<EvidenceRef<Live>>`
    |
    = note: expected struct `PhantomData<EvidenceRef<Price>>`
               found struct `PhantomData<EvidenceRef<Live>>`
-   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Price as WorthRecipe>::Question == EntityRef<Tax>`
   --> tests/suite/ui/answer_subject.rs:37:12
@@ -70,16 +69,16 @@ error[E0271]: type mismatch resolving `<Price as WorthRecipe>::Question == Entit
    |            ^^^^^^^ type mismatch resolving `<Price as WorthRecipe>::Question == EntityRef<Tax>`
    |
 note: expected this to be `EntityRef<Tax>`
-  --> tests/suite/ui/answer_subject.rs:12:65
+  --> tests/suite/ui/answer_subject.rs:12:41
    |
-12 | #[worth(producer = "bank.price", evaluation = fresh, question = EntityRef<Lot>, output = u64, reads(Tax::RATE))]
-   |                                                                 ^^^^^^^^^^^^^^
+12 | #[worth(name = "bank.price", question = EntityRef<Lot>, output = u64, reads(Tax::RATE))]
+   |                                         ^^^^^^^^^^^^^^
    = note: expected struct `EntityRef<Tax>`
               found struct `EntityRef<Lot>`
    = note: required for `Swapped` to implement `WorthAnswer`
 note: required by a bound in `_::{closure#0}::typed`
   --> tests/suite/ui/answer_subject.rs:35:10
    |
-35 | #[derive(WorthSchema)]
+35 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ required by this bound in `typed`
-   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)

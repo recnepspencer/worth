@@ -8,26 +8,16 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use worth_home::EffectPin;
 use worth_home::{Dispatch, DriveReport, EffectDriver, Occurrence, Probe, Receipt};
-use worth_query_decl::{Action, Declares, Effect, WorthAction, WorthBinaryValue};
+use worth_query_decl::{Action, Declares, Effect, WorthAction, WorthEffect};
 use worth_relational::{
     DriverOutcome, EffectIntent, EffectPayload, EffectPosture, EffectRecord, Inbound,
     ReconcileOutcome,
 };
 
-use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes, TypeFingerprint};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes, TypeFingerprint};
 
-use crate::home::{Core, Home, HomeWorker, RunningHomeWorker, ScheduleRegistry};
+use crate::home::{Home, HomeWorker, RunningHomeWorker, ScheduleRegistry};
 use crate::{Draft, Error};
-
-/// An inline provider message. Declare the payload with `WorthBinaryValue`
-/// and list it in the `effects` of the program that sends it.
-/// Include an operation-specific identifier in the payload when identical
-/// messages must have distinct idempotency keys.
-// v2-guard: law-trait
-pub trait WorthEffect: WorthBinaryValue + 'static {
-    const DESTINATION: u64;
-    const OPERATION: u64;
-}
 
 impl<P, A> Draft<'_, P, A> {
     /// Send a typed message with fields resolved by this draft.
@@ -52,19 +42,6 @@ impl<P, A> Draft<'_, P, A> {
     {
         self.inner.send::<E>(message)
     }
-
-    /// Enqueue a typed inline message with an explicit per-effect send cap.
-    #[inline]
-    pub fn send_with_limit<E: WorthEffect>(
-        &mut self,
-        message: &E,
-        max_sends: u32,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Effect, E>,
-    {
-        self.inner.send_with_limit::<E>(message, max_sends)
-    }
 }
 
 impl crate::write::DraftCore<'_> {
@@ -81,21 +58,13 @@ impl crate::write::DraftCore<'_> {
         self.send_bounded(message, None, Vec::new())
     }
 
-    fn send_with_limit<E: WorthEffect>(
-        &mut self,
-        message: &E,
-        max_sends: u32,
-    ) -> Result<(), Error> {
-        self.send_bounded(message, Some(max_sends), Vec::new())
-    }
-
     fn send_bounded<E: WorthEffect>(
         &mut self,
         message: &E,
         max_sends: Option<u32>,
         inputs: Vec<crate::EffectInput>,
     ) -> Result<(), Error> {
-        let bytes = InlineBytes::try_new(encode_column(message)?.into_vec())?;
+        let bytes = RawBytes::try_new(encode_column(message)?.into_vec())?;
         self.send_effect(EffectIntent {
             destination: E::DESTINATION,
             operation: E::OPERATION,
@@ -120,7 +89,7 @@ impl<P: worth_query_decl::WorthProgram> crate::GovernanceTx<'_, P> {
     where
         P: Declares<Effect, E>,
     {
-        let bytes = InlineBytes::try_new(encode_column(message)?.into_vec())?;
+        let bytes = RawBytes::try_new(encode_column(message)?.into_vec())?;
         self.tx.enqueue_effect(EffectIntent {
             destination: E::DESTINATION,
             operation: E::OPERATION,
@@ -322,20 +291,7 @@ impl<P: worth_query_decl::WorthProgram> HomeWorkerBuilder<'static, P> {
     }
 }
 
-/// The home effect ledger.
-pub struct HomeEffectLedger<'h> {
-    core: &'h Core,
-}
-
 impl<P: worth_query_decl::WorthProgram> Home<P> {
-    /// The home effect ledger, for the home's trusted effect driver.
-    #[inline]
-    pub fn effects(&self) -> HomeEffectLedger<'_> {
-        HomeEffectLedger { core: &self.core }
-    }
-}
-
-impl HomeEffectLedger<'_> {
     /// Sends pending effects under durable claims and reconciles uncertain
     /// and orphaned claims by key, at most `limit` total per pass.
     pub fn drive_effects(
@@ -360,7 +316,7 @@ impl HomeEffectLedger<'_> {
     }
 
     /// Earliest authority-clock deadline across enabled lanes.
-    pub fn next_due(&self) -> Result<Option<crate::Timestamp>, Error> {
+    pub fn next_effect_due(&self) -> Result<Option<worth_query_decl::Timestamp>, Error> {
         self.core.require_open()?;
         Ok(self.core.rel.next_due()?)
     }
@@ -381,7 +337,7 @@ impl HomeEffectLedger<'_> {
 
     /// Authenticate the provider reply before submitting the pin
     /// captured from Dispatch or Probe before I/O.
-    pub fn report(
+    pub fn report_effect(
         &self,
         pin: EffectPin,
         outcome: ReconcileOutcome,

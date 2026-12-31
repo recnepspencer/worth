@@ -4,7 +4,8 @@ use super::{
     records::{key, Family, RETIRED_KEY},
 };
 use crate::{Error, KeyId};
-use worth_query_host::{IsolatedHome, PrincipalId};
+use worth_query_decl::EntityId;
+use worth_query_host::IsolatedHome;
 
 /// An identity home restored to an earlier point, read without changing
 /// it. A restore that applies later revocations
@@ -19,7 +20,7 @@ impl<'a> RestoredIdentity<'a> {
     /// Reads `restored` as `reader`: the
     /// [`service_principal`](super::IdentityHome::service_principal) of the
     /// home it was restored from.
-    pub fn new(restored: &'a IsolatedHome<Identity>, reader: PrincipalId) -> Self {
+    pub fn new(restored: &'a IsolatedHome<Identity>, reader: EntityId) -> Self {
         Self {
             ledger: Restored(restored, reader),
         }

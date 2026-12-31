@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Plant one violation per v2_guard rule in a scratch copy and require each to be reported.
 
-Usage: python3 -B tools/v2_guard_selftest.py [--check-anchors | --ownership | --workers | --edge | --cycles | --shard INDEX COUNT]
+Usage: python3 -B tools/v2_guard_selftest.py [--check-anchors | --ownership | --workers | --settlement | --edge | --cycles | --shard INDEX COUNT]
 
 `--check-anchors` only checks, in the checkout and without running the guard,
 that every file a case edits exists and still holds the text the case plants at.
@@ -36,7 +36,33 @@ edge_cases = [
  for crate, dep in [("worth-id", "tokio"), *(("worth-devtools", d) for d in ("mio", "httparse", "rustls")), ("worth-id","aws-lc-rs"), ("worth-id","rustls"), *((c, d) for c in ("worth-http", "worth-sso", "worth-jobs") for d in ("axum", "tower", "multer", "ring", "hyper", "tokio"))]
 ] + [("transitive runtime", "Cargo.lock", 'name = "worth-id"\nversion = "0.1.0"\ndependencies = [',
       'name = "worth-id"\nversion = "0.1.0"\ndependencies = [\n "rustls",', "aws-lc-rs is forbidden")]
-cases = edge_cases + [
+settlement_cases = [
+    (f"settlement {kind}", "crates/worth-query-settle/Cargo.toml", "[lints]",
+     f'[{kind}]\nrenamed = {{ package = "worth-merge", version = "1" }}\n[lints]',
+     "worth-merge is not an allowed dependency of worth-query-settle")
+    for kind in ("dev-dependencies", "target.'cfg(unix)'.build-dependencies")
+] + [
+    ("settlement optional", "crates/worth-query-settle/Cargo.toml", "[dependencies]",
+     '[dependencies]\nalias = { package = "worth-store", version = "1", optional = true }',
+     "worth-store is not an allowed dependency of worth-query-settle"),
+    ("settlement transitive build", "crates/worth-value/Cargo.toml", "[lints]",
+     '[target.\'cfg(unix)\'.build-dependencies]\nalias = { package = "worth-home", version = "1" }\n[lints]',
+     "worth-query-settle reaches forbidden dependency worth-home"),
+    ("settlement build adapter", [
+        ("crates/worth-exec/Cargo.toml", "[lints]",
+         '[build-dependencies]\ntool = { package = "adapter", version = "1" }\n[lints]'),
+        ("Cargo.lock", "[[package]]",
+         '[[package]]\nname = "adapter"\nversion = "1.0.0"\ndependencies = ["worth-query-host"]\n\n[[package]]'),
+    ], None, None, "worth-query-settle reaches forbidden dependency worth-query-host"),
+    ("settlement spine bypass", "crates/worth-exec/Cargo.toml", "[dependencies]",
+     '[dependencies]\nworth-signal.workspace = true',
+     "worth-query-settle reaches forbidden dependency worth-signal"),
+    ("settlement spine read", "crates/worth-query-settle/src/rules.rs", "\nuse ",
+     "\nfn bypass() { rel.view(); }\nuse ", "reads a spine view"),
+    ("settlement metadata", "crates/worth-query-settle/src/rules.rs", "\nuse ",
+     '\nconst SPACE: &str = "worth.unlisted";\nuse ', "is not listed application-level host metadata"),
+]
+cases = settlement_cases + edge_cases + [
  ("derive-only storage", "packages/bank-program/src/lib.rs", "use worth_query_decl::{",
   "use worth_query_decl::__DerivedFieldMarker as Forge;\nuse worth_query_decl::{", "storage admission markers are derive-only"),
  ("binary-only transport", "crates/worth-net/Cargo.toml", "worth-http.workspace = true",
@@ -58,6 +84,9 @@ cases = edge_cases + [
  ("generics", 'crates/worth-exec/src/budget.rs', '\nuse ', '\npub fn g<A, B, C, D, E, F, G>() {}\nuse ', '7 generic params'),
  ("args", 'crates/worth-exec/src/budget.rs', '\nuse ', '\npub fn h(&self_: u8, a: u8, b: u8, c: (u8, u8), d: u8, e: u8, f: u8) {}\nuse ', '7 positional args'),
  ("pub mod", 'crates/worth-exec/src/lib.rs', 'mod budget;', 'pub mod budget;', '`pub mod`'),
+ ("visible macro module", 'crates/worth-query-decl/src/lib.rs', '#[doc(hidden)]\npub mod __macro;', 'pub mod __macro;', '`pub mod`'),
+ ("other declaration module", 'crates/worth-query-decl/src/lib.rs', 'mod verdict;', 'pub mod verdict;', '`pub mod`'),
+ ("macro plumbing on root", 'crates/worth-query-decl/src/lib.rs', 'mod verdict;', 'mod verdict;\npub use decl::__Emission;', 'macro plumbing belongs'),
  ("glob", 'crates/worth-exec/src/lib.rs', 'mod budget;', 'mod budget;\npub use budget::*;', 'glob `pub use`'),
  ("pub field", 'crates/worth-exec/src/budget.rs', '\nuse ', '\npub struct Leak { pub x: u8 }\nuse ', 'pub fields without'),
  ("pub tuple field", 'crates/worth-exec/src/budget.rs', '\nuse ', '\npub struct Leak(pub u8);\nuse ', 'pub fields without'),
@@ -319,12 +348,16 @@ elif OWNERSHIP_ONLY:
     cases, controls, shard = OWNERSHIP_CASES, OWNERSHIP_CONTROLS, 1
 elif sys.argv[1:] == ['--workers']:
     cases, controls, shard = WORKER_CASES, WORKER_CONTROLS, 1
+elif sys.argv[1:] == ['--settlement']:
+    cases, controls, shard = settlement_cases, [], 1
 elif sys.argv[1:] == ['--edge']:
     cases = edge_cases
 elif sys.argv[1:] == ['--cycles']:
     cases = CYCLE_CASES
 SCRATCH = Scratch(); S = SCRATCH.root; base = run()
 print('base:', base.strip().splitlines()[-1])
+if not base.strip().endswith(', 0 errors'):
+    sys.exit('guard failed before planting violations:\n' + base)
 assert shard or SCRATCH.cli().stdout == base, 'the guard CLI must print what the in-process guard prints'
 
 def mutate(rel, old, new):

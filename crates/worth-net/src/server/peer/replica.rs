@@ -10,9 +10,8 @@ use mio::Waker;
 use std::sync::Arc;
 use std::time::Duration;
 use worth_http::WorthProgram;
-use worth_query_host::{
-    PrincipalId, ReplicaConnection, ReplicaPoint, ReplicaSite, ReplicaSource, Timestamp,
-};
+use worth_query_decl::{EntityId, Timestamp};
+use worth_query_host::{ReplicaConnection, ReplicaPoint, ReplicaSite, ReplicaSource};
 
 fn next_ping(now: Timestamp) -> Timestamp {
     now.saturating_add_duration(lease::LIFETIME / 3)
@@ -21,7 +20,7 @@ fn next_ping(now: Timestamp) -> Timestamp {
 pub(super) struct Shipping {
     sealed: Sealed,
     site: ReplicaSite,
-    principal: PrincipalId,
+    principal: EntityId,
     route: ReplicaConnection,
     resume: Option<Vec<u8>>,
     pending: Option<ReplicaPoint>,
@@ -38,7 +37,7 @@ pub(super) struct Shipping {
     heartbeat: Option<Timestamp>,
 }
 impl Shipping {
-    pub(super) fn current(&self, principal: PrincipalId) -> bool {
+    pub(super) fn current(&self, principal: EntityId) -> bool {
         self.principal == principal && self.route.current().unwrap_or(false)
     }
     /// When a socket free to write next owes something with no wake: at

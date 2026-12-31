@@ -2,14 +2,15 @@
 use super::paths::{Container, Inner, Members, Step};
 use crate::suite::fixture::{config, grant, principal, EDITOR};
 use std::sync::{Arc, Mutex};
+use worth_query_decl::lowering::{PairDecl, WitnessedProducer};
 use worth_query_decl::*;
 use worth_query_host::{
-    Ability, Below, Draft, Error, GrantTarget, Home, RamDisk, RamMedia, Reached, Run, Session,
+    Below, Draft, Error, GrantTarget, Home, RamDisk, RamMedia, Reached, Run, Session, SnapshotRead,
     UndecidedReason,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "tree.root")]
+#[derive(WorthEntity)]
+#[worth(name = "tree.root")]
 pub struct Root {
     #[worth(weak_ref = "expansion root")]
     pub container: EntityRef<Container>,
@@ -17,23 +18,23 @@ pub struct Root {
     pub substitute: Option<EntityRef<Container>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "tree.child")]
+#[derive(WorthEntity)]
+#[worth(name = "tree.child")]
 pub struct Child {
     #[worth(weak_ref = "item whose children are listed")]
     pub owner: EntityRef<Container>,
     pub value: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "tree.view")]
+#[derive(WorthEntity)]
+#[worth(name = "tree.view")]
 pub struct View {
     #[worth(weak_ref = "root shown by this view")]
     pub root: EntityRef<Root>,
 }
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "tree.path", key(root, owner), witnessed_by(path))]
+#[worth(name = "tree.path", key(root, owner), witnessed_by(path))]
 pub struct Path {
     pub root: EntityRef<Root>,
     pub owner: EntityRef<Container>,
@@ -41,35 +42,35 @@ pub struct Path {
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "tree.paths", on = Path, ordered(owner))]
+#[worth(name = "tree.paths", on = Path, ordered(owner))]
 pub struct ByOwner;
 #[derive(WorthManagedIndex)]
-#[worth(index = "tree.roots", on = Path, ordered(root))]
+#[worth(name = "tree.roots", on = Path, ordered(root))]
 pub struct ByRoot;
 #[derive(WorthManagedIndex)]
-#[worth(index = "tree.offsets", on = Path, ordered(offset))]
+#[worth(name = "tree.offsets", on = Path, ordered(offset))]
 pub struct ByOffset;
 #[derive(WorthManagedIndex)]
-#[worth(index = "tree.children", on = Child, ordered(owner))]
+#[worth(name = "tree.children", on = Child, ordered(owner))]
 pub struct Children;
 #[derive(WorthManagedIndex)]
-#[worth(index = "tree.views", on = View, ordered(root))]
+#[worth(name = "tree.views", on = View, ordered(root))]
 pub struct Views;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "tree.unplaced")]
+#[worth(name = "tree.unplaced")]
 pub enum Unplaced {
     #[worth(say = "unknown offset")]
     UnknownOffset,
 }
 
 #[derive(WorthPathProducer)]
-#[worth(paths = "tree.place", refusal = Unplaced, root = Root, start = Root::CONTAINER, inward = Inner,
+#[worth(name = "tree.place", refusal = Unplaced, root = Root, start = Root::CONTAINER, inward = Inner,
     steps = Members, row = Path, max_depth = 4, reads(Step::OFFSET, Root::SUBSTITUTE))]
 pub struct Place;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "tree.entry", key(path, child), witnessed_by(path, child))]
+#[worth(name = "tree.entry", key(path, child), witnessed_by(path, child))]
 pub struct Entry {
     pub path: SettledRef<Path>,
     pub child: EntityRef<Child>,
@@ -77,12 +78,12 @@ pub struct Entry {
 }
 
 #[derive(WorthPairProducer)]
-#[worth(pairs = "tree.list", left = ByOwner, right = Children, row = Entry,
+#[worth(name = "tree.list", left = ByOwner, right = Children, row = Entry,
     reads(Path::OFFSET, Child::VALUE))]
 pub struct List;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "tree.shown", key(view, path), witnessed_by(view, path))]
+#[worth(name = "tree.shown", key(view, path), witnessed_by(view, path))]
 pub struct Shown {
     pub view: EntityRef<View>,
     pub path: SettledRef<Path>,
@@ -90,18 +91,15 @@ pub struct Shown {
 }
 
 #[derive(WorthPairProducer)]
-#[worth(pairs = "tree.show", left = Views, right = ByRoot, row = Shown, reads(Path::OFFSET))]
+#[worth(name = "tree.show", left = Views, right = ByRoot, row = Shown, reads(Path::OFFSET))]
 pub struct Show;
 
-#[derive(WorthProducer)]
-#[worth(producer = "tree.report", evaluation = fresh, question = EntityRef<View>, output = Vec<i64>, reads(Shown::VIEW, Entry::PATH))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "tree.report", question = EntityRef<View>, output = Vec<i64>, reads(Shown::VIEW, Entry::PATH))]
 pub struct Report;
 
 #[derive(WorthAction)]
-#[worth(
-    action = "tree.edit",
-    writes(Container, Root, Step, Inner, Child, View)
-)]
+#[worth(name = "tree.edit", writes(Container, Root, Step, Inner, Child, View))]
 pub struct Edit {}
 
 worth_program! {
@@ -109,7 +107,7 @@ worth_program! {
     name: "tree.program", entities: [Root, Container, Step, Child, View], relations: [Inner],
     indexes: [Members, ByOwner, ByRoot, ByOffset, Views, Children],
     settled: [Path, Entry, Shown], path_producers: [Place], pair_producers: [List, Show],
-    producers: [Report], actions: [Edit], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    recipes: [Report], actions: [Edit], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 #[test]
@@ -119,7 +117,10 @@ fn a_callback_field_cannot_decide_a_join() {
         pair.left = ByOffset::INDEX;
         pair
     };
-    let parts = Tree::PARTS.pair_producers(&[BAD, Show::PAIRS]);
+    let parts = worth_query_decl::lowering::ProgramParts {
+        pair_producers: &[BAD, Show::PAIRS],
+        ..Tree::PARTS
+    };
     let err = ProgramDecl::assemble(Tree::NAME, 1, &parts).unwrap_err();
     assert!(err.to_string().contains("while undecided"), "{err}");
 }
@@ -136,12 +137,12 @@ fn open(disk: &RamDisk, runs: &Arc<Mutex<Runs>>) -> Home<Tree> {
     Home::<Tree>::builder(RamMedia::new(disk), config())
         .produce_paths::<Place>(move |reads, at| {
             paths.lock().unwrap().paths += 1;
-            let offset = reads.field(at.step, Step::OFFSET)?;
+            let offset = reads.read_field(at.step, Step::OFFSET)?;
             if offset < 0 {
                 return Err(Unplaced::UnknownOffset.into());
             }
             let below = reads
-                .field(at.root, Root::SUBSTITUTE)?
+                .read_field(at.root, Root::SUBSTITUTE)?
                 .map_or(Below::Stop, Below::Substituted);
             Ok(Some(Reached {
                 row: PathOpen { offset },
@@ -151,12 +152,12 @@ fn open(disk: &RamDisk, runs: &Arc<Mutex<Runs>>) -> Home<Tree> {
         .produce_pairs::<Show>(move |reads, _, path| {
             views.lock().unwrap().views += 1;
             Ok(Some(ShownOpen {
-                offset: reads.field(path, Path::OFFSET)?,
+                offset: reads.read_field(path, Path::OFFSET)?,
             }))
         })
         .produce_pairs::<List>(move |reads, path, child| {
-            let offset = reads.field(path, Path::OFFSET)?;
-            let value = reads.field(child, Child::VALUE)?;
+            let offset = reads.read_field(path, Path::OFFSET)?;
+            let value = reads.read_field(child, Child::VALUE)?;
             entries.lock().unwrap().entries.push((offset, value));
             Ok(Some(EntryOpen {
                 value: offset + value,
@@ -180,9 +181,9 @@ fn open(disk: &RamDisk, runs: &Arc<Mutex<Runs>>) -> Home<Tree> {
 
 fn edit<T>(
     s: &Session<Tree>,
-    write: impl FnMut(&mut Draft<'_, Tree, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Tree, Edit>) -> Result<T, Error>,
 ) -> T {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, write)
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| write(draft))
         .unwrap()
         .executed()
         .unwrap()

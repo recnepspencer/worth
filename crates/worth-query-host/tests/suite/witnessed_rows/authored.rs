@@ -6,17 +6,17 @@ use crate::suite::fixture::Ordinal;
 use crate::suite::fixture::{Drawing, Held, Seen, EDITOR, OWNER, VIEWER};
 use std::io::Read;
 use worth_query_decl::{BlobField, WorthQuery};
-use worth_query_host::{Pace, RowChange};
+use worth_query_host::{Pace, RowChange, SnapshotRead};
 
-#[derive(WorthSchema)]
-#[worth(entity = "yard.chunk", witnessed)]
+#[derive(WorthEntity)]
+#[worth(name = "yard.chunk", witnessed)]
 pub struct Chunk {
     pub gap: u64,
     pub data: Option<BlobField<Drawing>>,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "yard.chunks", from = Chunk, public, order_by(gap))]
+#[worth(name = "yard.chunks", from = Chunk, public, order_by(gap))]
 pub struct Chunks;
 
 fn user(w: &World, name: &str, case: &[Ability], supplier: &[Ability]) -> Session<Yard> {
@@ -41,12 +41,12 @@ fn user(w: &World, name: &str, case: &[Ability], supplier: &[Ability]) -> Sessio
 }
 
 fn publish(w: &World, writer: &Session<Yard>, gap: u64) -> Result<EntityRef<Chunk>, Error> {
-    let mut upload = writer.blobs().writer()?;
+    let mut upload = writer.blob_writer()?;
     upload.push(&gap.to_le_bytes())?;
     let ticket = upload.commit()?;
     let [case, supplier, _] = w.parts;
     writer
-        .act::<Edit, _>(Run::Fresh, case.id(), None, |d| {
+        .act(Run::fresh(case, Edit {}), |d, _| {
             let row = d.insert_witnessed(
                 b"field",
                 Chunk { gap, data: None },
@@ -137,11 +137,11 @@ fn writes_require_the_subject_and_reading_each_contributor() {
     let case = w.parts[0].id();
     let act = |subject, id| {
         w.author
-            .act::<Edit, _>(Run::Fresh, subject, None, |d| d.delete::<Chunk>(id))
+            .act(Run::fresh(subject, Edit {}), |d, _| d.delete::<Chunk>(id))
     };
     assert!(w
         .author
-        .act::<Edit, _>(Run::Fresh, case, None, |d| d
+        .act(Run::fresh(case, Edit {}), |d, _| d
             .insert(Chunk { gap: 7, data: None }))
         .is_err());
     let id = publish(&w, &w.author, 7).unwrap();
@@ -183,7 +183,7 @@ fn branch(w: &World) -> BranchId {
 
 #[test]
 fn protected_merge_approval_requires_all_contributors_and_ordinary_changes() {
-    use worth_query_host::{BranchProtection, PurposeId};
+    use worth_query_decl::{BranchProtection, PurposeId};
 
     let w = apart(false, &OWNERS);
     let source = branch(&w);
@@ -210,8 +210,8 @@ fn protected_merge_approval_requires_all_contributors_and_ordinary_changes() {
     for scope in OWNERS {
         let target = GrantTarget::Scope(scope);
         let label = format!("reader in {}", scope.get());
-        governance
-            .revoke(target, governance.grant_id(label.as_bytes()))
+        w.home
+            .govern(|tx| tx.revoke(target, worth_query_host::grant_named(label.as_bytes())))
             .unwrap();
         let review = branches.review(source).unwrap();
         assert_eq!(
@@ -238,7 +238,7 @@ fn protected_merge_approval_requires_all_contributors_and_ordinary_changes() {
     main.merge_branch(source, digest, Some(&approval)).unwrap();
     let pin = reviewer.pin().unwrap();
     assert_eq!(bytes(&pin, row).unwrap(), 7u64.to_le_bytes());
-    assert_eq!(pin.get(w.parts[2]).unwrap().unwrap().gap, 21);
+    assert_eq!(pin.get_row(w.parts[2]).unwrap().unwrap().gap, 21);
 }
 
 #[test]
@@ -289,8 +289,8 @@ fn picking_and_reverting_keep_the_witness_set_attached() {
     assert!(!w.pin().exists(id).unwrap());
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "yard.output", disclosed_with=Part, via=part, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "yard.output", disclosed_with=Part, via=part, local_key=Ordinal)]
 pub struct Output {
     pub gap: u64,
 
@@ -298,11 +298,11 @@ pub struct Output {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "yard.emit", subject = Part, output = u64, emits(Output))]
+#[worth(name = "yard.emit", subject = Part, output = u64, emits(Output))]
 pub struct Emit;
 
 #[derive(WorthAction)]
-#[worth(action = "yard.overwrite", writes(Output))]
+#[worth(name = "yard.overwrite", writes(Output))]
 pub struct Overwrite {}
 
 worth_program! {

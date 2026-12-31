@@ -4,12 +4,13 @@ use crate::suite::fixture::{config, grant, packed, principal, TurnedDown, EDITOR
 use crate::suite::lean_vectors::{definition, items, numbers, vector};
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, NoRefusal, RebacPolicy, SpatialBox, WorthAction,
-    WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, IndexProbe, NoRefusal, RebacPolicy, ScopeKey,
+    SpatialBox, WorthAction, WorthEntity, WorthManagedIndex, WorthMultikeyIndex, WorthProducer,
+    WorthQuery,
 };
 use worth_query_host::{
-    Acted, Confined, Demanded, Draft, Error, GrantTarget, Home, IndexProbe, InlineBytes,
-    PinnedSnapshot, QueryPlan, RamDisk, RamMedia, Run, ScopeKey, Session,
+    Acted, Confined, Demanded, Draft, Error, GrantTarget, Home, PinnedSnapshot, QueryPlan, RamDisk,
+    RamMedia, RawBytes, Run, Session, SnapshotRead,
 };
 
 mod causes;
@@ -19,50 +20,50 @@ mod shop;
 mod typed;
 use shop::{open, watched, Look, Measuring};
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.solid")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.solid")]
 pub struct Solid {
     #[worth(sensitive)]
     area: SpatialBox<3>,
     height: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.note")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.note")]
 pub struct Note {
     number: u64,
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "shop.area", on = Solid, spatial(area))]
+#[worth(name = "shop.area", on = Solid, spatial(area))]
 pub struct Areas;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "shop.height", on = Solid, ordered(height))]
+#[worth(name = "shop.height", on = Solid, ordered(height))]
 pub struct Heights;
 
 #[derive(WorthQuery)]
-#[worth(query = "shop.low", from = Solid, public, order_by(height), select(height), limit = 2)]
+#[worth(name = "shop.low", from = Solid, public, order_by(height), select(height), limit = 2)]
 pub struct Low {
     #[worth(on = height, cmp = "<=")]
     ceiling: i64,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "shop.measure", evaluation = fresh, question = shop::Measuring, output = u64, reads(Solid::AREA, Solid::HEIGHT), uses(Measure))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "shop.measure", question = shop::Measuring, output = u64, reads(Solid::AREA, Solid::HEIGHT), uses(Measure))]
 pub struct Measure;
 
 /// A measure that may be declined.
-#[derive(WorthProducer)]
-#[worth(producer = "shop.appraise", evaluation = fresh, question = shop::Appraising, output = u64, refusal = TurnedDown, reads(Solid::AREA), uses(Measure, Appraise))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "shop.appraise", question = shop::Appraising, output = u64, refusal = TurnedDown, reads(Solid::AREA), uses(Measure, Appraise))]
 pub struct Appraise;
 
-#[derive(WorthProducer)]
-#[worth(producer = "shop.height_only", evaluation = fresh, question = shop::Measuring, output = u64, memo(Solid::HEIGHT), reads(Solid::HEIGHT))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "shop.height_only", question = shop::Measuring, output = u64, memo(Solid::HEIGHT), reads(Solid::HEIGHT))]
 pub struct OnlyHeight;
 
 #[derive(WorthAction)]
-#[worth(action = "shop.edit", writes(Solid, Note))]
+#[worth(name = "shop.edit", writes(Solid, Note))]
 pub struct Edit {}
 
 worth_program! {
@@ -71,13 +72,16 @@ worth_program! {
     entities: [Solid, Note],
     indexes: [Areas, Heights],
     queries: [Low],
-    producers: [Measure, Appraise, OnlyHeight, causes::Noted],
+    recipes: [Measure, Appraise, OnlyHeight, causes::Noted],
     actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn edit<T>(s: &Session<Shop>, f: impl FnMut(&mut Draft<'_, Shop, Edit>) -> Result<T, Error>) -> T {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, f)
+fn edit<T>(
+    s: &Session<Shop>,
+    mut f: impl FnMut(&mut Draft<'_, Shop, Edit>) -> Result<T, Error>,
+) -> T {
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -204,9 +208,13 @@ fn invisible_writes_change_neither_answers_nor_reuse_and_revocation_refences_a_p
         let result = watch.hold.during(
             || home.save::<Measure>(&pin, Look::Turned),
             || {
-                let g = home.governance();
-                g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"reader"))
-                    .unwrap();
+                home.govern(|tx| {
+                    tx.revoke(
+                        GrantTarget::Scope(SCOPE),
+                        worth_query_host::grant_named(b"reader"),
+                    )
+                })
+                .unwrap();
             },
         );
         assert!(
@@ -217,6 +225,41 @@ fn invisible_writes_change_neither_answers_nor_reuse_and_revocation_refences_a_p
         history
     };
     assert_eq!(world(false), world(true));
+}
+
+#[test]
+fn an_unpartitioned_spatial_memo_reopens_from_the_single_value_wire_format() {
+    use worth_query_decl::encode_column;
+
+    let disk = RamDisk::new();
+    let home = open(&disk);
+    let actor = principal(&home, "editor", EDITOR);
+    let editor = home.session(actor).unwrap();
+    let ask = |home: &Home<Shop>, editor: &Session<Shop>| {
+        saved(home, &editor.pin().unwrap(), Look::Probe)
+    };
+    // Start empty, so no stored row can supply the operand bytes.
+    assert_eq!(ask(&home, &editor), (1, 0));
+    // Include the stored byte-string length. Searching for the area alone
+    // would also match a new pair representation containing the same area.
+    let IndexProbe::Overlaps(area) = shop::region() else {
+        unreachable!()
+    };
+    let single = encode_column(&area).unwrap().into_vec();
+    let mut frame = u32::try_from(single.len()).unwrap().to_le_bytes().to_vec();
+    frame.extend(single);
+    let wal = disk.contents("wal/0000000000000001.wal").unwrap();
+    assert!(wal.windows(frame.len()).any(|bytes| bytes == frame));
+    drop(editor);
+    home.close().unwrap();
+    drop(home);
+
+    let home = open(&disk);
+    let editor = home.session(actor).unwrap();
+    edit(&editor, |d| d.insert(solid(2., 2)));
+    assert_eq!(ask(&home, &editor), (0, 0));
+    edit(&editor, |d| d.insert(solid(0., 3)));
+    assert_eq!(ask(&home, &editor), (1, 3));
 }
 
 #[test]
@@ -262,7 +305,7 @@ fn a_continuation_alone_tracks_its_predicate_through_a_nested_resident_hit() {
     let first = editor.pin().unwrap().query(Low { ceiling: 4 }).unwrap();
     let cursor = first.next().unwrap();
     let after = |ceiling| {
-        let cursor = InlineBytes::try_new(cursor.as_bytes().to_vec()).unwrap();
+        let cursor = RawBytes::try_new(cursor.as_bytes().to_vec()).unwrap();
         Measuring::from(Look::After(cursor, ceiling))
     };
     let read = || {

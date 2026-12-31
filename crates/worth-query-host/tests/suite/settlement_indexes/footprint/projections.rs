@@ -1,10 +1,11 @@
 use super::*;
+use worth_query_host::SnapshotRead;
 
 mod earlier;
 mod standing;
 
-#[derive(WorthSchema)]
-#[worth(entity="formula.piece",disclosed_with=Track, via=track, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="formula.piece",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Piece {
     pub track: EntityRef<Track>,
     pub start: i64,
@@ -12,10 +13,10 @@ pub struct Piece {
     pub end: i64,
 }
 #[derive(WorthManagedIndex)]
-#[worth(index="formula.windows",on=Piece,ordered(end))]
+#[worth(name="formula.windows",on=Piece,ordered(end))]
 pub struct Ends;
 #[derive(WorthProducer)]
-#[worth(producer="formula.place", subject = Booking, output=u64, emits(Piece), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::START))]
+#[worth(name="formula.place", subject = Booking, output=u64, emits(Piece), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::START))]
 pub struct Place;
 worth_program! {
     pub struct Layout;
@@ -37,7 +38,7 @@ fn layout() -> (Home<Layout>, Session<Layout>, EntityRef<Booking>) {
         rows.put(
             Ordinal(0),
             NewPiece {
-                start: r.field(id, Booking::START)?,
+                start: r.read_field(id, Booking::START)?,
             },
         )?;
         Ok(1)
@@ -48,7 +49,7 @@ fn layout() -> (Home<Layout>, Session<Layout>, EntityRef<Booking>) {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let (last, receipt) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,

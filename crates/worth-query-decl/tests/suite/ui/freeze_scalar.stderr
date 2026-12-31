@@ -1,13 +1,13 @@
 error[E0080]: evaluation panicked: frozen_when requires an enum field
  --> tests/suite/ui/freeze_scalar.rs:3:10
   |
-3 | #[derive(WorthSchema)]
+3 | #[derive(WorthEntity)]
   |          ^^^^^^^^^^^ evaluation of `<Item as worth_query_decl::WorthEntity>::ENTITY::{constant#0}` failed here
 
 note: erroneous constant encountered
  --> tests/suite/ui/freeze_scalar.rs:3:10
   |
-3 | #[derive(WorthSchema)]
+3 | #[derive(WorthEntity)]
   |          ^^^^^^^^^^^
   |
-  = note: this note originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+  = note: this note originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)

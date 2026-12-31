@@ -2,7 +2,7 @@
 //! commits each edit.
 use super::*;
 use crate::suite::fixture::{principal, OWNER};
-use worth_query_host::{Acted, Committed, Error, Run, Session};
+use worth_query_host::{Acted, Committed, Error, Run, Session, SnapshotRead};
 
 /// An edit of one member, or the member's removal.
 pub(super) enum Edit<'a> {
@@ -43,7 +43,7 @@ impl Rig {
         let who = principal(&home, "rigger", OWNER);
         let s = home.session(who).unwrap();
         let ((frames, members), _) = s
-            .act::<Build, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Build {}), |d, _| {
                 let count = frames.iter().max().map_or(0, |last| last + 1);
                 let mut built = Vec::new();
                 for _ in 0..count {
@@ -78,7 +78,7 @@ impl Rig {
     /// Braces `from` on `to` in one commit.
     pub(super) fn brace(&self, from: EntityRef<Peg>, to: EntityRef<Peg>) {
         self.s
-            .act::<Build, _>(Run::Fresh, self.s.principal(), None, |d| {
+            .act(Run::fresh(self.s.principal(), Build {}), |d, _| {
                 d.relate::<Brace>(from, to)
             })
             .and_then(Acted::executed)
@@ -88,7 +88,7 @@ impl Rig {
     /// Apply `edits` in one commit.
     pub(super) fn edit(&self, edits: &[(usize, Edit<'_>)]) -> Result<Committed, Error> {
         self.s
-            .act::<Build, _>(Run::Fresh, self.s.principal(), None, |d| {
+            .act(Run::fresh(self.s.principal(), Build {}), |d, _| {
                 for (at, edit) in edits {
                     let id = self.members[*at];
                     match edit {
@@ -160,6 +160,6 @@ impl Rig {
 
     pub(super) fn output(&self, at: usize) -> u64 {
         let pin = self.s.pin().unwrap();
-        pin.produced::<Layout>(self.members[at]).unwrap().unwrap()
+        pin.output::<Layout>(self.members[at]).unwrap().unwrap()
     }
 }

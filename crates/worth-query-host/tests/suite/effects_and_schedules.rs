@@ -11,55 +11,51 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthQuery, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
+    WorthAction, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
-    Acted, EffectIntent, EffectPayload, EffectState, EntityId, Error, Grant, GrantTarget, Home,
-    HomeBuilder, HomeConfig, ManualClock, MissedTicks, RamDisk, RamMedia, Run, Session, Temporal,
+    Acted, EffectIntent, EffectPayload, EffectState, Error, Grant, GrantTarget, Home, HomeBuilder,
+    HomeConfig, ManualClock, MissedTicks, RamDisk, RamMedia, Run, Session, SnapshotRead, Temporal,
     TickSpan, MAIN,
 };
 
 use super::fixture::{clock, rights_on, text, EDITOR, HOME, SCOPE};
 
-#[derive(WorthSchema)]
-#[worth(entity = "ops.ticket")]
+#[derive(WorthEntity)]
+#[worth(name = "ops.ticket")]
 pub struct Ticket {
     pub title: BoundedString<32>,
     pub sent: u32,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "ops.all", from = Ticket, ability = Read, order_by(title))]
+#[worth(name = "ops.all", from = Ticket, ability = Read, order_by(title))]
 pub struct AllTickets;
 
 /// Edits a ticket as no other action declares.
 #[derive(WorthAction)]
-#[worth(action = "ops.edit", writes(Ticket))]
+#[worth(name = "ops.edit", writes(Ticket))]
 pub struct Edit {}
 
 #[derive(WorthAction)]
-#[worth(action = "ops.notify", writes(Ticket), effect = external)]
-pub struct Notify {
-    pub ticket: EntityRef<Ticket>,
-}
+#[worth(name = "ops.notify", writes(Ticket), effect = external)]
+pub struct Notify {}
 
 #[derive(WorthAction)]
-#[worth(action = "ops.review_notify", basis = reviewed, writes(Ticket), effect = external)]
+#[worth(name = "ops.review_notify", basis = reviewed, writes(Ticket), effect = external)]
 pub struct ReviewNotify {
     pub ticket: EntityRef<Ticket>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "ops.review_edit", basis = reviewed, writes(Ticket))]
+#[worth(name = "ops.review_edit", basis = reviewed, writes(Ticket))]
 pub struct ReviewEdit {}
 
 /// Files a ticket: a pure action.
 #[derive(WorthAction)]
-#[worth(action = "ops.file", writes(Ticket))]
-pub struct File {
-    pub ticket: EntityRef<Ticket>,
-}
+#[worth(name = "ops.file", writes(Ticket))]
+pub struct File {}
 
 worth_program! {
     pub struct Ops;
@@ -73,7 +69,7 @@ worth_program! {
 }
 
 pub(super) fn intent(operation: u64) -> EffectIntent {
-    let bytes = worth_query_host::InlineBytes::try_new(b"page the owner".to_vec()).unwrap();
+    let bytes = worth_query_host::RawBytes::try_new(b"page the owner".to_vec()).unwrap();
     EffectIntent {
         destination: 7,
         operation,
@@ -102,16 +98,17 @@ pub(super) fn builder(clock: &Arc<ManualClock>) -> HomeBuilder<Ops> {
 
 /// Registers `name` as an editor of the shared scope and of `MAIN`.
 pub(super) fn enroll(home: &Home<Ops>, name: &str) -> EntityId {
-    let governance = home.governance();
-    let who = governance.register_principal(name.as_bytes()).unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     let main = format!("{name}@main");
     for (label, target) in [
         (name, GrantTarget::Scope(SCOPE)),
         (main.as_str(), GrantTarget::Branch(MAIN)),
     ] {
-        let id = governance.grant_id(label.as_bytes());
-        governance
-            .grant(&Grant::allow(id, who, rights_on(target, EDITOR), target))
+        let id = worth_query_host::grant_named(label.as_bytes());
+        home.govern(|tx| tx.grant(&Grant::allow(id, who, rights_on(target, EDITOR), target)))
             .unwrap();
     }
     who
@@ -130,7 +127,9 @@ pub(super) fn ticket(session: &Session<Ops>) -> EntityRef<Ticket> {
         sent: 0,
     };
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| w.insert(row()))
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
+            w.insert(row())
+        })
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -150,11 +149,11 @@ pub(super) fn tickets(session: &Session<Ops>) -> usize {
 fn an_effect_commits_with_its_action_and_is_driven_through_the_ledger() {
     let (home, session, _) = ops(&clock());
     let id = ticket(&session);
-    let ledger = home.effects();
+    let ledger = &home;
     assert!(ledger.due_effects(8).unwrap().is_empty());
     // A refused batch enqueues nothing: the effect is part of the commit.
     let refused = session
-        .act::<Notify, _>(Run::Fresh, id.id(), None, |w| {
+        .act(Run::fresh(id, Notify {}), |w, _| {
             w.send_effect(intent(1))?;
             w.set(id, Ticket::SENT, 1)?;
             Err::<(), _>(Error::NotFound(id.id()))
@@ -164,7 +163,7 @@ fn an_effect_commits_with_its_action_and_is_driven_through_the_ledger() {
     assert!(matches!(refused, Some(Error::NotFound(_))));
     assert!(ledger.due_effects(8).unwrap().is_empty());
     session
-        .act::<Notify, _>(Run::Fresh, id.id(), None, |w| {
+        .act(Run::fresh(id, Notify {}), |w, _| {
             w.send_effect(intent(1))?;
             w.set(id, Ticket::SENT, 1)
         })
@@ -175,7 +174,7 @@ fn an_effect_commits_with_its_action_and_is_driven_through_the_ledger() {
     assert_eq!(due.len(), 1);
     assert_eq!(due[0].state(), EffectState::Pending);
     assert_eq!(due[0].intent(), &intent(1));
-    super::effect_dispatch::dispatch_one(&ledger, worth_query_host::DriverOutcome::Completed);
+    super::effect_dispatch::dispatch_one(ledger, worth_query_host::DriverOutcome::Completed);
     assert_eq!(
         ledger.effect(due[0].id()).unwrap().state(),
         EffectState::Completed
@@ -188,7 +187,7 @@ fn a_batch_without_an_external_action_cannot_send_an_effect() {
     let id = ticket(&session);
     let head = session.pin().unwrap().commit();
     let bare = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.send_effect(intent(1))
         })
         .and_then(Acted::executed)
@@ -197,13 +196,13 @@ fn a_batch_without_an_external_action_cannot_send_an_effect() {
     assert!(matches!(bare, Error::UndeclaredEffect), "{bare}");
     assert_eq!(bare.spec().code, "HOST_UNDECLARED_EFFECT");
     let pure = session
-        .act::<File, _>(Run::Fresh, id.id(), None, |w| w.send_effect(intent(2)))
+        .act(Run::fresh(id, File {}), |w, _| w.send_effect(intent(2)))
         .and_then(Acted::executed)
         .err()
         .unwrap();
     assert!(matches!(pure, Error::UndeclaredEffect), "{pure}");
     assert_eq!(session.pin().unwrap().commit(), head);
-    assert!(home.effects().due_effects(8).unwrap().is_empty());
+    assert!(home.due_effects(8).unwrap().is_empty());
 }
 
 #[test]
@@ -217,7 +216,7 @@ fn schedules_fire_on_the_home_clock_one_commit_per_occurrence() {
         missed: MissedTicks::CatchUpAll,
     };
     session
-        .act::<File, _>(Run::Fresh, id.id(), None, |w| {
+        .act(Run::fresh(id, File {}), |w, _| {
             w.schedule::<File>(b"filing", interval)
         })
         .and_then(Acted::executed)
@@ -260,7 +259,7 @@ fn a_firing_runs_as_its_definer_and_sends_effects_atomically() {
         missed: MissedTicks::CollapseToOne,
     };
     session
-        .act::<Notify, _>(Run::Fresh, id.id(), None, |w| {
+        .act(Run::fresh(id, Notify {}), |w, _| {
             w.schedule::<Notify>(b"page", every)
         })
         .and_then(Acted::executed)
@@ -270,7 +269,7 @@ fn a_firing_runs_as_its_definer_and_sends_effects_atomically() {
     clock.advance(Duration::from_secs(1)).unwrap();
     let fired = home.tick_schedules(MAIN).unwrap();
     assert_eq!(fired.len(), 1);
-    let due = home.effects().due_effects(8).unwrap();
+    let due = home.due_effects(8).unwrap();
     assert_eq!(due.len(), 1, "the firing's effect landed in its commit");
     assert_eq!(due[0].intent().operation, fired[0].occurrence.ordinal());
 }
@@ -286,19 +285,17 @@ fn a_firing_its_definer_may_no_longer_write_is_refused_terminally() {
         missed: MissedTicks::CollapseToOne,
     };
     session
-        .act::<File, _>(Run::Fresh, id.id(), None, |w| {
+        .act(Run::fresh(id, File {}), |w, _| {
             w.schedule::<File>(b"filing", interval)
         })
         .and_then(Acted::executed)
         .unwrap();
     assert!(home.tick_schedules(MAIN).unwrap().is_empty());
-    let governance = home.governance();
     for (label, target) in [
         ("oncall", GrantTarget::Scope(SCOPE)),
         ("oncall@main", GrantTarget::Branch(MAIN)),
     ] {
-        governance
-            .revoke(target, governance.grant_id(label.as_bytes()))
+        home.govern(|tx| tx.revoke(target, worth_query_host::grant_named(label.as_bytes())))
             .unwrap();
     }
     clock.advance(Duration::from_secs(2)).unwrap();
@@ -330,7 +327,7 @@ fn every_schedule_firing_is_journaled_as_a_commit_of_its_definer() {
         missed: MissedTicks::CatchUpAll,
     };
     session
-        .act::<File, _>(Run::Fresh, id.id(), None, |w| {
+        .act(Run::fresh(id, File {}), |w, _| {
             w.schedule::<File>(b"filing", interval)
         })
         .and_then(Acted::executed)

@@ -2,7 +2,8 @@
 use super::*;
 use crate::suite::fixture::{grant, OWNER};
 use std::sync::atomic::AtomicBool;
-use worth_query_host::{Ability, GrantTarget};
+use worth_query_decl::Ability;
+use worth_query_host::GrantTarget;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Case {
@@ -28,15 +29,15 @@ fn disclosed(case: Case) -> String {
         }
     })
     .produce_rows::<Pocket>(|r, id, rows| {
-        let track = r.field(id, Booking::TRACK)?;
-        let area = r.field(id, Booking::AREA)?;
+        let track = r.read_field(id, Booking::TRACK)?;
+        let area = r.read_field(id, Booking::AREA)?;
         let mut answer = r.rank()?.unwrap();
         if answer == 2 {
             for span in r
                 .earlier()
                 .probe::<Areas>(track, &IndexProbe::overlapping(area).unwrap())?
             {
-                answer += r.field(span, Span::LABEL)?;
+                answer += r.read_field(span, Span::LABEL)?;
             }
         }
         rows.put(
@@ -57,7 +58,7 @@ fn disclosed(case: Case) -> String {
     let reviewer = principal(&home, "reviewer", &[Ability::Merge]);
     let s = home.session(who).unwrap();
     let (track, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -73,7 +74,7 @@ fn disclosed(case: Case) -> String {
         &[Ability::Read],
         GrantTarget::Branch(source),
     );
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.insert(Track {
             calendar: 2,
             support: 1,
@@ -89,7 +90,7 @@ fn disclosed(case: Case) -> String {
         } else {
             rank as f64
         };
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(booking(track, rank, 0, 2, x))
         })
         .and_then(Acted::executed)

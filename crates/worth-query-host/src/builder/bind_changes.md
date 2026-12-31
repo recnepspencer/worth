@@ -5,7 +5,7 @@ check is decided. Binding `R` twice refuses the open.
 
 ```
 # use worth_query_decl::*;
-# #[derive(WorthSchema)] #[worth(entity = "tag.tag")] pub struct Tag { pub code: i64 }
+# #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
 pub struct Allowed;
 impl WorthBoundChangeRule for Allowed {
     const NAME: &'static str = "tag.allowed";
@@ -34,7 +34,7 @@ Only a host-bound rule the program declares binds:
 
 ```compile_fail
 # use worth_query_decl::*;
-# #[derive(WorthSchema)] #[worth(entity = "tag.tag")] pub struct Tag { pub code: i64 }
+# #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
 pub struct Allowed;
 impl WorthBoundChangeRule for Allowed {
     const NAME: &'static str = "tag.allowed";
@@ -57,7 +57,7 @@ even one shaped as a host-bound rule:
 
 ```compile_fail
 # use worth_query_decl::*;
-# #[derive(WorthSchema)] #[worth(entity = "tag.tag")] pub struct Tag { pub code: i64 }
+# #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
 impl WorthBoundChangeRule for Tag {
     const NAME: &'static str = "tag.allowed";
     const WATCH: &'static [Watch] = &[Watch::rows::<Tag>()];

@@ -5,7 +5,8 @@ use std::collections::BTreeSet;
 use super::attempt::Fault;
 use super::{EdgeDirection, RuleCheck, RuleDecl, RuleInput, StoredRow, Violation};
 use crate::{
-    EntityDecl, EntityId, EntityRef, Error, RelationDecl, ScopeKey, WorthEntity, WorthRelation,
+    decl::EntityDecl, decl::RelationDecl, EntityId, EntityRef, Error, ScopeKey, WorthEntity,
+    WorthRelation,
 };
 
 /// A program lists these in `rules`. Scoped [`crate::WorthInvariant`]s

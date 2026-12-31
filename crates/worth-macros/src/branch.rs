@@ -18,7 +18,7 @@ const FLAGS: [&str; 7] = [
     "share_workspace",
 ];
 
-const KEYS: &str = "branch, prefix, policy = Policy, forbid_direct_writes, require_distinct_approver, forbid_delete, forbid_merge_as_source, forbid_merge_into, forbid_branch_from, share_workspace";
+const KEYS: &str = "name, prefix, policy = Policy, forbid_direct_writes, require_distinct_approver, forbid_delete, forbid_merge_as_source, forbid_merge_into, forbid_branch_from, share_workspace";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -28,7 +28,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             "a branch rule is a unit struct; its protection is its #[worth(..)] flags",
         ));
     }
-    let pattern = match (attrs.take("branch")?, attrs.take("prefix")?) {
+    let pattern = match (attrs.take("name")?, attrs.take("prefix")?) {
         (Some(exact), None) => {
             let name = exact.str()?;
             quote!(Exact(#name))
@@ -40,13 +40,13 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         (Some(_), Some(prefix)) => {
             return Err(Error::new(
                 prefix.span(),
-                "a rule covers one branch (`branch = \"main\"`) or a prefix (`prefix = \"tx/\"`), not both",
+                "a rule covers one branch (`name = \"main\"`) or a prefix (`prefix = \"tx/\"`), not both",
             ))
         }
         (None, None) => {
             return Err(Error::new(
                 attrs.span(),
-                "name the branches the rule covers: `branch = \"main\"` or `prefix = \"tx/\"`",
+                "name the branches the rule covers: `name = \"main\"` or `prefix = \"tx/\"`",
             ))
         }
     };
@@ -80,8 +80,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let ident = &input.ident;
     Ok(quote! {
         impl ::worth_query_decl::WorthBranch for #ident {
-            const RULE: ::worth_query_decl::BranchRuleDecl = ::worth_query_decl::BranchRuleDecl::new(
-                ::worth_query_decl::BranchPattern::#pattern,
+            const RULE: ::worth_query_decl::lowering::BranchRuleDecl = ::worth_query_decl::lowering::BranchRuleDecl::new(
+                ::worth_query_decl::lowering::BranchPattern::#pattern,
                 #protection,
             )#policy;
         }

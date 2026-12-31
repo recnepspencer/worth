@@ -10,7 +10,7 @@ use super::rows::{ScopeRows, StoredRow};
 use super::rule::decide;
 use super::scope::{ChangedKey, InvariantScope, Scope};
 use super::{RuleChanges, RuleDecl, RuleInput, Violation, Watch};
-use crate::{EntityDecl, Error, WorthEntity};
+use crate::{decl::EntityDecl, Error, WorthEntity};
 
 /// A changed-row rule ([`RuleDecl::changes`]) whose decision each home
 /// binds: `HomeBuilder::bind_changes::<Self>(..)`. Declare it with

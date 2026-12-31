@@ -1,6 +1,7 @@
 //! The clearance is met at exactly the pad and never beyond it, whichever
 //! block grows.
 use super::*;
+use worth_query_host::SnapshotRead;
 
 /// The gap left between two unit blocks along the first axis, with the other
 /// block above or below the first inserted one.

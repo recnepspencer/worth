@@ -8,10 +8,10 @@
 
 use std::sync::Arc;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, EntityId, EntityRef};
 use worth_query_host::{
-    Ability, Acted, BranchId, DurabilityPolicy, EntityId, EntityName, Error, ForkGrantCeiling,
-    GrantTarget, Home, RamDisk, Run, Session, MAIN,
+    Acted, BranchId, DurabilityPolicy, EntityName, Error, ForkGrantCeiling, GrantTarget, Home,
+    RamDisk, Run, Session, MAIN,
 };
 
 use super::super::super::governed_home::{
@@ -175,10 +175,10 @@ impl World {
         let reader = self.ids.reader;
         match self.denied.take() {
             Some(n) => {
-                let governance = self.home().governance();
-                let id = governance.grant_id(format!("reader denied {n}").as_bytes());
-                governance
-                    .revoke(GrantTarget::Scope(OPEN), id)
+                let id = worth_query_host::grant_named(format!("reader denied {n}").as_bytes());
+                self.home()
+                    .govern(|tx| tx.revoke(GrantTarget::Scope(OPEN), id))
+                    .map(|_| ())
                     .expect("lifts the denial");
                 format!("lift denial {n}")
             }
@@ -221,10 +221,12 @@ impl Open {
 /// refusal's code.
 pub fn write<R>(
     session: &Session<Gov>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Gov, Edit>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Gov, Edit>) -> Result<R, Error>,
 ) -> Result<R, &'static str> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(made, _)| made)
         .map_err(|refused| refused.spec().code)

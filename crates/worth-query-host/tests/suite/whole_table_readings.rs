@@ -11,7 +11,7 @@ use super::fixture::{editor_home, observed, part, Count, Edit, Memo, Part, PartC
 fn an_edit_of_another_row_moves_only_the_answer_that_read_the_table() {
     let (home, editor) = editor_home();
     let ([named, other], _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             Ok([
                 w.insert(part("named", 1, 0))?,
                 w.insert(part("other", 2, 0))?,
@@ -31,7 +31,7 @@ fn an_edit_of_another_row_moves_only_the_answer_that_read_the_table() {
     );
     let edit = |id, x| {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.set(id, Part::X, x)
             })
             .and_then(Acted::executed)

@@ -3,7 +3,7 @@ use super::{
     config, entry, open, principal, Account, Entry, Ledger, Link, Posted, Statement, Write, EDITOR,
 };
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthProducer};
-use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, Run};
+use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, Run, SnapshotRead};
 
 #[derive(Clone, Copy)]
 enum Peer {
@@ -18,7 +18,7 @@ fn cross_boundary(read: Peer) {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
         .produce::<Posted>(move |r, id| {
-            if let Some(target) = r.field(id, Entry::CARRY)? {
+            if let Some(target) = r.read_field(id, Entry::CARRY)? {
                 let visible = match read {
                     Peer::Exists => r.exists(target)?,
                     Peer::Out => r.outgoing::<Link>(id)?.contains(&target),
@@ -35,7 +35,7 @@ fn cross_boundary(read: Peer) {
     let who = principal(&home, "writer", EDITOR);
     let session = home.session(who).unwrap();
     let ((subject, other), _) = session
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             let account = d.insert(Account { number: 1 })?;
             let subject = d.insert(entry(account, 10, 1))?;
             let other = d.insert(entry(account, 5, 1))?;
@@ -50,9 +50,10 @@ fn cross_boundary(read: Peer) {
         .and_then(Acted::executed)
         .unwrap();
     let pin = session.pin().unwrap();
-    assert_eq!(pin.produced::<Posted>(subject).unwrap(), Some(1));
-    let moved =
-        session.act::<Write, _>(Run::Fresh, who, None, |d| d.set(other, Entry::POSITION, 20));
+    assert_eq!(pin.output::<Posted>(subject).unwrap(), Some(1));
+    let moved = session.act(Run::fresh(who, Write {}), |d, _| {
+        d.set(other, Entry::POSITION, 20)
+    });
     assert!(
         matches!(
             moved,
@@ -80,10 +81,10 @@ fn incoming_links_cannot_cross_a_forward_rank() {
 
 // Same persisted names and field layouts, opposite stage order.
 #[derive(WorthProducer)]
-#[worth(producer = "ledger.posted", subject = Entry, output = u64, rank = Entry::POSITION, owner = Entry::ACCOUNT, uses(Amounts), reads(Entry::{AMOUNT, CARRY}))]
+#[worth(name = "ledger.posted", subject = Entry, output = u64, rank = Entry::POSITION, owner = Entry::ACCOUNT, uses(Amounts), reads(Entry::{AMOUNT, CARRY}))]
 pub struct Balance;
 #[derive(WorthProducer)]
-#[worth(producer = "ledger.statement", subject = Entry, output = Vec<u64>, rank = Entry::POSITION, owner = Entry::ACCOUNT, reads(Entry::AMOUNT))]
+#[worth(name = "ledger.statement", subject = Entry, output = Vec<u64>, rank = Entry::POSITION, owner = Entry::ACCOUNT, reads(Entry::AMOUNT))]
 pub struct Amounts;
 
 worth_program! {
@@ -110,7 +111,7 @@ fn reversed(disk: &RamDisk) -> Result<Home<Reversed>, Error> {
                 .iter()
                 .sum())
         })
-        .produce::<Amounts>(|r, id| Ok(vec![r.field(id, Entry::AMOUNT)?]))
+        .produce::<Amounts>(|r, id| Ok(vec![r.read_field(id, Entry::AMOUNT)?]))
         .open()
         .map(|(home, _)| home)
 }
@@ -121,22 +122,24 @@ fn a_caught_pending_output_still_waits_for_its_producer() {
     let who = principal(&home, "writer", EDITOR);
     let session = home.session(who).unwrap();
     let (id, _) = session
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             let account = d.insert(Account { number: 1 })?;
             d.insert(entry(account, 10, 7))
         })
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(
-        session.pin().unwrap().produced::<Balance>(id).unwrap(),
+        session.pin().unwrap().output::<Balance>(id).unwrap(),
         Some(7)
     );
     session
-        .act::<Write, _>(Run::Fresh, who, None, |d| d.set(id, Entry::AMOUNT, 9))
+        .act(Run::fresh(who, Write {}), |d, _| {
+            d.set(id, Entry::AMOUNT, 9)
+        })
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(
-        session.pin().unwrap().produced::<Balance>(id).unwrap(),
+        session.pin().unwrap().output::<Balance>(id).unwrap(),
         Some(9)
     );
 }
@@ -148,7 +151,7 @@ fn persisted_stages_cannot_be_reversed_on_reopen() {
     let who = principal(&home, "writer", EDITOR);
     home.session(who)
         .unwrap()
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             let account = d.insert(Account { number: 1 })?;
             d.insert(entry(account, 10, 7))
         })

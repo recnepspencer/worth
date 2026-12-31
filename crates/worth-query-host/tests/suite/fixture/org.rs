@@ -4,18 +4,19 @@
 //! principals decides authority on its own branch alone.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, Hop, PathRule, RebacPolicy,
-    Rights, WorthAbilities, WorthAction, WorthQuery, WorthRelation, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, Hop, PathRule,
+    RebacPolicy, Rights, ScopeKey, WorthAbilities, WorthAction, WorthEntity, WorthQuery,
+    WorthRelation,
 };
 use worth_query_host::{
-    Ability, Acted, BranchId, CursorKey, EntityId, Error, Grant, GrantTarget, Home, HomeConfig,
-    RamDisk, RamMedia, Run, ScopeKey, Session, MAIN,
+    Acted, BranchId, CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, RamDisk, RamMedia,
+    Run, Session, MAIN,
 };
 
 use super::{clock, rights_on, text, HOME};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "org.abilities")]
+#[worth(name = "org.abilities")]
 pub enum OrgAbility {
     Approve,
 }
@@ -23,47 +24,47 @@ pub enum OrgAbility {
 pub const APPROVE: Ability = OrgAbility::Approve.ability();
 
 /// The program's principals, placed on a branch as rows.
-#[derive(WorthSchema)]
-#[worth(entity = "org.employee", principal)]
+#[derive(WorthEntity)]
+#[worth(name = "org.employee", principal)]
 pub struct Employee {
     pub name: BoundedString<16>,
 }
 
 /// A team: a group its members' grants reach through.
-#[derive(WorthSchema)]
-#[worth(entity = "org.team")]
+#[derive(WorthEntity)]
+#[worth(name = "org.team")]
 pub struct Team {
     pub name: BoundedString<16>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "org.expense")]
+#[derive(WorthEntity)]
+#[worth(name = "org.expense")]
 pub struct Expense {
     pub amount: i64,
     pub approved: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "org.manages", from = Employee, to = Employee, no_self_edge)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "org.manages", from = Employee, to = Employee, no_self_edge)]
 pub struct Manages;
 
-#[derive(WorthSchema)]
-#[worth(relation = "org.submitted_by", from = Expense, to = Employee)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "org.submitted_by", from = Expense, to = Employee)]
 pub struct SubmittedBy;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "org.organize",
+    name = "org.organize",
     writes(Employee, Team, Expense, Manages, SubmittedBy)
 )]
 pub struct Organize {}
 
 #[derive(WorthAction)]
-#[worth(action = "org.approve", writes(Expense), requires = OrgAbility::Approve)]
+#[worth(name = "org.approve", writes(Expense), requires = OrgAbility::Approve)]
 pub struct ApproveExpense {}
 
 #[derive(WorthQuery)]
-#[worth(query = "org.expenses", from = Expense, ability = Read, order_by(amount))]
+#[worth(name = "org.expenses", from = Expense, ability = Read, order_by(amount))]
 pub struct Expenses;
 
 /// Whoever manages an expense's submitter reads, writes, approves and
@@ -105,9 +106,9 @@ pub fn org_home() -> Home<Org> {
 /// holding `rows` on `STAFF`.
 pub fn staff(home: &Home<Org>, name: &str, rows: &[Ability]) -> EntityId {
     let who = home
-        .governance()
-        .register_principal(name.as_bytes())
-        .unwrap();
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     let on_main = &[
         Ability::Read,
         Ability::Enter,
@@ -136,20 +137,21 @@ pub fn owner_grant(
     abilities: &[Ability],
     target: GrantTarget,
 ) -> Grant {
-    let governance = home.governance();
-    let id = governance.grant_id(label.as_bytes());
+    let id = worth_query_host::grant_named(label.as_bytes());
     let grant = Grant::allow(id, who, rights_on(target, abilities), target);
-    governance.grant(&grant).unwrap();
+    home.govern(|tx| tx.grant(&grant)).unwrap();
     grant
 }
 
 /// Runs `Organize` as `session`, on its branch.
 pub fn organize<R>(
     session: &Session<Org>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Org, Organize>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Org, Organize>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     session
-        .act::<Organize, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Organize {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(value, _)| value)
 }
@@ -217,7 +219,7 @@ impl Chart {
     /// Approves the expense as `session`, on its branch.
     pub fn approve(&self, session: &Session<Org>) -> Result<(), Error> {
         session
-            .act::<ApproveExpense, _>(Run::Fresh, self.expense.id(), None, |w| {
+            .act(Run::fresh(self.expense, ApproveExpense {}), |w, _| {
                 w.set(self.expense, Expense::APPROVED, true)
             })
             .and_then(Acted::executed)

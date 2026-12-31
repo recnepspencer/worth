@@ -134,7 +134,7 @@ crates/worth-http/src/live.rs live::Streams LiveStreamController
 crates/worth-http/src/live.rs live::Streams::join LiveStreamController Peer Peer State live_streams
 crates/worth-http/src/live.rs reference LiveStreamController Peer State
 crates/worth-http/src/router.rs reference RunKey
-crates/worth-http/src/router.rs router::Action::run Keyed RunKey
+crates/worth-http/src/router.rs router::Action::run RunKey
 crates/worth-http/src/router.rs router::Query::page LiveStreamController
 crates/worth-http/src/router.rs router::Subscribe LiveStreamController
 crates/worth-http/src/source.rs reference LiveStreamController
@@ -177,20 +177,19 @@ crates/worth-query-decl/src/decl/action.rs decl::action::ActionDecl::effect Effe
 crates/worth-query-decl/src/decl/action.rs decl::action::ActionDecl::external_effect EffectPosture
 crates/worth-query-decl/src/decl/action.rs decl::action::ActionDecl::new EffectPosture
 crates/worth-query-decl/src/decl/action.rs decl::action::EffectPosture EffectPosture
-crates/worth-query-decl/src/decl/action.rs reference EffectPosture
 crates/worth-query-decl/src/decl/mod.rs reference EffectPosture
 crates/worth-query-decl/src/lib.rs reference EffectPosture
 crates/worth-query-host/src/config/mod.rs config::HomeConfig::effect_retry EffectRetry
-crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::dead_letters EffectRecord dead_letters dead_letters
-crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::drive_effects drive_effects drive_effects
-crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::due_effects EffectRecord due_effects due_effects
-crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::effect EffectRecord
-crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::effect_pin effect_pin effect_pin
-crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::effect_posture EffectPosture effect_posture effect_posture
-crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::next_due next_due next_due
-crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::report report
-crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::resume_probe resume_probe resume_probe
-crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::set_effect_posture EffectPosture set_effect_posture set_effect_posture
+crates/worth-query-host/src/effects.rs effects::Home::dead_letters EffectRecord dead_letters dead_letters
+crates/worth-query-host/src/effects.rs effects::Home::drive_effects drive_effects drive_effects
+crates/worth-query-host/src/effects.rs effects::Home::due_effects EffectRecord due_effects due_effects
+crates/worth-query-host/src/effects.rs effects::Home::effect EffectRecord
+crates/worth-query-host/src/effects.rs effects::Home::effect_pin effect_pin effect_pin
+crates/worth-query-host/src/effects.rs effects::Home::effect_posture EffectPosture effect_posture effect_posture
+crates/worth-query-host/src/effects.rs effects::Home::next_effect_due next_due
+crates/worth-query-host/src/effects.rs effects::Home::report_effect report
+crates/worth-query-host/src/effects.rs effects::Home::resume_probe resume_probe resume_probe
+crates/worth-query-host/src/effects.rs effects::Home::set_effect_posture EffectPosture set_effect_posture set_effect_posture
 crates/worth-query-host/src/effects.rs reference EffectPosture EffectRecord
 crates/worth-query-host/src/error/convert.rs error::convert::Error::from EffectPosture EffectState
 crates/worth-query-host/src/home/backup.rs home::backup::BackupArchive::confirm_completion confirm_completion confirm_completion
@@ -232,12 +231,12 @@ crates/worth-query-host/src/home/replica/read.rs home::replica::read::ReplicaSou
 crates/worth-query-host/src/home/replica/read.rs home::replica::read::Route Lane Route
 crates/worth-query-host/src/home/replica/read.rs home::replica::read::Route::request Pending ReplicaGrant
 crates/worth-query-host/src/home/replica/read.rs reference ReplicaConnection ReplicaConnection ReplicaGrant Route
-crates/worth-query-host/src/home/storage.rs home::storage::HomeStorage::activate_archive ArchiveStatus activate_archive activate_archive
-crates/worth-query-host/src/home/storage.rs home::storage::HomeStorage::archive_status ArchiveStatus archive_status archive_status
-crates/worth-query-host/src/home/storage.rs home::storage::HomeStorage::archive_step ArchiveStatus archive_step archive_step
-crates/worth-query-host/src/home/storage.rs home::storage::HomeStorage::end_archive ArchiveStatus end_archive end_archive
-crates/worth-query-host/src/home/storage.rs home::storage::HomeStorage::retire_keyed_runs retire_keyed_runs retire_keyed_runs
-crates/worth-query-host/src/home/storage.rs home::storage::HomeStorage::start_archive start_archive start_archive
+crates/worth-query-host/src/home/storage.rs home::storage::Home::activate_archive ArchiveStatus activate_archive activate_archive
+crates/worth-query-host/src/home/storage.rs home::storage::Home::archive_status ArchiveStatus archive_status archive_status
+crates/worth-query-host/src/home/storage.rs home::storage::Home::archive_step ArchiveStatus archive_step archive_step
+crates/worth-query-host/src/home/storage.rs home::storage::Home::end_archive ArchiveStatus end_archive end_archive
+crates/worth-query-host/src/home/storage.rs home::storage::Home::retire_keyed_runs retire_keyed_runs retire_keyed_runs
+crates/worth-query-host/src/home/storage.rs home::storage::Home::start_archive start_archive start_archive
 crates/worth-query-host/src/kernel/mod.rs reference plan_poll
 crates/worth-query-host/src/kernel/pacer_kernel.rs reference plan_poll
 crates/worth-query-host/src/lib.rs reference ArchiveState ArchiveStatus EffectPosture EffectRecord EffectRetry EffectState LeaseState LiveStreamController ObservedValue RangeReceipt ReconciliationStatus ReplicaConnection ReportConnection ReportStatus RunKey SchedulePosture audit_publications inspect_audit
@@ -287,10 +286,10 @@ crates/worth-query-host/src/memo/store.rs memo::store::MemoStore::acquire Flight
 crates/worth-query-host/src/memo/store.rs reference Leader Leader
 crates/worth-query-host/src/read/access.rs read::access::PinnedSnapshot::lease LeaseState
 crates/worth-query-host/src/read/access.rs reference LeaseState
-crates/worth-query-host/src/read/memo/engine/recall.rs read::memo::engine::recall::Engine::begin FlightKey acquire
-crates/worth-query-host/src/read/memo/engine/recall.rs reference FlightKey
-crates/worth-query-host/src/read/memo/persisted.rs read::memo::persisted::Slot::save FlightKey acquire
-crates/worth-query-host/src/read/memo/persisted.rs reference FlightKey
+crates/worth-query-host/src/memo/answers/engine/recall.rs memo::answers::engine::recall::Engine::begin FlightKey acquire
+crates/worth-query-host/src/memo/answers/engine/recall.rs reference FlightKey
+crates/worth-query-host/src/memo/answers/persisted.rs memo::answers::persisted::Slot::save FlightKey acquire
+crates/worth-query-host/src/memo/answers/persisted.rs reference FlightKey
 crates/worth-query-host/src/reconcile.rs reconcile::Home::reconciliation_status ReconciliationStatus reconciliation_status reconciliation_status
 crates/worth-query-host/src/reconcile.rs reconcile::Home::watch_reconciliation watch_reconciliation watch_reconciliation
 crates/worth-query-host/src/reconcile.rs reference ReconciliationStatus
@@ -324,8 +323,8 @@ crates/worth-query-host/src/write/action.rs write::action::ActionRun::admit Keye
 crates/worth-query-host/src/write/action.rs write::action::sends_effects EffectPosture
 crates/worth-query-host/src/write/keyed.rs reference KeyedOutcome KeyedRun RunKey
 crates/worth-query-host/src/write/keyed.rs write::keyed::RunKey RunKey
+crates/worth-query-host/src/write/keyed.rs write::keyed::RunKey::bind Keyed
 crates/worth-query-host/src/write/keyed.rs write::keyed::RunKey::issued KeyedRun
-crates/worth-query-host/src/write/keyed.rs write::keyed::RunKey::reviewed Keyed
 crates/worth-query-host/src/write/keyed.rs write::keyed::replayed_effects EffectRecord
 crates/worth-query-host/src/write/keyed.rs write::keyed::run KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedRun RunKey run_with_key
 crates/worth-query-host/src/write/leases.rs write::leases::Draft::acquire_lease acquire_lease acquire_lease
@@ -338,7 +337,9 @@ crates/worth-query-host/src/write/observed.rs write::observed::DraftCore::requir
 crates/worth-query-host/src/write/outcome.rs reference Committed EffectRecord RunKey
 crates/worth-query-host/src/write/outcome.rs write::outcome::Acted Committed EffectRecord
 crates/worth-query-host/src/write/outcome.rs write::outcome::Acted::executed Committed
-crates/worth-query-host/src/write/outcome.rs write::outcome::Run Keyed Run RunKey
+crates/worth-query-host/src/write/outcome.rs write::outcome::Repeat Keyed RunKey
+crates/worth-query-host/src/write/run.rs write::run::Run::resolve Keyed
+crates/worth-query-host/src/write/run.rs write::run::Run::with_request_key RunKey
 crates/worth-relational/src/commit/expect.rs commit::expect::Tx::expect_head expect_head
 crates/worth-relational/src/commit/mod.rs reference ObservationRevision Observations
 crates/worth-relational/src/commit/observations.rs commit::observations::ObservationRevision ObservationRevision

@@ -8,9 +8,10 @@ fn unrelated_commits_do_not_run_the_producer() {
     let diagnostics = home.diagnostics();
     for x in 2..=1001 {
         editor
-            .act::<super::Edit, _>(super::Run::Fresh, editor.principal(), None, |w| {
-                w.set(ids[1], super::Part::X, x)
-            })
+            .act(
+                super::Run::fresh(editor.principal(), super::Edit {}),
+                |w, _| w.set(ids[1], super::Part::X, x),
+            )
             .and_then(super::Acted::executed)
             .unwrap();
         let before = diagnostics.reading_stats();
@@ -31,7 +32,7 @@ fn a_second_crossing_survives_restoring_the_first_and_reading_an_old_pin() {
     };
     let set = |i: usize, x| {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.set(ids[i], Part::X, x)
             })
             .and_then(Acted::executed)
@@ -72,7 +73,7 @@ fn the_fork_compares_the_parent_once_and_then_tracks_its_own_edits() {
     assert_eq!(diag.reading_stats().compared - before.compared, 1);
     assert_eq!(diag.reading_stats().nodes, 2);
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.set(ids[0], Part::X, 7)
         })
         .and_then(Acted::executed)
@@ -91,7 +92,7 @@ fn eight_disjoint_versions_keep_their_pins_and_the_ninth_retires_the_oldest() {
     assert_eq!(readings(&home, &first, &ids), [(0, Memo::Produced)]);
     for n in 1..=8 {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.set(ids[0], Part::X, n)
             })
             .and_then(Acted::executed)
@@ -122,7 +123,7 @@ fn an_expired_position_still_hits_the_exact_basis() {
     let mut second = None;
     for n in 1..=4097 {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.set(ids[1], Part::X, n + 1)
             })
             .and_then(Acted::executed)
@@ -189,7 +190,8 @@ fn the_next_branch_retires_the_least_recently_used_graph() {
 #[test]
 fn deleting_a_branch_and_evicting_its_only_value_are_order_independent() {
     use super::*;
-    use worth_query_host::{Ability, RamDisk, RamMedia, MAIN};
+    use worth_query_decl::Ability;
+    use worth_query_host::{RamDisk, RamMedia, MAIN};
     for order in ["drop first", "evict first", "concurrent"] {
         let budget = MemoBudget::entries(NonZeroUsize::MIN);
         let home = open_on(RamMedia::new(&RamDisk::new()), config().memo_budget(budget));
@@ -246,7 +248,7 @@ fn undo_and_redo_reuse_exact_bases_without_comparison() {
     let read = || readings(&home, &editor.pin().unwrap(), &ids);
     assert_eq!(read(), [(0, Memo::Produced)]);
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.set(ids[0], Part::X, 7)
         })
         .and_then(Acted::executed)
@@ -255,15 +257,9 @@ fn undo_and_redo_reuse_exact_bases_without_comparison() {
     let diag = home.diagnostics();
     let before = diag.reading_stats();
     for _ in 0..3 {
-        editor
-            .history()
-            .undo(&editor.branch_head().unwrap())
-            .unwrap();
+        editor.undo(&editor.branch_head().unwrap()).unwrap();
         assert_eq!(read(), [(0, Memo::Reused)]);
-        editor
-            .history()
-            .redo(&editor.branch_head().unwrap())
-            .unwrap();
+        editor.redo(&editor.branch_head().unwrap()).unwrap();
         assert_eq!(read(), [(7, Memo::Reused)]);
     }
     assert_eq!(diag.reading_stats().compared, before.compared);
@@ -278,7 +274,7 @@ fn alternating_untracked_pins_hit_both_variants() {
         .map(|x| {
             let pin = editor.pin().unwrap();
             editor
-                .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                     w.set(ids[0], Part::X, x)
                 })
                 .and_then(Acted::executed)
@@ -310,7 +306,8 @@ fn fork_vector_compares_each_branches_own_disclosure() {
         fixture::grant,
         lean_vectors::{definition, numbers},
     };
-    use worth_query_host::{Ability, Grant, GrantTarget, Rights, MAIN};
+    use worth_query_decl::{Ability, Rights};
+    use worth_query_host::{Grant, GrantTarget, MAIN};
     let lean = include_str!("../../../../../proofs/lean/HostSoundness/ReadingDisclosure.lean");
     let vector = numbers(definition(lean, "forkVector"));
     assert_eq!(vector.len(), 8);
@@ -327,13 +324,14 @@ fn fork_vector_compares_each_branches_own_disclosure() {
         );
         for (branch, allowed, name) in [(MAIN, parent, "deny-main"), (fork, forked, "deny-draft")] {
             if allowed == 0 {
-                let g = home.governance();
-                g.grant(&Grant::deny(
-                    g.grant_id(name.as_bytes()),
-                    reader,
-                    Rights::of(&[Ability::Read]),
-                    GrantTarget::Branch(branch),
-                ))
+                home.govern(|tx| {
+                    tx.grant(&Grant::deny(
+                        worth_query_host::grant_named(name.as_bytes()),
+                        reader,
+                        Rights::of(&[Ability::Read]),
+                        GrantTarget::Branch(branch),
+                    ))
+                })
                 .unwrap();
             }
         }
@@ -360,98 +358,4 @@ fn fork_vector_compares_each_branches_own_disclosure() {
     }
 }
 
-#[test]
-fn nine_full_answers_fit_a_larger_budget_and_the_last_survives_reopen() {
-    use super::*;
-    use worth_query_host::{RamDisk, RamMedia};
-    let disk = RamDisk::new();
-    let max = worth_relational::MAX_READING_UNITS;
-    assert!(MemoBudget::default().reading_units(max + 1).is_none());
-    let budget = MemoBudget::default()
-        .resident_units(9 * max)
-        .reading_units(max)
-        .unwrap();
-    let home = open_on(RamMedia::new(&disk), config().memo_budget(budget));
-    let actor = principal(&home, "editor", EDITOR);
-    let editor = home.session(actor).unwrap();
-    parts(&editor, 1);
-    let units = u64::try_from(max).unwrap();
-    let slots = |tag| Count::Slots(10, 10 + units).tagged(tag);
-    let pin = editor.pin().unwrap();
-    for tag in 0..8 {
-        assert_eq!(pin.once::<PartCount>(slots(tag)).unwrap(), 0);
-    }
-    assert_eq!(home.save::<PartCount>(&pin, slots(8)).unwrap(), 0);
-    assert_eq!(home.diagnostics().reading_stats().read_units, 9 * max);
-    assert_eq!(home.memo_stats().unwrap().evictions, 0);
-    drop((pin, editor));
-    home.close().unwrap();
-    drop(home);
-
-    // A narrower admission setting cannot redefine the durable format.
-    let narrow = budget.reading_units(max - 1).unwrap();
-    let home = open_on(RamMedia::new(&disk), config().memo_budget(narrow));
-    let pin = home.session(actor).unwrap().pin().unwrap();
-    let ran = |tag| {
-        let ask = || home.save::<PartCount>(&pin, slots(tag)).unwrap();
-        runs::<_, PartCount, _>(&home, &pin, ask).1
-    };
-    assert_eq!(ran(8), 0, "lost durable answer");
-    assert_eq!(home.memo_stats().unwrap().resident, 0);
-    assert_eq!([ran(9), ran(9)], [1, 1], "nothing wider is admitted");
-    assert_eq!(home.diagnostics().reading_stats().read_units, 0);
-}
-
-#[test]
-fn one_graph_and_one_position_force_comparison_then_branch_eviction() {
-    use super::*;
-    use worth_query_host::{RamDisk, RamMedia};
-    let budget = MemoBudget::default().graph_retention(NonZeroUsize::MIN, NonZeroUsize::MIN);
-    let home = open_on(RamMedia::new(&RamDisk::new()), config().memo_budget(budget));
-    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let ids = parts(&editor, 2);
-    let first = editor.pin().unwrap();
-    assert_eq!(readings(&home, &first, &ids[..1]), [(0, Memo::Produced)]);
-    let change = |n| {
-        editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
-                w.set(ids[1], Part::X, n)
-            })
-            .and_then(Acted::executed)
-            .unwrap()
-    };
-    change(3);
-    let old = editor.pin().unwrap();
-    change(4);
-    let diag = home.diagnostics();
-    let before = diag.reading_stats().compared;
-    assert_eq!(readings(&home, &old, &ids[..1]), [(0, Memo::Reused)]);
-    assert_eq!(diag.reading_stats().compared - before, 1);
-    let branch = editor.branches().create("draft").unwrap();
-    let fork = editor.pin_branch(branch).unwrap();
-    assert_eq!(readings(&home, &fork, &ids[..1]), [(0, Memo::Produced)]);
-    assert_eq!(diag.reading_stats().nodes, 1);
-}
-
-#[test]
-fn reopening_with_a_different_implicit_page_size_recomputes_a_persisted_query() {
-    use super::*;
-    use worth_query_host::{QueryPolicy, RamDisk, RamMedia};
-    let disk = RamDisk::new();
-    let home = open_on(RamMedia::new(&disk), config());
-    let actor = principal(&home, "editor", EDITOR);
-    parts(&home.session(actor).unwrap(), 3);
-    let read = |home: &Home<Cad>| {
-        let pin = home.session(actor).unwrap().pin().unwrap();
-        home.save::<PartCount>(&pin, Count::Costly).unwrap()
-    };
-    assert_eq!(read(&home), 3);
-    home.close().unwrap();
-    drop(home);
-    let policy = QueryPolicy {
-        default_page_size: std::num::NonZeroU32::MIN,
-        ..Default::default()
-    };
-    let home = open_on(RamMedia::new(&disk), config().query_policy(policy));
-    assert_eq!(read(&home), 1);
-}
+mod reopening;

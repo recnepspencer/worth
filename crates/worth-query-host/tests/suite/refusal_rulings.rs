@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use worth_query_host::{CursorRefusal, Error, IdempotencyUnknownReason, MAIN};
 use worth_relational::Error as Spine;
 
-const SUBJECT: worth_query_host::EntityId =
-    worth_query_host::EntityId::new(worth_id::TableId::new(1), 2, 0);
+const SUBJECT: worth_query_decl::EntityId =
+    worth_query_decl::EntityId::new(worth_id::TableId::new(1), 2, 0);
 
 const RULINGS: &str =
     include_str!("../../../../proofs/lean/HostSoundness/RefusalNonInterference.lean");
@@ -45,7 +45,6 @@ every_variant! {
     unsampled: Error::SpeculativeCut { .. } | Error::RevokedLater(_) | Error::ProducerRefused(_),
     Error::ReachIncomplete { .. } => Error::ReachIncomplete { reach: "order", limit: worth_query_host::TraversalLimit::Rows },
     Error::UnlawfulSummary { .. } => Error::UnlawfulSummary { reduction:"stock",law:"identity" },
-    Error::AggregateOverflow { .. } => Error::AggregateOverflow { index: "i" },
     Error::Declaration(_) => Error::Declaration(Box::new(worth_query_decl::Error::InvalidName { name: String::new() })),
     Error::Relational(_) => Error::Relational(Box::new(Spine::NameTaken)),
     Error::Store(_) => Error::Store(Box::new(worth_store::Error::WriterLocked)),
@@ -70,7 +69,6 @@ every_variant! {
     Error::BranchName { exists: false } => Error::BranchName { exists: false },
     Error::StepUpRequired(_) => Error::StepUpRequired(SUBJECT),
     Error::Withheld { .. } => Error::Withheld { field: "f" },
-    Error::GestureOpen(_) => Error::GestureOpen(MAIN),
     Error::SpeculativeBranch { .. } => Error::SpeculativeBranch { branch: MAIN },
     Error::SpeculativeEffect { .. } => Error::SpeculativeEffect { action: "a" },
     Error::UndeclaredWrite { .. } => Error::UndeclaredWrite { action: "a", wrote: "w" },
@@ -86,7 +84,7 @@ every_variant! {
     Error::ContestedKey { .. } => Error::ContestedKey { row:"r",subject:SUBJECT },
     Error::ProducerOrder {..} => Error::ProducerOrder {problem:worth_relational::OrderProblem::Cycle,path:Box::new([])},
     Error::ProducerDefect { .. } => Error::ProducerDefect { producer: "p", subject: SUBJECT, defect: worth_query_host::ProducerDefect::Codec },
-    Error::DerivedField { .. } => Error::DerivedField { row: "r", field: "f", cause: worth_query_decl::FormulaCause::Overflow },
+    Error::DerivedField { .. } => Error::DerivedField { row: "r", field: "f", cause: worth_query_decl::lowering::FormulaCause::Overflow },
     Error::IdempotencyUnknown { .. } => Error::IdempotencyUnknown { reason: IdempotencyUnknownReason::RetentionExpired },
     Error::Formula { .. } => Error::Formula { entity: "e", field: "f", span: None, reason: "r".into() },
     Error::OutsideFootprint { .. } => Error::OutsideFootprint { reading: "r", row: "w", reduction: None },

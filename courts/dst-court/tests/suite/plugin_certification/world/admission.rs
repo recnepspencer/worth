@@ -15,7 +15,7 @@ impl AdmissionWorld for Shopfront {
         let authority = match delegated {
             true => JobAuthority::Delegated {
                 agent: self.principal,
-                grant: self.home.governance().grant_id(b"mirror<-ana"),
+                grant: worth_query_host::grant_named(b"mirror<-ana"),
                 target: GrantTarget::Scope(SCOPE),
             },
             false => JobAuthority::Workload(self.principal),
@@ -64,8 +64,15 @@ impl AdmissionWorld for Shopfront {
     }
 
     fn revoke_delegator(&mut self) -> Result<(), Unchecked> {
-        let g = self.home.governance();
-        Ok(g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"mirror<-ana"))?)
+        Ok(self
+            .home
+            .govern(|tx| {
+                tx.revoke(
+                    GrantTarget::Scope(SCOPE),
+                    worth_query_host::grant_named(b"mirror<-ana"),
+                )
+            })
+            .map(|_| ())?)
     }
 
     fn deliver_event(&mut self, seq: u64) -> Result<(), Unchecked> {

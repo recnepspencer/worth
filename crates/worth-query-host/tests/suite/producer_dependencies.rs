@@ -7,43 +7,43 @@ mod ranked_identity;
 use super::fixture::{config, principal, EDITOR, VIEWER};
 use crate::suite::one_job::{runs, AskOnce};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
-    WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
+    WorthProducer,
 };
-use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, Run};
+use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, Run, SnapshotRead};
 
-#[derive(WorthSchema)]
-#[worth(entity = "mail.box")]
+#[derive(WorthEntity)]
+#[worth(name = "mail.box")]
 pub struct Mailbox {
     pub label: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "mail.message", disclosed_with = Mailbox)]
+#[derive(WorthEntity)]
+#[worth(name = "mail.message", disclosed_with = Mailbox)]
 pub struct Message {
     pub mailbox: EntityRef<Mailbox>,
     #[worth(sensitive)]
     pub size: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "mail.link", from = Message, to = Message)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "mail.link", from = Message, to = Message)]
 pub struct Link;
 
 #[derive(WorthProducer)]
-#[worth(producer = "mail.body", subject = Message, output = Vec<u8>, reads(Message::SIZE))]
+#[worth(name = "mail.body", subject = Message, output = Vec<u8>, reads(Message::SIZE))]
 pub struct Body;
 
 #[derive(WorthProducer)]
-#[worth(producer = "mail.total", subject = Message, output = u64, reads(Message::SIZE), outgoing(Link), uses(Body))]
+#[worth(name = "mail.total", subject = Message, output = u64, reads(Message::SIZE), outgoing(Link), uses(Body))]
 pub struct Total;
 
 #[derive(WorthProducer)]
-#[worth(producer = "mail.references", subject = Message, output = u64, reads(Message::SIZE), incoming(Link))]
+#[worth(name = "mail.references", subject = Message, output = u64, reads(Message::SIZE), incoming(Link))]
 pub struct References;
 
 #[derive(WorthAction)]
-#[worth(action = "mail.edit", writes(Mailbox, Message, Link))]
+#[worth(name = "mail.edit", writes(Mailbox, Message, Link))]
 pub struct Edit {}
 
 worth_program! {
@@ -52,14 +52,14 @@ worth_program! {
     entities: [Mailbox, Message],
     relations: [Link],
     actions: [Edit],
-    producers: [Body, Total, References, Probe],
+    producers: [Body, Total, References], recipes: [Probe],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 fn open(disk: &RamDisk) -> Home<Mail> {
     Home::<Mail>::builder(RamMedia::new(disk), config())
         .produce::<Body>(|r, id| {
-            let size = r.field(id, Message::SIZE)?;
+            let size = r.read_field(id, Message::SIZE)?;
             Ok(vec![42; usize::try_from(size).unwrap()])
         })
         .produce::<Total>(|r, id| {
@@ -85,7 +85,7 @@ fn dependencies_follow_links_through_blob_storage_and_reopen() {
     let reader = principal(&home, "reader", VIEWER);
     let session = home.session(who).unwrap();
     let ((left, right, other), _) = session
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let mailbox = d.insert(Mailbox { label: 1 })?;
             let left = d.insert(Message { mailbox, size: 1 })?;
             let right = d.insert(Message { mailbox, size: 3 })?;
@@ -100,12 +100,12 @@ fn dependencies_follow_links_through_blob_storage_and_reopen() {
             .unwrap()
             .pin()
             .unwrap()
-            .produced::<Total>(left)
+            .output::<Total>(left)
             .unwrap()
     };
     assert_eq!(total(&home), Some(0));
     session
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.relate::<Link>(left, right)?;
             d.relate::<Link>(left, other)?;
             d.set(right, Message::SIZE, 100_000)
@@ -114,14 +114,14 @@ fn dependencies_follow_links_through_blob_storage_and_reopen() {
         .unwrap();
     assert_eq!(total(&home), Some(100_000));
     let pin = session.pin().unwrap();
-    assert_eq!(pin.produced::<References>(right).unwrap(), Some(1));
-    assert_eq!(pin.produced::<References>(other).unwrap(), Some(0));
+    assert_eq!(pin.output::<References>(right).unwrap(), Some(1));
+    assert_eq!(pin.output::<References>(other).unwrap(), Some(0));
     assert!(matches!(
         home.session(reader)
             .unwrap()
             .pin()
             .unwrap()
-            .produced::<Body>(right),
+            .output::<Body>(right),
         Err(Error::Withheld { .. })
     ));
     drop(pin);
@@ -131,13 +131,12 @@ fn dependencies_follow_links_through_blob_storage_and_reopen() {
     let home = open(&disk);
     let session = home.session(who).unwrap();
     let pin = session.pin().unwrap();
-    assert_eq!(
-        pin.produced::<Body>(right).unwrap(),
-        Some(vec![42; 100_000])
-    );
+    assert_eq!(pin.output::<Body>(right).unwrap(), Some(vec![42; 100_000]));
     let edit = |row, size| {
         session
-            .act::<Edit, _>(Run::Fresh, who, None, |d| d.set(row, Message::SIZE, size))
+            .act(Run::fresh(who, Edit {}), |d, _| {
+                d.set(row, Message::SIZE, size)
+            })
             .and_then(Acted::executed)
             .unwrap()
             .1
@@ -145,9 +144,11 @@ fn dependencies_follow_links_through_blob_storage_and_reopen() {
     assert_eq!(edit(other, 7).derived().evaluated, 1);
     assert_eq!(edit(right, 2).derived().evaluated, 2);
     assert_eq!(total(&home), Some(2));
-    assert_eq!(pin.produced::<Total>(left).unwrap(), Some(100_000));
+    assert_eq!(pin.output::<Total>(left).unwrap(), Some(100_000));
     session
-        .act::<Edit, _>(Run::Fresh, who, None, |d| d.unrelate::<Link>(left, right))
+        .act(Run::fresh(who, Edit {}), |d, _| {
+            d.unrelate::<Link>(left, right)
+        })
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(total(&home), Some(0));
@@ -162,7 +163,7 @@ fn a_full_collection_in_a_blob_survives_checkpoint_and_reopen() {
     let (id, _) = home
         .session(who)
         .unwrap()
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let mailbox = d.insert(Mailbox { label: 1 })?;
             d.insert(Message {
                 mailbox,
@@ -175,7 +176,7 @@ fn a_full_collection_in_a_blob_survives_checkpoint_and_reopen() {
     drop(home);
     let home = open(&disk);
     let pin = home.session(who).unwrap().pin().unwrap();
-    assert_eq!(pin.produced::<Body>(id).unwrap().unwrap().len(), 1 << 20);
+    assert_eq!(pin.output::<Body>(id).unwrap().unwrap().len(), 1 << 20);
 }
 
 #[test]
@@ -185,7 +186,7 @@ fn a_new_row_disclosed_with_its_scope_leaves_other_readings_cached() {
         let who = principal(&home, "writer", EDITOR);
         let session = home.session(who).unwrap();
         let ((message, mailbox), _) = session
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 let mailbox = d.insert(Mailbox { label: 1 })?;
                 Ok((d.insert(Message { mailbox, size: 1 })?, mailbox))
             })
@@ -199,7 +200,7 @@ fn a_new_row_disclosed_with_its_scope_leaves_other_readings_cached() {
         assert_eq!(read(), (1, 1));
         assert_eq!(read(), (1, 0));
         session
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 if scoped {
                     d.insert(Message { mailbox, size: 9 }).map(|_| ())
                 } else {
@@ -212,6 +213,6 @@ fn a_new_row_disclosed_with_its_scope_leaves_other_readings_cached() {
     }
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "mail.probe", evaluation = fresh, question = EntityRef<Message>, output = u64, reads(Message::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "mail.probe", question = EntityRef<Message>, output = u64, reads(Message::SIZE))]
 pub struct Probe;

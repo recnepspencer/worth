@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[derive(Clone, Copy, Debug)]
 enum Read {
@@ -18,11 +19,11 @@ fn seed(terminal: bool, read: Read) -> (Session<Calendar>, EntityRef<Track>, Ent
     let prior = Arc::new(std::sync::OnceLock::<(EntityRef<Segment>, EntityRef<Marker>)>::new());
     let retained = prior.clone();
     let attempt = move |r: &mut worth_query_host::ProducerReads<'_, Attempt>, id| {
-        let track = r.field(id, Marker::TRACK)?;
-        if matches!(r.field(id, Marker::TIME)?, -2 | 30) {
+        let track = r.read_field(id, Marker::TRACK)?;
+        if matches!(r.read_field(id, Marker::TIME)?, -2 | 30) {
             match read {
                 Read::Field => {
-                    let _caught = r.field(retained.get().unwrap().0, Segment::END);
+                    let _caught = r.read_field(retained.get().unwrap().0, Segment::END);
                 }
                 Read::Existence => {
                     let _caught = r.exists(retained.get().unwrap().0);
@@ -69,7 +70,7 @@ fn seed(terminal: bool, read: Read) -> (Session<Calendar>, EntityRef<Track>, Ent
                 attempt(&mut r.scoped(), id)?;
             }
 
-            let start = r.field(id, Marker::TIME)?;
+            let start = r.read_field(id, Marker::TIME)?;
             if start < 20 {
                 let slot = rows.put(Ordinal(0), NewSegment { start, end: 20 })?;
                 rows.link::<Gap>(id.into(), slot.into())?;
@@ -82,7 +83,7 @@ fn seed(terminal: bool, read: Read) -> (Session<Calendar>, EntityRef<Track>, Ent
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let ((track, booking), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -117,7 +118,7 @@ fn caught_read(terminal: bool, read: Read) {
     let before = s.pin().unwrap().commit();
     // Try both the populated and the empty adjacency on the previous head.
     for populated in [true, false] {
-        let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        let result = s.act(Run::fresh(who, Edit {}), |d, _| {
             if populated {
                 d.set(booking, Booking::START, -2)
             } else {
@@ -141,14 +142,14 @@ fn retained_read(read: Read) {
             let (s, track, original) = seed(terminal, read);
             let who = s.principal();
             if retracted {
-                s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(original))
+                s.act(Run::fresh(who, Edit {}), |d, _| d.delete(original))
                     .and_then(Acted::executed)
                     .unwrap();
                 check(&s, &[]);
                 assert!(s.pin().unwrap().query(Markers).unwrap().rows().is_empty());
             }
             let before = s.pin().unwrap().commit();
-            let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let result = s.act(Run::fresh(who, Edit {}), |d, _| {
                 let owner = if retracted {
                     track
                 } else {

@@ -7,10 +7,10 @@
 //! re-read. A revoked row is in neither cache's next answer.
 
 use crate::suite::one_job::AskOnce;
-use worth_query_decl::EntityRef;
+use worth_query_decl::{EntityId, EntityRef, Rights, ScopeKey, Timestamp};
 use worth_query_host::{
-    Acted, EntityId, Folded, Grant, GrantTarget, Home, Live, Pace, PinnedSnapshot, RamDisk,
-    RamMedia, Rights, Run, ScopeKey, Session, Timestamp,
+    Acted, Folded, Grant, GrantTarget, Home, Live, Pace, PinnedSnapshot, RamDisk, RamMedia, Run,
+    Session,
 };
 
 use super::fixture::{
@@ -118,7 +118,7 @@ impl Sheet {
         }
         let editor = home.session(editor).unwrap();
         let (ids, _) = editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 let inserted = rows.iter().enumerate().map(|(at, row)| {
                     let value = row.written_at(1).expect("commit 1 writes every row");
                     w.in_scope(row.scope)
@@ -170,10 +170,9 @@ impl Sheet {
                 Outcome::Done
             }
             [".write", "(.revoke", "(.scope", ..] => {
-                let governance = self.home.governance();
-                let id = governance.grant_id(format!("grant {}", n[1]).as_bytes());
+                let id = worth_query_host::grant_named(format!("grant {}", n[1]).as_bytes());
                 let scope = GrantTarget::Scope(ScopeKey::__from_raw_storage(n[0]));
-                governance.revoke(scope, id).unwrap();
+                self.home.govern(|tx| tx.revoke(scope, id)).unwrap();
                 Outcome::Done
             }
             _ => panic!("unmodelled {op}"),
@@ -226,7 +225,7 @@ impl Sheet {
         assert_eq!(commit as usize, self.pins.len() + 1, "commits in order");
         let editor = &self.editor;
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 let written = self.rows.iter().zip(&self.ids);
                 let mut written =
                     written.filter_map(|(row, id)| Some((*id, row.written_at(commit)?)));
@@ -241,14 +240,13 @@ impl Sheet {
 
 /// Grant `id` of the model: `who` may read `scope`, until `expires` seconds.
 fn allow(home: &Home<Cad>, (id, who): (u64, EntityId), scope: ScopeKey, expires: Option<u64>) {
-    let governance = home.governance();
-    let id = governance.grant_id(format!("grant {id}").as_bytes());
+    let id = worth_query_host::grant_named(format!("grant {id}").as_bytes());
     let grant = Grant::allow(id, who, Rights::of(VIEWER), GrantTarget::Scope(scope));
     let grant = match expires {
         Some(at) => grant.expiring_at(Timestamp::from_unix_micros(at as i64 * 1_000_000)),
         None => grant,
     };
-    governance.grant(&grant).unwrap();
+    home.govern(|tx| tx.grant(&grant)).unwrap();
 }
 
 #[test]

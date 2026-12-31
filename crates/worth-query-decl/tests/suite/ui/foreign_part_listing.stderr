@@ -4,7 +4,7 @@ error[E0277]: `Empty` does not declare `Body` as `worth_query_decl::Entity`
 20 |     needs::<Empty>();
    |             ^^^^^ not declared as `worth_query_decl::Entity` by this program
    |
-help: the trait `worth_query_decl::PartAt<Model>` is not implemented for `Empty`
+help: the trait `worth_query_decl::__macro::PartAt<Model>` is not implemented for `Empty`
   --> tests/suite/ui/foreign_part_listing.rs:6:1
    |
  6 | / worth_program! {

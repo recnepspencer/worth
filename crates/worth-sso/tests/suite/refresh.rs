@@ -3,7 +3,7 @@
 //! lifetime.
 use super::fixture::*;
 use std::{sync::Barrier, thread, time::Duration};
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 use worth_sso::*;
 
 const CLERK: u8 = 1;

@@ -7,7 +7,7 @@
 //! its row does not, nor the reverse.
 
 use worth_query_decl::{EntityRef, RelationId};
-use worth_query_host::{ConflictKind, Error, MergeReview, Session, Side};
+use worth_query_host::{ConflictKind, Error, MergeReview, Session, Side, SnapshotRead};
 
 use super::super::fixture::text;
 use super::program::{
@@ -88,7 +88,7 @@ fn an_identified_edge_reads_back_its_endpoints_and_payload() {
 }
 
 // OWNER and CAP both occupy position zero, on different layouts.
-impl worth_query_decl::WritesField<Account, { Account::OWNER.position() }> for Draw {}
+impl worth_query_decl::lowering::WritesField<Account, { Account::OWNER.position() }> for Draw {}
 
 #[test]
 fn a_declared_counter_and_edge_payload_do_not_grant_other_rows_the_same_slot() {

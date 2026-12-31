@@ -10,19 +10,13 @@ use crate::attr::{Attrs, Entry, Value};
 use crate::fields::{constant, named_fields, persisted, Field};
 
 const KEYS: &str =
-    "query, from, ability, public, filter, order_by(..), select(..), limit, require_index";
+    "name, from, ability, public, filter, filter_profile, order_by(..), select(..), limit, require_index";
 const FIELD_KEYS: &str = "on, cmp, overlaps, within";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
     let fields = named_fields(&input, "query")?;
-    let name = if let Some(group) = attrs.group("query")? {
-        attrs.finish("query(..)")?;
-        attrs = group;
-        attrs.name("name", "acme.accounts_by_owner")?
-    } else {
-        attrs.name("query", "acme.accounts_by_owner")?
-    };
+    let name = attrs.name("acme.accounts_by_owner")?;
     let from = match attrs.take("from")? {
         Some(entry) => entry.path()?.clone(),
         None => {
@@ -51,7 +45,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             ))
         }
     };
-    let mut decl = quote!(::worth_query_decl::QueryDecl::new(#name, <#from as ::worth_query_decl::WorthRow>::ROW_NAME) #authority);
+    let mut decl = quote!(::worth_query_decl::lowering::QueryDecl::new(#name, <#from as ::worth_query_decl::WorthRow>::ROW_NAME) #authority);
     let (params, values): (Vec<_>, Vec<_>) = fields
         .into_iter()
         .map(|field| param(field, &from))
@@ -62,6 +56,26 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     if let Some(entry) = attrs.take("filter")? {
         let source = entry.str()?;
         decl.extend(quote!(.filter(#source)));
+    }
+    if let Some(entry) = attrs.take("filter_profile")? {
+        let profile = match &entry.value {
+            Value::Path(path) => quote!(&#path),
+            Value::Call(path) => quote!(&const { #path() }),
+            Value::Flag
+            | Value::Str(_)
+            | Value::Int(_)
+            | Value::Float(_)
+            | Value::Paths(_)
+            | Value::Partitioned(..)
+            | Value::GlobalBarrier(_)
+            | Value::List(_) => {
+                return Err(Error::new(
+                    entry.span(),
+                    "write `filter_profile = PROFILE` (a const ExpressionProfile) or `filter_profile = ExpressionProfile::engineering()`",
+                ));
+            }
+        };
+        decl.extend(quote!(.filter_profile(#profile)));
     }
     if let Some(entry) = attrs.take("order_by")? {
         let order = order(&entry, &from)?;
@@ -83,8 +97,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     Ok(quote! {
         impl ::worth_query_decl::WorthQuery for #ident {
             type From = #from;
-            const QUERY: ::worth_query_decl::QueryDecl = #decl;
-            fn into_params(self) -> ::core::result::Result<::std::vec::Vec<::worth_query_decl::QueryParam>, ::worth_query_decl::Error> {
+            const QUERY: ::worth_query_decl::lowering::QueryDecl = #decl;
+            fn into_params(self) -> ::core::result::Result<::std::vec::Vec<::worth_query_decl::lowering::QueryParam>, ::worth_query_decl::Error> {
                 ::core::result::Result::Ok(::std::vec![#(#values),*])
             }
         }
@@ -146,14 +160,14 @@ fn param(mut field: Field, from: &Path) -> Result<(TokenStream, TokenStream)> {
         (
             quote!(<#ty as ::core::iter::IntoIterator>::Item),
             quote! {
-                ::worth_query_decl::QueryParam::In(::core::iter::IntoIterator::into_iter(self.#ident)
+                ::worth_query_decl::lowering::QueryParam::In(::core::iter::IntoIterator::into_iter(self.#ident)
                     .map(::worth_query_decl::FieldType::to_value).collect::<::core::result::Result<_,_>>()?)
             },
         )
     } else {
         (
             quote!(#ty),
-            quote!(::worth_query_decl::QueryParam::Scalar(::worth_query_decl::FieldType::write_slot(self.#ident)?)),
+            quote!(::worth_query_decl::lowering::QueryParam::Scalar(::worth_query_decl::FieldType::write_slot(self.#ident)?)),
         )
     };
     let param = if overlaps {
@@ -161,15 +175,15 @@ fn param(mut field: Field, from: &Path) -> Result<(TokenStream, TokenStream)> {
             None => quote!(::core::option::Option::None),
             Some(entry) => {
                 let key = reference(entry.path()?);
-                quote!(::core::option::Option::Some(::worth_query_decl::ParamDecl::partition::<#from,_,_>(#key)))
+                quote!(::core::option::Option::Some(::worth_query_decl::lowering::ParamDecl::partition::<#from,_,_>(#key)))
             }
         };
-        quote!(::worth_query_decl::ParamDecl::overlaps::<#from,#ty,_>(#name,#target,#partition))
+        quote!(::worth_query_decl::lowering::ParamDecl::overlaps::<#from,#ty,_>(#name,#target,#partition))
     } else if membership {
-        quote!(::worth_query_decl::ParamDecl::member::<#from, #ty, _>(#name, #target))
+        quote!(::worth_query_decl::lowering::ParamDecl::member::<#from, #ty, _>(#name, #target))
     } else {
         quote! {
-            ::worth_query_decl::ParamDecl::new::<#from, #ty, _>(#name, #target, ::worth_query_decl::CompareOp::#op)
+            ::worth_query_decl::lowering::ParamDecl::new::<#from, #ty, _>(#name, #target, ::worth_query_decl::Comparison::#op)
         }
     };
     Ok((param, value))
@@ -195,7 +209,7 @@ fn order(entry: &Entry, from: &Path) -> Result<Vec<TokenStream>> {
                     .get_ident()
                     .ok_or_else(|| Error::new(key.span(), "order by one field name"))?,
             );
-            Ok(quote!(::worth_query_decl::OrderDecl::new(<#from>::#field, ::worth_query_decl::SortDirection::#direction)))
+            Ok(quote!(::worth_query_decl::lowering::OrderDecl::new(<#from>::#field, ::worth_query_decl::SortDirection::#direction)))
         })
         .collect()
 }

@@ -10,12 +10,10 @@ use super::{
 };
 use crate::claims::MAX_ACCESS_TTL;
 use worth_query_decl::{
-    BranchRead, Declares, Expiring, Permanent, Record as Kept, WorthRecord, Writes,
+    lowering::BranchRead, lowering::Expiring, lowering::Permanent, Declares, EntityId,
+    Record as Kept, Timestamp, Value, WorthRecord, Writes,
 };
-use worth_query_host::{
-    Draft, Error, GovernanceTx, IsolatedHome, PrincipalId, Session, Temporal, Tick, Timestamp,
-    Value,
-};
+use worth_query_host::{Draft, Error, GovernanceTx, IsolatedHome, Session, Temporal, Tick};
 
 /// The identity home's reads.
 pub(crate) trait Ledger {
@@ -193,7 +191,7 @@ impl Ledger for Session<IdentityStore> {
 }
 
 /// A restored identity home, read as `principal`.
-pub(crate) struct Restored<'a>(pub &'a IsolatedHome<Identity>, pub PrincipalId);
+pub(crate) struct Restored<'a>(pub &'a IsolatedHome<Identity>, pub EntityId);
 
 impl Ledger for Restored<'_> {
     fn read<R: WorthRecord<Access = BranchRead>>(

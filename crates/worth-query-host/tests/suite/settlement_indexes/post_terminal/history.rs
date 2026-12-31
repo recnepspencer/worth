@@ -1,7 +1,7 @@
 //! What the staged writers publish, and that only affected ones run again.
 use super::Writer::{Cut as CutW, Fill as FillW, Place as PlaceW, Roll as RollW, Seal as SealW};
 use super::*;
-use worth_query_host::{NameSelection, ResolvedName};
+use worth_query_host::{NameSelection, ResolvedName, SnapshotRead};
 
 /// Each piece's start, with its caps found by link, row and exact name.
 fn caps(s: &Session<Tiling>) -> Vec<(i64, Vec<i64>)> {
@@ -27,11 +27,8 @@ fn caps(s: &Session<Tiling>) -> Vec<(i64, Vec<i64>)> {
             .filter(|(cap, _)| pin.edge::<Capped>(piece, *cap).unwrap())
             .map(|(_, time)| *time)
             .collect();
-        assert_eq!(pin.produced::<Seal>(piece).unwrap(), Some(2));
-        assert_eq!(
-            pin.produced::<Caps>(piece).unwrap(),
-            Some(owned.iter().sum())
-        );
+        assert_eq!(pin.output::<Seal>(piece).unwrap(), Some(2));
+        assert_eq!(pin.output::<Caps>(piece).unwrap(), Some(owned.iter().sum()));
         (row.decode().unwrap().start, owned)
     });
     let pieces: Vec<_> = pieces.collect();
@@ -42,8 +39,8 @@ fn caps(s: &Session<Tiling>) -> Vec<(i64, Vec<i64>)> {
 fn rolled(s: &Session<Tiling>, track: EntityRef<Track>) -> (i64, u64) {
     let pin = s.pin().unwrap();
     (
-        pin.produced::<Roll>(track).unwrap().unwrap(),
-        pin.produced::<Counted>(track).unwrap().unwrap(),
+        pin.output::<Roll>(track).unwrap().unwrap(),
+        pin.output::<Counted>(track).unwrap().unwrap(),
     )
 }
 
@@ -67,7 +64,7 @@ fn pages_after_a_journey(workers: usize) -> Vec<u8> {
     .unwrap();
     let overlaps = |at: usize| {
         let pin = s.pin().unwrap();
-        pin.produced::<Fill>(tiles[at]).unwrap().unwrap()
+        pin.output::<Fill>(tiles[at]).unwrap().unwrap()
     };
     let first = [(0, 2, 34), (20, 2, 36), (100, 0, 0), (120, 0, 0)];
     assert_eq!(filled(&s), first);
@@ -87,12 +84,12 @@ fn pages_after_a_journey(workers: usize) -> Vec<u8> {
     arrange(&s, |d| d.delete(late)).unwrap();
     assert_eq!(caps(&s), all[..2]);
     assert_eq!(rolled(&s, track), (64, 3));
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(filled(&s), moved);
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(filled(&s), first);
     assert_eq!(caps(&s), all);
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(filled(&s), moved);
     assert_eq!(rolled(&s, track), (68, 4));
     home.checkpoint().unwrap();

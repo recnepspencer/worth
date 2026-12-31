@@ -4,7 +4,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
-use worth_query_host::{Acted, Error, RamDisk, ReferenceBreach, Run};
+use worth_query_host::{Acted, Error, RamDisk, ReferenceBreach, Run, SnapshotRead};
 
 #[test]
 fn a_clean_debit_or_reservation_blocks_withdrawal_even_after_recovery() {
@@ -16,7 +16,7 @@ fn a_clean_debit_or_reservation_blocks_withdrawal_even_after_recovery() {
             let who = principal(&home, "clerk", OWNER);
             let s = home.session(who).unwrap();
             let ((book, receipt), _) = s
-                .act::<Edit, _>(Run::Fresh, who, None, |d| {
+                .act(Run::fresh(who, Edit {}), |d, _| {
                     let book = d.insert(Book { year: 2026 })?;
                     Ok((
                         book,
@@ -33,7 +33,7 @@ fn a_clean_debit_or_reservation_blocks_withdrawal_even_after_recovery() {
                 home.checkpoint().unwrap();
             }
             let (issues, _) = s
-                .act::<Edit, _>(Run::Fresh, who, None, |d| {
+                .act(Run::fresh(who, Edit {}), |d, _| {
                     let mut issues = Vec::new();
                     for _ in 0..count {
                         issues.push(d.insert(Issue {
@@ -52,7 +52,7 @@ fn a_clean_debit_or_reservation_blocks_withdrawal_even_after_recovery() {
             let home = open(&disk, config(), &calls);
             let s = home.session(who).unwrap();
             let failed = s
-                .act::<Edit, _>(Run::Fresh, who, None, |d| {
+                .act(Run::fresh(who, Edit {}), |d, _| {
                     d.set(receipt, ReceiptRow::ACTIVE, false)
                 })
                 .err()
@@ -65,7 +65,7 @@ fn a_clean_debit_or_reservation_blocks_withdrawal_even_after_recovery() {
             );
             assert_eq!(calls.load(Ordering::SeqCst), count);
             assert_eq!(s.pin().unwrap().commit(), head);
-            s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+            s.act(Run::fresh(who, Edit {}), |d, _| {
                 for issue in &issues {
                     d.delete(*issue)?;
                 }
@@ -95,7 +95,7 @@ fn renewal_preserves_the_holder_but_requires_an_explicit_new_request() {
         let who = principal(&home, "clerk", OWNER);
         let s = home.session(who).unwrap();
         let ((book, receipt, issue), _) = s
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 let book = d.insert(Book { year: 2026 })?;
                 Ok((
                     book,
@@ -120,7 +120,7 @@ fn renewal_preserves_the_holder_but_requires_an_explicit_new_request() {
         let mut observed = Vec::new();
         for n in [0, 78] {
             let result = s
-                .act::<Edit, _>(Run::Fresh, who, None, |d| {
+                .act(Run::fresh(who, Edit {}), |d, _| {
                     if n == 0 {
                         d.set(receipt, ReceiptRow::ACTIVE, false)
                     } else {
@@ -137,7 +137,7 @@ fn renewal_preserves_the_holder_but_requires_an_explicit_new_request() {
             assert_eq!(calls.load(Ordering::SeqCst), 1);
         }
         let transferred = s
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 d.set(receipt, ReceiptRow::ACTIVE, false)?;
                 d.insert(ReceiptRow {
                     book,
@@ -155,7 +155,7 @@ fn renewal_preserves_the_holder_but_requires_an_explicit_new_request() {
             lot
         );
         assert_eq!(calls.load(Ordering::SeqCst), 1);
-        let reissue = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        let reissue = s.act(Run::fresh(who, Edit {}), |d, _| {
             d.set(new, ReceiptRow::NUMBER, 78)?;
             d.set(issue, Issue::NUMBER, 78)
         });
@@ -169,7 +169,7 @@ fn renewal_preserves_the_holder_but_requires_an_explicit_new_request() {
         assert_eq!(current.query(Lots).unwrap().rows()[0].id().unwrap(), lot);
         assert_eq!(current.edge::<Debit>(posting, lot).unwrap(), bound);
         assert_eq!(current.edge::<Reserved>(posting, lot).unwrap(), !bound);
-        let clear = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        let clear = s.act(Run::fresh(who, Edit {}), |d, _| {
             d.delete(issue)?;
             d.delete(new)
         });

@@ -1,38 +1,38 @@
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, SecretField,
-    WorthAbilities, WorthSchema,
+    WorthAbilities, WorthEntity,
 };
 use worth_query_host::PinnedSnapshot;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "whole.abilities")]
+#[worth(name = "whole.abilities")]
 pub enum Audit {
     Read,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "whole.open")]
+#[derive(WorthEntity)]
+#[worth(name = "whole.open")]
 pub struct Open {
     pub name: BoundedString<8>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "whole.priced")]
+#[derive(WorthEntity)]
+#[worth(name = "whole.priced")]
 pub struct Priced {
     pub name: BoundedString<8>,
     #[worth(sensitive)]
     pub cost: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "whole.audited")]
+#[derive(WorthEntity)]
+#[worth(name = "whole.audited")]
 pub struct Audited {
     #[worth(capability = Audit::Read)]
     pub note: BoundedString<8>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "whole.vault")]
+#[derive(WorthEntity)]
+#[worth(name = "whole.vault")]
 pub struct Vault {
     pub pin: SecretField<u32>,
 }
@@ -46,11 +46,11 @@ worth_program! {
 }
 
 fn open(snapshot: &PinnedSnapshot<Shop>, id: EntityRef<Open>) {
-    let _ = snapshot.get(id);
+    let _ = snapshot.get_row(id);
 }
 
 fn priced(snapshot: &PinnedSnapshot<Shop>, id: EntityRef<Priced>) {
-    let _ = snapshot.get(id);
+    let _ = snapshot.get_row(id);
 }
 
 fn audited(snapshot: &PinnedSnapshot<Shop>, id: EntityRef<Audited>) {
@@ -62,3 +62,5 @@ fn vault(snapshot: &PinnedSnapshot<Shop>, id: EntityRef<Vault>) {
 }
 
 fn main() {}
+
+use worth_query_host::SnapshotRead;

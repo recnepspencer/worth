@@ -14,8 +14,7 @@ use std::{
     io::{self, Read, Write},
     sync::Arc,
 };
-use worth_query_decl::WorthProgram;
-use worth_query_host::Timestamp;
+use worth_query_decl::{Timestamp, WorthProgram};
 
 // The one fixed HTTP preamble is independent of the stream's frame budget.
 enum Packet {

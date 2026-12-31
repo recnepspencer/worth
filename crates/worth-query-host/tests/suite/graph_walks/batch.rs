@@ -1,7 +1,8 @@
 //! One projection per distinct visible target, with per-source attribution.
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
-use worth_query_decl::{BoundedString, WorthProjection};
-use worth_query_host::{Error, ScopeKey};
+use worth_query_decl::{BoundedString, ScopeKey, WorthProjection};
+use worth_query_host::Error;
+use worth_query_host::SnapshotRead;
 
 use super::super::fixture::text;
 use super::program::{
@@ -37,7 +38,7 @@ fn missing_and_hidden_rows_are_absent_from_full_reads_and_keyed_projections() {
     });
     edit(&editor, |w| w.delete(gone));
     let pin = reader.pin().unwrap();
-    assert_eq!(pin.get(first).unwrap().unwrap().name, text("first"));
+    assert_eq!(pin.get_row(first).unwrap().unwrap().name, text("first"));
     assert_eq!(pin.row(second).unwrap().name, text("second"));
     let mut expected = [
         (
@@ -55,7 +56,7 @@ fn missing_and_hidden_rows_are_absent_from_full_reads_and_keyed_projections() {
     ];
     expected.sort_by_key(|(id, _)| *id);
     for absent in [hidden, gone] {
-        assert!(pin.get(absent).unwrap().is_none());
+        assert!(pin.get_row(absent).unwrap().is_none());
         assert!(matches!(pin.row(absent), Err(Error::NotFound(id)) if id == absent.id()));
         let before = pin.rows_projected();
         let refs = [absent, expected[1].0, expected[0].0, expected[1].0];

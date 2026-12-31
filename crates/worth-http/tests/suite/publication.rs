@@ -34,7 +34,7 @@ fn a_stalled_delta_remains_authorized_during_hidden_relation_publication() -> Te
     std::thread::scope(|scope| -> Test {
         let commit = scope.spawn(|| {
             teller
-                .act::<Update, _>(Run::Fresh, w.teller, None, |d| {
+                .act(Run::fresh(w.teller, Update {}), |d, _| {
                     d.set(a, Account::BALANCE, 21)?;
                     d.relate::<BackedBy>(a, b)
                 })
@@ -66,7 +66,9 @@ fn paced(hidden: bool, pace: Pace) -> Test<Vec<Vec<u8>>> {
     let (id, first) = sse(&mut r)?;
     if hidden {
         teller
-            .act::<Update, _>(Run::Fresh, w.teller, None, |d| d.relate::<BackedBy>(a, b))?
+            .act(Run::fresh(w.teller, Update {}), |d, _| {
+                d.relate::<BackedBy>(a, b)
+            })?
             .executed()?;
     }
     let quiet = step(&mut r, id, &[])?;
@@ -88,11 +90,12 @@ fn paced(hidden: bool, pace: Pace) -> Test<Vec<Vec<u8>>> {
 #[test]
 fn branch_refusal_precedes_decoding_subscription_parameters() -> Test {
     let w = open()?;
-    let g = w.home.governance();
-    g.revoke(
-        GrantTarget::Branch(worth_query_host::MAIN),
-        g.grant_id(b"enter"),
-    )?;
+    w.home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Branch(worth_query_host::MAIN),
+            worth_query_host::grant_named(b"enter"),
+        )
+    })?;
     let mut r = w.server.reactor()?;
     let id = r.connect(None)?;
     step(&mut r, id, &upgrade())?;
@@ -113,8 +116,12 @@ fn a_join_after_revocation_opens_a_fresh_page_before_the_old_peer_polls() -> Tes
     let w = open()?;
     let mut r = w.server.reactor()?;
     let (old, _) = ws(&mut r)?;
-    let g = w.home.governance();
-    g.revoke(GrantTarget::Scope(MAIN_SCOPE), g.grant_id(b"scope"))?;
+    w.home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Scope(MAIN_SCOPE),
+            worth_query_host::grant_named(b"scope"),
+        )
+    })?;
     let (fresh, reset) = ws(&mut r)?;
     let WorthFrame::Reset { page, .. } = WorthBin::decode(payload(&reset)?)? else {
         return Err("missing fresh reset".into());

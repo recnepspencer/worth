@@ -8,7 +8,7 @@ use worth_value::CanonicalF64;
 use super::entities;
 use crate::disclose::DisclosedEntity;
 use crate::home::Pinned;
-use crate::schema::IndexPlan;
+
 use crate::Error;
 
 /// One search hit: the row as disclosed and its BM25 score.
@@ -37,22 +37,22 @@ pub(crate) fn search<E>(
     limit: usize,
 ) -> Result<Vec<Ranked<E>>, Error> {
     let lowered = pinned.core.lowered.index(index)?;
-    let IndexPlan::Text { aspect, rank } = lowered.plan else {
+    let Some((aspect, rank)) = lowered.text() else {
         return Err(Error::unsupported(
             index,
             "only a BM25 index answers a ranked search",
         ));
     };
-    let layout = pinned.core.lowered.layout(lowered.table)?;
+    let layout = pinned.core.lowered.layout(lowered.table())?;
     let terms: Vec<String> = terms.iter().map(|term| term.to_lowercase()).collect();
     let terms: Vec<&str> = terms.iter().map(String::as_str).collect();
     // Equal scores break by the declared field, then by entity.
     let (order, resort) = match rank {
-        worth_query_decl::RankOrder::RelevanceThen { field } => (
+        worth_query_decl::lowering::RankOrder::RelevanceThen { field } => (
             RowOrder::new().then_by(usize::from(field), SortDirection::Ascending),
             true,
         ),
-        worth_query_decl::RankOrder::Relevance => (RowOrder::new(), false),
+        worth_query_decl::lowering::RankOrder::Relevance => (RowOrder::new(), false),
     };
     // A tie-break decides which of the rows tied at the cut make it, so
     // every row tied with the last one kept is ranked before it decides;

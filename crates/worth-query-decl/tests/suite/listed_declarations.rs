@@ -4,14 +4,15 @@
 
 use std::sync::Arc;
 use worth_query_decl::{
-    worth_program, Behind, BranchAuthorization, ChangedKey, Declares, Effect, EffectDecl, Entity,
-    EntityRef, Error, Evaluation, FaceOf, Listing, Member, Producer, ProducerDecl, ProgramDecl,
-    ProgramParts, ProgramScope, RebacPolicy, Rule, Scope, ScopeRows, Violation, WorthBinaryValue,
-    WorthEntity, WorthInvariant, WorthProducer, WorthProgram, WorthRecord, WorthSchema,
+    __macro::Listing, __macro::Member, lowering::Behind, lowering::EffectDecl, lowering::FaceOf,
+    lowering::ProducerDecl, lowering::ProgramParts, lowering::ProgramScope, worth_program,
+    BranchAuthorization, ChangedKey, Declares, Effect, Entity, EntityRef, Error, Producer,
+    ProgramDecl, RebacPolicy, Rule, Scope, ScopeRows, Violation, WorthBinaryValue, WorthEntity,
+    WorthInvariant, WorthProducer, WorthProgram, WorthRecord,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "cell.body")]
+#[derive(WorthEntity)]
+#[worth(name = "cell.body")]
 pub struct Body {
     pub volume: i64,
 }
@@ -40,8 +41,8 @@ rules! {
 mod private {
     use super::*;
 
-    #[derive(WorthSchema)]
-    #[worth(entity = "cell.draft")]
+    #[derive(WorthEntity)]
+    #[worth(name = "cell.draft")]
     pub struct Draft {
         pub volume: i64,
     }
@@ -54,40 +55,41 @@ use private::{Draft, Drafted};
 pub struct Exported;
 
 /// The same persisted row as [`Body`], under another type.
-#[derive(WorthSchema)]
-#[worth(entity = "cell.body")]
+#[derive(WorthEntity)]
+#[worth(name = "cell.body")]
 pub struct Shadow {
     pub volume: i64,
 }
 
-/// Producers handing over the declaration of `cell.area` under names and
+/// Producers handing over the declaration of `cell.area` under
 /// outputs of their own.
 macro_rules! producers {
-    ($($producer:ident named $name:literal of $output:ty, declared of $declared:ty;)*) => {$(
+    ($($producer:ident of $output:ty, declared of $declared:ty;)*) => {$(
         pub struct $producer;
+        impl worth_query_decl::WorthRecipe for $producer {
+            type Question = EntityRef<Body>;
+        }
         impl WorthProducer for $producer {
             type Refusal = worth_query_decl::NoRefusal;
-            const NAME: &'static str = $name;
             type Output = $output;
             const PRODUCER: ProducerDecl =
-                ProducerDecl::new::<$declared>("cell.area", 1, Evaluation::Fresh)
-                    .reads(&[worth_query_decl::Read::Field(Body::VOLUME.id())]);
+                ProducerDecl::new::<$declared>("cell.area", 1)
+                    .question::<EntityRef<Body>>().reads(&[worth_query_decl::Read::Field(Body::VOLUME.id())]);
         }
     )*};
 }
 producers! {
-    Area named "cell.area" of i64, declared of i64;
-    Renamed named "cell.mass" of i64, declared of i64;
-    Retyped named "cell.area" of bool, declared of i64;
-    SharedText named "cell.area" of Arc<str>, declared of String;
-    ShadowRow named "cell.area" of EntityRef<Shadow>, declared of EntityRef<Body>;
+    Area of i64, declared of i64;
+    Retyped of bool, declared of i64;
+    SharedText of Arc<str>, declared of String;
+    ShadowRow of EntityRef<Shadow>, declared of EntityRef<Body>;
 }
 
 worth_program! {
     pub struct Cells;
     name: "cells",
     entities: [Body, Draft],
-    producers: [Area],
+    recipes: [Area],
     rules: [Closed, Drafted],
     effects: [Exported],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -98,7 +100,7 @@ mod kept {
     use super::*;
 
     #[derive(WorthRecord)]
-    #[worth(record = "cell.tally", key(slot))]
+    #[worth(name = "cell.tally", key(slot))]
     pub(crate) struct Tally {
         pub(crate) slot: u64,
     }
@@ -131,7 +133,7 @@ macro_rules! hand_written {
         impl ProgramScope for $program {
             const OWN: ProgramParts = $parts;
             type Declared = $declared;
-            type Kind = worth_query_decl::ScopeKind<true>;
+            type Kind = worth_query_decl::__macro::ScopeKind<true>;
             type Parts = (((Member<Self>,),),);
         }
         impl WorthProgram for $program {
@@ -150,13 +152,12 @@ macro_rules! producing {
             struct $program;
             name: "cells",
             entities: [Body],
-            producers: [$producer],
+            recipes: [$producer],
             authorization: BranchAuthorization::all_from(RebacPolicy::new()),
         }
     )*};
 }
 producing! {
-    ListsRenamed: Renamed;
     ListsRetyped: Retyped;
     ListsSharedText: SharedText;
     ListsShadowRow: ShadowRow;
@@ -272,9 +273,8 @@ fn a_program_installing_one_effect_twice_is_refused() {
 }
 
 #[test]
-fn a_producer_whose_name_or_output_is_not_its_declarations_is_refused() {
+fn a_producer_whose_output_is_not_its_declarations_is_refused() {
     let why = "not its declaration's";
-    refused_for(ProgramDecl::of::<ListsRenamed>(), "cell.mass", why);
     refused_for(ProgramDecl::of::<ListsRetyped>(), "cell.area", why);
 }
 

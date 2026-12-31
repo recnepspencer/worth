@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use worth_query_host::{Acted, EntityId, Error, PreparedPreview, Run, RunKey, Session, Timestamp};
+use worth_query_decl::{EntityId, Timestamp};
+use worth_query_host::{Acted, Error, PreparedPreview, Run, RunKey, Session};
 
 use super::{definition, items, numbers, vector};
 use crate::suite::effects_and_schedules::{enroll, intent, ops, ticket, Notify, Ops};
@@ -55,21 +56,42 @@ impl Seen {
 }
 
 /// One door a keyed `Notify` run sending `n` effects passes.
-type Door = fn(&Session<Ops>, Run, EntityId, u64) -> Result<Acted<()>, Error>;
+type Door = fn(&Session<Ops>, Option<RunKey>, EntityId, u64) -> Result<Acted<()>, Error>;
 
-fn acted(session: &Session<Ops>, run: Run, subject: EntityId, n: u64) -> Result<Acted<()>, Error> {
-    session.act::<Notify, _>(run, subject, None, |w| {
-        (0..n).try_for_each(|operation| w.send_effect(intent(operation)))
-    })
+fn acted(
+    session: &Session<Ops>,
+    run: Option<worth_query_host::RunKey>,
+    subject: EntityId,
+    n: u64,
+) -> Result<Acted<()>, Error> {
+    session.act(
+        {
+            let request = Run::fresh(subject, Notify {});
+            match run {
+                Some(key) => request.with_request_key(key),
+                None => request,
+            }
+        },
+        |w, _| (0..n).try_for_each(|operation| w.send_effect(intent(operation))),
+    )
 }
 
 /// The same run settled as a preview, then published.
-fn staged(session: &Session<Ops>, run: Run, subject: EntityId, n: u64) -> Result<Acted<()>, Error> {
-    let prepared = session.prepare_preview::<Notify, _, _>(
-        run,
-        subject,
-        None,
-        |w| (0..n).try_for_each(|operation| w.send_effect(intent(operation))),
+fn staged(
+    session: &Session<Ops>,
+    run: Option<worth_query_host::RunKey>,
+    subject: EntityId,
+    n: u64,
+) -> Result<Acted<()>, Error> {
+    let prepared = session.prepare_preview::<_, _, _>(
+        {
+            let request = Run::fresh(subject, Notify {});
+            match run {
+                Some(key) => request.with_request_key(key),
+                None => request,
+            }
+        },
+        |w, _| (0..n).try_for_each(|operation| w.send_effect(intent(operation))),
         |(), _| Ok(()),
     )?;
     match prepared {
@@ -96,7 +118,7 @@ fn replay_keyed(name: &str, door: Door) -> Vec<Seen> {
             let now = n[0] as i64 + RETENTION.as_micros() as i64;
             let ahead = now - home.clock().unwrap().unix_micros();
             clock.advance(Duration::from_micros(ahead as u64)).unwrap();
-            home.storage().retire_keyed_runs(RETENTION).unwrap();
+            home.retire_keyed_runs(RETENTION).unwrap();
             seen.push(Seen::Recorded);
             continue;
         }
@@ -116,7 +138,7 @@ fn replay_keyed(name: &str, door: Door) -> Vec<Seen> {
         });
         let effects = rest[1];
         let request = [rest[0] as u8; 32];
-        let outcome = door(session, Run::Keyed { key, request }, subject, effects);
+        let outcome = door(session, Some(key.with_request(request)), subject, effects);
         if let Ok(Acted::Executed((), receipt)) = &outcome {
             sent.extend(receipt.effects());
         }

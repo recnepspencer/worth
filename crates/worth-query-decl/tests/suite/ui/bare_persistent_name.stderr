@@ -21,7 +21,7 @@ note: inside `FieldDecl::check_name`
 note: erroneous constant encountered
  --> tests/suite/ui/bare_persistent_name.rs:5:10
   |
-5 | #[derive(WorthSchema)]
+5 | #[derive(WorthEntity)]
   |          ^^^^^^^^^^^
   |
-  = note: this note originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+  = note: this note originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)

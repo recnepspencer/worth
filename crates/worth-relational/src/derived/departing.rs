@@ -11,12 +11,12 @@ use crate::schema::{DerivedReads, Holder, Incoming, ProducerStop, Standing, Term
 use crate::Error;
 use std::sync::Arc;
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_value::{InlineBytes, PersistentNameId, Value};
+use worth_value::{PersistentNameId, RawBytes, Value};
 
 /// A disclosed prior slot with cells in the requested aspect order.
 // v2-guard: plain-data
 pub struct DepartingRow {
-    pub key: InlineBytes,
+    pub key: RawBytes,
     pub entity: EntityId,
     pub fields: Vec<Arc<[Value]>>,
     pub lineage: Option<EntityLineage<EntityId>>,
@@ -43,7 +43,7 @@ impl LineageSource for Previous<'_> {
 }
 
 impl Previous<'_> {
-    fn slots(&mut self, table: TableId) -> Result<Vec<(InlineBytes, EntityId)>, Error> {
+    fn slots(&mut self, table: TableId) -> Result<Vec<(RawBytes, EntityId)>, Error> {
         let range = ownership(self.writer.subject, self.writer.output).items_range();
         let mut slots = Vec::new();
         self.rows.scan_while(&range, false, |at, cell| {
@@ -57,7 +57,7 @@ impl Previous<'_> {
 
     fn departing(
         &mut self,
-        slots: Vec<(InlineBytes, EntityId)>,
+        slots: Vec<(RawBytes, EntityId)>,
         fields: &[SchemaAspectId],
     ) -> Result<Vec<DepartingRow>, Error> {
         let mut prior = Vec::with_capacity(slots.len());

@@ -1,91 +1,89 @@
-//! The rank sets evaluation order. An owner has one label for each number
-//! across all its orders, even when the later rank relinquishes it.
+//! Rank orders evaluation. A label stays unique across all orders of one owner.
 use super::*;
 use crate::suite::fixture::{grant, EDITED_ELSEWHERE, OWNER, SCOPE};
 use std::sync::{Arc, OnceLock};
-use worth_query_decl::{Footprint, WorthKey};
-use worth_query_decl::{WorthNameRole, WorthNamingScheme};
+use worth_query_decl::{EntityId, Footprint, WorthKey, WorthNameRole, WorthNamingScheme};
 use worth_query_host::{
-    EntityId, EntityName, GrantTarget, NamePlan, NameSelection, ReferenceBreach, ResolvedName,
+    EntityName, GrantTarget, NamePlan, NameSelection, ReferenceBreach, ResolvedName, SnapshotRead,
 };
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "labels.roles")]
+#[worth(name = "labels.roles")]
 #[repr(u16)]
 pub enum Role {
     Side = 1,
 }
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "labels.names", entity = Label, role = Role)]
+#[worth(name = "labels.names", entity = Label, role = Role)]
 pub struct LabelNames;
 
-#[derive(WorthSchema)]
-#[worth(entity = "labels.account")]
+#[derive(WorthEntity)]
+#[worth(name = "labels.account")]
 pub struct Account {
     pub number: u64,
 }
-#[derive(WorthSchema)]
-#[worth(entity="labels.order",disclosed_with=Account,via=account)]
+#[derive(WorthEntity)]
+#[worth(name="labels.order",disclosed_with=Account,via=account)]
 pub struct Order {
     pub account: EntityRef<Account>,
     pub position: u64,
     pub number: u64,
 }
-#[derive(WorthSchema)]
-#[worth(entity = "labels.policy")]
+#[derive(WorthEntity)]
+#[worth(name = "labels.policy")]
 pub struct Policy {
     #[worth(public_projection)]
     pub combine: bool,
 }
-#[derive(WorthSchema)]
-#[worth(relation="labels.uses",from=Order,to=Policy,max_out=1,cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="labels.uses",from=Order,to=Policy,max_out=1,cross_context)]
 pub struct Uses;
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, WorthKey)]
-#[worth(key="labels.number",version=1,life=owner)]
+#[worth(name="labels.number",version=1,life=owner)]
 pub struct Number(u64);
-#[derive(WorthSchema)]
-#[worth(entity="labels.label",disclosed_with=Account,via=account,emitted_key=Number)]
+#[derive(WorthEntity)]
+#[worth(name="labels.label",disclosed_with=Account,via=account,emitted_key=Number)]
 pub struct Label {
     pub account: EntityRef<Account>,
     pub position: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="labels.request", disclosed_with=Account, via=account)]
+#[derive(WorthEntity)]
+#[worth(name="labels.request", disclosed_with=Account, via=account)]
 pub struct Request {
     pub account: EntityRef<Account>,
     pub number: u64,
 }
-#[derive(WorthSchema)]
-#[worth(entity="labels.tag",disclosed_with=Account,via=account,local_key=Number)]
+#[derive(WorthEntity)]
+#[worth(name="labels.tag",disclosed_with=Account,via=account,local_key=Number)]
 pub struct Tag {
     pub account: EntityRef<Account>,
     #[worth(link=NamesLabel)]
     pub label: EntityRef<Label>,
 }
-#[derive(WorthSchema)]
-#[worth(relation="labels.names_label",from=Tag,to=Label,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="labels.names_label",from=Tag,to=Label,max_out=1,on_delete=block)]
 pub struct NamesLabel;
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "labels.unprinted")]
+#[worth(name = "labels.unprinted")]
 pub enum Unprinted {
     #[worth(say = "combined orders are not printed")]
     Combined,
 }
 #[derive(WorthProducer)]
-#[worth(producer="labels.bind", subject = Request, emits(Tag), targets(Label), output=u64, reads(Request::NUMBER))]
+#[worth(name="labels.bind", subject = Request, emits(Tag), targets(Label), output=u64, reads(Request::NUMBER))]
 pub struct Bind;
 #[derive(WorthQuery)]
-#[worth(query="labels.tags",from=Tag,public,order_by(label))]
+#[worth(name="labels.tags",from=Tag,public,order_by(label))]
 pub struct Tags;
 #[derive(WorthProducer)]
-#[worth(producer="labels.print", subject = Order, output=u64, refusal=Unprinted, emits(Label), rank=Order::POSITION, owner=Order::ACCOUNT, linked(Uses,Policy::COMBINE), reads(Order::{NUMBER, POSITION}), names(LabelNames))]
+#[worth(name="labels.print", subject = Order, output=u64, refusal=Unprinted, emits(Label), rank=Order::POSITION, owner=Order::ACCOUNT, linked(Uses,Policy::COMBINE), reads(Order::{NUMBER, POSITION}), names(LabelNames))]
 pub struct Print;
 #[derive(WorthAction)]
-#[worth(action = "labels.edit", writes(Account, Order, Policy, Uses, Request))]
+#[worth(name = "labels.edit", writes(Account, Order, Policy, Uses, Request))]
 pub struct Edit {}
 #[derive(WorthQuery)]
-#[worth(query="labels.all",from=Label,public,order_by(position))]
+#[worth(name="labels.all",from=Label,public,order_by(position))]
 pub struct Labels;
 worth_program! {
     pub struct Shop;
@@ -108,8 +106,8 @@ fn printing(refuses: bool, watch: Arc<OnceLock<EntityName>>) -> Home<Shop> {
         // Overlapping footprints force distinct rank waves.
         .footprint(Order::POSITION, |_| Footprint::Keys(vec![0]))
         .produce_rows::<Print>(move |r, id, rows| {
-            let position = r.field(id, Order::POSITION)?;
-            let mut number = r.field(id, Order::NUMBER)?;
+            let position = r.read_field(id, Order::POSITION)?;
+            let mut number = r.read_field(id, Order::NUMBER)?;
             if r.linked_field::<Uses, _, _>(id, Policy::COMBINE)?
                 .unwrap_or(false)
             {
@@ -138,7 +136,7 @@ fn printing(refuses: bool, watch: Arc<OnceLock<EntityName>>) -> Home<Shop> {
             Ok(number)
         })
         .produce_rows::<Bind>(|r, id, rows| {
-            let number = r.field(id, Request::NUMBER)?;
+            let number = r.read_field(id, Request::NUMBER)?;
             let label = rows.target::<Label>(Number(number))?.into();
             rows.put(Number(number), NewTag { label })?;
             Ok(number)
@@ -154,7 +152,7 @@ fn ranked_keys_can_move_in_either_direction_in_one_commit() {
     let who = principal(&home, "editor", OWNER);
     let s = home.session(who).unwrap();
     let ((early, late), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let account = d.insert(Account { number: 1 })?;
             d.insert(Request { account, number: 7 })?;
             Ok((
@@ -176,7 +174,7 @@ fn ranked_keys_can_move_in_either_direction_in_one_commit() {
     let tag = opening.query(Tags).unwrap().rows()[0].id().unwrap();
     let original = opening.row(tag).unwrap().label;
     for (from, to, position) in [(late, early, 1), (early, late, 2)] {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             d.set(to, Order::NUMBER, 7)?;
             d.set(from, Order::NUMBER, 0)
         })
@@ -189,7 +187,7 @@ fn ranked_keys_can_move_in_either_direction_in_one_commit() {
         assert_eq!(pin.row(tag).unwrap().label, original);
         assert!(pin.edge::<NamesLabel>(tag, original).unwrap());
         assert_eq!(
-            pin.get(labels.rows()[0].id().unwrap())
+            pin.get_row(labels.rows()[0].id().unwrap())
                 .unwrap()
                 .unwrap()
                 .position,
@@ -208,7 +206,7 @@ fn combine(home: &Home<Shop>, hidden: bool, reverse: bool) -> (Error, EntityId) 
     let ((policy, first), _) = home
         .session(admin)
         .unwrap()
-        .act::<Edit, _>(Run::Fresh, admin, None, |d| {
+        .act(Run::fresh(admin, Edit {}), |d, _| {
             let policy = d.insert(Policy { combine: false })?;
             d.in_scope(if hidden { other } else { SCOPE });
             let account = d.insert(Account { number: 1 })?;
@@ -229,7 +227,7 @@ fn combine(home: &Home<Shop>, hidden: bool, reverse: bool) -> (Error, EntityId) 
     let s = home.session(who).unwrap();
     let head = s.pin().unwrap().commit();
     let err = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.set(policy, Policy::COMBINE, true)
         })
         .err()
@@ -270,7 +268,7 @@ fn ranked_keys_refuse_a_claim_against_an_unchanged_holder() {
     let who = principal(&home, "editor", OWNER);
     let s = home.session(who).unwrap();
     let (early, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let account = d.insert(Account { number: 1 })?;
             d.insert(Order {
                 account,
@@ -286,7 +284,9 @@ fn ranked_keys_refuse_a_claim_against_an_unchanged_holder() {
         .and_then(Acted::executed)
         .unwrap();
     let err = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| d.set(early, Order::NUMBER, 7))
+        .act(Run::fresh(who, Edit {}), |d, _| {
+            d.set(early, Order::NUMBER, 7)
+        })
         .err()
         .unwrap();
     assert!(
@@ -302,14 +302,16 @@ fn a_drafted_name_alone_wakes_a_ranked_holder_under_a_clean_tag() {
     let who = principal(&home, "editor", OWNER);
     let s = home.session(who).unwrap();
     let (account, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| d.insert(Account { number: 1 }))
+        .act(Run::fresh(who, Edit {}), |d, _| {
+            d.insert(Account { number: 1 })
+        })
         .and_then(Acted::executed)
         .unwrap();
     let branches = s.branches();
     let draft = branches.create("retirement").unwrap();
     branches.switch(draft).unwrap();
     let (order, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Order {
                 account,
                 position: 1,
@@ -323,11 +325,11 @@ fn a_drafted_name_alone_wakes_a_ranked_holder_under_a_clean_tag() {
     watch
         .set(pin.name_of(label.id()).unwrap().unwrap())
         .unwrap();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(order))
+    s.act(Run::fresh(who, Edit {}), |d, _| d.delete(order))
         .unwrap();
     branches.switch(MAIN).unwrap();
     let (request, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(Order {
                 account,
                 position: 2,
@@ -356,7 +358,7 @@ fn a_kept_holder_cannot_satisfy_a_request_for_its_old_key() {
     let who = principal(&home, "editor", OWNER);
     let s = home.session(who).unwrap();
     let ((order, request), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let account = d.insert(Account { number: 1 })?;
             Ok((
                 d.insert(Order {
@@ -376,14 +378,16 @@ fn a_kept_holder_cannot_satisfy_a_request_for_its_old_key() {
     let holder = before.query(Labels).unwrap().rows()[0].id().unwrap();
     let name = before.name_of(holder.id()).unwrap().unwrap();
     let broken = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| d.set(order, Order::NUMBER, 100))
+        .act(Run::fresh(who, Edit {}), |d, _| {
+            d.set(order, Order::NUMBER, 100)
+        })
         .and_then(Acted::executed);
     assert!(
         matches!(&broken,Err(Error::BrokenReference(b)) if b.subject == request.id() && b.breach==ReferenceBreach::Withdrawn),
         "{broken:?}"
     );
     assert_eq!(s.pin().unwrap().commit(), before.commit());
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.set(request, Request::NUMBER, 100)?;
         d.set(order, Order::NUMBER, 100)
     })

@@ -1,24 +1,24 @@
 //! Catching a missing home reference must not leave a branch row behind.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, Reads, RebacPolicy, WorthAction, WorthSchema,
-    Writes,
+    lowering::Reads, worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
+    WorthEntity, Writes,
 };
 use worth_query_host::{
-    Acted, CursorKey, Error, Home, HomeConfig, RamDisk, RamMedia, Run, Session,
+    Acted, CursorKey, Error, Home, HomeConfig, RamDisk, RamMedia, Run, Session, SnapshotRead,
 };
 
 use super::fixture::{clock, principal, text, Order, Supplier, EDITOR, HOME};
 
-#[derive(WorthSchema)]
-#[worth(entity = "orders.buyer", principal)]
+#[derive(WorthEntity)]
+#[worth(name = "orders.buyer", principal)]
 struct Buyer {
     #[worth(weak_ref = "issuing supplier")]
     supplier: EntityRef<Supplier>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "orders.delivery", from = Buyer, to = Order, identifiable)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "orders.delivery", from = Buyer, to = Order, identifiable)]
 struct Delivery {
     #[worth(weak_ref = "original dispatch supplier")]
     source: EntityRef<Supplier>,
@@ -27,11 +27,11 @@ struct Delivery {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "orders.edit", writes(Order, Buyer, Delivery, Supplier))]
+#[worth(name = "orders.edit", writes(Order, Buyer, Delivery, Supplier))]
 struct Edit {}
 
 #[derive(WorthAction)]
-#[worth(action = "orders.redirect", writes(Order::SUPPLIER))]
+#[worth(name = "orders.redirect", writes(Order::SUPPLIER))]
 struct Redirect {}
 
 // Exercise runtime confinement even with a handwritten permission.
@@ -55,7 +55,7 @@ fn orders() -> (Home<Orders>, Session<Orders>, [EntityRef<Supplier>; 3]) {
     let actor = principal(&home, "buyer", EDITOR);
     let editor = home.session(actor).unwrap();
     let (mut suppliers, _) = editor
-        .act::<Edit, _>(Run::Fresh, actor, None, |d| {
+        .act(Run::fresh(actor, Edit {}), |d, _| {
             Ok([
                 d.insert_home(Supplier { name: text("one") })?,
                 d.insert_home(Supplier { name: text("two") })?,
@@ -68,7 +68,9 @@ fn orders() -> (Home<Orders>, Session<Orders>, [EntityRef<Supplier>; 3]) {
         .unwrap();
     suppliers.sort();
     editor
-        .act::<Edit, _>(Run::Fresh, actor, None, |d| d.delete_home(suppliers[2]))
+        .act(Run::fresh(actor, Edit {}), |d, _| {
+            d.delete_home(suppliers[2])
+        })
         .and_then(Acted::executed)
         .unwrap();
     (home, editor, suppliers)
@@ -79,14 +81,14 @@ fn a_caught_insert_cannot_publish_a_whole_row_under_a_field_declaration() {
     let (_, editor, [old, new, gone]) = orders();
     let actor = editor.principal();
     let (order, _) = editor
-        .act::<Edit, _>(Run::Fresh, actor, None, |d| {
+        .act(Run::fresh(actor, Edit {}), |d, _| {
             d.insert(Order { supplier: old })
         })
         .and_then(Acted::executed)
         .unwrap();
     let head = editor.pin().unwrap().commit();
     editor
-        .act::<Redirect, _>(Run::Fresh, actor, None, |d| {
+        .act(Run::fresh(actor, Redirect {}), |d, _| {
             let refused = d.insert(Order { supplier: gone });
             assert!(matches!(refused, Err(Error::NotFound(id)) if id == gone.id()));
             d.edit_ordered(
@@ -102,7 +104,7 @@ fn a_caught_insert_cannot_publish_a_whole_row_under_a_field_declaration() {
     let changes = pin.diff_from(&editor.pin_at(head).unwrap()).unwrap();
     assert_eq!(changes.len(), 1, "{changes:?}");
     assert_eq!(changes[0].entity, order.id());
-    let landed = editor.act::<Redirect, _>(Run::Fresh, actor, None, |d| {
+    let landed = editor.act(Run::fresh(actor, Redirect {}), |d, _| {
         d.insert(Order { supplier: old })
     });
     assert!(matches!(
@@ -120,7 +122,7 @@ fn an_ordinary_refused_insertion_makes_no_commit() {
     let (_, editor, [_, _, gone]) = orders();
     let head = editor.pin().unwrap().commit();
     let (_, receipt) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+        .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
             let refused = d.insert(Order { supplier: gone });
             assert!(matches!(refused, Err(Error::NotFound(id)) if id == gone.id()));
             Ok(())
@@ -137,11 +139,11 @@ fn a_refused_principal_is_absent_and_can_be_placed_again_in_the_same_attempt() {
     let actor = editor.principal();
     let buyer = EntityRef::<Buyer>::new(actor).unwrap();
     editor
-        .act::<Edit, _>(Run::Fresh, actor, None, |d| {
+        .act(Run::fresh(actor, Edit {}), |d, _| {
             let order = d.insert(Order { supplier: good })?;
             let refused = d.place_principal(actor, Buyer { supplier: gone });
             assert!(matches!(refused, Err(Error::NotFound(id)) if id == gone.id()));
-            assert!(d.get(buyer)?.is_none());
+            assert!(d.get_row(buyer)?.is_none());
             // A stale created entry would bypass the visibility check on this endpoint.
             let edge = d.relate_identified(
                 buyer,
@@ -165,7 +167,7 @@ fn a_refused_payload_keeps_deciding_reads_but_no_edge_or_reference() {
     let actor = editor.principal();
     let concurrent = home.session(actor).unwrap();
     let ((buyer, order), _) = editor
-        .act::<Edit, _>(Run::Fresh, actor, None, |d| {
+        .act(Run::fresh(actor, Edit {}), |d, _| {
             Ok((
                 d.place_principal(actor, Buyer { supplier: other })?,
                 d.insert(Order { supplier: other })?,
@@ -176,7 +178,7 @@ fn a_refused_payload_keeps_deciding_reads_but_no_edge_or_reference() {
     let head = editor.pin().unwrap().commit();
     let mut attempts = 0;
     let (_, receipt) = editor
-        .act::<Edit, _>(Run::Fresh, actor, None, |d| {
+        .act(Run::fresh(actor, Edit {}), |d, _| {
             attempts += 1;
             // Targets are checked in id order. Only the refused payload reads first.
             let edge = d.relate_identified(
@@ -190,7 +192,7 @@ fn a_refused_payload_keeps_deciding_reads_but_no_edge_or_reference() {
             assert!(matches!(edge, Err(Error::NotFound(id)) if id == gone.id()));
             if attempts == 1 {
                 concurrent
-                    .act::<Edit, _>(Run::Fresh, actor, None, |d| {
+                    .act(Run::fresh(actor, Edit {}), |d, _| {
                         d.put_home(
                             first,
                             Supplier {
@@ -210,7 +212,7 @@ fn a_refused_payload_keeps_deciding_reads_but_no_edge_or_reference() {
         .unwrap();
     assert_eq!(changes.len(), 1, "{changes:?}");
     editor
-        .act::<Edit, _>(Run::Fresh, actor, None, |d| d.delete_home(first))
+        .act(Run::fresh(actor, Edit {}), |d, _| d.delete_home(first))
         .and_then(Acted::executed)
         .unwrap();
 }

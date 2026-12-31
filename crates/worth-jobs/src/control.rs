@@ -1,13 +1,13 @@
 //! Worker operations share a tracked lease and authority check.
 use crate::lease::LeaseTerms;
+use crate::record::{RunControl, RunState};
 use crate::JobProgress;
 use crate::{
     Error, JobAuthority, JobHost, JobId, JobLeaseToken, JobProgram, JobRun, JobStatus,
     SignedJobLease,
 };
-use worth_query_host::{
-    Ability, EffectStanding, GovernanceTx, PrincipalId, RefusalKind, Timestamp,
-};
+use worth_query_decl::{Ability, EntityId, Timestamp};
+use worth_query_host::{EffectStanding, GovernanceTx, RefusalKind};
 
 /// A cancellation never extends the worker's time to stop.
 #[derive(Debug)]
@@ -16,36 +16,34 @@ pub enum Heartbeat {
     Cancelling,
 }
 
-impl JobRun {
-    pub(crate) fn require_requester<P, const WRITE: bool>(
-        &self,
-        d: &mut GovernanceTx<'_, P, WRITE>,
-        caller: PrincipalId,
-    ) -> Result<(), Error> {
-        if self.requester()? != caller {
-            return Err(Error::UnknownJob);
-        }
-        for ability in [Ability::Enter, Ability::Read] {
-            d.require_branch_right(caller, self.origin(), ability)
-                .map_err(|error| {
-                    if matches!(error.kind(), RefusalKind::Authz | RefusalKind::NotFound) {
-                        Error::UnknownJob
-                    } else {
-                        Error::Home(error)
-                    }
-                })?;
-        }
-        Ok(())
+fn require_requester<P, const WRITE: bool>(
+    run: &JobRun,
+    d: &mut GovernanceTx<'_, P, WRITE>,
+    caller: EntityId,
+) -> Result<(), Error> {
+    if run.requester()? != caller {
+        return Err(Error::UnknownJob);
     }
+    for ability in [Ability::Enter, Ability::Read] {
+        d.require_branch_right(caller, run.origin(), ability)
+            .map_err(|error| {
+                if matches!(error.kind(), RefusalKind::Authz | RefusalKind::NotFound) {
+                    Error::UnknownJob
+                } else {
+                    Error::Home(error)
+                }
+            })?;
+    }
+    Ok(())
 }
 
 impl<P: JobProgram> JobHost<P> {
     /// The authenticated requester may withdraw its own job while it
     /// can still enter and read the origin. Unknown and foreign jobs agree.
-    pub fn cancel(&self, caller: PrincipalId, job: JobId) -> Result<JobStatus, Error> {
+    pub fn cancel(&self, caller: EntityId, job: JobId) -> Result<JobStatus, Error> {
         let key = job.key()?;
         self.0.settle_in(job, |d, run, now| {
-            run.require_requester(d, caller)?;
+            require_requester(run, d, caller)?;
             if !run.is_ended() {
                 let id = if run.effect() == 0 {
                     d.record_effect_id::<JobRun>(&key, run.ordinal())?

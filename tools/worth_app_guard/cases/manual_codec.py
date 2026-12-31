@@ -1,7 +1,7 @@
 from worth_app_guard.cases import Case
 
 DERIVED = ("use worth_query_decl::{FieldType, WorthBinaryValue};\n"
-           "#[derive(WorthBinaryValue)]\n#[worth(namespace = \"acme.reading\")]\n"
+           "#[derive(WorthBinaryValue)]\n#[worth(name = \"acme.reading\")]\n"
            "pub struct Reading { pub celsius: i32 }\n")
 
 CASES = [

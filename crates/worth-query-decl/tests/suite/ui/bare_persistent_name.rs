@@ -1,9 +1,9 @@
-use worth_query_decl::{PersistentNameId, WorthSchema};
+use worth_query_decl::{PersistentNameId, WorthEntity};
 
 type Saved = PersistentNameId;
 
-#[derive(WorthSchema)]
-#[worth(entity = "pick.datum")]
+#[derive(WorthEntity)]
+#[worth(name = "pick.datum")]
 struct Datum {
     target: Saved,
 }

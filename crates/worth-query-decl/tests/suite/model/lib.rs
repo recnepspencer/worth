@@ -1,15 +1,15 @@
 //! The first domain owns its types and has no knowledge of an application.
 #![forbid(unsafe_code)]
-use worth_query_decl::{worth_part, WorthManagedIndex, WorthSchema};
+use worth_query_decl::{worth_part, WorthEntity, WorthManagedIndex};
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad.body")]
+#[derive(WorthEntity)]
+#[worth(name = "cad.body")]
 pub struct Body {
     pub volume: i64,
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "cad.by_volume", on = Body, ordered(volume))]
+#[worth(name = "cad.by_volume", on = Body, ordered(volume))]
 pub struct ByVolume;
 
 worth_part! {

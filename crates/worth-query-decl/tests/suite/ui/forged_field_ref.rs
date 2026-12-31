@@ -1,36 +1,36 @@
 use std::collections::BTreeSet;
 
 use worth_query_decl::{
-    BlobField, BoundedString, EntityRef, FieldRef, InlineBytes, SecretEnvelope, SecretField,
-    SpatialBox, WorthBinaryValue, WorthSchema,
+    BlobField, BoundedString, EntityRef, FieldRef, InlineBytes, lowering::SecretEnvelope, SecretField,
+    SpatialBox, WorthBinaryValue, WorthEntity,
 };
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "acme.photo")]
+#[worth(name = "acme.photo")]
 pub struct Photo {
     pub width: u32,
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "acme.scan")]
+#[worth(name = "acme.scan")]
 pub struct Scan {
     pub width: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "acme.owner")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.owner")]
 pub struct Owner {
     pub code: BoundedString<16>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "acme.vendor")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.vendor")]
 pub struct Vendor {
     pub code: BoundedString<16>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "acme.asset")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.asset")]
 pub struct Asset {
     pub image: BlobField<Photo>,
     pub pin: SecretField<u32>,

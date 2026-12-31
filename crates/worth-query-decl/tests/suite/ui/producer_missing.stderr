@@ -1,8 +1,8 @@
 error[E0599]: no associated function or constant named `DEBIT` found for struct `Account` in the current scope
-  --> tests/suite/ui/producer_missing.rs:11:72
+  --> tests/suite/ui/producer_missing.rs:11:68
    |
  5 | pub struct Account {
    | ------------------ associated function or constant `DEBIT` not found for this struct
 ...
-11 | #[worth(producer = "ledger.balance", subject = Account, reads(Account::DEBIT))]
-   |                                                                        ^^^^^ associated function or constant not found in `Account`
+11 | #[worth(name = "ledger.balance", subject = Account, reads(Account::DEBIT), output = u64)]
+   |                                                                    ^^^^^ associated function or constant not found in `Account`

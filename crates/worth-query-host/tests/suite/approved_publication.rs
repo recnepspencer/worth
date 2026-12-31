@@ -1,30 +1,31 @@
 //! A release of two independently authored records under two teams.
 use super::fixture::{clock, issuer, principal, seeded, HOME, OWNER};
 use std::{num::NonZeroU8, sync::Arc, time::Duration};
+use worth_query_decl::RefOrigin::LandedCommit;
 use worth_query_decl::{
-    worth_program, ApprovalRule, ApprovalTrigger, BranchAuthorization, BranchPolicyDecl, EntityRef,
-    QuorumExpr, RebacPolicy, WorthAction, WorthBranch, WorthBranchPolicy, WorthSchema,
+    worth_program, Ability, ApprovalRule, ApprovalTrigger, AuthChallengePolicy,
+    BranchAuthorization, BranchPolicyDecl, BranchProtection, EntityId, EntityRef, QuorumExpr,
+    RebacPolicy, RuleId, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity,
 };
 use worth_query_host::{
-    Ability, Acted, ApprovalDigest, ApprovalDiscard, ApprovalProposal, AuthChallengePolicy,
-    BranchId, BranchIntent, BranchProtection, CursorKey, EntityId, Error, ExtraClauses,
-    FreshAuthProof, GrantTarget, Home, HomeConfig, IntentDigest, ManualClock, RamDisk, RamMedia,
-    Receipt, RefOrigin::LandedCommit, RefTransaction, RuleId, Run, Session, MAIN,
+    Acted, ApprovalDigest, ApprovalDiscard, ApprovalProposal, BranchId, BranchIntent, CursorKey,
+    Error, ExtraClauses, FreshAuthProof, GrantTarget, Home, HomeConfig, IntentDigest, ManualClock,
+    RamDisk, RamMedia, Receipt, RefTransaction, Run, Session, SnapshotRead, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "release.entry")]
+#[derive(WorthEntity)]
+#[worth(name = "release.entry")]
 pub struct Entry {
     pub amount: i64,
 }
-#[derive(WorthSchema)]
-#[worth(relation = "release.cites", from = Entry, to = Entry)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "release.cites", from = Entry, to = Entry)]
 pub struct Cites;
 #[derive(WorthAction)]
-#[worth(action = "release.edit", writes(Entry))]
+#[worth(name = "release.edit", writes(Entry))]
 pub struct Edit {}
 #[derive(WorthAction, Clone, Copy)]
-#[worth(action="release.sign",writes(Entry,Cites),branch_quorum=TEAM,fresh_auth(max_age_secs=60,single_use))]
+#[worth(name="release.sign",writes(Entry,Cites),branch_quorum=TEAM,fresh_auth(max_age_secs=60,single_use))]
 pub struct Sign {
     pub value: i64,
 }
@@ -52,10 +53,10 @@ impl WorthBranchPolicy for Secure {
         BranchPolicyDecl::new("release.secure", &[], &[]).require_fresh_auth();
 }
 #[derive(WorthBranch)]
-#[worth(branch="main",policy=Review,forbid_direct_writes)]
+#[worth(name="main",policy=Review,forbid_direct_writes)]
 pub struct Main;
 #[derive(WorthBranch)]
-#[worth(branch="secure",policy=Secure)]
+#[worth(name="secure",policy=Secure)]
 pub struct Protected;
 worth_program! {
     pub struct Program;
@@ -72,7 +73,7 @@ fn open(disk: &RamDisk, time: Arc<ManualClock>) -> Home<Program> {
 }
 
 fn change(s: &Session<Program>, row: EntityRef<Entry>, value: i64) {
-    s.act::<Edit, _>(Run::Fresh, row.id(), None, |d| {
+    s.act(Run::fresh(row, Edit {}), |d, _| {
         d.set(row, Entry::AMOUNT, value)
     })
     .and_then(Acted::executed)
@@ -107,18 +108,25 @@ impl Release {
         };
         let [actor, a, b, reviewer, second] =
             ["publisher", "a", "b", "reviewer", "second"].map(member);
-        let g = home.governance();
-        let required = g.register_principal(b"required").unwrap();
-        let additional = g.register_principal(b"additional").unwrap();
-        g.add_approval_group(MAIN, required, NonZeroU8::MIN)
+        let required = home
+            .govern(|tx| tx.set_principal(b"required", true))
+            .unwrap()
+            .0;
+        let additional = home
+            .govern(|tx| tx.set_principal(b"additional", true))
+            .unwrap()
+            .0;
+        home.govern(|tx| tx.add_approval_group(MAIN, required, NonZeroU8::MIN))
             .unwrap();
         for signer in [&a, &b, &reviewer] {
-            g.add_member(signer.principal(), required).unwrap();
+            home.govern(|tx| tx.add_member(signer.principal(), required))
+                .unwrap();
         }
-        g.add_member(second.principal(), additional).unwrap();
+        home.govern(|tx| tx.add_member(second.principal(), additional))
+            .unwrap();
         let rows = seeded(&home, || {
             actor
-                .act::<Edit, _>(Run::Fresh, actor.principal(), None, |d| {
+                .act(Run::fresh(actor.principal(), Edit {}), |d, _| {
                     Ok([
                         d.insert(Entry { amount: 0 })?,
                         d.insert(Entry { amount: 0 })?,
@@ -244,8 +252,7 @@ fn every_source_writer_and_linked_principal_is_excluded() {
     check(2);
     r.reviewer.branches().approve(&plan).unwrap();
     r.home
-        .governance()
-        .link_principals(r.reviewer.principal(), r.writers[0].principal())
+        .govern(|tx| tx.link_principals(r.reviewer.principal(), r.writers[0].principal()))
         .unwrap();
     check(3);
 }
@@ -308,8 +315,13 @@ fn source_movement_conflict_and_revocation_each_refuse_without_partial_edits() {
                 r.advance(0);
             }
             _ => {
-                let g = r.home.governance();
-                g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"reviewer@main"))
+                r.home
+                    .govern(|tx| {
+                        tx.revoke(
+                            GrantTarget::Branch(MAIN),
+                            worth_query_host::grant_named(b"reviewer@main"),
+                        )
+                    })
                     .unwrap();
             }
         }

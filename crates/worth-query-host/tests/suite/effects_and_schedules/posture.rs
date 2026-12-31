@@ -43,7 +43,7 @@ fn paused_forks_preserve_the_parent_frontier_without_reading_cold_definitions() 
         missed: MissedTicks::CatchUpAll,
     };
     session
-        .act::<File, _>(Run::Fresh, subject.id(), None, |w| {
+        .act(Run::fresh(subject, File {}), |w, _| {
             w.schedule::<File>(b"daily", every)
         })
         .and_then(Acted::executed)
@@ -76,7 +76,6 @@ fn paused_forks_preserve_the_parent_frontier_without_reading_cold_definitions() 
     assert!(child.next_wake(BranchId::new(9999)).is_err());
     assert!(child.tick_schedules(BranchId::new(9999)).is_err());
     child
-        .effects()
         .set_effect_posture(EffectPosture::Scoped([7].into()))
         .unwrap();
     child.checkpoint().unwrap();
@@ -95,10 +94,7 @@ fn paused_forks_preserve_the_parent_frontier_without_reading_cold_definitions() 
     let (nested, _) = child
         .environment_fork(RamMedia::new(&RamDisk::new()), config(3))
         .unwrap();
-    assert_eq!(
-        nested.effects().effect_posture().unwrap(),
-        EffectPosture::Inert
-    );
+    assert_eq!(nested.effect_posture().unwrap(), EffectPosture::Inert);
     quiet(&nested);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     let second = parent.tick_schedules(MAIN).unwrap();
@@ -134,9 +130,7 @@ fn concurrent_destination_and_schedule_edits_both_survive_restart() {
         std::thread::scope(|scope| {
             let edit = scope.spawn(|| {
                 gate.wait();
-                home.effects()
-                    .set_effect_posture(destinations.clone())
-                    .unwrap()
+                home.set_effect_posture(destinations.clone()).unwrap()
             });
             gate.wait();
             let timer = home.set_schedule_posture(posture).unwrap();
@@ -145,14 +139,14 @@ fn concurrent_destination_and_schedule_edits_both_survive_restart() {
             assert_ne!(timer.lsn(), provider.lsn());
         });
         assert_eq!(home.schedule_posture().unwrap(), posture);
-        assert_eq!(home.effects().effect_posture().unwrap(), destinations);
+        assert_eq!(home.effect_posture().unwrap(), destinations);
     }
     disk.crash();
     drop(home);
     let home = open();
     assert_eq!(home.schedule_posture().unwrap(), Running);
     assert_eq!(
-        home.effects().effect_posture().unwrap(),
+        home.effect_posture().unwrap(),
         EffectPosture::Scoped([16].into())
     );
 }

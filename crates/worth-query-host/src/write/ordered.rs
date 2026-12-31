@@ -4,7 +4,8 @@ use std::marker::PhantomData;
 use worth_exec::{unbounded_budget, uncancellable_token, Work};
 use worth_id::ScopeKey;
 use worth_query_decl::{
-    Declares, Entity, EntityRef, FieldRef, FieldType, WorthEntity, WritableField, WritesField,
+    lowering::WritableField, lowering::WritesField, Declares, Entity, EntityRef, FieldRef,
+    FieldType, WorthEntity,
 };
 use worth_relational::{FieldReader, FieldWrites};
 
@@ -31,9 +32,9 @@ impl<P, A> EditView<'_, P, A> {
         self.inner.work()
     }
 
-    /// As [`Draft::field`], including absence, withholding and derived operands.
+    /// As [`Draft::read_field`], including absence, withholding and derived operands.
     #[inline]
-    pub fn field<E: WorthEntity, T: FieldType, const I: u16>(
+    pub fn read_field<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -41,7 +42,7 @@ impl<P, A> EditView<'_, P, A> {
     where
         P: Declares<Entity, E>,
     {
-        self.inner.field::<E, T, I>(id, field)
+        self.inner.fields.field::<E, T, I>(id, field)
     }
 }
 
@@ -63,14 +64,6 @@ impl<'a> crate::write::EditViewCore<'a> {
 
     pub(super) fn work(&self) -> &Work {
         self.work
-    }
-
-    pub(super) fn field<E: WorthEntity, T: FieldType, const I: u16>(
-        &mut self,
-        id: EntityRef<E>,
-        field: FieldRef<E, T, I>,
-    ) -> Result<Option<T>, Error> {
-        self.fields.field(id, field)
     }
 }
 
@@ -136,11 +129,12 @@ impl<'a> crate::write::EditStageCore<'a> {
 
 // Ordinary actions have a home worker policy and no caller budget or token.
 fn action_work(core: &Core) -> Work {
-    core.config
-        .engine
-        .worker_pool()
-        .issue_root_work(unbounded_budget(), uncancellable_token())
-        .reporting(&core.lowered.settlement.helpers)
+    core.lowered.confinement().track_work(
+        core.config
+            .engine
+            .worker_pool()
+            .issue_root_work(unbounded_budget(), uncancellable_token()),
+    )
 }
 
 struct Refused<E>(E);

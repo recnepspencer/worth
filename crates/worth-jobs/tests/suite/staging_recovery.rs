@@ -7,7 +7,8 @@
 use std::time::Duration;
 
 use worth_jobs::{JobAuthority, JobStatus};
-use worth_query_host::{Ability, BranchId, Grant, GrantTarget, Rights, MAIN};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{BranchId, Grant, GrantTarget, MAIN};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::staging_world::{Import, Single, Staging, BULK, SINGLE};
@@ -161,16 +162,17 @@ fn a_grant_back_on_a_sealed_intake_goes_with_the_next_retirement() -> Test {
     assert_eq!(commits(&s, intake)?, 0);
     let open = s.w.jobs.intakes().open_intakes(BULK)?;
     let (name, _) = open.first().ok_or("the intake")?;
-    let g = s.w.home.governance();
     let label = format!("worth.jobs.intake.agent\0{name}");
     let reopens = Rights::of(&[Ability::Enter, Ability::Commit]);
     let target = GrantTarget::Branch(intake);
-    g.grant(&Grant::allow(
-        g.grant_id(label.as_bytes()),
-        s.importer,
-        reopens,
-        target,
-    ))?;
+    s.w.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(label.as_bytes()),
+            s.importer,
+            reopens,
+            target,
+        ))
+    })?;
     let replayed = s.complete::<Import>(&lease, 4)?;
     assert_eq!((replayed.stamp, replayed.intake), (None, Some(intake)));
     assert_eq!(commits(&s, intake)?, 0);

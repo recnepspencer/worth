@@ -11,9 +11,10 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use worth_query_decl::{Ability, Rights, ScopeKey, Timestamp};
 use worth_query_host::{
-    Ability, Acted, BreakGlassReason, BreakGlassRequest, Clock, Error, Folded, GrantTarget, Live,
-    Pace, PinnedSnapshot, RamDisk, RamMedia, Rights, Run, ScopeKey, Timestamp, MAIN,
+    Acted, BreakGlassReason, BreakGlassRequest, Clock, Error, Folded, GrantTarget, Live, Pace,
+    PinnedSnapshot, RamDisk, RamMedia, Run, SnapshotRead, MAIN,
 };
 use worth_value::MonotonicInstant;
 
@@ -78,13 +79,13 @@ fn an_elevation_moves_every_handle_and_lapses_for_good_with_no_commit() {
         GrantTarget::Branch(MAIN),
     );
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("public", 1, 1))
         })
         .and_then(Acted::executed)
         .unwrap();
     let (sealed, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.in_scope(SEALED).insert(part("incident", 2, 2))
         })
         .and_then(Acted::executed)
@@ -180,7 +181,7 @@ fn an_elevation_on_one_branch_never_follows_its_holder_onto_another() {
     let editor = home.session(editor).unwrap();
     for scope in [SCOPE, SEALED] {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.in_scope(scope).insert(part("part", 1, 1))
             })
             .and_then(Acted::executed)

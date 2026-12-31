@@ -1,8 +1,8 @@
 error[E0277]: the trait bound `Line: ClassChild` is not satisfied
-  --> tests/suite/ui/group_over_shared_row.rs:14:38
+  --> tests/suite/ui/group_over_shared_row.rs:14:37
    |
-14 | #[worth(group = "stock.wave", groups(Line by (Line::CODE)))]
-   |                                      ^^^^ unsatisfied trait bound
+14 | #[worth(name = "stock.wave", groups(Line by (Line::CODE)))]
+   |                                     ^^^^ unsatisfied trait bound
    |
 help: the trait `ClassChild` is not implemented for `Line`
   --> tests/suite/ui/group_over_shared_row.rs:9:1

@@ -442,7 +442,7 @@ fn tagged_table_outputs_are_canonical_and_separate_from_authored_fields() {
 #[test]
 fn asked_keeps_duplicates_in_order_through_widening_and_storage() {
     use worth_relational::{memo_metadata, RecipeStamp};
-    use worth_value::{InlineBytes, Value};
+    use worth_value::{RawBytes, Value};
     let recipe = RecipeStamp {
         name: "price",
         version: 1,
@@ -451,7 +451,7 @@ fn asked_keeps_duplicates_in_order_through_widening_and_storage() {
     };
     let ask = |byte, len| Read::Asked {
         recipe,
-        question: InlineBytes::try_new(vec![byte; len]).unwrap(),
+        question: RawBytes::try_new(vec![byte; len]).unwrap(),
         answer_digest: [byte; 32],
     };
     let asks = [ask(b'z', 64), ask(b'a', 65), ask(b'z', 64)];
@@ -501,7 +501,7 @@ fn a_second_eviction_invalidates_an_in_flight_comparison_of_a_shared_ancestor() 
         DbRoot, Pages, ReadView, ReadingKey, Readings, RecipeStamp, Schema, Standing, MAIN,
     };
     use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
-    use worth_value::{InlineBytes, Timestamp};
+    use worth_value::{RawBytes, Timestamp};
 
     let home = HomeId::from_bytes([19; 16]);
     let (store, _) = Store::open(RamMedia::new(&RamDisk::new()), StoreConfig::new(home)).unwrap();
@@ -518,7 +518,7 @@ fn a_second_eviction_invalidates_an_in_flight_comparison_of_a_shared_ancestor() 
         output: ("total", 1),
         schema: 7,
     };
-    let question = |n| InlineBytes::try_new(vec![n]).unwrap();
+    let question = |n| RawBytes::try_new(vec![n]).unwrap();
     let key = |n| ReadingKey::new(recipe.question_key(&question(n)), [0; 32], &view);
     let reads = |children: &[u8]| {
         record(children.len() as u32, |i| Read::Asked {

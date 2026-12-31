@@ -5,7 +5,8 @@ use super::{
 };
 use crate::{Error, TokenClaims};
 use std::fmt;
-use worth_query_host::{Home, PrincipalId, PrincipalStatus, Timestamp};
+use worth_query_decl::{EntityId, Timestamp};
+use worth_query_host::{Home, PrincipalStatus};
 
 /// Whether a session family still admits its tokens, read from the
 /// identity home's committed state on every ask.
@@ -15,11 +16,11 @@ use worth_query_host::{Home, PrincipalId, PrincipalStatus, Timestamp};
 #[derive(Clone)]
 pub struct RevocationView {
     home: Home<IdentityStore>,
-    service: PrincipalId,
+    service: EntityId,
 }
 
 impl RevocationView {
-    pub(crate) fn new(home: Home<IdentityStore>, service: PrincipalId) -> Self {
+    pub(crate) fn new(home: Home<IdentityStore>, service: EntityId) -> Self {
         Self { home, service }
     }
 

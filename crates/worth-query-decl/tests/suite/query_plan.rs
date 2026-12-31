@@ -1,11 +1,12 @@
 //! Required indexes must narrow the candidate set for every call.
 use worth_query_decl::{
-    BoundedString, CompareOp, Error, IndexDecl, IndexKind, ParamDecl, ProgramDecl, ProgramParts,
-    QueryDecl, QueryParam, QuerySource, SpatialBox, WorthEntity, WorthQuery, WorthSchema,
+    lowering::IndexDecl, lowering::IndexKind, lowering::ParamDecl, lowering::ProgramParts,
+    lowering::QueryDecl, lowering::QueryParam, lowering::QuerySource, BoundedString, Comparison,
+    Error, ProgramDecl, SpatialBox, WorthEntity, WorthQuery,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.row")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.row")]
 struct Row {
     #[worth(index(ordered))]
     name: BoundedString<16>,
@@ -16,7 +17,7 @@ struct Row {
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "plan.names", from = Row, public, require_index))]
+#[worth(name = "plan.names", from = Row, public, require_index)]
 struct Names {
     #[worth(cmp = "starts_with")]
     name: BoundedString<16>,
@@ -26,14 +27,14 @@ const REQUIRED: QueryDecl = QueryDecl::new("plan.selected", "plan.row")
     .public()
     .require_index();
 const SEQUENCE: QueryDecl =
-    REQUIRED.params(&[ParamDecl::new("sequence", Row::SEQUENCE, CompareOp::Eq)]);
+    REQUIRED.params(&[ParamDecl::new("sequence", Row::SEQUENCE, Comparison::Eq)]);
 const EARLIER: QueryDecl =
-    REQUIRED.params(&[ParamDecl::new("sequence", Row::SEQUENCE, CompareOp::Lt)]);
-const COST: QueryDecl = REQUIRED.params(&[ParamDecl::new("cost", Row::COST, CompareOp::Eq)]);
+    REQUIRED.params(&[ParamDecl::new("sequence", Row::SEQUENCE, Comparison::Lt)]);
+const COST: QueryDecl = REQUIRED.params(&[ParamDecl::new("cost", Row::COST, Comparison::Eq)]);
 const OPTIONAL: QueryDecl =
-    REQUIRED.params(&[ParamDecl::new("priority", Row::PRIORITY, CompareOp::Eq)]);
+    REQUIRED.params(&[ParamDecl::new("priority", Row::PRIORITY, Comparison::Eq)]);
 const UNEQUAL: QueryDecl =
-    REQUIRED.params(&[ParamDecl::new("sequence", Row::SEQUENCE, CompareOp::Ne)]);
+    REQUIRED.params(&[ParamDecl::new("sequence", Row::SEQUENCE, Comparison::Ne)]);
 
 const fn ordered(fields: &'static [u16]) -> IndexDecl {
     IndexDecl::new("plan.ordered", "plan.row", IndexKind::Ordered { fields })
@@ -79,9 +80,9 @@ fn a_required_index_needs_a_bound_on_the_leading_key_and_every_key_open() {
     assemble(&[EARLIER], BY_SEQUENCE).unwrap();
 }
 
-#[derive(WorthSchema)]
+#[derive(WorthEntity)]
 #[worth(
-    entity = "plan.line",
+    name = "plan.line",
     unique(number),
     unique(sku, revision),
     unique(team, cost),
@@ -100,14 +101,14 @@ struct Line {
 const LINE: QueryDecl = QueryDecl::new("plan.lookup", "plan.line")
     .public()
     .require_index();
-const BY_NUMBER: QueryDecl = LINE.params(&[ParamDecl::new("number", Line::NUMBER, CompareOp::Eq)]);
+const BY_NUMBER: QueryDecl = LINE.params(&[ParamDecl::new("number", Line::NUMBER, Comparison::Eq)]);
 const BY_SKU: QueryDecl = QueryDecl::new("plan.prefix", "plan.line")
     .public()
     .require_index()
-    .params(&[ParamDecl::new("sku", Line::SKU, CompareOp::StartsWith)]);
+    .params(&[ParamDecl::new("sku", Line::SKU, Comparison::StartsWith)]);
 const BY_PAIR: QueryDecl = LINE.params(&[
-    ParamDecl::new("sku", Line::SKU, CompareOp::Eq),
-    ParamDecl::new("revision", Line::REVISION, CompareOp::Eq),
+    ParamDecl::new("sku", Line::SKU, Comparison::Eq),
+    ParamDecl::new("revision", Line::REVISION, Comparison::Eq),
 ]);
 
 fn lines(
@@ -138,11 +139,11 @@ fn open_unique_keys_share_one_ordered_probe_per_required_leading_field() {
 #[test]
 fn a_unique_key_needs_an_open_tuple_and_a_required_leading_bound() {
     const CASES: &[&[QueryDecl]] = &[
-        &[LINE.params(&[ParamDecl::new("cost", Line::COST, CompareOp::Eq)])],
-        &[LINE.params(&[ParamDecl::new("team", Line::TEAM, CompareOp::Eq)])],
-        &[LINE.params(&[ParamDecl::new("revision", Line::REVISION, CompareOp::Eq)])],
-        &[LINE.params(&[ParamDecl::new("priority", Line::PRIORITY, CompareOp::Eq)])],
-        &[LINE.params(&[ParamDecl::new("number", Line::NUMBER, CompareOp::Ne)])],
+        &[LINE.params(&[ParamDecl::new("cost", Line::COST, Comparison::Eq)])],
+        &[LINE.params(&[ParamDecl::new("team", Line::TEAM, Comparison::Eq)])],
+        &[LINE.params(&[ParamDecl::new("revision", Line::REVISION, Comparison::Eq)])],
+        &[LINE.params(&[ParamDecl::new("priority", Line::PRIORITY, Comparison::Eq)])],
+        &[LINE.params(&[ParamDecl::new("number", Line::NUMBER, Comparison::Ne)])],
     ];
     for queries in CASES {
         assert_eq!(
@@ -154,8 +155,8 @@ fn a_unique_key_needs_an_open_tuple_and_a_required_leading_bound() {
     }
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.zone")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.zone")]
 struct Zone {
     floor: i64,
     #[worth(sensitive)]
@@ -166,7 +167,7 @@ struct Zone {
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "plan.floor", from = Zone, public, require_index))]
+#[worth(name = "plan.floor", from = Zone, public, require_index)]
 struct OnFloor {
     floor: i64,
     #[worth(overlaps, within = floor)]
@@ -174,7 +175,7 @@ struct OnFloor {
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "plan.floors", from = Zone, public, require_index))]
+#[worth(name = "plan.floors", from = Zone, public, require_index)]
 struct OnFloors {
     #[worth(on = floor, cmp = "in")]
     floors: Vec<i64>,
@@ -183,7 +184,7 @@ struct OnFloors {
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "plan.first", from = Zone, public, require_index, filter = "floor == 1"))]
+#[worth(name = "plan.first", from = Zone, public, require_index, filter = "floor == 1")]
 struct OnFirstFloor {
     #[worth(on = floor, cmp = "in")]
     floors: Vec<i64>,
@@ -192,7 +193,7 @@ struct OnFirstFloor {
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "plan.wing", from = Zone, public, require_index))]
+#[worth(name = "plan.wing", from = Zone, public, require_index)]
 struct InWing {
     wing: i64,
     #[worth(overlaps, within = wing)]
@@ -281,8 +282,8 @@ fn a_shared_unique_probe_has_the_same_name_in_either_query_order() {
     assert_eq!(first.indexes().first().unwrap().name(), "plan.lookup");
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.item", unique(code), unique(sku), unique(number))]
+#[derive(WorthEntity)]
+#[worth(name = "plan.item", unique(code), unique(sku), unique(number))]
 struct Item {
     number: i64,
     sku: i64,
@@ -297,9 +298,9 @@ fn equally_flexible_queries_choose_probes_by_ordered_candidate_lists() {
     const LAST: QueryDecl = QueryDecl::new("plan.last", "plan.item")
         .public()
         .require_index();
-    const NUMBER: ParamDecl = ParamDecl::new("number", Item::NUMBER, CompareOp::Eq);
-    const SKU: ParamDecl = ParamDecl::new("sku", Item::SKU, CompareOp::Eq);
-    const CODE: ParamDecl = ParamDecl::new("code", Item::CODE, CompareOp::Eq);
+    const NUMBER: ParamDecl = ParamDecl::new("number", Item::NUMBER, Comparison::Eq);
+    const SKU: ParamDecl = ParamDecl::new("sku", Item::SKU, Comparison::Eq);
+    const CODE: ParamDecl = ParamDecl::new("code", Item::CODE, Comparison::Eq);
     const CASES: &[&[QueryDecl]] = &[
         &[FIRST.params(&[SKU, CODE]), LAST.params(&[NUMBER, SKU])],
         &[FIRST.params(&[NUMBER, SKU]), LAST.params(&[SKU, CODE])],

@@ -6,10 +6,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::{
-    Ability, Acted, Aggregate, Error, Folded, Frame, Grant, GrantTarget, Home, ManualClock, Pace,
-    RamDisk, RamMedia, Rights, Run, Session, Stop, TickSpan,
+    Acted, Aggregate, Error, Folded, Frame, Grant, GrantTarget, Home, ManualClock, Pace, RamDisk,
+    RamMedia, Run, Session, SnapshotRead, Stop, TickSpan,
 };
 
 use super::fixture::{
@@ -27,7 +27,7 @@ pub(super) fn clocked() -> (Arc<ManualClock>, Home<Cad>, Session<Cad>) {
 
 pub(super) fn insert(session: &Session<Cad>, name: &str, x: i64) -> EntityRef<Part> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part(name, x, 1))
         })
         .and_then(Acted::executed)
@@ -89,12 +89,11 @@ fn a_debounced_live_query_coalesces_a_burst_of_commits_into_one_evaluation() {
 fn an_immediate_live_query_follows_only_what_its_principal_observes() {
     let (_clock, home, editor) = clocked();
     // The reader may read the rows of its scope, but is denied them.
-    let governance = home.governance();
     let reader = principal(&home, "reader", VIEWER);
-    let id = governance.grant_id(b"reader denied rows");
+    let id = worth_query_host::grant_named(b"reader denied rows");
     let scope = GrantTarget::Scope(SCOPE);
     let denial = Grant::deny(id, reader, Rights::of(VIEWER), scope);
-    governance.grant(&denial).unwrap();
+    home.govern(|tx| tx.grant(&denial)).unwrap();
     let reader = home.session(reader).unwrap();
     let mut page = live(&reader, Pace::immediate());
     assert_eq!(page.delivered(), Some(0));
@@ -102,9 +101,9 @@ fn an_immediate_live_query_follows_only_what_its_principal_observes() {
     insert(&editor, "hidden", 1);
     assert_eq!(page.poll(), Seen::Quiet);
     assert_eq!(page.stats().evaluations, evaluations);
-    governance.revoke(scope, id).unwrap();
+    home.govern(|tx| tx.revoke(scope, id)).unwrap();
     assert_eq!(page.delivered(), Some(1));
-    governance.grant(&denial).unwrap();
+    home.govern(|tx| tx.grant(&denial)).unwrap();
     assert_eq!(page.delivered(), Some(0));
 }
 
@@ -130,7 +129,7 @@ fn a_closed_live_query_refuses_and_a_closing_home_stops_every_one() {
 fn a_fold_updates_only_the_changed_contribution() {
     let (_clock, _home, editor) = clocked();
     let (ids, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             (0..1024)
                 .map(|i| w.insert(part(&format!("p{i}"), i, 1)))
                 .collect::<Result<Vec<_>, _>>()
@@ -145,7 +144,7 @@ fn a_fold_updates_only_the_changed_contribution() {
     );
     let built = live.stats().fold_work;
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.set(ids[7], Part::X, 5000)
         })
         .and_then(Acted::executed)
@@ -159,7 +158,9 @@ fn a_fold_updates_only_the_changed_contribution() {
         "an edit costs a sliver of the build: {edit} of {built}"
     );
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(ids[0]))
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
+            w.delete(ids[0])
+        })
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(refresh(&mut live).count, 1023);
@@ -198,13 +199,13 @@ fn a_fold_reduces_only_the_fields_its_principal_observes() {
     let analyst = home.session(analyst).unwrap();
     let mut costs = fold(&analyst, Part::COST);
     assert_eq!(costs.folded().unwrap().sum, 450);
-    let governance = home.governance();
-    governance
-        .revoke(
+    home.govern(|tx| {
+        tx.revoke(
             GrantTarget::Scope(SCOPE),
-            governance.grant_id(b"analyst-sensitive"),
+            worth_query_host::grant_named(b"analyst-sensitive"),
         )
-        .unwrap();
+    })
+    .unwrap();
     assert_eq!(
         refresh(&mut costs).count,
         0,
@@ -218,7 +219,13 @@ fn a_live_page_and_fold_share_one_ceiling_and_retry_without_serving_partial_resu
     for count in 1..=3 {
         let budget = super::fixture::budget(3 * count, u64::MAX);
         let clock = clock();
-        let config = super::fixture::config_at(clock.clone()).execution_budget(budget);
+        let config = super::fixture::config_at(clock.clone()).execution(
+            worth_query_host::ExecutionProfile {
+                queries: Some(budget),
+                live_evaluations: Some(budget),
+                ..Default::default()
+            },
+        );
         let home = open_on(RamMedia::new(&RamDisk::new()), config);
         let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
         for n in 0..count {
@@ -258,7 +265,9 @@ fn a_live_page_and_fold_share_one_ceiling_and_retry_without_serving_partial_resu
         );
         assert!(fresh.folded().is_none());
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(extra))
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
+                w.delete(extra)
+            })
             .and_then(Acted::executed)
             .unwrap();
         assert_eq!(page.poll(), Seen::Quiet);
@@ -279,7 +288,11 @@ fn the_projection_byte_budget_charges_visible_candidates_only() {
     let budget = super::fixture::budget(u64::MAX, 1);
     let home = open_on(
         RamMedia::new(&RamDisk::new()),
-        super::fixture::config().execution_budget(budget),
+        super::fixture::config().execution(worth_query_host::ExecutionProfile {
+            queries: Some(budget),
+            live_evaluations: Some(budget),
+            ..Default::default()
+        }),
     );
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let outsider = home
@@ -317,7 +330,7 @@ fn live_sums_clamp_only_after_opposite_values_cancel() {
         let mut exact = 0_i128;
         for value in values {
             let id = editor
-                .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                     w.insert(Part {
                         x: value,
                         ..part("same", 0, 1)
@@ -336,7 +349,7 @@ fn live_sums_clamp_only_after_opposite_values_cancel() {
         assert_eq!(fold(&editor, Part::X).folded().unwrap().sum, i64::MAX);
         for (id, value) in ids {
             editor
-                .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(id))
+                .act(Run::fresh(editor.principal(), Edit {}), |w, _| w.delete(id))
                 .and_then(Acted::executed)
                 .unwrap();
             exact -= i128::from(value);
@@ -348,49 +361,4 @@ fn live_sums_clamp_only_after_opposite_values_cancel() {
     }
 }
 
-#[test]
-fn independent_query_and_live_limits_use_the_configured_retry_window() {
-    use worth_query_host::{DeliveryPolicy, ExecutionProfile, ExecutionStop};
-    for limit_live in [true, false] {
-        let time = clock();
-        let tiny = super::fixture::budget(u64::MAX, 1);
-        let config = super::fixture::config_at(time.clone())
-            .execution(ExecutionProfile {
-                queries: (!limit_live).then_some(tiny),
-                live_evaluations: limit_live.then_some(tiny),
-                ..Default::default()
-            })
-            .delivery(DeliveryPolicy {
-                live_retry_initial: span(7000),
-                live_retry_cap: span(9000),
-                ..Default::default()
-            });
-        let home = open_on(RamMedia::new(&RamDisk::new()), config);
-        let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-        insert(&editor, "part", 1);
-        let query = editor.pin().unwrap().query(PartsByName);
-        let mut page = live(&editor, Pace::immediate());
-        if limit_live {
-            assert!(query.is_ok());
-            for delay in [7000, 9000] {
-                assert_eq!(
-                    page.try_poll().unwrap_err().interruption(),
-                    Some(Stop::Execution(ExecutionStop::BudgetExceeded))
-                );
-                time.advance(Duration::from_micros(delay - 1)).unwrap();
-                assert_eq!(page.poll(), Seen::Pending);
-                time.advance(Duration::from_micros(1)).unwrap();
-            }
-            assert_eq!(
-                page.try_poll().unwrap_err().interruption(),
-                Some(Stop::Execution(ExecutionStop::BudgetExceeded))
-            );
-        } else {
-            assert_eq!(
-                query.err().and_then(|e| e.interruption()),
-                Some(Stop::Execution(ExecutionStop::BudgetExceeded))
-            );
-            assert_eq!(page.poll(), Seen::Rows(1));
-        }
-    }
-}
+mod limits;

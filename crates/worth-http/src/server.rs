@@ -9,8 +9,8 @@ use std::{
     sync::{Arc, Condvar, Mutex},
     time::Duration,
 };
-use worth_query_decl::WorthProgram;
-use worth_query_host::{DeliveryCursor, Home, PrincipalId, PurposeId, Session, Timestamp};
+use worth_query_decl::{EntityId, PurposeId, Timestamp, WorthProgram};
+use worth_query_host::{DeliveryCursor, Home, Session};
 
 pub struct WorthHttpServer<P> {
     pub(crate) home: Home<P>,
@@ -60,7 +60,7 @@ pub(crate) struct Caller(Box<AuthenticatedCaller>);
 /// A caller found active by this turn's standing check. Only
 /// [`WorthHttpServer::standing`] makes one, and a session opens only from one.
 pub(crate) struct Standing {
-    principal: PrincipalId,
+    principal: EntityId,
     purpose: Option<PurposeId>,
 }
 

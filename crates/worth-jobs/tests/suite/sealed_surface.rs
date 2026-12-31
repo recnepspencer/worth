@@ -43,10 +43,10 @@ const COMPILE_FAIL_CASES: [CompileFailCase; 11] = [
         path: "tests/suite/ui/bypass_family.rs",
         expected_snippets: &[
             "field _ of `valid::Page` is derived",
-            "`Packed<JobAnswered>: Unpacked` is not satisfied",
+            "`Packed<JobAnswered>: worth_query_decl::__macro::Unpacked` is not satisfied",
             "action `valid::Ask` does not declare that it writes `valid::Page`",
-            "tuple struct which contains private fields",
-            "ByJob<JobAnswered>>: Unpacked` is not satisfied",
+            "cannot find function, tuple struct or tuple variant `JobAnswered`",
+            "ByJob<JobAnswered>>: worth_query_decl::__macro::Unpacked` is not satisfied",
         ],
     },
     CompileFailCase {
@@ -112,8 +112,8 @@ const COMPILE_FAIL_CASES: [CompileFailCase; 11] = [
         crate_name: "ui_plugin_session_escape",
         path: "tests/suite/ui/plugin_session_escape.rs",
         expected_snippets: &[
-            "error[E0599]: no method named `governance` found for reference `&PluginSession<P>`",
-            "error[E0599]: no method named `storage` found for reference `&PluginSession<P>`",
+            "error[E0599]: no method named `add_member` found for reference `&PluginSession<P>`",
+            "error[E0599]: no method named `reclaim_pages` found for reference `&PluginSession<P>`",
             "error[E0599]: no method named `home` found for reference `&PluginSession<P>`",
             "error[E0616]: field `session` of struct `PluginSession` is private",
         ],
@@ -258,6 +258,7 @@ fn check_ui_file(
             "--emit=metadata",
             "--cap-lints=allow",
             "--color=never",
+            "--verbose",
             "--crate-name",
             crate_name,
         ])

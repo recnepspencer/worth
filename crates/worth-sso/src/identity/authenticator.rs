@@ -2,7 +2,7 @@ use super::revocation::{Login, RevocationView};
 use crate::{codec::TokenVerifier, policy::TokenPolicy, Error, FederatedRevocationCache};
 use http::{header::AUTHORIZATION, HeaderMap};
 use worth_http::{AuthenticatedCaller, HttpAuthenticator};
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 
 /// Admits requests and streams that carry one bearer access token of a
 /// session still active. Made by

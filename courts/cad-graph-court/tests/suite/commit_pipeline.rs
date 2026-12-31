@@ -10,7 +10,7 @@ use worth_ptree::Aabb;
 use worth_relational::{
     CommitStage, ConflictReason, DurabilityPolicy, EffectIntent, EffectPayload, Error, MAIN,
 };
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 use super::court_home::{conflict, Court};
 
@@ -24,7 +24,7 @@ fn intent() -> EffectIntent {
     EffectIntent {
         destination: 3,
         operation: 1,
-        payload: EffectPayload::Inline(InlineBytes::from_array(&[1])),
+        payload: EffectPayload::Inline(RawBytes::from_array(&[1])),
         max_sends: None,
     }
 }

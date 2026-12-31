@@ -1,5 +1,5 @@
-error: unknown key `scope`; this derive accepts: gate
+error: unknown key `scope`; this derive accepts: name
  --> tests/suite/ui/reference_gate_changed_scope.rs:2:38
   |
-2 | #[worth(gate = "release.references", scope = changed)]
+2 | #[worth(name = "release.references", scope = changed)]
   |                                      ^^^^^

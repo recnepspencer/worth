@@ -3,31 +3,31 @@
 //! approved only by holders of a domain ability (`requires`).
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, Declares, EntityRef, RebacPolicy, Relation,
-    UnboundRelation, WorthAbilities, WorthAction, WorthSchema, Writes,
+    lowering::UnboundRelation, worth_program, Ability, BoundedString, BranchAuthorization,
+    Declares, EntityRef, RebacPolicy, Relation, ScopeKey, WorthAbilities, WorthAction, WorthEntity,
+    Writes,
 };
 use worth_query_host::{
-    Ability, Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run,
-    ScopeKey, Session, MAIN,
+    Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 use super::{clock, grant, text, HOME};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "shop.abilities")]
+#[worth(name = "shop.abilities")]
 pub enum ShopAbility {
     Link,
     ApprovePo,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.work_order")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.work_order")]
 pub struct WorkOrder {
     pub title: BoundedString<32>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.catalog_part")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.catalog_part")]
 pub struct CatalogPart {
     pub name: BoundedString<32>,
     #[worth(sensitive)]
@@ -36,9 +36,9 @@ pub struct CatalogPart {
 
 /// A work order uses catalog parts, across partitions: linking one needs
 /// `Link` on the part, and deleting the part detaches it.
-#[derive(WorthSchema)]
+#[derive(worth_query_decl::WorthRelation)]
 #[worth(
-    relation = "shop.uses",
+    name = "shop.uses",
     from = WorkOrder,
     to = CatalogPart,
     on_delete = detach,
@@ -49,9 +49,9 @@ pub struct Uses;
 
 /// A work order cites catalog parts: linking needs `Link`, and a cited
 /// part may not be deleted.
-#[derive(WorthSchema)]
+#[derive(worth_query_decl::WorthRelation)]
 #[worth(
-    relation = "shop.cites",
+    name = "shop.cites",
     from = WorkOrder,
     to = CatalogPart,
     cross_context,
@@ -59,29 +59,26 @@ pub struct Uses;
 )]
 pub struct Cites;
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.purchase_order")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.purchase_order")]
 pub struct PurchaseOrder {
     pub approved: bool,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "shop.plan", writes(WorkOrder, Uses, Cites))]
+#[worth(name = "shop.plan", writes(WorkOrder, Uses, Cites))]
 pub struct Plan {}
 
 #[derive(WorthAction)]
-#[worth(
-    action = "shop.curate",
-    writes(CatalogPart, PurchaseOrder, Uses, Cites)
-)]
+#[worth(name = "shop.curate", writes(CatalogPart, PurchaseOrder, Uses, Cites))]
 pub struct Curate {}
 
 #[derive(WorthAction)]
-#[worth(action = "shop.approve_po", writes(PurchaseOrder), requires = ShopAbility::ApprovePo)]
+#[worth(name = "shop.approve_po", writes(PurchaseOrder), requires = ShopAbility::ApprovePo)]
 pub struct ApprovePo {}
 
 #[derive(WorthAction)]
-#[worth(action = "shop.review_po", basis = reviewed, writes(PurchaseOrder), requires = ShopAbility::ApprovePo)]
+#[worth(name = "shop.review_po", basis = reviewed, writes(PurchaseOrder), requires = ShopAbility::ApprovePo)]
 pub struct ReviewPo {}
 
 worth_program! {
@@ -116,9 +113,9 @@ pub fn member(
     (floor, catalog): (&[Ability], &[Ability]),
 ) -> Session<Shop> {
     let who = home
-        .governance()
-        .register_principal(name.as_bytes())
-        .unwrap();
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     let main = &[Ability::Read, Ability::Write];
     grant(
         home,
@@ -143,7 +140,7 @@ pub fn catalogued(home: &Home<Shop>) -> (Session<Shop>, EntityRef<CatalogPart>) 
         cost: 12,
     };
     let (part, _) = curator
-        .act::<Curate, _>(Run::Fresh, curator.principal(), None, |w| {
+        .act(Run::fresh(curator.principal(), Curate {}), |w, _| {
             w.in_scope(CATALOG).insert(part())
         })
         .and_then(Acted::executed)
@@ -158,7 +155,9 @@ pub fn planning(home: &Home<Shop>, catalog: &[Ability]) -> (Session<Shop>, Entit
         title: text("rebuild press"),
     };
     let (order, _) = planner
-        .act::<Plan, _>(Run::Fresh, planner.principal(), None, |w| w.insert(order()))
+        .act(Run::fresh(planner.principal(), Plan {}), |w, _| {
+            w.insert(order())
+        })
         .and_then(Acted::executed)
         .unwrap();
     (planner, order)
@@ -176,7 +175,7 @@ where
     Plan: Writes<R>,
 {
     planner
-        .act::<Plan, _>(Run::Fresh, planner.principal(), None, |w| {
+        .act(Run::fresh(planner.principal(), Plan {}), |w, _| {
             w.relate::<R>(order, part)
         })
         .and_then(Acted::executed)
@@ -190,7 +189,7 @@ pub fn approving(home: &Home<Shop>) -> (Session<Shop>, EntityRef<PurchaseOrder>)
     let label = ("approver@po", approver.principal());
     grant(home, label, &[APPROVE_PO], GrantTarget::Scope(FLOOR));
     let (po, _) = approver
-        .act::<Curate, _>(Run::Fresh, approver.principal(), None, |w| {
+        .act(Run::fresh(approver.principal(), Curate {}), |w, _| {
             w.insert(PurchaseOrder { approved: false })
         })
         .and_then(Acted::executed)
@@ -199,7 +198,7 @@ pub fn approving(home: &Home<Shop>) -> (Session<Shop>, EntityRef<PurchaseOrder>)
 }
 
 pub fn revoke_approval(home: &Home<Shop>) {
-    let governance = home.governance();
-    let id = governance.grant_id(b"approver@po");
-    governance.revoke(GrantTarget::Scope(FLOOR), id).unwrap();
+    let id = worth_query_host::grant_named(b"approver@po");
+    home.govern(|tx| tx.revoke(GrantTarget::Scope(FLOOR), id))
+        .unwrap();
 }

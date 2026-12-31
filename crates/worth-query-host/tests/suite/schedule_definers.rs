@@ -4,10 +4,10 @@
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, EntityId, EntityRef, Rights};
 use worth_query_host::{
-    Ability, Acted, EntityId, Grant, GrantTarget, Home, HomeConfig, MissedTicks, RamDisk, RamMedia,
-    Rights, Run, Session, Temporal, TickSpan, MAIN,
+    Acted, Grant, GrantTarget, Home, HomeConfig, MissedTicks, RamDisk, RamMedia, Run, Session,
+    Temporal, TickSpan, MAIN,
 };
 
 use super::effects_and_schedules::{
@@ -27,7 +27,7 @@ fn every_second() -> Temporal {
 fn define_daily(session: &Session<Ops>) {
     let subject = ticket(session);
     session
-        .act::<File, _>(Run::Fresh, subject.id(), None, |w| {
+        .act(Run::fresh(subject, File {}), |w, _| {
             w.schedule::<File>(b"daily", every_second())
         })
         .and_then(Acted::executed)
@@ -36,10 +36,8 @@ fn define_daily(session: &Session<Ops>) {
 
 /// Grants `who` `abilities` on `target`, under `label`.
 fn allow(home: &Home<Ops>, who: EntityId, label: &str, abilities: &[Ability], target: GrantTarget) {
-    let governance = home.governance();
-    let id = governance.grant_id(label.as_bytes());
-    governance
-        .grant(&Grant::allow(id, who, rights_on(target, abilities), target))
+    let id = worth_query_host::grant_named(label.as_bytes());
+    home.govern(|tx| tx.grant(&Grant::allow(id, who, rights_on(target, abilities), target)))
         .unwrap();
 }
 
@@ -49,7 +47,7 @@ fn a_preview_cannot_replace_or_fire_a_production_schedule() {
     let (home, _) = builder(&clock).open().unwrap();
     // Bob may read `MAIN` to fork it, and write on and delete only his
     // fork; Alice, enrolled after the fork, may write only on `MAIN`.
-    let bob = home.governance().register_principal(b"bob").unwrap();
+    let bob = home.govern(|tx| tx.set_principal(b"bob", true)).unwrap().0;
     allow(&home, bob, "bob", EDITOR, GrantTarget::Scope(SCOPE));
     allow(
         &home,
@@ -74,7 +72,7 @@ fn a_preview_cannot_replace_or_fire_a_production_schedule() {
     define_daily(&on_main);
     let subject = ticket(&on_feature);
     assert!(on_feature
-        .act::<File, _>(Run::Fresh, subject.id(), None, |w| w
+        .act(Run::fresh(subject, File {}), |w, _| w
             .schedule::<File>(b"daily", every_second()))
         .is_err());
     for branch in [MAIN, feature] {
@@ -137,13 +135,13 @@ fn a_definer_who_lost_sight_of_its_row_is_refused_terminally_while_others_fire()
     let row = ticket(&as_alice);
     target.set(row).unwrap();
     as_alice
-        .act::<File, _>(Run::Fresh, row.id(), None, |w| {
+        .act(Run::fresh(row, File {}), |w, _| {
             w.schedule::<File>(b"touch", every_second())
         })
         .and_then(Acted::executed)
         .unwrap();
     as_bob
-        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| {
+        .act(Run::fresh(row, Notify {}), |w, _| {
             w.schedule::<Notify>(b"page", every_second())
         })
         .and_then(Acted::executed)
@@ -152,14 +150,14 @@ fn a_definer_who_lost_sight_of_its_row_is_refused_terminally_while_others_fire()
 
     // Alice keeps her grants on `MAIN` but is denied the scope her
     // handler's row lives in.
-    let denied = home.governance().grant_id(b"alice denied rows");
+    let denied = worth_query_host::grant_named(b"alice denied rows");
     let denied = Grant::deny(
         denied,
         alice,
         Rights::of(&[Ability::Read]),
         GrantTarget::Scope(SCOPE),
     );
-    home.governance().grant(&denied).unwrap();
+    home.govern(|tx| tx.grant(&denied)).unwrap();
     clock.advance(Duration::from_secs(1)).unwrap();
     let fired = home.tick_schedules(MAIN).unwrap();
     assert_eq!(fired.len(), 2, "both occurrences are decided: {fired:?}");
@@ -170,7 +168,7 @@ fn a_definer_who_lost_sight_of_its_row_is_refused_terminally_while_others_fire()
         "{refused:?}"
     );
     assert_eq!(
-        home.effects().due_effects(8).unwrap().len(),
+        home.due_effects(8).unwrap().len(),
         1,
         "Bob's firing sent its effect"
     );
@@ -179,5 +177,5 @@ fn a_definer_who_lost_sight_of_its_row_is_refused_terminally_while_others_fire()
     let again = home.tick_schedules(MAIN).unwrap();
     assert_eq!(again.len(), 2, "the refused schedule never jams the branch");
     assert_eq!(again.iter().filter(|f| f.refused.is_some()).count(), 1);
-    assert_eq!(home.effects().due_effects(8).unwrap().len(), 2);
+    assert_eq!(home.due_effects(8).unwrap().len(), 2);
 }

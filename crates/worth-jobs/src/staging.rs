@@ -13,10 +13,10 @@
 //! when it lands or is rejected.
 mod land;
 
-use worth_query_decl::{ApprovalTrigger, Bypass, WorthProgram};
+use worth_query_decl::{Ability, ApprovalTrigger, Bypass, EntityId, Rights, WorthProgram};
 use worth_query_host::{
-    Ability, Acted, BranchId, EntityId, Error as HomeError, GovernanceTx, Grant, GrantTarget, Home,
-    PrincipalId, RefTransaction, ReviewedHead, Rights, Session,
+    Acted, BranchId, Error as HomeError, GovernanceTx, Grant, GrantTarget, Home, RefTransaction,
+    ReviewedHead, Session,
 };
 
 use crate::{Error, StagingPolicy};
@@ -53,7 +53,7 @@ pub(crate) enum IntakeWrite {
 pub(crate) struct Intake {
     pub branch: BranchId,
     origin: BranchId,
-    pub agent: PrincipalId,
+    pub agent: EntityId,
     pub grant: EntityId,
     name: String,
 }
@@ -86,7 +86,7 @@ pub(crate) type OnReject<P> =
 /// The intake branches of one open home. Clones share it.
 pub struct Intakes<P> {
     home: Home<P>,
-    steward: PrincipalId,
+    steward: EntityId,
     recorded: Recorded<P>,
     on_land: OnLand<P>,
     on_reject: OnReject<P>,
@@ -112,8 +112,7 @@ impl<P: WorthProgram> Intakes<P> {
         on_land: OnLand<P>,
         on_reject: OnReject<P>,
     ) -> Result<Self, Error> {
-        let g = home.governance();
-        let steward = g.register_principal(STEWARD)?;
+        let steward = home.govern(|tx| tx.set_principal(STEWARD, true))?.0;
         Ok(Self {
             home,
             steward,
@@ -133,7 +132,7 @@ impl<P: WorthProgram> Intakes<P> {
     pub(crate) fn require_quarantined(
         &self,
         policy: StagingPolicy,
-        agent: PrincipalId,
+        agent: EntityId,
         origin: BranchId,
     ) -> Result<(), Error> {
         self.home
@@ -144,7 +143,7 @@ impl<P: WorthProgram> Intakes<P> {
         &self,
         g: &mut GovernanceTx<'_, P, false>,
         policy: StagingPolicy,
-        agent: PrincipalId,
+        agent: EntityId,
         origin: BranchId,
     ) -> Result<(), Error> {
         policy.validate()?;
@@ -190,21 +189,22 @@ impl<P: WorthProgram> Intakes<P> {
     pub(crate) fn intake(
         &self,
         policy: StagingPolicy,
-        agent: PrincipalId,
+        agent: EntityId,
         origin: BranchId,
         name: String,
     ) -> Result<Intake, Error> {
         // Provision only the dispatch origin. The normal fork still checks
         // that branch's protection and the steward's effective rights.
-        let g = self.home.governance();
         let rights = Rights::of(&[Ability::Enter, Ability::Read, Ability::Fork]);
         let target = GrantTarget::Branch(origin);
-        g.grant(&Grant::allow(
-            g.grant_id(STEWARD),
-            self.steward,
-            rights,
-            target,
-        ))?;
+        self.home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(STEWARD),
+                self.steward,
+                rights,
+                target,
+            ))
+        })?;
         let steward = self.session()?;
         steward.branches().switch(origin)?;
         let branch = match steward.branches().lookup(&name) {
@@ -240,9 +240,10 @@ impl<P: WorthProgram> Intakes<P> {
     }
 
     fn grant_ids(&self, name: &str) -> (EntityId, EntityId) {
-        let g = self.home.governance();
-        let agent = g.grant_id(format!("worth.jobs.intake.agent\0{name}").as_bytes());
-        let steward = g.grant_id(format!("worth.jobs.intake.steward\0{name}").as_bytes());
+        let agent =
+            worth_query_host::grant_named(format!("worth.jobs.intake.agent\0{name}").as_bytes());
+        let steward =
+            worth_query_host::grant_named(format!("worth.jobs.intake.steward\0{name}").as_bytes());
         (agent, steward)
     }
 
@@ -292,8 +293,8 @@ impl<P: WorthProgram> Intakes<P> {
             Ok(true)
         });
         match revoked {
-            Ok(false) => Ok(()),
-            Ok(true) => match self.session()?.branches().delete(name) {
+            Ok((false, _)) => Ok(()),
+            Ok((true, _)) => match self.session()?.branches().delete(name) {
                 Ok(()) | Err(HomeError::BranchName { exists: false }) => Ok(()),
                 Err(error) => Err(error.into()),
             },
@@ -355,7 +356,7 @@ impl<P: WorthProgram> Intakes<P> {
     pub(crate) fn seal(&self, (name, branch): (&str, BranchId)) -> Result<(), Error> {
         let (grant, _) = self.grant_ids(name);
         let target = GrantTarget::Branch(branch);
-        match self.home.governance().revoke(target, grant) {
+        match self.home.govern(|tx| tx.revoke(target, grant)).map(|_| ()) {
             Ok(()) => Ok(()),
             Err(error) => self.unless_gone(name, error.into()),
         }

@@ -1,5 +1,5 @@
-error: remove `required`. Declare subject = Entity for commit settlement and name dependencies in the read manifest
-  --> tests/suite/ui/producer_required.rs:11:57
+error: remove required; derive WorthProducer for settlement, WorthRecipe for demand or WorthApprovalCase for approvals
+  --> tests/suite/ui/producer_required.rs:11:53
    |
-11 | #[worth(producer = "ledger.balance", subject = Account, required)]
-   |                                                         ^^^^^^^^
+11 | #[worth(name = "ledger.balance", subject = Account, required)]
+   |                                                     ^^^^^^^^

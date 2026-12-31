@@ -4,8 +4,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use worth_query_decl::{Ability, Rights, Timestamp};
 use worth_query_host::{
-    Ability, Acted, Clock, Error, Grant, GrantTarget, ManualClock, Rights, Run, Timestamp, MAIN,
+    Acted, Clock, Error, Grant, GrantTarget, ManualClock, Run, SnapshotRead, MAIN,
 };
 use worth_value::MonotonicInstant;
 
@@ -14,32 +15,55 @@ use crate::suite::fixture::{clock, SCOPE};
 
 #[test]
 fn no_op_decisions_revalidate_home_and_branch_reads() {
-    for run in [Run::Fresh, KEYED] {
+    for run in [None, KEYED] {
         for change in ["scope", "entry", "reader", "reporter", "subject"] {
             let w = World::new();
             w.worker.report(1, health(20)).unwrap();
             let g = w.home.governance();
             let mut changed = false;
-            let answer = w.planner.act::<Assign, _>(run, w.row.id(), None, |d| {
-                let input = d.require_fresh::<Health>(w.row.id())?;
-                assert!(!changed);
-                match change {
-                    "scope" => g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"planner"))?,
-                    "entry" => g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"planner@main"))?,
-                    "reader" => g.deactivate_principal(w.planner.principal())?,
-                    "reporter" => g.deactivate_principal(w.worker.principal())?,
-                    "subject" => {
-                        w.planner
-                            .act::<Assign, _>(Run::Fresh, w.row.id(), None, |other| {
-                                other.delete(w.row)
-                            })
-                            .and_then(Acted::executed)?;
+            let answer = w.planner.act(
+                {
+                    let request = Run::fresh(w.row, Assign {});
+                    match run {
+                        Some(key) => request.with_request_key(key),
+                        None => request,
                     }
-                    _ => unreachable!(),
-                }
-                changed = true;
-                Ok(input)
-            });
+                },
+                |d, _| {
+                    let input = d.require_fresh::<Health>(w.row.id())?;
+                    assert!(!changed);
+                    match change {
+                        "scope" => w
+                            .home
+                            .govern(|tx| {
+                                tx.revoke(
+                                    GrantTarget::Scope(SCOPE),
+                                    worth_query_host::grant_named(b"planner"),
+                                )
+                            })
+                            .map(|_| ())?,
+                        "entry" => w
+                            .home
+                            .govern(|tx| {
+                                tx.revoke(
+                                    GrantTarget::Branch(MAIN),
+                                    worth_query_host::grant_named(b"planner@main"),
+                                )
+                            })
+                            .map(|_| ())?,
+                        "reader" => g.deactivate_principal(w.planner.principal())?,
+                        "reporter" => g.deactivate_principal(w.worker.principal())?,
+                        "subject" => {
+                            w.planner
+                                .act(Run::fresh(w.row, Assign {}), |other, _| other.delete(w.row))
+                                .and_then(Acted::executed)?;
+                        }
+                        _ => unreachable!(),
+                    }
+                    changed = true;
+                    Ok(input)
+                },
+            );
             assert!(changed, "{change}: {answer:?}");
             if change == "reporter" {
                 assert!(
@@ -90,27 +114,40 @@ impl Clock for SealClock {
 }
 
 fn limit(w: &World, ability: Ability) {
-    let g = w.home.governance();
     let (target, prior, keep) = if ability == Ability::Enter {
         (GrantTarget::Branch(MAIN), "planner@main", Ability::Commit)
     } else {
         (GrantTarget::Scope(SCOPE), "planner", Ability::Write)
     };
-    g.revoke(target, g.grant_id(prior.as_bytes())).unwrap();
+    w.home
+        .govern(|tx| tx.revoke(target, worth_query_host::grant_named(prior.as_bytes())))
+        .unwrap();
     let allow = |id, right| {
         Grant::allow(
-            g.grant_id(id),
+            worth_query_host::grant_named(id),
             w.planner.principal(),
             Rights::of(&[right]),
             target,
         )
     };
-    g.grant(&allow(b"permanent", keep)).unwrap();
-    g.grant(&allow(b"temporary", ability).expiring_at(Timestamp::from_unix_micros(2_000_000)))
+    w.home
+        .govern(|tx| tx.grant(&allow(b"permanent", keep)))
+        .unwrap();
+    w.home
+        .govern(|tx| {
+            tx.grant(
+                &allow(b"temporary", ability).expiring_at(Timestamp::from_unix_micros(2_000_000)),
+            )
+        })
         .unwrap();
 }
 
-fn expiring(ability: Ability, after_seal: bool, run: Run, write: bool) {
+fn expiring(
+    ability: Ability,
+    after_seal: bool,
+    run: Option<worth_query_host::RunKey>,
+    write: bool,
+) {
     let timer = Arc::new(SealClock {
         time: clock(),
         remaining: AtomicUsize::new(0),
@@ -119,20 +156,29 @@ fn expiring(ability: Ability, after_seal: bool, run: Run, write: bool) {
     limit(&w, ability);
     w.worker.report(1, health(12)).unwrap();
     let mut read = false;
-    let answer = w.planner.act::<Assign, _>(run, w.row.id(), None, |d| {
-        let report = d.require_fresh::<Health>(w.row.id())?;
-        if write {
-            d.set(w.row, Worker::ALLOCATED, report.free_millis)?;
-        }
-        assert!(!read);
-        read = true;
-        if after_seal {
-            timer.remaining.store(3, Ordering::SeqCst);
-        } else {
-            w.wait(1_000_000);
-        }
-        Ok(report)
-    });
+    let answer = w.planner.act(
+        {
+            let request = Run::fresh(w.row, Assign {});
+            match run {
+                Some(key) => request.with_request_key(key),
+                None => request,
+            }
+        },
+        |d, _| {
+            let report = d.require_fresh::<Health>(w.row.id())?;
+            if write {
+                d.set(w.row, Worker::ALLOCATED, report.free_millis)?;
+            }
+            assert!(!read);
+            read = true;
+            if after_seal {
+                timer.remaining.store(3, Ordering::SeqCst);
+            } else {
+                w.wait(1_000_000);
+            }
+            Ok(report)
+        },
+    );
     assert!(read, "{ability:?}: {answer:?}");
     assert_eq!(timer.remaining.load(Ordering::SeqCst), 0);
     if after_seal {
@@ -153,17 +199,18 @@ fn expiring(ability: Ability, after_seal: bool, run: Run, write: bool) {
     }
     // Restore the right and verify that no mutation or keyed receipt landed.
     w.home
-        .governance()
-        .grant(&Grant::allow(
-            w.home.governance().grant_id(b"restore"),
-            w.planner.principal(),
-            Rights::of(&[ability]),
-            if ability == Ability::Enter {
-                GrantTarget::Branch(MAIN)
-            } else {
-                GrantTarget::Scope(SCOPE)
-            },
-        ))
+        .govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"restore"),
+                w.planner.principal(),
+                Rights::of(&[ability]),
+                if ability == Ability::Enter {
+                    GrantTarget::Branch(MAIN)
+                } else {
+                    GrantTarget::Scope(SCOPE)
+                },
+            ))
+        })
         .unwrap();
     assert_eq!(w.planner.pin().unwrap().row(w.row).unwrap().allocated, 0);
     w.assign(run, || {}).and_then(Acted::executed).unwrap();
@@ -173,7 +220,7 @@ fn expiring(ability: Ability, after_seal: bool, run: Run, write: bool) {
 fn enter_and_read_must_cover_both_seal_and_publication() {
     for ability in [Ability::Enter, Ability::Read] {
         for after_seal in [false, true] {
-            for run in [Run::Fresh, KEYED] {
+            for run in [None, KEYED] {
                 for write in [false, true] {
                     expiring(ability, after_seal, run, write);
                 }

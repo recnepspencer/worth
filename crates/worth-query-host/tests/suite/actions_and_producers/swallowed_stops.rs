@@ -6,34 +6,34 @@ use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthAction,
-    WorthProducer, WorthSchema,
+    WorthEntity, WorthProducer,
 };
 use worth_query_host::{
     Acted, BranchId, ChargedBytes, Error, ExecutionStop, Home, RamDisk, RamMedia, Run, Session,
-    Stop, MAIN,
+    SnapshotRead, Stop, MAIN,
 };
 
 use crate::suite::fixture::{budget, config, principal, OWNER};
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.bay")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.bay")]
 pub struct Bay {
     pub pallets: u64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "stock.uncounted")]
+#[worth(name = "stock.uncounted")]
 pub enum Uncounted {
     #[worth(say = "nobody counted")]
     NobodyCounted,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.count", refusal = Uncounted, subject = Bay, output = u64, reads(Bay::PALLETS))]
+#[worth(name = "stock.count", refusal = Uncounted, subject = Bay, output = u64, reads(Bay::PALLETS))]
 pub struct Count;
 
 #[derive(WorthAction)]
-#[worth(action = "stock.move", writes(Bay))]
+#[worth(name = "stock.move", writes(Bay))]
 pub struct Move {}
 
 worth_program! {
@@ -65,7 +65,7 @@ struct World {
 
 fn put(session: &Session<Stock>, bay: EntityRef<Bay>, pallets: u64) {
     session
-        .act::<Move, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), Move {}), |d, _| {
             d.set(bay, Bay::PALLETS, pallets)
         })
         .and_then(Acted::executed)
@@ -89,14 +89,14 @@ fn world() -> World {
             });
             match told.refuses.load(Ordering::SeqCst) {
                 true => Err(Uncounted::NobodyCounted.into()),
-                false => Ok(reads.field(bay, Bay::PALLETS)?),
+                false => Ok(reads.read_field(bay, Bay::PALLETS)?),
             }
         })
         .open()
         .unwrap();
     let session = home.session(principal(&home, "keeper", OWNER)).unwrap();
     let ((bay, other), _) = session
-        .act::<Move, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), Move {}), |d, _| {
             Ok((d.insert(Bay { pallets: 1 })?, d.insert(Bay { pallets: 1 })?))
         })
         .and_then(Acted::executed)
@@ -122,7 +122,7 @@ impl World {
     }
 
     fn count(&self) -> Result<Option<u64>, Error> {
-        self.session.pin()?.produced::<Count>(self.bay)
+        self.session.pin()?.output::<Count>(self.bay)
     }
 }
 

@@ -9,7 +9,7 @@ Assumptions & Code-Path Map
   zeros at rank zero. This IEEE ordering is the abstraction boundary.
   crates/worth-ptree/src/spatial/coordinates.rs::Aabb::quantize checks finiteness and order before
   binning, and Aabb::new validates persisted bin ranges. The host calls it
-  from crates/worth-query-host/src/schema/spatial.rs::grid for both corners and probes.
+  from crates/worth-query-settle/src/schema/spatial.rs::grid for both corners and probes.
 * Mutants reverse negative order, coarsen bins, shrink the upper endpoint,
   or exclude contact. The vector is replayed by crates/worth-ptree/tests/suite/spatial.rs.
 * Outside this model: grids of integer boxes, which refuse a quantized

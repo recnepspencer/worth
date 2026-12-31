@@ -4,18 +4,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_jobs::{
-    dispatch, AdmissionMode, AppendWebhook, Error, ExternalCursor, ExternalVersion, InboxDelivery,
+    AdmissionMode, AppendWebhook, Error, ExternalCursor, ExternalVersion, InboxDelivery,
     InboxStatus, JobAuthority, JobDispatch, JobHost, JobOptions, JobRun, JobStatus,
     OutOfOrderPolicy, StagingPolicy, WebhookAdmission, WebhookConfig, WebhookInbox, WebhookReply,
     WorthJob, WorthWebhook, WorthWebhookIngress,
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, EvidenceRef, PurposeId,
-    RebacPolicy, WorthAction, WorthBinaryValue, WorthProducer, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, EvidenceRef, PurposeId,
+    RebacPolicy, Rights, Timestamp, WorthAction, WorthBinaryValue, WorthEntity,
 };
 use worth_query_host::{
-    Ability, Confined, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock,
-    RamDisk, RamMedia, Rights, Run, Timestamp, MAIN,
+    Confined, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
+    RamMedia, Run, MAIN,
 };
 
 use super::signing_key;
@@ -28,14 +28,14 @@ const SHARED_POLICY: StagingPolicy = StagingPolicy {
     require_quorum: false,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "mixed.entry")]
+#[derive(WorthEntity)]
+#[worth(name = "mixed.entry")]
 struct Entry {
     tag: BoundedString<32>,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "mixed.reading", question = EntityRef<Entry>, evaluation = fresh, output = Payload, reads(Entry::TAG),
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "mixed.reading", question = EntityRef<Entry>, output = Payload, reads(Entry::TAG),
         memo(Entry::TAG))]
 struct Reading;
 
@@ -55,8 +55,8 @@ impl Reading {
     }
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "mixed.verdict", answers = Reading)]
+#[derive(WorthEntity)]
+#[worth(name = "mixed.verdict", answers = Reading)]
 struct Verdict {
     entry: EntityRef<Entry>,
     #[worth(evidence)]
@@ -66,22 +66,22 @@ struct Verdict {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "mixed.file", writes(Entry))]
+#[worth(name = "mixed.file", writes(Entry))]
 struct File {}
 
 #[derive(WorthAction)]
-#[worth(action = "mixed.request", writes(Verdict, JobRun), effect = external)]
+#[worth(name = "mixed.request", writes(Verdict, JobRun), effect = external)]
 struct RequestJob {}
 
 #[derive(WorthAction)]
 #[worth(
-    action = "mixed.admit_hook", basis = reviewed,
+    name = "mixed.admit_hook", basis = reviewed,
     writes(Entry, WebhookInbox, ExternalCursor, WebhookReply)
 )]
 struct AdmitHook {}
 
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "mixed.payload")]
+#[worth(name = "mixed.payload")]
 struct Payload {
     seq: u64,
 }
@@ -121,7 +121,7 @@ worth_program! {
     entities: [Entry, Verdict],
     records: [JobRun, WebhookInbox, ExternalCursor, WebhookReply],
     actions: [File, RequestJob, AdmitHook, AppendWebhook],
-    producers: [Reading],
+    recipes: [Reading],
     effects: [JobDispatch<StagedJob>, InboxDelivery<StagedHook>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -149,10 +149,9 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
     let ingress = WorthWebhookIngress::open(home.clone())?;
 
     let scope = worth_query_decl::ScopeKey::named("mixed");
-    let g = home.governance();
-    let requester = g.register_principal(b"requester")?;
-    let worker = g.register_principal(b"worker")?;
-    let reviewer = g.register_principal(b"reviewer")?;
+    let requester = home.govern(|tx| tx.set_principal(b"requester", true))?.0;
+    let worker = home.govern(|tx| tx.set_principal(b"worker", true))?.0;
+    let reviewer = home.govern(|tx| tx.set_principal(b"reviewer", true))?.0;
     let all = Rights::of(&[
         Ability::Enter,
         Ability::Read,
@@ -171,20 +170,24 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
             Rights::of(&[Ability::Enter, Ability::Read]),
         ),
     ] {
-        g.grant(&Grant::allow(
-            g.grant_id(id),
-            who,
-            rights,
-            GrantTarget::Branch(MAIN),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(id),
+                who,
+                rights,
+                GrantTarget::Branch(MAIN),
+            ))
+        })?;
     }
     for (id, who) in [(&b"wrk-scope"[..], worker), (b"req-scope", requester)] {
-        g.grant(&Grant::allow(
-            g.grant_id(id),
-            who,
-            Rights::of(&[Ability::Read, Ability::Write]),
-            GrantTarget::Scope(scope),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(id),
+                who,
+                Rights::of(&[Ability::Read, Ability::Write]),
+                GrantTarget::Scope(scope),
+            ))
+        })?;
     }
 
     let (tx, rx) = std::sync::mpsc::channel();
@@ -194,7 +197,7 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
         })?
         .build()?;
     let req = home.session(requester)?;
-    let filed = req.act::<File, _>(Run::Fresh, requester, None, |d| {
+    let filed = req.act(Run::fresh(requester, File {}), |d, _| {
         let tag = BoundedString::new("staged-job")?;
         d.in_scope(scope).insert(Entry { tag })
     })?;
@@ -205,9 +208,9 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
         max_attempts: 3,
     };
     let job = req
-        .try_act::<RequestJob, _, Error>(Run::Fresh, entry.id(), None, |d| {
-            let asked = d.ask::<Verdict>(entry)?;
-            dispatch::<StagedJob>(d, &asked, options)
+        .try_act::<_, _, Error>(Run::fresh(entry, RequestJob {}), |d, _| {
+            let asked = d.request_answer::<Verdict>(entry)?;
+            jobs.dispatch::<StagedJob>(d, &asked, options)
         })?
         .executed()?
         .0;

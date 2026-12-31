@@ -2,18 +2,17 @@
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::time::Duration;
 use worth_query_decl::{
-    worth_part, worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthProducer, WorthSchema,
+    worth_part, worth_program, BranchAuthorization, Disclosed, EntityRef, PurposeId, RebacPolicy,
+    WorthAction, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
-    Acted, Disclosed, Error, Home, PartBuilder, PurposeId, RamDisk, RamMedia, Run, Session,
-    SnapshotRead, MAIN,
+    Acted, Error, Home, PartBuilder, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 use super::fixture::{answered, config, principal, EDITOR, VIEWER};
 
-#[derive(WorthSchema)]
-#[worth(entity = "model.body")]
+#[derive(WorthEntity)]
+#[worth(name = "model.body")]
 pub struct Body {
     pub length: i64,
     pub height: i64,
@@ -22,51 +21,51 @@ pub struct Body {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "model.edit", writes(Body))]
+#[worth(name = "model.edit", writes(Body))]
 pub struct Edit {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "model.width", subject = Body, output = i64, reads(Body::LENGTH))]
+#[worth(name = "model.width", subject = Body, output = i64, reads(Body::LENGTH))]
 pub struct Width;
 
-#[derive(WorthProducer)]
-#[worth(producer = "model.measure", evaluation = fresh, question = EntityRef<Body>, output = i64, reads(Body::{COST, HEIGHT, LENGTH}))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "model.measure", question = EntityRef<Body>, output = i64, reads(Body::{COST, HEIGHT, LENGTH}))]
 pub struct Measure;
 
 worth_part! {
     pub struct Model;
-    entities: [Body], actions: [Edit], producers: [Width, Measure],
+    entities: [Body], actions: [Edit], producers: [Width], recipes: [Measure],
 }
 
 fn model(builder: PartBuilder<Model>) -> PartBuilder<Model> {
     builder
-        .produce::<Width>(|reads, id| Ok(reads.field(id, Body::LENGTH)? * 2))
-        .recipe::<Measure>(|model, id| Ok(model.produced::<Width, _>(*id)?.unwrap()))
+        .produce::<Width>(|reads, id| Ok(reads.read_field(id, Body::LENGTH)? * 2))
+        .recipe::<Measure>(|model, id| Ok(model.output::<Width>(*id)?.unwrap()))
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "assembly.height", subject = Body, output = i64, reads(Body::HEIGHT))]
+#[worth(name = "assembly.height", subject = Body, output = i64, reads(Body::HEIGHT))]
 pub struct Height;
 
-#[derive(WorthProducer)]
-#[worth(producer = "assembly.total", evaluation = fresh, question = EntityRef<Body>, output = i64, reads(Body::{COST, HEIGHT, LENGTH}), uses(Measure))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "assembly.total", question = EntityRef<Body>, output = i64, reads(Body::{COST, HEIGHT, LENGTH}), uses(Measure))]
 pub struct Total;
 
-#[derive(WorthProducer)]
-#[worth(producer = "assembly.offer", evaluation = fresh, question = EntityRef<Body>, output = Vec<u8>, reads(Body::{COST, HEIGHT, LENGTH}))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "assembly.offer", question = EntityRef<Body>, output = Vec<u8>, reads(Body::{COST, HEIGHT, LENGTH}))]
 pub struct Offer;
 
 worth_part! {
     pub struct Assembly;
-    uses: [Model], producers: [Height, Total, Offer],
+    uses: [Model], producers: [Height], recipes: [Total, Offer],
 }
 
 fn assembly(builder: PartBuilder<Assembly>) -> PartBuilder<Assembly> {
     builder
-        .produce::<Height>(|reads, id| Ok(reads.field(id, Body::HEIGHT)?))
+        .produce::<Height>(|reads, id| Ok(reads.read_field(id, Body::HEIGHT)?))
         .recipe::<Total>(|assembly, id| {
             let width = answered(assembly.part::<Model>().ask::<Measure>(id)?);
-            Ok(width + assembly.produced::<Height, _>(*id)?.unwrap())
+            Ok(width + assembly.output::<Height>(*id)?.unwrap())
         })
         .recipe::<Offer>(|reads, id| {
             let body = reads.view(*id)?;
@@ -132,7 +131,7 @@ fn duplicate_schedule_handlers_across_parts_refuse_open_in_either_order() {
 
 fn insert(editor: &Session<App>, cost: i64) -> EntityRef<Body> {
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |draft| {
+        .act(Run::fresh(editor.principal(), Edit {}), |draft, _| {
             let mut assembly = draft.part::<Assembly>();
             let mut model = assembly.part::<Model>();
             let now = model.now()?;
@@ -174,7 +173,7 @@ fn narrowed_actions_reborrow_one_draft_and_previews_stay_unpublished() {
     assert_eq!(preview, 11);
     assert_eq!(model.pin().unwrap().view(id).unwrap().length, 5);
     model
-        .act::<Edit, _>(Run::Fresh, id.id(), None, |draft| {
+        .act(Run::fresh(id, Edit {}), |draft, _| {
             draft.set(id, Body::LENGTH, 7)
         })
         .and_then(Acted::executed)
@@ -210,7 +209,7 @@ fn nested_part_memos_survive_reopen_and_track_their_settled_inputs() {
             writer.part::<Model>().save::<Measure>(&pin, id).unwrap()
         };
         let again = || runs::<_, Total, _>(home, &pin, again);
-        let width = pin.produced::<Width>(id).unwrap().unwrap();
+        let width = pin.output::<Width>(id).unwrap().unwrap();
         assert_eq!(runs::<_, Measure, _>(home, &pin, again), ((width, 0), 0));
     };
     read(&home, 16, 1);
@@ -222,7 +221,7 @@ fn nested_part_memos_survive_reopen_and_track_their_settled_inputs() {
     // Only Width changes. The parent must inherit the nested dependency.
     home.session(actor)
         .unwrap()
-        .act::<Edit, _>(Run::Fresh, id.id(), None, |draft| {
+        .act(Run::fresh(id, Edit {}), |draft, _| {
             draft.set(id, Body::LENGTH, 7)
         })
         .and_then(Acted::executed)

@@ -14,7 +14,7 @@ use std::marker::PhantomData;
 use std::sync::{Arc, Mutex};
 
 use worth_id::BranchId;
-use worth_query_decl::{Declares, FieldRef, Query, QueryParam, WorthQuery};
+use worth_query_decl::{lowering::QueryParam, Declares, FieldRef, Query, WorthQuery};
 use worth_relational::Reader;
 use worth_value::Timestamp;
 
@@ -285,7 +285,7 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
 /// How a page orders rows alike under the query's declared keys.
 #[derive(Clone, Copy)]
 pub(super) enum Ties {
-    /// By row handle, as [`crate::PinnedSnapshot::query`] pages them, for
+    /// By row handle, as [`crate::SnapshotRead::query`] pages them, for
     /// a consumer that is given the handles.
     Handle,
     /// By what the consumer was already shown, for one that is not.

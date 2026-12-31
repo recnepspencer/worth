@@ -5,13 +5,13 @@
 //! An action that reads it must be able to reveal it.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, SecretEnvelope, WorthAction,
-    WorthRecord, WorthSchema,
+    lowering::DisclosedField, lowering::SecretEnvelope, worth_program, Ability, BoundedString,
+    BranchAuthorization, EntityId, RebacPolicy, TableId, Value, WorthAction, WorthEntity,
+    WorthRecord,
 };
 use worth_query_host::{
-    Ability, Acted, BackupArchive, BackupRequest, CursorKey, DisclosedField, EntityId, Error, Home,
-    HomeConfig, HomeId, KmsScope, LocalKmsProvider, RamDisk, RamMedia, RecoveryLimits, Run,
-    Session, TableId, Value,
+    Acted, BackupArchive, BackupRequest, CursorKey, Error, Home, HomeConfig, HomeId, KmsScope,
+    LocalKmsProvider, RamDisk, RamMedia, RecoveryLimits, Run, Session, SnapshotRead,
 };
 use worth_value::{reveal_secret, seal_secret, MasterKey, SecretBinding, SecretInput};
 
@@ -19,21 +19,21 @@ use super::directory_open::in_directory;
 use super::fixture::{clock, principal, HOME};
 
 #[derive(Clone, Debug, WorthRecord)]
-#[worth(record = "vault.locker", key(name))]
+#[worth(name = "vault.locker", key(name))]
 pub struct Locker {
     pub name: BoundedString<8>,
     pub combination: SecretEnvelope,
 }
 
 /// A branch row, which undo rewinds.
-#[derive(WorthSchema)]
-#[worth(entity = "vault.note")]
+#[derive(WorthEntity)]
+#[worth(name = "vault.note")]
 pub struct Note {
     pub text: BoundedString<16>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "vault.store", writes(Locker, Note))]
+#[worth(name = "vault.store", writes(Locker, Note))]
 pub struct Store {}
 
 worth_program! {
@@ -105,7 +105,7 @@ fn key() -> [Value; 1] {
 fn store(keeper: &Session<Vaults>, combination: u32) {
     let combination = sealed(combination);
     keeper
-        .act::<Store, _>(Run::Fresh, keeper.principal(), None, |w| {
+        .act(Run::fresh(keeper.principal(), Store {}), |w, _| {
             w.put_record(Locker {
                 name: BoundedString::new("front")?,
                 combination: combination.clone(),
@@ -163,7 +163,7 @@ fn an_action_reads_a_sealed_home_record_only_when_its_actor_may_reveal_it() {
     let clerk = member(&home, "clerk", CLERK);
     store(&keeper, 4711);
     let read = |who: &Session<Vaults>| {
-        who.act::<Store, _>(Run::Fresh, who.principal(), None, |w| {
+        who.act(Run::fresh(who.principal(), Store {}), |w, _| {
             w.record::<Locker>(&key())
         })
         .and_then(Acted::executed)
@@ -182,7 +182,7 @@ fn an_action_reads_a_sealed_home_record_only_when_its_actor_may_reveal_it() {
     assert_eq!(read(&keeper).unwrap(), Some(4711));
     let next = sealed(1234);
     keeper
-        .act::<Store, _>(Run::Fresh, keeper.principal(), None, |w| {
+        .act(Run::fresh(keeper.principal(), Store {}), |w, _| {
             let mut stored = w.record::<Locker>(&key())?.expect("stored");
             stored.combination = next.clone();
             w.put_record(stored)
@@ -204,7 +204,7 @@ fn a_sealed_home_record_outlives_undo_reopen_and_restore() {
         let keeper = member(&home, "keeper", KEEPER);
         let combination = sealed(4711);
         let (note, _) = keeper
-            .act::<Store, _>(Run::Fresh, keeper.principal(), None, |w| {
+            .act(Run::fresh(keeper.principal(), Store {}), |w, _| {
                 w.put_record(Locker {
                     name: BoundedString::new("front")?,
                     combination: combination.clone(),
@@ -215,10 +215,7 @@ fn a_sealed_home_record_outlives_undo_reopen_and_restore() {
             })
             .and_then(Acted::executed)
             .unwrap();
-        keeper
-            .history()
-            .undo(&keeper.branch_head().unwrap())
-            .unwrap();
+        keeper.undo(&keeper.branch_head().unwrap()).unwrap();
         assert!(!keeper.pin().unwrap().exists(note).unwrap(), "undone");
         assert_eq!(seen(&keeper), Some(4711), "undo never rewinds it");
         let who = keeper.principal();
@@ -232,7 +229,7 @@ fn a_sealed_home_record_outlives_undo_reopen_and_restore() {
             limits: RecoveryLimits::default(),
         };
         let mut archive = BackupArchive::create(path).unwrap();
-        let receipt = home.storage().backup(&mut archive, request).unwrap();
+        let receipt = home.backup(&mut archive, request).unwrap();
         let child = config(HomeId::from_bytes([71; 16]));
         let (restored, _) = Home::<Vaults>::builder(RamMedia::new(&RamDisk::new()), child)
             .recovery_source(HOME, request.deployment)

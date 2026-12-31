@@ -5,51 +5,52 @@
 //! identified edge and no co-disclosure class at either end.
 
 use worth_query_decl::{
-    worth_program, Ability, ActionDecl, ActionWrite, BoundedString, BranchAuthorization,
-    DeleteRule, EntityDecl, EntityRef, Error, GraphLaw, ProgramDecl, ProgramParts, RebacPolicy,
-    RelationDecl, WorthAbilities, WorthAction, WorthEntity, WorthRelation, WorthSchema,
+    lowering::ActionDecl, lowering::ActionWrite, lowering::DeleteRule, lowering::GraphLaw,
+    lowering::ProgramParts, lowering::RelationDecl, worth_program, Ability, BoundedString,
+    BranchAuthorization, EntityDecl, EntityRef, Error, ProgramDecl, RebacPolicy, WorthAbilities,
+    WorthAction, WorthEntity, WorthRelation,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "shop.abilities")]
+#[worth(name = "shop.abilities")]
 pub enum ShopAbility {
     Link,
     ApprovePo,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.work_order")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.work_order")]
 pub struct WorkOrder {
     pub title: BoundedString<32>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.catalog_part")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.catalog_part")]
 pub struct CatalogPart {
     pub name: BoundedString<32>,
 }
 
 /// A catalog note is disclosed with its part.
-#[derive(WorthSchema)]
-#[worth(entity = "shop.part_note", disclosed_with = CatalogPart)]
+#[derive(WorthEntity)]
+#[worth(name = "shop.part_note", disclosed_with = CatalogPart)]
 pub struct PartNote {
     pub part: EntityRef<CatalogPart>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "shop.uses", from = WorkOrder, to = CatalogPart, on_delete = detach, target_ability = ShopAbility::Link)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "shop.uses", from = WorkOrder, to = CatalogPart, on_delete = detach, target_ability = ShopAbility::Link)]
 pub struct Uses;
 
-#[derive(WorthSchema)]
-#[worth(relation = "shop.reads", from = WorkOrder, to = CatalogPart, target_ability = Ability::Read)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "shop.reads", from = WorkOrder, to = CatalogPart, target_ability = Ability::Read)]
 pub struct Reads;
 
 #[derive(WorthAction)]
-#[worth(action = "shop.approve_po", writes(WorkOrder), requires = ShopAbility::ApprovePo)]
+#[worth(name = "shop.approve_po", writes(WorkOrder), requires = ShopAbility::ApprovePo)]
 pub struct ApprovePo {}
 
 #[derive(WorthAction)]
-#[worth(action = "shop.review", writes(WorkOrder), requires = Approve)]
+#[worth(name = "shop.review", writes(WorkOrder), requires = Approve)]
 pub struct Review {}
 
 worth_program! {

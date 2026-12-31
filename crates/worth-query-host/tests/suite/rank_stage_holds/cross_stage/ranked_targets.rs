@@ -4,9 +4,10 @@ use super::claim_transfer::{NewStud, Stud, Studs};
 use super::quint_traces::Observation;
 use super::*;
 use worth_query_host::Error;
+use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity="assembly.member",disclosed_with=Frame,via=frame)]
+#[derive(WorthEntity)]
+#[worth(name="assembly.member",disclosed_with=Frame,via=frame)]
 pub struct Member {
     pub frame: EntityRef<Frame>,
     pub position: u64,
@@ -14,15 +15,15 @@ pub struct Member {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.scout", subject = Member, output=u64, emits(Tag), rank=Member::POSITION, owner=Member::FRAME, reads(Member::{BIAS, FRAME, POSITION}, Tag::FRAME), reads_earlier(Stud::FRAME))]
+#[worth(name="assembly.scout", subject = Member, output=u64, emits(Tag), rank=Member::POSITION, owner=Member::FRAME, reads(Member::{BIAS, FRAME, POSITION}, Tag::FRAME), reads_earlier(Stud::FRAME))]
 pub struct Scout;
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.scouted_layout", subject = Member, output=u64, uses(Scout), emits(Stud), rank=Member::POSITION, owner=Member::FRAME, reads(Member::{BIAS, FRAME, POSITION}, Tag::FRAME, Stud::FRAME), probes(Sizes))]
+#[worth(name="assembly.scouted_layout", subject = Member, output=u64, uses(Scout), emits(Stud), rank=Member::POSITION, owner=Member::FRAME, reads(Member::{BIAS, FRAME, POSITION}, Tag::FRAME, Stud::FRAME), probes(Sizes))]
 pub struct ScoutedLayout;
 
 #[derive(WorthAction)]
-#[worth(action = "assembly.edit", writes(Frame, Member))]
+#[worth(name = "assembly.edit", writes(Frame, Member))]
 pub struct Edit {}
 
 worth_program! {
@@ -61,8 +62,8 @@ pub(super) fn scout_tag(length: u64) -> Observation {
     let home = Home::<Scouted>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |_| Footprint::Keys(vec![0]))
         .produce_rows::<Scout>(move |r, id, rows| {
-            if r.field(id, Member::POSITION)? == 1 {
-                let length = r.field(id, Member::BIAS)?;
+            if r.read_field(id, Member::POSITION)? == 1 {
+                let length = r.read_field(id, Member::BIAS)?;
                 scouting.lock().unwrap().push(("scout", length));
                 if length != 0 {
                     rows.put(
@@ -77,12 +78,12 @@ pub(super) fn scout_tag(length: u64) -> Observation {
             Ok(0)
         })
         .produce_rows::<ScoutedLayout>(move |r, id, rows| {
-            let position = r.field(id, Member::POSITION)?;
+            let position = r.read_field(id, Member::POSITION)?;
             layouts.lock().unwrap().push(("layout", position));
             let claims = if position == 0 {
-                r.field(id, Member::BIAS)? != 0
+                r.read_field(id, Member::BIAS)? != 0
             } else {
-                let frame = r.field(id, Member::FRAME)?;
+                let frame = r.read_field(id, Member::FRAME)?;
                 r.probe::<Sizes>(frame, &at_length(4))?.is_empty()
             };
             if claims {
@@ -96,7 +97,7 @@ pub(super) fn scout_tag(length: u64) -> Observation {
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
     let ((first, second), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let frame = d.insert(Frame { revision: 0 })?;
             Ok((d.insert(member(frame, 0))?, d.insert(member(frame, 1))?))
         })
@@ -106,7 +107,7 @@ pub(super) fn scout_tag(length: u64) -> Observation {
         let pin = s.pin().unwrap();
         let studs = pin.query(Studs).unwrap();
         assert_eq!(studs.rows().len(), 1);
-        pin.get(studs.rows()[0].id().unwrap())
+        pin.get_row(studs.rows()[0].id().unwrap())
             .unwrap()
             .unwrap()
             .position
@@ -115,7 +116,7 @@ pub(super) fn scout_tag(length: u64) -> Observation {
     let head = s.pin().unwrap().commit();
     trace.lock().unwrap().clear();
     let result = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.set(first, Member::BIAS, 1)?;
             d.set(second, Member::BIAS, length)
         })
@@ -137,7 +138,7 @@ pub(super) fn scout_tag(length: u64) -> Observation {
     }
     let pin = s.pin().unwrap();
     let studs = pin.query(Studs).unwrap();
-    let stud = pin.get(studs.rows()[0].id().unwrap()).unwrap().unwrap();
+    let stud = pin.get_row(studs.rows()[0].id().unwrap()).unwrap().unwrap();
     Observation {
         callbacks: events.iter().map(|&(name, _)| name).collect(),
         contested,
@@ -146,12 +147,12 @@ pub(super) fn scout_tag(length: u64) -> Observation {
         position: stud.position,
         notes: 0,
         bookmarks: 0,
-        bound: stud.frame == pin.get(first).unwrap().unwrap().frame,
+        bound: stud.frame == pin.get_row(first).unwrap().unwrap().frame,
     }
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="assembly.note",disclosed_with=Frame,via=frame,emitted_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name="assembly.note",disclosed_with=Frame,via=frame,emitted_key=PlanKey)]
 pub struct Note {
     pub frame: EntityRef<Frame>,
     pub number: u64,
@@ -159,28 +160,28 @@ pub struct Note {
     pub stud: EntityRef<Stud>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="assembly.about",from=Note,to=Stud,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="assembly.about",from=Note,to=Stud,max_out=1,on_delete=block)]
 pub struct About;
 
-#[derive(WorthSchema)]
-#[worth(relation="assembly.bookmark",from=Frame,to=Note,on_delete=detach)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="assembly.bookmark",from=Frame,to=Note,on_delete=detach)]
 pub struct Bookmark;
 
 #[derive(WorthQuery)]
-#[worth(query="assembly.notes",from=Note,public,order_by(number))]
+#[worth(name="assembly.notes",from=Note,public,order_by(number))]
 pub struct Notes;
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.layout", subject = Member, output=u64, emits(Stud), rank=Member::POSITION, owner=Member::FRAME, reads(Member::BIAS))]
+#[worth(name="assembly.layout", subject = Member, output=u64, emits(Stud), rank=Member::POSITION, owner=Member::FRAME, reads(Member::BIAS))]
 pub struct Layout;
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.annotate", subject = Frame, output=u64, emits(Note), targets(Stud), reads(Frame::REVISION))]
+#[worth(name="assembly.annotate", subject = Frame, output=u64, emits(Note), targets(Stud), reads(Frame::REVISION))]
 pub struct Annotate;
 
 #[derive(WorthAction)]
-#[worth(action = "assembly.mark", writes(Frame, Member, Bookmark))]
+#[worth(name = "assembly.mark", writes(Frame, Member, Bookmark))]
 pub struct Mark {}
 
 worth_program! {
@@ -217,12 +218,12 @@ pub(super) fn withdraw(republish: bool) -> Observation {
                 seen.load(Ordering::SeqCst),
                 "identity target ordered callbacks"
             );
-            let position = r.field(id, Member::BIAS)?;
+            let position = r.read_field(id, Member::BIAS)?;
             rows.put(PlanKey::word("s"), NewStud { position })?;
             Ok(position)
         })
         .produce_rows::<Annotate>(move |r, id, rows| {
-            let revision = r.field(id, Frame::REVISION)?;
+            let revision = r.read_field(id, Frame::REVISION)?;
             for (key, number) in [("n1", 1), ("n2", 2)] {
                 if number > revision {
                     let stud = rows.target::<Stud>(PlanKey::word("s"))?.into();
@@ -238,7 +239,7 @@ pub(super) fn withdraw(republish: bool) -> Observation {
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
     let ((frame, subject), _) = s
-        .act::<Mark, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Mark {}), |d, _| {
             let frame = d.insert(Frame { revision: 0 })?;
             Ok((frame, d.insert(member(frame, 0))?))
         })
@@ -250,7 +251,7 @@ pub(super) fn withdraw(republish: bool) -> Observation {
     let first = notes.rows()[0].id().unwrap();
     let second = notes.rows()[1].id().unwrap();
     let stud = pin.query(Studs).unwrap().rows()[0].id().unwrap();
-    s.act::<Mark, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Mark {}), |d, _| {
         d.relate::<Bookmark>(frame, first)
     })
     .and_then(Acted::executed)
@@ -266,7 +267,7 @@ pub(super) fn withdraw(republish: bool) -> Observation {
     };
     assert_eq!(marked(), [first]);
     let head = s.pin().unwrap().commit();
-    s.act::<Mark, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Mark {}), |d, _| {
         if republish {
             d.set(subject, Member::BIAS, 1)?;
         }
@@ -279,9 +280,9 @@ pub(super) fn withdraw(republish: bool) -> Observation {
     let notes = after.query(Notes).unwrap();
     assert_eq!(notes.rows().len(), 1);
     assert_eq!(notes.rows()[0].id().unwrap(), second);
-    assert_eq!(after.get(second).unwrap().unwrap().stud, stud);
+    assert_eq!(after.get_row(second).unwrap().unwrap().stud, stud);
     assert_eq!(
-        after.get(stud).unwrap().unwrap().position,
+        after.get_row(stud).unwrap().unwrap().position,
         u64::from(republish)
     );
     Observation {
@@ -289,7 +290,7 @@ pub(super) fn withdraw(republish: bool) -> Observation {
         contested: false,
         changed: after.commit() != head,
         holders: after.query(Studs).unwrap().rows().len(),
-        position: after.get(stud).unwrap().unwrap().position,
+        position: after.get_row(stud).unwrap().unwrap().position,
         notes: notes.rows().len(),
         bookmarks: marked().len(),
         bound: after.edge::<About>(second, stud).unwrap(),

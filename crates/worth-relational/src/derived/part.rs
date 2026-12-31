@@ -5,7 +5,7 @@ use super::footprint::Footprint;
 use super::persist::Settled;
 use crate::pages::{Incoming, Outgoing, PageCodec, Spilled};
 use crate::Error;
-use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes};
 
 #[derive(Clone)]
 pub(crate) struct Part {
@@ -16,7 +16,7 @@ pub(crate) struct Part {
 #[derive(Clone)]
 enum Body {
     Fresh(Settled),
-    Inline(InlineBytes),
+    Inline(RawBytes),
     Linked(Spilled<Settled>),
 }
 
@@ -53,11 +53,11 @@ impl Part {
 }
 
 impl PageCodec for Part {
-    type Wire = (<Footprint as PageCodec>::Wire, Option<InlineBytes>);
+    type Wire = (<Footprint as PageCodec>::Wire, Option<RawBytes>);
 
     fn wire(&self, out: &mut Outgoing<'_>) -> Result<Self::Wire, Error> {
         let bytes = match &self.body {
-            Body::Fresh(value) => Some(InlineBytes::try_new(encode_column(value)?.into_vec())?),
+            Body::Fresh(value) => Some(RawBytes::try_new(encode_column(value)?.into_vec())?),
             Body::Inline(bytes) => Some(bytes.clone()),
             Body::Linked(part) => {
                 part.wire(out)?;

@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as tmp:
     config = project / "lakefile.toml"
     host = "../../HostSoundness"
     for source in (host, "../../relational"):
-        config.write_text(config.read_text().replace(source, str((HERE / source).resolve())))
+        config.write_text(config.read_text().replace(source, (HERE / source).resolve().as_posix()))
     subprocess.run(["lake", "build"], cwd=project, check=True)
     path = project / "AskedAnswers.lean"
     source = path.read_text()

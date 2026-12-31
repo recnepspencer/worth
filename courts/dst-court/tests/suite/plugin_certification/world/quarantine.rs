@@ -5,7 +5,8 @@ use super::super::shop::{
 use super::{mirrored, unchecked, Plugin, Shopfront};
 use worth_devtools::{Error as Unchecked, QuarantineObservation};
 use worth_jobs::{Error, JobAuthority, PluginAdmission, PluginHost, PluginManifest, WorthJob};
-use worth_query_host::{Ability, BranchProtection, Grant, GrantTarget, Rights, Run, MAIN};
+use worth_query_decl::{Ability, BranchProtection, Rights};
+use worth_query_host::{Grant, GrantTarget, Run, MAIN};
 
 impl Shopfront {
     fn staged_lease(&self) -> Result<worth_jobs::SignedJobLease, Unchecked> {
@@ -43,7 +44,10 @@ impl Shopfront {
 
     pub(super) fn review_staged_sync(&self) -> Result<QuarantineObservation, Unchecked> {
         let g = self.home.governance();
-        let reviewer = g.register_principal(b"reviewer")?;
+        let reviewer = self
+            .home
+            .govern(|tx| tx.set_principal(b"reviewer", true))?
+            .0;
         for (label, who, rights, target) in [
             (
                 "review",
@@ -64,12 +68,14 @@ impl Shopfront {
                 GrantTarget::Branch(MAIN),
             ),
         ] {
-            g.grant(&Grant::allow(
-                g.grant_id(label.as_bytes()),
-                who,
-                rights,
-                target,
-            ))?;
+            self.home.govern(|tx| {
+                tx.grant(&Grant::allow(
+                    worth_query_host::grant_named(label.as_bytes()),
+                    who,
+                    rights,
+                    target,
+                ))
+            })?;
         }
         g.protect(MAIN, BranchProtection::open().require_distinct_approver())?;
         let lease = self.staged_lease()?;
@@ -104,7 +110,7 @@ impl Shopfront {
         if self.plugin == Plugin::BypassReview {
             // A compromised operator removes protection and writes around the refusal.
             g.protect(MAIN, BranchProtection::open())?;
-            lead.act::<WriteMirror, _>(Run::Fresh, self.owner, None, |d| {
+            lead.act(Run::fresh(self.owner, WriteMirror {}), |d, _| {
                 d.in_scope(SCOPE).insert(Mirror {
                     key: row.key,
                     seq: row.seq,

@@ -4,14 +4,14 @@ use worth_query_decl::{
 use worth_query_host::Draft;
 
 #[derive(WorthRecord)]
-#[worth(record = "fence.ceremony", key(challenge), expiring, ttl_secs = 300)]
+#[worth(name = "fence.ceremony", key(challenge), expiring, ttl_secs = 300)]
 pub struct Ceremony {
     pub challenge: BoundedString<32>,
     pub kind: u8,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "fence.begin", writes(Ceremony))]
+#[worth(name = "fence.begin", writes(Ceremony))]
 pub struct Begin {}
 
 worth_program! {

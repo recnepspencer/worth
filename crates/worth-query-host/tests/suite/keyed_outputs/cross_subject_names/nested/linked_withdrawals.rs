@@ -1,17 +1,18 @@
 //! The authored link restricts deletion of either endpoint alone. Replacing
 //! a case withdraws both endpoints while the new case still needs filling.
 use super::*;
+use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(relation = "storage.contains", from = Case, to = Parcel)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "storage.contains", from = Case, to = Parcel)]
 pub struct Contains;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.wrap", subject = Warehouse, output = u64, emits(Case), reads(Warehouse::REVISION))]
+#[worth(name = "storage.wrap", subject = Warehouse, output = u64, emits(Case), reads(Warehouse::REVISION))]
 pub struct Wrap;
 
 #[derive(WorthAction)]
-#[worth(action = "storage.replace", writes(Warehouse, Contains))]
+#[worth(name = "storage.replace", writes(Warehouse, Contains))]
 pub struct Replace {}
 
 worth_program! {
@@ -29,7 +30,7 @@ worth_program! {
 fn linked_withdrawals_release_dependent_writers_with_separate_owners() {
     let home = Home::<OwnCases>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<Wrap>(|r, id, rows| {
-            let n = r.field(id, Warehouse::REVISION)?;
+            let n = r.read_field(id, Warehouse::REVISION)?;
             rows.put(
                 PlanKey::number(n),
                 NewCase {
@@ -39,7 +40,7 @@ fn linked_withdrawals_release_dependent_writers_with_separate_owners() {
             Ok(n)
         })
         .produce_rows::<Fill>(|r, id, rows| {
-            let key = r.field(id, Case::KEY)?;
+            let key = r.read_field(id, Case::KEY)?;
             rows.put(PlanKey::word("inside"), NewParcel { shelf: 0, key })?;
             Ok(1)
         })
@@ -48,7 +49,7 @@ fn linked_withdrawals_release_dependent_writers_with_separate_owners() {
         .0;
     let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
     let (warehouse, _) = s
-        .act::<Replace, _>(Run::Fresh, s.principal(), None, |d| {
+        .act(Run::fresh(s.principal(), Replace {}), |d, _| {
             d.insert(Warehouse { revision: 1 })
         })
         .and_then(Acted::executed)
@@ -61,13 +62,13 @@ fn linked_withdrawals_release_dependent_writers_with_separate_owners() {
         (case.id().unwrap(), parcel.id().unwrap())
     };
     let (case, parcel) = pair(&s.pin().unwrap());
-    s.act::<Replace, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Replace {}), |d, _| {
         d.relate::<Contains>(case, parcel)
     })
     .and_then(Acted::executed)
     .unwrap();
     assert!(s.pin().unwrap().edge::<Contains>(case, parcel).unwrap());
-    s.act::<Replace, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Replace {}), |d, _| {
         d.set(warehouse, Warehouse::REVISION, 2)
     })
     .and_then(Acted::executed)
@@ -81,31 +82,31 @@ fn linked_withdrawals_release_dependent_writers_with_separate_owners() {
     assert_eq!(pin.row(new_parcel).unwrap().key.as_str(), "2");
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "storage.shared_case", disclosed_with = Warehouse, via = warehouse, local_key = PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name = "storage.shared_case", disclosed_with = Warehouse, via = warehouse, local_key = PlanKey)]
 pub struct SharedCase {
     pub warehouse: EntityRef<Warehouse>,
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "storage.packed", from = SharedCase, to = Parcel)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "storage.packed", from = SharedCase, to = Parcel)]
 pub struct Packed;
 
 #[derive(WorthQuery)]
-#[worth(query = "storage.shared_cases", from = SharedCase, public, order_by(number))]
+#[worth(name = "storage.shared_cases", from = SharedCase, public, order_by(number))]
 pub struct SharedCases;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.pack_case", subject = Shelf, output = u64, emits(SharedCase), reads(Shelf::NUMBER))]
+#[worth(name = "storage.pack_case", subject = Shelf, output = u64, emits(SharedCase), reads(Shelf::NUMBER))]
 pub struct PackCase;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.fill_case", subject = SharedCase, output = u64, emits(Parcel), reads(SharedCase::NUMBER))]
+#[worth(name = "storage.fill_case", subject = SharedCase, output = u64, emits(Parcel), reads(SharedCase::NUMBER))]
 pub struct FillCase;
 
 #[derive(WorthAction)]
-#[worth(action = "storage.connect", writes(Packed))]
+#[worth(name = "storage.connect", writes(Packed))]
 pub struct Connect {}
 
 worth_program! {
@@ -124,12 +125,12 @@ worth_program! {
 fn linked_withdrawals_release_dependent_writers_sharing_a_disclosure_owner() {
     let home = Home::<Shared>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<PackCase>(|r, id, rows| {
-            let number = r.field(id, Shelf::NUMBER)?;
+            let number = r.read_field(id, Shelf::NUMBER)?;
             rows.put(PlanKey::number(number), NewSharedCase { number })?;
             Ok(number)
         })
         .produce_rows::<FillCase>(|r, id, rows| {
-            let shelf = r.field(id, SharedCase::NUMBER)?;
+            let shelf = r.read_field(id, SharedCase::NUMBER)?;
             let slot = rows.put(
                 PlanKey::word("inside"),
                 NewParcel {
@@ -148,7 +149,7 @@ fn linked_withdrawals_release_dependent_writers_sharing_a_disclosure_owner() {
         .0;
     let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
     let (shelf, _) = s
-        .act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| {
+        .act(Run::fresh(s.principal(), Arrange {}), |d, _| {
             let warehouse = d.insert(Warehouse { revision: 0 })?;
             d.insert(Shelf {
                 warehouse,
@@ -167,13 +168,13 @@ fn linked_withdrawals_release_dependent_writers_sharing_a_disclosure_owner() {
         (case.id().unwrap(), parcel.id().unwrap())
     };
     let (case, parcel) = pair(&s.pin().unwrap());
-    s.act::<Connect, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Connect {}), |d, _| {
         d.relate::<Packed>(case, parcel)
     })
     .and_then(Acted::executed)
     .unwrap();
     assert!(s.pin().unwrap().edge::<Packed>(case, parcel).unwrap());
-    s.act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Arrange {}), |d, _| {
         d.set(shelf, Shelf::NUMBER, 2)
     })
     .and_then(Acted::executed)

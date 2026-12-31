@@ -7,32 +7,31 @@ use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, ChangedKey, EntityDecl, EntityRef, IndexProbe, RebacPolicy,
-    RuleChanges, RuleDecl, Scope, ScopeRows, Value, Violation, Watch, WorthAction,
+    RuleChanges, RuleDecl, Scope, ScopeKey, ScopeRows, Value, Violation, Watch, WorthAction,
     WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthManagedIndex, WorthRule,
-    WorthSchema,
 };
-use worth_query_host::{Acted, CommitId, Error, Home, RamDisk, Run, ScopeKey, Session, StoreError};
+use worth_query_host::{Acted, CommitId, Error, Home, RamDisk, Run, Session, StoreError};
 
 use super::{config, OWNER};
 use crate::suite::fixture::{principal, refused_by, FailingReads};
 use crate::suite::lean_vectors::{definition, numbers};
 
-#[derive(WorthSchema)]
-#[worth(entity = "depot.site")]
+#[derive(WorthEntity)]
+#[worth(name = "depot.site")]
 pub struct Site {
     pub code: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "depot.route", from = Site, to = Site)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "depot.route", from = Site, to = Site)]
 pub struct Route;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "depot.code", on = Site, ordered(code))]
+#[worth(name = "depot.code", on = Site, ordered(code))]
 pub struct ByCode;
 
 #[derive(WorthAction)]
-#[worth(action = "depot.plan", writes(Site, Route))]
+#[worth(name = "depot.plan", writes(Site, Route))]
 pub struct Plan {}
 
 /// Reads the candidate through every accessor of a changed-row rule.
@@ -171,17 +170,23 @@ fn open(disk: &RamDisk) -> (Home<Depot>, Script) {
         ..Script::default()
     };
     let (rule, scope) = (script.clone(), script.clone());
-    let (home, _) = Home::<Depot>::builder(media, config().with_max_commit_bytes(64 << 20))
-        .bind_changes::<Routes>(move |changes| match rule.read() {
-            Some((name, Read::Rule(read))) => rule.answer(name, || read(changes)),
-            Some((_, Read::Scope(_))) | None => Ok(()),
-        })
-        .bind_invariant::<Codes>(move |_, rows| match scope.read() {
-            Some((name, Read::Scope(read))) => scope.answer(name, || read(&rows)),
-            Some((_, Read::Rule(_))) | None => Ok(()),
-        })
-        .open()
-        .unwrap();
+    let (home, _) = Home::<Depot>::builder(
+        media,
+        config().storage(worth_query_host::StoragePolicy {
+            max_commit_bytes: 64 << 20,
+            ..Default::default()
+        }),
+    )
+    .bind_changes::<Routes>(move |changes| match rule.read() {
+        Some((name, Read::Rule(read))) => rule.answer(name, || read(changes)),
+        Some((_, Read::Scope(_))) | None => Ok(()),
+    })
+    .bind_invariant::<Codes>(move |_, rows| match scope.read() {
+        Some((name, Read::Scope(read))) => scope.answer(name, || read(&rows)),
+        Some((_, Read::Rule(_))) | None => Ok(()),
+    })
+    .open()
+    .unwrap();
     (home, script)
 }
 
@@ -190,7 +195,7 @@ fn seeded() -> RamDisk {
     let (home, _) = open(&disk);
     let planner = home.session(principal(&home, "planner", OWNER)).unwrap();
     planner
-        .act::<Plan, _>(Run::Fresh, planner.principal(), None, |d| {
+        .act(Run::fresh(planner.principal(), Plan {}), |d, _| {
             for code in 0..SITES {
                 d.insert_keyed(&code.to_le_bytes(), Site { code })?;
             }
@@ -217,7 +222,7 @@ fn reopened(disk: &RamDisk) -> (Home<Depot>, Session<Depot>, Script) {
 
 fn renumber(planner: &Session<Depot>, code: i64) -> Result<CommitId, Error> {
     planner
-        .act::<Plan, _>(Run::Fresh, planner.principal(), None, |d| {
+        .act(Run::fresh(planner.principal(), Plan {}), |d, _| {
             d.set(near(), Site::CODE, code)
         })
         .and_then(Acted::executed)

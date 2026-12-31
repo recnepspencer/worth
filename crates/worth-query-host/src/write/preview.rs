@@ -17,7 +17,7 @@ use worth_relational::{ReadView, Reader};
 use worth_value::Timestamp;
 
 use super::action::{action_intent, ActionRun};
-use super::{Acted, Draft, Run};
+use super::{Acted, Draft, Repeat};
 use crate::home::Core;
 use crate::read::{PinnedSnapshot, PreviewSnapshot};
 use crate::Error;
@@ -142,7 +142,7 @@ pub(crate) fn preview<P, A: WorthAction, W, R>(
     inspect: impl FnOnce(W, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     let declared = (A::ACTION, subject, action_intent::<A>(subject));
-    let action = ActionRun::admit(core, (branch, actor), declared, proof, None, Run::Fresh)?;
+    let action = ActionRun::admit(core, (branch, actor), declared, proof, None, Repeat::Fresh)?;
     let mut inspect = once(inspect);
     let mut settle = |action: &ActionRun<'_>, written, preview: CommitPreview, view: &ReadView| {
         let inspect = inspect()?;
@@ -164,8 +164,8 @@ pub(crate) fn preview<P, A: WorthAction, W, R>(
 pub(crate) fn prepare_preview<P, A: WorthAction, W, R>(
     core: &Arc<Core>,
     (branch, actor): (BranchId, Reader),
-    (run, subject, proof): (Run, EntityId, Option<&FreshAuthProof>),
-    write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<W, Error>,
+    run: super::Request<'_, A>,
+    write: impl FnOnce(&mut Draft<'_, P, A>, &A) -> Result<W, Error>,
     inspect: impl FnOnce(&W, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
 ) -> Result<PreparedPreview<P, W, R>, Error> {
     let (mut write, mut inspect) = (once(write), once(inspect));
@@ -191,14 +191,14 @@ pub(crate) fn prepare_preview<P, A: WorthAction, W, R>(
         settle: &mut settle,
         views: &mut views,
     };
-    let subject = (subject, proof, None);
+    let subject = (run.subject, run.proof, None);
     let mut prepared: PreparedPreview<P, W, R> = super::act::act(
         core,
         (branch, actor),
         subject,
-        None,
-        run,
-        &mut |draft: &mut Draft<'_, P, A>| write()?(draft),
+        run.approved,
+        run.repeat,
+        &mut |draft: &mut Draft<'_, P, A>| write()?(draft, &run.input),
         Some(staging),
     )?;
     // Released through these; publishing releases through them again.

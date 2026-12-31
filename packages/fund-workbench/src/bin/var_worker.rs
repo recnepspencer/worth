@@ -12,7 +12,7 @@ use worth_jobs::{
     DOWNLOAD_PATH, HEARTBEAT_PATH, UPLOAD_PATH,
 };
 use worth_query_decl::{decode_admitted, encode_column, DecodeBudget};
-use worth_query_host::InlineBytes;
+use worth_query_host::RawBytes;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -60,7 +60,7 @@ fn post(address: SocketAddr, path: &str, body: &[u8]) -> Result<Vec<u8>> {
     Ok(payload.to_vec())
 }
 
-fn heartbeat(address: SocketAddr, lease: &mut InlineBytes) -> Result {
+fn heartbeat(address: SocketAddr, lease: &mut RawBytes) -> Result {
     let request = JobHeartbeat::Progress {
         lease: lease.clone(),
         progress: None,
@@ -73,7 +73,7 @@ fn heartbeat(address: SocketAddr, lease: &mut InlineBytes) -> Result {
         post(address, HEARTBEAT_PATH, encode_column(&ack)?.as_bytes())?;
         return Err("job cancelled".into());
     }
-    *lease = InlineBytes::try_new(bytes)?;
+    *lease = RawBytes::try_new(bytes)?;
     Ok(())
 }
 
@@ -124,7 +124,7 @@ fn execute(address: SocketAddr, assignment: Assignment) -> Result {
         let bytes = post(address, UPLOAD_PATH, &wire)?;
         handles.push(decode_admitted::<JobBlob>(&bytes, DecodeBudget::STORED)?);
     }
-    let output = InlineBytes::try_new(Parts::<VarRun>::new(handles).encode(&answer.summary)?)?;
+    let output = RawBytes::try_new(Parts::<VarRun>::new(handles).encode(&answer.summary)?)?;
     let body = encode_column(&JobCompletion { lease, output })?;
     let response = post(address, COMPLETE_PATH, body.as_bytes())?;
     let receipt = decode_admitted::<JobCompletionReceipt>(&response, DecodeBudget::STORED)?;

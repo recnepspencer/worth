@@ -1,6 +1,10 @@
 //! Only an authored, open route may determine the presence of a path.
 use super::assemble::Catalog;
-use crate::{Error, FieldDecl, FieldId, FieldPolicy, GraphLaw, IndexKind, RowScope, SettledKey};
+use crate::{
+    decl::IndexKind, decl::RowScope, program::SettledKey, row::FieldDecl, row::FieldId, Error,
+    FieldPolicy,
+};
+use worth_value::GraphLaw;
 
 pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
     let parts = catalog.parts;

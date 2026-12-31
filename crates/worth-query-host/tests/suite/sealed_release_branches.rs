@@ -3,9 +3,8 @@
 //! branch, so not even its creator can reopen it or branch from it, while
 //! the rights it kept still work there.
 
-use worth_query_host::{
-    Ability, BranchProtection, Error, GrantTarget, Home, RefusalKind, Rights, Session, MAIN,
-};
+use worth_query_decl::{Ability, BranchProtection, Rights};
+use worth_query_host::{Error, GrantTarget, Home, RefusalKind, Session, MAIN};
 
 use super::branch_lifecycle_rights::insert;
 use super::fixture::{grant, principal, ram_home, Cad, OWNER};

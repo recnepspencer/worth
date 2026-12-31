@@ -10,9 +10,10 @@ use std::sync::{
     Arc, Mutex,
 };
 use worth_devtools::{DevToolsDock, TransactionTapConfig};
+use worth_query_decl::{Ability, Timestamp};
 use worth_query_host::{
-    Ability, Acted, Clock, CursorKey, Error, GrantTarget, HomeConfig, ManualClock, RamDisk, Run,
-    Session, Timestamp, MAIN,
+    Acted, Clock, CursorKey, Error, GrantTarget, HomeConfig, ManualClock, RamDisk, Run, Session,
+    MAIN,
 };
 
 type Race = (usize, Box<dyn FnOnce() + Send>);
@@ -60,7 +61,7 @@ impl Clock for Interleave {
 }
 
 fn publish(s: &Session<Gov>, amount: i64) {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |w| {
+    s.act(Run::fresh(s.principal(), Edit {}), |w, _| {
         w.insert(Item { amount, cost: 1 })
     })
     .and_then(Acted::executed)
@@ -152,8 +153,8 @@ fn dock_interleavings_rearm_on_sibling_loss_and_detach_on_revocation() {
                 );
                 assert!(!dock.refresh(&viewer).expect("idle"));
             }
-            let gov = home.governance();
-            gov.revoke(main, gov.grant_id(b"view"))
+            home.govern(|tx| tx.revoke(main, worth_query_host::grant_named(b"view")))
+                .map(|_| ())
                 .expect("revoke viewer");
             let refusal = dock.refresh(&viewer);
             assert!(

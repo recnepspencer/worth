@@ -6,8 +6,8 @@
 //! worth-query-decl) nor assemble. A merge preview lands a move made on a
 //! branch as the old owner edge removed and the new one added.
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, Acted, Error, Grant, GrantTarget, Rights, Run, ScopeKey, Session};
+use worth_query_decl::{Ability, EntityRef, Rights, ScopeKey};
+use worth_query_host::{Acted, Error, Grant, GrantTarget, Run, Session, SnapshotRead};
 use worth_value::GraphBreach;
 
 use super::fixture::SCOPE;
@@ -18,7 +18,7 @@ const ELSEWHERE: ScopeKey = ScopeKey::__from_raw_storage(1);
 
 fn plate(session: &Session<Cad>, scope: ScopeKey, name: &str) -> EntityRef<Part> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.in_scope(scope).insert(part(name, 0, 0))
         })
         .and_then(Acted::executed)
@@ -28,7 +28,7 @@ fn plate(session: &Session<Cad>, scope: ScopeKey, name: &str) -> EntityRef<Part>
 
 fn hole(session: &Session<Cad>, on: EntityRef<Part>, slot: u16, depth: i64) -> EntityRef<Hole> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert_owned(on, Hole { slot, depth })
         })
         .and_then(Acted::executed)
@@ -38,7 +38,7 @@ fn hole(session: &Session<Cad>, on: EntityRef<Part>, slot: u16, depth: i64) -> E
 
 fn reparent(session: &Session<Cad>, id: EntityRef<Hole>, to: EntityRef<Part>) -> Result<(), Error> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.reparent(id, to)
         })
         .and_then(Acted::executed)
@@ -47,7 +47,9 @@ fn reparent(session: &Session<Cad>, id: EntityRef<Hole>, to: EntityRef<Part>) ->
 
 fn delete(session: &Session<Cad>, id: EntityRef<Part>) {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| w.delete(id))
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
+            w.delete(id)
+        })
         .and_then(Acted::executed)
         .unwrap();
 }
@@ -77,7 +79,7 @@ fn a_reparented_row_takes_its_owned_key_and_cascade_to_the_new_parent() {
     // Slot 1 is free under `left` and taken under `right` now.
     hole(&editor, left, 1, 10);
     let refused = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert_owned(right, Hole { slot: 1, depth: 5 })
         })
         .and_then(Acted::executed);
@@ -115,10 +117,10 @@ fn a_writer_refused_either_parent_cannot_move_the_row() {
         plate(&editor, SCOPE, "guarded"),
     );
     // The fitter reads `guarded` with the partition but may not write it.
-    let id = home.governance().grant_id(b"fitter-guarded");
+    let id = worth_query_host::grant_named(b"fitter-guarded");
     let no_write = Rights::of(&[Ability::Write]);
     let denial = Grant::deny(id, fitter, no_write, GrantTarget::Entity(guarded.id()));
-    home.governance().grant(&denial).unwrap();
+    home.govern(|tx| tx.grant(&denial)).unwrap();
     let fitter = home.session(fitter).unwrap();
     let (outbound, inbound) = (hole(&editor, open, 1, 10), hole(&editor, guarded, 2, 10));
     let into = reparent(&fitter, outbound, guarded).unwrap_err();
@@ -203,10 +205,10 @@ fn a_row_whose_parent_is_hidden_answers_as_absent_and_stays_put() {
         plate(&editor, SCOPE, "open"),
     );
     let moved = hole(&editor, hidden, 1, 10);
-    let id = home.governance().grant_id(b"fitter-hidden");
+    let id = worth_query_host::grant_named(b"fitter-hidden");
     let unread = Rights::of(&[Ability::Read]);
     let denial = Grant::deny(id, fitter, unread, GrantTarget::Entity(hidden.id()));
-    home.governance().grant(&denial).unwrap();
+    home.govern(|tx| tx.grant(&denial)).unwrap();
     let fitter = home.session(fitter).unwrap();
     let refused = reparent(&fitter, moved, open).unwrap_err();
     assert!(

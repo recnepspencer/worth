@@ -6,40 +6,43 @@ use super::{
     Weight,
 };
 use crate::suite::one_job::{AskOnce, SaveOnce};
-use worth_query_decl::{EntityRef, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme};
+use worth_query_decl::{
+    Ability, EntityRef, Rights, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
+};
 use worth_query_host::{
-    Ability, Error, Grant, GrantTarget, Home, NameSelection, RamDisk, ResolvedName, Rights,
-    Session, SnapshotRead, MAIN,
+    Error, Grant, GrantTarget, Home, NameSelection, RamDisk, ResolvedName, Session, SnapshotRead,
+    MAIN,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "assembly.roles")]
+#[worth(name = "assembly.roles")]
 #[repr(u16)]
 pub enum Role {
     Side = 1,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthNameDiscriminator)]
-#[worth(namespace = "assembly.ordinal", role = Role)]
+#[worth(name = "assembly.ordinal", role = Role)]
 pub struct Ordinal {
     index: u64,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "assembly.names", entity = Occurrence, role = Role, split(Side = Ordinal))]
+#[worth(name = "assembly.names", entity = Occurrence, role = Role, split(Side = Ordinal))]
 pub struct Names;
 
 type Part = EntityRef<Occurrence>;
 
 fn reviewer(home: &Home<Assembly>) -> Test<Session<Assembly>> {
     let s = editor(home)?;
-    let g = home.governance();
-    g.grant(&Grant::allow(
-        g.grant_id(b"review"),
-        s.principal(),
-        Rights::of(&[Ability::Fork, Ability::Merge]),
-        GrantTarget::Branch(MAIN),
-    ))?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"review"),
+            s.principal(),
+            Rights::of(&[Ability::Fork, Ability::Merge]),
+            GrantTarget::Branch(MAIN),
+        ))
+    })?;
     Ok(s)
 }
 
@@ -98,13 +101,14 @@ fn candidate_resolves_new_renamed_and_deleted_holders_without_moving_main() -> T
 }
 
 fn withdraw(home: &Home<Assembly>, s: &Session<Assembly>, row: Part) -> Result<(), Error> {
-    let g = home.governance();
-    g.grant(&Grant::deny(
-        g.grant_id(b"withdraw"),
-        s.principal(),
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Entity(row.id()),
-    ))?;
+    home.govern(|tx| {
+        tx.grant(&Grant::deny(
+            worth_query_host::grant_named(b"withdraw"),
+            s.principal(),
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Entity(row.id()),
+        ))
+    })?;
     Ok(())
 }
 
@@ -218,7 +222,7 @@ fn a_candidate_reuses_a_nested_assembly_until_the_merge_reaches_a_member() -> Te
     };
     let before = sample()?;
     let saved = home.save::<Weight>(&s.pin()?, reading)?;
-    assert_eq!(sample()?.since(before)?.executions, 1);
+    assert_eq!(sample()?.since(before)?.settlement.executions, 1);
     let preview = |change: (Part, u64)| -> Test<(u64, u64)> {
         b.switch(source)?;
         edit(&s, |w| w.set(change.0, Occurrence::WEIGHT, change.1))?;
@@ -226,7 +230,7 @@ fn a_candidate_reuses_a_nested_assembly_until_the_merge_reaches_a_member() -> Te
         let review = b.review(source)?;
         let before = sample()?;
         let seen = review.with_candidate(|p| p.once::<Weight>(reading))?;
-        Ok((seen, sample()?.since(before)?.preview_executions))
+        Ok((seen, sample()?.since(before)?.settlement.preview_executions))
     };
     assert_eq!(preview((apart, 90))?, (saved, 0));
     let (seen, ran) = preview((part, 5))?;

@@ -6,18 +6,17 @@ use std::sync::Arc;
 use cad_graph_court::allocations_during;
 use worth_query_decl::*;
 use worth_query_host::{
-    Ability, Acted, CursorKey, DerivedReport, ExecutionRequestPolicy, Grant, GrantTarget, Home,
-    HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp,
-    MAIN,
+    Acted, CursorKey, DerivedReport, ExecutionRequestPolicy, Grant, GrantTarget, Home, HomeConfig,
+    HomeId, ManualClock, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "history.plan")]
+#[derive(WorthEntity)]
+#[worth(name = "history.plan")]
 pub struct Plan {
     pub number: u64,
 }
-#[derive(WorthSchema)]
-#[worth(entity = "history.step", disclosed_with = Plan)]
+#[derive(WorthEntity)]
+#[worth(name = "history.step", disclosed_with = Plan)]
 pub struct Step {
     pub plan: EntityRef<Plan>,
     pub position: u64,
@@ -26,10 +25,10 @@ pub struct Step {
     pub size: u64,
 }
 #[derive(WorthProducer)]
-#[worth(producer = "history.total", subject = Step, output = u64, rank = Step::POSITION, owner = Step::PLAN, uses_earlier(Total), reads(Step::{AFTER, SIZE}))]
+#[worth(name = "history.total", subject = Step, output = u64, rank = Step::POSITION, owner = Step::PLAN, uses_earlier(Total), reads(Step::{AFTER, SIZE}))]
 pub struct Total;
 #[derive(WorthAction)]
-#[worth(action = "history.edit", writes(Plan, Step))]
+#[worth(name = "history.edit", writes(Plan, Step))]
 pub struct Edit {}
 worth_program! {
     pub struct Steps;
@@ -53,29 +52,31 @@ fn edit_last_of(steps: u64) -> (DerivedReport, u64) {
             Footprint::Keys(vec![plan.id().slot()])
         })
         .produce::<Total>(|r, id| {
-            let before = match r.field(id, Step::AFTER)? {
+            let before = match r.read_field(id, Step::AFTER)? {
                 Some(before) => r.earlier().output::<Total>(before)?.unwrap_or(0),
                 None => 0,
             };
-            Ok(before + r.field(id, Step::SIZE)?)
+            Ok(before + r.read_field(id, Step::SIZE)?)
         })
         .open()
         .unwrap()
         .0;
-    let gov = home.governance();
-    let who = gov.register_principal(b"author").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"author", true))
+        .unwrap()
+        .0;
     use Ability::{Commit, Enter, Read, Write};
     for (rights, target) in [
         (&[Read, Write, Enter, Commit][..], GrantTarget::Branch(MAIN)),
         (&[Read, Write][..], GrantTarget::Scope(ScopeKey::DEFAULT)),
     ] {
-        let name = gov.grant_id(format!("{target:?}").as_bytes());
-        gov.grant(&Grant::allow(name, who, Rights::of(rights), target))
+        let name = worth_query_host::grant_named(format!("{target:?}").as_bytes());
+        home.govern(|tx| tx.grant(&Grant::allow(name, who, Rights::of(rights), target)))
             .unwrap();
     }
     let s: Session<Steps> = home.session(who).unwrap();
     let last = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let plan = d.insert(Plan { number: 1 })?;
             let mut after = None;
             for position in 0..steps {
@@ -92,7 +93,7 @@ fn edit_last_of(steps: u64) -> (DerivedReport, u64) {
         .unwrap()
         .0;
     let (report, n) = allocations_during(|| {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(last, Step::SIZE, 5))
+        s.act(Run::fresh(who, Edit {}), |d, _| d.set(last, Step::SIZE, 5))
             .and_then(Acted::executed)
             .unwrap()
             .1

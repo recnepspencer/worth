@@ -18,7 +18,7 @@ mod seeded;
 mod world;
 
 use dst_court::Matrix;
-use worth_query_host::{CommitId, Home, RamDisk, RamMedia, ReclaimLimits};
+use worth_query_host::{CommitId, Home, RamDisk, RamMedia, ReclaimLimits, SnapshotRead};
 
 use super::run_matrix;
 use worth_store::{BlobInventory, FaultEffect, FaultPlan, MediaOp, Store, StoreConfig};
@@ -305,9 +305,7 @@ fn a_cut_after_the_blob_flush_before_the_log_tears_nothing_and_leaks_nothing() {
     let twin_seed = seed_twin(&twin);
     assert_eq!(twin_seed, seed.solids.len());
     let sweep = || {
-        let report = home
-            .storage()
-            .reclaim_within_budget(ReclaimLimits::UNBOUNDED);
+        let report = home.reclaim_within_budget(ReclaimLimits::UNBOUNDED);
         report.expect("the sweep")
     };
     // Youth is the flushing process's: it died with the power, and no
@@ -343,8 +341,7 @@ fn seed_twin(disk: &RamDisk) -> usize {
     let seed = seed(disk);
     let home = open(RamMedia::new(disk));
     home.checkpoint().expect("a checkpoint");
-    home.storage()
-        .reclaim_within_budget(ReclaimLimits::UNBOUNDED)
+    home.reclaim_within_budget(ReclaimLimits::UNBOUNDED)
         .expect("the sweep");
     home.close().expect("a close");
     seed.solids.len()
@@ -365,18 +362,14 @@ fn a_shell_committed_since_the_checkpoint_survives_a_sweep_right_after_power_los
     drop(home);
     disk.crash();
     let home = open(RamMedia::new(&disk));
-    let swept = home
-        .storage()
-        .reclaim_within_budget(ReclaimLimits::UNBOUNDED);
+    let swept = home.reclaim_within_budget(ReclaimLimits::UNBOUNDED);
     assert_eq!(
         swept.expect("the sweep").objects_removed,
         0,
         "the log still names it"
     );
     home.checkpoint().expect("a checkpoint");
-    let swept = home
-        .storage()
-        .reclaim_within_budget(ReclaimLimits::UNBOUNDED);
+    let swept = home.reclaim_within_budget(ReclaimLimits::UNBOUNDED);
     assert_eq!(
         swept.expect("the sweep").objects_removed,
         0,

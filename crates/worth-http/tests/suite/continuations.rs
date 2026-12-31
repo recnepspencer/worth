@@ -5,7 +5,8 @@ use std::{
     time::Duration,
 };
 use worth_http::*;
-use worth_query_host::{Ability, Grant, GrantTarget, Pace, Rights, Run, Timestamp};
+use worth_query_decl::{Ability, Rights, Timestamp};
+use worth_query_host::{Grant, GrantTarget, Pace, Run};
 
 struct FirstByte<'a> {
     world: Option<&'a World>,
@@ -35,16 +36,17 @@ impl Write for FirstByte<'_> {
 
 fn expiring() -> Test<World> {
     let w = open()?;
-    let g = w.home.governance();
-    g.grant(
-        &Grant::allow(
-            g.grant_id(b"scope"),
-            w.clerk,
-            Rights::of(&[Ability::Read]),
-            GrantTarget::Scope(MAIN_SCOPE),
+    w.home.govern(|tx| {
+        tx.grant(
+            &Grant::allow(
+                worth_query_host::grant_named(b"scope"),
+                w.clerk,
+                Rights::of(&[Ability::Read]),
+                GrantTarget::Scope(MAIN_SCOPE),
+            )
+            .expiring_at(Timestamp::from_unix_micros(600)),
         )
-        .expiring_at(Timestamp::from_unix_micros(600)),
-    )?;
+    })?;
     Ok(w)
 }
 
@@ -107,7 +109,9 @@ fn through_relation(hidden: bool) -> Test<Vec<u8>> {
     let (id, _) = sse(&mut r)?;
     if hidden {
         teller
-            .act::<Update, _>(Run::Fresh, w.teller, None, |d| d.relate::<BackedBy>(a, b))?
+            .act(Run::fresh(w.teller, Update {}), |d, _| {
+                d.relate::<BackedBy>(a, b)
+            })?
             .executed()?;
         assert_ne!(before, viewer.pin()?.disclosure_fingerprint()?);
         assert!(step(&mut r, id, &[])?.is_empty());
@@ -279,7 +283,12 @@ fn revocation_before_or_during_drain_replaces_stalled_answers_with_only_a_4003_c
                 if suspend {
                     g.deactivate_principal(w.clerk)?;
                 } else {
-                    g.revoke(GrantTarget::Scope(MAIN_SCOPE), g.grant_id(b"scope"))?;
+                    w.home.govern(|tx| {
+                        tx.revoke(
+                            GrantTarget::Scope(MAIN_SCOPE),
+                            worth_query_host::grant_named(b"scope"),
+                        )
+                    })?;
                 }
                 if !during {
                     w.server.begin_drain();

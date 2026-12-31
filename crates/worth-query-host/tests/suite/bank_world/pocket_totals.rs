@@ -9,7 +9,7 @@ use super::sub_accounts::reader_of;
 use crate::suite::bank_world::program::Memos;
 use crate::suite::bank_world::program::Pockets;
 use worth_query_decl::EntityRef;
-use worth_query_host::{Error, GrantTarget, Home, PinnedSnapshot, Session};
+use worth_query_host::{Error, GrantTarget, Home, PinnedSnapshot, Session, SnapshotRead};
 
 pub(super) fn opened() -> (Home<Bank>, Session<Bank>, EntityRef<Account>) {
     let home = home();
@@ -40,7 +40,10 @@ pub(super) fn pair(
     bucket: i64,
 ) -> (u64, i128) {
     let result = pin
-        .reduced::<ByPocket>(&Pockets::of(owner, (bucket,)))
+        .reduction::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(
+            owner,
+            (bucket,),
+        ))
         .unwrap();
     let worth_query_decl::Reduced::Complete(sum) = result else {
         panic!("missing pocket")
@@ -49,7 +52,7 @@ pub(super) fn pair(
 }
 fn stale(pin: &PinnedSnapshot<Bank>, owner: EntityRef<Account>) {
     assert!(
-        matches!(pin.reduced::<ByPocket>(&Pockets::of(owner,(7,))),Err(Error::SnapshotStale{commit}) if commit==pin.commit())
+        matches!(pin.reduction::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner,(7,))),Err(Error::SnapshotStale{commit}) if commit==pin.commit())
     );
 }
 
@@ -64,7 +67,7 @@ fn exact_signed_extremes_and_empty_groups() {
     let before = teller.pin().unwrap();
     // Two logical aliases share the physical ordered slot before both measures.
     let by_memo = before
-        .reduced::<super::program::ByMemo>(&Memos::of(owner, (0,)))
+        .reduction::<super::program::ByMemo>(&worth_query_decl::GroupRef::<Memos>::new(owner, (0,)))
         .unwrap();
     assert!(matches!(by_memo,worth_query_decl::Reduced::Complete(s) if s.total()==Some((4,0))));
     assert_eq!(pair(&before, owner, 0), (0, 0));
@@ -141,24 +144,24 @@ fn same_scope_is_not_the_same_owner_and_revocation_reaches_cached_pins() {
     assert_eq!(pair(&pin, owner, 7), (1, 4));
     let unavailable = |id: EntityRef<Account>| {
         assert!(matches!(
-            pin.reduced::<ByPocket>(&Pockets::of(id, (7,))),
+            pin.reduction::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(id, (7,))),
             Ok(worth_query_decl::Reduced::Undisclosed)
         ))
     };
     unavailable(other);
     unavailable(absent);
-    let governance = home.governance();
-    governance
-        .revoke(
+    home.govern(|tx| {
+        tx.revoke(
             GrantTarget::Entity(owner.id()),
-            governance.grant_id(b"reader@account"),
+            worth_query_host::grant_named(b"reader@account"),
         )
-        .unwrap();
+    })
+    .unwrap();
     unavailable(owner);
     super::super::fixture::grant(
         &home,
         ("restored", reader.principal()),
-        &[worth_query_host::Ability::Read],
+        &[worth_query_decl::Ability::Read],
         GrantTarget::Entity(owner.id()),
     );
     stale(&pin, owner);
@@ -186,17 +189,11 @@ fn merge_uses_both_field_winners_and_rewinds_invalidate_even_identical_heads() {
         pin
     };
     let merged = check(70);
-    teller
-        .history()
-        .undo(&teller.branch_head().unwrap())
-        .unwrap();
+    teller.undo(&teller.branch_head().unwrap()).unwrap();
     check(100);
     stale(&merged, owner);
     let tip = teller.pin_at(merged.commit()).unwrap();
-    teller
-        .history()
-        .redo(&teller.branch_head().unwrap())
-        .unwrap();
+    teller.redo(&teller.branch_head().unwrap()).unwrap();
     assert_eq!(check(70).commit(), merged.commit());
     stale(&tip, owner);
     stale(&merged, owner);
@@ -204,7 +201,8 @@ fn merge_uses_both_field_winners_and_rewinds_invalidate_even_identical_heads() {
 
 #[test]
 fn fast_forward_branch_removal_and_second_parent_selection_need_new_pins() {
-    use worth_query_host::{Ability, MAIN};
+    use worth_query_decl::Ability;
+    use worth_query_host::MAIN;
     let (home, teller, owner) = opened();
     let row = add(&teller, owner, 100);
     let branches = teller.branches();
@@ -272,30 +270,24 @@ fn release_discards_a_computed_total_on_rewind_or_revocation() {
     assert_eq!(pair(&pin, owner, 7), (1, 6));
     // First clock sample admits the read. The second acquires its release root.
     clock.arm(1, move || {
-        teller
-            .history()
-            .undo(&teller.branch_head().unwrap())
-            .unwrap();
-        teller
-            .history()
-            .redo(&teller.branch_head().unwrap())
-            .unwrap();
+        teller.undo(&teller.branch_head().unwrap()).unwrap();
+        teller.redo(&teller.branch_head().unwrap()).unwrap();
     });
     stale(&pin, owner);
     assert!(clock.ran());
     let pin = reader.pin().unwrap();
     assert_eq!(pair(&pin, owner, 7), (1, 6));
     clock.arm(1, move || {
-        let governance = home.governance();
-        governance
-            .revoke(
+        home.govern(|tx| {
+            tx.revoke(
                 GrantTarget::Entity(owner.id()),
-                governance.grant_id(b"observer@account"),
+                worth_query_host::grant_named(b"observer@account"),
             )
-            .unwrap();
+        })
+        .unwrap();
     });
     assert!(matches!(
-        pin.reduced::<ByPocket>(&Pockets::of(owner, (7,))),
+        pin.reduction::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner, (7,))),
         Ok(worth_query_decl::Reduced::Undisclosed)
     ));
     assert!(clock.ran());
@@ -310,7 +302,8 @@ fn checkpoint_and_uncheckpointed_tail_reopen_in_fresh_processes() {
         path::Path,
         process::{self, Command},
     };
-    use worth_query_host::{CursorKey, DirectoryMode, EntityId, HomeConfig};
+    use worth_query_decl::EntityId;
+    use worth_query_host::{CursorKey, DirectoryMode, HomeConfig};
     const WRITER: &str = "WORTH_POCKET_WRITER";
     const EDITOR: &str = "WORTH_POCKET_EDITOR";
     let open = |path: &Path, mode| {

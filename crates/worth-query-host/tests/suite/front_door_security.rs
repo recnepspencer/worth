@@ -3,11 +3,11 @@ mod operations;
 use operations::FrontDoorOp;
 use std::time::Duration;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::{
-    reveal_intent, Ability, Acted, BranchId, CommitId, EffectPosture, Error, Frame, Grant,
-    GrantTarget, Home, KmsScope, LocalKmsProvider, MemoSweepLimits, Pace, Rights, Run, RunKey,
-    Session, MAIN,
+    reveal_intent, Acted, BranchId, CommitId, EffectPosture, Error, Frame, Grant, GrantTarget,
+    Home, KmsScope, LocalKmsProvider, MemoSweepLimits, Pace, Run, RunKey, Session, SnapshotRead,
+    MAIN,
 };
 
 use super::fixture::{
@@ -36,7 +36,7 @@ fn world(deleted: bool) -> World {
         .session(principal(&home, "editor", &abilities))
         .unwrap();
     let ((part, vault), _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             let vault = Vault {
                 label: text("v"),
                 pin: None,
@@ -50,7 +50,7 @@ fn world(deleted: bool) -> World {
     let feature = editor.branches().create("feature").unwrap();
     editor.branches().switch(feature).unwrap();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(super::fixture::part("nut", 2, 2))
         })
         .and_then(Acted::executed)
@@ -58,7 +58,7 @@ fn world(deleted: bool) -> World {
     editor.branches().switch(MAIN).unwrap();
     if deleted {
         editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.delete(part)?;
                 w.delete(vault)
             })
@@ -142,7 +142,7 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
         FrontDoorOp::Subscribe => outcome(session.changes()),
         FrontDoorOp::Act => outcome(
             session
-                .act::<Edit, _>(Run::Fresh, part.id(), None, |w| w.set(part, Part::X, 9))
+                .act(Run::fresh(part, Edit {}), |w, _| w.set(part, Part::X, 9))
                 .and_then(Acted::executed),
         ),
         FrontDoorOp::Transition => outcome(home.with_program_transition(
@@ -150,26 +150,23 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
             MAIN,
             |w| w.set(part, Part::X, 9),
         )),
-        FrontDoorOp::KeyedRun => outcome(session.act::<Edit, _>(
-            Run::Keyed {
-                key: RunKey::unbounded([1; 32]),
-                request: [2; 32],
-            },
-            session.principal(),
-            None,
-            |w| w.set(part, Part::X, 9),
-        )),
+        FrontDoorOp::KeyedRun => outcome(
+            session.act(
+                Run::fresh(session.principal(), Edit {})
+                    .with_request_key(RunKey::unbounded([1; 32]).with_request([2; 32])),
+                |w, _| w.set(part, Part::X, 9),
+            ),
+        ),
         FrontDoorOp::HomeRows => {
-            outcome(session.record::<Unit>(&[worth_query_host::Value::text("mm")]))
+            outcome(session.record::<Unit>(&[worth_query_decl::Value::text("mm")]))
         }
-        FrontDoorOp::Governance => outcome(home.governance().register_principal(b"late")),
+        FrontDoorOp::Governance => outcome(
+            home.govern(|tx| tx.set_principal(b"late", true))
+                .map(|(answer, _)| answer),
+        ),
         FrontDoorOp::DelegatedGovernance => {
-            let never = session.governance().grant_id(b"court");
-            outcome(
-                session
-                    .governance()
-                    .revoke(GrantTarget::Branch(MAIN), never),
-            )
+            let never = worth_query_host::grant_named(b"court");
+            outcome(session.revoke(GrantTarget::Branch(MAIN), never))
         }
         FrontDoorOp::Compute => outcome(session.compute_job(
             super::fixture::budget(1_000, u64::MAX),
@@ -177,8 +174,8 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
         )),
         FrontDoorOp::Gesture => outcome(session.begin_gesture()),
         FrontDoorOp::Branches => outcome(session.branches().create("court")),
-        FrontDoorOp::History => outcome(session.history().undo(&world.head)),
-        FrontDoorOp::Blobs => outcome(session.blobs().writer()),
+        FrontDoorOp::History => outcome(session.undo(&world.head)),
+        FrontDoorOp::Blobs => outcome(session.blob_writer()),
         FrontDoorOp::Secrets => {
             let intent = reveal_intent(vault, Vault::PIN);
             let target = [GrantTarget::Entity(vault.id())];
@@ -187,11 +184,7 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
                 .unwrap();
             let keys = LocalKmsProvider::from_master_key([9; 32]);
             let kms = KmsScope::new("cad.vault").unwrap();
-            outcome(
-                session
-                    .secrets()
-                    .reveal(vault, Vault::PIN, &proof, &keys, &kms),
-            )
+            outcome(session.reveal(vault, Vault::PIN, &proof, &keys, &kms))
         }
         FrontDoorOp::CommitInfo => found(session.commit_info(*commit)),
         FrontDoorOp::CommitLog => found(session.commit_log(None, 64).map(|page| {
@@ -223,13 +216,11 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
                 Err(refusal) => refused(refusal),
             }
         }
-        FrontDoorOp::Effects => outcome(home.effects().due_effects(8)),
+        FrontDoorOp::Effects => outcome(home.due_effects(8)),
         FrontDoorOp::Schedules => outcome(home.tick_schedules(MAIN)),
-        FrontDoorOp::RetireKeyedRuns => {
-            outcome(home.storage().retire_keyed_runs(Duration::from_secs(60)))
-        }
+        FrontDoorOp::RetireKeyedRuns => outcome(home.retire_keyed_runs(Duration::from_secs(60))),
         FrontDoorOp::RetireMemos => {
-            outcome((home.storage()).retire_memos_within_budget(MemoSweepLimits::new(8, 8)))
+            outcome(home.retire_memos_within_budget(MemoSweepLimits::new(8, 8)))
         }
         FrontDoorOp::Reconcile => outcome(home.reconcile_branch(MAIN)),
     }
@@ -252,9 +243,9 @@ fn every_publishing_operation_refuses_a_principal_its_authority_does_not_admit()
     let world = world(false);
     let stranger = world
         .home
-        .governance()
-        .register_principal(b"stranger")
-        .unwrap();
+        .govern(|tx| tx.set_principal(b"stranger", true))
+        .unwrap()
+        .0;
     let stranger = world.home.session(stranger).unwrap();
     for &op in FrontDoorOp::ALL {
         if matches!(
@@ -286,19 +277,26 @@ fn every_view_filtered_operation_answers_a_hidden_row_as_an_absent_one() {
     // commits and history) and preview merging the feature into it, but
     // is denied the scope its rows live in.
     let readers = |world: &World| {
-        let governance = world.home.governance();
-        let stranger = governance.register_principal(b"stranger").unwrap();
-        let branch_reader = governance.register_principal(b"branch reader").unwrap();
+        let stranger = world
+            .home
+            .govern(|tx| tx.set_principal(b"stranger", true))
+            .unwrap()
+            .0;
+        let branch_reader = world
+            .home
+            .govern(|tx| tx.set_principal(b"branch reader", true))
+            .unwrap()
+            .0;
         let on_main = ("branch reader@main", branch_reader);
         let merges = [Ability::Read, Ability::Merge];
         grant(&world.home, on_main, &merges, GrantTarget::Branch(MAIN));
         let on_feature = ("branch reader@feature", branch_reader);
         let feature = GrantTarget::Branch(world.feature);
         grant(&world.home, on_feature, &[Ability::Read], feature);
-        let rows = governance.grant_id(b"branch reader denied rows");
+        let rows = worth_query_host::grant_named(b"branch reader denied rows");
         let read = Rights::of(&[Ability::Read]);
         let denied = Grant::deny(rows, branch_reader, read, GrantTarget::Scope(SCOPE));
-        governance.grant(&denied).unwrap();
+        world.home.govern(|tx| tx.grant(&denied)).unwrap();
         let branch_reader = world.home.session(branch_reader).unwrap();
         assert!(branch_reader.commit_info(world.commit).unwrap().is_some());
         [world.home.session(stranger).unwrap(), branch_reader]
@@ -355,7 +353,7 @@ fn the_trusted_fleet_surface_reports_reconciliation_and_holds_effects_back() {
         "a reconciled branch publishes nothing"
     );
     assert_eq!(watch.poll().unwrap(), (Vec::new(), 0));
-    let effects = world.home.effects();
+    let effects = &world.home;
     assert_eq!(effects.effect_posture().unwrap(), EffectPosture::Live);
     effects.set_effect_posture(EffectPosture::Inert).unwrap();
     assert_eq!(effects.effect_posture().unwrap(), EffectPosture::Inert);

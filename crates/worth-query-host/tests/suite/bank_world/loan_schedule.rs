@@ -1,43 +1,43 @@
 //! A repayment schedule's next instalment may be emitted later, even in a cycle.
 use crate::suite::fixture::{config, principal, OWNER};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthKey,
-    WorthProducer, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity, WorthKey,
+    WorthProducer, WorthQuery,
 };
-use worth_query_host::{Acted, ApprovalDigest, Home, RamDisk, RamMedia, Run, MAIN};
+use worth_query_host::{Acted, ApprovalDigest, Home, RamDisk, RamMedia, Run, SnapshotRead, MAIN};
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.loan")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.loan")]
 pub struct Loan {
     pub months: u64,
 }
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
-#[worth(key = "bank.payment", version = 1)]
+#[worth(name = "bank.payment", version = 1)]
 pub struct InstalmentKey {
     loan: EntityRef<Loan>,
     month: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="bank.instalment",emitted_key=InstalmentKey,disclosed_with=Loan,via=loan)]
+#[derive(WorthEntity)]
+#[worth(name="bank.instalment",emitted_key=InstalmentKey,disclosed_with=Loan,via=loan)]
 pub struct Instalment {
     pub loan: EntityRef<Loan>,
     pub month: u64,
     #[worth(link=Next)]
     pub next: EntityRef<Instalment>,
 }
-#[derive(WorthSchema)]
-#[worth(relation="bank.next",from=Instalment,to=Instalment,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="bank.next",from=Instalment,to=Instalment,max_out=1,on_delete=block)]
 pub struct Next;
 #[derive(WorthProducer)]
-#[worth(producer="bank.schedule", subject = Loan, output=u64, emits(Instalment), reads(Loan::MONTHS))]
+#[worth(name="bank.schedule", subject = Loan, output=u64, emits(Instalment), reads(Loan::MONTHS))]
 pub struct Schedule;
 #[derive(WorthAction)]
-#[worth(action = "bank.issue", writes(Loan))]
+#[worth(name = "bank.issue", writes(Loan))]
 pub struct Issue {}
 #[derive(WorthQuery)]
-#[worth(query="bank.payments",from=Instalment,public,order_by(month), limit = 1000)]
+#[worth(name="bank.payments",from=Instalment,public,order_by(month), limit = 1000)]
 pub struct Payments;
 worth_program! {
     pub struct Lending;
@@ -53,7 +53,7 @@ worth_program! {
 fn open(disk: &RamDisk, shuffled: bool) -> Home<Lending> {
     Home::<Lending>::builder(RamMedia::new(disk), config())
         .produce_rows::<Schedule>(move |reads, loan, rows| {
-            let months = reads.field(loan, Loan::MONTHS)?;
+            let months = reads.read_field(loan, Loan::MONTHS)?;
             let mut order: Vec<_> = (0..months).collect();
             if shuffled {
                 order.sort_by_key(|m| m.reverse_bits());
@@ -87,7 +87,7 @@ fn ring(months: u64, shuffled: bool) -> (ApprovalDigest, Vec<EntityRef<Instalmen
     let fork = branches.create("schedule").unwrap();
     branches.switch(fork).unwrap();
     let (loan, _) = session
-        .act::<Issue, _>(Run::Fresh, who, None, |d| d.insert(Loan { months }))
+        .act(Run::fresh(who, Issue {}), |d, _| d.insert(Loan { months }))
         .and_then(Acted::executed)
         .unwrap();
     let pin = session.pin().unwrap();
@@ -101,7 +101,7 @@ fn ring(months: u64, shuffled: bool) -> (ApprovalDigest, Vec<EntityRef<Instalmen
     assert_eq!(ids.len(), usize::try_from(months).unwrap());
     for (i, &id) in ids.iter().enumerate() {
         let next = ids[(i + 1) % ids.len()];
-        let row = pin.get(id).unwrap().unwrap();
+        let row = pin.get_row(id).unwrap().unwrap();
         assert_eq!((row.loan, row.month, row.next), (loan, i as u64, next));
         assert!(pin.edge::<Next>(id, next).unwrap());
         let reverse = pin.neighbors_in::<Next>(next, 2).unwrap();
@@ -128,7 +128,7 @@ fn a_recyclable_loan_cannot_supply_the_life_of_a_target() {
     let session = home.session(who).unwrap();
     let before = session.pin().unwrap().commit();
     let result = session
-        .act::<Issue, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Issue {}), |d, _| {
             d.insert_keyed(b"loan", Loan { months: 1 })
         })
         .and_then(Acted::executed);
@@ -156,7 +156,9 @@ fn unresolved_forward_target_refuses_the_whole_batch() {
     let session = home.session(who).unwrap();
     let before = session.pin().unwrap().commit();
     let error = session
-        .act::<Issue, _>(Run::Fresh, who, None, |d| d.insert(Loan { months: 2 }))
+        .act(Run::fresh(who, Issue {}), |d, _| {
+            d.insert(Loan { months: 2 })
+        })
         .and_then(Acted::executed)
         .err()
         .unwrap();
@@ -218,7 +220,9 @@ fn put_and_target_reject_another_live_loans_key_even_if_caught() {
         let session = home.session(who).unwrap();
         let issue = || {
             session
-                .act::<Issue, _>(Run::Fresh, who, None, |d| d.insert(Loan { months: 1 }))
+                .act(Run::fresh(who, Issue {}), |d, _| {
+                    d.insert(Loan { months: 1 })
+                })
                 .and_then(Acted::executed)
         };
         let (first, _) = issue().unwrap();

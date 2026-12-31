@@ -8,12 +8,13 @@ use worth_exec::{
 };
 use worth_home::{Home, HomeConfig};
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_host::{ChargedBytes, RamDisk, RamMedia, ScopeKey, MAIN};
+use worth_query_decl::ScopeKey;
+use worth_query_host::{ChargedBytes, RamDisk, RamMedia, MAIN};
 use worth_relational::{
     settle_unsealed, AspectDecl, DerivedDecl, DerivedOutput, EmittedEndpoint, LinkedInput,
     LinkedTarget, Observed, Reach, RelationDecl, Schema, UniqueDecl,
 };
-use worth_value::{GraphLaw, InlineBytes, Value, WorthBinaryValue};
+use worth_value::{GraphLaw, RawBytes, Value, WorthBinaryValue};
 
 const ROOT: TableId = TableId::new(1);
 const ITEM: TableId = TableId::new(2);
@@ -52,7 +53,7 @@ fn at(stop: &Stop, cut: Cut) {
 fn open(disk: &RamDisk, stop: &Stop) -> Home {
     let first = stop.clone();
     let last = stop.clone();
-    let key = |n: u64| InlineBytes::try_new(n.to_le_bytes()).unwrap();
+    let key = |n: u64| RawBytes::try_new(n.to_le_bytes()).unwrap();
     let writer = DerivedDecl::tracked(MADE, move |r, owner| {
         r.with_work(|_, work| Ok(work.charge(7, ChargedBytes::ZERO)?))?;
         let dense = r.get(owner, DENSE)?.as_deref() == Some(&[Value::Bool(true)][..]);

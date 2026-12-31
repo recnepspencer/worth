@@ -5,7 +5,8 @@
 
 use proptest::prelude::*;
 use worth_query_decl::{
-    decode_admitted, decode_evolved, encode_column, DecodeBudget, ValueError, WorthBinaryValue,
+    decode_admitted, encode_column, lowering::decode_evolved, DecodeBudget, ValueError,
+    WorthBinaryValue,
 };
 
 use super::evolved_layouts::{calibrated, reading, station_v2, v2, v3};
@@ -15,7 +16,7 @@ mod retyped {
 
     /// Version 2 as a build that gave `humidity` another type wrote it.
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-    #[worth(namespace = "acme.reading", version = 2)]
+    #[worth(name = "acme.reading", version = 2)]
     pub struct Reading {
         pub celsius: i32,
         #[worth(since = 2)]
@@ -23,7 +24,7 @@ mod retyped {
     }
 
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-    #[worth(namespace = "acme.station")]
+    #[worth(name = "acme.station")]
     pub struct Station {
         pub reading: Reading,
         pub history: Vec<Reading>,
@@ -36,7 +37,7 @@ mod v4 {
 
     /// A later build's layout, which a version-3 reader cannot know.
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-    #[worth(namespace = "acme.reading", version = 4)]
+    #[worth(name = "acme.reading", version = 4)]
     pub struct Reading {
         pub celsius: i32,
         #[worth(since = 2)]

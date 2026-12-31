@@ -1,6 +1,6 @@
 //! What one column decode may cost.
 
-use crate::InlineBytes;
+use crate::RawBytes;
 
 /// The work one [`decode_admitted`](super::decode_admitted) may do: how
 /// many input bytes it reads, how deeply [`ColumnReader::read`](super::ColumnReader::read)
@@ -26,7 +26,7 @@ impl DecodeBudget {
     /// The budget of a stored value: every byte
     /// [`encode_column`](super::encode_column) admits, 64 levels of nesting
     /// and 2^20 collection items.
-    pub const STORED: Self = Self::new(InlineBytes::MAXIMUM_LENGTH, 64, 1 << 20);
+    pub const STORED: Self = Self::new(RawBytes::MAXIMUM_LENGTH, 64, 1 << 20);
 
     pub const fn new(bytes: usize, depth: u16, items: u64) -> Self {
         Self {

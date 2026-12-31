@@ -2,22 +2,21 @@
 use super::super::fixture::{clock, principal, EDITOR, HOME};
 use std::collections::BTreeSet;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, SpatialBox, WorthAction, WorthManagedIndex,
-    WorthMultikeyIndex, WorthSchema,
+    worth_program, BranchAuthorization, IndexProbe, RebacPolicy, SpatialBox, Value, WorthAction,
+    WorthEntity, WorthManagedIndex, WorthMultikeyIndex,
 };
 use worth_query_host::{
-    Acted, CursorKey, Error, ExecutionRequestPolicy, Home, HomeConfig, IndexProbe, RamDisk,
-    RamMedia, Run, Value,
+    Acted, CursorKey, Error, ExecutionRequestPolicy, Home, HomeConfig, RamDisk, RamMedia, Run,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "records.book")]
+#[derive(WorthEntity)]
+#[worth(name = "records.book")]
 pub struct Book {
     pub label: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "records.entry",owned_by=Book,key=number)]
+#[derive(WorthEntity)]
+#[worth(name = "records.entry",owned_by=Book,key=number)]
 pub struct Entry {
     pub number: i64,
     pub end: i64,
@@ -39,12 +38,12 @@ fn entry(number: i64) -> Entry {
     }
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "records.link", from = Entry, to = Entry, on_delete = detach, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "records.link", from = Entry, to = Entry, on_delete = detach, cross_context)]
 pub struct Link;
 
 #[derive(WorthAction)]
-#[worth(action = "records.change", writes(Book, Entry, Link))]
+#[worth(name = "records.change", writes(Book, Entry, Link))]
 pub struct Change {}
 
 fn area(at: i32) -> SpatialBox<2> {
@@ -52,13 +51,13 @@ fn area(at: i32) -> SpatialBox<2> {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "records.area", on = Entry, spatial(area))]
+#[worth(name = "records.area", on = Entry, spatial(area))]
 pub struct ByArea;
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "records.tags", on = Entry, each(tags))]
+#[worth(name = "records.tags", on = Entry, each(tags))]
 pub struct ByTag;
 #[derive(WorthManagedIndex)]
-#[worth(index = "records.span", on = Entry, interval(number,end))]
+#[worth(name = "records.span", on = Entry, interval(number,end))]
 pub struct BySpan;
 
 worth_program! {
@@ -87,7 +86,7 @@ fn adjacency_sees_own_writes_in_both_directions_and_marks_omissions() {
     let actor = principal(&home, "writer", EDITOR);
     let editor = home.session(actor).unwrap();
     editor
-        .act::<Change, _>(Run::Fresh, actor, None, |d| {
+        .act(Run::fresh(actor, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             let root = d.insert_owned(book, entry(0))?;
             let leaf = d.insert_owned(book, entry(1))?;
@@ -128,15 +127,16 @@ fn adjacency_sees_own_writes_in_both_directions_and_marks_omissions() {
 #[test]
 fn predicates_use_prefix_membership_and_disclose_only_visible_hits() {
     use super::super::fixture::{grant, EDITED_ELSEWHERE};
+    use worth_query_decl::Ability;
     use worth_query_decl::Disclosed;
-    use worth_query_host::{Ability, GrantTarget};
+    use worth_query_host::GrantTarget;
     let home = open(&RamDisk::new());
     let actor = principal(&home, "writer", EDITOR);
     let writer = home.session(actor).unwrap();
     let hidden = EDITED_ELSEWHERE[0];
     grant(&home, ("other", actor), EDITOR, GrantTarget::Scope(hidden));
     let ((id, book), _) = writer
-        .act::<Change, _>(Run::Fresh, actor, None, |d| {
+        .act(Run::fresh(actor, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             let id = d.insert_owned(book, entry(2))?;
             let other = d.in_scope(hidden).insert(Book { label: 2 })?;
@@ -148,7 +148,7 @@ fn predicates_use_prefix_membership_and_disclose_only_visible_hits() {
     let reader = principal(&home, "reader", &[Ability::Read, Ability::Write]);
     home.session(reader)
         .unwrap()
-        .act::<Change, _>(Run::Fresh, reader, None, |d| {
+        .act(Run::fresh(reader, Change {}), |d, _| {
             let added = d.insert_owned(book, entry(3))?;
             d.set(added, Entry::AREA, area(2))?;
             d.set(id, Entry::END, 9)?;

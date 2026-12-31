@@ -7,12 +7,12 @@
 //! The same declarations over a field holding no evolving type assemble.
 
 use worth_query_decl::{
-    CompareOp, EntityDecl, Error, OrderDecl, ParamDecl, ProgramDecl, ProgramParts, QueryDecl,
-    SortDirection, WorthBinaryValue, WorthEntity, WorthSchema,
+    lowering::OrderDecl, lowering::ParamDecl, lowering::ProgramParts, lowering::QueryDecl,
+    Comparison, EntityDecl, Error, ProgramDecl, SortDirection, WorthBinaryValue, WorthEntity,
 };
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "acme.reading", version = 2)]
+#[worth(name = "acme.reading", version = 2)]
 pub struct Reading {
     pub celsius: i32,
     #[worth(since = 2)]
@@ -21,21 +21,21 @@ pub struct Reading {
 
 /// Holds an evolving type without evolving itself.
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "acme.station")]
+#[worth(name = "acme.station")]
 pub struct Station {
     pub reading: Reading,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "acme.sensor")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.sensor")]
 pub struct Sensor {
     pub rank: i64,
     pub reading: Reading,
     pub station: Option<Station>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "acme.twin")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.twin")]
 pub struct Twin {
     pub reading: Reading,
     pub baseline: Reading,
@@ -43,8 +43,8 @@ pub struct Twin {
     pub steady: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "acme.merged")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.merged")]
 pub struct Merged {
     #[worth(manual_when = "theirs != ours")]
     pub reading: Reading,
@@ -69,10 +69,10 @@ fn refused_as(parts: &ProgramParts, item: &str, reason: &str) {
 fn query_parameters_and_sort_keys_never_read_a_field_holding_an_evolving_type() {
     const EQ: QueryDecl = QueryDecl::new("acme.by_reading", "acme.sensor")
         .public()
-        .params(&[ParamDecl::new("reading", Sensor::READING, CompareOp::Eq)]);
+        .params(&[ParamDecl::new("reading", Sensor::READING, Comparison::Eq)]);
     const NE: QueryDecl = QueryDecl::new("acme.off_station", "acme.sensor")
         .public()
-        .params(&[ParamDecl::new("station", Sensor::STATION, CompareOp::Ne)]);
+        .params(&[ParamDecl::new("station", Sensor::STATION, Comparison::Ne)]);
     const BY_EQ: ProgramParts = ProgramParts::new().entities(SENSORS).queries(&[EQ]);
     const BY_NE: ProgramParts = ProgramParts::new().entities(SENSORS).queries(&[NE]);
     refused_as(&BY_EQ, "acme.by_reading", "holding an evolving type");
@@ -93,7 +93,7 @@ fn query_parameters_and_sort_keys_never_read_a_field_holding_an_evolving_type() 
     assert!(ProgramDecl::assemble("acme.program", 1, &BY_RANKED).is_ok());
     const RANK: QueryDecl = QueryDecl::new("acme.by_rank", "acme.sensor")
         .public()
-        .params(&[ParamDecl::new("rank", Sensor::RANK, CompareOp::Eq)]);
+        .params(&[ParamDecl::new("rank", Sensor::RANK, Comparison::Eq)]);
     const BY_RANK: ProgramParts = ProgramParts::new().entities(SENSORS).queries(&[RANK]);
     assert!(ProgramDecl::assemble("acme.program", 1, &BY_RANK).is_ok());
 }

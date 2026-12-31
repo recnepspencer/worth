@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, Acted, EntityId, GrantTarget, Home, RamDisk, Run, MAIN};
+use worth_query_decl::{Ability, EntityId, EntityRef};
+use worth_query_host::{Acted, GrantTarget, Home, RamDisk, Run, SnapshotRead, MAIN};
 
 use super::super::governed_home::{
     self, administrator, allow, enter, Edit, Gov, Item, SetClock, OPEN, SEALED, START,
@@ -50,7 +50,7 @@ impl World {
         );
         let session = home.session(admin).expect("a session opens");
         let ((sealed, open), _) = session
-            .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            .act(Run::fresh(session.principal(), Edit {}), |w, _| {
                 let sealed = w.in_scope(SEALED).insert(Item { amount: 7, cost: 1 })?;
                 let open = w.in_scope(OPEN).insert(Item { amount: 1, cost: 1 })?;
                 Ok((sealed, open))

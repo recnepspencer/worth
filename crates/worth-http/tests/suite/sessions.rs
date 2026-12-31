@@ -7,7 +7,8 @@ use std::{
     time::Duration,
 };
 use worth_http::*;
-use worth_query_host::{Pace, Timestamp};
+use worth_query_decl::Timestamp;
+use worth_query_host::Pace;
 
 const REVOKED: [u8; 8] = [0x82, 2, 1, 9, 0x88, 2, 0x0f, 0xa3];
 const REVOKED_EVENT: &[u8] = b"data: \"Revoked\"\n\n";
@@ -269,8 +270,7 @@ fn a_directory_key_over_its_bound_is_refused_even_when_registered() -> Test {
     let (w, _) = bank()?;
     for length in [256, 257] {
         w.home
-            .governance()
-            .register_principal(&vec![b'k'; length])?;
+            .govern(|tx| tx.set_principal(&vec![b'k'; length], true))?;
     }
     let mut r = w.server.reactor()?;
     for (name, answer) in [

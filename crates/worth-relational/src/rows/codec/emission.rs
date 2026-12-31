@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
-use worth_value::{InlineBytes, PersistentNameId, Value};
+use worth_value::{PersistentNameId, RawBytes, Value};
 
 use crate::rows::{cell, RowKey, StoredCell, SystemCluster, NO_ITEM, PRESENCE};
 use crate::Error;
@@ -22,24 +22,24 @@ pub fn source_record(child: EntityId) -> RowKey {
 // v2-guard: plain-data
 pub(crate) struct KeptMerge {
     /// The key whose name stayed.
-    pub(crate) keeper: InlineBytes,
+    pub(crate) keeper: RawBytes,
     /// Each absorbed key, with the name it stood for.
-    pub(crate) absorbed: BTreeMap<InlineBytes, PersistentNameId>,
+    pub(crate) absorbed: BTreeMap<RawBytes, PersistentNameId>,
 }
 
 impl KeptMerge {
     /// Whether a plan that keeps `keeper` and absorbs `absorbed` is this one.
-    pub(crate) fn states(&self, keeper: &InlineBytes, absorbed: &BTreeSet<InlineBytes>) -> bool {
+    pub(crate) fn states(&self, keeper: &RawBytes, absorbed: &BTreeSet<RawBytes>) -> bool {
         self.keeper == *keeper && self.absorbed.keys().eq(absorbed)
     }
 }
 
 /// The key a child is emitted under, and what its slot last settled.
 pub(crate) struct OwnershipRow {
-    pub(crate) key: InlineBytes,
+    pub(crate) key: RawBytes,
     pub(crate) settled: Option<KeptMerge>,
     /// Unbound requests, ordered by relation and opposite endpoint.
-    pub(crate) keyed: BTreeMap<(u32, EntityId), InlineBytes>,
+    pub(crate) keyed: BTreeMap<(u32, EntityId), RawBytes>,
 }
 
 impl OwnershipRow {
@@ -117,7 +117,7 @@ impl OwnershipRow {
         }
         if !self.keyed.is_empty() {
             fields.push(Value::UInt(worth_id::usize_to_u64(self.keyed.len())));
-            fields.push(Value::Bytes(InlineBytes::from_array(&[1])));
+            fields.push(Value::Bytes(RawBytes::from_array(&[1])));
             for ((kind, id), key) in self.keyed {
                 fields.extend([
                     Value::UInt(u64::from(kind)),

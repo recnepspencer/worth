@@ -1,10 +1,10 @@
 use worth_query_decl::{
     ChangedKey, RuleChanges, RuleDecl, Scope, ScopeRows, Violation, Watch, WorthInvariant,
-    WorthRule, WorthSchema,
+    WorthRule, WorthEntity,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "yard.crate")]
+#[derive(WorthEntity)]
+#[worth(name = "yard.crate")]
 pub struct Crate {
     pub load: u32,
 }

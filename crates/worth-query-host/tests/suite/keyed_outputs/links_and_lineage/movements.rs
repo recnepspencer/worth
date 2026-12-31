@@ -1,6 +1,7 @@
 use super::*;
 use crate::suite::fixture::SCOPE;
 use worth_query_host::BranchId;
+use worth_query_host::SnapshotRead;
 
 impl World {
     pub(super) fn fork(&self) -> BranchId {
@@ -10,7 +11,7 @@ impl World {
     }
     pub(super) fn price(&self, value: u64) {
         self.s
-            .act::<Ship, _>(Run::Fresh, self.s.principal(), None, |d| {
+            .act(Run::fresh(self.s.principal(), Ship {}), |d, _| {
                 d.set(self.order, Order::PRICE, value)
             })
             .and_then(Acted::executed)
@@ -18,7 +19,7 @@ impl World {
     }
     pub(super) fn reserve(&self, item: EntityRef<Package>) {
         self.s
-            .act::<Ship, _>(Run::Fresh, self.s.principal(), None, |d| {
+            .act(Run::fresh(self.s.principal(), Ship {}), |d, _| {
                 d.set(self.manifest, Manifest::ITEM, Some(item))?;
                 d.relate::<Reserved>(self.manifest, item)
             })
@@ -38,14 +39,16 @@ fn partition_follows_the_disclosure_owner_of_each_package() {
     let shown = s.pin().unwrap().partition::<Package>(SCOPE).unwrap();
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].id().unwrap(), packages(&s)[0]);
-    let g = w.home.governance();
-    g.grant(&Grant::deny(
-        g.grant_id(b"deny"),
-        who,
-        Rights::of(VIEWER),
-        GrantTarget::Entity(w.owner.id()),
-    ))
-    .unwrap();
+    w.home
+        .govern(|tx| {
+            tx.grant(&Grant::deny(
+                worth_query_host::grant_named(b"deny"),
+                who,
+                Rights::of(VIEWER),
+                GrantTarget::Entity(w.owner.id()),
+            ))
+        })
+        .unwrap();
     assert!(s
         .pin()
         .unwrap()
@@ -74,7 +77,7 @@ fn a_pick_of_only_the_reference_and_edge_finds_the_local_slot() {
 
 #[test]
 fn a_revived_birth_redirects_branch_references_to_the_retired_holder() {
-    use worth_query_host::{DisclosedField, Value};
+    use worth_query_decl::{lowering::DisclosedField, Value};
     let w = setup_empty();
     let b = w.fork();
     w.mode(1).unwrap();
@@ -129,9 +132,11 @@ fn restoring_a_modified_manifest_rewrites_its_reference_and_edge() {
     w.mode(2).unwrap();
     let local = packages(&w.s)[0];
     assert_ne!(source, local);
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| d.delete(w.manifest))
-        .and_then(Acted::executed)
-        .unwrap();
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
+        d.delete(w.manifest)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     let preview = w.s.branches().review(b).unwrap();
     let mut choices = preview.clone();
     assert!(!preview.conflicts().is_empty());
@@ -165,7 +170,7 @@ fn a_merge_preserves_the_split_between_the_original_and_merged_names() {
     let merged = packages(&w.s)[0];
     let lineage = w.s.pin().unwrap().lineage_of(merged).unwrap().unwrap();
     w.s.branches().switch(MAIN).unwrap();
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
         d.set(w.manifest, Manifest::REVISION, 1)
     })
     .and_then(Acted::executed)
@@ -193,7 +198,7 @@ fn adopting_a_gesture_keeps_the_intermediate_split() {
             .unwrap();
     let g = w.s.begin_gesture().unwrap();
     for mode in [2, 3] {
-        g.act::<Ship, _>(Run::Fresh, g.principal(), None, |d| {
+        g.act(Run::fresh(g.principal(), Ship {}), |d, _| {
             d.set(w.order, Order::MODE, mode)
         })
         .and_then(Acted::executed)
@@ -233,7 +238,7 @@ fn weak_edge(restore: bool) {
         w.mode(1).unwrap();
     }
     let id = packages(&w.s)[0];
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
         d.relate::<Note>(w.manifest, id)
     })
     .and_then(Acted::executed)
@@ -279,22 +284,24 @@ fn consecutive_splits_keep_the_other_side_and_both_grandchildren() {
 fn restoring_the_manifest_keeps_its_edge_until_the_package_returns() {
     let w = setup(&RamDisk::new());
     let id = packages(&w.s)[0];
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
         d.relate::<Reserved>(w.manifest, id)
     })
     .and_then(Acted::executed)
     .unwrap();
     let b = w.fork();
     w.price(51);
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
         d.set(w.manifest, Manifest::REVISION, 1)
     })
     .and_then(Acted::executed)
     .unwrap();
     w.s.branches().switch(MAIN).unwrap();
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| d.delete(w.manifest))
-        .and_then(Acted::executed)
-        .unwrap();
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
+        d.delete(w.manifest)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     w.mode(0).unwrap();
     assert!(packages(&w.s).is_empty());
     let preview = w.s.branches().review(b).unwrap();
@@ -328,7 +335,7 @@ fn a_gesture_can_restore_then_split_a_retired_package() {
     w.mode(0).unwrap();
     let g = w.s.begin_gesture().unwrap();
     for mode in [1, 2] {
-        g.act::<Ship, _>(Run::Fresh, g.principal(), None, |d| {
+        g.act(Run::fresh(g.principal(), Ship {}), |d, _| {
             d.set(w.order, Order::MODE, mode)
         })
         .and_then(Acted::executed)

@@ -18,7 +18,7 @@ use super::fixture::{
 
 fn parts(session: &worth_query_host::Session<Cad>, count: usize) -> Vec<EntityRef<Part>> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             (0..count)
                 .map(|i| w.insert(part(&format!("p{i}"), i as i64, 0)))
                 .collect::<Result<Vec<_>, _>>()
@@ -54,7 +54,7 @@ fn editing_one_of_two_hundred_entities_reuses_the_other_one_hundred_ninety_nine_
     let first = readings(&home, &editor.pin().unwrap(), &ids);
     assert!(first.iter().all(|(_, tag)| *tag == Memo::Produced));
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.set(ids[17], Part::X, 999)
         })
         .and_then(Acted::executed)
@@ -73,7 +73,11 @@ fn editing_one_of_two_hundred_entities_reuses_the_other_one_hundred_ninety_nine_
         .since(start)
         .unwrap();
     assert_eq!(
-        (delta.executions, delta.memo_hits, delta.footprint_skips),
+        (
+            delta.settlement.executions,
+            delta.memo_hits,
+            delta.settlement.footprint_skips
+        ),
         (1, 199, 199)
     );
     home.reset_producer_stats().unwrap();
@@ -104,7 +108,7 @@ fn an_answer_that_read_nothing_is_reused_only_for_an_equal_question() {
     };
     assert_eq!(constant(9), (9, Memo::Produced));
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.set(id, Part::X, 7)
         })
         .and_then(Acted::executed)
@@ -122,12 +126,14 @@ fn an_edit_outside_a_producers_read_set_reuses_its_table_reading() {
     };
     assert_eq!(count(&editor.pin().unwrap()).1, Memo::Produced);
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.insert(vault()))
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
+            w.insert(vault())
+        })
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(count(&editor.pin().unwrap()).1, Memo::Reused);
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.set(ids[0], Part::Y, 4)
         })
         .and_then(Acted::executed)
@@ -163,7 +169,7 @@ fn a_required_row_a_reader_may_not_see_is_not_found_and_an_optional_one_is_absen
     use super::posture_isolation::{drive_in, refile};
 
     let home = drive_home(|reads, doc| {
-        let seen = reads.get(*doc)?.map(|row| row.size);
+        let seen = reads.get_row(*doc)?.map(|row| row.size);
         let required = reads.row(*doc).map(|row| row.size);
         match seen {
             Some(size) => assert_eq!(required?, size),
@@ -192,7 +198,9 @@ fn a_recipe_that_reads_a_row_it_does_not_declare_refuses() {
     );
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let (stored, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.insert(vault()))
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
+            w.insert(vault())
+        })
         .and_then(Acted::executed)
         .unwrap();
     vaults.set(stored).unwrap();
@@ -243,15 +251,20 @@ fn deleted_while_revoked(at: usize) -> Option<Result<u64, Error>> {
     let count = |pin: &PinnedSnapshot<Cad>| pin.once::<PartCount>(Count::Exists(part));
     assert_eq!(count(&editor.pin().unwrap()).unwrap(), 1);
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(part))
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
+            w.delete(part)
+        })
         .and_then(Acted::executed)
         .unwrap();
     let pin = editor.pin().unwrap();
     clock.arm(at, move || {
-        let governance = home.governance();
-        governance
-            .revoke(GrantTarget::Scope(SCOPE), governance.grant_id(b"editor"))
-            .unwrap();
+        home.govern(|tx| {
+            tx.revoke(
+                GrantTarget::Scope(SCOPE),
+                worth_query_host::grant_named(b"editor"),
+            )
+        })
+        .unwrap();
     });
     let answer = count(&pin);
     clock.ran().then_some(answer)
@@ -307,11 +320,19 @@ fn operator_samples_isolate_readings_and_hidden_work_across_principals() {
         let exact = sample(Some(&key)).since(start).unwrap();
         let total = sample(None).since(all).unwrap();
         assert_eq!(
-            (exact.executions, exact.memo_hits, exact.memo_misses),
+            (
+                exact.settlement.executions,
+                exact.memo_hits,
+                exact.memo_misses
+            ),
             (1, 1, 1)
         );
         assert_eq!(
-            (total.executions, total.memo_hits, total.memo_misses),
+            (
+                total.settlement.executions,
+                total.memo_hits,
+                total.memo_misses
+            ),
             (2, 1, 2)
         );
         (exact, total)

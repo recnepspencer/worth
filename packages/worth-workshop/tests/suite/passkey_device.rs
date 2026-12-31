@@ -9,7 +9,7 @@ use aws_lc_rs::{
     signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_ASN1_SIGNING},
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use worth_query_host::InlineBytes;
+use worth_query_host::RawBytes;
 use worth_sso::PasskeyAssertion;
 
 pub const RP_ID: &str = "app.example.com";
@@ -155,10 +155,10 @@ impl Device {
         let signed = [&data[..], digest(&SHA256, &client_data_json).as_ref()].concat();
         let signature = self.sign(&signed)?;
         Ok(PasskeyAssertion {
-            credential_id: InlineBytes::try_new(self.id.clone())?,
-            authenticator_data: InlineBytes::try_new(data)?,
-            client_data_json: InlineBytes::try_new(client_data_json)?,
-            signature: InlineBytes::try_new(signature)?,
+            credential_id: RawBytes::try_new(self.id.clone())?,
+            authenticator_data: RawBytes::try_new(data)?,
+            client_data_json: RawBytes::try_new(client_data_json)?,
+            signature: RawBytes::try_new(signature)?,
         })
     }
 

@@ -1,7 +1,7 @@
 //! Domain sections are complete typed columns. The admitting host supplies
 //! the decoder for each allowed name, never the manifest publisher.
 use worth_query_decl::{BoundedString, WorthBinaryValue};
-use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes};
 
 use crate::Error;
 
@@ -10,10 +10,10 @@ const MAX_KEY: usize = 64;
 
 /// One signed domain declaration, keyed by lowercase dotted components.
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.plugin_section")]
+#[worth(name = "worth.jobs.plugin_section")]
 pub struct PluginSection {
     key: BoundedString<MAX_KEY>,
-    column: InlineBytes,
+    column: RawBytes,
 }
 
 /// The type a host accepts under one section key.
@@ -35,7 +35,7 @@ impl PluginSection {
     pub fn new<T: worth_value::WorthBinaryValue>(key: &str, value: &T) -> Result<Self, Error> {
         let section = Self {
             key: BoundedString::new(key).map_err(|_| Error::ManifestRefused)?,
-            column: InlineBytes::try_new(encode_column(value)?.into_vec())?,
+            column: RawBytes::try_new(encode_column(value)?.into_vec())?,
         };
         section.check()?;
         Ok(section)

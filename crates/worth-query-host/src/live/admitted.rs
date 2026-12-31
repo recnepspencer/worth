@@ -17,7 +17,7 @@ use std::sync::Arc;
 use worth_authz::RowOrder;
 use worth_exec::{CancellationSource, ChargedBytes, DensityAdaptive, Work};
 use worth_id::{usize_to_u64, EntityId};
-use worth_query_decl::{QueryDecl, QueryParam};
+use worth_query_decl::{lowering::QueryDecl, lowering::QueryParam};
 use worth_relational::{ReadView, WatchFootprint};
 
 use super::cursor::Moved;

@@ -7,7 +7,7 @@ use worth_query_host::{Home, JobContext, PinnedSnapshot};
 /// Saving needs a job. Callers cannot supply recipe code.
 fn asks(home: &Home<Jobs>, pin: &PinnedSnapshot<Jobs>, job: &JobContext<'_, Jobs>, task: EntityRef<Task>) {
     let _ = home.ask::<Price>(&task);
-    let _ = home.memo_writer().ask::<Price>(pin, &task);
+    let _ = home.memo_writer().persist_answer::<Price>(pin, &task);
     let _ = job.ask::<Price>(&task, |_, _| Ok(1));
 }
 

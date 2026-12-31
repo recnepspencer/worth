@@ -11,7 +11,7 @@ pub use delta::{PrincipalCutoff, RevocationDelta, SignedRevocationDelta};
 use crate::Error;
 use std::time::Duration;
 use worth_net::{ProjectionValue, Scalar, WorthFrame};
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 
 /// The longest an identity home goes between watermarks with nothing new
 /// to tell; a cache's `max_staleness` must exceed it.

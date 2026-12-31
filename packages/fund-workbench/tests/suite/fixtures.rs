@@ -1,18 +1,16 @@
 use fund_workbench::*;
 use std::num::NonZeroU64;
 use std::sync::Arc;
-use worth_query_decl::{EntityRef, Label, SpatialBox};
+use worth_query_decl::{Ability, EntityRef, Label, Rights, ScopeKey, SpatialBox, Timestamp};
 use worth_query_host::{
-    Ability, BirthKey, CursorKey, ExecutionBudget, FsMedia, Grant, GrantTarget, Home, HomeConfig,
-    HomeId, ManualClock, MemoBudget, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp,
-    MAIN,
+    BirthKey, CursorKey, ExecutionBudget, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId,
+    ManualClock, MemoBudget, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 pub(super) type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub(super) type User = Session<FundProgram>;
 
 pub(super) fn user(home: &Home<FundProgram>, name: &str, private: bool) -> Result<User> {
-    let g = home.governance();
-    let who = g.register_principal(name.as_bytes())?;
+    let who = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
     let mut abilities = vec![
         Ability::Read,
         Ability::Write,
@@ -30,12 +28,14 @@ pub(super) fn user(home: &Home<FundProgram>, name: &str, private: bool) -> Resul
         if label == "branch" {
             abilities.extend([Ability::Enter, Ability::Fork, Ability::Commit]);
         }
-        g.grant(&Grant::allow(
-            g.grant_id(format!("{name}-{label}").as_bytes()),
-            who,
-            Rights::of(&abilities),
-            target,
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(format!("{name}-{label}").as_bytes()),
+                who,
+                Rights::of(&abilities),
+                target,
+            ))
+        })?;
     }
     Ok(home.session(who)?)
 }
@@ -47,7 +47,7 @@ pub(super) struct Market {
     pub(super) book: EntityRef<Book>,
 }
 pub(super) fn market(s: &User) -> Result<Market> {
-    Ok(s.act::<OpenFund, _>(Run::Fresh, s.principal(), None, |d| {
+    Ok(s.act(Run::fresh(s.principal(), OpenFund {}), |d, _| {
         let fund = d.insert(Fund {
             name: Label::new("Capital")?,
         })?;
@@ -95,7 +95,7 @@ pub(super) fn dated_order(
     value_cents: i64,
     note: &str,
 ) -> Result<EntityRef<Trade>> {
-    Ok(s.act::<TradeOrder, _>(Run::Fresh, desk.id(), None, |d| {
+    Ok(s.act(Run::fresh(desk.id(), TradeOrder {}), |d, _| {
         let trade = d.insert(Trade {
             desk,
             rank: ticket,
@@ -120,7 +120,7 @@ pub(super) fn budget() -> ExecutionBudget {
 }
 
 pub(super) fn quote(s: &User, m: &Market) -> Result<EntityRef<DealerQuote>> {
-    Ok(s.act::<Allocate, _>(Run::Fresh, m.desk.id(), None, |d| {
+    Ok(s.act(Run::fresh(m.desk.id(), Allocate {}), |d, _| {
         d.insert(DealerQuote {
             desk: m.desk,
             currency: Label::new("EUR")?,
@@ -177,8 +177,7 @@ impl Drop for Disk {
 }
 
 pub(super) fn counterparty(home: &Home<FundProgram>, name: &str, m: &Market) -> Result<User> {
-    let g = home.governance();
-    let who = g.register_principal(name.as_bytes())?;
+    let who = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
     for (tag, target, rights) in [
         (
             "main",
@@ -196,19 +195,21 @@ pub(super) fn counterparty(home: &Home<FundProgram>, name: &str, m: &Market) -> 
             Rights::of(&[Ability::Read]),
         ),
     ] {
-        g.grant(&Grant::allow(
-            g.grant_id(format!("{name}-{tag}").as_bytes()),
-            who,
-            rights,
-            target,
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(format!("{name}-{tag}").as_bytes()),
+                who,
+                rights,
+                target,
+            ))
+        })?;
     }
     Ok(home.session(who)?)
 }
 
 pub(super) fn hedge(s: &User, m: &Market, number: u64) -> Result<EntityRef<Hedge>> {
     let target_lot = lot_name(s, number)?;
-    Ok(s.act::<BookHedge, _>(Run::Fresh, m.buyer.id(), None, |d| {
+    Ok(s.act(Run::fresh(m.buyer.id(), BookHedge {}), |d, _| {
         d.insert(
             NewHedge {
                 buyer: m.buyer,
@@ -234,7 +235,7 @@ pub(super) fn lot_name(s: &User, number: u64) -> Result<worth_query_decl::NamedR
 }
 
 pub(super) fn allocate(s: &User, t: EntityRef<Trade>, allocation: Allocation) -> Result {
-    s.act::<TradeOrder, _>(Run::Fresh, t.id(), None, |d| {
+    s.act(Run::fresh(t.id(), TradeOrder {}), |d, _| {
         d.set(t, Trade::ALLOCATION, allocation)
     })?
     .executed()?;
@@ -248,7 +249,8 @@ pub(super) fn reviewed(
     key: u8,
 ) -> Result<EntityRef<RiskSignoff>> {
     use worth_query_host::{
-        Accepted, Acted, DisplayFrame, DisplayQuestion, JobEnd, JobStanding, RunKey, Standing,
+        Accepted, Acted, DisplayFrame, DisplayQuestion, JobEnd, JobStanding, RunKey, SnapshotRead,
+        Standing,
     };
     let signoff = request_signoff(s, period)?;
     let mut screen = s.live_display()?;
@@ -284,7 +286,7 @@ pub(super) fn reviewed(
 }
 
 pub(super) fn swap(s: &User, m: &Market) -> Result<EntityRef<FxSwap>> {
-    Ok(s.act::<Swap, _>(Run::Fresh, m.desk.id(), None, |d| {
+    Ok(s.act(Run::fresh(m.desk.id(), Swap {}), |d, _| {
         d.insert(FxSwap {
             desk: m.desk,
             number: 7,
@@ -315,7 +317,7 @@ pub(super) fn diamond(
 ) -> Result<EntityRef<Portfolio>> {
     let leaf = s.pin()?.row(m.desk)?.desk;
     let ((root, l, r), _) = s
-        .act::<OpenFund, _>(Run::Fresh, m.fund.id(), None, |d| {
+        .act(Run::fresh(m.fund.id(), OpenFund {}), |d, _| {
             let mut node = |name, kind| {
                 d.insert(Desk {
                     kind,
@@ -331,7 +333,7 @@ pub(super) fn diamond(
             ))
         })?
         .executed()?;
-    Ok(s.act::<Allocate, _>(Run::Fresh, root.id(), None, |d| {
+    Ok(s.act(Run::fresh(root.id(), Allocate {}), |d, _| {
         for (a, b) in [(root, l), (root, r), (l, leaf), (r, leaf)] {
             d.relate::<Owns>(a, b)?;
         }
@@ -345,7 +347,7 @@ pub(super) fn diamond(
 
 pub(super) fn netting(s: &User, m: &Market) -> Result {
     let ((a, b, c), _) = s
-        .act::<Net, _>(Run::Fresh, m.fund.id(), None, |d| {
+        .act(Run::fresh(m.fund.id(), Net {}), |d, _| {
             let mut party = |name, grounded| {
                 d.insert(Clearinghouse {
                     fund: m.fund,
@@ -371,7 +373,7 @@ pub(super) fn netting(s: &User, m: &Market) -> Result {
     let cluster = pin.component_of::<NettingCluster>(a)?.ok_or("no cluster")?;
     assert!(pin.component_of::<NettingCluster>(b)? == Some(cluster));
     assert!(pin.component_of::<NettingCluster>(c)?.is_none());
-    assert_eq!(pin.produced::<Counterparties>(&cluster)?, Some(2));
+    assert_eq!(pin.output::<Counterparties>(&cluster)?, Some(2));
     Ok(())
 }
 

@@ -52,7 +52,7 @@ fn oversized_disclosed_row_falls_back_and_shipping_continues() -> Test {
     let session = w.home.session(w.author)?;
     let detail = BoundedString::new("s".repeat(16384))?;
     let (row, _) = session
-        .act::<Print, _>(Run::Fresh, w.author, None, |d| {
+        .act(Run::fresh(w.author, Print {}), |d, _| {
             d.in_scope(SCOPE);
             d.insert(Statement {
                 detail: detail.clone(),
@@ -101,14 +101,11 @@ fn reclaimed_upload_requires_reseed_on_reconnect() -> Test {
     let before = r.status()?.applied;
     drop(link);
     let author = w.home.session(w.author)?;
-    let mut upload = author.blobs().writer()?;
+    let mut upload = author.blob_writer()?;
     upload.push(b"temporary upload")?;
     let ticket = upload.commit()?;
-    author.blobs().abort_staged(ticket)?;
-    let swept = w
-        .home
-        .storage()
-        .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
+    author.abort_staged(ticket)?;
+    let swept = w.home.reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
     assert_eq!(swept.objects_removed, 1);
     let mut resumed = Link::new(&w, &server, &client, &r)?;
     resumed.sync(&r)?;
@@ -278,20 +275,23 @@ fn reopening_or_evicting_a_binding_loses_even_an_authentic_tip_receipt() -> Test
     let site = site(&w, &server, &client)?;
     let initialize = |disk: &RamDisk| -> Test<_> {
         let (home, _) = Home::<Bank>::builder(RamMedia::new(disk), config(&w)).open()?;
-        let g = home.governance();
-        let reader = g.register_principal(b"reader")?;
-        g.grant(&Grant::allow(
-            g.grant_id(b"enter"),
-            reader,
-            Rights::of(&[worth_query_host::Ability::Enter]),
-            worth_query_host::GrantTarget::Branch(worth_query_host::MAIN),
-        ))?;
-        g.grant(&Grant::allow(
-            g.grant_id(b"replicate"),
-            reader,
-            Rights::of(&[Operations::Replicate.ability()]),
-            site.target(HOME),
-        ))?;
+        let reader = home.govern(|tx| tx.set_principal(b"reader", true))?.0;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"enter"),
+                reader,
+                Rights::of(&[worth_query_decl::Ability::Enter]),
+                worth_query_host::GrantTarget::Branch(worth_query_host::MAIN),
+            ))
+        })?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"replicate"),
+                reader,
+                Rights::of(&[Operations::Replicate.ability()]),
+                site.target(HOME),
+            ))
+        })?;
         Ok((home, reader))
     };
     let disk = RamDisk::new();
@@ -335,7 +335,7 @@ fn reopening_or_evicting_a_binding_loses_even_an_authentic_tip_receipt() -> Test
     // A first-open source with one more write occupies the same LSN as
     // the recovered incarnation and issues an authentic, older-epoch token.
     let (twin, actor) = initialize(&RamDisk::new())?;
-    twin.governance().register_principal(b"extra")?;
+    twin.govern(|tx| tx.set_principal(b"extra", true))?;
     let (old, bytes) = twin
         .replica_source(site.clone())?
         .next(actor, &[])?

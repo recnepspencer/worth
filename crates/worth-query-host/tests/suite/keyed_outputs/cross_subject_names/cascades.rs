@@ -1,39 +1,40 @@
 //! Boxes are emitted too, and each emits its own parcels. A box that leaves
 //! its shelf takes them along, though no producer runs for it again.
 use super::*;
+use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity = "storage.box", disclosed_with=Warehouse, via=warehouse, local_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name = "storage.box", disclosed_with=Warehouse, via=warehouse, local_key=PlanKey)]
 pub struct Box {
     pub plan: BoundedString<16>,
 
     pub warehouse: worth_query_decl::EntityRef<Warehouse>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "storage.seal", disclosed_with=Warehouse, via=warehouse, local_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name = "storage.seal", disclosed_with=Warehouse, via=warehouse, local_key=PlanKey)]
 pub struct Seal {
     pub number: u64,
 
     pub warehouse: worth_query_decl::EntityRef<Warehouse>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "storage.sealed_by", from = Crate, to = Seal)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "storage.sealed_by", from = Crate, to = Seal)]
 pub struct SealedBy;
 
 /// Puts each entry of a shelf's plan into a box of its own.
 #[derive(WorthProducer)]
-#[worth(producer = "storage.stack", subject = Shelf, output = u64, emits(Box), reads(Shelf::PARCELS, Crate::KEY, Seal::NUMBER), outgoing(Holds, SealedBy))]
+#[worth(name = "storage.stack", subject = Shelf, output = u64, emits(Box), reads(Shelf::PARCELS, Crate::KEY, Seal::NUMBER), outgoing(Holds, SealedBy))]
 pub struct Stack;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.unpack", subject = Box, output = u64, emits(Parcel), reads(Box::PLAN))]
+#[worth(name = "storage.unpack", subject = Box, output = u64, emits(Parcel), reads(Box::PLAN))]
 pub struct Unpack;
 
 /// Seals a crate, one wave after the crate lands.
 #[derive(WorthProducer)]
-#[worth(producer = "storage.press", subject = Crate, output = u64, emits(Seal, SealedBy))]
+#[worth(name = "storage.press", subject = Crate, output = u64, emits(Seal, SealedBy))]
 pub struct Press;
 
 worth_program! {
@@ -53,7 +54,7 @@ fn shelf(home: &Home<Boxes>, plan: &str) -> (Session<Boxes>, EntityRef<Shelf>) {
     let who = principal(home, "keeper", OWNER);
     let s = home.session(who).unwrap();
     let (shelf, _) = s
-        .act::<Arrange, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Arrange {}), |d, _| {
             let warehouse = d.insert(Warehouse { revision: 0 })?;
             d.insert(Shelf {
                 warehouse,
@@ -74,17 +75,17 @@ fn open_boxes() -> Home<Boxes> {
             for held in r.outgoing::<Holds>(id)? {
                 sealed |= r.outgoing::<SealedBy>(held)?.into_iter().next().is_some();
             }
-            for (key, origin) in entries(r.field(id, Shelf::PARCELS)?.as_str(), sealed) {
+            for (key, origin) in entries(r.read_field(id, Shelf::PARCELS)?.as_str(), sealed) {
                 let plan = text(&format!("{key}{origin}"));
                 rows.put(PlanKey::word(&format!("{key}{origin}")), NewBox { plan })?;
             }
             Ok(0)
         })
         .produce_rows::<Unpack>(|r, id, rows| {
-            Ok(stow(rows, 0, r.field(id, Box::PLAN)?.as_str(), false)?)
+            Ok(stow(rows, 0, r.read_field(id, Box::PLAN)?.as_str(), false)?)
         })
         .produce_rows::<Pack>(|r, id, rows| {
-            let key = r.field(id, Shelf::CRATES)?;
+            let key = r.read_field(id, Shelf::CRATES)?;
             if !key.as_str().is_empty() {
                 let key = text(key.as_str());
                 let slot = rows.put(PlanKey::word("crate"), NewCrate { key })?;
@@ -118,7 +119,7 @@ fn held(s: &Session<Boxes>) -> Vec<(String, EntityName)> {
 }
 
 fn arrange(s: &Session<Boxes>, shelf: EntityRef<Shelf>, plan: &str, crates: &str) {
-    s.act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Arrange {}), |d, _| {
         d.set(shelf, Shelf::PARCELS, text(plan))?;
         d.set(shelf, Shelf::CRATES, text(crates))
     })

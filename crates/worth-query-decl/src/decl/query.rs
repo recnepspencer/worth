@@ -7,16 +7,14 @@ use worth_value::Value;
 use super::entity::{EntityDecl, WorthEntity};
 use crate::field::FieldType;
 use crate::filter::ExpressionFilter;
-use crate::{Error, FieldId, FieldRef};
+use crate::{row::FieldId, Error, FieldRef};
 
-/// How a parameter compares with its field: the one comparison authz
-/// decides over disclosed values.
-pub use worth_authz::Comparison as CompareOp;
+use worth_authz::Comparison;
 
 /// Query predicates operate on disclosed values only.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ParamOp {
-    Compare(CompareOp),
+    Compare(Comparison),
     /// The field equals one of the call's values, however many it gives.
     Member,
     Overlaps {
@@ -37,7 +35,7 @@ impl ParamDecl {
     pub const fn new<E: WorthEntity, T: FieldType, const I: u16>(
         name: &'static str,
         field: FieldRef<E, T, I>,
-        op: CompareOp,
+        op: Comparison,
     ) -> Self {
         Self {
             name,

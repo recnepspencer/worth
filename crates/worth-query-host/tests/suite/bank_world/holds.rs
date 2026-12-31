@@ -3,13 +3,13 @@ use super::program::{account, Account, ClearingHub, Customer, CLERK, TELLER};
 use crate::suite::fixture::{config, principal, text};
 use crate::suite::lean_vectors::{definition, numbers};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, FieldPolicy, ProducerDecl, ProgramDecl, ProgramScope, Read,
-    RebacPolicy, WorthAction, WorthProducer, WorthReads,
+    lowering::ProducerDecl, lowering::ProgramScope, worth_program, BranchAuthorization, Disclosed,
+    FieldPolicy, ProgramDecl, Read, RebacPolicy, WorthAction, WorthProducer, WorthReads,
 };
-use worth_query_host::{Acted, Disclosed, Home, RamDisk, RamMedia, Run};
+use worth_query_host::{Acted, Home, RamDisk, RamMedia, Run, SnapshotRead};
 
 #[derive(WorthAction)]
-#[worth(action = "bank.hold", writes(Account, Customer, ClearingHub))]
+#[worth(name = "bank.hold", writes(Account, Customer, ClearingHub))]
 pub struct Hold {}
 
 #[derive(WorthReads)]
@@ -17,7 +17,7 @@ pub struct Hold {}
 pub struct Credit;
 
 #[derive(WorthProducer)]
-#[worth(producer = "bank.remaining", subject = Account, output = i64, includes(Credit))]
+#[worth(name = "bank.remaining", subject = Account, output = i64, includes(Credit))]
 pub struct Remaining;
 
 worth_program! {
@@ -35,7 +35,7 @@ fn a_hold_settles_available_credit_beside_a_sealed_pin() {
         .produce::<Remaining>(|reads, id| {
             Ok(reads
                 .scoped::<Credit>()
-                .field(id, Account::AVAILABLE_CREDIT)?)
+                .read_field(id, Account::AVAILABLE_CREDIT)?)
         })
         .open()
         .unwrap()
@@ -44,7 +44,7 @@ fn a_hold_settles_available_credit_beside_a_sealed_pin() {
     let teller = home.session(who).unwrap();
     let clerk = home.session(principal(&home, "clerk", CLERK)).unwrap();
     let (id, _) = teller
-        .act::<Hold, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, Hold {}), |w, _| {
             let owner = w.insert(Customer { name: text("Ada") })?;
             let hub = w.insert(ClearingHub { code: text("CHX") })?;
             w.insert(account(owner, hub, "cash"))
@@ -53,13 +53,15 @@ fn a_hold_settles_available_credit_beside_a_sealed_pin() {
         .unwrap();
     let before = clerk.pin().unwrap();
     assert_eq!(before.view(id).unwrap().tax_id, Disclosed::Withheld);
-    assert_eq!(before.produced::<Remaining>(id).unwrap(), Some(400));
+    assert_eq!(before.output::<Remaining>(id).unwrap(), Some(400));
     teller
-        .act::<Hold, _>(Run::Fresh, who, None, |w| w.add(id, Account::BALANCE, 50))
+        .act(Run::fresh(who, Hold {}), |w, _| {
+            w.add(id, Account::BALANCE, 50)
+        })
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(
-        clerk.pin().unwrap().produced::<Remaining>(id).unwrap(),
+        clerk.pin().unwrap().output::<Remaining>(id).unwrap(),
         Some(350)
     );
 }
@@ -69,7 +71,7 @@ fn a_hold_settles_available_credit_beside_a_sealed_pin() {
 struct Tax;
 
 #[derive(WorthProducer)]
-#[worth(producer="bank.reporting", subject=Account, reads(Account::AVAILABLE_CREDIT), includes(Tax))]
+#[worth(name="bank.reporting", subject=Account, reads(Account::AVAILABLE_CREDIT), includes(Tax), output = u64)]
 struct Reporting;
 
 #[test]
@@ -87,10 +89,21 @@ fn release_vector_distinguishes_selected_siblings_sets_and_row_existence() {
         Loan::ENTITY,
         Instalment::ENTITY,
     ];
-    let parts = Holds::OWN.entities(ENTITIES).relations(&[Next::RELATION]);
+    let parts = worth_query_decl::lowering::ProgramParts {
+        entities: ENTITIES,
+        relations: &[Next::RELATION],
+        ..Holds::OWN
+    };
     let policy = |declarations: &'static [ProducerDecl]| {
         let name = declarations[0].name();
-        match ProgramDecl::assemble("bank.holds", 1, &parts.producers(declarations)) {
+        match ProgramDecl::assemble(
+            "bank.holds",
+            1,
+            &worth_query_decl::lowering::ProgramParts {
+                producers: declarations,
+                ..parts
+            },
+        ) {
             Ok(p) => match p.produced_policy(name).unwrap() {
                 FieldPolicy::Open => 0,
                 FieldPolicy::Sensitive => 1,
@@ -99,7 +112,7 @@ fn release_vector_distinguishes_selected_siblings_sets_and_row_existence() {
                 }
             },
             Err(e) => {
-                let reason = if name == Remaining::NAME {
+                let reason = if name == Remaining::PRODUCER.name() {
                     "a secret field"
                 } else {
                     "requires open inputs"

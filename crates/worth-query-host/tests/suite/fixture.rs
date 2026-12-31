@@ -5,23 +5,25 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
 
 use worth_query_decl::{
-    worth_program, BlobField, BoundedString, BranchAuthorization, ChangedKey, Counter, EntityRef,
-    InvariantScope, ProducerRefusal, Reads, RebacPolicy, Scope, ScopeRows, SecretField, SpatialBox,
-    Violation, WorthAction, WorthBinaryValue, WorthBranch, WorthInvariant, WorthManagedIndex,
-    WorthMultikeyIndex, WorthQuery, WorthRecord, WorthSchema, Writes, WritesField,
+    lowering::Reads, lowering::WritesField, worth_program, AuthChallengePolicy, BlobField,
+    BoundedString, BranchAuthorization, ChangedKey, Counter, EntityRef, InvariantScope,
+    ProducerRefusal, RebacPolicy, Scope, ScopeKey, ScopeRows, SecretField, SpatialBox, Timestamp,
+    Violation, WorthAction, WorthBinaryValue, WorthBranch, WorthEntity, WorthInvariant,
+    WorthManagedIndex, WorthMultikeyIndex, WorthQuery, WorthRecord, WorthRelation, Writes,
 };
 use worth_query_host::{
-    AuthChallengePolicy, AuthenticatedEvent, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator,
-    GrantTarget, Home, HomeConfig, HomeId, ManualClock, Media, RamDisk, RamMedia, ScopeKey,
-    Session, Timestamp,
+    AuthenticatedEvent, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator, GrantTarget, Home,
+    HomeConfig, HomeId, ManualClock, Media, RamDisk, RamMedia, Session,
 };
 
 mod counting;
+mod credentials;
 pub(crate) mod datums;
 pub(crate) mod directory;
 mod drive;
 mod grants;
 mod interlude;
+mod keys;
 mod live;
 mod memo;
 pub(crate) mod org;
@@ -34,6 +36,7 @@ pub use counting::{
     answered, audit_parts, cad, count_parts, counting_home, packed, screened, unpacked, Count,
     Counting, PartAudit, PartCount, Screening,
 };
+pub use credentials::{guarded_home, issuer};
 pub use drive::{
     drive_home, relay_size, seen_size, sized, Doc, Docs, Drive, DriveEdit, FiledIn, Folder,
     RelayedSize, SeenSize,
@@ -42,6 +45,7 @@ pub use grants::{
     entrant, grant, principal, rights_on, seeded, EDITED_ELSEWHERE, EDITOR, OWNER, VIEWER,
 };
 pub use interlude::Interlude;
+pub use keys::{Ordinal, PlanKey};
 pub use live::{Held, Seen};
 pub use memo::{observed, Memo};
 pub use parked_reads::{FailingReads, ParkedReads};
@@ -51,8 +55,8 @@ pub use plan::{
 };
 pub use refused_reads::RefusedReads;
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad.part", one_of(stage = [Drafted, Released]))]
+#[derive(WorthEntity)]
+#[worth(name = "cad.part", one_of(stage = [Drafted, Released]))]
 pub struct Part {
     pub name: BoundedString<64>,
     pub x: i64,
@@ -63,8 +67,8 @@ pub struct Part {
     pub revisions: Counter,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad.hole", owned_by = Part, key = slot)]
+#[derive(WorthEntity)]
+#[worth(name = "cad.hole", owned_by = Part, key = slot)]
 pub struct Hole {
     pub slot: u16,
     pub depth: i64,
@@ -72,13 +76,13 @@ pub struct Hole {
 
 /// A stored drawing; vault rows reference its bytes as a blob.
 #[derive(Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "cad.drawing")]
+#[worth(name = "cad.drawing")]
 pub struct Drawing {
     pub strokes: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad.vault")]
+#[derive(WorthEntity)]
+#[worth(name = "cad.vault")]
 pub struct Vault {
     pub label: BoundedString<32>,
     pub pin: Option<SecretField<BoundedString<32>>>,
@@ -87,8 +91,8 @@ pub struct Vault {
 }
 
 /// A placed region: its sensitive footprint and its tags.
-#[derive(WorthSchema)]
-#[worth(entity = "cad.region")]
+#[derive(WorthEntity)]
+#[worth(name = "cad.region")]
 pub struct Region {
     pub name: BoundedString<32>,
     #[worth(sensitive)]
@@ -97,22 +101,22 @@ pub struct Region {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "cad.regions_by_area", on = Region, spatial(area))]
+#[worth(name = "cad.regions_by_area", on = Region, spatial(area))]
 pub struct RegionsByArea;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "cad.regions_by_tag", on = Region, each(tags))]
+#[worth(name = "cad.regions_by_tag", on = Region, each(tags))]
 pub struct RegionsByTag;
 
 /// A part's stage: drafted or released, never both.
 #[derive(WorthRecord)]
-#[worth(record = "cad.part.drafted", aspect_of = Part)]
+#[worth(name = "cad.part.drafted", aspect_of = Part)]
 pub struct Drafted {
     pub by: BoundedString<16>,
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "cad.part.released", aspect_of = Part)]
+#[worth(name = "cad.part.released", aspect_of = Part)]
 pub struct Released {
     #[worth(sensitive)]
     pub lot: i64,
@@ -120,7 +124,7 @@ pub struct Released {
 
 /// A unit of measure every branch shares.
 #[derive(WorthRecord)]
-#[worth(record = "cad.unit", key(code))]
+#[worth(name = "cad.unit", key(code))]
 pub struct Unit {
     pub code: BoundedString<8>,
     pub per_metre: i64,
@@ -129,57 +133,57 @@ pub struct Unit {
 }
 
 /// A supplier every branch shares; an order keeps it alive.
-#[derive(WorthSchema)]
-#[worth(entity = "cad.supplier", scope = home)]
+#[derive(WorthEntity)]
+#[worth(name = "cad.supplier", scope = home)]
 pub struct Supplier {
     pub name: BoundedString<32>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad.order")]
+#[derive(WorthEntity)]
+#[worth(name = "cad.order")]
 pub struct Order {
     #[worth(weak_ref = "supplier of record on the order")]
     pub supplier: EntityRef<Supplier>,
 }
 
 /// A mount point that exists only while some part holds it.
-#[derive(WorthSchema)]
-#[worth(entity = "cad.mount")]
+#[derive(WorthEntity)]
+#[worth(name = "cad.mount")]
 pub struct Mount {
     pub label: BoundedString<16>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "cad.holds", from = Part, to = Mount, min_reachability = 1)]
+#[derive(WorthRelation)]
+#[worth(name = "cad.holds", from = Part, to = Mount, min_reachability = 1)]
 pub struct Holds;
 
-#[derive(WorthSchema)]
-#[worth(relation = "cad.attached", from = Part, to = Part, acyclic, no_self_edge)]
+#[derive(WorthRelation)]
+#[worth(name = "cad.attached", from = Part, to = Part, acyclic, no_self_edge)]
 pub struct Attached;
 
 #[derive(WorthQuery)]
-#[worth(query = "cad.parts_at_x", from = Part, ability = Read, order_by(y), limit = 2)]
+#[worth(name = "cad.parts_at_x", from = Part, ability = Read, order_by(y), limit = 2)]
 pub struct PartsAtX {
     pub x: i64,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "cad.parts_by_name", from = Part, public, order_by(name), limit = 2)]
+#[worth(name = "cad.parts_by_name", from = Part, public, order_by(name), limit = 2)]
 pub struct PartsByName;
 
 #[derive(WorthQuery)]
-#[worth(query = "cad.costly", from = Part, ability = ReadSensitive, order_by(name))]
+#[worth(name = "cad.costly", from = Part, ability = ReadSensitive, order_by(name))]
 pub struct Costly {
     #[worth(on = cost, cmp = ">=")]
     pub at_least: i64,
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "cad.parts_by_x", on = Part, ordered(x))]
+#[worth(name = "cad.parts_by_x", on = Part, ordered(x))]
 pub struct ByX;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "cad.part_notes", on = Part, bm25(notes))]
+#[worth(name = "cad.part_notes", on = Part, bm25(notes))]
 pub struct PartNotes;
 
 /// The holes of one part are at most 100 deep in total.
@@ -254,14 +258,14 @@ impl WorthInvariant for VaultCeiling {
 
 /// Retags a region: a pure action, so a gesture may run it.
 #[derive(WorthAction)]
-#[worth(action = "cad.retag", writes(Region))]
+#[worth(name = "cad.retag", writes(Region))]
 pub struct Retag {
     pub region: EntityRef<Region>,
 }
 
 /// Bills a part: an external effect behind a single-use step-up.
 #[derive(WorthAction)]
-#[worth(action = "cad.invoice", writes(Part), effect = external,
+#[worth(name = "cad.invoice", writes(Part), effect = external,
         fresh_auth(max_age_secs = 60, single_use))]
 pub struct Invoice {
     pub part: EntityRef<Part>,
@@ -271,7 +275,7 @@ pub struct Invoice {
 /// about the rows it writes rather than the action writing them.
 #[derive(WorthAction)]
 #[worth(
-    action = "cad.edit",
+    name = "cad.edit",
     writes(
         Part, Hole, Vault, Region, Mount, Supplier, Order, Drafted, Released, Unit, Attached, Holds
     )
@@ -279,14 +283,14 @@ pub struct Invoice {
 pub struct Edit {}
 
 #[derive(WorthAction)]
-#[worth(action = "cad.apply_batch", writes(Part), basis = reviewed)]
+#[worth(name = "cad.apply_batch", writes(Part), basis = reviewed)]
 pub struct ApplyBatch {}
 
 /// Retags a region, with a hand-written bound past its declaration: a
 /// write the derive would never have admitted compiles, and the run-time
 /// confinement behind the bound refuses it.
 #[derive(WorthAction)]
-#[worth(action = "cad.stray", writes(Region))]
+#[worth(name = "cad.stray", writes(Region))]
 pub struct Stray {}
 
 impl Reads<Part> for Stray {}
@@ -297,7 +301,7 @@ impl Writes<Supplier> for Stray {}
 
 /// The refusal of every test producer that may decline its question.
 #[derive(Clone, Debug, PartialEq, ProducerRefusal)]
-#[worth(namespace = "suite.turned_down")]
+#[worth(name = "suite.turned_down")]
 pub enum TurnedDown {
     #[worth(say = "turned down for reason {code}")]
     Because { code: u32 },
@@ -319,7 +323,7 @@ worth_program! {
     indexes: [ByX, PartNotes, RegionsByArea, RegionsByTag],
     rules: [DrillBudget, TwoVaultsPerScope, VaultCeiling],
     actions: [Edit, ApplyBatch, Retag, Stray, Invoice],
-    producers: [PartCount, PartAudit, Screening],
+    recipes: [PartCount, PartAudit, Screening],
     branches: [Release],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -391,64 +395,4 @@ pub fn editor_home() -> (Home<Cad>, Session<Cad>) {
     }
     let session = home.session(editor).expect("a session opens");
     (home, session)
-}
-
-/// Codes that authenticate any request, observed at the fixture's instant.
-pub struct Codes;
-
-impl FreshAuthenticator for Codes {
-    type Credential = u64;
-
-    fn authenticate(&self, _: FreshAuthRequest<'_>, nonce: &u64) -> Option<AuthenticatedEvent> {
-        Some(AuthenticatedEvent::new(
-            *nonce,
-            Timestamp::from_unix_micros(1_000_000),
-        ))
-    }
-}
-
-pub fn issuer() -> &'static FreshAuthIssuer<Codes> {
-    static ISSUER: OnceLock<FreshAuthIssuer<Codes>> = OnceLock::new();
-    ISSUER.get_or_init(|| FreshAuthIssuer::new(Codes))
-}
-
-/// A home whose reveals and protected actions need a fresh, single-use
-/// proof from [`issuer`].
-pub fn guarded_home() -> Home<Cad> {
-    let policy = AuthChallengePolicy::new(60_000_000)
-        .trusting(issuer())
-        .single_use();
-    open_on(RamMedia::new(&RamDisk::new()), config().fresh_auth(policy))
-}
-
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
-#[worth(key="fixture.ordinal",version=1,life=owner)]
-pub struct Ordinal(pub i64);
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
-#[worth(key="fixture.plankey",version=1,life=owner)]
-pub struct PlanKey {
-    pub group: u64,
-    pub index: u64,
-}
-
-impl PlanKey {
-    pub fn number(index: u64) -> Self {
-        Self { group: 0, index }
-    }
-    /// Test plans use short, case-sensitive identifiers. Assign an ordinal
-    /// to each word of the grammar, including its length.
-    pub fn word(word: &str) -> Self {
-        let ordinal = word.chars().fold(1u128, |prefix, c| {
-            assert!(c.is_ascii_graphic());
-            prefix
-                .checked_mul(96)
-                .unwrap()
-                .checked_add(u128::from(u32::from(c) - 32))
-                .unwrap()
-        });
-        Self {
-            group: u64::try_from(ordinal >> 64).unwrap() + 1,
-            index: u64::try_from(ordinal & u128::from(u64::MAX)).unwrap(),
-        }
-    }
 }

@@ -6,23 +6,24 @@
 //! scope cannot read the prior image available to changed-row checks.
 
 use worth_query_decl::{
-    ChangedKey, ChangedRow, EntityId, Error, FieldDecl, Follow, FollowPath, Prior, ProgramDecl,
-    ProgramParts, RelationDecl, Row, RuleDecl, Scope, ScopeKey, ScopeRows, StoredRow, Value,
-    Violation, WorthEntity, WorthInvariant, WorthRelation, WorthRow, WorthSchema,
+    lowering::ChangedRow, lowering::FieldDecl, lowering::ProgramParts, lowering::RelationDecl,
+    lowering::StoredRow, ChangedKey, EntityId, Error, Follow, FollowPath, Prior, ProgramDecl, Row,
+    RuleDecl, Scope, ScopeKey, ScopeRows, Value, Violation, WorthEntity, WorthInvariant,
+    WorthRelation, WorthRow,
 };
 
 use super::no_lookups;
 use super::relation_rules::{BlockedBy, Milestone, PartOf, Task};
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.project")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.project")]
 pub struct Project {
     pub archived: bool,
 }
 
 /// A milestone belongs to a project.
-#[derive(WorthSchema)]
-#[worth(relation = "plan.in_project", from = Milestone, to = Project)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.in_project", from = Milestone, to = Project)]
 pub struct InProject;
 
 /// Typed from milestones to projects, declared from tasks.
@@ -116,7 +117,11 @@ along!(
     "plan.path_twice",
     [TO_PROJECT.follow(), TO_PROJECT.follow()]
 );
-along!(6, "plan.first_hop_only", [Follow::targets::<PartOf>()]);
+along!(
+    6,
+    "plan.first_hop_only",
+    [worth_query_decl::FollowPath::targets::<PartOf>().follow()]
+);
 
 /// Reads how a task stood before the movement.
 pub struct ReadsBefore;

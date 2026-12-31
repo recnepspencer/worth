@@ -8,7 +8,7 @@ references and sequences. crates/worth-macros/src/codec.rs folds records.
 crates/worth-query-decl/src/program/structural.rs Closure::visit checks
 every imported member. crates/worth-value/src/codec/column.rs combines
 reference flags.
-crates/worth-query-host/tests/suite/stockroom.rs::descriptor_vectors_cover_imported_children
+crates/worth-query-host/tests/suite/stockroom/labels.rs::descriptor_vectors_cover_imported_children
 replays both vectors via FieldDecl and ProgramDecl. structural_stored_blob
 and structural_text_alias exercise the negative Rust type boundary.
 Mutants skip optional contents, record members, imported children or
@@ -23,7 +23,7 @@ column, and the complete address fits InlineBytes. Edits start consistent
 and have passed authorization. Incidences are for one relation and source.
 Rust witnesses: crates/worth-query-host/tests/suite/keyed_outputs/reference_keys.rs
 (layout_vector_matches_the_admitted_key_and_rejects_corruption, small_keys_are_distinct) and
-crates/worth-query-host/tests/suite/stock_movement.rs
+crates/worth-query-host/tests/suite/stock_movement/admission.rs
 (edit_vector_matches_source_field_and_both_directions_through_deletion).
 Unmodeled Rust paths: nested column codecs, access, batch resolution and persistence.
 -/

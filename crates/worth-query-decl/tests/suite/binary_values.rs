@@ -5,36 +5,37 @@
 use std::collections::BTreeMap;
 
 use worth_query_decl::{
-    decode_admitted, decode_atomic, encode_atomic, encode_column, encode_key, BoundedString,
-    DecodeBudget, Error, TypeFingerprint, ValueError, WorthBinaryValue,
+    decode_admitted, encode_column, lowering::decode_atomic, lowering::encode_atomic,
+    lowering::encode_key, lowering::TypeFingerprint, BoundedString, DecodeBudget, Error,
+    ValueError, WorthBinaryValue,
 };
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "acme.meters")]
+#[worth(name = "acme.meters")]
 pub struct Meters {
     pub value: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "acme.feet")]
+#[worth(name = "acme.feet")]
 pub struct Feet {
     pub value: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "acme.meters", version = 2)]
+#[worth(name = "acme.meters", version = 2)]
 pub struct MetersV2 {
     pub value: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "acme.meters")]
+#[worth(name = "acme.meters")]
 pub struct MetersRenamed {
     pub length: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "acme.shape")]
+#[worth(name = "acme.shape")]
 #[repr(u8)]
 pub enum Shape {
     Dot = 1,
@@ -43,7 +44,7 @@ pub enum Shape {
 }
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "acme.wide")]
+#[worth(name = "acme.wide")]
 #[repr(u16)]
 pub enum Wide {
     Low = 1,
@@ -51,21 +52,21 @@ pub enum Wide {
 }
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "acme.pair")]
+#[worth(name = "acme.pair")]
 pub struct Pair<T> {
     pub left: T,
     pub right: T,
 }
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "acme.inventory")]
+#[worth(name = "acme.inventory")]
 pub struct Inventory {
     pub counts: BTreeMap<u32, BoundedString<8>>,
     pub shape: Shape,
 }
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "acme.tagged")]
+#[worth(name = "acme.tagged")]
 pub struct Tagged {
     pub r#type: u32,
 }

@@ -6,9 +6,8 @@
 //! effect was ever sent; one that may enter it is told the effect closed.
 
 use worth_authz::Error::MissingRight;
-use worth_query_host::{
-    Ability, Acted, BranchId, EntityId, Error, Grant, GrantTarget, Home, Run, Session, MAIN,
-};
+use worth_query_decl::{Ability, EntityId};
+use worth_query_host::{Acted, BranchId, Error, Grant, GrantTarget, Home, Run, Session, MAIN};
 
 use super::effect_standing_races::{spine, Finishes};
 use super::effects_and_schedules::{intent, ops, ticket, Edit, Notify, Ops};
@@ -29,7 +28,7 @@ fn forked_twin(unsent: Option<u64>) -> (Home<Ops>, Session<Ops>, BranchId, u64) 
         Some(id) => id,
         None => {
             let (_, sent) = session
-                .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(1)))
+                .act(Run::fresh(row, Notify {}), |w, _| w.send_effect(intent(1)))
                 .and_then(Acted::executed)
                 .unwrap();
             sent.effects()[0]
@@ -49,7 +48,7 @@ fn decide(
     race: impl FnOnce(),
 ) -> (Result<(), Error>, u32) {
     let (mut race, mut runs) = (Some(race), 0);
-    let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+    let acted = session.act(Run::fresh(session.principal(), Edit {}), |w, _| {
         runs += 1;
         w.require_current_effect(id, origin)?;
         if let Some(race) = race.take() {
@@ -83,11 +82,13 @@ fn barred(refused: Result<(), Error>, who: EntityId, origin: BranchId) -> bool {
 
 /// A principal holding editor rights on `branch` alone.
 fn outsider(home: &Home<Ops>, branch: BranchId) -> EntityId {
-    let g = home.governance();
-    let who = g.register_principal(b"outsider").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"outsider", true))
+        .unwrap()
+        .0;
     let target = GrantTarget::Branch(branch);
-    let id = g.grant_id(b"outsider@intake");
-    g.grant(&Grant::allow(id, who, rights_on(target, EDITOR), target))
+    let id = worth_query_host::grant_named(b"outsider@intake");
+    home.govern(|tx| tx.grant(&Grant::allow(id, who, rights_on(target, EDITOR), target)))
         .unwrap();
     who
 }
@@ -104,7 +105,7 @@ fn a_live_effect_of_the_origin_passes_and_any_other_refuses_alike() {
     let unknown = BranchId::new(u64::MAX);
     let refused = decide(&session, (id, unknown), || {}).0;
     assert!(barred(refused, session.principal(), unknown));
-    home.effects().drive_effects(&Finishes, 1).unwrap();
+    home.drive_effects(&Finishes, 1).unwrap();
     assert_eq!(spine(decide(&session, (id, MAIN), || {}).0), closed(id));
 }
 
@@ -128,7 +129,7 @@ fn an_origin_the_actor_may_not_enter_refuses_as_an_unsent_effect() {
 fn a_settlement_mid_attempt_reruns_and_refuses() {
     let (home, session, _, id) = forked();
     let (refused, runs) = decide(&session, (id, MAIN), || {
-        home.effects().drive_effects(&Finishes, 1).unwrap();
+        home.drive_effects(&Finishes, 1).unwrap();
     });
     assert_eq!((spine(refused), runs), (closed(id), 2));
 }
@@ -137,9 +138,13 @@ fn a_settlement_mid_attempt_reruns_and_refuses() {
 fn revoking_entry_to_the_origin_mid_attempt_reruns_and_refuses() {
     let (home, session, intake, id) = forked();
     let (refused, runs) = decide(&session, (id, MAIN), || {
-        let g = home.governance();
-        g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"oncall@main"))
-            .unwrap();
+        home.govern(|tx| {
+            tx.revoke(
+                GrantTarget::Branch(MAIN),
+                worth_query_host::grant_named(b"oncall@main"),
+            )
+        })
+        .unwrap();
     });
     assert_eq!(runs, 2);
     assert!(barred(refused, session.principal(), MAIN));
@@ -152,19 +157,20 @@ fn deleting_the_origin_mid_attempt_reruns_and_refuses() {
     let (home, actor, who) = ops(&clock());
     let branch = home.fork_feature(&actor, "sending").unwrap();
     let target = GrantTarget::Branch(branch);
-    let g = home.governance();
-    g.grant(&Grant::allow(
-        g.grant_id(b"delete"),
-        who,
-        worth_query_host::Rights::of(&[worth_query_host::Ability::Delete]),
-        target,
-    ))
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"delete"),
+            who,
+            worth_query_decl::Rights::of(&[worth_query_decl::Ability::Delete]),
+            target,
+        ))
+    })
     .unwrap();
     let sender = home.session(who).unwrap();
     sender.branches().switch(branch).unwrap();
     let row = ticket(&sender);
     let (_, receipt) = sender
-        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(1)))
+        .act(Run::fresh(row, Notify {}), |w, _| w.send_effect(intent(1)))
         .and_then(Acted::executed)
         .unwrap();
     let id = receipt.effects()[0];
@@ -184,7 +190,7 @@ fn undoing_the_emitting_commit_mid_attempt_reruns_and_refuses() {
     let (home, sender, who) = ops(&clock());
     let row = ticket(&sender);
     let (_, receipt) = sender
-        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| {
+        .act(Run::fresh(row, Notify {}), |w, _| {
             w.set(row, super::effects_and_schedules::Ticket::SENT, 1)?;
             w.send_effect(intent(1))
         })
@@ -195,10 +201,7 @@ fn undoing_the_emitting_commit_mid_attempt_reruns_and_refuses() {
     let actor = home.session(who).unwrap();
     actor.branches().switch(intake).unwrap();
     let (refused, runs) = decide(&actor, (id, MAIN), || {
-        sender
-            .history()
-            .undo(&sender.branch_head().unwrap())
-            .unwrap();
+        sender.undo(&sender.branch_head().unwrap()).unwrap();
     });
     assert_eq!((spine(refused), runs), (closed(id), 2));
 }

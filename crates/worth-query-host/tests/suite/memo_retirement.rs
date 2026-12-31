@@ -6,14 +6,14 @@
 use std::sync::{Arc, Mutex};
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Entity, EntityRef, NoRefusal, Producer, Query,
-    RebacPolicy, Uses, WorthAction, WorthBinaryValue, WorthProducer, WorthProgram, WorthProjection,
-    WorthQuery, WorthQuestion, WorthRecipe, WorthSchema,
+    lowering::Uses, worth_program, BranchAuthorization, Declares, Entity, EntityId, EntityRef,
+    NoRefusal, Producer, Query, RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity,
+    WorthProgram, WorthProjection, WorthQuery, WorthRecipe,
 };
 use worth_query_host::{
-    Acted, BranchId, Confined, Demanded, EntityId, Error, Home, HomeBuilder, HomeConfig,
-    InlineBytes, Media, MemoBudget, MemoRetirement, MemoSweepLimits, PinnedSnapshot, RamDisk,
-    RamMedia, Run, Session, MAIN,
+    Acted, BranchId, Confined, Demanded, Error, Home, HomeBuilder, HomeConfig, Media, MemoBudget,
+    MemoRetirement, MemoSweepLimits, PinnedSnapshot, RamDisk, RamMedia, RawBytes, Run, Session,
+    SnapshotRead, MAIN,
 };
 
 use super::fixture::{answered, config, packed, principal, unpacked, OWNER};
@@ -27,52 +27,50 @@ mod open_readers;
 mod overlapping_steps;
 mod stopped_children;
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "press.plate")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "press.plate")]
 pub struct Plate {
     pub size: i64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "press.cut", writes(Plate))]
+#[worth(name = "press.cut", writes(Plate))]
 pub struct Cut {}
 
 #[derive(WorthQuery)]
-#[worth(query = "press.sized", from = Plate, public, select(size))]
+#[worth(name = "press.sized", from = Plate, public, select(size))]
 pub struct Sized {
     #[worth(on = size, cmp = "in")]
     pub sizes: Vec<i64>,
 }
 
 /// Long enough that every output spills to a blob.
-type Sheet = InlineBytes;
+type Sheet = RawBytes;
 
 /// The sheet of a plate, or one of a given size that reads no plate.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "press.rendering")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "press.rendering")]
 #[repr(u8)]
 pub enum Rendering {
     Of(EntityRef<Plate>) = 1,
     Blank(i64) = 2,
 }
 
-impl WorthQuestion for Rendering {}
-
-#[derive(WorthProducer)]
-#[worth(producer = "press.render", evaluation = fresh, question = Rendering, output = Sheet, reads(Plate::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "press.render", question = Rendering, output = Sheet, reads(Plate::SIZE))]
 pub struct Render;
 
-#[derive(WorthProducer)]
-#[worth(producer = "press.render", version = 2, evaluation = fresh, question = Rendering, output = Sheet, reads(Plate::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "press.render", version = 2, question = Rendering, output = Sheet, reads(Plate::SIZE))]
 pub struct RevisedRender;
 
-#[derive(WorthProducer)]
-#[worth(producer = "press.weigh", evaluation = fresh, question = EntityRef<Plate>, output = i64, reads(Plate::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "press.weigh", question = EntityRef<Plate>, output = i64, reads(Plate::SIZE))]
 pub struct Weigh;
 
 /// What a quote adds up.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "press.quoting")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "press.quoting")]
 #[repr(u8)]
 pub enum Quoting {
     /// The measure of a sheet, and how many plates have a size below this.
@@ -82,23 +80,21 @@ pub enum Quoting {
     /// This number, read from nothing.
     Fixed(i64) = 3,
     /// What this packed quote is.
-    Through(InlineBytes) = 4,
+    Through(RawBytes) = 4,
 }
 
-impl WorthQuestion for Quoting {}
-
 /// Measures the rendered sheet, so its memo depends on the render's.
-#[derive(WorthProducer)]
-#[worth(producer = "press.quote", evaluation = fresh, question = Quoting, output = i64, reads(Plate::SIZE), uses(Quote, Render))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "press.quote", question = Quoting, output = i64, reads(Plate::SIZE), uses(Quote, Render))]
 pub struct Quote;
 
-#[derive(WorthProducer)]
-#[worth(producer = "press.quote", evaluation = fresh, question = Quoting, output = i64, reads(Plate::SIZE), uses(RevisedQuote, RevisedRender))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "press.quote", question = Quoting, output = i64, reads(Plate::SIZE), uses(RevisedQuote, RevisedRender))]
 pub struct RevisedQuote;
 
 /// The plates to total.
 #[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "press.plates")]
+#[worth(name = "press.plates")]
 #[repr(u8)]
 pub enum Plates {
     /// Every one from this size up to that, each read by itself.
@@ -108,40 +104,28 @@ pub enum Plates {
 }
 
 /// The sizes of some plates, added up and shown as the size of another.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "press.totalling")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(subject = shown_on, name = "press.totalling")]
 pub struct Totalling {
     shown_on: EntityRef<Plate>,
     of: Plates,
 }
 
-impl WorthQuestion for Totalling {
-    fn about(&self) -> Option<EntityId> {
-        Some(self.shown_on.id())
-    }
-}
-
-#[derive(WorthProducer)]
-#[worth(producer = "press.total", evaluation = fresh, question = Totalling, publishes = Plate::SIZE, output = i64, reads(Plate::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "press.total", question = Totalling, publishes = Plate::SIZE, output = i64, reads(Plate::SIZE))]
 pub struct Total;
 
 /// A sheet engraved from one plate and shown as the size of another.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "press.engraving")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(subject = shown_on, name = "press.engraving")]
 pub struct Engraving {
     shown_on: EntityRef<Plate>,
     from: EntityRef<Plate>,
     nth: u8,
 }
 
-impl WorthQuestion for Engraving {
-    fn about(&self) -> Option<EntityId> {
-        Some(self.shown_on.id())
-    }
-}
-
-#[derive(WorthProducer)]
-#[worth(producer = "press.engrave", evaluation = fresh, question = Engraving, publishes = Plate::SIZE, output = Sheet, reads(Plate::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "press.engrave", question = Engraving, publishes = Plate::SIZE, output = Sheet, reads(Plate::SIZE))]
 pub struct Engrave;
 
 /// What a quote makes of a rendered sheet.
@@ -166,7 +150,7 @@ macro_rules! press {
             pub struct $program;
             name: "press.floor", version: $version,
             entities: [Plate], actions: [Cut], queries: [Sized],
-            producers: [$render, Weigh, $quote, Total, Engrave],
+            recipes: [$render, $quote, Weigh, Total, Engrave],
             authorization: BranchAuthorization::all_from(RebacPolicy::new()),
         }
 
@@ -185,7 +169,7 @@ macro_rules! press {
                 .recipe::<Engrave>(|c, asked| {
                     let size = c.row(asked.from)?.size as u8;
                     let bytes = vec![size + asked.nth; 256 << 10];
-                    Ok(InlineBytes::try_new(bytes).map_err(Error::from)?)
+                    Ok(RawBytes::try_new(bytes).map_err(Error::from)?)
                 })
             }
         }
@@ -280,14 +264,16 @@ fn session<P: WorthProgram>(home: &Home<P>) -> Session<P> {
 fn cut<P, T>(
     session: &Session<P>,
     branch: BranchId,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, P, Cut>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, P, Cut>) -> Result<T, Error>,
 ) -> T
 where
     P: Declares<worth_query_decl::Action, Cut>,
 {
     session.branches().switch(branch).unwrap();
     let done = session
-        .act::<Cut, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Cut {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed);
     session.branches().switch(MAIN).unwrap();
     done.unwrap().0
@@ -306,7 +292,7 @@ fn retire<P: worth_query_decl::WorthProgram>(
     home: &Home<P>,
     limits: MemoSweepLimits,
 ) -> MemoRetirement {
-    home.storage().retire_memos_within_budget(limits).unwrap()
+    home.retire_memos_within_budget(limits).unwrap()
 }
 
 fn step(rows_examined: usize, rows_retired: usize) -> MemoRetirement {
@@ -327,7 +313,10 @@ impl Ran {
     }
 
     fn open_on<P: Floor>(&self, media: impl Media + 'static, config: HomeConfig) -> Home<P> {
-        let config = config.with_max_commit_bytes(64 << 20);
+        let config = config.storage(worth_query_host::StoragePolicy {
+            max_commit_bytes: 64 << 20,
+            ..Default::default()
+        });
         let home = P::installed(Home::<P>::builder(media, config), self);
         home.open().unwrap().0
     }
@@ -382,34 +371,6 @@ fn sizes<P: Declares<Entity, Plate>>(session: &Session<P>, plates: &[Id]) -> Vec
 
 const NONE: [i64; 0] = [];
 
-#[test]
-fn memos_of_a_superseded_program_version_retire_and_the_installed_versions_stay_warm() {
-    let disk = RamDisk::new();
-    let ran = Ran::default();
-    let home: Home<Press> = ran.open(&disk, config());
-    let presser = session(&home);
-    let ids = plates(&presser, 4);
-    persist(&home, &presser.pin().unwrap(), &ids);
-    drop(presser);
-
-    let home: Home<NextPress> = ran.cold(&disk, home);
-    let presser = session(&home);
-    let head = presser.pin().unwrap().commit();
-    ran.take();
-    persist(&home, &presser.pin().unwrap(), &ids[..2]);
-    assert_eq!(ran.take(), [0, 1], "another version's memos answer nothing");
-    assert_eq!(retire(&home, WHOLE), step(6, 4));
-    assert_eq!(retire(&home, WHOLE), step(2, 0));
-    drop(presser);
-
-    let home: Home<NextPress> = ran.cold(&disk, home);
-    let presser = session(&home);
-    let pin = presser.pin().unwrap();
-    assert_eq!(retire(&home, WHOLE), step(2, 0), "retired rows stay gone");
-    assert_eq!(weights(&pin, &ids), [0, 1, 2, 3]);
-    assert_eq!(ran.take(), [2, 3]);
-    assert_eq!(pin.commit(), head);
-    assert_eq!(sizes(&presser, &ids), [0, 1, 2, 3]);
-}
 mod causes;
 mod layout;
+mod supersession;

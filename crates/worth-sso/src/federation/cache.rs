@@ -17,7 +17,7 @@ use std::{
     time::Duration,
 };
 use worth_http::{AuthenticatedCaller, CredentialStanding};
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 
 /// How stale an App Home's revocations may grow before it refuses every
 /// token: from the instant the newest delta it verified was issued.

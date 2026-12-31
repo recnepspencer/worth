@@ -3,6 +3,7 @@
 //! indexes in the revision that moved the summary, on every movement.
 
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn placed_volumes_and_readiness_settle_with_the_summary_they_follow() {
@@ -21,10 +22,7 @@ fn placed_volumes_and_readiness_settle_with_the_summary_they_follow() {
     .unwrap();
     // An unsolved definition has no summary, so its occurrence no volume.
     assert_eq!(meeting(&s, 0.0, 500.0), [1]);
-    assert_eq!(
-        s.pin().unwrap().produced::<Place>(first).unwrap(),
-        Some(true)
-    );
+    assert_eq!(s.pin().unwrap().output::<Place>(first).unwrap(), Some(true));
 
     // The first summary of a definition reaches the occurrence already there.
     resize(&s, plate, Some(1)).unwrap();
@@ -86,7 +84,7 @@ fn a_reader_of_a_summary_never_judges_the_one_being_replaced() {
         Ok((bolt, sheet))
     })
     .unwrap();
-    let drawn = |s: &Session<Fleet>| s.pin().unwrap().produced::<Draw>(sheet).unwrap();
+    let drawn = |s: &Session<Fleet>| s.pin().unwrap().output::<Draw>(sheet).unwrap();
     let redraw = |s: &Session<Fleet>, size, ready| {
         edit(s, |w| {
             w.set(sheet, Sheet::READY, ready)?;
@@ -101,7 +99,7 @@ fn a_reader_of_a_summary_never_judges_the_one_being_replaced() {
     }
     // Where either end of the chain fails, none of it moves.
     let before = s.pin().unwrap().commit();
-    for (size, author) in [(0, Solve::NAME), (1, Draw::NAME)] {
+    for (size, author) in [(0, Solve::PRODUCER.name()), (1, Draw::PRODUCER.name())] {
         let refused = resize(&s, bolt, Some(size)).unwrap_err();
         assert!(
             matches!(&refused, Error::ProducerRefused(refused) if refused.producer() == author),

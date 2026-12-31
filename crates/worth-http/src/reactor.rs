@@ -15,8 +15,8 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use worth_query_decl::WorthProgram;
-use worth_query_host::{DeliveryCursor, Timestamp};
+use worth_query_decl::{Timestamp, WorthProgram};
+use worth_query_host::DeliveryCursor;
 
 const SCRATCH: usize = 16384;
 

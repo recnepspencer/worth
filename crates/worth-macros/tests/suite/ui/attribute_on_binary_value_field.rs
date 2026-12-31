@@ -1,5 +1,5 @@
 #[derive(worth_macros::WorthBinaryValue)]
-#[worth(namespace = "acme.point")]
+#[worth(name = "acme.point")]
 pub struct Point {
     #[worth(sensitive)]
     pub x: u32,

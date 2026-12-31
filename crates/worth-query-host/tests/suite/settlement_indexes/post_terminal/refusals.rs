@@ -85,7 +85,7 @@ fn walk_caps(
     if let Some(piece) = r.probe_first::<PieceStarts>(track, &next)? {
         for cap in r.outgoing::<Capped>(piece)? {
             assert_eq!(r.incoming::<Capped>(cap)?, [piece]);
-            times.push(r.field(cap, Cap::TIME)?);
+            times.push(r.read_field(cap, Cap::TIME)?);
         }
         assert_eq!(r.output::<Seal>(piece)?, Some(times.len() as u64));
     }
@@ -114,13 +114,13 @@ fn links_and_outputs_follow_the_same_stage_order_as_probes() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="loop.forward", subject = Piece, output=u64, emits(Cap))]
+#[worth(name="loop.forward", subject = Piece, output=u64, emits(Cap))]
 pub struct Forward;
 #[derive(WorthProducer)]
-#[worth(producer="loop.back", subject = Cap, output=u64, emits(Piece), reads(Cap::TIME))]
+#[worth(name="loop.back", subject = Cap, output=u64, emits(Piece), reads(Cap::TIME))]
 pub struct Back;
 #[derive(WorthAction)]
-#[worth(action = "loop.edit", writes(Track))]
+#[worth(name = "loop.edit", writes(Track))]
 pub struct Reshape {}
 worth_program! {
     pub struct Loop;

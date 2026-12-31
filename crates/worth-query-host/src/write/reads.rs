@@ -10,8 +10,8 @@
 use worth_authz::{Ability, DisclosedOptional, GrantTarget};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
-    Declares, Entity, EntityRef, FieldRef, FieldType, FormulaRead, GroupKey, GroupRef, Query,
-    Reduction, WorthEntity, WorthQuery, WorthReduction,
+    lowering::FormulaRead, Declares, Entity, EntityRef, FieldRef, FieldType, GroupKey, GroupRef,
+    Query, Reduction, WorthEntity, WorthQuery, WorthReduction,
 };
 use worth_relational::{FieldReader, Reader};
 use worth_value::Value;
@@ -20,12 +20,28 @@ use super::Draft;
 use crate::home::Pinned;
 use crate::home::{Core, Fenced};
 use crate::query::{self, PageRead, QueryCall, QueryPage, Window};
-use crate::schema::{evaluate, ClassSide, EntityLayout};
 use crate::Error;
+use worth_query_settle::{evaluate, EntityLayout};
+
+/// Exact signed aggregate of the admitted group after this draft's edits.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SignedTotal {
+    count: u64,
+    sum: i128,
+}
+
+impl SignedTotal {
+    pub fn count(&self) -> u64 {
+        self.count
+    }
+    pub fn sum(&self) -> i128 {
+        self.sum
+    }
+}
 
 impl<P, A> Draft<'_, P, A> {
     /// Look up a class child in this transaction, tracking the selected row.
-    pub fn class_child_keyed<E: worth_query_decl::ClassChild>(
+    pub fn get_child<E: worth_query_decl::lowering::ClassChild>(
         &mut self,
         owner: EntityRef<E::Owner>,
         key: &[u8],
@@ -38,17 +54,17 @@ impl<P, A> Draft<'_, P, A> {
             owner.id(),
             key,
         ))?;
-        Ok(self.get::<E>(id)?.map(|_| id))
+        Ok(self.get_row::<E>(id)?.map(|_| id))
     }
 
     /// Row `id` as this attempt leaves it, or `None` when it is absent or
     /// invisible; refused when a field it holds is withheld from the writer.
     #[inline]
-    pub fn get<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<Option<E>, Error>
+    pub fn get_row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<Option<E>, Error>
     where
         P: Declares<Entity, E>,
     {
-        self.inner.get::<E>(id)
+        self.inner.get_row::<E>(id)
     }
 
     /// Row `id` as this attempt leaves it; refused as
@@ -65,7 +81,7 @@ impl<P, A> Draft<'_, P, A> {
     /// `None` when the field holds nothing; refused when the row is absent
     /// or the field is withheld from the writer.
     #[inline]
-    pub fn field<E: WorthEntity, T: FieldType, const I: u16>(
+    pub fn read_field<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -73,16 +89,16 @@ impl<P, A> Draft<'_, P, A> {
     where
         P: Declares<Entity, E>,
     {
-        self.inner.field::<E, T, I>(id, field)
+        self.inner.fields()?.field::<E, T, I>(id, field)
     }
 
     /// Exact count and signed sum after the writes staged so far. A
     /// publication (including a home effect) revalidates the base predicate.
     #[inline]
-    pub fn reduced<R: WorthReduction>(
+    pub fn staged_total<R: WorthReduction>(
         &mut self,
         at: &GroupRef<R::Group>,
-    ) -> Result<(u64, i128), Error>
+    ) -> Result<SignedTotal, Error>
     where
         P: Declares<Reduction, R>,
     {
@@ -91,14 +107,15 @@ impl<P, A> Draft<'_, P, A> {
             self.inner.view.exists(owner)?;
         }
         let (_, aspect) = self.inner.core.reduction_slot::<R>()?;
-        Ok(self
+        let (count, sum) = self
             .inner
             .tx
-            .group_total(aspect, owner, &at.key().values()?)?)
+            .group_total(aspect, owner, &at.key().values()?)?;
+        Ok(SignedTotal { count, sum })
     }
 
     /// The first page of declared query `query`, run as
-    /// [`PinnedSnapshot::query`](crate::PinnedSnapshot::query) runs it on
+    /// [`crate::SnapshotRead::query`](crate::SnapshotRead::query) runs it on
     /// the head this attempt began on, disclosed to the writer under the
     /// authority the attempt began with and the query's own: what a
     /// scheduled handler finds its rows by. The attempt's own writes are
@@ -119,7 +136,7 @@ impl<P, A> Draft<'_, P, A> {
 }
 
 impl crate::write::DraftCore<'_> {
-    pub(super) fn get<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<Option<E>, Error> {
+    pub(super) fn get_row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<Option<E>, Error> {
         let fields: Vec<usize> = (0..E::FIELDS.len()).collect();
         let Some(slots) = self
             .fields()?
@@ -131,15 +148,7 @@ impl crate::write::DraftCore<'_> {
     }
 
     pub(super) fn row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<E, Error> {
-        self.get(id)?.ok_or(Error::NotFound(id.id()))
-    }
-
-    pub(super) fn field<E: WorthEntity, T: FieldType, const I: u16>(
-        &mut self,
-        id: EntityRef<E>,
-        field: FieldRef<E, T, I>,
-    ) -> Result<Option<T>, Error> {
-        self.fields()?.field(id, field)
+        self.get_row(id)?.ok_or(Error::NotFound(id.id()))
     }
 
     pub(super) fn fields(&mut self) -> Result<Fields<'_>, Error> {
@@ -237,9 +246,9 @@ impl Fields<'_> {
             if !verdict.influence_bit() {
                 return Err(Error::Withheld {
                     field: layout
-                        .fields
+                        .fields()
                         .get(field)
-                        .map_or(layout.name, |decl| decl.name()),
+                        .map_or(layout.name(), |decl| decl.name()),
                 });
             }
             values.push(verdict.present());
@@ -266,7 +275,7 @@ impl Fields<'_> {
                 slots.push(DisclosedOptional::Withheld);
                 continue;
             }
-            if let Some(formula) = layout.derivations.get(field) {
+            if let Some(formula) = layout.derivation(field) {
                 let value = match evaluate(formula, |read| self.operand((layout, id), read)) {
                     Err(Error::Withheld { .. }) => {
                         slots.push(DisclosedOptional::Withheld);
@@ -276,8 +285,8 @@ impl Fields<'_> {
                 };
                 slots.push(DisclosedOptional::Present(value.map_err(|cause| {
                     Error::DerivedField {
-                        row: layout.name,
-                        field: layout.fields.get(*field).map_or("", |f| f.name()),
+                        row: layout.name(),
+                        field: layout.fields().get(*field).map_or("", |f| f.name()),
                         cause,
                     }
                 })?));
@@ -298,10 +307,10 @@ impl Fields<'_> {
         read: FormulaRead,
     ) -> Result<Option<Value>, Error> {
         let one = |slots: Option<Vec<Option<Value>>>| slots.into_iter().flatten().next().flatten();
-        let (row, field) = match (read, layout.class) {
-            (FormulaRead::Own(field), _) => ((layout.table, id), field),
-            (FormulaRead::Owner(field), Some(ClassSide::Child { via, owner })) => {
-                match one(self.read_slots((layout.table, id), &[via])?) {
+        let (row, field) = match (read, layout.class_parent()) {
+            (FormulaRead::Own(field), _) => ((layout.table(), id), field),
+            (FormulaRead::Owner(field), Some((via, owner))) => {
+                match one(self.read_slots((layout.table(), id), &[via])?) {
                     Some(Value::Entity(row)) => ((owner, row), field),
                     _ => return Ok(None),
                 }

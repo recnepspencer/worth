@@ -7,21 +7,22 @@
 use std::num::NonZeroU8;
 
 use worth_query_decl::{
-    worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
-    BranchGateDecl, BranchPattern, BranchPolicyDecl, BranchProtection, BranchRuleDecl, FieldDecl,
-    InvariantScope, Landing, MergeLaw, ProgramDecl, ProgramParts, QuorumExpr, RebacPolicy,
-    WorthAbilities, WorthBranch, WorthBranchPolicy, WorthEntity, WorthRow, WorthSchema,
+    lowering::BranchPattern, lowering::BranchRuleDecl, lowering::FieldDecl, lowering::MergeLaw,
+    lowering::ProgramParts, worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString,
+    BranchAuthorization, BranchGateDecl, BranchPolicyDecl, BranchProtection, InvariantScope,
+    Landing, ProgramDecl, QuorumExpr, RebacPolicy, WorthAbilities, WorthBranch, WorthBranchPolicy,
+    WorthEntity, WorthRow,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "shop.abilities")]
+#[worth(name = "shop.abilities")]
 pub enum ShopAbility {
     Pricing,
     Override,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.item")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.item")]
 pub struct Item {
     pub name: BoundedString<64>,
     #[worth(manual_when = "theirs < ours", resolved_by = ShopAbility::Pricing)]
@@ -56,7 +57,7 @@ impl WorthBranchPolicy for Release {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Release, forbid_direct_writes)]
+#[worth(name = "main", policy = Release, forbid_direct_writes)]
 pub struct Main;
 
 worth_program! {
@@ -192,7 +193,7 @@ fn a_manual_condition_that_is_not_boolean_is_refused() {
 
 #[test]
 fn action_quorums_and_bypasses_validate_every_custom_ability() {
-    use worth_query_decl::{AbilityId, ActionDecl, ActionWrite, Error};
+    use worth_query_decl::{lowering::ActionDecl, lowering::ActionWrite, AbilityId, Error};
     const UNDECLARED: AbilityId = AbilityId::named("shop.unknown", "override");
     const UNKNOWN: QuorumExpr = QuorumExpr::AtLeast {
         count: NonZeroU8::MIN,
@@ -201,8 +202,8 @@ fn action_quorums_and_bypasses_validate_every_custom_ability() {
     };
     const EDIT: ActionDecl =
         ActionDecl::new("shop.edit", 1).writes(&[ActionWrite::Row("shop.item")]);
-    #[derive(worth_query_decl::WorthProducer)]
-    #[worth(producer = "shop.offer", case = Item, required, evaluation = fresh, reads(Item::PRICE))]
+    #[derive(worth_query_decl::WorthApprovalCase)]
+    #[worth(name = "shop.offer", subject = Item, output = Item, reads(Item::PRICE))]
     struct Offer;
     const NESTED: ActionDecl = EDIT.quorum::<Offer>(QuorumExpr::Any(&[TWO, UNKNOWN]));
     const BYPASS: ActionDecl = EDIT.branch_quorum(TWO).bypassable_by(UNDECLARED);
@@ -216,15 +217,15 @@ fn action_quorums_and_bypasses_validate_every_custom_ability() {
 
 #[test]
 fn approval_case_reads_must_belong_to_the_program() {
-    use worth_query_decl::{ActionDecl, ActionWrite, Error, WorthProducer};
-    #[derive(WorthSchema)]
-    #[worth(entity = "shop.quote")]
+    use worth_query_decl::{lowering::ActionDecl, lowering::ActionWrite, Error};
+    #[derive(WorthEntity)]
+    #[worth(name = "shop.quote")]
     struct Quote {
         price: i64,
     }
 
-    #[derive(WorthProducer)]
-    #[worth(producer = "shop.quoted", case = Quote, required, evaluation = fresh, reads(Quote::PRICE))]
+    #[derive(worth_query_decl::WorthApprovalCase)]
+    #[worth(name = "shop.quoted", subject = Quote, output = Quote, reads(Quote::PRICE))]
     struct Quoted;
     const EDIT: ActionDecl = ActionDecl::new("shop.edit", 1)
         .writes(&[ActionWrite::Row("shop.item")])

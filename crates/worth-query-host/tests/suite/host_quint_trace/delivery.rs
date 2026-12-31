@@ -20,7 +20,12 @@ fn overflow_rearms_and_revocation_during_delivery_owes_one_more_pass() {
         editor,
         viewer,
         ..
-    } = configured(|config| config.live_capacity(NonZeroUsize::MIN));
+    } = configured(|config| {
+        config.delivery(worth_query_host::DeliveryPolicy {
+            live_capacity: NonZeroUsize::MIN,
+            ..Default::default()
+        })
+    });
     let row = insert(&editor, "bolt", 1);
     // Governance commits on MAIN. A data callback retains the writer's
     // branch lane, so use a separate branch to exercise a real overlap.
@@ -87,8 +92,8 @@ fn overflow_rearms_and_revocation_during_delivery_owes_one_more_pass() {
         scope.spawn(|| set(&editor, row, Account::RANK, 4));
         started.recv_timeout(Duration::from_secs(10)).unwrap();
         record("begin", 0);
-        let gov = home.governance();
-        gov.revoke(target, gov.grant_id(b"viewer")).unwrap();
+        home.govern(|tx| tx.revoke(target, worth_query_host::grant_named(b"viewer")))
+            .unwrap();
         record("revoke", 0);
         let during = (current.load(SeqCst), calls.load(SeqCst));
         resume.send(()).unwrap();

@@ -5,10 +5,10 @@ use super::{
 use fund_workbench::*;
 use std::{num::NonZeroUsize, time::Duration};
 use worth_jobs::{Error as JobError, JobStatus, ReadPin};
-use worth_query_decl::{Answer, EntityRef, Label, SpatialBox};
+use worth_query_decl::{Answer, EntityRef, Label, SpatialBox, Timestamp};
 use worth_query_host::{
     Accepted, CancellationSource, DisplayFrame, DisplayQuestion, Home, JobEnd, MemoBudget, Run,
-    Standing, Timestamp,
+    SnapshotRead, Standing,
 };
 
 pub(super) fn evict(
@@ -56,7 +56,7 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
             return Err("no baseline answer".into());
         };
         let edit = || {
-            desk.act::<TradeOrder, _>(Run::Fresh, t.id(), None, |d| {
+            desk.act(Run::fresh(t.id(), TradeOrder {}), |d, _| {
                 d.set(t, Trade::VALUE_CENTS, 1100)
             })?
             .executed()
@@ -66,19 +66,19 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
             desk.pin()?.standing(prior)?,
             Some(Standing::Retired(_))
         ));
-        desk.history().undo(&desk.branch_head()?)?;
+        desk.undo(&desk.branch_head()?)?;
         assert!(
             matches!(desk.pin()?.standing(prior)?,Some(Standing::Current(v)) if v.value()==value.value())
         );
         let (pending, _, frame) = c.dispatch(&desk, &agent, model)?;
         stale_completion(&c, frame, || {
-            let before = desk.pin()?.produced::<BookExposure>(m.book)?;
+            let before = desk.pin()?.output::<BookExposure>(m.book)?;
             match correction {
                 Correction::Offset => {
                     order(&desk, m.desk, 2, 100)?;
                     assert_eq!(
                         desk.pin()?
-                            .produced::<BookExposure>(m.book)?
+                            .output::<BookExposure>(m.book)?
                             .ok_or("no buy")?
                             .net_cents,
                         1100
@@ -87,14 +87,14 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
                 }
                 Correction::Spatial => {
                     let change = |area| {
-                        desk.act::<TradeOrder, _>(Run::Fresh, t.id(), None, |d| {
+                        desk.act(Run::fresh(t.id(), TradeOrder {}), |d, _| {
                             d.set(t, Trade::RISK_BUCKET, area)
                         })?
                         .executed()
                     };
                     change(SpatialBox::new([60., 120.], [90., 130.])?)?;
                     assert_eq!(
-                        desk.pin()?.produced::<BookExposure>(m.book)?,
+                        desk.pin()?.output::<BookExposure>(m.book)?,
                         Some(Exposure {
                             net_cents: 1000,
                             bucket_gross_cents: 0
@@ -113,7 +113,7 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
             }
             let after = desk
                 .pin()?
-                .produced::<BookExposure>(m.book)?
+                .output::<BookExposure>(m.book)?
                 .ok_or("lost book")?;
             assert_eq!(after.net_cents, 1000);
             if !matches!(correction, Correction::Offset) {
@@ -203,7 +203,7 @@ fn crash_after_upload_fences_the_old_worker_and_reuses_settlement_on_cold_open()
     let pin = cold.session(who)?.pin()?;
     assert_eq!(pin.part::<VarScenarioSliceRow>(run, (10, 9))?, expected);
     assert_eq!(
-        pin.produced::<BookExposure>(m.book)?,
+        pin.output::<BookExposure>(m.book)?,
         Some(Exposure {
             net_cents: 3200,
             bucket_gross_cents: 3200
@@ -212,12 +212,24 @@ fn crash_after_upload_fences_the_old_worker_and_reuses_settlement_on_cold_open()
     let d = cold.diagnostics();
     assert_eq!(
         [
-            d.settlement_stats::<TradeSettle>(None)?.executions,
-            d.settlement_stats::<BookExposure>(None)?.executions,
-            d.settlement_stats::<RiskLimitCheck>(None)?.executions,
-            d.settlement_stats::<MarginCallActive>(None)?.executions,
-            d.settlement_stats::<CollateralRequired>(None)?.executions,
-            d.question_stats::<VarQuestion>(&pin, None)?.executions
+            d.settlement_stats::<TradeSettle>(None)?
+                .settlement
+                .executions,
+            d.settlement_stats::<BookExposure>(None)?
+                .settlement
+                .executions,
+            d.settlement_stats::<RiskLimitCheck>(None)?
+                .settlement
+                .executions,
+            d.settlement_stats::<MarginCallActive>(None)?
+                .settlement
+                .executions,
+            d.settlement_stats::<CollateralRequired>(None)?
+                .settlement
+                .executions,
+            d.question_stats::<VarQuestion>(&pin, None)?
+                .settlement
+                .executions
         ],
         [0; 6]
     );
@@ -241,17 +253,24 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
         let stats = || -> Result<_> {
             let d = h.diagnostics();
             Ok([
-                d.question_stats::<FxBandQuestion>(&p, None)?.executions,
+                d.question_stats::<FxBandQuestion>(&p, None)?
+                    .settlement
+                    .executions,
                 d.question_stats::<DeskMarkToMarketQuestion>(&p, None)?
+                    .settlement
                     .executions,
                 d.question_stats::<FundReadinessQuestion>(&p, None)?
+                    .settlement
                     .executions,
             ])
         };
         let [x, y, z] = stats()?;
         let value = p
             .compute_job(budget(), CancellationSource::new().token())?
-            .run(|j| h.memo_writer().ask::<FundReadinessQuestion>(j, &portfolio))?
+            .run(|j| {
+                h.memo_writer()
+                    .persist_answer::<FundReadinessQuestion>(j, &portfolio)
+            })?
             .0;
         assert_eq!(
             value,
@@ -264,7 +283,7 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
         Ok([a - x, b - y, c - z])
     };
     assert_eq!(ask()?, [1, 1, 1]);
-    s.act::<Allocate, _>(Run::Fresh, q.id(), None, |d| {
+    s.act(Run::fresh(q.id(), Allocate {}), |d, _| {
         d.set(q, DealerQuote::FX_MICROS, 1_200_001)
     })?
     .executed()?;
@@ -275,7 +294,7 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
     let period = begin_period(&s, run, q, Label::new("December")?)?;
     let approve = |key| -> Result<_> {
         let signoff = reviewed(&risk, period, 5000, key)?;
-        let plan = s.preview_action(period.id(), CloseAccountingPeriod { signoff })?;
+        let plan = s.plan_action(period.id(), CloseAccountingPeriod { signoff })?;
         a.branches().approve(plan.proposal())?;
         b.branches().approve(plan.proposal())?;
         Ok(plan)
@@ -311,7 +330,7 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
     let refusal = close_period(&s, &plan).err().ok_or("expired close")?;
     assert_eq!(refusal.spec().code, "REL_STALE_PLAN", "{refusal:?}");
     assert_eq!(s.pin()?.row(period)?.state, PeriodState::Open);
-    s.act::<Allocate, _>(Run::Fresh, q.id(), None, |d| {
+    s.act(Run::fresh(q.id(), Allocate {}), |d, _| {
         d.set(
             q,
             DealerQuote::EXPIRES_AT,

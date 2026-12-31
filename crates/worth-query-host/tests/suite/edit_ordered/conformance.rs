@@ -1,5 +1,6 @@
 //! The field model and its authority assumptions observed at publication.
 use super::{editors, part, Acted, Edit, Error, Part, Run};
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn lean_field_vector_observes_landed_writes_and_the_caught_read_fence() {
@@ -9,7 +10,7 @@ fn lean_field_vector_observes_landed_writes_and_the_caught_read_fence() {
     let run = |workers, script: &[u64], racing: Option<u64>| {
         let (editor, other) = editors(workers);
         let (rows, _) = editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+            .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
                 (0..=26)
                     .map(|_| d.insert(part("mark", 0, 0)))
                     .collect::<Result<Vec<_>, _>>()
@@ -18,12 +19,12 @@ fn lean_field_vector_observes_landed_writes_and_the_caught_read_fence() {
             .unwrap();
         let mut first = true;
         let (_, commit) = editor
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+            .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
                 let answer = d.edit_ordered(
                     script,
                     |v, &key| {
                         let row = rows[key as usize];
-                        match v.field(row, Part::X)? {
+                        match v.read_field(row, Part::X)? {
                             Some(1) => Ok(key + 10),
                             _ if key == 7 => Err(Error::NotFound(row.id())),
                             _ => Ok(key),
@@ -43,7 +44,7 @@ fn lean_field_vector_observes_landed_writes_and_the_caught_read_fence() {
                     first = false;
                     if let Some(key) = racing {
                         other
-                            .act::<Edit, _>(Run::Fresh, other.principal(), None, |d| {
+                            .act(Run::fresh(other.principal(), Edit {}), |d, _| {
                                 d.set(rows[key as usize], Part::X, 1)
                             })?
                             .executed()?;
@@ -84,16 +85,16 @@ fn expired_read_on_a_different_scope_cannot_authorize_publication() {
         clock, config_at, open_on, principal, EDITED_ELSEWHERE, EDITOR, VIEWER,
     };
     use std::time::Duration;
-    use worth_query_host::{Grant, GrantTarget, RamDisk, RamMedia, Rights, Timestamp};
+    use worth_query_decl::{Rights, Timestamp};
+    use worth_query_host::{Grant, GrantTarget, RamDisk, RamMedia};
     let clock = clock();
     let home = open_on(RamMedia::new(&RamDisk::new()), config_at(clock.clone()));
     let actor = principal(&home, "reader", EDITOR);
     let author = principal(&home, "author", EDITOR);
     let scope = EDITED_ELSEWHERE[0];
-    let governance = home.governance();
     for (id, rights, label) in [(author, EDITOR, b"writer"), (actor, VIEWER, b"reader")] {
         let grant = Grant::allow(
-            governance.grant_id(label),
+            worth_query_host::grant_named(label),
             id,
             Rights::of(rights),
             GrantTarget::Scope(scope),
@@ -103,12 +104,12 @@ fn expired_read_on_a_different_scope_cannot_authorize_publication() {
         } else {
             grant
         };
-        governance.grant(&grant).unwrap();
+        home.govern(|tx| tx.grant(&grant)).unwrap();
     }
     let ((output, input), _) = home
         .session(author)
         .unwrap()
-        .act::<Edit, _>(Run::Fresh, author, None, |d| {
+        .act(Run::fresh(author, Edit {}), |d, _| {
             Ok((
                 d.insert(part("output", 0, 0))?,
                 d.in_scope(scope).insert(part("input", 42, 0))?,
@@ -118,10 +119,10 @@ fn expired_read_on_a_different_scope_cannot_authorize_publication() {
         .unwrap();
     let editor = home.session(actor).unwrap();
     let answer = editor
-        .act::<Edit, _>(Run::Fresh, actor, None, |d| {
+        .act(Run::fresh(actor, Edit {}), |d, _| {
             d.edit_ordered(
                 &[input],
-                |v, &id| v.field(id, Part::X),
+                |v, &id| v.read_field(id, Part::X),
                 |s, x| s.set(output, Part::X, x.unwrap()),
             )?;
             clock.advance(Duration::from_secs(10)).unwrap();

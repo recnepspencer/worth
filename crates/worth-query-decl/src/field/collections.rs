@@ -162,15 +162,7 @@ impl fmt::Debug for ElementKeys {
 
 impl<T: FieldType + WorthBinaryValue + OrderedKey> FieldType for BTreeSet<T> {
     const SHAPE: FieldShape = FieldShape::atomic().multikey();
-    const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
-
-    fn to_value(self) -> Result<Value, Error> {
-        encode_atomic(&self)
-    }
-
-    fn from_value(value: &Value) -> Result<Self, Error> {
-        decode_atomic(value)
-    }
+    crate::field::atomic_codec!();
 }
 
 /// The map's keys are its index keys; its values ride along.
@@ -180,13 +172,5 @@ where
     V: FieldType + WorthBinaryValue,
 {
     const SHAPE: FieldShape = FieldShape::atomic().multikey();
-    const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
-
-    fn to_value(self) -> Result<Value, Error> {
-        encode_atomic(&self)
-    }
-
-    fn from_value(value: &Value) -> Result<Self, Error> {
-        decode_atomic(value)
-    }
+    crate::field::atomic_codec!();
 }

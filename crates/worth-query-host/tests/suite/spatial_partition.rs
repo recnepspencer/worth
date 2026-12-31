@@ -8,48 +8,48 @@ use super::fixture::{config, principal, EDITOR, VIEWER};
 use super::lean_vectors::{definition, items, numbers};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
-    WorthBinaryValue, WorthMultikeyIndex, WorthProducer, WorthQuestion, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, SpatialBox,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthMultikeyIndex, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, Error, Home, IndexProbe, RamDisk, RamMedia, Run, Session};
+use worth_query_host::{Acted, Draft, Error, Home, RamDisk, RamMedia, Run, Session, SnapshotRead};
 
-#[derive(WorthSchema)]
-#[worth(entity = "map.building")]
+#[derive(WorthEntity)]
+#[worth(name = "map.building")]
 pub struct Building {
     address: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "map.room", disclosed_with = Building)]
+#[derive(WorthEntity)]
+#[worth(name = "map.room", disclosed_with = Building)]
 pub struct Room {
     building: EntityRef<Building>,
     floor: u64,
     area: SpatialBox<3>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "map.display", disclosed_with = Building)]
+#[derive(WorthEntity)]
+#[worth(name = "map.display", disclosed_with = Building)]
 pub struct Display {
     building: EntityRef<Building>,
     floor: u64,
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "map.rooms", on = Room, spatial(floor; area))]
+#[worth(name = "map.rooms", on = Room, spatial(floor; area))]
 pub struct Rooms;
 #[derive(WorthProducer)]
-#[worth(producer = "map.count", subject = Display, output = u64, reads(Display::{BUILDING, FLOOR}, Room::BUILDING), probes(Rooms))]
+#[worth(name = "map.count", subject = Display, output = u64, reads(Display::{BUILDING, FLOOR}, Room::BUILDING), probes(Rooms))]
 pub struct Count;
 /// The rooms of one floor that meet the origin.
-#[derive(WorthBinaryValue)]
-#[worth(namespace = "map.floor")]
+#[derive(WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "map.floor")]
 pub struct Floor(u64);
-impl WorthQuestion for Floor {}
-#[derive(WorthProducer)]
-#[worth(producer = "map.report", evaluation = fresh, question = Floor, probes(Rooms), output = u64, reads(Room::BUILDING))]
+
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "map.report", question = Floor, probes(Rooms), output = u64, reads(Room::BUILDING))]
 pub struct Report;
-#[derive(WorthSchema)]
-#[worth(entity = "map.zone")]
+#[derive(WorthEntity)]
+#[worth(name = "map.zone")]
 pub struct Zone {
     floor: u64,
     #[worth(sensitive)]
@@ -58,25 +58,25 @@ pub struct Zone {
     area: SpatialBox<2>,
 }
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "map.floor_zones", on = Zone, spatial(floor; span))]
+#[worth(name = "map.floor_zones", on = Zone, spatial(floor; span))]
 pub struct FloorZones;
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "map.wing_zones", on = Zone, spatial(wing; area))]
+#[worth(name = "map.wing_zones", on = Zone, spatial(wing; area))]
 pub struct WingZones;
 /// Where to count the zones that meet the origin.
-#[derive(WorthBinaryValue)]
-#[worth(namespace = "map.zoned")]
+#[derive(WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "map.zoned")]
 #[repr(u8)]
 pub enum Zoned {
     Floor(u64) = 1,
     Wing(u64) = 2,
 }
-impl WorthQuestion for Zoned {}
-#[derive(WorthProducer)]
-#[worth(producer = "map.zones", evaluation = fresh, question = Zoned, probes(FloorZones, WingZones), output = u64, reads(Zone::FLOOR))]
+
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "map.zones", question = Zoned, probes(FloorZones, WingZones), output = u64, reads(Zone::FLOOR))]
 pub struct Zones;
 #[derive(WorthAction)]
-#[worth(action = "map.edit", writes(Building, Room, Display, Zone))]
+#[worth(name = "map.edit", writes(Building, Room, Display, Zone))]
 pub struct Edit {}
 worth_program! {
     pub struct Map;
@@ -84,7 +84,7 @@ worth_program! {
     entities: [Building, Room, Display, Zone],
     indexes: [Rooms, FloorZones, WingZones],
     queries: [RoomsInView],
-    producers: [Count, Report, Zones],
+    producers: [Count], recipes: [Report, Zones],
     actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -106,8 +106,8 @@ fn open(disk: &RamDisk, calls: Calls) -> Home<Map> {
 fn open_at(disk: &RamDisk, calls: Calls, area: SpatialBox<3>) -> Home<Map> {
     Home::<Map>::builder(RamMedia::new(disk), config())
         .produce::<Count>(move |r, id| {
-            let building = r.field(id, Display::BUILDING)?;
-            let floor = r.field(id, Display::FLOOR)?;
+            let building = r.read_field(id, Display::BUILDING)?;
+            let floor = r.read_field(id, Display::FLOOR)?;
             calls.lock().unwrap().push(floor);
             let query = IndexProbe::overlapping_in(floor, area).unwrap();
             Ok(r.probe::<Rooms>(building, &query)?.len() as u64)
@@ -132,8 +132,11 @@ fn open_at(disk: &RamDisk, calls: Calls, area: SpatialBox<3>) -> Home<Map> {
         .0
 }
 
-fn edit<T>(s: &Session<Map>, f: impl FnMut(&mut Draft<'_, Map, Edit>) -> Result<T, Error>) -> T {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, f)
+fn edit<T>(
+    s: &Session<Map>,
+    mut f: impl FnMut(&mut Draft<'_, Map, Edit>) -> Result<T, Error>,
+) -> T {
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -231,11 +234,11 @@ fn identical_coordinates_wake_only_the_changed_floor_even_after_reopen() {
             assert!(rows
                 .iter()
                 .all(|r| r.value(Room::FLOOR).unwrap().present() == Some(key)));
-            assert_eq!(pin.produced::<Count>(displays[i]).unwrap(), Some(count));
+            assert_eq!(pin.output::<Count>(displays[i]).unwrap(), Some(count));
             let change = after[i].since(before[i]).unwrap();
-            assert_eq!(change.executions, wakes, "{action} floor {key}");
+            assert_eq!(change.settlement.executions, wakes, "{action} floor {key}");
             if wakes == 0 {
-                assert_eq!(change.footprint_skips, 0, "{action} floor {key}");
+                assert_eq!(change.settlement.footprint_skips, 0, "{action} floor {key}");
             }
             // Deletion restores floor one's cached miss and leaves floor
             // two's hit intact. Only a new matching projection needs a memo run.
@@ -340,67 +343,5 @@ fn a_withheld_partition_discloses_neither_membership_nor_memo_misses() {
     assert_eq!(world(6), world(5));
 }
 
-#[test]
-fn an_empty_ordered_probe_retries_only_when_the_racing_write_enters_its_floor() {
-    for (destination, expected) in [(1, vec![0]), (2, vec![0, 1])] {
-        let home = open(&RamDisk::new(), Calls::default());
-        let author = principal(&home, "editor", EDITOR);
-        let editor = home.session(author).unwrap();
-        let (building, moving) = edit(&editor, |d| {
-            Ok((d.insert(Building { address: 17 })?, d.insert(zone(3, 5))?))
-        });
-        let query = IndexProbe::overlapping_in(2_u64, zone(2, 5).span).unwrap();
-        let mut answers = Vec::new();
-        let (_, commit) = editor
-            .act::<Edit, _>(Run::Fresh, author, None, |d| {
-                d.edit_ordered(
-                    &[()],
-                    |v, _| Ok::<_, Error>(v.probe::<FloorZones>(&query)?.len()),
-                    |_, count| {
-                        answers.push(count);
-                        Ok(())
-                    },
-                )?;
-                if answers.len() == 1 {
-                    edit(&home.session(author)?, |other| {
-                        other.set(moving, Zone::FLOOR, destination)
-                    });
-                }
-                d.set(building, Building::ADDRESS, 18)
-            })
-            .and_then(Acted::executed)
-            .unwrap();
-        assert_eq!(answers, expected);
-        assert_eq!(usize::from(commit.attempts()), expected.len());
-    }
-}
-
+mod ordered_probes;
 mod overlap;
-
-#[test]
-fn closed_overlap_agrees_across_probes_wakes_memos_publication_and_footprints() {
-    // Each row compares with [0, 10]³ on floor one.
-    let mut failures = Vec::new();
-    for (case, floor, min, max, hit) in [
-        ("face", 1, [10., 2., 2.], [12.; 3], true),
-        ("edge", 1, [10., 10., 2.], [12.; 3], true),
-        ("corner", 1, [10.; 3], [12.; 3], true),
-        ("zero thickness", 1, [5.; 3], [5., 8., 8.], true),
-        (
-            "one step apart",
-            1,
-            [10_f64.next_up(), 2., 2.],
-            [12.; 3],
-            false,
-        ),
-        ("negative zero", 1, [-1.; 3], [-0.0; 3], true),
-        ("other floor", 2, [0.; 3], [10.; 3], false),
-    ] {
-        for (door, observed) in overlap::observe(floor, min, max) {
-            if observed != u64::from(hit) {
-                failures.push(format!("{case} via {door} expected {hit}, got {observed}"));
-            }
-        }
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-}

@@ -3,51 +3,51 @@
 //! edge may join rows of two disclosure scopes.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthProducer, WorthProjection, WorthQuestion, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthProjection,
 };
 use worth_query_host::{
     Acted, Confined, Draft, Error, GrantTarget, Home, HomeBuilder, HomeConfig, RamDisk, RamMedia,
-    Run, ScopeKey, Session,
+    Run, Session,
 };
 
 use super::super::fixture::{clock, grant, principal, text, EDITOR, HOME, VIEWER};
 
-#[derive(WorthSchema)]
-#[worth(entity = "graph.node")]
+#[derive(WorthEntity)]
+#[worth(name = "graph.node")]
 pub struct Node {
     pub label: BoundedString<16>,
     #[worth(sensitive)]
     pub weight: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "graph.tag")]
+#[derive(WorthEntity)]
+#[worth(name = "graph.tag")]
 pub struct Tag {
     pub name: BoundedString<16>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "graph.link", from = Node, to = Node, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "graph.link", from = Node, to = Node, cross_context)]
 pub struct Link;
 
-#[derive(WorthSchema)]
-#[worth(relation = "graph.tagged", from = Node, to = Tag, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "graph.tagged", from = Node, to = Tag, cross_context)]
 pub struct Tagged;
 
-#[derive(WorthSchema)]
-#[worth(relation = "graph.bridge", from = Node, to = Node, cross_context, identifiable)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "graph.bridge", from = Node, to = Node, cross_context, identifiable)]
 pub struct Bridge {
     pub span: i64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "graph.edit", writes(Node, Tag, Link, Tagged, Bridge))]
+#[worth(name = "graph.edit", writes(Node, Tag, Link, Tagged, Bridge))]
 pub struct EditGraph {}
 
 /// What a degree counts around one node.
-#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "graph.around")]
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "graph.around")]
 #[repr(u8)]
 pub enum Around {
     /// The labels of what it links to.
@@ -68,34 +68,26 @@ pub enum Around {
     Named(EntityRef<Tag>, EntityRef<Tag>) = 8,
 }
 
-impl WorthQuestion for Around {}
-
-#[derive(WorthProducer)]
-#[worth(producer = "graph.degree", evaluation = fresh, question = Around, output = u64, reads(Node::LABEL, Tag::NAME), outgoing(Link))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "graph.degree", question = Around, output = u64, reads(Node::LABEL, Tag::NAME), outgoing(Link))]
 pub struct Degree;
 
 /// The nodes linked with one node either way, published as another's label.
-#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "graph.publishing")]
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(subject = shown, name = "graph.publishing")]
 pub struct Publishing {
     pub around: EntityRef<Node>,
     pub shown: EntityRef<Node>,
 }
 
-impl WorthQuestion for Publishing {
-    fn about(&self) -> Option<worth_query_host::EntityId> {
-        Some(self.shown.id())
-    }
-}
-
-#[derive(WorthProducer)]
-#[worth(producer = "graph.neighbours", evaluation = fresh, question = Publishing, publishes = Node::LABEL, output = u64, reads(Node::LABEL), outgoing(Link))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "graph.neighbours", question = Publishing, publishes = Node::LABEL, output = u64, reads(Node::LABEL), outgoing(Link))]
 pub struct Neighbours;
 
 /// The length of the label a node's first link leads to, and one more where
 /// it has others.
-#[derive(WorthProducer)]
-#[worth(producer = "graph.label_length", evaluation = fresh, question = EntityRef<Node>, output = u64, memo(Node::LABEL, Node::WEIGHT), reads(Node::{LABEL, WEIGHT}), outgoing(Link))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "graph.label_length", question = EntityRef<Node>, output = u64, memo(Node::LABEL, Node::WEIGHT), reads(Node::{LABEL, WEIGHT}), outgoing(Link))]
 pub struct LabelLength;
 
 worth_program! {
@@ -104,7 +96,7 @@ worth_program! {
     entities: [Node, Tag],
     relations: [Link, Tagged, Bridge],
     actions: [EditGraph],
-    producers: [Degree, Neighbours, LabelLength],
+    recipes: [Degree, Neighbours, LabelLength],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -186,12 +178,14 @@ pub fn graph_home() -> (Home<Graph>, Session<Graph>, Session<Graph>) {
 /// Runs `edit` as `session`'s one commit.
 pub fn edit<R>(
     session: &Session<Graph>,
-    edit: impl FnMut(&mut Draft<'_, Graph, EditGraph>) -> Result<R, Error>,
+    mut edit: impl FnMut(&mut Draft<'_, Graph, EditGraph>) -> Result<R, Error>,
 ) -> R {
-    (session.act::<EditGraph, _>(Run::Fresh, session.principal(), None, edit))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    (session.act(Run::fresh(session.principal(), EditGraph {}), |draft, _| {
+        edit(draft)
+    }))
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
 }
 
 /// Inserts `count` nodes labelled by their index into `scope`, weighing

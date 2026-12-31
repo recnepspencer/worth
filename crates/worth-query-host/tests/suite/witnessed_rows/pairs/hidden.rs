@@ -43,7 +43,9 @@ impl Watcher {
 
 fn edit_refused(session: &Session<Floor>, block: EntityRef<Block>) -> String {
     let write = |d: &mut Draft<'_, Floor, Edit>| d.set(block, Block::LOAD, 9);
-    let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, write);
+    let acted = session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+        write(draft)
+    });
     let refused = acted.and_then(Acted::executed).map(|_| ()).unwrap_err();
     format!("{refused:?} {refused}")
 }
@@ -69,10 +71,9 @@ fn transcript(supplied: bool) -> Vec<String> {
         told.push(watcher.told());
     }
     // The reader loses the one owner whose pairs it could see.
-    let governance = shop.home.governance();
-    let id = governance.grant_id(format!("reader in {}", OWNERS[0].get()).as_bytes());
+    let id = worth_query_host::grant_named(format!("reader in {}", OWNERS[0].get()).as_bytes());
     let target = GrantTarget::Scope(OWNERS[0]);
-    governance.revoke(target, id).unwrap();
+    shop.home.govern(|tx| tx.revoke(target, id)).unwrap();
     told.push(watcher.told());
     told
 }
@@ -129,7 +130,7 @@ fn a_callback_that_names_a_third_block_refuses_its_commit() {
         .produce_pairs_with_detail::<FindNear>(
             move |reads, _, _| {
                 // Catching the refusal does not let the commit through.
-                let _ = reads.field(third, Block::LOAD);
+                let _ = reads.read_field(third, Block::LOAD);
                 Ok(Some(NearOpen { load: 0 }))
             },
             |_, _, _, _| Ok(0),
@@ -150,7 +151,7 @@ fn a_callback_that_names_a_third_block_refuses_its_commit() {
                 thrust: 0,
             })
         };
-        let acted = session.act::<Edit, _>(Run::Fresh, who, None, write);
+        let acted = session.act(Run::fresh(who, Edit {}), |draft, _| write(draft));
         acted.and_then(Acted::executed).map(|_| ())
     };
     insert(0.0).unwrap();

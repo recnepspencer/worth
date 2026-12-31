@@ -1,8 +1,7 @@
 use crate::Error;
 use std::time::Duration;
-use worth_query_decl::{BoundedString, WorthBinaryValue};
-use worth_query_host::PurposeId;
-use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes, Timestamp};
+use worth_query_decl::{BoundedString, PurposeId, WorthBinaryValue};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes, Timestamp};
 
 const MAX_PRINCIPAL_KEY: usize = 256;
 const MAX_AUDIENCE: usize = 128;
@@ -73,9 +72,9 @@ impl TokenClaims {
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.access_token")]
+#[worth(name = "worth.sso.access_token")]
 struct Payload {
-    principal_key: InlineBytes,
+    principal_key: RawBytes,
     purpose: Option<u32>,
     audience: BoundedString<MAX_AUDIENCE>,
     session_id: [u8; 16],
@@ -85,7 +84,7 @@ struct Payload {
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.workload_claims")]
+#[worth(name = "worth.sso.workload_claims")]
 struct WorkloadPayload {
     workload_id: BoundedString<MAX_WORKLOAD_NAME>,
     jti: [u8; 16],
@@ -93,9 +92,9 @@ struct WorkloadPayload {
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.on_behalf_of")]
+#[worth(name = "worth.sso.on_behalf_of")]
 struct DelegationPayload {
-    subject: InlineBytes,
+    subject: RawBytes,
     until: Timestamp,
 }
 
@@ -123,7 +122,7 @@ impl TokenClaims {
                 on_behalf_of: (w.on_behalf_of.as_ref())
                     .map(|d| -> Result<_, Error> {
                         Ok(DelegationPayload {
-                            subject: InlineBytes::try_new(&*d.subject)?,
+                            subject: RawBytes::try_new(&*d.subject)?,
                             until: d.until,
                         })
                     })
@@ -131,7 +130,7 @@ impl TokenClaims {
             })
         });
         let payload = Payload {
-            principal_key: InlineBytes::try_new(&*self.principal_key)?,
+            principal_key: RawBytes::try_new(&*self.principal_key)?,
             purpose: self.purpose.map(PurposeId::get),
             audience: BoundedString::new(&*self.audience).map_err(|_| Error::ClaimsRefused)?,
             session_id: self.session_id,

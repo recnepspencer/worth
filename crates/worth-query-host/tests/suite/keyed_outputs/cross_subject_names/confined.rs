@@ -1,11 +1,11 @@
 use super::*;
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use worth_query_decl::PersistentNameId;
-use worth_query_host::{Confined, InlineBytes};
+use worth_query_host::{Confined, RawBytes};
 
 /// The rows a stored name leads to.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "storage.lead")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "storage.lead")]
 #[repr(u8)]
 pub enum Lead {
     /// All its live descendants.
@@ -14,20 +14,18 @@ pub enum Lead {
     Side(PersistentNameId, u64) = 2,
 }
 
-impl WorthQuestion for Lead {}
-
-#[derive(WorthProducer)]
-#[worth(producer = "storage.locate", evaluation = fresh, question = Lead, output = InlineBytes, reads(Parcel::SHELF))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "storage.locate", question = Lead, output = RawBytes, reads(Parcel::SHELF))]
 pub struct Locate;
 
 /// The ids of `rows`, in order.
-pub(super) fn packed_ids(mut rows: Vec<EntityId>) -> InlineBytes {
+pub(super) fn packed_ids(mut rows: Vec<EntityId>) -> RawBytes {
     rows.sort();
     let bytes: Vec<u8> = rows.into_iter().flat_map(EntityId::to_le_bytes).collect();
-    InlineBytes::try_new(bytes).unwrap()
+    RawBytes::try_new(bytes).unwrap()
 }
 
-pub(super) fn locate(r: &Confined<'_, Storage, Locate>, lead: &Lead) -> Result<InlineBytes, Error> {
+pub(super) fn locate(r: &Confined<'_, Storage, Locate>, lead: &Lead) -> Result<RawBytes, Error> {
     let found = match lead {
         Lead::Descendants(name) => {
             r.resolve_stored_name(name.to_bytes(), NameSelection::AllDescendants)?

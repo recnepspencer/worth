@@ -1,7 +1,8 @@
 //! A refused plan names its fault and lands nothing. A parcel under another
 //! owner or writer never becomes a parent, nor changes the refusal.
 use super::*;
-use worth_query_host::{Grant, GrantTarget, Rights};
+use worth_query_decl::Rights;
+use worth_query_host::{Grant, GrantTarget, SnapshotRead};
 
 pub(super) const MISSING: &str = "missing prior key";
 const SIDES: &str = "split requires distinct sides";
@@ -41,7 +42,7 @@ fn a_crate_cannot_continue_a_parcel_under_the_same_key() {
     let w = setup(&RamDisk::new(), &["w=first", ""]);
     let before = w.s.pin().unwrap().commit();
     let crossed =
-        w.s.act::<Arrange, _>(Run::Fresh, w.s.principal(), None, |d| {
+        w.s.act(Run::fresh(w.s.principal(), Arrange {}), |d, _| {
             d.set(w.shelves[0], Shelf::PARCELS, text(""))?;
             d.set(w.shelves[1], Shelf::CRATES, text("a<w#1 b<w#2"))
         })
@@ -99,21 +100,23 @@ pub(super) fn clerks<const N: usize>(
     plans: [&str; N],
 ) -> [Option<String>; N] {
     let clerk = principal(&w.home, "clerk", OWNER);
-    let gov = w.home.governance();
-    gov.grant(&Grant::deny(
-        gov.grant_id(b"other"),
-        clerk,
-        Rights::of(VIEWER),
-        GrantTarget::Entity(other.id()),
-    ))
-    .unwrap();
+    w.home
+        .govern(|tx| {
+            tx.grant(&Grant::deny(
+                worth_query_host::grant_named(b"other"),
+                clerk,
+                Rights::of(VIEWER),
+                GrantTarget::Entity(other.id()),
+            ))
+        })
+        .unwrap();
     let s = w.home.session(clerk).unwrap();
     assert!(!s.pin().unwrap().exists(other).unwrap());
     let mut held: Vec<_> = parcels(&s).into_values().collect();
     held.sort();
     assert_eq!(held, shown);
     plans.map(|plan| {
-        s.act::<Arrange, _>(Run::Fresh, clerk, None, |d| {
+        s.act(Run::fresh(clerk, Arrange {}), |d, _| {
             d.set(w.shelves[1], Shelf::PARCELS, text(plan))
         })
         .and_then(Acted::executed)

@@ -2,7 +2,7 @@ error[E0277]: `Option<String>` cannot be nested in a structural value
  --> tests/suite/ui/structural_nested_text.rs:6:15
   |
 6 |     pub text: Option<Text>,
-  |               ^^^^^^ the trait `worth_query_decl::__DerivedValue` is not implemented for `Option<String>`
+  |               ^^^^^^ the trait `worth_query_decl::__macro::__DerivedValue` is not implemented for `Option<String>`
   |
 note: required by a bound in `_::{closure#0}::check`
  --> tests/suite/ui/structural_nested_text.rs:3:10

@@ -1,10 +1,11 @@
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.prefix", subject = Inspection, output=u64, rank=Booking::POSITION, owner=Booking::TRACK)]
+#[worth(name="schedule.prefix", subject = Inspection, output=u64, rank=Booking::POSITION, owner=Booking::TRACK)]
 pub struct Prefix;
 #[derive(WorthProducer)]
-#[worth(producer="schedule.read_prefix", subject = Inspection, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, uses(Prefix))]
+#[worth(name="schedule.read_prefix", subject = Inspection, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, uses(Prefix))]
 pub struct ReadPrefix;
 
 worth_program! {
@@ -35,7 +36,7 @@ fn emitted_siblings_share_positions_but_equal_authored_root_ranks_are_rejected()
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let ((track, first), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -55,7 +56,7 @@ fn emitted_siblings_share_positions_but_equal_authored_root_ranks_are_rejected()
             .rows()
             .iter()
             .map(|row| {
-                pin.produced::<ReadPrefix>(row.id().unwrap())
+                pin.output::<ReadPrefix>(row.id().unwrap())
                     .unwrap()
                     .unwrap()
             })
@@ -63,7 +64,9 @@ fn emitted_siblings_share_positions_but_equal_authored_root_ranks_are_rejected()
     };
     assert_eq!(counts(), [10, 10, 22, 22]);
     let before = s.pin().unwrap().commit();
-    let tied = s.act::<Edit, _>(Run::Fresh, who, None, |d| d.insert(marker(track, 1, 0.1)));
+    let tied = s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.insert(marker(track, 1, 0.1))
+    });
     assert!(matches!(
         tied,
         Err(Error::Invariant {
@@ -72,7 +75,7 @@ fn emitted_siblings_share_positions_but_equal_authored_root_ranks_are_rejected()
         })
     ));
     assert_eq!(s.pin().unwrap().commit(), before);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.set(first, Booking::POSITION, 3)
     })
     .and_then(Acted::executed)

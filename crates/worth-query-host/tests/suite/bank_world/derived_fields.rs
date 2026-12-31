@@ -4,9 +4,9 @@
 //! reads its account's rate through the field naming the account, to the
 //! cent, so an edit moving it by less than half a cent stops at the field.
 
-use worth_query_decl::{EntityRef, WorthAction};
+use worth_query_decl::{Ability, EntityRef, Rights, WorthAction};
 use worth_query_host::{
-    Ability, Committed, DerivedReport, Draft, Error, Grant, GrantTarget, Rights, Run, Session,
+    Committed, DerivedReport, Draft, Error, Grant, GrantTarget, Run, Session, SnapshotRead,
 };
 
 use super::super::fixture::text;
@@ -16,20 +16,23 @@ use super::program::{
 };
 
 /// Runs `A` once and answers what its commit's settlement did.
-fn settled<A: WorthAction<Basis = worth_query_decl::Latest>>(
+fn settled<A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow>(
     session: &Session<Bank>,
-    write: impl FnMut(&mut Draft<'_, Bank, A>) -> Result<(), Error>,
+    mut write: impl FnMut(&mut Draft<'_, Bank, A>) -> Result<(), Error>,
 ) -> DerivedReport
 where
     Bank: worth_query_decl::Declares<worth_query_decl::Action, A>,
 {
-    let acted = session.act::<A, _>(Run::Fresh, session.principal(), None, write);
+    let acted = session.act(
+        Run::fresh(session.principal(), A::from_slots(&[]).unwrap()),
+        |draft, _| write(draft),
+    );
     let (_, committed): ((), Committed) = acted.and_then(|a| a.executed()).unwrap();
     committed.derived()
 }
 
 fn sub_account(teller: &Session<Bank>, parent: EntityRef<Account>) -> EntityRef<SubAccount> {
-    let acted = teller.act::<Teller, _>(Run::Fresh, teller.principal(), None, |w| {
+    let acted = teller.act(Run::fresh(teller.principal(), Teller {}), |w, _| {
         w.insert(SubAccount {
             parent,
             principal: decimal("1000"),
@@ -87,7 +90,7 @@ fn an_attempt_reads_derived_fields_as_its_writes_leave_them() {
         let inserted = w.row(id)?.available_credit;
         w.set(id, Account::CREDIT_LIMIT, 900)?;
         w.add(id, Account::BALANCE, 50)?;
-        let edited = w.field(id, Account::AVAILABLE_CREDIT)?;
+        let edited = w.read_field(id, Account::AVAILABLE_CREDIT)?;
         let sub = w.insert(SubAccount {
             parent: id,
             principal: decimal("1000"),
@@ -141,17 +144,17 @@ fn observed_by_ada(hidden_rate: &str) -> Vec<String> {
     let (mine, _) = (sub_account(&teller, ada), sub_account(&teller, bea));
     settled::<Teller>(&teller, |w| w.set(bea, Account::RATE, decimal(hidden_rate)));
     let reader = member(&home, "reader", &[]);
-    let governance = home.governance();
-    let id = governance.grant_id(b"reader@ada");
+    let id = worth_query_host::grant_named(b"reader@ada");
     let read = Rights::of(&[Ability::Read]);
-    governance
-        .grant(&Grant::allow(
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
             id,
             reader.principal(),
             read,
             GrantTarget::Entity(ada.id()),
         ))
-        .unwrap();
+    })
+    .unwrap();
     let pin = reader.pin().unwrap();
     let row = pin.view(mine).unwrap();
     let account = pin.view(ada).unwrap();

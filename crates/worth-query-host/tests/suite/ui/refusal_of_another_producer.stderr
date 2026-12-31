@@ -5,7 +5,7 @@ error[E0277]: the trait bound `Unproduced<WeightReason>: From<checks::CountReaso
   |                                                                               ^^^^ the trait `From<checks::CountReason>` is not implemented for `Unproduced<WeightReason>`
   |
 help: `Unproduced<R>` implements trait `From<T>`
- --> src/produce/refusal.rs
+ --> $WORKSPACE/crates/worth-query-settle/src/produce/refusal.rs
   |
   | impl<R: ProducerRefusal> From<R> for Unproduced<R> {
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `From<R>`
@@ -21,7 +21,7 @@ error[E0277]: the trait bound `Unproduced<WeightReason>: From<String>` is not sa
    |                                                                           ^^^^ the trait `From<String>` is not implemented for `Unproduced<WeightReason>`
    |
 help: `Unproduced<R>` implements trait `From<T>`
-  --> src/produce/refusal.rs
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/refusal.rs
    |
    | impl<R: ProducerRefusal> From<R> for Unproduced<R> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `From<R>`

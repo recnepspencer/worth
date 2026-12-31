@@ -26,7 +26,7 @@ fn a_merge_preserves_the_renewed_holder_and_its_authored_links() {
         assert_ne!(renewed.name, original.name);
         assert_ne!(renewed.entity, original.entity);
         let id = renewed.entity;
-        w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+        w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
             d.relate::<Note>(w.manifest, id)
         })
         .and_then(Acted::executed)
@@ -111,8 +111,8 @@ fn a_source_cannot_reuse_the_holder_of_a_root_consumed_on_the_target() {
 fn held_whole() -> World {
     let home = Home::<Shipping>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<Pack>(|r, id, rows| {
-            let mode = r.field(id, Order::MODE)?;
-            let price = r.field(id, Order::PRICE)?;
+            let mode = r.read_field(id, Order::MODE)?;
+            let price = r.read_field(id, Order::PRICE)?;
             let package = |part| NewPackage { part, price };
             if mode == 2 && price < 80 {
                 for index in 1_u64..=2 {
@@ -140,8 +140,8 @@ fn held_whole() -> World {
             }
             Ok(mode)
         })
-        .produce::<Contents>(|r, id| Ok(r.field(id, Package::PART)?.to_be_bytes().to_vec()))
-        .produce::<Total>(|r, id| Ok(r.field(id, Order::MODE)?))
+        .produce::<Contents>(|r, id| Ok(r.read_field(id, Package::PART)?.to_be_bytes().to_vec()))
+        .produce::<Total>(|r, id| Ok(r.read_field(id, Order::MODE)?))
         .open()
         .unwrap()
         .0;
@@ -203,7 +203,7 @@ fn a_superseded_whole_leaves_before_its_replacement_takes_the_same_slot() {
     assert_ne!(original[0].entity, renewed[0].entity);
     assert_ne!(original[0].name, renewed[0].name);
     w.s.branches().switch(MAIN).unwrap();
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
         d.set(w.manifest, Manifest::REVISION, 1)
     })
     .and_then(Acted::executed)
@@ -248,8 +248,8 @@ fn links_join_an_ordinary_row_to_the_root_chosen_after_landing() {
 fn live_successors(join: bool) -> World {
     let home = Home::<Shipping>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<Pack>(move |r, id, rows| {
-            let mode = r.field(id, Order::MODE)?;
-            let price = r.field(id, Order::PRICE)?;
+            let mode = r.read_field(id, Order::MODE)?;
+            let price = r.read_field(id, Order::PRICE)?;
             let package = |part| NewPackage { part, price };
             if matches!(mode, 1 | 3 | 5) {
                 let key = if mode == 5 {
@@ -291,8 +291,8 @@ fn live_successors(join: bool) -> World {
             }
             Ok(mode)
         })
-        .produce::<Contents>(|r, id| Ok(r.field(id, Package::PART)?.to_be_bytes().to_vec()))
-        .produce::<Total>(|r, id| Ok(r.field(id, Order::MODE)?))
+        .produce::<Contents>(|r, id| Ok(r.read_field(id, Package::PART)?.to_be_bytes().to_vec()))
+        .produce::<Total>(|r, id| Ok(r.read_field(id, Order::MODE)?))
         .open()
         .unwrap()
         .0;
@@ -316,14 +316,14 @@ fn merge_beside_successors(join: bool) {
     let renewed = &expected[0];
     assert_ne!(renewed.name, original[0].name);
     assert_ne!(renewed.entity, original[0].entity);
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
         d.relate::<Note>(w.manifest, renewed.entity)
     })
     .and_then(Acted::executed)
     .unwrap();
     let b = w.s.branches();
     b.switch(MAIN).unwrap();
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
         d.set(w.manifest, Manifest::REVISION, 1)
     })
     .and_then(Acted::executed)
@@ -357,52 +357,4 @@ fn a_renewed_root_lands_beside_the_live_result_of_a_merge() {
     merge_beside_successors(true);
 }
 
-#[test]
-fn adopting_a_gesture_keeps_the_renewed_root_and_live_successors() {
-    for join in [false, true] {
-        let w = live_successors(join);
-        let gesture = w.s.begin_gesture().unwrap();
-        for mode in [2, 3] {
-            gesture
-                .act::<Ship, _>(Run::Fresh, gesture.principal(), None, |d| {
-                    d.set(w.order, Order::MODE, mode)
-                })
-                .and_then(Acted::executed)
-                .unwrap();
-        }
-        let expected = histories(&gesture.pin().unwrap()).unwrap();
-        gesture.adopt().unwrap();
-        assert_eq!(current(&w.s), expected);
-    }
-}
-
-#[test]
-fn a_reviewed_revert_restores_the_renewed_root_beside_its_live_parts() {
-    let w = live_successors(false);
-    w.mode(2).unwrap();
-    w.mode(3).unwrap();
-    let expected = current(&w.s);
-    w.mode(4).unwrap();
-    let b = w.s.branches();
-    let review = b.review_revert(w.s.pin().unwrap().commit()).unwrap();
-    let (shown, candidate) = review.inspect(|v| histories(v)).unwrap();
-    assert_eq!(candidate, expected);
-    b.land_revert(shown).unwrap();
-    assert_eq!(current(&w.s), expected);
-}
-
-#[test]
-fn a_disjoint_slot_can_renew_a_root_consumed_in_the_same_commit() {
-    for join in [false, true] {
-        let w = live_successors(join);
-        let original = current(&w.s);
-        w.mode(5).unwrap();
-        let now = current(&w.s);
-        assert_ne!(now[0].name, original[0].name);
-        assert_ne!(now[0].entity, original[0].entity);
-        assert_eq!(now.len(), if join { 2 } else { 3 });
-        assert!(now[1..]
-            .iter()
-            .all(|p| p.parents.contains(&original[0].name)));
-    }
-}
+mod renewal_history;

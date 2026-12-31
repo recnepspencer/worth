@@ -6,12 +6,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
-    WorthRelation, WorthSchema,
+    worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
+    WorthRelation,
 };
 use worth_query_host::{
-    Ability, Acted, BranchId, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia,
-    Run, Session, MAIN,
+    Acted, BranchId, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run,
+    Session, MAIN,
 };
 
 use super::super::fixture::{clock, grant, Doc, DriveEdit, SeenSize, EDITOR, HOME, SCOPE};
@@ -19,34 +19,34 @@ use super::super::one_job::{AskOnce, SaveOnce};
 use super::super::posture_isolation::{drive_in, refile};
 use super::counted_drive;
 
-#[derive(WorthSchema)]
-#[worth(entity = "paper.shelf")]
+#[derive(WorthEntity)]
+#[worth(name = "paper.shelf")]
 pub struct Shelf {
     pub row: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "paper.paper")]
+#[derive(WorthEntity)]
+#[worth(name = "paper.paper")]
 pub struct Paper {
     pub pages: i64,
 }
 
 /// A grant on the shelf covers the papers it holds.
-#[derive(WorthSchema)]
-#[worth(relation = "paper.shelved", from = Paper, to = Shelf)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "paper.shelved", from = Paper, to = Shelf)]
 pub struct Shelved;
 
 /// A citation decides nobody's access.
-#[derive(WorthSchema)]
-#[worth(relation = "paper.cites", from = Paper, to = Paper)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "paper.cites", from = Paper, to = Paper)]
 pub struct Cites;
 
-#[derive(WorthProducer)]
-#[worth(producer = "paper.citations", evaluation = fresh, question = EntityRef<Paper>, output = u64, reads(Paper::PAGES), outgoing(Cites))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "paper.citations", question = EntityRef<Paper>, output = u64, reads(Paper::PAGES), outgoing(Cites))]
 pub struct Citations;
 
 #[derive(WorthAction)]
-#[worth(action = "paper.edit", writes(Shelf, Paper, Shelved, Cites))]
+#[worth(name = "paper.edit", writes(Shelf, Paper, Shelved, Cites))]
 pub struct PaperEdit {}
 
 worth_program! {
@@ -55,7 +55,7 @@ worth_program! {
     entities: [Shelf, Paper],
     relations: [Shelved, Cites],
     actions: [PaperEdit],
-    producers: [Citations],
+    recipes: [Citations],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new().inherit_through(Shelved::RELATION.kind())
     ),
@@ -85,12 +85,15 @@ fn library() -> Library {
         Ok(reads.neighbors::<Cites>(*paper, 8)?.len() as u64)
     });
     let home = home.open().unwrap().0;
-    let editor = home.governance().register_principal(b"editor").unwrap();
+    let editor = home
+        .govern(|tx| tx.set_principal(b"editor", true))
+        .unwrap()
+        .0;
     grant(&home, ("rows", editor), EDITOR, GrantTarget::Scope(SCOPE));
     grant(&home, ("main", editor), EDITOR, GrantTarget::Branch(MAIN));
     let editor = home.session(editor).unwrap();
     let ((shelves, citing, cited), _) = editor
-        .act::<PaperEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), PaperEdit {}), |w, _| {
             let open = w.insert(Shelf { row: 1 })?;
             let closed = w.insert(Shelf { row: 2 })?;
             let citing = w.insert(Paper { pages: 3 })?;
@@ -102,7 +105,10 @@ fn library() -> Library {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let reader = home.governance().register_principal(b"reader").unwrap();
+    let reader = home
+        .govern(|tx| tx.set_principal(b"reader", true))
+        .unwrap()
+        .0;
     let open = GrantTarget::Entity(shelves.0.id());
     grant(&home, ("open shelf", reader), &[Ability::Read], open);
     let main = GrantTarget::Branch(MAIN);
@@ -131,7 +137,7 @@ impl Library {
         branches.switch(source).unwrap();
         let (open, closed) = self.shelves;
         self.editor
-            .act::<PaperEdit, _>(Run::Fresh, self.editor.principal(), None, |w| {
+            .act(Run::fresh(self.editor.principal(), PaperEdit {}), |w, _| {
                 if reshelves {
                     w.unrelate::<Shelved>(self.cited, open)?;
                     w.relate::<Shelved>(self.cited, closed)
@@ -171,7 +177,10 @@ fn a_merge_that_hides_a_neighbor_through_another_edge_recounts_it() {
 fn a_row_refiled_during_a_previewed_action_withholds_what_only_a_memo_read() {
     let (runs, home) = counted_drive();
     let (home, editor, _, (first, second, doc)) = drive_in(home);
-    let who = home.governance().register_principal(b"filer").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"filer", true))
+        .unwrap()
+        .0;
     let rows = GrantTarget::Scope(SCOPE);
     grant(&home, ("filer rows", who), &[Ability::Write], rows);
     let main = GrantTarget::Branch(MAIN);

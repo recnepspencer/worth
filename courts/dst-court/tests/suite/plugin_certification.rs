@@ -13,23 +13,24 @@ use worth_devtools::{
     AdmissionReport, Error as Unchecked, SandboxProvider,
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, WorthAction,
+    WorthEntity,
 };
 use worth_query_host::{
-    Ability, Acted, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig, InlineBytes,
-    RamMedia, Rights, Run, MAIN,
+    Acted, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig, RamMedia, RawBytes,
+    Run, MAIN,
 };
 
 use world::{Plugin, Shopfront};
 
-#[derive(WorthSchema)]
-#[worth(entity = "relay.parcel")]
+#[derive(WorthEntity)]
+#[worth(name = "relay.parcel")]
 pub struct Parcel {
     pub label: BoundedString<16>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "relay.ship", writes(Parcel), effect = external)]
+#[worth(name = "relay.ship", writes(Parcel), effect = external)]
 pub struct Ship {}
 
 worth_program! {
@@ -65,19 +66,20 @@ impl AdmissionPluginBench for Bench {
     }
 
     fn send(&self, home: &Home<Relay>, number: u64) -> Result<(), worth_query_host::Error> {
-        let g = home.governance();
-        let clerk = g.register_principal(b"clerk")?;
+        let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
         let rights = Rights::of(&[Ability::Enter, Ability::Commit]);
-        g.grant(&Grant::allow(
-            g.grant_id(b"clerk@main"),
-            clerk,
-            rights,
-            GrantTarget::Branch(MAIN),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"clerk@main"),
+                clerk,
+                rights,
+                GrantTarget::Branch(MAIN),
+            ))
+        })?;
         let shipped = home
             .session(clerk)?
-            .act::<Ship, _>(Run::Fresh, clerk, None, |draft| {
-                let payload = EffectPayload::Inline(InlineBytes::try_new(b"parcel".to_vec())?);
+            .act(Run::fresh(clerk, Ship {}), |draft, _| {
+                let payload = EffectPayload::Inline(RawBytes::try_new(b"parcel".to_vec())?);
                 draft.send_effect(EffectIntent {
                     destination: 1,
                     operation: number,

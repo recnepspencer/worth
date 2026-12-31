@@ -3,8 +3,11 @@
 //! canonical bytes, its digest, the plugin's principal and where it stands.
 //! Only governance commits write it, each with the grants and standing it
 //! records, so no part of a plugin is ever kept anywhere else.
-use worth_query_decl::{Declares, InlineBytes, Record, WorthProgram, WorthRecord};
-use worth_query_host::{Derivation, Domain, GovernanceTx, HomeId, PrincipalId, Timestamp, Value};
+use worth_query_decl::{
+    Declares, Derivation, EntityId, InlineBytes, Record, Timestamp, Value, WorthProgram,
+    WorthRecord,
+};
+use worth_query_host::{Domain, GovernanceTx, HomeId};
 
 use super::manifest::{PluginId, VerifiedPluginManifest, MAX_MANIFEST};
 use super::provision::workload_name;
@@ -16,7 +19,7 @@ const SUSPENDED: u64 = 2;
 
 /// One installed plugin. List it among the program's records.
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-#[worth(record = "worth.jobs.plugin", key(plugin, slot), access = "owned")]
+#[worth(name = "worth.jobs.plugin", key(plugin, slot), access = "owned")]
 pub struct PluginRecord {
     plugin: InlineBytes<32>,
     slot: u64,
@@ -65,7 +68,7 @@ pub enum PluginState {
 #[derive(Clone, Debug)]
 pub struct InstalledPlugin {
     manifest: VerifiedPluginManifest,
-    principal: PrincipalId,
+    principal: EntityId,
     state: PluginState,
     workload: String,
     pub(super) generation: u64,
@@ -98,7 +101,7 @@ impl InstalledPlugin {
     }
 
     /// The principal its sessions, jobs and webhook admissions act as.
-    pub fn principal(&self) -> PrincipalId {
+    pub fn principal(&self) -> EntityId {
         self.principal
     }
 
@@ -125,7 +128,7 @@ fn id_digest(id: &PluginId) -> [u8; 32] {
 pub(crate) fn key(id: &PluginId, slot: u64) -> Result<[Value; 2], Error> {
     let digest = id_digest(id).to_vec();
     Ok([
-        Value::Bytes(worth_value::InlineBytes::try_new(digest)?),
+        Value::Bytes(worth_value::RawBytes::try_new(digest)?),
         Value::UInt(slot),
     ])
 }
@@ -133,7 +136,7 @@ pub(crate) fn key(id: &PluginId, slot: u64) -> Result<[Value; 2], Error> {
 impl PluginRecord {
     pub(crate) fn installing(
         manifest: &VerifiedPluginManifest,
-        principal: PrincipalId,
+        principal: EntityId,
         generation: u64,
         sequence: u64,
         recovery: &[u8],
@@ -224,7 +227,7 @@ impl PluginRecord {
             changed: Timestamp::from_unix_micros(self.changed),
             recovery: self.recovery.as_bytes().to_vec(),
             manifest,
-            principal: PrincipalId::from_le_bytes(principal),
+            principal: EntityId::from_le_bytes(principal),
             state: self.state()?,
             workload,
         })

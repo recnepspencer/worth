@@ -8,11 +8,13 @@
 //! is written, read and reopened like any other.
 
 use worth_query_decl::{
-    worth_program, BigInt, BranchAuthorization, ChangedKey, ColumnReader, ColumnWriter, EntityRef,
-    RebacPolicy, Scope, ScopeRows, TypeFingerprint, ValueError, Violation, WorthAction,
-    WorthBinaryValue, WorthInvariant, WorthSchema,
+    lowering::ColumnReader, lowering::ColumnWriter, lowering::TypeFingerprint, worth_program,
+    BigInt, BranchAuthorization, ChangedKey, EntityRef, RebacPolicy, Scope, ScopeRows, ValueError,
+    Violation, WorthAction, WorthBinaryValue, WorthEntity, WorthInvariant,
 };
-use worth_query_host::{Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, MAIN};
+use worth_query_host::{
+    Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
+};
 
 use super::fixture::{config, grant, EDITOR, SCOPE};
 
@@ -69,18 +71,18 @@ impl WorthBinaryValue for Scrawl {
 
 /// Derived containers expose the manual foreign encodings as Unknown.
 #[derive(Clone, Copy, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "sketch.drawing")]
+#[worth(name = "sketch.drawing")]
 pub struct Drawing(Outline);
 #[derive(Clone, Copy, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "sketch.import")]
+#[worth(name = "sketch.import")]
 pub struct Import(Scrawl);
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "sketch.digests")]
+#[worth(name = "sketch.digests")]
 pub struct Digests(Vec<[u8; 32]>);
 
-#[derive(WorthSchema)]
-#[worth(entity = "sketch.sketch")]
+#[derive(WorthEntity)]
+#[worth(name = "sketch.sketch")]
 pub struct Sketch {
     #[worth(weak_ref = "archival drawing, targets may disappear")]
     pub outline: Drawing,
@@ -89,8 +91,8 @@ pub struct Sketch {
 }
 
 /// A release: its files' digests and their total size in bytes.
-#[derive(WorthSchema)]
-#[worth(entity = "sketch.release")]
+#[derive(WorthEntity)]
+#[worth(name = "sketch.release")]
 pub struct Release {
     pub digests: Digests,
     pub total: BigInt,
@@ -118,7 +120,7 @@ impl WorthInvariant for OutlineDepth {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "sketch.draw", writes(Sketch, Release))]
+#[worth(name = "sketch.draw", writes(Sketch, Release))]
 pub struct Draw {}
 
 worth_program! {
@@ -141,7 +143,10 @@ fn drawer_on(disk: &RamDisk) -> Session<Sketching> {
     let home = Home::<Sketching>::open(RamMedia::new(disk), config())
         .unwrap()
         .0;
-    let who = home.governance().register_principal(b"drawer").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"drawer", true))
+        .unwrap()
+        .0;
     grant(&home, ("drawer", who), EDITOR, GrantTarget::Scope(SCOPE));
     grant(
         &home,
@@ -157,7 +162,7 @@ fn draw(
     (outline, scrawl): (u32, u32),
 ) -> Result<EntityRef<Sketch>, Error> {
     session
-        .act::<Draw, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Draw {}), |w, _| {
             w.insert(Sketch {
                 outline: Drawing(Outline(outline)),
                 scrawl: Import(Scrawl(scrawl)),
@@ -216,7 +221,7 @@ fn a_manifest_of_many_digests_and_a_wide_integer_reopens_cleanly() {
     let release = {
         let session = drawer_on(&disk);
         session
-            .act::<Draw, _>(Run::Fresh, session.principal(), None, |w| {
+            .act(Run::fresh(session.principal(), Draw {}), |w, _| {
                 w.insert(Release {
                     digests: digests.clone(),
                     total: total.clone(),

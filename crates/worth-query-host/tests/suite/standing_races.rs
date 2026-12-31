@@ -10,9 +10,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_authz::{DelegationFault, Error as Refusal};
+use worth_query_decl::{Ability, EntityId, PurposeId, Rights, ScopeKey, Timestamp, Value};
 use worth_query_host::{
-    Ability, Acted, Draft, EntityId, Error, Grant, GrantTarget, Home, ManualClock, PurposeId,
-    RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp, Value,
+    Acted, Draft, Error, Grant, GrantTarget, Home, ManualClock, RamDisk, RamMedia, Run, Session,
 };
 
 use super::fixture::{clock, config_at, open_on, principal, text, Cad, Edit, Unit, EDITOR, VIEWER};
@@ -41,16 +41,15 @@ pub(super) fn chain(shape: impl FnOnce(Grant, Timestamp) -> Grant) -> Chain {
         principal(&home, "ada", VIEWER),
         principal(&home, "bob", VIEWER),
     );
-    let governance = home.governance();
     let read = Rights::of(&[Ability::Read]);
-    let id = |label: &[u8]| governance.grant_id(label);
+    let id = |label: &[u8]| worth_query_host::grant_named(label);
     let root = Grant::allow(id(b"root"), ada, read, LENT).delegable();
     let mid = Grant::allow(id(b"mid"), bob, read, LENT).delegable();
     let mid = mid.delegated_from(root.id());
     let leaf = Grant::allow(id(b"leaf"), bot, read, LENT).delegated_from(mid.id());
     let leaf = shape(leaf, home.clock().unwrap());
     for grant in [&root, &mid, &leaf] {
-        governance.grant(grant).unwrap();
+        home.govern(|tx| tx.grant(grant)).unwrap();
     }
     let bot = home.session(bot).unwrap();
     Chain {
@@ -94,7 +93,7 @@ fn guarded(
 ) -> (Result<(), Error>, u32) {
     let (mut race, mut runs) = (Some(race), 0);
     let bot = c.bot.principal();
-    let acted = c.bot.act::<Edit, _>(Run::Fresh, bot, None, |w| {
+    let acted = c.bot.act(Run::fresh(bot, Edit {}), |w, _| {
         runs += 1;
         w.require_grant_stands(bot, LENT, c.leaf.id(), purpose)?;
         if let Some(race) = race.take() {
@@ -130,7 +129,7 @@ fn a_standing_grant_admits_the_write_in_one_attempt() {
 fn a_revocation_landing_mid_attempt_reruns_and_refuses_the_write() {
     let c = chain(|g, _| g);
     let (acted, runs) = guarded(&c, None, |c| {
-        c.home.governance().revoke(LENT, c.leaf.id()).unwrap();
+        c.home.govern(|tx| tx.revoke(LENT, c.leaf.id())).unwrap();
     });
     let withdrawn = Refusal::GrantWithdrawn {
         grant: c.leaf.id(),
@@ -214,7 +213,7 @@ fn a_grant_bound_to_a_purpose_stands_for_that_purpose_alone() {
 fn a_principal_deactivated_mid_attempt_reruns_and_refuses_the_write() {
     let c = chain(|g, _| g);
     let (mut runs, bot) = (0, c.bot.principal());
-    let acted = c.bot.act::<Edit, _>(Run::Fresh, bot, None, |w| {
+    let acted = c.bot.act(Run::fresh(bot, Edit {}), |w, _| {
         runs += 1;
         let bob = w.require_principal_key_active(b"bob")?;
         assert_eq!(bob, c.bob);

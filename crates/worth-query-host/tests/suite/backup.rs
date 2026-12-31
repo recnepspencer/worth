@@ -32,26 +32,25 @@ fn offline_inspection_binds_release_and_reports_the_durable_cut() {
         let editor = principal(&home, "editor", EDITOR);
         let session = home.session(editor).unwrap();
         session
-            .act::<Edit, _>(Run::Fresh, editor, None, |write| {
+            .act(Run::fresh(editor, Edit {}), |write, _| {
                 write.insert(part("bolt", 1, 1))
             })
             .and_then(Acted::executed)
             .unwrap();
         home.set_schedule_posture(worth_query_host::SchedulePosture::Paused)
             .unwrap();
-        home.effects()
-            .set_effect_posture(worth_query_host::EffectPosture::Scoped([7, 12].into()))
+        home.set_effect_posture(worth_query_host::EffectPosture::Scoped([7, 12].into()))
             .unwrap();
         let main = session.pin().unwrap().commit();
         let mut archive = BackupArchive::create(&dir).unwrap();
         assert!(BackupArchive::open(&dir).is_err());
         let gesture = session.begin_gesture().unwrap();
         assert!(matches!(
-            home.storage().backup(&mut archive, request),
+            home.backup(&mut archive, request),
             Err(Error::SpeculativeBranches)
         ));
         drop(gesture);
-        let receipt = home.storage().backup(&mut archive, request).unwrap();
+        let receipt = home.backup(&mut archive, request).unwrap();
         assert_eq!(receipt.cut.main, main);
         receipt
     };
@@ -104,23 +103,24 @@ fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
     let builder = builder(&clock);
     let release = builder.installed_release([1; 32]).unwrap();
     let (home, _) = builder.open().unwrap();
-    use worth_query_host::{Ability, ArchivePlan, Grant, GrantTarget, Rights, MAIN};
+    use worth_query_decl::{Ability, Rights};
+    use worth_query_host::{ArchivePlan, Grant, GrantTarget, MAIN};
     let actor = enroll(&home, "editor");
     let session = home.session(actor).unwrap();
-    let governance = home.governance();
-    governance
-        .grant(&Grant::allow(
-            governance.grant_id(b"delete"),
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"delete"),
             actor,
             Rights::of(&[Ability::Delete]),
             GrantTarget::Branch(MAIN),
         ))
-        .unwrap();
+    })
+    .unwrap();
     let row = ticket(&session);
     let branch = home.fork_environment(&session, "preview").unwrap();
     session.branches().switch(branch).unwrap();
     let id = session
-        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(9)))
+        .act(Run::fresh(row, Notify {}), |w, _| w.send_effect(intent(9)))
         .and_then(Acted::executed)
         .unwrap()
         .1
@@ -135,7 +135,7 @@ fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
         limits,
     };
     let mut archive = BackupArchive::create(&dir).unwrap();
-    let storage = home.storage();
+    let storage = &home;
     let receipt = storage.backup(&mut archive, request).unwrap();
     let plan = ArchivePlan {
         archive_id: [8; 32],
@@ -152,10 +152,10 @@ fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
     let next = home.fork_environment(&session, "candidate").unwrap();
     session.branches().switch(next).unwrap();
     let (_, added) = session
-        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(10)))
+        .act(Run::fresh(row, Notify {}), |w, _| w.send_effect(intent(10)))
         .and_then(Acted::executed)
         .unwrap();
-    assert!(home.effects().due_effects(8).unwrap().is_empty());
+    assert!(home.due_effects(8).unwrap().is_empty());
     session.branches().switch(MAIN).unwrap();
     session.branches().delete("candidate").unwrap();
     let tip = storage
@@ -200,7 +200,7 @@ fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
         drop(archive);
         std::fs::remove_dir_all(dir).unwrap();
     }
-    let held = home.effects().effect(id).unwrap();
+    let held = home.effect(id).unwrap();
     assert_eq!(held.origin(), branch);
     assert!(!held.is_dispatchable());
 }

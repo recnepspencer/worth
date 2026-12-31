@@ -6,7 +6,7 @@ use crate::MemoDeadline;
 use crate::{Error, ReadSession, ReadSource, RecipeStamp, RecordedReads, StoredCell};
 use std::collections::BTreeSet;
 use worth_id::{usize_to_u64, BranchId, CommitId, EntityId, ScopeKey};
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
 // v2-guard: plain-data
@@ -55,16 +55,16 @@ pub fn memo_row(
     }
     use Value::{Bytes, UInt};
     let mut row = vec![
-        Bytes(InlineBytes::from_array(binding)),
+        Bytes(RawBytes::from_array(binding)),
         UInt(branch.get()),
-        Bytes(InlineBytes::from_array(&at.to_bytes())),
-        Bytes(InlineBytes::from_array(&generation)),
+        Bytes(RawBytes::from_array(&at.to_bytes())),
+        Bytes(RawBytes::from_array(&generation)),
         value.clone(),
     ];
     inputs::pack(inputs, &mut row)?;
     if let Some((audience, (id, index))) = subject {
         row.extend([
-            Bytes(InlineBytes::from_array(&audience)),
+            Bytes(RawBytes::from_array(&audience)),
             Value::Entity(id),
             UInt(usize_to_u64(index)),
         ]);
@@ -160,7 +160,7 @@ fn observations(
                 Text("group_deadline".into()),
                 Value::Entity(*owner),
                 UInt(aspect.get().into()),
-                Value::Bytes(InlineBytes::try_new(key.as_slice())?),
+                Value::Bytes(RawBytes::try_new(key.as_slice())?),
             ]),
         }
     }

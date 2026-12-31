@@ -1,14 +1,11 @@
 use super::fixture::{part, principal, ram_home, Cad, Edit, Part, OWNER};
-use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Ability, Acted, BranchProtection, CommitId, Error, PurposeId, Run, Session, SnapshotRead,
-    TransactionKind, MAIN,
-};
+use worth_query_decl::{Ability, BranchProtection, EntityRef, PurposeId};
+use worth_query_host::{Acted, CommitId, Error, Run, Session, SnapshotRead, TransactionKind, MAIN};
 use worth_relational::Error as Rel;
 
 fn plate(maker: &Session<Cad>) -> (EntityRef<Part>, CommitId) {
     let (row, added) = maker
-        .act::<Edit, _>(Run::Fresh, maker.principal(), None, |d| {
+        .act(Run::fresh(maker.principal(), Edit {}), |d, _| {
             d.insert(part("plate", 12, 0))
         })
         .and_then(Acted::executed)
@@ -17,7 +14,7 @@ fn plate(maker: &Session<Cad>) -> (EntityRef<Part>, CommitId) {
 }
 
 fn set(s: &Session<Cad>, row: EntityRef<Part>, x: i64) -> CommitId {
-    s.act::<Edit, _>(Run::Fresh, row.id(), None, |d| d.set(row, Part::X, x))
+    s.act(Run::fresh(row, Edit {}), |d, _| d.set(row, Part::X, x))
         .and_then(Acted::executed)
         .unwrap()
         .1
@@ -31,7 +28,7 @@ fn a_disjoint_writer_invalidates_the_inspected_clearance() {
     let maker = home.session(principal(&home, "maker", OWNER)).unwrap();
     let writer = home.session(principal(&home, "writer", OWNER)).unwrap();
     let ([width, position], _) = maker
-        .act::<Edit, _>(Run::Fresh, maker.principal(), None, |d| {
+        .act(Run::fresh(maker.principal(), Edit {}), |d, _| {
             Ok([
                 d.insert(part("width", 10, 0))?,
                 d.insert(part("position", 30, 0))?,
@@ -185,7 +182,7 @@ fn incomplete_disclosure_hides_clean_and_conflicting_picks_like_missing_commits(
         b.switch(source).unwrap();
         let cost = |amount| {
             maker
-                .act::<Edit, _>(Run::Fresh, row.id(), None, |d| {
+                .act(Run::fresh(row, Edit {}), |d, _| {
                     d.set(row, Part::COST, amount)
                 })
                 .and_then(Acted::executed)

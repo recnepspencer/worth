@@ -5,7 +5,8 @@
 //! named exists or not. A principal is no group a protector may join or
 //! leave, for its members would hold its every grant.
 
-use worth_query_host::{Ability, EntityId, GrantTarget, MAIN};
+use worth_query_decl::{Ability, EntityId};
+use worth_query_host::{GrantTarget, MAIN};
 
 use super::delegated_grants::{reads, refused_on, teams};
 use super::fixture::org::{chart, organize, owner_grant, staff, Employee, Team, STAFF, TEAM_A};
@@ -22,7 +23,7 @@ fn a_manager_edge_on_a_fork_protects_no_home_row() {
     let hr = chart.hr.principal();
     {
         let ada = chart.on(chart.ada.id(), MAIN);
-        let governance = ada.governance();
+        let governance = &ada;
         refused_on(governance.revoke(expense, read.id()), &ada, expense);
         refused_on(governance.add_member(hr, chart.expense.id()), &ada, expense);
     }
@@ -34,10 +35,10 @@ fn a_manager_edge_on_a_fork_protects_no_home_row() {
     // Production authority can only be exercised from production.
     chart.manages(MAIN, true);
     let ada = chart.on(chart.ada.id(), reorg);
-    assert!(ada.governance().add_member(hr, chart.expense.id()).is_err());
+    assert!(ada.add_member(hr, chart.expense.id()).is_err());
     ada.branches().switch(MAIN).unwrap();
-    ada.governance().add_member(hr, chart.expense.id()).unwrap();
-    ada.governance().revoke(expense, read.id()).unwrap();
+    ada.add_member(hr, chart.expense.id()).unwrap();
+    ada.revoke(expense, read.id()).unwrap();
     assert!(!chart
         .home
         .govern_read(|tx| tx.list_grants(expense))
@@ -48,8 +49,11 @@ fn a_manager_edge_on_a_fork_protects_no_home_row() {
 #[test]
 fn a_protector_barred_from_main_is_refused_alike_for_a_present_and_an_absent_row() {
     let teams = teams();
-    let governance = teams.home.governance();
-    let outsider = governance.register_principal(b"outsider").unwrap();
+    let outsider = teams
+        .home
+        .govern(|tx| tx.set_principal(b"outsider", true))
+        .unwrap()
+        .0;
     let a = GrantTarget::Scope(TEAM_A);
     owner_grant(
         &teams.home,
@@ -65,11 +69,7 @@ fn a_protector_barred_from_main_is_refused_alike_for_a_present_and_an_absent_row
     let mut grants = Vec::new();
     for (label, target) in [("bob@present", present), ("bob@absent", absent)] {
         let grant = owner_grant(&teams.home, label, bob, &[Ability::Read], target);
-        refused_on(
-            session.governance().revoke(target, grant.id()),
-            &session,
-            target,
-        );
+        refused_on(session.revoke(target, grant.id()), &session, target);
         grants.push(grant);
     }
     assert!(reads(&teams.bob, teams.expense_a), "nothing was revoked");
@@ -81,10 +81,7 @@ fn a_protector_barred_from_main_is_refused_alike_for_a_present_and_an_absent_row
         &[Ability::Enter],
         GrantTarget::Branch(MAIN),
     );
-    session
-        .governance()
-        .revoke(present, grants[0].id())
-        .unwrap();
+    session.revoke(present, grants[0].id()).unwrap();
     assert!(!reads(&teams.bob, teams.expense_a));
 }
 
@@ -110,7 +107,7 @@ fn a_principal_is_no_group_a_protector_may_join() {
         &[Ability::Read, Ability::Protect],
         staff_rows,
     );
-    let governance = teams.bob.governance();
+    let governance = &teams.bob;
     let as_ceo = GrantTarget::Entity(ceo);
     refused_on(governance.add_member(bob, ceo), &teams.bob, as_ceo);
     refused_on(governance.remove_member(bob, ceo), &teams.bob, as_ceo);

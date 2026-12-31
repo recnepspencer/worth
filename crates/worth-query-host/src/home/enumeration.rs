@@ -3,8 +3,9 @@
 
 use worth_authz::{Grant, GrantTarget, Rights};
 
-use super::{GovernanceTx, PrincipalId};
+use super::GovernanceTx;
 use crate::Error;
+use worth_query_decl::EntityId;
 
 impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
     /// Every installed grant on this target in grant-id order, including
@@ -14,19 +15,19 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
     }
 
     /// Transitive groups in ascending order, excluding the principal even on a cycle.
-    pub fn principal_groups(&mut self, principal: PrincipalId) -> Result<Vec<PrincipalId>, Error> {
+    pub fn principal_groups(&mut self, principal: EntityId) -> Result<Vec<EntityId>, Error> {
         Ok(self.tx.principal_groups(principal)?)
     }
 
     /// Direct grants on all targets, including inherited branch grants,
     /// in (target, id) order, whether or not they stand.
-    pub fn grants_held_by(&mut self, principal: PrincipalId) -> Result<Vec<Grant>, Error> {
+    pub fn grants_held_by(&mut self, principal: EntityId) -> Result<Vec<Grant>, Error> {
         Ok(self.tx.grants_held_by(principal)?)
     }
 
     /// Installed grants held by this principal or any transitive group,
     /// in (target, id) order, whether or not they stand.
-    pub fn grants_reaching(&mut self, principal: PrincipalId) -> Result<Vec<Grant>, Error> {
+    pub fn grants_reaching(&mut self, principal: EntityId) -> Result<Vec<Grant>, Error> {
         Ok(self.tx.grants_reaching(principal)?)
     }
 
@@ -35,7 +36,7 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
     /// order. A deny takes nothing off the answer, for it may be lifted.
     pub fn may_ever_hold(
         &mut self,
-        principal: PrincipalId,
+        principal: EntityId,
     ) -> Result<Vec<(GrantTarget, Rights)>, Error> {
         Ok(worth_authz::may_ever_hold(
             &self.tx.grants_reaching(principal)?,
@@ -43,7 +44,7 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
     }
 
     /// All other identities linked to this author, transitively, in id order.
-    pub fn linked_principals(&mut self, principal: PrincipalId) -> Result<Vec<PrincipalId>, Error> {
+    pub fn linked_principals(&mut self, principal: EntityId) -> Result<Vec<EntityId>, Error> {
         Ok(self.tx.linked_principals(principal)?)
     }
 }

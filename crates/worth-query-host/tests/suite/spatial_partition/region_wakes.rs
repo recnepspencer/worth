@@ -4,16 +4,17 @@
 use super::super::fixture::{grant, EDITED_ELSEWHERE};
 use super::*;
 use crate::suite::one_job::{runs, SaveOnce};
-use worth_query_host::{Ability, GrantTarget, ProducerStats};
+use worth_query_decl::Ability;
+use worth_query_host::{GrantTarget, ProducerStats, SnapshotRead};
 
-#[derive(WorthSchema)]
-#[worth(entity = "yard.site")]
+#[derive(WorthEntity)]
+#[worth(name = "yard.site")]
 pub struct Site {
     name: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "yard.crate", disclosed_with = Site)]
+#[derive(WorthEntity)]
+#[worth(name = "yard.crate", disclosed_with = Site)]
 pub struct Crate {
     site: EntityRef<Site>,
     floor: u64,
@@ -21,37 +22,37 @@ pub struct Crate {
 }
 
 /// Counts the crates that meet the ten metres after `start`.
-#[derive(WorthSchema)]
-#[worth(entity = "yard.window", disclosed_with = Site)]
+#[derive(WorthEntity)]
+#[worth(name = "yard.window", disclosed_with = Site)]
 pub struct Window {
     start: u64,
     site: EntityRef<Site>,
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "yard.crates", on = Crate, spatial(floor; area))]
+#[worth(name = "yard.crates", on = Crate, spatial(floor; area))]
 pub struct Crates;
 
 #[derive(WorthProducer)]
-#[worth(producer = "yard.held", subject = Window, output = u64, reads(Window::{SITE, START}, Crate::SITE), probes(Crates))]
+#[worth(name = "yard.held", subject = Window, output = u64, reads(Window::{SITE, START}, Crate::SITE), probes(Crates))]
 pub struct Held;
 
 /// Reads only the count.
 #[derive(WorthProducer)]
-#[worth(producer = "yard.sign", subject = Window, output = u64, reads(Window::START), uses(Held))]
+#[worth(name = "yard.sign", subject = Window, output = u64, reads(Window::START), uses(Held))]
 pub struct Sign;
 
 /// The crates that meet this height on the first floor.
-#[derive(WorthBinaryValue)]
-#[worth(namespace = "yard.height")]
+#[derive(WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "yard.height")]
 pub struct Height(u64);
-impl WorthQuestion for Height {}
-#[derive(WorthProducer)]
-#[worth(producer = "yard.report", evaluation = fresh, question = Height, probes(Crates), output = u64, reads(Crate::SITE))]
+
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "yard.report", question = Height, probes(Crates), output = u64, reads(Crate::SITE))]
 pub struct Survey;
 
 #[derive(WorthAction)]
-#[worth(action = "yard.move", writes(Site, Crate, Window))]
+#[worth(name = "yard.move", writes(Site, Crate, Window))]
 pub struct Move {}
 
 worth_program! {
@@ -59,7 +60,7 @@ worth_program! {
     name: "yard",
     entities: [Site, Crate, Window],
     indexes: [Crates],
-    producers: [Held, Sign, Survey],
+    producers: [Held, Sign], recipes: [Survey],
     actions: [Move],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -71,14 +72,18 @@ fn yard(disk: &RamDisk, ran: &Ran) -> Home<Yard> {
     let (counted, painted) = (ran.clone(), ran.clone());
     Home::<Yard>::builder(RamMedia::new(disk), config())
         .produce::<Held>(move |r, id| {
-            let start = r.field(id, Window::START)?;
+            let start = r.read_field(id, Window::START)?;
             counted.lock().unwrap().0.push(start);
-            let site = r.field(id, Window::SITE)?;
+            let site = r.read_field(id, Window::SITE)?;
             let query = IndexProbe::overlapping_in(1_u64, crate_at(start as f64)).unwrap();
             Ok(r.probe::<Crates>(site, &query)?.len() as u64)
         })
         .produce::<Sign>(move |r, id| {
-            painted.lock().unwrap().1.push(r.field(id, Window::START)?);
+            painted
+                .lock()
+                .unwrap()
+                .1
+                .push(r.read_field(id, Window::START)?);
             Ok(r.output::<Held>(id)?.unwrap_or_default() * 2)
         })
         .recipe::<Survey>(|c, height| {
@@ -102,8 +107,11 @@ fn taken(ran: &Ran) -> (Vec<u64>, Vec<u64>) {
     ran
 }
 
-fn act<T>(s: &Session<Yard>, f: impl FnMut(&mut Draft<'_, Yard, Move>) -> Result<T, Error>) -> T {
-    s.act::<Move, _>(Run::Fresh, s.principal(), None, f)
+fn act<T>(
+    s: &Session<Yard>,
+    mut f: impl FnMut(&mut Draft<'_, Yard, Move>) -> Result<T, Error>,
+) -> T {
+    s.act(Run::fresh(s.principal(), Move {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -145,11 +153,14 @@ fn a_box_moved_among_a_thousand_windows_runs_the_one_it_left_and_the_one_it_ente
     act(&s, |d| d.set(moved, Crate::AREA, crate_at(7_450.)));
     assert_eq!(taken(&ran), (vec![120, 7_450], vec![120, 7_450]));
     let work = stats(&home).since(before).unwrap();
-    assert_eq!((work.executions, work.early_cutoffs), (2, 0));
+    assert_eq!(
+        (work.settlement.executions, work.settlement.early_cutoffs),
+        (2, 0)
+    );
     // The operator's count holds every other window of that floor.
-    assert_eq!(work.footprint_skips, 998);
+    assert_eq!(work.settlement.footprint_skips, 998);
     let pin = s.pin().unwrap();
-    let count = |n: usize| pin.produced::<Held>(windows[n]).unwrap();
+    let count = |n: usize| pin.output::<Held>(windows[n]).unwrap();
     assert_eq!(
         [count(12), count(745), count(13)],
         [Some(0), Some(1), Some(0)]
@@ -175,7 +186,10 @@ fn a_box_that_takes_another_ones_place_stops_at_the_equal_count() {
     });
     assert_eq!(taken(&ran), (vec![10], vec![]));
     let work = stats(&home).since(before).unwrap();
-    assert_eq!((work.executions, work.early_cutoffs), (1, 1));
+    assert_eq!(
+        (work.settlement.executions, work.settlement.early_cutoffs),
+        (1, 1)
+    );
 }
 
 #[test]
@@ -189,11 +203,9 @@ fn a_dropped_preview_leaves_the_runs_and_outputs_of_a_home_that_never_made_one()
         if previewed {
             // One window reads another range and the crate reaches it.
             let staged = s
-                .prepare_preview::<Move, _, _>(
-                    Run::Fresh,
-                    who,
-                    None,
-                    |d| {
+                .prepare_preview::<_, _, _>(
+                    Run::fresh(who, Move {}),
+                    |d, _| {
                         d.set(windows[3], Window::START, 90)?;
                         d.set(moved, Crate::AREA, crate_at(90.))
                     },
@@ -211,7 +223,7 @@ fn a_dropped_preview_leaves_the_runs_and_outputs_of_a_home_that_never_made_one()
             let pin = s.pin().unwrap();
             let counts: Vec<_> = windows
                 .iter()
-                .map(|id| pin.produced::<Held>(*id).unwrap())
+                .map(|id| pin.output::<Held>(*id).unwrap())
                 .collect();
             seen.push((taken(&ran), stats(&home).since(before).unwrap(), counts));
         }
@@ -284,7 +296,7 @@ fn unseen(low: f64) -> Vec<(usize, u64, u64, ProducerStats, Vec<usize>, String)>
     for to in [low, low + 0.5, 500.] {
         let mut answers = Vec::new();
         let (_, commit) = reader
-            .act::<Move, _>(Run::Fresh, writer, None, |d| {
+            .act(Run::fresh(writer, Move {}), |d, _| {
                 d.edit_ordered(
                     &[()],
                     |v, ()| Ok::<_, Error>(v.probe::<Crates>(&query)?.len()),

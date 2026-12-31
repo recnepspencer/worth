@@ -8,10 +8,11 @@ use super::program::{
     diverge, member, merge, open_account, open_hub, Account, Bank, Reserve, Teller, CLERK, NORTH,
     TELLER,
 };
+use worth_query_decl::{Ability, Rights};
 use worth_query_host::{
-    Ability, Acted, ArchivePlan, AuditInterval, AuditSigner, BackupArchive, BackupRequest,
-    BreakGlassReason, BreakGlassRequest, CursorKey, GrantTarget, Home, HomeConfig, RamDisk,
-    RamMedia, RecoveryLimits, Rights, Run, SignedAnchor, MAIN,
+    Acted, ArchivePlan, AuditInterval, AuditSigner, BackupArchive, BackupRequest, BreakGlassReason,
+    BreakGlassRequest, CursorKey, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, RecoveryLimits,
+    Run, SignedAnchor, SnapshotRead, MAIN,
 };
 
 #[test]
@@ -44,7 +45,7 @@ fn audit_bank_window_preserves_every_durable_move() {
             hold_bytes_cap: 1 << 25,
             max_frames_per_range: 4,
         };
-        let storage = home.storage();
+        let storage = &home;
         let base = storage.start_archive(&mut dst, plan).unwrap();
         storage.activate_archive(&base).unwrap();
         let side = teller.branches().create("fast").unwrap();
@@ -54,7 +55,7 @@ fn audit_bank_window_preserves_every_durable_move() {
         merge(&teller, side, None);
         let gesture = teller.begin_gesture().unwrap();
         gesture
-            .act::<Teller, _>(Run::Fresh, gesture.principal(), None, |w| {
+            .act(Run::fresh(gesture.principal(), Teller {}), |w, _| {
                 w.add(owner, Account::BALANCE, 2)
             })
             .and_then(Acted::executed)
@@ -100,7 +101,7 @@ fn audit_bank_window_preserves_every_durable_move() {
             })
             .unwrap();
         teller
-            .act::<Reserve, _>(Run::Fresh, owner.id(), None, |w| {
+            .act(Run::fresh(owner, Reserve {}), |w, _| {
                 w.summary("transfer");
                 w.insert(allocation(owner, 7, 60))?;
                 w.send_effect(intent(60))
@@ -109,19 +110,13 @@ fn audit_bank_window_preserves_every_durable_move() {
             .unwrap();
         let drain = |home: &Home<Bank>, dst: &mut BackupArchive| {
             let mut tip = home
-                .storage()
                 .archive_status()
                 .unwrap()
                 .unwrap()
                 .acknowledged
                 .unwrap();
             loop {
-                let next = home
-                    .storage()
-                    .archive_step(dst, 4)
-                    .unwrap()
-                    .acknowledged
-                    .unwrap();
+                let next = home.archive_step(dst, 4).unwrap().acknowledged.unwrap();
                 if next == tip {
                     return tip;
                 }

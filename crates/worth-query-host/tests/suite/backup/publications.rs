@@ -16,7 +16,7 @@ fn coverage_preserves_divergent_and_deleted_branch_publications() {
     let home = open_on(RamMedia::new(&RamDisk::new()), config());
     let actor = principal(&home, "owner", OWNER);
     let session = home.session(actor).unwrap();
-    let storage = home.storage();
+    let storage = &home;
     let limits = RecoveryLimits::default();
     let base = storage
         .start_archive(
@@ -37,7 +37,9 @@ fn coverage_preserves_divergent_and_deleted_branch_publications() {
 
     let insert = |name: &str, parent| {
         let (_, receipt) = session
-            .act::<Edit, _>(Run::Fresh, actor, None, |w| w.insert(part(name, 1, 1)))
+            .act(Run::fresh(actor, Edit {}), |w, _| {
+                w.insert(part(name, 1, 1))
+            })
             .and_then(Acted::executed)
             .unwrap();
         let page = session.commit_log(None, 1).unwrap();

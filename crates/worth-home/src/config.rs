@@ -86,7 +86,13 @@ impl HomeConfig {
     pub fn authentication(&self) -> Option<&worth_authz::AuthChallengePolicy> {
         self.fresh_auth.as_ref()
     }
-    /// Select a private pool and WAL budget, replacing any shared pool.
+    /// Replace the store settings while retaining the home identity and birth key source.
+    #[must_use]
+    pub fn storage(mut self, policy: worth_store::StoragePolicy) -> Self {
+        self.storage = self.storage.with_policy(policy);
+        self
+    }
+
     #[must_use]
     pub fn storage_budget(mut self, budget: worth_store::StorageBudgetEnvelope) -> Self {
         self.storage = self.storage.with_envelope(budget);

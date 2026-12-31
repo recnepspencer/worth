@@ -6,11 +6,11 @@
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, Disclosed, EntityRef, InlineBytes,
-    RebacPolicy, WorthAction, WorthManagedIndex, WorthSchema,
+    RebacPolicy, WorthAction, WorthEntity, WorthManagedIndex,
 };
 use worth_query_host::{
     Acted, CursorKey, Error, Home, HomeConfig, HomeId, MediaCounterSnapshot, RamDisk, RamMedia,
-    ReclaimLimits, Run, Session, MAIN,
+    ReclaimLimits, Run, Session, SnapshotRead, MAIN,
 };
 
 use super::fixture::{clock, config, principal, OWNER, VIEWER};
@@ -23,34 +23,34 @@ const SOLID: usize = 25_800_000;
 /// solid.
 const ROWS_ALONE: u64 = 1 << 20;
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "spill.body")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "spill.body")]
 pub struct Body {
     pub name: BoundedString<128>,
     pub shell: InlineBytes<{ 32 << 20 }>,
     pub notes: BoundedString<{ 1 << 20 }>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "spill.quote")]
+#[derive(WorthEntity)]
+#[worth(name = "spill.quote")]
 pub struct Quote {
     pub name: BoundedString<128>,
     #[worth(sensitive)]
     pub cost: InlineBytes<{ 32 << 20 }>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "spill.tag")]
+#[derive(WorthEntity)]
+#[worth(name = "spill.tag")]
 pub struct Tag {
     pub label: BoundedString<{ 32 << 10 }>,
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "spill.tags_by_label", on = Tag, ordered(label))]
+#[worth(name = "spill.tags_by_label", on = Tag, ordered(label))]
 pub struct ByLabel;
 
 #[derive(WorthAction)]
-#[worth(action = "spill.edit", writes(Body, Quote, Tag))]
+#[worth(name = "spill.edit", writes(Body, Quote, Tag))]
 pub struct Edit {}
 
 worth_program! {
@@ -65,7 +65,10 @@ worth_program! {
 
 /// The home on `disk`, opened or reopened, and its engineer's session.
 fn open(disk: &RamDisk) -> (Home<Solids>, Session<Solids>) {
-    let config = config().with_max_commit_bytes(64 << 20);
+    let config = config().storage(worth_query_host::StoragePolicy {
+        max_commit_bytes: 64 << 20,
+        ..Default::default()
+    });
     let (home, _) = Home::<Solids>::open(RamMedia::new(disk), config).unwrap();
     let session = home.session(principal(&home, "engineer", OWNER)).unwrap();
     (home, session)
@@ -89,10 +92,12 @@ fn body(shell: Vec<u8>, notes: &str) -> Body {
 
 fn edit<T>(
     session: &Session<Solids>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Solids, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Solids, Edit>) -> Result<T, Error>,
 ) -> Result<T, Error> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(done, _)| done)
 }
@@ -103,7 +108,7 @@ fn insert(session: &Session<Solids>, row: &Body) -> EntityRef<Body> {
 
 fn sweep(home: &Home<Solids>) -> u64 {
     let limits = ReclaimLimits::UNBOUNDED;
-    let report = home.storage().reclaim_within_budget(limits).unwrap();
+    let report = home.reclaim_within_budget(limits).unwrap();
     report.objects_removed
 }
 
@@ -216,7 +221,10 @@ fn an_ordered_key_is_admitted_one_byte_short_of_a_long_field_and_refused_at_it()
 
 #[test]
 fn a_long_field_is_kept_while_history_or_a_pin_reads_it_and_then_reclaimed_whole() {
-    let config = config().recent_steps(1);
+    let config = config().delivery(worth_query_host::DeliveryPolicy {
+        recent_steps: 1,
+        ..Default::default()
+    });
     let (home, _) = Home::<Solids>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
     let session = home.session(principal(&home, "engineer", OWNER)).unwrap();
     let branches = session.branches();
@@ -230,32 +238,17 @@ fn a_long_field_is_kept_while_history_or_a_pin_reads_it_and_then_reclaimed_whole
     .unwrap();
     let after = branches.create("after").unwrap();
     let shell = |session: &Session<Solids>| session.pin().unwrap().row(row).unwrap().shell.to_vec();
-    session
-        .history()
-        .undo(&session.branch_head().unwrap())
-        .unwrap();
+    session.undo(&session.branch_head().unwrap()).unwrap();
     assert_eq!(shell(&session), first);
-    session
-        .history()
-        .redo(&session.branch_head().unwrap())
-        .unwrap();
+    session.redo(&session.branch_head().unwrap()).unwrap();
     assert_eq!(shell(&session), second);
 
     // Leave each shell to its named branch alone: undo both steps, and
     // cut the redo line with an unrelated step, itself undone.
-    session
-        .history()
-        .undo(&session.branch_head().unwrap())
-        .unwrap();
-    session
-        .history()
-        .undo(&session.branch_head().unwrap())
-        .unwrap();
+    session.undo(&session.branch_head().unwrap()).unwrap();
+    session.undo(&session.branch_head().unwrap()).unwrap();
     insert(&session, &body(vec![3; 64], "unrelated"));
-    session
-        .history()
-        .undo(&session.branch_head().unwrap())
-        .unwrap();
+    session.undo(&session.branch_head().unwrap()).unwrap();
     home.checkpoint().unwrap();
     assert_eq!(sweep(&home), 0, "each branch reads its shell");
 

@@ -1,23 +1,23 @@
 //! A facade-only parts catalog. Grants and keyed references survive reopening.
 use std::sync::Arc;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Landing,
-    RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy,
-    WorthGate, WorthSchema,
+    worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef,
+    Landing, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp, Violation, WorthAction,
+    WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
 };
 use worth_query_host::{
-    Ability, CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
-    RamMedia, Rights, Run, ScopeKey, Timestamp, MAIN,
+    CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia,
+    Run, SnapshotRead, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "catalog.part")]
+#[derive(WorthEntity)]
+#[worth(name = "catalog.part")]
 pub struct Part {
     pub complete: bool,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "catalog.file", writes(Part))]
+#[worth(name = "catalog.file", writes(Part))]
 pub struct File {}
 
 pub struct Complete;
@@ -47,7 +47,7 @@ impl WorthBranchPolicy for Ready {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Ready)]
+#[worth(name = "main", policy = Ready)]
 pub struct Main;
 
 worth_program! {
@@ -68,30 +68,33 @@ fn scoped_grants_reopen_and_a_refusal_names_the_exact_part(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let disk = RamDisk::new();
     let home = open(&disk)?;
-    let g = home.governance();
-    let clerk = g.register_principal(b"clerk")?;
+    let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
     let scopes = [
         ScopeKey::DEFAULT,
         ScopeKey::named("commercial"),
         ScopeKey::derived("vendor", b"42"),
     ];
-    g.grant(&Grant::allow(
-        g.grant_id(b"main"),
-        clerk,
-        Rights::of(&[Ability::Enter, Ability::Commit]),
-        GrantTarget::Branch(MAIN),
-    ))?;
-    for scope in scopes {
-        let id = g.grant_id(&scope.get().to_le_bytes());
-        g.grant(&Grant::allow(
-            id,
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"main"),
             clerk,
-            Rights::of(&[Ability::Read, Ability::Write]),
-            GrantTarget::Scope(scope),
-        ))?;
+            Rights::of(&[Ability::Enter, Ability::Commit]),
+            GrantTarget::Branch(MAIN),
+        ))
+    })?;
+    for scope in scopes {
+        let id = worth_query_host::grant_named(&scope.get().to_le_bytes());
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                id,
+                clerk,
+                Rights::of(&[Ability::Read, Ability::Write]),
+                GrantTarget::Scope(scope),
+            ))
+        })?;
     }
     home.session(clerk)?
-        .act::<File, _>(Run::Fresh, clerk, None, |d| {
+        .act(Run::fresh(clerk, File {}), |d, _| {
             for scope in scopes {
                 if scope != ScopeKey::DEFAULT {
                     d.in_scope(scope);
@@ -108,7 +111,7 @@ fn scoped_grants_reopen_and_a_refusal_names_the_exact_part(
     let session = home.session(clerk)?;
     for scope in scopes {
         let row = EntityRef::<Part>::keyed(scope, b"42");
-        let denied = session.act::<File, _>(Run::Fresh, clerk, None, |d| {
+        let denied = session.act(Run::fresh(clerk, File {}), |d, _| {
             d.set(row, Part::COMPLETE, false)
         });
         let spec = denied.err().ok_or("incomplete part landed")?.spec();

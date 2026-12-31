@@ -10,9 +10,9 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use worth_query_decl::{EntityRef, InlineBytes};
+use worth_query_decl::{EntityId, EntityRef, InlineBytes};
 use worth_query_host::{
-    BranchId, EntityId, Frame, Home, LiveStats, Pace, PageFrame, RamDisk, RamMedia, MAIN,
+    BranchId, Frame, Home, LiveStats, Pace, PageFrame, RamDisk, RamMedia, SnapshotRead, MAIN,
 };
 
 use super::program::{

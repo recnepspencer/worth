@@ -12,11 +12,8 @@ use std::time::Duration;
 use bytes::Bytes;
 use http::{HeaderMap, Method};
 use worth_http::WorthHttpRouter;
-use worth_query_decl::{Declares, Effect, WorthProgram};
-use worth_query_host::{
-    Ability, Draft, GovernanceTx, Grant, GrantTarget, Home, PrincipalId, PrincipalStatus, Rights,
-    Run, MAIN,
-};
+use worth_query_decl::{Ability, Declares, Effect, EntityId, Rights, WorthProgram};
+use worth_query_host::{Draft, GovernanceTx, Grant, GrantTarget, Home, PrincipalStatus, Run, MAIN};
 use worth_value::DecodeBudget;
 
 use crate::inbox::{AppendWebhook, InboxKey, InboxStatus, WebhookInbox, WebhookReply};
@@ -48,12 +45,12 @@ pub struct WebhookConfig<V> {
     pub max_body_bytes: usize,
     pub dedupe: Dedupe,
     /// Who admits the provider's events.
-    pub integration_principal: PrincipalId,
+    pub integration_principal: EntityId,
 }
 
 impl<V> WebhookConfig<V> {
     /// A 256 KiB body limit, a ±300 s replay window and event-id dedupe.
-    pub fn new(verifier: V, integration_principal: PrincipalId) -> Self {
+    pub fn new(verifier: V, integration_principal: EntityId) -> Self {
         Self {
             verifier,
             replay_window: DEFAULT_REPLAY_WINDOW,
@@ -109,7 +106,7 @@ pub struct WorthWebhookIngress<P>(Arc<Ingress<P>>);
 
 struct Ingress<P> {
     home: Home<P>,
-    principal: PrincipalId,
+    principal: EntityId,
     intakes: Intakes<P>,
 }
 
@@ -135,14 +132,15 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
     /// them, and the one action it runs writes only the inbox. Registers
     /// the steward of staged providers' intakes too.
     pub fn open(home: Home<P>) -> Result<Self, Error> {
-        let g = home.governance();
-        let principal = g.register_principal(INGRESS)?;
-        g.grant(&Grant::allow(
-            g.grant_id(INGRESS),
-            principal,
-            inbox_rights(),
-            GrantTarget::Branch(MAIN),
-        ))?;
+        let principal = home.govern(|tx| tx.set_principal(INGRESS, true))?.0;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(INGRESS),
+                principal,
+                inbox_rights(),
+                GrantTarget::Branch(MAIN),
+            ))
+        })?;
         let intakes = Intakes::open(
             home.clone(),
             crate::intake_records::delivery::<P>,
@@ -157,7 +155,7 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
         Ok(Self(Arc::new(ingress)))
     }
 
-    pub fn principal(&self) -> PrincipalId {
+    pub fn principal(&self) -> EntityId {
         self.0.principal
     }
 
@@ -199,7 +197,7 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
         let valid = (1..=wire::MAX_WEBHOOK_BODY).contains(&config.max_body_bytes)
             && reconciles == admission.stale.is_some()
             && config.integration_principal != self.0.principal
-            && worth_query_host::Timestamp::whole_micros(config.replay_window).is_ok_and(|w| w > 0);
+            && worth_query_decl::Timestamp::whole_micros(config.replay_window).is_ok_and(|w| w > 0);
         self.require_mountable(valid, staging, config.integration_principal)?;
         let budget = DecodeBudget::new(config.max_body_bytes, EVENT_DEPTH, EVENT_ITEMS);
         Ok(WebhookMount(Arc::new(Mount {
@@ -226,7 +224,7 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
         &self,
         valid: bool,
         staging: Option<StagingPolicy>,
-        integration: PrincipalId,
+        integration: EntityId,
     ) -> Result<(), Error> {
         if !valid {
             return Err(Error::InvalidConfig);
@@ -274,13 +272,13 @@ pub struct WebhookMount<P, H: WorthWebhook, V>(pub(crate) Arc<Mount<P, H, V>>);
 
 pub(crate) struct Mount<P, H: WorthWebhook, V> {
     pub home: Home<P>,
-    pub ingress: PrincipalId,
+    pub ingress: EntityId,
     pub provider: ProviderId,
     verifier: V,
     window: Duration,
     max_body: usize,
     dedupe: Dedupe,
-    pub integration: PrincipalId,
+    pub integration: EntityId,
     pub staging: Option<StagingPolicy>,
     pub intakes: Intakes<P>,
     pub budget: DecodeBudget,
@@ -368,15 +366,17 @@ impl<P: WebhookProgram, H: WorthWebhook, V> Mount<P, H, V> {
     {
         let session = self.home.session(self.ingress)?;
         let at = key.key()?;
-        let acted =
-            session.try_act::<AppendWebhook, _, Error>(Run::Fresh, self.ingress, None, |d| {
+        let acted = session.try_act::<_, _, Error>(
+            Run::fresh(self.ingress, AppendWebhook {}),
+            |d, _| {
                 if d.record::<WebhookInbox>(&at)?.is_some() {
                     return Ok(InboxStatus::Deduplicated);
                 }
                 d.put_record(WebhookInbox::accepted(key, self.provider, d.now()?, body)?)?;
                 d.send(&InboxDelivery::<H>::of(key))?;
                 Ok(InboxStatus::Accepted)
-            })?;
+            },
+        )?;
         Ok(acted.executed()?.0)
     }
 

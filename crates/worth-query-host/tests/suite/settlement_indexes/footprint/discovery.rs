@@ -6,14 +6,14 @@ use std::sync::OnceLock;
 use worth_query_host::{PreparedPreview, ProducerDefect, SnapshotRead};
 
 #[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::ProducerRefusal)]
-#[worth(namespace = "document.unsummarized")]
+#[worth(name = "document.unsummarized")]
 pub enum Unsummarized {
     #[worth(say = "no predecessor spans")]
     NoPredecessorSpans,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="document.summarize", refusal = Unsummarized, subject = Booking, output=u64, emits(Span), uses_earlier(Summarize), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{MARKER, START, TRACK}, Span::LABEL), probes_earlier(Windows))]
+#[worth(name="document.summarize", refusal = Unsummarized, subject = Booking, output=u64, emits(Span), uses_earlier(Summarize), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{MARKER, START, TRACK}, Span::LABEL), probes_earlier(Windows))]
 pub struct Summarize;
 
 worth_program! {
@@ -53,7 +53,7 @@ fn open_document(
     builder
         .produce_rows::<Summarize>(move |r, id, rows| {
             let rank = r.rank()?.unwrap();
-            let track = r.field(id, Booking::TRACK)?;
+            let track = r.read_field(id, Booking::TRACK)?;
             calls.lock().unwrap().push(rank);
             if rank == 2
                 && let Some(source) = &first
@@ -66,20 +66,20 @@ fn open_document(
             }
             let mut value = rank;
             if rank == 3 {
-                value += u64::from(r.field(id, Booking::MARKER)?);
+                value += u64::from(r.read_field(id, Booking::MARKER)?);
                 for at in [10, 20] {
                     for hit in r
                         .earlier()
                         .probe::<Windows>(track, &IndexProbe::Stab(Value::Int(at)))?
                     {
-                        value += r.field(hit, Span::LABEL)?;
+                        value += r.read_field(hit, Span::LABEL)?;
                     }
                 }
             }
             if rank == 3 && value == 3 {
                 return Err(Unsummarized::NoPredecessorSpans.into());
             }
-            let start = r.field(id, Booking::START)?;
+            let start = r.read_field(id, Booking::START)?;
             rows.put(
                 Ordinal(0),
                 NewSpan {
@@ -97,7 +97,7 @@ fn open_document(
 }
 
 fn seed(s: &Session<Document>, start: i64) -> [EntityRef<Booking>; 2] {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         let doc = d.insert(Track {
             calendar: 1,
             support: 1,
@@ -115,7 +115,7 @@ fn seed(s: &Session<Document>, start: i64) -> [EntityRef<Booking>; 2] {
 fn value(s: &Session<Document>, reader: EntityRef<Booking>) -> u64 {
     s.pin()
         .unwrap()
-        .produced::<Summarize>(reader)
+        .output::<Summarize>(reader)
         .unwrap()
         .unwrap()
 }
@@ -152,12 +152,10 @@ fn discovered_footprint_settlement_equals_fresh() -> Result<(), Error> {
     assert_eq!(value(&s, reader), initial);
     assert!(calls.lock().unwrap().is_empty());
     let (preview, pending) = s
-        .prepare_preview::<Edit, _, _>(
-            Run::Fresh,
-            who,
-            None,
-            |d| d.set(reader, Booking::MARKER, true),
-            |_, pin| Ok(pin.produced::<Summarize>(reader)?.unwrap()),
+        .prepare_preview::<_, _, _>(
+            Run::fresh(who, Edit {}),
+            |d, _| d.set(reader, Booking::MARKER, true),
+            |_, pin| Ok(pin.output::<Summarize>(reader)?.unwrap()),
         )
         .and_then(PreparedPreview::settled)?;
     assert_eq!(preview, 5);
@@ -170,7 +168,9 @@ fn discovered_footprint_settlement_equals_fresh() -> Result<(), Error> {
     let preview_runs = runs();
     let concurrent = home.session(who)?;
     concurrent
-        .act::<Edit, _>(Run::Fresh, who, None, |d| d.set(moving, Booking::START, 20))?
+        .act(Run::fresh(who, Edit {}), |d, _| {
+            d.set(moving, Booking::START, 20)
+        })?
         .executed()?;
     let fenced = s.publish_preview(pending).unwrap_err();
     assert!(matches!(fenced, Error::HeadMoved { .. }), "{fenced:?}");
@@ -252,14 +252,14 @@ fn concurrent_move_and_reader_edit_preserve_both_effects() -> Result<(), Error> 
     let s = home.session(who)?;
     let [moving, reader] = seed(&s, 30);
     let mut competitor = Some(home.session(who)?);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.set(reader, Booking::MARKER, true)?;
         if let Some(other) = competitor.take() {
             std::thread::scope(|scope| {
                 scope
                     .spawn(move || {
                         other
-                            .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+                            .act(Run::fresh(who, Edit {}), |draft, _| {
                                 draft.set(moving, Booking::START, 20)
                             })?
                             .executed()
@@ -282,13 +282,13 @@ fn an_empty_probe_cannot_turn_a_caught_forward_read_into_a_retry() -> Result<(),
     let home = Home::<Document>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
         .produce_rows::<Summarize>(move |r, id, rows| {
-            let track = r.field(id, Booking::TRACK)?;
+            let track = r.read_field(id, Booking::TRACK)?;
             let rank = r.rank()?.unwrap();
             if rank == 2 {
                 let probe = IndexProbe::Stab(Value::Int(10));
                 if r.earlier().probe::<Windows>(track, &probe)?.is_empty() {
                     // Publishing rank one would hide this forbidden read on a retry.
-                    let _ = r.field(*input.get().unwrap(), Booking::START);
+                    let _ = r.read_field(*input.get().unwrap(), Booking::START);
                 }
             } else if rank == 1 {
                 rows.put(
@@ -308,7 +308,7 @@ fn an_empty_probe_cannot_turn_a_caught_forward_read_into_a_retry() -> Result<(),
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who)?;
     let before = s.pin()?.commit();
-    let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    let result = s.act(Run::fresh(who, Edit {}), |d, _| {
         let doc = d.insert(Track {
             calendar: 1,
             support: 1,

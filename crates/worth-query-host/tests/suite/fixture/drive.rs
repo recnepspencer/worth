@@ -3,47 +3,47 @@
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, Declares, Entity, EntityRef, NoRefusal,
-    RebacPolicy, WorthAction, WorthProducer, WorthQuery, WorthRelation, WorthSchema,
+    RebacPolicy, WorthAction, WorthEntity, WorthQuery, WorthRelation,
 };
 use worth_query_host::{Confined, Demanded, Home, HomeBuilder};
 
 use super::{answered, config, RamDisk, RamMedia};
 
-#[derive(WorthSchema)]
-#[worth(entity = "drive.folder")]
+#[derive(WorthEntity)]
+#[worth(name = "drive.folder")]
 pub struct Folder {
     pub label: BoundedString<16>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "drive.doc")]
+#[derive(WorthEntity)]
+#[worth(name = "drive.doc")]
 pub struct Doc {
     pub size: i64,
 }
 
 /// A doc filed in a folder: a grant on the folder covers what it files.
-#[derive(WorthSchema)]
-#[worth(relation = "drive.filed_in", from = Doc, to = Folder)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "drive.filed_in", from = Doc, to = Folder)]
 pub struct FiledIn;
 
 /// A doc's size as its reader sees it, or -1 where they see none.
-#[derive(WorthProducer)]
-#[worth(producer = "drive.seen_size", evaluation = fresh, question = EntityRef<Doc>, output = i64, reads(Doc::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "drive.seen_size", question = EntityRef<Doc>, output = i64, reads(Doc::SIZE))]
 pub struct SeenSize;
 
 /// Every doc its reader may see.
 #[derive(WorthQuery)]
-#[worth(query = "drive.docs", from = Doc, public, order_by(size))]
+#[worth(name = "drive.docs", from = Doc, public, order_by(size))]
 pub struct Docs;
 
 /// Files and sizes docs.
 #[derive(WorthAction)]
-#[worth(action = "drive.edit", writes(Folder, Doc, FiledIn))]
+#[worth(name = "drive.edit", writes(Folder, Doc, FiledIn))]
 pub struct DriveEdit {}
 
 /// The same size, as another recipe passes it on.
-#[derive(WorthProducer)]
-#[worth(producer = "drive.relayed_size", evaluation = fresh, question = EntityRef<Doc>, output = i64, uses(SeenSize))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "drive.relayed_size", question = EntityRef<Doc>, output = i64, uses(SeenSize))]
 pub struct RelayedSize;
 
 worth_program! {
@@ -54,7 +54,7 @@ worth_program! {
     relations: [FiledIn],
     queries: [Docs],
     actions: [DriveEdit],
-    producers: [SeenSize, RelayedSize],
+    recipes: [SeenSize, RelayedSize],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new().inherit_through(FiledIn::RELATION.kind())
     ),
@@ -65,7 +65,7 @@ pub fn seen_size<P: Declares<Entity, Doc>, W>(
     c: &Confined<'_, P, W>,
     doc: &EntityRef<Doc>,
 ) -> Result<i64, Demanded<NoRefusal>> {
-    Ok(c.get(*doc)?.map_or(-1, |doc| doc.size))
+    Ok(c.get_row(*doc)?.map_or(-1, |doc| doc.size))
 }
 
 pub fn relay_size(

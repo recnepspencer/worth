@@ -161,8 +161,8 @@ fn permission_loss_purges_the_backlog_before_the_terminal_record() -> Test {
     let (server, client) = (Keys::new()?, Keys::new()?);
     for reason in ["read", "enter", "suspend", "assignment"] {
         let w = World::new()?;
-        let group = w.home.governance().register_principal(b"team")?;
-        w.home.governance().add_member(w.reader, group)?;
+        let group = w.home.govern(|tx| tx.set_principal(b"team", true))?.0;
+        w.home.govern(|tx| tx.add_member(w.reader, group))?;
         let mut s = w.server(&server, &client, b"reader")?;
         let (id, mut c, _) = open(&mut s, &server, &client, None)?;
         c.credit(LIVE, 1)?;
@@ -174,9 +174,28 @@ fn permission_loss_purges_the_backlog_before_the_terminal_record() -> Test {
         s.wait(Some(Duration::ZERO))?;
         let g = w.home.governance();
         match reason {
-            "assignment" => g.remove_member(w.reader, group)?,
-            "read" => g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"view"))?,
-            "enter" => g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"enter"))?,
+            "assignment" => w
+                .home
+                .govern(|tx| tx.remove_member(w.reader, group))
+                .map(|_| ())?,
+            "read" => w
+                .home
+                .govern(|tx| {
+                    tx.revoke(
+                        GrantTarget::Scope(SCOPE),
+                        worth_query_host::grant_named(b"view"),
+                    )
+                })
+                .map(|_| ())?,
+            "enter" => w
+                .home
+                .govern(|tx| {
+                    tx.revoke(
+                        GrantTarget::Branch(MAIN),
+                        worth_query_host::grant_named(b"enter"),
+                    )
+                })
+                .map(|_| ())?,
             _ => g.deactivate_principal(w.reader)?,
         }
         assert!(s.wait(Some(Duration::ZERO))?);
@@ -224,8 +243,8 @@ fn authority_loss_mid_record_aborts_instead_of_finishing_stale_ciphertext() -> T
     let (server, client) = (Keys::new()?, Keys::new()?);
     for reason in ["read", "enter", "suspend", "assignment", "expiry"] {
         let w = World::new()?;
-        let group = w.home.governance().register_principal(b"team")?;
-        w.home.governance().add_member(w.reader, group)?;
+        let group = w.home.govern(|tx| tx.set_principal(b"team", true))?.0;
+        w.home.govern(|tx| tx.add_member(w.reader, group))?;
         let mut s = w.server(&server, &client, b"reader")?;
         let (id, mut c, _) = open(&mut s, &server, &client, None)?;
         c.credit(LIVE, 1)?;
@@ -234,10 +253,29 @@ fn authority_loss_mid_record_aborts_instead_of_finishing_stale_ciphertext() -> T
         assert!(s.step(id, &[], Some(&mut Partial(true)))?.wants_write);
         let g = w.home.governance();
         match reason {
-            "read" => g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"view"))?,
-            "enter" => g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"enter"))?,
+            "read" => w
+                .home
+                .govern(|tx| {
+                    tx.revoke(
+                        GrantTarget::Scope(SCOPE),
+                        worth_query_host::grant_named(b"view"),
+                    )
+                })
+                .map(|_| ())?,
+            "enter" => w
+                .home
+                .govern(|tx| {
+                    tx.revoke(
+                        GrantTarget::Branch(MAIN),
+                        worth_query_host::grant_named(b"enter"),
+                    )
+                })
+                .map(|_| ())?,
             "suspend" => g.deactivate_principal(w.reader)?,
-            "assignment" => g.remove_member(w.reader, group)?,
+            "assignment" => w
+                .home
+                .govern(|tx| tx.remove_member(w.reader, group))
+                .map(|_| ())?,
             _ => w.clock.advance(Duration::from_secs(30))?,
         }
         s.wait(Some(Duration::ZERO))?;
@@ -265,178 +303,4 @@ impl std::io::Write for Partial {
     }
 }
 
-fn concurrent_transcript(server: &Keys, client: &Keys, hidden: bool) -> Test<Vec<Vec<u8>>> {
-    use bank_program::{Account, BackedBy, Customer, Update};
-    use worth_query_host::{Ability, Grant, Rights, Run, ScopeKey};
-    let w = World::new()?;
-    let scope = ScopeKey::__from_raw_storage(11);
-    let g = w.home.governance();
-    g.grant(&Grant::allow(
-        g.grant_id(b"private"),
-        w.author,
-        Rights::of(&[Ability::Read, Ability::Write]),
-        GrantTarget::Scope(scope),
-    ))?;
-    let author = w.home.session(w.author)?;
-    let ((left, right), _) = author
-        .act::<Update, _>(Run::Fresh, w.author, None, |d| {
-            d.in_scope(scope);
-            let owner = d.insert(Customer { number: 9 })?;
-            let mut insert = || {
-                d.insert(Account {
-                    owner,
-                    region: 5,
-                    balance: 22,
-                    note: 0,
-                    tax: 0,
-                })
-            };
-            Ok((insert()?, insert()?))
-        })?
-        .executed()?;
-    let mut s = w.server(server, client, b"reader")?;
-    let (id, mut c, first) = open(&mut s, server, client, None)?;
-    c.credit(LIVE, 12)?;
-    send(&mut c, &mut s, id)?;
-    let mut transcript = vec![WorthBin::encode(&first)?.to_vec()];
-    for i in 0..12 {
-        w.balance(80 + i)?;
-        let mut out = Vec::new();
-        std::thread::scope(|scope| -> Test {
-            let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
-            let writer = barrier.clone();
-            let author = &author;
-            let work = scope.spawn(move || -> Result<(), worth_query_host::Error> {
-                writer.wait();
-                if hidden {
-                    author
-                        .act::<Update, _>(Run::Fresh, w.author, None, |d| {
-                            if i % 2 == 0 {
-                                d.relate::<BackedBy>(left, right)
-                            } else {
-                                d.unrelate::<BackedBy>(left, right)
-                            }
-                        })?
-                        .executed()?;
-                }
-                Ok(())
-            });
-            barrier.wait();
-            s.step(id, &[], Some(&mut out))?;
-            work.join().map_err(|_| "writer failed")??;
-            Ok(())
-        })?;
-        // A moved posture defers this exact delivery until the next turn.
-        if out.is_empty() {
-            s.step(id, &[], Some(&mut out))?;
-        }
-        let frames = c.step(&out, &mut Vec::new(), now())?;
-        let [frame @ WorthFrame::Delta { .. }] = frames.as_slice() else {
-            return Err("lost live page during silent readoption".into());
-        };
-        transcript.push(WorthBin::encode(frame)?.to_vec());
-    }
-    Ok(transcript)
-}
-
-#[test]
-fn hidden_relation_moves_during_evaluation_preserve_every_delivery_byte() -> Test {
-    let (server, client) = (Keys::new()?, Keys::new()?);
-    assert_eq!(
-        concurrent_transcript(&server, &client, false)?,
-        concurrent_transcript(&server, &client, true)?
-    );
-    Ok(())
-}
-
-#[test]
-fn renewal_replaces_the_credit_stalled_delta_and_survives_old_expiry() -> Test {
-    let w = World::new()?;
-    let (server, client) = (Keys::new()?, Keys::new()?);
-    let mut s = w.server(&server, &client, b"reader")?;
-    let (id, mut c, _) = open(&mut s, &server, &client, None)?;
-    let old = c.lease_deadline().ok_or("missing lease")?;
-    w.balance(73)?;
-    let blocked = s.step(id, &[], None)?;
-    assert_eq!(blocked.queued_frames, 1);
-    assert!(!blocked.wants_write);
-    w.clock.advance(Duration::from_secs(10))?;
-    c.renew()?;
-    let mut request = Vec::new();
-    c.step(&[], &mut request, w.home.clock()?)?;
-    let mut reply = Vec::new();
-    assert!(s.step(id, &request, Some(&mut reply))?.wants_write);
-    assert!(!s.step(id, &[], Some(&mut reply))?.wants_write);
-    let frames = c.step(&reply, &mut Vec::new(), w.home.clock()?)?;
-    assert!(c.lease_deadline().is_some_and(|new| new > old));
-    let [WorthFrame::Reset {
-        page: ProjectionValue::Page(rows),
-        ..
-    }, WorthFrame::Ack { .. }] = frames.as_slice()
-    else {
-        return Err("expected renewed reset and ack".into());
-    };
-    assert!(matches!(rows.as_slice(), [row] if row.fields.contains(&(2, Scalar::Int(73)))));
-    w.clock.advance(Duration::from_secs(21))?;
-    w.balance(74)?;
-    c.credit(LIVE, 1)?;
-    request.clear();
-    assert!(c.step(&[], &mut request, w.home.clock()?)?.is_empty());
-    reply.clear();
-    s.step(id, &request, Some(&mut reply))?;
-    assert!(matches!(
-        c.step(&reply, &mut Vec::new(), w.home.clock()?)?.as_slice(),
-        [WorthFrame::Delta { .. }]
-    ));
-    Ok(())
-}
-
-#[test]
-fn a_smaller_blob_queue_preserves_the_live_slot() -> Test {
-    let w = World::new()?;
-    let (server, client) = (Keys::new()?, Keys::new()?);
-    let mut s = w
-        .server(&server, &client, b"reader")?
-        .with_policy(NetPolicy {
-            blob_chunks: 1,
-            ..Default::default()
-        })?;
-    let (id, mut c, _) = open(&mut s, &server, &client, None)?;
-    s.blob_chunk(id, 2, b"first")?;
-    assert!(matches!(s.blob_chunk(id, 2, b"second"), Err(Error::Busy)));
-    c.credit(LIVE, 1)?;
-    send(&mut c, &mut s, id)?;
-    w.balance(87)?;
-    assert!(matches!(
-        read(&mut c, &mut s, id)?,
-        WorthFrame::Delta { .. }
-    ));
-    Ok(())
-}
-
-#[test]
-fn queue_and_executor_overrides_must_preserve_bounded_admission() -> Test {
-    let w = World::new()?;
-    let (server, client) = (Keys::new()?, Keys::new()?);
-    let defaults = NetPolicy::default();
-    for policy in [
-        NetPolicy {
-            blob_chunks: 7,
-            ..defaults
-        },
-        NetPolicy {
-            credited_streams: 17,
-            ..defaults
-        },
-        NetPolicy {
-            outstanding_jobs: std::num::NonZeroUsize::MIN,
-            ..defaults
-        },
-    ] {
-        assert!(matches!(
-            w.server(&server, &client, b"reader")?.with_policy(policy),
-            Err(Error::Configuration)
-        ));
-    }
-    Ok(())
-}
+mod renewal;

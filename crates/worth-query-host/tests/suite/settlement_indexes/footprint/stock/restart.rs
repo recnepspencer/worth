@@ -2,25 +2,26 @@
 //! which publishes a hit for X₁ while X₂ is still waiting with an
 //! already projected extent. Only X's new extent bridges the sentinels.
 use super::*;
+use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity="shop.chip",disclosed_with=Track, via=track, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="shop.chip",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Chip {
     pub track: EntityRef<Track>,
     pub area: SpatialBox<2>,
 }
 #[derive(WorthMultikeyIndex)]
-#[worth(index="shop.chips",on=Chip,spatial(area))]
+#[worth(name="shop.chips",on=Chip,spatial(area))]
 pub struct Chips;
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.plan", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, START, TRACK}))]
+#[worth(name="shop.plan", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, START, TRACK}))]
 pub struct Plan;
 #[derive(WorthProducer)]
-#[worth(producer="shop.shape", subject = Booking, output=i64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Plan, uses_earlier(Finish), reads(Booking::{START, TRACK}, Span::TRACK), probes_earlier(Areas))]
+#[worth(name="shop.shape", subject = Booking, output=i64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Plan, uses_earlier(Finish), reads(Booking::{START, TRACK}, Span::TRACK), probes_earlier(Areas))]
 pub struct Shape;
 #[derive(WorthProducer)]
-#[worth(producer="shop.finish", subject = Booking, output=u64, emits(Chip), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Shape, reads(Booking::{END, TRACK}, Chip::TRACK), probes_earlier(Chips), uses(Shape))]
+#[worth(name="shop.finish", subject = Booking, output=u64, emits(Chip), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Shape, reads(Booking::{END, TRACK}, Chip::TRACK), probes_earlier(Chips), uses(Shape))]
 pub struct Finish;
 
 worth_program! {
@@ -58,7 +59,7 @@ fn parts(disk: &RamDisk, workers: usize, version: u64, log: Calls) -> Home<Parts
             Ok(if rank == X { W } else { rank })
         })
         .produce_rows::<Shape>(|r, id, rows| {
-            let track = r.field(id, Booking::TRACK)?;
+            let track = r.read_field(id, Booking::TRACK)?;
             match r.rank()?.unwrap() {
                 W => {
                     let prev = *r.earlier().subjects()?.last().expect("an upstream cut");
@@ -81,12 +82,12 @@ fn parts(disk: &RamDisk, workers: usize, version: u64, log: Calls) -> Home<Parts
                         .probe::<Areas>(track, &IndexProbe::overlapping(area(30.)).unwrap())?;
                     Ok(if hits.is_empty() { 10 } else { 50 })
                 }
-                _ => Ok(r.field(id, Booking::START)?),
+                _ => Ok(r.read_field(id, Booking::START)?),
             }
         })
         .produce_rows::<Finish>(|r, id, rows| {
-            let track = r.field(id, Booking::TRACK)?;
-            let edit = r.field(id, Booking::END)?;
+            let track = r.read_field(id, Booking::TRACK)?;
+            let edit = r.read_field(id, Booking::END)?;
             let x = r.output::<Shape>(id)?.unwrap();
             match r.rank()?.unwrap() {
                 U if edit != 0 => {
@@ -112,7 +113,7 @@ fn run_restart(workers: usize, version: u64) -> [(usize, usize); 2] {
     let who = principal(&home, "designer", EDITOR);
     let s = home.session(who).unwrap();
     let (ids, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -127,16 +128,13 @@ fn run_restart(workers: usize, version: u64) -> [(usize, usize); 2] {
         .unwrap();
     log.lock().unwrap().clear();
     let (_, _receipt) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.set(ids[0], Booking::END, 1)?;
             d.set(ids[4], Booking::END, 1)
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(
-        s.pin().unwrap().produced::<Finish>(ids[4]).unwrap(),
-        Some(50)
-    );
+    assert_eq!(s.pin().unwrap().output::<Finish>(ids[4]).unwrap(), Some(50));
     // Both U and X were projected before U ran. V and W enter later.
     let images = std::mem::take(&mut *log.lock().unwrap());
     assert_eq!(&images[..2], &[10, 10]);
@@ -149,7 +147,7 @@ fn run_restart(workers: usize, version: u64) -> [(usize, usize); 2] {
     let s = home.session(who).unwrap();
     let endpoints = |label| {
         let (_, edit) = s
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 d.set(ids[3], Booking::END, label)?;
                 d.set(ids[5], Booking::END, label)
             })
@@ -163,7 +161,7 @@ fn run_restart(workers: usize, version: u64) -> [(usize, usize); 2] {
     assert_eq!(log.lock().unwrap().len(), if version == 1 { 2 } else { 8 });
     // Bracket the retired extent [10,11] with [9,10] and [11,12].
     // After the move, an independent label edit must find no bridge.
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.set(ids[3], Booking::START, 9)?;
         d.set(ids[5], Booking::START, 11)
     })

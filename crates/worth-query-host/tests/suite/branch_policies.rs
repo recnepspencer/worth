@@ -12,27 +12,28 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU8;
 
 use worth_query_decl::{
-    worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
-    BranchGateDecl, BranchPolicyDecl, EntityRef, InvariantScope, Landing, QuorumExpr, RebacPolicy,
-    WorthAbilities, WorthAction, WorthBranch, WorthBranchPolicy, WorthSchema,
+    lowering::DisclosedField, worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString,
+    BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityId, EntityRef, InvariantScope,
+    Landing, QuorumExpr, RebacPolicy, ScopeKey, Value, WorthAbilities, WorthAction, WorthBranch,
+    WorthBranchPolicy, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ApprovalProgress, BranchId, CursorKey, DisclosedField, EntityId, Error, GateReadiness,
-    GrantTarget, Home, HomeConfig, LandingOutcome, RamDisk, RamMedia, RefusalKind, Run, ScopeKey,
-    Session, Side, Value, MAIN,
+    Acted, ApprovalProgress, BranchId, CursorKey, Error, GateReadiness, GrantTarget, Home,
+    HomeConfig, LandingOutcome, RamDisk, RamMedia, RefusalKind, Run, Session, Side, SnapshotRead,
+    MAIN,
 };
 
 use super::fixture::{clock, grant, seeded, text, HOME};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "shop.abilities")]
+#[worth(name = "shop.abilities")]
 pub enum ShopAbility {
     Pricing,
     Override,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.item")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.item")]
 pub struct Item {
     pub name: BoundedString<32>,
     #[worth(manual_when = "theirs < ours", resolved_by = ShopAbility::Pricing)]
@@ -42,7 +43,7 @@ pub struct Item {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "shop.edit", writes(Item))]
+#[worth(name = "shop.edit", writes(Item))]
 pub struct Stock {}
 
 fn whole(_: &Landing) -> InvariantScope {
@@ -80,7 +81,7 @@ impl WorthBranchPolicy for Release {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Release, forbid_direct_writes)]
+#[worth(name = "main", policy = Release, forbid_direct_writes)]
 pub struct Main;
 
 /// The release policy's gate alone: a branch that asks for no approval
@@ -92,7 +93,7 @@ impl WorthBranchPolicy for Pricing {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "draft", policy = Pricing)]
+#[worth(name = "draft", policy = Pricing)]
 pub struct Draft;
 
 worth_program! {
@@ -116,9 +117,9 @@ fn home() -> Home<Shop> {
 /// branch, and opens its session.
 fn member(home: &Home<Shop>, name: &str, rows: &[Ability], main: &[Ability]) -> Session<Shop> {
     let who = home
-        .governance()
-        .register_principal(name.as_bytes())
-        .unwrap();
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     grant(home, (name, who), rows, ROWS);
     grant(
         home,
@@ -135,7 +136,7 @@ fn stock(session: &Session<Shop>, name: &str, price: i64) -> Result<EntityRef<It
         price,
         labels: BTreeSet::from([text("alpha")]),
     };
-    let acted = session.act::<Stock, _>(Run::Fresh, session.principal(), None, |w| {
+    let acted = session.act(Run::fresh(session.principal(), Stock {}), |w, _| {
         w.insert(item.clone_item())
     });
     acted.and_then(Acted::executed).map(|(item, _)| item)
@@ -153,7 +154,7 @@ impl Item {
 
 fn reprice(session: &Session<Shop>, item: EntityRef<Item>, price: i64) {
     session
-        .act::<Stock, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Stock {}), |w, _| {
             w.set(item, Item::PRICE, price)
         })
         .and_then(Acted::executed)
@@ -300,7 +301,7 @@ fn a_label_added_beside_the_first_triggers_the_label_rule() {
     let labels = BTreeSet::from([text("alpha"), text("zeta")]);
     let source = feature(&alice, |alice| {
         alice
-            .act::<Stock, _>(Run::Fresh, alice.principal(), None, |w| {
+            .act(Run::fresh(alice.principal(), Stock {}), |w, _| {
                 w.set(bolt, Item::LABELS, labels.clone())
             })
             .and_then(Acted::executed)
@@ -319,7 +320,8 @@ fn a_label_added_beside_the_first_triggers_the_label_rule() {
 
 #[test]
 fn revert_resolution_rechecks_pricing_at_choice_and_seal() {
-    use worth_query_host::{BranchProtection, RevertSide};
+    use worth_query_decl::BranchProtection;
+    use worth_query_host::RevertSide;
     let home = home();
     let rights = [STOCKER, &[Ability::ReadSensitive]].concat();
     let s = member(&home, "author", &rights, &rights);
@@ -336,7 +338,6 @@ fn revert_resolution_rechecks_pricing_at_choice_and_seal() {
         r.choose(&r.field_conflicts()[0], RevertSide::RestoreBefore)
     };
     assert!(matches!(resolve(), Err(Error::Authz(_))));
-    let g = home.governance();
     let give = || {
         grant(
             &home,
@@ -347,11 +348,13 @@ fn revert_resolution_rechecks_pricing_at_choice_and_seal() {
     };
     give();
     let chosen = resolve().unwrap();
-    g.revoke(ROWS, g.grant_id(b"price")).unwrap();
+    home.govern(|tx| tx.revoke(ROWS, worth_query_host::grant_named(b"price")))
+        .unwrap();
     assert!(chosen.inspect(|_| Ok(())).is_err());
     give();
     let shown = resolve().unwrap().inspect(|_| Ok(())).unwrap().0;
-    g.revoke(ROWS, g.grant_id(b"price")).unwrap();
+    home.govern(|tx| tx.revoke(ROWS, worth_query_host::grant_named(b"price")))
+        .unwrap();
     let before = s.branch_head().unwrap();
     assert!(b.land_revert(shown).is_err());
     assert_eq!(s.branch_head().unwrap(), before);

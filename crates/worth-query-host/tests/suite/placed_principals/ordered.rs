@@ -1,32 +1,32 @@
 //! Moving a registered row with an unchanged ordered key preserves its posting.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthManagedIndex, WorthQuery,
-    WorthSchema,
+    worth_program, BranchAuthorization, RebacPolicy, ScopeKey, WorthAction, WorthEntity,
+    WorthManagedIndex, WorthQuery,
 };
-use worth_query_host::{Acted, GrantTarget, Home, RamDisk, RamMedia, Run, ScopeKey};
+use worth_query_host::{Acted, GrantTarget, Home, RamDisk, RamMedia, Run, SnapshotRead};
 
 use super::super::fixture::{config, grant, principal, EDITOR, SCOPE};
 
-#[derive(WorthSchema)]
-#[worth(entity = "directory.member", principal)]
+#[derive(WorthEntity)]
+#[worth(name = "directory.member", principal)]
 pub struct Member {
     pub code: i64,
     pub rank: i64,
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "directory.by_code", on = Member, ordered(code))]
+#[worth(name = "directory.by_code", on = Member, ordered(code))]
 pub struct ByCode;
 
 #[derive(WorthQuery)]
-#[worth(query = "directory.members_by_code", from = Member, ability = Read, order_by(rank))]
+#[worth(name = "directory.members_by_code", from = Member, ability = Read, order_by(rank))]
 pub struct MembersByCode {
     pub code: i64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "directory.place", writes(Member))]
+#[worth(name = "directory.place", writes(Member))]
 pub struct Place {}
 
 worth_program! {
@@ -51,10 +51,15 @@ fn round_trip(destination: ScopeKey, replace: bool) -> Vec<usize> {
         GrantTarget::Scope(destination),
     );
     let editor = home.session(writer).unwrap();
-    let id = home.governance().register_principal(b"member").unwrap();
+    let id = home
+        .govern(|tx| tx.set_principal(b"member", true))
+        .unwrap()
+        .0;
     let row = || Member { code: 1, rank: 7 };
     let (member, _) = editor
-        .act::<Place, _>(Run::Fresh, writer, None, |w| w.place_principal(id, row()))
+        .act(Run::fresh(writer, Place {}), |w, _| {
+            w.place_principal(id, row())
+        })
         .and_then(Acted::executed)
         .unwrap();
     let observe = || {
@@ -69,7 +74,7 @@ fn round_trip(destination: ScopeKey, replace: bool) -> Vec<usize> {
     let mut counts = vec![observe()];
     for scope in [destination, SCOPE] {
         editor
-            .act::<Place, _>(Run::Fresh, writer, None, |w| {
+            .act(Run::fresh(writer, Place {}), |w, _| {
                 if replace {
                     w.delete(member)?;
                     w.in_scope(scope)

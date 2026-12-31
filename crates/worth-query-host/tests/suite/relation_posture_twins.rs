@@ -28,7 +28,7 @@ type Hidden = (EntityRef<Folder>, EntityRef<Folder>, EntityRef<Doc>);
 
 fn hidden(editor: &Session<Drive>) -> Hidden {
     editor
-        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
             let here = w.insert(Folder {
                 label: text("here"),
             })?;
@@ -47,7 +47,7 @@ fn hidden(editor: &Session<Drive>) -> Hidden {
 /// Files three more docs, of sizes 1 to 3, in the reader's `folder`.
 fn file_three(editor: &Session<Drive>, folder: EntityRef<Folder>) {
     editor
-        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
             for size in 1..=3 {
                 let doc = w.insert(Doc { size })?;
                 w.relate::<FiledIn>(doc, folder)?;
@@ -60,7 +60,7 @@ fn file_three(editor: &Session<Drive>, folder: EntityRef<Folder>) {
 
 fn resize(editor: &Session<Drive>, doc: EntityRef<Doc>, size: i64) {
     editor
-        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
             w.put(doc, Doc { size })
         })
         .and_then(Acted::executed)
@@ -127,11 +127,9 @@ fn a_revocation_beside_a_hidden_edge_move_drops_the_revoked_rows_either_way() {
         let (here, there, secret) = hidden(&editor);
         let mut page = Held::new(reader.live(Docs, Pace::immediate()).unwrap());
         assert_eq!(page.poll(), Seen::Rows(4));
-        let governance = home.governance();
         let revoke = || {
-            let grant = governance.grant_id(b"reader first");
-            governance
-                .revoke(GrantTarget::Entity(first.id()), grant)
+            let grant = worth_query_host::grant_named(b"reader first");
+            home.govern(|tx| tx.revoke(GrantTarget::Entity(first.id()), grant))
                 .unwrap();
         };
         if revoked_first {

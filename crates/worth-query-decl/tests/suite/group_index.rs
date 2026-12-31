@@ -1,18 +1,18 @@
 //! Handwritten declarations pass through the same shape and class checks,
 //! and a floor's group owner is the program's own declaration of it.
 use worth_query_decl::{
-    Counter, EntityRef, ProgramDecl, ProgramParts, ReductionDecl, RuleDecl, WorthEntity,
-    WorthGroup, WorthReduction, WorthSchema,
+    lowering::ProgramParts, lowering::ReductionDecl, Counter, EntityRef, ProgramDecl, RuleDecl,
+    WorthEntity, WorthGroup, WorthReduction,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.account")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.account")]
 pub struct Account {
     pub number: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="bank.entry",disclosed_with=Account,via=account)]
+#[derive(WorthEntity)]
+#[worth(name="bank.entry",disclosed_with=Account,via=account)]
 pub struct Entry {
     pub account: EntityRef<Account>,
     pub pocket: i64,
@@ -29,15 +29,15 @@ pub struct Entry {
 }
 
 #[derive(WorthGroup)]
-#[worth(group="bank.pockets",groups(Entry by (Entry::POCKET)))]
+#[worth(name="bank.pockets",groups(Entry by (Entry::POCKET)))]
 pub struct Pockets;
 
 #[derive(WorthReduction)]
-#[worth(reduction="bank.total",group=Pockets,leaf(Entry::AMOUNT),summary=worth_query_decl::ExactSum<i64>)]
+#[worth(name="bank.total",group=Pockets,leaf(Entry::AMOUNT),summary=worth_query_decl::ExactSum<i64>)]
 pub struct Total;
 
 #[derive(WorthReduction)]
-#[worth(reduction="bank.private",group=Pockets,leaf(Entry::PRIVATE),summary=worth_query_decl::ExactSum<i64>)]
+#[worth(name="bank.private",group=Pockets,leaf(Entry::PRIVATE),summary=worth_query_decl::ExactSum<i64>)]
 pub struct Private;
 
 fn assemble(
@@ -88,18 +88,18 @@ fn floor_cannot_disclose_the_sign_of_a_private_sum() {
 mod membership {
     use super::*;
     use worth_query_decl::{
-        ComponentDecl, ComponentJoin, EntityId, Error, GroupDecl, SecretField, Value,
-        WorthAbilities, WorthProducer, WorthSubject,
+        lowering::ComponentDecl, lowering::ComponentJoin, lowering::GroupDecl, EntityId, Error,
+        SecretField, Value, WorthAbilities, WorthProducer, WorthSubject,
     };
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-    #[worth(abilities = "bank.permissions")]
+    #[worth(name = "bank.permissions")]
     enum Permissions {
         Audit,
     }
 
-    #[derive(WorthSchema)]
-    #[worth(entity = "bank.node", disclosed_with = Account)]
+    #[derive(WorthEntity)]
+    #[worth(name = "bank.node", disclosed_with = Account)]
     struct Node {
         account: EntityRef<Account>,
         active: bool,
@@ -110,8 +110,8 @@ mod membership {
         secret: SecretField<bool>,
     }
 
-    #[derive(WorthSchema)]
-    #[worth(entity = "bank.link", disclosed_with = Account)]
+    #[derive(WorthEntity)]
+    #[worth(name = "bank.link", disclosed_with = Account)]
     struct Link {
         account: EntityRef<Account>,
         #[worth(weak_ref = "left end")]
@@ -144,7 +144,7 @@ mod membership {
                 }
             }
             #[derive(WorthProducer)]
-            #[worth(producer = "bank.size", subject = Subject, output = u64)]
+            #[worth(name = "bank.size", subject = Subject, output = u64)]
             struct Size;
             let parts = ProgramParts::new()
                 .entities(&[Account::ENTITY, Node::ENTITY, Link::ENTITY])

@@ -16,7 +16,7 @@ Assumptions:
 The same projection covers producer output and authored rows.
 `FieldWrites::insert_witnessed` in crates/worth-relational/src/commit/witnessed.rs
 includes the action subject. `Facts::witnesses` in crates/worth-relational/src/constraints/authority.rs
-reads the canonical list in both cases. `PinnedSnapshot::open_blob` in
+reads the canonical list in both cases. `PinnedCore::open_blob` in
 crates/worth-query-host/src/session/blobs.rs calls `with_row` before opening
 bytes. The row gate is `WitnessProjection.witness_conjunction`. The visibility
 premise of `WitnessRelease.twin_worlds_agree` applies to the same conjunction.
@@ -152,7 +152,7 @@ end WitnessRelease
 
 /-
 Assumptions & Code-Path Map
-A candidate is one ordered trail produced by crates/worth-query-host/src/produce/paths/walk.rs, including
+A candidate is one ordered trail produced by crates/worth-query-settle/src/produce/paths/walk.rs, including
 its substituted containers. Each visible step can consult its own released
 link. A stand-in retains only the released value. The callback is deterministic.
 The input list has one item per discovered path, before disclosure. Waiting

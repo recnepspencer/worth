@@ -2,7 +2,7 @@
 //! shelves, and its preview settles the same one.
 use super::*;
 use worth_query_decl::WorthRow;
-use worth_query_host::{BranchId, ClassOwner, Side as Keep};
+use worth_query_host::{BranchId, ClassOwner, Side as Keep, SnapshotRead};
 
 impl World {
     pub(super) fn fork(&self) -> BranchId {
@@ -14,7 +14,7 @@ impl World {
     /// An unrelated commit, so that a merge here is no fast-forward.
     pub(super) fn diverge(&self) {
         self.s
-            .act::<Arrange, _>(Run::Fresh, self.s.principal(), None, |d| {
+            .act(Run::fresh(self.s.principal(), Arrange {}), |d, _| {
                 d.set(self.warehouse, Warehouse::REVISION, 1)
             })
             .and_then(Acted::executed)

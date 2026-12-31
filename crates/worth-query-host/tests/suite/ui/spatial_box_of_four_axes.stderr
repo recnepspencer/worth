@@ -17,10 +17,10 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> tests/suite/ui/spatial_box_of_four_axes.rs:3:10
   |
-3 | #[derive(WorthSchema)]
+3 | #[derive(WorthEntity)]
   |          ^^^^^^^^^^^
   |
-  = note: this note originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+  = note: this note originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
  --> $WORKSPACE/crates/worth-query-decl/src/field/spatial.rs
@@ -29,10 +29,17 @@ note: erroneous constant encountered
   |                                                ^^^^^^^^^^
 
 note: erroneous constant encountered
- --> $WORKSPACE/crates/worth-query-decl/src/field/spatial.rs
+ --> $WORKSPACE/crates/worth-query-decl/src/field/atomic.rs
   |
-  |     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
-  |                                       ^^^^^^^^^^^^^^^^^
+  |         const IDENTITY: worth_value::TypeFingerprint = Self::FINGERPRINT;
+  |                                                        ^^^^^^^^^^^^^^^^^
+  |
+ ::: $WORKSPACE/crates/worth-query-decl/src/field/spatial.rs
+  |
+  |     crate::field::atomic_codec!();
+  |     ----------------------------- in this macro invocation
+  |
+  = note: this note originates in the macro `crate::field::atomic_codec` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
  --> $WORKSPACE/crates/worth-query-decl/src/row/field_ref.rs
@@ -41,10 +48,10 @@ note: erroneous constant encountered
   |                                                                                  ^^^^^^^^^^^
 
 note: erroneous constant encountered
- --> tests/suite/ui/spatial_box_of_four_axes.rs:8:74
+ --> tests/suite/ui/spatial_box_of_four_axes.rs:8:95
   |
-8 | #[worth(producer = "bank.price", evaluation = fresh, output = u64, reads(Lot::AREA), memo(Lot::AREA))]
-  |                                                                          ^^^^^^^^^
+8 | #[worth(name = "bank.price", question = worth_query_decl::EntityRef<Lot>, output = u64, reads(Lot::AREA), memo(Lot::AREA))]
+  |                                                                                               ^^^^^^^^^
 
 note: erroneous constant encountered
  --> $WORKSPACE/crates/worth-query-decl/src/row/mod.rs
@@ -55,13 +62,13 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> tests/suite/ui/spatial_box_of_four_axes.rs:7:10
   |
-7 | #[derive(WorthProducer)]
-  |          ^^^^^^^^^^^^^
+7 | #[derive(worth_query_decl::WorthRecipe)]
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   |
-  = note: this note originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)
+  = note: this note originates in the derive macro `worth_query_decl::WorthRecipe` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
- --> tests/suite/ui/spatial_box_of_four_axes.rs:8:91
+ --> tests/suite/ui/spatial_box_of_four_axes.rs:8:112
   |
-8 | #[worth(producer = "bank.price", evaluation = fresh, output = u64, reads(Lot::AREA), memo(Lot::AREA))]
-  |                                                                                           ^^^^^^^^^
+8 | #[worth(name = "bank.price", question = worth_query_decl::EntityRef<Lot>, output = u64, reads(Lot::AREA), memo(Lot::AREA))]
+  |                                                                                                                ^^^^^^^^^

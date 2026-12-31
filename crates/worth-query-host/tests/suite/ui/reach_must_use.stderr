@@ -15,7 +15,7 @@ help: use `let _ = ...` to ignore the resulting value
 5 |     let _ = p.reaches::<Path>(a, b);
   |     +++++++
 
-error: unused return value of `worth_query_host::read::graph::<impl PinnedSnapshot<P>>::reaches` that must be used
+error: unused return value of `reaches` that must be used
  --> tests/suite/ui/reach_must_use.rs:5:5
   |
 5 |     p.reaches::<Path>(a, b);

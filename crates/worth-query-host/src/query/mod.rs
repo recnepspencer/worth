@@ -13,7 +13,7 @@ mod search;
 use worth_authz::{DisclosedField, PageCursor, RowOrder, SortDirection, SortKey};
 use worth_exec::CancellationSource;
 use worth_id::{EntityId, SchemaAspectId};
-use worth_query_decl::{QueryDecl, QueryParam, WorthQuery};
+use worth_query_decl::{lowering::QueryDecl, lowering::QueryParam, WorthQuery};
 use worth_value::encode_column;
 
 pub(crate) use access::PageRead;
@@ -26,8 +26,8 @@ use self::cursor::Binding;
 use crate::disclose::{disclose_rows, DisclosedEntity, Slots};
 use crate::home::Core;
 use crate::home::{again, Pinned};
-use crate::schema::EntityLayout;
 use crate::Error;
+use worth_query_settle::EntityLayout;
 
 /// The access path a query ran on.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -70,15 +70,15 @@ In WORTH, moving a row is one primitive, `draft.reparent(row, new_parent)`:
 
 ```rust
 use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, Counter, Disclosed};
-use worth_query_decl::{EntityRef, RebacPolicy, WorthAction, WorthQuery, WorthSchema};
-use worth_query_host::{Error, Pace, Run, Session};
+use worth_query_decl::{EntityRef, RebacPolicy, WorthAction, WorthEntity, WorthQuery};
+use worth_query_host::{Error, Pace, Run, Session, SnapshotRead};
 
-#[derive(WorthSchema)]
-#[worth(entity = "pm.project")]
+#[derive(WorthEntity)]
+#[worth(name = "pm.project")]
 pub struct Project { pub name: BoundedString<64> }
 
-#[derive(WorthSchema)]
-#[worth(entity = "pm.task", owned_by = Project, key = number)]
+#[derive(WorthEntity)]
+#[worth(name = "pm.task", owned_by = Project, key = number)]
 pub struct Task {
     pub number: u32,
     pub title: BoundedString<128>,
@@ -88,11 +88,11 @@ pub struct Task {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "pm.plan", writes(Project, Task))]   // the action's whole write-set
+#[worth(name = "pm.plan", writes(Project, Task))]   // the action's whole write-set
 pub struct Plan {}
 
 #[derive(WorthQuery)]
-#[worth(query = "pm.tasks", from = Task, ability = ReadSensitive, order_by(number))]
+#[worth(name = "pm.tasks", from = Task, ability = ReadSensitive, order_by(number))]
 pub struct Tasks;
 
 worth_program! {
@@ -105,7 +105,7 @@ worth_program! {
 fn move_task(s: &Session<Planner>, task: EntityRef<Task>, to: EntityRef<Project>) -> Result<(), Error> {
     // A latest action is authorized on the task and both parents, checked
     // against every invariant, committed through the one fence.
-    s.act::<Plan, _>(Run::Fresh, s.principal(), None, |draft| draft.reparent(task, to))?
+    s.act(Run::fresh(s.principal(), Plan {}), |draft, _| draft.reparent(task, to))?
         .executed()?;
 
     // The one read door: a pinned, disclosed snapshot.
@@ -113,7 +113,7 @@ fn move_task(s: &Session<Planner>, task: EntityRef<Task>, to: EntityRef<Project>
     let project: Project = pin.row(to)?;   // all fields open: read whole
     let view = pin.view(task)?;            // TaskView exposes cost as Disclosed<i64>
     if let Disclosed::Present(cost) = view.cost { /* this reader may see it */ }
-    // The sensitive cost field rules out both pin.row(task) and pin.get(task).
+    // The sensitive cost field rules out both pin.row(task) and pin.get_row(task).
 
     // The one live primitive: a query kept current, folded in O(k log N).
     let mut live = s.live(Tasks, Pace::immediate())?.fold(Task::COST);
@@ -156,7 +156,7 @@ both write the application and operate inside it.
   fence and carries a structured `CommitMeta` record (actor, time, summary).
   Sessions read this history, disclosed, through `commit_log` and
   `commit_info`. Derived values can explain themselves with `why_changed`
-  (in `worth-signal` and the relational history view). Keyed runs (`Run::Keyed` with a `RunKey`) commit at most once and replay
+  (in `worth-signal` and the relational history view). Keyed runs (`Run::with_request_key` with a `RunKey`) commit at most once and replay
   their receipt on retry. A twin-world certification kit (`certify` in
   `courts/dst-court`) checks mechanically that nothing a reader may not see
   changes what that reader observes.
@@ -191,31 +191,33 @@ Correctness is checked at four independent layers. See
 
 ## Workspace layout
 
-The workspace is a single strictly acyclic Cargo DAG of 19 core packages.
+The workspace is a single strictly acyclic Cargo DAG of 21 core packages.
 `tools/v2_guard.py` enforces the dependency edges and the banned tokens on
 every PR.
 
 | Path | Package | Role | Prod LOC |
 |---|---|---|---:|
-| `crates/` | `worth-id` | Opaque handles: `EntityId`, `BranchId`, `CommitId`, `Stamp`, incarnation fences | 1.3k |
-| | `worth-value` | One value model, schema descriptors, canonical codecs, secret custody, clocks | 4.1k |
-| | `worth-expr` | Typed, metered, bitwise-deterministic expression language | 12.3k |
-| | `worth-ptree` | The one persistent CoW B+tree: `O(1)` clone, summaries, paged `Resident`/`Cold` nodes | 3.2k |
-| | `worth-exec` | Budgeted, cancellable work whose answer does not depend on the thread count | 3.2k |
-| | `worth-merge` | Verus-proved three-way merge decisions and ancestry walks | 5.0k |
-| | `worth-signal` | Pure, zero-I/O reactive graph: glitch-free settle, early cutoff, async nodes, `why_changed` | 10.6k |
-| | `worth-store` | WAL with group commit, recovery epochs, unified checkpoint, paged cache, blobs, `Media` | 16.8k |
-| | `worth-authz` | ReBAC authorization and S8 disclosure over a borrowed `FactReader` | 8.6k |
-| | `worth-schema` | Aspect, relation, index, disclosure, naming, invariant and branch policy declarations | 2.3k |
-| | `worth-relational` | Installed schemas, MVCC rows, commit validation, tracked producers, indexes, naming and read views | 43.7k |
-| | `worth-home` | Home runtime, commit publication, recovery, subscriptions, effect dispatch and schedules | 15.3k |
-| | `worth-macros` | Declaration derives and `worth_program!` | 3.4k |
-| | `worth-query-decl` | **Consumer facade:** declarations as types | 9.9k |
-| | `worth-query-host` | **Consumer facade:** `Home`, `Session`, the write/read/live doors | 22.3k |
-| | `worth-http` | Typed HTTP, SSE, WebSocket and shared binary framing | 7.6k |
-| | `worth-net` | Mutual TLS, binary live projections and the daemon | 2.9k |
-| | `worth-devtools` | Governed inspector dock, transaction tap, effect provider checks, offline store inspection CLI | 4.5k |
-| | `worth-sso` | Access tokens signed by ML-DSA-65 and Ed25519 together, the signing key ring and HTTP admission | 1.0k |
+| `crates/` | `worth-id` | Opaque handles: `EntityId`, `BranchId`, `CommitId`, `Stamp`, incarnation fences | 1.5k |
+| | `worth-value` | One value model, schema descriptors, canonical codecs, secret custody, clocks | 6.3k |
+| | `worth-expr` | Typed, metered, bitwise-deterministic expression language | 12.5k |
+| | `worth-ptree` | The one persistent CoW B+tree: `O(1)` clone, summaries, paged `Resident`/`Cold` nodes | 4.0k |
+| | `worth-exec` | Budgeted, cancellable work whose answer does not depend on the thread count | 3.4k |
+| | `worth-merge` | Verus-proved three-way merge decisions and ancestry walks | 3.7k |
+| | `worth-signal` | Pure, zero-I/O reactive graph: glitch-free settle, early cutoff, async nodes, `why_changed` | 12.9k |
+| | `worth-store` | WAL with group commit, recovery epochs, unified checkpoint, paged cache, blobs, `Media` | 27.2k |
+| | `worth-authz` | ReBAC authorization and S8 disclosure over a borrowed `FactReader` | 10.4k |
+| | `worth-schema` | Aspect, relation, index, disclosure, naming, invariant and branch policy declarations | 2.6k |
+| | `worth-relational` | Installed schemas, MVCC rows, commit validation, tracked producers, indexes, naming and read views | 84.2k |
+| | `worth-home` | Home runtime, commit publication, recovery, subscriptions, effect dispatch and schedules | 23.7k |
+| | `worth-macros` | Declaration derives and `worth_program!` | 6.4k |
+| | `worth-query-decl` | **Consumer facade:** declarations as types | 17.7k |
+| | `worth-query-settle` | Governed lowering, producer bindings and confined settlement | 8.8k |
+| | `worth-query-host` | **Consumer facade:** `Home`, `Session`, the write/read/live doors | 36.9k |
+| | `worth-http` | Typed HTTP, SSE, WebSocket and shared binary framing | 8.2k |
+| | `worth-net` | Mutual TLS, binary live projections and the daemon | 3.3k |
+| | `worth-devtools` | Governed inspector dock, transaction tap, effect provider checks, offline store inspection CLI | 5.3k |
+| | `worth-sso` | Access tokens signed by ML-DSA-65 and Ed25519 together, the signing key ring and HTTP admission | 10.2k |
+| | `worth-jobs` | External job leases and admission of signed results | 8.8k |
 | `packages/` | `worth-review-pkg` | Userland change review built on the two facades alone (the firewall proof) | — |
 | `courts/` | `dst-court`, `store-perf-court`, `signal-perf-court`, `cad-graph-court` | Deterministic simulation and allocation/perf gates, outside the core | — |
 | `proofs/` | — | Lean 4 projects and Quint models with recorded ITF traces | — |

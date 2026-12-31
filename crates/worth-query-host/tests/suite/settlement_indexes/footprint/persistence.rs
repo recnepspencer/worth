@@ -1,11 +1,12 @@
 use super::*;
 use stages::{Add, Amount, CopyAmount, Reader, SharedRank};
+use worth_query_host::SnapshotRead;
 
 fn mixed(disk: &RamDisk) -> Home<SharedRank> {
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
     Home::<SharedRank>::builder(RamMedia::new(disk), config().workers(policy))
         .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
-        .produce::<Amount>(|r, id| Ok(r.field(id, Booking::END)? as u64))
+        .produce::<Amount>(|r, id| Ok(r.read_field(id, Booking::END)? as u64))
         .produce::<CopyAmount>(|_, _| Ok(0))
         .open()
         .unwrap()
@@ -18,7 +19,7 @@ fn barrier(replay: bool, undo: bool, redo: bool) -> Vec<u8> {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let ((track, left, right), _) = s
-        .act::<Add, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Add {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -33,7 +34,7 @@ fn barrier(replay: bool, undo: bool, redo: bool) -> Vec<u8> {
         .unwrap();
     home.checkpoint().unwrap();
     let (_, added) = s
-        .act::<Add, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Add {}), |d, _| {
             d.insert(Reader {
                 track,
                 source: left,
@@ -44,10 +45,10 @@ fn barrier(replay: bool, undo: bool, redo: bool) -> Vec<u8> {
         .unwrap();
     assert_eq!(added.derived().dag_waves, 1);
     if undo {
-        s.history().undo(&s.branch_head().unwrap()).unwrap();
+        s.undo(&s.branch_head().unwrap()).unwrap();
     }
     if redo {
-        s.history().redo(&s.branch_head().unwrap()).unwrap();
+        s.redo(&s.branch_head().unwrap()).unwrap();
     }
     // All history records must be authored in the same incarnation.
     // Only then reopen to replay the complete suffix.
@@ -62,7 +63,7 @@ fn barrier(replay: bool, undo: bool, redo: bool) -> Vec<u8> {
     home.checkpoint().unwrap();
     let bytes = disk.contents("pages/slots.dat").unwrap();
     let (_, receipt) = s
-        .act::<Add, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Add {}), |d, _| {
             d.set(left, Booking::END, 11)?;
             d.set(right, Booking::END, 12)
         })
@@ -117,7 +118,7 @@ fn intervals(disk: &RamDisk) -> Home<Model> {
             low: x,
             high: if x > 10 { 10 } else { x + 1 },
         })
-        .produce_rows::<Pocket>(|r, id, _| Ok(r.field(id, Booking::END)? as u64))
+        .produce_rows::<Pocket>(|r, id, _| Ok(r.read_field(id, Booking::END)? as u64))
         .open()
         .unwrap()
         .0
@@ -129,7 +130,7 @@ fn unused_field(cold: bool) -> Vec<u64> {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let ((left, right), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -150,12 +151,16 @@ fn unused_field(cold: bool) -> Vec<u64> {
         home
     };
     let s = home.session(who).unwrap();
-    let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(left, Booking::START, 11));
+    let result = s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(left, Booking::START, 11)
+    });
     assert!(
         matches!(result, Err(Error::Relational(e)) if matches!(*e,worth_relational::Error::Schema("inverted footprint interval")))
     );
     let (_, receipt) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| d.set(left, Booking::START, 5))
+        .act(Run::fresh(who, Edit {}), |d, _| {
+            d.set(left, Booking::START, 5)
+        })
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(receipt.derived().footprint_updates, 1);
@@ -166,7 +171,7 @@ fn unused_field(cold: bool) -> Vec<u64> {
     let home = intervals(&disk);
     let s = home.session(who).unwrap();
     let (_, receipt) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             // Only the persisted former interval [5,6] reaches [6,7].
             // Both the birth and the next value are disjoint.
             d.set(left, Booking::START, 1)?;
@@ -180,7 +185,7 @@ fn unused_field(cold: bool) -> Vec<u64> {
     let pin = s.pin().unwrap();
     [left, right]
         .into_iter()
-        .map(|id| pin.produced::<Pocket>(id).unwrap().unwrap())
+        .map(|id| pin.output::<Pocket>(id).unwrap().unwrap())
         .collect()
 }
 
@@ -199,7 +204,7 @@ fn forked_box_images_share_pages_beyond_the_manifest_item_budget() {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let (last, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -228,12 +233,14 @@ fn forked_box_images_share_pages_beyond_the_manifest_item_budget() {
     let s = home.session(who).unwrap();
     s.branches().switch(fork).unwrap();
     let (_, receipt) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| d.set(last, Booking::END, 2001))
+        .act(Run::fresh(who, Edit {}), |d, _| {
+            d.set(last, Booking::END, 2001)
+        })
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(receipt.derived().footprint_updates, 1);
     assert_eq!(counts.layers.load(SeqCst), 1);
     home.checkpoint().unwrap();
     s.branches().switch(MAIN).unwrap();
-    assert_eq!(s.pin().unwrap().get(last).unwrap().unwrap().end, 2000);
+    assert_eq!(s.pin().unwrap().get_row(last).unwrap().unwrap().end, 2000);
 }

@@ -15,7 +15,7 @@ pub(crate) const CLIENT_ASSERTION_DOMAIN: &[u8] = b"worth.sso.client-assertion.v
 const MAX_TOKEN_BYTES: usize = 8 * 1024;
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.token_header")]
+#[worth(name = "worth.sso.token_header")]
 struct Header {
     alg: BoundedString<32>,
     kid: [u8; 32],

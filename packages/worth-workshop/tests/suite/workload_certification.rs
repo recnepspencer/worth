@@ -17,10 +17,10 @@ use worth_jobs::{
     Error, Heartbeat, InstalledPlugin, JobAuthority, JobHost, JobId, JobOptions, LeasedJob,
     PluginHost, SignedJobLease,
 };
-use worth_query_decl::BoundedString;
+use worth_query_decl::{Ability, BoundedString, EntityId, Rights, ScopeKey};
 use worth_query_host::{
-    Ability, BranchId, EntityId, Grant, GrantTarget, Home, HomeId, HomeWorker, RamDisk, RamMedia,
-    Rights, ScopeKey, Standing, MAIN,
+    BranchId, Grant, GrantTarget, Home, HomeId, HomeWorker, RamDisk, RamMedia, SnapshotRead,
+    Standing, MAIN,
 };
 use worth_workshop::{order_scope, ErpAck, PRICE_INTAKES, SYNC_LEASE};
 
@@ -132,13 +132,14 @@ impl Certified {
         let plugin = install_staged(&w, &home)?;
         let (buyer, _) = reviewers(&home)?;
         let vault = ScopeKey::named("relay.vault");
-        let g = home.governance();
-        g.grant(&Grant::allow(
-            g.grant_id(b"buyer-vault"),
-            buyer.principal(),
-            Rights::of(&[Ability::Read, Ability::Write]),
-            GrantTarget::Scope(vault),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"buyer-vault"),
+                buyer.principal(),
+                Rights::of(&[Ability::Read, Ability::Write]),
+                GrantTarget::Scope(vault),
+            ))
+        })?;
         write(
             &home,
             buyer.principal(),
@@ -179,7 +180,7 @@ impl Certified {
             max_attempts: 3,
         };
         let buyer = self.site.home.session(self.buyer)?;
-        ask(&buyer, self.requested, options)?;
+        ask(&self.site.jobs, &buyer, self.requested, options)?;
         self.drain()
     }
 
@@ -268,7 +269,7 @@ impl Certified {
 fn write(home: &Home<Relay>, who: EntityId, scope: ScopeKey, label: String) -> Test {
     let label = BoundedString::new(label)?;
     let session = home.session(who)?;
-    let key = worth_query_host::Derivation::application("relay.test.write")
+    let key = worth_query_decl::Derivation::application("relay.test.write")
         .framed(label.as_str().as_bytes())
         .finish();
     session

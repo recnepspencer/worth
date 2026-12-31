@@ -1,10 +1,10 @@
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
 };
 use worth_query_host::{Draft, Error};
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.account")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.account")]
 pub struct Account {
     pub limit: i64,
     pub floor: i64,
@@ -13,7 +13,7 @@ pub struct Account {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "fence.teller", writes(Account))]
+#[worth(name = "fence.teller", writes(Account))]
 pub struct Teller {}
 
 worth_program! {

@@ -4,15 +4,15 @@ use super::*;
 use worth_query_decl::{ProgramDecl, WorthEntity, WorthProgram};
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.other", subject = Invoice, output = u64, emits(Line, Charge))]
+#[worth(name = "billing.other", subject = Invoice, output = u64, emits(Line, Charge))]
 pub struct Other;
 
 #[derive(WorthAction)]
-#[worth(action = "billing.change", writes(Line))]
+#[worth(name = "billing.change", writes(Line))]
 pub struct Change {}
 
-#[derive(WorthSchema)]
-#[worth(entity = "billing.owned", owned_by = Invoice, disclosed_with=Invoice, via=invoice, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "billing.owned", owned_by = Invoice, disclosed_with=Invoice, via=invoice, local_key=Ordinal)]
 pub struct Owned {
     pub number: u64,
 
@@ -20,17 +20,25 @@ pub struct Owned {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.owned_writer", subject = Invoice, output = u64, emits(Owned))]
+#[worth(name = "billing.owned_writer", subject = Invoice, output = u64, emits(Owned))]
 pub struct OwnedWriter;
 
 #[test]
 fn overlapping_writers_action_writes_and_owned_placement_are_rejected() {
     let parts = Billing::PARTS;
-    let overlap = parts.producers(&[Itemize::PRODUCER, Other::PRODUCER]);
-    let direct = parts.actions(&[Change::ACTION]);
-    let owned = parts
-        .entities(&[Invoice::ENTITY, Line::ENTITY, Charge::ENTITY, Owned::ENTITY])
-        .producers(&[OwnedWriter::PRODUCER]);
+    let overlap = worth_query_decl::lowering::ProgramParts {
+        producers: &[Itemize::PRODUCER, Other::PRODUCER],
+        ..parts
+    };
+    let direct = worth_query_decl::lowering::ProgramParts {
+        actions: &[Change::ACTION],
+        ..parts
+    };
+    let owned = worth_query_decl::lowering::ProgramParts {
+        entities: &[Invoice::ENTITY, Line::ENTITY, Charge::ENTITY, Owned::ENTITY],
+        producers: &[OwnedWriter::PRODUCER],
+        ..parts
+    };
     for (parts, reason) in [
         (overlap, "one producer"),
         (direct, "cannot write"),
@@ -44,9 +52,9 @@ fn overlapping_writers_action_writes_and_owned_placement_are_rejected() {
 }
 
 // Hand-written marker implementations must not confer ownership.
-impl worth_query_decl::Reads<Line> for Edit {}
+impl worth_query_decl::lowering::Reads<Line> for Edit {}
 impl worth_query_decl::Writes<Line> for Edit {}
-impl<const I: u16> worth_query_decl::WritesField<Line, I> for Edit {}
+impl<const I: u16> worth_query_decl::lowering::WritesField<Line, I> for Edit {}
 impl worth_query_decl::WorthOwned for Line {
     type Parent = Invoice;
 }
@@ -56,7 +64,7 @@ fn forged_action_markers_cannot_edit_even_an_unchanged_line() {
     let (_home, s, invoice) = start(&RamDisk::new());
     let id = lines(&s)[0];
     let before = s.pin().unwrap();
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         assert!(d
             .insert(Line {
                 invoice,
@@ -76,31 +84,31 @@ fn forged_action_markers_cannot_edit_even_an_unchanged_line() {
     assert_eq!(s.pin().unwrap().commit(), before.commit());
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "billing.private")]
+#[derive(WorthEntity)]
+#[worth(name = "billing.private")]
 pub struct Private {
     #[worth(sensitive)]
     pub price: u64,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.publish", subject = Private, output = u64, emits(Line), reads(Private::PRICE))]
+#[worth(name = "billing.publish", subject = Private, output = u64, emits(Line), reads(Private::PRICE))]
 pub struct Publish;
 
-#[derive(WorthSchema)]
-#[worth(entity = "billing.note", disclosed_with = Line)]
+#[derive(WorthEntity)]
+#[worth(name = "billing.note", disclosed_with = Line)]
 pub struct Note {
     pub line: EntityRef<Line>,
 }
 
 #[derive(worth_query_decl::WorthRecord)]
-#[worth(record = "billing.state", aspect_of = Line)]
+#[worth(name = "billing.state", aspect_of = Line)]
 pub struct State {
     pub value: u64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "billing.annotate", writes(State))]
+#[worth(name = "billing.annotate", writes(State))]
 pub struct Annotate {}
 
 worth_program! {
@@ -152,34 +160,39 @@ fn an_action_cannot_write_an_aspect_record_of_an_emitted_row() {
     assert!(error.to_string().contains("cannot write"), "{error}");
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "billing.cascade", from = Line, to = Invoice, on_delete = cascade)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "billing.cascade", from = Line, to = Invoice, on_delete = cascade)]
 pub struct Cascade;
 
-#[derive(WorthSchema)]
-#[worth(entity = "billing.routed", disclosed_with = Invoice, via = invoice, local_key = Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "billing.routed", disclosed_with = Invoice, via = invoice, local_key = Ordinal)]
 pub struct Routed {
     pub invoice: EntityRef<Invoice>,
     #[worth(link = Route)]
     pub route: Option<EntityRef<Invoice>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "billing.route", from = Routed, to = Invoice, max_out = 1, on_delete = cascade)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "billing.route", from = Routed, to = Invoice, max_out = 1, on_delete = cascade)]
 pub struct Route;
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.router", subject = Invoice, output = u64, emits(Routed))]
+#[worth(name = "billing.router", subject = Invoice, output = u64, emits(Routed))]
 pub struct Router;
 
 #[test]
 fn a_cascade_cannot_delete_produced_rows_or_own_their_bound_links() {
     use worth_query_decl::WorthRelation;
-    let cascade = Billing::PARTS.relations(&[Cascade::RELATION]);
-    let bound = Billing::PARTS
-        .entities(&[Invoice::ENTITY, Routed::ENTITY])
-        .relations(&[Route::RELATION])
-        .producers(&[Router::PRODUCER]);
+    let cascade = worth_query_decl::lowering::ProgramParts {
+        relations: &[Cascade::RELATION],
+        ..Billing::PARTS
+    };
+    let bound = worth_query_decl::lowering::ProgramParts {
+        entities: &[Invoice::ENTITY, Routed::ENTITY],
+        relations: &[Route::RELATION],
+        producers: &[Router::PRODUCER],
+        ..Billing::PARTS
+    };
     for (parts, reason) in [
         (cascade, "cascade deletion cannot own"),
         (bound, "blocking bound relation"),

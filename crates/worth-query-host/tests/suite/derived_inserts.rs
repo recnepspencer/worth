@@ -2,14 +2,14 @@
 use super::directory_open::{in_directory, layout_digest};
 use super::fixture::{config, principal, text, EDITOR};
 use worth_query_decl::{
-    worth_program, Action, BoundedString, BranchAuthorization, Declares, Entity, IndexKind,
-    ProgramDecl, RebacPolicy, WorthAction, WorthProgram, WorthQuery, WorthSchema,
+    lowering::IndexKind, worth_program, Action, BoundedString, BranchAuthorization, Declares,
+    Entity, EntityId, ProgramDecl, RebacPolicy, WorthAction, WorthEntity, WorthProgram, WorthQuery,
 };
 use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
-use worth_query_host::{Acted, EntityId, Home, QueryPlan, RamDisk, RamMedia, Run};
+use worth_query_host::{Acted, Home, QueryPlan, RamDisk, RamMedia, Run, SnapshotRead};
 
-#[derive(WorthSchema)]
-#[worth(entity = "orders.line", unique(number), unique(sku, revision))]
+#[derive(WorthEntity)]
+#[worth(name = "orders.line", unique(number), unique(sku, revision))]
 pub struct Line {
     pub number: i64,
     pub sku: BoundedString<16>,
@@ -23,24 +23,24 @@ pub struct Line {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "orders.add", writes(Line))]
+#[worth(name = "orders.add", writes(Line))]
 pub struct Add {}
 
 #[derive(WorthQuery)]
-#[worth(query(name = "orders.number", from = Line, public, require_index))]
+#[worth(name = "orders.number", from = Line, public, require_index)]
 pub struct Number {
     pub number: i64,
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "orders.prefix", from = Line, public, require_index))]
+#[worth(name = "orders.prefix", from = Line, public, require_index)]
 pub struct Prefix {
     #[worth(cmp = "starts_with")]
     pub sku: BoundedString<16>,
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "orders.exact", from = Line, public, require_index))]
+#[worth(name = "orders.exact", from = Line, public, require_index)]
 pub struct Pair {
     pub sku: BoundedString<16>,
     pub revision: i64,
@@ -69,7 +69,7 @@ fn unique_probes_narrow_candidates_and_return_spine_computed_values() {
         .0;
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     editor
-        .act::<Add, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Add {}), |w, _| {
             for (number, sku, revision) in [(1, "red", 1), (2, "red", 2), (3, "blue", 1)] {
                 let row = NewLine {
                     number,
@@ -118,7 +118,7 @@ where
     let (line, _) = home
         .session(who)
         .unwrap()
-        .act::<Add, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, Add {}), |w, _| {
             w.insert(
                 NewLine {
                     number: 7,
@@ -133,7 +133,7 @@ where
         .and_then(Acted::executed)
         .unwrap();
     home.checkpoint().unwrap();
-    let before = layout_digest(path, home.storage(), 1);
+    let before = layout_digest(path, &home, 1);
     drop(home);
 
     (who, line.id(), before)
@@ -149,7 +149,7 @@ fn adding_an_earlier_query_sharing_a_unique_probe_preserves_the_directory() {
             .open()
             .unwrap();
         assert!(report.from_checkpoint && !report.created);
-        assert_eq!(layout_digest(path, home.storage(), 2), before);
+        assert_eq!(layout_digest(path, &home, 2), before);
         let pin = home.session(who).unwrap().pin().unwrap();
         let prefix = pin.query(Prefix { sku: text("re") }).unwrap();
         let exact = pin
@@ -168,21 +168,21 @@ fn adding_an_earlier_query_sharing_a_unique_probe_preserves_the_directory() {
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "orders.lookup", from = Line, public, require_index))]
+#[worth(name = "orders.lookup", from = Line, public, require_index)]
 pub struct Lookup {
     pub number: i64,
     pub sku: BoundedString<16>,
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "orders.prefix", from = Line, public, require_index))]
+#[worth(name = "orders.prefix", from = Line, public, require_index)]
 pub struct RenamedLookup {
     pub number: i64,
     pub sku: BoundedString<16>,
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "orders.lookup", from = Line, public, require_index))]
+#[worth(name = "orders.lookup", from = Line, public, require_index)]
 pub struct RenamedPrefix {
     #[worth(cmp = "starts_with")]
     pub sku: BoundedString<16>,
@@ -200,7 +200,7 @@ fn adding_or_renaming_a_query_with_two_possible_keys_reuses_the_required_probe()
             .open()
             .unwrap();
         assert!(report.from_checkpoint && !report.created);
-        assert_eq!(layout_digest(path, home.storage(), 2), before);
+        assert_eq!(layout_digest(path, &home, 2), before);
         {
             let pin = home.session(who).unwrap().pin().unwrap();
             let page = pin
@@ -221,7 +221,7 @@ fn adding_or_renaming_a_query_with_two_possible_keys_reuses_the_required_probe()
             .open()
             .unwrap();
         assert!(report.from_checkpoint && !report.created);
-        assert_eq!(layout_digest(path, home.storage(), 3), before);
+        assert_eq!(layout_digest(path, &home, 3), before);
         let pin = home.session(who).unwrap().pin().unwrap();
         let page = pin
             .query(RenamedLookup {

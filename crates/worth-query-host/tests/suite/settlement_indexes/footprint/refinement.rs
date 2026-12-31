@@ -4,12 +4,13 @@
 mod conformance;
 mod history;
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.resolve", subject = Booking, output=i64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, MARKER, START}))]
+#[worth(name="schedule.resolve", subject = Booking, output=i64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, MARKER, START}))]
 pub struct ResolveOffset;
 #[derive(WorthProducer)]
-#[worth(producer="schedule.occupy", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, footprint=ResolveOffset, reads(Booking::{AREA, MARKER}), uses(ResolveOffset), uses_earlier(Occupy))]
+#[worth(name="schedule.occupy", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, footprint=ResolveOffset, reads(Booking::{AREA, MARKER}), uses(ResolveOffset), uses_earlier(Occupy))]
 pub struct Occupy;
 worth_program! {
     pub struct Layout;
@@ -56,11 +57,11 @@ fn layout(
         let Some(&origin) = r.earlier().subjects()?.first() else {
             return Ok(-10);
         };
-        let spacing = r.field(origin, Booking::START)?;
-        let rotated = r.field(origin, Booking::MARKER)?;
-        let local = r.field(id, Booking::START)?;
+        let spacing = r.read_field(origin, Booking::START)?;
+        let rotated = r.read_field(origin, Booking::MARKER)?;
+        let local = r.read_field(id, Booking::START)?;
         let x = (2 - local) * (3 - spacing) + 3 * local;
-        let y = r.field(id, Booking::END)?;
+        let y = r.read_field(id, Booking::END)?;
         Ok(if rotated { -y } else { x })
     })
     .produce::<Occupy>(move |r, id| {
@@ -72,10 +73,10 @@ fn layout(
         let at = r.output::<ResolveOffset>(id)?.unwrap();
         // A label edit can wake the endpoints without moving the
         // intervening source image.
-        let mut result = rank + u64::from(r.field(id, Booking::AREA)?.min()[0] > 10.);
+        let mut result = rank + u64::from(r.read_field(id, Booking::AREA)?.min()[0] > 10.);
         if let Some(&previous) = r.earlier().subjects()?.last() {
             let prior = r.output::<ResolveOffset>(previous)?.unwrap();
-            if !r.field(id, Booking::MARKER)? && at.abs_diff(prior) <= 1 {
+            if !r.read_field(id, Booking::MARKER)? && at.abs_diff(prior) <= 1 {
                 result += r
                     .earlier()
                     .output::<Occupy>(previous)?
@@ -95,7 +96,7 @@ fn seed(home: &Home<Layout>, n: usize) -> (Session<Layout>, Vec<Id>, DerivedRepo
     let who = principal(home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let (ids, c) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let t = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -117,9 +118,9 @@ fn seed(home: &Home<Layout>, n: usize) -> (Session<Layout>, Vec<Id>, DerivedRepo
 fn observe(s: &Session<Layout>, ids: &[Id]) -> [i64; 3] {
     let pin = s.pin().unwrap();
     [
-        pin.produced::<ResolveOffset>(ids[1]).unwrap().unwrap(),
-        pin.produced::<ResolveOffset>(ids[2]).unwrap().unwrap(),
-        pin.produced::<Occupy>(ids[2]).unwrap().unwrap() as i64,
+        pin.output::<ResolveOffset>(ids[1]).unwrap().unwrap(),
+        pin.output::<ResolveOffset>(ids[2]).unwrap().unwrap(),
+        pin.output::<Occupy>(ids[2]).unwrap().unwrap() as i64,
     ]
 }
 
@@ -130,7 +131,7 @@ fn change(
     active: bool,
 ) -> Result<DerivedReport, Error> {
     let (_, c) = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
             if rotate {
                 d.set(origin, Booking::MARKER, active)
             } else {
@@ -199,7 +200,7 @@ fn underreported_intersection_waits_for_the_upstream_edit() {
 fn a_stage_projection_tracks_the_source_and_requires_registration() {
     let make = || {
         Home::<Layout>::builder(RamMedia::new(&RamDisk::new()), config())
-            .produce::<ResolveOffset>(|r, id| Ok(r.field(id, Booking::START)?))
+            .produce::<ResolveOffset>(|r, id| Ok(r.read_field(id, Booking::START)?))
             .produce::<Occupy>(|_, _| Ok(0))
     };
     assert!(make().open().is_err());

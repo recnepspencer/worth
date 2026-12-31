@@ -1,45 +1,46 @@
 //! A reorder changes descendant ranks without changing their fields or ids.
 
 use super::*;
+use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity = "ordered.customer")]
+#[derive(WorthEntity)]
+#[worth(name = "ordered.customer")]
 pub struct Customer {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "ordered.order", disclosed_with = Customer)]
+#[derive(WorthEntity)]
+#[worth(name = "ordered.order", disclosed_with = Customer)]
 pub struct Order {
     pub customer: EntityRef<Customer>,
     pub position: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="ordered.line", disclosed_with=Customer, via=customer, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="ordered.line", disclosed_with=Customer, via=customer, local_key=Ordinal)]
 pub struct Line {
     pub number: u64,
     pub code: u64,
     pub price: u64,
     pub customer: worth_query_decl::EntityRef<Customer>,
 }
-#[derive(WorthSchema)]
-#[worth(entity="ordered.charge", disclosed_with=Customer, via=customer, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="ordered.charge", disclosed_with=Customer, via=customer, local_key=Ordinal)]
 pub struct Charge {
     pub total: u64,
     pub customer: worth_query_decl::EntityRef<Customer>,
 }
 #[derive(WorthProducer)]
-#[worth(producer="ordered.bill", subject = Line, output=u64, emits(Charge), rank=Order::POSITION, owner=Order::CUSTOMER, reads(Line::PRICE))]
+#[worth(name="ordered.bill", subject = Line, output=u64, emits(Charge), rank=Order::POSITION, owner=Order::CUSTOMER, reads(Line::PRICE))]
 pub struct Bill;
 #[derive(WorthProducer)]
-#[worth(producer="ordered.tax", subject = Charge, rank=Order::POSITION,owner=Order::CUSTOMER,output=u64, reads(Charge::TOTAL))]
+#[worth(name="ordered.tax", subject = Charge, rank=Order::POSITION,owner=Order::CUSTOMER,output=u64, reads(Charge::TOTAL))]
 pub struct Tax;
 #[derive(WorthQuery)]
-#[worth(query="ordered.charges",from=Charge,public,order_by(total))]
+#[worth(name="ordered.charges",from=Charge,public,order_by(total))]
 pub struct Charges;
 #[derive(WorthProducer)]
-#[worth(producer = "ordered.itemize", subject = Order, output = u64, emits(Line), rank = Order::POSITION, owner = Order::CUSTOMER)]
+#[worth(name = "ordered.itemize", subject = Order, output = u64, emits(Line), rank = Order::POSITION, owner = Order::CUSTOMER)]
 pub struct Ranked;
 
 worth_program! {
@@ -53,7 +54,7 @@ worth_program! {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "ordered.place", writes(Customer, Order))]
+#[worth(name = "ordered.place", writes(Customer, Order))]
 pub struct Place {}
 
 #[test]
@@ -83,7 +84,7 @@ fn authored_reorders_reach_multiple_levels_of_constant_rows() {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let (order, _) = s
-        .act::<Place, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Place {}), |d, _| {
             let customer = d.insert(Customer { number: 1 })?;
             d.insert(Order {
                 customer,
@@ -94,9 +95,11 @@ fn authored_reorders_reach_multiple_levels_of_constant_rows() {
         .unwrap();
     let pin = s.pin().unwrap();
     let child = pin.query(Charges).unwrap().rows()[0].id().unwrap();
-    assert_eq!(pin.produced::<Tax>(child).unwrap(), Some(7));
-    s.act::<Place, _>(Run::Fresh, who, None, |d| d.set(order, Order::POSITION, 0))
-        .and_then(Acted::executed)
-        .unwrap();
-    assert_eq!(s.pin().unwrap().produced::<Tax>(child).unwrap(), Some(0));
+    assert_eq!(pin.output::<Tax>(child).unwrap(), Some(7));
+    s.act(Run::fresh(who, Place {}), |d, _| {
+        d.set(order, Order::POSITION, 0)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    assert_eq!(s.pin().unwrap().output::<Tax>(child).unwrap(), Some(0));
 }

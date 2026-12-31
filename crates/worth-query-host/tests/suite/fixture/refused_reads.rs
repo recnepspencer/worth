@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use std::sync::Arc;
 use std::time::Duration;
 
-use worth_query_host::{Clock, ManualClock, Timestamp};
+use worth_query_decl::Timestamp;
+use worth_query_host::{Clock, ManualClock};
 use worth_value::{Error, MonotonicInstant};
 
 /// No reading is refused.

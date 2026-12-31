@@ -10,13 +10,13 @@ use worth_home::Home;
 use worth_id::{CommitSeq, EntityId, RecoveryEpoch, SchemaAspectId, Stamp, TableId};
 use worth_relational::{AspectDecl, IndexDecl, Schema, MAIN};
 use worth_store::RamDisk;
-use worth_value::{CivilDate, InlineBytes, PersistentNameId, Timestamp, Value};
+use worth_value::{CivilDate, PersistentNameId, RawBytes, Timestamp, Value};
 
 use super::fixture::{admit, clock, open, principal, NODE, SCOPE};
 
 /// Strictly ascending values of every kind with an ordered key.
 fn kinds() -> Vec<Vec<Value>> {
-    let bytes = |raw: &[u8]| Value::Bytes(InlineBytes::try_new(raw.to_vec()).unwrap());
+    let bytes = |raw: &[u8]| Value::Bytes(RawBytes::try_new(raw.to_vec()).unwrap());
     let name = |first: u8, last: u8| {
         let mut raw = [first; 32];
         raw[31] = last;

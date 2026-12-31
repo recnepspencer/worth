@@ -46,7 +46,7 @@ fn supplier_view(hidden: bool, movement: Movement) -> (bool, usize, Vec<RowChang
     if matches!(movement, Movement::EditedRestore) {
         let row = id.unwrap();
         w.author
-            .act::<Edit, _>(Run::Fresh, w.parts[0].id(), None, |d| {
+            .act(Run::fresh(w.parts[0].id(), Edit {}), |d, _| {
                 d.set(row, Chunk::GAP, 21)
             })
             .unwrap();
@@ -63,7 +63,7 @@ fn supplier_view(hidden: bool, movement: Movement) -> (bool, usize, Vec<RowChang
         && let Some(row) = id
     {
         designer
-            .act::<Edit, _>(Run::Fresh, w.parts[0].id(), None, |d| {
+            .act(Run::fresh(w.parts[0].id(), Edit {}), |d, _| {
                 d.set(row, Chunk::GAP, 12)
             })
             .unwrap();
@@ -140,7 +140,7 @@ fn keeping_a_witness_keeps_the_edited_dependent_on_either_side() {
         branches.switch(edited).unwrap();
         edit(&w.author, |d| d.set(w.parts[1], Part::GAP, 17));
         w.author
-            .act::<Edit, _>(Run::Fresh, w.parts[0].id(), None, |d| {
+            .act(Run::fresh(w.parts[0].id(), Edit {}), |d, _| {
                 d.set(row, Chunk::GAP, 12)
             })
             .unwrap();
@@ -158,7 +158,7 @@ fn keeping_a_witness_keeps_the_edited_dependent_on_either_side() {
             .unwrap()
             .land(choices.clone(), None)
             .unwrap();
-        assert_eq!(w.pin().get(row).unwrap().unwrap().gap, 12);
+        assert_eq!(w.pin().get_row(row).unwrap().unwrap().gap, 12);
         assert_eq!(bytes(&w.pin(), row).unwrap(), 7u64.to_le_bytes());
     }
 }
@@ -231,12 +231,12 @@ fn adopting_gestures_preserves_the_subject_of_inserted_edited_and_deleted_rows()
     let w = apart(false, &OWNERS[..2]);
     let designer = user(&w, "designer", EDITOR, VIEWER);
     let subject = w.parts[0].id();
-    let mut upload = designer.blobs().writer().unwrap();
+    let mut upload = designer.blob_writer().unwrap();
     upload.push(b"draft").unwrap();
     let ticket = upload.commit().unwrap();
     let gesture = designer.begin_gesture().unwrap();
     let row = gesture
-        .act::<Edit, _>(Run::Fresh, subject, None, |d| {
+        .act(Run::fresh(subject, Edit {}), |d, _| {
             let row =
                 d.insert_witnessed(b"draft", Chunk { gap: 7, data: None }, &[w.parts[1].id()])?;
             d.attach_blob(row, Chunk::DATA, ticket)?;
@@ -249,13 +249,15 @@ fn adopting_gestures_preserves_the_subject_of_inserted_edited_and_deleted_rows()
     assert_eq!(bytes(&w.pin(), row).unwrap(), b"draft");
     let gesture = designer.begin_gesture().unwrap();
     gesture
-        .act::<Edit, _>(Run::Fresh, subject, None, |d| d.set(row, Chunk::GAP, 12))
+        .act(Run::fresh(subject, Edit {}), |d, _| {
+            d.set(row, Chunk::GAP, 12)
+        })
         .unwrap();
     gesture.adopt().unwrap();
-    assert_eq!(w.pin().get(row).unwrap().unwrap().gap, 12);
+    assert_eq!(w.pin().get_row(row).unwrap().unwrap().gap, 12);
     let gesture = designer.begin_gesture().unwrap();
     gesture
-        .act::<Edit, _>(Run::Fresh, subject, None, |d| d.delete(row))
+        .act(Run::fresh(subject, Edit {}), |d, _| d.delete(row))
         .unwrap();
     gesture.adopt().unwrap();
     assert!(!w.pin().exists(row).unwrap());
@@ -385,7 +387,7 @@ fn an_explicit_deletion_still_needs_the_original_subjects_write_right() {
         GrantTarget::Branch(source),
     );
     w.author
-        .act::<Edit, _>(Run::Fresh, w.parts[0].id(), None, |d| d.delete(row))
+        .act(Run::fresh(w.parts[0].id(), Edit {}), |d, _| d.delete(row))
         .unwrap();
     let deletion = w.author.pin().unwrap().commit();
     assert!(supplier.branches().cherry_pick(deletion).is_err());

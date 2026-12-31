@@ -1,6 +1,8 @@
 //! Metered binary uploads under the current lease.
 use crate::family::Pack;
 use crate::record::uploads::Charge;
+use crate::record::uploads::RunUploads;
+use crate::record::RunControl;
 use crate::uploads::{JobBlob, JobBlobs, Upload};
 use crate::JobLimits;
 use crate::{Error, JobDispatch, JobHost, JobLeaseToken, JobProgram, WorthJob};
@@ -96,7 +98,7 @@ impl<P: JobProgram> JobHost<P> {
                     {
                         return Ok(false);
                     }
-                    let mut writer = session.blobs().writer()?;
+                    let mut writer = session.blob_writer()?;
                     upload.tickets.push(writer.lease());
                     for chunk in payload.chunks(65536) {
                         ctx.check_stop()?;
@@ -124,7 +126,7 @@ impl<P: JobProgram> JobHost<P> {
         if staged.is_err() {
             // On a crash or unavailable Home the normal custody deadline applies.
             for ticket in upload.tickets {
-                drop(session.blobs().abort_staged(ticket));
+                drop(session.abort_staged(ticket));
             }
         }
         staged
@@ -137,7 +139,7 @@ pub const MAX_DOWNLOAD_BYTES: u64 = 1 << 20;
 /// One blob of a job's question, by its place there. Possession confers no rights.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.input_blob")]
+#[worth(name = "worth.jobs.input_blob")]
 pub struct JobInput {
     pub job: [u8; 32],
     pub index: u64,

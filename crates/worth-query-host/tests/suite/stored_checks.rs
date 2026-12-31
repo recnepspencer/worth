@@ -4,15 +4,15 @@
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, CheckVerdict, EntityRef, ExactSum, ProducerRefusal,
-    RebacPolicy, Verdict, WorthAction, WorthGroup, WorthProducer, WorthReduction, WorthSchema,
+    RebacPolicy, Verdict, WorthAction, WorthEntity, WorthGroup, WorthProducer, WorthReduction,
 };
 use worth_query_host::{Acted, Draft, Error, Home, RamDisk, RamMedia, Run, Session, SnapshotRead};
 
 use super::fixture::{config, entrant, principal, OWNER, VIEWER};
 
 /// One room is counted against what it should hold.
-#[derive(WorthSchema)]
-#[worth(entity = "stock.room")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.room")]
 pub struct Room {
     pub expected: i64,
     pub counted: Option<i64>,
@@ -20,8 +20,8 @@ pub struct Room {
     pub cost_cents: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.carton", disclosed_with = Room, via = room)]
+#[derive(WorthEntity)]
+#[worth(name = "stock.carton", disclosed_with = Room, via = room)]
 pub struct Carton {
     pub room: EntityRef<Room>,
     pub lot: i64,
@@ -29,15 +29,15 @@ pub struct Carton {
 }
 
 #[derive(WorthGroup)]
-#[worth(group = "stock.by_lot", groups(Carton by (Carton::LOT)))]
+#[worth(name = "stock.by_lot", groups(Carton by (Carton::LOT)))]
 pub struct ByLot;
 
 #[derive(WorthReduction)]
-#[worth(reduction = "stock.lot_units", group = ByLot, leaf(Carton::UNITS), summary = ExactSum<i64>)]
+#[worth(name = "stock.lot_units", group = ByLot, leaf(Carton::UNITS), summary = ExactSum<i64>)]
 pub struct LotUnits;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "stock.count_reason")]
+#[worth(name = "stock.count_reason")]
 pub enum CountReason {
     #[worth(say = "short by {by}")]
     Short { by: i64 },
@@ -49,7 +49,7 @@ pub enum CountReason {
 
 #[derive(WorthProducer)]
 #[worth(
-    producer = "stock.check_count", subject = Room,
+    name = "stock.check_count", subject = Room,
     check(pass = i64, fail = CountReason), reads(Room::{EXPECTED, COUNTED})
 )]
 pub struct CheckCount;
@@ -57,7 +57,7 @@ pub struct CheckCount;
 /// A whole lot holds at least [`FULL_LOT`] units.
 #[derive(WorthProducer)]
 #[worth(
-    producer = "stock.check_lot", subject = ByLot,
+    name = "stock.check_lot", subject = ByLot,
     check(pass = i64, fail = CountReason), reductions(LotUnits)
 )]
 pub struct CheckLot;
@@ -65,13 +65,13 @@ pub struct CheckLot;
 /// Its verdict shows what the room cost.
 #[derive(WorthProducer)]
 #[worth(
-    producer = "stock.check_cost", subject = Room,
+    name = "stock.check_cost", subject = Room,
     check(pass = i64, fail = CountReason), reads(Room::COST_CENTS)
 )]
 pub struct CheckCost;
 
 #[derive(WorthAction)]
-#[worth(action = "stock.count", writes(Room, Carton))]
+#[worth(name = "stock.count", writes(Room, Carton))]
 pub struct Count {}
 
 worth_program! {
@@ -94,8 +94,8 @@ fn against(expected: i64, counted: i64) -> Verdict<i64, CountReason> {
 fn open() -> Home<Stockroom> {
     Home::<Stockroom>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce::<CheckCount>(|reads, room| {
-            let expected = reads.field(room, Room::EXPECTED)?;
-            Ok(match reads.field(room, Room::COUNTED)? {
+            let expected = reads.read_field(room, Room::EXPECTED)?;
+            Ok(match reads.read_field(room, Room::COUNTED)? {
                 _ if expected == 0 => Verdict::NotApplicable,
                 None => Verdict::Undecided(CountReason::NotCounted),
                 Some(counted) if counted < 0 => {
@@ -105,11 +105,11 @@ fn open() -> Home<Stockroom> {
             })
         })
         .produce::<CheckLot>(|reads, lot| {
-            let (_, units) = reads.reduced::<LotUnits>(&lot)?.total().unwrap();
+            let (_, units) = reads.read_reduction::<LotUnits>(&lot)?.total().unwrap();
             Ok(against(FULL_LOT, units.try_into().unwrap()))
         })
         .produce::<CheckCost>(|reads, room| {
-            Ok(Verdict::Proved(reads.field(room, Room::COST_CENTS)?))
+            Ok(Verdict::Proved(reads.read_field(room, Room::COST_CENTS)?))
         })
         .open()
         .unwrap()
@@ -118,10 +118,12 @@ fn open() -> Home<Stockroom> {
 
 fn act<R>(
     session: &Session<Stockroom>,
-    write: impl FnMut(&mut Draft<'_, Stockroom, Count>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Stockroom, Count>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     session
-        .act::<Count, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Count {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(answer, _)| answer)
 }
@@ -188,7 +190,7 @@ fn a_failing_check_saves_the_design_with_its_evidence_and_a_refusal_does_not() {
     let saved = keeper.pin().unwrap();
     assert_eq!(saved.view(bay).unwrap().counted, Some(1));
     assert_eq!(
-        saved.produced::<CheckCount>(bay).unwrap(),
+        saved.output::<CheckCount>(bay).unwrap(),
         Some(Verdict::Refuted(CountReason::Short { by: 4 }))
     );
     let refused = act(&keeper, |d| d.set(bay, Room::COUNTED, Some(-1))).unwrap_err();
@@ -229,7 +231,7 @@ fn a_check_of_a_group_answers_for_that_group_alone() {
     .unwrap();
     let lot = |session: &Session<Stockroom>, room, lot| {
         let pin = session.pin().unwrap();
-        pin.check::<CheckLot>(&ByLot::of(room, (lot,)))
+        pin.check::<CheckLot>(&worth_query_decl::GroupRef::<ByLot>::new(room, (lot,)))
     };
     assert_eq!(lot(&keeper, bay, 1).unwrap(), CheckVerdict::Pass);
     assert_eq!(lot(&keeper, bay, 2).unwrap(), CheckVerdict::Fail);
@@ -241,7 +243,9 @@ fn a_check_of_a_group_answers_for_that_group_alone() {
             keeper.principal(),
             None,
             |d| d.set(last, Carton::UNITS, 10),
-            |(), preview| preview.check::<CheckLot>(&ByLot::of(bay, (2,))),
+            |(), preview| {
+                preview.check::<CheckLot>(&worth_query_decl::GroupRef::<ByLot>::new(bay, (2,)))
+            },
         )
         .unwrap();
     assert_eq!(filled, CheckVerdict::Pass);
@@ -264,40 +268,40 @@ mod managed_outputs {
     use worth_query_decl::WorthComponents;
     type Inspection = (u64, (bool, bool));
 
-    #[derive(WorthSchema)]
-    #[worth(relation="stock.tied", from=Carton, to=Carton, same_partition, on_delete=detach)]
+    #[derive(worth_query_decl::WorthRelation)]
+    #[worth(name="stock.tied", from=Carton, to=Carton, same_partition, on_delete=detach)]
     pub struct Tied;
 
     #[derive(WorthComponents)]
-    #[worth(components="stock.bundle", of=Carton, joined_by(Tied))]
+    #[worth(name="stock.bundle", of=Carton, joined_by(Tied))]
     pub struct Bundle;
 
     #[derive(WorthProducer)]
-    #[worth(producer="stock.size", subject=Bundle, output=u64)]
+    #[worth(name="stock.size", subject=Bundle, output=u64)]
     pub struct Size;
 
     #[derive(WorthProducer)]
-    #[worth(producer="stock.ready", subject=Bundle, uses(Size, CheckLot), output=u64)]
+    #[worth(name="stock.ready", subject=Bundle, uses(Size, CheckLot), output=u64)]
     pub struct Ready;
 
-    #[derive(WorthProducer)]
-    #[worth(producer="stock.inspect", evaluation=fresh, question=EntityRef<Carton>,
+    #[derive(worth_query_decl::WorthRecipe)]
+    #[worth(name="stock.inspect", question=EntityRef<Carton>,
         uses(Size, CheckLot, CheckCost), output=Inspection)]
     pub struct Inspect;
 
-    #[derive(WorthProducer)]
-    #[worth(producer="stock.only_lot", evaluation=fresh, question=EntityRef<Carton>,
+    #[derive(worth_query_decl::WorthRecipe)]
+    #[worth(name="stock.only_lot", question=EntityRef<Carton>,
         reads(Carton::LOT), output=bool)]
     pub struct OnlyLot;
 
     #[derive(WorthAction)]
-    #[worth(action = "stock.pack", writes(Room, Carton, Tied))]
+    #[worth(name = "stock.pack", writes(Room, Carton, Tied))]
     pub struct Pack {}
 
     worth_program! {
         pub struct Packing;
         name:"stock.packing", entities:[Room, Carton], relations:[Tied], actions:[Pack],
-        reductions:[LotUnits], producers:[Size, CheckLot, CheckCost, Ready, Inspect, OnlyLot],
+        reductions:[LotUnits], producers: [Size, CheckLot, CheckCost, Ready], recipes: [Inspect, OnlyLot],
         authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 
@@ -306,13 +310,15 @@ mod managed_outputs {
         let home = Home::<Packing>::builder(RamMedia::new(&RamDisk::new()), config())
             .produce::<Size>(|r, bundle| Ok(r.members(&bundle)?.len() as u64))
             .produce::<CheckLot>(|r, lot| {
-                let (_, units) = r.reduced::<LotUnits>(&lot)?.total().unwrap();
+                let (_, units) = r.read_reduction::<LotUnits>(&lot)?.total().unwrap();
                 Ok(against(FULL_LOT, units.try_into().unwrap()))
             })
-            .produce::<CheckCost>(|r, room| Ok(Verdict::Proved(r.field(room, Room::COST_CENTS)?)))
+            .produce::<CheckCost>(|r, room| {
+                Ok(Verdict::Proved(r.read_field(room, Room::COST_CENTS)?))
+            })
             .produce::<Ready>(|r, bundle| {
                 let size = r.output::<Size>(&bundle)?.unwrap();
-                let lot = ByLot::of(bundle.owner(), (1,));
+                let lot = worth_query_decl::GroupRef::<ByLot>::new(bundle.owner(), (1,));
                 Ok(
                     if matches!(r.output::<CheckLot>(&lot)?, Some(Verdict::Proved(_))) {
                         size
@@ -326,9 +332,9 @@ mod managed_outputs {
                 let Some(bundle) = r.component_of::<Bundle>(*member)? else {
                     return Ok((0, (false, false)));
                 };
-                let size = r.produced::<Size, _>(&bundle)?.unwrap();
-                let lot = ByLot::of(bundle.owner(), (1,));
-                let proved = matches!(r.produced::<CheckLot, _>(&lot)?, Some(Verdict::Proved(_)));
+                let size = r.output::<Size>(&bundle)?.unwrap();
+                let lot = worth_query_decl::GroupRef::<ByLot>::new(bundle.owner(), (1,));
+                let proved = matches!(r.output::<CheckLot>(&lot)?, Some(Verdict::Proved(_)));
                 assert_eq!(proved, r.check::<CheckLot>(&lot)? == CheckVerdict::Pass);
                 Ok((
                     size,
@@ -343,7 +349,7 @@ mod managed_outputs {
         let s = home.session(principal(&home, "packer", OWNER))?;
         let clerk = home.session(principal(&home, "clerk", VIEWER))?;
         let ((a, b), _) = s
-            .act::<Pack, _>(Run::Fresh, s.principal(), None, |d| {
+            .act(Run::fresh(s.principal(), Pack {}), |d, _| {
                 let owner = d.insert(room(1, None))?;
                 let a = d.insert(carton(owner, 2, 10))?;
                 let b = d.insert(carton(owner, 2, 5))?;
@@ -355,7 +361,7 @@ mod managed_outputs {
             let pin = s.pin()?;
             let bundle = pin.component_of::<Bundle>(b)?.unwrap();
             assert_eq!(
-                pin.produced::<Ready>(&bundle)?,
+                pin.output::<Ready>(&bundle)?,
                 Some(if ready { size } else { 0 })
             );
             assert_eq!(pin.once::<Inspect>(b)?, (size, (ready, true)));
@@ -371,12 +377,12 @@ mod managed_outputs {
             })
         ));
         read(2, false)?;
-        s.act::<Pack, _>(Run::Fresh, s.principal(), None, |d| {
+        s.act(Run::fresh(s.principal(), Pack {}), |d, _| {
             d.set(a, Carton::LOT, 1)
         })?
         .executed()?;
         read(2, true)?;
-        s.act::<Pack, _>(Run::Fresh, s.principal(), None, |d| {
+        s.act(Run::fresh(s.principal(), Pack {}), |d, _| {
             d.unrelate::<Tied>(a, b)
         })?
         .executed()?;

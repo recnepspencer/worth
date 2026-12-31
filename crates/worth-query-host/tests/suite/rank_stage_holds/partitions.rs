@@ -5,7 +5,8 @@
 //! frames they see as if that frame had not changed.
 use super::*;
 use crate::suite::fixture::VIEWER;
-use worth_query_host::{Acted, Grant, GrantTarget, Rights, Run, MAIN};
+use worth_query_decl::Rights;
+use worth_query_host::{Acted, Grant, GrantTarget, Run, MAIN};
 
 /// Frame 0 holds members 0 and 1, frame 1 members 2 to 4. Member 0 raises
 /// peg `p`, whose name member 1's layout resolves.
@@ -66,18 +67,18 @@ fn previewed(hidden_edit: bool) -> String {
     rig.edit(&drop_peg(hidden_edit)).unwrap();
     branches.switch(MAIN).unwrap();
     // Main moves on too, so the merge settles what it lands.
-    (rig.s
-        .act::<Build, _>(Run::Fresh, who, None, |d| d.insert(Frame { revision: 1 })))
+    (rig.s.act(Run::fresh(who, Build {}), |d, _| {
+        d.insert(Frame { revision: 1 })
+    }))
     .and_then(Acted::executed)
     .unwrap();
-    let gov = rig.home.governance();
     let deny = Grant::deny(
-        gov.grant_id(b"other frame"),
+        worth_query_host::grant_named(b"other frame"),
         who,
         Rights::of(VIEWER),
         GrantTarget::Entity(rig.frames[1].id()),
     );
-    gov.grant(&deny).unwrap();
+    rig.home.govern(|tx| tx.grant(&deny)).unwrap();
     rig.shared.seen.lock().unwrap().clear();
     let shown = branches.review(source);
     let shown = shown.unwrap();

@@ -7,13 +7,14 @@ use worth_authz::{DisclosedField, DisclosedRow, RowRef};
 use worth_exec::{ChargedBytes, Work};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
-    Disclosed, EntityRef, FieldDecl, FieldRef, FieldType, WorthEntity, WorthProjection, WorthRow,
+    lowering::FieldDecl, Disclosed, EntityRef, FieldRef, FieldType, WorthEntity, WorthProjection,
+    WorthRow,
 };
 use worth_relational::{DisclosedFields, ReadView};
 use worth_value::Value;
 
-use crate::schema::{holds, EntityLayout};
 use crate::Error;
+use worth_query_settle::{holds, EntityLayout};
 
 /// The declared fields of one row: `None` where an optional field is
 /// absent, otherwise the field as disclosed.
@@ -29,8 +30,7 @@ pub(crate) fn disclose_rows(
         .into_iter()
         .map(|(row, fields)| {
             let slots = layout
-                .slots
-                .iter()
+                .field_slots()
                 .zip(fields)
                 .map(|(slot, verdict)| slot.disclosed(verdict))
                 .collect::<Result<_, _>>()?;
@@ -56,14 +56,17 @@ pub(crate) fn disclose_scan(
     cluster: Option<u64>,
     charge: Option<(&Work, ChargedBytes)>,
 ) -> Result<Vec<(RowRef, Slots)>, Error> {
-    let rows = view.scan_fields(selection.0.table, cluster, &aspects(selection)?, charge)?;
+    let rows = view.scan_fields(selection.0.table(), cluster, &aspects(selection)?, charge)?;
     decode(selection, rows)
 }
 
 pub(super) fn aspects(
     (layout, reads): (&EntityLayout, &[usize]),
 ) -> Result<Vec<SchemaAspectId>, Error> {
-    reads.iter().map(|field| layout.aspect_of(*field)).collect()
+    reads
+        .iter()
+        .map(|field| layout.aspect_of(*field).map_err(Error::from))
+        .collect()
 }
 
 pub(crate) fn decode(
@@ -72,7 +75,7 @@ pub(crate) fn decode(
 ) -> Result<Vec<(RowRef, Slots)>, Error> {
     rows.into_iter()
         .map(|(row, verdicts)| {
-            let mut slots = vec![None; layout.slots.len()];
+            let mut slots = vec![None; layout.field_slots().len()];
             for (&field, verdict) in reads.iter().zip(verdicts) {
                 if let Some(at) = slots.get_mut(field) {
                     *at = layout.slot(field)?.disclosed(verdict)?;
@@ -102,9 +105,9 @@ pub(crate) fn projected<M: WorthProjection>(
                     Some(DisclosedField::Value(value)) => Some(value),
                     Some(_) => {
                         let name = layout
-                            .fields
+                            .fields()
                             .get(field)
-                            .map_or(layout.name, FieldDecl::name);
+                            .map_or(layout.name(), FieldDecl::name);
                         return Err(Error::Withheld { field: name });
                     }
                 });
@@ -202,7 +205,7 @@ impl<E: WorthEntity> DisclosedEntity<E> {
     }
 
     /// The row as its [`WorthEntity::View`]: what
-    /// [`PinnedSnapshot::view`](crate::PinnedSnapshot::view) answers for it.
+    /// [`crate::SnapshotRead::view`](crate::SnapshotRead::view) answers for it.
     pub fn view(&self) -> Result<E::View, Error> {
         Ok(E::view(&self.slots)?)
     }

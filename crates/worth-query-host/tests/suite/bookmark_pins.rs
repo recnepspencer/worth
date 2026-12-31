@@ -3,9 +3,9 @@
 //! on the commit it marked. A session that may not write is told so, never
 //! that the branch is a pin.
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, EntityRef};
 use worth_query_host::{
-    Ability, Acted, BranchId, Error, GrantTarget, HistoryStep, Home, Run, Session,
+    Acted, BranchId, Error, GrantTarget, HistoryStep, Home, Run, Session, SnapshotRead,
 };
 
 use super::fixture::{editor_home, grant, part, principal, Cad, Edit, Part, VIEWER};
@@ -16,7 +16,7 @@ fn y(session: &Session<Cad>, part: EntityRef<Part>) -> i64 {
 
 fn set_y(session: &Session<Cad>, part: EntityRef<Part>, y: i64) -> Result<(), Error> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.set(part, Part::Y, y)
         })
         .and_then(Acted::executed)
@@ -27,14 +27,14 @@ fn set_y(session: &Session<Cad>, part: EntityRef<Part>, y: i64) -> Result<(), Er
 fn marked() -> (Home<Cad>, Session<Cad>, EntityRef<Part>, BranchId) {
     let (home, session) = editor_home();
     let (bolt, _) = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 0, 0))
         })
         .and_then(Acted::executed)
         .unwrap();
     set_y(&session, bolt, 1).unwrap();
-    session.history().bookmark("mark").unwrap();
-    let pin = session.history().bookmarks().unwrap()[0].pin();
+    session.bookmark("mark").unwrap();
+    let pin = session.bookmarks().unwrap()[0].pin();
     set_y(&session, bolt, 2).unwrap();
     (home, session, bolt, pin)
 }
@@ -52,22 +52,16 @@ fn refused_as_pinned(answer: Result<(), Error>, pin: BranchId) {
 #[test]
 fn going_to_a_bookmark_lands_on_its_commit_whatever_was_tried_on_its_pin() {
     let (_home, session, bolt, pin) = marked();
-    let history = session.history();
+    let history = &session;
     let commit = history.bookmarks().unwrap()[0].commit();
     for on_pin in [
         |session: &Session<Cad>, pin| session.branches().switch(pin),
-        |session: &Session<Cad>, pin| session.history().checkout_history(pin).map(drop),
+        |session: &Session<Cad>, pin| session.checkout_history(pin).map(drop),
     ] {
         on_pin(&session, pin).unwrap();
         assert_eq!(y(&session, bolt), 1, "the marked state is readable");
         refused_as_pinned(set_y(&session, bolt, 9), pin);
-        refused_as_pinned(
-            session
-                .history()
-                .undo(&session.branch_head().unwrap())
-                .map(drop),
-            pin,
-        );
+        refused_as_pinned(session.undo(&session.branch_head().unwrap()).map(drop), pin);
         refused_as_pinned(session.begin_gesture().map(drop), pin);
         assert_eq!(y(&session, bolt), 1);
     }

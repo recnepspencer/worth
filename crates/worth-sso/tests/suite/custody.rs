@@ -1,5 +1,6 @@
 use super::fixture::*;
-use worth_query_host::{EntityId, HomeId, KmsScope, LocalKmsProvider, TableId};
+use worth_query_decl::{EntityId, TableId};
+use worth_query_host::{HomeId, KmsScope, LocalKmsProvider};
 use worth_sso::*;
 use worth_value::{
     encode_column, rotate_secret, Error as ValueError, KeyVersion, MasterKey, SecretBinding,

@@ -2,6 +2,7 @@
 //! commit whose acknowledgement was lost landed whole or not at all.
 
 use super::{Model, World};
+use worth_query_host::SnapshotRead;
 
 impl World {
     /// Whether the home holds what `after` adds to the model, deciding a

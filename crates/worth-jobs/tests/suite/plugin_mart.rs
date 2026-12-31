@@ -8,10 +8,10 @@ use worth_jobs::{
     WorthWebhook,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Entity, EntityRef, EvidenceRef, RebacPolicy,
-    WorthAction, WorthBinaryValue, WorthProducer, WorthProgram, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, Declares, Entity, EntityRef, EvidenceRef, PurposeId,
+    RebacPolicy, ScopeKey, WorthAction, WorthBinaryValue, WorthEntity, WorthProgram, WorthQuery,
 };
-use worth_query_host::{Confined, Draft, HomeBuilder, HomeId, PurposeId, ScopeKey};
+use worth_query_host::{Confined, Draft, HomeBuilder, HomeId};
 
 pub const HOME: HomeId = HomeId::from_bytes([61; 16]);
 pub const IDP: HomeId = HomeId::from_bytes([62; 16]);
@@ -25,29 +25,29 @@ pub const SHIPPING: PurposeId = PurposeId::new(22);
 pub const LEASE: Duration = Duration::from_secs(60);
 pub const ENDPOINT: &str = "https://idp.example/oauth/token";
 
-#[derive(WorthSchema)]
-#[worth(entity = "mart.order")]
+#[derive(WorthEntity)]
+#[worth(name = "mart.order")]
 pub struct Order {
     pub order: u64,
     pub seq: u64,
 }
 
 /// An order the market owes its customer, which a plugin is asked about.
-#[derive(WorthSchema)]
-#[worth(entity = "mart.due")]
+#[derive(WorthEntity)]
+#[worth(name = "mart.due")]
 pub struct Due {
     pub order: u64,
 }
 
 /// What a plugin is told of an order that is due.
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "mart.order_ref")]
+#[worth(name = "mart.order_ref")]
 pub struct OrderRef {
     pub order: u64,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "mart.ticketing", question = EntityRef<Due>, evaluation = fresh, output = OrderRef, reads(Due::ORDER),
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "mart.ticketing", question = EntityRef<Due>, output = OrderRef, reads(Due::ORDER),
         memo(Due::ORDER))]
 pub struct Ticketing;
 
@@ -70,8 +70,8 @@ impl Ticketing {
 }
 
 /// An order a plugin synced or shipped, under the sequence it answered.
-#[derive(WorthSchema)]
-#[worth(entity = "mart.filing", answers = Ticketing)]
+#[derive(WorthEntity)]
+#[worth(name = "mart.filing", answers = Ticketing)]
 pub struct Filing {
     pub due: EntityRef<Due>,
     #[worth(evidence)]
@@ -81,7 +81,7 @@ pub struct Filing {
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "mart.filings", from = Filing, ability = Read, order_by(due))]
+#[worth(name = "mart.filings", from = Filing, ability = Read, order_by(due))]
 pub struct Filings;
 
 /// `builder` with the market's check of a filing: every sequence will do.
@@ -98,8 +98,8 @@ pub fn checked<
         .admit_answer::<Filing>(|_, _, _, _| Ok(()))
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "mart.vault")]
+#[derive(WorthEntity)]
+#[worth(name = "mart.vault")]
 pub struct Vault {
     pub owner: u64,
     #[worth(sensitive)]
@@ -107,22 +107,22 @@ pub struct Vault {
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "mart.orders", from = Order, ability = Read, order_by(seq))]
+#[worth(name = "mart.orders", from = Order, ability = Read, order_by(seq))]
 pub struct Orders;
 
 #[derive(WorthAction)]
-#[worth(action = "mart.request", writes(Filing, JobRun), effect = external)]
+#[worth(name = "mart.request", writes(Filing, JobRun), effect = external)]
 pub struct Request {}
 
 /// A plugin's own session files an order.
 #[derive(WorthAction)]
-#[worth(action = "mart.sync", writes(Order, Vault, Due))]
+#[worth(name = "mart.sync", writes(Order, Vault, Due))]
 pub struct Synced {}
 
 /// An ERP status event lands as an `Order` row.
 #[derive(WorthAction)]
 #[worth(
-    action = "mart.status",
+    name = "mart.status",
     writes(Order, WebhookInbox, ExternalCursor, WebhookReply)
 )]
 pub struct Status {}
@@ -135,13 +135,13 @@ worth_program! {
     records: [JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
     queries: [Orders, Filings],
     actions: [Request, Synced, Status, AppendWebhook],
-    producers: [Ticketing],
+    recipes: [Ticketing],
     effects: [JobDispatch<SyncOrder>, JobDispatch<ShipOrder>, InboxDelivery<ErpEvents>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "mart.order_seq")]
+#[worth(name = "mart.order_seq")]
 pub struct OrderSeq {
     pub order: u64,
     pub seq: u64,

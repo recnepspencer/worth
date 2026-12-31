@@ -5,21 +5,10 @@ use std::any::TypeId;
 use worth_value::{TypeFingerprint, WorthBinaryValue};
 
 use crate::Read;
-use crate::{FieldDecl, FieldId, FieldRef, FieldType, WorthEntity};
+use crate::{row::FieldDecl, row::FieldId, FieldRef, FieldType, WorthEntity};
 
-/// How a producer's output relates to its inputs. There is no default: the
-/// choice decides caching and merge behaviour, so it is always declared.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum Evaluation {
-    /// A pure function of the current inputs; only these may be memoized in
-    /// the content-addressed cache.
-    Fresh,
-    /// Depends on its own previous output; materialized, never cached by
-    /// content.
-    HistoryDependent,
-    /// Settles only when branches merge.
-    MergeOnly,
-}
+mod inputs;
+pub use inputs::ClassifiedInputs;
 
 /// How far a fresh producer's output is a function of what it read, which
 /// decides when the tier-two cache may reuse it.
@@ -66,7 +55,6 @@ struct Emission {
 pub struct ProducerDecl {
     name: &'static str,
     version: u16,
-    evaluation: Evaluation,
     output: TypeFingerprint,
     /// Tells apart types that encode alike. It holds for this process and
     /// is never stored.
@@ -75,16 +63,16 @@ pub struct ProducerDecl {
     shared: &'static [SharedDecl],
     labels: &'static [FieldId],
     reads: &'static [Read],
-    subject: Option<crate::EntityDecl>,
-    pub(crate) group: Option<&'static crate::GroupDecl>,
+    subject: Option<crate::decl::EntityDecl>,
+    pub(crate) group: Option<&'static crate::decl::GroupDecl>,
     // Const builders share their previous declaration, allowing any number
     // of targets without a fixed-size array on every scalar declaration.
-    targets: &'static [crate::EntityDecl],
+    targets: &'static [crate::decl::EntityDecl],
     emission: Option<Emission>,
     memo: Option<MemoFootprint>,
     rank: Option<(FieldId, FieldId)>,
     global: Option<&'static str>,
-    footprint: Option<&'static str>,
+    footprint: Option<crate::decl::ProducerRef>,
     reproducibility: Reproducibility,
     fresh_occurrence: bool,
     question: Option<TypeId>,
@@ -92,15 +80,10 @@ pub struct ProducerDecl {
 }
 
 impl ProducerDecl {
-    pub const fn new<T: WorthBinaryValue + 'static>(
-        name: &'static str,
-        version: u16,
-        evaluation: Evaluation,
-    ) -> Self {
+    pub const fn new<T: WorthBinaryValue + 'static>(name: &'static str, version: u16) -> Self {
         Self {
             name,
             version,
-            evaluation,
             output: T::FINGERPRINT,
             output_type: TypeId::of::<T>(),
             structural_output: false,
@@ -126,8 +109,8 @@ impl ProducerDecl {
     /// open until exactly one recipe is registered for it.
     pub const fn question<Q: WorthQuestion>(self) -> Self {
         assert!(
-            self.subject.is_none() && matches!(self.evaluation, Evaluation::Fresh),
-            "a question needs `evaluation = fresh` and no subject: a settled producer is read, never asked"
+            self.subject.is_none(),
+            "a settled producer cannot answer a question"
         );
         Self {
             question: Some(TypeId::of::<Q>()),
@@ -194,10 +177,6 @@ impl ProducerDecl {
     /// the tier-two cache, so only they declare it. An observational
     /// producer requires a fresh occurrence.
     pub const fn reproducibility(self, reproducibility: Reproducibility) -> Self {
-        assert!(
-            matches!(self.evaluation, Evaluation::Fresh),
-            "reproducibility is declared on `evaluation = fresh` producers: only they reach the tier-two cache"
-        );
         Self {
             reproducibility,
             fresh_occurrence: self.fresh_occurrence
@@ -209,10 +188,6 @@ impl ProducerDecl {
     /// Every call runs the producer, even when a cached output would
     /// answer; the output is still recorded for later reuse.
     pub const fn require_fresh_occurrence(self) -> Self {
-        assert!(
-            matches!(self.evaluation, Evaluation::Fresh),
-            "require_fresh_occurrence is declared on `evaluation = fresh` producers: only they reach the tier-two cache"
-        );
         Self {
             fresh_occurrence: true,
             ..self
@@ -225,7 +200,7 @@ impl ProducerDecl {
     }
 
     /// Adds one entity or relation whose complete set this producer owns.
-    pub const fn emits<E: crate::__Emission<Allowed = crate::Openness<true>>>(
+    pub const fn emits<E: crate::decl::__Emission<Allowed = crate::decl::Openness<true>>>(
         &'static self,
     ) -> Self {
         Self {
@@ -239,11 +214,11 @@ impl ProducerDecl {
         }
     }
 
-    pub const fn targets(self, targets: &'static [crate::EntityDecl]) -> Self {
+    pub const fn targets(self, targets: &'static [crate::decl::EntityDecl]) -> Self {
         Self { targets, ..self }
     }
 
-    pub const fn target_set(&self) -> &'static [crate::EntityDecl] {
+    pub const fn target_set(&self) -> &'static [crate::decl::EntityDecl] {
         self.targets
     }
 
@@ -261,10 +236,6 @@ impl ProducerDecl {
 
     /// Limits direct field reads to `footprint`. Only fresh producers may memoize.
     pub const fn memo(self, footprint: MemoFootprint) -> Self {
-        assert!(
-            matches!(self.evaluation, Evaluation::Fresh),
-            "a memo footprint needs `evaluation = fresh`: only pure producers use the content-addressed cache"
-        );
         Self {
             memo: Some(footprint),
             ..self
@@ -279,7 +250,7 @@ impl ProducerDecl {
         }
     }
 
-    pub const fn subject_entity(&self) -> Option<crate::EntityDecl> {
+    pub const fn subject_entity(&self) -> Option<crate::decl::EntityDecl> {
         self.subject
     }
 
@@ -305,7 +276,7 @@ impl ProducerDecl {
         O: FieldType,
     {
         assert!(
-            self.is_required() && matches!(self.evaluation, Evaluation::Fresh),
+            self.is_required(),
             "rank requires a fresh required producer"
         );
         assert!(
@@ -316,271 +287,6 @@ impl ProducerDecl {
             rank: Some((rank.id(), owner.id())),
             ..self
         }
-    }
-
-    /// Classify observations by row name and whether their supplier needs
-    /// a derived value. Names use the row writer directly. An earlier
-    /// producer output has a separate edge from its subject's fields.
-    pub fn earlier_reads(&self, emitted: impl Fn(&str) -> bool) -> impl Fn(&str, bool) -> bool {
-        #[derive(Default)]
-        struct RankInputs {
-            field: bool,
-            probe: bool,
-            output: bool,
-            current: bool,
-            own: bool,
-            emitted: bool,
-        }
-        let mut tables = std::collections::BTreeMap::<_, RankInputs>::new();
-        self.visit_inputs(|input, _| match input {
-            Read::Earlier(f) => tables.entry(f.row()).or_default().field = true,
-            Read::ProbesEarlier(i) => tables.entry(i.on()).or_default().probe = true,
-            Read::Field(f) | Read::Evaluates(f) => {
-                tables.entry(f.row()).or_default().current = true
-            }
-            Read::Probes(i) => tables.entry(i.on()).or_default().current = true,
-            Read::UsesEarlier(_, row) => tables.entry(row).or_default().output = true,
-            Read::Uses(_, row) => tables.entry(row).or_default().current = true,
-            // A name follows its row: a prefix beside earlier reads alone,
-            // and the settled population otherwise.
-            Read::Names(_)
-            | Read::Outgoing(_)
-            | Read::Incoming(_)
-            | Read::Predecessor(_)
-            | Read::Disputes(_)
-            | Read::Linked(_)
-            | Read::Reaches(_)
-            | Read::Rank(..)
-            | Read::Departing(_)
-            | Read::Reduces(_)
-            | Read::Asks(_)
-            | Read::Folds(_)
-            | Read::Includes(_) => {}
-        });
-        if self.rank.is_some() {
-            for name in self.emitted() {
-                tables.entry(name).or_default().own = true;
-            }
-        }
-        for (name, reads) in &mut tables {
-            reads.emitted = emitted(name);
-        }
-        move |row, derived_input| {
-            tables.get(row).is_some_and(|reads| {
-                crate::kernel::earlier_only(
-                    reads.field,
-                    reads.probe,
-                    reads.output,
-                    reads.current,
-                    reads.own,
-                    crate::kernel::ranked_supplier(reads.emitted, derived_input),
-                )
-            })
-        }
-    }
-
-    /// Explicitly serialize this stage across ranks in its partition.
-    pub const fn global_barrier(self, reason: &'static str) -> Self {
-        assert!(
-            self.rank.is_some() && self.footprint.is_none() && self.global.is_none(),
-            "declare one ranked footprint"
-        );
-        assert!(
-            !reason.trim_ascii().is_empty(),
-            "global footprint requires a non-empty reason"
-        );
-        Self {
-            global: Some(reason),
-            ..self
-        }
-    }
-
-    pub const fn global_reason(&self) -> Option<&'static str> {
-        self.global
-    }
-
-    /// Project this root's stage from a strictly earlier required output.
-    pub const fn footprint_from<S: WorthProducer>(self) -> Self {
-        assert!(
-            self.rank.is_some() && self.global.is_none() && self.footprint.is_none(),
-            "declare one ranked footprint"
-        );
-        Self {
-            footprint: Some(S::NAME),
-            ..self
-        }
-    }
-
-    pub const fn footprint_source(&self) -> Option<&'static str> {
-        self.footprint
-    }
-
-    pub fn observes_departures(&self) -> bool {
-        self.manifest()
-            .iter()
-            .any(|r| matches!(r, Read::Departing(_)))
-    }
-    pub fn earlier_outputs(&self) -> Vec<&'static str> {
-        self.manifest()
-            .into_iter()
-            .filter_map(|r| {
-                if let Read::UsesEarlier(p, _) = r {
-                    Some(p)
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
-    pub fn upstream(&self) -> Vec<&'static str> {
-        self.manifest()
-            .into_iter()
-            .filter_map(|r| {
-                if let Read::Uses(p, _) = r {
-                    Some(p)
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
-
-    /// The authored rank field and owner reference.
-    pub const fn rank(&self) -> Option<(FieldId, FieldId)> {
-        self.rank
-    }
-
-    pub const fn name(&self) -> &'static str {
-        self.name
-    }
-
-    pub const fn version(&self) -> u16 {
-        self.version
-    }
-
-    pub const fn evaluation(&self) -> Evaluation {
-        self.evaluation
-    }
-
-    pub const fn output(&self) -> TypeFingerprint {
-        self.output
-    }
-
-    /// Whether the output declared is `T` itself, not a type of its
-    /// encoding.
-    pub(crate) fn hands_over<T: 'static>(&self) -> bool {
-        self.output_type == TypeId::of::<T>()
-    }
-
-    fn visit_inputs(&self, mut visit: impl FnMut(Read, bool)) {
-        if let Some((rank, owner)) = self.rank {
-            visit(Read::Rank(rank, owner), false);
-        }
-        Read::visit(self.reads, false, &mut visit);
-    }
-
-    pub(crate) fn sources(&self) -> Vec<(Read, bool)> {
-        let mut sources = Vec::new();
-        self.visit_inputs(|r, included| sources.push((r, included)));
-        sources
-    }
-
-    pub fn manifest(&self) -> Vec<Read> {
-        let mut inputs = Vec::new();
-        self.visit_inputs(|r, _| inputs.push(r));
-        inputs
-    }
-
-    /// Whether [`Self::read_set`] names `row`, decided at compile time.
-    pub(crate) const fn reads_row(&self, row: &str) -> bool {
-        if let Some(subject) = self.subject
-            && crate::names::same_name(subject.name(), row)
-        {
-            return true;
-        }
-        Read::contains_row(self.reads, row)
-    }
-
-    pub fn read_set(&self) -> Vec<&'static str> {
-        let mut rows = Vec::new();
-        if let Some(subject) = self.subject {
-            rows.push(subject.name());
-        }
-        self.visit_inputs(|input, _| input.add_rows(&mut rows));
-        rows.sort_unstable();
-        rows.dedup();
-        rows
-    }
-
-    pub fn linked_inputs(&self) -> Vec<crate::LinkedInput> {
-        self.manifest()
-            .into_iter()
-            .filter_map(|r| {
-                if let Read::Linked(l) = r {
-                    Some(*l)
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
-
-    /// The questions this recipe may ask of others, by name.
-    pub fn asked_inputs(&self) -> Vec<&'static str> {
-        self.manifest()
-            .into_iter()
-            .filter_map(|r| {
-                if let Read::Asks(name) = r {
-                    Some(name)
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
-
-    /// The relation folds this recipe may read as whole summaries, by name.
-    pub fn fold_inputs(&self) -> Vec<&'static str> {
-        self.manifest()
-            .into_iter()
-            .filter_map(|r| {
-                if let Read::Folds(name) = r {
-                    Some(name)
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
-
-    /// The ordered folds this producer may read as whole summaries.
-    pub fn reduction_inputs(&self) -> Vec<crate::ReductionDecl> {
-        self.manifest()
-            .into_iter()
-            .filter_map(|r| {
-                if let Read::Reduces(d) = r {
-                    Some(*d)
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
-
-    /// Shared by the derive's compile-time check and program assembly.
-    #[doc(hidden)]
-    pub const fn undeclared_memo_field(&self) -> Option<FieldId> {
-        let Some(memo) = self.memo else {
-            return None;
-        };
-        let mut fields = memo.fields();
-        while let [field, rest @ ..] = fields {
-            if !Read::contains_field(self.reads, *field) {
-                return Some(*field);
-            }
-            fields = rest;
-        }
-        None
     }
 
     pub const fn memo_footprint(&self) -> Option<MemoFootprint> {
@@ -607,8 +313,6 @@ impl ProducerDecl {
 pub trait WorthProducer: 'static {
     /// Domain evidence, or NoRefusal when the declaration omits it.
     type Refusal: crate::ProducerRefusal;
-    /// The persisted name, which [`ProducerDecl::name`] repeats.
-    const NAME: &'static str;
     type Output: WorthBinaryValue + 'static;
     const PRODUCER: ProducerDecl;
 }
@@ -637,7 +341,10 @@ pub enum Answer<T, R> {
 }
 
 /// A fresh producer answered by one recipe installed on a home. Derived by
-/// `#[worth(question = MyQuestion)]` beside `evaluation = fresh`.
+/// `WorthRecipe` with `question = MyQuestion`.
+#[diagnostic::on_unimplemented(
+    note = "move settled WorthProducer declarations to producers:; list only recipes in recipes:"
+)]
 // v2-guard: law-trait
 pub trait WorthRecipe: WorthProducer {
     type Question: WorthQuestion;
@@ -675,3 +382,5 @@ impl SharedDecl {
         }
     }
 }
+
+mod dependencies;

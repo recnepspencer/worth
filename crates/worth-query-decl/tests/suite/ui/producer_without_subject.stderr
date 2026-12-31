@@ -1,0 +1,5 @@
+error: WorthProducer requires `subject`
+  --> tests/suite/ui/producer_without_subject.rs:11:12
+   |
+11 | pub struct OrderCount;
+   |            ^^^^^^^^^^

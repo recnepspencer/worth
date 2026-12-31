@@ -1,13 +1,13 @@
-use worth_query_decl::WorthSchema;
+use worth_query_decl::WorthEntity;
 
-#[derive(WorthSchema)]
-#[worth(entity = "acme.order", view = "Row")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.order", view = "Row")]
 pub struct Order {
     pub quantity: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "acme.invoice", view = "Row")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.invoice", view = "Row")]
 pub struct Invoice {
     pub total: u32,
 }

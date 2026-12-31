@@ -14,7 +14,7 @@ use std::time::Duration;
 use worth_id::EntityId;
 use worth_ptree::Aabb;
 use worth_relational::{EmittedEndpoint, LoggedDelta, NamingScheme};
-use worth_value::{DeleteRule, InlineBytes};
+use worth_value::{DeleteRule, RawBytes};
 const CHILD: SchemaAspectId = SchemaAspectId::new(64);
 const STRONG: u32 = 61;
 const WEAK: u32 = 62;
@@ -291,7 +291,7 @@ fn projected_items(root: SchemaBuilder, probe: Probe, overlap: Arc<Overlap>) -> 
         };
         reads.emit(
             ITEM,
-            InlineBytes::default(),
+            RawBytes::default(),
             vec![
                 (PARENT, vec![Value::Entity(owner)]),
                 (POSITION, vec![Value::Int(x)]),
@@ -299,12 +299,12 @@ fn projected_items(root: SchemaBuilder, probe: Probe, overlap: Arc<Overlap>) -> 
             ],
         )?;
         if matches!(probe, Probe::History) {
-            let key = InlineBytes::default();
+            let key = RawBytes::default();
             reads.emit_birth(
                 ITEM,
                 key.clone(),
                 NAMES,
-                InlineBytes::try_new(id.slot().to_le_bytes()).unwrap(),
+                RawBytes::try_new(id.slot().to_le_bytes()).unwrap(),
             )?;
             for relation in [STRONG, WEAK] {
                 reads.emit_link(

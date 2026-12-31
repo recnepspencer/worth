@@ -1,7 +1,7 @@
 //! A staged job's result lands on its own intake branch and nowhere else:
 //! `MAIN` holds none of it until a governed merge lands it, and the intake
 //! is gone once it lands or is rejected.
-use worth_jobs::{dispatch, Error, IntakeDisposition, JobAuthority, JobOptions, JobStatus};
+use worth_jobs::{Error, IntakeDisposition, JobAuthority, JobOptions, JobStatus};
 use worth_query_host::{Run, MAIN};
 
 use super::staging_world::{Extract, Import, Staging, BULK, QUORATE};
@@ -126,11 +126,13 @@ fn an_intake_whose_question_was_answered_meanwhile_never_replaces_the_answer() -
     };
     // One question, sent to a quarantined importer and to a trusted renderer.
     let (staged, _direct) = ana
-        .try_act::<Request, _, Error>(Run::Fresh, quote.id(), None, |d| {
-            let asked = d.ask::<Rendering>(quote)?;
+        .try_act::<_, _, Error>(Run::fresh(quote, Request {}), |d, _| {
+            let asked = d.request_answer::<Rendering>(quote)?;
             Ok((
-                dispatch::<Import>(d, &asked, options(s.importer))?,
-                dispatch::<Render>(d, &asked, options(s.w.people.robot))?,
+                s.w.jobs
+                    .dispatch::<Import>(d, &asked, options(s.importer))?,
+                s.w.jobs
+                    .dispatch::<Render>(d, &asked, options(s.w.people.robot))?,
             ))
         })?
         .executed()?

@@ -8,8 +8,8 @@ fn foreign_view(populated: bool, existing: bool) -> (Vec<u64>, usize) {
     let (log, plan) = (seen.clone(), Plan::staged());
     let (tiles, capped) = (plan.clone(), plan.clone());
     let home = terminals_with(&plan, move |r, id, rows| {
-        let track = r.field(id, Tile::TRACK)?;
-        let at = r.field(id, Tile::START)?;
+        let track = r.read_field(id, Tile::TRACK)?;
+        let at = r.read_field(id, Tile::START)?;
         tiles.run(Writer::Fill, r, (track, at));
         let result = fill(r, (id, track), rows)?;
         let hidden = *tiles.foreign.get().unwrap();
@@ -67,10 +67,10 @@ fn terminals_with(
     ranked(&RamDisk::new(), 1, plan)
         .produce_rows::<Cut>(|r, id, rows| {
             let piece = NewPiece {
-                booking: r.field(id, Span::BOOKING)?,
-                start: r.field(id, Span::START)?,
-                end: r.field(id, Span::END)?,
-                area: r.field(id, Span::AREA)?,
+                booking: r.read_field(id, Span::BOOKING)?,
+                start: r.read_field(id, Span::START)?,
+                end: r.read_field(id, Span::END)?,
+                area: r.read_field(id, Span::AREA)?,
             };
             rows.put(Ordinal(0), piece)?;
             Ok(1)

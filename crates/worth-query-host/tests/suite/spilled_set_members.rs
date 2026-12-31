@@ -8,10 +8,10 @@ use std::collections::BTreeSet;
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthSchema,
+    WorthEntity,
 };
 use worth_query_host::{
-    Acted, Error, Home, MediaCounterSnapshot, RamDisk, RamMedia, Run, Session, MAIN,
+    Acted, Error, Home, MediaCounterSnapshot, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 use super::fixture::{config, principal, OWNER};
@@ -23,8 +23,8 @@ const ROWS_ALONE: u64 = 12 << 10;
 
 type Member = BoundedString<{ 32 << 10 }>;
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "setmembers.drawing")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "setmembers.drawing")]
 pub struct Drawing {
     pub name: BoundedString<64>,
     #[worth(merge = "additive_set")]
@@ -32,7 +32,7 @@ pub struct Drawing {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "setmembers.edit", writes(Drawing))]
+#[worth(name = "setmembers.edit", writes(Drawing))]
 pub struct Edit {}
 
 worth_program! {
@@ -45,7 +45,10 @@ worth_program! {
 }
 
 fn open(disk: &RamDisk) -> Home<Drawings> {
-    let config = config().with_max_commit_bytes(16 << 20);
+    let config = config().storage(worth_query_host::StoragePolicy {
+        max_commit_bytes: 16 << 20,
+        ..Default::default()
+    });
     Home::<Drawings>::open(RamMedia::new(disk), config)
         .unwrap()
         .0
@@ -53,10 +56,12 @@ fn open(disk: &RamDisk) -> Home<Drawings> {
 
 fn edit<T>(
     session: &Session<Drawings>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Drawings, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Drawings, Edit>) -> Result<T, Error>,
 ) -> Result<T, Error> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(done, _)| done)
 }

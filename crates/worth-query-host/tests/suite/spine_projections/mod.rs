@@ -12,20 +12,20 @@ mod restored_rows;
 mod undisclosed_projections;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthMultikeyIndex, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, IndexProbe,
+    RebacPolicy, Value, WorthAction, WorthEntity, WorthMultikeyIndex,
 };
 use worth_query_host::{
-    Ability, Acted, BranchId, CommitId, ConflictKind, EntityId, Error, Home, HomeConfig,
-    IndexProbe, RamDisk, RamMedia, Run, Session, Value, MAIN,
+    Acted, BranchId, CommitId, ConflictKind, Error, Home, HomeConfig, RamDisk, RamMedia, Run,
+    Session, SnapshotRead, MAIN,
 };
 use worth_value::GraphBreach;
 
 use super::fixture::{clock, principal, text, EDITOR, HOME};
 
 /// A slot: an optional composite key, an interval and two texts.
-#[derive(WorthSchema)]
-#[worth(entity = "slate.slot", unique(a, b))]
+#[derive(WorthEntity)]
+#[worth(name = "slate.slot", unique(a, b))]
 pub struct Slot {
     pub a: Option<i64>,
     pub b: Option<i64>,
@@ -37,8 +37,8 @@ pub struct Slot {
 
 /// A badge: a key whose second part only some readers see, and a share
 /// computed from both parts (refused where they are equal).
-#[derive(WorthSchema)]
-#[worth(entity = "slate.badge", unique(holder, code))]
+#[derive(WorthEntity)]
+#[worth(name = "slate.badge", unique(holder, code))]
 pub struct Badge {
     pub holder: i64,
     #[worth(sensitive)]
@@ -49,15 +49,15 @@ pub struct Badge {
 }
 
 #[derive(worth_query_decl::WorthManagedIndex)]
-#[worth(index = "slate.spans", on = Slot, interval(start, end))]
+#[worth(name = "slate.spans", on = Slot, interval(start, end))]
 pub struct Spans;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "slate.texts", on = Slot, bm25(title, body))]
+#[worth(name = "slate.texts", on = Slot, bm25(title, body))]
 pub struct Texts;
 
 #[derive(WorthAction)]
-#[worth(action = "slate.edit", writes(Slot, Badge))]
+#[worth(name = "slate.edit", writes(Slot, Badge))]
 pub struct EditSlate {}
 
 worth_program! {
@@ -110,7 +110,9 @@ pub fn edit<R>(
     edit: impl Fn(&mut worth_query_host::Draft<'_, Slate, EditSlate>) -> Result<R, Error>,
 ) -> Result<(R, CommitId), Error> {
     let (answer, committed) = session
-        .act::<EditSlate, _>(Run::Fresh, session.principal(), None, edit)
+        .act(Run::fresh(session.principal(), EditSlate {}), |draft, _| {
+            edit(draft)
+        })
         .and_then(Acted::executed)?;
     Ok((answer, committed.commit().unwrap()))
 }
@@ -175,7 +177,8 @@ pub fn found(session: &Session<Slate>, term: &str) -> Vec<EntityId> {
 #[test]
 fn a_scope_move_transfers_composite_claims_and_indexes_at_both_cluster_distances() {
     use super::fixture::{entrant, grant, VIEWER};
-    use worth_query_host::{GrantTarget, ScopeKey};
+    use worth_query_decl::ScopeKey;
+    use worth_query_host::GrantTarget;
     for scope in [
         ScopeKey::__from_raw_storage(3),
         ScopeKey::__from_raw_storage(u64::MAX - 64),

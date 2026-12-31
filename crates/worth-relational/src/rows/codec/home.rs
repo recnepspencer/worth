@@ -3,7 +3,7 @@
 
 use worth_id::{CommitId, EntityId, SchemaAspectId};
 use worth_merge::ApprovalDigest;
-use worth_value::{decode_admitted, encode_column, BlobRef, DecodeBudget, InlineBytes, Value};
+use worth_value::{decode_admitted, encode_column, BlobRef, DecodeBudget, RawBytes, Value};
 
 use super::super::cell::{cell, StoredCell};
 use super::super::{RowKey, SystemCluster};
@@ -19,9 +19,7 @@ pub struct TagRow {
 impl TagRow {
     pub fn cell(self) -> StoredCell {
         let Self { commit } = self;
-        cell(vec![Value::Bytes(InlineBytes::from_array(
-            &commit.to_bytes(),
-        ))])
+        cell(vec![Value::Bytes(RawBytes::from_array(&commit.to_bytes()))])
     }
 
     pub fn decode(cell: &StoredCell) -> Result<Self, Error> {
@@ -134,15 +132,15 @@ impl MergeReviewRow {
     pub fn cell(&self) -> Result<StoredCell, Error> {
         let [target, source] = self
             .heads
-            .map(|id| Value::Bytes(InlineBytes::from_array(&id.to_bytes())));
+            .map(|id| Value::Bytes(RawBytes::from_array(&id.to_bytes())));
         let bytes = encode_column(&self.choices)?;
         let derived = encode_column(&self.derived)?;
         Ok(cell(vec![
             target,
             source,
-            Value::Bytes(InlineBytes::from_array(self.digest.as_bytes())),
-            Value::Bytes(InlineBytes::try_new(bytes.into_vec())?),
-            Value::Bytes(InlineBytes::try_new(derived.into_vec())?),
+            Value::Bytes(RawBytes::from_array(self.digest.as_bytes())),
+            Value::Bytes(RawBytes::try_new(bytes.into_vec())?),
+            Value::Bytes(RawBytes::try_new(derived.into_vec())?),
         ]))
     }
 
@@ -153,7 +151,7 @@ impl MergeReviewRow {
         else {
             return Err(Error::Corrupt("merge review record"));
         };
-        let head = |id: &InlineBytes| {
+        let head = |id: &RawBytes| {
             id.as_bytes()
                 .try_into()
                 .map(CommitId::from_bytes)

@@ -43,12 +43,12 @@ fn a_predicate_too_long_for_its_row_does_not_hide_a_revised_producer() {
     revised_under_a_quote_of(1 << 13);
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "press.render", evaluation = fresh, question = Rendering, output = i64, reads(Plate::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "press.render", question = Rendering, output = i64, reads(Plate::SIZE))]
 pub struct NumericRender;
 
-#[derive(WorthProducer)]
-#[worth(producer = "press.quote", evaluation = fresh, question = Quoting, output = i64, reads(Plate::SIZE), uses(NumericQuote, NumericRender))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "press.quote", question = Quoting, output = i64, reads(Plate::SIZE), uses(NumericQuote, NumericRender))]
 pub struct NumericQuote;
 
 impl Measured for i64 {

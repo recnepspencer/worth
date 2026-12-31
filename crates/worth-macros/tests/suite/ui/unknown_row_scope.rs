@@ -1,5 +1,5 @@
-#[derive(worth_macros::WorthSchema)]
-#[worth(entity = "acme.order", scope = global)]
+#[derive(worth_macros::WorthEntity)]
+#[worth(name = "acme.order", scope = global)]
 pub struct Order {
     pub quantity: u32,
 }

@@ -8,7 +8,9 @@ use std::io::Write;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
-use worth_query_host::{CancellationSource, CursorKey, ExecutionRequestPolicy, HomeConfig};
+use worth_query_host::{
+    CancellationSource, CursorKey, ExecutionRequestPolicy, HomeConfig, SnapshotRead,
+};
 
 #[derive(Default)]
 struct Overlap {
@@ -56,9 +58,9 @@ fn settle(config: HomeConfig, expected: ExecutionRequestPolicy) -> (Vec<Vec<u8>>
                 assert_eq!(std::thread::current().id(), caller);
             }
             meeting.meet(target);
-            Ok(r.field(id, Message::SIZE)?.to_le_bytes().to_vec())
+            Ok(r.read_field(id, Message::SIZE)?.to_le_bytes().to_vec())
         })
-        .produce::<Total>(|r, id| Ok(u64::from(r.field(id, Message::SIZE)?)))
+        .produce::<Total>(|r, id| Ok(u64::from(r.read_field(id, Message::SIZE)?)))
         .produce::<References>(|_, _| Ok(0))
         .recipe::<Probe>(|c, message| Ok(c.view(*message).map(|_| 1)?))
         .open()
@@ -67,7 +69,7 @@ fn settle(config: HomeConfig, expected: ExecutionRequestPolicy) -> (Vec<Vec<u8>>
     let who = principal(&home, "writer", EDITOR);
     let session = home.session(who).unwrap();
     let (ids, _) = session
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let mailbox = d.insert(Mailbox { label: 1 })?;
             (1..=16)
                 .map(|size| d.insert(Message { mailbox, size }))
@@ -90,7 +92,7 @@ fn settle(config: HomeConfig, expected: ExecutionRequestPolicy) -> (Vec<Vec<u8>>
     let pin = session.pin().unwrap();
     let bodies = ids
         .into_iter()
-        .map(|id| pin.produced::<Body>(id).unwrap().unwrap())
+        .map(|id| pin.output::<Body>(id).unwrap().unwrap())
         .collect();
     home.checkpoint().unwrap();
     (bodies, disk.contents("pages/slots.dat").unwrap())
@@ -110,10 +112,11 @@ fn default_homes_overlap_independent_producers_and_match_serial_bytes() {
     let default = settle(HomeConfig::new(HOME, clock(), cursor.clone()), host);
     assert_eq!(default.0, serial.0);
     assert!(default.1 == serial.1);
-    // The presets use system timestamps, so compare the actual output bytes.
     for preset in [
-        HomeConfig::desktop_default(HOME, cursor.clone()),
-        HomeConfig::server_default(HOME, cursor),
+        HomeConfig::new(HOME, clock(), cursor.clone())
+            .execution(worth_query_host::ExecutionProfile::desktop()),
+        HomeConfig::new(HOME, clock(), cursor)
+            .execution(worth_query_host::ExecutionProfile::server()),
     ] {
         assert_eq!(settle(preset, host).0, serial.0);
     }

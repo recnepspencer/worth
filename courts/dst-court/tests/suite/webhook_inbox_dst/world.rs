@@ -16,14 +16,14 @@ use worth_jobs::{
     InboxDelivery, InboxKey, OutOfOrderPolicy, SealedSecret, StagingPolicy, WebhookAdmission,
     WebhookConfig, WebhookInbox, WebhookMount, WebhookReply, WorthWebhook, WorthWebhookIngress,
 };
+use worth_query_decl::WorthEffect;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthBinaryValue, WorthQuery,
-    WorthSchema,
+    worth_program, Ability, BranchAuthorization, EntityId, PurposeId, RebacPolicy, Rights,
+    ScopeKey, Timestamp, WorthAction, WorthBinaryValue, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
-    Ability, BranchId, CursorKey, Draft, EntityId, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    HomeWorker, KmsScope, LocalKmsProvider, ManualClock, PurposeId, RamDisk, RamMedia, Rights,
-    ScopeKey, Timestamp, WorthEffect, MAIN,
+    BranchId, CursorKey, Draft, Grant, GrantTarget, Home, HomeConfig, HomeId, HomeWorker, KmsScope,
+    LocalKmsProvider, ManualClock, RamDisk, RamMedia, SnapshotRead, MAIN,
 };
 use worth_value::{MasterKey, SecretBinding};
 
@@ -331,7 +331,6 @@ pub fn headers(id: &str, seconds: i64, tag: &[u8]) -> HeaderMap {
 }
 
 fn enroll(home: &Home<Till>) -> People {
-    let g = home.governance();
     let branch = Rights::of(&[
         Ability::Enter,
         Ability::Commit,
@@ -339,21 +338,30 @@ fn enroll(home: &Home<Till>) -> People {
         Ability::Write,
     ]);
     let grant = |name: &str, rows: &[Ability]| {
-        let who = g.register_principal(name.as_bytes()).expect("a principal");
+        let who = home
+            .govern(|tx| tx.set_principal(name.as_bytes(), true))
+            .map(|(answer, _)| answer)
+            .expect("a principal");
         let main = format!("{name}@main");
-        g.grant(&Grant::allow(
-            g.grant_id(main.as_bytes()),
-            who,
-            branch,
-            GrantTarget::Branch(MAIN),
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(main.as_bytes()),
+                who,
+                branch,
+                GrantTarget::Branch(MAIN),
+            ))
+        })
+        .map(|_| ())
         .expect("a branch grant");
-        g.grant(&Grant::allow(
-            g.grant_id(name.as_bytes()),
-            who,
-            Rights::of(rows),
-            GrantTarget::Scope(SCOPE),
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(name.as_bytes()),
+                who,
+                Rights::of(rows),
+                GrantTarget::Scope(SCOPE),
+            ))
+        })
+        .map(|_| ())
         .expect("a scope grant");
         who
     };
@@ -365,19 +373,33 @@ fn enroll(home: &Home<Till>) -> People {
         Rights::of(&[Ability::Read, Ability::Write]),
     );
     let staff = |name: &str, on_main: Rights| {
-        let who = g.register_principal(name.as_bytes()).expect("a principal");
+        let who = home
+            .govern(|tx| tx.set_principal(name.as_bytes(), true))
+            .map(|(answer, _)| answer)
+            .expect("a principal");
         let main = format!("{name}@main");
         let target = GrantTarget::Branch(MAIN);
-        g.grant(&Grant::allow(
-            g.grant_id(main.as_bytes()),
-            who,
-            on_main,
-            target,
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(main.as_bytes()),
+                who,
+                on_main,
+                target,
+            ))
+        })
+        .map(|_| ())
         .expect("a branch grant");
         let scope = GrantTarget::Scope(SCOPE);
-        g.grant(&Grant::allow(g.grant_id(name.as_bytes()), who, rows, scope))
-            .expect("a scope grant");
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(name.as_bytes()),
+                who,
+                rows,
+                scope,
+            ))
+        })
+        .map(|_| ())
+        .expect("a scope grant");
         who
     };
     let lands = Rights::of(&[enter, read, Ability::Merge, Ability::Delete]);

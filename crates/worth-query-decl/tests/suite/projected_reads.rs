@@ -6,21 +6,22 @@
 use super::no_lookups;
 use worth_id::BranchId;
 use worth_query_decl::{
-    BranchGateDecl, BranchPolicyDecl, EntityId, Follow, FollowPath, Landing, Prior, ProducerDecl,
-    ProgramDecl, ProgramParts, RefMove, Row, Scope, ScopeKey, ScopeRows, StoredRow, TableId, Value,
-    Violation, WorthEntity, WorthGate, WorthProducer, WorthRelation, WorthSchema,
+    lowering::ProducerDecl, lowering::ProgramParts, lowering::StoredRow, BranchGateDecl,
+    BranchPolicyDecl, EntityId, Follow, FollowPath, Landing, Prior, ProgramDecl, RefMove, Row,
+    Scope, ScopeKey, ScopeRows, TableId, Value, Violation, WorthEntity, WorthGate, WorthProducer,
+    WorthRelation,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.part")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.part")]
 pub struct Part {
     #[worth(public_projection)]
     pub weight: u64,
     pub margin: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.quote", disclosed_with=Part, via=part, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "stock.quote", disclosed_with=Part, via=part, local_key=Ordinal)]
 pub struct Quote {
     #[worth(public_projection)]
     pub price: u64,
@@ -29,8 +30,8 @@ pub struct Quote {
     pub part: worth_query_decl::EntityRef<Part>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.rate", disclosed_with = Part)]
+#[derive(WorthEntity)]
+#[worth(name = "stock.rate", disclosed_with = Part)]
 pub struct Rate {
     pub part: worth_query_decl::EntityRef<Part>,
     #[worth(public_projection)]
@@ -39,47 +40,47 @@ pub struct Rate {
 }
 
 /// Releases nothing.
-#[derive(WorthSchema)]
-#[worth(entity = "stock.ledger")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.ledger")]
 pub struct Ledger {
     pub total: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.line")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.line")]
 pub struct Line {
     pub count: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "stock.uses", from = Line, to = Part, max_out = 1, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "stock.uses", from = Line, to = Part, max_out = 1, cross_context)]
 pub struct Uses;
 
-#[derive(WorthSchema)]
-#[worth(relation = "stock.quote_of", from = Quote, to = Part, max_out = 1, max_in = 1)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "stock.quote_of", from = Quote, to = Part, max_out = 1, max_in = 1)]
 pub struct QuoteOf;
 
 /// A part may have many: no one of them is its quote.
-#[derive(WorthSchema)]
-#[worth(relation = "stock.bid_for", from = Quote, to = Part, max_out = 1)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "stock.bid_for", from = Quote, to = Part, max_out = 1)]
 pub struct BidFor;
 
-#[derive(WorthSchema)]
-#[worth(relation = "stock.booked_in", from = Part, to = Ledger, max_out = 1)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "stock.booked_in", from = Part, to = Ledger, max_out = 1)]
 pub struct BookedIn;
 
-#[derive(WorthSchema)]
-#[worth(relation = "stock.priced_by", from = Part, to = Quote, max_out = 1)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "stock.priced_by", from = Part, to = Quote, max_out = 1)]
 pub struct PricedBy;
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.price", subject = Part, output = u64, emits(Quote, QuoteOf))]
+#[worth(name = "stock.price", subject = Part, output = u64, emits(Quote, QuoteOf))]
 pub struct Price;
 
 macro_rules! reader {
     ($name:ident, $($linked:tt)*) => {
         #[derive(WorthProducer)]
-        #[worth(producer = "stock.total", subject = Line, output = u64, linked($($linked)*))]
+        #[worth(name = "stock.total", subject = Line, output = u64, linked($($linked)*))]
         pub struct $name;
     };
 }
@@ -90,11 +91,11 @@ reader!(ByCost, Uses, QuoteOf, Quote::COST);
 reader!(ByBid, Uses, BidFor, Quote::PRICE);
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.total", subject = Line, output = u64, linked_keyed(Uses, Rate::PRICE))]
+#[worth(name = "stock.total", subject = Line, output = u64, linked_keyed(Uses, Rate::PRICE))]
 pub struct ByRate;
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.total", subject = Line, output = u64, linked_keyed(Uses, Rate::COST))]
+#[worth(name = "stock.total", subject = Line, output = u64, linked_keyed(Uses, Rate::COST))]
 pub struct ByPrivateRate;
 
 const PARTS: ProgramParts = ProgramParts::new()
@@ -298,5 +299,5 @@ fn a_prior_image_refuses_followed_rows_whether_or_not_its_own_row_changed() {
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
-#[worth(key="fixture.ordinal",version=1,life=owner)]
+#[worth(name="fixture.ordinal",version=1,life=owner)]
 pub struct Ordinal(pub i64);

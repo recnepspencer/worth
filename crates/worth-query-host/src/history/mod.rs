@@ -42,7 +42,7 @@ pub enum HistoryStep {
     /// A line selection without a head movement.
     Selected { line: BranchId, head: BranchHead },
     /// More than one future continues from the head; pick one with
-    /// [`SessionUndo::redo_to`](crate::SessionUndo::redo_to).
+    /// [`Session::redo_to`](crate::Session::redo_to).
     ChoiceRequired(Vec<RedoOffer>),
     /// The target lies on a line truncated past the home's retention.
     TruncatedBoundary,

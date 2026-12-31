@@ -16,7 +16,7 @@ use worth_store::{
     ArchivePlan, BackupArchive, BackupRequest, DirectoryMode, RamDisk, RamMedia, RecoveryLimits,
     SharedCachePool, StorageBudgetEnvelope, Store,
 };
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 use super::fixture::{clock, config, principal, SCOPE};
 use super::gates::{Gate, Gated, GatedMedia};
@@ -35,7 +35,7 @@ fn spill_schema() -> Schema {
 }
 
 fn spilled(byte: u8) -> Value {
-    Value::Bytes(InlineBytes::try_new(vec![byte; 24 << 10]).unwrap())
+    Value::Bytes(RawBytes::try_new(vec![byte; 24 << 10]).unwrap())
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn archive_enrollment_during_off_writer_blob_flush_charges_committed_blobs() {
     let home = Home::open_shared(media.clone(), spill_schema(), cfg)
         .unwrap()
         .0;
-    let small = Value::Bytes(InlineBytes::try_new(vec![1; 256]).unwrap());
+    let small = Value::Bytes(RawBytes::try_new(vec![1; 256]).unwrap());
     home.act(MAIN, |tx| {
         for _ in 0..40 {
             let id = tx.create(ITEM, 0, SCOPE)?;

@@ -1,14 +1,14 @@
 //! Post-disclosure `where` filters written in the expression language,
 //! lowered into `worth-authz`'s disclosed-row predicate seam.
 
-use worth_authz::{Comparison as CompareOp, Error, RowFilter};
+use worth_authz::{Comparison, Error, RowFilter};
 use worth_expr::{
     AdmittedExpression, BoundComparison, BoundLiteral, CompiledExpression, ExpressionInputs,
     ExpressionProfile, ExpressionSchema, ExpressionType, ExpressionValue, IntegerType,
     OperandBound,
 };
 
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 /// A boolean expression over the disclosed fields of a row.
 ///
@@ -20,7 +20,7 @@ use worth_value::{InlineBytes, Value};
 pub struct ExpressionFilter {
     expression: BoundExpression,
     operands: Vec<(String, usize)>,
-    bounds: Vec<(usize, CompareOp, Value)>,
+    bounds: Vec<(usize, Comparison, Value)>,
 }
 
 impl ExpressionFilter {
@@ -66,7 +66,7 @@ impl ExpressionFilter {
     /// The comparisons of one field with a constant that every row the
     /// filter admits satisfies: field index, comparison, and the constant
     /// as the field stores it.
-    pub(crate) fn bounds(&self) -> &[(usize, CompareOp, Value)] {
+    pub(crate) fn bounds(&self) -> &[(usize, Comparison, Value)] {
         &self.bounds
     }
 
@@ -108,13 +108,13 @@ impl From<ExpressionFilter> for RowFilter {
     }
 }
 
-fn field_comparison(bound: &OperandBound<'_>) -> CompareOp {
+fn field_comparison(bound: &OperandBound<'_>) -> Comparison {
     match bound.comparison() {
-        BoundComparison::Equal => CompareOp::Eq,
-        BoundComparison::Less => CompareOp::Lt,
-        BoundComparison::LessEqual => CompareOp::Le,
-        BoundComparison::Greater => CompareOp::Gt,
-        BoundComparison::GreaterEqual => CompareOp::Ge,
+        BoundComparison::Equal => Comparison::Eq,
+        BoundComparison::Less => Comparison::Lt,
+        BoundComparison::LessEqual => Comparison::Le,
+        BoundComparison::Greater => Comparison::Gt,
+        BoundComparison::GreaterEqual => Comparison::Ge,
     }
 }
 
@@ -128,7 +128,7 @@ fn field_literal(literal: &BoundLiteral, ty: &ExpressionType) -> Option<Value> {
         }
         (BoundLiteral::Integer(value), _) => i64::try_from(*value).ok().map(Value::Int),
         (BoundLiteral::String(value), _) => Some(Value::text(&**value)),
-        (BoundLiteral::Bytes(value), _) => InlineBytes::try_new(&**value).ok().map(Value::Bytes),
+        (BoundLiteral::Bytes(value), _) => RawBytes::try_new(&**value).ok().map(Value::Bytes),
     }
 }
 

@@ -4,7 +4,9 @@ use super::{
     Field, Flawed, Parts, Quote, ReadPin, Run, Solve, Staging, Test, Tile, Tiles,
 };
 use crate::suite::formal_vectors::lean_vector;
-use worth_query_host::{Derivation, Domain};
+use worth_query_decl::Derivation;
+use worth_query_host::Domain;
+use worth_query_host::SnapshotRead;
 
 const MODEL: &str = include_str!("../../../../../proofs/lean/AdmissionSoundness/AnswerFamily.lean");
 
@@ -80,13 +82,15 @@ fn lean_family_vector_matches_atomic_publication_membership_and_shared_retiremen
     let quote = pin.view(id)?;
     let release = || {
         writer
-            .try_act::<Edit, _, Error>(Run::Fresh, quote.id(), None, |d| release_parts(d, id, &[1]))
+            .try_act::<_, _, Error>(Run::fresh(quote, Edit {}), |d, _| {
+                release_parts(&s.w.jobs, d, id, &[1])
+            })
             .and_then(|acted| Ok(acted.executed()?))
     };
     // Only an answer whose question was edited gives up its payloads.
     assert!(matches!(release(), Err(Error::PartsMismatch)));
     writer
-        .act::<Edit, _>(Run::Fresh, quote.id(), None, |d| {
+        .act(Run::fresh(quote, Edit {}), |d, _| {
             d.set(quote, Quote::WANTED, vec![3].into())
         })?
         .executed()?;
@@ -210,12 +214,14 @@ fn picking_only_a_release_cannot_strip_a_current_family() -> Test {
     let fork = crate::suite::staging_world::feature(&s)?;
     writer.branches().switch(fork)?;
     writer
-        .act::<Edit, _>(Run::Fresh, quote.id(), None, |d| {
+        .act(Run::fresh(quote, Edit {}), |d, _| {
             d.set(quote, Quote::WANTED, vec![3].into())
         })?
         .executed()?;
     writer
-        .try_act::<Edit, _, Error>(Run::Fresh, quote.id(), None, |d| release_parts(d, id, &[1]))?
+        .try_act::<_, _, Error>(Run::fresh(quote, Edit {}), |d, _| {
+            release_parts(&s.w.jobs, d, id, &[1])
+        })?
         .executed()?;
     let release = writer.branch_head()?.head();
     writer.branches().switch(worth_query_host::MAIN)?;
@@ -236,12 +242,12 @@ fn picking_only_a_release_cannot_strip_a_current_family() -> Test {
     // Force a three-way merge onto a target whose question still stands.
     writer.branches().switch(fork)?;
     writer
-        .act::<Edit, _>(Run::Fresh, quote.id(), None, |d| {
+        .act(Run::fresh(quote, Edit {}), |d, _| {
             d.set(quote, Quote::WANTED, vec![1, 2].into())
         })?
         .executed()?;
     writer.branches().switch(worth_query_host::MAIN)?;
-    s.grant_main(s.w.people.ana, "merge", &[worth_query_host::Ability::Merge])?;
+    s.grant_main(s.w.people.ana, "merge", &[worth_query_decl::Ability::Merge])?;
     crate::suite::world::quoted(&writer, Quote::of(8))?;
     let before = writer.branch_head()?;
     let review = writer.branches().review(fork);
@@ -255,7 +261,7 @@ fn picking_only_a_release_cannot_strip_a_current_family() -> Test {
 
     // The same release is legal once this destination retires the owner.
     writer
-        .act::<Edit, _>(Run::Fresh, quote.id(), None, |d| {
+        .act(Run::fresh(quote, Edit {}), |d, _| {
             d.set(quote, Quote::WANTED, vec![4].into())
         })?
         .executed()?;
@@ -276,15 +282,17 @@ fn a_merge_can_retire_an_answer_and_release_its_tile_together() -> Test {
     let fork = crate::suite::staging_world::feature(&s)?;
     writer.branches().switch(fork)?;
     writer
-        .act::<Edit, _>(Run::Fresh, quote.id(), None, |d| {
+        .act(Run::fresh(quote, Edit {}), |d, _| {
             d.set(quote, Quote::WANTED, vec![3].into())
         })?
         .executed()?;
     writer
-        .try_act::<Edit, _, Error>(Run::Fresh, quote.id(), None, |d| release_parts(d, id, &[1]))?
+        .try_act::<_, _, Error>(Run::fresh(quote, Edit {}), |d, _| {
+            release_parts(&s.w.jobs, d, id, &[1])
+        })?
         .executed()?;
     writer.branches().switch(worth_query_host::MAIN)?;
-    s.grant_main(s.w.people.ana, "merge", &[worth_query_host::Ability::Merge])?;
+    s.grant_main(s.w.people.ana, "merge", &[worth_query_decl::Ability::Merge])?;
     crate::suite::world::quoted(&writer, Quote::of(8))?;
     require_family(&writer.pin()?, id)?;
     writer.branches().review(fork)?;
@@ -330,7 +338,7 @@ fn reverting_publication_after_an_input_edit_withdraws_the_retired_family() -> T
     let published = writer.branch_head()?.head();
     let quote = writer.pin()?.view(id)?;
     writer
-        .act::<Edit, _>(Run::Fresh, quote.id(), None, |d| {
+        .act(Run::fresh(quote, Edit {}), |d, _| {
             d.set(quote, Quote::WANTED, vec![3].into())
         })?
         .executed()?;

@@ -11,16 +11,14 @@ use std::sync::{
     Arc,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, FormulaField, RebacPolicy, WorthProducer,
+    worth_program, BranchAuthorization, FormulaField, IndexProbe, RebacPolicy, Value, WorthProducer,
 };
-use worth_query_host::{
-    Acted, Error, Home, IndexProbe, ProducerDefect, RamDisk, RamMedia, Run, Value,
-};
+use worth_query_host::{Acted, Error, Home, ProducerDefect, RamDisk, RamMedia, Run, SnapshotRead};
 
 type Missing = Unlisted<Claims>;
 
 #[derive(WorthProducer)]
-#[worth(producer="tasks.audit",subject=Task,output=u64,includes(Missing,Position),reads(Task::BOARD))]
+#[worth(name="tasks.audit",subject=Task,output=u64,includes(Missing,Position),reads(Task::BOARD))]
 pub struct Audit;
 
 worth_program! {
@@ -41,19 +39,19 @@ fn a_lying_marker_is_refused_and_latched() {
         let disk = RamDisk::new();
         let (home, _) = Home::<Journal>::builder(RamMedia::new(&disk), config())
             .produce::<Audit>(move |r, id| {
-                let board = r.field(id, Task::BOARD)?;
+                let board = r.read_field(id, Task::BOARD)?;
                 let probe = IndexProbe::succ([Value::Int(0)]);
                 let mut check = r.scoped::<Missing>();
                 let refused = match kind {
-                    0 => check.field(id, Task::COST).is_err(),
-                    1 => check.evaluated(id, Task::RULE).is_err(),
+                    0 => check.read_field(id, Task::COST).is_err(),
+                    1 => check.formula_value(id, Task::RULE).is_err(),
                     2 => check.outgoing::<Next>(id).is_err(),
                     3 | 16 => check.incoming::<Next>(id).is_err(),
                     4 => check.output::<Cost>(id).is_err(),
                     5 | 15 => check.probe::<ByCost>(board, &probe).is_err(),
                     6 => check.name_of::<Names>(id.id()).is_err(),
                     7 => check.linked_field::<Next, _, _>(id, Task::COST).is_err(),
-                    8 => check.earlier().field(id, Task::COST).is_err(),
+                    8 => check.earlier().read_field(id, Task::COST).is_err(),
                     9 => check.earlier().output::<Cost>(id).is_err(),
                     10 => check.earlier().probe::<ByCost>(board, &probe).is_err(),
                     11 => check.departing::<Item>().is_err(),
@@ -64,7 +62,7 @@ fn a_lying_marker_is_refused_and_latched() {
                     _ => unreachable!(),
                 };
                 assert_eq!(refused, kind != 17, "kind {kind}");
-                let later = r.scoped::<Position>().field(id, Task::POSITION);
+                let later = r.scoped::<Position>().read_field(id, Task::POSITION);
                 assert_eq!(later.is_err(), refused);
                 entered.store(true, Ordering::SeqCst);
                 Ok(later.unwrap_or_default())
@@ -75,7 +73,7 @@ fn a_lying_marker_is_refused_and_latched() {
         let session = home.session(who).unwrap();
         let head = session.pin().unwrap().commit();
         let result = session
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Edit {}), |d, _| {
                 let board = d.insert(Board { version: 1 })?;
                 d.insert(Task {
                     board,
@@ -90,7 +88,7 @@ fn a_lying_marker_is_refused_and_latched() {
         assert_eq!(head == pin.commit(), result.is_err());
         match result {
             Ok((id, _)) => {
-                assert_eq!(pin.produced::<Audit>(id).unwrap(), Some(7));
+                assert_eq!(pin.output::<Audit>(id).unwrap(), Some(7));
                 results.push(1);
             }
             // A linked read crosses classes, so its refusal names nothing.
@@ -99,10 +97,10 @@ fn a_lying_marker_is_refused_and_latched() {
                 let undeclared = matches!(
                     error,
                     Error::ProducerDefect {
-                        producer: Audit::NAME,
+                        producer,
                         defect: ProducerDefect::Undeclared,
                         ..
-                    }
+                    } if producer == Audit::PRODUCER.name()
                 );
                 assert!(undeclared && kind != 7, "kind {kind}: {error:?}");
                 results.push(0);

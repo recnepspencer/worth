@@ -6,17 +6,17 @@ use crate::suite::fixture::{
 };
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, EntityRef, NoRefusal, Producer, RebacPolicy,
-    Uses, WorthAction, WorthBinaryValue, WorthProducer, WorthQuestion, WorthRecipe,
+    lowering::Uses, worth_program, BranchAuthorization, Declares, EntityRef, NoRefusal, Producer,
+    RebacPolicy, WorthAction, WorthBinaryValue, WorthProducer, WorthRecipe,
 };
 use worth_query_host::{
-    Acted, CausalBudget, Confined, Demanded, Draft, EntityId, Error, GrantTarget, Home,
-    PinnedSnapshot, RamDisk, RamMedia, Run, Session,
+    Acted, CausalBudget, Confined, Demanded, Draft, Error, GrantTarget, Home, PinnedSnapshot,
+    RamDisk, RamMedia, Run, Session,
 };
 
 /// The part an answer is shown on, and the parts it adds up.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "ledger.shown")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(subject = on, name = "ledger.shown")]
 pub struct Shown {
     on: EntityRef<Part>,
     of: Vec<EntityRef<Part>>,
@@ -26,37 +26,31 @@ pub struct Shown {
     through: Option<EntityRef<Part>>,
 }
 
-impl WorthQuestion for Shown {
-    fn about(&self) -> Option<EntityId> {
-        Some(self.on.id())
-    }
-}
-
-#[derive(WorthProducer)]
-#[worth(producer = "ledger.shown_x", evaluation = fresh, question = Shown, publishes = Part::X, output = u64, reads(Part::X, Part::COST), uses(ShownY))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "ledger.shown_x", question = Shown, publishes = Part::X, output = u64, reads(Part::X, Part::COST), uses(ShownY))]
 pub struct ShownX;
 
-#[derive(WorthProducer)]
-#[worth(producer = "ledger.shown_y", evaluation = fresh, question = Shown, publishes = Part::Y, output = u64, reads(Part::X, Part::COST), uses(ShownY))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "ledger.shown_y", question = Shown, publishes = Part::Y, output = u64, reads(Part::X, Part::COST), uses(ShownY))]
 pub struct ShownY;
 
-#[derive(WorthProducer)]
-#[worth(producer = "ledger.shown_cost", evaluation = fresh, question = Shown, publishes = Part::COST, output = u64, reads(Part::X, Part::COST), uses(ShownY))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "ledger.shown_cost", question = Shown, publishes = Part::COST, output = u64, reads(Part::X, Part::COST), uses(ShownY))]
 pub struct ShownCost;
 
 /// The same sum, shown nowhere.
-#[derive(WorthProducer)]
-#[worth(producer = "ledger.kept_back", evaluation = fresh, question = Shown, output = u64, reads(Part::X, Part::COST), uses(ShownY))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "ledger.kept_back", question = Shown, output = u64, reads(Part::X, Part::COST), uses(ShownY))]
 pub struct KeptBack;
 
 #[derive(WorthAction)]
-#[worth(action = "ledger.edit", writes(Part))]
+#[worth(name = "ledger.edit", writes(Part))]
 pub struct Edit {}
 
 worth_program! {
     pub struct Ledger;
     name: "ledger", entities: [Part], records: [Drafted, Released], actions: [Edit],
-    producers: [ShownX, ShownY, ShownCost, KeptBack],
+    recipes: [ShownX, ShownY, ShownCost, KeptBack],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -106,9 +100,11 @@ fn editor_home() -> (Home<Ledger>, Session<Ledger>) {
 
 fn edit<T>(
     session: &Session<Ledger>,
-    write: impl FnMut(&mut Draft<'_, Ledger, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Ledger, Edit>) -> Result<T, Error>,
 ) -> T {
-    let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, write);
+    let acted = session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+        write(draft)
+    });
     acted.and_then(Acted::executed).unwrap().0
 }
 

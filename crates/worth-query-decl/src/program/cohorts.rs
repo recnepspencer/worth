@@ -27,7 +27,7 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
     // would close a value cycle even without explicit identity targets.
     // Departing reads add no edge. A row writer can inherit a strict rank.
     for p in producers.iter().filter(|p| p.group.is_some()) {
-        let reads = p.read_set();
+        let reads = p.inputs().rows;
         if let Some(row) = p.emitted().find(|name| reads.contains(name)) {
             return Err(Error::invalid(
                 p.name(),
@@ -87,13 +87,14 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
     }
     let mut strict = Vec::new();
     for p in producers {
-        let linked = p.linked_inputs().into_iter().flat_map(|l| {
+        let inputs = p.inputs();
+        let linked = inputs.linked.into_iter().flat_map(|l| {
             [l.end(), l.relation().name()]
                 .into_iter()
                 .chain(l.back().map(|b| b.name()))
         });
         let earlier = p.earlier_reads(|name| owners.contains_key(name));
-        for name in p.read_set().iter().copied().chain(linked) {
+        for name in inputs.rows.into_iter().chain(linked) {
             if let Some(&writer) = owners.get(name)
                 && !earlier(name, false)
                 && !(p.rank().is_some() && p.name() == writer)
@@ -102,13 +103,13 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
             }
         }
         // A fold reads every rank of its members, so it is always strict.
-        for folded in p.reduction_inputs() {
+        for folded in inputs.reductions {
             let name = folded.row.name();
             if let Some(&writer) = owners.get(name) {
                 strict.push((p.name(), writer, name));
             }
         }
-        for upstream in p.upstream() {
+        for upstream in inputs.upstream {
             strict.push((p.name(), upstream, "uses"));
         }
     }

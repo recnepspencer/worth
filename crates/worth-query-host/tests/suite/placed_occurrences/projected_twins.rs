@@ -4,6 +4,7 @@
 //! librarian never learns whose occurrences refused its edit.
 
 use super::*;
+use worth_query_host::SnapshotRead;
 
 /// What a designer sees of its placed occurrence, and of each library row
 /// behind it, in a library keeping `recipe` for both parts.
@@ -31,12 +32,12 @@ fn designers_world(recipe: u64) -> Vec<String> {
     let mut observe = |s: &Session<Fleet>| {
         let pin = s.pin().unwrap();
         for occurrence in [first, second] {
-            seen.push(format!("{:?}", pin.produced::<Place>(occurrence)));
+            seen.push(format!("{:?}", pin.output::<Place>(occurrence)));
             let row = pin.view(occurrence).map(|v| (v.number, v.x, v.released));
             seen.push(format!("{row:?}"));
         }
         for part in [bolt, plate] {
-            seen.push(format!("{:?}", pin.produced::<Solve>(part)));
+            seen.push(format!("{:?}", pin.output::<Solve>(part)));
             let row = pin.view(part).map(|v| (v.size, v.recipe));
             seen.push(format!("{row:?}"));
             let row = pin.view(state(part)).map(|v| (v.ready, v.derivation));

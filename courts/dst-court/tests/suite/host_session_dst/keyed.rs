@@ -5,9 +5,10 @@
 //! and a still-uncertain report never returns an effect to pending.
 
 use dst_court::Rng;
+use worth_query_decl::Timestamp;
 use worth_query_host::{
     Acted, Clock, Dispatch, Draft, DriverOutcome, EffectDriver, EffectIntent, EffectState, Error,
-    Inbound, PreparedPreview, Probe, ReconcileOutcome, Run, RunKey, Timestamp,
+    Inbound, PreparedPreview, Probe, ReconcileOutcome, Run, RunKey,
 };
 
 use super::ops::Answer;
@@ -70,10 +71,7 @@ pub fn run(world: &World, plan: &Plan, run: &KeyRun) -> Answer {
         None => RunKey::unbounded(key.raw),
     };
     let folder = world.ids.folders[0];
-    let mode = Run::Keyed {
-        key: run_key,
-        request: key.raw,
-    };
+    let mode = Some(run_key.with_request(key.raw));
     let editor = world.editor.principal();
     let write = |w: &mut Draft<'_, _, Edit>| {
         let doc = w.insert(Doc { size: 1, cost: 0 })?;
@@ -83,10 +81,28 @@ pub fn run(world: &World, plan: &Plan, run: &KeyRun) -> Answer {
     // Every other operation settles the run as a preview, then publishes it.
     // A retry so meets keys committed at its own door and at the other.
     let outcome = if plan.ops.is_multiple_of(2) {
-        world.editor.act::<Edit, _>(mode, editor, None, write)
+        world.editor.act(
+            {
+                let request = Run::fresh(editor, Edit {});
+                match mode {
+                    Some(key) => request.with_request_key(key),
+                    None => request,
+                }
+            },
+            |draft, _| write(draft),
+        )
     } else {
-        let prepared =
-            (world.editor).prepare_preview::<Edit, _, _>(mode, editor, None, write, |_, _| Ok(()));
+        let prepared = (world.editor).prepare_preview::<_, _, _>(
+            {
+                let request = Run::fresh(editor, Edit {});
+                match mode {
+                    Some(key) => request.with_request_key(key),
+                    None => request,
+                }
+            },
+            |draft, _| write(draft),
+            |_, _| Ok(()),
+        );
         prepared.and_then(|prepared| match prepared {
             PreparedPreview::Settled((), staged) => world.editor.publish_preview(staged),
             PreparedPreview::Answered(acted) => Ok(acted),
@@ -135,7 +151,7 @@ impl EffectDriver for Provider {
 }
 /// Drive a single admitted turn or authenticate a provider report.
 pub fn drive(world: &World, (plan, twin): (&Plan, usize), effect: usize, choice: u8) -> Answer {
-    let ledger = world.home.effects();
+    let ledger = &world.home;
     if choice < 2 {
         let due = ledger.due_effects(1).expect("due");
         let report = ledger.drive_effects(&Provider(choice), 1).expect("drive");
@@ -159,7 +175,7 @@ pub fn drive(world: &World, (plan, twin): (&Plan, usize), effect: usize, choice:
         .intent()
         .key(super::program::HOME);
     let pin = ledger.effect_pin(id, &key).expect("pin");
-    let answered = ledger.report(pin, report);
+    let answered = ledger.report_effect(pin, report);
     let after = ledger.effect(id).expect("an effect").state();
     if report == ReconcileOutcome::StillUncertain && before != EffectState::Pending {
         assert_ne!(

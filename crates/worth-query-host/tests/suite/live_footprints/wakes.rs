@@ -271,8 +271,12 @@ fn an_edit_to_a_withheld_field_of_a_visible_row_is_as_if_it_never_happened() {
 #[test]
 fn one_slot_resync_rearms_both_the_page_and_the_exact_change_stream() {
     for initial_poll in [false, true] {
-        let World { editor, viewer, .. } =
-            super::configured(|c| c.live_capacity(std::num::NonZeroUsize::MIN));
+        let World { editor, viewer, .. } = super::configured(|c| {
+            c.delivery(worth_query_host::DeliveryPolicy {
+                live_capacity: std::num::NonZeroUsize::MIN,
+                ..Default::default()
+            })
+        });
         let row = insert(&editor, "bolt", 1);
         let (mut page, calls) = held(
             viewer

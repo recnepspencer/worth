@@ -23,7 +23,7 @@ use worth_store::{
     AchievedDurability, Error as StoreError, Media, MediaCounterObserver, MediaOp, RamDisk,
     RamMedia, SyncStrength,
 };
-use worth_value::{InlineBytes, ManualClock, Value};
+use worth_value::{ManualClock, RawBytes, Value};
 
 pub(super) const ITEM: TableId = TableId::new(80);
 pub(super) const VALUE: SchemaAspectId = SchemaAspectId::new(80);
@@ -152,7 +152,7 @@ fn enqueue(home: &Home, item: EntityId) -> u64 {
             tx.enqueue_effect(EffectIntent {
                 destination: 7,
                 operation: 1,
-                payload: EffectPayload::Inline(InlineBytes::from_array(&[1])),
+                payload: EffectPayload::Inline(RawBytes::from_array(&[1])),
                 max_sends: None,
             });
             Ok(())

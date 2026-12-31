@@ -2,7 +2,8 @@
 //! cursor says nothing of the scope that held the row it follows.
 
 use worth_id::{derive, Domain};
-use worth_query_host::{Cursor, CursorRefusal, EntityId, Error, ScopeKey};
+use worth_query_decl::{EntityId, ScopeKey};
+use worth_query_host::{Cursor, CursorRefusal, Error};
 
 use super::{world, Item, Kind, SEEN};
 

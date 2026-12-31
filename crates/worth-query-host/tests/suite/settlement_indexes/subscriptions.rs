@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_host::SnapshotRead;
 
 fn take(calls: &Calls) -> Vec<u64> {
     let mut made = std::mem::take(&mut *calls.lock().unwrap());
@@ -13,7 +14,7 @@ fn spatial_edits(workers: usize) -> Vec<(Vec<u64>, u64, u64)> {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let ((track, other, near, far), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -39,15 +40,15 @@ fn spatial_edits(workers: usize) -> Vec<(Vec<u64>, u64, u64)> {
         let actual = take(&calls);
         let pin = s.pin().unwrap();
         let counts = (
-            pin.produced::<Check>(near).unwrap().unwrap(),
-            pin.produced::<Check>(far).unwrap().unwrap(),
+            pin.output::<Check>(near).unwrap().unwrap(),
+            pin.output::<Check>(far).unwrap().unwrap(),
         );
         assert_eq!(actual, expected);
         assert_eq!(counts, (a, b));
         steps.push((actual, a, b));
     };
     let add = |track, rank, x| {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(booking(track, rank, 0, 5, x))
         })
         .and_then(Acted::executed)
@@ -55,12 +56,14 @@ fn spatial_edits(workers: usize) -> Vec<(Vec<u64>, u64, u64)> {
         .0
     };
     let move_box = |id, x| {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(id, Booking::AREA, area(x)))
-            .and_then(Acted::executed)
-            .unwrap()
+        s.act(Run::fresh(who, Edit {}), |d, _| {
+            d.set(id, Booking::AREA, area(x))
+        })
+        .and_then(Acted::executed)
+        .unwrap()
     };
     let remove = |id| {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(id))
+        s.act(Run::fresh(who, Edit {}), |d, _| d.delete(id))
             .and_then(Acted::executed)
             .unwrap()
     };
@@ -85,7 +88,7 @@ fn spatial_edits(workers: usize) -> Vec<(Vec<u64>, u64, u64)> {
     let late = add(track, 30, 0.1);
     check(&[], 0, 0);
     for (rank, expected, n) in [(4, vec![10], 1), (35, vec![10], 0)] {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             d.set(late, Booking::POSITION, rank)
         })
         .and_then(Acted::executed)
@@ -96,14 +99,14 @@ fn spatial_edits(workers: usize) -> Vec<(Vec<u64>, u64, u64)> {
     // that reader. The earlier version must never enter its private root.
     let moving = add(track, 7, 0.1);
     check(&[10], 1, 0);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.set(moving, Booking::POSITION, 38)?;
         d.set(near, Booking::AREA, area(0.11))
     })
     .and_then(Acted::executed)
     .unwrap();
     check(&[10], 0, 0);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.insert(booking(track, 5, 0, 1, 0.12))?;
         d.insert(booking(track, 6, 1, 2, 0.13))
     })
@@ -125,7 +128,7 @@ fn adjacent_gaps_and_covering_intervals_share_one_wake_per_event() {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let ((track, left), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -139,18 +142,18 @@ fn adjacent_gaps_and_covering_intervals_share_one_wake_per_event() {
         .unwrap();
     assert_eq!(take(&events), [10]);
     let (outside, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             d.insert(booking(track, 15, 14, 18, 0.5))?;
             d.insert(booking(track, 1, 1, 3, 0.5))
         })
         .and_then(Acted::executed)
         .unwrap();
     assert!(take(&events).is_empty());
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(outside))
+    s.act(Run::fresh(who, Edit {}), |d, _| d.delete(outside))
         .and_then(Acted::executed)
         .unwrap();
     assert!(take(&events).is_empty());
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Edit {}), |d, _| {
         d.insert(booking(track, 5, 5, 11, 0.5))?;
         d.insert(booking(track, 9, 9, 13, 0.5))
     })
@@ -158,12 +161,14 @@ fn adjacent_gaps_and_covering_intervals_share_one_wake_per_event() {
     .unwrap();
     assert_eq!(take(&events), [10]);
     assert_eq!(answer(&s), [9, 12, 5, 8, 9]);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(left, Booking::END, 9))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(who, Edit {}), |d, _| {
+        d.set(left, Booking::END, 9)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     assert_eq!(take(&events), [10]);
     assert_eq!(answer(&s), [9, 12, 5, 9]);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(left))
+    s.act(Run::fresh(who, Edit {}), |d, _| d.delete(left))
         .and_then(Acted::executed)
         .unwrap();
     assert!(take(&events).is_empty());

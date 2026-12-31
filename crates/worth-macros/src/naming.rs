@@ -10,8 +10,8 @@ use crate::fields::persisted;
 
 pub(crate) fn role(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
-    let namespace = attrs.name("namespace", "acme.roles")?;
-    attrs.finish("namespace")?;
+    let namespace = attrs.name("acme.roles")?;
+    attrs.finish("name")?;
     let Data::Enum(data) = &input.data else {
         return Err(Error::new(
             input.ident.span(),
@@ -82,7 +82,7 @@ pub(crate) fn discriminator(input: DeriveInput) -> Result<TokenStream> {
     };
     let ident = input.ident.clone();
     let codec = crate::binary::emit(input, &mut attrs)?;
-    attrs.finish("role, namespace, version")?;
+    attrs.finish("role, name, version")?;
     Ok(quote! {
         #codec
         impl ::worth_query_decl::WorthNameDiscriminator for #ident {

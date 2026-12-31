@@ -1,6 +1,7 @@
 //! Removing a row on main puts its ownership key in the merge plan.
 //! Only a source change, including a new reference, can bring it back.
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn a_merge_cannot_give_a_target_only_retirement_to_an_unnamed_row() {
@@ -65,18 +66,22 @@ fn land(change: Change) {
     let who = s.principal();
     let branches = s.branches();
     let fixed = |bias| {
-        s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.set(last, Member::BIAS, bias))
-            .and_then(Acted::executed)
-            .unwrap();
+        s.act(Run::fresh(who, Annotate {}), |d, _| {
+            d.set(last, Member::BIAS, bias)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
     };
     let crossed = matches!(change, Change::CrissCross | Change::ReverseCrissCross);
     let draft = if crossed {
         // Fork before z exists. Main changes the frame (base one), while
         // the draft gains z (base two). Merge the original heads both ways.
         let draft = branches.create("plans").unwrap();
-        s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.set(frame, Frame::REVISION, 1))
-            .and_then(Acted::executed)
-            .unwrap();
+        s.act(Run::fresh(who, Annotate {}), |d, _| {
+            d.set(frame, Frame::REVISION, 1)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
         branches.switch(draft).unwrap();
         Some(draft)
     } else {
@@ -90,9 +95,11 @@ fn land(change: Change) {
 
     let remove = matches!(change, Change::MergeRemoval | Change::PickRemoval);
     if remove {
-        s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.relate::<Note>(frame, original))
-            .and_then(Acted::executed)
-            .unwrap();
+        s.act(Run::fresh(who, Annotate {}), |d, _| {
+            d.relate::<Note>(frame, original)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
         assert!(s.pin().unwrap().edge::<Note>(frame, original).unwrap());
     }
 
@@ -121,7 +128,7 @@ fn land(change: Change) {
     if change == Change::Adopt {
         let gesture = s.begin_gesture().unwrap();
         gesture
-            .act::<Annotate, _>(Run::Fresh, who, None, plan)
+            .act(Run::fresh(who, Annotate {}), |draft, _| plan(draft))
             .and_then(Acted::executed)
             .unwrap();
         assert_eq!(
@@ -159,19 +166,23 @@ fn land(change: Change) {
         let with_note = if change == Change::PickRestamped {
             let with_note = branches.create("with-note").unwrap();
             branches.switch(with_note).unwrap();
-            s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.relate::<Note>(frame, original))
-                .and_then(Acted::executed)
-                .unwrap();
+            s.act(Run::fresh(who, Annotate {}), |d, _| {
+                d.relate::<Note>(frame, original)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
             branches.switch(from).unwrap();
             // Advance one branch so the two edge writes have different stamps.
-            s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.set(frame, Frame::REVISION, 1))
-                .and_then(Acted::executed)
-                .unwrap();
+            s.act(Run::fresh(who, Annotate {}), |d, _| {
+                d.set(frame, Frame::REVISION, 1)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
             Some(with_note)
         } else {
             None
         };
-        s.act::<Annotate, _>(Run::Fresh, who, None, plan)
+        s.act(Run::fresh(who, Annotate {}), |draft, _| plan(draft))
             .and_then(Acted::executed)
             .unwrap();
         assert_eq!(
@@ -240,62 +251,6 @@ fn land(change: Change) {
     }
 }
 
-/// The merged plan names z0 under another key, so only the name restores
-/// the stud. The Note that landed with it waits out the miss.
-#[test]
-fn a_merged_note_waits_for_a_stud_that_only_its_name_restores() {
-    let Landing {
-        s,
-        frame,
-        first,
-        last,
-        seen,
-    } = setup(Route::Probe);
-    let who = s.principal();
-    let branches = s.branches();
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.set(last, Member::BIAS, 1))
-        .and_then(Acted::executed)
-        .unwrap();
-    let pin = s.pin().unwrap();
-    let z = pin.query(Studs).unwrap().rows()[2].id().unwrap();
-    let name = pin.name_of(z.id()).unwrap();
-    assert!(name.is_some());
-    let draft = branches.create("plans").unwrap();
-    branches.switch(draft).unwrap();
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
-        d.set(first, Member::PLAN, text("t:2"))?;
-        d.set(last, Member::PLAN, text("y:8=z0"))?;
-        d.relate::<Note>(frame, z)
-    })
-    .and_then(Acted::executed)
-    .unwrap();
-    branches.switch(MAIN).unwrap();
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.set(last, Member::BIAS, 0))
-        .and_then(Acted::executed)
-        .unwrap();
-    assert!(!s.pin().unwrap().exists(z).unwrap());
-    seen.lock().unwrap().clear();
-    branches.merge_branch(draft, None, None).unwrap();
-    let mut steps = seen.lock().unwrap().clone();
-    steps.dedup();
-    assert_eq!(steps, [Step::Original, Step::Empty, Step::Original]);
-    let pin = s.pin().unwrap();
-    let y = pin.query(Studs).unwrap().rows()[2].id().unwrap();
-    assert_eq!(pin.row(y).unwrap().key.as_str(), "y");
-    assert_eq!((y, pin.name_of(y.id()).unwrap()), (z, name));
-    assert!(pin.edge::<Note>(frame, z).unwrap());
-}
-
-#[test]
-fn refusing_a_note_to_a_deleted_frame_cannot_supply_an_arrival() {
-    resolve_note(worth_query_host::Side::Target);
-}
-
-#[test]
-fn choosing_a_note_from_one_merge_base_preserves_its_endpoint_through_a_miss() {
-    resolve_note(worth_query_host::Side::Source);
-}
-
 fn resolve_note(side: worth_query_host::Side) {
     use worth_query_host::{ConflictKind, LandingOutcome, Side};
     let Landing {
@@ -309,7 +264,7 @@ fn resolve_note(side: worth_query_host::Side) {
     let branches = s.branches();
     let keep = side == Side::Source;
     let (other, _) = s
-        .act::<Annotate, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Annotate {}), |d, _| {
             d.set(last, Member::BIAS, if keep { 2 } else { 1 })?;
             d.insert(Frame { revision: 0 })
         })
@@ -322,13 +277,17 @@ fn resolve_note(side: worth_query_host::Side) {
     if keep {
         // Only one of the two bases has the Note. Both merge heads
         // inherit it before main retires the stud and drops its link.
-        s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.set(frame, Frame::REVISION, 1))
-            .and_then(Acted::executed)
-            .unwrap();
+        s.act(Run::fresh(who, Annotate {}), |d, _| {
+            d.set(frame, Frame::REVISION, 1)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
         branches.switch(draft).unwrap();
-        s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.relate::<Note>(other, z))
-            .and_then(Acted::executed)
-            .unwrap();
+        s.act(Run::fresh(who, Annotate {}), |d, _| {
+            d.relate::<Note>(other, z)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
         let linked = branches.create("linked").unwrap();
         branches.merge_branch(MAIN, None, None).unwrap();
         branches.switch(MAIN).unwrap();
@@ -336,7 +295,7 @@ fn resolve_note(side: worth_query_host::Side) {
         assert!(s.pin().unwrap().edge::<Note>(other, z).unwrap());
     }
     branches.switch(draft).unwrap();
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Annotate {}), |d, _| {
         d.set(first, Member::PLAN, text("t:2"))?;
         if keep {
             d.set(last, Member::PLAN, text("z:9"))
@@ -349,7 +308,7 @@ fn resolve_note(side: worth_query_host::Side) {
     .unwrap();
     assert!(s.pin().unwrap().edge::<Note>(other, z).unwrap());
     branches.switch(MAIN).unwrap();
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, Annotate {}), |d, _| {
         if !keep {
             d.delete(other)?;
         }
@@ -401,3 +360,5 @@ fn resolve_note(side: worth_query_host::Side) {
         );
     }
 }
+
+mod selection;

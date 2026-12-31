@@ -5,16 +5,16 @@
 //! guided by a shaving, which is its footprint.
 use super::*;
 use crate::suite::fixture::{principal, OWNER};
-use worth_query_host::{Acted, Run};
+use worth_query_host::{Acted, Run, SnapshotRead};
 
-#[derive(WorthSchema)]
-#[worth(entity = "planing.bench")]
+#[derive(WorthEntity)]
+#[worth(name = "planing.bench")]
 pub struct Bench {
     pub revision: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "planing.plank", disclosed_with = Bench)]
+#[derive(WorthEntity)]
+#[worth(name = "planing.plank", disclosed_with = Bench)]
 pub struct Plank {
     pub bench: EntityRef<Bench>,
     pub position: u64,
@@ -23,28 +23,28 @@ pub struct Plank {
     pub guide: Option<EntityRef<Shaving>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "planing.shaving", disclosed_with = Bench, via=bench, local_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name = "planing.shaving", disclosed_with = Bench, via=bench, local_key=PlanKey)]
 pub struct Shaving {
     pub bench: EntityRef<Bench>,
     pub length: u64,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "planing.shavings", entity = Shaving, role = Role)]
+#[worth(name = "planing.shavings", entity = Shaving, role = Role)]
 pub struct Shavings;
 
 /// Ranked and scalar: it emits nothing.
 #[derive(WorthProducer)]
-#[worth(producer = "planing.measure", subject = Plank, output = u64, rank = Plank::POSITION, owner = Plank::BENCH, reads(Plank::WIDTH))]
+#[worth(name = "planing.measure", subject = Plank, output = u64, rank = Plank::POSITION, owner = Plank::BENCH, reads(Plank::WIDTH))]
 pub struct Measure;
 
 #[derive(WorthProducer)]
-#[worth(producer = "planing.plane", subject = Plank, output = u64, emits(Shaving), rank = Plank::POSITION, owner = Plank::BENCH, uses(Measure), reads(Plank::POSITION, Shaving::BENCH))]
+#[worth(name = "planing.plane", subject = Plank, output = u64, emits(Shaving), rank = Plank::POSITION, owner = Plank::BENCH, uses(Measure), reads(Plank::POSITION, Shaving::BENCH))]
 pub struct Plane;
 
 #[derive(WorthAction)]
-#[worth(action = "planing.lay", writes(Bench, Plank))]
+#[worth(name = "planing.lay", writes(Bench, Plank))]
 pub struct Lay {}
 
 worth_program! {
@@ -67,10 +67,10 @@ fn open(policy: ExecutionRequestPolicy, guided: bool) -> Home<Planing> {
         false => builder.footprint(Plank::POSITION, |at| Footprint::Keys(vec![at])),
     };
     builder
-        .produce::<Measure>(|r, id| Ok(r.field(id, Plank::WIDTH)? * 10))
+        .produce::<Measure>(|r, id| Ok(r.read_field(id, Plank::WIDTH)? * 10))
         .produce_rows::<Plane>(|r, id, rows| {
             let measure = r.output::<Measure>(id)?.expect("a measured plank");
-            let position = r.field(id, Plank::POSITION)?;
+            let position = r.read_field(id, Plank::POSITION)?;
             let curl = PlanKey::number(position);
             let slot = rows.put(curl, NewShaving { length: measure })?;
             rows.name(slot, NamePlan::birth::<Shavings>(&curl))?;
@@ -88,7 +88,7 @@ fn plane(policy: ExecutionRequestPolicy, guided: bool, widths: &[u64]) -> Vec<u6
     let who = principal(&home, "planer", OWNER);
     let s = home.session(who).unwrap();
     let (planks, _) = s
-        .act::<Lay, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Lay {}), |d, _| {
             let bench = d.insert(Bench { revision: 0 })?;
             let mut planks = Vec::new();
             for (position, &width) in (0..).zip(widths) {
@@ -107,7 +107,7 @@ fn plane(policy: ExecutionRequestPolicy, guided: bool, widths: &[u64]) -> Vec<u6
     let pin = s.pin().unwrap();
     let planed = planks
         .iter()
-        .map(|&plank| pin.produced::<Plane>(plank).unwrap().unwrap());
+        .map(|&plank| pin.output::<Plane>(plank).unwrap().unwrap());
     planed.collect()
 }
 

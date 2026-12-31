@@ -7,15 +7,16 @@ use std::ops::Bound;
 use worth_authz::{SortDirection, SortKey};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
-    IndexListing, IndexProbe, ListedOrder, QueryAccess, QueryBound, QuerySource, ValueRange,
+    lowering::IndexListing, lowering::ListedOrder, lowering::QueryAccess, lowering::QueryBound,
+    lowering::QuerySource, lowering::ValueRange, IndexProbe,
 };
 use worth_relational::{IndexQuery, Selector};
-use worth_value::{InlineBytes, KeyRange, Value};
+use worth_value::{KeyRange, RawBytes, Value};
 
 use super::QueryPlan;
 use crate::home::Core;
-use crate::schema::{bounds, ordered_value, EntityLayout, IndexPlan, Predicate};
 use crate::Error;
+use worth_query_settle::{bounds, ordered_value, EntityLayout, Predicate};
 
 /// The selector routing commits to a live run of `access`; `None` when
 /// nothing bounds the rows it admits.
@@ -51,18 +52,10 @@ pub(super) fn selector(
             let by = partition.as_ref().map(|(key, _)| *key);
             let grid = core
                 .lowered
-                .indexes_on(layout.table)
+                .indexes_on(layout.table())
                 .find_map(|(_, index)| {
-                    let IndexPlan::Spatial {
-                        aspect,
-                        field: on,
-                        partition,
-                        axes,
-                    } = index.plan
-                    else {
-                        return None;
-                    };
-                    (on == *field && partition.map(|(key, _)| key) == by).then_some((aspect, axes))
+                    let (aspect, on, partition, axes) = index.spatial()?;
+                    (on == *field && partition == by).then_some((aspect, axes))
                 });
             Ok(grid.and_then(|(aspect, axes)| {
                 let (low, high) = bounds(window, axes)?;
@@ -118,18 +111,13 @@ impl RowSource {
                 let lowered = core.lowered.index(index)?;
                 Self::Spatial {
                     index,
-                    predicate: Predicate::new(index, lowered.plan, &probe)?,
-                    derived: lowered.derived_input,
+                    predicate: lowered.predicate(index, &probe)?,
+                    derived: lowered.derived_input(),
                 }
             }
             QuerySource::Ordered { index, listing } => {
                 let lowered = core.lowered.index(index)?;
-                let IndexPlan::Ordered {
-                    leading: Some(first),
-                    aspect,
-                    ..
-                } = lowered.plan
-                else {
+                let Some((first, aspect)) = lowered.leading() else {
                     return Err(Error::unsupported(
                         index,
                         "only an open ordered index lists rows",
@@ -143,7 +131,7 @@ impl RowSource {
                 Self::Listed {
                     index,
                     keys: ListedKeys { aspect, listing },
-                    derived: lowered.derived_input,
+                    derived: lowered.derived_input(),
                 }
             }
         })
@@ -161,7 +149,7 @@ impl RowSource {
                     ..
                 },
                 _,
-            ) => PageRead::Answered(predicate.aspect, predicate.query),
+            ) => PageRead::Answered(predicate.aspect(), predicate.into_query()),
             (
                 Self::Listed {
                     keys,
@@ -295,7 +283,7 @@ fn joined(parts: &[Value]) -> Option<Vec<u8>> {
 
 /// The keys beginning with `prefix`.
 fn within(prefix: &[u8]) -> Option<ValueRange> {
-    let bytes = |bytes: Vec<u8>| InlineBytes::try_new(bytes).ok().map(Value::Bytes);
+    let bytes = |bytes: Vec<u8>| RawBytes::try_new(bytes).ok().map(Value::Bytes);
     let mut past = prefix.to_vec();
     while past.last() == Some(&u8::MAX) {
         past.pop();

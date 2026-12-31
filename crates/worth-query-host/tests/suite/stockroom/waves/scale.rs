@@ -1,7 +1,7 @@
 //! Fixed-work move and seeded scratch reconstruction on the scalar program.
 use super::{config, line, principal, Edit, Order, PickLine, Units, Wave, OWNER};
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy};
-use worth_query_host::{Acted, Draft, Error, Home, RamDisk, RamMedia, Run, Session};
+use worth_query_host::{Acted, Draft, Error, Home, RamDisk, RamMedia, Run, Session, SnapshotRead};
 
 worth_program! {
     pub struct Picking;
@@ -12,10 +12,9 @@ worth_program! {
 fn picking() -> (Home<Picking>, Session<Picking>) {
     let home = Home::<Picking>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce::<Units>(|reads, wave| {
-            reads
-                .members(&wave)?
-                .into_iter()
-                .try_fold(0, |sum, id| Ok(sum + reads.field(id, PickLine::UNITS)?))
+            reads.members(&wave)?.into_iter().try_fold(0, |sum, id| {
+                Ok(sum + reads.read_field(id, PickLine::UNITS)?)
+            })
         })
         .open()
         .unwrap()
@@ -26,9 +25,9 @@ fn picking() -> (Home<Picking>, Session<Picking>) {
 
 fn pick<T>(
     s: &Session<Picking>,
-    f: impl FnMut(&mut Draft<'_, Picking, Edit>) -> Result<T, Error>,
+    mut f: impl FnMut(&mut Draft<'_, Picking, Edit>) -> Result<T, Error>,
 ) -> T {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, f)
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -49,11 +48,14 @@ fn moving_one_member_visits_two_keys_at_both_scales() {
         let before = stats();
         pick(&s, |d| d.set(id, PickLine::CARRIER, 2));
         let work = stats().since(before).unwrap();
-        assert_eq!((work.group_key_visits, work.executions), (2, 2));
+        assert_eq!(
+            (work.settlement.group_key_visits, work.settlement.executions),
+            (2, 2)
+        );
         assert_eq!(
             s.pin()
                 .unwrap()
-                .produced::<Units>(&Wave::of(order, (2, 8)))
+                .output::<Units>(&worth_query_decl::GroupRef::<Wave>::new(order, (2, 8)))
                 .unwrap(),
             Some(2)
         );
@@ -124,7 +126,10 @@ fn seeded_edits_agree_with_a_fresh_home_and_a_cold_sum() {
                 let actual = s
                     .pin()
                     .unwrap()
-                    .produced::<Units>(&Wave::of(owners[owner], (key, 8)))
+                    .output::<Units>(&worth_query_decl::GroupRef::<Wave>::new(
+                        owners[owner],
+                        (key, 8),
+                    ))
                     .unwrap();
                 assert_eq!(actual, (sum > 0).then_some(sum));
                 assert_eq!(
@@ -132,7 +137,10 @@ fn seeded_edits_agree_with_a_fresh_home_and_a_cold_sum() {
                     other
                         .pin()
                         .unwrap()
-                        .produced::<Units>(&Wave::of(fresh[owner], (key, 8)))
+                        .output::<Units>(&worth_query_decl::GroupRef::<Wave>::new(
+                            fresh[owner],
+                            (key, 8)
+                        ))
                         .unwrap()
                 );
             }

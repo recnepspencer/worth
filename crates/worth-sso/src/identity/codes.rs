@@ -9,8 +9,8 @@ use super::{
     IdentityHome, IssuedSession, SubjectAuth,
 };
 use crate::{grant::AuthCode, Error, RefreshTokenSecret};
-use worth_query_decl::InlineBytes;
-use worth_query_host::{Draft, Timestamp};
+use worth_query_decl::{InlineBytes, Timestamp};
+use worth_query_host::Draft;
 
 /// Issues the code digested as `digest` for `terms` in this attempt,
 /// returning its record retention expiry timestamp.

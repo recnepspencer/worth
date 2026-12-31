@@ -3,9 +3,10 @@ use worth_query_decl::{
     BranchGateDecl, BranchPolicyDecl, Landing, Scope, ScopeRows, Violation, WorthBranch,
     WorthBranchPolicy, WorthGate,
 };
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "records.end", on = Entry, ordered(end))]
+#[worth(name = "records.end", on = Entry, ordered(end))]
 pub struct ByEnd;
 
 /// A deletion of a linked record must leave a replacement in the old box.
@@ -68,7 +69,7 @@ impl WorthBranchPolicy for Protected {
     );
 }
 #[derive(WorthBranch)]
-#[worth(branch="main",policy=Protected)]
+#[worth(name="main",policy=Protected)]
 pub struct Main;
 
 worth_program! {
@@ -90,7 +91,7 @@ fn a_deletion_only_gate_sees_the_former_link_and_only_surviving_hits() {
     let who = principal(&home, "writer", EDITOR);
     let editor = home.session(who).unwrap();
     let ((book, leaf), _) = editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             let root = d.insert_owned(book, entry(1))?;
             let leaf = d.insert_owned(book, entry(2))?;
@@ -101,7 +102,7 @@ fn a_deletion_only_gate_sees_the_former_link_and_only_surviving_hits() {
         .unwrap();
     let delete = || {
         editor
-            .act::<Change, _>(Run::Fresh, who, None, |d| d.delete(leaf))
+            .act(Run::fresh(who, Change {}), |d, _| d.delete(leaf))
             .and_then(Acted::executed)
     };
     assert_eq!(
@@ -110,7 +111,7 @@ fn a_deletion_only_gate_sees_the_former_link_and_only_surviving_hits() {
     );
     assert!(editor.pin().unwrap().exists(leaf).unwrap());
     editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let replacement = d.insert_owned(book, entry(3))?;
             d.set(replacement, Entry::AREA, area(2))
         })
@@ -128,7 +129,7 @@ fn a_mistyped_gate_probe_cannot_authorize_a_write() {
     let who = principal(&home, "writer", EDITOR);
     let editor = home.session(who).unwrap();
     let (id, _) = editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Change {}), |d, _| {
             let book = d.insert(Book { label: 1 })?;
             d.insert_owned(book, entry(3))
         })
@@ -136,7 +137,9 @@ fn a_mistyped_gate_probe_cannot_authorize_a_write() {
         .unwrap();
     for end in [31, 32, 33, 34, 36] {
         let refused = editor
-            .act::<Change, _>(Run::Fresh, who, None, |d| d.set(id, Entry::END, end))
+            .act(Run::fresh(who, Change {}), |d, _| {
+                d.set(id, Entry::END, end)
+            })
             .and_then(Acted::executed);
         assert_eq!(
             refused.err().unwrap().kind(),
@@ -145,7 +148,7 @@ fn a_mistyped_gate_probe_cannot_authorize_a_write() {
         assert_eq!(editor.pin().unwrap().view(id).unwrap().end, 5);
     }
     editor
-        .act::<Change, _>(Run::Fresh, who, None, |d| d.set(id, Entry::END, 35))
+        .act(Run::fresh(who, Change {}), |d, _| d.set(id, Entry::END, 35))
         .and_then(Acted::executed)
         .unwrap();
 }

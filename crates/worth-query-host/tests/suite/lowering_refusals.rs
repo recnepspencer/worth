@@ -1,42 +1,42 @@
 //! Supported entity naming schemes open successfully.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthNameDiscriminator,
-    WorthNameRole, WorthNamingScheme, WorthProgram, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthEntity,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProgram,
 };
 use worth_query_host::{Error, Home, RamDisk, RamMedia};
 
 use super::fixture::config;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "lower.roles")]
+#[worth(name = "lower.roles")]
 #[repr(u16)]
 pub enum Role {
     Side = 1,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthNameDiscriminator)]
-#[worth(namespace = "lower.ordinal", role = Role)]
+#[worth(name = "lower.ordinal", role = Role)]
 pub struct Ordinal {
     pub index: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "lower.face")]
+#[derive(WorthEntity)]
+#[worth(name = "lower.face")]
 pub struct Face {
     pub label: BoundedString<32>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "lower.adjacent", from = Face, to = Face, no_self_edge)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "lower.adjacent", from = Face, to = Face, no_self_edge)]
 pub struct Adjacent;
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "lower.plain", entity = Face, role = Role)]
+#[worth(name = "lower.plain", entity = Face, role = Role)]
 pub struct PlainNames;
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "lower.split", entity = Face, role = Role, split(Side = Ordinal))]
+#[worth(name = "lower.split", entity = Face, role = Role, split(Side = Ordinal))]
 pub struct SplitNames;
 
 macro_rules! program {
@@ -63,25 +63,27 @@ fn plain_and_splittable_entity_naming_schemes_open() {
 
 #[test]
 fn structural_closure_names_the_full_path_to_an_ordinary_input() {
-    use worth_query_decl::{EntityRef, ProgramDecl, ProgramParts, WorthEntity, WorthProducer};
-    #[derive(WorthSchema)]
-    #[worth(entity = "stock.list", structural)]
+    use worth_query_decl::{
+        lowering::ProgramParts, EntityRef, ProgramDecl, WorthEntity, WorthProducer,
+    };
+    #[derive(WorthEntity)]
+    #[worth(name = "stock.list", structural)]
     struct List {
         count: u64,
     }
-    #[derive(WorthSchema)]
-    #[worth(entity="stock.line", disclosed_with=List)]
+    #[derive(WorthEntity)]
+    #[worth(name="stock.line", disclosed_with=List)]
     struct Line {
         list: EntityRef<List>,
     }
-    #[derive(WorthProducer)]
-    #[worth(producer="stock.project", evaluation=fresh, output=u64, reads(Line::LIST, Face::LABEL))]
+    #[derive(worth_query_decl::WorthRecipe)]
+    #[worth(name="stock.project", question = worth_query_decl::EntityRef<Line>, output=u64, reads(Line::LIST, Face::LABEL))]
     struct Project;
-    #[derive(WorthProducer)]
-    #[worth(producer="stock.sum", evaluation=fresh, output=u64, reads(Line::LIST))]
+    #[derive(worth_query_decl::WorthRecipe)]
+    #[worth(name="stock.sum", question = worth_query_decl::EntityRef<Line>, output=u64, reads(Line::LIST))]
     struct Sum;
-    #[derive(WorthProducer)]
-    #[worth(producer="stock.raw", evaluation=fresh, output=String, reads(Line::LIST))]
+    #[derive(worth_query_decl::WorthRecipe)]
+    #[worth(name="stock.raw", question = worth_query_decl::EntityRef<Line>, output=String, reads(Line::LIST))]
     struct Raw;
     let parts = ProgramParts::new().entities(&[Line::ENTITY, Face::ENTITY, List::ENTITY]);
     let assemble = |decls| ProgramDecl::assemble("stock", 1, &parts.producers(decls));
@@ -101,9 +103,9 @@ fn structural_closure_names_the_full_path_to_an_ordinary_input() {
 
 #[test]
 fn a_label_never_addresses_an_owned_child() {
-    use worth_query_decl::{Label, ProgramDecl, ProgramParts, WorthEntity};
-    #[derive(WorthSchema)]
-    #[worth(entity = "stock.child", owned_by = Face, key = title)]
+    use worth_query_decl::{lowering::ProgramParts, Label, ProgramDecl, WorthEntity};
+    #[derive(WorthEntity)]
+    #[worth(name = "stock.child", owned_by = Face, key = title)]
     struct Child {
         title: Label<16>,
     }

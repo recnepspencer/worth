@@ -11,7 +11,7 @@ use crate::schema::GroupInputs;
 use crate::Error;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{usize_to_u64, EntityId};
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 mod components;
 
@@ -35,7 +35,7 @@ impl Delta {
     }
 }
 
-type Address = (EntityId, InlineBytes);
+type Address = (EntityId, RawBytes);
 
 #[derive(Default)]
 struct Changes {

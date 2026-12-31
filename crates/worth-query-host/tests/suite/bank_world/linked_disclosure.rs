@@ -1,42 +1,42 @@
 //! The existence of a bound edge discloses the field holding its endpoint.
 use crate::suite::fixture::{config, principal, EDITOR, VIEWER};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
-    WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
+    WorthProducer,
 };
-use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, Run, Session};
+use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, Run, Session, SnapshotRead};
 
-#[derive(WorthSchema)]
-#[worth(entity = "clinic.patient")]
+#[derive(WorthEntity)]
+#[worth(name = "clinic.patient")]
 pub struct Patient {
     number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "clinic.diagnosis", disclosed_with = Patient)]
+#[derive(WorthEntity)]
+#[worth(name = "clinic.diagnosis", disclosed_with = Patient)]
 pub struct Diagnosis {
     patient: EntityRef<Patient>,
     code: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "clinic.visit", disclosed_with = Patient)]
+#[derive(WorthEntity)]
+#[worth(name = "clinic.visit", disclosed_with = Patient)]
 pub struct Visit {
     patient: EntityRef<Patient>,
     #[worth(link = DiagnosedAs, sensitive)]
     diagnosis: Option<EntityRef<Diagnosis>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "clinic.diagnosed_as", from = Visit, to = Diagnosis, max_out = 1, on_delete = block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "clinic.diagnosed_as", from = Visit, to = Diagnosis, max_out = 1, on_delete = block)]
 pub struct DiagnosedAs;
 
 #[derive(WorthAction)]
-#[worth(action = "clinic.record", writes(Patient, Diagnosis, Visit))]
+#[worth(name = "clinic.record", writes(Patient, Diagnosis, Visit))]
 pub struct Record {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "clinic.diagnosed", subject = Visit, output = bool, outgoing(DiagnosedAs))]
+#[worth(name = "clinic.diagnosed", subject = Visit, output = bool, outgoing(DiagnosedAs))]
 pub struct Diagnosed;
 
 #[derive(worth_query_decl::WorthReads)]
@@ -45,7 +45,7 @@ pub struct AttemptClaims;
 type Attempt = crate::suite::Unlisted<AttemptClaims>;
 
 #[derive(WorthProducer)]
-#[worth(includes(Attempt), producer = "clinic.listed", subject = Visit, output = bool, reads(Diagnosis::CODE))]
+#[worth(includes(Attempt), name = "clinic.listed", subject = Visit, output = bool, reads(Diagnosis::CODE))]
 pub struct Listed;
 
 worth_program! {
@@ -73,7 +73,7 @@ fn clinic(undeclared: bool) -> Home<Clinic> {
 }
 
 fn record(s: &Session<Clinic>) -> Result<EntityRef<Visit>, Error> {
-    s.act::<Record, _>(Run::Fresh, s.principal(), None, |draft| {
+    s.act(Run::fresh(s.principal(), Record {}), |draft, _| {
         let patient = draft.insert(Patient { number: 1 })?;
         let diagnosis = draft.insert(Diagnosis { patient, code: 9 })?;
         draft.insert(Visit {
@@ -92,12 +92,12 @@ fn a_sensitive_link_gates_the_output_even_when_only_edge_existence_is_read() {
     let clerk = home.session(principal(&home, "clerk", VIEWER)).unwrap();
     let id = record(&doctor).unwrap();
     assert_eq!(
-        doctor.pin().unwrap().produced::<Diagnosed>(id).unwrap(),
+        doctor.pin().unwrap().output::<Diagnosed>(id).unwrap(),
         Some(true)
     );
     let pin = clerk.pin().unwrap();
-    assert_eq!(pin.produced::<Listed>(id).unwrap(), Some(true));
-    let result = pin.produced::<Diagnosed>(id);
+    assert_eq!(pin.output::<Listed>(id).unwrap(), Some(true));
+    let result = pin.output::<Diagnosed>(id);
     assert!(
         matches!(
             result,

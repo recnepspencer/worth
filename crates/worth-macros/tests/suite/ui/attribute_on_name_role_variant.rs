@@ -1,5 +1,5 @@
 #[derive(Clone, Copy, PartialEq, Eq, worth_macros::WorthNameRole)]
-#[worth(namespace = "outline.parts")]
+#[worth(name = "outline.parts")]
 #[repr(u16)]
 pub enum Part {
     Heading = 1,

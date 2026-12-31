@@ -42,8 +42,13 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 161] = [
+const CHECK_ONLY_UI_FILES: [&str; 166] = [
+    "witnessed_field_cannot_call_exists.rs",
+    "platform_record_authority.rs",
+    "platform_grant_cannot_be_forged.rs",
+    "immutable_approval.rs",
     "check_of_another_subject.rs",
+    "output_of_another_entity.rs",
     "forged_producer_stop.rs",
     "refusal_of_another_producer.rs",
     "fold_wrong_audience.rs",
@@ -272,7 +277,7 @@ fn part_actions_accept_only_their_declared_basis() {
     fn edit(app: &Session<App>, key: RunKey) -> Result<(), Error> {
         let session = app.part::<Model>();
         let who = session.principal();
-        session.act::<Edit, _>(Run::Fresh, who, None, |_| Ok(()))?;
+        session.act(Run::fresh(who, Edit {}), |_, _| Ok(()))?;
         let shown = session.durable_shown()?;
         session.act_reviewed::<Apply, _>(shown.head(), key, who, None, |_| Ok(()))?;
         Ok(())

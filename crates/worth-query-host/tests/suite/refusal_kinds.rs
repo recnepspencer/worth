@@ -5,9 +5,9 @@
 //! from a row that never existed. Storage and digest refusals reach a
 //! front-door `Result` through `?` with their owners' rows.
 
+use worth_query_decl::{BranchProtection, ScopeKey};
 use worth_query_host::{
-    Acted, ApprovalDigest, BranchProtection, Error, FsMedia, RefusalKind, Run, ScopeKey, Session,
-    MAIN,
+    Acted, ApprovalDigest, Error, FsMedia, RefusalKind, Run, Session, SnapshotRead, MAIN,
 };
 
 use super::fixture::{
@@ -23,9 +23,11 @@ fn kind<T>(result: Result<T, Error>) -> RefusalKind {
 
 fn edit<R>(
     session: &Session<Cad>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Cad, Edit>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Cad, Edit>) -> Result<R, Error>,
 ) -> Result<R, Error> {
-    let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, write);
+    let acted = session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+        write(draft)
+    });
     acted.and_then(Acted::executed).map(|(answer, _)| answer)
 }
 
@@ -42,10 +44,7 @@ fn a_withheld_row_and_a_row_that_never_existed_are_one_kind() {
     })
     .unwrap();
     let undone = edit(&editor, |w| w.insert(part_named("undone"))).unwrap();
-    editor
-        .history()
-        .undo(&editor.branch_head().unwrap())
-        .unwrap();
+    editor.undo(&editor.branch_head().unwrap()).unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let pinned = viewer.pin().unwrap();
     assert_eq!(kind(pinned.view(hidden)), RefusalKind::NotFound);

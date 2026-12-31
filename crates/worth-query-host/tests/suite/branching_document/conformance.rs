@@ -15,7 +15,7 @@ fn scoped_membership_matches_lean_vectors() {
         let mut values = row.trim_matches(['(', ')']).split(',');
         let mut next = || values.next().unwrap().parse::<i64>().unwrap();
         let (left, right, expected) = (next(), next(), next());
-        s.act::<Change, _>(Run::Fresh, s.principal(), None, |d| {
+        s.act(Run::fresh(s.principal(), Change {}), |d, _| {
             d.set(a, Edit::START, left)?;
             d.set(b, Edit::START, right)
         })
@@ -37,7 +37,9 @@ fn scoped_wakes_and_refusal_match_quint_trace() {
         let refused = match op {
             1 => false,
             5 => s
-                .act::<Change, _>(Run::Fresh, who, None, |d| d.relate::<DependsOn>(root, last))
+                .act(Run::fresh(who, Change {}), |d, _| {
+                    d.relate::<DependsOn>(root, last)
+                })
                 .and_then(Acted::executed)
                 .is_err(),
             _ => {

@@ -7,7 +7,7 @@ mod float;
 mod temporal;
 
 pub use big_int::BigInt;
-pub use bytes::{BlobRef, InlineBytes, PersistentNameId};
+pub use bytes::{BlobRef, PersistentNameId, RawBytes};
 pub use decimal::Decimal;
 pub use float::{CanonicalF32, CanonicalF64};
 pub use temporal::{CivilDate, Timestamp};

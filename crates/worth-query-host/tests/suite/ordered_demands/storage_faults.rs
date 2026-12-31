@@ -10,9 +10,9 @@ use super::program::{
 };
 use crate::suite::fixture::{config, principal, EDITOR};
 use crate::suite::one_job::{runs, AskOnce};
-use worth_query_decl::EntityRef;
+use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::{
-    Confined, Demanded, EntityId, Error, ExecutionStop, Home, Media, RamDisk, RamMedia, RefusalKind,
+    Confined, Demanded, Error, ExecutionStop, Home, Media, RamDisk, RamMedia, RefusalKind,
 };
 
 /// Which layer answers 0 over the failure.
@@ -34,7 +34,7 @@ fn stored() -> (RamDisk, EntityId, EntityRef<Solid>) {
     let home = open(&disk, workers(0), &Runs::default());
     let editor = principal(&home, "editor", EDITOR);
     let s = home.session(editor).unwrap();
-    let mut writer = s.blobs().writer().unwrap();
+    let mut writer = s.blob_writer().unwrap();
     writer.push(&[7; 200_000]).unwrap();
     let upload = writer.commit().unwrap();
     let id = edit(&s, |d| {

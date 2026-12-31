@@ -25,7 +25,7 @@ fn capped_as(catch: bool, declared: fn(DerivedDecl) -> DerivedDecl) -> Schema {
         .derived(declared(DerivedDecl::tracked(TOTAL, move |r, id| {
             let value = int_of(r.get(id, VALUE)?.as_deref());
             let prior = match r.follow(id, PREVIOUS, 0)? {
-                Some(parent) => match r.produced(parent, TOTAL) {
+                Some(parent) => match r.output(parent, TOTAL) {
                     Ok(Some(fields)) => int_of(Some(&fields)),
                     Ok(_) => 0,
                     Err(_) if catch => 0,

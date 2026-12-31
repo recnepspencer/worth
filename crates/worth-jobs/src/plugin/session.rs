@@ -3,8 +3,8 @@
 //! principal and purpose see and writes only through the program's
 //! declared actions. It hands out no home, governance, storage, branch or
 //! session handle, so plugin code reaches nothing around those two doors.
-use worth_query_decl::{Action, Declares, WorthAction};
-use worth_query_host::{Draft, PinnedSnapshot, PrincipalId, PurposeId, Run, Session};
+use worth_query_decl::{Action, Declares, EntityId, PurposeId, WorthAction};
+use worth_query_host::{Draft, PinnedSnapshot, Run, Session};
 
 use crate::Error;
 
@@ -20,7 +20,7 @@ impl<P> PluginSession<P> {
         Self { session }
     }
 
-    pub fn principal(&self) -> PrincipalId {
+    pub fn principal(&self) -> EntityId {
         self.session.principal()
     }
 
@@ -35,18 +35,18 @@ impl<P> PluginSession<P> {
     }
 
     /// Runs declared action `A` as the plugin, in one commit.
-    pub fn act<A: WorthAction<Basis = worth_query_decl::Latest>, R>(
+    pub fn act<A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow, R>(
         &self,
-        run: Run,
-        write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
+        run: Run<'_, A>,
+        write: impl FnMut(&mut Draft<'_, P, A>, &A) -> Result<R, Error>,
     ) -> Result<R, Error>
     where
         P: Declares<Action, A>,
     {
-        let principal = self.session.principal();
-        let acted = self
-            .session
-            .try_act::<A, R, Error>(run, principal, None, write)?;
+        if run.subject() != self.session.principal() {
+            return Err(Error::InvalidConfig);
+        }
+        let acted = self.session.try_act::<A, R, Error>(run, write)?;
         Ok(acted.executed()?.0)
     }
 }

@@ -8,14 +8,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy,
-    WorthAbilities, WorthAction, WorthBinaryValue, WorthManagedIndex, WorthNameRole,
-    WorthNamingScheme, WorthProducer, WorthQuery, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
+    RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthBinaryValue,
+    WorthEntity, WorthManagedIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
-    Ability, Acted, CursorKey, DirectoryMode, EntityId, Error, Grant, GrantTarget, Home,
-    HomeBuilder, HomeConfig, HomeId, ManualClock, Media, RamDisk, RamMedia, Rights, Run, ScopeKey,
-    Session, Timestamp, MAIN,
+    Acted, CursorKey, DirectoryMode, Error, Grant, GrantTarget, Home, HomeBuilder, HomeConfig,
+    HomeId, ManualClock, Media, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 pub const HOME: HomeId = HomeId::from_bytes([0xCA; 16]);
@@ -29,22 +28,22 @@ pub const WRAP_CUT: usize = 27_052_033;
 pub const FACES_PER_SLOT: u32 = 42;
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "cad.solid_payload")]
+#[worth(name = "cad.solid_payload")]
 pub struct SolidPayload {
     pub shell_bytes: InlineBytes<{ 32 << 20 }>,
     pub face_count: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "cad.sweep_feature")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "cad.sweep_feature")]
 pub struct SweepFeature {
     pub name: BoundedString<64>,
     pub lumens: u32,
     pub revision: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "cad.wrap_cut_feature")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "cad.wrap_cut_feature")]
 pub struct WrapCutFeature {
     pub name: BoundedString<64>,
     pub slot_count: u32,
@@ -52,16 +51,16 @@ pub struct WrapCutFeature {
 }
 
 /// A note disclosed exactly with the wrap cut it annotates.
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "cad.part_note", disclosed_with = WrapCutFeature)]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "cad.part_note", disclosed_with = WrapCutFeature)]
 pub struct PartNote {
     pub feature: EntityRef<WrapCutFeature>,
     pub text: BoundedString<256>,
 }
 
 /// A supplier quote whose cost only a sensitive reader is disclosed.
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "cad.quote")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "cad.quote")]
 pub struct Quote {
     pub name: BoundedString<64>,
     #[worth(sensitive, merge = "lww")]
@@ -69,8 +68,8 @@ pub struct Quote {
 }
 
 /// One part of an assembly; past 16 KiB its mesh is kept outside its row.
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "cad.assembly_part")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "cad.assembly_part")]
 pub struct AssemblyPart {
     pub name: BoundedString<64>,
     pub mesh: InlineBytes<{ 32 << 20 }>,
@@ -78,49 +77,49 @@ pub struct AssemblyPart {
 
 /// A part's specification sheet, disclosed with its part and short enough
 /// to be kept in its row.
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "cad.part_sheet", disclosed_with = AssemblyPart)]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "cad.part_sheet", disclosed_with = AssemblyPart)]
 pub struct PartSheet {
     pub part: EntityRef<AssemblyPart>,
     pub sheet: InlineBytes<{ 16 << 10 }>,
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "cad.cuts_by_name", on = WrapCutFeature, ordered(name))]
+#[worth(name = "cad.cuts_by_name", on = WrapCutFeature, ordered(name))]
 pub struct CutsByName;
 
 #[derive(WorthQuery)]
-#[worth(query = "cad.quotes", from = Quote, public, order_by(name))]
+#[worth(name = "cad.quotes", from = Quote, public, order_by(name))]
 pub struct Quotes;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "cad.roles")]
+#[worth(name = "cad.roles")]
 #[repr(u16)]
 pub enum Role {
     Cut = 1,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "cad.cut_names", entity = WrapCutFeature, role = Role)]
+#[worth(name = "cad.cut_names", entity = WrapCutFeature, role = Role)]
 pub struct CutNames;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.sweep_solver", subject = SweepFeature, output = SolidPayload, reads(SweepFeature::{LUMENS, REVISION}))]
+#[worth(name = "cad.sweep_solver", subject = SweepFeature, output = SolidPayload, reads(SweepFeature::{LUMENS, REVISION}))]
 pub struct SweepSolver;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.wrap_cut_solver", subject = WrapCutFeature, output = SolidPayload, reads(WrapCutFeature::{REVISION, SLOT_COUNT}))]
+#[worth(name = "cad.wrap_cut_solver", subject = WrapCutFeature, output = SolidPayload, reads(WrapCutFeature::{REVISION, SLOT_COUNT}))]
 pub struct WrapCutSolver;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "cad.edit",
+    name = "cad.edit",
     writes(SweepFeature, WrapCutFeature, PartNote, Quote, AssemblyPart, PartSheet)
 )]
 pub struct Edit {}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "cad.operations")]
+#[worth(name = "cad.operations")]
 pub enum Operations {
     Replicate,
 }
@@ -189,13 +188,13 @@ pub fn solvers(builder: HomeBuilder<Parts>) -> HomeBuilder<Parts> {
 pub fn sized(builder: HomeBuilder<Parts>, sweep: usize, cut: usize) -> HomeBuilder<Parts> {
     builder
         .produce::<SweepSolver>(move |reads, id| {
-            let lumens = reads.field(id, SweepFeature::LUMENS)?;
-            let revision = reads.field(id, SweepFeature::REVISION)?;
+            let lumens = reads.read_field(id, SweepFeature::LUMENS)?;
+            let revision = reads.read_field(id, SweepFeature::REVISION)?;
             Ok(payload(sweep, seed(1, lumens, revision), lumens * 6))
         })
         .produce::<WrapCutSolver>(move |reads, id| {
-            let slots = reads.field(id, WrapCutFeature::SLOT_COUNT)?;
-            let revision = reads.field(id, WrapCutFeature::REVISION)?;
+            let slots = reads.read_field(id, WrapCutFeature::SLOT_COUNT)?;
+            let revision = reads.read_field(id, WrapCutFeature::REVISION)?;
             let faces = slots * FACES_PER_SLOT;
             Ok(payload(cut, seed(2, slots, revision), faces))
         })
@@ -207,8 +206,14 @@ pub fn config_of(home: HomeId) -> HomeConfig {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
     HomeConfig::new(home, clock, CursorKey::new([0xCB; 32]))
         .birth_key(crate::suite::paired_key())
-        .with_max_commit_bytes(64 << 20)
-        .recent_steps(1)
+        .storage(worth_query_host::StoragePolicy {
+            max_commit_bytes: 64 << 20,
+            ..Default::default()
+        })
+        .delivery(worth_query_host::DeliveryPolicy {
+            recent_steps: 1,
+            ..Default::default()
+        })
 }
 
 pub fn config() -> HomeConfig {
@@ -245,8 +250,10 @@ pub const READER: &[Ability] = &[Ability::Read, Ability::Merge];
 /// Registers `name` holding `abilities` on every row and on `MAIN`, with
 /// the branch rights that go with them.
 pub fn principal(home: &Home<Parts>, name: &str, abilities: &[Ability]) -> EntityId {
-    let governance = home.governance();
-    let who = governance.register_principal(name.as_bytes()).unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     let mut branch = abilities.to_vec();
     branch.extend([Ability::Enter, Ability::Fork]);
     if abilities.contains(&Ability::Write) {
@@ -264,9 +271,9 @@ pub fn principal(home: &Home<Parts>, name: &str, abilities: &[Ability]) -> Entit
             &branch[..],
         ),
     ] {
-        let id = governance.grant_id(label.as_bytes());
+        let id = worth_query_host::grant_named(label.as_bytes());
         let grant = Grant::allow(id, who, Rights::of(held), target);
-        governance.grant(&grant).unwrap();
+        home.govern(|tx| tx.grant(&grant)).unwrap();
     }
     who
 }
@@ -274,10 +281,12 @@ pub fn principal(home: &Home<Parts>, name: &str, abilities: &[Ability]) -> Entit
 /// Runs one edit as the session's principal.
 pub fn edit<T>(
     session: &Session<Parts>,
-    write: impl FnMut(&mut worth_query_host::Draft<'_, Parts, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Parts, Edit>) -> Result<T, Error>,
 ) -> Result<T, Error> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(done, _)| done)
 }

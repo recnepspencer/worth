@@ -6,12 +6,12 @@
 use std::num::NonZeroU8;
 
 use worth_query_decl::{
-    Ability, ApprovalRule, ApprovalTrigger, BranchGateDecl, BranchPolicyDecl, InvariantScope,
-    Landing, ProgramDecl, ProgramParts, QuorumExpr, WorthEntity, WorthSchema,
+    lowering::ProgramParts, Ability, ApprovalRule, ApprovalTrigger, BranchGateDecl,
+    BranchPolicyDecl, InvariantScope, Landing, ProgramDecl, QuorumExpr, WorthEntity,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "shelf.book")]
+#[derive(WorthEntity)]
+#[worth(name = "shelf.book")]
 pub struct Book {
     pub pages: i64,
     #[worth(sensitive)]
@@ -19,8 +19,8 @@ pub struct Book {
 }
 
 /// `shelf.book` with its page count declared unique.
-#[derive(WorthSchema)]
-#[worth(entity = "shelf.book", unique(pages))]
+#[derive(WorthEntity)]
+#[worth(name = "shelf.book", unique(pages))]
 pub struct TwinBook {
     pub pages: i64,
     #[worth(sensitive)]

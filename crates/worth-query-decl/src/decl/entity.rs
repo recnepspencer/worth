@@ -1,12 +1,11 @@
 //! Entities: rows with generational identity, their uniqueness, exclusive
 //! aspect groups and ownership.
 
-use worth_authz::RowShape;
 use worth_id::TableId;
 use worth_value::SchemaDescriptor;
 
 use super::index::IndexDecl;
-use crate::row::{lower, row_shape, FieldDecl, FieldId, WorthRow};
+use crate::row::{lower, FieldDecl, FieldId, WorthRow};
 use crate::Error;
 
 /// Where a row lives, which decides whether it forks and rewinds.
@@ -168,12 +167,12 @@ pub struct EntityDecl {
     disclosed: Option<DisclosedWith>,
     freeze: Option<FrozenWhen>,
     principal: bool,
-    key: Option<(crate::KeyDecl, bool)>,
+    key: Option<(crate::decl::KeyDecl, bool)>,
 }
 
 impl EntityDecl {
     #[doc(hidden)]
-    pub const fn __derived_profile<P: crate::Profile>(self) -> Self {
+    pub const fn __derived_profile<P: crate::field::Profile>(self) -> Self {
         Self {
             structural: P::STRUCTURAL,
             ..self
@@ -190,7 +189,7 @@ impl EntityDecl {
         &self,
         item: &str,
         source: &str,
-    ) -> Result<crate::ExpressionFilter, Error> {
+    ) -> Result<crate::filter::ExpressionFilter, Error> {
         super::expression::admit_over(
             self.field_decls(),
             source,
@@ -236,11 +235,11 @@ impl EntityDecl {
         self.deadline
     }
 
-    pub const fn emitted(mut self, key: crate::KeyDecl, owner_wide: bool) -> Self {
+    pub const fn emitted(mut self, key: crate::decl::KeyDecl, owner_wide: bool) -> Self {
         self.key = Some((key, owner_wide));
         self
     }
-    pub const fn emission_key(&self) -> Option<(crate::KeyDecl, bool)> {
+    pub const fn emission_key(&self) -> Option<(crate::decl::KeyDecl, bool)> {
         self.key
     }
 
@@ -248,8 +247,7 @@ impl EntityDecl {
     pub const fn __answers<Q: crate::WorthProducer, S: WorthEntity>(mut self) -> Self {
         let question = Q::PRODUCER;
         assert!(
-            matches!(question.evaluation(), crate::Evaluation::Fresh)
-                && !question.requires_fresh_occurrence(),
+            !question.requires_fresh_occurrence(),
             "answers require a reusable fresh producer"
         );
         assert!(
@@ -304,163 +302,13 @@ impl EntityDecl {
     pub const fn is_witnessed(&self) -> bool {
         self.witnessed
     }
-
-    /// The program's principals are rows of this table: a registered
-    /// principal's id names a row of it, which an action places on a
-    /// branch ([`WorthPrincipal`]) to relate it like any other row.
-    pub const fn principal(self) -> Self {
-        Self {
-            principal: true,
-            ..self
-        }
-    }
-
-    pub const fn is_principal(&self) -> bool {
-        self.principal
-    }
-
-    /// Discloses every row exactly with the row of `owner` (in `table`)
-    /// its field at `via` names.
-    pub const fn disclosed_with(self, owner: &'static str, table: TableId, via: u16) -> Self {
-        Self {
-            disclosed: Some(DisclosedWith { owner, table, via }),
-            ..self
-        }
-    }
-
-    pub const fn disclosure_owner(&self) -> Option<DisclosedWith> {
-        self.disclosed
-    }
-
-    #[doc(hidden)]
-    pub const fn __frozen_when(
-        mut self,
-        field: u16,
-        encode: fn() -> Result<worth_value::Value, Error>,
-    ) -> Self {
-        self.freeze = Some(FrozenWhen { field, encode });
-        self
-    }
-
-    /// State field and canonical enum column that freeze this class.
-    pub fn frozen_when(&self) -> Result<Option<(usize, worth_value::Value)>, Error> {
-        self.freeze
-            .map(|rule| Ok((usize::from(rule.field), (rule.encode)()?)))
-            .transpose()
-    }
-
-    /// Every entity reference a row holds names a row of its own disclosure
-    /// scope, unless the field is declared `cross_partition`.
-    pub const fn partition_isolated(self) -> Self {
-        Self {
-            isolated: true,
-            ..self
-        }
-    }
-
-    pub const fn is_partition_isolated(&self) -> bool {
-        self.isolated
-    }
-
-    pub const fn fields(self, fields: &'static [FieldDecl]) -> Self {
-        Self { fields, ..self }
-    }
-
-    pub const fn unique(self, unique: &'static [UniqueDecl]) -> Self {
-        Self { unique, ..self }
-    }
-
-    pub const fn one_of(self, one_of: &'static [OneOfDecl]) -> Self {
-        Self { one_of, ..self }
-    }
-
-    /// Indexes declared on the entity's own fields.
-    pub const fn indexes(self, indexes: &'static [IndexDecl]) -> Self {
-        Self { indexes, ..self }
-    }
-
-    /// Owned by rows of `parent` (in `table`), keyed by the field at `key`
-    /// if any.
-    pub const fn owned_by(self, parent: &'static str, table: TableId, key: Option<u16>) -> Self {
-        Self {
-            owner: Some(OwnerDecl { parent, table, key }),
-            ..self
-        }
-    }
-
-    pub const fn name(&self) -> &'static str {
-        self.name
-    }
-
-    pub const fn version(&self) -> u16 {
-        self.version
-    }
-
-    pub const fn scope(&self) -> RowScope {
-        self.scope
-    }
-
-    pub const fn table(&self) -> TableId {
-        self.table
-    }
-
-    /// Refuses a table, the entity's or its owner's, that is not
-    /// [`TableId::derive`] of the persisted name.
-    pub(crate) fn check_tables(&self) -> Result<(), Error> {
-        let owner = self
-            .owner
-            .map(|owner| owner.table == TableId::derive(owner.parent));
-        if self.table != TableId::derive(self.name) || owner == Some(false) {
-            return Err(Error::invalid(
-                self.name,
-                "an entity's table, and its owner's, derive from the persisted names",
-            ));
-        }
-        Ok(())
-    }
-
-    /// Recover the untyped coordinate at a declared field position.
-    pub fn field_id(&self, index: usize) -> Option<FieldId> {
-        self.fields.get(index)?;
-        Some(FieldId::new(self.name(), u16::try_from(index).ok()?))
-    }
-
-    pub const fn field_decls(&self) -> &'static [FieldDecl] {
-        self.fields
-    }
-
-    pub const fn unique_decls(&self) -> &'static [UniqueDecl] {
-        self.unique
-    }
-
-    pub const fn one_of_decls(&self) -> &'static [OneOfDecl] {
-        self.one_of
-    }
-
-    pub const fn index_decls(&self) -> &'static [IndexDecl] {
-        self.indexes
-    }
-
-    pub const fn owner(&self) -> Option<OwnerDecl> {
-        self.owner
-    }
-
-    /// The one schema descriptor of the entity's own fields.
-    pub fn schema(&self) -> Result<SchemaDescriptor, Error> {
-        lower(self.name, self.version, self.fields)
-    }
-
-    /// Per-field disclosure policies, in column order.
-    pub fn row_shape(&self) -> RowShape {
-        row_shape(self.fields)
-    }
 }
 
 /// An entity table: rows with generational [`worth_id::EntityId`]s.
 // v2-guard: law-trait
 pub trait WorthEntity: WorthRow<Kind = ()> {
     type Origin;
-    type Profile: crate::Profile;
+    type Profile: crate::field::Profile;
     /// The declaration; its table derives from the persisted name, so it is
     /// stable across Rust renames.
     const ENTITY: EntityDecl;
@@ -471,7 +319,7 @@ pub trait WorthEntity: WorthRow<Kind = ()> {
     type View;
 
     /// The view of one row's disclosed slots, one per declared field.
-    fn view(slots: &[Option<crate::DisclosedField>]) -> Result<Self::View, crate::Error>;
+    fn view(slots: &[Option<worth_authz::DisclosedField>]) -> Result<Self::View, crate::Error>;
 
     /// [`Openness<true>`] when no field is sensitive, gated by a capability
     /// or secret, so the row is [`AllOpen`].
@@ -492,7 +340,7 @@ pub trait AllOpen: WorthEntity<Openness = Openness<true>> {}
 impl<E: WorthEntity<Openness = Openness<true>>> AllOpen for E {}
 
 /// The entity whose rows are the program's principals, declared
-/// `#[worth(entity = "...", principal)]`: a principal the home registers is
+/// `#[worth(name = "...", principal)]`: a principal the home registers is
 /// minted in its table, and placed on a branch under that same id.
 // v2-guard: law-trait
 pub trait WorthPrincipal: WorthEntity {}
@@ -502,3 +350,5 @@ pub trait WorthPrincipal: WorthEntity {}
 pub trait WorthOwned: WorthEntity {
     type Parent: WorthEntity;
 }
+
+mod properties;

@@ -6,7 +6,7 @@
 use dst_court::Trace;
 use worth_id::{BranchId, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{EffectIntent, EffectPayload, Error, Tx};
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 use super::classes;
 use super::model::{entities, entity_of, int_of, Rows, DIR};
@@ -53,7 +53,7 @@ pub(super) fn intent(operation: u64) -> EffectIntent {
     EffectIntent {
         destination: 5,
         operation,
-        payload: EffectPayload::Inline(InlineBytes::from_array(&operation.to_le_bytes())),
+        payload: EffectPayload::Inline(RawBytes::from_array(&operation.to_le_bytes())),
         max_sends: None,
     }
 }

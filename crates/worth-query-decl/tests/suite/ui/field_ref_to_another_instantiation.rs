@@ -1,15 +1,15 @@
-use worth_query_decl::{FieldRef, WorthBinaryValue, WorthSchema};
+use worth_query_decl::{FieldRef, WorthBinaryValue, WorthEntity};
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "acme.gauge", version = 2)]
+#[worth(name = "acme.gauge", version = 2)]
 pub struct Gauge<T> {
     pub reading: T,
     #[worth(since = 2)]
     pub serial: u8,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "acme.panel")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.panel")]
 pub struct Panel {
     pub gauge: Option<Gauge<u16>>,
 }

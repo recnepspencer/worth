@@ -2,54 +2,55 @@
 //! issues receipts from the line's bound reference to the authored order.
 use super::*;
 use worth_query_decl::WorthKey;
+use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity = "receipt.order")]
+#[derive(WorthEntity)]
+#[worth(name = "receipt.order")]
 pub struct Order {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="receipt.line",disclosed_with=Order,via=order,local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="receipt.line",disclosed_with=Order,via=order,local_key=Ordinal)]
 pub struct Line {
     pub order: EntityRef<Order>,
     #[worth(link=Source)]
     pub source: EntityRef<Order>,
 }
-#[derive(WorthSchema)]
-#[worth(relation="receipt.source",from=Line,to=Order,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="receipt.source",from=Line,to=Order,max_out=1,on_delete=block)]
 pub struct Source;
-#[derive(WorthSchema)]
-#[worth(entity="receipt.receipt",disclosed_with=Order,via=order,local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="receipt.receipt",disclosed_with=Order,via=order,local_key=Ordinal)]
 pub struct Receipt {
     pub order: EntityRef<Order>,
     pub verified: bool,
 }
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, WorthKey)]
-#[worth(key="receipt.number",version=1,life=owner)]
+#[worth(name="receipt.number",version=1,life=owner)]
 pub struct Number(u64);
-#[derive(WorthSchema)]
-#[worth(entity="receipt.summary",disclosed_with=Order,via=order,emitted_key=Number)]
+#[derive(WorthEntity)]
+#[worth(name="receipt.summary",disclosed_with=Order,via=order,emitted_key=Number)]
 pub struct Summary {
     pub order: EntityRef<Order>,
     pub number: u64,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="receipt.itemize", subject = Order, output=u64, emits(Line), reads(Order::NUMBER))]
+#[worth(name="receipt.itemize", subject = Order, output=u64, emits(Line), reads(Order::NUMBER))]
 pub struct Itemize;
 #[derive(WorthProducer)]
-#[worth(producer="receipt.issue", subject = Line, output=u64, emits(Receipt), reads(Line::{ORDER, SOURCE}))]
+#[worth(name="receipt.issue", subject = Line, output=u64, emits(Receipt), reads(Line::{ORDER, SOURCE}))]
 pub struct Issue;
 #[derive(WorthProducer)]
-#[worth(producer="receipt.total", subject = Order, output=u64, emits(Summary), reads(Order::NUMBER))]
+#[worth(name="receipt.total", subject = Order, output=u64, emits(Summary), reads(Order::NUMBER))]
 pub struct Total;
 #[derive(WorthAction)]
-#[worth(action = "receipt.place", writes(Order))]
+#[worth(name = "receipt.place", writes(Order))]
 pub struct Place {}
 #[derive(WorthQuery)]
-#[worth(query="receipt.lines",from=Line,public)]
+#[worth(name="receipt.lines",from=Line,public)]
 pub struct Lines;
 worth_program! {
     pub struct Shop;
@@ -75,13 +76,13 @@ pub(in crate::suite) fn issue_receipt() -> (bool, bool) {
             Ok(1)
         })
         .produce_rows::<Issue>(|r, line, rows| {
-            let source = r.field(line, Line::SOURCE)?;
-            let verified = source == r.field(line, Line::ORDER)?;
+            let source = r.read_field(line, Line::SOURCE)?;
+            let verified = source == r.read_field(line, Line::ORDER)?;
             rows.put(Ordinal(1), NewReceipt { verified })?;
             Ok(u64::from(verified))
         })
         .produce_rows::<Total>(|r, order, rows| {
-            let number = r.field(order, Order::NUMBER)?;
+            let number = r.read_field(order, Order::NUMBER)?;
             rows.put(Number(number), NewSummary { number })?;
             Ok(number)
         })
@@ -91,13 +92,15 @@ pub(in crate::suite) fn issue_receipt() -> (bool, bool) {
     let s = home.session(who).unwrap();
     let head = s.pin().unwrap().commit();
     let (order, _) = s
-        .act::<Place, _>(Run::Fresh, who, None, |d| d.insert(Order { number: 7 }))
+        .act(Run::fresh(who, Place {}), |d, _| {
+            d.insert(Order { number: 7 })
+        })
         .and_then(Acted::executed)
         .unwrap();
     let pin = s.pin().unwrap();
     let line = pin.query(Lines).unwrap().rows()[0].id().unwrap();
-    assert_eq!(pin.produced::<Issue>(line).unwrap(), Some(1));
-    assert_eq!(pin.produced::<Total>(order).unwrap(), Some(7));
+    assert_eq!(pin.output::<Issue>(line).unwrap(), Some(1));
+    assert_eq!(pin.output::<Total>(order).unwrap(), Some(7));
     (
         pin.commit() != head,
         pin.edge::<Source>(line, order).unwrap(),

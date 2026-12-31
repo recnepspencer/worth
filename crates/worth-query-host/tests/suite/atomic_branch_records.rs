@@ -4,7 +4,8 @@
 //! and a branch that forbids branching from it still keeps its own
 //! history.
 
-use worth_query_host::{Acted, BranchId, BranchProtection, EntityId, RamDisk, RamMedia, Run, MAIN};
+use worth_query_decl::{BranchProtection, EntityId};
+use worth_query_host::{Acted, BranchId, RamDisk, RamMedia, Run, MAIN};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::fixture::{config, editor_home, open_on, part, principal, Cad, Edit, OWNER};
@@ -130,7 +131,7 @@ fn a_crash_while_deleting_a_named_branch_never_leaves_its_name_behind() {
 fn a_branch_forbidding_branching_from_it_still_keeps_its_undo_history() {
     let (home, editor) = editor_home();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 1, 1))
         })
         .and_then(Acted::executed)
@@ -139,19 +140,13 @@ fn a_branch_forbidding_branching_from_it_still_keeps_its_undo_history() {
         .protect(MAIN, BranchProtection::open().forbid_branch_from())
         .unwrap();
     assert!(editor.branches().create("copy").is_err());
-    editor
-        .history()
-        .undo(&editor.branch_head().unwrap())
-        .unwrap();
+    editor.undo(&editor.branch_head().unwrap()).unwrap();
     assert_eq!(
-        editor.history().lines().unwrap().len(),
+        editor.lines().unwrap().len(),
         1,
         "the undone future keeps a line"
     );
-    editor
-        .history()
-        .redo(&editor.branch_head().unwrap())
-        .unwrap();
+    editor.redo(&editor.branch_head().unwrap()).unwrap();
 }
 
 #[test]
@@ -167,7 +162,9 @@ fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future(
             let editor = principal(&home, "editor", OWNER);
             let session = home.session(editor).unwrap();
             session
-                .act::<Edit, _>(Run::Fresh, editor, None, |w| w.insert(part("bolt", 1, 1)))
+                .act(Run::fresh(editor, Edit {}), |w, _| {
+                    w.insert(part("bolt", 1, 1))
+                })
                 .and_then(Acted::executed)
                 .unwrap();
             let head = session.pin().unwrap().commit();
@@ -189,10 +186,7 @@ fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future(
             let home = open_on(RamMedia::new(&twin), config());
             let before = home.media_counters();
             let session = home.session(editor).unwrap();
-            session
-                .history()
-                .undo(&session.branch_head().unwrap())
-                .unwrap();
+            session.undo(&session.branch_head().unwrap()).unwrap();
             count(home.media_counters().since(&before))
         };
         let (disk, editor, head) = world();
@@ -208,10 +202,7 @@ fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future(
         {
             let home = open_on(RamMedia::with_faults(&disk, plan), config());
             let session = home.session(editor).unwrap();
-            let error = session
-                .history()
-                .undo(&session.branch_head().unwrap())
-                .unwrap_err();
+            let error = session.undo(&session.branch_head().unwrap()).unwrap_err();
             assert!(
                 matches!(&error, worth_query_host::Error::Relational(e)
                 if matches!(**e, worth_relational::Error::OutcomeUnknown(_))),
@@ -222,7 +213,7 @@ fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future(
         let home = open_on(RamMedia::new(&disk), config());
         let session = home.session(editor).unwrap();
         assert_eq!(session.pin().unwrap().commit() != head, landed);
-        let lines = session.history().lines().unwrap();
+        let lines = session.lines().unwrap();
         assert_eq!(lines.len(), usize::from(landed));
         for line in lines {
             let kept = session.pin_branch(line.line()).unwrap();

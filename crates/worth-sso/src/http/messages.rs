@@ -1,24 +1,24 @@
 //! The binary bodies of the `/auth` routes, as `createWorthAuth` writes
 //! and reads them: a type tag, then each field in order.
 use worth_query_decl::{BoundedString, WorthBinaryValue};
-use worth_value::{InlineBytes, Timestamp};
+use worth_value::{RawBytes, Timestamp};
 
 /// A ceremony's challenge, and the user a passkey is made for.
 // v2-guard: plain-data
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.ceremony_challenge")]
+#[worth(name = "worth.sso.ceremony_challenge")]
 pub(super) struct CeremonyChallenge {
     pub challenge: [u8; 32],
     pub rp_id: BoundedString<253>,
     /// The subject's directory key; empty for a sign-in.
-    pub user: InlineBytes,
+    pub user: RawBytes,
 }
 
 // v2-guard: plain-data
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.browser_session")]
+#[worth(name = "worth.sso.browser_session")]
 pub(super) struct BrowserSession {
-    pub principal_key: InlineBytes,
+    pub principal_key: RawBytes,
     pub access_token: BoundedString<8192>,
     pub expires_at: Timestamp,
 }
@@ -26,22 +26,22 @@ pub(super) struct BrowserSession {
 /// `navigator.credentials.create`'s answer.
 // v2-guard: plain-data
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.new_passkey")]
+#[worth(name = "worth.sso.new_passkey")]
 pub(super) struct NewPasskey {
-    pub attestation_object: InlineBytes,
-    pub client_data_json: InlineBytes,
+    pub attestation_object: RawBytes,
+    pub client_data_json: RawBytes,
 }
 
 // v2-guard: plain-data
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.totp_enroll")]
+#[worth(name = "worth.sso.totp_enroll")]
 pub(super) struct TotpEnroll {
     pub sha256: bool,
 }
 
 // v2-guard: plain-data
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.totp_secret")]
+#[worth(name = "worth.sso.totp_secret")]
 pub(super) struct TotpSecret {
     pub secret: BoundedString<64>,
     pub uri: BoundedString<1024>,
@@ -49,15 +49,15 @@ pub(super) struct TotpSecret {
 
 // v2-guard: plain-data
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.totp_sign_in")]
+#[worth(name = "worth.sso.totp_sign_in")]
 pub(super) struct TotpSignIn {
-    pub principal_key: InlineBytes,
+    pub principal_key: RawBytes,
     pub code: BoundedString<16>,
 }
 
 // v2-guard: plain-data
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.recovery_redeem")]
+#[worth(name = "worth.sso.recovery_redeem")]
 pub(super) struct RecoveryRedeem {
     pub code: BoundedString<64>,
 }
@@ -65,7 +65,7 @@ pub(super) struct RecoveryRedeem {
 /// What a waiting authorization asks of its user.
 // v2-guard: plain-data
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.auth_tx")]
+#[worth(name = "worth.sso.auth_tx")]
 pub(super) struct AuthTxView {
     pub client: BoundedString<128>,
     pub scope: BoundedString<512>,
@@ -73,7 +73,7 @@ pub(super) struct AuthTxView {
 
 // v2-guard: plain-data
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.auth_tx_complete")]
+#[worth(name = "worth.sso.auth_tx_complete")]
 pub(super) struct AuthTxComplete {
     pub tx: BoundedString<64>,
 }
@@ -81,7 +81,7 @@ pub(super) struct AuthTxComplete {
 /// Where the login page sends its user next.
 // v2-guard: plain-data
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.redirect")]
+#[worth(name = "worth.sso.redirect")]
 pub(super) struct Redirect {
     pub location: BoundedString<4096>,
 }

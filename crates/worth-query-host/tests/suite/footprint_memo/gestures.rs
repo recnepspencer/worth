@@ -40,7 +40,7 @@ fn adopted_readings_are_durable_before_the_first_parent_read() {
         persisted_x(&home, &drag.pin().unwrap(), id, WARM),
         (0, true)
     );
-    drag.act::<Edit, _>(Run::Fresh, who, None, |w| w.set(id, Part::X, 42))
+    drag.act(Run::fresh(who, Edit {}), |w, _| w.set(id, Part::X, 42))
         .unwrap();
     assert_eq!(
         persisted_x(&home, &drag.pin().unwrap(), id, WARM),
@@ -98,9 +98,9 @@ fn adoption_compares_inputs_changed_on_the_parent_and_on_the_gesture() {
         );
     }
     editor
-        .act::<Edit, _>(Run::Fresh, who, None, |w| w.set(ids[0], Part::X, 12))
+        .act(Run::fresh(who, Edit {}), |w, _| w.set(ids[0], Part::X, 12))
         .unwrap();
-    drag.act::<Edit, _>(Run::Fresh, who, None, |w| w.set(ids[1], Part::X, 34))
+    drag.act(Run::fresh(who, Edit {}), |w, _| w.set(ids[1], Part::X, 34))
         .unwrap();
     drag.adopt().unwrap();
     let pin = editor.pin().unwrap();
@@ -115,7 +115,7 @@ fn adopted_sensitive_observations_stay_with_the_cleared_reader() {
     let id = parts(&editor, 1)[0];
     let cost = |pin: &PinnedSnapshot<Cad>| saved(&home, pin, Count::Cost(id).into());
     let drag = editor.begin_gesture().unwrap();
-    drag.act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+    drag.act(Run::fresh(editor.principal(), Edit {}), |w, _| {
         w.set(id, Part::COST, 987)
     })
     .unwrap();
@@ -136,9 +136,13 @@ fn a_grant_revoked_before_adoption_cannot_release_the_readers_prior_answer() {
     let drag = editor.begin_gesture().unwrap();
     let seen = |pin: &PinnedSnapshot<Cad>| saved(&home, pin, Count::Exists(id).into());
     assert_eq!(seen(&reader.pin_branch(drag.branch()).unwrap()), (1, true));
-    let gov = home.governance();
-    gov.revoke(GrantTarget::Scope(SCOPE), gov.grant_id(b"reader"))
-        .unwrap();
+    home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Scope(SCOPE),
+            worth_query_host::grant_named(b"reader"),
+        )
+    })
+    .unwrap();
     drag.adopt().unwrap();
     assert_eq!(seen(&reader.pin().unwrap()), (0, true));
 }
@@ -148,7 +152,7 @@ fn adoption_saves_an_answer_with_what_it_was_given() {
     let (home, editor) = editor_home();
     let id = parts(&editor, 1)[0];
     let drag = editor.begin_gesture().unwrap();
-    drag.act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+    drag.act(Run::fresh(editor.principal(), Edit {}), |w, _| {
         w.set(id, Part::X, 21)
     })
     .unwrap();
@@ -168,7 +172,7 @@ fn inherited_access_must_still_reach_the_document_at_adoption() {
     for moved in [false, true] {
         let (home, editor, reader, (first, second, doc)) = drive();
         let drag = editor.begin_gesture().unwrap();
-        drag.act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+        drag.act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
             w.set(doc, Doc::SIZE, 99)
         })
         .unwrap();

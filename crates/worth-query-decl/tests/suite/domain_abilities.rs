@@ -5,13 +5,14 @@
 //! abilities than a program holds.
 
 use worth_query_decl::{
-    worth_program, Ability, AbilityId, AbilitySetDecl, BoundedString, BranchAuthorization,
-    EntityDecl, Error, FieldPolicy, ProgramDecl, ProgramParts, QueryAuthority, QueryDecl,
-    RebacPolicy, WorthAbilities, WorthEntity, WorthProgram, WorthQuery, WorthRow, WorthSchema,
+    lowering::AbilitySetDecl, lowering::ProgramParts, lowering::QueryAuthority,
+    lowering::QueryDecl, worth_program, Ability, AbilityId, BoundedString, BranchAuthorization,
+    EntityDecl, Error, FieldPolicy, ProgramDecl, RebacPolicy, WorthAbilities, WorthEntity,
+    WorthProgram, WorthQuery, WorthRow,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "sace.abilities")]
+#[worth(name = "sace.abilities")]
 pub enum SaceAbility {
     ReadSymbol,
     CommitToTargetBranch,
@@ -19,20 +20,20 @@ pub enum SaceAbility {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "cad.abilities")]
+#[worth(name = "cad.abilities")]
 pub enum CadAbility {
     EditSketch,
     ApproveRelease,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "sace.symbol")]
+#[derive(WorthEntity)]
+#[worth(name = "sace.symbol")]
 pub struct Symbol {
     pub name: BoundedString<128>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "sace.release_note")]
+#[derive(WorthEntity)]
+#[worth(name = "sace.release_note")]
 pub struct ReleaseNote {
     pub title: BoundedString<128>,
     #[worth(sensitive)]
@@ -42,17 +43,17 @@ pub struct ReleaseNote {
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "sace.symbols_named", from = Symbol, ability = SaceAbility::ReadSymbol)]
+#[worth(name = "sace.symbols_named", from = Symbol, ability = SaceAbility::ReadSymbol)]
 pub struct SymbolsNamed {
     pub name: BoundedString<128>,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "sace.all_symbols", from = Symbol, public)]
+#[worth(name = "sace.all_symbols", from = Symbol, public)]
 pub struct AllSymbols;
 
 #[derive(WorthQuery)]
-#[worth(query = "sace.audit_symbols", from = Symbol, ability = Ability::ReadSensitive)]
+#[worth(name = "sace.audit_symbols", from = Symbol, ability = Ability::ReadSensitive)]
 pub struct AuditSymbols;
 
 worth_program! {
@@ -76,7 +77,7 @@ mod reordered {
     use worth_query_decl::WorthAbilities;
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-    #[worth(abilities = "sace.abilities")]
+    #[worth(name = "sace.abilities")]
     pub enum SaceAbility {
         ArchiveSymbols,
         ManageBranches,

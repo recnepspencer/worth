@@ -150,18 +150,22 @@ fn resident_set_growth_for_established_peers() -> Test {
     let w = World::new()?;
     let (server, client) = (Keys::new()?, Keys::new()?);
     let mut s = w.server(&server, &client, b"reader")?;
-    for _ in 0..48 {
+    // Span a full slab expansion with enough peers to amortize the
+    // allocator's page commitments over a larger working set.
+    const BATCH: usize = 4;
+    const BATCHES: usize = 40;
+    for _ in 0..96 {
         open(&mut s, &server, &client, None)?;
     }
     // Windows commits heap regions in bursts. Estimate resident growth
     // from the median of all pairwise slopes (Theil-Sen), including slab
     // growth. Neither a single region allocation nor an isolated page-out
     // should determine the result. Nextest isolates this process.
-    let mut samples = Vec::with_capacity(21);
-    for i in 0..=20 {
+    let mut samples = Vec::with_capacity(BATCHES + 1);
+    for i in 0..=BATCHES {
         samples.push(rss()?);
-        if i < 20 {
-            for _ in 0..4 {
+        if i < BATCHES {
+            for _ in 0..BATCH {
                 open(&mut s, &server, &client, None)?;
             }
         }
@@ -169,7 +173,7 @@ fn resident_set_growth_for_established_peers() -> Test {
     let mut slopes = Vec::new();
     for (i, &before) in samples.iter().enumerate() {
         for (j, &after) in samples.iter().enumerate().skip(i + 1) {
-            slopes.push(after.saturating_sub(before).div_ceil(4 * (j - i)));
+            slopes.push(after.saturating_sub(before).div_ceil(BATCH * (j - i)));
         }
     }
     slopes.sort_unstable();

@@ -11,6 +11,7 @@ publish = false
 test = false
 
 [dependencies]
+worth-query-decl.workspace = true
 worth-http.workspace = true
 worth-query-host.workspace = true
 mio = { version = "1", features = ["os-poll", "net"] }
@@ -19,7 +20,6 @@ aws-lc-rs = "1"
 zeroize.workspace = true
 
 [dev-dependencies]
-worth-query-decl.workspace = true
 bank-program = { path = "../../packages/bank-program" }
 allocation-counter = "0.8"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }

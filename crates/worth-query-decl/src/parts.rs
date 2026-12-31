@@ -1,8 +1,9 @@
 //! Coordinates and row layout of an independently attached output.
 use crate::{
-    AllOpen, BlobField, BlobSlot, EntityRef, Error, FieldRef, FieldType, QuestionOf, Value,
+    decl::AllOpen, field::BlobSlot, BlobField, EntityRef, Error, FieldRef, FieldType, QuestionOf,
     WorthAnswer, WorthBinaryValue, WorthEntity,
 };
+use worth_value::Value;
 
 /// An output row is born through packed custody, never as an authored row.
 pub struct Packed<K>(std::marker::PhantomData<fn() -> K>);
@@ -25,8 +26,8 @@ pub type PartLayout<C> = (<C as FamilyPart>::Key, <C as FamilyPart>::Metadata);
 /// undergo the installed schema's authored-write check.
 // v2-guard: law-trait
 pub trait Unpacked {}
-impl Unpacked for crate::Authored {}
-impl Unpacked for crate::Emitted {}
+impl Unpacked for crate::decl::Authored {}
+impl Unpacked for crate::decl::Emitted {}
 
 /// An order-preserving coordinate in the packed v1 directory.
 // v2-guard: law-trait

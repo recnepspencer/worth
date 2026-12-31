@@ -3,27 +3,27 @@
 use super::super::fixture::{grant, text, Folder, Vault, HOME};
 use super::*;
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, SecretField,
-    WorthAction, WorthRelation, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, Seal,
+    SecretField, WorthAction, WorthEntity, WorthRelation,
 };
 use worth_query_host::{
-    CursorKey, Home, HomeConfig, KmsScope, LandingOutcome, LocalKmsProvider, ScopeKey, Seal,
+    CursorKey, Home, HomeConfig, KmsScope, LandingOutcome, LocalKmsProvider, SnapshotRead,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "vault.locker", disclosed_with = Vault)]
+#[derive(WorthEntity)]
+#[worth(name = "vault.locker", disclosed_with = Vault)]
 pub struct Locker {
     pub parent: EntityRef<Vault>,
     pub label: BoundedString<32>,
     pub pin: Option<SecretField<BoundedString<32>>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "vault.owner", from = Vault, to = Folder, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "vault.owner", from = Vault, to = Folder, cross_context)]
 pub struct Owner;
 
 #[derive(WorthAction)]
-#[worth(action = "vault.edit", writes(Vault, Locker, Folder, Owner))]
+#[worth(name = "vault.edit", writes(Vault, Locker, Folder, Owner))]
 pub struct EditVault {}
 
 worth_program! {
@@ -55,7 +55,7 @@ fn land(change: Change, diverge: bool, production: bool) {
     let who = principal(&home, "editor", OWNER);
     let session = home.session(who).unwrap();
     let ((locker, parent, folder), _) = session
-        .act::<EditVault, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, EditVault {}), |w, _| {
             let folder = w.insert(Folder {
                 label: text("owner"),
             })?;
@@ -96,7 +96,7 @@ fn land(change: Change, diverge: bool, production: bool) {
     let keys = LocalKmsProvider::from_master_key([5; 32]);
     let scope = KmsScope::new("vault").unwrap();
     session
-        .act::<EditVault, _>(Run::Fresh, locker.id(), None, |w| {
+        .act(Run::fresh(locker, EditVault {}), |w, _| {
             w.seal(locker, Locker::PIN, &text("1234"), (&keys, &scope))
         })
         .and_then(Acted::executed)
@@ -111,7 +111,7 @@ fn land(change: Change, diverge: bool, production: bool) {
     };
     branches.switch(source).unwrap();
     session
-        .act::<EditVault, _>(Run::Fresh, locker.id(), None, |w| {
+        .act(Run::fresh(locker, EditVault {}), |w, _| {
             // The directory move reprojects the PIN aspect even though
             // the typed label write occupies a separate aspect.
             w.move_scope(parent, destination)?;
@@ -131,7 +131,7 @@ fn land(change: Change, diverge: bool, production: bool) {
     branches.switch(target).unwrap();
     if diverge {
         session
-            .act::<EditVault, _>(Run::Fresh, folder.id(), None, |w| {
+            .act(Run::fresh(folder, EditVault {}), |w, _| {
                 w.set(folder, Folder::LABEL, text("target"))
             })
             .and_then(Acted::executed)
@@ -188,7 +188,7 @@ fn visible_pin_insertion_replacement_and_clear_still_require_a_production_source
     let who = principal(&home, "editor", &[OWNER, &[Ability::Reveal]].concat());
     let session = home.session(who).unwrap();
     let (vault, _) = session
-        .act::<EditVault, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, EditVault {}), |w, _| {
             w.insert(Vault {
                 label: text("row"),
                 pin: None,
@@ -207,7 +207,7 @@ fn visible_pin_insertion_replacement_and_clear_still_require_a_production_source
     ] {
         let target = branches.create(&format!("before-{name}")).unwrap();
         session
-            .act::<EditVault, _>(Run::Fresh, vault.id(), None, |w| match value {
+            .act(Run::fresh(vault, EditVault {}), |w, _| match value {
                 Some(pin) => w.seal(vault, Vault::PIN, &text(pin), (&keys, &scope)),
                 None => w.clear(vault, Vault::PIN),
             })

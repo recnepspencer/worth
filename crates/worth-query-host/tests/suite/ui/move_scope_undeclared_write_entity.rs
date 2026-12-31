@@ -1,16 +1,14 @@
-use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthSchema,
-};
-use worth_query_host::{Draft, ScopeKey};
+use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity, ScopeKey};
+use worth_query_host::Draft;
 
-#[derive(WorthSchema)]
-#[worth(entity = "scope.row")]
+#[derive(WorthEntity)]
+#[worth(name = "scope.row")]
 pub struct Row {
     pub rank: i64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "scope.change", writes(Row::RANK))]
+#[worth(name = "scope.change", writes(Row::RANK))]
 pub struct Change {}
 
 worth_program! {

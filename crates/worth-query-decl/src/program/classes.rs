@@ -9,7 +9,7 @@
 use worth_value::ValueKind;
 
 use super::assemble::Catalog;
-use crate::{EntityDecl, Error, RowScope};
+use crate::{decl::EntityDecl, decl::RowScope, Error};
 
 impl Catalog<'_> {
     /// A class includes its owner and every row disclosed with that owner.
@@ -145,7 +145,7 @@ impl crate::ProgramDecl {
         let emitted: std::collections::BTreeSet<_> = parts
             .producers
             .iter()
-            .flat_map(crate::ProducerDecl::emitted)
+            .flat_map(crate::decl::ProducerDecl::emitted)
             .collect();
         let mut tables = std::collections::BTreeSet::new();
         for entity in parts.entities {

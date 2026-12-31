@@ -9,7 +9,7 @@
 use crate::suite::one_job::AskOnce;
 use std::sync::Arc;
 
-use worth_query_host::{Acted, Error, QueryPage, Run, Session};
+use worth_query_host::{Acted, Error, QueryPage, Run, Session, SnapshotRead};
 
 use super::shadow_row_types::{
     station, Forgeries, Over, Reading, Record, Sensor, Sensors, Shadows, Station, Tally,
@@ -19,7 +19,7 @@ use super::shadow_row_types::{
 fn through(door: impl Fn(&Session<Station>, Over) -> Result<usize, Error>) {
     let (_home, editor) = station();
     editor
-        .act::<Record, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Record {}), |w, _| {
             w.insert(Sensor {
                 rank: 1,
                 reading: Reading {
@@ -74,7 +74,7 @@ fn a_pinned_query_over_a_same_named_row_type_refuses() {
 fn a_query_in_an_action_over_a_same_named_row_type_refuses_before_reading() {
     through(|editor, which| {
         editor
-            .act::<Record, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Record {}), |w, _| {
                 with_query!(which, |q| w.query(q).map(rows))
             })
             .and_then(Acted::executed)

@@ -6,11 +6,12 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc,
 };
-use worth_query_host::{EntityId, Session};
+use worth_query_decl::EntityId;
+use worth_query_host::Session;
 
 fn simultaneous(session: &Session<Ops>) -> [EntityId; 4] {
     let (mut ids, _) = session
-        .act::<File, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), File {}), |w, _| {
             let mut define = |name| w.schedule::<Notify>(name, Temporal::AtOrAfter(Tick::ZERO));
             Ok([define(b"a")?, define(b"b")?, define(b"c")?, define(b"d")?])
         })

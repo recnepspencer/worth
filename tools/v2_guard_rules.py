@@ -10,7 +10,7 @@ from v2_guard_syntax import impl_ranges, line_of, matching, sanitize
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
-# Ordered: the position is the package number. Packages 1-15 carry the
+# Ordered: the position is the package number. Packages 1-16 carry the
 # determinism and no-serde rules. worth-signal-wasm is deferred, not core.
 CORE: dict[str, frozenset[str]] = {
     "worth-id": frozenset(),
@@ -34,12 +34,15 @@ CORE: dict[str, frozenset[str]] = {
     "worth-macros": frozenset({"worth-id"}),
     "worth-query-decl": frozenset({
         "worth-id", "worth-value", "worth-expr", "worth-authz", "worth-macros"}),
+    "worth-query-settle": frozenset({
+        "worth-id", "worth-value", "worth-exec", "worth-authz", "worth-relational", "worth-query-decl"}),
     "worth-query-host": frozenset({
+        "worth-query-settle",
         "worth-id", "worth-value", "worth-query-decl", "worth-relational", "worth-home", "worth-signal",
         "worth-store", "worth-exec", "worth-authz", "worth-merge"}),
     "worth-http": frozenset({"worth-query-decl", "worth-query-host"}),
-    "worth-net": frozenset({"worth-http", "worth-query-host"}),
-    "worth-devtools": frozenset({"worth-query-host", "worth-store"}),
+    "worth-net": frozenset({"worth-query-decl", "worth-http", "worth-query-host"}),
+    "worth-devtools": frozenset({"worth-query-decl", "worth-query-host", "worth-store"}),
     "worth-sso": frozenset({
         "worth-value", "worth-query-decl", "worth-query-host", "worth-http", "worth-net"}),
     "worth-jobs": frozenset({
@@ -51,7 +54,7 @@ DETERMINISTIC = frozenset(CORE) - {"worth-http", "worth-net", "worth-devtools", 
 # application builds on worth-query-decl + worth-query-host and the public
 # edge facades (HTTP, PQ-mTLS, identity, jobs, devtools) alone.
 USERLAND_FACADE = frozenset({
-    "worth-query-decl", "worth-query-host", "worth-macros",
+    "worth-query-decl", "worth-query-host",
     "worth-http", "worth-net", "worth-sso", "worth-jobs", "worth-devtools"})
 PROC_MACRO = "worth-macros"
 # Court trees that stand in for userland: CAD's end-to-end journeys name only

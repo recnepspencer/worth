@@ -2,7 +2,7 @@
 //! of an input reaches the reader only through another producer's output.
 use super::*;
 use worth_id::EntityId;
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 const PLACED: SchemaAspectId = SchemaAspectId::new(41);
 const ITEM: TableId = TableId::new(41);
@@ -172,7 +172,7 @@ fn terminal_stages() -> Schema {
         let score = reads.get(id, SCORE)?.unwrap().to_vec();
         let owner = vec![Value::Entity(team)];
         let fields = vec![(ITEM_OWNER, owner), (ITEM_AT, score)];
-        reads.emit(ITEM, InlineBytes::default(), fields)?;
+        reads.emit(ITEM, RawBytes::default(), fields)?;
         Ok(DerivedOutput::Inline(vec![Value::UInt(1)]))
     });
     let tally = DerivedDecl::tracked(WINNER, |reads, team| {
@@ -182,7 +182,7 @@ fn terminal_stages() -> Schema {
         }
         let owner = vec![Value::Entity(team)];
         let fields = vec![(TALLY_OWNER, owner), (TALLY_AT, at.clone())];
-        reads.emit(TALLY, InlineBytes::default(), fields)?;
+        reads.emit(TALLY, RawBytes::default(), fields)?;
         Ok(DerivedOutput::Inline(at))
     });
     let open = |aspect, table| AspectDecl::field(aspect, table, FieldPolicy::Open);

@@ -8,7 +8,7 @@ pub use capabilities::{
     Probes, ProbesEarlier, Ranked, Reaches, ReadAt, ReadSlot, ReadsDeparting, ReadsEarlierField,
     ReadsField, ReadsFold, ReadsIncoming, ReadsLinked, ReadsNames, ReadsOutgoing, ReadsPredecessor,
     ReadsPresence, ReadsReduction, RowWriter, Scalar, SettledProducer, Shares, Targets, Uses,
-    UsesEarlier, WorthCheck, WorthReadSet,
+    UsesEarlier, WitnessFields, WorthCheck, WorthReadSet,
 };
 mod assemble;
 mod assembled;
@@ -63,9 +63,9 @@ pub trait ProgramScope: 'static {
     type Kind;
     const OWN: ProgramParts;
     #[doc(hidden)]
-    fn register_reductions<V: crate::ReductionRegistry>(_registry: &mut V) {}
+    fn register_reductions<V: crate::reduction::ReductionRegistry>(_registry: &mut V) {}
     #[doc(hidden)]
-    fn register_folds<V: crate::FoldRegistry>(_registry: &mut V) {}
+    fn register_folds<V: crate::fold::FoldRegistry>(_registry: &mut V) {}
     #[doc(hidden)]
     type Declared: listed::sealed::Entries;
     #[doc(hidden)]

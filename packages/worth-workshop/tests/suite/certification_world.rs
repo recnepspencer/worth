@@ -130,9 +130,7 @@ impl AdmissionWorld for Certified {
             .desk
             .draft(&buyer, &order(number))
             .map_err(unchecked)?;
-        self.w
-            .desk
-            .submit(&buyer, number, authority)
+        worth_workshop::PurchaseDesk::submit(&self.jobs, &buyer, number, authority)
             .map_err(unchecked)?;
         self.drain(number)
     }
@@ -185,7 +183,10 @@ impl AdmissionWorld for Certified {
         let JobAuthority::Delegated { grant, target, .. } = self.w.delegation else {
             return Err(unchecked("the buyer delegated"));
         };
-        Ok(self.home.governance().revoke(target, grant)?)
+        Ok(self
+            .home
+            .govern(|tx| tx.revoke(target, grant))
+            .map(|_| ())?)
     }
 
     fn deliver_event(&mut self, seq: u64) -> Result<(), Unchecked> {

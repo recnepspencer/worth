@@ -9,20 +9,19 @@ use std::sync::{Arc, Mutex};
 use worth_query_host::Stop;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
-    WorthMultikeyIndex, WorthProducer, WorthQuery, WorthQuestion, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, Value, WorthAction,
+    WorthBinaryValue, WorthEntity, WorthMultikeyIndex, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, CancellationSource, ChargedBytes, Error, ExecutionRequestPolicy, ExecutionStop, Home,
-    IndexProbe, ProducerDefect, ProducerReads, ProducerStop, RamDisk, RamMedia, Run, Session,
-    Value,
+    ProducerDefect, ProducerReads, ProducerStop, RamDisk, RamMedia, Run, Session, SnapshotRead,
 };
 
 use super::fixture::{budget, config, principal, EDITOR};
 use super::one_job::AskOnce;
 
-#[derive(WorthSchema)]
-#[worth(entity = "freight.lot", unique(code))]
+#[derive(WorthEntity)]
+#[worth(name = "freight.lot", unique(code))]
 pub struct Lot {
     pub code: u64,
     pub crates: u64,
@@ -30,39 +29,38 @@ pub struct Lot {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "freight.by_route", on = Lot, each(routes))]
+#[worth(name = "freight.by_route", on = Lot, each(routes))]
 pub struct ByRoute;
 
 #[derive(WorthProducer)]
-#[worth(producer = "freight.weigh", subject = Lot, output = u64, reads(Lot::CRATES))]
+#[worth(name = "freight.weigh", subject = Lot, output = u64, reads(Lot::CRATES))]
 pub struct Weigh;
 
-#[derive(WorthBinaryValue)]
-#[worth(namespace = "freight.shipment")]
+#[derive(WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "freight.shipment")]
 #[repr(u8)]
 pub enum Shipment {
     Every = 1,
 }
-impl WorthQuestion for Shipment {}
 
 /// A memoized total over every lot.
-#[derive(WorthProducer)]
-#[worth(producer = "freight.manifest", evaluation = fresh, question = Shipment, output = u64, reads(Lot::CRATES))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "freight.manifest", question = Shipment, output = u64, reads(Lot::CRATES))]
 pub struct Manifest;
 
 #[derive(WorthQuery)]
-#[worth(query = "freight.lots", from = Lot, public, order_by(code))]
+#[worth(name = "freight.lots", from = Lot, public, order_by(code))]
 pub struct Lots;
 
 #[derive(WorthAction)]
-#[worth(action = "freight.move", writes(Lot))]
+#[worth(name = "freight.move", writes(Lot))]
 pub struct Move {}
 
 worth_program! {
     pub struct Freight;
     name: "freight.program",
     entities: [Lot], indexes: [ByRoute], queries: [Lots],
-    actions: [Move], producers: [Weigh, Manifest],
+    actions: [Move], producers: [Weigh], recipes: [Manifest],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -133,17 +131,17 @@ fn meet(
             let hidden = reads.with_work(|reads, work| {
                 stop.cancel();
                 assert!(work.checkpoint().is_err());
-                assert!(reads.field(lot, Lot::CRATES).is_err());
+                assert!(reads.read_field(lot, Lot::CRATES).is_err());
                 Ok(())
             });
             assert!(hidden.is_err());
-            assert!(reads.field(lot, Lot::CRATES).is_err());
+            assert!(reads.read_field(lot, Lot::CRATES).is_err());
         }
         Caught::Unasked => stop.cancel(),
         Caught::ChargeThenRead => {
             let _ = reads.with_work(|_, work| Ok(over(work)?));
             stop.cancel();
-            assert!(reads.field(lot, Lot::CRATES).is_err());
+            assert!(reads.read_field(lot, Lot::CRATES).is_err());
         }
         Caught::Scope | Caught::EscapedScope => {
             let ended = reads.with_work(|_, work| {
@@ -180,7 +178,7 @@ fn world(workers: usize) -> World {
     let (home, _) =
         Home::<Freight>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
             .produce::<Weigh>(move |reads, lot| {
-                let crates = reads.field(lot, Lot::CRATES)?;
+                let crates = reads.read_field(lot, Lot::CRATES)?;
                 let armed = told.lock().unwrap().clone();
                 if let Some((caught, stop)) = armed {
                     meet(reads, lot, caught, &stop)?;
@@ -212,7 +210,7 @@ impl World {
         *self.script.lock().unwrap() = caught.map(|caught| (caught, stop.clone()));
         let landed = self
             .session
-            .act::<Move, _>(Run::Fresh, self.session.principal(), None, |draft| {
+            .act(Run::fresh(self.session.principal(), Move {}), |draft, _| {
                 draft.limit_settlement(budget(CEILING, 1 << 20), stop.token());
                 draft.insert(Lot {
                     code,
@@ -270,7 +268,7 @@ fn a_caught_stop_still_stops() {
             // The refused write claimed nothing: the same code is free.
             let lot = world.load(code, None).unwrap();
             let pin = world.session.pin().unwrap();
-            assert_eq!(pin.produced::<Weigh>(lot).unwrap(), Some(15));
+            assert_eq!(pin.output::<Weigh>(lot).unwrap(), Some(15));
         }
     }
 }
@@ -316,7 +314,7 @@ fn a_settlement_helper_can_share_its_producers_work() {
     let (home, _) =
         Home::<Freight>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
             .produce::<Weigh>(move |reads, lot| {
-                let crates = reads.field(lot, Lot::CRATES)?;
+                let crates = reads.read_field(lot, Lot::CRATES)?;
                 // Neither side can consume both ready lots. The wave may
                 // also include other nodes, so both lots can be on helpers.
                 // Only one helper gets to run the heavy calculation.
@@ -350,7 +348,7 @@ fn a_settlement_helper_can_share_its_producers_work() {
             .unwrap();
     let session = home.session(principal(&home, "keeper", EDITOR)).unwrap();
     let (lots, _) = session
-        .act::<Move, _>(Run::Fresh, session.principal(), None, |draft| {
+        .act(Run::fresh(session.principal(), Move {}), |draft, _| {
             [1, 2]
                 .into_iter()
                 .map(|code| {
@@ -366,7 +364,7 @@ fn a_settlement_helper_can_share_its_producers_work() {
         .unwrap();
     let pin = session.pin().unwrap();
     for (lot, weight) in lots.into_iter().zip([3, 6]) {
-        assert_eq!(pin.produced::<Weigh>(lot).unwrap(), Some(weight));
+        assert_eq!(pin.output::<Weigh>(lot).unwrap(), Some(weight));
     }
     let threads = ids.lock().unwrap();
     assert_eq!(peak.load(Ordering::SeqCst), 2, "{threads:?}");

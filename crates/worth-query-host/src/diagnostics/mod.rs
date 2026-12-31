@@ -11,7 +11,7 @@ pub struct Diagnostics {
     graph: Arc<Mutex<worth_relational::Readings>>,
     readings: Arc<Mutex<ReadingStats>>,
     dispatch: worth_home::DispatchMeter,
-    lowered: Arc<crate::schema::Lowered>,
+    lowered: Arc<worth_query_settle::Lowered>,
     /// The home's own, whose counters no fork or other home shares.
     schema: worth_relational::Schema,
     pub(crate) home: std::sync::Weak<crate::home::Core>,
@@ -64,7 +64,7 @@ impl Diagnostics {
     /// Shared evaluations attempted and stopped in this home, including
     /// speculative work. A completed flight or persisted hit costs no attempt.
     pub fn shared_attempts<Q: worth_query_decl::WorthShared>(&self) -> Result<(u64, u64), Error> {
-        self.lowered.settlement.check()?;
+        self.lowered.confinement().check()?;
         Ok(self.schema.shared_attempts(Q::FINGERPRINT.namespace()))
     }
 
@@ -117,8 +117,8 @@ impl Diagnostics {
         name: &'static str,
         subject: Option<EntityId>,
     ) -> Result<crate::ProducerStats, Error> {
-        self.lowered.settlement.check()?;
-        let (_, aspect) = self.lowered.produced(name)?;
+        self.lowered.confinement().check()?;
+        let (_, aspect) = self.lowered.output(name)?;
         let sample = self.schema.settlement_stats(aspect, subject)?;
         Ok(crate::ProducerStats::settled(sample))
     }
@@ -154,17 +154,16 @@ impl TransactionFeed {
 impl Diagnostics {
     /// Cumulative operator work since this home was opened, in it and in
     /// its environment forks.
-    pub fn path_stats<W: worth_query_decl::WorthPathProducer>(&self) -> crate::PathStats {
+    pub fn path_stats<W: worth_query_decl::WorthPathProducer>(&self) -> crate::SettledWork {
         self.settled_work(W::NAME)
     }
 
     /// The same for a join. A pair that stopped meeting runs no callback.
-    pub fn pair_stats<W: worth_query_decl::WorthPairProducer>(&self) -> crate::PairStats {
+    pub fn pair_stats<W: worth_query_decl::WorthPairProducer>(&self) -> crate::SettledWork {
         self.settled_work(W::NAME)
     }
 
-    fn settled_work(&self, producer: &str) -> crate::PathStats {
-        let meter = self.lowered.meters.get(producer);
-        meter.map(|meter| meter.read()).unwrap_or_default()
+    fn settled_work(&self, producer: &str) -> crate::SettledWork {
+        self.lowered.settled_work(producer)
     }
 }

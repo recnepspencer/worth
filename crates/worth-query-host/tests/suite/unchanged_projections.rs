@@ -7,32 +7,32 @@ use super::fixture::{config, principal, OWNER, SCOPE};
 use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
-    WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, WorthAction, WorthEntity,
+    WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, BranchId, CommitId, Error, ExecutionRequestPolicy, Home, RamDisk, RamMedia, Run,
-    ScopeKey, Session, SnapshotRead, MAIN,
+    Session, SnapshotRead, MAIN,
 };
 
 mod merge_steps;
 
-#[derive(WorthSchema)]
-#[worth(entity = "drive.machine")]
+#[derive(WorthEntity)]
+#[worth(name = "drive.machine")]
 pub struct Machine {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "drive.settings", disclosed_with = Machine)]
+#[derive(WorthEntity)]
+#[worth(name = "drive.settings", disclosed_with = Machine)]
 pub struct Settings {
     pub machine: EntityRef<Machine>,
     pub width: u64,
     pub travel: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "drive.feature", disclosed_with = Machine)]
+#[derive(WorthEntity)]
+#[worth(name = "drive.feature", disclosed_with = Machine)]
 pub struct Feature {
     pub machine: EntityRef<Machine>,
     pub position: u64,
@@ -42,31 +42,31 @@ pub struct Feature {
 }
 
 /// The dimension a projection picked, as a row of its own.
-#[derive(WorthSchema)]
-#[worth(entity = "drive.dimension", disclosed_with = Machine, via=machine, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "drive.dimension", disclosed_with = Machine, via=machine, local_key=Ordinal)]
 pub struct Dimension {
     pub machine: EntityRef<Machine>,
     pub value: u64,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "drive.project", subject = Feature, output = u64, emits(Dimension), rank = Feature::POSITION, owner = Feature::MACHINE, reads(Feature::{FOLLOWS_TRAVEL, SETTINGS}, Settings::{TRAVEL, WIDTH}))]
+#[worth(name = "drive.project", subject = Feature, output = u64, emits(Dimension), rank = Feature::POSITION, owner = Feature::MACHINE, reads(Feature::{FOLLOWS_TRAVEL, SETTINGS}, Settings::{TRAVEL, WIDTH}))]
 pub struct Project;
 
 #[derive(WorthProducer)]
-#[worth(producer = "drive.shape", subject = Feature, output = u64, rank = Feature::POSITION, owner = Feature::MACHINE, uses(Project), reads(Feature::{FOLLOWS_TRAVEL, SETTINGS}))]
+#[worth(name = "drive.shape", subject = Feature, output = u64, rank = Feature::POSITION, owner = Feature::MACHINE, uses(Project), reads(Feature::{FOLLOWS_TRAVEL, SETTINGS}))]
 pub struct Shape;
 
 #[derive(WorthProducer)]
-#[worth(producer = "drive.annotate", subject = Dimension, output = u64, reads(Dimension::VALUE))]
+#[worth(name = "drive.annotate", subject = Dimension, output = u64, reads(Dimension::VALUE))]
 pub struct Annotate;
 
 #[derive(WorthAction)]
-#[worth(action = "drive.edit", writes(Machine, Settings, Feature))]
+#[worth(name = "drive.edit", writes(Machine, Settings, Feature))]
 pub struct Edit {}
 
 #[derive(WorthQuery)]
-#[worth(query = "drive.dimensions", from = Dimension, public, order_by(value))]
+#[worth(name = "drive.dimensions", from = Dimension, public, order_by(value))]
 pub struct Dimensions;
 
 worth_program! {
@@ -103,12 +103,12 @@ fn open(disk: &RamDisk, workers: usize, ran: &Ran) -> Home<Drives> {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
         .produce_rows::<Project>(move |r, id, rows| {
-            let settings = r.field(id, Feature::SETTINGS)?;
+            let settings = r.read_field(id, Feature::SETTINGS)?;
             let (width, travel) = (
-                r.field(settings, Settings::WIDTH)?,
-                r.field(settings, Settings::TRAVEL)?,
+                r.read_field(settings, Settings::WIDTH)?,
+                r.read_field(settings, Settings::TRAVEL)?,
             );
-            let value = if r.field(id, Feature::FOLLOWS_TRAVEL)? {
+            let value = if r.read_field(id, Feature::FOLLOWS_TRAVEL)? {
                 travel
             } else {
                 width
@@ -124,7 +124,7 @@ fn open(disk: &RamDisk, workers: usize, ran: &Ran) -> Home<Drives> {
             Ok(value * 2)
         })
         .produce::<Annotate>(move |r, id| {
-            let value = r.field(id, Dimension::VALUE)?;
+            let value = r.read_field(id, Dimension::VALUE)?;
             annotate.note("annotate", value);
             Ok(value + 1)
         })
@@ -156,7 +156,7 @@ const WAYS: [(usize, u64); 4] = [(1, 0), (1, 1), (4, 0), (4, 1)];
 
 /// A machine in `scope` whose width-driven part has rank `idler`.
 fn rig(s: &Session<Drives>, scope: ScopeKey, idler: u64) -> Rig {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         let d = d.in_scope(scope);
         let machine = d.insert(Machine { number: 1 })?;
         let settings = d.insert(Settings {
@@ -191,7 +191,7 @@ fn set(
 ) -> Option<CommitId> {
     s.branches().switch(branch).unwrap();
     let (_, receipt) = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
             d.set(rig.settings, Settings::WIDTH, width)?;
             d.set(rig.settings, Settings::TRAVEL, travel)
         })
@@ -203,10 +203,7 @@ fn set(
 
 fn shapes<S: SnapshotRead<Drives>>(head: &S, rig: Rig) -> Result<[Option<u64>; 2], Error> {
     let [idler, driven] = rig.features;
-    Ok([
-        head.produced::<Shape>(idler)?,
-        head.produced::<Shape>(driven)?,
-    ])
+    Ok([head.output::<Shape>(idler)?, head.output::<Shape>(driven)?])
 }
 
 /// What a change of the travel alone runs: both projections read the row it

@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use worth_id::CommitId;
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 use super::model::Model;
 use super::Sim;
@@ -16,7 +16,7 @@ pub(super) fn long_note(sim: &mut Sim) -> Vec<Value> {
     let fill = b'a' + sim.rng.range(0, 25) as u8;
     let note = vec![fill; length];
     vec![if sim.rng.chance(1, 2) {
-        Value::Bytes(InlineBytes::try_new(note).expect("a note within the stored limit"))
+        Value::Bytes(RawBytes::try_new(note).expect("a note within the stored limit"))
     } else {
         Value::text(String::from_utf8(note).expect("letters"))
     }]

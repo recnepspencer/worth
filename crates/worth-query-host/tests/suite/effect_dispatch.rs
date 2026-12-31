@@ -18,7 +18,7 @@ use super::effects_and_schedules::{intent, ops, ticket, Notify};
 use super::fixture::{clock, HOME};
 
 struct Provider<'a> {
-    ledger: worth_query_host::HomeEffectLedger<'a>,
+    ledger: &'a worth_query_host::Home<super::effects_and_schedules::Ops>,
     id: u64,
     answer: DriverOutcome,
     calls: Mutex<Vec<IdempotencyKey>>,
@@ -55,13 +55,13 @@ fn only_proven_nonexecution_permits_resend_and_terminal_outcomes_stay_settled() 
         let (home, session, _) = ops(&clock);
         let row = ticket(&session);
         session
-            .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(22)))
+            .act(Run::fresh(row, Notify {}), |w, _| w.send_effect(intent(22)))
             .and_then(Acted::executed)
             .unwrap();
-        let ledger = home.effects();
+        let ledger = &home;
         let id = ledger.due_effects(1).unwrap()[0].id();
         let mut driver = Provider {
-            ledger: home.effects(),
+            ledger: &home,
             id,
             answer: DriverOutcome::Uncertain,
             calls: Mutex::default(),
@@ -104,14 +104,14 @@ fn forked_schedules_dispatch_only_new_intents_after_explicit_opt_in() {
         missed: MissedTicks::CollapseToOne,
     };
     session
-        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| {
+        .act(Run::fresh(row, Notify {}), |w, _| {
             w.send_effect(intent(99))?;
             w.schedule::<Notify>(b"notify", every)
         })
         .and_then(Acted::executed)
         .unwrap();
     assert!(home.tick_schedules(MAIN).unwrap().is_empty());
-    let parent = home.effects().due_effects(8).unwrap();
+    let parent = home.due_effects(8).unwrap();
     let inherited = parent[0].id();
     let fork_id = HomeId::from_bytes([19; 16]);
     let config = |id| HomeConfig::new(id, clock.clone(), CursorKey::new([9; 32]));
@@ -121,7 +121,7 @@ fn forked_schedules_dispatch_only_new_intents_after_explicit_opt_in() {
     let (fork, _) = home
         .environment_fork(RamMedia::new(&RamDisk::new()), config(fork_id))
         .unwrap();
-    let ledger = fork.effects();
+    let ledger = &fork;
     assert!(!ledger.effect(inherited).unwrap().is_dispatchable());
     assert_eq!(ledger.effect_posture().unwrap(), EffectPosture::Inert);
     assert!(fork.tick_schedules(MAIN).unwrap().is_empty());
@@ -134,7 +134,7 @@ fn forked_schedules_dispatch_only_new_intents_after_explicit_opt_in() {
     assert!(fired[0].refused.is_none());
     assert!(ledger.due_effects(8).unwrap().is_empty());
     let mut driver = Provider {
-        ledger: fork.effects(),
+        ledger: &fork,
         id: inherited,
         answer: DriverOutcome::Completed,
         calls: Mutex::default(),
@@ -158,8 +158,8 @@ fn forked_schedules_dispatch_only_new_intents_after_explicit_opt_in() {
         ledger.effect(driver.id).unwrap().state(),
         EffectState::Completed
     );
-    assert_eq!(home.effects().due_effects(8).unwrap(), parent);
-    assert!(home.effects().effect(driver.id).is_err());
+    assert_eq!(home.due_effects(8).unwrap(), parent);
+    assert!(home.effect(driver.id).is_err());
 }
 
 #[test]
@@ -168,49 +168,34 @@ fn redoing_an_inherited_cancellation_never_makes_it_dispatchable() {
     let (home, session, who) = ops(&clock);
     let row = ticket(&session);
     session
-        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| {
+        .act(Run::fresh(row, Notify {}), |w, _| {
             w.set(row, super::effects_and_schedules::Ticket::SENT, 1)?;
             w.send_effect(intent(99))
         })
         .and_then(Acted::executed)
         .unwrap();
-    let id = home.effects().due_effects(1).unwrap()[0].id();
-    session
-        .history()
-        .undo(&session.branch_head().unwrap())
-        .unwrap();
-    assert_eq!(
-        home.effects().effect(id).unwrap().state(),
-        EffectState::Cancelled
-    );
+    let id = home.due_effects(1).unwrap()[0].id();
+    session.undo(&session.branch_head().unwrap()).unwrap();
+    assert_eq!(home.effect(id).unwrap().state(), EffectState::Cancelled);
     let config = HomeConfig::new(HomeId::from_bytes([43; 16]), clock, CursorKey::new([9; 32]));
     let (fork, _) = home
         .environment_fork(RamMedia::new(&RamDisk::new()), config)
         .unwrap();
     let fork_session = fork.session(who).unwrap();
     fork_session
-        .history()
         .redo(&fork_session.branch_head().unwrap())
         .unwrap();
-    fork.effects()
-        .set_effect_posture(EffectPosture::Live)
-        .unwrap();
-    assert_eq!(
-        fork.effects().effect(id).unwrap().state(),
-        EffectState::Pending
-    );
-    assert!(fork.effects().due_effects(1).unwrap().is_empty());
-    session
-        .history()
-        .redo(&session.branch_head().unwrap())
-        .unwrap();
-    assert_eq!(home.effects().due_effects(1).unwrap()[0].id(), id);
+    fork.set_effect_posture(EffectPosture::Live).unwrap();
+    assert_eq!(fork.effect(id).unwrap().state(), EffectState::Pending);
+    assert!(fork.due_effects(1).unwrap().is_empty());
+    session.redo(&session.branch_head().unwrap()).unwrap();
+    assert_eq!(home.due_effects(1).unwrap()[0].id(), id);
 }
 
 fn enqueue(session: &worth_query_host::Session<super::effects_and_schedules::Ops>, operation: u64) {
     let row = ticket(session);
     session
-        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| {
+        .act(Run::fresh(row, Notify {}), |w, _| {
             w.send_effect(intent(operation))
         })
         .and_then(Acted::executed)
@@ -230,22 +215,24 @@ fn sibling_claims_never_settle_each_other_even_when_all_counters_match() {
         let (fork, _) = home
             .environment_fork(RamMedia::new(&RamDisk::new()), config)
             .unwrap();
-        fork.effects()
-            .set_effect_posture(EffectPosture::Live)
-            .unwrap();
+        fork.set_effect_posture(EffectPosture::Live).unwrap();
         enqueue(&fork.session(who).unwrap(), u64::from(id));
-        let effect = fork.effects().due_effects(1).unwrap()[0].id();
-        let pin = dispatch_one(&fork.effects(), DriverOutcome::Accepted);
+        let effect = fork.due_effects(1).unwrap()[0].id();
+        let pin = dispatch_one(&fork, DriverOutcome::Accepted);
         (fork, pin, effect)
     };
     let (a, first, id) = sibling(50);
     let (b, second, other) = sibling(51);
     assert_eq!(id, other);
     for (fork, foreign, local) in [(&a, second, first), (&b, first, second)] {
-        let ledger = fork.effects();
-        assert!(ledger.report(foreign, ReconcileOutcome::Confirmed).is_err());
+        let ledger = &fork;
+        assert!(ledger
+            .report_effect(foreign, ReconcileOutcome::Confirmed)
+            .is_err());
         assert!(matches!(
-            ledger.report(local, ReconcileOutcome::Confirmed).unwrap(),
+            ledger
+                .report_effect(local, ReconcileOutcome::Confirmed)
+                .unwrap(),
             Inbound::Recorded(_)
         ));
         assert_eq!(ledger.effect(id).unwrap().state(), EffectState::Completed);
@@ -269,7 +256,7 @@ impl<
     }
 }
 pub(super) fn dispatch_one(
-    ledger: &worth_query_host::HomeEffectLedger<'_>,
+    ledger: &worth_query_host::Home<super::effects_and_schedules::Ops>,
     answer: DriverOutcome,
 ) -> EffectPin {
     let pin = Mutex::new(None);
@@ -289,26 +276,26 @@ fn a_late_provider_answer_never_overwrites_a_newer_claim() {
     let clock = clock();
     let (home, session, _) = ops(&clock);
     enqueue(&session, 1);
-    let ledger = home.effects();
+    let ledger = &home;
     let id = ledger.due_effects(1).unwrap()[0].id();
-    let first = dispatch_one(&ledger, DriverOutcome::Uncertain);
+    let first = dispatch_one(ledger, DriverOutcome::Uncertain);
     clock.advance(Duration::from_secs(1)).unwrap();
     let driver = DuringCall {
         send: |_: &Dispatch<'_>| panic!("unexpected dispatch"),
         poll: |probe: &Probe<'_>| {
             assert_eq!(probe.through_generation(), 1);
             ledger
-                .report(probe.pin(), ReconcileOutcome::ProvenNotExecuted)
+                .report_effect(probe.pin(), ReconcileOutcome::ProvenNotExecuted)
                 .unwrap();
             clock.advance(Duration::from_secs(1)).unwrap();
-            dispatch_one(&ledger, DriverOutcome::Uncertain);
+            dispatch_one(ledger, DriverOutcome::Uncertain);
             ReconcileOutcome::ProvenNotExecuted
         },
     };
     ledger.drive_effects(&driver, 1).unwrap();
     assert_eq!(
         ledger
-            .report(first, ReconcileOutcome::ProvenNotExecuted)
+            .report_effect(first, ReconcileOutcome::ProvenNotExecuted)
             .unwrap(),
         Inbound::AlreadyRecorded
     );
@@ -321,10 +308,10 @@ fn an_inert_switch_during_dispatch_stops_all_later_provider_calls() {
     for pending in 1..=3 {
         let clock = clock();
         let (home, session, _) = ops(&clock);
-        let ledger = home.effects();
+        let ledger = &home;
         enqueue(&session, 0);
         let id = ledger.due_effects(1).unwrap()[0].id();
-        dispatch_one(&ledger, DriverOutcome::Uncertain);
+        dispatch_one(ledger, DriverOutcome::Uncertain);
         for operation in 1..=pending {
             enqueue(&session, operation);
         }
@@ -352,10 +339,10 @@ fn every_provider_question_obeys_the_latest_destination_scope() {
     for posture in [EffectPosture::Inert, EffectPosture::Scoped([8].into())] {
         let clock = clock();
         let (home, session, _) = ops(&clock);
-        let ledger = home.effects();
+        let ledger = &home;
         for operation in 1..=3 {
             enqueue(&session, operation);
-            dispatch_one(&ledger, DriverOutcome::Uncertain);
+            dispatch_one(ledger, DriverOutcome::Uncertain);
         }
         let driver = DuringCall {
             send: |_: &Dispatch<'_>| panic!("uncertain effects cannot dispatch"),
@@ -391,11 +378,13 @@ fn a_provider_can_report_while_close_waits_for_a_session() {
     let clock = clock();
     let (home, session, _) = ops(&clock);
     enqueue(&session, 1);
-    let ledger = home.effects();
-    let pin = dispatch_one(&ledger, DriverOutcome::Uncertain);
+    let ledger = &home;
+    let pin = dispatch_one(ledger, DriverOutcome::Uncertain);
     assert!(home.close().is_err());
     assert!(ledger.due_effects(1).is_err());
-    ledger.report(pin, ReconcileOutcome::Confirmed).unwrap();
+    ledger
+        .report_effect(pin, ReconcileOutcome::Confirmed)
+        .unwrap();
     drop(session);
     home.close().unwrap();
 }

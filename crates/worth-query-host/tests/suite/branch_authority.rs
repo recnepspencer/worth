@@ -7,7 +7,8 @@
 //! the branch; compute checkpoints belong to one principal's view; and a
 //! home that began closing admits no further mutation.
 
-use worth_query_host::{Ability, Acted, BranchProtection, Error, GrantTarget, Run, Session, MAIN};
+use worth_query_decl::{Ability, BranchProtection};
+use worth_query_host::{Acted, Error, GrantTarget, Run, Session, SnapshotRead, MAIN};
 
 use super::fixture::{
     editor_home, entrant, grant, part, principal, Cad, Costly, Edit, Part, PartsAtX, EDITOR, SCOPE,
@@ -24,7 +25,7 @@ fn feature(session: &Session<Cad>) -> worth_query_host::BranchId {
     let feature = session.branches().create("feature").unwrap();
     session.branches().switch(feature).unwrap();
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part("feature part", 1, 1))
         })
         .and_then(Acted::executed)
@@ -53,7 +54,7 @@ fn deleting_needs_delete_and_cherry_picking_and_reverting_need_commit() {
     let branch = feature(&editor);
     refused(viewer.branches().delete("feature"));
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("main part", 2, 2))
         })
         .and_then(Acted::executed)
@@ -117,12 +118,15 @@ fn merging_needs_merge_on_the_target_and_an_approval_the_approver_mints() {
 fn a_declared_query_needs_its_ability_on_the_branch_itself() {
     let (home, editor) = editor_home();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("bracket", 3, 4))
         })
         .and_then(Acted::executed)
         .unwrap();
-    let who = home.governance().register_principal(b"auditor").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"auditor", true))
+        .unwrap()
+        .0;
     let rows = [Ability::Read, Ability::ReadSensitive];
     grant(&home, ("auditor", who), &rows, GrantTarget::Scope(SCOPE));
     grant(
@@ -160,7 +164,7 @@ fn a_declared_query_needs_its_ability_on_the_branch_itself() {
 fn a_home_that_began_closing_admits_no_further_mutation() {
     let (home, editor) = editor_home();
     let (bolt, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 1, 1))
         })
         .and_then(Acted::executed)
@@ -172,11 +176,11 @@ fn a_home_that_began_closing_admits_no_further_mutation() {
     };
     closed(
         editor
-            .act::<Edit, _>(Run::Fresh, bolt.id(), None, |w| w.set(bolt, Part::X, 2))
+            .act(Run::fresh(bolt, Edit {}), |w, _| w.set(bolt, Part::X, 2))
             .map(|_| ()),
     );
-    closed(editor.history().undo(&seen).map(|_| ()));
-    closed(editor.blobs().writer().map(|_| ()));
+    closed(editor.undo(&seen).map(|_| ()));
+    closed(editor.blob_writer().map(|_| ()));
     closed(editor.branches().create("late").map(|_| ()));
     closed(editor.begin_gesture().map(|_| ()));
 }
@@ -194,7 +198,7 @@ fn unreadable_commit(
     let b = editor.branches().create("b").unwrap();
     editor.branches().switch(b).unwrap();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("b part", 5, 5))
         })
         .and_then(Acted::executed)

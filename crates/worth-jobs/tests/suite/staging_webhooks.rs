@@ -12,9 +12,8 @@ use worth_jobs::{
     AdmissionMode, Error, ExternalVersion, HmacVerifier, InboxKey, InboxStatus, OutOfOrderPolicy,
     RejectReason, StagingPolicy, WebhookAdmission, WebhookConfig, WebhookMount, WorthWebhook,
 };
-use worth_query_host::{
-    Ability, BranchId, Draft, EntityId, Grant, GrantTarget, HomeWorker, Rights, MAIN,
-};
+use worth_query_decl::{Ability, EntityId, Rights};
+use worth_query_host::{BranchId, Draft, Grant, GrantTarget, HomeWorker, SnapshotRead, MAIN};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::webhook_world::{
@@ -36,7 +35,7 @@ impl WorthWebhook for Staged {
     const PROVIDER: &'static str = "billing-staged";
     const DESTINATION: u64 = 0x5745_4209;
     const OPERATION: u64 = 1;
-    const PURPOSE: worth_query_host::PurposeId = BILLING;
+    const PURPOSE: worth_query_decl::PurposeId = BILLING;
     const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(INBOUND);
     const ORDER: OutOfOrderPolicy = OutOfOrderPolicy::IgnoreStale;
     type Event = InvoicePaid;
@@ -64,16 +63,20 @@ struct Desk {
 }
 
 fn enroll(w: &World, name: &str, main: &[Ability]) -> Test<EntityId> {
-    let g = w.home.governance();
-    let who = g.register_principal(name.as_bytes())?;
+    let who = w
+        .home
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))?
+        .0;
     let label = format!("{name}@main");
     let target = GrantTarget::Branch(MAIN);
-    g.grant(&Grant::allow(
-        g.grant_id(label.as_bytes()),
-        who,
-        Rights::of(main),
-        target,
-    ))?;
+    w.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(label.as_bytes()),
+            who,
+            Rights::of(main),
+            target,
+        ))
+    })?;
     Ok(who)
 }
 
@@ -86,16 +89,24 @@ impl Desk {
         let (enter, read) = (Ability::Enter, Ability::Read);
         let importer = enroll(&w, "importer", &[enter, read])?;
         let lead = enroll(&w, "lead", &[enter, read, Ability::Merge, Ability::Delete])?;
-        let g = w.home.governance();
         let rows = Rights::of(&[read, Ability::Write]);
         let scope = GrantTarget::Scope(SCOPE);
-        g.grant(&Grant::allow(
-            g.grant_id(b"importer"),
-            importer,
-            rows,
-            scope,
-        ))?;
-        g.grant(&Grant::allow(g.grant_id(b"lead"), lead, rows, scope))?;
+        w.home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"importer"),
+                importer,
+                rows,
+                scope,
+            ))
+        })?;
+        w.home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"lead"),
+                lead,
+                rows,
+                scope,
+            ))
+        })?;
         Self::mounted(w, importer, lead)
     }
 
@@ -255,8 +266,12 @@ fn a_full_policy_leaves_a_delivery_accepted_until_a_slot_frees() -> Test {
 fn a_principal_without_its_rights_is_rejected_and_its_intake_retired() -> Test {
     let d = Desk::new()?;
     let key = d.send(1, 1)?;
-    let g = d.w.home.governance();
-    g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"importer"))?;
+    d.w.home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Scope(SCOPE),
+            worth_query_host::grant_named(b"importer"),
+        )
+    })?;
     d.worker()?.drain_due()?;
     let rejected = InboxStatus::Rejected {
         reason: RejectReason::Authority,

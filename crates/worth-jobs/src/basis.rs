@@ -27,12 +27,15 @@ pub trait AdmissionBasis<A: WorthAction> {
     }
 }
 
-impl<A: WorthAction<Basis = Latest>> AdmissionBasis<A> for Latest {
+impl<A: WorthAction<Basis = Latest> + worth_query_decl::WorthRow> AdmissionBasis<A> for Latest {
     fn direct<P: Declares<Action, A>, R>(
         session: &Session<P>,
-        write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
+        mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
     ) -> Result<Acted<R>, Error> {
-        session.try_act(Run::Fresh, session.principal(), None, write)
+        session.try_act(
+            Run::fresh(session.principal(), A::from_slots(&[])?),
+            |draft, _| write(draft),
+        )
     }
 }
 

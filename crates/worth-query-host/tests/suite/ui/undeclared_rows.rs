@@ -1,39 +1,39 @@
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthSchema,
+    WorthEntity,
 };
 use worth_query_host::{Draft, PinnedSnapshot};
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.listed")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.listed")]
 pub struct Listed {
     pub name: BoundedString<8>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.shelf")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.shelf")]
 pub struct Shelf {
     pub name: BoundedString<8>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.bin")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.bin")]
 pub struct Bin {
     pub name: BoundedString<8>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.unlisted")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.unlisted")]
 pub struct Unlisted {
     pub name: BoundedString<8>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "fence.stock", writes(Listed, Shelf, Unlisted))]
+#[worth(name = "fence.stock", writes(Listed, Shelf, Unlisted))]
 pub struct Stock {}
 
 #[derive(WorthAction)]
-#[worth(action = "fence.list", writes(Listed, Bin))]
+#[worth(name = "fence.list", writes(Listed, Bin))]
 pub struct List {}
 
 worth_program! {
@@ -57,3 +57,5 @@ fn read(snapshot: &PinnedSnapshot<Shop>, id: EntityRef<Unlisted>) {
 }
 
 fn main() {}
+
+use worth_query_host::SnapshotRead;

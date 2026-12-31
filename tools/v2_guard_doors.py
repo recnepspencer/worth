@@ -30,8 +30,9 @@ DISCLOSURE_OWNER = "worth-authz"
 def check_doors(guard, root: pathlib.Path, sanitize: Callable[[str], str],
                 line_of: Callable[[str, int], int]) -> None:
     host = root / HOST
-    for path in guard.tree.rust(host):
-        inner = path.relative_to(host).as_posix()
+    settle = root / "crates/worth-query-settle/src"
+    for path in (*guard.tree.rust(host), *guard.tree.rust(settle)):
+        inner = path.relative_to(host).as_posix() if path.is_relative_to(host) else None
         if inner == FENCED_READ_FILE:
             continue
         code = sanitize(guard.tree.read(path))

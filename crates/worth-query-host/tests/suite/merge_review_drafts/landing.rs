@@ -2,9 +2,8 @@
 //! reviewer state, never a new authority or a new landing decision.
 use super::super::fixture::Edit;
 use super::{diverged, partial};
-use worth_query_host::{
-    Ability, BranchProtection, Grant, GrantTarget, RamDisk, RefusalKind, Rights, Run, Side, MAIN,
-};
+use worth_query_decl::{Ability, BranchProtection, Rights};
+use worth_query_host::{Grant, GrantTarget, RamDisk, RefusalKind, Run, Side, SnapshotRead, MAIN};
 
 #[test]
 fn both_heads_and_the_exact_choices_bind_the_reviewed_digest() {
@@ -29,7 +28,7 @@ fn both_heads_and_the_exact_choices_bind_the_reviewed_digest() {
             branches.switch(source).unwrap();
         }
         actor
-            .act::<Edit, _>(Run::Fresh, bolt.id(), None, |w| {
+            .act(Run::fresh(bolt, Edit {}), |w, _| {
                 w.set(bolt, super::Part::Y, 5)
             })
             .unwrap();
@@ -72,12 +71,14 @@ fn changed_protection_and_revoked_write_refuse_like_an_unreviewed_merge() {
             gov.protect(MAIN, BranchProtection::open().forbid_merge_into())
                 .unwrap();
         } else {
-            gov.grant(&Grant::deny(
-                gov.grant_id(b"block"),
-                actor.principal(),
-                Rights::of(&[Ability::Write]),
-                GrantTarget::Entity(bolt.id()),
-            ))
+            home.govern(|tx| {
+                tx.grant(&Grant::deny(
+                    worth_query_host::grant_named(b"block"),
+                    actor.principal(),
+                    Rights::of(&[Ability::Write]),
+                    GrantTarget::Entity(bolt.id()),
+                ))
+            })
             .unwrap();
         }
         let exact = branches
@@ -146,7 +147,7 @@ fn fast_forward_retires_a_dormant_draft_even_when_the_old_heads_return() {
     // Rewind to the fork point, land the source, then restore the exact
     // original target from its fork. Both landings are fast-forwards.
     for branch in [source, original] {
-        actor.history().undo(&actor.branch_head().unwrap()).unwrap();
+        actor.undo(&actor.branch_head().unwrap()).unwrap();
         let preview = branches.review(branch).unwrap();
         assert!(preview.fast_forward());
         branches

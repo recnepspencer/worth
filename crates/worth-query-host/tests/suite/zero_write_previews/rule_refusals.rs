@@ -52,7 +52,7 @@ fn a_bound_rule_refuses_a_preview_as_it_refuses_the_commit_and_no_file_changes()
             preview(
                 &session,
                 |w| w.insert(sheet(40_000)),
-                |filler, snapshot| snapshot.produced::<Render>(filler),
+                |filler, snapshot| snapshot.output::<Render>(filler),
             )
         });
         assert_eq!(filled.unwrap(), Some(rendering(40_000)));

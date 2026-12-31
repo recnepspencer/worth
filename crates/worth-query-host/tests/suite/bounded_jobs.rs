@@ -15,7 +15,10 @@ use super::fixture::{budget, config, open_on, principal, Cad, EDITOR};
 fn editor_under(max_job: worth_query_host::ExecutionBudget) -> (Home<Cad>, Session<Cad>) {
     let home = open_on(
         RamMedia::new(&RamDisk::new()),
-        config().max_job_budget(max_job),
+        config().execution(worth_query_host::ExecutionProfile {
+            managed_jobs: max_job,
+            ..Default::default()
+        }),
     );
     let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
     (home, session)
@@ -132,7 +135,7 @@ fn the_held_pin_survives_a_later_commit() {
     let (_home, session) = editor_home();
     let shown = session.pin().unwrap();
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part("later", 1, 2))
         })
         .unwrap();

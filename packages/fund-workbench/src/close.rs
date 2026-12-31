@@ -8,20 +8,20 @@ use crate::{
 use std::num::NonZeroU8;
 use worth_query_decl::*;
 use worth_query_host::{
-    Acted, ActionPlan, AnswerRejection, ChargedBytes, Demanded::Refused, Derivation, Error,
-    HomeBuilder, ReviewedHead, Run, RunKey, Session,
+    Acted, ActionPlan, AnswerRejection, ChargedBytes, Demanded::Refused, Error, HomeBuilder,
+    ReviewedHead, Run, RunKey, Session, SnapshotRead,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "fund.period_state")]
+#[worth(name = "fund.period_state")]
 #[repr(u8)]
 pub enum PeriodState {
     Open = 1,
     Closed = 2,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "fund.period", frozen_when(STATE = PeriodState::Closed))]
+#[derive(WorthEntity)]
+#[worth(name = "fund.period", frozen_when(STATE = PeriodState::Closed))]
 pub struct AccountingPeriod {
     pub name: Label<64>,
     pub state: PeriodState,
@@ -30,9 +30,9 @@ pub struct AccountingPeriod {
     #[worth(link = PeriodQuote)]
     pub quote: EntityRef<DealerQuote>,
 }
-#[derive(WorthSchema)]
+#[derive(worth_query_decl::WorthRelation)]
 #[worth(
-    relation = "fund.period_quote",
+    name = "fund.period_quote",
     from = AccountingPeriod,
     to = DealerQuote,
     max_out = 1,
@@ -40,21 +40,21 @@ pub struct AccountingPeriod {
 )]
 pub struct PeriodQuote;
 /// Closing notes are part of the period's frozen disclosure class.
-#[derive(WorthSchema)]
-#[worth(entity = "fund.period_note", disclosed_with = AccountingPeriod)]
+#[derive(WorthEntity)]
+#[worth(name = "fund.period_note", disclosed_with = AccountingPeriod)]
 pub struct PeriodNote {
     pub period: EntityRef<AccountingPeriod>,
     pub text: Label<64>,
 }
 #[derive(WorthAction)]
-#[worth(action = "fund.annotate", writes(PeriodNote))]
+#[worth(name = "fund.annotate", writes(PeriodNote))]
 pub struct AnnotatePeriod {}
 
 #[derive(WorthAction)]
-#[worth(action = "fund.begin_period", writes(AccountingPeriod, PeriodQuote))]
+#[worth(name = "fund.begin_period", writes(AccountingPeriod, PeriodQuote))]
 pub struct BeginPeriod {}
 #[derive(WorthAction)]
-#[worth(action = "fund.rename", writes(AccountingPeriod::NAME))]
+#[worth(name = "fund.rename", writes(AccountingPeriod::NAME))]
 pub struct RenamePeriod {}
 
 pub fn begin_period(
@@ -63,7 +63,7 @@ pub fn begin_period(
     quote: EntityRef<DealerQuote>,
     name: Label<64>,
 ) -> Result<EntityRef<AccountingPeriod>, Error> {
-    Ok(s.act::<BeginPeriod, _>(Run::Fresh, run.id(), None, |d| {
+    Ok(s.act(Run::fresh(run, BeginPeriod {}), |d, _| {
         d.rely_on(run)?;
         d.rely_on_valid(quote)?;
         d.insert(AccountingPeriod {
@@ -78,7 +78,7 @@ pub fn begin_period(
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "fund.signoff_basis", structural)]
+#[worth(name = "fund.signoff_basis", structural)]
 pub struct SignoffBasis {
     pub net_cents: i64,
     pub limit_cents: i64,
@@ -86,10 +86,9 @@ pub struct SignoffBasis {
     pub expires_at: Timestamp,
 }
 
-#[derive(WorthProducer)]
+#[derive(worth_query_decl::WorthRecipe)]
 #[worth(
-    producer = "fund.signoff",
-    evaluation = fresh,
+    name = "fund.signoff",
     question = EntityRef<AccountingPeriod>,
     output = SignoffBasis,
     refusal = RiskRefusal,
@@ -102,8 +101,8 @@ impl worth_query_host::DisplayProducer for SignoffQuestion {
     type Subject = AccountingPeriod;
     type Answer = SignoffBasis;
 }
-#[derive(WorthSchema)]
-#[worth(entity = "fund.risk_signoff", answers = SignoffQuestion)]
+#[derive(WorthEntity)]
+#[worth(name = "fund.risk_signoff", answers = SignoffQuestion)]
 pub struct RiskSignoff {
     pub period: EntityRef<AccountingPeriod>,
     #[worth(evidence)]
@@ -112,16 +111,16 @@ pub struct RiskSignoff {
     pub approved: Option<bool>,
 }
 #[derive(WorthAction)]
-#[worth(action = "fund.request_signoff", writes(RiskSignoff))]
+#[worth(name = "fund.request_signoff", writes(RiskSignoff))]
 pub struct RequestSignoff {}
 #[derive(WorthAction)]
-#[worth(action = "fund.record_signoff", basis = reviewed, writes(RiskSignoff))]
+#[worth(name = "fund.record_signoff", basis = reviewed, writes(RiskSignoff))]
 pub struct RecordRiskSignoff {
     pub signoff: EntityRef<RiskSignoff>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "fund.close_case")]
+#[derive(WorthEntity)]
+#[worth(name = "fund.close_case")]
 pub struct CloseCase {
     pub state: PeriodState,
     #[worth(weak_ref = "immutable approval evidence names the supplied answer")]
@@ -130,12 +129,10 @@ pub struct CloseCase {
     #[worth(valid_until)]
     pub expiry: Timestamp,
 }
-#[derive(WorthProducer)]
+#[derive(worth_query_decl::WorthApprovalCase)]
 #[worth(
-    producer = "fund.close_case_of",
-    evaluation = fresh,
-    required,
-    case = CloseCase,
+    name = "fund.close_case_of",
+    subject = AccountingPeriod, output = CloseCase,
     reads(AccountingPeriod::{RUN, STATE, QUOTE}, DealerQuote::{FX_MICROS, EXPIRES_AT})
 )]
 pub struct CloseCaseOf;
@@ -146,7 +143,7 @@ pub const TWO_OFFICERS: QuorumExpr = QuorumExpr::AtLeast {
 };
 #[derive(WorthAction)]
 #[worth(
-    action = "fund.close",
+    name = "fund.close",
     writes(AccountingPeriod::STATE),
     quorum = TWO_OFFICERS,
     approves = CloseCaseOf
@@ -190,7 +187,7 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
                 .present()
                 .ok_or(Refused(RiskRefusal::Missing))?;
             let Some(Verdict::Proved(crate::WithinLimits(net_cents))) =
-                r.produced::<RiskLimitCheck, _>(book)?
+                r.output::<RiskLimitCheck>(book)?
             else {
                 return Err(Refused(RiskRefusal::Invalid));
             };
@@ -245,19 +242,17 @@ pub fn request_signoff(
     s: &Session<FundProgram>,
     period: EntityRef<AccountingPeriod>,
 ) -> Result<EntityRef<RiskSignoff>, Error> {
-    Ok(
-        s.act::<RequestSignoff, _>(Run::Fresh, period.id(), None, |d| {
-            let p = d.row(period)?;
-            if p.state != PeriodState::Open {
-                return Err(blocked());
-            }
-            d.rely_on(p.run)?;
-            d.rely_on_valid(p.quote)?;
-            Ok(d.ask::<RiskSignoff>(period)?.row())
-        })?
-        .executed()?
-        .0,
-    )
+    Ok(s.act(Run::fresh(period, RequestSignoff {}), |d, _| {
+        let p = d.row(period)?;
+        if p.state != PeriodState::Open {
+            return Err(blocked());
+        }
+        d.rely_on(p.run)?;
+        d.rely_on_valid(p.quote)?;
+        Ok(d.request_answer::<RiskSignoff>(period)?.row())
+    })?
+    .executed()?
+    .0)
 }
 
 pub fn sign(
@@ -275,7 +270,9 @@ pub fn sign(
         signoff.id(),
         None,
         |d| {
-            let period = d.field(signoff, RiskSignoff::PERIOD)?.ok_or_else(blocked)?;
+            let period = d
+                .read_field(signoff, RiskSignoff::PERIOD)?
+                .ok_or_else(blocked)?;
             let p = d.row(period)?;
             if p.state != PeriodState::Open {
                 return Err(blocked());
@@ -295,19 +292,21 @@ pub fn close_period(
     // This pin provides the public verdict for the caller. The signoff
     // recipe also observes the check, so rely_on guards it through seal.
     let pin = s.pin()?;
-    s.act_approved(Run::Fresh, plan, None, |d, input| {
+    s.act(Run::approved(plan), |d, input| {
         let p = d.row(period)?;
         if p.state != PeriodState::Open
-            || d.field(input.signoff, RiskSignoff::PERIOD)? != Some(period)
+            || d.read_field(input.signoff, RiskSignoff::PERIOD)? != Some(period)
             || !d.rely_on(input.signoff)?
         {
             return Err(blocked());
         }
         d.rely_on(p.run)?;
-        let scenario = d.field(p.run, VarRun::SCENARIO)?.ok_or_else(blocked)?;
-        let book = d.field(scenario, Scenario::BOOK)?.ok_or_else(blocked)?;
-        let desk = d.field(book, Book::DESK)?.ok_or_else(blocked)?;
-        if d.field(p.quote, DealerQuote::DESK)? != Some(desk)
+        let scenario = d.read_field(p.run, VarRun::SCENARIO)?.ok_or_else(blocked)?;
+        let book = d
+            .read_field(scenario, Scenario::BOOK)?
+            .ok_or_else(blocked)?;
+        let desk = d.read_field(book, Book::DESK)?.ok_or_else(blocked)?;
+        if d.read_field(p.quote, DealerQuote::DESK)? != Some(desk)
             || pin.check::<RiskLimitCheck>(book)? != CheckVerdict::Pass
         {
             return Err(blocked());

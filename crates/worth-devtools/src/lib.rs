@@ -20,29 +20,31 @@
 //! ```
 //! # use std::sync::Arc;
 //! use worth_devtools::{DevToolsDock, SchemaCatalog, TransactionTapConfig};
-//! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthSchema};
-//! # use worth_query_host::{Ability, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock};
-//! # use worth_query_host::{RamDisk, RamMedia, Rights, Run, ScopeKey, Timestamp, MAIN};
-//! #[derive(Clone, WorthSchema)]
-//! #[worth(entity = "notes.note")]
+//! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity};
+//! # use worth_query_decl::Ability;
+//! # use worth_query_host::{Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock};
+//! # use worth_query_decl::{Rights, ScopeKey, Timestamp};
+//! # use worth_query_host::{RamDisk, RamMedia, Run, MAIN};
+//! #[derive(Clone, WorthEntity)]
+//! #[worth(name = "notes.note")]
 //! pub struct Note { pub title: BoundedString<64> }
 //! #[derive(WorthAction)]
-//! #[worth(action = "notes.write", writes(Note))]
+//! #[worth(name = "notes.write", writes(Note))]
 //! pub struct WriteNote {}
 //! worth_program! { pub struct Notes; name: "notes", entities: [Note], actions: [WriteNote], authorization: BranchAuthorization::all_from(RebacPolicy::new()) }
 //! # let config = HomeConfig::new(HomeId::from_bytes([7; 16]), Arc::new(ManualClock::new(Timestamp::from_unix_micros(1))), worth_query_host::CursorKey::new([7; 32]));
 //! # let (home, _) = Home::<Notes>::open(RamMedia::new(&RamDisk::new()), config)?;
-//! # let (governance, rights) = (home.governance(), Rights::of(&[Ability::Read, Ability::Write]));
-//! # let ada = governance.register_principal(b"ada")?;
-//! # governance.grant(&Grant::allow(governance.grant_id(b"ada"), ada, rights, GrantTarget::Scope(ScopeKey::DEFAULT)))?;
+//! # let rights = Rights::of(&[Ability::Read, Ability::Write]);
+//! # let ada = home.govern(|tx| tx.set_principal(b"ada", true))?.0;
+//! # home.govern(|tx| tx.grant(&Grant::allow(worth_query_host::grant_named(b"ada"), ada, rights, GrantTarget::Scope(ScopeKey::DEFAULT))))?;
 //! # let on_main = Rights::of(&[Ability::Enter, Ability::Commit, Ability::Read]);
-//! # governance.grant(&Grant::allow(governance.grant_id(b"ada@main"), ada, on_main, GrantTarget::Branch(MAIN)))?;
+//! # home.govern(|tx| tx.grant(&Grant::allow(worth_query_host::grant_named(b"ada@main"), ada, on_main, GrantTarget::Branch(MAIN))))?;
 //! let session = home.session(ada)?;
 //! let mut dock = DevToolsDock::attach(&home, TransactionTapConfig::new().with_refusals(), || {})?;
 //! assert!(dock.refresh(&session)?, "the first refresh reads the home");
 //! assert!(!dock.refresh(&session)?, "no wake, no read");
 //! let note = Note { title: BoundedString::new("hello")? };
-//! dock.tap().run(&session, "Add note", |s| s.act::<WriteNote, _>(Run::Fresh, ada, None, |w| w.insert(note.clone()))?.executed())?;
+//! dock.tap().run(&session, "Add note", |s| s.act(Run::fresh(ada, WriteNote {}), |w, _| w.insert(note.clone()))?.executed())?;
 //! assert!(dock.refresh(&session)?, "the visible commit woke the dock");
 //! let view = dock.model().view.as_ref().expect("refreshed");
 //! assert_eq!((view.changes.len(), view.transactions.len()), (1, 1));

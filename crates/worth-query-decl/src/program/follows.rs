@@ -3,8 +3,8 @@
 
 use super::assemble::Catalog;
 use crate::{
-    BranchGateDecl, EdgeDirection, Error, FieldDecl, FollowDecl, FollowHop, RowScope,
-    MAX_FOLLOW_HOPS,
+    decl::RowScope, invariant::FollowDecl, invariant::FollowHop, invariant::MAX_FOLLOW_HOPS,
+    row::FieldDecl, BranchGateDecl, EdgeDirection, Error,
 };
 
 pub(super) const RESHAPED: &str =

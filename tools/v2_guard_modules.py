@@ -10,7 +10,7 @@ from v2_guard_rules import ROOT
 from v2_guard_tree import relative
 
 EXPORT_CONSUMERS = {
-    "worth-relational": ("worth-home", "worth-query-host"),
+    "worth-relational": ("worth-home", "worth-query-settle", "worth-query-host"),
     "worth-home": ("worth-query-host",),
 }
 _H2B = "H2-B: arenas, pages and inbound live changes are not yet driven by the host"
@@ -210,12 +210,29 @@ def lib_reexports(guard: Guard, src: pathlib.Path, tops: set[str], package: str)
     return owners
 
 
-def module_edges(src: pathlib.Path, tops: set[str], path: pathlib.Path, code: str,
+def mounted_modules(guard: Guard, src: pathlib.Path, files):
+    """Resolve in-crate directory modules that Rust mounts under a different parent."""
+    mounts = {}
+    for path in files:
+        if path.name not in ("lib.rs", "mod.rs"):
+            continue
+        code = guard.tree.read(path)
+        for match in re.finditer(r'(?m)^#\[path = "([^"]+/mod.rs)"\]\s*mod (\w+);', code):
+            # Ignore examples in comments and string literals.
+            if sanitize(code)[match.start()] != "#":
+                continue
+            target = (path.parent / match[1]).resolve()
+            if target in files and target.is_relative_to(src):
+                mounts[target.parent] = [*module_path(src, path), match[2]]
+    return mounts
+
+
+def module_edges(own: list[str], tops: set[str], code: str,
                  reexports: dict[str, str] | None = None):
     """Each (target top-level module, offset) a file under one top-level module
     names, directly or through a name the crate root re-exports."""
     reexports = reexports or {}
-    for module, head, offset in module_paths(tuple(module_path(src, path)), code):
+    for module, head, offset in module_paths(tuple(own), code):
         if module:
             yield module, offset
         elif head in tops:
@@ -284,6 +301,7 @@ def strongly_connected(nodes: list[str], edges: dict[str, set[str]]) -> list[lis
 def check_module_dag(guard: Guard, crate: pathlib.Path) -> None:
     src = crate / "src"
     files = guard.tree.rust(src)
+    mounts = mounted_modules(guard, src, files)
     placed = [relative(p, src).split("/") for p in files]
     tops = {parts[0] for parts in placed if len(parts) > 1}
     tops |= {parts[0].removesuffix(".rs") for parts in placed if len(parts) == 1} - {"lib", "main"}
@@ -291,11 +309,13 @@ def check_module_dag(guard: Guard, crate: pathlib.Path) -> None:
     # (from, to) -> the first place the edge appears, as `file:line` under src/.
     seen: dict[tuple[str, str], str] = {}
     for path in files:
-        own = module_path(src, path)
+        mount = next((base for base in path.parents if base in mounts), None)
+        own = (mounts[mount] + module_path(mount, path) if mount
+               else module_path(src, path))
         if not own:
             continue
         code = sanitize(guard.tree.read(path))
-        for target, offset in module_edges(src, tops, path, code, reexports):
+        for target, offset in module_edges(own, tops, code, reexports):
             if target != own[0] and (own[0], target) not in seen:
                 seen.setdefault((own[0], target), f"{relative(path, src)}:{line_of(code, offset)}")
     if crate.name in ERROR_EDGE_EXEMPT and not any(a == "error" for a, _ in seen):

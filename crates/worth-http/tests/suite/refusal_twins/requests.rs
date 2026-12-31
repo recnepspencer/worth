@@ -2,8 +2,8 @@
 
 use serde_json::json;
 use worth_http::*;
-use worth_query_decl::EntityRef;
-use worth_query_host::{Draft, EntityId, Error as Refused, RunKey, Timestamp, MAIN};
+use worth_query_decl::{EntityId, EntityRef, Timestamp};
+use worth_query_host::{Draft, Error as Refused, RunKey, MAIN};
 
 use super::super::bank::caller;
 
@@ -109,7 +109,7 @@ fn apply(d: &mut Draft<'_, Twin, Edit>, what: &str, rows: Rows) -> Result<(), Re
     match what {
         "contest the table" => d.set(shown, Note::LABEL, CONTESTED)?,
         "pass the public cap" => d.set(shown, Note::LABEL, CAP + 1)?,
-        "read the withheld field" => drop(d.field(shown, Note::SALARY)?),
+        "read the withheld field" => drop(d.read_field(shown, Note::SALARY)?),
         "expect the withheld field" => drop(d.expect_field(shown, Note::SALARY, Some(40))?),
         "take the hidden code" => d.set(shown, Note::CODE, HIDDEN_CODE)?,
         "insert the hidden code" => drop(d.insert(note(4, HIDDEN_CODE))?),

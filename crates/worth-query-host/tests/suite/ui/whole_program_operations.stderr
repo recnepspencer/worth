@@ -172,56 +172,42 @@ note: required by a bound in `SessionBranches::<'s, P>::create`
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `SessionBranches::<'s, P>::create`
    = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
+error[E0599]: the method `add_member` exists for struct `Session<Model>`, but its trait bounds were not satisfied
   --> tests/suite/ui/whole_program_operations.rs:23:21
    |
-23 |     let _ = session.governance();
-   |                     ^^^^^^^^^^ unsatisfied trait bound
+23 |     let _ = session.add_member(session.principal(), session.principal());
+   |                     ^^^^^^^^^^ method cannot be called on `Session<Model>` due to unsatisfied trait bounds
    |
-help: the trait `WorthProgram` is not implemented for `Model`
-  --> tests/suite/ui/parts/mod.rs
+  ::: tests/suite/ui/parts/mod.rs
    |
    | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-help: the trait `WorthProgram` is implemented for `App`
-  --> tests/suite/ui/parts/mod.rs
+   | ------------------------------ doesn't satisfy `Model: WorthProgram`
    |
-   | / worth_program! {
-   | |     pub struct App;
-   | |__________________^
-note: required by a bound in `Session::<P>::governance`
-  --> src/session/mod.rs
+   = note: the following trait bounds were not satisfied:
+           `Model: WorthProgram`
+note: the trait `WorthProgram` must be implemented
+  --> $WORKSPACE/crates/worth-query-decl/src/program/mod.rs
    |
-   |     pub fn governance(&self) -> DelegatedGovernance<'_, P>
-   |            ---------- required by a bound in this associated function
-   |     where
-   |         P: worth_query_decl::WorthProgram,
-   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Session::<P>::governance`
-   = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+   | / pub trait WorthProgram:
+   | |     ProgramScope<Kind = ScopeKind<true>, Parts: listed::sealed::Complete<Self>> + Contains<Self> + Sized
+   | |________________________________________________________________________________________________________^
 
-error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
+error[E0599]: the method `bookmarks` exists for struct `Session<Model>`, but its trait bounds were not satisfied
   --> tests/suite/ui/whole_program_operations.rs:24:21
    |
-24 |     let _ = session.history();
-   |                     ^^^^^^^ unsatisfied trait bound
+24 |     let _ = session.bookmarks();
+   |                     ^^^^^^^^^ method cannot be called on `Session<Model>` due to unsatisfied trait bounds
    |
-help: the trait `WorthProgram` is not implemented for `Model`
-  --> tests/suite/ui/parts/mod.rs
+  ::: tests/suite/ui/parts/mod.rs
    |
    | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-help: the trait `WorthProgram` is implemented for `App`
-  --> tests/suite/ui/parts/mod.rs
+   | ------------------------------ doesn't satisfy `Model: WorthProgram`
    |
-   | / worth_program! {
-   | |     pub struct App;
-   | |__________________^
-note: required by a bound in `Session::<P>::history`
-  --> src/session/mod.rs
+   = note: the following trait bounds were not satisfied:
+           `Model: WorthProgram`
+note: the trait `WorthProgram` must be implemented
+  --> $WORKSPACE/crates/worth-query-decl/src/program/mod.rs
    |
-   |     pub fn history(&self) -> SessionUndo<'_, P>
-   |            ------- required by a bound in this associated function
-   |     where
-   |         P: worth_query_decl::WorthProgram,
-   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Session::<P>::history`
-   = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+   | / pub trait WorthProgram:
+   | |     ProgramScope<Kind = ScopeKind<true>, Parts: listed::sealed::Complete<Self>> + Contains<Self> + Sized
+   | |________________________________________________________________________________________________________^

@@ -2,21 +2,22 @@
 //! the declaration at fault and the fix.
 
 use worth_query_decl::{
-    ActionDecl, ActionWrite, BoundedString, CanonicalF64, CompareOp, EntityDecl, EntityRef, Error,
-    Evaluation, FieldDecl, IndexDecl, IndexKind, MemoFootprint, OneOfDecl, OrderDecl, ParamDecl,
-    ProducerDecl, ProgramDecl, ProgramParts, QueryDecl, RelationDecl, RowScope, SecretField,
-    SortDirection, WorthEntity, WorthIndex, WorthManagedIndex, WorthQuery, WorthRecord,
-    WorthRelation, WorthRow, WorthSchema,
+    lowering::ActionDecl, lowering::ActionWrite, lowering::FieldDecl, lowering::IndexDecl,
+    lowering::IndexKind, lowering::MemoFootprint, lowering::OneOfDecl, lowering::OrderDecl,
+    lowering::ParamDecl, lowering::ProducerDecl, lowering::ProgramParts, lowering::QueryDecl,
+    lowering::RelationDecl, lowering::RowScope, BoundedString, CanonicalF64, Comparison,
+    EntityDecl, EntityRef, Error, ProgramDecl, SecretField, SortDirection, WorthEntity, WorthIndex,
+    WorthManagedIndex, WorthQuery, WorthRecord, WorthRelation, WorthRow,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "refuse.site", scope = home)]
+#[derive(WorthEntity)]
+#[worth(name = "refuse.site", scope = home)]
 pub struct Site {
     pub code: BoundedString<8>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "refuse.task")]
+#[derive(WorthEntity)]
+#[worth(name = "refuse.task")]
 pub struct Task {
     #[worth(weak_ref = "site of origin")]
     pub site: EntityRef<Site>,
@@ -24,54 +25,54 @@ pub struct Task {
     pub rank: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "refuse.pin", scope = home)]
+#[derive(WorthEntity)]
+#[worth(name = "refuse.pin", scope = home)]
 pub struct Pin {
     #[worth(weak_ref = "pinned task history")]
     pub task: EntityRef<Task>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "refuse.lane")]
+#[derive(WorthEntity)]
+#[worth(name = "refuse.lane")]
 pub struct Lane {
     pub rank: u32,
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "refuse.active", aspect_of = Lane)]
+#[worth(name = "refuse.active", aspect_of = Lane)]
 pub struct Active {
     pub since: u32,
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "refuse.idle", aspect_of = Lane)]
+#[worth(name = "refuse.idle", aspect_of = Lane)]
 pub struct Idle {
     pub since: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "refuse.badge")]
+#[derive(WorthEntity)]
+#[worth(name = "refuse.badge")]
 pub struct Badge {
     pub pin: SecretField<u32>,
     pub rank: u32,
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "refuse.loose", scope = branch, key(rank))]
+#[worth(name = "refuse.loose", scope = branch, key(rank))]
 pub struct Loose {
     pub rank: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "refuse.watches", from = Task, to = Site)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "refuse.watches", from = Task, to = Site)]
 pub struct Watches;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "refuse.by_score", on = Task, ordered(score))]
+#[worth(name = "refuse.by_score", on = Task, ordered(score))]
 pub struct ByScore;
 
 #[derive(WorthQuery)]
-#[worth(query = "refuse.counted", from = Task, public, filter = "rank + 1")]
+#[worth(name = "refuse.counted", from = Task, public, filter = "rank + 1")]
 pub struct Counted;
 
 const TASKS: &[EntityDecl] = &[Site::ENTITY, Task::ENTITY];
@@ -125,7 +126,7 @@ fn assembly_refuses_references_that_cross_scopes_the_wrong_way() {
     refused_as(&EDGE, "refuse.watches", "cross_context");
     const CROSSING: RelationDecl =
         RelationDecl::new("refuse.crossing", 1, "refuse.site", "refuse.task")
-            .laws(&[worth_query_decl::GraphLaw::CrossContext]);
+            .laws(&[worth_query_decl::lowering::GraphLaw::CrossContext]);
     const BACKWARDS: ProgramParts = ProgramParts::new().entities(TASKS).relations(&[CROSSING]);
     refused_as(
         &BACKWARDS,
@@ -163,7 +164,7 @@ fn assembly_refuses_one_of_members_that_are_not_aspects() {
 
 #[test]
 fn assembly_refuses_a_memo_field_outside_the_manifest() {
-    const STRAY_MEMO: ProducerDecl = ProducerDecl::new::<u32>("refuse.stray", 1, Evaluation::Fresh)
+    const STRAY_MEMO: ProducerDecl = ProducerDecl::new::<u32>("refuse.stray", 1)
         .reads(&[worth_query_decl::Read::Field(Task::RANK.id())])
         .memo(MemoFootprint::new(&[Site::CODE.id()]));
     const MEMO: ProgramParts = ProgramParts::new().entities(TASKS).producers(&[STRAY_MEMO]);
@@ -204,13 +205,12 @@ fn assembly_refuses_indexes_and_filters_that_cannot_be_evaluated() {
 
 #[test]
 fn assembly_refuses_actions_and_producers_without_their_row_sets() {
-    const SILENT: worth_query_decl::ActionDecl =
-        worth_query_decl::ActionDecl::new("refuse.silent", 1)
+    const SILENT: worth_query_decl::lowering::ActionDecl =
+        worth_query_decl::lowering::ActionDecl::new("refuse.silent", 1)
             .fields(&[FieldDecl::of::<u32>("rank")]);
     const ACTION: ProgramParts = ProgramParts::new().entities(TASKS).actions(&[SILENT]);
     refused_as(&ACTION, "refuse.silent", "declares the rows it writes");
-    const BLIND: ProducerDecl =
-        ProducerDecl::new::<u32>("refuse.blind", 1, Evaluation::HistoryDependent);
+    const BLIND: ProducerDecl = ProducerDecl::new::<u32>("refuse.blind", 1);
     const PRODUCER: ProgramParts = ProgramParts::new().entities(TASKS).producers(&[BLIND]);
     refused_as(&PRODUCER, "refuse.blind", "reads(Entity::FIELD)");
 }
@@ -219,7 +219,7 @@ fn assembly_refuses_actions_and_producers_without_their_row_sets() {
 fn assembly_refuses_query_bindings_to_another_entity_or_a_secret_order() {
     const FOREIGN_PARAM: QueryDecl = QueryDecl::new("refuse.foreign_param", "refuse.task")
         .public()
-        .params(&[ParamDecl::new("code", Site::CODE, CompareOp::Eq)]);
+        .params(&[ParamDecl::new("code", Site::CODE, Comparison::Eq)]);
     const PARAM: ProgramParts = ProgramParts::new()
         .entities(TASKS)
         .queries(&[FOREIGN_PARAM]);
@@ -263,10 +263,10 @@ fn assembly_refuses_query_bindings_to_another_entity_or_a_secret_order() {
 fn assembly_refuses_a_prefix_of_anything_but_text() {
     const RANK_PREFIX: QueryDecl = QueryDecl::new("refuse.rank_prefix", "refuse.badge")
         .public()
-        .params(&[ParamDecl::new("rank", Badge::RANK, CompareOp::StartsWith)]);
+        .params(&[ParamDecl::new("rank", Badge::RANK, Comparison::StartsWith)]);
     const CODE_PREFIX: QueryDecl = QueryDecl::new("refuse.code_prefix", "refuse.site")
         .public()
-        .params(&[ParamDecl::new("code", Site::CODE, CompareOp::StartsWith)]);
+        .params(&[ParamDecl::new("code", Site::CODE, Comparison::StartsWith)]);
     refused_as(
         &ProgramParts::new()
             .entities(&[Badge::ENTITY])
@@ -310,7 +310,8 @@ fn assembly_refuses_action_references_and_one_of_group_names_it_cannot_resolve()
         EntityDecl::new("refuse.lane", Lane::ENTITY.table(), 1, RowScope::Branch)
             .fields(Lane::FIELDS)
             .one_of(STATES);
-    const RECORDS: &[worth_query_decl::RecordDecl] = &[Active::RECORD, Idle::RECORD, Loose::RECORD];
+    const RECORDS: &[worth_query_decl::lowering::RecordDecl] =
+        &[Active::RECORD, Idle::RECORD, Loose::RECORD];
     const DUPLICATE: ProgramParts = ProgramParts::new().entities(&[TWICE]).records(RECORDS);
     refused_as(
         &DUPLICATE,

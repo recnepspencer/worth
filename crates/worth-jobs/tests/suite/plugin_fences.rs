@@ -10,9 +10,8 @@ use std::time::Duration;
 use worth_jobs::{
     Error, GrantSpec, JobAuthority, JobStatus, PluginHost, PluginId, PluginManifest, PluginState,
 };
-use worth_query_host::{
-    Ability, Disclosed, Grant, GrantTarget, ManualClock, PurposeId, Rights, Run, Timestamp, MAIN,
-};
+use worth_query_decl::{Ability, Disclosed, PurposeId, Rights, Timestamp};
+use worth_query_host::{Grant, GrantTarget, ManualClock, Run, SnapshotRead, MAIN};
 use worth_sso::{WorkloadKind, WorkloadSpec};
 use worth_value::{Clock, MonotonicInstant};
 
@@ -211,20 +210,26 @@ fn restricted_fields_open_only_for_the_plugins_purpose_and_both_halves_are_revok
         assert_eq!(grant.purpose(), sensitive.then_some(ERP), "{grant:?}");
     }
     let session = PluginHost::open_session(&w.home, plugin.installed.plugin_id())?;
-    let row = session.act::<Synced, _>(Run::Fresh, |d| {
+    let row = session.act(Run::fresh(session.principal(), Synced {}), |d, _| {
         Ok(d.in_scope(VAULT).insert(Vault { owner: 1, code: 42 })?)
     })?;
     assert_eq!(session.pin()?.view(row)?.code.present(), Some(42));
     // Granted the rows of the branch for every purpose, it enters and reads
     // them for another one too: the field alone stays withheld there.
-    let g = w.home.governance();
     let (main, vault) = (GrantTarget::Branch(MAIN), GrantTarget::Scope(VAULT));
     for (id, ability, target) in [
         (&b"enter"[..], Ability::Enter, main),
         (&b"rows"[..], Ability::Read, vault),
     ] {
         let rights = Rights::of(&[ability]);
-        g.grant(&Grant::allow(g.grant_id(id), principal, rights, target))?;
+        w.home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(id),
+                principal,
+                rights,
+                target,
+            ))
+        })?;
     }
     for other in [None, Some(SHIPPING), Some(PurposeId::new(99))] {
         let elsewhere = w.home.session(principal)?.with_purpose(other);
@@ -235,8 +240,10 @@ fn restricted_fields_open_only_for_the_plugins_purpose_and_both_halves_are_revok
             "{other:?}"
         );
     }
-    g.revoke(main, g.grant_id(b"enter"))?;
-    g.revoke(vault, g.grant_id(b"rows"))?;
+    w.home
+        .govern(|tx| tx.revoke(main, worth_query_host::grant_named(b"enter")))?;
+    w.home
+        .govern(|tx| tx.revoke(vault, worth_query_host::grant_named(b"rows")))?;
     PluginHost::suspend(&w.home, &w.idp, plugin.installed.plugin_id())?;
     assert!(w
         .home
@@ -252,7 +259,9 @@ fn a_plugins_principal_reads_nothing_for_another_purpose() -> Test {
     let w = World::new()?;
     let erp = w.install("erp", ERP, 0x4552_5001)?;
     let session = PluginHost::open_session(&w.home, erp.installed.plugin_id())?;
-    session.act::<Synced, _>(Run::Fresh, |d| super::plugin_world::land(d, &order(7, 1)))?;
+    session.act(Run::fresh(session.principal(), Synced {}), |d, _| {
+        super::plugin_world::land(d, &order(7, 1))
+    })?;
     let principal = erp.installed.principal();
     let rows = |purpose| -> Test<usize> {
         let session = w.home.session(principal)?.with_purpose(purpose);
@@ -263,10 +272,16 @@ fn a_plugins_principal_reads_nothing_for_another_purpose() -> Test {
         assert!(rows(other).is_err(), "{other:?} enters the branch");
     }
     // Entering for every purpose still discloses no order it was granted.
-    let g = w.home.governance();
     let enter = Rights::of(&[Ability::Enter, Ability::Read]);
     let main = GrantTarget::Branch(MAIN);
-    g.grant(&Grant::allow(g.grant_id(b"enter"), principal, enter, main))?;
+    w.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"enter"),
+            principal,
+            enter,
+            main,
+        ))
+    })?;
     for other in [None, Some(SHIPPING)] {
         assert_eq!(rows(other)?, 0, "{other:?} reads the orders");
     }
@@ -316,8 +331,9 @@ fn a_session_opened_before_a_suspension_neither_reads_nor_acts_after_it() -> Tes
     session.pin()?;
     PluginHost::suspend(&w.home, &w.idp, erp.installed.plugin_id())?;
     assert!(session.pin().is_err());
-    let acted =
-        session.act::<Synced, _>(Run::Fresh, |d| super::plugin_world::land(d, &order(1, 1)));
+    let acted = session.act(Run::fresh(session.principal(), Synced {}), |d, _| {
+        super::plugin_world::land(d, &order(1, 1))
+    });
     assert!(acted.is_err());
     assert_eq!(w.orders()?, []);
     Ok(())

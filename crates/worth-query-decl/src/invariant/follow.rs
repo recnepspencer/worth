@@ -7,7 +7,7 @@ use std::marker::PhantomData;
 use worth_id::TableId;
 
 use super::rows::{Row, ScopeRows};
-use crate::{EntityDecl, Error, WorthEntity, WorthRelation};
+use crate::{decl::EntityDecl, Error, WorthEntity, WorthRelation};
 
 pub use worth_value::{EdgeDirection, MAX_FOLLOW_HOPS};
 /// One hop of a followed path as a program lists it: the relation's
@@ -206,8 +206,8 @@ impl<E, N> fmt::Debug for FollowPath<E, N> {
 /// A path an invariant over rows of `E` reads along, listed in
 /// [`WorthInvariant::FOLLOWS`](crate::WorthInvariant::FOLLOWS).
 ///
-/// [`Follow::targets`] admits only a relation whose `From` is `E`, and
-/// [`Follow::sources`] only one whose `To` is `E`, so a rule cannot follow
+/// [`FollowPath::targets`] admits only a relation whose `From` is `E`, and
+/// [`FollowPath::sources`] only one whose `To` is `E`, so a rule cannot follow
 /// a relation from a table it does not join; a longer path is a
 /// [`FollowPath`]. A self-relation such as `BlockedBy: Task -> Task` may
 /// be followed both ways.
@@ -217,16 +217,6 @@ pub struct Follow<E> {
 }
 
 impl<E: WorthEntity> Follow<E> {
-    /// Follow `R` out of each row to the targets of its edges.
-    pub const fn targets<R: WorthRelation<From = E>>() -> Self {
-        FollowPath::targets::<R>().follow()
-    }
-
-    /// Follow `R` back from each row to the sources of its incoming edges.
-    pub const fn sources<R: WorthRelation<To = E>>() -> Self {
-        FollowPath::sources::<R>().follow()
-    }
-
     pub const fn decl(&self) -> FollowDecl {
         self.decl
     }
@@ -247,20 +237,6 @@ impl<E> fmt::Debug for Follow<E> {
 }
 
 impl<'a, E: WorthEntity> Row<'a, E> {
-    /// The rows this row's `R` edges point at, as rows of `R::To`: their
-    /// fields, their count and whether there is any. Refused unless the
-    /// invariant lists [`Follow::targets::<R>()`](Follow::targets).
-    pub fn targets<R: WorthRelation<From = E>>(&self) -> Result<ScopeRows<'a, R::To>, Error> {
-        self.reached(FollowPath::targets::<R>())
-    }
-
-    /// The rows whose `R` edges point at this row, as rows of `R::From`.
-    /// Refused unless the invariant lists
-    /// [`Follow::sources::<R>()`](Follow::sources).
-    pub fn sources<R: WorthRelation<To = E>>(&self) -> Result<ScopeRows<'a, R::From>, Error> {
-        self.reached(FollowPath::sources::<R>())
-    }
-
     /// The rows this row reaches at the end of `path`, as rows of `N`, in
     /// id order: those its hops compose to, each once. Refused unless the
     /// invariant lists [`path.follow()`](FollowPath::follow).

@@ -42,16 +42,6 @@ pub enum IndexKind {
     },
 }
 
-impl IndexKind {
-    /// Whether one row contributes many keys.
-    pub const fn is_multikey(&self) -> bool {
-        matches!(
-            self,
-            Self::Spatial { .. } | Self::Bm25 { .. } | Self::Each { .. } | Self::Postings { .. }
-        )
-    }
-}
-
 /// The declaration of one index over the rows of an entity or record.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct IndexDecl {
@@ -113,11 +103,11 @@ impl IndexDecl {
     }
 
     /// Index probes observe the projected keys even on a miss.
-    pub fn labels_declared(&self, row: &[FieldDecl], labels: &[crate::FieldId]) -> bool {
+    pub fn labels_declared(&self, row: &[FieldDecl], labels: &[crate::row::FieldId]) -> bool {
         let allowed = |i: u16| {
             !row.get(usize::from(i))
                 .is_some_and(FieldDecl::contains_label)
-                || labels.contains(&crate::FieldId::new(self.on, i))
+                || labels.contains(&crate::row::FieldId::new(self.on, i))
         };
         match self.kind {
             IndexKind::Ordered { fields } => fields.iter().copied().all(allowed),
@@ -152,7 +142,7 @@ impl IndexDecl {
     }
 
     /// Checks every key field against the shape its index kind needs.
-    pub(crate) fn validate(&self, entity: &crate::EntityDecl) -> Result<(), Error> {
+    pub(crate) fn validate(&self, entity: &crate::decl::EntityDecl) -> Result<(), Error> {
         let fields = entity.field_decls();
         let invalid = |reason| Error::invalid(self.name(), reason);
         let field = |index: u16| {

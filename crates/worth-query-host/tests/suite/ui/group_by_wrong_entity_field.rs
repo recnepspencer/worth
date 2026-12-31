@@ -1,20 +1,20 @@
-use worth_query_decl::{BoundedString, WorthQuery, WorthSchema};
+use worth_query_decl::{BoundedString, WorthQuery, WorthEntity};
 use worth_query_host::{GroupBy, Live};
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.account")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.account")]
 pub struct Account {
     pub region: BoundedString<8>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.customer")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.customer")]
 pub struct Customer {
     pub country: BoundedString<8>,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "fence.accounts", from = Account, public, order_by(region))]
+#[worth(name = "fence.accounts", from = Account, public, order_by(region))]
 pub struct Accounts;
 
 /// The lawful twin: a field of the query's own entity.

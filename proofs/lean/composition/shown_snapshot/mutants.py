@@ -62,7 +62,7 @@ def main():
         config = project / "lakefile.toml"
         text = config.read_text()
         for src in ("../../live_footprint", "../stopped_attempt"):
-            text = text.replace(src, str((HERE / src).resolve()))
+            text = text.replace(src, (HERE / src).resolve().as_posix())
         config.write_text(text)
         clean = build(project)
         if clean.returncode:

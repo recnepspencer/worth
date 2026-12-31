@@ -9,7 +9,8 @@ use worth_jobs::{
     AdmissionMode, ExternalVersion, InboxKey, InboxStatus, OutOfOrderPolicy, RejectReason,
     WebhookAdmission, WebhookConfig, WebhookMount, WorthWebhook,
 };
-use worth_query_host::{EffectState, GrantTarget, PurposeId};
+use worth_query_decl::PurposeId;
+use worth_query_host::{EffectState, GrantTarget};
 
 use super::webhook_world::{
     paid, record, signed, Billing, InvoicePaid, RecordPayment, Shop, Test, World, BILLING, SECRET,
@@ -76,7 +77,7 @@ fn an_undo_on_main_then_a_sender_retry_never_lands_the_delivery_again() -> Test 
     worker.drain_due()?;
     assert_eq!(w.payments()?, [(1, 1)]);
     let billing = w.home.session(w.people.billing)?;
-    billing.history().undo(&billing.branch_head()?)?;
+    billing.undo(&billing.branch_head()?)?;
     assert_eq!(w.payments()?, [], "the undo took the payment back");
     assert_eq!(
         mount.receive(&sent, &body)?.status,
@@ -101,7 +102,7 @@ fn a_malformed_body_is_rejected_and_fails_its_admission_for_good() -> Test {
     let body = b"{\"not\": \"an invoice\"}".to_vec();
     let sent = signed(SECRET, "evt_bad", w.seconds()?, &body)?;
     let key = mount.receive(&sent, &body)?.key;
-    let effects = w.home.effects();
+    let effects = &w.home;
     let owed = effects.due_effects(8)?;
     let admission = owed
         .iter()
@@ -125,11 +126,12 @@ fn a_principal_without_its_rights_at_admission_is_rejected_and_lands_nothing() -
     let w = World::new()?;
     let mount = w.billing(w.hmac(SECRET, None)?)?;
     let key = send(&w, &mount, 1, 1)?;
-    let g = w.home.governance();
-    g.revoke(
-        GrantTarget::Scope(super::webhook_world::SCOPE),
-        g.grant_id(b"billing"),
-    )?;
+    w.home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Scope(super::webhook_world::SCOPE),
+            worth_query_host::grant_named(b"billing"),
+        )
+    })?;
     w.worker(&mount)?.drain_due()?;
     let rejected = InboxStatus::Rejected {
         reason: RejectReason::Authority,

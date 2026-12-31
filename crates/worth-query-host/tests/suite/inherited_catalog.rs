@@ -1,20 +1,20 @@
 //! A scan and separate point reads must agree even when two suppliers
 //! share a region and only one path denies access to sensitive fields.
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, EntityRef, Follow, FollowPath, RebacPolicy,
-    Scope, ScopeRows, Violation, WorthAction, WorthInvariant, WorthQuery, WorthRelation,
-    WorthSchema,
+    worth_program, Ability, BranchAuthorization, ChangedKey, Disclosed, EntityRef, Follow,
+    FollowPath, RebacPolicy, Rights, Scope, ScopeRows, Violation, WorthAction, WorthEntity,
+    WorthInvariant, WorthQuery, WorthRelation,
 };
 use worth_query_host::{
-    Ability, Acted, Disclosed, Error, Grant, GrantTarget, Home, RamDisk, RamMedia, Rights, Run,
+    Acted, Error, Grant, GrantTarget, Home, RamDisk, RamMedia, Run, SnapshotRead,
 };
 
 use super::fixture::{config, entrant, grant, principal, EDITOR};
 
 mod withheld_owner;
 
-#[derive(WorthSchema)]
-#[worth(entity = "catalog.entry")]
+#[derive(WorthEntity)]
+#[worth(name = "catalog.entry")]
 pub struct Entry {
     pub sku: i64,
     pub active: bool,
@@ -23,26 +23,26 @@ pub struct Entry {
     pub cost: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "catalog.parent", from = Entry, to = Entry)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "catalog.parent", from = Entry, to = Entry)]
 pub struct Parent;
 
 #[derive(WorthQuery)]
-#[worth(query = "catalog.entries", from = Entry, public, order_by(sku))]
+#[worth(name = "catalog.entries", from = Entry, public, order_by(sku))]
 pub struct Entries;
 
-#[derive(WorthSchema)]
-#[worth(entity = "catalog.order")]
+#[derive(WorthEntity)]
+#[worth(name = "catalog.order")]
 pub struct Order {
     pub pending: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "catalog.orders", from = Order, to = Entry)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "catalog.orders", from = Order, to = Entry)]
 pub struct Orders;
 
-#[derive(WorthSchema)]
-#[worth(entity = "catalog.lot", disclosed_with = Entry)]
+#[derive(WorthEntity)]
+#[worth(name = "catalog.lot", disclosed_with = Entry)]
 pub struct Lot {
     pub parent: EntityRef<Entry>,
     pub units: i64,
@@ -80,7 +80,7 @@ impl WorthInvariant for Active {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "catalog.edit", writes(Entry, Parent, Order, Orders, Lot))]
+#[worth(name = "catalog.edit", writes(Entry, Parent, Order, Orders, Lot))]
 pub struct Edit {}
 
 worth_program! {
@@ -100,7 +100,7 @@ fn observed(hidden_cost: i64) -> Vec<(i64, Disclosed<i64>)> {
         .0;
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let (ids, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             let mut ids = Vec::new();
             for sku in 0..7 {
                 let cost = if matches!(sku, 2 | 4 | 5 | 6) {
@@ -140,14 +140,15 @@ fn observed(hidden_cost: i64) -> Vec<(i64, Disclosed<i64>)> {
         &[Ability::Read, Ability::ReadSensitive],
         GrantTarget::Entity(ids[0].id()),
     );
-    let gov = home.governance();
     for (at, ability) in [(2, Ability::ReadSensitive), (6, Ability::Read)] {
-        gov.grant(&Grant::deny(
-            gov.grant_id(&[at]),
-            reader,
-            Rights::of(&[ability]),
-            GrantTarget::Entity(ids[usize::from(at)].id()),
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::deny(
+                worth_query_host::grant_named(&[at]),
+                reader,
+                Rights::of(&[ability]),
+                GrantTarget::Entity(ids[usize::from(at)].id()),
+            ))
+        })
         .unwrap();
     }
     let pin = home.session(reader).unwrap().pin().unwrap();
@@ -189,7 +190,7 @@ fn pending_orders_reject_a_shared_supplier_change_and_roll_back_lot_values() {
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let who = editor.principal();
     let ((vendor, item, pending, lots), _) = editor
-        .act::<Edit, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, Edit {}), |w, _| {
             let entry = |sku| Entry {
                 sku,
                 active: true,
@@ -221,7 +222,7 @@ fn pending_orders_reject_a_shared_supplier_change_and_roll_back_lot_values() {
         .unwrap();
     let change = |close| {
         editor
-            .act::<Edit, _>(Run::Fresh, who, None, |w| {
+            .act(Run::fresh(who, Edit {}), |w, _| {
                 if close {
                     w.set(pending, Order::PENDING, false)?;
                 }

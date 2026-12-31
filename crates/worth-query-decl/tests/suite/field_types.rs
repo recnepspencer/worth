@@ -5,20 +5,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::mem::size_of;
 
 use worth_query_decl::{
-    decode_admitted, encode_column, BlobField, BoundedString, CanonicalF32, CanonicalF64,
-    DecodeBudget, EntityId, EntityRef, Error, FieldPolicy, FieldType, IndexRef, InlineBytes,
-    SecretEnvelope, SecretField, SpatialBox, TypeFingerprint, Value, ValueError, ValueKind,
-    WorthBinaryValue, WorthEntity, WorthManagedIndex, WorthRow, WorthSchema,
+    decode_admitted, encode_column, lowering::SecretEnvelope, lowering::TypeFingerprint, BlobField,
+    BoundedString, CanonicalF32, CanonicalF64, DecodeBudget, EntityId, EntityRef, Error,
+    FieldPolicy, FieldType, IndexRef, InlineBytes, SecretField, SpatialBox, Value, ValueError,
+    ValueKind, WorthBinaryValue, WorthEntity, WorthManagedIndex, WorthRow,
 };
 
-#[derive(Debug, WorthSchema)]
-#[worth(entity = "acme.depot")]
+#[derive(Debug, WorthEntity)]
+#[worth(name = "acme.depot")]
 pub struct Depot {
     pub code: BoundedString<8>,
 }
 
-#[derive(Debug, WorthSchema)]
-#[worth(entity = "acme.crate")]
+#[derive(Debug, WorthEntity)]
+#[worth(name = "acme.crate")]
 pub struct Crate {
     #[worth(weak_ref = "depot of origin")]
     pub depot: EntityRef<Depot>,
@@ -26,14 +26,14 @@ pub struct Crate {
     pub note: Option<BoundedString<16>>,
 }
 
-#[derive(Debug, WorthSchema)]
-#[worth(entity = "acme.label", unique(r#type))]
+#[derive(Debug, WorthEntity)]
+#[worth(name = "acme.label", unique(r#type))]
 pub struct Label {
     pub r#type: BoundedString<8>,
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "acme.crates_by_weight", on = Crate, ordered(weight))]
+#[worth(name = "acme.crates_by_weight", on = Crate, ordered(weight))]
 pub struct CratesByWeight;
 
 #[test]
@@ -164,7 +164,7 @@ fn field_type_secret_projection_and_envelope_share_a_stored_shape_not_an_identit
 /// forgery `FieldRef::new` refuses (see `ui/forged_field_ref.rs`).
 /// A generic value whose identity must carry its parameter's bound.
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "acme.tag")]
+#[worth(name = "acme.tag")]
 pub struct Tag<T> {
     pub text: T,
 }

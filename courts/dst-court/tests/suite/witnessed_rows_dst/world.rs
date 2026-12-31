@@ -5,11 +5,10 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, EntityId, EntityRef, Rights, ScopeKey, Timestamp};
 use worth_query_host::{
-    Ability, Acted, BranchId, CursorKey, Draft, EntityId, Error, Grant, GrantTarget, Home,
-    HomeConfig, HomeId, ManualClock, PinnedSnapshot, RamDisk, Rights, Run, ScopeKey, Session,
-    Timestamp, MAIN,
+    Acted, BranchId, CursorKey, Draft, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
+    ManualClock, PinnedSnapshot, RamDisk, Run, Session, MAIN,
 };
 
 use super::model::{self, Assembly, Reader, CONTAINERS, READERS, ROOTS, SCOPES};
@@ -66,10 +65,11 @@ fn config() -> HomeConfig {
 }
 
 fn grant(home: &Home<Works>, label: &str, who: EntityId, rights: &[Ability], on: GrantTarget) {
-    let governance = home.governance();
-    let id = governance.grant_id(label.as_bytes());
+    let id = worth_query_host::grant_named(label.as_bytes());
     let grant = Grant::allow(id, who, Rights::of(rights), on);
-    governance.grant(&grant).expect("grants");
+    home.govern(|tx| tx.grant(&grant))
+        .map(|_| ())
+        .expect("grants");
 }
 
 fn rights(reader: usize) -> &'static [Ability] {
@@ -86,7 +86,9 @@ impl World {
         let (disk, runs) = (RamDisk::new(), Arc::default());
         let home = open(&disk, config(), &runs);
         let register = |name: &str| {
-            let registered = home.governance().register_principal(name.as_bytes());
+            let registered = home
+                .govern(|tx| tx.set_principal(name.as_bytes(), true))
+                .map(|(answer, _)| answer);
             registered.expect("registers")
         };
         let author = register("author");
@@ -152,9 +154,14 @@ impl World {
         self.runs.load(Ordering::Relaxed)
     }
 
-    fn write<T>(&self, write: impl FnMut(&mut Draft<'_, Works, Edit>) -> Result<T, Error>) -> T {
+    fn write<T>(
+        &self,
+        mut write: impl FnMut(&mut Draft<'_, Works, Edit>) -> Result<T, Error>,
+    ) -> T {
         let author = &self.at().author;
-        let acted = author.act::<Edit, _>(Run::Fresh, author.principal(), None, write);
+        let acted = author.act(Run::fresh(author.principal(), Edit {}), |draft, _| {
+            write(draft)
+        });
         acted.and_then(Acted::executed).expect("the edit lands").0
     }
 
@@ -185,9 +192,10 @@ impl World {
         if on {
             grant(home, &label, self.readers[reader], rights(reader), target);
         } else {
-            let governance = home.governance();
-            let id = governance.grant_id(label.as_bytes());
-            governance.revoke(target, id).expect("revokes");
+            let id = worth_query_host::grant_named(label.as_bytes());
+            home.govern(|tx| tx.revoke(target, id))
+                .map(|_| ())
+                .expect("revokes");
         }
     }
 

@@ -21,8 +21,8 @@ use std::sync::{Arc, Mutex};
 
 use worth_query_decl::*;
 use worth_query_host::{
-    Ability, Acted, Confined, Draft, EntityId, Error, Gap, GrantTarget, Home, HomeConfig,
-    PinnedSnapshot, RamDisk, RamMedia, Run, ScopeKey, Session, SettledPage, MAIN,
+    Acted, Confined, Draft, Error, Gap, GrantTarget, Home, HomeConfig, PinnedSnapshot, RamDisk,
+    RamMedia, Run, Session, SettledPage, SnapshotRead, MAIN,
 };
 
 use super::{APART, DENIED, OWNERS};
@@ -31,8 +31,8 @@ use crate::suite::fixture::{config, entrant, grant, OWNER};
 /// What the clearance is settled with, in the unit of the boxes.
 const PAD: f64 = 0.5;
 
-#[derive(WorthSchema)]
-#[worth(entity = "floor.block")]
+#[derive(WorthEntity)]
+#[worth(name = "floor.block")]
 pub struct Block {
     pub area: SpatialBox<3>,
     /// Below zero no pair of it can be decided.
@@ -46,24 +46,24 @@ pub struct Block {
 }
 
 /// A supplier's recipe, of which only the weight is released.
-#[derive(WorthSchema)]
-#[worth(entity = "floor.recipe")]
+#[derive(WorthEntity)]
+#[worth(name = "floor.recipe")]
 pub struct Recipe {
     #[worth(public_projection)]
     pub weight: i64,
     pub steps: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "floor.made_by", from = Block, to = Recipe, max_out = 1, cross_context)]
+#[derive(WorthRelation)]
+#[worth(name = "floor.made_by", from = Block, to = Recipe, max_out = 1, cross_context)]
 pub struct MadeBy {}
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "floor.areas", on = Block, spatial(area))]
+#[worth(name = "floor.areas", on = Block, spatial(area))]
 pub struct Areas;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "floor.near", key(left, right), witnessed_by(left, right))]
+#[worth(name = "floor.near", key(left, right), witnessed_by(left, right))]
 pub struct Near {
     pub left: EntityRef<Block>,
     pub right: EntityRef<Block>,
@@ -78,14 +78,14 @@ pub struct Near {
 pub struct FindNearDetail;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "floor.unpriced")]
+#[worth(name = "floor.unpriced")]
 pub enum Unpriced {
     #[worth(say = "no price")]
     NoPrice,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "floor.unloaded")]
+#[worth(name = "floor.unloaded")]
 pub enum Unloaded {
     #[worth(say = "no load")]
     NoLoad,
@@ -93,14 +93,33 @@ pub enum Unloaded {
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "floor.find_near", refusal = Unloaded, left = Areas, right = Areas, row = Near, pad = 0.5,
+    name = "floor.find_near", refusal = Unloaded, left = Areas, right = Areas, row = Near, pad = 0.5,
     reads(Block::LOAD, Block::AREA), detail = FindNearDetail, linked(MadeBy, Recipe::WEIGHT)
 )]
 pub struct FindNear;
 
+/// The same field declaration is usable in both roles. Only the ordinary
+/// helper can also check presence.
+#[test]
+fn ordinary_and_witnessed_fields_have_their_declared_operations() {
+    use worth_query_host::ProducerReads;
+    fn lawful(
+        ordinary: &mut ProducerReads<'_, FindNearDetail>,
+        pair: &mut ProducerReads<'_, FindNear>,
+        detail: &mut ProducerReads<'_, <FindNear as WorthPairProducer>::Detail>,
+        block: EntityRef<Block>,
+    ) {
+        let _ = ordinary.exists(block);
+        let _ = ordinary.read_field(block, Block::COST);
+        let _ = pair.read_field(block, Block::LOAD);
+        let _ = detail.read_field(block, Block::COST);
+    }
+    let _ = lawful;
+}
+
 /// Which pages of near blocks to add up.
 #[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "floor.finding")]
+#[worth(name = "floor.finding")]
 pub struct Finding {
     /// The block the pairs are of, or the box they are in.
     of: Option<EntityRef<Block>>,
@@ -135,18 +154,18 @@ impl Finding {
 }
 
 /// Ten for each pair found, and one for each gap.
-#[derive(WorthProducer)]
-#[worth(producer = "floor.found", evaluation = fresh, question = Finding, output = u64, reads(Near::LEFT))]
+#[derive(WorthRecipe)]
+#[worth(name = "floor.found",  question = Finding, output = u64, reads(Near::LEFT))]
 pub struct Found;
 
 #[derive(WorthAction)]
-#[worth(action = "floor.edit", writes(Block, Recipe, MadeBy))]
+#[worth(name = "floor.edit", writes(Block, Recipe, MadeBy))]
 pub struct Edit {}
 
 worth_program! {
     pub struct Floor;
     name: "floor.program", entities: [Block, Recipe], relations: [MadeBy], indexes: [Areas],
-    settled: [Near], pair_producers: [FindNear], producers: [Found], actions: [Edit],
+    settled: [Near], pair_producers: [FindNear], recipes: [Found], actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -214,8 +233,8 @@ fn open(disk: &RamDisk, runs: &Runs, config: HomeConfig) -> Home<Floor> {
                 decided.lock().unwrap().push((left.id(), right.id()));
                 let mut load = 0;
                 for block in [left, right] {
-                    reads.field(block, Block::AREA)?;
-                    let own = reads.field(block, Block::LOAD)?;
+                    reads.read_field(block, Block::AREA)?;
+                    let own = reads.read_field(block, Block::LOAD)?;
                     if own < 0 {
                         return Err(Unloaded::NoLoad.into());
                     }
@@ -227,8 +246,8 @@ fn open(disk: &RamDisk, runs: &Runs, config: HomeConfig) -> Home<Floor> {
             move |reads, left, right, open| {
                 priced.lock().unwrap().push((left.id(), right.id()));
                 let cost = [
-                    reads.field(left, Block::COST)?,
-                    reads.field(right, Block::COST)?,
+                    reads.read_field(left, Block::COST)?,
+                    reads.read_field(right, Block::COST)?,
                 ];
                 if cost.iter().any(|cost| *cost < 0) {
                     return Err(Unpriced::NoPrice.into());
@@ -307,9 +326,11 @@ impl Shop {
 
 fn edit<T>(
     session: &Session<Floor>,
-    write: impl FnMut(&mut Draft<'_, Floor, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Floor, Edit>) -> Result<T, Error>,
 ) -> T {
-    let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, write);
+    let acted = session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+        write(draft)
+    });
     acted.and_then(Acted::executed).unwrap().0
 }
 
@@ -355,23 +376,7 @@ fn all_near(session: &Session<Floor>, blocks: &[EntityRef<Block>]) -> BTreeSet<P
     seen.into_keys().collect()
 }
 
-/// The pairs whose boxes are no further apart than the clearance.
-fn expected(blocks: &[(EntityRef<Block>, SpatialBox<3>)]) -> BTreeSet<Pair> {
-    let mut pairs = BTreeSet::new();
-    for (a, first) in blocks {
-        for (b, second) in blocks {
-            let apart = (0..3).any(|axis| {
-                first.min()[axis] - second.max()[axis] > PAD
-                    || second.min()[axis] - first.max()[axis] > PAD
-            });
-            if a < b && !apart {
-                pairs.insert((a.id(), b.id()));
-            }
-        }
-    }
-    pairs
-}
-
+use clearance::expected;
 /// Whole-numbered boxes scattered so that some meet and most do not.
 struct Scatter(u64);
 
@@ -388,3 +393,5 @@ impl Scatter {
         cube(at, (1 + self.below(3)) as f64)
     }
 }
+
+mod clearance;

@@ -1,5 +1,7 @@
 use super::*;
-use worth_query_host::{GateReadiness, RefOrigin::BranchHead};
+use worth_query_decl::RefOrigin::BranchHead;
+use worth_query_host::GateReadiness;
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn branch_actions_count_the_entire_range_and_spend_once() {
@@ -11,9 +13,9 @@ fn branch_actions_count_the_entire_range_and_spend_once() {
     let anchor = r.rows[2];
     let plan = r
         .actor
-        .preview_branch_action(r.source, anchor.id(), Sign { value: 3 }, &r.intent)
+        .plan_branch_action(r.source, anchor, Sign { value: 3 }, &r.intent)
         .unwrap();
-    let vote = |s: &Session<Program>| s.branches().approve(plan.proposal()).unwrap();
+    let vote = |s: &Session<Program>| s.approve(&plan).unwrap();
     for s in &r.writers {
         vote(s);
     }
@@ -48,9 +50,16 @@ fn branch_actions_count_the_entire_range_and_spend_once() {
         .unwrap();
     let execute = |proof| {
         r.actor
-            .act_approved(Run::Fresh, &plan, proof, |w, input| {
-                w.set(anchor, Entry::AMOUNT, input.value)
-            })
+            .act(
+                {
+                    let request = Run::approved(&plan);
+                    match proof {
+                        Some(proof) => request.with_proof(proof),
+                        None => request,
+                    }
+                },
+                |w, input| w.set(anchor, Entry::AMOUNT, input.value),
+            )
             .and_then(Acted::executed)
     };
     assert!(execute(None).is_err());
@@ -182,8 +191,7 @@ fn linked_publisher_is_a_contributor_even_through_another_account() {
     };
     assert!(independent());
     r.home
-        .governance()
-        .link_principals(r.actor.principal(), r.writers[1].principal())
+        .govern(|tx| tx.link_principals(r.actor.principal(), r.writers[1].principal()))
         .unwrap();
     assert!(!independent());
 }
@@ -224,10 +232,10 @@ fn moving_the_source_inside_an_approved_action_aborts_its_writes() {
     let anchor = r.rows[2];
     let plan = r
         .actor
-        .preview_branch_action(r.source, anchor.id(), Sign { value: 9 }, &r.intent)
+        .plan_branch_action(r.source, anchor, Sign { value: 9 }, &r.intent)
         .unwrap();
     for signer in [&r.reviewer, &r.second] {
-        signer.branches().approve(plan.proposal()).unwrap();
+        signer.approve(&plan).unwrap();
     }
     let proof = issuer()
         .issue(
@@ -242,7 +250,7 @@ fn moving_the_source_inside_an_approved_action_aborts_its_writes() {
         .unwrap();
     let result = r
         .actor
-        .act_approved(Run::Fresh, &plan, Some(&proof), |draft, input| {
+        .act(Run::approved(&plan).with_proof(&proof), |draft, input| {
             change(&r.writers[0], r.rows[0], 4);
             draft.set(anchor, Entry::AMOUNT, input.value)
         })

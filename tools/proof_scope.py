@@ -72,15 +72,17 @@ WORKFLOW_INPUTS = (".github/workflows/v2-proofs.yml", "tools/proof_scope.py")
 LEAN_INPUTS = ("tools/lean/",)
 LEAN_ROOT = "proofs/lean/"
 FOLD_INPUTS = (
+    "crates/worth-query-settle/src/kernel/fold.rs",
     "crates/worth-macros/src/fold.rs",
     "crates/worth-query-decl/src/fold.rs",
     "crates/worth-query-host/src/kernel/fold.rs",
-    "crates/worth-query-host/src/read/memo/fold.rs",
+    "crates/worth-query-host/src/memo/answers/fold.rs",
     "crates/worth-query-host/tests/suite/stockroom/costing.rs",
-    "crates/worth-query-host/src/produce/fold.rs",
-    "crates/worth-query-host/src/schema/fold.rs",
+    "crates/worth-query-settle/src/produce/fold.rs",
+    "crates/worth-query-settle/src/schema/fold.rs",
     "crates/worth-query-host/src/live/relation_fold.rs",
     "crates/worth-query-host/tests/suite/stockroom/kits.rs",
+    "crates/worth-query-host/tests/suite/stockroom/kits/",
     "crates/worth-relational/src/schema/producer_reads/fold.rs",
     "crates/worth-value/src/summary/fold.rs",
     "crates/worth-relational/src/relation_fold.rs",
@@ -94,13 +96,17 @@ ANSWER_LINE_INPUTS = (
     "crates/worth-relational/src/view/release.rs",
     "crates/worth-relational/src/commit/seal.rs",
     "crates/worth-query-decl/src/decl/entity.rs",
-    "crates/worth-query-host/src/schema/entity.rs",
+    "crates/worth-query-settle/src/schema/entity.rs",
+    "crates/worth-query-settle/src/schema/access.rs",
     "crates/worth-query-host/src/memo/previewed.rs",
     "crates/worth-macros/src/answer.rs",
     "crates/worth-query-decl/src/answer.rs",
-    "crates/worth-query-host/src/read/memo/answer.rs",
+    "crates/worth-query-host/src/memo/answers/answer.rs",
+    "crates/worth-query-host/src/memo/answers/answer/",
     "crates/worth-query-host/src/write/answer.rs",
+    "crates/worth-query-host/src/write/answer/",
     "crates/worth-query-host/tests/suite/appraisal.rs",
+    "crates/worth-query-host/tests/suite/appraisal/",
     "crates/worth-relational/src/memo/stored.rs",
     "crates/worth-macros/src/action.rs",
     "crates/worth-macros/src/producer.rs",
@@ -116,11 +122,13 @@ ANSWER_LINE_INPUTS = (
     "crates/worth-home/src/branch_action.rs",
     "crates/worth-query-decl/src/decl/action.rs",
     "crates/worth-query-host/src/builder.rs",
+    "crates/worth-query-host/src/builder/registrations.rs",
     "crates/worth-query-host/src/builder/recovery.rs",
     "crates/worth-query-host/src/home/cases.rs",
     "crates/worth-query-host/src/home/mod.rs",
+    "crates/worth-query-host/src/home/opening.rs",
     "crates/worth-query-host/src/session/signed.rs",
-    "crates/worth-query-host/src/read/memo/approved_case.rs",
+    "crates/worth-query-host/src/memo/answers/approved_case.rs",
     "crates/worth-query-host/src/session/approval.rs",
     "crates/worth-query-host/src/write/action.rs",
     "crates/worth-query-host/tests/suite/action_approvals.rs",
@@ -137,42 +145,56 @@ ANSWER_LINE_INPUTS = (
     "crates/worth-relational/src/view/merge.rs",
     "crates/worth-relational/src/view/fields.rs",
     "crates/worth-home/src/memo.rs",
-    "crates/worth-query-host/src/read/memo/answer_line.rs",
-    "crates/worth-query-host/src/home/recipe",
-    "crates/worth-query-host/src/read/memo/disclosure.rs",
-    "crates/worth-query-host/src/read/memo/engine",
-    "crates/worth-query-host/src/read/memo/asking.rs",
-    "crates/worth-query-host/src/read/memo/dependencies.rs",
-    "crates/worth-query-host/src/read/memo/predicates.rs",
+    "crates/worth-query-host/src/memo/answers/answer_line.rs",
+    "crates/worth-query-host/src/home/recipe.rs",
+    "crates/worth-query-host/src/home/recipe/",
+    "crates/worth-query-host/src/memo/answers/disclosure.rs",
+    "crates/worth-query-host/src/memo/answers/engine.rs",
+    "crates/worth-query-host/src/memo/answers/engine/",
+    "crates/worth-query-host/src/memo/answers/asking.rs",
+    "crates/worth-query-host/src/memo/answers/dependencies.rs",
+    "crates/worth-query-host/src/memo/answers/predicates.rs",
+    "crates/worth-query-settle/src/schema/plans.rs",
+    "crates/worth-query-host/src/memo/answers/predicates/",
     "crates/worth-query-host/tests/suite/answer_line.rs",
+    "crates/worth-query-host/tests/suite/answer_line/",
 )
 CUTOFF_INPUTS = (
     "crates/worth-query-decl/src/decl/producer.rs",
+    "crates/worth-query-decl/src/decl/producer/",
     "crates/worth-query-host/src/builder.rs",
+    "crates/worth-query-host/src/builder/registrations.rs",
     "crates/worth-query-host/src/compute/mod.rs",
-    "crates/worth-query-host/src/home/recipe",
-    "crates/worth-query-host/src/read/memo/disclosure.rs",
-    "crates/worth-query-host/src/read/memo/engine",
-    "crates/worth-query-host/src/read/memo/asking.rs",
-    "crates/worth-query-host/src/read/memo/dependencies.rs",
+    "crates/worth-query-host/src/home/recipe.rs",
+    "crates/worth-query-host/src/home/recipe/",
+    "crates/worth-query-host/src/memo/answers/disclosure.rs",
+    "crates/worth-query-host/src/memo/answers/engine.rs",
+    "crates/worth-query-host/src/memo/answers/engine/",
+    "crates/worth-query-host/src/memo/answers/asking.rs",
+    "crates/worth-query-host/src/memo/answers/dependencies.rs",
     "crates/worth-query-host/src/memo/cached.rs",
     "crates/worth-relational/tests/suite/readings.rs",
     "crates/worth-query-host/src/kernel/child_cutoff.rs",
-    "crates/worth-query-host/src/read/memo/persisted.rs",
+    "crates/worth-query-host/src/memo/answers/persisted.rs",
     "crates/worth-query-host/src/memo/stored.rs",
-    "crates/worth-query-host/tests/suite/footprint_memo/asked",
+    "crates/worth-query-host/tests/suite/footprint_memo/asked.rs",
+    "crates/worth-query-host/tests/suite/footprint_memo/asked/",
     "crates/worth-query-host/tests/suite/witnessed_rows/memos.rs",
-    "crates/worth-relational/src/readings",
+    "crates/worth-relational/src/readings.rs",
+    "crates/worth-relational/src/readings/",
     "crates/worth-relational/src/memo/stored.rs",
 )
 MEMO_SELECTION_INPUTS = (
     "crates/worth-relational/src/selection.rs",
     "crates/worth-relational/src/readings/",
     "crates/worth-relational/src/memo/stored.rs",
-    "crates/worth-query-host/src/read/memo/",
+    "crates/worth-query-host/src/memo/answers/",
     "crates/worth-query-host/src/memo/stored.rs",
+    "crates/worth-query-host/tests/suite/footprint_memo/predicates.rs",
     "crates/worth-query-host/tests/suite/footprint_memo/discovered.rs",
+    "crates/worth-query-host/tests/suite/footprint_memo/discovered/",
     "crates/worth-query-host/tests/suite/footprint_memo/selection.rs",
+    "crates/worth-query-host/tests/suite/footprint_memo/selection/",
 )
 MERGE_REVIEW_INPUTS = (
     "crates/worth-query-host/src/session/review.rs",
@@ -188,8 +210,12 @@ MERGE_REVIEW_INPUTS = (
     "packages/worth-workshop/tests/suite/merge_candidates.rs",
 )
 REFERENCE_INPUTS = (
-    "crates/worth-relational/src/commit/emissions",
-    "crates/worth-relational/src/commit/settle",
+    "crates/worth-query-settle/src/schema/naming.rs",
+    "crates/worth-query-settle/src/produce/names.rs",
+    "crates/worth-relational/src/commit/emissions.rs",
+    "crates/worth-relational/src/commit/emissions/",
+    "crates/worth-relational/src/commit/settle.rs",
+    "crates/worth-relational/src/commit/settle/",
     "crates/worth-relational/src/commit/stage.rs",
     "crates/worth-relational/src/commit/tx_graph.rs",
     "crates/worth-relational/src/constraints/cascade.rs",
@@ -203,10 +229,12 @@ REFERENCE_INPUTS = (
     "crates/worth-relational/src/view/merge_question.rs",
     "crates/worth-relational/tests/suite/frozen_emissions.rs",
     "crates/worth-query-host/tests/suite/bank_world/linked_ledger.rs",
+    "crates/worth-query-host/tests/suite/bank_world/linked_ledger/",
     "crates/worth-query-host/tests/suite/crash_recovery.rs",
     "crates/worth-query-host/tests/suite/keyed_outputs/",
     "crates/worth-query-host/tests/suite/merge_review_drafts/references.rs",
-    "crates/worth-query-host/tests/suite/stock_ledger",
+    "crates/worth-query-host/tests/suite/stock_ledger.rs",
+    "crates/worth-query-host/tests/suite/stock_ledger/",
     "courts/cad-graph-court/tests/suite/reference_scaling.rs",
     "crates/worth-query-host/tests/suite/merge_review_drafts/references/",
     "proofs/quint/relational/ImportCorrespondence.qnt",
@@ -215,18 +243,24 @@ REFERENCE_INPUTS = (
     "proofs/quint/relational/reference_history.itf.json",
 )
 REFUSAL_INPUTS = (
+    "crates/worth-query-settle/src/produce/refusal.rs",
     "crates/worth-macros/src/refusal.rs",
     "crates/worth-query-decl/src/refusal.rs",
     "crates/worth-query-decl/src/verdict.rs",
     "crates/worth-relational/src/kernel/refusal_verdict.rs",
 )
 COMPONENT_INPUTS = (
+    "crates/worth-query-settle/src/produce/mod.rs",
     "crates/worth-relational/src/components.rs",
     "crates/worth-relational/src/kernel/components.rs",
     "crates/worth-relational/tests/suite/components.rs",
 )
-GROUP_INPUTS = (
+ZONE_TESTS = (
     "crates/worth-query-host/tests/suite/stockroom/zones.rs",
+    "crates/worth-query-host/tests/suite/stockroom/zones/",
+)
+GROUP_INPUTS = ZONE_TESTS + (
+    "crates/worth-query-settle/src/produce/output.rs",
     "crates/worth-relational/src/commit/emissions/groups/components.rs",
     "crates/worth-macros/src/group.rs",
     "crates/worth-query-decl/src/group.rs",
@@ -242,16 +276,21 @@ DELETED_RESTORE_INPUTS = (
     "crates/worth-relational/src/git/holders.rs",
 )
 PRODUCER_POLICY_INPUTS = (
+    "crates/worth-query-settle/src/produce/admission.rs",
+    "crates/worth-query-settle/src/produce/output/observations.rs",
     "crates/worth-macros/src/reads.rs",
     "crates/worth-macros/src/producer.rs",
     "crates/worth-query-decl/src/decl/read.rs",
     "crates/worth-query-decl/src/decl/producer.rs",
+    "crates/worth-query-decl/src/decl/producer/",
     "crates/worth-query-decl/src/program/storage.rs",
+    "crates/worth-query-decl/src/program/storage/",
     "crates/worth-authz/src/disclosure/derived.rs",
     "crates/worth-authz/src/kernel/policy_fold.rs",
     "crates/worth-query-host/tests/suite/bank_world/holds.rs",
 )
 RANKED_COHORT_INPUTS = (
+    "crates/worth-query-settle/src/produce/ranks.rs",
     "crates/worth-relational/src/commit/emissions/boundary.rs",
     "crates/worth-relational/src/commit/emissions/boundary/writers.rs",
     "crates/worth-relational/src/commit/emissions/cohort.rs",
@@ -280,13 +319,86 @@ SPLIT_INPUTS = (
     "proofs/quint/relational/SplitLineage.qnt",
 )
 SHARED_EVAL_INPUTS = (
+    "crates/worth-query-settle/src/produce/shared.rs",
     "crates/worth-relational/src/schema/producer_reads/shared.rs",
     "crates/worth-query-host/tests/suite/shared_inputs.rs",
+    "crates/worth-query-host/tests/suite/shared_inputs/",
+)
+PLATFORM_RECORD_INPUTS = (
+    "crates/worth-query-decl/src/decl/job.rs",
+    "crates/worth-query-host/src/session/supply.rs",
+    "crates/worth-query-host/src/write/answer.rs",
+    "crates/worth-query-host/src/write/answer/",
+    "crates/worth-query-host/src/write/rows.rs",
+    "crates/worth-query-host/src/write/rows/",
+    "crates/worth-jobs/src/host.rs",
+    "crates/worth-query-decl/src/decl/record.rs",
+    "crates/worth-query-settle/src/schema/record.rs",
+    "crates/worth-query-host/src/write/record.rs",
+    "crates/worth-query-host/src/write/record/",
+    "crates/worth-jobs/src/record.rs",
+    "crates/worth-jobs/src/admit.rs",
+    "crates/worth-jobs/src/dispatch.rs",
+)
+WITNESSED_INPUTS = (
+    "crates/worth-query-settle/src/produce/paths.rs",
+    "crates/worth-query-settle/src/produce/paths/",
+    "crates/worth-query-settle/src/produce/pairs.rs",
+    "crates/worth-query-settle/src/produce/pairs/",
+    "crates/worth-query-settle/src/produce/settled.rs",
+    "crates/worth-query-settle/src/schema/coverage.rs",
+)
+SETTLEMENT_INPUTS = (
+    "crates/worth-query-settle/src/",
+    "crates/worth-query-host/src/home/opening.rs",
+    "crates/worth-query-host/src/home/pinned.rs",
+    "crates/worth-query-host/src/memo/answers/engine/run.rs",
+    "crates/worth-query-host/src/compute/mod.rs",
+    "crates/worth-query-host/src/write/ordered.rs",
+    "crates/worth-query-host/src/diagnostics/mod.rs",
+    "crates/worth-query-host/tests/suite/bound_rules/admission.rs",
+    "crates/worth-query-host/tests/suite/footprint_memo/outer_reads.rs",
 )
 PRODUCER_READ_INPUTS = (
-    "crates/worth-query-host/src/produce/",
+    "crates/worth-query-settle/src/schema/mod.rs",
+    "crates/worth-query-settle/src/schema/fold.rs",
+    "crates/worth-macros/src/pairs.rs",
+    "crates/worth-macros/src/paths.rs",
+    "crates/worth-query-settle/src/produce/",
     "crates/worth-query-decl/src/program/capabilities.rs",
     "crates/worth-macros/src/reads.rs",
+)
+REDUCTION_INPUTS = (
+    "crates/worth-query-settle/src/schema/reduction.rs",
+    "crates/worth-ptree/src/summary.rs",
+    "crates/worth-ptree/src/node.rs",
+    "crates/worth-ptree/src/rebalance.rs",
+    "crates/worth-query-decl/src/summary.rs",
+    "crates/worth-relational/src/schema/reduction.rs",
+    "crates/worth-macros/src/reduction.rs",
+    "crates/worth-query-decl/src/reduction.rs",
+    "crates/worth-ptree/src/folded.rs",
+    "crates/worth-value/src/summary.rs",
+    "crates/worth-value/src/summary/exact_sum/",
+    "crates/worth-macros/src/key.rs",
+    "crates/worth-query-decl/src/key.rs",
+    "crates/worth-query-decl/src/pending.rs",
+    "crates/worth-relational/src/commit/tx_graph.rs",
+    "crates/worth-relational/src/commit/emissions/links.rs",
+    *COMPONENT_INPUTS,
+)
+REDUCED_DISCLOSURE_INPUTS = (
+    "crates/worth-query-settle/src/schema/policy.rs",
+    "crates/worth-value/src/summary/reduced.rs",
+    "crates/worth-value/src/summary/exact_sum/",
+    "crates/worth-relational/src/view/group.rs",
+    "crates/worth-query-host/src/home/pinned/group.rs",
+    "crates/worth-query-host/src/read/group.rs",
+)
+JOB_ADMISSION_INPUTS = (
+    "crates/worth-jobs/src/",
+    "crates/worth-relational/src/readings/effect_line.rs",
+    "crates/worth-relational/src/kernel/job_admission.rs",
 )
 VERUS_INPUTS = ("tools/verus/",)
 QUINT_INPUTS = ("tools/quint/",)
@@ -508,12 +620,12 @@ def quint_coverage(models: dict[pathlib.Path, str], calls: list[list[str]]) -> l
 def drift() -> list[str]:
     """Every way the tree has drifted from this selector's tables."""
     problems: list[str] = []
-    for path in RANKED_COHORT_INPUTS + SPLIT_INPUTS:
-        if not (ROOT / path).is_file():
-            problems.append(f"Settlement contract names missing `{path}`")
-    for path in MEMO_SELECTION_INPUTS:
-        if not (ROOT / path).exists():
-            problems.append(f"missing memo selection input `{path}`")
+    for group, paths in globals().items():
+        if group.endswith("_INPUTS"):
+            for path in paths:
+                target = ROOT / path
+                if not (target.is_dir() if path.endswith("/") else target.is_file()):
+                    problems.append(f"{group} names missing input `{path}`")
     claimed: dict[pathlib.Path, list[str]] = {}
     for track, claims in QUINT_TRACKS.items():
         for claim in claims:
@@ -564,9 +676,6 @@ def drift() -> list[str]:
     projects = lean_projects()
     if "merge_candidate" not in projects:
         problems.append("missing Lean project for merge review replay")
-    for path in MERGE_REVIEW_INPUTS:
-        if not (ROOT / path).exists():
-            problems.append(f"missing merge review input `{path}`")
     if not projects:
         problems.append(f"no Lean project (`lakefile.toml`) under `{LEAN_ROOT}`")
     for path in lean_sources():
@@ -601,39 +710,16 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
     every_project = touches(changed, LEAN_INPUTS) or bool(stray_lean)
     lean = [project for project in projects
             if every_project or touches(changed, [f"{LEAN_ROOT}{project}/"])]
-    if "relational" not in lean and touches(changed, (
-        "crates/worth-ptree/src/summary.rs",
-        "crates/worth-ptree/src/node.rs",
-        "crates/worth-ptree/src/rebalance.rs",
-        "crates/worth-query-decl/src/summary.rs",
-        "crates/worth-relational/src/schema/reduction.rs",
-        "crates/worth-macros/src/reduction.rs",
-        "crates/worth-query-decl/src/reduction.rs",
-        "crates/worth-ptree/src/folded.rs",
-        "crates/worth-value/src/summary.rs",
-        "crates/worth-value/src/summary/exact_sum/",
-        *COMPONENT_INPUTS,
-        "crates/worth-macros/src/key.rs",
-        "crates/worth-query-decl/src/key.rs",
-        "crates/worth-query-decl/src/pending.rs",
-        "crates/worth-relational/src/commit/tx_graph.rs",
-        "crates/worth-relational/src/commit/emissions/links.rs",
-    )):
+    if "relational" not in lean and touches(changed, REDUCTION_INPUTS):
         lean.append("relational")
     if ("composition/reduced_disclosure" not in lean
-            and touches(changed, (
-                "crates/worth-value/src/summary/reduced.rs",
-                "crates/worth-value/src/summary/exact_sum/",
-                "crates/worth-relational/src/view/group.rs",
-                "crates/worth-query-host/src/home/pinned/group.rs",
-                "crates/worth-query-host/src/read/group.rs",
-            ))):
+            and touches(changed, REDUCED_DISCLOSURE_INPUTS)):
         lean.append("composition/reduced_disclosure")
     if touches(changed, MEMO_SELECTION_INPUTS):
         for project in ("HostSoundness", "composition/durable_answers"):
             if project not in lean:
                 lean.append(project)
-    if touches(changed, COMPONENT_INPUTS + FOLD_INPUTS + ("crates/worth-query-host/tests/suite/stockroom/zones.rs",)):
+    if touches(changed, COMPONENT_INPUTS + FOLD_INPUTS + ZONE_TESTS):
         if "composition/asked_answers" not in lean:
             lean.append("composition/asked_answers")
     if touches(changed, MERGE_REVIEW_INPUTS) and "merge_candidate" not in lean:
@@ -641,7 +727,19 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
     if touches(changed, REFUSAL_INPUTS) and "composition/stopped_attempt" not in lean:
         lean.append("composition/stopped_attempt")
     policy = touches(changed, PRODUCER_POLICY_INPUTS)
-    if policy and "composition/ordered_settlement" not in lean:
+    settlement = touches(changed, SETTLEMENT_INPUTS)
+    producer_reads = touches(changed, PRODUCER_READ_INPUTS)
+    for project, inputs in (
+        ("composition/witnessed_settlement", WITNESSED_INPUTS),
+        ("live_footprint", ("crates/worth-query-settle/src/schema/entity.rs",)),
+        ("relational", ("crates/worth-query-settle/src/schema/spatial.rs",)),
+        ("composition/durable_answers", ("crates/worth-query-settle/src/kernel/frozen.rs",)),
+    ):
+        if project not in lean and touches(changed, inputs):
+            lean.append(project)
+    if settlement and "HostSoundness" not in lean:
+        lean.append("HostSoundness")
+    if (policy or producer_reads) and "composition/ordered_settlement" not in lean:
         lean.append("composition/ordered_settlement")
     # Compositions compile sibling libraries directly from their source trees.
     for project in projects:
@@ -666,7 +764,8 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
     verus = [name for name, read in kernels.items()
              if every_kernel or touches(changed, read) or ((ranked or split or references) and name == "relational")
              or (policy and name == "authz")
-             or (name == "query_host" and touches(changed, PRODUCER_READ_INPUTS))]
+             or (name == "query_settle" and (producer_reads or touches(changed, FOLD_INPUTS)))
+             or (name == "query_host" and touches(changed, PLATFORM_RECORD_INPUTS))]
     if "query_host" not in verus and touches(changed, FOLD_INPUTS):
         verus.append("query_host")
     if "relational" not in verus and touches(changed, FOLD_INPUTS):
@@ -679,6 +778,8 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
     quint = [track for track, claims in QUINT_TRACKS.items()
              if every_track or track in registered or touches(changed, claims) or (ranked and track == "relational")
              or (references and track in ("host", "relational"))]
+    if settlement and "host" not in quint:
+        quint.extend(["host verify", "host mutants-reads"])
     if touches(changed, REFUSAL_INPUTS + COMPONENT_INPUTS + ANSWER_LINE_INPUTS + SHARED_EVAL_INPUTS) and "relational" not in verus:
         verus.append("relational")
     if "relational" not in verus and touches(changed, DELETED_RESTORE_INPUTS + SPLIT_INPUTS):
@@ -689,8 +790,7 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
             verus.append("relational")
         if "relational" not in quint:
             quint.append("relational group-reads")
-    if touches(changed, ("crates/worth-jobs/src/", "crates/worth-relational/src/readings/effect_line.rs",
-                         "crates/worth-relational/src/kernel/job_admission.rs")):
+    if touches(changed, JOB_ADMISSION_INPUTS):
         if "job_admission" not in verus:
             verus.append("job_admission")
         if "AdmissionSoundness" not in lean:

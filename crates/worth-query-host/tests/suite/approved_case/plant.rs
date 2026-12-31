@@ -2,16 +2,15 @@
 use super::super::fixture::{config_at, SCOPE};
 use std::{num::NonZeroU8, sync::Arc};
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, EntityRef, EvidenceRef, ExactSum, FoldLaw,
-    QuorumExpr, RebacPolicy, Reduced, WorthAction, WorthFold, WorthProducer, WorthSchema,
+    worth_program, Ability, AnswerRef, BranchAuthorization, EntityRef, EvidenceRef, ExactSum,
+    FoldLaw, QuorumExpr, RebacPolicy, Reduced, Timestamp, WorthAction, WorthEntity, WorthFold,
 };
 use worth_query_host::{
-    Acted, ActionPlan, AnswerRef, Draft, Error, Home, ManualClock, RamDisk, RamMedia, Run, Session,
-    Timestamp,
+    Acted, ActionPlan, Draft, Error, Home, ManualClock, RamDisk, RamMedia, Run, Session,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "release.part")]
+#[derive(WorthEntity)]
+#[worth(name = "release.part")]
 pub struct Part {
     pub(super) diameter: u64,
     pub(super) margin: u64,
@@ -24,8 +23,8 @@ pub struct Part {
     until: Option<Timestamp>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "release.case", version = 3)]
+#[derive(WorthEntity)]
+#[worth(name = "release.case", version = 3)]
 pub struct Basis {
     analysis: Option<AnswerRef<Finding>>,
     links: Option<AnswerRef<Connections>>,
@@ -39,22 +38,22 @@ pub struct Basis {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "release.edit", writes(Part, Station, Finding, Connections))]
+#[worth(name = "release.edit", writes(Part, Station, Finding, Connections))]
 pub struct Edit {}
 
-#[derive(WorthSchema)]
-#[worth(entity = "release.station")]
+#[derive(WorthEntity)]
+#[worth(name = "release.station")]
 pub struct Station {
     name: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "release.link", from = Station, to = Station, acyclic)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "release.link", from = Station, to = Station, acyclic)]
 pub struct Link;
 
 /// The stations joined below one.
 #[derive(WorthFold)]
-#[worth(fold = "release.joined", along = Link, node(Station::NAME), summary = ExactSum<u8>)]
+#[worth(name = "release.joined", along = Link, node(Station::NAME), summary = ExactSum<u8>)]
 pub struct Joined;
 impl FoldLaw for Joined {
     fn node(_: JoinedNode) -> ExactSum<u8> {
@@ -63,16 +62,16 @@ impl FoldLaw for Joined {
 }
 
 /// Whether links join anything for a part, none of which is of it.
-#[derive(WorthProducer)]
-#[worth(producer = "release.links", evaluation = fresh, question = EntityRef<Part>, output = u64, reads(Part::ANALYSIS), folds(Joined))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "release.links", question = EntityRef<Part>, output = u64, reads(Part::ANALYSIS), folds(Joined))]
 pub struct Links;
 
-#[derive(WorthProducer)]
-#[worth(producer = "release.analyze", evaluation = fresh, question = EntityRef<Part>, output = u64, memo(Part::ANALYSIS), reads(Part::ANALYSIS))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "release.analyze", question = EntityRef<Part>, output = u64, memo(Part::ANALYSIS), reads(Part::ANALYSIS))]
 pub struct Analyze;
 
-#[derive(WorthSchema)]
-#[worth(entity = "release.finding", answers = Analyze)]
+#[derive(WorthEntity)]
+#[worth(name = "release.finding", answers = Analyze)]
 pub struct Finding {
     pub part: EntityRef<Part>,
     #[worth(evidence)]
@@ -81,8 +80,8 @@ pub struct Finding {
     pub result: Option<u64>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "release.connections", answers = Links)]
+#[derive(WorthEntity)]
+#[worth(name = "release.connections", answers = Links)]
 pub struct Connections {
     pub part: EntityRef<Part>,
     #[worth(evidence)]
@@ -91,8 +90,8 @@ pub struct Connections {
     pub result: Option<u64>,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "release.case", version = 3, evaluation = fresh, required, reads(Finding::PART, Connections::PART, Part::DIAMETER, Part::MARGIN, Part::PRIVATE, Part::EXPIRES), case = Basis)]
+#[derive(worth_query_decl::WorthApprovalCase)]
+#[worth(name = "release.case", version = 3, reads(Finding::PART, Connections::PART, Part::DIAMETER, Part::MARGIN, Part::PRIVATE, Part::EXPIRES), subject = Part, output = Basis)]
 pub struct ReleaseCaseOf;
 
 const TWO: QuorumExpr = QuorumExpr::AtLeast {
@@ -102,7 +101,7 @@ const TWO: QuorumExpr = QuorumExpr::AtLeast {
 };
 
 #[derive(Clone, Copy, Default, WorthAction)]
-#[worth(action = "release.land", writes(Part::RELEASED, Part::ANALYSIS), quorum = TWO, approves = ReleaseCaseOf)]
+#[worth(name = "release.land", writes(Part::RELEASED, Part::ANALYSIS), quorum = TWO, approves = ReleaseCaseOf)]
 pub struct Release {
     pub(super) lot: u64,
     pub(super) analysis: Option<EntityRef<Finding>>,
@@ -112,7 +111,7 @@ pub struct Release {
 
 worth_program! {
     pub struct Plant;
-    name: "release", entities: [Part, Station, Finding, Connections], relations: [Link], folds: [Joined], actions: [Edit, Release], producers: [Analyze, Links],
+    name: "release", entities: [Part, Station, Finding, Connections], relations: [Link], folds: [Joined], actions: [Edit, Release], recipes: [Analyze, Links],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -175,7 +174,7 @@ pub(super) fn open(disk: &RamDisk, clock: Arc<ManualClock>) -> Home<Plant> {
         })
         .recipe::<Links>(|reads, _| {
             let station = EntityRef::keyed(SCOPE, b"first");
-            Ok(match reads.folded::<Joined>(station)? {
+            Ok(match reads.fold::<Joined>(station)? {
                 Reduced::Complete(_) => 2,
                 Reduced::Undisclosed => 1,
             })
@@ -187,12 +186,14 @@ pub(super) fn open(disk: &RamDisk, clock: Arc<ManualClock>) -> Home<Plant> {
 
 pub(super) fn edit<T>(
     user: &User,
-    write: impl FnMut(&mut Draft<'_, Plant, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Plant, Edit>) -> Result<T, Error>,
 ) -> T {
-    user.act::<Edit, _>(Run::Fresh, user.principal(), None, write)
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    user.act(Run::fresh(user.principal(), Edit {}), |draft, _| {
+        write(draft)
+    })
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
 }
 
 /// Founds the station [`Links`] folds from.
@@ -206,8 +207,8 @@ pub(super) fn found_first(draft: &mut Draft<'_, Plant, Edit>) -> Result<(), Erro
 
 pub(super) fn ask(user: &User, row: Row) -> EntityRef<Finding> {
     let answer = user
-        .act::<Edit, _>(Run::Fresh, row.id(), None, |d| {
-            Ok(d.ask::<Finding>(row)?.row())
+        .act(Run::fresh(row, Edit {}), |d, _| {
+            Ok(d.request_answer::<Finding>(row)?.row())
         })
         .and_then(Acted::executed)
         .unwrap()
@@ -217,14 +218,14 @@ pub(super) fn ask(user: &User, row: Row) -> EntityRef<Finding> {
 }
 
 pub(super) fn supply(user: &User, row: Row, answer: EntityRef<Finding>, value: u64) {
-    user.act::<Edit, _>(Run::Fresh, row.id(), None, |d| d.answer(answer, value))
+    user.act(Run::fresh(row, Edit {}), |d, _| d.answer(answer, value))
         .and_then(Acted::executed)
         .unwrap();
 }
 
 pub(super) fn ask_links(user: &User, row: Row) -> EntityRef<Connections> {
-    user.act::<Edit, _>(Run::Fresh, row.id(), None, |d| {
-        Ok(d.ask::<Connections>(row)?.row())
+    user.act(Run::fresh(row, Edit {}), |d, _| {
+        Ok(d.request_answer::<Connections>(row)?.row())
     })
     .and_then(Acted::executed)
     .unwrap()

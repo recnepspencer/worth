@@ -1,9 +1,9 @@
 //! Public cutover, through both landing paths and both recovery paths.
 use super::fixture::{config, grant, open_on, part, principal, Cad, Edit, Part, OWNER};
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, BranchProtection, EntityRef, RefOrigin};
 use worth_query_host::{
-    Ability, Acted, BranchId, BranchProtection, CommitId, Error, GrantTarget, RamDisk, RamMedia,
-    RefOrigin, Run, Session, TagChange, MAIN,
+    Acted, BranchId, CommitId, Error, GrantTarget, RamDisk, RamMedia, Run, Session, SnapshotRead,
+    TagChange, MAIN,
 };
 use RefOrigin::{BranchHead, LandedCommit};
 
@@ -12,7 +12,7 @@ fn freeze() -> BranchProtection {
 }
 
 fn change(s: &Session<Cad>, row: EntityRef<Part>, value: i64) -> Result<u64, Error> {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         d.set(row, Part::Y, value)
     })
     .and_then(Acted::executed)
@@ -20,7 +20,7 @@ fn change(s: &Session<Cad>, row: EntityRef<Part>, value: i64) -> Result<u64, Err
 }
 
 fn seed(s: &Session<Cad>) -> EntityRef<Part> {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
         d.insert(part("gear", 0, 0))
     })
     .and_then(Acted::executed)
@@ -81,7 +81,7 @@ fn a_single_frame_pins_the_opening_and_landed_heads_through_replay_and_checkpoin
         let row = seed(&s);
         let source = s.branches().create("stage").unwrap();
         if diverge {
-            s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(row, Part::X, 7))
+            s.act(Run::fresh(who, Edit {}), |d, _| d.set(row, Part::X, 7))
                 .and_then(Acted::executed)
                 .unwrap();
         }
@@ -135,7 +135,7 @@ fn late_protection_denial_stale_tag_and_conflicts_leave_every_ref_untouched() {
     b.switch(source).unwrap();
     change(&s, row, 1).unwrap();
     b.switch(MAIN).unwrap();
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(row, Part::X, 3))
+    s.act(Run::fresh(who, Edit {}), |d, _| d.set(row, Part::X, 3))
         .and_then(Acted::executed)
         .unwrap();
     let attempt = |expected| {

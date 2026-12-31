@@ -56,7 +56,7 @@ impl Clock for Interrupting {
         self.clock.monotonic()
     }
 
-    fn wall(&self) -> Result<worth_query_host::Timestamp, ValueError> {
+    fn wall(&self) -> Result<worth_query_decl::Timestamp, ValueError> {
         *self.readings.lock().unwrap_or_else(PoisonError::into_inner) += 1;
         let due = {
             let mut armed = self.armed.lock().unwrap_or_else(PoisonError::into_inner);

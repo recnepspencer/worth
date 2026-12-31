@@ -59,12 +59,12 @@ pub(crate) fn emit_view(
         type View = #view;
         #[allow(unused_variables)]
         fn view(
-            slots: &[::core::option::Option<::worth_query_decl::DisclosedField>],
+            slots: &[::core::option::Option<::worth_query_decl::lowering::DisclosedField>],
         ) -> ::core::result::Result<#view, ::worth_query_decl::Error> {
-            let slots = ::worth_query_decl::ViewSlots::admit::<Self>(slots)?;
+            let slots = ::worth_query_decl::lowering::ViewSlots::admit::<Self>(slots)?;
             ::core::result::Result::Ok(#view { #(#reads),* })
         }
-        type Openness = ::worth_query_decl::Openness<{ true #(&& #open)* }>;
+        type Openness = ::worth_query_decl::lowering::Openness<{ true #(&& #open)* }>;
     };
     (item, items)
 }

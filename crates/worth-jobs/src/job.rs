@@ -2,15 +2,17 @@
 //! where its value lands, for which purpose and on whose authority.
 use std::time::Duration;
 
-use worth_query_decl::{WorthAnswer, WorthBinaryValue, WorthProgram, WorthRow};
-use worth_query_host::{EntityId, GrantTarget, PrincipalId, PurposeId, Timestamp};
+use worth_query_decl::{
+    EntityId, PurposeId, Timestamp, WorthAnswer, WorthBinaryValue, WorthProgram, WorthRow,
+};
+use worth_query_host::GrantTarget;
 
 use crate::{Error, JobAnswered};
 
 /// Fraction of the current attempt completed, in hundredths of a percent.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.progress")]
+#[worth(name = "worth.jobs.progress")]
 pub struct JobProgress {
     pub basis_points: u64,
 }
@@ -51,7 +53,7 @@ pub type ValueOf<J> = <<J as WorthJob>::Answer as WorthAnswer>::Value;
 /// (including the directory) are separately bounded by JobLimits.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.family_limits")]
+#[worth(name = "worth.jobs.family_limits")]
 pub struct FamilyLimits {
     pub max_parts: u64,
     pub max_part_bytes: u64,
@@ -189,14 +191,14 @@ pub struct StagingPolicy {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum JobAuthority {
     /// A workload principal acting on its own grants.
-    Workload(PrincipalId),
+    Workload(EntityId),
     /// `agent` acting through grant `grant` on `target`, which another
     /// principal delegated to it. The admission's commit refuses unless the
     /// grant stands for the agent and the job's purpose until it seals, so
     /// a revocation, a lapse or a deactivation anywhere in its chain before
     /// then refuses it, whatever other right the agent holds.
     Delegated {
-        agent: PrincipalId,
+        agent: EntityId,
         grant: EntityId,
         target: GrantTarget,
     },
@@ -204,7 +206,7 @@ pub enum JobAuthority {
 
 impl JobAuthority {
     /// The principal the admission acts as.
-    pub fn agent(&self) -> PrincipalId {
+    pub fn agent(&self) -> EntityId {
         match self {
             Self::Workload(agent) | Self::Delegated { agent, .. } => *agent,
         }

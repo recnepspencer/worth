@@ -2,26 +2,30 @@
 use super::super::{edit, item, open, Assembly, Edit, Mass, Member, Occurrence, Test, Weight};
 use super::{reviewer, withdraw, Part};
 use crate::suite::one_job::AskOnce;
+use worth_query_decl::{Ability, Rights, ScopeKey};
 use worth_query_host::{
-    Ability, ChangeKind, EdgeChangeKind, Error, Grant, GrantTarget, Home, NeighborBatch, RamDisk,
-    Rights, Run, ScopeKey, Session, SnapshotRead, MAIN,
+    ChangeKind, EdgeChangeKind, Error, Grant, GrantTarget, Home, NeighborBatch, RamDisk, Run,
+    Session, SnapshotRead, MAIN,
 };
 
 fn inspector(home: &Home<Assembly>, reads: GrantTarget) -> Test<Session<Assembly>> {
-    let g = home.governance();
-    let who = g.register_principal(b"inspector")?;
-    g.grant(&Grant::allow(
-        g.grant_id(b"inspect"),
-        who,
-        Rights::of(&[Ability::Enter, Ability::Commit, Ability::Merge]),
-        GrantTarget::Branch(MAIN),
-    ))?;
-    g.grant(&Grant::allow(
-        g.grant_id(b"members"),
-        who,
-        Rights::of(&[Ability::Read]),
-        reads,
-    ))?;
+    let who = home.govern(|tx| tx.set_principal(b"inspector", true))?.0;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"inspect"),
+            who,
+            Rights::of(&[Ability::Enter, Ability::Commit, Ability::Merge]),
+            GrantTarget::Branch(MAIN),
+        ))
+    })?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"members"),
+            who,
+            Rights::of(&[Ability::Read]),
+            reads,
+        ))
+    })?;
     Ok(home.session(who)?)
 }
 
@@ -29,7 +33,7 @@ fn inspector(home: &Home<Assembly>, reads: GrantTarget) -> Test<Session<Assembly
 // Revoking a grant outright would invalidate even an empty observation.
 fn detach(editor: &Session<Assembly>, part: Part, owner: Part) -> Result<(), Error> {
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.unrelate::<Member>(part, owner)
         })?
         .executed()?;

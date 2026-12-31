@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn authority_or_signed_deadline_loss_rejects_a_buffered_report() -> Test {
@@ -10,7 +11,15 @@ fn authority_or_signed_deadline_loss_rejects_a_buffered_report() -> Test {
         let delayed = stream.request(2, 20)?;
         let g = w.home.governance();
         match change {
-            "entry" => g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"worker"))?,
+            "entry" => w
+                .home
+                .govern(|tx| {
+                    tx.revoke(
+                        GrantTarget::Branch(MAIN),
+                        worth_query_host::grant_named(b"worker"),
+                    )
+                })
+                .map(|_| ())?,
             "expired" => {
                 w.clock.advance(Duration::from_secs(30))?;
                 assert_eq!(stream.c.lease_deadline(), Some(w.home.clock()?));
@@ -18,7 +27,7 @@ fn authority_or_signed_deadline_loss_rejects_a_buffered_report() -> Test {
             _ => {
                 g.deactivate_principal(w.worker)?;
                 if change == "reactivated" {
-                    g.register_principal(b"worker")?;
+                    w.home.govern(|tx| tx.set_principal(b"worker", true))?;
                 }
             }
         }
@@ -37,8 +46,7 @@ fn authority_or_signed_deadline_loss_rejects_a_buffered_report() -> Test {
 #[test]
 fn denied_enrollment_does_not_distinguish_absence_occupancy_or_capacity() -> Test {
     let w = World::new()?;
-    let g = w.home.governance();
-    g.register_principal(b"denied")?;
+    w.home.govern(|tx| tx.set_principal(b"denied", true))?;
     let mut s = w.server(b"denied")?;
     let denied = |server: &mut Server| -> Test {
         let err = w.open(server).err().ok_or("denied enrollment accepted")?;
@@ -138,12 +146,17 @@ fn the_same_worker_has_independent_streams_and_floors_on_two_branches() -> Test 
 #[test]
 fn hidden_edges_do_not_revoke_an_enter_only_reporter() -> Test {
     let w = World::new()?;
-    let g = w.home.governance();
-    let left = g.register_principal(b"tenant-left")?;
-    let right = g.register_principal(b"tenant-right")?;
+    let left = w
+        .home
+        .govern(|tx| tx.set_principal(b"tenant-left", true))?
+        .0;
+    let right = w
+        .home
+        .govern(|tx| tx.set_principal(b"tenant-right", true))?
+        .0;
     let planner = w.home.session(w.planner)?;
     let ((a, b), _) = planner
-        .act::<Place, _>(Run::Fresh, w.planner, None, |d| {
+        .act(Run::fresh(w.planner, Place {}), |d, _| {
             Ok((
                 d.place_principal(left, Worker { assigned: 1 })?,
                 d.place_principal(right, Worker { assigned: 2 })?,
@@ -154,7 +167,9 @@ fn hidden_edges_do_not_revoke_an_enter_only_reporter() -> Test {
     let mut stream = w.open(&mut s)?;
     let buffered = stream.request(1, 7)?;
     planner
-        .act::<Place, _>(Run::Fresh, w.planner, None, |d| d.relate::<Link>(a, b))?
+        .act(Run::fresh(w.planner, Place {}), |d, _| {
+            d.relate::<Link>(a, b)
+        })?
         .executed()?;
     let worker = w.home.session(w.worker)?;
     for row in [a, b] {
@@ -175,7 +190,12 @@ fn hidden_edges_do_not_revoke_an_enter_only_reporter() -> Test {
         Err(worth_query_host::Error::InvalidReport)
     ));
     let delayed = stream.request(2, 10)?;
-    g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"worker"))?;
+    w.home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Branch(MAIN),
+            worth_query_host::grant_named(b"worker"),
+        )
+    })?;
     stream.revoked(&mut s, &delayed)
 }
 
@@ -220,7 +240,15 @@ fn an_unused_reservation_cannot_outlive_its_authority() -> Test {
         let delayed = old.request(1, 7)?;
         let g = w.home.governance();
         match change {
-            "entry" => g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"worker"))?,
+            "entry" => w
+                .home
+                .govern(|tx| {
+                    tx.revoke(
+                        GrantTarget::Branch(MAIN),
+                        worth_query_host::grant_named(b"worker"),
+                    )
+                })
+                .map(|_| ())?,
             "inactive" => g.deactivate_principal(w.worker)?,
             _ => w.clock.advance(Duration::from_secs(30))?,
         }
@@ -246,16 +274,17 @@ fn closed_home_is_a_host_failure_without_a_revocation_or_receipt() -> Test {
 }
 
 fn reissue_entry(w: &World) -> Test {
-    let g = w.home.governance();
-    let id = g.grant_id(b"worker");
+    let id = worth_query_host::grant_named(b"worker");
     let target = GrantTarget::Branch(MAIN);
-    g.revoke(target, id)?;
-    g.grant(&Grant::allow(
-        id,
-        w.worker,
-        Rights::of(&[Ability::Enter]),
-        target,
-    ))?;
+    w.home.govern(|tx| tx.revoke(target, id))?;
+    w.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            id,
+            w.worker,
+            Rights::of(&[Ability::Enter]),
+            target,
+        ))
+    })?;
     Ok(())
 }
 
@@ -309,31 +338,44 @@ fn reissued_entry_fences_host_delivery_and_report_admission_independently() -> T
 #[test]
 fn delegated_group_entry_tracks_membership_and_parent_but_ignores_row_grants() -> Test {
     let w = World::new()?;
-    let g = w.home.governance();
     let branch = GrantTarget::Branch(MAIN);
     let enter = Rights::of(&[Ability::Enter]);
-    let group = g.register_principal(b"group")?;
-    let parent = Grant::allow(g.grant_id(b"parent"), w.planner, enter, branch).delegable();
-    g.grant(&parent)?;
-    g.grant(&Grant::allow(g.grant_id(b"team"), group, enter, branch).delegated_from(parent.id()))?;
-    g.add_member(w.worker, group)?;
-    g.revoke(branch, g.grant_id(b"worker"))?;
+    let group = w.home.govern(|tx| tx.set_principal(b"group", true))?.0;
+    let parent = Grant::allow(
+        worth_query_host::grant_named(b"parent"),
+        w.planner,
+        enter,
+        branch,
+    )
+    .delegable();
+    w.home.govern(|tx| tx.grant(&parent))?;
+    w.home.govern(|tx| {
+        tx.grant(
+            &Grant::allow(worth_query_host::grant_named(b"team"), group, enter, branch)
+                .delegated_from(parent.id()),
+        )
+    })?;
+    w.home.govern(|tx| tx.add_member(w.worker, group))?;
+    w.home
+        .govern(|tx| tx.revoke(branch, worth_query_host::grant_named(b"worker")))?;
     let worker = w.home.session(w.worker)?;
     let until = Timestamp::from_unix_micros(1_000_000);
     let old = worker.enroll_reporter::<Health>(until)?;
-    g.grant(&Grant::allow(
-        g.grant_id(b"row"),
-        w.worker,
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Entity(w.worker),
-    ))?;
+    w.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"row"),
+            w.worker,
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Entity(w.worker),
+        ))
+    })?;
     assert!(old.is_current()?);
-    g.remove_member(w.worker, group)?;
-    g.add_member(w.worker, group)?;
+    w.home.govern(|tx| tx.remove_member(w.worker, group))?;
+    w.home.govern(|tx| tx.add_member(w.worker, group))?;
     assert!(!old.is_current()?);
     let current = worker.enroll_reporter::<Health>(until)?;
-    g.revoke(branch, parent.id())?;
-    g.grant(&parent)?;
+    w.home.govern(|tx| tx.revoke(branch, parent.id()))?;
+    w.home.govern(|tx| tx.grant(&parent))?;
     assert!(!current.is_current()?);
     assert!(worker.enroll_reporter::<Health>(until)?.is_current()?);
     Ok(())

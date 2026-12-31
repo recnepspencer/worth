@@ -1,27 +1,28 @@
 //! End-to-end commit latency with a single affected reading.
 use std::sync::Arc;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthProducer, WorthSchema,
+    worth_program, Ability, BranchAuthorization, RebacPolicy, Rights, ScopeKey, Timestamp,
+    WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    Ability, Acted, CancellationSource, CursorKey, ExecutionBudget, Grant, GrantTarget, Home,
-    HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Timestamp, MAIN,
+    Acted, CancellationSource, CursorKey, ExecutionBudget, Grant, GrantTarget, Home, HomeConfig,
+    HomeId, ManualClock, RamDisk, RamMedia, Run, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "meter.item")]
+#[derive(WorthEntity)]
+#[worth(name = "meter.item")]
 pub struct Item {
     pub size: i64,
 }
 #[derive(WorthAction)]
-#[worth(action = "meter.resize", writes(Item))]
+#[worth(name = "meter.resize", writes(Item))]
 pub struct Resize {}
-#[derive(WorthProducer)]
-#[worth(producer="meter.measure", evaluation=fresh, question=worth_query_decl::EntityRef<Item>, output=i64, reads(Item::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name="meter.measure", question=worth_query_decl::EntityRef<Item>, output=i64, reads(Item::SIZE))]
 pub struct Measure;
 worth_program! {
  pub struct Meter;
- name:"meter",entities:[Item],actions:[Resize],producers:[Measure],
+ name:"meter",entities:[Item],actions:[Resize],recipes: [Measure],
  authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -34,8 +35,10 @@ fn marking_one_of_4096_readings() {
         .recipe::<Measure>(|c, id| Ok(c.view(*id)?.size))
         .open()
         .unwrap();
-    let gov = home.governance();
-    let who = gov.register_principal(b"editor").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"editor", true))
+        .unwrap()
+        .0;
     for (label, target, rights) in [
         (
             "rows",
@@ -53,17 +56,19 @@ fn marking_one_of_4096_readings() {
             ]),
         ),
     ] {
-        gov.grant(&Grant::allow(
-            gov.grant_id(label.as_bytes()),
-            who,
-            rights,
-            target,
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(label.as_bytes()),
+                who,
+                rights,
+                target,
+            ))
+        })
         .unwrap();
     }
     let editor = home.session(who).unwrap();
     let (ids, _) = editor
-        .act::<Resize, _>(Run::Fresh, who, None, |w| {
+        .act(Run::fresh(who, Resize {}), |w, _| {
             (0..4097)
                 .map(|size| w.insert(Item { size }))
                 .collect::<Result<Vec<_>, _>>()
@@ -90,7 +95,9 @@ fn marking_one_of_4096_readings() {
     let timed = |id, size| {
         let start = timer.monotonic();
         editor
-            .act::<Resize, _>(Run::Fresh, who, None, |w| w.set(id, Item::SIZE, size))
+            .act(Run::fresh(who, Resize {}), |w, _| {
+                w.set(id, Item::SIZE, size)
+            })
             .and_then(Acted::executed)
             .unwrap();
         timer.monotonic().saturating_duration_since(start)

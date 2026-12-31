@@ -11,9 +11,10 @@ use std::{
     sync::{Arc, Mutex, Weak},
 };
 use worth_http::{Declares, Query, WorthQuery};
+use worth_query_decl::{lowering::DisclosedField, EntityId, PurposeId, Timestamp, Value};
 use worth_query_host::{
-    DisclosedEntity, DisclosedField, Frame, LiveDelivery, LiveStreamController, PageFrame,
-    PrincipalId, PurposeId, RelayedPage, RowDelta, Session, Timestamp, Value,
+    DisclosedEntity, Frame, LiveDelivery, LiveStreamController, PageFrame, RelayedPage, RowDelta,
+    Session,
 };
 
 pub struct ProjectionStream<Q> {
@@ -40,7 +41,7 @@ pub(crate) struct Routes<P> {
     open: BTreeMap<&'static str, Box<Open<P>>>,
     /// One live watch per audience: one principal acting for two purposes
     /// may be shown different rows, so it never shares a page across them.
-    audiences: BTreeMap<(PrincipalId, Option<PurposeId>), Weak<LiveStreamController<P>>>,
+    audiences: BTreeMap<(EntityId, Option<PurposeId>), Weak<LiveStreamController<P>>>,
 }
 impl<P: 'static> Routes<P> {
     pub fn new() -> Self {

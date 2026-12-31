@@ -3,10 +3,8 @@
 //! in both twins. Alice must see neither the edits nor the differing values.
 
 use dst_court::Rng;
-use worth_query_host::{
-    Ability, Acted, CommitId, DisclosedField, EntityId, Error, Grant, GrantTarget, Rights, Run,
-    RunKey, Session, Value,
-};
+use worth_query_decl::{lowering::DisclosedField, Ability, EntityId, Rights, Value};
+use worth_query_host::{Acted, CommitId, Error, Grant, GrantTarget, Run, RunKey, Session};
 
 use super::plan::Plan;
 use super::program::{Doc, Edit, Ledger, Vault};
@@ -53,7 +51,7 @@ pub fn align_merge(twins: &[World], plan: &Plan) {
 }
 
 fn book(bob: &Session<Vault>, amount: i64) -> Result<worth_query_decl::EntityRef<Ledger>, Error> {
-    bob.act::<Edit, _>(Run::Fresh, bob.principal(), None, |w| {
+    bob.act(Run::fresh(bob.principal(), Edit {}), |w, _| {
         w.insert(Ledger { amount })
     })
     .and_then(Acted::executed)
@@ -104,50 +102,66 @@ impl Hidden {
     ) -> Result<(), Error> {
         let world = &twins[1];
         let (bob, ids) = (&world.auditor, world.ids);
-        let governance = world.home.governance();
         let read = Rights::of(&[Ability::Read]);
         let label = |what: &str, folder: usize| {
-            governance.grant_id(format!("bob {what} {folder}").as_bytes())
+            worth_query_host::grant_named(format!("bob {what} {folder}").as_bytes())
         };
         match self {
             Self::Book { amount } => book(bob, amount).map(|_| ()),
             Self::Unbook { amount } => {
                 let line = book(bob, amount)?;
-                (bob.act::<Edit, _>(Run::Fresh, bob.principal(), None, |w| w.delete(line))
+                (bob.act(Run::fresh(bob.principal(), Edit {}), |w, _| w.delete(line))
                     .and_then(Acted::executed))
                 .map(|_| ())
             }
             Self::Cost { doc, cost } => edit_costs(twins, plan, doc, cost, compare),
             Self::Grant { folder } => {
                 let target = GrantTarget::Entity(ids.folders[folder].id());
-                governance.grant(&Grant::allow(label("reads", folder), ids.bob, read, target))
+                world
+                    .home
+                    .govern(|tx| {
+                        tx.grant(&Grant::allow(label("reads", folder), ids.bob, read, target))
+                    })
+                    .map(|_| ())
             }
-            Self::Revoke { folder } => governance.revoke(
-                GrantTarget::Entity(ids.folders[folder].id()),
-                label("reads", folder),
-            ),
-            Self::Join => governance.add_member(ids.bob, ids.bobs),
-            Self::Leave => governance.remove_member(ids.bob, ids.bobs),
+            Self::Revoke { folder } => world
+                .home
+                .govern(|tx| {
+                    tx.revoke(
+                        GrantTarget::Entity(ids.folders[folder].id()),
+                        label("reads", folder),
+                    )
+                })
+                .map(|_| ()),
+            Self::Join => world
+                .home
+                .govern(|tx| tx.add_member(ids.bob, ids.bobs))
+                .map(|_| ()),
+            Self::Leave => world
+                .home
+                .govern(|tx| tx.remove_member(ids.bob, ids.bobs))
+                .map(|_| ()),
             Self::GroupGrant { folder } => {
                 let target = GrantTarget::Entity(ids.folders[folder].id());
-                governance.grant(&Grant::allow(
-                    label("group", folder),
-                    ids.bobs,
-                    read,
-                    target,
-                ))
+                world
+                    .home
+                    .govern(|tx| {
+                        tx.grant(&Grant::allow(
+                            label("group", folder),
+                            ids.bobs,
+                            read,
+                            target,
+                        ))
+                    })
+                    .map(|_| ())
             }
             Self::Keyed { at } => {
                 let mut raw = [0xB0; 32];
                 raw[..8].copy_from_slice(&at.to_be_bytes());
-                (bob.act::<Edit, _>(
-                    Run::Keyed {
-                        key: RunKey::unbounded(raw),
-                        request: raw,
-                    },
-                    bob.principal(),
-                    None,
-                    |w| w.insert(Ledger { amount: 1 }).map(|_| ()),
+                (bob.act(
+                    Run::fresh(bob.principal(), Edit {})
+                        .with_request_key(RunKey::unbounded(raw).with_request(raw)),
+                    |w, _| w.insert(Ledger { amount: 1 }).map(|_| ()),
                 ))
                 .map(|_| ())
             }
@@ -166,7 +180,7 @@ fn edit_costs(
     // across draws and neither can match the original by accident.
     let edit = |world: &World, twin: usize, value| {
         let bob = &world.auditor;
-        bob.act::<Edit, _>(Run::Fresh, bob.principal(), None, |w| {
+        bob.act(Run::fresh(bob.principal(), Edit {}), |w, _| {
             w.set(plan.doc(doc, twin), Doc::COST, value)
         })
         .and_then(Acted::executed)

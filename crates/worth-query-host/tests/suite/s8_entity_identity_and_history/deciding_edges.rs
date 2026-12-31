@@ -1,9 +1,8 @@
 use super::*;
 use crate::suite::one_job::{runs, AskOnce};
-use worth_query_decl::WorthProducer;
 
-#[derive(WorthProducer)]
-#[worth(producer="s8hist.visible", evaluation=fresh, question=EntityRef<Node>, output=u64, reads(Node::LABEL))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name="s8hist.visible", question=EntityRef<Node>, output=u64, reads(Node::LABEL))]
 pub struct Visible;
 
 worth_program! {
@@ -12,7 +11,7 @@ worth_program! {
     entities: [Node],
     relations: [Parent, Conflict],
     actions: [Mutate],
-    producers: [Visible],
+    recipes: [Visible],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new()
             .path(PathRule::allow(Rights::of(&[Ability::Read]))
@@ -25,7 +24,7 @@ worth_program! {
 #[test]
 fn new_intermediate_and_conflict_edges_revalidate_existing_readings() {
     let home = Home::<Paths>::builder(RamMedia::new(&RamDisk::new()), config())
-        .recipe::<Visible>(|r, row| Ok(u64::from(r.get(*row)?.is_some())));
+        .recipe::<Visible>(|r, row| Ok(u64::from(r.get_row(*row)?.is_some())));
     let home = home.open().unwrap().0;
     let (admin, reader) = setup_roles(&home, true);
     let admin = home.session(admin).unwrap();

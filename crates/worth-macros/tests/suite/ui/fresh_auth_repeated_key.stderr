@@ -1,5 +1,5 @@
 error: `max_age_secs` is given twice in `fresh_auth(..)`
- --> tests/suite/ui/fresh_auth_repeated_key.rs:2:89
+ --> tests/suite/ui/fresh_auth_repeated_key.rs:2:87
   |
-2 | #[worth(action = "acme.pay", writes(Invoice), fresh_auth(max_age_secs = 60, single_use, max_age_secs = 600))]
-  |                                                                                         ^^^^^^^^^^^^
+2 | #[worth(name = "acme.pay", writes(Invoice), fresh_auth(max_age_secs = 60, single_use, max_age_secs = 600))]
+  |                                                                                       ^^^^^^^^^^^^

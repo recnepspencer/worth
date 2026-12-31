@@ -4,7 +4,8 @@
 //! a suspension severs all three planes of the one plugin and leaves its
 //! sibling serving, and an install activates the plugin exactly once.
 use worth_jobs::{Error, PluginHost, PluginManifest, PluginState};
-use worth_query_host::{PrincipalStatus, Timestamp};
+use worth_query_decl::Timestamp;
+use worth_query_host::PrincipalStatus;
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::plugin_world::{key, spec, ShipOrder, SyncOrder, Test, World, ENDPOINT, ERP, SHIPPING};

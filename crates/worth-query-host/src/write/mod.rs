@@ -23,7 +23,9 @@ mod outcome;
 mod preconditions;
 mod preview;
 mod reads;
+pub use reads::SignedTotal;
 mod record;
+pub use record::PlatformRecordGrant;
 mod relations;
 mod rows;
 mod secret;
@@ -33,7 +35,7 @@ mod transition;
 
 use std::{collections::BTreeSet, sync::Arc};
 use worth_id::EntityId;
-use worth_query_decl::ActionDecl;
+use worth_query_decl::lowering::ActionDecl;
 use worth_relational::Tx;
 
 pub(crate) use account::note;
@@ -46,12 +48,16 @@ pub(crate) use effect::{action_id, schedulable};
 pub use keyed::RunKey;
 pub use ordered::{EditStage, EditView};
 use ordered::{EditStageCore, EditViewCore};
-pub use outcome::{Acted, Committed, Run};
+pub(crate) use outcome::Repeat;
+pub use outcome::{Acted, Committed};
+mod run;
 pub(crate) use preview::{prepare_preview, preview};
 pub use preview::{PreparedPreview, StagedPreview};
 pub use rows::EffectField;
+pub(crate) use run::Request;
+pub use run::{ActionPlan, Run};
 pub(crate) use secret::secret_binding;
-pub use secret::SecretSlot;
+
 pub use transition::Transition;
 
 use crate::{home::Core, Error};

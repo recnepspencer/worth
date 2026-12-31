@@ -7,7 +7,7 @@ A rule that decides by its own declared check takes no binding:
 
 ```compile_fail
 # use worth_query_decl::*;
-# #[derive(WorthSchema)] #[worth(entity = "tag.tag")] pub struct Tag { pub code: i64 }
+# #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
 pub struct Positive;
 impl WorthInvariant for Positive {
     const NAME: &'static str = "tag.positive";

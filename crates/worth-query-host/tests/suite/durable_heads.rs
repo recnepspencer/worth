@@ -3,9 +3,10 @@
 use crate::suite::fixture::cad;
 use std::sync::{Arc, Barrier};
 
+use worth_query_decl::{Ability, Rights};
 use worth_query_host::{
-    Ability, Acted, BranchId, DurabilityPolicy, Error, ForkGrantCeiling, Grant, GrantTarget,
-    RamDisk, RamMedia, Rights, Run, RunKey, Session, MAIN,
+    Acted, BranchId, DurabilityPolicy, Error, ForkGrantCeiling, Grant, GrantTarget, RamDisk,
+    RamMedia, Run, RunKey, Session, SnapshotRead, MAIN,
 };
 
 use super::bookmark_races::race_clock;
@@ -35,7 +36,7 @@ fn a_preview_reader_cannot_certify_a_gesture_even_after_cancellation() {
     let gesture = author.begin_gesture().unwrap();
     let branch = gesture.branch();
     let (bolt, _) = gesture
-        .act::<Edit, _>(Run::Fresh, author.principal(), None, |w| {
+        .act(Run::fresh(author.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 7, 1))
         })
         .and_then(Acted::executed)
@@ -94,7 +95,7 @@ fn durable_review_tracks_the_parent_through_adoption_and_fences_the_write() {
         assert!(!editor.branches().is_speculative(branch).unwrap());
         let before = *editor.durable_shown().unwrap().head();
         let (bolt, _) = gesture
-            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
                 w.insert(part("bolt", 4, 1))
             })
             .and_then(Acted::executed)
@@ -235,10 +236,8 @@ fn losing_entry_hides_the_class_of_a_branch_but_never_tells_a_cancellation() {
     let gesture = author.begin_gesture().unwrap();
     let shut_out = |branch: BranchId| {
         let target = GrantTarget::Branch(branch);
-        let governance = home.governance();
-        let id = governance.grant_id(&branch.get().to_le_bytes());
-        governance
-            .grant(&Grant::deny(id, who, Rights::of(&[Ability::Enter]), target))
+        let id = worth_query_host::grant_named(&branch.get().to_le_bytes());
+        home.govern(|tx| tx.grant(&Grant::deny(id, who, Rights::of(&[Ability::Enter]), target)))
             .unwrap();
     };
     let refused = |result: Result<(), Error>, branch| {
@@ -280,15 +279,14 @@ fn durable_heads_and_redo_offers_survive_a_fresh_process() {
                 .unwrap();
             let session = home.session(principal(&home, "writer", EDITOR)).unwrap();
             let (_, commit) = session
-                .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+                .act(Run::fresh(session.principal(), Edit {}), |w, _| {
                     w.insert(part("bolt", 0, 1))
                 })
                 .and_then(Acted::executed)
                 .unwrap();
             let before = commit.head().unwrap();
-            session.history().undo(&before).unwrap();
+            session.undo(&before).unwrap();
             let offer = session
-                .history()
                 .redo_choices(&session.branch_head().unwrap())
                 .unwrap()[0];
             let input = format!(
@@ -313,18 +311,17 @@ fn durable_heads_and_redo_offers_survive_a_fresh_process() {
             let session = home.session(who).unwrap();
             assert_eq!(
                 session
-                    .history()
                     .redo_choices(&session.branch_head().unwrap())
                     .unwrap(),
                 [offer]
             );
-            let HistoryStep::Moved { head, .. } = session.history().redo_to(&offer).unwrap() else {
+            let HistoryStep::Moved { head, .. } = session.redo_to(&offer).unwrap() else {
                 panic!("redo")
             };
             assert_eq!(head.head(), before.head());
             assert_eq!(head.movement_generation(), before.movement_generation() + 2);
             assert!(matches!(
-                session.history().undo(&before),
+                session.undo(&before),
                 Err(Error::HeadMoved { .. })
             ));
         },
@@ -337,7 +334,7 @@ fn redo_wire_rejects_conflicting_fences_and_unknown_versions() {
     let (_home, session) = editor_home();
     let initial = session.branch_head().unwrap().to_wire().unwrap();
     let (_, receipt) = session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 0, 1))
         })
         .and_then(Acted::executed)
@@ -367,7 +364,7 @@ fn adopted_birth(activity: impl FnOnce(&Session<Cad>)) -> (BranchId, [u8; 16]) {
     let gesture = writer.begin_gesture().unwrap();
     let branch = gesture.branch();
     let (bolt, _) = gesture
-        .act::<Edit, _>(Run::Fresh, writer.principal(), None, |w| {
+        .act(Run::fresh(writer.principal(), Edit {}), |w, _| {
             w.insert(part("bolt", 7, 1))
         })
         .and_then(Acted::executed)
@@ -410,14 +407,14 @@ fn public_births(activity: impl FnOnce(&Session<Cad>, &Session<Cad>)) -> [[u8; 1
     let reader = home.session(principal(&home, "external", VIEWER)).unwrap();
     activity(&writer, &other);
     let (direct, _) = writer
-        .act::<Edit, _>(Run::Fresh, writer.principal(), None, |w| {
+        .act(Run::fresh(writer.principal(), Edit {}), |w, _| {
             w.insert(part("direct", 1, 1))
         })
         .and_then(Acted::executed)
         .unwrap();
     let gesture = writer.begin_gesture().unwrap();
     let (adopted, _) = gesture
-        .act::<Edit, _>(Run::Fresh, writer.principal(), None, |w| {
+        .act(Run::fresh(writer.principal(), Edit {}), |w, _| {
             w.insert(part("adopted", 2, 1))
         })
         .and_then(Acted::executed)
@@ -434,7 +431,7 @@ fn public_births(activity: impl FnOnce(&Session<Cad>, &Session<Cad>)) -> [[u8; 1
 fn cancelled_insert(actor: &Session<Cad>) {
     let gesture = actor.begin_gesture().unwrap();
     let (draft, _) = gesture
-        .act::<Edit, _>(Run::Fresh, actor.principal(), None, |w| {
+        .act(Run::fresh(actor.principal(), Edit {}), |w, _| {
             w.insert(part("draft", 3, 1))
         })
         .and_then(Acted::executed)
@@ -448,7 +445,7 @@ fn work_on_private_fork(actor: &Session<Cad>) {
     let fork = actor.branches().create("private").unwrap();
     actor.branches().switch(fork).unwrap();
     let (local, _) = actor
-        .act::<Edit, _>(Run::Fresh, actor.principal(), None, |w| {
+        .act(Run::fresh(actor.principal(), Edit {}), |w, _| {
             w.insert(part("local", 4, 1))
         })
         .and_then(Acted::executed)
@@ -516,7 +513,7 @@ fn contending_gesture_writers_keep_distinct_adopted_rows_after_a_crash() {
         };
         let adopt = |gesture: worth_query_host::WorkspaceGesture<Cad>, name, x| {
             let (row, _) = gesture
-                .act::<Edit, _>(Run::Fresh, gesture.principal(), None, |w| {
+                .act(Run::fresh(gesture.principal(), Edit {}), |w, _| {
                     w.insert(part(name, x, 1))
                 })
                 .and_then(Acted::executed)
@@ -549,7 +546,9 @@ fn recreating_a_branch_name_resumes_its_own_sequence_after_a_crash() {
         let fork = session.branches().create("private").unwrap();
         session.branches().switch(fork).unwrap();
         let (old, _) = session
-            .act::<Edit, _>(Run::Fresh, owner, None, |w| w.insert(part("row", 1, 1)))
+            .act(Run::fresh(owner, Edit {}), |w, _| {
+                w.insert(part("row", 1, 1))
+            })
             .and_then(Acted::executed)
             .unwrap();
         session.branches().switch(MAIN).unwrap();
@@ -563,7 +562,9 @@ fn recreating_a_branch_name_resumes_its_own_sequence_after_a_crash() {
     let fork = session.branches().create("private").unwrap();
     session.branches().switch(fork).unwrap();
     let (new, _) = session
-        .act::<Edit, _>(Run::Fresh, owner, None, |w| w.insert(part("row", 1, 1)))
+        .act(Run::fresh(owner, Edit {}), |w, _| {
+            w.insert(part("row", 1, 1))
+        })
         .and_then(Acted::executed)
         .unwrap();
     assert_ne!(old, new);

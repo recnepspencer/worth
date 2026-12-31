@@ -1,11 +1,12 @@
 //! A track elects one booking without depending on the rest of its ties.
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthManagedIndex)]
-#[worth(index="booking.starts",on=Booking,ordered(start))]
+#[worth(name="booking.starts",on=Booking,ordered(start))]
 pub struct ByStart;
 #[derive(WorthProducer)]
-#[worth(producer="booking.elect", subject = Track, output=u64, reads(Booking::TRACK), probes(ByStart))]
+#[worth(name="booking.elect", subject = Track, output=u64, reads(Booking::TRACK), probes(ByStart))]
 pub struct Elect;
 
 worth_program! {
@@ -52,7 +53,7 @@ fn election(predecessor: bool, workers: usize, tracks: u64) -> Vec<u8> {
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let ((track, mut rows), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Edit {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 1,
@@ -74,8 +75,7 @@ fn election(predecessor: bool, workers: usize, tracks: u64) -> Vec<u8> {
         .unwrap();
     rows.sort_unstable_by_key(|row| row.id());
     let slot = |i: usize| rows[i].id().slot();
-    let answer =
-        |s: &Session<Schedule>| s.pin().unwrap().produced::<Elect>(track).unwrap().unwrap();
+    let answer = |s: &Session<Schedule>| s.pin().unwrap().output::<Elect>(track).unwrap().unwrap();
     let take = || std::mem::take(&mut *calls.lock().unwrap());
     assert_eq!(take(), vec![0; tracks as usize]);
     assert_eq!(answer(&s), 0);
@@ -85,7 +85,7 @@ fn election(predecessor: bool, workers: usize, tracks: u64) -> Vec<u8> {
     let home = open();
     let s = home.session(who).unwrap();
     let change = |indices: &[usize], time| {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             for &i in indices {
                 d.set(rows[i], Booking::START, time)?;
             }
@@ -107,7 +107,7 @@ fn election(predecessor: bool, workers: usize, tracks: u64) -> Vec<u8> {
     let home = open();
     let s = home.session(who).unwrap();
     let move_row = |i: usize, time| {
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        s.act(Run::fresh(who, Edit {}), |d, _| {
             d.set(rows[i], Booking::START, time)
         })
         .and_then(Acted::executed)
@@ -115,7 +115,7 @@ fn election(predecessor: bool, workers: usize, tracks: u64) -> Vec<u8> {
     };
     move_row(7, 10);
     assert!(take().is_empty());
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(rows[6]))
+    s.act(Run::fresh(who, Edit {}), |d, _| d.delete(rows[6]))
         .and_then(Acted::executed)
         .unwrap();
     assert!(take().is_empty());
@@ -123,7 +123,7 @@ fn election(predecessor: bool, workers: usize, tracks: u64) -> Vec<u8> {
     move_row(1, 10);
     assert_eq!(take(), [slot(1)]);
     assert_eq!(answer(&s), slot(1));
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(rows[1]))
+    s.act(Run::fresh(who, Edit {}), |d, _| d.delete(rows[1]))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(take(), [slot(2)]);
@@ -131,9 +131,9 @@ fn election(predecessor: bool, workers: usize, tracks: u64) -> Vec<u8> {
     move_row(7, if predecessor { 15 } else { 5 });
     assert_eq!(take(), [slot(7)]);
     assert_eq!(answer(&s), slot(7));
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), slot(2));
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), slot(7));
     pages
 }

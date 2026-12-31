@@ -7,34 +7,33 @@
 use std::collections::BTreeSet;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, ChangedKey, Counter, Decimal, EntityRef,
-    FormulaField, RebacPolicy, Scope, ScopeRows, SecretField, Violation, WorthAction,
-    WorthBinaryValue, WorthInvariant, WorthManagedIndex, WorthProducer, WorthProjection,
-    WorthQuery, WorthSchema,
+    worth_program, Ability, Action, BoundedString, BranchAuthorization, ChangedKey, Counter,
+    Decimal, Declares, EntityId, EntityRef, FormulaField, RebacPolicy, Scope, ScopeKey, ScopeRows,
+    SecretField, Violation, WorthAction, WorthBinaryValue, WorthEntity, WorthInvariant,
+    WorthManagedIndex, WorthProjection, WorthQuery,
 };
-use worth_query_decl::{Action, Declares};
 use worth_query_host::{
-    Ability, Acted, BranchId, Draft, EntityId, Error, GrantTarget, Home, HomeConfig, MergeReview,
-    RamDisk, RamMedia, Run, ScopeKey, Session, MAIN,
+    Acted, BranchId, Draft, Error, GrantTarget, Home, HomeConfig, MergeReview, RamDisk, RamMedia,
+    Run, Session, MAIN,
 };
 
 use super::super::fixture::{clock, grant, text, HOME};
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.customer")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.customer")]
 pub struct Customer {
     pub name: BoundedString<32>,
 }
 
 /// A clearing house every bank's accounts may settle through.
-#[derive(WorthSchema)]
-#[worth(entity = "bank.hub")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.hub")]
 pub struct ClearingHub {
     pub code: BoundedString<8>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.account", partition_isolated, unique(ssn))]
+#[derive(WorthEntity)]
+#[worth(name = "bank.account", partition_isolated, unique(ssn))]
 pub struct Account {
     #[worth(weak_ref = "customer of record when the account was opened")]
     pub owner: EntityRef<Customer>,
@@ -78,8 +77,8 @@ pub struct Account {
 /// A sub-account rolling up into its parent account, disclosed exactly
 /// with it: whoever sees the account sees its sub-accounts, and no one
 /// else does.
-#[derive(WorthSchema)]
-#[worth(entity = "bank.sub_account", disclosed_with = Account)]
+#[derive(WorthEntity)]
+#[worth(name = "bank.sub_account", disclosed_with = Account)]
 pub struct SubAccount {
     pub parent: EntityRef<Account>,
     pub principal: Decimal,
@@ -89,8 +88,8 @@ pub struct SubAccount {
     pub interest: Decimal,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="bank.allocation", disclosed_with=Account)]
+#[derive(WorthEntity)]
+#[worth(name="bank.allocation", disclosed_with=Account)]
 pub struct Allocation {
     pub account: EntityRef<Account>,
     pub pocket: i64,
@@ -99,24 +98,24 @@ pub struct Allocation {
 }
 
 #[derive(worth_query_decl::WorthGroup)]
-#[worth(group="bank.by_pocket.group",groups(Allocation by (Allocation::POCKET)))]
+#[worth(name="bank.by_pocket.group",groups(Allocation by (Allocation::POCKET)))]
 pub struct Pockets;
 
 #[derive(worth_query_decl::WorthReduction)]
-#[worth(reduction="bank.by_pocket", group=Pockets,leaf(Allocation::USD_CENTS),summary=worth_query_decl::ExactSum<i64>)]
+#[worth(name="bank.by_pocket", group=Pockets,leaf(Allocation::USD_CENTS),summary=worth_query_decl::ExactSum<i64>)]
 pub struct ByPocket;
 
 /// A regulator every branch shares.
-#[derive(WorthSchema)]
-#[worth(entity = "bank.regulator", scope = home)]
+#[derive(WorthEntity)]
+#[worth(name = "bank.regulator", scope = home)]
 pub struct Regulator {
     pub code: i64,
 }
 
 /// A risk assessment staff write as formulas over a sensitive score, each
 /// formula as sensitive as the score it may read.
-#[derive(WorthSchema)]
-#[worth(entity = "bank.assessment")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.assessment")]
 pub struct Assessment {
     #[worth(weak_ref = "assessment provenance")]
     pub regulator: Option<EntityRef<Regulator>>,
@@ -132,9 +131,9 @@ pub struct Assessment {
 /// A customer's guarantee on an account, up to `cap`: an edge with an id,
 /// so it is rewired and its cap edited in place. A customer guarantees one
 /// account at most.
-#[derive(WorthSchema)]
+#[derive(worth_query_decl::WorthRelation)]
 #[worth(
-    relation = "bank.guarantees",
+    name = "bank.guarantees",
     from = Customer,
     to = Account,
     max_out = 1,
@@ -145,19 +144,19 @@ pub struct Guarantees {
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "bank.by_credit_limit", on = Account, ordered(credit_limit))]
+#[worth(name = "bank.by_credit_limit", on = Account, ordered(credit_limit))]
 pub struct ByCreditLimit;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "bank.credit_alias", on = Account, ordered(credit_limit))]
+#[worth(name = "bank.credit_alias", on = Account, ordered(credit_limit))]
 pub struct CreditAlias;
 
 #[derive(worth_query_decl::WorthGroup)]
-#[worth(group="bank.by_memo.group",groups(Allocation by (Allocation::MEMO_CODE)))]
+#[worth(name="bank.by_memo.group",groups(Allocation by (Allocation::MEMO_CODE)))]
 pub struct Memos;
 
 #[derive(worth_query_decl::WorthReduction)]
-#[worth(reduction="bank.by_memo", group=Memos,leaf(Allocation::USD_CENTS),summary=worth_query_decl::ExactSum<i64>)]
+#[worth(name="bank.by_memo", group=Memos,leaf(Allocation::USD_CENTS),summary=worth_query_decl::ExactSum<i64>)]
 pub struct ByMemo;
 
 /// No account's credit limit is negative; a refusal names the field.
@@ -193,19 +192,19 @@ pub struct AccountSummary {
 /// The accounts' dashboard: each label, balance and the credit derived
 /// from it.
 #[derive(WorthQuery)]
-#[worth(query = "bank.dashboard", from = Account, public, order_by(label),
+#[worth(name = "bank.dashboard", from = Account, public, order_by(label),
         select(label, balance, available_credit), limit = 20)]
 pub struct Dashboard;
 
 /// Every account by label, and nothing else of it.
 #[derive(WorthQuery)]
-#[worth(query = "bank.accounts", from = Account, public, order_by(label), select(label))]
+#[worth(name = "bank.accounts", from = Account, public, order_by(label), select(label))]
 pub struct Accounts;
 
 /// A teller opens, edits and closes anything at the bank.
 #[derive(WorthAction)]
 #[worth(
-    action = "bank.teller",
+    name = "bank.teller",
     writes(
         Customer,
         ClearingHub,
@@ -220,7 +219,7 @@ pub struct Accounts;
 pub struct Teller {}
 
 #[derive(WorthAction)]
-#[worth(action = "bank.reserve", writes(Allocation), effect = external)]
+#[worth(name = "bank.reserve", writes(Allocation), effect = external)]
 pub struct Reserve {}
 
 const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
@@ -229,14 +228,14 @@ const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLea
     distinct_from_authors: true,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.price")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.price")]
 pub struct Price {
     cents: i64,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "bank.price_of", case = Price, required, evaluation = fresh, reads(Allocation::USD_CENTS))]
+#[derive(worth_query_decl::WorthApprovalCase)]
+#[worth(name = "bank.price_of", subject = Allocation, output = Price, reads(Allocation::USD_CENTS))]
 pub struct PriceOf;
 
 pub fn pricing<P>(builder: worth_query_host::HomeBuilder<P>) -> worth_query_host::HomeBuilder<P>
@@ -269,31 +268,31 @@ where
 }
 
 #[derive(WorthAction, Clone, Copy)]
-#[worth(action = "bank.reprice", writes(Allocation::USD_CENTS), quorum = REVIEW, approves = PriceOf)]
+#[worth(name = "bank.reprice", writes(Allocation::USD_CENTS), quorum = REVIEW, approves = PriceOf)]
 pub struct Reprice {
     pub cents: i64,
 }
 
 /// Renames an account and annotates it, and writes nothing else.
 #[derive(WorthAction)]
-#[worth(action = "bank.relabel", writes(Account::LABEL, Account::NOTE))]
+#[worth(name = "bank.relabel", writes(Account::LABEL, Account::NOTE))]
 pub struct Relabel {}
 
 /// A draw against a guarantee edits only the balance and the edge's cap.
 #[derive(WorthAction)]
-#[worth(action = "bank.draw", writes(Account::BALANCE, Guarantees::CAP))]
+#[worth(name = "bank.draw", writes(Account::BALANCE, Guarantees::CAP))]
 pub struct Draw {}
 
 /// An account's headroom, memoized over its balance and credit limit
 /// alone: an edit of any other field never moves it.
-#[derive(WorthProducer)]
-#[worth(producer = "bank.headroom", evaluation = fresh, question = EntityRef<Account>, output = i64, memo(Account::BALANCE, Account::CREDIT_LIMIT), reads(Account::{BALANCE, CREDIT_LIMIT}))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "bank.headroom", question = EntityRef<Account>, output = i64, memo(Account::BALANCE, Account::CREDIT_LIMIT), reads(Account::{BALANCE, CREDIT_LIMIT}))]
 pub struct Headroom;
 
 /// The same headroom with no field footprint: any edit of an account it
 /// reads moves it.
-#[derive(WorthProducer)]
-#[worth(producer = "bank.headroom_any", evaluation = fresh, question = EntityRef<Account>, output = i64, reads(Account::{BALANCE, CREDIT_LIMIT, LABEL}))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "bank.headroom_any", question = EntityRef<Account>, output = i64, reads(Account::{BALANCE, CREDIT_LIMIT, LABEL}))]
 pub struct HeadroomAnyField;
 
 /// An account's headroom as its reader is disclosed it, one field at a time.
@@ -307,19 +306,17 @@ fn headroom<P: Declares<worth_query_decl::Entity, Account>, W>(
 }
 
 /// Which read beyond a headroom's fields is tried.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "bank.beyond")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "bank.beyond")]
 #[repr(u8)]
 pub enum Beyond {
     Label(EntityRef<Account>) = 1,
     Whole(EntityRef<Account>) = 2,
 }
 
-impl worth_query_decl::WorthQuestion for Beyond {}
-
 /// Reads what the same footprint does not hold.
-#[derive(WorthProducer)]
-#[worth(producer = "bank.overreach", evaluation = fresh, question = Beyond, output = i64, memo(Account::BALANCE, Account::CREDIT_LIMIT), reads(Account::{BALANCE, CREDIT_LIMIT}))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "bank.overreach", question = Beyond, output = i64, memo(Account::BALANCE, Account::CREDIT_LIMIT), reads(Account::{BALANCE, CREDIT_LIMIT}))]
 pub struct Overreach;
 
 worth_program! {
@@ -333,7 +330,7 @@ worth_program! {
     queries: [Dashboard, Accounts],
     rules: [CreditFloor],
     actions: [Teller, Relabel, Draw, Reprice, Reserve],
-    producers: [Headroom, HeadroomAnyField, Overreach],
+    recipes: [Headroom, HeadroomAnyField, Overreach],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -353,132 +350,7 @@ pub const TELLER: &[Ability] = &[
 /// A clerk reads accounts but never their sensitive fields.
 pub const CLERK: &[Ability] = &[Ability::Read];
 
-pub fn home() -> Home<Bank> {
-    let config = HomeConfig::new(HOME, clock(), worth_query_host::CursorKey::new([7; 32]))
-        .birth_key(crate::suite::fixture::paired_key());
-    pricing(Home::<Bank>::builder(
-        RamMedia::new(&RamDisk::new()),
-        config,
-    ))
-    .open()
-    .expect("the bank home opens")
-    .0
-}
-
-/// Registers `name` holding `rights` on every partition and on `main`.
-pub fn member(home: &Home<Bank>, name: &str, rights: &[Ability]) -> Session<Bank> {
-    let who: EntityId = (home.governance())
-        .register_principal(name.as_bytes())
-        .unwrap();
-    for scope in [NORTH, SOUTH, HUB] {
-        let label = format!("{name}@{}", scope.get());
-        grant(home, (&label, who), rights, GrantTarget::Scope(scope));
-    }
-    let main = GrantTarget::Branch(MAIN);
-    grant(home, (&format!("{name}@main"), who), rights, main);
-    home.session(who).unwrap()
-}
-
-pub fn account(owner: EntityRef<Customer>, hub: EntityRef<ClearingHub>, label: &str) -> Account {
-    Account {
-        owner,
-        clearing_hub: hub,
-        label: text(label),
-        region: text("north"),
-        balance: Counter::new(100),
-        credit_limit: 500,
-        tags: BTreeSet::from([text("retail")]),
-        signers: BTreeSet::from([owner]),
-        tax_id: text("TX-1"),
-        ssn: None,
-        pin: None,
-        collateral: None,
-        note: None,
-        rate: decimal("0.05"),
-        available_credit: 0,
-        fee: FormulaField::new(r#"=decimal("0")"#),
-    }
-}
-
-pub fn decimal(text: &str) -> Decimal {
-    text.parse().expect("a decimal literal")
-}
-
-/// One bank's opening rows: a customer and their account in `scope`,
-/// settling through `hub`.
-pub struct Opened {
-    pub customer: EntityRef<Customer>,
-    pub account: EntityRef<Account>,
-}
-
-/// The clearing hub, opened in its own partition.
-pub fn open_hub(teller: &Session<Bank>) -> EntityRef<ClearingHub> {
-    act::<Teller, _>(teller, |w| {
-        w.in_scope(HUB);
-        w.insert(ClearingHub { code: text("CHX") })
-    })
-    .unwrap()
-}
-
-/// A customer and their account, both in partition `scope`.
-pub fn open_account(
-    teller: &Session<Bank>,
-    scope: ScopeKey,
-    hub: EntityRef<ClearingHub>,
-    label: &str,
-) -> Opened {
-    act::<Teller, _>(teller, |w| {
-        w.in_scope(scope);
-        let customer = w.insert(Customer { name: text(label) })?;
-        let account = w.insert(account(customer, hub, label))?;
-        Ok(Opened { customer, account })
-    })
-    .unwrap()
-}
-
-/// Runs action `A` once as the session's own principal and commits it.
-pub fn act<A: WorthAction<Basis = worth_query_decl::Latest>, R>(
-    session: &Session<Bank>,
-    write: impl FnMut(&mut Draft<'_, Bank, A>) -> Result<R, Error>,
-) -> Result<R, Error>
-where
-    Bank: Declares<Action, A>,
-{
-    (session.act::<A, _>(Run::Fresh, session.principal(), None, write))
-        .and_then(Acted::executed)
-        .map(|(answer, _)| answer)
-}
-
-/// Writes `theirs` as a teller on a fork of `main` and then `ours` on
-/// `main`, and leaves the session on `main` with the fork's review.
-pub fn diverge(
-    teller: &Session<Bank>,
-    theirs: impl FnMut(&mut Draft<'_, Bank, Teller>) -> Result<(), Error>,
-    ours: impl FnMut(&mut Draft<'_, Bank, Teller>) -> Result<(), Error>,
-) -> (BranchId, MergeReview<Bank>) {
-    let fork = teller.branches().create("fork").unwrap();
-    teller.branches().switch(fork).unwrap();
-    act::<Teller, _>(teller, theirs).unwrap();
-    teller.branches().switch(MAIN).unwrap();
-    act::<Teller, _>(teller, ours).unwrap();
-    let review = teller.branches().review(fork);
-    (fork, review.unwrap())
-}
-
-/// Land the reviewed plan on the teller's branch.
-pub fn merge(
-    teller: &Session<Bank>,
-    fork: BranchId,
-    review: Option<&worth_query_host::MergeReview<Bank>>,
-) {
-    let branches = teller.branches();
-    let review = review
-        .cloned()
-        .unwrap_or_else(|| branches.review(fork).unwrap());
-    assert_eq!(review.source().unwrap(), fork);
-    branches
-        .ref_transaction()
-        .unwrap()
-        .land(review, None)
-        .unwrap();
-}
+mod sessions;
+pub use sessions::{
+    account, act, decimal, diverge, home, member, merge, open_account, open_hub, Opened,
+};

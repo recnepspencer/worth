@@ -7,30 +7,31 @@ use std::collections::BTreeSet;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, LinkChange, ProgramDecl, RebacPolicy,
     RuleChanges, RuleDecl, ScopeKey, Violation, Watch, WorthAction, WorthEntity, WorthRule,
-    WorthSchema,
 };
-use worth_query_host::{Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, MAIN};
+use worth_query_host::{
+    Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
+};
 
 use super::fixture::{config, grant, principal, refused_by, Doc, FiledIn, Folder, OWNER, SCOPE};
 
-#[derive(WorthSchema)]
-#[worth(entity = "board.board")]
+#[derive(WorthEntity)]
+#[worth(name = "board.board")]
 pub struct Board {
     pub limit: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "board.pin")]
+#[derive(WorthEntity)]
+#[worth(name = "board.pin")]
 pub struct Pin {
     pub size: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "board.posted", from = Pin, to = Board, on_delete = detach, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "board.posted", from = Pin, to = Board, on_delete = detach, cross_context)]
 pub struct Posted;
 
 #[derive(WorthAction)]
-#[worth(action = "board.edit", writes(Board, Pin, Posted, Doc))]
+#[worth(name = "board.edit", writes(Board, Pin, Posted, Doc))]
 pub struct Edit {}
 
 const RULE: &str = "board.fits";
@@ -182,10 +183,12 @@ type Draft<'a> = worth_query_host::Draft<'a, Boards, Edit>;
 
 fn edit<R>(
     session: &Writer,
-    write: impl FnMut(&mut Draft<'_>) -> Result<R, Error>,
+    mut write: impl FnMut(&mut Draft<'_>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(value, _)| value)
 }

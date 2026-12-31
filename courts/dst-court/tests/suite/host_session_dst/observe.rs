@@ -17,10 +17,9 @@
 use crate::suite::one_job;
 use std::collections::BTreeMap;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Disclosed, EntityId, EntityRef};
 use worth_query_host::{
-    ChangeKind, Disclosed, DisclosedEntity, DisclosureFingerprint, EntityId, Error, Frame,
-    RowChange,
+    ChangeKind, DisclosedEntity, DisclosureFingerprint, Error, Frame, RowChange, SnapshotRead,
 };
 
 use super::ops::Op;
@@ -280,7 +279,7 @@ fn settled(world: &World, doc: EntityRef<Doc>) -> Result<(), String> {
     let row = snapshot.view(doc).map_err(e)?;
     let cost = (row.cost.present())
         .ok_or_else(|| format!("{doc:?} withholds its cost from the editor"))?;
-    let produced = snapshot.produced::<Weight>(doc).map_err(e)?;
+    let produced = snapshot.output::<Weight>(doc).map_err(e)?;
     match produced == Some(weight(row.size, cost)) {
         true => Ok(()),
         false => Err(format!(
@@ -303,7 +302,7 @@ fn read_only_surfaces(
         .refresh(&world.alice)
         .map_err(|error| error.to_string())?;
     world.home.reconciliation_status().map_err(e)?;
-    world.home.effects().effect_posture().map_err(e)?;
+    world.home.effect_posture().map_err(e)?;
     world
         .home
         .governance()

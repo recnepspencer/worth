@@ -8,9 +8,9 @@ use worth_http::{
     ConnectionId, DescribableCodec, HttpLimits, JsonPage, QueryCodec, Reactor, WorthBin,
     WorthFrame, WorthHttpRouter, WorthHttpServer,
 };
+use worth_query_decl::{Ability, EntityId, Rights, ScopeKey};
 use worth_query_host::{
-    Ability, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, Pace, PrincipalId, RamDisk,
-    RamMedia, Rights, Run, ScopeKey, MAIN,
+    CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, Pace, RamDisk, RamMedia, Run, MAIN,
 };
 use worth_sso::*;
 
@@ -36,15 +36,14 @@ pub struct World {
     pub server: WorthHttpServer<Bank>,
     pub idp: Idp,
     home: Home<Bank>,
-    clerk: PrincipalId,
+    clerk: EntityId,
     account: EntityRef<Account>,
 }
 
 /// Registers the principal `key` in the bank home, able to read and
 /// write its rows; `n` names its grants.
-fn member(home: &Home<Bank>, key: &[u8], n: u8) -> Test<PrincipalId> {
-    let g = home.governance();
-    let who = g.register_principal(key)?;
+fn member(home: &Home<Bank>, key: &[u8], n: u8) -> Test<EntityId> {
+    let who = home.govern(|tx| tx.set_principal(key, true))?.0;
     for (label, rights, target) in [
         (
             b"enter",
@@ -57,8 +56,8 @@ fn member(home: &Home<Bank>, key: &[u8], n: u8) -> Test<PrincipalId> {
             GrantTarget::Scope(SCOPE),
         ),
     ] {
-        let id = g.grant_id(&[&label[..], &[n]].concat());
-        g.grant(&Grant::allow(id, who, Rights::of(&rights), target))?;
+        let id = worth_query_host::grant_named(&[&label[..], &[n]].concat());
+        home.govern(|tx| tx.grant(&Grant::allow(id, who, Rights::of(&rights), target)))?;
     }
     Ok(who)
 }
@@ -81,7 +80,7 @@ impl World {
         member(&home, &subject(TELLER).principal_key(), TELLER)?;
         let account = home
             .session(clerk)?
-            .act::<Update, _>(Run::Fresh, clerk, None, |d| {
+            .act(Run::fresh(clerk, Update {}), |d, _| {
                 d.in_scope(SCOPE);
                 let owner = d.insert(Customer { number: 1 })?;
                 d.insert(Account {
@@ -111,7 +110,7 @@ impl World {
     pub fn set_balance(&self, balance: i64) -> Test {
         self.home
             .session(self.clerk)?
-            .act::<Update, _>(Run::Fresh, self.clerk, None, |d| {
+            .act(Run::fresh(self.clerk, Update {}), |d, _| {
                 d.set(self.account, Account::BALANCE, balance)
             })?
             .executed()?;

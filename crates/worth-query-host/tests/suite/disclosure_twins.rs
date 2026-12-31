@@ -2,7 +2,8 @@
 //! not exist, and fields the reader may not see are withheld; the rows a
 //! snapshot counts as disclosed never move with rows it may not see.
 
-use worth_query_host::{Acted, Disclosed, Error, Run};
+use worth_query_decl::Disclosed;
+use worth_query_host::{Acted, Error, Run, SnapshotRead};
 
 use super::fixture::{
     editor_home, entrant, part, principal, text, Edit, Part, PartsAtX, PartsByName, Vault,
@@ -13,7 +14,7 @@ use super::fixture::{
 fn sensitive_fields_are_withheld_from_a_plain_reader() {
     let (home, editor) = editor_home();
     let (bracket, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("bracket", 3, 4))
         })
         .and_then(Acted::executed)
@@ -32,19 +33,21 @@ fn sensitive_fields_are_withheld_from_a_plain_reader() {
 fn an_ungranted_reader_cannot_tell_a_hidden_row_from_an_absent_one() {
     let (home, editor) = editor_home();
     let (bracket, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("bracket", 3, 4))
         })
         .and_then(Acted::executed)
         .unwrap();
     let (gone, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("gone", 1, 1))
         })
         .and_then(Acted::executed)
         .unwrap();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(gone))
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
+            w.delete(gone)
+        })
         .and_then(Acted::executed)
         .unwrap();
     let stranger = home.session(entrant(&home, "stranger")).unwrap();
@@ -60,7 +63,7 @@ fn an_ungranted_reader_cannot_tell_a_hidden_row_from_an_absent_one() {
     assert!(!stranger.pin().unwrap().exists(bracket).unwrap());
     assert!(!stranger.pin().unwrap().exists(gone).unwrap());
     let write = stranger
-        .act::<Edit, _>(Run::Fresh, stranger.principal(), None, |w| {
+        .act(Run::fresh(stranger.principal(), Edit {}), |w, _| {
             w.set(bracket, Part::X, 9)
         })
         .and_then(Acted::executed)
@@ -78,7 +81,7 @@ fn an_absent_field_and_a_withheld_one_answer_apart() {
         drawing,
     };
     let (empty, _) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(vault(None))
         })
         .and_then(Acted::executed)
@@ -99,7 +102,7 @@ fn an_absent_field_and_a_withheld_one_answer_apart() {
 fn rows_disclosed_with(hidden: usize) -> u64 {
     let (home, editor) = editor_home();
     editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
             w.insert(part("bracket", 3, 4))?;
             w.insert(part("brace", 5, 1))?;
             for at in 0..hidden {
@@ -143,7 +146,7 @@ fn supplier_displays_have_equal_wakes_frames_and_boundaries() {
         .unwrap();
         install(&mut d);
         if hidden {
-            s.act::<Edit, _>(Run::Fresh, s.principal(), None, |w| {
+            s.act(Run::fresh(s.principal(), Edit {}), |w, _| {
                 w.in_scope(EDITED_ELSEWHERE[0])
                     .insert(part("private", 1, 1))
             })
@@ -161,7 +164,8 @@ fn supplier_displays_have_equal_wakes_frames_and_boundaries() {
 #[test]
 fn a_withheld_piece_has_uniform_standing_and_gate_answer() {
     use super::fixture::{datums::*, grant, seeded, OWNER};
-    use worth_query_host::{GrantTarget, RamDisk, ScopeKey, MAIN};
+    use worth_query_decl::ScopeKey;
+    use worth_query_host::{GrantTarget, RamDisk, MAIN};
 
     let observe = |retire: bool| {
         let home = open(&RamDisk::new());

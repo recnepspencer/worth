@@ -171,12 +171,12 @@ fn an_absent_row_does_not_hide_a_withheld_rank() {
 #[test]
 fn an_absent_row_does_not_supply_a_value_nothing_produces() {
     let outcome = sealed(false, FieldPolicy::Open, |reads, _| {
-        reads.produced(ABSENT, HOST).map(drop)
+        reads.output(ABSENT, HOST).map(drop)
     });
     assert_eq!(outcome, Err(ProducerDefect::Undeclared));
     let absent = EntityId::new(MEMBER, 900, 0);
     let settled = sealed(false, FieldPolicy::Open, move |reads, _| {
-        assert!(reads.produced(absent, LATER)?.is_none());
+        assert!(reads.output(absent, LATER)?.is_none());
         Ok(())
     });
     assert_eq!(settled, Ok(()));

@@ -17,26 +17,43 @@ use std::{
         Arc,
     },
 };
-use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Acted, CursorKey, EntityId, FsMedia, Home, HomeConfig, Run, RunKey, Session,
-};
+use worth_query_decl::{EntityId, EntityRef};
+use worth_query_host::{Acted, CursorKey, FsMedia, Home, HomeConfig, Run, RunKey, Session};
 use worth_store::{
     AchievedDurability, Error, Media, MediaCounterObserver, SyncStrength, WriterLease,
 };
 
 fn reserve(session: &Session<Bank>, owner: EntityRef<Account>) -> Acted<i128> {
-    let run = Run::Keyed {
-        key: RunKey::unbounded([7; 32]),
-        request: [60; 32],
-    };
+    let run = Some(RunKey::unbounded([7; 32]).with_request([60; 32]));
     session
-        .act::<Reserve, _>(run, owner.id(), None, |w| {
-            assert_eq!(w.reduced::<ByPocket>(&Pockets::of(owner, (7,)))?.1, 100);
-            w.insert(allocation(owner, 7, -60))?;
-            w.send_effect(intent(60))?;
-            Ok(w.reduced::<ByPocket>(&Pockets::of(owner, (7,)))?.1)
-        })
+        .act(
+            {
+                let request = Run::fresh(owner, Reserve {});
+                match run {
+                    Some(key) => request.with_request_key(key),
+                    None => request,
+                }
+            },
+            |w, _| {
+                assert_eq!(
+                    w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(
+                        owner,
+                        (7,)
+                    ))?
+                    .sum(),
+                    100
+                );
+                w.insert(allocation(owner, 7, -60))?;
+                w.send_effect(intent(60))?;
+                Ok(
+                    w.staged_total::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(
+                        owner,
+                        (7,),
+                    ))?
+                    .sum(),
+                )
+            },
+        )
         .unwrap()
 }
 
@@ -105,7 +122,7 @@ fn retry_after_wal_uncertainty_recovers_one_hold_and_one_effect() {
             let expected = if cut == "before" { (1, 100) } else { (2, 40) };
             assert_eq!(pair(&teller.pin().unwrap(), owner, 7), expected);
             assert_eq!(
-                home.effects().due_effects(8).unwrap().len(),
+                home.due_effects(8).unwrap().len(),
                 usize::from(cut == "after")
             );
             match (cut, reserve(&teller, owner)) {
@@ -116,7 +133,7 @@ fn retry_after_wal_uncertainty_recovers_one_hold_and_one_effect() {
             let Acted::Replayed { effects, .. } = reserve(&teller, owner) else {
                 panic!("missing receipt")
             };
-            let due = home.effects().due_effects(8).unwrap();
+            let due = home.due_effects(8).unwrap();
             assert_eq!(due.len(), 1);
             assert_eq!(effects.len(), 1);
             assert_eq!(effects[0].id(), due[0].id());

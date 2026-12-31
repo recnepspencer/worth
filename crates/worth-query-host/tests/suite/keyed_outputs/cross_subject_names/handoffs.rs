@@ -3,12 +3,12 @@
 //! and with every authored link the draft or main gave it.
 use super::*;
 use worth_query_decl::{Action, Declares, Entity, Query, Relation};
-use worth_query_host::{Draft, PinnedSnapshot};
+use worth_query_host::{Draft, PinnedSnapshot, SnapshotRead};
 
 mod every_case;
 
-#[derive(WorthSchema)]
-#[worth(entity = "storage.bay", disclosed_with = Warehouse)]
+#[derive(WorthEntity)]
+#[worth(name = "storage.bay", disclosed_with = Warehouse)]
 pub struct Bay {
     pub warehouse: EntityRef<Warehouse>,
     pub height: u64,
@@ -16,51 +16,51 @@ pub struct Bay {
     pub crates: BoundedString<16>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "storage.stands", from = Bay, to = Crate)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "storage.stands", from = Bay, to = Crate)]
 pub struct Stands;
 
 /// Unlike a tag, it forbids its parcel to leave.
-#[derive(WorthSchema)]
-#[worth(relation = "storage.pins_parcel", from = Warehouse, to = Parcel)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "storage.pins_parcel", from = Warehouse, to = Parcel)]
 pub struct PinsParcel;
 
 /// Forbids the parcel below to leave from under this one.
-#[derive(WorthSchema)]
-#[worth(relation = "storage.rests_on", from = Parcel, to = Parcel)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "storage.rests_on", from = Parcel, to = Parcel)]
 pub struct RestsOn;
 
 /// A bond is a row of its own, which no producer may erase.
-#[derive(WorthSchema)]
-#[worth(relation = "storage.bonded", from = Parcel, to = Parcel, identifiable)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "storage.bonded", from = Parcel, to = Parcel, identifiable)]
 pub struct Bonded {
     pub strength: u64,
 }
 
 /// A bond whose parcels may leave it.
-#[derive(WorthSchema)]
-#[worth(relation = "storage.paired", from = Parcel, to = Parcel, on_delete = detach, identifiable)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "storage.paired", from = Parcel, to = Parcel, on_delete = detach, identifiable)]
 pub struct Paired {
     pub strength: u64,
 }
 
 /// A bay holds its crate a wave after it asks for one.
 #[derive(WorthProducer)]
-#[worth(producer = "storage.lift", subject = Bay, output = u64, emits(Crate, Stands), reads(Bay::CRATES))]
+#[worth(name = "storage.lift", subject = Bay, output = u64, emits(Crate, Stands), reads(Bay::CRATES))]
 pub struct Lift;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.shelve", subject = Bay, output = u64, emits(Parcel), reads(Bay::{HEIGHT, PARCELS}, Crate::KEY), outgoing(Stands))]
+#[worth(name = "storage.shelve", subject = Bay, output = u64, emits(Parcel), reads(Bay::{HEIGHT, PARCELS}, Crate::KEY), outgoing(Stands))]
 pub struct Shelve;
 
 /// [`Shelve`], one height after another.
 #[derive(WorthProducer)]
-#[worth(producer = "storage.climb", subject = Bay, output = u64, emits(Parcel), rank = Bay::HEIGHT, owner = Bay::WAREHOUSE, reads(Bay::{HEIGHT, PARCELS}))]
+#[worth(name = "storage.climb", subject = Bay, output = u64, emits(Parcel), rank = Bay::HEIGHT, owner = Bay::WAREHOUSE, reads(Bay::{HEIGHT, PARCELS}))]
 pub struct Climb;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "storage.stock",
+    name = "storage.stock",
     writes(Warehouse, Bay, TagsParcel, PinsParcel, RestsOn, Bonded, Paired)
 )]
 pub struct Stock {}
@@ -110,7 +110,7 @@ impl Depot for Waves {
     fn open() -> Home<Self> {
         Home::<Self>::builder(RamMedia::new(&RamDisk::new()), config())
             .produce_rows::<Lift>(|r, id, rows| {
-                let key = r.field(id, Bay::CRATES)?;
+                let key = r.read_field(id, Bay::CRATES)?;
                 if !key.as_str().is_empty() {
                     let slot = rows.put(PlanKey::word("crate"), NewCrate { key })?;
                     rows.link::<Stands>(id.into(), slot.into())?;
@@ -119,10 +119,10 @@ impl Depot for Waves {
             })
             .produce_rows::<Shelve>(|r, id, rows| {
                 let crated = !r.outgoing::<Stands>(id)?.is_empty();
-                let plan = r.field(id, Bay::PARCELS)?;
+                let plan = r.read_field(id, Bay::PARCELS)?;
                 Ok(stow(
                     rows,
-                    r.field(id, Bay::HEIGHT)?,
+                    r.read_field(id, Bay::HEIGHT)?,
                     plan.as_str(),
                     crated,
                 )?)
@@ -140,8 +140,13 @@ impl Depot for Heights {
                 worth_query_decl::Footprint::Keys(vec![rank])
             })
             .produce_rows::<Climb>(|r, id, rows| {
-                let plan = r.field(id, Bay::PARCELS)?;
-                Ok(stow(rows, r.field(id, Bay::HEIGHT)?, plan.as_str(), false)?)
+                let plan = r.read_field(id, Bay::PARCELS)?;
+                Ok(stow(
+                    rows,
+                    r.read_field(id, Bay::HEIGHT)?,
+                    plan.as_str(),
+                    false,
+                )?)
             })
             .open()
             .unwrap()
@@ -177,7 +182,7 @@ impl<P: Depot> Site<P> {
         let who = principal(&home, "keeper", OWNER);
         let s = home.session(who).unwrap();
         let (warehouse, bays) = s
-            .act::<Stock, _>(Run::Fresh, who, None, |d| {
+            .act(Run::fresh(who, Stock {}), |d, _| {
                 let warehouse = d.insert(Warehouse { revision: 0 })?;
                 let mut bay = |height: u64, plan| {
                     d.insert(Bay {
@@ -223,7 +228,7 @@ impl<P: Depot> Site<P> {
     /// Takes every step in one commit.
     fn commit(&self, steps: &[Step]) -> Result<(), Error> {
         self.s
-            .act::<Stock, _>(Run::Fresh, self.s.principal(), None, |d| {
+            .act(Run::fresh(self.s.principal(), Stock {}), |d, _| {
                 steps.iter().try_for_each(|&step| self.write(d, step))
             })
             .and_then(Acted::executed)
@@ -264,7 +269,7 @@ impl<P: Depot> Site<P> {
             let gesture = self.s.begin_gesture().unwrap();
             for &step in steps {
                 gesture
-                    .act::<Stock, _>(Run::Fresh, gesture.principal(), None, |d| {
+                    .act(Run::fresh(gesture.principal(), Stock {}), |d, _| {
                         self.write(d, step)
                     })
                     .and_then(Acted::executed)

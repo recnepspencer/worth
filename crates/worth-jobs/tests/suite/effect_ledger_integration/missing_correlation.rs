@@ -9,9 +9,10 @@ use worth_jobs::{
     WebhookAdmission, WebhookConfig, WebhookReply, WorthWebhookIngress,
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, InlineBytes, RebacPolicy, WorthRecord,
+    worth_program, BoundedString, BranchAuthorization, InlineBytes, RebacPolicy, Timestamp, Value,
+    WorthRecord,
 };
-use worth_query_host::{DriverOutcome, Home, HomeId, RamMedia, Timestamp, Value};
+use worth_query_host::{DriverOutcome, Home, HomeId, RamMedia};
 
 use super::{emit_ack, emit_notice, signing_key};
 use crate::suite::webhook_world::{
@@ -20,7 +21,7 @@ use crate::suite::webhook_world::{
 
 /// `WebhookInbox` as stored before it said what a reply answers.
 #[derive(Clone, Debug, WorthRecord)]
-#[worth(record = "worth.jobs.webhook_inbox", key(inbox))]
+#[worth(name = "worth.jobs.webhook_inbox", key(inbox))]
 struct EntryWithoutReply {
     inbox: InlineBytes<32>,
     provider: BoundedString<64>,
@@ -86,7 +87,7 @@ fn an_admitted_reply_stored_without_its_correlation_is_refused_never_acknowledge
     a.home.close()?;
     drop(a.home);
     let (old, _) = Home::<ShopWithoutReply>::open(RamMedia::new(&disk), config(id, &clock))?;
-    let bytes = worth_value::InlineBytes::try_new(key.to_bytes().to_vec())?;
+    let bytes = worth_value::RawBytes::try_new(key.to_bytes().to_vec())?;
     old.govern(|g| {
         let entry = g
             .record::<EntryWithoutReply>(&[Value::Bytes(bytes.clone())])?

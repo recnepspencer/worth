@@ -32,6 +32,7 @@ Rust witnesses:
   crates/worth-query-host/tests/suite/keyed_outputs/withdrawn_targets.rs::renewal_preserves_the_holder_but_requires_an_explicit_new_request
   crates/worth-query-host/tests/suite/keyed_outputs/cyclic_references.rs::identity_cycle_accepts_only_identity_edges
   crates/worth-query-host/tests/suite/bank_world/linked_ledger.rs::linked_ledger_survives_a_subject_transfer_and_refuses_cold_competition
+  crates/worth-query-host/tests/suite/bank_world/linked_ledger/competing_claims.rs::disclosure_twins_foreign_keys_are_absent
 -/
 import Std
 namespace ReferenceCohort

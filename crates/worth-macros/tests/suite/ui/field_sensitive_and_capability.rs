@@ -1,11 +1,11 @@
 #[derive(Clone, Copy, worth_macros::WorthAbilities)]
-#[worth(abilities = "acme.abilities")]
+#[worth(name = "acme.abilities")]
 pub enum Acme {
     SeeSalary,
 }
 
-#[derive(worth_macros::WorthSchema)]
-#[worth(entity = "acme.employee")]
+#[derive(worth_macros::WorthEntity)]
+#[worth(name = "acme.employee")]
 pub struct Employee {
     #[worth(sensitive, capability = Acme::SeeSalary)]
     pub salary: u64,

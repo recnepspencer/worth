@@ -1,4 +1,4 @@
-error: a check is stored evidence: add `subject = Entity`
+error: a check is stored evidence: derive WorthProducer with `subject = Entity`
   --> tests/suite/ui/check_without_subject.rs:18:12
    |
 18 | pub struct Hold;

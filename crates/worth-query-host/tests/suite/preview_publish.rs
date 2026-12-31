@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthProducer, WorthSchema,
+    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
     Acted, CursorKey, DirectoryMode, Error, Home, HomeConfig, ManualClock, PreparedPreview,
@@ -17,18 +17,18 @@ use worth_query_host::{
 
 use super::fixture::{clock, principal, EDITOR, HOME};
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad.preview.part")]
+#[derive(WorthEntity)]
+#[worth(name = "cad.preview.part")]
 pub struct PreviewPart {
     pub tag: i64,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.preview.mesh", subject = PreviewPart, output = Vec<u8>, reads(PreviewPart::TAG))]
+#[worth(name = "cad.preview.mesh", subject = PreviewPart, output = Vec<u8>, reads(PreviewPart::TAG))]
 pub struct PreviewMesh;
 
 #[derive(WorthAction)]
-#[worth(action = "cad.preview.edit", writes(PreviewPart))]
+#[worth(name = "cad.preview.edit", writes(PreviewPart))]
 pub struct PreviewEdit {}
 
 worth_program! {
@@ -73,7 +73,7 @@ fn open_with(
     let (home, _) = Home::builder(media, config)
         .produce::<PreviewMesh>(move |reads, part| {
             calls.fetch_add(1, Ordering::SeqCst);
-            let tag = reads.field(part, PreviewPart::TAG)?;
+            let tag = reads.read_field(part, PreviewPart::TAG)?;
             let byte = u8::try_from(tag.rem_euclid(251)).unwrap();
             Ok(vec![byte; 20 << 10])
         })
@@ -98,13 +98,11 @@ fn session_prepare_and_publish_preview_settles_once_and_persists() {
     let session = home.session(actor).unwrap();
 
     let ((part, preview_mesh), staged) = session
-        .prepare_preview::<PreviewEdit, _, _>(
-            Run::Fresh,
-            session.principal(),
-            None,
-            |draft| draft.insert(PreviewPart { tag: 17 }),
+        .prepare_preview::<_, _, _>(
+            Run::fresh(session.principal(), PreviewEdit {}),
+            |draft, _| draft.insert(PreviewPart { tag: 17 }),
             |part, snap| {
-                let mesh = snap.produced::<PreviewMesh>(*part)?.unwrap();
+                let mesh = snap.output::<PreviewMesh>(*part)?.unwrap();
                 Ok((*part, mesh))
             },
         )
@@ -131,7 +129,7 @@ fn session_prepare_and_publish_preview_settles_once_and_persists() {
 
     let snap = session.pin().unwrap();
     assert_eq!(
-        snap.produced::<PreviewMesh>(part).unwrap(),
+        snap.output::<PreviewMesh>(part).unwrap(),
         Some(vec![17; 20 << 10])
     );
     drop(snap);
@@ -142,7 +140,7 @@ fn session_prepare_and_publish_preview_settles_once_and_persists() {
     let reopened = open_ram(&disk, calls);
     let snap = reopened.session(actor).unwrap().pin().unwrap();
     assert_eq!(
-        snap.produced::<PreviewMesh>(part).unwrap(),
+        snap.output::<PreviewMesh>(part).unwrap(),
         Some(vec![17; 20 << 10])
     );
 }
@@ -157,7 +155,7 @@ fn session_publish_preview_refuses_stale_head_and_revoked_authority() {
 
     let admin_sess = home.session(admin).unwrap();
     let (seed, _) = admin_sess
-        .act::<PreviewEdit, _>(Run::Fresh, admin, None, |draft| {
+        .act(Run::fresh(admin, PreviewEdit {}), |draft, _| {
             draft.insert(PreviewPart { tag: 1 })
         })
         .and_then(Acted::executed)
@@ -166,18 +164,16 @@ fn session_publish_preview_refuses_stale_head_and_revoked_authority() {
 
     // Case 1: concurrent head move refuses without re-settling.
     let (_, staged_head) = admin_sess
-        .prepare_preview::<PreviewEdit, _, _>(
-            Run::Fresh,
-            admin,
-            None,
-            |draft| draft.set(seed, PreviewPart::TAG, 2),
+        .prepare_preview::<_, _, _>(
+            Run::fresh(admin, PreviewEdit {}),
+            |draft, _| draft.set(seed, PreviewPart::TAG, 2),
             |_, _| Ok(()),
         )
         .and_then(PreparedPreview::settled)
         .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     admin_sess
-        .act::<PreviewEdit, _>(Run::Fresh, admin, None, |draft| {
+        .act(Run::fresh(admin, PreviewEdit {}), |draft, _| {
             draft.set(seed, PreviewPart::TAG, 3)
         })
         .unwrap();
@@ -193,11 +189,9 @@ fn session_publish_preview_refuses_stale_head_and_revoked_authority() {
     // Case 2: actor deactivated before publish refuses without re-settling.
     let user = home.session(actor).unwrap();
     let (_, staged_auth) = user
-        .prepare_preview::<PreviewEdit, _, _>(
-            Run::Fresh,
-            actor,
-            None,
-            |draft| draft.set(seed, PreviewPart::TAG, 4),
+        .prepare_preview::<_, _, _>(
+            Run::fresh(actor, PreviewEdit {}),
+            |draft, _| draft.set(seed, PreviewPart::TAG, 4),
             |_, _| Ok(()),
         )
         .and_then(PreparedPreview::settled)
@@ -217,10 +211,13 @@ fn session_publish_preview_refuses_stale_head_and_revoked_authority() {
 #[test]
 fn wal_durable_home_commits_persist_and_fence_tail_for_read_only_snapshots() {
     let dir = scratch_dir("wal-durable-host");
-    let config = host_config().tail_fence(TailFence::WalDurable);
+    let config = host_config().storage(worth_query_host::StoragePolicy {
+        tail_fence: TailFence::WalDurable,
+        ..Default::default()
+    });
     let (home, _) = Home::<PreviewCad>::directory(&dir, DirectoryMode::CreateOnly, config.clone())
         .produce::<PreviewMesh>(|reads, part| {
-            let tag = reads.field(part, PreviewPart::TAG)?;
+            let tag = reads.read_field(part, PreviewPart::TAG)?;
             Ok(vec![u8::try_from(tag).unwrap(); 64])
         })
         .open()
@@ -229,7 +226,7 @@ fn wal_durable_home_commits_persist_and_fence_tail_for_read_only_snapshots() {
     let actor = principal(&home, "editor", EDITOR);
     let sess = home.session(actor).unwrap();
     let (part, _) = sess
-        .act::<PreviewEdit, _>(Run::Fresh, actor, None, |draft| {
+        .act(Run::fresh(actor, PreviewEdit {}), |draft, _| {
             draft.insert(PreviewPart { tag: 42 })
         })
         .and_then(Acted::executed)
@@ -241,7 +238,7 @@ fn wal_durable_home_commits_persist_and_fence_tail_for_read_only_snapshots() {
 
     let ro = Home::<PreviewCad>::directory(&dir, DirectoryMode::ExistingOnly, config)
         .produce::<PreviewMesh>(|reads, part| {
-            let tag = reads.field(part, PreviewPart::TAG)?;
+            let tag = reads.read_field(part, PreviewPart::TAG)?;
             Ok(vec![u8::try_from(tag).unwrap(); 64])
         })
         .open_read_only()

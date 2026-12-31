@@ -1,12 +1,11 @@
 //! Inspect a Workshop order before landing, including its settled line total.
 
 use std::sync::Arc;
-use worth_query_decl::{BoundedString, Principal};
+use worth_query_decl::{Ability, BoundedString, Principal, Rights, Timestamp};
 use worth_query_host::{
-    Ability, Acted, AuthenticatedEvent, BranchId, CursorKey, Error, FreshAuthIssuer,
-    FreshAuthRequest, FreshAuthenticator, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, OpenReport, RamDisk, RamMedia, RefusalKind, Rights, Run, Session, Side,
-    SnapshotRead, Timestamp, MAIN,
+    Acted, AuthenticatedEvent, BranchId, CursorKey, Error, FreshAuthIssuer, FreshAuthRequest,
+    FreshAuthenticator, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, OpenReport,
+    RamDisk, RamMedia, RefusalKind, Run, Session, Side, SnapshotRead, MAIN,
 };
 use worth_workshop::{
     line_key, line_ref, line_scope, order_key, order_ref, order_scope, workshop_home, AcceptPrice,
@@ -31,8 +30,7 @@ pub(super) fn open(disk: &RamDisk) -> Test<(Home<Workshop>, OpenReport)> {
 }
 
 pub(super) fn buyer(home: &Home<Workshop>, name: &str) -> Test<Session<Workshop>> {
-    let g = home.governance();
-    let who = g.register_principal(name.as_bytes())?;
+    let who = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
     for (i, target) in [
         GrantTarget::Scope(order_scope()),
         GrantTarget::Scope(line_scope()),
@@ -50,12 +48,14 @@ pub(super) fn buyer(home: &Home<Workshop>, name: &str) -> Test<Session<Workshop>
             Ability::Fork,
             Ability::Merge,
         ]);
-        g.grant(&Grant::allow(
-            g.grant_id(format!("{name}-{i}").as_bytes()),
-            who,
-            rights,
-            target,
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(format!("{name}-{i}").as_bytes()),
+                who,
+                rights,
+                target,
+            ))
+        })?;
     }
     Ok(home.session(who)?)
 }
@@ -63,7 +63,7 @@ pub(super) fn buyer(home: &Home<Workshop>, name: &str) -> Test<Session<Workshop>
 pub(super) fn draft(actor: &Session<Workshop>) -> Test {
     let who = actor.principal();
     actor
-        .act::<DraftOrder, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, DraftOrder {}), |d, _| {
             d.in_scope(order_scope());
             let po = d.insert_keyed(
                 &order_key(1),
@@ -104,7 +104,7 @@ fn quantity(actor: &Session<Workshop>, branch: BranchId, line: u64, n: i64) -> T
     actor.branches().switch(branch)?;
     let row = line_ref(1, line);
     actor
-        .act::<DraftOrder, _>(Run::Fresh, row.id(), None, |d| {
+        .act(Run::fresh(row, DraftOrder {}), |d, _| {
             d.set(row, PoLine::QUANTITY, n)
         })
         .and_then(Acted::executed)?;
@@ -260,13 +260,14 @@ fn disclosed(hidden_conflict: bool) -> Test<(i64, i64, bool, usize)> {
     let viewer = buyer(&home, "viewer")?;
     draft(&owner)?;
     let hidden = line_ref(1, 2);
-    let g = home.governance();
-    g.grant(&Grant::deny(
-        g.grant_id(b"private"),
-        viewer.principal(),
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Entity(hidden.id()),
-    ))?;
+    home.govern(|tx| {
+        tx.grant(&Grant::deny(
+            worth_query_host::grant_named(b"private"),
+            viewer.principal(),
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Entity(hidden.id()),
+        ))
+    })?;
     let source = owner.branches().create("supplier")?;
     quantity(&owner, source, 1, 7)?;
     if hidden_conflict {
@@ -308,141 +309,4 @@ fn hidden_dispute_neither_blocks_inspection_nor_changes_disclosed_reads() -> Tes
     Ok(())
 }
 
-fn stale<T>(answer: Result<T, Error>) {
-    assert!(matches!(answer, Err(ref e) if e.kind() == RefusalKind::Stale));
-}
-
-#[test]
-fn only_the_issuing_review_actor_and_exact_heads_can_use_choices() -> Test {
-    let (home, _) = open(&RamDisk::new())?;
-    let actor = buyer(&home, "buyer")?;
-    let peer = buyer(&home, "peer")?;
-    draft(&actor)?;
-    let b = actor.branches();
-    let source = b.create("supplier")?;
-    quantity(&actor, source, 1, 7)?;
-    quantity(&actor, MAIN, 1, 4)?;
-    let review = b.review(source)?;
-    let mut res = review.clone();
-    let [field] = review.field_conflicts() else {
-        return Err("one conflict".into());
-    };
-    stale(res.choose_edge(review.conflicts().first().ok_or("missing")?, Side::Target));
-    res.choose(field, Side::Source)?;
-    let digest = res.clone().refresh()?.0.digest();
-    let mut other = b.review(source)?;
-    stale(other.choose(field, Side::Target));
-    let foreign = peer.branches();
-    stale(foreign.save_merge_review_choices(&res));
-    stale(foreign.ref_transaction()?.land(res.clone(), None));
-    let tagged = b
-        .ref_transaction()?
-        .tag(1, None, worth_query_host::RefOrigin::LandedCommit);
-    stale(tagged.land(res.clone(), None));
-    let saved = b.save_merge_review_choices(&res)?;
-    stale(saved.chosen(field));
-    let resumed = b.resume_merge_review(source)?.ok_or("missing draft")?;
-    for current in [&saved, &resumed] {
-        let [question] = current.field_conflicts() else {
-            return Err("one saved question".into());
-        };
-        assert_eq!(current.chosen(question)?, Some(Side::Source));
-        assert_eq!(current.digest(), digest);
-    }
-    assert!(foreign.resume_merge_review(source)?.is_none());
-    let changed = actor.branches().governed(
-        worth_query_host::BranchIntent {
-            payload: Some(worth_query_host::IntentDigest::new([9; 32])),
-            ..Default::default()
-        },
-        None,
-    );
-    stale(changed.resume_merge_review(source));
-    quantity(&actor, MAIN, 2, 5)?;
-    stale(res.with_candidate(|_| Ok(())));
-    stale(b.save_merge_review_choices(&res));
-    stale(b.resume_merge_review(source));
-    stale(b.ref_transaction()?.land(res.clone(), None));
-    Ok(())
-}
-
-#[test]
-fn revocation_during_inspection_withholds_the_answer() -> Test {
-    let (home, _) = open(&RamDisk::new())?;
-    let actor = buyer(&home, "buyer")?;
-    draft(&actor)?;
-    let source = actor.branches().create("supplier")?;
-    quantity(&actor, source, 1, 7)?;
-    let review = actor.branches().review(source)?;
-    let g = home.governance();
-    let result = review.with_candidate(|p| {
-        let line = p.row(line_ref(1, 1))?;
-        g.grant(&Grant::deny(
-            g.grant_id(b"withdraw"),
-            actor.principal(),
-            Rights::of(&[Ability::Read]),
-            GrantTarget::Scope(line_scope()),
-        ))?;
-        Ok(line.quantity)
-    });
-    assert!(matches!(result, Err(Error::ReleaseUnavailable)));
-    Ok(())
-}
-
-#[test]
-fn price_review_with_moving_target() -> Test {
-    use worth_query_host::LandingOutcome;
-    for reverse in [false, true] {
-        let (home, _) = open(&RamDisk::new())?;
-        let reviewer = buyer(&home, "buyer")?;
-        draft(&reviewer)?;
-        let branches = reviewer.branches();
-        let fork = branches.create("proposal")?;
-        let (target, proposal) = if reverse { (fork, MAIN) } else { (MAIN, fork) };
-        let line = line_ref(1, 1);
-        let price = |branch, cents| -> Test {
-            branches.switch(branch)?;
-            reviewer
-                .act::<DraftOrder, _>(Run::Fresh, line.id(), None, |d| {
-                    d.set(line, PoLine::UNIT_PRICE_CENTS, cents)?;
-                    d.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, cents)
-                })
-                .and_then(Acted::executed)?;
-            Ok(())
-        };
-        price(proposal, 12)?;
-        price(target, 14)?;
-        let mut review = branches.review(proposal)?;
-        let conflicts = review.field_conflicts().to_vec();
-        assert_eq!(conflicts.len(), 2);
-        for conflict in conflicts {
-            review.choose(&conflict, Side::Target)?;
-        }
-        assert_eq!(
-            review.with_candidate(|p| Ok(p.row(line)?.unit_price_cents))?,
-            14
-        );
-        price(target, 15)?;
-        let moved = reviewer.pin()?.commit();
-        let LandingOutcome::NotReady {
-            review: mut next,
-            reopened,
-        } = branches.land(review, None)?
-        else {
-            return Err("a stale review moved the target".into());
-        };
-        assert_eq!(reviewer.pin()?.commit(), moved);
-        assert_eq!(reopened.fields.len(), 2);
-        for conflict in reopened.fields {
-            assert_eq!(next.chosen(&conflict)?, None);
-            next.choose(&conflict, Side::Source)?;
-        }
-        assert!(matches!(
-            branches.land(next, None)?,
-            LandingOutcome::Landed { .. }
-        ));
-        let row = reviewer.pin()?.row(line)?;
-        assert_eq!((row.unit_price_cents, row.line_total_cents), (12, 12));
-    }
-    Ok(())
-}
+mod authority;

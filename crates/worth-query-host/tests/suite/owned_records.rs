@@ -5,34 +5,34 @@
 //! neither does not compile is the `undeclared_owned_record` fence.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, RecordAccess, WorthAction,
-    WorthRecord,
+    lowering::RecordAccess, worth_program, BoundedString, BranchAuthorization, RebacPolicy, Value,
+    WorthAction, WorthRecord,
 };
-use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, Run, Session, Value};
+use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, Run, Session};
 
 use super::fixture::{config, principal, text, EDITOR};
 
 #[derive(Debug, PartialEq, WorthRecord)]
-#[worth(record = "depot.custody", key(code), access = "owned")]
+#[worth(name = "depot.custody", key(code), access = "owned")]
 pub struct Custody {
     pub code: BoundedString<8>,
     pub holder: u64,
 }
 
 #[derive(Debug, PartialEq, WorthRecord)]
-#[worth(record = "depot.tariff", key(code), access = "branch_read")]
+#[worth(name = "depot.tariff", key(code), access = "branch_read")]
 pub struct Tariff {
     pub code: BoundedString<8>,
     pub cents: u64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "depot.hand_over", writes(Custody, Tariff))]
+#[worth(name = "depot.hand_over", writes(Custody, Tariff))]
 pub struct HandOver {}
 
 /// Reads who holds a parcel and changes nothing of it.
 #[derive(WorthAction)]
-#[worth(action = "depot.price", reads(Custody), writes(Tariff))]
+#[worth(name = "depot.price", reads(Custody), writes(Tariff))]
 pub struct Price {}
 
 worth_program! {
@@ -49,7 +49,7 @@ fn depot() -> (Home<Depot>, Session<Depot>) {
     let (home, _) = Home::<Depot>::open(RamMedia::new(&RamDisk::new()), config()).unwrap();
     let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
     session
-        .act::<HandOver, _>(Run::Fresh, session.principal(), None, |d| {
+        .act(Run::fresh(session.principal(), HandOver {}), |d, _| {
             d.put_record(Custody {
                 code: text("a"),
                 holder: 7,
@@ -91,7 +91,7 @@ fn an_action_reads_an_owned_record_it_declares_to_read_or_to_write() {
     let who = session.principal();
     let key = [Value::text("a")];
     let (held, _) = session
-        .act::<Price, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Price {}), |d, _| {
             let held = d.record::<Custody>(&key)?;
             let cents = held.as_ref().map_or(0, |c| c.holder);
             d.put_record(Tariff {
@@ -104,7 +104,9 @@ fn an_action_reads_an_owned_record_it_declares_to_read_or_to_write() {
         .unwrap();
     assert_eq!(held.map(|c| c.holder), Some(7));
     let (held, _) = session
-        .act::<HandOver, _>(Run::Fresh, who, None, |d| d.record::<Custody>(&key))
+        .act(Run::fresh(who, HandOver {}), |d, _| {
+            d.record::<Custody>(&key)
+        })
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(held.map(|c| c.holder), Some(7));

@@ -1,6 +1,7 @@
 // A hand-declared field need not be a Rust identifier.
 use super::{Customer, Page, Test};
 use worth_http::{ClientTarget, WorthHttpRouter};
+use worth_query_decl::lowering::{DisclosedField, FieldDecl, Openness, RowSlots};
 use worth_query_decl::*;
 
 const KEY: &str = "x\"\\\n]; raise Exception() #";
@@ -18,8 +19,8 @@ impl WorthRow for Label {
     }
 }
 impl WorthEntity for Label {
-    type Profile = worth_query_decl::Ordinary;
-    type Origin = worth_query_decl::Authored;
+    type Profile = worth_query_decl::lowering::Ordinary;
+    type Origin = worth_query_decl::lowering::Authored;
     const ENTITY: EntityDecl = Customer::ENTITY.fields(Self::FIELDS);
     type View = bool;
     type Openness = Openness<true>;
@@ -35,7 +36,7 @@ impl WorthEntity for Label {
 }
 
 #[derive(Default, WorthQuery)]
-#[worth(query="bank.labels",from=Label,public,limit=10)]
+#[worth(name="bank.labels",from=Label,public,limit=10)]
 struct Labels;
 
 worth_program! {

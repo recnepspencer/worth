@@ -5,7 +5,7 @@ use worth_id::{BranchId, CommitId, EntityId, Stamp};
 use worth_relational::{Advance, Move, RefOp, RootDelta};
 use worth_relational::{CommitMeta, EffectIntent, EffectPayload, Error, AUDIT_DESTINATION};
 use worth_store::VerifiedChain;
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AuditEvent {
@@ -101,7 +101,7 @@ impl AuditEffect {
         Ok(EffectIntent {
             destination: AUDIT_DESTINATION,
             operation,
-            payload: EffectPayload::Inline(InlineBytes::try_new(bytes)?),
+            payload: EffectPayload::Inline(RawBytes::try_new(bytes)?),
             max_sends: None,
         })
     }

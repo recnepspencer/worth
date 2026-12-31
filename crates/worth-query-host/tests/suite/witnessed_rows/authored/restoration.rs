@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_host::SnapshotRead;
 
 fn retired_on_source(new_part: bool) -> (World, Session<Yard>, BranchId, EntityRef<Chunk>) {
     let w = apart(false, &OWNERS[..2]);
@@ -27,7 +28,9 @@ fn retired_on_source(new_part: bool) -> (World, Session<Yard>, BranchId, EntityR
             .revert_commit(supplier.pin().unwrap().commit())
             .unwrap();
         designer
-            .act::<Edit, _>(Run::Fresh, subject, None, |d| d.set(row, Chunk::GAP, 21))
+            .act(Run::fresh(subject, Edit {}), |d, _| {
+                d.set(row, Chunk::GAP, 21)
+            })
             .unwrap();
         (w.parts[1], row)
     } else {
@@ -39,7 +42,7 @@ fn retired_on_source(new_part: bool) -> (World, Session<Yard>, BranchId, EntityR
             })
         });
         let row = designer
-            .act::<Edit, _>(Run::Fresh, subject, None, |d| {
+            .act(Run::fresh(subject, Edit {}), |d, _| {
                 d.insert_witnessed(
                     b"new",
                     Chunk {
@@ -54,7 +57,10 @@ fn retired_on_source(new_part: bool) -> (World, Session<Yard>, BranchId, EntityR
             .0;
         (part, row)
     };
-    assert_eq!(w.author.pin().unwrap().get(row).unwrap().unwrap().gap, 21);
+    assert_eq!(
+        w.author.pin().unwrap().get_row(row).unwrap().unwrap().gap,
+        21
+    );
     edit(&supplier, |d| d.delete(part));
     assert!(!w.author.pin().unwrap().exists(row).unwrap());
     (w, supplier, source, row)
@@ -66,7 +72,10 @@ fn refused(new_part: bool, pick: bool, diverge: bool) {
         .branches()
         .revert_commit(supplier.pin().unwrap().commit())
         .unwrap();
-    assert_eq!(w.author.pin().unwrap().get(row).unwrap().unwrap().gap, 21);
+    assert_eq!(
+        w.author.pin().unwrap().get_row(row).unwrap().unwrap().gap,
+        21
+    );
     let restored = supplier.pin().unwrap().commit();
     w.author.branches().switch(MAIN).unwrap();
     if diverge {
@@ -150,7 +159,7 @@ fn after_landing(insert: bool, route: Return) {
     }
     let row = if let Some(row) = original {
         designer
-            .act::<Edit, _>(Run::Fresh, w.parts[0].id(), None, |d| {
+            .act(Run::fresh(w.parts[0].id(), Edit {}), |d, _| {
                 d.set(row, Chunk::GAP, 21)
             })
             .unwrap();
@@ -158,7 +167,10 @@ fn after_landing(insert: bool, route: Return) {
     } else {
         publish(&w, &designer, 21).unwrap()
     };
-    assert_eq!(w.author.pin().unwrap().get(row).unwrap().unwrap().gap, 21);
+    assert_eq!(
+        w.author.pin().unwrap().get_row(row).unwrap().unwrap().gap,
+        21
+    );
     edit(&supplier, |d| d.delete(w.parts[1]));
     let deletion = supplier.pin().unwrap().commit();
     let branches = supplier.branches();
@@ -170,13 +182,10 @@ fn after_landing(insert: bool, route: Return) {
     assert!(!w.pin().exists(row).unwrap());
     let result = match route {
         Return::Undo => {
-            w.author
-                .history()
-                .undo(&w.author.branch_head().unwrap())
-                .unwrap();
+            w.author.undo(&w.author.branch_head().unwrap()).unwrap();
             assert_eq!(w.pin().commit(), previous);
             assert_eq!(
-                w.pin().get(row).unwrap().map(|chunk| chunk.gap),
+                w.pin().get_row(row).unwrap().map(|chunk| chunk.gap),
                 original.map(|_| 7)
             );
             return;
@@ -250,7 +259,7 @@ fn reverting_the_targets_own_deletion_restores_its_original_row() {
         .branches()
         .revert_commit(supplier.pin().unwrap().commit())
         .unwrap();
-    assert_eq!(w.pin().get(row).unwrap().unwrap().gap, 7);
+    assert_eq!(w.pin().get_row(row).unwrap().unwrap().gap, 7);
     assert_eq!(bytes(&w.pin(), row).unwrap(), 7u64.to_le_bytes());
 }
 
@@ -267,10 +276,7 @@ fn merge_retired(new_part: bool, undo: bool) {
     assert!(!landed.exists(row).unwrap());
     let merge = w.author.commit_info(landed.commit()).unwrap().unwrap();
     if undo {
-        w.author
-            .history()
-            .undo(&w.author.branch_head().unwrap())
-            .unwrap();
+        w.author.undo(&w.author.branch_head().unwrap()).unwrap();
         assert!(!w.pin().exists(row).unwrap());
         assert_eq!(w.pin().commit(), before.commit());
     } else {

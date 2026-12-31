@@ -5,23 +5,23 @@
 use super::fixture::{config, grant, principal, text, EDITED_ELSEWHERE, OWNER, SCOPE, VIEWER};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy,
-    WorthAction, WorthProducer, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, ProducerRefusal,
+    RebacPolicy, WorthAction, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
-    Acted, Draft, EntityId, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, MAIN,
+    Acted, Draft, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 type Name = BoundedString<24>;
 
-#[derive(WorthSchema)]
-#[worth(entity = "model.workspace")]
+#[derive(WorthEntity)]
+#[worth(name = "model.workspace")]
 pub struct Workspace {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "model.parameter", disclosed_with = Workspace)]
+#[derive(WorthEntity)]
+#[worth(name = "model.parameter", disclosed_with = Workspace)]
 pub struct Parameter {
     pub workspace: EntityRef<Workspace>,
     #[worth(public_projection)]
@@ -29,21 +29,21 @@ pub struct Parameter {
     pub note: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "model.definition")]
+#[derive(WorthEntity)]
+#[worth(name = "model.definition")]
 pub struct Definition {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "model.feature", disclosed_with = Definition)]
+#[derive(WorthEntity)]
+#[worth(name = "model.feature", disclosed_with = Definition)]
 pub struct Feature {
     pub definition: EntityRef<Definition>,
     pub binding: Name,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "model.source", from = Feature, to = Workspace, max_out = 1, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "model.source", from = Feature, to = Workspace, max_out = 1, cross_context)]
 pub struct Source;
 
 #[derive(worth_query_decl::WorthReads)]
@@ -52,19 +52,19 @@ pub struct AttemptClaims;
 type Attempt = crate::suite::Unlisted<AttemptClaims>;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "model.unevaluated")]
+#[worth(name = "model.unevaluated")]
 pub enum Unevaluated {
     #[worth(say = "expression too deep")]
     TooDeep,
 }
 
 #[derive(WorthProducer)]
-#[worth(includes(Attempt), producer = "model.evaluate", refusal = Unevaluated, subject = Feature, output = u64, linked_keyed(Source, Parameter::EXPRESSION), reads(Feature::BINDING))]
+#[worth(includes(Attempt), name = "model.evaluate", refusal = Unevaluated, subject = Feature, output = u64, linked_keyed(Source, Parameter::EXPRESSION), reads(Feature::BINDING))]
 pub struct Evaluate;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "model.edit",
+    name = "model.edit",
     writes(Workspace, Parameter, Definition, Feature, Source)
 )]
 pub struct Edit {}
@@ -87,7 +87,7 @@ fn open(disk: &RamDisk, calls: &Calls) -> Home<Model> {
     Home::<Model>::builder(RamMedia::new(disk), config())
         .produce::<Evaluate>(move |reads, id| {
             calls.lock().unwrap().push(id.id());
-            let mut key = reads.field(id, Feature::BINDING)?;
+            let mut key = reads.read_field(id, Feature::BINDING)?;
             if key.as_str().is_empty() {
                 return Ok(0);
             }
@@ -115,8 +115,8 @@ fn open(disk: &RamDisk, calls: &Calls) -> Home<Model> {
         .0
 }
 
-fn edit<R>(s: &Session<Model>, write: impl FnMut(&mut Writer<'_>) -> Result<R, Error>) -> R {
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, write)
+fn edit<R>(s: &Session<Model>, mut write: impl FnMut(&mut Writer<'_>) -> Result<R, Error>) -> R {
+    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| write(draft))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -128,7 +128,7 @@ fn parameter(
     key: &str,
     expr: &str,
 ) -> Result<EntityRef<Parameter>, Error> {
-    w.insert_class_child_keyed(
+    w.insert_child(
         workspace,
         key.as_bytes(),
         Parameter {
@@ -155,7 +155,7 @@ fn feature(
 
 fn values(s: &Session<Model>, features: [EntityRef<Feature>; 2]) -> [u64; 2] {
     let pin = s.pin().unwrap();
-    features.map(|id| pin.produced::<Evaluate>(id).unwrap().unwrap())
+    features.map(|id| pin.output::<Evaluate>(id).unwrap().unwrap())
 }
 
 fn take(calls: &Calls) -> Vec<EntityId> {
@@ -339,7 +339,7 @@ fn a_caught_undeclared_field_read_refuses_even_when_the_name_is_missing() {
         .0;
     let s = home.session(principal(&home, "editor", OWNER)).unwrap();
     let before = s.pin().unwrap().commit();
-    let result = s.act::<Edit, _>(Run::Fresh, s.principal(), None, |w| {
+    let result = s.act(Run::fresh(s.principal(), Edit {}), |w, _| {
         let ws = w.insert(Workspace { number: 1 })?;
         feature(w, ws, "missing")
     });

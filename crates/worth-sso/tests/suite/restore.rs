@@ -63,14 +63,14 @@ impl Archiving {
         let path = path.with_extension("archive");
         fs::create_dir(&path)?;
         let mut dst = BackupArchive::create(&path)?;
-        let base = home.storage().start_archive(&mut dst, plan())?;
-        home.storage().activate_archive(&base)?;
+        let base = home.start_archive(&mut dst, plan())?;
+        home.activate_archive(&base)?;
         Ok(Self { path, dst, base })
     }
 
     /// Takes in every commit since the point and ends the archive.
     pub(super) fn end(mut self, home: &Home<Identity>) -> Test<Archived> {
-        let storage = home.storage();
+        let storage = &home;
         let mut tip = None;
         for _ in 0..64 {
             let status = storage.archive_step(&mut self.dst, 64)?;

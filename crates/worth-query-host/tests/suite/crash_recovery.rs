@@ -2,7 +2,7 @@
 //! work that was never adopted does not.
 
 use crate::suite::fixture::cad;
-use worth_query_host::{Acted, Error, FsMedia, Home, RamDisk, RamMedia, Run, RunKey};
+use worth_query_host::{Acted, Error, FsMedia, Home, RamDisk, RamMedia, Run, RunKey, SnapshotRead};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::fixture::{config, open_on, part, principal, Cad, Edit, Part, EDITOR};
@@ -35,7 +35,7 @@ fn crash_during_gesture(flush: Flush) {
         let editor = principal(&home, "editor", EDITOR);
         let session = home.session(editor).unwrap();
         let (bolt, _) = session
-            .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            .act(Run::fresh(session.principal(), Edit {}), |w, _| {
                 w.insert(part("bolt", 1, 1))
             })
             .and_then(Acted::executed)
@@ -46,7 +46,7 @@ fn crash_during_gesture(flush: Flush) {
         other.branches().switch(branch).unwrap();
         let gesture = session.begin_gesture().unwrap();
         gesture
-            .act::<Edit, _>(Run::Fresh, gesture.principal(), None, |w| {
+            .act(Run::fresh(gesture.principal(), Edit {}), |w, _| {
                 w.set(bolt, Part::X, 99)
             })
             .and_then(Acted::executed)
@@ -56,7 +56,7 @@ fn crash_during_gesture(flush: Flush) {
             Flush::None => {}
             Flush::OtherCommit => {
                 other
-                    .act::<Edit, _>(Run::Fresh, editor, None, |w| w.set(bolt, Part::X, 7))
+                    .act(Run::fresh(editor, Edit {}), |w, _| w.set(bolt, Part::X, 7))
                     .and_then(Acted::executed)
                     .unwrap();
             }
@@ -105,7 +105,7 @@ fn a_crash_before_the_commit_sync_loses_only_that_commit() {
         (
             editor,
             session
-                .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+                .act(Run::fresh(session.principal(), Edit {}), |w, _| {
                     w.insert(part("kept", 1, 1))
                 })
                 .and_then(Acted::executed)
@@ -124,7 +124,7 @@ fn a_crash_before_the_commit_sync_loses_only_that_commit() {
         // The clean reopen defers its epoch; reserving it syncs no WAL and
         // this home holds no blob segment, so the first sync is the record's.
         assert!(session
-            .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| w
+            .act(Run::fresh(session.principal(), Edit {}), |w, _| w
                 .insert(part("lost", 2, 2)))
             .and_then(Acted::executed)
             .is_err());
@@ -202,7 +202,7 @@ fn a_directory_home_reopens_with_its_rows_names_and_history() {
         let editor = principal(&home, "editor", EDITOR);
         let session = home.session(editor).unwrap();
         let (bolt, _) = session
-            .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            .act(Run::fresh(session.principal(), Edit {}), |w, _| {
                 w.summary("bolt");
                 w.insert(part("bolt", 1, 1))
             })
@@ -244,7 +244,9 @@ fn a_failed_checkpoint_write_rejects_one_unassigned_commit_then_stops_the_driver
     let session = home.session(editor).unwrap();
     let commit = || {
         session
-            .act::<Edit, _>(Run::Fresh, editor, None, |w| w.insert(part("lost", 2, 2)))
+            .act(Run::fresh(editor, Edit {}), |w, _| {
+                w.insert(part("lost", 2, 2))
+            })
             .and_then(Acted::executed)
             .unwrap_err()
     };
@@ -278,11 +280,17 @@ fn a_failed_keyed_commit_is_told_as_the_home_failure_it_is() {
     let session = home.session(editor).unwrap();
     let commit = |raw| {
         let key = RunKey::unbounded([raw; 32]);
-        let keyed = Run::Keyed {
-            key,
-            request: [raw; 32],
-        };
-        session.act::<Edit, _>(keyed, editor, None, |w| w.insert(part("lost", 2, 2)))
+        let keyed = Some(key.with_request([raw; 32]));
+        session.act(
+            {
+                let request = Run::fresh(editor, Edit {});
+                match keyed {
+                    Some(key) => request.with_request_key(key),
+                    None => request,
+                }
+            },
+            |w, _| w.insert(part("lost", 2, 2)),
+        )
     };
     assert!(home.checkpoint().is_err());
     // A failed home refuses every caller alike: never withheld as an
@@ -317,7 +325,7 @@ fn a_corrupted_middle_posting_refuses_open_and_a_repaired_log_replays_without_ca
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let (book, _) = s
-        .act::<world::Edit, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, world::Edit {}), |d, _| {
             let book = d.insert(Book { year: 2026 })?;
             d.insert(ReceiptRow {
                 book,
@@ -329,7 +337,7 @@ fn a_corrupted_middle_posting_refuses_open_and_a_repaired_log_replays_without_ca
         .and_then(Acted::executed)
         .unwrap();
     let start = disk.contents(WAL).unwrap().len();
-    s.act::<world::Edit, _>(Run::Fresh, who, None, |d| {
+    s.act(Run::fresh(who, world::Edit {}), |d, _| {
         d.insert(Issue {
             book,
             number: 1,
@@ -340,8 +348,10 @@ fn a_corrupted_middle_posting_refuses_open_and_a_repaired_log_replays_without_ca
     .unwrap();
     let bytes = disk.contents(WAL).unwrap();
     let offset = usize::midpoint(start, bytes.len());
-    s.act::<world::Edit, _>(Run::Fresh, who, None, |d| d.set(book, Book::YEAR, 2027))
-        .unwrap();
+    s.act(Run::fresh(who, world::Edit {}), |d, _| {
+        d.set(book, Book::YEAR, 2027)
+    })
+    .unwrap();
     let head = s.pin().unwrap().commit();
     drop((s, home));
     disk.crash();

@@ -7,9 +7,8 @@ use worth_jobs::{
     Error, HybridWebhookVerifier, IntakeDisposition, JobOptions, JobStatus, OutboundSigner,
     OutboundWebhooks, WebhookAdmission, WebhookConfig,
 };
-use worth_query_host::{
-    Ability, DriverOutcome, EffectDisposition, EffectState, Grant, GrantTarget, HomeId, Rights,
-};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{DriverOutcome, EffectDisposition, EffectState, Grant, GrantTarget, HomeId};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::{emit_ack, emit_notice, signing_key};
@@ -102,21 +101,24 @@ fn cross_home_reviewer_cannot_spoof_intake_rejection_by_branch_name() -> Test {
         .clone();
 
     // Home B creates a same-named branch and grants its reviewer Delete on it.
-    let g_b = b.w.home.governance();
-    g_b.grant(&Grant::allow(
-        g_b.grant_id(b"decoy-fork"),
-        b.lead,
-        Rights::of(&[Ability::Enter, Ability::Read, Ability::Fork]),
-        GrantTarget::Branch(worth_query_host::MAIN),
-    ))?;
+    b.w.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"decoy-fork"),
+            b.lead,
+            Rights::of(&[Ability::Enter, Ability::Read, Ability::Fork]),
+            GrantTarget::Branch(worth_query_host::MAIN),
+        ))
+    })?;
     let reviewer_b = b.session(b.lead)?;
     let decoy = reviewer_b.branches().create(&intake_name)?;
-    g_b.grant(&Grant::allow(
-        g_b.grant_id(b"decoy-delete"),
-        b.lead,
-        Rights::of(&[Ability::Enter, Ability::Delete]),
-        GrantTarget::Branch(decoy),
-    ))?;
+    b.w.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"decoy-delete"),
+            b.lead,
+            Rights::of(&[Ability::Enter, Ability::Delete]),
+            GrantTarget::Branch(decoy),
+        ))
+    })?;
 
     // Cross-Home rejection MUST fail with UnknownIntake and touch neither Home!
     let err = a.w.jobs.intakes().reject(BULK, &reviewer_b, branch);
@@ -205,13 +207,11 @@ fn reply_admission_reconcile_recovers_confirmation_after_crash_on_probe_exhauste
         let notice = sent_rx.try_recv()?;
 
         for _ in 0..64 {
-            if a.home.effects().effect(notice.effect)?.disposition()
-                == EffectDisposition::ProbeExhausted
-            {
+            if a.home.effect(notice.effect)?.disposition() == EffectDisposition::ProbeExhausted {
                 break;
             }
             let now = a.home.clock()?;
-            let due = a.home.effects().next_due()?;
+            let due = a.home.next_effect_due()?;
             let step = due
                 .and_then(|at| at.unix_micros().checked_sub(now.unix_micros()))
                 .and_then(|us| u64::try_from(us).ok())
@@ -221,7 +221,7 @@ fn reply_admission_reconcile_recovers_confirmation_after_crash_on_probe_exhauste
             a_worker.drain_due()?;
         }
         assert_eq!(
-            a.home.effects().effect(notice.effect)?.disposition(),
+            a.home.effect(notice.effect)?.disposition(),
             EffectDisposition::ProbeExhausted
         );
 
@@ -289,20 +289,19 @@ fn reply_admission_reconcile_recovers_confirmation_after_crash_on_probe_exhauste
             replies.status(inbox_key)?,
             worth_jobs::InboxStatus::Admitted { .. }
         );
-        let outbound_still_parked =
-            home.effects().effect(notice.effect)?.state() == EffectState::Uncertain;
+        let outbound_still_parked = home.effect(notice.effect)?.state() == EffectState::Uncertain;
         if inbox_admitted && outbound_still_parked {
             hit_stranded_window = true;
             let mut worker = replies.serve(home.worker()).build()?;
             for _ in 0..8 {
                 worker.drain_due()?;
-                if home.effects().effect(notice.effect)?.state() == EffectState::Completed {
+                if home.effect(notice.effect)?.state() == EffectState::Completed {
                     break;
                 }
                 clock.advance(Duration::from_secs(5))?;
             }
             assert_eq!(
-                home.effects().effect(notice.effect)?.state(),
+                home.effect(notice.effect)?.state(),
                 EffectState::Completed,
                 "on_reconcile must replay durable reply confirmation on ProbeExhausted effect"
             );

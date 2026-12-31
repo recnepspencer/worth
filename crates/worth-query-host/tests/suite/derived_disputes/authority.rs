@@ -1,5 +1,6 @@
 use super::*;
-use worth_query_host::{Grant, GrantTarget, Rights};
+use worth_query_decl::Rights;
+use worth_query_host::{Grant, GrantTarget};
 
 #[test]
 fn handles_and_answers_are_bound_to_the_review_reader_and_heads() {
@@ -51,14 +52,16 @@ fn handles_and_answers_are_bound_to_the_review_reader_and_heads() {
 }
 
 pub(super) fn hide_reports(w: &World) {
-    let g = w.home.governance();
-    g.grant(&Grant::deny(
-        g.grant_id(b"private"),
-        w.other.principal(),
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Entity(w.reports.id()),
-    ))
-    .unwrap();
+    w.home
+        .govern(|tx| {
+            tx.grant(&Grant::deny(
+                worth_query_host::grant_named(b"private"),
+                w.other.principal(),
+                Rights::of(&[Ability::Read]),
+                GrantTarget::Entity(w.reports.id()),
+            ))
+        })
+        .unwrap();
 }
 
 #[test]
@@ -103,8 +106,8 @@ fn withheld_and_absent_inputs_have_identical_disclosed_candidates_and_diagnostic
                 assert!(p.exists(visible)?);
                 assert!(!p.exists(local)?);
                 Ok((
-                    p.produced::<EffectivePolicy>(w.billing)?,
-                    p.produced::<EffectivePolicy>(w.reports).unwrap_err().kind(),
+                    p.output::<EffectivePolicy>(w.billing)?,
+                    p.output::<EffectivePolicy>(w.reports).unwrap_err().kind(),
                 ))
             })
             .unwrap();
@@ -141,7 +144,7 @@ fn a_blind_merger_can_land_agreement_but_cannot_skip_a_private_decision() {
         let review = branches.review(w.source).unwrap();
         assert!(review.derived_conflicts().is_empty());
         assert!(review
-            .with_candidate(|p| p.produced::<EffectivePolicy>(w.reports))
+            .with_candidate(|p| p.output::<EffectivePolicy>(w.reports))
             .is_err());
         let result = branches.merge_branch(w.source, None, None);
         if action == Allow {
@@ -157,14 +160,16 @@ fn a_blind_merger_can_land_agreement_but_cannot_skip_a_private_decision() {
 }
 
 pub(super) fn hide_actions(w: &World) {
-    let g = w.home.governance();
-    g.grant(&Grant::deny(
-        g.grant_id(b"private-actions"),
-        w.other.principal(),
-        Rights::of(&[Ability::ReadSensitive]),
-        GrantTarget::Scope(super::super::fixture::SCOPE),
-    ))
-    .unwrap();
+    w.home
+        .govern(|tx| {
+            tx.grant(&Grant::deny(
+                worth_query_host::grant_named(b"private-actions"),
+                w.other.principal(),
+                Rights::of(&[Ability::ReadSensitive]),
+                GrantTarget::Scope(super::super::fixture::SCOPE),
+            ))
+        })
+        .unwrap();
 }
 
 fn reapply_disputed_merge(hidden: bool) {
@@ -198,7 +203,7 @@ fn reapply_disputed_merge(hidden: bool) {
     assert_eq!(pin.commit(), before);
     assert!(!pin.exists(b).unwrap());
     assert_eq!(
-        pin.produced::<EffectivePolicy>(w.reports).unwrap(),
+        pin.output::<EffectivePolicy>(w.reports).unwrap(),
         Some(Allow)
     );
 }
@@ -220,21 +225,23 @@ fn a_hidden_shared_dispute_and_agreement_give_the_same_approval_preview() {
         let fork = contributions::activate_against_edit(&w, disagree);
         let visible = insert(&w.actor, fork, w.billing, b"shared", Allow);
         hide(&w);
-        let g = w.home.governance();
-        g.grant(&Grant::deny(
-            g.grant_id(b"approve-only"),
-            w.other.principal(),
-            Rights::of(&[Ability::Merge]),
-            GrantTarget::Branch(MAIN),
-        ))
-        .unwrap();
+        w.home
+            .govern(|tx| {
+                tx.grant(&Grant::deny(
+                    worth_query_host::grant_named(b"approve-only"),
+                    w.other.principal(),
+                    Rights::of(&[Ability::Merge]),
+                    GrantTarget::Branch(MAIN),
+                ))
+            })
+            .unwrap();
         let review = w.other.branches().review(fork).unwrap();
         assert!(review.derived_conflicts().is_empty());
         assert!(review.conflicts().is_empty());
         let withheld = review
             .with_candidate(|p| {
                 assert!(p.exists(visible)?);
-                Ok(p.produced::<EffectivePolicy>(w.reports).unwrap_err().kind())
+                Ok(p.output::<EffectivePolicy>(w.reports).unwrap_err().kind())
             })
             .unwrap();
         let before = w.actor.pin().unwrap().commit();

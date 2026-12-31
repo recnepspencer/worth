@@ -1,6 +1,10 @@
 {
-  "imports": ["ChildCutoff", "FieldSelection", "DynamicReads", "PostureSoundness", "CacheRefinement", "Tier1Exposure", "WatermarkIdempotency", "HistoryInterleaving", "GestureAndWorkIsolation", "RefusalNonInterference", "Governance", "AuditProjection", "ReplayAuthority", "ClassOwnerProjection", "WitnessProjection", "ReadingFrontier", "ReadingDisclosure"],
+  "imports": ["SettleBoundary", "ChildCutoff", "FieldSelection", "DynamicReads", "PostureSoundness", "CacheRefinement", "Tier1Exposure", "WatermarkIdempotency", "HistoryInterleaving", "GestureAndWorkIsolation", "RefusalNonInterference", "Governance", "AuditProjection", "ReplayAuthority", "ClassOwnerProjection", "WitnessProjection", "ReadingFrontier", "ReadingDisclosure"],
   "theorems": [
+    {"name": "SettleBoundary.preserves_admission", "type": "open SettleBoundary in ∀ c e g p s i, finish c e g p s = some i → c = true ∧ e = true ∧ i.policy = g p ∧ i.scope = s"},
+    {"name": "SettleBoundary.no_escape", "type": "open SettleBoundary in ∀ c e g p s i, finish c e g p s = some i → ∀ h caught, observe i s h true caught = (false, false)"},
+    {"name": "SettleBoundary.captured_reads", "type": "open SettleBoundary in [(observe ⟨7,3⟩ 3 false false false).1, (observe ⟨7,3⟩ 3 false true true).2, (observe ⟨7,3⟩ 3 true true true).2, (observe ⟨7,3⟩ 3 true false false).1] = readVector"},
+    {"name": "SettleBoundary.checked_releases", "type": "open SettleBoundary in [(finish true false Nat.succ 6 3).isSome, (finish true true Nat.succ 6 3).isSome, (finish false true Nat.succ 6 3).isSome] = releaseVector"},
     {"name":"ChildCutoff.settle_eq_cold","type":"open ChildCutoff in ∀ run xs direct allowed value, Clean xs → settle run xs direct allowed = some value → allowed = true ∧ value = run (xs.map Edge.now)"},
     {"name":"ChildCutoff.settle_asks_subset","type":"open ChildCutoff in ∀ xs, (inspect xs).1 <+: xs.filter needs"},
     {"name":"ChildCutoff.evicted_child_is_recomputed","type":"open ChildCutoff in ∀ (e : Edge) xs, e.resident = false → (inspect (e :: xs)).1.head? = some e"},

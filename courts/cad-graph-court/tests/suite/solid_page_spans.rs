@@ -10,8 +10,8 @@
 use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
-use worth_query_decl::InlineBytes;
-use worth_query_host::{EntityId, Session};
+use worth_query_decl::{EntityId, InlineBytes};
+use worth_query_host::Session;
 use worth_relational::{read_body, Pages};
 use worth_store::{PageRef, RamDisk, RamMedia, Store, StoreConfig};
 use worth_value::encode_column;

@@ -17,17 +17,17 @@ error[E0599]: no method named `lease` found for reference `&PreviewSnapshot<'_, 
    |                 ^^^^^ method not found in `&PreviewSnapshot<'_, P>`
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/merge_writes.rs:13:63
+  --> tests/suite/ui/merge_writes.rs:13:74
    |
-13 |         preview.with_job(|job| Ok(home.memo_writer().ask::<W>(job, asked)))
-   |                                                      -------- ^^^ expected `&JobContext<'_, P>`, found `&JobContext<'_, P, _>`
+13 |         preview.with_job(|job| Ok(home.memo_writer().persist_answer::<W>(job, asked)))
+   |                                                      ------------------- ^^^ expected `&JobContext<'_, P>`, found `&JobContext<'_, P, _>`
    |                                                      |
    |                                                      arguments to this method are incorrect
    |
    = note: expected reference `&JobContext<'_, P, PinnedSnapshot<P>>`
               found reference `&JobContext<'_, P, PreviewSnapshot<'_, P>>`
 note: method defined here
-  --> src/read/memo/persisted.rs
+  --> src/read/../memo/answers/persisted.rs
    |
-   |     pub fn ask<W: WorthRecipe>(
-   |            ^^^
+   |     pub fn persist_answer<W: WorthRecipe>(
+   |            ^^^^^^^^^^^^^^

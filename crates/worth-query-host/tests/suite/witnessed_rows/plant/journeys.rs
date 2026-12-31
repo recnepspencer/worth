@@ -1,7 +1,7 @@
 //! The skid as it is built, reviewed, changed on a branch and reopened.
 mod swallowed_stops;
 
-use worth_query_host::{BranchId, Frame, Pace};
+use worth_query_host::{BranchId, Frame, Pace, SnapshotRead};
 
 use super::*;
 
@@ -24,17 +24,16 @@ struct Skid {
 }
 
 fn allow(home: &Home<Plant>, who: EntityId, abilities: &[Ability], target: GrantTarget) {
-    let governance = home.governance();
-    let id = governance.grant_id(format!("{who:?} {target:?}").as_bytes());
+    let id = worth_query_host::grant_named(format!("{who:?} {target:?}").as_bytes());
     let grant = Grant::allow(id, who, Rights::of(abilities), target);
-    governance.grant(&grant).unwrap();
+    home.govern(|tx| tx.grant(&grant)).unwrap();
 }
 
 fn enter(home: &Home<Plant>, name: &str, rows: &[Ability], companies: &[usize]) -> EntityId {
     let who = home
-        .governance()
-        .register_principal(name.as_bytes())
-        .unwrap();
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     let mut branch = vec![Ability::Enter];
     if rows.contains(&Ability::Write) {
         branch.extend([
@@ -54,9 +53,11 @@ fn enter(home: &Home<Plant>, name: &str, rows: &[Ability], companies: &[usize]) 
 
 fn edit<T>(
     session: &Session<Plant>,
-    write: impl FnMut(&mut Draft<'_, Plant, Edit>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Plant, Edit>) -> Result<T, Error>,
 ) -> T {
-    let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, write);
+    let acted = session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+        write(draft)
+    });
     acted.and_then(Acted::executed).unwrap().0
 }
 
@@ -288,10 +289,10 @@ fn a_live_clash_page_loses_what_a_revoked_supplier_made() {
     assert_eq!(held(), 2);
     edit(&skid.integrator, |d| stand(d, skid.motor, [1, 0, 0]));
     assert_eq!(held(), 3);
-    let governance = skid.home.governance();
     let target = GrantTarget::Scope(company(BOLTS));
-    let id = governance.grant_id(format!("{:?} {target:?}", reader.principal()).as_bytes());
-    governance.revoke(target, id).unwrap();
+    let id =
+        worth_query_host::grant_named(format!("{:?} {target:?}", reader.principal()).as_bytes());
+    skid.home.govern(|tx| tx.revoke(target, id)).unwrap();
     assert_eq!(held(), 1);
     // The revoked supplier's bolt goes on moving, and nobody is told.
     edit(&skid.integrator, |d| stand(d, skid.bolt, [9, 9, 9]));

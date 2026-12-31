@@ -16,7 +16,7 @@ error: `opaque` declares a newtype over raw bytes: write `pub struct Payload(pub
 13 | pub struct Tagged(pub Vec<u8>, pub u8);
    |            ^^^^^^
 
-error: write `opaque(namespace = "acme.payload", layout = <version>, max_bytes = <bytes>)`
+error: write `opaque(layout = <version>, max_bytes = <bytes>)`
   --> tests/suite/ui/opaque_on_a_non_byte_newtype.rs:17:12
    |
 17 | pub struct Unbounded(pub Vec<u8>);

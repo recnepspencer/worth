@@ -6,7 +6,9 @@
 //! checkpoint and a cold reopen, and nothing of it is reclaimable.
 
 use worth_query_decl::{EntityRef, InlineBytes};
-use worth_query_host::{PinnedSnapshot, RamDisk, RamMedia, ReclaimLimits, ReclaimReport, MAIN};
+use worth_query_host::{
+    PinnedSnapshot, RamDisk, RamMedia, ReclaimLimits, ReclaimReport, SnapshotRead, MAIN,
+};
 
 use super::bounds::logged;
 use super::program::{
@@ -58,7 +60,7 @@ fn holds(pin: &PinnedSnapshot<Parts>, rows: &[(AssemblyPart, Vec<Vec<u8>>)], ids
 
 fn reclaim(home: &worth_query_host::Home<Parts>) -> ReclaimReport {
     let limits = ReclaimLimits::UNBOUNDED;
-    home.storage().reclaim_within_budget(limits).unwrap()
+    home.reclaim_within_budget(limits).unwrap()
 }
 
 #[test]
@@ -91,18 +93,12 @@ fn a_300_part_assembly_lands_in_one_commit_and_survives_merge_checkpoint_and_reo
     assert!(holds(&session.pin().unwrap(), &rows, &ids));
 
     // The commit is one step: undone, none of it is left; redone, all.
-    session
-        .history()
-        .undo(&session.branch_head().unwrap())
-        .unwrap();
+    session.undo(&session.branch_head().unwrap()).unwrap();
     let undone = session.pin().unwrap();
     assert_eq!(undone.commit(), head);
     assert!(!holds(&undone, &rows, &ids));
     drop(undone);
-    session
-        .history()
-        .redo(&session.branch_head().unwrap())
-        .unwrap();
+    session.redo(&session.branch_head().unwrap()).unwrap();
     assert!(holds(&session.pin().unwrap(), &rows, &ids));
 
     // Main moves meanwhile, so the merge is three-way.

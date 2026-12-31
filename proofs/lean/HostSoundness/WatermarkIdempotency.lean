@@ -61,12 +61,12 @@ Assumptions:
 
 Modeled Rust paths:
   crates/worth-query-host/src/write/keyed.rs: RunKey, run (a keyed
-    `Session::act`, `Run::Keyed`)
+    `Session::act`, `Run::with_request_key`)
   crates/worth-query-host/src/write/preview.rs: prepare_preview (a keyed
     `Session::prepare_preview`)
-  crates/worth-query-host/src/home/storage.rs: HomeStorage::retire_keyed_runs
-  crates/worth-query-host/src/effects.rs: HomeEffectLedger::drive_effects,
-    HomeEffectLedger::report
+  crates/worth-query-host/src/home/storage.rs: Home::retire_keyed_runs
+  crates/worth-query-host/src/effects.rs: Home::drive_effects,
+    Home::report_effect
   crates/worth-home/src/publish/driving.rs: reserve, Home::finish_send,
     Home::finish_probe
   crates/worth-home/src/keyed.rs: KeyedRun::staged, Home::run_keyed,

@@ -1,3 +1,4 @@
+use worth_query_decl::Value;
 mod causal;
 mod changes;
 mod labels;
@@ -6,21 +7,21 @@ mod tiles;
 mod versions;
 use worth_query_decl::*;
 
-#[derive(WorthSchema)]
-#[worth(entity = "assembly.container")]
+#[derive(WorthEntity)]
+#[worth(name = "assembly.container")]
 pub struct Container {
     pub size: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "assembly.root")]
+#[derive(WorthEntity)]
+#[worth(name = "assembly.root")]
 pub struct Root {
     #[worth(weak_ref = "expansion root")]
     pub container: EntityRef<Container>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "assembly.step")]
+#[derive(WorthEntity)]
+#[worth(name = "assembly.step")]
 pub struct Step {
     #[worth(weak_ref = "membership")]
     pub container: EntityRef<Container>,
@@ -30,16 +31,16 @@ pub struct Step {
     pub cost: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "assembly.inner", from = Step, to = Container, max_out = 1, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "assembly.inner", from = Step, to = Container, max_out = 1, cross_context)]
 pub struct Inner {}
 
-#[derive(WorthSchema)]
-#[worth(relation="assembly.supply",from=Step,to=Step,max_out=1,cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="assembly.supply",from=Step,to=Step,max_out=1,cross_context)]
 pub struct Supply {}
 
-#[derive(WorthSchema)]
-#[worth(entity="assembly.override", disclosed_with=Root)]
+#[derive(WorthEntity)]
+#[worth(name="assembly.override", disclosed_with=Root)]
 pub struct Override {
     pub root: EntityRef<Root>,
     #[worth(weak_ref = "overridden member")]
@@ -49,15 +50,15 @@ pub struct Override {
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index="assembly.overrides", on=Override, ordered(member))]
+#[worth(name="assembly.overrides", on=Override, ordered(member))]
 pub struct Overrides;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "assembly.members", on = Step, ordered(container))]
+#[worth(name = "assembly.members", on = Step, ordered(container))]
 pub struct Members;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "assembly.placed_path", key(root), witnessed_by(path))]
+#[worth(name = "assembly.placed_path", key(root), witnessed_by(path))]
 pub struct PlacedPath {
     pub root: EntityRef<Root>,
     pub pose: i64,
@@ -65,11 +66,11 @@ pub struct PlacedPath {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "assembly.placed_areas", on = PlacedPath, spatial(root; area))]
+#[worth(name = "assembly.placed_areas", on = PlacedPath, spatial(root; area))]
 pub struct ProjectedAreas;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "assembly.unplaced")]
+#[worth(name = "assembly.unplaced")]
 pub enum Unplaced {
     #[worth(say = "missing pose")]
     MissingPose,
@@ -77,7 +78,7 @@ pub enum Unplaced {
 
 #[derive(WorthPathProducer)]
 #[worth(
-    paths = "assembly.place", refusal = Unplaced, root = Root, start = Root::CONTAINER,
+    name = "assembly.place", refusal = Unplaced, root = Root, start = Root::CONTAINER,
     inward = Inner, steps = Members, row = PlacedPath, max_depth = 64, probes(Overrides),reads(Step::OFFSET,Override::SUBSTITUTE),linked(Supply,Step::OFFSET)
 )]
 pub struct PlacePaths;
@@ -88,12 +89,13 @@ use std::sync::{
     Arc,
 };
 use worth_query_host::{
-    Below, Home, HomeBuilder, HomeConfig, RamDisk, RamMedia, Reached, Run, UndecidedReason,
+    Below, Home, HomeBuilder, HomeConfig, RamDisk, RamMedia, Reached, Run, SnapshotRead,
+    UndecidedReason,
 };
 
 #[derive(WorthAction)]
 #[worth(
-    action = "assembly.edit",
+    name = "assembly.edit",
     writes(Container, Root, Step, Inner, Supply, Override)
 )]
 pub struct Edit {}
@@ -101,7 +103,7 @@ pub struct Edit {}
 worth_program! {
     pub struct Assembly;
     name: "assembly.program", entities: [Container, Root, Step, Override], relations: [Inner, Supply],
-    indexes: [Members, Overrides,ProjectedAreas], settled: [PlacedPath], path_producers: [PlacePaths], producers:[tiles::Missing,tiles::HiddenLines,causal::Placed],
+    indexes: [Members, Overrides,ProjectedAreas], settled: [PlacedPath], path_producers: [PlacePaths], recipes: [tiles::Missing, tiles::HiddenLines, causal::Placed],
     actions:[Edit],authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -135,7 +137,7 @@ fn placing(disk: &RamDisk, config: HomeConfig, count: Arc<AtomicUsize>) -> HomeB
 fn with_paths(builder: HomeBuilder<Assembly>, count: Arc<AtomicUsize>) -> HomeBuilder<Assembly> {
     builder.produce_paths::<PlacePaths>(move |reads, at| {
         count.fetch_add(1, Ordering::Relaxed);
-        let offset = reads.field(at.step, Step::OFFSET)?;
+        let offset = reads.read_field(at.step, Step::OFFSET)?;
         if offset < 0 {
             return Err(Unplaced::MissingPose.into());
         }
@@ -149,7 +151,7 @@ fn with_paths(builder: HomeBuilder<Assembly>, count: Arc<AtomicUsize>) -> HomeBu
             .probe::<Overrides>(at.root, &IndexProbe::Exact(Value::Entity(at.step.id())))?
             .first()
         {
-            let Some(substitute) = reads.field(change, Override::SUBSTITUTE)? else {
+            let Some(substitute) = reads.read_field(change, Override::SUBSTITUTE)? else {
                 return Ok(None);
             };
             Below::Substituted(substitute)
@@ -174,7 +176,7 @@ fn gaps_survive_an_empty_probe_and_cold_reopen() {
     let who = principal(&home, "builder", EDITOR);
     let session = home.session(who).unwrap();
     let (root, _) = session
-        .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+        .act(Run::fresh(who, Edit {}), |draft, _| {
             let mut container = draft.insert(Container { size: 0 })?;
             let root = draft.insert(Root { container })?;
             for offset in [2, -1, 3, 4, 5] {
@@ -246,7 +248,7 @@ fn adding_a_required_path_to_an_existing_home_preserves_every_file() {
         let who = principal(&home, "editor", EDITOR);
         home.session(who)
             .unwrap()
-            .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+            .act(Run::fresh(who, Edit {}), |draft, _| {
                 let container = draft.insert(Container { size: 2 })?;
                 draft.insert(Root { container })
             })
@@ -273,7 +275,7 @@ fn cycle_and_depth_limit_are_local_gaps() {
     let session = home.session(who).unwrap();
     for (length, reason) in [(2, UndecidedReason::Cycle), (65, UndecidedReason::TooDeep)] {
         let (root, _) = session
-            .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+            .act(Run::fresh(who, Edit {}), |draft, _| {
                 let start = draft.insert(Container { size: 1 })?;
                 let root = draft.insert(Root { container: start })?;
                 let mut container = start;
@@ -315,7 +317,7 @@ fn live_empty_window_wakes_when_only_coverage_changes() {
     let who = principal(&home, "editor", EDITOR);
     let session = home.session(who).unwrap();
     let ((root, step), _) = session
-        .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+        .act(Run::fresh(who, Edit {}), |draft, _| {
             let container = draft.insert(Container { size: 1 })?;
             Ok((
                 draft.insert(Root { container })?,
@@ -345,7 +347,7 @@ fn live_empty_window_wakes_when_only_coverage_changes() {
         })
         .unwrap();
     session
-        .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+        .act(Run::fresh(who, Edit {}), |draft, _| {
             draft.set(step, Step::OFFSET, -1)
         })
         .unwrap()

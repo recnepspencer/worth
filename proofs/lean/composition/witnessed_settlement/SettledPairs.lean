@@ -10,12 +10,12 @@ Assumptions:
     `witnesses`, sorted and flattened by
     crates/worth-relational/src/commit/emissions/witnessed.rs, mutated below.
   - `decide` is handed two ends and no count, so nothing it returns can
-    depend on a third part: crates/worth-query-host/src/produce/pairs.rs
+    depend on a third part: crates/worth-query-settle/src/produce/pairs.rs
     (a pair set grants no probe), and
     crates/worth-relational/src/schema/producer_reads/pair.rs refuses a read
     of a row with another witness. Its reads are open fields.
   - `detail` alone reads the restricted field, and its failure is a value of
-    the payload: crates/worth-query-host/src/produce/pairs/join.rs.
+    the payload: crates/worth-query-settle/src/produce/pairs/join.rs.
   - A link shows the released weight of a hidden recipe and no step of it:
     crates/worth-relational/src/schema/producer_reads/pair.rs.
   - The callbacks are deterministic, and a commit that exhausts its budget
@@ -31,7 +31,7 @@ Assumptions:
   - An epoch moves with grants and not with rows.
 
 Modeled Rust paths:
-  crates/worth-query-host/src/produce/pairs/join.rs: spawn_partners,
+  crates/worth-query-settle/src/produce/pairs/join.rs: spawn_partners,
     settle_child, Pair::decide, Pair::detail, Pair::emit
   crates/worth-relational/src/schema/producer_reads/pair.rs: pair_field,
     pair_linked, pair_partners

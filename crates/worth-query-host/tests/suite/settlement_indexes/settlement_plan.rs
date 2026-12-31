@@ -1,30 +1,31 @@
 //! Through the public Home builder and transaction boundary.
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.source")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.source")]
 pub struct Source {
     pub calendar: u64,
     pub support: u64,
 }
 #[derive(WorthAction)]
-#[worth(action = "plan.write", writes(Source))]
+#[worth(name = "plan.write", writes(Source))]
 pub struct Write {}
 #[derive(WorthProducer)]
-#[worth(producer="plan.a", subject = Source, output=u64, reads(Source::SUPPORT))]
+#[worth(name="plan.a", subject = Source, output=u64, reads(Source::SUPPORT))]
 pub struct A;
 #[derive(WorthProducer)]
-#[worth(producer="plan.b", subject = Source, output=u64, uses(A), reads(Source::{CALENDAR, SUPPORT}))]
+#[worth(name="plan.b", subject = Source, output=u64, uses(A), reads(Source::{CALENDAR, SUPPORT}))]
 pub struct B;
 #[derive(WorthProducer)]
-#[worth(producer="plan.c", subject = Source, output=u64, uses(B), reads(Source::SUPPORT))]
+#[worth(name="plan.c", subject = Source, output=u64, uses(B), reads(Source::SUPPORT))]
 pub struct C;
 #[derive(WorthProducer)]
-#[worth(producer="plan.x", subject = Source, output=u64, reads(Source::CALENDAR))]
+#[worth(name="plan.x", subject = Source, output=u64, reads(Source::CALENDAR))]
 pub struct X;
 #[derive(WorthProducer)]
-#[worth(producer="plan.y", subject = Source, output=u64, uses(X), reads(Source::{CALENDAR, SUPPORT}))]
+#[worth(name="plan.y", subject = Source, output=u64, uses(X), reads(Source::{CALENDAR, SUPPORT}))]
 pub struct Y;
 
 worth_program! {
@@ -51,7 +52,7 @@ fn cones(workers: usize, order: [usize; 4], synchronize: bool) -> (String, usize
         builder = match n {
             0 => builder.produce::<A>(move |r, id| {
                 meet();
-                Ok(r.field(id, Source::SUPPORT)?)
+                Ok(r.read_field(id, Source::SUPPORT)?)
             }),
             1 => builder.produce::<B>(move |r, id| {
                 meet();
@@ -59,7 +60,7 @@ fn cones(workers: usize, order: [usize; 4], synchronize: bool) -> (String, usize
             }),
             2 => builder.produce::<X>(move |r, id| {
                 meet();
-                Ok(r.field(id, Source::CALENDAR)?)
+                Ok(r.read_field(id, Source::CALENDAR)?)
             }),
             _ => builder.produce::<Y>(move |r, id| {
                 meet();
@@ -71,7 +72,7 @@ fn cones(workers: usize, order: [usize; 4], synchronize: bool) -> (String, usize
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let (id, receipt) = s
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             d.insert(Source {
                 calendar: 4,
                 support: 1,
@@ -80,8 +81,8 @@ fn cones(workers: usize, order: [usize; 4], synchronize: bool) -> (String, usize
         .and_then(Acted::executed)
         .unwrap();
     let pin = s.pin().unwrap();
-    assert_eq!(pin.produced::<B>(id).unwrap(), Some(2));
-    assert_eq!(pin.produced::<Y>(id).unwrap(), Some(6));
+    assert_eq!(pin.output::<B>(id).unwrap(), Some(2));
+    assert_eq!(pin.output::<Y>(id).unwrap(), Some(6));
     let report = receipt.derived();
     assert_eq!(report.max_in_flight, workers.min(2));
     assert_eq!(report.settlement_waves, 2);
@@ -127,19 +128,19 @@ fn a_clean_bridge_still_waits() {
     let log = calls.clone();
     let home = Home::<Bridge>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce::<C>(move |r, id| {
-            let x = r.field(id, Source::SUPPORT)?;
+            let x = r.read_field(id, Source::SUPPORT)?;
             log.lock().unwrap().push(x);
             Ok(x + r.output::<B>(id)?.unwrap())
         })
         .produce::<B>(|r, id| Ok(2 * r.output::<A>(id)?.unwrap()))
-        .produce::<A>(|r, id| Ok(r.field(id, Source::SUPPORT)?))
+        .produce::<A>(|r, id| Ok(r.read_field(id, Source::SUPPORT)?))
         .open()
         .unwrap()
         .0;
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let (id, _) = s
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Write {}), |d, _| {
             d.insert(Source {
                 calendar: 1,
                 support: 3,
@@ -148,18 +149,20 @@ fn a_clean_bridge_still_waits() {
         .and_then(Acted::executed)
         .unwrap();
     calls.lock().unwrap().clear();
-    s.act::<Write, _>(Run::Fresh, who, None, |d| d.set(id, Source::SUPPORT, 5))
-        .and_then(Acted::executed)
-        .unwrap();
-    assert_eq!(s.pin().unwrap().produced::<C>(id).unwrap(), Some(15));
+    s.act(Run::fresh(who, Write {}), |d, _| {
+        d.set(id, Source::SUPPORT, 5)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    assert_eq!(s.pin().unwrap().output::<C>(id).unwrap(), Some(15));
     assert_eq!(*calls.lock().unwrap(), [5]);
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="plan.hold", subject = Booking, output=u64, emits(Span), reads(Booking::POSITION))]
+#[worth(name="plan.hold", subject = Booking, output=u64, emits(Span), reads(Booking::POSITION))]
 pub struct Hold;
 #[derive(WorthProducer)]
-#[worth(producer="plan.count", subject = Track, output=u64, reads(Track::SUPPORT, Span::LABEL), probes(Windows))]
+#[worth(name="plan.count", subject = Track, output=u64, reads(Track::SUPPORT, Span::LABEL), probes(Windows))]
 pub struct Count;
 worth_program! {
     pub struct Ranges;
@@ -174,12 +177,12 @@ worth_program! {
 fn ranges(calls: Arc<[AtomicUsize; 3]>) -> (Home<Ranges>, Session<Ranges>) {
     let home = Home::<Ranges>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce::<Count>(move |r, id| {
-            calls[r.field(id, Track::SUPPORT)? as usize].fetch_add(1, SeqCst);
+            calls[r.read_field(id, Track::SUPPORT)? as usize].fetch_add(1, SeqCst);
             Ok(r.probe::<Windows>(id, &IndexProbe::Stab(Value::Int(7)))?
                 .len() as u64)
         })
         .produce_rows::<Hold>(|r, id, rows| {
-            let label = r.field(id, Booking::POSITION)?;
+            let label = r.read_field(id, Booking::POSITION)?;
             rows.put(
                 Ordinal(0),
                 NewSpan {
@@ -198,108 +201,11 @@ fn ranges(calls: Arc<[AtomicUsize; 3]>) -> (Home<Ranges>, Session<Ranges>) {
     (home, s)
 }
 
-#[test]
-fn the_last_deletion_empties_the_range() {
-    let lean = include_str!(
-        "../../../../../proofs/lean/composition/ordered_settlement/OrderedSettlement.lean"
-    );
-    let expected =
-        include_str!("../../../../../proofs/quint/relational/completion_frontier.itf.json");
-    for reverse in [false, true] {
-        let calls = Arc::<[AtomicUsize; 3]>::default();
-        let (_home, s) = ranges(calls.clone());
-        let who = s.principal();
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
-            d.insert(Track {
-                calendar: 1,
-                support: 2,
-            })
-        })
-        .and_then(Acted::executed)
-        .unwrap();
-        calls[2].store(0, SeqCst);
-        let ((track, a, b), _) = s
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
-                let track = d.insert(Track {
-                    calendar: 1,
-                    support: 0,
-                })?;
-                Ok((
-                    track,
-                    d.insert(booking(track, 0, 0, 12, 0.1))?,
-                    d.insert(booking(track, 1, 0, 12, 0.1))?,
-                ))
-            })
-            .and_then(Acted::executed)
-            .unwrap();
-        let mut trace = Vec::new();
-        let mut answers = Vec::new();
-        for (i, remove) in [
-            None,
-            Some(if reverse { b } else { a }),
-            Some(if reverse { a } else { b }),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if let Some(id) = remove {
-                s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(id))
-                    .and_then(Acted::executed)
-                    .unwrap();
-            }
-            let seen = s.pin().unwrap().produced::<Count>(track).unwrap().unwrap();
-            let runs = calls[0].swap(0, SeqCst);
-            trace.push(format!(r##"    {{ "#meta": {{ "index": {} }}, "seen": {{ "#bigint": "{seen}" }}, "runs": {{ "#bigint": "{runs}" }} }}"##,i+1));
-            answers.push(seen);
-        }
-        assert_eq!(answers, [2, 1, 0]);
-        assert!(lean.contains(&format!(
-            "def completionVector : List Nat := {}",
-            format!("{answers:?}").replace(' ', "")
-        )));
-        assert_eq!(calls[2].load(SeqCst), 0);
-        assert_eq!(
-            trace.join(",\n"),
-            expected
-                .lines()
-                .skip(5)
-                .take(3)
-                .collect::<Vec<_>>()
-                .join("\n")
-        );
-    }
-}
-
-#[test]
-fn an_empty_range_is_still_a_dependency() {
-    let calls = Arc::<[AtomicUsize; 3]>::default();
-    let (_home, s) = ranges(calls.clone());
-    let who = s.principal();
-    let (track, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
-            d.insert(Track {
-                calendar: 1,
-                support: 0,
-            })
-        })
-        .and_then(Acted::executed)
-        .unwrap();
-    assert_eq!(s.pin().unwrap().produced::<Count>(track).unwrap(), Some(0));
-    calls[0].store(0, SeqCst);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
-        d.insert(booking(track, 1, 0, 12, 0.1))
-    })
-    .and_then(Acted::executed)
-    .unwrap();
-    assert_eq!(calls[0].load(SeqCst), 1);
-    assert_eq!(s.pin().unwrap().produced::<Count>(track).unwrap(), Some(1));
-}
-
 #[derive(WorthProducer)]
-#[worth(producer="plan.label", subject = Span, output=u64, reads(Span::LABEL))]
+#[worth(name="plan.label", subject = Span, output=u64, reads(Span::LABEL))]
 pub struct Label;
 #[derive(WorthAction)]
-#[worth(action = "plan.both", writes(Track, Booking, Source))]
+#[worth(name = "plan.both", writes(Track, Booking, Source))]
 pub struct Both {}
 worth_program! {
     pub struct Parallel;
@@ -318,7 +224,7 @@ fn emitting_cone(workers: usize) -> String {
     let seen = Arc::new(Mutex::new(None));
     let emitted = seen.clone();
     let home = Home::<Parallel>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
-        .produce::<A>(|r, id| Ok(r.field(id, Source::SUPPORT)?))
+        .produce::<A>(|r, id| Ok(r.read_field(id, Source::SUPPORT)?))
         .produce::<B>(move |r, id| {
             if workers == 2 {
                 gate.rendezvous(2);
@@ -343,7 +249,7 @@ fn emitting_cone(workers: usize) -> String {
                 peer.rendezvous(2);
             }
             assert!(emitted.lock().unwrap().replace(id).is_none());
-            Ok(r.field(id, Span::LABEL)?)
+            Ok(r.read_field(id, Span::LABEL)?)
         })
         .open()
         .unwrap()
@@ -351,7 +257,7 @@ fn emitting_cone(workers: usize) -> String {
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let (source, receipt) = s
-        .act::<Both, _>(Run::Fresh, who, None, |d| {
+        .act(Run::fresh(who, Both {}), |d, _| {
             let track = d.insert(Track {
                 calendar: 1,
                 support: 0,
@@ -368,22 +274,21 @@ fn emitting_cone(workers: usize) -> String {
     let pin = s.pin().unwrap();
     assert_eq!(receipt.derived().max_in_flight, workers.min(2));
     assert_eq!(
-        pin.produced::<Label>(seen.lock().unwrap().unwrap())
-            .unwrap(),
+        pin.output::<Label>(seen.lock().unwrap().unwrap()).unwrap(),
         Some(1)
     );
-    assert_eq!(pin.produced::<C>(source).unwrap(), Some(5));
+    assert_eq!(pin.output::<C>(source).unwrap(), Some(5));
     format!("{:?}", pin.commit())
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="plan.assignment",from=Booking,to=Track)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="plan.assignment",from=Booking,to=Track)]
 pub struct Assignment;
 #[derive(WorthProducer)]
-#[worth(producer="plan.place", subject = Booking, output=u64, emits(Assignment), reads(Booking::TRACK, Track::SUPPORT))]
+#[worth(name="plan.place", subject = Booking, output=u64, emits(Assignment), reads(Booking::TRACK, Track::SUPPORT))]
 pub struct Place;
 #[derive(WorthProducer)]
-#[worth(producer="plan.assigned", subject = Booking, output=u64, reads(Booking::{POSITION, TRACK}, Track::SUPPORT), outgoing(Assignment))]
+#[worth(name="plan.assigned", subject = Booking, output=u64, reads(Booking::{POSITION, TRACK}, Track::SUPPORT), outgoing(Assignment))]
 pub struct Assigned;
 #[derive(worth_query_decl::WorthReads)]
 #[worth(outgoing(Assignment))]
@@ -391,7 +296,7 @@ pub struct AttemptClaims;
 type Attempt = crate::suite::Unlisted<AttemptClaims>;
 
 #[derive(WorthProducer)]
-#[worth(includes(Attempt), producer="plan.undeclared", subject = Booking, output=u64, reads(Booking::POSITION, Track::SUPPORT))]
+#[worth(includes(Attempt), name="plan.undeclared", subject = Booking, output=u64, reads(Booking::POSITION, Track::SUPPORT))]
 pub struct Undeclared;
 worth_program! {
     pub struct Links;
@@ -403,56 +308,4 @@ worth_program! {
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-#[test]
-fn an_unranked_emitted_link_requires_a_completed_writer_even_on_a_miss() {
-    let calls = Arc::new(AtomicUsize::new(0));
-    let runs = calls.clone();
-    let home = Home::<Links>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Assigned>(move |r, id| {
-            runs.fetch_add(1, SeqCst);
-            Ok(r.outgoing::<Assignment>(id)?.len() as u64)
-        })
-        .produce::<Undeclared>(|r, id| {
-            if r.field(id, Booking::POSITION)? == 1 {
-                let _caught = r.scoped::<Attempt>().outgoing::<Assignment>(id);
-            }
-            Ok(0)
-        })
-        .produce_rows::<Place>(|r, id, rows| {
-            let track = r.field(id, Booking::TRACK)?;
-            rows.link::<Assignment>(id.into(), track.into())?;
-            Ok(1)
-        })
-        .open()
-        .unwrap()
-        .0;
-    let who = principal(&home, "editor", EDITOR);
-    let s = home.session(who).unwrap();
-    let ((track, id), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
-            let track = d.insert(Track {
-                calendar: 1,
-                support: 0,
-            })?;
-            Ok((track, d.insert(booking(track, 0, 0, 12, 0.1))?))
-        })
-        .and_then(Acted::executed)
-        .unwrap();
-    let before = s.pin().unwrap();
-    assert_eq!(before.produced::<Assigned>(id).unwrap(), Some(1));
-    assert_eq!(calls.load(SeqCst), 1);
-    let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
-        d.insert(booking(track, 1, 0, 12, 0.1))
-    });
-    assert!(
-        matches!(
-            &result,
-            Err(Error::ProducerDefect {
-                defect: worth_query_host::ProducerDefect::Undeclared,
-                ..
-            })
-        ),
-        "{result:?}"
-    );
-    assert_eq!(s.pin().unwrap().commit(), before.commit());
-}
+mod emitted_links;

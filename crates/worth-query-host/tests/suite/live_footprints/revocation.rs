@@ -27,9 +27,9 @@ fn a_revocation_inside_a_debounce_window_wakes_at_once_and_drops_the_rows() {
     assert_eq!(page.poll(), Seen::Pending, "the debounce holds the edit");
     let woken = wakes.load(Ordering::SeqCst);
     clock.advance(Duration::from_millis(100)).unwrap();
-    let governance = home.governance();
-    let grant = governance.grant_id(b"viewer");
-    governance.revoke(GrantTarget::Scope(SCOPE), grant).unwrap();
+    let grant = worth_query_host::grant_named(b"viewer");
+    home.govern(|tx| tx.revoke(GrantTarget::Scope(SCOPE), grant))
+        .unwrap();
     assert_eq!(
         wakes.load(Ordering::SeqCst),
         woken + 1,
@@ -64,8 +64,8 @@ fn restoring_the_same_grant_cannot_release_output_queued_before_revocation() {
     assert!(queued.posture().unwrap().is_some());
     set(&editor, row, Account::RANK, 5);
     let target = GrantTarget::Scope(SCOPE);
-    let gov = home.governance();
-    gov.revoke(target, gov.grant_id(b"viewer")).unwrap();
+    home.govern(|tx| tx.revoke(target, worth_query_host::grant_named(b"viewer")))
+        .unwrap();
     assert!(queued.posture().unwrap().is_none());
     grant(&home, ("viewer", viewer.principal()), VIEWER, target);
     assert_eq!(calls.load(Ordering::SeqCst), 3);

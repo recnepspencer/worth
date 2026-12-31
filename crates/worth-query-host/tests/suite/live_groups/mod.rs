@@ -18,18 +18,19 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, Counter, Disclosed, EntityRef, FieldRef,
-    FieldType, RebacPolicy, WorthAction, WorthQuery, WorthSchema, WritableField,
+    lowering::WritableField, worth_program, Ability, BoundedString, BranchAuthorization, Counter,
+    Disclosed, EntityRef, FieldRef, FieldType, RebacPolicy, ScopeKey, WorthAction, WorthEntity,
+    WorthQuery,
 };
 use worth_query_host::{
-    Ability, Acted, Aggregate, CursorKey, Draft, Frame, GroupDelta, GroupFrame, Grouped, Home,
-    HomeConfig, Live, ManualClock, RamDisk, RamMedia, Run, ScopeKey, Session,
+    Acted, Aggregate, CursorKey, Draft, Frame, GroupDelta, GroupFrame, Grouped, Home, HomeConfig,
+    Live, ManualClock, RamDisk, RamMedia, Run, Session, SnapshotRead,
 };
 
 use super::fixture::{clock, grant, principal, text, EDITOR, HOME, VIEWER};
 
-#[derive(Debug, WorthSchema)]
-#[worth(entity = "desk.account")]
+#[derive(Debug, WorthEntity)]
+#[worth(name = "desk.account")]
 pub struct Account {
     pub label: BoundedString<16>,
     pub region: BoundedString<8>,
@@ -43,15 +44,15 @@ pub struct Account {
     pub exposure: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "desk.customer")]
+#[derive(WorthEntity)]
+#[worth(name = "desk.customer")]
 pub struct Customer {
     pub name: BoundedString<16>,
 }
 
 /// A narrow row kept by the hundred thousand.
-#[derive(Debug, WorthSchema)]
-#[worth(entity = "desk.order")]
+#[derive(Debug, WorthEntity)]
+#[worth(name = "desk.order")]
 pub struct Order {
     pub color: BoundedString<8>,
     pub amount: i64,
@@ -59,33 +60,33 @@ pub struct Order {
 
 /// Every account's label: it reads no region, balance or credit.
 #[derive(WorthQuery)]
-#[worth(query = "desk.labels", from = Account, public, order_by(label), select(label))]
+#[worth(name = "desk.labels", from = Account, public, order_by(label), select(label))]
 pub struct Labels;
 
 /// The open accounts' labels.
 #[derive(WorthQuery)]
-#[worth(query = "desk.open_labels", from = Account, public, filter = "open > 0",
+#[worth(name = "desk.open_labels", from = Account, public, filter = "open > 0",
         order_by(label), select(label))]
 pub struct OpenLabels;
 
 /// Every field of every open account: what a fresh grouping reads.
 #[derive(WorthQuery)]
-#[worth(query = "desk.open_accounts", from = Account, public, filter = "open > 0",
+#[worth(name = "desk.open_accounts", from = Account, public, filter = "open > 0",
         order_by(label), limit = 500)]
 pub struct OpenAccounts;
 
 /// The first three of them.
 #[derive(WorthQuery)]
-#[worth(query = "desk.first_accounts", from = Account, public, filter = "open > 0",
+#[worth(name = "desk.first_accounts", from = Account, public, filter = "open > 0",
         order_by(label), limit = 3)]
 pub struct FirstAccounts;
 
 #[derive(WorthQuery)]
-#[worth(query = "desk.orders", from = Order, public, order_by(color), select(color))]
+#[worth(name = "desk.orders", from = Order, public, order_by(color), select(color))]
 pub struct Orders;
 
-#[derive(WorthSchema)]
-#[worth(entity = "desk.line")]
+#[derive(WorthEntity)]
+#[worth(name = "desk.line")]
 pub struct Line {
     pub quantity: i64,
     #[worth(derived = "quantity + 1")]
@@ -93,11 +94,11 @@ pub struct Line {
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "desk.lines", from = Line, public, order_by(quantity), select(quantity))]
+#[worth(name = "desk.lines", from = Line, public, order_by(quantity), select(quantity))]
 pub struct Lines;
 
 #[derive(WorthAction)]
-#[worth(action = "desk.edit", writes(Account, Customer, Order, Line))]
+#[worth(name = "desk.edit", writes(Account, Customer, Order, Line))]
 pub struct Edit {}
 
 worth_program! {
@@ -169,10 +170,12 @@ pub fn account(label: &str, region: &str, balance: i64) -> Account {
 /// Runs `edit` as one commit of `session`.
 pub fn commit<R>(
     session: &Session<Desk>,
-    edit: impl FnMut(&mut Draft<'_, Desk, Edit>) -> Result<R, worth_query_host::Error>,
+    mut edit: impl FnMut(&mut Draft<'_, Desk, Edit>) -> Result<R, worth_query_host::Error>,
 ) -> R {
     session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, edit)
+        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
+            edit(draft)
+        })
         .and_then(Acted::executed)
         .unwrap()
         .0

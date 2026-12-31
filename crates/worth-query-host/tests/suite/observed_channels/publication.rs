@@ -1,5 +1,5 @@
 //! Interleave changes inside the action, after its transaction opened.
-use worth_query_host::{Draft, Error, GrantTarget, ReportStatus, Run};
+use worth_query_host::{Draft, Error, GrantTarget, ReportStatus, Run, SnapshotRead};
 
 use super::{health, Assign, Cell, Health, Label, Worker, World, KEYED};
 use crate::suite::fixture::{text, SCOPE};
@@ -7,17 +7,19 @@ use crate::suite::fixture::{text, SCOPE};
 #[test]
 fn a_draft_cannot_disclose_reports_arriving_after_read_revocation() {
     let w = World::new();
-    let governance = w.home.governance();
     let mut disclosed = false;
-    let result = w
-        .planner
-        .act::<Assign, _>(Run::Fresh, w.row.id(), None, |draft| {
-            governance.revoke(GrantTarget::Scope(SCOPE), governance.grant_id(b"planner"))?;
-            w.worker.report(1, health(20))?;
-            draft.require_fresh::<Health>(w.row.id())?;
-            disclosed = true;
-            Ok(())
-        });
+    let result = w.planner.act(Run::fresh(w.row, Assign {}), |draft, _| {
+        w.home.govern(|tx| {
+            tx.revoke(
+                GrantTarget::Scope(SCOPE),
+                worth_query_host::grant_named(b"planner"),
+            )
+        })?;
+        w.worker.report(1, health(20))?;
+        draft.require_fresh::<Health>(w.row.id())?;
+        disclosed = true;
+        Ok(())
+    });
     assert!(!disclosed, "a refusal at commit would be too late");
     // Absent under the authority that stands now, or withheld whole on the
     // authority the attempt was decided under: never the decision.
@@ -34,13 +36,11 @@ fn a_draft_cannot_disclose_reports_arriving_after_read_revocation() {
 fn even_an_action_without_writes_must_not_return_an_expired_decision() {
     let w = World::new();
     w.worker.report(1, health(20)).unwrap();
-    let result = w
-        .planner
-        .act::<Assign, _>(Run::Fresh, w.row.id(), None, |draft| {
-            let value = draft.require_fresh::<Health>(w.row.id())?;
-            w.wait(15_000_000);
-            Ok(value)
-        });
+    let result = w.planner.act(Run::fresh(w.row, Assign {}), |draft, _| {
+        let value = draft.require_fresh::<Health>(w.row.id())?;
+        w.wait(15_000_000);
+        Ok(value)
+    });
     assert!(
         matches!(result, Err(Error::ObservationUnavailable)),
         "{result:?}"
@@ -56,10 +56,10 @@ fn missing_expired_and_superseded_inputs_cannot_publish_a_decision() {
             "{answer:?}"
         )
     };
-    unavailable(w.assign(Run::Fresh, || panic!("absent")));
+    unavailable(w.assign(None, || panic!("absent")));
     w.worker.report(1, health(30)).unwrap();
-    unavailable(w.assign(Run::Fresh, || w.wait(15_000_000)));
-    unavailable(w.assign(Run::Fresh, || panic!("stale")));
+    unavailable(w.assign(None, || w.wait(15_000_000)));
+    unavailable(w.assign(None, || panic!("stale")));
     w.worker.report(2, health(31)).unwrap();
     // The bytes and deadline are identical. Only the revision changes.
     unavailable(w.assign(KEYED, || {
@@ -87,15 +87,13 @@ fn all_dependencies_must_hold_even_when_read_more_than_once() {
     let w = World::new();
     w.worker.report(1, health(30)).unwrap();
     w.worker.report(1, Label(text("a"))).unwrap();
-    let answer = w
-        .planner
-        .act::<Assign, _>(Run::Fresh, w.row.id(), None, |d| {
-            let a = d.require_fresh::<Label>(w.row.id())?;
-            let b = d.require_fresh::<Health>(w.row.id())?;
-            assert_eq!(a, d.require_fresh::<Label>(w.row.id())?);
-            w.wait(10);
-            d.set(w.row, Worker::ALLOCATED, b.free_millis)
-        });
+    let answer = w.planner.act(Run::fresh(w.row, Assign {}), |d, _| {
+        let a = d.require_fresh::<Label>(w.row.id())?;
+        let b = d.require_fresh::<Health>(w.row.id())?;
+        assert_eq!(a, d.require_fresh::<Label>(w.row.id())?);
+        w.wait(10);
+        d.set(w.row, Worker::ALLOCATED, b.free_millis)
+    });
     assert!(matches!(answer, Err(Error::ObservationUnavailable)));
     assert_eq!(w.planner.pin().unwrap().row(w.row).unwrap().allocated, 0);
 }
@@ -118,7 +116,7 @@ fn a_zero_write_preview_refuses_an_expired_or_superseded_observation_as_its_comm
     };
     let acted = |after: &dyn Fn()| {
         w.planner
-            .act::<Assign, _>(Run::Fresh, w.row.id(), None, |d| read(d, after))
+            .act(Run::fresh(w.row, Assign {}), |d, _| read(d, after))
             .map(drop)
     };
     let unavailable = |answer: Result<(), Error>| {

@@ -10,7 +10,7 @@ fn seen(
     sheet: worth_query_decl::EntityRef<Sheet>,
 ) -> String {
     let view = snapshot.view(sheet).map(|view| (view.kind, view.size));
-    let rendering = snapshot.produced::<Render>(sheet);
+    let rendering = snapshot.output::<Render>(sheet);
     let drawing = snapshot
         .open_blob(sheet, Sheet::DRAWING)
         .map(|reader| reader.map(read_out));
@@ -31,7 +31,7 @@ use sha2::{Digest, Sha256};
 use worth_query_decl::{
     worth_program, BlobField, BranchAuthorization, ChangedKey, RebacPolicy, RuleChanges, RuleDecl,
     Scope, ScopeRows, Violation, Watch, WorthAction, WorthBoundChangeRule, WorthBoundInvariant,
-    WorthProducer, WorthRule, WorthSchema,
+    WorthEntity, WorthProducer, WorthRule,
 };
 use worth_query_host::{
     Acted, CursorKey, DirectoryMode, Draft, Error, Home, HomeBuilder, HomeConfig,
@@ -41,8 +41,8 @@ use worth_query_host::{
 use super::directory_open::image;
 use super::fixture::{clock, Drawing, HOME};
 
-#[derive(WorthSchema)]
-#[worth(entity = "sheet.sheet")]
+#[derive(WorthEntity)]
+#[worth(name = "sheet.sheet")]
 pub struct Sheet {
     pub kind: i64,
     pub size: u32,
@@ -52,11 +52,11 @@ pub struct Sheet {
 
 /// A sheet's rendering: `size` bytes, out of line past one page.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.render", subject = Sheet, output = Vec<u8>, reads(Sheet::SIZE))]
+#[worth(name = "sheet.render", subject = Sheet, output = Vec<u8>, reads(Sheet::SIZE))]
 pub struct Render;
 
 #[derive(WorthAction)]
-#[worth(action = "sheet.draw", writes(Sheet))]
+#[worth(name = "sheet.draw", writes(Sheet))]
 pub struct Draw {}
 
 pub const KINDS: &str = "sheet.kinds";
@@ -138,7 +138,7 @@ fn within(rows: ScopeRows<'_, Sheet>) -> Result<(), Violation> {
 /// `builder` with the rendering producer and both rules bound.
 pub fn bound(builder: HomeBuilder<Sheets>) -> HomeBuilder<Sheets> {
     builder
-        .produce::<Render>(|r, id| Ok(rendering(r.field(id, Sheet::SIZE)?)))
+        .produce::<Render>(|r, id| Ok(rendering(r.read_field(id, Sheet::SIZE)?)))
         .bind_changes::<Kinds>(drawn)
         .bind_invariant::<Budget>(|_, rows| within(rows))
 }
@@ -176,10 +176,12 @@ pub fn sheet(size: u32) -> Sheet {
 /// commit's WAL position.
 pub fn draw<T>(
     session: &Session<Sheets>,
-    write: impl FnMut(&mut Draft<'_, Sheets, Draw>) -> Result<T, Error>,
+    mut write: impl FnMut(&mut Draft<'_, Sheets, Draw>) -> Result<T, Error>,
 ) -> Result<(T, u64), Error> {
     session
-        .act::<Draw, _>(Run::Fresh, session.principal(), None, write)
+        .act(Run::fresh(session.principal(), Draw {}), |draft, _| {
+            write(draft)
+        })
         .and_then(Acted::executed)
         .map(|(value, committed)| (value, committed.lsn()))
 }
@@ -207,7 +209,7 @@ pub fn refused_preview<W>(
 
 /// Stages `bytes` for attachment under the session's custody.
 pub fn upload(session: &Session<Sheets>, bytes: &[u8]) -> StagedBlobId {
-    let mut writer = session.blobs().writer().unwrap();
+    let mut writer = session.blob_writer().unwrap();
     writer.push(bytes).unwrap();
     writer.commit().unwrap()
 }
