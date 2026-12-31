@@ -11,11 +11,13 @@ of the `item: EntityRef<Item>` field. Without that attribute it returns `None`.
 a subject grants no authority to read it.
 
 ```rust
+use worth_query_ops::PinnedSnapshotOpsExt;
+
 #[derive(WorthRecipe)]
 #[worth(name = "shop.price", question = EntityRef<Item>, output = u64, reads(Item::CENTS))]
 pub struct Price;
 
-let (home, _) = builder.recipe::<Price>(|c, item| {
+let (home, _) = builder.bind_recipe::<Price>(|c, item| {
     Ok(c.field(*item, Item::CENTS)?.present().ok_or(Error::NotFound(item.id()))?)
 }).open()?;
 let pin = home.session(reader)?.pin()?;
@@ -36,7 +38,9 @@ cancellation token, call `job.ask::<Price>(&item)?` inside a compute job.
 To save the answer, give the job a writer from the same home.
 
 ```rust
-let writer = home.memo_writer();
+use worth_query_ops::{OpsHome, PinnedSnapshotOpsExt};
+
+let writer = OpsHome::new(&home).memo_writer();
 let job = pin.compute_job(budget, stop)?;
 let (price, ledger) = job.run(|job| writer.persist_answer::<Price>(job, &item))?;
 ```
@@ -88,6 +92,8 @@ would return the same value. A draft's reliance is checked again at seal.
 ## Landing what a preview computed
 
 ```rust
+use worth_query_ops::OpsPreviewExt;
+
 let review = branches.review(ReviewTarget::Merge(work))?;
 let shown = review.with_candidate(|head| {
     head.with_job(|job| job.ask::<Price>(&item))

@@ -116,7 +116,7 @@ fn move_task(s: &Session<Planner>, task: EntityRef<Task>, to: EntityRef<Project>
     // The sensitive cost field rules out both pin.row(task) and pin.get_row(task).
 
     // The one live primitive: a query kept current, folded in O(k log N).
-    let mut live = s.live(Tasks, Pace::immediate())?.fold(Task::COST);
+    let mut live = s.live(Tasks, Pace::immediate())?.with_fold(Task::COST);
     live.poll()?;
     let _total = live.folded();            // sum/count/min/max of what this reader sees
     Ok(())

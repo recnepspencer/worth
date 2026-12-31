@@ -552,7 +552,7 @@ attempt or speculative sibling cannot invalidate that demand.
 A merge preview, review or readiness spends the bounded root its host issued
 (`ExecutionProfile::merge_reviews`), its trial settlement included. A durable
 seal, a reconcile and a gate at the writer keep their own root. No caller
-cancels it, except an action that called `Draft::limit_settlement`, and then
+cancels it, except an action that called `OpsDraftAdvancedExt::limit_settlement`, and then
 only until the WAL admits its cut.
 
 ## 3. The fail-closed front door
@@ -674,7 +674,7 @@ metadata, and caches that can be dropped (memos and live controllers).
 
 ```rust
 session.act(Run::fresh(subject, Edit {}).with_request_key(key).with_proof(proof), |draft, input| { ... })?
-session.act(Run::reviewed(shown.head(), subject, ApplyBatch {}).with_request_key(key).with_proof(proof), |draft, input| { ... })?
+session.act(Run::reviewed(shown.head(), key, subject, ApplyBatch {}).with_proof(proof), |draft, input| { ... })?
 ```
 
 - **Action basis.** The derive sets `WorthAction::Basis` to `Latest` by
@@ -782,7 +782,7 @@ session.act(Run::reviewed(shown.head(), subject, ApplyBatch {}).with_request_key
   deny corrupt. Dropping even one deny right could otherwise grant access.
 - **Placed principals.** A program's one principal entity
   (`#[worth(name = "..", principal)]`) is the table principals are
-  minted in: `Draft::place_principal` places a registered principal on a
+  minted in: `OpsDraftAdvancedExt::place_principal` places a registered principal on a
   branch under that id, so relations and path rules reach it; one already
   placed where the writer cannot see it refuses as absent, exactly as one
   never registered does. The home keeps its standing, never rewound; the
@@ -833,15 +833,15 @@ session.act(Run::reviewed(shown.head(), subject, ApplyBatch {}).with_request_key
   separating clause cannot count approvals from a partial history.
 - **Step-up authentication.** `fresh_auth(..)` actions spend a single-use
   `FreshAuthProof` in their own commit.
-- **Program nonces.** `Draft::spend_nonce(space, digest)` spends a
+- **Program nonces.** `OpsDraftAdvancedExt::spend_nonce(space, digest)` spends a
   program's single-use digest in `SpentNonces` aspect two, keyed by
   `program_nonce_key(space, digest)`. It returns false when
-  the digest is already spent. `Draft::is_nonce_spent` and
+  the digest is already spent. `OpsDraftAdvancedExt::is_nonce_spent` and
   `Draft::record::<R>` read through the attempt's read set, so a commit
   that spends the digest or changes the record meanwhile reruns the
   attempt. Undo, checkout and fork leave a spent digest spent. A restore
   re-spends digests spent after the point through `LaterRevocations`.
-  `Session::is_nonce_spent` and `IsolatedHome::inspect_nonce_spent` read
+  `OpsSessionExt::is_nonce_spent` and `IsolatedHome::inspect_nonce_spent` read
   the same row; `IsolatedHome::inspect_record` reads a keyed record of a
   restored or isolated home.
 - **One code path.** The guard (rule F) requires every authenticated
@@ -906,8 +906,8 @@ addresses intact.
 ### One read door: `Session::pin`
 
 - `session.pin()?` returns a `PinnedSnapshot`: one commit, disclosed to one
-  principal, immutable and shareable. `pin_at(commit)` reads history,
-  and `pin.diff_from(&earlier)` compares two pins, under the authority that
+  principal, immutable and shareable. `pin_at(PinTarget::Commit(commit))` reads history,
+  and `pin.diff_from(&earlier)` (via `worth_query_ops::OpsReadExt`) compares two pins, under the authority that
   holds today.
 - `pin.reduction::<R>(&at)` and `Confined::reduction::<R>(&at)` read one
   co-disclosed group. Each registered reduction has a typed tree ordered
@@ -977,7 +977,7 @@ visible row contributes only the requested aspects in request order.
 An ordered query uses a leading key bound and requires every declared
 index key to be open. The view projects the union of index candidates
 once. The matcher checks all predicates on disclosed values before
-ordering and paging. `QueryPage::plan()` reports `Scan` when no index
+ordering and paging. `OpsQueryPageExt::plan()` reports `Scan` when no index
 can narrow the read. A declaration with `require_index` must have a
 usable path even when all optional parameters are absent.
 
@@ -1064,7 +1064,7 @@ Inspection never publishes a revision or wakes subscribers.
 
 ### Tags, persisted readings and the trusted home
 
-- `SessionBranches::tag` opens a fenced branch view. A slot is local to one
+- `OpsSessionBranchesExt::tag` opens a fenced branch view. A slot is local to one
   branch, and only a target reachable through that branch's history is
   visible. `change_tag` compares that same visible value under the writer
   fence. The spine checks entry for the reader, direct-write authority for
@@ -1182,11 +1182,11 @@ Inspection never publishes a revision or wakes subscribers.
   wake may finish after close. It cannot advance a replacement subscriber.
   Restoring a grant leaves earlier queued output invalid. A lagged poll
   drains the retained tail before unlocking so the next edit can wake it.
-- `session.live_impact(field)` returns session-local `LiveId` values in
+- `session.live_impact(field)` (via `worth_query_ops::OpsSessionExt`) returns session-local `LiveId` values in
   opening order. Weak references follow the current footprint through
   a fold or grouping and expire on close or drop. A separate session
   has its own list, even for the same principal.
-- `session.changes()` is the exact change stream. `on_dirty(cb)` wakes a host
+- `session.changes()` (via `worth_query_ops::OpsSessionExt`) is the exact change stream. `on_dirty(cb)` wakes a host
   without polling.
 - Live handles follow their session. An undo, a redo or a switch of branch
   arrives as a `Delta` of what differs between the commit last delivered
@@ -1685,7 +1685,7 @@ order, committed holders and links with real host edits.
   at opening and again under the writer lock. A mismatch publishes nothing.
   `Shown::review_token` authenticates the durable history position and
   reader binding with the home's cursor key under a distinct domain.
-  `Session::decode_reviewed_head` checks branch access, the tag, home,
+  `OpsSessionExt::decode_reviewed_head` checks branch access, the tag, home,
   branch, principal and purpose. It permits an older revision so a retry
   can reach the keyed receipt. A history position alone carries no review.
 - Stamps follow a Lamport merge clock: a merge commit's clock is one past
@@ -1765,13 +1765,13 @@ the row. A pair of settled rows is witnessed by the witnesses of both.
   pair. It has no probe, so it cannot report a third row.
 - **Join regions belong to settlement.** A commit that crosses the region of
   another makes that one settle again on the newer head. The action does not
-  run again and `Committed::attempts()` does not move, unless something the
+  run again and `OpsCommittedExt::attempts()` does not move, unless something the
   action itself read has changed. No lane is held while it settles, so other
   commits to the branch go on; each that crosses it makes it settle once more.
   Two suppliers placing overlapping parts at
   once both land, and the pair exists. A prepared preview never rebases, so
   any commit since refuses its publication, whether or not it came near.
-- **A receipt counts the writer's own outputs.** `Committed::derived()` leaves
+- **A receipt counts the writer's own outputs.** `OpsCommittedExt::derived()` leaves
   out the work of settling path and pair rows and the keys of their indexes,
   which would tell of rows the
   writer may not see. `Diagnostics::path_stats` and `pair_stats` keep the

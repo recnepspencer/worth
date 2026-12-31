@@ -87,8 +87,8 @@ pub struct Task {
   removals both stay) or `merge = "prefer_richer"` on an `Option` (a value
   beats a clear, which beats never set). `manual` and
   `manual_when = "theirs < ours"` hold a field for an explicit resolution.
-  Every other field merges three-way. `draft.clear` stores an explicit clear,
-  which a merge keeps apart from a field the other side never touched.
+  Every other field merges three-way. Passing `None` to `draft.set` stores an
+  explicit clear, which a merge keeps apart from a field the other side never touched.
 
 ### Field policies
 
@@ -151,7 +151,7 @@ The declarations below all come from the crate test suites.
 | `WorthRelation` (identifiable relation) | an edge with a `RelationId`, rewired and edited in place | `#[worth(name = "x.guarantees", from = C, to = A, identifiable)]` on a struct with payload fields |
 | `WorthEntity` partition isolation | entity references stay in the row's own disclosure scope | `partition_isolated` on the entity; `#[worth(cross_partition)]` on a field that may leave it |
 | `WorthProjection` | a typed subset of one entity's fields, read by their aspects alone | `#[worth(of = Account)]`; each field names the entity's field and must have its type |
-| `WorthEntity` principal entity | the program's principals are rows of this table: `GovernanceTx::set_principal` mints each principal's id in it, and `Draft::place_principal(principal, row)` places a registered principal on a branch under that id, so relations and path rules reach the principal itself (`Draft::insert` of it refuses) | `#[worth(name = "x.employee", principal)]`; at most one per program, a branch row neither owned nor in a co-disclosure class |
+| `WorthEntity` principal entity | the program's principals are rows of this table: `GovernanceTx::set_principal` mints each principal's id in it, and `OpsDraftAdvancedExt::place_principal(principal, row)` places a registered principal on a branch under that id, so relations and path rules reach the principal itself (`Draft::insert` of it refuses) | `#[worth(name = "x.employee", principal)]`; at most one per program, a branch row neither owned nor in a co-disclosure class |
 | `WorthEntity` frozen class | A branch root names an open authored enum field. Commit the state change separately when entering or leaving the frozen state. | `#[worth(name = "catalog.item", frozen_when(STATE = ItemState::Released))]` with `WorthBinaryValue` on the enum. Inspect `ProgramDecl::of::<Catalog>()?.frozen_members::<Item>()?` for all descendants, outgoing relations and writable incoming links. |
 | `WorthEntity` co-disclosure | rows seen by exactly those who see their owner row, placed in its cluster; no grant names them and their owner never changes | `#[worth(name = "x.sub_account", disclosed_with = Account)]` with one `EntityRef<Account>` field (or `via = field`) |
 | derived field | a field the commit computes from the row's fields and its owner's (`parent.rate`), never written | `#[worth(derived = "quantize(principal * parent.rate, 2, Rounding::NearestEven)")]` |
@@ -166,7 +166,7 @@ reads, a cycle, a derived field reading a formula field, and a derived field
 that is a counter or keys a uniqueness constraint, the owned key or an
 interval, spatial or multi-field BM25 index. The commit
 settles each in one pass, reading exactly the fields it names: an edit of
-any other field evaluates nothing (`Committed::derived()` reports what it
+any other field evaluates nothing (`OpsCommittedExt::derived()` reports what it
 evaluated and what came out unchanged), and a `quantize` that rounds an
 edit away stops it at the field. `Draft::set` of a derived field does not
 compile; reading one in the draft evaluates it over the attempt's own
@@ -236,7 +236,7 @@ when no output exists yet. Declare `uses(P)` for the output.
 
 A recipe can combine `memo(E::FIELD)` with `reductions(R)`. The reduction
 tracks its own key, order and leaf columns. The field list still limits
-direct reads. For an open, unordered signed sum, `draft.staged_total::<R>(&group)`
+direct reads. For an open, unordered signed sum, `draft.staged_total::<R>(&group)` (via `worth_query_ops::OpsDraftAdvancedExt`)
 returns a `SignedTotal` with `count()` and `sum()` after staged edits. It accepts the group's full one- to four-column key.
 
 A helper takes a named set, so it compiles once and cannot read more when
@@ -534,8 +534,9 @@ fn count_tasks(
 }
 ```
 
-Install `count_tasks` once on each builder that opens `Planner`. A reader
-can then call `pin.with_job(|job| job.ask::<TaskCount>(&TaskSelection::AllVisible))?`.
+Install `count_tasks` once on each builder that opens `Planner`. With
+`worth_query_ops::PinnedSnapshotOpsExt` in scope, a reader can then call
+`pin.with_job(|job| job.ask::<TaskCount>(&TaskSelection::AllVisible))?`.
 
 **Programs across crates.** Give each domain a part, an installer and a
 small read handle. In the [three-crate example](../courts/composed-program-court/tests/suite.rs),
@@ -785,13 +786,14 @@ rule declares, not the closure or function that decides it.
 **Actions.**
 
 - `writes_from(Edit, Connect)` composes the declared targets at compile time.
-  Inside a batch, use `draft.subaction::<Edit>()` for Edit's typed writes.
+  Inside a batch, use `draft.subaction::<Edit>()` (via `worth_query_ops::OpsDraftAdvancedExt`) for Edit's typed writes.
   The batch owns admission, approvals and effects. No sub-action runs
   separately. The program checks the combined targets, including fields.
 - `writes(..)` declares the action's direct targets. The derive implements
   `Writes<E>` for exactly those tables, so a draft cannot write anything
   else. `writes(Account::LABEL, Account::NOTE)` declares single fields
-  instead: the action may `set`, `clear` or `add` exactly those
+  instead: the action may `set` (including `None` to clear an optional field)
+  or `add` exactly those
   (`WritesField<E, F>`), and a write of any other field does not compile.
   `ActionDecl::written()` records each `ActionWrite::Row` or
   `ActionWrite::Field` separately. The host checks ordinary and ordered
@@ -813,15 +815,15 @@ rule declares, not the closure or function that decides it.
 add `#[worth(name = "cell.health", max_entries = 16384, max_bytes = 64,
 stale_after_micros = 15000000)]`, and list the type in `observed: [Health]`
 in `worth_program!`. The byte limit includes the eight-byte column tag.
-A worker with branch entry calls `session.report(sequence, health)?` for
+A worker with branch entry calls `session.report(sequence, health)?` (via `worth_query_ops::OpsSessionExt`) for
 itself. Start at a positive sequence and increase it for each new report.
 A duplicate cannot renew freshness. Each branch has its own entry limit per
 channel. Stale reports retain their sequence and count toward the limit.
 Deactivating a worker frees its capacity, and reactivation starts empty.
 
 Place the worker's principal on the branch and grant readers `Read` on
-that row. Use `session.observed::<Health>(worker)?` for status and
-`draft.require_fresh::<Health>(worker)?` for a decision. Publication refuses
+that row. Use `session.observed::<Health>(worker)?` (via `worth_query_ops::OpsSessionExt`) for status and
+`draft.require_fresh::<Health>(worker)?` (via `worth_query_ops::OpsDraftAdvancedExt`) for a decision. Publication refuses
 a changed or expired input with `HOST_OBSERVATION_UNAVAILABLE` (`err.code() == "HOST_OBSERVATION_UNAVAILABLE"`). Only the
 action's durable result survives recovery. Reopening, forking and rewinding
 start with no reports on the new or rewound branch. Fast-forward merges
@@ -902,12 +904,14 @@ Use `home.govern_read` to inspect several facts on one snapshot, without a
 commit or WAL write. The closure runs once and has no write methods.
 
 ```rust
+use worth_query_ops::OpsGovernanceTxExt;
+
 let (groups, grants) = home.govern_read(|g| {
     Ok::<_, Error>((g.principal_groups(ada)?, g.grants_reaching(ada)?))
 })?;
 ```
 
-Inside either `govern_read` or `govern`, `g.list_grants(target)` lists
+Inside either `govern_read` or `govern` (with `worth_query_ops::OpsGovernanceTxExt` in scope), `g.list_grants(target)` lists
 installed grants on a target. `g.grants_held_by(ada)` lists direct grants
 across all targets, including inherited branch grants. `grants_reaching`
 also includes grants held by transitive groups. These lists include expired
@@ -919,7 +923,7 @@ one, makes the commit retry the closure.
 **Placed principals.** In a program with a principal entity, a principal's
 standing (registered, active, suspended) stays a home row that never
 rewinds, while its row on a branch is ordinary branch state: an action
-places it with `draft.place_principal(ada, Employee { .. })`, relates it
+places it with `draft.place_principal(ada, Employee { .. })` (via `worth_query_ops::OpsDraftAdvancedExt`), relates it
 (`w.relate::<Manages>(ada, bob)`), and may delete it or undo the
 placement, which removes only that branch's row and edges. Placing one
 already placed where the writer cannot see it refuses as `NotFound`,
@@ -1254,6 +1258,8 @@ For an edit that requires the exact revision a reader saw, declare
 `basis = reviewed` and register the action in the program or part.
 
 ```rust
+use worth_query_ops::OpsSessionExt;
+
 #[derive(WorthAction)]
 #[worth(name = "planner.approve_cost", writes(Task), basis = reviewed)]
 pub struct ApproveCost {}
@@ -1262,7 +1268,7 @@ let shown = session.durable_shown()?;
 show_cost(shown.pin().view(task)?.cost)?;
 let key = RunKey::unbounded(operation_id).with_request(payload_digest);
 let result = session.act(
-    Run::reviewed(shown.head(), task.id(), ApproveCost {}).with_request_key(key),
+    Run::reviewed(shown.head(), key, task.id(), ApproveCost {}),
     |draft, _| draft.set(task, Task::COST, cost),
 )?;
 ```
@@ -1281,10 +1287,12 @@ invalidates outstanding tokens. On reconnect, select the same durable
 branch as the same principal and purpose, then recover the original review.
 
 ```rust
+use worth_query_ops::OpsSessionExt;
+
 let reviewed = session.decode_reviewed_head(&token)?;
 let key = RunKey::unbounded(operation_id).with_request(payload_digest);
 let retry = session.act(
-    Run::reviewed(&reviewed, task.id(), ApproveCost {}).with_request_key(key),
+    Run::reviewed(&reviewed, key, task.id(), ApproveCost {}),
     |draft, _| draft.set(task, Task::COST, cost),
 )?;
 ```
@@ -1340,15 +1348,16 @@ let session = home.session(author)?;
 let input = ReleaseEco { revision: 7 };
 let plan: ActionPlan<ReleaseEco> = session.plan_action(eco, input)?;
 for reviewer in [&qa_one, &qa_two] {
-    match reviewer.approve(&plan)?.outcome() {
+    match reviewer.branches().approve(plan.proposal())?.outcome() {
         ApprovalOutcome::Recorded => unreachable!("branch vote"),
         ApprovalOutcome::Counted => show_counted(),
         ApprovalOutcome::AlreadyCounted => show_duplicate(),
         ApprovalOutcome::Discarded(why) => show_discard(why),
     }
 }
-let readiness = session.approval_readiness(plan.proposal())?;
-if readiness.approvals.iter().all(|(_, progress)| progress.met()) {
+let readiness = session.branches().approval_readiness(plan.proposal())?;
+// Use `worth_query_ops::OpsReadinessExt::details(&readiness)` to inspect per-clause counts.
+if readiness.is_ready() {
     session.act(Run::approved(&plan), |draft, approved| {
         draft.set(eco, Eco::RELEASED, approved.revision)
     })?.executed()?;
@@ -1396,6 +1405,8 @@ transaction, so a revocation that lands first makes the whole change fail
 and one that lands meanwhile runs it again, refused:
 
 ```rust
+use worth_query_ops::OpsGovernanceWriteExt;
+
 home.govern(|g| {
     g.require_branch_right(steward, MAIN, Ability::Protect)?;
     g.set_approval_group(MAIN, quality, Some(one))?;
@@ -1403,19 +1414,19 @@ home.govern(|g| {
 })?;
 ```
 
-`g.protected_branches(steward)` lists every branch whose protection is not
+`g.protected_branches(steward)` (via `worth_query_ops::OpsGovernanceTxExt`) lists every branch whose protection is not
 `BranchProtection::open()`, with its name, protection and approval groups,
 whatever the steward may enter. It refuses a steward without `Protect` on
 `MAIN`, checked in the same attempt. `session.branches().list` shows only
 the branches its reader may enter, so it is no governance summary.
 
 One person can author under an old identity and vote under a new one.
-`home.govern(|tx| tx.link_principals(old, new))` records that both identities are
+`home.govern(|tx| tx.link_principals(old, new))` (via `worth_query_ops::OpsGovernanceWriteExt`) records that both identities are
 the same author. Links are transitive and permanent. They only affect author
 separation, and no grants or standing move. Once linked, a vote by any
 linked identity on a subject that another linked identity authored returns
 `AuthorCannotApprove`. This holds for single-commit and multi-commit
-merges. `g.linked_principals(p)` lists the links for audit. Authorship that
+merges. `g.linked_principals(p)` (via `worth_query_ops::OpsGovernanceTxExt`) lists the links for audit. Authorship that
 cannot be read fails closed with `AuthorsUnknown`.
 
 Pass the same handle throughout. Inspect it with `plan.subject()`,
@@ -1473,15 +1484,15 @@ quorum cannot authorize publication of a branch.
 
 - rows (branch and home rows alike): `insert`, `insert_keyed`, `insert_child`, `insert_owned`, `reparent`, `move_scope`, `put`, `set` (pass `None` to clear an optional field), `add`
   (for `Counter`), `delete`;
-- `draft.row(id)?` requires the full row and `draft.get_row(id)?` returns an
-  optional full row. Both see the attempt's own writes. A withheld field
-  refuses either read with `HOST_WITHHELD` (`err.withheld_field()`). Use `draft.read_field(id, field)?`
-  to read just one field.
-- relations: `relate`, `unrelate`; for an identifiable relation (via `worth_query_ops::OpsDraftAdvancedExt`), whose
+- `draft.get_row(id)?` returns an optional full row (seeing the attempt's own
+  writes). A withheld field refuses the read with `HOST_WITHHELD`
+  (`err.withheld_field()`). Use `draft.read_field(id, field)?` to read just one
+  field.
+- relations: `relate`, `unrelate`, `set_payload`; for an identifiable relation (via `worth_query_ops::OpsDraftAdvancedExt`), whose
   edges follow their rows (`relate` and `unrelate` refuse it),
-  `relate_identified` (returns its `RelationId`), `rewire`, `set_edge_payload`,
+  `relate_identified` (returns its `RelationId`), `rewire`,
   `unrelate_identified` and `edge`;
-- aspects and records: `put_record` (permanent records), `write_expiring_record` (records declared `#[worth(name = "..", expiring)]`), `scan_records`, `delete_record` (plus `attach`, `detach`, `scan_records_at` via `OpsDraftAdvancedExt`);
+- aspects and records: `put_record` (permanent records), `write_expiring_record` (records declared `#[worth(name = "..", expiring)]`), `delete_record` (plus `set_aspect` and `scan_records` via `worth_query_ops::OpsDraftAdvancedExt`);
 - preconditions: `draft.require(Precondition::{Stamp, Before, GrantStands, PrincipalActive, PrincipalKeyActive, Unbroken})` and `OpsDraftAdvancedExt::expect_field` (the whole field: every
   member of a set);
 - secrets: `seal`, `rotate`;
@@ -1494,6 +1505,8 @@ quorum cannot authorize publication of a branch.
 publish the fields and attachment in that action.
 
 ```rust
+use worth_query_ops::OpsDraftAdvancedExt;
+
 let id = draft.insert_witnessed(key, chunk, &[supplier.id()])?;
 draft.attach_blob(id, Chunk::DATA, ticket)?;
 ```
@@ -1599,8 +1612,9 @@ single-use and specific to its producer. A different pin of the same type
 has no standing until you call `want` on it. Call `withdraw()` on display
 withdrawal, or before explicitly retrying a failed launch.
 
-For bounded work on a held pin, use `shown.pin().compute_job(budget, stop)?`.
-Use `session.compute_job(budget, stop)?` for the current head.
+With `worth_query_ops::PinnedSnapshotOpsExt` in scope, use
+`shown.pin().compute_job(budget, stop)?` for bounded work on a held pin, or
+`session.pin()?.compute_job(budget, stop)?` for the current head.
 Run `job.run(|ctx| ..)`, mapping with `ctx.work().map_ordered(..)`. The home
 narrows the budget to `ExecutionProfile::managed_jobs`, and a run that passed
 its budget or was cancelled refuses even if the callback carried on.
@@ -1619,7 +1633,7 @@ request's budget, cancellation token and worker lease. Simultaneous outer
 maps share the Home's worker limit, including their calling threads. Idle
 requests hold no slots.
 
-Call `draft.limit_settlement(budget, stop)` inside an action to bound
+Call `draft.limit_settlement(budget, stop)` (via `worth_query_ops::OpsDraftAdvancedExt`) inside an action to bound
 producer and invariant work and allow cancellation until publication
 admits the WAL cut. Repeated calls tighten the ceilings and keep every
 stop token. A stopped attempt publishes nothing. Once admitted, the
@@ -2441,6 +2455,8 @@ In an action declaring `writes(Parcel)`, give the original row a stable
 occurrence key. Split it now or in a later action using its `EntityName`.
 
 ```rust
+use worth_query_ops::OpsDraftAdvancedExt;
+
 let (parent, _) = draft.name_entity(original, "lot.names", b"plan-42")?;
 let parts = [(Ordinal { index: 1 }, west), (Ordinal { index: 2 }, east)];
 let children = draft.split_entity::<Names, _>(parent, Role::Side, &parts)?;
@@ -2473,6 +2489,8 @@ pub struct Datum {
 #[worth(name = "release.references")]
 pub struct ReleaseReferences;
 
+use worth_query_ops::OpsDraftAdvancedExt;
+
 let target = draft.named::<Names>(parcel)?;
 let datum = draft.insert(NewDatum { plan, target }.build()?)?;
 ```
@@ -2483,7 +2501,8 @@ policy's gate list. Assembly requires at least one reference gate for
 from other crates. Every reference gate checks `ask`. A field declared
 with `on_broken = block(StudyReferences)` blocks only that declared gate.
 
-Use `pin.picked(datum, Datum::TARGET)?` to distinguish `Holder`, `Choose`,
+With `worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt, PinnedSnapshotOpsExt}`
+in scope, use `pin.picked(datum, Datum::TARGET)?` to distinguish `Holder`, `Choose`,
 `Gone` and `Withheld`. To repair a split, mint the selected descendant
 with `draft.named::<Names>(chosen)?` and set `Datum::TARGET` to the result.
 A pin can also mint a pick with `pin.named::<Names>(chosen)?`. Assignment
@@ -2708,24 +2727,22 @@ Handle a server `Problem` separately from a local `decode` failure.
 Generated TypeScript uses extensionless imports for CommonJS or bundlers.
 NodeNext in ESM mode requires explicit file extensions.
 
-For an action, describe the serde records beside the codec that uses them.
-For example, suppose `Flag` deserializes an `enabled: bool` field and
-`Receipt` serializes an `applied: bool` field. Mount the action before
-calling `client_contract()`:
+For an action, `worth-http` decodes the JSON request body directly into the
+declared `WorthAction` struct via its `A::FIELDS` schema (rejecting unknown
+fields strictly before admission). Describe only the serialized `Output` record
+beside the codec that uses it. For example, suppose `Update` is a declared
+`#[derive(WorthAction)]` with an `enabled: bool` field and `Receipt` serializes
+an `applied: bool` field. Mount the action before calling `client_contract()`:
 
 ```rust
 use worth_http::{ActionCodec, DescribableActionCodec, JsonAction, JsonRecord};
 
 struct SetFlag;
 impl ActionCodec<Update> for SetFlag {
-    type Input = Flag;
     type Output = Receipt;
     const JSON: Option<JsonAction<Update, Self>> = Some(JsonAction::of());
 }
 impl DescribableActionCodec<Update> for SetFlag {
-    fn input() -> JsonRecord<Flag> {
-        JsonRecord::<Flag>::default().boolean("enabled", |flag| &flag.enabled)
-    }
     fn output() -> JsonRecord<Receipt> {
         JsonRecord::<Receipt>::default().boolean("applied", |receipt| &receipt.applied)
     }
@@ -2733,10 +2750,12 @@ impl DescribableActionCodec<Update> for SetFlag {
 routes.action::<Update, SetFlag>("/flags", set_flag)?;
 ```
 
-Use the exact wire keys, including serde renames. The selectors check
-Rust field types without reflection. The supported shape is a flat record
-of required `boolean`, `text` (`String`), `i32`, `u32`, `i64` or `u64`
-fields. The router checks incoming JSON before decoding and the serialized
+The input schema comes straight from the action's declared fields, and the
+handler receives `&Update` directly. For `Output`, use the exact wire keys,
+including serde renames. The selectors check Rust field types without
+reflection. The supported output shape is a flat record of required `boolean`,
+`text` (`String`), `i32`, `u32`, `i64` or `u64` fields. The router checks
+incoming JSON against `A::FIELDS` before decoding and validates the serialized
 result before commit. Each `routes/post_flags` module owns both types and
 their validators, so changing this shape leaves other route modules alone.
 
@@ -3169,7 +3188,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 - **Hidden rows.** Missing and hidden rows both yield `None` from `get_row` and `get_view`,
   `RefusalKind::NotFound` (`err.not_found()`) from `row` and `view`, and `false` from `exists`. Queries,
   walks and pages omit them.
-- **Query plans.** `page.plan()` reports `QueryPlan::Ordered { index }`
+- **Query plans.** `page.plan()` (via `worth_query_ops::OpsQueryPageExt`) reports `QueryPlan::Ordered { index }`
   when the index supplied the candidates and `QueryPlan::Scan` for a
   scan, including a scan over a sensitive key. To require an index, put
   `#[worth(index(ordered))]` on `Task::number` in the schema, add the
@@ -3233,8 +3252,8 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   subject or derive `WorthQuestion` and `WorthBinaryValue` on a type containing all
   operands. Add `#[worth(subject = item)]` to identify the subject through
   the `item: EntityRef<Item>` field. Otherwise `about()` returns `None`. Register each implementation once with `builder.bind_recipe::<W>(...)`.
-  Use `pin.with_job(|job| job.ask::<W>(&question))?` or `job.ask::<W>(&question)?`. To persist
-  the answer use `home.memo_writer().persist_answer::<W>(job, &question)?`.
+  Use `pin.with_job(|job| job.ask::<W>(&question))?` (via `worth_query_ops::PinnedSnapshotOpsExt`) or `job.ask::<W>(&question)?`. To persist
+  the answer use `OpsHome::new(&home).memo_writer().persist_answer::<W>(job, &question)?`.
   Inside the recipe, use `confined.field`, `project`, queries and probes for
   declared inputs. For a child declared by `uses(Child)`, call
   `confined.ask::<Child>(&key)?` or `confined.ask_each::<Child>(&keys)?`.
@@ -3281,7 +3300,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `pin.open_blob(face, Face::RASTER)?` to open the attachment selected by
   the frame under current read authority. `session.open_blob` takes
   a fresh pin. An open reader keeps its object.
-- **Inspect a field.** With `worth_query_ops::PinnedSnapshotOpsExt` in scope,
+- **Inspect a field.** With `worth_query_ops::{OpsLiveExt, OpsReadExt, OpsSessionExt, PinnedSnapshotOpsExt}` in scope,
   pass a `CausalBudget { max_depth, max_nodes }` to
   `pin.why_derived(row, field, budget)` for the visible inputs of a
   derived value, or `pin.impact(row, field, budget)` for downstream
@@ -3294,6 +3313,8 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   and a mismatch does not compile.
 
   ```rust
+  use worth_query_ops::OpsReadExt;
+
   let bins = pin.neighbors::<StoredIn>(part, 50)?;     // Walk<Bin>
   let parts = pin.neighbors_in::<StoredIn>(bin, 50)?;  // Walk<Part>
   let held = pin.edge::<StoredIn>(part, bin)?;          // bool
@@ -3374,8 +3395,8 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 - **Other branches.** `session.pin_at(PinTarget::Branch(branch))` pins another branch's
   head without switching to it. It refuses a branch the session may not
   enter exactly as it refuses one that does not exist.
-- **Release disclosure.** `pin.has_unrestricted_read_disclosure()?` and
-  `session.has_unrestricted_read_disclosure()?` check current Home governance
+- **Release disclosure.** `pin.has_unrestricted_read_disclosure()?` (via `worth_query_ops::PinnedSnapshotOpsExt`) and
+  `session.has_unrestricted_read_disclosure()?` (via `worth_query_ops::OpsSessionExt`) check current Home governance
   for the reader's branch and purpose, including on a historical pin.
   They require branch entry and sensitive read, branch read for Home
   records, and read in every disclosure scope (including sensitive read
@@ -3395,12 +3416,12 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   closed to merges, and no delete of `MAIN`, of a branch under an open
   gesture or of one the session may not enter. A row or branch the
   session may not see answers `false`, as an absent one does.
-- **History.** `session.pin_at(commit)` reads history, disclosed under
-  today's authority; `session.pin_at(to)?.diff_from(&session.pin_at(from)?)?`
-  lists the rows two commits differ by. `session.commit_log(after, limit)` and `commit_info(commit)`
-  list commits. `record.replayed_from()` names the original commit of a
+- **History.** `session.pin_at(PinTarget::Commit(commit))` reads history, disclosed under
+  today's authority; `session.pin_at(PinTarget::Commit(to))?.diff_from(&session.pin_at(PinTarget::Commit(from))?)?`
+  (via `worth_query_ops::OpsReadExt`) lists the rows two commits differ by. `session.commit_log(after, limit)` and `session.commit_info(commit)`
+  (via `worth_query_ops::OpsSessionExt`) list commits. `record.replayed_from()` names the original commit of a
   cherry-pick, revert or reapplied merge.
-- **Snapshot differences.** `let changes = pin.diff_from(&earlier)?` works
+- **Snapshot differences.** With `worth_query_ops::OpsReadExt` in scope, `let changes = pin.diff_from(&earlier)?` works
   across branches. A different home, principal or purpose returns
   `REL_FOREIGN_VIEW` (`err.code() == "REL_FOREIGN_VIEW"`). For `ChangeKind::Updated { fields }`, check
   `fields.contains(&Task::COST.id())`. Fields are distinct and ordered by
@@ -3533,7 +3554,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   Untouched, absent and withheld fields return `None`, as does an ordinary
   commit. A stable name reference can report `LineagePrecedence` when
   its disclosed record changes.
-- **Durable review.** `let shown = session.durable_shown()?` samples
+- **Durable review.** With `worth_query_ops::OpsSessionExt` in scope, `let shown = session.durable_shown()?` samples
   `shown.pin()` and `shown.head()` together. Both this call and
   `session.durable_branch_head()?` refuse memory-only forks and gestures
   with `HOST_SPECULATIVE_BRANCH` (`err.code() == "HOST_SPECULATIVE_BRANCH"`). After adoption, select the parent to
@@ -3543,9 +3564,9 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   (even away and back), returns `REL_HEAD_MOVED` (`err.head_moved_branch()`) without rebasing, publishing
   or consuming the key. Review the changed head before resubmitting.
 - **Retiring a draft branch.** Capture `session.branch()?`,
-  `session.expected_sharing()?` and `session.branch_head()?` while standing
+  `session.expected_sharing()?` (via `worth_query_ops::OpsSessionExt`) and `session.branch_head()?` while standing
   on it, and refresh the head after your own commits. Switch away and call
-  `branches().delete_expected(branch, &head, &sharing)?`. It deletes only
+  `branches().delete_expected(branch, &head, &sharing)?` (via `worth_query_ops::OpsSessionBranchesExt`). It deletes only
   that branch, never another that took its name. It refuses with
   `REL_HEAD_MOVED` (`err.head_moved_branch()`) when someone committed, and `REL_SHARING_MOVED` when a
   grant on the branch was made or revoked. `branches().delete(name)?` deletes
@@ -3618,16 +3639,16 @@ The declaration chooses one disclosure mode.
 | `releases = "reason"` | Protected inputs contribute to a summary of at most eight payload bytes, settled inside each commit. Everyone who may see the row may read that summary. |
 
 Read the first two with `job.fold::<F>(root)` under the caller's rights and
-job budget. A pin can run the same operation with `pin.fold::<F>(root)`. Only visible nodes and lines are charged, so spending tells nothing
+job budget. With `worth_query_ops::PinnedSnapshotOpsExt` in scope, a pin can run the same operation with `pin.fold::<F>(root)`. Only visible nodes and lines are charged, so spending tells nothing
 about hidden ones. A stop returns its error and stores nothing. A hidden or
-absent root is `Undisclosed`. `home.memo_writer().persist_fold::<F>(job, root)` also saves
+absent root is `Undisclosed`. `OpsHome::new(&home).memo_writer().persist_fold::<F>(job, root)` also saves
 each node's answer for reuse after the home is closed and opened again.
 
 Register a released fold with `HomeBuilder::bind_released_fold::<F>()` and read it with
-`pin.released_fold::<F>(root)`. It returns `None` for a row the reader may not see. Its failures
+`pin.released_fold::<F>(root)` (via `worth_query_ops::PinnedSnapshotOpsExt`). It returns `None` for a row the reader may not see. Its failures
 name no row, since the cause may be hidden.
 
-`Session::live_fold` and `live_released` follow one root. Each `poll` returns
+`OpsSessionExt::live_fold` and `live_released` (in `worth-query-ops`) follow one root. Each `poll` returns
 `Frame::Quiet` while the answer is equal. A private line gives no notice, so
 poll a `withheld_targets` fold before acting on its answer.
 
@@ -3737,6 +3758,7 @@ account, pocket and amount with the key.
 
 ```rust
 use worth_query_host::{Acted, Error, Run, RunKey};
+use worth_query_ops::OpsDraftAdvancedExt;
 
 #[derive(Debug)]
 enum Withdrawal {
@@ -3828,7 +3850,7 @@ promotion, writer reopen, disconnected session or secret reveal on this handle.
 ```rust
 use worth_query_host::{Frame, Pace};
 
-let mut live = session.live(Tasks, Pace::immediate())?.fold(Task::COST);
+let mut live = session.live(Tasks, Pace::immediate())?.with_fold(Task::COST);
 match live.poll()? {
     Frame::Reset(_) | Frame::Delta(_) => println!("total {:?}", live.folded()),
     Frame::Pending { .. } | Frame::Quiet => {}
@@ -3852,13 +3874,13 @@ match live.poll()? {
   keeps `Aggregate { count, sum, min, max }` over the values this reader
   may see, and re-reduces `O(log N)` per changed row; a folded field the
   query does not select stays off its rows. Counters fold their totals.
-  `live.stats()` returns `LiveStats`: evaluations, wakes delivered, rows
+  `live.stats()` (via `worth_query_ops::OpsLiveExt`) returns `LiveStats`: evaluations, wakes delivered, rows
   touched, `last_buckets_touched`, fold work and whether the last
   evaluation rebuilt, each counting only what this reader observes.
   If you buffer a live response, capture `live.delivery()?` before polling.
-  Check `delivery.posture()?` before each write. A hidden relation edit can
+  Check `delivery.is_continuous()?` before each write. A hidden relation edit can
   silently update the fingerprint without triggering an evaluation or
-  changing a pacing deadline. On `None` or refusal, discard buffered
+  changing a pacing deadline. On `false` or refusal, discard buffered
   output and reopen the stream under current authority.
 - **Groups.** `session.live(Accounts, pace)?.grouped(Account::REGION,
   Account::BALANCE)` keeps an `Aggregate` per region: `Reset` holds
@@ -3889,12 +3911,12 @@ match live.poll()? {
   the row. Moving between two hidden scopes alone causes no data wake.
   A branch switch rebinds the watch. Revocation always takes priority.
 - **Measuring fan-out.** Run
-  `cargo nextest run -p worth-query-host -E 'test(a_parameter_move_leaves)'`.
+  `cargo nextest run -p worth-query-open -E 'test(a_parameter_move_leaves)'`.
   One viewer holds 2, 10 and 100 unpaced pages for distinct codes,
   first as independent watches and then through one `live_streams()`
   controller. Only one page matches the edited row. The test
   counts callbacks, polls every page (including quiet ones) and compares
-  the change in `live.stats().evaluations`. Each rank edit costs one
+  the change in `live.stats().evaluations` (via `worth_query_ops::OpsLiveExt`). Each rank edit costs one
   wake, one evaluation and one field patch. The move costs two wakes
   and two evaluations. On a stable rank edit WORTH looks up just
   the matching query in either layout. Each additional matching page
@@ -3934,12 +3956,12 @@ match live.poll()? {
   and return `Ok(Some(winner))` with a typed entity reference, or `Ok(None)`.
   Use the supplied sample for eligibility. The winner contributes its
   deadline even if the displayed value is unchanged. See [Show one bundle from one pin](primitives.md#show-one-bundle-from-one-pin).
-- **Change streams.** `session.changes()?` compares disclosed rows between polls
+- **Change streams.** `session.changes()?` (via `worth_query_ops::OpsSessionExt`) compares disclosed rows between polls
   (`Frame<u64, Vec<RowChange>>`). A stream that falls behind gets `Reset`.
   That poll resumes at the head and rearms `on_dirty` for the next
   observable edit. No extra poll is needed to drain older items.
 - **History moves.** Live pages, folds and change streams follow the
-  session. After `session.undo(&seen)`, `session.redo(&seen)` or `branches().switch(b)`, the
+  session. After `session.history().undo(&seen)`, `session.history().redo(&seen)` or `branches().switch(b)`, the
   next poll delivers a `Delta` of what differs, not a `Reset`. A switch to
   a branch where other authority decides what the principal sees (a deny
   on one of the branches, an elevation on one of them, or any switch under
@@ -4076,7 +4098,7 @@ settled rows that touch its box and for any change to the rows behind a gap.
 
 **Totals are readings.** Do not settle a count or a sum over such rows. A
 total over every owner would tell each reader how much is hidden from them.
-Compute it with `pin.ask` or `pin.fold` from the rows the reader sees: two readers may
+Compute it with `pin.with_job(|job| job.ask(...))` or `pin.fold` (via `worth_query_ops::PinnedSnapshotOpsExt`) from the rows the reader sees: two readers may
 get different totals, and both are right.
 
 **What a released projection reveals.** `Recipe::WEIGHT` above reaches everyone
@@ -4090,7 +4112,7 @@ and dense overlaps are quadratic, so choose boxes and partitions that keep
 them rare. A lost pair runs no callback. Add these producers when you create a
 home: one that already exists without them refuses to open and is left as it
 was. `Diagnostics::pair_stats::<FindNear>()` counts work over every owner's
-rows and is for the operator only. `Committed::derived()` leaves that work out,
+rows and is for the operator only. `OpsCommittedExt::derived()` leaves that work out,
 and a commit that lands near another at the same time settles again without
 running its action again.
 
@@ -4116,16 +4138,16 @@ branch rights at runtime.
    and `plan.digest()` before publication.
 3. Each reviewer calls `inspect_signed_merge` and votes with
    `session.branches().approve(plan.proposal())`. Consult
-   `approval_readiness` for the native tally. A gate requiring the approved
+   `session.branches().approval_readiness(plan.proposal())` for the native tally. A gate requiring the approved
    subject remains unknown until joint admission. A standalone approved
    action still needs direct-write permission and cannot attest a merge.
 4. Obtain any required fresh proof for `plan.proposal().intent()`, covering
    both the branch and the action subject. The original publisher calls
    `prepare_signed_merge`. Inspect the settled rows. Drop a staged result
-   to cancel, or pass it once to `publish_signed_merge`. Only a committed
+   to cancel, or pass it once to `publish_signed_merge` (via `worth_query_ops::OpsSessionExt`). Only a committed
    merge records sign-off. Even a fast-forwardable change has two parents.
 5. After a lost reply reopen authoritatively and use
-   `signed_merge_status(ticket, digest)`. Navigate to `Published(receipt)`
+   `signed_merge_status(ticket, digest)` (via `worth_query_ops::OpsSessionExt`). Navigate to `Published(receipt)`
    by `receipt.commit`. `InFlight`, `Withheld` and `Indeterminate` leave the
    outcome unresolved. `Conflict` means the ticket has another binding.
    `Unused` gives no reservation. A stale review needs a new plan and votes.
@@ -4228,7 +4250,7 @@ changed contribution or revoked grant can invalidate a previously ready
 release. The default `ExactHeads` also invalidates on every target advance.
 Use `preview_publication` and `publish(Some(proposal.digest()))` for a reviewed
 publication at the current head. For a typed branch action, call
-`session.plan_branch_action(explore, anchor, input, &intent)` and
+`session.plan_branch_action(explore, anchor, input, &intent)` (via `worth_query_ops::OpsSessionExt`) and
 `session.act(Run::approved(&plan), ...)`. The anchor selects the declared ability. Author separation
 covers the entire source contribution, including replay origins. A branch
 vote returns `Recorded` and each rule assesses it at the current fence.
@@ -4240,12 +4262,12 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   protection does not forbid deleting it, with its name and any history line
   or bookmark it is, so each name is free again; a protected one is kept.
 - **Sealed releases.** `branches().create_withholding("release/1.0",
-  Rights::of(&[Ability::Protect, Ability::Fork]))` forks durably, every
+  Rights::of(&[Ability::Protect, Ability::Fork]))` (via `worth_query_ops::OpsSessionBranchesExt`) forks durably, every
   copied grant without the rights withheld. The name, the protection its
   `WorthBranch` rule declares and the narrowed grants land in one commit,
   so even the steward who created it cannot `protect` it open or fork it
   through a copied grant, while `Enter`, `Merge` and the rest stay.
-- **Tags.** Read a branch-local `u32` slot with `branches().tag(branch, slot)`.
+- **Tags.** With `worth_query_ops::OpsSessionBranchesExt` in scope, read a branch-local `u32` slot with `branches().tag(branch, slot)`.
   Pass `TagChange::Create(commit)`, `Move { expected, to }` or
   `Delete { expected }` to `branches().change_tag(branch, slot, change)`.
   Reads require entry. Changes also require direct commit authority.
@@ -4381,7 +4403,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   `LacksAbility`, `AuthorCannotApprove` or `AuthorsUnknown`. Approvers are shown as a
   sensitive field is: a requester without `Read` and `ReadSensitive` on the
   target sees only its own discarded approval, never another's.
-  `branches().readiness_for(&review, lander)` asks the same for
+  `branches().readiness_for(&review, lander)` (via `worth_query_ops::OpsSessionBranchesExt`) asks the same for
   another lander. It needs `ReadSensitive` to see that lander.
   `review.readiness()?.details().independent_publisher` certifies separation from
   every source author, including linked accounts. Hidden contributor
@@ -5350,6 +5372,7 @@ locally admitted deployment. The CLI executes no application code.
 
   ```rust
   use worth_devtools::{DevToolsDock, LiveReport};
+  use worth_query_ops::OpsLiveExt;
 
   let before = live.stats();
   let frame = live.poll()?;
@@ -5362,7 +5385,7 @@ locally admitted deployment. The CLI executes no application code.
   the wake that prompted the poll. Work describes the last evaluation and
   is omitted if there was none, even after a rebuild. Only a page reset
   reports a plan. A fold-only delta can have zero row changes.
-- **Inspect causes.** On one pin (with `worth_query_ops::PinnedSnapshotOpsExt`),
+- **Inspect causes.** On one pin (with `worth_query_ops::{OpsSessionExt, PinnedSnapshotOpsExt}`),
   obtain `forward` from `pin.impact` and
   `backward` from `pin.why_derived` with explicit budgets (see **Inspect a
   field**). Get `readers` from `session.live_impact(field)` in that same
@@ -5463,7 +5486,7 @@ buyer.try_act::<_, _, Error>(Run::fresh(order, SubmitOrder {}), |d, _| {
 
 `options.authority` is `JobAuthority::Delegated`. The buyer delegates its
 order rights to the plugin's principal for the plugin's purpose through
-`session.grant(..)`. The write-back is decided on that
+`session.grant(..)` (via `worth_query_ops::OpsSessionExt`). The write-back is decided on that
 delegation as it stands when the result lands: a buyer deactivated
 mid-job, or a revoked delegation, refuses it with `403`.
 
@@ -5564,6 +5587,8 @@ buyer the order on the pinned revision and save the review token, operation
 ID, line and price before submission. Bind the price to the key with `AcceptPrice::request`.
 
 ```rust
+use worth_query_ops::OpsSessionExt;
+
 let shown = buyer.durable_shown()?;
 show_order(shown.pin(), BOLTS)?;
 save_request(shown.review_token()?, operation_id, BOLTS, quoted)?;
@@ -5572,7 +5597,7 @@ let line = line_ref(BOLTS.0, BOLTS.1);
 let acceptance = AcceptPrice { price: quoted };
 let key = RunKey::unbounded(operation_id).with_request(acceptance.request());
 buyer.act(
-    Run::reviewed(shown.head(), line.id(), acceptance).with_request_key(key).with_proof(&proof),
+    Run::reviewed(shown.head(), key, line.id(), acceptance).with_proof(&proof),
     |draft, input| draft.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, input.price),
 )?.executed()?;
 let review = desk.review(&lead, intake)?;
@@ -5580,7 +5605,7 @@ let approval = desk.approve(&buyer, &review)?;
 desk.land(&lead, review, Some(&approval))?;           // a distinct lander
 ```
 
-On a lost reply, use `buyer.decode_reviewed_head(&token)?` and the same
+On a lost reply, use `buyer.decode_reviewed_head(&token)?` (via `worth_query_ops::OpsSessionExt`) and the same
 operation ID, line and price with fresh authorization. Match
 `Acted::Replayed` as success. A different price conflicts. A new acceptance
 on a moved head requires a new review.
