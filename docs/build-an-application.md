@@ -4143,7 +4143,7 @@ authentication evidence to that issuer.
 
 ```rust
 use std::num::NonZeroU8;
-use worth_query_decl::{BranchProtection, RefOrigin, lowering::RuleId};
+use worth_query_decl::{BranchProtection, RefOrigin, RuleId};
 use worth_query_host::{BranchId, BranchIntent, ExtraClauses, GrantTarget};
 
 let mut extra = ExtraClauses::default().group(RuleId::new(73), team, NonZeroU8::MIN, true);

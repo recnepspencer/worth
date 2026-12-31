@@ -86,12 +86,11 @@ pub mod lowering;
 
 pub use answer::{AnswerRef, Computed, EvidenceRef, Person, QuestionOf, WorthAnswer};
 pub use decl::{
-    Answer, ApprovalRule, ApprovalTrigger, Approves, EffectPosture, Formula, FormulaRefusal,
-    JobRun, Latest, NamedRef, Read, Reviewed, TopologicalRank, WorthAbilities, WorthAction,
-    WorthApprovalCase, WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex,
-    WorthLink, WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer, WorthProjection,
-    WorthQuery, WorthQuestion, WorthReach, WorthRecipe, WorthRecord, WorthRelation, WorthShared,
-    WorthSubject, Writes,
+    Answer, ApprovalRule, ApprovalTrigger, Approves, EffectPosture, JobRun, Latest, NamedRef, Read,
+    Reviewed, TopologicalRank, WorthAbilities, WorthAction, WorthApprovalCase, WorthAspect,
+    WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthLink, WorthNamingScheme, WorthOwned,
+    WorthPrincipal, WorthProducer, WorthProjection, WorthQuery, WorthQuestion, WorthReach,
+    WorthRecipe, WorthRecord, WorthRelation, WorthShared, WorthSubject, Writes,
 };
 pub use error::Error;
 pub use field::{
@@ -103,9 +102,9 @@ pub use group::{ComponentRef, GroupKey, GroupRef, WorthComponents, WorthGroup};
 pub use handles::{EntityRef, IndexRef, Principal, RelationId, RelationRef};
 pub use invariant::{
     BranchGateDecl, BranchPolicyDecl, ChangedKey, Delta, EdgeDirection, Follow, FollowPath,
-    IndexProbe, Landing, LinkChange, LinkDelta, Prior, Projected, RefMove, Row, Scope, ScopeRows,
-    Violation, Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthBranchPolicy, WorthGate,
-    WorthInvariant, WorthReferenceGate, WorthRule,
+    IndexProbe, Landing, LinkChange, LinkDelta, Prior, Projected, RefMove, Row, RuleChanges,
+    RuleDecl, Scope, ScopeRows, Violation, Watch, WorthBoundChangeRule, WorthBoundInvariant,
+    WorthBranchPolicy, WorthGate, WorthInvariant, WorthReferenceGate, WorthRule,
 };
 pub use key::WorthKey;
 pub use naming::{WorthNameDiscriminator, WorthNameRole};
@@ -115,7 +114,7 @@ pub use pending::{Endpoint, New, Slot, Target};
 pub use program::{
     Action, Contains, Declares, Detailed, Direction, Effect, Entity, Fold, Index, Naming, NoDetail,
     Observed, PairProducer, PathProducer, Producer, ProgramDecl, Query, Reach, Record, Reduction,
-    Relation, Rule, Settled, SettledProducer, SettledRef, SubjectRef, ValueRange, WorthCheck,
+    Relation, Rule, Settled, SettledProducer, SettledRef, SubjectRef, WorthCheck,
     WorthPairProducer, WorthPart, WorthPathProducer, WorthProgram, WorthReadSet, WorthSettledRow,
 };
 pub use reduction::{ReductionLeaf, WorthReduction};
@@ -126,7 +125,7 @@ pub use worth_authz::{
     Ability, AbilityId, ApprovalClause, AuthChallengePolicy, AuthorSet, BranchAuthorization,
     BranchProtection, Bypass, Comparison, FieldPolicy, Hop, HopPredicate, PathEffect, PathRule,
     PurposeId, QuorumExpr, RebacPolicy, RefOrigin, RelationKind, Rights, RowFilter, RowOrder,
-    SortDirection,
+    RuleId, SortDirection,
 };
 pub use worth_expr::ExpressionProfile;
 pub use worth_id::{CommitSeq, Derivation, EntityId, ScopeKey, TableId};

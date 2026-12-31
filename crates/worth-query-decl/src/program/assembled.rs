@@ -62,14 +62,14 @@ fn check_effects(effects: &[EffectDecl]) -> Result<(), Error> {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Expressions {
-    pub(super) formulas: BTreeMap<(&'static str, usize), crate::Formula>,
+    pub(super) formulas: BTreeMap<(&'static str, usize), crate::decl::Formula>,
     pub(super) conditions: BTreeMap<(&'static str, usize), crate::decl::ManualCondition>,
     pub(super) references: BTreeMap<&'static str, Vec<(worth_id::TableId, usize)>>,
     pub(super) gates: BTreeMap<(&'static str, &'static str), crate::invariant::LoweredGate>,
 }
 impl ProgramDecl {
     /// The compiled derivation of an entity field.
-    pub fn derivation(&self, entity: &'static str, index: usize) -> Option<&crate::Formula> {
+    pub fn derivation(&self, entity: &'static str, index: usize) -> Option<&crate::decl::Formula> {
         self.expressions.formulas.get(&(entity, index))
     }
     /// The compiled escalation predicate of a manual field.

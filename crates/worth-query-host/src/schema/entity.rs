@@ -14,8 +14,8 @@ use worth_authz::FieldPolicy;
 use worth_id::{SchemaAspectId, TableId};
 
 use worth_query_decl::{
-    lowering::EntityDecl, lowering::FieldDecl, lowering::FieldId, lowering::ManualCondition,
-    lowering::MergeLaw, lowering::SetMembers, Formula, WorthEntity, WorthRow,
+    lowering::EntityDecl, lowering::FieldDecl, lowering::FieldId, lowering::Formula,
+    lowering::ManualCondition, lowering::MergeLaw, lowering::SetMembers, WorthEntity, WorthRow,
 };
 use worth_relational::{AspectDecl, ManualField, ManualSides, SchemaBuilder, UniqueDecl};
 use worth_value::{TypeFingerprint, ValueKind};

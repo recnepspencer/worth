@@ -1,7 +1,7 @@
 //! Binding the closures that decide a program's host-bound rules for one
 //! home, so each home of a program may carry its own runtime configuration.
 use worth_query_decl::{
-    lowering::RuleBinding, lowering::RuleChanges, Declares, Rule, Scope, ScopeRows, Violation,
+    lowering::RuleBinding, Declares, Rule, RuleChanges, Scope, ScopeRows, Violation,
     WorthBoundChangeRule, WorthBoundInvariant,
 };
 

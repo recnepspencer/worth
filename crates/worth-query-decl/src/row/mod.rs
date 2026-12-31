@@ -177,7 +177,7 @@ impl FieldDecl {
     /// A field the commit computes from `expression` over the row's other
     /// fields (and, for a row disclosed with an owner, the owner's fields
     /// through the field naming it): never written, settled in the commit
-    /// that changes what it reads. See [`crate::Formula`].
+    /// that changes what it reads. See [`crate::lowering::Formula`].
     pub const fn derived(self, expression: &'static str) -> Self {
         Self {
             derived: Some(expression),

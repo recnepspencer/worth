@@ -291,11 +291,11 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
         });
     }
     let entries = rule_declarations.iter().map(|rule| match rule {
-        Rule::Rows(ty) => quote!(::worth_query_decl::lowering::RuleDecl::of::<#ty>()),
+        Rule::Rows(ty) => quote!(::worth_query_decl::RuleDecl::of::<#ty>()),
         Rule::Floor(index, name) => quote!({
             const fn declared<P: ::worth_query_decl::Declares<::worth_query_decl::Reduction, #index>>() {}
             declared::<#ident>();
-            ::worth_query_decl::lowering::RuleDecl::nonnegative::<#index>(#name)
+            ::worth_query_decl::RuleDecl::nonnegative::<#index>(#name)
         }),
     });
     let whole = kind == Kind::Whole;

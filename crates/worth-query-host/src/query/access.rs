@@ -8,7 +8,7 @@ use worth_authz::{SortDirection, SortKey};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
     lowering::IndexListing, lowering::ListedOrder, lowering::QueryAccess, lowering::QueryBound,
-    lowering::QuerySource, IndexProbe, ValueRange,
+    lowering::QuerySource, lowering::ValueRange, IndexProbe,
 };
 use worth_relational::{IndexQuery, Selector};
 use worth_value::{KeyRange, RawBytes, Value};

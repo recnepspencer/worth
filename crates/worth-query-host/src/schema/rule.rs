@@ -97,7 +97,7 @@ pub(super) fn lower_rule(
 }
 
 fn prepare(
-    rule: worth_query_decl::lowering::RuleDecl,
+    rule: worth_query_decl::RuleDecl,
     changed: ChangedRow,
 ) -> Result<InvariantScope, InvariantRefusal> {
     rule.prepare(&changed).map_err(refusal)

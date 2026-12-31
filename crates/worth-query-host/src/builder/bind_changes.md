@@ -1,6 +1,6 @@
 Binds `check` as how this home decides host-bound changed-row rule
 `R` on every commit, merge, cherry-pick and revert, exactly as a
-declared [`RuleDecl::changes`](worth_query_decl::lowering::RuleDecl::changes)
+declared [`RuleDecl::changes`](worth_query_decl::RuleDecl::changes)
 check is decided. Binding `R` twice refuses the open.
 
 ```
