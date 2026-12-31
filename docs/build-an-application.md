@@ -100,7 +100,7 @@ pub struct Task {
 | `SecretField<T>` / `Option<SecretField<T>>` | `Sealed<T>` | sealed in an envelope; revealed only through key custody (`session.reveal`) |
 
 Domain abilities are a plain fieldless `#[derive(WorthAbilities)]` enum
-listed in the program's `abilities: [..]`:
+listed in the program's `declare: [..]`:
 
 ```rust,ignore
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
@@ -632,11 +632,13 @@ and program-wide names and nonce spaces in the app.
 
 **Invariants.**
 
-- `prepare_scope` names the rows the rule reads: `Scope::row`,
-  `Scope::children_of`, `Scope::partition` or `Scope::table`. It cannot
-  read rows itself; the compiler refuses that.
-- `check` judges those rows. The spine runs it on every head movement:
-  writes, merges, cherry-picks, reverts and gesture adoption.
+- `scope = ...` chooses the rows the rule reads (`own_row`,
+  `children_of_parent`, `changed`, `table`, or a scope selector function
+  returning `Scope::row`, `Scope::children_of`, `Scope::partition`, or
+  `Scope::table`). Scope selection sees only keys and cannot read rows; the
+  compiler refuses that.
+- The annotated check function judges those rows. The spine runs it on every
+  head movement: writes, merges, cherry-picks, reverts and gesture adoption.
 - A move or merge that breaks the rule is refused as a whole, with
   `Error::Invariant`.
 - A rule may read along relations. Declare `follows(...)` on `#[invariant]`,
@@ -705,17 +707,17 @@ it.
 const TO_PROJECT: FollowPath<Task, Project> =
     FollowPath::targets::<PartOf>().then_targets::<InProject>();
 
-// In a rule over tasks:
-//     const FOLLOWS: &'static [Follow<Task>] = &[TO_PROJECT.follow()];
+// In a rule over tasks (`#[worth_query_decl::invariant(..., follows(path = TO_PROJECT))]`):
 //     task.reached(TO_PROJECT)?.any(|p| p.get(Project::ARCHIVED))?
 ```
 
 **Host-bound rules.** A rule that depends on a home's configuration (a tenant's
 budget, a plant's allowed materials) declares everything except its check.
-`WorthBoundInvariant` declares `NAME`, `Entity`, `FOLLOWS` and
-`prepare_scope` like `WorthInvariant`. `WorthBoundChangeRule` declares the
-`NAME`, `WATCH` and `READS` of a `RuleDecl::changes` rule. The program lists
-the rule as usual, and each home binds its own closure when it opens:
+`#[derive(WorthBoundInvariant)]` declares `name`, `on`, `scope`, and optional
+`follows(..)` just like `#[worth_query_decl::invariant]`.
+`#[derive(WorthBoundRule)]` declares `name`, `watch(..)`, and optional
+`reads(..)` just like `#[worth_query_decl::rule]`. The program lists the rule
+in `declare: [..]`, and each home binds its own closure when it opens:
 
 ```rust
 #[derive(WorthBoundInvariant)]
@@ -734,7 +736,7 @@ let (home, _) = Home::<Planner>::builder(media, config)
 ```
 
 `bind_invariant` and `bind_changes` compile only for a bound rule of the
-right kind that the program lists in its `rules`. A refusal is `Error::Invariant`, the
+right kind that the program lists in `declare: [..]`. A refusal is `Error::Invariant`, the
 same as for a declared rule, and rows are checked against the declaration
 before the closure sees them. Every door lowers the program the same way:
 `open`, `open_replica`, `restore_isolated`, `restore_through`,
@@ -782,7 +784,7 @@ rule declares, not the closure or function that decides it.
 
 **Volatile observations.** Derive `WorthObservedChannel` on a binary payload,
 add `#[worth(name = "cell.health", max_entries = 16384, max_bytes = 64,
-stale_after_micros = 15000000)]`, and list the type in `observed: [Health]`
+stale_after_micros = 15000000)]`, and list `Health` in `declare: [..]`
 in `worth_program!`. The byte limit includes the eight-byte column tag.
 A worker with branch entry calls `session.report(sequence, health)?` for
 itself. Start at a positive sequence and increase it for each new report.
@@ -1600,7 +1602,7 @@ The partition field must support equality and WORTH's ordered key encoding.
 The box can have one, two or three axes. Both fields must be present and
 disclosed to match. Boxes touching at the boundary match.
 
-Register a query in the program's `queries` list to follow one window.
+Register the query in the program's `declare: [..]` list to follow one window.
 
 ```rust
 #[derive(WorthQuery)]
@@ -2235,10 +2237,10 @@ A changed piece wakes only the tiles whose probes or row reads it touches.
 Changing the declared dependencies changes the program binding checked at
 reopen. Reordering the producer registrations preserves that binding.
 
-An invariant can return `Scope::changed()` from `prepare_scope` to inspect
-the affected subjects together, including deletions and subjects reached
-through `FOLLOWS`. In `check`, use `row.before()?` for the old region and
-check `row.exists()` before reading the new one. For example, to reject
+An invariant with `scope = changed` inspects the affected subjects together,
+including deletions and subjects reached through `follows(..)`. In the check
+function, use `row.before()?` for the old region and check `row.exists()`
+before reading the new one. For example, to reject
 overlap with any other surviving entry in either region, use
 
 ```rust
@@ -2261,11 +2263,11 @@ authority. Hidden rows are omitted. A whole record with withheld fields
 cannot be decoded and refuses the check. Use `sources_before` and
 `targets_before` for a changed row's original endpoints.
 
-A trusted `WorthGate` with `Scope::changed()` can enforce a rule on a
+A trusted `#[worth_query_decl::gate(..., scope = changed)]` can enforce a rule on a
 governed branch. Iterate `rows.iter()` and use `row.before()?` even when
 `row.exists()` is false. Call `rows.sources_before::<Link>(row.id())?`
 or `targets_before` to recover prior endpoints. A metered
-`rows.probe::<ByArea>(&query)?` or `rows.probe_owned::<ByArea>(book, &query)?`
+`rows.probe::<ByArea>(query)?` or `rows.probe_owned::<ByArea>(book, query)?`
 returns pairs of typed IDs and surviving candidate records. A deleted
 record never counts as its own replacement. Other scopes refuse these
 lookups. Gate rows are trusted inputs. Keep reasons safe for every reader.
@@ -2321,9 +2323,9 @@ caller unchanged; a keyed run is not recorded, so a retry runs again.
 `Unavailable` or `Internal`. It is the `kind` of the refusal's `Error::spec()`
 row, beside its code and HTTP status, set where the refusal is owned. Branch on
 it instead of matching the error's text or nested variants. For a `Gate`
-refusal, compare `error.gate()` with `Some(BranchGateDecl::of::<MyGate>().id())`.
-Use `error.spec().gate_reason` for a declared public rule tag. A
-row withheld from the reader and a row that never existed are both `NotFound`.
+refusal, check `error.spec().gate_reason` for a declared public rule tag
+(and `error.gate()` for its `GateId`). A row withheld from the reader and
+a row that never existed are both `NotFound`.
 
 ### Declare an exclusive deadline
 
@@ -2349,17 +2351,17 @@ policy and cannot be combined with this declaration.
   relied deadline again, including after a prepared preview. Expiry
   returns `Error::LeaseChanged`. A clock below the durable floor withholds
   timed publication until the wall clock catches up.
-- For an unconditional prerequisite, put `BranchGateDecl::current::<Term>()`
-  in the branch policy's gates. It probes the candidate's ordered deadline
-  index on every movement, including changes to other tables. Renewing or
-  removing the expired row can make the candidate eligible again.
+- For an unconditional prerequisite, declare a `#[worth_query_decl::gate]`
+  checking `Term`'s deadline and include it in the branch policy's `gates(..)`
+  so every movement checks standing deadlines. Renewing or removing the
+  expired row can make the candidate eligible again.
 - When any one alternative suffices, select one row and rely on that row
   alone. A blanket current gate would require every alternative to stand.
 
 ### Persistent entity names and typed splits
 
 A branch entity can have a persistent name. List its scheme in the program's
-`naming` list. Each split role declares one discriminator type and accepts
+`declare: [..]` list. Each split role declares one discriminator type and accepts
 many values of that type. For example, a program with a `Parcel` entity can
 declare a numbered side.
 
@@ -2396,7 +2398,7 @@ complete `encode_column` result, including its wire tag, must fit in 4096
 bytes. The returned names follow the input order. Reordering the pairs
 preserves the identity of each side.
 
-**Storing a pick.** Register the scheme in `naming`. A branch entity in a
+**Storing a pick.** List the scheme in `declare: [..]`. A branch entity in a
 disclosure class can store a pick on another member of its class. Give
 each field its own standing and a policy for loss of the exact holder.
 
@@ -2418,11 +2420,11 @@ let target = draft.named::<Names>(parcel)?;
 let datum = draft.insert(NewDatum { plan, target }.build()?)?;
 ```
 
-Put `BranchGateDecl::reference::<ReleaseReferences>()` in the release
-policy's gate list. Assembly requires at least one reference gate for
-`ask`. All registered entities contribute, including entities imported
-from other crates. Every reference gate checks `ask`. A field declared
-with `on_broken = block(StudyReferences)` blocks only that declared gate.
+List `ReleaseReferences` in the release policy's `#[worth(gates(ReleaseReferences))]`.
+Assembly requires at least one reference gate for `ask`. All registered entities
+contribute, including entities imported from other crates. Every reference gate
+checks `ask`. A field declared with `on_broken = block(StudyReferences)` blocks
+only that declared gate.
 
 Use `pin.picked(datum, Datum::TARGET)?` to distinguish `Holder`, `Choose`,
 `Gone` and `Withheld`. To repair a split, mint the selected descendant
@@ -3115,7 +3117,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   when the index supplied the candidates and `QueryPlan::Scan` for a
   scan, including a scan over a sensitive key. To require an index, put
   `#[worth(index(ordered))]` on `Task::number` in the schema, add the
-  following query to the program's `queries` list, and pass a set of
+  following query to the program's `declare: [..]` list, and pass a set of
   task numbers in one call.
 
   ```rust
@@ -3576,8 +3578,8 @@ show budgets, merge, backup and reopen.
 
 ### Read an account's pocket in cents
 
-Declare the co-disclosed child in `entities` and the reduction in
-`reductions`. Keys and ordering fields must be open. Leaves can include
+Declare both the co-disclosed child and the reduction in `declare: [..]`.
+Keys and ordering fields must be open. Leaves can include
 protected local scalar fields. When a reader lacks the owner or any
 required field, the reduction withholds the entire answer before checking
 for members. A required producer can emit the child using `produce_rows`
@@ -4086,7 +4088,8 @@ The session must hold fork and commit rights on the target and
 `Protect` on the source, in addition to the ordinary merge rights.
 
 ```rust
-use worth_query_decl::{BranchProtection, RefOrigin};
+use worth_query_decl::BranchProtection;
+use worth_query_host::RefOrigin;
 
 let cutover = session.branches().ref_transaction()?
     .pin("release/v1", RefOrigin::LandedCommit)
@@ -4358,13 +4361,14 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   cannot identify the request. Never retry an uncertain submission automatically.
 - **Other moves.** `cherry_pick(commit)` and `revert_commit(commit)` run
   through the same fence and the same invariants.
-- **Gates.** A policy's `WorthGate`s decide movements of the branch's
+- **Gates.** A policy's `#[worth_query_decl::gate]` checks decide movements of the branch's
   ref, undo and redo included. The audit-only commit for break-glass
   elevation is exempt. A responder can still obtain a temporary bypass
   when a gate refuses. The repair itself runs the gates and records any
-  bypass it uses. `prepare_scope(&landing)` may return
-  `Scope::changed()`: only the rows the movement changes, each readable as
-  it stood before with `row.before()?` (`None` for a row it creates).
+  bypass it uses. A gate with `scope = changed` (or a custom scope selector
+  taking `&Landing` and returning `Scope::changed()`) sees only the rows the
+  movement changes, each readable as it stood before with `row.before()?`
+  (`None` for a row it creates).
   A row the movement deletes is there too: `row.exists()` is `false`, and
   `row.get` refuses it, so a gate that never asks refuses deletions. Over
   `Scope::partition(p)`, a row brought into `p` from another partition
@@ -4387,7 +4391,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   With an OS clock, expect this second check on most publications. A
   table-scoped gate scans the table again while the writer holds the lock.
 - **Gates across owners.** To judge a row by rows other owners hold, list
-  paths in the gate's `FOLLOWS`, as a rule does, and read
+  paths in the gate's `follows(..)`, as an invariant does, and read
   `row.projected(PATH)?`. Each reached row shows its id and its
   `#[worth(public_projection)]` fields; reading any other does not compile.
   The gated row or the reached row holds every link of the path. With `Scope::changed()` a movement that changes a
@@ -4428,8 +4432,8 @@ vote returns `Recorded` and each rule assesses it at the current fence.
       Ok(())
   }
   ```
-- **Public gate reasons.** In a `WorthGate` implementation declare
-  `const REASONS: &'static [&'static str] = &["reopen", "delete"];`.
+- **Public gate reasons.** On `#[worth_query_decl::gate(...)]`, declare
+  `reasons("reopen", "delete")`.
   A check can return
   `Err(Violation::new("approved document").with_reason("reopen"))`.
   To identify a failing part, declare `"incomplete"` and return
@@ -4769,9 +4773,9 @@ jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
 
 ## 9. Effects and schedules
 
-For a local process, declare a typed message, list it in the program's
-`effects`, and send it from an `effect = external` action with
-`draft.send(&DispatchPo { order: 42 })?`.
+For a local process, declare a typed message with `#[derive(WorthEffect)]`,
+list it in the program's `declare: [..]`, and send it from an
+`effect = external` action with `draft.send(&DispatchPo { order: 42 })?`.
 Include a business identifier in the payload. Identical payloads at the
 same destination and operation share a provider key within a Home.
 

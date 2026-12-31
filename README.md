@@ -69,9 +69,9 @@ In WORTH, moving a row is one primitive, `draft.reparent(row, new_parent)`:
   the old owner edge removed and the new one added.
 
 ```rust
-use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, Counter, Disclosed};
+use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, Counter};
 use worth_query_decl::{EntityRef, RebacPolicy, WorthAction, WorthEntity, WorthQuery};
-use worth_query_host::{Error, Pace, Run, Session, SnapshotRead};
+use worth_query_host::{Disclosed, Error, Pace, Run, Session, SnapshotRead};
 
 #[derive(WorthEntity)]
 #[worth(name = "pm.project")]
@@ -98,7 +98,7 @@ pub struct Tasks;
 worth_program! {
     pub struct Planner;
     name: "pm.planner",
-    entities: [Project, Task], actions: [Plan], queries: [Tasks],
+    declare: [Project, Task, Plan, Tasks],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
