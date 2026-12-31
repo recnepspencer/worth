@@ -9,9 +9,13 @@ use worth_query_runtime::{
 
 /// Operator error inspection on [`worth_query_host::Error`].
 ///
-/// Extends [`OpenErrorExt`] so callers importing `OpsErrorExt` get both
-/// recovery inspection (`revoked_later`, `speculative_cut`, `foreign_home`)
-/// and operator-only accessors without duplicate trait implementations.
+/// Requires [`OpenErrorExt`] as a supertrait for the shared recovery
+/// accessors (`revoked_later`, `speculative_cut`, `foreign_home`), avoiding
+/// duplicate trait definitions. Because Rust does not bring supertrait
+/// methods into scope on a concrete type via a subtrait import alone,
+/// callers invoking those three methods on `Error` must import
+/// `OpenErrorExt` (re-exported by both `worth-query-open` and
+/// `worth-query-ops`).
 // v2-guard: law-trait
 pub trait OpsErrorExt: OpenErrorExt {
     fn closed_effect(&self) -> Option<u64>;

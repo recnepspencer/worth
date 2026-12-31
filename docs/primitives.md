@@ -650,7 +650,7 @@ previously published bytes on retry.
 commit, movement generation, speculative flag) to any principal holding
 `Enter` on the branch, and refuse one that does not.
 `OpsSessionExt::durable_branch_head` (like `OpsSessionExt::durable_shown`) also refuses a memory-only
-fork or gesture with `HOST_SPECULATIVE_BRANCH` (`OpsErrorExt::speculative_cut()`), even to a holder of `Enter`. The token is branch
+fork or gesture with `HOST_SPECULATIVE_BRANCH` (`err.code()`), even to a holder of `Enter`. The token is branch
 metadata outside the row and field disclosure S8 governs: a commit moves it
 even when every row it wrote is one the reader may not see, and
 a new `Session::act(Run::reviewed(..))` request then refuses with `HOST_HEAD_MOVED` (`Error::head_moved_branch()`). What the reader is
