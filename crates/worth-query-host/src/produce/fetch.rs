@@ -3,7 +3,7 @@
 use worth_id::{SchemaAspectId, TableId};
 use worth_query_decl::{FieldId, FieldType, WorthBinaryValue};
 use worth_relational::{IndexQuery, LinkedInput, LinkedTarget, ProducerDefect, ProducerStop};
-use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes, Value};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes, Value};
 
 use super::{refusal::codec, Layouts};
 use crate::schema::EntityLayout;
@@ -57,9 +57,9 @@ pub(super) fn exact(value: &Value) -> Result<IndexQuery, ProducerStop> {
     })
 }
 
-pub(super) fn bytes<T: WorthBinaryValue>(value: &T) -> Result<InlineBytes, ProducerStop> {
+pub(super) fn bytes<T: WorthBinaryValue>(value: &T) -> Result<RawBytes, ProducerStop> {
     let column = encode_column(value).map_err(codec)?;
-    Ok(InlineBytes::try_new(column.into_vec()).map_err(codec)?)
+    Ok(RawBytes::try_new(column.into_vec()).map_err(codec)?)
 }
 
 pub(super) fn stored<T: WorthBinaryValue>(raw: &[u8]) -> Result<T, ProducerStop> {

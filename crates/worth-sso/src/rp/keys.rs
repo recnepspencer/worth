@@ -13,7 +13,8 @@ use crate::{
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use std::{collections::BTreeMap, sync::Arc};
 use worth_http::{SingleFlight, Unserved};
-use worth_query_host::{CancellationToken, Timestamp};
+use worth_query_decl::Timestamp;
+use worth_query_host::CancellationToken;
 
 /// A provider's signing key, tagged by the algorithm whose descriptor parsed it.
 #[derive(Debug, PartialEq)]

@@ -1,7 +1,8 @@
 //! Team members vote from sessions acting for their own purposes. A purpose
 //! narrows what a voter reads for. It never lends the vote a right.
 use super::*;
-use worth_query_host::{Grant, PurposeId, Rights};
+use worth_query_decl::{PurposeId, Rights};
+use worth_query_host::Grant;
 
 const DESIGN: PurposeId = PurposeId::new(1);
 const QUALITY: PurposeId = PurposeId::new(2);

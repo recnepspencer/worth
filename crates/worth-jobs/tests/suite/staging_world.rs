@@ -7,11 +7,8 @@ use worth_jobs::{
     AdmissionMode, Error, JobAdmission, JobAuthority, JobDispatch, JobId, JobOptions,
     SignedJobLease, StagingPolicy, WorthJob,
 };
-use worth_query_decl::{Declares, Effect};
-use worth_query_host::{
-    Ability, Approval, BranchId, BranchProtection, EntityId, Grant, GrantTarget, HomeWorker,
-    PurposeId, Rights, Session, MAIN,
-};
+use worth_query_decl::{Ability, BranchProtection, Declares, Effect, EntityId, PurposeId, Rights};
+use worth_query_host::{Approval, BranchId, Grant, GrantTarget, HomeWorker, Session, MAIN};
 use worth_store::FaultPlan;
 
 use super::world::{quoted, rendered, Asks, Desk, Quote, Rendering, Test, World, LEASE, SCOPE};
@@ -170,7 +167,7 @@ impl Staging {
         let session = w.home.session(w.people.ana)?;
         let mut asked = 0;
         for quote in quotes {
-            K::ask(&session, quoted(&session, quote)?, options)?;
+            K::ask(&w.jobs, &session, quoted(&session, quote)?, options)?;
             asked += 1;
         }
         let (mut worker, received) = self.worker::<K>()?;
@@ -312,5 +309,5 @@ pub(super) fn request<J: Asks>(
         timeout: LEASE,
         max_attempts: 3,
     };
-    Ok(J::ask(&ana, quoted(&ana, Quote::of(1))?, options)?.1)
+    Ok(J::ask(&s.w.jobs, &ana, quoted(&ana, Quote::of(1))?, options)?.1)
 }

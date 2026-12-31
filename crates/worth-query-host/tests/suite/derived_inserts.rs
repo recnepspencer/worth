@@ -2,11 +2,11 @@
 use super::directory_open::{in_directory, layout_digest};
 use super::fixture::{config, principal, text, EDITOR};
 use worth_query_decl::{
-    worth_program, Action, BoundedString, BranchAuthorization, Declares, Entity, IndexKind,
-    ProgramDecl, RebacPolicy, WorthAction, WorthProgram, WorthQuery, WorthSchema,
+    worth_program, Action, BoundedString, BranchAuthorization, Declares, Entity, EntityId,
+    IndexKind, ProgramDecl, RebacPolicy, WorthAction, WorthProgram, WorthQuery, WorthSchema,
 };
 use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
-use worth_query_host::{Acted, EntityId, Home, QueryPlan, RamDisk, RamMedia, Run};
+use worth_query_host::{Acted, Home, QueryPlan, RamDisk, RamMedia, Run};
 
 #[derive(WorthSchema)]
 #[worth(entity = "orders.line", unique(number), unique(sku, revision))]

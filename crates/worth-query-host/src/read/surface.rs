@@ -2,8 +2,8 @@
 //! from extracting a cloneable pin out of a borrowed preview.
 use worth_id::{EntityId, ScopeKey, Stamp};
 use worth_query_decl::{
-    AllOpen, BlobSlot, CheckVerdict, Declares, Entity, EntityRef, FieldRef, Index, Naming,
-    Producer, Query, Record, Relation, SplitsWith, WorthAspect, WorthCheck, WorthEntity,
+    AllOpen, BlobSlot, CheckVerdict, Declares, Entity, EntityRef, FieldRef, Index, IndexProbe,
+    Naming, Producer, Query, Record, Relation, SplitsWith, WorthAspect, WorthCheck, WorthEntity,
     WorthIndex, WorthNameDiscriminator, WorthProducer, WorthProjection, WorthQuery, WorthRelation,
     WorthRow,
 };
@@ -13,7 +13,7 @@ use worth_relational::{
 use worth_store::BlobReader;
 
 use super::{NeighborBatch, PinnedSnapshot, PreviewSnapshot, Walk};
-use crate::disclose::{DisclosedEntity, IndexProbe};
+use crate::disclose::DisclosedEntity;
 use crate::query::{Cursor, QueryPage, Ranked};
 use crate::Error;
 

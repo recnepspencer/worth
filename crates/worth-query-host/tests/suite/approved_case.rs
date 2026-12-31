@@ -4,10 +4,10 @@ mod plant;
 use super::fixture::{clock, config_at, grant, principal, EDITED_ELSEWHERE, OWNER};
 use plant::{ask, edit, open, part, part_until, Part, Plan, Plant, Release, Row, User};
 use std::{sync::Arc, time::Duration};
-use worth_query_decl::Ability;
+use worth_query_decl::{Ability, Timestamp};
 use worth_query_host::{
     Acted, ApprovalDiscard, ApprovalOutcome, ApprovalProgress, Error, GateReadiness, Home,
-    ManualClock, RamDisk, RamMedia, ReadinessReason, Run, RunKey, Timestamp,
+    ManualClock, RamDisk, RamMedia, ReadinessReason, Run, RunKey,
 };
 
 struct Review {
@@ -75,7 +75,7 @@ impl Review {
                     .branches()
                     .approve(self.plan.proposal())
                     .unwrap()
-                    .outcome,
+                    .outcome(),
                 ApprovalOutcome::Counted
             );
         }

@@ -5,7 +5,8 @@ use std::{
     time::Duration,
 };
 use worth_http::*;
-use worth_query_host::{Ability, Grant, GrantTarget, Pace, Rights, Run, Timestamp};
+use worth_query_decl::{Ability, Rights, Timestamp};
+use worth_query_host::{Grant, GrantTarget, Pace, Run};
 
 struct FirstByte<'a> {
     world: Option<&'a World>,

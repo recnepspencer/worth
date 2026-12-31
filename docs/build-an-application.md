@@ -202,7 +202,7 @@ is a compile error that says which one to add.
 
 | Declaration | Read |
 |---|---|
-| `reads(E::FIELD)` | `reads.field(id, E::FIELD)`, `reads.exists(id)` |
+| `reads(E::FIELD)` | `reads.field(id, E::FIELD)` in all callbacks. Only ordinary producers may also call `reads.exists(id)`. Path, pair and pair-detail callbacks read fields of witnesses selected by the host. |
 | `evaluates(E::RULE)` | `reads.evaluated(id, E::RULE)` |
 | `outgoing(R)`, `incoming(R)` | `reads.outgoing::<R>(id)`, `reads.incoming::<R>(id)` |
 | `uses(P)` | `reads.output::<P>(id)` |
@@ -337,7 +337,7 @@ pub struct CheckCount;
 Ok(Verdict::Refuted(CountReason::Short { by }))
 
 let verdict: CheckVerdict = session.pin()?.check::<CheckCount>(room)?;
-let lot = session.pin()?.check::<CheckLot>(&ByLot::of(room, (7,)))?;
+let lot = session.pin()?.check::<CheckLot>(&worth_query_decl::GroupRef::<ByLot>::new(room, (7,)))?;
 ```
 
 `Verdict::Refuted` and `Verdict::Undecided` save the design beside their
@@ -627,8 +627,8 @@ and program-wide names and nonce spaces in the app.
   `Error::Invariant`.
 - A rule may read along relations. `FOLLOWS` lists each relation it
   reads, and `check` reads a row's neighbours one hop away through
-  `row.targets::<R>()` (rows of `R::To`, for `R::From = Entity`) or
-  `row.sources::<R>()` (rows of `R::From`, for `R::To = Entity`).
+  `row.reached(worth_query_decl::FollowPath::targets::<R>())` (rows of `R::To`, for `R::From = Entity`) or
+  `row.reached(worth_query_decl::FollowPath::sources::<R>())` (rows of `R::From`, for `R::To = Entity`).
   Following a relation the wrong way, or reading a neighbour as another
   entity, does not compile; reading a relation the rule does not list is
   refused at run time.
@@ -666,7 +666,7 @@ pub struct TaskIntegrity;
 impl WorthInvariant for TaskIntegrity {
     const NAME: &'static str = "pm.task_integrity";
     type Entity = Task;
-    const FOLLOWS: &'static [Follow<Task>] = &[Follow::targets::<BlockedBy>()];
+    const FOLLOWS: &'static [Follow<Task>] = &[worth_query_decl::FollowPath::targets::<BlockedBy>().follow()];
 
     fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
         Scope::row(changed.entity())
@@ -674,7 +674,7 @@ impl WorthInvariant for TaskIntegrity {
 
     fn check(_: &Scope<Task>, tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
         for task in tasks.iter() {
-            let blockers = task.targets::<BlockedBy>()?;
+            let blockers = task.reached(worth_query_decl::FollowPath::targets::<BlockedBy>())?;
             if task.get(Task::DONE)? && blockers.any(|b| Ok(!b.get(Task::DONE)?))? {
                 return Err(Violation::new("a done task has an open blocker"));
             }
@@ -835,10 +835,8 @@ other crate can name `Whole` or say that `Store` fronts another program.
 
 ```rust
 use std::sync::Arc;
-use worth_query_host::{
-    Ability, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
-    RamMedia, Rights, ScopeKey, Timestamp, MAIN,
-};
+use worth_query_decl::{Ability, Rights, ScopeKey, Timestamp};
+use worth_query_host::{CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, MAIN};
 
 let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
 let config = HomeConfig::new(HomeId::from_bytes([7; 16]), clock, CursorKey::new([7; 32]));
@@ -963,7 +961,8 @@ the builder. A drive application can enroll its owner on creation and look
 up that same principal on reopen.
 
 ```rust
-use worth_query_host::{Ability, DirectoryMode, GrantTarget, Home, PrincipalStatus, Rights, ScopeKey, MAIN};
+use worth_query_decl::{Ability, Rights, ScopeKey};
+use worth_query_host::{DirectoryMode, GrantTarget, Home, PrincipalStatus, MAIN};
 
 let grants = [
     (GrantTarget::Scope(ScopeKey::DEFAULT), Rights::of(&[Ability::Read, Ability::Write])),
@@ -992,8 +991,8 @@ all its artifacts. A successful reopen runs normal recovery and advances
 the epoch.
 
 For inspection alongside a writer, use
-`Home::<Drive>::open_read_only(&path, config)?.inspect(owner)?`. With registered
-producers or rules, call `open_read_only()` on the `ExistingOnly` builder.
+`Home::<Drive>::directory(&path, DirectoryMode::ExistingOnly, config).open_read_only()?.inspect(owner)?`.
+Register producers and rules on the builder before calling `open_read_only()`.
 The returned `IsolatedHome` exposes governed snapshots without sessions,
 actions, checkpointing or a memo writer. It creates and writes no file.
 Use `snapshot.can(principal, branch, ability, target)?` to check a permission
@@ -1293,7 +1292,7 @@ let session = home.session(author)?;
 let input = ReleaseEco { revision: 7 };
 let plan: ActionPlan<ReleaseEco> = session.preview_action(eco.id(), input)?;
 for reviewer in [&qa_one, &qa_two] {
-    match reviewer.branches().approve(plan.proposal())?.outcome {
+    match reviewer.branches().approve(plan.proposal())?.outcome() {
         ApprovalOutcome::Recorded => unreachable!("branch vote"),
         ApprovalOutcome::Counted => show_counted(),
         ApprovalOutcome::AlreadyCounted => show_duplicate(),
@@ -2078,7 +2077,7 @@ let builder = builder.produce::<Units>(|reads, wave| {
     Ok(units)
 });
 
-let units = pin.produced::<Units>(&Wave::of(order, (carrier, cutoff)))?;
+let units = pin.produced::<Units>(&worth_query_decl::GroupRef::<Wave>::new(order, (carrier, cutoff)))?;
 ```
 
 Declare `Units` among the program's producers and register it with the
@@ -2705,7 +2704,7 @@ Names that collide after normalization also fail. These checks run before
 any output is written.
 
 Commit `.worth-client-manifest.json` alongside generated files. It records
-a domain-separated SHA-256 digest from `worth_query_host::Derivation` for each file.
+a domain-separated SHA-256 digest from `worth_query_decl::Derivation` for each file.
 Verification compares actual bytes and reports missing, changed and retired paths.
 Sync preserves unchanged mtimes, replaces each changed file by a sibling
 rename, removes only retired manifest entries and publishes the manifest
@@ -2943,7 +2942,7 @@ snapshot for each command. Pass the stored refresh secret and the expected
 audience from application configuration.
 
 ```rust
-let snapshot = Home::<Identity>::open_read_only(identity_path, config)?;
+let snapshot = Home::<Identity>::directory(identity_path, DirectoryMode::ExistingOnly, config).open_read_only()?;
 let reader = IsolatedIdentityHome::new(snapshot);
 let secret = RefreshTokenSecret::from_wire(&stored_refresh)?;
 let claims = reader.authenticate_refresh(&secret, audience)?;
@@ -3609,7 +3608,7 @@ pub struct ByPocket;
 fn balance(session: &Session<Bank>, account: EntityRef<Account>)
     -> Result<Reduced<ExactSum<Cents>>, worth_query_host::Error>
 {
-    session.pin()?.reduced::<ByPocket>(&Pockets::of(account, (7,)))
+    session.pin()?.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account, (7,)))
 }
 ```
 
@@ -3692,11 +3691,11 @@ fn withdraw(
 ) -> Result<Acted<i128>, Withdrawal> {
     teller.try_act::<Teller, _, Withdrawal>(
         Run::Keyed { key, request }, account.id(), None, |w| {
-            if w.reduced::<ByPocket>(&Pockets::of(account, (7,)))?.1 < 60 {
+            if w.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account, (7,)))?.1 < 60 {
                 return Err(Withdrawal::InsufficientFunds);
             }
             w.insert(Allocation { account, pocket: 7, usd_cents: -60 })?;
-            Ok(w.reduced::<ByPocket>(&Pockets::of(account, (7,)))?.1)
+            Ok(w.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account, (7,)))?.1)
         },
     )
 }
@@ -4090,7 +4089,7 @@ The session must hold fork and commit rights on the target and
 `Protect` on the source, in addition to the ordinary merge rights.
 
 ```rust
-use worth_query_host::{BranchProtection, RefOrigin};
+use worth_query_decl::{BranchProtection, RefOrigin};
 
 let cutover = session.branches().ref_transaction()?
     .pin("release/v1", RefOrigin::LandedCommit)
@@ -4134,7 +4133,8 @@ authentication evidence to that issuer.
 
 ```rust
 use std::num::NonZeroU8;
-use worth_query_host::{BranchId, BranchIntent, BranchProtection, ExtraClauses, GrantTarget, RefOrigin, RuleId};
+use worth_query_decl::{BranchProtection, RefOrigin, RuleId};
+use worth_query_host::{BranchId, BranchIntent, ExtraClauses, GrantTarget};
 
 let mut extra = ExtraClauses::default().group(RuleId::new(73), team, NonZeroU8::MIN, true);
 extra.require_fresh_auth = true;
@@ -4500,13 +4500,16 @@ impl WorthJob for Render {
     type Answer = Rendering;
 }
 
+let jobs = JobHost::open(home.clone(), lease_key)?;
 // In an `effect = external` action that writes Rendering:
 let asked = draft.ask::<Rendering>(quote)?;
-let job = worth_jobs::dispatch::<Render>(draft, &asked, options)?;
+let job = jobs.dispatch::<Render>(draft, &asked, options)?;
 ```
 
 List `JobRun` among the program's records and `JobDispatch<Render>` among
-its effects. Declare `question = EntityRef<Quote>` on `Brief` and register
+its effects. Opening the job host binds its platform record grant to that open
+Home and the installed `JobRun` table. Dispatch through this job host in
+actions on the same Home. Declare `question = EntityRef<Quote>` on `Brief` and register
 both `recipe::<Brief>` and `admit_answer::<Rendering>` on the builder. No admission
 action is declared. `Draft::answer` does not compile for a job's answer,
 and no job can answer for a person.
@@ -4629,7 +4632,7 @@ Call `require_family(&pin, owner)?` before relying on the entire result.
 `pin.manifest(owner)?` lists every coordinate, digest and length without
 opening a payload. The parts stand and retire with their answer. Those of
 a retired answer stay readable through `historical_part::<Tile>`. An
-action that writes `Tile` can call `release_parts(draft, owner, &keys)?` in sorted key order to clear them.
+action that writes `Tile` can call `release_parts(&jobs, draft, owner, &keys)?` in sorted key order to clear them.
 The directory retains their identities. Earlier pins and retained history
 continue to hold the corresponding bytes.
 
@@ -5370,7 +5373,7 @@ buyer.try_act::<SubmitOrder, _, Error>(Run::Fresh, order.id(), None, |d| {
     }
     d.set(order, PurchaseOrder::ERP_STATUS, ERP_SUBMITTED)?;
     let sync = d.ask::<ErpSync>(order)?;
-    Ok(dispatch::<SyncPurchaseOrderToErp>(d, &sync, options)?)
+    Ok(jobs.dispatch::<SyncPurchaseOrderToErp>(d, &sync, options)?)
 })?
 ```
 
@@ -5423,7 +5426,7 @@ with a `std::num::NonZeroU8` page size and an empty catalog. One read-only
 snapshot yields each current installation once, including installing and
 suspended plugins. The page size counts audit records too. The host skips
 them and continues scanning. Use the catalog only after the call succeeds.
-While a writer holds the directory, use `Home::open_read_only` and call
+While a writer holds the directory, use `HomeBuilder::open_read_only` and call
 `PluginHost::visit_isolated_installations(&snapshot, page_size, |p| catalog.push(p))?`.
 The same rules apply. Reopen the snapshot to see later changes. Only the
 writable home can open a session to act as an active plugin.

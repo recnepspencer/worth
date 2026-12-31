@@ -59,16 +59,6 @@ impl<P: WorthProgram> Home<P> {
         Self::builder(media, config).open()
     }
 
-    /// Inspect the durable snapshot of an existing directory. Programs
-    /// with required producers use [`HomeBuilder::open_read_only`].
-    #[inline]
-    pub fn open_read_only(
-        path: impl Into<PathBuf>,
-        config: HomeConfig,
-    ) -> Result<crate::IsolatedHome<P>, Error> {
-        Self::directory(path, DirectoryMode::ExistingOnly, config).open_read_only()
-    }
-
     /// A home on `media`, opened once it is given the implementations its
     /// program declares.
     #[inline]
@@ -355,7 +345,7 @@ registrations! {
         mut self,
         produce: impl for<'read> Fn(
             &crate::Confined<'read, P, A::Case>,
-            crate::EntityId,
+            worth_query_decl::EntityId,
             &A,
         ) -> Result<crate::CaseOutput<'read, <A::Case as ApprovalCase>::Output>, Error>
             + Send + Sync + 'static,

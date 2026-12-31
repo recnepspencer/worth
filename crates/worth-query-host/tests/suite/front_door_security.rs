@@ -3,11 +3,10 @@ mod operations;
 use operations::FrontDoorOp;
 use std::time::Duration;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::{
-    reveal_intent, Ability, Acted, BranchId, CommitId, EffectPosture, Error, Frame, Grant,
-    GrantTarget, Home, KmsScope, LocalKmsProvider, MemoSweepLimits, Pace, Rights, Run, RunKey,
-    Session, MAIN,
+    reveal_intent, Acted, BranchId, CommitId, EffectPosture, Error, Frame, Grant, GrantTarget,
+    Home, KmsScope, LocalKmsProvider, MemoSweepLimits, Pace, Run, RunKey, Session, MAIN,
 };
 
 use super::fixture::{
@@ -160,7 +159,7 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
             |w| w.set(part, Part::X, 9),
         )),
         FrontDoorOp::HomeRows => {
-            outcome(session.record::<Unit>(&[worth_query_host::Value::text("mm")]))
+            outcome(session.record::<Unit>(&[worth_query_decl::Value::text("mm")]))
         }
         FrontDoorOp::Governance => outcome(home.governance().register_principal(b"late")),
         FrontDoorOp::DelegatedGovernance => {

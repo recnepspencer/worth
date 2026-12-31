@@ -96,13 +96,11 @@ worth_program! {
 fn governance_actions_declare_effect_posture_and_step_up() {
     let pay = PayHonorarium::ACTION;
     assert_eq!(pay.effect(), EffectPosture::ExternalEffect);
-    assert!(!pay.effect().admits_speculative());
     assert_eq!(
         pay.fresh_auth_policy(),
         Some(AuthChallengePolicy::new(300_000_000).single_use())
     );
     assert_eq!(Retitle::ACTION.effect(), EffectPosture::Pure);
-    assert!(Retitle::ACTION.effect().admits_speculative());
     assert_eq!(Retitle::ACTION.fresh_auth_policy(), None);
 }
 

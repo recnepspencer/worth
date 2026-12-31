@@ -328,9 +328,9 @@ fn a_frozen_class_guards_edge_names_at_the_source_only() {
     use super::fixture::NOTE;
     use worth_authz::FieldPolicy;
     use worth_relational::{AspectDecl, Error};
-    use worth_value::{InlineBytes, Value};
+    use worth_value::{RawBytes, Value};
 
-    let released = Value::Bytes(InlineBytes::try_new(vec![1]).unwrap());
+    let released = Value::Bytes(RawBytes::try_new(vec![1]).unwrap());
     let schema = Schema::builder()
         .table(NODE)
         .aspect(AspectDecl::field(NOTE, NODE, FieldPolicy::Open))

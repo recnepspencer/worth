@@ -103,9 +103,9 @@ fn only_a_neighbour_probe_elects_a_first_row() {
             matches!(
                 refused,
                 Err(Error::ProducerDefect {
-                    producer: Partition::NAME,
+                    producer,
                     ..
-                })
+                }) if producer == Partition::PRODUCER.name()
             ),
             "{refused:?}"
         );

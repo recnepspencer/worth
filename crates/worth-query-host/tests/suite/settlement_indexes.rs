@@ -4,12 +4,12 @@ use super::fixture::{config, principal, EDITOR};
 use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
-    WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, SpatialBox, Value,
+    WorthAction, WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Error, ExecutionRequestPolicy, Home, IndexProbe, ProducerDefect, RamDisk, RamMedia, Run,
-    Session, Stop, Value, MAIN,
+    Acted, Error, ExecutionRequestPolicy, Home, ProducerDefect, RamDisk, RamMedia, Run, Session,
+    Stop, MAIN,
 };
 
 #[derive(WorthSchema)]

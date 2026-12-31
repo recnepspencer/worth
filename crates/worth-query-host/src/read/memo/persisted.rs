@@ -11,9 +11,7 @@ use std::marker::PhantomData;
 use std::sync::{Arc, Weak};
 
 use worth_id::{CommitId, Derivation, Domain, EntityId, SchemaAspectId, SystemTable};
-use worth_query_decl::{
-    Answer, Declares, Evaluation, Producer, ProducerDecl, ProgramDecl, WorthRecipe,
-};
+use worth_query_decl::{Answer, Declares, Producer, ProducerDecl, ProgramDecl, WorthRecipe};
 
 use super::dependencies::{self, Compared};
 use super::engine::Mode;
@@ -106,7 +104,7 @@ impl<P> MemoWriter<P> {
 }
 
 pub(super) fn reusable(decl: ProducerDecl) -> Result<(), Error> {
-    if decl.evaluation() != Evaluation::Fresh || decl.requires_fresh_occurrence() {
+    if decl.requires_fresh_occurrence() {
         return Err(Error::unsupported(
             decl.name(),
             "only reusable fresh answers can be saved",

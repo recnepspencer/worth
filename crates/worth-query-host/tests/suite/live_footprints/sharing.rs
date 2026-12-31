@@ -29,7 +29,8 @@ fn sibling_patch_decoders_always_borrow_distinct_values() {
 fn sibling_patch_iterators_own_their_text_and_additive_set_bytes() {
     use super::{with_entry_patches, Entry, Intervening::*};
     use std::sync::Arc;
-    use worth_query_host::{FieldPatch, Value};
+    use worth_query_decl::Value;
+    use worth_query_host::FieldPatch;
 
     fn payloads(patch: &FieldPatch<Entry>) -> (&Arc<str>, &[u8]) {
         let value = |index| {
@@ -174,7 +175,8 @@ fn overlapping_destinations_follow_the_proved_callback_order() {
 fn sibling_patch_references_cannot_reveal_an_intervening_hidden_edit() {
     use super::TopAccounts;
     use worth_query_decl::Disclosed;
-    use worth_query_host::{Ability, Frame, Grant, GrantTarget, Rights, RowDelta};
+    use worth_query_decl::{Ability, Rights};
+    use worth_query_host::{Frame, Grant, GrantTarget, RowDelta};
 
     let run = |same_row: bool, edit_before_poll: Option<usize>| {
         let World {
@@ -314,7 +316,8 @@ fn sibling_patches_are_private_and_a_lagged_reader_diffs_its_own_page() {
 fn hidden_edits_have_identical_transcripts_for_twins_across_purposes_and_revocation() {
     use super::super::fixture::SCOPE;
     use super::{shown, TopAccounts};
-    use worth_query_host::{Ability, Grant, GrantTarget, PurposeId, Rights};
+    use worth_query_decl::{Ability, PurposeId, Rights};
+    use worth_query_host::{Grant, GrantTarget};
 
     let run = |hidden| {
         let World {

@@ -31,14 +31,14 @@ impl ProducerRegistry {
             + Sync
             + 'static,
     ) {
-        if self.stages.contains_key(W::NAME) {
-            self.twice.get_or_insert(W::NAME);
+        if self.stages.contains_key(W::PRODUCER.name()) {
+            self.twice.get_or_insert(W::PRODUCER.name());
             return;
         }
         let extract = Arc::new(extract);
-        let source = super::aspect_id(W::Footprint::NAME, "produced", 0);
+        let source = super::aspect_id(W::Footprint::PRODUCER.name(), "produced", 0);
         self.stages.insert(
-            W::NAME,
+            W::PRODUCER.name(),
             Projection {
                 consumer: TypeId::of::<W>(),
                 source: TypeId::of::<W::Footprint>(),

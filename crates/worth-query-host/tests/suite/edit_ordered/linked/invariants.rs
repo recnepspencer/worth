@@ -40,7 +40,8 @@ pub struct Inspect;
 impl WorthBoundInvariant for Inspect {
     const NAME: &'static str = "records.inspect";
     type Entity = Entry;
-    const FOLLOWS: &'static [Follow<Entry>] = &[Follow::targets::<Link>()];
+    const FOLLOWS: &'static [Follow<Entry>] =
+        &[worth_query_decl::FollowPath::targets::<Link>().follow()];
     fn prepare_scope(_: ChangedKey<'_, Entry>) -> Scope<Entry> {
         Scope::changed()
     }
@@ -196,7 +197,7 @@ fn twins(race: bool) {
                 let q = IndexProbe::overlapping(area(7))?;
                 let hits = rows.probe::<ByArea>(&q)?;
                 let prior = rows.targets_before::<Link>(row.id())?;
-                let reached = row.targets::<Link>()?;
+                let reached = row.reached(worth_query_decl::FollowPath::targets::<Link>())?;
                 log.lock().unwrap().push((
                     hits.len(),
                     prior.len(),

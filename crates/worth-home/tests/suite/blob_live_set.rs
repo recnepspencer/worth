@@ -12,7 +12,7 @@ use worth_relational::{
     Schema, Tx, MAIN, SPILL_THRESHOLD_BYTES,
 };
 use worth_store::{BlobId, RamDisk, ReclaimLimits};
-use worth_value::{BlobRef, InlineBytes, Value};
+use worth_value::{BlobRef, RawBytes, Value};
 
 use super::field_merge_vectors::lean_vector;
 use super::fixture::{admit, clock, open, principal, LABEL, LENGTH as SETTLED, NODE, SCOPE};
@@ -169,7 +169,7 @@ fn collection_keeps_long_fields_and_settled_outputs_until_their_branch_is_delete
         (1..=5).map(held).collect::<Vec<_>>()
     };
     let branch = fork(&home, MAIN);
-    let bytes = Value::Bytes(InlineBytes::try_new(long(1)).unwrap());
+    let bytes = Value::Bytes(RawBytes::try_new(long(1)).unwrap());
     let node = home
         .act(branch, |tx| {
             let node = tx.create(NODE, 0, SCOPE)?;

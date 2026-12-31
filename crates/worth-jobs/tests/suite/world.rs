@@ -7,18 +7,18 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use worth_jobs::{
-    dispatch, AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobOptions, JobRun,
-    LeasedJob, WorthJob,
+    AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobOptions, JobRun, LeasedJob,
+    WorthJob,
 };
 use worth_query_decl::{
-    worth_program, BlobField, BranchAuthorization, Declares, EntityRef, EvidenceRef,
-    ProducerRefusal, RebacPolicy, WorthAction, WorthBinaryValue, WorthProducer, WorthQuery,
-    WorthSchema,
+    worth_program, Ability, BlobField, BranchAuthorization, Declares, EntityId, EntityRef,
+    EvidenceRef, ProducerRefusal, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction,
+    WorthBinaryValue, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Ability, AnswerRejection, ChargedBytes, Confined, CursorKey, EntityId, Grant, GrantTarget,
-    Home, HomeBuilder, HomeConfig, HomeId, HomeWorker, KmsScope, LocalKmsProvider, ManualClock,
-    PurposeId, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Standing, Timestamp, MAIN,
+    AnswerRejection, ChargedBytes, Confined, CursorKey, Grant, GrantTarget, Home, HomeBuilder,
+    HomeConfig, HomeId, HomeWorker, KmsScope, LocalKmsProvider, ManualClock, RamDisk, RamMedia,
+    Run, Session, Standing, MAIN,
 };
 use worth_sso::HybridSigningKey;
 use worth_value::{MasterKey, SecretBinding, SecretEnvelope};
@@ -507,7 +507,7 @@ impl World {
         options: JobOptions,
     ) -> Test<(EntityRef<J::Answer>, JobId)> {
         let ana = self.home.session(self.people.ana)?;
-        Ok(J::ask(&ana, quoted(&ana, quote)?, options)?)
+        Ok(J::ask(&self.jobs, &ana, quoted(&ana, quote)?, options)?)
     }
 
     pub fn workload(&self) -> JobAuthority {
@@ -645,6 +645,7 @@ pub(super) fn quoted(session: &Session<Desk>, quote: Quote) -> Test<EntityRef<Qu
 pub trait Asks: WorthJob {
     /// Asks its question about `quote` as `session` and dispatches it.
     fn ask(
+        jobs: &JobHost<Desk>,
         session: &Session<Desk>,
         quote: EntityRef<Quote>,
         options: JobOptions,
@@ -655,6 +656,7 @@ macro_rules! asks {
     ($($kind:ty),*) => {$(
         impl Asks for $kind {
             fn ask(
+        jobs: &JobHost<Desk>,
                 session: &Session<Desk>,
                 quote: EntityRef<Quote>,
                 options: JobOptions,
@@ -662,7 +664,7 @@ macro_rules! asks {
                 let acted =
                     session.try_act::<Request, _, Error>(Run::Fresh, quote.id(), None, |d| {
                         let asked = d.ask::<<$kind as WorthJob>::Answer>(quote)?;
-                        Ok((asked.row(), dispatch::<$kind>(d, &asked, options)?))
+                        Ok((asked.row(), jobs.dispatch::<$kind>(d, &asked, options)?))
                     })?;
                 Ok(acted.executed()?.0)
             }

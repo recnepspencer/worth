@@ -8,10 +8,10 @@
 //! by a switch the reader may not follow. A poll that follows the switch and
 //! then fails leaves it to the next poll, which tells it as this one would.
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::{
-    Ability, Acted, BranchId, Frame, Grant, GrantTarget, Home, Pace, RamDisk, RamMedia, Rights,
-    RowChange, Run, Session, MAIN,
+    Acted, BranchId, Frame, Grant, GrantTarget, Home, Pace, RamDisk, RamMedia, RowChange, Run,
+    Session, MAIN,
 };
 
 use super::fixture::{

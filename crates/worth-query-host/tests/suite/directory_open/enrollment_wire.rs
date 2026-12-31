@@ -6,7 +6,8 @@ use super::{
     config, in_directory, open, refused, CreateOnly, Drive, ExistingOnly, FsMedia, Home, Path, HOME,
 };
 use crate::suite::fixture::sized;
-use worth_query_host::{GrantTarget, Rights};
+use worth_query_decl::Rights;
+use worth_query_host::GrantTarget;
 use worth_store::{Durability, Store, StoreConfig};
 
 fn store(path: &Path) -> (Store, worth_store::Recovery) {

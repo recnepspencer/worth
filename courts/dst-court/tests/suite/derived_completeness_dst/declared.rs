@@ -6,7 +6,7 @@ use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, EdgeDirection, IndexDecl, IndexQuery,
     Observed, Reach, RelationDecl, Schema, SchemaBuilder, Unproduced,
 };
-use worth_value::{DeleteRule, GraphLaw, InlineBytes, Value};
+use worth_value::{DeleteRule, GraphLaw, RawBytes, Value};
 
 use super::{CELL, ITEM, NEAR, OWNER, POINTS, RANK, SCORE, SHEET, TALLY, TITLE};
 
@@ -161,7 +161,7 @@ fn items(reads: &mut DerivedReads<'_, '_>, cell: EntityId) -> Produced {
             (ITEM_FROM, vec![Value::Entity(cell)]),
             (ITEM_AT, int(placed + key)),
         ];
-        let key = InlineBytes::from_array(&key.to_le_bytes());
+        let key = RawBytes::from_array(&key.to_le_bytes());
         reads.emit(ITEM, key, fields)?;
     }
     output(count)
@@ -183,7 +183,7 @@ fn tally(reads: &mut DerivedReads<'_, '_>, sheet: EntityId) -> Produced {
         (TALLY_OWNER, vec![Value::Entity(sheet)]),
         (TALLY_AT, int(at)),
     ];
-    reads.emit(TALLY, InlineBytes::default(), fields)?;
+    reads.emit(TALLY, RawBytes::default(), fields)?;
     output(at)
 }
 

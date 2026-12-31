@@ -16,9 +16,10 @@ use worth_query_decl::{ObservedChannelDecl, WorthObservedChannel};
 use worth_relational::{ObservationRevision, Reader, Tx};
 use worth_value::Timestamp;
 
-use super::{Core, PrincipalId};
+use super::Core;
 use crate::Error;
 use worth_home::ReleaseFence;
+use worth_query_decl::EntityId;
 
 /// The current report as of the home's clock. Stale payloads are withheld.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -60,7 +61,7 @@ struct Entry {
 }
 
 impl Entry {
-    fn retained(&self, core: &Core, subject: PrincipalId, now: Timestamp) -> Result<bool, Error> {
+    fn retained(&self, core: &Core, subject: EntityId, now: Timestamp) -> Result<bool, Error> {
         if !core.rel.registration_current(subject, self.registration)? {
             return Ok(false);
         }
@@ -77,14 +78,14 @@ impl Entry {
 #[derive(Default)]
 struct BranchSlots {
     epoch: u64,
-    entries: BTreeMap<PrincipalId, Entry>,
+    entries: BTreeMap<EntityId, Entry>,
 }
 
 impl BranchSlots {
     fn reserve(
         &mut self,
         core: &Core,
-        subject: PrincipalId,
+        subject: EntityId,
         registration: Stamp,
         limit: usize,
         now: Timestamp,
@@ -239,7 +240,7 @@ impl Core {
         &self,
         branch: BranchId,
         actor: Reader,
-        subject: PrincipalId,
+        subject: EntityId,
         tx: Option<&mut Tx>,
     ) -> Result<ObservedValue<C>, Error> {
         let slots = self

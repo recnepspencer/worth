@@ -65,8 +65,8 @@ pins every edge:
 14 worth-query-decl  ← id, value, expr, authz, macros
 15 worth-query-host  ← id, value, decl, relational, home, signal, store, exec, authz, merge
 16 worth-http        ← decl, host
-17 worth-net         ← http, host
-18 worth-devtools    ← host, store
+17 worth-net         ← decl, http, host
+18 worth-devtools    ← decl, host, store
 19 worth-sso         ← value, decl, host, http, net
 20 worth-jobs        ← value, decl, host, http, sso
 ```

@@ -6,13 +6,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_jobs::{
-    dispatch, AppendWebhook, ExternalCursor, InboxDelivery, JobAuthority, JobDispatch, JobHost,
-    JobOptions, PluginHost, PluginId, PluginManifest, WebhookInbox, WebhookReply,
+    AppendWebhook, ExternalCursor, InboxDelivery, JobAuthority, JobDispatch, JobHost, JobOptions,
+    PluginHost, PluginId, PluginManifest, WebhookInbox, WebhookReply,
 };
-use worth_query_decl::{worth_program, BranchAuthorization, InlineBytes, RebacPolicy, WorthRecord};
+use worth_query_decl::{
+    worth_program, Ability, BranchAuthorization, Derivation, InlineBytes, RebacPolicy, Rights,
+    Timestamp, Value, WorthRecord,
+};
 use worth_query_host::{
-    Ability, CursorKey, Derivation, Domain, Grant, GrantTarget, Home, HomeBuilder, HomeConfig,
-    ManualClock, RamDisk, RamMedia, Rights, Run, Timestamp, Value, MAIN,
+    CursorKey, Domain, Grant, GrantTarget, Home, HomeBuilder, HomeConfig, ManualClock, RamDisk,
+    RamMedia, Run, MAIN,
 };
 
 use super::attempt_custody::Worker;
@@ -140,7 +143,7 @@ fn tamper_job<
     change: impl Fn(&mut RawJobRun),
 ) -> Test {
     let (tamper, _) = stored.open()?;
-    let key = [Value::Bytes(worth_value::InlineBytes::try_new(
+    let key = [Value::Bytes(worth_value::RawBytes::try_new(
         job.to_bytes().to_vec(),
     )?)];
     tamper.govern(|g| {
@@ -212,7 +215,7 @@ fn unknown_plugin_status_byte_is_refused_never_decoded_as_suspended() -> Test {
         .fixed(b"erp")
         .finish();
     let key = [
-        Value::Bytes(worth_value::InlineBytes::try_new(digest.to_vec())?),
+        Value::Bytes(worth_value::RawBytes::try_new(digest.to_vec())?),
         Value::UInt(0),
     ];
     tamper.govern(|g| {
@@ -293,13 +296,15 @@ fn corrupt_job_dispatched_to_mismatched_plugin_lane_is_not_overwritten_as_refuse
         d.in_scope(plugin_mart::SCOPE).insert(Due { order: 77 })
     })?;
     let due = filed.executed()?.0;
+    let jobs = JobHost::open(home.clone(), plugin_world::key("lease-signer")?)?;
     let (job, _) = session
         .try_act::<MartRequest, _, worth_jobs::Error>(Run::Fresh, due.id(), None, |d| {
             let asked = d.ask::<Filing>(due)?;
-            dispatch::<SyncOrder>(d, &asked, options)
+            jobs.dispatch::<SyncOrder>(d, &asked, options)
         })?
         .executed()?;
     drop(session);
+    drop(jobs);
     home.close()?;
     drop(home);
     let stored = Home::<TamperMart>::builder(RamMedia::new(&disk), cfg.clone());

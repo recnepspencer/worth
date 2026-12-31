@@ -8,9 +8,8 @@ fn field_history_and_snapshot_diffs_hide_undisclosed_changes() -> Result<(), Err
         administer, administrator, allow, open, register, Edit, Item, SetClock, OPEN, SEALED, START,
     };
     use std::sync::Arc;
-    use worth_query_host::{
-        Ability, Acted, ChangeKind, GrantTarget, MergeDecision, RamDisk, Run, MAIN,
-    };
+    use worth_query_decl::Ability;
+    use worth_query_host::{Acted, ChangeKind, GrantTarget, MergeDecision, RamDisk, Run, MAIN};
     let observe = |hidden: bool| -> Result<_, Error> {
         let home = open(&RamDisk::new(), &Arc::new(SetClock::at(START)));
         let admin = administrator(&home, MAIN);

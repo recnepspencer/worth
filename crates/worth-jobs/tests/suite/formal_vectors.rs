@@ -5,7 +5,8 @@
 use std::time::Duration;
 
 use worth_jobs::{Error, GrantSpec, InboxStatus, PluginAdmission, PluginManifest, SignedJobLease};
-use worth_query_host::{Ability, BranchId, GrantTarget, Rights, ScopeKey, MAIN};
+use worth_query_decl::{Ability, Rights, ScopeKey};
+use worth_query_host::{BranchId, GrantTarget, MAIN};
 
 use super::plugin_world::{key, spec, World as Mart, ERP};
 use super::worker_control::{pack_of, SMALLEST};

@@ -5,13 +5,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_decl::{
-    worth_program, BlobField, BranchAuthorization, EntityRef, NoRefusal, RebacPolicy, SpatialBox,
-    Uses, WorthAction, WorthBinaryValue, WorthManagedIndex, WorthMultikeyIndex, WorthProducer,
-    WorthQuery, WorthQuestion, WorthSchema,
+    worth_program, BlobField, BranchAuthorization, EntityRef, IndexProbe, NoRefusal, RebacPolicy,
+    SpatialBox, Uses, WorthAction, WorthBinaryValue, WorthManagedIndex, WorthMultikeyIndex,
+    WorthProducer, WorthQuery, WorthQuestion, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Confined, Demanded, Draft, Error, ExecutionRequestPolicy, Home, HomeConfig, IndexProbe,
-    JobContext, RamDisk, RamMedia, Run, Session,
+    Acted, Confined, Demanded, Draft, Error, ExecutionRequestPolicy, Home, HomeConfig, JobContext,
+    RamDisk, RamMedia, Run, Session,
 };
 
 use crate::suite::fixture::{

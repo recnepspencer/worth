@@ -189,7 +189,8 @@ fn the_next_branch_retires_the_least_recently_used_graph() {
 #[test]
 fn deleting_a_branch_and_evicting_its_only_value_are_order_independent() {
     use super::*;
-    use worth_query_host::{Ability, RamDisk, RamMedia, MAIN};
+    use worth_query_decl::Ability;
+    use worth_query_host::{RamDisk, RamMedia, MAIN};
     for order in ["drop first", "evict first", "concurrent"] {
         let budget = MemoBudget::entries(NonZeroUsize::MIN);
         let home = open_on(RamMedia::new(&RamDisk::new()), config().memo_budget(budget));
@@ -310,7 +311,8 @@ fn fork_vector_compares_each_branches_own_disclosure() {
         fixture::grant,
         lean_vectors::{definition, numbers},
     };
-    use worth_query_host::{Ability, Grant, GrantTarget, Rights, MAIN};
+    use worth_query_decl::{Ability, Rights};
+    use worth_query_host::{Grant, GrantTarget, MAIN};
     let lean = include_str!("../../../../../proofs/lean/HostSoundness/ReadingDisclosure.lean");
     let vector = numbers(definition(lean, "forkVector"));
     assert_eq!(vector.len(), 8);

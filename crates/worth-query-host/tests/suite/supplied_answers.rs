@@ -5,13 +5,13 @@ use std::cell::Cell;
 
 use super::fixture::{clock, config_at, grant, principal, OWNER, SCOPE, VIEWER};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, EvidenceRef, ProducerRefusal, RebacPolicy,
-    SpatialBox, WorthAction, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthSchema,
+    worth_program, Ability, BranchAuthorization, EntityRef, EvidenceRef, IndexProbe,
+    ProducerRefusal, RebacPolicy, SpatialBox, Timestamp, WorthAction, WorthMultikeyIndex,
+    WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, AnswerRejection, ChargedBytes, Confined, Draft, Error, GrantTarget, Home,
-    HomeBuilder, IndexProbe, RamDisk, RamMedia, Run, Session, Standing, Timestamp, UploadedParts,
-    Work,
+    Acted, AnswerRejection, ChargedBytes, Confined, Draft, Error, GrantTarget, Home, HomeBuilder,
+    RamDisk, RamMedia, Run, Session, Standing, UploadedParts, Work,
 };
 
 #[derive(WorthSchema)]
@@ -267,7 +267,7 @@ impl World {
 
 fn act_as<T>(
     s: &Session<Floor>,
-    subject: worth_query_host::EntityId,
+    subject: worth_query_decl::EntityId,
     f: impl FnMut(&mut Draft<'_, Floor, Shift>) -> Result<T, Error>,
 ) -> Result<T, Error> {
     s.act::<Shift, _>(Run::Fresh, subject, None, f)

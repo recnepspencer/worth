@@ -4,15 +4,14 @@
 //! at all, a home missing a required implementation never opens, and a
 //! produced output is disclosed like the fields it reads.
 
-use worth_query_decl::ProducerRefusal;
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, Error as DeclError, ProgramDecl,
-    RebacPolicy, SecretField, WorthAction, WorthBinaryValue, WorthProducer, WorthQuestion,
-    WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, Disclosed, EntityId, EntityRef,
+    Error as DeclError, ProducerRefusal, ProgramDecl, RebacPolicy, SecretField, WorthAction,
+    WorthBinaryValue, WorthProducer, WorthQuestion, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, Disclosed, EntityId, Error, Grant, GrantTarget, Home, HomeBuilder,
-    ProducerDefect, ProducerReads, ProducerStop, RamDisk, RamMedia, Run, Session, MAIN,
+    Acted, Error, Grant, GrantTarget, Home, HomeBuilder, ProducerDefect, ProducerReads,
+    ProducerStop, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 use super::fixture::{config, rights_on, EDITOR, SCOPE, VIEWER};

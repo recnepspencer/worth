@@ -25,7 +25,7 @@ pub(crate) use recipe::{
 mod records;
 mod replica;
 /// Missing row, absent field, withheld field, or disclosed value.
-pub(crate) type ReplicaRow = Option<Vec<Option<Option<crate::Value>>>>;
+pub(crate) type ReplicaRow = Option<Vec<Option<Option<worth_query_decl::Value>>>>;
 pub use replica::{ReadReplica, ReplicaConnection, ReplicaSite, ReplicaSource};
 mod standing;
 mod storage;
@@ -52,7 +52,7 @@ pub(crate) use fenced::{discloses_alike, Fenced, Mark};
 pub use fenced::{DisclosureFingerprint, InspectionRevision};
 
 pub use govern::{GovernanceTx, ProtectedBranch};
-pub use governance::{Governance, PrincipalId};
+pub use governance::Governance;
 pub use observed::{ObservedValue, ReportConnection, ReportStatus};
 pub use provider_standing::{StandingBinding, StandingBindings};
 pub(crate) use records::{

@@ -6,7 +6,7 @@ use worth_id::HomeId;
 use worth_relational::{
     DriverOutcome, EffectIntent, EffectPayload, EffectState, Error, Inbound, ReconcileOutcome, MAIN,
 };
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 use super::court_home::{face_in, Court};
 
@@ -42,7 +42,7 @@ fn enqueue(court: &Court) -> u64 {
             tx.enqueue_effect(EffectIntent {
                 destination: 4,
                 operation: 2,
-                payload: EffectPayload::Inline(InlineBytes::from_array(&[7])),
+                payload: EffectPayload::Inline(RawBytes::from_array(&[7])),
                 max_sends: None,
             });
             Ok(())

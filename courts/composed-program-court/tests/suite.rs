@@ -16,10 +16,10 @@ mod suite {
         worth_program, Action, BranchAuthorization, Declares, EntityRef, RebacPolicy, Value,
         WorthAction, WorthProgram,
     };
+    use worth_query_decl::{Ability, Disclosed, IndexProbe, Rights, ScopeKey, Timestamp};
     use worth_query_host::{
-        Ability, CursorKey, Disclosed, Draft, Error, Grant, GrantTarget, Home, HomeBuilder,
-        HomeConfig, HomeId, IndexProbe, ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey,
-        Session, Timestamp, MAIN,
+        CursorKey, Draft, Error, Grant, GrantTarget, Home, HomeBuilder, HomeConfig, HomeId,
+        ManualClock, RamDisk, RamMedia, Run, Session, MAIN,
     };
 
     #[derive(WorthAction)]

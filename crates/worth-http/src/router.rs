@@ -22,8 +22,8 @@ use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
 };
-use worth_query_decl::{Declares, WorthAction, WorthProgram, WorthQuery};
-use worth_query_host::{Acted, Derivation, Domain, Draft, Pace, Run, RunKey, Session};
+use worth_query_decl::{Declares, Derivation, WorthAction, WorthProgram, WorthQuery};
+use worth_query_host::{Acted, Domain, Draft, Pace, Run, RunKey, Session};
 
 type Read<P> = dyn Fn(&Session<P>, PageRequest) -> Result<(Value, String), Error> + Send + Sync;
 type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Value, Arc<Alarm>) -> Result<Source, Error>
@@ -314,8 +314,8 @@ pub(crate) fn acted_error<T>(outcome: Acted<T>) -> Result<Option<T>, Error> {
 impl Action {
     fn run(
         &self,
-        caller: worth_query_host::PrincipalId,
-        subject: worth_query_host::EntityId,
+        caller: worth_query_decl::EntityId,
+        subject: worth_query_decl::EntityId,
         name: &str,
     ) -> Result<Run, Error> {
         let Some(key) = &self.key else {

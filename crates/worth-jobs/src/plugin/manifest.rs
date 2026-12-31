@@ -7,11 +7,10 @@
 //! administers a branch, and, for a staged plugin, any right to write
 //! `MAIN`. Its canonical bytes are what a publisher signs, under ML-DSA-65
 //! and Ed25519 together, and what the home keeps.
-use worth_query_host::{
-    plugin_forbidden_rights, Ability, Derivation, Domain, GrantTarget, PurposeId, Rights, MAIN,
-};
+use worth_query_decl::{Ability, Derivation, PurposeId, Rights};
+use worth_query_host::{plugin_forbidden_rights, Domain, GrantTarget, MAIN};
 use worth_sso::{HybridSigningKey, HybridVerifyingKey};
-use worth_value::{decode_admitted, encode_column, InlineBytes};
+use worth_value::{decode_admitted, encode_column, RawBytes};
 
 use super::codec::{budget, spec, wire, Signed, Wire};
 use super::section::{PluginSection, SectionSchema};
@@ -225,8 +224,8 @@ impl PluginManifest {
 
     fn envelope(&self, signature: Vec<u8>) -> Result<Vec<u8>, Error> {
         let signed = Signed {
-            manifest: InlineBytes::try_new(self.body.clone())?,
-            signature: InlineBytes::try_new(signature)?,
+            manifest: RawBytes::try_new(self.body.clone())?,
+            signature: RawBytes::try_new(signature)?,
         };
         Ok(encode_column(&signed)?.into_vec())
     }

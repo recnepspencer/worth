@@ -10,7 +10,7 @@ use crate::{
 };
 use aws_lc_rs::digest::digest;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 
 /// What this sign-in expects of the ID token that ends it.
 pub(crate) struct Expected<'a> {

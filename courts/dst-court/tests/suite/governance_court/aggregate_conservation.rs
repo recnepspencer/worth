@@ -5,10 +5,8 @@
 //! refused atomically, landing nothing.
 
 use dst_court::{Matrix, Rng, Trace};
-use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Acted, BranchId, CommitId, EntityId, Error, Home, RamDisk, Run, Session, MAIN,
-};
+use worth_query_decl::{EntityId, EntityRef};
+use worth_query_host::{Acted, BranchId, CommitId, Error, Home, RamDisk, Run, Session, MAIN};
 
 use super::super::governed_home::{
     self, administer, administrator, Account, Debit, Edit, Gov, SetClock, CEILING, START,

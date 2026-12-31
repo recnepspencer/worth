@@ -2,7 +2,8 @@ use super::bank::*;
 use serde_json::{json, Value};
 use std::time::Duration;
 use worth_http::{BackpressurePolicy, HttpLimits, WorthBin, WorthFrame};
-use worth_query_host::{Ability, Grant, GrantTarget, Pace, Rights, Run, TickSpan, Timestamp, MAIN};
+use worth_query_decl::{Ability, Rights, Timestamp};
+use worth_query_host::{Grant, GrantTarget, Pace, Run, TickSpan, MAIN};
 
 fn event(bytes: &[u8]) -> Test<WorthFrame> {
     let text = std::str::from_utf8(bytes)?;

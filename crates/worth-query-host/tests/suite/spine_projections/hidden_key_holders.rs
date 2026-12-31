@@ -2,7 +2,8 @@
 //! a collision between rows it sees (S8): every holder of a claimed key
 //! counts, wherever the hidden one falls among them.
 
-use worth_query_host::{Ability, ConflictKind, GrantTarget};
+use worth_query_decl::Ability;
+use worth_query_host::{ConflictKind, GrantTarget};
 
 use super::super::fixture::grant;
 use super::{edit, fork, insert, is_unique_refusal, keyed, merge, on, slate, Slot};

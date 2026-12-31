@@ -7,9 +7,8 @@
 use std::num::NonZeroU8;
 
 use worth_authz::Error as Refusal;
-use worth_query_host::{
-    Ability, BranchProtection, EntityId, Error, Grant, GrantTarget, Home, Rights, MAIN,
-};
+use worth_query_decl::{Ability, BranchProtection, EntityId, Rights};
+use worth_query_host::{Error, Grant, GrantTarget, Home, MAIN};
 
 use super::fixture::{grant, principal, ram_home, Cad, OWNER, VIEWER};
 

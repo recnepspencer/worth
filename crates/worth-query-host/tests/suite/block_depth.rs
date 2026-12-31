@@ -5,11 +5,12 @@ use std::io::Read;
 use std::path::Path;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, EntityRef, RebacPolicy, Scope, ScopeRows,
-    Violation, WorthAction, WorthInvariant, WorthNameRole, WorthNamingScheme, WorthSchema,
+    worth_program, BranchAuthorization, ChangedKey, EntityId, EntityRef, RebacPolicy, Scope,
+    ScopeRows, Violation, WorthAction, WorthInvariant, WorthNameRole, WorthNamingScheme,
+    WorthSchema,
 };
 use worth_query_host::{
-    Acted, EntityId, Error, FsMedia, Home, NameSelection, ResolvedName, Run, Session, MAIN,
+    Acted, Error, FsMedia, Home, NameSelection, ResolvedName, Run, Session, MAIN,
 };
 
 use super::fixture::{config, directory, principal, refused_by, PlanPart, EDITOR};

@@ -390,12 +390,13 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
         // Forwarding a display computation must not discard its declared
         // label inputs on the way to an addressing producer.
         let labels = W::PRODUCER.label_fields();
-        if self.inputs.outputs.get(W::NAME) != Some(&(input, std::any::TypeId::of::<W>()))
+        if self.inputs.outputs.get(W::PRODUCER.name())
+            != Some(&(input, std::any::TypeId::of::<W>()))
             || labels.iter().any(|id| !self.inputs.labels.contains(id))
         {
             return Err(ProducerDefect::Undeclared.into());
         }
-        let aspect = crate::schema::aspect_id(W::NAME, "produced", 0);
+        let aspect = crate::schema::aspect_id(W::PRODUCER.name(), "produced", 0);
         let id = if let Some((_, key)) = group {
             let Some(row) = self
                 .reads

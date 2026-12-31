@@ -24,6 +24,7 @@ mod preconditions;
 mod preview;
 mod reads;
 mod record;
+pub use record::PlatformRecordGrant;
 mod relations;
 mod rows;
 mod secret;

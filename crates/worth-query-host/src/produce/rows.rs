@@ -6,20 +6,19 @@ use std::sync::Arc;
 
 use worth_id::TableId;
 use worth_query_decl::{
-    Emits, EmittedEntity, NamingSchemeDecl, OwnerKeyed, PendingRow, PendingValue, SplitsWith,
-    Targets, UnboundRelation, WorthEntity, WorthKey, WorthNameDiscriminator, WorthNameRole,
-    WorthNamingScheme, WorthProducer,
+    Emits, EmittedEntity, Endpoint, NamingSchemeDecl, OwnerKeyed, PendingRow, PendingValue, Slot,
+    SplitsWith, Target, Targets, UnboundRelation, WorthEntity, WorthKey, WorthNameDiscriminator,
+    WorthNameRole, WorthNamingScheme, WorthProducer,
 };
-pub use worth_query_decl::{Endpoint, Slot, Target};
 use worth_relational::{DerivedReads, EmittedEndpoint, ProducerDefect};
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 use super::{
     refusal::{codec, Engine},
     Evaluation, ProducerStop,
 };
 
-type ApplyName = Box<dyn FnOnce(&mut DerivedReads<'_, '_>, InlineBytes) -> Engine<()>>;
+type ApplyName = Box<dyn FnOnce(&mut DerivedReads<'_, '_>, RawBytes) -> Engine<()>>;
 
 /// Births use an authored occurrence. Split and merge inputs are keys of
 /// rows of the same table that leave this producer's output in the commit:
@@ -71,7 +70,7 @@ impl<E: EmittedEntity> NamePlan<E> {
 
     fn plan(
         scheme: Option<NamingSchemeDecl>,
-        apply: impl FnOnce(&mut DerivedReads<'_, '_>, InlineBytes) -> Engine<()> + 'static,
+        apply: impl FnOnce(&mut DerivedReads<'_, '_>, RawBytes) -> Engine<()> + 'static,
     ) -> Self {
         Self {
             scheme,
@@ -137,7 +136,7 @@ impl<E: EmittedEntity> NamePlan<E> {
 }
 
 /// A transfer needs just the keeper. A fresh merge needs two inputs.
-fn distinct(keys: &[impl WorthKey], minimum: usize) -> Engine<BTreeSet<InlineBytes>> {
+fn distinct(keys: &[impl WorthKey], minimum: usize) -> Engine<BTreeSet<RawBytes>> {
     let found: Result<BTreeSet<_>, _> = keys.iter().map(WorthKey::encode_key).collect();
     let found = found.map_err(codec)?;
     if found.len() != keys.len() || found.len() < minimum {
@@ -155,14 +154,14 @@ struct Image {
 pub struct RowSet<'a, W: WorthProducer> {
     admit: &'a dyn Fn(TableId, worth_id::EntityId) -> Engine<()>,
     owner: worth_id::EntityId,
-    rows: BTreeMap<(TableId, InlineBytes), Image>,
+    rows: BTreeMap<(TableId, RawBytes), Image>,
     batch: Arc<()>,
     links: Vec<(
         worth_query_decl::RelationDecl,
         EmittedEndpoint,
         EmittedEndpoint,
     )>,
-    names: BTreeMap<(TableId, InlineBytes), (Option<NamingSchemeDecl>, ApplyName)>,
+    names: BTreeMap<(TableId, RawBytes), (Option<NamingSchemeDecl>, ApplyName)>,
     /// The first emission that failed. The callback cannot catch it.
     failed: std::cell::Cell<Option<worth_relational::ProducerStop>>,
     writer: PhantomData<fn() -> W>,
@@ -273,7 +272,7 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
         Ok(Slot::__new(key, Target::__new(address, self.batch.clone())))
     }
 
-    fn address<E: EmittedEntity>(&self, key: &E::Key) -> Engine<InlineBytes> {
+    fn address<E: EmittedEntity>(&self, key: &E::Key) -> Engine<RawBytes> {
         let mut admitted = Ok(());
         key.visit_authored_origins(&mut |table, id| {
             if admitted.is_ok() {

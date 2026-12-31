@@ -13,7 +13,8 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
-use worth_query_host::{EntityLineage, RevertSide, ScopeKey, SnapshotRead};
+use worth_query_decl::ScopeKey;
+use worth_query_host::{EntityLineage, RevertSide, SnapshotRead};
 
 type History = EntityLineage<EntityRef<Package>>;
 

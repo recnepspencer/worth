@@ -9,8 +9,9 @@ use std::sync::{Arc, MutexGuard, Weak};
 
 use worth_authz::PrincipalStatus;
 
-use super::{Core, Governance, Home, PrincipalId};
+use super::{Core, Governance, Home};
 use crate::Error;
+use worth_query_decl::EntityId;
 
 /// A provider's weak binding to an application directory. It may only
 /// veto local standing or withdraw its own veto, never grant local access.
@@ -109,7 +110,7 @@ impl StandingBindings<'_> {
 
 impl StandingBinding {
     /// The active local principal answering this directory key.
-    pub fn active_principal(&self, key: &[u8]) -> Option<PrincipalId> {
+    pub fn active_principal(&self, key: &[u8]) -> Option<EntityId> {
         let core = self.0.upgrade()?;
         let (id, status) = Governance::new(&core).find_principal(key).ok()?;
         (status == PrincipalStatus::Active).then_some(id)

@@ -60,7 +60,7 @@ fn recursive_earlier_outputs_inherit_the_gate_of_a_nested_set_in_either_order() 
         PARTS.producers(&[Statement::PRODUCER, Running::PRODUCER]),
     ] {
         let program = ProgramDecl::assemble("billing", 1, &parts).unwrap();
-        for name in [Running::NAME, Statement::NAME] {
+        for name in [Running::PRODUCER.name(), Statement::PRODUCER.name()] {
             assert_eq!(program.produced_policy(name), Some(FieldPolicy::Sensitive));
         }
     }
@@ -100,7 +100,7 @@ fn probing_a_sensitive_key_protects_the_default_unit_result() {
         .producers(&[Total::PRODUCER]);
     let program = ProgramDecl::assemble("billing", 1, &parts).unwrap();
     assert_eq!(
-        program.produced_policy(Total::NAME),
+        program.produced_policy(Total::PRODUCER.name()),
         Some(FieldPolicy::Sensitive)
     );
     let value: <Total as WorthProducer>::Output = ();
@@ -124,7 +124,10 @@ fn current_reads_dominate_an_included_prefix_probe_in_either_order() {
     const EARLIER: Read = Read::Includes(Prefix::READS);
     const CURRENT: Read = Read::Probes(&ByAmount::INDEX);
     const AMOUNT: Read = Read::Field(Entry::AMOUNT.id());
-    const OUTPUT: Read = Read::UsesEarlier(Running::NAME, Entry::ROW_NAME);
+    const OUTPUT: Read = Read::UsesEarlier(
+        worth_query_decl::ProducerRef::of::<Running>(),
+        Entry::ROW_NAME,
+    );
     let emitted = |row: &str| row == Entry::ROW_NAME;
     for producer in [Count::PRODUCER, Count::PRODUCER.reads(&[OUTPUT])] {
         let earlier = producer.earlier_reads(emitted);
@@ -243,7 +246,7 @@ fn every_graph_observation_inherits_the_bound_endpoint_capability() {
     for inputs in CASES {
         let program = ProgramDecl::assemble("billing", 1, &inputs).unwrap();
         assert_eq!(
-            program.produced_policy(Revised::NAME),
+            program.produced_policy(Revised::PRODUCER.name()),
             Some(FieldPolicy::Capability(Controls::Audit.id()))
         );
     }

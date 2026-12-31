@@ -3,10 +3,10 @@
 //! open: `ProgramDecl::of::<P>()` is the one place a lowering law is checked.
 
 use worth_query_decl::{
-    BoundedString, ChangedKey, Counter, Error, Evaluation, FieldPolicy, IndexDecl, IndexKind,
-    NamingSchemeDecl, OrderDecl, ProducerDecl, ProgramDecl, ProgramParts, QueryDecl, RankOrder,
-    RuleDecl, Scope, ScopeRows, SecretField, SortDirection, SplitRule, TypeFingerprint, Violation,
-    WorthAbilities, WorthEntity, WorthInvariant, WorthNameRole, WorthRecord, WorthSchema,
+    BoundedString, ChangedKey, Counter, Error, FieldPolicy, IndexDecl, IndexKind, NamingSchemeDecl,
+    OrderDecl, ProducerDecl, ProgramDecl, ProgramParts, QueryDecl, RankOrder, RuleDecl, Scope,
+    ScopeRows, SecretField, SortDirection, SplitRule, TypeFingerprint, Violation, WorthAbilities,
+    WorthEntity, WorthInvariant, WorthNameRole, WorthRecord, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -178,28 +178,16 @@ fn a_query_never_orders_or_filters_by_a_field_kept_aside() {
 
 #[test]
 fn a_required_producer_is_fresh_unsealed_and_discloses_like_what_it_reads() {
-    const PRICED: ProducerDecl = ProducerDecl::new::<u32>("store.priced", 1, Evaluation::Fresh)
+    const PRICED: ProducerDecl = ProducerDecl::new::<u32>("store.priced", 1)
         .subject::<Bin>()
         .reads(&[worth_query_decl::Read::Field(Bin::PIN.id())]);
     const SECRET: ProgramParts = ProgramParts::new()
         .entities(&[Bin::ENTITY])
         .producers(&[PRICED]);
     refused_as(&SECRET, "store.priced", "a secret field");
-    const LABELS: ProducerDecl = ProducerDecl::new::<u32>("store.labels", 1, Evaluation::Fresh)
+    const LABELS: ProducerDecl = ProducerDecl::new::<u32>("store.labels", 1)
         .subject::<Label>()
         .reads(&[worth_query_decl::Read::Field(Label::NOTE.id())]);
-    const STALE: ProducerDecl =
-        ProducerDecl::new::<u32>("store.stale", 1, Evaluation::HistoryDependent)
-            .subject::<Label>()
-            .reads(&[worth_query_decl::Read::Field(Label::NOTE.id())]);
-    const STALE_PARTS: ProgramParts = ProgramParts::new()
-        .entities(&[Label::ENTITY])
-        .producers(&[STALE]);
-    refused_as(
-        &STALE_PARTS,
-        "store.stale",
-        "a history-dependent one is not lowered",
-    );
     const PARTS: ProgramParts = ProgramParts::new()
         .entities(&[Label::ENTITY])
         .producers(&[LABELS]);
@@ -363,12 +351,18 @@ fn assembly_refuses_indexes_on_records_and_dependencies_without_automatic_stages
         .records(&[Vault::RECORD])
         .indexes(&[BY_RANK]);
     refused_as(&INDEXED, "store.by_rank", "record");
-    const FIRST: ProducerDecl = ProducerDecl::new::<u32>("store.first", 1, Evaluation::Fresh)
+    const FIRST: ProducerDecl = ProducerDecl::new::<u32>("store.first", 1)
         .subject::<Label>()
         .reads(&[worth_query_decl::Read::Field(Label::NOTE.id())]);
-    const LATER: ProducerDecl = ProducerDecl::new::<u32>("store.later", 1, Evaluation::Fresh)
+    #[derive(worth_query_decl::WorthProducer)]
+    #[worth(producer = "store.missing", subject = Label, output = u32, reads(Label::NOTE))]
+    struct Missing;
+    const LATER: ProducerDecl = ProducerDecl::new::<u32>("store.later", 1)
         .subject::<Label>()
-        .reads(&[worth_query_decl::Read::Uses("store.missing", "store.label")]);
+        .reads(&[worth_query_decl::Read::Uses(
+            worth_query_decl::ProducerRef::of::<Missing>(),
+            "store.label",
+        )]);
     const STAGES: ProgramParts = ProgramParts::new()
         .entities(&[Label::ENTITY])
         .producers(&[FIRST, LATER]);
@@ -409,10 +403,10 @@ fn a_hand_built_label_reader_cannot_target_an_emitted_key() {
     #[worth(relation = "store.includes", from = List, to = Line)]
     pub struct Includes;
 
-    const WRITE: ProducerDecl = ProducerDecl::new::<u32>("store.write", 1, Evaluation::Fresh)
+    const WRITE: ProducerDecl = ProducerDecl::new::<u32>("store.write", 1)
         .subject::<List>()
         .emits::<Line>();
-    const LINK: ProducerDecl = ProducerDecl::new::<u32>("store.link", 1, Evaluation::Fresh)
+    const LINK: ProducerDecl = ProducerDecl::new::<u32>("store.link", 1)
         .subject::<List>()
         .emits::<Includes>()
         .targets(&[Line::ENTITY]);
@@ -433,7 +427,7 @@ fn a_settled_read_of_a_label_must_declare_it_at_assembly() {
     pub struct Sign {
         pub text: Label<16>,
     }
-    const READ: ProducerDecl = ProducerDecl::new::<bool>("store.show", 1, Evaluation::Fresh)
+    const READ: ProducerDecl = ProducerDecl::new::<bool>("store.show", 1)
         .subject::<Sign>()
         .reads(&[Read::Field(Sign::TEXT.id())]);
     const PARTS: ProgramParts = ProgramParts::new()

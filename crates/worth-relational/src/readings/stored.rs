@@ -7,7 +7,7 @@ use super::RecordedRead as Read;
 use crate::{Error, FieldSelection, StoredCell};
 use std::collections::BTreeSet;
 use worth_id::{usize_to_u64, EntityId, SchemaAspectId, TableId};
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 type Columns = BTreeSet<SchemaAspectId>;
 
@@ -25,7 +25,7 @@ fn selection(out: &mut Vec<Value>, fields: &FieldSelection) {
     }
 }
 fn bytes(value: &[u8]) -> Result<Value, Error> {
-    Ok(Value::Bytes(InlineBytes::try_new(value)?))
+    Ok(Value::Bytes(RawBytes::try_new(value)?))
 }
 
 impl Read {

@@ -3,8 +3,8 @@
 //! keep a cross-row budget on their own refuse to combine past it, and
 //! the refusal lands nothing on the target.
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, Acted, BranchId, CommitId, Error, Run, Session, MAIN};
+use worth_query_decl::{Ability, EntityRef};
+use worth_query_host::{Acted, BranchId, CommitId, Error, Run, Session, MAIN};
 
 use super::fixture::{editor_home, part, principal, Cad, Edit, Hole, Part, EDITOR};
 

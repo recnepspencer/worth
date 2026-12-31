@@ -5,13 +5,13 @@ use std::sync::Arc;
 use std::time::Duration;
 use worth_query_decl::{
     worth_program, BranchAuthorization, Declares, Entity, EntityRef, EvidenceRef, ExactSum,
-    FoldLaw, Producer, RebacPolicy, Reduced, SpatialBox, Timestamp, WorthAction, WorthAnswer,
-    WorthFold, WorthMultikeyIndex, WorthProducer, WorthSchema,
+    FoldLaw, IndexProbe, Producer, RebacPolicy, Reduced, SpatialBox, Timestamp, WorthAction,
+    WorthAnswer, WorthFold, WorthMultikeyIndex, WorthProducer, WorthSchema,
 };
 use worth_query_host::Stop;
 use worth_query_host::{
-    Acted, CancellationSource, Draft, Error, ExecutionStop, GrantTarget, Home, IndexProbe,
-    ManualClock, RamDisk, RamMedia, Run, Session, Standing, StandingVerdict, MAIN,
+    Acted, CancellationSource, Draft, Error, ExecutionStop, GrantTarget, Home, ManualClock,
+    RamDisk, RamMedia, Run, Session, Standing, StandingVerdict, MAIN,
 };
 use StandingVerdict::{Current, Expired, ForeignLine, Retired};
 

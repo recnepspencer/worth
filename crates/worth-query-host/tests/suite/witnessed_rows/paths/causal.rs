@@ -3,7 +3,8 @@
 use super::*;
 use crate::suite::one_job::SaveOnce;
 use std::collections::BTreeSet;
-use worth_query_host::{Ability, CausalBudget, EntityId, Grant, GrantTarget, Rights, ScopeKey};
+use worth_query_decl::{Ability, EntityId, Rights, ScopeKey};
+use worth_query_host::{CausalBudget, Grant, GrantTarget};
 
 const HIDDEN: ScopeKey = ScopeKey::__from_raw_storage(0x7001);
 

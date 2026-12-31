@@ -2,9 +2,8 @@
 //! the shared scope, and rights on a branch carry the lifecycle rights they
 //! go with there, never the rows'.
 
-use worth_query_host::{
-    Ability, BranchProtection, EntityId, Grant, GrantTarget, Home, Rights, ScopeKey, MAIN,
-};
+use worth_query_decl::{Ability, BranchProtection, EntityId, Rights, ScopeKey};
+use worth_query_host::{Grant, GrantTarget, Home, MAIN};
 
 use super::SCOPE;
 

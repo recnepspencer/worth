@@ -4,7 +4,8 @@
 use super::bank::*;
 use serde_json::{json, Value};
 use worth_http::{ConnectionId, Reactor, WorthFrame};
-use worth_query_host::{Ability, Grant, GrantTarget, Rights, Run};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{Grant, GrantTarget, Run};
 
 /// What an event stream was told by `bytes`.
 fn event(bytes: &[u8]) -> Test<WorthFrame> {

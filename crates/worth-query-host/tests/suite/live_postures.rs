@@ -11,9 +11,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use worth_query_decl::{Ability, EntityId, Rights, Timestamp};
 use worth_query_host::{
-    Ability, Acted, BranchId, EntityId, Error, Frame, Grant, GrantTarget, Home, ManualClock, Pace,
-    RamDisk, RamMedia, Rights, Run, Session, Timestamp,
+    Acted, BranchId, Error, Frame, Grant, GrantTarget, Home, ManualClock, Pace, RamDisk, RamMedia,
+    Run, Session,
 };
 
 use super::fixture::{

@@ -5,7 +5,8 @@
 use std::time::Duration;
 
 use worth_jobs::{Error, JobId, JobStatus, LeasedJob};
-use worth_query_host::{Ability, EffectState, Grant, GrantTarget, HomeWorker, Rights};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{EffectState, Grant, GrantTarget, HomeWorker};
 
 use super::world::{Desk, Render, Test, World, SCOPE};
 

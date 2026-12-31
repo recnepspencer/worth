@@ -283,7 +283,7 @@ fn reopening_or_evicting_a_binding_loses_even_an_authentic_tip_receipt() -> Test
         g.grant(&Grant::allow(
             g.grant_id(b"enter"),
             reader,
-            Rights::of(&[worth_query_host::Ability::Enter]),
+            Rights::of(&[worth_query_decl::Ability::Enter]),
             worth_query_host::GrantTarget::Branch(worth_query_host::MAIN),
         ))?;
         g.grant(&Grant::allow(

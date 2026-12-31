@@ -13,7 +13,7 @@ use worth_query_decl::{
 };
 use worth_relational::{AnswerLine, MemoWitness, ReadView, RecordedReads};
 use worth_value::{
-    decode_evolved, encode_column, BlobRef, DecodeBudget, InlineBytes, Timestamp, Value,
+    decode_evolved, encode_column, BlobRef, DecodeBudget, RawBytes, Timestamp, Value,
 };
 
 /// A value that passed the history and deadline checks on this pin.
@@ -63,8 +63,8 @@ pub(crate) struct Observation {
     pub(crate) witnesses: Arc<std::collections::BTreeSet<MemoWitness>>,
     /// What the question tells its answerer, with every blob it hands over.
     /// Empty for an answer its question computed.
-    pub(crate) question: (InlineBytes, Vec<BlobRef>),
-    value: Option<InlineBytes>,
+    pub(crate) question: (RawBytes, Vec<BlobRef>),
+    value: Option<RawBytes>,
 }
 
 impl Observation {
@@ -76,7 +76,7 @@ impl Observation {
             until: line.deadline(),
             value: self.value.clone(),
             question: self.question.0.clone(),
-            family: InlineBytes::from_array(&[]),
+            family: RawBytes::from_array(&[]),
             evidence: self.reads.evidence(&self.witnesses)?,
         }
         .encode()
@@ -91,11 +91,11 @@ pub(crate) struct Asking {
     basis: [u8; 32],
     until: Option<Timestamp>,
     /// The value's column, once supplied.
-    pub(crate) value: Option<InlineBytes>,
+    pub(crate) value: Option<RawBytes>,
     /// The question's output column, for whoever answers it.
-    pub(crate) question: InlineBytes,
+    pub(crate) question: RawBytes,
     /// The directory of the parts that came with the value; empty without.
-    pub(crate) family: InlineBytes,
+    pub(crate) family: RawBytes,
     evidence: Vec<Value>,
 }
 
@@ -252,9 +252,9 @@ impl<P> PinnedSnapshot<P> {
         let question = if A::ENTITY.awaits_answer() {
             let column = encode_column(&output)?;
             let blobs = column.blobs().to_vec();
-            (InlineBytes::try_new(column.into_vec())?, blobs)
+            (RawBytes::try_new(column.into_vec())?, blobs)
         } else {
-            (InlineBytes::from_array(&[]), Vec::new())
+            (RawBytes::from_array(&[]), Vec::new())
         };
         let value = A::supplied(output).map(|value| column_of(&value));
         Ok(Observation {
@@ -324,7 +324,7 @@ impl<P> PinnedSnapshot<P> {
     pub fn answer_family<A: FamilyAnswer>(
         &self,
         row: EntityRef<A>,
-    ) -> Result<Option<(bool, InlineBytes)>, Error>
+    ) -> Result<Option<(bool, RawBytes)>, Error>
     where
         P: Declares<Entity, A>,
     {
@@ -355,8 +355,8 @@ impl<P> PinnedSnapshot<P> {
     }
 }
 
-pub(crate) fn column_of<T: WorthBinaryValue>(value: &T) -> Result<InlineBytes, Error> {
-    Ok(InlineBytes::try_new(encode_column(value)?.into_vec())?)
+pub(crate) fn column_of<T: WorthBinaryValue>(value: &T) -> Result<RawBytes, Error> {
+    Ok(RawBytes::try_new(encode_column(value)?.into_vec())?)
 }
 
 impl crate::home::Core {

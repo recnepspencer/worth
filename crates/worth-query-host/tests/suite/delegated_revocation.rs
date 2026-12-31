@@ -6,7 +6,8 @@
 //! and one never written refuse identically. A principal protecting a
 //! group's row manages its members, through the spine's one membership.
 
-use worth_query_host::{Ability, Grant, GrantTarget, Pace, RefusalKind, Rights, Session};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{Grant, GrantTarget, Pace, RefusalKind, Session};
 
 use super::delegated_grants::{child, reads, refused_on, teams, Teams};
 use super::fixture::org::{organize, owner_grant, staff, Expenses, Org, Team, TEAM_A};

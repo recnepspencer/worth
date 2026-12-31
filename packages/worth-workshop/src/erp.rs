@@ -10,9 +10,10 @@ use worth_jobs::{
     AdmissionMode, Error, ExternalVersion, OutOfOrderPolicy, StagingPolicy, WorthJob, WorthWebhook,
 };
 use worth_query_decl::{
-    EntityRef, EvidenceRef, ProducerRefusal, WorthBinaryValue, WorthProducer, WorthSchema,
+    EntityRef, EvidenceRef, ProducerRefusal, PurposeId, WorthBinaryValue, WorthProducer,
+    WorthSchema,
 };
-use worth_query_host::{AnswerRejection, Confined, Draft, PurposeId};
+use worth_query_host::{AnswerRejection, Confined, Draft};
 
 use crate::program::{
     line_ref, order_ref, PoLine, PurchaseOrder, ShipmentUpdate, SupplierPrice, Workshop,

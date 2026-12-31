@@ -30,7 +30,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
 use worth_schema::CoDisclosure;
-use worth_value::{InlineBytes, PersistentNameId, Value};
+use worth_value::{PersistentNameId, RawBytes, Value};
 
 use super::record::{is_lineage_row, NameState, Record};
 use super::standing::lineage_record;
@@ -138,9 +138,7 @@ fn stamp(classes: &CoDisclosure) -> StoredCell {
         Derivation::new(Domain::NameScope).u64(STAMP.into()),
         |hash, (child, class)| hash.u64(child.get().into()).u64(class.via.into()),
     );
-    cell(vec![Value::Bytes(InlineBytes::from_array(
-        &digest.finish(),
-    ))])
+    cell(vec![Value::Bytes(RawBytes::from_array(&digest.finish()))])
 }
 
 /// The name whose lineage record `key` holds.

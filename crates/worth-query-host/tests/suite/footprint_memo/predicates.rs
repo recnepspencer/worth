@@ -4,12 +4,13 @@ use crate::suite::fixture::{config, grant, packed, principal, TurnedDown, EDITOR
 use crate::suite::lean_vectors::{definition, items, numbers, vector};
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, NoRefusal, RebacPolicy, SpatialBox, WorthAction,
-    WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, IndexProbe, NoRefusal, RebacPolicy, ScopeKey,
+    SpatialBox, WorthAction, WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery,
+    WorthSchema,
 };
 use worth_query_host::{
-    Acted, Confined, Demanded, Draft, Error, GrantTarget, Home, IndexProbe, InlineBytes,
-    PinnedSnapshot, QueryPlan, RamDisk, RamMedia, Run, ScopeKey, Session,
+    Acted, Confined, Demanded, Draft, Error, GrantTarget, Home, PinnedSnapshot, QueryPlan, RamDisk,
+    RamMedia, RawBytes, Run, Session,
 };
 
 mod causes;
@@ -262,7 +263,7 @@ fn a_continuation_alone_tracks_its_predicate_through_a_nested_resident_hit() {
     let first = editor.pin().unwrap().query(Low { ceiling: 4 }).unwrap();
     let cursor = first.next().unwrap();
     let after = |ceiling| {
-        let cursor = InlineBytes::try_new(cursor.as_bytes().to_vec()).unwrap();
+        let cursor = RawBytes::try_new(cursor.as_bytes().to_vec()).unwrap();
         Measuring::from(Look::After(cursor, ceiling))
     };
     let read = || {

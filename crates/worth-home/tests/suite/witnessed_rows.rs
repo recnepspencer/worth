@@ -13,7 +13,7 @@ use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, Error, Reader, Schema, SchemaBuilder, Tx, MAIN,
 };
 use worth_store::RamDisk;
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 use super::fixture::{clock, open, principal};
 
@@ -48,7 +48,7 @@ fn parts(twin: bool) -> SchemaBuilder {
         });
         if !twin {
             let fields = vec![(GAP, gap)];
-            reads.emit_witnessed(PAIR, InlineBytes::default(), fields, witnesses.collect())?;
+            reads.emit_witnessed(PAIR, RawBytes::default(), fields, witnesses.collect())?;
         }
         Ok(DerivedOutput::Absent)
     });

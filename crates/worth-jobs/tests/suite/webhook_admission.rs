@@ -9,7 +9,8 @@ use worth_jobs::{
     AdmissionMode, ExternalVersion, InboxKey, InboxStatus, OutOfOrderPolicy, RejectReason,
     WebhookAdmission, WebhookConfig, WebhookMount, WorthWebhook,
 };
-use worth_query_host::{EffectState, GrantTarget, PurposeId};
+use worth_query_decl::PurposeId;
+use worth_query_host::{EffectState, GrantTarget};
 
 use super::webhook_world::{
     paid, record, signed, Billing, InvoicePaid, RecordPayment, Shop, Test, World, BILLING, SECRET,

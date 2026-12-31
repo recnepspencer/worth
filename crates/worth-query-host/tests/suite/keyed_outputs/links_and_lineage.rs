@@ -8,8 +8,10 @@ mod reviews;
 use super::super::fixture::{OWNER, VIEWER};
 use super::*;
 use crate::suite::fixture::PlanKey;
-use worth_query_decl::{ProducerRefusal, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme};
-use worth_query_host::{Grant, GrantTarget, NamePlan, NameSelection, ResolvedName, Rights};
+use worth_query_decl::{
+    ProducerRefusal, Rights, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
+};
+use worth_query_host::{Grant, GrantTarget, NamePlan, NameSelection, ResolvedName};
 
 #[derive(WorthSchema)]
 #[worth(entity = "shipping.account")]

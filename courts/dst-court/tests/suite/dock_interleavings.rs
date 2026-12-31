@@ -10,9 +10,10 @@ use std::sync::{
     Arc, Mutex,
 };
 use worth_devtools::{DevToolsDock, TransactionTapConfig};
+use worth_query_decl::{Ability, Timestamp};
 use worth_query_host::{
-    Ability, Acted, Clock, CursorKey, Error, GrantTarget, HomeConfig, ManualClock, RamDisk, Run,
-    Session, Timestamp, MAIN,
+    Acted, Clock, CursorKey, Error, GrantTarget, HomeConfig, ManualClock, RamDisk, Run, Session,
+    MAIN,
 };
 
 type Race = (usize, Box<dyn FnOnce() + Send>);

@@ -17,7 +17,7 @@ mod world;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_http::HttpAuthenticator;
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 use worth_sso::{Error, SignedRevocationDelta};
 
 use super::matrix_run::run_matrix;

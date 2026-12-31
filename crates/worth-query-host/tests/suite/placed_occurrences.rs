@@ -11,14 +11,11 @@ mod settled_summaries;
 use crate::suite::fixture::Ordinal;
 use worth_query_decl::{
     worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Follow,
-    FollowPath, Landing, ProducerRefusal, RebacPolicy, RefMove, Scope, ScopeRows, SpatialBox,
-    Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthManagedIndex,
-    WorthMultikeyIndex, WorthProducer, WorthSchema,
+    FollowPath, IndexProbe, Landing, ProducerRefusal, RebacPolicy, RefMove, Scope, ScopeKey,
+    ScopeRows, SpatialBox, Value, Violation, WorthAction, WorthBranch, WorthBranchPolicy,
+    WorthGate, WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthSchema,
 };
-use worth_query_host::{
-    Acted, Error, GrantTarget, Home, IndexProbe, RamDisk, RamMedia, Run, ScopeKey, Session, Value,
-    MAIN,
-};
+use worth_query_host::{Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, MAIN};
 
 use super::fixture::{config, grant, EDITED_ELSEWHERE, OWNER, SCOPE};
 

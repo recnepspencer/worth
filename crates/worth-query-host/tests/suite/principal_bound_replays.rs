@@ -2,9 +2,9 @@
 //! rows the principal may write, and it refuses a commit the principal may
 //! not read exactly as one that is not there.
 
+use worth_query_decl::{Ability, EntityId, Rights};
 use worth_query_host::{
-    Ability, Acted, BranchId, CommitId, EntityId, Error, Grant, GrantTarget, Home, Receipt, Rights,
-    Run, Session, MAIN,
+    Acted, BranchId, CommitId, Error, Grant, GrantTarget, Home, Receipt, Run, Session, MAIN,
 };
 
 use super::fixture::{editor_home, grant, part, Cad, Edit, Part, SCOPE};

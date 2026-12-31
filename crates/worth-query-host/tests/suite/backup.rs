@@ -104,7 +104,8 @@ fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
     let builder = builder(&clock);
     let release = builder.installed_release([1; 32]).unwrap();
     let (home, _) = builder.open().unwrap();
-    use worth_query_host::{Ability, ArchivePlan, Grant, GrantTarget, Rights, MAIN};
+    use worth_query_decl::{Ability, Rights};
+    use worth_query_host::{ArchivePlan, Grant, GrantTarget, MAIN};
     let actor = enroll(&home, "editor");
     let session = home.session(actor).unwrap();
     let governance = home.governance();

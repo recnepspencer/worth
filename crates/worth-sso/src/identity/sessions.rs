@@ -17,8 +17,8 @@ use crate::{
 };
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use std::time::Duration;
-use worth_query_decl::{BoundedString, InlineBytes};
-use worth_query_host::{Draft, PurposeId, Timestamp};
+use worth_query_decl::{BoundedString, InlineBytes, PurposeId, Timestamp};
+use worth_query_host::Draft;
 
 /// Who signs in, for what, and for how long.
 // v2-guard: plain-data

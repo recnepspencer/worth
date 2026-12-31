@@ -6,9 +6,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_jobs::{
-    dispatch, AdmissionMode, Error, JobAdmission, JobOptions, JobStatus, WorthJob, MAX_JOB_TIMEOUT,
+    AdmissionMode, Error, JobAdmission, JobOptions, JobStatus, WorthJob, MAX_JOB_TIMEOUT,
 };
-use worth_query_host::{EffectState, PurposeId, Run};
+use worth_query_decl::PurposeId;
+use worth_query_host::{EffectState, Run};
 
 use super::world::{quoted, Quote, Render, Rendering, Request, Test, World};
 
@@ -134,7 +135,7 @@ fn a_job_lands_only_with_the_commit_that_asks_it() -> Test {
     let mut aborted = None;
     let rolled_back = session.try_act::<Request, (), Error>(Run::Fresh, quote.id(), None, |d| {
         let asked = d.ask::<Rendering>(quote)?;
-        aborted = Some(dispatch::<Render>(d, &asked, options)?);
+        aborted = Some(w.jobs.dispatch::<Render>(d, &asked, options)?);
         Err(Error::InvalidConfig)
     });
     assert!(matches!(rolled_back, Err(Error::InvalidConfig)));
@@ -253,5 +254,44 @@ fn another_result_landing_while_an_admission_is_drafted_ends_that_admission() ->
     let w = World::new()?;
     let refused = raced(&w, 4, 5)?;
     assert!(matches!(refused, Err(Error::JobEnded)), "{refused:?}");
+    Ok(())
+}
+
+#[test]
+fn ledger_grants_are_bound_to_the_issuing_home() -> Test {
+    use super::world::{config, Desk};
+    use worth_jobs::JobRun;
+    use worth_query_decl::Value;
+    use worth_query_host::{Home, HomeId, RamDisk, RamMedia};
+
+    let source = World::new()?;
+    let job = source.request(1, source.workload())?;
+    let key = [Value::Bytes(worth_value::RawBytes::try_new(
+        job.to_bytes().to_vec(),
+    )?)];
+    let row = source
+        .home
+        .govern_read(|g| g.record::<JobRun>(&key))?
+        .ok_or("missing run")?;
+    let grant = source.home.platform_record_grant::<JobRun>()?;
+    for id in [HomeId::from_bytes([43; 16]), source.home.home_id()] {
+        let disk = RamDisk::new();
+        let builder = Home::<Desk>::builder(RamMedia::new(&disk), config(id, &source.clock));
+        let other = World::opened(source.clock.clone(), disk, builder)?;
+        let session = other.home.session(other.people.ana)?;
+        let attempt = session.act::<Request, _>(Run::Fresh, other.people.ana, None, |d| {
+            d.put_platform_record(&grant, row.clone())
+        });
+        assert!(matches!(
+            attempt,
+            Err(worth_query_host::Error::AccessDenied {
+                record: "worth.jobs.run"
+            })
+        ));
+        assert!(other
+            .home
+            .govern_read(|g| g.record::<JobRun>(&key))?
+            .is_none());
+    }
     Ok(())
 }

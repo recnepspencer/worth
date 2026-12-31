@@ -8,11 +8,8 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Ability, Acted, Disclosed, Error, Grant, GrantTarget, Home, ManualClock, Rights, Run, Session,
-    Timestamp,
-};
+use worth_query_decl::{Ability, Disclosed, EntityRef, Rights, Timestamp};
+use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, ManualClock, Run, Session};
 
 use super::fixture::{
     editor_home, grant, open_on, part, principal, Cad, Edit, Part, EDITOR, SCOPE, VIEWER,

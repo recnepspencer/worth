@@ -4,12 +4,12 @@
 use super::fixture::{config, principal, OWNER};
 use super::lean_vectors::{definition, items, vector};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, ProgramDecl, RebacPolicy, WorthAction,
+    worth_program, BranchAuthorization, EntityId, EntityRef, ProgramDecl, RebacPolicy, WorthAction,
     WorthBinaryValue, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Draft, EntityId, Error, Home, MergePosture, NameInput, NamingBatch, RamDisk, RamMedia,
-    Run, Session, MAIN,
+    Acted, Draft, Error, Home, MergePosture, NameInput, NamingBatch, RamDisk, RamMedia, Run,
+    Session, MAIN,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, WorthBinaryValue)]

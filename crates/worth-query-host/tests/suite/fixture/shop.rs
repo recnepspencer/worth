@@ -3,12 +3,11 @@
 //! approved only by holders of a domain ability (`requires`).
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, Declares, EntityRef, RebacPolicy, Relation,
-    UnboundRelation, WorthAbilities, WorthAction, WorthSchema, Writes,
+    worth_program, Ability, BoundedString, BranchAuthorization, Declares, EntityRef, RebacPolicy,
+    Relation, ScopeKey, UnboundRelation, WorthAbilities, WorthAction, WorthSchema, Writes,
 };
 use worth_query_host::{
-    Ability, Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run,
-    ScopeKey, Session, MAIN,
+    Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 use super::{clock, grant, text, HOME};

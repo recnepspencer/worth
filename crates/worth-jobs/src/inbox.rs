@@ -4,8 +4,10 @@
 //! checkout or fork rewinds: an undo on `MAIN` after a delivery landed
 //! takes back its rows, never its inbox entry, so a sender's retry is
 //! answered from the entry and the delivery never lands twice.
-use worth_query_decl::{BoundedString, InlineBytes, WorthAction, WorthRecord};
-use worth_query_host::{BranchId, Derivation, Timestamp, Value};
+use worth_query_decl::{
+    BoundedString, Derivation, InlineBytes, Timestamp, Value, WorthAction, WorthRecord,
+};
+use worth_query_host::BranchId;
 
 use crate::wire::{EventId, ProviderId, MAX_WEBHOOK_BODY};
 use crate::Error;
@@ -172,7 +174,7 @@ impl InboxKey {
     }
 
     pub(crate) fn key(self) -> Result<[Value; 1], Error> {
-        Ok([Value::Bytes(worth_value::InlineBytes::try_new(
+        Ok([Value::Bytes(worth_value::RawBytes::try_new(
             self.0.to_vec(),
         )?)])
     }
@@ -187,7 +189,7 @@ pub(crate) fn cursor_key(
         .framed(provider.as_str().as_bytes())
         .framed(subject)
         .finish();
-    let key = [Value::Bytes(worth_value::InlineBytes::try_new(
+    let key = [Value::Bytes(worth_value::RawBytes::try_new(
         digest.to_vec(),
     )?)];
     Ok((digest, key))
@@ -307,7 +309,7 @@ impl WebhookReply {
     }
 
     pub(crate) fn key(event: [u8; 32]) -> Result<[Value; 1], Error> {
-        Ok([Value::Bytes(worth_value::InlineBytes::try_new(
+        Ok([Value::Bytes(worth_value::RawBytes::try_new(
             event.to_vec(),
         )?)])
     }

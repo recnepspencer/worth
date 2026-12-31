@@ -10,7 +10,7 @@ use worth_query_decl::{
     IndexListing, IndexProbe, ListedOrder, QueryAccess, QueryBound, QuerySource, ValueRange,
 };
 use worth_relational::{IndexQuery, Selector};
-use worth_value::{InlineBytes, KeyRange, Value};
+use worth_value::{KeyRange, RawBytes, Value};
 
 use super::QueryPlan;
 use crate::home::Core;
@@ -295,7 +295,7 @@ fn joined(parts: &[Value]) -> Option<Vec<u8>> {
 
 /// The keys beginning with `prefix`.
 fn within(prefix: &[u8]) -> Option<ValueRange> {
-    let bytes = |bytes: Vec<u8>| InlineBytes::try_new(bytes).ok().map(Value::Bytes);
+    let bytes = |bytes: Vec<u8>| RawBytes::try_new(bytes).ok().map(Value::Bytes);
     let mut past = prefix.to_vec();
     while past.last() == Some(&u8::MAX) {
         past.pop();

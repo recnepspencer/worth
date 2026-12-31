@@ -4,8 +4,9 @@
 mod recovery;
 
 use crate::suite::fixture::cad;
+use worth_query_decl::Ability;
 use worth_query_host::{
-    Ability, Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, HomeId, RamDisk, RamMedia,
+    Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, HomeId, RamDisk, RamMedia,
     ReviewedHead, Run, RunKey, Session, Stamp, MAIN,
 };
 
@@ -33,7 +34,7 @@ fn replay(session: &Session<Cad>, basis: &ReviewedHead, original: Stamp) {
 fn replay_as(
     session: &Session<Cad>,
     basis: &ReviewedHead,
-    subject: worth_query_host::EntityId,
+    subject: worth_query_decl::EntityId,
     original: Stamp,
 ) {
     let retried =

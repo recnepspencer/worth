@@ -4,9 +4,9 @@
 //! and the refusal leaves the home as the concurrent change left it.
 
 use crate::suite::one_job::{AskOnce, SaveOnce};
+use worth_query_decl::{Ability, BranchProtection, RefOrigin, ScopeKey};
 use worth_query_host::{
-    Ability, BranchId, BranchProtection, CommitId, Error, GrantTarget, Home, PinnedSnapshot,
-    RefOrigin, ScopeKey, Session, SnapshotRead, MAIN,
+    BranchId, CommitId, Error, GrantTarget, Home, PinnedSnapshot, Session, SnapshotRead, MAIN,
 };
 
 use super::super::fixture::{grant, text, Cad, Count, Part, PartCount, Unit, OWNER, VIEWER};

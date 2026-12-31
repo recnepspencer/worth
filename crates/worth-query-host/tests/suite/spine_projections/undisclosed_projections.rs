@@ -5,8 +5,8 @@
 //! merge collide on a key or refuse a producer. The merge itself still
 //! refuses wherever the merged rows break a key or a producer.
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, BranchId, Home, Session};
+use worth_query_decl::{Ability, EntityRef};
+use worth_query_host::{BranchId, Home, Session};
 
 use super::{edit, fork, is_unique_refusal, merge, on, principal, slate, text, Badge, Slate};
 

@@ -7,8 +7,8 @@ use std::time::Duration;
 use worth_jobs::{
     pack_v1, Error, JobAuthority, JobDispatch, JobStatus, Parts, ReadPin, SignedJobLease, WorthJob,
 };
-use worth_query_decl::{Declares, Effect, InlineBytes};
-use worth_query_host::{Ability, BranchId, BranchProtection, Grant, GrantTarget, Rights, MAIN};
+use worth_query_decl::{Ability, BranchProtection, Declares, Effect, InlineBytes, Rights};
+use worth_query_host::{BranchId, Grant, GrantTarget, MAIN};
 
 fn lease(s: &Staging, branch: BranchId) -> Test<SignedJobLease> {
     lease_of::<Render>(s, branch)
@@ -405,6 +405,7 @@ fn redo_restores_the_ask_but_a_fresh_dispatch_after_undo_has_new_identity() -> T
     let quote = quoted(&ana, Quote::of(1))?;
     let ask = || {
         Render::ask(
+            &s.w.jobs,
             &ana,
             quote,
             worth_jobs::JobOptions {
@@ -449,6 +450,7 @@ fn approval_follows_a_job_answer_across_reopen_until_its_input_changes() -> Test
             GrantTarget::Entity(quote.id()),
         ))?;
         let (rendering, _) = Render::ask(
+            &s.w.jobs,
             &ana,
             quote,
             worth_jobs::JobOptions {
@@ -466,7 +468,7 @@ fn approval_follows_a_job_answer_across_reopen_until_its_input_changes() -> Test
             s.session(s.rev)?
                 .branches()
                 .approve(plan.proposal())?
-                .outcome,
+                .outcome(),
             worth_query_host::ApprovalOutcome::Counted
         );
         drop((ana, worker));

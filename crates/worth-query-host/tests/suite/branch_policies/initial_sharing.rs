@@ -13,7 +13,7 @@ fn reopening_keeps_an_administrators_private_main() {
         .0
     };
     let home = open();
-    let private = worth_query_host::BranchProtection::open();
+    let private = worth_query_decl::BranchProtection::open();
     assert_ne!(home.governance().protection(MAIN).unwrap(), private);
     // Remove the approval rule before the administrator changes sharing.
     home.governance().protect(MAIN, private).unwrap();

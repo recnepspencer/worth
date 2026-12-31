@@ -1,9 +1,8 @@
 //! Identity and conflicts across independent executions of the same split.
 
 use worth_id::{Derivation, Domain};
-use worth_query_host::{
-    ConflictKind, EntityId, Error, NameSelection, RamDisk, ResolvedName, Side, MAIN,
-};
+use worth_query_decl::EntityId;
+use worth_query_host::{ConflictKind, Error, NameSelection, RamDisk, ResolvedName, Side, MAIN};
 
 use super::{edit, open, ordinal, setup, split, Names, Parcel, Role, Row, HIGH};
 

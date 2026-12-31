@@ -5,8 +5,8 @@
 //! whole of what it may land.
 use http::HeaderMap;
 use worth_jobs::{sign_webhook_request, InstalledPlugin, JobCompletion, SignedJobLease};
-use worth_query_decl::{encode_column, WorthBinaryValue};
-use worth_query_host::{InlineBytes, Timestamp};
+use worth_query_decl::{encode_column, Timestamp, WorthBinaryValue};
+use worth_query_host::RawBytes;
 use worth_sso::HybridSigningKey;
 
 use crate::erp::{requires_buyer_review, ErpAck, PriceEvent};
@@ -52,8 +52,8 @@ impl ErpConnector {
     /// The completion body that answers `lease` with `ack`.
     pub fn completion(lease: &SignedJobLease, ack: &ErpAck) -> Result<Vec<u8>, Error> {
         let completion = JobCompletion {
-            lease: InlineBytes::try_new(lease.as_bytes().to_vec())?,
-            output: InlineBytes::try_new(encode_column(ack)?.into_vec())?,
+            lease: RawBytes::try_new(lease.as_bytes().to_vec())?,
+            output: RawBytes::try_new(encode_column(ack)?.into_vec())?,
         };
         Ok(encode_column(&completion)?.into_vec())
     }

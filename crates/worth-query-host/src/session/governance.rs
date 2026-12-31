@@ -10,12 +10,11 @@
 //! refused change named, existing or not, refuses alike.
 
 use worth_authz::{Grant, GrantTarget};
-use worth_id::EntityId;
 use worth_relational::{DelegatedChange, MAIN};
 
 use super::Session;
-use crate::home::PrincipalId;
 use crate::Error;
+use worth_id::EntityId;
 
 /// The governance a session's principal may exercise itself: only a
 /// [`Session`] makes one, so every change is bound to its principal.
@@ -66,7 +65,7 @@ impl<'s, P: worth_query_decl::WorthProgram> DelegatedGovernance<'s, P> {
     }
 
     /// Revokes grant `grant` on `target`: the principal holds
-    /// [`Ability::Protect`](crate::Ability::Protect) on the target (a scope,
+    /// [`Ability::Protect`](worth_query_decl::Ability::Protect) on the target (a scope,
     /// a branch, or a row as [`MAIN`]'s head holds it, the principal able
     /// to enter `MAIN`), or delegated
     /// the grant itself. Every grant delegated from it grants nothing from
@@ -77,15 +76,15 @@ impl<'s, P: worth_query_decl::WorthProgram> DelegatedGovernance<'s, P> {
     }
 
     /// Adds `member` to `group`: the principal holds
-    /// [`Ability::Protect`](crate::Ability::Protect) on the group's row,
+    /// [`Ability::Protect`](worth_query_decl::Ability::Protect) on the group's row,
     /// as [`MAIN`]'s head holds it, and the group is no registered
     /// principal: a member would hold its every grant.
-    pub fn add_member(&self, member: PrincipalId, group: EntityId) -> Result<(), Error> {
+    pub fn add_member(&self, member: EntityId, group: EntityId) -> Result<(), Error> {
         self.change(DelegatedChange::AddMember { member, group })
     }
 
     /// Removes `member` from `group`, admitted as [`Self::add_member`].
-    pub fn remove_member(&self, member: PrincipalId, group: EntityId) -> Result<(), Error> {
+    pub fn remove_member(&self, member: EntityId, group: EntityId) -> Result<(), Error> {
         self.change(DelegatedChange::RemoveMember { member, group })
     }
 }

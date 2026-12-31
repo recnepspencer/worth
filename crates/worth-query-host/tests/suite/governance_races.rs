@@ -1,7 +1,8 @@
 //! A nested governance commit lands after the decision and before its
 //! fence. No thread scheduling or timing is involved.
 
-use worth_query_host::{Ability, Error, Grant, GrantTarget, PrincipalStatus, Rights, MAIN};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{Error, Grant, GrantTarget, PrincipalStatus, MAIN};
 
 use super::fixture::{grant, principal, ram_home, OWNER, SCOPE, VIEWER};
 

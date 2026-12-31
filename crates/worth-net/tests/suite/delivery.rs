@@ -267,7 +267,8 @@ impl std::io::Write for Partial {
 
 fn concurrent_transcript(server: &Keys, client: &Keys, hidden: bool) -> Test<Vec<Vec<u8>>> {
     use bank_program::{Account, BackedBy, Customer, Update};
-    use worth_query_host::{Ability, Grant, Rights, Run, ScopeKey};
+    use worth_query_decl::{Ability, Rights, ScopeKey};
+    use worth_query_host::{Grant, Run};
     let w = World::new()?;
     let scope = ScopeKey::__from_raw_storage(11);
     let g = w.home.governance();

@@ -305,7 +305,7 @@ def check_answer_contracts(guard: Findings, rel: str, raw: str) -> None:
             fn = Fn(code, item)
             signature = code[item.end():fn.body[0] if fn.body else end]
             # Cancellation authenticates the requester and returns the resulting state.
-            if fn.name == "cancel" and any(re.search(r":\s*PrincipalId\b", arg) for arg in fn.args):
+            if fn.name == "cancel" and any(re.search(r":\s*EntityId\b", arg) for arg in fn.args):
                 continue
             if not (re.search(r"(?:^|_)(?:status|watch|issued|refusal)(?:_|$)", fn.name)
                     or re.search(r"\b(?:JobStatus|JobRun|RecordWatch|RefusalOf)\b", signature)):

@@ -10,9 +10,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_authz::{DelegationFault, Error as Refusal};
+use worth_query_decl::{Ability, EntityId, PurposeId, Rights, ScopeKey, Timestamp, Value};
 use worth_query_host::{
-    Ability, Acted, Draft, EntityId, Error, Grant, GrantTarget, Home, ManualClock, PurposeId,
-    RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp, Value,
+    Acted, Draft, Error, Grant, GrantTarget, Home, ManualClock, RamDisk, RamMedia, Run, Session,
 };
 
 use super::fixture::{clock, config_at, open_on, principal, text, Cad, Edit, Unit, EDITOR, VIEWER};

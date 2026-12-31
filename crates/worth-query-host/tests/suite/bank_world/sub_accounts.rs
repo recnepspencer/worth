@@ -3,8 +3,8 @@
 //! who may not sees none; no grant names a sub-account itself, its account
 //! never changes, and closing the account closes them.
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, ClassOwner, Error, Frame, Grant, GrantTarget, Rights};
+use worth_query_decl::{Ability, EntityRef, Rights};
+use worth_query_host::{ClassOwner, Error, Frame, Grant, GrantTarget};
 
 use super::program::{
     act, decimal, home, member, open_account, open_hub, Account, Bank, SubAccount, Teller, NORTH,

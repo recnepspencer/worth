@@ -1,12 +1,11 @@
 //! Inspect a Workshop order before landing, including its settled line total.
 
 use std::sync::Arc;
-use worth_query_decl::{BoundedString, Principal};
+use worth_query_decl::{Ability, BoundedString, Principal, Rights, Timestamp};
 use worth_query_host::{
-    Ability, Acted, AuthenticatedEvent, BranchId, CursorKey, Error, FreshAuthIssuer,
-    FreshAuthRequest, FreshAuthenticator, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, OpenReport, RamDisk, RamMedia, RefusalKind, Rights, Run, Session, Side,
-    SnapshotRead, Timestamp, MAIN,
+    Acted, AuthenticatedEvent, BranchId, CursorKey, Error, FreshAuthIssuer, FreshAuthRequest,
+    FreshAuthenticator, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, OpenReport,
+    RamDisk, RamMedia, RefusalKind, Run, Session, Side, SnapshotRead, MAIN,
 };
 use worth_workshop::{
     line_key, line_ref, line_scope, order_key, order_ref, order_scope, workshop_home, AcceptPrice,
@@ -337,7 +336,7 @@ fn only_the_issuing_review_actor_and_exact_heads_can_use_choices() -> Test {
     stale(foreign.ref_transaction()?.land(res.clone(), None));
     let tagged = b
         .ref_transaction()?
-        .tag(1, None, worth_query_host::RefOrigin::LandedCommit);
+        .tag(1, None, worth_query_decl::RefOrigin::LandedCommit);
     stale(tagged.land(res.clone(), None));
     let saved = b.save_merge_review_choices(&res)?;
     stale(saved.chosen(field));

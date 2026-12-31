@@ -8,16 +8,17 @@ use std::sync::Arc;
 
 use http::HeaderMap;
 use worth_jobs::{
-    dispatch, Error, GrantSpec, HybridWebhookVerifier, InstalledPlugin, JobAdmission, JobAuthority,
+    Error, GrantSpec, HybridWebhookVerifier, InstalledPlugin, JobAdmission, JobAuthority,
     JobDispatch, JobHost, JobId, JobOptions, LeasedJob, PluginAdmission, PluginHost,
     PluginManifest, PluginManifestSpec, SignedJobLease, WebhookAdmission, WebhookConfig,
     WebhookMount, WebhookRouteSpec, WorthJob, WorthWebhook, WorthWebhookIngress,
 };
-use worth_query_decl::{Declares, Effect, EntityRef};
+use worth_query_decl::{
+    Ability, Declares, Effect, EntityId, EntityRef, PurposeId, Rights, Timestamp,
+};
 use worth_query_host::{
-    Ability, CursorKey, Draft, EntityId, Grant, GrantTarget, Home, HomeConfig, HomeId, HomeWorker,
-    KeyProvider, KmsScope, LocalKmsProvider, ManualClock, PurposeId, RamDisk, RamMedia, Rights,
-    Run, Session, Standing, Timestamp, MAIN,
+    CursorKey, Draft, Grant, GrantTarget, Home, HomeConfig, HomeId, HomeWorker, KeyProvider,
+    KmsScope, LocalKmsProvider, ManualClock, RamDisk, RamMedia, Run, Session, Standing, MAIN,
 };
 use worth_sso::{HybridSigningKey, Identity, IdentityHome, KeyCustody};
 use worth_store::FaultPlan;
@@ -275,7 +276,7 @@ impl World {
         let due: EntityRef<Due> = filed.executed()?.0;
         let acted = session.try_act::<Request, _, Error>(Run::Fresh, due.id(), None, |d| {
             let asked = d.ask::<Filing>(due)?;
-            dispatch::<J>(d, &asked, options)
+            self.jobs.dispatch::<J>(d, &asked, options)
         })?;
         Ok(acted.executed()?.0)
     }

@@ -5,8 +5,9 @@ use std::num::NonZeroU32;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{atomic::AtomicUsize, atomic::Ordering, mpsc};
 use worth_http::{SingleFlight, Unserved};
+use worth_query_decl::Timestamp;
 use worth_query_host::{
-    Backoff, CancellationToken, FlightPolicy, RetryLimit, RetryPolicy, TickSpan, Timestamp,
+    Backoff, CancellationToken, FlightPolicy, RetryLimit, RetryPolicy, TickSpan,
 };
 
 fn span(micros: u64) -> TickSpan {

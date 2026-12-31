@@ -1,6 +1,6 @@
 //! The effect ledger row: one outbound effect and where it stands.
 
-use worth_value::{BlobRef, InlineBytes, Value};
+use worth_value::{BlobRef, RawBytes, Value};
 
 use super::super::cell::{cell, StoredCell};
 use crate::Error;
@@ -28,7 +28,7 @@ impl EffectInput {
 /// The payload column of a ledger row: inline bytes or a committed blob.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum PayloadCell {
-    Inline(InlineBytes),
+    Inline(RawBytes),
     Blob(BlobRef),
 }
 
@@ -174,12 +174,12 @@ impl EffectRow {
         }
         // The identity survives settlement. Only live references are GC roots.
         for input in inputs {
-            fields.push(Value::Bytes(InlineBytes::from_array(
+            fields.push(Value::Bytes(RawBytes::from_array(
                 &input.entity.to_le_bytes(),
             )));
             fields.push(Value::UInt(u64::from(input.aspect.get())));
             fields.push(if released {
-                Value::Bytes(InlineBytes::from_array(&input.blob.to_bytes()))
+                Value::Bytes(RawBytes::from_array(&input.blob.to_bytes()))
             } else {
                 Value::blob(input.blob)
             });

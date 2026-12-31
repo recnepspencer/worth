@@ -6,8 +6,8 @@
 
 use std::collections::BTreeSet;
 
-use worth_query_decl::{BoundedString, Counter, EntityRef};
-use worth_query_host::{ConflictKind, MergeDecision, MergeLaw, Session, Side, MAIN};
+use worth_query_decl::{BoundedString, Counter, EntityRef, MergeLaw};
+use worth_query_host::{ConflictKind, MergeDecision, Session, Side, MAIN};
 
 use super::super::fixture::text;
 use super::program::{

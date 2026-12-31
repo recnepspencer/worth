@@ -393,7 +393,8 @@ fn a_hidden_rebirth_is_absent_from_review() {
 
 fn unreferenced_rebirth(on_source: bool, hidden: bool) {
     use crate::suite::fixture::VIEWER;
-    use worth_query_host::{Grant, GrantTarget, Rights};
+    use worth_query_decl::Rights;
+    use worth_query_host::{Grant, GrantTarget};
     let home = open(&RamDisk::new(), config(), &Default::default());
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
@@ -951,7 +952,7 @@ fn withdrawn_lot(attempt: Attempt) {
 // change to number 8. The key stays continuously occupied on this branch.
 fn keep_lot(
     s: &worth_query_host::Session<Ledger>,
-    who: worth_query_host::EntityId,
+    who: worth_query_decl::EntityId,
     book: worth_query_decl::EntityRef<Book>,
     receipt: worth_query_decl::EntityRef<ReceiptRow>,
 ) {

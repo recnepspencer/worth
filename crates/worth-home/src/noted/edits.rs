@@ -6,7 +6,7 @@ use worth_value::Value;
 
 use super::{DeleteNote, ForkNote};
 use crate::record_edit::{at, branch, label, Bookmark, Records, BOOKMARK, LABEL, LINE, NAME};
-use crate::{Error, HomeRecord};
+use crate::{home_records::HomeRecord, Error};
 
 impl Records<'_> {
     pub(super) fn fork(

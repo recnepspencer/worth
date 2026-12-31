@@ -4,8 +4,8 @@ use worth_query_host::MAIN;
 
 use super::super::fixture::org::TEAM_B;
 use super::{
-    office, organize, owner_grant, staff, text, Ability, Employee, Error, GrantTarget, Home, Org,
-    PrincipalId, Session, TTL,
+    office, organize, owner_grant, staff, text, Ability, Employee, EntityId, Error, GrantTarget,
+    Home, Org, Session, TTL,
 };
 
 fn team_editor(home: &Home<Org>) -> Session<Org> {
@@ -20,7 +20,7 @@ fn team_editor(home: &Home<Org>) -> Session<Org> {
     home.session(who).unwrap()
 }
 
-fn hidden<T: std::fmt::Debug>(result: Result<T, Error>, named: PrincipalId) {
+fn hidden<T: std::fmt::Debug>(result: Result<T, Error>, named: EntityId) {
     assert!(
         matches!(result, Err(Error::NotFound(id)) if id == named),
         "{result:?}"

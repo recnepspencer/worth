@@ -7,11 +7,11 @@
 //! alike, including any declared rule tag (S8).
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef,
-    InvariantScope, Landing, Principal, RebacPolicy, RefMove, Scope, ScopeRows, Violation,
-    WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
+    EntityRef, InvariantScope, Landing, Principal, RebacPolicy, RefMove, Scope, ScopeRows,
+    Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthSchema,
 };
-use worth_query_host::{Ability, Acted, Error, GrantTarget, Home, RefusalKind, Run, Session, MAIN};
+use worth_query_host::{Acted, Error, GrantTarget, Home, RefusalKind, Run, Session, MAIN};
 
 use super::fixture::{config, grant, text, SCOPE};
 
@@ -211,11 +211,11 @@ fn an_approval_is_taken_back_only_by_a_revert_or_an_undo() {
     let merged = b
         .ref_transaction()
         .unwrap()
-        .pin("release", worth_query_host::RefOrigin::LandedCommit)
-        .tag(1, None, worth_query_host::RefOrigin::LandedCommit)
+        .pin("release", worth_query_decl::RefOrigin::LandedCommit)
+        .tag(1, None, worth_query_decl::RefOrigin::LandedCommit)
         .protect(
             feature,
-            worth_query_host::BranchProtection::open().forbid_direct_writes(),
+            worth_query_decl::BranchProtection::open().forbid_direct_writes(),
         )
         .merge(feature, None, None);
     refused_by(merged, STAYS);

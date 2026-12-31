@@ -1,7 +1,8 @@
 //! Children on other workers stay their reader's own: they disclose what
 //! the reader may see, share nothing across principals, and are fenced by
 //! the same release as the parent.
-use worth_query_host::{Error, GrantTarget, Home, RamDisk, ScopeKey, Session};
+use worth_query_decl::ScopeKey;
+use worth_query_host::{Error, GrantTarget, Home, RamDisk, Session};
 
 use super::program::{
     boarded, brought, built, edit, measured, observe, region, report, request, solid, workers,

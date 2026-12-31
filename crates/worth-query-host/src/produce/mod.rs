@@ -24,7 +24,7 @@ pub use paths::{Below, PathStep, Reached};
 mod ranks;
 mod reads;
 mod rows;
-pub use rows::{Endpoint, NamePlan, RowSet, Slot, Target};
+pub use rows::{NamePlan, RowSet};
 
 use std::any::TypeId;
 use std::collections::BTreeMap;
@@ -37,7 +37,7 @@ use worth_query_decl::{
 use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, ProducerDefect, ProducerLabel, Refusal,
 };
-use worth_value::{encode_column, InlineBytes, Value};
+use worth_value::{encode_column, RawBytes, Value};
 
 pub use dispatch::{EarlierReads, ProducerReads};
 use reads::Evaluation;
@@ -125,8 +125,8 @@ impl ProducerRegistry {
             + Sync
             + 'static,
     ) {
-        if self.registered.contains_key(W::NAME) {
-            self.twice.get_or_insert(W::NAME);
+        if self.registered.contains_key(W::PRODUCER.name()) {
+            self.twice.get_or_insert(W::PRODUCER.name());
             return;
         }
         let run: Run = Arc::new(move |reads, entity| {
@@ -167,7 +167,7 @@ impl ProducerRegistry {
             };
             rows.finish(reads)?;
             let bytes = encode_column(&value).map_err(codec)?.into_vec();
-            let inline = InlineBytes::try_new(bytes).map_err(codec)?;
+            let inline = RawBytes::try_new(bytes).map_err(codec)?;
             Ok(DerivedOutput::Inline(vec![Value::Bytes(inline)]))
         });
         let registration = Registration {
@@ -177,7 +177,7 @@ impl ProducerRegistry {
             group: W::Subject::GROUP.map(|g| (TypeId::of::<W::Subject>(), g)),
             run,
         };
-        self.registered.insert(W::NAME, registration);
+        self.registered.insert(W::PRODUCER.name(), registration);
     }
 
     /// The output aspects and derived declarations of every registered

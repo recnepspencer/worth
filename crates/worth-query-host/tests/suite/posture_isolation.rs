@@ -10,10 +10,10 @@
 use crate::suite::one_job::AskOnce;
 use std::time::Duration;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, EntityRef, Rights, Timestamp};
 use worth_query_host::{
-    Ability, Acted, DisclosureFingerprint, Grant, GrantTarget, Home, Pace, PinnedSnapshot, Rights,
-    Run, Session, Timestamp, MAIN,
+    Acted, DisclosureFingerprint, Grant, GrantTarget, Home, Pace, PinnedSnapshot, Run, Session,
+    MAIN,
 };
 
 use super::fixture::{
@@ -112,7 +112,7 @@ fn a_groups_grant_and_a_delegating_grant_move_the_postures_they_decide() {
     );
 }
 
-fn group(home: &Home<Cad>) -> worth_query_host::EntityId {
+fn group(home: &Home<Cad>) -> worth_query_decl::EntityId {
     home.governance().register_principal(b"group").unwrap()
 }
 

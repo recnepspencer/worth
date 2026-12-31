@@ -11,7 +11,7 @@ use worth_query_decl::{
     ReaderFold, ReadsFold, ReleasedFold, WorthFold, WorthProducer,
 };
 use worth_relational::{FieldSelection, FoldEvidence, RecordedRead, RelationFold};
-use worth_value::{InlineBytes, Reduced, Value};
+use worth_value::{RawBytes, Reduced, Value};
 
 use super::engine::{settled, Ended, Mode};
 use super::{Confined, MemoWriter, PinnedSnapshot};
@@ -28,7 +28,7 @@ const NODE: u8 = 1;
 fn asked<F: WorthFold>(kind: u8, named: &[u8]) -> Result<Question, Error> {
     let mut bytes = vec![kind];
     bytes.extend(named);
-    let bytes = InlineBytes::try_new(bytes)?;
+    let bytes = RawBytes::try_new(bytes)?;
     Ok((stamp(F::FOLD.producer()), bytes))
 }
 

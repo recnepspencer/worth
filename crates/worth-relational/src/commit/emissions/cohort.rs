@@ -14,18 +14,18 @@ use crate::schema::{Author, Disclosers, EmittedEndpoint, Fault, ProducerFailure}
 use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 use worth_exec::Work;
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 /// A run of references from one writer often names a single target.
 /// Keep just the last exact lookup for this writer and read phase. The
 /// first read fences the claim bucket and the full ownership key.
-struct LastTarget<T>(Option<(TableId, InlineBytes, T)>);
+struct LastTarget<T>(Option<(TableId, RawBytes, T)>);
 
 impl<T: Copy> LastTarget<T> {
     fn resolve(
         &mut self,
         table: TableId,
-        key: &InlineBytes,
+        key: &RawBytes,
         read: impl FnOnce() -> Result<T, Error>,
     ) -> Result<T, Error> {
         if let Some((prior, address, value)) = &self.0
@@ -624,7 +624,7 @@ impl Cohort {
                 .ok_or(Error::Corrupt("missing writer"))?;
             let current = previous(tx, writer)?;
             let mut last = LastTarget(None);
-            let mut lookup = |draft: &mut crate::rows::Draft, table, key: &InlineBytes| {
+            let mut lookup = |draft: &mut crate::rows::Draft, table, key: &RawBytes| {
                 if requests.is_multiple_of(1024) {
                     work.checkpoint()?;
                 }

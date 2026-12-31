@@ -6,12 +6,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthRelation,
-    WorthSchema,
+    worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, ScopeKey, WorthAction,
+    WorthRelation, WorthSchema,
 };
-use worth_query_host::{
-    Acted, EntityId, GrantTarget, Home, Pace, RamDisk, RamMedia, Run, ScopeKey, MAIN,
-};
+use worth_query_host::{Acted, GrantTarget, Home, Pace, RamDisk, RamMedia, Run, MAIN};
 
 use super::super::fixture::{
     config, grant, principal, seen_size, text, Doc, Docs, FiledIn, Folder, Held, Seen, SeenSize,

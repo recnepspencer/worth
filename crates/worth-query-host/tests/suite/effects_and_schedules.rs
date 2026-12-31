@@ -11,13 +11,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthQuery, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
+    WorthAction, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Acted, EffectIntent, EffectPayload, EffectState, EntityId, Error, Grant, GrantTarget, Home,
-    HomeBuilder, HomeConfig, ManualClock, MissedTicks, RamDisk, RamMedia, Run, Session, Temporal,
-    TickSpan, MAIN,
+    Acted, EffectIntent, EffectPayload, EffectState, Error, Grant, GrantTarget, Home, HomeBuilder,
+    HomeConfig, ManualClock, MissedTicks, RamDisk, RamMedia, Run, Session, Temporal, TickSpan,
+    MAIN,
 };
 
 use super::fixture::{clock, rights_on, text, EDITOR, HOME, SCOPE};
@@ -73,7 +73,7 @@ worth_program! {
 }
 
 pub(super) fn intent(operation: u64) -> EffectIntent {
-    let bytes = worth_query_host::InlineBytes::try_new(b"page the owner".to_vec()).unwrap();
+    let bytes = worth_query_host::RawBytes::try_new(b"page the owner".to_vec()).unwrap();
     EffectIntent {
         destination: 7,
         operation,

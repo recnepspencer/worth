@@ -1,4 +1,5 @@
-use worth_query_host::{ConflictKind, EntityId, FieldConflict, LifecycleConflict};
+use worth_query_decl::EntityId;
+use worth_query_host::{ConflictKind, FieldConflict, LifecycleConflict};
 
 fn forge(entity: EntityId) {
     let _ = FieldConflict {

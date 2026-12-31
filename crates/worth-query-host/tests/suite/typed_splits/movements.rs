@@ -1,8 +1,8 @@
 //! History moves and naming attempts through sessions with different rights.
 
+use worth_query_decl::{Ability, Rights, ScopeKey};
 use worth_query_host::{
-    Ability, Error, Grant, GrantTarget, Home, NameSelection, RamDisk, ResolvedName, Rights,
-    ScopeKey, Session, MAIN,
+    Error, Grant, GrantTarget, Home, NameSelection, RamDisk, ResolvedName, Session, MAIN,
 };
 
 use super::{

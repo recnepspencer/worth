@@ -2,7 +2,7 @@
 //! cold grant pages admission needs are on the caller's index paths.
 use super::super::fixture::{part, Edit};
 use super::*;
-use worth_query_host::EntityId;
+use worth_query_decl::EntityId;
 
 fn measure(size: u64) -> u64 {
     let disk = RamDisk::new();
@@ -206,7 +206,8 @@ fn retirement_cost_excludes_other_origins() {
 }
 
 fn expired_denies(count: u64) -> [[u64; 3]; 2] {
-    use worth_query_host::{FsMedia, Timestamp};
+    use worth_query_decl::Timestamp;
+    use worth_query_host::FsMedia;
     let mut samples = [[0; 3]; 2];
     super::super::directory_open::in_directory(&format!("expired-{count}"), |path| {
         std::fs::create_dir(path).unwrap();

@@ -3,10 +3,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, EntityId, EntityRef, Timestamp};
 use worth_query_host::{
-    Ability, CursorKey, Error, GrantTarget, Home, HomeConfig, HomeId, LeaseGrant, LeaseState,
-    ManualClock, PrincipalId, RamDisk, RamMedia, Session, Timestamp,
+    CursorKey, Error, GrantTarget, Home, HomeConfig, HomeId, LeaseGrant, LeaseState, ManualClock,
+    RamDisk, RamMedia, Session,
 };
 
 use super::fixture::org::{organize, owner_grant, staff, Employee, Org, STAFF};
@@ -28,7 +28,7 @@ struct Office {
     time: Arc<ManualClock>,
     admin: Session<Org>,
     subject: EntityRef<Employee>,
-    holder: PrincipalId,
+    holder: EntityId,
 }
 
 impl Office {

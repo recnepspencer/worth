@@ -10,7 +10,7 @@ use http::{Method, Response, StatusCode};
 use worth_http::WorthHttpRouter;
 use worth_query_decl::{Declares, Effect, Entity, FamilyAnswer, WorthBinaryValue, WorthProgram};
 use worth_query_host::CancellationToken;
-use worth_value::{decode_admitted, DecodeBudget, InlineBytes};
+use worth_value::{decode_admitted, DecodeBudget, RawBytes};
 
 use crate::{
     Error, JobAdmission, JobDispatch, JobHost, JobLeaseToken, JobProgram, SignedJobLease, ValueOf,
@@ -25,7 +25,7 @@ pub const DOWNLOAD_PATH: &str = "/jobs/input";
 #[derive(WorthBinaryValue)]
 #[worth(namespace = "worth.jobs.download")]
 pub struct JobDownload {
-    pub lease: InlineBytes,
+    pub lease: RawBytes,
     pub input: crate::JobInput,
     pub offset: u64,
     pub length: u64,
@@ -46,11 +46,11 @@ const MAX_LEASE_BYTES: usize = 8192;
 pub enum JobHeartbeat {
     /// Renew the lease and optionally report monotone progress.
     Progress {
-        lease: InlineBytes,
+        lease: RawBytes,
         progress: Option<crate::JobProgress>,
     } = 0,
     /// Acknowledge cancellation once the worker has stopped.
-    CancelAck { lease: InlineBytes } = 1,
+    CancelAck { lease: RawBytes } = 1,
 }
 
 /// Where completions are posted.
@@ -67,8 +67,8 @@ pub const MAX_COMPLETION_BODY_BYTES: usize = crate::MAX_COMPLETION_BYTES + COMPL
 #[derive(WorthBinaryValue)]
 #[worth(namespace = "worth.jobs.completion")]
 pub struct JobCompletion {
-    pub lease: InlineBytes,
-    pub output: InlineBytes,
+    pub lease: RawBytes,
+    pub output: RawBytes,
 }
 
 /// What a landed completion answers; `replayed` when the same result of

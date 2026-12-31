@@ -9,7 +9,6 @@ use worth_query_decl::{
 use worth_value::Value;
 
 use super::{draft::Placement, Draft};
-use crate::home::PrincipalId;
 use crate::schema::{EntityLayout, Written};
 use crate::Error;
 
@@ -21,7 +20,7 @@ pub struct EffectField {
 }
 
 impl EffectField {
-    pub fn new<E: WorthEntity, F: crate::BlobSlot, const I: u16>(
+    pub fn new<E: WorthEntity, F: worth_query_decl::BlobSlot, const I: u16>(
         id: EntityRef<E>,
         field: FieldRef<E, F, I>,
     ) -> Self {
@@ -38,8 +37,8 @@ impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
     pub fn effect_input(
         &mut self,
         field: EffectField,
-        agent: PrincipalId,
-        purpose: crate::PurposeId,
+        agent: EntityId,
+        purpose: worth_query_decl::PurposeId,
     ) -> Result<crate::EffectInput, Error> {
         self.inner.effect_input(field, agent, purpose)
     }
@@ -113,7 +112,7 @@ impl<P, A> Draft<'_, P, A> {
     #[doc(hidden)]
     pub fn release_output_part<C, T>(
         &mut self,
-        _: &worth_query_decl::JobAnswered<P>,
+        grant: &crate::PlatformRecordGrant<P>,
         owner: EntityRef<C::Owner>,
         key: C::Key,
     ) -> Result<(), Error>
@@ -127,6 +126,7 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Entity, C>,
         A: Writes<C>,
     {
+        grant.require::<worth_query_decl::JobRun>(self.inner.core)?;
         let layout = self.inner.core.lowered.layout(C::ENTITY.table())?;
         let key = worth_query_decl::PartKey::coordinate(key).to_le_bytes();
         let id = worth_relational::part_row(layout.table, owner.id(), &key);
@@ -145,7 +145,7 @@ impl<P, A> Draft<'_, P, A> {
     #[inline]
     pub fn place_principal<E: WorthPrincipal>(
         &mut self,
-        principal: PrincipalId,
+        principal: EntityId,
         row: E,
     ) -> Result<EntityRef<E>, Error>
     where
@@ -208,7 +208,11 @@ impl<P, A> Draft<'_, P, A> {
     /// Attaches this principal's finished upload to exactly one declared
     /// blob field. Custody is spent only if this attempt publishes.
     #[inline]
-    pub fn attach_blob<E: WorthEntity + WritableField<I>, F: crate::BlobSlot, const I: u16>(
+    pub fn attach_blob<
+        E: WorthEntity + WritableField<I>,
+        F: worth_query_decl::BlobSlot,
+        const I: u16,
+    >(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, F, I>,
@@ -354,8 +358,8 @@ impl crate::write::DraftCore<'_> {
     pub(super) fn effect_input(
         &mut self,
         field: EffectField,
-        agent: PrincipalId,
-        purpose: crate::PurposeId,
+        agent: EntityId,
+        purpose: worth_query_decl::PurposeId,
     ) -> Result<crate::EffectInput, Error> {
         let layout = self.core.lowered.layout(field.entity.table())?;
         let aspect = layout.aspect_of(field.index)?;
@@ -422,7 +426,7 @@ impl crate::write::DraftCore<'_> {
 
     pub(super) fn place_principal<E: WorthPrincipal>(
         &mut self,
-        principal: PrincipalId,
+        principal: EntityId,
         row: E,
     ) -> Result<EntityRef<E>, Error> {
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
@@ -509,7 +513,7 @@ impl crate::write::DraftCore<'_> {
         )
     }
 
-    pub(super) fn attach_blob<E: WorthEntity, F: crate::BlobSlot, const I: u16>(
+    pub(super) fn attach_blob<E: WorthEntity, F: worth_query_decl::BlobSlot, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, F, I>,

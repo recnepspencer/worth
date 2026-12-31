@@ -8,7 +8,8 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc, Barrier,
 };
-use worth_query_host::{Ability, Demanded, Error, Home, MemoBudget, RamDisk, RamMedia, MAIN};
+use worth_query_decl::Ability;
+use worth_query_host::{Demanded, Error, Home, MemoBudget, RamDisk, RamMedia, MAIN};
 
 #[test]
 fn reading_elections_saves_and_branch_lifetimes_match_the_model() {

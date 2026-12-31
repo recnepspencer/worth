@@ -5,7 +5,8 @@ use super::super::shop::{
 use super::{mirrored, unchecked, Plugin, Shopfront};
 use worth_devtools::{Error as Unchecked, QuarantineObservation};
 use worth_jobs::{Error, JobAuthority, PluginAdmission, PluginHost, PluginManifest, WorthJob};
-use worth_query_host::{Ability, BranchProtection, Grant, GrantTarget, Rights, Run, MAIN};
+use worth_query_decl::{Ability, BranchProtection, Rights};
+use worth_query_host::{Grant, GrantTarget, Run, MAIN};
 
 impl Shopfront {
     fn staged_lease(&self) -> Result<worth_jobs::SignedJobLease, Unchecked> {

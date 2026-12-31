@@ -7,11 +7,11 @@ use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, ChangedKey, EntityDecl, EntityRef, IndexProbe, RebacPolicy,
-    RuleChanges, RuleDecl, Scope, ScopeRows, Value, Violation, Watch, WorthAction,
+    RuleChanges, RuleDecl, Scope, ScopeKey, ScopeRows, Value, Violation, Watch, WorthAction,
     WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthManagedIndex, WorthRule,
     WorthSchema,
 };
-use worth_query_host::{Acted, CommitId, Error, Home, RamDisk, Run, ScopeKey, Session, StoreError};
+use worth_query_host::{Acted, CommitId, Error, Home, RamDisk, Run, Session, StoreError};
 
 use super::{config, OWNER};
 use crate::suite::fixture::{principal, refused_by, FailingReads};

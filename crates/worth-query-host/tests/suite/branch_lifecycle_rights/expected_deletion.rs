@@ -4,9 +4,10 @@
 
 use std::sync::Barrier;
 
+use worth_query_decl::{Ability, BranchProtection};
 use worth_query_host::{
-    Ability, BranchHead, BranchId, BranchProtection, Error, ExpectedSharingToken, GrantTarget,
-    Home, RamDisk, RamMedia, RefusalKind, Session, MAIN,
+    BranchHead, BranchId, Error, ExpectedSharingToken, GrantTarget, Home, RamDisk, RamMedia,
+    RefusalKind, Session, MAIN,
 };
 
 use super::super::fixture::{
@@ -208,7 +209,7 @@ fn a_hidden_branch_refuses_a_deletion_exactly_as_an_absent_one() {
     insert(&draft, "unseen").unwrap();
     let governance = home.governance();
     let id = governance.grant_id(b"bo@draft");
-    let delete_only = worth_query_host::Rights::of(&[Ability::Delete]);
+    let delete_only = worth_query_decl::Rights::of(&[Ability::Delete]);
     let narrowed = worth_query_host::Grant::allow(id, bo.principal(), delete_only, shared);
     governance.grant(&narrowed).unwrap();
     let hidden = delete(&bo, &seen).unwrap_err();

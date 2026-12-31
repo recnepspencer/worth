@@ -9,12 +9,12 @@ use worth_net::{
     ConnectionId, Error, ReportStatus, WorthFrame, WorthNetClient, WorthNetDaemon, WorthNetServer,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthObservedChannel,
-    WorthRelation, WorthSchema,
+    worth_program, Ability, BranchAuthorization, EntityId, RebacPolicy, Rights, ScopeKey,
+    Timestamp, WorthAction, WorthObservedChannel, WorthRelation, WorthSchema,
 };
 use worth_query_host::{
-    Ability, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, ObservedValue,
-    PrincipalId, RamDisk, RamMedia, Rights, Run, ScopeKey, Timestamp, MAIN,
+    CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, ObservedValue, RamDisk,
+    RamMedia, Run, MAIN,
 };
 
 #[derive(Debug, PartialEq, WorthObservedChannel)]
@@ -61,8 +61,8 @@ type Client = WorthNetClient<Cell>;
 struct World {
     home: Home<Cell>,
     clock: Arc<ManualClock>,
-    worker: PrincipalId,
-    planner: PrincipalId,
+    worker: EntityId,
+    planner: EntityId,
     server: Keys,
     client: Keys,
 }

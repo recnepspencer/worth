@@ -6,9 +6,8 @@
 //! effect was ever sent; one that may enter it is told the effect closed.
 
 use worth_authz::Error::MissingRight;
-use worth_query_host::{
-    Ability, Acted, BranchId, EntityId, Error, Grant, GrantTarget, Home, Run, Session, MAIN,
-};
+use worth_query_decl::{Ability, EntityId};
+use worth_query_host::{Acted, BranchId, Error, Grant, GrantTarget, Home, Run, Session, MAIN};
 
 use super::effect_standing_races::{spine, Finishes};
 use super::effects_and_schedules::{intent, ops, ticket, Edit, Notify, Ops};
@@ -156,7 +155,7 @@ fn deleting_the_origin_mid_attempt_reruns_and_refuses() {
     g.grant(&Grant::allow(
         g.grant_id(b"delete"),
         who,
-        worth_query_host::Rights::of(&[worth_query_host::Ability::Delete]),
+        worth_query_decl::Rights::of(&[worth_query_decl::Ability::Delete]),
         target,
     ))
     .unwrap();

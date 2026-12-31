@@ -348,7 +348,8 @@ fn a_probe_only_route_never_delegates_inline_sends_to_fallback() {
 
 #[test]
 fn a_blob_on_a_typed_route_uses_the_raw_driver() {
-    use worth_query_host::{BlobRef, EffectPayload};
+    use worth_query_decl::BlobRef;
+    use worth_query_host::EffectPayload;
     let time = clock();
     let disk = RamDisk::new();
     // Only a system transaction may commit a blob effect.

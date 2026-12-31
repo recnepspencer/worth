@@ -8,9 +8,9 @@ use worth_http::{
     ConnectionId, DescribableCodec, HttpLimits, JsonPage, QueryCodec, Reactor, WorthBin,
     WorthFrame, WorthHttpRouter, WorthHttpServer,
 };
+use worth_query_decl::{Ability, EntityId, Rights, ScopeKey};
 use worth_query_host::{
-    Ability, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, Pace, PrincipalId, RamDisk,
-    RamMedia, Rights, Run, ScopeKey, MAIN,
+    CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, Pace, RamDisk, RamMedia, Run, MAIN,
 };
 use worth_sso::*;
 
@@ -36,13 +36,13 @@ pub struct World {
     pub server: WorthHttpServer<Bank>,
     pub idp: Idp,
     home: Home<Bank>,
-    clerk: PrincipalId,
+    clerk: EntityId,
     account: EntityRef<Account>,
 }
 
 /// Registers the principal `key` in the bank home, able to read and
 /// write its rows; `n` names its grants.
-fn member(home: &Home<Bank>, key: &[u8], n: u8) -> Test<PrincipalId> {
+fn member(home: &Home<Bank>, key: &[u8], n: u8) -> Test<EntityId> {
     let g = home.governance();
     let who = g.register_principal(key)?;
     for (label, rights, target) in [

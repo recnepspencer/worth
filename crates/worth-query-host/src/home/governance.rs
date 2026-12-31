@@ -23,9 +23,6 @@ use worth_relational::{Sharing, Tx};
 use super::{Core, GovernanceTx};
 use crate::Error;
 
-/// A principal: the identity sessions act and read as.
-pub type PrincipalId = EntityId;
-
 /// Governance of one home.
 pub struct Governance<'h> {
     core: &'h std::sync::Arc<Core>,
@@ -48,7 +45,7 @@ impl<'h> Governance<'h> {
 
     /// The principal named `key` (a login, a service account), registered
     /// active. The same key always names the same principal.
-    pub fn register_principal(&self, key: &[u8]) -> Result<PrincipalId, Error> {
+    pub fn register_principal(&self, key: &[u8]) -> Result<EntityId, Error> {
         let principal = self.core.lowered.schema.principal_named(key);
         self.change(|tx| tx.set_principal(principal, true))?;
         Ok(principal)
@@ -58,7 +55,7 @@ impl<'h> Governance<'h> {
     /// never registered, `Suspended` once deactivated. Unlike
     /// [`Self::register_principal`] it changes nothing, so a deactivated
     /// principal stays deactivated.
-    pub fn find_principal(&self, key: &[u8]) -> Result<(PrincipalId, PrincipalStatus), Error> {
+    pub fn find_principal(&self, key: &[u8]) -> Result<(EntityId, PrincipalStatus), Error> {
         self.core.require_open()?;
         let principal = self.core.lowered.schema.principal_named(key);
         Ok((principal, self.core.rel.principal_status(principal)?))
@@ -66,7 +63,7 @@ impl<'h> Governance<'h> {
 
     /// `principal`'s standing as the home's rows hold it: `Unknown` for one
     /// never registered.
-    pub fn principal_status(&self, principal: PrincipalId) -> Result<PrincipalStatus, Error> {
+    pub fn principal_status(&self, principal: EntityId) -> Result<PrincipalStatus, Error> {
         self.core.require_open()?;
         Ok(self.core.rel.principal_status(principal)?)
     }
@@ -94,13 +91,13 @@ impl<'h> Governance<'h> {
 
     /// Deactivates `principal`: from the next decision on it holds no
     /// right, whatever its grants say.
-    pub fn deactivate_principal(&self, principal: PrincipalId) -> Result<(), Error> {
+    pub fn deactivate_principal(&self, principal: EntityId) -> Result<(), Error> {
         self.change(|tx| tx.set_principal(principal, false))
     }
 
     /// Permanently attest that two registered principals share authorship.
     /// This changes author separation only. No grants or standing transfer.
-    pub fn link_principals(&self, a: PrincipalId, b: PrincipalId) -> Result<(), Error> {
+    pub fn link_principals(&self, a: EntityId, b: EntityId) -> Result<(), Error> {
         self.change(|tx| tx.link_principals(a, b))
     }
 
@@ -122,11 +119,11 @@ impl<'h> Governance<'h> {
         self.change(|tx| tx.set_approval_group(branch, group, None))
     }
 
-    pub fn add_member(&self, member: PrincipalId, group: PrincipalId) -> Result<(), Error> {
+    pub fn add_member(&self, member: EntityId, group: EntityId) -> Result<(), Error> {
         self.change(|tx| tx.add_member(member, group))
     }
 
-    pub fn remove_member(&self, member: PrincipalId, group: PrincipalId) -> Result<(), Error> {
+    pub fn remove_member(&self, member: EntityId, group: EntityId) -> Result<(), Error> {
         self.change(|tx| tx.remove_member(member, group))
     }
 

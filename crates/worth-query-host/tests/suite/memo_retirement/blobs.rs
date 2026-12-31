@@ -14,7 +14,7 @@ pub(super) fn sheet(size: i64) -> Result<Sheet, Error> {
 
 pub(super) fn sheet_of(size: i64, bytes: usize) -> Result<Sheet, Error> {
     let bytes: Vec<u8> = size.to_le_bytes().into_iter().cycle().take(bytes).collect();
-    Ok(InlineBytes::try_new(bytes)?)
+    Ok(RawBytes::try_new(bytes)?)
 }
 
 pub(super) fn reclaim<P: worth_query_decl::WorthProgram>(home: &Home<P>) -> u64 {

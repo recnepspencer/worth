@@ -1,7 +1,8 @@
 //! Feature authority follows a replacement only where it was inherited.
 use super::plugin_world::{key, spec, SyncOrder, Test, World, ERP, SHIPPING};
 use worth_jobs::{Error, JobAuthority, PluginHost, PluginManifest};
-use worth_query_host::{Ability, Grant, GrantTarget, Rights, MAIN};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{Grant, GrantTarget, MAIN};
 
 #[test]
 fn existing_features_keep_only_the_replacements_manifest_rights() -> Test {

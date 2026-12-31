@@ -47,7 +47,8 @@ use worth_store::BlobStore;
 
 use crate::home::Pinned;
 use crate::home::{Core, DisclosureFingerprint, Fenced};
-use crate::{Error, Timestamp};
+use crate::Error;
+use worth_query_decl::Timestamp;
 
 /// One branch commit as one principal observes it. It never moves: commits
 /// after it are invisible to it, and it keeps the commit's pages alive

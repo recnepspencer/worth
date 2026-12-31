@@ -3,7 +3,8 @@
 use super::super::fixture::grant;
 use super::super::merge_review_rights::{desks, feature, file, Ticket};
 use super::*;
-use worth_query_host::{GateReadiness, ScopeKey};
+use worth_query_decl::ScopeKey;
+use worth_query_host::GateReadiness;
 
 #[test]
 fn private_rows_do_not_move_the_disclosed_landing_or_step_up_refusal() {

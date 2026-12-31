@@ -36,10 +36,10 @@ impl<P, W> Confined<'_, P, W> {
             inner.admit_fields(<A::Subject as WorthSubject>::Input::ROW_NAME, &[])?;
             let (id, group) = subject.subject()?;
             let pinned = inner.snapshot.pinned()?;
-            let (table, aspect) = pinned.core.lowered.produced(Pr::NAME)?;
+            let (table, aspect) = pinned.core.lowered.produced(Pr::PRODUCER.name())?;
             if group.is_some() {
-                if !inner.reads.outputs.contains(&Pr::NAME) {
-                    return Err(inner.outside(Pr::NAME));
+                if !inner.reads.outputs.contains(&Pr::PRODUCER.name()) {
+                    return Err(inner.outside(Pr::PRODUCER.name()));
                 }
                 inner.observe_row(
                     id,
@@ -53,7 +53,7 @@ impl<P, W> Confined<'_, P, W> {
                     inner.call.evidence.borrow_mut().observe(
                         pinned,
                         worth_relational::RecordedRead::Output {
-                            producer: Pr::NAME,
+                            producer: Pr::PRODUCER.name(),
                             row,
                             aspect,
                         },

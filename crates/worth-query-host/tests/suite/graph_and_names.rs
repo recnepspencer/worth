@@ -3,7 +3,8 @@
 
 mod resolution_failures;
 
-use worth_query_host::{Acted, EdgeDirection, NameSelection, ResolvedName, Run, WalkLimit};
+use worth_query_decl::EdgeDirection;
+use worth_query_host::{Acted, NameSelection, ResolvedName, Run, WalkLimit};
 
 use super::fixture::{editor_home, entrant, part, text, Attached, Edit, Holds, Mount};
 

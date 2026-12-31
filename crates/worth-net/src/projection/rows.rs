@@ -5,7 +5,8 @@ use std::{
     sync::{Arc, Mutex, Weak},
 };
 use worth_http::Error;
-use worth_query_host::{DisclosedEntity, EntityId};
+use worth_query_decl::EntityId;
+use worth_query_host::DisclosedEntity;
 
 type Rows<E> = BTreeMap<EntityId, Weak<DisclosedEntity<E>>>;
 pub(super) type Pool<E> = Arc<Mutex<Rows<E>>>;

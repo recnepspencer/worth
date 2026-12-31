@@ -4,18 +4,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_jobs::{
-    dispatch, AdmissionMode, AppendWebhook, Error, ExternalCursor, ExternalVersion, InboxDelivery,
+    AdmissionMode, AppendWebhook, Error, ExternalCursor, ExternalVersion, InboxDelivery,
     InboxStatus, JobAuthority, JobDispatch, JobHost, JobOptions, JobRun, JobStatus,
     OutOfOrderPolicy, StagingPolicy, WebhookAdmission, WebhookConfig, WebhookInbox, WebhookReply,
     WorthJob, WorthWebhook, WorthWebhookIngress,
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, EvidenceRef, PurposeId,
-    RebacPolicy, WorthAction, WorthBinaryValue, WorthProducer, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, EvidenceRef, PurposeId,
+    RebacPolicy, Rights, Timestamp, WorthAction, WorthBinaryValue, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Confined, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock,
-    RamDisk, RamMedia, Rights, Run, Timestamp, MAIN,
+    Confined, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
+    RamMedia, Run, MAIN,
 };
 
 use super::signing_key;
@@ -207,7 +207,7 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
     let job = req
         .try_act::<RequestJob, _, Error>(Run::Fresh, entry.id(), None, |d| {
             let asked = d.ask::<Verdict>(entry)?;
-            dispatch::<StagedJob>(d, &asked, options)
+            jobs.dispatch::<StagedJob>(d, &asked, options)
         })?
         .executed()?
         .0;

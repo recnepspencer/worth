@@ -4,12 +4,10 @@ use super::super::super::{
     fixture::{config_at, grant, principal, text, Folder, EDITOR, VIEWER},
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction,
-    WorthMultikeyIndex, WorthRelation, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, ScopeKey,
+    WorthAction, WorthMultikeyIndex, WorthRelation, WorthSchema,
 };
-use worth_query_host::{
-    Ability, Acted, Grant, GrantTarget, Home, RamDisk, RamMedia, Rights, Run, ScopeKey,
-};
+use worth_query_host::{Acted, Grant, GrantTarget, Home, RamDisk, RamMedia, Run};
 
 #[derive(WorthSchema)]
 #[worth(entity = "search.doc")]

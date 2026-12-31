@@ -11,9 +11,10 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use worth_query_decl::{Ability, Rights, ScopeKey, Timestamp};
 use worth_query_host::{
-    Ability, Acted, BreakGlassReason, BreakGlassRequest, Clock, Error, Folded, GrantTarget, Live,
-    Pace, PinnedSnapshot, RamDisk, RamMedia, Rights, Run, ScopeKey, Timestamp, MAIN,
+    Acted, BreakGlassReason, BreakGlassRequest, Clock, Error, Folded, GrantTarget, Live, Pace,
+    PinnedSnapshot, RamDisk, RamMedia, Run, MAIN,
 };
 use worth_value::MonotonicInstant;
 

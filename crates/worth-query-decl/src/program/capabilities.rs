@@ -153,12 +153,31 @@ impl<C: HasRead<ReadSlot<E, 17>>, E> Targets<E> for C {}
 pub trait Departures<E>: HasRead<ReadSlot<E, 18>> {}
 impl<C: HasRead<ReadSlot<E, 18>>, E> Departures<E> for C {}
 
+/// A pair detail borrows just the field positions of its named read set.
+/// In ordinary scopes the same set also authorizes presence checks.
+pub struct WitnessFields<S>(PhantomData<S>);
+
+impl<S: WorthReadSet> WorthReadSet for WitnessFields<S> {
+    type Permissions = S::Permissions;
+    const FIELDS: &'static [crate::FieldId] = S::FIELDS;
+    const READS: &'static [Read] = S::READS;
+}
+
+impl<S, E, const F: u16> ReadAt<ReadSlot<E, 0, F>> for WitnessFields<S>
+where
+    S: ReadAt<ReadSlot<E, 0, F>>,
+{
+    type At = S::At;
+}
+
 impl WorthReadSet for () {
     type Permissions = ();
     const READS: &'static [Read] = &[];
 }
 
-#[diagnostic::on_unimplemented(message = "declare reads({E}::FIELD) on {Self} for presence")]
+#[diagnostic::on_unimplemented(
+    message = "{Self} cannot check presence. Only ordinary reads({E}::FIELD) grant exists"
+)]
 // v2-guard: law-trait
 pub trait ReadsPresence<E>: HasRead<ReadSlot<E, 19>> {}
 impl<C: HasRead<ReadSlot<E, 19>>, E> ReadsPresence<E> for C {}
@@ -192,12 +211,12 @@ pub trait __UsedQuestion {
 }
 
 impl<T: WorthRecipe> __UsedQuestion for __Used<T> {
-    const READ: Read = Read::Asks(T::NAME);
+    const READ: Read = Read::Asks(crate::ProducerRef::of::<T>());
 }
 
 impl<T: SettledProducer> __Used<T> {
     pub const READ: Read = Read::Uses(
-        T::NAME,
+        crate::ProducerRef::of::<T>(),
         <<T::Subject as WorthSubject>::Input as WorthRow>::ROW_NAME,
     );
 }

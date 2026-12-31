@@ -108,7 +108,7 @@ fn configured(disk: &RamDisk, config: HomeConfig) -> Home<Qms> {
 
 fn revision<'read>(
     reads: &worth_query_host::Confined<'read, Qms, RevisionOf>,
-    id: worth_query_host::EntityId,
+    id: worth_query_decl::EntityId,
 ) -> Result<worth_query_host::CaseOutput<'read, Revision>, Error> {
     let value = if let Ok(eco) = EntityRef::<Eco>::new(id) {
         reads.field(eco, Eco::REVISION)?
@@ -168,7 +168,7 @@ impl Review {
         self.qa[index]
             .branches()
             .approve(self.plan.proposal())
-            .map(|vote| vote.outcome)
+            .map(|vote| vote.outcome())
             .unwrap();
     }
 
@@ -212,7 +212,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
         .author
         .branches()
         .approve(r.plan.proposal())
-        .map(|vote| vote.outcome)
+        .map(|vote| vote.outcome())
         .is_err());
     grant(
         &r.home,
@@ -224,7 +224,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
         r.author
             .branches()
             .approve(r.plan.proposal())
-            .map(|vote| vote.outcome)
+            .map(|vote| vote.outcome())
             .unwrap(),
         ApprovalOutcome::Discarded(ApprovalDiscard::AuthorCannotApprove)
     );
@@ -232,7 +232,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
         r.qa[0]
             .branches()
             .approve(r.plan.proposal())
-            .map(|vote| vote.outcome)
+            .map(|vote| vote.outcome())
             .unwrap(),
         ApprovalOutcome::Counted
     );
@@ -240,7 +240,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
         r.qa[0]
             .branches()
             .approve(r.plan.proposal())
-            .map(|vote| vote.outcome)
+            .map(|vote| vote.outcome())
             .unwrap(),
         ApprovalOutcome::AlreadyCounted
     );
@@ -309,7 +309,7 @@ fn a_changed_payload_or_stored_field_refuses_before_running_writes() {
         r.qa[2]
             .branches()
             .approve(r.plan.proposal())
-            .map(|vote| vote.outcome)
+            .map(|vote| vote.outcome())
             .unwrap_err()
             .kind(),
         RefusalKind::StalePlan

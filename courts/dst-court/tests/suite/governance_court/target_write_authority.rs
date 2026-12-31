@@ -11,8 +11,8 @@
 use std::sync::Arc;
 
 use dst_court::{Matrix, Rng, Trace};
-use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, Acted, Error, GrantTarget, Home, RamDisk, Run, MAIN};
+use worth_query_decl::{Ability, EntityRef};
+use worth_query_host::{Acted, Error, GrantTarget, Home, RamDisk, Run, MAIN};
 
 use super::super::governed_home::{
     self, administer, administrator, allow, enter, Edit, FiledIn, Folder, Gov, Item, SetClock,
@@ -174,7 +174,7 @@ fn merger(
     home: &Home<Gov>,
     granted: Granted,
     (item, folder): (EntityRef<Item>, EntityRef<Folder>),
-) -> worth_query_host::EntityId {
+) -> worth_query_decl::EntityId {
     let merger = governed_home::register(home, "merger");
     enter(home, merger, MAIN);
     let rows = [Ability::Read, Ability::Write];

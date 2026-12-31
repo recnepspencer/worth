@@ -9,9 +9,9 @@ use std::sync::Arc;
 use worth_exec::Work;
 use worth_query_decl::{SharedDecl, WorthShared};
 use worth_relational::ProducerDefect;
-use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes};
 
-type Evaluate = dyn Fn(&[u8], &Work) -> Engine<InlineBytes> + Send + Sync;
+type Evaluate = dyn Fn(&[u8], &Work) -> Engine<RawBytes> + Send + Sync;
 pub(super) type Evaluations = BTreeMap<&'static str, (SharedDecl, Arc<Evaluate>)>;
 
 impl ProducerRegistry {
@@ -29,7 +29,7 @@ impl ProducerRegistry {
                     let input = decode_admitted::<Q>(input, DecodeBudget::STORED).map_err(codec)?;
                     let output = run(&input, work).map_err(|stop| stop.0)?;
                     let column = encode_column(&output).map_err(codec)?;
-                    Ok(InlineBytes::try_new(column.into_vec()).map_err(codec)?)
+                    Ok(RawBytes::try_new(column.into_vec()).map_err(codec)?)
                 },
             )
         };
@@ -75,7 +75,7 @@ impl super::Evaluation<'_, '_, '_> {
         key.extend_from_slice(name.as_bytes());
         key.extend_from_slice(&decl.version.to_le_bytes());
         key.extend_from_slice(column.as_bytes());
-        let key = InlineBytes::try_new(key).map_err(codec)?;
+        let key = RawBytes::try_new(key).map_err(codec)?;
         let answer = self
             .reads
             .borrow_mut()

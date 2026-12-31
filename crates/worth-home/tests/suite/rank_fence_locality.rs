@@ -7,7 +7,7 @@ use worth_relational::{
     AspectDecl, ConflictReason, DerivedDecl, DerivedOutput, Error, RelationDecl, Schema, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
-use worth_value::{GraphLaw, InlineBytes, Value};
+use worth_value::{GraphLaw, RawBytes, Value};
 
 use super::fixture::{clock, config};
 
@@ -72,7 +72,7 @@ fn inherited_rank_earlier_fence_conflicts_when_emitted_root_moves_across_gap() {
                     .map_or_else(|| vec![Value::Bool(false)], |v| v.to_vec());
                 reads.emit(
                     EMITTED,
-                    InlineBytes::default(),
+                    RawBytes::default(),
                     vec![(EMIT_OWNER, owner.to_vec()), (EMIT_WATCH, watch)],
                 )?;
                 Ok(DerivedOutput::Absent)

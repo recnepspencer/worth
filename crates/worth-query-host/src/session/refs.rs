@@ -1,12 +1,12 @@
 //! One publication on the branch captured when the builder opens.
 use super::{Approval, SessionBranches};
-use crate::{
-    Ability, ApprovalDigest, BranchId, BranchProtection, CommitId, Error, MergeReview, Receipt,
-    RefOrigin, Sharing, Stamp,
-};
+use crate::{ApprovalDigest, BranchId, CommitId, Error, MergeReview, Receipt, Sharing, Stamp};
 use worth_exec::Work;
 use worth_id::BranchMergePair;
-use worth_query_decl::{Declares, Entity, EntityRef, Permanent, Record, WorthEntity, WorthRecord};
+use worth_query_decl::{
+    Ability, BranchProtection, Declares, Entity, EntityRef, Permanent, Record, RefOrigin,
+    WorthEntity, WorthRecord,
+};
 
 /// A session-bound ref publication. Preview the exact edits before
 /// [`Self::plan_signed_merge`]. Only publication can move the target,
@@ -77,7 +77,7 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
         mut self,
         home: &crate::Home<P>,
         question: crate::EffectQuestion,
-        row: crate::EntityId,
+        row: worth_query_decl::EntityId,
     ) -> Result<Self, Error> {
         if self.target_in(home) != Some(question.origin) {
             return Err(Error::ForeignView);
@@ -93,7 +93,7 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
     pub fn with_governance_record<R: WorthRecord<Expiry = Permanent>>(
         mut self,
         home: &crate::Home<P>,
-        key: &[crate::Value],
+        key: &[worth_query_decl::Value],
         update: impl Fn(Option<R>, CommitId) -> Result<Option<R>, Error> + Send + Sync + 'static,
     ) -> Result<Self, Error>
     where
@@ -198,7 +198,7 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
     pub(super) fn evaluate(
         &self,
         review: &MergeReview<P>,
-        lander: crate::EntityId,
+        lander: worth_query_decl::EntityId,
     ) -> Result<MergeReview<P>, Error> {
         let source = review.source()?;
         self.door.require_review(self.target, source)?;
@@ -307,7 +307,7 @@ impl<P: worth_query_decl::WorthProgram> crate::Home<P> {
         &self,
         session: &crate::Session<P>,
         branch: BranchId,
-        key: &[crate::Value],
+        key: &[worth_query_decl::Value],
         update: impl Fn(Option<R>) -> Result<Option<R>, Error> + Send + Sync + 'static,
     ) -> Result<Receipt, Error>
     where
@@ -339,7 +339,7 @@ impl crate::home::Core {
         self: &std::sync::Arc<Self>,
         session: &crate::session::SessionCore,
         branch: BranchId,
-        key: &[crate::Value],
+        key: &[worth_query_decl::Value],
         update: impl Fn(Option<R>) -> Result<Option<R>, Error> + Send + Sync + 'static,
     ) -> Result<Receipt, Error> {
         if !std::sync::Arc::ptr_eq(self, &session.core) {

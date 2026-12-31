@@ -6,10 +6,8 @@ use std::fmt::{self, Display};
 use std::time::Duration;
 
 use dst_court::Rng;
-use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Acted, BranchId, BranchProtection, Error, Grant, GrantTarget, Rights, Run, Timestamp, MAIN,
-};
+use worth_query_decl::{BranchProtection, EntityRef, Rights, Timestamp};
+use worth_query_host::{Acted, BranchId, Error, Grant, GrantTarget, Run, MAIN};
 
 use super::hidden::shared_tip;
 use super::keyed::{self, KeyRun};
@@ -218,7 +216,7 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
     let governance = world.home.governance();
     let (ids, editor) = (world.ids, &world.editor);
     let folder = |index: usize| ids.folders[index];
-    let read = Rights::of(&[worth_query_host::Ability::Read]);
+    let read = Rights::of(&[worth_query_decl::Ability::Read]);
     let now = |world: &World| worth_query_host::Clock::wall(&*world.clock).expect("a wall clock");
     match *op {
         Op::Insert {

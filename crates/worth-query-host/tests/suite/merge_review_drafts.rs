@@ -3,10 +3,10 @@ mod decisions;
 mod landing;
 mod references;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::{
-    Ability, Acted, BranchId, Grant, GrantTarget, Home, RamDisk, RamMedia, RefusalKind, Rights,
-    Run, Session, Side, MAIN,
+    Acted, BranchId, Grant, GrantTarget, Home, RamDisk, RamMedia, RefusalKind, Run, Session, Side,
+    MAIN,
 };
 
 use super::fixture::{config, grant, open_on, part, principal, Cad, Edit, Part, OWNER, SCOPE};
@@ -200,7 +200,7 @@ fn a_newly_hidden_field_resumes_like_no_choice_in_either_world() {
         let actor = home.session(who).unwrap();
         assert_eq!(
             actor.pin().unwrap().view(bolt).unwrap().cost,
-            worth_query_host::Disclosed::Withheld
+            worth_query_decl::Disclosed::Withheld
         );
         assert!(actor
             .branches()

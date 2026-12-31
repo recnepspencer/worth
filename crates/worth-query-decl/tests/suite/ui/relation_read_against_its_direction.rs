@@ -23,7 +23,7 @@ pub struct Upstream;
 impl WorthInvariant for Upstream {
     const NAME: &'static str = "plan.upstream";
     type Entity = Task;
-    const FOLLOWS: &'static [Follow<Task>] = &[Follow::targets::<PartOf>()];
+    const FOLLOWS: &'static [Follow<Task>] = &[worth_query_decl::FollowPath::targets::<PartOf>().follow()];
 
     fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
         Scope::row(changed.entity())
@@ -31,7 +31,7 @@ impl WorthInvariant for Upstream {
 
     fn check(_: &Scope<Task>, tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
         for task in tasks.iter() {
-            task.sources::<PartOf>()?;
+            task.reached(worth_query_decl::FollowPath::sources::<PartOf>())?;
         }
         Ok(())
     }

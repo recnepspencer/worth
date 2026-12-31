@@ -353,7 +353,7 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
         })
         .produce::<BookExposure>(|r, book| {
             let desk = r.field(book, Book::DESK)?;
-            let probe = worth_query_host::IndexProbe::overlapping(r.field(book, Book::WATCH)?)
+            let probe = worth_query_decl::IndexProbe::overlapping(r.field(book, Book::WATCH)?)
                 .map_err(|_| RiskRefusal::Invalid)?;
             let (nav, gross) = r.with_work(|reads, work| {
                 let nav = reads

@@ -7,17 +7,17 @@ use std::{
     time::Duration,
 };
 use worth_jobs::{
-    dispatch, AdmissionMode, Error, FamilyLimits, JobAuthority, JobHost, JobLeaseToken, JobLimits,
+    AdmissionMode, Error, FamilyLimits, JobAuthority, JobHost, JobLeaseToken, JobLimits,
     JobOptions, JobStatus, Parts, ReadPin, WorthJob,
 };
 use worth_query_decl::{
-    BlobField, EntityRef, EvidenceRef, FamilyAnswer, PartLayout, ProducerRefusal, WorthProducer,
-    WorthQuery, WorthSchema,
+    BlobField, EntityRef, EvidenceRef, FamilyAnswer, PartLayout, ProducerRefusal, PurposeId,
+    Timestamp, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
     AnswerRejection, ArchivePlan, BackupArchive, BackupRequest, Confined, CursorKey, HomeConfig,
-    HomeId, ManualClock, PinnedSnapshot, PurposeId, RamDisk, RamMedia, ReclaimLimits,
-    RecoveryLimits, Run, Standing, Timestamp,
+    HomeId, ManualClock, PinnedSnapshot, RamDisk, RamMedia, ReclaimLimits, RecoveryLimits, Run,
+    Standing,
 };
 use worth_store::{FaultEffect, FaultPlan, StoreConfig};
 
@@ -169,7 +169,7 @@ impl Case {
         session
             .try_act::<Request, _, Error>(Run::Fresh, model.id(), None, |d| {
                 let asked = d.ask::<Mesh>(model)?;
-                dispatch::<Solve>(d, &asked, options)
+                self.jobs.dispatch::<Solve>(d, &asked, options)
             })?
             .executed()?;
         let (send, recv) = mpsc::channel();

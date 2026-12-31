@@ -2,9 +2,8 @@
 //! their ability; compute jobs meter and cancel; keyed runs commit
 //! once; commit diffs name the rows that changed.
 
-use worth_query_host::{
-    Ability, Acted, ChangeKind, Error, Grant, GrantTarget, Rights, Run, RunKey, Stop, MAIN,
-};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{Acted, ChangeKind, Error, Grant, GrantTarget, Run, RunKey, Stop, MAIN};
 
 use super::fixture::{config, editor_home, part, principal, ram_home, Edit, Part, EDITOR, SCOPE};
 

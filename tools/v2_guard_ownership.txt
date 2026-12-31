@@ -177,7 +177,6 @@ crates/worth-query-decl/src/decl/action.rs decl::action::ActionDecl::effect Effe
 crates/worth-query-decl/src/decl/action.rs decl::action::ActionDecl::external_effect EffectPosture
 crates/worth-query-decl/src/decl/action.rs decl::action::ActionDecl::new EffectPosture
 crates/worth-query-decl/src/decl/action.rs decl::action::EffectPosture EffectPosture
-crates/worth-query-decl/src/decl/action.rs reference EffectPosture
 crates/worth-query-decl/src/decl/mod.rs reference EffectPosture
 crates/worth-query-decl/src/lib.rs reference EffectPosture
 crates/worth-query-host/src/config/mod.rs config::HomeConfig::effect_retry EffectRetry

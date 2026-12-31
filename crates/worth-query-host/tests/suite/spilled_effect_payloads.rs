@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use worth_query_host::{
     Acted, ArchivePlan, BackupArchive, BackupRequest, CursorKey, Dispatch, DriverOutcome,
     EffectDriver, EffectIntent, EffectPayload, EffectState, Home, HomeConfig, HomeEffectLedger,
-    HomeId, InlineBytes, ManualClock, Probe, RamDisk, RamMedia, ReclaimLimits, ReconcileOutcome,
+    HomeId, ManualClock, Probe, RamDisk, RamMedia, RawBytes, ReclaimLimits, ReconcileOutcome,
     RecoveryLimits, Run,
 };
 
@@ -18,9 +18,9 @@ use super::effects_and_schedules::{enroll, ticket, Notify, Ops};
 use super::fixture::{clock, HOME};
 
 /// Long enough to spill, and patterned so a shifted read would show.
-fn payload() -> InlineBytes {
+fn payload() -> RawBytes {
     let bytes = (0..40_000u32).map(|i| (i % 251) as u8).collect::<Vec<_>>();
-    InlineBytes::try_new(bytes).unwrap()
+    RawBytes::try_new(bytes).unwrap()
 }
 
 fn long_intent() -> EffectIntent {

@@ -5,10 +5,8 @@
 //! from a row that never existed. Storage and digest refusals reach a
 //! front-door `Result` through `?` with their owners' rows.
 
-use worth_query_host::{
-    Acted, ApprovalDigest, BranchProtection, Error, FsMedia, RefusalKind, Run, ScopeKey, Session,
-    MAIN,
-};
+use worth_query_decl::{BranchProtection, ScopeKey};
+use worth_query_host::{Acted, ApprovalDigest, Error, FsMedia, RefusalKind, Run, Session, MAIN};
 
 use super::fixture::{
     editor_home, part, principal, ram_home, Attached, Cad, Edit, Part, OWNER, VIEWER,

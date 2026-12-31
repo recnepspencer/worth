@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use worth_query_decl::{Counter, EntityRef, WorthQuery};
-use worth_query_host::{EntityId, Frame, GroupDelta, Live, Pace, RowDelta, Session};
+use worth_query_decl::{Counter, EntityId, EntityRef, WorthQuery};
+use worth_query_host::{Frame, GroupDelta, Live, Pace, RowDelta, Session};
 
 use super::super::fixture::{text, SCOPE};
 use super::{
@@ -259,7 +259,8 @@ fn production_group_frames_exactly_as_the_fold_model_proves() {
 #[test]
 fn scope_moves_wake_only_disclosed_footprints_and_deliver_enter_and_leave() {
     use super::super::fixture::{entrant, grant, principal, EDITOR, VIEWER};
-    use worth_query_host::{GrantTarget, ScopeKey};
+    use worth_query_decl::ScopeKey;
+    use worth_query_host::GrantTarget;
     for dest in [
         ScopeKey::__from_raw_storage(u64::MAX - 64),
         super::BRANCH_OFFICE,

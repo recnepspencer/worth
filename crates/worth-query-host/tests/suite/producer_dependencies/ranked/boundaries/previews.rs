@@ -1,9 +1,9 @@
 //! Two individually valid branches move distinct entries to one position.
 use super::super::{config, entry, principal, Account, Entry, Link, Write};
 use crate::suite::fixture::{grant, OWNER};
-use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthProducer};
+use worth_query_decl::{worth_program, Ability, BranchAuthorization, RebacPolicy, WorthProducer};
 use worth_query_host::{
-    Ability, Acted, Error, GrantTarget, Home, MergeReview, RamDisk, RamMedia, Run, MAIN,
+    Acted, Error, GrantTarget, Home, MergeReview, RamDisk, RamMedia, Run, MAIN,
 };
 
 #[derive(WorthProducer)]

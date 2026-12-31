@@ -136,7 +136,7 @@ fn seed_909_checks_each_prefix_across_restart() {
 
 fn image() -> (
     RamDisk,
-    worth_query_host::EntityId,
+    worth_query_decl::EntityId,
     EntityRef<Part>,
     CommitId,
     CommitId,

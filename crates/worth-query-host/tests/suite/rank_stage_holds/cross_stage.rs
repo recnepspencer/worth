@@ -8,8 +8,10 @@ mod ranked_targets;
 use super::*;
 use crate::suite::fixture::{principal, OWNER};
 use std::sync::OnceLock;
-use worth_query_decl::{Action, NoRefusal, Producer, Relation, WorthManagedIndex, WorthProgram};
-use worth_query_host::{Acted, HomeBuilder, IndexProbe, ProducerStop, Run, Value};
+use worth_query_decl::{
+    Action, IndexProbe, NoRefusal, Producer, Relation, Value, WorthManagedIndex, WorthProgram,
+};
+use worth_query_host::{Acted, HomeBuilder, ProducerStop, Run};
 
 #[derive(WorthSchema)]
 #[worth(relation = "rigging.note", from = Frame, to = Stud, on_delete = detach)]
@@ -38,7 +40,7 @@ pub struct Fasten {}
 
 const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
     count: std::num::NonZeroU8::MIN,
-    ability: worth_query_host::Ability::Approve,
+    ability: worth_query_decl::Ability::Approve,
     distinct_from_authors: true,
 };
 

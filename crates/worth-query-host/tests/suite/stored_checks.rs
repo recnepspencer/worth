@@ -229,7 +229,7 @@ fn a_check_of_a_group_answers_for_that_group_alone() {
     .unwrap();
     let lot = |session: &Session<Stockroom>, room, lot| {
         let pin = session.pin().unwrap();
-        pin.check::<CheckLot>(&ByLot::of(room, (lot,)))
+        pin.check::<CheckLot>(&worth_query_decl::GroupRef::<ByLot>::new(room, (lot,)))
     };
     assert_eq!(lot(&keeper, bay, 1).unwrap(), CheckVerdict::Pass);
     assert_eq!(lot(&keeper, bay, 2).unwrap(), CheckVerdict::Fail);
@@ -241,7 +241,9 @@ fn a_check_of_a_group_answers_for_that_group_alone() {
             keeper.principal(),
             None,
             |d| d.set(last, Carton::UNITS, 10),
-            |(), preview| preview.check::<CheckLot>(&ByLot::of(bay, (2,))),
+            |(), preview| {
+                preview.check::<CheckLot>(&worth_query_decl::GroupRef::<ByLot>::new(bay, (2,)))
+            },
         )
         .unwrap();
     assert_eq!(filled, CheckVerdict::Pass);
@@ -312,7 +314,7 @@ mod managed_outputs {
             .produce::<CheckCost>(|r, room| Ok(Verdict::Proved(r.field(room, Room::COST_CENTS)?)))
             .produce::<Ready>(|r, bundle| {
                 let size = r.output::<Size>(&bundle)?.unwrap();
-                let lot = ByLot::of(bundle.owner(), (1,));
+                let lot = worth_query_decl::GroupRef::<ByLot>::new(bundle.owner(), (1,));
                 Ok(
                     if matches!(r.output::<CheckLot>(&lot)?, Some(Verdict::Proved(_))) {
                         size
@@ -327,7 +329,7 @@ mod managed_outputs {
                     return Ok((0, (false, false)));
                 };
                 let size = r.produced::<Size, _>(&bundle)?.unwrap();
-                let lot = ByLot::of(bundle.owner(), (1,));
+                let lot = worth_query_decl::GroupRef::<ByLot>::new(bundle.owner(), (1,));
                 let proved = matches!(r.produced::<CheckLot, _>(&lot)?, Some(Verdict::Proved(_)));
                 assert_eq!(proved, r.check::<CheckLot>(&lot)? == CheckVerdict::Pass);
                 Ok((

@@ -1,7 +1,8 @@
 //! The governance commit fences a generation before any identity work.
 //! A durable Installing record is the retry point between the two homes.
 //! No generation ever uses another's principal, workload or grants.
-use worth_query_host::{EntityId, GovernanceTx, Grant, GrantTarget, Home, Rights};
+use worth_query_decl::{EntityId, Rights};
+use worth_query_host::{GovernanceTx, Grant, GrantTarget, Home};
 use worth_sso::{HybridSigningKey, HybridVerifyingKey, IdentityHome};
 
 use super::provision::{grants_of, names, register, retire, Names};

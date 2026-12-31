@@ -8,8 +8,8 @@ use worth_query_decl::EntityRef;
 use worth_query_host::PinnedSnapshot;
 
 use super::{
-    create, fs, in_directory, open, reader, Acted, Doc, Docs, Drive, DriveEdit, ExistingOnly, Home,
-    Path, PrincipalId, Run, HOME,
+    create, fs, in_directory, open, reader, Acted, Doc, Docs, Drive, DriveEdit, EntityId,
+    ExistingOnly, Home, Path, Run, HOME,
 };
 
 const ROLE: &str = "WORTH_SHARED_DRIVE_ROLE";
@@ -18,7 +18,7 @@ const DIR: &str = "WORTH_SHARED_DRIVE_DIR";
 const DOCS: i64 = 300;
 const COMMITS: i64 = 40;
 
-fn owner(home: &Home<Drive>) -> PrincipalId {
+fn owner(home: &Home<Drive>) -> EntityId {
     home.governance().find_principal(b"owner").unwrap().0
 }
 

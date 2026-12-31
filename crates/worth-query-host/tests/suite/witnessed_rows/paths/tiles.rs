@@ -5,7 +5,8 @@ use super::*;
 use crate::suite::fixture::{grant, OWNER};
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::sync::Mutex;
-use worth_query_host::{Ability, EntityId, GrantTarget, Session};
+use worth_query_decl::{Ability, EntityId};
+use worth_query_host::{GrantTarget, Session};
 
 /// One tile of a root.
 #[derive(Clone, WorthBinaryValue)]

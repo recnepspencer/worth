@@ -22,7 +22,12 @@ fn config(clock: &Arc<ManualClock>) -> HomeConfig {
 }
 
 fn reader(path: &Path, clock: &Arc<ManualClock>) -> Test<IsolatedIdentityHome> {
-    let snapshot = Home::open_read_only(path, config(clock))?;
+    let snapshot = Home::directory(
+        path,
+        worth_query_host::DirectoryMode::ExistingOnly,
+        config(clock),
+    )
+    .open_read_only()?;
     Ok(IsolatedIdentityHome::new(snapshot))
 }
 

@@ -22,8 +22,6 @@ pub struct SettledWork {
     pub early_cutoffs: u64,
     pub undecided: u64,
 }
-pub type PathStats = SettledWork;
-pub type PairStats = SettledWork;
 
 #[derive(Default)]
 pub(crate) struct WorkMeter {

@@ -5,7 +5,8 @@
 //! frames they see as if that frame had not changed.
 use super::*;
 use crate::suite::fixture::VIEWER;
-use worth_query_host::{Acted, Grant, GrantTarget, Rights, Run, MAIN};
+use worth_query_decl::Rights;
+use worth_query_host::{Acted, Grant, GrantTarget, Run, MAIN};
 
 /// Frame 0 holds members 0 and 1, frame 1 members 2 to 4. Member 0 raises
 /// peg `p`, whose name member 1's layout resolves.

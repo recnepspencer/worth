@@ -150,7 +150,8 @@ pub struct Worker {
 
 #[test]
 fn a_part_is_disclosed_only_to_a_reader_of_everything_the_question_read() -> Test {
-    use worth_query_host::{Ability, Grant, GrantTarget, Rights};
+    use worth_query_decl::{Ability, Rights};
+    use worth_query_host::{Grant, GrantTarget};
     let s = Staging::new()?;
     let lease = one_tile(&s)?;
     let jobs = &s.w.jobs;

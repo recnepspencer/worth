@@ -3,8 +3,8 @@
 //! principal and purpose see and writes only through the program's
 //! declared actions. It hands out no home, governance, storage, branch or
 //! session handle, so plugin code reaches nothing around those two doors.
-use worth_query_decl::{Action, Declares, WorthAction};
-use worth_query_host::{Draft, PinnedSnapshot, PrincipalId, PurposeId, Run, Session};
+use worth_query_decl::{Action, Declares, EntityId, PurposeId, WorthAction};
+use worth_query_host::{Draft, PinnedSnapshot, Run, Session};
 
 use crate::Error;
 
@@ -20,7 +20,7 @@ impl<P> PluginSession<P> {
         Self { session }
     }
 
-    pub fn principal(&self) -> PrincipalId {
+    pub fn principal(&self) -> EntityId {
         self.session.principal()
     }
 

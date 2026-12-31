@@ -5,7 +5,7 @@
 use super::{federation::*, fixture::*, front_door::*, workloads::*};
 use std::time::Duration;
 use worth_http::HttpAuthenticator;
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 use worth_sso::*;
 
 const ENDPOINT: &str = "https://idp.example.com/oauth/token";

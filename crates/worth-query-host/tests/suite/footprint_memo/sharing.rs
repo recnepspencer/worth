@@ -258,7 +258,8 @@ fn revoked_during_a_run_neither_publishes_nor_shares_the_old_answer() {
 
 #[test]
 fn a_temporary_grant_never_shares_or_saves_a_transient_read() {
-    use worth_query_host::{Ability, Grant, GrantTarget, Rights};
+    use worth_query_decl::{Ability, Rights};
+    use worth_query_host::{Grant, GrantTarget};
 
     let interlude = Interlude::default();
     let (hold, first_run) = (interlude.clone(), AtomicBool::new(true));

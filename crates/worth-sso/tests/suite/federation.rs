@@ -7,7 +7,7 @@ use super::{fixture::*, front_door::*, workloads::*};
 use bank_program::Bank;
 use std::time::Duration;
 use worth_http::Reactor;
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 use worth_sso::*;
 
 pub const STALE: Duration = Duration::from_secs(20);

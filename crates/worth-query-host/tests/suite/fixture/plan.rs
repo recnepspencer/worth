@@ -5,10 +5,10 @@
 //! the rule that does.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, ChangedKey, Follow, RebacPolicy, Scope,
-    ScopeRows, Violation, WorthAction, WorthInvariant, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, ChangedKey, EntityId, Follow,
+    RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthInvariant, WorthSchema,
 };
-use worth_query_host::{Ability, Acted, EntityId, Error, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_host::{Acted, Error, GrantTarget, Home, Run, Session, MAIN};
 
 use super::{config, grant, text, SCOPE};
 
@@ -60,7 +60,8 @@ pub struct TaskIntegrity;
 impl WorthInvariant for TaskIntegrity {
     const NAME: &'static str = "plan.task_integrity";
     type Entity = Task;
-    const FOLLOWS: &'static [Follow<Task>] = &[Follow::targets::<BlockedBy>()];
+    const FOLLOWS: &'static [Follow<Task>] =
+        &[worth_query_decl::FollowPath::targets::<BlockedBy>().follow()];
 
     fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
         Scope::row(changed.entity())
@@ -68,7 +69,7 @@ impl WorthInvariant for TaskIntegrity {
 
     fn check(_: &Scope<Task>, tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
         for task in tasks.iter() {
-            let blockers = task.targets::<BlockedBy>()?;
+            let blockers = task.reached(worth_query_decl::FollowPath::targets::<BlockedBy>())?;
             if task.get(Task::DONE)? && blockers.any(|b| Ok(!b.get(Task::DONE)?))? {
                 return Err(Violation::new("a done task has an open blocker"));
             }
@@ -85,7 +86,8 @@ pub const GATED: &str = "a released part is affected by an open risky change ord
 impl WorthInvariant for ReleaseGate {
     const NAME: &'static str = "plan.release_gate";
     type Entity = Part;
-    const FOLLOWS: &'static [Follow<Part>] = &[Follow::sources::<Affects>()];
+    const FOLLOWS: &'static [Follow<Part>] =
+        &[worth_query_decl::FollowPath::sources::<Affects>().follow()];
 
     fn prepare_scope(changed: ChangedKey<'_, Part>) -> Scope<Part> {
         Scope::row(changed.entity())
@@ -93,7 +95,7 @@ impl WorthInvariant for ReleaseGate {
 
     fn check(_: &Scope<Part>, parts: ScopeRows<'_, Part>) -> Result<(), Violation> {
         for part in parts.iter() {
-            let orders = part.sources::<Affects>()?;
+            let orders = part.reached(worth_query_decl::FollowPath::sources::<Affects>())?;
             let risky = |o: worth_query_decl::Row<'_, ChangeOrder>| {
                 Ok(o.get(ChangeOrder::OPEN)? && o.get(ChangeOrder::RISK)? >= 5)
             };

@@ -57,7 +57,7 @@ pub fn inspect(
     draft: &mut Draft<'_, Bank, Inspect>,
     owner: EntityRef<Account>,
 ) -> Result<(u64, i128), Error> {
-    draft.reduced::<ByPocket>(&Pockets::of(owner, (7,)))
+    draft.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner, (7,)))
 }
 
 fn main() {}

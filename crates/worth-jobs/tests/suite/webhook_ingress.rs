@@ -10,7 +10,8 @@ use base64::Engine as _;
 use worth_jobs::{
     Dedupe, Ed25519WebhookVerifier, Error, InboxStatus, WebhookAdmission, WebhookConfig,
 };
-use worth_query_host::{Ability, Grant, GrantTarget, Rights, MAIN};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{Grant, GrantTarget, MAIN};
 
 use super::webhook_world::{
     headers, paid, record, signed, Billing, Test, World, OLD_SECRET, SCOPE, SECRET,

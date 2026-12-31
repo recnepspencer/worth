@@ -187,7 +187,7 @@ impl Bench {
             timeout: LEASE,
             max_attempts: 3,
         };
-        Ok(Solve::ask(&ana, quoted(&ana, quote)?, options)?.1)
+        Ok(Solve::ask(&w.jobs, &ana, quoted(&ana, quote)?, options)?.1)
     }
 
     fn landed(&self, branch: BranchId) -> Test<usize> {

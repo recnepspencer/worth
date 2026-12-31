@@ -8,21 +8,21 @@ use super::{Draft, DraftCore};
 use crate::home::{read_part, BoundPart, Fenced};
 use crate::read::{column_of, inspect_answer, Asking, PinnedCore};
 use crate::schema::answer_aspect;
-use crate::{Error, PinnedSnapshot, PrincipalId, PurposeId, Standing, Work};
+use crate::{Error, PinnedSnapshot, Standing, Work};
 use worth_id::EntityId;
 use worth_query_decl::{
     encode_atomic, Declares, Entity, EntityRef, FamilyAnswer, FamilyPart, JobAnswered, PartKey,
-    Person, Producer, QuestionOf, WorthAnswer, Writes,
+    Person, Producer, PurposeId, QuestionOf, WorthAnswer, Writes,
 };
 use worth_relational::{MemoWitness, SupplyRight};
-use worth_value::{decode_admitted, BlobRef, DecodeBudget, InlineBytes, Value, ValueKind};
+use worth_value::{decode_admitted, BlobRef, DecodeBudget, RawBytes, Value, ValueKind};
 
 /// Identity of a newly asked question. Holding this receipt grants no
 /// standing on a later revision, and only the draft that asked can
 /// dispatch it.
 pub struct Asked<A: WorthAnswer> {
     row: EntityRef<A>,
-    question: InlineBytes,
+    question: RawBytes,
     blobs: Vec<BlobRef>,
     witnesses: Arc<std::collections::BTreeSet<MemoWitness>>,
 }
@@ -35,7 +35,7 @@ impl<A: WorthAnswer> Asked<A> {
     /// The canonical column of the question's output, as its answerer is
     /// given it; empty for an answer the question computed.
     #[doc(hidden)]
-    pub fn question(&self) -> &InlineBytes {
+    pub fn question(&self) -> &RawBytes {
         &self.question
     }
 }
@@ -150,7 +150,7 @@ impl<P, W> Draft<'_, P, W> {
         P: Declares<Entity, A>,
     {
         let open = self.open_question(row, SupplyRight::Own)?;
-        self.settle_answer(open, &value, InlineBytes::from_array(&[]))
+        self.settle_answer(open, &value, RawBytes::from_array(&[]))
     }
 
     /// Opens the question an external answerer was asked, on the asker's
@@ -158,13 +158,14 @@ impl<P, W> Draft<'_, P, W> {
     #[doc(hidden)]
     pub fn supplying<A: WorthAnswer<Supplier = JobAnswered>>(
         &mut self,
-        _: &JobAnswered<P>,
+        grant: &crate::PlatformRecordGrant<P>,
         row: EntityRef<A>,
     ) -> Result<Supplying<A>, Error>
     where
         W: Writes<A>,
         P: Declares<Entity, A>,
     {
+        grant.require::<worth_query_decl::JobRun>(self.inner.core)?;
         self.open_question(row, SupplyRight::Asked)
     }
 
@@ -172,7 +173,7 @@ impl<P, W> Draft<'_, P, W> {
     #[doc(hidden)]
     pub fn supply_part<C: FamilyPart<Permit = JobAnswered>>(
         &mut self,
-        _: &JobAnswered<P>,
+        grant: &crate::PlatformRecordGrant<P>,
         open: &mut Supplying<C::Owner>,
         (key, metadata): (C::Key, C::Metadata),
         ticket: crate::StagedBlobId,
@@ -181,6 +182,7 @@ impl<P, W> Draft<'_, P, W> {
         P: Declares<Entity, C>,
         W: Writes<C::Owner>,
     {
+        grant.require::<worth_query_decl::JobRun>(self.inner.core)?;
         let slots = C::metadata_slots(open.row, key, metadata)?;
         let coordinate = key.coordinate();
         let id = self
@@ -202,15 +204,16 @@ impl<P, W> Draft<'_, P, W> {
     #[doc(hidden)]
     pub fn supply_answer<A: WorthAnswer<Supplier = JobAnswered>>(
         &mut self,
-        _: &JobAnswered<P>,
+        grant: &crate::PlatformRecordGrant<P>,
         open: Supplying<A>,
         value: &A::Value,
-        directory: InlineBytes,
+        directory: RawBytes,
     ) -> Result<(), Error>
     where
         W: Writes<A>,
         P: Declares<Entity, A>,
     {
+        grant.require::<worth_query_decl::JobRun>(self.inner.core)?;
         self.settle_answer(open, value, directory)
     }
 
@@ -220,7 +223,7 @@ impl<P, W> Draft<'_, P, W> {
     pub fn answer_family<A: FamilyAnswer>(
         &self,
         row: EntityRef<A>,
-    ) -> Result<Option<(bool, InlineBytes)>, Error>
+    ) -> Result<Option<(bool, RawBytes)>, Error>
     where
         P: Declares<Entity, A>,
     {
@@ -252,7 +255,7 @@ impl<P, W> Draft<'_, P, W> {
         &mut self,
         open: Supplying<A>,
         value: &A::Value,
-        directory: InlineBytes,
+        directory: RawBytes,
     ) -> Result<(), Error> {
         let Supplying {
             row,
@@ -273,7 +276,7 @@ impl<P, W> Draft<'_, P, W> {
     pub fn asked_inputs<A: WorthAnswer>(
         &mut self,
         asked: &Asked<A>,
-        agent: PrincipalId,
+        agent: EntityId,
         purpose: PurposeId,
     ) -> Result<Vec<crate::EffectInput>, Error> {
         self.inner.asked_inputs(
@@ -326,7 +329,7 @@ impl DraftCore<'_> {
     fn settle_answer(
         &mut self,
         row: EntityId,
-        (mut asking, value): (Asking, InlineBytes),
+        (mut asking, value): (Asking, RawBytes),
         parts: &[BoundPart],
         work: &Work,
     ) -> Result<(), Error> {
@@ -351,7 +354,7 @@ impl DraftCore<'_> {
             &[BlobRef],
             &std::collections::BTreeSet<MemoWitness>,
         ),
-        agent: PrincipalId,
+        agent: EntityId,
         purpose: PurposeId,
     ) -> Result<Vec<crate::EffectInput>, Error> {
         if !self.log.fields.created.contains(&row) {

@@ -14,7 +14,7 @@ use std::sync::Arc;
 use worth_authz::{RowFilter, RowRef};
 use worth_exec::{ChargedBytes, Work};
 use worth_id::{usize_to_u64, EntityId, SchemaAspectId};
-use worth_query_decl::{CompareOp, ParamOp, QueryAccess, QueryAuthority, QueryDecl, QueryParam};
+use worth_query_decl::{Comparison, ParamOp, QueryAccess, QueryAuthority, QueryDecl, QueryParam};
 use worth_relational::{OrderedRows, OrderedScan, ReadView, WatchFootprint};
 
 use super::access::{selector, RowSource};
@@ -62,7 +62,7 @@ fn conditions(decl: &QueryDecl, params: &[QueryParam]) -> Result<Vec<Condition>,
                 values.sort_unstable_by(|a, b| {
                     a.kind()
                         .cmp(&b.kind())
-                        .then_with(|| CompareOp::Gt.holds(a, b).cmp(&CompareOp::Lt.holds(a, b)))
+                        .then_with(|| Comparison::Gt.holds(a, b).cmp(&Comparison::Lt.holds(a, b)))
                 });
                 values.dedup();
             }
@@ -228,7 +228,7 @@ impl<'p> Matcher<'p> {
             let cell = slot(slots, *field);
             let op = match op {
                 ParamOp::Compare(op) => Some(op),
-                ParamOp::Member => Some(&CompareOp::Eq),
+                ParamOp::Member => Some(&Comparison::Eq),
                 ParamOp::Overlaps { .. } => None,
             };
             let Some(op) = op else {
@@ -258,7 +258,7 @@ impl<'p> Matcher<'p> {
             match value {
                 QueryParam::Scalar(value) => value.as_ref().is_none_or(|v| op.admits(cell, v)),
                 QueryParam::In(values) => {
-                    let at = values.partition_point(|v| CompareOp::Gt.admits(cell, v));
+                    let at = values.partition_point(|v| Comparison::Gt.admits(cell, v));
                     values.get(at).is_some_and(|v| op.admits(cell, v))
                 }
             }

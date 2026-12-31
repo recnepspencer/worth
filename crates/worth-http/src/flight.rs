@@ -4,9 +4,9 @@
 //! the attempt of a leader that is gone so none of them waits on it.
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
+use worth_query_decl::Timestamp;
 use worth_query_host::{
     try_tick_of, CancellationToken, FlightLook, FlightPolicy, FlightTable, FlightTicket, Tick,
-    Timestamp,
 };
 
 /// Why a flight served no value.

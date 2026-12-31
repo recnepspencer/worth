@@ -1,8 +1,8 @@
 #[path = "../compile_fences/declared.rs"]
 mod declared;
 use declared::*;
-use worth_query_decl::{EntityRef, WorthReads};
-use worth_query_host::{Departing, EntityName, IndexProbe, ProducerReads};
+use worth_query_decl::{EntityRef, WorthReads, IndexProbe};
+use worth_query_host::{Departing, EntityName, ProducerReads};
 
 #[derive(WorthReads)]
 #[worth(departing(Item::COST), probes(ByCost))]

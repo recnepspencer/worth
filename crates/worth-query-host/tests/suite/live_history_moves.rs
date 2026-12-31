@@ -8,8 +8,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, ChangeKind, EntityId, Frame, Pace, RowChange, Run, Session};
+use worth_query_decl::{EntityId, EntityRef};
+use worth_query_host::{Acted, ChangeKind, Frame, Pace, RowChange, Run, Session};
 
 use super::fixture::{editor_home, part, Cad, Edit, Part, PartsByName};
 
@@ -194,7 +194,8 @@ fn undo_redo_offers_a_new_generation_even_at_the_same_commit() {
 #[test]
 fn a_display_follows_the_new_purpose_after_withdrawing_the_old_reader() {
     use super::live_frames::{install, offered};
-    use worth_query_host::{DisplayFrame, PurposeId};
+    use worth_query_decl::PurposeId;
+    use worth_query_host::DisplayFrame;
     let (_home, session) = editor_home();
     let mut display = session.live_display().unwrap();
     install(&mut display);

@@ -9,9 +9,9 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, EntityRef};
 use worth_query_host::{
-    Ability, ChangeKind, Changes, Draft, Error, Frame, KmsScope, LocalKmsProvider, Stamp, MAIN,
+    ChangeKind, Changes, Draft, Error, Frame, KmsScope, LocalKmsProvider, Stamp, MAIN,
 };
 
 use super::super::fixture::text;

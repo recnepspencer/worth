@@ -2,14 +2,14 @@ use super::bank::{caller, Test};
 use std::sync::Arc;
 use worth_http::*;
 use worth_query_decl::{
-    worth_program, BlobField, BoundedString, BranchAuthorization, EntityRef, RebacPolicy,
-    SecretField, WorthAction, WorthQuery, WorthSchema,
+    worth_program, Ability, AuthChallengePolicy, BlobField, BoundedString, BranchAuthorization,
+    EntityId, EntityRef, RebacPolicy, Rights, ScopeKey, SecretField, Timestamp, WorthAction,
+    WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Ability, AuthChallengePolicy, AuthenticatedEvent, BranchId, CursorKey, FreshAuthIssuer,
-    FreshAuthRequest, FreshAuthenticator, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
-    LocalKmsProvider, ManualClock, PrincipalId, RamDisk, RamMedia, ReclaimLimits, Rights, Run,
-    ScopeKey, Timestamp, MAIN,
+    AuthenticatedEvent, BranchId, CursorKey, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator,
+    Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope, LocalKmsProvider, ManualClock, RamDisk,
+    RamMedia, ReclaimLimits, Run, MAIN,
 };
 
 mod downloads;
@@ -107,8 +107,8 @@ impl FreshAuthenticator for Auth {
 struct World {
     server: WorthHttpServer<Files>,
     home: Home<Files>,
-    owner: PrincipalId,
-    viewer: PrincipalId,
+    owner: EntityId,
+    viewer: EntityId,
     vault: EntityRef<Vault>,
     keys: Arc<LocalKmsProvider>,
 }
@@ -191,8 +191,8 @@ fn open_on(media: RamMedia, home: u8, once: bool) -> Test<World> {
 
 fn make(
     home: Home<Files>,
-    owner: PrincipalId,
-    viewer: PrincipalId,
+    owner: EntityId,
+    viewer: EntityId,
     vault: EntityRef<Vault>,
     issuer: FreshAuthIssuer<Auth>,
     branch: BranchId,

@@ -1,5 +1,6 @@
 use super::*;
-use worth_query_host::{GateReadiness, RefOrigin::BranchHead};
+use worth_query_decl::RefOrigin::BranchHead;
+use worth_query_host::GateReadiness;
 
 #[test]
 fn branch_actions_count_the_entire_range_and_spend_once() {

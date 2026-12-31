@@ -5,9 +5,10 @@
 //! outlives the close, as a delete of it would be refused.
 
 use crate::suite::fixture::cad;
+use worth_query_decl::EntityId;
 use worth_query_host::{
-    BranchId, DurabilityPolicy, EntityId, ForkGrantCeiling, HistoryStep, Home, HomeConfig, RamDisk,
-    RamMedia, RefusalKind, Session, MAIN,
+    BranchId, DurabilityPolicy, ForkGrantCeiling, HistoryStep, Home, HomeConfig, RamDisk, RamMedia,
+    RefusalKind, Session, MAIN,
 };
 
 use super::branch_lifecycle_rights::insert;

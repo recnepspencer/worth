@@ -4,9 +4,9 @@
 //! `Undisclosed`, as `ClassOwnerProjection.lean`'s `withheld_owner_vector`
 //! proves, and never the withheld entry.
 
+use worth_query_decl::{Ability, EntityId, Rights};
 use worth_query_host::{
-    Ability, Acted, ChangeKind, ClassOwner, EntityId, Grant, GrantTarget, Home, RamDisk, RamMedia,
-    Rights, Run,
+    Acted, ChangeKind, ClassOwner, Grant, GrantTarget, Home, RamDisk, RamMedia, Run,
 };
 
 use super::{Catalog, Edit, Entry, Lot, Parent};

@@ -4,10 +4,10 @@
 //! it rewinds the records.
 use std::collections::{BTreeMap, BTreeSet};
 use worth_query_decl::{
-    BoundedString, InlineBytes, SecretEnvelope, WorthBinaryValue, WorthQuery, WorthRecord,
-    WorthSchema,
+    BoundedString, InlineBytes, SecretEnvelope, Timestamp, Value, WorthBinaryValue, WorthQuery,
+    WorthRecord, WorthSchema,
 };
-use worth_query_host::{Error, Timestamp, Value, WorthEffect};
+use worth_query_host::{Error, WorthEffect};
 
 /// The longest audience a session names.
 pub(crate) const AUDIENCE: usize = 128;
@@ -309,7 +309,7 @@ pub(crate) struct RevocationEntry {
 #[derive(Clone, Debug, WorthBinaryValue)]
 #[worth(namespace = "worth.sso.reconcile_standing")]
 pub(crate) struct ReconcileStanding {
-    pub principal: worth_value::InlineBytes,
+    pub principal: worth_value::RawBytes,
     pub revision: u64,
 }
 
@@ -354,7 +354,7 @@ pub(crate) struct AllWatermarks;
 
 /// The key of a record keyed by one byte string.
 pub(crate) fn key(bytes: &[u8]) -> Result<[Value; 1], Error> {
-    Ok([Value::Bytes(worth_value::InlineBytes::try_new(bytes)?)])
+    Ok([Value::Bytes(worth_value::RawBytes::try_new(bytes)?)])
 }
 
 pub(crate) fn bytes<const N: usize>(bytes: &[u8]) -> Result<InlineBytes<N>, Error> {

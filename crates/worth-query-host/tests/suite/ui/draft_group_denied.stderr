@@ -1,7 +1,7 @@
 error[E0277]: the trait bound `draft_group_read::ByCreditLimit: WorthReduction` is not satisfied
   --> tests/suite/ui/draft_group_denied.rs:21:19
    |
-21 |     let _ = draft.reduced::<ByCreditLimit>(&Pockets::of(account,(7,)));
+21 |     let _ = draft.reduced::<ByCreditLimit>(&worth_query_decl::GroupRef::<Pockets>::new(account,(7,)));
    |                   ^^^^^^^ unsatisfied trait bound
    |
 help: the trait `WorthReduction` is not implemented for `draft_group_read::ByCreditLimit`
@@ -19,7 +19,7 @@ help: the trait `WorthReduction` is implemented for `draft_group_read::ByPocket`
 error[E0277]: `draft_group_read::Bank` does not declare `draft_group_read::ByCreditLimit` as `Reduction`
   --> tests/suite/ui/draft_group_denied.rs:21:19
    |
-21 |     let _ = draft.reduced::<ByCreditLimit>(&Pockets::of(account,(7,)));
+21 |     let _ = draft.reduced::<ByCreditLimit>(&worth_query_decl::GroupRef::<Pockets>::new(account,(7,)));
    |                   ^^^^^^^ not declared as `Reduction` by this scope
    |
    = note: list `draft_group_read::ByCreditLimit` as `Reduction` directly or include its part
@@ -49,7 +49,7 @@ note: required by a bound in `worth_query_host::write::reads::<impl Draft<'_, P,
 error[E0277]: `Other` does not declare `draft_group_read::ByPocket` as `Reduction`
   --> tests/suite/ui/draft_group_denied.rs:22:21
    |
-22 |     let _ = foreign.reduced::<ByPocket>(&Pockets::of(account,(7,)));
+22 |     let _ = foreign.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account,(7,)));
    |                     ^^^^^^^ not declared as `Reduction` by this scope
    |
    = note: list `draft_group_read::ByPocket` as `Reduction` directly or include its part
@@ -78,21 +78,20 @@ note: required by a bound in `worth_query_host::write::reads::<impl Draft<'_, P,
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/draft_group_denied.rs:23:52
+  --> tests/suite/ui/draft_group_denied.rs:23:83
    |
-23 |     let _ = draft.reduced::<ByPocket>(&Pockets::of(customer,(7,)));
-   |                                        ----------- ^^^^^^^^ expected `EntityRef<Account>`, found `EntityRef<Customer>`
+23 |     let _ = draft.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(customer,(7,)));
+   |                                        ------------------------------------------ ^^^^^^^^ expected `EntityRef<Account>`, found `EntityRef<Customer>`
    |                                        |
    |                                        arguments to this function are incorrect
    |
    = note: expected struct `EntityRef<draft_group_read::Account>`
               found struct `EntityRef<draft_group_read::Customer>`
 note: associated function defined here
-  --> tests/suite/ui/draft_group_read.rs
+  --> $WORKSPACE/crates/worth-query-decl/src/group.rs
    |
-   | #[derive(worth_query_decl::WorthGroup)]
-   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = note: this error originates in the derive macro `worth_query_decl::WorthGroup` (in Nightly builds, run with -Z macro-backtrace for more info)
+   |     pub fn new(owner: EntityRef<G::Owner>, key: G::Key) -> Self {
+   |            ^^^
 
 error[E0277]: action `draft_group_read::Inspect` does not declare that it writes `_`
   --> tests/suite/ui/draft_group_denied.rs:24:26

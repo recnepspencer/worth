@@ -4,7 +4,8 @@
 //! once both drop it. A write applies to the members a group has when it
 //! lands, so one never undoes another.
 use super::{enterprise_world::*, fixture::*, scim::*};
-use worth_query_host::{Ability, Grant, GrantTarget, Rights, ScopeKey, MAIN};
+use worth_query_decl::{Ability, Rights, ScopeKey};
+use worth_query_host::{Grant, GrantTarget, MAIN};
 use worth_sso::*;
 
 const TELLERS: &[u8] = b"idp:okta:group:tellers";

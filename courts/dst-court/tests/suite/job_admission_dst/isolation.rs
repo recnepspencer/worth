@@ -1,7 +1,8 @@
 //! Short seeded schedules isolate branch observations from unrelated
 //! writes and background collection in the larger matrix.
 use super::*;
-use worth_query_host::{Ability, Grant, Rights};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::Grant;
 
 #[test]
 fn a_feature_lease_only_writes_its_dispatch_branch_even_after_reissue() {

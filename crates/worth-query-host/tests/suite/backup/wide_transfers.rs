@@ -4,12 +4,12 @@
 //! point without the source ever packing either object twice.
 use crate::suite::fixture::{clock, entrant, grant, principal, Drawing, EDITOR, HOME};
 use worth_query_decl::{
-    worth_program, BlobField, BranchAuthorization, EntityRef, RebacPolicy, WorthAbilities,
-    WorthAction, WorthSchema,
+    worth_program, BlobField, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
+    WorthAbilities, WorthAction, WorthSchema,
 };
 use worth_query_host::{
-    Acted, CursorKey, EntityId, Home, HomeConfig, Media, RamDisk, RamMedia, ReadReplica,
-    ReplicaConfig, ReplicaPoint, ReplicaSite, Run,
+    Acted, CursorKey, Home, HomeConfig, Media, RamDisk, RamMedia, ReadReplica, ReplicaConfig,
+    ReplicaPoint, ReplicaSite, Run,
 };
 
 pub const MIB: usize = 1 << 20;

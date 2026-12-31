@@ -8,10 +8,10 @@ use super::fixture::{config, principal, EDITOR, VIEWER};
 use super::lean_vectors::{definition, items, numbers};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
-    WorthBinaryValue, WorthMultikeyIndex, WorthProducer, WorthQuestion, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, SpatialBox,
+    WorthAction, WorthBinaryValue, WorthMultikeyIndex, WorthProducer, WorthQuestion, WorthSchema,
 };
-use worth_query_host::{Acted, Draft, Error, Home, IndexProbe, RamDisk, RamMedia, Run, Session};
+use worth_query_host::{Acted, Draft, Error, Home, RamDisk, RamMedia, Run, Session};
 
 #[derive(WorthSchema)]
 #[worth(entity = "map.building")]

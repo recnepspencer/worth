@@ -21,8 +21,10 @@
 //! # use std::sync::Arc;
 //! use worth_devtools::{DevToolsDock, SchemaCatalog, TransactionTapConfig};
 //! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthSchema};
-//! # use worth_query_host::{Ability, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock};
-//! # use worth_query_host::{RamDisk, RamMedia, Rights, Run, ScopeKey, Timestamp, MAIN};
+//! # use worth_query_decl::Ability;
+//! # use worth_query_host::{Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock};
+//! # use worth_query_decl::{Rights, ScopeKey, Timestamp};
+//! # use worth_query_host::{RamDisk, RamMedia, Run, MAIN};
 //! #[derive(Clone, WorthSchema)]
 //! #[worth(entity = "notes.note")]
 //! pub struct Note { pub title: BoundedString<64> }

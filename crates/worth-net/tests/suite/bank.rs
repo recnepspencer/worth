@@ -2,9 +2,10 @@ pub use super::keys::{caller, Keys, Test};
 use bank_program::{Account, Bank, Board, Customer, EntityRef, Update};
 use std::sync::Arc;
 use worth_net::*;
+use worth_query_decl::{Ability, EntityId, Rights, ScopeKey, Timestamp};
 use worth_query_host::{
-    Ability, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, PrincipalId,
-    RamDisk, RamMedia, Rights, Run, ScopeKey, Timestamp, MAIN,
+    CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Run,
+    MAIN,
 };
 
 pub type Server = WorthNetServer<Bank>;
@@ -14,8 +15,8 @@ pub const SCOPE: ScopeKey = ScopeKey::DEFAULT;
 pub struct World {
     pub home: Home<Bank>,
     pub clock: Arc<ManualClock>,
-    pub reader: PrincipalId,
-    pub author: PrincipalId,
+    pub reader: EntityId,
+    pub author: EntityId,
     pub row: EntityRef<Account>,
 }
 impl World {
@@ -104,7 +105,7 @@ impl World {
         Ok(())
     }
 }
-pub fn insert(home: &Home<Bank>, author: PrincipalId, n: i64) -> Test<EntityRef<Account>> {
+pub fn insert(home: &Home<Bank>, author: EntityId, n: i64) -> Test<EntityRef<Account>> {
     Ok(home
         .session(author)?
         .act::<Update, _>(Run::Fresh, author, None, |d| {

@@ -1,7 +1,7 @@
-use crate::{disclose::Slots, Error, Session, Value};
+use crate::{disclose::Slots, Error, Session};
 use worth_authz::DisclosedOptional;
 use worth_home::ReleaseFence;
-use worth_query_decl::{Declares, Entity, EntityRef, WorthEntity};
+use worth_query_decl::{Declares, Entity, EntityRef, Value, WorthEntity};
 use worth_value::Timestamp;
 
 use crate::home::ReplicaRow;
@@ -49,7 +49,7 @@ impl crate::session::SessionCore {
         self.pin()?.view(id)
     }
 
-    fn remote_slots(&self, id: crate::EntityId) -> Result<Option<Option<Slots>>, Error> {
+    fn remote_slots(&self, id: worth_query_decl::EntityId) -> Result<Option<Option<Slots>>, Error> {
         let core = &self.core;
         core.require_open()?;
         let branch = self.branch()?;

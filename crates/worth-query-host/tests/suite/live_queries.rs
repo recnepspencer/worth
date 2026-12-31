@@ -6,10 +6,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::{
-    Ability, Acted, Aggregate, Error, Folded, Frame, Grant, GrantTarget, Home, ManualClock, Pace,
-    RamDisk, RamMedia, Rights, Run, Session, Stop, TickSpan,
+    Acted, Aggregate, Error, Folded, Frame, Grant, GrantTarget, Home, ManualClock, Pace, RamDisk,
+    RamMedia, Run, Session, Stop, TickSpan,
 };
 
 use super::fixture::{

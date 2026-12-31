@@ -4,7 +4,8 @@ use super::input_blobs::{attach, issue, request};
 use super::staging_world::{Import, Staging, BULK};
 use super::world::{Render, Test, World, LEASE, SCOPE};
 use worth_jobs::{Error, JobAuthority, JobId, JobProgress, JobStatus};
-use worth_query_host::{Ability, Grant, GrantTarget, Rights, MAIN};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{Grant, GrantTarget, MAIN};
 
 fn landed<T>(answer: Result<T, Error>) -> Test<bool> {
     match answer {
@@ -164,7 +165,7 @@ pub(super) fn transcript(hidden: bool) -> Test<Vec<u8>> {
         timeout: LEASE,
         max_attempts: 3,
     };
-    let (_, public) = Render::ask(&viewer, quoted(&viewer, Quote::of(9))?, options)?;
+    let (_, public) = Render::ask(&w.jobs, &viewer, quoted(&viewer, Quote::of(9))?, options)?;
     let own = w.jobs.verify(&issue(&w)?.lease)?;
     assert_eq!(public, own.job());
     let wakes = Arc::new(AtomicUsize::new(0));
@@ -358,7 +359,7 @@ fn a_lost_reply_is_recovered_from_the_row_it_asked_by_its_requester_alone() -> T
         timeout: LEASE,
         max_attempts: 3,
     };
-    let (row, job) = Render::ask(&ana, quote, options)?;
+    let (row, job) = Render::ask(&w.jobs, &ana, quote, options)?;
     // Asked by the same requester, and dispatched by nobody.
     let unsent = ana
         .act::<super::world::Request, _>(worth_query_host::Run::Fresh, quote.id(), None, |d| {

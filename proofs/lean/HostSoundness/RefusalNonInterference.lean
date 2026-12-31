@@ -239,7 +239,7 @@ def adjudicated : List (String × Ruling) := [
   ("REL_GESTURE_ACTIVE", .branch), ("REL_NOT_A_GESTURE", .branch),
   ("REL_MERGE_PLAN_CHANGED", .branch), ("REL_EFFECT_POSTURE", .branch),
   ("REL_BRANCH_NEEDS_RECONCILIATION", .branch),
-  ("HOST_CONTENDED", .branch), ("HOST_UNKNOWN_BOOKMARK", .branch), ("HOST_GESTURE_OPEN", .branch),
+  ("HOST_CONTENDED", .branch), ("HOST_UNKNOWN_BOOKMARK", .branch),
   ("HOST_SPECULATIVE_EFFECT", .branch), ("HOST_SNAPSHOT_STALE", .branch),
   ("HOST_SPECULATIVE_BRANCH", .branch),
   ("MERGE_WALK_BUDGET_EXHAUSTED", .branch), ("MERGE_NO_COMMON_ANCESTOR", .branch),

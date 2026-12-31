@@ -3,13 +3,14 @@
 use super::bank::*;
 use std::time::Duration;
 use worth_http::Reactor;
-use worth_query_host::{Ability, Grant, GrantTarget, PrincipalId, Rights, Timestamp};
+use worth_query_decl::{Ability, EntityId, Rights, Timestamp};
+use worth_query_host::{Grant, GrantTarget};
 
 const SCOPE: GrantTarget = GrantTarget::Scope(MAIN_SCOPE);
 const REVOKED: [u8; 8] = [0x82, 2, 1, 9, 0x88, 2, 0x0f, 0xa3];
 
 /// Microseconds after the 100 at which `open` starts its clock.
-fn until(w: &World, name: &[u8], who: PrincipalId, after: i64) -> Test {
+fn until(w: &World, name: &[u8], who: EntityId, after: i64) -> Test {
     let expiry = Timestamp::from_unix_micros(100 + after);
     let g = w.home.governance();
     g.grant(

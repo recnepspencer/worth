@@ -2,7 +2,7 @@
 use std::sync::{Arc, OnceLock};
 
 use worth_query_decl::{Answer, WorthBinaryValue, WorthQuestion};
-use worth_query_host::{Cursor, Diagnostics, HomeConfig, InlineBytes};
+use worth_query_host::{Cursor, Diagnostics, HomeConfig, RawBytes};
 
 use super::*;
 use crate::suite::fixture::{answered, unpacked, Interlude};
@@ -22,7 +22,7 @@ pub enum Look {
     /// held between them.
     Turned = 4,
     /// The first low height after a cursor, under this ceiling.
-    After(InlineBytes, i64) = 5,
+    After(RawBytes, i64) = 5,
     /// The heights up to nine as digits, all at once.
     Digits = 6,
     /// How many of these show their height.
@@ -37,7 +37,7 @@ pub enum Look {
     Strict(EntityRef<Solid>) = 11,
     Constant(u64) = 12,
     /// The answer to this packed measuring.
-    Through(InlineBytes) = 13,
+    Through(RawBytes) = 13,
 }
 
 /// The tag tells equal questions apart.
@@ -68,17 +68,17 @@ impl From<Look> for Measuring {
 #[repr(u8)]
 pub enum Appraising {
     /// These packed measurings, added up.
-    Sum(Vec<InlineBytes>, u8) = 1,
+    Sum(Vec<RawBytes>, u8) = 1,
     /// One more than this packed appraisal. It is held once it was given it.
-    Under(InlineBytes) = 2,
+    Under(RawBytes) = 2,
     /// Declined for this reason after so many packed measurings.
-    Declined(u32, Vec<InlineBytes>) = 3,
+    Declined(u32, Vec<RawBytes>) = 3,
     /// Declined where this solid is not shown, and one where it is.
     Shown(EntityRef<Solid>) = 4,
     /// Declined once this solid was found and the recipe was held.
     Found(EntityRef<Solid>) = 5,
     /// Declined where this packed measuring ends in any refusal.
-    Unless(InlineBytes) = 6,
+    Unless(RawBytes) = 6,
 }
 
 impl WorthQuestion for Appraising {}
@@ -222,8 +222,8 @@ fn appraise(
     hold: &Interlude,
 ) -> Result<u64, Demanded<TurnedDown>> {
     let declined = |code| Demanded::Refused(TurnedDown::Because { code });
-    let measured = |asked: &InlineBytes| Ok(answered(r.ask::<Measure>(&unpacked(asked))?));
-    let sum = |asked: &[InlineBytes]| {
+    let measured = |asked: &RawBytes| Ok(answered(r.ask::<Measure>(&unpacked(asked))?));
+    let sum = |asked: &[RawBytes]| {
         (asked.iter()).try_fold(0, |sum, asked| Ok::<_, Demanded<_>>(sum + measured(asked)?))
     };
     match asked {

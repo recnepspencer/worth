@@ -65,7 +65,7 @@ pub use codec::{
 pub use error::Error;
 pub use key_range::KeyRange;
 pub use scalar::{
-    BigInt, BlobRef, CanonicalF32, CanonicalF64, CivilDate, Decimal, InlineBytes, PersistentNameId,
+    BigInt, BlobRef, CanonicalF32, CanonicalF64, CivilDate, Decimal, PersistentNameId, RawBytes,
     Timestamp,
 };
 pub use schema::{

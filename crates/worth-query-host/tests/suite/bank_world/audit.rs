@@ -8,10 +8,11 @@ use super::program::{
     diverge, member, merge, open_account, open_hub, Account, Bank, Reserve, Teller, CLERK, NORTH,
     TELLER,
 };
+use worth_query_decl::{Ability, Rights};
 use worth_query_host::{
-    Ability, Acted, ArchivePlan, AuditInterval, AuditSigner, BackupArchive, BackupRequest,
-    BreakGlassReason, BreakGlassRequest, CursorKey, GrantTarget, Home, HomeConfig, RamDisk,
-    RamMedia, RecoveryLimits, Rights, Run, SignedAnchor, MAIN,
+    Acted, ArchivePlan, AuditInterval, AuditSigner, BackupArchive, BackupRequest, BreakGlassReason,
+    BreakGlassRequest, CursorKey, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, RecoveryLimits,
+    Run, SignedAnchor, MAIN,
 };
 
 #[test]

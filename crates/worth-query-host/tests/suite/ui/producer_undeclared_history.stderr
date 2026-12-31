@@ -1,4 +1,4 @@
-error[E0277]: declare reads(declared::Task::FIELD) on Before for presence
+error[E0277]: Before cannot check presence. Only ordinary reads(declared::Task::FIELD) grant exists
   --> tests/suite/ui/producer_undeclared_history.rs:17:19
    |
 17 |     let _ = reads.predecessor_named::<Next, Task>(task, name);

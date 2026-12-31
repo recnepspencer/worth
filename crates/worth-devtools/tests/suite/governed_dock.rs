@@ -350,9 +350,9 @@ fn selecting_an_existing_branch_wakes_a_parked_dock_without_an_edit(
 
 #[test]
 fn access_expiry_at_equality_clears_parked_history() -> Result<(), Box<dyn std::error::Error>> {
+    use worth_query_decl::{Ability, Rights, Timestamp};
     use worth_query_host::{
-        Ability, CursorKey, Grant, GrantTarget, HomeConfig, ManualClock, RamDisk, RamMedia, Rights,
-        Timestamp, MAIN,
+        CursorKey, Grant, GrantTarget, HomeConfig, ManualClock, RamDisk, RamMedia, MAIN,
     };
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(100)));
     let config = HomeConfig::new(super::fixture::HOME, clock.clone(), CursorKey::new([7; 32]));

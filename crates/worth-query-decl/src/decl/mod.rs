@@ -12,9 +12,11 @@ mod extract;
 mod formula;
 mod group;
 mod index;
+mod job;
+pub use job::JobRun;
 mod linked;
 mod read;
-pub use read::Read;
+pub use read::{ProducerRef, Read};
 mod producer;
 mod reduction;
 pub use reduction::ReductionDecl;
@@ -47,13 +49,11 @@ pub use group::{ComponentDecl, ComponentJoin, GroupDecl, WorthSubject};
 pub use index::{ClassChild, IndexDecl, IndexKind, WorthIndex};
 pub use linked::{LinkedInput, WorthLink};
 pub use producer::{
-    Answer, Emits, Evaluation, MemoFootprint, ProducerDecl, Reproducibility, SharedDecl,
-    WorthProducer, WorthQuestion, WorthRecipe, WorthShared,
+    Answer, Emits, MemoFootprint, ProducerDecl, Reproducibility, SharedDecl, WorthProducer,
+    WorthQuestion, WorthRecipe, WorthShared,
 };
 pub use projection::WorthProjection;
-pub use query::{
-    CompareOp, OrderDecl, ParamDecl, ParamOp, QueryAuthority, QueryDecl, QueryParam, WorthQuery,
-};
+pub use query::{OrderDecl, ParamDecl, ParamOp, QueryAuthority, QueryDecl, QueryParam, WorthQuery};
 pub use record::{
     AdmitsReader, BranchRead, Expiring, Owned, Permanent, PlatformRecord, RecordAccess, RecordDecl,
     RecordExpiry, RecordPlacement, WorthAspect, WorthRecord,

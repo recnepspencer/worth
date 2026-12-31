@@ -6,7 +6,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use worth_query_host::{EntityId, Error, PinnedSnapshot};
+use worth_query_decl::EntityId;
+use worth_query_host::{Error, PinnedSnapshot};
 
 use super::super::governed_home::{Gov, Linked};
 use super::world::World;

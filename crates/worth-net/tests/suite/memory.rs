@@ -2,11 +2,12 @@ use super::bank::*;
 use bank_program::Minimum;
 use std::{io::Write, sync::Arc};
 use worth_net::*;
-use worth_query_host::{Ability, Grant, GrantTarget, PrincipalId, Rights, MAIN};
+use worth_query_decl::{Ability, EntityId, Rights};
+use worth_query_host::{Grant, GrantTarget, MAIN};
 
 const N: u8 = 16;
 
-fn readers(w: &World) -> Test<Vec<PrincipalId>> {
+fn readers(w: &World) -> Test<Vec<EntityId>> {
     let g = w.home.governance();
     (1..=N)
         .map(|i| {
@@ -29,7 +30,7 @@ fn readers(w: &World) -> Test<Vec<PrincipalId>> {
 
 // Same empty registry, first warm audience and insertion order as the server.
 // Count the entire host watch, including its notification and delivery storage.
-fn watch_bytes(w: &World, principals: &[PrincipalId]) -> Test<i64> {
+fn watch_bytes(w: &World, principals: &[EntityId]) -> Test<i64> {
     let poll = mio::Poll::new()?;
     let wake = Arc::new(mio::Waker::new(poll.registry(), mio::Token(1))?);
     let open = |id| -> Test<_> {

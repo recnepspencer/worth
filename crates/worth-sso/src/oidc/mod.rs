@@ -13,7 +13,7 @@ use crate::{
     Error,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 
 /// Compact JWS (RFC 7515) of `claims`, an object already written as JSON,
 /// signed over its first two segments by the ring's active key.

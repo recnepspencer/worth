@@ -6,7 +6,7 @@ use std::ops::Bound;
 use worth_value::Value;
 
 use super::access::{Narrowing, ValueRange};
-use crate::{CompareOp, QueryParam};
+use crate::{Comparison, QueryParam};
 
 /// What bounds each field, by its declared index.
 pub(super) type FieldRanges = BTreeMap<usize, Ranges>;
@@ -35,13 +35,13 @@ impl Ranges {
 /// compares a value no index orders: an equality leaves its value, a
 /// membership each of its members, and orders and prefixes one range closed
 /// by the first bound on each side.
-pub(super) fn on_field(compared: &[(CompareOp, QueryParam)]) -> Option<Ranges> {
+pub(super) fn on_field(compared: &[(Comparison, QueryParam)]) -> Option<Ranges> {
     let point = |value: &Value| {
         let value = value.kind().is_ordered().then(|| value.clone())?;
         Some((Bound::Included(value.clone()), Bound::Included(value)))
     };
     let equal = compared.iter().find_map(|(op, value)| match value {
-        QueryParam::Scalar(Some(value)) if *op == CompareOp::Eq => Some(value),
+        QueryParam::Scalar(Some(value)) if *op == Comparison::Eq => Some(value),
         QueryParam::Scalar(_) | QueryParam::In(_) => None,
     });
     let members = compared.iter().find_map(|(_, value)| match value {
@@ -68,12 +68,12 @@ pub(super) fn on_field(compared: &[(CompareOp, QueryParam)]) -> Option<Ranges> {
             continue;
         }
         let (low, high) = match op {
-            CompareOp::Gt => (Bound::Excluded(value.clone()), Bound::Unbounded),
-            CompareOp::Ge => (Bound::Included(value.clone()), Bound::Unbounded),
-            CompareOp::Lt => (Bound::Unbounded, Bound::Excluded(value.clone())),
-            CompareOp::Le => (Bound::Unbounded, Bound::Included(value.clone())),
-            CompareOp::StartsWith => (Bound::Included(value.clone()), past_prefix(value)),
-            CompareOp::Eq | CompareOp::Ne => continue,
+            Comparison::Gt => (Bound::Excluded(value.clone()), Bound::Unbounded),
+            Comparison::Ge => (Bound::Included(value.clone()), Bound::Unbounded),
+            Comparison::Lt => (Bound::Unbounded, Bound::Excluded(value.clone())),
+            Comparison::Le => (Bound::Unbounded, Bound::Included(value.clone())),
+            Comparison::StartsWith => (Bound::Included(value.clone()), past_prefix(value)),
+            Comparison::Eq | Comparison::Ne => continue,
         };
         if range.0 == Bound::Unbounded {
             range.0 = low;

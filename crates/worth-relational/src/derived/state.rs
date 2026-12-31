@@ -12,7 +12,7 @@ use std::sync::Arc;
 use worth_id::{EntityId, Stamp};
 use worth_ptree::{Count, Edit, HeapNodeStore, PTree};
 use worth_signal::{Batch, Graph, NodeId, Reads, SettledRead, Signal, SourceId};
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 use super::fault::signal;
 use super::persist::Deferred;
@@ -32,7 +32,7 @@ pub(super) type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStor
 
 type NodesByTarget = PTree<Target, NodeId, Count, HeapNodeStore>;
 /// Each node's target, output row, bound evaluator, and optional dynamic child spec.
-pub(crate) type ChildSpec = Option<(InlineBytes, InlineBytes)>;
+pub(crate) type ChildSpec = Option<(RawBytes, RawBytes)>;
 type TargetsByNode = PTree<NodeId, (Target, RowKey, Bound, ChildSpec), Count, HeapNodeStore>;
 type Bound = Arc<
     dyn Fn(
@@ -180,7 +180,7 @@ impl DerivedState {
         found.map(|found| found.0)
     }
 
-    pub(crate) fn child_spec(&self, node: NodeId) -> Option<(InlineBytes, InlineBytes)> {
+    pub(crate) fn child_spec(&self, node: NodeId) -> Option<(RawBytes, RawBytes)> {
         let Ok(found) = self.targets.get(&node);
         found.and_then(|found| found.3.clone())
     }
@@ -217,8 +217,8 @@ impl DerivedState {
         schema: &Schema,
         rows: &RowSpace,
         target: Target,
-        key: InlineBytes,
-        payload: InlineBytes,
+        key: RawBytes,
+        payload: RawBytes,
     ) -> Result<NodeId, Error> {
         self.declare(schema, rows, target, Some((key, payload)))
     }

@@ -1,7 +1,8 @@
 use super::super::super::super::fixture::{grant, EDITED_ELSEWHERE};
 use super::*;
 use crate::suite::fixture::SCOPE;
-use worth_query_host::{Ability, Clock, GrantTarget, ManualClock, Timestamp};
+use worth_query_decl::{Ability, Timestamp};
+use worth_query_host::{Clock, GrantTarget, ManualClock};
 
 #[test]
 fn a_hidden_closer_key_is_absent_from_successor_answers_and_publication_conflicts() {
@@ -261,7 +262,8 @@ impl Clock for GrantClock {
 }
 
 fn reveal(posting: bool, activation: Activation) {
-    use worth_query_host::{Grant, Rights};
+    use worth_query_decl::Rights;
+    use worth_query_host::Grant;
     let time = std::sync::Arc::new(GrantClock {
         clock: ManualClock::new(Timestamp::from_unix_micros(100)),
         remaining: AtomicUsize::new(0),

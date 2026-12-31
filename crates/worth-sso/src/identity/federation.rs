@@ -27,8 +27,8 @@ use crate::{
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use std::collections::BTreeSet;
-use worth_query_decl::BoundedString;
-use worth_query_host::{GovernanceTx, PrincipalId, PrincipalStatus};
+use worth_query_decl::{BoundedString, EntityId};
+use worth_query_host::{GovernanceTx, PrincipalStatus};
 
 /// A provider this home accepts sign-ins from.
 // v2-guard: plain-data
@@ -175,7 +175,7 @@ impl IdentityHome {
     pub fn federated_principal(
         &self,
         subject: &FederatedSubject,
-    ) -> Result<(PrincipalId, PrincipalStatus), Error> {
+    ) -> Result<(EntityId, PrincipalStatus), Error> {
         Ok(self
             .0
             .home
@@ -190,7 +190,7 @@ impl IdentityHome {
     pub fn link_federated_author<P: worth_query_decl::WorthProgram>(
         &self,
         app: &worth_query_host::Home<P>,
-        local: PrincipalId,
+        local: EntityId,
         subject: &FederatedSubject,
     ) -> Result<(), Error> {
         if self.federated_principal(subject)?.1 == PrincipalStatus::Unknown {

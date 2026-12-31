@@ -9,7 +9,8 @@ use worth_query_decl::{
 };
 
 use super::Draft;
-use crate::{Error, Home, LeaseGrant, PrincipalId, Timestamp};
+use crate::{Error, Home, LeaseGrant};
+use worth_query_decl::Timestamp;
 
 impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
     /// On MAIN, acquire a first grant with `None`, or compare against the exact
@@ -19,8 +20,8 @@ impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
     #[inline]
     pub fn acquire_lease(
         &mut self,
-        subject: PrincipalId,
-        holder: PrincipalId,
+        subject: EntityId,
+        holder: EntityId,
         prior: Option<u64>,
         ttl: Duration,
     ) -> Result<LeaseGrant, Error> {
@@ -35,7 +36,7 @@ impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
     #[inline]
     pub fn renew_lease(
         &mut self,
-        subject: PrincipalId,
+        subject: EntityId,
         generation: u64,
         ttl: Duration,
     ) -> Result<LeaseGrant, Error> {
@@ -48,7 +49,7 @@ impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
 
     /// On MAIN, release a generation without erasing its high-water mark.
     #[inline]
-    pub fn release_lease(&mut self, subject: PrincipalId, generation: u64) -> Result<(), Error> {
+    pub fn release_lease(&mut self, subject: EntityId, generation: u64) -> Result<(), Error> {
         Ok(self.inner.tx.release_lease(subject, generation)?)
     }
 }

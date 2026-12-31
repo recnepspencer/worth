@@ -11,7 +11,7 @@ use worth_query_decl::{
     WorthRecipe,
 };
 use worth_relational::RecipeStamp;
-use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes, Value};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes, Value};
 
 use super::confined::{ConfinedCore, Footprint};
 use super::engine::{self, Mode};
@@ -33,7 +33,7 @@ pub(super) fn encoded<W: WorthRecipe>(question: &W::Question) -> Result<Question
     if bytes.len() > RecipeStamp::MAX_QUESTION_BYTES {
         return Err(Error::QuestionTooLarge);
     }
-    Ok((stamp(W::PRODUCER), InlineBytes::try_new(bytes)?))
+    Ok((stamp(W::PRODUCER), RawBytes::try_new(bytes)?))
 }
 
 fn corrupt() -> Error {
@@ -47,7 +47,7 @@ fn question<W: WorthRecipe>(bytes: &[u8]) -> Result<W::Question, Error> {
 fn tagged(tag: u8, payload: &impl WorthBinaryValue) -> Result<Value, Error> {
     let mut bytes = vec![tag];
     bytes.extend(encode_column(payload)?.into_vec());
-    Ok(Value::Bytes(InlineBytes::try_new(bytes)?))
+    Ok(Value::Bytes(RawBytes::try_new(bytes)?))
 }
 
 pub(super) fn declined(value: &Value) -> bool {

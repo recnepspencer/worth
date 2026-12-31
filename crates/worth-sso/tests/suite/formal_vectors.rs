@@ -5,7 +5,8 @@
 use super::{fixture::*, sso_world::*};
 use aws_lc_rs::digest::{digest, SHA256};
 use worth_http::StepUpChallenge;
-use worth_query_host::{GrantTarget, IntentDigest, PurposeId, ScopeKey};
+use worth_query_decl::{PurposeId, ScopeKey};
+use worth_query_host::{GrantTarget, IntentDigest};
 use worth_sso::step_up_challenge;
 
 pub const HYBRID_SIG: &str = include_str!("../../../../proofs/lean/SsoSoundness/HybridSig.lean");

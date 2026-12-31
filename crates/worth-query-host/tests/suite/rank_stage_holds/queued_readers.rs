@@ -13,7 +13,7 @@ use worth_relational::{
     Prepared, RelationDecl, Role, Schema, SnapshotPins, Tx, Unproduced, MAIN,
 };
 use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
-use worth_value::{Footprint, GraphLaw, InlineBytes, Value};
+use worth_value::{Footprint, GraphLaw, RawBytes, Value};
 
 const BENCH: TableId = TableId::new(20);
 const PLANK: TableId = TableId::new(21);
@@ -56,7 +56,7 @@ fn plane(names: &NamingScheme) -> DerivedDecl {
             predecessor: false,
         };
         let cut = r.probe_owned_first(bench, MEASURE, positive)?.is_some();
-        let slot = || InlineBytes::try_new([1]).unwrap();
+        let slot = || RawBytes::try_new([1]).unwrap();
         r.emit(SHAVING, slot(), vec![(PARENT, vec![Value::Entity(bench)])])?;
         r.emit_link(
             CURL,

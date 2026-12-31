@@ -417,11 +417,6 @@ impl HomeConfig {
         self
     }
 
-    /// The home's clock.
-    pub fn clock(&self) -> &Arc<dyn Clock> {
-        self.engine.clock()
-    }
-
     pub(crate) fn relational(&self) -> worth_home::HomeConfig {
         self.engine.clone()
     }

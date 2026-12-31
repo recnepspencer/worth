@@ -4,11 +4,11 @@ use crate::{
     FundProgram, MathError, RiskRefusal, VarInput, VarScenarioSlice, VarSpec, VarSummary,
 };
 use worth_jobs::{
-    dispatch, AdmissionMode, FamilyLimits, JobId, JobLimits, JobOptions, StagingPolicy, WorthJob,
+    AdmissionMode, FamilyLimits, JobId, JobLimits, JobOptions, StagingPolicy, WorthJob,
 };
 use worth_query_decl::*;
 use worth_query_host::{
-    AnswerRejection, ChargedBytes, Demanded::Refused, Error, HomeBuilder, PurposeId, Run, Session,
+    AnswerRejection, ChargedBytes, Demanded::Refused, Error, HomeBuilder, Run, Session,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
@@ -159,6 +159,7 @@ pub struct Calibrate {}
 pub struct RequestVar {}
 
 pub fn request_var(
+    jobs: &worth_jobs::JobHost<FundProgram>,
     s: &Session<FundProgram>,
     scenario: EntityRef<Scenario>,
     options: JobOptions,
@@ -168,8 +169,8 @@ pub fn request_var(
         s.try_act::<RequestVar, _, worth_jobs::Error>(Run::Fresh, scenario.id(), None, |d| {
             let asked = d.ask::<VarRun>(scenario)?;
             let id = match mode {
-                VarMode::Intraday => dispatch::<ComputeIntradayVarJob>(d, &asked, options)?,
-                VarMode::Staged => dispatch::<ComputeVarJob>(d, &asked, options)?,
+                VarMode::Intraday => jobs.dispatch::<ComputeIntradayVarJob>(d, &asked, options)?,
+                VarMode::Staged => jobs.dispatch::<ComputeVarJob>(d, &asked, options)?,
             };
             Ok((asked.row(), id))
         })?

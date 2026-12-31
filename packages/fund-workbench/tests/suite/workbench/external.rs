@@ -137,7 +137,7 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
         timeout: Duration::from_secs(60),
         max_attempts: 3,
     };
-    let (row, id) = request_var(&s, scenario, options(agent), VarMode::Intraday)?;
+    let (row, id) = request_var(&jobs, &s, scenario, options(agent), VarMode::Intraday)?;
     worker.drain_due()?;
     let result = external(&server, frames.try_recv()?)?;
     assert!(
@@ -175,10 +175,10 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
             target,
         ))?;
     }
-    let (second, id) = request_var(&s, scenario, options(staged), VarMode::Staged)?;
+    let (second, id) = request_var(&jobs, &s, scenario, options(staged), VarMode::Staged)?;
     g.protect(
         MAIN,
-        worth_query_host::BranchProtection::open().require_distinct_approver(),
+        worth_query_decl::BranchProtection::open().require_distinct_approver(),
     )?;
     worker.drain_due()?;
     // Lose the first delivery. Custody must reissue on its own clock.
@@ -359,6 +359,7 @@ fn admission_stops_before_publishing_an_over_budget_family() -> Result {
     };
     let server = WorthHttpServer::new(h.clone(), routes, auth, limits)?;
     let (run, _) = request_var(
+        &jobs,
         &s,
         scenario(&s, &m)?,
         JobOptions {

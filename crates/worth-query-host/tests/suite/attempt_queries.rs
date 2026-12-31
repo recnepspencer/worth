@@ -3,7 +3,8 @@
 //! authority change landing mid-attempt never mixes into its answer, and
 //! instead runs the attempt again under the authority that now stands.
 
-use worth_query_host::{Ability, Acted, Grant, GrantTarget, Home, Rights, Run, Session, MAIN};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{Acted, Grant, GrantTarget, Home, Run, Session, MAIN};
 
 use super::fixture::{
     editor_home, grant, part, principal, Cad, Edit, PartsAtX, EDITED_ELSEWHERE, EDITOR,

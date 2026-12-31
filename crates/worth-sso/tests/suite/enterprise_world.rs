@@ -14,10 +14,10 @@ use std::{sync::Arc, time::Duration};
 use worth_http::{
     DescribableCodec, HttpLimits, JsonPage, QueryCodec, WorthHttpRouter, WorthHttpServer,
 };
+use worth_query_decl::{Ability, AuthChallengePolicy, EntityId, PurposeId, Rights, ScopeKey};
 use worth_query_host::{
-    Ability, AuthChallengePolicy, CursorKey, FreshAuthIssuer, Grant, GrantTarget, Home, HomeConfig,
-    HomeId, KmsScope, LocalKmsProvider, ManualClock, Pace, PrincipalId, PurposeId, RamDisk,
-    RamMedia, Rights, Run, ScopeKey, MAIN,
+    CursorKey, FreshAuthIssuer, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
+    LocalKmsProvider, ManualClock, Pace, RamDisk, RamMedia, Run, MAIN,
 };
 use worth_sso::*;
 
@@ -70,14 +70,14 @@ pub struct Enterprise {
     pub entra: Arc<Provider>,
     pub safe: EntityRef<Safe>,
     account: EntityRef<Account>,
-    clerk: PrincipalId,
+    clerk: EntityId,
     /// Each SCIM client's key, by workload name.
     pub scim: Vec<(&'static str, HybridSigningKey)>,
 }
 
 /// Registers the principal `key` in the bank home, able to read and
 /// write its rows and reveal its secrets; `n` names its grants.
-pub fn member(home: &Home<Bank>, key: &[u8], n: u8) -> Test<PrincipalId> {
+pub fn member(home: &Home<Bank>, key: &[u8], n: u8) -> Test<EntityId> {
     let g = home.governance();
     let who = g.register_principal(key)?;
     let rights = [
@@ -252,7 +252,7 @@ impl Enterprise {
         }
     }
 
-    pub fn now(&self) -> Test<worth_query_host::Timestamp> {
+    pub fn now(&self) -> Test<worth_query_decl::Timestamp> {
         Ok(self.bank.clock()?)
     }
 
@@ -329,7 +329,7 @@ impl Enterprise {
             .find(|(n, _)| *n == name)
             .ok_or("no such client")?;
         let exp =
-            worth_query_host::Timestamp::from_unix_micros(self.now()?.unix_micros() + 60_000_000);
+            worth_query_decl::Timestamp::from_unix_micros(self.now()?.unix_micros() + 60_000_000);
         let endpoint = format!("{ORIGIN}/oauth/token");
         let assertion = key.1.client_assertion(name, &endpoint, [jti; 16], exp)?;
         Ok(self

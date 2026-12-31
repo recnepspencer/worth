@@ -3,10 +3,10 @@ use super::program::{account, Account, ClearingHub, Customer, CLERK, TELLER};
 use crate::suite::fixture::{config, principal, text};
 use crate::suite::lean_vectors::{definition, numbers};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, FieldPolicy, ProducerDecl, ProgramDecl, ProgramScope, Read,
-    RebacPolicy, WorthAction, WorthProducer, WorthReads,
+    worth_program, BranchAuthorization, Disclosed, FieldPolicy, ProducerDecl, ProgramDecl,
+    ProgramScope, Read, RebacPolicy, WorthAction, WorthProducer, WorthReads,
 };
-use worth_query_host::{Acted, Disclosed, Home, RamDisk, RamMedia, Run};
+use worth_query_host::{Acted, Home, RamDisk, RamMedia, Run};
 
 #[derive(WorthAction)]
 #[worth(action = "bank.hold", writes(Account, Customer, ClearingHub))]
@@ -99,7 +99,7 @@ fn release_vector_distinguishes_selected_siblings_sets_and_row_existence() {
                 }
             },
             Err(e) => {
-                let reason = if name == Remaining::NAME {
+                let reason = if name == Remaining::PRODUCER.name() {
                     "a secret field"
                 } else {
                     "requires open inputs"

@@ -7,13 +7,11 @@ use worth_authz::{
     Ability, Audience, Authorizer, DisclosedRow, Disclosure, Error, FactReader, FieldRef, Grant,
     GrantTarget, PrincipalStatus, RelationKind, RowRef, RowShape, Witnessing,
 };
-use worth_expr::{
-    AdmittedExpression, ExpressionDraft, ExpressionFunctionCatalog, ExpressionProfile,
-    ExpressionSchema, ExpressionType,
-};
+use worth_expr::ExpressionProfile;
 use worth_id::{BranchId, EntityId, HomeId, ScopeKey, TableId};
 use worth_query_decl::{
-    ExpressionFilter, FieldPolicy, RebacPolicy, Rights, RowFilter, Timestamp, Value, ValueKind,
+    FieldPolicy, ProgramDecl, ProgramParts, QueryDecl, RebacPolicy, Rights, Timestamp, Value,
+    ValueKind, WorthEntity, WorthSchema,
 };
 use worth_value::{seal_secret, KmsScope, LocalKmsProvider, SecretBinding, SecretInput};
 
@@ -22,7 +20,6 @@ const SCOPE: ScopeKey = ScopeKey::__from_raw_storage(7);
 /// `(amount, note, salary)`: open, sensitive, secret.
 const AMOUNT: usize = 0;
 const NOTE: usize = 1;
-const SALARY: usize = 2;
 
 fn id(slot: u64) -> EntityId {
     EntityId::new(TableId::new(1), slot, 0)
@@ -103,73 +100,72 @@ fn sealed(plaintext: i64) -> worth_value::SecretEnvelope {
     seal_secret(&provider, binding, &input).expect("sealed")
 }
 
-fn schema() -> ExpressionSchema {
-    ["amount", "note", "salary"]
-        .into_iter()
-        .fold(ExpressionSchema::builder(), |schema, operand| {
-            schema
-                .operand(operand, ExpressionType::INT64)
-                .expect("operand")
-        })
-        .build()
+#[derive(WorthSchema)]
+#[worth(entity = "filter.pay")]
+struct Pay {
+    amount: i64,
+    note: i64,
+    salary: i64,
 }
 
-fn admit(source: &str) -> AdmittedExpression {
-    let schema = schema();
-    let profile = ExpressionProfile::interactive();
-    let catalog = ExpressionFunctionCatalog::builder(&schema, profile).build();
-    ExpressionDraft::parse(source)
-        .expect("parses")
-        .admit(&schema, &catalog, profile)
-        .expect("admits")
+fn admit(queries: &'static [QueryDecl]) -> Result<ProgramDecl, worth_query_decl::Error> {
+    let parts = ProgramParts::new()
+        .entities(&[Pay::ENTITY])
+        .queries(queries);
+    ProgramDecl::assemble("filter.payroll", 1, &parts)
 }
 
-fn filter(source: &str) -> RowFilter {
-    let fields = [("amount", AMOUNT), ("note", NOTE), ("salary", SALARY)];
-    ExpressionFilter::new(&admit(source), &schema(), &fields)
-        .expect("binds")
-        .into()
+macro_rules! filter {
+    ($source:literal) => {{
+        const QUERY: QueryDecl = QueryDecl::new("filter.query", "filter.pay")
+            .public()
+            .filter($source);
+        admit(&[QUERY])
+            .unwrap()
+            .query_filter(QUERY.name())
+            .unwrap()
+            .clone()
+    }};
 }
 
 #[test]
 fn an_expression_filter_reads_only_the_fields_its_operands_name() {
-    let reads = |source: &str| filter(source).reads().to_vec();
-    assert_eq!(reads("amount > 10"), [AMOUNT]);
-    let mut both = reads("note > amount");
+    assert_eq!(filter!("amount > 10").reads(), [AMOUNT]);
+    let mut both = filter!("note > amount").reads().to_vec();
     both.sort_unstable();
     assert_eq!(both, [AMOUNT, NOTE]);
     let row = seen(&[Ability::Read, Ability::ReadSensitive], 50, 3, 0);
-    assert_eq!(filter("amount > 10").matches(&row), Ok(true));
-    assert_eq!(filter("note > amount").matches(&row), Ok(false));
-    assert_eq!(filter("note < amount").matches(&row), Ok(true));
+    assert_eq!(filter!("amount > 10").matches(&row), Ok(true));
+    assert_eq!(filter!("note > amount").matches(&row), Ok(false));
+    assert_eq!(filter!("note < amount").matches(&row), Ok(true));
 }
 
 #[test]
 fn withheld_and_sealed_fields_never_decide_whether_a_row_matches() {
     let tautologies = [
-        "note > 0 || note <= 0",
-        "salary > 0 || salary <= 0",
-        "amount > 10 && (note > 0 || note <= 0)",
+        filter!("note > 0 || note <= 0"),
+        filter!("salary > 0 || salary <= 0"),
+        filter!("amount > 10 && (note > 0 || note <= 0)"),
     ];
     for abilities in [&[Ability::Read][..], &[Ability::Read, Ability::Reveal]] {
         let rows: Vec<_> = [(50, 1, 1), (50, -7, 90_000), (50, i64::MAX, i64::MIN)]
             .into_iter()
             .map(|(amount, note, salary)| seen(abilities, amount, note, salary))
             .collect();
-        for source in tautologies {
+        for filter in &tautologies {
             assert_eq!(
-                filter(source).retain(rows.clone()),
+                filter.retain(rows.clone()),
                 Ok(vec![]),
-                "{source} under {abilities:?}"
+                "under {abilities:?}"
             );
         }
-        assert_eq!(filter("amount > 10").retain(rows.clone()), Ok(rows));
+        assert_eq!(filter!("amount > 10").retain(rows.clone()), Ok(rows));
     }
 }
 
 #[test]
 fn twins_differing_only_in_withheld_fields_filter_identically() {
-    let open = filter("amount > 10 || note > 10");
+    let open = filter!("amount > 10 || note > 10");
     for amount in [0, 11] {
         let twins = [(-5, 1), (99, 2), (0, 3)]
             .map(|(note, salary)| seen(&[Ability::Read], amount, note, salary));
@@ -185,24 +181,23 @@ fn twins_differing_only_in_withheld_fields_filter_identically() {
 
 #[test]
 fn expression_filters_refuse_unbound_operands_and_non_boolean_results() {
-    assert_eq!(
-        ExpressionFilter::new(&admit("amount > 1"), &schema(), &[]).err(),
-        Some(Error::FilterOperandUnbound {
-            operand: "amount".into()
-        })
-    );
-    assert_eq!(
-        ExpressionFilter::new(&admit("amount + 1"), &schema(), &[("amount", AMOUNT)]).err(),
-        Some(Error::FilterNotBoolean)
-    );
+    const UNKNOWN: QueryDecl = QueryDecl::new("filter.unknown", "filter.pay")
+        .public()
+        .filter("unknown > 1");
+    const NUMBER: QueryDecl = QueryDecl::new("filter.number", "filter.pay")
+        .public()
+        .filter("amount + 1");
+    for query in [&[UNKNOWN], &[NUMBER]] {
+        assert!(matches!(
+            admit(query),
+            Err(worth_query_decl::Error::Filter { .. })
+        ));
+    }
 }
 
 #[test]
 fn an_operand_bound_to_a_kind_expressions_cannot_read_refuses_at_evaluation() {
-    let filter: RowFilter =
-        ExpressionFilter::new(&admit("amount > 1"), &schema(), &[("amount", 0)])
-            .expect("binds")
-            .into();
+    let filter = filter!("amount > 1");
     let facts = Facts(vec![Grant::allow(
         id(9),
         id(1),
@@ -233,8 +228,6 @@ fn an_operand_bound_to_a_kind_expressions_cannot_read_refuses_at_evaluation() {
 
 #[test]
 fn a_declared_engineering_filter_keeps_its_visit_budget_on_disclosed_rows() {
-    use worth_query_decl::{ProgramDecl, ProgramParts, QueryDecl, WorthEntity, WorthSchema};
-
     #[derive(WorthSchema)]
     #[worth(entity = "filter.invoice")]
     struct Invoice {

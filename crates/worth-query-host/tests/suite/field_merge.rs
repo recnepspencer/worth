@@ -2,7 +2,8 @@
 //! row on two branches both land, and only one field both sides changed
 //! differently conflicts.
 
-use worth_query_host::{Ability, Acted, ConflictKind, Run, Session, MAIN};
+use worth_query_decl::Ability;
+use worth_query_host::{Acted, ConflictKind, Run, Session, MAIN};
 
 use super::fixture::{editor_home, part, principal, Cad, Edit, Part, EDITOR};
 

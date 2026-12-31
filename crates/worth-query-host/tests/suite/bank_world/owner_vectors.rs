@@ -3,8 +3,8 @@
 //! partition, and the owners production's snapshot diff names must be
 //! the ones `owner_vector` proves.
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{ClassOwner, EntityId, ScopeKey, Session};
+use worth_query_decl::{EntityId, EntityRef, ScopeKey};
+use worth_query_host::{ClassOwner, Session};
 
 use super::owner_sides::{child, north_reader};
 use super::program::{

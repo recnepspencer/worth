@@ -1,12 +1,11 @@
 //! Entities: rows with generational identity, their uniqueness, exclusive
 //! aspect groups and ownership.
 
-use worth_authz::RowShape;
 use worth_id::TableId;
 use worth_value::SchemaDescriptor;
 
 use super::index::IndexDecl;
-use crate::row::{lower, row_shape, FieldDecl, FieldId, WorthRow};
+use crate::row::{lower, FieldDecl, FieldId, WorthRow};
 use crate::Error;
 
 /// Where a row lives, which decides whether it forks and rewinds.
@@ -190,7 +189,7 @@ impl EntityDecl {
         &self,
         item: &str,
         source: &str,
-    ) -> Result<crate::ExpressionFilter, Error> {
+    ) -> Result<crate::filter::ExpressionFilter, Error> {
         super::expression::admit_over(
             self.field_decls(),
             source,
@@ -248,8 +247,7 @@ impl EntityDecl {
     pub const fn __answers<Q: crate::WorthProducer, S: WorthEntity>(mut self) -> Self {
         let question = Q::PRODUCER;
         assert!(
-            matches!(question.evaluation(), crate::Evaluation::Fresh)
-                && !question.requires_fresh_occurrence(),
+            !question.requires_fresh_occurrence(),
             "answers require a reusable fresh producer"
         );
         assert!(
@@ -448,11 +446,6 @@ impl EntityDecl {
     /// The one schema descriptor of the entity's own fields.
     pub fn schema(&self) -> Result<SchemaDescriptor, Error> {
         lower(self.name, self.version, self.fields)
-    }
-
-    /// Per-field disclosure policies, in column order.
-    pub fn row_shape(&self) -> RowShape {
-        row_shape(self.fields)
     }
 }
 

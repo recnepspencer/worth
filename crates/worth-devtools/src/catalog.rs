@@ -3,7 +3,8 @@
 //! branch rules and policies — read from the program the home runs, never
 //! restated by hand. It holds declarations only, never a row.
 
-use worth_query_host::{Home, ProgramDecl};
+use worth_query_decl::ProgramDecl;
+use worth_query_host::Home;
 
 use crate::json::Json;
 

@@ -183,7 +183,7 @@ fn branch(w: &World) -> BranchId {
 
 #[test]
 fn protected_merge_approval_requires_all_contributors_and_ordinary_changes() {
-    use worth_query_host::{BranchProtection, PurposeId};
+    use worth_query_decl::{BranchProtection, PurposeId};
 
     let w = apart(false, &OWNERS);
     let source = branch(&w);

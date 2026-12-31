@@ -6,7 +6,8 @@ use worth_http::{
     AuthenticatedCaller, HttpAuthenticator, HttpLimits, WorthHttpRouter, WorthHttpServer,
 };
 use worth_jobs::{Error, JobCompletion, JobCompletionReceipt, JobStatus, COMPLETE_PATH};
-use worth_query_host::{InlineBytes, Timestamp};
+use worth_query_decl::Timestamp;
+use worth_query_host::RawBytes;
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
 
 use super::world::{Desk, Render, Test, World, LEASE};
@@ -99,8 +100,8 @@ fn answered(out: &[u8]) -> bool {
 
 fn completion(lease: &[u8], output: &u32) -> Test<Vec<u8>> {
     let body = JobCompletion {
-        lease: InlineBytes::try_new(lease.to_vec())?,
-        output: InlineBytes::try_new(encode_column(output)?.into_vec())?,
+        lease: RawBytes::try_new(lease.to_vec())?,
+        output: RawBytes::try_new(encode_column(output)?.into_vec())?,
     };
     Ok(encode_column(&body)?.into_vec())
 }

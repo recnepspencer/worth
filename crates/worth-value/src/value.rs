@@ -8,7 +8,7 @@ use crate::codec::{
     encode_key, ColumnReader, ColumnWriter, OrderedKey, TypeFingerprint, WorthBinaryValue,
 };
 use crate::{
-    BigInt, BlobRef, CanonicalF64, CivilDate, Decimal, Error, InlineBytes, PersistentNameId,
+    BigInt, BlobRef, CanonicalF64, CivilDate, Decimal, Error, PersistentNameId, RawBytes,
     SecretEnvelope, Timestamp,
 };
 
@@ -28,7 +28,7 @@ pub enum Value {
     Decimal(Arc<Decimal>),
     BigInt(Arc<BigInt>),
     Text(Arc<str>),
-    Bytes(InlineBytes),
+    Bytes(RawBytes),
     Date(CivilDate),
     Timestamp(Timestamp),
     Entity(EntityId),

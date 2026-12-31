@@ -1,9 +1,10 @@
 //! Conditional writes and the disclosed first-parent history they leave.
 
 use crate::suite::fixture::cad;
+use worth_query_decl::PurposeId;
 use worth_query_host::{
-    Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, HomeId, PurposeId, RamDisk, RamMedia,
-    Run, RunKey, MAIN,
+    Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, HomeId, RamDisk, RamMedia, Run, RunKey,
+    MAIN,
 };
 
 use super::fixture::{

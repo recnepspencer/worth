@@ -154,16 +154,16 @@ impl TransactionFeed {
 impl Diagnostics {
     /// Cumulative operator work since this home was opened, in it and in
     /// its environment forks.
-    pub fn path_stats<W: worth_query_decl::WorthPathProducer>(&self) -> crate::PathStats {
+    pub fn path_stats<W: worth_query_decl::WorthPathProducer>(&self) -> crate::SettledWork {
         self.settled_work(W::NAME)
     }
 
     /// The same for a join. A pair that stopped meeting runs no callback.
-    pub fn pair_stats<W: worth_query_decl::WorthPairProducer>(&self) -> crate::PairStats {
+    pub fn pair_stats<W: worth_query_decl::WorthPairProducer>(&self) -> crate::SettledWork {
         self.settled_work(W::NAME)
     }
 
-    fn settled_work(&self, producer: &str) -> crate::PathStats {
+    fn settled_work(&self, producer: &str) -> crate::SettledWork {
         let meter = self.lowered.meters.get(producer);
         meter.map(|meter| meter.read()).unwrap_or_default()
     }

@@ -7,15 +7,14 @@ use std::sync::Arc;
 
 use worth_devtools::Error as Unchecked;
 use worth_jobs::{
-    dispatch, Error, HybridWebhookVerifier, JobAuthority, JobDispatch, JobHost, JobOptions,
-    PluginHost, PluginId, PluginManifest, SignedJobLease, WebhookAdmission, WebhookConfig,
-    WebhookMount, WorthJob, WorthWebhookIngress,
+    Error, HybridWebhookVerifier, JobAuthority, JobDispatch, JobHost, JobOptions, PluginHost,
+    PluginId, PluginManifest, SignedJobLease, WebhookAdmission, WebhookConfig, WebhookMount,
+    WorthJob, WorthWebhookIngress,
 };
-use worth_query_decl::{Declares, Effect};
+use worth_query_decl::{Ability, Declares, Effect, EntityId, Rights, Timestamp};
 use worth_query_host::{
-    Ability, Draft, EntityId, Grant, GrantTarget, Home, HomeWorker, KeyProvider, KmsScope,
-    LocalKmsProvider, ManualClock, PinnedSnapshot, PrincipalId, RamDisk, RamMedia, Rights, Run,
-    Standing, Timestamp, MAIN,
+    Draft, Grant, GrantTarget, Home, HomeWorker, KeyProvider, KmsScope, LocalKmsProvider,
+    ManualClock, PinnedSnapshot, RamDisk, RamMedia, Run, Standing, MAIN,
 };
 use worth_sso::{HybridSigningKey, Identity, IdentityHome, KeyCustody};
 use worth_value::MasterKey;
@@ -67,7 +66,7 @@ pub struct Shopfront {
     key: HybridSigningKey,
     publisher: HybridSigningKey,
     id: PluginId,
-    principal: PrincipalId,
+    principal: EntityId,
     owner: EntityId,
     leases: Vec<SignedJobLease>,
     events: u64,
@@ -310,7 +309,7 @@ impl Shopfront {
         };
         let asked = session.try_act::<Request, _, Error>(Run::Fresh, item.id(), None, |d| {
             let asked = d.ask::<Synced>(item)?;
-            dispatch::<J>(d, &asked, options)
+            self.jobs.dispatch::<J>(d, &asked, options)
         });
         asked.map_err(unchecked)?.executed()?;
         Ok(())

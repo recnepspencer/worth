@@ -9,9 +9,9 @@ use crate::Error;
 ///
 /// Equality and ordering are bytewise; they carry no domain meaning.
 #[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct InlineBytes(Arc<[u8]>);
+pub struct RawBytes(Arc<[u8]>);
 
-impl InlineBytes {
+impl RawBytes {
     /// One tag byte and four length bytes share the `u32` frame.
     pub const MAXIMUM_LENGTH: usize = 0xFFFF_FFFF - 5;
 
@@ -26,22 +26,22 @@ impl InlineBytes {
     /// compiled. An array longer than [`Self::MAXIMUM_LENGTH`] does not build:
     ///
     /// ```compile_fail
-    /// use worth_value::InlineBytes;
-    /// let oversized: fn(&[u8; InlineBytes::MAXIMUM_LENGTH + 1]) -> InlineBytes =
-    ///     InlineBytes::from_array;
+    /// use worth_value::RawBytes;
+    /// let oversized: fn(&[u8; RawBytes::MAXIMUM_LENGTH + 1]) -> RawBytes =
+    ///     RawBytes::from_array;
     /// ```
     ///
     /// ```
-    /// use worth_value::InlineBytes;
-    /// let largest: fn(&[u8; InlineBytes::MAXIMUM_LENGTH]) -> InlineBytes =
-    ///     InlineBytes::from_array;
-    /// assert_eq!(InlineBytes::from_array(&[1, 2, 3]).as_bytes(), &[1, 2, 3]);
+    /// use worth_value::RawBytes;
+    /// let largest: fn(&[u8; RawBytes::MAXIMUM_LENGTH]) -> RawBytes =
+    ///     RawBytes::from_array;
+    /// assert_eq!(RawBytes::from_array(&[1, 2, 3]).as_bytes(), &[1, 2, 3]);
     /// ```
     pub fn from_array<const N: usize>(bytes: &[u8; N]) -> Self {
         const {
             assert!(
                 N <= Self::MAXIMUM_LENGTH,
-                "InlineBytes holds at most MAXIMUM_LENGTH bytes"
+                "RawBytes holds at most MAXIMUM_LENGTH bytes"
             )
         };
         Self(Arc::from(bytes.as_slice()))

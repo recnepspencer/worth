@@ -10,9 +10,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use worth_query_decl::{EntityId, Timestamp};
 use worth_query_host::{
-    Acted, EntityId, Error, Home, PreparedPreview, RamDisk, Run, RunKey, Session, SnapshotRead,
-    StagedPreview, Stamp, Timestamp, MAIN,
+    Acted, Error, Home, PreparedPreview, RamDisk, Run, RunKey, Session, SnapshotRead,
+    StagedPreview, Stamp, MAIN,
 };
 
 use super::fixture::{principal, EDITOR};

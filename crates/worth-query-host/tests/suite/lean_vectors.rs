@@ -3,11 +3,8 @@
 //! production, and compared with the vector Lean proves (by `decide`, or by
 //! the statement of a theorem about the fixture).
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Acted, EntityId, Error, Grant, GrantTarget, Home, RamDisk, RamMedia, Rights, Run, Session,
-    Timestamp,
-};
+use worth_query_decl::{EntityId, EntityRef, Rights, Timestamp};
+use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, RamDisk, RamMedia, Run, Session};
 
 use super::fixture::{config, entrant, open_on, part, Cad, Edit, Part, EDITOR, SCOPE, VIEWER};
 use super::tier_one_producers::{

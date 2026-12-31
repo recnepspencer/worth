@@ -3,10 +3,10 @@
 //! and a reopen keeps every one.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Disclosed, EntityRef, RebacPolicy, WorthAbilities,
-    WorthAction, WorthSchema,
+    worth_program, Ability, BranchAuthorization, Disclosed, EntityId, EntityRef, RebacPolicy,
+    Rights, WorthAbilities, WorthAction, WorthSchema,
 };
-use worth_query_host::{Ability, Acted, EntityId, Grant, GrantTarget, Home, RamDisk, Rights, Run};
+use worth_query_host::{Acted, Grant, GrantTarget, Home, RamDisk, Run};
 
 use super::super::fixture::{principal, EDITOR, SCOPE};
 use super::{holder, open};

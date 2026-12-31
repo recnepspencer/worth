@@ -6,12 +6,11 @@
 //! has expired fences that attempt in a commit before it lets the ledger
 //! send the job again. For a staged kind, each closes the intakes no
 //! attempt it closed or ended can record any more.
+use crate::record::RunState;
 use std::sync::Arc;
 
-use worth_query_decl::{Declares, Effect, QuestionOf};
-use worth_query_host::{
-    Dispatch, DriverOutcome, HomeWorkerBuilder, PrincipalId, Probe, ReconcileOutcome,
-};
+use worth_query_decl::{Declares, Effect, EntityId, QuestionOf};
+use worth_query_host::{Dispatch, DriverOutcome, HomeWorkerBuilder, Probe, ReconcileOutcome};
 
 use crate::host::Inner;
 use crate::lease::LeaseTerms;
@@ -50,7 +49,7 @@ impl<P: JobProgram> JobHost<P> {
     pub(crate) fn serve_for<'a, J: WorthJob>(
         &self,
         worker: HomeWorkerBuilder<'a, P>,
-        agent: Option<PrincipalId>,
+        agent: Option<EntityId>,
         deliver: impl Fn(LeasedJob<J>) -> Result<(), Error> + Send + Sync + 'static,
     ) -> Result<HomeWorkerBuilder<'a, P>, Error>
     where
@@ -75,7 +74,7 @@ fn dispatch<P: JobProgram, J: WorthJob>(
     send: &Dispatch<'_>,
     message: &JobDispatch<J>,
     (serves, deliver): (
-        Option<PrincipalId>,
+        Option<EntityId>,
         &impl Fn(LeasedJob<J>) -> Result<(), Error>,
     ),
 ) -> Result<DriverOutcome, Error> {

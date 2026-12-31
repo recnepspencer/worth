@@ -4,10 +4,8 @@
 //! reads its account's rate through the field naming the account, to the
 //! cent, so an edit moving it by less than half a cent stops at the field.
 
-use worth_query_decl::{EntityRef, WorthAction};
-use worth_query_host::{
-    Ability, Committed, DerivedReport, Draft, Error, Grant, GrantTarget, Rights, Run, Session,
-};
+use worth_query_decl::{Ability, EntityRef, Rights, WorthAction};
+use worth_query_host::{Committed, DerivedReport, Draft, Error, Grant, GrantTarget, Run, Session};
 
 use super::super::fixture::text;
 use super::program::{

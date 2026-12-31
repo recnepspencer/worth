@@ -2,9 +2,10 @@ use super::{plan, A};
 use crate::suite::fixture::{owner, task, Desk, Edit, TempDir};
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_decl::{Ability, Rights, Timestamp};
 use worth_query_host::{
-    Ability, Acted, BackupArchive, CursorKey, Grant, GrantTarget, Home, HomeConfig, ManualClock,
-    RamDisk, RamMedia, RecoveryLimits, Rights, Run, RunKey, Timestamp, MAIN,
+    Acted, BackupArchive, CursorKey, Grant, GrantTarget, Home, HomeConfig, ManualClock, RamDisk,
+    RamMedia, RecoveryLimits, Run, RunKey, MAIN,
 };
 
 #[test]

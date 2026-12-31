@@ -1,7 +1,7 @@
 //! Installation and witnessed row emission shared by paths and pairs.
 use super::{
-    codec, fetch, AspectDecl, DerivedDecl, EntityId, EntityLayout, InlineBytes, Install,
-    ProducedOutput, ProducerLabel, ProducerRegistry, TableId, Value,
+    codec, fetch, AspectDecl, DerivedDecl, EntityId, EntityLayout, Install, ProducedOutput,
+    ProducerLabel, ProducerRegistry, RawBytes, TableId, Value,
 };
 use crate::schema::{UndecidedReason, WorkMeter};
 use std::{collections::BTreeSet, sync::Arc};
@@ -41,7 +41,7 @@ pub(super) fn output(
 pub(super) fn emit_settled(
     reads: &mut DerivedReads<'_, '_>,
     (name, layout): (&'static str, &EntityLayout),
-    key: InlineBytes,
+    key: RawBytes,
     ends: impl IntoIterator<Item = (usize, Value)>,
     answer: Result<Vec<Option<Value>>, UndecidedReason>,
     witnesses: BTreeSet<EntityId>,

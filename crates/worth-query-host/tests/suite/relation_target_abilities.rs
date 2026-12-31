@@ -7,9 +7,9 @@
 //! A home refuses to open on a policy inheriting grants through such a
 //! relation, which would hand the target's audience rights on the source.
 
-use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthRelation};
+use worth_query_decl::{worth_program, Ability, BranchAuthorization, RebacPolicy, WorthRelation};
 use worth_query_host::{
-    Ability, Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run, MAIN,
+    Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run, MAIN,
 };
 
 use super::fixture::shop::{

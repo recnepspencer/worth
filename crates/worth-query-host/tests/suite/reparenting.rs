@@ -6,8 +6,8 @@
 //! worth-query-decl) nor assemble. A merge preview lands a move made on a
 //! branch as the old owner edge removed and the new one added.
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, Acted, Error, Grant, GrantTarget, Rights, Run, ScopeKey, Session};
+use worth_query_decl::{Ability, EntityRef, Rights, ScopeKey};
+use worth_query_host::{Acted, Error, Grant, GrantTarget, Run, Session};
 use worth_value::GraphBreach;
 
 use super::fixture::SCOPE;

@@ -13,10 +13,10 @@
 //! when it lands or is rejected.
 mod land;
 
-use worth_query_decl::{ApprovalTrigger, Bypass, WorthProgram};
+use worth_query_decl::{Ability, ApprovalTrigger, Bypass, EntityId, Rights, WorthProgram};
 use worth_query_host::{
-    Ability, Acted, BranchId, EntityId, Error as HomeError, GovernanceTx, Grant, GrantTarget, Home,
-    PrincipalId, RefTransaction, ReviewedHead, Rights, Session,
+    Acted, BranchId, Error as HomeError, GovernanceTx, Grant, GrantTarget, Home, RefTransaction,
+    ReviewedHead, Session,
 };
 
 use crate::{Error, StagingPolicy};
@@ -53,7 +53,7 @@ pub(crate) enum IntakeWrite {
 pub(crate) struct Intake {
     pub branch: BranchId,
     origin: BranchId,
-    pub agent: PrincipalId,
+    pub agent: EntityId,
     pub grant: EntityId,
     name: String,
 }
@@ -86,7 +86,7 @@ pub(crate) type OnReject<P> =
 /// The intake branches of one open home. Clones share it.
 pub struct Intakes<P> {
     home: Home<P>,
-    steward: PrincipalId,
+    steward: EntityId,
     recorded: Recorded<P>,
     on_land: OnLand<P>,
     on_reject: OnReject<P>,
@@ -133,7 +133,7 @@ impl<P: WorthProgram> Intakes<P> {
     pub(crate) fn require_quarantined(
         &self,
         policy: StagingPolicy,
-        agent: PrincipalId,
+        agent: EntityId,
         origin: BranchId,
     ) -> Result<(), Error> {
         self.home
@@ -144,7 +144,7 @@ impl<P: WorthProgram> Intakes<P> {
         &self,
         g: &mut GovernanceTx<'_, P, false>,
         policy: StagingPolicy,
-        agent: PrincipalId,
+        agent: EntityId,
         origin: BranchId,
     ) -> Result<(), Error> {
         policy.validate()?;
@@ -190,7 +190,7 @@ impl<P: WorthProgram> Intakes<P> {
     pub(crate) fn intake(
         &self,
         policy: StagingPolicy,
-        agent: PrincipalId,
+        agent: EntityId,
         origin: BranchId,
         name: String,
     ) -> Result<Intake, Error> {

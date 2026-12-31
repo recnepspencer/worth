@@ -4,8 +4,8 @@
 //! by the fields it names, never against what they held, and a formula
 //! that fails on a withheld value lands alike and settles absent.
 
-use worth_query_decl::{Disclosed, EntityRef, FormulaField};
-use worth_query_host::{Ability, Home, Session};
+use worth_query_decl::{Ability, Disclosed, EntityRef, FormulaField};
+use worth_query_host::{Home, Session};
 
 /// A home, its teller and scribe, and the assessment the teller wrote.
 type World = (

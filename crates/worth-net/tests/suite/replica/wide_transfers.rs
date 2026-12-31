@@ -5,13 +5,12 @@ use super::super::keys::{caller, Keys, Test};
 use std::sync::Arc;
 use worth_net::{ConnectionId, WorthNetClient, WorthNetServer, MAX_FRAME_BYTES};
 use worth_query_decl::{
-    worth_program, BlobField, BranchAuthorization, RebacPolicy, WorthAbilities, WorthAction,
-    WorthBinaryValue, WorthSchema,
+    worth_program, Ability, BlobField, BranchAuthorization, EntityId, RebacPolicy, Rights,
+    ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthBinaryValue, WorthSchema,
 };
 use worth_query_host::{
-    Ability, CommitId, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock,
-    PrincipalId, RamDisk, RamMedia, ReadReplica, ReplicaSite, Rights, Run, ScopeKey, Timestamp,
-    MAIN,
+    CommitId, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
+    RamMedia, ReadReplica, ReplicaSite, Run, MAIN,
 };
 
 const HOME: HomeId = HomeId::from_bytes([1; 16]);
@@ -79,7 +78,7 @@ fn noise(len: usize, seed: u64) -> Vec<u8> {
 
 struct World {
     home: Home<Sheets>,
-    author: PrincipalId,
+    author: EntityId,
     site: ReplicaSite,
 }
 impl World {

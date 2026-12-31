@@ -305,13 +305,13 @@ impl<D: WorthRule> Entries for Listing<Rule, D> {
 impl<D: WorthProducer> Entries for Listing<Producer, D> {
     fn installed(parts: &ProgramParts, seen: &mut Seen) -> Result<(), Error> {
         let decl = D::PRODUCER;
-        if D::NAME != decl.name() || !decl.hands_over::<D::Output>() {
+        if !decl.hands_over::<D::Output>() {
             return Err(Error::invalid(
-                D::NAME,
-                "the producer's name or output is not its declaration's",
+                decl.name(),
+                "the producer's output is not its declaration's",
             ));
         }
-        require::<Producer>(parts.producers.contains(&decl), D::NAME, seen)
+        require::<Producer>(parts.producers.contains(&decl), decl.name(), seen)
     }
 }
 

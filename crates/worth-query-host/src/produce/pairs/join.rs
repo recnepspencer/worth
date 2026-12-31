@@ -4,11 +4,11 @@
 use std::collections::BTreeSet;
 
 use worth_relational::{DerivedReads, IndexQuery, ProducerDefect, Refusal};
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 use super::*;
 use crate::schema::{bounds, grid, grown, ordered_value, UndecidedReason};
-use crate::PairStats;
+use crate::SettledWork;
 
 pub(super) const TAG_DECIDE: u8 = 0;
 pub(super) const TAG_DETAIL: u8 = 1;
@@ -32,7 +32,7 @@ pub(super) fn spawn_partners(
         }
     }
     if joined != 0 {
-        inputs.meter.add(PairStats {
+        inputs.meter.add(SettledWork {
             joined,
             ..Default::default()
         });
@@ -64,11 +64,11 @@ pub(super) fn settle_child<W: WorthPairProducer>(
     }
 }
 
-fn child_key(tag: u8, right: EntityId) -> Result<InlineBytes, ProducerStop> {
+fn child_key(tag: u8, right: EntityId) -> Result<RawBytes, ProducerStop> {
     let mut bytes = Vec::with_capacity(1 + EntityId::WIRE_BYTES);
     bytes.push(tag);
     bytes.extend_from_slice(&right.to_le_bytes());
-    Ok(InlineBytes::try_new(bytes).map_err(codec)?)
+    Ok(RawBytes::try_new(bytes).map_err(codec)?)
 }
 
 /// The stage and the right end a [`child_key`] names.
@@ -135,10 +135,10 @@ struct Pair<'a> {
 }
 
 impl Pair<'_> {
-    fn row_key(&self) -> Result<InlineBytes, ProducerStop> {
+    fn row_key(&self) -> Result<RawBytes, ProducerStop> {
         let (left, right) = self.ends;
         let key = [left.to_le_bytes(), right.to_le_bytes()].concat();
-        Ok(InlineBytes::try_new(key).map_err(codec)?)
+        Ok(RawBytes::try_new(key).map_err(codec)?)
     }
 
     fn decide<W: WorthPairProducer>(
@@ -150,7 +150,7 @@ impl Pair<'_> {
         let ready =
             self.inputs.left.decided(reads, left)? && self.inputs.right.decided(reads, right)?;
         if !ready {
-            self.inputs.meter.add(PairStats {
+            self.inputs.meter.add(SettledWork {
                 undecided: 1,
                 ..Default::default()
             });
@@ -167,7 +167,7 @@ impl Pair<'_> {
             },
             |access| (run.decide)(access, ends.0, ends.1),
         )?;
-        let mut stats = PairStats {
+        let mut stats = SettledWork {
             executions: 1,
             pair_evaluations: 1,
             ..Default::default()

@@ -61,7 +61,7 @@ pub struct Slot;
 
 const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
     count: std::num::NonZeroU8::MIN,
-    ability: worth_query_host::Ability::Approve,
+    ability: worth_query_decl::Ability::Approve,
     distinct_from_authors: true,
 };
 
@@ -417,7 +417,8 @@ fn assembly_refuses_duplicate_ranks_unregistered_relations_and_wrong_endpoints()
 
 #[test]
 fn signed_trial_and_publication_keep_the_reviewed_order() {
-    use worth_query_host::{Ability, GrantTarget, SignedMergePreparation, SignedMergeStatus};
+    use worth_query_decl::Ability;
+    use worth_query_host::{GrantTarget, SignedMergePreparation, SignedMergeStatus};
     let home = open(&RamDisk::new(), Arc::default());
     let (s, tasks @ [base, a, _, c, d]) = seed(&home);
     let owner = s.pin().unwrap().row(base).unwrap().plan;

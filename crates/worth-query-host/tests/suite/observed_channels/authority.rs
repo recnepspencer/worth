@@ -4,9 +4,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use worth_query_host::{
-    Ability, Acted, Clock, Error, Grant, GrantTarget, ManualClock, Rights, Run, Timestamp, MAIN,
-};
+use worth_query_decl::{Ability, Rights, Timestamp};
+use worth_query_host::{Acted, Clock, Error, Grant, GrantTarget, ManualClock, Run, MAIN};
 use worth_value::MonotonicInstant;
 
 use super::{health, Assign, Health, Worker, World, KEYED};

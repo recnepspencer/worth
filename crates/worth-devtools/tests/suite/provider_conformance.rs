@@ -9,11 +9,12 @@ use worth_devtools::{
     ProviderReport, SandboxProvider,
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, WorthAction,
+    WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig, InlineBytes,
-    RamMedia, Rights, Run, MAIN,
+    Acted, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig, RamMedia, RawBytes,
+    Run, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -52,7 +53,7 @@ pub(super) fn ship(home: &Home<Post>, number: u64, parcels: u64) -> HostResult<(
     let session = home.session(clerk)?;
     let shipped = session.act::<Ship, _>(Run::Fresh, clerk, None, |draft| {
         for operation in number..number + parcels {
-            let payload = EffectPayload::Inline(InlineBytes::try_new(b"parcel".to_vec())?);
+            let payload = EffectPayload::Inline(RawBytes::try_new(b"parcel".to_vec())?);
             draft.send_effect(EffectIntent {
                 destination: 1,
                 operation,

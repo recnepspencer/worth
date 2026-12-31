@@ -18,7 +18,7 @@ fn current(
     owner: EntityRef<Account>,
     k: i64,
 ) -> Result<(u64, i128), Error> {
-    let answer = w.reduced::<ByPocket>(&Pockets::of(owner, (k,)))?;
+    let answer = w.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner, (k,)))?;
     Ok(answer)
 }
 
@@ -32,7 +32,11 @@ fn new_owner_and_each_edited_prefix_have_their_own_exact_pair() {
         assert_eq!(current(w, owner, 7)?, (1, 0));
         w.set(row, Allocation::USD_CENTS, 100)?;
         assert_eq!(current(w, owner, 7)?, (1, 100));
-        assert_eq!(w.reduced::<ByMemo>(&Memos::of(owner, (0,)))?.1, 100);
+        assert_eq!(
+            w.reduced::<ByMemo>(&worth_query_decl::GroupRef::<Memos>::new(owner, (0,)))?
+                .1,
+            100
+        );
         for (from, to) in [(7, 8), (8, 7)] {
             w.set(row, Allocation::POCKET, to)?;
             assert_eq!(current(w, owner, from)?, (0, 0));
@@ -133,7 +137,13 @@ fn empty_probe_detects_zero_but_ignores_an_adjacent_bucket() {
         let mut counts = vec![];
         let (_, receipt) = teller
             .act::<Relabel, _>(Run::Fresh, owner.id(), None, |w| {
-                counts.push(w.reduced::<ByPocket>(&Pockets::of(owner, (7,)))?.0);
+                counts.push(
+                    w.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(
+                        owner,
+                        (7,),
+                    ))?
+                    .0,
+                );
                 if counts.len() == 1 {
                     act::<Teller, _>(&other, |d| d.insert(allocation(owner, bucket, 0)))?;
                 }
@@ -202,13 +212,13 @@ fn disclosure_twins_refuse_hidden_and_absent_equally_and_revocation_fences_a_dec
     super::super::fixture::grant(
         &home,
         ("observer-commit", reader.principal()),
-        &[worth_query_host::Ability::Commit],
+        &[worth_query_decl::Ability::Commit],
         GrantTarget::Branch(worth_query_host::MAIN),
     );
     act::<Relabel, _>(&reader, |w| {
         for id in [gone, hidden] {
             assert!(
-                matches!(w.reduced::<ByPocket>(&Pockets::of(id,(7,))), Err(Error::NotFound(e)) if e == id.id())
+                matches!(w.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(id,(7,))), Err(Error::NotFound(e)) if e == id.id())
             );
         }
         Ok(())

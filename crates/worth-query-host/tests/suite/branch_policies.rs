@@ -13,13 +13,13 @@ use std::num::NonZeroU8;
 
 use worth_query_decl::{
     worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
-    BranchGateDecl, BranchPolicyDecl, EntityRef, InvariantScope, Landing, QuorumExpr, RebacPolicy,
-    WorthAbilities, WorthAction, WorthBranch, WorthBranchPolicy, WorthSchema,
+    BranchGateDecl, BranchPolicyDecl, DisclosedField, EntityId, EntityRef, InvariantScope, Landing,
+    QuorumExpr, RebacPolicy, ScopeKey, Value, WorthAbilities, WorthAction, WorthBranch,
+    WorthBranchPolicy, WorthSchema,
 };
 use worth_query_host::{
-    Acted, ApprovalProgress, BranchId, CursorKey, DisclosedField, EntityId, Error, GateReadiness,
-    GrantTarget, Home, HomeConfig, LandingOutcome, RamDisk, RamMedia, RefusalKind, Run, ScopeKey,
-    Session, Side, Value, MAIN,
+    Acted, ApprovalProgress, BranchId, CursorKey, Error, GateReadiness, GrantTarget, Home,
+    HomeConfig, LandingOutcome, RamDisk, RamMedia, RefusalKind, Run, Session, Side, MAIN,
 };
 
 use super::fixture::{clock, grant, seeded, text, HOME};
@@ -319,7 +319,8 @@ fn a_label_added_beside_the_first_triggers_the_label_rule() {
 
 #[test]
 fn revert_resolution_rechecks_pricing_at_choice_and_seal() {
-    use worth_query_host::{BranchProtection, RevertSide};
+    use worth_query_decl::BranchProtection;
+    use worth_query_host::RevertSide;
     let home = home();
     let rights = [STOCKER, &[Ability::ReadSensitive]].concat();
     let s = member(&home, "author", &rights, &rights);

@@ -5,7 +5,8 @@
 //! named exists or not. A principal is no group a protector may join or
 //! leave, for its members would hold its every grant.
 
-use worth_query_host::{Ability, EntityId, GrantTarget, MAIN};
+use worth_query_decl::{Ability, EntityId};
+use worth_query_host::{GrantTarget, MAIN};
 
 use super::delegated_grants::{reads, refused_on, teams};
 use super::fixture::org::{chart, organize, owner_grant, staff, Employee, Team, STAFF, TEAM_A};

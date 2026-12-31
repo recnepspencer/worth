@@ -1,12 +1,12 @@
 //! Typed entity splits through declared actions and disclosed snapshots.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy, WorthAction,
+    worth_program, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy, ScopeKey, WorthAction,
     WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthSchema,
 };
 use worth_query_host::{
     Acted, Draft, EntityName, Error, GrantTarget, Home, NameInput, NameSelection, NamingBatch,
-    RamDisk, RamMedia, ResolvedName, Run, ScopeKey, Session, SplitPosture, MAIN,
+    RamDisk, RamMedia, ResolvedName, Run, Session, SplitPosture, MAIN,
 };
 
 mod confined;

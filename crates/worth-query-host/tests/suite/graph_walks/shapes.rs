@@ -4,12 +4,13 @@
 //! bounds cut it exactly where they say, telling when the row bound left
 //! a row out.
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{EdgeDirection, PinnedSnapshot, WalkLimit};
-use worth_query_host::{EntityId, Walk};
+use worth_query_decl::{EdgeDirection, EntityId, EntityRef};
+use worth_query_host::Walk;
+use worth_query_host::{PinnedSnapshot, WalkLimit};
 
 use super::program::{edit, graph_home, nodes, Bridge, Graph, Link, Node};
-use worth_query_host::{ScopeKey, WalkRelation};
+use worth_query_decl::ScopeKey;
+use worth_query_host::WalkRelation;
 
 const SHARED: ScopeKey = ScopeKey::DEFAULT;
 

@@ -80,6 +80,6 @@ pub fn lawful(
         });
     Ok([
         pin.check::<CheckCount>(bin)?,
-        pin.check::<CheckLot>(&Lots::of(bin, (7,)))?,
+        pin.check::<CheckLot>(&worth_query_decl::GroupRef::<Lots>::new(bin, (7,)))?,
     ])
 }

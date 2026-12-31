@@ -5,7 +5,8 @@ use super::{
     attach, bytes, config, editor_home, empty, open_on, principal, read_all, sweep, upload,
     vault_with, Acted, Cad, Edit, EntityRef, Error, Run, Vault, EDITOR, VIEWER,
 };
-use worth_query_host::{Ability, FsMedia, GrantTarget, PinnedSnapshot};
+use worth_query_decl::Ability;
+use worth_query_host::{FsMedia, GrantTarget, PinnedSnapshot};
 
 fn drawing(pin: &PinnedSnapshot<Cad>, vault: EntityRef<Vault>) -> Vec<u8> {
     bytes(pin.open_blob(vault, Vault::DRAWING).unwrap().unwrap())

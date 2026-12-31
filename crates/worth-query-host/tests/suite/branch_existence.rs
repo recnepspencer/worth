@@ -3,9 +3,10 @@
 //! refusal names the branch asked about and the ability that was missing,
 //! and nothing else, so it never tells which of the two the branch is.
 
+use worth_query_decl::Ability;
 use worth_query_host::{
-    Ability, Acted, BranchId, DurabilityPolicy, Error, ForkGrantCeiling, GrantTarget, RamDisk,
-    RamMedia, Run, Session, MAIN,
+    Acted, BranchId, DurabilityPolicy, Error, ForkGrantCeiling, GrantTarget, RamDisk, RamMedia,
+    Run, Session, MAIN,
 };
 
 use super::fixture::{
@@ -16,7 +17,7 @@ use super::fixture::{
 /// names that principal and that branch and nothing else.
 fn missing<T: std::fmt::Debug>(
     result: Result<T, Error>,
-    who: worth_query_host::EntityId,
+    who: worth_query_decl::EntityId,
     branch: BranchId,
 ) -> Ability {
     let Err(Error::Authz(refused)) = &result else {
@@ -45,9 +46,9 @@ fn probes(stranger: &Session<Cad>, branch: BranchId) -> Vec<Ability> {
             branches
                 .ref_transaction()
                 .unwrap()
-                .pin("release", worth_query_host::RefOrigin::LandedCommit)
-                .tag(0, None, worth_query_host::RefOrigin::LandedCommit)
-                .protect(branch, worth_query_host::BranchProtection::open())
+                .pin("release", worth_query_decl::RefOrigin::LandedCommit)
+                .tag(0, None, worth_query_decl::RefOrigin::LandedCommit)
+                .protect(branch, worth_query_decl::BranchProtection::open())
                 .merge(branch, None, None)
                 .map(drop),
             who,
@@ -57,7 +58,7 @@ fn probes(stranger: &Session<Cad>, branch: BranchId) -> Vec<Ability> {
             branches
                 .ref_transaction()
                 .unwrap()
-                .protect(branch, worth_query_host::BranchProtection::open())
+                .protect(branch, worth_query_decl::BranchProtection::open())
                 .publish(None)
                 .map(drop),
             who,

@@ -12,9 +12,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dst_court::{Matrix, Rng, Trace};
+use worth_query_decl::{Ability, BranchProtection, EntityId, Rights, Timestamp};
 use worth_query_host::{
-    Ability, Acted, Approval, BranchProtection, EntityId, Error, Grant, GrantTarget, Home, RamDisk,
-    Rights, Run, Session, Timestamp, MAIN,
+    Acted, Approval, Error, Grant, GrantTarget, Home, RamDisk, Run, Session, MAIN,
 };
 
 use super::super::governed_home::{

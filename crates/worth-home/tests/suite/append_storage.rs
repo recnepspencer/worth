@@ -25,7 +25,7 @@ fn schema() -> Schema {
             let base = if k == 0 && n % 1000 < 353 { 300 } else { 200 };
             r.emit(
                 TableId::new(base),
-                worth_value::InlineBytes::try_new(vec![k]).unwrap(),
+                worth_value::RawBytes::try_new(vec![k]).unwrap(),
                 vec![(
                     SchemaAspectId::new(base),
                     vec![Value::Int(n * 16 + i64::from(k))],

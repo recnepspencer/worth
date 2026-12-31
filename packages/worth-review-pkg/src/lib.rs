@@ -8,7 +8,8 @@
 //!
 //! ```
 //! use worth_review_pkg::{ConflictRow, Error};
-//! use worth_query_host::{ConflictKind, EntityId, Side, TableId};
+//! use worth_query_decl::{EntityId, TableId};
+//! use worth_query_host::{ConflictKind, Side};
 //! let row = ConflictRow { entity: EntityId::new(TableId::new(1), 1, 0), row: Some("cad.part"), kind: ConflictKind::BothModified, resolution: None };
 //! assert!(row.resolution.is_none());
 //! let refused = Error::Unresolved { remaining: 1 };
@@ -21,9 +22,10 @@
 use std::fmt;
 use worth_query_decl::WorthProgram;
 
+use worth_query_decl::EntityId;
 use worth_query_host::{
-    Approval, ApprovalDigest, BranchId, ConflictKind, DerivedChoice, DerivedConflict, EntityId,
-    MergeReview, PrincipalId, Receipt, RefusalKind, Session, Side,
+    Approval, ApprovalDigest, BranchId, ConflictKind, DerivedChoice, DerivedConflict, MergeReview,
+    Receipt, RefusalKind, Session, Side,
 };
 
 /// Why a review step refused.
@@ -85,7 +87,7 @@ pub struct ReviewCandidate<P: WorthProgram> {
     review: MergeReview<P>,
     target: BranchId,
     source: BranchId,
-    author: PrincipalId,
+    author: EntityId,
     conflicts: Vec<ConflictRow>,
     sealed: Option<MergeReview<P>>,
     approval: Option<Approval>,
@@ -112,7 +114,7 @@ impl<P: WorthProgram> ReviewCandidate<P> {
 
     fn from_review(
         reviewer: &Session<P>,
-        author: PrincipalId,
+        author: EntityId,
         source: BranchId,
         review: MergeReview<P>,
     ) -> Result<Self, Error> {
@@ -276,7 +278,7 @@ impl<P: WorthProgram> ReviewCandidate<P> {
         self.sealed.as_ref().map(MergeReview::digest)
     }
 
-    pub fn author(&self) -> PrincipalId {
+    pub fn author(&self) -> EntityId {
         self.author
     }
 

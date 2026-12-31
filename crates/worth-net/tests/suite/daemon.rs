@@ -217,7 +217,7 @@ fn bounded_driver_wakes_for_an_earlier_insert_and_never_blocks_revocation() -> T
     use std::io::Read;
     use std::sync::{mpsc, Mutex};
     use worth_query_host::{
-        Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectPayload, InlineBytes, Probe,
+        Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectPayload, Probe, RawBytes,
         ReconcileOutcome,
     };
     struct Blocked(mpsc::Sender<u64>, Mutex<mpsc::Receiver<()>>);
@@ -266,7 +266,7 @@ fn bounded_driver_wakes_for_an_earlier_insert_and_never_blocks_revocation() -> T
                     draft.send_effect(EffectIntent {
                         destination: 7,
                         operation,
-                        payload: EffectPayload::Inline(InlineBytes::from_array(&[1])),
+                        payload: EffectPayload::Inline(RawBytes::from_array(&[1])),
                         max_sends: None,
                     })?;
                 }

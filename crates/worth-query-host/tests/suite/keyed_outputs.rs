@@ -17,10 +17,9 @@ mod withdrawn_targets;
 
 use super::fixture::{config, principal, EDITOR};
 use crate::suite::fixture::Ordinal;
-use worth_query_decl::ProducerRefusal;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
-    WorthProducer, WorthQuery, WorthQuestion, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthAction,
+    WorthBinaryValue, WorthProducer, WorthQuery, WorthQuestion, WorthSchema,
 };
 use worth_query_host::{
     Acted, Committed, Error, Home, ProducerDefect, RamDisk, RamMedia, Run, Session, MAIN,
@@ -89,7 +88,7 @@ pub struct Taxed {
 }
 
 impl WorthQuestion for Taxed {
-    fn about(&self) -> Option<worth_query_host::EntityId> {
+    fn about(&self) -> Option<worth_query_decl::EntityId> {
         Some(self.shown_on.id())
     }
 }

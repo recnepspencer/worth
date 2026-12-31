@@ -347,7 +347,7 @@ fn a_visible_child_deletion_preserves_all_pending_heads_in_order() {
 fn refiling_reports_the_head_only_when_the_document_remains_readable() {
     use super::super::fixture::grant;
     use super::super::posture_isolation::{drive, refile};
-    use worth_query_host::Ability;
+    use worth_query_decl::Ability;
     for readable in [false, true] {
         let (home, editor, reader, (first, second, doc)) = drive();
         if readable {

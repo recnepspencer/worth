@@ -7,10 +7,10 @@ use std::cell::Cell;
 
 use worth_jobs::{Error, JobAdmission, JobStatus, WorthJob};
 use worth_query_decl::{
-    ApprovalRule, ApprovalTrigger, BranchPolicyDecl, Declares, Effect, QuorumExpr,
-    WorthBranchPolicy,
+    Ability, ApprovalRule, ApprovalTrigger, BranchPolicyDecl, BranchProtection, Declares, Effect,
+    QuorumExpr, WorthBranchPolicy,
 };
-use worth_query_host::{Ability, BranchProtection, GrantTarget, MAIN};
+use worth_query_host::{GrantTarget, MAIN};
 
 use super::staging_world::{request, Extract, Import, Staging, BULK, QUORATE};
 use super::world::{Desk, Render, Rendering, Test, SCOPE};

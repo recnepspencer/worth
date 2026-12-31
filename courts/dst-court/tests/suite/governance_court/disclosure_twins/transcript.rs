@@ -12,10 +12,10 @@ use crate::suite::{governed_home::Tally, one_job};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::{
-    Aggregate, BranchId, Changes, CommitId, DisclosedEntity, EntityId, Error, Folded, Frame, Home,
-    Live, Pace, Session,
+    Aggregate, BranchId, Changes, CommitId, DisclosedEntity, Error, Folded, Frame, Home, Live,
+    Pace, Session,
 };
 
 use super::super::super::governed_home::{Gov, Item, Items, Seen};

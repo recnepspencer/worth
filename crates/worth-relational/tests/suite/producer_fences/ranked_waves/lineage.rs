@@ -23,7 +23,7 @@ fn labels() -> Schema {
         let [Value::Int(state)] = *score else {
             panic!()
         };
-        let key = |n: u8| InlineBytes::try_new([n]).unwrap();
+        let key = |n: u8| RawBytes::try_new([n]).unwrap();
         // The parent starts at rank one. Its two sides live at different
         // ranks. Rank two then absorbs the side at rank one in place.
         let slot = match state {

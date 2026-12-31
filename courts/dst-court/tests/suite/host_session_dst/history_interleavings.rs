@@ -8,9 +8,10 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc, Arc,
 };
+use worth_query_decl::Timestamp;
 use worth_query_host::{
     Acted, BranchId, CommitId, CursorKey, Error, HistoryStep, Home, HomeConfig, RamDisk, RamMedia,
-    Run, Session, Timestamp, MAIN,
+    Run, Session, MAIN,
 };
 
 fn home_keeping(lines: usize) -> (Home<Vault>, Arc<Interleave>) {

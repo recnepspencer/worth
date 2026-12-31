@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
-use worth_value::{encode_column, InlineBytes, Value};
+use worth_value::{encode_column, RawBytes, Value};
 
 use crate::rows::{
     directory_key, key_over_budget, locate, DirectoryRow, Draft, RowKey, Scope, StoredCell,
@@ -318,7 +318,7 @@ pub(crate) fn address_value(
     schema: &Schema,
     owner: EntityId,
     table: TableId,
-    key: &InlineBytes,
+    key: &RawBytes,
 ) -> Result<(SchemaAspectId, Value), Error> {
     let decl = schema
         .address(table)
@@ -335,7 +335,7 @@ pub(crate) fn address_value(
         .finish();
     Ok((
         decl.digest.ok_or(Error::Schema("missing address aspect"))?,
-        Value::Bytes(InlineBytes::try_new(digest.to_vec())?),
+        Value::Bytes(RawBytes::try_new(digest.to_vec())?),
     ))
 }
 
@@ -343,7 +343,7 @@ fn exact_address(
     schema: &Schema,
     draft: &mut Draft,
     holder: EntityId,
-) -> Result<(EntityId, InlineBytes), Error> {
+) -> Result<(EntityId, RawBytes), Error> {
     let output = schema
         .emitter(holder.table())
         .ok_or(Error::Corrupt("incomplete emitted key claim"))?;
@@ -358,7 +358,7 @@ pub(crate) fn address_holder(
     placement: DirectoryRow,
     owner: EntityId,
     table: TableId,
-    key: &InlineBytes,
+    key: &RawBytes,
 ) -> Result<Option<EntityId>, Error> {
     let (aspect, value) = address_value(schema, owner, table, key)?;
     let (rule, decl) = schema

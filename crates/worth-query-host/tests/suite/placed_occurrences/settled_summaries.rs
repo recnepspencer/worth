@@ -101,7 +101,7 @@ fn a_reader_of_a_summary_never_judges_the_one_being_replaced() {
     }
     // Where either end of the chain fails, none of it moves.
     let before = s.pin().unwrap().commit();
-    for (size, author) in [(0, Solve::NAME), (1, Draw::NAME)] {
+    for (size, author) in [(0, Solve::PRODUCER.name()), (1, Draw::PRODUCER.name())] {
         let refused = resize(&s, bolt, Some(size)).unwrap_err();
         assert!(
             matches!(&refused, Error::ProducerRefused(refused) if refused.producer() == author),

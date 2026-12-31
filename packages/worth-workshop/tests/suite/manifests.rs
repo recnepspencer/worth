@@ -2,7 +2,8 @@
 //! manifest asks no more than its admission allows: a staged plugin may
 //! not commit on `MAIN`.
 use worth_jobs::{GrantSpec, PluginHost, PluginManifest, PluginState};
-use worth_query_host::{Ability, GrantTarget, Rights, MAIN};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{GrantTarget, MAIN};
 use worth_workshop::{erp_pricing_manifest, erp_sync_manifest};
 
 use super::desk_world::{key, Test, World};

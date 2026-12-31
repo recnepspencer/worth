@@ -4,7 +4,7 @@ use super::dependencies::{self, Compared};
 use super::engine::{self, Mode, Settled};
 use super::{asking, disclosure, MemoDisclosure, Pinned};
 use crate::memo::Cached;
-use crate::{DisclosureFingerprint, Error, Shown, Timestamp};
+use crate::{DisclosureFingerprint, Error, Shown};
 use std::{
     collections::BTreeSet,
     marker::PhantomData,
@@ -12,7 +12,9 @@ use std::{
 };
 use worth_exec::{CancellationToken, ExecutionStop};
 use worth_id::{CommitId, EntityId};
-use worth_query_decl::{Answer, Declares, Entity, EntityRef, Producer, WorthEntity, WorthRecipe};
+use worth_query_decl::{
+    Answer, Declares, Entity, EntityRef, Producer, Timestamp, WorthEntity, WorthRecipe,
+};
 use worth_signal::{
     Completion, GraphValue, Obligation, ObligationPool, ObligationTicket, Serving, Tick,
 };

@@ -7,10 +7,8 @@
 //! user's undo never freezes a shared branch for another; and moving
 //! history needs the same rights as writing.
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Acted, BranchProtection, Error, HistoryStep, RamDisk, RamMedia, Run, Session, MAIN,
-};
+use worth_query_decl::{BranchProtection, EntityRef};
+use worth_query_host::{Acted, Error, HistoryStep, RamDisk, RamMedia, Run, Session, MAIN};
 
 use super::fixture::{
     config, editor_home, open_on, part, principal, Cad, Edit, Part, EDITOR, VIEWER,

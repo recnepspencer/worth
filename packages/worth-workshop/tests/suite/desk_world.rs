@@ -15,10 +15,10 @@ use worth_jobs::{
     InboxKey, InstalledPlugin, JobAuthority, JobId, PluginManifest, PluginManifestSpec,
     SignedJobLease,
 };
-use worth_query_decl::SecretEnvelope;
+use worth_query_decl::{EntityId, SecretEnvelope, Timestamp};
 use worth_query_host::{
-    CursorKey, EntityId, FreshAuthProof, Home, HomeConfig, HomeId, HomeWorker, KeyProvider,
-    KmsScope, LocalKmsProvider, ManualClock, RamDisk, RamMedia, Session, Timestamp,
+    CursorKey, FreshAuthProof, Home, HomeConfig, HomeId, HomeWorker, KeyProvider, KmsScope,
+    LocalKmsProvider, ManualClock, RamDisk, RamMedia, Session,
 };
 use worth_sso::{
     HybridSigningKey, Identity, KeyCustody, MasterKey, SecretBinding, SsoConfig, SubjectId,
@@ -215,9 +215,12 @@ impl World {
     /// The buyer drafts and submits order `number` under its delegation.
     pub fn submit(&self, number: u64) -> Test<JobId> {
         self.draft(number)?;
-        Ok(self
-            .desk
-            .submit(&self.buyer_session()?, number, self.delegation)?)
+        Ok(PurchaseDesk::submit(
+            self.desk.jobs(),
+            &self.buyer_session()?,
+            number,
+            self.delegation,
+        )?)
     }
 
     /// Order `number` as the buyer reads it.

@@ -7,8 +7,9 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, ThreadId};
 
+use worth_query_decl::Timestamp;
 use worth_query_host::{
-    Acted, Clock, Error, HistoryStep, Home, ManualClock, RamDisk, RamMedia, Run, Session, Timestamp,
+    Acted, Clock, Error, HistoryStep, Home, ManualClock, RamDisk, RamMedia, Run, Session,
 };
 use worth_value::MonotonicInstant;
 

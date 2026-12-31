@@ -4,10 +4,10 @@
 //! branch the principal may not see answers `false` for every ability,
 //! exactly as one that does not exist.
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, BranchProtection, EntityId, EntityRef};
 use worth_query_host::{
-    Ability, Acted, BranchId, BranchProtection, DurabilityPolicy, EntityId, Error,
-    ForkGrantCeiling, GrantTarget, Home, Run, Session, MAIN,
+    Acted, BranchId, DurabilityPolicy, Error, ForkGrantCeiling, GrantTarget, Home, Run, Session,
+    MAIN,
 };
 
 use super::fixture::{
@@ -23,7 +23,7 @@ fn renames(session: &Session<Cad>, row: EntityRef<Part>) -> bool {
 }
 
 /// Whether `session` may insert a part into `scope`, by trying.
-fn inserts(session: &Session<Cad>, scope: worth_query_host::ScopeKey) -> bool {
+fn inserts(session: &Session<Cad>, scope: worth_query_decl::ScopeKey) -> bool {
     let inserted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
         w.in_scope(scope).insert(part("probe", 0, 0))
     });

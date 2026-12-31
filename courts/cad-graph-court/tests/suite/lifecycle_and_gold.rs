@@ -20,7 +20,7 @@ use worth_relational::{
     Error, HolderCensus, Inbound, ReconcileOutcome, ScheduleSpec, Sharing, Tx, MAIN,
 };
 use worth_signal::{MissedTicks, Temporal, TickSpan};
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 use super::part_graph::{blank, part, root_of, Parts, LINK, PART, SEEN, SHAPE, TRANSITION};
 
@@ -56,7 +56,7 @@ fn intent() -> EffectIntent {
     EffectIntent {
         destination: 3,
         operation: 1,
-        payload: EffectPayload::Inline(InlineBytes::from_array(&[1])),
+        payload: EffectPayload::Inline(RawBytes::from_array(&[1])),
         max_sends: None,
     }
 }

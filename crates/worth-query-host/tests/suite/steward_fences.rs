@@ -8,10 +8,8 @@
 
 use std::time::Duration;
 
-use worth_query_host::{
-    Ability, BranchProtection, Error, Grant, GrantTarget, RamDisk, RamMedia, Rights, Timestamp,
-    TransactionFeed, MAIN,
-};
+use worth_query_decl::{Ability, BranchProtection, Rights, Timestamp};
+use worth_query_host::{Error, Grant, GrantTarget, RamDisk, RamMedia, TransactionFeed, MAIN};
 
 use super::fixture::{clock, config_at, open_on, principal, ram_home, OWNER, VIEWER};
 use super::steward_governance::{missing, protect_refused, steward, ONE};

@@ -6,7 +6,7 @@ use crate::suite::one_job::AskOnce;
 use worth_query_host::{CancellationSource, ExecutionProfile, MemoBudget};
 
 const EDITS: u64 = 32;
-const HIDDEN: worth_query_host::ScopeKey = EDITED_ELSEWHERE[0];
+const HIDDEN: worth_query_decl::ScopeKey = EDITED_ELSEWHERE[0];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Seen {

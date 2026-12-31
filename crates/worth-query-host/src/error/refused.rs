@@ -24,7 +24,8 @@ impl RefusedProducer {
     /// The evidence, if `W` at its declared version refused. Evidence that
     /// is not of `W`'s refusal type is an error, never another answer.
     pub fn of<W: WorthProducer>(&self) -> Option<Result<W::Refusal, Error>> {
-        let same = W::NAME == self.0.label.producer && W::PRODUCER.version() == self.0.version;
+        let same =
+            W::PRODUCER.name() == self.0.label.producer && W::PRODUCER.version() == self.0.version;
         same.then(|| self.0.refusal.decode().map_err(Error::from))
     }
 }

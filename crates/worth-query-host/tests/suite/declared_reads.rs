@@ -11,11 +11,9 @@ use std::sync::{
     Arc,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, FormulaField, RebacPolicy, WorthProducer,
+    worth_program, BranchAuthorization, FormulaField, IndexProbe, RebacPolicy, Value, WorthProducer,
 };
-use worth_query_host::{
-    Acted, Error, Home, IndexProbe, ProducerDefect, RamDisk, RamMedia, Run, Value,
-};
+use worth_query_host::{Acted, Error, Home, ProducerDefect, RamDisk, RamMedia, Run};
 
 type Missing = Unlisted<Claims>;
 
@@ -99,10 +97,10 @@ fn a_lying_marker_is_refused_and_latched() {
                 let undeclared = matches!(
                     error,
                     Error::ProducerDefect {
-                        producer: Audit::NAME,
+                        producer,
                         defect: ProducerDefect::Undeclared,
                         ..
-                    }
+                    } if producer == Audit::PRODUCER.name()
                 );
                 assert!(undeclared && kind != 7, "kind {kind}: {error:?}");
                 results.push(0);

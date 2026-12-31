@@ -6,17 +6,17 @@ use std::sync::{mpsc, Arc};
 use super::plugin_world::key;
 use super::world::{config, Test, HOME, LEASE, SCOPE};
 use worth_jobs::{
-    dispatch, AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobLeaseToken,
-    JobOptions, JobRun, JobStatus, WorthJob,
+    AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobLeaseToken, JobOptions,
+    JobRun, JobStatus, WorthJob,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Effect, Entity, EntityRef, EvidenceRef, Producer,
-    RebacPolicy, SpatialBox, WorthAction, WorthAnswer, WorthMultikeyIndex, WorthProducer,
-    WorthSchema,
+    worth_program, Ability, BranchAuthorization, Declares, Effect, Entity, EntityRef, EvidenceRef,
+    IndexProbe, Producer, PurposeId, RebacPolicy, Rights, SpatialBox, Timestamp, WorthAction,
+    WorthAnswer, WorthMultikeyIndex, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Confined, Draft, Grant, GrantTarget, Home, IndexProbe, ManualClock, PurposeId,
-    RamDisk, RamMedia, Rights, Run, Session, Standing, Timestamp, MAIN,
+    Confined, Draft, Grant, GrantTarget, Home, ManualClock, RamDisk, RamMedia, Run, Session,
+    Standing, MAIN,
 };
 
 type Host<T> = Result<T, worth_query_host::Error>;
@@ -152,7 +152,7 @@ struct World {
     home: Home<Yard>,
     jobs: JobHost<Yard>,
     foreman: Session<Yard>,
-    robot: worth_query_host::PrincipalId,
+    robot: worth_query_decl::EntityId,
     pallet: EntityRef<Pallet>,
     other: EntityRef<Pallet>,
 }
@@ -246,7 +246,7 @@ impl World {
             .foreman
             .try_act::<Shift, _, Error>(Run::Fresh, self.pallet.id(), None, |d| {
                 let asked = d.ask::<J::Answer>(self.pallet)?;
-                Ok((asked.row(), dispatch::<J>(d, &asked, options)?))
+                Ok((asked.row(), self.jobs.dispatch::<J>(d, &asked, options)?))
             })?
             .executed()?
             .0;

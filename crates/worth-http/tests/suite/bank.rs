@@ -5,14 +5,14 @@ use std::{
 };
 use worth_http::*;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Landing,
-    RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy,
-    WorthGate, WorthQuery, WorthRelation, WorthSchema,
+    worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityId,
+    EntityRef, Landing, PurposeId, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp,
+    Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthQuery, WorthRelation,
+    WorthSchema,
 };
 use worth_query_host::{
-    Ability, CursorKey, Grant, GrantTarget, Grouped, Home, HomeConfig, HomeId, Live, ManualClock,
-    Pace, PrincipalId, PurposeId, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp,
-    MAIN,
+    CursorKey, Grant, GrantTarget, Grouped, Home, HomeConfig, HomeId, Live, ManualClock, Pace,
+    RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 pub type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -171,8 +171,8 @@ pub struct World {
     pub server: WorthHttpServer<Bank>,
     pub home: Home<Bank>,
     pub clock: Arc<ManualClock>,
-    pub clerk: PrincipalId,
-    pub teller: PrincipalId,
+    pub clerk: EntityId,
+    pub teller: EntityId,
     pub account: EntityRef<Account>,
 }
 

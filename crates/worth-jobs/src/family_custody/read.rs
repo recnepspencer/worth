@@ -1,6 +1,6 @@
 //! All reads use the offered snapshot, including the disclosure fence after IO.
 use super::matches_part;
-use crate::record::answer_permit;
+
 use crate::{family::content, kernel, Error, FamilyManifest, JobAnswered, PartIdentity};
 use std::ops::RangeBounds;
 use worth_query_decl::{
@@ -8,7 +8,7 @@ use worth_query_decl::{
     WorthBinaryValue, Writes,
 };
 use worth_query_host::{Draft, PinnedSnapshot, Shown};
-use worth_value::{decode_admitted, DecodeBudget, InlineBytes};
+use worth_value::{decode_admitted, DecodeBudget, RawBytes};
 
 /// Inspection only. A part of a retired answer carries no current-answer standing.
 // v2-guard: plain-data
@@ -106,7 +106,7 @@ fn directory<A: FamilyAnswer, P: Declares<Entity, A>>(
     admitted(pin.answer_family(owner)?, historical)
 }
 
-fn admitted(found: Option<(bool, InlineBytes)>, historical: bool) -> Result<FamilyManifest, Error> {
+fn admitted(found: Option<(bool, RawBytes)>, historical: bool) -> Result<FamilyManifest, Error> {
     let current = found.as_ref().is_some_and(|(current, _)| *current);
     let manifest = match &found {
         Some((_, bytes)) if !bytes.as_bytes().is_empty() => Some(
@@ -214,6 +214,7 @@ where
 /// Clears the payloads at `keys` of a retired answer, keeping their
 /// identities. Earlier pins and retained history keep their own references.
 pub fn release_parts<R, T, P, A>(
+    jobs: &crate::JobHost<P>,
     draft: &mut Draft<'_, P, A>,
     owner: EntityRef<R>,
     keys: &[<R::Part as FamilyPart>::Key],
@@ -232,13 +233,13 @@ where
     if !kernel::merge_coordinates(&coordinates, &coordinates) {
         return Err(Error::PartsMismatch);
     }
-    let permit = answer_permit()?;
+
     for (key, coordinate) in keys.iter().zip(coordinates) {
         manifest
             .entries()
             .binary_search_by_key(&coordinate, |p| p.key)
             .map_err(|_| Error::PartsMismatch)?;
-        draft.release_output_part::<R::Part, T>(&permit, owner, *key)?;
+        draft.release_output_part::<R::Part, T>(&jobs.0.grant, owner, *key)?;
     }
     Ok(())
 }

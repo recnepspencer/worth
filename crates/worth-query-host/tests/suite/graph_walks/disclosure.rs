@@ -5,12 +5,12 @@
 //! a walk or a neighbour read returns withholds what the reader may not
 //! see, as `PinnedSnapshot::view` does.
 
-use worth_query_decl::{Disclosed, EntityRef};
-use worth_query_host::{EdgeDirection, Session, WalkLimit, WalkRelation};
+use worth_query_decl::{Disclosed, EdgeDirection, EntityRef};
+use worth_query_host::{Session, WalkLimit, WalkRelation};
 
 use super::super::fixture::text;
 use super::program::{edit, graph_home, nodes, Bridge, Graph, Link, Node, Tag, Tagged, HIDDEN};
-use worth_query_host::ScopeKey;
+use worth_query_decl::ScopeKey;
 
 const SHARED: ScopeKey = ScopeKey::DEFAULT;
 

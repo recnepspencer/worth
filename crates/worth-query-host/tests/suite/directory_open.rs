@@ -16,10 +16,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Barrier;
 
+use worth_query_decl::AuthChallengePolicy;
 use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
 use worth_query_host::{
-    AuthChallengePolicy, CursorKey, DirectoryMode, Error, FsMedia, Home, HomeConfig, HomeId,
-    OpenReport, PrincipalStatus, Run,
+    CursorKey, DirectoryMode, Error, FsMedia, Home, HomeConfig, HomeId, OpenReport,
+    PrincipalStatus, Run,
 };
 
 use super::fixture::{clock, Doc, Docs, Drive, DriveEdit, HOME};

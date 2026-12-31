@@ -2,12 +2,11 @@
 use super::fixture::{config, principal, Ordinal, OWNER};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
-    WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthReads, WorthSchema,
+    worth_program, BranchAuthorization, BranchProtection, EntityRef, IndexProbe, RebacPolicy,
+    SpatialBox, Value, WorthAction, WorthManagedIndex, WorthMultikeyIndex, WorthProducer,
+    WorthReads, WorthSchema,
 };
-use worth_query_host::{
-    Acted, BranchProtection, Home, IndexProbe, ProducerReads, RamDisk, RamMedia, Run, Value, MAIN,
-};
+use worth_query_host::{Acted, Home, ProducerReads, RamDisk, RamMedia, Run, MAIN};
 
 #[derive(WorthSchema)]
 #[worth(entity = "example.definition")]

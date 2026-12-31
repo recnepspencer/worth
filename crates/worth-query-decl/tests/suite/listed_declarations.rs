@@ -5,9 +5,9 @@
 use std::sync::Arc;
 use worth_query_decl::{
     worth_program, Behind, BranchAuthorization, ChangedKey, Declares, Effect, EffectDecl, Entity,
-    EntityRef, Error, Evaluation, FaceOf, Listing, Member, Producer, ProducerDecl, ProgramDecl,
-    ProgramParts, ProgramScope, RebacPolicy, Rule, Scope, ScopeRows, Violation, WorthBinaryValue,
-    WorthEntity, WorthInvariant, WorthProducer, WorthProgram, WorthRecord, WorthSchema,
+    EntityRef, Error, FaceOf, Listing, Member, Producer, ProducerDecl, ProgramDecl, ProgramParts,
+    ProgramScope, RebacPolicy, Rule, Scope, ScopeRows, Violation, WorthBinaryValue, WorthEntity,
+    WorthInvariant, WorthProducer, WorthProgram, WorthRecord, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -60,27 +60,25 @@ pub struct Shadow {
     pub volume: i64,
 }
 
-/// Producers handing over the declaration of `cell.area` under names and
+/// Producers handing over the declaration of `cell.area` under
 /// outputs of their own.
 macro_rules! producers {
-    ($($producer:ident named $name:literal of $output:ty, declared of $declared:ty;)*) => {$(
+    ($($producer:ident of $output:ty, declared of $declared:ty;)*) => {$(
         pub struct $producer;
         impl WorthProducer for $producer {
             type Refusal = worth_query_decl::NoRefusal;
-            const NAME: &'static str = $name;
             type Output = $output;
             const PRODUCER: ProducerDecl =
-                ProducerDecl::new::<$declared>("cell.area", 1, Evaluation::Fresh)
+                ProducerDecl::new::<$declared>("cell.area", 1)
                     .reads(&[worth_query_decl::Read::Field(Body::VOLUME.id())]);
         }
     )*};
 }
 producers! {
-    Area named "cell.area" of i64, declared of i64;
-    Renamed named "cell.mass" of i64, declared of i64;
-    Retyped named "cell.area" of bool, declared of i64;
-    SharedText named "cell.area" of Arc<str>, declared of String;
-    ShadowRow named "cell.area" of EntityRef<Shadow>, declared of EntityRef<Body>;
+    Area of i64, declared of i64;
+    Retyped of bool, declared of i64;
+    SharedText of Arc<str>, declared of String;
+    ShadowRow of EntityRef<Shadow>, declared of EntityRef<Body>;
 }
 
 worth_program! {
@@ -156,7 +154,6 @@ macro_rules! producing {
     )*};
 }
 producing! {
-    ListsRenamed: Renamed;
     ListsRetyped: Retyped;
     ListsSharedText: SharedText;
     ListsShadowRow: ShadowRow;
@@ -272,9 +269,8 @@ fn a_program_installing_one_effect_twice_is_refused() {
 }
 
 #[test]
-fn a_producer_whose_name_or_output_is_not_its_declarations_is_refused() {
+fn a_producer_whose_output_is_not_its_declarations_is_refused() {
     let why = "not its declaration's";
-    refused_for(ProgramDecl::of::<ListsRenamed>(), "cell.mass", why);
     refused_for(ProgramDecl::of::<ListsRetyped>(), "cell.area", why);
 }
 

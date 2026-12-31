@@ -5,7 +5,7 @@ use worth_query_host::{
 #[path = "../ui/draft_group_read.rs"]
 mod draft_group_read;
 
-fn review<P: worth_query_host::WorthProgram>(session: &Session<P>) -> Result<HistoryStep, Error> {
+fn review<P: worth_query_decl::WorthProgram>(session: &Session<P>) -> Result<HistoryStep, Error> {
     let shown = session.durable_shown()?;
     let (head, pin) = (shown.head().position(), shown.pin());
     let _page = pin.commit_log(None, 10)?;

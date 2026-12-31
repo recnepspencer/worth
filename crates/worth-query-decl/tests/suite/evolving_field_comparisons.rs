@@ -7,7 +7,7 @@
 //! The same declarations over a field holding no evolving type assemble.
 
 use worth_query_decl::{
-    CompareOp, EntityDecl, Error, OrderDecl, ParamDecl, ProgramDecl, ProgramParts, QueryDecl,
+    Comparison, EntityDecl, Error, OrderDecl, ParamDecl, ProgramDecl, ProgramParts, QueryDecl,
     SortDirection, WorthBinaryValue, WorthEntity, WorthSchema,
 };
 
@@ -69,10 +69,10 @@ fn refused_as(parts: &ProgramParts, item: &str, reason: &str) {
 fn query_parameters_and_sort_keys_never_read_a_field_holding_an_evolving_type() {
     const EQ: QueryDecl = QueryDecl::new("acme.by_reading", "acme.sensor")
         .public()
-        .params(&[ParamDecl::new("reading", Sensor::READING, CompareOp::Eq)]);
+        .params(&[ParamDecl::new("reading", Sensor::READING, Comparison::Eq)]);
     const NE: QueryDecl = QueryDecl::new("acme.off_station", "acme.sensor")
         .public()
-        .params(&[ParamDecl::new("station", Sensor::STATION, CompareOp::Ne)]);
+        .params(&[ParamDecl::new("station", Sensor::STATION, Comparison::Ne)]);
     const BY_EQ: ProgramParts = ProgramParts::new().entities(SENSORS).queries(&[EQ]);
     const BY_NE: ProgramParts = ProgramParts::new().entities(SENSORS).queries(&[NE]);
     refused_as(&BY_EQ, "acme.by_reading", "holding an evolving type");
@@ -93,7 +93,7 @@ fn query_parameters_and_sort_keys_never_read_a_field_holding_an_evolving_type() 
     assert!(ProgramDecl::assemble("acme.program", 1, &BY_RANKED).is_ok());
     const RANK: QueryDecl = QueryDecl::new("acme.by_rank", "acme.sensor")
         .public()
-        .params(&[ParamDecl::new("rank", Sensor::RANK, CompareOp::Eq)]);
+        .params(&[ParamDecl::new("rank", Sensor::RANK, Comparison::Eq)]);
     const BY_RANK: ProgramParts = ProgramParts::new().entities(SENSORS).queries(&[RANK]);
     assert!(ProgramDecl::assemble("acme.program", 1, &BY_RANK).is_ok());
 }

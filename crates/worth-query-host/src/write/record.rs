@@ -25,6 +25,59 @@ use super::Draft;
 use crate::schema::HomeLayout;
 use crate::Error;
 
+/// Home-owner authority for one installed platform ledger. An independently
+/// opened copy with the same durable ID cannot reuse the original grant.
+pub struct PlatformRecordGrant<P> {
+    issuer: std::sync::Weak<crate::home::Core>,
+    home: worth_id::HomeId,
+    table: worth_id::TableId,
+    program: std::marker::PhantomData<fn(P) -> P>,
+}
+
+impl<P> crate::Home<P> {
+    /// Register the platform service with the authority of this open home.
+    pub fn platform_record_grant<R: PlatformRecord>(&self) -> Result<PlatformRecordGrant<P>, Error>
+    where
+        P: Declares<Record, R>,
+    {
+        let layout = self.core.lowered.home(R::ROW_NAME)?;
+        if !layout.platform || layout.table != R::RECORD.table() {
+            return Err(Error::AccessDenied {
+                record: R::ROW_NAME,
+            });
+        }
+        Ok(PlatformRecordGrant {
+            issuer: std::sync::Arc::downgrade(&self.core),
+            home: self.core.rel.home_id(),
+            table: layout.table,
+            program: std::marker::PhantomData,
+        })
+    }
+}
+
+impl<P> PlatformRecordGrant<P> {
+    pub(crate) fn require<R: PlatformRecord>(
+        &self,
+        core: &std::sync::Arc<crate::home::Core>,
+    ) -> Result<(), Error> {
+        let layout = core.lowered.home(R::ROW_NAME)?;
+        if crate::kernel::admit_platform_record_write(
+            layout.platform,
+            u128::from_le_bytes(self.home.to_bytes()),
+            u128::from_le_bytes(core.rel.home_id().to_bytes()),
+            self.table.get(),
+            layout.table.get(),
+        ) && self.issuer.ptr_eq(&std::sync::Arc::downgrade(core))
+        {
+            Ok(())
+        } else {
+            Err(Error::AccessDenied {
+                record: R::ROW_NAME,
+            })
+        }
+    }
+}
+
 impl<P, A> Draft<'_, P, A> {
     /// Attaches `record` to row `entity`, replacing the aspect it holds.
     #[inline]
@@ -69,12 +122,13 @@ impl<P, A> Draft<'_, P, A> {
     #[doc(hidden)]
     pub fn put_platform_record<R: PlatformRecord>(
         &mut self,
-        _: &R::Permit,
+        grant: &PlatformRecordGrant<P>,
         record: R,
     ) -> Result<(), Error>
     where
         P: Declares<Record, R>,
     {
+        grant.require::<R>(self.inner.core)?;
         self.inner.put_platform_record::<R>(record)
     }
 
@@ -82,12 +136,13 @@ impl<P, A> Draft<'_, P, A> {
     #[doc(hidden)]
     pub fn platform_record<R: PlatformRecord>(
         &mut self,
-        _: &R::Permit,
+        grant: &PlatformRecordGrant<P>,
         key: &[Value],
     ) -> Result<Option<R>, Error>
     where
         P: Declares<Record, R>,
     {
+        grant.require::<R>(self.inner.core)?;
         self.inner.record::<R>(key)
     }
 
@@ -416,6 +471,9 @@ impl crate::write::DraftCore<'_> {
     /// it; the write is logged so the action's declaration confines it.
     fn home(&mut self, name: &'static str) -> Result<HomeLayout, Error> {
         let home = self.core.lowered.home(name)?.clone();
+        if home.platform {
+            return Err(Error::AccessDenied { record: name });
+        }
         if home.scope != RowScope::Home {
             return Err(Error::unsupported(
                 name,

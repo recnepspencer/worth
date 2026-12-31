@@ -14,11 +14,10 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs;
 use std::sync::Barrier;
-use worth_query_host::{
-    Ability, Acted, Error, GrantTarget, IsolatedHome, PinnedSnapshot, PrincipalId,
-};
+use worth_query_decl::{Ability, EntityId};
+use worth_query_host::{Acted, Error, GrantTarget, IsolatedHome, PinnedSnapshot};
 
-fn create(path: &Path) -> (Home<Drive>, PrincipalId) {
+fn create(path: &Path) -> (Home<Drive>, EntityId) {
     let (home, _) = sized(Home::<Drive>::directory(path, CreateOnly, config(HOME)))
         .initial_owner(b"owner", initial_owner::grants())
         .open()

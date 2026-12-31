@@ -1,5 +1,5 @@
 use super::fixture::*;
-use worth_query_host::PurposeId;
+use worth_query_decl::PurposeId;
 use worth_sso::*;
 
 const SEEDS: [u8; 64] = [4; 64];

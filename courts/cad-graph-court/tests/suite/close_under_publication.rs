@@ -15,7 +15,7 @@ use worth_store::{
     AchievedDurability, Error as StoreError, Media, MediaCounterObserver, RamDisk, RamMedia,
     SyncStrength,
 };
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 use super::court_home::face_in;
 
@@ -131,7 +131,7 @@ fn a_close_during_a_claims_sync_counts_the_claim_and_waits_for_it() {
             tx.enqueue_effect(EffectIntent {
                 destination: 9,
                 operation: 1,
-                payload: EffectPayload::Inline(InlineBytes::from_array(&[1])),
+                payload: EffectPayload::Inline(RawBytes::from_array(&[1])),
                 max_sends: None,
             });
             Ok(())

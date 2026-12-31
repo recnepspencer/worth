@@ -7,10 +7,8 @@ use std::fmt::{self, Display};
 use std::time::Duration;
 
 use dst_court::Rng;
-use worth_query_host::{
-    Ability, Acted, BreakGlassReason, BreakGlassRequest, Error, GrantTarget, Rights, Run,
-    Timestamp, MAIN,
-};
+use worth_query_decl::{Ability, Rights, Timestamp};
+use worth_query_host::{Acted, BreakGlassReason, BreakGlassRequest, Error, GrantTarget, Run, MAIN};
 
 use super::super::governed_home::{allow_until, Edit, Item, OPEN, SEALED};
 use super::world::World;

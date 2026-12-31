@@ -4,8 +4,9 @@ use worth_query_decl::{
 };
 
 use super::Session;
-use crate::home::{ObservedValue, PrincipalId, ReportStatus};
-use crate::{Error, ReportConnection, Timestamp};
+use crate::home::{ObservedValue, ReportStatus};
+use crate::{Error, ReportConnection};
+use worth_query_decl::{EntityId, Timestamp};
 
 impl<P: WorthProgram> Session<P> {
     /// Report only for this session's principal. Admission requires entry
@@ -36,7 +37,7 @@ impl<P: WorthProgram> Session<P> {
     #[inline]
     pub fn observed<C: WorthObservedChannel>(
         &self,
-        subject: PrincipalId,
+        subject: EntityId,
     ) -> Result<ObservedValue<C>, Error>
     where
         P: Declares<Observed, C>,

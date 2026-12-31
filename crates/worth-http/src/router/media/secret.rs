@@ -9,12 +9,12 @@ use bytes::Bytes;
 use http::StatusCode;
 use std::sync::Arc;
 use worth_query_decl::{
-    decode_admitted, encode_column, Action, Declares, DecodeBudget, Entity, EntityRef, FieldRef,
-    WorthAction, WorthEntity, WorthProgram, WritableField, WritesField,
+    decode_admitted, encode_column, Action, Declares, DecodeBudget, Entity, EntityId, EntityRef,
+    FieldRef, WorthAction, WorthEntity, WorthProgram, WritableField, WritesField,
 };
 use worth_query_host::{
     self as host, reveal_intent, FreshAuthProof, GrantTarget, IntentDigest, KeyProvider, KmsScope,
-    PrincipalId, Run, SecretSlot, Session,
+    Run, SecretSlot, Session,
 };
 use zeroize::Zeroizing;
 
@@ -33,7 +33,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         target: impl Fn(&QueryParams) -> Result<EntityRef<E>, Error> + Send + Sync + 'static,
         field: FieldRef<E, S, I>,
         custody: (Arc<dyn KeyProvider>, KmsScope),
-        authenticate: impl Fn(PrincipalId, IntentDigest, GrantTarget, &[u8]) -> Option<FreshAuthProof>
+        authenticate: impl Fn(EntityId, IntentDigest, GrantTarget, &[u8]) -> Option<FreshAuthProof>
             + Send
             + Sync
             + 'static,
@@ -96,7 +96,7 @@ impl Operation {
 }
 
 type Issue =
-    dyn Fn(PrincipalId, IntentDigest, GrantTarget, &[u8]) -> Option<FreshAuthProof> + Send + Sync;
+    dyn Fn(EntityId, IntentDigest, GrantTarget, &[u8]) -> Option<FreshAuthProof> + Send + Sync;
 
 struct Authority {
     keys: Arc<dyn KeyProvider>,

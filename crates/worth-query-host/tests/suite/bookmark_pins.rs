@@ -3,10 +3,8 @@
 //! on the commit it marked. A session that may not write is told so, never
 //! that the branch is a pin.
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Ability, Acted, BranchId, Error, GrantTarget, HistoryStep, Home, Run, Session,
-};
+use worth_query_decl::{Ability, EntityRef};
+use worth_query_host::{Acted, BranchId, Error, GrantTarget, HistoryStep, Home, Run, Session};
 
 use super::fixture::{editor_home, grant, part, principal, Cad, Edit, Part, VIEWER};
 

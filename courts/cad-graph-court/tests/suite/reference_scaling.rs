@@ -8,9 +8,10 @@ use std::sync::{
     Arc,
 };
 use world::*;
+use worth_query_decl::{Ability, Rights, ScopeKey, Timestamp};
 use worth_query_host::{
-    Ability, Acted, CursorKey, Error, Grant, GrantTarget, HomeConfig, HomeId, ManualClock, RamDisk,
-    ReferenceBreach, Rights, Run, ScopeKey, StoreConfig, Timestamp, MAIN,
+    Acted, CursorKey, Error, Grant, GrantTarget, HomeConfig, HomeId, ManualClock, RamDisk,
+    ReferenceBreach, Run, StoreConfig, MAIN,
 };
 
 #[test]

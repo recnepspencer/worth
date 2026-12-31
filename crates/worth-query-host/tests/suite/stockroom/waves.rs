@@ -251,7 +251,10 @@ fn line(order: Owner, carrier: u64) -> PickLine {
 fn units(s: &Store, order: Owner, carrier: u64) -> Option<u64> {
     s.pin()
         .unwrap()
-        .produced::<Units>(&Wave::of(order, (carrier, 8)))
+        .produced::<Units>(&worth_query_decl::GroupRef::<Wave>::new(
+            order,
+            (carrier, 8),
+        ))
         .unwrap()
 }
 fn world(disk: &RamDisk) -> (Home<Dispatch>, Store) {
@@ -308,14 +311,15 @@ fn swap_keeps_ticket_and_last_withdrawal_retires_name() {
     assert_eq!(
         s.pin()
             .unwrap()
-            .produced::<Count>(&Loads::of(order, (1,)))
+            .produced::<Count>(&worth_query_decl::GroupRef::<Loads>::new(order, (1,)))
             .unwrap(),
         Some(2)
     );
     edit(&s, |d| d.delete(c));
     let head = s.pin().unwrap();
     assert_eq!(
-        head.produced::<Units>(&Wave::of(order, (1, 8))).unwrap(),
+        head.produced::<Units>(&worth_query_decl::GroupRef::<Wave>::new(order, (1, 8)))
+            .unwrap(),
         None
     );
     assert!(head.get(ticket).unwrap().is_none());
@@ -325,7 +329,8 @@ fn swap_keeps_ticket_and_last_withdrawal_retires_name() {
     ));
     assert_eq!(old.row(ticket).unwrap().carrier, 1);
     assert_eq!(
-        head.produced::<Count>(&Loads::of(order, (1,))).unwrap(),
+        head.produced::<Count>(&worth_query_decl::GroupRef::<Loads>::new(order, (1,)))
+            .unwrap(),
         Some(1)
     );
 }
@@ -355,7 +360,10 @@ fn emitted_members_exchange_keys_then_withdraw_and_reenter() {
     });
     let loads = || {
         let pin = s.pin().unwrap();
-        [1, 2].map(|n| pin.produced::<Count>(&Loads::of(order, (n,))).unwrap())
+        [1, 2].map(|n| {
+            pin.produced::<Count>(&worth_query_decl::GroupRef::<Loads>::new(order, (n,)))
+                .unwrap()
+        })
     };
     let stats = || home.diagnostics().settlement_stats::<Count>(None).unwrap();
     assert_eq!(loads(), [Some(1), Some(1)]);
@@ -378,7 +386,7 @@ fn emitted_members_exchange_keys_then_withdraw_and_reenter() {
     assert_eq!(
         s.pin()
             .unwrap()
-            .produced::<InZone>(&ByZone::of(order, (first,)))
+            .produced::<InZone>(&worth_query_decl::GroupRef::<ByZone>::new(order, (first,)))
             .unwrap(),
         None
     );
@@ -425,12 +433,12 @@ fn branch_landing_and_reopen_bind_emitted_links_to_local_groups() {
         assert_eq!(zone(&s, 1), Some(local));
         let pin = s.pin().unwrap();
         assert_eq!(
-            pin.produced::<InZone>(&ByZone::of(order, (local,)))
+            pin.produced::<InZone>(&worth_query_decl::GroupRef::<ByZone>::new(order, (local,)))
                 .unwrap(),
             Some(2)
         );
         assert_eq!(
-            pin.produced::<InZone>(&ByZone::of(order, (remote,)))
+            pin.produced::<InZone>(&worth_query_decl::GroupRef::<ByZone>::new(order, (remote,)))
                 .unwrap(),
             None
         );
@@ -440,7 +448,10 @@ fn branch_landing_and_reopen_bind_emitted_links_to_local_groups() {
     assert_eq!(
         s.pin()
             .unwrap()
-            .produced::<InZone>(&ByZone::of(order, (zone_id,)))
+            .produced::<InZone>(&worth_query_decl::GroupRef::<ByZone>::new(
+                order,
+                (zone_id,)
+            ))
             .unwrap(),
         Some(2)
     );
@@ -449,7 +460,10 @@ fn branch_landing_and_reopen_bind_emitted_links_to_local_groups() {
     assert_eq!(
         s.pin()
             .unwrap()
-            .produced::<InZone>(&ByZone::of(order, (zone_id,)))
+            .produced::<InZone>(&worth_query_decl::GroupRef::<ByZone>::new(
+                order,
+                (zone_id,)
+            ))
             .unwrap(),
         Some(1)
     );
@@ -506,7 +520,7 @@ fn cross_group_targets_see_only_their_own_departing_image() {
     assert_eq!(
         s.pin()
             .unwrap()
-            .produced::<Publish>(&Loads::of(order, (2,)))
+            .produced::<Publish>(&worth_query_decl::GroupRef::<Loads>::new(order, (2,)))
             .unwrap(),
         None
     );

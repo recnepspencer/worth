@@ -5,10 +5,10 @@
 //! [`JobLeaseToken`]; nothing builds one from its parts.
 use std::fmt;
 
-use worth_query_decl::WorthBinaryValue;
-use worth_query_host::{BranchId, HomeId, PrincipalId, PurposeId, RecoveryEpoch, Timestamp};
+use worth_query_decl::{EntityId, PurposeId, Timestamp, WorthBinaryValue};
+use worth_query_host::{BranchId, HomeId, RecoveryEpoch};
 use worth_sso::{HybridSigningKey, HybridVerifyingKey};
-use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes};
 
 use crate::{Error, JobId};
 
@@ -35,8 +35,8 @@ struct Claims {
 #[derive(WorthBinaryValue)]
 #[worth(namespace = "worth.jobs.signed_lease")]
 struct Signed {
-    claims: InlineBytes,
-    signature: InlineBytes,
+    claims: RawBytes,
+    signature: RawBytes,
 }
 
 /// A lease as it travels to and from a worker. Nothing in it is trusted
@@ -73,7 +73,7 @@ pub struct JobLeaseToken {
     effect: u64,
     generation: u64,
     job: JobId,
-    agent: PrincipalId,
+    agent: EntityId,
     purpose: PurposeId,
     kind: (u64, u64),
     expires_at: Timestamp,
@@ -98,7 +98,7 @@ impl JobLeaseToken {
         self.effect
     }
 
-    pub fn agent(&self) -> PrincipalId {
+    pub fn agent(&self) -> EntityId {
         self.agent
     }
 
@@ -168,7 +168,7 @@ impl JobLeaseToken {
             effect: claims.effect,
             generation: claims.generation,
             job: JobId::from_bytes(claims.job),
-            agent: PrincipalId::from_le_bytes(claims.agent),
+            agent: EntityId::from_le_bytes(claims.agent),
             purpose: PurposeId::new(claims.purpose),
             kind: (claims.destination, claims.operation),
             expires_at: claims.expires_at,
@@ -195,7 +195,7 @@ pub(crate) struct LeaseTerms {
     pub effect: u64,
     pub generation: u64,
     pub job: JobId,
-    pub agent: PrincipalId,
+    pub agent: EntityId,
     pub purpose: PurposeId,
     pub kind: (u64, u64),
     pub expires_at: Timestamp,
@@ -222,8 +222,8 @@ impl LeaseTerms {
         .into_vec();
         let signature = key.sign_in_domain(LEASE_DOMAIN, &claims)?;
         let signed = Signed {
-            claims: InlineBytes::try_new(claims)?,
-            signature: InlineBytes::try_new(signature)?,
+            claims: RawBytes::try_new(claims)?,
+            signature: RawBytes::try_new(signature)?,
         };
         Ok(SignedJobLease(encode_column(&signed)?.into_vec().into()))
     }

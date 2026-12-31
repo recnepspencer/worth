@@ -8,7 +8,7 @@ pub use capabilities::{
     Probes, ProbesEarlier, Ranked, Reaches, ReadAt, ReadSlot, ReadsDeparting, ReadsEarlierField,
     ReadsField, ReadsFold, ReadsIncoming, ReadsLinked, ReadsNames, ReadsOutgoing, ReadsPredecessor,
     ReadsPresence, ReadsReduction, RowWriter, Scalar, SettledProducer, Shares, Targets, Uses,
-    UsesEarlier, WorthCheck, WorthReadSet,
+    UsesEarlier, WitnessFields, WorthCheck, WorthReadSet,
 };
 mod assemble;
 mod assembled;

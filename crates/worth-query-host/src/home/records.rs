@@ -205,7 +205,7 @@ impl<P: worth_query_decl::WorthProgram> super::GovernanceTx<'_, P> {
     /// Already spent or collected tickets have no custody to release.
     pub fn release_finished_upload(
         &mut self,
-        owner: crate::PrincipalId,
+        owner: worth_query_decl::EntityId,
         id: crate::StagedBlobId,
     ) -> Result<(), Error> {
         Ok(self.tx.release_finished_upload(owner, id)?)

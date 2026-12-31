@@ -6,9 +6,9 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::Arc;
 
 use dst_court::{Matrix, Rng};
+use worth_query_decl::{Ability, Rights, Timestamp};
 use worth_query_host::{
-    Ability, Acted, CursorKey, Frame, Grant, GrantTarget, HomeConfig, ManualClock, RamDisk,
-    RamMedia, Rights, Run, Timestamp,
+    Acted, CursorKey, Frame, Grant, GrantTarget, HomeConfig, ManualClock, RamDisk, RamMedia, Run,
 };
 
 use super::program::{configured, Edit, Ledger, HOME, SCOPE};

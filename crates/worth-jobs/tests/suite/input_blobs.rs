@@ -11,10 +11,10 @@ use worth_jobs::{
     Error, Heartbeat, JobAuthority, JobDownload, JobHost, JobId, JobInput, JobOptions, JobStatus,
     LeasedJob, SignedJobLease, WorthJob, DOWNLOAD_PATH, MAX_DOWNLOAD_BYTES,
 };
-use worth_query_decl::EntityRef;
+use worth_query_decl::{EntityRef, Timestamp};
 use worth_query_host::{
-    BranchId, DirectoryMode, EffectState, ExecutionBudget, GrantTarget, Home, InlineBytes,
-    ManualClock, RamDisk, RamMedia, ReclaimLimits, Run, Timestamp, MAIN,
+    BranchId, DirectoryMode, EffectState, ExecutionBudget, GrantTarget, Home, ManualClock, RamDisk,
+    RamMedia, RawBytes, ReclaimLimits, Run, MAIN,
 };
 use worth_store::Media;
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
@@ -63,7 +63,7 @@ pub(super) fn request<J: Asks>(
         timeout: LEASE,
         max_attempts: attempts,
     };
-    Ok(J::ask(&session, quoted(&session, quote)?, options)?.1)
+    Ok(J::ask(&w.jobs, &session, quoted(&session, quote)?, options)?.1)
 }
 
 /// Whether `asked` was refused as one the job's worker may not be told.
@@ -85,7 +85,7 @@ fn remote(
     length: u64,
 ) -> Test<(u16, Vec<u8>)> {
     let body = encode_column(&JobDownload {
-        lease: InlineBytes::try_new(lease.as_bytes().to_vec())?,
+        lease: RawBytes::try_new(lease.as_bytes().to_vec())?,
         input,
         offset,
         length,
@@ -635,7 +635,7 @@ fn only_live_dispatches_hold_inputs_after_the_last_history_reference_is_gone() -
 fn only_the_declared_purpose_can_capture_a_field_and_replay_it_from_the_journal() -> Test {
     let w = World::new()?;
     let id = attach(&w, MAIN, None, b"journal input")?;
-    super::purposed_agents::bind(&w, Some(worth_query_host::PurposeId::new(99)), None)?;
+    super::purposed_agents::bind(&w, Some(worth_query_decl::PurposeId::new(99)), None)?;
     assert!(refused(request::<Render>(&w, MAIN, &[id], w.workload(), 3)));
     super::purposed_agents::bind(&w, Some(Render::PURPOSE), None)?;
     request::<Render>(&w, MAIN, &[id], w.workload(), 3)?;
@@ -661,7 +661,8 @@ pub struct Restricted {
 
 #[test]
 fn losing_only_sensitive_field_access_hides_the_next_range_even_on_a_visible_row() -> Test {
-    use worth_query_host::{Ability, Grant, Rights};
+    use worth_query_decl::{Ability, Rights};
+    use worth_query_host::Grant;
     let w = World::new()?;
     let g = w.home.governance();
     let scope = GrantTarget::Scope(SCOPE);

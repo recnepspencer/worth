@@ -14,7 +14,7 @@ use worth_relational::{
     ReconcileOutcome,
 };
 
-use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes, TypeFingerprint};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes, TypeFingerprint};
 
 use crate::home::{Core, Home, HomeWorker, RunningHomeWorker, ScheduleRegistry};
 use crate::{Draft, Error};
@@ -52,19 +52,6 @@ impl<P, A> Draft<'_, P, A> {
     {
         self.inner.send::<E>(message)
     }
-
-    /// Enqueue a typed inline message with an explicit per-effect send cap.
-    #[inline]
-    pub fn send_with_limit<E: WorthEffect>(
-        &mut self,
-        message: &E,
-        max_sends: u32,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Effect, E>,
-    {
-        self.inner.send_with_limit::<E>(message, max_sends)
-    }
 }
 
 impl crate::write::DraftCore<'_> {
@@ -81,21 +68,13 @@ impl crate::write::DraftCore<'_> {
         self.send_bounded(message, None, Vec::new())
     }
 
-    fn send_with_limit<E: WorthEffect>(
-        &mut self,
-        message: &E,
-        max_sends: u32,
-    ) -> Result<(), Error> {
-        self.send_bounded(message, Some(max_sends), Vec::new())
-    }
-
     fn send_bounded<E: WorthEffect>(
         &mut self,
         message: &E,
         max_sends: Option<u32>,
         inputs: Vec<crate::EffectInput>,
     ) -> Result<(), Error> {
-        let bytes = InlineBytes::try_new(encode_column(message)?.into_vec())?;
+        let bytes = RawBytes::try_new(encode_column(message)?.into_vec())?;
         self.send_effect(EffectIntent {
             destination: E::DESTINATION,
             operation: E::OPERATION,
@@ -120,7 +99,7 @@ impl<P: worth_query_decl::WorthProgram> crate::GovernanceTx<'_, P> {
     where
         P: Declares<Effect, E>,
     {
-        let bytes = InlineBytes::try_new(encode_column(message)?.into_vec())?;
+        let bytes = RawBytes::try_new(encode_column(message)?.into_vec())?;
         self.tx.enqueue_effect(EffectIntent {
             destination: E::DESTINATION,
             operation: E::OPERATION,
@@ -360,7 +339,7 @@ impl HomeEffectLedger<'_> {
     }
 
     /// Earliest authority-clock deadline across enabled lanes.
-    pub fn next_due(&self) -> Result<Option<crate::Timestamp>, Error> {
+    pub fn next_due(&self) -> Result<Option<worth_query_decl::Timestamp>, Error> {
         self.core.require_open()?;
         Ok(self.core.rel.next_due()?)
     }

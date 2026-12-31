@@ -9,7 +9,8 @@ use rustls::{
 };
 use worth_http::HttpAuthenticator;
 use worth_net::{WorthFrame, WorthNetClient, WorthNetServer, MAX_FRAME_BYTES};
-use worth_query_host::{PrincipalStatus, PurposeId, RamDisk};
+use worth_query_decl::PurposeId;
+use worth_query_host::{PrincipalStatus, RamDisk};
 use worth_sso::*;
 
 use super::{

@@ -196,7 +196,7 @@ impl IdentityHome {
             } else {
                 let revision = STANDING_RECONCILE.bump(g)?;
                 g.send_effect(&ReconcileStanding {
-                    principal: worth_value::InlineBytes::try_new(&*principal_key)?,
+                    principal: worth_value::RawBytes::try_new(&*principal_key)?,
                     revision,
                 })?;
             }

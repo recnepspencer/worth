@@ -10,7 +10,7 @@ use worth_home::Home;
 use worth_id::{CommitId, EntityId, SchemaAspectId};
 use worth_relational::{MemoStanding, MemoSweepLimits, StoredCell, MAIN};
 use worth_store::{RamDisk, ReclaimLimits};
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 use super::fixture::{clock, config, home, open, principal, schema};
 use super::gates::{Gate, Gated, GatedMedia};
@@ -94,7 +94,7 @@ fn a_step_ages_its_share_of_what_the_stale_rows_leave_in_excess() {
 fn a_reader_that_loses_its_output_to_reclamation_midway_finds_a_miss() {
     let disk = RamDisk::new();
     let slot = principal(1);
-    let spilled = |byte: u8| Value::Bytes(InlineBytes::try_new(vec![byte; 20 << 10]).unwrap());
+    let spilled = |byte: u8| Value::Bytes(RawBytes::try_new(vec![byte; 20 << 10]).unwrap());
     let home = open(&disk, schema(), &clock());
     home.memo_put(slot, OUTPUT, Some(vec![spilled(1), spilled(2)]))
         .unwrap();

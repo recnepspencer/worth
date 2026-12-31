@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::{
-    decode_admitted, encode_column, ColumnReader, ColumnWriter, DecodeBudget, InlineBytes,
+    decode_admitted, encode_column, ColumnReader, ColumnWriter, DecodeBudget, RawBytes,
     TypeFingerprint, WorthBinaryValue,
 };
 
@@ -51,7 +51,7 @@ impl From<ProducerDefect> for ProducerStop {
 /// A producer's domain refusal as the graph holds it: one framed column of
 /// its declared refusal type, opened only once its author is disclosed.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Refusal(InlineBytes);
+pub struct Refusal(RawBytes);
 
 impl Refusal {
     /// A refusal is evidence, not output.
@@ -64,7 +64,7 @@ impl Refusal {
             return Err(ProducerDefect::RefusalTooLarge { bytes: bytes.len() }.into());
         }
         Ok(Self(
-            InlineBytes::try_new(bytes).map_err(|_| ProducerDefect::Codec)?,
+            RawBytes::try_new(bytes).map_err(|_| ProducerDefect::Codec)?,
         ))
     }
 
@@ -78,15 +78,15 @@ impl Refusal {
 impl WorthBinaryValue for Refusal {
     const FINGERPRINT: TypeFingerprint =
         TypeFingerprint::__derived_new("worth.producer_refusal", 1)
-            .__derived_field("column", InlineBytes::FINGERPRINT);
-    const MIN_WIRE_BYTES: usize = InlineBytes::MIN_WIRE_BYTES;
+            .__derived_field("column", RawBytes::FINGERPRINT);
+    const MIN_WIRE_BYTES: usize = RawBytes::MIN_WIRE_BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {
         out.write(&self.0)
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, worth_value::Error> {
-        let column: InlineBytes = input.read()?;
+        let column: RawBytes = input.read()?;
         if column.as_bytes().len() > Self::MAXIMUM_BYTES {
             return Err(worth_value::Error::OutOfRange {
                 what: "producer refusal bytes",

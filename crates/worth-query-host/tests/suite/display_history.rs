@@ -4,12 +4,12 @@ use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::io::Read;
 use std::path::Path;
 use worth_query_decl::{
-    encode_column, worth_program, BlobField, BranchAuthorization, EntityRef, RebacPolicy,
+    encode_column, worth_program, BlobField, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
     WorthAction, WorthBinaryValue, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuestion,
     WorthSchema,
 };
 use worth_query_host::{
-    BranchHead, BranchId, CommitId, EntityId, EntityName, Error, FsMedia, HistoryStep, Home, Media,
+    BranchHead, BranchId, CommitId, EntityName, Error, FsMedia, HistoryStep, Home, Media,
     NameSelection, OpenReport, PinnedSnapshot, RamDisk, RamMedia, ResolvedName, Run, Session,
 };
 

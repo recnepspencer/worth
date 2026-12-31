@@ -2,9 +2,8 @@
 //! reviewer state, never a new authority or a new landing decision.
 use super::super::fixture::Edit;
 use super::{diverged, partial};
-use worth_query_host::{
-    Ability, BranchProtection, Grant, GrantTarget, RamDisk, RefusalKind, Rights, Run, Side, MAIN,
-};
+use worth_query_decl::{Ability, BranchProtection, Rights};
+use worth_query_host::{Grant, GrantTarget, RamDisk, RefusalKind, Run, Side, MAIN};
 
 #[test]
 fn both_heads_and_the_exact_choices_bind_the_reviewed_digest() {

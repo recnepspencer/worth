@@ -181,16 +181,20 @@ fn open(disk: &RamDisk, workers: usize) -> Result<Home<Inventory>, Error> {
         ),
     )
     .produce::<BelowReorder>(|reads, owner| {
-        let total = reads.reduced::<OnHand>(&ByBin::of(owner, (7,)))?;
+        let total =
+            reads.reduced::<OnHand>(&worth_query_decl::GroupRef::<ByBin>::new(owner, (7,)))?;
         Ok(total.total().unwrap().1 < i128::from(reads.field(owner, Warehouse::REORDER)?))
     })
     .produce::<OrderNeeded>(|reads, owner| Ok(reads.output::<BelowReorder>(owner)?.unwrap()))
     .produce::<Expensive>(|reads, owner| {
-        let latest = reads.reduced::<ReceiptCost>(&ByBin::of(owner, (7,)))?;
+        let latest =
+            reads.reduced::<ReceiptCost>(&worth_query_decl::GroupRef::<ByBin>::new(owner, (7,)))?;
         Ok(latest.0.is_some_and(|price| price > 40))
     })
     .recipe::<ReorderBadge>(|c, owner| Ok(c.produced::<BelowReorder, _>(*owner)?.unwrap()))
-    .recipe::<CostReading>(|c, owner| Ok(c.reduced::<StockValue>(&ByBin::of(*owner, (7,)))?))
+    .recipe::<CostReading>(|c, owner| {
+        Ok(c.reduced::<StockValue>(&worth_query_decl::GroupRef::<ByBin>::new(*owner, (7,)))?)
+    })
     .open()?
     .0)
 }
@@ -232,7 +236,7 @@ fn rights_alone_decide_disclosure_and_hidden_edits_never_wake_a_reading() -> Res
     let (s, owner) = setup(&home)?;
     let clerk = home.session(principal(&home, "clerk", VIEWER))?;
     let outside = home.session(entrant(&home, "outside"))?;
-    let at = ByBin::of(owner, (7,));
+    let at = worth_query_decl::GroupRef::<ByBin>::new(owner, (7,));
     let mut calls = 0;
     let mut observations = Vec::new();
     for count in [0, 1, 3] {
@@ -281,7 +285,7 @@ fn moves_deletes_and_tied_posts_are_deterministic_after_merge_and_reopen() -> Re
             let home = open(&disk, workers)?;
             let (s, owner) = setup(&home)?;
             let who = s.principal();
-            let at = ByBin::of(owner, (7,));
+            let at = worth_query_decl::GroupRef::<ByBin>::new(owner, (7,));
             let moved = insert(&s, owner, 90, i64::MIN)?;
             let deleted = insert(&s, owner, 91, i64::MAX)?;
             assert_eq!(
@@ -298,7 +302,8 @@ fn moves_deletes_and_tied_posts_are_deterministic_after_merge_and_reopen() -> Re
                 Reduced::Complete(ExactSum::empty())
             );
             assert_eq!(
-                s.pin()?.reduced::<OnHand>(&ByBin::of(owner, (8,)))?,
+                s.pin()?
+                    .reduced::<OnHand>(&worth_query_decl::GroupRef::<ByBin>::new(owner, (8,)))?,
                 Reduced::Complete(ExactSum::of(i64::MIN))
             );
             let branches = s.branches();
@@ -405,7 +410,8 @@ fn exact_endpoints_reach_the_count_cap_then_overflow() {
 #[test]
 fn equal_cost_replays_the_current_member_deadline_on_a_memo_hit() -> Result<(), Error> {
     use crate::suite::live_frames::offered;
-    use worth_query_host::{Accepted, Timestamp};
+    use worth_query_decl::Timestamp;
+    use worth_query_host::Accepted;
     let home = open(&RamDisk::new(), 1)?;
     let (s, owner) = setup(&home)?;
     let entry = insert(&s, owner, 1, 5)?;
@@ -435,7 +441,8 @@ fn equal_cost_replays_the_current_member_deadline_on_a_memo_hit() -> Result<(), 
 #[test]
 fn equal_required_output_inherits_the_current_reduction_deadline() -> Result<(), Error> {
     use crate::suite::live_frames::offered;
-    use worth_query_host::{Accepted, Timestamp};
+    use worth_query_decl::Timestamp;
+    use worth_query_host::Accepted;
     let home = open(&RamDisk::new(), 2)?;
     let (s, owner) = setup(&home)?;
     let entry = insert(&s, owner, 1, 5)?;
@@ -464,7 +471,7 @@ fn receipt(s: &Session<Inventory>, warehouse: EntityRef<Warehouse>, end: i64) ->
             bin: 7,
             posted: 1,
             delta: 1,
-            until: Some(worth_query_host::Timestamp::from_unix_micros(end)),
+            until: Some(worth_query_decl::Timestamp::from_unix_micros(end)),
             unit_cost_cents: 50,
             adjustment: -3,
         })
@@ -476,7 +483,8 @@ fn receipt(s: &Session<Inventory>, warehouse: EntityRef<Warehouse>, end: i64) ->
 #[test]
 fn memo_hit_resolves_new_members_of_an_equal_output() -> Result<(), Error> {
     use crate::suite::live_frames::offered;
-    use worth_query_host::{Accepted, Timestamp};
+    use worth_query_decl::Timestamp;
+    use worth_query_host::Accepted;
     let home = open(&RamDisk::new(), 1)?;
     let (s, owner) = setup(&home)?;
     let mut display = s.live_display()?;
@@ -499,7 +507,8 @@ fn memo_hit_resolves_new_members_of_an_equal_output() -> Result<(), Error> {
 #[test]
 fn chained_output_inherits_member_deadline_without_a_direct_reduction() -> Result<(), Error> {
     use crate::suite::live_frames::offered;
-    use worth_query_host::{Accepted, Timestamp};
+    use worth_query_decl::Timestamp;
+    use worth_query_host::Accepted;
     let home = open(&RamDisk::new(), 1)?;
     let (s, owner) = setup(&home)?;
     receipt(&s, owner, 1_000_002)?;
@@ -519,7 +528,7 @@ fn chained_output_inherits_member_deadline_without_a_direct_reduction() -> Resul
 
 #[test]
 fn draft_hides_restricted_sums_even_for_an_empty_bucket() -> Result<(), Error> {
-    use worth_query_host::Ability;
+    use worth_query_decl::Ability;
     let home = open(&RamDisk::new(), 2)?;
     let (owner, warehouse) = setup(&home)?;
     let clerk = home.session(principal(&home, "clerk", &[Ability::Read, Ability::Commit]))?;
@@ -531,7 +540,7 @@ fn draft_hides_restricted_sums_even_for_an_empty_bucket() -> Result<(), Error> {
     let read = |actor: &Session<Inventory>, adjustment: bool| {
         actor
             .act::<Post, _>(Run::Fresh, actor.principal(), None, |draft| {
-                let at = ByBin::of(warehouse, (7,));
+                let at = worth_query_decl::GroupRef::<ByBin>::new(warehouse, (7,));
                 if adjustment {
                     draft.reduced::<Adjustments>(&at)
                 } else {
@@ -573,7 +582,8 @@ fn draft_hides_restricted_sums_even_for_an_empty_bucket() -> Result<(), Error> {
 #[test]
 fn a_carried_badge_tracks_entering_and_departing_deadlines() -> Result<(), Error> {
     use crate::suite::live_frames::offered;
-    use worth_query_host::{Accepted, DisplayQuestion, Timestamp};
+    use worth_query_decl::Timestamp;
+    use worth_query_host::{Accepted, DisplayQuestion};
     let home = open(&RamDisk::new(), 1)?;
     let (s, owner) = setup(&home)?;
     receipt(&s, owner, 1_000_004)?;
@@ -614,7 +624,8 @@ fn a_carried_badge_tracks_entering_and_departing_deadlines() -> Result<(), Error
 #[test]
 fn large_groups_keep_complete_evidence_for_display_memo_and_draft() -> Result<(), Error> {
     use crate::suite::live_frames::offered;
-    use worth_query_host::{Accepted, DisplayQuestion, Timestamp};
+    use worth_query_decl::Timestamp;
+    use worth_query_host::{Accepted, DisplayQuestion};
     let home = open(&RamDisk::new(), 2)?;
     let (s, warehouse) = setup(&home)?;
     let end = Timestamp::from_unix_micros(1_000_009);
@@ -656,7 +667,8 @@ fn large_groups_keep_complete_evidence_for_display_memo_and_draft() -> Result<()
 #[test]
 fn undisclosed_cost_members_cannot_change_a_clerks_wake() -> Result<(), Error> {
     use crate::suite::live_frames::offered;
-    use worth_query_host::{Accepted, Timestamp};
+    use worth_query_decl::Timestamp;
+    use worth_query_host::Accepted;
     let home = open(&RamDisk::new(), 1)?;
     let (s, owner) = setup(&home)?;
     let clerk = home.session(principal(&home, "clerk", VIEWER))?;
@@ -680,7 +692,8 @@ fn undisclosed_cost_members_cannot_change_a_clerks_wake() -> Result<(), Error> {
 #[test]
 fn a_public_reduction_keeps_sensitive_member_deadlines_private() -> Result<(), Error> {
     use crate::suite::live_frames::offered;
-    use worth_query_host::{Accepted, Timestamp};
+    use worth_query_decl::Timestamp;
+    use worth_query_host::Accepted;
 
     let twin = |micros| -> Result<Vec<u8>, Error> {
         let home = open(&RamDisk::new(), 1)?;
@@ -697,7 +710,7 @@ fn a_public_reduction_keeps_sensitive_member_deadlines_private() -> Result<(), E
                 })
             })?
             .executed()?;
-        let at = Reservations::of(warehouse, (7,));
+        let at = worth_query_decl::GroupRef::<Reservations>::new(warehouse, (7,));
         let observe = |viewer: &Session<Inventory>, wake| -> Result<Vec<u8>, Error> {
             let mut display = viewer.live_display()?;
             let offer = offered(&mut display);
@@ -718,7 +731,8 @@ fn a_public_reduction_keeps_sensitive_member_deadlines_private() -> Result<(), E
 #[test]
 fn a_cold_group_skips_expired_deadlines_and_drops_departed_members() -> Result<(), Error> {
     use crate::suite::live_frames::offered;
-    use worth_query_host::{Accepted, Timestamp};
+    use worth_query_decl::Timestamp;
+    use worth_query_host::Accepted;
     let disk = RamDisk::new();
     let home = open(&disk, 1)?;
     let (s, owner) = setup(&home)?;
@@ -766,8 +780,8 @@ fn a_draft_reads_the_entire_tuple_before_and_after_a_move() -> Result<(), Error>
     let (s, owner) = setup(&home)?;
     let row = insert(&s, owner, 9, 5)?;
     insert(&s, owner, 10, 11)?;
-    let from = Receipts::of(owner, (7, 9));
-    let to = Receipts::of(owner, (7, 10));
+    let from = worth_query_decl::GroupRef::<Receipts>::new(owner, (7, 9));
+    let to = worth_query_decl::GroupRef::<Receipts>::new(owner, (7, 10));
     s.act::<Post, _>(Run::Fresh, s.principal(), None, |d| {
         assert_eq!(d.reduced::<ByReceipt>(&from)?, (1, 5));
         d.set(row, Movement::POSTED, 10)?;

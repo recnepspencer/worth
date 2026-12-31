@@ -43,7 +43,7 @@ fn an_environment_fork_dispatches_nothing_and_refuses_production_leases() -> Tes
     // The buyer, at home in the fork too, submits another order there.
     let buyer = fork.session(w.buyer.principal)?;
     w.desk.draft(&buyer, &order(ORDER + 1))?;
-    w.desk.submit(&buyer, ORDER + 1, w.delegation)?;
+    worth_workshop::PurchaseDesk::submit(&jobs, &buyer, ORDER + 1, w.delegation)?;
     for _ in 0..4 {
         fork_worker.drain_due()?;
         w.advance(SYNC_LEASE + Duration::from_secs(1))?;
@@ -86,7 +86,7 @@ fn an_environment_branch_asks_for_no_sync() -> Test {
     let buyer = w.buyer_session()?;
     let env = w.desk.home().fork_environment(&buyer, "env/what-if")?;
     buyer.branches().switch(env)?;
-    let refused = w.desk.submit(&buyer, ORDER, w.delegation);
+    let refused = worth_workshop::PurchaseDesk::submit(w.desk.jobs(), &buyer, ORDER, w.delegation);
     assert!(refused.is_err(), "{refused:?}");
     let pinned = buyer.pin()?;
     assert_eq!(

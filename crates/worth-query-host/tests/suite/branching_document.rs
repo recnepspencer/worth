@@ -6,14 +6,12 @@ use super::fixture::{config, entrant, principal, OWNER};
 use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
-    WorthManagedIndex, WorthMultikeyIndex, WorthNameRole, WorthNamingScheme, WorthProducer,
-    WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, SpatialBox, Value,
+    WorthAction, WorthManagedIndex, WorthMultikeyIndex, WorthNameRole, WorthNamingScheme,
+    WorthProducer, WorthSchema,
 };
 use worth_query_host::SnapshotRead;
-use worth_query_host::{
-    Acted, Home, IndexProbe, NamePlan, RamDisk, RamMedia, Run, Session, Value, MAIN,
-};
+use worth_query_host::{Acted, Home, NamePlan, RamDisk, RamMedia, Run, Session, MAIN};
 
 #[derive(WorthSchema)]
 #[worth(entity = "document")]
@@ -300,7 +298,7 @@ fn empty_ranges_retract_and_recover_without_sibling_work() {
         .unwrap()
         .walk::<DependsOn>(
             root,
-            worth_query_host::EdgeDirection::Out,
+            worth_query_decl::EdgeDirection::Out,
             worth_query_host::WalkLimit::new(8, 16),
         )
         .unwrap();

@@ -55,10 +55,8 @@ use crate::{codec::TokenVerifier, policy::TokenPolicy, ring::HybridKeyRing, Erro
 use keys::{open_ring, Unsealed};
 use program::{IdentityStore, Record};
 use std::sync::Arc;
-use worth_query_host::{
-    Ability, Draft, Grant, GrantTarget, Home, PrincipalId, Rights, Run, Session, StandingBindings,
-    Timestamp, MAIN,
-};
+use worth_query_decl::{Ability, EntityId, Rights, Timestamp};
+use worth_query_host::{Draft, Grant, GrantTarget, Home, Run, Session, StandingBindings, MAIN};
 
 /// The principal the identity home writes as.
 const SERVICE: &[u8] = b"worth.sso.service";
@@ -73,7 +71,7 @@ struct Inner {
     home: Home<IdentityStore>,
     /// The same open home as applications name it, for its network service.
     face: Home<Identity>,
-    service: PrincipalId,
+    service: EntityId,
     custody: KeyCustody,
     ring: HybridKeyRing,
     unsealed: Arc<Unsealed>,
@@ -157,7 +155,7 @@ impl IdentityHome {
 
     /// The principal this home reads and writes as, to inspect a restored
     /// copy with [`RestoredIdentity`].
-    pub fn service_principal(&self) -> PrincipalId {
+    pub fn service_principal(&self) -> EntityId {
         self.0.service
     }
 

@@ -9,10 +9,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{EntityRef, Rights, Timestamp};
 use worth_query_host::{
-    Acted, Error, Grant, GrantTarget, Home, ManualClock, RamDisk, RamMedia, Rights, Run, Session,
-    Timestamp,
+    Acted, Error, Grant, GrantTarget, Home, ManualClock, RamDisk, RamMedia, Run, Session,
 };
 
 use super::fixture::{

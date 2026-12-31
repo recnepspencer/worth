@@ -6,9 +6,8 @@
 use std::time::Duration;
 
 use worth_jobs::{Error, JobRun, JobStatus, LeasedJob};
-use worth_query_host::{
-    Ability, Error as HomeError, Grant, GrantTarget, PurposeId, Rights, Value, MAIN,
-};
+use worth_query_decl::{Ability, PurposeId, Rights, Value};
+use worth_query_host::{Error as HomeError, Grant, GrantTarget, MAIN};
 
 use super::world::{Render, Test, World, RENDER_PURPOSE, SCOPE};
 
@@ -154,10 +153,7 @@ fn a_right_lost_mid_draft_refuses_the_job_and_a_withdrawn_dispatch_ends_it() -> 
 fn a_jobs_record_opens_to_no_session_whatever_its_branch_rights() -> Test {
     let w = World::new()?;
     w.request(1, w.workload())?;
-    let key = [Value::Bytes(worth_value::InlineBytes::try_new(vec![
-        0;
-        32
-    ])?)];
+    let key = [Value::Bytes(worth_value::RawBytes::try_new(vec![0; 32])?)];
     for who in [w.people.ana, w.people.robot, w.people.reader] {
         // Refused before the key is looked up, so alike for every job.
         let session = w.home.session(who)?;

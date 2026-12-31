@@ -4,7 +4,8 @@
 //! and a branch that forbids branching from it still keeps its own
 //! history.
 
-use worth_query_host::{Acted, BranchId, BranchProtection, EntityId, RamDisk, RamMedia, Run, MAIN};
+use worth_query_decl::{BranchProtection, EntityId};
+use worth_query_host::{Acted, BranchId, RamDisk, RamMedia, Run, MAIN};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::fixture::{config, editor_home, open_on, part, principal, Cad, Edit, OWNER};

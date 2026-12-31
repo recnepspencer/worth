@@ -15,7 +15,7 @@ use worth_query_decl::{
     WorthProducer, WorthQuestion, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Error, Home, HomeConfig, InlineBytes, Media, PinnedSnapshot, RamDisk, RamMedia, Run,
+    Acted, Error, Home, HomeConfig, Media, PinnedSnapshot, RamDisk, RamMedia, RawBytes, Run,
     Session,
 };
 
@@ -47,7 +47,7 @@ pub enum Weft {
     /// This many bytes.
     Wide(u32) = 3,
     /// What each of these packed wefts is made of, then this size.
-    Over(Vec<InlineBytes>, i64) = 4,
+    Over(Vec<RawBytes>, i64) = 4,
 }
 
 impl Weft {
@@ -71,13 +71,13 @@ impl WorthQuestion for Baling {}
 /// Long enough that its output spills, so a slot that holds one is read
 /// from the media.
 #[derive(WorthProducer)]
-#[worth(producer = "loom.cloth", evaluation = fresh, question = Weft, output = InlineBytes, reads(Thread::SIZE), uses(Cloth))]
+#[worth(producer = "loom.cloth", evaluation = fresh, question = Weft, output = RawBytes, reads(Thread::SIZE), uses(Cloth))]
 pub struct Cloth;
 
 /// The first cloth of a bale, or its label where there are more. It may
 /// decline.
 #[derive(WorthProducer)]
-#[worth(producer = "loom.bale", evaluation = fresh, question = Baling, output = InlineBytes, refusal = TurnedDown, reads(Thread::SIZE), uses(Cloth))]
+#[worth(producer = "loom.bale", evaluation = fresh, question = Baling, output = RawBytes, refusal = TurnedDown, reads(Thread::SIZE), uses(Cloth))]
 pub struct Bale;
 
 worth_program! {
@@ -112,7 +112,7 @@ fn watched(
         let woven = match weft {
             Weft::Thread(id) => cloth(reads.row(*id)?.size),
             Weft::Sized(size) => cloth(*size),
-            Weft::Wide(bytes) => InlineBytes::try_new(vec![7; usize::try_from(*bytes).unwrap()])?,
+            Weft::Wide(bytes) => RawBytes::try_new(vec![7; usize::try_from(*bytes).unwrap()])?,
             Weft::Over(under, size) => {
                 for weft in under {
                     answered(reads.ask::<Cloth>(&unpacked(weft))?);
@@ -131,7 +131,7 @@ fn watched(
         }
         Ok(match <[_; 1]>::try_from(cloths) {
             Ok([only]) => only,
-            Err(_) => InlineBytes::try_new(vec![baling.label])?,
+            Err(_) => RawBytes::try_new(vec![baling.label])?,
         })
     });
     home.open().unwrap().0
@@ -165,32 +165,32 @@ fn spin<T>(
     done.and_then(Acted::executed).unwrap().0
 }
 
-fn cloth(size: i64) -> InlineBytes {
+fn cloth(size: i64) -> RawBytes {
     let bytes: Vec<u8> = size.to_le_bytes().into_iter().cycle().take(BYTES).collect();
-    InlineBytes::try_new(bytes).unwrap()
+    RawBytes::try_new(bytes).unwrap()
 }
 
 /// Persists `weft` on `pin`; the answer and whether it ran.
-fn persist_weft(home: &Home<Loom>, pin: &PinnedSnapshot<Loom>, weft: Weft) -> (InlineBytes, bool) {
+fn persist_weft(home: &Home<Loom>, pin: &PinnedSnapshot<Loom>, weft: Weft) -> (RawBytes, bool) {
     let save = || home.save::<Cloth>(pin, weft).unwrap();
     let (answer, ran) = runs::<Loom, Cloth, _>(home, pin, save);
     (answer, ran > 0)
 }
 
 /// Persists the cloth of `id` on `pin`; the answer and whether it ran.
-fn persist(home: &Home<Loom>, pin: &PinnedSnapshot<Loom>, id: Id) -> (InlineBytes, bool) {
+fn persist(home: &Home<Loom>, pin: &PinnedSnapshot<Loom>, id: Id) -> (RawBytes, bool) {
     persist_weft(home, pin, Weft::Thread(id))
 }
 
 /// `weft` as `pin` answers it, and whether it ran.
-fn seen(home: &Home<Loom>, pin: &PinnedSnapshot<Loom>, weft: &Weft) -> (InlineBytes, bool) {
+fn seen(home: &Home<Loom>, pin: &PinnedSnapshot<Loom>, weft: &Weft) -> (RawBytes, bool) {
     let ask = || pin.once::<Cloth>(weft.clone()).unwrap();
     let (answer, ran) = runs::<Loom, Cloth, _>(home, pin, ask);
     (answer, ran > 0)
 }
 
 /// What the head answers for each of `ids` once nothing is resident.
-fn reopened(disk: &RamDisk, home: Home<Loom>, ids: &[Id]) -> Vec<(InlineBytes, bool)> {
+fn reopened(disk: &RamDisk, home: Home<Loom>, ids: &[Id]) -> Vec<(RawBytes, bool)> {
     drop(home);
     let home = open(RamMedia::new(disk));
     let pin = session(&home).pin().unwrap();

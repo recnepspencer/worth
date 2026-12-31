@@ -3,9 +3,10 @@
 use crate::suite::fixture::cad;
 use std::sync::{Arc, Barrier};
 
+use worth_query_decl::{Ability, Rights};
 use worth_query_host::{
-    Ability, Acted, BranchId, DurabilityPolicy, Error, ForkGrantCeiling, Grant, GrantTarget,
-    RamDisk, RamMedia, Rights, Run, RunKey, Session, MAIN,
+    Acted, BranchId, DurabilityPolicy, Error, ForkGrantCeiling, Grant, GrantTarget, RamDisk,
+    RamMedia, Run, RunKey, Session, MAIN,
 };
 
 use super::bookmark_races::race_clock;

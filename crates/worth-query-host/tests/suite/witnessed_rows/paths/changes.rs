@@ -1,7 +1,8 @@
 use super::*;
 use crate::suite::fixture::{grant, OWNER};
 use crate::suite::one_job::AskOnce;
-use worth_query_host::{Ability, Draft, Error, GrantTarget, Session, MAIN};
+use worth_query_decl::Ability;
+use worth_query_host::{Draft, Error, GrantTarget, Session, MAIN};
 
 pub(super) fn edit<T>(
     s: &Session<Assembly>,

@@ -12,7 +12,7 @@ use worth_relational::{
     ReconcileOutcome, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 use super::fixture::{clock, home, label, labelled, open, schema, LABEL};
 
@@ -20,7 +20,7 @@ pub(super) fn intent(operation: u64) -> EffectIntent {
     EffectIntent {
         destination: 3,
         operation,
-        payload: EffectPayload::Inline(InlineBytes::from_array(&[1, 2, 3])),
+        payload: EffectPayload::Inline(RawBytes::from_array(&[1, 2, 3])),
         max_sends: None,
     }
 }

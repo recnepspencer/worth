@@ -7,9 +7,10 @@
 
 use std::time::Duration;
 
+use worth_query_decl::{Rights, Timestamp};
 use worth_query_host::{
     Acted, CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, MissedTicks, RamDisk, RamMedia,
-    Rights, Run, RunKey, Temporal, TickSpan, Timestamp,
+    Run, RunKey, Temporal, TickSpan,
 };
 
 use super::fixture::shop::{
@@ -267,7 +268,8 @@ fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
 #[test]
 fn action_requires_step_up_checks_the_declared_ability_without_write() {
     use super::fixture::{issuer, principal, EDITOR};
-    use worth_query_host::{action_intent, Ability};
+    use worth_query_decl::Ability;
+    use worth_query_host::action_intent;
     let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
         .action_issuer::<Certify, _>(issuer());
     let (home, _) = Home::<Certification>::open(RamMedia::new(&RamDisk::new()), config).unwrap();

@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_host::Ability;
+use worth_query_decl::Ability;
 
 fn populated() -> (Session<Timetable>, EntityRef<Track>, EntityRef<Booking>) {
     let home = open(&RamDisk::new(), 2, Calls::default());
@@ -145,7 +145,8 @@ fn merging_and_reverting_a_populated_track_delete_retract_emitted_children() {
 #[test]
 fn hidden_populated_track_deletion_does_not_leak_in_review_merge() {
     use super::super::fixture::{grant, OWNER, VIEWER};
-    use worth_query_host::{GrantTarget, ScopeKey};
+    use worth_query_decl::ScopeKey;
+    use worth_query_host::GrantTarget;
     let hidden = ScopeKey::__from_raw_storage(7);
     let review_landed = |with_emitted_span: bool| {
         let home = open(&RamDisk::new(), 2, Calls::default());

@@ -3,12 +3,11 @@
 
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, EntityRef, Member, ProgramParts, ProgramScope,
-    RebacPolicy, WorthManagedIndex, WorthMultikeyIndex, WorthProgram,
+    worth_program, BranchAuthorization, Declares, EntityId, EntityRef, IndexProbe, Member,
+    ProgramParts, ProgramScope, RebacPolicy, WorthManagedIndex, WorthMultikeyIndex, WorthProgram,
 };
 use worth_query_host::{
-    Acted, CursorKey, EntityId, Error, Home, HomeBuilder, HomeConfig, IndexProbe, RamDisk,
-    RamMedia, Run,
+    Acted, CursorKey, Error, Home, HomeBuilder, HomeConfig, RamDisk, RamMedia, Run,
 };
 
 use super::{
@@ -429,7 +428,7 @@ fn permuted_declarations_reopen_the_same_directory_and_read_both_indexes() {
         assert_eq!(report.epoch, created.epoch + 1);
         let pin = home.session(who).unwrap().pin().unwrap();
         let spans = pin
-            .probe::<Spans>(&IndexProbe::Stab(worth_query_host::Value::Int(15)))
+            .probe::<Spans>(&IndexProbe::Stab(worth_query_decl::Value::Int(15)))
             .unwrap();
         let texts = pin.search::<Texts>(&["kept"], 10).unwrap();
         assert_eq!(

@@ -4,7 +4,8 @@
 use super::{notify, opened, Notice};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
-use worth_query_host::{DriverOutcome, ManualClock, Timestamp};
+use worth_query_decl::Timestamp;
+use worth_query_host::{DriverOutcome, ManualClock};
 
 #[test]
 fn drain_due_returns_and_waits_at_timestamp_max() {

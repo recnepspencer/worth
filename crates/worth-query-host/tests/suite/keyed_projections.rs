@@ -5,11 +5,11 @@
 use super::fixture::{config, grant, principal, text, EDITED_ELSEWHERE, OWNER, SCOPE, VIEWER};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy,
-    WorthAction, WorthProducer, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, ProducerRefusal,
+    RebacPolicy, WorthAction, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Draft, EntityId, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, MAIN,
+    Acted, Draft, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 type Name = BoundedString<24>;

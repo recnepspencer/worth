@@ -6,7 +6,8 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc,
 };
-use worth_query_host::{EntityId, Session};
+use worth_query_decl::EntityId;
+use worth_query_host::Session;
 
 fn simultaneous(session: &Session<Ops>) -> [EntityId; 4] {
     let (mut ids, _) = session

@@ -1,12 +1,13 @@
 //! Home-owned job records, lease signing and worker settlement.
+use crate::record::uploads::RunUploads;
 use crate::record::{Attempt, Issued};
+use crate::record::{RunControl, RunState};
 use crate::{Error, Intakes, JobId, JobLeaseToken, JobRun, JobStatus, SignedJobLease, WorthJob};
 use std::sync::Arc;
-use worth_query_decl::{Declares, EntityRef, Record, RefusalOf, WorthProgram};
-use worth_query_host::{
-    BranchId, EffectStanding, GovernanceTx, Home, PrincipalId, PurposeId, RecordWatch, Session,
-    Timestamp,
+use worth_query_decl::{
+    Declares, EntityId, EntityRef, PurposeId, Record, RefusalOf, Timestamp, WorthProgram,
 };
+use worth_query_host::{BranchId, EffectStanding, GovernanceTx, Home, RecordWatch, Session};
 use worth_sso::HybridSigningKey;
 
 /// A program that keeps jobs.
@@ -20,6 +21,7 @@ pub struct JobHost<P>(pub(crate) Arc<Inner<P>>);
 
 pub(crate) struct Inner<P> {
     pub home: Home<P>,
+    pub grant: worth_query_host::PlatformRecordGrant<P>,
     pub signer: HybridSigningKey,
     pub intakes: Intakes<P>,
 }
@@ -40,6 +42,7 @@ impl<P: JobProgram> JobHost<P> {
             crate::intake_records::reject_job::<P>,
         )?;
         Ok(Self(Arc::new(Inner {
+            grant: home.platform_record_grant::<JobRun>()?,
             home,
             signer,
             intakes,
@@ -167,7 +170,7 @@ impl<P: JobProgram> JobHost<P> {
 fn visible<P: JobProgram>(
     g: &mut GovernanceTx<'_, P, false>,
     viewer: &Session<P>,
-    key: &[worth_query_host::Value],
+    key: &[worth_query_decl::Value],
 ) -> Result<JobRun, Error> {
     let run = g.record::<JobRun>(key)?;
     let requester = match &run {
@@ -236,7 +239,7 @@ impl<P: JobProgram> Inner<P> {
         job: JobId,
         (generation, effect): (u64, u64),
         (origin, purpose): (BranchId, PurposeId),
-        serves: Option<PrincipalId>,
+        serves: Option<EntityId>,
     ) -> Result<Issued, Error> {
         let issued = self.settle_in(job, |d, run, now| {
             if !run.is_ended() {

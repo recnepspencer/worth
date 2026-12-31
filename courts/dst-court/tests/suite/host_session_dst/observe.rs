@@ -17,10 +17,9 @@
 use crate::suite::one_job;
 use std::collections::BTreeMap;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Disclosed, EntityId, EntityRef};
 use worth_query_host::{
-    ChangeKind, Disclosed, DisclosedEntity, DisclosureFingerprint, EntityId, Error, Frame,
-    RowChange,
+    ChangeKind, DisclosedEntity, DisclosureFingerprint, Error, Frame, RowChange,
 };
 
 use super::ops::Op;

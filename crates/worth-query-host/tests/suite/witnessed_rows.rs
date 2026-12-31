@@ -18,14 +18,13 @@ mod scoped_memos;
 mod terminal;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, SettledRef, SpatialBox,
-    WorthAction, WorthManagedIndex, WorthMultikeyIndex, WorthPairProducer, WorthProducer,
-    WorthSchema, WorthSettledRow,
+    worth_program, Ability, BranchAuthorization, EntityId, EntityRef, IndexProbe, RebacPolicy,
+    ScopeKey, SettledRef, SpatialBox, WorthAction, WorthManagedIndex, WorthMultikeyIndex,
+    WorthPairProducer, WorthProducer, WorthSchema, WorthSettledRow,
 };
 use worth_query_host::{
-    Ability, Acted, BranchId, DisclosureFingerprint, Draft, EntityId, Error, Frame, GrantTarget,
-    Home, LiveSettled, Pace, PinnedSnapshot, RamDisk, RamMedia, Run, ScopeKey, Session,
-    SettledPage, MAIN,
+    Acted, BranchId, DisclosureFingerprint, Draft, Error, Frame, GrantTarget, Home, LiveSettled,
+    Pace, PinnedSnapshot, RamDisk, RamMedia, Run, Session, SettledPage, MAIN,
 };
 
 use super::fixture::{config, entrant, grant, Seen};

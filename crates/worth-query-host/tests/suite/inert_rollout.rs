@@ -4,9 +4,9 @@ mod scale;
 use super::branch_lifecycle_rights::insert;
 use super::effects_and_schedules::{intent, ops, ticket, Notify};
 use super::fixture::{clock, config, open_on, principal, OWNER};
+use worth_query_decl::{Ability, Rights};
 use worth_query_host::{
-    Ability, Acted, EffectPosture, EffectState, Grant, GrantTarget, RamDisk, RamMedia, Rights, Run,
-    MAIN,
+    Acted, EffectPosture, EffectState, Grant, GrantTarget, RamDisk, RamMedia, Run, MAIN,
 };
 
 #[test]
@@ -142,7 +142,7 @@ fn fresh_process_recovers_a_named_inert_head() {
 
 #[test]
 fn purpose_standing_and_expiry_are_decided_at_each_fork() {
-    use worth_query_host::{PurposeId, Timestamp};
+    use worth_query_decl::{PurposeId, Timestamp};
     let time = clock();
     let home = open_on(
         RamMedia::new(&RamDisk::new()),

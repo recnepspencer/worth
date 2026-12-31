@@ -22,20 +22,16 @@ fn billing() -> Home {
             let amount = r
                 .get(order, PRICE)?
                 .map_or_else(|| vec![Value::UInt(2)], |v| v.to_vec());
-            r.emit(LINE, InlineBytes::default(), vec![(FIELD, amount)])?;
+            r.emit(LINE, RawBytes::default(), vec![(FIELD, amount)])?;
         } else if let Some(estimate) = r.get(order, ESTIMATE)? {
-            r.emit(
-                LINE,
-                InlineBytes::default(),
-                vec![(FIELD, estimate.to_vec())],
-            )?;
+            r.emit(LINE, RawBytes::default(), vec![(FIELD, estimate.to_vec())])?;
         }
         Ok(DerivedOutput::Absent)
     })
     .emits(LINE);
     let charges = DerivedDecl::tracked(BILL, |r, line| {
         let amount = r.get(line, FIELD)?.unwrap().to_vec();
-        r.emit(RECEIPT, InlineBytes::default(), vec![(TOTAL, amount)])?;
+        r.emit(RECEIPT, RawBytes::default(), vec![(TOTAL, amount)])?;
         Ok(DerivedOutput::Absent)
     })
     .emits(RECEIPT);
@@ -179,7 +175,7 @@ fn a_hidden_identified_row_cannot_block_a_visible_line_retraction_in_review() {
     let endpoints = SchemaAspectId::new(9);
     let producer = DerivedDecl::tracked(OUTPUT, |r, order| {
         if let Some(amount) = r.get(order, SECOND)? {
-            r.emit(LINE, InlineBytes::default(), vec![(FIELD, amount.to_vec())])?;
+            r.emit(LINE, RawBytes::default(), vec![(FIELD, amount.to_vec())])?;
         }
         Ok(DerivedOutput::Absent)
     })

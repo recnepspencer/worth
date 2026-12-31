@@ -6,7 +6,8 @@
 //! sync fault makes one write indeterminate: after reopening, its commit
 //! landed whole or not at all, and an acknowledged one always landed.
 
-use worth_query_host::{Acted, DisclosureFingerprint, EntityId, Run, MAIN};
+use worth_query_decl::EntityId;
+use worth_query_host::{Acted, DisclosureFingerprint, Run, MAIN};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::ops::Answer;

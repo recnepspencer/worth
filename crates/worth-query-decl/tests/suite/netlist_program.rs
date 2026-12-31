@@ -5,8 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_query_decl::{
-    worth_program, BlobField, BoundedString, BranchAuthorization, EntityRef, Evaluation, GraphLaw,
-    IndexKind, ProgramDecl, RebacPolicy, SpatialBox, WorthAction, WorthBinaryValue, WorthIndex,
+    worth_program, BlobField, BoundedString, BranchAuthorization, EntityRef, GraphLaw, IndexKind,
+    ProgramDecl, RebacPolicy, SpatialBox, WorthAction, WorthBinaryValue, WorthIndex,
     WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole, WorthProducer,
     WorthRecord, WorthRelation, WorthSchema,
 };
@@ -92,10 +92,6 @@ pub struct LogicLevels;
 #[worth(producer = "netlist.slack", subject = Cell, output = Slack, outgoing(Drives))]
 pub struct TimingSlack;
 
-#[derive(WorthProducer)]
-#[worth(producer = "netlist.merge_report", evaluation = merge_only, output = Slack, reads(Cell::KIND))]
-pub struct MergeReport;
-
 #[derive(WorthMultikeyIndex)]
 #[worth(index = "netlist.placement_grid", on = Cell, spatial(footprint))]
 pub struct PlacementGrid;
@@ -122,7 +118,7 @@ worth_program! {
     records: [Placement],
     relations: [Drives],
     actions: [Place],
-    producers: [LogicLevels, TimingSlack, MergeReport],
+    producers: [LogicLevels, TimingSlack],
     indexes: [PlacementGrid, WaveformTags, WaveformsByCell],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -147,14 +143,11 @@ fn netlist_program_assembles_with_relations_and_aspects() {
 #[test]
 fn netlist_producers_declare_evaluation_memo_and_required_outputs() {
     let levels = LogicLevels::PRODUCER;
-    assert_eq!(levels.evaluation(), Evaluation::Fresh);
     assert!(levels.is_required());
     assert_eq!(
         levels.memo_footprint().map(|memo| memo.fields().len()),
         Some(1)
     );
-    assert_eq!(TimingSlack::PRODUCER.evaluation(), Evaluation::Fresh);
-    assert_eq!(MergeReport::PRODUCER.evaluation(), Evaluation::MergeOnly);
     assert_ne!(
         Slack::FINGERPRINT.wire_tag(),
         Levels::FINGERPRINT.wire_tag()

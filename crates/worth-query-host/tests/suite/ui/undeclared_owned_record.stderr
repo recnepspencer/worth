@@ -1,15 +1,15 @@
 error[E0277]: action `Weigh` does not declare that it reads `Custody`, an owned record
-  --> tests/suite/ui/undeclared_owned_record.rs:34:19
+  --> tests/suite/ui/undeclared_owned_record.rs:31:19
    |
-34 |     let _ = draft.record::<Custody>(&[Value::text("a")]);
+31 |     let _ = draft.record::<Custody>(&[Value::text("a")]);
    |                   ^^^^^^ only an action declaring this record reads it
    |
    = note: add `Custody` to the action's `#[worth(reads(..))]` or `#[worth(writes(..))]`
 help: the trait `Reads<Custody>` is not implemented for `Weigh`
       but trait `Reads<Parcel>` is implemented for it
-  --> tests/suite/ui/undeclared_owned_record.rs:20:10
+  --> tests/suite/ui/undeclared_owned_record.rs:17:10
    |
-20 | #[derive(WorthAction)]
+17 | #[derive(WorthAction)]
    |          ^^^^^^^^^^^
    = help: for that trait implementation, expected `Parcel`, found `Custody`
    = note: required for `worth_query_decl::Owned` to implement `AdmitsReader<Weigh, Custody>`

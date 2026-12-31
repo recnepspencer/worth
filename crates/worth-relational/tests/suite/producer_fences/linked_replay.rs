@@ -4,7 +4,7 @@ use worth_relational::{
     cell, directory_key, Edge, EmittedEndpoint, Move, NamingScheme, RefOp, ReferenceBreach,
     RootDelta, SystemCluster, UniqueDecl,
 };
-use worth_value::{encode_column, InlineBytes, WorthBinaryValue};
+use worth_value::{encode_column, RawBytes, WorthBinaryValue};
 
 #[test]
 fn recovery_refuses_a_missing_pointer_endpoint_or_either_missing_half_edge() {
@@ -109,10 +109,10 @@ const LINK: u32 = 31;
 fn ledger(bound: bool) -> Race {
     let make = DerivedDecl::tracked(WINNER, |reads, team| {
         let new = reads.get(team, RANK)?.is_some();
-        let key = InlineBytes::from_array(&[if new { 8 } else { 7 }]);
-        let local = InlineBytes::from_array(&[1]);
+        let key = RawBytes::from_array(&[if new { 8 } else { 7 }]);
+        let local = RawBytes::from_array(&[1]);
         reads.emit(LOT, key.clone(), vec![(BOOK, vec![Value::Entity(team)])])?;
-        reads.emit_renewable_birth(LOT, key.clone(), 1, InlineBytes::from_array(&[7]))?;
+        reads.emit_renewable_birth(LOT, key.clone(), 1, RawBytes::from_array(&[7]))?;
         reads.emit(
             MEMBER,
             local.clone(),
@@ -129,8 +129,8 @@ fn ledger(bound: bool) -> Race {
     .emits(MEMBER)
     .disclosed_emission(LOT, BOOK)
     .disclosed_emission(MEMBER, OWNER)
-    .emission_key((LOT, "lot"), InlineBytes::FINGERPRINT, Some(DIGEST), true)
-    .emission_key((MEMBER, "posting"), InlineBytes::FINGERPRINT, None, false)
+    .emission_key((LOT, "lot"), RawBytes::FINGERPRINT, Some(DIGEST), true)
+    .emission_key((MEMBER, "posting"), RawBytes::FINGERPRINT, None, false)
     .emits_link(LINK)
     .reference_field(LINK, "lot");
     let owner = |kind, table| {
@@ -263,7 +263,7 @@ fn bad_suffix(omit: bool) {
     if omit {
         fields.truncate(1);
     } else {
-        fields[5] = Value::Bytes(InlineBytes::from_array(&[8]));
+        fields[5] = Value::Bytes(RawBytes::from_array(&[8]));
     }
     slot.after = Some(cell(fields));
     let error = apply(&db.genesis, &db.schema, &bad, position(1), None).err();

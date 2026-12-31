@@ -1,8 +1,8 @@
 //! Destination-wide obligations and owner-local repair.
 use crate::suite::fixture::datums::*;
 use crate::suite::one_job::SaveOnce;
-use worth_query_decl::NameStanding;
-use worth_query_host::{Ability, Grant, GrantTarget, Picked, RamDisk, Rights, SnapshotRead, MAIN};
+use worth_query_decl::{Ability, NameStanding, Rights};
+use worth_query_host::{Grant, GrantTarget, Picked, RamDisk, SnapshotRead, MAIN};
 
 #[test]
 fn clear_keeps_the_authored_birth_through_retirement_and_undo() {

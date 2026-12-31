@@ -74,7 +74,7 @@ fn a_pick_of_only_the_reference_and_edge_finds_the_local_slot() {
 
 #[test]
 fn a_revived_birth_redirects_branch_references_to_the_retired_holder() {
-    use worth_query_host::{DisclosedField, Value};
+    use worth_query_decl::{DisclosedField, Value};
     let w = setup_empty();
     let b = w.fork();
     w.mode(1).unwrap();

@@ -9,13 +9,12 @@ use std::sync::{Arc, Mutex};
 use worth_query_host::Stop;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
-    WorthMultikeyIndex, WorthProducer, WorthQuery, WorthQuestion, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, Value, WorthAction,
+    WorthBinaryValue, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthQuestion, WorthSchema,
 };
 use worth_query_host::{
     Acted, CancellationSource, ChargedBytes, Error, ExecutionRequestPolicy, ExecutionStop, Home,
-    IndexProbe, ProducerDefect, ProducerReads, ProducerStop, RamDisk, RamMedia, Run, Session,
-    Value,
+    ProducerDefect, ProducerReads, ProducerStop, RamDisk, RamMedia, Run, Session,
 };
 
 use super::fixture::{budget, config, principal, EDITOR};

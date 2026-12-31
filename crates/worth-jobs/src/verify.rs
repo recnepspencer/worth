@@ -6,7 +6,7 @@
 use aws_lc_rs::hmac;
 use aws_lc_rs::signature::{UnparsedPublicKey, ED25519};
 use http::{HeaderMap, HeaderName, HeaderValue};
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 use worth_sso::{HybridSigningKey, HybridVerifyingKey};
 use worth_value::{
     reveal_secret, seal_secret, KeyProvider, SecretBinding, SecretEnvelope, SecretInput,

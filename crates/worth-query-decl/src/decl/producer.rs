@@ -7,20 +7,6 @@ use worth_value::{TypeFingerprint, WorthBinaryValue};
 use crate::Read;
 use crate::{FieldDecl, FieldId, FieldRef, FieldType, WorthEntity};
 
-/// How a producer's output relates to its inputs. There is no default: the
-/// choice decides caching and merge behaviour, so it is always declared.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum Evaluation {
-    /// A pure function of the current inputs; only these may be memoized in
-    /// the content-addressed cache.
-    Fresh,
-    /// Depends on its own previous output; materialized, never cached by
-    /// content.
-    HistoryDependent,
-    /// Settles only when branches merge.
-    MergeOnly,
-}
-
 /// How far a fresh producer's output is a function of what it read, which
 /// decides when the tier-two cache may reuse it.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -66,7 +52,6 @@ struct Emission {
 pub struct ProducerDecl {
     name: &'static str,
     version: u16,
-    evaluation: Evaluation,
     output: TypeFingerprint,
     /// Tells apart types that encode alike. It holds for this process and
     /// is never stored.
@@ -84,7 +69,7 @@ pub struct ProducerDecl {
     memo: Option<MemoFootprint>,
     rank: Option<(FieldId, FieldId)>,
     global: Option<&'static str>,
-    footprint: Option<&'static str>,
+    footprint: Option<crate::ProducerRef>,
     reproducibility: Reproducibility,
     fresh_occurrence: bool,
     question: Option<TypeId>,
@@ -92,15 +77,10 @@ pub struct ProducerDecl {
 }
 
 impl ProducerDecl {
-    pub const fn new<T: WorthBinaryValue + 'static>(
-        name: &'static str,
-        version: u16,
-        evaluation: Evaluation,
-    ) -> Self {
+    pub const fn new<T: WorthBinaryValue + 'static>(name: &'static str, version: u16) -> Self {
         Self {
             name,
             version,
-            evaluation,
             output: T::FINGERPRINT,
             output_type: TypeId::of::<T>(),
             structural_output: false,
@@ -126,7 +106,7 @@ impl ProducerDecl {
     /// open until exactly one recipe is registered for it.
     pub const fn question<Q: WorthQuestion>(self) -> Self {
         assert!(
-            self.subject.is_none() && matches!(self.evaluation, Evaluation::Fresh),
+            self.subject.is_none(),
             "a question needs `evaluation = fresh` and no subject: a settled producer is read, never asked"
         );
         Self {
@@ -194,10 +174,6 @@ impl ProducerDecl {
     /// the tier-two cache, so only they declare it. An observational
     /// producer requires a fresh occurrence.
     pub const fn reproducibility(self, reproducibility: Reproducibility) -> Self {
-        assert!(
-            matches!(self.evaluation, Evaluation::Fresh),
-            "reproducibility is declared on `evaluation = fresh` producers: only they reach the tier-two cache"
-        );
         Self {
             reproducibility,
             fresh_occurrence: self.fresh_occurrence
@@ -209,10 +185,6 @@ impl ProducerDecl {
     /// Every call runs the producer, even when a cached output would
     /// answer; the output is still recorded for later reuse.
     pub const fn require_fresh_occurrence(self) -> Self {
-        assert!(
-            matches!(self.evaluation, Evaluation::Fresh),
-            "require_fresh_occurrence is declared on `evaluation = fresh` producers: only they reach the tier-two cache"
-        );
         Self {
             fresh_occurrence: true,
             ..self
@@ -261,10 +233,6 @@ impl ProducerDecl {
 
     /// Limits direct field reads to `footprint`. Only fresh producers may memoize.
     pub const fn memo(self, footprint: MemoFootprint) -> Self {
-        assert!(
-            matches!(self.evaluation, Evaluation::Fresh),
-            "a memo footprint needs `evaluation = fresh`: only pure producers use the content-addressed cache"
-        );
         Self {
             memo: Some(footprint),
             ..self
@@ -305,7 +273,7 @@ impl ProducerDecl {
         O: FieldType,
     {
         assert!(
-            self.is_required() && matches!(self.evaluation, Evaluation::Fresh),
+            self.is_required(),
             "rank requires a fresh required producer"
         );
         assert!(
@@ -406,13 +374,13 @@ impl ProducerDecl {
             "declare one ranked footprint"
         );
         Self {
-            footprint: Some(S::NAME),
+            footprint: Some(crate::ProducerRef::of::<S>()),
             ..self
         }
     }
 
-    pub const fn footprint_source(&self) -> Option<&'static str> {
-        self.footprint
+    pub fn footprint_source(&self) -> Option<&'static str> {
+        self.footprint.map(crate::ProducerRef::name)
     }
 
     pub fn observes_departures(&self) -> bool {
@@ -425,7 +393,7 @@ impl ProducerDecl {
             .into_iter()
             .filter_map(|r| {
                 if let Read::UsesEarlier(p, _) = r {
-                    Some(p)
+                    Some(p.name())
                 } else {
                     None
                 }
@@ -437,7 +405,7 @@ impl ProducerDecl {
             .into_iter()
             .filter_map(|r| {
                 if let Read::Uses(p, _) = r {
-                    Some(p)
+                    Some(p.name())
                 } else {
                     None
                 }
@@ -456,10 +424,6 @@ impl ProducerDecl {
 
     pub const fn version(&self) -> u16 {
         self.version
-    }
-
-    pub const fn evaluation(&self) -> Evaluation {
-        self.evaluation
     }
 
     pub const fn output(&self) -> TypeFingerprint {
@@ -531,7 +495,7 @@ impl ProducerDecl {
             .into_iter()
             .filter_map(|r| {
                 if let Read::Asks(name) = r {
-                    Some(name)
+                    Some(name.name())
                 } else {
                     None
                 }
@@ -607,8 +571,6 @@ impl ProducerDecl {
 pub trait WorthProducer: 'static {
     /// Domain evidence, or NoRefusal when the declaration omits it.
     type Refusal: crate::ProducerRefusal;
-    /// The persisted name, which [`ProducerDecl::name`] repeats.
-    const NAME: &'static str;
     type Output: WorthBinaryValue + 'static;
     const PRODUCER: ProducerDecl;
 }

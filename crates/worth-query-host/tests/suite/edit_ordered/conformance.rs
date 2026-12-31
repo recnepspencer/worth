@@ -84,7 +84,8 @@ fn expired_read_on_a_different_scope_cannot_authorize_publication() {
         clock, config_at, open_on, principal, EDITED_ELSEWHERE, EDITOR, VIEWER,
     };
     use std::time::Duration;
-    use worth_query_host::{Grant, GrantTarget, RamDisk, RamMedia, Rights, Timestamp};
+    use worth_query_decl::{Rights, Timestamp};
+    use worth_query_host::{Grant, GrantTarget, RamDisk, RamMedia};
     let clock = clock();
     let home = open_on(RamMedia::new(&RamDisk::new()), config_at(clock.clone()));
     let actor = principal(&home, "reader", EDITOR);

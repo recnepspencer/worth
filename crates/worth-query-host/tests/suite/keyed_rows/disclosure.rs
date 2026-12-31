@@ -4,8 +4,8 @@
 //! writes it unseen is told the key's row is not found, as a row never
 //! inserted would be told nowhere else.
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, Acted, Error, GrantTarget, Run, MAIN};
+use worth_query_decl::{Ability, EntityRef};
+use worth_query_host::{Acted, Error, GrantTarget, Run, MAIN};
 
 use super::super::fixture::{editor_home, grant, part, principal, Part, EDITED_ELSEWHERE, EDITOR};
 use super::super::fixture::{Doc, DriveEdit, FiledIn, SCOPE};

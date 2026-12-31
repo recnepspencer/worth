@@ -15,7 +15,7 @@ impl<P, A> EditView<'_, P, A> {
     #[inline]
     pub fn probe<I: WorthIndex>(
         &mut self,
-        probe: &crate::IndexProbe,
+        probe: &worth_query_decl::IndexProbe,
     ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
     where
         P: Declares<Index, I>,
@@ -29,7 +29,7 @@ impl<P, A> EditView<'_, P, A> {
     pub fn probe_owned<I: WorthIndex>(
         &mut self,
         owner: EntityRef<<I::On as worth_query_decl::WorthOwned>::Parent>,
-        probe: &crate::IndexProbe,
+        probe: &worth_query_decl::IndexProbe,
     ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
     where
         P: Declares<Index, I>,
@@ -95,7 +95,7 @@ impl<P, A> EditView<'_, P, A> {
 impl crate::write::EditViewCore<'_> {
     pub(super) fn probe<I: WorthIndex>(
         &mut self,
-        probe: &crate::IndexProbe,
+        probe: &worth_query_decl::IndexProbe,
     ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
     where
         I::On: WorthEntity,
@@ -106,7 +106,7 @@ impl crate::write::EditViewCore<'_> {
     pub(super) fn probe_owned<I: WorthIndex>(
         &mut self,
         owner: EntityRef<<I::On as worth_query_decl::WorthOwned>::Parent>,
-        probe: &crate::IndexProbe,
+        probe: &worth_query_decl::IndexProbe,
     ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
     where
         I::On: worth_query_decl::WorthOwned,
@@ -117,7 +117,7 @@ impl crate::write::EditViewCore<'_> {
     fn select<I: WorthIndex>(
         &mut self,
         owner: Option<EntityId>,
-        probe: &crate::IndexProbe,
+        probe: &worth_query_decl::IndexProbe,
     ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
     where
         I::On: WorthEntity,

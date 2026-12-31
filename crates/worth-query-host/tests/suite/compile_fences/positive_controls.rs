@@ -10,16 +10,16 @@ use std::time::Duration;
 
 use worth_id::HomeId;
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, Declares, Detailed, EntityRef, FieldRef,
-    InlineBytes, NoRefusal, OpenOf, PairProducer, RebacPolicy, Settled, Violation, WorthAction,
-    WorthBinaryValue, WorthPairProducer, WorthProgram, WorthSchema, WorthSettledRow,
+    worth_program, Ability, BoundedString, BranchAuthorization, Declares, Detailed, EntityId,
+    EntityRef, FieldRef, InlineBytes, NoRefusal, OpenOf, PairProducer, RebacPolicy, Rights,
+    ScopeKey, Settled, Timestamp, Violation, WorthAction, WorthBinaryValue, WorthPairProducer,
+    WorthProgram, WorthSchema, WorthSettledRow,
 };
 use worth_query_host::{
-    Ability, AnchorRequest, AuditInterval, ChargedBytes, Committed, Coverage, CursorKey, Dispatch,
-    Draft, DriverOutcome, EffectDriver, EffectIntent, EntityId, Error, ExecutionBudget, Grant,
-    GrantTarget, Home, HomeBuilder, HomeConfig, ManualClock, PrincipalId, Probe, ProducerReads,
-    ProducerStop, RamDisk, RamMedia, Receipt, ReconcileOutcome, Rights, Run, SchedulePosture,
-    ScopeKey, Session, Timestamp, VerifiedBase, VerifiedPrefix, MAIN,
+    AnchorRequest, AuditInterval, ChargedBytes, Committed, Coverage, CursorKey, Dispatch, Draft,
+    DriverOutcome, EffectDriver, EffectIntent, Error, ExecutionBudget, Grant, GrantTarget, Home,
+    HomeBuilder, HomeConfig, ManualClock, Probe, ProducerReads, ProducerStop, RamDisk, RamMedia,
+    Receipt, ReconcileOutcome, Run, SchedulePosture, Session, VerifiedBase, VerifiedPrefix, MAIN,
 };
 use worth_store::{Durability, Store, StoreConfig};
 
@@ -60,7 +60,7 @@ fn positive_controls_compile_for_backup_and_job_doors() {
         two: HomeBuilder<P>,
         base: VerifiedBase<'_>,
         prefix: VerifiedPrefix<'_>,
-        who: PrincipalId,
+        who: EntityId,
     ) -> Result<(), Error> {
         let (a, _) = one.restore_isolated(base)?;
         let (b, report) = two.restore_through(prefix)?;

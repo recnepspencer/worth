@@ -6,14 +6,14 @@
 use std::sync::{Arc, Mutex};
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Entity, EntityRef, NoRefusal, Producer, Query,
-    RebacPolicy, Uses, WorthAction, WorthBinaryValue, WorthProducer, WorthProgram, WorthProjection,
-    WorthQuery, WorthQuestion, WorthRecipe, WorthSchema,
+    worth_program, BranchAuthorization, Declares, Entity, EntityId, EntityRef, NoRefusal, Producer,
+    Query, RebacPolicy, Uses, WorthAction, WorthBinaryValue, WorthProducer, WorthProgram,
+    WorthProjection, WorthQuery, WorthQuestion, WorthRecipe, WorthSchema,
 };
 use worth_query_host::{
-    Acted, BranchId, Confined, Demanded, EntityId, Error, Home, HomeBuilder, HomeConfig,
-    InlineBytes, Media, MemoBudget, MemoRetirement, MemoSweepLimits, PinnedSnapshot, RamDisk,
-    RamMedia, Run, Session, MAIN,
+    Acted, BranchId, Confined, Demanded, Error, Home, HomeBuilder, HomeConfig, Media, MemoBudget,
+    MemoRetirement, MemoSweepLimits, PinnedSnapshot, RamDisk, RamMedia, RawBytes, Run, Session,
+    MAIN,
 };
 
 use super::fixture::{answered, config, packed, principal, unpacked, OWNER};
@@ -45,7 +45,7 @@ pub struct Sized {
 }
 
 /// Long enough that every output spills to a blob.
-type Sheet = InlineBytes;
+type Sheet = RawBytes;
 
 /// The sheet of a plate, or one of a given size that reads no plate.
 #[derive(Clone, WorthBinaryValue)]
@@ -82,7 +82,7 @@ pub enum Quoting {
     /// This number, read from nothing.
     Fixed(i64) = 3,
     /// What this packed quote is.
-    Through(InlineBytes) = 4,
+    Through(RawBytes) = 4,
 }
 
 impl WorthQuestion for Quoting {}
@@ -185,7 +185,7 @@ macro_rules! press {
                 .recipe::<Engrave>(|c, asked| {
                     let size = c.row(asked.from)?.size as u8;
                     let bytes = vec![size + asked.nth; 256 << 10];
-                    Ok(InlineBytes::try_new(bytes).map_err(Error::from)?)
+                    Ok(RawBytes::try_new(bytes).map_err(Error::from)?)
                 })
             }
         }

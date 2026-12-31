@@ -158,14 +158,6 @@ fn field_indexes_lower_to_named_index_declarations_of_their_row() {
             ),
         ]
     );
-    let multikey = kinds
-        .iter()
-        .filter(|(_, _, kind)| kind.is_multikey())
-        .count();
-    assert_eq!(
-        multikey, 6,
-        "all but the ordered and interval indexes post many keys"
-    );
     assert_eq!((words.name(), words.version()), ("grep.words", 2));
 }
 

@@ -5,9 +5,8 @@ use worth_jobs::{
     Error, GrantSpec, InboxStatus, PluginAdmission, PluginHost, PluginId, PluginManifest,
     PluginState, RejectReason,
 };
-use worth_query_host::{
-    plugin_forbidden_rights, Ability, GrantTarget, PrincipalStatus, Rights, Run, MAIN,
-};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{plugin_forbidden_rights, GrantTarget, PrincipalStatus, Run, MAIN};
 
 use super::plugin_world::{
     grants, key, spec, ShipOrder, SyncOrder, Synced, Test, World, CATALOG, ERP, SCOPE, SHIPPING,

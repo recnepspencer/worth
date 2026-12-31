@@ -116,7 +116,11 @@ along!(
     "plan.path_twice",
     [TO_PROJECT.follow(), TO_PROJECT.follow()]
 );
-along!(6, "plan.first_hop_only", [Follow::targets::<PartOf>()]);
+along!(
+    6,
+    "plan.first_hop_only",
+    [worth_query_decl::FollowPath::targets::<PartOf>().follow()]
+);
 
 /// Reads how a task stood before the movement.
 pub struct ReadsBefore;

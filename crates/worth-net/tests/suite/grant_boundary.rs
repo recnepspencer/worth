@@ -5,7 +5,8 @@
 use super::bank::*;
 use std::time::Duration;
 use worth_net::*;
-use worth_query_host::{Ability, Grant, GrantTarget, Rights, Timestamp};
+use worth_query_decl::{Ability, Rights, Timestamp};
+use worth_query_host::{Grant, GrantTarget};
 
 /// Reissues the reader's scope grant, lapsing `after` the opening clock.
 fn view(w: &World, after: Duration) -> Test {

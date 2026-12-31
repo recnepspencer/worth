@@ -28,7 +28,7 @@ impl RestoreReport {
 /// }
 /// ```
 /// ```compile_fail,E0599
-/// fn write<P>(snapshot: worth_query_host::IsolatedHome<P>, actor: worth_query_host::PrincipalId) {
+/// fn write<P>(snapshot: worth_query_host::IsolatedHome<P>, actor: worth_query_decl::EntityId) {
 ///     snapshot.session(actor);
 /// }
 /// ```
@@ -58,8 +58,9 @@ impl<P: worth_query_decl::WorthProgram> IsolatedHome<P> {
     /// [`Home::govern_read`], keep it out of principal-facing handlers.
     ///
     /// ```compile_fail,E0599
-    /// use worth_query_host::{Error, IsolatedHome, PrincipalId};
-    /// fn register<P: worth_query_decl::WorthProgram>(home: &IsolatedHome<P>) -> Result<PrincipalId, Error> {
+    /// use worth_query_decl::EntityId;
+    /// use worth_query_host::{Error, IsolatedHome};
+    /// fn register<P: worth_query_decl::WorthProgram>(home: &IsolatedHome<P>) -> Result<EntityId, Error> {
     ///     home.govern_read(|g| g.set_principal(b"new", true))
     /// }
     /// ```

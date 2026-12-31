@@ -16,17 +16,21 @@ help: the trait `WritableField<_>` is not implemented for `Appraisal`
 17 | pub struct Appraisal {
    | ^^^^^^^^^^^^^^^^^^^^
    = note: write the fields its `#[worth(derived = "...")]` expression reads instead
-help: the trait `WritableField<0>` is implemented for `Lot`
-  --> tests/suite/ui/answer_authority.rs:7:10
-   |
- 7 | #[derive(WorthSchema)]
-   |          ^^^^^^^^^^^
+   = help: the following other types implement trait `WritableField<F>`:
+             `JobRun` implements `WritableField<0>`
+             `JobRun` implements `WritableField<10>`
+             `JobRun` implements `WritableField<11>`
+             `JobRun` implements `WritableField<12>`
+             `JobRun` implements `WritableField<13>`
+             `JobRun` implements `WritableField<14>`
+             `JobRun` implements `WritableField<15>`
+             `JobRun` implements `WritableField<16>`
+           and $N others
 note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
   --> src/write/rows.rs
    |
    |     pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
    |                                 ^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
-   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0599]: no associated function or constant named `AMOUNT` found for struct `Appraisal` in the current scope
   --> tests/suite/ui/answer_authority.rs:35:27
@@ -49,17 +53,21 @@ help: the trait `WritableField<_>` is not implemented for `Appraisal`
 17 | pub struct Appraisal {
    | ^^^^^^^^^^^^^^^^^^^^
    = note: write the fields its `#[worth(derived = "...")]` expression reads instead
-help: the trait `WritableField<0>` is implemented for `Lot`
-  --> tests/suite/ui/answer_authority.rs:7:10
-   |
- 7 | #[derive(WorthSchema)]
-   |          ^^^^^^^^^^^
+   = help: the following other types implement trait `WritableField<F>`:
+             `JobRun` implements `WritableField<0>`
+             `JobRun` implements `WritableField<10>`
+             `JobRun` implements `WritableField<11>`
+             `JobRun` implements `WritableField<12>`
+             `JobRun` implements `WritableField<13>`
+             `JobRun` implements `WritableField<14>`
+             `JobRun` implements `WritableField<15>`
+             `JobRun` implements `WritableField<16>`
+           and $N others
 note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
   --> src/write/rows.rs
    |
    |     pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
    |                                 ^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
-   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Lot as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
   --> tests/suite/ui/answer_authority.rs:37:7

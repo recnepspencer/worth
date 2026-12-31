@@ -10,7 +10,7 @@ use super::assemble::Catalog;
 use super::plan::{install_unique_probes, QueryAccessPlan};
 use crate::filter::ExpressionFilter;
 use crate::{
-    ActionWrite, CompareOp, EntityDecl, Error, FieldDecl, FieldId, IndexDecl, IndexKind, ParamOp,
+    ActionWrite, Comparison, EntityDecl, Error, FieldDecl, FieldId, IndexDecl, IndexKind, ParamOp,
     ProducerDecl, QueryDecl,
 };
 
@@ -35,11 +35,10 @@ pub(super) fn check_uses(
                 || !matches!(target.emission_key(), Some((_, true)))
                 || producer.rank().is_some()
                 || producer.emitted().next().is_none()
-                || !parts.producers.iter().any(|writer| {
-                    writer.is_required()
-                        && writer.evaluation() == crate::Evaluation::Fresh
-                        && writer.emitted().any(|e| e == name)
-                })
+                || !parts
+                    .producers
+                    .iter()
+                    .any(|writer| writer.is_required() && writer.emitted().any(|e| e == name))
             {
                 return Err(Error::invalid(producer.name(),
                     format!("targets({name}) requires an unranked requester and a fresh required owner-keyed emitter")));
@@ -298,7 +297,7 @@ fn check_query(
                 Some("compares a secret field; secrets are never selected by value")
             }
             _ if field.identity().evolves() => Some("reads the bytes of a field holding an evolving type, whose earlier layouts stay stored as written; read the field and order or compare its values"),
-            None | Some(ParamOp::Compare(CompareOp::Eq | CompareOp::Ne) | ParamOp::Member) => None,
+            None | Some(ParamOp::Compare(Comparison::Eq | Comparison::Ne) | ParamOp::Member) => None,
             Some(ParamOp::Overlaps { partition }) => {
                 let matches = |index: &IndexDecl| {
                     index.on() == query.from() && matches!(index.kind(),
@@ -313,7 +312,7 @@ fn check_query(
                 }
                 None
             }
-            Some(ParamOp::Compare(CompareOp::StartsWith)) if shape.kind() != ValueKind::Text => {
+            Some(ParamOp::Compare(Comparison::StartsWith)) if shape.kind() != ValueKind::Text => {
                 Some("takes a prefix of a field that is not text; compare it with `==` or `!=`")
             }
             Some(_) => (!shape.is_key()).then_some(

@@ -4,10 +4,10 @@
 //! row that only became visible answers as one newly born, never telling
 //! that it already existed out of sight.
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, EntityId, EntityRef};
 use worth_query_host::{
-    Ability, BranchId, ChangeKind, ClassOwner, EntityId, Frame, GrantTarget, Home, MergeReview,
-    RowChange, Session, Side, MAIN,
+    BranchId, ChangeKind, ClassOwner, Frame, GrantTarget, Home, MergeReview, RowChange, Session,
+    Side, MAIN,
 };
 
 use super::super::fixture::{grant, text};

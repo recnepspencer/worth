@@ -3,13 +3,11 @@ use crate::suite::fixture::{config, principal, Held, Seen, OWNER};
 use crate::suite::stockroom::on_hand::Latest;
 use std::sync::{Arc, Condvar, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, ProducerRefusal, ProgramDecl, RebacPolicy,
-    ReductionDecl, ReductionLeaf, WorthAction, WorthGroup, WorthKey, WorthProducer, WorthProgram,
-    WorthQuery, WorthReduction, WorthSchema,
+    worth_program, BranchAuthorization, EntityId, EntityRef, ProducerRefusal, ProgramDecl,
+    RebacPolicy, ReductionDecl, ReductionLeaf, WorthAction, WorthGroup, WorthKey, WorthProducer,
+    WorthProgram, WorthQuery, WorthReduction, WorthSchema,
 };
-use worth_query_host::{
-    Acted, EntityId, ExecutionRequestPolicy, Home, Pace, RamDisk, RamMedia, Run,
-};
+use worth_query_host::{Acted, ExecutionRequestPolicy, Home, Pace, RamDisk, RamMedia, Run};
 
 #[derive(WorthSchema)]
 #[worth(entity = "rim.definition")]
@@ -282,7 +280,10 @@ fn identity_cycle_accepts_only_identity_edges() {
 #[test]
 fn a_cohort_cannot_contain_a_scalar_dependency() {
     const ORDERED: &[worth_query_decl::ProducerDecl] = &[
-        Edges::PRODUCER.reads(&[worth_query_decl::Read::Uses("rim.uses", "rim.definition")]),
+        Edges::PRODUCER.reads(&[worth_query_decl::Read::Uses(
+            worth_query_decl::ProducerRef::of::<Uses>(),
+            "rim.definition",
+        )]),
         Uses::PRODUCER,
         Inspect::PRODUCER,
     ];

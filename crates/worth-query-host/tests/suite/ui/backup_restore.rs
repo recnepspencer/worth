@@ -1,11 +1,11 @@
-use worth_query_decl::WorthProgram;
-use worth_query_host::{BackupReceipt, HomeBuilder, IsolatedHome, PrincipalId, RangeReceipt};
+use worth_query_decl::{WorthProgram, EntityId};
+use worth_query_host::{BackupReceipt, HomeBuilder, IsolatedHome, RangeReceipt};
 
 fn raw<P: WorthProgram>(one: HomeBuilder<P>, two: HomeBuilder<P>, base: BackupReceipt, range: RangeReceipt) {
     let _ = one.restore_isolated(base);
     let _ = two.restore_through(range);
 }
-fn writes<P: WorthProgram>(child: IsolatedHome<P>, who: PrincipalId) {
+fn writes<P: WorthProgram>(child: IsolatedHome<P>, who: EntityId) {
     child.effects();
     child.tick_schedules(worth_query_host::MAIN);
     child.session(who);

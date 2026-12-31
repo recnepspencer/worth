@@ -7,10 +7,10 @@
 //! re-read. A revoked row is in neither cache's next answer.
 
 use crate::suite::one_job::AskOnce;
-use worth_query_decl::EntityRef;
+use worth_query_decl::{EntityId, EntityRef, Rights, ScopeKey, Timestamp};
 use worth_query_host::{
-    Acted, EntityId, Folded, Grant, GrantTarget, Home, Live, Pace, PinnedSnapshot, RamDisk,
-    RamMedia, Rights, Run, ScopeKey, Session, Timestamp,
+    Acted, Folded, Grant, GrantTarget, Home, Live, Pace, PinnedSnapshot, RamDisk, RamMedia, Run,
+    Session,
 };
 
 use super::fixture::{

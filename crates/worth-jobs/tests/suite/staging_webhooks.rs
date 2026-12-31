@@ -12,9 +12,8 @@ use worth_jobs::{
     AdmissionMode, Error, ExternalVersion, HmacVerifier, InboxKey, InboxStatus, OutOfOrderPolicy,
     RejectReason, StagingPolicy, WebhookAdmission, WebhookConfig, WebhookMount, WorthWebhook,
 };
-use worth_query_host::{
-    Ability, BranchId, Draft, EntityId, Grant, GrantTarget, HomeWorker, Rights, MAIN,
-};
+use worth_query_decl::{Ability, EntityId, Rights};
+use worth_query_host::{BranchId, Draft, Grant, GrantTarget, HomeWorker, MAIN};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::webhook_world::{
@@ -36,7 +35,7 @@ impl WorthWebhook for Staged {
     const PROVIDER: &'static str = "billing-staged";
     const DESTINATION: u64 = 0x5745_4209;
     const OPERATION: u64 = 1;
-    const PURPOSE: worth_query_host::PurposeId = BILLING;
+    const PURPOSE: worth_query_decl::PurposeId = BILLING;
     const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(INBOUND);
     const ORDER: OutOfOrderPolicy = OutOfOrderPolicy::IgnoreStale;
     type Event = InvoicePaid;

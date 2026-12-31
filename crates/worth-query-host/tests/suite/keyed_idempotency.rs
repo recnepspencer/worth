@@ -7,9 +7,10 @@
 
 use std::time::Duration;
 
+use worth_query_decl::Timestamp;
 use worth_query_host::{
     Acted, DriverOutcome, EffectState, Error, IdempotencyUnknownReason, Inbound, ReconcileOutcome,
-    Run, RunKey, Session, Timestamp,
+    Run, RunKey, Session,
 };
 
 use super::effects_and_schedules::{
@@ -117,7 +118,7 @@ fn an_unbounded_key_survives_every_retirement() {
 fn replayed_states(
     session: &Session<Ops>,
     key: RunKey,
-    subject: worth_query_host::EntityId,
+    subject: worth_query_decl::EntityId,
 ) -> Vec<EffectState> {
     let outcome = session
         .act::<Notify, _>(

@@ -5,13 +5,13 @@
 use std::sync::Arc;
 
 use worth_jobs::{
-    dispatch, InstalledPlugin, JobAuthority, JobHost, JobId, JobOptions, PluginHost,
-    VerifiedPluginManifest, WorthWebhookIngress,
+    InstalledPlugin, JobAuthority, JobHost, JobId, JobOptions, PluginHost, VerifiedPluginManifest,
+    WorthWebhookIngress,
 };
-use worth_query_decl::{BoundedString, Principal};
+use worth_query_decl::{Ability, BoundedString, EntityId, Principal, Rights};
 use worth_query_host::{
-    Ability, EntityId, FreshAuthIssuer, Grant, GrantTarget, Home, HomeBuilder, HomeConfig, Media,
-    RefusalKind, Rights, Run, Session, MAIN,
+    FreshAuthIssuer, Grant, GrantTarget, Home, HomeBuilder, HomeConfig, Media, RefusalKind, Run,
+    Session, MAIN,
 };
 use worth_sso::{
     HybridSigningKey, Identity, KeyCustody, SsoConfig, SsoStepUpAuthenticator, SubjectId, WorthSso,
@@ -281,8 +281,9 @@ impl PurchaseDesk {
     /// submitted and its sync is asked for on `authority`. An order already
     /// submitted refuses with `JobExists`, and one never drafted with
     /// [`Error::UnknownOrder`], each decided in that very commit.
+    /// Use the job host of the buyer’s current Home, including on a fork.
     pub fn submit(
-        &self,
+        jobs: &JobHost<Workshop>,
         buyer: &Session<Workshop>,
         number: u64,
         authority: JobAuthority,
@@ -305,7 +306,7 @@ impl PurchaseDesk {
             }
             d.set(order, PurchaseOrder::ERP_STATUS, ERP_SUBMITTED)?;
             let sync = d.ask::<ErpSync>(order)?;
-            Ok(dispatch::<SyncPurchaseOrderToErp>(d, &sync, options)?)
+            Ok(jobs.dispatch::<SyncPurchaseOrderToErp>(d, &sync, options)?)
         })?;
         Ok(acted.executed()?.0)
     }

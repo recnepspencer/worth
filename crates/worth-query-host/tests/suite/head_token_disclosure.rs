@@ -4,7 +4,8 @@
 //! they were. A reader that must not learn of such commits must not be
 //! able to enter the branch; one that cannot enter gets no token at all.
 
-use worth_query_host::{Ability, Acted, EntityId, GrantTarget, RefusalKind, Run, Session};
+use worth_query_decl::{Ability, EntityId};
+use worth_query_host::{Acted, GrantTarget, RefusalKind, Run, Session};
 
 use super::fixture::{
     editor_home, grant, part, principal, Cad, Edit, PartsByName, EDITED_ELSEWHERE, VIEWER,

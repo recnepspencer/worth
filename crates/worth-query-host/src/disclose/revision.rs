@@ -8,7 +8,8 @@ use worth_relational::{DisclosedCommit, MergeDecision};
 use worth_value::Value;
 
 use crate::home::Pinned;
-use crate::{Error, PrincipalId, Timestamp, TransactionKind};
+use crate::{Error, TransactionKind};
+use worth_query_decl::Timestamp;
 
 /// One disclosed first-parent change, newest first in a history.
 // v2-guard: plain-data
@@ -20,7 +21,7 @@ pub struct FieldRevision<T> {
     pub after: Option<T>,
     pub at: Timestamp,
     pub summary: String,
-    pub actor: Option<PrincipalId>,
+    pub actor: Option<EntityId>,
     pub replayed_from: Option<CommitId>,
     pub merge_decision: Option<MergeDecision>,
 }
@@ -65,7 +66,7 @@ impl Pinned {
             .ok_or(Error::unsupported(layout.name, "a declared field"))?;
         self.read(|view| {
             let mut revisions = Vec::new();
-            if limit == 0 || !view.allows_on_branch(crate::Ability::Read)? {
+            if limit == 0 || !view.allows_on_branch(worth_query_decl::Ability::Read)? {
                 return Ok(revisions);
             }
             // The relational history includes changes to revealable envelopes.
@@ -89,9 +90,9 @@ impl Pinned {
                         continue;
                     };
                     let after = match super::observed(slot.disclosed(verdict)?.as_ref())? {
-                        crate::Disclosed::Present(value) => Some(value),
-                        crate::Disclosed::Absent => None,
-                        crate::Disclosed::Withheld => continue,
+                        worth_query_decl::Disclosed::Present(value) => Some(value),
+                        worth_query_decl::Disclosed::Absent => None,
+                        worth_query_decl::Disclosed::Withheld => continue,
                     };
                     let decision = at.why_merged(entity, slot.aspect)?.map(|m| m.decision);
                     revisions.push(FieldRevision::from_account(account, after, decision));

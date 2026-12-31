@@ -8,7 +8,7 @@ use crate::{
 };
 use aws_lc_rs::digest::{digest, SHA256};
 use std::time::Duration;
-use worth_query_host::{PrincipalId, PurposeId};
+use worth_query_decl::{EntityId, PurposeId};
 
 /// What a workload is, which decides what the identity home grants it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -131,7 +131,7 @@ pub struct WorkloadRegistration {
     /// `worth:workload:<name>`: its key in every home's directory.
     pub principal_key: Box<[u8]>,
     /// Its principal in the identity home's directory.
-    pub principal: PrincipalId,
+    pub principal: EntityId,
     pub purpose: PurposeId,
 }
 

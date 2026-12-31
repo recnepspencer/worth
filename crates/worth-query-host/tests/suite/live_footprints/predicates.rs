@@ -3,8 +3,9 @@
 
 use std::sync::atomic::Ordering;
 
+use worth_query_decl::ScopeKey;
 use worth_query_host::{
-    CursorRefusal, Error, Frame, GrantTarget, GroupDelta, LiveStats, Pace, ScopeKey, TickSpan,
+    CursorRefusal, Error, Frame, GrantTarget, GroupDelta, LiveStats, Pace, TickSpan,
 };
 
 use super::super::fixture::{grant, text, Held, Seen, EDITOR, SCOPE};

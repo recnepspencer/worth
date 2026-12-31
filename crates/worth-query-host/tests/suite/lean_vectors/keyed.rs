@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use worth_query_host::{Acted, EntityId, Error, PreparedPreview, Run, RunKey, Session, Timestamp};
+use worth_query_decl::{EntityId, Timestamp};
+use worth_query_host::{Acted, Error, PreparedPreview, Run, RunKey, Session};
 
 use super::{definition, items, numbers, vector};
 use crate::suite::effects_and_schedules::{enroll, intent, ops, ticket, Notify, Ops};

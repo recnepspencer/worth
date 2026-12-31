@@ -29,7 +29,7 @@ fn a_step_up_action_left_unbound_refuses_the_open() {
 
 #[test]
 fn a_reveal_policy_trusting_no_issuer_refuses_the_open() {
-    let policy = worth_query_host::AuthChallengePolicy::new(60_000_000);
+    let policy = worth_query_decl::AuthChallengePolicy::new(60_000_000);
     assert!(matches!(
         refusal(config().fresh_auth(policy)),
         Some(Error::Unsupported {

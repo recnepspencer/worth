@@ -1,5 +1,6 @@
 """Exercise the CI selector and compare sharded calls with the unfiltered suites."""
 from collections import Counter
+import io
 import os
 import re
 import subprocess
@@ -39,6 +40,27 @@ class ProofScope(unittest.TestCase):
         for project in scope.lean_projects():
             for source in scope.composition_sources(project):
                 self.assertIn(project, scope.select([source.relative_to(scope.ROOT).as_posix()])[0])
+
+    def test_witness_declarations_and_platform_writes_select_the_host_kernel(self):
+        for path in ("crates/worth-macros/src/paths.rs",
+                     "crates/worth-macros/src/pairs.rs",
+                     "crates/worth-query-decl/src/program/capabilities.rs",
+                     "crates/worth-query-decl/src/decl/record.rs",
+                     "crates/worth-query-host/src/schema/record.rs",
+                     "crates/worth-query-host/src/write/record.rs",
+                     "crates/worth-query-host/src/kernel/platform_record.rs",
+                     "crates/worth-jobs/src/dispatch.rs"):
+            with self.subTest(path=path):
+                self.assertIn("query_host", scope.select([path])[1])
+
+    def test_discovered_reads_and_stale_contract_input(self):
+        replay = "crates/worth-query-host/tests/suite/footprint_memo/discovered.rs"
+        self.assertIn("HostSoundness", scope.select([replay])[0])
+        stale = "crates/worth-query-host/src/produce/deleted.rs"
+        with patch.object(scope, "PRODUCER_READ_INPUTS", (*scope.PRODUCER_READ_INPUTS, stale)), \
+             patch("sys.stderr", new_callable=io.StringIO) as errors:
+            self.assertEqual(scope.main(["proof_scope.py", "--check"]), 1)
+        self.assertIn(stale, errors.getvalue())
 
     def test_missing_quint_rows_and_memo_paths_fail_drift(self):
         workflow = (scope.ROOT / scope.WORKFLOW_INPUTS[0]).read_text()

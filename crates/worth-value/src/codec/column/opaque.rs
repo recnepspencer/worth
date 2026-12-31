@@ -2,12 +2,12 @@
 //! payload type's declared maximum on both sides of the codec.
 
 use super::{ColumnReader, ColumnWriter};
-use crate::{Error, InlineBytes};
+use crate::{Error, RawBytes};
 
 impl ColumnWriter {
     /// The largest `max_bytes` an opaque payload type may declare: the
     /// column bound less a column's wire tag and the payload's length.
-    pub const MAX_OPAQUE_BYTES: usize = InlineBytes::MAXIMUM_LENGTH - 12;
+    pub const MAX_OPAQUE_BYTES: usize = RawBytes::MAXIMUM_LENGTH - 12;
 
     /// Writes an opaque payload of at most `max_bytes` bytes. A longer one,
     /// or one that would take the column past its bound with what is
@@ -15,7 +15,7 @@ impl ColumnWriter {
     pub fn write_opaque(&mut self, bytes: &[u8], max_bytes: usize) -> Result<(), Error> {
         admit(bytes.len(), max_bytes)?;
         let growth = bytes.len().saturating_add(4);
-        InlineBytes::admit_length(self.bytes.len().saturating_add(growth))?;
+        RawBytes::admit_length(self.bytes.len().saturating_add(growth))?;
         self.bytes
             .try_reserve_exact(growth)
             .map_err(|_| Error::AllocationFailed)?;

@@ -13,11 +13,12 @@ use worth_devtools::{
     AdmissionReport, Error as Unchecked, SandboxProvider,
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, WorthAction,
+    WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig, InlineBytes,
-    RamMedia, Rights, Run, MAIN,
+    Acted, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig, RamMedia, RawBytes,
+    Run, MAIN,
 };
 
 use world::{Plugin, Shopfront};
@@ -77,7 +78,7 @@ impl AdmissionPluginBench for Bench {
         let shipped = home
             .session(clerk)?
             .act::<Ship, _>(Run::Fresh, clerk, None, |draft| {
-                let payload = EffectPayload::Inline(InlineBytes::try_new(b"parcel".to_vec())?);
+                let payload = EffectPayload::Inline(RawBytes::try_new(b"parcel".to_vec())?);
                 draft.send_effect(EffectIntent {
                     destination: 1,
                     operation: number,

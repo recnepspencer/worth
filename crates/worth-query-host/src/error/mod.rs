@@ -39,10 +39,6 @@ pub enum Error {
         reduction: &'static str,
         law: &'static str,
     },
-    /// A disclosed group exceeds the exact measure representation.
-    AggregateOverflow {
-        index: &'static str,
-    },
     /// The program's declarations refused, or a typed value did not decode.
     Declaration(Box<worth_query_decl::Error>),
     /// The relational spine refused.
@@ -125,8 +121,6 @@ pub enum Error {
     Withheld {
         field: &'static str,
     },
-    /// The branch is a workspace gesture; adopt or cancel it first.
-    GestureOpen(BranchId),
     /// A memory-only fork or gesture cannot supply a durable head.
     SpeculativeBranch {
         branch: BranchId,
@@ -282,14 +276,12 @@ impl fmt::Display for Error {
             Self::BranchName { exists: false } => f.write_str("no branch has that name; list them with SessionBranches::list"),
             Self::StepUpRequired(entity) => write!(f, "{entity} needs a fresh step-up proof from the home's trusted issuer"),
             Self::Withheld { field } => write!(f, "field `{field}` is not disclosed to this reader; read the row through its view with PinnedSnapshot::view"),
-            Self::GestureOpen(branch) => write!(f, "branch {} is an open gesture; adopt or cancel it first", branch.get()),
             Self::SpeculativeBranch { branch } => write!(f, "branch {} is speculative; select a durable branch", branch.get()),
             Self::NoMergeContribution=>f.write_str("the target already contains this contribution"),
             Self::SpeculativeEffect { action } => write!(f, "action `{action}` sends an external effect; run it on a durable branch, not a memory-only branch or an unadopted gesture"),
             Self::UndeclaredWrite { action, wrote } => write!(f, "action `{action}` exceeded its declared writes on `{wrote}`"),
             Self::ReachIncomplete { reach, limit } => write!(f, "reach {reach} exhausted its {limit:?} bound"),
             Self::UnlawfulSummary {reduction,law}=>write!(f,"summary {reduction} violates {law}"),
-            Self::AggregateOverflow{index}=>write!(f,"group total overflow for {index}"),
             Self::SnapshotStale { commit } => write!(f, "commit {commit} can no longer be disclosed on this basis; pin the branch again"),
             Self::ProducerUnregistered { producer } => write!(f, "required producer `{producer}` has no implementation; register it with HomeBuilder::produce"),
             Self::IdempotencyUnknown { reason } => write!(f, "the keyed run's outcome is unknown ({reason:?}): its key predates the retention watermark and no receipt answers it; reconcile out of band, never retry blindly"),

@@ -18,11 +18,12 @@ use std::{
         Arc,
     },
 };
+use worth_query_decl::{Ability, Timestamp};
 use worth_query_host::{
-    Ability, Acted, ArchiveEnd, ArchivePlan, ArchiveState, BackupArchive, BackupRequest, Clock,
-    CommitId, CursorKey, DirectoryMode, Dispatch, DriverOutcome, EffectDriver, EffectIntent, Error,
+    Acted, ArchiveEnd, ArchivePlan, ArchiveState, BackupArchive, BackupRequest, Clock, CommitId,
+    CursorKey, DirectoryMode, Dispatch, DriverOutcome, EffectDriver, EffectIntent, Error,
     GrantTarget, Home, HomeConfig, Probe, RangeReceipt, ReconcileOutcome, RecoveryLimits, Run,
-    RunKey, Timestamp, MAIN,
+    RunKey, MAIN,
 };
 use worth_value::MonotonicInstant;
 
@@ -117,7 +118,7 @@ fn inspect(path: &Path, lsn: u64, head: CommitId, stage: &str) {
     assert_eq!(point.epoch().is_none(), stage == "base");
     assert!(report.unknown_later_provider_history);
     let id = |name| {
-        worth_query_host::EntityId::from_le_bytes(
+        worth_query_decl::EntityId::from_le_bytes(
             fs::read(path.with_extension(name))
                 .unwrap()
                 .try_into()

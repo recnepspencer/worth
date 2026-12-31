@@ -161,7 +161,10 @@ impl<P, const WRITE: bool> crate::GovernanceTx<'_, P, WRITE> {
             return Ok(false);
         }
         let actor = viewer.reader().on(branch, self.now()?);
-        for right in [crate::Ability::Enter, crate::Ability::Read] {
+        for right in [
+            worth_query_decl::Ability::Enter,
+            worth_query_decl::Ability::Read,
+        ] {
             if let Err(error) = self.tx.require_branch_access(actor, branch, right) {
                 let error = Error::from(error);
                 if matches!(

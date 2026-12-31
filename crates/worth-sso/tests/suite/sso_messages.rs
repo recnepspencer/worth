@@ -2,7 +2,7 @@
 //! layout as `createWorthAuth` reads them, so a test that decodes one
 //! checks the wire and not the crate's own types.
 use worth_query_decl::{BoundedString, WorthBinaryValue};
-use worth_value::{InlineBytes, Timestamp};
+use worth_value::{RawBytes, Timestamp};
 
 // v2-guard: plain-data
 #[derive(WorthBinaryValue)]
@@ -10,14 +10,14 @@ use worth_value::{InlineBytes, Timestamp};
 pub struct CeremonyChallenge {
     pub challenge: [u8; 32],
     pub rp_id: BoundedString<253>,
-    pub user: InlineBytes,
+    pub user: RawBytes,
 }
 
 // v2-guard: plain-data
 #[derive(WorthBinaryValue)]
 #[worth(namespace = "worth.sso.browser_session")]
 pub struct BrowserSession {
-    pub principal_key: InlineBytes,
+    pub principal_key: RawBytes,
     pub access_token: BoundedString<8192>,
     pub expires_at: Timestamp,
 }
@@ -26,8 +26,8 @@ pub struct BrowserSession {
 #[derive(WorthBinaryValue)]
 #[worth(namespace = "worth.sso.new_passkey")]
 pub struct NewPasskey {
-    pub attestation_object: InlineBytes,
-    pub client_data_json: InlineBytes,
+    pub attestation_object: RawBytes,
+    pub client_data_json: RawBytes,
 }
 
 // v2-guard: plain-data
@@ -49,7 +49,7 @@ pub struct TotpSecret {
 #[derive(WorthBinaryValue)]
 #[worth(namespace = "worth.sso.totp_sign_in")]
 pub struct TotpSignIn {
-    pub principal_key: InlineBytes,
+    pub principal_key: RawBytes,
     pub code: BoundedString<16>,
 }
 

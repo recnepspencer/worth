@@ -75,7 +75,11 @@ pub(super) fn evaluate<C, T, R>(
     let departures = Cell::new(None);
     let work = source.reads(|reads| reads.work());
     let mut dispatch = |op: Op, row: Option<EntityId>, request: &mut Request<'_>| {
-        let declared = manifest.contains(op);
+        let declared = crate::kernel::operation_admitted(
+            manifest.contains(op),
+            matches!(source, Source::Pair { .. } | Source::Path { .. }),
+            matches!(op, Op::Presence(_)),
+        );
         let disclosed = match &source {
             Source::Path { visible, .. } => row.is_none_or(|id| visible.contains(&id)),
             Source::Ordinary(r) => row
@@ -295,7 +299,9 @@ impl<C> ProducerReads<'_, C> {
     where
         C: d::Uses<P>,
     {
-        self.ordinary(Op::Output(P::NAME), None, |r| r.output::<P>(id, false))
+        self.ordinary(Op::Output(P::PRODUCER.name()), None, |r| {
+            r.output::<P>(id, false)
+        })
     }
     pub fn outgoing<R: WorthRelation>(
         &mut self,
@@ -521,8 +527,9 @@ impl<C> EarlierReads<'_, C> {
     where
         C: d::UsesEarlier<P>,
     {
-        self.0.ordinary(Op::EarlierOutput(P::NAME), None, |r| {
-            r.output::<P>(id, true)
-        })
+        self.0
+            .ordinary(Op::EarlierOutput(P::PRODUCER.name()), None, |r| {
+                r.output::<P>(id, true)
+            })
     }
 }

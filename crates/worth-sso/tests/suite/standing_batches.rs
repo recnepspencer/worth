@@ -9,9 +9,8 @@ use super::{
     standing_catch_up::{bind, APP},
 };
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use worth_query_host::{
-    CursorKey, Home, HomeConfig, PrincipalId, PrincipalStatus, RamDisk, RamMedia,
-};
+use worth_query_decl::EntityId;
+use worth_query_host::{CursorKey, Home, HomeConfig, PrincipalStatus, RamDisk, RamMedia};
 use worth_sso::SubjectId;
 use worth_value::{Clock, Error as ValueError, ManualClock, MonotonicInstant, Timestamp};
 
@@ -86,13 +85,13 @@ pub(super) fn open(disk: &RamDisk, clock: &Arc<CutOff>) -> Test<Home<App>> {
 }
 
 /// Each managed principal, registered active in `app`.
-fn register(app: &Home<App>) -> Test<Vec<PrincipalId>> {
+fn register(app: &Home<App>) -> Test<Vec<EntityId>> {
     let g = app.governance();
     let members = keys().into_iter().map(|key| g.register_principal(&key));
     Ok(members.collect::<Result<_, _>>()?)
 }
 
-fn suspended(app: &Home<App>, members: &[PrincipalId]) -> Test<usize> {
+fn suspended(app: &Home<App>, members: &[EntityId]) -> Test<usize> {
     let g = app.governance();
     let mut count = 0;
     for &member in members {
@@ -104,7 +103,7 @@ fn suspended(app: &Home<App>, members: &[PrincipalId]) -> Test<usize> {
 /// The application home on `disk` with every managed principal
 /// registered, reopened and past its first commit since, so each catch-up
 /// transaction after it reads the clock as every later one does.
-fn reopened(disk: &RamDisk, clock: &Arc<CutOff>) -> Test<(Home<App>, Vec<PrincipalId>)> {
+fn reopened(disk: &RamDisk, clock: &Arc<CutOff>) -> Test<(Home<App>, Vec<EntityId>)> {
     let members = register(&open(disk, clock)?)?;
     let app = open(disk, clock)?;
     app.governance().register_principal(b"warm")?;

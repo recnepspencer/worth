@@ -11,7 +11,8 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
-use worth_query_host::{Ability, Acted, Grant, GrantTarget, Rights, Run, RunKey, MAIN};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{Acted, Grant, GrantTarget, Run, RunKey, MAIN};
 
 #[test]
 fn fresh_blind_write_needs_commit_without_branch_entry() {

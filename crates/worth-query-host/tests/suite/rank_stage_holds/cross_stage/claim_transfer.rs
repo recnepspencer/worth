@@ -2,7 +2,8 @@
 //! publishes into its empty probe. Neither rank 1 input is edited.
 use super::quint_traces::Observation;
 use super::*;
-use worth_query_host::{Error, PrincipalId, ProducerDefect, Session};
+use worth_query_decl::EntityId;
+use worth_query_host::{Error, ProducerDefect, Session};
 
 #[derive(WorthSchema)]
 #[worth(entity="assembly.stud",disclosed_with=Frame,via=frame,emitted_key=PlanKey)]
@@ -749,7 +750,7 @@ mod separate_waves {
         struct Stage {
             _home: Home<Mounting>,
             session: Session<Mounting>,
-            who: PrincipalId,
+            who: EntityId,
             frame: EntityRef<Frame>,
             members: Vec<EntityRef<Member>>,
         }
@@ -1061,7 +1062,7 @@ fn recursive_cuts_keep_a_siblings_holders_when_no_parent_leaves() {
 /// One frame's members at the given ranks, all at step 0.
 fn crew<const N: usize>(
     s: &Session<Assembly>,
-    who: PrincipalId,
+    who: EntityId,
 ) -> (EntityRef<Frame>, [EntityRef<Member>; N]) {
     s.act::<Edit, _>(Run::Fresh, who, None, |d| {
         let frame = d.insert(Frame { revision: 0 })?;
@@ -1084,7 +1085,7 @@ fn crew<const N: usize>(
     .0
 }
 
-fn advance(s: &Session<Assembly>, who: PrincipalId, members: &[EntityRef<Member>], step: u64) {
+fn advance(s: &Session<Assembly>, who: EntityId, members: &[EntityRef<Member>], step: u64) {
     s.act::<Edit, _>(Run::Fresh, who, None, |d| {
         for &member in members {
             d.set(member, Member::BIAS, step)?;

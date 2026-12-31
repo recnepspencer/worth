@@ -253,7 +253,8 @@ fn a_firing_an_invariant_refuses_lands_nothing_and_fires_again() {
 
 #[test]
 fn expiry_after_a_field_read_leaves_the_same_occurrence_due() {
-    use worth_query_host::{Grant, GrantTarget, Rights, Timestamp};
+    use worth_query_decl::{Rights, Timestamp};
+    use worth_query_host::{Grant, GrantTarget};
     use worth_relational::ConflictReason;
     let clock = clock();
     let during = clock.clone();

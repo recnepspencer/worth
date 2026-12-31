@@ -1,5 +1,5 @@
-error: `reproducibility` describes tier-two caching, which only `evaluation = fresh` producers reach; remove it or make the producer fresh
- --> tests/suite/ui/reproducibility_on_history_dependent_producer.rs:3:33
+error: only evaluation = fresh is supported
+ --> tests/suite/ui/reproducibility_on_history_dependent_producer.rs:2:42
   |
-3 |         reads(Order::QUANTITY), reproducibility = observational)]
-  |                                 ^^^^^^^^^^^^^^^
+2 | #[worth(producer = "acme.running_total", evaluation = history_dependent, output = u64,
+  |                                          ^^^^^^^^^^

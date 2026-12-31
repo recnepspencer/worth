@@ -11,7 +11,7 @@ use std::sync::Arc;
 use worth_id::EntityId;
 use worth_query_decl::{NoRefusal, ProducerDecl, ProgramDecl};
 use worth_relational::RecipeStamp;
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 use super::Pinned;
 use crate::error::Demanded;
@@ -19,7 +19,7 @@ use crate::memo::stored::stamp;
 use crate::Error;
 
 /// One question, encoded once: the recipe that answers it and its operands.
-pub(crate) type Question = (RecipeStamp, InlineBytes);
+pub(crate) type Question = (RecipeStamp, RawBytes);
 
 /// Answers the encoded question on one confined snapshot.
 pub(crate) type Run =

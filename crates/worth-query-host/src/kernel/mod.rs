@@ -25,6 +25,8 @@ mod fold;
 pub(crate) use fold::{fold_installed, fold_notify, fold_save};
 mod frozen;
 mod pacer_kernel;
+mod platform_record;
+pub(crate) use platform_record::admit_platform_record_write;
 mod review;
 pub(crate) use frozen::member_guard;
 pub(crate) use review::admit_review;
@@ -73,5 +75,17 @@ verus_fn! {
     }
     body {
         if inline || available < shallow { available } else { shallow }
+    }
+}
+
+verus_fn! {
+    /// Even a malformed manifest cannot authorize presence across witnesses.
+    pub(crate) fn operation_admitted(listed: bool, witness: bool, presence: bool) -> (allowed: bool);
+    ensures {
+        witness && presence ==> !allowed,
+        allowed <==> listed && (!witness || !presence),
+    }
+    body {
+        listed && !(witness && presence)
     }
 }

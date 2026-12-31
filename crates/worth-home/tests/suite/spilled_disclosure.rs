@@ -11,7 +11,7 @@ use worth_id::{EntityId, HomeId, SchemaAspectId};
 use worth_relational::{AspectDecl, Error, Schema, MAIN, SPILL_THRESHOLD_BYTES};
 use worth_store::{Media, RamDisk, RamMedia};
 use worth_value::{
-    seal_secret, InlineBytes, KmsScope, LocalKmsProvider, SecretBinding, SecretInput, Value,
+    seal_secret, KmsScope, LocalKmsProvider, RawBytes, SecretBinding, SecretInput, Value,
 };
 
 use super::field_merge_vectors::lean_vector;
@@ -89,7 +89,7 @@ fn read(spilled: bool, rotted: Option<u8>) -> Result<DisclosedRow, Error> {
     };
     let card = vec![
         Value::text("7"),
-        Value::Bytes(InlineBytes::try_new(refused).unwrap()),
+        Value::Bytes(RawBytes::try_new(refused).unwrap()),
         secret,
         Value::text(String::from_utf8(long(SEEN)).unwrap()),
     ];

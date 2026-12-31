@@ -80,10 +80,6 @@ impl StoredRow {
         Self { prior, ..self }
     }
 
-    pub fn prior(&self) -> &Prior {
-        &self.prior
-    }
-
     pub fn neighbors(&self) -> &[Vec<StoredRow>] {
         &self.neighbors
     }

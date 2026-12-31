@@ -2,7 +2,8 @@
 //! went, like the parcels that remain.
 use super::*;
 use crate::suite::fixture::{grant, EDITED_ELSEWHERE, SCOPE};
-use worth_query_host::{Grant, GrantTarget, Rights};
+use worth_query_decl::Rights;
+use worth_query_host::{Grant, GrantTarget};
 
 #[test]
 fn names_that_end_during_a_move_follow_the_warehouse() {

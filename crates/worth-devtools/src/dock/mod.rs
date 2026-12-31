@@ -10,9 +10,10 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use worth_query_decl::{EntityId, PurposeId, Timestamp};
 use worth_query_host::{
-    BranchId, ChangeKind, Changes, CommitId, DeliveryCursor, EntityId, Frame, Home,
-    InspectionRevision, PurposeId, RowChange, Session, SharedWindow, Timestamp,
+    BranchId, ChangeKind, Changes, CommitId, DeliveryCursor, Frame, Home, InspectionRevision,
+    RowChange, Session, SharedWindow,
 };
 
 pub use model::{BranchView, CommitView, DockModel, HealthView, InspectorView, LineView};
@@ -71,7 +72,7 @@ pub struct DevToolsDock<P> {
     model: DockModel,
 }
 
-impl<P: worth_query_host::WorthProgram> DevToolsDock<P> {
+impl<P: worth_query_decl::WorthProgram> DevToolsDock<P> {
     /// Docks on `home`, tapping its transactions under `config`. `wake` is
     /// called whenever the inspected session can observe a new commit, and
     /// when a write its principal routed through the tap on its branch is

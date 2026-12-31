@@ -7,8 +7,9 @@ use super::bank::*;
 use bank_program::{Bank, Operations};
 use std::time::Duration;
 use worth_net::ConnectionId;
+use worth_query_decl::Rights;
 use worth_query_host::{
-    CursorKey, Grant, Home, HomeConfig, HomeId, RamDisk, RamMedia, ReadReplica, ReplicaSite, Rights,
+    CursorKey, Grant, Home, HomeConfig, HomeId, RamDisk, RamMedia, ReadReplica, ReplicaSite,
 };
 
 const HOME: HomeId = HomeId::from_bytes([1; 16]);

@@ -4,7 +4,8 @@
 use super::super::fixture::{grant, EDITED_ELSEWHERE};
 use super::*;
 use crate::suite::one_job::{runs, SaveOnce};
-use worth_query_host::{Ability, GrantTarget, ProducerStats};
+use worth_query_decl::Ability;
+use worth_query_host::{GrantTarget, ProducerStats};
 
 #[derive(WorthSchema)]
 #[worth(entity = "yard.site")]

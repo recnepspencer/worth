@@ -5,14 +5,14 @@ use super::*;
 use crate::schema::UndecidedReason;
 use worth_query_decl::WorthBinaryValue;
 use worth_relational::Refusal;
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 #[derive(Eq, PartialEq, WorthBinaryValue)]
 #[worth(namespace = "worth.settled.path_step")]
 struct StepPayload {
     containers: Vec<EntityId>,
     trail: Vec<EntityId>,
-    parent: Option<InlineBytes>,
+    parent: Option<RawBytes>,
     ancestor: bool,
 }
 
@@ -83,7 +83,7 @@ pub(super) fn settle_step<W: WorthPathProducer>(
         key: step_key(root, &spec.trail)?,
         root,
         witnesses,
-        stats: crate::PathStats {
+        stats: crate::SettledWork {
             joined: 1,
             ..Default::default()
         },
@@ -182,21 +182,21 @@ pub(super) fn settle_step<W: WorthPathProducer>(
     row.emit::<W>(reads, terminal, answer)
 }
 
-fn step_key(root: EntityId, trail: &[EntityId]) -> Result<InlineBytes, ProducerStop> {
+fn step_key(root: EntityId, trail: &[EntityId]) -> Result<RawBytes, ProducerStop> {
     let key = std::iter::once(root)
         .chain(trail.iter().copied())
         .flat_map(|id| id.to_le_bytes())
         .collect::<Vec<_>>();
-    Ok(InlineBytes::try_new(key).map_err(codec)?)
+    Ok(RawBytes::try_new(key).map_err(codec)?)
 }
 
 /// The one row a step settles, and what settling it cost.
 struct SettledStep<'a> {
     inputs: &'a Inputs,
-    key: InlineBytes,
+    key: RawBytes,
     root: EntityId,
     witnesses: BTreeSet<EntityId>,
-    stats: crate::PathStats,
+    stats: crate::SettledWork,
 }
 
 impl SettledStep<'_> {

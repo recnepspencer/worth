@@ -20,8 +20,8 @@ use std::cell::RefCell;
 use std::time::Duration;
 
 use dst_court::{Matrix, Rng};
-use worth_query_decl::EntityRef;
-use worth_query_host::{Disclosed, Home, Session};
+use worth_query_decl::{Disclosed, EntityRef};
+use worth_query_host::{Home, Session};
 
 use super::super::governed_home::{
     Chain, Chains, Debit, Gov, Item, ItemPages, Items, Seen, CEILING, OPEN, SEALED,

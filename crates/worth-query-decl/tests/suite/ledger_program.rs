@@ -3,11 +3,10 @@
 //! owned postings balanced by an invariant, exact balances and BM25 search.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, CivilDate, Decimal, EntityRef, Evaluation,
-    FieldPolicy, IndexKind, ProgramDecl, RebacPolicy, RecordPlacement, RowScope, Scope, ScopeRows,
-    Timestamp, ValueKind, Violation, WorthAction, WorthBinaryValue, WorthEntity, WorthIndex,
-    WorthInvariant, WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthRecord,
-    WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, CivilDate, Decimal, EntityRef, FieldPolicy,
+    IndexKind, ProgramDecl, RebacPolicy, RecordPlacement, RowScope, Scope, ScopeRows, Timestamp,
+    ValueKind, Violation, WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthInvariant,
+    WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthRecord, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -221,16 +220,18 @@ fn ledger_declarations_carry_scope_uniqueness_ownership_and_disclosure() {
 #[test]
 fn ledger_uses_name_their_inputs_evaluation_and_keys() {
     let totals = DailyTotals::PRODUCER;
-    assert_eq!(totals.evaluation(), Evaluation::Fresh);
     assert_eq!(totals.output(), Totals::FINGERPRINT);
     let memo = totals.memo_footprint().expect("memoized");
     assert_eq!(memo.fields(), [Account::BALANCE.id()]);
-    assert_eq!(DailyTotals::NAME, "ledger.totals");
+    assert_eq!(DailyTotals::PRODUCER.name(), "ledger.totals");
     assert!(matches!(
         ByOpened::INDEX.kind(),
         IndexKind::Ordered { fields: [4, 1] }
     ));
-    assert!(TransferSearch::INDEX.kind().is_multikey());
+    assert!(matches!(
+        TransferSearch::INDEX.kind(),
+        worth_query_decl::IndexKind::Bm25 { .. }
+    ));
     let params = SolventSince::QUERY.param_decls();
     assert_eq!(
         (params[0].name(), params[0].field()),

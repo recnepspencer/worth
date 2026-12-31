@@ -42,16 +42,6 @@ pub enum IndexKind {
     },
 }
 
-impl IndexKind {
-    /// Whether one row contributes many keys.
-    pub const fn is_multikey(&self) -> bool {
-        matches!(
-            self,
-            Self::Spatial { .. } | Self::Bm25 { .. } | Self::Each { .. } | Self::Postings { .. }
-        )
-    }
-}
-
 /// The declaration of one index over the rows of an entity or record.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct IndexDecl {

@@ -9,13 +9,12 @@
 use super::super::fixture::{config, principal, EDITOR};
 use crate::suite::fixture::Ordinal;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Emits, EntityRef, IndexDecl, IndexKind, NoRefusal,
-    RebacPolicy, WorthAction, WorthEntity, WorthIndex, WorthManagedIndex, WorthProducer, WorthRow,
-    WorthSchema,
+    worth_program, BranchAuthorization, Emits, EntityRef, IndexDecl, IndexKind, IndexProbe,
+    NoRefusal, RebacPolicy, Value, WorthAction, WorthEntity, WorthIndex, WorthManagedIndex,
+    WorthProducer, WorthRow, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Error, Home, IndexProbe, ProducerDefect, ProducerReads, RamDisk, RamMedia, Run,
-    Unproduced, Value,
+    Acted, Error, Home, ProducerDefect, ProducerReads, RamDisk, RamMedia, Run, Unproduced,
 };
 
 #[derive(WorthSchema)]

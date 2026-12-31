@@ -8,9 +8,9 @@ mod program;
 
 use std::sync::Arc;
 
+use worth_query_decl::{Ability, EntityId, Rights, ScopeKey, Timestamp};
 use worth_query_host::{
-    Ability, BranchId, CursorKey, EntityId, Grant, GrantTarget, Home, HomeConfig, HomeId, RamDisk,
-    RamMedia, Rights, ScopeKey, Timestamp,
+    BranchId, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, RamDisk, RamMedia,
 };
 
 pub use clock::SetClock;

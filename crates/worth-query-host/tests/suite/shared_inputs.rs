@@ -198,7 +198,8 @@ fn both_prefixes_and_the_final_group_share_one_closed_answer() {
             assert_eq!(pin.produced::<Review>(reader).unwrap(), Some(expected));
         }
         assert_eq!(
-            pin.produced::<Publish>(&Bucket::of(book, (1,))).unwrap(),
+            pin.produced::<Publish>(&worth_query_decl::GroupRef::<Bucket>::new(book, (1,)))
+                .unwrap(),
             Some(expected)
         );
         assert_eq!(
@@ -367,7 +368,10 @@ fn equal_inputs_are_isolated_by_owner_and_forgotten_on_withdrawal() {
         .unwrap();
     let check = |expected, attempts| {
         let pin = s.pin().unwrap();
-        let value = |book| pin.produced::<Publish>(&Bucket::of(book, (1,))).unwrap();
+        let value = |book| {
+            pin.produced::<Publish>(&worth_query_decl::GroupRef::<Bucket>::new(book, (1,)))
+                .unwrap()
+        };
         assert_eq!((value(left), value(right)), (expected, Some(16)));
         assert_eq!(
             home.diagnostics().shared_attempts::<Closed>().unwrap(),
@@ -670,7 +674,8 @@ fn each_rank_and_group_pays_once_for_one_execution_under_both_policies() {
             assert_eq!(pin.produced::<Review>(reader).unwrap(), Some(23));
         }
         assert_eq!(
-            pin.produced::<Publish>(&Bucket::of(book, (1,))).unwrap(),
+            pin.produced::<Publish>(&worth_query_decl::GroupRef::<Bucket>::new(book, (1,)))
+                .unwrap(),
             Some(23)
         );
         assert_eq!(

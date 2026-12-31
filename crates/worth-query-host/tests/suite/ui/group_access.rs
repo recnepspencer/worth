@@ -45,8 +45,8 @@ worth_program! {
 }
 
 fn cannot_read(pin: &PinnedSnapshot<Bank>, owner: EntityRef<Account>) {
-    let _ = pin.reduced::<Ordinary>(&Pockets::of(owner,(7,)));
-    let _ = pin.reduced::<ByPocket>(&Pockets::of(owner,(7,)));
+    let _ = pin.reduced::<Ordinary>(&worth_query_decl::GroupRef::<Pockets>::new(owner,(7,)));
+    let _ = pin.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner,(7,)));
 }
 
 fn main() {}

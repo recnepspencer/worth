@@ -22,10 +22,8 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, PoisonError, RwLock},
 };
-use worth_query_decl::InlineBytes;
-use worth_query_host::{
-    Draft, EntityId, Home, HomeId, KeyProvider, KmsScope, PrincipalId, TableId, Value,
-};
+use worth_query_decl::{EntityId, InlineBytes, TableId, Value};
+use worth_query_host::{Draft, Home, HomeId, KeyProvider, KmsScope};
 use worth_value::SecretBinding;
 
 /// Where the identity home's signing seeds are sealed: a provider's
@@ -201,7 +199,7 @@ fn create(w: &mut Draft<'_, IdentityStore, Record>, row: &SigningKey) -> Result<
 /// custody that cannot open one refuses the open.
 pub(super) fn open_ring(
     home: &Home<IdentityStore>,
-    service: PrincipalId,
+    service: EntityId,
     custody: &KeyCustody,
 ) -> Result<(HybridKeyRing, Arc<Unsealed>), Error> {
     let session = home.session(service)?;

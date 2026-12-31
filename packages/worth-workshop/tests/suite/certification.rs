@@ -10,16 +10,16 @@ use worth_devtools::{
     Error as Unchecked, SandboxProvider,
 };
 use worth_jobs::{
-    dispatch, AdmissionMode, JobAuthority, JobDispatch, JobHost, JobOptions, JobRun,
-    PluginAdmission, PluginHost, PluginManifest, PluginRecord, WorthJob,
+    AdmissionMode, JobAuthority, JobDispatch, JobHost, JobOptions, JobRun, PluginAdmission,
+    PluginHost, PluginManifest, PluginRecord, WorthJob,
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, EvidenceRef, RebacPolicy,
-    WorthAction, WorthProducer, WorthQuery, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, EvidenceRef,
+    RebacPolicy, Rights, WorthAction, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, Confined, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig,
-    InlineBytes, RamMedia, Rights, Run, Session, Standing, MAIN,
+    Acted, Confined, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig, RamMedia,
+    RawBytes, Run, Session, Standing, MAIN,
 };
 use worth_workshop::{
     erp_sync_manifest, order_scope, ErpAck, PoRef, ERP_SYNC, PRICE_INTAKES, SYNC_LEASE,
@@ -130,7 +130,7 @@ impl AdmissionPluginBench for Bench {
         let shipped = home
             .session(clerk)?
             .act::<Ship, _>(Run::Fresh, clerk, None, |draft| {
-                let payload = EffectPayload::Inline(InlineBytes::try_new(b"parcel".to_vec())?);
+                let payload = EffectPayload::Inline(RawBytes::try_new(b"parcel".to_vec())?);
                 draft.send_effect(EffectIntent {
                     destination: 1,
                     operation: number,
@@ -185,7 +185,7 @@ pub struct ReviewedSync;
 impl WorthJob for ReviewedSync {
     const DESTINATION: u64 = worth_workshop::SyncPurchaseOrderToErp::DESTINATION;
     const OPERATION: u64 = worth_workshop::SyncPurchaseOrderToErp::OPERATION;
-    const PURPOSE: worth_query_host::PurposeId = ERP_SYNC;
+    const PURPOSE: worth_query_decl::PurposeId = ERP_SYNC;
     const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(PRICE_INTAKES);
     type Answer = Synced;
 }
@@ -203,6 +203,7 @@ pub(super) fn relay(
 
 /// Asks for the sync of order `number` as `buyer`.
 pub(super) fn ask(
+    jobs: &JobHost<Relay>,
     buyer: &Session<Relay>,
     number: u64,
     options: JobOptions,
@@ -216,7 +217,7 @@ pub(super) fn ask(
     let asked = buyer
         .try_act::<Ship, _, worth_jobs::Error>(Run::Fresh, handoff.id(), None, |d| {
             let asked = d.ask::<Synced>(handoff)?;
-            dispatch::<ReviewedSync>(d, &asked, options)?;
+            jobs.dispatch::<ReviewedSync>(d, &asked, options)?;
             Ok(asked.row())
         })?
         .executed()?
@@ -291,7 +292,7 @@ fn leased(
         timeout: SYNC_LEASE,
         max_attempts: 1,
     };
-    let row = ask(buyer, 1, options)?;
+    let row = ask(jobs, buyer, 1, options)?;
     let (tx, rx) = std::sync::mpsc::channel();
     let mut worker = PluginHost::serve_jobs::<_, ReviewedSync>(
         jobs,

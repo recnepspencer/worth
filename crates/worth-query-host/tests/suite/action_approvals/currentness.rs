@@ -2,9 +2,10 @@
 
 use std::time::Duration;
 
+use worth_query_decl::{Ability, Rights, Timestamp};
 use worth_query_host::{
-    Ability, Acted, ActionPlan, ApprovalDiscard, CursorKey, Error, GateReadiness, Grant,
-    GrantTarget, HomeConfig, RamDisk, RefusalKind, Rights, Run, Timestamp, MAIN,
+    Acted, ActionPlan, ApprovalDiscard, CursorKey, Error, GateReadiness, Grant, GrantTarget,
+    HomeConfig, RamDisk, RefusalKind, Run, MAIN,
 };
 
 use super::super::fixture::{clock, grant, principal, HOME, SCOPE};
@@ -75,7 +76,7 @@ fn a_branch_ability_never_substitutes_for_subject_read_access() {
     let denied = r.qa[0]
         .branches()
         .approve(r.plan.proposal())
-        .map(|vote| vote.outcome);
+        .map(|vote| vote.outcome());
     assert_eq!(denied.unwrap_err().kind(), RefusalKind::NotFound);
 }
 
@@ -182,7 +183,7 @@ fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
         r.author
             .branches()
             .approve(plan.proposal())
-            .map(|vote| vote.outcome)
+            .map(|vote| vote.outcome())
             .unwrap_err()
             .kind()
     };
@@ -223,7 +224,7 @@ fn approval_of_a_partially_visible_subject_matches_an_absent_subject() {
         let outcome = r.qa[0]
             .branches()
             .approve(plan.proposal())
-            .map(|vote| vote.outcome);
+            .map(|vote| vote.outcome());
         assert!(
             matches!(outcome, Err(Error::NotFound(row)) if row == plan.subject()),
             "{outcome:?}"
@@ -267,7 +268,7 @@ fn disclosure_expiring_before_commit_preserves_the_approved_plan() {
         );
         qa.branches()
             .approve(plan.proposal())
-            .map(|vote| vote.outcome)
+            .map(|vote| vote.outcome())
             .unwrap();
     }
     let who = principal(&r.home, "executor", &[Ability::Read, Ability::Write]);

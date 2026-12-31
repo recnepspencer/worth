@@ -1,5 +1,6 @@
 use super::*;
-use worth_query_host::{Grant, GrantTarget, Rights};
+use worth_query_decl::Rights;
+use worth_query_host::{Grant, GrantTarget};
 
 #[test]
 fn handles_and_answers_are_bound_to_the_review_reader_and_heads() {

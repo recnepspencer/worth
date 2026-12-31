@@ -4,11 +4,12 @@ use super::{Gap, PinnedSnapshot, PreviewSnapshot};
 use crate::{
     disclose::{candidates, decode, disclose_fields, Slots},
     schema::{EntityLayout, IndexPlan, Lowered, Predicate, Settling},
-    DisclosedEntity, Error, IndexProbe,
+    DisclosedEntity, Error,
 };
 use worth_id::EntityId;
 use worth_query_decl::{
-    Declares, Disclosed, FieldRef, FieldType, Index, SettledRef, WorthIndex, WorthSettledRow,
+    Declares, Disclosed, FieldRef, FieldType, Index, IndexProbe, SettledRef, WorthIndex,
+    WorthSettledRow,
 };
 use worth_relational::{ReadView, WatchFootprint};
 use worth_value::Value;

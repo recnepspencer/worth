@@ -27,6 +27,7 @@ pub(crate) struct AspectLayout {
 /// A row outside every branch: a keyed record, or a home entity.
 #[derive(Clone, Debug)]
 pub(crate) struct HomeLayout {
+    pub(crate) platform: bool,
     pub(crate) name: &'static str,
     pub(crate) scope: RowScope,
     pub(crate) fields: &'static [FieldDecl],
@@ -61,6 +62,7 @@ impl HomeLayout {
     /// and without uniqueness, owner, exclusive group or index.
     pub(super) fn entity(decl: &EntityDecl) -> Self {
         Self {
+            platform: false,
             name: decl.name(),
             scope: decl.scope(),
             fields: decl.field_decls(),
@@ -187,6 +189,8 @@ pub(super) fn lower_records(
             RecordPlacement::Keyed { scope, key } => {
                 let table = record.table();
                 let home = HomeLayout {
+                    platform: *record
+                        == <worth_query_decl::JobRun as worth_query_decl::WorthRecord>::RECORD,
                     name,
                     scope,
                     fields,

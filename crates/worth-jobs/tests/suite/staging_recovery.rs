@@ -7,7 +7,8 @@
 use std::time::Duration;
 
 use worth_jobs::{JobAuthority, JobStatus};
-use worth_query_host::{Ability, BranchId, Grant, GrantTarget, Rights, MAIN};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{BranchId, Grant, GrantTarget, MAIN};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::staging_world::{Import, Single, Staging, BULK, SINGLE};

@@ -11,16 +11,17 @@
 //! ended at its next status question. The answer row the commit writes is
 //! judged there too, at the head it lands on. A staged job lands in two commits,
 //! as [`crate::job_quarantine`] tells.
-use worth_query_decl::{Declares, Effect, Entity, EntityRef, WorthAction, Writes};
-use worth_query_host::{
-    BranchId, Derivation, Domain, Draft, EffectPayload, PurposeId, RefusalKind, Stamp, Supplying,
+use crate::record::{RunControl, RunState};
+use worth_query_decl::{
+    Declares, Derivation, Effect, Entity, EntityRef, PurposeId, WorthAction, Writes,
 };
+use worth_query_host::{BranchId, Domain, Draft, EffectPayload, RefusalKind, Stamp, Supplying};
 
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 use crate::host::Inner;
 use crate::record::Attempt;
-use crate::record::PERMIT;
+
 use crate::supply::SupplyAnswer;
 use crate::uploads::JobBlobs;
 use crate::{
@@ -109,12 +110,7 @@ impl<P: JobProgram> JobHost<P> {
             worth_value::encode_column(value)?.as_bytes(),
             false,
             |draft, open, _| {
-                Ok(draft.supply_answer(
-                    &crate::record::answer_permit()?,
-                    open,
-                    value,
-                    InlineBytes::from_array(&[]),
-                )?)
+                Ok(draft.supply_answer(&self.0.grant, open, value, RawBytes::from_array(&[]))?)
             },
         )
     }
@@ -204,19 +200,15 @@ impl<P: JobProgram> Inner<P> {
         let session = self.home.session(fence.token.agent())?;
         let session = session.with_purpose(Some(J::PURPOSE));
         session.branches().switch(fence.token.origin())?;
-        let acted = session.try_supply::<J::Answer, S, _, Error>(
-            &crate::record::answer_permit()?,
-            fence.row,
-            |d| {
-                let Some(mut run) = opened(d, fence)? else {
-                    return Ok(false);
-                };
-                fence.supply(d, &run, write)?;
-                run.complete(fence.digest, None)?;
-                d.put_platform_record(&PERMIT, run)?;
-                Ok(true)
-            },
-        )?;
+        let acted = session.try_supply::<J::Answer, S, _, Error>(&self.grant, fence.row, |d| {
+            let Some(mut run) = opened(d, fence, &self.grant)? else {
+                return Ok(false);
+            };
+            fence.supply(d, &run, &self.grant, write)?;
+            run.complete(fence.digest, None)?;
+            d.put_platform_record(&self.grant, run)?;
+            Ok(true)
+        })?;
         let (fresh, committed) = acted.executed()?;
         Ok(fresh.then(|| committed.stamp()))
     }
@@ -229,6 +221,7 @@ impl<J: WorthJob> Fence<'_, J> {
         &self,
         d: &mut Draft<'_, P, S>,
         run: &JobRun,
+        grant: &worth_query_host::PlatformRecordGrant<P>,
         write: &mut impl FnMut(
             &mut Draft<'_, P, S>,
             Supplying<J::Answer>,
@@ -240,7 +233,7 @@ impl<J: WorthJob> Fence<'_, J> {
         S: WorthAction + Writes<J::Answer>,
     {
         let custody = JobBlobs::read(run)?;
-        let open = d.supplying(&crate::record::answer_permit()?, self.row)?;
+        let open = d.supplying(grant, self.row)?;
         // The worker was told what the ledger sent. It answers only the
         // question the row still asks.
         if self.message.job() != self.token.job()
@@ -264,12 +257,13 @@ impl<J: WorthJob> Fence<'_, J> {
 pub(crate) fn opened<P: JobProgram, S: WorthAction, J: WorthJob>(
     d: &mut Draft<'_, P, S>,
     fence: &Fence<'_, J>,
+    grant: &worth_query_host::PlatformRecordGrant<P>,
 ) -> Result<Option<JobRun>, Error> {
     let (token, attempt) = (fence.token, fence.attempt);
     d.require_before(attempt.expires_at)?;
     let key = token.job().key()?;
     let run = d
-        .platform_record::<JobRun>(&PERMIT, &key)?
+        .platform_record::<JobRun>(grant, &key)?
         .ok_or(Error::UnknownJob)?;
     run.validate_state()?;
     if run.replays(attempt, fence.digest) {

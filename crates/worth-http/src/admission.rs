@@ -1,7 +1,8 @@
 use crate::{AuthenticatedCaller, Error};
 use http::HeaderMap;
 use std::time::Duration;
-use worth_query_host::{Home, PrincipalId, Timestamp};
+use worth_query_decl::{EntityId, Timestamp};
+use worth_query_host::Home;
 
 pub trait HttpAuthenticator: Send + Sync + 'static {
     /// Verify the credential, including any origin policy, at the home's
@@ -83,7 +84,7 @@ pub(crate) fn active<P: worth_query_decl::WorthProgram>(
     home: &Home<P>,
     auth: &dyn HttpAuthenticator,
     caller: &AuthenticatedCaller,
-) -> Result<PrincipalId, Error> {
+) -> Result<EntityId, Error> {
     let now = home.clock()?;
     if !auth.is_session_active(caller, now) {
         return Err(Error::Unauthorized);

@@ -7,9 +7,8 @@ use worth_jobs::{
     Error, HybridWebhookVerifier, IntakeDisposition, JobOptions, JobStatus, OutboundSigner,
     OutboundWebhooks, WebhookAdmission, WebhookConfig,
 };
-use worth_query_host::{
-    Ability, DriverOutcome, EffectDisposition, EffectState, Grant, GrantTarget, HomeId, Rights,
-};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{DriverOutcome, EffectDisposition, EffectState, Grant, GrantTarget, HomeId};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::{emit_ack, emit_notice, signing_key};

@@ -3,10 +3,8 @@
 //! in both twins. Alice must see neither the edits nor the differing values.
 
 use dst_court::Rng;
-use worth_query_host::{
-    Ability, Acted, CommitId, DisclosedField, EntityId, Error, Grant, GrantTarget, Rights, Run,
-    RunKey, Session, Value,
-};
+use worth_query_decl::{Ability, DisclosedField, EntityId, Rights, Value};
+use worth_query_host::{Acted, CommitId, Error, Grant, GrantTarget, Run, RunKey, Session};
 
 use super::plan::Plan;
 use super::program::{Doc, Edit, Ledger, Vault};

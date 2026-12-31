@@ -7,12 +7,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
-    WorthSchema,
+    worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
+    WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, CausalBudget, GrantTarget, Home, PinnedSnapshot, RamDisk, RamMedia, Run,
-    Session,
+    Acted, CausalBudget, GrantTarget, Home, PinnedSnapshot, RamDisk, RamMedia, Run, Session,
 };
 
 use super::fixture::{config, grant, principal, OWNER, SCOPE, VIEWER};
@@ -59,7 +58,7 @@ const BUDGET: CausalBudget = CausalBudget {
     max_nodes: 8,
 };
 
-type Cells = Vec<(worth_query_host::EntityId, worth_query_decl::FieldId)>;
+type Cells = Vec<(worth_query_decl::EntityId, worth_query_decl::FieldId)>;
 
 struct World {
     home: Home<Press>,

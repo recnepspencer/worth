@@ -9,7 +9,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use worth_http::AuthenticatedCaller;
 use worth_net::*;
-use worth_query_host::{Ability, Grant, GrantTarget, PurposeId, Rights, Timestamp};
+use worth_query_decl::{Ability, PurposeId, Rights, Timestamp};
+use worth_query_host::{Grant, GrantTarget};
 
 const AUDIT: PurposeId = PurposeId::new(3);
 

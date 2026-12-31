@@ -17,6 +17,9 @@ help: the following other types implement trait `WorthReadSet`
    |
   ::: src/program/capabilities.rs
    |
+   | impl<S: WorthReadSet> WorthReadSet for WitnessFields<S> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `WitnessFields<S>`
+...
    | impl WorthReadSet for () {
    | ^^^^^^^^^^^^^^^^^^^^^^^^ `()`
    = note: this error originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)

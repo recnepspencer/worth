@@ -2,11 +2,11 @@
 //! the declaration at fault and the fix.
 
 use worth_query_decl::{
-    ActionDecl, ActionWrite, BoundedString, CanonicalF64, CompareOp, EntityDecl, EntityRef, Error,
-    Evaluation, FieldDecl, IndexDecl, IndexKind, MemoFootprint, OneOfDecl, OrderDecl, ParamDecl,
-    ProducerDecl, ProgramDecl, ProgramParts, QueryDecl, RelationDecl, RowScope, SecretField,
-    SortDirection, WorthEntity, WorthIndex, WorthManagedIndex, WorthQuery, WorthRecord,
-    WorthRelation, WorthRow, WorthSchema,
+    ActionDecl, ActionWrite, BoundedString, CanonicalF64, Comparison, EntityDecl, EntityRef, Error,
+    FieldDecl, IndexDecl, IndexKind, MemoFootprint, OneOfDecl, OrderDecl, ParamDecl, ProducerDecl,
+    ProgramDecl, ProgramParts, QueryDecl, RelationDecl, RowScope, SecretField, SortDirection,
+    WorthEntity, WorthIndex, WorthManagedIndex, WorthQuery, WorthRecord, WorthRelation, WorthRow,
+    WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -163,7 +163,7 @@ fn assembly_refuses_one_of_members_that_are_not_aspects() {
 
 #[test]
 fn assembly_refuses_a_memo_field_outside_the_manifest() {
-    const STRAY_MEMO: ProducerDecl = ProducerDecl::new::<u32>("refuse.stray", 1, Evaluation::Fresh)
+    const STRAY_MEMO: ProducerDecl = ProducerDecl::new::<u32>("refuse.stray", 1)
         .reads(&[worth_query_decl::Read::Field(Task::RANK.id())])
         .memo(MemoFootprint::new(&[Site::CODE.id()]));
     const MEMO: ProgramParts = ProgramParts::new().entities(TASKS).producers(&[STRAY_MEMO]);
@@ -209,8 +209,7 @@ fn assembly_refuses_actions_and_producers_without_their_row_sets() {
             .fields(&[FieldDecl::of::<u32>("rank")]);
     const ACTION: ProgramParts = ProgramParts::new().entities(TASKS).actions(&[SILENT]);
     refused_as(&ACTION, "refuse.silent", "declares the rows it writes");
-    const BLIND: ProducerDecl =
-        ProducerDecl::new::<u32>("refuse.blind", 1, Evaluation::HistoryDependent);
+    const BLIND: ProducerDecl = ProducerDecl::new::<u32>("refuse.blind", 1);
     const PRODUCER: ProgramParts = ProgramParts::new().entities(TASKS).producers(&[BLIND]);
     refused_as(&PRODUCER, "refuse.blind", "reads(Entity::FIELD)");
 }
@@ -219,7 +218,7 @@ fn assembly_refuses_actions_and_producers_without_their_row_sets() {
 fn assembly_refuses_query_bindings_to_another_entity_or_a_secret_order() {
     const FOREIGN_PARAM: QueryDecl = QueryDecl::new("refuse.foreign_param", "refuse.task")
         .public()
-        .params(&[ParamDecl::new("code", Site::CODE, CompareOp::Eq)]);
+        .params(&[ParamDecl::new("code", Site::CODE, Comparison::Eq)]);
     const PARAM: ProgramParts = ProgramParts::new()
         .entities(TASKS)
         .queries(&[FOREIGN_PARAM]);
@@ -263,10 +262,10 @@ fn assembly_refuses_query_bindings_to_another_entity_or_a_secret_order() {
 fn assembly_refuses_a_prefix_of_anything_but_text() {
     const RANK_PREFIX: QueryDecl = QueryDecl::new("refuse.rank_prefix", "refuse.badge")
         .public()
-        .params(&[ParamDecl::new("rank", Badge::RANK, CompareOp::StartsWith)]);
+        .params(&[ParamDecl::new("rank", Badge::RANK, Comparison::StartsWith)]);
     const CODE_PREFIX: QueryDecl = QueryDecl::new("refuse.code_prefix", "refuse.site")
         .public()
-        .params(&[ParamDecl::new("code", Site::CODE, CompareOp::StartsWith)]);
+        .params(&[ParamDecl::new("code", Site::CODE, Comparison::StartsWith)]);
     refused_as(
         &ProgramParts::new()
             .entities(&[Badge::ENTITY])

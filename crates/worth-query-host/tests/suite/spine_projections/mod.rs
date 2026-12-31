@@ -12,12 +12,12 @@ mod restored_rows;
 mod undisclosed_projections;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthMultikeyIndex, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, IndexProbe,
+    RebacPolicy, Value, WorthAction, WorthMultikeyIndex, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, BranchId, CommitId, ConflictKind, EntityId, Error, Home, HomeConfig,
-    IndexProbe, RamDisk, RamMedia, Run, Session, Value, MAIN,
+    Acted, BranchId, CommitId, ConflictKind, Error, Home, HomeConfig, RamDisk, RamMedia, Run,
+    Session, MAIN,
 };
 use worth_value::GraphBreach;
 
@@ -174,7 +174,8 @@ pub fn found(session: &Session<Slate>, term: &str) -> Vec<EntityId> {
 #[test]
 fn a_scope_move_transfers_composite_claims_and_indexes_at_both_cluster_distances() {
     use super::fixture::{entrant, grant, VIEWER};
-    use worth_query_host::{GrantTarget, ScopeKey};
+    use worth_query_decl::ScopeKey;
+    use worth_query_host::GrantTarget;
     for scope in [
         ScopeKey::__from_raw_storage(3),
         ScopeKey::__from_raw_storage(u64::MAX - 64),

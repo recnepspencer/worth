@@ -10,10 +10,6 @@ pub struct Starts;
 pub struct Totals;
 
 #[derive(WorthProducer)]
-#[worth(producer="timetable.history", evaluation=history_dependent, output=u64, reads(Booking::{AREA, END}))]
-pub struct History;
-
-#[derive(WorthProducer)]
 #[worth(producer="timetable.count_earlier", subject = Booking, output=u64,
     rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::TRACK), probes_earlier(Windows))]
 pub struct CountEarlier;
@@ -30,7 +26,7 @@ worth_program! {
     reductions:[Totals],
     indexes:[Windows],
     actions:[Edit],
-    producers:[CountEarlier,AssignCount,History],
+    producers:[CountEarlier,AssignCount],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -84,26 +80,34 @@ fn emitted_totals_follow_replacements_and_hide_other_classes() -> Result<(), Err
                 Ok((track, first))
             })?
             .executed()?;
-        let total = s.pin()?.reduced::<Totals>(&Starts::of(track, (1,)))?;
+        let total = s
+            .pin()?
+            .reduced::<Totals>(&worth_query_decl::GroupRef::<Starts>::new(track, (1,)))?;
         assert_eq!(pair(total), (n, 4 + 5 * i128::from(n - 1)));
         s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(first, Booking::END, 9))?
             .executed()?;
-        let total = s.pin()?.reduced::<Totals>(&Starts::of(track, (1,)))?;
+        let total = s
+            .pin()?
+            .reduced::<Totals>(&worth_query_decl::GroupRef::<Starts>::new(track, (1,)))?;
         assert_eq!(pair(total), (n, 9 + 5 * i128::from(n - 1)));
         home.checkpoint()?;
         drop(s);
         drop(home);
         let home = open(&disk)?;
         let s = home.session(who)?;
-        let recovered = s.pin()?.reduced::<Totals>(&Starts::of(track, (1,)))?;
+        let recovered = s
+            .pin()?
+            .reduced::<Totals>(&worth_query_decl::GroupRef::<Starts>::new(track, (1,)))?;
         assert_eq!(pair(recovered), pair(total));
         let hidden = home
             .session(outsider)?
             .pin()?
-            .reduced::<Totals>(&Starts::of(track, (1,)));
+            .reduced::<Totals>(&worth_query_decl::GroupRef::<Starts>::new(track, (1,)));
         s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(first))?
             .executed()?;
-        let remaining = s.pin()?.reduced::<Totals>(&Starts::of(track, (1,)))?;
+        let remaining = s
+            .pin()?
+            .reduced::<Totals>(&worth_query_decl::GroupRef::<Starts>::new(track, (1,)))?;
         assert_eq!(pair(remaining), (n - 1, 5 * i128::from(n - 1)));
         drop(s);
         drop(home);
@@ -111,7 +115,7 @@ fn emitted_totals_follow_replacements_and_hide_other_classes() -> Result<(), Err
         let after = home
             .session(who)?
             .pin()?
-            .reduced::<Totals>(&Starts::of(track, (1,)))?;
+            .reduced::<Totals>(&worth_query_decl::GroupRef::<Starts>::new(track, (1,)))?;
         assert_eq!(pair(after), pair(remaining));
         assert_eq!(hidden?, worth_query_decl::Reduced::Undisclosed);
         Ok(())

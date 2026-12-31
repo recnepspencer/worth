@@ -6,7 +6,8 @@
 //! again under the writer lock, though it acts as the home itself.
 
 use worth_authz::Error as Refusal;
-use worth_query_host::{Error, PrincipalStatus, Value};
+use worth_query_decl::Value;
+use worth_query_host::{Error, PrincipalStatus};
 
 use super::fixture::Unit;
 use super::standing_races::{chain, landed, lapsing, refusal, unit, LENT, TTL};

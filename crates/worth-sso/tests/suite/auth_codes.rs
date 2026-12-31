@@ -3,7 +3,7 @@
 //! session its first exchange began.
 use super::fixture::*;
 use std::time::Duration;
-use worth_query_host::PurposeId;
+use worth_query_decl::PurposeId;
 use worth_sso::*;
 
 const CLERK: u8 = 1;

@@ -5,10 +5,9 @@ use super::super::fixture::{clock, grant, text, HOME};
 use super::pocket_totals::allocation;
 use super::program::*;
 use crate::suite::bank_world::program::Pockets;
-use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy};
+use worth_query_decl::{worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy};
 use worth_query_host::{
-    Ability, Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run,
-    Session, MAIN,
+    Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 worth_program! {
@@ -29,7 +28,7 @@ worth_program! {
 fn session(
     home: &Home<Bank>,
     name: &str,
-    scopes: &[worth_query_host::ScopeKey],
+    scopes: &[worth_query_decl::ScopeKey],
     rights: &[Ability],
 ) -> Session<Bank> {
     let who = home
@@ -73,7 +72,7 @@ struct Pocket {
     right: EntityRef<Allocation>,
 }
 
-fn pocket(teller: &Session<Bank>, scope: worth_query_host::ScopeKey, cents: i64) -> Pocket {
+fn pocket(teller: &Session<Bank>, scope: worth_query_decl::ScopeKey, cents: i64) -> Pocket {
     teller
         .act::<Teller, _>(Run::Fresh, teller.principal(), None, |w| {
             w.in_scope(HUB);
@@ -127,7 +126,7 @@ fn total(teller: &Session<Bank>, p: &Pocket) -> i128 {
     sum(teller
         .pin()
         .unwrap()
-        .reduced::<ByPocket>(&Pockets::of(p.owner, (7,)))
+        .reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(p.owner, (7,)))
         .unwrap())
 }
 
@@ -265,7 +264,8 @@ fn cold_reopen_preserves_only_the_lawful_keyed_hold() {
         path::Path,
         process::{self, Command},
     };
-    use worth_query_host::{DirectoryMode, EntityId, RunKey};
+    use worth_query_decl::EntityId;
+    use worth_query_host::{DirectoryMode, RunKey};
     const WRITER: &str = "WORTH_POCKET_FLOOR_WRITER";
     let open = |path: &Path, mode| {
         let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
@@ -317,7 +317,9 @@ fn cold_reopen_preserves_only_the_lawful_keyed_hold() {
         let pin = teller.pin().unwrap();
         let owner = pin.row(hold).unwrap().account;
         assert_eq!(
-            sum(pin.reduced::<ByPocket>(&Pockets::of(owner, (7,))).unwrap()),
+            sum(pin
+                .reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner, (7,)))
+                .unwrap()),
             40
         );
         assert!(matches!(

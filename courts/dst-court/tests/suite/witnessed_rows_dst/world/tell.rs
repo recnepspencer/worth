@@ -2,8 +2,8 @@
 //! home.
 use std::collections::BTreeMap;
 
-use worth_query_decl::{Disclosed, IndexProbe, SettledRef, SpatialBox};
-use worth_query_host::{EntityId, Gap, PinnedSnapshot};
+use worth_query_decl::{Disclosed, EntityId, IndexProbe, SettledRef, SpatialBox};
+use worth_query_host::{Gap, PinnedSnapshot};
 
 use super::World;
 use crate::suite::witnessed_rows_dst::program::{Areas, Close, FindClose, Placed, Works};

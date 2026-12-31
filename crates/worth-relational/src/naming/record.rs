@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{usize_to_u64, EntityId, SchemaAspectId, ScopeKey};
-use worth_value::{InlineBytes, PersistentNameId, Value};
+use worth_value::{PersistentNameId, RawBytes, Value};
 
 use super::name::{Discriminator, Grammar, NameHolder, RelationEdge};
 use crate::rows::{cell, key_entities, RowKey, Scope, StoredCell, SystemCluster};
@@ -93,7 +93,7 @@ impl NameState {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct SplitOrigin {
     pub(crate) output: SchemaAspectId,
-    pub(crate) parent: InlineBytes,
+    pub(crate) parent: RawBytes,
 }
 
 /// The key that selected each parent at mint. A later plan can restate
@@ -101,7 +101,7 @@ pub(crate) struct SplitOrigin {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct MergeOrigin {
     pub(crate) output: SchemaAspectId,
-    pub(crate) parents: BTreeMap<PersistentNameId, InlineBytes>,
+    pub(crate) parents: BTreeMap<PersistentNameId, RawBytes>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -208,7 +208,7 @@ impl Record {
         }
         out.extend([
             Value::UInt(u64::from(self.scheme)),
-            Value::Bytes(InlineBytes::from_array(&self.occurrence)),
+            Value::Bytes(RawBytes::from_array(&self.occurrence)),
         ]);
         match &self.discriminator {
             Discriminator::Finite(word) => out.push(Value::UInt(*word)),

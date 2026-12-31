@@ -4,8 +4,8 @@
 //! memberships, cycles included; and the grants those groups hold. Each
 //! read follows the latest grant, revocation and membership at once.
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, PrincipalId, Run, MAIN};
+use worth_query_decl::{EntityId, EntityRef};
+use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, Run, MAIN};
 
 use super::fixture::{
     grant, part, principal, ram_home, Cad, Edit, Part, EDITED_ELSEWHERE, EDITOR, SCOPE, VIEWER,
@@ -13,7 +13,7 @@ use super::fixture::{
 
 /// The grants `list_grants` shows `who` holding on `targets`, in the order
 /// `grants_held_by` promises.
-fn listed(home: &Home<Cad>, who: PrincipalId, targets: &[GrantTarget]) -> Vec<Grant> {
+fn listed(home: &Home<Cad>, who: EntityId, targets: &[GrantTarget]) -> Vec<Grant> {
     let mut held = home
         .govern_read(|tx| {
             let mut held = Vec::new();
@@ -33,7 +33,7 @@ fn listed(home: &Home<Cad>, who: PrincipalId, targets: &[GrantTarget]) -> Vec<Gr
 
 /// A home where ada placed one part with her editor grants, then forked
 /// main; bo holds grants of his own on the same targets.
-fn placed() -> (Home<Cad>, PrincipalId, EntityRef<Part>, GrantTarget) {
+fn placed() -> (Home<Cad>, EntityId, EntityRef<Part>, GrantTarget) {
     let home = ram_home();
     let ada = principal(&home, "ada", EDITOR);
     let bo = principal(&home, "bo", VIEWER);

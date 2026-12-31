@@ -11,11 +11,10 @@ use worth_jobs::{
 };
 use worth_query_decl::{
     BlobField, EntityRef, EvidenceRef, FamilyAnswer, InlineBytes, PartLayout, ProducerRefusal,
-    WorthBinaryValue, WorthProducer, WorthQuery, WorthSchema,
+    PurposeId, WorthBinaryValue, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    AnswerRejection, Confined, PurposeId, ReclaimLimits, Run, Session, Standing, UploadedParts,
-    Work,
+    AnswerRejection, Confined, ReclaimLimits, Run, Session, Standing, UploadedParts, Work,
 };
 
 pub(super) type Body = InlineBytes<4194304>;
@@ -499,8 +498,9 @@ fn rejecting_an_intake_releases_blobs_only_after_the_last_read_pin() -> Test {
 
 #[test]
 fn remote_completion_binds_handles_and_revocation_hides_the_family_before_io() -> Test {
-    use worth_query_host::{Ability, GrantTarget};
-    use worth_value::{encode_column, InlineBytes};
+    use worth_query_decl::Ability;
+    use worth_query_host::GrantTarget;
+    use worth_value::{encode_column, RawBytes};
     let s = Staging::new()?;
     let signed = lease(&s, &[1, 2])?;
     let jobs = &s.w.jobs;
@@ -512,8 +512,8 @@ fn remote_completion_binds_handles_and_revocation_hides_the_family_before_io() -
     ));
     let routes = jobs.completions().family::<Solve>()?;
     let body = worth_jobs::JobCompletion {
-        lease: InlineBytes::try_new(signed.as_bytes().to_vec())?,
-        output: InlineBytes::try_new(Parts::<Field>::new(vec![pack]).encode(&true)?)?,
+        lease: RawBytes::try_new(signed.as_bytes().to_vec())?,
+        output: RawBytes::try_new(Parts::<Field>::new(vec![pack]).encode(&true)?)?,
     };
     let bytes = encode_column(&body)?;
     assert!(routes.complete(bytes.as_bytes())?.stamp.is_some());

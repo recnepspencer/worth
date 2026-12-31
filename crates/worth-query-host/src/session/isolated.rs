@@ -1,9 +1,11 @@
 //! The read-only front door for immutable checkpoints.
 use crate::{
-    Ability, BranchId, BranchIntent, CommitId, CommitLogPage, CommitRecord, Divergence, Error,
-    GrantTarget, IsolatedHome, MergeReview, PinnedSnapshot, PrincipalId, Unknown, MAIN,
+    BranchId, BranchIntent, CommitId, CommitLogPage, CommitRecord, Divergence, Error, GrantTarget,
+    IsolatedHome, MergeReview, PinnedSnapshot, Unknown, MAIN,
 };
-use worth_query_decl::{Declares, Entity, EntityRef, Record, WorthEntity, WorthRecord};
+use worth_query_decl::{
+    Ability, Declares, Entity, EntityId, EntityRef, Record, WorthEntity, WorthRecord,
+};
 use worth_relational::Reader;
 use worth_value::Value;
 
@@ -32,15 +34,16 @@ impl<P> IsolatedHome<P> {
     ///
     /// Closing consumes the isolated handle.
     /// ```compile_fail,E0382
-    /// use worth_query_host::{Ability, GrantTarget, IsolatedHome, PrincipalId, MAIN};
-    /// fn closed<P: worth_query_decl::WorthProgram>(home: IsolatedHome<P>, who: PrincipalId) {
+    /// use worth_query_decl::{Ability, EntityId};
+    /// use worth_query_host::{GrantTarget, IsolatedHome, MAIN};
+    /// fn closed<P: worth_query_decl::WorthProgram>(home: IsolatedHome<P>, who: EntityId) {
     ///     home.close().unwrap();
     ///     let _ = home.can(who, MAIN, Ability::Enter, GrantTarget::Branch(MAIN));
     /// }
     /// ```
     pub fn can(
         &self,
-        principal: PrincipalId,
+        principal: EntityId,
         branch: BranchId,
         ability: Ability,
         target: GrantTarget,
@@ -58,24 +61,24 @@ impl<P> IsolatedHome<P> {
     /// Named branches this principal may enter, in name order.
     pub fn list_branches(
         &self,
-        principal: PrincipalId,
+        principal: EntityId,
         prefix: &str,
     ) -> Result<Vec<(String, BranchId)>, Error> {
         self.home.session(principal)?.branches().list(prefix)
     }
 
     /// A hidden name answers exactly like a missing name.
-    pub fn lookup_branch(&self, principal: PrincipalId, name: &str) -> Result<BranchId, Error> {
+    pub fn lookup_branch(&self, principal: EntityId, name: &str) -> Result<BranchId, Error> {
         self.home.session(principal)?.branches().lookup(name)
     }
 
-    pub fn inspect(&self, principal: PrincipalId) -> Result<PinnedSnapshot<P>, Error> {
+    pub fn inspect(&self, principal: EntityId) -> Result<PinnedSnapshot<P>, Error> {
         self.inspect_branch(principal, MAIN)
     }
 
     pub fn inspect_branch(
         &self,
-        principal: PrincipalId,
+        principal: EntityId,
         branch: BranchId,
     ) -> Result<PinnedSnapshot<P>, Error> {
         PinnedSnapshot::head(&self.home.core, branch, Reader::new(principal)).map_err(concealed)
@@ -83,7 +86,7 @@ impl<P> IsolatedHome<P> {
 
     pub fn inspect_at(
         &self,
-        principal: PrincipalId,
+        principal: EntityId,
         branch: BranchId,
         commit: CommitId,
     ) -> Result<PinnedSnapshot<P>, Error> {
@@ -95,7 +98,7 @@ impl<P> IsolatedHome<P> {
     /// page's next cursor as `after`. No access to MAIN is needed.
     pub fn history(
         &self,
-        principal: PrincipalId,
+        principal: EntityId,
         branch: BranchId,
         after: Option<CommitId>,
         limit: usize,
@@ -114,7 +117,7 @@ impl<P> IsolatedHome<P> {
     /// Merge bases and ahead/behind counts, requiring entry on both branches.
     pub fn branch_divergence(
         &self,
-        principal: PrincipalId,
+        principal: EntityId,
         branch: BranchId,
         other: BranchId,
     ) -> Result<Divergence, Error> {
@@ -127,7 +130,7 @@ impl<P> IsolatedHome<P> {
     /// just as it does on resume.
     pub fn inspect_saved_review(
         &self,
-        principal: PrincipalId,
+        principal: EntityId,
         target: BranchId,
         source: BranchId,
         intent: &BranchIntent,
@@ -148,7 +151,7 @@ impl<P> IsolatedHome<P> {
     /// Shared Home rows use the same branch disclosure as a MAIN session.
     pub fn inspect_home_row<E: WorthEntity>(
         &self,
-        principal: PrincipalId,
+        principal: EntityId,
         id: EntityRef<E>,
     ) -> Result<crate::DisclosedEntity<E>, Error>
     where
@@ -161,7 +164,7 @@ impl<P> IsolatedHome<P> {
     /// session.
     pub fn inspect_record<R: WorthRecord>(
         &self,
-        principal: PrincipalId,
+        principal: EntityId,
         key: &[Value],
     ) -> Result<Option<crate::DisclosedEntity<R>>, Error>
     where
@@ -174,7 +177,7 @@ impl<P> IsolatedHome<P> {
     /// point, with every later spend the restore applied.
     pub fn inspect_nonce_spent(
         &self,
-        principal: PrincipalId,
+        principal: EntityId,
         space: &str,
         digest: &[u8],
     ) -> Result<bool, Error> {

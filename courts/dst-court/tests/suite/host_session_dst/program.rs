@@ -10,12 +10,12 @@
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, SecretField,
-    WorthAction, WorthBranch, WorthProducer, WorthQuery, WorthRelation, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Rights,
+    ScopeKey, SecretField, WorthAction, WorthBranch, WorthProducer, WorthQuery, WorthRelation,
+    WorthSchema,
 };
 use worth_query_host::{
-    Ability, EffectIntent, EffectPayload, Home, HomeBuilder, HomeConfig, HomeId, InlineBytes,
-    ManualClock, Rights, ScopeKey,
+    EffectIntent, EffectPayload, Home, HomeBuilder, HomeConfig, HomeId, ManualClock, RawBytes,
 };
 
 #[derive(WorthSchema)]
@@ -123,7 +123,7 @@ pub fn weight(size: i64, cost: i64) -> i64 {
 }
 
 pub fn intent(operation: u64) -> EffectIntent {
-    let bytes = InlineBytes::try_new(b"notify".to_vec()).expect("inline bytes");
+    let bytes = RawBytes::try_new(b"notify".to_vec()).expect("inline bytes");
     EffectIntent {
         destination: 9,
         operation,

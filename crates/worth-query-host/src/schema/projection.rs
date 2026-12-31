@@ -13,7 +13,7 @@ use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, ProducerDefect, ProducerLabel,
     ProducerStop, SchemaBuilder,
 };
-use worth_value::{encode_column, InlineBytes, Value};
+use worth_value::{encode_column, RawBytes, Value};
 
 use super::entity::FieldSlot;
 use super::formula::value;
@@ -182,7 +182,7 @@ fn digest(
         };
         hash = hash.framed(encode_column(value).map_err(codec)?.as_bytes());
     }
-    let digest = InlineBytes::from_array(&hash.finish());
+    let digest = RawBytes::from_array(&hash.finish());
     Ok(Some(vec![Value::Bytes(digest)]))
 }
 
@@ -195,5 +195,5 @@ pub(crate) fn ordered_value(parts: &[Value]) -> Option<Value> {
     for part in parts {
         bytes.extend(part.ordered_key()?);
     }
-    InlineBytes::try_new(bytes).ok().map(Value::Bytes)
+    RawBytes::try_new(bytes).ok().map(Value::Bytes)
 }

@@ -1,13 +1,11 @@
 //! A scan and separate point reads must agree even when two suppliers
 //! share a region and only one path denies access to sensitive fields.
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, EntityRef, Follow, FollowPath, RebacPolicy,
-    Scope, ScopeRows, Violation, WorthAction, WorthInvariant, WorthQuery, WorthRelation,
-    WorthSchema,
+    worth_program, Ability, BranchAuthorization, ChangedKey, Disclosed, EntityRef, Follow,
+    FollowPath, RebacPolicy, Rights, Scope, ScopeRows, Violation, WorthAction, WorthInvariant,
+    WorthQuery, WorthRelation, WorthSchema,
 };
-use worth_query_host::{
-    Ability, Acted, Disclosed, Error, Grant, GrantTarget, Home, RamDisk, RamMedia, Rights, Run,
-};
+use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, RamDisk, RamMedia, Run};
 
 use super::fixture::{config, entrant, grant, principal, EDITOR};
 

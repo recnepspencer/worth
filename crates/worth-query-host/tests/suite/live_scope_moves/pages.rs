@@ -2,7 +2,8 @@
 
 use std::sync::Arc;
 
-use worth_query_host::{GrantTarget, Pace, QueryPlan, ScopeKey, MAIN};
+use worth_query_decl::ScopeKey;
+use worth_query_host::{GrantTarget, Pace, QueryPlan, MAIN};
 
 use super::super::fixture::{grant, Held, Seen, VIEWER};
 use super::views::{changes, relayed, Source};

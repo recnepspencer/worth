@@ -7,9 +7,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use worth_query_host::{
-    Ability, Error, Grant, GrantTarget, Home, RamDisk, RamMedia, Session, Timestamp, MAIN,
-};
+use worth_query_decl::{Ability, Timestamp};
+use worth_query_host::{Error, Grant, GrantTarget, Home, RamDisk, RamMedia, Session, MAIN};
 
 use super::bookmark_races::{race_clock, RaceClock};
 use super::fixture::{config_at, grant, open_on, principal, rights_on, Cad, EDITOR, SCOPE};

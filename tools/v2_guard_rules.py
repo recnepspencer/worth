@@ -38,8 +38,8 @@ CORE: dict[str, frozenset[str]] = {
         "worth-id", "worth-value", "worth-query-decl", "worth-relational", "worth-home", "worth-signal",
         "worth-store", "worth-exec", "worth-authz", "worth-merge"}),
     "worth-http": frozenset({"worth-query-decl", "worth-query-host"}),
-    "worth-net": frozenset({"worth-http", "worth-query-host"}),
-    "worth-devtools": frozenset({"worth-query-host", "worth-store"}),
+    "worth-net": frozenset({"worth-query-decl", "worth-http", "worth-query-host"}),
+    "worth-devtools": frozenset({"worth-query-decl", "worth-query-host", "worth-store"}),
     "worth-sso": frozenset({
         "worth-value", "worth-query-decl", "worth-query-host", "worth-http", "worth-net"}),
     "worth-jobs": frozenset({

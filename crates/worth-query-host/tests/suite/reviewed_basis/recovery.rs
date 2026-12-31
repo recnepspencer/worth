@@ -5,9 +5,9 @@ use super::super::fixture::{
     Invoice, EDITOR, HOME,
 };
 use crate::suite::fixture::cad;
+use worth_query_decl::PurposeId;
 use worth_query_host::{
-    Acted, CursorKey, Error, FsMedia, Home, HomeConfig, HomeId, PurposeId, RamDisk, RamMedia,
-    RunKey,
+    Acted, CursorKey, Error, FsMedia, Home, HomeConfig, HomeId, RamDisk, RamMedia, RunKey,
 };
 
 #[test]
@@ -139,9 +139,8 @@ fn a_reviewed_publication_survives_checkpoint_inspection_and_isolated_restore() 
         directory_open::in_directory,
         fixture::{entrant, VIEWER},
     };
-    use worth_query_host::{
-        BackupArchive, BackupRequest, DirectoryMode, Disclosed, RecoveryLimits,
-    };
+    use worth_query_decl::Disclosed;
+    use worth_query_host::{BackupArchive, BackupRequest, DirectoryMode, RecoveryLimits};
     in_directory("reviewed-publication", |path| {
         let (home, editor) = editor_home();
         let viewer = principal(&home, "viewer", VIEWER);

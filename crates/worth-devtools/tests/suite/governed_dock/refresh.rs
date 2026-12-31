@@ -1,8 +1,7 @@
 use super::{counted_dock, disclosed, insert_in, owner, ram_home, row_view, task, Desk, PUBLIC};
 use std::sync::{atomic::Ordering, Arc, Mutex};
-use worth_query_host::{
-    Ability, CursorKey, Grant, GrantTarget, Home, HomeConfig, ManualClock, Rights, Timestamp, MAIN,
-};
+use worth_query_decl::{Ability, Rights, Timestamp};
+use worth_query_host::{CursorKey, Grant, GrantTarget, Home, HomeConfig, ManualClock, MAIN};
 use worth_store::{
     AchievedDurability, Error, Media, MediaCounterObserver, RamDisk, RamMedia, SyncStrength,
     WriterLease,

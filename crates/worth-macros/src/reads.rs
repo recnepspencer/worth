@@ -25,6 +25,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
 #[derive(Default)]
 pub(crate) struct Permissions {
     pub(crate) settled: bool,
+    witnessed: bool,
     fields: Vec<TokenStream>,
     presence: std::collections::BTreeSet<String>,
     earlier_presence: std::collections::BTreeSet<String>,
@@ -69,6 +70,12 @@ impl Permissions {
     pub(crate) fn permission(&mut self, slot: TokenStream) {
         self.slots.push(quote!(::worth_query_decl::ReadSlot<#slot>));
     }
+    pub(crate) fn witnessed() -> Self {
+        Self {
+            witnessed: true,
+            ..Self::default()
+        }
+    }
     pub(crate) fn field(&mut self, field: &syn::Path, kind: u8) {
         let mut row = field.clone();
         row.segments.pop();
@@ -80,7 +87,7 @@ impl Permissions {
         }
         if kind == 0 {
             self.fields.push(quote!(#field.id()));
-            if self.presence.insert(quote!(#row).to_string()) {
+            if !self.witnessed && self.presence.insert(quote!(#row).to_string()) {
                 self.permission(quote!(#row,19));
             }
         }
@@ -167,7 +174,7 @@ impl Permissions {
                 let d = quote!(::worth_query_decl);
                 let r = quote!(<#t as #d::WorthRelation>::RELATION);
                 let i = quote!(<#t as #d::WorthIndex>::INDEX);
-                let output = quote!(<#t as #d::WorthProducer>::NAME, <<<#t as #d::SettledProducer>::Subject as #d::WorthSubject>::Input as #d::WorthRow>::ROW_NAME);
+                let output = quote!(#d::ProducerRef::of::<#t>(), <<<#t as #d::SettledProducer>::Subject as #d::WorthSubject>::Input as #d::WorthRow>::ROW_NAME);
                 let read = match kind {
                     2 => quote!(Outgoing(&#r)),
                     3 => quote!(Incoming(&#r)),

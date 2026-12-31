@@ -2,7 +2,8 @@
 //! under. Who else previewed, and what a hidden row held, shows in neither
 //! the answer nor whether a producer ran.
 
-use worth_query_host::{EntityId, Grant, GrantTarget, Rights};
+use worth_query_decl::{EntityId, Rights};
+use worth_query_host::{Grant, GrantTarget};
 
 use super::super::fixture::grant;
 use super::*;

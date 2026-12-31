@@ -2,7 +2,7 @@
 //! assignment of a strict record and its coverage.
 use super::*;
 use crate::suite::{effect_ledger, fixture::on};
-use worth_home::{DeleteNote, ForkNote, HomeRecord};
+use worth_home::{DeleteNote, ForkNote};
 use worth_relational::{DriverOutcome, DurabilityPolicy, EffectState};
 
 fn setup() -> (Home, Arc<GatedMedia>, Arc<Gate>) {
@@ -180,17 +180,7 @@ fn a_fused_store_rejects_the_batch_without_assigning_a_position() {
 
 #[test]
 fn up_to_date_merge_executes_governance_commit_writes() {
-    struct Marker(u64);
-    impl worth_home::HomeRecord for Marker {
-        const SPACE: &'static str = "worth.record.up-to-date-marker";
-        fn decode(_: &[u8], fields: &[Value]) -> Result<Self, Error> {
-            match fields {
-                [Value::UInt(v)] => Ok(Self(*v)),
-                _ => Err(Error::Corrupt("marker")),
-            }
-        }
-    }
-
+    const SPACE: &str = "worth.record.up-to-date-marker";
     let (home, _, _) = setup();
     let actor = principal(1);
     let mut tx = home.begin(MAIN, None).unwrap();
@@ -213,7 +203,7 @@ fn up_to_date_merge_executes_governance_commit_writes() {
     let side = home
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
-    let write = worth_home::keyed_record_write(Marker::SPACE.to_owned(), b"k".to_vec(), |_, _| {
+    let write = worth_home::keyed_record_write(SPACE.to_owned(), b"k".to_vec(), |_, _| {
         Ok(Some(vec![Value::UInt(77)]))
     });
     let opts = worth_home::MergeOptions {
@@ -227,9 +217,10 @@ fn up_to_date_merge_executes_governance_commit_writes() {
     let found = home
         .home_records()
         .unwrap()
-        .scan_prefix::<Marker>(b"", None, 8)
+        .scan_space(SPACE, b"", None, 8)
         .unwrap()
-        .items;
+        .0;
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].1 .0, 77);
+    assert_eq!(found[0].0.as_bytes(), b"k");
+    assert_eq!(found[0].1, [Value::UInt(77)]);
 }

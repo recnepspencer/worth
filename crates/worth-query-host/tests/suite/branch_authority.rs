@@ -7,7 +7,8 @@
 //! the branch; compute checkpoints belong to one principal's view; and a
 //! home that began closing admits no further mutation.
 
-use worth_query_host::{Ability, Acted, BranchProtection, Error, GrantTarget, Run, Session, MAIN};
+use worth_query_decl::{Ability, BranchProtection};
+use worth_query_host::{Acted, Error, GrantTarget, Run, Session, MAIN};
 
 use super::fixture::{
     editor_home, entrant, grant, part, principal, Cad, Costly, Edit, Part, PartsAtX, EDITOR, SCOPE,

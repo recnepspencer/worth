@@ -8,17 +8,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_jobs::{
-    dispatch, AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobOptions, JobRun,
+    AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobOptions, JobRun,
     SignedJobLease, StagingPolicy, WorthJob,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, EvidenceRef, RebacPolicy, WorthAction,
-    WorthProducer, WorthQuery, WorthSchema,
+    worth_program, Ability, BranchAuthorization, BranchProtection, EntityId, EntityRef,
+    EvidenceRef, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthProducer,
+    WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Ability, BranchId, BranchProtection, Confined, CursorKey, EntityId, Grant, GrantTarget, Home,
-    HomeBuilder, HomeConfig, HomeId, HomeWorker, KmsScope, LocalKmsProvider, ManualClock,
-    PurposeId, RamDisk, RamMedia, Rights, Run, ScopeKey, Standing, Timestamp, MAIN,
+    BranchId, Confined, CursorKey, Grant, GrantTarget, Home, HomeBuilder, HomeConfig, HomeId,
+    HomeWorker, KmsScope, LocalKmsProvider, ManualClock, RamDisk, RamMedia, Run, Standing, MAIN,
 };
 use worth_sso::HybridSigningKey;
 use worth_value::{Clock, MasterKey, SecretBinding, SecretEnvelope};
@@ -170,8 +170,10 @@ impl World {
         let acted = session.try_act::<Request, _, Error>(Run::Fresh, quote.id(), None, |d| {
             let asked = d.ask::<Rendering>(quote)?;
             match kind {
-                Kind::Staged => dispatch::<Staged>(d, &asked, options),
-                Kind::Workload | Kind::Delegated => dispatch::<Render>(d, &asked, options),
+                Kind::Staged => self.live().jobs.dispatch::<Staged>(d, &asked, options),
+                Kind::Workload | Kind::Delegated => {
+                    self.live().jobs.dispatch::<Render>(d, &asked, options)
+                }
             }
         });
         let id = acted.expect("a dispatch").executed().expect("committed").0;

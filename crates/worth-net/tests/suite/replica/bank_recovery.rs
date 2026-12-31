@@ -6,7 +6,8 @@ use std::{
     path::Path,
     process::{ChildStderr, ChildStdin, Command, Stdio},
 };
-use worth_query_host::{Ability, DirectoryMode, GrantTarget, Run, MAIN};
+use worth_query_decl::Ability;
+use worth_query_host::{DirectoryMode, GrantTarget, Run, MAIN};
 use worth_query_host::{Error, KeyProvider, LocalKmsProvider, ManualClock};
 
 pub(super) fn changes(w: &World) -> Test {

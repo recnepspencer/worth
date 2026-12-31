@@ -4,23 +4,23 @@
 use worth_authz::DisclosedField;
 use worth_id::{EntityId, Stamp};
 use worth_query_decl::{
-    decode_atomic, AllOpen, CheckVerdict, Declares, Entity, EntityRef, Index, Naming, Producer,
-    Query, Record, SplitsWith, WorthAspect, WorthCheck, WorthEntity, WorthIndex,
+    decode_atomic, AllOpen, CheckVerdict, Declares, Entity, EntityRef, Index, IndexProbe, Naming,
+    Producer, Query, Record, SplitsWith, WorthAspect, WorthCheck, WorthEntity, WorthIndex,
     WorthNameDiscriminator, WorthNameRole, WorthProducer, WorthQuery,
 };
 use worth_relational::{EntityName, NameSelection, ResolvedName};
 
 use super::PinnedSnapshot;
-use crate::disclose::{self, disclose_rows, record_slots, DisclosedEntity, IndexProbe};
+use crate::disclose::{self, disclose_rows, record_slots, DisclosedEntity};
 use crate::query::{self, Cursor, QueryCall, QueryPage, Ranked, Window};
-use crate::{Error, LeaseState, PrincipalId, Stop};
+use crate::{Error, LeaseState, Stop};
 
 impl<P> PinnedSnapshot<P> {
     /// The current Home lease of a subject visible at MAIN's head.
     /// The reader must still be able to enter both the pinned branch
     /// and MAIN. A branch pin never rewinds Home state.
     #[inline]
-    pub fn lease(&self, subject: PrincipalId) -> Result<Option<LeaseState>, Error> {
+    pub fn lease(&self, subject: EntityId) -> Result<Option<LeaseState>, Error> {
         self.inner.read_across_main(|view| Ok(view.lease(subject)?))
     }
 
@@ -345,14 +345,21 @@ impl crate::read::PinnedCore {
                 if !view.exists(id)? {
                     return Err(Error::NotFound(id));
                 }
-                let table = *pinned
-                    .core
-                    .lowered
-                    .groups
-                    .get(subject_type)
-                    .ok_or(Error::unsupported(W::NAME, "unregistered group subject"))?;
-                if pinned.core.lowered.produced(W::NAME)?.0 != table {
-                    return Err(Error::unsupported(W::NAME, "different group subject"));
+                let table =
+                    *pinned
+                        .core
+                        .lowered
+                        .groups
+                        .get(subject_type)
+                        .ok_or(Error::unsupported(
+                            W::PRODUCER.name(),
+                            "unregistered group subject",
+                        ))?;
+                if pinned.core.lowered.produced(W::PRODUCER.name())?.0 != table {
+                    return Err(Error::unsupported(
+                        W::PRODUCER.name(),
+                        "different group subject",
+                    ));
                 }
                 let Some(subject) = view.group_subject(table, id, key.clone())? else {
                     return Ok(None);
@@ -362,7 +369,7 @@ impl crate::read::PinnedCore {
                 id
             };
             observe(subject);
-            read_output(pinned, view, subject, W::NAME)?
+            read_output(pinned, view, subject, W::PRODUCER.name())?
                 .map(|v| decode_atomic(&v).map_err(Error::from))
                 .transpose()
         })

@@ -12,4 +12,3 @@ pub(crate) use entity::{
 };
 pub(crate) use probe::{candidates, probe};
 pub use revision::FieldRevision;
-pub use worth_query_decl::IndexProbe;

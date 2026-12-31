@@ -98,7 +98,8 @@ fn later_sibling_survives_reopen() {
 }
 
 use super::fixture::{SCOPE, VIEWER};
-use worth_query_host::{BranchProtection, Error, GrantTarget, MAIN};
+use worth_query_decl::BranchProtection;
+use worth_query_host::{Error, GrantTarget, MAIN};
 use RevertSide::{KeepCurrent, RestoreBefore};
 
 #[test]
@@ -274,7 +275,8 @@ mod sequence;
 fn stale_and_revoked_expiring_write_and_wrong_purpose() {
     use super::fixture::{clock, config_at, grant};
     use std::time::Duration;
-    use worth_query_host::{Grant, PurposeId, Rights, Timestamp};
+    use worth_query_decl::{PurposeId, Rights, Timestamp};
+    use worth_query_host::Grant;
     let time = clock();
     let home = open_on(RamMedia::new(&RamDisk::new()), config_at(time.clone()));
     let s = home.session(principal(&home, "owner", OWNER)).unwrap();

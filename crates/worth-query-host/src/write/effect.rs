@@ -79,7 +79,7 @@ impl<P: worth_query_decl::WorthProgram> crate::home::GovernanceTx<'_, P> {
     /// Defines or redefines schedule `name` for action `S` bound to `actor`.
     pub fn schedule_as<S: WorthAction<Basis = worth_query_decl::Latest>>(
         &mut self,
-        actor: crate::PrincipalId,
+        actor: worth_query_decl::EntityId,
         name: &[u8],
         temporal: Temporal,
     ) -> Result<EntityId, Error>

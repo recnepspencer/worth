@@ -1,5 +1,5 @@
-use worth_query_decl::{Declares, Index, WorthIndex, WorthSettledRow};
-use worth_query_host::{IndexProbe, PinnedSnapshot};
+use worth_query_decl::{Declares, Index, WorthIndex, WorthSettledRow, IndexProbe};
+use worth_query_host::PinnedSnapshot;
 
 fn without_coverage<P, I>(pin: &PinnedSnapshot<P>, probe: &IndexProbe)
 where

@@ -45,7 +45,7 @@ const COMPILE_FAIL_CASES: [CompileFailCase; 11] = [
             "field _ of `valid::Page` is derived",
             "`Packed<JobAnswered>: Unpacked` is not satisfied",
             "action `valid::Ask` does not declare that it writes `valid::Page`",
-            "tuple struct which contains private fields",
+            "cannot find function, tuple struct or tuple variant `JobAnswered`",
             "ByJob<JobAnswered>>: Unpacked` is not satisfied",
         ],
     },

@@ -4,15 +4,13 @@ mod read;
 mod source;
 use super::{backup, Core, Home};
 use crate::schema::Lowered;
-use crate::{
-    Ability, Error, GrantTarget, HomeId, PrincipalId, ReplicaPoint, ReplicaStatus, ScopeKey, MAIN,
-};
+use crate::{Error, GrantTarget, HomeId, ReplicaPoint, ReplicaStatus, MAIN};
 pub use read::ReplicaConnection;
 pub(crate) use source::Routes;
 use std::{marker::PhantomData, sync::Arc};
 use worth_home::Replica;
 use worth_id::{derive, Domain};
-use worth_query_decl::{ProgramDecl, WorthProgram};
+use worth_query_decl::{Ability, EntityId, ProgramDecl, ScopeKey, WorthProgram};
 use worth_relational::Reader;
 use worth_store::{ReplicaBinding, ReplicaResume, ReplicaTransfer, StoreSource};
 
@@ -148,7 +146,7 @@ impl ReplicaSite {
             &[connection.as_slice(), &[direction]].concat(),
         )
     }
-    fn authorize(&self, core: &Core, principal: PrincipalId) -> Result<(), Error> {
+    fn authorize(&self, core: &Core, principal: EntityId) -> Result<(), Error> {
         core.require_open()?;
         if core.rel.principal_status(principal)? != crate::PrincipalStatus::Active {
             return Err(Error::from(worth_store::Error::ReplicaRole));
@@ -190,7 +188,7 @@ impl<P> ReplicaSource<'_, P> {
     pub fn channel(&self) -> Digest {
         self.binding.channel
     }
-    pub fn authorize(&self, principal: PrincipalId) -> Result<(), Error> {
+    pub fn authorize(&self, principal: EntityId) -> Result<(), Error> {
         self.site.authorize(&self.home.core, principal)
     }
     /// Evidence for `point` itself on a packet completing its offer, else for a prefix.

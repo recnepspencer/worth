@@ -1,8 +1,8 @@
 #[path = "../compile_fences/declared.rs"]
 mod declared;
 use declared::*;
-use worth_query_decl::{EntityRef, WorthProducer};
-use worth_query_host::{IndexProbe, ProducerReads};
+use worth_query_decl::{EntityRef, WorthProducer, IndexProbe};
+use worth_query_host::ProducerReads;
 
 #[derive(WorthProducer)]
 #[worth(producer = "tasks.settled", subject = Task, rank = Task::POSITION, owner = Task::BOARD,

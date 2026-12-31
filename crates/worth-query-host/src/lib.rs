@@ -14,8 +14,10 @@
 //! ```
 //! use std::sync::Arc;
 //! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthSchema};
-//! use worth_query_host::{Ability, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock};
-//! use worth_query_host::{RamDisk, RamMedia, Rights, Run, ScopeKey, Timestamp, MAIN};
+//! use worth_query_decl::Ability;
+//! use worth_query_host::{Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock};
+//! use worth_query_decl::{Rights, ScopeKey, Timestamp};
+//! use worth_query_host::{RamDisk, RamMedia, Run, MAIN};
 //! #[derive(WorthSchema)]
 //! #[worth(entity = "notes.note")]
 //! pub struct Note { pub title: BoundedString<64> }
@@ -98,7 +100,7 @@ pub use config::{CursorKey, ExecutionProfile, HomeConfig, QueryPolicy, ReplicaRo
 pub use diagnostics::{
     Diagnostics, LiveDispatch, TransactionEvent, TransactionFeed, TransactionKind,
 };
-pub use disclose::{DisclosedEntity, FieldRevision, IndexProbe};
+pub use disclose::{DisclosedEntity, FieldRevision};
 pub use effects::{HomeEffectLedger, HomeWorkerBuilder, WorthEffect};
 pub(crate) use error::Unknown;
 pub use error::{
@@ -110,13 +112,11 @@ pub use home::{
     audit_publications, inspect_audit, BackupArchive, Coverage, DisclosureFingerprint,
     ExpiredRecordRetirement, Governance, GovernanceTx, Home, HomeStorage, HomeTask, HomeTurn,
     HomeWork, HomeWorker, InspectionRevision, InstalledRelease, IsolatedHome, IssuedWork,
-    MemoRetirement, ObservedValue, PrincipalId, ProtectedBranch, ReadReplica, ReplicaConnection,
-    ReplicaSite, ReplicaSource, ReportConnection, ReportStatus, RestoreReport, RunningHomeWorker,
+    MemoRetirement, ObservedValue, ProtectedBranch, ReadReplica, ReplicaConnection, ReplicaSite,
+    ReplicaSource, ReportConnection, ReportStatus, RestoreReport, RunningHomeWorker,
     StandingBinding, StandingBindings, TimeSelection, VerifiedBase, VerifiedPrefix,
 };
-pub use worth_home::{
-    DeliveryPolicy, HomeRecord, MaintenancePolicy, RecordKey, RecordPage, SchedulePolicy,
-};
+pub use worth_home::{DeliveryPolicy, MaintenancePolicy, RecordKey, RecordPage, SchedulePolicy};
 pub use worth_relational::{
     job_access, job_admission, job_disclosure, job_identity, JobDecision, DEFAULT_RACE_RETRY_LIMIT,
 };
@@ -135,8 +135,8 @@ pub use live::{
 };
 pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats, SampleOrigin};
 pub use produce::{
-    Below, Departing, EarlierReads, Endpoint, NamePlan, PathStep, ProducerReads, ProducerStop,
-    Reached, RowSet, Slot, Target, Unproduced,
+    Below, Departing, EarlierReads, NamePlan, PathStep, ProducerReads, ProducerStop, Reached,
+    RowSet, Unproduced,
 };
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{
@@ -145,7 +145,7 @@ pub use read::{
     PinnedSnapshot, PreviewSnapshot, RetiredAnswer, ReviewedHead, SettledPage, SettledView, Shown,
     SnapshotRead, Standing, Walk, WalkRelation,
 };
-pub use schema::{PairStats, PathStats, UndecidedReason};
+pub use schema::{SettledWork, UndecidedReason};
 pub use session::{
     reveal_intent, ActionPlan, Approval, ChangeKind, CherryPickReview, CommitLogPage, CommitRecord,
     DelegatedGovernance, DerivedConflict, EdgeChange, FieldConflict, InspectedCherryPick,
@@ -154,20 +154,18 @@ pub use session::{
     Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo, SignedMergePlan,
     SignedMergePreparation, SignedMergeReceipt, SignedMergeStatus, StagedSignedMerge, TagChange,
 };
-pub use worth_query_decl::{
-    AnswerRef, BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel,
-};
+
 pub use write::{
     action_intent, Acted, Asked, Committed, Draft, EditStage, EditView, EffectField,
-    PreparedPreview, Run, RunKey, SecretSlot, StagedPreview, Supplying, Transition,
+    PlatformRecordGrant, PreparedPreview, Run, RunKey, SecretSlot, StagedPreview, Supplying,
+    Transition,
 };
 
 pub use worth_authz::{
-    plugin_forbidden_rights, Ability, ApprovalDiscard, ApprovalFreshness, ApprovalSubject,
-    AuthChallengePolicy, AuthenticatedEvent, BranchOperation, BranchProtection, DisclosedField,
-    DisclosedRow, FieldAccess, FreshAuthIssuer, FreshAuthProof, FreshAuthRequest,
-    FreshAuthenticator, Grant, GrantTarget, IntentDigest, PrincipalStatus, ProtectionRule,
-    PurposeId, RefOrigin, Rights, RuleId, MAX_DELEGATION_DEPTH,
+    plugin_forbidden_rights, ApprovalDiscard, ApprovalFreshness, ApprovalSubject,
+    AuthenticatedEvent, BranchOperation, DisclosedRow, FieldAccess, FreshAuthIssuer,
+    FreshAuthProof, FreshAuthRequest, FreshAuthenticator, Grant, GrantTarget, IntentDigest,
+    PrincipalStatus, ProtectionRule, MAX_DELEGATION_DEPTH,
 };
 pub use worth_exec::{
     CancellationSource, CancellationToken, ChargedBytes, Error as ExecError, ExecutionBudget,
@@ -188,12 +186,9 @@ pub use worth_home::{
     Receipt, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use worth_home::{CommitNotice, PostureChange, Reconciled, ReconciliationStatus};
-pub use worth_id::{
-    encode_hex, BranchId, BranchMergePair, CommitId, CommitSeq, Derivation, Domain, EntityId,
-    HomeId, RecoveryEpoch, ScopeKey, Stamp, TableId,
-};
+pub use worth_id::{encode_hex, BranchId, CommitId, Domain, HomeId, RecoveryEpoch, Stamp};
 pub use worth_merge::ApprovalDigest;
-pub use worth_query_decl::{Latest, ProgramDecl, Reviewed, WorthProgram};
+
 /// The most rows an invariant's followed path may enter before a commit
 /// is refused with `FollowBudget`.
 pub use worth_relational::MAX_FOLLOW_NODES;
@@ -203,11 +198,11 @@ pub use worth_relational::{
     LeaseState, ReadinessReason, StagedBlobId, StandingVerdict,
 };
 pub use worth_relational::{
-    Birth, BranchHead, ConflictKind, DerivedChoice, DurabilityPolicy, EdgeDirection, EntityName,
+    Birth, BranchHead, ConflictKind, DerivedChoice, DurabilityPolicy, EntityName,
     ExpectedSharingToken, Fence, FieldMerge, ForkGrantCeiling, HeadWire, HolderCensus,
-    MergeDecision, MergeLaw, MergePosture, NameInput, NameSelection, NamingBatch, OfEntity,
-    ResolvedName, Sharing, Side, SplitPosture, TraversalLimit, WalkLimit, AUDIT_DESTINATION,
-    HEAD_WIRE_BYTES, MAIN,
+    MergeDecision, MergePosture, NameInput, NameSelection, NamingBatch, OfEntity, ResolvedName,
+    Sharing, Side, SplitPosture, TraversalLimit, WalkLimit, AUDIT_DESTINATION, HEAD_WIRE_BYTES,
+    MAIN,
 };
 pub use worth_relational::{
     DriverOutcome, EffectDisposition, EffectInput, EffectIntent, EffectPayload, EffectPosture,
@@ -224,12 +219,12 @@ pub use worth_signal::{
 pub use worth_store::{
     AnchorRequest, ArchiveEnd, ArchiveId, ArchivePlan, ArchiveState, ArchiveStatus, AuditInterval,
     AuditSigner, BackupCut, BackupId, BackupReceipt, BackupRequest, BatchingPolicy, BlobReader,
-    BlobTransferNeed, BlobTransferOffer, CacheStats, DirectoryMode, Error as StoreError, FsMedia,
-    Media, MediaCounterSnapshot, RamDisk, RamMedia, RangeReceipt, ReclaimLimits, ReclaimReport,
-    RecoveryLimits, RecoveryPoint, ReplicaConfig, ReplicaPoint, ReseedReason, ScrubReport,
-    SharedCachePool, SignedAnchor, StorageBudgetEnvelope, StoreConfig, TailFence,
+    CacheStats, DirectoryMode, Error as StoreError, FsMedia, Media, MediaCounterSnapshot, RamDisk,
+    RamMedia, RangeReceipt, ReclaimLimits, ReclaimReport, RecoveryLimits, RecoveryPoint,
+    ReplicaConfig, ReplicaPoint, ReseedReason, ScrubReport, SharedCachePool, SignedAnchor,
+    StorageBudgetEnvelope, StoreConfig, TailFence,
 };
 pub use worth_value::{
-    BlobRef, Clock, InlineBytes, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock,
-    RevealedSecret, SystemClock, Timestamp, Value,
+    Clock, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock, RawBytes,
+    RevealedSecret, SystemClock,
 };

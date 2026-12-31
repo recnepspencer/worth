@@ -9,7 +9,8 @@ use std::sync::{
 use worth_query_decl::{NameStanding, NamedRef, NoRefusal};
 
 use super::confined::packed_ids as holders;
-use worth_query_host::{Confined, Demanded, Grant, GrantTarget, InlineBytes, Rights};
+use worth_query_decl::Rights;
+use worth_query_host::{Confined, Demanded, Grant, GrantTarget, RawBytes};
 
 #[derive(WorthNamingScheme)]
 #[worth(scheme = "storage.shelves", entity = Shelf, role = Role, split(Side = Side))]
@@ -54,7 +55,7 @@ pub struct Stock {}
 pub struct Place;
 
 #[derive(WorthProducer)]
-#[worth(names(ParcelNames, ShelfNames), producer = "storage.follow", subject = Ticket, output = InlineBytes, reads(Ticket::{SHELF, TARGET}, Parcel::SHELF, Shelf::{NUMBER, PARCELS}))]
+#[worth(names(ParcelNames, ShelfNames), producer = "storage.follow", subject = Ticket, output = RawBytes, reads(Ticket::{SHELF, TARGET}, Parcel::SHELF, Shelf::{NUMBER, PARCELS}))]
 pub struct Follow;
 
 /// The holders a ticket's name leads to, or what another such lookup found.
@@ -68,7 +69,7 @@ pub struct Following {
 impl WorthQuestion for Following {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.lookup", evaluation = fresh, question = Following, output = InlineBytes, reads(Ticket::{SHELF, TARGET}, Parcel::SHELF, Shelf::{NUMBER, PARCELS}), uses(Lookup))]
+#[worth(producer = "storage.lookup", evaluation = fresh, question = Following, output = RawBytes, reads(Ticket::{SHELF, TARGET}, Parcel::SHELF, Shelf::{NUMBER, PARCELS}), uses(Lookup))]
 pub struct Lookup;
 
 #[derive(worth_query_decl::WorthReferenceGate)]
@@ -94,11 +95,11 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn missing() -> InlineBytes {
-    InlineBytes::from_array(&[0])
+fn missing() -> RawBytes {
+    RawBytes::from_array(&[0])
 }
 
-fn answer(found: ResolvedName<EntityId>) -> InlineBytes {
+fn answer(found: ResolvedName<EntityId>) -> RawBytes {
     holders(match found {
         ResolvedName::Exact(id) => vec![id],
         ResolvedName::Plural(ids) => ids,
@@ -129,7 +130,7 @@ fn open(disk: &RamDisk, runs: &Arc<AtomicUsize>) -> Home<Inventory> {
                 r.resolve_stored_name::<ShelfNames>(shelf.id().to_bytes(), all)
             };
             Ok(found.map_or_else(
-                |error| InlineBytes::try_new(format!("{error:?}").into_bytes()).unwrap(),
+                |error| RawBytes::try_new(format!("{error:?}").into_bytes()).unwrap(),
                 answer,
             ))
         })
@@ -142,7 +143,7 @@ fn open(disk: &RamDisk, runs: &Arc<AtomicUsize>) -> Home<Inventory> {
 fn look_up(
     r: &Confined<'_, Inventory, Lookup>,
     asked: &Following,
-) -> Result<InlineBytes, Demanded<NoRefusal>> {
+) -> Result<RawBytes, Demanded<NoRefusal>> {
     if asked.through_another {
         let through_another = false;
         let ticket = asked.ticket;
@@ -310,14 +311,14 @@ fn birth(s: &Session<Inventory>, row: EntityRef<Shelf>) -> EntityName {
     act(s, |d| Ok(d.name_entity(row, "storage.shelves", b"root")?.0))
 }
 
-type ReadingResult = (InlineBytes, u64);
+type ReadingResult = (RawBytes, u64);
 
 fn observe_ticket(
     home: &Home<Inventory>,
     reader: &Session<Inventory>,
     ticket: EntityRef<Ticket>,
     runs: &AtomicUsize,
-) -> (InlineBytes, usize, ReadingResult, ReadingResult) {
+) -> (RawBytes, usize, ReadingResult, ReadingResult) {
     let value = reader
         .pin()
         .unwrap()

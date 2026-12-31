@@ -5,7 +5,7 @@ mod valid;
 
 use valid::{Approval, Artifact};
 use worth_jobs::{AdmissionMode, WorthJob};
-use worth_query_host::PurposeId;
+use worth_query_decl::PurposeId;
 
 struct Plain;
 

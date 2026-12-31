@@ -1,10 +1,10 @@
 //! Moving a registered row with an unchanged ordered key preserves its posting.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthManagedIndex, WorthQuery,
-    WorthSchema,
+    worth_program, BranchAuthorization, RebacPolicy, ScopeKey, WorthAction, WorthManagedIndex,
+    WorthQuery, WorthSchema,
 };
-use worth_query_host::{Acted, GrantTarget, Home, RamDisk, RamMedia, Run, ScopeKey};
+use worth_query_host::{Acted, GrantTarget, Home, RamDisk, RamMedia, Run};
 
 use super::super::fixture::{config, grant, principal, EDITOR, SCOPE};
 

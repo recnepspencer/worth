@@ -3,9 +3,8 @@
 //! home entity are shared by every branch and never rewind; and a branch
 //! row keeps the home entity it names alive.
 
-use worth_query_host::{
-    Ability, Acted, DisclosedField, Error, Grant, GrantTarget, PurposeId, Rights, Run, Value, MAIN,
-};
+use worth_query_decl::{Ability, DisclosedField, PurposeId, Rights, Value};
+use worth_query_host::{Acted, Error, Grant, GrantTarget, Run, MAIN};
 
 use super::fixture::{
     editor_home, entrant, part, principal, text, Drafted, Edit, Order, Released, Supplier, Unit,

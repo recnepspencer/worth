@@ -9,10 +9,8 @@
 
 use std::sync::Arc;
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{
-    BranchId, Cursor, EntityId, Grant, GrantTarget, Rights, ScopeKey, Session, MAIN,
-};
+use worth_query_decl::{EntityId, EntityRef, Rights, ScopeKey};
+use worth_query_host::{BranchId, Cursor, Grant, GrantTarget, Session, MAIN};
 
 use super::super::fixture::VIEWER;
 use super::views::{changes, relayed, Source, View};

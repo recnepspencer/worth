@@ -214,7 +214,7 @@ impl super::Draft {
         now: Option<worth_value::Timestamp>,
     ) -> Result<
         (
-            Vec<(RowKey, worth_value::InlineBytes, Vec<worth_value::Value>)>,
+            Vec<(RowKey, worth_value::RawBytes, Vec<worth_value::Value>)>,
             Option<RowKey>,
         ),
         Error,

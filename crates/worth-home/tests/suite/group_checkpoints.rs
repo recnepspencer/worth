@@ -5,7 +5,7 @@ use worth_home::inspect_checkpoint;
 use worth_id::EntityId;
 use worth_relational::{cell, Error, RowKey, SystemCluster, MAIN};
 use worth_store::{BackupArchive, BackupRequest, DirectoryMode, RamDisk, RamMedia, RecoveryLimits};
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 fn inspect(fields: Vec<Value>) -> Result<(), Error> {
     let home = open(&RamDisk::new(), schema(), &clock());
@@ -46,7 +46,7 @@ fn only_false_denotes_world_and_only_a_boolean_controls_participation() {
         vec![member(), UInt(1), Bool(true)],
         vec![member(), member(), UInt(1)],
         vec![member(), Bool(false)],
-        vec![member(), UInt(0), Value::Bytes(InlineBytes::default())],
+        vec![member(), UInt(0), Value::Bytes(RawBytes::default())],
     ] {
         assert_eq!(
             inspect(fields),

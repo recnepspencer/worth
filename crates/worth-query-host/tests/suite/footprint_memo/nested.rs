@@ -11,11 +11,11 @@ use crate::suite::posture_isolation::{drive_in, refile};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::Stop;
 use worth_query_host::{
-    Ability, Acted, Demanded, Error, ExecutionStop, Grant, GrantTarget, Home, MemoBudget,
-    PinnedSnapshot, RamDisk, RamMedia, Rights, Run, Session,
+    Acted, Demanded, Error, ExecutionStop, Grant, GrantTarget, Home, MemoBudget, PinnedSnapshot,
+    RamDisk, RamMedia, Run, Session,
 };
 
 fn change(editor: &Session<Cad>, part: EntityRef<Part>, x: i64) {

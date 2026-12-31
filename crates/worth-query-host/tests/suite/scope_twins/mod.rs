@@ -11,12 +11,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthManagedIndex, WorthMultikeyIndex, WorthProjection, WorthQuery, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
+    WorthAction, WorthManagedIndex, WorthMultikeyIndex, WorthProjection, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Draft, Error, GrantTarget, Home, Pace, QueryPlan, RamDisk, RamMedia, Run, ScopeKey,
-    Session, Side, MAIN,
+    Acted, Draft, Error, GrantTarget, Home, Pace, QueryPlan, RamDisk, RamMedia, Run, Session, Side,
+    MAIN,
 };
 
 use self::reads::{rows, told};

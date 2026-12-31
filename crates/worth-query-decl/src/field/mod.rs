@@ -368,7 +368,7 @@ impl<T: FieldType> FieldType for Option<T> {
 /// column bytes.
 pub fn encode_atomic<T: WorthBinaryValue>(value: &T) -> Result<Value, Error> {
     let bytes = encode_column(value)?.into_vec();
-    Ok(Value::Bytes(worth_value::InlineBytes::try_new(bytes)?))
+    Ok(Value::Bytes(worth_value::RawBytes::try_new(bytes)?))
 }
 
 /// Decodes an atomic field value, refusing bytes another type wrote even

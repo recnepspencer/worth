@@ -9,9 +9,10 @@ use super::{
     passkey_device::ORIGIN,
 };
 use std::num::NonZeroU8;
+use worth_query_decl::EntityId;
 use worth_query_host::{
-    ApprovalDiscard, CursorKey, Home, HomeConfig, HomeId, ManualClock, PrincipalId,
-    PrincipalStatus, RamDisk, RamMedia, Run, MAIN,
+    ApprovalDiscard, CursorKey, Home, HomeConfig, HomeId, ManualClock, PrincipalStatus, RamDisk,
+    RamMedia, Run, MAIN,
 };
 use worth_sso::{
     FederatedSubject, IdentityHome, RelyingParty, ScimUserWrite, SsoStepUpAuthenticator,
@@ -197,7 +198,7 @@ fn a_subject_deactivated_directly_is_suspended_live_and_on_a_later_bind() -> Tes
     let idp = Idp::new()?;
     let disk = RamDisk::new();
     let app = open(&disk, &idp.clock)?;
-    let register = |n| -> Test<PrincipalId> {
+    let register = |n| -> Test<EntityId> {
         idp.idp.register_subject(subject(n))?;
         Ok(app
             .governance()

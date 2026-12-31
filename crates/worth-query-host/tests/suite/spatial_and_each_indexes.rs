@@ -6,8 +6,8 @@
 
 use std::collections::BTreeSet;
 
-use worth_query_decl::SpatialBox;
-use worth_query_host::{Acted, IndexProbe, Run, Session, Value};
+use worth_query_decl::{IndexProbe, SpatialBox, Value};
+use worth_query_host::{Acted, Run, Session};
 
 use super::fixture::{
     editor_home, principal, text, Cad, Edit, Region, RegionsByArea, RegionsByTag, VIEWER,
@@ -122,7 +122,8 @@ fn a_probe_checks_posture_on_entry_and_release_for_the_entire_page() {
         atomic::{AtomicUsize, Ordering},
         Arc,
     };
-    use worth_query_host::{Clock, ManualClock, RamDisk, RamMedia, Timestamp};
+    use worth_query_decl::Timestamp;
+    use worth_query_host::{Clock, ManualClock, RamDisk, RamMedia};
 
     struct Count(Arc<ManualClock>, AtomicUsize);
     impl Clock for Count {

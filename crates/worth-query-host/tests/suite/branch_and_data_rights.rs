@@ -9,10 +9,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_query_host::{
-    Ability, Acted, EntityId, Error, Frame, Grant, GrantTarget, Home, Pace, PurposeId, Rights, Run,
-    ScopeKey, MAIN,
-};
+use worth_query_decl::{Ability, EntityId, PurposeId, Rights, ScopeKey};
+use worth_query_host::{Acted, Error, Frame, Grant, GrantTarget, Home, Pace, Run, MAIN};
 
 use super::fixture::{editor_home, entrant, grant, part, principal, Cad, Edit, Held, Part};
 use super::fixture::{PartsByName, Seen, SCOPE, VIEWER};

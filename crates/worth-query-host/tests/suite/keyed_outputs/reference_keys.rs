@@ -1,7 +1,7 @@
 use crate::suite::lean_vectors::{definition, numbers};
 use std::collections::BTreeSet;
 use worth_query_decl::WorthKey;
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
 #[worth(key="x.y",version=258,life=owner)]
@@ -42,10 +42,10 @@ fn layout_vector_matches_the_admitted_key_and_rejects_corruption() {
     for offset in 0..wire.len() - 1 {
         let mut broken = wire.to_vec();
         broken[offset] ^= 1;
-        assert!(Digit::decode_key(&InlineBytes::try_new(broken).unwrap()).is_err());
-        assert!(Digit::decode_key(&InlineBytes::try_new(&wire[..offset]).unwrap()).is_err());
+        assert!(Digit::decode_key(&RawBytes::try_new(broken).unwrap()).is_err());
+        assert!(Digit::decode_key(&RawBytes::try_new(&wire[..offset]).unwrap()).is_err());
     }
     let mut extra = wire.to_vec();
     extra.push(0);
-    assert!(Digit::decode_key(&InlineBytes::try_new(extra).unwrap()).is_err());
+    assert!(Digit::decode_key(&RawBytes::try_new(extra).unwrap()).is_err());
 }

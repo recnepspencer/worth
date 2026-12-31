@@ -1,8 +1,8 @@
 //! One installed, typed fold per declaration. Only the two audience markers
 //! below may select a read door.
 use crate::{
-    row::FieldDecl, EntityDecl, Error, Evaluation, FoldDisclosure, FoldMode, GraphLaw,
-    ProducerDecl, Reduced, RelationDecl, Value, WorthEntity, WorthRelation,
+    row::FieldDecl, EntityDecl, Error, FoldDisclosure, FoldMode, GraphLaw, ProducerDecl, Reduced,
+    RelationDecl, Value, WorthEntity, WorthRelation,
 };
 use std::any::TypeId;
 
@@ -112,7 +112,7 @@ impl FoldDecl {
                 id: TypeId::of::<F>(),
                 check: crate::validate_summary::<F::Summary>,
             },
-            producer: ProducerDecl::new::<Reduced<F::Summary>>(name, version, Evaluation::Fresh),
+            producer: ProducerDecl::new::<Reduced<F::Summary>>(name, version),
             along,
             mode: F::MODE,
             node,

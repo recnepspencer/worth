@@ -1,6 +1,7 @@
 use super::super::super::fixture::{grant, EDITED_ELSEWHERE};
 use super::*;
-use worth_query_host::{Ability, GrantTarget};
+use worth_query_decl::Ability;
+use worth_query_host::GrantTarget;
 
 #[derive(WorthManagedIndex)]
 #[worth(index = "records.private_span", on = Entry, interval(number, note))]

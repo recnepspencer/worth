@@ -15,7 +15,7 @@ use worth_relational::{
     EffectRetry, EffectState, Error, IdempotencyKey, Schema, Tx, MAIN,
 };
 use worth_store::{FaultPlan, RamDisk, RamMedia};
-use worth_value::{InlineBytes, ManualClock, Timestamp, Value};
+use worth_value::{ManualClock, RawBytes, Timestamp, Value};
 
 use super::oracle::Ledger;
 use super::provider::Network;
@@ -49,7 +49,7 @@ fn intent(operation: u64) -> EffectIntent {
     EffectIntent {
         destination: PROVIDER,
         operation,
-        payload: EffectPayload::Inline(InlineBytes::from_array(&[7])),
+        payload: EffectPayload::Inline(RawBytes::from_array(&[7])),
         max_sends: None,
     }
 }

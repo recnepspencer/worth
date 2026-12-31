@@ -53,7 +53,7 @@ fn moving_one_member_visits_two_keys_at_both_scales() {
         assert_eq!(
             s.pin()
                 .unwrap()
-                .produced::<Units>(&Wave::of(order, (2, 8)))
+                .produced::<Units>(&worth_query_decl::GroupRef::<Wave>::new(order, (2, 8)))
                 .unwrap(),
             Some(2)
         );
@@ -124,7 +124,10 @@ fn seeded_edits_agree_with_a_fresh_home_and_a_cold_sum() {
                 let actual = s
                     .pin()
                     .unwrap()
-                    .produced::<Units>(&Wave::of(owners[owner], (key, 8)))
+                    .produced::<Units>(&worth_query_decl::GroupRef::<Wave>::new(
+                        owners[owner],
+                        (key, 8),
+                    ))
                     .unwrap();
                 assert_eq!(actual, (sum > 0).then_some(sum));
                 assert_eq!(
@@ -132,7 +135,10 @@ fn seeded_edits_agree_with_a_fresh_home_and_a_cold_sum() {
                     other
                         .pin()
                         .unwrap()
-                        .produced::<Units>(&Wave::of(fresh[owner], (key, 8)))
+                        .produced::<Units>(&worth_query_decl::GroupRef::<Wave>::new(
+                            fresh[owner],
+                            (key, 8)
+                        ))
                         .unwrap()
                 );
             }

@@ -4,10 +4,8 @@
 //! alone: a session has no door onto it, and a principal's every
 //! observation is the same whatever principals and grants it may not see.
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Ability, Acted, Grant, GrantTarget, Home, PrincipalStatus, Run, Session, MAIN,
-};
+use worth_query_decl::{Ability, EntityRef};
+use worth_query_host::{Acted, Grant, GrantTarget, Home, PrincipalStatus, Run, Session, MAIN};
 
 use super::fixture::{
     entrant, grant, part, principal, ram_home, rights_on, Cad, Edit, Part, PartsByName,

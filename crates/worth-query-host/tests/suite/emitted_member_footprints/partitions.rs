@@ -7,7 +7,8 @@
 //! layout had not changed.
 use super::super::fixture::VIEWER;
 use super::*;
-use worth_query_host::{Grant, GrantTarget, Rights, MAIN};
+use worth_query_decl::Rights;
+use worth_query_host::{Grant, GrantTarget, MAIN};
 
 /// What the owner, denied the hidden frame, sees of a merge that edits the
 /// visible frame's publisher and reader. The hidden frame's stud stands only

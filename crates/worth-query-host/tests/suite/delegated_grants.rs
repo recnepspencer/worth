@@ -3,10 +3,10 @@
 //! which narrows it in every respect. Every widening refuses alike, as
 //! a missing protect right on the target named, and lands nothing.
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, EntityId, EntityRef, Rights};
 use worth_query_host::{
-    Ability, DurabilityPolicy, EntityId, Error, ForkGrantCeiling, Grant, GrantTarget, Home, Rights,
-    Session, MAIN, MAX_DELEGATION_DEPTH,
+    DurabilityPolicy, Error, ForkGrantCeiling, Grant, GrantTarget, Home, Session, MAIN,
+    MAX_DELEGATION_DEPTH,
 };
 
 use super::fixture::org::{

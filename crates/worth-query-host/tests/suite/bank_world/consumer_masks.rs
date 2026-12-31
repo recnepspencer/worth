@@ -4,8 +4,8 @@
 //! draft reads its own writes back, refusing a field its writer may not
 //! observe.
 
-use worth_query_decl::{ActionWrite, Counter, Reads, WorthAction, Writes, WritesField};
-use worth_query_host::{Ability, Error};
+use worth_query_decl::{Ability, ActionWrite, Counter, Reads, WorthAction, Writes, WritesField};
+use worth_query_host::Error;
 
 use super::super::fixture::text;
 use super::program::{

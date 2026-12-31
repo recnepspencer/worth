@@ -18,8 +18,8 @@ impl<P: worth_query_decl::WorthProgram> crate::Home<P> {
         &self,
         effect: u64,
         index: usize,
-        agent: crate::PrincipalId,
-        purpose: crate::PurposeId,
+        agent: worth_query_decl::EntityId,
+        purpose: worth_query_decl::PurposeId,
     ) -> Result<BlobReader, Error> {
         self.core.open_effect_input(effect, index, agent, purpose)
     }
@@ -30,8 +30,8 @@ impl crate::home::Core {
         self: &std::sync::Arc<Self>,
         effect: u64,
         index: usize,
-        agent: crate::PrincipalId,
-        purpose: crate::PurposeId,
+        agent: worth_query_decl::EntityId,
+        purpose: worth_query_decl::PurposeId,
     ) -> Result<BlobReader, Error> {
         self.require_open()?;
         let record = self.rel.effect(effect)?;
@@ -153,7 +153,7 @@ impl crate::read::PinnedCore {
             let Some(value) = row.field(field) else {
                 return Ok(None);
             };
-            let crate::DisclosedField::Value(value) = value else {
+            let worth_query_decl::DisclosedField::Value(value) = value else {
                 return Err(Error::Withheld {
                     field: field.name(),
                 });

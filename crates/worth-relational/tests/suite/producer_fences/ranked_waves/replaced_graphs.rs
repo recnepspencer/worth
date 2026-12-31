@@ -23,7 +23,7 @@ fn schema(runs: Runs) -> Schema {
         let hits = reads.probe_owned(owner, SPAN, IndexQuery::Stab(Value::Int(x)))?;
         reads.emit(
             ITEM,
-            InlineBytes::default(),
+            RawBytes::default(),
             vec![
                 (PARENT, vec![Value::Entity(owner)]),
                 (POSITION, vec![Value::Int(x)]),

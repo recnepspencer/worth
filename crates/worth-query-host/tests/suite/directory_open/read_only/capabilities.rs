@@ -5,7 +5,8 @@ use super::{
     GrantTarget, IsolatedHome, Run,
 };
 use crate::suite::fixture::{OWNER, SCOPE, VIEWER};
-use worth_query_host::{BranchId, EntityId, Grant, Rights, Session, MAIN};
+use worth_query_decl::{EntityId, Rights};
+use worth_query_host::{BranchId, Grant, Session, MAIN};
 
 fn parity(
     snapshot: &IsolatedHome<Drive>,

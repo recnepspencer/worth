@@ -5,7 +5,7 @@ use crate::{
     ring::HybridKeyRing,
     Error,
 };
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 
 /// Signs `claims` with both halves of the ring's active key. Every token
 /// written is hybrid; a policy widens only what is read.

@@ -22,12 +22,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, FieldRef, RebacPolicy,
-    WorthAction, WorthQuery, WorthSchema, WritableField,
+    worth_program, BoundedString, BranchAuthorization, DisclosedField, EntityId, EntityRef,
+    FieldRef, RebacPolicy, WorthAction, WorthQuery, WorthSchema, WritableField,
 };
 use worth_query_host::{
-    Acted, CursorKey, DisclosedField, Draft, EntityId, Home, HomeConfig, Live, ManualClock,
-    RamDisk, RamMedia, Run, Session,
+    Acted, CursorKey, Draft, Home, HomeConfig, Live, ManualClock, RamDisk, RamMedia, Run, Session,
 };
 
 use super::fixture::{clock, principal, text, Held, EDITOR, HOME, VIEWER};
@@ -253,7 +252,8 @@ pub fn with_entry_patches(
     edit: Intervening,
     check: impl FnOnce([worth_query_host::FieldPatch<Entry>; 2]),
 ) {
-    use worth_query_host::{Ability, Frame, Grant, GrantTarget, Pace, Rights, RowDelta};
+    use worth_query_decl::{Ability, Rights};
+    use worth_query_host::{Frame, Grant, GrantTarget, Pace, RowDelta};
 
     let World {
         home,
@@ -328,7 +328,7 @@ pub fn set<T, const F: u16>(
     value: T,
 ) where
     Account: WritableField<F>,
-    T: worth_query_host::FieldType,
+    T: worth_query_decl::FieldType,
 {
     let mut value = Some(value);
     commit(session, |w| w.set(row, field, value.take().unwrap()));

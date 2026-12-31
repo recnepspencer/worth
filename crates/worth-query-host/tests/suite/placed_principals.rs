@@ -4,10 +4,8 @@
 //! branch alone. The principal's standing is the home's and never rewinds:
 //! deleting or undoing its row takes only the placement and its edges.
 
-use worth_query_decl::{EntityRef, WorthEntity};
-use worth_query_host::{
-    Ability, Error, GrantTarget, Pace, PrincipalStatus, RefusalKind, Session, MAIN,
-};
+use worth_query_decl::{Ability, EntityRef, WorthEntity};
+use worth_query_host::{Error, GrantTarget, Pace, PrincipalStatus, RefusalKind, Session, MAIN};
 
 use super::fixture::org::{
     chart, organize, owner_grant, staff, Employee, Expenses, Manages, Org, SubmittedBy, TEAM_B,

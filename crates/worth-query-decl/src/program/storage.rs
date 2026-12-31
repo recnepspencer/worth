@@ -11,8 +11,8 @@ use super::{
     whole_rows::{check_home_entity, check_record_fields},
 };
 use crate::{
-    EntityDecl, Error, Evaluation, FieldDecl, IndexDecl, IndexKind, NamingSchemeDecl, ProducerDecl,
-    QueryDecl, RecordPlacement, RowScope, RuleDecl, RuleInput,
+    EntityDecl, Error, FieldDecl, IndexDecl, IndexKind, NamingSchemeDecl, ProducerDecl, QueryDecl,
+    RecordPlacement, RowScope, RuleDecl, RuleInput,
 };
 
 /// Checks the storage laws and returns the disclosure policy of each
@@ -250,12 +250,6 @@ fn fed(
     producer: &ProducerDecl,
     outputs: &BTreeMap<&str, FieldPolicy>,
 ) -> Result<FieldPolicy, Error> {
-    if producer.evaluation() != Evaluation::Fresh {
-        return Err(Error::invalid(
-            producer.name(),
-            "a required producer is a pure function of what it reads; a history-dependent one is not lowered yet",
-        ));
-    }
     use crate::{FieldId, Read};
     let invalid = || Error::invalid(producer.name(), "undeclared or mismatched producer input");
     let relation_policy = |relation: &crate::RelationDecl| {
@@ -315,7 +309,7 @@ fn fed(
                 field(owner)?;
             }
             Read::Uses(p, _) | Read::UsesEarlier(p, _) => {
-                policies.push(*outputs.get(p).ok_or_else(invalid)?)
+                policies.push(*outputs.get(p.name()).ok_or_else(invalid)?)
             }
             Read::Probes(i) | Read::ProbesEarlier(i) => {
                 if !catalog

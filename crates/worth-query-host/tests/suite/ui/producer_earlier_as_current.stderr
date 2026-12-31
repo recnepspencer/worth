@@ -28,7 +28,7 @@ note: required by a bound in `worth_query_host::produce::dispatch::fields::<impl
    |         C: d::ReadsField<E, I>,
    |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::produce::dispatch::fields::<impl ProducerReads<'_, C>>::field`
 
-error[E0277]: declare reads(_::FIELD) on Running for presence
+error[E0277]: Running cannot check presence. Only ordinary reads(_::FIELD) grant exists
   --> tests/suite/ui/producer_earlier_as_current.rs:19:26
    |
 19 |     let _ = reads.exists(task);

@@ -16,7 +16,7 @@ use worth_query_decl::{
 use worth_query_host::Stop;
 use worth_query_host::{
     CancellationSource, ChargedBytes, Confined, Demanded, ExecutionStop, GrantTarget, HomeConfig,
-    InlineBytes, RamDisk, RamMedia, Session, MAIN,
+    RamDisk, RamMedia, RawBytes, Session, MAIN,
 };
 
 mod conformance;
@@ -56,7 +56,7 @@ pub enum Quoting {
     /// How many of these goods there are.
     Present(Vec<Id>) = 9,
     /// The [`packed`] question, asked twice.
-    Twice(InlineBytes) = 10,
+    Twice(RawBytes) = 10,
 }
 impl WorthQuestion for Quoting {}
 
